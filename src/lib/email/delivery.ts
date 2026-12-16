@@ -10,7 +10,6 @@ import { sendEmail } from "@/lib/email";
 import { resolveSender } from "@/lib/email/sender";
 import { countSendUnrecorded, sendMetadata, transactionalTag } from "@/lib/email/sends";
 import { resolveEmailStyle, resolveTransactionalEmailStyle } from "@/lib/email/resolveEmailStyle";
-import { isEmailStyleTransactionalEnabled } from "@/lib/email/flags";
 import {
   unsubscribeLinks,
   journeyFooterValues,
@@ -556,7 +555,7 @@ async function processBroadcastJob(
 /**
  * Transactional lifecycle email (currently: offboarding). Best-effort by design —
  * a missing recipient/campaign, a disabled toggle, a recipient who is no longer
- * offboarded or (with EMAIL_STYLE_TRANSACTIONAL_ENABLED) a suppressed address
+ * offboarded or a suppressed address
  * resolves to "done" (no retry, no resend). Enqueued from the admin
  * offboard action; idempotent via the dedupeKey (`offboard:{signupId}`) and the
  * `emailSentAt` guard so a post-send failure retry never double-sends.
@@ -582,16 +581,15 @@ async function processLifecycleJob(
   const campaign = await forTenant(ctx, db).campaigns.getById(signup.campaignId);
   if (!campaign?.offboardingEmail?.enabled) return "done"; // toggle off → no-op
 
-  // With the offboarding email styled (EMAIL_STYLE_TRANSACTIONAL_ENABLED), an unsubscribed,
-  // bounced or complaining address gets none, as journey emails skip it. Off: sent as today.
-  // With the consent check on, today's check stays as it is, and a bounce or a spam report stops it
-  // whatever the style switch says; the job keeps why. Asked only when an email would go.
+  // An unsubscribed, bounced or complaining address gets no offboarding email, as journey emails
+  // skip it. With the consent check on, today's check stays as it is, and a bounce or a spam
+  // report stops it too; the job keeps why. Asked only when an email would go.
   const address = signup.email;
   const consent = await consentGate(
     ctx,
     "offboarding",
     { email: address, purpose: "transactional" },
-    async () => !(isEmailStyleTransactionalEnabled() && (await isSuppressed(ctx, address, db))),
+    async () => !(await isSuppressed(ctx, address, db)),
     { db, tally: consentTally, keepToday: "unsubscribed" },
   );
   if (!consent.ok) {
@@ -614,8 +612,7 @@ async function processLifecycleJob(
     .trim();
   const body = renderMergeVars(offb.body?.trim() || defaultOffboardingBody(locale), mergeCtx);
 
-  // With EMAIL_STYLE_TRANSACTIONAL_ENABLED, the Email style's colour header and card; the same
-  // subject, body and text. A styled render that throws sends today's plain email instead.
+  // The Email style's colour header and card; the same subject, body and text. A styled render that throws sends today's plain email instead.
   const email = { to: signup.email, subject, body, locale };
   let message = offboardingEmail(email);
   try {

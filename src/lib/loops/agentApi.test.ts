@@ -91,8 +91,6 @@ const entry = (b: Body, kind: string) => b.kinds.find((k) => k.kind === kind);
 
 /** Image style versions on: learned looks are in use (learning loops step 4). */
 function versionsOn() {
-  vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "true");
-  vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
   vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
 }
 

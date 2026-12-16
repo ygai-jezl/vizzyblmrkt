@@ -3,13 +3,12 @@ import { getAdminContext } from "@/lib/auth/session";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { getBrandAsset, updateBrandAsset, deleteBrandAsset } from "@/lib/admin/brandAssets";
 import { deleteBrandAssetBytes } from "@/lib/tenant/brandAssetStore";
-import { isBrandAssetsEnabled } from "@/lib/content/brandKit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * Rename a brand asset — `{ title }`. FLAG-GATED, same-origin, tenant-scoped. Icons and
+ * Rename a brand asset — `{ title }`. Same-origin, tenant-scoped. Icons and
  * graphics only: an email header image (`category: "header"`) belongs to Email style, so it
  * answers 404 here, as it does to DELETE.
  */
@@ -18,9 +17,6 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (blocked) return blocked;
   const ctx = await getAdminContext();
   if (!ctx) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  if (!isBrandAssetsEnabled()) {
-    return NextResponse.json({ error: "brand_assets_disabled" }, { status: 503 });
-  }
   const { id } = await params;
   const body = (await req.json().catch(() => ({}))) as { title?: unknown };
   if (typeof body.title !== "string") {
@@ -52,9 +48,6 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
   if (blocked) return blocked;
   const ctx = await getAdminContext();
   if (!ctx) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  if (!isBrandAssetsEnabled()) {
-    return NextResponse.json({ error: "brand_assets_disabled" }, { status: 503 });
-  }
   const { id } = await params;
   const asset = await getBrandAsset(ctx, id);
   if (!asset || asset.category === "header") {

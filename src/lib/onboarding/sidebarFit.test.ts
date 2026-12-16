@@ -12,7 +12,7 @@ const FERNHILL: ProfileAnswers = { who: "team", run: "shop", stage: "established
 const BRIGHTSIDE: ProfileAnswers = { who: "agency", run: "service", stage: "launched", want: "customers" };
 const AT = "2026-11-25T10:00:00.000Z";
 
-const nav = buildNav({ lifecycle: true, brandKit: true, review: true, people: true, ideas: true });
+const nav = buildNav({ lifecycle: true, review: true, people: true, ideas: true });
 const labelsShown = (answers: ProfileAnswers) =>
   pathSections(nav, new Set(fitSections(answers)), "home").sections.flatMap((s) => s.items.map((i) => i.label));
 const comingUp = (answers: ProfileAnswers) => pathSections(nav, new Set(fitSections(answers)), "home").comingUp.map((i) => i.label);

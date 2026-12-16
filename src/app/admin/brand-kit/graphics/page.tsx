@@ -1,8 +1,7 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { requireAdminContext } from "@/lib/auth/session";
-import { isBrandAssetsEnabled, BRAND_KIT_ROUTE } from "@/lib/content/brandKit";
+import { BRAND_KIT_ROUTE } from "@/lib/content/brandKit";
 import { listBrandAssets } from "@/lib/admin/brandAssets";
 import type { BrandAsset } from "@/lib/types/brandAsset";
 import { BrandAssetLibrary } from "@/components/admin/brand-kit/BrandAssetLibrary";
@@ -11,11 +10,10 @@ export const dynamic = "force-dynamic";
 
 /**
  * Brand Kit → Graphics. The tenant's uploaded brand graphics (raster). Tenant-global; reused as
- * visual references when brand images are generated. Flag-gated (BRAND_ASSETS_ENABLED).
+ * visual references when brand images are generated.
  */
 export default async function BrandKitGraphicsPage() {
   const ctx = await requireAdminContext();
-  if (!isBrandAssetsEnabled()) notFound();
 
   let assets: BrandAsset[] = [];
   try {

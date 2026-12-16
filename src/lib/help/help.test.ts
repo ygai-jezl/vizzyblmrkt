@@ -203,8 +203,6 @@ vi.hoisted(() => {
   process.env.ONBOARDING_ENABLED = "true";
   process.env.ONBOARDING_VOICE_ENABLED = "true";
   // What YouGrow learned (image style versions, learning loops step 4) needs the image style and its loop.
-  process.env.BRAND_STYLE_LOOP_ENABLED = "true";
-  process.env.BRAND_IMAGE_STYLE_ENABLED = "true";
   process.env.IMAGE_STYLE_VERSIONS_ENABLED = "true";
   // Settings › History (piece O part 2), with its help page.
   process.env.SETTINGS_HISTORY_ENABLED = "true";

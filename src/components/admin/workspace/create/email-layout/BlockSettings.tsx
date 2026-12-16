@@ -8,7 +8,6 @@ import { layoutButtonLook } from "@/lib/email/emailRender";
 import { accentFor, type ResolvedEmailStyle } from "@/lib/email/emailStyle";
 import { ImageModelSelect } from "@/components/admin/ImageModelSelect";
 import { ImageStylePicker } from "@/components/admin/imageStyle/ImageStylePicker";
-import { isBrandImageStyleUiEnabled } from "@/lib/content/imageStyle/flags";
 import {
   buttonColourSource,
   buttonPickerPatch,
@@ -133,13 +132,12 @@ function ImageGenControls({
 }: {
   onGenerate: (brief: string, model: ImageModelSlug, styleId?: string | null) => Promise<string | null>;
   onApply: (url: string, styleId: string | null) => void;
-  /** The block's own style, saved with it (BRAND_IMAGE_STYLE_ENABLED); null = the brand's. */
+  /** The block's own style, saved with it; null = the brand's. */
   initialStyleId?: string | null;
 }) {
   const [brief, setBrief] = useState("");
   // Per-generation image model (defaults to this surface's current model — lite).
   const [model, setModel] = useState<ImageModelSlug>(DEFAULT_IMAGE_MODEL_SLUG.email);
-  const styleUi = isBrandImageStyleUiEnabled();
   const [styleId, setStyleId] = useState<string | null>(initialStyleId);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -153,19 +151,17 @@ function ImageGenControls({
         placeholder="Describe the image (on-brand; text-free unless you ask for words)…"
         className={`${FIELD} text-xs`}
       />
-      {styleUi ? (
-        <div className="text-xs text-neutral-500 dark:text-neutral-400">
-          Style
-          <ImageStylePicker
-            surface="email"
-            value={styleId}
-            onChange={setStyleId}
-            disabled={busy}
-            className="mt-1"
-            selectClassName={`${FIELD} text-xs`}
-          />
-        </div>
-      ) : null}
+      <div className="text-xs text-neutral-500 dark:text-neutral-400">
+        Style
+        <ImageStylePicker
+          surface="email"
+          value={styleId}
+          onChange={setStyleId}
+          disabled={busy}
+          className="mt-1"
+          selectClassName={`${FIELD} text-xs`}
+        />
+      </div>
       <label className="flex items-center gap-2 text-xs text-neutral-500 dark:text-neutral-400">
         Model
         <ImageModelSelect value={model} onChange={setModel} className={`${FIELD} text-xs`} />
@@ -177,7 +173,7 @@ function ImageGenControls({
           setBusy(true);
           setErr(null);
           try {
-            const url = await onGenerate(brief.trim(), model, styleUi ? styleId : undefined);
+            const url = await onGenerate(brief.trim(), model, styleId);
             if (url) onApply(url, styleId);
             else setErr("Couldn't generate — try again.");
           } finally {
@@ -269,9 +265,7 @@ export function BlockSettings({
               key={block.id}
               onGenerate={onGenerateImage}
               initialStyleId={block.imageStyleId ?? null}
-              onApply={(url, styleId) =>
-                onChange(isBrandImageStyleUiEnabled() ? { src: url, imageStyleId: styleId } : { src: url })
-              }
+              onApply={(url, styleId) => onChange({ src: url, imageStyleId: styleId })}
             />
           ) : null}
           <label className={LABEL}>

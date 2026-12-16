@@ -67,8 +67,8 @@ export const dynamic = "force-dynamic";
  * most once an hour across instances (src/lib/auth/cleanup.ts).
  *
  * The learning loops lane (src/lib/loops/tick.ts) rides it too while image style versions are on
- * (IMAGE_STYLE_VERSIONS_ENABLED and the switches it needs) or the learning loops are
- * (LOOPS_ENABLED), every 5th tick at offset 1, within its own 20 second budget. The weekly retro
+ * (IMAGE_STYLE_VERSIONS_ENABLED) or the learning loops are (LOOPS_ENABLED), every 5th tick at
+ * offset 1, within its own 20 second budget. The weekly retro
  * (LOOPS_RETRO_ENABLED, learning loops step 6) rides it first, on its own 30 seconds, never past the
  * tick's end: the route passes the tick's end and this copy's repo reader in, and the brand work
  * gets its 20 seconds from when the retro ends. With only the retro on, the lane runs the retro alone.

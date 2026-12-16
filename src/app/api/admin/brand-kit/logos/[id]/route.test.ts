@@ -30,7 +30,6 @@ const req = () => new Request("http://localhost/api/admin/brand-kit/logos/logo_1
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("BRAND_KIT_LOGOS_ENABLED", "true");
   session.getAdminContext.mockResolvedValue(admin);
   logos.getLogo.mockResolvedValue({ id: "logo_1", tenantId: "ten_A", filename: FILE, mimeType: "image/png" });
 });

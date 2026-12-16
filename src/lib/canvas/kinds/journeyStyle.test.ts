@@ -3,7 +3,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
 import type { TenantContext } from "@/lib/tenant/types";
 import { saveLifecycleDraft } from "@/lib/lifecycle/service";
-import { TENANT_ID, ctx as human, publishOnboarding, seedWorld, setJourneyStyle } from "@/lib/lifecycle/testing/fixtures";
+import { TENANT_ID, ctx as human, publishOnboarding, seedWorld } from "@/lib/lifecycle/testing/fixtures";
 import { CAMPAIGN_ID, publishWaitlist, seedLaunch } from "@/lib/lifecycle/waitlist/testing/fixtures";
 import { waitlistJourneyId } from "@/lib/lifecycle/waitlist/ids";
 import { asCard } from "@/components/admin/chat/cardData";
@@ -20,9 +20,6 @@ const BRAND_STYLE = { logo: null, companyName: "Sandbox Co", headerColor: "#0b1f
 const NAVY = { headerColor: "#000080", accentColor: "#f59e0b" };
 
 beforeEach(() => {
-  vi.stubEnv("EMAIL_STYLE_ENABLED", "true");
-  vi.stubEnv("EMAIL_JOURNEY_STYLE_ENABLED", "true");
-  vi.stubEnv("EMAIL_HEADER_OPTIONS_ENABLED", "false");
   __resetRateLimitState();
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -45,23 +42,6 @@ const author = (db: FakeFirestore, input: Record<string, unknown>, ctx: TenantCo
 describe("journey_style canvas kind: who and when", () => {
   it("is registered", () => {
     expect(getCanvasKind("journey_style")?.label).toBe("journey email style");
-  });
-
-  it("503s while either flag is off, even for garbage, and writes nothing", async () => {
-    const { db, journey } = await productWorld();
-    const before = raw(db, journey.id);
-    for (const [flag, value] of [
-      ["EMAIL_JOURNEY_STYLE_ENABLED", "false"],
-      ["EMAIL_STYLE_ENABLED", "false"],
-    ] as const) {
-      vi.stubEnv("EMAIL_STYLE_ENABLED", "true");
-      vi.stubEnv("EMAIL_JOURNEY_STYLE_ENABLED", "true");
-      vi.stubEnv(flag, value);
-      for (const input of [{ journeyId: journey.id, mode: "custom", headerColor: "#000080" }, { nonsense: [1, 2] }, {}]) {
-        expect(await author(db, input)).toEqual({ ok: false, status: 503, error: "unavailable" });
-      }
-    }
-    expect(raw(db, journey.id)).toEqual(before);
   });
 
   it("is admin only (a token without a role too)", async () => {
@@ -249,31 +229,7 @@ describe("journey_style canvas kind: what it writes", () => {
     expect(raw(db, journey.id).draft.settings.emailStyle).toEqual(NAVY);
   });
 
-  it("header options off: a real gradient or text is refused, the defaults ignored, and a stored one kept", async () => {
-    const { db, journey } = await productWorld();
-    for (const input of [{ headerGradientColor: "#ff0000" }, { headerText: "white" }]) {
-      expect(await author(db, { journeyId: journey.id, mode: "custom", ...input })).toMatchObject({
-        ok: false,
-        status: 400,
-        error: "header_options_unavailable",
-      });
-    }
-    vi.stubEnv("EMAIL_HEADER_OPTIONS_ENABLED", "true");
-    await setJourneyStyle(db, journey.id, { ...NAVY, headerGradientColor: "#ff0000", headerText: "white" }, { publish: false });
-    vi.stubEnv("EMAIL_HEADER_OPTIONS_ENABLED", "false");
-    const r = await author(db, { journeyId: journey.id, mode: "custom", headerColor: "#0f766e", headerGradientColor: null, headerText: "auto" });
-    expect(raw(db, journey.id).draft.settings.emailStyle).toEqual({
-      headerColor: "#0f766e",
-      accentColor: "#f59e0b",
-      headerGradientColor: "#ff0000",
-      headerText: "white",
-    });
-    // Neither draws, so neither is claimed.
-    expect(r).toMatchObject({ ok: true, card: { stats: [{ label: "header", value: "#0f766e" }, { label: "button", value: "#f59e0b" }] } });
-  });
-
-  it("header options on: a gradient and header text, null for solid, auto, and a colour 2 equal to the header dropped", async () => {
-    vi.stubEnv("EMAIL_HEADER_OPTIONS_ENABLED", "true");
+  it("sets a gradient and header text: null for solid, auto, and a colour 2 equal to the header dropped", async () => {
     const { db, journey } = await productWorld();
     const r = await author(db, {
       journeyId: journey.id,
@@ -306,7 +262,6 @@ describe("journey_style canvas kind: what it writes", () => {
   });
 
   it("says a brand banner isn't used on a Custom journey", async () => {
-    vi.stubEnv("EMAIL_HEADER_OPTIONS_ENABLED", "true");
     vi.stubEnv("EMAIL_LINK_ORIGIN", "https://app.example.com");
     const { db, journey } = await productWorld();
     db.seed("tenants", TENANT_ID, {

@@ -31,8 +31,6 @@ const NOW = new Date("2027-05-10T09:00:00.000Z");
 let db: FakeFirestore;
 beforeEach(() => {
   db = new FakeFirestore();
-  vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "true");
-  vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
   vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
 });
 afterEach(() => vi.unstubAllEnvs());

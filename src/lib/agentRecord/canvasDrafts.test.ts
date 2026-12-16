@@ -205,7 +205,6 @@ describe("an image style Vizzy suggests", () => {
     });
     return db;
   };
-  beforeEach(() => vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true"));
 
   it("is superseded by a newer suggestion, and the newer one is applied unedited from its suggestedAt", async () => {
     const db = world();

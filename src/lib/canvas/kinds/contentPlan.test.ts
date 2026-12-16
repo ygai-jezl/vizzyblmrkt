@@ -184,7 +184,6 @@ describe("content_plan canvas kind", () => {
 
   it("makes the blog hero when the turn has time, in the style asked for, else asks the canvas to", async () => {
     vi.stubEnv("CREATE_BLOG_CITABLE_ENABLED", "true");
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
     vi.stubEnv("BLOG_HERO_ENABLED", "true");
     const blogIntake = { ...intake, strategy: { objective: "brand_visibility" }, topology: { hubChannel: "blog", spokeChannels: [] } };
     const research = vi.fn(async () => ({ ok: true as const, brief: {} as never, searched: true, found: { questions: 1, links: 1, facts: 1, sources: 1, verifiedSources: 1 } }));
@@ -207,7 +206,6 @@ describe("content_plan canvas kind", () => {
 
     // With them on (learning loops step 4), it gets the brand context the article card's hero
     // gets, with what was learned for the hero's style.
-    vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "true");
     vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
     __resetRateLimitState();
     makeHero.mockClear();

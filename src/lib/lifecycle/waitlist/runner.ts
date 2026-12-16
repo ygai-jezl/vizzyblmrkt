@@ -332,8 +332,7 @@ async function deliver(s: Scope, d: SendDecision): Promise<DeliverResult> {
   }
 
   // Rendered and sent exactly as the original engine does, except in the
-  // journey's own look once one is published (EMAIL_JOURNEY_STYLE_ENABLED;
-  // the original engine has none). Shadow mail carries no real unsubscribe
+  // journey's own look once one is published (the original engine has none). Shadow mail carries no real unsubscribe
   // token (the operator's inbox must never be able to unsubscribe the real person).
   const tenant = await s.cache.tenant();
   const sender = resolveSender(tenant, campaign);

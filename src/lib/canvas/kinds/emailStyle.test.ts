@@ -80,7 +80,7 @@ function world(over: Record<string, unknown> = {}): FakeFirestore {
   });
   return db;
 }
-// Today's answers and stored suggestions, pinned whole (see the "pins today's" tests).
+// The answers and stored suggestions with no header options or theme, pinned whole (see the "pins the" tests).
 const PINNED_BRAND_KIT = {
   answer: {
     ok: true,
@@ -162,26 +162,12 @@ const suggestionIn = (db: FakeFirestore) => db.raw("tenants", "ten_A")?.emailSty
 
 beforeEach(() => {
   __resetRateLimitState();
-  vi.stubEnv("EMAIL_STYLE_ENABLED", "true");
-  vi.stubEnv("BRAND_KIT_LOGOS_ENABLED", "true");
-  // Off unless a test turns it on, whatever the shell has.
-  vi.stubEnv("EMAIL_HEADER_OPTIONS_ENABLED", "false");
-  vi.stubEnv("EMAIL_THEMES_ENABLED", "false");
-  vi.stubEnv("EMAIL_WEB_FONTS_ENABLED", "false");
   brandLogos.listLogos.mockReset().mockResolvedValue(LOGOS);
   brandAssets.listBrandAssets.mockReset().mockResolvedValue([]);
 });
 afterEach(() => vi.unstubAllEnvs());
 
 describe("email_style canvas kind", () => {
-  it("is unavailable while the flag is off, even for garbage input", async () => {
-    vi.stubEnv("EMAIL_STYLE_ENABLED", "false");
-    const db = world();
-    expect(await author(db, { mode: "nope", headerColor: 42 })).toMatchObject({ ok: false, status: 503, error: "unavailable" });
-    expect(await author(db, { mode: "brand_kit" }, member)).toMatchObject({ ok: false, status: 503 });
-    expect(suggestionIn(db)).toBeUndefined();
-  });
-
   it("is admin-only: a member, or a token without a role, gets 403", async () => {
     const db = world();
     expect(await author(db, { mode: "brand_kit" }, member)).toMatchObject({ ok: false, status: 403, error: "forbidden" });
@@ -271,14 +257,6 @@ describe("email_style canvas kind", () => {
     expect(suggestionIn(db)).toMatchObject({ logoId: null, headerColor: "#000080", notes: [gone, "An earlier note"] });
   });
 
-  it("edit: doesn't claim the saved logo while Logos is off", async () => {
-    vi.stubEnv("BRAND_KIT_LOGOS_ENABLED", "false");
-    const db = world({ emailStyle: SAVED });
-    await author(db, { mode: "edit", buttonColor: "#ABC" });
-    expect(suggestionIn(db)).toMatchObject({ logoId: null, accentColor: "#aabbcc" });
-    expect(db.raw("tenants", "ten_A")?.emailStyle).toEqual(SAVED);
-  });
-
   it("edit: then over Brand, and picks, hides or names as asked", async () => {
     const db = world();
     await author(db, { mode: "edit", companyName: "  Example⁣ Co  " });
@@ -334,24 +312,23 @@ describe("email_style canvas kind", () => {
     });
   });
 
-  // Pinned whole: with no header options, this is exactly what Vizzy answers and stores today.
-  it("pins today's brand_kit answer and suggestion", async () => {
+  // Pinned whole: with no header options or theme, this is exactly what Vizzy answers and stores.
+  it("pins the brand_kit answer and suggestion", async () => {
     const db = world({ emailStyle: SAVED });
     expect(await author(db, { mode: "brand_kit" })).toEqual(PINNED_BRAND_KIT.answer);
     expect(suggestionIn(db)).toEqual(PINNED_BRAND_KIT.suggestion);
     expect(db.raw("tenants", "ten_A")?.emailStyle).toEqual(SAVED);
   });
 
-  it("pins today's edit answer and suggestion", async () => {
+  it("pins the edit answer and suggestion", async () => {
     const db = world({ emailStyle: SAVED, emailStyleSuggestion: PENDING });
     expect(await author(db, { mode: "edit", headerColor: "#000080" }, admin, "Make the header navy")).toEqual(PINNED_EDIT.answer);
     expect(suggestionIn(db)).toEqual(PINNED_EDIT.suggestion);
     expect(db.raw("tenants", "ten_A")?.emailStyle).toEqual(SAVED);
   });
 
-  // Pinned whole: themes are coming to the kind behind a flag, and with it off, an edit from
-  // Brand (nothing saved or suggested) and every refusal must stay exactly this.
-  it("pins today's edit from Brand, with nothing saved or suggested", async () => {
+  // Pinned whole: an edit from Brand (nothing saved or suggested), and every refusal.
+  it("pins an edit from Brand, with nothing saved or suggested", async () => {
     const db = world();
     const r = await author(db, { mode: "edit", buttonColor: "#FF6B35", logo: "none", companyName: "Example Co" }, admin, "Orange buttons");
     expect(r).toEqual({
@@ -374,7 +351,7 @@ describe("email_style canvas kind", () => {
     expect(db.raw("tenants", "ten_A")).not.toHaveProperty("emailStyle");
   });
 
-  it("pins today's refusals", async () => {
+  it("pins the refusals", async () => {
     const db = world();
     expect(await author(db, { mode: "brand_kit" }, member)).toEqual({ ok: false, status: 403, error: "forbidden" });
     expect(await author(db, { mode: "edit", headerColor: "navy" })).toEqual({
@@ -389,8 +366,6 @@ describe("email_style canvas kind", () => {
       error: "invalid_logo",
       issues: ["logo: that logo isn't a PNG or JPG, which Outlook needs — pick another"],
     });
-    vi.stubEnv("EMAIL_STYLE_ENABLED", "false");
-    expect(await author(db, { mode: "edit", headerColor: "#000080" })).toEqual({ ok: false, status: 503, error: "unavailable" });
     expect(suggestionIn(db)).toBeUndefined();
   });
 
@@ -402,30 +377,9 @@ describe("email_style canvas kind", () => {
 });
 
 describe("email_style canvas kind: header options", () => {
-  const on = () => vi.stubEnv("EMAIL_HEADER_OPTIONS_ENABLED", "true");
   const OPTIONS = { headerGradientColor: "#4f46e5", headerText: "white" };
 
-  it("flag off: a real colour 2 or a forced text colour is refused before anything is written or counted", async () => {
-    const db = world({ emailStyle: SAVED });
-    for (const input of [{ headerGradientColor: "#4f46e5" }, { headerText: "white" }, { headerText: "black" }]) {
-      const r = await author(db, { mode: "edit", headerColor: "#7c3aed", ...input });
-      expect(r).toEqual({
-        ok: false,
-        status: 400,
-        error: "header_options_unavailable",
-        issues: [
-          "headerGradientColor/headerText/headerImage: gradient headers, header text colour and header images aren't switched on here yet",
-        ],
-      });
-    }
-    expect(suggestionIn(db)).toBeUndefined();
-    expect(db.raw("tenants", "ten_A")?.emailStyle).toEqual(SAVED);
-    // Checked before the rate limit, so the refusals didn't use up the burst.
-    for (let i = 0; i < 3; i += 1) await author(db, { mode: "edit", headerGradientColor: "#4f46e5" });
-    for (let i = 0; i < 5; i += 1) expect(await author(db, { mode: "brand_kit" })).toMatchObject({ ok: true });
-  });
-
-  it("flag off: the defaults (null, auto) are today's look, so the answer is exactly today's", async () => {
+  it("the defaults (null, auto) asked for change nothing: exactly the answers with none", async () => {
     const db = world({ emailStyle: SAVED, emailStyleSuggestion: PENDING });
     const defaults = { headerGradientColor: null, headerText: "auto" };
     expect(await author(db, { mode: "edit", headerColor: "#000080", ...defaults }, admin, "Make the header navy")).toEqual(
@@ -437,14 +391,7 @@ describe("email_style canvas kind: header options", () => {
     expect(suggestionIn(kit)).toEqual(PINNED_BRAND_KIT.suggestion);
   });
 
-  it("flag off: nothing is carried over from a pending suggestion or saved style that has options", async () => {
-    const db = world({ emailStyle: { ...SAVED, ...OPTIONS }, emailStyleSuggestion: { ...PENDING, ...OPTIONS } });
-    expect(await author(db, { mode: "edit", headerColor: "#000080" }, admin, "Make the header navy")).toEqual(PINNED_EDIT.answer);
-    expect(suggestionIn(db)).toEqual(PINNED_EDIT.suggestion);
-  });
-
-  it("flag on, with no options asked for or stored: exactly today's answers", async () => {
-    on();
+  it("with no options asked for or stored: exactly the answers with none", async () => {
     const db = world({ emailStyle: SAVED, emailStyleSuggestion: PENDING });
     expect(await author(db, { mode: "edit", headerColor: "#000080" }, admin, "Make the header navy")).toEqual(PINNED_EDIT.answer);
     expect(suggestionIn(db)).toEqual(PINNED_EDIT.suggestion);
@@ -453,8 +400,7 @@ describe("email_style canvas kind: header options", () => {
     expect(suggestionIn(kit)).toEqual(PINNED_BRAND_KIT.suggestion);
   });
 
-  it("flag on: a purple-to-indigo gradient with white text is stored, and the card and summary say so", async () => {
-    on();
+  it("a purple-to-indigo gradient with white text is stored, and the card and summary say so", async () => {
     const db = world({ emailStyle: SAVED });
     const r = await author(
       db,
@@ -482,9 +428,8 @@ describe("email_style canvas kind: header options", () => {
     expect(db.raw("tenants", "ten_A")?.emailStyle).toEqual(SAVED);
   });
 
-  // Pinned whole: with the flag on, this is exactly what Vizzy answers and stores today.
-  it("flag on: pins today's purple-to-indigo answer and suggestion", async () => {
-    on();
+  // Pinned whole: this is exactly what Vizzy answers and stores.
+  it("pins the purple-to-indigo answer and suggestion", async () => {
     const db = world({ emailStyle: SAVED });
     const r = await author(
       db,
@@ -533,8 +478,7 @@ describe("email_style canvas kind: header options", () => {
     expect(db.raw("tenants", "ten_A")?.emailStyle).toEqual(SAVED);
   });
 
-  it("flag on: a forced text colour alone adds only the text stat", async () => {
-    on();
+  it("a forced text colour alone adds only the text stat", async () => {
     const r = await author(world(), { mode: "edit", headerColor: "#5b21b6", headerText: "black" });
     if (!r.ok) throw new Error("expected a suggestion");
     expect(r.card.stats).toEqual([
@@ -545,8 +489,7 @@ describe("email_style canvas kind: header options", () => {
     expect(r.summary).toContain("(header #5b21b6, black header text, button #ff6b35");
   });
 
-  it("flag on: edit carries the options from the pending suggestion, then from the saved style", async () => {
-    on();
+  it("edit carries the options from the pending suggestion, then from the saved style", async () => {
     const fromPending = world({ emailStyle: SAVED, emailStyleSuggestion: { ...PENDING, ...OPTIONS } });
     await author(fromPending, { mode: "edit", buttonColor: "#00aa55" });
     expect(suggestionIn(fromPending)).toMatchObject({ headerColor: "#333333", accentColor: "#00aa55", ...OPTIONS });
@@ -562,8 +505,7 @@ describe("email_style canvas kind: header options", () => {
     expect(fromSaved.raw("tenants", "ten_A")?.emailStyle).toEqual({ ...SAVED, headerGradientColor: "#111166", headerText: "black" });
   });
 
-  it("flag on: null makes the header solid and auto takes the text back to Auto", async () => {
-    on();
+  it("null makes the header solid and auto takes the text back to Auto", async () => {
     const db = world({ emailStyleSuggestion: { ...PENDING, ...OPTIONS } });
     await author(db, { mode: "edit", headerGradientColor: null }, admin, "Make the header solid again");
     expect(suggestionIn(db)).toMatchObject({ headerText: "white" });
@@ -573,8 +515,7 @@ describe("email_style canvas kind: header options", () => {
     expect(suggestionIn(db)).not.toHaveProperty("headerGradientColor");
   });
 
-  it("flag on: brand_kit starts solid with Auto text, even over a style with options", async () => {
-    on();
+  it("brand_kit starts solid with Auto text, even over a style with options", async () => {
     const db = world({ emailStyle: { ...SAVED, ...OPTIONS }, emailStyleSuggestion: { ...PENDING, ...OPTIONS } });
     const r = await author(db, { mode: "brand_kit" });
     expect(r).toEqual(PINNED_BRAND_KIT.answer);
@@ -585,16 +526,14 @@ describe("email_style canvas kind: header options", () => {
     expect(suggestionIn(db)).not.toHaveProperty("headerText");
   });
 
-  it("flag on: a colour 2 equal to the header colour draws solid, so it isn't kept", async () => {
-    on();
+  it("a colour 2 equal to the header colour draws solid, so it isn't kept", async () => {
     const db = world({ emailStyleSuggestion: { ...PENDING, headerGradientColor: "#4f46e5" } });
     await author(db, { mode: "edit", headerColor: "#4F46E5" });
     expect(suggestionIn(db)).toMatchObject({ headerColor: "#4f46e5" });
     expect(suggestionIn(db)).not.toHaveProperty("headerGradientColor");
   });
 
-  it("flag on: a saved colour 2 equal to its header colour is solid, so a new header colour doesn't make it a gradient", async () => {
-    on();
+  it("a saved colour 2 equal to its header colour is solid, so a new header colour doesn't make it a gradient", async () => {
     const db = world({ emailStyle: { ...SAVED, headerColor: "#7c3aed", headerGradientColor: "#7c3aed" } });
     const r = await author(db, { mode: "edit", headerColor: "#000080" });
     if (!r.ok) throw new Error("expected a suggestion");
@@ -604,23 +543,19 @@ describe("email_style canvas kind: header options", () => {
     expect(suggestionIn(db)).not.toHaveProperty("headerGradientColor");
   });
 
-  it("refuses a bad colour 2 or text choice with an issue the agent can fix, flag on or off", async () => {
-    for (const flag of ["true", "false"]) {
-      vi.stubEnv("EMAIL_HEADER_OPTIONS_ENABLED", flag);
-      const db = world();
-      const colour = await author(db, { mode: "edit", headerGradientColor: "indigo" });
-      expect(colour).toMatchObject({ ok: false, status: 400, error: "invalid_input" });
-      if (colour.ok) throw new Error("expected a refusal");
-      expect(colour.issues).toEqual([expect.stringContaining("headerGradientColor:")]);
-      const text = await author(db, { mode: "edit", headerText: "pink" });
-      expect(text).toMatchObject({ ok: false, status: 400, error: "invalid_input" });
-      expect(suggestionIn(db)).toBeUndefined();
-    }
+  it("refuses a bad colour 2 or text choice with an issue the agent can fix", async () => {
+    const db = world();
+    const colour = await author(db, { mode: "edit", headerGradientColor: "indigo" });
+    expect(colour).toMatchObject({ ok: false, status: 400, error: "invalid_input" });
+    if (colour.ok) throw new Error("expected a refusal");
+    expect(colour.issues).toEqual([expect.stringContaining("headerGradientColor:")]);
+    const text = await author(db, { mode: "edit", headerText: "pink" });
+    expect(text).toMatchObject({ ok: false, status: 400, error: "invalid_input" });
+    expect(suggestionIn(db)).toBeUndefined();
   });
 });
 
 describe("email_style canvas kind: header images", () => {
-  const on = () => vi.stubEnv("EMAIL_HEADER_OPTIONS_ENABLED", "true");
   const SPRING = "3f2504e0-4f89-41d3-9a0c-0305e82c3301.jpg";
   const AUTUMN = "9b2c7d4e-1a3f-4b5c-8d6e-7f8091a2b3c4.png";
   const header = (id: string, filename: string, mimeType: string, over: Record<string, unknown> = {}) => ({
@@ -653,42 +588,7 @@ describe("email_style canvas kind: header images", () => {
     brandAssets.listBrandAssets.mockResolvedValue(HEADERS);
   });
 
-  it("flag off: an image id is refused before anything is read, written or counted", async () => {
-    const db = world({ emailStyle: SAVED });
-    const r = await spring(db);
-    expect(r).toEqual({
-      ok: false,
-      status: 400,
-      error: "header_options_unavailable",
-      issues: [
-        "headerGradientColor/headerText/headerImage: gradient headers, header text colour and header images aren't switched on here yet",
-      ],
-    });
-    expect(suggestionIn(db)).toBeUndefined();
-    expect(db.raw("tenants", "ten_A")?.emailStyle).toEqual(SAVED);
-    expect(brandAssets.listBrandAssets).not.toHaveBeenCalled();
-    // Checked before the rate limit, so the refusals didn't use up the burst.
-    for (let i = 0; i < 3; i += 1) await spring(db);
-    for (let i = 0; i < 5; i += 1) expect(await author(db, { mode: "brand_kit" })).toMatchObject({ ok: true });
-  });
-
-  it('flag off: "none" is today\'s look, so the answer is exactly today\'s, and nothing is carried over', async () => {
-    const db = world({
-      emailStyle: { ...SAVED, headerImage: SAVED_IMAGE },
-      emailStyleSuggestion: { ...PENDING, headerImageId: "hdr_spring" },
-    });
-    expect(await author(db, { mode: "edit", headerColor: "#000080", headerImage: "none" }, admin, "Make the header navy")).toEqual(
-      PINNED_EDIT.answer,
-    );
-    expect(suggestionIn(db)).toEqual(PINNED_EDIT.suggestion);
-    const kit = world({ emailStyle: SAVED });
-    expect(await author(kit, { mode: "brand_kit", headerImage: "none" })).toEqual(PINNED_BRAND_KIT.answer);
-    expect(suggestionIn(kit)).toEqual(PINNED_BRAND_KIT.suggestion);
-    expect(brandAssets.listBrandAssets).not.toHaveBeenCalled();
-  });
-
-  it("flag on: an image id is stored, and the card and summary name the banner", async () => {
-    on();
+  it("an image id is stored, and the card and summary name the banner", async () => {
     const db = world({ emailStyle: SAVED });
     const r = await spring(db);
     expect(r).toEqual({
@@ -734,8 +634,7 @@ describe("email_style canvas kind: header images", () => {
     expect(db.raw("tenants", "ten_A")?.emailStyle).toEqual(SAVED);
   });
 
-  it("flag on: the gradient, text colour and logo stay alongside, for a switch back to Colour, but aren't claimed", async () => {
-    on();
+  it("the gradient, text colour and logo stay alongside, for a switch back to Colour, but aren't claimed", async () => {
     const db = world({ emailStyleSuggestion: { ...PENDING, headerGradientColor: "#4f46e5", headerText: "white" } });
     const r = await spring(db);
     if (!r.ok) throw new Error("expected a suggestion");
@@ -770,16 +669,14 @@ describe("email_style canvas kind: header images", () => {
     );
   });
 
-  it("flag on: an image with no logo and no name claims neither", async () => {
-    on();
+  it("an image with no logo and no name claims neither", async () => {
     const db = world({ emailStyleSuggestion: { ...PENDING, logoId: null, companyName: null } });
     const r = await spring(db);
     if (!r.ok) throw new Error("expected a suggestion");
     expect(r.summary).toContain('(the header image "Spring banner" (#333333 behind it), button #cc0000). ');
   });
 
-  it('flag on: "none" goes back to the colour header', async () => {
-    on();
+  it('"none" goes back to the colour header', async () => {
     const db = world({ emailStyleSuggestion: { ...PENDING, headerImageId: "hdr_spring" } });
     const r = await author(db, { mode: "edit", headerImage: "none" }, admin, "Go back to the colour header");
     if (!r.ok) throw new Error("expected a suggestion");
@@ -789,8 +686,7 @@ describe("email_style canvas kind: header images", () => {
     expect(suggestionIn(db)).toMatchObject({ headerColor: "#333333", notes: ["An earlier note"] });
   });
 
-  it("flag on: edit carries the image from the pending suggestion, then from the saved style", async () => {
-    on();
+  it("edit carries the image from the pending suggestion, then from the saved style", async () => {
     const fromPending = world({ emailStyle: { ...SAVED, headerImage: SAVED_IMAGE }, emailStyleSuggestion: { ...PENDING, headerImageId: "hdr_spring" } });
     const r = await author(fromPending, { mode: "edit", buttonColor: "#00aa55" });
     expect(r).toMatchObject({ ok: true, card: { stats: [{ label: "header", value: 'image "Spring banner"' }, { label: "button", value: "#00aa55" }] } });
@@ -802,8 +698,7 @@ describe("email_style canvas kind: header images", () => {
     expect(fromSaved.raw("tenants", "ten_A")?.emailStyle).toEqual({ ...SAVED, headerImage: SAVED_IMAGE });
   });
 
-  it("flag on: a carried-over image that's since been deleted is dropped, and says so", async () => {
-    on();
+  it("a carried-over image that's since been deleted is dropped, and says so", async () => {
     const db = world({ emailStyleSuggestion: { ...PENDING, headerImageId: "hdr_deleted" } });
     const r = await author(db, { mode: "edit", headerColor: "#000080" }, admin, "Make the header navy");
     expect(r).toMatchObject({ ok: true, warnings: [GONE, "An earlier note"], card: { warnings: 2 } });
@@ -821,8 +716,7 @@ describe("email_style canvas kind: header images", () => {
     expect(suggestionIn(saved)).toMatchObject({ headerImageId: "hdr_spring", notes: [] });
   });
 
-  it("flag on: picking a logo drops the logo notes but keeps the header image's", async () => {
-    on();
+  it("picking a logo drops the logo notes but keeps the header image's", async () => {
     const db = world({ emailStyleSuggestion: { ...PENDING, headerImageId: "hdr_deleted" } });
     await author(db, { mode: "edit", headerColor: "#000080" });
     expect(suggestionIn(db)).toMatchObject({ notes: [GONE, "An earlier note"] });
@@ -832,8 +726,7 @@ describe("email_style canvas kind: header images", () => {
     expect(suggestionIn(db)).not.toHaveProperty("headerImageId");
   });
 
-  it("flag on: brand_kit starts on the colour header, even over a style with an image", async () => {
-    on();
+  it("brand_kit starts on the colour header, even over a style with an image", async () => {
     const db = world({
       emailStyle: { ...SAVED, headerImage: SAVED_IMAGE },
       emailStyleSuggestion: { ...PENDING, headerImageId: "hdr_spring" },
@@ -845,8 +738,7 @@ describe("email_style canvas kind: header images", () => {
     expect(suggestionIn(db)).toMatchObject({ headerColor: "#0b1f3a", headerImageId: "hdr_autumn" });
   });
 
-  it("flag on: an unknown id, or one that isn't a header image an email can use, is refused", async () => {
-    on();
+  it("an unknown id, or one that isn't a header image an email can use, is refused", async () => {
     for (const id of ["hdr_other", "hdr_webp", "icon_1", "hdr_nosize", "primary", "logo_png"]) {
       // Each is a counted attempt (it's checked after the rate limit), so start each afresh.
       __resetRateLimitState();
@@ -861,8 +753,7 @@ describe("email_style canvas kind: header images", () => {
     }
   });
 
-  it("flag on: refuses a malformed id with an issue the agent can fix", async () => {
-    on();
+  it("refuses a malformed id with an issue the agent can fix", async () => {
     const db = world();
     for (const headerImage of ["", "   ", "x".repeat(65), 42]) {
       const r = await author(db, { mode: "edit", headerImage });
@@ -873,8 +764,7 @@ describe("email_style canvas kind: header images", () => {
     expect(suggestionIn(db)).toBeUndefined();
   });
 
-  it("flag on: 503 when the header images can't be listed, with nothing written", async () => {
-    on();
+  it("503 when the header images can't be listed, with nothing written", async () => {
     brandAssets.listBrandAssets.mockRejectedValue(new Error("index building"));
     const db = world({ emailStyle: SAVED });
     expect(await author(db, { mode: "edit", headerColor: "#000080" })).toEqual({
@@ -885,8 +775,7 @@ describe("email_style canvas kind: header images", () => {
     expect(suggestionIn(db)).toBeUndefined();
   });
 
-  it("flag on, with header images listed but none asked for or stored: exactly the answer with none", async () => {
-    on();
+  it("with header images listed but none asked for or stored: exactly the answer with none", async () => {
     const ask = (db: FakeFirestore) =>
       author(
         db,
@@ -907,13 +796,6 @@ describe("email_style canvas kind: header images", () => {
 });
 
 describe("email_style canvas kind: themes", () => {
-  const on = () => vi.stubEnv("EMAIL_THEMES_ENABLED", "true");
-  const THEMES_OFF = {
-    ok: false,
-    status: 400,
-    error: "themes_unavailable",
-    issues: ["theme/headingFont/bodyFont/useBrandFonts: email themes and fonts aren't switched on here yet"],
-  };
   const EDITORIAL = { preset: "editorial", headingFont: "playfair-display" };
   // Brand › Fonts: a heading email has (Playfair Display), and a body font it doesn't.
   const TYPOGRAPHY = {
@@ -925,53 +807,7 @@ describe("email_style canvas kind: themes", () => {
   const NOT_FOR_TEXT = "“Example Sans” isn't available for email yet, so text keeps the current font";
   const tail = " It's only a suggestion: nothing changes until an admin reviews and saves it in Brand › Email style.";
 
-  it("flag off: a real look, font or Brand fonts is refused before anything is read, written or counted", async () => {
-    const db = world({ emailStyle: SAVED });
-    for (const input of [
-      { theme: "modern" },
-      { theme: "classic", headingFont: "inter" },
-      { bodyFont: "georgia" },
-      { useBrandFonts: true },
-    ]) {
-      expect(await author(db, { mode: "edit", ...input })).toEqual(THEMES_OFF);
-    }
-    expect(brandLogos.listLogos).not.toHaveBeenCalled();
-    expect(suggestionIn(db)).toBeUndefined();
-    expect(db.raw("tenants", "ten_A")?.emailStyle).toEqual(SAVED);
-    for (let i = 0; i < 5; i += 1) expect(await author(db, { mode: "brand_kit" })).toMatchObject({ ok: true });
-  });
-
-  it('flag off: "classic", the system font and no Brand fonts are today\'s look, so the answers are exactly today\'s', async () => {
-    const today = { theme: "classic", headingFont: "system", bodyFont: "system", useBrandFonts: false };
-    const db = world({ emailStyle: SAVED, emailStyleSuggestion: PENDING });
-    expect(await author(db, { mode: "edit", headerColor: "#000080", ...today }, admin, "Make the header navy")).toEqual(
-      PINNED_EDIT.answer,
-    );
-    expect(suggestionIn(db)).toEqual(PINNED_EDIT.suggestion);
-    const kit = world({ emailStyle: SAVED });
-    expect(await author(kit, { mode: "brand_kit", theme: "classic" })).toEqual(PINNED_BRAND_KIT.answer);
-    expect(suggestionIn(kit)).toEqual(PINNED_BRAND_KIT.suggestion);
-  });
-
-  it("flag off: nothing is carried over from a pending suggestion or saved style that has a theme", async () => {
-    const db = world({
-      emailStyle: { ...SAVED, theme: { preset: "modern" } },
-      emailStyleSuggestion: { ...PENDING, theme: EDITORIAL, notes: [NOT_FOR_TEXT] },
-    });
-    expect(await author(db, { mode: "edit", headerColor: "#000080", logo: "primary" }, admin, "Make the header navy")).toEqual({
-      ...PINNED_EDIT.answer,
-      warnings: [],
-      card: { ...PINNED_EDIT.answer.card, warnings: 0 },
-    });
-    expect(suggestionIn(db)).toEqual({ ...PINNED_EDIT.suggestion, notes: [] });
-    const kit = world({ emailStyle: { ...SAVED, theme: { preset: "modern" } } });
-    expect(await author(kit, { mode: "brand_kit" })).toEqual(PINNED_BRAND_KIT.answer);
-    expect(suggestionIn(kit)).toEqual(PINNED_BRAND_KIT.suggestion);
-  });
-
-  it("flag on, with no theme asked for or stored: exactly today's answers", async () => {
-    on();
-    vi.stubEnv("EMAIL_WEB_FONTS_ENABLED", "true");
+  it("with no theme asked for or stored: exactly the answers with none", async () => {
     const db = world({ emailStyle: SAVED, emailStyleSuggestion: PENDING });
     expect(await author(db, { mode: "edit", headerColor: "#000080" }, admin, "Make the header navy")).toEqual(PINNED_EDIT.answer);
     expect(suggestionIn(db)).toEqual(PINNED_EDIT.suggestion);
@@ -980,9 +816,8 @@ describe("email_style canvas kind: themes", () => {
     expect(suggestionIn(kit)).toEqual(PINNED_BRAND_KIT.suggestion);
   });
 
-  // Pinned whole: a look with its own fonts, with web fonts off.
-  it("flag on: pins a Modern answer and suggestion", async () => {
-    on();
+  // Pinned whole: a look with its own fonts.
+  it("pins a Modern answer and suggestion", async () => {
     const db = world({ emailStyle: SAVED });
     expect(await author(db, { mode: "edit", theme: "modern" }, admin, "Make my emails feel more modern")).toEqual({
       ok: true,
@@ -992,7 +827,7 @@ describe("email_style canvas kind: themes", () => {
       url: "/admin/brand-kit/email-style",
       summary:
         'Suggested an Email style (header #222244, button #00aa55, theme Modern (Inter / Inter), your logo, the name "Example Co"). ' +
-        "Web fonts aren't switched on yet, so every inbox shows Segoe UI or Helvetica in place of Inter." +
+        "Inter shows in Apple Mail and Outlook for Mac; Gmail, Outlook.com and most other inboxes show Segoe UI or Helvetica instead." +
         tail,
       warnings: [],
       card: {
@@ -1027,9 +862,7 @@ describe("email_style canvas kind: themes", () => {
     expect(db.raw("tenants", "ten_A")?.emailStyle).toEqual(SAVED);
   });
 
-  it("flag on: with web fonts on, says which inboxes show them and what the rest show", async () => {
-    on();
-    vi.stubEnv("EMAIL_WEB_FONTS_ENABLED", "true");
+  it("says which inboxes show the web fonts and what the rest show", async () => {
     const cases: Array<[string, string]> = [
       ["modern", " Inter shows in Apple Mail and Outlook for Mac; Gmail, Outlook.com and most other inboxes show Segoe UI or Helvetica instead."],
       ["editorial", " Lora shows in Apple Mail and Outlook for Mac; Gmail, Outlook.com and most other inboxes show Georgia instead."],
@@ -1050,8 +883,7 @@ describe("email_style canvas kind: themes", () => {
     expect(safe.summary).toContain('theme Modern (Arial / Verdana), your logo, the name "Example Co").' + tail);
   });
 
-  it("flag on: fonts go over the look's own, and only differing ones are stored", async () => {
-    on();
+  it("fonts go over the look's own, and only differing ones are stored", async () => {
     const db = world({ emailStyle: SAVED });
     const r = await author(db, { mode: "edit", theme: "editorial", headingFont: "playfair-display" });
     expect(r).toMatchObject({ ok: true, card: { stats: [{}, {}, { label: "theme", value: "Editorial (Playfair Display / Georgia)" }] } });
@@ -1066,8 +898,7 @@ describe("email_style canvas kind: themes", () => {
     expect(suggestionIn(db)?.theme).toEqual({ preset: "friendly" });
   });
 
-  it("flag on: edit carries the theme from the pending suggestion, then from the saved style", async () => {
-    on();
+  it("edit carries the theme from the pending suggestion, then from the saved style", async () => {
     const fromPending = world({ emailStyle: { ...SAVED, theme: { preset: "modern" } }, emailStyleSuggestion: { ...PENDING, theme: EDITORIAL } });
     const r = await author(fromPending, { mode: "edit", buttonColor: "#00aa55" });
     expect(r).toMatchObject({ ok: true, card: { stats: [{}, {}, { label: "theme", value: "Editorial (Playfair Display / Georgia)" }] } });
@@ -1079,8 +910,7 @@ describe("email_style canvas kind: themes", () => {
     expect(fromSaved.raw("tenants", "ten_A")?.emailStyle).toEqual({ ...SAVED, theme: { preset: "modern", bodyFont: "lora" } });
   });
 
-  it('flag on: "classic" takes the theme away, and the answer says so', async () => {
-    on();
+  it('"classic" takes the theme away, and the answer says so', async () => {
     const db = world({ emailStyle: { ...SAVED, theme: { preset: "modern" } } });
     const r = await author(db, { mode: "edit", theme: "classic" }, admin, "Go back to the classic look");
     if (!r.ok) throw new Error("expected a suggestion");
@@ -1095,8 +925,7 @@ describe("email_style canvas kind: themes", () => {
     expect(suggestionIn(db)?.theme).toEqual({ preset: "classic", bodyFont: "georgia" });
   });
 
-  it("flag on: brand_kit keeps the saved theme, not the pending one; an asked-for look goes on top", async () => {
-    on();
+  it("brand_kit keeps the saved theme, not the pending one; an asked-for look goes on top", async () => {
     const db = world({ emailStyle: { ...SAVED, theme: { preset: "modern" } }, emailStyleSuggestion: { ...PENDING, theme: EDITORIAL } });
     const r = await author(db, { mode: "brand_kit" });
     expect(r).toMatchObject({ ok: true, card: { stats: [{ value: "#0b1f3a" }, { value: "#ff6b35" }, { label: "theme", value: "Modern (Inter / Inter)" }] } });
@@ -1105,8 +934,7 @@ describe("email_style canvas kind: themes", () => {
     expect(suggestionIn(db)?.theme).toEqual({ preset: "friendly" });
   });
 
-  it("flag on: useBrandFonts takes Brand's fonts where email has them, and says which it can't", async () => {
-    on();
+  it("useBrandFonts takes Brand's fonts where email has them, and says which it can't", async () => {
     const db = world({ emailStyle: { ...SAVED, theme: { preset: "modern" } }, brandTypography: TYPOGRAPHY });
     const r = await author(db, { mode: "edit", useBrandFonts: true }, admin, "Use my brand fonts in emails");
     expect(r).toMatchObject({
@@ -1129,8 +957,7 @@ describe("email_style canvas kind: themes", () => {
     expect(suggestionIn(db)).toMatchObject({ theme: { preset: "modern" }, notes: [] });
   });
 
-  it("flag on: useBrandFonts with no brand fonts keeps the fonts, with a note", async () => {
-    on();
+  it("useBrandFonts with no brand fonts keeps the fonts, with a note", async () => {
     __resetRateLimitState();
     const db = world({ emailStyle: SAVED });
     const r = await author(db, { mode: "edit", useBrandFonts: true });
@@ -1138,23 +965,20 @@ describe("email_style canvas kind: themes", () => {
     expect(suggestionIn(db)).not.toHaveProperty("theme");
   });
 
-  it("refuses an unknown look or font with an issue the agent can fix, flag on or off", async () => {
-    for (const flag of ["false", "true"]) {
-      vi.stubEnv("EMAIL_THEMES_ENABLED", flag);
-      const db = world();
-      for (const [input, field] of [
-        [{ theme: "brutalist" }, "theme:"],
-        [{ theme: "Modern" }, "theme:"],
-        [{ headingFont: "comic-sans" }, "headingFont:"],
-        [{ bodyFont: "'Inter',sans-serif" }, "bodyFont:"],
-        [{ useBrandFonts: "yes" }, "useBrandFonts:"],
-      ] as const) {
-        const r = await author(db, { mode: "edit", ...input });
-        expect(r).toMatchObject({ ok: false, status: 400, error: "invalid_input" });
-        if (r.ok) throw new Error("expected a refusal");
-        expect(r.issues).toEqual([expect.stringContaining(field)]);
-      }
-      expect(suggestionIn(db)).toBeUndefined();
+  it("refuses an unknown look or font with an issue the agent can fix", async () => {
+    const db = world();
+    for (const [input, field] of [
+      [{ theme: "brutalist" }, "theme:"],
+      [{ theme: "Modern" }, "theme:"],
+      [{ headingFont: "comic-sans" }, "headingFont:"],
+      [{ bodyFont: "'Inter',sans-serif" }, "bodyFont:"],
+      [{ useBrandFonts: "yes" }, "useBrandFonts:"],
+    ] as const) {
+      const r = await author(db, { mode: "edit", ...input });
+      expect(r).toMatchObject({ ok: false, status: 400, error: "invalid_input" });
+      if (r.ok) throw new Error("expected a refusal");
+      expect(r.issues).toEqual([expect.stringContaining(field)]);
     }
+    expect(suggestionIn(db)).toBeUndefined();
   });
 });

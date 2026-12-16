@@ -3,7 +3,6 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import type { ProductConnection } from "@/lib/types/productConnection";
 import type { ProductUser } from "@/lib/types/productUser";
 import { verifyCanvasContext, isCanvasAuthConfigured, tenantContextFromCanvasToken } from "@/lib/canvas/auth";
-import { isEmailJourneyStyleEnabled, isEmailStyleEnabled } from "@/lib/email/flags";
 import { continuesFromId, type LifecycleJourney } from "@/lib/types/lifecycle";
 import { validateLifecycleDraft } from "./graph";
 import { isLifecycleChatAuthoringEnabled, isLifecycleDateStartEnabled, isLifecycleEnabled, isLifecycleJourneyLinksEnabled } from "./flags";
@@ -149,11 +148,11 @@ export async function agentLifecycleContext(ctx: TenantContext, db?: FirestoreLi
       senderName: tenant?.emailSenderConfig?.senderName ?? null,
       workspaces: workspaces.map((w) => ({ id: w.id, name: (w as { name?: string }).name ?? w.id })),
       // With a saved Email style, branded emails get the header band and button colour, so
-      // bodies shouldn't bring their own. Only sent while the flag is on.
-      ...(isEmailStyleEnabled() ? { emailStyle: { configured: Boolean(tenant?.emailStyle) } } : {}),
+      // bodies shouldn't bring their own.
+      emailStyle: { configured: Boolean(tenant?.emailStyle) },
       // A journey can wear its own header and button colours (the journey_style kind), set
-      // in its draft. Only sent while journey styles are on.
-      ...(isEmailStyleEnabled() && isEmailJourneyStyleEnabled() ? { journeyStyle: { enabled: true } } : {}),
+      // in its draft.
+      journeyStyle: { enabled: true },
       // Vizzy can read ONE person's situation, without their identity (get_person_brief). Only
       // sent while that is on.
       ...(isPersonBriefEnabled() ? { personBrief: { enabled: true } } : {}),

@@ -6,7 +6,6 @@ import type { LifecycleJourney } from "@/lib/types/lifecycle";
 import { normalizeHex } from "@/lib/content/create/colorPalette";
 import type { ResolvedEmailStyle } from "@/lib/email/emailStyle";
 import { resolveEmailStyle } from "@/lib/email/resolveEmailStyle";
-import { isEmailHeaderOptionsEnabled, isEmailJourneyStyleEnabled, isEmailStyleEnabled } from "@/lib/email/flags";
 import { setLifecycleDraftEmailStyle } from "@/lib/lifecycle/service";
 import {
   findStyledJourney,
@@ -29,13 +28,11 @@ import type { CanvasAuthorArgs, CanvasAuthorOutcome, CanvasKind } from "../types
  * do: the brand's Email style (`brand`), or Custom header and button colours (`custom`), on the
  * colour header with the brand's logo, name and theme. It writes ONLY the draft's
  * `settings.emailStyle`, in a transaction; the journey's emails change when an admin publishes it.
- * Admins only; needs EMAIL_STYLE_ENABLED and EMAIL_JOURNEY_STYLE_ENABLED.
+ * Admins only.
  *
  * The journey is the one in view (`journeyId`) or a launch's welcome journey (`campaignId`),
  * exactly one, in the token's tenant. `custom` starts from the draft's Custom colours, else the
- * brand's, and any colours given go on top. A gradient and header text need
- * EMAIL_HEADER_OPTIONS_ENABLED: off, a real one is refused, null and "auto" are ignored, and what's
- * stored is kept (it doesn't draw).
+ * brand's, and any colours given go on top, a gradient and header text included.
  *
  * The outcome and card ids are the journey's, so the journey editor reloads when it's in view.
  */
@@ -59,7 +56,6 @@ const JourneyStyleInput = JourneyRefSchema.extend({
 
 const AUTHOR_LIMIT = { prefix: "journey_style_author", burstLimit: 5, hourlyLimit: 20 };
 const NOTE = "Saved to the draft — publish the journey to apply it.";
-const OPTIONS_OFF = "headerGradientColor/headerText: gradient headers and header text colour aren't switched on here yet";
 const BRAND_TAKES_NO_COLOURS = "mode: brand uses the brand's Email style, so it takes no colours (use custom)";
 
 const issuesOf = (error: z.ZodError) => error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`);
@@ -75,16 +71,15 @@ function customStyle(
   stored: StoredJourneyStyle | null,
   given: Fields,
   brand: ResolvedEmailStyle | null,
-  headerOptions: boolean,
 ): JourneyEmailStyle {
-  let style: JourneyEmailStyle = { ...customJourneyStyle(stored, brand, headerOptions) };
+  let style: JourneyEmailStyle = { ...customJourneyStyle(stored, brand, true) };
   if (given.headerColor) style.headerColor = given.headerColor;
   if (given.buttonColor) style.accentColor = given.buttonColor;
-  if (headerOptions && given.headerGradientColor !== undefined) {
+  if (given.headerGradientColor !== undefined) {
     const { headerGradientColor: _dropped, ...solid } = style;
     style = given.headerGradientColor ? { ...solid, headerGradientColor: given.headerGradientColor } : solid;
   }
-  if (headerOptions && given.headerText !== undefined) style = withJourneyHeaderText(style, given.headerText);
+  if (given.headerText !== undefined) style = withJourneyHeaderText(style, given.headerText);
   if (style.headerGradientColor === style.headerColor) {
     const { headerGradientColor: _same, ...solid } = style;
     style = solid;
@@ -96,12 +91,11 @@ function customStyle(
 function outcome(
   journey: LifecycleJourney,
   style: StoredJourneyStyle | null,
-  opts: { brand: ResolvedEmailStyle | null; headerOptions: boolean; warnings: string[]; saved: "created" | "rewritten" },
+  opts: { brand: ResolvedEmailStyle | null; warnings: string[]; saved: "created" | "rewritten" },
 ): CanvasAuthorOutcome {
   const url = `/admin/lifecycle/${journey.id}`;
-  // The gradient and header text only draw with header options on, so only then are they claimed.
-  const gradient = opts.headerOptions ? style?.headerGradientColor : undefined;
-  const text = opts.headerOptions ? style?.headerText : undefined;
+  const gradient = style?.headerGradientColor;
+  const text = style?.headerText;
   const applies = journey.publishedVersion
     ? "Its emails keep their current look until you publish the journey; then every email it sends from then on wears it."
     : "It applies once the journey is published.";
@@ -149,7 +143,6 @@ export async function authorJourneyStyle(
   { ctx, input, made }: CanvasAuthorArgs,
   deps: { db?: FirestoreLike } = {},
 ): Promise<CanvasAuthorOutcome> {
-  if (!isEmailStyleEnabled() || !isEmailJourneyStyleEnabled()) return { ok: false, status: 503, error: "unavailable" };
   // Publishing is admin-only, so setting what it publishes is too. A token without a role fails closed.
   if (ctx.role !== "admin") return { ok: false, status: 403, error: "forbidden" };
   // The canvas request's own keys aren't the kind's.
@@ -166,11 +159,6 @@ export async function authorJourneyStyle(
   ) {
     return { ok: false, status: 400, error: "invalid_input", issues: [BRAND_TAKES_NO_COLOURS] };
   }
-  const headerOptions = isEmailHeaderOptionsEnabled();
-  // Off, only a real option is refused: null (solid) and "auto" are the look it draws anyway.
-  if (!headerOptions && (given.headerGradientColor || (given.headerText && given.headerText !== "auto"))) {
-    return { ok: false, status: 400, error: "header_options_unavailable", issues: [OPTIONS_OFF] };
-  }
   if (await isRateLimited(`tenant:${ctx.tenantId}`, AUTHOR_LIMIT, { db: deps.db })) {
     return { ok: false, status: 429, error: "rate_limited" };
   }
@@ -183,7 +171,7 @@ export async function authorJourneyStyle(
   const saved = await setLifecycleDraftEmailStyle(
     ctx,
     found.journey.id,
-    (stored) => (given.mode === "brand" ? null : customStyle(stored, given, brand, headerOptions)),
+    (stored) => (given.mode === "brand" ? null : customStyle(stored, given, brand)),
     { db: deps.db, authoredBy: "agent" },
   );
   if (!saved.ok) {
@@ -203,7 +191,6 @@ export async function authorJourneyStyle(
   const engineNote = launchEngineNote(found.launch);
   return outcome(saved.value, readJourneyStyle(saved.value.draft.settings.emailStyle), {
     brand,
-    headerOptions,
     warnings: engineNote ? [engineNote] : [],
     saved: savedFrom(recorded, false),
   });

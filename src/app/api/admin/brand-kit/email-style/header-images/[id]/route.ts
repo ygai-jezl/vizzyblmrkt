@@ -3,14 +3,13 @@ import { deleteBrandAsset, getBrandAsset } from "@/lib/admin/brandAssets";
 import { deleteBrandAssetBytes } from "@/lib/tenant/brandAssetStore";
 import { clearTenantEmailStyleHeaderImage } from "@/lib/tenant/control";
 import { emailStyleAdmin } from "@/lib/email/emailStyleAdmin";
-import { isEmailHeaderOptionsEnabled } from "@/lib/email/flags";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
  * Delete an email header image (Brand › Email style): the row and the bytes. Admin-only (a
- * member can't delete any of them), and only with EMAIL_HEADER_OPTIONS_ENABLED. If the saved
+ * member can't delete any of them). If the saved
  * style uses it, the style goes back to its header colour first, so a failure leaves the image
  * in place rather than a style pointing at nothing; `cleared` says whether it did. It clears
  * again once the row is gone, for a Save that checked the image before the delete but wrote it
@@ -22,9 +21,6 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
   const g = await emailStyleAdmin(req);
   if (!g.ok) return g.response;
   const { ctx } = g;
-  if (!isEmailHeaderOptionsEnabled()) {
-    return NextResponse.json({ error: "header_options_disabled" }, { status: 503 });
-  }
   const { id } = await params;
   const image = await getBrandAsset(ctx, id);
   if (!image || image.category !== "header") {

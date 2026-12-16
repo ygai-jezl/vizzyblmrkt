@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
 vi.mock("@/lib/auth/session", () => session);
@@ -15,10 +15,8 @@ const admin = { tenantId: "ten_A", region: "us", userId: "u", role: "admin" };
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
   session.getAdminContext.mockResolvedValue(admin);
 });
-afterEach(() => vi.unstubAllEnvs());
 
 describe("GET image style preview", () => {
   it("draws the template as a PNG, previewing an unsaved accent and logo choice", async () => {
@@ -39,18 +37,14 @@ describe("GET image style preview", () => {
     expect(call.tenant.imageStyle.accentHex).toBe("#111111");
   });
 
-  it("admins only, switch on only, and a failed render says so", async () => {
+  it("admins only, and a failed render says so", async () => {
     session.getAdminContext.mockResolvedValueOnce({ ...admin, role: "member" });
     expect((await get("styleId=headline_card")).status).toBe(403);
     render.renderStyleImage.mockResolvedValueOnce(null);
     expect((await get("styleId=headline_card")).status).toBe(502);
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "false");
-    expect((await get("styleId=headline_card")).status).toBe(503);
   });
 
-  it("previews the v2 drawn styles with sample numbers only while they can be picked; never Split card", async () => {
-    expect((await get("styleId=data_story")).status).toBe(400);
-    vi.stubEnv("BRAND_IMAGE_STYLE_MORE_ENABLED", "true");
+  it("previews the v2 drawn styles with sample numbers; never Split card", async () => {
     await get("styleId=data_story");
     expect(render.renderStyleImage.mock.calls[0]![0]).toMatchObject({ template: "data_story", chart: { source: "Sample numbers" } });
     await get("styleId=type_poster");

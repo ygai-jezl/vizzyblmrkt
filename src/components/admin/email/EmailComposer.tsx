@@ -20,7 +20,7 @@ export interface EmailComposerValue {
   subject: string;
   body: string;
   heroImageUrl?: string | null;
-  /** The hero's own style (BRAND_IMAGE_STYLE_ENABLED); null/absent = the brand's. */
+  /** The hero's own style; null/absent = the brand's. */
   heroImageStyleId?: string | null;
   agentMeta?: { source: "agent3" | "human"; variantId?: string; at?: string };
 }

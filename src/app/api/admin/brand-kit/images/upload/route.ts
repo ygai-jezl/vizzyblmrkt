@@ -10,7 +10,6 @@ import {
 } from "@/lib/workspace/assetStore";
 import { recordImageAsset } from "@/lib/admin/brandKit";
 import { refreshExemplarStyle } from "@/lib/content/create/styleProfile";
-import { isBrandKitEnabled } from "@/lib/content/brandKit";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { countImageVote } from "@/lib/loops/imageRows";
 import { profileImage } from "@/lib/loops/learners/votes";
@@ -29,7 +28,7 @@ const DEFAULT_SEED_RATING = 9;
  * Bytes must live under a REAL workspace the tenant owns — the authenticated asset proxy
  * re-validates workspace ownership (verifyWorkspace), so a synthetic partition would 404
  * the thumbnail. We therefore attach the seed to the tenant's first workspace purely as a
- * storage partition; the registry row is tenant-wide as usual. FLAG-GATED (BRAND_KIT_ENABLED).
+ * storage partition; the registry row is tenant-wide as usual.
  * Type is trusted from the magic-byte sniff inside storeWorkspaceImage, not the client.
  */
 export async function POST(req: Request) {
@@ -37,9 +36,6 @@ export async function POST(req: Request) {
   if (blocked) return blocked;
   const ctx = await getAdminContext();
   if (!ctx) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  if (!isBrandKitEnabled()) {
-    return NextResponse.json({ error: "brand_kit_disabled" }, { status: 503 });
-  }
 
   // A real, owned workspace to store the bytes under (any one — it's just the GCS/proxy
   // partition; the seed is tenant-wide via the registry).

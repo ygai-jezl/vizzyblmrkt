@@ -167,7 +167,6 @@ describe("switching a launch to the lifecycle engine", () => {
   });
 
   it("switching after a rehearsal keeps the journey's own email style, and makes it live", async () => {
-    vi.stubEnv("EMAIL_JOURNEY_STYLE_ENABLED", "true");
     const NAVY = { headerColor: "#0b1f3a", accentColor: "#ff6b35" };
     const w = world();
     await switchEngine(ctx, CAMPAIGN_ID, "rehearse", { db: w.db, nowMs: T0 });

@@ -10,8 +10,7 @@ import {
 } from "@/lib/content/create/styleProfile";
 import { canonicalStyleId } from "@/lib/content/imageStyle/catalogue";
 import { learnsFromThumbs } from "@/lib/content/imageStyle/learning";
-import { isBrandImageStyleEnabled, isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
-import { isBrandKitEnabled } from "@/lib/content/brandKit";
+import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { VOTE_NOTE_CHARS } from "@/lib/loops/reasons";
 import { NOTE_REFUSED_MESSAGE } from "@/lib/loops/textCheck";
 import { profileImage } from "@/lib/loops/learners/votes";
@@ -47,16 +46,12 @@ const REASON_STATUS: Record<VoteReasonRefusal, number> = { not_found: 404, no_vo
  * image's aesthetic + re-synthesize the tenant's learned style); a 👎 / clear just
  * re-synthesizes from the remaining exemplars. The style work is fire-and-forget so the
  * vote returns instantly and never fails on a model blip. Tenant-scoped load + write.
- * FLAG-GATED (503 until BRAND_KIT_ENABLED).
  */
 export async function POST(req: Request, { params }: RouteParams) {
   const blocked = sameOriginGuard(req);
   if (blocked) return blocked;
   const ctx = await getAdminContext();
   if (!ctx) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  if (!isBrandKitEnabled()) {
-    return NextResponse.json({ error: "brand_kit_disabled" }, { status: 503 });
-  }
 
   const { assetId } = await params;
   const body: unknown = await req.json().catch(() => null);
@@ -109,9 +104,9 @@ export async function POST(req: Request, { params }: RouteParams) {
   } else {
     await refreshLearnedImageStyle(ctx).catch(() => {});
   }
-  // Learning per style (BRAND_IMAGE_STYLE_ENABLED): the vote also teaches the image's own style.
+  // Learning per style: the vote also teaches the image's own style.
   const bucket = canonicalStyleId(updated.style);
-  if (isBrandImageStyleEnabled() && bucket && learnsFromThumbs(bucket)) {
+  if (bucket && learnsFromThumbs(bucket)) {
     await refreshLearnedStyleBucket(ctx, bucket).catch(() => {});
   }
 

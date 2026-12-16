@@ -1,9 +1,8 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { requireAdminContext } from "@/lib/auth/session";
 import { forTenant } from "@/lib/tenant";
-import { isBrandVoiceEnabled, BRAND_KIT_ROUTE } from "@/lib/content/brandKit";
+import { BRAND_KIT_ROUTE } from "@/lib/content/brandKit";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { BrandVoiceEditor } from "@/components/admin/brand-kit/BrandVoiceEditor";
@@ -13,11 +12,10 @@ export const dynamic = "force-dynamic";
 /**
  * Brand Kit → Brand voice. Author the tenant-global brand voice (Summary / Do / Don't /
  * guidelines) that grounds all AI-generated copy. Distinct from Account → Brand (the
- * PDF-extracted guidelines kit). Flag-gated by BRAND_VOICE_ENABLED.
+ * PDF-extracted guidelines kit).
  */
 export default async function BrandVoicePage() {
   const ctx = await requireAdminContext();
-  if (!isBrandVoiceEnabled()) notFound();
   // Nav v2 phase 3: make the precedence visible. A programme's own voice is a
   // fallback — generation uses it only while this brand voice is empty.
   const phase3 = isNavV2Phase3Enabled();

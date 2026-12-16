@@ -21,12 +21,6 @@ import { emailHeaderImages, emailStyleLogos, type EmailHeaderImageRow } from "@/
 import { EMAIL_FONTS, isWebFont } from "@/lib/email/emailFonts";
 import { compactTheme } from "@/lib/email/emailThemes";
 import {
-  isEmailHeaderOptionsEnabled,
-  isEmailStyleEnabled,
-  isEmailThemesEnabled,
-  isEmailWebFontsEnabled,
-} from "@/lib/email/flags";
-import {
   brandFontsToEmail,
   isBrandFontNote,
   presetTheme,
@@ -46,16 +40,13 @@ import type { CanvasAuthorArgs, CanvasAuthorOutcome, CanvasKind } from "../types
  *  - `edit`: start from the pending suggestion, else the saved style, else Brand.
  * Any fields the agent sends go on top.
  *
- * Header options (EMAIL_HEADER_OPTIONS_ENABLED): a gradient's second colour, a forced header
- * text colour, and a header image an admin uploaded on the page (Vizzy can't upload one). Off, a
- * default (null = solid, "auto", "none" = the colour header) is today's look and is ignored, a
- * real option is refused, and nothing is carried over, so the kind is exactly as before.
+ * Header options: a gradient's second colour, a forced header text colour, and a header image
+ * an admin uploaded on the page (Vizzy can't upload one).
  *
- * Themes (EMAIL_THEMES_ENABLED): a look (Classic, Modern, Editorial, Friendly), which brings its
- * own fonts, then Brand's fonts where email has them (`useBrandFonts`), then a heading and a body
- * font by id. `edit` carries the theme over as it does the rest; `brand_kit` keeps the saved one,
- * as the page's "Use brand kit" leaves the Theme as it is. Off, Classic and the system font are
- * today's look and are ignored, anything else is refused, and nothing is carried over.
+ * Themes: a look (Classic, Modern, Editorial, Friendly), which brings its own fonts, then Brand's
+ * fonts where email has them (`useBrandFonts`), then a heading and a body font by id. `edit`
+ * carries the theme over as it does the rest; `brand_kit` keeps the saved one, as the page's
+ * "Use brand kit" leaves the Theme as it is.
  */
 
 /** A colour as the agent may send it (#abc, #aabbccdd, rgb()), made #rrggbb. */
@@ -91,10 +82,7 @@ const EmailStyleInput = z.object({
 const AUTHOR_LIMIT = { prefix: "email_style_author", burstLimit: 5, hourlyLimit: 20 };
 const NOTE = "Suggestion — nothing changes until an admin applies it.";
 const LOGO_GONE = "Your chosen logo is no longer available — pick another in Brand › Email style";
-const OPTIONS_OFF =
-  "headerGradientColor/headerText/headerImage: gradient headers, header text colour and header images aren't switched on here yet";
 const IMAGE_GONE = "Your header image is no longer available — upload or pick one in Brand › Email style";
-const THEMES_OFF = "theme/headingFont/bodyFont/useBrandFonts: email themes and fonts aren't switched on here yet";
 
 type HeaderOptions = Pick<EmailStyleSuggestion, "headerGradientColor" | "headerText" | "headerImageId">;
 type StyleFields = Pick<EmailStyleSuggestion, "logoId" | "companyName" | "headerColor" | "accentColor" | "notes" | "theme"> &
@@ -103,10 +91,10 @@ type StyleFields = Pick<EmailStyleSuggestion, "logoId" | "companyName" | "header
 const issuesOf = (error: z.ZodError) => error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`);
 
 /**
- * What `edit` starts from: the pending suggestion, else the saved style, else Brand. The
- * header options and the theme come along only with them on.
+ * What `edit` starts from: the pending suggestion, else the saved style, else Brand, with its
+ * header options and theme.
  */
-function editBase(tenant: Tenant, fromBrandKit: StyleFields, on: { headerOptions: boolean; themes: boolean }): StyleFields {
+function editBase(tenant: Tenant, fromBrandKit: StyleFields): StyleFields {
   const pending = tenant.emailStyleSuggestion;
   if (pending) {
     const { logoId, companyName, headerColor, accentColor, notes } = pending;
@@ -116,8 +104,8 @@ function editBase(tenant: Tenant, fromBrandKit: StyleFields, on: { headerOptions
       headerColor,
       accentColor,
       notes,
-      ...(on.headerOptions ? optionsOf(pending) : {}),
-      ...(on.themes ? themeOf(pending.theme) : {}),
+      ...optionsOf(pending),
+      ...themeOf(pending.theme),
     };
   }
   const saved = tenant.emailStyle;
@@ -129,8 +117,8 @@ function editBase(tenant: Tenant, fromBrandKit: StyleFields, on: { headerOptions
       headerColor,
       accentColor,
       notes: [],
-      ...(on.headerOptions ? optionsOf({ ...saved, headerImageId: saved.headerImage?.id }) : {}),
-      ...(on.themes ? themeOf(saved.theme) : {}),
+      ...optionsOf({ ...saved, headerImageId: saved.headerImage?.id }),
+      ...themeOf(saved.theme),
     };
   }
   return fromBrandKit;
@@ -144,18 +132,18 @@ function themeOf(theme: EmailTheme | undefined): Pick<StyleFields, "theme"> {
 
 /**
  * What most inboxes show in place of the theme's web fonts, as the page's hint has it, since
- * only a few load them (none at all while web fonts are off); "" with no web font.
+ * only a few load them; "" with no web font.
  */
-function webFontLine(theme: EmailTheme, webFonts: boolean): string {
+function webFontLine(theme: EmailTheme): string {
   const { headingFont, bodyFont } = themeForForm(theme);
   const web = [...new Set([headingFont, bodyFont])].filter(isWebFont).map((id) => EMAIL_FONTS[id]);
   if (!web.length) return "";
   const names = web.map((f) => f.label).join(" and ");
   const fallbacks = [...new Set(web.map((f) => f.web!.fallback))].join(" and ");
-  return webFonts
-    ? ` ${names} ${web.length > 1 ? "show" : "shows"} in Apple Mail and Outlook for Mac; Gmail, Outlook.com and most ` +
-        `other inboxes show ${fallbacks} instead.`
-    : ` Web fonts aren't switched on yet, so every inbox shows ${fallbacks} in place of ${names}.`;
+  return (
+    ` ${names} ${web.length > 1 ? "show" : "shows"} in Apple Mail and Outlook for Mac; Gmail, Outlook.com and most ` +
+    `other inboxes show ${fallbacks} instead.`
+  );
 }
 
 /**
@@ -199,21 +187,20 @@ function pickHeaderImage(
 
 /**
  * The answer and its card. `theme` is the theme to name: the suggestion's, or Classic when it
- * takes one away or was asked for (null = none is named, as with themes off).
+ * takes one away or was asked for (null = none is named).
  */
 function outcome(
   s: EmailStyleSuggestion,
   images: readonly EmailHeaderImageRow[],
-  theme: { shown: EmailTheme; webFonts: boolean } | null,
+  theme: EmailTheme | null,
 ): CanvasAuthorOutcome {
   const url = BRAND_KIT_EMAIL_STYLE_ROUTE;
-  const themed = theme ? themeLabel(theme.shown) : null;
-  // Only set with the header options on, and only to one of `images`.
+  const themed = theme ? themeLabel(theme) : null;
+  // Only ever one of `images`.
   const image = s.headerImageId ? images.find((i) => i.id === s.headerImageId) : undefined;
   // The banner ignores the gradient, a forced text colour and the logo (they're kept for the
   // colour header), so none is claimed with one, and the name shows only as its alt text.
   const text = image ? undefined : s.headerText;
-  // With no header options, the words and the card are exactly as they were without them.
   const look = [
     image
       ? `the header image "${image.title}" (${s.headerColor} behind it)`
@@ -236,7 +223,7 @@ function outcome(
     status: "suggested",
     url,
     summary:
-      `Suggested an Email style (${look}).${theme ? webFontLine(theme.shown, theme.webFonts) : ""} It's only a ` +
+      `Suggested an Email style (${look}).${theme ? webFontLine(theme) : ""} It's only a ` +
       `suggestion: nothing changes until an admin reviews and saves it in Brand › Email style.`,
     warnings: s.notes,
     card: {
@@ -269,32 +256,10 @@ export async function authorEmailStyleSuggestion(
   { ctx, input, brief, made }: CanvasAuthorArgs,
   deps: { db?: FirestoreLike } = {},
 ): Promise<CanvasAuthorOutcome> {
-  if (!isEmailStyleEnabled()) return { ok: false, status: 503, error: "unavailable" };
   // Saving is admin-only, so suggesting is too. A token without a role fails closed.
   if (ctx.role !== "admin") return { ok: false, status: 403, error: "forbidden" };
   const req = EmailStyleInput.safeParse(input);
   if (!req.success) return { ok: false, status: 400, error: "invalid_input", issues: issuesOf(req.error) };
-  const headerOptions = isEmailHeaderOptionsEnabled();
-  // Off, only a real option is refused: null (solid), "auto" and "none" (the colour header) are today's look anyway.
-  if (
-    !headerOptions &&
-    (req.data.headerGradientColor ||
-      (req.data.headerText && req.data.headerText !== "auto") ||
-      (req.data.headerImage && req.data.headerImage !== "none"))
-  ) {
-    return { ok: false, status: 400, error: "header_options_unavailable", issues: [OPTIONS_OFF] };
-  }
-  const themes = isEmailThemesEnabled();
-  // Off, likewise: Classic and the system font are today's look anyway.
-  if (
-    !themes &&
-    ((req.data.theme && req.data.theme !== "classic") ||
-      (req.data.headingFont && req.data.headingFont !== "system") ||
-      (req.data.bodyFont && req.data.bodyFont !== "system") ||
-      req.data.useBrandFonts)
-  ) {
-    return { ok: false, status: 400, error: "themes_unavailable", issues: [THEMES_OFF] };
-  }
   if (await isRateLimited(`tenant:${ctx.tenantId}`, AUTHOR_LIMIT, { db: deps.db })) {
     return { ok: false, status: 429, error: "rate_limited" };
   }
@@ -302,7 +267,6 @@ export async function authorEmailStyleSuggestion(
   const [tenant, logos, images] = await Promise.all([
     getTenantById(ctx.tenantId, deps.db).catch(() => null),
     emailStyleLogos(ctx).catch(() => null),
-    // None (and nothing read) with the header options off.
     emailHeaderImages(ctx).catch(() => null),
   ]);
   if (!tenant) return { ok: false, status: 404, error: "tenant_not_found" };
@@ -315,17 +279,17 @@ export async function authorEmailStyleSuggestion(
   // Nor a theme: it keeps the saved one.
   const base: StyleFields =
     mode === "brand_kit"
-      ? { ...fromBrandKit, ...(themes ? themeOf(tenant.emailStyle?.theme) : {}) }
-      : editBase(tenant, fromBrandKit, { headerOptions, themes });
+      ? { ...fromBrandKit, ...themeOf(tenant.emailStyle?.theme) }
+      : editBase(tenant, fromBrandKit);
   // The notes are about the logo, bar the header image's and Brand fonts', so they go when the agent picks one.
   let { logoId, notes } = base;
   if (logo !== undefined) {
     const picked = pickLogo(logo, logos);
     if (!picked.ok) return { ok: false, status: 400, error: "invalid_logo", issues: [picked.issue] };
     logoId = picked.logoId;
-    notes = notes.filter((n) => n === IMAGE_GONE || (themes && isBrandFontNote(n)));
+    notes = notes.filter((n) => n === IMAGE_GONE || isBrandFontNote(n));
   } else if (logoId && !logos.some((l) => l.id === logoId && isEmailLogo(l))) {
-    // A carried-over logo that's since been deleted (or Logos is off) isn't claimed.
+    // A carried-over logo that's since been deleted isn't claimed.
     logoId = null;
     notes = [LOGO_GONE, ...notes];
   }
@@ -336,10 +300,10 @@ export async function authorEmailStyleSuggestion(
   const gradient = headerGradientColor === undefined ? base.headerGradientColor : headerGradientColor;
   const text = headerText === undefined ? base.headerText : headerText === "auto" ? undefined : headerText;
 
-  // The header image: one asked for ("none" = the colour header; ignored with the options off),
-  // else the one carried over. The gradient and text stay alongside: they apply again on Colour.
+  // The header image: one asked for ("none" = the colour header), else the one carried over. The
+  // gradient and text stay alongside: they apply again on Colour.
   let headerImageId = base.headerImageId;
-  if (headerImage !== undefined && headerOptions) {
+  if (headerImage !== undefined) {
     const picked = pickHeaderImage(headerImage, images);
     if (!picked.ok) return { ok: false, status: 400, error: "invalid_header_image", issues: [picked.issue] };
     headerImageId = picked.headerImageId ?? undefined;
@@ -350,27 +314,23 @@ export async function authorEmailStyleSuggestion(
     notes = [IMAGE_GONE, ...notes];
   }
 
-  // The theme (only with themes on): the one carried over, then a look asked for (with its own
-  // fonts), then Brand's fonts, then fonts asked for. Classic with the system font is no key.
-  // Any change to it replaces the notes from an earlier "Use brand fonts".
-  let theme: EmailTheme | null = null;
-  let themeAsked = false;
-  if (themes) {
-    const { theme: preset, headingFont, bodyFont, useBrandFonts } = req.data;
-    themeAsked = preset !== undefined || headingFont !== undefined || bodyFont !== undefined || !!useBrandFonts;
-    if (themeAsked) notes = notes.filter((n) => !isBrandFontNote(n));
-    let fonts = preset ? presetTheme(preset) : themeForForm(base.theme);
-    if (useBrandFonts && !(headingFont && bodyFont)) {
-      const brand = brandFontsToEmail(tenant.brandTypography, tenant.brandKit?.fonts);
-      fonts = {
-        ...fonts,
-        ...(brand.headingFont ? { headingFont: brand.headingFont } : {}),
-        ...(brand.bodyFont ? { bodyFont: brand.bodyFont } : {}),
-      };
-      notes = [...notes, ...brand.notes];
-    }
-    theme = compactTheme({ ...fonts, ...(headingFont ? { headingFont } : {}), ...(bodyFont ? { bodyFont } : {}) });
+  // The theme: the one carried over, then a look asked for (with its own fonts), then Brand's
+  // fonts, then fonts asked for. Classic with the system font is no key. Any change to it
+  // replaces the notes from an earlier "Use brand fonts".
+  const { theme: preset, headingFont, bodyFont, useBrandFonts } = req.data;
+  const themeAsked = preset !== undefined || headingFont !== undefined || bodyFont !== undefined || !!useBrandFonts;
+  if (themeAsked) notes = notes.filter((n) => !isBrandFontNote(n));
+  let fonts = preset ? presetTheme(preset) : themeForForm(base.theme);
+  if (useBrandFonts && !(headingFont && bodyFont)) {
+    const brand = brandFontsToEmail(tenant.brandTypography, tenant.brandKit?.fonts);
+    fonts = {
+      ...fonts,
+      ...(brand.headingFont ? { headingFont: brand.headingFont } : {}),
+      ...(brand.bodyFont ? { bodyFont: brand.bodyFont } : {}),
+    };
+    notes = [...notes, ...brand.notes];
   }
+  const theme = compactTheme({ ...fonts, ...(headingFont ? { headingFont } : {}), ...(bodyFont ? { bodyFont } : {}) });
 
   // Run the strict schema the stored value is read back with, so a success is never
   // reported for a suggestion that would read back as none.
@@ -410,11 +370,7 @@ export async function authorEmailStyleSuggestion(
     },
     { db: deps.db },
   );
-  return outcome(
-    stored,
-    images,
-    shown ? { shown, webFonts: isEmailWebFontsEnabled() } : null,
-  );
+  return outcome(stored, images, shown);
 }
 
 export const emailStyleCanvasKind: CanvasKind<"email_style"> = {

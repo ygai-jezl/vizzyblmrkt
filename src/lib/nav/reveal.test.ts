@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildNav, type NavFlags, type NavKey } from "./model";
 import { REVEALABLE, REVEAL_RULE, isRevealKey, pathSections, revealKeysOf, shownSections, waitingInView } from "./reveal";
 
-const FLAGS: NavFlags = { lifecycle: true, brandKit: true, review: true, people: true, ideas: true, work: true };
+const FLAGS: NavFlags = { lifecycle: true, review: true, people: true, ideas: true, work: true };
 const sections = buildNav(FLAGS);
 const keysOf = (list: { items: { key: NavKey }[] }[]) => list.flatMap((s) => s.items.map((i) => i.key));
 const ALL_KEYS: NavKey[] = ["home", "review", "work", "launches", "content", "products", "journeys", "audience", "insights", "brand", "settings"];
@@ -46,7 +46,7 @@ describe("pathSections", () => {
   });
 
   it("only waits on sections buildNav returned: with lifecycle off there's no Products or Journeys", () => {
-    const view = pathSections(buildNav({ lifecycle: false, brandKit: true, review: true }), new Set(), "home");
+    const view = pathSections(buildNav({ lifecycle: false, review: true }), new Set(), "home");
     expect(view.comingUp.map((i) => i.key)).toEqual(["content", "audience", "insights"]);
   });
 

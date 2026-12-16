@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Deleting an email header image: admin-only, with the header options on; the saved style
+// Deleting an email header image: admin-only; the saved style
 // goes back to its header colour first, then the row, then the style is cleared again (for a
 // Save that raced the delete), then the bytes.
 const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
@@ -35,8 +35,6 @@ const req = () =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("EMAIL_STYLE_ENABLED", "true");
-  vi.stubEnv("EMAIL_HEADER_OPTIONS_ENABLED", "true");
   session.getAdminContext.mockResolvedValue(admin);
   assets.getBrandAsset.mockResolvedValue(row("header"));
   control.clearTenantEmailStyleHeaderImage.mockResolvedValue(true);
@@ -51,17 +49,6 @@ function expectNothingDeleted() {
 }
 
 describe("DELETE /api/admin/brand-kit/email-style/header-images/[id]", () => {
-  it("503s with the Email style or the header options off", async () => {
-    vi.stubEnv("EMAIL_HEADER_OPTIONS_ENABLED", "false");
-    const res = await DELETE(req(), params);
-    expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({ error: "header_options_disabled" });
-
-    vi.stubEnv("EMAIL_STYLE_ENABLED", "");
-    expect((await DELETE(req(), params)).status).toBe(503);
-    expectNothingDeleted();
-  });
-
   it("401s signed out and 403s for a member, even for an image the style doesn't use", async () => {
     session.getAdminContext.mockResolvedValue(null);
     expect((await DELETE(req(), params)).status).toBe(401);

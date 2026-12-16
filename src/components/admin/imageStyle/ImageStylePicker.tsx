@@ -1,7 +1,6 @@
 "use client";
 
 import { IMAGE_STYLES, availableImageStyles, isStyleAvailable } from "@/lib/content/imageStyle/catalogue";
-import { isMoreStylesUiEnabled } from "@/lib/content/imageStyle/flags";
 import { resolveImageStyle, usableStyle, type ImageSurface } from "@/lib/content/imageStyle/resolve";
 import { useBrandImageStyle } from "./useBrandImageStyle";
 
@@ -35,11 +34,10 @@ export function ImageStylePicker({
   selectClassName?: string;
 }) {
   const { style: brand } = useBrandImageStyle();
-  const more = isMoreStylesUiEnabled();
-  const brandStyle = resolveImageStyle({ enabled: true, surface, channel, brand, override: null, more });
+  const brandStyle = resolveImageStyle({ enabled: true, surface, channel, brand, override: null, more: true });
   const brandLabel = brandStyle.engine === "legacy" ? "today's look" : brandStyle.label;
-  const choices = availableImageStyles(more).filter((s) => usableStyle(s.id, surface, more)?.id === s.id);
-  const coming = IMAGE_STYLES.filter((s) => !isStyleAvailable(s, more));
+  const choices = availableImageStyles(true).filter((s) => usableStyle(s.id, surface, true)?.id === s.id);
+  const coming = IMAGE_STYLES.filter((s) => !isStyleAvailable(s, true));
   const own = value && value !== "brand" ? value : null;
 
   return (

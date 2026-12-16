@@ -32,7 +32,7 @@ const BodySchema = z.object({
   blockId: z.string().max(64).optional(),
   /** Operator-selected image model slug (lite | full). Omit to use the surface default. */
   model: z.enum(IMAGE_MODEL_SLUGS).optional(),
-  /** This image's own style (BRAND_IMAGE_STYLE_ENABLED): a style id or "brand". */
+  /** This image's own style: a style id or "brand". */
   styleId: z.string().min(1).max(40).optional(),
 });
 

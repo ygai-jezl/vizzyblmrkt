@@ -3,7 +3,7 @@ import { Brand, Headline, glow, headlineLength, headlineWords, isLandscape, rgba
 import { skinFor } from "./skins";
 
 /**
- * The three formats (IMAGE_FORMATS_ENABLED). Each is a layout; the style it's made in lends the
+ * The three formats. Each is a layout; the style it's made in lends the
  * skin (skins.ts). A painted scene comes in as `art` (never a person, never a logo): portrait
  * and partner cards always ask for one, a report cover in a painted style too. Without art,
  * each is drawn from type alone.

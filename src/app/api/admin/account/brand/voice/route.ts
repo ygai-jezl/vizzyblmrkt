@@ -3,7 +3,6 @@ import { keptFromTokens } from "@/lib/loops/handBack";
 import { tokensFromRequest } from "@/lib/loops/stampHeader";
 import { getAdminContext } from "@/lib/auth/session";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
-import { isBrandVoiceEnabled } from "@/lib/content/brandKit";
 import { getTenantById } from "@/lib/tenant";
 import { setTenantBrandVoice } from "@/lib/tenant/control";
 import { BrandVoiceSchema } from "@/lib/types/tenant";
@@ -15,7 +14,6 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   const blocked = sameOriginGuard(req);
   if (blocked) return blocked;
-  if (!isBrandVoiceEnabled()) return NextResponse.json({ error: "not_enabled" }, { status: 503 });
   const ctx = await getAdminContext();
   if (!ctx) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const tenant = await getTenantById(ctx.tenantId);
@@ -26,7 +24,6 @@ export async function GET(req: Request) {
 export async function PUT(req: Request) {
   const blocked = sameOriginGuard(req);
   if (blocked) return blocked;
-  if (!isBrandVoiceEnabled()) return NextResponse.json({ error: "not_enabled" }, { status: 503 });
   const ctx = await getAdminContext();
   if (!ctx) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const parsed = BrandVoiceSchema.safeParse(await req.json().catch(() => null));
@@ -42,7 +39,6 @@ export async function PUT(req: Request) {
 export async function DELETE(req: Request) {
   const blocked = sameOriginGuard(req);
   if (blocked) return blocked;
-  if (!isBrandVoiceEnabled()) return NextResponse.json({ error: "not_enabled" }, { status: 503 });
   const ctx = await getAdminContext();
   if (!ctx) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   await setTenantBrandVoice(ctx.tenantId, null);

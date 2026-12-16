@@ -47,7 +47,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("NEXT_PUBLIC_EDIT_MODE_VIZZY_ENABLED", "true");
   vi.stubEnv("EDIT_MODE_VIZZY_LEARNING_ENABLED", "true");
-  vi.stubEnv("BRAND_VOICE_ENABLED", "true");
   vi.stubEnv("GRANTED_ONLY_FEATURES", "");
   session.getAdminContext.mockResolvedValue(member);
   tenant.find.mockResolvedValue([{ id: "m1", userId: "u1", tenantId: "ten_A", role: "member", joinedAt: "x" }]);

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// A vote teaches the brand's one look as before, and (image style on) the image's own style.
+// A vote teaches the brand's one look as before, and the image's own style.
 const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
 vi.mock("@/lib/auth/session", () => session);
 const kit = vi.hoisted(() => ({ setImageBrandVote: vi.fn(), setImageVoteReason: vi.fn() }));
@@ -23,21 +23,12 @@ const req = (body: unknown) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("BRAND_KIT_ENABLED", "true");
   session.getAdminContext.mockResolvedValue({ tenantId: "ten_A", region: "us", userId: "u", role: "admin" });
 });
 afterEach(() => vi.unstubAllEnvs());
 
 describe("POST image feedback", () => {
-  it("off: only the brand's one look learns", async () => {
-    kit.setImageBrandVote.mockResolvedValue({ id: "img_1", style: "soft_3d" });
-    await POST(req({ vote: "up", rating: 9 }), params);
-    expect(profile.refreshExemplarStyle).toHaveBeenCalled();
-    expect(profile.refreshLearnedStyleBucket).not.toHaveBeenCalled();
-  });
-
-  it("on: the image's style learns too (old presets by the style they map to; templates never)", async () => {
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
+  it("the brand's one look and the image's own style learn (old presets by the style they map to; templates never)", async () => {
     kit.setImageBrandVote.mockResolvedValue({ id: "img_1", style: "earthy" });
     await POST(req({ vote: "down" }), params);
     expect(profile.refreshLearnedImageStyle).toHaveBeenCalled();
@@ -46,14 +37,13 @@ describe("POST image feedback", () => {
     vi.clearAllMocks();
     kit.setImageBrandVote.mockResolvedValue({ id: "img_2", style: "headline_card" });
     await POST(req({ vote: "up", rating: 8 }), params);
+    expect(profile.refreshExemplarStyle).toHaveBeenCalled();
     expect(profile.refreshLearnedStyleBucket).not.toHaveBeenCalled();
   });
 });
 
 describe("POST image feedback: the why behind a vote (learning loops step 4, 3.11)", () => {
   function versionsOn() {
-    vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "true");
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
     vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
   }
 
@@ -107,8 +97,6 @@ describe("POST image feedback: the why behind a vote (learning loops step 4, 3.1
 
 describe("POST image feedback with versions on (learning loops step 4, decision 7)", () => {
   beforeEach(() => {
-    vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "true");
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
     vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
     kit.setImageBrandVote.mockResolvedValue({ id: "img_1", style: "natural_photo", brandVote: "up" });
   });

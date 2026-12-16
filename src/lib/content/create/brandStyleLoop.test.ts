@@ -1,34 +1,19 @@
 import { describe, it, expect, afterEach } from "vitest";
-import {
-  isBrandStyleLoopEnabled,
-  isBrandStyleRefsEnabled,
-  isBestOfNEnabled,
-  bestOfNCount,
-} from "./brandStyleLoop";
+import { isBestOfNEnabled, bestOfNCount } from "./brandStyleLoop";
 
-const KEYS = [
-  "BRAND_STYLE_LOOP_ENABLED",
-  "BRAND_STYLE_REFS_ENABLED",
-  "BRAND_BEST_OF_N",
-  "BRAND_BEST_OF_N_COUNT",
-] as const;
+const KEYS = ["BRAND_BEST_OF_N", "BRAND_BEST_OF_N_COUNT"] as const;
 
 afterEach(() => {
   for (const k of KEYS) delete process.env[k];
 });
 
 describe("brand-style loop flags", () => {
-  it("all gates default OFF when unset", () => {
-    expect(isBrandStyleLoopEnabled()).toBe(false);
-    expect(isBrandStyleRefsEnabled()).toBe(false);
+  it("best-of-N is off when unset, and on only for the exact string \"true\"", () => {
     expect(isBestOfNEnabled()).toBe(false);
-  });
-
-  it("gates are on only for the exact string \"true\"", () => {
-    process.env.BRAND_STYLE_LOOP_ENABLED = "true";
-    process.env.BRAND_STYLE_REFS_ENABLED = "1"; // not "true"
-    expect(isBrandStyleLoopEnabled()).toBe(true);
-    expect(isBrandStyleRefsEnabled()).toBe(false);
+    process.env.BRAND_BEST_OF_N = "1";
+    expect(isBestOfNEnabled()).toBe(false);
+    process.env.BRAND_BEST_OF_N = "true";
+    expect(isBestOfNEnabled()).toBe(true);
   });
 
   it("bestOfNCount defaults to 2 and clamps to 2–4", () => {

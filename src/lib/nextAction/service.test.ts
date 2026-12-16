@@ -464,15 +464,14 @@ describe("another brand, and erase", () => {
 });
 
 describe("the allowlist's switches", () => {
-  it("offers logos, brand voice, Email style and the brand map only while their pages are on", () => {
+  it("always offers logos, brand voice and Email style, and the brand map only while its page is on", () => {
     const signals = { firstLaunchId: null, firstWorkspaceId: null, firstProductId: null, lifecycle: false, activeLaunches: 0 };
-    expect(actionEnv(A, signals).areas).toMatchObject({ logos: false, voice: false, emailStyle: false, brandMap: false, review: false });
-    for (const k of ["BRAND_KIT_LOGOS_ENABLED", "BRAND_VOICE_ENABLED", "NEXT_PUBLIC_EMAIL_STYLE_ENABLED", "NEXT_PUBLIC_BRAND_MAP_ENABLED", "NEXT_PUBLIC_NAV_V2_ENABLED", "NEXT_PUBLIC_NAV_V2_PHASE2_ENABLED"]) vi.stubEnv(k, "true");
-    // The client mirrors alone are not enough: the pages read the server switches.
-    expect(actionEnv(A, signals).areas).toMatchObject({ logos: true, voice: true, emailStyle: false, brandMap: false });
-    vi.stubEnv("EMAIL_STYLE_ENABLED", "true");
+    expect(actionEnv(A, signals).areas).toMatchObject({ logos: true, voice: true, emailStyle: true, brandMap: false, review: false });
+    for (const k of ["NEXT_PUBLIC_BRAND_MAP_ENABLED", "NEXT_PUBLIC_NAV_V2_ENABLED", "NEXT_PUBLIC_NAV_V2_PHASE2_ENABLED"]) vi.stubEnv(k, "true");
+    // The client mirror alone is not enough: the page reads the server switch.
+    expect(actionEnv(A, signals).areas).toMatchObject({ brandMap: false });
     vi.stubEnv("BRAND_MAP_ENABLED", "true");
-    expect(actionEnv(A, signals).areas).toMatchObject({ emailStyle: true, brandMap: true });
+    expect(actionEnv(A, signals).areas).toMatchObject({ brandMap: true });
   });
 });
 

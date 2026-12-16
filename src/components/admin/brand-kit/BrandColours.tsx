@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import type { PaletteColor, PaletteGroup, PaletteSource } from "@/lib/types/tenant";
-import { isBrandColorsUiEnabled, isBrandKitLogosUiEnabled } from "@/lib/content/brandKit";
 import { HEX6, mergeColors } from "@/lib/content/create/colorPalette";
 import { place } from "@/lib/nav/places";
 import { handUpGroupToken, type TokenHolds } from "./kitTokens";
@@ -57,8 +56,6 @@ interface BrandColoursProps {
 }
 
 export function BrandColours({ palette, palettes, pdfPath, onChange, onStampToken }: BrandColoursProps) {
-  const colorsUi = isBrandColorsUiEnabled();
-  const logosUi = isBrandKitLogosUiEnabled();
   const [tray, setTray] = useState<Partial<Record<PaletteSource, PendingGroup>>>({});
   const [busy, setBusy] = useState<PaletteSource | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -201,198 +198,192 @@ export function BrandColours({ palette, palettes, pdfPath, onChange, onStampToke
         </div>
       </div>
 
-      {/* ── Source actions + review tray + groups (flag-gated) ─────────────── */}
-      {colorsUi ? (
-        <>
-          <div className="rounded-md border border-neutral-200 p-3 dark:border-neutral-800">
-            <div className="text-sm font-medium">Build a palette</div>
-            <p className={`mt-0.5 ${HINT}`}>
-              Pull colours from a source, review them below, then keep the ones you want.
-            </p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              <button
-                type="button"
-                className={BTN}
-                disabled={busy !== null || !pdfPath}
-                title={pdfPath ? undefined : "Upload a brand PDF above first"}
-                onClick={() =>
-                  runSource("pdf", "/api/admin/account/brand/extract/palette", { pdfPath })
-                }
-              >
-                {busyLabel("pdf") ?? "Extract from PDF"}
-              </button>
-              <button
-                type="button"
-                className={BTN}
-                disabled={busy !== null}
-                onClick={() => runSource("website", "/api/admin/account/brand/colors/website")}
-              >
-                {busyLabel("website") ?? "Pull from website"}
-              </button>
-              <button
-                type="button"
-                className={BTN}
-                disabled={busy !== null}
-                onClick={() =>
-                  runSource("ai", "/api/admin/account/brand/colors/theme", { seed: palette })
-                }
-              >
-                {busyLabel("ai") ?? "Generate AI theme"}
-              </button>
-              {logosUi ? (
-                <button
-                  type="button"
-                  className={BTN}
-                  disabled={busy !== null}
-                  onClick={() => runSource("logo", "/api/admin/account/brand/colors/logo")}
-                >
-                  {busyLabel("logo") ?? "From logo"}
-                </button>
-              ) : null}
-            </div>
-            {msg ? <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-300">{msg}</p> : null}
-          </div>
+      {/* ── Source actions + review tray + groups ─────────────── */}
+      <div className="rounded-md border border-neutral-200 p-3 dark:border-neutral-800">
+        <div className="text-sm font-medium">Build a palette</div>
+        <p className={`mt-0.5 ${HINT}`}>
+          Pull colours from a source, review them below, then keep the ones you want.
+        </p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button
+            type="button"
+            className={BTN}
+            disabled={busy !== null || !pdfPath}
+            title={pdfPath ? undefined : "Upload a brand PDF above first"}
+            onClick={() =>
+              runSource("pdf", "/api/admin/account/brand/extract/palette", { pdfPath })
+            }
+          >
+            {busyLabel("pdf") ?? "Extract from PDF"}
+          </button>
+          <button
+            type="button"
+            className={BTN}
+            disabled={busy !== null}
+            onClick={() => runSource("website", "/api/admin/account/brand/colors/website")}
+          >
+            {busyLabel("website") ?? "Pull from website"}
+          </button>
+          <button
+            type="button"
+            className={BTN}
+            disabled={busy !== null}
+            onClick={() =>
+              runSource("ai", "/api/admin/account/brand/colors/theme", { seed: palette })
+            }
+          >
+            {busyLabel("ai") ?? "Generate AI theme"}
+          </button>
+          <button
+            type="button"
+            className={BTN}
+            disabled={busy !== null}
+            onClick={() => runSource("logo", "/api/admin/account/brand/colors/logo")}
+          >
+            {busyLabel("logo") ?? "From logo"}
+          </button>
+        </div>
+        {msg ? <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-300">{msg}</p> : null}
+      </div>
 
-          {/* Review tray */}
-          {pending.map((p) => (
+      {/* Review tray */}
+      {pending.map((p) => (
+        <div
+          key={p.source}
+          className="rounded-md border border-amber-300 bg-amber-50/50 p-3 dark:border-amber-800/60 dark:bg-amber-950/20"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <SourceBadge source={p.source} />
+              <span className="text-sm font-medium">{p.label}</span>
+              <span className={HINT}>· review</span>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className={BTN}
+                disabled={palettes.length >= GROUPS_MAX}
+                title={palettes.length >= GROUPS_MAX ? `Palettes full (${GROUPS_MAX} max)` : undefined}
+                onClick={() => keepGroup(p)}
+              >
+                Keep as palette
+              </button>
+              <button type="button" className={BTN} onClick={() => addFromTray(p, p.colors)}>
+                Add to Colour palette
+              </button>
+              <button type="button" className={BTN} onClick={() => clearTray(p.source)}>
+                Dismiss
+              </button>
+            </div>
+          </div>
+          <div className="mt-2 space-y-2">
+            {p.colors.map((c, i) => (
+              <SwatchRow
+                key={i}
+                color={c}
+                onHex={(hex) =>
+                  updateTrayColors(
+                    p.source,
+                    p.colors.map((x, j) => (j === i ? { ...x, hex } : x)),
+                  )
+                }
+                onName={(name) =>
+                  updateTrayColors(
+                    p.source,
+                    p.colors.map((x, j) => (j === i ? { ...x, name } : x)),
+                  )
+                }
+                onRemove={() =>
+                  updateTrayColors(
+                    p.source,
+                    p.colors.filter((_, j) => j !== i),
+                  )
+                }
+                extraAction={{
+                  label: "→ palette",
+                  title: "Add just this colour to your Colour palette",
+                  onClick: () => addFromTray(p, [c]),
+                }}
+              />
+            ))}
+          </div>
+        </div>
+      ))}
+
+      {/* Kept palette groups */}
+      {palettes.length ? (
+        <div className="space-y-3">
+          <div className="text-sm font-medium">Palettes</div>
+          {palettes.map((g, gi) => (
             <div
-              key={p.source}
-              className="rounded-md border border-amber-300 bg-amber-50/50 p-3 dark:border-amber-800/60 dark:bg-amber-950/20"
+              key={g.id}
+              className="rounded-md border border-neutral-200 p-3 dark:border-neutral-800"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <SourceBadge source={p.source} />
-                  <span className="text-sm font-medium">{p.label}</span>
-                  <span className={HINT}>· review</span>
+                  {g.source ? <SourceBadge source={g.source} /> : null}
+                  <input
+                    className="rounded-md border border-transparent px-1 py-0.5 text-sm font-medium hover:border-neutral-300 focus:border-neutral-300 dark:hover:border-neutral-700 dark:focus:border-neutral-700 dark:bg-transparent"
+                    value={g.name}
+                    aria-label="Palette name"
+                    onChange={(e) =>
+                      setPalettes(
+                        palettes.map((x, j) =>
+                          j === gi ? { ...x, name: e.target.value.slice(0, 80) } : x,
+                        ),
+                      )
+                    }
+                  />
                 </div>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    className={BTN}
-                    disabled={palettes.length >= GROUPS_MAX}
-                    title={palettes.length >= GROUPS_MAX ? `Palettes full (${GROUPS_MAX} max)` : undefined}
-                    onClick={() => keepGroup(p)}
-                  >
-                    Keep as palette
-                  </button>
-                  <button type="button" className={BTN} onClick={() => addFromTray(p, p.colors)}>
-                    Add to Colour palette
-                  </button>
-                  <button type="button" className={BTN} onClick={() => clearTray(p.source)}>
-                    Dismiss
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  className="text-xs text-red-600"
+                  onClick={() => setPalettes(palettes.filter((_, j) => j !== gi))}
+                >
+                  Remove palette
+                </button>
               </div>
               <div className="mt-2 space-y-2">
-                {p.colors.map((c, i) => (
+                {g.colors.map((c, ci) => (
                   <SwatchRow
-                    key={i}
+                    key={ci}
                     color={c}
                     onHex={(hex) =>
-                      updateTrayColors(
-                        p.source,
-                        p.colors.map((x, j) => (j === i ? { ...x, hex } : x)),
+                      setPalettes(
+                        palettes.map((x, j) =>
+                          j === gi
+                            ? { ...x, colors: x.colors.map((y, k) => (k === ci ? { ...y, hex } : y)) }
+                            : x,
+                        ),
                       )
                     }
                     onName={(name) =>
-                      updateTrayColors(
-                        p.source,
-                        p.colors.map((x, j) => (j === i ? { ...x, name } : x)),
+                      setPalettes(
+                        palettes.map((x, j) =>
+                          j === gi
+                            ? { ...x, colors: x.colors.map((y, k) => (k === ci ? { ...y, name } : y)) }
+                            : x,
+                        ),
                       )
                     }
                     onRemove={() =>
-                      updateTrayColors(
-                        p.source,
-                        p.colors.filter((_, j) => j !== i),
+                      setPalettes(
+                        palettes.map((x, j) =>
+                          j === gi ? { ...x, colors: x.colors.filter((_, k) => k !== ci) } : x,
+                        ),
                       )
                     }
                     extraAction={{
                       label: "→ palette",
-                      title: "Add just this colour to your Colour palette",
-                      onClick: () => addFromTray(p, [c]),
+                      title: "Add this colour to your Colour palette",
+                      onClick: () => addToPalette([c]),
                     }}
                   />
                 ))}
               </div>
             </div>
           ))}
-
-          {/* Kept palette groups */}
-          {palettes.length ? (
-            <div className="space-y-3">
-              <div className="text-sm font-medium">Palettes</div>
-              {palettes.map((g, gi) => (
-                <div
-                  key={g.id}
-                  className="rounded-md border border-neutral-200 p-3 dark:border-neutral-800"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      {g.source ? <SourceBadge source={g.source} /> : null}
-                      <input
-                        className="rounded-md border border-transparent px-1 py-0.5 text-sm font-medium hover:border-neutral-300 focus:border-neutral-300 dark:hover:border-neutral-700 dark:focus:border-neutral-700 dark:bg-transparent"
-                        value={g.name}
-                        aria-label="Palette name"
-                        onChange={(e) =>
-                          setPalettes(
-                            palettes.map((x, j) =>
-                              j === gi ? { ...x, name: e.target.value.slice(0, 80) } : x,
-                            ),
-                          )
-                        }
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      className="text-xs text-red-600"
-                      onClick={() => setPalettes(palettes.filter((_, j) => j !== gi))}
-                    >
-                      Remove palette
-                    </button>
-                  </div>
-                  <div className="mt-2 space-y-2">
-                    {g.colors.map((c, ci) => (
-                      <SwatchRow
-                        key={ci}
-                        color={c}
-                        onHex={(hex) =>
-                          setPalettes(
-                            palettes.map((x, j) =>
-                              j === gi
-                                ? { ...x, colors: x.colors.map((y, k) => (k === ci ? { ...y, hex } : y)) }
-                                : x,
-                            ),
-                          )
-                        }
-                        onName={(name) =>
-                          setPalettes(
-                            palettes.map((x, j) =>
-                              j === gi
-                                ? { ...x, colors: x.colors.map((y, k) => (k === ci ? { ...y, name } : y)) }
-                                : x,
-                            ),
-                          )
-                        }
-                        onRemove={() =>
-                          setPalettes(
-                            palettes.map((x, j) =>
-                              j === gi ? { ...x, colors: x.colors.filter((_, k) => k !== ci) } : x,
-                            ),
-                          )
-                        }
-                        extraAction={{
-                          label: "→ palette",
-                          title: "Add this colour to your Colour palette",
-                          onClick: () => addToPalette([c]),
-                        }}
-                      />
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : null}
-        </>
+        </div>
       ) : null}
     </div>
   );

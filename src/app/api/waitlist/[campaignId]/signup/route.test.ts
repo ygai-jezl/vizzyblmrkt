@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveEmailStyle } from "@/lib/email/resolveEmailStyle";
 
 /**
- * The double opt-in confirmation email as the signup route sends it today, pinned whole. A
- * styled version is coming behind a flag (EMAIL_STYLE_TRANSACTIONAL_ENABLED); with it off, the
- * payload must not change, even for a tenant with an Email style saved and the Email style flag
- * on. Everything but the route's own logic, the sender and the template is stubbed.
+ * The double opt-in confirmation email as the signup route sends it for a tenant with no Email
+ * style saved, pinned whole: the plain email. With an Email style saved, it wears the style's
+ * colour header, button colour and card, with the same subject, text and sender. Everything but
+ * the route's own logic, the sender and the template is stubbed.
  */
 
 const CAMPAIGN = {
@@ -37,6 +37,8 @@ const TENANT = {
     accentColor: "#ff6b35",
   },
 };
+// The same tenant with no Email style saved: the plain email.
+const PLAIN_TENANT = { ...TENANT, emailStyle: undefined };
 
 const m = vi.hoisted(() => ({
   sendEmail: vi.fn(),
@@ -124,7 +126,6 @@ beforeEach(() => {
   m.tenant = TENANT;
   m.styledThrows = false;
   m.campaign = null;
-  vi.stubEnv("EMAIL_STYLE_ENABLED", "true");
   vi.stubEnv("FIRESTORE_EMULATOR_HOST", "");
   m.resolveTenantForRequest.mockResolvedValue({ tenantId: "ten_A", region: "us", source: "tenant_param" });
   m.createSignup.mockResolvedValue({ alreadyJoined: false, signup: signup(), totalSignups: 12 });
@@ -138,7 +139,11 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
-describe("POST /api/waitlist/[campaignId]/signup: the confirmation email, as sent today", () => {
+describe("POST /api/waitlist/[campaignId]/signup: the confirmation email, with no Email style saved", () => {
+  beforeEach(() => {
+    m.tenant = PLAIN_TENANT;
+  });
+
   it("sends exactly this, from the tenant's verified sender, and answers 201", async () => {
     const res = await post({ email: "maya@example.com", firstName: "Maya" });
     expect(res.status).toBe(201);
@@ -320,20 +325,19 @@ describe("POST /api/waitlist/[campaignId]/signup: what people agree to (CONSENT_
   });
 });
 
-describe("POST /api/waitlist/[campaignId]/signup: with EMAIL_STYLE_TRANSACTIONAL_ENABLED", () => {
+describe("POST /api/waitlist/[campaignId]/signup: the confirmation email, with an Email style saved", () => {
   const HEADER_IMAGE = { id: "hdr_1", filename: "3f2504e0-4f89-41d3-9a0c-0305e82c3301.jpg", width: 1200, height: 300 };
   const URL_HTML = "https://waitlist.example.com/api/waitlist/camp_1/verify?token=tok%20abc%2F123&amp;t=ten_A";
   let plain: Record<string, unknown>;
 
   beforeEach(async () => {
-    vi.stubEnv("EMAIL_HEADER_OPTIONS_ENABLED", "true");
     vi.stubEnv("EMAIL_LINK_ORIGIN", "https://app.example.com");
-    // Today's payload, from the pins above, to compare against.
-    vi.stubEnv("EMAIL_STYLE_TRANSACTIONAL_ENABLED", "false");
+    // The plain payload, from the pins above, to compare against.
+    m.tenant = PLAIN_TENANT;
     await post({ email: "maya@example.com", firstName: "Maya" });
     plain = m.sendEmail.mock.calls[0]![0];
     m.sendEmail.mockClear();
-    vi.stubEnv("EMAIL_STYLE_TRANSACTIONAL_ENABLED", "true");
+    m.tenant = TENANT;
   });
 
   it("wears the colour header, never the saved banner, with the link escaped; subject, text and sender unchanged", async () => {
@@ -355,13 +359,13 @@ describe("POST /api/waitlist/[campaignId]/signup: with EMAIL_STYLE_TRANSACTIONAL
     expect(m.deleteSignup).not.toHaveBeenCalled();
   });
 
-  it("with no Email style saved: today's email, exactly", async () => {
-    m.tenant = { ...TENANT, emailStyle: undefined };
+  it("with a damaged Email style saved: the plain email, exactly", async () => {
+    m.tenant = { ...TENANT, emailStyle: { ...TENANT.emailStyle, headerColor: "red" } };
     await post({ email: "maya@example.com", firstName: "Maya" });
     expect(m.sendEmail.mock.calls[0]![0]).toEqual(plain);
   });
 
-  it("a styled render that throws sends today's email instead, and the signup stands", async () => {
+  it("a styled render that throws sends the plain email instead, and the signup stands", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     m.styledThrows = true;
     const res = await post({ email: "maya@example.com", firstName: "Maya" });

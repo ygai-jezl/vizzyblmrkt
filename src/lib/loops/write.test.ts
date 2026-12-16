@@ -20,8 +20,6 @@ const NOW = new Date("2027-01-14T09:00:00.000Z");
 const LOOK = "Overhead daylight, flour dusted on dark wood, loaves close up, warm and soft, no people.";
 
 function versionsOn() {
-  vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "true");
-  vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
   vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
 }
 beforeEach(versionsOn);

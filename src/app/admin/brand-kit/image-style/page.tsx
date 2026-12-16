@@ -1,10 +1,9 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { requireAdminContext } from "@/lib/auth/session";
 import { getTenantById } from "@/lib/tenant";
 import { BRAND_KIT_ROUTE } from "@/lib/content/brandKit";
-import { isBrandImageStyleEnabled, isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
+import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { ImageStyleCard, type PendingImageStyleSuggestion } from "@/components/admin/brand-kit/ImageStyleCard";
 import { WhatItLearnedCard } from "@/components/admin/brand-kit/WhatItLearnedCard";
@@ -13,14 +12,13 @@ import { learnedCardView, type LearnedCardView } from "@/lib/loops/learnedView";
 export const dynamic = "force-dynamic";
 
 /**
- * Brand › Image style (BRAND_IMAGE_STYLE_ENABLED): the look every new image starts from. Members
+ * Brand › Image style: the look every new image starts from. Members
  * can view, including a pending Vizzy suggestion; only admins save or dismiss it. With image style
  * versions on (IMAGE_STYLE_VERSIONS_ENABLED), What it learned sits below it: what each painted
  * style learned from votes, read in the brand's region. A read that fails leaves the card out.
  */
 export default async function ImageStylePage() {
   const ctx = await requireAdminContext();
-  if (!isBrandImageStyleEnabled()) notFound();
 
   const versions = isImageStyleVersionsOn();
   const [tenant, learned] = await Promise.all([

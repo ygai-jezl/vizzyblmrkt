@@ -10,7 +10,6 @@ import { ImageStylePicker } from "@/components/admin/imageStyle/ImageStylePicker
 import { BRAND_KIT_SCREENSHOTS_ROUTE } from "@/lib/content/brandKit";
 import type { BlogHeroControls } from "./types";
 import { FormatFields, FORMAT_OPTIONS, formatReady } from "@/components/admin/imageStyle/FormatFields";
-import { isBrandImageStyleUiEnabled, isImageFormatsUiEnabled } from "@/lib/content/imageStyle/flags";
 import { useImageStyleVersions } from "@/components/admin/imageStyle/useBrandImageStyle";
 import { useImageVote } from "@/components/admin/brand-kit/learnedClient";
 import { VoteWhy } from "@/components/admin/brand-kit/VoteWhy";
@@ -39,13 +38,12 @@ export function BlogHeroCard({ node, controls, disabled }: { node: ContentNode; 
   const [error, setError] = useState<string | null>(null);
   const [vote, setVote] = useState<"up" | "down" | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  // Formats (IMAGE_FORMATS_ENABLED): the hero as a portrait card, partner lockup or report cover.
-  const formatsUi = isImageFormatsUiEnabled();
+  // Formats: the hero as a portrait card, partner lockup or report cover.
   const [format, setFormat] = useState<ImageFormatId>(hero?.format ?? "standard");
   const [formatInputs, setFormatInputs] = useState<FormatInputs>(hero?.formatInputs ?? {});
   useEffect(() => setAlt(hero?.alt ?? ""), [hero?.alt, hero?.heroRef]);
   // Image style versions (learning loops step 4, 3.11): the saved vote, and the why behind a new one.
-  const versions = useImageStyleVersions(isBrandImageStyleUiEnabled());
+  const versions = useImageStyleVersions();
   const learning = useImageVote(versions, { asset: hero?.assetId ?? null });
   const [justVoted, setJustVoted] = useState(false);
   useEffect(() => {
@@ -64,9 +62,8 @@ export function BlogHeroCard({ node, controls, disabled }: { node: ContentNode; 
   const has = Boolean(hero?.heroRef && hero?.shareRef);
   const titleChanged = has && hero!.forTitle && hero!.forTitle !== heroTitle(node);
 
-  /** Make again, in the chosen format when formats are on. */
-  const makeAgain = () =>
-    controls.make(node.id, formatsUi ? { format, ...(format === "standard" ? {} : { formatInputs }) } : {});
+  /** Make again, in the chosen format. */
+  const makeAgain = () => controls.make(node.id, { format, ...(format === "standard" ? {} : { formatInputs }) });
   const formatLabel = FORMAT_OPTIONS.find((o) => o.id === hero?.format && o.id !== "standard")?.label;
 
   async function run(p: Promise<string | null>) {
@@ -147,29 +144,27 @@ export function BlogHeroCard({ node, controls, disabled }: { node: ContentNode; 
       {!making && hero?.note === "no_numbers" ? (
         <p className="mt-1 text-xs text-neutral-500">Not enough checked numbers in the article for a chart, so it&apos;s drawn as a {styleName(hero.styleId)}.</p>
       ) : null}
-      {formatsUi ? (
-        <div className="mt-2 text-xs">
-          <label className="flex items-center gap-2 text-neutral-500">
-            Format
-            <select
-              value={format}
-              disabled={off}
-              onChange={(e) => setFormat(e.target.value as ImageFormatId)}
-              className="rounded-md border border-neutral-300 px-2 py-1 text-xs text-neutral-800 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200"
-            >
-              {FORMAT_OPTIONS.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          {format !== "standard" ? <FormatFields format={format} inputs={formatInputs} onChange={setFormatInputs} disabled={off} /> : null}
-          {format === "portrait" || format === "partner" ? (
-            <p className="mt-1 text-[10px] text-neutral-400">Blank name and role: the article&apos;s author. Blank partner: the integration the brief names.</p>
-          ) : null}
-        </div>
-      ) : null}
+      <div className="mt-2 text-xs">
+        <label className="flex items-center gap-2 text-neutral-500">
+          Format
+          <select
+            value={format}
+            disabled={off}
+            onChange={(e) => setFormat(e.target.value as ImageFormatId)}
+            className="rounded-md border border-neutral-300 px-2 py-1 text-xs text-neutral-800 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200"
+          >
+            {FORMAT_OPTIONS.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {format !== "standard" ? <FormatFields format={format} inputs={formatInputs} onChange={setFormatInputs} disabled={off} /> : null}
+        {format === "portrait" || format === "partner" ? (
+          <p className="mt-1 text-[10px] text-neutral-400">Blank name and role: the article&apos;s author. Blank partner: the integration the brief names.</p>
+        ) : null}
+      </div>
       {has && node.blog?.live?.shareImage === false ? (
         <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
           Your live page has no share image, so links to it show none. Copy the share tags under Export into its head.
@@ -193,7 +188,7 @@ export function BlogHeroCard({ node, controls, disabled }: { node: ContentNode; 
       ) : null}
 
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <button type="button" className={BUTTON} disabled={off || (formatsUi && format === "portrait" && !formatReady(format, formatInputs))} onClick={() => void run(makeAgain())}>
+        <button type="button" className={BUTTON} disabled={off || (format === "portrait" && !formatReady(format, formatInputs))} onClick={() => void run(makeAgain())}>
           <RefreshCw size={12} />
           {!has ? "Make hero image" : hero?.status === "fallback" ? "Try the image again" : "Make again"}
         </button>

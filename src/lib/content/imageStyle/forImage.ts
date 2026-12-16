@@ -1,9 +1,8 @@
 /**
  * The style one image is made in, for a route: resolved from the image's own pick, the
- * brand's channel style and its default (resolve.ts), with the switch read on the server.
+ * brand's channel style and its default (resolve.ts).
  */
 import type { Tenant } from "@/lib/types/tenant";
-import { isBrandImageStyleEnabled, isMoreStylesEnabled } from "./flags";
 import { resolveImageStyle, type ImageSurface, type ResolvedImageStyle } from "./resolve";
 import { modelDirectionFor, type ModelDirection } from "./direction";
 
@@ -23,7 +22,7 @@ export function styleForImage(input: {
   /** The pick sent with the request: a style id, an old preset id, "brand", or nothing. */
   override?: string | null;
 }): ImageStyleChoice {
-  const enabled = isBrandImageStyleEnabled();
+  const enabled = true;
   const ownPick = input.override && input.override !== "brand" ? input.override : null;
   const resolved = resolveImageStyle({
     enabled,
@@ -31,7 +30,7 @@ export function styleForImage(input: {
     channel: input.channel,
     brand: input.tenant?.imageStyle ?? null,
     override: ownPick,
-    more: isMoreStylesEnabled(),
+    more: true,
   });
   return { enabled, resolved, model: modelDirectionFor(resolved), ownPick };
 }

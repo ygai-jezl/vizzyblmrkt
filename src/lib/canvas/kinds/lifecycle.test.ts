@@ -24,8 +24,6 @@ beforeEach(() => {
 afterEach(() => {
   delete process.env.LIFECYCLE_ENABLED;
   delete process.env.LIFECYCLE_CHAT_AUTHORING_ENABLED;
-  delete process.env.EMAIL_STYLE_ENABLED;
-  delete process.env.EMAIL_JOURNEY_STYLE_ENABLED;
   delete process.env.LIFECYCLE_JOURNEY_LINKS_ENABLED;
 });
 
@@ -66,7 +64,6 @@ describe("lifecycle canvas kind (Vizzy chat authoring)", () => {
   });
 
   it("a chat edit keeps the journey's email style: a damaged echo of it still saves, and a new one isn't this kind's to set", async () => {
-    process.env.EMAIL_JOURNEY_STYLE_ENABLED = "true";
     const NAVY = { headerColor: "#0b1f3a", accentColor: "#ff6b35" };
     const db = new FakeFirestore();
     seedWorld(db);
@@ -360,7 +357,7 @@ describe("agent read endpoints", () => {
     expect(text).toContain("verifiedSendingDomains");
   });
 
-  it("context: says whether an Email style is saved, and only while the flag is on", async () => {
+  it("context: says whether an Email style is saved", async () => {
     const db = new FakeFirestore();
     seedWorld(db);
     const tenant = db.raw("tenants", adminCtx.tenantId)!;
@@ -368,8 +365,6 @@ describe("agent read endpoints", () => {
       ...tenant,
       emailStyle: { logo: null, companyName: null, headerColor: "#0b1f3a", accentColor: "#ff6b35" },
     });
-    expect((await agentLifecycleContext(agent, db)).body).not.toHaveProperty("emailStyle");
-    process.env.EMAIL_STYLE_ENABLED = "true";
     expect((await agentLifecycleContext(agent, db)).body).toMatchObject({ emailStyle: { configured: true } });
     db.seed("tenants", adminCtx.tenantId, tenant);
     expect((await agentLifecycleContext(agent, db)).body).toMatchObject({ emailStyle: { configured: false } });

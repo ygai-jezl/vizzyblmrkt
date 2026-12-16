@@ -120,8 +120,6 @@ async function hearthLearned() {
 beforeEach(() => {
   db = new FakeFirestore();
   store.db = db;
-  vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "true");
-  vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
   vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -297,7 +295,7 @@ describe("What it learned, Lumen's checks", () => {
       "Version 3, 4 Feb, learned from 20 images you liked and 8 you didn't. Too few to tell at 40 votes: liked 30 of 40 against 36 of 40 before.",
     ]);
     // Open in Review goes to the page Review is served at, on its What YouGrow learned section.
-    const review = buildNav({ lifecycle: true, brandKit: true, review: true }).flatMap((sec) => sec.items).find((i) => i.key === "review");
+    const review = buildNav({ lifecycle: true, review: true }).flatMap((sec) => sec.items).find((i) => i.key === "review");
     expect(ill.goBack!.href).toBe(`${review!.href}#learned`);
     expect(card.footer.map((f) => f.text)).toContain(W.FOOT_SEASON);
     expect(card.footer.map((f) => f.text)).not.toContain(W.FOOT_SLOW);

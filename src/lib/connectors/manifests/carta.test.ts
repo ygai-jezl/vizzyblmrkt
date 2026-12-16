@@ -192,8 +192,7 @@ describe("the Carta manifest", () => {
     ]);
     expect(mcpMethod(manifest)!.toolErrors).toEqual({
       code: ["error.code", "code"],
-      role: ["role_required"],
-      token: ["scope_required"],
+      role: ["role_required", "scope_required"],
       rate: ["throttled"],
       missing: ["not_found"],
       server: ["internal_error"],
@@ -584,13 +583,15 @@ describe("when Carta refuses", () => {
     expect(conn.problem).toBe("Carta needs you to sign in again.");
   });
 
-  it("asks to sign in again when Carta wants a scope the sign in doesn't hold, after one fresh token", async () => {
+  it("treats a scope Carta wants as the login's access, once: no fresh token, no new sign in, and the connection stays well", async () => {
     const s = server({ cap_table__list__valuations: () => cartaError("scope_required") });
     await connected(s);
     const r = await read(s, "valuations");
-    expect(r).toMatchObject({ ok: false, error: "token_refused", message: "Carta needs you to sign in again." });
-    // Asked twice: once, then again with a fresh token.
-    expect(readCalls(s).filter((c) => c.name === "cap_table__list__valuations")).toHaveLength(2);
+    expect(r).toMatchObject({ ok: false, status: 409, error: "role_refused", message: roleRefusedMessage("Carta") });
+    // Asked once: YouGrow always asks for the same scopes, so a fresh token can't help.
+    expect(readCalls(s).filter((c) => c.name === "cap_table__list__valuations")).toHaveLength(1);
+    expect((await load(A, ID)).health).toMatchObject({ state: "ok", failures: 0 });
+    expect(await read(s, "cap_totals")).toMatchObject({ ok: true });
   });
 
   it("refuses a command Carta turns down, in plain words, keeping none of Carta's own", async () => {

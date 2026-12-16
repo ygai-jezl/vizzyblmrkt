@@ -69,9 +69,11 @@ export const cartaManifest: ConnectorManifestInput = {
       verify: { tool: "list_accounts", args: { detail: "summary" } },
       toolErrors: {
         code: ["error.code", "code"],
-        // The login reads the company, but its role there can't see this read (an option pool, say): the connection stays well.
-        role: ["role_required"],
-        token: ["scope_required"],
+        // The login reads the company, but its access there can't see this read (an option pool, say).
+        // Carta puts a missing scope in the same place: YouGrow always asks for the same scopes, so a
+        // fresh token or a new sign in can't help, and nothing is retried (carta-start SKILL.md:130).
+        // The connection stays well, and no token code is listed: a token Carta turns down is a 401.
+        role: ["role_required", "scope_required"],
         rate: ["throttled"],
         missing: ["not_found"],
         server: ["internal_error"],

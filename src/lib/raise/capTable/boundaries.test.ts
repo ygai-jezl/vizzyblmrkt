@@ -20,8 +20,12 @@ function filesUnder(dir: string): string[] {
   return out;
 }
 
-/** What reads the cap table: its module, or the use by name. */
-const READS = /@\/lib\/raise\/capTable|from "\.\.?\/capTable|equity\.cap_table|readCapTable|capTableFigureLines|applicationCapFigures|roomCapTableRead/;
+/** Code that touches the cap table at all: its module, the use by name, or the Room tab's call for it. */
+const TOUCHES = /@\/lib\/raise\/capTable|from "\.\.?\/capTable|equity\.cap_table|ROOM_CAP_TABLE_API/;
+/** Code that reads it: the read, its figures, or the Room tab's call for its lines. Switches and words only are not reads. */
+const READS = /readCapTable|capTableFigureLines|applicationCapFigures|roomCapTableRead|ROOM_CAP_TABLE_API/;
+/** Where the Room tab's call is named: the room's list of admin paths, a plain string. */
+const PATHS = "src/lib/raise/room/paths.ts";
 
 /** Decks, investor updates, Ask the room, the investor's room page and everything that reads the kept room. */
 const KEPT_AWAY = [
@@ -38,7 +42,6 @@ const KEPT_AWAY = [
 
 /** The only files outside the cap table's own folder that read it: the team's Room tab and application answers. */
 const READERS = [
-  "src/app/admin/raise/page.tsx",
   "src/app/api/admin/raise/room/cap-table/route.ts",
   "src/components/admin/raise-room/RoomView.tsx",
   "src/lib/raise/applications/api.ts",
@@ -51,7 +54,8 @@ describe("where the cap table may go", () => {
       let seen = 0;
       for (const f of filesUnder(dir)) {
         seen += 1;
-        expect(READS.test(readFileSync(join(ROOT, f), "utf8")), f).toBe(false);
+        if (f === PATHS) continue;
+        expect(TOUCHES.test(readFileSync(join(ROOT, f), "utf8")), f).toBe(false);
       }
       expect(seen, dir).toBeGreaterThan(0);
     }
@@ -59,7 +63,7 @@ describe("where the cap table may go", () => {
 
   it("is read only by the team's Room tab and application answers", () => {
     const readers = filesUnder("src")
-      .filter((f) => !f.startsWith("src/lib/raise/capTable/") && !f.startsWith("src/lib/connectors/") && !f.startsWith("src/lib/metrics/"))
+      .filter((f) => !f.startsWith("src/lib/raise/capTable/") && f !== PATHS)
       .filter((f) => READS.test(readFileSync(join(ROOT, f), "utf8")))
       .sort();
     expect(readers).toEqual([...READERS].sort());

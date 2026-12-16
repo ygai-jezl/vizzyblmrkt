@@ -1,0 +1,233 @@
+import { generateJsonWithSchema, parseFirstJson } from "@/lib/agents/gemini";
+import { renderPrompt } from "@/lib/agents/prompts/registry";
+import { aiUsage } from "@/lib/plans/meter";
+import { isIntroLearningOn } from "@/lib/raise/said/flags";
+import { changedEnough, draftWords, introScrubbers, NAME_RUN, readChangedIntros, scrubIntroText, sentWords, type IntroPair } from "@/lib/raise/said/introPairs";
+import { getTenantById } from "@/lib/tenant";
+import { readBrandPointers } from "@/lib/tenant/loops";
+import { getPatternVersion, listPatternVersions } from "@/lib/tenant/patternVersions";
+import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import type { BrandPointers } from "@/lib/types/loopDay";
+import { countLearnOutcome } from "../count";
+import { introChannelOf, introRulesOf } from "../introRules";
+import { textRefusalOf } from "../textCheck";
+import { brandLearnFacts, learnLogEntry, onceTenant, writeLearnLog, type BrandLearnFacts, type LearnLogEntry, type LearnReason, type LearnResult, type TenantLoad } from "../learnLog";
+import { INTRO_SCOPES, LOOP_RULES, type IntroScope } from "../registry";
+import { proposeLearnedRules } from "../write";
+import { DEADLINE_MARGIN_MS, takeCall, type LearnRun, type Synthesize } from "./votes";
+
+/**
+ * The edits learner (Work task 32, piece 2; ADR-0021 step 7): each intro channel learns up to 6
+ * rules and 2 examples from how the brand's team changed Vizzy's intro drafts before I sent it.
+ * The loops lane runs it for a brand on its usual visit (src/lib/loops/tick.ts). It adopts through
+ * the one writer (proposeLearnedRules in ../write.ts), with a notice and Undo on the screens.
+ *
+ * - It never runs with intro learning off, while intro learning is paused, on rules a person set,
+ *   while a Go back card for the channel is open, or past the copy's daily ceiling.
+ * - A channel's first rules come once it has LOOP_RULES.editsFloor changed drafts on as many
+ *   different days. Then it learns again once LOOP_RULES.newEdits more arrive since the rules in
+ *   use began, at most every LOOP_RULES.learnEveryDays days.
+ * - Evidence: the newest LOOP_RULES.editPairs intros Vizzy drafted that a person changed by
+ *   LEARN_MIN_WORDS words or more, read on the message store's index. A send with no Vizzy draft,
+ *   or a tiny change, teaches nothing (it still counts as kept or edited for the check).
+ * - Before the model sees a pair, code takes out each investor's name and address, their firm, the
+ *   person named in Route in, and every link, handle, phone number and figure.
+ * - One model call per channel under loop_learn, within the run's deadline. A model that is
+ *   missing, fails or times out adopts nothing, and the learner tries again on the next visit.
+ * - Pairs an Undo or a Forget left out (`excludedEvidence` on a version row) never teach again.
+ * - Each outcome that isn't a wait writes a loop_learn line with its scope and is counted in the
+ *   week's shards. Words are never counted or logged.
+ *
+ * Server only.
+ */
+
+const DAY_MS = 86_400_000;
+
+/** Version rows read for what was left out: an Undo's and a Forget's. */
+const VERSION_ROWS = 50;
+
+/** Why a channel waited this visit: nothing is counted or logged for a wait. */
+export type EditsWaitReason = "set_by_person" | "go_back_open" | "week" | "floor" | "new_edits" | "unchanged";
+
+export type EditsOutcome =
+  | { scope: IntroScope; outcome: "learned"; v: number }
+  | { scope: IntroScope; outcome: "refused"; reason: LearnReason; code?: string }
+  | { scope: IntroScope; outcome: "waiting"; why: EditsWaitReason; have?: number; need?: number };
+
+export interface EditsLearnerResult {
+  skipped?: "switch" | "paused";
+  outcomes: EditsOutcome[];
+  /** Messages read. */
+  rows: number;
+}
+
+export interface EditsLearnerDeps {
+  db?: FirestoreLike;
+  now?: Date;
+  clock?: () => number;
+  synthesize?: Synthesize;
+  loadTenant?: TenantLoad;
+  /** Channels with a Go back card open: they never learn while it is. */
+  goBackOpen?: () => Promise<ReadonlySet<string>>;
+  log?: (entry: LearnLogEntry) => Promise<void> | void;
+}
+
+/** The rules' JSON from the model, cleaned, or null. */
+export function rulesFrom(text: string | null): { rules: string[]; examples: string[] } | null {
+  if (!text) return null;
+  const parsed = parseFirstJson(text) as { rules?: unknown; examples?: unknown } | null;
+  if (!parsed || !Array.isArray(parsed.rules)) return null;
+  const words = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
+  const rules = parsed.rules.map(words).filter(Boolean).slice(0, LOOP_RULES.ruleItems);
+  const examples = (Array.isArray(parsed.examples) ? parsed.examples : []).map(words).filter(Boolean).slice(0, LOOP_RULES.examples);
+  return rules.length ? { rules, examples } : null;
+}
+
+/** The pairs as the prompt shows them, newest first, each already scrubbed. */
+export function pairsText(pairs: ReadonlyArray<{ draft: string; sent: string }>): string {
+  return pairs.map((p, i) => `Pair ${i + 1}\nVizzy's draft:\n${p.draft}\nWhat the team sent:\n${p.sent}`).join("\n\n");
+}
+
+const dayOf = (iso: string) => iso.slice(0, 10);
+
+/** Whether a channel may learn this visit, from its pointer, the Go back cards and its changed drafts. */
+export function gateOf(
+  scope: IntroScope,
+  pointer: BrandPointers["scopes"][string] | undefined,
+  hasRules: boolean,
+  pairs: readonly IntroPair[],
+  goBack: ReadonlySet<string>,
+  now: Date,
+): { open: true } | Extract<EditsOutcome, { outcome: "waiting" }> {
+  if (pointer?.setBy === "person") return { scope, outcome: "waiting", why: "set_by_person" };
+  if (goBack.has(scope)) return { scope, outcome: "waiting", why: "go_back_open" };
+  if (pointer && pointer.v > 0 && now.getTime() - Date.parse(pointer.adoptedAt) < LOOP_RULES.learnEveryDays * DAY_MS) return { scope, outcome: "waiting", why: "week" };
+  if (!hasRules) {
+    const days = new Set(pairs.map((p) => dayOf(p.at))).size;
+    if (pairs.length < LOOP_RULES.editsFloor.pairs || days < LOOP_RULES.editsFloor.days) return { scope, outcome: "waiting", why: "floor", have: pairs.length, need: LOOP_RULES.editsFloor.pairs };
+    return { open: true };
+  }
+  const fresh = pairs.filter((p) => pointer && p.at > pointer.adoptedAt).length;
+  if (fresh < LOOP_RULES.newEdits) return { scope, outcome: "waiting", why: "new_edits", have: fresh, need: LOOP_RULES.newEdits };
+  return { open: true };
+}
+
+/**
+ * One visit of the edits learner to one brand: each intro channel that is free to learn and due
+ * learns its next rules, within the run's budget. Never throws for a brand's own trouble: a
+ * failure is an outcome, counted and logged.
+ */
+export async function runEditsLearner(ctx: TenantContext, run: LearnRun, deps: EditsLearnerDeps = {}): Promise<EditsLearnerResult> {
+  if (!isIntroLearningOn()) return { skipped: "switch", outcomes: [], rows: 0 };
+  const now = deps.now ?? new Date();
+  const clock = deps.clock ?? Date.now;
+  const db = deps.db;
+
+  let facts: BrandLearnFacts | null = null;
+  const log = async (result: LearnResult, scope: IntroScope, entries?: number) => {
+    facts ??= await brandLearnFacts(ctx, onceTenant(deps.loadTenant ?? getTenantById)).catch(() => ({ plan: "none" as const, granted: null, grantedOnly: false, region: ctx.region, agentRegion: null }));
+    await (deps.log ?? writeLearnLog)(learnLogEntry("loop_learn", ctx.tenantId, facts, result, entries, scope));
+    await countLearnOutcome(ctx, "loop_learn", result.outcome === "learned" ? "learned" : result.reason, { db, now });
+  };
+
+  const outcomes: EditsOutcome[] = [];
+  let rows = 0;
+  try {
+    const pointers = await readBrandPointers(ctx, db);
+    if (pointers.pause?.intro) return { skipped: "paused", outcomes, rows };
+    const goBack = (await deps.goBackOpen?.()) ?? new Set<string>();
+
+    for (const scope of INTRO_SCOPES) {
+      const refused = async (reason: LearnReason, code?: string) => {
+        outcomes.push({ scope, outcome: "refused", reason, ...(code ? { code } : {}) });
+        await log({ outcome: "skipped", reason, ...(code ? { code } : {}) }, scope);
+      };
+      const pointer = pointers.scopes[scope];
+      const row = pointer && pointer.v > 0 ? await getPatternVersion(ctx, scope, pointer.v, db) : null;
+      const inUse = introRulesOf(row);
+      const [read, versions] = await Promise.all([readChangedIntros(ctx, introChannelOf(scope), { db }), listPatternVersions(ctx, scope, VERSION_ROWS, db)]);
+      rows += read.length;
+      // Pairs an Undo or a Forget left out never teach again.
+      const excluded = new Set(versions.flatMap((r) => r.excludedEvidence ?? []));
+      const pairs = read.filter((p) => !excluded.has(p.id) && changedEnough(p)).slice(0, LOOP_RULES.editPairs);
+      const gate = gateOf(scope, pointer, inUse.rules.length > 0, pairs, goBack, now);
+      if (!("open" in gate)) {
+        outcomes.push(gate);
+        continue;
+      }
+      // The same pairs that taught the rules in use teach nothing new.
+      const ids = pairs.map((p) => p.id);
+      const before = new Set(row?.evidenceIds ?? []);
+      if (row && ids.length > 0 && ids.every((id) => before.has(id))) {
+        outcomes.push({ scope, outcome: "waiting", why: "unchanged" });
+        continue;
+      }
+
+      const scrubbers = await introScrubbers(ctx, pairs.map((p) => p.personId), db);
+      const kept = pairs.filter((p) => scrubbers.has(p.personId));
+      if (kept.length < Math.min(pairs.length, LOOP_RULES.editsFloor.pairs)) {
+        outcomes.push({ scope, outcome: "waiting", why: "floor", have: kept.length, need: LOOP_RULES.editsFloor.pairs });
+        continue;
+      }
+      const shown = kept.map((p) => {
+        const scrub = scrubbers.get(p.personId)!;
+        return { draft: scrubIntroText(draftWords(p), scrub), sent: scrubIntroText(sentWords(p), scrub) };
+      });
+
+      const left = run.deadlineMs - clock();
+      if (left < LOOP_RULES.learnStartMs) {
+        await refused("budget", "time");
+        continue;
+      }
+      if (!takeCall(run)) {
+        await refused("budget", run.dayLeft <= 0 ? "day" : "run");
+        continue;
+      }
+      const timeoutMs = Math.min(LOOP_RULES.learnCallMs, left - DEADLINE_MARGIN_MS);
+      const started = clock();
+      const prompt = renderPrompt("loops.intro_rules", {
+        channel_words: scope === "intro.email" ? "emails (a subject and a body)" : "LinkedIn connection notes (300 characters at most)",
+        current_rules: inUse.rules.length ? inUse.rules.map((r) => `- ${r.text}`).join("\n") : "(none yet)",
+        pairs: pairsText(shown),
+      });
+      const text = await (
+        deps.synthesize ??
+        ((p, o) =>
+          generateJsonWithSchema(p, {
+            schema: { type: "object", properties: { rules: { type: "array", items: { type: "string" } }, examples: { type: "array", items: { type: "string" } } }, required: ["rules"] },
+            timeoutMs: o.timeoutMs,
+            temperature: 0.2,
+            usage: o.usage,
+          }))
+      )(prompt, { timeoutMs, usage: aiUsage(ctx, "loop_learn") }).catch(() => null);
+      if (text === null) {
+        await refused("error", clock() - started >= timeoutMs - 50 ? "deadline" : "model");
+        continue;
+      }
+      const answer = rulesFrom(text);
+      // A rule or example the writer would refuse (a name, link, address, handle or phone number)
+      // is left out here, so one bad line doesn't cost the rest; the writer still checks them all.
+      const fine = (t: string) => !textRefusalOf(t) && !new RegExp(NAME_RUN.source, "u").test(t) && [...scrubbers.values()].every((scrub) => scrub(t) === t);
+      const got = answer ? { rules: answer.rules.filter(fine), examples: answer.examples.filter(fine) } : null;
+      if (!got) {
+        await refused("error", "answer");
+        continue;
+      }
+      if (got.rules.length === 0) {
+        await refused("trust", "name");
+        continue;
+      }
+      const evidence = kept.map((p) => p.id);
+      const result = await proposeLearnedRules(ctx, scope, { op: inUse.rules.length ? "replace" : "add", ...got }, evidence, { basedOn: pointer?.v ?? 0, now, db });
+      if (!result.ok) {
+        await refused(result.reason, result.code);
+        continue;
+      }
+      outcomes.push({ scope, outcome: "learned", v: result.v });
+      await log({ outcome: "learned", via: "edits" }, scope, evidence.length);
+    }
+  } catch (err) {
+    console.warn("[loops] the edits learner failed for a brand", err instanceof Error ? err.message.slice(0, 200) : "error");
+  }
+  return { outcomes, rows };
+}

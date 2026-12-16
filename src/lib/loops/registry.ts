@@ -453,6 +453,12 @@ export const LOOP_RULES = {
   exampleWords: 120,
   /** The edits learner waits for 2 edit pairs on 2 different days, so one rushed afternoon teaches nothing. */
   editsFloor: { pairs: 2, days: 2 },
+  /** After its first rules, a channel learns again only once 3 more changed drafts arrive, so each change rests on fresh edits. */
+  newEdits: 3,
+  /** The edits learner reads at most the newest 12 changed drafts, so one call stays small and recent. */
+  editPairs: 12,
+  /** A learned rule fits in 200 characters, so each one stays a short instruction a person can read at a glance. */
+  ruleChars: 200,
   /** A version adopted without a card holds for 20 outputs, so its guard window is always read before it can change again. */
   holdAutoAdopted: 20,
   /** At most 1 learning card per kind per brand a week, so learning never floods the people it learns from. */

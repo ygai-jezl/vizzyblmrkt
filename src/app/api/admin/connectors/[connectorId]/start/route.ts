@@ -12,8 +12,9 @@ export const dynamic = "force-dynamic";
 /**
  * Start a sign in with Google for a connector (Search Console), or a sign in to a connector's MCP
  * server with OAuth (ADR-0046). Admins only, same origin. Answers the provider's address for the
- * browser to go to, and sets this attempt's own httpOnly cookie (the nonce and the PKCE verifier),
- * SameSite=Lax and path scoped to that sign in's callback, for 10 minutes.
+ * browser to go to, and sets this attempt's own httpOnly cookie (for Google, the nonce and the PKCE
+ * verifier; for an MCP server, the PKCE verifier and the signed state), SameSite=Lax and path scoped
+ * to that sign in's callback, for 10 minutes.
  * Body: { connectionId? } to sign in again for an existing connection.
  */
 export async function POST(req: Request, { params }: { params: Promise<{ connectorId: string }> }) {

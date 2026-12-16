@@ -6,7 +6,7 @@ import { contrastBetween, type ThemeInput } from "@/lib/raise/docs/theme";
 import type { SitePage } from "@/lib/types/sitePage";
 import { textPairs } from "../blocks/layouts";
 import { BLOCK_KINDS, BLOCK_LIMITS, type BlockKind } from "../blocks/schema";
-import { holdsContact, SAYS_WORDS } from "./floor";
+import { holdsContact, NOUN_TOO, SAYS_WORDS } from "./floor";
 import { SITE_EDITOR_WORDS } from "../words";
 import type { PageSources, Passage } from "./sources";
 import { LOOK_REASONS, PLAN_WORDS } from "./words";
@@ -87,9 +87,24 @@ const KANA_NAME = /^[^のはがとにをでもへやか][^のはがとにを]{0,
 const ENDS_HONORIFIC = /(?:さん|さま|くん|ちゃん|様|氏)\s*$/u;
 // A sentence ending in a verb of saying (語る, 話してくれた, 言った, 述べた, 振り返る, 笑う, 説明する, 明かす, 答える, 続ける).
 const SAYS_END = /[語話言述教返笑明答続]\p{Script=Hiragana}*$/u;
-// A second は or が naming someone: after a word in kanji or katakana (娘が), after a short word in
-// hiragana that follows a verb or a comma (紹介したゆみが, くれた、ゆみが), or right before the verb.
-const SECOND_SUBJECT = /[\p{Script=Han}\p{Script=Katakana}ー][はが]|[たる、]\p{Script=Hiragana}{1,4}[はが]|[はが][語話言述教返笑明答続]\p{Script=Hiragana}*$/u;
+// A second は or が naming someone: after a word in kanji or katakana (娘が), or right before the verb.
+const SECOND_SUBJECT = /[\p{Script=Han}\p{Script=Katakana}ー][はが]|[はが][語話言述教返笑明答続]\p{Script=Hiragana}*$/u;
+// A short word in hiragana after a verb or a comma, then は or が (紹介したゆみが, くれた、ゆみが).
+const KANA_SUBJECT = /[たる、](\p{Script=Hiragana}{1,4})[はが]/gu;
+
+/**
+ * Whether words name a second person with は or が: SECOND_SUBJECT, or a short hiragana word after a
+ * verb or a comma that is no ordinary word (育てるのが, それが, みんなが, 子どもたちが).
+ */
+function secondSubject(after: string): boolean {
+  if (SECOND_SUBJECT.test(after)) return true;
+  for (const m of after.matchAll(KANA_SUBJECT)) {
+    const word = m[1]!;
+    if (/の$/u.test(word) || /^(?:それ|これ|あれ|みんな)$/u.test(word) || /たち[はが]$/u.test(m[0])) continue;
+    return true;
+  }
+  return false;
+}
 
 /**
  * A Japanese name as written: kanji, katakana, spaces and marks with their honorifics (鈴木さん・大阪,
@@ -123,7 +138,7 @@ function japaneseName(name: string): string {
   // a word in kanji or katakana (娘が喜んでいる) or right before the verb (ゆみが話す). Inside a word in
   // hiragana (笑いながら, はじめて) they are no particle.
   const after = rest.slice(1).replace(/[\s\p{P}]+$/u, "");
-  const another = SECOND_SUBJECT.test(after);
+  const another = secondSubject(after);
   return /^[はが]/u.test(rest) && !ANY_HONORIFIC.test(after) && !another && SAYS_END.test(after) ? out.trim() : "";
 }
 // Words that start a clause about the person after a comma (Jane, who grows herbs).
@@ -136,7 +151,9 @@ const RELATIVE = new Set(["who", "which", "qui", "que", "quien", "die", "der", "
 function capitalisedName(name: string): string {
   const words = name.split(/\s+/);
   const bare = (w: string) => w.replace(/[.,;:!?]+$/, "").toLowerCase();
-  const saying = (w: string, i: number) => /^\p{Ll}/u.test(w) && SAYS_WORDS.has(bare(w)) && !RELATIVE.has(bare(words[i - 1]!));
+  // A verb that is a noun too (a noted grower, our care notes) only right after a name (Jane laughs).
+  const saying = (w: string, i: number) =>
+    /^\p{Ll}/u.test(w) && SAYS_WORDS.has(bare(w)) && !RELATIVE.has(bare(words[i - 1]!)) && (!NOUN_TOO.has(bare(w)) || /^\p{Lu}/u.test(words[i - 1]!));
   const at = words.findIndex((w, i) => i > 0 && (saying(w, i) || (RELATIVE.has(bare(w)) && /,$/.test(words[i - 1]!))));
   return at < 0 ? name : words.slice(0, at).join(" ").replace(/[.,;:]+$/, "").trim();
 }

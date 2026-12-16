@@ -127,6 +127,8 @@ describe("the small rules", () => {
       "‘My kids’ favourite job is watering the plants’ Jane said.",
       "‘My kids’ favourite job is watering the plants’ says Jane.",
       "‘My kids’ favourite part is the seeds’ laughs Jane.",
+      "‘10 out of 10 for these seeds’ says one happy customer.",
+      "‘My kids’ favourite part is the seeds’ says one happy customer.",
     ]) {
       expect(quotesSomeone(quote, "soil"), quote).toBe(true);
     }
@@ -184,6 +186,7 @@ describe("the small rules", () => {
       "Our 'Basics' box is back by our members' request.",
       "Our 'Basics' box comes with our growers' notes.",
       "The ‘Herbs’ bundle is perfect for our members’ shared plots.",
+      "Our 'Basics' box comes with the kids' jokes.",
       "The ‘Herbs’ bundle is our customers’ favourite.",
       "毎月届く‘季節の苗’をお楽しみください。",
       "毎月届く'季節の苗'をお楽しみください。",

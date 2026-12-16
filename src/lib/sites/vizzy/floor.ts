@@ -124,12 +124,20 @@ const SINGLE_LOOK = 1000;
 export const SAYS_WORDS: ReadonlySet<string> = new Set(
   "said says explains explained adds added recalls recalled writes wrote tells told notes noted shares shared laughs laughed admits admitted jokes joked agrees agreed sagt sagte erklärt erklärte erzählt erzählte meint meinte lacht dit explique raconte ajoute confie dice dijo explica cuenta añade comenta".split(" "),
 );
-// Verbs of saying that are nouns too (our growers' notes, members' shared plots): never read as one after a plural.
-const NOUN_TOO = new Set(["notes", "noted", "shares", "shared"]);
-/** Whether words start with a verb of saying and then a name or the end of the sentence (seeds’ says Jane.). */
+// Verbs of saying that are nouns or adjectives too (our growers' notes, a noted grower, the kids'
+// jokes): read as a verb only right before or after a name.
+export const NOUN_TOO: ReadonlySet<string> = new Set(["notes", "noted", "shares", "shared", "jokes", "laughs"]);
+const DETERMINER = /^(?:a|an|one|our|the|my|her|his|their|another)$/u;
+/**
+ * Whether words start with a verb of saying and then a name, someone (says one happy customer) or
+ * the end of the sentence (seeds’ says Jane.).
+ */
 const sayingThenName = (s: string) => {
-  const m = /^(\p{Ll}+)(?:\s+\p{Lu}|[.!?,]|\s*$)/u.exec(s);
-  return !!m && SAYS_WORDS.has(m[1]!) && !NOUN_TOO.has(m[1]!);
+  const m = /^(\p{Ll}+)(?:\s+(\p{L}+)|[.!?,]|\s*$)/u.exec(s);
+  if (!m || !SAYS_WORDS.has(m[1]!)) return false;
+  const next = m[2];
+  if (next !== undefined && /^\p{Lu}/u.test(next)) return true;
+  return !NOUN_TOO.has(m[1]!) && (next === undefined || DETERMINER.test(next));
 };
 
 /**

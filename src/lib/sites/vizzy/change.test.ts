@@ -7,6 +7,10 @@ import { blockOf } from "../blocks/schema";
 import { getSitePage, makeSitePage, saveSitePageDraft } from "../pages/service";
 import { changeIdeaPage } from "./change";
 
+// What Vizzy makes is counted under site_write once it is saved (learning loops), and nothing else is.
+const counts = vi.hoisted(() => ({ countMade: vi.fn(async () => undefined) }));
+vi.mock("@/lib/loops/count", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/loops/count")>()), ...counts }));
+
 // Vizzy changes one block's words, or the look: the floor on its words, the other blocks exactly
 // as they were, nothing saved over a person's typing, and a look change with no model call.
 
@@ -33,10 +37,13 @@ const deps = (db: FirestoreLike, generate: ReturnType<typeof gen>) => ({ db, loa
 describe("changeIdeaPage", () => {
   it("changes only the Hero, held to the floor, and leaves the other blocks exactly as they were", async () => {
     const db = await world();
+    counts.countMade.mockClear();
     const before = (await getSitePage(A, "box", { db }))!;
     const generate = gen({ eyebrow: "", heading: "One rare plant a month — delivered", lede: "The pot goes back free. See www.example.com", button: "Join the list" });
     const r = await changeIdeaPage(A, { campaignId: "box", block: "hero", ask: "shorter, and say the pot goes back free" }, deps(db, generate));
     expect(r).toMatchObject({ ok: true, value: { what: "block", block: "hero", changed: true } });
+    expect(counts.countMade).toHaveBeenCalledTimes(1);
+    expect(counts.countMade).toHaveBeenCalledWith(A, "site_write", expect.anything(), expect.objectContaining({ type: "site_page" }));
     const after = (await getSitePage(A, "box", { db }))!;
     expect(blockOf(after.draft, "hero")).toMatchObject({ heading: "One rare plant a month, delivered", lede: "The pot goes back free. See" });
     expect(after.draft.blocks.filter((b) => b.kind !== "hero")).toEqual(before.draft.blocks.filter((b) => b.kind !== "hero"));
@@ -69,11 +76,13 @@ describe("changeIdeaPage", () => {
 
   it("changes the look with no model call, and says when nothing changed", async () => {
     const db = await world();
+    counts.countMade.mockClear();
     const generate = gen(null);
     expect(await changeIdeaPage(A, { campaignId: "box", look: "friendly" }, deps(db, generate))).toMatchObject({ ok: true, value: { what: "look", changed: true } });
     expect((await getSitePage(A, "box", { db }))!.draft.look).toBe("friendly");
     expect(await changeIdeaPage(A, { campaignId: "box", look: "friendly" }, deps(db, generate))).toMatchObject({ ok: true, value: { changed: false } });
     expect(generate).not.toHaveBeenCalled();
+    expect(counts.countMade).not.toHaveBeenCalled();
   });
 
   it("saves nothing over a person who typed while Vizzy worked", async () => {
@@ -100,10 +109,12 @@ describe("changeIdeaPage", () => {
 
   it("saves nothing when the model fails, or its words change nothing", async () => {
     const db = await world();
+    counts.countMade.mockClear();
     const before = (await getSitePage(A, "box", { db }))!;
     expect(await changeIdeaPage(A, { campaignId: "box", block: "count", ask: "x" }, deps(db, gen(null)))).toMatchObject({ ok: false, status: 502, error: "change_failed" });
     const same = blockOf(before.draft, "count").line;
     expect(await changeIdeaPage(A, { campaignId: "box", block: "count", ask: "x" }, deps(db, gen({ line: same })))).toMatchObject({ ok: true, value: { changed: false } });
     expect((await getSitePage(A, "box", { db }))!.updatedAt).toBe(before.updatedAt);
+    expect(counts.countMade).not.toHaveBeenCalled();
   });
 });

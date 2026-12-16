@@ -2,6 +2,8 @@ import { generateJsonWithSchema, parseFirstJson } from "@/lib/agents/gemini";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { NO_DASHES } from "@/lib/content/writingRules";
 import { withWritingLanguage } from "@/lib/i18n/writingLanguage";
+import { countMade } from "@/lib/loops/count";
+import { learnedFor } from "@/lib/loops/read";
 import type { PageLookKey } from "@/lib/looks/keys";
 import { aiUsage } from "@/lib/plans/meter";
 import type { TenantContext } from "@/lib/tenant/types";
@@ -218,5 +220,9 @@ export async function changeIdeaPage(ctx: TenantContext, input: ChangeInput, dep
   if (sameDraft(draft, page.draft)) return { ok: true, value: { page, idea: sources.idea.name, what: "block", block: kind, changed: false, checks: page.draftChecks } };
   const r = await save(draft);
   if (!r.ok) return r;
+  // What made the block's words (learning loops): site_write, by Vizzy, as a whole draft is. Nothing learns from them yet.
+  const now = new Date(deps.nowMs ?? Date.now());
+  const made = (await learnedFor(ctx, "site_write", { promptId: CHANGE_PROMPT.id, by: "vizzy" }, { now }).catch(() => null))?.stamp ?? null;
+  if (made) await countMade(ctx, "site_write", made, { type: "site_page", db: deps.db, now }).catch(() => undefined);
   return { ok: true, value: { page: (await getSitePage(ctx, input.campaignId, deps)) ?? page, idea: sources.idea.name, what: "block", block: kind, changed: true, checks: r.value.draftChecks } };
 }

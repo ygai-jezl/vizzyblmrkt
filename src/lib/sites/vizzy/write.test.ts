@@ -10,6 +10,10 @@ import { getSitePage, liveSitePageVersion, listSitePageVersions, makeSitePage, p
 import { writeIdeaPage, writePrompt } from "./write";
 import { planPage } from "./plan";
 
+// What Vizzy makes is counted under site_write once it is saved (learning loops), and nothing else is.
+const counts = vi.hoisted(() => ({ countMade: vi.fn(async () => undefined) }));
+vi.mock("@/lib/loops/count", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/loops/count")>()), ...counts }));
+
 // Vizzy writes an idea's page: one model call, the floor, the checks, then saved as the draft.
 // The live version never changes, a changed draft is never overwritten, and a failure saves nothing.
 
@@ -60,6 +64,7 @@ describe("writeIdeaPage", () => {
     expect(blockOf(page!.draft, "hero").lede).toBe("Each plant comes with care notes, so it lives.");
     expect(blockOf(page!.draft, "proof").quotes).toEqual([{ quote: "The care notes meant my calathea finally stopped dying.", name: "Sam, Leeds", from: "Tester calls, March" }]);
     expect(blockOf(page!.draft, "footer")).toMatchObject({ line: "Fernhill Plants", contact: "hello@fernhill.example.com" });
+    expect(counts.countMade).toHaveBeenCalledWith(A, "site_write", expect.anything(), expect.objectContaining({ type: "site_page" }));
   });
 
   it("replaces a draft only when asked, and never touches the live version", async () => {
@@ -105,9 +110,11 @@ describe("writeIdeaPage", () => {
 
   it("saves nothing when the model gives nothing back", async () => {
     const db = world();
+    counts.countMade.mockClear();
     expect(await writeIdeaPage(A, { campaignId: "box", look: "paper" }, deps(db, { generate: fakeGenerate(null) }))).toMatchObject({ ok: false, status: 502, error: "write_failed" });
     expect(await writeIdeaPage(A, { campaignId: "box", look: "paper" }, deps(db, { generate: fakeGenerate({ nonsense: true }) }))).toMatchObject({ ok: false, status: 502 });
     expect(await getSitePage(A, "box", { db })).toBeNull();
+    expect(counts.countMade).not.toHaveBeenCalled();
   });
 
   it("never writes another brand's page", async () => {

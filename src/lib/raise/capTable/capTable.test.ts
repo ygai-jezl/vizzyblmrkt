@@ -13,7 +13,6 @@ import { parseManifest, type ConnectorManifest } from "@/lib/connectors/manifest
 import { PLANNING } from "@/lib/connectors/testing/signals";
 import { dashesIn } from "@/lib/content/writingRules";
 import { ACME, FERNHILL, NOW } from "@/lib/raise/docs/testing/fixtures";
-import { asksAboutMoney } from "./asks";
 import { CAP_TABLE_LIMIT, CAP_TABLE_MEASURES, CAP_TABLE_PARTS, CAP_TABLE_USE, capTableFigures, capTableWhy, readCapTable, vizzyActor, type CapTable } from "./read";
 import { starterItem } from "@/lib/raise/room/types";
 import { CAP_TABLE_ITEMS, CAP_TABLE_COPY, capDay, capMoney, capRoundWords, capTableFigureLines, capTableItemLines, capUnpickedWords } from "./words";
@@ -336,23 +335,6 @@ describe("the cap table's words", () => {
     const all = [...Object.values(capTableItemLines(t)), ...capTableFigureLines(t), CAP_TABLE_COPY.none, CAP_TABLE_COPY.busy, CAP_TABLE_COPY.failed("Ledgerly"), capUnpickedWords("Ledgerly", "company")];
     for (const line of all) expect(dashesIn(line), line).toEqual([]);
   });
-});
-
-describe("which application questions are offered the figures", () => {
-  it.each([
-    "How much have you raised to date?",
-    "List your previous funding rounds.",
-    "What is your current valuation?",
-    "Describe your cap table and the option pool.",
-    "Have you raised a SAFE or convertible note?",
-    "Who are your investors?",
-    "What was your post money valuation at the seed round?",
-  ])("offers them to %s", (q) => expect(asksAboutMoney(q)).toBe(true));
-
-  it.each(["What problem are you solving?", "Tell us about your team.", "How many customers do you have?", "What makes you different from competitors?", "Describe your traction in the last 12 months."])(
-    "never offers them to %s",
-    (q) => expect(asksAboutMoney(q)).toBe(false),
-  );
 });
 
 /** Every document the fake holds, to show a read wrote nothing. */

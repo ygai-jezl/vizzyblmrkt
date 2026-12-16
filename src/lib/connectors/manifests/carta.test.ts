@@ -524,6 +524,26 @@ describe("connecting Carta", () => {
     expect(await load(A, ID)).toMatchObject({ account: "101", label: "Acme Robotics Ltd" });
   });
 
+  it("proves the only company before it takes it: a login that can't read it waits for a pick, which says why", async () => {
+    let answer: "role" | "throttled" | "ok" = "role";
+    const s = server(
+      { cap_table__list__ownership: (a) => (answer === "role" ? cartaError("role_required") : answer === "throttled" ? cartaError("throttled") : ANSWERS.cap_table__list__ownership!(a)) },
+      [ACCOUNTS[0]!, ACCOUNTS[2]!],
+    );
+    expect(await signIn(A, adminA, s)).toMatchObject({ ok: true, connectionId: ID });
+    expect(readCalls(s).map((c) => c.name)).toContain("cap_table__list__ownership");
+    expect(await load(A, ID)).toMatchObject({ account: "" });
+    expect(await pickAccount(A, adminA, ID, { account: "101" }, deps(s))).toMatchObject({ ok: false, error: "account_refused" });
+    // Carta busy: the sign in says to try again, and nothing is saved.
+    answer = "throttled";
+    ids = [ID_B];
+    expect(await signIn(B, adminB, s)).toMatchObject({ ok: false, reason: "check_failed" });
+    // Once the login can read it, signing in again takes it.
+    answer = "ok";
+    expect(await signIn(A, adminA, s, { connectionId: ID })).toMatchObject({ ok: true, reconnected: true });
+    expect(await load(A, ID)).toMatchObject({ account: "101", label: "Acme Robotics Ltd" });
+  });
+
   it("never calls Carta's tool that changes data, or any command off the list", async () => {
     const s = server();
     await connected(s);

@@ -159,9 +159,14 @@ export const mcpVerify: VerifyHook = async (input, deps) => {
         return { ok: true as const, account: input.account, label: found?.label ?? input.account, ...(isNumber ? { accountIsNumber: true as const } : {}) };
       }
       const only = accounts.accounts.length === 1 ? accounts.accounts[0]! : null;
-      return only
-        ? { ok: true as const, account: only.id, label: only.label, ...(accounts.numbers.has(only.id) ? { accountIsNumber: true as const } : {}) }
-        : { ok: true as const, account: "" };
+      if (!only) return { ok: true as const, account: "" };
+      // The only one is taken by itself, so it is proved first, as a pick is.
+      const onlyIsNumber = accounts.numbers.has(only.id);
+      const asOnly: HookInput = { ...input, account: only.id, connection: { ...input.connection, oauth: onlyIsNumber ? { accountIsNumber: true } : {} } };
+      const provedOnly = await proveRead(session, asOnly, method.verify.stream);
+      if (provedOnly.ok) return { ok: true as const, account: only.id, label: only.label, ...(onlyIsNumber ? { accountIsNumber: true as const } : {}) };
+      // A login that can't read it waits for a pick, as one that sees several does, and the pick says why.
+      return provedOnly.code === "account_refused" ? { ok: true as const, account: "" } : provedOnly;
     }
     const account = method.verify.account ? accountOf(valueAt(data, method.verify.account)) : input.manifest.id;
     if (!account) return failed("bad_response");

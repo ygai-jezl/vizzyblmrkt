@@ -851,7 +851,7 @@ describe("the whole cap table in one read", () => {
     await given(s);
     const before = s.mcpRequests.length;
     const r = await readByUse(A, "equity.cap_table", ask, { ...deps(s), job: "raise_deck" });
-    expect(r.failed).toEqual([{ connectionId: ID, code: "role_refused", stream: "option_pool" }]);
+    expect(r.failed).toEqual([{ connectionId: ID, connectorId: "carta", code: "role_refused", stream: "option_pool" }]);
     expect(r.reads.map((x) => x.stream)).toEqual(["cap_totals", "share_classes", "valuations", "rounds", "round_values", "convertibles"]);
     expect(s.mcpRequests.slice(before).filter((x) => x.method === "initialize")).toHaveLength(1);
     expect((await load(A, ID)).health).toMatchObject({ state: "ok", failures: 0 });
@@ -885,7 +885,7 @@ describe("the whole cap table in one read", () => {
     await given(s);
     for (let i = 0; i < 6; i++) {
       const r = await readByUse(A, "equity.cap_table", ask, { ...deps(s), job: "raise_deck" });
-      expect(r.failed).toEqual([{ connectionId: ID, code: "query_refused", stream: "option_pool" }]);
+      expect(r.failed).toEqual([{ connectionId: ID, connectorId: "carta", code: "query_refused", stream: "option_pool" }]);
       expect(r.reads).toHaveLength(6);
     }
     // Six reads with the pool refused each time: the connection is well, and Vizzy's own reads go on.

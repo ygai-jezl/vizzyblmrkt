@@ -103,10 +103,10 @@ export interface UseRead {
 export interface UseResult {
   reads: UseRead[];
   /**
-   * Connections that feed planning with this use whose read failed this time, with the code. With
-   * `across`, a stream that failed while the connection's others were read names its stream.
+   * Connections that feed planning with this use whose read failed this time, with their tool and
+   * the code. With `across`, a stream that failed while the connection's others were read names its stream.
    */
-  failed: Array<{ connectionId: string; code: string; stream?: string }>;
+  failed: Array<{ connectionId: string; connectorId?: string; code: string; stream?: string }>;
 }
 
 export interface UseDeps extends ServiceDeps {
@@ -260,14 +260,14 @@ export async function readByUse(ctx: TenantContext, use: ConnectorUse, ask: UseA
     if (!ask.across) {
       const stream = toRead[0]!;
       const r = await live(ctx, { kind: "job", job: deps.job }, conn.id, queryOf(stream), deps).catch(network);
-      return [...items, r.ok ? { read: liveRead(conn, m, stream, r.value) } : { failed: { connectionId: conn.id, code: r.error } }];
+      return [...items, r.ok ? { read: liveRead(conn, m, stream, r.value) } : { failed: { connectionId: conn.id, connectorId: m.id, code: r.error } }];
     }
     // Every stream of the connection in one read: one session with its provider, one outcome on its health.
     const r = await liveMany(ctx, { kind: "job", job: deps.job }, conn.id, toRead.map(queryOf), deps).catch(network);
-    if (!r.ok) return [...items, { failed: { connectionId: conn.id, code: r.error } }];
+    if (!r.ok) return [...items, { failed: { connectionId: conn.id, connectorId: m.id, code: r.error } }];
     toRead.forEach((stream, i) => {
       const one = r.value[i] ?? network();
-      items.push(one.ok ? { read: liveRead(conn, m, stream, one.value) } : { failed: { connectionId: conn.id, code: one.error, stream: stream.stream } });
+      items.push(one.ok ? { read: liveRead(conn, m, stream, one.value) } : { failed: { connectionId: conn.id, connectorId: m.id, code: one.error, stream: stream.stream } });
     });
     return items;
   };
@@ -275,7 +275,7 @@ export async function readByUse(ctx: TenantContext, use: ConnectorUse, ask: UseA
   const settled = await Promise.allSettled(conns.map(readOne));
   const out: UseResult = { reads: [], failed: [] };
   settled.forEach((s, i) => {
-    if (s.status === "rejected") out.failed.push({ connectionId: conns[i]!.id, code: "failed" });
+    if (s.status === "rejected") out.failed.push({ connectionId: conns[i]!.id, connectorId: conns[i]!.connectorId, code: "failed" });
     else
       for (const item of s.value) {
         if ("read" in item) out.reads.push(item.read);

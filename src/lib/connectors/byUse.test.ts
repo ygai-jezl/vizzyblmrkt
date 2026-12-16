@@ -166,7 +166,7 @@ describe("readByUse", () => {
       id === "dcn_aaaaaaaaaaaaaaaaaaaa" ? { ok: false as const, status: 409 as const, error: "token_refused" } : { ok: true as const, status: 200 as const, value: liveAnswer("now", []) },
     );
     const r = await readByUse(A, "signals.ai_answers", { measures: ["cfVisits"], by: "topic", period: "last_28_days" }, { ...deps().deps, live });
-    expect(r.failed).toEqual([{ connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", code: "token_refused" }]);
+    expect(r.failed).toEqual([{ connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", connectorId: expect.any(String), code: "token_refused" }]);
     expect(r.reads.map((x) => x.connectionId)).toEqual(["dcn_bbbbbbbbbbbbbbbbbbbb"]);
   });
 
@@ -240,14 +240,14 @@ describe("numbers across several streams of one connection", () => {
     ]);
     // Only the numbers each stream gives are read from it.
     expect(r.reads).toEqual([expect.objectContaining({ stream: "daily", rows: [{ keys: { day: "2026-11-20" }, m: { cfRequests: 4 } }] })]);
-    expect(r.failed).toEqual([{ connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", code: "role_refused", stream: "now" }]);
+    expect(r.failed).toEqual([{ connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", connectorId: expect.any(String), code: "role_refused", stream: "now" }]);
   });
 
   it("names the connection alone when the whole read is refused, and never reads a stream twice for two of its numbers", async () => {
     await seed(A, "dcn_aaaaaaaaaaaaaaaaaaaa");
     const liveMany = vi.fn(async () => ({ ok: false as const, status: 409 as const, error: "signin_again" }));
     const { deps: d } = deps({ manifestOf: (id) => (id === both.id ? both : null), liveMany });
-    expect(await readByUse(A, "signals.ai_answers", ask, d)).toEqual({ reads: [], failed: [{ connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", code: "signin_again" }] });
+    expect(await readByUse(A, "signals.ai_answers", ask, d)).toEqual({ reads: [], failed: [{ connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", connectorId: expect.any(String), code: "signin_again" }] });
     await readByUse(A, "signals.ai_answers", { ...ask, measures: ["cfVisits", "cfVisits"] }, d);
     expect((liveMany.mock.calls.at(-1) as unknown[])[3]).toEqual([{ stream: "now", period: "last_7_days", by: "day", limit: 100 }]);
   });
@@ -364,7 +364,7 @@ describe("readByUse reads connections at once", () => {
       return { ok: true as const, status: 200 as const, value: liveAnswer("now", []) };
     });
     const r = await readByUse(A, "signals.ai_answers", { measures: ["cfVisits"], by: "topic", period: "last_28_days" }, { ...deps().deps, live });
-    expect(r.failed).toEqual([{ connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", code: "network" }]);
+    expect(r.failed).toEqual([{ connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", connectorId: expect.any(String), code: "network" }]);
     expect(r.reads.map((x) => x.connectionId)).toEqual(["dcn_bbbbbbbbbbbbbbbbbbbb"]);
   });
 });

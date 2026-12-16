@@ -107,11 +107,11 @@ export async function startMcpSignIn(ctx: TenantContext, actor: ConnectorActor, 
     if (conn.method !== "mcp_oauth" || !conn.oauth) return refused(400, "method_not_supported");
   }
 
-  const found = await discover(method.url, deps, { issuer: method.auth.issuer ?? null });
+  const found = await discover(method.url, deps, { issuer: method.auth.issuer });
   if (!found.ok) return refused(502, "discovery_failed", SIGNIN_REASONS.discovery_failed);
   const callbackPath = mcpCallbackPath(m.id);
   const redirectUri = `${origin}${callbackPath}`;
-  const client = await resolveClient({ connectorId: m.id, oauth: method.auth, server: found.value.server, redirectUri }, deps);
+  const client = await resolveClient({ connectorId: m.id, connectorName: m.name, oauth: method.auth, server: found.value.server, redirectUri }, deps);
   if (!client.ok && client.why === "client_other_server") return refused(503, "oauth_unconfigured", CLIENT_OTHER_SERVER);
   if (!client.ok) return refused(502, "registration_refused", SIGNIN_REASONS.registration_refused);
   const grant: McpOAuthGrant = {

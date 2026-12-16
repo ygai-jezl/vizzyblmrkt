@@ -212,6 +212,7 @@ export const testMcpOAuthManifest = {
       auth: {
         kind: "oauth",
         scopes: ["read"],
+        issuer: OAUTH_ISSUER,
         client: { idEnv: "CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_ID", secretEnv: "CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_SECRET", issuer: OAUTH_ISSUER },
         accounts: { tool: "list_companies", rows: "companies", id: "id", label: "name", noun: "company" },
         remove: "In Acme, open Settings, then Apps, and remove YouGrow.",
@@ -245,6 +246,7 @@ export const otherMcpOAuthManifest = {
       auth: {
         kind: "oauth",
         scopes: ["read"],
+        issuer: OTHER_ISSUER,
         accounts: { tool: "list_companies", rows: "companies", id: "id", label: "name" },
         remove: "In Beta, open Settings, then Apps, and remove YouGrow.",
       },
@@ -270,6 +272,7 @@ export const soloMcpOAuthManifest = {
       auth: {
         kind: "oauth",
         scopes: ["read"],
+        issuer: OAUTH_ISSUER,
         remove: "In Solo, open Settings, then Apps, and remove YouGrow.",
       },
       verify: { tool: "who_am_i", account: "team", label: "team" },

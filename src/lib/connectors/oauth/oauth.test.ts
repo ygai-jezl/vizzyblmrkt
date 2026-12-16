@@ -29,7 +29,7 @@ const { check, disconnect, listAccounts, listForActor, pickAccount, readLiveFor,
 const { accountPickerWords, accountWords, activityWords, bannerWords, changeWords, chooseWords, collectedCell, collectedLines, connectorStatus, LISTING_COPY, picksWhatItReads, PICKER_COPY, signInNounOf, stateOf, waitingSignInOf, youNeedOf } = await import("@/components/admin/connectors/words");
 const { listingBanner } = await import("@/components/admin/connectors/listingBanner");
 const { GET: clientDocumentRoute } = await import("@/app/api/connectors/oauth/client/[connectorId]/route");
-const { clientMetadataDocument } = await import("./clients");
+const { clientMetadataDocument, resolveClient } = await import("./clients");
 const clientDocument = (connectorId = "acme-signin") => clientDocumentRoute(new Request(`${ORIGIN}/api/connectors/oauth/client/${connectorId}`), { params: Promise.resolve({ connectorId }) });
 const { readyMethods } = await import("../registry");
 const { collectConnection } = await import("../collect/run");
@@ -120,6 +120,8 @@ describe("the client, in order: registered ahead, client metadata document, regi
     expect(a.done).toMatchObject({ ok: true });
     expect(b.done).toMatchObject({ ok: true });
     expect(s.registered).toEqual(["dcr-client-1"]);
+    // Named for the connector, so the vendor's consent screen says which connector it is for.
+    expect(s.seen.find((x) => x.url.endsWith("/register"))?.json).toMatchObject({ client_name: "YouGrow for Acme Sign In" });
     expect((await load(A, "dcn_aaaaaaaaaaaaaaaaaaaa")).oauth).toMatchObject({ client: "dcr", clientId: "dcr-client-1", auth: "none" });
     expect((await load(B, "dcn_bbbbbbbbbbbbbbbbbbbb")).oauth).toMatchObject({ client: "dcr", clientId: "dcr-client-1" });
   });
@@ -139,11 +141,17 @@ describe("the client, in order: registered ahead, client metadata document, regi
 
   it("doesn't start with a client registered ahead with another server than the one found", async () => {
     vi.stubEnv("CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_ID", "made-up-registered");
+    // The pin is the registered client's issuer, so the start stops at discovery.
     const s = fakeOAuthServer({ mcp: { tools: TOOLS(TWO) }, issuer: OTHER_ISSUER, registration: "ok" });
     const r = await startMcpSignIn(A, adminA, M.id, {}, HEADERS, deps(s));
-    expect(r).toMatchObject({ ok: false, status: 503, error: "oauth_unconfigured", message: CLIENT_OTHER_SERVER });
+    expect(r).toMatchObject({ ok: false, status: 502, error: "discovery_failed" });
     expect(s.registered).toEqual([]);
     expect(db.dump("data_connection_states")).toEqual([]);
+    // And the client itself is never used at another server, whatever reaches it.
+    const server2 = { issuer: OTHER_ISSUER, authorizationEndpoint: `${OTHER_ISSUER}/authorize`, tokenEndpoint: `${OTHER_ISSUER}/token`, registrationEndpoint: null, revocationEndpoint: null, cimd: false, authMethods: ["none"], issRequired: false };
+    const method = M.connect[0] as { auth: Parameters<typeof resolveClient>[0]["oauth"] };
+    expect(await resolveClient({ connectorId: M.id, connectorName: M.name, oauth: method.auth, server: server2, redirectUri: `${ORIGIN}${CALLBACK}` }, { controlDb: control })).toEqual({ ok: false, why: "client_other_server" });
+    expect(CLIENT_OTHER_SERVER).toMatch(/another sign in server/);
   });
 
   it("uses this copy's client metadata document when the server takes one", async () => {
@@ -169,7 +177,8 @@ describe("the client, in order: registered ahead, client metadata document, regi
     const res = await clientDocument();
     expect(res.status).toBe(200);
     const doc = await res.json();
-    expect(doc).toEqual(clientMetadataDocument(ORIGIN, "acme-signin"));
+    expect(doc).toEqual(clientMetadataDocument(ORIGIN, M));
+    expect(doc.client_name).toBe("YouGrow for Acme Sign In");
     expect(doc).toMatchObject({ client_id: `${ORIGIN}/api/connectors/oauth/client/acme-signin`, redirect_uris: [`${ORIGIN}${CALLBACK}`], token_endpoint_auth_method: "none" });
     expect(res.headers.get("cache-control")).toBe("max-age=300");
     // Another connector's document lists only its own address; a connector that doesn't sign in has none.
@@ -296,7 +305,7 @@ describe("a mix-up between two vendors", () => {
   // to A's sign in and is swapped at A's token endpoint with YouGrow's verifier.
   const setUp = () => {
     const a = server({ cimd: true });
-    const b = fakeOAuthServer({ mcp: { tools: TOOLS(TWO) }, issuer: OTHER_ISSUER, mcpUrl: OTHER_MCP_URL, cimd: true, cimdDocument: (id) => (id.startsWith(`${ORIGIN}/api/connectors/oauth/client/`) ? clientMetadataDocument(ORIGIN, id.split("/").at(-1)!) : null) });
+    const b = fakeOAuthServer({ mcp: { tools: TOOLS(TWO) }, issuer: OTHER_ISSUER, mcpUrl: OTHER_MCP_URL, cimd: true, cimdDocument: (id) => (id.startsWith(`${ORIGIN}/api/connectors/oauth/client/`) ? clientMetadataDocument(ORIGIN, id.endsWith("/beta-signin") ? OTHER : M) : null) });
     const d = { ...deps(a), transport: both(a, b) };
     return { a, b, d };
   };
@@ -856,6 +865,12 @@ describe("the manifest", () => {
     expect(() => parseManifest({ ...input, hooks: { ...input.hooks, accounts: undefined } })).toThrow(/mcp.accounts/);
     const connect = (testMcpOAuthManifest.connect[0] as { auth: object }).auth;
     expect(() => parseManifest({ ...input, connect: [{ ...input.connect[0], auth: { ...connect, scopes: ["write"] } }] } as ConnectorManifestInput)).toThrow(/scope write has no shares line/);
+  });
+
+  it("needs the issuer pinned on every sign in to an MCP server", () => {
+    const input = testMcpOAuthManifest as unknown as ConnectorManifestInput;
+    const { issuer: _pinned, ...unpinned } = (testMcpOAuthManifest.connect[0] as { auth: Record<string, unknown> }).auth;
+    expect(() => parseManifest({ ...input, connect: [{ ...testMcpOAuthManifest.connect[0], auth: { ...unpinned, client: undefined } }] } as unknown as ConnectorManifestInput)).toThrow(/issuer/);
   });
 
   it("ties a registered client's variables to the connector, and needs its issuer", () => {

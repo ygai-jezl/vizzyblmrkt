@@ -16,9 +16,10 @@ vendor by hand.
 
 **Decision.**
 
-1. A manifest's `mcp` method gets a second `auth` kind, `{ kind: "oauth", scopes, issuer?, client?,
+1. A manifest's `mcp` method gets a second `auth` kind, `{ kind: "oauth", scopes, issuer, client?,
    accounts?, remove }`. Each scope has a shares line. `issuer` pins the vendor's authorization
-   server: discovery that finds another is refused. `client` names the environment variables of a client
+   server and is required: discovery that finds another is refused, so a catalogue MCP server can't
+   send its sign in on to another vendor's authorization server. `client` names the environment variables of a client
    registered ahead, named for the connector (`CONNECTOR_<ID>_OAUTH_CLIENT_ID` and `_SECRET`; the
    secret stays in the deployment's Secret Manager), and the issuer it was registered with: it is
    used only when discovery finds that issuer, and otherwise the sign in doesn't start. `accounts` names the tool
@@ -41,7 +42,9 @@ vendor by hand.
    back never forgets it: a server must not send people back for a client it doesn't know, and
    anyone can type that address, so it would let one brand's admin make the copy register again and
    again. A brand starts at most 5 sign ins a minute and 30 an hour (`MCP_SIGN_IN_LIMIT`). The last
-   two are public clients with PKCE S256: no new key.
+   two are public clients with PKCE S256: no new key. Every client is named for its connector
+   ("YouGrow for Acme"), in the document and in registration, so a vendor's consent screen says
+   which connector a sign in is for.
 4. The sign in (`oauth/signIn.ts`) reuses Sign in with Google's four bindings (ADR-0011): the signed
    state, the browser cookie, the single use state record and PKCE. The state record also keeps
    what discovery found and the redirect address it used, so the code is swapped only at the token

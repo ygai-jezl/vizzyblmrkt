@@ -375,8 +375,8 @@ const McpKeyAuthSchema = z.object({ kind: z.literal("bearer"), field: TokenField
  * (RFC 9728, then RFC 8414), and YouGrow signs in as a public client with PKCE S256.
  *
  * - `scopes`: what the sign in asks for, each with a shares line ([] asks for the server's own).
- * - `issuer`: the vendor's authorization server, pinned: discovery that finds another is refused.
- *   Without it, the issuer is the one the MCP server's own metadata names.
+ * - `issuer`: the vendor's authorization server, pinned and required: discovery that finds another
+ *   is refused, so a catalogue MCP server can't send its sign in on to another vendor's server.
  * - `client`: a client this copy registered with the vendor ahead, by the names of the environment
  *   variables that hold its id and, when it has one, its secret (from Secret Manager), named for
  *   the connector (CONNECTOR_<ID>_OAUTH_CLIENT_ID and CONNECTOR_<ID>_OAUTH_CLIENT_SECRET), and the
@@ -395,7 +395,7 @@ const McpOAuthSchema = z
   .object({
     kind: z.literal("oauth"),
     scopes: z.array(OAuthScope).max(20),
-    issuer: HttpsUrl.optional(),
+    issuer: HttpsUrl,
     client: z.object({ idEnv: EnvName, secretEnv: EnvName.optional(), issuer: HttpsUrl }).strict().optional(),
     accounts: z
       .object({ tool: ToolName, args: McpArgs.optional(), rows: JsonPath, id: JsonPath, label: JsonPath.optional(), noun: z.string().regex(/^[a-z]{2,20}(?: [a-z]{2,20})?$/, "one or two lower case words").optional() })
@@ -859,7 +859,7 @@ export const ConnectorManifestSchema = z
           const name = `CONNECTOR_${m.id.toUpperCase().replace(/-/g, "_")}_OAUTH_CLIENT`;
           if (client.idEnv !== `${name}_ID`) ctx.addIssue({ code: "custom", message: `a registered client's id is in ${name}_ID` });
           if (client.secretEnv && client.secretEnv !== `${name}_SECRET`) ctx.addIssue({ code: "custom", message: `a registered client's secret is in ${name}_SECRET` });
-          if (mcp.auth.issuer && mcp.auth.issuer !== client.issuer) ctx.addIssue({ code: "custom", message: "a registered client's issuer is the one the sign in pins" });
+          if (mcp.auth.issuer !== client.issuer) ctx.addIssue({ code: "custom", message: "a registered client's issuer is the one the sign in pins" });
         }
       }
       for (const p of mcp.permissions) if (!needs.has(p)) ctx.addIssue({ code: "custom", message: `the permission "${p}" has no shares line` });

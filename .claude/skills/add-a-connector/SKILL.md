@@ -34,7 +34,7 @@ in `docs/DECISIONS.md`). It is offered only while `CONNECTOR_MCP_OAUTH_ENABLED` 
 auth: {
   kind: "oauth",
   scopes: ["read"],                                    // [] asks for the server's own
-  issuer: "https://auth.acme.example",                 // optional pin
+  issuer: "https://auth.acme.example",                 // required pin
   client: {                                            // optional: a client registered ahead
     idEnv: "CONNECTOR_ACME_OAUTH_CLIENT_ID",
     secretEnv: "CONNECTOR_ACME_OAUTH_CLIENT_SECRET",
@@ -46,8 +46,10 @@ auth: {
 ```
 
 - `scopes`: each one needs a shares line naming it in `needs`, as a permission does.
-- `issuer`: when set, the server's protected resource metadata must name exactly this
-  authorization server, or the sign in stops. Pin it when the vendor documents its issuer.
+- `issuer`: required. The server's protected resource metadata must name exactly this
+  authorization server, or the sign in stops, so an MCP server can't send the sign in on to
+  another vendor's. Take it from the vendor's docs or its metadata, never a guess. YouGrow names
+  itself "YouGrow for <connector name>" on the vendor's consent screen.
 - `client`: leave it out and YouGrow signs in with its client metadata document when the server
   takes one, else registers on the spot. A client registered ahead at the vendor names its env
   variables exactly `CONNECTOR_<ID>_OAUTH_CLIENT_ID` and `CONNECTOR_<ID>_OAUTH_CLIENT_SECRET` (the

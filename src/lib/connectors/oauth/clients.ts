@@ -42,8 +42,12 @@ export interface ClientDeps extends OAuthDeps {
   controlDb?: FirestoreLike;
 }
 
-/** What YouGrow calls itself to an authorization server. */
-export const CLIENT_NAME = "YouGrow";
+/**
+ * What YouGrow calls itself to an authorization server, for one connector: "YouGrow for Acme". The
+ * vendor's name on its own consent screen, so a screen reached through another connector's server
+ * names the connector it is really for.
+ */
+export const clientNameFor = (connectorName: string) => `YouGrow for ${connectorName}`.slice(0, 100);
 
 /** This copy's origin for its client metadata document: CONNECTORS_OAUTH_ORIGIN when it is an https origin; else null. */
 export function clientMetadataOrigin(): string | null {
@@ -57,13 +61,13 @@ export function clientMetadataUrl(connectorId: string): string | null {
   return origin ? `${origin}${clientMetadataPath(connectorId)}` : null;
 }
 
-/** A connector's client metadata document: a public client with PKCE, coming back only to that connector's callback. */
-export function clientMetadataDocument(origin: string, connectorId: string) {
+/** A connector's client metadata document: a public client with PKCE, named for the connector, coming back only to its callback. */
+export function clientMetadataDocument(origin: string, connector: { id: string; name: string }) {
   return {
-    client_id: `${origin}${clientMetadataPath(connectorId)}`,
-    client_name: CLIENT_NAME,
+    client_id: `${origin}${clientMetadataPath(connector.id)}`,
+    client_name: clientNameFor(connector.name),
     client_uri: origin,
-    redirect_uris: [`${origin}${mcpCallbackPath(connectorId)}`],
+    redirect_uris: [`${origin}${mcpCallbackPath(connector.id)}`],
     grant_types: ["authorization_code", "refresh_token"],
     response_types: ["code"],
     token_endpoint_auth_method: "none",
@@ -105,7 +109,7 @@ function secretAuth(server: Pick<AuthServer, "authMethods">): ClientAuth {
 }
 
 /** The client to sign in as, for this connector at this server, coming back to `redirectUri`. */
-export async function resolveClient(input: { connectorId: string; oauth: McpOAuth; server: AuthServer; redirectUri: string }, deps: ClientDeps = {}): Promise<ClientResult> {
+export async function resolveClient(input: { connectorId: string; connectorName: string; oauth: McpOAuth; server: AuthServer; redirectUri: string }, deps: ClientDeps = {}): Promise<ClientResult> {
   const registered = registeredClient(input.oauth);
   if (registered) {
     if (input.server.issuer !== input.oauth.client?.issuer) return { ok: false, why: "client_other_server" };
@@ -127,7 +131,7 @@ export async function resolveClient(input: { connectorId: string; oauth: McpOAut
     {
       method: "POST",
       json: {
-        client_name: CLIENT_NAME,
+        client_name: clientNameFor(input.connectorName),
         client_uri: new URL(input.redirectUri).origin,
         redirect_uris: [input.redirectUri],
         grant_types: ["authorization_code", "refresh_token"],

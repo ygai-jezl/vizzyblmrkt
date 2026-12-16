@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { brandCanUse } from "@/lib/plans/brandAccess";
-import { APPLICATIONS_LIMIT, viewOf } from "@/lib/raise/applications/api";
+import { APPLICATIONS_LIMIT, applicationCapFigures, viewOf, type AppApiDeps } from "@/lib/raise/applications/api";
 import { brandFigures, type FigureDeps } from "@/lib/raise/applications/checks";
 import { isVizzyRaiseApplicationsEnabled } from "@/lib/raise/applications/flags";
 import { applicationHref } from "@/lib/raise/applications/paths";
@@ -36,7 +36,7 @@ const Input = z.object({
   replace: z.boolean().optional(),
 });
 
-export interface RaiseApplicationDeps extends AppStoreDeps, FigureDeps {
+export interface RaiseApplicationDeps extends AppStoreDeps, FigureDeps, Pick<AppApiDeps, "capTable" | "capTableDeps"> {
   granted?: (ctx: TenantContext) => Promise<boolean>;
   limited?: (ctx: TenantContext) => Promise<boolean>;
 }
@@ -88,7 +88,9 @@ export async function authorRaiseApplication({ ctx, input }: CanvasAuthorArgs, d
   if (!r.ok) return refused(r.status, r.error, r.questions ?? (r.version !== undefined ? [`version now: ${r.version}`] : undefined));
   const app = r.value.application;
   const { saved, skipped } = r.value;
-  const view = viewOf(app, ctx, await brandFigures(ctx, deps));
+  // The cap table's figures count only on questions about rounds, money raised or valuation, as on the page.
+  const [figures, cap] = await Promise.all([brandFigures(ctx, deps), applicationCapFigures(ctx, app.questions, deps)]);
+  const view = viewOf(app, ctx, figures, cap);
   if (saved) indexApplicationAfterSave(ctx, app);
   const leftIds = new Set(skipped.map((x) => x.id));
   const saidFor = new Set(req.answers.map((x) => x.questionId).filter((qid) => !leftIds.has(qid)));

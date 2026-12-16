@@ -52,6 +52,8 @@ export const APPLICATION_WORDS = {
   copied: "Copied",
   copyAll: "Copy all answers",
   removeQuestion: "Remove question",
+  /** Under a question about rounds, money raised or valuation, with the connected cap table read (RAISE_CAP_TABLE_ENABLED). */
+  capTable: (n: number) => (n === 1 ? "1 figure from your cap table this answer may use" : `${n} figures from your cap table this answer may use`),
   deleteApplication: "Delete application",
   deleteConfirm: "Delete this application and its answers? This can't be undone.",
   deleteYes: "Yes, delete it",

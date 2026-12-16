@@ -228,6 +228,16 @@ export function ApplicationEditor({ initial, granted, isAdmin, vizzy = false }: 
                   </button>
                 ) : null}
               </div>
+              {kept?.capTable?.length ? (
+                <details className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
+                  <summary className="cursor-pointer">{W.capTable(kept.capTable.length)}</summary>
+                  <ul className="mt-1 space-y-0.5">
+                    {kept.capTable.map((f) => (
+                      <li key={f}>{f}</li>
+                    ))}
+                  </ul>
+                </details>
+              ) : null}
               {kept && unchanged && kept.warnings.length ? (
                 <ul className="mt-2 space-y-1 text-xs text-amber-800 dark:text-amber-300">
                   {kept.warnings.map((w) => (

@@ -34,6 +34,7 @@ const HELD_NOWHERE: Record<string, string> = {
   search_lookup: "A looked up question's vector is used at once to find what is near it, and never kept.",
   consent_check: "Each answer is worked out from the consent record when it is asked, and none is kept yet: piece F2 records each skipped send with its reason.",
   look_results: "Each look's counts are worked out from Deck sent and the board when asked, and none of them is kept.",
+  cap_table_asks: "Which questions are offered the cap table's figures is worked out each time an application opens, and neither the offer nor the figures are kept.",
 };
 
 /**

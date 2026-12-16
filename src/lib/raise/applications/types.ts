@@ -176,6 +176,12 @@ export interface QuestionView {
   /** The answer's length in its limit's unit (characters with no limit). */
   length: number;
   warnings: AnswerWarning[];
+  /**
+   * The connected cap table's figures this answer may use, each labelled with the tool and the day
+   * (RAISE_CAP_TABLE_ENABLED): only on a question about rounds, money raised or valuation
+   * (asksAboutMoney), and only when the cap table was read.
+   */
+  capTable?: string[];
 }
 
 export interface ApplicationView {

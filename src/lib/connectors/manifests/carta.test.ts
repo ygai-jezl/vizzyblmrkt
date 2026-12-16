@@ -541,6 +541,28 @@ describe("Carta's streams, read live", () => {
     ]);
     // The second currency a round raised in isn't added to the first.
     expect(JSON.stringify(cash)).not.toContain("150000");
+    // Common raised nothing and the SAFE has no post money: neither is an amount without its currency, so neither stream notes one.
+    const unpriced = noCurrencyNote("Carta", { noun: "company" });
+    expect(cash.ok && cash.value.notes).not.toContain(unpriced);
+    expect(values.ok && values.value.notes).not.toContain(unpriced);
+    // An amount Carta gives with no currency has no figure, and each stream says so.
+    const noCode = server({
+      cap_table__list__financings: () => ({
+        meta,
+        results: [{ kind: "share_class", id: 3, name: "Series A Preferred", closing_date: "2026-05-05", cash_raised: [{ amount: "4000000.00", currency: null }], post_money: { amount: "30000000.00" } }],
+        has_next: false,
+        next: null,
+      }),
+    });
+    ids = [ID];
+    db = new FakeFirestore();
+    control = new FakeFirestore();
+    await connected(noCode);
+    for (const stream of ["rounds", "round_values"]) {
+      const r = await read(noCode, stream);
+      expect(r.ok && r.value.notes, stream).toContain(unpriced);
+      expect(JSON.stringify(r.ok && r.value.rows), stream).not.toMatch(/4000000|30000000/);
+    }
   });
 
   it("reads the SAFE and note totals from the summary, and no figure for money whose currency Carta doesn't name", async () => {

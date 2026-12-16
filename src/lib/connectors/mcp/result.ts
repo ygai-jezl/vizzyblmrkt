@@ -211,14 +211,16 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
  * kept only for the brand's own pages, a day key written as a day and a time key as an instant.
  * A stream read as one row (oneRow) reads the object at its rows path as its only row. Null when
  * the rows aren't where the manifest says (the provider changed its answer), so nothing is read as
- * zero.
+ * zero. `unpriced` is true when a row gave an amount of money but no currency it could be read in,
+ * so that amount was dropped; a row with no amount at all (an empty list, a null) isn't.
  */
-export function streamRows(data: unknown, block: Pick<McpStream, "rows" | "more" | "keys" | "measures" | "oneRow">, rules: RowRules = {}): { rows: LiveRow[]; more: boolean } | null {
+export function streamRows(data: unknown, block: Pick<McpStream, "rows" | "more" | "keys" | "measures" | "oneRow">, rules: RowRules = {}): { rows: LiveRow[]; more: boolean; unpriced: boolean } | null {
   const found = valueAt(data, block.rows);
   // One row only when the object holds at least one of the stream's keys or numbers: a wrapped or other object isn't it.
   const list = block.oneRow ? (isRecord(found) && Object.values({ ...block.keys, ...block.measures }).some((path) => valueAt(found, path) !== undefined) ? [found] : null) : found;
   if (!Array.isArray(list)) return null;
   const money = rules.money;
+  let unpriced = false;
   const rows = list.map((item) => {
     const row: LiveRow = {};
     for (const [key, path] of Object.entries(block.keys)) {
@@ -250,11 +252,12 @@ export function streamRows(data: unknown, block: Pick<McpStream, "rows" | "more"
       }
       // Money is a number only with its currency, never a guess.
       const currency = row[money.currencyKey];
+      if (n !== null && typeof currency !== "string") unpriced = true;
       row[measure] = n === null || typeof currency !== "string" ? null : money.minorUnits ? n / minorUnit(currency, money.digits) : n;
     }
     return row;
   });
-  return { rows, more: block.more ? valueAt(data, block.more) === true : false };
+  return { rows, more: block.more ? valueAt(data, block.more) === true : false, unpriced };
 }
 
 /** What a read fills its arguments from. */

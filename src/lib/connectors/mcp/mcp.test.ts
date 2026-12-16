@@ -351,7 +351,12 @@ describe("reading a result as data", () => {
     expect(keyText(["chatgpt", "claude"])).toBe("chatgpt, claude");
     expect(keyText("two\nlines")).toBe("two lines");
     expect(keyText({})).toBeNull();
-    expect(streamRows({ data: [{ n: "4", m: 4 }] }, { rows: "data", keys: {}, measures: { a: "n", b: "m" } })).toEqual({ rows: [{ a: null, b: 4 }], more: false });
+    expect(streamRows({ data: [{ n: "4", m: 4 }] }, { rows: "data", keys: {}, measures: { a: "n", b: "m" } })).toEqual({ rows: [{ a: null, b: 4 }], more: false, unpriced: false });
+    // Money: an amount with no currency is dropped and marked unpriced; no amount at all isn't.
+    const money = { money: { currencyKey: "currency", measures: new Set(["paid"]), minorUnits: false, accountCurrency: null } };
+    const priced = { rows: "data", keys: { currency: "c" }, measures: { paid: "a" } };
+    expect(streamRows({ data: [{ a: 5, c: "USD" }, { a: null, c: null }, { c: null }] }, priced, money)).toMatchObject({ rows: [{ paid: 5 }, { paid: null }, { paid: null }], unpriced: false });
+    expect(streamRows({ data: [{ a: 5, c: "USD" }, { a: 7 }] }, priced, money)).toMatchObject({ rows: [{ paid: 5 }, { currency: null, paid: null }], unpriced: true });
     expect(streamRows({ data: {} }, { rows: "data", keys: {}, measures: {} })).toBeNull();
     expect(jsonIn('Some words.\n{"a":1}\nMore words.')).toEqual({ a: 1 });
     // A list in words is the list, whichever opening comes first, and braces after it don't matter.
@@ -377,7 +382,7 @@ describe("reading a result as data", () => {
 describe("one row reads, event times and a refusing tool's reason", () => {
   it("reads the object at a one row path as its only row, and nothing when it isn't one", () => {
     const block = { rows: "$", oneRow: true as const, keys: { link: "link_id" }, measures: { cfVisits: "views" } };
-    expect(streamRows({ link_id: "lnk_1", views: 4 }, block)).toEqual({ rows: [{ link: "lnk_1", cfVisits: 4 }], more: false });
+    expect(streamRows({ link_id: "lnk_1", views: 4 }, block)).toEqual({ rows: [{ link: "lnk_1", cfVisits: 4 }], more: false, unpriced: false });
     expect(streamRows([{ link_id: "lnk_1" }], block)).toBeNull();
     expect(streamRows(null, block)).toBeNull();
   });

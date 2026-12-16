@@ -374,7 +374,7 @@ export const mcpLive: LiveHook = async (input, deps) => {
     const read = called.pages.map((data) => streamRows(data, block, rules(accountCurrency)));
     // Rows that aren't where the manifest says, on any page, give none.
     if (read.some((page) => page === null)) return { ok: true as const, mapped: null, details: [] as string[], stoppedEarly: false };
-    const mapped = { rows: read.flatMap((page) => page!.rows), more: called.more || read.some((page) => page!.more) };
+    const mapped = { rows: read.flatMap((page) => page!.rows), more: called.more || read.some((page) => page!.more), unpriced: read.some((page) => page!.unpriced) };
     // Newest first for events, before the details pick each person's latest.
     if (stream.at) mapped.rows.sort((a, b) => String(b[stream.at!] ?? "").localeCompare(String(a[stream.at!] ?? "")));
     const details = await addDetails(session, mapped.rows.slice(0, limit), stream, manifest.name, input.people);
@@ -389,7 +389,8 @@ export const mcpLive: LiveHook = async (input, deps) => {
   if (!mapped) return { ok: true, rows: [], notes: [...notes, noRowsNote(manifest.name)], period, more: false };
   if (r.stoppedEarly && block.cursor) notes.push(stoppedEarlyNote(manifest.name, block.cursor.maxPages));
   notes.push(...r.details);
-  if (block.currency && mapped.rows.some((row) => row[block.currency!] === null)) notes.push(noCurrencyNote(manifest.name, mcpOAuthOf(manifest) ? { noun: mcpAccountNoun(manifest) ?? "account" } : undefined));
+  // Only when an amount was dropped for want of its currency: a row with no amount (an empty list, a null) needs no note.
+  if (block.currency && mapped.unpriced) notes.push(noCurrencyNote(manifest.name, mcpOAuthOf(manifest) ? { noun: mcpAccountNoun(manifest) ?? "account" } : undefined));
   const dayKey = dayKeyOf(stream);
   // Days or months oldest first, and only those read (a month's row is keyed by its first day);
   // anything else in the tool's own order (events newest first). A stream whose call takes no days

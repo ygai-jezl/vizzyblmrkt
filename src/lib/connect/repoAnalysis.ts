@@ -48,18 +48,19 @@ const productProposals = (repo: ReturnType<typeof forTenant>, connectionId: stri
   repo.repoAnalyses.find({ where: [["connectionId", "==", connectionId], ["source", "==", "base44"]], limit: 10 });
 
 /**
- * A product's runs: up to 20 by connection. Under 20 that is all of them. At 20 it is any 20, as Learn from repo's ids
- * are random, so with `base44` the proposals are read on their own, and so is the brand's last day through its
+ * A product's runs: up to 20 by connection, and one more to tell whether that is all of them. Past 20 it is any 21, as
+ * Learn from repo's ids are random, so the proposals are read on their own, and the brand's last day through its
  * (tenantId, createdAt) index, like the daily cap: a run still learning is under a day old, so it is never missed.
- * A map waiting for review older than a day can still be missed past 20 runs, until an index by product exists.
+ * "check" always reads the last day; "list" only when the product has proposals, as only they could sit above a run
+ * still learning; "off" reads nothing more. A map waiting for review older than a day can still be missed past 20 runs,
+ * until an index by product exists.
  */
-async function connectionRuns(repo: ReturnType<typeof forTenant>, connectionId: string, nowMs: number, base44: boolean): Promise<RepoAnalysis[]> {
-  const runs = await repo.repoAnalyses.find({ where: [["connectionId", "==", connectionId]], limit: 20 });
-  if (!base44 || runs.length < 20) return runs;
-  const [proposed, lastDay] = await Promise.all([
-    productProposals(repo, connectionId),
-    repo.repoAnalyses.find({ where: [["createdAt", ">=", new Date(nowMs - 86_400_000).toISOString()]], limit: 2 * TODAY_WINDOW }),
-  ]);
+async function connectionRuns(repo: ReturnType<typeof forTenant>, connectionId: string, nowMs: number, mode: "off" | "list" | "check"): Promise<RepoAnalysis[]> {
+  const runs = await repo.repoAnalyses.find({ where: [["connectionId", "==", connectionId]], limit: 21 });
+  if (mode === "off" || runs.length <= 20) return runs;
+  const readLastDay = () => repo.repoAnalyses.find({ where: [["createdAt", ">=", new Date(nowMs - 86_400_000).toISOString()]], limit: 2 * TODAY_WINDOW });
+  const [proposed, lastDay] =
+    mode === "check" ? await Promise.all([productProposals(repo, connectionId), readLastDay()]) : await productProposals(repo, connectionId).then(async (p) => [p, p.length ? await readLastDay() : []] as const);
   const byId = new Map(runs.map((a) => [a.id, a]));
   for (const a of [...proposed, ...lastDay.filter((r) => r.connectionId === connectionId)]) if (!byId.has(a.id)) byId.set(a.id, a);
   return [...byId.values()];
@@ -273,7 +274,7 @@ export async function proposeProductMap(
 
   const nowMs = deps.nowMs ?? Date.now();
   const now = new Date(nowMs).toISOString();
-  const rows = (await connectionRuns(repo, connectionId, nowMs, true)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const rows = (await connectionRuns(repo, connectionId, nowMs, "check")).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   // Any run learning holds a proposal back, not only the newest row, and the newest learned from code is the one
   // that may wait for review.
   const learning = (a: RepoAnalysis) => isLearning(a, nowMs);
@@ -315,7 +316,7 @@ export async function proposeProductMap(
   // a person already accepted from it. A read that fails here keeps it, and a claim that fails still answers that a
   // learn runs.
   const seen = new Set(rows.map((a) => a.id));
-  const started = await connectionRuns(repo, connectionId, nowMs, true)
+  const started = await connectionRuns(repo, connectionId, nowMs, "check")
     .then((after) => after.some((a) => !seen.has(a.id) && learning(a)))
     .catch(() => false);
   if (started) {
@@ -364,9 +365,9 @@ export async function listRepoAnalyses(
   nowMs: number = Date.now(),
 ): Promise<RepoAnalysis[]> {
   // A replaced proposal is left out: the one that replaced it is newer, and a page still open on it keeps what it shows.
-  // Past 20 runs, proposals and the last day are read on their own only while BASE44_MCP_ENABLED is on, so nothing
-  // more is read otherwise.
-  const rows = (await connectionRuns(forTenant(ctx, db), connectionId, nowMs, isBase44McpEnabled()))
+  // Past 20 runs, proposals (and, when there are some, the last day) are read on their own only while
+  // BASE44_MCP_ENABLED is on, so nothing more is read otherwise.
+  const rows = (await connectionRuns(forTenant(ctx, db), connectionId, nowMs, isBase44McpEnabled() ? "list" : "off"))
     .filter((a) => !(a.source === "base44" && a.status === "failed" && a.error === "superseded" && !a.acceptedAt))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   // The newest learn from the repo, while it still runs, comes before any proposal, whatever its time says, so the

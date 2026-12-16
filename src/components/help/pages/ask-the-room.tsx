@@ -115,9 +115,8 @@ export default function AskTheRoomHelp({ ideaWords, roomQuestions = isRoomQuesti
           paraphrase and never a lead in, so a &quot;not&quot;, &quot;No. 1&quot; or another company&apos;s name stays where you put it. Two quotes from one
           sentence show it once. A quote it can&apos;t find, more than 3, sentences too long to show, or a sentence holding a link or an email
           address, and the whole answer becomes the hand off. A sentence with deal terms (a valuation, a SAFE, any amount raised, equity,
-          returns, an exit or an IPO, or a plan or forecast with a figure), a cap table figure (fully diluted shares, the option pool, a
-          share class, ownership and the like, with a figure), or one about your own borrowing is turned down. A lender can still
-          describe the loans it gives.
+          returns, an exit or an IPO, or a plan or forecast with a figure) or about your own borrowing is turned down. A lender can
+          still describe the loans it gives.
         </li>
         <li>
           The page shows where each answer came from, for example &quot;{sourceLabel("deck", "Acme", 6)}&quot; or &quot;{sourceLabel("faq", "Acme")}

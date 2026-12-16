@@ -346,9 +346,10 @@ export default function RaiseKitHelp({
               to connect, and asks for anything nothing reads, such as your MRR, its month, currency and where it&apos;s from.
             </li>
             <li>
-              Vizzy leaves cap table figures off a deck, such as fully diluted shares, the option pool, a valuation or ownership, even
-              one you say in the chat. YouGrow checks each change Vizzy makes, its words as well as its numbers, and refuses one it
-              finds. Type those on the slide yourself.
+              With a cap table tool connected, such as Carta, YouGrow compares the figures in each change Vizzy makes with your cap
+              table and refuses one that matches, such as your post money valuation or fully diluted shares, even one you say in the
+              chat. Money raised is fine. If the tool can&apos;t be read at that moment, the change goes through unchecked. Type those
+              figures on the slide yourself.
             </li>
           </UL>
           <P>{NUMBER_DIALOG.typedLine}</P>

@@ -2,7 +2,7 @@ import { brandCanUse } from "@/lib/plans/brandAccess";
 import type { TenantContext } from "@/lib/tenant";
 import { isRoomCapTableEnabled } from "./flags";
 import { readCapTable, type CapTable, type CapTableDeps } from "./read";
-import { capTableLines, type CapTableLines } from "./words";
+import { capTableItemLines, type CapTableItemLines } from "./words";
 
 /**
  * The cap table under the data room's items (isRoomCapTableEnabled), for the team only: the Room
@@ -15,7 +15,7 @@ import { capTableLines, type CapTableLines } from "./words";
 export interface RoomCapTable {
   state: CapTable["state"];
   /** One line under the Cap table, Option pool and Earlier rounds items, for those with something to say. */
-  lines: CapTableLines;
+  lines: CapTableItemLines;
 }
 
 export type ApiResult = { status: number; body: unknown };
@@ -30,5 +30,5 @@ export async function roomCapTableRead(ctx: TenantContext, deps: RoomCapTableDep
   const granted = await (deps.granted ?? ((c) => brandCanUse(c, "raise_kit")))(ctx).catch(() => false);
   if (!granted) return { status: 403, body: { error: "not_included" } };
   const t = await readCapTable(ctx, deps);
-  return { status: 200, body: { state: t.state, lines: capTableLines(t) } satisfies RoomCapTable };
+  return { status: 200, body: { state: t.state, lines: capTableItemLines(t) } satisfies RoomCapTable };
 }

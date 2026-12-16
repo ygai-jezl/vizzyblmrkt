@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
-import { CAP_TABLE_WORDS } from "@/lib/raise/capTable/words";
+import { CAP_TABLE_COPY } from "@/lib/raise/capTable/words";
 
 // The cap table's lines under the data room's items (RAISE_CAP_TABLE_ENABLED): the switches, then
 // sign in. Any member reads; nothing is kept. Made-up brands only, and no connection, so no tool is
@@ -54,11 +54,11 @@ describe("/api/admin/raise/room/cap-table", () => {
     const res = await route.GET(req());
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
-    expect(await res.json()).toEqual({ state: "none", lines: { cap_table: CAP_TABLE_WORDS.none } });
+    expect(await res.json()).toEqual({ state: "none", lines: { cap_table: CAP_TABLE_COPY.none } });
   });
 
   it("says busy over our own limit", async () => {
     limits.isRateLimited.mockResolvedValueOnce(true);
-    expect(await (await route.GET(req())).json()).toEqual({ state: "busy", lines: { cap_table: CAP_TABLE_WORDS.busy } });
+    expect(await (await route.GET(req())).json()).toEqual({ state: "busy", lines: { cap_table: CAP_TABLE_COPY.busy } });
   });
 });

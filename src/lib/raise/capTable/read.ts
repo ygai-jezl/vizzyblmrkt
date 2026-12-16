@@ -1,5 +1,5 @@
 import { givesUse, readByUse, type UseDeps, type UseRead, type UseResult } from "@/lib/connectors/byUse";
-import type { ConnectorManifest } from "@/lib/connectors/manifest";
+import { mcpAccountNoun, type ConnectorManifest } from "@/lib/connectors/manifest";
 import { getConnector } from "@/lib/connectors/registry";
 import type { ServiceDeps } from "@/lib/connectors/service";
 import type { MeaningKey } from "@/lib/metrics/meanings";
@@ -22,8 +22,8 @@ import { isRaiseCapTableEnabled } from "./flags";
  *   tool each time: a read over it says busy and reads nothing. So does the tool's own: a read it
  *   turns away as busy says busy too, never that it failed.
  * - A list the tool's role refused says so on its own part (the tool's roles can hide one list but
- *   not another); a sign in that ended stops the whole read, since nothing else can be read until a
- *   person signs in again.
+ *   not another). A sign in that ended, or one that can't read the company picked any more (or a
+ *   list answered for another company), stops the whole read: the connection needs attention.
  * - Rows are read by the keys the stream joins on (day) and its own key names (kind, currency,
  *   plan). A round is its kind and the day it closed, never a name.
  */
@@ -81,8 +81,12 @@ export interface CapTableFigures {
   convertibles: { invested: number | null; currency: string | null; safes: number | null; notesOutstanding: number | null } | null;
 }
 
-/** Why a read, or one part of it, gave nothing: the tool's role can't see it, the sign in ended, the tool is busy, or anything else. */
-export type CapTableWhy = "role_refused" | "signin_again" | "busy" | "failed";
+/**
+ * Why a read, or one part of it, gave nothing: the tool's role can't see it, the sign in ended, the
+ * sign in can't see the company picked any more (or the tool answered for another), the tool is
+ * busy, or anything else.
+ */
+export type CapTableWhy = "role_refused" | "signin_again" | "account_refused" | "busy" | "failed";
 
 export type CapTable =
   | { state: "off" }
@@ -99,7 +103,8 @@ export type CapTable =
       /** Parts the tool gave nothing for, and why. */
       refused: Partial<Record<CapTablePart, CapTableWhy>>;
     }
-  | { state: "unread"; connector: string; why: CapTableWhy };
+  /** Nothing read. `noun` is the tool's word for what its sign in picks (company), for the words. */
+  | { state: "unread"; connector: string; why: CapTableWhy; noun?: string };
 
 export interface CapTableDeps {
   db?: FirestoreLike;
@@ -119,7 +124,7 @@ const BUSY_CODES: ReadonlySet<string> = new Set(["busy", "rate_limited"]);
 
 /** A failure's code in the Raise kit's words. Pure. */
 export function capTableWhy(code: string): CapTableWhy {
-  if (code === "role_refused") return "role_refused";
+  if (code === "role_refused" || code === "account_refused") return code;
   if (BUSY_CODES.has(code)) return "busy";
   return SIGN_IN_CODES.has(code) ? "signin_again" : "failed";
 }
@@ -174,12 +179,17 @@ export function capTableFigures(reads: Partial<Record<CapTablePart, UseRead>>): 
   };
 }
 
+/** A failure that stops the whole read: the sign in ended, or the sign in can't read the company picked. */
+const stopping = (whys: readonly CapTableWhy[]): CapTableWhy | null => (whys.includes("signin_again") ? "signin_again" : whys.includes("account_refused") ? "account_refused" : null);
+
 /** The part one of the tool's lists gives, by the meanings it reads. */
 const partOf = (meanings: readonly string[]): CapTablePart | null => PARTS.find((p) => CAP_TABLE_PARTS[p].some((k) => meanings.includes(k))) ?? null;
 
 interface CapConnection {
   id: string;
   name: string;
+  /** The tool's word for what its sign in picks: company. */
+  noun: string;
   /** The meanings each of its lists reads, by the list's name: to say which part a list that failed was. */
   lists: Map<string, readonly string[]>;
 }
@@ -192,7 +202,7 @@ async function capConnections(ctx: TenantContext, deps: CapTableDeps): Promise<M
   for (const c of rows) {
     const m = manifestOf(c.connectorId);
     if (!m || !givesUse(c, CAP_TABLE_USE, () => m)) continue;
-    out.set(c.id, { id: c.id, name: m.name, lists: new Map(m.produces.map((p) => [p.stream, p.measures] as const)) });
+    out.set(c.id, { id: c.id, name: m.name, noun: mcpAccountNoun(m) ?? "account", lists: new Map(m.produces.map((p) => [p.stream, p.measures] as const)) });
   }
   return out;
 }
@@ -214,8 +224,9 @@ export async function readCapTable(ctx: TenantContext, deps: CapTableDeps = {}):
     const whys = r.failed.map((f) => capTableWhy(f.code));
     if (whys.every((w) => w === "busy")) return { state: "busy" };
     const conns = await capConnections(ctx, deps).catch(() => new Map<string, CapConnection>());
-    const why: CapTableWhy = whys.includes("signin_again") ? "signin_again" : whys.every((w) => w === "role_refused") ? "role_refused" : "failed";
-    return { state: "unread", connector: conns.get(r.failed[0]!.connectionId)?.name ?? "", why };
+    const conn = conns.get(r.failed[0]!.connectionId);
+    const why: CapTableWhy = stopping(whys) ?? (whys.every((w) => w === "role_refused") ? "role_refused" : "failed");
+    return { state: "unread", connector: conn?.name ?? "", why, ...(why === "account_refused" ? { noun: conn?.noun ?? "account" } : {}) };
   }
   const reads: Partial<Record<CapTablePart, UseRead>> = {};
   const refused: Partial<Record<CapTablePart, CapTableWhy>> = {};
@@ -228,14 +239,17 @@ export async function readCapTable(ctx: TenantContext, deps: CapTableDeps = {}):
   }
   const failed = r.failed.filter((f) => f.connectionId === answered);
   if (failed.length) {
-    const lists = (await capConnections(ctx, deps).catch(() => new Map<string, CapConnection>())).get(answered)?.lists ?? new Map<string, readonly string[]>();
+    const conn = (await capConnections(ctx, deps).catch(() => new Map<string, CapConnection>())).get(answered);
+    const lists = conn?.lists ?? new Map<string, readonly string[]>();
+    // A sign in that ended, or a list answered for another company, mid read: the connection needs
+    // attention, and nothing more is shown until a person fixes it.
+    const stop = stopping(failed.map((f) => capTableWhy(f.code)));
+    if (stop) return { state: "unread", connector, why: stop, ...(stop === "account_refused" ? { noun: conn?.noun ?? "account" } : {}) };
     for (const f of failed) {
       const part = f.stream ? partOf(lists.get(f.stream) ?? []) : null;
       if (part && !reads[part]) refused[part] = capTableWhy(f.code);
     }
   }
-  // A sign in that ended mid read: nothing more can be read until a person signs in again.
-  if (Object.values(refused).includes("signin_again")) return { state: "unread", connector, why: "signin_again" };
   const today = (deps.now?.() ?? new Date()).toISOString().slice(0, 10);
   const totalsDay = [...(reads.totals?.rows ?? [])].reverse().map((x) => dayOf(x.keys.day)).find(Boolean);
   return { state: "read", connector, connectionId: answered, asOf: totalsDay ?? today, figures: capTableFigures(reads), refused };

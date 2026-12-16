@@ -5,7 +5,7 @@ import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
 import { freshCollect } from "@/lib/types/dataConnection";
 import type { UseAsk, UseRead, UseResult } from "@/lib/connectors/byUse";
 import { cartaManifest } from "@/lib/connectors/manifests/carta";
-import { roleRefusedMessage, signInAgainMessage } from "@/lib/connectors/messages";
+import { roleRefusedMessage, signedInAccountGoneMessage, signInAgainMessage } from "@/lib/connectors/messages";
 import { MEANINGS, type MeaningKey } from "@/lib/metrics/meanings";
 import { healthyAt } from "@/lib/connectors/health";
 import { parseManifest, type ConnectorManifest } from "@/lib/connectors/manifest";
@@ -15,7 +15,7 @@ import { ACME, FERNHILL, NOW } from "@/lib/raise/docs/testing/fixtures";
 import { asksAboutMoney } from "./asks";
 import { CAP_TABLE_LIMIT, CAP_TABLE_MEASURES, CAP_TABLE_PARTS, CAP_TABLE_USE, capTableFigures, capTableWhy, readCapTable, type CapTable } from "./read";
 import { starterItem } from "@/lib/raise/room/types";
-import { CAP_TABLE_ITEMS, CAP_TABLE_WORDS, capDay, capMoney, capRoundWords, capTableFigureLines, capTableLines } from "./words";
+import { CAP_TABLE_ITEMS, CAP_TABLE_COPY, capDay, capMoney, capRoundWords, capTableFigureLines, capTableItemLines } from "./words";
 
 // The cap table in the Raise kit: read live by meaning through the equity.cap_table use, never kept.
 // The tool is never called: a fake read by use answers as the connector does, with the cap table
@@ -170,8 +170,9 @@ describe("reading the cap table", () => {
     const t = await readCapTable(ACME, deps());
     if (t.state !== "read") throw new Error(t.state);
     expect(t.refused).toEqual({ pool: "role_refused" });
-    const lines = capTableLines(t);
+    const lines = capTableItemLines(t);
     expect(lines.option_pool).toBe(roleRefusedMessage("Ledgerly"));
+    expect(lines.option_pool).toBe("The Ledgerly login connected here can't see this. A Ledgerly admin can give it more access.");
     expect(lines.cap_table).toContain("10,000,000 fully diluted");
   });
 
@@ -182,12 +183,25 @@ describe("reading the cap table", () => {
     answer = { reads: [], failed: [{ connectionId: CONN, code: "role_refused" }] };
     const t = await readCapTable(ACME, deps());
     expect(t).toEqual({ state: "unread", connector: "Ledgerly", why: "role_refused" });
-    expect(capTableLines(t)).toEqual({ cap_table: roleRefusedMessage("Ledgerly") });
-    expect(capTableLines({ state: "unread", connector: "Ledgerly", why: "signin_again" })).toEqual({ cap_table: signInAgainMessage("Ledgerly") });
+    expect(capTableItemLines(t)).toEqual({ cap_table: roleRefusedMessage("Ledgerly") });
+    expect(capTableItemLines({ state: "unread", connector: "Ledgerly", why: "signin_again" })).toEqual({ cap_table: "Ledgerly needs whoever connected it to sign in again." });
+    expect(signInAgainMessage("Ledgerly")).toBe("Ledgerly needs whoever connected it to sign in again.");
+  });
+
+  it("stops when the sign in can't read the company picked, or a list answered for another, and says so in the connectors' words", async () => {
+    await seedConnection(ACME, CONN, "ledgerly");
+    answer = without("rounds", "account_refused");
+    const t = await readCapTable(ACME, deps());
+    expect(t).toEqual({ state: "unread", connector: "Ledgerly", why: "account_refused", noun: "company" });
+    expect(capTableItemLines(t)).toEqual({ cap_table: signedInAccountGoneMessage("Ledgerly", "company") });
+    expect(capTableItemLines(t).cap_table).toBe("This sign in can't see the company this connection reads any more. Sign in to Ledgerly again with the login that can, or choose another company.");
+    answer = { reads: [], failed: [{ connectionId: CONN, code: "account_refused" }] };
+    expect(await readCapTable(ACME, deps())).toEqual({ state: "unread", connector: "Ledgerly", why: "account_refused", noun: "company" });
   });
 
   it("puts a provider's failure codes in the Raise kit's words", () => {
     expect(capTableWhy("role_refused")).toBe("role_refused");
+    expect(capTableWhy("account_refused")).toBe("account_refused");
     for (const code of ["signin_again", "token_refused", "disconnected"]) expect(capTableWhy(code)).toBe("signin_again");
     for (const code of ["busy", "rate_limited"]) expect(capTableWhy(code)).toBe("busy");
     for (const code of ["network", "timeout", "bad_response"]) expect(capTableWhy(code)).toBe("failed");
@@ -215,7 +229,7 @@ describe("the cap table's words", () => {
   });
 
   it("gives one line under each of the three items, from the tool by name, each round by its kind and day", () => {
-    expect(capTableLines(t)).toEqual({
+    expect(capTableItemLines(t)).toEqual({
       cap_table: "From Ledgerly: 10,000,000 fully diluted, 4 share classes. Add Ledgerly's export as the file.",
       option_pool: "From Ledgerly: 1,000,000 reserved, 420,000 left.",
       earlier_rounds: "From Ledgerly: SAFEs or notes, 3 Mar 2026, $500,000 raised. 2 SAFEs, $750,000 in SAFEs and notes.",
@@ -229,9 +243,9 @@ describe("the cap table's words", () => {
   });
 
   it("says what to do with no cap table, and when it was read a moment ago, under the Cap table item only", () => {
-    expect(capTableLines({ state: "none" })).toEqual({ cap_table: CAP_TABLE_WORDS.none });
-    expect(capTableLines({ state: "busy" })).toEqual({ cap_table: CAP_TABLE_WORDS.busy });
-    expect(capTableLines({ state: "off" })).toEqual({});
+    expect(capTableItemLines({ state: "none" })).toEqual({ cap_table: CAP_TABLE_COPY.none });
+    expect(capTableItemLines({ state: "busy" })).toEqual({ cap_table: CAP_TABLE_COPY.busy });
+    expect(capTableItemLines({ state: "off" })).toEqual({});
   });
 
   it("offers figures labelled with the tool and the day, in the company's currency", () => {
@@ -252,7 +266,7 @@ describe("the cap table's words", () => {
   });
 
   it("uses no dashes", () => {
-    const all = [...Object.values(capTableLines(t)), ...capTableFigureLines(t), CAP_TABLE_WORDS.none, CAP_TABLE_WORDS.busy, CAP_TABLE_WORDS.failed("Ledgerly")];
+    const all = [...Object.values(capTableItemLines(t)), ...capTableFigureLines(t), CAP_TABLE_COPY.none, CAP_TABLE_COPY.busy, CAP_TABLE_COPY.failed("Ledgerly")];
     for (const line of all) expect(dashesIn(line), line).toEqual([]);
   });
 });

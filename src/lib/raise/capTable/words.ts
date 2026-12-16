@@ -1,4 +1,4 @@
-import { roleRefusedMessage, signInAgainMessage } from "@/lib/connectors/messages";
+import { roleRefusedMessage, signedInAccountGoneMessage, signInAgainMessage } from "@/lib/connectors/messages";
 import { formatMoney, formatNumber } from "@/lib/raise/docs/text";
 import { CURRENCIES, type Currency } from "@/lib/raise/docs/types";
 import type { CapRound, CapTable, CapTablePart, CapTableWhy } from "./read";
@@ -36,7 +36,7 @@ export function capMoney(n: number, currency: string | null): string {
 const count = (n: number) => formatNumber(n);
 const plural = (n: number, one: string, many: string) => `${count(n)} ${n === 1 ? one : many}`;
 
-export const CAP_TABLE_WORDS = {
+export const CAP_TABLE_COPY = {
   /** No connection gives the cap table and feeds planning. */
   none: "No cap table connected that members and Vizzy may both read. Connect your cap table tool in Settings › Connections, then tick both on Connected, to see its totals here.",
   busy: "The cap table was read a moment ago. Open this again in a minute to read it again.",
@@ -47,12 +47,17 @@ export const CAP_TABLE_WORDS = {
   asOf: (tool: string, day: string) => `from ${tool || "your cap table tool"}, as of ${capAsOf(day)}`,
 } as const;
 
-/** What a refusal says: the tool's role, a sign in to do again, the tool busy, or anything else. */
-export function capWhyWords(why: CapTableWhy, tool: string): string {
+/**
+ * What a refusal says, in the connectors' own words: the tool's role, a sign in to do again, a sign
+ * in that can't see the company picked any more (`noun`, the tool's word for it), the tool busy, or
+ * anything else.
+ */
+export function capWhyWords(why: CapTableWhy, tool: string, noun = "account"): string {
   if (why === "role_refused") return roleRefusedMessage(tool || "cap table tool");
   if (why === "signin_again") return signInAgainMessage(tool || "Your cap table tool");
-  if (why === "busy") return CAP_TABLE_WORDS.busy;
-  return CAP_TABLE_WORDS.failed(tool);
+  if (why === "account_refused") return signedInAccountGoneMessage(tool || "your cap table tool", noun);
+  if (why === "busy") return CAP_TABLE_COPY.busy;
+  return CAP_TABLE_COPY.failed(tool);
 }
 
 const KIND_WORDS = { priced: "Priced round", convertible: "SAFEs or notes" } as const;
@@ -80,24 +85,24 @@ export const CAP_TABLE_ITEMS = {
 export type CapTableItem = keyof typeof CAP_TABLE_ITEMS;
 
 /** One line under each of the three items, for the team only; items with nothing to say are left out. */
-export type CapTableLines = Partial<Record<CapTableItem, string>>;
+export type CapTableItemLines = Partial<Record<CapTableItem, string>>;
 
 /** The cap table's lines under the data room's items. Pure. */
-export function capTableLines(t: CapTable): CapTableLines {
+export function capTableItemLines(t: CapTable): CapTableItemLines {
   if (t.state === "off") return {};
-  if (t.state === "busy") return { cap_table: CAP_TABLE_WORDS.busy };
-  if (t.state === "none") return { cap_table: CAP_TABLE_WORDS.none };
-  if (t.state === "unread") return { cap_table: capWhyWords(t.why, t.connector) };
+  if (t.state === "busy") return { cap_table: CAP_TABLE_COPY.busy };
+  if (t.state === "none") return { cap_table: CAP_TABLE_COPY.none };
+  if (t.state === "unread") return { cap_table: capWhyWords(t.why, t.connector, t.noun) };
   const f = t.figures;
-  const from = CAP_TABLE_WORDS.from(t.connector);
-  const out: CapTableLines = {};
+  const from = CAP_TABLE_COPY.from(t.connector);
+  const out: CapTableItemLines = {};
   const refusal = (item: CapTableItem) => {
     const why = CAP_TABLE_ITEMS[item].map((p) => t.refused[p]).find(Boolean);
     return why ? capWhyWords(why, t.connector) : null;
   };
 
   const capParts = [f.fullyDiluted !== null ? `${count(f.fullyDiluted)} fully diluted` : null, f.shareClasses ? plural(f.shareClasses, "share class", "share classes") : null].filter(Boolean);
-  out.cap_table = capParts.length ? `${from}: ${capParts.join(", ")}. ${CAP_TABLE_WORDS.addExport(t.connector)}` : (refusal("cap_table") ?? undefined);
+  out.cap_table = capParts.length ? `${from}: ${capParts.join(", ")}. ${CAP_TABLE_COPY.addExport(t.connector)}` : (refusal("cap_table") ?? undefined);
 
   const pool = f.pool;
   const poolParts = pool ? [pool.reserved !== null ? `${count(pool.reserved)} reserved` : null, pool.available !== null ? `${count(pool.available)} left` : null].filter(Boolean) : [];
@@ -127,7 +132,7 @@ export function capTableLines(t: CapTable): CapTableLines {
 export function capTableFigureLines(t: CapTable): string[] {
   if (t.state !== "read") return [];
   const f = t.figures;
-  const label = ` (${CAP_TABLE_WORDS.asOf(t.connector, t.asOf)})`;
+  const label = ` (${CAP_TABLE_COPY.asOf(t.connector, t.asOf)})`;
   const out: string[] = [];
   if (f.fullyDiluted !== null) out.push(`Fully diluted shares: ${count(f.fullyDiluted)}`);
   if (f.shareClasses) out.push(`Share classes: ${count(f.shareClasses)}`);

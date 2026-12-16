@@ -5,7 +5,7 @@ import { isRoomChatEnabled } from "@/lib/raise/room/chat/flags";
 import { CONNECTED_COPY } from "@/components/admin/connectors/words";
 import { isRaiseRoomLinksEnabled, isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomViewsEnabled, isRoomViewsPeopleEnabled } from "@/lib/raise/room/flags";
 import { isRoomCapTableEnabled } from "@/lib/raise/capTable/flags";
-import { CAP_TABLE_WORDS, capWhyWords } from "@/lib/raise/capTable/words";
+import { CAP_TABLE_COPY, capWhyWords } from "@/lib/raise/capTable/words";
 import { starterItem } from "@/lib/raise/room/types";
 import { ROOM_DRIVE_WORDS, ROOM_KIT_WORDS, ROOM_MESSAGES, ROOM_STATUS_WORDS, ROOM_VIEWS_WORDS, ROOM_VIZZY_WORDS, ROOM_WHERE_WORDS, ROOM_WORDS } from "@/lib/raise/room/words";
 
@@ -295,10 +295,11 @@ export default function DataRoomHelp({
           </UL>
           <Messages
             rows={[
-              [CAP_TABLE_WORDS.none, `Connect your cap table tool from Browse, then tick ${CONNECTED_COPY.members} and ${CONNECTED_COPY.vizzy} on its row on Connected.`],
-              [CAP_TABLE_WORDS.busy, "YouGrow reads your cap table tool at most a few times a minute for your brand. Open the Room tab again in a minute."],
-              [capWhyWords("role_refused", "Carta"), "Your role in Carta can't see that part. A Carta admin can give you a role that can, then open the Room tab again."],
-              [capWhyWords("signin_again", "Carta"), "Carta ended YouGrow's sign in. Sign in again on the connection's row on Connected."],
+              [CAP_TABLE_COPY.none, `Connect your cap table tool from Browse, then tick ${CONNECTED_COPY.members} and ${CONNECTED_COPY.vizzy} on its row on Connected.`],
+              [CAP_TABLE_COPY.busy, "YouGrow reads your cap table tool at most a few times a minute for your brand. Open the Room tab again in a minute."],
+              [capWhyWords("role_refused", "Carta"), "The Carta login that was connected can't see that part. A Carta admin can give that login more access, then open the Room tab again."],
+              [capWhyWords("signin_again", "Carta"), "Carta ended YouGrow's sign in. Only the person who connected Carta can sign in again, on the connection's row on Connected."],
+              [capWhyWords("account_refused", "Carta", "company"), "The Carta login can't read the company this brand picked any more, or Carta answered for another company. Whoever connected Carta signs in again with a login that can see it, or picks another company, on Connected."],
               [capWhyWords("failed", "Carta"), "Carta didn't answer this time. Nothing was kept, so open the Room tab again later."],
             ]}
           />

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useShell } from "@/components/admin/nav/ShellProvider";
 import { DrivePicker } from "@/components/admin/connectors/DrivePicker";
-import type { CapTableLines } from "@/lib/raise/capTable/words";
+import type { CapTableItemLines } from "@/lib/raise/capTable/words";
 import { ROOM_API, ROOM_CAP_TABLE_API } from "@/lib/raise/room/paths";
 import type { WaitingRoomChange } from "@/lib/raise/room/suggestions";
 import { ROOM_GROUPS, ROOM_KITS, ROOM_STATUSES, ROOM_WHERE, opensFile, type RoomGroup, type RoomItemView, type RoomKit, type RoomStatus, type RoomView as Room, type RoomWhere } from "@/lib/raise/room/types";
@@ -86,7 +86,7 @@ const pill: Record<RoomStatus, string> = {
 };
 
 /** The cap table's lines by the starter item each sits under (s_cap_table, s_option_pool, s_earlier_rounds). */
-export function capLinesByItem(lines: CapTableLines): Record<string, string> {
+export function capLinesByItem(lines: CapTableItemLines): Record<string, string> {
   return Object.fromEntries(Object.entries(lines).filter(([, v]) => !!v).map(([k, v]) => [`s_${k}`, v as string]));
 }
 
@@ -189,7 +189,7 @@ export function RoomView({
       try {
         const res = await fetch(ROOM_CAP_TABLE_API, { headers: { accept: "application/json" } });
         if (!res.ok) return;
-        const data = (await res.json()) as { lines?: CapTableLines };
+        const data = (await res.json()) as { lines?: CapTableItemLines };
         if (!gone && data.lines) setCapLines(capLinesByItem(data.lines));
       } catch {
         // No lines: the room is the same without them.

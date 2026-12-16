@@ -431,7 +431,7 @@ function isAppMessage(message: string): boolean {
   // Who opened a Papermark link: the lines built from made-up counts, a made-up person and a made-up item.
   if ([ROOM_VIEWS_WORDS.opened(7, 3), ROOM_VIEWS_WORDS.more(1), ROOM_VIEWS_WORDS.more(2), ROOM_VIEWS_WORDS.outside(1), ROOM_VIEWS_WORDS.checked("just now")].includes(message)) return true;
   // The cap table's lines in the Raise kit, built with a made-up tool name as the app builds them from the connection's.
-  if ((["role_refused", "signin_again", "failed"] as const).some((why) => capWhyWords(why, "Carta") === message)) return true;
+  if ((["role_refused", "signin_again", "account_refused", "failed"] as const).some((why) => capWhyWords(why, "Carta", "company") === message)) return true;
   if (message === `${ROOM_VIEWS_WORDS.person("Ada Example", "2 days ago", "4 min")} · ${ROOM_VIEWS_WORDS.more(2)}`) return true;
   if (message === ROOM_VIEWS_WORDS.personOpened(ROOM_VIEWS_WORDS.personItem("Pitch deck", "2 days ago", "4 min"))) return true;
   // The cap table check's words name the tool that gives the cap table; the help page quotes them for Carta.

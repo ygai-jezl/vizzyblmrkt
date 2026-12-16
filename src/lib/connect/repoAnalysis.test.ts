@@ -377,9 +377,11 @@ describe("a map Base44's AI proposed (Work task 34)", () => {
     // Replaced, never deleted, so its id stays taken for the day.
     const proposals = (await forTenant(ctx, db).repoAnalyses.find({ limit: 10 })).filter((a) => a.source === "base44");
     expect(proposals).toEqual([expect.objectContaining({ id: proposalId("ten_A", new Date(NOW).toISOString(), 0), status: "failed", error: "superseded" })]);
-    expect((await listRepoAnalyses(ctx, connection.id, db))[0]!.id).toBe("ra_code");
-    const next = await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW + 86_400_000 * 2 });
-    expect(next.ok && next.value.analysis.id).not.toBe(proposals[0]!.id);
+    expect((await listRepoAnalyses(ctx, connection.id, db, NOW))[0]!.id).toBe("ra_code");
+    // Once the learn is over, the same day's next proposal takes the next id: the first is never reused.
+    await forTenant(ctx, db).repoAnalyses.update("ra_code", { status: "failed", error: "test" });
+    const next = await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW + 1000 });
+    expect(next.ok && next.value.analysis.id).toBe(proposalId("ten_A", new Date(NOW).toISOString(), 1));
   });
 
   it("stays when a person accepted from it in the moment before it steps aside", async () => {
@@ -396,7 +398,9 @@ describe("a map Base44's AI proposed (Work task 34)", () => {
     });
     expect(await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW })).toMatchObject({ ok: false, error: "analysis_in_progress" });
     spy.mockRestore();
-    expect((await forTenant(ctx, db).repoAnalyses.find({ limit: 10 })).filter((a) => a.source === "base44")).toEqual([expect.objectContaining({ acceptedAt: expect.any(String) })]);
+    const kept = (await forTenant(ctx, db).repoAnalyses.find({ limit: 10 })).filter((a) => a.source === "base44");
+    expect(kept).toEqual([expect.objectContaining({ status: "done", acceptedAt: expect.any(String) })]);
+    expect(kept[0]!.error ?? null).toBeNull();
   });
 
   it("is replaced by a learn from the repo it was kept during, unless a person accepted from it", async () => {
@@ -428,8 +432,9 @@ describe("a map Base44's AI proposed (Work task 34)", () => {
     const find = TenantCollection.prototype.find;
     let reads = 0;
     const spy = vi.spyOn(TenantCollection.prototype, "find").mockImplementation(async function (this: unknown, ...args: Parameters<typeof find>) {
-      const byConnection = args[0]?.where?.some((w) => w[0] === "connectionId");
-      if (byConnection && ++reads === 2) throw new Error("unavailable");
+      // The proposals' own read filters on source; the second plain read by product is the check after the write.
+      const plain = args[0]?.where?.some((w) => w[0] === "connectionId") && !args[0]?.where?.some((w) => w[0] === "source");
+      if (plain && ++reads === 2) throw new Error("unavailable");
       return find.apply(this, args) as never;
     });
     const r = await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW });
@@ -454,6 +459,40 @@ describe("a map Base44's AI proposed (Work task 34)", () => {
     db.seed("repo_analyses", "ra_code", { tenantId: "ten_A", connectionId: connection.id, status: "running", createdAt: new Date(now - 2000).toISOString(), repos: [{ provider: "github", url: "https://github.com/acme/web", ref: null, label: "web" }] });
     db.seed("repo_analyses", "ra_zb44_x", { tenantId: "ten_A", connectionId: connection.id, source: "base44", status: "done", acceptedAt: new Date(now - 500).toISOString(), createdAt: new Date(now - 1000).toISOString(), repos: [], map: { summary: "Kept." } });
     expect((await listRepoAnalyses(ctx, connection.id, db)).map((a) => a.id)).toEqual(["ra_code", "ra_zb44_x"]);
+  });
+
+  it("lifts only the newest learn from the repo, and only for a day", async () => {
+    const { db, connection } = await world();
+    const run = (id: string, status: string, at: number, map: unknown = null) => db.seed("repo_analyses", id, { tenantId: "ten_A", connectionId: connection.id, status, createdAt: new Date(at).toISOString(), repos: [{ provider: "github", url: "https://github.com/acme/web", ref: null, label: "web" }], map });
+    const proposal = (id: string, at: number) => db.seed("repo_analyses", id, { tenantId: "ten_A", connectionId: connection.id, source: "base44", status: "done", acceptedAt: new Date(at).toISOString(), createdAt: new Date(at).toISOString(), repos: [], map: { summary: "Kept." } });
+    // An older run still "running" never rises above a newer finished map.
+    run("ra_old", "running", NOW - 3000);
+    run("ra_new", "done", NOW - 2000, MAP);
+    proposal("ra_zb44_p", NOW - 1000);
+    expect((await listRepoAnalyses(ctx, connection.id, db, NOW)).map((a) => a.id)).toEqual(["ra_zb44_p", "ra_new", "ra_old"]);
+    // The newest, running, rises above the proposal for a day, then no longer.
+    run("ra_new", "running", NOW - 2000);
+    expect((await listRepoAnalyses(ctx, connection.id, db, NOW))[0]!.id).toBe("ra_new");
+    expect((await listRepoAnalyses(ctx, connection.id, db, NOW + 86_400_000))[0]!.id).toBe("ra_zb44_p");
+  });
+
+  it("finds proposals past 20 runs learned from code", async () => {
+    const { db, connection } = await world();
+    for (let i = 0; i < 20; i += 1) db.seed("repo_analyses", `ra_${String(i).padStart(24, "0")}`, { tenantId: "ten_A", connectionId: connection.id, status: "done", acceptedAt: new Date(NOW - 90_000).toISOString(), createdAt: new Date(NOW - 100_000 + i).toISOString(), repos: [{ provider: "github", url: "https://github.com/acme/web", ref: null, label: "web" }], map: MAP });
+    const first = await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW });
+    const second = await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW + 1000 });
+    // The second saw the first, past the 20, and replaced it.
+    expect(second.ok && second.value.replaced).toBe(1);
+    vi.stubEnv("BASE44_MCP_ENABLED", "true");
+    vi.stubEnv("BASE44_CONNECT_ENABLED", "true");
+    vi.stubEnv("API_V2_ENABLED", "true");
+    for (const k of ["WORK_ENABLED", "WORK_KEYS_ENABLED", "SITES_MCP_ENABLED"]) vi.stubEnv(k, "true");
+    try {
+      expect((await listRepoAnalyses(ctx, connection.id, db, NOW + 2000))[0]!.id).toBe(second.ok ? second.value.analysis.id : "");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(first.ok).toBe(true);
   });
 
   it("waits for the newest code map to be reviewed, even under a proposal", async () => {

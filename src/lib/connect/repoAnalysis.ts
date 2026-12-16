@@ -46,6 +46,23 @@ const TODAY_WINDOW = ANALYSES_PER_DAY + 4 * PROPOSALS_PER_DAY;
  * every Learn from repo id (ra_ and hex), so those fill a read first, as before proposals; and the day and slot count
  * down, so among proposals the newest comes first. Fixed width while PROPOSALS_PER_DAY stays at most 10.
  */
+/** A run learning from code: queued or running, for a day at most (a Job that died leaves its run "running"). */
+const isLearning = (a: RepoAnalysis, nowMs: number) => a.source !== "base44" && (a.status === "queued" || a.status === "running") && nowMs - Date.parse(a.createdAt) < 86_400_000;
+
+/**
+ * A product's runs: up to 20 by connection, which Firestore returns by id, so runs learned from code first; with
+ * `proposals`, the newest 10 proposals too, read on their own (equality only, so no composite index), so 20 runs
+ * learned from code never hide them.
+ */
+async function connectionRuns(repo: ReturnType<typeof forTenant>, connectionId: string, proposals: boolean): Promise<RepoAnalysis[]> {
+  const [runs, proposed] = await Promise.all([
+    repo.repoAnalyses.find({ where: [["connectionId", "==", connectionId]], limit: 20 }),
+    proposals ? repo.repoAnalyses.find({ where: [["connectionId", "==", connectionId], ["source", "==", "base44"]], limit: 10 }) : Promise.resolve([]),
+  ]);
+  const ids = new Set(runs.map((a) => a.id));
+  return [...runs, ...proposed.filter((a) => !ids.has(a.id))];
+}
+
 export const proposalId = (tenantId: string, dayStart: string, slot: number) =>
   `ra_zb44_${tenantId}_${99_999_999 - Number(dayStart.slice(0, 10).replace(/-/g, ""))}_${9 - slot}`;
 
@@ -175,7 +192,7 @@ export async function startRepoAnalysis(
   // this run goes first, and that proposal is replaced, unless a person accepted from it. Soft: never fails the start.
   if (isBase44McpEnabled()) {
     try {
-      for (const a of await repo.repoAnalyses.find({ where: [["connectionId", "==", connectionId]], limit: 20 })) {
+      for (const a of await connectionRuns(repo, connectionId, true)) {
         if (a.source !== "base44" || a.createdAt < analysis.createdAt) continue;
         await repo.repoAnalyses.claim(a.id, (cur) => (cur.status === "done" && !cur.acceptedAt ? { status: "failed", error: "superseded", finishedAt: analysis.createdAt } : null));
       }
@@ -248,11 +265,10 @@ export async function proposeProductMap(
 
   const nowMs = deps.nowMs ?? Date.now();
   const now = new Date(nowMs).toISOString();
-  const rows = (await repo.repoAnalyses.find({ where: [["connectionId", "==", connectionId]], limit: 20 })).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  // A run counts as learning for a day at most: a Job that died leaves its run "running", and nothing else ends it.
+  const rows = (await connectionRuns(repo, connectionId, true)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   // Any run learning holds a proposal back, not only the newest row, and the newest learned from code is the one
   // that may wait for review.
-  const learning = (a: RepoAnalysis) => a.source !== "base44" && (a.status === "queued" || a.status === "running") && nowMs - Date.parse(a.createdAt) < 86_400_000;
+  const learning = (a: RepoAnalysis) => isLearning(a, nowMs);
   if (rows.some(learning)) return fail(409, "analysis_in_progress");
   const newestCode = rows.find((a) => a.source !== "base44");
   if (newestCode) {
@@ -288,8 +304,8 @@ export async function proposeProductMap(
   }
   if (!analysis) return fail(429, "proposals_daily_cap");
   // A learn from the repo started while this was checked goes first: this one, kept a moment ago, is replaced, unless
-  // a person already accepted from it.
-  // The proposal is kept: a read that fails here keeps it, and a delete that fails still answers that a learn runs.
+  // a person already accepted from it. A read that fails here keeps it, and a claim that fails still answers that a
+  // learn runs.
   const seen = new Set(rows.map((a) => a.id));
   const started = await repo.repoAnalyses
     .find({ where: [["connectionId", "==", connectionId]], limit: 20 })
@@ -338,16 +354,19 @@ export async function listRepoAnalyses(
   ctx: TenantContext,
   connectionId: string,
   db?: FirestoreLike,
+  nowMs: number = Date.now(),
 ): Promise<RepoAnalysis[]> {
   // A replaced proposal is left out: the one that replaced it is newer, and a page still open on it keeps what it shows.
-  const rows = (await forTenant(ctx, db).repoAnalyses.find({ where: [["connectionId", "==", connectionId]], limit: 20 }))
+  // Proposals are read on their own only while BASE44_MCP_ENABLED is on, so nothing more is read otherwise.
+  const rows = (await connectionRuns(forTenant(ctx, db), connectionId, isBase44McpEnabled()))
     .filter((a) => !(a.source === "base44" && a.status === "failed" && a.error === "superseded" && !a.acceptedAt))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  // A learn from the repo still running comes first, whatever a proposal's time says, so the tab follows it.
-  const learningNow = rows.find((a) => a.source !== "base44" && (a.status === "queued" || a.status === "running") && Date.now() - Date.parse(a.createdAt) < 86_400_000);
-  if (learningNow) {
-    rows.splice(rows.indexOf(learningNow), 1);
-    rows.unshift(learningNow);
+  // The newest learn from the repo, while it still runs, comes before any proposal, whatever its time says, so the
+  // tab follows it. Only the newest: an older one never rises above a newer run learned from code.
+  const newestCode = rows.find((a) => a.source !== "base44");
+  if (newestCode && isLearning(newestCode, nowMs)) {
+    rows.splice(rows.indexOf(newestCode), 1);
+    rows.unshift(newestCode);
   }
   const shown = rows.slice(0, 5);
   // A day of proposals from Base44's AI never hides the repos the last learn read, which a run again starts from.

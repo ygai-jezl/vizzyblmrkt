@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { C, Code, H1, H2, Lead, P } from "@/components/developers/Doc";
+import { C, Code, H1, H2, Lead, Note, P } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { BASE44_BACKFILL_FUNCTION, BASE44_FUNCTION, BASE44_SECRET } from "@/lib/connect/base44Code";
 import { BASE44_WORDS as W } from "@/lib/connect/base44Words";
@@ -42,6 +42,7 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
         part that sends your sign ups, from a prompt YouGrow gives you.
       </Lead>
       <Meta items={["About 15 minutes", "Admins", "Once per app"]} />
+      <Note>{W.beta}</Note>
 
       <BeforeAndUnlocks
         before={

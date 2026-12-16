@@ -167,6 +167,10 @@ describe("making a key", () => {
     expect(appsFor(true, false)).not.toContain("base44");
     expect(appsFor(false, true)).not.toContain("base44");
     expect(appsFor(true, true)).toContain("base44");
+    // Base44 is in beta, open to every brand: its app is tagged Beta, and no other is.
+    const fields = (app: "base44" | "claude_code") => html(createElement(MakeKeyFields, { facts: { ...facts, sites: true, base44: true }, form: { name: "", app, access: "read_write", expiresInDays: 90 }, onChange: () => {} }));
+    expect(fields("base44")).toMatch(/Base44\s*(<!-- -->)?\s*<span[^>]*>Beta<\/span>/);
+    expect(html(createElement(MakeKeyFields, { facts: { ...facts, sites: true }, form: { name: "", app: "claude_code", access: "read_write", expiresInDays: 90 }, onChange: () => {} }))).not.toContain(">Beta<");
     expect(permissionsFor({ app: "base44" }, true)).toEqual(["sites", "products"]);
     expect(permissionsFor({ app: "base44", permissions: ["work", "sites"] }, true)).toEqual(["sites"]);
     expect(permissionsFor({ app: "cursor", permissions: ["products", "sites"] }, true)).toEqual(["sites"]);

@@ -76,6 +76,8 @@ export const PANEL_WORDS = {
  */
 export const PAGE_ADDRESS_WORDS = {
   title: "Page addresses",
+  /** Page addresses are in beta, open to every brand: a Beta tag beside the title, and this line under its help. */
+  beta: "Page addresses are in beta, so how they work may still change. If something looks wrong, tell whoever runs your copy of YouGrow.",
   help: "For pages on an address you can't add DNS records to, such as an app on base44.app. Prove the address with a tag on its home page, and pages there can take sign-ups.",
   none: "No page addresses yet.",
   label: "Address",

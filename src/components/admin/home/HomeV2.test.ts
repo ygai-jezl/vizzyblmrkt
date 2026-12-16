@@ -132,7 +132,8 @@ describe("Home's card of steps", () => {
     process.env.ONBOARDING_ENABLED = "true";
     loadGrowthSignals.mockResolvedValue({ ...SIGNALS, products: 1, firstProductId: "pcn_1", base44: { productId: "pcn_1", sent: false } });
     const html = await renderHome();
-    expect(html).toContain(">Grow your Base44 app</h2>");
+    // Tagged Beta: Base44 support is open to every brand as a beta.
+    expect(html).toMatch(/>Grow your Base44 app<span[^>]*>Beta<\/span><\/h2>/);
     const rows = ["Put your waitlist in your app", "Send your app's sign ups", "Turn on the welcome journey"].map((t) => html.indexOf(t));
     expect(rows.every((i) => i > 0) && rows[0]! < rows[1]! && rows[1]! < rows[2]!).toBe(true);
     expect(html).toContain('href="/admin/launches/c1/widget"');

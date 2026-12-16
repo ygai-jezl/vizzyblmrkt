@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Button, inputClass } from "@/components/admin/connect/ui";
+import { BetaTag } from "@/components/admin/connectors/ConnectorTile";
 import { useSignInAgain } from "@/components/admin/LogoutButton";
 import type { KeysScreen } from "@/lib/work/keys/screen";
 import { KEYS_PAGE_COPY, MAKE_KEY_AFTER_SIGN_IN, signInFresh } from "@/lib/work/keys/screenWords";
@@ -89,7 +90,7 @@ export function accessFor(form: Pick<MakeKeyForm, "app" | "access">, writeBack: 
   return { access: form.access, fixed: false };
 }
 
-function Choice<T extends string | number>({ legend, value, options, onChange, disabled = false }: { legend: string; value: T; options: Array<{ id: T; label: string }>; onChange: (v: T) => void; disabled?: boolean }) {
+function Choice<T extends string | number>({ legend, value, options, onChange, disabled = false }: { legend: string; value: T; options: Array<{ id: T; label: ReactNode }>; onChange: (v: T) => void; disabled?: boolean }) {
   return (
     <fieldset className="space-y-1.5" disabled={disabled}>
       <legend className="text-xs font-medium text-neutral-600 dark:text-neutral-400">{legend}</legend>
@@ -143,7 +144,7 @@ export function MakeKeyFields({
           className={inputClass}
         />
       </label>
-      <Choice legend={KEYS_PAGE_COPY.app} value={form.app} options={appsFor(facts.sites, facts.base44).map((a) => ({ id: a, label: a === "script" ? KEYS_PAGE_COPY.scriptApp : WORK_KEY_APP_LABEL[a] }))} onChange={(app) => onChange({ ...form, app, permissions: undefined })} />
+      <Choice legend={KEYS_PAGE_COPY.app} value={form.app} options={appsFor(facts.sites, facts.base44).map((a) => ({ id: a, label: a === "script" ? KEYS_PAGE_COPY.scriptApp : a === "base44" ? <>{WORK_KEY_APP_LABEL[a]} <BetaTag /></> : WORK_KEY_APP_LABEL[a] }))} onChange={(app) => onChange({ ...form, app, permissions: undefined })} />
       <Choice
         legend={KEYS_PAGE_COPY.access}
         value={access}

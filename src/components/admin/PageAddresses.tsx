@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { Badge, Banner, Button, Field, Section } from "./connect/ui";
+import { BetaTag } from "./connectors/ConnectorTile";
 import { PAGE_ADDRESS_ERRORS, PAGE_ADDRESS_WORDS } from "@/lib/sites/words";
 import type { PageAddressView } from "@/lib/sites/pageAddresses";
 
@@ -81,7 +82,15 @@ export function PageAddresses({ canEdit }: { canEdit: boolean }) {
   }
 
   return (
-    <Section title={PAGE_ADDRESS_WORDS.title} description={PAGE_ADDRESS_WORDS.help}>
+    <Section
+      title={PAGE_ADDRESS_WORDS.title}
+      description={
+        <>
+          {PAGE_ADDRESS_WORDS.help} {PAGE_ADDRESS_WORDS.beta}
+        </>
+      }
+      actions={<BetaTag />}
+    >
       <div className="space-y-3">
         {problem ? <Banner tone="err">{problem}</Banner> : null}
         {load.state === "loading" ? <p className="text-sm text-neutral-500">Loading…</p> : null}

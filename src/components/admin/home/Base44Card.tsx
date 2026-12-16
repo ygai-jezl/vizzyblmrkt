@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, Lock, TriangleAlert } from "lucide-react";
 import type { Base44CardView } from "@/lib/onboarding/homeOrder";
+import { BetaTag } from "@/components/admin/connectors/ConnectorTile";
 
 /**
  * Home's Base44 card (BASE44_CONNECT_ENABLED), in the next action card's place until the app sends
@@ -10,8 +11,9 @@ import type { Base44CardView } from "@/lib/onboarding/homeOrder";
 export function Base44Card({ view }: { view: Base44CardView }) {
   return (
     <section className="rounded-xl border border-shell-line bg-shell-card p-4" aria-labelledby="home-base44">
-      <h2 id="home-base44" className="text-sm font-semibold">
+      <h2 id="home-base44" className="flex items-center gap-2 text-sm font-semibold">
         {view.title}
+        <BetaTag />
       </h2>
       <p className="mt-0.5 text-xs text-shell-muted">{view.lead}</p>
       <ol className="mt-3 space-y-1">

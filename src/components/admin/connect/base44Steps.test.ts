@@ -7,6 +7,9 @@ import { BASE44_WORDS } from "@/lib/connect/base44Words";
 import { Base44AiKey, base44KeyName, base44KeyRequest, CopyLine } from "./Base44AiKey";
 import { Base44Steps } from "./Base44Steps";
 import { CopyAgentPrompt } from "./CopyAgentPrompt";
+import { Base44Card } from "@/components/admin/home/Base44Card";
+import { BETA_ASK, BETA_LABEL } from "@/components/admin/connectors/words";
+import { PAGE_ADDRESS_WORDS } from "@/lib/sites/words";
 
 // Connect your Base44 app (BASE44_CONNECT_ENABLED): the three rows, the copy box for Base44's AI
 // and the guide link, in words that keep to the house style. With BASE44_MCP_ENABLED, route 2: a
@@ -20,6 +23,28 @@ const URLS = { mcp: "https://app.example.test/api/mcp/work", rest: "https://app.
 const words = (v: unknown = BASE44_WORDS): string[] =>
   typeof v === "string" ? [v] : typeof v === "function" ? [String(v("Settings › Sending"))] : v && typeof v === "object" ? Object.values(v).flatMap((x) => words(x)) : [];
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
+
+describe("Base44 in beta, open to every brand", () => {
+  it("tags the Base44 steps, its copy box and Home's card Beta, and says what beta means where the steps start", () => {
+    const steps = text(renderToStaticMarkup(createElement(Base44Steps, { connectionId: "con_1", productName: "Notes app", guideUrl: null, onNext: () => {} })));
+    expect(steps).toContain(`${BASE44_WORDS.stepsTitle} ${BETA_LABEL}`);
+    expect(steps).toContain(BASE44_WORDS.beta);
+    expect(text(renderToStaticMarkup(createElement(CopyAgentPrompt, { connectionId: "con_1", prompt: "A prompt.", which: "base44" })))).toContain(`${BASE44_WORDS.copyTitle} ${BETA_LABEL}`);
+    // The coding agent's copy box is no beta.
+    expect(text(renderToStaticMarkup(createElement(CopyAgentPrompt, { connectionId: "con_1", prompt: "A prompt." })))).not.toContain(BETA_LABEL);
+    const card = text(renderToStaticMarkup(createElement(Base44Card, { view: { title: BASE44_WORDS.card.title, lead: BASE44_WORDS.card.lead, rows: [], domain: null } })));
+    expect(card).toContain(`${BASE44_WORDS.card.title} ${BETA_LABEL}`);
+  });
+
+  it("asks a person what a connector in beta asks", () => {
+    expect(BASE44_WORDS.beta.endsWith(BETA_ASK)).toBe(true);
+    expect(PAGE_ADDRESS_WORDS.beta.endsWith(BETA_ASK)).toBe(true);
+    for (const line of [BASE44_WORDS.beta, PAGE_ADDRESS_WORDS.beta]) {
+      expect(dashesIn(line)).toEqual([]);
+      expect(aiTellsIn(line)).toEqual([]);
+    }
+  });
+});
 
 describe("Connect your Base44 app", () => {
   it("shows the three rows in order, then the copy box for Base44's AI", () => {

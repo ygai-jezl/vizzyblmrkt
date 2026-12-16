@@ -16,6 +16,7 @@ import { V2_LIMITS, V2_PATHS } from "@/lib/connect/v2/contract";
 import { isSitesPanelEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
 import { kitFiles } from "@/lib/sites/mcp/pageKit";
 import { PRODUCTS_WORDS } from "@/lib/sites/mcp/words";
+import { BASE44_WORDS } from "@/lib/connect/base44Words";
 import { connectLines } from "@/lib/work/keys/screenWords";
 import { connectUrlsFor } from "@/lib/work/keys/screen";
 import { PAGE_ADDRESS_WORDS } from "@/lib/sites/words";
@@ -45,6 +46,7 @@ export default function Base44Docs() {
         welcome, getting started and nudges. You don&apos;t write the code yourself: YouGrow gives you a prompt for Base44&apos;s AI
         chat, and this page is what that AI reads.
       </Lead>
+      <Note>{BASE44_WORDS.beta}</Note>
       <Note>
         In YouGrow, <strong>Products → Connect a product</strong> asks how your app is built. Choose <strong>Base44</strong> and it
         gives you the key id and the prompt to paste. The steps, for the people who use it, are in{" "}

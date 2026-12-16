@@ -138,6 +138,7 @@ export default function WaitlistOnAnyPageHelp({ ideaWords = isIdeaWordsEnabled()
             Some builders put your pages on their own address, such as yourapp.base44.app, where you can&apos;t add DNS records. You
             prove that address with a tag on its home page instead. An admin does this once for the brand, and every {w.one} can use it.
           </P>
+          <P>{PAGE_ADDRESS_WORDS.beta}</P>
           <Steps>
             <li>
               On any {w.own} <strong>Page &amp; widget</strong> tab, under <strong>{PAGE_ADDRESS_WORDS.title}</strong>, type the address

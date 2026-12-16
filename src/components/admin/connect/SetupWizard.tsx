@@ -10,6 +10,7 @@ import { Banner, Button, Field, inputClass } from "./ui";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { BASE44_WORDS } from "@/lib/connect/base44Words";
 import { Base44Steps } from "./Base44Steps";
+import { BetaTag } from "@/components/admin/connectors/ConnectorTile";
 import type { Base44Ai } from "./Base44AiKey";
 
 const PHASE3 = isNavV2Phase3Enabled();
@@ -127,6 +128,7 @@ export function SetupWizard({
                     <label key={value} className="flex items-center gap-2">
                       <input type="radio" name="built" value={value} checked={built === value} onChange={() => setBuilt(value)} />
                       {label}
+                      {value === "base44" ? <BetaTag /> : null}
                     </label>
                   ))}
                 </div>

@@ -30,7 +30,7 @@ describe("Grow your Base44 app", () => {
 
   it("quotes the wizard's and Home's words, and keeps the secret out of the chat", () => {
     const text = md(() => GrowYourBase44AppHelp());
-    for (const label of [BASE44_WORDS.builtLabel, BASE44_WORDS.builtBase44, BASE44_WORDS.stepsTitle, BASE44_WORDS.copyTitle, BASE44_WORDS.next, BASE44_WORDS.card.title]) {
+    for (const label of [BASE44_WORDS.beta, BASE44_WORDS.builtLabel, BASE44_WORDS.builtBase44, BASE44_WORDS.stepsTitle, BASE44_WORDS.copyTitle, BASE44_WORDS.next, BASE44_WORDS.card.title]) {
       expect(text, label).toContain(label);
     }
     for (const r of BASE44_WORDS.rows) expect(text, r.title).toContain(r.title);
@@ -73,6 +73,8 @@ describe("Grow your Base44 app", () => {
     const any = md(() => WaitlistOnAnyPageHelp());
     expect(any).toContain("## Pages on an address you can't add DNS records to");
     expect(any).toContain(PAGE_ADDRESS_WORDS.results.not_in_head);
+    // Page addresses are in beta, open to every brand.
+    expect(any).toContain(PAGE_ADDRESS_WORDS.beta);
   });
 
   it("is linked from Connect your product and Put your waitlist on any page only while the switch is on", () => {

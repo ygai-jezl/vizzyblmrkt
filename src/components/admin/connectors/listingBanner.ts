@@ -5,8 +5,17 @@ import { LISTING_COPY, reconnectedWords, signInReasonWords } from "./words";
  * address, never a code or token): the reason's own words when it didn't finish, or that it
  * connected. Null when nothing came back.
  */
-export function listingBanner(q: { status: string | null; reason: string | null; reconnected: boolean; files?: boolean; paused?: boolean; noun?: string | null }): { tone: "ok" | "err"; text: string } | null {
-  if (q.status === "error") return { tone: "err", text: signInReasonWords(q.reason) };
+export function listingBanner(q: {
+  status: string | null;
+  reason: string | null;
+  reconnected: boolean;
+  files?: boolean;
+  paused?: boolean;
+  noun?: string | null;
+  /** What a sign in to an MCP server calls the account it reads (signInNounOf), for a refusal's words. */
+  signInNoun?: string | null;
+}): { tone: "ok" | "err"; text: string } | null {
+  if (q.status === "error") return { tone: "err", text: signInReasonWords(q.reason, q.signInNoun) };
   if (q.status !== "connected") return null;
   // A files connector (Google Drive and Slides) has no property to keep and no readers to choose.
   // Signed in again while paused, it stays paused (an admin's choice): Pick waits for Resume.

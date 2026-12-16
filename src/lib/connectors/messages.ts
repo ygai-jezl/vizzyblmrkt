@@ -129,8 +129,21 @@ export function signedInAccountGoneMessage(name: string, noun: string, picks = t
   return `This sign in can't see the ${noun} this connection reads any more. Sign in to ${name} again with the login that can${picks ? `, or choose another ${noun}` : ""}.`;
 }
 
-/** A sign in to an MCP server refused at its start: this brand started too many just now (ADR-0046). */
-export const MCP_SIGN_IN_BUSY = "Too many sign ins were started for this brand just now. Wait a few minutes, then start again.";
+/**
+ * A sign in to an MCP server refused at its start: this brand started too many (ADR-0046), 5 in a
+ * minute or 30 in an hour, so the words cover both waits.
+ */
+export const MCP_SIGN_IN_BUSY = "Too many sign ins were started for this brand recently, so this one didn't start. Try again in a minute. If this shows again, wait up to an hour.";
+
+/** A sign in to an MCP server whose account another connection of this brand reads already, in the tool's word for it. */
+export function signInAccountTakenMessage(noun: string): string {
+  return `Another connection reads this ${noun} already, so nothing was saved. Check or disconnect it on Connected.`;
+}
+
+/** A sign in again to an MCP server that can't see the account its connection reads any more, in the tool's word for it. */
+export function signInAccountGoneMessage(noun: string): string {
+  return `This sign in can't see the ${noun} this connection reads any more, so nothing was changed. Sign in with the login that can see it.`;
+}
 
 /** A live read on a sign in to an MCP server that hasn't chosen what it reads yet (account_needed), in the tool's word for it. */
 export const signedInAccountNeededMessage = (noun: string) => `Choose which ${noun} this connection reads first.`;
@@ -248,9 +261,9 @@ export const SIGNIN_REASONS = {
   wrong_issuer: "The sign in came back from somewhere other than where it started, so nothing was saved. Start again.",
   provider_scope_not_granted: "The provider gave YouGrow less access than it asked for, so nothing was saved. Sign in again and allow everything listed.",
   provider_no_refresh: "The provider didn't give YouGrow a lasting sign in, so nothing was saved. Start again.",
-  account_taken: "Another connection reads this account already, so nothing was saved. Check or disconnect it on Connected.",
+  account_taken: signInAccountTakenMessage("account"),
   oauth_unconfigured: CONNECTOR_ERRORS.oauth_unconfigured,
-  account_gone: "This sign in can't see the account this connection reads any more, so nothing was changed. Sign in with the login that can see it.",
+  account_gone: signInAccountGoneMessage("account"),
 } as const;
 
 export type SignInReason = keyof typeof SIGNIN_REASONS;

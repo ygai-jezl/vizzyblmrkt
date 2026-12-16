@@ -620,10 +620,10 @@ export default function ConnectedDataHelp({
                 [help.signInReasons.registration_refused, "Whoever runs your copy registers YouGrow with the tool, then you start again."],
                 [help.signInReasons.discovery_failed, "The tool's sign in didn't answer. Try again later."],
                 [help.signInReasons.wrong_issuer, "Start again from the tool's page on Browse."],
-                [help.signInReasons.account_taken, "Use the connection already there, or disconnect it first."],
+                [help.signInReasons.account_taken, "Use the connection already there, or disconnect it first. The message names the account in the tool's own word, such as company."],
                 [help.messages.oauth_unconfigured, "Whoever runs your copy checks the tool's app settings, then you sign in again."],
                 [help.signInReasons.account_gone, "Sign in again with the login that can see the account, or choose another on Connected."],
-                [MCP_SIGN_IN_BUSY, "Wait a few minutes, then start the sign in again."],
+                [MCP_SIGN_IN_BUSY, "A brand can start 5 sign ins a minute and 30 an hour. Try again in a minute, and if it shows again, wait up to an hour."],
                 [signedInAccountNeededMessage("account"), "On Connected, choose the one this brand uses. The message names it in the tool's own word, such as company."],
               ] as Array<[string, string]>)
             : []),

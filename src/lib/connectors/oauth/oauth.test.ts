@@ -29,6 +29,12 @@ const { refreshTokens, tokenFailureCode } = await import("./tokens");
 const { check, disconnect, listAccounts, listForActor, pickAccount, readLiveFor, mcpRevokedMessage } = await import("../service");
 const { accountPickerWords, accountWords, activityWords, bannerWords, changeWords, chooseWords, collectedCell, collectedLines, connectorStatus, LISTING_COPY, picksWhatItReads, PICKER_COPY, signInNounOf, stateOf, waitingSignInOf, youNeedOf } = await import("@/components/admin/connectors/words");
 const { listingBanner } = await import("@/components/admin/connectors/listingBanner");
+const { signInReasonWords } = await import("@/components/admin/connectors/words");
+const { dataSourceItem } = await import("@/lib/review/summary");
+const { noCurrencyNote } = await import("../mcp/hooks");
+const { pickNounOf } = await import("../pickWords");
+const { MANIFESTS } = await import("../manifests");
+const { mcpAccountNoun } = await import("../manifest");
 const { GET: clientDocumentRoute } = await import("@/app/api/connectors/oauth/client/[connectorId]/route");
 const { clientMetadataDocument, resolveClient } = await import("./clients");
 const clientDocument = (connectorId = "acme-signin") => clientDocumentRoute(new Request(`${ORIGIN}/api/connectors/oauth/client/${connectorId}`), { params: Promise.resolve({ connectorId }) });
@@ -600,6 +606,54 @@ describe("the words for an account a sign in picks", () => {
     await signIn(A, adminA, s);
     expect(await readLiveFor(A, adminA, "dcn_aaaaaaaaaaaaaaaaaaaa", { stream: "daily", period: "last_7_days" }, deps(s))).toMatchObject({ ok: false, error: "account_needed", message: signedInAccountNeededMessage("company") });
     expect(CONNECTOR_ERRORS.account_needed).toBe("Pick which site or property this connection reads first.");
+  });
+
+  it("say the account in the tool's word on Connected, Review, activity, refusals and notes, and leave every other connector's words as they were", async () => {
+    // Connected's account line.
+    expect(accountWords("", "company")).toBe("No company chosen yet");
+    expect(accountWords("")).toBe("No property chosen yet");
+
+    // Review: a broken sign in is signed in again, an unpicked one waits for its own account.
+    const s = server();
+    await signIn(A, adminA, s);
+    const conn = await load(A, "dcn_aaaaaaaaaaaaaaaaaaaa");
+    const NOW_ = new Date("2026-11-23T09:00:00.000Z");
+    expect(dataSourceItem(conn, NOW_)?.detail).toBe("It reads nothing until a company is chosen, so no numbers are collected.");
+    const broken = { ...conn, account: "Cmp_1", health: { ...conn.health, state: "broken" as const, since: "2026-11-19T09:00:00.000Z", lastErrorCode: "signin_again" as const } };
+    expect(dataSourceItem(broken, NOW_)?.detail).toBe("It can't be read since 19 Nov, so no new numbers are collected. Reconnect it by signing in again.");
+    expect(dataSourceItem({ ...broken, method: "token_fields" }, NOW_)?.detail).toContain("Reconnect it with a new token.");
+
+    // The activity line for the old account's numbers, and the stopped hint.
+    expect(activityWords({ kind: "erased", code: "old_site" }, "Acme Sign In", "mcp_oauth", null, false, "company")).toBe("Collected numbers for the old company of Acme Sign In deleted");
+    expect(activityWords({ kind: "erased", code: "old_site" }, "Search Console", "oauth_pkce")).toBe("Collected numbers for the old property of Search Console deleted");
+    const stopped = (method: string, accountNoun?: string) =>
+      collectedLines({ connectorName: "Acme Sign In", needsAccount: false, health: { state: "broken", since: "2026-11-19T09:00:00.000Z" }, details: { method, pausedAt: null, collect: { lastDay: "2026-11-18", timeZone: "UTC" } }, ...(accountNoun ? { accountNoun } : {}) } as unknown as Parameters<typeof collectedLines>[0]).map((l) => l.text);
+    expect(stopped("mcp_oauth", "company")).toContain("Nothing new is collected until YouGrow can read the company again.");
+    expect(stopped("mcp_oauth")).toContain("Nothing new is collected until YouGrow can read Acme Sign In again.");
+    expect(stopped("oauth_pkce")).toContain("Nothing new is collected until YouGrow can read the property again.");
+
+    // A refused sign in names the account in the tool's word; without one the words stay as they were.
+    expect(signInReasonWords("account_taken", "company")).toBe("Another connection reads this company already, so nothing was saved. Check or disconnect it on Connected.");
+    expect(signInReasonWords("account_gone", "company")).toBe("This sign in can't see the company this connection reads any more, so nothing was changed. Sign in with the login that can see it.");
+    expect(signInReasonWords("account_taken")).toBe("Another connection reads this account already, so nothing was saved. Check or disconnect it on Connected.");
+    expect(signInReasonWords("account_gone")).toBe(SIGNIN_REASONS.account_gone);
+    expect(listingBanner({ status: "error", reason: "account_taken", reconnected: false, signInNoun: "company" })?.text).toContain("this company already");
+    expect(signInReasonWords("denied", "company")).toBe(SIGNIN_REASONS.denied);
+
+    // A read's currency note asks about the login, not a key.
+    expect(noCurrencyNote("Acme Sign In", { noun: "company" })).toBe("Acme Sign In didn't say which currency these amounts are in, so they have no figure. Check the login you signed in with can read the company's details.");
+    expect(noCurrencyNote("Stripe")).toBe("Stripe didn't say which currency these amounts are in, so they have no figure. Check the key can read your account's details.");
+
+    // Too many starts: true for both the minute's and the hour's limit.
+    expect(MCP_SIGN_IN_BUSY).toMatch(/minute/);
+    expect(MCP_SIGN_IN_BUSY).toMatch(/hour/);
+
+    // The breadcrumbs' noun, read from the manifest as written, matches the parsed one's.
+    for (const raw of [testMcpOAuthManifest, soloMcpOAuthManifest, otherMcpOAuthManifest, ...MANIFESTS] as ConnectorManifestInput[]) {
+      expect(pickNounOf(raw)).toBe(mcpAccountNoun(parseManifest(raw)));
+    }
+    expect(chooseWords(pickNounOf(testMcpOAuthManifest))).toBe("Choose a company");
+    expect(chooseWords(pickNounOf(MANIFESTS.find((m) => m.id === "google-analytics")))).toBe("Choose a property");
   });
 
   it("say a sign in that names its own account can't see it any more, never the key words", async () => {

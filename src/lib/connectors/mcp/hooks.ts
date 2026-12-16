@@ -1,6 +1,6 @@
 import { newestDue, nextAt, planDays } from "../collect/schedule";
 import type { AccountsHook, CollectHook, CollectResult, ConnectorAccount, HookFailure, HookInput, LiveHook, LiveRow, PeopleIn, VerifyHook } from "../handlers/types";
-import { LIVE_LIMITS, mcpMethod, rowsCapOf, streamOf, type ConnectorManifest, type McpOAuth, type McpStream, type ProducedStream } from "../manifest";
+import { LIVE_LIMITS, mcpAccountNoun, mcpMethod, mcpOAuthOf, rowsCapOf, streamOf, type ConnectorManifest, type McpOAuth, type McpStream, type ProducedStream } from "../manifest";
 import type { ConnectorErrorCode } from "../messages";
 import { MEANINGS } from "@/lib/metrics/meanings";
 import { addDays, cappedNote, dayEndInstant, dayStartInstant, daysIn, monthEnd, monthStart, nothingYetNote, resolveWindow, wholeMonths, wholeMonthsNote } from "../period";
@@ -55,8 +55,12 @@ const failed = (code: ConnectorErrorCode): HookFailure => ({ ok: false, code, re
 
 /** The note when rows aren't where the manifest says. */
 export const noRowsNote = (provider: string) => `${provider} answered in a shape this connector doesn't read, so this answer has no rows.`;
-/** The note when amounts came without their currency, the account's included: they have no figure. */
-export const noCurrencyNote = (provider: string) => `${provider} didn't say which currency these amounts are in, so they have no figure. Check the key can read your account's details.`;
+/**
+ * The note when amounts came without their currency, the account's included: they have no figure.
+ * `signIn` is a sign in to the MCP server (ADR-0046), with the word for its account, as there is no key.
+ */
+export const noCurrencyNote = (provider: string, signIn?: { noun: string }) =>
+  `${provider} didn't say which currency these amounts are in, so they have no figure. ${signIn ? `Check the login you signed in with can read the ${signIn.noun}'s details.` : "Check the key can read your account's details."}`;
 /** The note for a stream whose call takes no days. */
 export const asTheyStandNote = (provider: string) => `${provider} gives these numbers as they stand now, not for the days asked.`;
 /** The same for a stream of the provider's records or of people's events, which aren't numbers. */
@@ -374,7 +378,7 @@ export const mcpLive: LiveHook = async (input, deps) => {
   if (!mapped) return { ok: true, rows: [], notes: [...notes, noRowsNote(manifest.name)], period, more: false };
   if (r.stoppedEarly && block.cursor) notes.push(stoppedEarlyNote(manifest.name, block.cursor.maxPages));
   notes.push(...r.details);
-  if (block.currency && mapped.rows.some((row) => row[block.currency!] === null)) notes.push(noCurrencyNote(manifest.name));
+  if (block.currency && mapped.rows.some((row) => row[block.currency!] === null)) notes.push(noCurrencyNote(manifest.name, mcpOAuthOf(manifest) ? { noun: mcpAccountNoun(manifest) ?? "account" } : undefined));
   const dayKey = dayKeyOf(stream);
   // Days or months oldest first, and only those read (a month's row is keyed by its first day);
   // anything else in the tool's own order (events newest first).

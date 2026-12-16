@@ -1,6 +1,7 @@
 import { LIVE_LIMITS, mcpAccountNoun, mcpOAuthOf, type ConnectMethodName, type ConnectorCategory, type McpMethod, type ShareAccessMethod, type TokenFieldsMethod } from "@/lib/connectors/manifest";
-import { CARD_BUTTONS, CONNECTOR_ERRORS, FILES_SIGN_IN_PICK, SIGNIN_REASONS } from "@/lib/connectors/messages";
+import { CARD_BUTTONS, CONNECTOR_ERRORS, FILES_SIGN_IN_PICK, signInAccountGoneMessage, signInAccountTakenMessage, SIGNIN_REASONS } from "@/lib/connectors/messages";
 import { dayWords, zoneWords } from "@/lib/connectors/period";
+import { chooseWords, withArticle } from "@/lib/connectors/pickWords";
 import type { SharedConnectionsScreen, SharedConnectionView } from "@/lib/connectors/organisationConnect";
 import type { BringInCandidate, OrganisationBrandView } from "@/lib/connectors/organisationBrands";
 import type { OrganisationAccount } from "@/lib/connectors/organisationParts";
@@ -236,8 +237,13 @@ export function grantsLostWords(grants: ReadonlyArray<{ to: string }>, chat: boo
   return `${LISTING_COPY.grantsLost} ${boxes.map((b) => `“${b}”`).join(" and ")}.`;
 }
 
-/** Why a sign in with Google didn't finish, from the reason the callback sends back. */
-export function signInReasonWords(reason: string | null | undefined): string {
+/**
+ * Why a sign in didn't finish, from the reason the callback sends back. `noun` is what a sign in to
+ * an MCP server calls the account it reads (signInNounOf), so its account words use it.
+ */
+export function signInReasonWords(reason: string | null | undefined, noun?: string | null): string {
+  if (noun && reason === "account_taken") return signInAccountTakenMessage(noun);
+  if (noun && reason === "account_gone") return signInAccountGoneMessage(noun);
   return reason && Object.prototype.hasOwnProperty.call(SIGNIN_REASONS, reason) ? SIGNIN_REASONS[reason as keyof typeof SIGNIN_REASONS] : LISTING_COPY.signInFallback;
 }
 
@@ -417,16 +423,15 @@ export const openingProvider = (name: string) => `Opening ${name}…`;
 /** The picker's line for an MCP sign in. */
 export const signedInTo = (name: string) => `Signed in to ${name}`;
 
-/** "a property", "an account": a noun with its article. */
-const withArticle = (noun: string) => `${/^[aeiou]/.test(noun) ? "an" : "a"} ${noun}`;
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**
  * Choosing what a connection reads: a property for Google and share access, and for a sign in to
  * an MCP server that picks one of several accounts (ADR-0046), the vendor's word for one (its
  * ConnectionView's accountNoun: company, or account). Without a noun the words are Google's.
+ * chooseWords lives in src/lib/connectors/pickWords.ts, so the breadcrumbs say the same.
  */
-export const chooseWords = (noun?: string | null) => `Choose ${withArticle(noun ?? "property")}`;
+export { chooseWords };
 export const changeWords = (noun?: string | null) => `Change ${noun ?? "property"}`;
 /** The Listing's line for a sign in that hasn't chosen what it reads. */
 export const signInWaitingWords = (noun?: string | null) => `You signed in, but haven't chosen which ${noun ?? "property"} it reads yet. Nothing is read until you do.`;
@@ -794,7 +799,8 @@ export function collectedLines(
     if (k.lastDay) L(`Collected to ${dayWords(k.lastDay, true)}, ${zone}.`);
   } else if (stopped) {
     L(`Stopped on ${dayWords(stopped.slice(0, 10))}.${k.lastDay ? ` Collected to ${dayWords(k.lastDay, true)}, ${zone}.` : ""}`);
-    H(COLLECTED_COPY.stoppedHint);
+    // A sign in to an MCP server names its own account, or the tool when it picks none.
+    H(c.details?.method === "mcp_oauth" ? `Nothing new is collected until YouGrow can read ${c.accountNoun ? `the ${c.accountNoun}` : c.connectorName} again.` : COLLECTED_COPY.stoppedHint);
   } else if (k.lastDay) {
     const lag = k.finalThrough && k.finalThrough < k.lastDay ? `Days after ${dayWords(k.finalThrough)} may still change a little, so each is read again a week later.` : k.lag;
     L(`Collected to ${dayWords(k.lastDay, true)}, ${zone}. ${lag}`);
@@ -974,7 +980,8 @@ export function activityWords(
     case "collected":
       return `Numbers collected for ${name}`;
     case "erased":
-      return e.code === "old_site" ? `Collected numbers for the old property of ${name} deleted` : `Collected numbers for ${name} deleted`;
+      if (e.code === "old_site") return `Collected numbers for the old ${noun ?? "property"} of ${name} deleted`;
+      return `Collected numbers for ${name} deleted`;
     case "disconnected":
       if (e.code === "left") return `${name} ended: ${part?.brand ?? "this brand"} left ${org}`;
       if (e.code === "part_ended") return `${name} taken back by ${org}`;

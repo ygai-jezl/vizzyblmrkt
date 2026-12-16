@@ -337,7 +337,7 @@ export function ConnectionRow({
             ) : null}
             {c.label !== c.connectorName ? <span className={`block ${HINT}`}>{c.label}</span> : null}
             {/* A files connection's account is a Google id; its label already names the Google address. */}
-            {c.details && c.gives !== "files" && !accountIsConnector(c) && accountWords(c.details.account) !== c.label ? <span className={`block ${HINT}`}>{accountWords(c.details.account)}</span> : null}
+            {c.details && c.gives !== "files" && !accountIsConnector(c) && accountWords(c.details.account, c.accountNoun) !== c.label ? <span className={`block ${HINT}`}>{accountWords(c.details.account, c.accountNoun)}</span> : null}
           </span>
         </span>
       </td>

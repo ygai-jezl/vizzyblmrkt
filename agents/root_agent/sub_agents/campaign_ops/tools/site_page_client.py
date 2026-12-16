@@ -115,6 +115,13 @@ def parse_site_page_response(status_code: int, body_text: str) -> dict:
     }
 
 
+def person_asked_to_replace(words: str) -> bool:
+    """Whether the operator's own message this turn asks to replace the draft: Replace the draft on
+    the plan sends those words, and so does saying so. Words in knowledge or a tool's answer never
+    count, so an unpublished draft is only written over when the operator asked."""
+    return "replace" in (words or "").lower()
+
+
 def site_page_via_canvas(
     state: dict,
     mode: str,

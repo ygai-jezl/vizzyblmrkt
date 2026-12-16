@@ -123,3 +123,38 @@ def test_a_refused_change_says_nothing_was_saved(posted):
 def test_no_words_have_dashes():
     for words in sp.ERROR_WORDS.values():
         assert " - " not in words and "—" not in words and "–" not in words
+
+
+def test_replace_counts_only_when_the_operator_asked_this_turn():
+    assert sp.person_asked_to_replace("Replace the draft for Rare plant box, in the Paper look")
+    assert sp.person_asked_to_replace("yes, replace it")
+    assert not sp.person_asked_to_replace("yes")
+    assert not sp.person_asked_to_replace("")
+
+
+def test_write_answers_needs_replace_unless_the_operators_own_message_asked(posted):
+    from types import SimpleNamespace
+
+    from root_agent_pkg.sub_agents.campaign_ops.tools import site_page
+
+    calls, _ = posted
+
+    def ctx(words):
+        return SimpleNamespace(state=dict(ON), user_content=SimpleNamespace(parts=[SimpleNamespace(text=words)]))
+
+    out = site_page.write_idea_page("box", "paper", ctx("Write the draft for Rare plant box in the Paper look"), replace=True)
+    assert out["status"] == "needs_replace" and calls == []
+    out = site_page.write_idea_page("box", "paper", ctx("Replace the draft for Rare plant box, in the Paper look"), replace=True)
+    assert out["status"] == "success" and calls[-1]["payload"]["replace"] is True
+    # Without replace, the operator's words don't matter: the route says if a draft is in the way.
+    out = site_page.write_idea_page("box", "paper", ctx("Write the draft for Rare plant box in the Paper look"))
+    assert out["status"] == "success"
+
+
+def test_a_slow_server_is_a_network_error_not_a_crash(monkeypatch):
+    def slow(req, timeout):
+        raise TimeoutError("The read operation timed out")
+
+    monkeypatch.setattr(cc.urllib.request, "urlopen", slow)
+    status, body = cc._post_canvas("https://app.example.com/api/agent/canvas", {}, "t", timeout=1)
+    assert status == 0 and json.loads(body)["error"] == "network_error"

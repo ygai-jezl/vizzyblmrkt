@@ -99,6 +99,10 @@ def _post_canvas(url: str, payload: dict, token: str, timeout: int = _TIMEOUT_SE
         return exc.code, exc.read().decode("utf-8", errors="replace")
     except urllib.error.URLError as exc:
         return 0, json.dumps({"error": "network_error", "detail": str(exc.reason)})
+    except (TimeoutError, OSError) as exc:
+        # A server slow to answer times out while the reply is read, which isn't a URLError: say so
+        # as a network error instead of failing the whole turn.
+        return 0, json.dumps({"error": "network_error", "detail": str(exc) or type(exc).__name__})
 
 
 def author_journey_via_canvas(

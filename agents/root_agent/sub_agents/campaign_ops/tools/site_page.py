@@ -7,7 +7,18 @@ site_page_client.py.
 
 from google.adk.tools import ToolContext
 
-from .site_page_client import site_page_via_canvas
+from ....callbacks.context_envelope import split_app_prefix
+from .site_page_client import ERROR_WORDS, person_asked_to_replace, site_page_via_canvas
+
+
+def _person_words(tool_context: ToolContext) -> str:
+    """The operator's own words in the message that started this turn, without the app's prefix."""
+    content = getattr(tool_context, "user_content", None)
+    for part in getattr(content, "parts", None) or []:
+        text = getattr(part, "text", None)
+        if text:
+            return split_app_prefix(text)[0]
+    return ""
 
 
 def plan_idea_page(campaign_id: str, tool_context: ToolContext, note: str = "") -> dict:
@@ -37,12 +48,15 @@ def write_idea_page(campaign_id: str, look: str, tool_context: ToolContext, note
         campaign_id: The idea whose page this is. If empty, the idea the operator is looking at.
         look: One of clean, bold, dark, paper, showcase or friendly: the look they picked from the plan.
         note: Their words about the page from the plan ("aim it at landlords"), if any.
-        replace: True only when they said Replace the draft, or yes to replacing an unpublished draft.
+        replace: True only when they pressed Replace the draft or said to replace the unpublished
+            draft in their own message this turn; otherwise it is answered with needs_replace.
 
     Returns:
         A status dict to relay, with the drafted card. needs_replace means ask whether to replace
         the draft that isn't published.
     """
+    if replace and not person_asked_to_replace(_person_words(tool_context)):
+        return {"status": "needs_replace", "code": "replace_needed", "message": ERROR_WORDS["replace_needed"]}
     state = getattr(tool_context, "state", None) or {}
     return site_page_via_canvas(state, "write", campaign_id, look=look, ask=note, replace=replace)
 

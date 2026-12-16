@@ -81,9 +81,9 @@ const TENANT_LEARN_HELPERS: Record<string, string> = {
 
 /** Where the version row and the brand's pointer are written together: the one writer, the seed and the person actions. */
 const TOGETHER_WRITERS: Record<string, readonly string[]> = {
-  appendPatternVersionTx: ["src/lib/loops/actions.ts", "src/lib/loops/seed.ts", "src/lib/loops/write.ts", "src/lib/tenant/patternVersions.ts"],
-  writeBrandPointersTx: ["src/lib/loops/actions.ts", "src/lib/loops/seed.ts", "src/lib/loops/write.ts", "src/lib/tenant/loops.ts"],
-  removeWordsTx: ["src/lib/loops/actions.ts", "src/lib/tenant/patternVersions.ts"],
+  appendPatternVersionTx: ["src/lib/loops/actions.ts", "src/lib/loops/introActions.ts", "src/lib/loops/seed.ts", "src/lib/loops/write.ts", "src/lib/tenant/patternVersions.ts"],
+  writeBrandPointersTx: ["src/lib/loops/actions.ts", "src/lib/loops/introActions.ts", "src/lib/loops/seed.ts", "src/lib/loops/write.ts", "src/lib/tenant/loops.ts"],
+  removeWordsTx: ["src/lib/loops/actions.ts", "src/lib/loops/introActions.ts", "src/lib/tenant/patternVersions.ts"],
 };
 
 describe("the one writer", () => {

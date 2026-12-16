@@ -109,8 +109,8 @@ describe("runIntroVerdicts", () => {
     const review = goBackReviewItem(card!, "admin");
     expect(review?.title).toBe("LinkedIn intros: your team changes more drafts since version 1");
     // The counts are the look's own: the first 20 drafts with version 1 against the 20 before it.
-    expect(review?.details.join(" ")).toContain("Changed 16 of 20 drafts with version 1, against 3 of 20 before it.");
-    expect(review?.details.join(" ")).toContain("Go back to writing intros without learned rules?");
+    expect(review?.details?.join(" ")).toContain("Changed 16 of 20 drafts with version 1, against 3 of 20 before it.");
+    expect(review?.details?.join(" ")).toContain("Go back to writing intros without learned rules?");
     expect(review?.goBack).toMatchObject({ scope: "intro.linkedin", to: 0 });
     expect(goBackReviewItem(card!, "member")?.details).toContain("Only admins can go back or keep these rules.");
   });

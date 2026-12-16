@@ -15,6 +15,14 @@ export const INTRO_CARD_FOOT =
 export const INTRO_MEMBER_LINE = "Your edits teach it. Only admins can undo, edit or forget what it learned.";
 export const INTRO_PAUSED = "Intro learning is paused: the rules in use stay in use, and nothing new is learned until you resume.";
 export const INTRO_FORGOTTEN = "Forgotten. The intros that taught these rules won't be used again.";
+export const INTRO_KEEP = "Keep these rules";
+export const INTRO_GO_BACK_UNDONE = "Undone. The newer rules are back in use.";
+export const INTRO_OPEN_LEARNED = "Open what Vizzy learned";
+export const INTRO_MOVED = "These rules changed since the card was made. Open what Vizzy learned to see them.";
+export const INTRO_WORDS_REMOVED = "The rules before these were forgotten, so there is nothing to go back to.";
+export const INTRO_FORGOTTEN_REFUSED = "These rules were forgotten, so there is nothing to undo.";
+export const INTRO_RULES_REFUSED = "These rules can't be saved: one has a link, email address, handle or phone number. Take it out and save again.";
+export const INTRO_RULES_SHAPE = "These rules can't be saved: keep to 6 rules of 200 characters at most, and 2 examples.";
 export const INTRO_RULE_HELP = "One rule per line, at most 6. Leave out names, links, email addresses, handles and phone numbers: rules with one can't be saved.";
 
 /** A channel with nothing learned yet: how many changed intros it has, and how many it needs. */
@@ -56,6 +64,13 @@ export function introGoBackDetail(read: LookRead, from: number, to: number): str
   const counts = side ? `${verb} ${side.after.hits} of ${side.after.n} drafts with version ${from}, against ${side.before.hits} of ${side.before.n} before it.` : "";
   const ask = to > 0 ? `Go back to version ${to}?` : "Go back to writing intros without learned rules?";
   return [counts, ask].filter(Boolean).join(" ");
+}
+
+/** Go back's done line: the version that came back, or none. */
+export function introBackToLine(v: number, at: string | null | undefined): string {
+  if (v <= 0) return "Back to writing intros without learned rules.";
+  const day = at ? shortDate(at) : "";
+  return `Back to version ${v}${day ? ` from ${day}` : ""}.`;
 }
 
 /** The Intro panel's line under a draft written with the rules, or held back. */

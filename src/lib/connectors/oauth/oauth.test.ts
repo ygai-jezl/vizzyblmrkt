@@ -815,6 +815,19 @@ describe("keeping it fresh", () => {
     expect((await load(A, "dcn_aaaaaaaaaaaaaaaaaaaa")).health).toMatchObject({ state: "ok" });
   });
 
+  it("treats a record with no refresh token as one that can't be opened, as for Google, and lets go of its lease", async () => {
+    const s = server({ expiresIn: 120 });
+    await signIn(A, adminA, s);
+    const id = "dcn_aaaaaaaaaaaaaaaaaaaa";
+    await changeDataConnection(A, id, (cur) => ({ patch: { secrets: { [ACCESS_SLOT]: cur.secrets[ACCESS_SLOT]! } }, activity: [] }), db);
+    const cur = await load(A, id);
+    expect(cur.secrets[REFRESH_SLOT]).toBeUndefined();
+    const r = await freshMcpAccessToken(A, cur, { secret: null, problem: null }, "usr_admin", deps(s));
+    expect(r).toMatchObject({ ok: false, code: "secret_unopenable" });
+    expect(s.seen.filter((x) => x.form.grant_type === "refresh_token")).toHaveLength(0);
+    expect((await load(A, id)).refresh).toEqual({ leaseId: null, leaseUntil: null });
+  });
+
   it("forces a new token, not the one just refused, when the call's own refresh got the refused one", async () => {
     const s = server({ expiresIn: 120 });
     await signIn(A, adminA, s);

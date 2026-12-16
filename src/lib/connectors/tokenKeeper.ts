@@ -93,12 +93,6 @@ export interface Refresher {
    * new refresh token must land even when the save fails once: it is tried again, then written alone.
    */
   rotates?: true;
-  /**
-   * A sign in may come with no refresh token (an MCP server that gives none): it then ends with its
-   * access token. Without this, a record with no refresh token is one that can't be opened, as for
-   * Google, which always gives one.
-   */
-  endsWithoutRefresh?: true;
 }
 
 /** Sign in with Google's refresh. */
@@ -133,7 +127,6 @@ export function mcpRefresher(
       await revokeAtSource(grant, secret, tokens, deps);
     },
     rotates: true,
-    endsWithoutRefresh: true,
   };
 }
 
@@ -313,18 +306,14 @@ export async function keepFresh(port: KeeperPort, conn: Conn, by: string, deps: 
     await release(port, leaseId);
     return stillValid ? ok(access) : fail(unconfigured);
   }
+  // Every sign in keeps a refresh token (an MCP sign in without one is refused when it is made), so
+  // a record without one that opens is one that can't be opened.
   const refreshToken = opened(port, claim.record, REFRESH_SLOT);
-  // No refresh token kept at all from a server that gave none: the sign in ends with its access token.
-  const r: RefreshResult =
-    refreshToken === null
-      ? !claim.record.secrets[REFRESH_SLOT] && refresher.endsWithoutRefresh
-        ? { ok: false, code: refresher.ended, retryAfterSec: null }
-        : { ok: false, code: "secret_unopenable", retryAfterSec: null }
-      : await refresher.refresh(refreshToken, deps);
-  if (!r.ok && r.code === "secret_unopenable") {
+  if (refreshToken === null) {
     await release(port, leaseId);
     return fail("secret_unopenable");
   }
+  const r = await refresher.refresh(refreshToken, deps);
   if (r.ok) {
     const sealedAccess = sealConnectorSecret(port.binding, port.id, ACCESS_SLOT, r.tokens.accessToken, now);
     const sealedRefresh = r.tokens.refreshToken ? sealConnectorSecret(port.binding, port.id, REFRESH_SLOT, r.tokens.refreshToken, now) : null;
@@ -374,11 +363,6 @@ export async function keepFresh(port: KeeperPort, conn: Conn, by: string, deps: 
   if (ENDED.has(r.code)) {
     const ended = r.code;
     if (r.clientRefused) await refresher.clientRefused?.(deps);
-    // While the token still works, a sign in with no refresh token is used until it runs out.
-    if (refreshToken === null && stillValid) {
-      await release(port, leaseId);
-      return ok(access);
-    }
     const at = now.toISOString();
     const marked = await port.change((cur) => {
       // Read again before marking: a token saved by another caller means the sign in still works.

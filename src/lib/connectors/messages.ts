@@ -26,8 +26,8 @@ export const CONNECTOR_ERRORS = {
   bad_response: "The provider's answer wasn't what YouGrow expected, so nothing was read.",
   query_refused: "The provider refused the question, often because the days are further back than your plan with them keeps.",
   item_not_found: "The provider has nothing under the item asked for, so nothing was read. It may have been deleted, or be a kind the provider gives no numbers for.",
-  // The provider's own roles: the login can read the account, but its role there can't see this one read.
-  role_refused: "Your role in the tool can't see this, so nothing was read. An admin there can give you more access.",
+  // The provider's own roles: the login connected can read the account, but its access there can't see this one read.
+  role_refused: "The login connected here can't see this in the tool, so nothing was read. An admin there can give it more access.",
   plan_refused: "Your plan with the provider has no API, so nothing was read. Check which of its plans includes it, then connect again.",
   tool_missing: "The provider's server no longer offers something this connector reads, so nothing was read. Ask whoever runs your copy of YouGrow to update it.",
   host_not_allowed: "YouGrow stopped a call to an address this connector doesn't list.",
@@ -108,19 +108,22 @@ export function tokenRefusedMessage(name: string, when: "connected" | "connectin
 }
 
 /**
- * A read the provider refused for the role of the login signed in (an MCP tool refusing for the
- * role, toolErrors role): which tool, and who there can change it. The connection stays well.
+ * A read the provider refused for the access of the login connected (an MCP tool refusing for the
+ * role, toolErrors role): which tool, and who there can change it. It names the connected login,
+ * not the reader: a member, or Vizzy reading for one, holds no role in the tool. The connection
+ * stays well.
  */
 export function roleRefusedMessage(name: string): string {
-  return `Your ${name} role can't see this. ${/^[AEIOU]/i.test(name) ? "An" : "A"} ${name} admin can give you more access.`;
+  return `The ${name} login connected here can't see this. ${/^[AEIOU]/i.test(name) ? "An" : "A"} ${name} admin can give it more access.`;
 }
 
 /**
  * A sign in to a vendor's MCP server (ADR-0046) that the vendor ended, or whose token it turned
- * down after a fresh one: the person signs in there again. Never the words for a pasted token.
+ * down after a fresh one: whoever connected it signs in there again, since only they hold that
+ * login. Never the words for a pasted token.
  */
 export function signInAgainMessage(name: string): string {
-  return `${name} needs you to sign in again.`;
+  return `${name} needs whoever connected it to sign in again.`;
 }
 
 /**

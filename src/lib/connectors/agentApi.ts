@@ -112,6 +112,8 @@ export async function agentConnections(ctx: TenantContext, actor: ConnectorActor
               files,
               plan: m?.planNeeded ?? null,
               signedInAccount: m && mcpOAuthOf(m) ? (mcpAccountNoun(m) ?? "account") : null,
+              // As Connected says it: only a connector whose accounts tool lists accounts offers a choice.
+              signedInPicks: !!m && mcpOAuthOf(m) !== null && mcpAccountNoun(m) !== null,
             })
           : null,
       canRead: why === null,

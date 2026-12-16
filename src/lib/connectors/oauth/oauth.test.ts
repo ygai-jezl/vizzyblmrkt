@@ -39,6 +39,9 @@ const { GET: clientDocumentRoute } = await import("@/app/api/connectors/oauth/cl
 const { clientMetadataDocument, resolveClient } = await import("./clients");
 const clientDocument = (connectorId = "acme-signin") => clientDocumentRoute(new Request(`${ORIGIN}/api/connectors/oauth/client/${connectorId}`), { params: Promise.resolve({ connectorId }) });
 const { readyMethods } = await import("../registry");
+const { agentConnections } = await import("../agentApi");
+const { setGrants } = await import("../service");
+const { PLANNING } = await import("../testing/signals");
 const { collectConnection } = await import("../collect/run");
 const { purgeConnections, purgeLines } = await import("../purge");
 
@@ -676,6 +679,12 @@ describe("the words for an account a sign in picks", () => {
     const message = signedInAccountGoneMessage("Solo Sign In", "account", false);
     expect(message).toBe("This sign in can't see the account this connection reads any more. Sign in to Solo Sign In again with the login that can.");
     expect(r).toMatchObject({ ok: true, value: { check: { ok: false, code: "account_refused", message } } });
+    // Vizzy's words match Connected's: no other account to choose, since this tool names its own.
+    vi.stubEnv("CONNECTORS_CHAT_ENABLED", "true");
+    await setGrants(A, adminA, id, { grants: PLANNING }, deps(s));
+    const list = await agentConnections(A, { kind: "agent", agent: "vizzy", forRole: "admin" }, deps(s));
+    const conn = (list.body as { connections: Array<{ id: string; problem: string | null }> }).connections.find((c) => c.id === id)!;
+    expect(conn.problem).toBe(message);
   });
 
   it("say the company has gone in plain words, on Check now and on a sign in again", async () => {

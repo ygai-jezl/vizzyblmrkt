@@ -93,10 +93,10 @@ describe("connection health", () => {
     }
   });
 
-  it("names the tool whose role can't see a read, and leaves the connection's health alone", () => {
-    expect(connectorMessage("role_refused", { name: "Ledgerly", chat: true })).toBe("Your Ledgerly role can't see this. A Ledgerly admin can give you more access.");
-    expect(roleRefusedMessage("Acme Ledger")).toBe("Your Acme Ledger role can't see this. An Acme Ledger admin can give you more access.");
-    expect(roleRefusedMessage("Ledgerly")).toBe("Your Ledgerly role can't see this. A Ledgerly admin can give you more access.");
+  it("names the tool whose connected login can't see a read, and leaves the connection's health alone", () => {
+    expect(connectorMessage("role_refused", { name: "Ledgerly", chat: true })).toBe("The Ledgerly login connected here can't see this. A Ledgerly admin can give it more access.");
+    expect(roleRefusedMessage("Acme Ledger")).toBe("The Acme Ledger login connected here can't see this. An Acme Ledger admin can give it more access.");
+    expect(roleRefusedMessage("Ledgerly")).toBe("The Ledgerly login connected here can't see this. A Ledgerly admin can give it more access.");
     expect(connectorMessage("role_refused")).toBe(CONNECTOR_ERRORS.role_refused);
     expect(healthAfterFailure(ok, "role_refused", NOW)).toBeNull();
     for (const text of [roleRefusedMessage("Ledgerly"), signInAgainMessage("Ledgerly")]) {
@@ -107,8 +107,8 @@ describe("connection health", () => {
 
   it("says an MCP sign in that ended, or whose token was turned down, needs signing in again, never the key words", () => {
     const signedIn = { name: "Ledgerly", chat: true, signedInAccount: "company" };
-    expect(connectorMessage("signin_again", signedIn)).toBe("Ledgerly needs you to sign in again.");
-    expect(connectorMessage("token_refused", signedIn)).toBe("Ledgerly needs you to sign in again.");
+    expect(connectorMessage("signin_again", signedIn)).toBe("Ledgerly needs whoever connected it to sign in again.");
+    expect(connectorMessage("token_refused", signedIn)).toBe("Ledgerly needs whoever connected it to sign in again.");
     // A pasted key keeps its own words, and no tool named keeps the general ones.
     expect(connectorMessage("token_refused", { name: "Ledgerly", chat: true })).toBe(tokenRefusedMessage("Ledgerly", "connected", true));
     expect(connectorMessage("signin_again")).toBe(CONNECTOR_ERRORS.signin_again);

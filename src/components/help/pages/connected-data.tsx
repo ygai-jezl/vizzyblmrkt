@@ -597,7 +597,7 @@ export default function ConnectedDataHelp({
             c.planNeeded ? [[planRefusedMessage(c.name, c.planNeeded), `Move to a ${c.name} plan that includes the API, then connect again, or press Check now on Connected.`]] : [],
           ),
           ...help.connectors.flatMap((c): Array<[string, string]> =>
-            c.roleRefused ? [[roleRefusedMessage(c.name), `Your login in ${c.name} can't see that part. Ask an admin there to give your login more access, then ask again. Nothing was read.`]] : [],
+            c.roleRefused ? [[roleRefusedMessage(c.name), `The ${c.name} login this connection signed in with can't see that part. Ask an admin in ${c.name} to give that login more access, then ask again. Nothing was read.`]] : [],
           ),
           [help.messages.item_not_found, `Check the item is still there in the tool, then ask again.${papermark ? " A Papermark data room's links have no totals to read." : ""}`],
           ...(papermark ? ([[PEOPLE_UNAVAILABLE, "Try again in a minute. Nothing about anyone was shown or kept."]] as Array<[string, string]>) : []),
@@ -621,7 +621,7 @@ export default function ConnectedDataHelp({
           ...(mcpSignIns.length
             ? ([
                 [help.messages.signin_again, "Press Reconnect on Connected and sign in to the tool again."],
-                ...mcpSignIns.map((c): [string, string] => [signInAgainMessage(c.name), `Press Reconnect on Connected and sign in to ${c.name} again with the same login.`]),
+                ...mcpSignIns.map((c): [string, string] => [signInAgainMessage(c.name), `Whoever connected it presses Reconnect on Connected and signs in to ${c.name} again with the same login.`]),
                 [help.signInReasons.provider_denied, "Start again and allow access on the tool's screen."],
                 [help.signInReasons.registration_refused, "Whoever runs your copy registers YouGrow with the tool, then you start again."],
                 [help.signInReasons.discovery_failed, "The tool's sign in didn't answer. Try again later."],

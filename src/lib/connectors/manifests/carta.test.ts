@@ -544,7 +544,7 @@ describe("Carta's streams, read live", () => {
 });
 
 describe("when Carta refuses", () => {
-  it("says the role can't see a read in Carta's words, whichever way Carta writes the code, and leaves the connection well", async () => {
+  it("says the connected login can't see a read in Carta's words, whichever way Carta writes the code, and leaves the connection well", async () => {
     for (const flat of [false, true]) {
       db = new FakeFirestore();
       control = new FakeFirestore();
@@ -552,19 +552,19 @@ describe("when Carta refuses", () => {
       const s = server({ cap_table__list__equity_plans: () => cartaError("role_required", flat) });
       await connected(s);
       const r = await read(s, "option_pool");
-      expect(r, String(flat)).toEqual({ ok: false, status: 409, error: "role_refused", message: "Your Carta role can't see this. A Carta admin can give you more access." });
-      expect(roleRefusedMessage("Carta")).toBe("Your Carta role can't see this. A Carta admin can give you more access.");
+      expect(r, String(flat)).toEqual({ ok: false, status: 409, error: "role_refused", message: "The Carta login connected here can't see this. A Carta admin can give it more access." });
+      expect(roleRefusedMessage("Carta")).toBe("The Carta login connected here can't see this. A Carta admin can give it more access.");
       expect((await load(A, ID)).health).toMatchObject({ state: "ok", failures: 0 });
       // Other reads go on.
       expect(await read(s, "cap_totals")).toMatchObject({ ok: true });
     }
   });
 
-  it("says Carta needs you to sign in again when the sign in ran out and can't be refreshed, on the read and on Connected", async () => {
+  it("says Carta needs whoever connected it to sign in again when the sign in ran out and can't be refreshed, on the read and on Connected", async () => {
     const s = server({}, ACCOUNTS, { refreshRefused: true });
     await connected(s);
     s.dropAccess();
-    expect(await read(s, "cap_totals")).toMatchObject({ ok: false, error: "signin_again", message: "Carta needs you to sign in again." });
+    expect(await read(s, "cap_totals")).toMatchObject({ ok: false, error: "signin_again", message: "Carta needs whoever connected it to sign in again." });
     expect((await load(A, ID)).health).toMatchObject({ state: "broken", lastErrorCode: "signin_again" });
     const listed = await listForActor(A, adminA, deps(s));
     const shown = listed.ok ? (listed.value as unknown as { connections: Array<{ id: string; health: { message: string | null } }> }).connections.find((c) => c.id === ID) : null;
@@ -580,7 +580,7 @@ describe("when Carta refuses", () => {
     await read(s, "cap_totals");
     const list = await agentConnections(A, vizzy, deps(s));
     const conn = (list.body as { connections: Array<{ id: string; problem: string | null }> }).connections.find((c) => c.id === ID)!;
-    expect(conn.problem).toBe("Carta needs you to sign in again.");
+    expect(conn.problem).toBe("Carta needs whoever connected it to sign in again.");
   });
 
   it("treats a scope Carta wants as the login's access, once: no fresh token, no new sign in, and the connection stays well", async () => {

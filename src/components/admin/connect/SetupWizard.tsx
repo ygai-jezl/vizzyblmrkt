@@ -10,6 +10,7 @@ import { Banner, Button, Field, inputClass } from "./ui";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { BASE44_WORDS } from "@/lib/connect/base44Words";
 import { Base44Steps } from "./Base44Steps";
+import type { Base44Ai } from "./Base44AiKey";
 
 const PHASE3 = isNavV2Phase3Enabled();
 
@@ -33,9 +34,12 @@ export function SetupWizard({
   open: boolean;
   kind: "custom" | "sandbox";
   /** Connecting another environment of an existing product (nav v2 phase 3). */
-  preset?: { name: string; environment: "staging" | "production" } | null;
-  /** Set while BASE44_CONNECT_ENABLED is on: the name step asks how the app is built. */
-  base44?: { guideUrl: string | null } | null;
+  preset?: { name: string; environment: "staging" | "production"; builtWith?: "base44" } | null;
+  /**
+   * Set while BASE44_CONNECT_ENABLED is on: the name step asks how the app is built. `ai` while
+   * BASE44_MCP_ENABLED is on too: the Base44 step offers a key for Base44's AI.
+   */
+  base44?: { guideUrl: string | null; ai?: Base44Ai | null } | null;
   onClose: () => void;
   onCreated: () => void;
 }) {
@@ -59,7 +63,7 @@ export function SetupWizard({
       setError(null);
       setCreated(null);
       setStored(false);
-      setBuilt("other");
+      setBuilt(preset?.builtWith === "base44" ? "base44" : "other");
     }
   }, [open, kind, preset]);
 
@@ -208,7 +212,7 @@ export function SetupWizard({
         ) : null}
 
         {step === "base44" && created ? (
-          <Base44Steps connectionId={created.connection.id} guideUrl={base44?.guideUrl ?? null} onNext={() => setStep("listen")} />
+          <Base44Steps connectionId={created.connection.id} productName={created.connection.name} guideUrl={base44?.guideUrl ?? null} ai={base44?.ai ?? null} onNext={() => setStep("listen")} />
         ) : null}
 
         {step === "listen" && created ? (

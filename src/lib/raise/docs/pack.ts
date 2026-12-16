@@ -7,7 +7,7 @@ import { decidedBrandMap } from "@/lib/brandMap/store";
 import { readBrandStrategy, type Strategy } from "@/lib/brandStrategy/store";
 import { isCompetitorsEnabled } from "@/lib/competitors/flags";
 import { listCompetitors } from "@/lib/competitors/store";
-import { listRepoAnalyses, readMap } from "@/lib/connect/repoAnalysis";
+import { latestUsableMap, readMap } from "@/lib/connect/repoAnalysis";
 import { proves, type ProductMap } from "@/lib/connect/productMapSchema";
 import { resolveBrandVoiceText } from "@/lib/content/create/brandContext";
 import { listBusinessFacts } from "@/lib/onboarding/store";
@@ -141,7 +141,8 @@ async function siteDefault(ctx: TenantContext, question: string, db?: FirestoreL
 async function repoDefault(ctx: TenantContext, db?: FirestoreLike): Promise<RepoMap[]> {
   const out: RepoMap[] = [];
   for (const conn of await forTenant(ctx, db).productConnections.find({ limit: 20 })) {
-    const latest = (await listRepoAnalyses(ctx, conn.id, db)).find((a) => a.status === "done" || a.status === "incomplete");
+    // Never a proposal from Base44's AI that no one reviewed (mapIsUsable).
+    const latest = await latestUsableMap(ctx, conn.id, db);
     const map = latest ? readMap(latest) : null;
     if (latest && map) out.push({ name: latest.productName || "your product", connectionId: conn.id, map, at: latest.finishedAt ?? latest.createdAt });
   }

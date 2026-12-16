@@ -627,7 +627,7 @@ What a product says about its users: traits, facts, steps and event names. The l
 
 ### Product map (`repo_map`)
 
-What Vizzy learned from a product's code, read only: its screens, entities and steps, proposed as a catalog.
+What Vizzy learned from a product's code, read only: its screens, entities and steps, proposed as a catalog. For a Base44 app, Base44's AI can propose one too, used only on Learn from repo: what a person keeps goes into the catalog.
 
 - Status: built
 - Home: the brand's region

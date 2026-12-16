@@ -260,6 +260,8 @@ vi.hoisted(() => {
   // Grow your Base44 app (Work task 34): its page, and its links from Connect your product and Put your waitlist on any page.
   process.env.API_V2_ENABLED = "true";
   process.env.BASE44_CONNECT_ENABLED = "true";
+  // YouGrow inside Base44's AI (Work task 34): route 2 on Grow your Base44 app and the guide, the Products tools, the Base44 key.
+  process.env.BASE44_MCP_ENABLED = "true";
   // Consent in one place (piece F): the Consent section and its lines on five pages, and the message it quotes.
   process.env.CONSENT_RECORD_ENABLED = "true";
   // What people agree to (piece F3): its sections on six pages, their links and the messages they quote.
@@ -2463,8 +2465,9 @@ describe("Use Work from Claude Code, Cursor or a script (WORK_KEYS_ENABLED)", ()
 
   it("shows the lines Work keys shows for every app, with a stand in for the address", () => {
     const text = section(md(), "## Connect your app", "## Keep it safe");
-    // Antigravity's lines are on Build your page in Antigravity: Work keys links there (slice 4).
-    for (const app of WORK_KEY_APPS.filter((a) => a !== "antigravity")) {
+    // Antigravity's lines are on Build your page in Antigravity, and Base44's settings on Grow your
+    // Base44 app: Work keys links to each (slice 4, Work task 34).
+    for (const app of WORK_KEY_APPS.filter((a) => a !== "antigravity" && a !== "base44")) {
       const l = connectLines(app, workKeyUrls(""));
       expect(text, app).toContain(`### ${l.label}`);
       expect(text, app).toContain(l.lines.join("\n"));

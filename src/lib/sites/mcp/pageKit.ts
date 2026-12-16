@@ -1,10 +1,13 @@
 import { z } from "zod";
 import { brandLookKey } from "@/lib/looks/looks";
 import { lookLinks } from "@/lib/looks/view";
+import { isBase44McpEnabled } from "@/lib/connect/flags";
 import { platformOrigin } from "@/lib/platform/origin";
-import { isSitesComponentsEnabled, isSitesLooksEnabled, isSitesPageKeysEnabled, isSitesPagesEnabled } from "../flags";
+import { parsePageTagClaims } from "@/lib/types/pageTag";
+import { isSitesComponentsEnabled, isSitesLooksEnabled, isSitesPageKeysEnabled, isSitesPagesEnabled, isSitesTagVerifyEnabled } from "../flags";
 import { pageStatus } from "../launchPages";
 import { connectPageFor } from "../pageAdmin";
+import { pageAddressView } from "../pageAddresses";
 import { pageOrigins } from "../origins";
 import { currentPageKey, makePageKey } from "../pageKeys";
 import { PAGE_STATUS_WORDS, panelWords, YOUR_PAGES_ERRORS } from "../words";
@@ -21,7 +24,8 @@ import { brandPageAddresses } from "../tagVerify";
  * and connecting a page.
  */
 
-export const PAGE_STACKS = ["html", "react", "next", "astro"] as const;
+/** base44 is a Base44 app: React, with its own scripts in index.html (BASE44_MCP_ENABLED). */
+export const PAGE_STACKS = ["html", "react", "next", "astro", "base44"] as const;
 export type PageStack = (typeof PAGE_STACKS)[number];
 
 const IdeaId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/, "an idea's id, from list_ideas");
@@ -82,7 +86,24 @@ export function kitFiles(stack: PageStack, o: { script: string; pageKey: string;
         ...(link ? [{ where: "In the layout's <head>", code: link }] : []),
         { where: "Where the waitlist goes, in a .astro page", code: `<script is:inline src="${o.script}" defer></script>\n<yg-waitlist key="${o.pageKey}"></yg-waitlist>` },
       ];
+    case "base44":
+      return [
+        ...(link ? [{ where: "In index.html's <head>, once", code: link }] : []),
+        { where: "In index.html's <body>, once, next to Base44's own scripts", code: `<script src="${o.script}" defer></script>` },
+        { where: "Where the waitlist goes, in a page or component", code: `<yg-waitlist page-key="${o.pageKey}"></yg-waitlist>` },
+      ];
   }
+}
+
+/**
+ * For a Base44 app: its page addresses and their tags when tags prove addresses, since a base44.app
+ * address can't take DNS records, else the line to use a domain of its own. Read from the brand as
+ * the key gate read it, so no second read; the tag is no secret, it goes on a public page.
+ */
+function base44Addresses(call: SitesCall): Record<string, unknown> {
+  if (!isSitesTagVerifyEnabled()) return { addresses: W.base44Domain };
+  const claims = parsePageTagClaims(call.brand.pageTagClaims).map(pageAddressView);
+  return { pageAddresses: claims.map((v) => ({ origin: v.origin, state: v.state, tag: v.tag })), addresses: W.base44Tag };
 }
 
 // get_page_kit ----------------------------------------------------------------------------------
@@ -91,17 +112,18 @@ const getPageKit = sitesTool({
   name: "get_page_kit",
   title: "Get the waitlist kit for a page",
   description:
-    "The code that puts an idea's waitlist on a page in this project, for plain HTML, React, Next.js or Astro: the script, the waitlist part with the idea's page key, and the brand's look when one is picked. Makes the idea's page key when it has none (an admin's key only).",
+    "The code that puts an idea's waitlist on a page in this project, for plain HTML, React, Next.js, Astro or a Base44 app: the script, the waitlist part with the idea's page key, and the brand's look when one is picked. Makes the idea's page key when it has none (an admin's key only).",
   kind: "write",
   input: z
     .object({
       idea: IdeaId.describe("The idea's id, from list_ideas."),
-      stack: z.enum(PAGE_STACKS).default("html").describe("html, react, next or astro."),
+      stack: z.enum(PAGE_STACKS).default("html").describe("html, react, next, astro or base44."),
     })
     .strict(),
   run: async (call, args) => {
     if (!isSitesComponentsEnabled()) return sitesRefuse(409, "components_off", W.componentsOff);
     if (!isSitesPageKeysEnabled()) return sitesRefuse(409, "page_keys_off", W.pageKeysOff);
+    if (args.stack === "base44" && !isBase44McpEnabled()) return sitesRefuse(409, "base44_off", W.base44Off);
     const c = await ideaOf(call, args.idea);
     if (!c) return sitesRefuse(404, "not_found", SITES_READ_WORDS.ideaMissing);
     const db = dbOf(call);
@@ -127,7 +149,8 @@ const getPageKit = sitesTool({
       ...(made ? { made: W.madeKey } : {}),
       script,
       files: kitFiles(args.stack, { script, pageKey: key.keyId, lookCss: look?.css ?? null }),
-      ...(args.stack === "react" || args.stack === "next" ? { reactKey: W.reactKey } : {}),
+      ...(args.stack === "react" || args.stack === "next" || args.stack === "base44" ? { reactKey: W.reactKey } : {}),
+      ...(args.stack === "base44" ? { base44: W.base44Kit, ...base44Addresses(call) } : {}),
       parts: KIT_PARTS,
       look: look ? { css: look.css, tokens: look.tokens } : null,
       sites,

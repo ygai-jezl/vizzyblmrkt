@@ -59,6 +59,8 @@ describe("per-source rules", () => {
     expect(repoResultsItem(conn, analysis({ status: "running" }))).toBeNull();
     expect(repoResultsItem(conn, analysis({ map: null }))).toBeNull();
     expect(repoResultsItem(conn, undefined)).toBeNull();
+    // A proposal from Base44's AI says so, never that it came from code.
+    expect(repoResultsItem(conn, analysis({ source: "base44", repos: [] }))?.detail).toBe("Proposed by Base44's AI, with no code behind it");
   });
 
   it("Vizzy drafts: agent-authored and never published", () => {

@@ -446,7 +446,7 @@ export function repoResultsItem(
     id: REVIEW_IDS.repo(latest.id),
     kind: "repo_results",
     title: `${connection.name}: ${found} item${found === 1 ? "" : "s"} to review`,
-    detail: repos ? `Learned from ${repos}` : "Learned from your repo",
+    detail: latest.source === "base44" ? "Proposed by Base44's AI, with no code behind it" : repos ? `Learned from ${repos}` : "Learned from your repo",
     href: `/admin/products/${connection.id}?tab=learn`,
     action: "Review",
   };

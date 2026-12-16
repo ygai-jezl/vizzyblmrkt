@@ -43,9 +43,11 @@ describe("what a key opens", () => {
     expect(WorkKeySchema.safeParse({ ...KEY, permissions: ["drive"] }).success).toBe(false);
   });
 
-  it("names the Antigravity app and both ticks", () => {
+  it("names the Antigravity and Base44 apps and every tick", () => {
     expect(WorkKeySchema.parse({ ...KEY, app: "antigravity" }).app).toBe("antigravity");
     expect(WORK_KEY_APP_LABEL.antigravity).toBe("Antigravity");
-    expect(WORK_KEY_PERMISSION_LABEL).toEqual({ work: "Work", sites: "Sites" });
+    expect(WorkKeySchema.parse({ ...KEY, app: "base44", permissions: ["sites", "products"] }).permissions).toEqual(["sites", "products"]);
+    expect(WORK_KEY_APP_LABEL.base44).toBe("Base44");
+    expect(WORK_KEY_PERMISSION_LABEL).toEqual({ work: "Work", sites: "Sites", products: "Products" });
   });
 });

@@ -446,6 +446,24 @@ describe("TenantCollection.updateWhere (a paged update by query)", () => {
   });
 });
 
+describe("TenantCollection.deleteUnless (a delete that reads first, in one transaction)", () => {
+  it("deletes only what keep() lets go, and never a missing or another tenant's document", async () => {
+    const db = new FakeFirestore();
+    const a = forTenant(ctxA, db).signups;
+    await a.create("s_go", signup() as never);
+    await a.create("s_keep", signup({ verified: false }) as never);
+    db.seed("signups", "s_other", { ...signup(), tenantId: "ten_B" });
+    const keep = (s: { verified?: boolean }) => s.verified === false;
+    expect(await a.deleteUnless("s_go", keep)).toBe(true);
+    expect(await a.deleteUnless("s_keep", keep)).toBe(false);
+    expect(await a.deleteUnless("s_missing", keep)).toBe(false);
+    expect(await a.deleteUnless("s_other", () => false)).toBe(false);
+    expect(await a.getById("s_go")).toBeNull();
+    expect(await a.getById("s_keep")).not.toBeNull();
+    expect(db.raw("signups", "s_other")).toBeTruthy();
+  });
+});
+
 describe("the fake's update() of a missing document", () => {
   it("fails with NOT_FOUND, as Firestore does, and creates nothing", async () => {
     const db = new FakeFirestore();

@@ -10,6 +10,7 @@ import { ContextTester } from "./ContextTester";
 import { CatalogEditor } from "./CatalogEditor";
 import { LearnFromRepo } from "./LearnFromRepo";
 import { IntegrationGuide } from "./IntegrationGuide";
+import type { Base44Ai } from "./Base44AiKey";
 import { SandboxPanel } from "./SandboxPanel";
 import { ConnectionSettings } from "./ConnectionSettings";
 import { SetupPanel } from "./SetupPanel";
@@ -23,7 +24,7 @@ type Tab = "setup" | "sandbox" | "events" | "users" | "test" | "learn" | "catalo
 const PHASE3 = isNavV2Phase3Enabled();
 
 /** One connected product: debugger, users, context test, catalog, settings. */
-export function ConnectionDetail({ connectionId, canEdit }: { connectionId: string; canEdit: boolean }) {
+export function ConnectionDetail({ connectionId, canEdit, base44Ai = null }: { connectionId: string; canEdit: boolean; base44Ai?: Base44Ai | null }) {
   const [connection, setConnection] = useState<PublicConnection | null>(null);
   const [diagnostics, setDiagnostics] = useState<ConnectionDiagnostics | null>(null);
   /** API v2 entities are on (CONNECT_ENTITIES_ENABLED): the catalog can name them. */
@@ -160,7 +161,7 @@ export function ConnectionDetail({ connectionId, canEdit }: { connectionId: stri
           onSaved={() => void load()}
         />
       ) : null}
-      {tab === "guide" ? <IntegrationGuide connection={connection} /> : null}
+      {tab === "guide" ? <IntegrationGuide connection={connection} base44Ai={base44Ai} /> : null}
       {tab === "settings" ? <ConnectionSettings connection={connection} canEdit={canEdit} stageClocks={stageClocks} onSaved={() => void load()} /> : null}
     </div>
   );

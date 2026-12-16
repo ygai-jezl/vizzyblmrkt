@@ -6,7 +6,7 @@ import { Button, inputClass } from "@/components/admin/connect/ui";
 import { useSignInAgain } from "@/components/admin/LogoutButton";
 import type { KeysScreen } from "@/lib/work/keys/screen";
 import { KEYS_PAGE_COPY, MAKE_KEY_AFTER_SIGN_IN, signInFresh } from "@/lib/work/keys/screenWords";
-import { isSessionApp, WORK_KEY_ACCESS, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, WORK_KEY_APPS, WORK_KEY_LIMITS, WORK_KEY_PERMISSIONS, type WorkKeyAccess, type WorkKeyApp, type WorkKeyPermission } from "@/lib/work/keys/types";
+import { defaultPermissions, isSessionApp, permissionsAllowed, WORK_KEY_ACCESS, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, WORK_KEY_APPS, WORK_KEY_LIMITS, type WorkKeyAccess, type WorkKeyApp, type WorkKeyPermission } from "@/lib/work/keys/types";
 import { WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
 import { SESSION_COPY } from "@/lib/work/sessions/view";
 import { TRANSCRIPT_COPY, transcriptTurnOnForWords } from "@/lib/work/sessions/transcriptWords";
@@ -29,6 +29,8 @@ import { KeyShownOnce } from "./KeyShownOnce";
 type Facts = Pick<KeysScreen["page"], "sees" | "waits" | "writeBack" | "readOnly" | "expiryDays" | "defaultExpiryDays"> & {
   /** YouGrow's tools for your editor are on: the Sites tick and the Antigravity app show. */
   sites?: boolean;
+  /** YouGrow inside Base44's AI is on: the Base44 app shows, with its Products tick. */
+  base44?: boolean;
   /** The organisation's transcripts row: a key may keep them only while it keeps them, in a region with a bucket. */
   transcripts?: (Pick<TranscriptsRow, "keysMayKeep" | "keyHint"> & Partial<Pick<TranscriptsRow, "name" | "keyOff" | "turnOnHere">>) | null;
 };
@@ -47,19 +49,24 @@ export interface MakeKeyForm {
 }
 
 /**
- * What a key opens while the Sites tools are on: what the person ticked, else Sites alone for an
- * Antigravity key (building a page needs no more; Work is a tick away) and Work alone for the rest. Null while they're off, when keys open Work as before.
+ * What a key opens while the Sites tools are on: what the person ticked of what its app may open,
+ * else its app's default: Sites alone for an Antigravity key (building a page needs no more; Work is
+ * a tick away), Sites and Products for a Base44 key, and Work alone for the rest. Null while they're
+ * off, when keys open Work as before.
  */
 export function permissionsFor(form: Pick<MakeKeyForm, "app" | "permissions">, sites: boolean | undefined): WorkKeyPermission[] | null {
   if (!sites) return null;
-  if (form.permissions) return WORK_KEY_PERMISSIONS.filter((p) => form.permissions!.includes(p));
-  return form.app === "antigravity" ? ["sites"] : ["work"];
+  if (form.permissions) return permissionsAllowed(form.app).filter((p) => form.permissions!.includes(p));
+  return defaultPermissions(form.app);
 }
 
-/** The apps a key can be made for: Antigravity only while the Sites tools are on. */
-export function appsFor(sites: boolean | undefined): WorkKeyApp[] {
-  return WORK_KEY_APPS.filter((a) => a !== "antigravity" || sites === true);
+/** The apps a key can be made for: Antigravity only while the Sites tools are on, Base44 only while its tools are. */
+export function appsFor(sites: boolean | undefined, base44?: boolean): WorkKeyApp[] {
+  return WORK_KEY_APPS.filter((a) => (a !== "antigravity" || sites === true) && (a !== "base44" || (sites === true && base44 === true)));
 }
+
+/** What each tick says. */
+const OPENS_LABEL: Record<WorkKeyPermission, string> = { work: KEYS_PAGE_COPY.opensWork, sites: KEYS_PAGE_COPY.opensSites, products: KEYS_PAGE_COPY.opensProducts };
 
 /** A key keeps transcripts only when it records sessions, is Claude Code's, and the organisation keeps them (decision S15). */
 export function transcriptsFor(form: Pick<MakeKeyForm, "app" | "access" | "sessions" | "transcripts" | "permissions">, facts: Pick<Facts, "writeBack" | "transcripts">): boolean | null {
@@ -71,7 +78,7 @@ export function transcriptsFor(form: Pick<MakeKeyForm, "app" | "access" | "sessi
  * (decision S15). An Antigravity key opens Sites alone until Work is ticked.
  */
 export function recordsFor(form: Pick<MakeKeyForm, "app" | "access" | "sessions" | "permissions">, writeBack: boolean): boolean | null {
-  const opens = form.permissions ?? (form.app === "antigravity" ? ["sites"] : ["work"]);
+  const opens = form.permissions ?? defaultPermissions(form.app);
   if (!opens.includes("work")) return null;
   return isSessionApp(form.app) && accessFor(form, writeBack).access === "read_write" ? form.sessions !== false : null;
 }
@@ -136,7 +143,7 @@ export function MakeKeyFields({
           className={inputClass}
         />
       </label>
-      <Choice legend={KEYS_PAGE_COPY.app} value={form.app} options={appsFor(facts.sites).map((a) => ({ id: a, label: a === "script" ? KEYS_PAGE_COPY.scriptApp : WORK_KEY_APP_LABEL[a] }))} onChange={(app) => onChange({ ...form, app })} />
+      <Choice legend={KEYS_PAGE_COPY.app} value={form.app} options={appsFor(facts.sites, facts.base44).map((a) => ({ id: a, label: a === "script" ? KEYS_PAGE_COPY.scriptApp : WORK_KEY_APP_LABEL[a] }))} onChange={(app) => onChange({ ...form, app, permissions: undefined })} />
       <Choice
         legend={KEYS_PAGE_COPY.access}
         value={access}
@@ -147,7 +154,7 @@ export function MakeKeyFields({
       {opens !== null ? (
         <fieldset className="space-y-1.5">
           <legend className="text-xs font-medium text-neutral-600 dark:text-neutral-400">{KEYS_PAGE_COPY.opens}</legend>
-          {WORK_KEY_PERMISSIONS.map((p) => (
+          {permissionsAllowed(form.app).map((p) => (
             <label key={p} className="flex items-start gap-2 text-sm">
               <input
                 type="checkbox"
@@ -155,7 +162,7 @@ export function MakeKeyFields({
                 checked={opens.includes(p)}
                 onChange={(e) => onChange({ ...form, permissions: e.target.checked ? [...opens, p] : opens.filter((x) => x !== p) })}
               />
-              <span>{p === "work" ? KEYS_PAGE_COPY.opensWork : KEYS_PAGE_COPY.opensSites}</span>
+              <span>{OPENS_LABEL[p]}</span>
             </label>
           ))}
           {opens.length === 0 ? <p className="text-xs text-red-700 dark:text-red-400">{KEYS_PAGE_COPY.opensNone}</p> : null}

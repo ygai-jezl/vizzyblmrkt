@@ -3,6 +3,7 @@ import { C, Code, H1, H2, H3, Lead, P, Pairs, UL } from "@/components/developers
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isSitesMcpEnabled } from "@/lib/sites/flags";
+import { isBase44McpEnabled } from "@/lib/connect/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { PLAN_PAGE_COPY } from "@/lib/work/planView";
 import { PLAN_CARD_MAX, WORK_REVIEW_COPY } from "@/lib/work/reviewCards";
@@ -65,6 +66,9 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
   const script = lines("script");
   const day = WORK_KEY_LIMITS.day;
   const expiry = WORK_KEY_EXPIRY_DAYS.map(String);
+  // Keys for Base44's AI (BASE44_MCP_ENABLED, Work task 34): read on the server only, like the page addresses.
+  const base44Keys = sitesKeys && isBase44McpEnabled();
+  const base44 = lines("base44");
   return (
     <article>
       <H1>Use Work from Claude Code, Cursor or a script</H1>
@@ -124,6 +128,14 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
             {WORK_KEY_PERMISSION_LABEL.sites} only, since building a page needs no more: tick {WORK_KEY_PERMISSION_LABEL.work} too if you
             also plan your work in {WORK_KEY_APP_LABEL.antigravity}. The other apps start with {WORK_KEY_PERMISSION_LABEL.work} only. Keys
             made before this open {WORK_KEY_PERMISSION_LABEL.work} only.
+          </li>
+        ) : null}
+        {base44Keys ? (
+          <li>
+            For an app built with Base44, pick {WORK_KEY_APP_LABEL.base44}. Its key opens {WORK_KEY_PERMISSION_LABEL.sites} and{" "}
+            <strong>{WORK_KEY_PERMISSION_LABEL.products}</strong> ({KEYS_PAGE_COPY.opensProducts.replace(/^Products: /, "")}), and never{" "}
+            {WORK_KEY_PERMISSION_LABEL.work}. It&apos;s easiest to make in the Base44 step of Connect a product (
+            <Open href="/help/grow-your-base44-app#base44-ai">Grow your Base44 app</Open>).
           </li>
         ) : null}
         <li>
@@ -197,6 +209,14 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
             computer&apos;s. What they do and what the editor can do are in{" "}
             <Open href="/help/build-in-antigravity#setup">Build your page in Antigravity</Open>.
           </P>
+        </>
+      ) : null}
+      {base44Keys ? (
+        <>
+          <H3>{base44.label}</H3>
+          <P>{base44.intro}</P>
+          <Code title="In Base44">{base44.lines.join("\n")}</Code>
+          <P>{base44.note}</P>
         </>
       ) : null}
       <P>
@@ -722,6 +742,7 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
                 [KEY_CALL_MESSAGES.no_sites, `Make a key with ${WORK_KEY_PERMISSION_LABEL.sites} ticked on Work keys, and connect it in place of this one.`],
               ] as Array<[string, string]>)
             : []),
+          ...(base44Keys ? ([[WORK_KEY_MESSAGES.opens_not_for_app, "Tick only what the app you chose may open, as its list shows, then make the key."]] as Array<[string, string]>) : []),
           [KEY_CALL_MESSAGES.read_only, "Make a key with Read and write back on Work keys, and revoke the old one."],
           [KEY_CALL_MESSAGES.plan_read_only, "Reading still works. To let an agent write back, move the organisation to Pro."],
           [KEY_CALL_MESSAGES.suggestions_waiting, "Add or dismiss the suggestions waiting under From your coding agents in Review."],

@@ -6,6 +6,8 @@ import type { GuideField, GuideStatus, IntegrationGuide as Guide } from "@/lib/c
 import { api, errorText, type PublicConnection } from "./api";
 import { Badge, Banner, Section } from "./ui";
 import { CopyAgentPrompt } from "./CopyAgentPrompt";
+import { Base44AiKey, type Base44Ai } from "./Base44AiKey";
+import { BASE44_WORDS } from "@/lib/connect/base44Words";
 import { IntegrationTasks } from "./IntegrationTasks";
 import { CodeText } from "./CodeText";
 
@@ -54,7 +56,7 @@ function FieldList({ fields }: { fields: GuideField[] }) {
   );
 }
 
-export function IntegrationGuide({ connection }: { connection: PublicConnection }) {
+export function IntegrationGuide({ connection, base44Ai = null }: { connection: PublicConnection; base44Ai?: Base44Ai | null }) {
   const [guide, setGuide] = useState<Guide | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -101,6 +103,11 @@ export function IntegrationGuide({ connection }: { connection: PublicConnection 
       </Section>
 
       {guide.base44Prompt ? <CopyAgentPrompt connectionId={connection.id} prompt={guide.base44Prompt} which="base44" /> : null}
+      {guide.base44Prompt && base44Ai ? (
+        <Section title={BASE44_WORDS.ai.title}>
+          <Base44AiKey ai={base44Ai} productName={connection.name} afterSignIn={`/admin/products/${encodeURIComponent(connection.id)}?tab=guide`} />
+        </Section>
+      ) : null}
       <CopyAgentPrompt connectionId={connection.id} prompt={guide.agentPrompt} />
 
       <Section

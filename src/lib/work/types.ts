@@ -93,7 +93,7 @@ export const WORK_KEY_ID = /^wk_[a-z2-7]{20}$/;
 /** `ws_` and 20 base32 characters: one coding session, worked out from its key and Claude Code's own id (src/lib/work/sessions/ids.ts). */
 export const WORK_SESSION_ID = /^ws_[a-z2-7]{20}$/;
 /** The apps a Work key is made for. A script is always read only. */
-export const WORK_KEY_APPS = ["claude_code", "cursor", "mcp_other", "script", "antigravity"] as const;
+export const WORK_KEY_APPS = ["claude_code", "cursor", "mcp_other", "script", "antigravity", "base44"] as const;
 export type WorkKeyApp = (typeof WORK_KEY_APPS)[number];
 /**
  * The apps whose chats Work records as coding sessions: Claude Code, and from website builder

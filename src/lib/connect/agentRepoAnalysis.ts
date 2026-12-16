@@ -43,10 +43,18 @@ export function summariseAnalysis(a: RepoAnalysis, connectionId: string) {
   };
 }
 
+/**
+ * The newest run learned from code. A proposal from Base44's AI is never shown to Vizzy (its text came
+ * from a Base44 workspace, not from code, and no one has reviewed it): only that one waits for review.
+ */
 export async function agentGetRepoAnalysis(ctx: TenantContext, connectionId: string, db?: FirestoreLike): Promise<Result> {
-  const [latest] = await listRepoAnalyses(ctx, connectionId, db);
-  if (!latest) return { status: 200, body: { analysis: null, reviewUrl: `/admin/products/${connectionId}` } };
-  return { status: 200, body: { analysis: summariseAnalysis(latest, connectionId) } };
+  const runs = await listRepoAnalyses(ctx, connectionId, db);
+  const latest = runs.find((a) => a.source !== "base44");
+  // Only one the Learn from repo tab shows: newer than the newest run learned from code.
+  const proposal = runs.find((a) => a.source === "base44" && a.status === "done" && !a.acceptedAt && (!latest || a.createdAt > latest.createdAt));
+  const proposalWaiting = proposal ? { createdAt: proposal.createdAt, reviewUrl: `/admin/products/${connectionId}?tab=learn` } : null;
+  if (!latest) return { status: 200, body: { analysis: null, reviewUrl: `/admin/products/${connectionId}`, proposalWaiting } };
+  return { status: 200, body: { analysis: summariseAnalysis(latest, connectionId), proposalWaiting } };
 }
 
 export async function agentStartRepoAnalysis(ctx: TenantContext, connectionId: string, input: unknown, db?: FirestoreLike): Promise<Result> {

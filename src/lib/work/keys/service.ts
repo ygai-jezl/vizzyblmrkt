@@ -13,6 +13,7 @@ import {
 } from "@/lib/tenant";
 import { sessionSignedInAt } from "@/lib/auth/session";
 import { isSitesMcpEnabled } from "@/lib/sites/flags";
+import { isBase44McpEnabled } from "@/lib/connect/flags";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { FORMER_TEAM_MEMBER } from "@/lib/team/former";
 import { teamMembersNow } from "@/lib/team/names";
@@ -23,10 +24,12 @@ import { forgetWorkKey } from "./auth";
 import { newWorkKey, workKeyHash, workKeyHint, type NewWorkKey } from "./token";
 import {
   DEFAULT_WORK_KEY_EXPIRY,
+  defaultPermissions,
   isExpiringWorkKey,
   isLiveWorkKey,
   isSessionApp,
   keyPermissions,
+  permissionsAllowed,
   recordsSessions,
   WORK_KEY_ACCESS,
   WORK_KEY_ACCESS_LABEL,
@@ -185,6 +188,8 @@ export interface WorkKeysPage {
   defaultExpiryDays: number;
   /** Keys may open Sites and be made for Antigravity (SITES_MCP_ENABLED). */
   sites: boolean;
+  /** Keys may be made for Base44, and open Products (BASE44_MCP_ENABLED). */
+  base44: boolean;
 }
 
 // --- Live data ---------------------------------------------------------------------------------
@@ -331,6 +336,7 @@ export async function listWorkKeys(scope: WorkScope, deps: WorkKeyDeps = {}): Pr
     expiryDays: WORK_KEY_EXPIRY_DAYS,
     defaultExpiryDays: DEFAULT_WORK_KEY_EXPIRY,
     sites: isSitesMcpEnabled(),
+    base44: isBase44McpEnabled(),
   });
 }
 
@@ -344,13 +350,26 @@ function freshSignIn(signed: { userId: string; at: Date } | null, scope: WorkSco
 }
 
 /**
- * What a new key opens: what was ticked, else Sites alone for Antigravity and Work for the rest.
- * Null when it asks for Sites, or is for Antigravity, while SITES_MCP_ENABLED is off.
+ * What a new key opens: what was ticked, of what its app may open (permissionsAllowed), else its
+ * app's default: Sites alone for Antigravity, Sites and Products for Base44, Work for the rest. A
+ * Base44 key always opens Sites, the only server its tools are on. Refused when it ticks nothing its
+ * app may open ("opens_not_for_app"), when it asks for Sites, or is for Antigravity, while
+ * SITES_MCP_ENABLED is off ("sites_off"), or is for Base44 or asks for Products while
+ * BASE44_MCP_ENABLED is off ("base44_off").
  */
-export function permissionsToMake(input: Pick<MakeWorkKeyBody, "app" | "permissions">, sitesOn: boolean): WorkKeyPermission[] | null {
-  const asked: WorkKeyPermission[] = input.permissions?.length ? WORK_KEY_PERMISSIONS.filter((p) => input.permissions!.includes(p)) : input.app === "antigravity" ? ["sites"] : ["work"];
-  if (!sitesOn && (input.app === "antigravity" || asked.includes("sites"))) return null;
-  return asked;
+export function permissionsToMake(
+  input: Pick<MakeWorkKeyBody, "app" | "permissions">,
+  sitesOn: boolean,
+  base44On = false,
+): { ok: true; permissions: WorkKeyPermission[] } | { ok: false; why: "sites_off" | "base44_off" | "opens_not_for_app" } {
+  const allowed = permissionsAllowed(input.app);
+  let asked: WorkKeyPermission[] = input.permissions?.length ? WORK_KEY_PERMISSIONS.filter((p) => allowed.includes(p) && input.permissions!.includes(p)) : defaultPermissions(input.app);
+  // Ticks none of what its app may open, such as Products on a Cursor key: said plainly, never a key that opens nothing.
+  if (!asked.length) return { ok: false, why: "opens_not_for_app" };
+  if (input.app === "base44" && !asked.includes("sites")) asked = ["sites", ...asked];
+  if (!sitesOn && (input.app === "antigravity" || input.app === "base44" || asked.includes("sites"))) return { ok: false, why: "sites_off" };
+  if (!base44On && (input.app === "base44" || asked.includes("products"))) return { ok: false, why: "base44_off" };
+  return { ok: true, permissions: asked };
 }
 
 /**
@@ -362,8 +381,9 @@ export function permissionsToMake(input: Pick<MakeWorkKeyBody, "app" | "permissi
 export async function makeWorkKey(scope: WorkScope, input: MakeWorkKeyBody, deps: WorkKeyDeps = {}): Promise<WorkKeyResult<{ key: string; record: WorkKeyView }>> {
   const now = nowOf(deps);
   const sitesOn = isSitesMcpEnabled();
-  const permissions = permissionsToMake(input, sitesOn);
-  if (!permissions) return refuse("sites_off");
+  const opens = permissionsToMake(input, sitesOn, isBase44McpEnabled());
+  if (!opens.ok) return refuse(opens.why);
+  const permissions = opens.permissions;
   const signed = await (deps.signedInAt ?? sessionSignedInAt)();
   if (!freshSignIn(signed, scope, now)) return refuse("sign_in_again");
   const opensWork = permissions.includes("work");

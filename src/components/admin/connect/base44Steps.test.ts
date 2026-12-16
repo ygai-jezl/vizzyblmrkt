@@ -1,14 +1,20 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { BASE44_SECRET } from "@/lib/connect/base44Code";
 import { BASE44_WORDS } from "@/lib/connect/base44Words";
+import { Base44AiKey, base44KeyName, base44KeyRequest, CopyLine } from "./Base44AiKey";
 import { Base44Steps } from "./Base44Steps";
 import { CopyAgentPrompt } from "./CopyAgentPrompt";
 
 // Connect your Base44 app (BASE44_CONNECT_ENABLED): the three rows, the copy box for Base44's AI
-// and the guide link, in words that keep to the house style.
+// and the guide link, in words that keep to the house style. With BASE44_MCP_ENABLED, route 2: a
+// key for Base44's AI (Work task 34).
+
+vi.mock("@/components/admin/LogoutButton", () => ({ useSignInAgain: () => async () => {} }));
+
+const URLS = { mcp: "https://app.example.test/api/mcp/work", rest: "https://app.example.test/api/v2/work", plugin: "https://app.example.test/plugin" };
 
 /** Every string in the words, a function's with a sample place. */
 const words = (v: unknown = BASE44_WORDS): string[] =>
@@ -17,7 +23,7 @@ const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, 
 
 describe("Connect your Base44 app", () => {
   it("shows the three rows in order, then the copy box for Base44's AI", () => {
-    const html = text(renderToStaticMarkup(createElement(Base44Steps, { connectionId: "con_1", guideUrl: "/developers/base44", onNext: () => {} })));
+    const html = text(renderToStaticMarkup(createElement(Base44Steps, { connectionId: "con_1", productName: "Notes app", guideUrl: "/developers/base44", onNext: () => {} })));
     const at = BASE44_WORDS.rows.map((r) => html.indexOf(r.title));
     expect(at.every((i) => i >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
@@ -27,8 +33,44 @@ describe("Connect your Base44 app", () => {
   });
 
   it("links the guide only when this YouGrow publishes docs", () => {
-    const html = renderToStaticMarkup(createElement(Base44Steps, { connectionId: "con_1", guideUrl: null, onNext: () => {} }));
+    const html = renderToStaticMarkup(createElement(Base44Steps, { connectionId: "con_1", productName: "Notes app", guideUrl: null, onNext: () => {} }));
     expect(html).not.toContain(BASE44_WORDS.guideLink);
+  });
+
+  it("offers route 2 as a second tab only with BASE44_MCP_ENABLED's addresses, opening on the prompt", () => {
+    const off = text(renderToStaticMarkup(createElement(Base44Steps, { connectionId: "con_1", productName: "Notes app", guideUrl: null, onNext: () => {} })));
+    expect(off).not.toContain(BASE44_WORDS.ai.tabAi);
+    const html = renderToStaticMarkup(createElement(Base44Steps, { connectionId: "con_1", productName: "Notes app", guideUrl: null, ai: { urls: URLS }, onNext: () => {} }));
+    const on = text(html);
+    expect(on).toContain(BASE44_WORDS.ai.tabPrompt);
+    expect(on).toContain(BASE44_WORDS.ai.tabAi);
+    expect(on).toContain(BASE44_WORDS.copyTitle);
+    // Route 2 stays mounted but hidden, so a key shown once survives a look at the prompt tab.
+    const hiddenAt = html.indexOf('<div hidden="">');
+    expect(hiddenAt).toBeGreaterThan(-1);
+    expect(text(html.slice(0, hiddenAt))).toContain(BASE44_WORDS.copyTitle);
+    expect(text(html.slice(0, hiddenAt))).not.toContain(BASE44_WORDS.ai.keyTitle);
+    expect(text(html.slice(hiddenAt))).toContain(BASE44_WORDS.ai.keyTitle);
+  });
+
+  it("masks the key it shows until the person asks to see it, and shows other lines whole", () => {
+    const KEY = "ygw_live_abcdefghijklmnopqrstuvwxyz0123456789";
+    const masked = renderToStaticMarkup(createElement(CopyLine, { text: KEY, label: "key", secret: true }));
+    expect(masked).not.toContain(KEY);
+    expect(masked).toContain("ygw_…6789");
+    expect(masked).toContain('aria-label="Show the key"');
+    const plain = renderToStaticMarkup(createElement(CopyLine, { text: "Ask YouGrow", label: "ask" }));
+    expect(plain).toContain("Ask YouGrow");
+    expect(plain).not.toContain("Show the key");
+  });
+
+  it("route 2 makes a Base44 key for Sites and Products only, and waits for it before the settings", () => {
+    expect(base44KeyRequest("Notes app")).toEqual({ name: "Base44 workspace, from Notes app", app: "base44", access: "read_write", expiresInDays: 90, sessions: false, transcripts: false, permissions: ["sites", "products"] });
+    expect(base44KeyName("x".repeat(80))).toHaveLength(60);
+    const html = text(renderToStaticMarkup(createElement(Base44AiKey, { ai: { urls: URLS }, productName: "Notes app", afterSignIn: "/admin/products/con_1?tab=guide" })));
+    for (const w of [BASE44_WORDS.ai.intro, BASE44_WORDS.ai.keyTitle, BASE44_WORDS.ai.makeKey, BASE44_WORDS.ai.addTitle, BASE44_WORDS.ai.addWait, BASE44_WORDS.ai.askTitle, BASE44_WORDS.ai.prompt]) expect(html, w).toContain(w);
+    expect(html).not.toContain("/api/mcp/sites");
+    expect(BASE44_WORDS.ai.askText).toContain(`${BASE44_SECRET} with a Set secrets request`);
   });
 
   it("keeps the coding agent's copy box as it was", () => {

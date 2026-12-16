@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { C, Code, H1, H2, Lead, Note, OL, P, UL } from "@/components/developers/Doc";
 import { docsOrigin } from "@/lib/developers/flags";
-import { isBase44ConnectEnabled } from "@/lib/connect/flags";
+import { isBase44ConnectEnabled, isBase44McpEnabled } from "@/lib/connect/flags";
 import {
   BASE44_BACKFILL_FUNCTION,
   BASE44_FUNCTION,
@@ -14,6 +14,10 @@ import {
 } from "@/lib/connect/base44Code";
 import { V2_LIMITS, V2_PATHS } from "@/lib/connect/v2/contract";
 import { isSitesPanelEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
+import { kitFiles } from "@/lib/sites/mcp/pageKit";
+import { PRODUCTS_WORDS } from "@/lib/sites/mcp/words";
+import { connectLines } from "@/lib/work/keys/screenWords";
+import { connectUrlsFor } from "@/lib/work/keys/screen";
 import { PAGE_ADDRESS_WORDS } from "@/lib/sites/words";
 import { TAG_NAME } from "@/lib/types/pageTag";
 
@@ -29,8 +33,10 @@ export default function Base44Docs() {
   const waitlist = isSitesPanelEnabled();
   // Page addresses proven by a tag (SITES_TAG_VERIFY_ENABLED).
   const tagAddresses = waitlist && isSitesTagVerifyEnabled();
-  const snippet = `<script src="${origin}/sites.js" defer></script>
-<yg-waitlist key="ygp_..."></yg-waitlist>`;
+  // The same files get_page_kit gives for a Base44 app: React keeps key for itself, so the part takes page-key.
+  const kit = kitFiles("base44", { script: `${origin}/sites.js`, pageKey: "ygp_...", lookCss: null });
+  // Route 2 (BASE44_MCP_ENABLED): Base44's AI calls YouGrow itself, with the settings Work keys shows.
+  const ai = isBase44McpEnabled() ? connectLines("base44", connectUrlsFor(origin, true)) : null;
   return (
     <article>
       <H1>Apps built with Base44</H1>
@@ -135,11 +141,15 @@ export default function Base44Docs() {
           <H2 id="waitlist">A waitlist on your pages</H2>
           <P>
             For people who haven&apos;t signed up yet, a launch&apos;s waitlist goes on any page of the app. Ask Base44&apos;s AI to
-            put the script and the element in the page&apos;s body, next to Base44&apos;s own scripts (
-            <C>{"<Base44Scripts />"}</C>). The page key (<C>ygp_…</C>) is on the launch&apos;s <strong>Page &amp; widget</strong>{" "}
-            tab, and it&apos;s public.
+            put the script once in <C>index.html</C>, next to Base44&apos;s own scripts, and the waitlist part in a page or component.
+            A Base44 app is React, which keeps <C>key</C> for itself, so the part takes the page key as <C>page-key</C>. The page key
+            (<C>ygp_…</C>) is on the launch&apos;s <strong>Page &amp; widget</strong> tab, and it&apos;s public.
           </P>
-          <Code title="HTML">{snippet}</Code>
+          {kit.map((f) => (
+            <Code key={f.where} title={f.where}>
+              {f.code}
+            </Code>
+          ))}
           {tagAddresses ? (
             <P>
               A page takes sign ups only on an address the brand has proven. You can&apos;t add DNS records to a <C>base44.app</C>{" "}
@@ -156,6 +166,38 @@ export default function Base44Docs() {
               <Link href="/developers/page-components">Page components</Link>.
             </P>
           )}
+        </>
+      ) : null}
+
+      {ai ? (
+        <>
+          <H2 id="base44-ai">Or let Base44&apos;s AI call YouGrow</H2>
+          <P>
+            In place of the prompt, Base44&apos;s AI can call YouGrow itself, with a key of its own. In YouGrow, the Base44 step of{" "}
+            <strong>Connect a product</strong>, and a Base44 product&apos;s <strong>Integration guide</strong>, make one: it opens Sites
+            and Products for that brand, and nothing in Work. Then add YouGrow to the Base44 workspace as a custom MCP server:
+          </P>
+          <Code title="In Base44">{ai.lines.join("\n")}</Code>
+          <P>{ai.note}</P>
+          <UL>
+            <li>
+              <C>get_connect_kit</C>: the product&apos;s key id, the name of the secret, the function to write and the whole prompt.{" "}
+              {PRODUCTS_WORDS.secret}
+            </li>
+            <li>
+              <C>check_connection</C>: whether a sign up has reached YouGrow, and how many people the app has sent, counted to 100.
+            </li>
+            <li>
+              <C>propose_catalog</C>: the app&apos;s getting started steps and facts, for a person to review on the product&apos;s{" "}
+              <strong>Learn from repo</strong> tab. Nothing changes until they add what they keep.
+            </li>
+            <li>
+              <C>get_page_kit</C> with <C>stack</C> set to <C>base44</C>: the waitlist files above, with the launch&apos;s page key.
+            </li>
+          </UL>
+          <P>
+            Every tool, its arguments and its errors are in <Link href="/developers/editor-tools#products">Tools for your editor</Link>.
+          </P>
         </>
       ) : null}
     </article>

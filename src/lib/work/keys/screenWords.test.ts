@@ -176,6 +176,12 @@ describe("the lines that connect an app", () => {
     expect(JSON.stringify(cursor)).not.toContain("${env:");
     expect(connectLines("script", urls).lines).toContain('curl -s -H "Authorization: Bearer $YOUGROW_WORK_KEY" https://app.lumen.example/api/v2/work/tasks');
     expect(connectLines("mcp_other", urls).lines).toEqual(["Address: https://app.lumen.example/api/mcp/work", "Header: Authorization: Bearer <your key>"]);
+    // Base44 (Work task 34): the fields of a custom MCP server in Base44, the Sites server over https, the key in the header.
+    const b44 = connectLines("base44", urls);
+    expect(b44.lines).toEqual(["Name: YouGrow", "Address: https://app.lumen.example/api/mcp/sites", "Sign in: Not required", "Header: Authorization: Bearer <your key>", "Access: Read & write"]);
+    expect(b44.intro).toContain("paste the key in place of <your key>");
+    expect(b44.note).toContain("Never paste the key into the AI chat");
+    expect(connectLines("base44", workKeyUrls("http://app.lumen.example")).lines[1]).toBe("Address: https://app.lumen.example/api/mcp/sites");
     for (const app of WORK_KEY_APPS) {
       const all = JSON.stringify(connectLines(app, urls));
       expect(all, app).not.toMatch(/ygw_[a-z2-7]{20}_/);

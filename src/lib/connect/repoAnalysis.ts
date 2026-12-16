@@ -40,8 +40,14 @@ export const CODE_MAP_REVIEW_DAYS = 14;
 /** Today's runs Learn from repo's cap reads: every run and proposal a day can hold, with room to spare. */
 const TODAY_WINDOW = ANALYSES_PER_DAY + 4 * PROPOSALS_PER_DAY;
 
-/** A proposal's id: one of the brand's PROPOSALS_PER_DAY for the UTC day, so the cap holds however many calls arrive at once. */
-const proposalId = (tenantId: string, dayStart: string, slot: number) => `ra_b44_${tenantId}_${dayStart.slice(0, 10).replace(/-/g, "")}_${slot}`;
+/**
+ * A proposal's id: one of the brand's PROPOSALS_PER_DAY for the UTC day, so the cap holds however many calls arrive
+ * at once. Reads by connection have no order (no composite index), and Firestore returns them by id: "z" sorts after
+ * every Learn from repo id (ra_ and hex), so those fill a read first, as before proposals; and the day and slot count
+ * down, so among proposals the newest comes first. Fixed width while PROPOSALS_PER_DAY stays at most 10.
+ */
+export const proposalId = (tenantId: string, dayStart: string, slot: number) =>
+  `ra_zb44_${tenantId}_${99_999_999 - Number(dayStart.slice(0, 10).replace(/-/g, ""))}_${9 - slot}`;
 
 export function newAnalysisId(): string {
   return `ra_${randomBytes(12).toString("hex")}`;
@@ -281,8 +287,8 @@ export async function proposeProductMap(
     }
   }
   if (!analysis) return fail(429, "proposals_daily_cap");
-  // A learn from the repo started while this was checked goes first: this one, kept a moment ago, goes, unless a
-  // person already accepted from it.
+  // A learn from the repo started while this was checked goes first: this one, kept a moment ago, is replaced, unless
+  // a person already accepted from it.
   // The proposal is kept: a read that fails here keeps it, and a delete that fails still answers that a learn runs.
   const seen = new Set(rows.map((a) => a.id));
   const started = await repo.repoAnalyses
@@ -290,7 +296,10 @@ export async function proposeProductMap(
     .then((after) => after.some((a) => !seen.has(a.id) && learning(a)))
     .catch(() => false);
   if (started) {
-    await repo.repoAnalyses.deleteUnless(id, (cur) => Boolean(cur.acceptedAt)).catch((e) => console.warn(`[connect] removing proposal ${id} failed for ${ctx.tenantId}/${connectionId}:`, e instanceof Error ? e.message : e));
+    // Marked replaced, never deleted: its id stays taken for the day, so no later proposal reuses it under a page that showed it.
+    await repo.repoAnalyses
+      .claim(id, (cur) => (cur.acceptedAt ? null : { status: "failed", error: "superseded", finishedAt: now }))
+      .catch((e) => console.warn(`[connect] replacing proposal ${id} failed for ${ctx.tenantId}/${connectionId}:`, e instanceof Error ? e.message : e));
     return fail(409, "analysis_in_progress");
   }
   // The one waiting before is marked replaced, and can still be accepted from a page open on it. Ones replaced on an
@@ -334,6 +343,12 @@ export async function listRepoAnalyses(
   const rows = (await forTenant(ctx, db).repoAnalyses.find({ where: [["connectionId", "==", connectionId]], limit: 20 }))
     .filter((a) => !(a.source === "base44" && a.status === "failed" && a.error === "superseded" && !a.acceptedAt))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  // A learn from the repo still running comes first, whatever a proposal's time says, so the tab follows it.
+  const learningNow = rows.find((a) => a.source !== "base44" && (a.status === "queued" || a.status === "running") && Date.now() - Date.parse(a.createdAt) < 86_400_000);
+  if (learningNow) {
+    rows.splice(rows.indexOf(learningNow), 1);
+    rows.unshift(learningNow);
+  }
   const shown = rows.slice(0, 5);
   // A day of proposals from Base44's AI never hides the repos the last learn read, which a run again starts from.
   const lastRepoRun = rows.find((a) => a.repos.length > 0);

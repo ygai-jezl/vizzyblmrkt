@@ -113,6 +113,7 @@ describe("who gets the Products tools", () => {
     const odd = (await storedKey(w.control, NINA, LUMEN_US, { app: "cursor", permissions: ["sites", "products"], sessions: false })).header;
     expect(await names(odd)).not.toContain("get_connect_kit");
     expect(await tool(odd, "check_connection")).toEqual({ refused: PRODUCTS_WORDS.noProducts });
+    expect((await rpc(odd, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } })).result.instructions).toBe(SITES_INSTRUCTIONS);
   });
 
   it("lets a member's key and a Read only key read them, since both only read", async () => {

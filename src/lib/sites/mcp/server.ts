@@ -98,7 +98,7 @@ export async function handleSitesMcp(req: Request, deps: SitesMcpDeps = {}): Pro
     { method: req.method, header: (n) => req.headers.get(n), body },
     {
       serverInfo: SERVER_INFO,
-      instructions: productsToolsOn() && keyOpens(key, "products") ? `${SITES_INSTRUCTIONS} ${PRODUCTS_INSTRUCTIONS}` : SITES_INSTRUCTIONS,
+      instructions: productsToolsOn() && key.app === "base44" && keyOpens(key, "products") ? `${SITES_INSTRUCTIONS} ${PRODUCTS_INSTRUCTIONS}` : SITES_INSTRUCTIONS,
       tools: async () => {
         try {
           return (await sitesToolsFor(call, tools)).map(asMcpTool);

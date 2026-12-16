@@ -552,9 +552,9 @@ describe("Carta's streams, read live", () => {
     await connected(s);
     const r = await read(s, "share_classes");
     expect(r.ok && r.value.rows).toEqual([
-      { approved: "2024-01-10", shareClass: "Common", stockType: "Common", capAuthorizedShares: 12_000_000 },
-      { approved: "2025-03-03", shareClass: "Series Seed Preferred", stockType: "Preferred", capAuthorizedShares: 2_500_000 },
-      { approved: null, shareClass: "Series A Preferred", stockType: "Preferred", capAuthorizedShares: 3_000_000 },
+      { approved: "2024-01-10", classId: "1", stockType: "Common", capAuthorizedShares: 12_000_000 },
+      { approved: "2025-03-03", classId: "2", stockType: "Preferred", capAuthorizedShares: 2_500_000 },
+      { approved: null, classId: "3", stockType: "Preferred", capAuthorizedShares: 3_000_000 },
     ]);
     expect(readCalls(s).filter((c) => c.name === "cap_table__list__share_classes").map((c) => c.arguments)).toEqual([{ company: "101" }, { company: "101", after: "page-2" }]);
   });
@@ -565,8 +565,8 @@ describe("Carta's streams, read live", () => {
     const r = await read(s, "option_pool");
     // The EMI sub plan's 200,000 come out of the 2024 plan's 1,000,000: the pool adds up to 1,050,000, not 1,250,000.
     expect(r.ok && r.value.rows).toEqual([
-      { expires: "2026-01-10", plan: "2016 Stock Plan", capPoolReserved: 50_000, capPoolAvailable: null },
-      { expires: "2034-01-10", plan: "2024 Stock Plan", capPoolReserved: 1_000_000, capPoolAvailable: 420_000 },
+      { expires: "2026-01-10", planId: "3", capPoolReserved: 50_000, capPoolAvailable: null },
+      { expires: "2034-01-10", planId: "11", capPoolReserved: 1_000_000, capPoolAvailable: 420_000 },
     ]);
     expect(JSON.stringify(r)).not.toContain("UK EMI sub plan");
     expect(readCalls(s).at(-1)).toEqual({ name: "cap_table__list__equity_plans", arguments: { size: 100, corporation_id: "101" } });
@@ -577,10 +577,10 @@ describe("Carta's streams, read live", () => {
     await connected(s);
     const r = await read(s, "valuations");
     expect(r.ok && r.value.rows).toEqual([
-      { effective: "2024-11-15", currency: "USD", source: "409a", priceType: "fmv", status: "expired", shareClass: "Common", capFmvPerShare: 0.21 },
-      { effective: "2025-09-01", currency: null, source: "409a", priceType: "asc718", status: "expired", shareClass: "Common", capFmvPerShare: null },
-      { effective: "2026-02-01", currency: "GBP", source: "emi", priceType: "umv", status: "active", shareClass: "Common", capFmvPerShare: 0.42 },
-      { effective: "2026-06-01", currency: "USD", source: "409a", priceType: "fmv", status: "active", shareClass: "Common", capFmvPerShare: 0.5 },
+      { effective: "2024-11-15", currency: "USD", source: "409a", priceType: "fmv", status: "expired", capFmvPerShare: 0.21 },
+      { effective: "2025-09-01", currency: null, source: "409a", priceType: "asc718", status: "expired", capFmvPerShare: null },
+      { effective: "2026-02-01", currency: "GBP", source: "emi", priceType: "umv", status: "active", capFmvPerShare: 0.42 },
+      { effective: "2026-06-01", currency: "USD", source: "409a", priceType: "fmv", status: "active", capFmvPerShare: 0.5 },
     ]);
     // A price with no currency has no figure, and the note says so in Carta's word for what was picked.
     expect(r.ok && r.value.notes).toEqual([asTheyStandNote("Carta"), noCurrencyNote("Carta", { noun: "company" })]);
@@ -658,7 +658,7 @@ describe("Carta's streams, read live", () => {
     expect(conn.streams.map((x) => x.stream)).toEqual(manifest.produces.map((p) => p.stream));
     expect(await agentLiveRead(A, vizzy, { connectionId: ID, stream: "option_pool", by: "day", period: "last_7_days" }, deps(s))).toMatchObject({
       status: 200,
-      body: { rows: [{ plan: "2016 Stock Plan" }, { plan: "2024 Stock Plan", capPoolAvailable: 420_000 }] },
+      body: { rows: [{ planId: "3" }, { planId: "11", capPoolAvailable: 420_000 }] },
     });
   });
 });

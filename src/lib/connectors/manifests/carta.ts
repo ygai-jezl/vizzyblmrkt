@@ -130,7 +130,7 @@ export const cartaManifest: ConnectorManifestInput = {
     {
       what: "Never reads named shareholders or their holdings. Never issues equity, approves anything or sends email.",
       direction: "never",
-      where: "YouGrow calls only Carta's read tool, with a fixed list of cap table totals, and never the tool that changes data.",
+      where: "YouGrow calls only Carta's read tool, with a fixed list of cap table totals, and never one that changes data. No class, plan or round name is read.",
     },
   ],
   produces: [
@@ -159,9 +159,9 @@ export const cartaManifest: ConnectorManifestInput = {
     },
     {
       stream: "share_classes",
-      description: "Each share class, such as Common or Series A Preferred, with its stock type and the shares it may issue.",
+      description: "Each share class by its Carta id, with its stock type and the shares it may issue. Its name isn't read.",
       shape: "numbers",
-      keys: ["approved", "shareClass", "stockType"],
+      keys: ["approved", "classId", "stockType"],
       measures: ["capAuthorizedShares"],
       joins: { approved: "day" },
       lagDays: 0,
@@ -176,15 +176,16 @@ export const cartaManifest: ConnectorManifestInput = {
         cursor: pages(2),
         rows: "results",
         numbersAsText: true,
-        keys: { approved: "board_approval_date", shareClass: "name", stockType: "stock_type" },
+        // A class is its Carta id (carta-share-classes SKILL.md:99), never its name, which the company writes and could name a person.
+        keys: { approved: "board_approval_date", classId: "id", stockType: "stock_type" },
         measures: { capAuthorizedShares: "authorized_quantity" },
       },
     },
     {
       stream: "option_pool",
-      description: "Each top equity plan's shares reserved and still free to award, with the day it expires. Sub plans take their shares from these, so they aren't listed.",
+      description: "Each top equity plan by its Carta id, never its name: shares reserved, shares still free to award and the day it expires. Sub plans aren't listed.",
       shape: "numbers",
-      keys: ["expires", "plan"],
+      keys: ["expires", "planId"],
       measures: ["capPoolReserved", "capPoolAvailable"],
       joins: { expires: "day" },
       lagDays: 0,
@@ -200,7 +201,8 @@ export const cartaManifest: ConnectorManifestInput = {
         // A sub plan (a sub-pool) reserves shares from its parent's, so only top plans are read and the pool adds up (carta-equity-plans plan-changes.md:42-43).
         without: "parent_plan_id",
         numbersAsText: true,
-        keys: { expires: "expiration_date", plan: "name" },
+        // A plan is its Carta id (carta-equity-plans SKILL.md:110), never its name, which the company writes.
+        keys: { expires: "expiration_date", planId: "equity_plan_id" },
         measures: { capPoolReserved: "reserved_quantity", capPoolAvailable: "available_quantity" },
       },
     },
@@ -208,7 +210,7 @@ export const cartaManifest: ConnectorManifestInput = {
       stream: "valuations",
       description: "Each valuation's price per share, such as a 409A, with the day it took effect, its kind and whether it is still in force.",
       shape: "numbers",
-      keys: ["effective", "currency", "source", "priceType", "status", "shareClass"],
+      keys: ["effective", "currency", "source", "priceType", "status"],
       measures: ["capFmvPerShare"],
       joins: { effective: "day" },
       lagDays: 0,
@@ -223,7 +225,8 @@ export const cartaManifest: ConnectorManifestInput = {
         rows: "results",
         numbersAsText: true,
         currency: "currency",
-        keys: { effective: "effective_date", currency: "price.currency", source: "source", priceType: "price_type", status: "status", shareClass: "share_class_name" },
+        // The share class it prices is only given by name, so it isn't read: a valuation is its day, kind and status.
+        keys: { effective: "effective_date", currency: "price.currency", source: "source", priceType: "price_type", status: "status" },
         measures: { capFmvPerShare: "price.amount" },
       },
     },

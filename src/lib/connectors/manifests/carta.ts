@@ -84,11 +84,12 @@ export const cartaManifest: ConnectorManifestInput = {
         role: ["role_required", "scope_required"],
         rate: ["throttled"],
         server: ["internal_error"],
-        // A company Carta doesn't find, or finds more than one of, for the id sent (carta-start
-        // SKILL.md:128-129), and any refusal about the company field (find-the-company.md:20-22):
-        // the connection can't read its company, so it needs attention. YouGrow sends no other id.
-        account: ["not_found", "ambiguous"],
-        accountField: { at: ["error.field", "field"], names: ["corporation_id", "company"] },
+        // A company Carta finds more than one of for the id sent (carta-start SKILL.md:129), or a
+        // not_found whose field is the company (find-the-company.md:20-22; a not_found on another
+        // argument isn't about the company): the connection can't read its company, so it needs
+        // attention. A refusal about the company argument's shape is the question refused.
+        account: ["ambiguous"],
+        accountField: { at: ["error.field", "field"], names: ["corporation_id", "company"], codes: ["not_found"] },
       },
       permissions: ["Read your companies"],
       steps: ["Press Sign in, sign in to Carta with a login that can see your company's cap table, and allow YouGrow on Carta's screen.", "Back here, pick the company this brand reads."],

@@ -462,8 +462,9 @@ const McpMethodSchema = z
      * health alone too) or the provider's own fault (provider_error). `account` lists reasons that
      * mean the account itself can't be read (account_refused: the provider found none, or more
      * than one, for the account sent), and `accountField` where a refusal names the argument it is
-     * about (up to three paths) and the arguments that carry the account: a refusal about one of
-     * them is account_refused too, whatever its reason. Any other reason, or a text that isn't
+     * about (up to three paths), the arguments that carry the account and the reasons (`codes`,
+     * such as not found) that make a refusal about one of them account_refused too: a reason about
+     * the argument's shape stays the question refused. Any other reason, or a text that isn't
      * JSON, is query_refused. The provider's words are never kept.
      *
      * The verify block's `stream`, when set, is one of the connector's own streams read once on
@@ -481,7 +482,10 @@ const McpMethodSchema = z
         role: z.array(z.string().min(1).max(60)).max(5).optional(),
         server: z.array(z.string().min(1).max(60)).max(5).optional(),
         account: z.array(z.string().min(1).max(60)).max(5).optional(),
-        accountField: z.object({ at: z.union([JsonPath, z.array(JsonPath).min(1).max(3)]), names: z.array(ArgName).min(1).max(5) }).strict().optional(),
+        accountField: z
+          .object({ at: z.union([JsonPath, z.array(JsonPath).min(1).max(3)]), names: z.array(ArgName).min(1).max(5), codes: z.array(z.string().min(1).max(60)).min(1).max(5) })
+          .strict()
+          .optional(),
       })
       .strict()
       .optional(),

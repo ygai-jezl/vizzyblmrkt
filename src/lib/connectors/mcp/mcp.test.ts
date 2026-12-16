@@ -143,6 +143,22 @@ describe("mcp.verify", () => {
   });
 });
 
+describe("a pick proves the verify stream's read for the account as the list gives it", () => {
+  const method = testMcpOAuthManifest.connect[0]!;
+  const proving = parseManifest({ ...testMcpOAuthManifest, connect: [{ ...method, verify: { ...method.verify, stream: "now" } }] });
+  const tools = { ...TOOLS, list_companies: () => ({ companies: [{ id: 4021, name: "One Ltd" }, { id: "0042", name: "Two Ltd" }] }) };
+  const provedWith = (server: ReturnType<typeof fakeMcpServer>) => (server.requests.filter((q) => q.method === "tools/call" && q.params.name === "prompts").at(-1)!.params.arguments as Record<string, unknown>).company;
+
+  it("sends text the list gives as text, though the account saved before was a number, and the other way round", async () => {
+    const text = fakeMcpServer({ tools });
+    expect(await mcpVerify({ ...input("0042"), manifest: proving, connection: { ...connection, oauth: { accountIsNumber: true as const } } }, depsOf(text.transport))).toEqual({ ok: true, account: "0042", label: "Two Ltd" });
+    expect(provedWith(text)).toBe("0042");
+    const number = fakeMcpServer({ tools });
+    expect(await mcpVerify({ ...input("4021"), manifest: proving }, depsOf(number.transport))).toEqual({ ok: true, account: "4021", label: "One Ltd", accountIsNumber: true });
+    expect(provedWith(number)).toBe(4021);
+  });
+});
+
 describe("an accounts tool that lists other kinds of account too (idPrefix)", () => {
   // A made-up sign in whose accounts tool lists companies and funds, the companies' ids marked "company:".
   const method = testMcpOAuthManifest.connect[0]!;
@@ -422,15 +438,25 @@ describe("one row reads, event times and a refusing tool's reason", () => {
     expect(toolRefusal(withRules, text("role_required"))).toBe("query_refused");
     const withRole = { connect: [{ ...withRules.connect[0]!, toolErrors: { ...withRules.connect[0]!.toolErrors, role: ["role_required"] } }] };
     expect(toolRefusal(withRole, text("role_required"))).toBe("role_refused");
-    // The account itself: a reason the manifest lists, or any refusal about the argument that carries it.
+    // The account itself: a reason the manifest lists, or a listed reason about the argument that carries it.
     const withAccount = {
-      connect: [{ ...withRules.connect[0]!, toolErrors: { ...withRules.connect[0]!.toolErrors, code: ["error.code", "code"], role: ["role_required"], missing: ["gone"], account: ["not_found"], accountField: { at: ["error.field", "field"], names: ["workspace_id"] } } }],
+      connect: [
+        {
+          ...withRules.connect[0]!,
+          toolErrors: { ...withRules.connect[0]!.toolErrors, code: ["error.code", "code"], role: ["role_required"], missing: ["gone"], account: ["ambiguous"], accountField: { at: ["error.field", "field"], names: ["workspace_id"], codes: ["not_found"] } },
+        },
+      ],
     };
     const about = (code: string, field: string) => [{ type: "text", text: JSON.stringify({ error: { code, field } }) }];
-    expect(toolRefusal(withAccount, text("not_found"))).toBe("account_refused");
-    expect(toolRefusal(withAccount, about("invalid_argument", "workspace_id"))).toBe("account_refused");
-    expect(toolRefusal(withAccount, [{ type: "text", text: JSON.stringify({ code: "invalid_argument", field: "workspace_id" }) }])).toBe("account_refused");
-    expect(toolRefusal(withAccount, about("gone", "workspace_id"))).toBe("account_refused");
+    expect(toolRefusal(withAccount, text("ambiguous"))).toBe("account_refused");
+    expect(toolRefusal(withAccount, about("not_found", "workspace_id"))).toBe("account_refused");
+    expect(toolRefusal(withAccount, [{ type: "text", text: JSON.stringify({ code: "not_found", field: "workspace_id" }) }])).toBe("account_refused");
+    // A not found on another argument, or with no field, isn't the account.
+    expect(toolRefusal(withAccount, about("not_found", "report_id"))).toBe("query_refused");
+    expect(toolRefusal(withAccount, text("not_found"))).toBe("query_refused");
+    // A refusal about the account argument's shape ("requires workspace_id") is the question refused.
+    expect(toolRefusal(withAccount, about("invalid_argument", "workspace_id"))).toBe("query_refused");
+    expect(toolRefusal(withAccount, about("gone", "workspace_id"))).toBe("item_not_found");
     expect(toolRefusal(withAccount, about("gone", "report_id"))).toBe("item_not_found");
     expect(toolRefusal(withAccount, about("invalid_argument", "after"))).toBe("query_refused");
     // The role, the key, the pace and the provider's own fault keep their own codes, whatever the field.

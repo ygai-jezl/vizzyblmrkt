@@ -161,8 +161,9 @@ export function silentRefusal(manifest: Partial<Pick<ConnectorManifest, "connect
 
 /**
  * The code for a reason the manifest lists, or null. A refusal about the argument that carries the
- * account (accountField) is about the account, whatever its reason, unless the reason says the
- * plan, the key, the pace, the role or the provider's own fault.
+ * account (accountField) is about the account only for the reasons it lists (not found, say), never
+ * for one about the argument's shape, and never ahead of the plan, the key, the pace, the role or
+ * the provider's own fault.
  */
 function codeOf(rules: NonNullable<ReturnType<typeof rulesOf>>, reason: string, field?: string): ConnectorErrorCode | null {
   if (rules.plan?.includes(reason)) return "plan_refused";
@@ -170,7 +171,8 @@ function codeOf(rules: NonNullable<ReturnType<typeof rulesOf>>, reason: string, 
   if (rules.rate?.includes(reason)) return "rate_limited";
   if (rules.role?.includes(reason)) return "role_refused";
   if (rules.server?.includes(reason)) return "provider_error";
-  if (field !== undefined && rules.accountField?.names.includes(field)) return "account_refused";
+  // About the argument that carries the account, and a reason that says it isn't found or can't be had there (never an argument's shape).
+  if (field !== undefined && rules.accountField?.names.includes(field) && rules.accountField.codes.includes(reason)) return "account_refused";
   if (rules.account?.includes(reason)) return "account_refused";
   if (rules.missing?.includes(reason)) return "item_not_found";
   return null;

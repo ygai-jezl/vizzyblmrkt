@@ -17,6 +17,8 @@ export function productName(name: string): string {
 export const CONNECTOR_ERRORS = {
   token_refused: "The provider turned the token down. Make a new one with the same read permissions and connect again.",
   account_refused: "The token can't read that account. Check the ID you pasted, and that the token includes it.",
+  // An answer that should name the account it is for (accountEcho) and doesn't: never shown as if it were.
+  account_unconfirmed: "The provider didn't say which account this answer is for, so it isn't shown.",
   rate_limited: "The provider asked YouGrow to slow down, so calls are paused for a while. They start again by themselves.",
   provider_error: "The provider had a problem answering. YouGrow tries again on the next check.",
   timeout: "The provider took too long to answer. Try again in a minute.",
@@ -113,6 +115,11 @@ export function tokenRefusedMessage(name: string, when: "connected" | "connectin
  * not the reader: a member, or Vizzy reading for one, holds no role in the tool. The connection
  * stays well.
  */
+/** account_unconfirmed for a connector that names its accounts: "Carta didn't say which company this is for, so it isn't shown." */
+export function accountUnconfirmedMessage(name: string, noun: string): string {
+  return `${name} didn't say which ${noun} this is for, so it isn't shown.`;
+}
+
 export function roleRefusedMessage(name: string): string {
   return `The ${name} login connected here can't see this. ${/^[AEIOU]/i.test(name) ? "An" : "A"} ${name} admin can give it more access.`;
 }
@@ -245,6 +252,7 @@ export function connectorMessage(
   if ((code === "token_refused" || code === "signin_again") && about?.signedInAccount) return signInAgainMessage(about.name);
   if (code === "token_refused" && about) return tokenRefusedMessage(about.name, "connected", about.chat);
   if (code === "role_refused" && about) return roleRefusedMessage(about.name);
+  if (code === "account_unconfirmed" && about?.signedInAccount) return accountUnconfirmedMessage(about.name, about.signedInAccount);
   if (code === "account_refused" && about?.signedInAccount) return signedInAccountGoneMessage(about.name, about.signedInAccount, about.signedInPicks !== false);
   if (code === "account_needed" && about?.signedInAccount) return signedInAccountNeededMessage(about.signedInAccount);
   if (code === "plan_refused" && about) return planRefusedMessage(about.name, about.plan);

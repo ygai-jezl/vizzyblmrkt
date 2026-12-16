@@ -4,7 +4,7 @@ import type { TenantContext } from "@/lib/tenant";
 import { MEANINGS, type MeaningKey } from "@/lib/metrics/meanings";
 import type { ConnectorActor } from "../grants";
 import { mcpMethod, mcpOAuthOf, parseManifest, type ConnectorManifestInput } from "../manifest";
-import { roleRefusedMessage, signedInAccountGoneMessage, signerPicksMessage, signInAgainMessage } from "../messages";
+import { accountUnconfirmedMessage, roleRefusedMessage, signedInAccountGoneMessage, signerPicksMessage, signInAgainMessage } from "../messages";
 import { asTheyStandNote, noCurrencyNote } from "../mcp/hooks";
 import { connectorHelp } from "../helpText";
 import { fakeOAuthServer } from "../testing/oauthServer";
@@ -201,8 +201,8 @@ describe("the Carta manifest", () => {
       role: ["role_required", "scope_required"],
       rate: ["throttled"],
       server: ["internal_error"],
-      account: ["not_found", "ambiguous"],
-      accountField: { at: ["error.field", "field"], names: ["corporation_id", "company"] },
+      account: ["ambiguous"],
+      accountField: { at: ["error.field", "field"], names: ["corporation_id", "company"], codes: ["not_found"] },
     });
   });
 
@@ -700,29 +700,39 @@ describe("when Carta refuses", () => {
     expect(JSON.stringify(r)).not.toContain("Made-up words from Carta");
   });
 
-  it("says the company needs attention when Carta no longer finds it, finds two, or refuses the company field, on a read and on Check now", async () => {
+  it("says the company needs attention when Carta finds two, or doesn't find the company field's, on a read and on Check now", async () => {
     const gone = signedInAccountGoneMessage("Carta", "company");
-    const refusals: FakeToolAnswer[] = [cartaError("not_found"), cartaError("ambiguous", true), cartaError("invalid_argument", false, "company"), cartaError("invalid_argument", true, "corporation_id")];
+    const refusals: FakeToolAnswer[] = [cartaError("not_found", false, "company"), cartaError("not_found", true, "corporation_id"), cartaError("ambiguous", true)];
     for (const refusal of refusals) {
+      const said = JSON.stringify(refusal);
       ids = [ID];
       db = new FakeFirestore();
       control = new FakeFirestore();
       let found = true;
-      const s = server({ cap_table__list__share_classes: (a) => (found ? ANSWERS.cap_table__list__share_classes!(a) : refusal) });
+      // The fully diluted total: read on its own and on Check now (Carta's verify stream).
+      const s = server({ cap_table__list__ownership: (a) => (found ? ANSWERS.cap_table__list__ownership!(a) : refusal) });
       await connected(s);
       found = false;
-      const r = await read(s, "share_classes");
-      const said = JSON.stringify(refusal);
-      expect(r, said).toMatchObject({ ok: false, error: "account_refused", message: gone });
+      expect(await read(s, "cap_totals"), said).toMatchObject({ ok: false, error: "account_refused", message: gone });
       expect((await load(A, ID)).health, said).toMatchObject({ state: "broken", lastErrorCode: "account_refused" });
+      // Check now asks Carta again and says the same.
+      expect(await check(A, adminA, ID, deps(s)), said).toMatchObject({ ok: true, value: { check: { ok: false, code: "account_refused", message: gone } } });
+      found = true;
+      expect(await check(A, adminA, ID, deps(s)), said).toMatchObject({ ok: true, value: { check: { ok: true } } });
     }
-    // A refusal about another argument is the question refused, not the company.
-    ids = [ID];
-    db = new FakeFirestore();
-    control = new FakeFirestore();
-    const other = server({ cap_table__list__financings: () => cartaError("invalid_argument", false, "after") });
-    await connected(other);
-    expect(await read(other, "rounds")).toMatchObject({ ok: false, status: 502, error: "query_refused" });
+  });
+
+  it("refuses the question, not the company, for a not_found on another argument or none, or the company argument's shape", async () => {
+    for (const refusal of [cartaError("not_found"), cartaError("not_found", false, "after"), cartaError("invalid_argument", false, "company"), cartaError("invalid_argument", true, "corporation_id")]) {
+      const said = JSON.stringify(refusal);
+      ids = [ID];
+      db = new FakeFirestore();
+      control = new FakeFirestore();
+      const s = server({ cap_table__list__financings: () => refusal });
+      await connected(s);
+      expect(await read(s, "rounds"), said).toMatchObject({ ok: false, status: 502, error: "query_refused" });
+      expect((await load(A, ID)).health.state, said).not.toBe("broken");
+    }
   });
 
   it("catches on Check now, and on a pick, a login whose role can't read the cap table at all", async () => {
@@ -736,6 +746,44 @@ describe("when Carta refuses", () => {
     // Picking a company the login's role can't read is refused before anything changes.
     expect(await pickAccount(A, adminA, ID, { account: "202" }, deps(s))).toMatchObject({ ok: false, error: "account_refused" });
     expect((await load(A, ID)).account).toBe("101");
+  });
+
+  it("refuses Check now when the fully diluted total answers for another company, or names none", async () => {
+    let answer: "same" | "other" | "none" = "same";
+    const s = server({
+      cap_table__list__ownership: (a) => {
+        const out = ANSWERS.cap_table__list__ownership!(a) as object;
+        if (answer === "other") return { ...out, meta: { company: { id: 9101, name: "Unit 101 Ltd" } } };
+        if (answer === "none") return { ...out, meta: { as_of: "2026-12-15", company: { name: "Unit 101 Ltd" } } };
+        return out;
+      },
+    });
+    await connected(s);
+    answer = "other";
+    expect(await check(A, adminA, ID, deps(s))).toMatchObject({ ok: true, value: { check: { ok: false, code: "account_refused" } } });
+    answer = "none";
+    expect(await check(A, adminA, ID, deps(s))).toMatchObject({ ok: true, value: { check: { ok: false, code: "account_unconfirmed", message: accountUnconfirmedMessage("Carta", "company") } } });
+    // And a pick of a company whose total names none is refused.
+    expect(await pickAccount(A, adminA, ID, { account: "202" }, deps(s))).toMatchObject({ ok: false, error: "account_unconfirmed" });
+  });
+
+  it("checks the company on every page: a later page for another company, or naming none, gives nothing", async () => {
+    let page2: "same" | "other" | "none" = "same";
+    const s = server({
+      cap_table__list__share_classes: (a) => {
+        const out = ANSWERS.cap_table__list__share_classes!(a) as object;
+        if (a.after !== "page-2" || page2 === "same") return out;
+        return { ...out, meta: page2 === "other" ? { company: { id: 9101, name: "Unit 101 Ltd" } } : { company: { name: "" } } };
+      },
+    });
+    await connected(s);
+    expect(await read(s, "share_classes")).toMatchObject({ ok: true });
+    page2 = "other";
+    expect(await read(s, "share_classes")).toMatchObject({ ok: false, error: "account_refused" });
+    page2 = "none";
+    const r = await read(s, "share_classes");
+    expect(r).toMatchObject({ ok: false, error: "account_unconfirmed", message: "Carta didn't say which company this is for, so it isn't shown." });
+    expect(JSON.stringify(r)).not.toContain("Series A Preferred");
   });
 
   it("refuses a read that Carta answers for another company than the one picked", async () => {

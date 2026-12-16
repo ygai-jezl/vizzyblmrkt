@@ -29,6 +29,7 @@ import {
   signInAccountTakenMessage,
   signInAgainMessage,
   signerPicksMessage,
+  accountUnconfirmedMessage,
   tokenRefusedMessage,
 } from "@/lib/connectors/messages";
 import { ROOM_DRIVE_WORDS, ROOM_VIEWS_WORDS } from "@/lib/raise/room/words";
@@ -419,7 +420,8 @@ function isAppMessage(message: string): boolean {
       planRefusedMessage(m.name, m.planNeeded) === message ||
       roleRefusedMessage(m.name) === message ||
       signInAgainMessage(m.name) === message ||
-      signerPicksMessage(m.name, mcpAccountNoun(m) ?? "account") === message,
+      signerPicksMessage(m.name, mcpAccountNoun(m) ?? "account") === message ||
+      accountUnconfirmedMessage(m.name, mcpAccountNoun(m) ?? "account") === message,
   );
 }
 

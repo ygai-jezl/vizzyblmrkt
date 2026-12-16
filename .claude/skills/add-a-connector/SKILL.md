@@ -136,8 +136,10 @@ produces: [{
   the API (with `planNeeded`), a refused key, slow down, an item that isn't there, or a role at the
   vendor that can't see one read (`role`, which leaves the connection well, and which a connector
   that collects can't list). `account` lists reasons that mean the account itself can't be read,
-  and `accountField` where a refusal names its argument and which arguments carry the account:
-  both are account_refused, which needs attention. When the vendor's docs don't settle where the
+  and `accountField` where a refusal names its argument, which arguments carry the account and
+  which reasons there (not found, say) are about the account, never the argument's shape: both are
+  account_refused, which needs attention. With `accountEcho`, an answer that names no account is
+  account_unconfirmed and isn't shown. When the vendor's docs don't settle where the
   reason is, `code` lists up to three paths, tried in order.
 - An MCP stream is collected by day only, one row of totals a day, and at most one stream is
   collected. A day the tool doesn't list is kept with no numbers, never as zero.

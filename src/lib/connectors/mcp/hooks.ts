@@ -150,10 +150,11 @@ export const mcpVerify: VerifyHook = async (input, deps) => {
         const found = accounts.accounts.find((a) => a.id === input.account);
         // Not listed: gone, unless the list stopped at its cap, when the verify stream decides.
         if (!found && !(accounts.capped && method.verify.stream)) return failed("account_refused");
-        const proved = await proveRead(session, input, method.verify.stream);
-        if (!proved.ok) return proved;
-        // Listed, the tool's own number or text; read directly, as the connection keeps it.
+        // Listed, the tool's own number or text, as the list gives it (never the account saved before a pick); read directly, as the connection keeps it.
         const isNumber = found ? accounts.numbers.has(found.id) : input.connection.oauth?.accountIsNumber === true;
+        const asListed: HookInput = { ...input, connection: { ...input.connection, oauth: isNumber ? { accountIsNumber: true } : {} } };
+        const proved = await proveRead(session, asListed, method.verify.stream);
+        if (!proved.ok) return proved;
         return { ok: true as const, account: input.account, label: found?.label ?? input.account, ...(isNumber ? { accountIsNumber: true as const } : {}) };
       }
       const only = accounts.accounts.length === 1 ? accounts.accounts[0]! : null;
@@ -184,19 +185,23 @@ async function proveRead(session: McpSession, input: HookInput, streamId: string
   if (!args) return failed("query_refused");
   const r = await session.callTool(block.tool, args);
   if (!r.ok) return r.code === "role_refused" || r.code === "item_not_found" ? failed("account_refused") : r;
-  return echoRefused(input, resultData(r.result)) ? failed("account_refused") : { ok: true };
+  const echo = echoProblem(input, resultData(r.result));
+  return echo ? failed(echo) : { ok: true };
 }
 
 /**
- * True when a read's result names another account than the one asked for, where the manifest says
- * each result names it (accountEcho): a provider that finds an account by name as well as id may
- * answer for another. A result that names none, or a connection with no account yet, isn't checked.
+ * Why a read's result can't be shown for the account asked for, where the manifest says each result
+ * names it (accountEcho): another account named (a provider that finds an account by name as well
+ * as id may answer for another) is account_refused; none named, or not as text or a number, is
+ * account_unconfirmed, so a wrong path shows on the first read rather than passing unchecked. Null
+ * when it names the account, or with no accountEcho or no account yet.
  */
-function echoRefused(input: Pick<HookInput, "manifest" | "account">, data: unknown): boolean {
+function echoProblem(input: Pick<HookInput, "manifest" | "account">, data: unknown): ConnectorErrorCode | null {
   const path = mcpMethod(input.manifest)?.accountEcho;
-  if (!path || !input.account) return false;
+  if (!path || !input.account) return null;
   const echoed = keyText(valueAt(data, path));
-  return echoed !== null && echoed.toLowerCase() !== input.account.toLowerCase();
+  if (echoed === null) return "account_unconfirmed";
+  return echoed.toLowerCase() === input.account.toLowerCase() ? null : "account_refused";
 }
 
 /** The stream's key that joins on day, when it has one. */
@@ -266,13 +271,14 @@ async function callPages(
   block: McpStream,
   args: Record<string, unknown>,
   limit: number,
-  otherAccount: (data: unknown) => boolean = () => false,
+  otherAccount: (data: unknown) => ConnectorErrorCode | null = () => null,
 ): Promise<{ ok: true; pages: unknown[]; stoppedEarly: boolean; more: boolean } | HookFailure> {
   const first = await session.callTool(block.tool, args);
   if (!first.ok) return first;
   const pages = [resultData(first.result)];
-  // A page that answers for another account than the one asked for gives nothing (accountEcho).
-  if (otherAccount(pages[0])) return failed("account_refused");
+  // A page that answers for another account than the one asked for, or doesn't say, gives nothing (accountEcho).
+  const echo = otherAccount(pages[0]);
+  if (echo) return failed(echo);
   const paging = block.cursor;
   if (!paging) return { ok: true, pages, stoppedEarly: false, more: false };
   let rows = countRows(pages[0], block);
@@ -287,7 +293,8 @@ async function callPages(
     const r = await session.callTool(block.tool, next);
     if (!r.ok) return r;
     const data = resultData(r.result);
-    if (otherAccount(data)) return failed("account_refused");
+    const pageEcho = otherAccount(data);
+    if (pageEcho) return failed(pageEcho);
     const after = nextCursor(data, paging.next);
     // A cursor named again means the server isn't paging (it may be answering the first page again):
     // that page is left out, and the list may go on.
@@ -440,7 +447,7 @@ type InSession = { ok: true; mapped: { rows: LiveRow[]; more: boolean; unpriced:
 async function readInSession(session: McpSession, input: LiveInput, plan: Exclude<LivePlan, { done: LiveHookResult }>): Promise<InSession> {
   const { stream, block, args, limit } = plan;
   const rules = (currency: string | null) => ({ ...rulesOf(stream, input.account, currency), ...(stream.at ? { atKey: stream.at } : {}) });
-  const called = await callPages(session, block, args, limit, (data) => echoRefused(input, data));
+  const called = await callPages(session, block, args, limit, (data) => echoProblem(input, data));
   if (!called.ok) return called;
   const accountCurrency = called.pages.some((data) => rowsLackCurrency(data, block)) ? await accountCurrencyOf(session, input.manifest) : null;
   const read = called.pages.map((data) => streamRows(data, block, rules(accountCurrency)));
@@ -496,7 +503,7 @@ export const mcpLive: LiveHook = async (input, deps) => {
  * failure (the key, the pace, the account, the provider or the network) is the whole session's,
  * so the streams after it aren't asked and give the same failure.
  */
-const ONE_STREAM: ReadonlySet<ConnectorErrorCode> = new Set(["role_refused", "item_not_found", "query_refused", "bad_response", "tool_missing"]);
+const ONE_STREAM: ReadonlySet<ConnectorErrorCode> = new Set(["role_refused", "item_not_found", "query_refused", "bad_response", "tool_missing", "account_unconfirmed"]);
 
 /**
  * Several streams of one connection read in one session (one initialize, one close), in the
@@ -548,7 +555,8 @@ export const mcpCollect: CollectHook = async (input, deps) => {
 
   const r = await withMcpSession(target, deps, (session) => session.callTool(block.tool, args));
   if (!r.ok) return { ...base, failure: r };
-  if (echoRefused(input, resultData(r.result))) return { ...base, failure: failed("account_refused") };
+  const echo = echoProblem(input, resultData(r.result));
+  if (echo) return { ...base, failure: failed(echo) };
   const mapped = streamRows(resultData(r.result), block, rulesOf(stream, input.account));
   // Rows that aren't where the manifest says are never kept as days with no numbers.
   if (!mapped) return { ...base, failure: failed("bad_response") };

@@ -30,6 +30,7 @@ CAPS = {
     ],
     "campaign_ops_agent": [
         ("2026-12-08", 3, "Campaign Ops' count when the ratchet started (piece 6)."),
+        ("2026-12-16", 6, "Idea pages (VIZZY_SITES_ENABLED, website builder 6 of 11): plan_idea_page is free and saves nothing, write_idea_page is one Vizzy build, change_idea_page is a block's words or the look; one tool with a mode would hide which one costs credits."),
     ],
     "lifecycle_ops_agent": [
         ("2026-12-08", 17, "Lifecycle Ops' count when the ratchet started (piece 6)."),

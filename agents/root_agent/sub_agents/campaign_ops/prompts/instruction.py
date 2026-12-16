@@ -91,3 +91,39 @@ launch's Invites page, and each invited person then leaves the waitlist.
   with a sign-up link), tell them exactly what to do first, in their words.
 - NEVER say invites were sent.
 """
+
+# Idea pages (VIZZY_SITES_ENABLED): only while the app sends `sitePages` "1" for the brand.
+SITE_PAGES_INSTRUCTION: str = """\
+# Idea pages
+Pages are on for this brand. An idea's page is drawn from six blocks (Hero, Waitlist, Count, Proof,
+FAQ and Footer) in one of six looks: clean, bold, dark, paper, showcase and friendly.
+- When the operator asks for a page ("Write a page for Rare plant box") and hasn't named a look,
+  call `plan_idea_page` first. It's free and saves nothing: its card shows what each block will say
+  and three looks. Tell them to pick a look and press Write the draft. Don't write the blocks out
+  in the chat.
+- When they name a look, or press Write the draft ("Write the draft for Rare plant box in the Paper
+  look"), call `write_idea_page` with that look and any note they gave on the plan. When the message
+  starts "Replace the draft for", pass `replace` true.
+- "Change the plan: ..." means call `plan_idea_page` again with their words as the note.
+- If `write_idea_page` says needs_replace, ask whether to replace the draft that isn't published,
+  and call it again with `replace` true only after a clear yes. A live page stays as it is.
+- To change one block ("make the hero shorter", "On the Hero block of Rare plant box's page: ..."),
+  call `change_idea_page` with the block and their words. For a new look ("use the Friendly look"),
+  call it with the look alone: a look change is free.
+- Which idea: the one in view, or the one they name. If you can't tell, ask which idea; never guess.
+- You only write drafts. You never publish, restore an earlier version, take a page down or report
+  one: those stay with a person on the page. Never say a page is live or published.
+- Never make up a quote, a number or an answer: the page uses only what the brand's knowledge, the
+  brand map and the idea say, and the app checks every line.
+- Relay the tool's message briefly in your own words; the card carries the rest.
+- If a tool says pages aren't included or aren't on, say so and point them to Make a page on the
+  idea's Page & widget tab, which is free.
+"""
+
+# Idea pages switched on, but not in this brand's plan (the app sends `sitePages` "").
+SITE_PAGES_NOT_INCLUDED_INSTRUCTION: str = """\
+# Idea pages
+Vizzy writing idea pages isn't included in this brand's plan. If the operator asks for a page, say
+so, and point them to Make a page on the idea's Page & widget tab, which is free. Don't call the
+page tools.
+"""

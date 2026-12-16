@@ -62,3 +62,30 @@ def test_appends_what_the_brand_told_vizzy_when_the_root_has_it_cached():
         assert _build(_types.SimpleNamespace(state={**state, "userId": "usr_2"})) == _base
     finally:
         _bpc.cache_clear()
+
+
+def test_idea_page_lines_only_while_the_app_says_pages_are_on():
+    from root_agent_pkg.sub_agents.campaign_ops.prompts.instruction import (
+        SITE_PAGES_INSTRUCTION,
+        SITE_PAGES_NOT_INCLUDED_INSTRUCTION,
+    )
+
+    on = build_campaign_ops_instruction(_ctx({"sitePages": "1"}))
+    assert SITE_PAGES_INSTRUCTION in on
+    assert "plan_idea_page" in on and "never publish" in on
+    not_included = build_campaign_ops_instruction(_ctx({"sitePages": ""}))
+    assert SITE_PAGES_NOT_INCLUDED_INSTRUCTION in not_included
+    assert "plan_idea_page" not in not_included
+    # Switched off (no key), or anything but "1" or "": exactly as before.
+    for state in ({}, {"sitePages": "true"}, {"sitePages": None}):
+        assert build_campaign_ops_instruction(_ctx(state)) == CAMPAIGN_OPS_INSTRUCTION
+
+
+def test_idea_page_lines_have_no_dashes():
+    from root_agent_pkg.sub_agents.campaign_ops.prompts.instruction import (
+        SITE_PAGES_INSTRUCTION,
+        SITE_PAGES_NOT_INCLUDED_INSTRUCTION,
+    )
+
+    for text in (SITE_PAGES_INSTRUCTION, SITE_PAGES_NOT_INCLUDED_INSTRUCTION):
+        assert " - " not in text and "\u2014" not in text and "\u2013" not in text

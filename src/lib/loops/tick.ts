@@ -1,5 +1,6 @@
 import { containerMemoryLimit, memoryTooHigh as memoryOver } from "@/lib/lifecycle/tickLog";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
+import { isIntroLearningOn } from "@/lib/raise/said/flags";
 import { isNavV2Phase2Enabled } from "@/lib/nav/flags";
 import { fnv1a } from "@/lib/journey/allocation";
 import { readLoopLane, writeLoopLane } from "@/lib/tenant/loopLane";
@@ -16,6 +17,8 @@ import { isLoopsEnabled, isLoopsRetroOn } from "./flags";
 import { foldClosedWeeks, lastClosedWeek } from "./fold";
 import { FleetBuffer, heartbeat, type HeartbeatDeps } from "./heartbeat";
 import { runImageVerdicts, newVerdictRun, type VerdictRun } from "./imageVerdict";
+import { runIntroVerdicts } from "./introVerdict";
+import { runEditsLearner, type EditsLearnerDeps } from "./learners/edits";
 import { isHolding, newLearnRun, readLoopCounts, runVotesLearner, type HoldState, type LearnRun, type VotesLearnerDeps, type VotesLearnerResult } from "./learners/votes";
 import { LOOP_RULES } from "./registry";
 import { seedBrand } from "./seed";
@@ -52,6 +55,9 @@ import type { ReadSourceRepo } from "@/lib/work/delivery/sourceRepo";
  *      copy's daily ceiling, counted on the lane document;
  *   7. the verdict for each learned look that is due (src/lib/loops/imageVerdict.ts), at most
  *      LOOP_RULES.laneVerdictReads reads a run, one read held at a time;
+ *   7b. with intro learning on (Work task 32), once a day (`introAt`): the edits learner
+ *      (src/lib/loops/learners/edits.ts) for each intro channel, then the check of the rules each
+ *      channel uses (src/lib/loops/introVerdict.ts), which may offer a Go back card;
  *   8. the heartbeat (src/lib/loops/heartbeat.ts) for each closed and folded week not yet reported,
  *      with LOOPS_ENABLED: the brand's week moves its organisation's mark on `loop_lane`, and the
  *      run adds every brand's credited increments to `fleet_cells` in one batched write at its end.
@@ -192,6 +198,8 @@ export interface LoopsLaneDeps {
   memoryLimit?: () => number | null;
   /** The learner's own dependencies (the model, the profile), for tests. */
   learner?: Pick<VotesLearnerDeps, "synthesize" | "profile" | "configured" | "log" | "loadTenant">;
+  /** The edits learner's own dependencies (the model, the log), for tests. */
+  introLearner?: Pick<EditsLearnerDeps, "synthesize" | "log" | "loadTenant">;
   /** The brand's open Go back cards (openGoBackCards by default), for tests. */
   openCards?: typeof openGoBackCards;
   /** A brand's usage meter for a month (usageThisMonth by default), for the heartbeat's calls, for tests. */
@@ -269,11 +277,12 @@ async function visitBrand(row: TenantPageRow, run: { learn: LearnRun; verdicts: 
   const out: BrandVisit = { idle: false, rows: 0, learned: 0, verdicts: 0, reported: 0, late: 0 };
   const versions = isImageStyleVersionsOn();
   const loopsOn = isLoopsEnabled();
+  const intros = isIntroLearningOn();
 
-  // 1. The idle check: one batched read (the open week's shards only for the image parts).
+  // 1. The idle check: one batched read (the open week's shards only for the image and intro parts).
   const week = loopWeekOf(now);
   const lastClosed = lastClosedWeek(now);
-  const shardIds = versions ? Array.from({ length: LOOP_RULES.shards }, (_, i) => loopDayId.week(ctx.tenantId, week, i)) : [];
+  const shardIds = versions || intros ? Array.from({ length: LOOP_RULES.shards }, (_, i) => loopDayId.week(ctx.tenantId, week, i)) : [];
   const [lb, ls, ...shardDocs] = await readLoopDays(ctx, [loopDayId.brand(ctx.tenantId), loopDayId.lane(ctx.tenantId), ...shardIds], db);
   const pointers0 = BrandPointersSchema.safeParse(lb?.d ?? {});
   let pointers: BrandPointers = pointers0.success ? pointers0.data : BrandPointersSchema.parse({});
@@ -287,7 +296,9 @@ async function visitBrand(row: TenantPageRow, run: { learn: LearnRun; verdicts: 
   const forgotPending = versions ? Object.entries(pointers.forgot ?? {}).filter(([scope, { at }]) => hasOldCopy(row, scope, at)) : [];
   const quiet = lane.seen?.week === week && lane.seen.hash === hash && Boolean(lane.quietUntil) && now.toISOString() < lane.quietUntil!;
   const imagesIdle = !versions || (Boolean(pointers.seededAt) && forgotPending.length === 0 && quiet);
-  if (folded && !beatDue && imagesIdle) {
+  // Intro learning runs once a day, whatever else is due.
+  const introDue = intros && !(lane.introAt && now.getTime() - Date.parse(lane.introAt) < DAY_MS);
+  if (folded && !beatDue && imagesIdle && !introDue) {
     out.idle = true;
     return out;
   }
@@ -323,15 +334,21 @@ async function visitBrand(row: TenantPageRow, run: { learn: LearnRun; verdicts: 
   if (run.deadlineMs - clock() < LANE.MIN_LEFT_MS) return out;
 
   let quietUntil: string | undefined;
+  // 5. Go back cards past their 14 days, for the image and intro parts alike.
+  let cardsRead = true;
+  const open =
+    versions || introDue
+      ? await (deps.openCards ?? openGoBackCards)(ctx, { db, now }).catch(() => {
+          cardsRead = false;
+          return [];
+        })
+      : [];
+  if (versions || introDue) await expireGoBackCards(ctx, { db, now }).catch(() => 0);
+  // The cards read above, past their 14 days left out: no second read.
+  const goBackOpen = async () => new Set(open.flatMap((a) => goBackOf(a)?.scope ?? []));
+  /** Go back cards this visit offered, beyond those the open week counted before it. */
+  let proposedNow = 0;
   if (versions) {
-    // 5. Go back cards past their 14 days.
-    let cardsRead = true;
-    const open = await (deps.openCards ?? openGoBackCards)(ctx, { db, now }).catch(() => {
-      cardsRead = false;
-      return [];
-    });
-    await expireGoBackCards(ctx, { db, now }).catch(() => 0);
-
     // 6. The votes learner. It never runs on a scope whose Go back card is open, so when the cards
     // couldn't be read it waits for the next visit instead of learning past one.
     let retry = !cardsRead;
@@ -343,8 +360,7 @@ async function visitBrand(row: TenantPageRow, run: { learn: LearnRun; verdicts: 
           now,
           clock,
           laneState: await readLaneState(ctx, db),
-          // The cards read above, past their 14 days left out: no second read.
-          goBackOpen: async () => new Set(open.flatMap((a) => goBackOf(a)?.scope ?? [])),
+          goBackOpen,
           ...(deps.learner ?? {}),
         })
       : { outcomes: [], readRows: false };
@@ -374,6 +390,7 @@ async function visitBrand(row: TenantPageRow, run: { learn: LearnRun; verdicts: 
       });
       out.rows += v.rows;
       out.verdicts += v.verdicts.length;
+      proposedNow += v.verdicts.filter((x) => x.card === "proposed").length;
       dueAt = v.dueAt;
       // A read that ended a look's hold, or one that waited for the budget, needs the next visit to be full.
       const freed = v.verdicts.some((x) => {
@@ -386,6 +403,33 @@ async function visitBrand(row: TenantPageRow, run: { learn: LearnRun; verdicts: 
     // When nothing is due by time alone, until the next full visit.
     const times = [weekWait, dueAt, soonestExpiry(open), new Date(now.getTime() + LANE.QUIET_MAX_DAYS * DAY_MS).toISOString()].filter((t): t is string => !!t);
     quietUntil = retry ? now.toISOString() : times.sort()[0]!;
+  }
+
+  // 7b. Intro rules, once a day. A channel never learns past an open Go back card, so when the cards
+  // couldn't be read, or the learner failed or ran out of budget, the next visit tries again.
+  let introAt: string | undefined;
+  if (introDue && cardsRead && run.deadlineMs - clock() >= LANE.MIN_LEFT_MS) {
+    const learned = await runEditsLearner(ctx, run.learn, { db, now, clock, goBackOpen, ...(deps.introLearner ?? {}) });
+    out.rows += learned.rows;
+    const fresh = learned.outcomes.filter((o) => o.outcome === "learned").length;
+    out.learned += fresh;
+    const again = Boolean(learned.failed) || learned.outcomes.some((o) => o.outcome === "refused" && (o.reason === "error" || o.reason === "budget"));
+    if (fresh > 0) pointers = await readBrandPointers(ctx, db);
+    if (run.deadlineMs - clock() >= LANE.MIN_LEFT_MS) {
+      const read = await runIntroVerdicts(ctx, pointers, {
+        db,
+        now,
+        proposedThisWeek: cardsProposed(shards) + proposedNow,
+        noticeOnly: () => cardsAsNotice(ctx, pointers, { now, db }),
+      }).catch((err: unknown) => {
+        console.warn("[loops] intro check failed", err instanceof Error ? err.message.slice(0, 200) : "error");
+        return null;
+      });
+      if (read) {
+        out.verdicts += read.length;
+        if (!again) introAt = now.toISOString();
+      }
+    }
   }
 
   // 8. The heartbeat, for each closed and folded week not yet reported.
@@ -401,6 +445,7 @@ async function visitBrand(row: TenantPageRow, run: { learn: LearnRun; verdicts: 
     {
       ...(versions && quietUntil ? { seen: { week, hash: visitHash(shards, pointers) }, quietUntil } : {}),
       ...(behindWeeks !== null ? { behindWeek: lastClosed } : {}),
+      ...(introAt ? { introAt } : {}),
       runs: (lane.runs ?? 0) + 1,
       lastRunAt: now.toISOString(),
     },

@@ -9,6 +9,7 @@ import { countCard, countKindSignals, loopWeekOf } from "./count";
 import { weekBefore } from "./fold";
 import { cardsAsNotice, containerMemoryLimit, isLoopsTick, memoryTooHigh, pageSizeFor, runLoopsLane, signalHash, visitHash } from "./tick";
 import { loopsData } from "./loopsSection";
+import { introLearningOn } from "@/lib/raise/said/testing/env";
 
 /** The loops lane (learning loops step 4, 4.5): its page through the brands, the idle check, the guard and the seed. */
 
@@ -437,6 +438,52 @@ describe("the lane widened (LOOPS_ENABLED, step 5)", () => {
     expect((await readLoopLane(db)).listedWeek).toBeUndefined();
     expect((await readLoopLane(db)).loopsOnFrom).toBeUndefined();
     expect((await readLaneState(ctxOf("ten_hearth"), db)).heartbeatWeek).toBeUndefined();
+  });
+});
+
+describe("intro learning in the lane (RAISE_INTRO_LEARNING_ENABLED, Work task 32)", () => {
+  const ctx = { tenantId: "ten_hearth", region: "us" as const, source: "system" as const };
+
+  beforeEach(() => {
+    introLearningOn();
+    vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "");
+    db.seed(LOOP_LANE, LANE_DOC_ID, { d: { cursor: null, loopsOnFrom: "2026-W40" } });
+  });
+
+  it("runs the edits learner and the check once a day, and is idle in between", async () => {
+    brand("ten_hearth");
+    expect(await lane()).toMatchObject({ brands: 1, idle: 0 });
+    expect((await readLaneState(ctx, db)).introAt).toBe(NOW.toISOString());
+    // Folded and reported, with the day's intro run done: one batched read of lb:, ls: and the open week's shards.
+    const opened = db.collectionCalls(LOOP_DAYS);
+    expect(await lane()).toMatchObject({ brands: 1, idle: 1 });
+    expect(db.collectionCalls(LOOP_DAYS) - opened).toBe(7);
+    expect(db.collectionCalls("person_messages")).toBe(2);
+    // A day on, it runs again.
+    const later = new Date(NOW.getTime() + 25 * 3_600_000);
+    expect(await lane({ now: () => later })).toMatchObject({ brands: 1, idle: 0 });
+    expect((await readLaneState(ctx, db)).introAt).toBe(later.toISOString());
+  });
+
+  it("tries again on the next visit when the open Go back cards can't be read", async () => {
+    brand("ten_hearth");
+    await lane({
+      openCards: async () => {
+        throw new Error("read failed");
+      },
+    });
+    expect((await readLaneState(ctx, db)).introAt).toBeUndefined();
+    expect(db.collectionCalls("person_messages")).toBe(0);
+    expect(await lane()).toMatchObject({ brands: 1, idle: 0 });
+    expect((await readLaneState(ctx, db)).introAt).toBe(NOW.toISOString());
+  });
+
+  it("does nothing for intros with the switch off", async () => {
+    vi.stubEnv("RAISE_INTRO_LEARNING_ENABLED", "");
+    brand("ten_hearth");
+    await lane();
+    expect((await readLaneState(ctx, db)).introAt).toBeUndefined();
+    expect(db.collectionCalls("person_messages")).toBe(0);
   });
 });
 

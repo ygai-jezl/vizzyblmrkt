@@ -59,6 +59,8 @@ export interface EditsLearnerResult {
   outcomes: EditsOutcome[];
   /** Messages read. */
   rows: number;
+  /** A read or write failed part way: the lane tries again on its next visit. */
+  failed?: boolean;
 }
 
 export interface EditsLearnerDeps {
@@ -132,6 +134,7 @@ export async function runEditsLearner(ctx: TenantContext, run: LearnRun, deps: E
 
   const outcomes: EditsOutcome[] = [];
   let rows = 0;
+  let failed = false;
   try {
     const pointers = await readBrandPointers(ctx, db);
     if (pointers.pause?.intro) return { skipped: "paused", outcomes, rows };
@@ -228,6 +231,7 @@ export async function runEditsLearner(ctx: TenantContext, run: LearnRun, deps: E
     }
   } catch (err) {
     console.warn("[loops] the edits learner failed for a brand", err instanceof Error ? err.message.slice(0, 200) : "error");
+    failed = true;
   }
-  return { outcomes, rows };
+  return { outcomes, rows, ...(failed ? { failed } : {}) };
 }

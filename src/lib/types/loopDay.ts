@@ -283,6 +283,8 @@ export const LaneStateSchema = z.object({
   seen: z.object({ week: z.string().regex(ISO_WEEK_RE), hash: z.string().max(16) }).optional(),
   /** Until when nothing is due by time alone (a look's week, a read waiting on images to age), as the last full visit worked out. */
   quietUntil: Iso.optional(),
+  /** The last visit that ran intro learning (Work task 32): the edits learner and the check run once a day. */
+  introAt: Iso.optional(),
 });
 export type LaneState = z.infer<typeof LaneStateSchema>;
 

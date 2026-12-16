@@ -34,6 +34,8 @@ import type { CanvasKindName } from "./names";
  *  - `raise_application`: answers to an application's questions from the chat (scope: the
  *    application, by its `rap_` id), each marked as Vizzy's for the team to check and copy into the
  *    form. YouGrow never submits anything.
+ *  - `site_page`: an idea's page (scope: the idea, by its id), planned, written as its draft or
+ *    changed a block or the look at a time from the chat (VIZZY_SITES_ENABLED). A person publishes.
  * Each kind owns its request shape, scope loading, content fill, validation,
  * persistence and the words it says back, behind one `authorDraft`, so the
  * agent endpoint stays generic.
@@ -60,7 +62,8 @@ export type CanvasScope =
   | { kind: "raise_application"; applicationId: string }
   | { kind: "list_draft"; listId?: string | null }
   | { kind: "list_entries" }
-  | { kind: "list_entry"; personId: string };
+  | { kind: "list_entry"; personId: string }
+  | { kind: "site_page"; campaignId: string };
 
 /** What the chat shows for a saved draft (a card with an "Open canvas" link). */
 export interface CanvasCard {
@@ -76,6 +79,25 @@ export interface CanvasCard {
   note?: string;
   /** The link's label, instead of "Open canvas". */
   cta?: string;
+  /** A page plan or a drafted page (site_page): each block's name, what it says or will say, and whether it shows. */
+  outline?: CanvasOutlineRow[];
+  /** A page plan (site_page): the looks to pick from, whose buttons send chat words; nothing is written until one is pressed. */
+  choice?: CanvasChoice;
+}
+
+/** One block on a page plan or a drafted page's card. */
+export interface CanvasOutlineRow {
+  name: string;
+  says: string;
+  shown: boolean;
+}
+
+/** What a page plan's card offers: the idea it is for, its looks, whether writing replaces a draft, and the person's note. */
+export interface CanvasChoice {
+  idea: string;
+  looks: Array<{ key: string; label: string; reason: string }>;
+  replaces: boolean;
+  note?: string;
 }
 
 /** What one canvas save wrote: a new draft, new words on one already counted, or nothing new. */

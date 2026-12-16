@@ -326,6 +326,7 @@ export const LOOPS = {
   "canvas.list_draft": gap("Vizzy picks stages and fields, and the team edits them before making the list; it doesn't learn from those edits yet.", "2027-06-01"),
   "canvas.list_entries": none("Who joins a list is a fact a person confirms when they add the card, so it is right or wrong rather than a taste."),
   "canvas.list_entry": none("A move to another stage is a fact about one person that a teammate confirms or dismisses, so it is right or wrong rather than a taste."),
+  "canvas.site_page": gap("Vizzy deals three looks to suit the business and doesn't yet learn which ones people pick and publish; that needs sign-ups by look, which come later.", PAGES_BY),
 
   // ----- Connector rules (src/lib/types/dataSignal.ts) -----
   rising_search: gap("A rising search your team plans or dismisses in Review stays away for 30 days, and one proposed as a question on a large brand map never comes back, but neither changes which searches count as rising.", LATER),

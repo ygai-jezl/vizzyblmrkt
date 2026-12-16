@@ -46,3 +46,28 @@ export const ASK_WORDS = {
   write: (idea: string, look: string) => `Write the draft for ${idea} in the ${look} look`,
   changePlan: "Change the plan: ",
 } as const;
+
+/** What each block of a drafted page says, on the drafted card. */
+export const OUTLINE_WORDS = {
+  hidden: "hidden",
+  quotes: (n: number) => (n === 1 ? "1 quote" : `${n} quotes`),
+  questions: (n: number) => (n === 1 ? "1 question" : `${n} questions`),
+} as const;
+
+/** What Vizzy is told after each call, to pass on in its own words. */
+export const SAY_WORDS = {
+  planned: (idea: string, looks: string[], hidden: string[]) =>
+    `Plan ready for ${idea}'s page: ${hidden.length ? `${hidden.join(" and ")} hidden, as there is nothing to draw on yet` : "all six blocks shown"}. Looks: ${looks.join(", ")}. Pick a look and press Write the draft. Nothing is written or charged until then.`,
+  plannedReplaces: "Writing replaces the draft that isn't published; a live page stays as it is.",
+  noLooks: "None of the six looks reads well in the brand's colours. Change the colours on Brand kit, then plan again.",
+  note: (ask: string) => `Vizzy writes it with this note: ${ask}`,
+  drafted: (idea: string, look: string, checks: number) =>
+    `Drafted ${idea}'s page in the ${look} look. ${checks ? CARD_WORDS.checks(checks) : CARD_WORDS.checksClear}. It's a draft: open the page to read it, change what you like and publish it yourself.`,
+  droppedQuotes: (n: number) => `${n === 1 ? "1 quote was" : `${n} quotes were`} left out, as they weren't found word for word in your knowledge.`,
+  fellBack: "Some lines keep the page's starting words, as Vizzy's didn't pass the house rules.",
+  changed: (block: string, idea: string, checks: number) =>
+    `Changed the ${block} on ${idea}'s page draft. ${checks ? CARD_WORDS.checks(checks) : CARD_WORDS.checksClear}. Publish it yourself when it's ready.`,
+  unchanged: (block: string) => `The ${block} stays as it was: Vizzy's new words were the same, or none passed the house rules.`,
+  lookChanged: (look: string, idea: string) => `${idea}'s page draft is now in the ${look} look. No credits used.`,
+  lookSame: (look: string, idea: string) => `${idea}'s page draft is already in the ${look} look.`,
+} as const;

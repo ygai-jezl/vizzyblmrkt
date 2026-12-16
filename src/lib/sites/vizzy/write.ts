@@ -48,6 +48,8 @@ export interface WriteDeps extends SourceDeps {
 
 export interface Written {
   page: SitePage;
+  /** The idea's name, as the page's sources read it. */
+  idea: string;
   /** A new page, rather than a replaced draft. */
   created: boolean;
   checks: PageCheck[];
@@ -154,5 +156,5 @@ export async function writeIdeaPage(ctx: TenantContext, input: WriteInput, deps:
   const now = new Date(deps.nowMs ?? Date.now());
   const made = (await learnedFor(ctx, "site_write", { promptId: WRITE_PROMPT.id, by: "vizzy" }, { now }).catch(() => null))?.stamp ?? null;
   if (made) await countMade(ctx, "site_write", made, { type: "site_page", db: deps.db, now }).catch(() => undefined);
-  return { ok: true, value: { page: saved, created: !page, checks, floor: { rewritten: floor.rewritten, fellBack: floor.fellBack, droppedQuotes: floor.droppedQuotes } } };
+  return { ok: true, value: { page: saved, idea: sources.idea.name, created: !page, checks, floor: { rewritten: floor.rewritten, fellBack: floor.fellBack, droppedQuotes: floor.droppedQuotes } } };
 }

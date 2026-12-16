@@ -43,6 +43,8 @@ export interface ChangeDeps extends SourceDeps {
 
 export interface Changed {
   page: SitePage;
+  /** The idea's name, as the page's sources read it. */
+  idea: string;
   what: "block" | "look";
   block: BlockKind | null;
   /** Whether anything changed: false when Vizzy's words were the same, or none passed the floor. */
@@ -120,10 +122,10 @@ export async function changeIdeaPage(ctx: TenantContext, input: ChangeInput, dep
   // The look alone: no model call and no credits.
   if (!input.block) {
     if (!input.look) return { ok: false, status: 400, error: "nothing_to_change" };
-    if (input.look === page.draft.look) return { ok: true, value: { page, what: "look", block: null, changed: false, checks: page.draftChecks } };
+    if (input.look === page.draft.look) return { ok: true, value: { page, idea: sources.idea.name, what: "look", block: null, changed: false, checks: page.draftChecks } };
     const r = await save({ ...page.draft, look: input.look });
     if (!r.ok) return r;
-    return { ok: true, value: { page: (await getSitePage(ctx, input.campaignId, deps)) ?? page, what: "look", block: null, changed: true, checks: r.value.draftChecks } };
+    return { ok: true, value: { page: (await getSitePage(ctx, input.campaignId, deps)) ?? page, idea: sources.idea.name, what: "look", block: null, changed: true, checks: r.value.draftChecks } };
   }
 
   const kind = input.block;
@@ -213,8 +215,8 @@ export async function changeIdeaPage(ctx: TenantContext, input: ChangeInput, dep
 
   const block = BlockSchema.parse(next);
   const draft = PageDraftSchema.parse({ ...page.draft, blocks: page.draft.blocks.map((b) => (b.id === current.id ? block : b)) });
-  if (sameDraft(draft, page.draft)) return { ok: true, value: { page, what: "block", block: kind, changed: false, checks: page.draftChecks } };
+  if (sameDraft(draft, page.draft)) return { ok: true, value: { page, idea: sources.idea.name, what: "block", block: kind, changed: false, checks: page.draftChecks } };
   const r = await save(draft);
   if (!r.ok) return r;
-  return { ok: true, value: { page: (await getSitePage(ctx, input.campaignId, deps)) ?? page, what: "block", block: kind, changed: true, checks: r.value.draftChecks } };
+  return { ok: true, value: { page: (await getSitePage(ctx, input.campaignId, deps)) ?? page, idea: sources.idea.name, what: "block", block: kind, changed: true, checks: r.value.draftChecks } };
 }

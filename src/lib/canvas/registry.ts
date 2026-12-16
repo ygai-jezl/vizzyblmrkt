@@ -17,6 +17,7 @@ import { raiseApplicationCanvasKind } from "./kinds/raiseApplication";
 import { listDraftCanvasKind } from "./kinds/listDraft";
 import { listEntriesCanvasKind } from "./kinds/listEntries";
 import { listEntryCanvasKind } from "./kinds/listEntry";
+import { sitePageCanvasKind } from "./kinds/sitePage";
 
 /**
  * The registry of agent-authorable canvas kinds. To add another canvas: put its name in
@@ -42,6 +43,7 @@ const KINDS = {
   list_draft: listDraftCanvasKind,
   list_entries: listEntriesCanvasKind,
   list_entry: listEntryCanvasKind,
+  site_page: sitePageCanvasKind,
 } as const satisfies { readonly [K in CanvasKindName]: CanvasKind<K> };
 
 export function getCanvasKind(kind: string): CanvasKind | null {

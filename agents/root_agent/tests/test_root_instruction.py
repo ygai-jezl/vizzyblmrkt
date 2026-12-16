@@ -144,4 +144,4 @@ def test_cap_table_line_adds_no_number_and_is_not_a_guardrail_the_judge_reads():
     assert re.search(r"\d", line) is None
     assert not line.startswith(("- **Stay in scope.**", "- **Don't fabricate.**"))
     # House style: no dashes as punctuation.
-    assert "—" not in line and "–" not in line and " - " not in line
+    assert "\N{EM DASH}" not in line and "\N{EN DASH}" not in line and " - " not in line

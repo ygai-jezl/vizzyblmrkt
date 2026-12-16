@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant";
 import type { UseAsk, UseResult } from "@/lib/connectors/byUse";
+import { MEANINGS } from "@/lib/metrics/meanings";
 import { authorRaiseApplication } from "@/lib/canvas/kinds/raiseApplication";
 import { APPLICATIONS_NOTE, applicationCreate, applicationRead, applicationSave, applicationsAgentRead } from "./api";
 import { readApplication } from "./store";
@@ -16,7 +17,7 @@ const ACME: TenantContext = { tenantId: "ten_acme", region: "us", source: "idtok
 const ACME_MEMBER: TenantContext = { ...ACME, userId: "usr_member", role: "member" };
 const OTHER: TenantContext = { tenantId: "ten_other", region: "us", source: "idtoken", userId: "usr_other", role: "admin" };
 const FIGURES = ["Sign ups in the last 12 weeks: 4,310"];
-const CAP = ["Fully diluted shares: 10,000,000 (from Ledgerly, as of 25 Nov)", "Cash raised in Seed: $1,500,000, closed 1 May 2023 (from Ledgerly, as of 25 Nov)"];
+const CAP = ["Fully diluted shares: 10,000,000 (from Ledgerly, as of 25 Nov)", "Cash raised in the priced round of 1 May 2023: $1,500,000 (from Ledgerly, as of 25 Nov)"];
 const PASTE = "1. What does your company do? (300)\n2. How much have you raised to date?\n3. How many users do you have?";
 
 let db: FakeFirestore;
@@ -114,7 +115,7 @@ describe("the cap table in application drafts", () => {
     const id = await make();
     const answers: Record<string, UseResult> = {
       capFullyDiluted: {
-        reads: [{ connectionId: "dcn_cccccccccccccccccccc", connectorId: "ledgerly", connector: "Ledgerly", stream: "totals", from: "live", period: null, rows: [{ keys: { day: "2026-11-25" }, m: { capFullyDiluted: 10_000_000 } }], more: false, notes: [], meanings: {} }],
+        reads: [{ connectionId: "dcn_cccccccccccccccccccc", connectorId: "ledgerly", connector: "Ledgerly", stream: "totals", from: "live", period: null, rows: [{ keys: { day: "2026-11-25" }, m: { capFullyDiluted: 10_000_000 } }], more: false, notes: [], meanings: { capFullyDiluted: MEANINGS.capFullyDiluted } }],
         failed: [],
       },
     };

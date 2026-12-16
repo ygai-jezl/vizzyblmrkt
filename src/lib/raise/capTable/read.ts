@@ -59,14 +59,22 @@ const ROWS = 100;
 /** A round's kind, as the tool gives it: a priced round, or a block of SAFEs or notes. */
 export type CapRoundKind = "priced" | "convertible" | null;
 
-/** The latest round the tool lists: its kind, the day it closed, the cash it raised and its post money valuation, each in its own currency. */
+/**
+ * The latest round the tool lists: its kind, the day it closed and the cash it raised, in the
+ * currency the tool names first (a round raised in two currencies gives its first, never a sum).
+ */
 export interface CapRound {
   kind: CapRoundKind;
   closed: string | null;
   cashRaised: number | null;
   currency: string | null;
-  postMoney: number | null;
-  postMoneyCurrency: string | null;
+}
+
+/** The latest priced round's post money valuation, in its own currency, and the day that round closed. */
+export interface CapValuation {
+  closed: string | null;
+  postMoney: number;
+  currency: string | null;
 }
 
 export interface CapTableFigures {
@@ -76,6 +84,8 @@ export interface CapTableFigures {
   /** The option pool across the top equity plans in force: a total is null when a plan lacks its figure. */
   pool: { reserved: number | null; available: number | null } | null;
   latestRound: CapRound | null;
+  /** From the latest priced round with one, even when a block of SAFEs or notes closed after it. */
+  valuation: CapValuation | null;
   /** How many rounds and blocks the tool lists. */
   rounds: number | null;
   convertibles: { invested: number | null; currency: string | null; safes: number | null; notesOutstanding: number | null } | null;
@@ -168,23 +178,17 @@ export function capTableFigures(reads: Partial<Record<CapTablePart, UseRead>>, t
   const pool = reads.pool ? poolOf(reads.pool.rows, today) : null;
   const rounds = reads.rounds?.rows ?? [];
   const last = byDay(rounds).at(-1) ?? null;
-  const value = last ? (reads.values?.rows ?? []).find((v) => dayOf(v.keys.day) === dayOf(last.keys.day) && (v.keys.kind ?? null) === (last.keys.kind ?? null)) : undefined;
-  const latestRound: CapRound | null = last
-    ? {
-        kind: capRoundKind(last.keys.kind),
-        closed: dayOf(last.keys.day),
-        cashRaised: num(last.m.capCashRaised),
-        currency: text(last.keys.currency),
-        postMoney: num(value?.m.capPostMoney),
-        postMoneyCurrency: text(value?.keys.currency),
-      }
-    : null;
+  const latestRound: CapRound | null = last ? { kind: capRoundKind(last.keys.kind), closed: dayOf(last.keys.day), cashRaised: num(last.m.capCashRaised), currency: text(last.keys.currency) } : null;
+  // Only a priced round has a post money valuation: the latest one with a figure, by the day it closed.
+  const priced = byDay((reads.values?.rows ?? []).filter((v) => capRoundKind(v.keys.kind) !== "convertible" && num(v.m.capPostMoney) !== null)).at(-1);
+  const valuation: CapValuation | null = priced ? { closed: dayOf(priced.keys.day), postMoney: num(priced.m.capPostMoney)!, currency: text(priced.keys.currency) } : null;
   const conv = reads.convertibles?.rows[0];
   return {
     fullyDiluted,
     shareClasses: reads.classes ? reads.classes.rows.length : null,
     pool,
     latestRound,
+    valuation,
     rounds: reads.rounds ? rounds.length : null,
     convertibles: conv
       ? { invested: num(conv.m.capConvertiblesInvested), currency: text(conv.keys.currency), safes: num(conv.m.capSafeCount), notesOutstanding: num(conv.m.capNotesOutstanding) }

@@ -109,15 +109,17 @@ export function capTableItemLines(t: CapTable): CapTableItemLines {
   out.option_pool = poolParts.length ? `${from}: ${poolParts.join(", ")}.` : (refusal("option_pool") ?? undefined);
 
   const r = f.latestRound;
-  const roundFigures = r
-    ? [r.cashRaised !== null ? `${capMoney(r.cashRaised, r.currency)} raised` : null, r.postMoney !== null ? `${capMoney(r.postMoney, r.postMoneyCurrency)} post money` : null].filter(Boolean)
-    : [];
-  const roundWords = r ? [capRoundWords(r), ...roundFigures].join(", ") : null;
+  const v = f.valuation;
+  // The valuation joins the latest round when it is that round's; else it has its own sentence.
+  const sameRound = !!r && !!v && r.kind === "priced" && r.closed === v.closed;
+  const postMoney = v ? `${capMoney(v.postMoney, v.currency)} post money` : null;
+  const roundWords = r ? [capRoundWords(r), r.cashRaised !== null ? `${capMoney(r.cashRaised, r.currency)} raised` : null, sameRound ? postMoney : null].filter(Boolean).join(", ") : null;
+  const valueWords = v && !sameRound ? `${capRoundWords({ kind: "priced", closed: v.closed })}, ${postMoney}` : null;
   const c = f.convertibles;
   const convWords = c
     ? [c.safes !== null ? plural(c.safes, "SAFE", "SAFEs") : null, c.invested !== null ? `${capMoney(c.invested, c.currency)} in SAFEs and notes` : null].filter(Boolean).join(", ")
     : "";
-  const roundsLine = [roundWords ? `${roundWords}.` : null, convWords ? `${convWords.charAt(0).toUpperCase()}${convWords.slice(1)}.` : null].filter(Boolean).join(" ");
+  const roundsLine = [roundWords ? `${roundWords}.` : null, valueWords ? `${valueWords}.` : null, convWords ? `${convWords.charAt(0).toUpperCase()}${convWords.slice(1)}.` : null].filter(Boolean).join(" ");
   out.earlier_rounds = roundsLine ? `${from}: ${roundsLine}` : (refusal("earlier_rounds") ?? undefined);
 
   for (const k of Object.keys(out) as CapTableItem[]) if (!out[k]) delete out[k];
@@ -139,10 +141,9 @@ export function capTableFigureLines(t: CapTable): string[] {
   if (f.pool?.reserved != null) out.push(`Option pool reserved: ${count(f.pool.reserved)}`);
   if (f.pool?.available != null) out.push(`Option pool left: ${count(f.pool.available)}`);
   const r = f.latestRound;
-  if (r) {
-    if (r.cashRaised !== null) out.push(`Cash raised in ${roundIn(r)}: ${capMoney(r.cashRaised, r.currency)}`);
-    if (r.postMoney !== null) out.push(`Post money valuation after ${roundIn(r)}: ${capMoney(r.postMoney, r.postMoneyCurrency)}`);
-  }
+  if (r?.cashRaised != null) out.push(`Cash raised in ${roundIn(r)}: ${capMoney(r.cashRaised, r.currency)}`);
+  const v = f.valuation;
+  if (v) out.push(`Post money valuation after ${roundIn({ kind: "priced", closed: v.closed })}: ${capMoney(v.postMoney, v.currency)}`);
   if (f.rounds) out.push(`Rounds and blocks on the cap table: ${count(f.rounds)}`);
   const c = f.convertibles;
   if (c?.invested != null) out.push(`Invested in SAFEs and notes: ${capMoney(c.invested, c.currency)}`);

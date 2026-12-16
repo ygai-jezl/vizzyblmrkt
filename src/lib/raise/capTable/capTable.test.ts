@@ -125,16 +125,24 @@ describe("reading the cap table", () => {
       fullyDiluted: 10_000_000,
       shareClasses: 4,
       pool: { reserved: 1_000_000, available: 420_000 },
-      latestRound: { kind: "convertible", closed: "2026-03-03", cashRaised: 500_000, currency: "USD", postMoney: null, postMoneyCurrency: null },
+      latestRound: { kind: "convertible", closed: "2026-03-03", cashRaised: 500_000, currency: "USD" },
+      // The SAFEs closed after the priced round, which still gives the valuation.
+      valuation: { closed: "2023-05-01", postMoney: 8_000_000, currency: "USD" },
       rounds: 3,
       convertibles: { invested: 750_000, currency: "USD", safes: 2, notesOutstanding: 100_000 },
     });
   });
 
-  it("matches a priced round to its post money by day and kind, never by a name", () => {
+  it("takes the valuation from the latest priced round with one, by the day it closed, never by a name", () => {
+    const values = READS.round_values!;
+    const later = { ...values, rows: [{ keys: { day: "2025-06-01", kind: "share_class", currency: "EUR" }, m: { capPostMoney: 20_000_000 } }, ...values.rows] };
+    expect(capTableFigures({ values: later }, "2026-12-01").valuation).toEqual({ closed: "2025-06-01", postMoney: 20_000_000, currency: "EUR" });
+    // A priced round with no post money figure, or SAFEs and notes, give none.
+    const none = { ...values, rows: [{ keys: { day: "2026-01-01", kind: "share_class", currency: null }, m: { capPostMoney: null } }, values.rows[0]!] };
+    expect(capTableFigures({ values: none }, "2026-12-01").valuation).toBeNull();
+    // The latest round is the latest by day, whatever order the tool lists them in.
     const seed = READS.rounds!.rows.slice(1, 2);
-    const f = capTableFigures({ rounds: { ...READS.rounds!, rows: seed }, values: READS.round_values }, "2026-12-01");
-    expect(f.latestRound).toEqual({ kind: "priced", closed: "2023-05-01", cashRaised: 1_500_000, currency: "USD", postMoney: 8_000_000, postMoneyCurrency: "USD" });
+    expect(capTableFigures({ rounds: { ...READS.rounds!, rows: [...seed, READS.rounds!.rows[2]!] } }, "2026-12-01").latestRound).toEqual({ kind: "priced", closed: "2023-05-01", cashRaised: 1_500_000, currency: "USD" });
   });
 
   it("adds up the pool from the top plans in force only, and gives no total when a plan lacks its figure", () => {
@@ -248,8 +256,12 @@ describe("the cap table's words", () => {
     expect(capTableItemLines(t)).toEqual({
       cap_table: "From Ledgerly: 10,000,000 fully diluted, 4 share classes. Add Ledgerly's export as the file.",
       option_pool: "From Ledgerly: 1,000,000 reserved, 420,000 left.",
-      earlier_rounds: "From Ledgerly: SAFEs or notes, 3 Mar 2026, $500,000 raised. 2 SAFEs, $750,000 in SAFEs and notes.",
+      earlier_rounds: "From Ledgerly: SAFEs or notes, 3 Mar 2026, $500,000 raised. Priced round, 1 May 2023, $8,000,000 post money. 2 SAFEs, $750,000 in SAFEs and notes.",
     });
+    // When the latest round is the priced one, its valuation joins it.
+    if (t.state !== "read") throw new Error(t.state);
+    const priced: CapTable = { ...t, figures: { ...t.figures, latestRound: { kind: "priced", closed: "2023-05-01", cashRaised: 1_500_000, currency: "USD" } } };
+    expect(capTableItemLines(priced).earlier_rounds).toBe("From Ledgerly: Priced round, 1 May 2023, $1,500,000 raised, $8,000,000 post money. 2 SAFEs, $750,000 in SAFEs and notes.");
     expect(capRoundWords({ kind: "priced", closed: "2026-03-03" })).toBe("Priced round, 3 Mar 2026");
     expect(capRoundWords({ kind: null, closed: null })).toBe("Latest round");
   });
@@ -268,6 +280,7 @@ describe("the cap table's words", () => {
     const lines = capTableFigureLines(t);
     expect(lines).toContain("Fully diluted shares: 10,000,000 (from Ledgerly, as of 25 Nov)");
     expect(lines).toContain("Cash raised in the SAFEs or notes of 3 Mar 2026: $500,000 (from Ledgerly, as of 25 Nov)");
+    expect(lines).toContain("Post money valuation after the priced round of 1 May 2023: $8,000,000 (from Ledgerly, as of 25 Nov)");
     expect(lines).toContain("Notes outstanding: $100,000 (from Ledgerly, as of 25 Nov)");
     expect(capTableFigureLines({ state: "none" })).toEqual([]);
   });

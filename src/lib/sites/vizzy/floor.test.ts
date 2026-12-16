@@ -99,10 +99,45 @@ describe("the small rules", () => {
     // Straight single marks and German low marks are quotation marks too.
     expect(quotesSomeone("One rare plant a month. 'Honestly the best thing I have bought all year,' says Jane.")).toBe(true);
     expect(quotesSomeone("Die Box. ‚Ich liebe diese Box, jeden Monat neu‘")).toBe(true);
-    // A huge run of punctuation inside a quote is read quickly.
+    // A huge run of punctuation inside a quote, or of marks that never close, is read quickly.
     const started = Date.now();
     quotesSomeone(`Plants monthly “a${"!".repeat(40_000)}a”`);
+    quotesSomeone(` 'a`.repeat(13_000));
+    quotesSomeone(` ‘a`.repeat(13_000));
     expect(Date.now() - started).toBeLessThan(500);
+  });
+
+  it("reads an apostrophe inside quoted words as an apostrophe, not a closing mark", () => {
+    for (const quote of [
+      "‘I’m so happy with this soil, it changed my garden,’ says Jane.",
+      "‘I’d buy this soil again tomorrow,’ says Jane.",
+      "'We've never had tomatoes like it,' says Jane.",
+      "'It's the best soil I've ever used,' says Jane.",
+      "‘It’s the best soil I’ve ever used,’ says Jane.",
+      "‚Das gibt’s nur hier‘, sagt Anna.",
+      "Jane says 'this soil is the best I have ever used",
+    ]) {
+      expect(quotesSomeone(quote, "soil"), quote).toBe(true);
+    }
+  });
+
+  it("never takes a shortening and a plural possessive for a quote", () => {
+    for (const ok of [
+      "Stock up 'til Friday on our growers' favourite seed mixes.",
+      "Grab 'em while they last: our customers' top three picks.",
+      "Back for Spring '26: our members' favourite seed box.",
+      "Back for Spring ‘26: our members’ favourite seed box.",
+      "Back to the '90s with our members' favourite seed box.",
+    ]) {
+      expect(quotesSomeone(ok), ok).toBe(false);
+    }
+  });
+
+  it("reads a long quote to its end", () => {
+    const passage = "Every box we send is packed by hand. ".repeat(17).trim();
+    expect(passage.length).toBeGreaterThan(560);
+    expect(quotesSomeone(`“${passage} My kids love it and I tell every friend to buy one.”`, passage)).toBe(true);
+    expect(quotesSomeone(`“${passage}”`, passage)).toBe(false);
   });
 
   it("reads numbers as written, without thousands commas", () => {
@@ -122,6 +157,17 @@ describe("the small rules", () => {
     expect(unsourcedNumbers("packs of 6 330ml", known)).toEqual([]);
     expect(unsourcedNumbers("Top 10 100% natural", knownNumbers("Top 10, and 100% natural"))).toEqual([]);
     expect(unsourcedNumbers("7 330ml cans", known)).toEqual(["7330"]);
+  });
+
+  it("reads a space grouping thousands as one number only", () => {
+    const known = knownNumbers("Plus de 5 000 clients nous font confiance. Livraison en 3 jours. Sachet de 250 g pour 12 mois.");
+    expect(known.has("000")).toBe(false);
+    expect(unsourcedNumbers("Plus de 5 000 clients", known)).toEqual([]);
+    expect(unsourcedNumbers("Plus de 3 000 clients nous font confiance.", known)).toEqual(["3000"]);
+    expect(unsourcedNumbers("Plus de 5 000 000 clients nous font confiance.", known)).toEqual(["5000000"]);
+    expect(unsourcedNumbers("Déjà 12 250 jardiniers inscrits.", known)).toEqual(["12250"]);
+    expect(unsourcedNumbers("Déjà 250 jardiniers inscrits.", knownNumbers("Déjà 12 250 jardiniers inscrits."))).toEqual(["250"]);
+    expect(unsourcedNumbers("3 000g de terreau", knownNumbers("Sac de 5 000g, en 3 jours."))).toEqual(["3000"]);
   });
 
   it("finds a quote word for word, spacing aside, and not with one word changed", () => {

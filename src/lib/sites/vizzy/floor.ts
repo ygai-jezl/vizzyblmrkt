@@ -84,9 +84,11 @@ const DIGIT_RUN = /\p{Nd}[\p{Nd}\s()（）./\-‐‑‒–—―－ー]{5,}\p{Nd
 // Runs of digits that are a date or two years, not a phone number: 12/03/2026, 2026-04-01, 2024-2026.
 const DATE_RUN = /^(?:\p{Nd}{1,2}[./-]\p{Nd}{1,2}[./-]\p{Nd}{2,4}|\p{Nd}{4}[./-]\p{Nd}{1,2}[./-]\p{Nd}{1,2}|\p{Nd}{4}\s?[./\-–]\s?\p{Nd}{4})$/u;
 // Words in quotation marks, in the marks each page language uses: “…”, „…“, "…", «…», »…«, ‘…’,
-// ‚…‘, '…' (not an apostrophe inside a word), 「…」 and 『…』. One character counts too ("A", “+”).
+// ‚…‘, '…', 「…」 and 『…』. One character counts too ("A", “+”). A single mark inside a word is an
+// apostrophe, not a closing mark (‘I’m so happy,’ and ‚Das gibt’s‘ are each one quote), and a
+// single mark is no opening mark after a letter or before a shortening ('26, '90s, 'til, 'em).
 const QUOTED_SPANS =
-  /“(\S(?:[^“”\n]*?\S)?)”|„(\S(?:[^„“”\n]*?\S)?)[“”]|"(\S(?:[^"\n]*?\S)?)"|«\s?(\S(?:[^«»\n]*?\S)?)\s?»|»(\S(?:[^«»\n]*?\S)?)«|‘(\S(?:[^‘’\n]*?\S)?)’|‚(\S(?:[^‚‘’\n]*?\S)?)[‘’]|(?<![\p{L}\p{Nd}])'(\S(?:[^'\n]*?\S)?)'(?!\p{L})|「([^「」\n]+)」|『([^『』\n]+)』/gu;
+  /“(\S(?:[^“”\n]*?\S)?)”|„(\S(?:[^„“”\n]*?\S)?)[“”]|"(\S(?:[^"\n]*?\S)?)"|«\s?(\S(?:[^«»\n]*?\S)?)\s?»|»(\S(?:[^«»\n]*?\S)?)«|(?<![\p{L}\p{Nd}])‘(?!\p{Nd}{2}(?!\p{Nd})|(?:til|em|cause|cos|bout|round|tis|twas|n)(?![\p{L}\p{Nd}]))(\S(?:(?:[^‘’\n]|’(?=\p{L}))*?\S)?)’(?!\p{L})|‚(\S(?:(?:[^‚‘’\n]|’(?=\p{L}))*?\S)?)[‘’](?!\p{L})|(?<![\p{L}\p{Nd}])'(?!\p{Nd}{2}(?!\p{Nd})|(?:til|em|cause|cos|bout|round|tis|twas|n)(?![\p{L}\p{Nd}]))(\S(?:(?:[^'\n]|'(?=\p{L}))*?\S)?)'(?!\p{L})|「([^「」\n]+)」|『([^『』\n]+)』/giu;
 // Words in Japanese or Chinese script, counted by character as they have no spaces.
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 // A quotation long enough to say something: three words, or six characters in Japanese.
@@ -97,9 +99,9 @@ const NONE: ReadonlySet<string> = new Set();
 const said = (s: string) => s.replace(/[’‘]/g, "'").replace(/\s+/g, " ").trim().toLowerCase();
 const QUOTE_LOOK = 280;
 const PUNCT_OR_SPACE = /[\s\p{P}]/u;
-/** Punctuation and spaces around quoted words (¡…!, 「…！」), left out when they are looked for; at most QUOTE_LOOK characters read. */
+/** Punctuation and spaces around quoted words (¡…!, 「…！」), left out when they are looked for. */
 function ends(s: string): string {
-  const c = [...s.slice(0, QUOTE_LOOK * 2)];
+  const c = [...s];
   let a = 0;
   let b = c.length;
   while (a < b && PUNCT_OR_SPACE.test(c[a]!)) a++;
@@ -107,9 +109,11 @@ function ends(s: string): string {
   return c.slice(a, b).join("");
 }
 // An opening quotation mark left open: the words after it are someone speaking too. A straight mark
-// right after a digit is an inch mark (12" pots).
-const OPENERS = /[“„«‘‚「『]|(?<!\p{Nd})"/gu;
-// How much of a field is read whole for a quote the limit cut off: far past any field's limit.
+// right after a digit is an inch mark (12" pots); a single mark after a letter or before a
+// shortening is an apostrophe (growers' picks, Spring ‘26).
+const OPENERS = /[“„«‚「『]|(?<![\p{L}\p{Nd}])['‘](?!\p{Nd}{2}(?!\p{Nd})|(?:til|em|cause|cos|bout|round|tis|twas|n)(?![\p{L}\p{Nd}]))|(?<!\p{Nd})"/giu;
+// How much of a field is read whole for a quote the limit cut off: far past any field's limit, so
+// nothing past it is ever saved.
 const UNCUT = 4000;
 
 /** The bare web addresses a text holds, as written in lower case. */
@@ -137,7 +141,9 @@ export function holdsContact(text: string): boolean {
  * uses ("Join the list"), one or two words in quotes and inch marks (12" pots) don't count.
  * `sources` is everything the page may draw on (sourceText).
  */
-export function quotesSomeone(text: string, sources = ""): boolean {
+export function quotesSomeone(whole: string, sources = ""): boolean {
+  // Nothing past UNCUT is ever saved, and reading no further keeps every look below quick.
+  const text = whole.slice(0, UNCUT);
   const known = said(sources);
   const unsourced = (words: string) => {
     const inner = said(ends(words));
@@ -204,17 +210,29 @@ const normNumber = (n: string) =>
 // A space between digits in a number: 1 000 is one thousand, or two numbers (6 330ml).
 const DIGIT_SPACE = /[ \u00A0\u202F](?=\p{Nd})/u;
 
-/** A number as written, read both ways when a space could join two: 6 330 is 6330, and 6 and 330. */
-function readings(raw: string): { joined: string; parts: string[] } {
+/**
+ * A number as written, and its two numbers too when a space can't be grouping thousands: the first
+ * has four digits or more (2024 120), or the last ends in a percent or has a unit written on it
+ * (10 100%, 6 330ml, 4 500g), and none after the first starts with a zero (5 000 is one number).
+ */
+function readings(raw: string, next: string): { joined: string; parts: string[] } {
+  const joined = normNumber(raw);
   const parts = raw.split(DIGIT_SPACE);
-  return { joined: normNumber(raw), parts: parts.length > 1 ? parts.map(normNumber) : [] };
+  if (parts.length < 2) return { joined, parts: [] };
+  const split = parts.map(normNumber);
+  const two = split.slice(1).every((p) => !/^0\d/.test(p)) && (/^\p{Nd}{4,}$/u.test(parts[0]!) || /%$/.test(joined) || /^\p{L}/u.test(next));
+  return { joined, parts: two ? split : [] };
 }
 
-/** Every number the sources have, read both ways where a space could join two. */
+/** Each number in a text, as written, with the character after it. */
+function numberReadings(text: string): Array<{ joined: string; parts: string[] }> {
+  return [...text.matchAll(NUMBERS)].map((m) => readings(m[0], text[m.index! + m[0].length] ?? ""));
+}
+
+/** Every number the sources have, as two numbers too where a space can't be grouping thousands. */
 export function knownNumbers(text: string): Set<string> {
   const out = new Set<string>();
-  for (const raw of text.match(NUMBERS) ?? []) {
-    const r = readings(raw);
+  for (const r of numberReadings(text)) {
     out.add(r.joined);
     for (const p of r.parts) out.add(p);
   }
@@ -231,10 +249,9 @@ export function sourceText(s: PageSources): string {
   return [s.idea.name, s.idea.product, s.idea.hypothesis, s.idea.joinWords, s.brand.name, s.brand.category, s.brand.statement, ...s.brand.isNot, ...s.brand.questions, ...s.knowledge.map((k) => `${k.title} ${k.text}`)].join("\n");
 }
 
-/** Numbers in a field that the sources don't have, read either way where a space could join two. */
+/** Numbers in a field that the sources don't have, as one number or, where a space can't be grouping thousands, as two. */
 export function unsourcedNumbers(text: string, known: ReadonlySet<string>): string[] {
-  return (text.match(NUMBERS) ?? [])
-    .map(readings)
+  return numberReadings(text)
     .filter((r) => !known.has(r.joined) && !(r.parts.length > 0 && r.parts.every((p) => known.has(p))))
     .map((r) => r.joined);
 }

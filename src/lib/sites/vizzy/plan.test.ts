@@ -100,6 +100,20 @@ describe("findQuotes", () => {
     const quote = "「毎月の植物が楽しみで、育て方のカードは家族みんなで読んでいます」";
     const k = ["（田中さんのご家族）", "――佐藤さんのお母様", "――鈴木さんの娘さん", "――田中さんが紹介してくれた佐藤さん", "――佐藤が紹介した山田さん"].map((who, i) => passage(`K${i + 1}`, quote + who));
     expect(findQuotes(k, 6)).toEqual([]);
+    const titled = ["――田中が紹介した佐藤店長", "――田中さんが紹介してくれた佐藤先生", "――田中さんが紹介してくれた佐藤"].map((who, i) => passage(`T${i + 1}`, quote + who));
+    expect(findQuotes(titled, 6)).toEqual([]);
+  });
+
+  it("stops a Japanese name written with a space before the sentence after it", () => {
+    const quote = "「毎月の植物が楽しみで、育て方のカードは家族みんなで読んでいます」";
+    const after = ["、佐藤 花子さんは笑顔で語った。", "、佐藤　花子さんは語る。", "――山田 太郎さんが話してくれた", " Emma Watsonさんは語った", "――ジョン スミスさんは話す"];
+    const names = after.map((who) => findQuotes([passage("K1", quote + who)])[0]?.name);
+    expect(names).toEqual(["佐藤 花子さん", "佐藤　花子さん", "山田 太郎さん", "Emma Watsonさん", "ジョン スミスさん"]);
+  });
+
+  it("finds a quote with its comma inside the closing mark, and one opening with ¡", () => {
+    expect(findQuotes([passage("K1", '"The care cards are the best part of the box," Priya Shah, Leeds')]).map((x) => x.name)).toEqual(["Priya Shah, Leeds"]);
+    expect(findQuotes([passage("K1", '"¡Me encanta esta caja de plantas cada mes!" María López')]).map((x) => x.name)).toEqual(["María López"]);
   });
 
   it("never takes words between quoted words that start with punctuation for a quote", () => {

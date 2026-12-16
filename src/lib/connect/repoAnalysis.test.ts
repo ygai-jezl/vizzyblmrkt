@@ -480,7 +480,8 @@ describe("a map Base44's AI proposed (Work task 34)", () => {
     const { db, connection } = await world();
     for (let i = 0; i < 20; i += 1) db.seed("repo_analyses", `ra_${String(i).padStart(24, "0")}`, { tenantId: "ten_A", connectionId: connection.id, status: "done", acceptedAt: new Date(NOW - 90_000).toISOString(), createdAt: new Date(NOW - 100_000 + i).toISOString(), repos: [{ provider: "github", url: "https://github.com/acme/web", ref: null, label: "web" }], map: MAP });
     const first = await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW });
-    const second = await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW + 1000 });
+    // Two days on, so the first is older than the last day's read too: the proposals' own read finds it.
+    const second = await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW + 2 * 86_400_000 });
     // The second saw the first, past the 20, and replaced it.
     expect(second.ok && second.value.replaced).toBe(1);
     vi.stubEnv("BASE44_MCP_ENABLED", "true");
@@ -488,11 +489,76 @@ describe("a map Base44's AI proposed (Work task 34)", () => {
     vi.stubEnv("API_V2_ENABLED", "true");
     for (const k of ["WORK_ENABLED", "WORK_KEYS_ENABLED", "SITES_MCP_ENABLED"]) vi.stubEnv(k, "true");
     try {
-      expect((await listRepoAnalyses(ctx, connection.id, db, NOW + 2000))[0]!.id).toBe(second.ok ? second.value.analysis.id : "");
+      expect((await listRepoAnalyses(ctx, connection.id, db, NOW + 2 * 86_400_000 + 1000))[0]!.id).toBe(second.ok ? second.value.analysis.id : "");
     } finally {
       vi.unstubAllEnvs();
     }
     expect(first.ok).toBe(true);
+  });
+
+  describe("past 20 runs learned from code, whose ids are random so a read by product returns any 20", () => {
+    const SWITCHES = ["BASE44_MCP_ENABLED", "BASE44_CONNECT_ENABLED", "API_V2_ENABLED", "WORK_ENABLED", "WORK_KEYS_ENABLED", "SITES_MCP_ENABLED"];
+    // The fake returns rows as seeded, so 20 old runs fill the read by product and the row that matters comes after.
+    const twentyRuns = (db: FakeFirestore, connectionId: string, n = 20) => {
+      for (let i = 0; i < n; i += 1) db.seed("repo_analyses", `ra_${String(i).padStart(24, "0")}`, { tenantId: "ten_A", connectionId, status: "done", acceptedAt: new Date(NOW - 3 * 86_400_000).toISOString(), createdAt: new Date(NOW - 3 * 86_400_000 - i).toISOString(), repos: [{ provider: "github", url: "https://github.com/acme/web", ref: null, label: "web" }], map: MAP });
+    };
+    const running = (db: FakeFirestore, connectionId: string, at = NOW - 60_000) =>
+      db.seed("repo_analyses", "ra_ffffffffffffffffffffffff", { tenantId: "ten_A", connectionId, status: "running", createdAt: new Date(at).toISOString(), repos: [{ provider: "github", url: "https://github.com/acme/web", ref: null, label: "web" }] });
+
+    it("still holds a proposal back for a learn from the repo that is running", async () => {
+      const { db, connection } = await world();
+      twentyRuns(db, connection.id);
+      running(db, connection.id);
+      expect(await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW })).toMatchObject({ ok: false, status: 409, error: "analysis_in_progress" });
+    });
+
+    it("still steps aside for a learn from the repo that starts while it is kept", async () => {
+      const { db, connection } = await world();
+      twentyRuns(db, connection.id);
+      const create = TenantCollection.prototype.create;
+      const spy = vi.spyOn(TenantCollection.prototype, "create").mockImplementation(async function (this: unknown, ...args: Parameters<typeof create>) {
+        const [id, data] = args;
+        if ((data as { source?: string }).source === "base44") running(db, connection.id, NOW - 1);
+        return create.call(this, id, data);
+      });
+      expect(await proposeProductMap(ctx, connection.id, { steps: STEPS, facts: [] }, { db, nowMs: NOW })).toMatchObject({ ok: false, status: 409, error: "analysis_in_progress" });
+      spy.mockRestore();
+      expect(await forTenant(ctx, db).repoAnalyses.getById(proposalId("ten_A", new Date(NOW).toISOString(), 0))).toMatchObject({ status: "failed", error: "superseded" });
+    });
+
+    it("lists a learn from the repo still running first, and replaces a proposal kept while it started", async () => {
+      const { db, connection, trigger } = await world();
+      twentyRuns(db, connection.id);
+      db.seed("repo_analyses", "ra_zb44_kept_meanwhile", { tenantId: "ten_A", connectionId: connection.id, source: "base44", status: "done", createdAt: new Date(NOW + 5).toISOString(), repos: [], map: { summary: "Newer." } });
+      for (const k of SWITCHES) vi.stubEnv(k, "true");
+      try {
+        const started = await startRepoAnalysis(ctx, connection.id, { repos: [{ url: "github.com/acme/web" }] }, { db, nowMs: NOW, trigger });
+        expect(await forTenant(ctx, db).repoAnalyses.getById("ra_zb44_kept_meanwhile")).toMatchObject({ status: "failed", error: "superseded" });
+        db.seed("repo_analyses", "ra_zb44_accepted", { tenantId: "ten_A", connectionId: connection.id, source: "base44", status: "done", acceptedAt: new Date(NOW + 10).toISOString(), createdAt: new Date(NOW + 10).toISOString(), repos: [], map: { summary: "Kept." } });
+        expect((await listRepoAnalyses(ctx, connection.id, db, NOW + 20))[0]!.id).toBe(started.ok ? started.value.analysis.id : "");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it("reads more only past 20 runs, and only while the switch is on", async () => {
+      const reads = async (n: number, on: boolean) => {
+        const { db, connection } = await world();
+        twentyRuns(db, connection.id, n);
+        if (on) for (const k of SWITCHES) vi.stubEnv(k, "true");
+        const spy = vi.spyOn(TenantCollection.prototype, "find");
+        try {
+          await listRepoAnalyses(ctx, connection.id, db, NOW);
+          return spy.mock.calls.length;
+        } finally {
+          spy.mockRestore();
+          vi.unstubAllEnvs();
+        }
+      };
+      expect(await reads(20, false)).toBe(1);
+      expect(await reads(19, true)).toBe(1);
+      expect(await reads(20, true)).toBe(3);
+    });
   });
 
   it("waits for the newest code map to be reviewed, even under a proposal", async () => {

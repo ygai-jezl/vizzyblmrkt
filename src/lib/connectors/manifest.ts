@@ -442,7 +442,8 @@ const McpMethodSchema = z
      */
     verify: z.object({ tool: ToolName, args: McpArgs.optional(), account: JsonPath.optional(), label: JsonPath.optional(), currency: JsonPath.optional() }).strict(),
     /**
-     * Where a refusing tool's text names its reason (a JSON path, such as error.code), and which
+     * Where a refusing tool's text names its reason (a JSON path, such as error.code, or up to three
+     * tried in order when the provider's docs don't settle which, the first that holds text winning), and which
      * reasons are a plan without the API (plan_refused), a key turned down or missing a read
      * permission (token_refused), a call too many (rate_limited), an item asked for that isn't
      * there (item_not_found, which leaves the connection's health alone), a role at the provider
@@ -452,7 +453,7 @@ const McpMethodSchema = z
      */
     toolErrors: z
       .object({
-        code: JsonPath,
+        code: z.union([JsonPath, z.array(JsonPath).min(1).max(3)]),
         plan: z.array(z.string().min(1).max(60)).max(5).optional(),
         token: z.array(z.string().min(1).max(60)).max(5).optional(),
         rate: z.array(z.string().min(1).max(60)).max(5).optional(),

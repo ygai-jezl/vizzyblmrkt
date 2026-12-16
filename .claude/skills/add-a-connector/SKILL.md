@@ -124,7 +124,9 @@ produces: [{
   the server (`src/lib/connectors/people.ts`), so no email leaves. Vizzy's generic reads take
   numbers only.
 - `toolErrors` says where a refusing tool names its reason, and which reasons mean a plan without
-  the API (with `planNeeded`), a refused key, slow down, or an item that isn't there.
+  the API (with `planNeeded`), a refused key, slow down, an item that isn't there, or a role at the
+  vendor that can't see one read (`role`, which leaves the connection well). When the vendor's docs
+  don't settle where the reason is, `code` lists up to three paths, tried in order.
 - An MCP stream is collected by day only, one row of totals a day, and at most one stream is
   collected. A day the tool doesn't list is kept with no numbers, never as zero.
 - The schema refuses an MCP connector with hooks of its own, a server off its hosts, a stream with

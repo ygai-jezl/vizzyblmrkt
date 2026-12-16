@@ -123,11 +123,17 @@ export function toolRefusal(manifest: Partial<Pick<ConnectorManifest, "connect">
 
 const rulesOf = (manifest: Partial<Pick<ConnectorManifest, "connect">>) => (manifest.connect ? mcpMethod({ connect: manifest.connect })?.toolErrors : undefined);
 
-/** The reason a tool's text names where the manifest says, from its first text block's JSON. */
+/**
+ * The reason a tool's text names where the manifest says, from its structured content or its first
+ * text block's JSON: at the first of the manifest's paths that holds text.
+ */
 function reasonIn(rules: NonNullable<ReturnType<typeof rulesOf>>, content: readonly unknown[], structured?: unknown): unknown {
-  if (structured !== undefined && typeof valueAt(structured, rules.code) === "string") return valueAt(structured, rules.code);
+  const paths = typeof rules.code === "string" ? [rules.code] : rules.code;
+  const at = (data: unknown) => paths.map((p) => valueAt(data, p)).find((v) => typeof v === "string");
+  const fromStructured = structured !== undefined ? at(structured) : undefined;
+  if (fromStructured !== undefined) return fromStructured;
   const block = content.find((c): c is { type: "text"; text: string } => !!c && typeof c === "object" && (c as { type?: unknown }).type === "text" && typeof (c as { text?: unknown }).text === "string");
-  return block ? valueAt(jsonIn(block.text), rules.code) : undefined;
+  return block ? at(jsonIn(block.text)) : undefined;
 }
 
 /**

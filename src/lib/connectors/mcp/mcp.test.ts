@@ -405,6 +405,11 @@ describe("one row reads, event times and a refusing tool's reason", () => {
     expect(toolRefusal(withMissing, text("not_found"))).toBe("item_not_found");
     const withServer = { connect: [{ ...withRules.connect[0]!, toolErrors: { ...withRules.connect[0]!.toolErrors, server: ["internal_server_error"] } }] };
     expect(toolRefusal(withServer, text("internal_server_error"))).toBe("provider_error");
+    // Several paths, tried in order: the first that holds text names the reason.
+    const twoPaths = { connect: [{ ...withRules.connect[0]!, toolErrors: { ...withRules.connect[0]!.toolErrors, code: ["error.code", "code"] } }] };
+    expect(toolRefusal(twoPaths, text("forbidden"))).toBe("token_refused");
+    expect(toolRefusal(twoPaths, [{ type: "text", text: JSON.stringify({ code: "rate_limit_exceeded", message: "Made-up words" }) }])).toBe("rate_limited");
+    expect(toolRefusal(twoPaths, [{ type: "text", text: JSON.stringify({ error: { code: 7 }, code: "plan_restriction" }) }])).toBe("plan_refused");
     // A role that can't see the read, only where the manifest lists its code.
     expect(toolRefusal(withRules, text("role_required"))).toBe("query_refused");
     const withRole = { connect: [{ ...withRules.connect[0]!, toolErrors: { ...withRules.connect[0]!.toolErrors, role: ["role_required"] } }] };

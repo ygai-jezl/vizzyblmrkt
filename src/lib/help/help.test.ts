@@ -3308,3 +3308,24 @@ describe("Lists and boards (LISTS_ENABLED, piece E)", () => {
     expect(drawerBodyProps({ lists: true, listsVizzy: true } as never)).toMatchObject({ lists: true, listsVizzy: true });
   });
 });
+
+describe("The cap table in the Raise kit (RAISE_CAP_TABLE_ENABLED)", () => {
+  const md = (slug: string, props: HelpBodyProps) => docToMarkdown(HELP_BODIES[slug]!(props), "https://app.example.com");
+
+  it("links the data room's section to application drafts only while they show the cap table", () => {
+    expect(md("data-room", { raiseCapTable: true, applicationsCapTable: true })).toContain("[Application drafts](https://app.example.com/help/application-drafts.md)");
+    expect(md("data-room", { raiseCapTable: true, applicationsCapTable: false })).not.toContain("/help/application-drafts");
+  });
+
+  it("says how long Vizzy's chat keeps the figures it was given, only while chats expire", () => {
+    expect(md("application-drafts", { raiseCapTable: true, applicationsVizzy: true, vizzyChatDays: 30 })).toContain("until the chat is deleted 30 days after it starts");
+    expect(md("application-drafts", { raiseCapTable: true, applicationsVizzy: true, vizzyChatDays: null })).not.toContain("until the chat is deleted");
+  });
+
+  it("says the read keeps no figure, and a figure put in an answer is saved with it and stays out of brand search", () => {
+    const text = md("application-drafts", { raiseCapTable: true, applicationsVizzy: true });
+    expect(text).toContain("Reading the figures keeps none of them.");
+    expect(text).toContain("saved with the answer, like anything you type");
+    expect(text).toContain("stay out of brand search");
+  });
+});

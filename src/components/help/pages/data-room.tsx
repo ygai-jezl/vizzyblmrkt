@@ -4,7 +4,7 @@ import type { HelpBodyProps } from "@/lib/help/pages";
 import { isRoomChatEnabled } from "@/lib/raise/room/chat/flags";
 import { CONNECTED_COPY } from "@/components/admin/connectors/words";
 import { isRaiseRoomLinksEnabled, isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomViewsEnabled, isRoomViewsPeopleEnabled } from "@/lib/raise/room/flags";
-import { isRoomCapTableEnabled } from "@/lib/raise/capTable/flags";
+import { isApplicationsCapTableEnabled, isRoomCapTableEnabled } from "@/lib/raise/capTable/flags";
 import { CAP_TABLE_COPY, capUnpickedWords, capWhyWords } from "@/lib/raise/capTable/words";
 import { starterItem } from "@/lib/raise/room/types";
 import { ROOM_DRIVE_WORDS, ROOM_KIT_WORDS, ROOM_MESSAGES, ROOM_STATUS_WORDS, ROOM_VIEWS_WORDS, ROOM_VIZZY_WORDS, ROOM_WHERE_WORDS, ROOM_WORDS } from "@/lib/raise/room/words";
@@ -19,7 +19,7 @@ import { ROOM_DRIVE_WORDS, ROOM_KIT_WORDS, ROOM_MESSAGES, ROOM_STATUS_WORDS, ROO
  * with data room links and names from connected tools too (`roomViewsPerson`), that an admin sees
  * on the page of a person on the Investors board the items they opened. With RAISE_CAP_TABLE_ENABLED
  * (`raiseCapTable`, isRoomCapTableEnabled), the connected cap table's lines under three items, for the
- * team only.
+ * team only; with application drafts on too (`applicationsCapTable`), a link to their cap table section.
  */
 export default function DataRoomHelp({
   ideaWords,
@@ -29,6 +29,7 @@ export default function DataRoomHelp({
   roomViews = isRoomViewsEnabled(),
   roomViewsPerson = isRaiseRoomLinksEnabled() && isRoomViewsPeopleEnabled(),
   raiseCapTable = isRoomCapTableEnabled(),
+  applicationsCapTable = isApplicationsCapTableEnabled(),
 }: HelpBodyProps = {}) {
   const D = ROOM_DRIVE_WORDS;
   const VW = ROOM_VIEWS_WORDS;
@@ -289,10 +290,12 @@ export default function DataRoomHelp({
               investor updates never show cap table figures either.
             </li>
             <li>Marking an item Ready still needs your own link to the file, such as the export from your cap table tool.</li>
-            <li>
-              Application answers about rounds, money raised or valuation are offered the same figures:{" "}
-              <Open href="/help/application-drafts#cap-table">Application drafts</Open> says how.
-            </li>
+            {applicationsCapTable ? (
+              <li>
+                Application answers about rounds, money raised or valuation are offered the same figures:{" "}
+                <Open href="/help/application-drafts#cap-table">Application drafts</Open> says how.
+              </li>
+            ) : null}
           </UL>
           <Messages
             rows={[

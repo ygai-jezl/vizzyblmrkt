@@ -69,6 +69,8 @@ interface Shell {
   roomViewsPerson: boolean;
   /** The cap table in the Raise kit (isRaiseCapTableEnabled(), from the server), for the How to drawer. */
   raiseCapTable: boolean;
+  /** The cap table's figures in application answers (isApplicationsCapTableEnabled(), from the server), for the How to drawer. */
+  applicationsCapTable: boolean;
   /** Google Drive files in a programme's Knowledge (isKnowledgeDriveEnabled(), from the server), for the How to drawer. */
   knowledgeDrive: boolean;
   /** Vizzy answers an application's questions (isVizzyRaiseApplicationsEnabled(), from the server), for the How to drawer. */
@@ -234,6 +236,7 @@ export function ShellProvider({
   roomViews = false,
   roomViewsPerson = false,
   raiseCapTable = false,
+  applicationsCapTable = false,
   knowledgeDrive = false,
   applicationsVizzy = false,
   views = false,
@@ -344,6 +347,8 @@ export function ShellProvider({
   roomViewsPerson?: boolean;
   /** The cap table in the Raise kit (isRaiseCapTableEnabled(), from the server): the data room's and application drafts' help say so. */
   raiseCapTable?: boolean;
+  /** The cap table's figures in application answers (isApplicationsCapTableEnabled(), from the server): the data room's help links to them. */
+  applicationsCapTable?: boolean;
   /** Google Drive files in a programme's Knowledge (isKnowledgeDriveEnabled(), from the server): the knowledge and Connected data help say so. */
   knowledgeDrive?: boolean;
   /** Vizzy answers an application's questions (isVizzyRaiseApplicationsEnabled(), from the server): the applications help says so. */
@@ -533,6 +538,7 @@ export function ShellProvider({
       roomViews,
       roomViewsPerson,
       raiseCapTable,
+      applicationsCapTable,
       knowledgeDrive,
       applicationsVizzy,
       vizzySites,
@@ -586,7 +592,7 @@ export function ShellProvider({
       // With Vizzy and the data room on, the Room tab hears its suggestions on any page.
       onCanvasSaved: journeyInContext || personInContext || raiseInContext || roomVizzy || vizzySites ? saved.add : null,
     }),
-    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, vizzySites, sitesFullEditor, sitesCanvas, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, personFirm, deckLooks, lookResults, roomChat, roomQuestions, roomVizzy, roomDrive, roomViews, roomViewsPerson, raiseCapTable, knowledgeDrive, applicationsVizzy, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, planActions, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, agentRecordDecks, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, slidesExport, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, stampInputs, loopsRetro, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery, sitesKeys, consentCheck, consentWording],
+    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, vizzySites, sitesFullEditor, sitesCanvas, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, personFirm, deckLooks, lookResults, roomChat, roomQuestions, roomVizzy, roomDrive, roomViews, roomViewsPerson, raiseCapTable, applicationsCapTable, knowledgeDrive, applicationsVizzy, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, planActions, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, agentRecordDecks, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, slidesExport, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, stampInputs, loopsRetro, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery, sitesKeys, consentCheck, consentWording],
   );
   return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
 }

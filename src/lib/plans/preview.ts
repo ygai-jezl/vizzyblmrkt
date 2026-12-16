@@ -67,6 +67,8 @@ export const EXCLUDED_EFFECT: Record<MeteredFeature, string> = {
   publisher_articles: "Publisher articles already read are kept, and no new ones are read.",
   // src/lib/raise/room/chat/access.ts (the room page box and Try it ask on every question)
   room_chat: "Ask the room is hidden on room pages and new questions are refused. Questions already kept stay for their 180 days.",
+  // src/lib/canvas/kinds/sitePage.ts (Vizzy's plans, drafts and changes), src/components/admin/sites/SitePageCard.tsx
+  site_build: "Vizzy stops writing idea pages and Ask Vizzy to write it is hidden. Pages already made are kept, and Make a page still works.",
 };
 
 export interface FeatureChange {

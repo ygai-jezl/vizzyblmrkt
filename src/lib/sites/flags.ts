@@ -5,7 +5,8 @@ import { isWorkKeysEnabled } from "@/lib/work/flags";
  * page it hosts, the page keys that let that page talk to YouGrow, and test sign-ups from a
  * person's own computer. Then page visits and the sign-up rate (Work task 20, slice 2), and the
  * brand's look (Work task 21, slice 3), and building a page in a person's own AI editor (Work task
- * 22, slice 4), and a page for any idea made from blocks (Work task 23, slice 5). Each switch is off
+ * 22, slice 4), a page for any idea made from blocks (Work task 23, slice 5), and Vizzy writing that
+ * page (Work task 24, slice 6). Each switch is off
  * unless it is exactly "true", and off means the app behaves as it did before.
  */
 
@@ -120,4 +121,15 @@ export function isSitesEditorEnabled(): boolean {
  */
 export function isSitesTagVerifyEnabled(): boolean {
   return process.env.SITES_TAG_VERIFY_ENABLED === "true" && isSitesPageKeysEnabled();
+}
+
+/**
+ * Vizzy writes an idea's page (Work task 24, slice 6): the plan card in the chat, Vizzy's page
+ * tools, Ask Vizzy to write it on the page card, and the Vizzy part of the page's help (needs
+ * SITES_EDITOR_ENABLED). Each brand also needs the plan feature `site_build`, checked live. Off:
+ * no Vizzy button, Vizzy's page tools answer that pages aren't switched on, and Make a page works
+ * as before.
+ */
+export function isVizzySitesEnabled(): boolean {
+  return process.env.VIZZY_SITES_ENABLED === "true" && isSitesEditorEnabled();
 }

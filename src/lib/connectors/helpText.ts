@@ -2,7 +2,7 @@ import { meaningsOf } from "@/lib/metrics/meanings";
 import { HEALTH_STATES, type HealthState } from "@/lib/types/dataConnection";
 import { allConnectors } from "./catalog";
 import { lagWords } from "./lag";
-import { collectedStream, givesFiles, keepsWords, mcpKeyOf, mcpOAuthOf, oauthMethod, shareMethod, type ConnectorIcon, type ConnectorManifest } from "./manifest";
+import { collectedStream, givesFiles, keepsWords, mcpKeyOf, mcpMethod, mcpOAuthOf, oauthMethod, shareMethod, type ConnectorIcon, type ConnectorManifest } from "./manifest";
 import { CONNECTOR_ERRORS, FILES_SIGN_IN_PICK, SIGNIN_REASONS } from "./messages";
 
 /**
@@ -44,6 +44,8 @@ export interface ConnectorHelp {
   signIn: { steps: string[]; reads: string[] } | null;
   /** How to connect by signing in to the tool's own MCP server (ADR-0046): the steps, and how to remove access there. */
   mcpSignIn: { steps: string[]; remove: string } | null;
+  /** True when its tools can say the role signed in there can't see a read (toolErrors.role), for that message. */
+  roleRefused: boolean;
   /** How to connect by sharing access, when it can: the role to give, the steps and what it reads. */
   share: { role: string; steps: string[]; reads: string[] } | null;
   disconnect: string;
@@ -127,6 +129,7 @@ export function connectorHelp(m: ConnectorManifest): ConnectorHelp {
           : null,
     signIn: signIn ? { steps: signInSteps(m), reads: m.shares.filter((s) => s.direction === "read" && s.needs.some((n) => signIn.scopes.includes(n))).map((s) => s.what) } : null,
     mcpSignIn: mcpSignIn ? { steps: mcpSignIn.steps, remove: mcpSignIn.auth.remove } : null,
+    roleRefused: Boolean(mcpMethod(m)?.toolErrors?.role?.length),
     share: share
       ? { role: share.role, steps: shareSteps(m, share.steps), reads: m.shares.filter((s) => s.direction === "read" && s.needs.some((n) => share.scopes.includes(n))).map((s) => s.what) }
       : null,

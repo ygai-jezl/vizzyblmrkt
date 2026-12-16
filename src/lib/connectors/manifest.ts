@@ -834,6 +834,12 @@ export const ConnectorManifestSchema = z
     publisher: z.literal("yougrow"),
     /** The switch that lists it (src/lib/connectors/flags.ts reads it); never a platform switch. */
     switch: ConnectorSwitch,
+    /**
+     * True when a brand may hold only one connection of this connector: a second sign in is refused
+     * with plain words, so the reads of a use never mix two accounts (two companies' cap tables, say).
+     * Signing in again on the connection a brand has stays open.
+     */
+    onePerBrand: z.literal(true).optional(),
     connect: z.array(ConnectMethodSchema).min(1).max(3),
     api: z
       .object({

@@ -9,7 +9,7 @@ import { can, type ConnectorActor } from "../grants";
 import { VERIFY_HOOKS } from "../handlers";
 import { healthyAt } from "../health";
 import { mcpOAuthOf, type McpOAuth } from "../manifest";
-import { connectorMessage, MCP_SIGN_IN_BUSY, SIGNIN_REASONS, type SignInReason } from "../messages";
+import { connectorMessage, MCP_SIGN_IN_BUSY, onePerBrandMessage, SIGNIN_REASONS, type SignInReason } from "../messages";
 import { getConnector, knownConnector } from "../registry";
 import { changePropertyPlan, newDataConnectionId, type ServiceDeps, type ServiceResult } from "../service";
 import { connectorsOrigin, COOKIE_MAX_AGE_SEC, cookieValue, FUTURE_SKEW_MS, readState, sameText, StartBodySchema, stateCookieName, stateIdOf, type StartedSignIn } from "../signIn";
@@ -97,6 +97,12 @@ export function isMcpSignInConnector(connectorId: string): boolean {
 }
 
 /** Start a sign in to a connector's MCP server, or for one of its connections to sign in again. Admins only. */
+/** Whether the brand has a connected connection of this connector. */
+async function hasConnection(ctx: TenantContext, connectorId: string, deps: { db?: FirestoreLike }): Promise<boolean> {
+  const found = await forTenant(ctx, deps.db).dataConnections.find({ where: [["connectorId", "==", connectorId], ["status", "==", "connected"]], limit: 1 });
+  return found.length > 0;
+}
+
 export async function startMcpSignIn(ctx: TenantContext, actor: ConnectorActor, connectorId: string, body: unknown, headers: Headers, deps: McpSignInDeps = {}): Promise<ServiceResult<StartedSignIn>> {
   const m = getConnector(connectorId);
   if (!m) return refused(404, "not_found");
@@ -112,6 +118,8 @@ export async function startMcpSignIn(ctx: TenantContext, actor: ConnectorActor, 
   if (!origin) return refused(503, "signin_unconfigured", "This copy of YouGrow has no sign in address set (CONNECTORS_OAUTH_ORIGIN). Ask whoever runs it to set one.");
 
   const connectionId = parsed.data.connectionId ?? null;
+  // A connector a brand connects only once: a new sign in is refused while one is connected; signing in again on it stays open.
+  if (!connectionId && m.onePerBrand && (await hasConnection(ctx, m.id, deps))) return refused(409, "one_per_brand", onePerBrandMessage(m.name));
   if (connectionId) {
     const conn = await forTenant(ctx, deps.db).dataConnections.getById(connectionId);
     if (!conn || conn.connectorId !== m.id || conn.status !== "connected") return refused(404, "not_found");
@@ -320,6 +328,8 @@ export async function finishMcpSignIn(
     if (replaced.record) await endOldGrant(ctx, { id, connectorId: m.id, ...replaced.record }, grant, refreshToken, method.auth, deps);
     return { ok: true, connectorId: m.id, connectionId: id, reconnected: true, cookieName };
   }
+  // A connector a brand connects only once: two sign ins started together save only the first.
+  if (m.onePerBrand && (await hasConnection(ctx, m.id, deps).catch(() => true))) return dropped("one_per_brand");
   // One connection per account a brand reads: another already reading it keeps it.
   if (checked.account) {
     const existing = await conns.find({

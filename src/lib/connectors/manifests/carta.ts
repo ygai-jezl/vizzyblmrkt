@@ -53,6 +53,8 @@ export const cartaManifest: ConnectorManifestInput = {
   category: "fundraising",
   publisher: "yougrow",
   switch: "CONNECTOR_CARTA_ENABLED",
+  // One company per brand: a co-admin's new sign in would add a second company, and reads by use would mix two cap tables.
+  onePerBrand: true,
   connect: [
     {
       method: "mcp",

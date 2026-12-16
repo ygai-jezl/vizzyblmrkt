@@ -176,6 +176,11 @@ export function signInAccountTakenMessage(noun: string): string {
   return `Another connection reads this ${noun} already, so nothing was saved. Check or disconnect it on Connected.`;
 }
 
+/** A second sign in to a connector a brand may connect only once (onePerBrand), by the tool's name. */
+export function onePerBrandMessage(name: string): string {
+  return `This brand has a ${name} connection already, and it can have only one, so nothing was saved. To sign in with another login, press Reconnect on that connection on Connected.`;
+}
+
 /** A sign in again to an MCP server that can't see the account its connection reads any more, in the tool's word for it. */
 export function signInAccountGoneMessage(noun: string): string {
   return `This sign in can't see the ${noun} this connection reads any more, so nothing was changed. Sign in with the login that can see it.`;
@@ -302,6 +307,7 @@ export const SIGNIN_REASONS = {
   provider_scope_not_granted: "The provider gave YouGrow less access than it asked for, so nothing was saved. Sign in again and allow everything listed.",
   provider_no_refresh: "The provider didn't give YouGrow a lasting sign in, so nothing was saved. Start again.",
   account_taken: signInAccountTakenMessage("account"),
+  one_per_brand: onePerBrandMessage("this tool"),
   oauth_unconfigured: CONNECTOR_ERRORS.oauth_unconfigured,
   account_gone: signInAccountGoneMessage("account"),
 } as const;

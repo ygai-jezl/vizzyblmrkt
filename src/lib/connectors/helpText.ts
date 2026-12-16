@@ -45,6 +45,8 @@ export interface ConnectorHelp {
   /** How to connect by signing in to the tool's own MCP server (ADR-0046): the steps, how to remove access there, and its word for what it reads. */
   /** echo: each answer must name its account (accountEcho), so one that doesn't isn't shown. */
   mcpSignIn: { steps: string[]; remove: string; noun: string; echo: boolean } | null;
+  /** A brand may connect this tool only once (onePerBrand), so a second sign in is refused. */
+  onePerBrand: boolean;
   /** True when its tools can say the role signed in there can't see a read (toolErrors.role), for that message. */
   roleRefused: boolean;
   /** How to connect by sharing access, when it can: the role to give, the steps and what it reads. */
@@ -130,6 +132,7 @@ export function connectorHelp(m: ConnectorManifest): ConnectorHelp {
           : null,
     signIn: signIn ? { steps: signInSteps(m), reads: m.shares.filter((s) => s.direction === "read" && s.needs.some((n) => signIn.scopes.includes(n))).map((s) => s.what) } : null,
     mcpSignIn: mcpSignIn ? { steps: mcpSignIn.steps, remove: mcpSignIn.auth.remove, noun: mcpAccountNoun(m) ?? "account", echo: !!mcpSignIn.accountEcho } : null,
+    onePerBrand: !!m.onePerBrand,
     roleRefused: Boolean(mcpMethod(m)?.toolErrors?.role?.length),
     share: share
       ? { role: share.role, steps: shareSteps(m, share.steps), reads: m.shares.filter((s) => s.direction === "read" && s.needs.some((n) => share.scopes.includes(n))).map((s) => s.what) }

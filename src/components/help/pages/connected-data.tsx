@@ -9,7 +9,7 @@ import { isKnowledgeDriveEnabled } from "@/lib/knowledge/flags";
 import { KNOWLEDGE_DRIVE_WORDS } from "@/lib/knowledge/driveSource";
 import { ROOM_DRIVE_WORDS, ROOM_VIEWS_WORDS } from "@/lib/raise/room/words";
 import { COLLECT_HELP, connectedDataHelp, FILES_UNLOCKS, filesSignInLine, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP, type ConnectorHelp } from "@/lib/connectors/helpText";
-import { accountUnconfirmedMessage, CONNECTOR_ERRORS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, MCP_SIGN_IN_BUSY, otherAccountKeyMessage, PEOPLE_UNAVAILABLE, planRefusedMessage, roleRefusedMessage, signedInAccountNeededMessage, signerPicksMessage, signInAgainMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
+import { accountUnconfirmedMessage, CONNECTOR_ERRORS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, MCP_SIGN_IN_BUSY, onePerBrandMessage, otherAccountKeyMessage, PEOPLE_UNAVAILABLE, planRefusedMessage, roleRefusedMessage, signedInAccountNeededMessage, signerPicksMessage, signInAgainMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
 import { DRIVE_OFF_MESSAGE, PICKER_NOT_YOURS, PICKER_UNCONFIGURED } from "@/lib/connectors/picker";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { allConnectors } from "@/lib/connectors/catalog";
@@ -636,6 +636,7 @@ export default function ConnectedDataHelp({
                 [help.signInReasons.discovery_failed, "The tool's sign in didn't answer. Try again later."],
                 [help.signInReasons.wrong_issuer, "Start again from the tool's page on Browse."],
                 [help.signInReasons.account_taken, "Use the connection already there, or disconnect it first. The message names the account in the tool's own word, such as company."],
+                ...mcpSignIns.filter((c) => c.onePerBrand).map((c): [string, string] => [onePerBrandMessage(c.name), `A brand keeps one ${c.name} connection. To read with another ${c.name} login, press Reconnect on that connection and sign in with it.`]),
                 [help.messages.oauth_unconfigured, "Whoever runs your copy checks the tool's app settings, then you sign in again."],
                 [help.signInReasons.account_gone, "Sign in again with the login that can see the account, or choose another on Connected."],
                 [MCP_SIGN_IN_BUSY, "A brand can start 5 sign ins a minute and 30 an hour. Try again in a minute, and if it shows again, wait up to an hour."],

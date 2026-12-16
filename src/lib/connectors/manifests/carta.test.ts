@@ -4,7 +4,7 @@ import type { TenantContext } from "@/lib/tenant";
 import { MEANINGS, type MeaningKey } from "@/lib/metrics/meanings";
 import type { ConnectorActor } from "../grants";
 import { mcpMethod, mcpOAuthOf, parseManifest, type ConnectorManifestInput } from "../manifest";
-import { accountUnconfirmedMessage, roleRefusedMessage, signedInAccountGoneMessage, signerPicksMessage, signInAgainMessage } from "../messages";
+import { accountUnconfirmedMessage, onePerBrandMessage, roleRefusedMessage, signedInAccountGoneMessage, signerPicksMessage, signInAgainMessage } from "../messages";
 import { asTheyStandNote, noCurrencyNote } from "../mcp/hooks";
 import { connectorHelp } from "../helpText";
 import { fakeOAuthServer } from "../testing/oauthServer";
@@ -411,6 +411,25 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("connecting Carta", () => {
+  it("connects once per brand: a co-admin's new sign in is refused with plain words, and signing in again on it still works", async () => {
+    const s = server();
+    // Two sign ins started before either finished: only the first to finish is saved.
+    const late = await startMcpSignIn(A, adminA, "carta", {}, HEADERS, deps(s));
+    if (!late.ok) throw new Error(late.error);
+    expect(await signIn(A, adminA, s)).toMatchObject({ ok: true, connectionId: ID });
+    const query = s.approve(late.value.url);
+    expect(await finishMcpSignIn(A, adminA, { connectorId: "carta", query, cookieHeader: `${late.value.cookie.name}=${late.value.cookie.value}` }, deps(s))).toMatchObject({ ok: false, reason: "one_per_brand" });
+    // A new sign in while one is connected is refused before Carta is asked anything.
+    const second = await startMcpSignIn(A, coAdminA, "carta", {}, HEADERS, deps(s));
+    expect(second).toMatchObject({ ok: false, status: 409, error: "one_per_brand" });
+    expect(JSON.stringify(second)).toContain(onePerBrandMessage("Carta"));
+    expect(onePerBrandMessage("Carta")).toBe("This brand has a Carta connection already, and it can have only one, so nothing was saved. To sign in with another login, press Reconnect on that connection on Connected.");
+    // Signing in again on the brand's own connection stays open, and another brand connects its own.
+    expect(await signIn(A, coAdminA, s, { connectionId: ID })).toMatchObject({ ok: true, reconnected: true });
+    ids = [ID_B];
+    expect(await signIn(B, adminB, s)).toMatchObject({ ok: true });
+  });
+
   it("is offered only with the core, MCP, MCP sign in and its own switch, each exactly true", () => {
     expect(readyMethods(getConnector("carta")!)).toEqual(["mcp"]);
     vi.stubEnv("CONNECTOR_CARTA_ENABLED", "TRUE");

@@ -43,6 +43,7 @@ export const cartaManifest: ConnectorManifestInput = {
   schema: 1,
   id: "carta",
   name: "Carta",
+  icon: { light: "/marks/connectors/carta/icon.svg", owner: "Carta" },
   // Carta's own app, where people see these figures (its production host, plugins/carta-investors/references/app-host.md).
   home: "https://app.carta.com/",
   summary: "Your company's cap table totals from Carta, such as fully diluted shares, the option pool and each round, read live when you ask.",

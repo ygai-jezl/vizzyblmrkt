@@ -181,7 +181,7 @@ describe("connector manifests", () => {
     expect(issues({ ...base(), icon: { ...icon, svg: "<svg onload=alert(1)>" } }).length).toBeGreaterThan(0);
   });
 
-  it("gives every built-in connector its marks, owned by Google, Cloudflare, Vizzybl, Stripe or Papermark, and keeps the letters as the fallback", () => {
+  it("gives every built-in connector its marks, owned by Google, Cloudflare, Vizzybl, Stripe, Papermark or Carta, and keeps the letters as the fallback", () => {
     const icons = MANIFESTS.map((m) => parseManifest(m)).map((m) => [m.id, m.icon?.owner, m.icon?.light]);
     expect(icons).toEqual([
       ["search-console", "Google LLC", "/marks/connectors/search-console/icon.png"],
@@ -190,6 +190,7 @@ describe("connector manifests", () => {
       ["vizzybl", "Vizzybl", "/marks/connectors/vizzybl/icon.png"],
       ["stripe", "Stripe, Inc.", "/marks/connectors/stripe/icon.svg"],
       ["papermark", "Papermark", "/marks/connectors/papermark/icon.svg"],
+      ["carta", "Carta", "/marks/connectors/carta/icon.svg"],
       ["google-drive", "Google LLC", "/marks/connectors/google-drive/icon.png"],
     ]);
     expect(parseManifest(cloudflareManifest).initials).toBe("CF");

@@ -54,8 +54,8 @@ export interface McpSignInDeps extends ServiceDeps, OAuthDeps {
   controlDb?: FirestoreLike;
 }
 
-/** A scope name as RFC 6749 section 3.3 allows it, short enough for a log line. */
-const SCOPE_NAME = /^[\x21\x23-\x5B\x5D-\x7E]{1,100}$/;
+/** A scope name safe for a log line: letters, digits and _ . : / - only, up to 100 characters. */
+const SCOPE_NAME = /^[A-Za-z0-9_.:/-]{1,100}$/;
 
 /** A URL's path, or "" when it isn't one. */
 function pathOf(url: string): string {

@@ -256,7 +256,7 @@ describe("signing in", () => {
   });
 
   it("keeps a wider grant than it asked for, and logs only the extra scope names", async () => {
-    const s = fakeOAuthServer({ mcp: { tools: TOOLS(TWO) }, registration: "ok", grantedScope: "read write admin" });
+    const s = fakeOAuthServer({ mcp: { tools: TOOLS(TWO) }, registration: "ok", grantedScope: "read write admin token=made-up-access-1 <b>x</b> {\"a\":1}" });
     const lines: string[] = [];
     const started = await startMcpSignIn(A, adminA, M.id, {}, HEADERS, deps(s));
     if (!started.ok) throw new Error("not started");

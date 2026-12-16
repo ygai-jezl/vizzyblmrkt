@@ -109,17 +109,17 @@ export function tokenRefusedMessage(name: string, when: "connected" | "connectin
   return `${name} turned the token down. ${chat ? "Vizzy can't read it" : "Nobody can read it"} until you reconnect.`;
 }
 
+/** account_unconfirmed for a connector that names its accounts: "Carta didn't say which company this is for, so it isn't shown." */
+export function accountUnconfirmedMessage(name: string, noun: string): string {
+  return `${name} didn't say which ${noun} this is for, so it isn't shown.`;
+}
+
 /**
  * A read the provider refused for the access of the login connected (an MCP tool refusing for the
  * role, toolErrors role): which tool, and who there can change it. It names the connected login,
  * not the reader: a member, or Vizzy reading for one, holds no role in the tool. The connection
  * stays well.
  */
-/** account_unconfirmed for a connector that names its accounts: "Carta didn't say which company this is for, so it isn't shown." */
-export function accountUnconfirmedMessage(name: string, noun: string): string {
-  return `${name} didn't say which ${noun} this is for, so it isn't shown.`;
-}
-
 export function roleRefusedMessage(name: string): string {
   return `The ${name} login connected here can't see this. ${/^[AEIOU]/i.test(name) ? "An" : "A"} ${name} admin can give it more access.`;
 }

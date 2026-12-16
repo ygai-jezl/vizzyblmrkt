@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
@@ -6,6 +7,9 @@ import { ideaWord } from "@/lib/nav/terms";
 import { place } from "@/lib/nav/places";
 import { PAGE_LOOK_WORDS } from "@/lib/looks/words";
 import { CHECK_WORDS, checkLine, PAGE_CARD_WORDS, SITE_EDITOR_WORDS, SITE_PAGE_ERRORS, SITE_PAGE_WORDS, sitePageLine } from "@/lib/sites/words";
+import { isVizzySitesEnabled } from "@/lib/sites/flags";
+import { CARD_WORDS, EDITOR_WORDS, LOOK_REASONS, WAY_IN_WORDS } from "@/lib/sites/vizzy/words";
+import { CREDIT_ACTIONS } from "@/lib/plans/credits";
 
 /**
  * Make a page for your idea (Work task 23, SITES_EDITOR_ENABLED, src/lib/sites/pages): the Your page
@@ -13,10 +17,13 @@ import { CHECK_WORDS, checkLine, PAGE_CARD_WORDS, SITE_EDITOR_WORDS, SITE_PAGE_E
  * the checks, the team only preview, Publish, Versions and Restore, and what happens when a visitor
  * reports a page. Every label and message is quoted from src/lib/sites/words.ts,
  * as the screens show them; help.test.ts checks the quoted messages are still in the app.
+ * With VIZZY_SITES_ENABLED (`vizzySites`, Work task 24), how to ask Vizzy to plan, write and change
+ * the page, quoted from src/lib/sites/vizzy/words.ts, and what it costs.
  */
-export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
+export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzySites = isVizzySitesEnabled() }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
   const sending = place("sending");
+  const credits = (id: string) => CREDIT_ACTIONS.find((a) => a.id === id)?.credits ?? 0;
   return (
     <article>
       <H1>Make a page for your {w.one}</H1>
@@ -87,6 +94,82 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled() }: Help
         </li>
       </UL>
       <P>The page uses your brand&apos;s look, or Clean when you haven&apos;t picked one.</P>
+
+      {vizzySites ? (
+        <>
+          <H2 id="vizzy">Ask Vizzy to write it</H2>
+          <P>
+            Vizzy can write the page for you from what your brand already knows. It writes a draft only, and it never publishes: you read
+            the draft, change what you like and publish it yourself.
+          </P>
+          <Steps>
+            <li>
+              Press <strong>{WAY_IN_WORDS.button}</strong> on the {w.own} <strong>Page &amp; widget</strong> tab, beside{" "}
+              <strong>{SITE_PAGE_WORDS.make}</strong>, or ask Vizzy in the chat, for example &quot;{WAY_IN_WORDS.ask("Acme Pro")}&quot;.
+              The button shows until the {w.one} has a page.
+            </li>
+            <li>
+              Vizzy answers with a plan: what each block will say and where it comes from, and up to three looks to pick from. A plan is
+              free.
+            </li>
+            <li>
+              Pick a look and press <strong>{CARD_WORDS.write}</strong>. To change something first, press{" "}
+              <strong>{CARD_WORDS.changePlan}</strong>, finish the line in the chat box and send it: Vizzy writes with your note.
+            </li>
+            <li>
+              Vizzy writes the draft and says how many checks are left to fix. Press <strong>{CARD_WORDS.open}</strong> to read it in the
+              editor.
+            </li>
+          </Steps>
+          <P>What Vizzy puts in each block, and what it never makes up:</P>
+          <UL>
+            <li>
+              <strong>Hero</strong>: the offer in one line, from what the {w.one} says.
+            </li>
+            <li>
+              <strong>Proof</strong>: only quotes it finds word for word in your knowledge, with who said them. A quote it can&apos;t
+              find there is left out, and Proof stays hidden when there are none.
+            </li>
+            <li>
+              <strong>FAQ</strong>: questions from your brand map that your knowledge or the {w.one} answers. With none answered yet,
+              FAQ stays hidden.
+            </li>
+            <li>
+              <strong>Waitlist</strong>, <strong>Count</strong> and <strong>Footer</strong>: the same as in the first draft.
+            </li>
+            <li>Every line Vizzy writes keeps to your house rules. A line that doesn&apos;t keeps the page&apos;s starting words.</li>
+          </UL>
+          <P>
+            The looks: your brand&apos;s look first (<strong>{LOOK_REASONS.yours}</strong>), or Clean when you haven&apos;t picked one
+            (<strong>{LOOK_REASONS.clean}</strong>), then two that suit your kind of business, from your brand map. Each one passes the
+            readable check in your colours. When none does, Vizzy says so: change your colours on Brand kit, then ask again.
+          </P>
+
+          <H2 id="vizzy-change">Ask Vizzy to change it</H2>
+          <UL>
+            <li>
+              Ask Vizzy to rewrite one block, for example &quot;Make the hero shorter&quot;. It changes that block in the draft and
+              nothing else.
+            </li>
+            <li>Ask for another look, for example &quot;Use the Friendly look&quot;. The words stay as they are.</li>
+            <li>
+              If the {w.one} has a draft that isn&apos;t published, the plan says so and the button reads{" "}
+              <strong>{CARD_WORDS.replace}</strong>. Writing replaces that draft; a live page stays as it is.
+            </li>
+            <li>
+              When you have the editor open as Vizzy changes the draft, the editor shows the change if you had nothing waiting to
+              save. If you had, it asks you to reload the page first.
+            </li>
+          </UL>
+          <P>
+            What it costs, in AI credits: a plan and a new look are free, a whole draft is {credits("vizzy_build")}, and one block is{" "}
+            {credits("page_block_change")}. Vizzy writing pages is part of some plans (
+            <Open href="/help/plan-and-usage">Plan and usage</Open>); without it, Vizzy says so and {SITE_PAGE_WORDS.make} still works,
+            free. Only admins can ask Vizzy to write or change a page. Vizzy writes a limited number of drafts an hour for each brand,
+            so if it says to wait, ask again a little later.
+          </P>
+        </>
+      ) : null}
 
       <H2 id="edit">Change the words</H2>
       <Steps>
@@ -253,6 +336,13 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled() }: Help
           [SITE_PAGE_ERRORS.taken_down, <>See If someone reports the page, above.</>],
           [SITE_PAGE_ERRORS.forbidden, <>Ask an admin on your team.</>],
           [SITE_PAGE_ERRORS.failed, <>Try again in a minute. If it keeps happening, whoever runs your YouGrow can look at the logs.</>],
+          ...(vizzySites
+            ? ([
+                [EDITOR_WORDS.adopted, <>Nothing to do. The editor shows Vizzy&apos;s change, and Undo starts again from it.</>],
+                [EDITOR_WORDS.waiting, <>Reload the page to see Vizzy&apos;s change, then make again any change of yours it doesn&apos;t show.</>],
+                [CARD_WORDS.replaceNote, <>Publish the draft first to keep it as a version, or press {CARD_WORDS.replace}.</>],
+              ] as Array<[string, ReactNode]>)
+            : []),
         ]}
       />
 

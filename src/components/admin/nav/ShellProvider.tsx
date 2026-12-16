@@ -71,6 +71,8 @@ interface Shell {
   knowledgeDrive: boolean;
   /** Vizzy answers an application's questions (isVizzyRaiseApplicationsEnabled(), from the server), for the How to drawer. */
   applicationsVizzy: boolean;
+  /** Vizzy writes idea pages (isVizzySitesEnabled(), from the server), for the How to drawer and an open page editor. */
+  vizzySites: boolean;
   /** Views on People are on (isViewsEnabled(), from the server), for the How to drawer. */
   views: boolean;
   /** Every catalog save is kept as history (isCatalogHistoryEnabled(), from the server), for the How to drawer. */
@@ -512,6 +514,7 @@ export function ShellProvider({
       roomViewsPerson,
       knowledgeDrive,
       applicationsVizzy,
+      vizzySites,
       views,
       catalogHistory,
       connectorsChat,

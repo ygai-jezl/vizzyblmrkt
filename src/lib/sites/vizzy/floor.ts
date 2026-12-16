@@ -71,14 +71,20 @@ export interface FloorResult {
 
 // An address the model wrote: a web address, a bare www. address or an email address.
 const LINKS = /\bhttps?:\/\/\S+|\bwww\.\S+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+/gi;
-// A bare web address with no www., on a common ending: claim-now.example/join.
-const BARE_DOMAIN = /\b(?:[a-z0-9-]+\.)+(?:com|net|org|io|co|ai|app|dev|uk|us|eu|de|fr|es|it|nl|ie|ca|au|nz|in|info|biz|me|tv|shop|store|online|site|xyz|link|click|live|page|example|test)\b(?:\/\S*)?/gi;
+// A bare web address with no www., on a common ending written in lower case: claim-now.example/join.
+// Product names such as ASP.NET or Socket.IO are written in capitals, so they stay.
+const BARE_DOMAIN = /\b(?:[A-Za-z0-9-]+\.)+(?:com|net|org|io|co|ai|app|dev|uk|us|eu|de|fr|es|it|nl|ie|ca|au|nz|in|info|biz|me|tv|shop|store|online|site|xyz|link|click|live|page|example|test)\b(?:\/\S*)?/g;
 // A number in words people read: digits in any script, with thousands or decimals, and an optional percent.
 const NUMBERS = /\p{Nd}+(?:[.,]\p{Nd}+)*%?/gu;
-// A run of digits with spaces, dots, dashes or brackets between, as a phone number is written.
-const DIGIT_RUN = /\p{Nd}[\p{Nd}\s().-]{5,}\p{Nd}/gu;
-// Words in quotation marks, as a quote or a review is written.
-const QUOTATION = /[“"„«][^“”"„«»\n]{12,}[”"»]|‘[^‘’\n]{12,}’/;
+// A run of digits with spaces, dots, dashes, slashes or brackets between, as a phone number is written.
+const DIGIT_RUN = /\p{Nd}[\p{Nd}\s()./-]{5,}\p{Nd}/gu;
+// Runs of digits that are a date or two years, not a phone number: 12/03/2026, 2024-2026.
+const DATE_RUN = /^(?:\p{Nd}{1,2}[./-]\p{Nd}{1,2}[./-]\p{Nd}{2,4}|(?:19|20)\p{Nd}{2}\s?[./-]\s?(?:19|20)\p{Nd}{2})$/u;
+// Words in quotation marks, in the marks each page language uses: “…”, „…“, "…", «…», ‘…’, 「…」 and 『…』.
+const QUOTED_SPANS = /“(\S[^“”\n]*?\S)”|„(\S[^„“”\n]*?\S)[“”]|"(\S[^"\n]*?\S)"|«\s?(\S[^«»\n]*?\S)\s?»|‘(\S[^‘’\n]*?\S)’|「([^「」\n]+)」|『([^『』\n]+)』/gu;
+// A quotation long enough to be something someone said: six words, or twelve characters in Japanese marks.
+const QUOTE_WORDS = 6;
+const QUOTE_CHARS = 12;
 const NONE: ReadonlySet<string> = new Set();
 
 /** The bare web addresses a text holds, as written in lower case. */
@@ -86,15 +92,27 @@ export function bareDomainsIn(text: string): string[] {
   return (text.match(BARE_DOMAIN) ?? []).map((d) => d.toLowerCase());
 }
 
-/** Whether a text holds an address, an email address or a phone number (nine digits or more). */
-export function holdsContact(text: string): boolean {
-  if (text.includes("@") || new RegExp(LINKS.source, "i").test(text) || bareDomainsIn(text).length > 0) return true;
-  return (text.match(DIGIT_RUN) ?? []).some((run) => (run.match(/\p{Nd}/gu) ?? []).length >= 9);
+/** Whether a text holds a phone number: eight digits or more in one run, not a date or two years. */
+export function phoneIn(text: string): boolean {
+  return (text.match(DIGIT_RUN) ?? []).some((run) => (run.match(/\p{Nd}/gu) ?? []).length >= 8 && !DATE_RUN.test(run.trim()));
 }
 
-/** Whether a text quotes someone: words in quotation marks. */
+/** Whether a text holds an address, an email address or a phone number. */
+export function holdsContact(text: string): boolean {
+  return text.includes("@") || new RegExp(LINKS.source, "i").test(text) || bareDomainsIn(text).length > 0 || phoneIn(text);
+}
+
+/**
+ * Whether a text quotes someone: six words or more in quotation marks. A button's words ("Join the
+ * list"), a short phrase in scare quotes and inch marks (12" pots) don't count.
+ */
 export function quotesSomeone(text: string): boolean {
-  return QUOTATION.test(text);
+  for (const m of text.matchAll(QUOTED_SPANS)) {
+    const inner = m.slice(1).find((g) => g !== undefined) ?? "";
+    const japanese = m[0].startsWith("「") || m[0].startsWith("『");
+    if (japanese ? inner.length >= QUOTE_CHARS : inner.trim().split(/\s+/).length >= QUOTE_WORDS) return true;
+  }
+  return false;
 }
 
 /** Takes out any address the model wrote, a bare one too unless `keep` has it, and tidies what's left. */
@@ -121,7 +139,16 @@ export function undash(text: string): string {
   return out.replace(/,\s*,/g, ",").replace(/\s+,/g, ",").replace(/^,\s*/, "").replace(/,\s*$/, "");
 }
 
-const normNumber = (n: string) => n.replace(/,/g, "").replace(/\.$/, "");
+/** A digit in any script as its ASCII digit: digits come in runs of ten, from zero, in every script. */
+function asciiDigit(d: string): string {
+  const cp = d.codePointAt(0)!;
+  let start = cp;
+  while (start > 0 && cp - start < 60 && /\p{Nd}/u.test(String.fromCodePoint(start - 1))) start--;
+  return String((cp - start) % 10);
+}
+
+/** A number as its value is written in ASCII digits, without thousands commas: ٣٠ and ３０ are 30. */
+const normNumber = (n: string) => n.replace(/\p{Nd}/gu, (d) => (d >= "0" && d <= "9" ? d : asciiDigit(d))).replace(/,/g, "").replace(/\.$/, "");
 
 /** The numbers a text holds, as written without thousands commas. */
 export function numbersIn(text: string): string[] {
@@ -185,8 +212,9 @@ export async function floorFields(fields: FloorField[], sources: PageSources, re
   for (const f of fields) {
     const text = texts[f.key];
     if (!text) continue;
-    // Vizzy never quotes anyone outside Proof, whose quotes come from knowledge: the field keeps its starting words.
-    if (quotesSomeone(text)) {
+    // Vizzy never quotes anyone outside Proof, whose quotes come from knowledge, and never puts a
+    // phone number on the page, even one in the sources: the field keeps its starting words.
+    if (quotesSomeone(text) || phoneIn(text)) {
       texts[f.key] = f.fallback ?? "";
       fellBack.push(f.key);
       continue;
@@ -198,7 +226,7 @@ export async function floorFields(fields: FloorField[], sources: PageSources, re
   for (const ask of asks) {
     const f = fields.find((x) => x.key === ask.key)!;
     const next = typeof again?.[ask.key] === "string" ? tidyField(again[ask.key]!, f.max, own) : null;
-    if (next && !quotesSomeone(next) && !problemOf(next, known) && (!f.needsCount || next.includes(COUNT_TOKEN))) {
+    if (next && !quotesSomeone(next) && !phoneIn(next) && !problemOf(next, known) && (!f.needsCount || next.includes(COUNT_TOKEN))) {
       texts[f.key] = next;
       rewritten.push(f.key);
     } else {

@@ -91,6 +91,17 @@ describe("changeIdeaPage", () => {
     expect(blockOf((await getSitePage(A, "box", { db }))!.draft, "hero")).toMatchObject({ heading: "Rare plants, monthly", lede: "Care notes with every plant.\nPots go back free.", button: hero.button, eyebrow: hero.eyebrow });
   });
 
+  it("keeps an address the person typed in a field Vizzy didn't change", async () => {
+    const db = await world();
+    const before = (await getSitePage(A, "box", { db }))!;
+    const typed = { ...before.draft, blocks: before.draft.blocks.map((b) => (b.kind === "hero" ? { ...b, lede: "Order at plantbox.shop today." } : b)) };
+    await saveSitePageDraft(A, "box", typed, { db, tenant, nowMs: NOW - 2000, expectUpdatedAt: before.updatedAt });
+    const hero = blockOf(typed, "hero");
+    const r = await changeIdeaPage(A, { campaignId: "box", block: "hero", ask: "a shorter heading" }, deps(db, gen({ eyebrow: hero.eyebrow, heading: "Rare plants, monthly", lede: "Order at plantbox.shop today.", button: hero.button })));
+    expect(r).toMatchObject({ ok: true, value: { changed: true } });
+    expect(blockOf((await getSitePage(A, "box", { db }))!.draft, "hero")).toMatchObject({ heading: "Rare plants, monthly", lede: "Order at plantbox.shop today." });
+  });
+
   it("changes the look with no model call, and says when nothing changed", async () => {
     const db = await world();
     counts.countMade.mockClear();

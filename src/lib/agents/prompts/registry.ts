@@ -2536,6 +2536,7 @@ Rules:
 5. Write concrete words. No stock phrases such as "seamless", "elevate" or "unlock".
 6. Never use these words, which the brand avoids: [[avoid]].
 7. Keep to each field's limit in characters.
+8. Repeat any field you aren't changing exactly as it is now. Never leave a field empty: a line the person wants gone, they clear on the page.
 
 The block's fields and limits:
 [[fields_help]]

@@ -88,10 +88,11 @@ function tokensOf(key: string, p: CardLookPreview): PageTokens {
 function PagePlanCard({ card, choice }: { card: CanvasCardData; choice: CardChoice }) {
   const shell = useShell();
   const [picked, setPicked] = useState(choice.looks[0]!.key);
-  // Pressed, then Vizzy's turn running: the card waits. When the turn ends it opens again, so a
-  // refusal (too many asks, a write that failed) never leaves it stuck on Asked Vizzy.
+  // Pressed, then Vizzy's turn running (waiting or still streaming its words): the card waits. When
+  // the turn ends it opens again, so a refusal (too many asks, a write that failed) never leaves it
+  // stuck on Asked Vizzy, and it never opens while a write is still on its way.
   const [phase, setPhase] = useState<"idle" | "sent" | "running">("idle");
-  const busy = shell?.chat.isLoading ?? false;
+  const busy = (shell?.chat.isLoading ?? false) || (shell?.chat.isStreaming ?? false);
   useEffect(() => {
     if (phase === "sent" && busy) setPhase("running");
     if (phase === "running" && !busy) setPhase("idle");

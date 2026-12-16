@@ -61,6 +61,15 @@ describe("findQuotes", () => {
     expect(findQuotes(k).map((x) => [x.quote, x.name])).toEqual([["Two years in and every plant from them is still thriving.", "Ola, Bristol"]]);
   });
 
+  it("finds names in scripts without capitals after a dash or comma, but not the sentence running on", () => {
+    const k = [
+      passage("K1", "“وصلت النباتات بحالة ممتازة ومعها ملاحظات العناية الواضحة” — سارة، القاهرة"),
+      passage("K2", "「毎月届く植物がとても元気で、育て方のカードも分かりやすいです」、山田さん"),
+      passage("K3", "「毎月届く植物は元気で、カードも丁寧で本当に助かっています」と話していた"),
+    ];
+    expect(findQuotes(k).map((x) => x.name)).toEqual(["سارة، القاهرة", "山田さん"]);
+  });
+
   it("offers no quote with a dash or an AI tell, nor one too short, and at most three", () => {
     const k = [
       passage("K1", '"This box was seamless from start to finish, honestly." Jo'),

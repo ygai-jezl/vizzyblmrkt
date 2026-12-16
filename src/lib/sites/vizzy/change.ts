@@ -14,7 +14,7 @@ import { fit } from "../blocks/firstDraft";
 import { BLOCK_LIMITS, BlockSchema, PageDraftSchema, type Block, type BlockKind, type PageDraft, type Quote } from "../blocks/schema";
 import { runPageChecks } from "../pages/checkRunner";
 import { getSitePage, sameDraft, saveSitePageDraft, type ServiceResult } from "../pages/service";
-import { floorFields, pickedQuestions, quotesFrom, type FloorField } from "./floor";
+import { floorFields, ownDomains, pickedQuestions, quotesFrom, tidyField, type FloorField } from "./floor";
 import { answerableQuestions, findQuotes } from "./plan";
 import { avoidText, askText, brandFacts, CHANGE_PROMPT, fenced, ideaFacts, knowledgeText, questionsText, quotesText, rewriteWith, THINKING, WRITE_TIMEOUT_MS } from "./prompt";
 import { gatherPageSources, type SourceDeps } from "./sources";
@@ -110,11 +110,13 @@ function currentText(block: Block): string {
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const squashed = (s: string) => s.replace(/\s+/g, " ").trim();
 /**
- * A field after the floor, against what it said: empty keeps the words before (the model leaves a
- * field it isn't changing empty), and the same words keep the person's own line breaks, so a block
- * Vizzy didn't really change is never saved or charged.
+ * A field after the floor, against what it said: empty keeps the words before (the prompt asks for
+ * every field, so empty is a slip), and words the same as before once the floor has tidied them
+ * keep the person's own, with their line breaks and any address they typed, so a block Vizzy didn't
+ * really change is never saved or charged.
  */
-const kept = (next: string | undefined, before: string) => (!next || squashed(next) === squashed(before) ? before : next);
+const keptWith = (own: ReadonlySet<string>) => (next: string | undefined, before: string, max: number) =>
+  !next || squashed(next) === squashed(before) || squashed(next) === squashed(tidyField(before, max, own)) ? before : next;
 
 /** Change a block's words, or the look, on the idea's page draft. */
 export async function changeIdeaPage(ctx: TenantContext, input: ChangeInput, deps: ChangeDeps = {}): Promise<ServiceResult<Changed>> {
@@ -177,37 +179,38 @@ export async function changeIdeaPage(ctx: TenantContext, input: ChangeInput, dep
   const rewrite = rewriteWith(sources, usage, generate);
   const fields = (list: Array<[string, number, string, boolean?]>): FloorField[] => list.map(([key, max, fallback, needsCount]) => ({ key, text: str(a[key]), max, fallback, ...(needsCount ? { needsCount } : {}) }));
 
+  const kept = keptWith(ownDomains(sources));
   let next: Block;
   switch (current.kind) {
     case "hero": {
       const { texts } = await floorFields(fields([["eyebrow", BLOCK_LIMITS.eyebrow, current.eyebrow], ["heading", BLOCK_LIMITS.heading, current.heading], ["lede", BLOCK_LIMITS.lede, current.lede], ["button", BLOCK_LIMITS.button, current.button]]), withCurrent, rewrite);
-      next = { ...current, eyebrow: kept(texts.eyebrow, current.eyebrow), heading: kept(texts.heading, current.heading), lede: kept(texts.lede, current.lede), button: kept(texts.button, current.button) };
+      next = { ...current, eyebrow: kept(texts.eyebrow, current.eyebrow, BLOCK_LIMITS.eyebrow), heading: kept(texts.heading, current.heading, BLOCK_LIMITS.heading), lede: kept(texts.lede, current.lede, BLOCK_LIMITS.lede), button: kept(texts.button, current.button, BLOCK_LIMITS.button) };
       break;
     }
     case "waitlist": {
       const { texts } = await floorFields(fields([["heading", BLOCK_LIMITS.waitlistHeading, current.heading], ["line", BLOCK_LIMITS.waitlistLine, current.line]]), withCurrent, rewrite);
-      next = { ...current, heading: kept(texts.heading, current.heading), line: kept(texts.line, current.line) };
+      next = { ...current, heading: kept(texts.heading, current.heading, BLOCK_LIMITS.waitlistHeading), line: kept(texts.line, current.line, BLOCK_LIMITS.waitlistLine) };
       break;
     }
     case "count": {
       const { texts } = await floorFields(fields([["line", BLOCK_LIMITS.countLine, current.line, true]]), withCurrent, rewrite);
-      next = { ...current, line: kept(texts.line, current.line) };
+      next = { ...current, line: kept(texts.line, current.line, BLOCK_LIMITS.countLine) };
       break;
     }
     case "footer": {
       const { texts } = await floorFields(fields([["line", BLOCK_LIMITS.footerLine, current.line]]), withCurrent, rewrite);
-      next = { ...current, line: kept(texts.line, current.line) };
+      next = { ...current, line: kept(texts.line, current.line, BLOCK_LIMITS.footerLine) };
       break;
     }
     case "proof": {
       const ids = Array.isArray(a.proof) ? a.proof.filter((x): x is string => typeof x === "string") : [];
-      const kept: Quote[] = [];
+      const picked: Quote[] = [];
       for (const id of new Set(ids)) {
         const onPage = /^C(\d)$/.exec(id);
         const q = onPage ? current.quotes[Number(onPage[1]) - 1] : quotesFrom([id], offeredQuotes, sources).quotes[0];
-        if (q && kept.length < BLOCK_LIMITS.quotes && !kept.some((k) => k.quote === q.quote)) kept.push(q);
+        if (q && picked.length < BLOCK_LIMITS.quotes && !picked.some((k) => k.quote === q.quote)) picked.push(q);
       }
-      next = { ...current, quotes: kept };
+      next = { ...current, quotes: picked };
       break;
     }
     case "faq": {
@@ -224,7 +227,7 @@ export async function changeIdeaPage(ctx: TenantContext, input: ChangeInput, dep
           .map((p) => {
             const question = fit(offeredQuestions[p.q - 1]!, BLOCK_LIMITS.question);
             const answer = texts[`faq.${p.q}`] ?? "";
-            return { question, answer: answer && squashed(answer) === squashed(before(question)) ? before(question) : answer };
+            return { question, answer: answer ? kept(answer, before(question), BLOCK_LIMITS.answer) : "" };
           })
           .filter((i) => i.question && i.answer),
       };

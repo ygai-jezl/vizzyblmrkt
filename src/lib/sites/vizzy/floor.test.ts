@@ -3,7 +3,7 @@ import type { Campaign } from "@/lib/types/campaign";
 import type { Tenant } from "@/lib/types/tenant";
 import { firstDraft } from "../blocks/firstDraft";
 import { blockOf } from "../blocks/schema";
-import { applyFloor, foundWordForWord, holdsContact, numbersIn, quotesSomeone, stripLinks, undash, type ModelPage, type Rewrite } from "./floor";
+import { applyFloor, foundWordForWord, holdsContact, numbersIn, phoneIn, quotesSomeone, stripLinks, undash, type ModelPage, type Rewrite } from "./floor";
 import { findQuotes } from "./plan";
 import type { PageSources } from "./sources";
 
@@ -56,6 +56,8 @@ describe("the small rules", () => {
     // The brand's own name stays, even when it is a web address.
     expect(stripLinks("Plantbox.co sends one plant a month", new Set(["plantbox.co"]))).toBe("Plantbox.co sends one plant a month");
     expect(stripLinks("Node.js and 2.5 kg pots stay")).toBe("Node.js and 2.5 kg pots stay");
+    // Product names written in capitals aren't addresses.
+    expect(stripLinks("Built on ASP.NET and Socket.IO, with Gift.Me cards")).toBe("Built on ASP.NET and Socket.IO, with Gift.Me cards");
   });
 
   it("knows a contact detail and a quotation when it sees one", () => {
@@ -63,14 +65,24 @@ describe("the small rules", () => {
     expect(holdsContact("call 07700 900123")).toBe(true);
     expect(holdsContact("see claim.example")).toBe(true);
     expect(holdsContact("from 2024-2026, 14 days")).toBe(false);
-    expect(quotesSomeone('As Priya said, "Changed how I grow plants."')).toBe(true);
-    expect(quotesSomeone("The “no dig” way, for small flats")).toBe(false);
+    expect(phoneIn("Text me on 9123 4567")).toBe(true);
+    expect(phoneIn("Ring 030/1234567")).toBe(true);
+    expect(phoneIn("Boxes ship from 12/03/2026, in 2024-2026 and 2024 / 2026")).toBe(false);
+    expect(quotesSomeone('As Priya said, "It changed how I grow plants."')).toBe(true);
+    expect(quotesSomeone("„Das ist ein wirklich tolles Produkt für uns“, sagt Sam")).toBe(true);
+    expect(quotesSomeone("山田さんは「毎月届く植物がとても元気で嬉しいです」と話す")).toBe(true);
+    // A button's words, scare quotes, short labels and inch marks are not someone speaking.
+    expect(quotesSomeone('Tap "Join the list" to get first access')).toBe(false);
+    expect(quotesSomeone("Our “no questions asked” returns")).toBe(false);
+    expect(quotesSomeone('Choose "Yes" when asked, then "Confirm"')).toBe(false);
+    expect(quotesSomeone('Our 12" pots and 14" planters')).toBe(false);
+    expect(quotesSomeone("「参加する」を押してください")).toBe(false);
   });
 
   it("reads numbers as written, without thousands commas", () => {
     expect(numbersIn("Over 1,200 plants, 14 days, 20% off")).toEqual(["1200", "14", "20%"]);
-    // Digits in any script count as numbers too.
-    expect(numbersIn("٥٠٠٠ and ５０００")).toEqual(["٥٠٠٠", "５０００"]);
+    // Digits in any script count as numbers too, read as their value.
+    expect(numbersIn("٥٠٠٠ and ５０００ and ٣٠")).toEqual(["5000", "5000", "30"]);
   });
 
   it("finds a quote word for word, spacing aside, and not with one word changed", () => {
@@ -108,6 +120,11 @@ describe("applyFloor", () => {
     expect(r.fellBack.sort()).toEqual(["hero.lede", "waitlist.line"]);
     // Only the number is asked again: a quote is never written again.
     expect(rewrite.mock.calls[0]![0].map((a) => a.key)).toEqual(["waitlist.line"]);
+  });
+
+  it("keeps a number the sources have, written in another script", async () => {
+    const r = await applyFloor(input(model({ faq: [{ q: 2, answer: "نستبدلها مجانا خلال ١٤ يوما." }] })), vi.fn<Rewrite>());
+    expect(blockOf(r.draft, "faq").items[0]!.answer).toBe("نستبدلها مجانا خلال ١٤ يوما.");
   });
 
   it("writes a field with an unsourced number again once, and keeps the new words", async () => {

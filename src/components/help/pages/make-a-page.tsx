@@ -159,7 +159,7 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
           <UL>
             <li>
               Ask Vizzy to rewrite one block, for example &quot;Make the hero shorter&quot;. It changes that block in the draft and
-              nothing else.
+              nothing else. To take a line out, clear it in the editor.
             </li>
             <li>Ask for another look, for example &quot;Use the Friendly look&quot;. The words stay as they are.</li>
             <li>

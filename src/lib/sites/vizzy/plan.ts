@@ -62,10 +62,13 @@ export interface PagePlan {
 export const PLAN_QUESTIONS = 5;
 
 const QUOTE_MIN = 20;
-// “Curly” or "straight" quotation marks around 20 to 280 characters with no mark of the same kind inside.
-const QUOTED = /“([^“”\n]{20,280})”|"([^"\n]{20,280})"/g;
-// A name right after the closing mark: an optional comma, colon or dash, then a capital and up to 60 characters on the line.
-const AFTER = /^\s*[,:]?\s*(?:[—–-]\s*)?(\p{Lu}[^\n"“”()]{0,59})/u;
+// Quotation marks around 20 to 280 characters with no mark of the same kind inside, in the marks each
+// page language uses: “curly”, "straight", „German“, «French» and 「Japanese」.
+const QUOTED = /“([^“”\n]{20,280})”|"([^"\n]{20,280})"|„([^„“”\n]{20,280})[“”]|«\s?([^«»\n]{20,280}?)\s?»|「([^「」\n]{20,280})」/g;
+// A name right after the closing mark: an optional comma, colon or dash, then a capital and up to 60
+// characters on the line. In a script without capitals (Arabic, Japanese) the name needs the comma
+// or the dash before it, so the sentence running on after a quote isn't taken for one.
+const AFTER = /^\s*(?:[,:]?\s*(?:[—–-]\s*)?(\p{Lu}[^\n"“”„«»「」()]{0,59})|(?:[,:،、]\s*(?:[—–-]\s*)?|[—–-]\s*)(\p{Lo}[^\n"“”„«»「」()（）]{0,59}))/u;
 
 const tidy = (s: string) => s.replace(/\s+/g, " ").trim();
 // What a person's name and place never hold: digits, or the marks of a file or an address.
@@ -80,7 +83,7 @@ export function passesHouseWords(text: string): boolean {
 function nameAfter(rest: string): string {
   const m = AFTER.exec(rest);
   if (!m) return "";
-  let name = m[1]!.split(/(?<=[a-z]{2})[.!?](?:\s|$)/)[0]!.trim().replace(/[.,;:]+$/, "").trim();
+  let name = (m[1] ?? m[2] ?? "").split(/(?<=[a-z]{2})[.!?](?:\s|$)|。/)[0]!.trim().replace(/[.,;:،、]+$/, "").trim();
   if (name.split(/\s+/).length > 6) return "";
   if (name.length > BLOCK_LIMITS.quoteName) name = "";
   return name;
@@ -92,7 +95,7 @@ export function findQuotes(passages: readonly Passage[], max: number = BLOCK_LIM
   const seen = new Set<string>();
   for (const p of passages) {
     for (const m of p.text.matchAll(QUOTED)) {
-      const quote = tidy(m[1] ?? m[2] ?? "");
+      const quote = tidy(m.slice(1).find((g) => g !== undefined) ?? "");
       if (quote.length < QUOTE_MIN || quote.length > BLOCK_LIMITS.quote || seen.has(quote.toLowerCase())) continue;
       const name = nameAfter(p.text.slice((m.index ?? 0) + m[0].length));
       const source = tidy(p.title).slice(0, BLOCK_LIMITS.quoteFrom);

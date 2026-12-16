@@ -71,7 +71,7 @@ export const SAY_WORDS = {
   fellBack: "Some lines keep the page's starting words, as Vizzy's didn't pass the house rules.",
   changed: (block: string, idea: string, checks: number) =>
     `Changed the ${block} on ${idea}'s page draft. ${checks ? CARD_WORDS.checks(checks) : CARD_WORDS.checksClear}. Publish it yourself when it's ready.`,
-  unchanged: (block: string) => `The ${block} stays as it was: Vizzy's new words were the same, or none passed the house rules.`,
+  unchanged: (block: string) => `The ${block} stays as it was: Vizzy's new words were the same, or none passed the house rules. To take a line out, clear it on the page.`,
   lookChanged: (look: string, idea: string) => `${idea}'s page draft is now in the ${look} look. No credits used.`,
   lookSame: (look: string, idea: string) => `${idea}'s page draft is already in the ${look} look.`,
 } as const;

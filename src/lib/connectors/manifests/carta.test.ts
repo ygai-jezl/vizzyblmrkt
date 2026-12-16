@@ -10,6 +10,7 @@ import { connectorHelp } from "../helpText";
 import { fakeOAuthServer } from "../testing/oauthServer";
 import type { FakeToolAnswer } from "../testing/mcpServer";
 import { PLANNING } from "../testing/signals";
+import { accountPickerWords } from "@/components/admin/connectors/words";
 import { cartaManifest } from "./carta";
 
 /**
@@ -489,7 +490,9 @@ describe("connecting Carta", () => {
     control = new FakeFirestore();
     expect(await signIn(A, adminA, capped)).toMatchObject({ ok: true });
     // Only one company listed, but the list stopped at its cap: the picker says some may be missing.
-    expect(await listAccounts(A, adminA, ID, deps(capped))).toMatchObject({ ok: true, value: { accounts: [{ id: "101" }], more: true } });
+    // The list stopped at 200 accounts of every kind, though only one is a company: the picker says so, never "the first 1".
+    expect(await listAccounts(A, adminA, ID, deps(capped))).toMatchObject({ ok: true, value: { accounts: [{ id: "101" }], more: true, cappedAt: 200 } });
+    expect(accountPickerWords("company", "Carta").capped(200)).toBe("Carta lists only its first 200 accounts here, so a company further down its list may be missing.");
     // A company not on the capped page is read directly: Carta answers for it, so it is kept.
     expect(await pickAccount(A, adminA, ID, { account: "202" }, deps(capped))).toMatchObject({ ok: true });
     expect(await check(A, adminA, ID, deps(capped))).toMatchObject({ ok: true, value: { check: { ok: true } } });

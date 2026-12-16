@@ -123,7 +123,8 @@ export const mcpAccounts: AccountsHook = async (input, deps) => {
   return withMcpSession(target, deps, async (session) => {
     const r = await accountsIn(session, spec);
     // More than the picker shows, or a tool list that stopped at its cap: some may not be listed.
-    return r.ok ? { ok: true as const, accounts: r.accounts.slice(0, MAX_ACCOUNTS), more: r.capped || r.accounts.length > MAX_ACCOUNTS } : r;
+    if (!r.ok) return r;
+    return { ok: true as const, accounts: r.accounts.slice(0, MAX_ACCOUNTS), more: r.capped || r.accounts.length > MAX_ACCOUNTS, ...(r.capped && spec.cap ? { cappedAt: spec.cap } : {}) };
   });
 };
 

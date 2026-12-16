@@ -1209,6 +1209,8 @@ export interface AccountsList {
   accounts: ConnectorAccount[];
   /** The provider listed more than the picker shows. */
   more: boolean;
+  /** The tool's own list stopped at this many accounts, of every kind, so some may be missing. */
+  cappedAt?: number;
   /** What the connection reads now, or "" when nothing is picked yet. */
   current: string;
 }
@@ -1236,7 +1238,7 @@ export async function listAccounts(ctx: TenantContext, actor: ConnectorActor, id
     return connectionRefusal(u.conn, r.code);
   }
   await changeDataConnection(ctx, id, (cur) => outcomePlan(cur, { ok: true }, actor, now, null), deps.db);
-  return { ok: true, status: 200, value: { accounts: r.accounts, more: r.more, current: u.conn.account } };
+  return { ok: true, status: 200, value: { accounts: r.accounts, more: r.more, ...(r.cappedAt ? { cappedAt: r.cappedAt } : {}), current: u.conn.account } };
 }
 
 export const PickAccountBodySchema = z.object({ account: z.string().trim().min(1).max(2000) }).strict();

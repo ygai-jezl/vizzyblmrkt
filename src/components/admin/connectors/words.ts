@@ -448,6 +448,8 @@ export function accountPickerWords(noun: string, name: string) {
     change: `Read this ${noun}`,
     none: `This sign in can't see ${withArticle(noun)} here. Sign in again with the login that can.`,
     gone: `This connection isn't waiting for ${withArticle(noun)}. Start again from Browse.`,
+    /** The tool's own list stopped at its cap, counting accounts of every kind. */
+    capped: (cap: number) => `${name} lists only its first ${cap} accounts here, so ${withArticle(noun)} further down its list may be missing.`,
   };
 }
 

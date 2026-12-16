@@ -88,7 +88,8 @@ export interface ConnectorAccount {
 }
 
 /** more: the provider listed more than the picker shows. */
-export type AccountsResult = { ok: true; accounts: ConnectorAccount[]; more: boolean } | HookFailure;
+/** cappedAt: the tool's own list stopped at this many accounts (counting kinds the picker leaves out), so some may be missing. */
+export type AccountsResult = { ok: true; accounts: ConnectorAccount[]; more: boolean; cappedAt?: number } | HookFailure;
 
 export type VerifyHook = (input: HookInput, deps: ConnectorFetchDeps) => Promise<VerifyResult>;
 export type AccountsHook = (input: HookInput, deps: ConnectorFetchDeps) => Promise<AccountsResult>;

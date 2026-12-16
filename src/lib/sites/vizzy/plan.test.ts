@@ -100,14 +100,22 @@ describe("findQuotes", () => {
     const quote = "「毎月の植物が楽しみで、育て方のカードは家族みんなで読んでいます」";
     const k = ["（田中さんのご家族）", "――佐藤さんのお母様", "――鈴木さんの娘さん", "――田中さんが紹介してくれた佐藤さん", "――佐藤が紹介した山田さん"].map((who, i) => passage(`K${i + 1}`, quote + who));
     expect(findQuotes(k, 6)).toEqual([]);
-    const titled = ["――田中が紹介した佐藤店長", "――田中さんが紹介してくれた佐藤先生", "――田中さんが紹介してくれた佐藤", "――田中さんが紹介してくれた佐藤ゆみ", "――田中が紹介したさくら", "――鈴木さんが育てた、ゆみ"].map((who, i) => passage(`T${i + 1}`, quote + who));
-    expect(findQuotes(titled, 6)).toEqual([]);
+    const titled = ["――田中が紹介した佐藤店長", "――田中さんが紹介してくれた佐藤先生", "――田中さんが紹介してくれた佐藤", "――田中さんが紹介してくれた佐藤ゆみ", "――田中が紹介したさくら", "――鈴木さんが育てた、ゆみ", "、田中が育てた苗について佐藤が語る。", "――田中さんが紹介したゆみが話す", "――田中さんかゆみさん", "――田中さんやゆみさん"].map((who, i) => passage(`T${i + 1}`, quote + who));
+    expect(findQuotes(titled, 10)).toEqual([]);
   });
 
   it("keeps a given name in hiragana before its honorific", () => {
     const quote = "「毎月の植物が楽しみで、育て方のカードは家族みんなで読んでいます」";
     const names = ["――佐藤 ゆみさん", "――佐藤 あやさん（会社員）", "――佐藤ゆみさんは話す"].map((who) => findQuotes([passage("K1", quote + who)])[0]?.name);
     expect(names).toEqual(["佐藤 ゆみさん", "佐藤 あやさん", "佐藤ゆみさん"]);
+    const says = ["、佐藤さんはそう説明する。", "、佐藤さんはこう答える。", "、佐藤さんは笑顔で明かす。"].map((who) => findQuotes([passage("K1", quote + who)])[0]?.name);
+    expect(says).toEqual(["佐藤さん", "佐藤さん", "佐藤さん"]);
+  });
+
+  it("keeps who said it as written when no verb of saying follows", () => {
+    const quote = '"My son waters the herbs every single morning before school."';
+    const who = ["Ella's mum, Leeds", "Happy customer, Leeds", "Mum of two, Bristol", "Abd al-Rahman, Dubai", "María de los Ángeles García, Sevilla", "Sophie d'Aubigny, Lyon"];
+    expect(who.map((w) => findQuotes([passage("K1", `${quote} ${w}`)])[0]?.name)).toEqual(who);
   });
 
   it("leaves the verb after a name out of it, and keeps the small words inside one", () => {

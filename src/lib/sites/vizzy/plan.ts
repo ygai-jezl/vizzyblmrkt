@@ -81,10 +81,12 @@ const HONORIFICS = ["さん", "さま", "くん", "ちゃん"] as const;
 const ANY_HONORIFIC = /さん|様|さま|氏|くん|ちゃん/u;
 const HIRAGANA = /\p{Script=Hiragana}/u;
 // A given name written in hiragana before its honorific (佐藤 ゆみさん, あやさん): short, and not starting
-// with a particle, which would join another person (田中さんやゆみさん, 田中さんのゆみさん).
-const KANA_NAME = /^[^のはがとにをでもへや][^のはがとにを]{0,3}$/u;
-// A sentence ending in a verb of saying (語る, 話してくれた, 言った, 述べた, 振り返る, 笑う).
-const SAYS_END = /[語話言述教返笑]\p{Script=Hiragana}*$/u;
+// with a particle (田中がゆみさん). It follows a family name, never another honorific, which would be a
+// second person (田中さんかゆみさん, 田中さんやゆみさん).
+const KANA_NAME = /^[^のはがとにをでもへやか][^のはがとにを]{0,3}$/u;
+const ENDS_HONORIFIC = /(?:さん|さま|くん|ちゃん|様|氏)\s*$/u;
+// A sentence ending in a verb of saying (語る, 話してくれた, 言った, 述べた, 振り返る, 笑う, 説明する, 明かす, 答える, 続ける).
+const SAYS_END = /[語話言述教返笑明答続]\p{Script=Hiragana}*$/u;
 
 /**
  * A Japanese name as written: kanji, katakana, spaces and marks with their honorifics (鈴木さん・大阪,
@@ -107,32 +109,27 @@ function japaneseName(name: string): string {
     const at = Math.min(...HONORIFICS.map((h) => run.indexOf(h)).filter((n) => n >= 0));
     const honorific = HONORIFICS.find((h) => run.startsWith(h, at));
     // An honorific right after the name, or after a short given name in hiragana.
-    if (!honorific || (at > 0 && !KANA_NAME.test(run.slice(0, at)))) break;
+    if (!honorific || (at > 0 && (!KANA_NAME.test(run.slice(0, at)) || ENDS_HONORIFIC.test(out)))) break;
     const took = run.slice(0, at) + honorific;
     out += took;
     i += [...took].length;
   }
   const rest = chars.slice(i).join("");
   if (!out.trim() || !rest) return out.trim();
+  // What follows: a verb of saying, with no other person (no honorific, and no second は or が).
   const after = rest.slice(1).replace(/[\s\p{P}]+$/u, "");
-  return /^[はが]/u.test(rest) && !ANY_HONORIFIC.test(after) && SAYS_END.test(after) ? out.trim() : "";
+  return /^[はが]/u.test(rest) && !ANY_HONORIFIC.test(after) && !/[はが]/u.test(after) && SAYS_END.test(after) ? out.trim() : "";
 }
-// Lower case words kept inside a name before a capital (Sra. de la Cruz, Ludwig van Beethoven).
-const NAME_PARTICLES = new Set("de del della di da du des la le van von der den ter al el bin ibn y e dos das".split(" "));
+// A verb of saying after a name, in the page languages written with capitals (Jane said, Anna sagt).
+const SAYS_WORDS = new Set(
+  "said says explains explained adds added recalls recalled writes wrote tells told notes noted shares shared sagt sagte erklärt erklärte erzählt erzählte meint meinte dit explique raconte ajoute confie dice dijo explica cuenta añade comenta".split(" "),
+);
 
-/** A name in a script with capitals, cut before the first lower case word that isn't part of it (Jane said, Dr Okafor explains). */
+/** A name in a script with capitals, cut before a verb of saying after it (Jane said, Dr Okafor explains). */
 function capitalisedName(name: string): string {
   const words = name.split(/\s+/);
-  const out: string[] = [];
-  for (let i = 0; i < words.length; i++) {
-    const w = words[i]!;
-    let next = i;
-    while (next < words.length && NAME_PARTICLES.has(words[next]!.toLowerCase())) next++;
-    const particle = next > i && /^\p{Lu}/u.test(words[next] ?? "");
-    if (/^\p{Ll}/u.test(w) && !particle) break;
-    out.push(w);
-  }
-  return out.join(" ").replace(/[.,;:]+$/, "").trim();
+  const at = words.findIndex((w, i) => i > 0 && SAYS_WORDS.has(w.replace(/[.,;:!?]+$/, "")));
+  return at < 0 ? name : words.slice(0, at).join(" ").replace(/[.,;:]+$/, "").trim();
 }
 // An Arabic speech verb before the name (تقول ليلى): the name is what follows it.
 const ARABIC_SAYS = /^(?:تقول|يقول|قالت|قال|تضيف|يضيف|أضافت|أضاف)\s+/u;

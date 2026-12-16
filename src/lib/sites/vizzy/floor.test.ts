@@ -118,6 +118,9 @@ describe("the small rules", () => {
       "Jane says 'this soil is the best I have ever used",
       "‘Our growers’ tips saved every tomato plant I had,’ says Jane.",
       "'My kids' favourite part is the care card every month,' says Jane.",
+      "‘My kids’ Saturday job is watering the herbs every week,’ says Jane.",
+      "'My kids' 10 seed packets all came up within a week,' says Jane.",
+      "‘I love these plants’ Jane said.",
     ]) {
       expect(quotesSomeone(quote, "soil"), quote).toBe(true);
     }
@@ -131,6 +134,9 @@ describe("the small rules", () => {
       "‘Round here we only use this soil now,’ says Jane.",
       "‘Round here we only use this soil now’, says Jane.",
       "'Til I found this soil, nothing grew on my balcony,' says Jane.",
+      "‘10 out of 10 for this seed box’ says Jane.",
+      "'Round here this soil is all we use now' says Jane.",
+      "‘Til I found this box nothing grew on my balcony’ says Jane.",
       "お客様は‘毎月届くのが本当に楽しみです’と話します。",
     ]) {
       expect(quotesSomeone(quote, "Get 10% off your first box. Each box holds 10 seed packets."), quote).toBe(true);
@@ -149,6 +155,22 @@ describe("the small rules", () => {
       "Gardening in the 'burbs is easier than you think with our monthly box.",
       "Good 'ol tomatoes, grown the way your grandparents did it.",
       "Our rock 'n' roll cactus range ships in March.",
+      "Order now 'cuz the spring boxes sell out every single year.",
+      "Spring '26 is here. Try 'Basics' this week.",
+    ]) {
+      expect(quotesSomeone(ok), ok).toBe(false);
+    }
+  });
+
+  it("keeps a quoted name ending in s before the next word", () => {
+    for (const ok of [
+      "Our 'Basics' box is back this spring.",
+      "Our ‘Basics’ box is back this spring.",
+      "Ask for the ‘Greens’ bundle at checkout.",
+      "La caja 'Clásicos' vuelve en primavera.",
+      "Notre box ‘Essentiels’ revient au printemps.",
+      "Unsere 'Basics' sind im Frühling zurück.",
+      "Try 'Basics' box or 'Greens' bundle this spring.",
     ]) {
       expect(quotesSomeone(ok), ok).toBe(false);
     }
@@ -197,6 +219,8 @@ describe("the small rules", () => {
     expect(unsourcedNumbers("12 500k abonnés", knownNumbers("500 graines, 12 mois"))).toEqual(["12500"]);
     expect(unsourcedNumbers("6 cans of 330 ml, and 4 bags of 500 g.", knownNumbers("Packs of 6 330 ml cans. 4 500 g bags."))).toEqual([]);
     expect(unsourcedNumbers("In 2024 120 people joined", knownNumbers("120 people joined in 2024"))).toEqual([]);
+    expect(unsourcedNumbers("A pack of 6 330ml cans, chilled.", knownNumbers("Six-pack: 6 x 330ml cans."))).toEqual([]);
+    expect(unsourcedNumbers("Bags of 4 500g each.", knownNumbers("4 bags, 500g each."))).toEqual([]);
   });
 
   it("finds a quote word for word, spacing aside, and not with one word changed", () => {

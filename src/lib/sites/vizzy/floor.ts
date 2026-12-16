@@ -113,19 +113,24 @@ const OPENERS = /[“„«「『]|(?<!\p{Nd})"/gu;
 // Single marks: what each opening mark closes with.
 const SINGLE_CLOSE: Readonly<Record<string, string>> = { "‘": "’", "'": "'", "‚": "‘’" };
 const LATIN_OR_DIGIT = /[\p{Script=Latin}\p{Nd}]/u;
-const LATIN = /\p{Script=Latin}/u;
 // Words people shorten with a leading apostrophe ('26, '90s, 'til, 'em, a whole 'nother, German 'ne).
-const SHORTENING = /^(?:\p{Nd}{2}(?!\p{Nd})|(?:til|em|cause|cos|bout|round|tis|twas|n|ne|nen|nem|ner|s|nother|burbs|ol|nuff|cept)(?![\p{L}\p{Nd}]))/iu;
-const SPEECH_PUNCT = /[,.!?…;:]/u;
+const SHORTENING = /^(?:\p{Nd}{2}(?!\p{Nd})|(?:til|em|cause|cos|cuz|bout|round|tis|twas|n|ne|nen|nem|ner|s|nother|burbs|ol|nuff|cept|kay|sup|fraid)(?![\p{L}\p{Nd}]))/iu;
+const SINGLE_MARKS = new Set(["‘", "’", "'", "‚"]);
+const LETTER_OR_DIGIT = /[\p{L}\p{Nd}]/u;
 // How far a single mark is read for its closing mark.
 const SINGLE_LOOK = 1000;
 
 /**
  * Words in single quotation marks (‘…’, '…', ‚…‘), and the words after one left open. A single mark
- * is often an apostrophe, so: a mark inside a Latin word (I’m, gibt’s) or after one (growers' picks)
- * never opens or closes, and nor does a plural possessive before a lower case word (our growers’
- * tips). A mark before a shortening ('26, 'til) opens only when a closing mark after or before
- * punctuation follows (‘24 hours later, it grew,’ says Jane); otherwise it is an apostrophe.
+ * is often an apostrophe, so:
+ * - a mark after a Latin letter or digit never opens (growers' picks), and a mark before a letter or
+ *   digit never closes (I’m, gibt’s, a new opening mark);
+ * - a mark after s and before a word may be a plural possessive (our growers’ tips): the quote runs
+ *   on to a later closing mark, and closes there only if none follows ('Basics' box) and it didn't
+ *   open before a shortening;
+ * - a new opening mark ends the look, so two quotes on a line stay two;
+ * - a mark before a shortening ('26, 'til, 'em) is an apostrophe unless a closing mark follows
+ *   (‘24 hours later it grew’ says Jane).
  */
 function singleQuoted(text: string): string[] {
   const c = [...text];
@@ -135,18 +140,25 @@ function singleQuoted(text: string): string[] {
     if (!closers || (i > 0 && LATIN_OR_DIGIT.test(c[i - 1]!))) continue;
     const shortening = SHORTENING.test(c.slice(i + 1, i + 8).join(""));
     let close = -1;
-    let strong = false;
+    let possessive = -1;
     for (let j = i + 1; j < c.length && j <= i + SINGLE_LOOK && c[j] !== "\n"; j++) {
-      if (!closers.includes(c[j]!)) continue;
+      if (!SINGLE_MARKS.has(c[j]!)) continue;
       const before = c[j - 1] ?? "";
       const after = c[j + 1] ?? "";
-      if (LATIN.test(before) && LATIN.test(after)) continue;
-      if (/s/i.test(before) && /\s/.test(after) && /\p{Ll}/u.test(c[j + 2] ?? "")) continue;
+      if (LETTER_OR_DIGIT.test(after)) {
+        if (!LATIN_OR_DIGIT.test(before)) break;
+        continue;
+      }
+      if (!closers.includes(c[j]!)) continue;
+      if (/s/i.test(before) && /\s/.test(after) && LETTER_OR_DIGIT.test(c[j + 2] ?? "")) {
+        possessive = j;
+        continue;
+      }
       close = j;
-      strong = SPEECH_PUNCT.test(before) || after === "" || after === "\n" || SPEECH_PUNCT.test(after);
       break;
     }
-    if (shortening && !(close > 0 && strong)) continue;
+    if (shortening && close < 0) continue;
+    if (close < 0) close = possessive;
     if (close < 0) {
       out.push(c.slice(i + 1, i + 1 + QUOTE_LOOK).join(""));
       continue;
@@ -261,7 +273,7 @@ const UNIT_AFTER = /^(?:\p{L}|[ \u00A0\u202F](?:ml|cl|l|g|kg|mg|oz|lb|cm|mm|m|km
 interface NumberReading {
   joined: string;
   parts: string[];
-  /** The space can't be grouping thousands: four digits or more before it (2024 120). */
+  /** Two numbers for sure: four digits or more before the space (2024 120), or one digit and a unit on the last (6 330ml). */
   sure: boolean;
   /** Two numbers is the likely reading: sure, or a unit on the last (6 330ml, 4 500 g, 10 100%). */
   likely: boolean;
@@ -273,7 +285,7 @@ function readings(raw: string, after: string): NumberReading {
   const pieces = raw.split(DIGIT_SPACE);
   const parts = pieces.map(normNumber);
   if (pieces.length < 2 || parts.slice(1).some((p) => /^0\d/.test(p))) return { joined, parts: [], sure: false, likely: false };
-  const sure = /^\p{Nd}{4,}$/u.test(pieces[0]!);
+  const sure = /^\p{Nd}{4,}$/u.test(pieces[0]!) || (pieces.length === 2 && /^\p{Nd}$/u.test(pieces[0]!) && /^\p{L}/u.test(after));
   return { joined, parts, sure, likely: sure || /%$/.test(joined) || UNIT_AFTER.test(after) };
 }
 
@@ -304,8 +316,8 @@ export function sourceText(s: PageSources): string {
 
 /**
  * Numbers in a field that the sources don't have. A number the page writes with a space is read as
- * one (12 250g is 12250, even when the sources have 12 and 250), unless the space can't be grouping
- * thousands (2024 120).
+ * one (12 250g is 12250, even when the sources have 12 and 250), unless it is two for sure (2024 120,
+ * 6 330ml).
  */
 export function unsourcedNumbers(text: string, known: ReadonlySet<string>): string[] {
   return numberReadings(text)

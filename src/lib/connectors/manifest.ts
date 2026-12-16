@@ -110,9 +110,12 @@ export const LIVE_FILTERS = ["page", "id"] as const;
  * crawler visits, AI answers (how a brand shows up in the answers of AI engines) and revenue
  * (money a payments tool took, by day: monthly recurring revenue, paying customers and revenue,
  * which the Raise kit's decks read) and room views (who opened the decks and data rooms a founder
- * shared, and how often: share links with their totals, and each view by a person in the brand).
+ * shared, and how often: share links with their totals, and each view by a person in the brand),
+ * and the cap table (equity.cap_table: a company's equity totals as they stand now, such as fully
+ * diluted shares, the option pool and each round's cash raised, never a holder by name; nothing
+ * reads it by use yet).
  */
-export const USES = ["vizzy.read", "signals.search", "signals.traffic", "signals.bots", "signals.ai_answers", "signals.revenue", "room.views", "files.pick", "files.save"] as const;
+export const USES = ["vizzy.read", "signals.search", "signals.traffic", "signals.bots", "signals.ai_answers", "signals.revenue", "room.views", "equity.cap_table", "files.pick", "files.save"] as const;
 export type ConnectorUse = (typeof USES)[number];
 /**
  * The uses of a files connector, and only of one: files.pick (a person picks their own files in the

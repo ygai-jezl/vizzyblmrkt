@@ -2,6 +2,7 @@ import { z } from "zod";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { APPLICATIONS_LIMIT, applicationCapFigures, viewOf, type AppApiDeps } from "@/lib/raise/applications/api";
 import { brandFigures, type FigureDeps } from "@/lib/raise/applications/checks";
+import { vizzyActor } from "@/lib/raise/capTable/read";
 import { isVizzyRaiseApplicationsEnabled } from "@/lib/raise/applications/flags";
 import { applicationHref } from "@/lib/raise/applications/paths";
 import { indexApplicationAfterSave } from "@/lib/raise/applications/search";
@@ -89,7 +90,7 @@ export async function authorRaiseApplication({ ctx, input }: CanvasAuthorArgs, d
   const app = r.value.application;
   const { saved, skipped } = r.value;
   // The cap table's figures count only on questions about rounds, money raised or valuation, as on the page.
-  const [figures, cap] = await Promise.all([brandFigures(ctx, deps), applicationCapFigures(ctx, app.questions, deps)]);
+  const [figures, cap] = await Promise.all([brandFigures(ctx, deps), applicationCapFigures(ctx, vizzyActor(ctx), app.questions, deps)]);
   const view = viewOf(app, ctx, figures, cap);
   if (saved) indexApplicationAfterSave(ctx, app);
   const leftIds = new Set(skipped.map((x) => x.id));

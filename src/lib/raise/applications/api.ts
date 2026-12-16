@@ -1,13 +1,14 @@
 import { z } from "zod";
 import type { AdminGate } from "@/lib/connect/admin";
 import { getAdminContext } from "@/lib/auth/session";
+import { humanActor, type ConnectorActor } from "@/lib/connectors/grants";
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
 import { asksAboutMoney } from "@/lib/raise/capTable/asks";
 import { isApplicationsCapTableEnabled } from "@/lib/raise/capTable/flags";
-import { readCapTable, type CapTableDeps } from "@/lib/raise/capTable/read";
+import { readCapTable, vizzyActor, type CapTableDeps } from "@/lib/raise/capTable/read";
 import { capTableFigureLines } from "@/lib/raise/capTable/words";
 import { isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
@@ -59,10 +60,15 @@ export interface AppApiDeps extends FigureDeps {
  * only when one of its questions asks about rounds, money raised or valuation, and never kept.
  * Empty otherwise, or when the cap table can't be read.
  */
-export async function applicationCapFigures(ctx: TenantContext, questions: readonly { q: string }[], deps: Pick<AppApiDeps, "db" | "now" | "capTable" | "capTableDeps">): Promise<string[]> {
+export async function applicationCapFigures(
+  ctx: TenantContext,
+  actor: ConnectorActor,
+  questions: readonly { q: string }[],
+  deps: Pick<AppApiDeps, "db" | "now" | "capTable" | "capTableDeps">,
+): Promise<string[]> {
   if (!isApplicationsCapTableEnabled() || !questions.some((q) => asksAboutMoney(q.q))) return [];
   if (deps.capTable) return deps.capTable(ctx).catch(() => []);
-  return capTableFigureLines(await readCapTable(ctx, { db: deps.db, now: deps.now, ...deps.capTableDeps }).catch(() => ({ state: "none" as const })));
+  return capTableFigureLines(await readCapTable(ctx, actor, { db: deps.db, now: deps.now, ...deps.capTableDeps }).catch(() => ({ state: "none" as const })));
 }
 
 const json = (status: number, body: unknown) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
@@ -133,7 +139,7 @@ export async function applicationRead(ctx: TenantContext, id: string, deps: AppA
   if (!a) return { status: 404, body: { error: "not_found" } };
   const [figures, granted] = await Promise.all([brandFigures(ctx, deps), hasKit(ctx, deps)]);
   // The cap table is read only for a brand with the Raise kit.
-  const cap = granted ? await applicationCapFigures(ctx, a.questions, deps) : [];
+  const cap = granted ? await applicationCapFigures(ctx, humanActor(ctx), a.questions, deps) : [];
   return { status: 200, body: { application: viewOf(a, ctx, figures, cap), granted } };
 }
 
@@ -195,7 +201,7 @@ export async function applicationSave(ctx: TenantContext, id: string, raw: unkno
   const r = await saveApplication(ctx, id, { baseVersion, name, questions, by: ctx.userId ?? "unknown" }, store(deps));
   if (!r.ok) return { status: r.status, body: { error: r.error, ...(r.version !== undefined ? { version: r.version } : {}) } };
   if (r.value.saved) indexApplicationAfterSave(ctx, r.value.application);
-  const [figures, cap] = await Promise.all([brandFigures(ctx, deps), applicationCapFigures(ctx, r.value.application.questions, deps)]);
+  const [figures, cap] = await Promise.all([brandFigures(ctx, deps), applicationCapFigures(ctx, humanActor(ctx), r.value.application.questions, deps)]);
   return { status: 200, body: { application: viewOf(r.value.application, ctx, figures, cap), saved: r.value.saved } };
 }
 
@@ -252,7 +258,7 @@ export async function applicationsAgentRead(ctx: TenantContext, id: string | nul
   }
   const a = await readApplication(ctx, id, store(deps));
   if (!a) return { status: 404, body: { error: "application_not_found" } };
-  const [figures, cap] = await Promise.all([brandFigures(ctx, deps), applicationCapFigures(ctx, a.questions, deps)]);
+  const [figures, cap] = await Promise.all([brandFigures(ctx, deps), applicationCapFigures(ctx, vizzyActor(ctx), a.questions, deps)]);
   const view = viewOf(a, ctx, figures, cap);
   return {
     status: 200,

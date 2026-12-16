@@ -7,13 +7,14 @@ import type { UseAsk, UseRead, UseResult } from "@/lib/connectors/byUse";
 import { cartaManifest } from "@/lib/connectors/manifests/carta";
 import { roleRefusedMessage, signedInAccountGoneMessage, signInAgainMessage } from "@/lib/connectors/messages";
 import { MEANINGS, type MeaningKey } from "@/lib/metrics/meanings";
+import { humanActor } from "@/lib/connectors/grants";
 import { healthyAt } from "@/lib/connectors/health";
 import { parseManifest, type ConnectorManifest } from "@/lib/connectors/manifest";
 import { PLANNING } from "@/lib/connectors/testing/signals";
 import { dashesIn } from "@/lib/content/writingRules";
 import { ACME, FERNHILL, NOW } from "@/lib/raise/docs/testing/fixtures";
 import { asksAboutMoney } from "./asks";
-import { CAP_TABLE_LIMIT, CAP_TABLE_MEASURES, CAP_TABLE_PARTS, CAP_TABLE_USE, capTableFigures, capTableWhy, readCapTable, type CapTable } from "./read";
+import { CAP_TABLE_LIMIT, CAP_TABLE_MEASURES, CAP_TABLE_PARTS, CAP_TABLE_USE, capTableFigures, capTableWhy, readCapTable, vizzyActor, type CapTable } from "./read";
 import { starterItem } from "@/lib/raise/room/types";
 import { CAP_TABLE_ITEMS, CAP_TABLE_COPY, capDay, capMoney, capRoundWords, capTableFigureLines, capTableItemLines } from "./words";
 
@@ -22,6 +23,8 @@ import { CAP_TABLE_ITEMS, CAP_TABLE_COPY, capDay, capMoney, capRoundWords, capTa
 // connector's own lists under a made-up name (Ledgerly). Every company, round and number is made up.
 
 const CONN = "dcn_cccccccccccccccccccc";
+const admin = humanActor(ACME);
+const ACME_MEMBER: TenantContext = { ...ACME, userId: "usr_member", role: "member" };
 /** The cap table connector's own lists under a made-up name, so a list that failed names its part. */
 const ledgerly: ConnectorManifest = { ...parseManifest(cartaManifest), id: "ledgerly", name: "Ledgerly" };
 const manifestOf = (id: string) => (id === "ledgerly" ? ledgerly : null);
@@ -96,15 +99,15 @@ afterEach(() => vi.unstubAllEnvs());
 describe("reading the cap table", () => {
   it("reads nothing with its switch off, or without the cap table connector", async () => {
     vi.stubEnv("RAISE_CAP_TABLE_ENABLED", "false");
-    expect(await readCapTable(ACME, deps())).toEqual({ state: "off" });
+    expect(await readCapTable(ACME, admin, deps())).toEqual({ state: "off" });
     vi.stubEnv("RAISE_CAP_TABLE_ENABLED", "true");
     vi.stubEnv("CONNECTOR_CARTA_ENABLED", "false");
-    expect(await readCapTable(ACME, deps())).toEqual({ state: "off" });
+    expect(await readCapTable(ACME, admin, deps())).toEqual({ state: "off" });
     expect(read).not.toHaveBeenCalled();
   });
 
   it("asks once, across the tool's lists, for every number by meaning, by day, through the cap table use", async () => {
-    const t = await readCapTable(ACME, deps());
+    const t = await readCapTable(ACME, admin, deps());
     expect(t.state).toBe("read");
     expect(read).toHaveBeenCalledTimes(1);
     const [a] = asks;
@@ -118,7 +121,7 @@ describe("reading the cap table", () => {
   });
 
   it("gives the totals, the pool across plans, the latest round by kind and day, and the SAFEs and notes", async () => {
-    const t = await readCapTable(ACME, deps());
+    const t = await readCapTable(ACME, admin, deps());
     if (t.state !== "read") throw new Error(t.state);
     expect(t).toMatchObject({ connector: "Ledgerly", connectionId: CONN, asOf: "2026-11-25", refused: {} });
     expect(t.figures).toEqual({
@@ -159,24 +162,43 @@ describe("reading the cap table", () => {
     expect(capTableFigures({ pool: { ...pool, rows: [] } }, today).pool).toBeNull();
   });
 
+  it("reads as whoever asked, and logs the read as theirs", async () => {
+    await seedConnection(ACME, CONN, "ledgerly");
+    const { readByUse } = await import("@/lib/connectors/byUse");
+    const liveMany = vi.fn(async (_c: TenantContext, _a: unknown, _id: string, queries: readonly unknown[]) => ({
+      ok: true as const,
+      status: 200 as const,
+      value: queries.map(() => ({ ok: true as const, status: 200 as const, value: { period: { from: "2026-11-20", to: "2026-11-26", timeZone: null }, rows: [], more: false, notes: [] } as never })),
+    }));
+    const vizzy = vizzyActor(ACME_MEMBER);
+    await readCapTable(ACME, vizzy, { db, now: () => NOW, limited: async () => false, read: readByUse, manifestOf, liveMany: liveMany as never });
+    expect(liveMany).toHaveBeenCalledTimes(1);
+    const [, actor, id, , , record] = liveMany.mock.calls[0] as unknown[];
+    expect(actor).toEqual({ kind: "agent", agent: "vizzy", forRole: "member" });
+    expect(id).toBe(CONN);
+    expect(record).toBe("read");
+    await readCapTable(ACME, admin, { db, now: () => NOW, limited: async () => false, read: readByUse, manifestOf, liveMany: liveMany as never });
+    expect(liveMany.mock.calls[1]![1]).toEqual({ kind: "human", uid: "usr_admin", role: "admin" });
+  });
+
   it("says there is no cap table when no connection gives one", async () => {
     answer = { reads: [], failed: [] };
-    expect(await readCapTable(ACME, deps())).toEqual({ state: "none" });
+    expect(await readCapTable(ACME, admin, deps())).toEqual({ state: "none" });
   });
 
   it("says busy and reads nothing over our own limit, counting each read once for the brand", async () => {
-    expect(await readCapTable(ACME, deps({ limited: async () => true }))).toEqual({ state: "busy" });
+    expect(await readCapTable(ACME, admin, deps({ limited: async () => true }))).toEqual({ state: "busy" });
     expect(read).not.toHaveBeenCalled();
     const limitedDeps = { db, now: () => NOW, read: read as never, manifestOf };
-    for (let i = 0; i < CAP_TABLE_LIMIT.burstLimit; i++) expect((await readCapTable(ACME, limitedDeps)).state).toBe("read");
-    expect((await readCapTable(ACME, limitedDeps)).state).toBe("busy");
+    for (let i = 0; i < CAP_TABLE_LIMIT.burstLimit; i++) expect((await readCapTable(ACME, admin, limitedDeps)).state).toBe("read");
+    expect((await readCapTable(ACME, admin, limitedDeps)).state).toBe("busy");
     // Another brand has its own count.
-    expect((await readCapTable(FERNHILL, limitedDeps)).state).toBe("read");
+    expect((await readCapTable(FERNHILL, admin, limitedDeps)).state).toBe("read");
   });
 
-  it("stays under the tool's own limits: a whole read is about 11 requests, so our limit's reads fit its minute and its hour", () => {
+  it("stays under the tool's own limits: a whole read is about 10 requests, so our limit's reads fit its minute and its hour", () => {
     const per = ledgerly.api.limits;
-    const REQUESTS_A_READ = 11;
+    const REQUESTS_A_READ = 10;
     expect(CAP_TABLE_LIMIT.burstLimit * REQUESTS_A_READ).toBeLessThanOrEqual(Math.min(per.connection.perMinute, per.brand.perMinute) * 0.6);
     expect(CAP_TABLE_LIMIT.hourlyLimit * REQUESTS_A_READ).toBeLessThanOrEqual(Math.min(per.connection.perHour, per.brand.perHour) * 0.6);
   });
@@ -184,14 +206,14 @@ describe("reading the cap table", () => {
   it("says busy, never failed, when the tool turns the read away as busy", async () => {
     for (const code of ["busy", "rate_limited"]) {
       answer = { reads: [], failed: [{ connectionId: CONN, code }] };
-      expect(await readCapTable(ACME, deps())).toEqual({ state: "busy" });
+      expect(await readCapTable(ACME, admin, deps())).toEqual({ state: "busy" });
     }
   });
 
   it("names the tool whose role refused one list, and still shows the rest", async () => {
     await seedConnection(ACME, CONN, "ledgerly");
     answer = without("option_pool", "role_refused");
-    const t = await readCapTable(ACME, deps());
+    const t = await readCapTable(ACME, admin, deps());
     if (t.state !== "read") throw new Error(t.state);
     expect(t.refused).toEqual({ pool: "role_refused" });
     const lines = capTableItemLines(t);
@@ -203,9 +225,9 @@ describe("reading the cap table", () => {
   it("stops at a sign in that ended, in the tool's words, and names the tool when nothing was read", async () => {
     await seedConnection(ACME, CONN, "ledgerly");
     answer = without("share_classes", "signin_again");
-    expect(await readCapTable(ACME, deps())).toEqual({ state: "unread", connector: "Ledgerly", why: "signin_again" });
+    expect(await readCapTable(ACME, admin, deps())).toEqual({ state: "unread", connector: "Ledgerly", why: "signin_again" });
     answer = { reads: [], failed: [{ connectionId: CONN, code: "role_refused" }] };
-    const t = await readCapTable(ACME, deps());
+    const t = await readCapTable(ACME, admin, deps());
     expect(t).toEqual({ state: "unread", connector: "Ledgerly", why: "role_refused" });
     expect(capTableItemLines(t)).toEqual({ cap_table: roleRefusedMessage("Ledgerly") });
     expect(capTableItemLines({ state: "unread", connector: "Ledgerly", why: "signin_again" })).toEqual({ cap_table: "Ledgerly needs whoever connected it to sign in again." });
@@ -215,12 +237,12 @@ describe("reading the cap table", () => {
   it("stops when the sign in can't read the company picked, or a list answered for another, and says so in the connectors' words", async () => {
     await seedConnection(ACME, CONN, "ledgerly");
     answer = without("rounds", "account_refused");
-    const t = await readCapTable(ACME, deps());
+    const t = await readCapTable(ACME, admin, deps());
     expect(t).toEqual({ state: "unread", connector: "Ledgerly", why: "account_refused", noun: "company" });
     expect(capTableItemLines(t)).toEqual({ cap_table: signedInAccountGoneMessage("Ledgerly", "company") });
     expect(capTableItemLines(t).cap_table).toBe("This sign in can't see the company this connection reads any more. Sign in to Ledgerly again with the login that can, or choose another company.");
     answer = { reads: [], failed: [{ connectionId: CONN, code: "account_refused" }] };
-    expect(await readCapTable(ACME, deps())).toEqual({ state: "unread", connector: "Ledgerly", why: "account_refused", noun: "company" });
+    expect(await readCapTable(ACME, admin, deps())).toEqual({ state: "unread", connector: "Ledgerly", why: "account_refused", noun: "company" });
   });
 
   it("puts a provider's failure codes in the Raise kit's words", () => {
@@ -234,14 +256,14 @@ describe("reading the cap table", () => {
   it("never reads another brand's connection", async () => {
     await seedConnection(FERNHILL, CONN, "ledgerly");
     const { readByUse } = await import("@/lib/connectors/byUse");
-    const t = await readCapTable(ACME, { db, now: () => NOW, limited: async () => false, read: readByUse, manifestOf });
+    const t = await readCapTable(ACME, admin, { db, now: () => NOW, limited: async () => false, read: readByUse, manifestOf });
     expect(t).toEqual({ state: "none" });
   });
 
   it("keeps nothing: the brand's data is the same after a read", async () => {
     await seedConnection(ACME, CONN, "ledgerly");
     const before = everything();
-    await readCapTable(ACME, deps());
+    await readCapTable(ACME, admin, deps());
     expect(everything()).toBe(before);
   });
 });
@@ -249,7 +271,7 @@ describe("reading the cap table", () => {
 describe("the cap table's words", () => {
   let t: CapTable;
   beforeEach(async () => {
-    t = await readCapTable(ACME, deps());
+    t = await readCapTable(ACME, admin, deps());
   });
 
   it("gives one line under each of the three items, from the tool by name, each round by its kind and day", () => {

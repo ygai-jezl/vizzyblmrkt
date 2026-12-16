@@ -1,7 +1,8 @@
 import { givesUse, readByUse, type UseDeps, type UseRead, type UseResult } from "@/lib/connectors/byUse";
 import { mcpAccountNoun, type ConnectorManifest } from "@/lib/connectors/manifest";
+import type { ConnectorActor } from "@/lib/connectors/grants";
 import { getConnector } from "@/lib/connectors/registry";
-import type { ServiceDeps } from "@/lib/connectors/service";
+import { readLiveManyFor, type ServiceDeps } from "@/lib/connectors/service";
 import type { MeaningKey } from "@/lib/metrics/meanings";
 import { forTenant, isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
@@ -26,13 +27,16 @@ import { isRaiseCapTableEnabled } from "./flags";
  *   list answered for another company), stops the whole read: the connection needs attention.
  * - Rows are read by the keys the stream joins on (day) and its own key names (kind, currency,
  *   plan). A round is its kind and the day it closed, never a name.
+ * - Each read runs as whoever asked, a person on the Room tab or an application, or Vizzy in the
+ *   chat: their own access to the connection is checked, and the connection's log gets a row naming
+ *   them, as Vizzy's own reads do. The row says what was read, never a figure.
  */
 
 export const CAP_TABLE_USE = "equity.cap_table" as const;
 
 /**
- * Our own limit on a brand's cap table reads. A whole read is one session with the tool, about 11
- * requests (opening it, a call for each list and its next page, closing it), and the cap table tool
+ * Our own limit on a brand's cap table reads. A whole read is one session with the tool, about 10
+ * requests (opening it, a call for each of its 6 lists and a next page, closing it), and the cap table tool
  * allows 120 a minute and 1,800 an hour for a connection: 6 reads a minute and 60 an hour stay well
  * under both, with room left for Vizzy's own reads in the chat.
  */
@@ -127,6 +131,13 @@ export interface CapTableDeps {
   manifestOf?: (connectorId: string) => ConnectorManifest | null;
   /** Our own limit (tests pass their own). */
   limited?: (ctx: TenantContext) => Promise<boolean>;
+  /** The live read of the tool's lists together, as whoever asked (tests pass their own). */
+  liveMany?: typeof readLiveManyFor;
+}
+
+/** Vizzy reading for the person whose role its signed token carries; a token with no role reads as a member. */
+export function vizzyActor(ctx: Pick<TenantContext, "role">): ConnectorActor {
+  return { kind: "agent", agent: "vizzy", forRole: ctx.role === "admin" ? "admin" : "member" };
 }
 
 const SIGN_IN_CODES: ReadonlySet<string> = new Set(["signin_again", "token_refused", "signin_refused", "disconnected", "secret_unopenable"]);
@@ -224,13 +235,22 @@ async function capConnections(ctx: TenantContext, deps: CapTableDeps): Promise<M
   return out;
 }
 
-/** The brand's cap table now, for the Room tab or an application. Never kept. */
-export async function readCapTable(ctx: TenantContext, deps: CapTableDeps = {}): Promise<CapTable> {
+/** The brand's cap table now, for the Room tab or an application, read as `actor`. Never kept. */
+export async function readCapTable(ctx: TenantContext, actor: ConnectorActor, deps: CapTableDeps = {}): Promise<CapTable> {
   if (!isRaiseCapTableEnabled()) return { state: "off" };
   const limited = deps.limited ?? ((c: TenantContext) => isRateLimited(`tenant:${c.tenantId}`, CAP_TABLE_LIMIT, { db: deps.db }));
   if (await limited(ctx).catch(() => true)) return { state: "busy" };
   const read = deps.read ?? readByUse;
-  const useDeps: UseDeps = { ...deps.connectors, db: deps.db, job: "raise_cap_table", ...(deps.manifestOf ? { manifestOf: deps.manifestOf } : {}), ...(deps.now ? { now: deps.now() } : {}) };
+  const liveMany = deps.liveMany ?? readLiveManyFor;
+  const useDeps: UseDeps = {
+    ...deps.connectors,
+    db: deps.db,
+    // Names the read for readByUse; the live read itself runs as whoever asked, and is logged as theirs.
+    job: "raise_cap_table",
+    liveMany: (c, _job, id, queries, d) => liveMany(c, actor, id, queries, d, "read"),
+    ...(deps.manifestOf ? { manifestOf: deps.manifestOf } : {}),
+    ...(deps.now ? { now: deps.now() } : {}),
+  };
   const r = await read(ctx, CAP_TABLE_USE, { measures: CAP_TABLE_MEASURES, by: "day", period: "last_7_days", limit: ROWS, across: true }, useDeps).catch(
     (): UseResult => ({ reads: [], failed: [] }),
   );

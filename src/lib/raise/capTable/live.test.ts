@@ -1,0 +1,149 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
+import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
+import { DATA_CONNECTION_ACTIVITY, DATA_CONNECTIONS } from "@/lib/tenant/dataConnections";
+import { humanActor, type ConnectorActor } from "@/lib/connectors/grants";
+import { connect, setGrants } from "@/lib/connectors/service";
+import { fakeMcpServer, toolCalls, type FakeToolAnswer } from "@/lib/connectors/testing/mcpServer";
+import { PLANNING } from "@/lib/connectors/testing/signals";
+import { CAP_TABLE_LIMIT, readCapTable, vizzyActor } from "./read";
+
+/**
+ * The cap table read end to end: the real read by use, the connectors' own service and limiters and
+ * ours, against a made-up MCP server. The connector is the cap table tool's own lists under a made-up
+ * name (Ledgerly) that connects with a pasted key, so no sign in is needed. Every company, round and
+ * number is invented.
+ */
+
+vi.mock("@/lib/connectors/registry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/connectors/registry")>();
+  const { parseManifest } = await import("@/lib/connectors/manifest");
+  const { cartaManifest } = await import("@/lib/connectors/manifests/carta");
+  const { testMcpManifest } = await import("@/lib/connectors/testing/mcpServer");
+  const ledgerly = parseManifest({
+    ...cartaManifest,
+    id: "ledgerly",
+    name: "Ledgerly",
+    icon: undefined,
+    home: undefined,
+    beta: undefined,
+    switch: "CONNECTOR_LEDGERLY_ENABLED",
+    connect: [{ ...testMcpManifest.connect[0], verify: { tool: "who_am_i", account: "site", label: "name" } }],
+    api: { ...cartaManifest.api, hosts: testMcpManifest.api.hosts },
+    verify: testMcpManifest.verify,
+    shares: testMcpManifest.shares,
+    hooks: { live: "mcp.live" },
+  });
+  return {
+    ...actual,
+    getConnector: (id: string) => (id === "ledgerly" ? ledgerly : actual.getConnector(id)),
+    knownConnector: (id: string) => (id === "ledgerly" ? ledgerly : actual.knownConnector(id)),
+  };
+});
+
+const A: TenantContext = { tenantId: "ten_a", region: "us", source: "idtoken", userId: "usr_admin", role: "admin" };
+const MEMBER: TenantContext = { ...A, userId: "usr_member", role: "member" };
+const admin: ConnectorActor = humanActor(A);
+const KEY = "ledgerly_madeup_key_000000";
+const ID = "dcn_llllllllllllllllllll";
+const NOW = new Date("2026-12-15T10:00:00.000Z");
+type Args = Record<string, unknown>;
+
+const meta = { as_of: "2026-12-15" };
+/** The lists' answers, by command, for the made-up company 101. */
+const ANSWERS: Record<string, (a: Args) => unknown> = {
+  cap_table__list__ownership: () => ({ meta, summary: { total_fully_diluted: "10000000.000000" }, results: [] }),
+  cap_table__list__share_classes: () => ({
+    meta,
+    results: [
+      { name: "Common", stock_type: "Common", authorized_quantity: "12000000", board_approval_date: "2024-01-10" },
+      { name: "Series Seed Preferred", stock_type: "Preferred", authorized_quantity: "2500000", board_approval_date: "2025-03-03" },
+    ],
+    next: null,
+  }),
+  cap_table__list__equity_plans: () => ({
+    meta,
+    results: [
+      { name: "2024 Stock Plan", reserved_quantity: "1000000", available_quantity: "420000", expiration_date: "2034-01-10", parent_plan_id: null },
+      { name: "2016 Stock Plan", reserved_quantity: "50000", available_quantity: null, expiration_date: "2026-01-10" },
+    ],
+    next: null,
+  }),
+  cap_table__list__financings: () => ({
+    meta,
+    results: [
+      { kind: "note_block", name: "Bridge SAFE", closing_date: "2026-03-03", cash_raised: [{ amount: "600000.00", currency: "USD" }], post_money: null },
+      { kind: "share_class", name: "Series Seed Preferred", closing_date: "2025-03-03", cash_raised: [{ amount: "2000000.00", currency: "USD" }], post_money: { amount: "12000000.00", currency: "USD" } },
+    ],
+    next: null,
+  }),
+  cap_table__get__convertible_notes: () => ({ meta, summary: { currency: "USD", total_dollar_amount: "600000.00", maturity: { total_outstanding_debt: "0" }, by_type: { SAFE: 2 } } }),
+};
+/** Every figure the made-up company has, as the tool writes it: none may be stored by a read. */
+const FIGURES = ["10000000", "12000000", "2500000", "1000000", "420000", "600000", "2000000", "12000000"];
+
+const tools: Record<string, (args: Args) => FakeToolAnswer> = {
+  who_am_i: () => ({ site: "101", name: "Northwind Ltd" }),
+  read_tool: (a) => ANSWERS[String(a.name)]?.(a) ?? { isError: true, text: JSON.stringify({ error: { code: "not_found" } }) },
+};
+
+let db: FakeFirestore;
+let server: ReturnType<typeof fakeMcpServer>;
+const realLimit = (subject: string, config: RateLimitConfig) => isRateLimited(subject, config, { db });
+const setup = () => ({ db, transport: server.transport, limit: async () => false, log: () => {}, newId: () => ID, now: NOW });
+const deps = () => ({ db, now: () => NOW, connectors: { transport: server.transport, limit: realLimit, log: () => {} } });
+const readRows = () => db.dump(DATA_CONNECTION_ACTIVITY).filter((r) => r.kind === "read");
+
+beforeEach(async () => {
+  db = new FakeFirestore();
+  __resetRateLimitState();
+  server = fakeMcpServer({ tools, sessionId: "made-up-session" });
+  for (const k of ["RAISE_KIT_ENABLED", "CONNECTORS_ENABLED", "CONNECTOR_MCP_ENABLED", "CONNECTOR_MCP_OAUTH_ENABLED", "CONNECTOR_CARTA_ENABLED", "CONNECTOR_LEDGERLY_ENABLED", "RAISE_CAP_TABLE_ENABLED"]) vi.stubEnv(k, "true");
+  vi.stubEnv("CONNECTORS_VAULT_KEY", "cap-table-test-vault-root-0123456789abcdef");
+  expect(await connect(A, admin, "ledgerly", { fields: { apiKey: KEY } }, setup())).toMatchObject({ ok: true });
+  expect(await setGrants(A, admin, ID, { grants: PLANNING }, setup())).toMatchObject({ ok: true });
+  server.requests.length = 0;
+});
+afterEach(() => vi.unstubAllEnvs());
+
+describe("the cap table read against the tool", () => {
+  it("reads every list in one session with the tool, about 10 requests", async () => {
+    const t = await readCapTable(A, admin, deps());
+    if (t.state !== "read") throw new Error(JSON.stringify(t));
+    expect(t.figures).toEqual({
+      fullyDiluted: 10_000_000,
+      shareClasses: 2,
+      pool: { reserved: 1_000_000, available: 420_000 },
+      latestRound: { kind: "convertible", closed: "2026-03-03", cashRaised: 600_000, currency: "USD" },
+      valuation: { closed: "2025-03-03", postMoney: 12_000_000, currency: "USD" },
+      rounds: 2,
+      convertibles: { invested: 600_000, currency: "USD", safes: 2, notesOutstanding: 0 },
+    });
+    expect(server.requests.filter((r) => r.method === "initialize")).toHaveLength(1);
+    expect(toolCalls(server.requests).map((c) => c.args.name)).toEqual([
+      "cap_table__list__ownership",
+      "cap_table__list__share_classes",
+      "cap_table__list__equity_plans",
+      "cap_table__list__financings",
+      "cap_table__list__financings",
+      "cap_table__get__convertible_notes",
+    ]);
+    expect(server.requests.length).toBeLessThanOrEqual(10);
+    // The rest of our minute still fits: our limit's reads stay inside the tool's 120 a minute.
+    expect(CAP_TABLE_LIMIT.burstLimit * server.requests.length).toBeLessThan(120);
+  });
+
+  it("logs each read on the connection as whoever asked, a person or Vizzy, with no figure", async () => {
+    expect((await readCapTable(A, admin, deps())).state).toBe("read");
+    expect((await readCapTable(MEMBER, humanActor(MEMBER), deps())).state).toBe("read");
+    expect((await readCapTable(A, vizzyActor(A), deps())).state).toBe("read");
+    const rows = readRows();
+    expect(rows.map((r) => r.by)).toEqual(["usr_admin", "usr_member", "agent:vizzy"]);
+    for (const r of rows) for (const f of FIGURES) expect(JSON.stringify(r)).not.toContain(f);
+    // Logged only, off the connection's recent list, as Vizzy's own reads are.
+    const recent = (db.raw(DATA_CONNECTIONS, ID)?.recent ?? []) as Array<{ kind: string }>;
+    expect(recent.length).toBeGreaterThan(0);
+    expect(recent.some((r) => r.kind === "read")).toBe(false);
+  });
+});

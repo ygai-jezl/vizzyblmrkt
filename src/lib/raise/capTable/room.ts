@@ -1,3 +1,4 @@
+import { humanActor } from "@/lib/connectors/grants";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import type { TenantContext } from "@/lib/tenant";
 import { isRoomCapTableEnabled } from "./flags";
@@ -29,6 +30,6 @@ export async function roomCapTableRead(ctx: TenantContext, deps: RoomCapTableDep
   if (!isRoomCapTableEnabled()) return { status: 404, body: { error: "not_found" } };
   const granted = await (deps.granted ?? ((c) => brandCanUse(c, "raise_kit")))(ctx).catch(() => false);
   if (!granted) return { status: 403, body: { error: "not_included" } };
-  const t = await readCapTable(ctx, deps);
+  const t = await readCapTable(ctx, humanActor(ctx), deps);
   return { status: 200, body: { state: t.state, lines: capTableItemLines(t) } satisfies RoomCapTable };
 }

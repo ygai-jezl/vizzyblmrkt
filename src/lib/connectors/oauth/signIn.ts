@@ -11,7 +11,7 @@ import { healthyAt } from "../health";
 import { mcpOAuthOf, type McpOAuth } from "../manifest";
 import { connectorMessage, MCP_SIGN_IN_BUSY, SIGNIN_REASONS, type SignInReason } from "../messages";
 import { getConnector, knownConnector } from "../registry";
-import { newDataConnectionId, type ServiceDeps, type ServiceResult } from "../service";
+import { changePropertyPlan, newDataConnectionId, type ServiceDeps, type ServiceResult } from "../service";
 import { connectorsOrigin, COOKIE_MAX_AGE_SEC, cookieValue, FUTURE_SKEW_MS, readState, sameText, StartBodySchema, stateCookieName, stateIdOf, type StartedSignIn } from "../signIn";
 import { ACCESS_SLOT, REFRESH_SLOT } from "../tokenKeeper";
 import { isVaultConfigured, openConnectorSecret, sealConnectorSecret, signConnectorState, VaultOpenError } from "../vault";
@@ -271,7 +271,23 @@ export async function finishMcpSignIn(
   };
 
   if (again) {
-    const r = await changeDataConnection(ctx, id, (cur) => (cur.status === "connected" ? { patch: signedIn, activity: [{ kind: "connected", by: uid, at, code: "signed_in_again" }] } : null), deps.db).catch(() => null);
+    // A connection that never picked, whose sign in now sees exactly one account, takes it, as a
+    // first sign in does, unless another connection of this brand reads it already.
+    const takes = !again.account && checked.account ? checked.account : null;
+    const taken = takes
+      ? (await conns.find({ where: [["connectorId", "==", m.id], ["account", "==", takes], ["status", "==", "connected"]], limit: 3 }).catch(() => [{ id: "" }])).some((c) => c.id !== id)
+      : false;
+    const r = await changeDataConnection(
+      ctx,
+      id,
+      (cur) => {
+        if (cur.status !== "connected") return null;
+        const first = takes && !taken && !cur.account ? changePropertyPlan(cur, takes, { now, by: uid, leaseId: "", ...(checked.label ? { label: checked.label } : {}) }) : null;
+        const picked = first?.kind === "plan" ? first.plan : null;
+        return { patch: { ...(picked?.patch ?? {}), ...signedIn }, activity: [{ kind: "connected", by: uid, at, code: "signed_in_again" }, ...(picked?.activity ?? [])] };
+      },
+      deps.db,
+    ).catch(() => null);
     if (!r?.ok) return dropped("check_failed");
     await endOldGrant(ctx, again, grant, refreshToken, method.auth, deps);
     return { ok: true, connectorId: m.id, connectionId: id, reconnected: true, cookieName };

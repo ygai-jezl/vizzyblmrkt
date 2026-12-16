@@ -432,6 +432,31 @@ describe("signing in again", () => {
   });
 });
 
+describe("signing in again on a connection that never picked", () => {
+  it("takes the only company the sign in now sees, as a first sign in does", async () => {
+    const companies = [...TWO];
+    const s = fakeOAuthServer({ mcp: { tools: { ...TOOLS(TWO), list_companies: () => ({ companies }) } }, registration: "ok" });
+    await signIn(A, adminA, s);
+    const id = "dcn_aaaaaaaaaaaaaaaaaaaa";
+    expect(await load(A, id)).toMatchObject({ account: "" });
+    companies.shift();
+    expect((await signIn(A, adminA, s, { body: { connectionId: id } })).done).toMatchObject({ ok: true, reconnected: true });
+    expect(await load(A, id)).toMatchObject({ account: "Cmp_2", label: "Two Ltd" });
+    expect(db.dump("data_connection_activity").filter((a) => a.connectionId === id).map((a) => a.kind)).toContain("account_picked");
+  });
+
+  it("leaves it to pick when another connection of the brand reads that company already", async () => {
+    const companies = [...TWO];
+    const s = fakeOAuthServer({ mcp: { tools: { ...TOOLS(TWO), list_companies: () => ({ companies }) } }, registration: "ok" });
+    await signIn(A, adminA, s);
+    await signIn(A, adminA, s);
+    await pickAccount(A, adminA, "dcn_bbbbbbbbbbbbbbbbbbbb", { account: "Cmp_2" }, deps(s));
+    companies.shift();
+    expect((await signIn(A, adminA, s, { body: { connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa" } })).done).toMatchObject({ ok: true, reconnected: true });
+    expect(await load(A, "dcn_aaaaaaaaaaaaaaaaaaaa")).toMatchObject({ account: "" });
+  });
+});
+
 describe("signing in again while another connection uses the old client", () => {
   it("leaves the old refresh token alone while another connection of the brand still signs in as that client", async () => {
     vi.stubEnv("CONNECTOR_ACME_SIGNIN_OAUTH_CLIENT_ID", "made-up-registered");

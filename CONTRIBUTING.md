@@ -56,11 +56,11 @@ if (process.env.MY_FEATURE_ENABLED === "true") {
 }
 ```
 
-Add the switch to `apphosting.yaml` with the value `"false"`, in the group it belongs
-to (`NEXT_PUBLIC_*` switches need `BUILD` as well as `RUNTIME`), and to `.env.example`,
-left empty, so people can find it. `npm test` fails if a switch the code reads is
-missing from `apphosting.yaml` or isn't `"false"` there. Each deployment turns
-switches on in its own settings, so your pull request only adds the switch, off.
+Add the switch to `src/lib/switches/switches.json`, in the group it belongs to, with
+the date and one line on what it turns on. `npm test` fails if a switch the code reads
+is missing from that list. Each deployment turns switches on in its own settings, by
+listing them in `SWITCHES_ON` (ADR-0047 in `docs/DECISIONS.md`), so your pull request
+only adds the switch, off. The `add-a-switch` skill has the details.
 
 ## Changed a screen? Update its help page
 

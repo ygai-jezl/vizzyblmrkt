@@ -41,8 +41,8 @@ A plan for this repo says:
 
 - what and why, in plain words, and how we'll know it worked, from the task's measure;
 - what changes: the screens, routes, data and words, and the help page that changes with them;
-- the feature switch, named `SOMETHING_ENABLED`, `"false"` in `apphosting.yaml` and empty in
-  `.env.example` (the `add-a-switch` skill);
+- the feature switch, named `SOMETHING_ENABLED`, listed in `src/lib/switches/switches.json` (the
+  `add-a-switch` skill);
 - the Learning line: for each choice the feature makes for a brand, its line in
   `src/lib/loops/registry.ts` (own, gap or none, and why), as the `build-a-feature` skill asks;
 - how you'll test it: Vitest beside the code with the fake Firestore, and what a person checks on

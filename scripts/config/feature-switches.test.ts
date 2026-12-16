@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
-import { codeFeatureSwitches, NOT_FEATURE_SWITCHES, switchReads } from "./feature-switches.mjs";
+import { codeFeatureSwitches, listedSwitches, NOT_FEATURE_SWITCHES, switchReads } from "./feature-switches.mjs";
 
 const require = createRequire(import.meta.url);
 const yaml = require("js-yaml") as { load: (text: string) => unknown };
@@ -18,8 +18,9 @@ function baseEntries(): Entry[] {
 }
 
 /**
- * Settings the public apphosting.yaml may hold besides switches: the same for every
- * deployment. Anything that names one deployment belongs in apphosting.<environment>.yaml.
+ * Settings the public apphosting.yaml may hold: the same for every deployment. Anything that
+ * names one deployment belongs in apphosting.<environment>.yaml, and switches are turned on there
+ * through SWITCHES_ON.
  */
 const SHARED_SETTINGS = [
   "GOOGLE_GENAI_USE_VERTEXAI",
@@ -45,9 +46,9 @@ describe("switchReads", () => {
   });
 });
 
-describe("the public apphosting.yaml", () => {
-  const entries = baseEntries();
-  const byName = new Map(entries.map((e) => [e.variable, e]));
+describe("the switch list (src/lib/switches/switches.json)", () => {
+  const listed = listedSwitches(ROOT);
+  const names = listed.map((s) => s.name);
   const switches = codeFeatureSwitches(ROOT);
 
   it("finds the switches in the code (a sanity check on the scan)", () => {
@@ -57,21 +58,53 @@ describe("the public apphosting.yaml", () => {
     for (const name of Object.keys(NOT_FEATURE_SWITCHES)) expect(switches).not.toContain(name);
   });
 
-  it('lists every switch the code reads, each one "false" (add a new switch here, off)', () => {
-    const missing = switches.filter((name) => !byName.has(name));
-    const notOff = switches.filter((name) => byName.has(name) && byName.get(name)!.value !== "false");
-    expect(missing, "switches the code reads that apphosting.yaml doesn't list").toEqual([]);
-    expect(notOff, 'switches apphosting.yaml doesn\'t set to "false"').toEqual([]);
-  });
-
-  it("gives NEXT_PUBLIC_ switches BUILD as well, since they are built into the page", () => {
-    const noBuild = switches.filter((n) => n.startsWith("NEXT_PUBLIC_") && !(byName.get(n)?.availability ?? ["BUILD"]).includes("BUILD"));
-    expect(noBuild).toEqual([]);
+  it("lists every switch the code reads (add a new switch here, in its group)", () => {
+    expect(switches.filter((name) => !names.includes(name)), "switches the code reads that the list leaves out").toEqual([]);
   });
 
   it("lists no switch the code no longer reads", () => {
-    const stale = entries.filter((e) => e.value === "false" && !switches.includes(e.variable)).map((e) => e.variable);
-    expect(stale).toEqual([]);
+    expect(names.filter((name) => !switches.includes(name)), "switches nothing reads any more: take them out").toEqual([]);
+  });
+
+  it("lists each switch once", () => {
+    expect(names.filter((n, i) => names.indexOf(n) !== i)).toEqual([]);
+  });
+
+  it("says, for each switch, its group, what it turns on and the day it was added", () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const bad = listed.filter(
+      (s) =>
+        !/^[A-Z][A-Z0-9_]*$/.test(s.name) ||
+        typeof s.group !== "string" ||
+        !s.group.trim() ||
+        typeof s.what !== "string" ||
+        s.what.trim().length < 10 ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(s.added) ||
+        s.added > today,
+    );
+    expect(bad.map((s) => s.name)).toEqual([]);
+  });
+
+  it("keeps each group's switches together", () => {
+    const seen: string[] = [];
+    const split: string[] = [];
+    for (const s of listed) {
+      if (seen.at(-1) === s.group) continue;
+      if (seen.includes(s.group)) split.push(`${s.name} (${s.group})`);
+      seen.push(s.group);
+    }
+    expect(split, "put these with the rest of their group").toEqual([]);
+  });
+});
+
+describe("the public apphosting.yaml", () => {
+  const entries = baseEntries();
+  const byName = new Map(entries.map((e) => [e.variable, e]));
+  const listed = new Set(listedSwitches(ROOT).map((s) => s.name));
+
+  it("gives no switch an entry and turns none on: each deployment lists its own in SWITCHES_ON", () => {
+    expect(entries.filter((e) => listed.has(e.variable)).map((e) => e.variable)).toEqual([]);
+    expect(byName.has("SWITCHES_ON")).toBe(false);
   });
 
   it("refers to no secret, so a fork's first build never waits on one", () => {
@@ -80,7 +113,7 @@ describe("the public apphosting.yaml", () => {
   });
 
   it("holds no other settings than the ones every deployment shares", () => {
-    const other = entries.filter((e) => !switches.includes(e.variable) && !SHARED_SETTINGS.includes(e.variable)).map((e) => e.variable);
+    const other = entries.filter((e) => !SHARED_SETTINGS.includes(e.variable)).map((e) => e.variable);
     expect(other, "these name one deployment: put them in apphosting.<environment>.yaml").toEqual([]);
   });
 

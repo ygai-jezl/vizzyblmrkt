@@ -1,6 +1,6 @@
 // What a build of this copy knows about itself, for Work's delivery line (ADR-0038): the commit it
-// was built from, its GitHub repo and branch, where those came from, and the switches the base
-// apphosting.yaml lists. next.config.ts reads it once at build time and bakes the values in as
+// was built from, its GitHub repo and branch, where those came from, and the switches the code
+// reads (the switch list). next.config.ts reads it once at build time and bakes the values in as
 // BUILD_*, read on the server only (src/lib/work/delivery/copy.ts).
 //
 // The commit comes from `.build-commit` first (a deployment's own file, written by its sync or by
@@ -11,7 +11,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { baseSwitches } from "../selfhost/envfile.mjs";
+import { switchNames } from "../selfhost/envfile.mjs";
 
 /** The file a deployment writes with the commit it built. */
 export const BUILD_COMMIT_FILE = ".build-commit";
@@ -172,7 +172,7 @@ export function buildValues(opts = {}) {
     out.gitPresent = false;
   }
   try {
-    out.switches = [...new Set(baseSwitches(readFile("apphosting.yaml")).map((s) => s.name))];
+    out.switches = [...new Set(switchNames(readFile("src/lib/switches/switches.json")))];
   } catch {
     out.switches = [];
   }

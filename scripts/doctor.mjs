@@ -14,6 +14,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   FIREBASE_REAUTH,
+  appHostingBase,
   billingState,
   describeProject,
   enabledApis,
@@ -27,7 +28,11 @@ import {
   rest,
   secretNames,
 } from "./selfhost/cloud.mjs";
-import { entryMap } from "./selfhost/envfile.mjs";
+import { apphostingDoc, entryMap } from "./selfhost/envfile.mjs";
+import { switchOnIn } from "../src/lib/switches/expand.mjs";
+import { checkBudget, STEP_OUTPUT_LIMIT } from "./config/apphosting-budget.mjs";
+import { mergeApphosting } from "./config/apphosting-merge.mjs";
+import { listedSwitches } from "./config/feature-switches.mjs";
 import {
   BACKEND_ID_RE,
   CORE_SECRETS,
@@ -220,6 +225,7 @@ const CLOUD_CHECKS = [
 
     const b = listBackends(cloudProject);
     let backendUri = "";
+    let backend = null;
     if (!b.ok) {
       // Signing the Firebase CLI in again only helps when its sign-in is the reason.
       const fix = isFirebaseSignInFailure(b.why) ? FIREBASE_REAUTH : `fix what it says, then: npm run doctor -- --cloud --project ${cloudProject}`;
@@ -227,6 +233,7 @@ const CLOUD_CHECKS = [
     } else {
       const found = b.backends.find((x) => x.id === cloudBackend);
       backendUri = found?.uri ?? "";
+      backend = found ?? null;
       if (!found) out.push(problem("backend", "fail", `No App Hosting backend "${cloudBackend}".`, selfhost("backend")));
       else if (found.environment !== cloudEnv) out.push(problem("backend", "fail", `Backend ${cloudBackend} has environment name "${found.environment || "(none)"}", so it won't read apphosting.${cloudEnv}.yaml.`, selfhost("backend")));
       else out.push(pass("backend", `App Hosting backend ${cloudBackend} (${found.uri}), environment "${cloudEnv}"`));
@@ -236,9 +243,62 @@ const CLOUD_CHECKS = [
     out.push(existsSync(envFile) ? pass("env-file", `apphosting.${cloudEnv}.yaml is here`) : problem("env-file", "fail", `No apphosting.${cloudEnv}.yaml in this folder.`, selfhost("envfile")));
     if (existsSync(envFile)) out.push(...(await passwordSigninChecks(readFileSync(envFile, "utf8"), backendUri)));
     if (existsSync(envFile)) out.push(...transcriptBucketChecks(readFileSync(envFile, "utf8")));
+    if (existsSync(envFile)) out.push(settingsSizeCheck(readFileSync(envFile, "utf8")));
+    if (backend) out.push(...(await servedSettingsChecks(backend)));
     return out;
   },
 ];
+
+/**
+ * The settings the next build gets (apphosting.yaml with this file merged over it) stay within the
+ * size App Hosting can hand to a rollout, with room to spare: past 51,200 bytes it deploys with no
+ * settings at all (ADR-0047). Read only, from the files here.
+ */
+function settingsSizeCheck(envText) {
+  const basePath = join(REPO_ROOT, "apphosting.yaml");
+  const base = existsSync(basePath) ? apphostingDoc(readFileSync(basePath, "utf8")) : { env: [] };
+  const known = listedSwitches(REPO_ROOT).map((s) => s.name);
+  const r = checkBudget(mergeApphosting(base, apphostingDoc(envText)), known, { envName: cloudEnv });
+  const size = `about ${r.bytes.toLocaleString("en-GB")} bytes, ${Math.round((r.bytes / STEP_OUTPUT_LIMIT) * 100)}% of the ${STEP_OUTPUT_LIMIT.toLocaleString("en-GB")} App Hosting can hand to a rollout`;
+  if (!r.problems.length) return pass("settings-size", `Settings for the next build: ${size}`);
+  return problem("settings-size", "fail", `apphosting.${cloudEnv}.yaml (${size}): ${r.problems.join(" ")}`, `npm run switches:pack -- apphosting.${cloudEnv}.yaml, then npm run check:settings -- --env ${cloudEnv}`);
+}
+
+/**
+ * Each build serving traffic runs with settings. App Hosting stores an empty config, and rolls it
+ * out, when the config passes 51,200 bytes (ADR-0047); the build still says it succeeded. Read only.
+ * @param {{ id: string, location: string }} backend
+ */
+async function servedSettingsChecks(backend) {
+  const at = `${appHostingBase()}/v1beta/projects/${cloudProject}/locations/${backend.location}/backends/${backend.id}`;
+  const traffic = await rest(`${at}/traffic`, cloudProject);
+  if (!traffic.ok) {
+    if (traffic.status === 404) return [];
+    return [problem("served-settings", "warn", `Can't read which build serves traffic: ${traffic.why}`, `fix what it says, then: npm run doctor -- --cloud --project ${cloudProject}`)];
+  }
+  const splits = Array.isArray(traffic.data?.current?.splits) ? traffic.data.current.splits : [];
+  const out = [];
+  for (const split of splits.filter((s) => s && s.build && Number(s.percent) > 0)) {
+    const id = String(split.build).split("/").at(-1);
+    const build = await rest(`${appHostingBase()}/v1beta/${split.build}`, cloudProject);
+    if (!build.ok) {
+      out.push(problem("served-settings", "warn", `Can't read build ${id}: ${build.why}`, `fix what it says, then: npm run doctor -- --cloud --project ${cloudProject}`));
+      continue;
+    }
+    const count = Array.isArray(build.data?.config?.env) ? build.data.config.env.length : 0;
+    out.push(
+      count
+        ? pass("served-settings", `Build ${id} serves ${split.percent}% of traffic with ${count} settings`)
+        : problem(
+            "served-settings",
+            "fail",
+            `Build ${id} serves ${split.percent}% of traffic with no settings at all: App Hosting stored an empty config, as it does when the config passes ${STEP_OUTPUT_LIMIT.toLocaleString("en-GB")} bytes (ADR-0047).`,
+            `roll back to the last build with settings (Firebase console, App Hosting, Rollouts), then bring the settings under budget: npm run check:settings -- --env ${cloudEnv}`,
+          ),
+    );
+  }
+  return out;
+}
 
 /**
  * With PASSWORD_SIGNIN_ENABLED on in the settings file: an email provider is set (the codes need
@@ -248,7 +308,7 @@ const CLOUD_CHECKS = [
  */
 async function passwordSigninChecks(envText, backendUri) {
   const env = entryMap(envText);
-  if (env.get("PASSWORD_SIGNIN_ENABLED")?.value !== "true") return [];
+  if (!switchOnIn(env, "PASSWORD_SIGNIN_ENABLED")) return [];
   const out = [];
   if (!env.has("MANDRILL_API_KEY") && !env.has("RESEND_API_KEY")) {
     out.push(
@@ -290,7 +350,7 @@ async function passwordSigninChecks(envText, backendUri) {
  */
 function transcriptBucketChecks(envText) {
   const env = entryMap(envText);
-  const on = env.get("WORK_TRANSCRIPTS_ENABLED")?.value === "true";
+  const on = switchOnIn(env, "WORK_TRANSCRIPTS_ENABLED");
   const named = TRANSCRIPT_BUCKETS.filter((b) => env.get(b.env)?.value);
   if (!on && !named.length) return [];
   if (!named.length) {

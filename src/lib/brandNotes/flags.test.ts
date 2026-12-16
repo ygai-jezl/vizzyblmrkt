@@ -1,6 +1,5 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SWITCH_NAMES } from "@/lib/switches/names";
 import { isBlogEditorialEnabled } from "@/lib/content/blog/flags";
 import {
   isBrandNotesChatEnabled,
@@ -12,13 +11,6 @@ import {
 } from "./flags";
 
 afterEach(() => vi.unstubAllEnvs());
-
-/** The value apphosting.yaml (the public base) gives a variable, or null when it isn't there. */
-function valueIn(file: string, variable: string): string | null {
-  const text = readFileSync(join(process.cwd(), file), "utf8");
-  const m = new RegExp(`- variable: ${variable}\\n\\s+value: "([^"]*)"`).exec(text);
-  return m ? m[1]! : null;
-}
 
 const SWITCHES = [
   "CREATE_BLOG_EDITORIAL_ENABLED",
@@ -65,9 +57,9 @@ describe("the switches for editorial articles and What we've seen", () => {
     expect(isBrandNotesRestEnabled()).toBe(false);
   });
 
-  it("are listed off in the public apphosting.yaml, like every switch", () => {
+  it("are in the switch list, off until a deployment turns them on, like every switch", () => {
     for (const v of SWITCHES) {
-      expect(valueIn("apphosting.yaml", v), v).toBe("false");
+      expect(SWITCH_NAMES, v).toContain(v);
     }
   });
 });

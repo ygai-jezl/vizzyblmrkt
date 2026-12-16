@@ -1,6 +1,5 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SWITCH_NAMES } from "@/lib/switches/names";
 import type { Tenant } from "@/lib/types/tenant";
 import {
   brandCanUse,
@@ -273,9 +272,9 @@ describe("brand access with the watch limits (WATCH_LIMITS_ENABLED)", () => {
 
 describe("the switches each metered feature sits behind (Work's delivery line, ADR-0038)", () => {
   afterEach(() => vi.unstubAllEnvs());
-  const listed = new Set([...readFileSync(join(process.cwd(), "apphosting.yaml"), "utf8").matchAll(/- variable: ([A-Z0-9_]+)/g)].map((m) => m[1]!));
+  const listed = new Set(SWITCH_NAMES);
 
-  it("names at least one switch for every metered feature but the four checked with AI credits, each one apphosting.yaml lists", () => {
+  it("names at least one switch for every metered feature but the four checked with AI credits, each one in the switch list", () => {
     const withSwitches = METERED_FEATURES.filter((f) => !(CREDIT_CHECKED_FEATURES as readonly string[]).includes(f));
     expect(Object.keys(FEATURE_SWITCHES).sort()).toEqual([...withSwitches].sort());
     for (const [feature, names] of Object.entries(FEATURE_SWITCHES)) {
@@ -338,7 +337,7 @@ describe("the switches each metered feature sits behind (Work's delivery line, A
     expect(new Set(all).size).toBe(all.length);
   });
 
-  it("finds both features for a part that checks two, each switch one apphosting.yaml lists and no other list names", () => {
+  it("finds both features for a part that checks two, each switch one in the switch list and no other list names", () => {
     expect(featuresOfSwitch("REFRESH_THEIR_POINTS_ENABLED")).toEqual(["article_refresh", "competitor_articles"]);
     expect(featuresOfSwitch("STRATEGY_CHECK_ENABLED")).toEqual(["competitors", "competitor_articles"]);
     // Voice chats in search: summed up only for brands with voice_insights, then indexed and found

@@ -11,7 +11,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseBuildCommit, SELFHOST_BUILD_COMMIT_MARK } from "../lib/build-values.mjs";
-import { baseSwitches, entryMap } from "./envfile.mjs";
+import { entryMap, switchNames } from "./envfile.mjs";
+import { parseSwitchList, switchOnIn } from "../../src/lib/switches/expand.mjs";
 import { CORE_SECRETS, KEPT_OFF, REQUIRED_APIS, switchesForAddon, transcriptBucketName, transcriptBucketProblems } from "./spec.mjs";
 
 const REPO = fileURLToPath(new URL("../..", import.meta.url));
@@ -30,6 +31,8 @@ type State = Record<string, unknown> & {
 /** What the test server keeps for the REST APIs, beside the fake CLIs' own state. */
 type FakeCloudState = State & {
   backends?: { id: string; environment: string }[];
+  traffic?: { build: string; percent: number }[];
+  buildConfigs?: Record<string, { env?: unknown[] }>;
   firebase?: boolean;
   googleSignIn?: boolean;
   authorizedDomains?: string[];
@@ -149,7 +152,7 @@ const mutatingCalls = (list: { tool: string; args: string[] }[]) =>
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "selfhost-test-"));
   const repo = join(dir, "repo");
-  for (const path of ["scripts/selfhost.mjs", "scripts/doctor.mjs", "scripts/selfhost", "scripts/lib", "apphosting.yaml", "firestore.rules", "firestore.indexes.json", "infra/lifecycle", "infra/email-worker", "infra/distribute-worker", "infra/work-transcripts"]) {
+  for (const path of ["scripts/selfhost.mjs", "scripts/doctor.mjs", "scripts/selfhost", "scripts/lib", "scripts/config", "src/lib/switches", "apphosting.yaml", "firestore.rules", "firestore.indexes.json", "infra/lifecycle", "infra/email-worker", "infra/distribute-worker", "infra/work-transcripts"]) {
     cpSync(join(REPO, path), join(repo, path), { recursive: true });
   }
   mkdirSync(join(dir, "bin"));
@@ -189,6 +192,13 @@ beforeEach(async () => {
         return send(200, members.length ? { bindings: [{ role: "roles/secretmanager.secretAccessor", members }] } : {});
       }
       if (req.method === "GET" && url === `/v1beta1/projects/${PROJECT}`) return state.firebase ? send(200, { projectId: PROJECT }) : send(404, { error: { message: "not found" } });
+      // App Hosting: which build serves traffic, and that build's settings (the doctor reads them).
+      if (req.method === "GET" && url.endsWith("/traffic")) return state.traffic ? send(200, { current: { splits: state.traffic } }) : send(404, { error: { message: "not found" } });
+      const buildAt = /\/builds\/([^/?]+)$/.exec(url);
+      if (req.method === "GET" && buildAt) {
+        const config = state.buildConfigs?.[buildAt[1]!];
+        return config ? send(200, { name: url, state: "READY", config }) : send(404, { error: { message: "build not found" } });
+      }
       if (url.endsWith("/defaultSupportedIdpConfigs/google.com")) return state.googleSignIn ? send(200, { enabled: true }) : send(404, { error: { message: "CONFIGURATION_NOT_FOUND" } });
       if (req.method === "GET" && url.endsWith("/config")) {
         return send(200, { ...(state.identityConfig ?? {}), authorizedDomains: state.authorizedDomains ?? ["localhost", `${PROJECT}.firebaseapp.com`] });
@@ -511,13 +521,19 @@ describe("the env file npm run selfhost writes", { timeout: SLOW }, () => {
     for (const s of CORE_SECRETS) expect(env.get(s.env)?.secret).toBe(s.name);
     expect(env.has("LIFECYCLE_MODE_CEILING")).toBe(false); // unset: product journeys stay in test mode
 
-    const switches = baseSwitches(readFileSync(join(REPO, "apphosting.yaml"), "utf8"));
-    const on = switches.filter((s) => !(s.name in KEPT_OFF));
-    for (const s of on) {
-      expect(env.get(s.name)?.value, s.name).toBe("true");
-      expect(env.get(s.name)?.availability, s.name).toEqual(s.availability);
+    // Every switch but the kept-off ones is on through the one SWITCHES_ON list (ADR-0047), none
+    // with an entry of its own, so the file stays far under App Hosting's 50 KB config cap.
+    const switches = switchNames(readFileSync(join(REPO, "src/lib/switches/switches.json"), "utf8"));
+    expect(env.get("SWITCHES_ON")?.availability).toEqual(["BUILD", "RUNTIME"]);
+    expect(text).toMatch(/- variable: SWITCHES_ON\n {4}value: >-\n {6}[A-Z]/);
+    for (const name of switches.filter((n) => !(n in KEPT_OFF))) {
+      expect(switchOnIn(env, name), name).toBe(true);
+      expect(env.has(name), name).toBe(false);
     }
-    for (const name of Object.keys(KEPT_OFF)) expect(env.has(name), name).toBe(false);
+    for (const name of Object.keys(KEPT_OFF)) {
+      expect(env.has(name), name).toBe(false);
+      expect(switchOnIn(env, name), name).toBe(false);
+    }
     expect(text).toContain("SITE_HOME_ENABLED: YouGrow's own marketing homepage");
     expect(text).not.toMatch(/[\u2013\u2014]/);
   });
@@ -527,9 +543,9 @@ describe("the env file npm run selfhost writes", { timeout: SLOW }, () => {
     const file = join(dir, "repo", "apphosting.live.yaml");
     const edited = readFileSync(file, "utf8")
       .replace('value: "owner@example.com"', 'value: "someone@example.com"')
-      .replace(/ {2}- variable: BRAND_VOICE_ENABLED\n {4}value: "true"\n {4}availability:\n {6}- RUNTIME\n/, "");
+      .replace(/\n {6}BRAND_VOICE_ENABLED\n/, "\n");
     writeFileSync(file, edited);
-    expect(entryMap(edited).has("BRAND_VOICE_ENABLED")).toBe(false);
+    expect(switchOnIn(entryMap(edited), "BRAND_VOICE_ENABLED")).toBe(false);
 
     const plan = JSON.parse((await selfhost(["--json", "--app-url", appUrl()])).out);
     expect(plan.steps.find((s: { id: string }) => s.id === "envfile").state).toBe("todo");
@@ -538,7 +554,10 @@ describe("the env file npm run selfhost writes", { timeout: SLOW }, () => {
     expect(r.code).toBe(0);
     const env = entryMap(readFileSync(file, "utf8"));
     expect(env.get("ADMIN_ALLOWED_EMAILS")?.value).toBe("someone@example.com");
-    expect(env.get("BRAND_VOICE_ENABLED")?.value).toBe("true");
+    expect(switchOnIn(env, "BRAND_VOICE_ENABLED")).toBe(true);
+    expect(env.has("BRAND_VOICE_ENABLED")).toBe(false);
+    // Added to the list once, and the list keeps the rest in their order.
+    expect(parseSwitchList(env.get("SWITCHES_ON")?.value).names.filter((n) => n === "BRAND_VOICE_ENABLED")).toHaveLength(1);
   });
 });
 
@@ -624,7 +643,7 @@ describe("npm run selfhost: addon:password", { timeout: SLOW }, () => {
     expect(r.out).toContain(`--apply addon:email`);
     expect(r.out).toContain("Leave PASSWORD_SIGNIN_ENABLED off in apphosting.live.yaml: no email provider yet (addon:email)");
     expect(r.out).not.toContain("Turn on PASSWORD_SIGNIN_ENABLED");
-    expect(envFile().has("PASSWORD_SIGNIN_ENABLED")).toBe(false);
+    expect(switchOnIn(envFile(), "PASSWORD_SIGNIN_ENABLED")).toBe(false);
     expect(r.out).not.toContain("Done: Email/Password on");
     expect(r.out).not.toMatch(/[–—]/);
   });
@@ -667,8 +686,8 @@ describe("npm run selfhost: addon:password", { timeout: SLOW }, () => {
       expect(t.duration).not.toBe("0s");
     }
 
-    expect(envFile().get("PASSWORD_SIGNIN_ENABLED")?.value).toBe("true");
-    expect(envFile().has("PASSWORD_CLEANUP_DELETE_ENABLED")).toBe(false);
+    expect(switchOnIn(envFile(), "PASSWORD_SIGNIN_ENABLED")).toBe(true);
+    expect(switchOnIn(envFile(), "PASSWORD_CLEANUP_DELETE_ENABLED")).toBe(false);
     expect(r.out).not.toContain("PASSWORD_SIGNIN_ENABLED stays off");
     expect(r.out).toContain("reCAPTCHA starts in audit mode");
     expect(r.out).toContain("Done: Email/Password on, 12 characters or more, reCAPTCHA in audit mode, alerts set");
@@ -824,7 +843,7 @@ describe("npm run selfhost: addon:password", { timeout: SLOW }, () => {
     expect(s.patches).toEqual([ACCOUNT_RULES, "passwordPolicyConfig"]);
     expect(getPath(s.identityConfig, "signIn.email.enabled")).toBeUndefined();
     expect(s.alertPolicies ?? []).toEqual([]);
-    expect(envFile().has("PASSWORD_SIGNIN_ENABLED")).toBe(false);
+    expect(switchOnIn(envFile(), "PASSWORD_SIGNIN_ENABLED")).toBe(false);
   });
 
   it("leaves the switch off when the alerts can't be made, and says to run it again", async () => {
@@ -835,14 +854,14 @@ describe("npm run selfhost: addon:password", { timeout: SLOW }, () => {
     expect(r.out).toContain("Making the sign-in alerts failed (see above). Identity Platform is set; run this add-on again to finish the alerts.");
     expect(r.out).toContain("PASSWORD_SIGNIN_ENABLED is still off in apphosting.live.yaml.");
     expect(getPath((readState() as FakeCloudState).identityConfig, "signIn.email.enabled")).toBe(true);
-    expect(envFile().has("PASSWORD_SIGNIN_ENABLED")).toBe(false);
+    expect(switchOnIn(envFile(), "PASSWORD_SIGNIN_ENABLED")).toBe(false);
   });
 
   it("on a copy with password sign-in on, says the switch stayed on when only a newer alert fails", async () => {
     await readyForAddons();
     withEmailProvider();
     expect((await password()).code).toBe(0);
-    expect(envFile().get("PASSWORD_SIGNIN_ENABLED")?.value).toBe("true");
+    expect(switchOnIn(envFile(), "PASSWORD_SIGNIN_ENABLED")).toBe(true);
     // As a copy set up before the third alert, whose Monitoring then refuses the new one.
     const set = readState() as FakeCloudState;
     const { yougrow_auth_codes_locked: _locked, ...older } = set.logMetrics ?? {};
@@ -853,7 +872,7 @@ describe("npm run selfhost: addon:password", { timeout: SLOW }, () => {
     expect(r.out).toContain("Making the sign-in alerts failed (see above).");
     expect(r.out).toContain("PASSWORD_SIGNIN_ENABLED is still on in apphosting.live.yaml, as it was: only the alerts are unfinished.");
     expect(r.out).not.toContain("is still off");
-    expect(envFile().get("PASSWORD_SIGNIN_ENABLED")?.value).toBe("true");
+    expect(switchOnIn(envFile(), "PASSWORD_SIGNIN_ENABLED")).toBe(true);
   });
 
   it("on a copy with password sign-in on but no email provider, says the switch is on, not that it stays off", async () => {
@@ -871,7 +890,7 @@ describe("npm run selfhost: addon:password", { timeout: SLOW }, () => {
     expect(r.out).not.toContain("Turn on PASSWORD_SIGNIN_ENABLED");
     expect(r.out).not.toContain("Leave PASSWORD_SIGNIN_ENABLED off");
     expect(r.out).not.toMatch(/[–—]/);
-    expect(envFile().get("PASSWORD_SIGNIN_ENABLED")?.value).toBe("true");
+    expect(switchOnIn(envFile(), "PASSWORD_SIGNIN_ENABLED")).toBe(true);
   });
 
   it("when the backend list fails, says why and the two ways on, not that there is no backend", async () => {
@@ -961,7 +980,7 @@ describe("npm run selfhost: addon:password", { timeout: SLOW }, () => {
     expect((s.iamGrants ?? []).filter((g) => g.role === "roles/identitytoolkit.serviceAgent")).toHaveLength(4);
     expect(s.patches ?? []).toEqual([]);
     expect(s.identityConfig).toEqual({ subtype: "FIREBASE_AUTH" });
-    expect(envFile().has("PASSWORD_SIGNIN_ENABLED")).toBe(false);
+    expect(switchOnIn(envFile(), "PASSWORD_SIGNIN_ENABLED")).toBe(false);
   });
 
   it("on plain Firebase Authentication, turns on everything but request logging and the sign-ups alert, and says how to add them", async () => {
@@ -981,7 +1000,7 @@ describe("npm run selfhost: addon:password", { timeout: SLOW }, () => {
     expect(getPath(s.identityConfig, "monitoring")).toBeUndefined();
     expect(Object.keys(s.logMetrics ?? {}).sort()).toEqual(["yougrow_auth_accounts_removed", "yougrow_auth_codes_locked"]);
     expect((s.alertPolicies ?? []).map((p) => p.displayName)).toEqual(["YouGrow: accounts removed at sign-in", "YouGrow: sign-in codes locked"]);
-    expect(envFile().get("PASSWORD_SIGNIN_ENABLED")?.value).toBe("true");
+    expect(switchOnIn(envFile(), "PASSWORD_SIGNIN_ENABLED")).toBe(true);
     // The closing lines say what was left out and the command that adds it.
     expect(r.out).toContain('Left out: request logging and the "YouGrow: many password sign-ups" alert.');
     expect(r.out).toContain(`To add them later: npm run selfhost -- --project ${PROJECT} --apply addon:password --upgrade-identity-platform`);
@@ -1049,7 +1068,7 @@ describe("npm run selfhost: addon:password", { timeout: SLOW }, () => {
     const s = readState() as FakeCloudState;
     expect(s.patches).toEqual(["identityPlatform:initializeAuth"]);
     expect(s.identityConfig).toEqual({ subtype: "FIREBASE_AUTH" });
-    expect(envFile().has("PASSWORD_SIGNIN_ENABLED")).toBe(false);
+    expect(switchOnIn(envFile(), "PASSWORD_SIGNIN_ENABLED")).toBe(false);
   });
 
   it("on an upgraded project, the flag changes nothing", async () => {
@@ -1129,7 +1148,7 @@ describe("npm run selfhost: addon:password", { timeout: SLOW }, () => {
     expect(r.out.split("fail upgrade")[1]).not.toMatch(/billing|refused/i);
     const s = readState() as FakeCloudState;
     expect(s.patches).toEqual(["identityPlatform:initializeAuth"]);
-    expect(envFile().has("PASSWORD_SIGNIN_ENABLED")).toBe(false);
+    expect(switchOnIn(envFile(), "PASSWORD_SIGNIN_ENABLED")).toBe(false);
   });
 
   it("keeps --alert-email in the command that adds the upgrade later, and in the JSON plan's next", async () => {
@@ -1163,6 +1182,36 @@ describe("npm run doctor -- --cloud", { timeout: SLOW }, () => {
   const writeEnv = (entries: string) => writeFileSync(join(dir, "repo", "apphosting.live.yaml"), `env:\n${entries}`);
   const SWITCH_ON = '  - variable: PASSWORD_SIGNIN_ENABLED\n    value: "true"\n    availability:\n      - RUNTIME\n';
   const MANDRILL = "  - variable: MANDRILL_API_KEY\n    secret: mandrill-api-key\n    availability:\n      - RUNTIME\n";
+
+  it("fails when the build serving traffic has no settings, and passes one that has them (ADR-0047)", async () => {
+    const at = `projects/123456789012/locations/us-central1/backends/${PROJECT}/builds`;
+    writeState({
+      backends: [{ id: PROJECT, region: "us-central1", environment: "live" }],
+      traffic: [{ build: `${at}/build-2`, percent: 100 }],
+      buildConfigs: { "build-2": {}, "build-1": { env: [{ variable: "GOOGLE_CLOUD_PROJECT", value: PROJECT }] } },
+    });
+    writeEnv(MANDRILL);
+    const empty = await run("doctor.mjs", ["--cloud", "--project", PROJECT]);
+    expect(empty.out).toContain("fail  Build build-2 serves 100% of traffic with no settings at all: App Hosting stored an empty config, as it does when the config passes 51,200 bytes (ADR-0047).");
+    expect(empty.out).toContain("fix: roll back to the last build with settings (Firebase console, App Hosting, Rollouts), then bring the settings under budget: npm run check:settings -- --env live");
+    expect(empty.out).toMatch(/ok +Settings for the next build: about [\d,]+ bytes, \d+% of the 51,200 App Hosting can hand to a rollout/);
+    expect(empty.code).toBe(1);
+    expect(mutatingCalls(calls())).toEqual([]);
+
+    writeState({ ...(readState() as FakeCloudState), traffic: [{ build: `${at}/build-1`, percent: 100 }] });
+    const fine = await run("doctor.mjs", ["--cloud", "--project", PROJECT]);
+    expect(fine.out).toContain("ok    Build build-1 serves 100% of traffic with 1 settings");
+  });
+
+  it("fails a settings file past the size budget, and says how to pack it", async () => {
+    writeState({ backends: [{ id: PROJECT, region: "us-central1", environment: "live" }] });
+    const many = Array.from({ length: 400 }, (_, i) => `  - variable: SETTING_${i}_ENABLED\n    value: "true"\n    availability:\n      - RUNTIME\n`).join("");
+    writeEnv(MANDRILL + many);
+    const r = await run("doctor.mjs", ["--cloud", "--project", PROJECT]);
+    expect(r.out).toMatch(/fail +apphosting\.live\.yaml \(about [\d,]+ bytes, \d+% of the 51,200 App Hosting can hand to a rollout\): The published config would be about/);
+    expect(r.out).toContain("fix: npm run switches:pack -- apphosting.live.yaml, then npm run check:settings -- --env live");
+    expect(r.code).toBe(1);
+  });
 
   it("with password sign-in on, fails without an email provider or a ready Identity Platform", async () => {
     writeState({ backends: [{ id: PROJECT, region: "us-central1", environment: "live" }] });
@@ -1387,7 +1436,7 @@ describe("addon:work-transcripts", { timeout: SLOW }, () => {
     expect(env.get("WORK_TRANSCRIPT_BUCKET_US")?.value).toBe(`${PROJECT}-yougrow-work-us`);
     expect(env.get("WORK_TRANSCRIPT_BUCKET_EU")?.value).toBe(`${PROJECT}-yougrow-work-eu`);
     expect(env.has("WORK_TRANSCRIPT_BUCKET_ASIA")).toBe(false);
-    expect(env.get("WORK_TRANSCRIPTS_ENABLED")?.value).toBe("true");
+    expect(switchOnIn(env, "WORK_TRANSCRIPTS_ENABLED")).toBe(true);
   });
 
   it("doctor --cloud checks each named bucket, and nothing while transcripts are off", async () => {
@@ -1442,7 +1491,7 @@ describe("addon:vizzy", { timeout: SLOW }, () => {
     const env = entryMap(readFileSync(join(dir, "repo", "apphosting.live.yaml"), "utf8"));
     expect(env.get("ROOT_AGENT_RESOURCE_ID")?.value).toBe("4242");
     expect(env.get("ROOT_AGENT_LOCATION")?.value).toBe("us-central1");
-    expect(env.get("VIZZY_TRACE_ENABLED")?.value).toBe("true");
+    expect(switchOnIn(env, "VIZZY_TRACE_ENABLED")).toBe(true);
     expect(r.out).toContain("warn Engine 4242 is deployed and saved, but its settings check failed (see above).");
     expect(r.out).toContain(`AGENT_ENGINE_ID=4242 PROJECT=${PROJECT} REGION=us-central1 CANVAS_CALLBACK_URL=${appUrl()} bash agents/root_agent/deploy.sh --check`);
 
@@ -1461,6 +1510,6 @@ describe("addon:vizzy", { timeout: SLOW }, () => {
     expect(r.out).not.toContain("deploy.sh --check");
     const env = entryMap(readFileSync(join(dir, "repo", "apphosting.live.yaml"), "utf8"));
     expect(env.has("ROOT_AGENT_RESOURCE_ID")).toBe(false);
-    expect(env.has("VIZZY_TRACE_ENABLED")).toBe(false);
+    expect(switchOnIn(env, "VIZZY_TRACE_ENABLED")).toBe(false);
   });
 });

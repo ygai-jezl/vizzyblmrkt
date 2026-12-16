@@ -140,7 +140,7 @@ export type Learner = "edits" | "votes";
 export type Day = `${number}-${number}-${number}`;
 
 export interface Loop {
-  /** Listed "false" in apphosting.yaml and read only in src/lib/loops/switches.ts. */
+  /** In the switch list (src/lib/switches/switches.json) and read only in src/lib/loops/switches.ts. */
   switch: LoopSwitch;
   learner: Learner;
   /** Where it learns (channels or style ids), each 40 characters at most. */

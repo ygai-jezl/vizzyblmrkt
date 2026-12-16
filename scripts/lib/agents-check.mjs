@@ -308,6 +308,7 @@ export const ENV_NOT_SETTINGS = {
   BUILD_FROM: "set by next.config.ts at build",
   BUILD_SWITCHES: "set by next.config.ts at build",
   K_SERVICE: "Cloud Run's: the App Hosting backend id",
+  NEXT_RUNTIME: "set by Next.js: the runtime running the code (src/instrumentation.ts)",
 };
 
 const ENV_READ = /process\.env(?:\.([A-Za-z_][A-Za-z0-9_]*)|\[\s*["'`]([A-Za-z_][A-Za-z0-9_]*)["'`]\s*\])/g;

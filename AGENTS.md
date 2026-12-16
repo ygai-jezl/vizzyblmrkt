@@ -40,6 +40,7 @@ Step by step guides in `.claude/skills/<name>/SKILL.md`. Claude Code and Cursor 
 | `npm run smoke` | End to end test on throwaway emulators (needs Java; builds first when there is no build) |
 | `npm run check:instance` | Fails when code names one hosted copy (its domains, projects or tenants) |
 | `npm run check:private-paths` | Fails on files that belong only in a deployment's private repo |
+| `npm run check:settings -- --env <name>` | Fails when a deployment's settings near App Hosting's size limit (ADR-0047) |
 | `npm run agents:check` | Fails when a guide names a script or path that isn't there, or `.env.example` misses a variable |
 | `npm run eval:vizzy` | Vizzy's test set (`agents/evals/README.md`). `-- --dry-run` checks every set and prices a run with no Google call; a real run bills a project, so ask first |
 | `npm run doctor -- --cloud --project <id>` | Read-only checks of a Google Cloud project |
@@ -67,10 +68,12 @@ Event history and agent actions (`ontology_events`, `agent_actions`) are written
 ## Switches
 
 - New features ship off. Read a switch as `process.env.MY_FEATURE_ENABLED === "true"`, so anything else means off.
-- List it in `apphosting.yaml` with `value: "false"` in its group, and in `.env.example` left empty.
-- `NEXT_PUBLIC_*` switches need `BUILD` and `RUNTIME` availability, and are fixed at build time: changing one needs a new build.
-- `scripts/config/feature-switches.test.ts` (part of `npm test`) fails when a switch the code reads is missing from `apphosting.yaml`, isn't `"false"` there, or lacks `BUILD`.
-- `npm run local` turns on every `*_ENABLED` switch in `apphosting.yaml`, so restart it after adding one. Deployments turn switches on in their own `apphosting.<env>.yaml`.
+- List it in `src/lib/switches/switches.json`, in its group, with the date and one line on what it turns on. Not in `apphosting.yaml` or `.env.example`.
+- A deployment turns switches on in its own `apphosting.<env>.yaml` by listing them in `SWITCHES_ON`, one name a line; the app turns each listed switch into `"true"` (ADR-0047). An entry of its own with `"false"` holds one off.
+- `NEXT_PUBLIC_*` switches are fixed at build time: changing one needs a new build.
+- `scripts/config/feature-switches.test.ts` (part of `npm test`) fails when a switch the code reads is missing from the switch list, or the list names one nothing reads.
+- `npm run check:settings -- --env <name>` fails when a deployment's settings near App Hosting's 51,200 byte limit, or `SWITCHES_ON` names something that isn't a switch. `npm run switches:pack -- <file>` moves one entry per switch into `SWITCHES_ON`.
+- `npm run local` turns on every `*_ENABLED` switch in the switch list, so restart it after adding one.
 
 ## Learning
 
@@ -113,6 +116,7 @@ Never:
 
 - A secret that `apphosting.<env>.yaml` names but the project lacks, or the backend can't read, fails the App Hosting build with `Error resolving secret version`.
 - `NEXT_PUBLIC_*` values are baked in at build time. Changing one means a new build and rollout.
+- App Hosting deploys with no settings at all when a build's config passes 51,200 bytes, and the build still says it succeeded. `npm run check:settings` catches it before a push, `npm run doctor -- --cloud` after a rollout.
 - `next dev` and `next build` share `.next`. Stop `npm run local` before `npm run build` or `npm run smoke`, and start it again after.
 - The emulators need Java 21 or newer.
 - The Firestore emulator doesn't enforce composite indexes. A query that needs one passes locally and fails when deployed: add it to `firestore.indexes.json` (ask first).
@@ -137,7 +141,7 @@ Keep a pull request mergeable (several sessions merge into `dev` the same day):
 - Fetch and branch from the latest `dev` when you start, not from an old checkout.
 - Commit `docs/ONTOLOGY.md` from `npm run ontology:doc` as your last commit. If it conflicts, take `dev`'s copy and run the command again; never merge it by hand.
 - Rebase onto the latest `dev` before your first push. After that, merge `dev` in instead (force-pushing stays off), and run the checks again.
-- In a shared list (`MEANINGS`, the ontology and loops registries, `apphosting.yaml`), add your entry in its group, not above the entry every pull request uses. On a conflict there, take `dev`'s file and add your entries again.
+- In a shared list (`MEANINGS`, the ontology and loops registries, the switch list), add your entry in its group, not above the entry every pull request uses. On a conflict there, take `dev`'s file and add your entries again.
 - When a pull request merges, update your other open ones that touch the same files.
 
 ## Cursor Cloud specific instructions

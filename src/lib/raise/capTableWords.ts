@@ -1,8 +1,8 @@
 /**
  * The words that name a cap table figure: a company's shares, their classes, the option pool, what
  * the company is worth and who owns it. One list for every place Vizzy writes into raise materials
- * and for Ask the room's answers, so a cap table tool's numbers (read in the chat through a
- * connection that gives equity.cap_table or vizzy.read) never reach a deck, an update, an FAQ answer
+ * and for Ask the room's answers, so a cap table tool's numbers (read in the chat from a connected
+ * cap table tool) never reach a deck, an update, an FAQ answer
  * or an answer to an investor from Vizzy, whatever it was told. A person still types their own
  * figures on a slide or an update's page. Pure and client safe.
  *

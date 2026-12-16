@@ -28,7 +28,9 @@ In this order:
 
 When the vendor's MCP server takes a sign in rather than a key, use `auth.kind: "oauth"` (ADR-0046
 in `docs/DECISIONS.md`). It is offered only while `CONNECTOR_MCP_OAUTH_ENABLED` is on, which needs
-`CONNECTOR_MCP_ENABLED` too. With a made-up vendor:
+`CONNECTOR_MCP_ENABLED` too, and while the copy has a sign in address (`isSignInOriginAvailable` in
+`src/lib/connectors/google.ts`): `CONNECTORS_OAUTH_ORIGIN` set in production, where without it Sign
+in isn't offered; a local run uses the request's own origin. With a made-up vendor:
 
 ```ts
 auth: {

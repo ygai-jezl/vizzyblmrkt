@@ -535,7 +535,8 @@ describe("records, events and reads for one id", () => {
     collecting.connect[0]!.toolErrors = { code: "error.code", missing: ["not_found"] };
     expect(issues(collecting as never).join()).toContain("a connector that collects names no missing item codes");
     // A verify stream is one of the connector's own, read for the account with nothing else to fill.
-    for (const stream of ["nowhere", collecting.produces?.[0]?.stream ?? "visits"]) {
+    const dated = (testMcpManifest as unknown as { produces: Array<{ stream: string }> }).produces[0]!.stream;
+    for (const stream of ["nowhere", dated]) {
       const proving = clone(testMcpManifest) as unknown as { connect: Array<{ verify: Record<string, unknown> }> };
       proving.connect[0]!.verify.stream = stream;
       expect(issues(proving as never).join(), stream).toContain("verify.stream names one of the connector's streams whose call takes no days, page or id");

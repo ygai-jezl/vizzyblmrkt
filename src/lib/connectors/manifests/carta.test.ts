@@ -701,7 +701,8 @@ describe("when Carta refuses", () => {
 
   it("says the company needs attention when Carta no longer finds it, finds two, or refuses the company field, on a read and on Check now", async () => {
     const gone = signedInAccountGoneMessage("Carta", "company");
-    for (const refusal of [cartaError("not_found"), cartaError("ambiguous", true), cartaError("invalid_argument", false, "company"), cartaError("invalid_argument", true, "corporation_id")]) {
+    const refusals: FakeToolAnswer[] = [cartaError("not_found"), cartaError("ambiguous", true), cartaError("invalid_argument", false, "company"), cartaError("invalid_argument", true, "corporation_id")];
+    for (const refusal of refusals) {
       ids = [ID];
       db = new FakeFirestore();
       control = new FakeFirestore();
@@ -710,8 +711,9 @@ describe("when Carta refuses", () => {
       await connected(s);
       found = false;
       const r = await read(s, "share_classes");
-      expect(r, refusal.text).toMatchObject({ ok: false, error: "account_refused", message: gone });
-      expect((await load(A, ID)).health, refusal.text).toMatchObject({ state: "broken", lastErrorCode: "account_refused" });
+      const said = JSON.stringify(refusal);
+      expect(r, said).toMatchObject({ ok: false, error: "account_refused", message: gone });
+      expect((await load(A, ID)).health, said).toMatchObject({ state: "broken", lastErrorCode: "account_refused" });
     }
     // A refusal about another argument is the question refused, not the company.
     ids = [ID];

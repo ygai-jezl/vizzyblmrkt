@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { expandSwitches, parseSwitchList, switchOnIn, SWITCH_LIST_VARIABLE } from "./expand.mjs";
+import { expandSwitches, isBuiltInSwitch, parseSwitchList, switchOnIn, SWITCH_LIST_VARIABLE } from "./expand.mjs";
 
 const KNOWN = ["A_ENABLED", "B_ENABLED", "C_ENABLED", "NEXT_PUBLIC_D_ENABLED"];
 
@@ -81,5 +81,13 @@ describe("switchOnIn", () => {
 
   it("is off with no entries at all", () => {
     expect(switchOnIn(new Map(), "A_ENABLED")).toBe(false);
+  });
+});
+
+describe("isBuiltInSwitch", () => {
+  it("is true only for NEXT_PUBLIC_* switches, the ones turned on at build as well", () => {
+    expect(isBuiltInSwitch("NEXT_PUBLIC_D_ENABLED")).toBe(true);
+    expect(isBuiltInSwitch("A_ENABLED")).toBe(false);
+    expect(KNOWN.filter(isBuiltInSwitch)).toEqual(["NEXT_PUBLIC_D_ENABLED"]);
   });
 });

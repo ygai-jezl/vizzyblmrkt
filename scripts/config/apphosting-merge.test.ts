@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyChanges, diffResolved, formatDiff, formatResolved, mergeApphosting, toJson } from "./apphosting-merge.mjs";
+import { classifyChanges, diffResolved, expandResolved, formatDiff, formatResolved, mergeApphosting, toJson } from "./apphosting-merge.mjs";
 
 const base = {
   runConfig: { minInstances: 0, maxInstances: 10, cpu: 1 },
@@ -173,5 +173,63 @@ describe("classifyChanges", () => {
       ["removed", "KEPT"],
       ["changed", "ON_ENABLED"],
     ]);
+  });
+});
+
+describe("classifyChanges, given the settings before", () => {
+  it('sets apart a "false" switch entry that went, and still counts a "true" one that went as real', () => {
+    const before = mergeApphosting({ env: [{ variable: "OFF_ENABLED", value: "false" }, { variable: "ON_ENABLED", value: "true" }] }, null);
+    const after = mergeApphosting({ env: [] }, null);
+    const { real, switchOff } = classifyChanges(diffResolved(before, after), after, ["OFF_ENABLED", "ON_ENABLED"], before);
+    expect(switchOff.map((c) => c.key)).toEqual(["OFF_ENABLED"]);
+    expect(real.map((c) => c.key)).toEqual(["ON_ENABLED"]);
+  });
+});
+
+describe("expandResolved (SWITCHES_ON, ADR-0047)", () => {
+  const KNOWN = ["A_ENABLED", "B_ENABLED", "NEXT_PUBLIC_C_ENABLED", "D_ENABLED"];
+  const list = (value: string, availability = ["BUILD", "RUNTIME"]) => ({ variable: "SWITCHES_ON", value, availability });
+
+  it("turns each listed switch into the \"true\" entry the app makes of it, and takes the list out", () => {
+    const r = mergeApphosting(
+      { env: [{ variable: "D_ENABLED", value: "false", availability: ["RUNTIME"] }] },
+      { env: [list("A_ENABLED NEXT_PUBLIC_C_ENABLED D_ENABLED NOT_A_SWITCH_ENABLED, x-y")] },
+    );
+    const ex = expandResolved(r, KNOWN);
+    expect(ex.set).toEqual(["A_ENABLED", "NEXT_PUBLIC_C_ENABLED"]);
+    expect(ex.kept).toEqual(["D_ENABLED"]);
+    expect(ex.unknown).toEqual(["NOT_A_SWITCH_ENABLED"]);
+    expect(ex.invalid).toEqual(["x-y"]);
+    expect(formatResolved(ex.resolved).split("\n")).toEqual([
+      'A_ENABLED value="true" availability=RUNTIME',
+      'D_ENABLED value="false" availability=RUNTIME',
+      'NEXT_PUBLIC_C_ENABLED value="true" availability=BUILD,RUNTIME',
+    ]);
+  });
+
+  it("compares equal to one entry per switch, as the files were before", () => {
+    const before = mergeApphosting(
+      {
+        env: [
+          { variable: "A_ENABLED", value: "true", availability: ["RUNTIME"] },
+          { variable: "NEXT_PUBLIC_C_ENABLED", value: "true", availability: ["BUILD", "RUNTIME"] },
+        ],
+      },
+      null,
+    );
+    const after = mergeApphosting({ env: [list("NEXT_PUBLIC_C_ENABLED A_ENABLED")] }, null);
+    expect(diffResolved(expandResolved(before, KNOWN).resolved, expandResolved(after, KNOWN).resolved)).toEqual([]);
+  });
+
+  it("gives a switch only what SWITCHES_ON itself is available at", () => {
+    const ex = expandResolved(mergeApphosting({ env: [list("A_ENABLED NEXT_PUBLIC_C_ENABLED", ["RUNTIME"])] }, null), KNOWN);
+    expect(ex.resolved.env.get("NEXT_PUBLIC_C_ENABLED")?.availability).toEqual(["RUNTIME"]);
+    const buildOnly = expandResolved(mergeApphosting({ env: [list("A_ENABLED", ["BUILD"])] }, null), KNOWN);
+    expect(buildOnly.resolved.env.has("A_ENABLED")).toBe(false);
+  });
+
+  it("leaves settings without SWITCHES_ON as they are", () => {
+    const r = mergeApphosting(base, overlay);
+    expect(formatResolved(expandResolved(r, KNOWN).resolved)).toBe(formatResolved(r));
   });
 });

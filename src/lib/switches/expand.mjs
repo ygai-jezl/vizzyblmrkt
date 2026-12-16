@@ -13,6 +13,9 @@
 //     always wins, so a deployment can still hold a switch off with its own "false" entry.
 //   - Only names in the switch list (src/lib/switches/switches.json) are turned on. Anything
 //     else, a typo or a setting such as NODE_OPTIONS, is left alone and reported.
+//   - At build, only NEXT_PUBLIC_* switches are turned on (Next builds them into the page); the
+//     rest are turned on when the server starts. That is what one entry per switch gave: server
+//     switches were RUNTIME only, so a page made at build time saw them off then too.
 //
 // Plain JavaScript with no imports, so next.config.ts (at build), src/instrumentation.ts (when the
 // server starts) and the scripts share it.
@@ -21,6 +24,13 @@
 export const SWITCH_LIST_VARIABLE = "SWITCHES_ON";
 
 const NAME = /^[A-Z][A-Z0-9_]*$/;
+
+/**
+ * Whether a switch is built into the page, so it is turned on at build as well as when the server
+ * starts. Next inlines NEXT_PUBLIC_* values at build; every other switch is read at run time.
+ * @param {string} name
+ */
+export const isBuiltInSwitch = (name) => name.startsWith("NEXT_PUBLIC_");
 
 /**
  * The names a SWITCHES_ON value lists, in order, each once, and the pieces that aren't names.

@@ -46,18 +46,20 @@ function buildEnv(): Record<string, string> {
 let switchLinePrinted = false;
 
 /**
- * Turns on the switches the deployment lists in SWITCHES_ON (ADR-0047, src/lib/switches/expand.mjs)
- * before Next inlines NEXT_PUBLIC_* values and prerenders pages, which happens after this file
- * loads. src/instrumentation.ts does the same when the server starts. Skipped under Vitest. When
- * the list names switches but can't be read, the build stops: a build with every switch quietly
- * off is the failure this exists to prevent.
+ * Turns on the NEXT_PUBLIC_* switches the deployment lists in SWITCHES_ON (ADR-0047,
+ * src/lib/switches/expand.mjs) before Next inlines them into the page, which happens after this
+ * file loads. src/instrumentation.ts turns on every listed switch when the server starts. Skipped
+ * under Vitest. When the list names switches but can't be read, the build stops: a build with
+ * every switch quietly off is the failure this exists to prevent.
  */
 function expandSwitchList(): void {
   if (process.env.VITEST || !process.env.SWITCHES_ON?.trim()) return;
   const load = createRequire(join(process.cwd(), "package.json"));
-  const { expandSwitches } = load("./src/lib/switches/expand.mjs") as typeof import("./src/lib/switches/expand.mjs");
+  const { expandSwitches, isBuiltInSwitch } = load("./src/lib/switches/expand.mjs") as typeof import("./src/lib/switches/expand.mjs");
   const { switches } = load("./src/lib/switches/switches.json") as { switches: { name: string }[] };
-  const result = expandSwitches(process.env, switches.map((s) => s.name));
+  // Only the switches built into the page; the server turns the rest on when it starts
+  // (src/instrumentation.ts), as their RUNTIME-only entries did.
+  const result = expandSwitches(process.env, switches.map((s) => s.name).filter(isBuiltInSwitch));
   if (!switchLinePrinted && process.env.NODE_ENV === "production") {
     switchLinePrinted = true;
     const extra = [
@@ -65,7 +67,7 @@ function expandSwitchList(): void {
       result.unknown.length ? `not switches, left off: ${result.unknown.join(", ")}` : "",
       result.invalid.length ? `not names: ${result.invalid.join(", ")}` : "",
     ].filter(Boolean);
-    console.log(`[build] ${result.set.length} switches turned on from SWITCHES_ON${extra.length ? `; ${extra.join("; ")}` : ""}`);
+    console.log(`[build] ${result.set.length} NEXT_PUBLIC switches turned on from SWITCHES_ON${extra.length ? `; ${extra.join("; ")}` : ""}`);
   }
 }
 

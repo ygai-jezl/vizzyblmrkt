@@ -9,6 +9,11 @@
 //     name as a whole (value or secret, and availability). Base only entries are inherited.
 //   - runConfig merges key by key; the overlay wins.
 //   - an entry with no availability is available at BUILD and RUNTIME.
+//
+// expandResolved then shows what the app makes of SWITCHES_ON (ADR-0047): each listed switch as
+// the "true" entry it becomes, as src/lib/switches/expand.mjs turns it on.
+
+import { isBuiltInSwitch, parseSwitchList, SWITCH_LIST_VARIABLE } from "../../src/lib/switches/expand.mjs";
 
 /**
  * @typedef {{ runConfig?: Record<string, unknown>, env?: Array<Record<string, unknown>> }} ApphostingDoc
@@ -93,6 +98,44 @@ export function mergeApphosting(base, overlay = null) {
   const runConfig = { ...(base?.runConfig ?? {}), ...(overlay?.runConfig ?? {}) };
   const env = new Map([...merged.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
   return { runConfig: sortKeys(runConfig), env, warnings };
+}
+
+/**
+ * The settings as the app ends up with them once SWITCHES_ON is turned into switches: each listed
+ * switch in `known` without a value of its own becomes a "true" entry, NEXT_PUBLIC_* ones at BUILD
+ * and RUNTIME and the rest at RUNTIME (as src/lib/switches/expand.mjs turns them on), limited to
+ * what SWITCHES_ON itself is available at. SWITCHES_ON is taken out. Returns the new settings and
+ * what was turned on, kept (a value of its own), unknown (not a switch) and invalid (not a name).
+ * @param {Resolved} resolved
+ * @param {Iterable<string>} known
+ * @returns {{ resolved: Resolved, set: string[], kept: string[], unknown: string[], invalid: string[] }}
+ */
+export function expandResolved(resolved, known) {
+  const knownNames = new Set(known);
+  const env = new Map(resolved.env);
+  const list = env.get(SWITCH_LIST_VARIABLE);
+  /** @type {string[]} */
+  const set = [];
+  /** @type {string[]} */
+  const kept = [];
+  /** @type {string[]} */
+  const unknown = [];
+  if (!list || list.secret !== undefined) return { resolved: { ...resolved, env }, set, kept, unknown, invalid: [] };
+  env.delete(SWITCH_LIST_VARIABLE);
+  const { names, invalid } = parseSwitchList(list.value);
+  for (const name of names) {
+    const own = env.get(name);
+    if (!knownNames.has(name)) unknown.push(name);
+    else if (own && (own.secret !== undefined || (own.value !== undefined && own.value !== ""))) kept.push(name);
+    else {
+      const availability = (isBuiltInSwitch(name) ? ["BUILD", "RUNTIME"] : ["RUNTIME"]).filter((a) => list.availability.includes(a));
+      if (!availability.length) continue;
+      env.set(name, { value: "true", availability, source: list.source });
+      set.push(name);
+    }
+  }
+  const sorted = new Map([...env.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  return { resolved: { ...resolved, env: sorted }, set, kept, unknown, invalid };
 }
 
 function sortKeys(obj) {
@@ -187,24 +230,26 @@ export function diffResolved(before, after) {
 }
 
 /**
- * Splits changes into real ones and switches that are now "false" where they were unset.
- * The code reads every switch as `=== "true"`, so a switch added as "false" behaves
- * exactly like no entry at all. Only an added env entry counts, only with value "false"
- * and no secret, and only for a name in `switches` (the switches the code reads).
- * Everything else (a changed value, a removed entry, any runConfig change) is real.
+ * Splits changes into real ones and switches that are now "false" where they were unset, or
+ * unset where they were "false". The code reads every switch as `=== "true"`, so a switch at
+ * "false" behaves exactly like no entry at all. Only an added entry (or, given `before`, a removed
+ * one) counts, only with value "false" and no secret, and only for a name in `switches` (the
+ * switches the code reads). Everything else (a changed value, any runConfig change) is real.
  * @param {Change[]} changes
  * @param {Resolved} after
  * @param {Iterable<string>} switches
+ * @param {Resolved} [before]
  * @returns {{ real: Change[], switchOff: Change[] }}
  */
-export function classifyChanges(changes, after, switches) {
+export function classifyChanges(changes, after, switches, before) {
   const known = new Set(switches);
   /** @type {Change[]} */
   const real = [];
   /** @type {Change[]} */
   const switchOff = [];
   for (const c of changes) {
-    const entry = c.kind === "added" && !c.key.startsWith("runConfig.") ? after.env.get(c.key) : undefined;
+    const side = c.kind === "added" ? after : c.kind === "removed" ? before : undefined;
+    const entry = side && !c.key.startsWith("runConfig.") ? side.env.get(c.key) : undefined;
     const isOff =
       entry !== undefined &&
       known.has(c.key) &&

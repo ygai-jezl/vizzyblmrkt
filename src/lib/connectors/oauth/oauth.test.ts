@@ -815,6 +815,29 @@ describe("keeping it fresh", () => {
     expect((await load(A, "dcn_aaaaaaaaaaaaaaaaaaaa")).health).toMatchObject({ state: "ok" });
   });
 
+  it("forces a new token, not the one just refused, when the call's own refresh got the refused one", async () => {
+    const s = server({ expiresIn: 120 });
+    await signIn(A, adminA, s);
+    // The token runs out within 5 minutes, so the call refreshes first; the server then refuses that new token once.
+    let dropped = false;
+    const transport: Transport = async (url, init, limits) => {
+      const answer = await s.transport(url, init, limits);
+      if (!dropped && url === `${OAUTH_ISSUER}/token` && String(init?.body ?? "").includes("grant_type=refresh_token")) {
+        dropped = true;
+        s.dropAccess();
+      }
+      return answer;
+    };
+    const r = await check(A, adminA, "dcn_aaaaaaaaaaaaaaaaaaaa", { ...deps(s), transport });
+    expect(r).toMatchObject({ ok: true, value: { check: { ok: true } } });
+    const refreshAt = s.seen.findIndex((x) => x.form.grant_type === "refresh_token");
+    expect(s.seen.filter((x) => x.form.grant_type === "refresh_token")).toHaveLength(2);
+    // The first call after the refresh used the token the server refused; the last one used another.
+    const mcpAfter = s.seen.slice(refreshAt + 1).filter((x) => x.url.startsWith("https://mcp.example.test/v1/mcp"));
+    const refused = mcpAfter[0]!.headers.authorization;
+    expect(mcpAfter.at(-1)!.headers.authorization).not.toBe(refused);
+  });
+
   it("does the same in the daily collect", async () => {
     const s = server();
     await signIn(A, adminA, s);

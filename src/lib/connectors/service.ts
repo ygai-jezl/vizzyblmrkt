@@ -889,12 +889,18 @@ export async function retryRefusedToken<R extends { ok: boolean }>(
 /** Whether an answer's failure was already written on the connection by the token keeper. */
 const alreadyRecorded = (r: { ok: boolean; recorded?: true }) => !r.ok && r.recorded === true;
 
-/** A new access token for an MCP server's sign in whose token was just refused; null for any other connection. */
+/**
+ * A new access token for an MCP server's sign in whose token was just refused; null for any other
+ * connection. The record is read again first: the caller's copy may hold the token from before its
+ * own refresh, and forcing from that one would hand back the stored token, the one just refused.
+ */
 export async function forcedMcpToken(ctx: TenantContext, conn: DataConnection, manifest: ConnectorManifest, by: string, deps: ServiceDeps = {}): Promise<KeeperResult | null> {
   if (conn.source || conn.method !== "mcp_oauth" || !conn.oauth || !isMcpOAuthEnabled()) return null;
   const method = mcpOAuthOf(manifest);
   if (!method) return null;
-  return freshMcpAccessToken(ctx, conn, mcpClientProof(method.auth, conn.oauth), by, deps, { force: true });
+  const cur = (await forTenant(ctx, deps.db).dataConnections.getById(conn.id).catch(() => null)) ?? conn;
+  if (cur.method !== "mcp_oauth" || !cur.oauth) return null;
+  return freshMcpAccessToken(ctx, cur, mcpClientProof(method.auth, cur.oauth), by, deps, { force: true });
 }
 
 /** A token for a shared connection's address, with the connector's one read scope. */

@@ -68,10 +68,11 @@ Event history and agent actions (`ontology_events`, `agent_actions`) are written
 ## Switches
 
 - New features ship off. Read a switch as `process.env.MY_FEATURE_ENABLED === "true"`, so anything else means off.
-- List it in `src/lib/switches/switches.json`, in its group, with the date and one line on what it turns on. Not in `apphosting.yaml` or `.env.example`.
+- List it in `src/lib/switches/switches.json`, in its group, with the date, its kind and one line on what it turns on. Not in `apphosting.yaml` or `.env.example`.
+- Its kind (ADR-0048): `release` ships a feature dark and is retired once it's on everywhere, with a `review` date at most 90 days ahead that the weekly retro lists once passed; `capability` stays for something a copy sets up or pays for outside the code; `ops` stays for a safety, cost, privacy or policy choice. Retiring: the add-a-switch skill, section 8.
 - A deployment turns switches on in its own `apphosting.<env>.yaml` by listing them in `SWITCHES_ON`, one name a line; the app turns each listed switch into `"true"` (ADR-0047). An entry of its own with `"false"` holds one off.
 - `NEXT_PUBLIC_*` switches are fixed at build time: changing one needs a new build.
-- `scripts/config/feature-switches.test.ts` (part of `npm test`) fails when a switch the code reads is missing from the switch list, or the list names one nothing reads.
+- `scripts/config/feature-switches.test.ts` (part of `npm test`) fails when a switch the code reads is missing from the switch list, the list names one nothing reads, a line has no kind, or a release switch's review date is missing or more than 90 days ahead.
 - `npm run check:settings -- --env <name>` fails when a deployment's settings near App Hosting's 51,200 byte limit, or `SWITCHES_ON` names something that isn't a switch. `npm run switches:pack -- <file>` moves one entry per switch into `SWITCHES_ON`.
 - `npm run local` turns on every `*_ENABLED` switch in the switch list, so restart it after adding one.
 
@@ -79,7 +80,7 @@ Event history and agent actions (`ontology_events`, `agent_actions`) are written
 
 - Every place YouGrow makes a choice for a brand (an AI purpose, a canvas Vizzy fills, a connector rule, a rule listed in `RULE_DECISIONS`, or a model call with no meter listed in `UNMETERED_CALLS`) has one line in `src/lib/loops/registry.ts`. Typecheck fails until a new one has its line, so a new rule goes in `RULE_DECISIONS` first, and a model call that spends under no purpose goes in `UNMETERED_CALLS`.
 - A line says own, gap or none, whichever is true, each with one plain reason; a gap also needs a date to look again, at most 6 months ahead. Learns is for a loop with its own switch in `src/lib/loops/switches.ts`, listed `"false"`: today only the image kinds, which learn one look per style (`IMAGE_STYLE_SCOPES`) behind `IMAGE_STYLE_VERSIONS_ENABLED`. Fleet only comes in a later step, and `npm test` fails on it until then.
-- The weekly retro (`LOOPS_RETRO_ENABLED`, `src/lib/loops/retro/`) lists the gap lines past their date each week, for whoever maintains this code, and suggests tasks only to the people who run a copy. It calls no model; a card's task comes only from `retroTask` in `src/lib/loops/retro/task.ts`, so no count of fewer than 10 organisations leaves the Loops section, and `get_retro` is the one agent path to it. Why: ADR-0042.
+- The weekly retro (`LOOPS_RETRO_ENABLED`, `src/lib/loops/retro/`) lists the gap lines past their date and the release switches past their review date each week, for whoever maintains this code, and suggests tasks only to the people who run a copy. It calls no model; a card's task comes only from `retroTask` in `src/lib/loops/retro/task.ts`, so no count of fewer than 10 organisations leaves the Loops section, and `get_retro` is the one agent path to it. Why: ADR-0042.
 - The Learning section of `docs/ONTOLOGY.md` is generated: run `npm run ontology:doc` after changing a line, or after adding, moving or renaming a file that makes one. `src/lib/ontology/doc.test.ts` fails while it is stale. Why: ADR-0017 in `docs/DECISIONS.md`.
 
 ## Secrets and settings

@@ -83,6 +83,34 @@ export function expandSwitches(env, known) {
   return { set, kept, unknown, invalid };
 }
 
+/** Set once the build has printed its switch line, so build workers and child processes don't print it again. */
+export const SWITCH_LINE_PRINTED = "YOUGROW_SWITCH_LINE_PRINTED";
+
+/**
+ * The one line a production build prints about the list (next.config.ts), or null when there is
+ * nothing to say. It counts every NEXT_PUBLIC_ switch the list names that is on, including those an
+ * earlier process already set: App Hosting's adapter loads next.config in its own process before
+ * `next build`, so by the build they read as set by their own entry.
+ * @param {Record<string, string | undefined>} env the environment after expandSwitches ran
+ * @param {{ set: string[], kept: string[], unknown: string[], invalid: string[] }} result expandSwitches over the NEXT_PUBLIC_ switches
+ * @param {ReadonlySet<string>} listed every name in the switch list
+ * @returns {string | null}
+ */
+export function buildSwitchLine(env, result, listed) {
+  const on = result.set.length + result.kept.filter((n) => env[n] === "true").length;
+  const held = result.kept.filter((n) => env[n] !== "true");
+  const atStart = result.unknown.filter((n) => listed.has(n)).length;
+  const notSwitches = result.unknown.filter((n) => !listed.has(n));
+  if (!on && !held.length && !notSwitches.length && !result.invalid.length) return null;
+  const extra = [
+    atStart ? `${atStart} more when the server starts` : "",
+    held.length ? `held off by their own entry: ${held.join(", ")}` : "",
+    notSwitches.length ? `not switches, left off: ${notSwitches.join(", ")}` : "",
+    result.invalid.length ? `not names: ${result.invalid.join(", ")}` : "",
+  ].filter(Boolean);
+  return `[build] ${on} NEXT_PUBLIC switches on from ${SWITCH_LIST_VARIABLE}${extra.length ? `; ${extra.join("; ")}` : ""}`;
+}
+
 /**
  * Whether a switch is on in a deployment's settings, given its entries by name (a parsed
  * apphosting.<env>.yaml, or App Hosting's merge of it over apphosting.yaml): an entry of its own

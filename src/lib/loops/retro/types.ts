@@ -114,6 +114,8 @@ export const RETRO_LINE_SIGNALS = {
   registry_changed: "registry",
   /** Learning gaps past their revisit date, for whoever maintains the code this copy runs. */
   gaps_due: "registry",
+  /** Release switches past their review date, and release switches past the soft limit, for whoever maintains the code this copy runs (ADR-0048). */
+  switches_due: "registry",
 } as const satisfies Record<string, RetroFamily>;
 export type RetroLineSignal = keyof typeof RETRO_LINE_SIGNALS;
 

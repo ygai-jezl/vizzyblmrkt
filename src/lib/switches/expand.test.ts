@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { expandSwitches, isBuiltInSwitch, parseSwitchList, switchOnIn, SWITCH_LIST_VARIABLE } from "./expand.mjs";
+import { buildSwitchLine, expandSwitches, isBuiltInSwitch, parseSwitchList, switchOnIn, SWITCH_LIST_VARIABLE } from "./expand.mjs";
 
 const KNOWN = ["A_ENABLED", "B_ENABLED", "C_ENABLED", "NEXT_PUBLIC_D_ENABLED"];
 
@@ -89,5 +89,36 @@ describe("isBuiltInSwitch", () => {
     expect(isBuiltInSwitch("NEXT_PUBLIC_D_ENABLED")).toBe(true);
     expect(isBuiltInSwitch("A_ENABLED")).toBe(false);
     expect(KNOWN.filter(isBuiltInSwitch)).toEqual(["NEXT_PUBLIC_D_ENABLED"]);
+  });
+});
+
+describe("buildSwitchLine", () => {
+  const LISTED = new Set(["A_ENABLED", "NEXT_PUBLIC_D_ENABLED", "NEXT_PUBLIC_E_ENABLED", "NEXT_PUBLIC_F_ENABLED"]);
+  const PUBLIC = [...LISTED].filter(isBuiltInSwitch);
+
+  it("counts the NEXT_PUBLIC switches it turned on, and says the server turns on the rest", () => {
+    const env: Record<string, string | undefined> = { SWITCHES_ON: "A_ENABLED NEXT_PUBLIC_D_ENABLED NEXT_PUBLIC_E_ENABLED" };
+    expect(buildSwitchLine(env, expandSwitches(env, PUBLIC), LISTED)).toBe("[build] 2 NEXT_PUBLIC switches on from SWITCHES_ON; 1 more when the server starts");
+  });
+
+  it("counts those an earlier process already turned on, as App Hosting's adapter does before next build", () => {
+    const env: Record<string, string | undefined> = { SWITCHES_ON: "NEXT_PUBLIC_D_ENABLED NEXT_PUBLIC_E_ENABLED" };
+    expandSwitches(env, PUBLIC);
+    // The build loads next.config again with both already "true".
+    const again = expandSwitches(env, PUBLIC);
+    expect(again.set).toEqual([]);
+    expect(buildSwitchLine(env, again, LISTED)).toBe("[build] 2 NEXT_PUBLIC switches on from SWITCHES_ON");
+  });
+
+  it("names a listed switch held off by its own entry, and names that aren't switches", () => {
+    const env: Record<string, string | undefined> = { SWITCHES_ON: "NEXT_PUBLIC_D_ENABLED NEXT_PUBLIC_F_ENABLED TYPO_ENABLED", NEXT_PUBLIC_F_ENABLED: "false" };
+    expect(buildSwitchLine(env, expandSwitches(env, PUBLIC), LISTED)).toBe(
+      "[build] 1 NEXT_PUBLIC switches on from SWITCHES_ON; held off by their own entry: NEXT_PUBLIC_F_ENABLED; not switches, left off: TYPO_ENABLED",
+    );
+  });
+
+  it("says nothing when the list turns on no NEXT_PUBLIC switch and holds nothing odd", () => {
+    const env: Record<string, string | undefined> = { SWITCHES_ON: "A_ENABLED" };
+    expect(buildSwitchLine(env, expandSwitches(env, PUBLIC), LISTED)).toBe(null);
   });
 });

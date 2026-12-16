@@ -3,7 +3,7 @@ import { isCompetitorArticlesEnabled, isCompetitorsEnabled } from "@/lib/competi
 
 /**
  * Switches for the brand strategy (Brand › Brand map › Strategy). Each is off unless "true":
- * listed "false" in apphosting.yaml and turned on per deployment. Server switches: the page
+ * in the switch list and turned on per deployment. Server switches: the page
  * passes what is on to its client components. Off: nothing reads or writes a strategy, and the
  * writer, research and Next up work exactly as before.
  */

@@ -17,9 +17,12 @@
 //   --compare-files <base> <overlay|none>
 //                      resolve these two files as the "before" side instead.
 //   --classify         with a compare: list switches that are now "false" where they were
-//                      unset apart from the real differences. The code reads every switch
-//                      as === "true", so those behave exactly the same. Only real
-//                      differences make it exit 1.
+//                      unset (or unset where they were "false") apart from the real
+//                      differences. The code reads every switch as === "true", so those
+//                      behave exactly the same. Only real differences make it exit 1.
+//   --expand           show SWITCHES_ON as the switches it turns on (ADR-0047), each a "true"
+//                      entry, on both sides of a compare. So a file whose switches moved into
+//                      SWITCHES_ON compares equal to the one before.
 //
 // Any file can be a path or <git ref>:<path in the repository>, e.g. 956de68:apphosting.yaml.
 // A compare exits 1 when anything (anything real, with --classify) differs, 0 when nothing
@@ -30,8 +33,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { classifyChanges, diffResolved, formatDiff, formatResolved, mergeApphosting, toJson } from "./apphosting-merge.mjs";
-import { codeFeatureSwitches } from "./feature-switches.mjs";
+import { classifyChanges, diffResolved, expandResolved, formatDiff, formatResolved, mergeApphosting, toJson } from "./apphosting-merge.mjs";
+import { codeFeatureSwitches, listedSwitches } from "./feature-switches.mjs";
 
 const require = createRequire(import.meta.url);
 const yaml = require("js-yaml");
@@ -40,14 +43,14 @@ function usage(message) {
   if (message) process.stderr.write(`${message}\n\n`);
   process.stderr.write(
     "Usage: node scripts/config/resolve-apphosting.mjs --env <name> [--base apphosting.yaml] [--overlay apphosting.<name>.yaml|none]\n" +
-      "         [--json] [--compare <git ref> | --compare-files <base> <overlay|none>] [--classify]\n" +
+      "         [--json] [--expand] [--compare <git ref> | --compare-files <base> <overlay|none>] [--classify]\n" +
       "Any file can be a path or <git ref>:<path>.\n",
   );
   process.exit(2);
 }
 
 function parseArgs(argv) {
-  const opts = { env: null, base: null, overlay: null, json: false, compare: null, compareFiles: null, classify: false };
+  const opts = { env: null, base: null, overlay: null, json: false, compare: null, compareFiles: null, classify: false, expand: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const next = () => {
@@ -61,6 +64,7 @@ function parseArgs(argv) {
     else if (arg === "--compare") opts.compare = next();
     else if (arg === "--compare-files") opts.compareFiles = { base: next(), overlay: next() };
     else if (arg === "--classify") opts.classify = true;
+    else if (arg === "--expand") opts.expand = true;
     else if (arg === "--json") opts.json = true;
     else if (arg === "--help" || arg === "-h") usage();
     else usage(`Unknown option: ${arg}`);
@@ -122,7 +126,7 @@ function gitReader(ref) {
  * Resolves one backend. `files` names the base and overlay ("none", or null for the
  * default apphosting.<env>.yaml, which may simply not exist).
  */
-function resolveWith(read, files, env, label) {
+function resolveWith(read, files, env, label, expand = false) {
   // Defaults live at the repository root; paths given on the command line are relative to here.
   const baseFile = files.base ?? join(repoRoot, "apphosting.yaml");
   const baseText = read(baseFile);
@@ -141,9 +145,18 @@ function resolveWith(read, files, env, label) {
       overlay = parseYaml(overlayText, `${label} ${overlayFile}`);
     }
   }
-  const resolved = mergeApphosting(base, overlay);
-  for (const w of resolved.warnings) process.stderr.write(`warning (${label}): ${w}\n`);
-  return { resolved, baseFile, overlayFile };
+  const merged = mergeApphosting(base, overlay);
+  for (const w of merged.warnings) process.stderr.write(`warning (${label}): ${w}\n`);
+  if (!expand) return { resolved: merged, baseFile, overlayFile };
+  const ex = expandResolved(merged, switchNames());
+  if (ex.unknown.length) process.stderr.write(`warning (${label}): SWITCHES_ON names ${ex.unknown.join(", ")}, not in the switch list, so the app leaves them off\n`);
+  if (ex.invalid.length) process.stderr.write(`warning (${label}): SWITCHES_ON has pieces that aren't names: ${ex.invalid.join(", ")}\n`);
+  return { resolved: ex.resolved, baseFile, overlayFile };
+}
+
+/** The switch list's names (src/lib/switches/switches.json). */
+function switchNames() {
+  return listedSwitches(repoRoot).map((s) => s.name);
 }
 
 /** A short name for one side of a compare, for the report. */
@@ -154,7 +167,7 @@ function describe(side) {
 
 function main() {
   const opts = parseArgs(process.argv.slice(2));
-  const now = resolveWith(readSpec, { base: opts.base, overlay: opts.overlay }, opts.env, "now");
+  const now = resolveWith(readSpec, { base: opts.base, overlay: opts.overlay }, opts.env, "now", opts.expand);
 
   if (!opts.compare && !opts.compareFiles) {
     if (opts.json) {
@@ -167,8 +180,8 @@ function main() {
   }
 
   const then = opts.compare
-    ? resolveWith(gitReader(opts.compare), { base: opts.base, overlay: opts.overlay }, opts.env, opts.compare)
-    : resolveWith(readSpec, opts.compareFiles, opts.env, "before");
+    ? resolveWith(gitReader(opts.compare), { base: opts.base, overlay: opts.overlay }, opts.env, opts.compare, opts.expand)
+    : resolveWith(readSpec, opts.compareFiles, opts.env, "before", opts.expand);
   const thenLabel = opts.compare ? `${opts.compare} (${describe(then)})` : describe(then);
   const nowLabel = describe(now);
   const changes = diffResolved(then.resolved, now.resolved);
@@ -185,7 +198,7 @@ function main() {
     process.exit(changes.length === 0 ? 0 : 1);
   }
 
-  const { real, switchOff } = classifyChanges(changes, now.resolved, codeFeatureSwitches(repoRoot));
+  const { real, switchOff } = classifyChanges(changes, now.resolved, codeFeatureSwitches(repoRoot), then.resolved);
   if (opts.json) {
     process.stdout.write(
       `${JSON.stringify({ environment: opts.env, before: thenLabel, after: nowLabel, real, switchOff }, null, 2)}\n`,
@@ -198,7 +211,7 @@ function main() {
       `Real differences: ${real.length}`,
     ];
     if (real.length) lines.push(formatDiff(real));
-    lines.push(`Switches now "false" that were unset (same behaviour, read as === "true"): ${switchOff.length}`);
+    lines.push(`Switches "false" on one side and unset on the other (same behaviour, read as === "true"): ${switchOff.length}`);
     if (switchOff.length) lines.push(formatDiff(switchOff));
     process.stdout.write(`${lines.join("\n")}\n`);
   }

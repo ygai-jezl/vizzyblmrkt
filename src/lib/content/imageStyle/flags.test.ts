@@ -1,6 +1,5 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SWITCH_NAMES } from "@/lib/switches/names";
 import {
   isBlogHeroEnabled,
   isBlogHeroUiEnabled,
@@ -12,13 +11,6 @@ import {
 } from "./flags";
 
 afterEach(() => vi.unstubAllEnvs());
-
-/** The value apphosting.yaml (the public base) gives a variable, or null when it isn't there. */
-function valueIn(file: string, variable: string): string | null {
-  const text = readFileSync(join(process.cwd(), file), "utf8");
-  const m = new RegExp(`- variable: ${variable}\\n\\s+value: "([^"]*)"`).exec(text);
-  return m ? m[1]! : null;
-}
 
 const SWITCHES = [
   "BRAND_IMAGE_STYLE_ENABLED",
@@ -48,24 +40,24 @@ describe("the image style switches", () => {
     expect(isBlogHeroUiEnabled()).toBe(true);
   });
 
-  it("v2's switches need the image style, and are listed off in the public apphosting.yaml", () => {
+  it("v2's switches need the image style, and are in the switch list", () => {
     vi.stubEnv("BRAND_IMAGE_STYLE_MORE_ENABLED", "true");
     vi.stubEnv("IMAGE_FORMATS_ENABLED", "true");
     expect([isMoreStylesEnabled(), isImageFormatsEnabled()]).toEqual([false, false]);
     vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
     expect([isMoreStylesEnabled(), isImageFormatsEnabled()]).toEqual([true, true]);
     for (const v of ["BRAND_IMAGE_STYLE_MORE_ENABLED", "NEXT_PUBLIC_BRAND_IMAGE_STYLE_MORE_ENABLED", "IMAGE_FORMATS_ENABLED", "NEXT_PUBLIC_IMAGE_FORMATS_ENABLED"]) {
-      expect(valueIn("apphosting.yaml", v), v).toBe("false");
+      expect(SWITCH_NAMES, v).toContain(v);
     }
   });
 
-  it("are listed off in the public apphosting.yaml, like every switch", () => {
+  it("are in the switch list, off until a deployment turns them on, like every switch", () => {
     for (const v of SWITCHES) {
-      expect(valueIn("apphosting.yaml", v), v).toBe("false");
+      expect(SWITCH_NAMES, v).toContain(v);
     }
   });
 
-  it("image style versions need learning from image votes and the image style, and are listed off", () => {
+  it("image style versions need learning from image votes and the image style, and are in the switch list", () => {
     vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
     expect(isImageStyleVersionsOn()).toBe(false);
     vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "true");
@@ -78,6 +70,6 @@ describe("the image style switches", () => {
     vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
     vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "");
     expect(isImageStyleVersionsOn()).toBe(false);
-    expect(valueIn("apphosting.yaml", "IMAGE_STYLE_VERSIONS_ENABLED")).toBe("false");
+    expect(SWITCH_NAMES).toContain("IMAGE_STYLE_VERSIONS_ENABLED");
   });
 });

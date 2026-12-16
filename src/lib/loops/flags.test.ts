@@ -1,21 +1,19 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { createRequire } from "node:module";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { sourceFiles, stripComments } from "@/lib/ontology/storeScan";
 import { isLoopsEnabled, isLoopsRetroOn } from "./flags";
+import { SWITCH_LIST } from "@/lib/switches/names";
 import { LOOP_SWITCHES } from "./switches";
 import { SWITCHES_BEFORE_LOOPS } from "./testing/switchesBeforeLoops";
 
 /**
  * LOOPS_ENABLED, the learning loops' platform switch (learning loops step 5): off unless exactly
- * "true", listed off where every switch is, and read in one place only, so nothing else can turn
+ * "true", in the switch list like every switch, and read in one place only, so nothing else can turn
  * any of step 5 on.
  */
 
 const ROOT = process.cwd();
-const require = createRequire(import.meta.url);
-const yaml = require("js-yaml") as { load: (text: string) => unknown };
 const read = (file: string) => readFileSync(join(ROOT, file), "utf8");
 
 afterEach(() => vi.unstubAllEnvs());
@@ -40,11 +38,10 @@ describe("LOOPS_ENABLED", () => {
     expect(LOOP_SWITCHES.IMAGE_STYLE_VERSIONS_ENABLED()).toBe(false);
   });
 
-  it("is listed off in apphosting.yaml for the server only, and empty in .env.example", () => {
-    const doc = yaml.load(read("apphosting.yaml")) as { env?: Array<{ variable: string; value?: string; availability?: string[] }> };
-    const entries = (doc.env ?? []).filter((e) => e.variable === "LOOPS_ENABLED");
-    expect(entries).toEqual([{ variable: "LOOPS_ENABLED", value: "false", availability: ["RUNTIME"] }]);
-    expect(read(".env.example")).toMatch(/^LOOPS_ENABLED=$/m);
+  it("is in the switch list once, and in neither apphosting.yaml nor .env.example, like every switch", () => {
+    expect(SWITCH_LIST.filter((s) => s.name === "LOOPS_ENABLED")).toHaveLength(1);
+    expect(read("apphosting.yaml")).not.toMatch(/variable: LOOPS_ENABLED\b/);
+    expect(read(".env.example")).not.toMatch(/^LOOPS_ENABLED=/m);
   });
 
   it("is the platform's switch, not a loop's own: no learns line can name it, and it is new since the loops", () => {
@@ -80,12 +77,11 @@ describe("LOOPS_RETRO_ENABLED, the weekly retro (learning loops step 6)", () => 
     expect(isLoopsEnabled()).toBe(false);
   });
 
-  it("is listed off right after LOOPS_ENABLED, for the server only, and empty in .env.example after it", () => {
-    const doc = yaml.load(read("apphosting.yaml")) as { env?: Array<{ variable: string; value?: string; availability?: string[] }> };
-    const env = doc.env ?? [];
-    expect(env.filter((e) => e.variable === "LOOPS_RETRO_ENABLED")).toEqual([{ variable: "LOOPS_RETRO_ENABLED", value: "false", availability: ["RUNTIME"] }]);
-    expect(env.findIndex((e) => e.variable === "LOOPS_RETRO_ENABLED")).toBe(env.findIndex((e) => e.variable === "LOOPS_ENABLED") + 1);
-    expect(read(".env.example")).toMatch(/^LOOPS_ENABLED=\n(?:#.*\n)+LOOPS_RETRO_ENABLED=$/m);
+  it("is in the switch list right after LOOPS_ENABLED, in the same group", () => {
+    const at = (name: string) => SWITCH_LIST.findIndex((s) => s.name === name);
+    expect(SWITCH_LIST.filter((s) => s.name === "LOOPS_RETRO_ENABLED")).toHaveLength(1);
+    expect(at("LOOPS_RETRO_ENABLED")).toBe(at("LOOPS_ENABLED") + 1);
+    expect(SWITCH_LIST[at("LOOPS_RETRO_ENABLED")]!.group).toBe(SWITCH_LIST[at("LOOPS_ENABLED")]!.group);
   });
 
   it("is not a loop's own switch, and is new since the loops", () => {

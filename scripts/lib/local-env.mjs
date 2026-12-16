@@ -113,8 +113,8 @@ export function readLocalSettings() {
 }
 
 /**
- * Feature switches for a local run: every `*_ENABLED` switch apphosting.yaml lists
- * (it lists every switch the code reads, off), turned on, except the ones below.
+ * Feature switches for a local run: every `*_ENABLED` switch in the switch list
+ * (src/lib/switches/switches.json, every switch the code reads), turned on, except the ones below.
  */
 export const SWITCHES_KEPT_OFF = {
   RECAPTCHA_ENABLED: "needs a real reCAPTCHA Enterprise key and project; with it on, every waitlist sign-up is refused",
@@ -127,14 +127,10 @@ export const SWITCHES_KEPT_OFF = {
   BQ_ANONYMISE_DELETED_ENABLED: "rewrites rows of the BigQuery mirror, which needs a real Google Cloud project; the emulators have no BigQuery",
 };
 
+/** Every `*_ENABLED` switch in the switch list, in its order. */
 export function featureSwitchNames() {
-  const yaml = readFileSync(join(REPO_ROOT, "apphosting.yaml"), "utf8");
-  const names = new Set();
-  for (const line of yaml.split(/\r?\n/)) {
-    const m = line.match(/^\s*-\s*variable:\s*([A-Z0-9_]+_ENABLED)\s*$/);
-    if (m) names.add(m[1]);
-  }
-  return [...names];
+  const list = JSON.parse(readFileSync(join(REPO_ROOT, "src/lib/switches/switches.json"), "utf8"));
+  return list.switches.map((s) => s.name).filter((name) => name.endsWith("_ENABLED"));
 }
 
 /** `major.minor.patch` → major, or null. */

@@ -1,14 +1,26 @@
-// The feature switches the app reads, found in the code itself, so apphosting.yaml can be
-// checked against them. A switch is a variable the code compares with the exact string
-// "true" (`process.env.X === "true"` or `!== "true"`): anything else, or unset, is off.
-// Node built-ins only.
+// The feature switches the app reads, found in the code itself, so the switch list
+// (src/lib/switches/switches.json) can be checked against them. A switch is a variable the code
+// compares with the exact string "true" (`process.env.X === "true"` or `!== "true"`): anything
+// else, or unset, is off. Node built-ins only.
 
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+/** The switch list, from the repository root: every switch the code reads, and what it turns on. */
+export const SWITCH_LIST_FILE = "src/lib/switches/switches.json";
+
 /**
- * Variables read as `=== "true"` that are settings rather than features, so they are not
- * listed off in apphosting.yaml. Each needs a reason.
+ * The switch list's entries, in file order.
+ * @param {string} repoRoot
+ * @returns {{ name: string, group: string, added: string, what: string }[]}
+ */
+export function listedSwitches(repoRoot) {
+  return JSON.parse(readFileSync(join(repoRoot, SWITCH_LIST_FILE), "utf8")).switches;
+}
+
+/**
+ * Variables read as `=== "true"` that are settings rather than features, so they are not in
+ * the switch list. Each needs a reason.
  * @type {Record<string, string>}
  */
 export const NOT_FEATURE_SWITCHES = {

@@ -28,21 +28,22 @@ ADMIN_PASSWORD=local-demo-password
 # deterministic (a real MANDRILL_API_KEY in .env.local would otherwise be used).
 export MANDRILL_API_KEY=""
 export RESEND_API_KEY=""
-# Connected-product lifecycle (§11): flags on, test-mode ceiling, and throwaway
-# keys — emulator-only values, never used anywhere else. Requests the platform
-# sends to a product are signed with an ephemeral key here (no Cloud KMS against
-# the emulator); CONNECT_ISSUER is where its public keys are served.
-export LIFECYCLE_ENABLED=true
-export NEXT_PUBLIC_LIFECYCLE_ENABLED=true
-export API_V2_ENABLED=true
+# The switches the smoke needs, given the way a deployment gives them: one SWITCHES_ON
+# list, which the server turns into "true" values when it starts (src/instrumentation.ts,
+# ADR-0047). Connected-product lifecycle (§11) and the API for connected products, and
+# email and password sign-in: with no email provider (above) the confirmation code is
+# written to the server's log, which this script reads.
+export SWITCHES_ON="LIFECYCLE_ENABLED NEXT_PUBLIC_LIFECYCLE_ENABLED API_V2_ENABLED PASSWORD_SIGNIN_ENABLED"
+unset LIFECYCLE_ENABLED NEXT_PUBLIC_LIFECYCLE_ENABLED API_V2_ENABLED PASSWORD_SIGNIN_ENABLED
+# Test-mode ceiling, and throwaway keys: emulator-only values, never used anywhere
+# else. Requests the platform sends to a product are signed with an ephemeral key
+# here (no Cloud KMS against the emulator); CONNECT_ISSUER is where its public keys
+# are served.
 export LIFECYCLE_MODE_CEILING=test
 export CONNECT_SECRET_ENC_KEY="smoke-only-connect-key-not-a-real-secret"
 export UNSUBSCRIBE_SIGNING_KEY="smoke-only-unsub-key-not-a-real-secret"
 export LIFECYCLE_WORKER_SECRET="smoke-only-worker-secret"
 export CONNECT_ISSUER="http://localhost:$PORT"
-# Email and password sign-in. With no email provider (above) the confirmation code
-# is written to the server's log, which this script reads.
-export PASSWORD_SIGNIN_ENABLED=true
 SERVER_LOG=/tmp/next-smoke.log
 
 npx next start -p "$PORT" >"$SERVER_LOG" 2>&1 &
@@ -55,6 +56,8 @@ for _ in $(seq 1 40); do
 done
 
 fail=0
+echo "--- switches: SWITCHES_ON turned into switches when the server started ---"
+grep -F "[switches] 4 on from SWITCHES_ON" "$SERVER_LOG" && echo "switches turned on ✓" || { echo "BUG: the server did not turn on the switches SWITCHES_ON lists"; fail=1; }
 echo "--- seed ---"
 curl -s -X POST "$BASE/api/dev/seed"; echo
 

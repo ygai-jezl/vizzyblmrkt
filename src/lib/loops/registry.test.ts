@@ -1,6 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
 import { CANVAS_KIND_NAMES } from "@/lib/canvas/names";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
@@ -14,6 +13,7 @@ import { learnsFromThumbs } from "@/lib/content/imageStyle/learning";
 import { DATA_SIGNAL_RULES } from "@/lib/types/dataSignal";
 import { BY_LEARNER, decisionKind, IMAGE_STYLE_SCOPES, LEARNED_STORES, LOOP_RULES, LOOPS, RULE_DECISIONS, UNMETERED_CALLS, VENDOR, type Decision, type Loop } from "./registry";
 import { reasonProblems } from "./reason";
+import { SWITCH_NAMES } from "@/lib/switches/names";
 import { LOOP_SWITCHES } from "./switches";
 import { SWITCHES_BEFORE_LOOPS } from "./testing/switchesBeforeLoops";
 
@@ -24,8 +24,6 @@ import { SWITCHES_BEFORE_LOOPS } from "./testing/switchesBeforeLoops";
  */
 
 const ROOT = process.cwd();
-const require = createRequire(import.meta.url);
-const yaml = require("js-yaml") as { load: (text: string) => unknown };
 
 /** The kinds, group by group, as the code defines them at run time. */
 const GROUPS: Record<string, readonly string[]> = {
@@ -99,22 +97,21 @@ function loopProblems(kind: string, d: Decision, switchesOff: ReadonlySet<string
     for (const s of loop.scopes) if (!s || s.length > MAX_SCOPE) out.push(`${kind}: the scope "${s}" is empty or longer than ${MAX_SCOPE} characters`);
     if (loop.mode === "suggest_only" && loop.learner === "votes") out.push(`${kind}: a suggest only loop never learns from votes`);
     if (!Object.prototype.hasOwnProperty.call(LOOP_SWITCHES, loop.switch)) out.push(`${kind}: its switch ${loop.switch} is not in src/lib/loops/switches.ts`);
-    if (!switchesOff.has(loop.switch)) out.push(`${kind}: its switch ${loop.switch} is not listed "false" in apphosting.yaml`);
+    if (!switchesOff.has(loop.switch)) out.push(`${kind}: its switch ${loop.switch} is not in the switch list`);
   }
   return out;
 }
 
-/** The switches the public apphosting.yaml lists off. */
+/** The switches in the switch list (src/lib/switches/switches.json): off until a deployment turns them on. */
 function switchesListedOff(): Set<string> {
-  const doc = yaml.load(readFileSync(join(ROOT, "apphosting.yaml"), "utf8")) as { env?: Array<{ variable: string; value?: string }> };
-  return new Set((doc.env ?? []).filter((e) => e.value === "false").map((e) => e.variable));
+  return new Set(SWITCH_NAMES);
 }
 
 const SWITCHES_FILE = "src/lib/loops/switches.ts";
 
 /** What the switch check reads: the lists, the switches file and every other source file. */
 interface SwitchScan {
-  /** Switches apphosting.yaml lists "false". */
+  /** Switches in the switch list, off until a deployment turns them on. */
   off: ReadonlySet<string>;
   /** The frozen list of switches from before the loops (testing/switchesBeforeLoops.ts). */
   before: ReadonlySet<string>;
@@ -130,12 +127,12 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const readsOf = (sw: string) => new RegExp(`process\\.env(?:\\.${escapeRe(sw)}\\b|\\[\\s*["'\`]${escapeRe(sw)}["'\`]\\s*\\])`, "g");
 
 /**
- * What is wrong with one loop switch; empty when it is fine. It is listed "false", it is new since
+ * What is wrong with one loop switch; empty when it is fine. It is in the switch list, it is new since
  * the loops began, it is read exactly once in switches.ts as === "true", and nowhere else. Pure.
  */
 function switchProblems(sw: string, scan: SwitchScan): string[] {
   const out: string[] = [];
-  if (!scan.off.has(sw)) out.push(`${sw} is not listed "false" in apphosting.yaml`);
+  if (!scan.off.has(sw)) out.push(`${sw} is not in the switch list`);
   if (scan.before.has(sw)) out.push(`${sw} is a switch from before the loops; a loop gets a new one`);
   const reads = [...scan.switchesText.matchAll(readsOf(sw))].length;
   const exact = scan.switchesText.split(`process.env.${sw} === "true"`).length - 1;
@@ -238,7 +235,7 @@ describe("the learning registry", () => {
     expect(rest(loop({ scopes: ["x".repeat(41)] }))).toEqual([`t: the scope "${"x".repeat(41)}" is empty or longer than 40 characters`]);
     expect(rest(loop({ learner: "votes", mode: "suggest_only" }))).toEqual(["t: a suggest only loop never learns from votes"]);
     expect(rest(loop({ band: 0 }))).toEqual(["t: its band 0 is not between 0 and 1"]);
-    expect(loopProblems("t", loop({ switch: "LOOP_OTHER_ENABLED" as never }), off)).toContain('t: its switch LOOP_OTHER_ENABLED is not listed "false" in apphosting.yaml');
+    expect(loopProblems("t", loop({ switch: "LOOP_OTHER_ENABLED" as never }), off)).toContain("t: its switch LOOP_OTHER_ENABLED is not in the switch list");
     const fleet: Decision = { fleet: "Too short.", check: "openRate", guard: "clickRate", band: 0.02 };
     expect(loopProblems("t", fleet, off)).toEqual([
       "t: its guard clickRate shares the family result with its check openRate",
@@ -281,8 +278,8 @@ describe("the learning registry", () => {
     });
     const once = (sw: string) => `${sw} is not read exactly once in src/lib/loops/switches.ts, as process.env.${sw} === "true"`;
     expect(switchProblems("LOOP_A_ENABLED", scan())).toEqual([]);
-    // Missing from apphosting.yaml.
-    expect(switchProblems("LOOP_B_ENABLED", scan({ switchesText: good.replace(/LOOP_A/g, "LOOP_B") }))).toEqual(['LOOP_B_ENABLED is not listed "false" in apphosting.yaml']);
+    // Missing from the switch list.
+    expect(switchProblems("LOOP_B_ENABLED", scan({ switchesText: good.replace(/LOOP_A/g, "LOOP_B") }))).toEqual(["LOOP_B_ENABLED is not in the switch list"]);
     // A switch from before the loops.
     expect(switchProblems("OLD_FEATURE_ENABLED", scan({ switchesText: good.replace(/LOOP_A/g, "OLD_FEATURE") }))).toEqual(["OLD_FEATURE_ENABLED is a switch from before the loops; a loop gets a new one"]);
     // Read with another comparison, or read twice.

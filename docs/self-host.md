@@ -622,10 +622,32 @@ list get a code: add one to `ADMIN_ALLOWED_EMAILS` in `.env.local` and restart `
 `apphosting.live.yaml` sits beside `apphosting.yaml`. App Hosting merges it over
 `apphosting.yaml` at build time when the backend's environment name is `live`
 ([multiple environments](https://firebase.google.com/docs/app-hosting/multiple-environments)).
-`apphosting.yaml` lists every feature switch as `"false"`; your file turns them on.
+Every feature starts off. Your file turns features on by listing their switches in
+`SWITCHES_ON`, one name a line; `src/lib/switches/switches.json` lists every switch and what it
+turns on.
 
-- **To turn a feature on or off**, set its switch to `"true"` or `"false"` in your file and
-  roll out.
+- **To turn a feature on**, add its switch to `SWITCHES_ON` in your file and roll out. **To turn
+  one off**, take it out of the list. To hold one off whatever the list says, give it an entry of
+  its own with `value: "false"`.
+
+  ```yaml
+  - variable: SWITCHES_ON
+    value: >-
+      BRAND_VOICE_ENABLED
+      LIFECYCLE_ENABLED
+    availability:
+      - BUILD
+      - RUNTIME
+  ```
+
+- **Check your file before you push**: `npm run check:settings -- --env live`. App Hosting can
+  hand a rollout only 51,200 bytes of settings, and past that it rolls out with no settings at
+  all, though the build says it succeeded. The check fails at 80% of that, and when `SWITCHES_ON`
+  names something that isn't a switch. `npm run doctor -- --cloud` checks the same, and that the
+  build serving your app has its settings.
+- **A file from before `SWITCHES_ON`**, with an entry per switch, still works.
+  `npm run switches:pack -- apphosting.live.yaml` moves those entries into the list and shows it
+  changes nothing; add `--write` to save it.
 - **Left off on purpose** (the top of your file lists them with why): YouGrow's own
   marketing site and Google Analytics, and the switches an add-on turns on.
 - **Secrets** are referenced by name (`secret: email-worker-secret`). Add one with
@@ -650,8 +672,8 @@ git merge upstream/main
 ```
 
 Merges don't clash with your settings: they live in `apphosting.live.yaml`, a file the
-upstream repo never has. New features arrive as switches set to `"false"` in
-`apphosting.yaml`, so nothing changes until you turn them on. After a merge, run the plan:
+upstream repo never has. New features arrive as switches in `src/lib/switches/switches.json`,
+off until you add them to your `SWITCHES_ON`, so nothing changes until you turn them on. After a merge, run the plan:
 it shows anything new to set up (a new secret, say). Then push, or `--apply rollout`.
 
 **Upgrading to connected data.** It adds a core secret, `connectors-vault-key`. On a copy set up

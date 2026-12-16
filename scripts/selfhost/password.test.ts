@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { AUTH_LABELS, PASSWORD_MIN_LENGTH as SCREENS_MIN_LENGTH } from "@/lib/auth/messages";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { EMAIL_CODE_WRONG_PER_DAY } from "@/lib/tenant/emailCodes";
-import { baseSwitches } from "./envfile.mjs";
+import { switchNames } from "./envfile.mjs";
 import {
   AUTH_LOG_METRICS,
   CODE_LOCK_WRONG_PER_DAY,
@@ -210,7 +210,7 @@ describe("the sign-in alerts", () => {
 
 describe("the sign-in switches in a self-hosted copy", () => {
   it("are kept off by npm run selfhost; addon:password turns on only PASSWORD_SIGNIN_ENABLED", () => {
-    const base = baseSwitches(readFileSync(new URL("../../apphosting.yaml", import.meta.url), "utf8")).map((s: { name: string }) => s.name);
+    const base = switchNames(readFileSync(new URL("../../src/lib/switches/switches.json", import.meta.url), "utf8"));
     for (const name of ["PASSWORD_SIGNIN_ENABLED", "PASSWORD_CLEANUP_DELETE_ENABLED", "SELF_SERVE_SIGNUP_ENABLED", "TRUSTED_CLIENT_IP_ENABLED"]) {
       expect(base, name).toContain(name);
       expect(KEPT_OFF, name).toHaveProperty(name);

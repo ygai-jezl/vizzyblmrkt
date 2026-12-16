@@ -43,6 +43,40 @@ function buildEnv(): Record<string, string> {
   }
 }
 
+let switchLinePrinted = false;
+
+/**
+ * Turns on the NEXT_PUBLIC_* switches the deployment lists in SWITCHES_ON (ADR-0047,
+ * src/lib/switches/expand.mjs) before Next inlines them into the page, which happens after this
+ * file loads. src/instrumentation.ts turns on every listed switch when the server starts. Skipped
+ * under Vitest. When the list names switches but can't be read, the build stops: a build with
+ * every switch quietly off is the failure this exists to prevent.
+ */
+function expandSwitchList(): void {
+  if (process.env.VITEST || !process.env.SWITCHES_ON?.trim()) return;
+  const load = createRequire(join(process.cwd(), "package.json"));
+  const { expandSwitches, isBuiltInSwitch } = load("./src/lib/switches/expand.mjs") as typeof import("./src/lib/switches/expand.mjs");
+  const { switches } = load("./src/lib/switches/switches.json") as { switches: { name: string }[] };
+  const names = new Set(switches.map((s) => s.name));
+  // Only the switches built into the page; the server turns the rest on when it starts
+  // (src/instrumentation.ts), as their RUNTIME-only entries did.
+  const result = expandSwitches(process.env, [...names].filter(isBuiltInSwitch));
+  const atStart = result.unknown.filter((n) => names.has(n)).length;
+  const unknown = result.unknown.filter((n) => !names.has(n));
+  // Build workers load this file again with the values already set: say it once, where it happens.
+  if (switchLinePrinted || process.env.NODE_ENV !== "production" || !(result.set.length || unknown.length || result.invalid.length)) return;
+  switchLinePrinted = true;
+  const extra = [
+    atStart ? `${atStart} more when the server starts` : "",
+    result.kept.length ? `${result.kept.length} set by their own entry` : "",
+    unknown.length ? `not switches, left off: ${unknown.join(", ")}` : "",
+    result.invalid.length ? `not names: ${result.invalid.join(", ")}` : "",
+  ].filter(Boolean);
+  console.log(`[build] ${result.set.length} NEXT_PUBLIC switches turned on from SWITCHES_ON${extra.length ? `; ${extra.join("; ")}` : ""}`);
+}
+
+expandSwitchList();
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   // Build values, not settings: see buildEnv. Next inlines them into any bundle that reads them.

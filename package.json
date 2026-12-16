@@ -20,6 +20,8 @@
     "selfhost": "node scripts/selfhost.mjs",
     "check:instance": "node scripts/check-instance-values.mjs",
     "check:private-paths": "node scripts/check-private-paths.mjs",
+    "check:settings": "node scripts/config/check-settings.mjs",
+    "switches:pack": "node scripts/config/pack-switches.mjs",
     "agents:check": "node scripts/agents-check.mjs",
     "eval:vizzy": "tsx scripts/eval-vizzy.ts",
     "ontology:doc": "tsx scripts/ontology-doc.ts",

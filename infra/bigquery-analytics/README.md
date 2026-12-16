@@ -3,7 +3,7 @@
 Provisions the GCP side of the Phase-2 hybrid analytics pipeline. The app code
 (`src/lib/analytics/bigquery.ts`, the `/api/track/view` beacon, the hybrid seams
 in `analytics.ts`/`email.ts`) is already deployed but **inert**:
-`ANALYTICS_BQ_ENABLED` is `"false"` in `apphosting.yaml` and unset in `apphosting.<env>.yaml`.
+`ANALYTICS_BQ_ENABLED` is off until a deployment turns it on in its `apphosting.<env>.yaml`.
 Until you provision this and flip the flag, the dashboard stays on Firestore.
 
 See the BigQuery add-on in `docs/self-host.md`, `docs/ARCHITECTURE-AND-DELIVERY.md` §7 for the design, and `setup.sh` (top comment) for details.

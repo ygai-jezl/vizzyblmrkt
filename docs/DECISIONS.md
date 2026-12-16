@@ -4,6 +4,75 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0047 · Switches that are on go in one setting, SWITCHES_ON, and a deployment's settings stay under App Hosting's 50 KB step output (2026-12-16)
+
+**Status:** accepted. In the code for every copy; each deployment moves over by packing its own
+settings file (`npm run switches:pack`).
+
+**Context.** App Hosting's last build step ("publisher") writes the build's final config (runConfig,
+every env entry with the file it came from, and the two entries Firebase adds) as YAML to its step
+output, and App Hosting reads the config from there. Cloud Build keeps only the first 50 KB of a
+step's output (Cloud Build API, `Results.buildStepOutputs`: "Only the first 50KB of data is
+stored"). On 16 Dec 2026 a production config reached 418 entries and 51,390 bytes. It was cut at
+51,200, App Hosting stored an empty config without failing the build, and the rollout ran with no
+settings at all and default instance sizes. Every rebuild of that commit came up the same; the build
+before, at 414 entries, was 50,957 bytes. An entry costs about 122 bytes there, and switches were
+327 of the base file's 338 entries: `"false"` in `apphosting.yaml`, and `"true"` one by one in each
+deployment's file. Every new switch brought every copy closer, a self-hosted copy with every switch
+on most of all.
+
+**Decision.**
+
+1. A deployment turns switches on by listing them in one setting, `SWITCHES_ON`: names separated by
+   spaces, commas or new lines, written as a folded block with one name a line.
+   `src/lib/switches/expand.mjs` turns each listed name into `"true"`: `NEXT_PUBLIC_*` switches in
+   `next.config.ts` at build, before Next builds them into the page, and every switch in
+   `register()` in `src/instrumentation.ts`, which Next awaits before it serves a request or loads
+   a route. Reads stay `process.env.X === "true"`. A listed name costs about 25 bytes. A server
+   switch is still seen at run time only, as its RUNTIME entry was.
+2. An entry of its own wins: a listed name is turned on only where its variable is unset or empty.
+   Files with one entry per switch keep working, and an explicit `"false"` still holds a switch off.
+3. Only names in the switch list, `src/lib/switches/switches.json`, are turned on; anything else is
+   logged and left alone. The list replaces `apphosting.yaml` as the list of switches: one line per
+   switch with its group, the date it was added and what it turns on.
+   `scripts/config/feature-switches.test.ts` checks it against the switches the code reads.
+   `apphosting.yaml` lists no switch (94 KB to 10 KB) and `.env.example` none.
+4. A size budget of 80% of 51,200 bytes (40,960). `npm run check:settings -- --env <name>` writes
+   the publisher's YAML from the files the way the publisher does (for the 16 Dec builds: 50,957
+   estimated for 50,957, and 51,391 for 51,390) and fails past the budget; when `SWITCHES_ON` passes
+   Cloud Run's 32 KB for one value; when it names something that isn't a switch; when it lists a
+   switch an entry of its own holds off; or when it lists a `NEXT_PUBLIC_*` switch without BUILD.
+   `npm test` keeps the base file and a self-hosted copy with every switch on well inside it.
+   `npm run doctor -- --cloud` checks the same, and fails when the build serving traffic has an
+   empty config.
+5. `npm run switches:pack -- <file>` moves a deployment's `"true"` switch entries into `SWITCHES_ON`,
+   keeps holds and every other entry, drops a comment only when everything under it went, and
+   refuses to write unless the backend gets exactly the same switches
+   (`resolve-apphosting --expand` shows the switches `SWITCHES_ON` turns on). `npm run selfhost`
+   writes `SWITCHES_ON`, and add-ons add their switches to it.
+
+**Considered.**
+
+- Switches changed without a build, from server-side Firebase Remote Config behind OpenFeature.
+  Server-side Remote Config is in Preview with no SLA, adds a fetch when the server starts, and
+  isn't in the emulators. To look at again when a switch needs a per-brand percentage or a change
+  without a rebuild.
+- Fewer switches alone. Needed as well (a switch has a carrying cost, and a release switch on
+  everywhere should be retired), but it leaves the cliff where it is.
+- Settings in a file or a secret read when the server starts: more moving parts, and `NEXT_PUBLIC_*`
+  switches still need to be there at build.
+
+**Consequences.**
+
+- A deployment's settings shrink to about 21 KB, from about 49 KB, in a dry run on real files, with
+  0 differences in the switches the backend gets.
+- Turning a switch on in a deployment is one added line. Holding one off is an entry of its own with
+  `"false"`, and the check fails if the list names it too.
+- App Hosting's silent fallback is still there: the check before a push and the doctor after a
+  rollout make it visible.
+
+---
+
 ## ADR-0046 · Signing in to a vendor's MCP server with OAuth: discovery, our own client, refresh and revoke (2026-12-15)
 
 **Status:** accepted, behind `CONNECTOR_MCP_OAUTH_ENABLED` (off). No connector uses it yet.

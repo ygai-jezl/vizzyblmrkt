@@ -73,7 +73,7 @@ export const WORLD_EXTRA_SWITCHES = ["AUDIENCE_PERSON_VIEW", "LIFECYCLE_PERSON_B
 const KEEP = /^(PATH|HOME|TMPDIR|TEMP|TMP|NODE_ENV|NODE_OPTIONS|VITEST.*|__VITEST.*|TEST|CI|FORCE_COLOR|NO_COLOR)$/;
 
 /**
- * The settings a world is built with: every *_ENABLED switch apphosting.yaml lists on, as a local
+ * The settings a world is built with: every *_ENABLED switch in the switch list on, as a local
  * run and dev have them (less the few a laptop keeps off), the person view (WORLD_EXTRA_SWITCHES), UTC, a made-up key for sealing product
  * secrets, WORLD_ORIGIN as the issuer, and nothing else from the shell.
  * So a reply never depends on whose machine built it. Returns the undo.

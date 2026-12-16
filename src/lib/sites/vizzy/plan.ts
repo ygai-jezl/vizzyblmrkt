@@ -1,0 +1,199 @@
+import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import { brandLookKey, pageLookOf } from "@/lib/looks/looks";
+import type { PageLookKey } from "@/lib/looks/keys";
+import { pageTokens, TEXT_CONTRAST } from "@/lib/looks/tokens";
+import { contrastBetween, type ThemeInput } from "@/lib/raise/docs/theme";
+import type { SitePage } from "@/lib/types/sitePage";
+import { textPairs } from "../blocks/layouts";
+import { BLOCK_KINDS, BLOCK_LIMITS, type BlockKind } from "../blocks/schema";
+import { SITE_EDITOR_WORDS } from "../words";
+import type { PageSources, Passage } from "./sources";
+import { LOOK_REASONS, PLAN_WORDS } from "./words";
+
+/**
+ * Vizzy's page plan (VIZZY_SITES_ENABLED): what each block will say and where it comes from, and
+ * three looks to pick from. Pure, with no model call, so the plan is free: it is worked out from
+ * the sources alone. Proof offers only quotes found word for word in the brand's knowledge, with
+ * the name or the page they came from as written there; FAQ offers only questions from the brand
+ * map that the knowledge or the idea seems to answer; a look whose text fails the readable check
+ * in the brand's colours is never dealt.
+ */
+
+/** A quote found word for word in a passage of the brand's knowledge. */
+export interface QuoteCandidate {
+  /** "Q1", "Q2": how the prompt names it. */
+  id: string;
+  quote: string;
+  /** The name after the quote, as written there, or "". */
+  name: string;
+  /** The title of the page or file it came from, as written there. */
+  from: string;
+  passageId: string;
+}
+
+export interface PlanBlock {
+  kind: BlockKind;
+  /** The block's name as the editor shows it. */
+  name: string;
+  says: string;
+  shown: boolean;
+}
+
+export interface PlanLook {
+  key: PageLookKey;
+  label: string;
+  reason: string;
+}
+
+export interface PagePlan {
+  campaignId: string;
+  idea: string;
+  blocks: PlanBlock[];
+  looks: PlanLook[];
+  quotes: QuoteCandidate[];
+  questions: string[];
+  /** The idea has a page whose draft isn't what's live (or nothing is live yet): writing replaces it. */
+  replaces: boolean;
+  hasPage: boolean;
+}
+
+/** The most questions a plan offers. */
+export const PLAN_QUESTIONS = 5;
+
+const QUOTE_MIN = 20;
+// “Curly” or "straight" quotation marks around 20 to 280 characters with no mark of the same kind inside.
+const QUOTED = /“([^“”\n]{20,280})”|"([^"\n]{20,280})"/g;
+// A name right after the closing mark: an optional comma, colon or dash, then a capital and up to 60 characters on the line.
+const AFTER = /^\s*[,:]?\s*(?:[—–-]\s*)?(\p{Lu}[^\n"“”()]{0,59})/u;
+
+const tidy = (s: string) => s.replace(/\s+/g, " ").trim();
+
+/** Whether words pass the house words: no dashes as punctuation and none of the AI tells. */
+export function passesHouseWords(text: string): boolean {
+  return dashesIn(text).length === 0 && aiTellsIn(text).length === 0;
+}
+
+/** A name as written after a quote: up to six words, cut at the end of its sentence. */
+function nameAfter(rest: string): string {
+  const m = AFTER.exec(rest);
+  if (!m) return "";
+  let name = m[1]!.split(/(?<=[a-z]{2})[.!?](?:\s|$)/)[0]!.trim().replace(/[.,;:]+$/, "").trim();
+  if (name.split(/\s+/).length > 6) return "";
+  if (name.length > BLOCK_LIMITS.quoteName) name = "";
+  return name;
+}
+
+/** Quotes found word for word in the passages, each passing the house words, at most `max`. */
+export function findQuotes(passages: readonly Passage[], max: number = BLOCK_LIMITS.quotes): QuoteCandidate[] {
+  const out: QuoteCandidate[] = [];
+  const seen = new Set<string>();
+  for (const p of passages) {
+    for (const m of p.text.matchAll(QUOTED)) {
+      const quote = tidy(m[1] ?? m[2] ?? "");
+      if (quote.length < QUOTE_MIN || quote.length > BLOCK_LIMITS.quote || seen.has(quote.toLowerCase())) continue;
+      const name = nameAfter(p.text.slice((m.index ?? 0) + m[0].length));
+      const from = tidy(p.title).slice(0, BLOCK_LIMITS.quoteFrom);
+      if (!passesHouseWords(quote) || (name && !passesHouseWords(name)) || (from && !passesHouseWords(from))) continue;
+      if (!name && !from) continue;
+      seen.add(quote.toLowerCase());
+      out.push({ id: `Q${out.length + 1}`, quote, name, from, passageId: p.id });
+      if (out.length >= max) return out;
+    }
+  }
+  return out;
+}
+
+const STOP = new Set(
+  "about after again also always among another because been before being between both cannot could does doing during each every from have having here into just like made make many more most much must need only other over same should some such than that their them then there these they this those through under until very want what when where which while will with without would your yours".split(" "),
+);
+
+/** The words of a text that carry meaning: four letters or more, not a common word. */
+function contentWords(text: string): Set<string> {
+  return new Set((text.toLowerCase().match(/\p{L}{4,}/gu) ?? []).filter((w) => !STOP.has(w)));
+}
+
+/**
+ * The brand map's questions that the knowledge or the idea seems to answer: two or more meaning
+ * words in common, the most in common first, at most PLAN_QUESTIONS. The draft answers only from
+ * the sources, and a question it can't answer is left out.
+ */
+export function answerableQuestions(sources: Pick<PageSources, "brand" | "idea" | "knowledge">, max: number = PLAN_QUESTIONS): string[] {
+  const known = contentWords([sources.idea.name, sources.idea.product, sources.idea.hypothesis, ...sources.knowledge.map((k) => k.text)].join(" "));
+  const scored = sources.brand.questions
+    .filter((q) => q.length <= BLOCK_LIMITS.question)
+    .map((q, i) => ({ q, i, n: [...contentWords(q)].filter((w) => known.has(w)).length }))
+    .filter((s) => s.n >= 2)
+    .sort((a, b) => b.n - a.n || a.i - b.i);
+  const out: string[] = [];
+  for (const s of scored) if (!out.some((q) => q.toLowerCase() === s.q.toLowerCase())) out.push(s.q);
+  return out.slice(0, max);
+}
+
+/** Kinds of business, the words that say so in the brand map, and the two looks that suit each. */
+const BUSINESS_KINDS: ReadonlyArray<{ reason: string; words: readonly string[]; looks: readonly [PageLookKey, PageLookKey] }> = [
+  { reason: "Suits a shop", words: ["shop", "store", "retail", "boutique", "plant", "plants", "gift", "gifts", "fashion", "clothing", "ecommerce", "subscription"], looks: ["showcase", "friendly"] },
+  { reason: "Suits food and drink", words: ["bakery", "cafe", "café", "restaurant", "food", "coffee", "bar", "kitchen", "catering", "drinks", "brewery"], looks: ["friendly", "paper"] },
+  { reason: "Suits a clinic", words: ["clinic", "physio", "physiotherapy", "health", "dental", "dentist", "therapy", "medical", "wellness", "practice"], looks: ["clean", "friendly"] },
+  { reason: "Suits software", words: ["software", "saas", "app", "platform", "api", "developer", "developers", "tech", "ai"], looks: ["bold", "dark"] },
+  { reason: "Suits a studio", words: ["agency", "studio", "design", "photography", "creative", "art", "architecture"], looks: ["showcase", "dark"] },
+  { reason: "Suits advice", words: ["consulting", "consultancy", "law", "legal", "finance", "accounting", "advisory", "coaching"], looks: ["paper", "clean"] },
+];
+const ANY_BUSINESS = { reason: "Suits most pages", looks: ["bold", "friendly"] as const };
+/** Looks tried in this order when one dealt fails the readable check. */
+const FALLBACK: readonly PageLookKey[] = ["clean", "paper", "bold", "friendly", "showcase", "dark"];
+
+/** The kind of business the brand map says, by its category and statement. */
+export function businessKind(brand: Pick<PageSources["brand"], "category" | "statement">): { reason: string; looks: readonly PageLookKey[] } {
+  const words = new Set((`${brand.category} ${brand.statement}`.toLowerCase().match(/[\p{L}]+/gu) ?? []));
+  // The category speaks first; the statement only when the category says nothing.
+  const cat = new Set((brand.category.toLowerCase().match(/[\p{L}]+/gu) ?? []));
+  return BUSINESS_KINDS.find((k) => k.words.some((w) => cat.has(w))) ?? BUSINESS_KINDS.find((k) => k.words.some((w) => words.has(w))) ?? ANY_BUSINESS;
+}
+
+/** Whether every text pair of a look reads at 4.5 to 1 in the brand's colours. */
+export function lookReadable(theme: ThemeInput, key: PageLookKey): boolean {
+  const tokens = pageTokens(theme, key);
+  return !!tokens && textPairs(tokens).every((p) => contrastBetween(p.ink, p.ground) >= TEXT_CONTRAST);
+}
+
+/**
+ * Three looks: the brand's own first (Clean when none is picked), then two that suit the kind of
+ * business. A look that fails the readable check in the brand's colours is swapped for the next
+ * one that passes. Fewer than three only when fewer pass.
+ */
+export function dealLooks(theme: ThemeInput, brandLook: PageLookKey | null, kind: { reason: string; looks: readonly PageLookKey[] }, readable: (key: PageLookKey) => boolean = (k) => lookReadable(theme, k)): PlanLook[] {
+  const out: PlanLook[] = [];
+  const take = (key: PageLookKey, reason: string) => {
+    if (out.length >= 3 || out.some((l) => l.key === key) || !readable(key)) return;
+    out.push({ key, label: pageLookOf(key)?.label ?? key, reason });
+  };
+  take(brandLook ?? "clean", brandLook ? LOOK_REASONS.yours : LOOK_REASONS.clean);
+  for (const k of kind.looks) take(k, kind.reason);
+  for (const k of FALLBACK) take(k, kind.reason);
+  return out;
+}
+
+/** The plan for an idea's page, from its sources, the page it has (if any) and the brand's colours. */
+export function planPage(sources: PageSources, page: SitePage | null, theme: ThemeInput, readable?: (key: PageLookKey) => boolean): PagePlan {
+  const quotes = findQuotes(sources.knowledge);
+  const questions = answerableQuestions(sources);
+  const firstQuoteFrom = quotes.find((q) => q.from)?.from;
+  const says: Record<BlockKind, { says: string; shown: boolean }> = {
+    hero: { says: PLAN_WORDS.hero, shown: true },
+    waitlist: { says: PLAN_WORDS.waitlist, shown: true },
+    count: { says: sources.idea.hideCounts ? PLAN_WORDS.countHidden : PLAN_WORDS.countShown, shown: !sources.idea.hideCounts },
+    proof: quotes.length ? { says: PLAN_WORDS.proof(quotes.length, firstQuoteFrom ?? PLAN_WORDS.proofWhere), shown: true } : { says: PLAN_WORDS.proofHidden, shown: false },
+    faq: questions.length ? { says: PLAN_WORDS.faq(questions.length), shown: true } : { says: PLAN_WORDS.faqHidden, shown: false },
+    footer: { says: PLAN_WORDS.footer, shown: true },
+  };
+  return {
+    campaignId: sources.campaign.id,
+    idea: sources.idea.name,
+    blocks: BLOCK_KINDS.map((kind) => ({ kind, name: SITE_EDITOR_WORDS.blocks[kind], ...says[kind] })),
+    looks: dealLooks(theme, brandLookKey(sources.tenant), businessKind(sources.brand), readable),
+    quotes,
+    questions,
+    replaces: !!page && page.draftChanged,
+    hasPage: !!page,
+  };
+}

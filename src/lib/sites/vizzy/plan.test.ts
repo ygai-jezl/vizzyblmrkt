@@ -1,0 +1,139 @@
+import { describe, expect, it } from "vitest";
+import type { PageLookKey } from "@/lib/looks/keys";
+import type { ThemeInput } from "@/lib/raise/docs/theme";
+import type { Campaign } from "@/lib/types/campaign";
+import type { SitePage } from "@/lib/types/sitePage";
+import type { Tenant } from "@/lib/types/tenant";
+import { answerableQuestions, businessKind, dealLooks, findQuotes, lookReadable, planPage } from "./plan";
+import type { PageSources, Passage } from "./sources";
+import { PLAN_WORDS } from "./words";
+
+// Vizzy's page plan: worked out from the sources alone, with no model call. Quotes only word for
+// word from knowledge, questions only ones the sources answer, looks only ones that read.
+
+const passage = (id: string, text: string, title = "Tester calls, March"): Passage => ({ id, text, title });
+
+function sources(over: Partial<PageSources> = {}): PageSources {
+  return {
+    campaign: { id: "box", waitlistName: "Rare plant box" } as Campaign,
+    tenant: { id: "ten_fern", tenantName: "Fernhill Plants", look: { key: "paper" } } as unknown as Tenant,
+    locale: "en",
+    idea: { name: "Rare plant box", product: "", hypothesis: "Plant lovers in flats will pay monthly for one rare plant, delivered with care notes.", joinWords: "Join the list", hideCounts: false },
+    brand: {
+      name: "Fernhill Plants",
+      category: "Plant shop",
+      statement: "A plant shop in Leeds.",
+      isNot: [],
+      avoid: [],
+      questions: ["How do you deliver plants safely?", "Which plants suit a dark flat?", "What is your returns policy for damaged plants?", "Do you sell gift cards?"],
+    },
+    voice: null,
+    knowledge: [
+      passage("K1", 'People said: "The care notes meant my calathea finally stopped dying." Sam, Leeds. Another said "Arrived in perfect shape, wrapped like treasure." Priya'),
+      passage("K2", "We deliver plants in recycled boxes with paper wrap. Damaged plants are replaced for free within 14 days.", "Delivery"),
+    ],
+    contact: "hello@fernhill.example.com",
+    ...over,
+  };
+}
+
+const theme = { tenantId: "ten_fern", brandName: "Fernhill Plants" } as ThemeInput;
+const allRead = () => true;
+
+describe("findQuotes", () => {
+  it("finds quotes word for word with the name after them and the page they came from", () => {
+    const q = findQuotes(sources().knowledge);
+    expect(q).toEqual([
+      { id: "Q1", quote: "The care notes meant my calathea finally stopped dying.", name: "Sam, Leeds", from: "Tester calls, March", passageId: "K1" },
+      { id: "Q2", quote: "Arrived in perfect shape, wrapped like treasure.", name: "Priya", from: "Tester calls, March", passageId: "K1" },
+    ]);
+  });
+
+  it("offers no quote with a dash or an AI tell, nor one too short, and at most three", () => {
+    const k = [
+      passage("K1", '"This box was seamless from start to finish, honestly." Jo'),
+      passage("K2", '"Great plants, fast delivery — would buy again from them." Max'),
+      passage("K3", '"Too short." Al'),
+      passage("K4", '"One rare plant every month is a lovely thing." A. "Every plant arrived healthy and green." B. "The notes are clear and kind to beginners." C. "I gave one as a gift and they loved it." D'),
+    ];
+    const q = findQuotes(k);
+    expect(q.map((x) => x.quote)).toEqual(["One rare plant every month is a lovely thing.", "Every plant arrived healthy and green.", "The notes are clear and kind to beginners."]);
+  });
+
+  it("finds nothing in passages with no quotes", () => {
+    expect(findQuotes([passage("K1", "We deliver plants in recycled boxes.")])).toEqual([]);
+  });
+});
+
+describe("answerableQuestions", () => {
+  it("keeps the questions the idea or knowledge answers, the most in common first, then in the map's order", () => {
+    expect(answerableQuestions(sources())).toEqual(["How do you deliver plants safely?", "What is your returns policy for damaged plants?"]);
+    const more = sources({ knowledge: [...sources().knowledge, passage("K3", "Our returns policy: damaged plants come back free, any time.", "Returns")] });
+    expect(answerableQuestions(more)[0]).toBe("What is your returns policy for damaged plants?");
+  });
+
+  it("offers none when nothing answers them", () => {
+    expect(answerableQuestions(sources({ knowledge: [], idea: { ...sources().idea, hypothesis: "" } }))).toEqual([]);
+  });
+});
+
+describe("the looks", () => {
+  it("knows the kind of business from the category, else the statement", () => {
+    expect(businessKind({ category: "Plant shop", statement: "" }).reason).toBe("Suits a shop");
+    expect(businessKind({ category: "", statement: "A physio clinic in Bath." }).reason).toBe("Suits a clinic");
+    expect(businessKind({ category: "Bakery", statement: "Software for bakers." }).reason).toBe("Suits food and drink");
+    expect(businessKind({ category: "", statement: "" }).reason).toBe("Suits most pages");
+  });
+
+  it("deals the brand's own look first, then two that suit the business", () => {
+    const looks = dealLooks(theme, "paper", businessKind({ category: "Plant shop", statement: "" }), allRead);
+    expect(looks).toEqual([
+      { key: "paper", label: "Paper", reason: "Your look" },
+      { key: "showcase", label: "Showcase", reason: "Suits a shop" },
+      { key: "friendly", label: "Friendly", reason: "Suits a shop" },
+    ]);
+  });
+
+  it("starts from Clean when the brand has no look, and never deals the same look twice", () => {
+    const looks = dealLooks(theme, null, businessKind({ category: "Physio clinic", statement: "" }), allRead);
+    expect(looks.map((l) => [l.key, l.reason])).toEqual([["clean", "Starts clean"], ["friendly", "Suits a clinic"], ["paper", "Suits a clinic"]]);
+  });
+
+  it("swaps a look that fails the readable check for the next that passes", () => {
+    const fails = (k: PageLookKey) => k !== "showcase";
+    const looks = dealLooks(theme, "paper", businessKind({ category: "Plant shop", statement: "" }), fails);
+    expect(looks.map((l) => l.key)).toEqual(["paper", "friendly", "clean"]);
+  });
+
+  it("reads the real tokens: every look passes in a dark green brand colour", () => {
+    const green = { ...theme, brandKit: { colors: { primary: "#1F5135" } } } as unknown as ThemeInput;
+    for (const k of ["clean", "paper", "friendly", "showcase", "bold", "dark"] as const) expect(lookReadable(green, k), k).toBe(true);
+  });
+});
+
+describe("planPage", () => {
+  it("says what each block will say, with Proof and FAQ from the sources", () => {
+    const plan = planPage(sources(), null, theme, allRead);
+    expect(plan.blocks.map((b) => [b.name, b.shown])).toEqual([["Hero", true], ["Waitlist", true], ["Count", true], ["Proof", true], ["FAQ", true], ["Footer", true]]);
+    expect(plan.blocks[3]!.says).toBe(PLAN_WORDS.proof(2, "Tester calls, March"));
+    expect(plan.blocks[4]!.says).toBe(PLAN_WORDS.faq(2));
+    expect(plan.looks.map((l) => l.key)).toEqual(["paper", "showcase", "friendly"]);
+    expect(plan).toMatchObject({ campaignId: "box", idea: "Rare plant box", hasPage: false, replaces: false });
+  });
+
+  it("hides Proof and FAQ with nothing to draw on, and Count as the idea's settings say", () => {
+    const s = sources({ knowledge: [], idea: { ...sources().idea, hypothesis: "", hideCounts: true } });
+    const plan = planPage(s, null, theme, allRead);
+    expect(plan.blocks.filter((b) => !b.shown).map((b) => b.kind)).toEqual(["count", "proof", "faq"]);
+    expect(plan.blocks[3]!.says).toBe(PLAN_WORDS.proofHidden);
+    expect(plan.quotes).toEqual([]);
+    expect(plan.questions).toEqual([]);
+  });
+
+  it("asks to replace a draft that isn't what's live, and not one that is", () => {
+    const page = (draftChanged: boolean, liveVersion: number | null) => ({ draftChanged, liveVersion }) as SitePage;
+    expect(planPage(sources(), page(true, 2), theme, allRead)).toMatchObject({ hasPage: true, replaces: true });
+    expect(planPage(sources(), page(true, null), theme, allRead)).toMatchObject({ hasPage: true, replaces: true });
+    expect(planPage(sources(), page(false, 2), theme, allRead)).toMatchObject({ hasPage: true, replaces: false });
+  });
+});

@@ -6,6 +6,13 @@ import { BASE44_SECRET } from "./base44Code";
  * (src/lib/help/help.test.ts) and they keep to src/lib/content/writingRules.ts.
  */
 export const BASE44_WORDS = {
+  /**
+   * Base44 support is in beta, open to every brand: a Beta tag beside Base44 wherever it shows, and
+   * this line where its steps start and on its help and developer pages. Ends with the connectors'
+   * BETA_ASK (base44Words.test.ts keeps them the same).
+   */
+  beta: "Base44 support is in beta, so its steps may still change. If something looks wrong, tell whoever runs your copy of YouGrow.",
+
   /** Connect a product, the name step. */
   builtLabel: "How is your app built?",
   builtBase44: "Base44",

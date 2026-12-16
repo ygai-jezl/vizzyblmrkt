@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { BASE44_WORDS as W } from "@/lib/connect/base44Words";
+import { BetaTag } from "@/components/admin/connectors/ConnectorTile";
 import { Base44AiKey, type Base44Ai } from "./Base44AiKey";
 import { CopyAgentPrompt } from "./CopyAgentPrompt";
 import { Button, Tabs } from "./ui";
@@ -30,7 +31,13 @@ export function Base44Steps({
   const [route, setRoute] = useState<"prompt" | "ai">("prompt");
   return (
     <div className="space-y-4">
-      <p className="text-sm font-medium">{W.stepsTitle}</p>
+      <div className="space-y-1">
+        <p className="flex items-center gap-2 text-sm font-medium">
+          {W.stepsTitle}
+          <BetaTag />
+        </p>
+        <p className="text-xs text-neutral-500 dark:text-neutral-400">{W.beta}</p>
+      </div>
       {ai ? (
         <Tabs
           tabs={[

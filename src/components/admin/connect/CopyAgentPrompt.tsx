@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Bot, Check, ChevronDown, ChevronRight, Copy } from "lucide-react";
 import { BASE44_WORDS } from "@/lib/connect/base44Words";
+import { BetaTag } from "@/components/admin/connectors/ConnectorTile";
 import { api, errorText } from "./api";
 import { Button } from "./ui";
 
@@ -61,7 +62,10 @@ export function CopyAgentPrompt({
         <div className="flex items-start gap-2 text-sm">
           <Bot size={16} className="mt-0.5 shrink-0 text-violet-600" />
           <div>
-            <div className="font-medium">{which === "base44" ? BASE44_WORDS.copyTitle : "Hand this to your coding agent"}</div>
+            <div className="flex items-center gap-2 font-medium">
+              {which === "base44" ? BASE44_WORDS.copyTitle : "Hand this to your coding agent"}
+              {which === "base44" ? <BetaTag /> : null}
+            </div>
             <div className="text-xs text-neutral-600 dark:text-neutral-400">
               {which === "base44"
                 ? BASE44_WORDS.copyBody

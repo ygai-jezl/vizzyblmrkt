@@ -8,6 +8,7 @@ import { Badge, Banner, Section } from "./ui";
 import { CopyAgentPrompt } from "./CopyAgentPrompt";
 import { Base44AiKey, type Base44Ai } from "./Base44AiKey";
 import { BASE44_WORDS } from "@/lib/connect/base44Words";
+import { BetaTag } from "@/components/admin/connectors/ConnectorTile";
 import { IntegrationTasks } from "./IntegrationTasks";
 import { CodeText } from "./CodeText";
 
@@ -104,7 +105,7 @@ export function IntegrationGuide({ connection, base44Ai = null }: { connection: 
 
       {guide.base44Prompt ? <CopyAgentPrompt connectionId={connection.id} prompt={guide.base44Prompt} which="base44" /> : null}
       {guide.base44Prompt && base44Ai ? (
-        <Section title={BASE44_WORDS.ai.title}>
+        <Section title={BASE44_WORDS.ai.title} description={BASE44_WORDS.beta} actions={<BetaTag />}>
           <Base44AiKey ai={base44Ai} productName={connection.name} afterSignIn={`/admin/products/${encodeURIComponent(connection.id)}?tab=guide`} />
         </Section>
       ) : null}

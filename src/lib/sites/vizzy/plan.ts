@@ -92,9 +92,9 @@ const SECOND_SUBJECT = /[\p{Script=Han}\p{Script=Katakana}ー][はが]|[はが][
 // A short word in hiragana after a verb or a comma, then は or が (紹介したゆみが, くれた、ゆみが).
 const KANA_SUBJECT = /[たる、](\p{Script=Hiragana}{1,4})[はが]/gu;
 // Ordinary words written in hiragana there, never a name: の and もの, こと, とき, ほう, ところ right
-// after a verb (育てるのが, 作ったものは, したいときは), and それ, これ, あれ, みんな. A name ending the
-// same way (まこと, みこと) is still a name.
-const ORDINARY_KANA = /^(?:の|[いうくすむるた]?(?:もの|こと|とき|ほう|ところ)|それ|これ|あれ|みんな)$/u;
+// after a verb or after その, この, あの, どの (育てるのが, 作ったものは, したいときは, そのときは, みたいな
+// ことが), and それ, これ, あれ, みんな. A name ending the same way (まこと, みこと) is still a name.
+const ORDINARY_KANA = /^(?:の|(?:[いうくすむるた]|その|この|あの|どの|いな)?(?:もの|こと|とき|ほう|ところ)|それ|これ|あれ|みんな)$/u;
 
 /**
  * Whether words name a second person with は or が: SECOND_SUBJECT, or a short hiragana word after a

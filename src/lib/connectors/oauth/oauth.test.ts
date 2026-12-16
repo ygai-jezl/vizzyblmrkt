@@ -619,12 +619,39 @@ describe("keeping it fresh", () => {
     expect((calls.at(-1)!.params.arguments as Record<string, unknown>).company).toBe("Cmp_2");
   });
 
-  it("marks Sign in again when that forced refresh is refused too", async () => {
+  it("marks Sign in again when that forced refresh is refused too, counting the failure once", async () => {
     const s = fakeOAuthServer({ mcp: { tools: TOOLS(TWO) }, registration: "ok", refreshRefused: true });
     await signIn(A, adminA, s);
+    const id = "dcn_aaaaaaaaaaaaaaaaaaaa";
+    const failedRows = () => db.dump("data_connection_activity").filter((a) => a.connectionId === id && a.code === "signin_again").length;
     s.dropAccess();
-    expect(await check(A, adminA, "dcn_aaaaaaaaaaaaaaaaaaaa", deps(s))).toMatchObject({ ok: true, value: { check: { ok: false, code: "signin_again" } } });
-    expect((await load(A, "dcn_aaaaaaaaaaaaaaaaaaaa")).health).toMatchObject({ state: "broken", lastErrorCode: "signin_again" });
+    expect(await check(A, adminA, id, deps(s))).toMatchObject({ ok: true, value: { check: { ok: false, code: "signin_again" } } });
+    expect((await load(A, id)).health).toMatchObject({ state: "broken", lastErrorCode: "signin_again", failures: 1 });
+    expect(failedRows()).toBe(1);
+  });
+
+  it("counts a refused forced refresh once on a live read, the account list and the daily collect", async () => {
+    const id = "dcn_aaaaaaaaaaaaaaaaaaaa";
+    const failedRows = () => db.dump("data_connection_activity").filter((a) => a.connectionId === id && a.code === "signin_again").length;
+    const fresh = async () => {
+      db = new FakeFirestore();
+      control = new FakeFirestore();
+      ids = [id];
+      const s = fakeOAuthServer({ mcp: { tools: TOOLS(TWO) }, registration: "ok", refreshRefused: true });
+      await signIn(A, adminA, s);
+      await changeDataConnection(A, id, () => ({ patch: { account: "Cmp_2" }, activity: [] }), db);
+      s.dropAccess();
+      return s;
+    };
+    let s = await fresh();
+    expect(await readLiveFor(A, adminA, id, { stream: "daily", period: "last_7_days" }, deps(s))).toMatchObject({ ok: false, error: "signin_again" });
+    expect([(await load(A, id)).health.failures, failedRows()]).toEqual([1, 1]);
+    s = await fresh();
+    expect(await listAccounts(A, adminA, id, deps(s))).toMatchObject({ ok: false, error: "signin_again" });
+    expect([(await load(A, id)).health.failures, failedRows()]).toEqual([1, 1]);
+    s = await fresh();
+    await collectConnection(A, id, { deadlineMs: NOW.getTime() + 25_000, force: true }, deps(s));
+    expect([(await load(A, id)).health.failures, failedRows()]).toEqual([1, 1]);
   });
 
   it("takes a token whose lifetime the server left out as lasting 15 minutes", async () => {

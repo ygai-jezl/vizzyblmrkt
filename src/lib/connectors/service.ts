@@ -867,7 +867,9 @@ export async function connectionToken(ctx: TenantContext, conn: DataConnection, 
  * that the token was refused (a 401, token_refused): the token keeper refreshes it at once, even
  * before it would run out, and the call is made again with the new token, before any failure is
  * recorded. Only one retry; any other answer, or a connection signed in another way, comes back as
- * it is. A refresh that fails answers with its own code (signin_again when the server ended it).
+ * it is. A refresh that fails answers with its own code (signin_again when the server ended it),
+ * with `recorded` when the keeper already wrote that failure on the connection, so the caller
+ * doesn't write it a second time.
  */
 export async function retryRefusedToken<R extends { ok: boolean }>(
   ctx: TenantContext,
@@ -875,14 +877,17 @@ export async function retryRefusedToken<R extends { ok: boolean }>(
   by: string,
   deps: ServiceDeps,
   call: (token: string) => Promise<R>,
-): Promise<R> {
+): Promise<R & { recorded?: true }> {
   const first = await call(u.token);
   if (first.ok || (first as unknown as { code?: string }).code !== "token_refused") return first;
   const fresh = await forcedMcpToken(ctx, u.conn, u.manifest, by, deps);
   if (!fresh) return first;
-  if (!fresh.ok) return { ...first, code: fresh.code, retryAfterSec: fresh.retryAfterSec };
+  if (!fresh.ok) return { ...first, code: fresh.code, retryAfterSec: fresh.retryAfterSec, ...(fresh.recorded ? { recorded: true as const } : {}) };
   return call(fresh.token);
 }
+
+/** Whether an answer's failure was already written on the connection by the token keeper. */
+const alreadyRecorded = (r: { ok: boolean; recorded?: true }) => !r.ok && r.recorded === true;
 
 /** A new access token for an MCP server's sign in whose token was just refused; null for any other connection. */
 export async function forcedMcpToken(ctx: TenantContext, conn: DataConnection, manifest: ConnectorManifest, by: string, deps: ServiceDeps = {}): Promise<KeeperResult | null> {
@@ -1026,7 +1031,9 @@ export async function check(ctx: TenantContext, actor: ConnectorActor, id: strin
   const now = nowOf(deps);
   const verify = VERIFY_HOOKS[u.manifest.verify.hook];
   if (!verify) return refuse(503, "connector_unavailable");
-  const verified = forMethod(u.conn, await retryRefusedToken(ctx, u, byOf(actor), deps, (token) => verify({ manifest: u.manifest, connection: u.conn, account: u.conn.account, token }, deps)));
+  const tried = await retryRefusedToken(ctx, u, byOf(actor), deps, (token) => verify({ manifest: u.manifest, connection: u.conn, account: u.conn.account, token }, deps));
+  const recorded = alreadyRecorded(tried);
+  const verified = forMethod(u.conn, tried);
   if (!verified.ok && verified.code === "busy") return providerRefusal("busy");
   // A part's sign in turned down outright is its organisation's, not this brand's.
   const outcome = verified.ok ? verified : { ...verified, code: await partFailure(u.conn, verified.code, byOf(actor), deps) };
@@ -1037,8 +1044,9 @@ export async function check(ctx: TenantContext, actor: ConnectorActor, id: strin
     id,
     (cur) => {
       // Disconnected or purged while Google answered: nothing is written, so a signer's address
-      // never comes back, and no row says it was verified.
-      if (cur.status !== "connected") return null;
+      // never comes back, and no row says it was verified. A failure the token keeper already
+      // wrote is not written again.
+      if (cur.status !== "connected" || recorded) return null;
       const plan = outcomePlan(cur, outcome, actor, now, "verified");
       // Only the account the check asked about is relabelled.
       if (!relabel || relabel === cur.label || cur.account !== u.conn.account) return plan;
@@ -1086,14 +1094,17 @@ export async function readLiveFor(
   const q = checked.query;
   // One lookup of the brand's people for the read: calls spent on a person go only to them, and the answer is matched with it.
   const people = brandPeople(ctx, deps.db);
-  const read0 = forMethod(u.conn, await retryRefusedToken(ctx, u, byOf(actor), deps, (token) => readLive({ manifest: u.manifest, connection: u.conn, account: u.conn.account, token, query: q, people: people.inBrand }, deps)));
+  const tried = await retryRefusedToken(ctx, u, byOf(actor), deps, (token) => readLive({ manifest: u.manifest, connection: u.conn, account: u.conn.account, token, query: q, people: people.inBrand }, deps));
+  const recorded = alreadyRecorded(tried);
+  const read0 = forMethod(u.conn, tried);
   if (!read0.ok && read0.code === "busy") return providerRefusal("busy");
   // A part's sign in turned down outright is its organisation's, not this brand's.
   const r = read0.ok ? read0 : { ...read0, code: await partFailure(u.conn, read0.code, byOf(actor), deps) };
   const read = r.ok
     ? { stream: q.stream, by: q.by, from: r.answer.period.from, to: r.answer.period.to, timeZone: r.answer.period.timeZone, limit: q.limit, period: q.period ?? null, pageFilter: q.page !== undefined }
     : undefined;
-  await changeDataConnection(ctx, id, (cur) => outcomePlan(cur, r.ok ? { ok: true } : r, actor, now, record, read), deps.db);
+  // A failure the token keeper already wrote is not written again.
+  if (!recorded) await changeDataConnection(ctx, id, (cur) => outcomePlan(cur, r.ok ? { ok: true } : r, actor, now, record, read), deps.db);
   if (!r.ok) return connectionRefusal(u.conn, r.code);
   const stream = streamOf(u.manifest, q.stream);
   if (!stream) return { ok: true, status: 200, value: r.answer };
@@ -1126,9 +1137,10 @@ export async function listAccounts(ctx: TenantContext, actor: ConnectorActor, id
   // A token connection picks its account before it is saved (checkToken) and never changes it here.
   if (!hook || u.conn.method === "token_fields") return refuse(400, "method_not_supported");
   const now = nowOf(deps);
-  const r = forMethod(u.conn, await retryRefusedToken(ctx, u, byOf(actor), deps, (token) => hook({ manifest: u.manifest, connection: u.conn, account: u.conn.account, token }, deps)));
+  const tried = await retryRefusedToken(ctx, u, byOf(actor), deps, (token) => hook({ manifest: u.manifest, connection: u.conn, account: u.conn.account, token }, deps));
+  const r = forMethod(u.conn, tried);
   if (!r.ok) {
-    if (r.code !== "busy") await changeDataConnection(ctx, id, (cur) => outcomePlan(cur, r, actor, now, null), deps.db);
+    if (r.code !== "busy" && !alreadyRecorded(tried)) await changeDataConnection(ctx, id, (cur) => outcomePlan(cur, r, actor, now, null), deps.db);
     return connectionRefusal(u.conn, r.code);
   }
   await changeDataConnection(ctx, id, (cur) => outcomePlan(cur, { ok: true }, actor, now, null), deps.db);

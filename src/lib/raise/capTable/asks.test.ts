@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SITE_LANGS } from "@/lib/site/langs";
-import { ASK_LANGS, asksAboutMoney } from "./asks";
+import { ASK_LANGS, asksAboutMoney, capLikeSentences } from "./asks";
 
 // Which application questions are offered the cap table's figures: phrases about money, never an
 // everyday word on its own, in each language the site and its assets are written in.
@@ -88,4 +88,25 @@ describe("which application questions are offered the cap table's figures", () =
     "あなたのチームについて教えてください。",
     "ما هي المشكلة التي تحلها؟",
   ])("never offers them to %s", (q) => expect(asksAboutMoney(q)).toBe(false));
+});
+
+describe("the sentences of an answer whose figures may be the cap table's, while its read is late", () => {
+  it("keeps sentences about money or a cap table figure, and only those", () => {
+    const answer = [
+      "We raised $500,000 in SAFEs.",
+      "Our valuation is $9,000,000.",
+      "The fair market value is $1.20 a share.",
+      "There are two classes of shares.",
+      "We have 10,000,000 fully diluted shares.",
+      "Our team has 14 people.",
+      "We serve 7,500 users.",
+    ].join(" ");
+    expect(capLikeSentences(answer)).toEqual([
+      "We raised $500,000 in SAFEs.",
+      "Our valuation is $9,000,000.",
+      "The fair market value is $1.20 a share.",
+      "There are two classes of shares.",
+      "We have 10,000,000 fully diluted shares.",
+    ]);
+  });
 });

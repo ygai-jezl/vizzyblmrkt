@@ -1,4 +1,3 @@
-import { capTableWordIn } from "@/lib/raise/capTableWords";
 import type { SiteLang } from "@/lib/site/langs";
 
 /**
@@ -14,9 +13,6 @@ import type { SiteLang } from "@/lib/site/langs";
  * only in a phrase about money. In each language the site and its assets are written in
  * (SITE_LANGS): a word is matched whole, with letters in any script, except in Japanese, which has no
  * spaces between words.
- *
- * The shared cap word list (src/lib/raise/capTableWords.ts) is read here only, so the cap table code
- * has one place that follows it.
  */
 
 const L = "\\p{L}\\p{N}";
@@ -210,10 +206,26 @@ const sentencesOf = (text: string) =>
     .filter(Boolean);
 
 /**
+ * Words in an answer that name one of the figures the cap table read gives (read.ts) beyond the
+ * phrases asksAboutMoney reads: a valuation, money raised or invested, notes outstanding, a class of
+ * shares, ownership. Only ever lenient: a sentence with one isn't flagged while the read is late.
+ */
+const ANSWER_WORDS = phrases(
+  "valuations?",
+  "raised",
+  "invested",
+  "notes? outstanding",
+  "fair market values?",
+  "fmv",
+  "class(?:es)? of (?:shares?|stock)",
+  "ownership",
+);
+
+/**
  * The sentences of an answer that talk about the cap table or money raised (a phrase asksAboutMoney
- * reads, or a word on the shared cap word list), for a save that couldn't read the cap table in
- * time: their figures may well be the cap table's, so they aren't flagged as made up. Pure.
+ * reads, or one of ANSWER_WORDS), for a save that couldn't read the cap table in time: their figures
+ * may well be the cap table's, so they aren't flagged as made up. Pure.
  */
 export function capLikeSentences(answer: string): string[] {
-  return sentencesOf(answer).filter((s) => asksAboutMoney(s) || capTableWordIn(s) !== null);
+  return sentencesOf(answer).filter((s) => asksAboutMoney(s) || ANSWER_WORDS.test(s));
 }

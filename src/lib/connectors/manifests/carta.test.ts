@@ -179,6 +179,8 @@ describe("the Carta manifest", () => {
   it("names no holder: no key reads a stakeholder, an investor, a holder or an email", () => {
     const paths = manifest.produces.flatMap((p) => [...Object.values(p.mcp!.keys), ...Object.values(p.mcp!.measures)]);
     for (const path of paths) expect(path, path).not.toMatch(/stakeholder|investor|holder|email|person|owner/i);
+    // A round's or a SAFE block's name is written by the company and could name a person: rounds are keyed by kind and day.
+    for (const stream of ["rounds", "round_values"]) expect(Object.values(manifest.produces.find((p) => p.stream === stream)!.mcp!.keys), stream).not.toContain("name");
     // Ownership is read for its summary only, never its rows.
     const totals = manifest.produces.find((p) => p.stream === "cap_totals")!;
     expect([totals.mcp!.oneRow, totals.mcp!.rows]).toEqual([true, "$"]);
@@ -532,16 +534,18 @@ describe("Carta's streams, read live", () => {
     await connected(s);
     const cash = await read(s, "rounds");
     expect(cash.ok && cash.value.rows).toEqual([
-      { closed: "2023-01-01", round: "Common", kind: "share_class", currency: null, capCashRaised: null },
-      { closed: "2024-03-03", round: "Pre seed SAFE", kind: "note_block", currency: "USD", capCashRaised: 500_000 },
-      { closed: "2025-03-03", round: "Series Seed Preferred", kind: "share_class", currency: "USD", capCashRaised: 2_000_000 },
+      { closed: "2023-01-01", kind: "share_class", currency: null, capCashRaised: null },
+      { closed: "2024-03-03", kind: "note_block", currency: "USD", capCashRaised: 500_000 },
+      { closed: "2025-03-03", kind: "share_class", currency: "USD", capCashRaised: 2_000_000 },
     ]);
     const values = await read(s, "round_values");
     expect(values.ok && values.value.rows).toEqual([
-      { closed: "2023-01-01", round: "Common", kind: "share_class", currency: null, capPostMoney: null },
-      { closed: "2024-03-03", round: "Pre seed SAFE", kind: "note_block", currency: null, capPostMoney: null },
-      { closed: "2025-03-03", round: "Series Seed Preferred", kind: "share_class", currency: "USD", capPostMoney: 12_000_000 },
+      { closed: "2023-01-01", kind: "share_class", currency: null, capPostMoney: null },
+      { closed: "2024-03-03", kind: "note_block", currency: null, capPostMoney: null },
+      { closed: "2025-03-03", kind: "share_class", currency: "USD", capPostMoney: 12_000_000 },
     ]);
+    // A round's name is the company's own words, which could name a person: it is never read.
+    expect(JSON.stringify([cash, values])).not.toMatch(/Pre seed SAFE|Series Seed Preferred/);
     // The second currency a round raised in isn't added to the first.
     expect(JSON.stringify(cash)).not.toContain("150000");
     // Common raised nothing and the SAFE has no post money: neither is an amount without its currency, so neither stream notes one.

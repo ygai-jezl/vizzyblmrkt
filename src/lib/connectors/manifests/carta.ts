@@ -211,9 +211,9 @@ export const cartaManifest: ConnectorManifestInput = {
     },
     {
       stream: "rounds",
-      description: "Each round, or block of SAFEs or notes, with the day it closed and the cash it raised. No investor is named.",
+      description: "Each round, priced or a block of SAFEs or notes, with the day it closed and the cash it raised. Neither its name nor any investor is read.",
       shape: "numbers",
-      keys: ["closed", "round", "kind", "currency"],
+      keys: ["closed", "kind", "currency"],
       measures: ["capCashRaised"],
       joins: { closed: "day" },
       lagDays: 0,
@@ -229,15 +229,17 @@ export const cartaManifest: ConnectorManifestInput = {
         numbersAsText: true,
         currency: "currency",
         // Cash raised is a list, one amount for each currency: the first is read.
-        keys: { closed: "closing_date", round: "name", kind: "kind", currency: "cash_raised.0.currency" },
+        // A round is its kind (share_class, a priced round, or note_block, SAFEs or notes: carta-round-history
+        // SKILL.md:76) and the day it closed, never its name, which the company writes and could name a person.
+        keys: { closed: "closing_date", kind: "kind", currency: "cash_raised.0.currency" },
         measures: { capCashRaised: "cash_raised.0.amount" },
       },
     },
     {
       stream: "round_values",
-      description: "Each priced round's post money valuation, with the day it closed. No investor is named.",
+      description: "Each priced round's post money valuation, with the day it closed. Neither its name nor any investor is read.",
       shape: "numbers",
-      keys: ["closed", "round", "kind", "currency"],
+      keys: ["closed", "kind", "currency"],
       measures: ["capPostMoney"],
       joins: { closed: "day" },
       lagDays: 0,
@@ -253,7 +255,7 @@ export const cartaManifest: ConnectorManifestInput = {
         numbersAsText: true,
         // Post money names its own currency, which can differ from the cash raised's.
         currency: "currency",
-        keys: { closed: "closing_date", round: "name", kind: "kind", currency: "post_money.currency" },
+        keys: { closed: "closing_date", kind: "kind", currency: "post_money.currency" },
         measures: { capPostMoney: "post_money.amount" },
       },
     },

@@ -308,6 +308,97 @@ export const ONTOLOGY: readonly OntologyType[] = [
     numbers: { none: "its visits are counted with the form views (widget_view_days), by page" },
   },
   {
+    id: "site_page",
+    name: "Idea page",
+    description:
+      "The page YouGrow draws at an idea's own address from blocks (SITES_PUBLISH_ENABLED, src/lib/sites/pages/service.ts): Hero, Waitlist, Count, Proof, FAQ and Footer, made from the idea's own words, with a draft and a pointer to its live version. A page has its own look, one of the six: it starts in the brand's look, and the editor (SITES_EDITOR_ENABLED) changes it for this page alone, never the brand's. Not a kind of launch page: those are the brand's own pages that carry the waitlist, found by visits, while this one is drawn by YouGrow, with drafts and versions. Its words are the brand's, about the idea; no one who visits it is kept on it.",
+    place: "idea",
+    status: "built",
+    madeBy: ["page_first_draft", "page_checks"],
+    home: "brand",
+    personal: "none",
+    stores: [regional("site_pages", "one document per idea, with the idea's id: the draft's blocks and its own look, saved by the editor as the brand works and refused when it changed since, the checks it last ran, and the live version's number; read by id")],
+    links: [{ to: "idea", via: "site_pages.campaignId", many: false }],
+    events: [],
+    erase: { paths: [LAUNCH_DELETE] },
+    export: { none: "the brand's own words for a page, with no one's personal data" },
+    // The live version's words only, never a draft, a quote's speaker or the contact (src/lib/sites/pages/search.ts).
+    search: { kinds: ["page"] },
+    numbers: { none: "its visits are counted on the idea's address as the hosted page (widget_view_days)" },
+  },
+  {
+    id: "site_page_version",
+    name: "Idea page version",
+    description:
+      "One published version of an idea's page (SITES_PUBLISH_ENABLED): the blocks and look as they went live, the checks they passed, and who published it and when. Never changes after it is made; a restore makes an earlier version's words a new version.",
+    place: "idea",
+    status: "built",
+    madeBy: [],
+    home: "brand",
+    personal: "none",
+    stores: [regional("site_page_versions", "one document per version (`<idea id>_v<number>`); read by id, and by equality on campaignId for the Versions list, sorted in code")],
+    links: [{ to: "idea", via: "site_page_versions.campaignId", many: false }],
+    events: [],
+    erase: { paths: [LAUNCH_DELETE] },
+    export: { none: "the brand's own words for a page, with no one's personal data" },
+    search: { none: "a version is never searched on its own" },
+    numbers: { none: NO_NUMBERS },
+  },
+  {
+    id: "page_report",
+    name: "Page report",
+    description:
+      "What a visitor sent with Report this page on a page this copy hosts (SITES_PUBLISH_ENABLED, src/lib/sites/reporting/service.ts): the brand, the idea, one of five reasons, what they saw in up to 1,000 characters, and whether the people who run the copy dismissed it, took the page down for it or restored the page. Never the visitor's name, address, IP or browser, and the form asks them to leave out anyone's personal details. Not a kind of signal or event: a visitor's message to the people who run the copy, read across every brand.",
+    place: "idea",
+    status: "built",
+    madeBy: [],
+    home: "control",
+    personal: "none",
+    stores: [
+      control(
+        "page_reports",
+        "src/lib/tenant/pageReports.ts",
+        "one document per report, with a random id; read by id, by state newest first for the lists (index page_reports: state, createdAt desc), and by equality on brand, idea and state",
+        "every brand's reports sit in the control plane, in the United States, so the people who run the copy read them in one place",
+      ),
+    ],
+    links: [{ to: "idea", via: "page_reports.tenantId and campaignId", many: false }],
+    events: [],
+    states: ["open", "dismissed", "taken_down", "restored"],
+    erase: { paths: [LAUNCH_DELETE, brandPath("deletePageReportsFor", "src/lib/tenant/pageReports.ts")] },
+    export: { none: "a visitor's message to the people who run the copy, about a brand's page, with no one's personal data kept" },
+    search: { none: "read only by the people who run the copy, on Page reports" },
+    numbers: { none: "Review counts the open ones for the people who run the copy; never a number for a brand" },
+  },
+  {
+    id: "page_takedown",
+    name: "Page take down",
+    description:
+      "An idea's page taken down by the people who run this copy after a report (SITES_PUBLISH_ENABLED): while it stands the idea's address says the page isn't available, its sign-ups and reports answer 410, and Publish and Restore are refused. Keeps the reason, the report it came from, when, and who took it down (a user id). Not a state of the idea page: the brand can't change it, and the public address reads it before anything else.",
+    place: "idea",
+    status: "built",
+    madeBy: [],
+    home: "control",
+    personal: "none",
+    stores: [
+      control(
+        "page_takedowns",
+        "src/lib/tenant/pageTakedowns.ts",
+        "one document per idea (`<brand id>~<idea id>`); read by id, kept 30 seconds on each server",
+        "every brand's take downs sit in the control plane, in the United States, since the public address reads them before it knows the brand's region",
+      ),
+    ],
+    links: [
+      { to: "idea", via: "page_takedowns.tenantId and campaignId", many: false },
+      { to: "page_report", via: "page_takedowns.reportId", many: false },
+    ],
+    events: [],
+    erase: { paths: [LAUNCH_DELETE, brandPath("liftPageTakedown", "src/lib/tenant/pageTakedowns.ts")] },
+    export: { none: "a decision by the people who run the copy, with no one's personal data" },
+    search: { none: "a decision, never searched" },
+    numbers: { none: NO_NUMBERS },
+  },
+  {
     id: "signup",
     name: "Sign-up",
     description:
@@ -690,7 +781,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     description: "A product connected to the brand: its keys, endpoints, catalog and what has arrived from it so far.",
     place: "product",
     status: "built",
-    madeBy: [],
+    madeBy: ["built_with"],
     home: "brand",
     personal: "none",
     stores: [
@@ -1066,14 +1157,18 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "knowledge",
     name: "Knowledge",
-    description: "Sites, files and repos the brand chose to read, in chunks with embeddings, plus a record of each page and each run.",
+    description:
+      "Sites, files and repos the brand chose to read, in chunks with embeddings, plus a record of each page and each run. With KNOWLEDGE_GOOGLE_DRIVE_ENABLED also Google Docs, Slides decks and Sheets an admin picked from Google Drive, read by the app itself; their text stays after the Google account is disconnected, until the source is deleted.",
     place: "support",
     status: "built",
     madeBy: ["knowledge"],
     home: "brand",
     personal: "none",
     stores: [
-      regional("ingestion_tickets", "one per run"),
+      regional(
+        "ingestion_tickets",
+        "one per run. A Google Drive source (google_drive) also keeps its file as Drive described it: the connection's id, Drive's file id, its name, kind and edit date. The app reads it in the request (src/lib/knowledge/drive.ts), a read past 15 minutes counts as failed and stops counting against the brand's limit, and Refresh reads it again through that connection; its chunks go in through writeKnowledgeChunks, in one transaction that reads this ticket and writes only while it still carries the read's start mark, dropping the chunks an earlier read left over",
+      ),
       side("knowledge_bases", KNOWLEDGE, { path: "campaigns/{campaignId}/knowledge_bases" }),
       side("knowledge_bases", KNOWLEDGE, { path: "workspaces/{workspaceId}/knowledge_bases" }),
       side("knowledge_pages", KNOWLEDGE, { path: "campaigns/{campaignId}/knowledge_pages" }),
@@ -1085,6 +1180,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     links: [
       { to: "idea", via: "campaigns/{campaignId}", many: false },
       { to: "workspace", via: "workspaces/{workspaceId}", many: false },
+      { to: "data_connection", via: "driveFile.connectionId on a Google Drive source, which Refresh reads with", many: true },
     ],
     events: [],
     erase: {
@@ -3223,7 +3319,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "connector_stream",
     name: "Connector stream",
     description:
-      "Data collected from a connected source once a day, as its manifest's stream and its collect block describe it: Search Console's search numbers, Google Analytics' traffic, Cloudflare's zone totals and an AI answers tool's daily share of voice. Every built stream is about the brand's own site, never a person (a stream marked personal is refused until the data processing agreement covers it).",
+      "Data collected from a connected source once a day, as its manifest's stream and its collect block describe it: Search Console's search numbers, Google Analytics' traffic, Cloudflare's zone totals and an AI answers tool's daily share of voice. Every collected stream is about the brand's own site, never a person: a personal stream is never collected, and is read live only while the copy reads personal data from connectors.",
     place: "signals",
     status: "built",
     madeBy: [],

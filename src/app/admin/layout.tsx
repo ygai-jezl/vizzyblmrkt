@@ -31,6 +31,7 @@ import { isConsentCheckEnabled, isConsentRecordEnabled, isConsentWordingEnabled 
 import { isRaiseDeckLooksEnabled, isRaiseLookResultsEnabled } from "@/lib/raise/said/flags";
 import { isRoomChatEnabled, isRoomQuestionsEnabled } from "@/lib/raise/room/chat/flags";
 import { isRaiseRoomVizzyEnabled, isRoomDriveEnabled } from "@/lib/raise/room/flags";
+import { isKnowledgeDriveEnabled } from "@/lib/knowledge/flags";
 import { isVizzyRaiseApplicationsEnabled } from "@/lib/raise/applications/flags";
 import { canAddPeople, isAddPersonEnabled, isFieldFiltersEnabled, isFieldsEnabled, isPersonFirmPanelEnabled, isPersonInContextEnabled, isTimelineEnabled, isVizzyAddPersonEnabled, isVizzyCompanyFieldsEnabled, isVizzyFieldsEnabled, isVizzyTextFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { isViewsEnabled } from "@/lib/views/flags";
@@ -258,6 +259,7 @@ export default async function AdminLayout({
               roomQuestions={isRoomQuestionsEnabled()}
               roomVizzy={isRaiseRoomVizzyEnabled()}
               roomDrive={isRoomDriveEnabled()}
+              knowledgeDrive={isKnowledgeDriveEnabled()}
               applicationsVizzy={isVizzyRaiseApplicationsEnabled()}
               views={isViewsEnabled()}
               catalogHistory={isCatalogHistoryEnabled()}

@@ -20,6 +20,7 @@ export type { VerifiedClaims } from "./context";
 export {
   getTenantById,
   getTenantByOrigin,
+  getTenantsByPageTagOrigin,
   getTenantsByMailchimpAudience,
   getTenantsForUser,
   getTenantMembership,
@@ -38,9 +39,10 @@ export {
   listKnowledgePages,
   deleteOwnerKnowledge,
   setKnowledgeTags,
+  writeKnowledgeChunks,
   KNOWLEDGE_SUBCOLLECTION,
 } from "./knowledge";
-export type { KnowledgeChunkView, KnowledgePage } from "./knowledge";
+export type { KnowledgeChunkView, KnowledgeChunkWrite, KnowledgeChunkWriteResult, KnowledgePage } from "./knowledge";
 export {
   performanceExemplarsRef,
   writePerformanceExemplar,
@@ -100,6 +102,8 @@ export {
   ACTIVE_BRAND_DAYS,
 } from "./control";
 export type { DomainGrantAudit, SocialSubscription } from "./control";
+export { readPageTagClaims, addPageTagClaim, setPageTagResult, removePageTagClaim, dropPageTagClaim } from "./pageTags";
+export type { AddPageTagClaimResult } from "./pageTags";
 export {
   ORGANISATIONS,
   ORGANISATION_CHANGES,
@@ -173,6 +177,10 @@ export { putLaunchKey, getLaunchKey, deleteLaunchKey } from "./launchKeys";
 export type { LaunchKeyRecord } from "./launchKeys";
 export { putPageKey, getPageKey, deletePageKey } from "./pageKeys";
 export type { PageKeyRecord } from "./pageKeys";
+export { addPageReport, getPageReport, listPageReports, listPageReportsFor, movePageReportsFor, setPageReportState, deletePageReportsFor, PAGE_REPORT_REASONS, PAGE_REPORT_STATES, PAGE_REPORTS_LISTED } from "./pageReports";
+export type { PageReportRecord, PageReportReason, PageReportState } from "./pageReports";
+export { putPageTakedown, getPageTakedown, liftPageTakedown, pageTakedownId } from "./pageTakedowns";
+export type { PageTakedownRecord } from "./pageTakedowns";
 export { putRoomLink, getRoomLink, deleteRoomLink } from "./roomLinks";
 export type { RoomLinkRecord } from "./roomLinks";
 export { applyProductMessage } from "./productIngest";

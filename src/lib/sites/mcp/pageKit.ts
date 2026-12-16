@@ -11,6 +11,7 @@ import { PAGE_STATUS_WORDS, panelWords, YOUR_PAGES_ERRORS } from "../words";
 import { ideaOf } from "./reads";
 import { sitesDone, sitesRefuse, sitesTool, type SitesCall, type SitesTool } from "./tools";
 import { onSitesLine, SITES_CALL_WORDS, SITES_READ_WORDS, SITES_WRITE_WORDS as W } from "./words";
+import { brandPageAddresses } from "../tagVerify";
 
 /**
  * The Sites write tools (slice 4): get_page_kit, the code that puts an idea's waitlist on a page in
@@ -116,7 +117,7 @@ const getPageKit = sitesTool({
       if (!key) return sitesRefuse(503, "unavailable", SITES_CALL_WORDS.keyFailed);
     }
     const look = isSitesLooksEnabled() && brandLookKey(call.brand) ? lookLinks(call.brand.id, call.origin) : null;
-    const sites = pageOrigins(call.brand.allowedOrigins ?? [], [platformOrigin(), call.origin]);
+    const sites = pageOrigins(brandPageAddresses(call.brand), [platformOrigin(), call.origin]);
     const script = `${call.origin}/sites.js`;
     return sitesDone({
       idea: c.id,
@@ -155,7 +156,7 @@ const connect = sitesTool({
     if (call.ctx.role !== "admin") return sitesRefuse(403, "admin_only", W.adminConnect);
     const c = await ideaOf(call, args.idea);
     if (!c) return sitesRefuse(404, "not_found", SITES_READ_WORDS.ideaMissing);
-    const out = await connectPageFor(call.ctx, c.id, args.url, { db: dbOf(call), allowedOrigins: call.brand.allowedOrigins ?? [], ...(call.deps.readPage ? { read: call.deps.readPage } : {}) });
+    const out = await connectPageFor(call.ctx, c.id, args.url, { db: dbOf(call), allowedOrigins: brandPageAddresses(call.brand), ...(call.deps.readPage ? { read: call.deps.readPage } : {}) });
     if (!out.ok) return sitesRefuse(out.error === "too_many_checks" ? 429 : out.error === "too_many_pages" ? 409 : 400, out.error, panelWords(YOUR_PAGES_ERRORS[out.error], { one: "idea" }));
     const status = pageStatus(out.page);
     return sitesDone({ idea: c.id, url: out.page.url, connected: out.page.connected, status, says: PAGE_STATUS_WORDS[status].text });

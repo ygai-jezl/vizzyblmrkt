@@ -889,8 +889,8 @@ describe("the choices each Review section shows", () => {
     }
     // From your coding agents holds an outside coding agent's requests through a person's Work key
     // (and their keys about to expire), not a choice YouGrow made.
-    // A publisher whose feed can't be read is health too.
-    expect(none.sort()).toEqual(["connection", "data_source", "failed_post", "publisher_news", "work_agent"]);
+    // A publisher whose feed can't be read is health too. A page report is something a visitor sent.
+    expect(none.sort()).toEqual(["connection", "data_source", "failed_post", "page_report", "publisher_news", "work_agent"]);
     // Sections whose rows come from more than one choice name each one.
     expect(REVIEW_SECTIONS.content_refresh.from).toEqual(["blog_refresh", "refresh_due", "freshness_clock"]);
     expect(REVIEW_SECTIONS.next_article.from).toEqual(["next_up", "autopilot", "judge", "seen_notes"]);
@@ -926,7 +926,9 @@ describe("the choices each Review section shows", () => {
       from: ["retro_pick", "retro_measure"],
     });
     expect(REVIEW_ORDER.indexOf("work_retro")).toBe(REVIEW_ORDER.indexOf("work_suggestion") + 1);
-    expect(REVIEW_ORDER.indexOf("agent_draft")).toBe(REVIEW_ORDER.indexOf("work_retro") + 1);
+    // Page reports, also for the people who run the copy, sit right after it.
+    expect(REVIEW_ORDER.indexOf("page_report")).toBe(REVIEW_ORDER.indexOf("work_retro") + 1);
+    expect(REVIEW_ORDER.indexOf("agent_draft")).toBe(REVIEW_ORDER.indexOf("page_report") + 1);
     expect(new Set(REVIEW_ORDER).size).toBe(Object.keys(REVIEW_SECTIONS).length);
   });
 });

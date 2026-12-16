@@ -1,5 +1,5 @@
 import type { ConnectorManifest, ConnectorUse, LiveBy } from "@/lib/connectors/manifest";
-import { needsPage } from "@/lib/connectors/mcp/result";
+import { needsId, needsPage } from "@/lib/connectors/mcp/result";
 import type { ConnectionGrant, HealthState } from "@/lib/types/dataConnection";
 import type { MeaningKey } from "./meanings";
 
@@ -134,7 +134,7 @@ const shared = (grants: readonly ConnectionGrant[]) => ["members", "agent:vizzy"
 
 /** Whether a manifest gives a source: it declares the use, and one stream gives every number, grouped so, for the whole account. */
 export function givesSource(m: Pick<ConnectorManifest, "uses" | "produces">, s: OutcomeSource): boolean {
-  return m.uses.includes(s.use) && m.produces.some((p) => !p.personal && p.liveBy.includes(s.by) && s.measures.every((k) => p.measures.includes(k)) && !needsPage(p.mcp));
+  return m.uses.includes(s.use) && m.produces.some((p) => p.shape === "numbers" && !p.personal && p.liveBy.includes(s.by) && s.measures.every((k) => p.measures.includes(k)) && !needsPage(p.mcp) && !needsId(p.mcp));
 }
 
 /**

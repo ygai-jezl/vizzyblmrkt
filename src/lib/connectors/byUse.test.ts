@@ -138,6 +138,27 @@ describe("readByUse", () => {
     expect(live).not.toHaveBeenCalled();
   });
 
+  it("picks a stream by shape, by the id it is read for, and about people only when the ask shows the brand's own", () => {
+    const base = answers.produces[2]!;
+    const m = {
+      produces: [
+        { ...base, stream: "links", shape: "records" as const, measures: [], liveBy: ["link" as const] },
+        { ...base, stream: "link_totals", liveBy: ["link" as const], liveFilters: ["id" as const], mcp: { ...base.mcp!, fill: { link_id: "id" as const } } },
+        { ...base, stream: "views", shape: "events" as const, personal: true, liveBy: ["person" as const], liveFilters: ["id" as const], mcp: { ...base.mcp!, fill: { link_id: "id" as const } } },
+      ],
+    };
+    expect(streamForUse(m, { measures: [], by: "link", shape: "records" })?.stream).toBe("links");
+    // A stream read for one id needs the id, and an ask with an id never reads a whole account's.
+    expect(streamForUse(m, { measures: ["cfVisits"], by: "link" })).toBeNull();
+    expect(streamForUse(m, { measures: ["cfVisits"], by: "link", id: "lnk_1" })?.stream).toBe("link_totals");
+    expect(streamForUse(m, { measures: [], by: "link", shape: "records", id: "lnk_1" })).toBeNull();
+    // People only for an ask that shows the brand's own.
+    expect(streamForUse(m, { measures: [], by: "person", shape: "events", id: "lnk_1" })).toBeNull();
+    expect(streamForUse(m, { measures: [], by: "person", shape: "events", id: "lnk_1", personal: true })?.stream).toBe("views");
+    // Numbers stay the default shape.
+    expect(streamForUse(answers, { measures: ["cfVisits"], by: "topic" })?.stream).toBe("now");
+  });
+
   it("leaves a failed read out with its code, and goes on with the others", async () => {
     await seed(A, "dcn_aaaaaaaaaaaaaaaaaaaa");
     await seed(A, "dcn_bbbbbbbbbbbbbbbbbbbb", { account: "other.example" });

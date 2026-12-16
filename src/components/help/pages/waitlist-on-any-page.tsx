@@ -1,12 +1,13 @@
 import { Code, H1, H2, Lead, P, UL } from "@/components/developers/Doc";
+import { isBase44ConnectEnabled } from "@/lib/connect/flags";
 import { BeforeAndUnlocks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { ideaWord } from "@/lib/nav/terms";
 import { place } from "@/lib/nav/places";
-import { isSitesEditorDoorEnabled, isSitesLooksEnabled } from "@/lib/sites/flags";
+import { isSitesEditorDoorEnabled, isSitesLooksEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
 import { SITES_WRITE_WORDS } from "@/lib/sites/mcp/words";
-import { EDITOR_DOOR_WORDS, PAGE_REFUSALS, PANEL_WORDS } from "@/lib/sites/words";
+import { EDITOR_DOOR_WORDS, PAGE_ADDRESS_WORDS, PAGE_REFUSALS, PANEL_WORDS } from "@/lib/sites/words";
 
 const SNIPPET = `<script src="https://YOUR-YOUGROW/sites.js" defer></script>
 <yg-waitlist key="ygp_..."></yg-waitlist>`;
@@ -36,6 +37,10 @@ export default function WaitlistOnAnyPageHelp({ ideaWords = isIdeaWordsEnabled()
   const looks = isSitesLooksEnabled();
   // Build in Antigravity on the same tab (SITES_EDITOR_DOOR_ENABLED); read on the server only.
   const editor = isSitesEditorDoorEnabled();
+  // Grow your Base44 app (BASE44_CONNECT_ENABLED); read on the server only.
+  const base44 = isBase44ConnectEnabled();
+  // Page addresses proven by a tag (SITES_TAG_VERIFY_ENABLED); read on the server only.
+  const tagAddresses = isSitesTagVerifyEnabled();
   return (
     <article>
       <H1>Put your waitlist on any page</H1>
@@ -111,13 +116,67 @@ export default function WaitlistOnAnyPageHelp({ ideaWords = isIdeaWordsEnabled()
           <Open href="/help/build-in-antigravity">Build your page in Antigravity</Open>.
         </P>
       ) : null}
+      {base44 ? (
+        <P>
+          Built your app with Base44? Its AI puts the snippet in the page&apos;s body for you: the steps are in{" "}
+          <Open href="/help/grow-your-base44-app#waitlist">Grow your Base44 app</Open>.
+        </P>
+      ) : null}
 
       <H2 id="domain">Verify your domain</H2>
       <P>
         A page takes real sign-ups only on one of your verified domains. <strong>{PANEL_WORDS.worksOn}</strong> lists them. To add one,
-        verify it in <Open href={sending.href}>{sending.label}</Open> and turn on serving pages from it. A page on any other site is
-        refused with a message.
+        verify it in <Open href={sending.href}>{sending.label}</Open> and turn on serving pages from it.
+        {tagAddresses ? <> On an address you can&apos;t add DNS records to, prove it with a tag instead (below).</> : null} A page on any
+        other site is refused with a message.
       </P>
+
+      {tagAddresses ? (
+        <>
+          <H2 id="address">Pages on an address you can&apos;t add DNS records to</H2>
+          <P>
+            Some builders put your pages on their own address, such as yourapp.base44.app, where you can&apos;t add DNS records. You
+            prove that address with a tag on its home page instead. An admin does this once for the brand, and every {w.one} can use it.
+          </P>
+          <Steps>
+            <li>
+              On any {w.own} <strong>Page &amp; widget</strong> tab, under <strong>{PAGE_ADDRESS_WORDS.title}</strong>, type the address
+              and press <strong>{PAGE_ADDRESS_WORDS.add}</strong>.
+            </li>
+            <li>
+              Press <strong>{PAGE_ADDRESS_WORDS.copyTag}</strong> and put the tag in the head of the home page at that address. In a
+              builder, ask its AI chat to add the tag to the head of the page, for example in index.html.
+            </li>
+            <li>Publish, so the live page carries the tag.</li>
+            <li>
+              Press <strong>{PAGE_ADDRESS_WORDS.check}</strong>. Once the tag is found, the address says{" "}
+              <strong>{PAGE_ADDRESS_WORDS.states.proven}</strong> and pages there can take sign-ups.
+            </li>
+          </Steps>
+          <UL>
+            <li>YouGrow reads only the home page at that address, and only to find the tag. It keeps none of the page&apos;s words.</li>
+            <li>The tag only counts in the page&apos;s head, as it is sent before any script runs.</li>
+            <li>
+              We look for the tag once a week. Leave it in place: if it is missing two weeks running, pages there stop taking sign-ups
+              until you put it back and check again.
+            </li>
+            <li>
+              An address belongs to one brand: the first to prove it. A brand that adds a DNS record on the address&apos;s own domain
+              takes it over, as that is the stronger proof: while another brand holds the address by its tag, turning on serving pages
+              from that domain asks for the record. Removing an address stops sign-ups from pages there within a minute.
+            </li>
+          </UL>
+          <Messages
+            rows={[
+              [PAGE_ADDRESS_WORDS.results.not_in_head, <>Move the tag into the head of the page, publish, then check again.</>],
+              [PAGE_ADDRESS_WORDS.results.missing, <>The live page doesn&apos;t carry the tag yet. Publish after adding it.</>],
+              [PAGE_ADDRESS_WORDS.results.unreachable, <>Open the address in a browser. It must be published and open to anyone.</>],
+              [PAGE_ADDRESS_WORDS.results.taken, <>Someone else proved this address first. Ask whoever runs your YouGrow if it should be yours.</>],
+              [PAGE_ADDRESS_WORDS.dropped.tag_gone, <>Put the tag back in the head of the home page, publish, then press Check.</>],
+            ]}
+          />
+        </>
+      ) : null}
 
       <H2 id="test">Try it on your computer</H2>
       <P>
@@ -158,7 +217,14 @@ export default function WaitlistOnAnyPageHelp({ ideaWords = isIdeaWordsEnabled()
       <H2 id="messages">If the form shows a message</H2>
       <Messages
         rows={[
-          [PAGE_REFUSALS.origin_not_verified, <>Verify the page&apos;s domain, or use a page on one listed under Works on.</>],
+          [
+            PAGE_REFUSALS.origin_not_verified,
+            tagAddresses ? (
+              <>Verify the page&apos;s domain, prove its address under {PAGE_ADDRESS_WORDS.title}, or use a page on one listed under Works on.</>
+            ) : (
+              <>Verify the page&apos;s domain, or use a page on one listed under Works on.</>
+            ),
+          ],
           [PAGE_REFUSALS.page_key_unknown, <>The key was replaced. Copy the snippet again.</>],
           [PAGE_REFUSALS.page_key_other_launch, <>The snippet came from another {w.one}. Copy it from this {w.own} tab.</>],
           [PAGE_REFUSALS.tests_off, <>Whoever runs your YouGrow needs to turn on SITES_TEST_SIGNUPS_ENABLED, or use a page on a verified domain.</>],

@@ -404,6 +404,32 @@ export const MEANINGS = {
     unit: "ratio",
     source: "An AI answers tool connected through its MCP server, from the citations in the answers it collected",
   },
+  // Room views (room.views): Papermark's own numbers for the links a founder shared, read live. A
+  // link's totals cover its whole life; a view's seconds are one person's latest view.
+  pmLinkViews: {
+    name: "Link views",
+    definition: "Times a Papermark document link was opened, by anyone, since it was made.",
+    grain: "one share link, over its whole life",
+    unit: "count",
+    source: "Papermark, from the link's own analytics",
+    caveat: "One person opening the link twice counts twice. A data room link has no totals here.",
+  },
+  pmLinkViewers: {
+    name: "Link viewers",
+    definition: "Different people who opened a Papermark document link since it was made, as Papermark tells them apart.",
+    grain: "one share link, over its whole life",
+    unit: "count",
+    source: "Papermark, from the link's own analytics",
+    caveat: "Papermark knows who someone is only when the link asked for an email, so people on a link that didn't ask may be counted more than once.",
+  },
+  pmViewSeconds: {
+    name: "Time viewing",
+    definition: "Seconds spent viewing: across every view of a link in its totals, or in one person's latest view on a row about that person.",
+    grain: "one share link over its whole life, or one view",
+    unit: "count",
+    source: "Papermark, from its link and view analytics",
+    caveat: "A count of seconds. A row about a person times only their latest view, so it isn't their whole time on the link.",
+  },
   // How YouGrow kept a connected source's numbers (Connectors 2, collected numbers), never a number
   // of the provider's own.
   rowsDropped: {

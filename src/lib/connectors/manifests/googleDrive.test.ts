@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { collectedStream, givesFiles, oauthMethod, parseManifest, savingCalls, withSaving } from "../manifest";
+import { collectedStream, givesFiles, NOTHING_OFFERED, oauthMethod, offeredAs, parseManifest, savingCalls, type Offered } from "../manifest";
 import { getConnector, listConnectors, readyMethods } from "../registry";
 import { googleDriveManifest } from "./googleDrive";
 
@@ -10,6 +10,9 @@ import { googleDriveManifest } from "./googleDrive";
  */
 
 const manifest = parseManifest(googleDriveManifest);
+/** The manifest as offered with saving and Knowledge each on or off. */
+const as = (on: Partial<Offered>) => offeredAs(manifest, { ...NOTHING_OFFERED, ...on });
+const withSaving = (m: typeof manifest, saving: boolean) => offeredAs(m, { ...NOTHING_OFFERED, saving });
 
 beforeEach(() => {
   vi.stubEnv("CONNECTORS_ENABLED", "true");
@@ -79,9 +82,9 @@ describe("the Google Drive and Slides manifest", () => {
       ...manifest,
       uses: ["files.pick"],
       shares: manifest.shares.filter((s) => s.direction !== "write"),
-      whileSaving: undefined,
+      whileOn: undefined,
     });
-    expect(Object.keys(off)).not.toContain("whileSaving");
+    expect(Object.keys(off)).not.toContain("whileOn");
     expect(off.api).toEqual({ hosts: ["www.googleapis.com", "oauth2.googleapis.com"], limits: { connection: { perMinute: 30, perHour: 600 }, brand: { perMinute: 60, perHour: 1200 } }, timeoutMs: 15_000, maxBytes: 512 * 1024 });
     expect(off.shares).toEqual([
       {
@@ -125,6 +128,79 @@ describe("the Google Drive and Slides manifest", () => {
     }
     // A connector that doesn't save comes back as it is.
     expect(withSaving(off, true)).toBe(off);
+  });
+
+  it("reads right in all four mixes of Save to Google Slides and Knowledge", () => {
+    const asksOf = (m: typeof manifest) => m.connect.map((c) => (c.method === "oauth_pkce" ? (c.asks ?? "") : ""))[0]!;
+    const none = as({});
+    const saving = as({ saving: true });
+    const knowledge = as({ knowledge: true });
+    const both = as({ saving: true, knowledge: true });
+    const line = "The text of files you add to Knowledge";
+    const kept = "Text read into Knowledge stays until you delete its source.";
+    // Both off: what the test above pins (no whileOn at all), Knowledge's words nowhere.
+    expect(Object.keys(none)).not.toContain("whileOn");
+    expect(JSON.stringify(none)).not.toMatch(/Knowledge/);
+    // Saving alone: the words the test above pins, and Knowledge's nowhere; only saving's block stays.
+    expect(Object.keys(saving.whileOn!)).toEqual(["saving"]);
+    expect(saving.disconnect).toBe(none.disconnect);
+    expect(saving.shares.map((s) => s.direction)).toEqual(["read", "read", "write", "never"]);
+    expect(JSON.stringify(saving)).not.toMatch(/Knowledge/);
+    // Knowledge alone: its read line after the others, before what is never read, and its Disconnect
+    // words; no save, no write line, and the summary and asks of a copy that doesn't save.
+    expect(knowledge.shares.map((s) => [s.direction, s.what])).toEqual([
+      ["read", "The files you pick in Google's Picker"],
+      ["read", "Each picked file's sharing setting"],
+      ["read", line],
+      ["never", "The rest of your Drive"],
+    ]);
+    expect(knowledge.shares[2]).toEqual({
+      what: line,
+      detail: "the words of each Doc, Slides deck or Sheet you add, and its name",
+      direction: "read",
+      where: "Kept in that programme's Knowledge, so Vizzy and drafts can write from it. Read again only when an admin presses Refresh.",
+      needs: ["https://www.googleapis.com/auth/drive.file"],
+    });
+    expect(knowledge.uses).toEqual(["files.pick"]);
+    expect(knowledge.summary).toBe(none.summary);
+    expect(asksOf(knowledge)).toBe(asksOf(none));
+    expect(knowledge.api).toEqual(none.api);
+    expect(knowledge.disconnect).toBe(
+      "Disconnecting deletes the sign in YouGrow keeps. Your files stay in your Drive as they are, and data room files stay listed without checks. Text read into Knowledge stays until you delete its source. To end access at Google too, remove YouGrow from your Google account's third party connections.",
+    );
+    // Both: saving's summary, asks, hosts and write line, and Knowledge's line and Disconnect words.
+    expect(both.shares.map((s) => s.direction)).toEqual(["read", "read", "read", "write", "never"]);
+    expect(both.shares[2]?.what).toBe(line);
+    expect(both.uses).toEqual(["files.pick", "files.save"]);
+    expect(both.summary).toBe(saving.summary);
+    expect(asksOf(both)).toBe(asksOf(saving));
+    expect(both.api).toEqual(saving.api);
+    expect(savingCalls(both).api.timeoutMs).toBe(30_000);
+    expect(savingCalls(knowledge).api.timeoutMs).toBe(15_000);
+    expect(both.disconnect).toBe(knowledge.disconnect);
+    // Knowledge's words only where Knowledge is on.
+    for (const m of [knowledge, both]) expect(m.disconnect).toContain(kept);
+    for (const m of [none, saving]) expect(m.disconnect).not.toContain("Knowledge");
+    // Every mix keeps Google's consent line, and the words Browse and Disconnect show fit their screens.
+    for (const m of [none, saving, knowledge, both]) {
+      expect(asksOf(m)).toMatch(/^On Google's screen, allow YouGrow to see, edit, create and delete only the Drive files you use with it/);
+      expect(m.disconnect.length).toBeLessThanOrEqual(300);
+      expect(m.summary.length).toBeLessThanOrEqual(160);
+    }
+  });
+
+  it("offers Knowledge's read line and Disconnect words only while Google Drive files in Knowledge is on", () => {
+    const offered = () => getConnector("google-drive")!;
+    const hasLine = () => offered().shares.some((s) => s.what === "The text of files you add to Knowledge");
+    expect(hasLine()).toBe(false);
+    expect(offered().disconnect).not.toContain("Knowledge");
+    vi.stubEnv("KNOWLEDGE_GOOGLE_DRIVE_ENABLED", "true");
+    expect(hasLine()).toBe(true);
+    expect(offered().disconnect).toContain("Text read into Knowledge stays until you delete its source.");
+    expect(offered().uses).toEqual(["files.pick"]);
+    // Exactly "true" only.
+    vi.stubEnv("KNOWLEDGE_GOOGLE_DRIVE_ENABLED", "TRUE");
+    expect(hasLine()).toBe(false);
   });
 
   it("offers files.save, its write line and its words only while Save to Google Slides is on", () => {

@@ -9,6 +9,9 @@ import {
   ENTITY_KIND_RE,
   ProductEnvironment,
   SandboxUserSchema,
+  BUILT_WITH_PLATFORMS,
+  type BuiltWith,
+  type BuiltWithPlatform,
   type ConnectionCatalog,
   type ProductConnection,
 } from "@/lib/types/productConnection";
@@ -24,6 +27,7 @@ import { productUserDocId } from "./profile";
 import { stepPlacement } from "./stepPlacement";
 import { getUserView } from "./v2/users";
 import { isCatalogHistoryEnabled, isDateFactsEnabled, isEntitiesEnabled } from "./v2/flags";
+import { isBase44ConnectEnabled } from "./flags";
 import { getCatalogRevision, listCatalogRevisions, recordCatalogRevision } from "./catalogHistory";
 import { memberLabel, teamMemberNames, type UserLookup } from "@/lib/team/names";
 import {
@@ -83,7 +87,14 @@ const CreateInput = z.object({
   name: z.string().trim().min(1).max(120),
   kind: z.enum(["custom", "sandbox"]),
   environment: ProductEnvironment.nullable().optional(),
+  /** The app builder the person chose (BASE44_CONNECT_ENABLED); ignored while it is off and on a sandbox. */
+  builtWith: z.enum(BUILT_WITH_PLATFORMS).nullable().optional(),
 });
+
+/** What the person chose, as stored: Base44 by their choice, or nothing (the switch off, a sandbox, no choice). */
+function chosenBuiltWith(choice: BuiltWithPlatform | null | undefined, kind: "custom" | "sandbox", at: string): BuiltWith | null {
+  return choice && kind === "custom" && isBase44ConnectEnabled() ? { platform: choice, appId: null, by: "chosen", at } : null;
+}
 
 /**
  * Create a connection. A sandbox gets the template catalog, a test user with the
@@ -99,6 +110,7 @@ export async function createProductConnection(
   if (!parsed.success) return fail(400, "invalid_input", zodReason(parsed.error));
   const { name, kind, environment } = parsed.data;
   const sandbox = kind === "sandbox";
+  const builtWith = chosenBuiltWith(parsed.data.builtWith, kind, new Date().toISOString());
   const { connection, secret } = await createConnection(
     ctx,
     {
@@ -107,6 +119,7 @@ export async function createProductConnection(
       environment,
       catalog: sandbox ? sandboxCatalog(isDateFactsEnabled()) : undefined,
       sandboxUsers: sandbox && ctx.email ? [defaultSandboxUser(ctx.email)] : [],
+      builtWith,
       createdBy: ctx.userId ?? null,
     },
     opts.db,
@@ -137,6 +150,7 @@ export async function getConnectionDetail(ctx: TenantContext, id: string, db?: F
       dateFacts: isDateFactsEnabled(),
       personView: isPersonViewEnabled(),
       stageClocks: isOneViewEnabled(),
+      base44: isBase44ConnectEnabled(),
     },
   });
 }
@@ -163,6 +177,8 @@ const PatchInput = z
     /** The New, Stuck and Quiet clocks (AUDIENCE_ONE_VIEW_ENABLED); null puts back the defaults. */
     stageClocks: StageClocksSchema.nullable().optional(),
     defaults: z.object({ timezone: z.string().max(64), locale: z.string().max(16) }).optional(),
+    /** Built with Base44, or null for not (BASE44_CONNECT_ENABLED). Keeps an app id Base44 already sent. */
+    builtWith: z.enum(BUILT_WITH_PLATFORMS).nullable().optional(),
   })
   .strict();
 
@@ -197,6 +213,12 @@ export async function patchConnection(
   }
 
   if (p.stageClocks !== undefined && !isOneViewEnabled()) return fail(400, "stage_clocks_unavailable");
+  if (p.builtWith !== undefined && (!isBase44ConnectEnabled() || conn.kind !== "custom")) return fail(400, "built_with_unavailable");
+  // Choosing the same builder again keeps what is known (an app id Base44 sent); null clears it.
+  const builtWith =
+    p.builtWith === undefined || p.builtWith === (conn.builtWith?.platform ?? null)
+      ? undefined
+      : chosenBuiltWith(p.builtWith, conn.kind, new Date().toISOString());
 
   if (conn.kind === "sandbox" && (p.contextEndpoint !== undefined || p.webhookEndpoint !== undefined)) {
     return fail(400, "sandbox_endpoints_fixed");
@@ -249,6 +271,7 @@ export async function patchConnection(
     ...(signupUrl !== undefined ? { signupUrl } : {}),
     ...(p.consentPolicy ? { consentPolicy: p.consentPolicy } : {}),
     ...(p.defaults ? { defaults: p.defaults } : {}),
+    ...(builtWith !== undefined ? { builtWith } : {}),
     // New clocks move people's stages today, not at tomorrow's check.
     ...(p.stageClocks !== undefined && JSON.stringify(p.stageClocks) !== JSON.stringify(conn.stageClocks ?? null)
       ? { stageClocks: p.stageClocks, personSweep: null }

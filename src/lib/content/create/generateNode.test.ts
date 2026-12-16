@@ -553,6 +553,31 @@ describe("generateNode — a blog hub written to the CITABLE structure", () => {
     expect(inputs.kept).toHaveLength(1);
   });
 
+  it("stamps a Drive passage by its source's ticket id, as it has no address, one ref for each file", async () => {
+    vi.stubEnv("CREATE_BLOG_CITABLE_ENABLED", "true");
+    vi.stubEnv("STAMP_INPUTS_ENABLED", "true");
+    inputs.kept = [];
+    const drivePassage = (ticketId: string) => ({ title: "Pricing notes", content: "x", sourceUri: "", source: "google_drive", ticketId, path: null, heading: null, topic: null, tags: [] });
+    const withDrive = (...ticketIds: string[]) => vi.fn().mockResolvedValue({ formatted: "REF", chunks: ticketIds.map(drivePassage) });
+    const hub = blogHub();
+    const knows = async (retrieve: ReturnType<typeof vi.fn>) => {
+      await generateNode({ ctx, workspaceId: "ws1", plan: blogPlan(hub), node: hub }, retrieve, undefined, draftBlog as never);
+      const refs = inputs.kept.at(-1)!;
+      expect(JSON.stringify(refs)).not.toMatch(/tkt_/);
+      return refs.filter((r) => r.startsWith("know:"));
+    };
+    const one = await knows(withDrive("tkt_drive0000000000001"));
+    expect(one).toHaveLength(1);
+    expect(one[0]).toMatch(/^know:[0-9a-f]{12}$/);
+    // Two passages of one file make one ref; another file makes another.
+    expect(await knows(withDrive("tkt_drive0000000000001", "tkt_drive0000000000001"))).toEqual(one);
+    const two = await knows(withDrive("tkt_drive0000000000001", "tkt_drive0000000000002"));
+    expect(two).toHaveLength(2);
+    expect(two).toContain(one[0]);
+    // A passage with neither an address nor a ticket id adds nothing.
+    expect(await knows(vi.fn().mockResolvedValue({ formatted: "REF", chunks: [{ ...drivePassage(""), ticketId: undefined }] }))).toEqual([]);
+  });
+
   it("reports a failed draft like any other failed node", async () => {
     vi.stubEnv("CREATE_BLOG_CITABLE_ENABLED", "true");
     draftBlog.mockResolvedValue(null);

@@ -38,7 +38,7 @@ import {
   type BlogSource,
   type ContentPlan,
 } from "@/lib/types/contentPlan";
-import { briefOf, hostOf, isCodeHostUrl, joinFigures, mergeResearch, normalizeUrl, textKey } from "./brief";
+import { briefOf, hostOf, isCodeHostUrl, isDriveFileUrl, joinFigures, mergeResearch, normalizeUrl, textKey } from "./brief";
 import { researchMapBlock, researchSituationLine, researchSubjectLine, type ArticleMap, mapQuestion, reconcileMapRefs } from "./articleMap";
 import { canonicaliseEntities, indexNames } from "./names";
 import { OLD_SOURCE_YEARS, oldFigureYears } from "./freshness";
@@ -692,7 +692,8 @@ export function citedPassages(chunks: RetrievedChunk[]): CitedPassage[] {
   const out: CitedPassage[] = [];
   for (const c of chunks) {
     const url = normalizeUrl(c.sourceUri);
-    if (!isCiteSource(c.tags) || !url.startsWith("https://") || isCodeHostUrl(url)) continue;
+    // A file from Google Drive is never cited: its address never reaches the writer.
+    if (c.source === "google_drive" || !isCiteSource(c.tags) || !url.startsWith("https://") || isCodeHostUrl(url) || isDriveFileUrl(url)) continue;
     const used = perPage.get(url) ?? 0;
     if (used >= MAX_PASSAGES_PER_PAGE) continue;
     perPage.set(url, used + 1);
@@ -1086,7 +1087,7 @@ export async function researchBlogBrief(
   // reader to, so it leads the pages that "go deeper" on this subject.
   const ownShelf = (shelf?.chunks ?? []).map((c) => c.sourceUri).filter((u) => u && isOwn(u));
   const related = [...new Set([...ownShelf, ...packOwnUrls(pack).filter((u) => isOwn(u)), ...(rag?.chunks ?? []).map((c) => c.sourceUri)])].filter(
-    (u) => u && !isCodeHostUrl(u),
+    (u) => u && !isCodeHostUrl(u) && !isDriveFileUrl(u),
   );
   const links = chooseLinkTargets(
     [...site.pages, ...(site.cited ?? []), ...live].filter((p) => isOwn(p.url)),

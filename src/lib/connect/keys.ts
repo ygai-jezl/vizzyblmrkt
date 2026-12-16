@@ -10,6 +10,7 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import {
   ConnectionCatalogSchema,
   ConsentPolicySchema,
+  type BuiltWith,
   type ConnectionCatalog,
   type ProductConnection,
   type ProductConnectionKind,
@@ -102,6 +103,8 @@ export interface CreateConnectionInput {
   environment?: "staging" | "production" | null;
   catalog?: Partial<ConnectionCatalog>;
   sandboxUsers?: SandboxUser[];
+  /** The app builder it is built with, when known (BASE44_CONNECT_ENABLED). */
+  builtWith?: BuiltWith | null;
   createdBy?: string | null;
 }
 
@@ -138,6 +141,7 @@ export async function createConnection(
     defaults: { timezone: "Europe/London", locale: "en" },
     health: {},
     sandbox: input.kind === "sandbox" ? { users: input.sandboxUsers ?? [], webhookInbox: [] } : null,
+    ...(input.builtWith ? { builtWith: input.builtWith } : {}),
     createdBy: input.createdBy ?? null,
     createdAt: now,
     updatedAt: now,

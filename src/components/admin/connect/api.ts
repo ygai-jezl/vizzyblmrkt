@@ -1,6 +1,7 @@
 import { WEB_SEARCH_LIMIT_MESSAGE } from "@/lib/plans/resources";
 import { tooManyText } from "@/lib/competitors/watchWords";
 import type {
+  BuiltWith,
   ConnectionCatalog,
   ConsentPolicy,
   SandboxUser,
@@ -27,6 +28,8 @@ export interface PublicConnection {
   /** Where invited waitlist members sign up (nav v2 phase 4). */
   signupUrl?: string | null;
   catalog: ConnectionCatalog;
+  /** Built with Base44 (BASE44_CONNECT_ENABLED); absent when not known. */
+  builtWith?: BuiltWith | null;
   /** The catalog's version: a save names the one it was edited from. */
   catalogRev: number;
   consentPolicy: ConsentPolicy;

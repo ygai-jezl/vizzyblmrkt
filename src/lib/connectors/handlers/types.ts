@@ -19,7 +19,12 @@ export interface HookInput {
   account: string;
   /** The opened secret, used only for the call. */
   token: string;
+  /** Which people a personal stream names are the brand's own, so calls spent on a person go only to them (the service gives it). */
+  people?: PeopleIn;
 }
+
+/** Of the values a personal stream names (emails), those that are one of the brand's people. */
+export type PeopleIn = (values: readonly string[]) => Promise<ReadonlySet<string>>;
 
 export type HookFailure = { ok: false; code: ConnectorErrorCode; retryAfterSec: number | null };
 
@@ -48,6 +53,8 @@ export interface LiveQuery {
    * of its own (query string variants of one host are added together with a `merged` count).
    */
   page?: string;
+  /** One of the provider's own ids (a link's, a view's), where the stream's tool is about one thing. */
+  id?: string;
   /**
    * Read only the provider's final numbers (Search Console's dataState final), ending where they
    * usually are final. For collecting days that won't change (Connectors 2); never from a request.

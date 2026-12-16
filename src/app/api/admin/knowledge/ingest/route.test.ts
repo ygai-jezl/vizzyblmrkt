@@ -114,3 +114,13 @@ describe("POST /api/admin/knowledge/ingest: a GitLab token outlasts the worker",
     expect(job.triggerIngestionJob).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("POST /api/admin/knowledge/ingest: a file from Google Drive", () => {
+  it("refuses one, so the worker never gets a source it can't read", async () => {
+    const res = await post({ source: "google_drive", sourceUri: "https://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQrStUv" });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "invalid_input" });
+    expect(queue.enqueueIngestionTicket).not.toHaveBeenCalled();
+    expect(job.triggerIngestionJob).not.toHaveBeenCalled();
+  });
+});

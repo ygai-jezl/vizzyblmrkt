@@ -2,6 +2,9 @@ import { notFound } from "next/navigation";
 import { requireAdminContext } from "@/lib/auth/session";
 import { forTenant } from "@/lib/tenant";
 import { CuratePanel } from "@/components/admin/workspace/CuratePanel";
+import { connectedFilesConnectionIds, ownFilesConnections } from "@/lib/connectors/files";
+import { isKnowledgeDriveEnabled } from "@/lib/knowledge/flags";
+import type { KnowledgeDriveView } from "@/lib/knowledge/driveSource";
 
 export const dynamic = "force-dynamic";
 
@@ -25,5 +28,17 @@ export default async function GroundingPage({
   });
   sources.sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
 
-  return <CuratePanel workspaceId={workspaceId} initialSources={sources} />;
+  // Google Drive files in Knowledge: the admin's own Drive connections to pick with, and which of
+  // the brand's are still connected, so a file from a disconnected account says so.
+  let drive: KnowledgeDriveView | undefined;
+  if (isKnowledgeDriveEnabled()) {
+    const admin = ctx.role === "admin";
+    const [mine, live] = await Promise.all([
+      admin ? ownFilesConnections(ctx, ctx.userId ?? "").catch(() => []) : Promise.resolve([]),
+      connectedFilesConnectionIds(ctx).catch(() => []),
+    ]);
+    drive = { mine, live, admin };
+  }
+
+  return <CuratePanel workspaceId={workspaceId} initialSources={sources} drive={drive} />;
 }

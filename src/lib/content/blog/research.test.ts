@@ -580,6 +580,13 @@ describe("blog research — the brand's cite sources", () => {
     expect(passages.map((p) => `${p.n}:${p.text}`)).toEqual(["1:p0", "2:p1", "3:p2", "4:ours", "5:std"]);
   });
 
+  it("never offers a file from Google Drive as a cite passage, even tagged cite", () => {
+    const drive = "https://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQrStUv";
+    expect(citedPassages([chunkOf({ sourceUri: "", source: "google_drive", title: "Pricing notes", content: "Pro costs 9 dollars." })])).toEqual([]);
+    // Its address on a chunk, however it got there, is never one either.
+    expect(citedPassages([chunkOf({ sourceUri: drive, source: "google_drive", content: "a" }), chunkOf({ sourceUri: drive, content: "b" })])).toEqual([]);
+  });
+
   it("makes one list of both: the best of each in turn, the unconfirmed last, no page more than twice", () => {
     const row = (url: string, fact: string, over: Partial<BlogSource> = {}): BlogSource => ({ url, title: "", publisher: "", year: null, fact, status: "verified", ...over });
     const shelf = [row("https://a.example/1", "A 11%", { origin: "cited" }), row("https://a.example/2", "B 22%", { origin: "cited" }), row("https://a.example/3", "C 33%", { origin: "cited" })];
@@ -756,6 +763,19 @@ describe("blog research — the brand's cite sources", () => {
     const off = sourcesToList([site, repo, ...studies, unread], false);
     expect(off.cited).toEqual([]);
     expect(off.own.map((x) => x.id)).toEqual(studies.slice(4).reverse().map((x) => x.id));
+  });
+
+  it("never lists a file from Google Drive, which has no pages, nor lets one take a site's place", () => {
+    const t = (id: string, finishedAt: string, over: Record<string, unknown> = {}) => ({
+      id, source: "website" as const, tags: [] as string[], status: "done" as const, chunksWritten: 5, finishedAt, createdAt: finishedAt, ...over,
+    });
+    const site = t("site", "2025-01-01");
+    const files = Array.from({ length: 9 }, (_, i) => t(`file${i}`, `2026-11-${String(i + 1).padStart(2, "0")}`, { source: "google_drive" }));
+    for (const citeOn of [true, false]) {
+      const split = sourcesToList([site, ...files], citeOn);
+      expect(split.own.map((x) => x.id)).toEqual(["site"]);
+      expect(split.cited).toEqual([]);
+    }
   });
 });
 

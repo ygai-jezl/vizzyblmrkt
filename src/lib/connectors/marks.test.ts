@@ -56,11 +56,14 @@ const named = [...connectorFiles, ...googleFiles];
 
 describe("the connector marks", () => {
   it.each(manifests.map((m) => [m.id, m]))("%s has its icon files on disk, in its own folder", (id, m) => {
-    expect(m.icon, id).toBeTruthy();
     for (const file of iconFiles(m.icon!)) {
       expect(file.startsWith(`/marks/connectors/${id}/`), file).toBe(true);
       expect(statSync(join(PUBLIC, file)).isFile(), file).toBe(true);
     }
+  });
+
+  it("gives every connector its owner's own mark, so two letters are only ever a fallback", () => {
+    for (const m of manifests) expect(m.icon, `${m.id} needs its owner's own mark (add-a-connector skill, step 8)`).toBeDefined();
   });
 
   it.each(named.map((f) => [f]))("%s is what it says, safe to serve and at most 64 KB", (file) => {
@@ -124,7 +127,7 @@ describe("the connector marks", () => {
       expect(row, file).toBeTruthy();
       const cells = row!.split("|").map((c) => c.trim());
       const [, , , owner, source, sha] = cells;
-      expect(owner, file).toMatch(/^(?:Google LLC|Cloudflare, Inc\.|Vizzybl|Stripe, Inc\.)$/);
+      expect(owner, file).toMatch(/^(?:Google LLC|Cloudflare, Inc\.|Vizzybl|Stripe, Inc\.|Papermark)$/);
       // Downloaded from its owner's own server: a connector shows its owner's real mark, never one drawn here.
       expect(source, file).toMatch(/^https:\/\/[a-z0-9.-]+\//);
       expect(sha, file).toBe(`\`${createHash("sha256").update(bytesOf(file)).digest("hex")}\``);

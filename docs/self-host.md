@@ -282,6 +282,13 @@ so turn it on by hand once you have read this.
   Analytics Read and Account Analytics Read), presses Check and picks the site's zone from the
   list. Account Analytics Read is asked for so later features don't need a new token; nothing reads
   with it today. A token without Zone Read can still connect with the site's Zone ID typed in.
+- Papermark (`CONNECTOR_PAPERMARK_ENABLED`, with `CONNECTOR_MCP_ENABLED`) reads a team's share links
+  from Papermark's own MCP server. An admin pastes an API token made with the Read Only preset; the
+  API comes with Papermark's Business and Data Rooms plans. Nothing is kept: each read is live.
+- `CONNECTOR_PERSONAL_DATA_ENABLED` lets a connector read rows that name people, such as who opened
+  a Papermark link. Turn it on only once your privacy notice and data processing terms name that
+  data. A person is shown only when they are already one of the brand's people; anyone else is
+  counted and never shown. Off, those connectors still connect and read everything else.
 - To change the vault key: add a new version of `connectors-vault-key`, set the old value as
   `CONNECTORS_VAULT_KEY_PREVIOUS` (a secret too), roll out, then run
   `npx tsx scripts/reseal-connector-secrets.ts` as a dry run and again with `--apply`. Remove
@@ -417,6 +424,17 @@ the switch off.
   either, a deck saves without its chart pictures and the page says so.
 - Each brand can save 3 copies a minute and 30 an hour. Google allows 60 writes a minute for each
   person, and a save usually takes 2 to 6 of them.
+
+**Google Drive files in Knowledge.** `KNOWLEDGE_GOOGLE_DRIVE_ENABLED` lets an admin add Google Docs,
+Slides decks and Sheets picked from Drive to a programme's Knowledge, and any admin refresh one. It
+needs `CONNECTOR_GOOGLE_DRIVE_ENABLED` and its setup above, and asks for no new permission:
+`drive.file` already covers the files someone picks. The app reads each file itself through the
+Drive API and embeds its text with Vertex AI in your project (the core steps' `apis` and `backend`),
+so it needs no knowledge worker: `addon:knowledge` stays for websites and repos. The text it embeds
+is counted in usage as search vectors, under the `knowledge` purpose. Drafts and Vizzy write from
+knowledge only while `KNOWLEDGE_RAG_ENABLED` is on, for files as for websites. `npm run selfhost`
+keeps the switch off; set it to `"true"` in `apphosting.live.yaml` and roll out. Turning it off again keeps the text
+already read, as Disconnect does, until someone deletes the source.
 
 **Vizzy reading connected data.** `CONNECTORS_CHAT_ENABLED` lets Vizzy list a brand's connections and
 read them live (addon `vizzy`, and a Vizzy redeploy with its connector tools). Vizzy reads only the

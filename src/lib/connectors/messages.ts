@@ -25,6 +25,8 @@ export const CONNECTOR_ERRORS = {
   body_too_large: "The answer was too big to read. Ask for fewer days.",
   bad_response: "The provider's answer wasn't what YouGrow expected, so nothing was read.",
   query_refused: "The provider refused the question, often because the days are further back than your plan with them keeps.",
+  item_not_found: "The provider has nothing under the item asked for, so nothing was read. It may have been deleted, or be a kind the provider gives no numbers for.",
+  plan_refused: "Your plan with the provider has no API, so nothing was read. Check which of its plans includes it, then connect again.",
   tool_missing: "The provider's server no longer offers something this connector reads, so nothing was read. Ask whoever runs your copy of YouGrow to update it.",
   host_not_allowed: "YouGrow stopped a call to an address this connector doesn't list.",
   busy: "This connection was asked a lot in the last few minutes. Try again shortly.",
@@ -57,6 +59,9 @@ export const CONNECTOR_ERRORS = {
 } as const;
 
 export type ConnectorErrorCode = keyof typeof CONNECTOR_ERRORS;
+
+/** The refusal when the brand's people couldn't be looked up for a read about people: nothing about anyone is shown. */
+export const PEOPLE_UNAVAILABLE = "YouGrow couldn't check who is in this brand just now, so nothing was shown. Try again in a minute.";
 
 /**
  * What a brand's own Disconnect says when revoking is on but YouGrow didn't revoke, because the
@@ -96,6 +101,14 @@ export function keyCheckRefusedMessage(name: string): string {
  */
 export function otherAccountKeyMessage(name: string): string {
   return `${name} says this key belongs to another account, so nothing was changed. Paste the key for the account this connection reads, or connect the new one as a connection of its own.`;
+}
+
+/**
+ * A key whose plan with the provider has no API (an MCP tool refusing for the plan, toolErrors):
+ * which tool, and which of its plans include it, in the manifest's words (planNeeded).
+ */
+export function planRefusedMessage(name: string, planNeeded?: string | null): string {
+  return `This ${name} plan has no API. ${planNeeded ?? `Check which ${name} plan includes it, then connect again.`}`;
 }
 
 /**
@@ -150,8 +163,9 @@ export const FILES_ERRORS = {
 
 const isFilesErrorCode = (code: string): code is keyof typeof FILES_ERRORS => Object.prototype.hasOwnProperty.call(FILES_ERRORS, code);
 
-export function connectorMessage(code: string | null | undefined, about?: { name: string; chat: boolean; since?: string | null; files?: boolean }): string {
+export function connectorMessage(code: string | null | undefined, about?: { name: string; chat: boolean; since?: string | null; files?: boolean; plan?: string | null }): string {
   if (code === "token_refused" && about) return tokenRefusedMessage(about.name, "connected", about.chat);
+  if (code === "plan_refused" && about) return planRefusedMessage(about.name, about.plan);
   if (about?.files && code && isFilesErrorCode(code)) return FILES_ERRORS[code];
   if (code === "share_access_lost" && about?.since) return accessLostMessage(about.since);
   return isConnectorErrorCode(code) ? CONNECTOR_ERRORS[code] : "Something went wrong with this connection. Check it again, or connect it again.";

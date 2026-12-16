@@ -1,5 +1,5 @@
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
-import { isSitesEditorDoorEnabled, isSitesLooksEnabled, isSitesPagesEnabled, isSitesPanelEnabled } from "@/lib/sites/flags";
+import { isSitesEditorDoorEnabled, isSitesEditorEnabled, isSitesLooksEnabled, isSitesPagesEnabled, isSitesPanelEnabled } from "@/lib/sites/flags";
 import { isOneViewEnabled, isPeopleNameEnabled } from "@/lib/audience/flags";
 import { isFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { isSearchUiEnabled } from "@/lib/search/flags";
@@ -22,6 +22,7 @@ import { isRaiseApplicationsEnabled } from "@/lib/raise/applications/flags";
 import { isRoomChatEnabled } from "@/lib/raise/room/chat/flags";
 import { isPasteEnabled } from "@/lib/crm/paste/flags";
 import { isListsEnabled } from "@/lib/lists/flags";
+import { isBase44ConnectEnabled } from "@/lib/connect/flags";
 
 /**
  * The /help pages, in reading order: one list for the help navigation, the
@@ -44,7 +45,7 @@ export interface HelpPage {
    * A page about a switched-off feature: listed and served only while its switch is on.
    * The switches are read on the server, so client lists (⌘K) leave these pages out.
    */
-  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "editor_door" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists";
+  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "sites_editor" | "editor_door" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists" | "base44";
 }
 
 /**
@@ -81,6 +82,8 @@ export interface HelpBodyProps {
   roomVizzy?: boolean;
   /** An admin picks a data room item's file from Google Drive, and the room checks it (isRoomDriveEnabled()). */
   roomDrive?: boolean;
+  /** An admin adds Google Docs, Slides and Sheets from Drive to a programme's Knowledge (isKnowledgeDriveEnabled()). */
+  knowledgeDrive?: boolean;
   /** Vizzy answers an application's questions from the chat (isVizzyRaiseApplicationsEnabled()). */
   applicationsVizzy?: boolean;
   /** A person's page has a timeline (isTimelineEnabled()). */
@@ -286,6 +289,13 @@ export const HELP_PAGES: HelpPage[] = [
     "sites",
   ),
   page(
+    "make-a-page",
+    "Make a page for your launch",
+    "launch",
+    "Make a page for a launch from its own words, check it, preview it with your team and publish it, then put an older version back.",
+    "sites_editor",
+  ),
+  page(
     "page-visits",
     "See how your page is doing",
     "launch",
@@ -417,6 +427,13 @@ export const HELP_PAGES: HelpPage[] = [
     "lists",
   ),
   page("connect-your-product", "Connect your product", "product", "Connect your app, learn its onboarding steps from its code, and hand the rest to your developer."),
+  page(
+    "grow-your-base44-app",
+    "Grow your Base44 app",
+    "product",
+    "Built your app with Base44? Connect it, hand Base44's AI one prompt to send your sign ups, and put your waitlist in the app.",
+    "base44",
+  ),
   page("invite-your-waitlist", "Invite your waitlist", "product", "Bring the people on your waitlist into your product, in waves."),
   page("onboarding-journeys", "Onboarding journeys", "retain", "Build an onboarding journey, test it on real people, then switch it to live."),
   page("review-and-approvals", "Review and approvals", "retain", "Check what Vizzy drafted and approve AI lines before they send."),
@@ -439,6 +456,8 @@ export function isHelpPageShown(p: Pick<HelpPage, "onlyWhen">): boolean {
   // The Page card, Your pages and their checks (SITES_PAGES_ENABLED).
   if (p.onlyWhen === "sites_pages") return isSitesPagesEnabled();
   if (p.onlyWhen === "sites_looks") return isSitesLooksEnabled();
+  // Make a page for an idea, its checks, preview, Publish and Versions (SITES_EDITOR_ENABLED, which needs blocks and publish).
+  if (p.onlyWhen === "sites_editor") return isSitesEditorEnabled();
   // Build in Antigravity on an idea's Page & widget tab (SITES_EDITOR_DOOR_ENABLED, which needs the Sites tools and Work keys).
   if (p.onlyWhen === "editor_door") return isSitesEditorDoorEnabled();
   if (p.onlyWhen === "audience_one_view") return isOneViewEnabled();
@@ -469,6 +488,7 @@ export function isHelpPageShown(p: Pick<HelpPage, "onlyWhen">): boolean {
   if (p.onlyWhen === "room_chat") return isRoomChatEnabled();
   if (p.onlyWhen === "paste") return isPasteEnabled();
   if (p.onlyWhen === "lists") return isListsEnabled();
+  if (p.onlyWhen === "base44") return isBase44ConnectEnabled();
   return true;
 }
 
@@ -481,6 +501,10 @@ const AS_IDEAS: Readonly<Record<string, Partial<Pick<HelpPage, "label" | "summar
   "newsletter-from-your-site": {
     summary:
       "Keep your own sign-up box: your server adds each email to a waitlist just for the newsletter with a site key, and YouGrow confirms it and sends the newsletter.",
+  },
+  "make-a-page": {
+    label: "Make a page for your idea",
+    summary: "Make a page for an idea from its own words, check it, preview it with your team and publish it, then put an older version back.",
   },
 };
 

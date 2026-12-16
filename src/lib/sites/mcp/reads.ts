@@ -8,21 +8,23 @@ import { meaningsOf, numberKeys } from "@/lib/metrics/meanings";
 import { platformOrigin } from "@/lib/platform/origin";
 import { loadThemeInput } from "@/lib/raise/docs/theme";
 import { readBrandMap, type BrandMapRead } from "@/lib/brandMap/store";
-import { searchBrand } from "@/lib/search/query";
+import { searchBrand, type SearchHit } from "@/lib/search/query";
 import type { SearchKind } from "@/lib/search/types";
-import { forTenant } from "@/lib/tenant";
+import { forTenant, getPageTakedown } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { Campaign } from "@/lib/types/campaign";
 import type { LaunchPage } from "@/lib/types/launchPage";
 import { isClosed } from "@/lib/waitlist/closed";
 import { isSearchEnabled } from "@/lib/search/flags";
-import { isSitesLooksEnabled, isSitesPagesEnabled } from "../flags";
+import { isSitesBlocksEnabled, isSitesLooksEnabled, isSitesPagesEnabled, isSitesPublishEnabled } from "../flags";
+import { pageAddress } from "../pages/paths";
 import { pageOrigins } from "../origins";
 import { pageStatus } from "../launchPages";
 import { currentPageKey } from "../pageKeys";
 import { pageResults } from "../pageResults";
 import { sitesDone, sitesRefuse, sitesTool, type SitesAnswer, type SitesCall, type SitesTool } from "./tools";
 import { SITES_READ_WORDS as W } from "./words";
+import { brandPageAddresses } from "../tagVerify";
 
 /**
  * The Sites read tools (slice 4): the brand, its look, its ideas, an idea's waitlist and its
@@ -33,9 +35,9 @@ import { SITES_READ_WORDS as W } from "./words";
 
 /**
  * The search kinds an editor may read: what the brand wrote, and the pages and files its programmes
- * read (knowledge), never people, private papers, competitors' articles or research from outside
- * (Google results, imported files, Search Console terms), so a page never takes another business's
- * words or figures as the brand's own.
+ * read (knowledge, but never a file read from Google Drive: siteMayShow), never people, private
+ * papers, competitors' articles or research from outside (Google results, imported files, Search
+ * Console terms), so a page never takes another business's words or figures as the brand's own.
  */
 export const SITE_SEARCH_KINDS = [
   "article",
@@ -50,10 +52,29 @@ export const SITE_SEARCH_KINDS = [
   "note",
   "knowledge",
   "image",
+  // The idea pages' live words (SITES_BLOCKS_ENABLED): what visitors already read on the brand's pages.
+  "page",
 ] as const satisfies readonly SearchKind[];
 
 /** Kinds that hold what the brand's programmes read rather than what the brand wrote: marked so in each hit. */
 const READ_KINDS: ReadonlySet<string> = new Set(["knowledge"]);
+
+/**
+ * Hits asked of search: as many as it ranks anyway (it reranks its first 20 whatever the limit), so
+ * leaving some out still fills the answer, in the same order.
+ */
+const SITE_SEARCH_POOL = 20;
+
+/**
+ * Whether an outside editor may see a hit. Knowledge read from Google Drive stays in the app: Vizzy
+ * and drafts use its text, a site never does. Told by the source's own ticket (a knowledge hit's ref),
+ * so a hit whose source is gone is left out too.
+ */
+async function siteMayShow(call: SitesCall, hit: SearchHit): Promise<boolean> {
+  if (hit.kind !== "knowledge") return true;
+  const source = await forTenant(call.ctx, dbOf(call)).ingestionTickets.getById(hit.ref);
+  return Boolean(source) && source!.source !== "google_drive";
+}
 
 const IdeaId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/, "an idea's id, from list_ideas");
 
@@ -81,8 +102,11 @@ async function pagesOf(call: SitesCall, campaignId: string): Promise<LaunchPage[
 
 const pageLine = (p: LaunchPage) => ({ url: p.url, connected: p.connected, status: pageStatus(p), checkedOn: day(p.lastCheck?.at), lastVisitOn: day(p.lastVisitAt) });
 
-/** An idea as an editor reads it: its words and plan, never its sender addresses or who set what. */
-function ideaLine(c: Campaign) {
+/**
+ * An idea as an editor reads it: its words and plan, never its sender addresses or who set what.
+ * `hasPage` (SITES_BLOCKS_ENABLED): whether a page made from blocks is live at its address.
+ */
+function ideaLine(c: Campaign, hasPage?: boolean) {
   return {
     id: c.id,
     name: c.waitlistName,
@@ -91,6 +115,31 @@ function ideaLine(c: Campaign) {
     status: c.idea?.status ? IDEA_STATUS_LABEL[c.idea.status] : null,
     closed: isClosed(c),
     startedOn: day(c.createdAt),
+    ...(hasPage === undefined ? {} : { hasPage }),
+  };
+}
+
+/**
+ * The idea's page made from blocks at its own address (SITES_BLOCKS_ENABLED; off: undefined, so the
+ * answer is as before): its live version, look and address, whether the draft has changes since,
+ * and what visitors see there now. Null before Make a page. Never the draft's words: get the live
+ * words from search_brand (kind page).
+ */
+async function hostedPageOf(call: SitesCall, c: Campaign) {
+  if (!isSitesBlocksEnabled()) return undefined;
+  const page = await forTenant(call.ctx, dbOf(call)).sitePages.getById(c.id).catch(() => null);
+  if (!page) return null;
+  const takenDown = isSitesPublishEnabled() && Boolean(await getPageTakedown(call.ctx.tenantId, c.id, call.deps.controlDb).catch(() => null));
+  // The address shows the live page for every status but Exploring, which keeps the sign up page.
+  const visitorsSee = takenDown ? "not_available" : page.liveVersion && c.idea?.status !== "exploring" ? "this_page" : "signup_page";
+  return {
+    liveVersion: page.liveVersion,
+    liveSince: day(page.liveSince),
+    look: page.draft.look,
+    address: pageAddress(platformOrigin() || call.origin, call.ctx.tenantId, c.id),
+    draftChanged: page.draftChanged,
+    visitorsSee,
+    takenDown,
   };
 }
 
@@ -162,35 +211,42 @@ const getLook = sitesTool({
 const listIdeas = sitesTool({
   name: "list_ideas",
   title: "List the brand's ideas",
-  description: "The brand's ideas and sign up lists, newest first, with their status and whether they still take sign ups. Closed ones only when asked.",
+  description:
+    "The brand's ideas and sign up lists, newest first, with their status, whether they still take sign ups, and whether a page made from blocks is live at the idea's address (hasPage). Closed ones only when asked.",
   kind: "read",
   input: z.object({ include_closed: z.boolean().optional().describe("Include ideas that take no new sign ups.") }).strict(),
   run: async (call, args) => {
     const rows = await forTenant(call.ctx, dbOf(call)).campaigns.find({ orderBy: [["createdAt", "desc"]], limit: 100 });
     const shown = rows.filter((c) => !c.linkOnly && (args.include_closed || !isClosed(c))).slice(0, 50);
-    return sitesDone({ ideas: shown.map(ideaLine), count: shown.length });
+    // Which have a live page from blocks, in one read (SITES_BLOCKS_ENABLED).
+    const live = isSitesBlocksEnabled()
+      ? new Set((await forTenant(call.ctx, dbOf(call)).sitePages.find({ limit: 200 }).catch(() => [])).filter((p) => p.liveVersion).map((p) => p.campaignId))
+      : null;
+    return sitesDone({ ideas: shown.map((c) => ideaLine(c, live ? live.has(c.id) : undefined)), count: shown.length });
   },
 });
 
 const getIdea = sitesTool({
   name: "get_idea",
   title: "Read an idea",
-  description: "One idea in full: what the team expects and for whom, its goal, audience and tone, its languages, and the pages connected to it with their last check.",
+  description:
+    "One idea in full: what the team expects and for whom, its goal, audience and tone, its languages, the pages connected to it with their last check, and its page made from blocks (hostedPage): the live version, its look and address, whether the draft has changes, and what visitors see there now.",
   kind: "read",
   input: z.object({ idea: IdeaId.describe("The idea's id, from list_ideas.") }).strict(),
   run: async (call, args) => {
     const c = await ideaOf(call, args.idea);
     if (!c) return missing();
-    const pages = await pagesOf(call, c.id);
+    const [pages, hostedPage] = await Promise.all([pagesOf(call, c.id), hostedPageOf(call, c)]);
     const s = c.strategy;
     return sitesDone({
-      ...ideaLine(c),
+      ...ideaLine(c, hostedPage === undefined ? undefined : Boolean(hostedPage?.liveVersion)),
       hypothesis: c.idea?.hypothesis ?? null,
       outcome: c.idea?.outcome ?? null,
       plan: s
         ? { goal: s.campaignGoal, target: s.targetCount, audience: s.targetAudience, tone: s.brandTone, toneNotes: cap(s.customToneInstructions, 1000), language: s.defaultLocale ?? null, languages: s.supportedLocales ?? [] }
         : null,
       pages: pages.map(pageLine),
+      ...(hostedPage === undefined ? {} : { hostedPage }),
     });
   },
 });
@@ -207,7 +263,7 @@ const getWaitlist = sitesTool({
     const c = await ideaOf(call, args.idea);
     if (!c) return missing();
     const key = await currentPageKey(call.ctx, c.id, { db: dbOf(call) }).catch(() => null);
-    const origins = pageOrigins(call.brand.allowedOrigins ?? [], [platformOrigin(), call.origin]);
+    const origins = pageOrigins(brandPageAddresses(call.brand), [platformOrigin(), call.origin]);
     return sitesDone({
       idea: c.id,
       name: c.waitlistName,
@@ -263,11 +319,16 @@ const searchBrandTool = sitesTool({
     const out = await searchBrand(
       call.ctx,
       args.query,
-      { kinds: [...SITE_SEARCH_KINDS], limit: args.limit ?? 5 },
+      { kinds: [...SITE_SEARCH_KINDS], limit: SITE_SEARCH_POOL },
       { db: dbOf(call), controlDb: call.deps.controlDb, regionDb: call.deps.regionDb },
     );
     if (!out.ok) return sitesDone({ hits: [], off: out.error === "search_disabled" ? W.searchOff : W.searchNotGranted });
-    const hits = out.result.hits.filter((h) => (SITE_SEARCH_KINDS as readonly string[]).includes(h.kind));
+    // Only the kinds asked for, and never a file read from Google Drive: up to the limit, in rank order.
+    // Each knowledge hit's source is read at once, not one after another. A source that can't be read
+    // is left out, as a missing one is, and the other hits still come back.
+    const asked = out.result.hits.filter((h) => (SITE_SEARCH_KINDS as readonly string[]).includes(h.kind));
+    const shown = await Promise.all(asked.map((h) => siteMayShow(call, h).catch(() => false)));
+    const hits: SearchHit[] = asked.filter((_, i) => shown[i]).slice(0, args.limit ?? 5);
     return sitesDone({
       hits: hits.map((h) => ({ kind: h.kind, by: READ_KINDS.has(h.kind) ? "read" : "brand", title: h.title, snippet: h.snippet, url: h.url })),
       about: W.searchRead,

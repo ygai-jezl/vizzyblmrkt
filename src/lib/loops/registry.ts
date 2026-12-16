@@ -59,6 +59,7 @@ export const RULE_DECISIONS = {
   spintax_variant: { label: "Recurring post variant", file: "src/lib/distribute/spintax.ts" },
   auto_plug: { label: "Auto plug comment", file: "src/lib/distribute/autoPlug.ts" },
   next_action_order: { label: "Your next action order", file: "src/lib/onboarding/homeOrder.ts" },
+  built_with: { label: "App builder recognised", file: "src/lib/connect/builtWith.ts" },
   sidebar_fit: { label: "Sidebar sections that wait", file: "src/lib/onboarding/sidebarFit.ts" },
   work_check_due: { label: "Work check due", file: "src/lib/work/service.ts" },
   work_ready: { label: "Ready to start", file: "src/lib/work/service.ts" },
@@ -79,6 +80,8 @@ export const RULE_DECISIONS = {
   retro_measure: { label: "Weekly retro measure", file: "src/lib/loops/retro/measure.ts" },
   consent_check: { label: "Who may be emailed", file: "src/lib/ontology/consent.ts" },
   confirm_by_region: { label: "Confirming on for new ideas", file: "src/lib/consent/confirmByRegion.ts" },
+  page_first_draft: { label: "An idea page's first draft", file: "src/lib/sites/blocks/firstDraft.ts" },
+  page_checks: { label: "What stops an idea page going live", file: "src/lib/sites/pages/checks.ts" },
 } as const satisfies Record<string, { label: string; file: string }>;
 
 export type RuleDecision = keyof typeof RULE_DECISIONS;
@@ -355,6 +358,7 @@ export const LOOPS = {
   spintax_variant: gap("A recurring post picks one of its written variants at random each time, and how each variant did is never used to favour the better one.", POSTS_BY),
   auto_plug: none("The promo comment fires only at the threshold a person set and it posts in public, so it should do exactly what they set."),
   next_action_order: gap("When Your next action has no card from Vizzy, Home lists the steps of the stage that fits the four answers by a fixed rule, and the outcomes the card now records never change that order.", "2027-02-26"),
+  built_with: none("Whether an app is built on Base44 is a fact a person chooses on Connect a product, or that its address or Base44 itself says."),
   sidebar_fit: none("A section waits under Coming up only until the brand puts something in it or opens it early, and from then on it always shows, so the person's own choice is what is kept."),
   work_check_due: none(
     "A person sets the date, the task to wait for or the measure; the rule only shows the check once it is due, and with the delivery line on a measure looks from the later of Done and On for users.",
@@ -394,6 +398,12 @@ export const LOOPS = {
   ),
   consent_check: none("Whether someone may be emailed follows what they agreed to and what the law asks, so it must never bend to what got opens or clicks."),
   confirm_by_region: none("Whether a new idea asks people to confirm follows the law and where the brand's data is kept, not results, so it must never bend to sign-ups or opens."),
+  page_first_draft: none(
+    "The first draft copies what the idea already says into the same places for every brand, with no model call, and nothing goes live until an admin reads the checks and publishes it, so there is no taste in it to learn.",
+  ),
+  page_checks: none(
+    "What stops a page going live follows fixed rules about the privacy link, the consent words, readable text, one heading and safe links, which keep visitors safe and the page lawful, so it must never bend to sign-ups.",
+  ),
 
   // ----- Model calls with no meter (UNMETERED_CALLS above) -----
   edit_memory: none("This is Memory Bank's own learner, which picks what to remember from each member's edits, and it is judged by the Edit mode changes and the LinkedIn and X drafts those memories shape."),

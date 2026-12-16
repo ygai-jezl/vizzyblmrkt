@@ -14,11 +14,13 @@ import { docToMarkdown } from "@/lib/developers/markdown";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { STATE_LABELS } from "@/components/admin/connectors/words";
 import { SOURCE_COPY } from "@/components/admin/chat/SourceLine";
-import { COLLECT_HELP, HEALTH_HELP, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP } from "@/lib/connectors/helpText";
+import { BETA_HELP, COLLECT_HELP, HEALTH_HELP, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP } from "@/lib/connectors/helpText";
 import { SUGGESTION_BUSY } from "@/lib/connectors/signals/review";
 import { allConnectors } from "@/lib/connectors/catalog";
-import { CONNECTOR_ERRORS, keyCheckRefusedMessage, otherAccountKeyMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
+import { CONNECTOR_ERRORS, keyCheckRefusedMessage, otherAccountKeyMessage, planRefusedMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
 import { ROOM_DRIVE_WORDS } from "@/lib/raise/room/words";
+import { CHECK_WORDS, checkLine } from "@/lib/sites/words";
+import { place } from "@/lib/nav/places";
 import { helpLlmsTxt, helpPageMarkdown } from "./agentFiles";
 import { HELP_PAGES, helpGroups, helpPage, isHelpPageShown, nextHelpPage, shownHelpPages, type HelpBodyProps } from "./pages";
 import { helpMetadata } from "./metadata";
@@ -107,6 +109,12 @@ vi.hoisted(() => {
   // Website builder slice 4: keys that open Sites, and Build in Antigravity with its help page.
   process.env.SITES_MCP_ENABLED = "true";
   process.env.SITES_EDITOR_DOOR_ENABLED = "true";
+  // Website builder slice 5: block pages, Publish and the page view, with Make a page for your idea.
+  process.env.SITES_BLOCKS_ENABLED = "true";
+  process.env.SITES_PUBLISH_ENABLED = "true";
+  process.env.SITES_EDITOR_ENABLED = "true";
+  // Page addresses proven by a tag (Work task 34), on Put your waitlist on any page and Grow your Base44 app.
+  process.env.SITES_TAG_VERIFY_ENABLED = "true";
   process.env.AUDIENCE_PERSON_LINKS_ENABLED = "true";
   process.env.AUDIENCE_ONE_VIEW_ENABLED = "true";
   process.env.ONTOLOGY_PERSON_IDS_ENABLED = "true";
@@ -238,8 +246,15 @@ vi.hoisted(() => {
   process.env.RAISE_ROOM_VIZZY_ENABLED ??= "true";
   // Application drafts (RAISE_APPLICATIONS_ENABLED), with its help page and the messages it quotes.
   process.env.RAISE_APPLICATIONS_ENABLED ??= "true";
+  // Google Drive files in Knowledge (KNOWLEDGE_GOOGLE_DRIVE_ENABLED, with Google Drive and Slides): the
+  // knowledge page's Drive section, its link to Connected data's Drive section and the messages it quotes.
+  process.env.CONNECTOR_GOOGLE_DRIVE_ENABLED ??= "true";
+  process.env.KNOWLEDGE_GOOGLE_DRIVE_ENABLED ??= "true";
   // The weekly retro (learning loops step 6): its page, and its lines on Work, Review and approvals and What YouGrow learned.
   process.env.LOOPS_RETRO_ENABLED = "true";
+  // Grow your Base44 app (Work task 34): its page, and its links from Connect your product and Put your waitlist on any page.
+  process.env.API_V2_ENABLED = "true";
+  process.env.BASE44_CONNECT_ENABLED = "true";
   // Consent in one place (piece F): the Consent section and its lines on five pages, and the message it quotes.
   process.env.CONSENT_RECORD_ENABLED = "true";
   // What people agree to (piece F3): its sections on six pages, their links and the messages they quote.
@@ -350,8 +365,10 @@ function isAppMessage(message: string): boolean {
   if ([SLIDES_WORDS.saved(5), SLIDES_WORDS.chartsSome(1), SLIDES_WORDS.fontSwap("Gilroy", "Plus Jakarta Sans"), SLIDES_WORDS.maybeMade("Acme pre-seed, version 5")].includes(message)) return true;
   // The data room's lines from the last check Drive answered, built with a made-up day.
   if ((["lastTrashed", "lastGone", "lastNoAccess", "lastPublic", "lastLink"] as const).some((k) => ROOM_DRIVE_WORDS[k]("12 Dec") === message)) return true;
+  // An idea page's privacy checks, filled with where the privacy policy link lives, as the check runner fills them.
+  if ([CHECK_WORDS.privacyMissing, CHECK_WORDS.privacyDefault].some((t) => checkLine(t, { place: place("sending").label }) === message)) return true;
   return allConnectors().some((m) =>
-    [true, false].some((chat) => tokenRefusedMessage(m.name, "connected", chat) === message || tokenRefusedMessage(m.name, "connecting", chat) === message) || otherAccountKeyMessage(m.name) === message || keyCheckRefusedMessage(m.name) === message,
+    [true, false].some((chat) => tokenRefusedMessage(m.name, "connected", chat) === message || tokenRefusedMessage(m.name, "connecting", chat) === message) || otherAccountKeyMessage(m.name) === message || keyCheckRefusedMessage(m.name) === message || planRefusedMessage(m.name, m.planNeeded) === message,
   );
 }
 
@@ -1133,6 +1150,24 @@ describe("Connected data", () => {
     expect(text).toContain("myaccount.google.com/permissions");
   });
 
+  it("says what the Beta tag means, and that the Papermark connector is in beta under its summary, and no other is", () => {
+    const text = md(true);
+    expect(text).toContain("The Papermark connector is in beta. It was built from Papermark's own documentation and not yet tried with a real account. If something looks wrong, tell whoever runs your copy of YouGrow.");
+    expect(text.split("connector is in beta.").length).toBe(2);
+    // Under the Status table, after the connector sections it points up to.
+    expect(text.indexOf(BETA_HELP)).toBeGreaterThan(text.indexOf("The Papermark connector is in beta."));
+    expect(text.indexOf(BETA_HELP)).toBeGreaterThan(text.indexOf("Turned off here"));
+  });
+
+  it("says Vizzy reads only the connectors whose numbers it reads, so Papermark's stay out of its questions", () => {
+    const text = md(true);
+    expect(text).not.toContain("read live when you or Vizzy ask");
+    const line = text.split("\n").find((l) => l.includes("Vizzy reads those from"))!;
+    expect(line).toContain("Cloudflare");
+    expect(line.split("Vizzy reads those from")[1]).not.toContain("Papermark");
+    expect(md(false)).not.toContain("Vizzy reads those from");
+  });
+
   it("has a Vizzybl section from its manifest: the key's steps, what it never does, and its quoted messages (ADR-0019)", () => {
     const text = md(true);
     expect(text).toMatch(/^## Vizzybl$/m);
@@ -1181,7 +1216,9 @@ describe("Connected data", () => {
     const page = renderToStaticMarkup(HELP_BODIES["connected-data"]!({ connectorsChat: true }) as never);
     for (const c of allConnectors()) {
       const heading = page.match(new RegExp(`<h2 id="${c.id}"[^>]*>((?:(?!</h2>).)*)</h2>`))![1]!;
-      expect(heading, c.id).toContain(`<img src="${c.icon!.light}" alt=""`);
+      // Without a mark (a fallback only), the heading is the name alone.
+      if (c.icon) expect(heading, c.id).toContain(`<img src="${c.icon.light}" alt=""`);
+      else expect(heading, c.id).not.toContain("<img");
       expect(heading.replace(/<[^>]+>/g, ""), c.id).toBe(c.name);
     }
     const text = md(true);
@@ -2763,6 +2800,9 @@ describe("Paste a list (RAISE_PASTE_ENABLED)", () => {
     // The kit's rows have no email or phone, so only the firm columns are kept from them.
     expect(text).toContain("From The AI Fundraising Kit: Company Name and Website are kept. First Name and Last Name are kept only on a row where you added an email or a phone yourself");
     expect(text).toContain("A short link, or a page on a site many firms share");
+    // A pipeline kept in Metal comes in through its own export, never its investor profiles (Metal's terms).
+    expect(text).toContain("Keep your pipeline in an investor tool such as Metal? Export it as a spreadsheet");
+    expect(text).toContain("Metal keeps its own investor profiles out of it, and its terms keep them in Metal.");
   });
 
   it("lists every message the sheet shows, word for word", () => {

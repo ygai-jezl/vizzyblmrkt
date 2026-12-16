@@ -1,12 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  isSitesBlocksEnabled,
   isSitesComponentsEnabled,
   isSitesEditorDoorEnabled,
+  isSitesEditorEnabled,
   isSitesMcpEnabled,
   isSitesPageKeysEnabled,
   isSitesPagesEnabled,
   isSitesLooksEnabled,
   isSitesPanelEnabled,
+  isSitesPublishEnabled,
+  isSitesTagVerifyEnabled,
   isSitesTestSignupsEnabled,
   isSitesVisitsEnabled,
 } from "./flags";
@@ -47,6 +51,19 @@ describe("test sign-ups", () => {
     for (const v of NOT_ON) {
       vi.stubEnv("SITES_TEST_SIGNUPS_ENABLED", v);
       expect(isSitesTestSignupsEnabled(), JSON.stringify(v)).toBe(false);
+    }
+  });
+});
+
+describe("page addresses proven by a tag", () => {
+  it("need page keys on too, since those pages still name their launch with a page key", () => {
+    vi.stubEnv("SITES_TAG_VERIFY_ENABLED", "true");
+    expect(isSitesTagVerifyEnabled()).toBe(false);
+    vi.stubEnv("SITES_PAGE_KEYS_ENABLED", "true");
+    expect(isSitesTagVerifyEnabled()).toBe(true);
+    for (const v of NOT_ON) {
+      vi.stubEnv("SITES_TAG_VERIFY_ENABLED", v);
+      expect(isSitesTagVerifyEnabled(), JSON.stringify(v)).toBe(false);
     }
   });
 });
@@ -92,6 +109,51 @@ describe("the editor tools and the Build in Antigravity sheet", () => {
     for (const v of NOT_ON) {
       vi.stubEnv("SITES_EDITOR_DOOR_ENABLED", v);
       expect(isSitesEditorDoorEnabled(), JSON.stringify(v)).toBe(false);
+    }
+  });
+});
+
+describe("block pages, publishing and the editor", () => {
+  const groundOn = () => {
+    vi.stubEnv("SITES_PAGES_ENABLED", "true");
+    vi.stubEnv("SITES_LOOKS_ENABLED", "true");
+  };
+
+  it("block pages need the Page card and the looks on, and are on only at exactly \"true\"", () => {
+    vi.stubEnv("SITES_BLOCKS_ENABLED", "true");
+    expect(isSitesBlocksEnabled()).toBe(false);
+    vi.stubEnv("SITES_PAGES_ENABLED", "true");
+    expect(isSitesBlocksEnabled()).toBe(false);
+    vi.stubEnv("SITES_LOOKS_ENABLED", "true");
+    expect(isSitesBlocksEnabled()).toBe(true);
+    for (const v of NOT_ON) {
+      vi.stubEnv("SITES_BLOCKS_ENABLED", v);
+      expect(isSitesBlocksEnabled(), JSON.stringify(v)).toBe(false);
+    }
+  });
+
+  it("publishing needs block pages, and the editor needs publishing", () => {
+    groundOn();
+    vi.stubEnv("SITES_PUBLISH_ENABLED", "true");
+    vi.stubEnv("SITES_EDITOR_ENABLED", "true");
+    expect(isSitesPublishEnabled()).toBe(false);
+    expect(isSitesEditorEnabled()).toBe(false);
+    vi.stubEnv("SITES_BLOCKS_ENABLED", "true");
+    expect(isSitesPublishEnabled()).toBe(true);
+    expect(isSitesEditorEnabled()).toBe(true);
+    vi.stubEnv("SITES_PUBLISH_ENABLED", "");
+    expect(isSitesEditorEnabled()).toBe(false);
+    vi.stubEnv("SITES_PUBLISH_ENABLED", "true");
+    vi.stubEnv("SITES_LOOKS_ENABLED", "");
+    expect(isSitesPublishEnabled()).toBe(false);
+    expect(isSitesEditorEnabled()).toBe(false);
+    vi.stubEnv("SITES_LOOKS_ENABLED", "true");
+    for (const v of NOT_ON) {
+      vi.stubEnv("SITES_PUBLISH_ENABLED", v);
+      expect(isSitesPublishEnabled(), JSON.stringify(v)).toBe(false);
+      vi.stubEnv("SITES_PUBLISH_ENABLED", "true");
+      vi.stubEnv("SITES_EDITOR_ENABLED", v);
+      expect(isSitesEditorEnabled(), JSON.stringify(v)).toBe(false);
     }
   });
 });

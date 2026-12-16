@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { RateLimitConfig } from "@/lib/tenant";
+import { TenantCollection, type RateLimitConfig } from "@/lib/tenant";
 import { brandMapDocId } from "@/lib/types/brandMap";
 import { LUMEN_US, NINA } from "@/lib/work/testing/fixtures";
 import { storedKey } from "@/lib/work/testing/keys";
@@ -22,6 +22,8 @@ let w: World;
 let deps: SitesMcpDeps;
 let lumen: string;
 let fern: string;
+/** A knowledge source of Lumen's, as search's knowledge hits point at it by ref. */
+let knowledgeSource: (id: string, source: string, sourceUri: string) => void;
 
 const HOST = "app.lumen.test";
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
@@ -91,6 +93,8 @@ beforeEach(async () => {
     suggestions: [],
   });
   w.eu.seed("campaigns", "fern", idea(FERNHILL, "fern", { waitlistName: "Fern club", emailFromAddress: "club@fernhill.example" }));
+  knowledgeSource = (id, source, sourceUri) =>
+    w.us.seed("ingestion_tickets", id, { id, tenantId: LUMEN_US, ownerKind: "campaign", ownerId: "spring", source, sourceUri, status: "done", createdAt: T0 });
   deps = {
     ...w.deps,
     account: vi.fn(async () => ({ disabled: false, tenantId: null, role: null })),
@@ -162,6 +166,75 @@ describe("list_ideas and get_idea", () => {
     }
     expect((await tool(lumen, "get_idea", { idea: "../spring" })).refused).toContain("idea:");
   });
+
+  describe("the idea's page made from blocks (SITES_BLOCKS_ENABLED)", () => {
+    const blocks = () => {
+      for (const n of ["SITES_PAGES_ENABLED", "SITES_LOOKS_ENABLED", "SITES_BLOCKS_ENABLED", "SITES_PUBLISH_ENABLED"]) vi.stubEnv(n, "true");
+    };
+    const page = (tenantId: string, campaignId: string, over: Record<string, unknown> = {}) => ({
+      tenantId,
+      campaignId,
+      draft: { look: "paper", blocks: [] },
+      draftChecks: [],
+      draftChanged: true,
+      liveVersion: 3,
+      liveSince: "2026-12-10T09:00:00.000Z",
+      createdAt: T0,
+      createdBy: NINA,
+      updatedAt: T0,
+      updatedBy: NINA,
+      ...over,
+    });
+
+    it("says nothing new with the switch off", async () => {
+      w.us.seed("site_pages", "spring", page(LUMEN_US, "spring"));
+      expect((await tool(lumen, "list_ideas")).ideas[0]).not.toHaveProperty("hasPage");
+      expect(await tool(lumen, "get_idea", { idea: "spring" })).not.toHaveProperty("hostedPage");
+    });
+
+    it("lists which ideas have a live page, and reads the page's version, look, address and what visitors see, never who made it", async () => {
+      blocks();
+      w.us.seed("site_pages", "spring", page(LUMEN_US, "spring"));
+      expect((await tool(lumen, "list_ideas", { include_closed: true })).ideas.map((i: Body) => [i.id, i.hasPage])).toEqual(
+        expect.arrayContaining([
+          ["spring", true],
+          ["old", false],
+        ]),
+      );
+      const i = await tool(lumen, "get_idea", { idea: "spring" });
+      expect(i.hasPage).toBe(true);
+      expect(i.hostedPage).toEqual({
+        liveVersion: 3,
+        liveSince: "2026-12-10",
+        look: "paper",
+        address: `https://${HOST}/waitlist/spring?t=${LUMEN_US}`,
+        draftChanged: true,
+        visitorsSee: "this_page",
+        takenDown: false,
+      });
+      expect(JSON.stringify(i)).not.toContain(NINA);
+      expect(JSON.stringify(i)).not.toMatch(EMAIL);
+    });
+
+    it("says the sign up page shows while it is unpublished or the idea is exploring, and when it is taken down", async () => {
+      blocks();
+      w.us.seed("site_pages", "spring", page(LUMEN_US, "spring", { liveVersion: null, liveSince: null }));
+      expect((await tool(lumen, "get_idea", { idea: "spring" })).hostedPage).toMatchObject({ liveVersion: null, visitorsSee: "signup_page" });
+      w.us.seed("site_pages", "spring", page(LUMEN_US, "spring"));
+      w.us.seed("campaigns", "spring", idea(LUMEN_US, "spring", { waitlistName: "Offline notes", idea: { status: "exploring", statusBy: NINA } }));
+      expect((await tool(lumen, "get_idea", { idea: "spring" })).hostedPage).toMatchObject({ visitorsSee: "signup_page" });
+      w.control.seed("page_takedowns", `${LUMEN_US}~spring`, { tenantId: LUMEN_US, campaignId: "spring", reason: "scam", takenDownAt: T0, takenDownBy: "u_op" });
+      expect((await tool(lumen, "get_idea", { idea: "spring" })).hostedPage).toMatchObject({ visitorsSee: "not_available", takenDown: true });
+    });
+
+    it("is null before Make a page, and never another brand's page", async () => {
+      blocks();
+      w.eu.seed("site_pages", "fern", page(FERNHILL, "fern"));
+      expect((await tool(lumen, "get_idea", { idea: "spring" })).hostedPage).toBeNull();
+      expect((await tool(fern, "get_idea", { idea: "fern" })).hostedPage).toMatchObject({ liveVersion: 3 });
+      expect((await tool(lumen, "list_ideas")).ideas.every((i: Body) => i.hasPage === false)).toBe(true);
+    });
+  });
 });
 
 describe("get_waitlist", () => {
@@ -205,6 +278,7 @@ describe("search_brand", () => {
   it("asks only for what the brand wrote and read, with no viewer, marks what it read, and keeps no other kind it gets back", async () => {
     vi.stubEnv("SEARCH_INDEX_ENABLED", "true");
     vi.stubEnv("SEARCH_ENABLED", "true");
+    knowledgeSource("k1", "website", "https://help.example.com/offline");
     search.fn.mockResolvedValue({
       ok: true,
       result: {
@@ -228,12 +302,67 @@ describe("search_brand", () => {
     const [ctx, query, opts] = search.fn.mock.calls[0]!;
     expect(ctx).toMatchObject({ tenantId: LUMEN_US });
     expect(query).toBe("offline");
-    expect(opts).toEqual({ kinds: [...SITE_SEARCH_KINDS], limit: 5 });
+    // As many as search ranks anyway, so a hit left out still leaves the answer full.
+    expect(opts).toEqual({ kinds: [...SITE_SEARCH_KINDS], limit: 20 });
     // No viewer, so no connection's grant (Vizzy's included) lets its searches through.
     expect(opts).not.toHaveProperty("viewer");
     for (const k of ["voice_chat", "raise_doc", "raise_application", "list", "journey_email", "broadcast", "repo_map", "learned", "competitor", "research"]) expect(opts.kinds).not.toContain(k);
     search.fn.mockResolvedValue({ ok: false, error: "not_granted" });
     expect(await tool(lumen, "search_brand", { query: "offline" })).toMatchObject({ hits: [], off: SITES_READ_WORDS.searchNotGranted });
+  });
+
+  it("finds a website's passage but never a file read from Google Drive, and still fills the answer up to its limit", async () => {
+    vi.stubEnv("SEARCH_INDEX_ENABLED", "true");
+    vi.stubEnv("SEARCH_ENABLED", "true");
+    knowledgeSource("tkt_site", "website", "https://notes.lumen.example/pricing");
+    knowledgeSource("tkt_drive", "google_drive", "https://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQrStUv");
+    const hit = (kind: string, ref: string, title: string, url: string) => ({ sourceKey: `${kind}:${ref}`, kind, ref, title, url, snippet: `${title}.`, matched: "both", score: 1 });
+    search.fn.mockResolvedValue({
+      ok: true,
+      result: {
+        hits: [
+          hit("knowledge", "tkt_drive", "Pricing notes", "/admin/workspace/ws1/curate/grounding"),
+          hit("knowledge", "tkt_site", "Pricing", "https://notes.lumen.example/pricing"),
+          // A source deleted since it was indexed is left out too.
+          hit("knowledge", "tkt_gone", "Old page", "https://notes.lumen.example/old"),
+          hit("article", "a1", "Notes on a plane", "/blog/notes-on-a-plane"),
+          hit("article", "a2", "Notes on a train", "/blog/notes-on-a-train"),
+        ],
+        reranked: false,
+        meaning: true,
+      },
+    });
+    const s = await tool(lumen, "search_brand", { query: "pricing", limit: 2 });
+    expect(s.hits.map((h: Body) => [h.kind, h.title])).toEqual([
+      ["knowledge", "Pricing"],
+      ["article", "Notes on a plane"],
+    ]);
+    expect(JSON.stringify(s)).not.toMatch(/Pricing notes|drive\.google\.com|grounding/);
+    // The same source in another brand's store doesn't count for this one.
+    w.eu.seed("ingestion_tickets", "tkt_eu", { id: "tkt_eu", tenantId: FERNHILL, ownerKind: "campaign", ownerId: "fern", source: "website", sourceUri: "https://fernhill.example/", status: "done", createdAt: T0 });
+    search.fn.mockResolvedValue({ ok: true, result: { hits: [hit("knowledge", "tkt_eu", "Fern care", "https://fernhill.example/")], reranked: false, meaning: true } });
+    expect((await tool(lumen, "search_brand", { query: "fern" })).hits).toEqual([]);
+  });
+
+  it("leaves out a knowledge hit whose source can't be read, and still answers with the others in rank order", async () => {
+    vi.stubEnv("SEARCH_INDEX_ENABLED", "true");
+    vi.stubEnv("SEARCH_ENABLED", "true");
+    knowledgeSource("tkt_ok", "website", "https://notes.lumen.example/ok");
+    knowledgeSource("tkt_slow", "website", "https://notes.lumen.example/slow");
+    // Reading tkt_slow's ticket fails, as a timed out read does; every other read is the store's own.
+    const getById = TenantCollection.prototype.getById;
+    vi.spyOn(TenantCollection.prototype, "getById").mockImplementation(async function (this: TenantCollection<never>, id: string) {
+      if (id === "tkt_slow") throw new Error("DEADLINE_EXCEEDED");
+      return getById.call(this, id);
+    });
+    const hit = (kind: string, ref: string, title: string) => ({ sourceKey: `${kind}:${ref}`, kind, ref, title, url: `/x/${ref}`, snippet: `${title}.`, matched: "both", score: 1 });
+    search.fn.mockResolvedValue({
+      ok: true,
+      result: { hits: [hit("article", "a1", "First"), hit("knowledge", "tkt_slow", "Slow"), hit("knowledge", "tkt_ok", "Second"), hit("article", "a2", "Third")], reranked: false, meaning: true },
+    });
+    const s = await tool(lumen, "search_brand", { query: "notes", limit: 5 });
+    expect(s.off).toBeUndefined();
+    expect(s.hits.map((h: Body) => h.title)).toEqual(["First", "Second", "Third"]);
   });
 });
 

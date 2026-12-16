@@ -8,7 +8,7 @@ vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: unknown }) => createElement("a", { href, ...rest }, children as never),
 }));
 const { BrowseView } = await import("./BrowseView");
-const { CATEGORY_GROUPS, SCREEN_COPY, categoriesOf, connectorStatus, filterConnectors, groupOf, initialsOf } = await import("./words");
+const { BETA_LABEL, CATEGORY_GROUPS, METHOD_LABELS, SCREEN_COPY, categoriesOf, connectorStatus, filterConnectors, groupOf, initialsOf } = await import("./words");
 const { CONNECTOR_CATEGORIES } = await import("@/lib/connectors/manifest");
 const { allConnectors } = await import("@/lib/connectors/catalog");
 
@@ -36,6 +36,14 @@ describe("Browse", () => {
     expect(SCREEN_COPY.browseFoot).toContain("Your accounts for code and posts stay under Accounts, and email sending is under Sending.");
     // The chips, in the order the connectors come, named as the approved Browse screen names them.
     expect(text).toContain("All Search and analytics Website and traffic");
+  });
+
+  it("tags a connector in beta, and only that one", () => {
+    const text = textOf(render({ connectors: [...ALL, listingFor("papermark", ["mcp"])] }));
+    expect(text).toContain("Papermark Fundraising · Built by YouGrow");
+    expect(text).toContain(`Ready ${BETA_LABEL} ${METHOD_LABELS.mcp}`);
+    expect(text.split(BETA_LABEL).length).toBe(2);
+    expect(textOf(render())).not.toContain(BETA_LABEL);
   });
 
   it("leaves out a connector whose switch is off, because the list route never sends it", () => {
@@ -81,19 +89,20 @@ describe("Browse's words", () => {
 
   it("keep the manifests' fine categories, and group them only for display", () => {
     const byId = Object.fromEntries(allConnectors().map((m) => [m.id, m.category]));
-    expect(byId).toEqual({ "search-console": "search", "google-analytics": "analytics", cloudflare: "traffic", vizzybl: "search", stripe: "payments", "google-drive": "files" });
+    expect(byId).toEqual({ "search-console": "search", "google-analytics": "analytics", cloudflare: "traffic", vizzybl: "search", stripe: "payments", papermark: "fundraising", "google-drive": "files" });
     expect(groupOf("analytics")).toEqual({ id: "search-analytics", label: "Search and analytics" });
     expect(groupOf("search")).toEqual({ id: "search-analytics", label: "Search and analytics" });
     expect(groupOf("traffic")).toEqual({ id: "website-traffic", label: "Website and traffic" });
     expect(groupOf("payments")).toEqual({ id: "payments", label: "Payments and sales" });
     expect(groupOf("files")).toEqual({ id: "files", label: "Files and documents" });
+    expect(groupOf("fundraising")).toEqual({ id: "fundraising", label: "Fundraising" });
     // Every category the manifest schema allows is in exactly one group.
     for (const c of CONNECTOR_CATEGORIES) expect(CATEGORY_GROUPS.filter((g) => (g.categories as readonly string[]).includes(c)), c).toHaveLength(1);
   });
 
   it("list the connectors in the approved Browse screen's order", () => {
     // Then the data only connectors that read an MCP server (ADR-0019).
-    expect(allConnectors().map((m) => m.name)).toEqual(["Google Search Console", "Google Analytics 4", "Cloudflare", "Vizzybl", "Stripe", "Google Drive and Slides"]);
+    expect(allConnectors().map((m) => m.name)).toEqual(["Google Search Console", "Google Analytics 4", "Cloudflare", "Vizzybl", "Stripe", "Papermark", "Google Drive and Slides"]);
   });
 
   it("rank a connector's state: attention, then a property to pick, then paused, then connected", () => {

@@ -70,6 +70,61 @@ export const PANEL_WORDS = {
   failed: "That didn't work. Try again.",
 } as const;
 
+/**
+ * Page addresses on a launch's Page & widget tab (SITES_TAG_VERIFY_ENABLED): an address a brand
+ * can't add DNS records to, proven by a tag on its home page. `{address}` is the address.
+ */
+export const PAGE_ADDRESS_WORDS = {
+  title: "Page addresses",
+  help: "For pages on an address you can't add DNS records to, such as an app on base44.app. Prove the address with a tag on its home page, and pages there can take sign-ups.",
+  none: "No page addresses yet.",
+  label: "Address",
+  placeholder: "yourapp.base44.app",
+  add: "Add a page address",
+  memberNote: "An admin can add page addresses.",
+  tagStep: "Put this tag in the head of the home page at {address}, publish, then check.",
+  copyTag: "Copy tag",
+  copied: "Copied",
+  check: "Check",
+  checking: "Checking",
+  remove: "Remove",
+  removeAsk: "Remove {address}? Pages there stop taking sign-ups.",
+  removeConfirm: "Remove address",
+  cancel: "Cancel",
+  weekly: "We look for the tag once a week, so leave it in place.",
+  states: {
+    pending: "Waiting for the tag",
+    proven: "Takes sign-ups",
+    dropped: "Stopped",
+  },
+  results: {
+    found: "Tag found. Pages here can take sign-ups.",
+    not_in_head: "The tag is on the page but not in its head. Move it into the head, publish, then check again.",
+    missing: "No tag on the home page yet. Publish after adding it, then check again.",
+    unreachable: "The home page couldn't be read. Make sure the address opens in a browser and is published.",
+    taken: "Another brand already uses this address.",
+  },
+  dropped: {
+    tag_gone: "The tag was missing two weeks running, so pages here stopped taking sign-ups. Put it back, then check again.",
+    unreachable: "The home page couldn't be read two weeks running, so pages here stopped taking sign-ups. Check again once it opens.",
+    taken: "Another brand proved this address, by its tag first or by verifying the domain, so pages here stopped taking sign-ups.",
+  },
+} as const;
+
+/** Why adding, checking or removing a page address didn't work. */
+export const PAGE_ADDRESS_ERRORS = {
+  invalid_address: "That isn't a web address. Type it like yourapp.base44.app.",
+  not_https: "Only https addresses can be added.",
+  has_port: "Use the address without a port number.",
+  reserved: "That address can't be added.",
+  already_verified: "That address is already one of your verified domains, so it works as it is.",
+  taken: "Another brand already uses this address.",
+  too_many: "You have 10 page addresses already. Remove one to add another.",
+  too_many_calls: "Too many tries in a minute. Wait a moment and try again.",
+  not_found: "That address is no longer on the list. Reload the page to see the list as it is.",
+  failed: "That didn't work. Try again.",
+} as const;
+
 /** The page a test's confirm link opens when its test page is on a person's own computer. */
 export const TEST_CONFIRMED_WORDS = {
   title: "Test confirmed",
@@ -91,6 +146,7 @@ export const PAGE_CARD_WORDS = {
   pages: "Pages",
   sources: "Where people came from",
   hosted: "Your waitlist page",
+  hostedVersion: "Your page, version {n}",
   other: "Other",
   noRate: "No visits yet",
   empty: "No visits in these days yet. Share the {one}'s page or put its waitlist on a page of your own, and visits show here within a minute.",
@@ -208,3 +264,189 @@ export function editorKeyName(launchName: string): string {
   const name = `Antigravity: ${launchName.replace(/\s+/g, " ").trim()}`;
   return name.length <= 60 ? name : `${name.slice(0, 59).trimEnd()}…`;
 }
+
+/**
+ * What the checks on an idea's page say (src/lib/sites/pages/checks.ts). `{place}` is where the
+ * brand sets its privacy policy link (place("sending")), `{field}` the block and field a house
+ * word is in, `{what}` the text and ground that don't read. The help page quotes each.
+ */
+export const CHECK_WORDS = {
+  privacyMissing: "Add your privacy policy link in {place} first: every page we host links to it.",
+  privacyDefault: "This page links to YouGrow's default privacy policy. Add your own in {place}.",
+  consentMissing: "The form on this page shows no consent words, so it can't go live. Reload the page and try again.",
+  consentOff: "This copy of YouGrow shows no consent words under forms. Say on the page what people agree to when they join.",
+  contrast: "Some text doesn't read clearly on its background ({what}). Pick another look.",
+  heading: "Give the Hero a heading: it is the page's one main heading.",
+  houseWords: "{field} has a dash as punctuation or a phrase that reads as written by AI. Reword it.",
+  weight: "This page is heavier than we'd like. Shorten the longest answers or quotes.",
+  link: "The footer's contact isn't an https address or an email address. Fix it before you publish.",
+} as const;
+
+/** A check's words with its names filled in. A function fills each, so a name holding $& stays as typed. */
+export function checkLine(text: string, names: { place?: string; field?: string; what?: string }): string {
+  return text.replace(/\{(place|field|what)\}/g, (all, k: "place" | "field" | "what") => names[k] ?? all);
+}
+
+/**
+ * An idea's page on the admin screens (SITES_EDITOR_ENABLED): the card at the top of the Page &
+ * widget tab, the page view, Publish and Versions, and the preview's bar. `{n}` is a version's
+ * number, `{one}` the word for one idea or launch, `{address}` the idea's address. The help page
+ * quotes the messages.
+ */
+export const SITE_PAGE_WORDS = {
+  cardTitle: "Your page",
+  cardIntro: "A page for this {one}, made from its own words. Free, with no AI.",
+  make: "Make a page",
+  making: "Making…",
+  live: "Live version {n}",
+  notLive: "Not published yet",
+  draftChanged: "Draft changes",
+  edit: "Edit page",
+  view: "View it",
+  address: "Address",
+  viewTitle: "Your page",
+  viewIntro: "This is the draft. Visitors see the live version at the {one}'s address until you publish again.",
+  checks: "Checks",
+  checksNone: "Nothing to fix.",
+  stops: "Stops Publish",
+  advice: "Advice",
+  preview: "Preview",
+  publish: "Publish",
+  publishing: "Publishing…",
+  publishTitle: "Publish version {n}?",
+  publishLine: "It goes live at {address} straight away. Everyone with the link sees it.",
+  publishTesting: "This {one} is Exploring. Publishing moves it to Testing.",
+  publishFirst: "Until now this address showed your sign-up page. From now on it shows this page.",
+  cancel: "Cancel",
+  published: "Version {n} is live.",
+  versions: "Versions",
+  versionsNone: "No versions yet. Publish to make the first.",
+  versionLine: "Version {n}",
+  liveBadge: "Live",
+  restoredFrom: "restored from version {n}",
+  restore: "Restore",
+  restoreTitle: "Restore version {n}?",
+  restoreLine: "It goes live again as a new version and becomes the draft. Changes in the draft since the live version are lost.",
+  restored: "Version {n} is live again.",
+  previewBar: "Preview: only your team can open this page. Sign-ups here are tests: never counted, gone in a day, and the confirm email goes only to you.",
+  memberNote: "Only admins can make, change, publish or restore a page.",
+  takenDown: "This page was taken down after a report. Visitors see that it isn't available, and nobody can join from it until it's restored.",
+} as const;
+
+/** The editor's words (SITES_EDITOR_ENABLED): changing the words in place, show and hide, the look, the size, undo and saving. */
+export const SITE_EDITOR_WORDS = {
+  done: "Done",
+  intro: "Click any words on the page to change them, or use the fields beside it. Changes save as you go and stay in the draft until you publish.",
+  undo: "Undo",
+  redo: "Redo",
+  saved: "Saved",
+  saving: "Saving…",
+  waiting: "Saving soon",
+  failed: "That didn't save. It tries again when you next change something.",
+  conflict: "Someone else changed this draft. Reload to see their changes.",
+  invalid: "Not saved yet: fix the field marked below first.",
+  reload: "Reload",
+  publishWaits: "Publish waits until your changes are saved.",
+  look: "Look",
+  lookIntro: "Each look lays the page out its own way, in your colours and fonts.",
+  size: "Size",
+  desktop: "Desktop",
+  phone: "Phone",
+  fieldsTitle: "Every field",
+  show: "Show this block",
+  hiddenNote: "Hidden: visitors don't see it.",
+  addQuote: "Add a quote",
+  removeQuote: "Remove quote {n}",
+  addQuestion: "Add a question",
+  removeQuestion: "Remove question {n}",
+  quotesFull: "Three quotes at most.",
+  questionsFull: "Eight questions at most.",
+  emptyNote: "Empty blocks don't show on the page.",
+  left: (n: number, max: number) => `${n} of ${max}`,
+  linkProblem: "Use an email address or an address that starts with https://.",
+  countProblem: "Keep {count} where the number goes.",
+  countHint: "{count} becomes how many have joined. The line shows once someone has.",
+  formNote: "The form works on the live page and in Preview.",
+  blocks: {
+    hero: "Hero",
+    waitlist: "Waitlist",
+    count: "Count",
+    proof: "Proof",
+    faq: "FAQ",
+    footer: "Footer",
+  },
+  fields: {
+    eyebrow: "Short line above the heading",
+    heading: "Heading",
+    lede: "Line under the heading",
+    button: "Button",
+    waitlistHeading: "Heading over the form",
+    waitlistLine: "Line over the form",
+    countLine: "Count line",
+    quote: "Quote {n}",
+    quoteName: "Name, quote {n}",
+    quoteFrom: "Where they're from, quote {n}",
+    question: "Question {n}",
+    answer: "Answer {n}",
+    footerLine: "Footer line",
+    contact: "Contact",
+  },
+} as const;
+
+/** What a refused change on an idea's page says, by the API's reason. */
+export const SITE_PAGE_ERRORS = {
+  publish_conflict: "Someone published a newer version. Reload to see it.",
+  checks_failed: "Fix what stops Publish first.",
+  page_exists: "This {one} already has a page. Reload to see it.",
+  already_live: "That version is already live.",
+  version_not_found: "That version isn't there any more. Reload to see the list.",
+  link_only: "A link only list keeps its address private, so it has no page.",
+  taken_down: "This page was taken down, so it can't be published until it's restored.",
+  forbidden: "Only admins can change this page.",
+  failed: "That didn't work. Try again in a minute.",
+} as const;
+
+/** A page line with its names filled in: {n}, {one} and {address}. A function fills each, so a name holding $& stays as typed. */
+export function sitePageLine(text: string, names: { n?: number; one?: string; address?: string }): string {
+  return text.replace(/\{(n|one|address)\}/g, (all, k: "n" | "one" | "address") => (names[k] === undefined ? all : String(names[k])));
+}
+
+/** Page reports, for the people who run this copy (SITES_PUBLISH_ENABLED, LOOPS_OPERATOR_EMAILS). */
+export const PAGE_REPORT_WORDS = {
+  title: "Page reports",
+  intro: "What visitors sent with Report this page, from every brand in this copy. Take a page down when it breaks the terms: its address then says it isn't available, and nobody can join from it until you restore it.",
+  open: "To look at",
+  down: "Taken down",
+  none: "No reports to look at.",
+  noneDown: "No pages taken down.",
+  view: "View the page",
+  takeDown: "Take the page down",
+  takeDownConfirm: "Take down {idea} for {brand}? Its address says the page isn't available and nobody can join from it until you restore it.",
+  dismiss: "Dismiss",
+  restore: "Restore the page",
+  restoreConfirm: "Put {idea} for {brand} back? Its address shows the page again and people can join.",
+  cancel: "Cancel",
+  noDetails: "No details given.",
+  sent: "Sent {when}",
+  takenDownOn: "Taken down {when}",
+  reviewOne: "1 page report to look at",
+  reviewMany: "{n} page reports to look at",
+  reviewDetail: "From Report this page, across every brand in this copy",
+  reasons: {
+    impersonation: "Pretends to be someone else",
+    scam: "A scam, or asks for passwords or payment",
+    illegal: "Something illegal",
+    spam: "Spam",
+    other: "Something else",
+  },
+} as const;
+
+/** What a refused decision on a page report says, by the API's reason. */
+export const PAGE_REPORT_ERRORS = {
+  not_open: "Someone already decided on this report. Reload to see it.",
+  already_taken_down: "This page is already taken down. Reload to see it.",
+  not_taken_down: "This page isn't taken down any more. Reload to see it.",
+  not_found: "That report isn't there any more. Reload to see the list.",
+  failed: "That didn't work. Try again in a minute.",
+} as const;
+

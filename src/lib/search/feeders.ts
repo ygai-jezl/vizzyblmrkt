@@ -64,6 +64,9 @@ import { isSearchKindVoiceChatEnabled } from "@/lib/voiceInsights/flags";
 import { isListsEnabled } from "@/lib/lists/flags";
 import { readableLists } from "@/lib/lists/definitions";
 import { listStub } from "@/lib/lists/search";
+import { isSitesBlocksEnabled } from "@/lib/sites/flags";
+import { pageStub } from "@/lib/sites/pages/search";
+import { getSitePageVersion } from "@/lib/sites/pages/service";
 
 /**
  * What a brand wrote, read through the tenant layer, as search sources. Each kind has a pure
@@ -603,6 +606,13 @@ export async function readBrandStubs(ctx: TenantContext, opts: StubsOptions = {}
   // Lists in use (LISTS_ENABLED, piece E): their names, purposes, stages and field labels, never who is
   // in them. Off, none are listed, so the sweep removes them.
   await read(["list"], async () => (isListsEnabled() ? (await readableLists(ctx)).map(listStub) : []));
+  // Idea pages' live versions (SITES_BLOCKS_ENABLED): the words visitors read, loaded only when a page
+  // changed. Off, none are listed, so the sweep removes them.
+  await read(["page"], async () =>
+    isSitesBlocksEnabled()
+      ? (await repo.sitePages.find({ limit: 500 })).map((p) => pageStub(p, (id, n) => getSitePageVersion(ctx, id, n))).filter((x): x is SearchStub => x !== null)
+      : [],
+  );
   // Sign-up voice chats' summaries (ADR-0032), a people kind, on the brand's turn only: a read of
   // every summed up chat each check would cost one read a chat every 10 minutes. Off, none are
   // listed, so the check on that turn removes them.
@@ -667,22 +677,30 @@ function isReadTicket(t: IngestionTicket): boolean {
   return t.status === "done" || t.status === "partial";
 }
 
-/** One knowledge source: its chunks are read only when the source changed (a new crawl). */
+/**
+ * One knowledge source: its chunks are read only when the source changed (a new crawl). A file
+ * from Google Drive is found by its name, so its name is its title and a part of its version (only
+ * for one, so no other source's version moves). Its address never goes in: a result links to the
+ * programme's Knowledge tab instead, since Vizzy's search reply hands the link to the model.
+ */
 export function knowledgeStub(ctx: TenantContext, t: IngestionTicket): SearchStub {
+  const drive = t.source === "google_drive";
+  const driveName = drive && t.driveFile?.name ? t.driveFile.name : null;
+  const link = drive ? (t.ownerKind === "workspace" ? `/admin/workspace/${encodeURIComponent(t.ownerId)}/curate/grounding` : undefined) : t.sourceUri;
   return {
     kind: "knowledge",
     ref: t.id,
-    version: contentHash("knowledge", t.status, t.finishedAt ?? "", String(t.chunksWritten), t.sourceUri),
+    version: contentHash("knowledge", t.status, t.finishedAt ?? "", String(t.chunksWritten), t.sourceUri, ...(driveName ? [`drive:${driveName}`] : [])),
     async load() {
       const chunks = await readKnowledgeChunkTexts(ctx, t.ownerKind, t.ownerId, { ticketId: t.id, max: KNOWLEDGE_MAX_PER_SOURCE });
       if (!chunks.length) return null;
       return {
         kind: "knowledge",
         ref: t.id,
-        title: t.sourceUri,
+        title: driveName ?? (drive ? "A file from Drive" : t.sourceUri),
         body: "",
-        url: t.sourceUri,
-        parts: chunks.map((c) => ({ title: [c.title, c.heading].filter(Boolean).join(": "), text: c.content, url: c.sourceUri || t.sourceUri })),
+        url: link,
+        parts: chunks.map((c) => ({ title: [c.title, c.heading].filter(Boolean).join(": "), text: c.content, url: drive ? link : c.sourceUri || t.sourceUri })),
       };
     },
   };

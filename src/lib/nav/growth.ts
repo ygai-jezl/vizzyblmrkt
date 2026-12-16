@@ -83,6 +83,8 @@ export interface SetupSignals {
   social: boolean;
   /** GitHub or GitLab is connected, for private repos. */
   git: boolean;
+  /** The brand map's site is a base44.app address; absent while Built with Base44 is off. */
+  siteOnBase44?: boolean;
 }
 
 export interface NextStep {

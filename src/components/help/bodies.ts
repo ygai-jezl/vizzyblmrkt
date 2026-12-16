@@ -11,9 +11,11 @@ import EmailStyleHelp from "./pages/email-style";
 import LaunchAndWaitlistHelp from "./pages/launch-and-waitlist";
 import NewsletterFromYourSiteHelp from "./pages/newsletter-from-your-site";
 import WaitlistOnAnyPageHelp from "./pages/waitlist-on-any-page";
+import MakeAPageHelp from "./pages/make-a-page";
 import PageVisitsHelp from "./pages/page-visits";
 import BrandLookHelp from "./pages/brand-look";
 import BuildInAntigravityHelp from "./pages/build-in-antigravity";
+import GrowYourBase44AppHelp from "./pages/grow-your-base44-app";
 import ProgrammesAndKnowledgeHelp from "./pages/programmes-and-knowledge";
 import BrandMapHelp from "./pages/brand-map";
 import WriteAndScheduleHelp from "./pages/write-and-schedule";
@@ -60,9 +62,11 @@ export const HELP_BODIES: Record<string, (props?: HelpBodyProps) => ReactNode> =
   "launch-and-waitlist": LaunchAndWaitlistHelp,
   "newsletter-from-your-site": NewsletterFromYourSiteHelp,
   "waitlist-on-any-page": WaitlistOnAnyPageHelp,
+  "make-a-page": MakeAPageHelp,
   "page-visits": PageVisitsHelp,
   "brand-look": BrandLookHelp,
   "build-in-antigravity": BuildInAntigravityHelp,
+  "grow-your-base44-app": GrowYourBase44AppHelp,
   "programmes-and-knowledge": ProgrammesAndKnowledgeHelp,
   "brand-map": BrandMapHelp,
   "write-and-schedule": WriteAndScheduleHelp,

@@ -32,6 +32,7 @@ function ago(iso: string | null): string {
  * Raise kit's switch (RAISE_KIT_ENABLED), read on the server: its Decks row shows only while it is on.
  * `voiceChats`: the Voice chats row, for an admin while SEARCH_KIND_VOICE_CHAT_ENABLED is on (ADR-0032).
  * `applications`: the Applications row, while RAISE_APPLICATIONS_ENABLED is on.
+ * `pages`: the Idea pages row, while SITES_BLOCKS_ENABLED is on.
  */
 export function SearchSettingsCard({
   isAdmin,
@@ -39,12 +40,14 @@ export function SearchSettingsCard({
   voiceChats = false,
   lists = false,
   applications = false,
+  pages = false,
 }: {
   isAdmin: boolean;
   decks?: boolean;
   voiceChats?: boolean;
   lists?: boolean;
   applications?: boolean;
+  pages?: boolean;
 }) {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -104,7 +107,7 @@ export function SearchSettingsCard({
               ))}
             </dl>
             <div className="grid grid-cols-2 gap-x-6 gap-y-1 border-t border-neutral-100 px-4 py-3 sm:grid-cols-3 dark:border-neutral-900">
-              {shownGroups({ decks, voiceChats, lists, applications }).map((g) => (
+              {shownGroups({ decks, voiceChats, lists, applications, pages }).map((g) => (
                 <div key={g.key} className="flex justify-between gap-2">
                   <span className="text-neutral-500 dark:text-neutral-400">{g.label}</span>
                   <span className="tabular-nums">{g.kinds.reduce((n, k) => n + (summary.byKind[k] ?? 0), 0)}</span>

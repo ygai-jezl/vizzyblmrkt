@@ -19,6 +19,8 @@ import { isLoopsRetroOn } from "@/lib/loops/flags";
 import { PLAN_CARD_MAX, WORK_REVIEW_COPY } from "@/lib/work/reviewCards";
 import { hookAlertTitle } from "@/lib/work/sessions/transcriptWords";
 import { isVoiceInsightsEnabled } from "@/lib/voiceInsights/flags";
+import { isSitesEditorEnabled, isSitesPublishEnabled } from "@/lib/sites/flags";
+import { PAGE_REPORT_WORDS } from "@/lib/sites/words";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import type { HelpBodyProps } from "@/lib/help/pages";
 
@@ -71,6 +73,10 @@ export default function ReviewAndApprovalsHelp({
   const agents = work && workKeys;
   // Voice chat insights (VOICE_INSIGHTS_ENABLED, ADR-0032), a server switch.
   const voiceInsights = isVoiceInsightsEnabled();
+  // Page reports (SITES_PUBLISH_ENABLED, website builder slice 5), a server switch: only the people who run the copy see them.
+  const pageReports = isSitesPublishEnabled();
+  // /help/make-a-page is served only while the editor is on too.
+  const pageHelp = isSitesEditorEnabled();
   return (
     <article>
       <H1>Review and approvals</H1>
@@ -162,6 +168,20 @@ export default function ReviewAndApprovalsHelp({
             <strong>{WORK_REVIEW_COPY.fromTheWeeklyRetro}</strong>: up to 3 tasks a week that this copy&apos;s weekly retro suggests, with
             Add to Work, Edit then add and Dismiss. Only the people who run this copy of YouGrow see them, and nothing goes on Work
             until one of them adds it (<Open href="/help/weekly-retro">The weekly retro</Open>).
+          </li>
+        ) : null}
+        {pageReports ? (
+          <li>
+            <strong>{PAGE_REPORT_WORDS.title}</strong>: what visitors sent with Report this page on the pages this copy hosts, from every
+            brand. Only the people who run this copy of YouGrow see them. Open goes to Settings › Page reports, where they take a page
+            down, dismiss a report or put a page back
+            {pageHelp ? (
+              <>
+                {" "}
+                (<Open href="/help/make-a-page#reports">If someone reports the page</Open>)
+              </>
+            ) : null}
+            .
           </li>
         ) : null}
         <li>

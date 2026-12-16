@@ -1,7 +1,8 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
-import { enqueueIngestionTicket, ingestionDedupeKey } from "./tickets";
+import { activeIngestionCount, enqueueIngestionTicket, ingestionDedupeKey } from "./tickets";
 import type { TenantContext } from "@/lib/tenant/types";
+import { forTenant } from "@/lib/tenant";
 
 const ctx: TenantContext = { tenantId: "ten_A", region: "us", source: "system" };
 const input = {
@@ -130,5 +131,42 @@ describe("enqueueIngestionTicket", () => {
     db.seed("ingestion_tickets", id, { ...db.raw("ingestion_tickets", id)!, status: "done" });
     expect(await enqueueIngestionTicket(ctx, { ...page, onePage: false }, db)).toMatchObject({ status: "retried", onePage: false });
     expect(db.raw("ingestion_tickets", id)!.onePage).toBe(false);
+  });
+});
+
+describe("reading a finished source again", () => {
+  it("starts a website's count again, and keeps a Drive file's until its new read writes", async () => {
+    const db = new FakeFirestore();
+    const site = { ...input, source: "website" as const, sourceUri: "https://acme.example.test/" };
+    const drive = {
+      ...input,
+      source: "google_drive" as const,
+      sourceUri: "https://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQrStUv",
+      driveFile: { connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", fileId: "1AbCdEfGhIjKlMnOpQrStUv", name: "Pricing notes", mimeType: "application/vnd.google-apps.document", modifiedTime: null },
+    };
+    const repo = forTenant(ctx, db).ingestionTickets;
+    for (const src of [site, drive]) {
+      const first = await enqueueIngestionTicket(ctx, src, db);
+      await repo.update(first.ticketId!, { status: "done", chunksWritten: 12 });
+      expect((await enqueueIngestionTicket(ctx, src, db)).status).toBe("retried");
+    }
+    expect((await repo.getById(ingestionDedupeKey("ten_A", site)))!.chunksWritten).toBe(0);
+    expect((await repo.getById(ingestionDedupeKey("ten_A", drive)))!.chunksWritten).toBe(12);
+  });
+});
+
+describe("activeIngestionCount", () => {
+  const NOW = new Date("2026-12-14T12:00:00.000Z");
+  const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString();
+
+  it("leaves out a Google Drive read still running after 15 minutes, and counts every other active source", async () => {
+    const db = new FakeFirestore();
+    db.seed("ingestion_tickets", "tkt_site", { tenantId: "ten_A", status: "running", source: "website", createdAt: ago(240), startedAt: ago(240) });
+    db.seed("ingestion_tickets", "tkt_drive_new", { tenantId: "ten_A", status: "embedding", source: "google_drive", createdAt: ago(5), startedAt: ago(5) });
+    db.seed("ingestion_tickets", "tkt_drive_old", { tenantId: "ten_A", status: "running", source: "google_drive", createdAt: ago(120), startedAt: ago(120) });
+    db.seed("ingestion_tickets", "tkt_drive_never", { tenantId: "ten_A", status: "pending", source: "google_drive", createdAt: ago(60), startedAt: null });
+    db.seed("ingestion_tickets", "tkt_done", { tenantId: "ten_A", status: "done", source: "google_drive", createdAt: ago(5), startedAt: ago(5) });
+    db.seed("ingestion_tickets", "tkt_other", { tenantId: "ten_B", status: "running", source: "website", createdAt: ago(5), startedAt: ago(5) });
+    expect(await activeIngestionCount(ctx, db, NOW)).toBe(2);
   });
 });

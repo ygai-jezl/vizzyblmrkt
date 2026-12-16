@@ -4,6 +4,8 @@ import { useState } from "react";
 import type { IngestionTicket } from "@/lib/types/ingestionTicket";
 import { contentMatrixLabel } from "@/lib/content/contentMatrix";
 import { CITE_TAG, isCiteSource, isCiteSourcesUiEnabled, isWebSource } from "@/lib/knowledge/cite";
+import { KNOWLEDGE_DRIVE_WORDS as DW, isReadingNow, isStaleDriveRead, knowledgeDriveMessage, type KnowledgeDriveView } from "@/lib/knowledge/driveSource";
+import { agoWords } from "@/lib/raise/room/words";
 
 const STATUS_STYLE: Record<string, string> = {
   pending: "bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300",
@@ -19,6 +21,7 @@ const SOURCE_LABEL: Record<string, string> = {
   website: "Site",
   github: "GitHub",
   gitlab: "GitLab",
+  google_drive: DW.label,
 };
 
 function host(uri: string): string {
@@ -29,22 +32,60 @@ function host(uri: string): string {
   }
 }
 
+/**
+ * One source in a programme's Knowledge. A Google Drive source (google_drive) shows its file's
+ * name and when it was read, and an admin refreshes it through the connection it came from
+ * (`drive`, isKnowledgeDriveEnabled): it never offers Re-ingest, which reads web pages and repos.
+ */
 export function SourceCard({
   source,
   workspaceId,
   onChanged,
   onBrowse,
+  drive,
 }: {
   source: IngestionTicket;
   workspaceId: string;
   onChanged: () => void | Promise<void>;
   onBrowse: () => void;
+  drive?: KnowledgeDriveView;
 }) {
-  const [busy, setBusy] = useState<null | "delete" | "reingest" | "cite">(null);
+  const [busy, setBusy] = useState<null | "delete" | "reingest" | "cite" | "refresh">(null);
   const [error, setError] = useState<string | null>(null);
-  const active = ["pending", "running", "embedding"].includes(source.status);
+  const isDrive = source.source === "google_drive";
+  const nowMs = Date.now();
+  const stale = isStaleDriveRead(source, nowMs);
+  const active = isReadingNow(source, nowMs);
+  const status = stale ? "failed" : source.status;
   const canCite = isCiteSourcesUiEnabled() && isWebSource(source.source);
   const cited = isCiteSource(source.tags);
+  // The Google account a Drive file came from is still connected (paused or not).
+  const driveGone = isDrive && !!drive && !!source.driveFile && !drive.live.includes(source.driveFile.connectionId);
+  const driveRead = isDrive && source.status === "done" ? agoWords(source.finishedAt ?? null, nowMs) : "";
+  const failure = stale ? DW.stale : status === "failed" && source.lastError ? (isDrive ? knowledgeDriveMessage(source.lastError) : source.lastError) : null;
+
+  /** Read a Drive file again through the connection it came from: its old text goes once the new text is in. */
+  async function refreshDrive() {
+    setBusy("refresh");
+    setError(null);
+    try {
+      const res = await fetch("/api/admin/knowledge/drive", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ op: "refresh", ticketId: source.id }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        setError(knowledgeDriveMessage(data.error));
+        return;
+      }
+      await onChanged();
+    } catch {
+      setError(knowledgeDriveMessage(null));
+    } finally {
+      setBusy(null);
+    }
+  }
 
   /** Mark this source as one an article may cite, or take the mark away. Nothing is read again. */
   async function toggleCite() {
@@ -123,13 +164,13 @@ export function SourceCard({
             {SOURCE_LABEL[source.source] ?? source.source}
           </span>
           <div className="truncate" title={source.sourceUri}>
-            {host(source.sourceUri)}
+            {isDrive && source.driveFile ? source.driveFile.name : host(source.sourceUri)}
           </div>
         </div>
         <span
-          className={`shrink-0 rounded px-2 py-0.5 text-xs ${STATUS_STYLE[source.status] ?? ""}`}
+          className={`shrink-0 rounded px-2 py-0.5 text-xs ${STATUS_STYLE[status] ?? ""}`}
         >
-          {source.status}
+          {status}
           {active ? "…" : ""}
         </span>
       </div>
@@ -165,13 +206,18 @@ export function SourceCard({
           ))}
       </div>
 
-      {source.status === "failed" && source.lastError ? (
-        <p className="text-xs text-red-600 dark:text-red-400" title={source.lastError}>
-          {source.lastError.slice(0, 120)}
+      {failure ? (
+        <p className="text-xs text-red-600 dark:text-red-400" title={isDrive ? undefined : failure}>
+          {isDrive ? failure : failure.slice(0, 120)}
         </p>
-      ) : (
-        <p className="text-xs text-neutral-500">{source.chunksWritten} chunks</p>
-      )}
+      ) : null}
+      {!failure || isDrive ? (
+        <p className="text-xs text-neutral-500" suppressHydrationWarning>
+          {source.chunksWritten} chunks
+          {driveRead ? ` · ${DW.read(driveRead)}` : ""}
+        </p>
+      ) : null}
+      {driveGone ? <p className="text-xs text-amber-700 dark:text-amber-400">{DW.disconnected}</p> : null}
 
       <div className="flex flex-wrap gap-2 text-xs">
         <button
@@ -181,13 +227,25 @@ export function SourceCard({
         >
           View chunks
         </button>
-        <button
-          onClick={reingest}
-          disabled={busy !== null || active}
-          className="rounded border border-neutral-300 px-2 py-1 disabled:opacity-40 dark:border-neutral-700"
-        >
-          {busy === "reingest" ? "…" : "Re-ingest"}
-        </button>
+        {isDrive ? (
+          drive?.admin ? (
+            <button
+              onClick={refreshDrive}
+              disabled={busy !== null || active || driveGone || !source.driveFile}
+              className="rounded border border-neutral-300 px-2 py-1 disabled:opacity-40 dark:border-neutral-700"
+            >
+              {busy === "refresh" ? "…" : DW.refresh}
+            </button>
+          ) : null
+        ) : (
+          <button
+            onClick={reingest}
+            disabled={busy !== null || active}
+            className="rounded border border-neutral-300 px-2 py-1 disabled:opacity-40 dark:border-neutral-700"
+          >
+            {busy === "reingest" ? "…" : "Re-ingest"}
+          </button>
+        )}
         {canCite ? (
           <button
             onClick={toggleCite}

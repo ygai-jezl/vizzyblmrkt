@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ConnectionView } from "@/lib/connectors/service";
 import { connectedActions, revealManage, type ConnectedActions, type ConnectedNote } from "./connectedActions";
-import { ConnectorTile } from "./ConnectorTile";
+import { BetaTag, ConnectorTile } from "./ConnectorTile";
 import { DialogFrame } from "./GivePartDialog";
 import { DrivePickCheck } from "./DrivePicker";
 import {
@@ -27,6 +27,7 @@ import {
   NOTE_SOFT,
   ORGANISATION_PATH,
   PART_COPY,
+  accountIsConnector,
   accountWords,
   activityOf,
   bannerWords,
@@ -325,9 +326,15 @@ export function ConnectionRow({
             ) : (
               <span className="font-medium">{c.connectorName}</span>
             )}
+            {c.connectorBeta ? (
+              <>
+                {" "}
+                <BetaTag />
+              </>
+            ) : null}
             {c.label !== c.connectorName ? <span className={`block ${HINT}`}>{c.label}</span> : null}
             {/* A files connection's account is a Google id; its label already names the Google address. */}
-            {c.details && c.gives !== "files" && accountWords(c.details.account) !== c.label ? <span className={`block ${HINT}`}>{accountWords(c.details.account)}</span> : null}
+            {c.details && c.gives !== "files" && !accountIsConnector(c) && accountWords(c.details.account) !== c.label ? <span className={`block ${HINT}`}>{accountWords(c.details.account)}</span> : null}
           </span>
         </span>
       </td>
@@ -512,8 +519,9 @@ function ManageCard({
         <Tile c={c} />
         <span>
           {c.connectorName}
-          {files ? (readsWords(c) ? ` · ${readsWords(c)}` : null) : ` · ${readsWords(c) || accountWords("")}`}
+          {files || accountIsConnector(c) ? (readsWords(c) ? ` · ${readsWords(c)}` : null) : ` · ${readsWords(c) || accountWords("")}`}
         </span>
+        {c.connectorBeta ? <BetaTag /> : null}
       </h3>
       <p className="text-sm">
         <span className={`${TAG} ${TONE_CLASS[state.tone]}`}>{state.label}</span>

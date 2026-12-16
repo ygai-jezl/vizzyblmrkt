@@ -1,6 +1,6 @@
 /* eslint-disable @next/next/no-img-element -- small same-origin marks drawn at a fixed size; next/image adds nothing here */
 import type { ConnectorIcon } from "@/lib/connectors/manifest";
-import { initialsOf, tileClass } from "./words";
+import { BETA_LABEL, BETA_TAG, TAG, initialsOf, tileClass } from "./words";
 
 /**
  * A connector's tile and wide logo. No hooks and no "use client": the help page draws the tile in
@@ -41,6 +41,11 @@ export function ConnectorTile({ id, name, initials, icon, size = "md" }: { id: s
       {icon.dark ? <img src={icon.dark} alt="" className={cx("hidden", img, "dark:block")} /> : null}
     </span>
   );
+}
+
+/** The Beta tag beside a connector in beta, on Browse, its Listing and Connected. */
+export function BetaTag() {
+  return <span className={`${TAG} ${BETA_TAG}`}>{BETA_LABEL}</span>;
 }
 
 /**

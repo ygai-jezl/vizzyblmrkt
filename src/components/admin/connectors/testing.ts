@@ -1,9 +1,10 @@
-import { parseManifest, withSaving, type ConnectMethodName } from "@/lib/connectors/manifest";
+import { offeredAs, parseManifest, type ConnectMethodName } from "@/lib/connectors/manifest";
 import { cloudflareManifest } from "@/lib/connectors/manifests/cloudflare";
 import { ga4Manifest } from "@/lib/connectors/manifests/ga4";
 import { googleDriveManifest } from "@/lib/connectors/manifests/googleDrive";
 import { searchConsoleManifest } from "@/lib/connectors/manifests/searchConsole";
 import { vizzyblManifest } from "@/lib/connectors/manifests/vizzybl";
+import { papermarkManifest } from "@/lib/connectors/manifests/papermark";
 import { listingOf, type ConnectionView, type ConnectorListing } from "@/lib/connectors/service";
 
 /**
@@ -11,11 +12,11 @@ import { listingOf, type ConnectionView, type ConnectorListing } from "@/lib/con
  * them, and connections for the made-up brand Acme. Nothing here reaches a provider.
  */
 
-const MANIFESTS = { cloudflare: cloudflareManifest, "search-console": searchConsoleManifest, "google-analytics": ga4Manifest, vizzybl: vizzyblManifest, "google-drive": googleDriveManifest } as const;
+const MANIFESTS = { cloudflare: cloudflareManifest, "search-console": searchConsoleManifest, "google-analytics": ga4Manifest, vizzybl: vizzyblManifest, "google-drive": googleDriveManifest, papermark: papermarkManifest } as const;
 
-/** A connector as the list route answers it, with the sign-in methods ready on this copy. */
-export function listingFor(id: keyof typeof MANIFESTS, ready: ConnectMethodName[], saving = false): ConnectorListing {
-  return { ...listingOf(withSaving(parseManifest(MANIFESTS[id]), saving)), ready };
+/** A connector as the list route answers it, with the sign-in methods ready on this copy, and saving and Knowledge on or off. */
+export function listingFor(id: keyof typeof MANIFESTS, ready: ConnectMethodName[], saving = false, knowledge = false): ConnectorListing {
+  return { ...listingOf(offeredAs(parseManifest(MANIFESTS[id]), { saving, knowledge })), ready };
 }
 
 export const NOW = new Date("2026-11-21T10:00:00.000Z");

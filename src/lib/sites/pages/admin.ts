@@ -1,0 +1,167 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { getAdminContext } from "@/lib/auth/session";
+import { sameOriginGuard } from "@/lib/http/sameOrigin";
+import { forTenant, getPageTakedown, getTenantById } from "@/lib/tenant";
+import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import type { Campaign } from "@/lib/types/campaign";
+import type { PageCheck, SitePage } from "@/lib/types/sitePage";
+import type { Tenant } from "@/lib/types/tenant";
+import type { PageDraft } from "../blocks/schema";
+import { isSitesEditorEnabled, isSitesPublishEnabled } from "../flags";
+import { runPageChecks } from "./checkRunner";
+import { getSitePage, listSitePageVersions, makeSitePage, publishSitePage, restoreSitePage, saveSitePageDraft, type PageDeps, type VersionLine } from "./service";
+
+/**
+ * The admin APIs behind an idea's page (SITES_PUBLISH_ENABLED; Make a page and saving the draft
+ * also need SITES_EDITOR_ENABLED): read it with its checks and versions, make it, save its draft,
+ * publish it, restore a version. Gate: origin, switch (404 while off), sign-in, then admin for
+ * anything that changes it; the idea must be this brand's, and a link only list never has a page.
+ */
+
+export interface PageAdminDeps {
+  db?: FirestoreLike;
+  controlDb?: FirestoreLike;
+  nowMs?: number;
+  tenant?: Tenant | null;
+  check?: PageDeps["check"];
+}
+
+const json = (status: number, body: unknown) => NextResponse.json(body, { status, headers: { "cache-control": "no-store" } });
+
+type Gate = { ok: true; ctx: TenantContext; campaign: Campaign } | { ok: false; response: Response };
+
+async function gate(req: Request, campaignId: string, opts: { write: boolean; editor?: boolean }, deps: PageAdminDeps): Promise<Gate> {
+  const blocked = sameOriginGuard(req);
+  if (blocked) return { ok: false, response: blocked };
+  if (!isSitesPublishEnabled() || (opts.editor && !isSitesEditorEnabled())) return { ok: false, response: json(404, { error: "not_found" }) };
+  const ctx = await getAdminContext();
+  if (!ctx) return { ok: false, response: json(401, { error: "unauthorized" }) };
+  if (opts.write && ctx.role !== "admin") return { ok: false, response: json(403, { error: "forbidden" }) };
+  const campaign = await forTenant(ctx, deps.db).campaigns.getById(campaignId);
+  if (!campaign) return { ok: false, response: json(404, { error: "not_found" }) };
+  if (campaign.linkOnly) return { ok: false, response: json(409, { error: "link_only" }) };
+  return { ok: true, ctx, campaign };
+}
+
+export { pageAddress, previewAddress } from "./paths";
+
+/** What the page view and the page card read. */
+export interface SitePageView {
+  campaignId: string;
+  look: PageDraft["look"];
+  draft: PageDraft;
+  checks: PageCheck[];
+  draftChanged: boolean;
+  /** When the draft last changed: the editor sends it back with each save, so a change since is caught. */
+  updatedAt: string;
+  liveVersion: number | null;
+  liveSince: string | null;
+  versions: VersionLine[];
+  /** An exploring idea moves to Testing when its page is first published. */
+  exploring: boolean;
+  /** Taken down after a report by the people who run this copy: Publish and Restore are refused. */
+  takenDown: boolean;
+}
+
+/** The page as the screens show it. */
+export async function sitePageView(ctx: TenantContext, campaign: Campaign, page: SitePage, deps: Pick<PageAdminDeps, "db" | "controlDb"> = {}): Promise<SitePageView> {
+  const takedown = await getPageTakedown(ctx.tenantId, campaign.id, deps.controlDb).catch(() => null);
+  return {
+    campaignId: campaign.id,
+    look: page.draft.look,
+    draft: page.draft,
+    checks: page.draftChecks ?? [],
+    draftChanged: page.draftChanged,
+    updatedAt: page.updatedAt,
+    liveVersion: page.liveVersion,
+    liveSince: page.liveSince,
+    versions: await listSitePageVersions(ctx, campaign.id, deps),
+    exploring: campaign.idea?.status === "exploring",
+    takenDown: takedown !== null,
+  };
+}
+
+function pageDeps(ctx: TenantContext, deps: PageAdminDeps): PageDeps {
+  return {
+    db: deps.db,
+    controlDb: deps.controlDb,
+    nowMs: deps.nowMs,
+    tenant: deps.tenant,
+    check: deps.check ?? ((draft, campaign, tenant) => runPageChecks(ctx, draft, campaign, tenant)),
+  };
+}
+
+/** GET: the idea's page with its checks and versions, or null before Make a page. Members may look. */
+export async function handleGetSitePage(req: Request, campaignId: string, deps: PageAdminDeps = {}): Promise<Response> {
+  const g = await gate(req, campaignId, { write: false }, deps);
+  if (!g.ok) return g.response;
+  const page = await getSitePage(g.ctx, campaignId, deps);
+  return json(200, { page: page ? await sitePageView(g.ctx, g.campaign, page, deps) : null });
+}
+
+/** POST: Make a page from the idea's own words. Admins only. */
+export async function handleMakeSitePage(req: Request, campaignId: string, deps: PageAdminDeps = {}): Promise<Response> {
+  const g = await gate(req, campaignId, { write: true, editor: true }, deps);
+  if (!g.ok) return g.response;
+  const tenant = deps.tenant !== undefined ? deps.tenant : await getTenantById(g.ctx.tenantId).catch(() => null);
+  const made = await makeSitePage(g.ctx, campaignId, { ...pageDeps(g.ctx, deps), tenant });
+  if (!made.ok) return json(made.status, { error: made.error });
+  return json(201, { page: await sitePageView(g.ctx, g.campaign, made.value, deps) });
+}
+
+// expectUpdatedAt: the draft the person saw, so a draft changed since answers 409 draft_changed.
+const expectUpdatedAt = z.string().min(1).max(40).optional();
+const PublishSchema = z.object({ expectVersion: z.number().int().min(0), expectUpdatedAt }).strict();
+const RestoreSchema = z.object({ version: z.number().int().min(1), expectVersion: z.number().int().min(0), expectUpdatedAt }).strict();
+
+/** POST: publish the draft. `expectVersion` is the live version the person saw (0 for none). Admins only. */
+export async function handlePublishSitePage(req: Request, campaignId: string, deps: PageAdminDeps = {}): Promise<Response> {
+  const g = await gate(req, campaignId, { write: true }, deps);
+  if (!g.ok) return g.response;
+  const body = PublishSchema.safeParse(await req.json().catch(() => null));
+  if (!body.success) return json(400, { error: "invalid_input" });
+  const done = await publishSitePage(g.ctx, campaignId, { ...pageDeps(g.ctx, deps), expectVersion: body.data.expectVersion, expectUpdatedAt: body.data.expectUpdatedAt });
+  if (!done.ok) return json(done.status, { error: done.error, ...(done.error === "checks_failed" ? { checks: done.detail } : {}) });
+  const campaign = done.value.movedToTesting ? { ...g.campaign, idea: { ...g.campaign.idea, status: "testing" as const } } : g.campaign;
+  return json(200, { page: await sitePageView(g.ctx, campaign, done.value.page, deps), version: done.value.version.number, movedToTesting: done.value.movedToTesting });
+}
+
+/** POST: make an earlier version live again, as a new version, and the draft. Admins only. */
+export async function handleRestoreSitePage(req: Request, campaignId: string, deps: PageAdminDeps = {}): Promise<Response> {
+  const g = await gate(req, campaignId, { write: true }, deps);
+  if (!g.ok) return g.response;
+  const body = RestoreSchema.safeParse(await req.json().catch(() => null));
+  if (!body.success) return json(400, { error: "invalid_input" });
+  const done = await restoreSitePage(g.ctx, campaignId, body.data.version, { ...pageDeps(g.ctx, deps), expectVersion: body.data.expectVersion, expectUpdatedAt: body.data.expectUpdatedAt });
+  if (!done.ok) return json(done.status, { error: done.error, ...(done.error === "checks_failed" ? { checks: done.detail } : {}) });
+  return json(200, { page: await sitePageView(g.ctx, g.campaign, done.value.page, deps), version: done.value.version.number });
+}
+
+/** The most a draft save's body may weigh: six blocks at their limits come to well under half of it. */
+export const DRAFT_BODY_LIMIT = 64_000;
+
+const DraftBodySchema = z.object({ draft: z.unknown(), expectUpdatedAt: z.string().min(1).max(40) }).strict();
+
+/**
+ * PUT: save the draft the editor holds, with `expectUpdatedAt` from the person's last read or save.
+ * Answers when it saved, the checks and whether it differs from live; 409 draft_changed when it
+ * changed since; 400 invalid_draft with where. Admins only, with the editor on.
+ */
+export async function handleSaveSitePageDraft(req: Request, campaignId: string, deps: PageAdminDeps = {}): Promise<Response> {
+  const g = await gate(req, campaignId, { write: true, editor: true }, deps);
+  if (!g.ok) return g.response;
+  const text = await req.text().catch(() => "");
+  if (text.length > DRAFT_BODY_LIMIT) return json(413, { error: "too_large" });
+  let raw: unknown = null;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    raw = null;
+  }
+  const body = DraftBodySchema.safeParse(raw);
+  if (!body.success) return json(400, { error: "invalid_input" });
+  const saved = await saveSitePageDraft(g.ctx, campaignId, body.data.draft, { ...pageDeps(g.ctx, deps), expectUpdatedAt: body.data.expectUpdatedAt });
+  if (!saved.ok) return json(saved.status, { error: saved.error, ...(saved.error === "invalid_draft" ? { issues: saved.detail } : {}) });
+  return json(200, { saved: { updatedAt: saved.value.updatedAt, checks: saved.value.draftChecks, draftChanged: saved.value.draftChanged } });
+}

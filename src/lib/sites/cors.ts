@@ -5,6 +5,7 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import type { PageKey } from "@/lib/types/pageKey";
 import { isSitesTestSignupsEnabled } from "./flags";
 import { isLocalOrigin, isVerifiedOrigin, normaliseOrigin, pageOrigins } from "./origins";
+import { brandPageAddresses } from "./tagVerify";
 import { isPageKeyId, resolvePageKey } from "./pageKeys";
 import { PAGE_REFUSALS, type PageRefusal } from "./words";
 
@@ -16,8 +17,9 @@ import { PAGE_REFUSALS, type PageRefusal } from "./words";
  * - the key is live and names this launch (the brand and launch come from the key, never the
  *   request), and
  * - the page's `Origin` is exactly one of the brand's verified web routing domains
- *   (`allowedOrigins`, kept by provisionWebRouting), or, as a test, `localhost` or `127.0.0.1` on
- *   any port while SITES_TEST_SIGNUPS_ENABLED is on.
+ *   (`allowedOrigins`, kept by provisionWebRouting) or, while SITES_TAG_VERIFY_ENABLED is on, one
+ *   of its page addresses proven by a tag (`pageTagOrigins`, src/lib/sites/tagVerify.ts), or, as a
+ *   test, `localhost` or `127.0.0.1` on any port while SITES_TEST_SIGNUPS_ENABLED is on.
  *
  * No wildcards and no cookies: the origin is echoed with `Vary: Origin` and credentials are
  * never allowed. CORS is not the lock: a script outside a browser can claim any origin, so the
@@ -70,7 +72,7 @@ export type PageCheck =
       origin: string;
       /** A test: the page is on a person's own computer, or the part asked for one. */
       test: boolean;
-      /** The brand's verified origins, for links back to the page. */
+      /** Where the brand's pages may be (brandPageAddresses), for links back to the page. */
       allowedOrigins: string[];
     }
   | { ok: false; error: PageRefusal };
@@ -78,13 +80,16 @@ export type PageCheck =
 // The brand's verified origins and status change rarely; a short cache spares a read per request.
 const TENANT_CACHE_MS = 60_000;
 const MAX_TENANTS = 2_000;
-const tenantCache = new Map<string, { value: { allowedOrigins: string[]; active: boolean } | null; until: number }>();
+type BrandOrigins = { allowedOrigins: string[]; pageTagOrigins: string[]; pageTagClaims: unknown; active: boolean };
+const tenantCache = new Map<string, { value: BrandOrigins | null; until: number }>();
 
 async function brandOrigins(tenantId: string, nowMs: number, db?: FirestoreLike) {
   const hit = tenantCache.get(tenantId);
   if (hit && hit.until > nowMs) return hit.value;
   const tenant = await getTenantById(tenantId, db);
-  const value = tenant ? { allowedOrigins: tenant.allowedOrigins ?? [], active: tenant.status !== "suspended" } : null;
+  const value = tenant
+    ? { allowedOrigins: tenant.allowedOrigins ?? [], pageTagOrigins: tenant.pageTagOrigins ?? [], pageTagClaims: tenant.pageTagClaims, active: tenant.status !== "suspended" }
+    : null;
   if (tenantCache.size >= MAX_TENANTS) {
     const oldest = tenantCache.keys().next().value;
     if (oldest !== undefined) tenantCache.delete(oldest);
@@ -94,12 +99,22 @@ async function brandOrigins(tenantId: string, nowMs: number, db?: FirestoreLike)
 }
 
 /**
- * The brand's verified domains a page of its own may be on, without YouGrow's own addresses, from
- * the same short cache: where an embed's page may join the launch's list (Your pages).
+ * The brand's verified domains a page of its own may be on (and its page addresses proven by a tag,
+ * while SITES_TAG_VERIFY_ENABLED is on), without YouGrow's own addresses, from the same short cache:
+ * where an embed's page may join the launch's list (Your pages).
  */
 export async function brandPageOrigins(tenantId: string, opts: { exclude?: readonly string[]; nowMs?: number; db?: FirestoreLike } = {}): Promise<string[]> {
-  const brand = await brandOrigins(tenantId, opts.nowMs ?? Date.now(), opts.db);
-  return brand?.active ? pageOrigins(brand.allowedOrigins, opts.exclude ?? []) : [];
+  const nowMs = opts.nowMs ?? Date.now();
+  const brand = await brandOrigins(tenantId, nowMs, opts.db);
+  return brand?.active ? pageOrigins(brandPageAddresses(brand, nowMs), opts.exclude ?? []) : [];
+}
+
+/**
+ * Forget a brand's cached origins on this instance, after its page addresses change, so a removed
+ * or dropped address stops working here at once. Other instances follow within TENANT_CACHE_MS.
+ */
+export function forgetBrandOrigins(tenantId: string): void {
+  tenantCache.delete(tenantId);
 }
 
 /** Test helper. */
@@ -133,8 +148,11 @@ export async function checkPageRequest(
   }
   if (!brand || !brand.active) return { ok: false, error: "unknown_tenant" };
   const testsOn = isSitesTestSignupsEnabled();
-  const base = { ok: true as const, ctx: resolved.ctx, key: resolved.key, origin, allowedOrigins: brand.allowedOrigins };
-  if (isVerifiedOrigin(origin, brand.allowedOrigins)) {
+  // Where the brand's pages may be: its verified domains, and its page addresses proven by a tag
+  // while SITES_TAG_VERIFY_ENABLED is on (the switch read now, not when the brand was cached).
+  const places = brandPageAddresses(brand, nowMs);
+  const base = { ok: true as const, ctx: resolved.ctx, key: resolved.key, origin, allowedOrigins: places };
+  if (isVerifiedOrigin(origin, places)) {
     if (opts.wantsTest && !testsOn) return { ok: false, error: "tests_off" };
     return { ...base, test: Boolean(opts.wantsTest) };
   }

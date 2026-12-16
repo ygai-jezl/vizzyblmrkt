@@ -20,7 +20,9 @@ export const dynamic = "force-dynamic";
 const IngestSchema = z.object({
   ownerKind: KnowledgeOwnerKind,
   ownerId: z.string().min(1),
-  source: KnowledgeChunkSource,
+  // A Google Drive file is read by the app through its own route (api/admin/knowledge/drive), never
+  // by the worker, which can't read one: refused here.
+  source: KnowledgeChunkSource.exclude(["google_drive"]),
   // A raw string (validated by validateIngestUrl below, which requires https + a
   // resolvable host). NOT z.string().url() — that rejects a scheme-less "github.com/
   // foo" that we happily default to https; the front door should be forgiving.

@@ -237,6 +237,26 @@ export const ConnectionHealthSchema = z.object({
   consecutiveContextFailures: z.number().int().nonnegative().optional(),
 });
 
+/**
+ * Which app builder a connected product is built with (Work task 34): today Base44 or nothing.
+ * src/lib/connect/builtWith.ts recognises it; `by` says how.
+ */
+export const BUILT_WITH_PLATFORMS = ["base44"] as const;
+export type BuiltWithPlatform = (typeof BUILT_WITH_PLATFORMS)[number];
+export const BUILT_WITH_BY = ["address", "chosen", "base44"] as const;
+export type BuiltWithBy = (typeof BUILT_WITH_BY)[number];
+/** A Base44 app id: 24 lower-case hex characters, as in https://app.base44.com/apps/<id>/editor. */
+export const BASE44_APP_ID_RE = /^[a-f0-9]{24}$/;
+export const BuiltWithSchema = z.object({
+  platform: z.enum(BUILT_WITH_PLATFORMS),
+  /** The Base44 app's id, once Base44 has named it; null until then. */
+  appId: z.string().regex(BASE44_APP_ID_RE).nullable().default(null),
+  by: z.enum(BUILT_WITH_BY),
+  /** When it was recognised, ISO. */
+  at: z.string(),
+});
+export type BuiltWith = z.infer<typeof BuiltWithSchema>;
+
 export const ProductConnectionSchema = z.object({
   id: z.string(),
   tenantId: z.string(),
@@ -302,6 +322,8 @@ export const ProductConnectionSchema = z.object({
     })
     .nullable()
     .optional(),
+  /** The app builder it is built with (BASE44_CONNECT_ENABLED); absent or null = not known. */
+  builtWith: BuiltWithSchema.nullable().optional(),
   createdBy: z.string().nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),

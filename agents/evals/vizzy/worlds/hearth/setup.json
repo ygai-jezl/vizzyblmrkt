@@ -385,6 +385,12 @@
             "url": "https://app.example.test/help/waitlist-on-any-page"
           },
           {
+            "page": "make-a-page",
+            "title": "Make a page for your idea",
+            "summary": "Make a page for an idea from its own words, check it, preview it with your team and publish it, then put an older version back.",
+            "url": "https://app.example.test/help/make-a-page"
+          },
+          {
             "page": "page-visits",
             "title": "See how your page is doing",
             "summary": "Read the Page card: visits, sign-ups and the sign-up rate for each page and source, Your pages and Connect a page.",
@@ -527,6 +533,12 @@
             "title": "Connect your product",
             "summary": "Connect your app, learn its onboarding steps from its code, and hand the rest to your developer.",
             "url": "https://app.example.test/help/connect-your-product"
+          },
+          {
+            "page": "grow-your-base44-app",
+            "title": "Grow your Base44 app",
+            "summary": "Built your app with Base44? Connect it, hand Base44's AI one prompt to send your sign ups, and put your waitlist in the app.",
+            "url": "https://app.example.test/help/grow-your-base44-app"
           },
           {
             "page": "invite-your-waitlist",

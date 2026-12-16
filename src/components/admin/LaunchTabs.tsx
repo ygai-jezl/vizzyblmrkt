@@ -17,7 +17,7 @@ export function LaunchTabs({ campaignId }: { campaignId: string }) {
   const tabs: Array<{ href: string; label: string; exact: boolean; also?: string[] }> = isNavV2Phase3Enabled()
     ? [
         { href: base, label: "Overview", exact: true },
-        { href: `${base}/widget`, label: "Page & widget", exact: false },
+        { href: `${base}/widget`, label: "Page & widget", exact: false, also: [`${base}/page`] },
         { href: `${base}/signups`, label: "Signups", exact: false },
         { href: `${base}/emails`, label: "Emails", exact: false, also: [`${base}/journey`, `${base}/broadcasts`, `${base}/invites`] },
         { href: `${base}/analytics`, label: "Analytics", exact: false },
@@ -29,7 +29,7 @@ export function LaunchTabs({ campaignId }: { campaignId: string }) {
         { href: `${base}/analytics`, label: "Analytics", exact: false },
         { href: `${base}/broadcasts`, label: "Broadcasts", exact: false },
         { href: `${base}/journey`, label: "Journey", exact: false },
-        { href: `${base}/widget`, label: "Embed & Design", exact: false },
+        { href: `${base}/widget`, label: "Embed & Design", exact: false, also: [`${base}/page`] },
         { href: `${base}/settings`, label: "Settings", exact: false },
       ];
 

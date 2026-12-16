@@ -105,7 +105,8 @@ env:
   #     FEATURE_MONTHLY_LIMITS                                      next_up=100,competitor_articles=200
   #     PLANS_NEW_ORGANISATION_PLAN                                 free (unset: self_hosted, everything open)
   #     LOOPS_OPERATOR_EMAILS                                       who sees this copy's own learning loop
-  #                                                                 and its weekly retro
+  #                                                                 and its weekly retro, and who sees
+  #                                                                 page reports and can take pages down
   #     LOOPS_SOURCE_REPO                                           this copy's own repo, as owner/name; also
   #                                                                 the repo Work's delivery line follows here
   #                                                                 and the repo whose pull requests the weekly
@@ -607,6 +608,32 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Block pages at an idea's own address (/waitlist/<idea>): the live version in its look, by the
+  # idea's status (needs SITES_PAGES_ENABLED and SITES_LOOKS_ENABLED).
+  - variable: SITES_BLOCKS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Drafts, checks, Publish, Versions, the team only preview, Report this page, Page reports and
+  # take downs (needs SITES_BLOCKS_ENABLED).
+  - variable: SITES_PUBLISH_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Make a page, the page card on the Page & widget tab and the page view (needs
+  # SITES_PUBLISH_ENABLED).
+  - variable: SITES_EDITOR_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # A page address proven by a tag: a brand adds an address it can't add DNS records to (such as
+  # an app on a builder's own domain), puts a meta tag on its home page, and pages there take
+  # sign-ups and visits (needs SITES_PAGE_KEYS_ENABLED). A weekly check drops an address whose tag
+  # has gone.
+  - variable: SITES_TAG_VERIFY_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
 
   # == Lifecycle journeys and connected products ==
   # Connected products and their journeys, and API v2 (/api/v2/users).
@@ -714,6 +741,12 @@ env:
     availability:
       - RUNTIME
   - variable: CATALOG_HISTORY_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Built with Base44 in Connect a product: the prompt for Base44's AI, the guide at
+  # /developers/base44 and the Base44 card on Home (needs API_V2_ENABLED).
+  - variable: BASE44_CONNECT_ENABLED
     value: "false"
     availability:
       - RUNTIME
@@ -1833,6 +1866,12 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Google Docs, Slides and Sheets picked from Drive in a programme's Knowledge, read
+  # by the app itself (needs CONNECTOR_GOOGLE_DRIVE_ENABLED).
+  - variable: KNOWLEDGE_GOOGLE_DRIVE_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # Disconnect also cancels YouGrow's access at GitLab and on an older GitHub connection.
   - variable: CONNECTOR_REVOKE_ENABLED
     value: "false"
@@ -1953,6 +1992,21 @@ env:
   # recurring revenue and paying subscribers, so a lender pack's 12 months come from Stripe
   # (needs CONNECTORS_ENABLED; Stripe needs CONNECTOR_STRIPE_ENABLED).
   - variable: CONNECTOR_MONTHS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Papermark, read from Papermark's MCP server with a Read Only API token: each share link's views,
+  # viewers and time spent, and, with CONNECTOR_PERSONAL_DATA_ENABLED, who in the brand opened it
+  # (needs CONNECTORS_ENABLED and CONNECTOR_MCP_ENABLED).
+  - variable: CONNECTOR_PAPERMARK_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
+  # Personal data from connectors: streams about people, such as who opened a shared link, matched
+  # by email to people already in the brand and the email then dropped. Turn it on only once your
+  # privacy notice and data processing agreement name the data. Off, connectors still connect and
+  # give everything else (needs CONNECTORS_ENABLED).
+  - variable: CONNECTOR_PERSONAL_DATA_ENABLED
     value: "false"
     availability:
       - RUNTIME

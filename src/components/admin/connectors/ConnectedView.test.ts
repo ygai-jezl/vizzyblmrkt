@@ -157,6 +157,19 @@ describe("Connected, for an admin", () => {
   });
 });
 
+describe("Connected, a connector in beta", () => {
+  it("tags its row beside the name and its Manage panel's heading, and no other connection", () => {
+    const pm = connectionView({ id: "dcn_pppppppppppppppppppp", connectorId: "papermark", connectorName: "Papermark", label: "Papermark", connectorBeta: true });
+    const html = render({ connections: [pm, CF] });
+    const text = textOf(html);
+    expect(text).toContain("Papermark Beta");
+    // The row, and the Manage panel open on it (the first connection is picked).
+    expect(text.split("Beta").length).toBe(3);
+    expect(textOf(html.slice(html.indexOf('id="manage-title"')))).toMatch(/^[^]*?Papermark[^]*?Beta/);
+    expect(textOf(render())).not.toContain("Beta");
+  });
+});
+
 describe("Connected's panel stays on the connection acted on", () => {
   type Answer = { ok: true; data: unknown } | { ok: false; status: number; error: string; message: string };
   const ok = (data: unknown): Answer => ({ ok: true, data });
@@ -297,6 +310,12 @@ describe("Connected's panel stays on the connection acted on", () => {
     expect(connectionWords(SC)).toBe("Google Search Console for acme.example (whole domain)");
     expect(connectionWords(CF)).toBe("Cloudflare for Zone 012345…cdef");
     expect(connectionWords(connectionView({ connectorName: "Google Analytics 4", label: "Google Analytics 4", needsAccount: true, details: { account: "" } }))).toBe("Google Analytics 4");
+    // A provider that names no account (Papermark): the connection is its connector, with nothing more to say.
+    const pm = connectionView({ connectorId: "papermark", connectorName: "Papermark", label: "Papermark", details: { account: "papermark" } });
+    expect(connectionWords(pm)).toBe("Papermark");
+    const shown = textOf(render({ connections: [pm] }));
+    expect(shown).toContain("Papermark");
+    expect(shown).not.toMatch(/papermark|No property chosen yet/);
     expect(textOf(render({ connections: [{ ...CF, label: "acme.example" }] }))).toContain("Cloudflare · acme.example Needs attention");
   });
 });

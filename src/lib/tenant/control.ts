@@ -1545,15 +1545,19 @@ export async function addAllowedOrigin(
   db: FirestoreLike = getDb() as unknown as FirestoreLike,
 ): Promise<{ added: boolean }> {
   const ref = db.collection("tenants").doc(tenantId);
-  const snap = await ref.get();
-  if (!snap.exists) throw new TenantIsolationError(`tenant ${tenantId} not found`);
-  const current = (snap.data()?.allowedOrigins as string[] | undefined) ?? [];
-  if (current.includes(origin)) return { added: false };
-  await ref.update({
-    allowedOrigins: [...current, origin],
-    updatedAt: new Date().toISOString(),
+  // In a transaction, so of two calls at once only one is told it added the origin: the caller
+  // that may take it back again (provisionWebRouting) never removes one another call granted.
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new TenantIsolationError(`tenant ${tenantId} not found`);
+    const current = (snap.data()?.allowedOrigins as string[] | undefined) ?? [];
+    if (current.includes(origin)) return { added: false };
+    tx.update(ref, {
+      allowedOrigins: [...current, origin],
+      updatedAt: new Date().toISOString(),
+    });
+    return { added: true };
   });
-  return { added: true };
 }
 
 /** Remove an allow-listed origin from a tenant (revoke web routing). Idempotent. */
@@ -1563,15 +1567,17 @@ export async function removeAllowedOrigin(
   db: FirestoreLike = getDb() as unknown as FirestoreLike,
 ): Promise<{ removed: boolean }> {
   const ref = db.collection("tenants").doc(tenantId);
-  const snap = await ref.get();
-  if (!snap.exists) return { removed: false };
-  const current = (snap.data()?.allowedOrigins as string[] | undefined) ?? [];
-  if (!current.includes(origin)) return { removed: false };
-  await ref.update({
-    allowedOrigins: current.filter((o) => o !== origin),
-    updatedAt: new Date().toISOString(),
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return { removed: false };
+    const current = (snap.data()?.allowedOrigins as string[] | undefined) ?? [];
+    if (!current.includes(origin)) return { removed: false };
+    tx.update(ref, {
+      allowedOrigins: current.filter((o) => o !== origin),
+      updatedAt: new Date().toISOString(),
+    });
+    return { removed: true };
   });
-  return { removed: true };
 }
 
 /**

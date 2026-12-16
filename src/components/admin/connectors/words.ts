@@ -45,6 +45,7 @@ export const CATEGORY_GROUPS: ReadonlyArray<{ id: string; label: string; categor
   { id: "shop", label: "Shop", categories: ["shop"] },
   { id: "payments", label: "Payments and sales", categories: ["payments"] },
   { id: "files", label: "Files and documents", categories: ["files"] },
+  { id: "fundraising", label: "Fundraising", categories: ["fundraising"] },
 ];
 
 /** The display group a manifest's category falls in; one this build doesn't know shows as itself. */
@@ -139,6 +140,17 @@ export const TONE_CLASS: Readonly<Record<Tone, string>> = {
 export const CARD = "rounded-xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-950";
 export const HINT = "text-xs leading-relaxed text-neutral-500 dark:text-neutral-400";
 export const TAG = "inline-flex items-center rounded-full border px-2 py-0.5 text-xs";
+/** A connector in beta: sky, so it reads as new, never amber, which says something needs fixing; normal weight in a bold heading too. */
+export const BETA_TAG = "border-sky-300 font-normal text-sky-800 dark:border-sky-800 dark:text-sky-300";
+export const BETA_LABEL = "Beta";
+/** What a person does when a beta connector looks wrong. */
+export const BETA_ASK = "If something looks wrong, tell whoever runs your copy of YouGrow.";
+
+/** A beta connector's line on its Listing and the help page: "The Papermark connector is in beta. <why> <ask>". */
+export function betaLine(name: string, reason: string): string {
+  return `The ${name} connector is in beta. ${reason} ${BETA_ASK}`;
+}
+
 export const BUTTON =
   "inline-flex items-center justify-center rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-900";
 export const BUTTON_PRIMARY =
@@ -334,9 +346,13 @@ export function youNeedOf(listing: Pick<ConnectorListing, "name" | "connect" | "
 /** The "Limits" lines: the live read caps, and Google's sign in limit when Sign in is offered. */
 export function limitsOf(listing: Pick<ConnectorListing, "ready"> & Partial<Pick<ConnectorListing, "produces" | "uses">>, chat: boolean): string[] {
   if (listingGivesFiles(listing)) return [listing.uses?.includes("files.save") ? LISTING_COPY.filesLimitSaving : LISTING_COPY.filesLimit, LISTING_COPY.googleLimit];
-  const reads = chat
-    ? `Vizzy reads up to ${LIVE_LIMITS.maxDays} days and ${LIVE_LIMITS.maxRows} rows at a time.`
-    : `Each read covers up to ${LIVE_LIMITS.maxDays} days and ${LIVE_LIMITS.maxRows} rows.`;
+  // Vizzy's generic reads only where the connector says so (vizzy.read); a list in pages gives more rows.
+  const produces = listing.produces ?? [];
+  const rows = Math.max(LIVE_LIMITS.maxRows, ...produces.map((p) => p.rows ?? 0));
+  // Days only where some stream is read for days; a list as it stands now has none.
+  const dated = !produces.length || produces.some((p) => p.dated !== false);
+  const span = dated ? `up to ${LIVE_LIMITS.maxDays} days and ${rows} rows` : `up to ${rows} rows`;
+  const reads = chat && listing.uses?.includes("vizzy.read") ? `Vizzy reads ${span} at a time.` : dated ? `Each read covers ${span}.` : `Each read gives ${span}.`;
   return listing.ready.includes("oauth_pkce") ? [reads, LISTING_COPY.googleLimit] : [reads];
 }
 
@@ -493,6 +509,8 @@ export const CONNECTED_COPY = {
   // A files connection (Google Drive and Slides) has no numbers to read: these say what is true of it.
   filesTurnedOff: "This connector is turned off in this copy of YouGrow, so no one can pick its files. It works again when it is turned back on.",
   filesConfirmDisconnect: "YouGrow deletes the sign in it keeps for it. Your files stay in your Drive as they are.",
+  /** Added to the files confirm while this copy reads picked files into Knowledge (feedsKnowledge). */
+  filesConfirmKnowledge: "Text read into Knowledge stays until you delete its source.",
   filesManageHint: "Disconnect deletes the sign in YouGrow keeps for it. Pause keeps Google's Picker closed until you resume.",
   chooseRow: "Choose a connection in the table to manage it.",
 } as const;
@@ -501,7 +519,10 @@ export const CONNECTED_COPY = {
 export const disconnectedWords = (what: string, message: string) => `${what} is disconnected. ${message}`;
 
 /** The fields that name a connection in words. */
-type Named = Pick<ConnectionView, "connectorName" | "label" | "details" | "gives">;
+type Named = Pick<ConnectionView, "connectorName" | "label" | "details" | "gives" | "feedsKnowledge"> & Partial<Pick<ConnectionView, "connectorId">>;
+
+/** True when a connection's account is its connector's own id: the provider names no account, so there is nothing more to say. */
+export const accountIsConnector = (c: Partial<Pick<ConnectionView, "connectorId" | "details">>) => !!c.connectorId && c.details?.account === c.connectorId;
 
 /**
  * What a connection reads, as its panel and Disconnect name it: its label when it has its own, else
@@ -510,7 +531,7 @@ type Named = Pick<ConnectionView, "connectorName" | "label" | "details" | "gives
  */
 export function readsWords(c: Named): string {
   if (c.label && c.label !== c.connectorName) return c.label;
-  if (c.gives === "files") return "";
+  if (c.gives === "files" || accountIsConnector(c)) return "";
   return c.details?.account ? accountWords(c.details.account) : "";
 }
 
@@ -531,9 +552,11 @@ export function nameAmong(
   return among.some((o) => o.id !== c.id && o.connectorId === c.connectorId) ? connectionWords(c) : c.connectorName;
 }
 
-/** Disconnect's confirm, naming the connection it disconnects. */
+/** Disconnect's confirm, naming the connection it disconnects; a files connection's says what Knowledge keeps, while it reads them. */
 export const confirmDisconnectWords = (c: Named) =>
-  `Disconnect ${connectionWords(c)}? ${c.gives === "files" ? CONNECTED_COPY.filesConfirmDisconnect : CONNECTED_COPY.confirmDisconnect}`;
+  `Disconnect ${connectionWords(c)}? ${
+    c.gives === "files" ? (c.feedsKnowledge ? `${CONNECTED_COPY.filesConfirmDisconnect} ${CONNECTED_COPY.filesConfirmKnowledge}` : CONNECTED_COPY.filesConfirmDisconnect) : CONNECTED_COPY.confirmDisconnect
+  }`;
 
 export const HOW_LABELS: Readonly<Record<ConnectMethodName, string>> = {
   token_fields: "API token",

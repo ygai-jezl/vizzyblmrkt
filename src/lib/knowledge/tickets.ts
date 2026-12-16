@@ -2,10 +2,12 @@ import { createHash } from "node:crypto";
 import { forTenant, TenantIsolationError } from "@/lib/tenant";
 import type { TenantContext, FirestoreLike } from "@/lib/tenant/types";
 import type {
+  DriveKnowledgeFile,
   KnowledgeChunkSource,
   KnowledgeOwnerKind,
 } from "@/lib/types/knowledgeBase";
 import type { IngestionStatus } from "@/lib/types/ingestionTicket";
+import { isStaleDriveRead } from "./driveSource";
 
 /**
  * The knowledge-ingestion ticket queue (Firestore `ingestion_tickets`,
@@ -37,6 +39,8 @@ export interface EnqueueIngestionInput {
   /** Read a web source as one page, with no crawl. Left out = keep what the source already
    *  is (a re-ingest that doesn't say stays one page if it was). */
   onePage?: boolean;
+  /** A Google Drive source's file, as Drive described it (source `google_drive` only). */
+  driveFile?: DriveKnowledgeFile;
 }
 
 /**
@@ -65,13 +69,24 @@ export function ingestionDedupeKey(
   return `tkt_${h}`;
 }
 
+/** The most active tickets read to count them: far past the cap, so the count stays exact where it matters. */
+const ACTIVE_READ_LIMIT = 500;
+
+/**
+ * The sources being read now, against the brand's cap. A Google Drive read still running after 15
+ * minutes never finished (isStaleDriveRead), so it doesn't count: it can't hold the cap forever.
+ * Reads the active tickets' status and times (the same filter the count used), which are few.
+ */
 export async function activeIngestionCount(
   ctx: TenantContext,
   db?: FirestoreLike,
+  now: Date = new Date(),
 ): Promise<number> {
-  return forTenant(ctx, db).ingestionTickets.count([
-    ["status", "in", ACTIVE_STATUSES],
-  ]);
+  const active = await forTenant(ctx, db).ingestionTickets.findFields(["source", "status", "startedAt", "createdAt"], {
+    where: [["status", "in", ACTIVE_STATUSES]],
+    limit: ACTIVE_READ_LIMIT,
+  });
+  return active.filter((t) => !isStaleDriveRead(t, now.getTime())).length;
 }
 
 export type EnqueueResult =
@@ -82,10 +97,11 @@ export async function enqueueIngestionTicket(
   ctx: TenantContext,
   input: EnqueueIngestionInput,
   db?: FirestoreLike,
+  at: Date = new Date(),
 ): Promise<EnqueueResult> {
   const repo = forTenant(ctx, db).ingestionTickets;
   const ticketId = ingestionDedupeKey(ctx.tenantId, input);
-  const now = new Date().toISOString();
+  const now = at.toISOString();
 
   const existing = await repo.getById(ticketId);
   if (existing) {
@@ -95,7 +111,7 @@ export async function enqueueIngestionTicket(
     }
     // Terminal → allow re-ingest: it becomes active again, so respect the cap;
     // refresh topic/tags too (they may have changed), then reset to pending.
-    if ((await activeIngestionCount(ctx, db)) >= maxActiveIngestions()) {
+    if ((await activeIngestionCount(ctx, db, at)) >= maxActiveIngestions()) {
       return { status: "rate_limited", ticketId: null };
     }
     await repo.update(ticketId, {
@@ -103,9 +119,11 @@ export async function enqueueIngestionTicket(
       topic: input.topic,
       tags: input.tags,
       ...(input.onePage !== undefined ? { onePage: input.onePage } : {}),
+      ...(input.driveFile ? { driveFile: input.driveFile } : {}),
       lastError: null,
       claimedAt: null,
-      chunksWritten: 0,
+      // A Drive file's old chunks stay live until the new read writes its own, so its count stays too.
+      ...(input.driveFile ? {} : { chunksWritten: 0 }),
       pagesProcessed: 0,
       startedAt: null,
       finishedAt: null,
@@ -113,7 +131,7 @@ export async function enqueueIngestionTicket(
     return { status: "retried", ticketId, onePage: input.onePage ?? (existing.onePage === true) };
   }
 
-  if ((await activeIngestionCount(ctx, db)) >= maxActiveIngestions()) {
+  if ((await activeIngestionCount(ctx, db, at)) >= maxActiveIngestions()) {
     return { status: "rate_limited", ticketId: null };
   }
   try {
@@ -127,6 +145,7 @@ export async function enqueueIngestionTicket(
       topic: input.topic,
       tags: input.tags,
       ...(input.onePage !== undefined ? { onePage: input.onePage } : {}),
+      ...(input.driveFile ? { driveFile: input.driveFile } : {}),
       status: "pending",
       dedupeKey: ticketId,
       attempts: 0,

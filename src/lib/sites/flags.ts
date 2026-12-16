@@ -5,8 +5,8 @@ import { isWorkKeysEnabled } from "@/lib/work/flags";
  * page it hosts, the page keys that let that page talk to YouGrow, and test sign-ups from a
  * person's own computer. Then page visits and the sign-up rate (Work task 20, slice 2), and the
  * brand's look (Work task 21, slice 3), and building a page in a person's own AI editor (Work task
- * 22, slice 4). Each switch is off unless it is exactly "true", and off
- * means the app behaves as it did before.
+ * 22, slice 4), and a page for any idea made from blocks (Work task 23, slice 5). Each switch is off
+ * unless it is exactly "true", and off means the app behaves as it did before.
  */
 
 /** `/sites.js` (the waitlist parts) and the public form settings read. Off: both answer 404. */
@@ -82,4 +82,42 @@ export function isSitesMcpEnabled(): boolean {
  */
 export function isSitesEditorDoorEnabled(): boolean {
   return process.env.SITES_EDITOR_DOOR_ENABLED === "true" && isSitesMcpEnabled();
+}
+
+/**
+ * Block pages at an idea's own address (`/waitlist/<idea>`): once a page is published, the address
+ * draws its live version in its look, following the idea's status (needs SITES_PAGES_ENABLED and
+ * SITES_LOOKS_ENABLED). Off: the address shows today's sign-up page, published versions or not.
+ */
+export function isSitesBlocksEnabled(): boolean {
+  return process.env.SITES_BLOCKS_ENABLED === "true" && isSitesPagesEnabled() && isSitesLooksEnabled();
+}
+
+/**
+ * Drafts, the checks, Publish, Versions and Restore, the team only preview, Report this page,
+ * Page reports for the people who run the copy and take downs (needs SITES_BLOCKS_ENABLED). Off:
+ * none of these routes answer, no report link shows and nothing is taken down.
+ */
+export function isSitesPublishEnabled(): boolean {
+  return process.env.SITES_PUBLISH_ENABLED === "true" && isSitesBlocksEnabled();
+}
+
+/**
+ * Make a page, the page card on an idea's Page & widget tab, the page view and its help page
+ * (needs SITES_PUBLISH_ENABLED). Off: no card, no page view and no help page.
+ */
+export function isSitesEditorEnabled(): boolean {
+  return process.env.SITES_EDITOR_ENABLED === "true" && isSitesPublishEnabled();
+}
+
+/**
+ * A page address proven by a tag (Work task 34, Base44): on the Page & widget tab a brand adds an
+ * address it can't add DNS records to, such as an app on a builder's own domain, and proves it
+ * with a meta tag on that address's home page. Pages there then take sign-ups and visits like a
+ * verified domain, and a weekly check drops the address once its tag has gone (needs
+ * SITES_PAGE_KEYS_ENABLED, since those pages still name their launch with a page key). Off: no
+ * Add a page address, and a proven address is refused like any address the brand hasn't verified.
+ */
+export function isSitesTagVerifyEnabled(): boolean {
+  return process.env.SITES_TAG_VERIFY_ENABLED === "true" && isSitesPageKeysEnabled();
 }

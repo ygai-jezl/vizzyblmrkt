@@ -354,7 +354,8 @@ export async function generateNode(
       ...(pack ? packRefs(pack) : []),
       inputRef("map", "brand", input.brandMap?.rev),
       ...[...(brief.seen?.notes ?? []), ...(brief.seen?.questions ?? [])].map((n) => inputRef("note", n.id)),
-      ...(rag?.chunks ?? []).map((c) => (c.sourceUri ? hashedRef("know", c.sourceUri) : null)),
+      // A source with no address to show (a Drive file) is known by its ticket id instead.
+      ...(rag?.chunks ?? []).map((c) => (c.sourceUri ? hashedRef("know", c.sourceUri) : c.ticketId ? hashedRef("know", c.ticketId) : null)),
       ...(plan.knowledge.proofAssets ?? []).map((a) => hashedRef("proof", a)),
       ...(theirs?.angles ?? []).map((a) => hashedRef("cl", a.competitor, a.title, a.angle, a.publishedAt)),
       ...(coverage ? [hashedRef("cl", "coverage", JSON.stringify(coverage))] : []),

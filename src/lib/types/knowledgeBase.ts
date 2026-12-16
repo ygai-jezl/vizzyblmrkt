@@ -2,7 +2,8 @@ import { z } from "zod";
 
 /**
  * A semantically-chunked, vector-embedded knowledge snippet, ingested from an
- * external source (docs URL, live site, or a GitHub/GitLab repo) and used to
+ * external source (docs URL, live site, a GitHub/GitLab repo, or a Google Doc,
+ * Slides deck or Sheet picked from Drive) and used to
  * GROUND the AI agents via Firestore native vector search (`.findNearest()`).
  *
  * Knowledge ownership is POLYMORPHIC — a chunk belongs to either a campaign or a
@@ -18,8 +19,25 @@ export const KnowledgeChunkSource = z.enum([
   "website",
   "github",
   "gitlab",
+  // A Google Doc, Slides deck or Sheet picked from Drive (KNOWLEDGE_GOOGLE_DRIVE_ENABLED), read by
+  // the app itself (src/lib/knowledge/drive.ts), never by the knowledge worker.
+  "google_drive",
 ]);
 export type KnowledgeChunkSource = z.infer<typeof KnowledgeChunkSource>;
+
+/**
+ * The file a Google Drive source reads, as Drive described it when it was last read (never what
+ * the browser sent): the brand's Google Drive and Slides connection it is read through, its id,
+ * name, kind and Drive's edit date. Kept on the source's ingestion ticket.
+ */
+export const DriveKnowledgeFileSchema = z.object({
+  connectionId: z.string(),
+  fileId: z.string(),
+  name: z.string(),
+  mimeType: z.string(),
+  modifiedTime: z.string().nullable(),
+});
+export type DriveKnowledgeFile = z.infer<typeof DriveKnowledgeFileSchema>;
 
 /** What a knowledge base is attached to. */
 export const KnowledgeOwnerKind = z.enum(["campaign", "workspace"]);

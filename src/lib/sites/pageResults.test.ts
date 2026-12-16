@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { countWidgetView } from "@/lib/metrics/dailyCounts";
@@ -27,6 +27,7 @@ async function visits(db: FirestoreLike, count: number, page: string, source: st
 }
 
 beforeEach(() => __resetSeenPages());
+afterEach(() => vi.unstubAllEnvs());
 
 describe("pageResults", () => {
   it("adds up visits and sign-ups for the idea, each page and each source", async () => {
@@ -92,6 +93,35 @@ describe("pageResults", () => {
     signup(fake, {}, "ten_other");
     const r = await pageResults(CTX, "spring", 7, { db, nowMs: NOW });
     expect(r.totals).toEqual({ pageVisits: 2, pageSignups: 0, pageSignupRate: 0 });
+  });
+});
+
+describe("the hosted row's name", () => {
+  const PUBLISH = ["SITES_PAGES_ENABLED", "SITES_LOOKS_ENABLED", "SITES_BLOCKS_ENABLED", "SITES_PUBLISH_ENABLED"];
+  function seeded(liveVersion: number | null) {
+    const fake = new FakeFirestore();
+    fake.seed("campaigns", "spring", { tenantId: "ten_fernhill", waitlistName: "Spring" });
+    fake.seed("site_pages", "spring", { tenantId: "ten_fernhill", campaignId: "spring", liveVersion, draftChanged: false });
+    return fake as unknown as FirestoreLike;
+  }
+
+  it("names the idea's live page and its version once one is published", async () => {
+    for (const n of PUBLISH) vi.stubEnv(n, "true");
+    const r = await pageResults(CTX, "spring", 7, { db: seeded(3), nowMs: NOW, pages: [] });
+    expect(r.pages[0]).toMatchObject({ kind: "hosted", name: "Your page, version 3" });
+  });
+
+  it("leaves it unnamed before a page is live, and with the switch off", async () => {
+    for (const n of PUBLISH) vi.stubEnv(n, "true");
+    expect((await pageResults(CTX, "spring", 7, { db: seeded(null), nowMs: NOW, pages: [] })).pages[0]?.name).toBeUndefined();
+    vi.stubEnv("SITES_PUBLISH_ENABLED", "");
+    expect((await pageResults(CTX, "spring", 7, { db: seeded(3), nowMs: NOW, pages: [] })).pages[0]?.name).toBeUndefined();
+  });
+
+  it("never names it from another brand's page", async () => {
+    for (const n of PUBLISH) vi.stubEnv(n, "true");
+    const r = await pageResults(OTHER, "spring", 7, { db: seeded(3), nowMs: NOW, pages: [] });
+    expect(r.pages[0]?.name).toBeUndefined();
   });
 });
 

@@ -1,4 +1,4 @@
-import type { QueryDocumentSnapshot, QuerySnapshot } from "firebase-admin/firestore";
+import { FieldValue, type DocumentReference, type QueryDocumentSnapshot, type QuerySnapshot } from "firebase-admin/firestore";
 import { getDb } from "./firestore";
 import { databaseIdForRegion } from "./region";
 import { forTenant } from "./repository";
@@ -7,7 +7,7 @@ import type {
   KnowledgeCollectionLike,
   TenantContext,
 } from "./types";
-import type { KnowledgeOwnerKind } from "@/lib/types/knowledgeBase";
+import { EMBEDDING_DIM, EMBEDDING_MODEL, type KnowledgeChunkSource, type KnowledgeOwnerKind } from "@/lib/types/knowledgeBase";
 
 /**
  * Tenant-layer access for a knowledge-base vector subcollection. Ownership is
@@ -281,6 +281,120 @@ export async function setKnowledgeTags(
     last = snap.docs[snap.docs.length - 1] ?? null;
   }
   return updated;
+}
+
+/** One chunk the app stores for a source it reads itself (a Google Drive file): its text and its vector. */
+export interface KnowledgeChunkWrite {
+  title: string;
+  heading: string | null;
+  content: string;
+  tokenCount: number;
+  /** EMBEDDING_DIM numbers, embedded as RETRIEVAL_DOCUMENT with the chunk's title. */
+  embedding: number[];
+}
+
+/** Chunks written in one batch: each carries its vector, so a batch stays well under Firestore's 10 MiB. */
+/** Firestore's most writes in one transaction. */
+const MAX_TRANSACTION_WRITES = 500;
+/** Stale chunk refs read a page at a time. */
+const STALE_PAGE = 400;
+
+/** What a guarded write did: stored the chunks, or nothing, because the ticket was gone or another read had taken it. */
+export type KnowledgeChunkWriteResult = { ok: true; written: number } | { ok: false; why: "gone" | "replaced" };
+
+/**
+ * Store one source's chunks as the knowledge worker stores a site's
+ * (workers/knowledge-scraper/src/pipeline.ts): the same fields, the same embedding model stamp, and
+ * ids `${ticketId}__${index}`, so reading the source again overwrites its chunks in place, and the
+ * chunks an earlier read left beyond the new count are removed.
+ *
+ * One transaction reads the source's ticket and writes only while it is still there, this tenant's,
+ * and still carries the read's start mark (`run.startedAt`): a read that lost the race to a newer
+ * one, or whose source was deleted meanwhile, writes nothing. The chunks (at most 200 from Drive)
+ * and the old ones' deletes stay within Firestore's 500 writes a transaction: from Drive that is at
+ * most 200 sets and 199 deletes. Any delete past 500 (never from Drive, whose sources hold at most
+ * 200 chunks) runs after it commits.
+ * CALLER MUST have verified ownership first.
+ */
+export async function writeKnowledgeChunks(
+  ctx: TenantContext,
+  ownerKind: KnowledgeOwnerKind,
+  ownerId: string,
+  opts: {
+    ticketId: string;
+    source: KnowledgeChunkSource;
+    sourceUri: string;
+    topic: string | null;
+    tags: string[];
+    chunks: KnowledgeChunkWrite[];
+    now: Date;
+    /** The read's start mark, as its ticket's startedAt. */
+    run: { startedAt: string };
+  },
+): Promise<KnowledgeChunkWriteResult> {
+  for (const c of opts.chunks) if (c.embedding.length !== EMBEDDING_DIM) throw new Error("knowledge_chunk_bad_dim");
+  if (opts.chunks.length > MAX_TRANSACTION_WRITES) throw new Error("knowledge_chunk_too_many");
+  const db = getDb(databaseIdForRegion(ctx.region));
+  const col = rawChunksCollection(ctx, ownerKind, ownerId);
+  // The source's ticket, read in the transaction only to check the read still owns it.
+  const ticketRef = db.collection("ingestion_tickets").doc(opts.ticketId);
+
+  // What an earlier read left beyond the new count: refs and the index only, a page at a time.
+  const base = col.where("ticketId", "==", opts.ticketId).select("chunkIndex");
+  const stale: DocumentReference[] = [];
+  let last: QueryDocumentSnapshot | null = null;
+  for (;;) {
+    const snap: QuerySnapshot = await (last ? base.startAfter(last) : base).limit(STALE_PAGE).get();
+    for (const d of snap.docs) {
+      const idx = d.get("chunkIndex");
+      if (typeof idx === "number" && idx >= opts.chunks.length) stale.push(d.ref);
+    }
+    if (snap.size < STALE_PAGE) break;
+    last = snap.docs[snap.docs.length - 1] ?? null;
+  }
+  const room = MAX_TRANSACTION_WRITES - opts.chunks.length;
+  const inside = stale.slice(0, room);
+  const after = stale.slice(room);
+
+  const createdAt = opts.now.toISOString();
+  const outcome = await db.runTransaction(async (tx) => {
+    const ticket = await tx.get(ticketRef);
+    if (!ticket.exists || ticket.get("tenantId") !== ctx.tenantId) return "gone" as const;
+    if (ticket.get("startedAt") !== opts.run.startedAt) return "replaced" as const;
+    opts.chunks.forEach((c, chunkIndex) => {
+      const id = `${opts.ticketId}__${chunkIndex}`;
+      tx.set(col.doc(id), {
+        id,
+        tenantId: ctx.tenantId,
+        ownerKind,
+        ownerId,
+        ticketId: opts.ticketId,
+        source: opts.source,
+        sourceUri: opts.sourceUri,
+        title: c.title,
+        path: null,
+        heading: c.heading,
+        content: c.content,
+        tokenCount: c.tokenCount,
+        chunkIndex,
+        topic: opts.topic,
+        tags: opts.tags,
+        embeddingModel: EMBEDDING_MODEL,
+        embeddingDim: EMBEDDING_DIM,
+        embedding: FieldValue.vector(c.embedding),
+        createdAt,
+      });
+    });
+    for (const ref of inside) tx.delete(ref);
+    return "ok" as const;
+  });
+  if (outcome !== "ok") return { ok: false, why: outcome };
+  for (let i = 0; i < after.length; i += STALE_PAGE) {
+    const batch = db.batch();
+    for (const ref of after.slice(i, i + STALE_PAGE)) batch.delete(ref);
+    await batch.commit();
+  }
+  return { ok: true, written: opts.chunks.length };
 }
 
 /**

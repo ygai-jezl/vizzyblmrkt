@@ -119,8 +119,9 @@ export default function ApplicationDraftsHelp({ ideaWords, applicationsVizzy = i
             </li>
             <li>{applicationsVizzy ? "Vizzy is given them on those questions only, and says the day they are as of." : "Copy what you need into the answer yourself."}</li>
             <li>
-              YouGrow reads them from your cap table tool when the application opens and when you save, and keeps none of them. Decks,
-              investor updates and Ask the room never show cap table figures.
+              The application opens at once, and YouGrow asks your cap table tool for the figures just after. When you save, it waits a few
+              seconds for them. If your tool is busy or slow, figures in sentences about money raised or your cap table aren&apos;t flagged,
+              and the page asks again. YouGrow keeps none of them. Decks, investor updates and Ask the room never show cap table figures.
             </li>
             <li>
               The connection needs both members and Vizzy ticked on Settings › Connections › Connected.{" "}

@@ -191,6 +191,20 @@ export interface ApplicationView {
   updatedAt: string;
   questions: QuestionView[];
   answered: number;
+  /**
+   * The connected cap table on its money questions (RAISE_CAP_TABLE_ENABLED): `read`, its figures
+   * are listed and checked; `later`, not read yet or not in time, so the page asks for them
+   * (ApplicationCapTable). Absent when there is nothing to offer.
+   */
+  capTable?: "read" | "later";
+}
+
+/** The cap table's figures for an application's money questions, which its page asks for after it opens. */
+export interface ApplicationCapTable {
+  /** The version they were checked against: the page uses them only while it shows that version. */
+  version: number;
+  capTable: "read" | "later" | "none";
+  questions: Array<Pick<QuestionView, "id" | "warnings" | "capTable">>;
 }
 
 export interface ApplicationSummary {

@@ -1,15 +1,15 @@
 import { z } from "zod";
 import type { AdminGate } from "@/lib/connect/admin";
 import { getAdminContext } from "@/lib/auth/session";
-import { humanActor, type ConnectorActor } from "@/lib/connectors/grants";
+import { humanActor } from "@/lib/connectors/grants";
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
-import { asksAboutMoney } from "@/lib/raise/capTable/asks";
+import { CAP_TABLE_SAVE_WAIT_MS, applicationCapOffer, type CapOffer, type CapOfferDeps } from "@/lib/raise/capTable/applications";
+import { asksAboutMoney, capLikeSentences } from "@/lib/raise/capTable/asks";
 import { isApplicationsCapTableEnabled } from "@/lib/raise/capTable/flags";
-import { readCapTable, vizzyActor, type CapTableDeps } from "@/lib/raise/capTable/read";
-import { capTableFigureLines } from "@/lib/raise/capTable/words";
+import { vizzyActor } from "@/lib/raise/capTable/read";
 import { isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { answerWarnings, brandFigures, type FigureDeps } from "./checks";
@@ -27,6 +27,7 @@ import {
   summaryOf,
   type AnsweredBy,
   type ApplicationSummary,
+  type ApplicationCapTable,
   type ApplicationView,
   type RaiseApplication,
 } from "./types";
@@ -42,33 +43,13 @@ import {
 export type ApiResult = { status: number; body: unknown };
 export const APPLICATIONS_LIMIT: RateLimitConfig = { prefix: "raise_applications", burstLimit: 60, hourlyLimit: 600 };
 
-export interface AppApiDeps extends FigureDeps {
+export interface AppApiDeps extends FigureDeps, CapOfferDeps {
   db?: FirestoreLike;
   now?: () => Date;
   /** The Raise kit grant (tests pass their own). */
   granted?: (ctx: TenantContext) => Promise<boolean>;
   /** The limit check (tests pass their own). */
   limited?: (ctx: TenantContext) => Promise<boolean>;
-  /** The cap table's figures, labelled (tests pass their own): read live, never kept. */
-  capTable?: (ctx: TenantContext) => Promise<string[]>;
-  /** The cap table read's own settings (tests pass a fake read). */
-  capTableDeps?: CapTableDeps;
-}
-
-/**
- * The connected cap table's figures for an application (isApplicationsCapTableEnabled), read live
- * only when one of its questions asks about rounds, money raised or valuation, and never kept.
- * Empty otherwise, or when the cap table can't be read.
- */
-export async function applicationCapFigures(
-  ctx: TenantContext,
-  actor: ConnectorActor,
-  questions: readonly { q: string }[],
-  deps: Pick<AppApiDeps, "db" | "now" | "capTable" | "capTableDeps">,
-): Promise<string[]> {
-  if (!isApplicationsCapTableEnabled() || !questions.some((q) => asksAboutMoney(q.q))) return [];
-  if (deps.capTable) return deps.capTable(ctx).catch(() => []);
-  return capTableFigureLines(await readCapTable(ctx, actor, { db: deps.db, now: deps.now, ...deps.capTableDeps }).catch(() => ({ state: "none" as const })));
 }
 
 const json = (status: number, body: unknown) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
@@ -90,13 +71,21 @@ export async function applicationsAdmin(req: Request, opts: { mutate: boolean })
 
 const byWords = (by: string | undefined, ctx: Pick<TenantContext, "userId">): AnsweredBy | null => (!by ? null : by === "vizzy" ? "Vizzy" : by === ctx.userId ? "You" : "A teammate");
 
+/** The figures a question's answer may use besides the brand's: the cap table's on a money question, read or not read in time. */
+function capSources(q: string, answer: string, cap: CapOffer): { sources: string[]; list: string[] | null } {
+  if (!cap || !asksAboutMoney(q)) return { sources: [], list: null };
+  if (cap.state === "later") return { sources: capLikeSentences(answer), list: null };
+  return { sources: cap.figures, list: cap.figures.length ? [...cap.figures] : null };
+}
+
 /**
  * An application as its page shows it: each answer with who wrote it, its length and what to check.
  * The cap table's figures go only to questions about rounds, money raised or valuation: there they
  * count as figures an answer may use and are listed under the question; anywhere else a figure from
- * them is flagged like any other. Pure.
+ * them is flagged like any other. When the cap table wasn't read in time (`later`), a money answer's
+ * figures in sentences about the cap table or money raised aren't flagged. Pure.
  */
-export function viewOf(a: RaiseApplication, ctx: Pick<TenantContext, "userId">, figures: readonly string[], capFigures: readonly string[] = []): ApplicationView {
+export function viewOf(a: RaiseApplication, ctx: Pick<TenantContext, "userId">, figures: readonly string[], cap: CapOffer = null): ApplicationView {
   return {
     id: a.id,
     name: a.name,
@@ -105,7 +94,7 @@ export function viewOf(a: RaiseApplication, ctx: Pick<TenantContext, "userId">, 
     answered: answeredCount(a.questions),
     questions: a.questions.map((q) => {
       const answer = q.answer ?? "";
-      const cap = capFigures.length && asksAboutMoney(q.q) ? [...capFigures] : null;
+      const { sources, list } = capSources(q.q, answer, cap);
       return {
         id: q.id,
         q: q.q,
@@ -114,10 +103,11 @@ export function viewOf(a: RaiseApplication, ctx: Pick<TenantContext, "userId">, 
         by: answer ? byWords(q.by, ctx) : null,
         at: answer ? (q.at ?? null) : null,
         length: answerLength(answer, q.limit?.unit ?? "chars"),
-        warnings: answerWarnings(answer, q.q, q.limit, cap ? [...figures, ...cap] : figures),
-        ...(cap ? { capTable: cap } : {}),
+        warnings: answerWarnings(answer, q.q, q.limit, sources.length ? [...figures, ...sources] : figures),
+        ...(list ? { capTable: list } : {}),
       };
     }),
+    ...(cap ? { capTable: cap.state } : {}),
   };
 }
 
@@ -138,9 +128,26 @@ export async function applicationRead(ctx: TenantContext, id: string, deps: AppA
   const a = await readApplication(ctx, id, store(deps));
   if (!a) return { status: 404, body: { error: "not_found" } };
   const [figures, granted] = await Promise.all([brandFigures(ctx, deps), hasKit(ctx, deps)]);
-  // The cap table is read only for a brand with the Raise kit.
-  const cap = granted ? await applicationCapFigures(ctx, humanActor(ctx), a.questions, deps) : [];
+  // The page never waits for the cap table: it asks for it after it opens (applicationCapTableRead),
+  // and until then a money answer's figures that may be the cap table's aren't flagged.
+  const cap: CapOffer = granted && isApplicationsCapTableEnabled() && a.questions.some((q) => asksAboutMoney(q.q)) ? { state: "later" } : null;
   return { status: 200, body: { application: viewOf(a, ctx, figures, cap), granted } };
+}
+
+/**
+ * The cap table's figures for one application's money questions, for its page to ask for after it
+ * opens (isApplicationsCapTableEnabled): each money question's figures and what to check in its
+ * answer with them. Any member reads it, as they read the application; the brand needs the Raise kit.
+ */
+export async function applicationCapTableRead(ctx: TenantContext, id: string, deps: AppApiDeps = {}): Promise<ApiResult> {
+  if (!isApplicationsCapTableEnabled()) return { status: 404, body: { error: "not_found" } };
+  if (!(await hasKit(ctx, deps))) return NOT_INCLUDED;
+  const a = await readApplication(ctx, id, store(deps));
+  if (!a) return { status: 404, body: { error: "not_found" } };
+  const [figures, cap] = await Promise.all([brandFigures(ctx, deps), applicationCapOffer(ctx, humanActor(ctx), a.questions, deps)]);
+  const view = viewOf(a, ctx, figures, cap);
+  const questions = view.questions.filter((q) => asksAboutMoney(q.q)).map((q) => ({ id: q.id, warnings: q.warnings, ...(q.capTable ? { capTable: q.capTable } : {}) }));
+  return { status: 200, body: { version: a.version, capTable: cap?.state ?? "none", questions } satisfies ApplicationCapTable };
 }
 
 const CreateBody = z
@@ -201,7 +208,8 @@ export async function applicationSave(ctx: TenantContext, id: string, raw: unkno
   const r = await saveApplication(ctx, id, { baseVersion, name, questions, by: ctx.userId ?? "unknown" }, store(deps));
   if (!r.ok) return { status: r.status, body: { error: r.error, ...(r.version !== undefined ? { version: r.version } : {}) } };
   if (r.value.saved) indexApplicationAfterSave(ctx, r.value.application);
-  const [figures, cap] = await Promise.all([brandFigures(ctx, deps), applicationCapFigures(ctx, humanActor(ctx), r.value.application.questions, deps)]);
+  // A save waits for the cap table a short while only, so it always finishes and its version is kept.
+  const [figures, cap] = await Promise.all([brandFigures(ctx, deps), applicationCapOffer(ctx, humanActor(ctx), r.value.application.questions, deps, CAP_TABLE_SAVE_WAIT_MS)]);
   return { status: 200, body: { application: viewOf(r.value.application, ctx, figures, cap), saved: r.value.saved } };
 }
 
@@ -258,7 +266,7 @@ export async function applicationsAgentRead(ctx: TenantContext, id: string | nul
   }
   const a = await readApplication(ctx, id, store(deps));
   if (!a) return { status: 404, body: { error: "application_not_found" } };
-  const [figures, cap] = await Promise.all([brandFigures(ctx, deps), applicationCapFigures(ctx, vizzyActor(ctx), a.questions, deps)]);
+  const [figures, cap] = await Promise.all([brandFigures(ctx, deps), applicationCapOffer(ctx, vizzyActor(ctx), a.questions, deps)]);
   const view = viewOf(a, ctx, figures, cap);
   return {
     status: 200,

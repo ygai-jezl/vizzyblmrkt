@@ -1,3 +1,4 @@
+import { capTableWordIn } from "@/lib/raise/capTableWords";
 import type { SiteLang } from "@/lib/site/langs";
 
 /**
@@ -12,6 +13,9 @@ import type { SiteLang } from "@/lib/site/langs";
  * only in a phrase about money. In each language the site and its assets are written in
  * (SITE_LANGS): a word is matched whole, with letters in any script, except in Japanese, which has no
  * spaces between words.
+ *
+ * The shared cap word list (src/lib/raise/capTableWords.ts) is read here only, so the cap table code
+ * has one place that follows it.
  */
 
 const L = "\\p{L}\\p{N}";
@@ -194,4 +198,21 @@ export function asksAboutMoney(question: string): boolean {
   // SAFE in capitals is the instrument; "safe" in lower case is everyday ("keep patient data safe").
   if (/(?<![\p{L}\p{N}])SAFEs?(?![\p{L}\p{N}])/u.test(q)) return true;
   return ASK_LANGS.some((lang) => ASKS[lang].some((re) => re.test(q)));
+}
+
+/** The sentences of an answer: split after . ! or ? before a space, and at each line break. */
+const sentencesOf = (text: string) =>
+  text
+    .normalize("NFKC")
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+/**
+ * The sentences of an answer that talk about the cap table or money raised (a phrase asksAboutMoney
+ * reads, or a word on the shared cap word list), for a save that couldn't read the cap table in
+ * time: their figures may well be the cap table's, so they aren't flagged as made up. Pure.
+ */
+export function capLikeSentences(answer: string): string[] {
+  return sentencesOf(answer).filter((s) => asksAboutMoney(s) || capTableWordIn(s) !== null);
 }

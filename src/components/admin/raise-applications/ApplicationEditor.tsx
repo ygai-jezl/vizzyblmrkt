@@ -2,10 +2,19 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useShell } from "@/components/admin/nav/ShellProvider";
-import { APPLICATIONS_HREF, applicationApi } from "@/lib/raise/applications/paths";
-import { RAISE_APPLICATION_LIMITS as L, STARTER_QUESTIONS, allAnswersText, answerLength, overLimit, type AnswerLimit, type ApplicationView } from "@/lib/raise/applications/types";
+import { APPLICATIONS_HREF, applicationApi, applicationCapTableApi } from "@/lib/raise/applications/paths";
+import {
+  RAISE_APPLICATION_LIMITS as L,
+  STARTER_QUESTIONS,
+  allAnswersText,
+  answerLength,
+  overLimit,
+  type AnswerLimit,
+  type ApplicationCapTable,
+  type ApplicationView,
+} from "@/lib/raise/applications/types";
 import { APPLICATION_WORDS as W, applicationMessage, limitWords, shortDay } from "@/lib/raise/applications/words";
 
 /**
@@ -14,7 +23,9 @@ import { APPLICATION_WORDS as W, applicationMessage, limitWords, shortDay } from
  * admin edits the name, the questions and the answers and saves them together; a save from an older
  * version is refused, so nobody undoes anyone else's. Members read and copy. With Vizzy on (`vizzy`),
  * Ask Vizzy to answer them opens the chat, and the page reads the answers again when Vizzy saves.
- * YouGrow never submits anything.
+ * With the cap table on (`capTable`), the page asks for its figures after it opens, and again after a
+ * save that couldn't read it in time, once for each version, as the Room tab does: the money
+ * questions then list them, and their checks count them. YouGrow never submits anything.
  */
 
 type Row = { id?: string; q: string; limit: AnswerLimit | null; answer: string };
@@ -23,7 +34,19 @@ type Draft = { name: string; questions: Row[] };
 const draftOf = (v: ApplicationView): Draft => ({ name: v.name, questions: v.questions.map((q) => ({ id: q.id, q: q.q, limit: q.limit, answer: q.answer })) });
 const same = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify(b);
 
-export function ApplicationEditor({ initial, granted, isAdmin, vizzy = false }: { initial: ApplicationView; granted: boolean; isAdmin: boolean; vizzy?: boolean }) {
+export function ApplicationEditor({
+  initial,
+  granted,
+  isAdmin,
+  vizzy = false,
+  capTable = false,
+}: {
+  initial: ApplicationView;
+  granted: boolean;
+  isAdmin: boolean;
+  vizzy?: boolean;
+  capTable?: boolean;
+}) {
   const shell = useShell();
   const router = useRouter();
   const [view, setView] = useState(initial);
@@ -41,6 +64,25 @@ export function ApplicationEditor({ initial, granted, isAdmin, vizzy = false }: 
     setView(v);
     setDraft(draftOf(v));
   }, []);
+
+  // The cap table's figures for the money questions, for the version they were checked against.
+  const [cap, setCap] = useState<ApplicationCapTable | null>(null);
+  const capAsked = useRef<number | null>(null);
+  useEffect(() => {
+    if (!capTable || view.capTable !== "later" || capAsked.current === view.version) return;
+    capAsked.current = view.version;
+    void (async () => {
+      try {
+        const res = await fetch(applicationCapTableApi(view.id), { headers: { accept: "application/json" } });
+        if (!res.ok) return;
+        // Used only while the page shows the version they were checked against (capFor).
+        setCap((await res.json()) as ApplicationCapTable);
+      } catch {
+        // The answers stay checked as they were.
+      }
+    })();
+  }, [capTable, view.capTable, view.id, view.version]);
+  const capFor = (id: string | undefined) => (id && cap && cap.version === view.version ? cap.questions.find((q) => q.id === id) : undefined);
 
   const reload = useCallback(async () => {
     try {
@@ -173,7 +215,9 @@ export function ApplicationEditor({ initial, granted, isAdmin, vizzy = false }: 
 
       <ol className="space-y-4">
         {draft.questions.map((row, i) => {
-          const kept = row.id ? saved.get(row.id) : undefined;
+          const savedRow = row.id ? saved.get(row.id) : undefined;
+          const capRow = capFor(row.id);
+          const kept = savedRow && capRow ? { ...savedRow, warnings: capRow.warnings, capTable: capRow.capTable ?? savedRow.capTable } : savedRow;
           const unchanged = !!kept && kept.answer === row.answer;
           const length = answerLength(row.answer, row.limit?.unit ?? "chars");
           const over = overLimit(row.answer, row.limit ?? undefined);

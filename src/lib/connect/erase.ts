@@ -2,8 +2,8 @@ import { eraseHistory, forgetProductConsents, forTenant, type TenantContext } fr
 import { personIdOf } from "@/lib/audience/personSync";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { tombstoneOf } from "./profile";
-import { personAfterProductErase, previousPersonKey } from "@/lib/audience/personHooks";
-import { forgetGonePersonHistory, forgetLeftBehindPeople, leftBehindPersonKeys, productUserPersonId } from "@/lib/ontology/erase";
+import { previousPersonKey } from "@/lib/audience/personHooks";
+import { forgetProductUserPeople, leftBehindPersonKeys, productUserPersonId } from "@/lib/ontology/erase";
 
 /**
  * Erasure (GDPR Art. 17) of one product user. Two routes in: the product's own
@@ -33,11 +33,9 @@ export async function eraseProductUser(
   // with their history above; the hashed opt-out rows stay.
   if (personKey) await forgetProductConsents(ctx, { personId: personIdOf(ctx.tenantId, personKey), connectionId }, { db });
   if (email) await scrubSuppressionEmails(ctx, email, db);
-  await personAfterProductErase(ctx, personKey, { db, nowMs });
-  // Their person's event history and agent actions, when the person record went with them.
-  await forgetGonePersonHistory(ctx, personKey, { db });
-  // A person they left behind, kept while it held field values, goes too when nothing else keeps it.
-  await forgetLeftBehindPeople(ctx, leftBehind, { db, nowMs });
+  // Their person, with that person's history, then the people they left behind: every step runs
+  // even when one throws, as a retry finds a tombstone and can't read either again.
+  await forgetProductUserPeople(ctx, personKey, leftBehind, { db, nowMs });
   return true;
 }
 

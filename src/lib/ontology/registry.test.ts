@@ -45,6 +45,8 @@ const PEOPLE_IN_SEARCH: Record<string, string> = {
   brand_note: "the team's own notes; a note marked as naming a customer is left out of search (noteSource in src/lib/search/feeders.ts, noteSearchSources in src/lib/search/family.ts)",
   signup:
     "a voice chat's AI summary and topics only, never what was said, scrubbed of the person's name and address, in a people kind found by admins only and never by Vizzy or sent to rerank (voice_chat, ADR-0032)",
+  raise_doc:
+    "only decks (kind deck, src/lib/raise/docs/search.ts) and applications (kind application, src/lib/raise/applications/search.ts) are indexed, by their own words; never the data room (kind room), which holds the person ids of the people who opened its Papermark links",
 };
 
 function pathsOf(d: PathDecision): readonly PathRef[] {

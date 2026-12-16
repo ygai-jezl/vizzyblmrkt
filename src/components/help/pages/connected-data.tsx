@@ -4,10 +4,10 @@ import { ConnectorTile } from "@/components/admin/connectors/ConnectorTile";
 import { CONNECTED_COPY, DRIVE_COPY, PART_COPY, PICKER_COPY, SCREEN_COPY, activityWords, betaLine, readsTitleOf } from "@/components/admin/connectors/words";
 import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSearchTextEnabled, isConnectorsSharingEnabled } from "@/lib/connectors/flags";
 import { isRaiseNumbersEnabled, isRaiseSlidesExportEnabled } from "@/lib/raise/docs/flags";
-import { isRoomDriveEnabled } from "@/lib/raise/room/flags";
+import { isRoomDriveEnabled, isRoomViewsEnabled } from "@/lib/raise/room/flags";
 import { isKnowledgeDriveEnabled } from "@/lib/knowledge/flags";
 import { KNOWLEDGE_DRIVE_WORDS } from "@/lib/knowledge/driveSource";
-import { ROOM_DRIVE_WORDS } from "@/lib/raise/room/words";
+import { ROOM_DRIVE_WORDS, ROOM_VIEWS_WORDS } from "@/lib/raise/room/words";
 import { COLLECT_HELP, connectedDataHelp, FILES_UNLOCKS, filesSignInLine, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP, type ConnectorHelp } from "@/lib/connectors/helpText";
 import { CONNECTOR_ERRORS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, PEOPLE_UNAVAILABLE, planRefusedMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
 import { DRIVE_OFF_MESSAGE, PICKER_NOT_YOURS, PICKER_UNCONFIGURED } from "@/lib/connectors/picker";
@@ -23,7 +23,7 @@ function andList(items: readonly string[]): string {
 /** "Google Search Console, Google Analytics 4 and Cloudflare". */
 const names = (list: readonly ConnectorHelp[]) => andList(list.map((c) => c.name));
 
-function ConnectorSection({ c, collect, slidesExport, roomDrive, knowledgeDrive }: { c: ConnectorHelp; collect: boolean; slidesExport: boolean; roomDrive: boolean; knowledgeDrive: boolean }) {
+function ConnectorSection({ c, collect, slidesExport, roomDrive, roomViews, knowledgeDrive }: { c: ConnectorHelp; collect: boolean; slidesExport: boolean; roomDrive: boolean; roomViews: boolean; knowledgeDrive: boolean }) {
   return (
     <>
       <H2 id={c.id}>
@@ -165,6 +165,18 @@ function ConnectorSection({ c, collect, slidesExport, roomDrive, knowledgeDrive 
           ) : null}
         </>
       ) : null}
+      {roomViews && c.id === "papermark" ? (
+        <>
+          <H3>In your data room</H3>
+          <P>
+            On Content › Raise kit › Room, an item that lives in Papermark and has one of your Papermark links shows how often the link
+            was opened. YouGrow keeps the link&apos;s latest totals on the item and, when your YouGrow names people from connected tools,
+            who in your People opened it, with when and for how long, kept by their place in People, never a name or email. The Room tab
+            shows their names from People in one line. Anyone else is only counted. It checks when someone opens the Room tab and when an admin presses <strong>{ROOM_VIEWS_WORDS.checkAgain}</strong>.
+            See <Open href="/help/data-room#papermark-views">Data room</Open>.
+          </P>
+        </>
+      ) : null}
       <P>{c.lag ? `${c.lag} ${c.disconnect}` : c.disconnect}</P>
       {collect && c.collect ? (
         <P>
@@ -188,7 +200,9 @@ function ConnectorSection({ c, collect, slidesExport, roomDrive, knowledgeDrive 
  * connections (CONNECTORS_SHARING_ENABLED): then a part your organisation gives your brand, as the
  * brand's own Connected view shows it, has its own section. `roomDrive` is whether a data room
  * item's file can be picked from Google Drive (isRoomDriveEnabled): then the Drive section says what
- * the room keeps and checks; `knowledgeDrive` (isKnowledgeDriveEnabled), what Knowledge keeps and
+ * the room keeps and checks; `roomViews` whether the room checks who opened its Papermark links
+ * (isRoomViewsEnabled): then the Papermark section says what the room keeps; `knowledgeDrive`
+ * (isKnowledgeDriveEnabled), what Knowledge keeps and
  * that Disconnect leaves it. `slidesExport` is whether Save to Google Slides is on
  * (isRaiseSlidesExportEnabled): then Drive's words name the Slides files it makes, with its write
  * line. The How to drawer passes what the server said.
@@ -202,6 +216,7 @@ export default function ConnectedDataHelp({
   raiseNumbers = isRaiseNumbersEnabled(),
   slidesExport = isRaiseSlidesExportEnabled(),
   roomDrive = isRoomDriveEnabled(),
+  roomViews = isRoomViewsEnabled(),
   knowledgeDrive = isKnowledgeDriveEnabled(),
 }: HelpBodyProps = {}) {
   // Saving to Google Slides adds Drive's write line and its words, and Knowledge its read line and
@@ -291,7 +306,7 @@ export default function ConnectedDataHelp({
       ) : null}
 
       {help.connectors.map((c) => (
-        <ConnectorSection key={c.id} c={c} collect={connectorsCollect} slidesExport={slidesExport} roomDrive={roomDrive} knowledgeDrive={knowledgeDrive} />
+        <ConnectorSection key={c.id} c={c} collect={connectorsCollect} slidesExport={slidesExport} roomDrive={roomDrive} roomViews={roomViews} knowledgeDrive={knowledgeDrive} />
       ))}
 
       {google.length ? (

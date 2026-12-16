@@ -1439,6 +1439,17 @@ env:
     value: "false"
     availability:
       - RUNTIME
+  # Who opened the room's Papermark links: an item whose link is one of the brand's Papermark links
+  # shows how often and by how many people it was opened, checked when the Room tab opens and on
+  # Check again, kept on the item as totals. With CONNECTOR_PERSONAL_DATA_ENABLED it names the
+  # brand's own people who opened it (person ids kept, never an email; anyone else only counted),
+  # on the item, on each person's page and for Vizzy. Needs RAISE_ROOM_ENABLED,
+  # CONNECTOR_PAPERMARK_ENABLED and CONNECTOR_MCP_ENABLED, and a Papermark connection members and
+  # Vizzy may read.
+  - variable: RAISE_ROOM_VIEWS_ENABLED
+    value: "false"
+    availability:
+      - RUNTIME
   # Application drafts: Content › Raise kit › Applications, where the team pastes an accelerator's or
   # grant's questions, writes or checks an answer to each, and copies them into the form; with
   # VIZZY_RAISE_ENABLED, Vizzy drafts answers from the chat. YouGrow never submits anything. Needs

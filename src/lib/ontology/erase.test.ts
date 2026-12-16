@@ -9,6 +9,7 @@ import { recordSignupContact } from "@/lib/crm/contactService";
 import { personIdOf, syncPerson } from "@/lib/audience/personSync";
 import { CONNECTION_ID, T0, TENANT_ID, ctx, seedWorld } from "@/lib/lifecycle/testing/fixtures";
 import { agentDedupeKey } from "@/lib/types/agentAction";
+import { RoomNamesErasedPerson, roomDocId } from "@/lib/raise/room/store";
 import type { Campaign } from "@/lib/types/campaign";
 import type { ProductConnection } from "@/lib/types/productConnection";
 import type { Signup } from "@/lib/types/signup";
@@ -75,6 +76,18 @@ function held(db: FakeFirestore, tenantId: string, personId: string): number {
 
 const connectionOf = (db: FakeFirestore) => ({ id: CONNECTION_ID, ...(db.raw("product_connections", CONNECTION_ID) as object) }) as ProductConnection;
 
+/** Every read or write of these collections throws from now on, as a store the database turns down. */
+function turnDown(db: FakeFirestore, names: readonly string[]): void {
+  const real = db.collection.bind(db);
+  db.collection = ((name: string) => {
+    if (names.includes(name)) throw new Error(`UNAVAILABLE: ${name} turned down`);
+    return real(name);
+  }) as typeof db.collection;
+}
+
+/** The brand's room, its items not a list of items at all, naming this person: it can't be written without them. */
+const roomNaming = (personId: string) => ({ tenantId: TENANT_ID, kind: "room", kit: "not a kit", items: `a room naming ${personId}`, custom: [], updatedAt: AT });
+
 function stubSwitches(links: "true" | "false", oneView: "true" | "false") {
   vi.stubEnv("AUDIENCE_PERSON_LINKS_ENABLED", links);
   vi.stubEnv("AUDIENCE_ONE_VIEW_ENABLED", oneView);
@@ -123,6 +136,47 @@ describe("forgetGonePersonHistory", () => {
     await forgetGonePersonHistory(ctx, "gone@customer.test", { db });
     await forgetGonePersonHistory(ctx, "kept@customer.test", { db });
     expect(db.dump("person_messages").map((m) => `${m.tenantId}:${m.personId === gone ? "gone" : "kept"}`).sort()).toEqual([`${TENANT_ID}:kept`, "ten_other:gone"]);
+  });
+
+  it("takes the gone person's id off each data room item's Papermark check, whatever any switch says, and keeps one still there", async () => {
+    const db = new FakeFirestore();
+    const gone = person("gone@customer.test");
+    const kept = person("kept@customer.test");
+    db.seed("contacts", kept, { tenantId: TENANT_ID, email: "kept@customer.test" });
+    const LINK = "https://papermark.com/view/lnk_deck";
+    const views = { at: AT, link: LINK, state: "ok", views: 3, viewers: 2, seconds: null, people: [gone, kept].map((p) => ({ person: p, at: AT, seconds: null })), others: 0, withPeople: true };
+    const room = { tenantId: TENANT_ID, kind: "room", kit: "investor", items: { s_key_numbers: { link: LINK, where: "papermark", at: AT, views } }, custom: [], updatedAt: AT };
+    db.seed("raise_docs", roomDocId(TENANT_ID), room);
+    db.seed("raise_docs", roomDocId("ten_other"), { ...room, tenantId: "ten_other" });
+    await forgetGonePersonHistory(ctx, "gone@customer.test", { db });
+    await forgetGonePersonHistory(ctx, "kept@customer.test", { db });
+    const after = JSON.stringify(db.raw("raise_docs", roomDocId(TENANT_ID)));
+    expect(after).not.toContain(gone);
+    expect(after).toContain(kept);
+    expect(JSON.stringify(db.raw("raise_docs", roomDocId("ten_other")))).toContain(gone);
+  });
+
+  it("runs every step when one throws, then throws the first error: the room's checks after a history step fails, the history after the list entries fail", async () => {
+    const LINK = "https://papermark.com/view/lnk_deck";
+    const seeded = async () => {
+      const db = new FakeFirestore();
+      const gone = person("gone@customer.test");
+      await rowsAbout(db, ctx, gone, "g1");
+      const views = { at: AT, link: LINK, state: "ok", views: 3, viewers: 2, seconds: null, people: [{ person: gone, at: AT, seconds: null }], others: 0, withPeople: true };
+      db.seed("raise_docs", roomDocId(TENANT_ID), { tenantId: TENANT_ID, kind: "room", kit: "investor", items: { s_key_numbers: { link: LINK, where: "papermark", at: AT, views } }, custom: [], updatedAt: AT });
+      return { db, gone };
+    };
+    // The history step fails: the room's checks still lose them, and the error still comes out.
+    const a = await seeded();
+    turnDown(a.db, ["ontology_events"]);
+    await expect(forgetGonePersonHistory(ctx, "gone@customer.test", { db: a.db })).rejects.toThrow("UNAVAILABLE: ontology_events");
+    expect(JSON.stringify(a.db.raw("raise_docs", roomDocId(TENANT_ID)))).not.toContain(a.gone);
+    // The list entries fail: their history and the room's checks still go, and the first error comes out.
+    const b = await seeded();
+    turnDown(b.db, ["list_entries"]);
+    await expect(forgetGonePersonHistory(ctx, "gone@customer.test", { db: b.db })).rejects.toThrow("UNAVAILABLE: list_entries");
+    expect(held(b.db, TENANT_ID, b.gone)).toBe(0);
+    expect(JSON.stringify(b.db.raw("raise_docs", roomDocId(TENANT_ID)))).not.toContain(b.gone);
   });
 
   it("keeps the history of someone added by hand when their last product user goes", async () => {
@@ -344,6 +398,34 @@ describe("people a product user left behind, kept for their field values", () =>
     await deleteUser(ctx, connectionOf(db), "eve", { db, nowMs: T0 + 2000 });
     expect(db.raw("contacts", before)).toBeUndefined();
     expect(held(db, TENANT_ID, before)).toBe(0);
+  });
+
+  it("still go when the erase of the product user's own person throws, on both routes, and the error still comes out", async () => {
+    fieldsOn();
+    // The product's own erase: Eve's person now can't come off the room, the one she had before still goes.
+    const db = new FakeFirestore();
+    seedWorld(db);
+    await patchUser(ctx, connectionOf(db), "eve", { email: "eve@customer.test" }, { db, nowMs: T0 });
+    const before = person("eve@customer.test");
+    withValue(db, before);
+    await rowsAbout(db, ctx, before, "about_eve");
+    await patchUser(ctx, connectionOf(db), "eve", { email: "eve.new@customer.test" }, { db, nowMs: T0 + 1000 });
+    db.seed("raise_docs", roomDocId(TENANT_ID), roomNaming(person("eve.new@customer.test")));
+    await expect(deleteUser(ctx, connectionOf(db), "eve", { db, nowMs: T0 + 2000 })).rejects.toBeInstanceOf(RoomNamesErasedPerson);
+    expect(db.raw("contacts", before)).toBeUndefined();
+    expect(held(db, TENANT_ID, before)).toBe(0);
+    // The operator's erase: Dee's person can't come off the room, the pu: person left behind still goes.
+    const db2 = new FakeFirestore();
+    seedWorld(db2);
+    await patchUser(ctx, connectionOf(db2), "anon", {}, { db: db2, nowMs: T0 });
+    const puId = productUserDocId(CONNECTION_ID, "anon");
+    const puPerson = productUserPersonId(TENANT_ID, puId);
+    withValue(db2, puPerson);
+    await patchUser(ctx, connectionOf(db2), "anon", { email: "dee@customer.test" }, { db: db2, nowMs: T0 + 1000 });
+    expect(db2.raw("contacts", puPerson)).toMatchObject({ status: "deleted" });
+    db2.seed("raise_docs", roomDocId(TENANT_ID), roomNaming(person("dee@customer.test")));
+    await expect(eraseProductUser(ctx, CONNECTION_ID, puId, db2, T0 + 2000)).rejects.toBeInstanceOf(RoomNamesErasedPerson);
+    expect(db2.raw("contacts", puPerson)).toBeUndefined();
   });
 
   it("stay while something else keeps them: an earlier address with its own sign-up", async () => {

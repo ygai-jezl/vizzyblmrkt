@@ -5,7 +5,7 @@ import { usePersonRefresh } from "@/components/admin/audience/personRefresh";
 import { day } from "@/components/admin/people/format";
 import { gmailComposeUrl, mailtoUrl } from "@/lib/raise/said/links";
 import { ROOM_HREF, ROOM_LINKS_API, ROOM_SENT_API } from "@/lib/raise/room/paths";
-import { ROOM_SEND_WORDS as W, ROOM_WORDS, roomSendMessage } from "@/lib/raise/room/words";
+import { ROOM_SEND_WORDS as W, ROOM_VIEWS_WORDS, ROOM_WORDS, agoWords, durationWords, roomSendMessage } from "@/lib/raise/room/words";
 import type { RoomSendContext } from "@/lib/raise/room/sendApi";
 import { ROOM_CHAT_WORDS } from "@/lib/raise/room/chat/words";
 
@@ -89,6 +89,11 @@ export function RoomSendPanel({ initial }: { initial: RoomSendContext }) {
         </a>
       </div>
       <p className="text-xs text-neutral-500">{W.line}</p>
+      {ctx.opened.length ? (
+        <p className="text-sm">
+          {ROOM_VIEWS_WORDS.personOpened(ctx.opened.map((o) => ROOM_VIEWS_WORDS.personItem(o.item, agoWords(o.at, Date.parse(ctx.now)), durationWords(o.seconds))).join(", "))}
+        </p>
+      ) : null}
 
       {ctx.link ? (
         <div className="space-y-2">

@@ -22,9 +22,28 @@ export function productUserPersonId(tenantId: string, productUserId: string): Co
 }
 
 /**
+ * Runs every step in order even when one throws, then throws the first error. For an erase whose
+ * retry can't come back to what a failed step skipped: once a product user is a tombstone, their
+ * person's key and the people they left behind can't be read again.
+ */
+export async function everyStep(steps: ReadonlyArray<() => Promise<unknown>>): Promise<void> {
+  let first: { error: unknown } | null = null;
+  for (const step of steps) {
+    try {
+      await step();
+    } catch (error) {
+      first ??= { error };
+    }
+  }
+  if (first) throw first.error;
+}
+
+/**
  * After a product user's erase: when the person for their key goes with them (no sign-up and no
  * other product user keeps them, and their record, if any, only ever came from products), erase
- * that person's history and list entries too. Nothing for someone who is still a person, or when there is no key.
+ * that person's list entries and history too, and their id off the data room's Papermark checks.
+ * Every step runs even when one before it throws (everyStep), and the first error is thrown at the
+ * end. Nothing for someone who is still a person, or when there is no key.
  *
  * Decided from the person's sources, as the person sync decides (its dry run, which writes
  * nothing and reads no switch), never from whether the record is still there: the record can go
@@ -40,14 +59,30 @@ export async function forgetGonePersonHistory(
   const person = await syncPerson(ctx, personKey, { db: opts.db, dryRun: true, erase: true });
   if (!person.personId) return null;
   if (person.outcome !== "deleted" && person.outcome !== "none") return { events: 0, agentActions: 0 };
-  // Their list entries (piece E) go with them too, whatever any switch says, and so do the messages
-  // the team recorded to them (person_messages).
-  await eraseListEntries(ctx, { personId: person.personId }, { db: opts.db });
-  const { eraseMessages } = await import("@/lib/raise/said/messages");
-  await eraseMessages(ctx, person.personId, { db: opts.db });
-  const { forgetInPastedLists } = await import("@/lib/crm/paste/review");
-  await forgetInPastedLists(ctx, person.personId, { db: opts.db });
-  return eraseHistory(ctx, { personId: person.personId }, { db: opts.db });
+  const personId = person.personId;
+  let erased = { events: 0, agentActions: 0 };
+  await everyStep([
+    // Their list entries (piece E) go with them too, whatever any switch says, and so do the messages
+    // the team recorded to them (person_messages).
+    () => eraseListEntries(ctx, { personId }, { db: opts.db }),
+    async () => {
+      const { eraseMessages } = await import("@/lib/raise/said/messages");
+      await eraseMessages(ctx, personId, { db: opts.db });
+    },
+    async () => {
+      const { forgetInPastedLists } = await import("@/lib/crm/paste/review");
+      await forgetInPastedLists(ctx, personId, { db: opts.db });
+    },
+    async () => {
+      erased = await eraseHistory(ctx, { personId }, { db: opts.db });
+    },
+    // Their id off each data room item's Papermark check (RAISE_ROOM_VIEWS_ENABLED), whatever any switch says.
+    async () => {
+      const { eraseRoomViews } = await import("@/lib/raise/room/store");
+      await eraseRoomViews(ctx, personId, opts.db);
+    },
+  ]);
+  return erased;
 }
 
 /** The most earlier people of one product user read for their erase. */
@@ -78,11 +113,31 @@ export async function leftBehindPersonKeys(
 /**
  * After a product user's erase: each person they left behind (leftBehindPersonKeys) goes when
  * nothing else keeps them (no sign-up, no other product user, not added by hand), field values
- * and all, and with them their history. Someone still a person stays.
+ * and all, and with them their history. Someone still a person stays. Every step for every person
+ * runs even when one throws, and the first error is thrown at the end: the list is read from moves
+ * the erase deletes, so a retry can't read it again.
  */
 export async function forgetLeftBehindPeople(ctx: TenantContext, keys: readonly string[], opts: { db?: FirestoreLike; nowMs?: number } = {}): Promise<void> {
-  for (const key of keys) {
-    await personAfterProductErase(ctx, key, opts);
-    await forgetGonePersonHistory(ctx, key, { db: opts.db });
-  }
+  await everyStep(keys.flatMap((key) => [() => personAfterProductErase(ctx, key, opts), () => forgetGonePersonHistory(ctx, key, { db: opts.db })]));
+}
+
+/**
+ * The end of a product user's erase, for both of its routes: their person goes when nothing else
+ * keeps them, with that person's history, then the people they left behind (forgetLeftBehindPeople).
+ * Every step runs even when one throws, and the first error is thrown at the end, as a retry finds a
+ * tombstone with no person key and the moves the left behind list came from already gone.
+ */
+export async function forgetProductUserPeople(
+  ctx: TenantContext,
+  personKey: string | null,
+  leftBehind: readonly string[],
+  opts: { db?: FirestoreLike; nowMs?: number } = {},
+): Promise<void> {
+  await everyStep([
+    () => personAfterProductErase(ctx, personKey, opts),
+    // Their person's event history and agent actions, when the person record went with them.
+    () => forgetGonePersonHistory(ctx, personKey, { db: opts.db }),
+    // A person they left behind, kept while it held field values, goes too when nothing else keeps it.
+    () => forgetLeftBehindPeople(ctx, leftBehind, opts),
+  ]);
 }

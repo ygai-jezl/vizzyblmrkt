@@ -650,6 +650,13 @@ turns on.
   changes nothing; add `--write` to save it.
 - **Left off on purpose** (the top of your file lists them with why): YouGrow's own
   marketing site and Google Analytics, and the switches an add-on turns on.
+- **Each switch has a kind** in `src/lib/switches/switches.json`. A `capability` switch needs something set up
+  outside the code first (its add-on, a key, a Google Cloud service, your own legal texts), so
+  turn it on after that. An `ops` switch is a choice about how your copy runs, such as deleting
+  unconfirmed accounts or reading personal data from connectors: read its line before you turn
+  it on. A `release` switch is a new feature on its way to being simply on: when an upgrade
+  retires one, the feature is on whether your list named it or not, and
+  `npm run check:settings` points at the name so you can take it out of `SWITCHES_ON`.
 - **Secrets** are referenced by name (`secret: email-worker-secret`). Add one with
   `firebase apphosting:secrets:set <name> --project <id>` and give the backend access with
   `firebase apphosting:secrets:grantaccess <name> --backend <backend> --project <id>`

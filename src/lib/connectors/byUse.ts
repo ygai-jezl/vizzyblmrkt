@@ -103,6 +103,8 @@ export interface UseRead {
   unmatchedPeople?: number;
   /** True when a row's amount of money was left out for want of a currency (its note says so): the read isn't whole. Live reads only. */
   unpriced?: true;
+  /** True when the tool answered in a shape this connector doesn't read, so there are no rows (its note says so): the read isn't whole. Live reads only. */
+  unreadShape?: true;
 }
 
 export interface UseResult {
@@ -313,6 +315,7 @@ export async function readByUse(ctx: TenantContext, use: ConnectorUse, ask: UseA
     notes: a.notes,
     ...(a.unmatchedPeople !== undefined ? { unmatchedPeople: a.unmatchedPeople } : {}),
     ...(a.unpriced ? { unpriced: true as const } : {}),
+    ...(a.unreadShape ? { unreadShape: true as const } : {}),
   });
   // An error thrown in our own read (Firestore, the health write, opening the token) is ours, never the
   // tool's: still `network` to every reader, and marked ours for one that must tell them apart.

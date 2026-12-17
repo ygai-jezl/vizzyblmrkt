@@ -143,6 +143,11 @@ export interface LiveAnswer {
    * left out (its note says so in words): the answer isn't whole. Absent otherwise.
    */
   unpriced?: true;
+  /**
+   * True when the provider answered in a shape this connector doesn't read, so there are no rows
+   * (its note says so in words): the answer isn't whole. Absent otherwise.
+   */
+  unreadShape?: true;
 }
 
 const numberOrNull = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -240,6 +245,7 @@ function answerOf(manifest: ConnectorManifest, stream: ProducedStream, query: Li
       notes: [...new Set(r.notes)],
       asOf: now.toISOString(),
       ...(r.unpriced ? { unpriced: true as const } : {}),
+      ...(r.unreadShape ? { unreadShape: true as const } : {}),
     },
   };
 }

@@ -476,7 +476,7 @@ function finishLive(input: LiveInput, plan: Exclude<LivePlan, { done: LiveHookRe
   if (plan.monthsChanged) notes.push(wholeMonthsNote(manifest.name, window.from, window.to));
   else if (dated && window.capped) notes.push(cappedNote(manifest.name, lastComplete));
   if (!dated) notes.push(stream.shape === "numbers" ? asTheyStandNote(manifest.name) : listedNowNote(manifest.name));
-  if (!mapped) return { ok: true, rows: [], notes: [...notes, noRowsNote(manifest.name)], period, more: false };
+  if (!mapped) return { ok: true, rows: [], notes: [...notes, noRowsNote(manifest.name)], period, more: false, unreadShape: true };
   if (r.stoppedEarly && block.cursor) notes.push(stoppedEarlyNote(manifest.name, block.cursor.maxPages));
   notes.push(...r.details);
   // Only when an amount was dropped for want of its currency: a row with no amount (an empty list, a null) needs no note.

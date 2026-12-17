@@ -996,6 +996,34 @@ describe("the whole cap table in one read", () => {
     expect(log).toHaveBeenCalledWith("[raise] cap table check couldn't read, so the write waits", { host: "mcp.app.carta.com", code: "busy" });
   });
 
+  it("lets an FAQ answer through when Carta answers its rounds in a shape we can't read: flagged on each read, one log line, and read again on the next", async () => {
+    // Carta's rounds come back with no results list: a shape this connector doesn't read.
+    const s = named({ cap_table__list__financings: () => ({ meta, financings: [], has_next: false, next: null }) });
+    await given(s);
+    const r = await readByUse(A, "equity.cap_table", ask, { ...deps(s), job: "cap_table_check" });
+    expect(r.failed).toEqual([]);
+    expect(r.reads.filter((x) => x.unreadShape).map((x) => x.stream).sort()).toEqual(["round_values", "rounds"]);
+    expect(r.reads.filter((x) => !x.unreadShape).every((x) => x.rows.length > 0)).toBe(true);
+    reasonsOn(["VIZZY_RAISE_ENABLED"]);
+    const log = vi.fn();
+    const capTable = { read: (ctx: TenantContext) => readByUse(ctx, "equity.cap_table", ask, { ...deps(s), job: "cap_table_check" }), log };
+    await addFaqQuestions(A, ["Is your post money about $12M, or $11M?"], { db, now: NOW });
+    const [question] = await readFaq(A, db);
+    const before = s.mcpRequests.length;
+    const first = await faqAgentChange(A, { op: "answer", id: question!.id, answer: "Yes, about $12M." }, { db, granted: async () => true, capTable });
+    expect(first.status).toBe(200);
+    expect((await readFaq(A, db))[0]!.answer).toBe("Yes, about $12M.");
+    // Carta's own failure: the write goes through unchecked, with one line, like bad_response.
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith("[raise] cap table check read nothing from the tool, so the write goes unchecked", { host: "mcp.app.carta.com", code: "bad_response" });
+    // Never kept: the next write with a new figure reads Carta again (a figure the answer had before is never checked).
+    const read1 = s.mcpRequests.length;
+    expect(read1).toBeGreaterThan(before);
+    expect((await faqAgentChange(A, { op: "answer", id: question!.id, answer: "No, about $11M." }, { db, granted: async () => true, capTable })).status).toBe(200);
+    expect(s.mcpRequests.length).toBeGreaterThan(read1);
+    expect(log).toHaveBeenCalledTimes(2);
+  });
+
   it("gives each stream its own answer: one the login can't see fails alone, and the rest are read in the same session", async () => {
     const s = named({ cap_table__list__equity_plans: () => cartaError("role_required") });
     await given(s);

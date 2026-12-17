@@ -71,10 +71,12 @@ export type LiveRow = Record<string, string | number | null>;
  * - notes: plain words, each dated where it is about days;
  * - period: the days actually read, in the provider's time zone;
  * - totals: the provider's own totals for the period, by measure, where it gives them;
- * - more: the provider has rows this answer leaves out.
+ * - more: the provider has rows this answer leaves out;
+ * - unreadShape: the provider answered, but not in the shape the manifest reads, so rows is empty
+ *   and its note says so. A flag, so no reader has to match the note's words.
  */
 export type LiveHookResult =
-  | { ok: true; rows: LiveRow[]; notes: string[]; period: ReadPeriod; totals?: Record<string, number | null>; more?: boolean; unpriced?: true }
+  | { ok: true; rows: LiveRow[]; notes: string[]; period: ReadPeriod; totals?: Record<string, number | null>; more?: boolean; unpriced?: true; unreadShape?: true }
   | HookFailure;
 
 /** One thing a signed in connection can read, for the picker: a site, a property. */

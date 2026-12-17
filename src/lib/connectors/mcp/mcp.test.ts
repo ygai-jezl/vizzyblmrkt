@@ -279,10 +279,19 @@ describe("mcp.live", () => {
     expect(dated).toMatchObject({ ok: true, rows: [{ day: "2026-11-19", cfRequests: 9 }] });
   });
 
-  it("gives no rows, with a note, when they aren't where the manifest says", async () => {
+  it("gives no rows, with a note and the unreadShape flag, when they aren't where the manifest says", async () => {
     const moved = fakeMcpServer({ tools: { ...TOOLS, history: () => ({ items: [{ date: "2026-11-20", count: 12 }] }) } });
     const r = await mcpLive({ ...input(), query: { stream: "daily", period: "last_7_days", by: "day", limit: 100 }, today: "2026-11-21" }, depsOf(moved.transport));
-    expect(r).toMatchObject({ ok: true, rows: [], notes: [noRowsNote("Acme Answers")] });
+    expect(r).toMatchObject({ ok: true, rows: [], notes: [noRowsNote("Acme Answers")], unreadShape: true });
+    // The flag reaches readLive's answer, so no reader has to match the note's words.
+    const live = await readLive({ ...input(), query: { stream: "daily", period: "last_7_days", by: "day", limit: 100 } }, depsOf(moved.transport));
+    expect(live).toMatchObject({ ok: true, answer: { rows: [], unreadShape: true } });
+    // An answer in the shape it reads, even an empty one, has no flag.
+    const empty = await mcpLive({ ...input(), query: { stream: "daily", period: "last_7_days", by: "day", limit: 100 }, today: "2026-11-21" }, depsOf(fakeMcpServer({ tools: { ...TOOLS, history: () => ({ data: [] }) } }).transport));
+    expect(empty).toMatchObject({ ok: true, rows: [] });
+    expect(empty).not.toHaveProperty("unreadShape");
+    const whole = await readLive({ ...input(), query: { stream: "daily", period: "last_7_days", by: "day", limit: 100 } }, depsOf(fakeMcpServer({ tools: TOOLS }).transport));
+    expect(whole.ok && whole.answer).not.toHaveProperty("unreadShape");
   });
 
   it("goes through readLive: page keys cleaned to their paths, every number with its meaning", async () => {

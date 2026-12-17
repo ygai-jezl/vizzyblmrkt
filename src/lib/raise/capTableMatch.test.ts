@@ -328,6 +328,29 @@ describe("the check's budget", () => {
     expect(unconfirmed.reader).toHaveBeenCalledTimes(2);
   });
 
+  it("lets a write through when Carta answers a list in a shape we can't read, like bad_response: with its log line, and keeps nothing", async () => {
+    // round_values came back flagged, with no rows: its post money is unread, so "$19.9M" passes.
+    const unread: UseRead = { ...read("round_values", []), unreadShape: true };
+    const reads = [...CAP.reads.filter((x) => x.stream !== "round_values"), unread];
+    const flagged = deps({ reads, failed: [] });
+    expect(await capTableIssues(ACME, { places: [text("Valued at $19.9M")] }, flagged.d)).toEqual([]);
+    expect(flagged.d.log).toHaveBeenCalledTimes(1);
+    expect(flagged.d.log).toHaveBeenCalledWith("[raise] cap table check read nothing from the tool, so the write goes unchecked", { host: "mcp.app.carta.com", code: "bad_response" });
+    // The streams it did read still match, and the read is never kept: each write reads again.
+    expect(await capTableIssues(ACME, { places: [text("Fully diluted, 10,240,000 shares.")] }, flagged.d)).toEqual([{ where: "answer", code: "cap_table", words: WORDS }]);
+    expect(flagged.reader).toHaveBeenCalledTimes(2);
+    // The same reads with no flag are a whole read: kept for the minute, and nothing logged.
+    const whole = deps({ reads: [...CAP.reads.filter((x) => x.stream !== "round_values"), read("round_values", [])], failed: [] });
+    expect(await capTableIssues(ACME, { places: [text("Valued at $19.9M")] }, whole.d)).toEqual([]);
+    await capTableIssues(ACME, { places: [text("Valued at $19.9M")] }, whole.d);
+    expect(whole.reader).toHaveBeenCalledTimes(1);
+    expect(whole.d.log).not.toHaveBeenCalled();
+    // Every stream flagged: one line a check, not one a stream.
+    const all = deps({ reads: CAP.reads.map((x) => ({ ...x, rows: [], unreadShape: true as const })), failed: [] });
+    expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, all.d)).toEqual([]);
+    expect(all.d.log).toHaveBeenCalledTimes(1);
+  });
+
   it("finds Carta however many other connections the brand has", async () => {
     const at = "2026-12-01T10:00:00.000Z";
     const db = new FakeFirestore();

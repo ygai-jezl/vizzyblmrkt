@@ -26,7 +26,8 @@ export type { CapPlace } from "@/lib/raise/capFigures";
  *   writing for one) never reaches the tool: each place holding a new figure that could match is
  *   refused as it is, with nothing compared, so nothing about the figures can be learned by trying.
  * - Only Carta's own failures, on a closed list (TOOLS_OWN: its errors, outages and throttling, a
- *   stream it refused, a pause its own failures set), match nothing, so the write goes through
+ *   stream it refused, a pause its own failures set, a list it answered in a shape we can't read,
+ *   flagged unreadShape and taken as bad_response), match nothing, so the write goes through
  *   unchecked (the owner accepted that), with one log line of the tool's host and the code. Every
  *   other failure fails closed, with words that say what to do: YouGrow's own limit or read, a sign
  *   in that needs renewing, a connection a person paused, this copy's own settings and caps (an
@@ -172,10 +173,14 @@ async function readCapValues(ctx: TenantContext, deps: CapMatchDeps, byBrand: Ma
     log("[raise] cap table check couldn't read, so the write waits", { host: "unknown", code: "failed" });
     return { closed: CAP_UNCHECKED_WORDS };
   }
-  const closed = r.failed.map(closedWords);
+  // A stream the tool answered in a shape we can't read is the tool's own failure, like bad_response:
+  // the write goes unchecked on it, with its log line, and the read isn't kept.
+  const unread = r.reads.filter((x) => x.unreadShape).map((x) => ({ connectionId: x.connectionId, connectorId: x.connectorId, code: "bad_response", stream: x.stream }));
+  const failed: UseResult["failed"] = [...r.failed, ...unread];
+  const closed = failed.map(closedWords);
   // One line per check for each host and code, not one per stream: every stream of an unconfirmed account fails alike.
   const said = new Set<string>();
-  r.failed.forEach((f, i) => {
+  failed.forEach((f, i) => {
     const line = closed[i] ? "[raise] cap table check couldn't read, so the write waits" : "[raise] cap table check read nothing from the tool, so the write goes unchecked";
     const detail = { host: f.connectorId ? hostOf(f.connectorId) : "unknown", code: f.code };
     const key = `${line}\n${detail.host}\n${detail.code}`;
@@ -189,9 +194,9 @@ async function readCapValues(ctx: TenantContext, deps: CapMatchDeps, byBrand: Ma
   // A whole read is kept, and one whose only failures are streams the tool itself refused, noting
   // which: reading again would only be refused again. Any other failure of the tool's is asked again
   // on the next write, and ours never reaches here.
-  if (r.failed.every((f) => f.stream && TOOL_REFUSED.has(f.code))) {
+  if (failed.every((f) => f.stream && TOOL_REFUSED.has(f.code))) {
     for (const [brand, kept] of byBrand) if (now - kept.at >= KEEP_MS || byBrand.size >= KEEP_BRANDS) byBrand.delete(brand);
-    byBrand.set(ctx.tenantId, { at: now, values, refused: r.failed.map((f) => f.stream!) });
+    byBrand.set(ctx.tenantId, { at: now, values, refused: failed.map((f) => f.stream!) });
   }
   return { values };
 }

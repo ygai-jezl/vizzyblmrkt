@@ -110,8 +110,19 @@ export const LANE = {
 const MIB = 1024 * 1024;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
-/** How long after a brand's intro run the next is due: a little under a day (see visitBrand). */
-const INTRO_EVERY_MS = 20 * 3_600_000;
+/** The least time between two of a brand's intro runs, so a run late one evening and one early the next morning don't both happen. */
+const INTRO_GAP_MS = 12 * 3_600_000;
+
+/**
+ * Whether a brand's intro run is due: once a UTC day, at least INTRO_GAP_MS after the last. It
+ * goes by the day, not by 24 hours, so it stays daily however often the page comes round.
+ */
+export function introRunDue(introAt: string | undefined, now: Date): boolean {
+  if (!introAt) return true;
+  const at = Date.parse(introAt);
+  if (!Number.isFinite(at)) return true;
+  return introAt.slice(0, 10) !== now.toISOString().slice(0, 10) && now.getTime() - at >= INTRO_GAP_MS;
+}
 
 /** A tick the lane runs on: Math.floor(now / 120_000) % 5 === 1. */
 export const isLoopsTick = (nowMs: number): boolean => Math.floor(nowMs / LANE.TICK_MS) % LANE.EVERY === LANE.OFFSET;
@@ -304,9 +315,8 @@ async function visitBrand(row: TenantPageRow, run: { learn: LearnRun; verdicts: 
   // stays as quiet as it was.
   const full = !(folded && !beatDue && imagesIdle);
   const imagesRun = versions && full;
-  // Intro learning runs once a day, whatever else is due: due again INTRO_EVERY_MS on, a little
-  // under a day, so a page that comes round a few minutes short of 24 hours still runs it daily.
-  const introDue = intros && !(lane.introAt && now.getTime() - Date.parse(lane.introAt) < INTRO_EVERY_MS);
+  // Intro learning runs once a day, whatever else is due.
+  const introDue = intros && introRunDue(lane.introAt, now);
   if (!full && !introDue) {
     out.idle = true;
     return out;

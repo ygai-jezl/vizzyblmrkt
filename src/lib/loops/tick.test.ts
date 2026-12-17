@@ -7,7 +7,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { setHelpCheck, setImageLearningPaused } from "./actions";
 import { countCard, countKindSignals, loopWeekOf } from "./count";
 import { weekBefore } from "./fold";
-import { cardsAsNotice, containerMemoryLimit, isLoopsTick, memoryTooHigh, pageSizeFor, runLoopsLane, signalHash, visitHash } from "./tick";
+import { cardsAsNotice, containerMemoryLimit, introRunDue, isLoopsTick, memoryTooHigh, pageSizeFor, runLoopsLane, signalHash, visitHash } from "./tick";
 import { loopsData } from "./loopsSection";
 import { introLearningOn } from "@/lib/raise/said/testing/env";
 
@@ -463,6 +463,19 @@ describe("intro learning in the lane (RAISE_INTRO_LEARNING_ENABLED, Work task 32
     const later = new Date(NOW.getTime() + 23.5 * 3_600_000);
     expect(await lane({ now: () => later })).toMatchObject({ brands: 1, idle: 0 });
     expect((await readLaneState(ctx, db)).introAt).toBe(later.toISOString());
+  });
+
+  it("is due once a UTC day, at least 12 hours after the last run, however often the page comes round", () => {
+    const at = "2026-12-16T09:00:00.000Z";
+    expect(introRunDue(undefined, NOW)).toBe(true);
+    // Later the same day: not due, even 14 hours on.
+    expect(introRunDue(at, new Date("2026-12-16T23:00:00.000Z"))).toBe(false);
+    // The next day: due, whether the page came round 16 hours or 23 and a half on.
+    expect(introRunDue(at, new Date("2026-12-17T01:00:00.000Z"))).toBe(true);
+    expect(introRunDue(at, new Date("2026-12-17T08:30:00.000Z"))).toBe(true);
+    // A run late one evening and a visit early the next morning: not due until 12 hours have passed.
+    expect(introRunDue("2026-12-16T23:50:00.000Z", new Date("2026-12-17T00:10:00.000Z"))).toBe(false);
+    expect(introRunDue("2026-12-16T23:50:00.000Z", new Date("2026-12-17T12:00:00.000Z"))).toBe(true);
   });
 
   it("leaves the image part as quiet as it was on a visit only intros made full", async () => {

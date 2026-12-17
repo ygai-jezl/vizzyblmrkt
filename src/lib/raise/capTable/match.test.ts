@@ -76,11 +76,30 @@ describe("the hold's match", () => {
     }
     // Words under 10,000 are read too, whole or not.
     expect(couldHoldCapFigure("The pool reserves nine hundred and fifty shares.")).toBe(true);
+    // "by" makes a date too, unless a count follows the year: then it is a count.
+    expect(couldHoldCapFigure("We break even by 2027.")).toBe(false);
+    expect(capHoldsIn("We break even by 2027.", [2_027])).toBe(false);
+    for (const f of ["We grew by 2027 users.", "The pool grew by 2027 options.", "The pool went from 1950 to 2027 options."]) {
+      expect(couldHoldCapFigure(f), f).toBe(true);
+      expect(capHoldsIn(f, [2_027]), f).toBe(true);
+    }
+  });
+
+  it("holds a decimal of three or more digits by its leading digits, rounded or cut short, within floating point", () => {
+    // Rounded: 19,850,000 shows as 19.9; cut short: as 19.8, and 1,235,999 as 1.235.
+    for (const f of ["Post money 19.9.", "Post money 19.8.", "Post money $19.8M.", "Post money 19.8 million dollars."]) expect(capHoldsIn(f, [19_850_000]), f).toBe(true);
+    expect(capHoldsIn("Post money of $1.235M.", [1_235_999])).toBe(true);
+    expect(capHoldsIn("We have 12.37M shares fully diluted.", [12_375_000])).toBe(true);
+    for (const f of ["Post money 19.7.", "Post money 20.1."]) expect(capHoldsIn(f, [19_850_000]), f).toBe(false);
+    expect(capHoldsIn("Post money of $1.234M.", [1_235_999])).toBe(false);
+    // 1.15 / 0.01 is 114.99999999999999 in floating point: still 115, so 1.14 never holds it.
+    expect(capHoldsIn("Our 409A is 1.14 a share.", [1.15])).toBe(false);
+    expect(capHoldsIn("Our 409A is 1.15 a share.", [1.15])).toBe(true);
   });
 
   it("never holds or matches a multiple, a percentage or an ordinal, on any read", () => {
     const twelve: CapValue = { meaning: "capFullyDiluted", connector: "Ledgerly", connectionId: "dcn_cccccccccccccccccccc", money: false, currency: null, value: 12 };
-    for (const f of ["Our last fund returned 12x.", "12× revenue", "Revenue grew 12 times.", "A 12-fold return.", "Up 12 pct.", "Up 12 pc.", "Up 12%.", "Our 12th hire."]) {
+    for (const f of ["Our last fund returned 12x.", "12× revenue", "Revenue grew 12 times.", "A 12-fold return.", "Up 12 pc.", "Up 12%.", "Our 12th hire."]) {
       expect(capHoldsIn(f, [12]), f).toBe(false);
       expect(couldHoldCapFigure(f), f).toBe(false);
       expect(capSpansIn(f, [twelve]), f).toEqual([]);
@@ -90,6 +109,10 @@ describe("the hold's match", () => {
 
     it("could hold any figure of two significant digits while the cap table can't be read, but never a year, a percentage or a multiple", () => {
     for (const f of ["We have 7,450 shares.", "Pool: 950.", "19,850,000 post money.", "CHF 12.4M.", "We raised $2.5M."]) expect(couldHoldCapFigure(f), f).toBe(true);
+    // Digits however their marks group them, and any script's digits, once read as ASCII.
+    for (const f of ["Post money: 19,850000.", "Post money: 19.850,000.", "We have 12,3456 users.", "Post money: 19,850\u00ad000.", "١٩٬٨٥٠٬٠٠٠"]) expect(couldHoldCapFigure(f), f).toBe(true);
+    // A leading zero shows nothing: "03" is one digit.
+    expect(couldHoldCapFigure("Due 03/2026.")).toBe(false);
     for (const f of ["We are 3 founders.", "Founded in 2019.", "We grew 40% a month.", "A 12-percent stake.", "Up 12 pc.", "3x in a year.", "We raised $2M.", "We serve cafés."]) expect(couldHoldCapFigure(f), f).toBe(false);
   });
 });

@@ -6,7 +6,9 @@ import { ACME, ACME_MEMBER, FERNHILL } from "@/lib/raise/docs/testing/fixtures";
 import { createDataConnection } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { freshCollect } from "@/lib/types/dataConnection";
-import { CAP_UNCHECKED_WORDS, capReadersOnlyWords, capTableIssueLines, capTableIssues, capTableWords, type CapMatchDeps, type CapPlace } from "./capTableMatch";
+import { readByUse } from "@/lib/connectors/byUse";
+import { CAP_MEANINGS_MATCHED } from "./capFigures";
+import { CAP_TABLE_USE, CAP_UNCHECKED_WORDS, capReadersOnlyWords, capTableIssueLines, capTableIssues, capTableWords, type CapMatchDeps, type CapPlace } from "./capTableMatch";
 
 // A made up company's cap table, as readByUse gives it.
 function read(stream: string, rows: Array<{ keys?: Record<string, string | null>; m: Partial<Record<MeaningKey, number | null>> }>): UseRead {
@@ -206,5 +208,52 @@ describe("the check's budget", () => {
     expect(partial.reader).toHaveBeenCalledTimes(2);
     // No cap table connected: nothing to match.
     expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, deps({ reads: [], failed: [] }).d)).toEqual([]);
+  });
+
+  it("waits, saying what to do, when what stopped the read is ours: an error in our own read, a sign in we can't open, no key, or a person's pause", async () => {
+    const failing = (f: UseResult["failed"][number]) => deps({ reads: CAP.reads, failed: [f] });
+    const unchecked = (words: string) => [{ where: null, code: "cap_unchecked", words }];
+    const base = { connectionId: "dcn_cap", connectorId: "carta" };
+    const ours = failing({ ...base, code: "network", ours: true });
+    expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, ours.d)).toEqual(unchecked(CAP_UNCHECKED_WORDS));
+    expect(ours.d.log).toHaveBeenCalledWith("[raise] cap table check couldn't read, so the write waits", { host: "mcp.app.carta.com", code: "network" });
+    expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, failing({ ...base, code: "secret_unopenable" }).d)).toEqual(
+      unchecked("Cap table figures can't be checked, as YouGrow can't open the saved sign in for Carta. An admin can connect it again on Connected, or take the number out."),
+    );
+    expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, failing({ ...base, code: "vault_unconfigured" }).d)).toEqual(
+      unchecked("Cap table figures can't be checked, as this copy of YouGrow can't open Carta. Ask whoever runs your copy, or take the number out."),
+    );
+    expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, failing({ ...base, code: "paused", pausedBy: "person" }).d)).toEqual(
+      unchecked("Cap table figures can't be checked while Carta is paused. An admin can resume it on Connected, or take the number out."),
+    );
+    // Paused by Carta's own failures, or a network failure Carta's call returned, is the tool's: the write goes through.
+    const tool = (f: UseResult["failed"][number]) => deps({ reads: [], failed: [f] }).d;
+    expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, tool({ ...base, code: "paused", pausedBy: "failures" }))).toEqual([]);
+    expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, tool({ ...base, code: "network" }))).toEqual([]);
+  });
+
+  it("waits when readByUse itself gives our own error: a Firestore error thrown inside the read", async () => {
+    const at = "2026-12-01T10:00:00.000Z";
+    const db = new FakeFirestore();
+    for (const name of ["CONNECTORS_ENABLED", "CONNECTOR_MCP_ENABLED", "CONNECTOR_MCP_OAUTH_ENABLED", "CONNECTOR_CARTA_ENABLED"]) vi.stubEnv(name, "true");
+    vi.stubEnv("CONNECTORS_VAULT_KEY", "cap-test-vault-root-0123456789abcdef");
+    try {
+      await createDataConnection(
+        ACME,
+        { id: "dcn_cartacartacartacarta", connectorId: "carta", method: "mcp_oauth", label: "Carta", account: "company.example", ownerUid: "usr_admin", grants: [], secrets: {}, health: healthyAt(new Date(at)), pausedAt: null, pausedBy: null, status: "connected", createdAt: at, updatedAt: at, disconnectedAt: null, collect: freshCollect(at) },
+        [{ kind: "connected", by: "usr_admin", at }],
+        db,
+      );
+      const liveMany = vi.fn(async () => {
+        throw new Error("10 ABORTED: Too much contention on these documents");
+      });
+      const read = (ctx: typeof ACME) => readByUse(ctx, CAP_TABLE_USE, { measures: CAP_MEANINGS_MATCHED, by: "day", period: "last_7_days", across: true }, { db, job: "cap_table_check", liveMany });
+      const log = vi.fn();
+      expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, { read, log })).toEqual([{ where: null, code: "cap_unchecked", words: CAP_UNCHECKED_WORDS }]);
+      expect(liveMany).toHaveBeenCalled();
+      expect(log).toHaveBeenCalledWith("[raise] cap table check couldn't read, so the write waits", { host: "mcp.app.carta.com", code: "network" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

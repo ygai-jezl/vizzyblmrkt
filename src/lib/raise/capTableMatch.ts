@@ -23,10 +23,12 @@ export type { CapPlace } from "@/lib/raise/capFigures";
  *   connection has the members grant) is ever checked against it. Anyone else (a member, or Vizzy
  *   writing for one) never reaches the tool: each place holding a new figure that could match is
  *   refused as it is, with nothing compared, so nothing about the figures can be learned by trying.
- * - Carta itself failing (an error, an outage, its own rate limit) matches nothing, so the write
- *   goes through unchecked (the owner accepted that), with one log line of the tool's host and the
- *   code. YouGrow's own limit saying busy, or our own read failing, fails closed: the write is
- *   refused with words to try again in a minute.
+ * - Carta itself failing (an error, an outage, its own rate limit, a pause its own failures set)
+ *   matches nothing, so the write goes through unchecked (the owner accepted that), with one log line
+ *   of the tool's host and the code. What is ours fails closed, with words that say what to do:
+ *   YouGrow's own limit saying busy, an error in our own read, a saved sign in we can't open, a copy
+ *   with no key to open it, and a connection a person paused.
+ * - Writes at once on a cold memory share one read per brand.
  */
 
 /** The use a cap table tool gives. */
@@ -37,7 +39,7 @@ const KEEP_MS = 60_000;
 /** The most brands kept at once. */
 const KEEP_BRANDS = 1_000;
 
-/** The words for a check that couldn't run, as YouGrow's own limit or read stopped it. */
+/** The words for a check that couldn't run, as YouGrow's own limit or read stopped it: one that passes in a minute. */
 export const CAP_UNCHECKED_WORDS = "Cap table figures couldn't be checked just now. Try again in a minute.";
 
 /** Who may read the brand's cap table: the tools that give one (none: nothing to check), and whether members may read each. */
@@ -71,7 +73,8 @@ export interface CapTableIssue {
   words: string;
 }
 
-type Got = { values: CapValue[] } | { closed: true };
+/** The figures read, or why the write waits, in words for the person. */
+type Got = { values: CapValue[] } | { closed: string };
 const memo = new WeakMap<object, Map<string, { at: number; values: CapValue[] }>>();
 /** The read under way for each brand, so writes at once on a cold memory share one read. */
 const reading = new WeakMap<object, Map<string, Promise<Got>>>();
@@ -88,6 +91,23 @@ const hostOf = (connectorId: string): string => {
 
 /** Codes that are YouGrow's own, not the tool's: the write can't be checked, so it waits. */
 const OURS: ReadonlySet<string> = new Set(["busy", "failed"]);
+
+const nameOf = (connectorId: string | undefined): string => MANIFESTS.find((m) => m.id === connectorId)?.name ?? "your cap table tool";
+
+/**
+ * Why a failure stops the write, in words that say what to do, or null when it is the tool's own
+ * and the write goes unchecked. Ours: our own limit, an error in our own read, a saved sign in we
+ * can't open, a copy with no key to open it, and a connection a person paused. A connection paused
+ * by the tool's own failures is the tool's.
+ */
+function closedWords(f: UseResult["failed"][number]): string | null {
+  const connector = nameOf(f.connectorId);
+  if (f.ours || OURS.has(f.code)) return CAP_UNCHECKED_WORDS;
+  if (f.code === "secret_unopenable") return `Cap table figures can't be checked, as YouGrow can't open the saved sign in for ${connector}. An admin can connect it again on Connected, or take the number out.`;
+  if (f.code === "vault_unconfigured") return `Cap table figures can't be checked, as this copy of YouGrow can't open ${connector}. Ask whoever runs your copy, or take the number out.`;
+  if (f.code === "paused" && f.pausedBy === "person") return `Cap table figures can't be checked while ${connector} is paused. An admin can resume it on Connected, or take the number out.`;
+  return null;
+}
 
 /** The brand's cap figures: from memory for a minute, else from the read under way, else read. Closed when our own limit or read stopped it. */
 async function capValues(ctx: TenantContext, deps: CapMatchDeps): Promise<Got> {
@@ -114,11 +134,12 @@ async function readCapValues(ctx: TenantContext, deps: CapMatchDeps, byBrand: Ma
     r = await (deps.read ?? ((c: TenantContext) => readByUse(c, CAP_TABLE_USE, { measures: CAP_MEANINGS_MATCHED, by: "day", period: "last_7_days", across: true }, { db: deps.db, job: "cap_table_check" })))(ctx);
   } catch {
     log("[raise] cap table check couldn't read, so the write waits", { host: "unknown", code: "failed" });
-    return { closed: true };
+    return { closed: CAP_UNCHECKED_WORDS };
   }
-  const ours = r.failed.filter((f) => OURS.has(f.code));
-  for (const f of r.failed) log(OURS.has(f.code) ? "[raise] cap table check couldn't read, so the write waits" : "[raise] cap table check read nothing from the tool, so the write goes unchecked", { host: f.connectorId ? hostOf(f.connectorId) : "unknown", code: f.code });
-  if (ours.length) return { closed: true };
+  const closed = r.failed.map(closedWords);
+  r.failed.forEach((f, i) => log(closed[i] ? "[raise] cap table check couldn't read, so the write waits" : "[raise] cap table check read nothing from the tool, so the write goes unchecked", { host: f.connectorId ? hostOf(f.connectorId) : "unknown", code: f.code }));
+  const why = closed.find((w) => w !== null);
+  if (why) return { closed: why };
   const values = capValuesOf(r.reads);
   // Only a whole read is kept: a tool that failed is asked again on the next write.
   if (!r.failed.length) {
@@ -161,7 +182,7 @@ export async function capTableIssues(ctx: TenantContext, write: { places: readon
     if (!access.members) return could.map((p) => ({ where: p.where, code: "cap_readers_only", words: capReadersOnlyWords(access.connectors[0]!) }));
   }
   const got = await capValues(ctx, deps);
-  if ("closed" in got) return [{ where: null, code: "cap_unchecked", words: CAP_UNCHECKED_WORDS }];
+  if ("closed" in got) return [{ where: null, code: "cap_unchecked", words: got.closed }];
   return capPlaceMatches(write.places, before, got.values).map((m) => ({ where: m.where, code: "cap_table", words: capTableWords(m.connector) }));
 }
 

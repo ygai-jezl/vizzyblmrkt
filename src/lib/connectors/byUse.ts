@@ -106,9 +106,12 @@ export interface UseResult {
   reads: UseRead[];
   /**
    * Connections that feed planning with this use whose read failed this time, with their tool and
-   * the code. With `across`, a stream that failed while the connection's others were read names its stream.
+   * the code. With `across`, a stream that failed while the connection's others were read names its
+   * stream. `ours` marks a failure that was YouGrow's own, never the tool's: an error thrown in our
+   * own read (Firestore, the health write, opening the token), still with the code `network` it
+   * always had. A paused connection says whether a person paused it or the tool's own failures did.
    */
-  failed: Array<{ connectionId: string; connectorId?: string; code: string; stream?: string }>;
+  failed: Array<{ connectionId: string; connectorId?: string; code: string; stream?: string; pausedBy?: "person" | "failures"; ours?: true }>;
 }
 
 export interface UseDeps extends ServiceDeps {
@@ -287,7 +290,17 @@ export async function readByUse(ctx: TenantContext, use: ConnectorUse, ask: UseA
     notes: a.notes,
     ...(a.unmatchedPeople !== undefined ? { unmatchedPeople: a.unmatchedPeople } : {}),
   });
-  const network = (): ServiceResult<never> => ({ ok: false, status: 502, error: "network" });
+  // An error thrown in our own read (Firestore, the health write, opening the token) is ours, never the
+  // tool's: still `network` to every reader, and marked ours for one that must tell them apart.
+  const ours = (): ServiceResult<never> & { ours: true } => ({ ok: false, status: 502, error: "network", ours: true });
+  const failedOf = (conn: DataConnection, r: { error: string; ours?: true }, stream?: string): UseResult["failed"][number] => ({
+    connectionId: conn.id,
+    connectorId: conn.connectorId,
+    code: r.error,
+    ...(stream ? { stream } : {}),
+    ...(r.error === "paused" ? { pausedBy: conn.pausedAt ? ("person" as const) : ("failures" as const) } : {}),
+    ...(r.ours ? { ours: true as const } : {}),
+  });
   /** One connection's reads: its rows, its failures, or nothing when no stream gives what is asked (or, kept only, nothing is kept). */
   const readOne = async (conn: DataConnection): Promise<Item[]> => {
     const m = manifestOf(conn.connectorId)!;
@@ -302,15 +315,15 @@ export async function readByUse(ctx: TenantContext, use: ConnectorUse, ask: UseA
     if (!toRead.length) return items;
     if (!ask.across) {
       const stream = toRead[0]!;
-      const r = await live(ctx, { kind: "job", job: deps.job }, conn.id, queryOf(stream), deps).catch(network);
-      return [...items, r.ok ? { read: liveRead(conn, m, stream, r.value) } : { failed: { connectionId: conn.id, connectorId: m.id, code: r.error } }];
+      const r = await live(ctx, { kind: "job", job: deps.job }, conn.id, queryOf(stream), deps).catch(ours);
+      return [...items, r.ok ? { read: liveRead(conn, m, stream, r.value) } : { failed: failedOf(conn, r) }];
     }
     // Every stream of the connection in one read: one session with its provider, one outcome on its health.
-    const r = await liveMany(ctx, { kind: "job", job: deps.job }, conn.id, toRead.map(queryOf), deps).catch(network);
-    if (!r.ok) return [...items, { failed: { connectionId: conn.id, connectorId: m.id, code: r.error } }];
+    const r = await liveMany(ctx, { kind: "job", job: deps.job }, conn.id, toRead.map(queryOf), deps).catch(ours);
+    if (!r.ok) return [...items, { failed: failedOf(conn, r) }];
     toRead.forEach((stream, i) => {
-      const one = r.value[i] ?? network();
-      items.push(one.ok ? { read: liveRead(conn, m, stream, one.value) } : { failed: { connectionId: conn.id, connectorId: m.id, code: one.error, stream: stream.stream } });
+      const one = r.value[i] ?? ours();
+      items.push(one.ok ? { read: liveRead(conn, m, stream, one.value) } : { failed: failedOf(conn, one, stream.stream) });
     });
     return items;
   };

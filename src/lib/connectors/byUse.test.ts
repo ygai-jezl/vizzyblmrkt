@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
-import { createDataConnection, type TenantContext } from "@/lib/tenant";
+import { changeDataConnection, createDataConnection, type TenantContext } from "@/lib/tenant";
 import { freshCollect, type ConnectionGrant } from "@/lib/types/dataConnection";
 import { connectionIdsForUse, whoReadsUse, oldestOfOnePerBrand, readByUse, streamForUse, type UseDeps } from "./byUse";
 import { healthyAt } from "./health";
@@ -384,7 +384,7 @@ describe("readByUse reads connections at once", () => {
     expect(r.reads.map((x) => x.rows[0]!.keys.topic).sort()).toEqual(["dcn_aaaaaaaaaaaaaaaaaaaa", "dcn_bbbbbbbbbbbbbbbbbbbb"]);
   });
 
-  it("counts a read that throws as failed, and keeps the others", async () => {
+  it("counts a read that throws as failed, marked ours and never the tool's, and keeps the others", async () => {
     await seed(A, "dcn_aaaaaaaaaaaaaaaaaaaa");
     await seed(A, "dcn_bbbbbbbbbbbbbbbbbbbb", { account: "other.example" });
     const live = vi.fn(async (_c: TenantContext, _a: unknown, id: string) => {
@@ -392,7 +392,28 @@ describe("readByUse reads connections at once", () => {
       return { ok: true as const, status: 200 as const, value: liveAnswer("now", []) };
     });
     const r = await readByUse(A, "signals.ai_answers", { measures: ["cfVisits"], by: "topic", period: "last_28_days" }, { ...deps().deps, live });
-    expect(r.failed).toEqual([{ connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", connectorId: expect.any(String), code: "network" }]);
+    // Still `network` to every reader, as before; marked ours for a reader that must tell it apart.
+    expect(r.failed).toEqual([{ connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", connectorId: expect.any(String), code: "network", ours: true }]);
     expect(r.reads.map((x) => x.connectionId)).toEqual(["dcn_bbbbbbbbbbbbbbbbbbbb"]);
+    // The same for a read of several streams that throws inside (a Firestore error of ours).
+    const liveMany = vi.fn(async () => {
+      throw new Error("10 ABORTED: Too much contention on these documents");
+    });
+    const across = await readByUse(A, "signals.ai_answers", { measures: ["cfVisits"], by: "topic", period: "last_28_days", across: true }, { ...deps().deps, liveMany });
+    expect(across.failed.map((f) => [f.code, f.ours])).toEqual([["network", true], ["network", true]]);
+    // A network failure the tool's own call returned is not ours.
+    const lost = vi.fn(async () => ({ ok: false as const, status: 502 as const, error: "network" }));
+    expect((await readByUse(A, "signals.ai_answers", { measures: ["cfVisits"], by: "topic", period: "last_28_days" }, { ...deps().deps, live: lost })).failed.map((f) => f.ours)).toEqual([undefined, undefined]);
+  });
+
+  it("says whether a paused connection was paused by a person or by its tool's own failures", async () => {
+    await seed(A, "dcn_aaaaaaaaaaaaaaaaaaaa");
+    const paused = vi.fn(async () => ({ ok: false as const, status: 409 as const, error: "paused" }));
+    const r = await readByUse(A, "signals.ai_answers", { measures: ["cfVisits"], by: "topic", period: "last_28_days" }, { ...deps().deps, live: paused });
+    expect(r.failed).toEqual([{ connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", connectorId: expect.any(String), code: "paused", pausedBy: "failures" }]);
+    const at = "2026-11-20T10:00:00.000Z";
+    await changeDataConnection(A, "dcn_aaaaaaaaaaaaaaaaaaaa", () => ({ patch: { pausedAt: at, pausedBy: "usr_admin" }, activity: [{ kind: "paused", by: "usr_admin", at }] }), db);
+    const byPerson = await readByUse(A, "signals.ai_answers", { measures: ["cfVisits"], by: "topic", period: "last_28_days" }, { ...deps().deps, live: paused });
+    expect(byPerson.failed[0]).toMatchObject({ code: "paused", pausedBy: "person" });
   });
 });

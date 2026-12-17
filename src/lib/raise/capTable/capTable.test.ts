@@ -208,6 +208,7 @@ describe("reading the cap table", () => {
       ["a list left out of the session", { reads: Object.values(READS).filter((r) => r.stream !== "convertibles"), failed: [] }],
       ["a list cut short", { reads: Object.values(READS).map((r) => (r.stream === "rounds" ? { ...r, more: true } : r)), failed: [] }],
       ["a failure with no list", { reads: Object.values(READS), failed: [{ connectionId: CONN, code: "busy" }] }],
+      ["an answer from a connection the brand's list doesn't have", { reads: Object.values(READS).map((r) => ({ ...r, connectionId: "dcn_zzzzzzzzzzzzzzzzzzzz" })), failed: [] }],
     ] as const) {
       answer = got as UseResult;
       const t = await readCapTable(ACME, admin, deps());

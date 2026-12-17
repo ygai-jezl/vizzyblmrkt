@@ -446,11 +446,13 @@ async function readCapTableNow(ctx: TenantContext, actor: ConnectorActor, deps: 
   }
   const today = now().toISOString().slice(0, 10);
   const totalsDay = [...(reads.totals?.rows ?? [])].reverse().map((x) => dayOf(x.keys.day)).find(Boolean);
-  // Whole: every list the connection gives answered, none failed, none cut short, and none with money it couldn't read.
-  const given = [...(conns.get(answered)?.lists.values() ?? [])].map(partOf).filter((p): p is CapTablePart => p !== null);
+  // Whole: every list the connection gives answered, none failed, none cut short, and none with money
+  // it couldn't read. A connection that answered but isn't among the brand's is never whole: its lists aren't known.
+  const answering = conns.get(answered);
+  const given = [...(answering?.lists.values() ?? [])].map(partOf).filter((p): p is CapTablePart => p !== null);
   const cut = r.reads.some((got) => got.connectionId === answered && got.more);
   const unpriced = r.reads.some((got) => got.connectionId === answered && capUnpriced(got));
-  const whole = !failed.length && !cut && !unpriced && given.every((p) => reads[p]);
+  const whole = !!answering && !failed.length && !cut && !unpriced && given.every((p) => reads[p]);
   const figures = capTableFigures(reads, today);
   // The sum offered as raised to date matches too, like each round's own.
   const sum = figures.raisedToDate;

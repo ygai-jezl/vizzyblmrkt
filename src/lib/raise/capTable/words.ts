@@ -184,8 +184,11 @@ export function capTableItemLines(t: CapTable): CapTableItemLines {
     ? [c.safes !== null ? plural(c.safes, "SAFE", "SAFEs") : null, c.invested !== null ? `${capMoney(c.invested, c.currency)} in SAFEs and notes` : null].filter(Boolean).join(", ")
     : "";
   const unpriced = t.unpriced ? CAP_TABLE_COPY.unpricedRoom(t.connector) : null;
-  const roundsLine = [roundWords ? `${roundWords}.` : null, valueWords ? `${valueWords}.` : null, convWords ? `${convWords.charAt(0).toUpperCase()}${convWords.slice(1)}.` : null, unpriced].filter(Boolean).join(" ");
-  out.earlier_rounds = roundsLine ? `${from}: ${roundsLine}` : (refusal("earlier_rounds") ?? undefined);
+  const roundsLine = [roundWords ? `${roundWords}.` : null, valueWords ? `${valueWords}.` : null, convWords ? `${convWords.charAt(0).toUpperCase()}${convWords.slice(1)}.` : null].filter(Boolean).join(" ");
+  // The figures read, then the money left out for having no currency. With no figures, a refusal's
+  // line (such as the tool's role, which lasts until someone changes it) comes before that sentence.
+  const unpricedLine = unpriced ? `${from}: ${unpriced}` : undefined;
+  out.earlier_rounds = roundsLine ? `${from}: ${[roundsLine, unpriced].filter(Boolean).join(" ")}` : (refusal("earlier_rounds") ?? unpricedLine);
 
   for (const k of Object.keys(out) as CapTableItem[]) if (!out[k]) delete out[k];
   return out;

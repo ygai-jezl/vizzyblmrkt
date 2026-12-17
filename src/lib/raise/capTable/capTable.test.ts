@@ -488,6 +488,15 @@ describe("the cap table's words", () => {
       "From Ledgerly: SAFEs or notes, 3 Mar 2026, $500,000 raised in USD. Ledgerly gives some amounts with no currency, such as a round's cash or post money, and YouGrow leaves those out.",
     );
     expect(capTableItemLines({ ...room, figures: { ...room.figures, latestRound: null } }).earlier_rounds).toBe(`From Ledgerly: ${CAP_TABLE_COPY.unpricedRoom("Ledgerly")}`);
+    // With no figures to show, a refusal's line comes before the money left out: the tool's role lasts until someone changes it.
+    const none = { ...room.figures, latestRound: null, valuation: null, convertibles: null };
+    const refused = { rounds: "role_refused", values: "role_refused", convertibles: "role_refused" } as const;
+    expect(capTableItemLines({ ...room, figures: none, refused }).earlier_rounds).toBe(roleRefusedMessage("Ledgerly"));
+    expect(capTableItemLines({ ...room, figures: none, refused: { convertibles: "role_refused" } }).earlier_rounds).toBe(roleRefusedMessage("Ledgerly"));
+    // Figures read still come first, with the money left out after them.
+    expect(capTableItemLines({ ...room, refused: { convertibles: "role_refused" } }).earlier_rounds).toBe(
+      "From Ledgerly: SAFEs or notes, 3 Mar 2026, $500,000 raised in USD. Ledgerly gives some amounts with no currency, such as a round's cash or post money, and YouGrow leaves those out.",
+    );
     expect(dashesIn(CAP_TABLE_COPY.unpricedRoom(""))).toEqual([]);
     expect(capRoundWords({ kind: "priced", closed: "2026-03-03" })).toBe("Priced round, 3 Mar 2026");
     expect(capRoundWords({ kind: null, closed: null })).toBe("Latest round");

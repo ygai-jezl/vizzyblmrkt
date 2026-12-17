@@ -454,15 +454,31 @@ describe("intro learning in the lane (RAISE_INTRO_LEARNING_ENABLED, Work task 32
     brand("ten_hearth");
     expect(await lane()).toMatchObject({ brands: 1, idle: 0 });
     expect((await readLaneState(ctx, db)).introAt).toBe(NOW.toISOString());
-    // Folded and reported, with the day's intro run done: one batched read of lb:, ls: and the open week's shards.
+    // Folded and reported, with the day's intro run done: one batched read of lb: and ls:, no shards.
     const opened = db.collectionCalls(LOOP_DAYS);
     expect(await lane()).toMatchObject({ brands: 1, idle: 1 });
-    expect(db.collectionCalls(LOOP_DAYS) - opened).toBe(7);
+    expect(db.collectionCalls(LOOP_DAYS) - opened).toBe(2);
     expect(db.collectionCalls("person_messages")).toBe(2);
-    // A day on, it runs again.
-    const later = new Date(NOW.getTime() + 25 * 3_600_000);
+    // A visit a few minutes short of a day on still runs it: the page comes round a little early.
+    const later = new Date(NOW.getTime() + 23.5 * 3_600_000);
     expect(await lane({ now: () => later })).toMatchObject({ brands: 1, idle: 0 });
     expect((await readLaneState(ctx, db)).introAt).toBe(later.toISOString());
+  });
+
+  it("leaves the image part as quiet as it was on a visit only intros made full", async () => {
+    vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
+    brand("ten_hearth");
+    await lane();
+    const before = await readLaneState(ctx, db);
+    expect(before.quietUntil! > NOW.toISOString()).toBe(true);
+    expect(await lane()).toMatchObject({ brands: 1, idle: 1 });
+    // A day on the intros are due, the images still quiet: their part doesn't run, so their quiet stays as it was.
+    const later = new Date(NOW.getTime() + 25 * 3_600_000);
+    expect(await lane({ now: () => later })).toMatchObject({ brands: 1, idle: 0 });
+    const after = await readLaneState(ctx, db);
+    expect(after.introAt).toBe(later.toISOString());
+    expect(after.quietUntil).toBe(before.quietUntil);
+    expect(after.seen).toEqual(before.seen);
   });
 
   it("tries again on the next visit when the open Go back cards can't be read", async () => {

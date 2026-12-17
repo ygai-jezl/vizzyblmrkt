@@ -110,6 +110,8 @@ export const LANE = {
 const MIB = 1024 * 1024;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
+/** How long after a brand's intro run the next is due: a little under a day (see visitBrand). */
+const INTRO_EVERY_MS = 20 * 3_600_000;
 
 /** A tick the lane runs on: Math.floor(now / 120_000) % 5 === 1. */
 export const isLoopsTick = (nowMs: number): boolean => Math.floor(nowMs / LANE.TICK_MS) % LANE.EVERY === LANE.OFFSET;
@@ -279,10 +281,12 @@ async function visitBrand(row: TenantPageRow, run: { learn: LearnRun; verdicts: 
   const loopsOn = isLoopsEnabled();
   const intros = isIntroLearningOn();
 
-  // 1. The idle check: one batched read (the open week's shards only for the image and intro parts).
+  // 1. The idle check: one batched read (the open week's shards only for the image part; the intro
+  // part reads them only on a visit it runs).
   const week = loopWeekOf(now);
   const lastClosed = lastClosedWeek(now);
-  const shardIds = versions || intros ? Array.from({ length: LOOP_RULES.shards }, (_, i) => loopDayId.week(ctx.tenantId, week, i)) : [];
+  const weekShardIds = () => Array.from({ length: LOOP_RULES.shards }, (_, i) => loopDayId.week(ctx.tenantId, week, i));
+  const shardIds = versions ? weekShardIds() : [];
   const [lb, ls, ...shardDocs] = await readLoopDays(ctx, [loopDayId.brand(ctx.tenantId), loopDayId.lane(ctx.tenantId), ...shardIds], db);
   const pointers0 = BrandPointersSchema.safeParse(lb?.d ?? {});
   let pointers: BrandPointers = pointers0.success ? pointers0.data : BrandPointersSchema.parse({});
@@ -296,9 +300,14 @@ async function visitBrand(row: TenantPageRow, run: { learn: LearnRun; verdicts: 
   const forgotPending = versions ? Object.entries(pointers.forgot ?? {}).filter(([scope, { at }]) => hasOldCopy(row, scope, at)) : [];
   const quiet = lane.seen?.week === week && lane.seen.hash === hash && Boolean(lane.quietUntil) && now.toISOString() < lane.quietUntil!;
   const imagesIdle = !versions || (Boolean(pointers.seededAt) && forgotPending.length === 0 && quiet);
-  // Intro learning runs once a day, whatever else is due.
-  const introDue = intros && !(lane.introAt && now.getTime() - Date.parse(lane.introAt) < DAY_MS);
-  if (folded && !beatDue && imagesIdle && !introDue) {
+  // Whether the visit is full for anything but intros. When only intros are due, the image part
+  // stays as quiet as it was.
+  const full = !(folded && !beatDue && imagesIdle);
+  const imagesRun = versions && full;
+  // Intro learning runs once a day, whatever else is due: due again INTRO_EVERY_MS on, a little
+  // under a day, so a page that comes round a few minutes short of 24 hours still runs it daily.
+  const introDue = intros && !(lane.introAt && now.getTime() - Date.parse(lane.introAt) < INTRO_EVERY_MS);
+  if (!full && !introDue) {
     out.idle = true;
     return out;
   }
@@ -337,18 +346,18 @@ async function visitBrand(row: TenantPageRow, run: { learn: LearnRun; verdicts: 
   // 5. Go back cards past their 14 days, for the image and intro parts alike.
   let cardsRead = true;
   const open =
-    versions || introDue
+    imagesRun || introDue
       ? await (deps.openCards ?? openGoBackCards)(ctx, { db, now }).catch(() => {
           cardsRead = false;
           return [];
         })
       : [];
-  if (versions || introDue) await expireGoBackCards(ctx, { db, now }).catch(() => 0);
+  if (imagesRun || introDue) await expireGoBackCards(ctx, { db, now }).catch(() => 0);
   // The cards read above, past their 14 days left out: no second read.
   const goBackOpen = async () => new Set(open.flatMap((a) => goBackOf(a)?.scope ?? []));
   /** Go back cards this visit offered, beyond those the open week counted before it. */
   let proposedNow = 0;
-  if (versions) {
+  if (imagesRun) {
     // 6. The votes learner. It never runs on a scope whose Go back card is open, so when the cards
     // couldn't be read it waits for the next visit instead of learning past one.
     let retry = !cardsRead;
@@ -416,12 +425,16 @@ async function visitBrand(row: TenantPageRow, run: { learn: LearnRun; verdicts: 
     const again = Boolean(learned.failed) || learned.outcomes.some((o) => o.outcome === "refused" && (o.reason === "error" || o.reason === "budget"));
     if (fresh > 0) pointers = await readBrandPointers(ctx, db);
     if (run.deadlineMs - clock() >= LANE.MIN_LEFT_MS) {
-      const read = await runIntroVerdicts(ctx, pointers, {
-        db,
-        now,
-        proposedThisWeek: cardsProposed(shards) + proposedNow,
-        noticeOnly: () => cardsAsNotice(ctx, pointers, { now, db }),
-      }).catch((err: unknown) => {
+      // The open week's cards so far: the shards the idle check read, or read now.
+      const read = await (async () => {
+        const weekShards = versions ? shards : (await readLoopDays(ctx, weekShardIds(), db)).map((d) => d?.d);
+        return runIntroVerdicts(ctx, pointers, {
+          db,
+          now,
+          proposedThisWeek: cardsProposed(weekShards) + proposedNow,
+          noticeOnly: () => cardsAsNotice(ctx, pointers, { now, db }),
+        });
+      })().catch((err: unknown) => {
         console.warn("[loops] intro check failed", err instanceof Error ? err.message.slice(0, 200) : "error");
         return null;
       });

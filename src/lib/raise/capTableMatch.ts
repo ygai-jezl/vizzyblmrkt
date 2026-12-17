@@ -73,6 +73,8 @@ export interface CapTableIssue {
 
 type Got = { values: CapValue[] } | { closed: true };
 const memo = new WeakMap<object, Map<string, { at: number; values: CapValue[] }>>();
+/** The read under way for each brand, so writes at once on a cold memory share one read. */
+const reading = new WeakMap<object, Map<string, Promise<Got>>>();
 const DEFAULT_KEY = {};
 
 const hostOf = (connectorId: string): string => {
@@ -87,13 +89,25 @@ const hostOf = (connectorId: string): string => {
 /** Codes that are YouGrow's own, not the tool's: the write can't be checked, so it waits. */
 const OURS: ReadonlySet<string> = new Set(["busy", "failed"]);
 
-/** The brand's cap figures: from memory for a minute, else read. Closed when our own limit or read stopped it. */
+/** The brand's cap figures: from memory for a minute, else from the read under way, else read. Closed when our own limit or read stopped it. */
 async function capValues(ctx: TenantContext, deps: CapMatchDeps): Promise<Got> {
+  const key = deps.read ?? deps.db ?? DEFAULT_KEY;
   const now = deps.now?.() ?? Date.now();
-  const byBrand = memo.get(deps.read ?? deps.db ?? DEFAULT_KEY) ?? new Map<string, { at: number; values: CapValue[] }>();
-  memo.set(deps.read ?? deps.db ?? DEFAULT_KEY, byBrand);
+  const byBrand = memo.get(key) ?? new Map<string, { at: number; values: CapValue[] }>();
+  memo.set(key, byBrand);
   const had = byBrand.get(ctx.tenantId);
   if (had && now - had.at < KEEP_MS) return { values: had.values };
+  const under = reading.get(key) ?? new Map<string, Promise<Got>>();
+  reading.set(key, under);
+  const shared = under.get(ctx.tenantId);
+  if (shared) return shared;
+  const read = readCapValues(ctx, deps, byBrand, now).finally(() => under.delete(ctx.tenantId));
+  under.set(ctx.tenantId, read);
+  return read;
+}
+
+/** One read of the brand's cap figures, kept in memory when it is whole. */
+async function readCapValues(ctx: TenantContext, deps: CapMatchDeps, byBrand: Map<string, { at: number; values: CapValue[] }>, now: number): Promise<Got> {
   const log = deps.log ?? ((line, detail) => console.warn(line, detail));
   let r: UseResult;
   try {

@@ -161,6 +161,28 @@ describe("the check's budget", () => {
     expect(reader).toHaveBeenCalledTimes(3);
   });
 
+  it("shares one read among writes at once on a cold memory, and reads again after one that failed", async () => {
+    const slow = (r: UseResult) => async () => {
+      await new Promise((done) => setTimeout(done, 10));
+      return r;
+    };
+    const { d, reader } = deps(slow(CAP));
+    const issues = await Promise.all(Array.from({ length: 20 }, (_, i) => capTableIssues(ACME, { places: [text(`Valued at $19.9M, take ${i}`)] }, d)));
+    expect(reader).toHaveBeenCalledTimes(1);
+    expect(issues).toEqual(Array(20).fill([{ where: "answer", code: "cap_table", words: WORDS }]));
+    // Another brand's writes at the same time make their own read.
+    const both = deps(slow(CAP));
+    await Promise.all([capTableIssues(ACME, { places: [text("$19.9M")] }, both.d), capTableIssues(FERNHILL, { places: [text("$19.9M")] }, both.d)]);
+    expect(both.reader).toHaveBeenCalledTimes(2);
+    // A read that failed is shared by the writes waiting on it, and never kept: the next write reads again.
+    const busy = deps(slow({ reads: [], failed: [{ connectionId: "dcn_cap", connectorId: "carta", code: "busy" }] }));
+    const waited = await Promise.all(Array.from({ length: 5 }, () => capTableIssues(ACME, { places: [text("$19.9M")] }, busy.d)));
+    expect(waited).toEqual(Array(5).fill([{ where: null, code: "cap_unchecked", words: CAP_UNCHECKED_WORDS }]));
+    expect(busy.reader).toHaveBeenCalledTimes(1);
+    await capTableIssues(ACME, { places: [text("$19.9M")] }, busy.d);
+    expect(busy.reader).toHaveBeenCalledTimes(2);
+  });
+
   it("checks or refuses each of 15 FAQ answers in a minute while YouGrow's own limit says busy, never letting one through unchecked", async () => {
     const busy: UseResult = { reads: [read("cap_totals", [{ m: { capFullyDiluted: 10_240_000 } }])], failed: [{ connectionId: "dcn_cap", connectorId: "carta", code: "busy", stream: "round_values" }] };
     const { d, reader } = deps(busy);

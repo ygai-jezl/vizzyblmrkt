@@ -6,9 +6,8 @@ import type { GuideField, GuideStatus, IntegrationGuide as Guide } from "@/lib/c
 import { api, errorText, type PublicConnection } from "./api";
 import { Badge, Banner, Section } from "./ui";
 import { CopyAgentPrompt } from "./CopyAgentPrompt";
-import { Base44AiKey, type Base44Ai } from "./Base44AiKey";
-import { BASE44_WORDS } from "@/lib/connect/base44Words";
-import { BetaTag } from "@/components/admin/connectors/ConnectorTile";
+import type { Base44Ai } from "./Base44AiKey";
+import { Base44Connection } from "./Base44Connection";
 import { IntegrationTasks } from "./IntegrationTasks";
 import { CodeText } from "./CodeText";
 
@@ -57,7 +56,18 @@ function FieldList({ fields }: { fields: GuideField[] }) {
   );
 }
 
-export function IntegrationGuide({ connection, base44Ai = null }: { connection: PublicConnection; base44Ai?: Base44Ai | null }) {
+export function IntegrationGuide({
+  connection,
+  base44Ai = null,
+  canEdit = false,
+  onSaved,
+}: {
+  connection: PublicConnection;
+  base44Ai?: Base44Ai | null;
+  /** Make a new secret, in the Base44 panel. */
+  canEdit?: boolean;
+  onSaved?: () => void;
+}) {
   const [guide, setGuide] = useState<Guide | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -76,6 +86,7 @@ export function IntegrationGuide({ connection, base44Ai = null }: { connection: 
 
   return (
     <div className="space-y-4">
+      {guide.base44Prompt ? <Base44Connection connection={connection} canEdit={canEdit} ai={base44Ai} onSaved={onSaved} /> : null}
       <Section
         title="Integration guide"
         description="What your developers need to build, using this product's own ids. Share this page with them, along with the developer docs."
@@ -104,11 +115,6 @@ export function IntegrationGuide({ connection, base44Ai = null }: { connection: 
       </Section>
 
       {guide.base44Prompt ? <CopyAgentPrompt connectionId={connection.id} prompt={guide.base44Prompt} which="base44" /> : null}
-      {guide.base44Prompt && base44Ai ? (
-        <Section title={BASE44_WORDS.ai.title} description={BASE44_WORDS.beta} actions={<BetaTag />}>
-          <Base44AiKey ai={base44Ai} productName={connection.name} afterSignIn={`/admin/products/${encodeURIComponent(connection.id)}?tab=guide`} />
-        </Section>
-      ) : null}
       <CopyAgentPrompt connectionId={connection.id} prompt={guide.agentPrompt} />
 
       <Section

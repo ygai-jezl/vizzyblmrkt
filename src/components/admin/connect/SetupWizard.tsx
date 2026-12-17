@@ -21,8 +21,8 @@ type Step = "name" | "keys" | "learn" | "install" | "base44" | "listen";
  * Connect a product, or create a Sandbox, in a few steps:
  *   name → keys (shown once) → learn from your repo (recommended) → install snippet → wait for the first event.
  * A sandbox skips install/listen: it can fire its own events.
- * Built with Base44 (BASE44_CONNECT_ENABLED): name → keys → the Base44 steps (copy the prompt for
- * Base44's AI) → wait for the first event.
+ * Built with Base44 (BASE44_CONNECT_ENABLED): name → one Base44 step (the prompt, then the secret
+ * when Base44 asks for it, then a live check for the first sign in). No separate keys step.
  */
 export function SetupWizard({
   open,
@@ -81,7 +81,8 @@ export function SetupWizard({
     setBusy(false);
     if (!r.ok) return setError(errorText(r.data));
     setCreated(r.data);
-    setStep("keys");
+    // A Base44 app goes straight to its one step: the secret shows there, when Base44 asks for it.
+    setStep(isBase44 ? "base44" : "keys");
     onCreated();
   }
 
@@ -162,7 +163,6 @@ export function SetupWizard({
         {step === "keys" && created ? (
           <>
             <KeyReveal keyId={created.connection.keyId} secret={created.secret} />
-            {isBase44 ? <p className="text-xs text-neutral-600 dark:text-neutral-400">{BASE44_WORDS.keysHint}</p> : null}
             {kind === "custom" ? (
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={stored} onChange={(e) => setStored(e.target.checked)} />
@@ -175,7 +175,7 @@ export function SetupWizard({
                   Open the sandbox
                 </Button>
               ) : (
-                <Button tone="primary" disabled={!stored} onClick={() => setStep(isBase44 ? "base44" : "learn")}>
+                <Button tone="primary" disabled={!stored} onClick={() => setStep("learn")}>
                   Next
                 </Button>
               )}
@@ -214,20 +214,22 @@ export function SetupWizard({
         ) : null}
 
         {step === "base44" && created ? (
-          <Base44Steps connectionId={created.connection.id} productName={created.connection.name} guideUrl={base44?.guideUrl ?? null} ai={base44?.ai ?? null} onNext={() => setStep("listen")} />
+          <Base44Steps
+            connectionId={created.connection.id}
+            keyId={created.connection.keyId}
+            origin={origin}
+            secret={created.secret}
+            guideUrl={base44?.guideUrl ?? null}
+            aiOffered={Boolean(base44?.ai)}
+            onDone={finish}
+          />
         ) : null}
 
         {step === "listen" && created ? (
           <>
             <p className="text-sm text-neutral-600 dark:text-neutral-400">
-              {isBase44 ? (
-                BASE44_WORDS.listen
-              ) : (
-                <>
-                  Send a user&apos;s state from your product. It appears here within a few seconds, and a
-                  rejected write shows its reason.
-                </>
-              )}
+              Send a user&apos;s state from your product. It appears here within a few seconds, and a
+              rejected write shows its reason.
             </p>
             <EventDebugger connectionId={created.connection.id} compact />
             <div className="flex justify-end">

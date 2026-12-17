@@ -235,6 +235,13 @@ export const ConnectionHealthSchema = z.object({
   /** When the last pull failed — with the count below, it opens the runner's breaker. */
   lastContextErrorAt: z.string().nullable().optional(),
   consecutiveContextFailures: z.number().int().nonnegative().optional(),
+  /**
+   * When a call last used this key id with a secret that didn't match (Built with Base44 only, at
+   * most once a minute; src/lib/connect/wrongSecret.ts). Cleared when the secret is rotated.
+   */
+  lastWrongSecretAt: z.string().nullable().optional(),
+  /** The first right secret after a wrong secret note, so any call that signs in clears it. */
+  lastAuthOkAt: z.string().nullable().optional(),
 });
 
 /**

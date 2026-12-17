@@ -172,6 +172,8 @@ export async function rotateConnectionSecret(
       secretPrefix: prefixOf(secret),
       prevSecretEnc: cur.secretEnc,
       prevSecretExpiresAt: new Date(nowMs + ROTATION_OVERLAP_MS).toISOString(),
+      // A new secret: a wrong secret noted before it no longer says anything.
+      ...(cur.health?.lastWrongSecretAt ? { health: { ...cur.health, lastWrongSecretAt: null } } : {}),
       updatedAt: new Date(nowMs).toISOString(),
     };
   });

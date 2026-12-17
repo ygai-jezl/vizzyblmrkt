@@ -135,7 +135,8 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
           <li>
             For an app built with Base44, pick {WORK_KEY_APP_LABEL.base44}. Its key opens {WORK_KEY_PERMISSION_LABEL.sites} and{" "}
             <strong>{WORK_KEY_PERMISSION_LABEL.products}</strong> ({KEYS_PAGE_COPY.opensProducts.replace(/^Products: /, "")}), and never{" "}
-            {WORK_KEY_PERMISSION_LABEL.work}. It&apos;s easiest to make in the Base44 step of Connect a product (
+            {WORK_KEY_PERMISSION_LABEL.work}. It&apos;s easiest to make on a Base44 product&apos;s Integration guide, under{" "}
+            {BASE44_WORDS.panel.ai.title} (
             <Open href="/help/grow-your-base44-app#base44-ai">Grow your Base44 app</Open>). {BASE44_WORDS.beta}
           </li>
         ) : null}

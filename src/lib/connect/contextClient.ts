@@ -164,15 +164,18 @@ export async function recordContextHealth(
   db?: FirestoreLike,
 ): Promise<void> {
   const now = new Date().toISOString();
-  const health = result.ok
-    ? { ...connection.health, lastContextOkAt: now, lastContextError: null, consecutiveContextFailures: 0 }
+  // Each field by its path, so a connection read earlier can't undo another health field (a Base44
+  // app's wrong secret note, or the sign in that cleared it).
+  const patch = result.ok
+    ? { "health.lastContextOkAt": now, "health.lastContextError": null, "health.consecutiveContextFailures": 0 }
     : {
-        ...connection.health,
-        lastContextError: result.error,
-        lastContextErrorAt: now,
-        consecutiveContextFailures: (connection.health?.consecutiveContextFailures ?? 0) + 1,
+        "health.lastContextError": result.error,
+        "health.lastContextErrorAt": now,
+        "health.consecutiveContextFailures": (connection.health?.consecutiveContextFailures ?? 0) + 1,
       };
-  await forTenant(ctx, db).productConnections.update(connection.id, { health }).catch(() => {});
+  await forTenant(ctx, db)
+    .productConnections.update(connection.id, patch as unknown as Partial<ProductConnection>)
+    .catch(() => {});
 }
 
 /** Failures in a row that open the breaker, and how long it stays open. */

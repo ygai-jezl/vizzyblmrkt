@@ -16,11 +16,14 @@ export function CopyAgentPrompt({
   connectionId,
   prompt: given,
   which = "agent",
+  onCopied,
 }: {
   connectionId: string;
   prompt?: string;
   /** base44: the prompt for Base44's AI chat, for a product built with Base44 (BASE44_CONNECT_ENABLED). */
   which?: "agent" | "base44";
+  /** Called once the prompt is on the clipboard: Connect your Base44 app opens its secret step then. */
+  onCopied?: () => void;
 }) {
   const [prompt, setPrompt] = useState<string | null>(given ?? null);
   const [state, setState] = useState<"idle" | "copied" | "error">("idle");
@@ -49,6 +52,7 @@ export function CopyAgentPrompt({
     try {
       await navigator.clipboard.writeText(p);
       setState("copied");
+      onCopied?.();
       setTimeout(() => setState("idle"), 2500);
     } catch {
       setOpen(true); // clipboard blocked — show it so they can copy by hand

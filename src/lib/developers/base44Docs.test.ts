@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Base44Docs from "@/app/developers/base44/page";
 import { GET as base44Markdown } from "@/app/developers/base44.md/route";
 import { base44BackfillCode, base44FunctionCode } from "@/lib/connect/base44Code";
+import { BASE44_WORDS } from "@/lib/connect/base44Words";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { llmsTxt, pageMarkdown } from "./agentDocs";
 import { DOC_PAGES, isDocPageShown } from "./docs";
@@ -66,10 +67,13 @@ describe("Apps built with Base44", () => {
   });
 
   it("offers route 2, a key for Base44's AI, only with BASE44_MCP_ENABLED on", () => {
-    expect(pageMarkdown("base44", "https://app.example.com")).not.toContain("## Or let Base44's AI call YouGrow");
+    expect(pageMarkdown("base44", "https://app.example.com")).not.toContain("## Let Base44's AI call YouGrow");
     for (const k of ["BASE44_MCP_ENABLED", "SITES_MCP_ENABLED", "WORK_ENABLED", "WORK_KEYS_ENABLED"]) vi.stubEnv(k, "true");
     const md = pageMarkdown("base44", "https://app.example.com")!;
-    expect(md).toContain("## Or let Base44's AI call YouGrow");
+    expect(md).toContain("## Let Base44's AI call YouGrow");
+    // Made on the product's Integration guide once the app is connected, and never the app secret.
+    expect(md).toContain(BASE44_WORDS.panel.ai.title);
+    expect(md).toContain("not the app secret");
     expect(md).toContain("Name: YouGrow");
     expect(md).toContain("/api/mcp/sites");
     for (const t of ["get_connect_kit", "check_connection", "propose_catalog"]) expect(md, t).toContain(`\`${t}\``);

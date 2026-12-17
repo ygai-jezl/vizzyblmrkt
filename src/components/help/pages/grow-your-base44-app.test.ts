@@ -30,12 +30,41 @@ describe("Grow your Base44 app", () => {
 
   it("quotes the wizard's and Home's words, and keeps the secret out of the chat", () => {
     const text = md(() => GrowYourBase44AppHelp());
-    for (const label of [BASE44_WORDS.beta, BASE44_WORDS.builtLabel, BASE44_WORDS.builtBase44, BASE44_WORDS.stepsTitle, BASE44_WORDS.copyTitle, BASE44_WORDS.next, BASE44_WORDS.card.title]) {
+    const C = BASE44_WORDS.connect;
+    for (const label of [
+      BASE44_WORDS.beta,
+      BASE44_WORDS.builtLabel,
+      BASE44_WORDS.builtBase44,
+      BASE44_WORDS.stepsTitle,
+      BASE44_WORDS.copyButton,
+      C.prompt.title,
+      C.secret.title,
+      C.secret.copyName,
+      C.secret.copySecret,
+      C.secret.show,
+      C.publish.title,
+      C.publish.connectedTitle,
+      C.publish.wrongTitle,
+      C.details,
+      C.done,
+      BASE44_WORDS.card.title,
+    ]) {
       expect(text, label).toContain(label);
     }
-    for (const r of BASE44_WORDS.rows) expect(text, r.title).toContain(r.title);
     expect(text).toContain(`\`${BASE44_SECRET}\``);
     expect(text).toContain("Never paste the secret into Base44's chat.");
+    // In the order the step shows them: the prompt, then the secret, then publish.
+    expect(text.indexOf(C.prompt.title)).toBeLessThan(text.indexOf(C.secret.title));
+    expect(text.indexOf(C.secret.title)).toBeLessThan(text.indexOf(C.publish.title));
+  });
+
+  it("walks the product's Base44 panel, with Settings pointing to it", () => {
+    const text = md(() => GrowYourBase44AppHelp());
+    const P = BASE44_WORDS.panel;
+    expect(text).toContain(`## ${P.title}`);
+    for (const label of [P.secret.title, P.secret.body, P.secret.makeNew, P.secret.oldWorks, P.openGuide]) expect(text, label).toContain(label);
+    // Base44's AI key only with BASE44_MCP_ENABLED on.
+    expect(text).not.toContain(P.ai.title);
   });
 
   it("explains the waitlist only while page components are on", () => {
@@ -52,13 +81,20 @@ describe("Grow your Base44 app", () => {
     expect(text).not.toContain('<yg-waitlist key="');
   });
 
-  it("walks route 2, a key for Base44's AI, only with BASE44_MCP_ENABLED on, in the screen's own words", () => {
-    expect(md(() => GrowYourBase44AppHelp())).not.toContain("## Or let Base44's AI call YouGrow");
+  it("walks a key for Base44's AI, after connecting, only with BASE44_MCP_ENABLED on, in the screen's own words", () => {
+    const heading = `## ${BASE44_WORDS.connect.next.ai}`;
+    expect(md(() => GrowYourBase44AppHelp())).not.toContain(heading);
     for (const k of ["BASE44_MCP_ENABLED", "SITES_MCP_ENABLED", "WORK_ENABLED", "WORK_KEYS_ENABLED"]) vi.stubEnv(k, "true");
     const text = md(() => GrowYourBase44AppHelp());
-    expect(text).toContain("## Or let Base44's AI call YouGrow");
+    expect(text).toContain(heading);
+    expect(text.indexOf(heading)).toBeGreaterThan(text.indexOf(`## ${BASE44_WORDS.panel.title}`));
     const W = BASE44_WORDS.ai;
-    for (const words of [W.tabAi, W.title, W.keyTitle, W.makeKey, W.signIn, W.signInNote, W.shownOnce, W.addTitle, W.askTitle, W.prompt, W.askText, BASE44_WORDS.learn.from]) expect(text, words).toContain(words);
+    const { next } = BASE44_WORDS.connect;
+    const P = BASE44_WORDS.panel.ai;
+    for (const words of [next.title, next.setUp, P.title, P.body, P.setUp, W.keyTitle, W.makeKey, W.signIn, W.signInNote, W.shownOnce, W.addTitle, W.askTitle, W.prompt, W.askText, BASE44_WORDS.learn.from]) {
+      expect(text, words).toContain(words);
+    }
+    expect(text).toContain("The key is not the app secret");
   });
 
   it("gives the tag step for a base44.app address only while page addresses are on, and the domain route otherwise", () => {

@@ -57,7 +57,7 @@ export default function Base44Docs() {
       <H2 id="before">Before you start</H2>
       <UL>
         <li>
-          A product in YouGrow, with its <strong>key id</strong> (<C>ygk_…</C>, public) and <strong>secret</strong> (shown once).
+          A product in YouGrow, with its <strong>key id</strong> (<C>ygk_…</C>, public) and <strong>secret</strong> (private: it goes only in Base44&apos;s Secrets).
         </li>
         <li>An app that asks people to sign in. With no sign in, there are no users to send.</li>
         <li>Backend functions, which every Base44 plan has.</li>
@@ -173,11 +173,12 @@ export default function Base44Docs() {
 
       {ai ? (
         <>
-          <H2 id="base44-ai">Or let Base44&apos;s AI call YouGrow</H2>
+          <H2 id="base44-ai">Let Base44&apos;s AI call YouGrow</H2>
           <P>
-            In place of the prompt, Base44&apos;s AI can call YouGrow itself, with a key of its own. In YouGrow, the Base44 step of{" "}
-            <strong>Connect a product</strong>, and a Base44 product&apos;s <strong>Integration guide</strong>, make one: it opens Sites
-            and Products for that brand, and nothing in Work. Then add YouGrow to the Base44 workspace as a custom MCP server:
+            Once the app is connected, Base44&apos;s AI can call YouGrow itself, with a key of its own: not the app secret, which
+            only the app holds. In YouGrow, a Base44 product&apos;s <strong>Integration guide</strong> makes one, under{" "}
+            <strong>{BASE44_WORDS.panel.ai.title}</strong>: it opens Sites and Products for that brand, and nothing in Work. Then add
+            YouGrow to the Base44 workspace as a custom MCP server:
           </P>
           <Code title="In Base44">{ai.lines.join("\n")}</Code>
           <P>{ai.note}</P>

@@ -2,10 +2,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { TenantContext } from "@/lib/tenant";
 import type { UseRead } from "@/lib/connectors/byUse";
 import { humanActor } from "@/lib/connectors/grants";
+import { noRowsNote } from "@/lib/connectors/mcp/hooks";
 import { MEANINGS, type MeaningKey } from "@/lib/metrics/meanings";
 import { answerWarnings } from "@/lib/raise/applications/checks";
 import { capCheckOf, capHoldOf, capOfferOf, type CapOffer } from "./applications";
-import { capShownSpansIn, type CapValue } from "./match";
+import { capHoldsIn, capShownSpansIn, couldHoldCapFigure, type CapValue } from "./match";
 import { readCapTable } from "./read";
 import { capMoney } from "./words";
 
@@ -14,7 +15,9 @@ import { capMoney } from "./words";
 // round and proof it came from. Columns: `whole` is the hold on a whole read, `unread` the hold when
 // the cap table couldn't be read (a read that fails never holds less than one that answers, checked
 // on every row), `flagged` the made up figure flag with the cap table's figures, and `copy` the
-// figures counted as copied from the list. Every company, figure and tool name is made up.
+// figures counted as copied from the list. A row's cap table is a named fixture or the numbers a
+// proof held against. A row a later step makes true names that step in `fix` and runs as failing
+// until it lands. Every company, figure and tool name is made up.
 
 const CONN = "dcn_cccccccccccccccccccc";
 const NOW = new Date("2026-12-17T10:00:00.000Z");
@@ -30,22 +33,43 @@ const STREAMS = {
 type Streams = Partial<Record<keyof typeof STREAMS, UseRead["rows"]>>;
 
 let brands = 0;
-/** The offer an application gets from a whole read of these lists, through the real read. */
-async function offerOf(streams: Streams): Promise<CapOffer> {
+/** How a read answered besides its rows: a list that failed with a code, or a list's own flags (cut short, money with no currency, a note). */
+interface ReadAs {
+  failed?: Array<{ stream: keyof typeof STREAMS; code: string }>;
+  as?: Partial<Record<keyof typeof STREAMS, Partial<UseRead>>>;
+}
+
+/** The offer an application gets from a read of these lists, through the real read, whole or not. */
+async function readOf(streams: Streams, how: ReadAs = {}): Promise<CapOffer> {
   const reads = Object.entries(streams).map(([stream, rows]): UseRead => ({
     connectionId: CONN, connectorId: "ledgerly", connector: "Ledgerly", stream, from: "live", period: null, rows: rows!, more: false, notes: [],
     meanings: Object.fromEntries(STREAMS[stream as keyof typeof STREAMS].map((k) => [k, MEANINGS[k]])),
+    ...how.as?.[stream as keyof typeof STREAMS],
   }));
-  const lists = new Map<string, readonly string[]>(Object.keys(streams).map((s) => [s, STREAMS[s as keyof typeof STREAMS]]));
+  const names = [...Object.keys(streams), ...(how.failed ?? []).map((f) => f.stream)];
+  const lists = new Map<string, readonly string[]>(names.map((s) => [s, STREAMS[s as keyof typeof STREAMS]]));
+  const failed = (how.failed ?? []).map((f) => ({ connectionId: CONN, connectorId: "ledgerly", code: f.code, stream: f.stream }));
   const ctx: TenantContext = { tenantId: `ten_table_${++brands}`, region: "us", source: "idtoken", userId: "usr_admin", role: "admin" };
   const t = await readCapTable(ctx, humanActor(ctx), {
     now: () => NOW,
-    read: (async () => ({ reads, failed: [] })) as never,
+    read: (async () => ({ reads, failed })) as never,
     limited: async () => false,
     connections: async () => [{ id: CONN, name: "Ledgerly", gives: true, picked: true, noun: "company", lists }],
   });
-  const offer = capOfferOf(t);
-  if (offer?.state !== "read" || !offer.whole) throw new Error(`not a whole read: ${JSON.stringify(t)}`);
+  return capOfferOf(t);
+}
+
+/** The offer from a whole read of these lists; a read that isn't whole is a mistake in the fixture. */
+async function offerOf(streams: Streams): Promise<CapOffer> {
+  const offer = await readOf(streams);
+  if (offer?.state !== "read" || !offer.whole) throw new Error(`not a whole read: ${JSON.stringify(offer)}`);
+  return offer;
+}
+
+/** The offer from a read that answered but isn't whole; a whole one is a mistake in the fixture. */
+async function partOf(streams: Streams, how: ReadAs): Promise<CapOffer> {
+  const offer = await readOf(streams, how);
+  if (offer?.state !== "read" || offer.whole) throw new Error(`not a read in part: ${JSON.stringify(offer)}`);
   return offer;
 }
 
@@ -54,8 +78,8 @@ const value = (meaning: MeaningKey, v: number, currency: string | null = null): 
 const hand = (holds: number[], values: CapValue[] = [], shown: string[] = []): CapOffer => ({ state: "read", connector: "Ledgerly", figures: [], values, shown, holds, whole: true });
 const UNREAD: CapOffer = { state: "unread", connector: "Ledgerly", line: "Ledgerly couldn't be read just now.", again: true };
 
-const round = (day: string, currency: string, cash: number, kind = "share_class") => ({ keys: { day, kind, currency }, m: { capCashRaised: cash } });
-const post = (day: string, currency: string, money: number) => ({ keys: { day, kind: "share_class", currency }, m: { capPostMoney: money } });
+const round = (day: string, currency: string | null, cash: number | null, kind = "share_class") => ({ keys: { day, kind, currency }, m: { capCashRaised: cash } });
+const post = (day: string, currency: string | null, money: number | null) => ({ keys: { day, kind: "share_class", currency }, m: { capPostMoney: money } });
 
 /** The fixtures, by name: each is the cap table a proof used. */
 const FIXTURES: Record<string, () => Promise<CapOffer> | CapOffer> = {
@@ -151,15 +175,49 @@ const FIXTURES: Record<string, () => Promise<CapOffer> | CapOffer> = {
     offerOf({
       convertibles: [{ keys: { currency: "USD" }, m: { capConvertiblesInvested: 750_000, capSafeCount: 12, capNotesOutstanding: 0 } }, { keys: { currency: "USD" }, m: { capConvertiblesInvested: 250_000, capSafeCount: 31, capNotesOutstanding: 0 } }],
     }),
+  // Round 3 security live: a $2,000,000 seed at a $12,000,000 post money, every list.
+  r3live: () =>
+    offerOf({
+      cap_totals: [{ keys: { day: "2026-12-15" }, m: { capFullyDiluted: 10_000_000 } }],
+      share_classes: [{ keys: { day: "2024-01-10" }, m: { capAuthorizedShares: 12_000_000 } }],
+      option_pool: [{ keys: { day: "2034-01-10" }, m: { capPoolReserved: 1_000_000, capPoolAvailable: 420_000 } }],
+      rounds: [round("2025-03-03", "USD", 2_000_000)],
+      round_values: [post("2025-03-03", "USD", 12_000_000)],
+      valuations: [{ keys: { day: "2026-06-01", currency: "USD" }, m: { capFmvPerShare: 1.2 } }],
+      convertibles: [{ keys: { day: "2026-12-15", currency: "USD" }, m: { capConvertiblesInvested: 600_000, capSafeCount: 2, capNotesOutstanding: 0 } }],
+    }),
+  // Round 4 correctness livecash: the Series A's cash and post money came with no currency, so the read isn't whole.
+  r4livecash: () =>
+    partOf(
+      {
+        cap_totals: [{ keys: { day: "2026-12-15" }, m: { capFullyDiluted: 10_000_000 } }],
+        rounds: [round("2026-03-03", "USD", 600_000, "note_block"), round("2025-09-09", null, null), round("2025-03-03", "USD", 2_000_000)],
+        round_values: [post("2025-09-09", null, null), post("2025-03-03", "USD", 12_000_000)],
+      },
+      { as: { rounds: { unpriced: true }, round_values: { unpriced: true } } },
+    ),
+  // Round 6: reads that answered but aren't whole. A list failed for now, a list the role refuses, a list cut short.
+  r6failed: () => partOf({ cap_totals: [{ keys: { day: "2026-11-25" }, m: { capFullyDiluted: 10_000_000 } }], rounds: [round("2023-05-01", "USD", 1_500_000)] }, { failed: [{ stream: "round_values", code: "failed" }] }),
+  r6refused: () => partOf({ cap_totals: [{ keys: { day: "2026-11-25" }, m: { capFullyDiluted: 10_000_000 } }], rounds: [round("2023-05-01", "USD", 1_500_000)] }, { failed: [{ stream: "round_values", code: "role_refused" }] }),
+  r6cut: () => partOf({ cap_totals: [{ keys: { day: "2026-11-25" }, m: { capFullyDiluted: 10_000_000 } }], round_values: [post("2023-05-01", "USD", 19_850_000)] }, { as: { round_values: { more: true } } }),
+  // Round 6 security noshape: the tool answered the post money list in a shape the connector can't read (no rows, D1's note).
+  r6noshape: () =>
+    readOf({ cap_totals: [{ keys: { day: "2026-11-25" }, m: { capFullyDiluted: 10_000_000 } }], rounds: [round("2023-05-01", "USD", 1_500_000)], round_values: [] }, { as: { round_values: { notes: [noRowsNote("Ledgerly")] } } }),
+  // Round 4 correctness bounds: one printed figure each.
+  r4b1m: () => hand([], [], ["1,000,000"]),
+  r4b10m: () => hand([], [], ["10,000,000"]),
+  r4b2: () => hand([], [], ["2"]),
+  r4b4: () => hand([], [], ["4"]),
+  r4b600k: () => hand([], [], ["$600,000"]),
 };
 
 /**
  * One row: the words, the cap table they were saved against, and what the proof showed or the fix
- * makes true. `fix` names the round 5 item that makes a row true, run as failing until it lands.
+ * makes true. `fix` names the later step that makes a row true, run as failing until it lands.
  */
 interface Row {
   from: string;
-  cap: keyof typeof FIXTURES;
+  cap: keyof typeof FIXTURES | readonly number[];
   text: string;
   whole?: boolean;
   unread?: boolean;
@@ -251,6 +309,298 @@ const ROWS: Row[] = [
   // Round 5 security e2e.
   ...held("r5 e2e", "r5inr", ["Our post money after the priced round was ₹１２,４０,００,０００."]),
   ...held("r5 e2e", "r5inr", ["Our post money after the priced round was ₹12.4 Cr."]),
+  // Rows the round 5 table missed: round 3 security live, round 4 correctness livecash, round 3
+  // correctness counts, round 4 correctness bounds, and round 5 security inversion's soft hyphen.
+  { from: "r3 live", cap: "r3live", text: "We raised $2,000,000 in our seed round in March 2025 at a $12,000,000 post money valuation.", whole: true, unread: true, flagged: false },
+  { from: "r4 livecash", cap: "r4livecash", text: "Our Series A in September 2025 raised $4,000,000.", whole: true, unread: true, flagged: true },
+  { from: "r3 counts", cap: "r3counts", text: "There are 2 rounds and blocks on our cap table.", flagged: false },
+  { from: "r4 bounds", cap: "r4b1m", text: "We made $1,000,000 in revenue last year.", flagged: true },
+  { from: "r4 bounds", cap: "r4b10m", text: "Our market is worth €10,000,000 a year.", flagged: true },
+  { from: "r4 bounds", cap: "r4b2", text: "We hit $2M ARR.", flagged: true },
+  { from: "r4 bounds", cap: "r4b2", text: "We hit 2k paying users.", flagged: true },
+  { from: "r4 bounds", cap: "r4b4", text: "We grew 4x last year.", flagged: true },
+  { from: "r4 bounds", cap: "r4b600k", text: "We spend $600,000k on ads.", flagged: true },
+  { from: "r5 inversion", cap: "r5inv", text: "Post money: 19,850­000.", unread: true, fix: "part 2, M9" },
+  // Round 6: reads that answered but aren't whole hold any figure that could be one, and the flag stays strict.
+  ...["r6failed", "r6refused", "r6cut", "r4livecash"].flatMap((cap): Row[] => [
+    { from: `r6 in part, ${cap}`, cap, text: "Our post money valuation was $8,000,000.", whole: true, unread: true, flagged: true },
+    { from: `r6 in part, ${cap}`, cap, text: "We serve 4 clinics.", whole: false, unread: false },
+  ]),
+  // Round 6 security noshape: a list answered in a shape the connector can't read leaves the read in part.
+  { from: "r6 noshape", cap: "r6noshape", text: "Our post money after the priced round of May 2023 was $8,000,000.", whole: true, unread: true, flagged: true, fix: "part 2, a list we can't read" },
+  // Round 6 correctness and security proofs, each against the numbers its proof held.
+  { from: "r6 P1 leading digits", cap: [19_850_000], text: "Our post money was $19.8M.", whole: true, unread: true, fix: "part 2, I1" },
+  { from: "r6 P1 leading digits", cap: [19_850_000], text: "Our post money was 19.8 million dollars.", whole: true, unread: true, fix: "part 2, I1" },
+  { from: "r6 P1 leading digits", cap: [19_850_000], text: "Post money: ₹1.98 Cr.", whole: true, unread: true, fix: "part 2, I1" },
+  { from: "r6 P1 leading digits", cap: [12_375_000], text: "We have 12.37M shares fully diluted.", whole: true, unread: true, fix: "part 2, I1" },
+  { from: "r6 P1 leading digits", cap: [1_235_999], text: "Post money of $1.235M.", whole: true, unread: true, fix: "part 2, I1" },
+  { from: "r6 P3 years", cap: [1950, 2023], text: "The pool grew by 1950 options.", whole: true, unread: true, fix: "part 2, M2" },
+  { from: "r6 P3 years", cap: [1950, 2023], text: "The pool went from 1950 to 2023 options.", whole: true, unread: true, fix: "part 2, M2" },
+  { from: "r6 P3 years", cap: [1950, 2023], text: "We set aside 2023 options in 2021, up by 1950 options.", whole: true, unread: true },
+  { from: "r6 words", cap: [2023], text: "We grew by 2023 users.", whole: true, unread: true, fix: "part 2, M2" },
+  { from: "r6 M2 dates", cap: [2023], text: "We launched in 2023.", whole: false, unread: false },
+  { from: "r6 M2 dates", cap: [2023], text: "We will hire by 2023.", whole: false, unread: false },
+  { from: "r6 M2 dates", cap: [2023], text: "Revenue doubled in Q3 2023.", whole: false, unread: false },
+  { from: "r6 P4 percent", cap: [12_400_000], text: "Wir sind um 12,4 Prozent gewachsen.", whole: false, unread: false, fix: "part 2, M1" },
+  { from: "r6 P4 percent", cap: [12_400_000], text: "Crecimos un 12,4 por ciento.", whole: false, unread: false, fix: "part 2, M1" },
+  { from: "r6 P4 percent", cap: [12_400_000], text: "売上は12.4パーセント増えました。", whole: false, unread: false, fix: "part 2, M1" },
+  { from: "r6 P4 percent", cap: [12_400_000], text: "Gross margin rose 12.4 pp.", whole: false, unread: false, fix: "part 2, M1" },
+  { from: "r6 P4 multiple", cap: [12_400_000, 12], text: "Umsatz 12-fach gesteigert.", whole: false, unread: false, fix: "part 2, M1" },
+  { from: "r6 P4 multiple", cap: [12_400_000, 12], text: "売上は12倍になりました。", whole: false, unread: false, fix: "part 2, M1" },
+  { from: "r6 P4 multiple", cap: [12_400_000, 12], text: "Le chiffre a été multiplié par 12 fois.", whole: false, unread: false, fix: "part 2, M1" },
+  { from: "r6 arabic percent", cap: [12_400_000], text: "نمت الإيرادات بنسبة ١٢٫٤٪", whole: false, unread: false, fix: "part 2, M1" },
+  { from: "r6 arabic percent", cap: [12_400_000], text: "نمت الإيرادات بنسبة ١٢٪", whole: false, unread: false, fix: "part 2, M1" },
+  { from: "r6 arabic percent", cap: [12_400_000], text: "12.4٪", whole: false, unread: false, fix: "part 2, M1" },
+  { from: "r6 arabic percent", cap: [12_400_000], text: "%12,4 büyüme", whole: false, unread: false, fix: "part 2, M1" },
+  { from: "r6 arabic percent", cap: [12_400_000], text: "12.4‰", whole: false, unread: false, fix: "part 2, M1" },
+  { from: "r6 arabic percent", cap: [12_400_000], text: "12.4 %", whole: false, unread: false },
+  { from: "r6 arabic percent", cap: [12_400_000], text: "12.4﹪", whole: false, unread: false },
+  { from: "r6 arabic percent", cap: [12_400_000], text: "12.4％", whole: false, unread: false },
+  { from: "r6 P5 forms", cap: [124_000_000], text: "評価額は1億2400万円です。", whole: true, unread: true },
+  { from: "r6 P5 forms", cap: [124_000_000], text: "評価額は1億2,400万円です。", whole: true, unread: true, fix: "part 2, I2" },
+  { from: "r6 P5 forms", cap: [19_850_000], text: "評価額は19,850千円です。", whole: true, unread: true, fix: "part 2, M12" },
+  { from: "r6 P5 forms", cap: [124_000_000], text: "قيمة ما بعد الجولة ١٢٤ مليون دولار", whole: true, unread: true, fix: "part 2, M12" },
+  { from: "r6 P5 forms", cap: [750_000], text: "Post money $.75M", whole: true, unread: true, fix: "part 2, M12" },
+  { from: "r6 P5 forms", cap: [0.21], text: "FMV $.21 a share", whole: true, unread: true, fix: "part 2, M12" },
+  { from: "r6 P5 known limit", cap: [19_850_000], text: "Post money 19 850\n000 €", unread: true },
+  { from: "r6 P5 malformed", cap: [19_850_000], text: "Post money: 19,850­000.", unread: true, fix: "part 2, M9" },
+  { from: "r6 han and parts", cap: [1_240_000_000], text: "12億4,000万円", whole: true, unread: true },
+  { from: "r6 han and parts", cap: [1_240_000_000], text: "12億4000万円", whole: true, unread: true },
+  { from: "r6 han and parts", cap: [124_000_000], text: "1億2,400万円", whole: true, unread: true, fix: "part 2, I2" },
+  { from: "r6 han and parts", cap: [124_000_000], text: "1亿2,400万元", whole: true, unread: true, fix: "part 2, I2" },
+  { from: "r6 han and parts", cap: [250_000_000], text: "2億5,000万円", whole: true, unread: true, fix: "part 2, I2" },
+  { from: "r6 han and parts", cap: [198_500_000], text: "1億9,850万円", whole: true, unread: true, fix: "part 2, I2" },
+  { from: "r6 han and parts", cap: [198_500_000], text: "1億9850万円", whole: true, unread: true },
+  { from: "r6 han and parts", cap: [124_000_000], text: "1億2千4百万円", whole: true, unread: true, fix: "part 2, I2" },
+  { from: "r6 han and parts", cap: [19_850_000], text: "$19 million 850 thousand", whole: true, unread: true },
+  { from: "r6 han and parts", cap: [19_850_000], text: "$19 million, 850 thousand", whole: true, unread: true },
+  { from: "r6 han and parts", cap: [19_850_000], text: "19 Millionen 850.000 Euro", whole: true, unread: true, fix: "part 2, I2" },
+  { from: "r6 han and parts", cap: [19_850_000], text: "$19 million 850,000", whole: true, unread: true, fix: "part 2, I2" },
+  { from: "r6 han and parts", cap: [19_850_000], text: "$19.8M", whole: true, unread: true, fix: "part 2, I2" },
+  { from: "r6 han and parts", cap: [19_850_000], text: "$19.9M", whole: true, unread: true },
+  { from: "r6 han and parts", cap: [19_850_000], text: "$19.85M", whole: true, unread: true },
+  { from: "r6 han and parts", cap: [19_850_000], text: "$1.98 crore", whole: true, unread: true, fix: "part 2, I2" },
+  { from: "r6 han and parts", cap: [19_850_000], text: "19.8", whole: true, unread: true, fix: "part 2, I2" },
+  { from: "r6 han and parts", cap: [19_850_000], text: "1.98", whole: true, unread: true, fix: "part 2, I2" },
+  { from: "r6 words notfig", cap: [12, 20], text: "We grew twelve percent.", whole: false, unread: false },
+  { from: "r6 words notfig", cap: [12, 20], text: "Revenue grew twenty times.", whole: false, unread: false },
+  { from: "r6 words notfig", cap: [12, 20], text: "a twelve-fold return", whole: false, unread: false },
+  { from: "r6 malformed", cap: [19_850_000], text: "Post money: 19,850­000.", unread: true, fix: "part 2, M9" },
+  { from: "r6 malformed", cap: [19_850_000], text: "Post money: 19,850­,000.", unread: true },
+  { from: "r6 malformed", cap: [19_850_000], text: "We have 12,3456 users.", unread: true, fix: "part 2, M9" },
+  { from: "r6 malformed", cap: [19_850_000], text: "Post money: 19,850000.", unread: true, fix: "part 2, M9" },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "$19,850,000", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "19.850.000 €", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "19 850 000", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "19’850’000", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "19'850'000", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "USD 19.85m", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "US$19.85 million", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "19.85 M$", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "$19,85 M", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "19,85 Mio. €", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "19.85 Mn", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "$19.85MM", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "$0.01985B", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "0.01985 billion", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "₹12.4 crore", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "₹12.40 Cr", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "₹ 12,40,00,000", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "Rs.12.4cr", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "1240 lakh", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "12.4 करोड़", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "12.4 कोटी", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "1,985万円", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "1985万円", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "1.985千万", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "1億9850万円", whole: true, unread: true, fix: "part 2, D1's reader" },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "１億９８５０万円", whole: true, unread: true, fix: "part 2, D1's reader" },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "1億9,850万円", whole: true, unread: true, fix: "part 2, D1's reader" },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "¥19,850,000", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "19,850,000円", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "一千九百八十五万円", whole: true, unread: true, fix: "part 2, D1's reader" },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "$19.85\nmillion", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "$19,850,\n000", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "$19,\n850,000", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "$19\n850\n000", whole: true, unread: true, fix: "part 2, D1's reader" },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "19.85 million", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "19.85 M", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "19​850​000", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "19,850,​000", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "19 850 000", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "19 850 000", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "19 850 000", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "nineteen point eight five million", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "Nineteen Million Eight Hundred Fifty Thousand", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "nineteen million eight hundred fifty thousand", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "twelve crore forty lakh", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "one point five million", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "1.5 millones", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "1,5 Mio", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "1,5 Mrd", whole: true, unread: true, fix: "part 2, D1's reader" },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "1.5 lakh", whole: true, unread: true, fix: "part 2, D1's reader" },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "seven thousand, four hundred fifty shares", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "seventy-four hundred fifty shares", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "nine-hundred-fifty shares", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "a pool of nineteen hundred and fifty", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "nineteen fifty options", whole: true, unread: true, fix: "part 2, D1's reader" },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "21¢", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "$0.21", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "21 cents", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "0.21 USD", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "$.21", whole: true, unread: true, fix: "part 2, D1's reader" },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "twenty-one cents", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "$1.25 per share", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "1.25", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "$1.250", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "$8M", whole: true, unread: true, fix: "part 2, D1's reader" },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "$8.0M", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "$8.00M", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "8,000,000", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "8 million", whole: true, unread: true, fix: "part 2, D1's reader" },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "eight million", whole: true, unread: true, fix: "part 2, D1's reader" },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "2,023 options", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "2023 options", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "by 1950 shares", whole: true, unread: true, fix: "part 2, D1's reader" },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "The pool grew by 1950 options.", whole: true, unread: true, fix: "part 2, D1's reader" },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "from 1950 to 2023 options", whole: true, unread: true, fix: "part 2, D1's reader" },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "in 1950 shares", whole: true, unread: true, fix: "part 2, D1's reader" },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "1,500,000", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "1.5M", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "1.50 million", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "$1½ million", whole: true, unread: true, fix: "part 2, D1's reader" },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "1.5 m", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "$1.5-million", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "750k", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "750 K", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "$750K", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "0.75M", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "$.75M", whole: true, unread: true, fix: "part 2, D1's reader" },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "¾ million", whole: true, unread: true, fix: "part 2, D1's reader" },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "７４５０株", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "7450株", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "７，４５０株", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "٧٤٥٠ سهم", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "७४५० शेयर", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "$19.85m.", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "(19.85m)", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "19.85m,", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "19.85m;", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "₹१२.४ करोड़", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "₹12.4Cr.", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "INR 12.4cr", whole: true, unread: true },
+  { from: "r6 ordinary", cap: [4, 2, 1, 1.25, 12_400_000, 1_500_000, 19_850_000, 950, 7450, 2_000_000, 4_000_000, 10_000_000], text: "We grew 20%", whole: false, unread: false },
+  { from: "r6 ordinary", cap: [4, 2, 1, 1.25, 12_400_000, 1_500_000, 19_850_000, 950, 7450, 2_000_000, 4_000_000, 10_000_000], text: "We grew 12.4%", whole: false, unread: false },
+  { from: "r6 ordinary", cap: [4, 2, 1, 1.25, 12_400_000, 1_500_000, 19_850_000, 950, 7450, 2_000_000, 4_000_000, 10_000_000], text: "12.4 pp", whole: false, unread: false, fix: "part 2, M1" },
+  { from: "r6 ordinary", cap: [4, 2, 1, 1.25, 12_400_000, 1_500_000, 19_850_000, 950, 7450, 2_000_000, 4_000_000, 10_000_000], text: "124 bps", whole: false, unread: false, fix: "part 2, M1" },
+  { from: "r6 ordinary", cap: [4, 2, 1, 1.25, 12_400_000, 1_500_000, 19_850_000, 950, 7450, 2_000_000, 4_000_000, 10_000_000], text: "12.4 Prozent", whole: false, unread: false, fix: "part 2, M1" },
+  { from: "r6 ordinary", cap: [4, 2, 1, 1.25, 12_400_000, 1_500_000, 19_850_000, 950, 7450, 2_000_000, 4_000_000, 10_000_000], text: "12,4 Prozent", whole: false, unread: false, fix: "part 2, M1" },
+  { from: "r6 ordinary", cap: [4, 2, 1, 1.25, 12_400_000, 1_500_000, 19_850_000, 950, 7450, 2_000_000, 4_000_000, 10_000_000], text: "12.4 pour cent", whole: false, unread: false, fix: "part 2, M1" },
+  { from: "r6 ordinary", cap: [4, 2, 1, 1.25, 12_400_000, 1_500_000, 19_850_000, 950, 7450, 2_000_000, 4_000_000, 10_000_000], text: "12,4 por ciento", whole: false, unread: false, fix: "part 2, M1" },
+  { from: "r6 ordinary", cap: [4, 2, 1, 1.25, 12_400_000, 1_500_000, 19_850_000, 950, 7450, 2_000_000, 4_000_000, 10_000_000], text: "12.4パーセント", whole: false, unread: false, fix: "part 2, M1" },
+  { from: "r6 ordinary", cap: [4, 2, 1, 1.25, 12_400_000, 1_500_000, 19_850_000, 950, 7450, 2_000_000, 4_000_000, 10_000_000], text: "12.4％", whole: false, unread: false },
+  { from: "r6 ordinary", cap: [4, 2, 1, 1.25, 12_400_000, 1_500_000, 19_850_000, 950, 7450, 2_000_000, 4_000_000, 10_000_000], text: "12-fach", whole: false, unread: false, fix: "part 2, M1" },
+  { from: "r6 ordinary", cap: [4, 2, 1, 1.25, 12_400_000, 1_500_000, 19_850_000, 950, 7450, 2_000_000, 4_000_000, 10_000_000], text: "12倍", whole: false, unread: false, fix: "part 2, M1" },
+  { from: "r6 ordinary", cap: [4, 2, 1, 1.25, 12_400_000, 1_500_000, 19_850_000, 950, 7450, 2_000_000, 4_000_000, 10_000_000], text: "12 fois", whole: false, unread: false, fix: "part 2, M1" },
+  { from: "r6 ordinary", cap: [4, 2, 1, 1.25, 12_400_000, 1_500_000, 19_850_000, 950, 7450, 2_000_000, 4_000_000, 10_000_000], text: "twelvefold", whole: false, unread: false },
+  { from: "r6 ordinary", cap: [4, 2, 1, 1.25, 12_400_000, 1_500_000, 19_850_000, 950, 7450, 2_000_000, 4_000_000, 10_000_000], text: "12th", whole: false, unread: false },
+  { from: "r6 ordinary", cap: [4, 2, 1, 1.25, 12_400_000, 1_500_000, 19_850_000, 950, 7450, 2_000_000, 4_000_000, 10_000_000], text: "12.4th", whole: false, unread: false },
+  { from: "r6 ordinary", cap: [4, 2, 1, 1.25, 12_400_000, 1_500_000, 19_850_000, 950, 7450, 2_000_000, 4_000_000, 10_000_000], text: "124th", whole: false, unread: false },
+  { from: "r6 ordinary", cap: [4, 2, 1, 1.25, 12_400_000, 1_500_000, 19_850_000, 950, 7450, 2_000_000, 4_000_000, 10_000_000], text: "12º", whole: false, unread: false, fix: "part 2, M1" },
+  { from: "r6 ordinary", cap: [4, 2, 1, 1.25, 12_400_000, 1_500_000, 19_850_000, 950, 7450, 2_000_000, 4_000_000, 10_000_000], text: "12ª", whole: false, unread: false, fix: "part 2, M1" },
+  { from: "r6 ordinary", cap: [4, 2, 1, 1.25, 12_400_000, 1_500_000, 19_850_000, 950, 7450, 2_000_000, 4_000_000, 10_000_000], text: "12e", whole: false, unread: false, fix: "part 2, M1" },
+  { from: "r6 ordinary", cap: [4, 2, 1, 1.25, 12_400_000, 1_500_000, 19_850_000, 950, 7450, 2_000_000, 4_000_000, 10_000_000], text: "12ème", whole: false, unread: false, fix: "part 2, M1" },
+  { from: "r6 ordinary", cap: [4, 2, 1, 1.25, 12_400_000, 1_500_000, 19_850_000, 950, 7450, 2_000_000, 4_000_000, 10_000_000], text: "第12位", whole: false, unread: false, fix: "part 2, M1" },
+  { from: "r6 ordinary", cap: [4, 2, 1, 1.25, 12_400_000, 1_500_000, 19_850_000, 950, 7450, 2_000_000, 4_000_000, 10_000_000], text: "12番目", whole: false, unread: false, fix: "part 2, M1" },
+  { from: "r6 ordinary", cap: [4, 2, 1, 1.25, 12_400_000, 1_500_000, 19_850_000, 950, 7450, 2_000_000, 4_000_000, 10_000_000], text: "We have 4.000 Kliniken.", whole: false },
+  { from: "r6 iso", cap: [10_000_000, 12_400_000, 600_000, 4], text: "Post money CHF 12.4 Mio.", whole: true, unread: true },
+  { from: "r6 iso", cap: [10_000_000, 12_400_000, 600_000, 4], text: "Post money 12.4 Mio. EUR", whole: true, unread: true },
+  { from: "r6 iso", cap: [10_000_000, 12_400_000, 600_000, 4], text: "A 12.4-million-euro valuation.", whole: true, unread: true },
+  { from: "r6 iso", cap: [10_000_000, 12_400_000, 600_000, 4], text: "Post money 12'400'000 CHF", whole: true, unread: true },
+  { from: "r6 iso", cap: [10_000_000, 12_400_000, 600_000, 4], text: "Post money chf 12,400,000", whole: true, unread: true },
+  { from: "r6 iso", cap: [10_000_000, 12_400_000, 600_000, 4], text: "12,400,000 JPY", whole: true, unread: true },
+  { from: "r6 iso", cap: [10_000_000, 12_400_000, 600_000, 4], text: "Post money 1,24,00,000 shares", whole: true, unread: true },
+  { from: "r6 iso", cap: [10_000_000, 12_400_000, 600_000, 4], text: "A 12-percent stake.", whole: false, unread: false },
+  { from: "r6 iso", cap: [10_000_000, 12_400_000, 600_000, 4], text: "We are 12 pc up.", whole: false, unread: false },
+  { from: "r6 langs", cap: [12_000_000, 124_000_000, 1_000_000, 420_000, 750_000, 2], text: "We raised $750,000 in SAFEs.", whole: true, unread: true },
+  { from: "r6 langs", cap: [12_000_000, 124_000_000, 1_000_000, 420_000, 750_000, 2], text: "Hemos levantado 750 mil euros en SAFEs.", whole: true, unread: true, fix: "part 2, brand languages" },
+  { from: "r6 langs", cap: [12_000_000, 124_000_000, 1_000_000, 420_000, 750_000, 2], text: "Captamos R$ 750 mil em SAFEs.", whole: true, unread: true, fix: "part 2, brand languages" },
+  { from: "r6 langs", cap: [12_000_000, 124_000_000, 1_000_000, 420_000, 750_000, 2], text: "Abbiamo raccolto 750 mila euro con i SAFE.", whole: true, unread: true, fix: "part 2, brand languages" },
+  { from: "r6 langs", cap: [12_000_000, 124_000_000, 1_000_000, 420_000, 750_000, 2], text: "Wir haben 750 Tausend Euro über SAFEs eingesammelt.", whole: true, unread: true, fix: "part 2, brand languages" },
+  { from: "r6 langs", cap: [12_000_000, 124_000_000, 1_000_000, 420_000, 750_000, 2], text: "Nous avons levé 750 mille euros en BSA AIR.", whole: true, unread: true, fix: "part 2, brand languages" },
+  { from: "r6 langs", cap: [12_000_000, 124_000_000, 1_000_000, 420_000, 750_000, 2], text: "We haalden 750 duizend euro op met SAFEs.", whole: true, unread: true, fix: "part 2, brand languages" },
+  { from: "r6 langs", cap: [12_000_000, 124_000_000, 1_000_000, 420_000, 750_000, 2], text: "Vi tog in 750 tusen euro i SAFE.", whole: true, unread: true, fix: "part 2, brand languages" },
+  { from: "r6 langs", cap: [12_000_000, 124_000_000, 1_000_000, 420_000, 750_000, 2], text: "Vi hentet 750 tusen euro i SAFE.", whole: true, unread: true, fix: "part 2, brand languages" },
+  { from: "r6 langs", cap: [12_000_000, 124_000_000, 1_000_000, 420_000, 750_000, 2], text: "Vi rejste 750 tusind euro i SAFE.", whole: true, unread: true, fix: "part 2, brand languages" },
+  { from: "r6 langs", cap: [12_000_000, 124_000_000, 1_000_000, 420_000, 750_000, 2], text: "Keräsimme 750 tuhatta euroa SAFE-sopimuksilla.", whole: true, unread: true, fix: "part 2, brand languages" },
+  { from: "r6 langs", cap: [12_000_000, 124_000_000, 1_000_000, 420_000, 750_000, 2], text: "Zebraliśmy 750 tys. euro w SAFE.", whole: true, unread: true, fix: "part 2, brand languages" },
+  { from: "r6 langs", cap: [12_000_000, 124_000_000, 1_000_000, 420_000, 750_000, 2], text: "SAFE로 75만 유로를 모았습니다.", whole: true, unread: true, fix: "part 2, brand languages" },
+  { from: "r6 langs", cap: [12_000_000, 124_000_000, 1_000_000, 420_000, 750_000, 2], text: "기업가치는 1억 2,400만 원입니다.", whole: true, unread: true, fix: "part 2, brand languages" },
+  { from: "r6 langs", cap: [12_000_000, 124_000_000, 1_000_000, 420_000, 750_000, 2], text: "Post money var 12 millioner euro.", whole: true, unread: true, fix: "part 2, brand languages" },
+  { from: "r6 langs", cap: [12_000_000, 124_000_000, 1_000_000, 420_000, 750_000, 2], text: "Post money oli 12 miljoonaa euroa.", whole: true, unread: true, fix: "part 2, brand languages" },
+  { from: "r6 langs", cap: [12_000_000, 124_000_000, 1_000_000, 420_000, 750_000, 2], text: "Wycena post money to 12 milionów euro.", whole: true, unread: true, fix: "part 2, brand languages" },
+  { from: "r6 langs", cap: [12_000_000, 124_000_000, 1_000_000, 420_000, 750_000, 2], text: "Post money var 12 Mkr.", whole: true, unread: true, fix: "part 2, brand languages" },
+  { from: "r6 langs", cap: [12_000_000, 124_000_000, 1_000_000, 420_000, 750_000, 2], text: "Restam 420 mil opções no pool.", whole: true, unread: true, fix: "part 2, brand languages" },
+  { from: "r6 ko", cap: [120_000_000], text: "기업가치는 1억 2천만 원입니다.", whole: true, unread: true, fix: "part 2, brand languages" },
+  { from: "r6 ko", cap: [120_000_000], text: "기업가치 1억2천만원", whole: true, unread: true, fix: "part 2, brand languages" },
+  { from: "r6 ko", cap: [120_000_000], text: "評価額は1億2千万円", whole: true, unread: true },
+  { from: "r6 ko", cap: [750_000_000], text: "750 mil", whole: true, unread: true },
+  { from: "r6 ko", cap: [750_000], text: "750 mil", whole: true, unread: true, fix: "part 2, brand languages" },
+  { from: "r6 kanji", cap: [124_000_000], text: "評価額は一億二千四百万円です。", whole: true, unread: true, fix: "part 2, kanji numerals" },
+  { from: "r6 kanji", cap: [19_850_000], text: "評価額は千九百八十五万ドル", whole: true, unread: true, fix: "part 2, kanji numerals" },
+  { from: "r6 kanji header", cap: [19_850_000], text: "Post money (USD thousands): 19,850", whole: false, unread: true },
+  { from: "r6 kanji name", cap: [19_850_000], text: "Seed round at 19,850,000", whole: true, unread: true },
+  { from: "r6 forms6", cap: [19_850_000], text: "Our post money was $19,850,000.", whole: true, unread: true },
+  { from: "r6 forms6", cap: [19_850_000], text: "Post money: 19,850,‎000 USD", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [19_850_000], text: "التقييم ١٩٬٨٥٠‏٬٠٠٠", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [19_850_000], text: "19,850؜,000", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [19_850_000], text: "19,850,﻿000", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [19_850_000], text: "19,⁦850⁩,000", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [19_850_000], text: "19,850,​​000", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [19_850_000], text: "۱۹،۸۵۰،۰۰۰", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [420_000], text: "Temos 420 mil opções livres no pool.", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [420_000], text: "Quedan 420 mil opciones en el pool.", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [420_000], text: "Im Pool sind noch 420 Tausend Optionen frei.", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [420_000], text: "Il reste 420 mille options dans le pool.", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [420_000], text: "Restano 420 mila opzioni.", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [420_000], text: "В пуле 420 тыс. опционов", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [420_000], text: "期權池剩餘42萬股", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [420_000], text: "옵션 풀에 42만 주가 남아 있습니다", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [124_000_000], text: "기업가치 1억 2,400만 달러", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [120_000_000], text: "Post money of Rs 12 Crs.", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [120_000_000], text: "Post money of ₹12 Crs.", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [1_500_000], text: "We raised 15 lakhs.", whole: true, unread: true },
+  { from: "r6 forms6", cap: [1_500_000], text: "We raised between 1.5 and 2 million.", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [1_500_000], text: "Wir haben 1,5 bis 2 Millionen eingesammelt.", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [1_500_000], text: "1.5〜2M raised", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [0.0125], text: "Der Preis je Aktie lag bei 0,0125 €.", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [1.2345], text: "Preis je Aktie: 1,2345 EUR", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [1.235], text: "Preis je Aktie: 1,235 EUR", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [0.0125], text: "Price per share was $0.0125.", whole: true, unread: true },
+  { from: "r6 forms6", cap: [19_850_000], text: "nineteen million 850 thousand dollars post money", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [420_000], text: "420 grand left in the pool", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [420_000], text: "420k options left", whole: true, unread: true },
+  { from: "r6 forms6", cap: [19_850_000], text: "Post money $19,850\n,000", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [2023], text: "2023 options are still free in the pool", whole: true, unread: true },
+  { from: "r6 forms6", cap: [2023], text: "We have granted all but 2023 options by now", whole: true, unread: true },
+  { from: "r6 forms6", cap: [2023], text: "Options left from 2023 grants: none", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [19_850_000], text: "Post money 19, 850, 000", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [19_850_000], text: "Post money | 19,850,000 x", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [7450], text: "Common: 7,450 pc", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [124_000_000], text: "पोस्ट मनी ₹१२.४ करोड़", whole: true, unread: true },
+  { from: "r6 forms6", cap: [120_000_000], text: "पोस्ट मनी ₹१२ करोड़", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [12_000_000], text: "التقييم ١٢ مليون دولار", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [120_000_000], text: "評価額は12千万円", whole: true, unread: true },
+  { from: "r6 forms6", cap: [420_000], text: "420 K. options", whole: true, unread: true },
+  { from: "r6 forms6", cap: [12_000_000], text: "12 Mio. EUR", whole: true, unread: true },
+  { from: "r6 forms6", cap: [12_000_000_000], text: "12 Mrd. EUR", whole: true, unread: true },
+  { from: "r6 forms6", cap: [12_000_000_000], text: "12 milliards d'euros", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [12_000_000_000], text: "12 miliardi", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [12_000_000], text: "Valuasi 12 juta USD", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [12_000_000], text: "Định giá 12 triệu USD", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [12_000_000], text: "Değerleme 12 milyon dolar", whole: true, unread: true, fix: "part 2, forms6" },
+  { from: "r6 forms6", cap: [12_000_000], text: "12 miljoen euro", whole: true, unread: true },
+  { from: "r6 forms6", cap: [12_000_000], text: "12 millions d'euros", whole: true, unread: true },
 ];
 
 /** Round 5 correctness probes: each form against the probe's cap numbers, whole and unread. */
@@ -279,7 +629,7 @@ const PROBE2: Array<[string, boolean, boolean, string?]> = [
   ["124 lac", true, true], ["124 lacs", true, true], ["124 lacs INR", true, true], ["1.24 crore", true, true],
   ["$1.5 mil", true, true], ["1.5mil", true, true], ["1.5 mill", true, true], ["$1.5 Mil.", true, true], ["1.5 mln", true, true], ["1.5 Mn", true, true], ["$1.5MM", true, true],
   ["¥150M", true, true], ["150 million yen", true, true], ["JPY 150m", true, true], ["1.5 oku", false, true], ["1.5億", true, true], ["¥1.5億", true, true],
-  ["12 400 000", true, true], ["CHF 12 400 000", true, true], ["12_400_000", false, true],
+  ["12 400 000", true, true], ["CHF 12 400 000", true, true], ["12_400_000", false, true], ["12 400 000", true, true],
   ["1950 shares", true, true], ["1950", true, true], ["2000 shares", true, true], ["$2000", true, true], ["2000 CHF", true, true], ["2000 francs", true, true], ["1,950 shares", true, true],
   ["12.4 M€", true, true], ["12,4 M€", true, true], ["12,4 Mio €", true, true], ["€12,4 Mio.", true, true],
   ["1.5 to 2 million", true, true], ["1.5 or 2 million", true, true], ["$1.5M to $2M", true, true], ["1.5M–2M", true, true],
@@ -299,7 +649,7 @@ const COPIES: Array<[string, string[], string?]> = [
   ["Rs 2 Cr", []], ["We raised 2 Cr last year.", []], ["2 mil in ARR", []], ["2 lacs", []], ["2 L", []], ["2 bil", []], ["2 bln", []], ["2 Mrd", []],
   ["12x return", []], ["12 times revenue", []], ["4 times", []], ["2 x", []],
   ["2 francs", []], ["2 rupees", []], ["2 yen", []],
-  ["₹15,00,000 crore", []], ["CHF 1,500,000 million", []], ["$1,500,000\nmillion", []], ["2\nmillion", []], ["2 million", []], ["2–million", []],
+  ["₹15,00,000 crore", []], ["CHF 1,500,000 million", []], ["$1,500,000\nmillion", []], ["2\nmillion", []], ["2 million", []], ["2 million", []], ["2–million", []],
   ["2½", []], ["2¹", []], ["2²", []], ["4/5", []], ["0.2", []], ["2.0", []], ["2,5", []], ["2'5", []],
   ["$2", []], ["€2", []], ["2€", []], ["2 €", []], ["2$", []], ["2 $", []], ["USD 2", []], ["usd 2", []], ["Usd 2", []], ["Fr. 2", []], ["SFr 2", []], ["kr 2", []], ["2 kr", []], ["R 2", []], ["R2", []],
   ["$1,500,000 CAD", []], ["CA$1,500,000", []], ["NZ$1,500,000", []], ["INR 15,00,000", []],
@@ -310,6 +660,71 @@ const COPIES: Array<[string, string[], string?]> = [
   ["We made $1,000,000 in revenue last year.", []], ["Our market is worth €10,000,000 a year.", []], ["We hit $2M ARR.", []], ["We hit 2k paying users.", []], ["We grew 4x last year.", []],
   // Round 5 correctness survivors (C13): a sign and a space, a sign after, a longer number.
   ["Our market is € 10,000,000 a year.", []], ["Our market is 10,000,000€ a year.", []], ["We have 1,420,000 users.", []],
+];
+
+/** Round 6 correctness copy: the copies counted against a list that shows these figures and has read two share classes' counts. */
+const SHOWN6 = ["10,000,000", "4", "1,000,000", "420,000", "$1,500,000", "12", "2", "950", "CHF 1,500,000"];
+const COUNTS6 = [7_450, 2_550];
+const COPIES6: Array<[string, string[], string?]> = [
+  ["12× return", [], "part 2, M4"],
+  ["a 12× multiple", [], "part 2, M4"],
+  ["4× growth", [], "part 2, M4"],
+  ["2 hundred", [], "part 2, M4"],
+  ["2 grand", [], "part 2, M4"],
+  ["12 hundred", [], "part 2, M4"],
+  ["2 dozen", [], "part 2, M4"],
+  ["4 Prozent", [], "part 2, M4"],
+  ["12 Prozent", [], "part 2, M4"],
+  ["12 por ciento", [], "part 2, M4"],
+  ["12 pour cent", [], "part 2, M4"],
+  ["12-fach", [], "part 2, M4"],
+  ["12倍", []],
+  ["10,000,000 dólares", [], "part 2, M4"],
+  ["10,000,000 Franken", [], "part 2, M4"],
+  ["10,000,000 libras", [], "part 2, M4"],
+  ["10,000,000 euro", []],
+  ["10,000,000 Euro", []],
+  ["10,000,000 rubles", [], "part 2, M4"],
+  ["10,000,000 рублей", [], "part 2, M4"],
+  ["10,000,000 ريال", [], "part 2, M4"],
+  ["10,000,000 درهم", [], "part 2, M4"],
+  ["10,000,000 元", [], "part 2, M4"],
+  ["Euro 10,000,000", [], "part 2, M4"],
+  ["Rupees 10,000,000", [], "part 2, M4"],
+  ["-$1,500,000", [], "part 2, M4"],
+  ["−$1,500,000", [], "part 2, M4"],
+  ["-420,000", [], "part 2, M4"],
+  ["$1,500,000 MM", []],
+  ["$1,500,000 mm", []],
+  ["$1,500,000mm", []],
+  ["17,450 shares", []],
+  ["7,4500", []],
+  ["4/4 rounds", []],
+  ["4th", []],
+  ["4 th", [], "part 2, M4"],
+  ["12 million", []],
+  ["12 Mio", []],
+  ["12 lakh", []],
+  ["12 crore", []],
+  ["12 bn", []],
+  ["12 B", []],
+  ["12 M", []],
+  ["12 m", []],
+  ["12 K", []],
+  ["12 k users", []],
+  ["12 km", [], "part 2, M4"],
+  ["CHF 1,500,000.-", ["CHF 1,500,000"]],
+  ["CHF 1,500,000.–", ["CHF 1,500,000"]],
+  ["$1,500,000.", ["$1,500,000"]],
+  ["7 450 shares", ["7 450"], "part 2, M5"],
+  ["7 450 shares", ["7 450"], "part 2, M5"],
+  ["7.450 Aktien", ["7.450"], "part 2, M5"],
+  ["7'450 shares", ["7'450"], "part 2, M5"],
+  ["７,４５０ shares", ["７,４５０"]],
+  ["7450 shares", ["7450"]],
+  ["7,450 shares", ["7,450"]],
+  ["rounds: 4.", ["4"]],
+  ["4 rounds and 2 SAFEs", ["4", "2"]],
 ];
 
 const offers = new Map<string, CapOffer>();
@@ -326,7 +741,7 @@ describe("every input a reviewer proved", () => {
   for (const row of ROWS) {
     const name = `${row.from}: ${JSON.stringify(row.text)}${row.fix ? ` (until ${row.fix})` : ""}`;
     (row.fix ? it.fails : it)(name, () => {
-      const offer = offers.get(row.cap)!;
+      const offer = typeof row.cap === "string" ? offers.get(row.cap)! : hand([...row.cap]);
       const whole = capHoldOf(offer).decide(row.text);
       const unread = capHoldOf(UNREAD).decide(row.text);
       if (row.whole !== undefined) expect(whole, "whole").toBe(row.whole);
@@ -340,6 +755,13 @@ describe("every input a reviewer proved", () => {
   for (const [text, copies, fix] of COPIES) {
     (fix ? it.fails : it)(`copy: ${JSON.stringify(text)}${fix ? ` (until ${fix})` : ""}`, () => {
       expect(capShownSpansIn(text, SHOWN).map((s) => text.slice(s.at, s.end))).toEqual(copies);
+    });
+  }
+
+  const shown6 = capCheckOf({ state: "read", connector: "Ledgerly", figures: [], values: [], shown: SHOWN6, holds: [], counts: COUNTS6, whole: true })!.shown;
+  for (const [text, copies, fix] of COPIES6) {
+    (fix ? it.fails : it)(`r6 copy: ${JSON.stringify(text)}${fix ? ` (until ${fix})` : ""}`, () => {
+      expect(capShownSpansIn(text, shown6).map((s) => text.slice(s.at, s.end))).toEqual(copies);
     });
   }
 
@@ -366,6 +788,41 @@ describe("every input a reviewer proved", () => {
       const text = `We raised ${capMoney(1_500_000, cur)} and our post money was ${capMoney(8_000_000, cur)}.`;
       expect(capHoldOf(offer).decide(text)).toBe(true);
       expect(flaggedIn(text, offer)).toBe(false);
+    });
+  }
+});
+
+// Round 6 security perf and correctness timing: the longest answer a save takes, in every shape the reviewers
+// timed, is read in well under a second by each reading (the bound is generous for a loaded machine).
+describe("long answers stay quick", () => {
+  const most = 5_500;
+  const fill = (unit: string) => unit.repeat(Math.ceil(most / unit.length)).slice(0, most);
+  const shapes: Record<string, string> = {
+    years: fill("in 2023 "),
+    bareYears: fill("2023 "),
+    spaces: ("in" + " ".repeat(most - 6) + "2023"),
+    digits: fill("1 "),
+    fours: fill("4 "),
+    words: fill("one "),
+    groups: fill("1,"),
+    counts: fill("7,450 "),
+    shown: fill("$1,500,000 "),
+    mixed: fill("12.4 million 850 thousand "),
+  };
+  const numbers = [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7_450, 2023, 950, 420_000, 4, 2];
+  const shownList = ["4", "7,450", "7450", "$1,500,000", "2"];
+  for (const [shape, text] of Object.entries(shapes)) {
+    it(`${shape}: ${text.length} characters`, () => {
+      for (const [reading, run] of [
+        ["holds", () => capHoldsIn(text, numbers)],
+        ["could hold", () => couldHoldCapFigure(text)],
+        ["copies", () => capShownSpansIn(text, shownList)],
+        ["warnings", () => answerWarnings(text, "Q?", undefined, [], { values: [], shown: shownList, unchecked: null })],
+      ] as Array<[string, () => unknown]>) {
+        const at = performance.now();
+        run();
+        expect(performance.now() - at, reading).toBeLessThan(1_000);
+      }
     });
   }
 });

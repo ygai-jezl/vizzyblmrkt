@@ -804,7 +804,7 @@ export async function draftDeck(ctx: TenantContext, input: DraftInput, deps: Dra
   // which (capTableMatch.ts). When the check couldn't run, nothing is saved: try again in a minute.
   if (input.by === "vizzy") {
     const cap = await capTableIssues(ctx, { places: deckPlaces(slides, title) }, { db: deps.db, ...deps.capTable });
-    if (cap.some((i) => i.where === null)) return { ok: false, status: 422, error: "invalid_input", issues: capTableIssueLines(cap.filter((i) => i.where === null)).slice(0, 1) };
+    if (cap.some((i) => i.where === null)) return { ok: false, status: 422, error: "cap_unchecked", issues: capTableIssueLines(cap.filter((i) => i.where === null)).slice(0, 1) };
     if (cap.length) {
       const wheres = new Set(cap.map((i) => i.where!));
       if (wheres.has("title")) title = pack.brandName || kindLabel(input.audience, stage);

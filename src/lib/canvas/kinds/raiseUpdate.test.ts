@@ -81,7 +81,7 @@ describe("the raise_update canvas", () => {
   it("refuses one of the brand's own cap table figures, even in words, unless it was there before", async () => {
     const u = await draft();
     const capped = await authorRaiseUpdate(args({ mode: "revise", baseVersion: 1, scope: { updateId: u.id }, wins: ["Revenue passed twenty million dollars."] }), deps({ capTable: capTable() }));
-    expect(capped).toMatchObject({ status: 422, error: "figures", issues: [`wins.1: ${CAP_MATCH_WORDS}`] });
+    expect(capped).toMatchObject({ status: 422, error: "cap_table", issues: [`wins.1: ${CAP_MATCH_WORDS}`] });
     await saveUpdate(ACME, u.id, { baseVersion: 1, text: { title: u.title, intro: "Hi.", wins: ["Revenue passed twenty million dollars."], hard: [], help: [] }, by: "usr_admin" }, { db });
     expect(await authorRaiseUpdate(args({ mode: "revise", baseVersion: 2, scope: { updateId: u.id }, intro: "A shorter opening." }), deps({ capTable: capTable() }))).toMatchObject({ ok: true, saved: "rewritten" });
     // A draft the chat asks for leaves the line out, as it leaves out a line with a figure of its own.
@@ -115,7 +115,7 @@ describe("the raise_update canvas", () => {
     expect((await readUpdate(ACME, drafted.id, { db }))!.wins).toEqual(["Shipped sharing."]);
     expect(drafted.summary).toContain(`2 lines were left out. ${capReadersOnlyWords("Carta")}`);
     const revised = await authorRaiseUpdate(args({ mode: "revise", baseVersion: 1, scope: { updateId: drafted.id }, hard: ["Revenue is twenty million dollars."] }, ACME_MEMBER), deps({ capTable: hidden }));
-    expect(revised).toMatchObject({ status: 422, error: "figures", issues: [`hard.1: ${capReadersOnlyWords("Carta")}`] });
+    expect(revised).toMatchObject({ status: 422, error: "cap_readers_only", issues: [`hard.1: ${capReadersOnlyWords("Carta")}`] });
     expect(read).not.toHaveBeenCalled();
   });
 

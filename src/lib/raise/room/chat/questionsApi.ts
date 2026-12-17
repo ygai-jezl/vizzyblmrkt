@@ -354,7 +354,7 @@ export async function roomQuestionsAgentChange(ctx: TenantContext, raw: unknown,
   if (problem) return { status: 400, body: { error: problem } };
   // Nor one of the brand's own cap table figures, unless the investor's question or the draft before had it (capTableMatch.ts).
   const cap = await capTableIssues(ctx, { places: [{ where: "answer", text: body.data.answer }], before: [{ where: "answer", text: row.question }, { where: "answer", text: row.draft?.text ?? "" }] }, { db: deps.db, ...deps.capTable });
-  if (cap.length) return { status: 400, body: { error: "figures", issues: capTableIssueLines(cap) } };
+  if (cap.length) return { status: 400, body: { error: cap[0]!.code, issues: capTableIssueLines(cap) } };
   const r = await draftRoomAnswer(ctx, row.id, body.data.answer, { db: deps.db, ...(deps.now ? { now: deps.now } : {}), made: deps.made ?? null });
   if (!r.ok) return refused(r.error);
   forget(ctx, deps);

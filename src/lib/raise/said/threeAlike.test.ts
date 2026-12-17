@@ -7,8 +7,8 @@ import { boardWorld } from "@/lib/raise/pipeline/testing/world";
 import type { AgentActionId } from "@/lib/types/agentAction";
 import { deckSentValue } from "./deckSent";
 import { THREE_ALIKE_ACTION, decideThreeAlike, fixOps, rootOf, threeAlikeGroups, threeAlikeReviewItems } from "./threeAlike";
-import { CAP_UNCHECKED_WORDS, type CapMatchDeps } from "@/lib/raise/capTableMatch";
-import { capTable } from "@/lib/raise/testing/capTable";
+import type { CapMatchDeps } from "@/lib/raise/capTableMatch";
+import { CAP_ADMINS_ONLY, CAP_READ, capTable } from "@/lib/raise/testing/capTable";
 import { saidMessage } from "./words";
 import { reasonsOn } from "./testing/env";
 
@@ -162,11 +162,16 @@ describe("deciding a card", () => {
     const generate = vi.fn(async () => JSON.stringify({ slides: [capped, fixSlide("T2")] }));
     const deps = (capTable: CapMatchDeps) => ({ db, granted: async () => true, limited: async () => false, forget: () => undefined, count: async () => undefined, revise: { generate, ...REVISE_DEPS, capTable } as never });
     const r = await decideThreeAlike(w.ctx, item!.threeAlike!.id, { op: "make", rev: item!.threeAlike!.rev }, deps(capTable()));
-    expect(r).toEqual({ status: 422, body: { error: "cap_figures" } });
-    expect(saidMessage("cap_figures", "card")).toBe("Vizzy's fix had a number that matches a figure in your cap table, so it wasn't saved. Try again, or choose Not now and change the deck yourself.");
+    expect(r).toEqual({ status: 422, body: { error: "cap_table" } });
+    expect(saidMessage("cap_table", "card")).toBe("Vizzy's fix had a number that matches a figure in your cap table, so it wasn't saved. Try again, or choose Not now and change the deck yourself.");
     const busy = capTable({ read: async () => ({ reads: [], failed: [{ connectionId: "dcn_cap", connectorId: "carta", code: "busy" }] }) });
     expect(await decideThreeAlike(w.ctx, item!.threeAlike!.id, { op: "make", rev: item!.threeAlike!.rev }, deps(busy))).toEqual({ status: 422, body: { error: "cap_unchecked" } });
-    expect(saidMessage("cap_unchecked", "card")).toBe(CAP_UNCHECKED_WORDS);
+    expect(saidMessage("cap_unchecked", "card")).toBe("Vizzy's fix couldn't be checked against your cap table, so it wasn't saved. Try again later, or choose Not now and change the deck yourself.");
+    // A member who can't read the cap table: nothing is read, and the card says who can check.
+    const read = vi.fn(async () => CAP_READ);
+    expect(await decideThreeAlike({ ...w.ctx, role: "member" }, item!.threeAlike!.id, { op: "make", rev: item!.threeAlike!.rev }, deps(capTable({ ...CAP_ADMINS_ONLY, read })))).toEqual({ status: 422, body: { error: "cap_readers_only" } });
+    expect(read).not.toHaveBeenCalled();
+    expect(saidMessage("cap_readers_only", "card")).toBe("Vizzy's fix had a number only someone who can read your cap table can check, so it wasn't saved. Ask an admin, or choose Not now and change the deck yourself.");
     expect((await readRaiseDoc(w.ctx, docId, { db }))!.version).toBe(1);
     expect((await getAgentAction(w.ctx, item!.threeAlike!.id as AgentActionId, { db }))!.state).toBe("proposed");
   });

@@ -39,7 +39,7 @@ describe("raise_deck copy and look", () => {
     expect((await author({ mode: "copy", fund: "Meadow", scope: { docId: doc.id } }, ACME_MEMBER)).ok).toBe(false);
     // A fund's name holding one of the brand's own cap table figures is refused.
     const capped = await authorRaiseDeck({ ctx: ACME, input: { kind: "raise_deck", action: "save_draft", mode: "copy", fund: "Fund at $20M post", scope: { docId: doc.id } }, brief: "", made: { unstamped: "loops_off" } }, { ...deps(), capTable: capTable() });
-    expect(capped).toMatchObject({ ok: false, status: 422, error: "invalid_input", issues: [`fund: ${CAP_MATCH_WORDS}`] });
+    expect(capped).toMatchObject({ ok: false, status: 422, error: "cap_table", issues: [`fund: ${CAP_MATCH_WORDS}`] });
     // Unless the deck's own title already held it.
     const titled = await createRaiseDoc(ACME, { audience: "investor", stage: "seed", title: "Acme at $20M post", slides: preSeedSlides(), sources: [], outline: "investor_seed", by: "vizzy", note: "First draft by Vizzy." }, { db });
     if (!titled.ok) throw new Error(titled.error);

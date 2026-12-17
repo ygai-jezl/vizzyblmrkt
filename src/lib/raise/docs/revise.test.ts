@@ -240,11 +240,11 @@ describe("changes the model writes", () => {
     });
     const d = deps({ capTable: capTable() });
     generate.mockResolvedValueOnce(JSON.stringify({ slides: [{ task: "T1", headline: "Valued at $19.9M after the round", notes: "Shops keep joining." }] }));
-    expect(await revise(doc, [{ change: "rewrite", slide: 4, ask: "Lead with the weekly growth" }], {}, d)).toMatchObject({ ok: false, error: "invalid_ops", issues: [`slides.4.headline: ${CAP_MATCH_WORDS}`] });
+    expect(await revise(doc, [{ change: "rewrite", slide: 4, ask: "Lead with the weekly growth" }], {}, d)).toMatchObject({ ok: false, error: "cap_table", issues: [`slides.4.headline: ${CAP_MATCH_WORDS}`] });
     // A typed number matches by equality alone: a round $20,000,000 post money, with a quote whose words hold no currency, so only the number can match.
     const round = deps({ capTable: capTable({ read: async () => ({ reads: [{ ...CAP_READ.reads[0]!, rows: [{ keys: { currency: "USD" }, m: { capPostMoney: 20_000_000 } }] }], failed: [] }) }) });
     const typed = await revise(doc, [{ change: "typed_number", slide: 2, name: "Post money", value: 20000000, unit: "money", currency: "USD", quote: "our post money was 20,000,000" }], {}, round);
-    expect(typed).toMatchObject({ ok: false, error: "invalid_ops", issues: [`slides.2.blocks.1: ${CAP_MATCH_WORDS}`] });
+    expect(typed).toMatchObject({ ok: false, error: "cap_table", issues: [`slides.2.blocks.1: ${CAP_MATCH_WORDS}`] });
     expect((await readRaiseDoc(ACME, doc.id, { db }))!.version).toBe(doc.version);
     // The founder's own figure on slide 5 never stops a change that keeps it.
     generate.mockResolvedValueOnce(JSON.stringify({ slides: [{ task: "T1", notes: "Say why owners care now, then pause." }] }));

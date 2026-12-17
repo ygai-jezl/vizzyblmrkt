@@ -523,7 +523,7 @@ export interface Revised {
   changed: NumberChange[];
 }
 
-const fail = (status: number, error: string, extra: { issues?: string[]; version?: number; cap?: "matched" | "unchecked" } = {}): RaiseResult<never> => ({ ok: false, status, error, ...extra });
+const fail = (status: number, error: string, extra: { issues?: string[]; version?: number } = {}): RaiseResult<never> => ({ ok: false, status, error, ...extra });
 
 /** Numbers a lender pack never shows (RAISE_NUMBERS_ENABLED): sign-ups and their growth. */
 const LENDER_NOT_SHOWN: ReadonlySet<string> = new Set(["waitlistSignups", "signupGrowth"]);
@@ -857,7 +857,7 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
   // Every change Vizzy makes, read as it would be saved: a figure new to the deck that is one of the
   // brand's own cap table figures is refused, whichever op or model answer put it there (capTableMatch.ts).
   const cap = await capTableIssues(ctx, { places: deckPlaces(slides), before: deckPlaces(read) }, { db: deps.db, ...deps.capTable });
-  if (cap.length) return fail(422, "invalid_ops", { issues: capTableIssueLines(cap), cap: cap.some((i) => i.code !== "cap_table") ? "unchecked" : "matched" });
+  if (cap.length) return fail(422, cap[0]!.code, { issues: capTableIssueLines(cap) });
 
   const lookNote = look && input.ops.every((o) => o.change === "look") ? NOTE_WORDS.lookChanged(lookOf(look).label) : undefined;
   const note =

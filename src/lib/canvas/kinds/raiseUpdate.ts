@@ -115,7 +115,7 @@ export async function authorRaiseUpdate({ ctx, input, brief }: CanvasAuthorArgs,
   if (figures.length) return refused(422, "figures", figures.slice(0, 3));
   // Nor one of the brand's own cap table figures, even in words ("twenty million"), unless it was there before (capTableMatch.ts).
   const cap = await capTableIssues(ctx, { places: updatePlaces(text), before: updatePlaces(u) }, { db: deps.db, ...deps.capTable });
-  if (cap.length) return refused(422, "figures", capTableIssueLines(cap).slice(0, 3));
+  if (cap.length) return refused(422, cap[0]!.code, capTableIssueLines(cap).slice(0, 3));
   const r = await saveUpdate(ctx, u.id, { baseVersion: req.baseVersion, text, by: "vizzy" }, deps);
   if (!r.ok) return refused(r.status, r.error);
   if (!r.value.saved) return saved(r.value.update, "Nothing changed.", "none");

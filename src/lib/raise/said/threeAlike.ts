@@ -297,7 +297,7 @@ export async function decideThreeAlike(ctx: TenantContext, id: string, raw: unkn
   const reason = reasonOf(p.reason)!;
   const r = await reviseDeck(ctx, doc, { ops: fix.ops, baseVersion: doc.version, note: `Fix for three passes: ${reason.label}.` }, { db: deps.db, now: deps.now, ...deps.revise });
   // A fix that would put a cap table figure on the deck isn't saved, in the card's own words (capTableMatch.ts).
-  if (!r.ok) return { status: r.status, body: { error: r.cap === "matched" ? "cap_figures" : r.cap === "unchecked" ? "cap_unchecked" : r.error } };
+  if (!r.ok) return { status: r.status, body: { error: r.error } };
   // An answer that named none of the changes saves nothing: the card stays open to try again.
   if (!r.value.saved) return { status: 502, body: { error: "revise_failed" } };
   // Agent record (AGENT_RECORD_DECKS_ENABLED): the fix is Vizzy's version, waiting for a person.

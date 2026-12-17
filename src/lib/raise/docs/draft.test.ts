@@ -113,7 +113,7 @@ describe("drafting a deck", () => {
   it("saves no draft for Vizzy when the cap table couldn't be checked, and says to try again", async () => {
     generate.mockImplementation(async () => JSON.stringify(answer({ 9: { points: ["Raising at a $20M post money valuation"] } })));
     const busy = capTable({ read: async () => ({ reads: [], failed: [{ connectionId: "dcn_cap", connectorId: "carta", code: "busy" }] }) });
-    expect(await draftDeck(ACME, { audience: "investor", by: "vizzy" }, deps({ capTable: busy }))).toMatchObject({ ok: false, status: 422, error: "invalid_input", issues: [CAP_UNCHECKED_WORDS] });
+    expect(await draftDeck(ACME, { audience: "investor", by: "vizzy" }, deps({ capTable: busy }))).toMatchObject({ ok: false, status: 422, error: "cap_unchecked", issues: [CAP_UNCHECKED_WORDS] });
     expect(await listRaiseDocs(ACME, { db })).toEqual([]);
   });
 

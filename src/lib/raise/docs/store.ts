@@ -40,7 +40,7 @@ import { CLEAN_LOOK } from "./looks";
 export type RaiseResult<T> =
   | { ok: true; value: T }
   /** `cap` says a refusal came from the cap table check: a figure matched, or it couldn't be checked just now. */
-  | { ok: false; status: number; error: string; version?: number; issues?: string[]; cap?: "matched" | "unchecked" };
+  | { ok: false; status: number; error: string; version?: number; issues?: string[] };
 
 export interface StoreDeps {
   db?: FirestoreLike;

@@ -318,6 +318,14 @@ describe("Leaderboard and Status check", () => {
     expect(statusForms(draw(withBlocks("clean", check), undefined, { status, edit }))).toEqual(["open"]);
   });
 
+  it("paints the Status check's result from the look, as the Waitlist's form is", () => {
+    // Someone on the list sees how many they referred, in the result's own fixed colours otherwise.
+    const html = draw(withBlocks("dark", check), undefined, { status });
+    expect(html).toContain(".ygp-status .text-neutral-900,.ygp-status .text-neutral-700{color:var(--yg-ink)!important}");
+    expect(html).toContain(".ygp-status .border-neutral-200,.ygp-status .border-neutral-300{border-color:var(--yg-border)!important}");
+    expect(draw(fullDraft("dark"), undefined, { status })).not.toContain(".ygp-status .text-neutral-900");
+  });
+
   it("leaves the Status check out for someone who already sees their place", () => {
     const html = draw(withBlocks("clean", check), undefined, { status: null });
     expect(html).not.toContain('class="ygp-status"');

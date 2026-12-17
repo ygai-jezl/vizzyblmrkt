@@ -227,6 +227,8 @@ const STATUS: CssPart = {
 .ygp-status form{border-color:var(--yg-border)!important}
 .ygp-status input{background:var(--yg-ground)!important;color:var(--yg-ink)!important;border-color:var(--yg-border)!important}
 .ygp-status .text-neutral-500,.ygp-status .text-neutral-400{color:var(--yg-muted)!important}
+.ygp-status .text-neutral-900,.ygp-status .text-neutral-700{color:var(--yg-ink)!important}
+.ygp-status .border-neutral-200,.ygp-status .border-neutral-300{border-color:var(--yg-border)!important}
 .ygp-status button.text-white{color:var(--yg-accent-text)!important}
 `,
 };

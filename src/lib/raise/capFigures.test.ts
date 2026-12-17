@@ -284,6 +284,18 @@ describe("matching figures against the cap figures", () => {
     expect(capCouldMatch([{ where: "answer", text: "AUD 15M" }])).toBe(true);
   });
 
+  it("reads a label's code, sign or scale before a colon for the number after it on the same line", () => {
+    expect(seed("Post money (USD): 12,000,000")).toEqual(["capPostMoney"]);
+    expect(seed("Post money, USD: 12M")).toEqual(["capPostMoney"]);
+    expect(seed("Post money ($M): 12")).toEqual(["capPostMoney"]);
+    expect(seed("Fully diluted (millions): 10.24")).toEqual(["capFullyDiluted"]);
+    expect(seed("Available (thousands): 410")).toEqual(["capPoolAvailable"]);
+    // A scale alone counts only in brackets and a short one only with a currency, a label on the line before never, and a number's own code wins.
+    expect(seed("Post money M: 12")).toEqual([]);
+    expect(seed("Length (m): 10.24")).toEqual([]);
+    expect(seed("Post money ($M):\n12")).toEqual([]);
+    expect(seed("Post money (EUR): $12M")).toEqual(["capPostMoney"]);
+  });
   it("checks numbers typed, in a series or charted by equality, with their unit and a currency for money", () => {
     const m = capPlaceMatches(
       [

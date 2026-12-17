@@ -473,16 +473,41 @@ type Found = {
   read: (currency: string | null, how: { weakCode: boolean; rupeeSaid: boolean }) => { readings: Reading[]; end: number };
 };
 
+/**
+ * A label's currency and scale, right before a colon and the number on the same line: "Post money
+ * (USD): 19,850,000", "Post money, USD: 19.85M", "Post money ($M): 19.85". A code or a sign may be
+ * written with or without brackets; a scale alone only in brackets ("Shares (millions): 10.24"), and
+ * a short one ("(M)") only with a currency, as "Length (m): 12" is in metres.
+ */
+const LABEL = new RegExp(`(?<![\\p{L}\\d$])(?<open>\\(${H}?)?(?:(?<code>${CODES})|(?<sign>(?:us|ca|au|nz|hk|[casr])\\$|${SIGN}))?${H}?(?<scale>k|m|mm|mn|bn|b|thousands?|millions?|billions?)?${H}?\\)?${H}?:${H}*$`, "iud");
+function labelOf(text: string, numAt: number): { pre?: Code; unit: string } | null {
+  const from = Math.max(0, numAt - 24);
+  const line = text.slice(from, numAt);
+  const m = LABEL.exec(line.slice(line.search(/[^\r\n\u2028\u2029]*$/)));
+  if (!m || !m.groups) return null;
+  const g = m.groups;
+  const ix = (m as RegExpExecArray & { indices: { groups: Record<string, [number, number] | undefined> } }).indices.groups;
+  const said = g.code ?? g.sign;
+  if (!said && !(g.scale && g.open)) return null;
+  const base = from + line.search(/[^\r\n\u2028\u2029]*$/);
+  const span = ix.code ?? ix.sign;
+  const pre = said && span && currencyOf(said) ? { text: said, at: base + span[0], end: base + span[1] } : undefined;
+  if (!pre && !(g.scale && g.open)) return null;
+  return { pre, unit: (g.scale ?? "").toLowerCase().replace(/^thousands$/, "thousand") };
+}
+
 /** Every number in digits, where it is, with how to read it. `wide(i)` says whether the character at i was written full width. */
 function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
   const out: Found[] = [];
   for (const m of text.matchAll(DIGITS)) {
     const g = m.groups ?? {};
     const ix = (m as RegExpMatchArray & { indices: { groups: Record<string, [number, number] | undefined> } }).indices.groups;
-    const pre = g.pre && ix.pre ? { text: g.pre, at: ix.pre[0], end: ix.pre[1] } : undefined;
+    const [numAt, numOnlyEnd] = (ix.han ?? ix.num)!;
+    // A label's code, sign or scale before a colon, for a number with no code or sign of its own.
+    const label = !g.pre && text.lastIndexOf(":", numAt) >= numAt - 8 && text.lastIndexOf(":", numAt) >= 0 ? labelOf(text, numAt) : null;
+    const pre = g.pre && ix.pre ? { text: g.pre, at: ix.pre[0], end: ix.pre[1] } : label?.pre;
     const post = g.post && ix.after ? { text: g.post, at: ix.after[0], end: ix.after[1] } : undefined;
     const share = g.share && ix.share ? { end: ix.share[1] } : undefined;
-    const [numAt, numOnlyEnd] = (ix.han ?? ix.num)!;
     // A percent sign or an ordinal right before it ("%12,4", "第12位"): never a figure.
     if (NOT_BEFORE.test(text.slice(Math.max(0, numAt - 3), numAt))) continue;
     if (g.han) {
@@ -503,9 +528,10 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
     const unitSpan = ix.unit ?? ix.cjk ?? ix.cent;
     // A multiple or an ordinal right after it or its scale ("12-fach", "10M-fold", "12\u00d7", "12\u00ba"): never a figure.
     if (notAFigureAfter(text, unitSpan ? unitSpan[1] : expEnd, !pre && !unitSpan)) continue;
-    const unitRaw = (g.unit ?? g.cjk ?? g.cent ?? "").toLowerCase().replace(/[\s.]/g, "");
+    // A label's scale counts for a number with no scale of its own, as if written after a space.
+    const unitRaw = (g.unit ?? g.cjk ?? g.cent ?? "").toLowerCase().replace(/[\s.]/g, "") || (label?.unit ?? "");
     // A short unit written full width ("１０ｍ") is a length or a size, as after a space.
-    const gap = !!g.gap || (!!ix.unit && wide(ix.unit[0]));
+    const gap = !!g.gap || (!!ix.unit && wide(ix.unit[0])) || !unitSpan;
     const num = g.num!;
     const tens = 10 ** Number(g.exp ?? 0);
     out.push({

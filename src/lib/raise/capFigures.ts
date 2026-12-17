@@ -312,12 +312,21 @@ const UNIT_WORDS = [
   "млн\\.?", "миллион(?:а|ов)?", "мільйон(?:а|ів)?",
   "milliard(?:s|e|en|er)?", "miliard(?:[oiy]|ów|e)?", "miliar", "bilh(?:ão|ões)", "miljard(?:er|ia|i)?", "milyar", "mrd\\.?", "mld\\.?", "t[ỷỉ]",
   "млрд\\.?", "миллиард(?:а|ов)?", "мільярд(?:а|ів)?",
-  "千万", "千萬", "百万", "百萬", "万", "萬", "億", "亿", "千", "천만", "백만", "만", "억", "천",
   "آلاف", "ألف", "الف", "ملايين", "مليون", "مليارات", "مليار", "بليون",
   "mdkr", "[mt]kr", "crs?\\.?", "lacs?", "mio\\.?", "mln\\.?", "mill\\.?", "mil\\.?", "mi", "bi", "mm", "mn\\.?", "bn\\.?", "k", "m", "b", "l",
 ].join("|");
-// A Chinese, Japanese or Korean scale may have more digits right after it ("1億2000万円").
-const UNIT = `(?:(?<gap>${H}?-?${H}?)(?<unit>${UNIT_WORDS})(?:(?<=[万萬億亿만억])|(?!${LETTER}|\\d))|${H}?(?<cent>¢))?`;
+/** Chinese, Japanese and Korean scales, longest first. */
+const CJK_WORDS = ["千万", "千萬", "百万", "百萬", "천만", "백만", "万", "萬", "億", "亿", "千", "만", "억", "천"].join("|");
+/**
+ * What a Chinese, Japanese or Korean scale may have right after it in Han or Hangul: another scale,
+ * a currency ("円", "元", "원", "달러", "美元", "米ドル") or a count word ("人", "名", "株", "件", "명",
+ * "주", "개", "건"). Before any other ("千葉", "千克", "千米", "千瓦", "천연", "万博") it is a word, not a scale.
+ */
+const CJK_NEXT = "(?:[千百十万萬億亿兆천백십만억조]|円|元|원|달러|美元|美金|米ドル|人民币|日元|欧元|歐元|유로|[人名株件명주개건])";
+const CJK_ENDS = `(?:(?![\\p{sc=Han}\\p{sc=Hangul}])|(?=${CJK_NEXT}))`;
+// A scale word after a space or a hyphen, or none; a Chinese, Japanese or Korean scale right after the
+// digits only, which may have more digits right after it when it is a big one ("1億2000万円").
+const UNIT = `(?:(?<gap>${H}?-?${H}?)(?<unit>${UNIT_WORDS})(?!${LETTER}|\\d)|(?<cjk>${CJK_WORDS})(?:(?<=[万萬億亿만억])|(?!\\d))${CJK_ENDS}|${H}?(?<cent>¢))?`;
 // After the number, or after a hyphen ("12-million-dollar"): a code or a word ("US dollars", "U.S. dollars",
 // "US-Dollar", "US$", "U.S.$", "RMB"), in brackets or not, or a sign right after a scale ("12 M$", "1,5 M€").
 // Read ahead, never taken: a code between two figures ("19.85M USD 18.2M EUR", "$19.85M (EUR 18.2M)") is
@@ -333,7 +342,7 @@ const HAN_SCALE = "[千百十천백십万萬億亿만억兆조]";
 // A number in Chinese, Japanese or Korean parts, read as one ("1億2,400万", "1億2千4百万", "1억 2천만",
 // "1万2000"): digits and a scale, then more parts, a group's scale after its small parts, and digits
 // with no scale to end it.
-const HAN = `(?<han>(?<![\\d,+])${HN}${HAN_SCALE}(?:(?:${H}?${HN}${HAN_SCALE}|[万萬億亿만억兆조])+(?:${HN}(?![\\d,.]))?|${HN}(?![\\d,.])))`;
+const HAN = `(?<han>(?<![\\d,+])${HN}${HAN_SCALE}(?:(?:${H}?${HN}${HAN_SCALE}|[万萬億亿만억兆조])+(?:${HN}(?![\\d,.]))?|${HN}(?![\\d,.])))(?:(?<!${HAN_SCALE})|${CJK_ENDS})`;
 const DIGITS = new RegExp(`${PRE}\\+?(?:${HAN}|${NUM}${EXP}${UNIT})(?=${POST}${SHARE})`, "giud");
 
 /** A number in Chinese, Japanese or Korean parts, to its value and the step of its last digit: "1億2千4百万" is 124,000,000 to the million. */
@@ -458,10 +467,10 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
     const n = numberOf(g.num!);
     if (!n) continue;
     const expEnd = ix.exp ? ix.exp[1] : numOnlyEnd;
-    const unitSpan = ix.unit ?? ix.cent;
+    const unitSpan = ix.unit ?? ix.cjk ?? ix.cent;
     // A multiple or an ordinal right after it ("12-fach", "12\u00d7", "12\u00ba"): never a figure.
     if (!unitSpan && NOT_AFTER.test(text.slice(expEnd, expEnd + 32))) continue;
-    const unitRaw = (g.unit ?? g.cent ?? "").toLowerCase().replace(/[\s.]/g, "");
+    const unitRaw = (g.unit ?? g.cjk ?? g.cent ?? "").toLowerCase().replace(/[\s.]/g, "");
     // A short unit written full width ("１０ｍ") is a length or a size, as after a space.
     const gap = !!g.gap || (!!ix.unit && wide(ix.unit[0]));
     const num = g.num!;

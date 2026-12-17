@@ -19,6 +19,9 @@ import type { PageDraft } from "@/lib/sites/blocks/schema";
 import type { SitePageView as View } from "@/lib/sites/pages/admin";
 import type { PageCheck } from "@/lib/types/sitePage";
 import { SITE_EDITOR_WORDS, SITE_PAGE_WORDS, sitePageLine } from "@/lib/sites/words";
+import { EDITOR_WORDS } from "@/lib/sites/vizzy/words";
+import { editorHears } from "../chat/cardData";
+import { useShell } from "../nav/ShellProvider";
 import { Badge, Banner, Button, Section } from "../connect/ui";
 import { sitePageError } from "./SitePageCard";
 
@@ -92,6 +95,39 @@ export function SitePageView({
   });
   const draft = history.present;
   const conflict = autosave.state.status === "conflict";
+
+  // Vizzy answered about this idea's page in the chat (VIZZY_SITES_ENABLED). The editor reads the
+  // page again and does nothing when the draft is the one it has (the same look, the same words).
+  // It shows Vizzy's draft only when nothing waits to save and no publish or restore is open or on
+  // its way; otherwise a line says so, the person's words stay, and Publish still refuses a draft
+  // they haven't seen.
+  const subscribe = useShell()?.onCanvasSaved ?? null;
+  const saveStateRef = useRef(autosave.state);
+  saveStateRef.current = autosave.state;
+  const holdRef = useRef(false);
+  holdRef.current = dialog !== null || busy;
+  const adoptRef = useRef<() => Promise<void>>(async () => undefined);
+  adoptRef.current = async () => {
+    const base = saveStateRef.current.updatedAt;
+    const res = await fetch(api, { cache: "no-store" }).catch(() => null);
+    const out = (await res?.json().catch(() => null)) as { page?: View | null } | null;
+    if (!res?.ok || !out?.page) return;
+    if (out.page.updatedAt === saveStateRef.current.updatedAt) return;
+    if (holdRef.current || !isAllSaved(saveStateRef.current) || saveStateRef.current.updatedAt !== base) {
+      setNotice(EDITOR_WORDS.waiting);
+      return;
+    }
+    setView(out.page);
+    setHistory(startHistory(out.page.draft));
+    autosave.reset(out.page.updatedAt, out.page.draft);
+    setNotice(EDITOR_WORDS.adopted);
+  };
+  useEffect(() => {
+    if (!subscribe) return;
+    return subscribe((card) => {
+      if (editorHears(card, initial.campaignId)) void adoptRef.current();
+    });
+  }, [subscribe, initial.campaignId]);
   // Editing pauses while a publish or restore is on its way, so nothing typed meanwhile is lost
   // when the draft comes back from the server.
   const canChange = editing && !conflict && !busy;
@@ -340,6 +376,7 @@ export function SitePageView({
                 <span>
                   {sitePageLine(SITE_PAGE_WORDS.versionLine, { n: v.number })} · {versionDay(v.publishedAt)}
                   {v.restoredFrom ? ` · ${sitePageLine(SITE_PAGE_WORDS.restoredFrom, { n: v.restoredFrom })}` : ""}
+                  {v.draftedByVizzy ? ` · ${SITE_PAGE_WORDS.draftedByVizzy}` : ""}
                 </span>
                 {v.number === view.liveVersion ? (
                   <Badge tone="green">{SITE_PAGE_WORDS.liveBadge}</Badge>

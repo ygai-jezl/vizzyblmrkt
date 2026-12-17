@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// `keepPrimary` (the Email style's logo clean-up) flags today's primary on the server first,
-// only with the header options on.
+// `keepPrimary` (the Email style's logo clean-up) flags today's primary on the server first.
 const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
 vi.mock("@/lib/auth/session", () => session);
 const logos = vi.hoisted(() => ({
@@ -29,8 +28,6 @@ function req(fields: Record<string, string> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("BRAND_KIT_LOGOS_ENABLED", "true");
-  vi.stubEnv("EMAIL_HEADER_OPTIONS_ENABLED", "true");
   session.getAdminContext.mockResolvedValue(admin);
   logos.countLogosUpTo.mockResolvedValue(3);
   logos.pinPrimaryLogo.mockResolvedValue("logo_primary");
@@ -56,14 +53,6 @@ describe("POST /api/admin/brand-kit/logos/upload", () => {
       logo: expect.objectContaining({ id: "logo_new", isPrimary: false, title: "Logo (white).png" }),
       primaryId: "logo_primary",
     });
-  });
-
-  it("with the header options off, ignores keepPrimary and answers as before", async () => {
-    vi.stubEnv("EMAIL_HEADER_OPTIONS_ENABLED", "false");
-    const res = await POST(req({ keepPrimary: "1" }));
-    expect(res.status).toBe(200);
-    expect(logos.pinPrimaryLogo).not.toHaveBeenCalled();
-    expect(await res.json()).toEqual({ logo: expect.objectContaining({ id: "logo_new", isPrimary: false }) });
   });
 
   it("uploads nothing when the primary can't be kept in place", async () => {

@@ -117,8 +117,7 @@ export async function importJourneyDocument(
   const doc = JourneyDocumentSchema.safeParse(parsed.data.document);
   if (!doc.success) return { ok: false, status: 400, error: "invalid_document", detail: zodReason(doc.error) };
 
-  // A readable style comes along whatever EMAIL_JOURNEY_STYLE_ENABLED says (sends ignore it while
-  // it's off), so a copy made during a kill switch keeps it.
+  // A readable style comes along with the copy.
   const created = await createLifecycleJourney(
     ctx,
     { name: parsed.data.name ?? doc.data.name, connectionId: parsed.data.connectionId, template: "blank" },

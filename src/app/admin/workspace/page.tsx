@@ -2,7 +2,6 @@ import Link from "next/link";
 import { requireAdminContext } from "@/lib/auth/session";
 import { forTenant } from "@/lib/tenant";
 import { NewWorkspaceForm } from "@/components/admin/workspace/NewWorkspaceForm";
-import { isBrandKitUiEnabled } from "@/lib/content/brandKit";
 import { isNavV2Enabled, isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { isRaiseKitEnabled } from "@/lib/raise/docs/flags";
 import { countRaiseDocs } from "@/lib/raise/docs/store";
@@ -28,7 +27,7 @@ export default async function WorkspaceListPage() {
             ? "Your content programmes, such as a newsletter or a LinkedIn series. Each has its own scrapbook, drafts, calendar and knowledge."
             : "Content production spaces. Each workspace has its own grounded knowledge base (Curate → Templatize → Create → Distribute)."}
         </p>
-        {isNavV2Phase3Enabled() && isBrandKitUiEnabled() ? (
+        {isNavV2Phase3Enabled() ? (
           <Link href="/admin/brand-kit/images" className="mt-2 inline-block text-sm font-medium text-blue-700 hover:underline dark:text-blue-300">
             Library: every AI-generated image →
           </Link>

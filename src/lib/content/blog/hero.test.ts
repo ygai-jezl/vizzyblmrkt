@@ -40,7 +40,6 @@ const tenant = (imageStyle?: Tenant["imageStyle"]) => ({ id: "ten_A", tenantName
 const input = (t: Tenant | null, over: Record<string, unknown> = {}) => ({ ctx, tenant: t, ...ids, budgetMs: 140_000, retry: true, ...over });
 
 beforeEach(() => {
-  vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -218,8 +217,6 @@ describe("helpers", () => {
 
 describe("v2: the four drawn styles and formats on the hero", () => {
   beforeEach(() => {
-    vi.stubEnv("BRAND_IMAGE_STYLE_MORE_ENABLED", "true");
-    vi.stubEnv("IMAGE_FORMATS_ENABLED", "true");
   });
   const calls = (deps: HeroDeps) => (deps.render as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0]);
   const CHART = { kind: "line" as const, unit: "%", points: [{ label: "a", value: 1 }, { label: "b", value: 2 }] };

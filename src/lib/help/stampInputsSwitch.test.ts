@@ -24,8 +24,6 @@ async function load({ inputs, trace, countsOnly = false }: { inputs: boolean; tr
   vi.resetModules();
   vi.stubEnv("NEXT_PUBLIC_HELP_PAGES_ENABLED", "true");
   const versions = countsOnly ? "false" : "true";
-  vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", versions);
-  vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", versions);
   vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", versions);
   vi.stubEnv("LOOPS_ENABLED", countsOnly ? "true" : "false");
   vi.stubEnv("VIZZY_TRACE_ENABLED", trace ? "true" : "false");

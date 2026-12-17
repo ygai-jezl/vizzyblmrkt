@@ -31,6 +31,12 @@ export interface PageDeps {
   check?: (draft: PageDraft, campaign: Campaign, tenant: Tenant | null) => Promise<PageCheck[]>;
 }
 
+/** A draft Vizzy wrote (VIZZY_SITES_ENABLED), saved in place of Make a page's or the page's own. */
+export interface VizzyDraft {
+  draft: PageDraft;
+  by: "vizzy";
+}
+
 /** The most versions a page lists. */
 export const VERSIONS_LISTED = 50;
 
@@ -77,6 +83,8 @@ export interface VersionLine {
   publishedAt: string;
   publishedBy: string | null;
   restoredFrom: number | null;
+  /** Whether it began as Vizzy's draft. */
+  draftedByVizzy: boolean;
 }
 
 /** The page's versions, newest first, at most VERSIONS_LISTED. Sorted here, so no index is needed. */
@@ -85,16 +93,19 @@ export async function listSitePageVersions(ctx: TenantContext, campaignId: strin
   return rows
     .sort((a, b) => b.number - a.number)
     .slice(0, VERSIONS_LISTED)
-    .map((v) => ({ number: v.number, publishedAt: v.publishedAt, publishedBy: v.publishedBy ?? null, restoredFrom: v.restoredFrom ?? null }));
+    .map((v) => ({ number: v.number, publishedAt: v.publishedAt, publishedBy: v.publishedBy ?? null, restoredFrom: v.restoredFrom ?? null, draftedByVizzy: v.draftedBy === "vizzy" }));
 }
 
-/** Make a page for the idea from its own words (learning line page_first_draft). One per idea. */
-export async function makeSitePage(ctx: TenantContext, campaignId: string, deps: PageDeps = {}): Promise<ServiceResult<SitePage>> {
+/**
+ * Make a page for the idea from its own words (learning line page_first_draft), or from a draft
+ * Vizzy wrote (`vizzy`, VIZZY_SITES_ENABLED). One per idea.
+ */
+export async function makeSitePage(ctx: TenantContext, campaignId: string, deps: PageDeps & { vizzy?: VizzyDraft } = {}): Promise<ServiceResult<SitePage>> {
   const loaded = await loadCampaign(ctx, campaignId, deps.db);
   if (!loaded.ok) return loaded;
   const campaign = loaded.value;
   const tenant = await tenantOf(ctx, deps);
-  const draft = firstDraft(campaign, tenant, resolveCampaignLocale(campaign, tenant));
+  const draft = deps.vizzy ? PageDraftSchema.parse(deps.vizzy.draft) : firstDraft(campaign, tenant, resolveCampaignLocale(campaign, tenant));
   const draftChecks = await checksFor(draft, campaign, tenant, deps);
   const now = new Date(deps.nowMs ?? Date.now()).toISOString();
   try {
@@ -109,6 +120,7 @@ export async function makeSitePage(ctx: TenantContext, campaignId: string, deps:
       createdBy: userOf(ctx),
       updatedAt: now,
       updatedBy: userOf(ctx),
+      ...(deps.vizzy ? { draftBy: "vizzy" as const } : {}),
     });
     return ok(page);
   } catch (err) {
@@ -147,13 +159,14 @@ export interface SavedDraft {
  * look. Every field is cleaned and held to its limit by the schema, so nothing a brand types is
  * kept as markup. `expectUpdatedAt` is the draft the person last saw: checked inside the write, so
  * a draft changed since, by another tab, another person or a publish, answers 409 draft_changed and
- * nothing is written. The blocks keep their ids. The checks run on every save.
+ * nothing is written. The blocks keep their ids. The checks run on every save. `by` "vizzy" marks a
+ * draft Vizzy wrote or changed; a person's save leaves the mark as it was.
  */
 export async function saveSitePageDraft(
   ctx: TenantContext,
   campaignId: string,
   input: unknown,
-  deps: PageDeps & { expectUpdatedAt: string },
+  deps: PageDeps & { expectUpdatedAt: string; by?: "vizzy" },
 ): Promise<ServiceResult<SavedDraft>> {
   const parsed = PageDraftSchema.safeParse(input);
   if (!parsed.success) {
@@ -183,7 +196,7 @@ export async function saveSitePageDraft(
       changed = true;
       return null;
     }
-    return { draft, draftChecks, draftChanged, updatedAt, updatedBy: userOf(ctx) };
+    return { draft, draftChecks, draftChanged, updatedAt, updatedBy: userOf(ctx), ...(deps.by === "vizzy" ? { draftBy: "vizzy" as const } : {}) };
   });
   if (changed) return fail(409, "draft_changed");
   if (!saved) return fail(404, "no_page");
@@ -218,7 +231,7 @@ export async function publishSitePage(ctx: TenantContext, campaignId: string, de
   const campaign = loaded.value;
   const page = await getSitePage(ctx, campaignId, deps);
   if (!page) return fail(404, "no_page");
-  return goLive(ctx, campaign, page, page.draft, null, deps);
+  return goLive(ctx, campaign, page, page.draft, null, deps, page.draftBy ?? null);
 }
 
 /**
@@ -234,7 +247,7 @@ export async function restoreSitePage(ctx: TenantContext, campaignId: string, nu
   const version = await getSitePageVersion(ctx, campaignId, number, deps);
   if (!version) return fail(404, "version_not_found");
   if (version.number === page.liveVersion) return fail(409, "already_live");
-  return goLive(ctx, loaded.value, page, version.draft, version.number, deps);
+  return goLive(ctx, loaded.value, page, version.draft, version.number, deps, version.draftedBy ?? null);
 }
 
 async function goLive(
@@ -244,6 +257,7 @@ async function goLive(
   draft: PageDraft,
   restoredFrom: number | null,
   deps: PageDeps & GoLiveExpect,
+  draftedBy: "vizzy" | null,
 ): Promise<ServiceResult<Published>> {
   const live = page.liveVersion ?? 0;
   if (deps.expectVersion !== undefined && deps.expectVersion !== live) return fail(409, "publish_conflict");
@@ -267,6 +281,7 @@ async function goLive(
       publishedAt: now,
       publishedBy: userOf(ctx),
       restoredFrom,
+      ...(draftedBy ? { draftedBy } : {}),
     });
   } catch (err) {
     // Two publishes raced for the same version number.
@@ -279,6 +294,8 @@ async function goLive(
     const keepNewer = restoredFrom === null && current.updatedAt !== page.updatedAt;
     return {
       ...(keepNewer ? { draftChanged: true } : { draft, draftChecks: checks, draftChanged: false }),
+      // A restore makes the version's words the draft, so its mark comes too.
+      ...(restoredFrom !== null ? { draftBy: draftedBy } : {}),
       liveVersion: number,
       liveSince: current.liveSince ?? now,
       updatedAt: now,

@@ -324,9 +324,9 @@ describe("waitlist journeys on the lifecycle engine", () => {
   });
 });
 
-// Pinned byte-for-byte: themes and journey styles are coming behind flags, and with them off a
-// launch's welcome on this engine, for a tenant with an Email style, must stay exactly this. The
-// signed unsubscribe token carries the signing time, so it's masked.
+// Pinned byte-for-byte: a launch's welcome on this engine, for a tenant with an Email style and a
+// journey with no style of its own, must stay exactly this. The signed unsubscribe token carries
+// the signing time, so it's masked.
 describe("waitlist journeys on the lifecycle engine: today's styled send", () => {
   const STYLE = {
     logo: { id: "logo_1", filename: "0f8fad5b-d9cb-469f-a165-70867728950e.png", width: 120, height: 40 },
@@ -337,8 +337,6 @@ describe("waitlist journeys on the lifecycle engine: today's styled send", () =>
   const masked = (s: string | undefined) => (s ?? "").replace(/([?&]u=)[^"&\s)]+/g, "$1<token>");
 
   it("pins the welcome's html and text", async () => {
-    vi.stubEnv("EMAIL_STYLE_ENABLED", "true");
-    vi.stubEnv("BRAND_KIT_LOGOS_ENABLED", "true");
     const w = await world();
     await setTenantEmailStyle(TENANT_ID, STYLE, w.db);
     expect(await w.run()).toBe("sent");
@@ -359,8 +357,8 @@ describe("waitlist journeys on the lifecycle engine: today's styled send", () =>
   });
 });
 
-// A launch's welcome journey on this engine in its own look (EMAIL_JOURNEY_STYLE_ENABLED): live from
-// Publish, for everyone already part-way through too. The original engine has no journey style.
+// A launch's welcome journey on this engine in its own look: live from Publish, for everyone
+// already part-way through too. The original engine has no journey style.
 describe("waitlist journeys on the lifecycle engine: a journey's own style", () => {
   const FILE = "0f8fad5b-d9cb-469f-a165-70867728950e.png";
   const STYLE = {
@@ -371,11 +369,6 @@ describe("waitlist journeys on the lifecycle engine: a journey's own style", () 
   };
   const CUSTOM = { headerColor: "#14532d", accentColor: "#c2410c" };
   const masked = (s: string | undefined) => (s ?? "").replace(/([?&]u=)[^"&\s)]+/g, "$1<token>");
-  beforeEach(() => {
-    vi.stubEnv("EMAIL_STYLE_ENABLED", "true");
-    vi.stubEnv("BRAND_KIT_LOGOS_ENABLED", "true");
-    vi.stubEnv("EMAIL_JOURNEY_STYLE_ENABLED", "true");
-  });
 
   /** A styled tenant's launch, with Custom in its welcome journey's draft (published unless told not to). */
   async function styled(custom?: { publish?: boolean }) {
@@ -411,18 +404,6 @@ describe("waitlist journeys on the lifecycle engine: a journey's own style", () 
     expect(after!.html).toContain(`src="https://mk.test/api/brand-logo/${TENANT_ID}/${FILE}"`);
     expect(after!.html).not.toContain("#0b1f3a");
     expect(after!.text).not.toContain(CUSTOM.headerColor);
-  });
-
-  // With either flag off, a stored journey style changes nothing: the welcome is the pinned one.
-  it.each(["EMAIL_JOURNEY_STYLE_ENABLED", "EMAIL_STYLE_ENABLED"])("with %s off and a journey style stored, the welcome is today's, byte for byte", async (flag) => {
-    const w = await styled({});
-    expect((await forTenant(system, w.db).lifecycleJourneys.getById(w.journey.id))?.emailStyle).toEqual(CUSTOM);
-    vi.stubEnv(flag, "false");
-    expect(await w.run()).toBe("sent");
-    vi.stubEnv("EMAIL_JOURNEY_STYLE_ENABLED", "false");
-    const pinned = await brandWelcome();
-    expect(masked(w.sent[0]!.html)).toBe(masked(pinned.html));
-    expect(masked(w.sent[0]!.text)).toBe(masked(pinned.text));
   });
 });
 

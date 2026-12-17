@@ -1,7 +1,6 @@
 import { listBrandAssets } from "@/lib/admin/brandAssets";
 import { readBrandAsset } from "@/lib/tenant/brandAssetStore";
 import { EBOOK_IMAGE_INLINE_MAX_BYTES } from "@/lib/content/create/ebook";
-import { isBrandAssetRefsEnabled } from "@/lib/content/brandKit";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { BrandAssetCategory } from "@/lib/types/brandAsset";
 
@@ -10,7 +9,7 @@ import type { BrandAssetCategory } from "@/lib/types/brandAsset";
  * uploaded brand ASSETS as visual reference images to hand to the image model, so generated brand
  * imagery echoes the brand's own iconography/graphic style (not just a text directive). Mirrors
  * retrieveExemplarImages (the brand-style exemplar loop). Fail-soft: any problem returns [] and
- * generation proceeds without them. Gated by BRAND_ASSET_REFS_ENABLED.
+ * generation proceeds without them.
  */
 export interface RetrievedRefImage {
   base64: string;
@@ -25,7 +24,6 @@ export async function retrieveBrandAssetRefs(req: {
   categories?: BrandAssetCategory[];
   limit?: number;
 }): Promise<RetrievedRefImage[]> {
-  if (!isBrandAssetRefsEnabled()) return [];
   const categories = req.categories ?? ["icon", "graphic"];
   const limit = Math.min(req.limit ?? MAX_ASSET_REFS, MAX_ASSET_REFS);
   try {

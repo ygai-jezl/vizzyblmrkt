@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Brand › Screenshots uploads: only with the image style on, PNG/JPEG only (sniffed), stored
-// without metadata and with their pixel size. Icons and graphics are as before.
+// Brand › Screenshots uploads: PNG/JPEG only (sniffed), stored without metadata and with their
+// pixel size. Icons and graphics are as before.
 const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
 vi.mock("@/lib/auth/session", () => session);
 const store = vi.hoisted(() => ({
@@ -32,35 +32,23 @@ function req(category: string, bytes: Buffer, type: string): Request {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("BRAND_ASSETS_ENABLED", "true");
   session.getAdminContext.mockResolvedValue({ tenantId: "ten_A", region: "us", userId: "u", role: "admin" });
 });
-afterEach(() => vi.unstubAllEnvs());
 
 describe("POST brand asset upload: screenshots", () => {
-  it("refuses screenshots while the image style is off", async () => {
-    const res = await POST(req("screenshot", PNG, "image/png"));
-    expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({ error: "invalid_category" });
-    expect(store.storeBrandAsset).not.toHaveBeenCalled();
-  });
-
   it("takes a PNG, recording its pixel size", async () => {
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
     const res = await POST(req("screenshot", PNG, "image/png"));
     expect(res.status).toBe(200);
     expect(assets.recordBrandAsset.mock.calls[0]![1]).toMatchObject({ category: "screenshot", width: 1, height: 1 });
   });
 
   it("refuses WebP, and a file that only claims to be a PNG", async () => {
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
     expect((await POST(req("screenshot", PNG, "image/webp"))).status).toBe(400);
     expect((await POST(req("screenshot", Buffer.from("not an image at all"), "image/png"))).status).toBe(400);
     expect(store.storeBrandAsset).not.toHaveBeenCalled();
   });
 
   it("graphics are as before (no pixel size)", async () => {
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
     await POST(req("graphic", PNG, "image/png"));
     expect(assets.recordBrandAsset.mock.calls[0]![1]).not.toHaveProperty("width");
   });

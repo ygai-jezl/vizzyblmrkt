@@ -3,7 +3,6 @@ import { getAdminContext } from "@/lib/auth/session";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { listBrandAssets } from "@/lib/admin/brandAssets";
 import { BrandAssetCategorySchema, type BrandAsset } from "@/lib/types/brandAsset";
-import { isBrandAssetsEnabled } from "@/lib/content/brandKit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,9 +13,6 @@ export async function GET(req: Request) {
   if (blocked) return blocked;
   const ctx = await getAdminContext();
   if (!ctx) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  if (!isBrandAssetsEnabled()) {
-    return NextResponse.json({ error: "brand_assets_disabled" }, { status: 503 });
-  }
   const category = BrandAssetCategorySchema.safeParse(
     new URL(req.url).searchParams.get("category"),
   );

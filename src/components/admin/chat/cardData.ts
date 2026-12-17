@@ -1,3 +1,5 @@
+import { ASK_WORDS, CARD_WORDS } from "@/lib/sites/vizzy/words";
+
 /**
  * The chat's canvas card, read from an agent tool result. Pure + client-safe: the
  * result comes off the agent stream, so every field is checked before it's shown.
@@ -22,14 +24,63 @@ export interface CanvasCardData {
   url: string;
   stats: CardStat[];
   warnings: number;
-  /** The line under the stats; the card says "Draft — nothing sends until you publish." without it. */
+  /** The line under the stats; the card says "Draft: nothing sends until you publish." without it. */
   note?: string;
   /** The link's label; "Open canvas" without it. */
   cta?: string;
+  /** A page plan or drafted page: each block's name, what it says or will say, and whether it shows. */
+  outline?: CardOutlineRow[];
+  /** A page plan: the looks to pick from, whose buttons send chat words. */
+  choice?: CardChoice;
+}
+
+export interface CardOutlineRow {
+  name: string;
+  says: string;
+  shown: boolean;
+}
+
+/** A look drawn small in the brand's colours: only hex colours, plain numbers and plain font stacks pass. */
+export interface CardLookPreview {
+  ground: string;
+  surface: string;
+  ink: string;
+  muted: string;
+  link: string;
+  button: { fill: string; ink: string };
+  band: { ground: string; ink: string; muted: string };
+  border: string;
+  hairline: string;
+  radius: number;
+  buttonRadius: number;
+  headingFont: string;
+  bodyFont: string;
+  headingWeight: number;
+  headlineUpper: boolean;
+}
+
+export interface CardLook {
+  key: string;
+  label: string;
+  reason: string;
+  preview?: CardLookPreview;
+}
+
+export interface CardChoice {
+  idea: string;
+  looks: CardLook[];
+  replaces: boolean;
+  note?: string;
 }
 
 const NOTE_MAX = 160;
 const CTA_MAX = 40;
+const OUTLINE_ROWS = 6;
+const LOOKS_MAX = 3;
+const LOOK_KEY = /^[a-z]{1,20}$/;
+const HEX = /^#[0-9a-fA-F]{3,8}$/;
+// A font stack as YouGrow writes one: names, quotes, commas and spaces, never brackets or a semicolon.
+const FONT = /^[A-Za-z0-9 _,'"-]{1,200}$/;
 
 /** A trimmed, clipped string, or undefined for anything else (or a blank one). */
 function clip(value: unknown, max: number): string | undefined {
@@ -51,6 +102,74 @@ export function statLine(subtitle: string | undefined, stats: readonly CardStat[
   return [subtitle, ...stats.map(read)].filter(Boolean).join(" · ");
 }
 
+/** The outline's rows off the stream: up to six, each with a name; anything else is dropped. */
+function asOutline(value: unknown): CardOutlineRow[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const rows = value.slice(0, OUTLINE_ROWS).flatMap((row): CardOutlineRow[] => {
+    if (!row || typeof row !== "object") return [];
+    const r = row as Record<string, unknown>;
+    const name = clip(r.name, 40);
+    if (!name) return [];
+    return [{ name, says: clip(r.says, 160) ?? "", shown: r.shown !== false }];
+  });
+  return rows.length ? rows : undefined;
+}
+
+const num = (v: unknown, max: number) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= max ? v : null);
+const hex = (v: unknown) => (typeof v === "string" && HEX.test(v) ? v : null);
+
+/** A look's preview off the stream, or undefined unless every value is a plain colour, number or font stack. */
+export function asLookPreview(value: unknown): CardLookPreview | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const p = value as Record<string, unknown>;
+  const button = (p.button ?? {}) as Record<string, unknown>;
+  const band = (p.band ?? {}) as Record<string, unknown>;
+  const colours = [p.ground, p.surface, p.ink, p.muted, p.link, button.fill, button.ink, band.ground, band.ink, band.muted, p.border, p.hairline].map(hex);
+  if (colours.some((c) => c === null)) return undefined;
+  const [ground, surface, ink, muted, link, fill, buttonInk, bandGround, bandInk, bandMuted, border, hairline] = colours as string[];
+  const radius = num(p.radius, 64);
+  const buttonRadius = num(p.buttonRadius, 999);
+  const headingWeight = num(p.headingWeight, 1000);
+  const fonts = [p.headingFont, p.bodyFont];
+  if (radius === null || buttonRadius === null || headingWeight === null || !fonts.every((f) => typeof f === "string" && FONT.test(f))) return undefined;
+  return {
+    ground: ground!,
+    surface: surface!,
+    ink: ink!,
+    muted: muted!,
+    link: link!,
+    button: { fill: fill!, ink: buttonInk! },
+    band: { ground: bandGround!, ink: bandInk!, muted: bandMuted! },
+    border: border!,
+    hairline: hairline!,
+    radius,
+    buttonRadius,
+    headingFont: fonts[0] as string,
+    bodyFont: fonts[1] as string,
+    headingWeight,
+    headlineUpper: p.headlineUpper === true,
+  };
+}
+
+/** A page plan's choice off the stream: the idea, up to three looks by known-shape keys, and the note. */
+function asChoice(value: unknown): CardChoice | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const c = value as Record<string, unknown>;
+  const idea = clip(c.idea, 120);
+  if (!idea || !Array.isArray(c.looks)) return undefined;
+  const looks = c.looks.slice(0, LOOKS_MAX).flatMap((look): CardLook[] => {
+    if (!look || typeof look !== "object") return [];
+    const l = look as Record<string, unknown>;
+    const label = clip(l.label, 40);
+    if (typeof l.key !== "string" || !LOOK_KEY.test(l.key) || !label) return [];
+    const preview = asLookPreview(l.preview);
+    return [{ key: l.key, label, reason: clip(l.reason, 60) ?? "", ...(preview ? { preview } : {}) }];
+  });
+  if (!looks.length) return undefined;
+  const note = clip(c.note, 300);
+  return { idea, looks, replaces: c.replaces === true, ...(note ? { note } : {}) };
+}
+
 export function asCard(result: Record<string, unknown> | undefined): CanvasCardData | null {
   const card = result?.card as Partial<CanvasCardData> | undefined;
   if (!card || typeof card !== "object" || typeof card.url !== "string" || typeof card.id !== "string") return null;
@@ -58,6 +177,8 @@ export function asCard(result: Record<string, unknown> | undefined): CanvasCardD
   if (!card.url.startsWith("/admin/")) return null;
   const note = clip(card.note, NOTE_MAX);
   const cta = clip(card.cta, CTA_MAX);
+  const outline = asOutline((card as Record<string, unknown>).outline);
+  const choice = asChoice((card as Record<string, unknown>).choice);
   return {
     kind: String(card.kind ?? "canvas"),
     id: card.id,
@@ -68,16 +189,42 @@ export function asCard(result: Record<string, unknown> | undefined): CanvasCardD
     warnings: typeof card.warnings === "number" ? card.warnings : 0,
     ...(note ? { note } : {}),
     ...(cta ? { cta } : {}),
+    ...(outline ? { outline } : {}),
+    ...(choice ? { choice } : {}),
   };
 }
 
 /**
+ * The words a page plan's Write button sends for the look picked: Write the draft, or Replace the
+ * draft when the idea's page has one that isn't published. Null for a look the plan didn't deal.
+ */
+export function choiceAsk(choice: CardChoice, key: string): string | null {
+  const look = choice.looks.find((l) => l.key === key);
+  if (!look) return null;
+  return choice.replaces ? ASK_WORDS.replace(choice.idea, look.label) : ASK_WORDS.write(choice.idea, look.label);
+}
+
+/** The Write button's label on a page plan. */
+export function choiceButton(choice: Pick<CardChoice, "replaces">): string {
+  return choice.replaces ? CARD_WORDS.replace : CARD_WORDS.write;
+}
+
+/**
  * Whether the page in view hears about a card Vizzy saved: every card while a page names what is in
- * view (a journey, a person, a deck), and a data room suggestion (`raise_room`) whatever the page, so
- * the Room tab shows it without a reload (its card link only changes the hash).
+ * view (a journey, a person, a deck), a data room suggestion (`raise_room`) whatever the page, so
+ * the Room tab shows it without a reload (its card link only changes the hash), and an idea's page
+ * (`site_page`), so an open editor shows Vizzy's draft.
  */
 export function pageHearsCard(card: Pick<CanvasCardData, "kind">, inContext: boolean): boolean {
-  return inContext || card.kind === "raise_room";
+  return inContext || card.kind === "raise_room" || card.kind === "site_page";
+}
+
+/**
+ * Whether an open page editor reads its page again when Vizzy answers: for this idea's page and
+ * not a plan, which saves nothing. The editor then decides from the page itself (SitePageView).
+ */
+export function editorHears(card: Pick<CanvasCardData, "kind" | "id" | "choice">, campaignId: string): boolean {
+  return card.kind === "site_page" && card.id === campaignId && !card.choice;
 }
 
 /** Who hears about the cards one chat saves; `add` returns the unsubscribe. */

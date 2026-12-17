@@ -76,8 +76,6 @@ const input = (over: Record<string, unknown> = {}) => ({
 const recordedMade = (deps: HeroDeps) => vi.mocked(deps.record).mock.calls.at(-1)![1].made;
 
 beforeEach(() => {
-  vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "true");
-  vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
   vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -151,7 +149,6 @@ describe("makeBlogHero with image style versions on", () => {
   it("a format draws a card and never learns: arm none, and never held back", async () => {
     const { db, deps } = setup();
     await seedBrand(hearth, tenant, { db, now: new Date(T0) });
-    vi.stubEnv("IMAGE_FORMATS_ENABLED", "true");
     ids.next = heldBack;
     await makeBlogHero(input({ format: "report_cover" }), deps);
     expect(vi.mocked(deps.scene).mock.calls[0]![0].brandContext).toContain(`look: ${LOOK}`);

@@ -12,7 +12,7 @@ import { z } from "zod";
  * NOT to be confused with `src/lib/tenant/brandAsset.ts` (the brand-guideline PDF store).
  */
 /**
- * `screenshot` (BRAND_IMAGE_STYLE_ENABLED): screens of the brand's product that template styles
+ * `screenshot`: screens of the brand's product that template styles
  * build from (Product noir). PNG/JPEG only (the template renderer can't read WebP), stored
  * without metadata and with their pixel size, and never sent to the image model as a reference.
  */

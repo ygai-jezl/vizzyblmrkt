@@ -6,7 +6,6 @@ import { getImageAsset } from "@/lib/admin/brandKit";
 import { customizeImageAsset } from "@/lib/agents/creative";
 import { IMAGE_MODEL_SLUGS } from "@/lib/content/create/imageModels";
 import { resolveImageModel } from "@/lib/agents/modelConfig";
-import { isBrandKitEnabled } from "@/lib/content/brandKit";
 import { aiUsage } from "@/lib/plans/meter";
 import { IMAGE_LIMIT_MESSAGE } from "@/lib/plans/resources";
 import { imageScopeOf, learnedFor } from "@/lib/loops/read";
@@ -38,7 +37,7 @@ const IMAGE_ERRORS: Record<string, string> = {
 /**
  * Brand Kit "Customise": generate a NEW image from an existing one via Nano Banana 2
  * (image-to-image edit). Non-destructive — the source is untouched; the result is a new
- * asset with `parentAssetId` set. FLAG-GATED (503 until BRAND_KIT_ENABLED). The source is
+ * asset with `parentAssetId` set. The source is
  * loaded via the tenant-scoped repository, so it can only ever be this tenant's asset.
  */
 export async function POST(req: Request, { params }: RouteParams) {
@@ -46,9 +45,6 @@ export async function POST(req: Request, { params }: RouteParams) {
   if (blocked) return blocked;
   const ctx = await getAdminContext();
   if (!ctx) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  if (!isBrandKitEnabled()) {
-    return NextResponse.json({ error: "brand_kit_disabled" }, { status: 503 });
-  }
 
   const { assetId } = await params;
   const parsed = BodySchema.safeParse(await req.json().catch(() => null));

@@ -9,7 +9,7 @@ import { applyJourneyStyle, type ResolvedEmailStyle } from "@/lib/email/emailSty
 import { emailStyleHints, secondColourDefault, type PaletteChip } from "../brand-kit/emailStyleForm";
 
 /**
- * Pure helpers for a lifecycle journey's own Email style (EMAIL_JOURNEY_STYLE_ENABLED) in the
+ * Pure helpers for a lifecycle journey's own Email style in the
  * journey editor: the Settings section's Brand / Custom choice and its hints, the style the
  * editor's preview wears, whether the draft's style differs from the live one, what the draft
  * save sends, and Publish's confirm text. Client-safe.

@@ -327,6 +327,7 @@ export const CANVAS_LINES: Readonly<Record<CanvasKindName, { action: RecordActio
   list_draft: { none: "recorded already, as list.draft (piece E): saved, dismissed or expired, with its details cleared" },
   list_entries: { none: "recorded already, as list_entries.add (piece E): added or dismissed from Review" },
   list_entry: { none: "recorded already, as list_entry.suggest (piece E): confirmed, dismissed or undone on the person's page" },
+  site_page: { none: "not recorded yet: each page draft Vizzy writes is marked as Vizzy's on the page and on every version published from it, which says whether it was kept" },
 };
 
 /** Superseded, stale and expired are the system's: never a person's no. */

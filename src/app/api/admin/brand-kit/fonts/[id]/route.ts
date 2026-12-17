@@ -3,21 +3,17 @@ import { getAdminContext } from "@/lib/auth/session";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { getBrandFont, updateBrandFont, deleteBrandFont } from "@/lib/admin/brandFonts";
 import { deleteBrandFontBytes } from "@/lib/tenant/brandFontStore";
-import { isBrandFontsEnabled } from "@/lib/content/brandKit";
 import { sanitizeFontFamily } from "@/lib/content/fonts";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** Rename an uploaded font — `{ title?, family? }`. FLAG-GATED, same-origin, tenant-scoped. */
+/** Rename an uploaded font — `{ title?, family? }`. Same-origin, tenant-scoped. */
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const blocked = sameOriginGuard(req);
   if (blocked) return blocked;
   const ctx = await getAdminContext();
   if (!ctx) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  if (!isBrandFontsEnabled()) {
-    return NextResponse.json({ error: "brand_fonts_disabled" }, { status: 503 });
-  }
   const { id } = await params;
   const body = (await req.json().catch(() => ({}))) as { title?: unknown; family?: unknown };
 
@@ -45,9 +41,6 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
   if (blocked) return blocked;
   const ctx = await getAdminContext();
   if (!ctx) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  if (!isBrandFontsEnabled()) {
-    return NextResponse.json({ error: "brand_fonts_disabled" }, { status: 503 });
-  }
   const { id } = await params;
   const font = await getBrandFont(ctx, id);
   if (!font) return NextResponse.json({ error: "not_found" }, { status: 404 });

@@ -192,6 +192,19 @@ describe("restoreSitePage", () => {
     expect(blockOf((await getSitePageVersion(A, "sensor", 2, { db: db as unknown as FirestoreLike }))!.draft, "hero").heading).toBe("Second words");
   });
 
+  it("carries a version's drafted by Vizzy mark to the draft it restores, and clears it for one Vizzy didn't draft", async () => {
+    const db = world();
+    await twoVersions(db);
+    const v2 = db.raw("site_page_versions", "sensor_v2") as Record<string, unknown>;
+    db.seed("site_page_versions", "sensor_v2", { ...v2, draftedBy: "vizzy" });
+    // v2 is live: restore v1 (not Vizzy's), then v2 again.
+    await restoreSitePage(A, "sensor", 1, deps(db));
+    expect((await getSitePage(A, "sensor", { db: db as unknown as FirestoreLike }))?.draftBy ?? null).toBeNull();
+    await restoreSitePage(A, "sensor", 2, deps(db));
+    expect((await getSitePage(A, "sensor", { db: db as unknown as FirestoreLike }))?.draftBy).toBe("vizzy");
+    expect((await getSitePageVersion(A, "sensor", 4, { db: db as unknown as FirestoreLike }))?.draftedBy).toBe("vizzy");
+  });
+
   it("refuses the live version, a version that isn't there, and a stale view", async () => {
     const db = world();
     await twoVersions(db);
@@ -237,7 +250,7 @@ describe("listSitePageVersions", () => {
     for (let n = 1; n <= VERSIONS_LISTED + 2; n++) db.seed("site_page_versions", `sensor_v${n}`, { tenantId: "ten_fern", campaignId: "sensor", number: n, publishedAt: "2026-12-15T10:00:00Z", publishedBy: "usr_ana", draft: {} });
     const list = await listSitePageVersions(A, "sensor", { db: db as unknown as FirestoreLike });
     expect(list).toHaveLength(VERSIONS_LISTED);
-    expect(list[0]).toEqual({ number: VERSIONS_LISTED + 2, publishedAt: "2026-12-15T10:00:00Z", publishedBy: "usr_ana", restoredFrom: null });
+    expect(list[0]).toEqual({ number: VERSIONS_LISTED + 2, publishedAt: "2026-12-15T10:00:00Z", publishedBy: "usr_ana", restoredFrom: null, draftedByVizzy: false });
   });
 });
 

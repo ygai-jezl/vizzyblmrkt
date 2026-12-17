@@ -38,18 +38,11 @@ import {
   BRAND_KIT_MAP_ROUTE,
   BRAND_KIT_NOTES_ROUTE,
   BRAND_KIT_COMPETITORS_ROUTE,
-  isBrandVoiceUiEnabled,
-  isBrandKitLogosUiEnabled,
   isContentSteeringUiEnabled,
-  isBrandFontsUiEnabled,
-  isBrandColorsUiEnabled,
-  isBrandAssetsUiEnabled,
 } from "@/lib/content/brandKit";
-import { isEmailStyleUiEnabled } from "@/lib/email/flags";
 import { isBrandMapUiEnabled } from "@/lib/brandMap/flags";
 import { isBrandNotesUiEnabled } from "@/lib/brandNotes/flags";
 import { isCompetitorsUiEnabled } from "@/lib/competitors/flags";
-import { isBrandImageStyleUiEnabled } from "@/lib/content/imageStyle/flags";
 import { isSitesLooksEnabled } from "@/lib/sites/flags";
 
 export interface Category {
@@ -71,37 +64,29 @@ export const CATEGORIES: Category[] = [
     key: "logos",
     label: "Logos",
     icon: Hexagon,
-    href: isBrandKitLogosUiEnabled() ? BRAND_KIT_LOGOS_ROUTE : undefined,
+    href: BRAND_KIT_LOGOS_ROUTE,
   },
   {
     key: "colours",
     label: "Colours",
     icon: Palette,
-    href: isBrandColorsUiEnabled() ? BRAND_KIT_COLOURS_ROUTE : undefined,
+    href: BRAND_KIT_COLOURS_ROUTE,
   },
   {
     key: "fonts",
     label: "Fonts",
     icon: Type,
-    href: isBrandFontsUiEnabled() ? BRAND_KIT_FONTS_ROUTE : undefined,
+    href: BRAND_KIT_FONTS_ROUTE,
   },
   {
     key: "brand-voice",
     label: "Brand voice",
     icon: MessageSquareQuote,
-    href: isBrandVoiceUiEnabled() ? BRAND_KIT_VOICE_ROUTE : undefined,
+    href: BRAND_KIT_VOICE_ROUTE,
   },
-  // Hidden (not "Soon") while the Email style flag is off.
-  ...(isEmailStyleUiEnabled()
-    ? [{ key: "email-style", label: "Email style", icon: Mail, href: BRAND_KIT_EMAIL_STYLE_ROUTE }]
-    : []),
-  // Hidden (not "Soon") while the Image style switch is off.
-  ...(isBrandImageStyleUiEnabled()
-    ? [
-        { key: "image-style", label: "Image style", icon: Paintbrush, href: BRAND_KIT_IMAGE_STYLE_ROUTE },
-        { key: "screenshots", label: "Screenshots", icon: MonitorSmartphone, href: BRAND_KIT_SCREENSHOTS_ROUTE },
-      ]
-    : []),
+  { key: "email-style", label: "Email style", icon: Mail, href: BRAND_KIT_EMAIL_STYLE_ROUTE },
+  { key: "image-style", label: "Image style", icon: Paintbrush, href: BRAND_KIT_IMAGE_STYLE_ROUTE },
+  { key: "screenshots", label: "Screenshots", icon: MonitorSmartphone, href: BRAND_KIT_SCREENSHOTS_ROUTE },
   // Hidden (not "Soon") while the brand's look is off (SITES_LOOKS_ENABLED, a server switch).
   ...(isSitesLooksEnabled() ? [{ key: "look", label: "Look", icon: SwatchBook, href: BRAND_KIT_LOOK_ROUTE }] : []),
   // Hidden (not "Soon") while the Brand map flag is off.
@@ -120,13 +105,13 @@ export const CATEGORIES: Category[] = [
     key: "graphics",
     label: "Graphics",
     icon: Shapes,
-    href: isBrandAssetsUiEnabled() ? BRAND_KIT_GRAPHICS_ROUTE : undefined,
+    href: BRAND_KIT_GRAPHICS_ROUTE,
   },
   {
     key: "icons",
     label: "Icons",
     icon: Sparkles,
-    href: isBrandAssetsUiEnabled() ? BRAND_KIT_ICONS_ROUTE : undefined,
+    href: BRAND_KIT_ICONS_ROUTE,
   },
   { key: "charts", label: "Charts", icon: BarChart3 },
 ];

@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Badge, Banner, Button, CopyField, Section } from "../connect/ui";
 import { SITE_PAGE_ERRORS, SITE_PAGE_WORDS, sitePageLine } from "@/lib/sites/words";
+import { WAY_IN_WORDS } from "@/lib/sites/vizzy/words";
+import { useShell } from "../nav/ShellProvider";
 
 /** What a refused change says, by the API's reason. */
 export function sitePageError(code: unknown, one: string): string {
@@ -24,6 +26,7 @@ export function SitePageCard({
   page,
   address,
   notice,
+  askVizzy = null,
 }: {
   campaignId: string;
   one: string;
@@ -32,8 +35,11 @@ export function SitePageCard({
   address: string;
   /** Shown instead of the buttons, such as a take down. */
   notice?: string | null;
+  /** Ask Vizzy to write it (VIZZY_SITES_ENABLED, site_build, admins): the idea's name, for the words it asks with. */
+  askVizzy?: { idea: string } | null;
 }) {
   const router = useRouter();
+  const shell = useShell();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const editHref = `/admin/launches/${encodeURIComponent(campaignId)}/page`;
@@ -68,9 +74,16 @@ export function SitePageCard({
             ) : null}
           </div>
         ) : canEdit ? (
-          <Button tone="primary" onClick={make} disabled={busy}>
-            {busy ? SITE_PAGE_WORDS.making : SITE_PAGE_WORDS.make}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button tone="primary" onClick={make} disabled={busy}>
+              {busy ? SITE_PAGE_WORDS.making : SITE_PAGE_WORDS.make}
+            </Button>
+            {askVizzy && shell && !notice ? (
+              <Button onClick={() => shell.ask(WAY_IN_WORDS.ask(askVizzy.idea))} disabled={busy}>
+                {WAY_IN_WORDS.button}
+              </Button>
+            ) : null}
+          </div>
         ) : null
       }
     >

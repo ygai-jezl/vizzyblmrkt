@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { forTenant } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
@@ -14,7 +14,6 @@ beforeEach(() => {
 });
 afterEach(() => {
   delete process.env.LIFECYCLE_MODE_CEILING;
-  vi.unstubAllEnvs();
 });
 
 /** A second product in the same account (e.g. the customer's production app). */
@@ -90,8 +89,8 @@ describe("journey transfer", () => {
     expect(noConn).toMatchObject({ ok: false, status: 404, error: "connection_not_found" });
   });
 
-  // Pinned: a journey style is coming to a draft's settings behind a flag. A journey without one
-  // must keep exporting exactly this, and new settings carry no such key.
+  // Pinned: a journey without a style of its own must keep exporting exactly this, and new
+  // settings carry no emailStyle key.
   it("pins today's export document and the default settings", async () => {
     const { db, journey } = await world();
     const r = await exportJourneyDocument(ctx, journey.id, { db, nowMs: T });
@@ -207,20 +206,16 @@ describe("journey transfer", () => {
       db.seed("lifecycle_journeys", id, doc);
     }
 
-    it("duplicate keeps it, with the flag on and with it off", async () => {
-      for (const flag of ["true", "false"]) {
-        vi.stubEnv("EMAIL_JOURNEY_STYLE_ENABLED", flag);
-        const { db, journey } = await world();
-        const prod = seedSecondConnection(db);
-        storeStyle(db, journey.id, TEAL);
-        const r = await duplicateJourney(ctx, journey.id, { connectionId: prod, which: "draft" }, { db, nowMs: T });
-        if (!r.ok) throw new Error(r.error);
-        expect((db.raw("lifecycle_journeys", r.value.journeyId) as Raw).draft.settings.emailStyle).toEqual(TEAL);
-      }
+    it("duplicate keeps it", async () => {
+      const { db, journey } = await world();
+      const prod = seedSecondConnection(db);
+      storeStyle(db, journey.id, TEAL);
+      const r = await duplicateJourney(ctx, journey.id, { connectionId: prod, which: "draft" }, { db, nowMs: T });
+      if (!r.ok) throw new Error(r.error);
+      expect((db.raw("lifecycle_journeys", r.value.journeyId) as Raw).draft.settings.emailStyle).toEqual(TEAL);
     });
 
     it("a published export carries the live style, not the draft's", async () => {
-      vi.stubEnv("EMAIL_JOURNEY_STYLE_ENABLED", "true");
       const { db, journey } = await world();
       storeStyle(db, journey.id, NAVY);
       await publishLifecycleJourney(ctx, journey.id, { db, nowMs: T });
@@ -230,14 +225,7 @@ describe("journey transfer", () => {
       expect(pub.ok && pub.value.draft.settings.emailStyle).toEqual(NAVY);
       expect(drf.ok && drf.value.draft.settings.emailStyle).toEqual(TEAL);
 
-      // Published with the flag off, the live style stays what it was (the version keeps none).
-      vi.stubEnv("EMAIL_JOURNEY_STYLE_ENABLED", "false");
-      await publishLifecycleJourney(ctx, journey.id, { db, nowMs: T });
-      const killed = await exportJourneyDocument(ctx, journey.id, { db });
-      expect(killed.ok && killed.value).toMatchObject({ sourceVersion: 3, draft: { settings: { emailStyle: NAVY } } });
-
       // Published on the brand's: no key, as for a journey that never had one.
-      vi.stubEnv("EMAIL_JOURNEY_STYLE_ENABLED", "true");
       storeStyle(db, journey.id, null);
       await publishLifecycleJourney(ctx, journey.id, { db, nowMs: T });
       const brand = await exportJourneyDocument(ctx, journey.id, { db });

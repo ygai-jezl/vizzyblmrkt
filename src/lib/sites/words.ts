@@ -326,6 +326,7 @@ export const SITE_PAGE_WORDS = {
   versionLine: "Version {n}",
   liveBadge: "Live",
   restoredFrom: "restored from version {n}",
+  draftedByVizzy: "drafted by Vizzy",
   restore: "Restore",
   restoreTitle: "Restore version {n}?",
   restoreLine: "It goes live again as a new version and becomes the draft. Changes in the draft since the live version are lost.",

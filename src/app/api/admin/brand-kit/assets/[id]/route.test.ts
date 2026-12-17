@@ -37,7 +37,6 @@ const req = (method: string, body?: unknown) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("BRAND_ASSETS_ENABLED", "true");
   session.getAdminContext.mockResolvedValue(member);
   assets.getBrandAsset.mockResolvedValue(row("icon"));
   assets.updateBrandAsset.mockImplementation(async (_ctx: unknown, _id: string, patch: object) => ({ ...row("icon"), ...patch }));

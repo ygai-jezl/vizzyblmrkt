@@ -35,8 +35,6 @@ const post = (body: unknown) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "true");
-  vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
   vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
   session.getAdminContext.mockResolvedValue(admin);
 });
@@ -46,7 +44,6 @@ describe("POST /api/admin/brand-kit/image-style/learned", () => {
   it("503s with the image style or its versions off, before anything changes", async () => {
     vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "");
     expect((await post({ op: "undo", scope: NATURAL })).status).toBe(503);
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "");
     expect((await post({ op: "undo", scope: NATURAL })).status).toBe(503);
     expect(session.getAdminContext).not.toHaveBeenCalled();
     expect(actions.undoLook).not.toHaveBeenCalled();
@@ -130,7 +127,6 @@ describe("POST, the Undo done line's Forget and the learning setting", () => {
 
   it("with only LOOPS_ENABLED on, answers the learning setting alone, signed in and admin, so a brand can leave the counts", async () => {
     vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "");
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "");
     vi.stubEnv("LOOPS_ENABLED", "true");
     expect(await (await post({ op: "help_check", on: false })).json()).toEqual({ ok: true, offSince: "2027-06-03T09:00:00.000Z" });
     expect(actions.setHelpCheck).toHaveBeenCalledWith(admin, false);

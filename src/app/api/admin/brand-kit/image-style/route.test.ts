@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Brand › Image style: switch, then sign-in, then admin; a strict parse; writes only the style.
+// Brand › Image style: sign-in, then admin; a strict parse; writes only the style.
 const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
 vi.mock("@/lib/auth/session", () => session);
 const control = vi.hoisted(() => ({
@@ -31,20 +31,11 @@ const req = (method: string, body?: unknown, url = "http://localhost/api/admin/b
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
   session.getAdminContext.mockResolvedValue(admin);
 });
 afterEach(() => vi.unstubAllEnvs());
 
 describe("/api/admin/brand-kit/image-style", () => {
-  it("503s with the switch off, before anything else", async () => {
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "");
-    expect((await PUT(req("PUT", style))).status).toBe(503);
-    expect((await GET()).status).toBe(503);
-    expect(control.setTenantImageStyle).not.toHaveBeenCalled();
-    expect(session.getAdminContext).not.toHaveBeenCalled();
-  });
-
   it("401s signed out; members can read but not save", async () => {
     session.getAdminContext.mockResolvedValueOnce(null);
     expect((await PUT(req("PUT", style))).status).toBe(401);
@@ -87,7 +78,6 @@ describe("/api/admin/brand-kit/image-style", () => {
   });
 
   it("Reset with image style versions on seeds first, then clears the old copy of the looks too (decision 17)", async () => {
-    vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "true");
     vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
     const hearth = { brandKit: { learnedImageStyle: "Warm natural light." } };
     tenants.getTenantById.mockResolvedValue(hearth);

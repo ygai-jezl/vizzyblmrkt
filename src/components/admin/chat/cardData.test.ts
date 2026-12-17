@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { asCard, cardListeners, pageHearsCard, statLine } from "./cardData";
+import { asCard, asLookPreview, cardListeners, choiceAsk, choiceButton, editorHears, pageHearsCard, statLine, type CardChoice } from "./cardData";
 
 const card = (over: Record<string, unknown> = {}) => ({
   card: {
@@ -105,5 +105,102 @@ describe("cardListeners", () => {
     expect(() => hub.emit(saved)).not.toThrow();
     expect(heard).toEqual(["email_style"]);
     quiet.mockRestore();
+  });
+});
+
+// A page plan (site_page): the outline and the looks are read and checked like the rest of the card.
+const preview = {
+  ground: "#F4F4F1",
+  surface: "#EAEAE5",
+  ink: "#1E1E1E",
+  muted: "#55554F",
+  link: "#2F5BEA",
+  button: { fill: "#2F5BEA", ink: "#FFFFFF" },
+  band: { ground: "#EAEAE5", ink: "#1E1E1E", muted: "#55554F" },
+  border: "#8A8A80",
+  hairline: "#D9D9D2",
+  radius: 6,
+  buttonRadius: 999,
+  headingFont: "'Fraunces', Georgia, serif",
+  bodyFont: "Inter, system-ui, sans-serif",
+  headingWeight: 600,
+  headlineUpper: false,
+};
+const plan = (over: Record<string, unknown> = {}) =>
+  card({
+    kind: "site_page",
+    id: "box",
+    title: "Page plan: Rare plant box",
+    url: "/admin/launches/box/page",
+    stats: [],
+    outline: [
+      { name: "Hero", says: "the offer in one line, from the idea", shown: true },
+      { name: "Proof", says: "hidden: no quotes found word for word in your knowledge", shown: false },
+    ],
+    choice: { idea: "Rare plant box", replaces: false, looks: [{ key: "paper", label: "Paper", reason: "Your look", preview }, { key: "bold", label: "Bold", reason: "Suits a shop" }] },
+    ...over,
+  });
+
+describe("a page plan card", () => {
+  it("keeps the outline and the looks, with each look's drawing", () => {
+    const r = asCard(plan())!;
+    expect(r.outline).toEqual([
+      { name: "Hero", says: "the offer in one line, from the idea", shown: true },
+      { name: "Proof", says: "hidden: no quotes found word for word in your knowledge", shown: false },
+    ]);
+    expect(r.choice).toEqual({ idea: "Rare plant box", replaces: false, looks: [{ key: "paper", label: "Paper", reason: "Your look", preview }, { key: "bold", label: "Bold", reason: "Suits a shop" }] });
+  });
+
+  it("drops rows and looks that aren't what a plan sends, and caps them", () => {
+    const r = asCard(
+      plan({
+        outline: [{ says: "no name" }, "Hero", { name: "Hero", says: 7 }, ...Array.from({ length: 9 }, (_, i) => ({ name: `B${i}`, says: "x" }))],
+        choice: { idea: "Rare plant box", looks: [{ key: "Paper; color:red", label: "Paper" }, { key: "bold" }, { key: "dark", label: "Dark" }, { key: "paper", label: "Paper" }, { key: "clean", label: "Clean" }, { key: "friendly", label: "Friendly" }] },
+      }),
+    )!;
+    expect(r.outline?.[0]).toEqual({ name: "Hero", says: "", shown: true });
+    expect(r.outline!.length).toBeLessThanOrEqual(6);
+    // Only the first three looks are read, and of those only the well formed one is kept.
+    expect(r.choice?.looks.map((l) => l.key)).toEqual(["dark"]);
+    expect(asCard(plan({ choice: { idea: "", looks: [{ key: "paper", label: "Paper" }] } }))).not.toHaveProperty("choice");
+    expect(asCard(plan({ choice: { idea: "Box", looks: [] } }))).not.toHaveProperty("choice");
+    expect(asCard(plan({ outline: "Hero" }))).not.toHaveProperty("outline");
+  });
+
+  it("draws a look only when every colour, number and font is plain", () => {
+    expect(asLookPreview(preview)).toEqual(preview);
+    expect(asLookPreview({ ...preview, ground: "url(https://evil.example.com/x)" })).toBeUndefined();
+    expect(asLookPreview({ ...preview, ink: "red" })).toBeUndefined();
+    expect(asLookPreview({ ...preview, headingFont: "x; background: url(a)" })).toBeUndefined();
+    expect(asLookPreview({ ...preview, radius: -1 })).toBeUndefined();
+    expect(asLookPreview({ ...preview, button: { fill: "#fff" } })).toBeUndefined();
+    expect(asLookPreview("#fff")).toBeUndefined();
+  });
+
+  it("still needs a same-app link, as every card does", () => {
+    expect(asCard(plan({ url: "https://evil.example.com" }))).toBeNull();
+  });
+
+  it("sends Write the draft, or Replace the draft, with the look picked", () => {
+    const choice = asCard(plan())!.choice as CardChoice;
+    expect(choiceAsk(choice, "bold")).toBe("Write the draft for Rare plant box in the Bold look");
+    expect(choiceButton(choice)).toBe("Write the draft");
+    expect(choiceAsk({ ...choice, replaces: true }, "paper")).toBe("Replace the draft for Rare plant box, in the Paper look");
+    expect(choiceButton({ replaces: true })).toBe("Replace the draft");
+    expect(choiceAsk(choice, "dark")).toBeNull();
+  });
+});
+
+describe("an open page editor and Vizzy's saves", () => {
+  it("hears an idea's page whatever the page names", () => {
+    expect(pageHearsCard({ kind: "site_page" }, false)).toBe(true);
+    expect(pageHearsCard({ kind: "lifecycle" }, false)).toBe(false);
+  });
+
+  it("takes Vizzy's draft only for its own idea, never a plan, and only with nothing waiting to save", () => {
+    expect(editorHears({ kind: "site_page", id: "box" }, "box")).toBe(true);
+    expect(editorHears({ kind: "site_page", id: "other" }, "box")).toBe(false);
+    expect(editorHears({ kind: "journey", id: "box" }, "box")).toBe(false);
+    expect(editorHears({ kind: "site_page", id: "box", choice: { idea: "Box", looks: [], replaces: false } }, "box")).toBe(false);
   });
 });

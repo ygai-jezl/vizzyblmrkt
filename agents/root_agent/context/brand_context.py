@@ -119,6 +119,17 @@ RAISE_APPLICATIONS_BLOCK = (
     "answers from their deck for them to check and copy. YouGrow never submits one."
 )
 
+# Idea pages (VIZZY_SITES_ENABLED): only while the app sends `sitePages` "1" for the brand. Off, an ask
+# for a page routes as it always has.
+SITE_PAGES_BLOCK = (
+    "## Idea pages\n"
+    "When the operator asks for a page for an idea (\"Write a page for Rare plant box\"), presses Write the "
+    "draft or Replace the draft on a page plan, says \"Change the plan: ...\", or asks to change a block or "
+    "the look of an idea's page, delegate to the Campaign Ops specialist (`campaign_ops_agent`): it plans "
+    "the page first, writes it as a draft in the look they pick, and changes one block or the look. Nobody "
+    "but a person publishes a page."
+)
+
 _DECK_ID = re.compile(r"^rd_[a-z0-9]{12}$")
 
 
@@ -163,6 +174,8 @@ def build_dynamic_instruction(ctx: "ReadonlyContext") -> str:
         instruction = f"{instruction}\n\n{RAISE_ROOM_BLOCK}"
     if state and state.get("raiseApplications") == "1":
         instruction = f"{instruction}\n\n{RAISE_APPLICATIONS_BLOCK}"
+    if state and state.get("sitePages") == "1":
+        instruction = f"{instruction}\n\n{SITE_PAGES_BLOCK}"
     return instruction
 
 

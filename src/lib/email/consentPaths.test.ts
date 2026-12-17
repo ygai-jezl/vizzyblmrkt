@@ -221,29 +221,16 @@ describe("the offboarding email", () => {
     return { db, maya: personOf(db, "ten_L", MAYA) };
   }
 
-  it("off: goes to someone who unsubscribed, as today with the style switch off", async () => {
+  it("check: keeps the unsubscribe check as it is", async () => {
+    mode("check");
     const { db } = world();
     await suppressEmail(ctx, { email: MAYA, reason: "unsubscribe", source: "footer" }, db);
     await processEmailJobs(ctx, 25, db);
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).not.toHaveBeenCalled();
+    expect(db.raw("email_jobs", "offboard:s1")).toMatchObject({ status: "done", consentSkip: "unsubscribed" });
   });
 
-  it("check: keeps today's unsubscribe check, which the style switch turns on, as it is", async () => {
-    mode("check");
-    const off = world();
-    await suppressEmail(ctx, { email: MAYA, reason: "unsubscribe", source: "footer" }, off.db);
-    await processEmailJobs(ctx, 25, off.db);
-    expect(send).toHaveBeenCalledTimes(1);
-    vi.stubEnv("EMAIL_STYLE_ENABLED", "true");
-    vi.stubEnv("EMAIL_STYLE_TRANSACTIONAL_ENABLED", "true");
-    const on = world();
-    await suppressEmail(ctx, { email: MAYA, reason: "unsubscribe", source: "footer" }, on.db);
-    await processEmailJobs(ctx, 25, on.db);
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(on.db.raw("email_jobs", "offboard:s1")).toMatchObject({ status: "done", consentSkip: "unsubscribed" });
-  });
-
-  it("check: a bounced or complaining address gets none, with the style switch off too, and the job keeps why", async () => {
+  it("check: a bounced or complaining address gets none, and the job keeps why", async () => {
     mode("check");
     for (const [reason, why] of [
       ["hard_bounce", "bounced"],

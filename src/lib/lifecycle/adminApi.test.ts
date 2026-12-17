@@ -206,20 +206,8 @@ describe("journey detail: what the previews need to match the send", () => {
     accentColor: "#1d4ed8",
   };
   type Detail = { emailStyle: unknown; footerBrand: string; features: { emailStyle: boolean } };
-  afterEach(() => vi.unstubAllEnvs());
 
-  it("flag off: no Email style, even with one saved", async () => {
-    vi.stubEnv("EMAIL_STYLE_ENABLED", "false");
-    const { db, journey } = await setup();
-    await setTenantEmailStyle(TENANT_ID, STYLE, db);
-    const detail = (await getJourneyDetail(ctx, journey.id, db)).body as Detail;
-    expect(detail.emailStyle).toBeNull();
-    expect(detail.features.emailStyle).toBe(false);
-  });
-
-  it("flag on: the style the send resolves, logo and all", async () => {
-    vi.stubEnv("EMAIL_STYLE_ENABLED", "true");
-    vi.stubEnv("BRAND_KIT_LOGOS_ENABLED", "true");
+  it("the style the send resolves, logo and all", async () => {
     const { db, journey } = await setup();
     await setTenantEmailStyle(TENANT_ID, STYLE, db);
     const detail = (await getJourneyDetail(ctx, journey.id, db)).body as Detail;
@@ -238,7 +226,6 @@ describe("journey detail: what the previews need to match the send", () => {
   });
 
   it("a launch's welcome journey: the launch's sender name and the style", async () => {
-    vi.stubEnv("EMAIL_STYLE_ENABLED", "true");
     const db = new FakeFirestore();
     seedLaunch(db, { emailFromName: "The Fernlight team" });
     const { journey } = await publishWaitlist(db);
@@ -257,7 +244,6 @@ describe("journey detail: the journey's own Email style section", () => {
     features: Record<string, boolean>;
     journeyStyle?: { palette: Array<{ hex: string; name: string }>; fallbackName: string };
   };
-  afterEach(() => vi.unstubAllEnvs());
 
   /** A product journey and a launch's welcome journey, in one workspace with a palette. */
   async function bothKinds() {
@@ -272,33 +258,11 @@ describe("journey detail: the journey's own Email style section", () => {
     return { db, details };
   }
 
-  it("with the flag off (or the Email style off), neither kind has it, and the detail is as before", async () => {
-    for (const [emailStyle, journeyStyle] of [["true", "false"], ["false", "true"], ["false", "false"]]) {
-      vi.stubEnv("EMAIL_STYLE_ENABLED", emailStyle);
-      vi.stubEnv("EMAIL_JOURNEY_STYLE_ENABLED", journeyStyle);
-      vi.stubEnv("EMAIL_HEADER_OPTIONS_ENABLED", "true");
-      const { details } = await bothKinds();
-      for (const detail of await details()) {
-        expect(detail).not.toHaveProperty("journeyStyle");
-        expect(Object.keys(detail.features)).toStrictEqual([
-          "chatAuthoring",
-          "aiLines",
-          "consentAtSend",
-          "optInAfterSignup",
-          "entities",
-          "emailStyle",
-        ]);
-      }
-    }
-  });
-
-  it("with it on, both kinds have the brand's colours, the band's fallback name and the header options flag", async () => {
-    vi.stubEnv("EMAIL_STYLE_ENABLED", "true");
-    vi.stubEnv("EMAIL_JOURNEY_STYLE_ENABLED", "true");
+  it("both kinds have the brand's colours, the band's fallback name and the header options flag", async () => {
     const { details } = await bothKinds();
     expect((await details()).map((d) => d.audience)).toStrictEqual(["product", "waitlist"]);
     for (const detail of await details()) {
-      expect(detail.features).toMatchObject({ emailStyle: true, journeyEmailStyle: true, emailHeaderOptions: false });
+      expect(detail.features).toMatchObject({ emailStyle: true, journeyEmailStyle: true, emailHeaderOptions: true });
       expect(detail.journeyStyle).toStrictEqual({
         palette: [
           { hex: "#0b1f3a", name: "Navy" },
@@ -308,14 +272,9 @@ describe("journey detail: the journey's own Email style section", () => {
         fallbackName: "Jez at Sandbox",
       });
     }
-    vi.stubEnv("EMAIL_HEADER_OPTIONS_ENABLED", "true");
-    for (const detail of await details()) expect(detail.features.emailHeaderOptions).toBe(true);
   });
 
   it("the editor's preview of a draft style is what the send draws once it's published", async () => {
-    vi.stubEnv("EMAIL_STYLE_ENABLED", "true");
-    vi.stubEnv("EMAIL_JOURNEY_STYLE_ENABLED", "true");
-    vi.stubEnv("EMAIL_HEADER_OPTIONS_ENABLED", "true");
     const { db, details } = await bothKinds();
     const tenant = await getTenantById(TENANT_ID, db);
     const drafts = [
@@ -358,7 +317,6 @@ describe("the journey's own email style in the editor's draft save", () => {
   const withStyle = (draft: Awaited<ReturnType<typeof draftOf>>, emailStyle: unknown) => ({ ...draft, settings: { ...draft.settings, emailStyle } });
 
   it("sets a valid style, keeps it when the body has none, and goes back to the brand's on null", async () => {
-    vi.stubEnv("EMAIL_JOURNEY_STYLE_ENABLED", "true");
     const { db, journey } = await setup();
     const draft = await draftOf(db, journey.id);
 
@@ -376,7 +334,6 @@ describe("the journey's own email style in the editor's draft save", () => {
   });
 
   it("refuses a bad style with a 400 naming the field, and writes nothing", async () => {
-    vi.stubEnv("EMAIL_JOURNEY_STYLE_ENABLED", "true");
     const { db, journey } = await setup();
     const draft = await draftOf(db, journey.id);
     await saveDraft(ctx, journey.id, withStyle(draft, NAVY), db);
@@ -398,24 +355,7 @@ describe("the journey's own email style in the editor's draft save", () => {
     expect(stored(db, journey.id)).toEqual(before);
   });
 
-  it("with the flag off, the draft save keeps what's stored and ignores a style in the body, bad or good", async () => {
-    vi.stubEnv("EMAIL_JOURNEY_STYLE_ENABLED", "true");
-    const { db, journey } = await setup();
-    const draft = await draftOf(db, journey.id);
-    await saveDraft(ctx, journey.id, withStyle(draft, NAVY), db);
-    vi.stubEnv("EMAIL_JOURNEY_STYLE_ENABLED", "false");
-    for (const echo of [{ headerColor: "navy" }, { headerColor: "#0f766e", accentColor: "#f59e0b" }, null]) {
-      expect((await saveDraft(ctx, journey.id, withStyle(draft, echo), db)).status).toBe(200);
-      expect(stored(db, journey.id).settings.emailStyle).toStrictEqual(NAVY);
-    }
-    // …and a journey without one, today's draft save exactly: no key.
-    const { journey: plain } = await publishOnboarding(db);
-    await saveDraft(ctx, plain.id, withStyle(await draftOf(db, plain.id), NAVY), db);
-    expect(stored(db, plain.id).settings).not.toHaveProperty("emailStyle");
-  });
-
   it("the AI rebuild keeps the style", async () => {
-    vi.stubEnv("EMAIL_JOURNEY_STYLE_ENABLED", "true");
     const { db, journey } = await setup();
     await saveDraft(ctx, journey.id, withStyle(await draftOf(db, journey.id), NAVY), db);
     const generate = async () =>

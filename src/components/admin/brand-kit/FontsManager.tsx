@@ -24,7 +24,7 @@ import {
 } from "@/lib/content/fonts";
 import { brandFontPublicUrl } from "@/lib/content/brandKit";
 import { fontWeightLabel, renderableFilename } from "@/lib/content/imageStyle/fontRows";
-import { isBrandImageStyleUiEnabled, isSiteFontsUiEnabled } from "@/lib/content/imageStyle/flags";
+import { isSiteFontsUiEnabled } from "@/lib/content/imageStyle/flags";
 import type { SiteFonts } from "@/lib/types/imageStyle";
 import { SiteFontsPanel } from "./SiteFontsPanel";
 
@@ -409,7 +409,7 @@ export function FontsManager({
                   {fontWeightLabel(f) ? (
                     <span className="shrink-0 text-xs text-neutral-500">{fontWeightLabel(f)}</span>
                   ) : null}
-                  {isBrandImageStyleUiEnabled() && f.inspectedAt && !renderableFilename(f) ? (
+                  {f.inspectedAt && !renderableFilename(f) ? (
                     <span className="shrink-0 text-xs text-amber-700 dark:text-amber-400">
                       Can&apos;t be used in images. Upload it as TTF, OTF or WOFF.
                     </span>

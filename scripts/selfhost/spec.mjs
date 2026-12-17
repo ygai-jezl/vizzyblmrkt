@@ -160,6 +160,7 @@ export const KEPT_OFF = {
   BRAND_MAP_CHAT_ENABLED: { addon: "vizzy", why: "Vizzy's brand map suggestions need the agent" },
   BRAND_NOTES_CHAT_ENABLED: { addon: "vizzy", why: "Vizzy adding brand notes needs the agent" },
   COMPETITORS_CHAT_ENABLED: { addon: "vizzy", why: "Vizzy reading your competitors needs the agent" },
+  VIZZY_SITES_ENABLED: { addon: "vizzy", why: "Vizzy planning, writing and changing an idea's page needs the agent" },
   ONBOARDING_CALL_WORDS_IN_CHAT_ENABLED: {
     addon: "vizzy",
     why: "Vizzy reading the words from calls needs the agent, and keeps what it reads with the chat in Agent Runtime after the call is deleted",

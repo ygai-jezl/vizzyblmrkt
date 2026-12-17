@@ -26,7 +26,6 @@ import {
 import type { Campaign } from "@/lib/types/campaign";
 import type { ProductConnection } from "@/lib/types/productConnection";
 import { zodReason } from "@/lib/connect/protocol";
-import { isEmailJourneyStyleEnabled } from "@/lib/email/flags";
 import { isAssetTranslationsEnabled } from "@/lib/i18n/flags";
 import { markTranslationsQueued } from "@/lib/tenant/translations";
 import { NO_CATALOG, validateLifecycleDraft, type GraphIssue } from "./graph";
@@ -271,7 +270,7 @@ export async function createLifecycleJourney(
 }
 
 /**
- * `settings` with the journey style `style` (EMAIL_JOURNEY_STYLE_ENABLED). None (undefined or null)
+ * `settings` with the journey style `style`. None (undefined or null)
  * is the brand's Email style and leaves no key, as new journeys have.
  */
 export function withJourneyEmailStyle(settings: LifecycleSettings, style: unknown): LifecycleSettings {
@@ -309,7 +308,7 @@ function journeyEmailStyleInInput(
  * Replace the DRAFT (graph + pools + settings). The published version is untouched.
  *
  * The draft's journey style (`settings.emailStyle`) is kept as stored unless `emailStyle` is
- * "from_input" and EMAIL_JOURNEY_STYLE_ENABLED is on: only the human draft route passes that, and
+ * "from_input": only the human draft route passes that, and
  * then a body without the key keeps it, `null` clears it and a style must be valid (else 400).
  * Every other save (a regenerate, Vizzy's edits, an engine switch) keeps it, so a body edit never
  * drops the style and a damaged echo of it can't fail the save. The write runs in a transaction
@@ -336,7 +335,7 @@ export async function saveLifecycleDraft(
   const parsed = LifecycleDraftSchema.safeParse(input);
   if (!parsed.success) return fail(400, "invalid_draft", zodReason(parsed.error));
   let style: StoredJourneyStyle | null | undefined;
-  if (deps.emailStyle === "from_input" && isEmailJourneyStyleEnabled()) {
+  if (deps.emailStyle === "from_input") {
     const given = journeyEmailStyleInInput(input);
     if (!given.ok) return fail(400, "invalid_draft", given.reason);
     style = given.style;
@@ -480,13 +479,12 @@ export async function publishLifecycleJourney(
   const nowMs = deps.nowMs ?? Date.now();
   const now = new Date(nowMs).toISOString();
   const number = (journey.publishedVersion ?? 0) + 1;
-  // The journey style goes live on publish, and only with EMAIL_JOURNEY_STYLE_ENABLED on: then the
-  // version keeps it for history and the journey carries it (null = the brand's) for every send.
+  // The journey style goes live on publish: the version keeps it for history and the journey
+  // carries it (null = the brand's) for every send.
   // A product journey's tracking goes live the same way (LIFECYCLE_SEND_TRACKING), so switching
   // opens and clicks on or off reaches people already part-way through.
   const liveTracking = isLifecycleSendTrackingEnabled() && !waitlist;
-  const journeyStyle = isEmailJourneyStyleEnabled();
-  const style = journeyStyle ? (draft.data.settings.emailStyle ?? null) : null;
+  const style = draft.data.settings.emailStyle ?? null;
   const translations = isAssetTranslationsEnabled();
   let version: LifecycleVersion;
   try {
@@ -515,7 +513,7 @@ export async function publishLifecycleJourney(
     continuesFrom: waitlist ? null : continuesFromId(draft.data.settings),
     // Whether it starts when a date passes, as published: how the daily check finds its journeys.
     startsOnDate: !waitlist && startsOnDate(draft.data.settings),
-    ...(journeyStyle ? { emailStyle: style } : {}),
+    emailStyle: style,
     ...(liveTracking ? { tracking: { opens: draft.data.settings.tracking.opens, clicks: draft.data.settings.tracking.clicks } } : {}),
     // The version now says where its draft came from, so the stamp is done with.
     ...(journey.draftRestoredFrom ? { draftRestoredFrom: null } : {}),

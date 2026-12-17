@@ -10,6 +10,7 @@ import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { isSitesEditorDoorEnabled, isSitesEditorEnabled, isSitesPagesEnabled, isSitesPanelEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
 import { SitePageCard } from "@/components/admin/sites/SitePageCard";
 import { getSitePage } from "@/lib/sites/pages/service";
+import { canAskVizzyForPages } from "@/lib/sites/vizzy/access";
 import { pageAddress } from "@/lib/sites/pages/admin";
 import { SITE_PAGE_WORDS } from "@/lib/sites/words";
 import { connectUrlsFor } from "@/lib/work/keys/screen";
@@ -65,6 +66,8 @@ export default async function LaunchWidgetPage({
       ? {
           page: await getSitePage(ctx, campaign.id).catch(() => null),
           takenDown: Boolean(await getPageTakedown(ctx.tenantId, campaign.id).catch(() => null)),
+          // Ask Vizzy to write it (VIZZY_SITES_ENABLED): admins of a brand granted site_build.
+          askVizzy: await canAskVizzyForPages(ctx),
         }
       : null;
 
@@ -85,6 +88,7 @@ export default async function LaunchWidgetPage({
           page={sitePage.page ? { liveVersion: sitePage.page.liveVersion, draftChanged: sitePage.page.draftChanged } : null}
           address={pageAddress(embedOrigin, ctx.tenantId, campaign.id)}
           notice={sitePage.takenDown ? SITE_PAGE_WORDS.takenDown : null}
+          askVizzy={sitePage.askVizzy ? { idea: campaign.waitlistName } : null}
         />
       ) : null}
       <WidgetBuilder

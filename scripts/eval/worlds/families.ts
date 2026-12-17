@@ -177,6 +177,9 @@ export function familiesFor(b: BrandSeed, s: Seeded): Family[] {
         post("/api/agent/canvas", { kind: "list_draft", action: "save_draft", name: "Spring pilots", holds: "people", purpose: "People who agreed to try new things first." }, ["kind"]),
         post("/api/agent/canvas", { kind: "list_entries", action: "save_draft", list: b.list.name, source: { kind: "product", name: b.product.name } }, ["kind"], { expect: undefined }),
         post("/api/agent/canvas", { kind: "new_person", action: "save_draft", email: "new.person@example.com", firstName: "Robin" }, ["kind"], { expect: undefined }),
+        // An idea's page (VIZZY_SITES_ENABLED): the plan, and a new look, which call no model. Writing does, so it isn't recorded.
+        post("/api/agent/canvas", { kind: "site_page", action: "save_draft", mode: "plan", scope: { campaignId: s.launchId } }, ["kind", "mode"]),
+        post("/api/agent/canvas", { kind: "site_page", action: "save_draft", mode: "change", scope: { campaignId: s.launchId }, look: "friendly" }, ["kind", "mode"], { expect: undefined }),
       ],
     },
     {

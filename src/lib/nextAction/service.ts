@@ -2,8 +2,6 @@ import { randomBytes } from "node:crypto";
 import type { AiUsage } from "@/lib/agents/gemini";
 import { TEXT_MODEL } from "@/lib/agents/modelConfig";
 import { isBrandMapEnabled, isBrandMapUiEnabled } from "@/lib/brandMap/flags";
-import { isBrandKitLogosEnabled, isBrandVoiceEnabled } from "@/lib/content/brandKit";
-import { isEmailStyleEnabled, isEmailStyleUiEnabled } from "@/lib/email/flags";
 import { isSetupGuideEnabled } from "@/lib/help/flags";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isInvitesEnabled, isInvitesUiEnabled } from "@/lib/invites/flags";
@@ -82,7 +80,7 @@ export interface NextActionDeps {
 
 /** The growth path's reads exactly as Home makes them, so Home and the route hash the same state. */
 export function homeSignalOptions(): { lifecycle: boolean; invites: boolean; setup?: SetupOptions } {
-  const setup = isSetupGuideEnabled() ? { emailStyle: isEmailStyleUiEnabled(), brandMap: isBrandMapUiEnabled() } : undefined;
+  const setup = isSetupGuideEnabled() ? { emailStyle: true, brandMap: isBrandMapUiEnabled() } : undefined;
   return { lifecycle: isLifecycleEnabled(), invites: isInvitesUiEnabled() && isInvitesEnabled(), ...(setup ? { setup } : {}) };
 }
 
@@ -92,12 +90,12 @@ export function actionEnv(ctx: Pick<TenantContext, "role">, signals: ActionEnv["
     role: ctx.role,
     signals,
     areas: {
-      emailStyle: isEmailStyleUiEnabled() && isEmailStyleEnabled(),
+      emailStyle: true,
       brandMap: isBrandMapUiEnabled() && isBrandMapEnabled(),
       invites: isInvitesUiEnabled() && isInvitesEnabled(),
       about: isNavV2Enabled(),
-      logos: isBrandKitLogosEnabled(),
-      voice: isBrandVoiceEnabled(),
+      logos: true,
+      voice: true,
       review: isNavV2Phase2Enabled() || isLifecycleEnabled(),
     },
   };

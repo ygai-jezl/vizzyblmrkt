@@ -25,7 +25,6 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { BrandSwitcher, type BrandOption } from "../BrandSwitcher";
-import { isBrandKitUiEnabled } from "@/lib/content/brandKit";
 import { isLifecycleUiEnabled } from "@/lib/lifecycle/flags";
 import { isNavV2Phase2Enabled, isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { STAGE_NAV_KEY, type StageKey, type StageStatus } from "@/lib/nav/growth";
@@ -65,7 +64,6 @@ const GUIDE = isSetupGuideEnabled();
 function sectionsFor(people: boolean, ideas: boolean, work: boolean) {
   return buildNav({
     lifecycle: isLifecycleUiEnabled(),
-    brandKit: isBrandKitUiEnabled(),
     // Phase 2's Review also holds failed posts, Vizzy drafts and content sign-off.
     review: isLifecycleUiEnabled() || PHASE2,
     phase3: isNavV2Phase3Enabled(),

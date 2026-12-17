@@ -3,7 +3,6 @@
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { Sparkles, X } from "lucide-react";
-import { isBrandKitUiEnabled } from "@/lib/content/brandKit";
 import { isLifecycleUiEnabled } from "@/lib/lifecycle/flags";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { activeNavKey, buildNav } from "@/lib/nav/model";
@@ -15,7 +14,6 @@ import { isHome, useShell } from "./ShellProvider";
 
 const ITEMS = buildNav({
   lifecycle: isLifecycleUiEnabled(),
-  brandKit: isBrandKitUiEnabled(),
   review: true,
   phase3: isNavV2Phase3Enabled(),
   // Work's key resolves whatever WORK_ENABLED says: the page itself answers not found while it is off.

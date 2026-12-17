@@ -179,9 +179,9 @@ export function applyGeneratedImage(
     imagePrompt: string | null;
     aspect: EbookImageSlot["aspect"];
     contextPrompt?: string;
-    /** The image's own style, saved with it (BRAND_IMAGE_STYLE_ENABLED); absent = left as it is. */
+    /** The image's own style, saved with it; absent = left as it is. */
     imageStyleId?: string | null;
-    /** The cover as a report cover and its words (IMAGE_FORMATS_ENABLED); any other cover clears them. */
+    /** The cover as a report cover and its words; any other cover clears them. */
     format?: EbookImageSlot["format"];
     formatInputs?: EbookImageSlot["formatInputs"];
   },

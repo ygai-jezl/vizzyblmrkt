@@ -42,8 +42,6 @@ beforeEach(async () => {
   db = new FakeFirestore();
   store.db = db;
   removed = [];
-  vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "true");
-  vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
   vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
   db.seed("tenants", "ten_hearth", {
     tenantName: "Hearth Bakery",

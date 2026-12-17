@@ -5,7 +5,6 @@ import { countBrandAssetsUpTo, recordBrandAsset } from "@/lib/admin/brandAssets"
 import { EMAIL_HEADER_IMAGE_LIMITS } from "@/lib/types/tenant";
 import { readImageSize, stripImageMetadata } from "@/lib/email/imageSize";
 import { emailStyleAdmin } from "@/lib/email/emailStyleAdmin";
-import { isEmailHeaderOptionsEnabled } from "@/lib/email/flags";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,7 +20,7 @@ function headerImageTitle(name: unknown): string {
 
 /**
  * Upload an email header image (Brand › Email style, `file` in FormData). Admin-only, like
- * every change on that page, and only with EMAIL_HEADER_OPTIONS_ENABLED. PNG or JPEG only
+ * every change on that page. PNG or JPEG only
  * (declared AND sniffed: Outlook can't show WebP), at most 1 MB and 1200 × 2400 (the page
  * downsizes first, so the size check mainly stops a direct call), and at most 20 per tenant.
  * The size is read from the file itself and recorded on the row. The bytes, without their
@@ -33,9 +32,6 @@ export async function POST(req: Request) {
   const g = await emailStyleAdmin(req);
   if (!g.ok) return g.response;
   const { ctx } = g;
-  if (!isEmailHeaderOptionsEnabled()) {
-    return NextResponse.json({ error: "header_options_disabled" }, { status: 503 });
-  }
 
   const form = await req.formData().catch(() => null);
   const file = form?.get("file");

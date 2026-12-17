@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Uploading an email header image: Email style's admin gate, then the header-options flag;
-// PNG/JPEG only (declared and sniffed), at most 1 MB and 1200 × 2400 read from the file itself,
-// at most 20; stored without its metadata and recorded under `header` with that size.
+// Uploading an email header image: Email style's admin gate; PNG/JPEG only (declared and
+// sniffed), at most 1 MB and 1200 × 2400 read from the file itself, at most 20; stored without
+// its metadata and recorded under `header` with that size.
 const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
 vi.mock("@/lib/auth/session", () => session);
 const assets = vi.hoisted(() => ({ countBrandAssetsUpTo: vi.fn(), recordBrandAsset: vi.fn() }));
@@ -43,8 +43,6 @@ function req(file: Uint8Array | null, name = "Spring banner.png", type = "image/
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("EMAIL_STYLE_ENABLED", "true");
-  vi.stubEnv("EMAIL_HEADER_OPTIONS_ENABLED", "true");
   session.getAdminContext.mockResolvedValue(admin);
   assets.countBrandAssetsUpTo.mockResolvedValue(3);
   assets.recordBrandAsset.mockImplementation(async (scope: { tenantId: string }, input: Record<string, unknown>) => ({
@@ -71,23 +69,6 @@ function expectNothingStored() {
 }
 
 describe("POST /api/admin/brand-kit/email-style/header-images", () => {
-  it("503s with the Email style off, before sign-in", async () => {
-    vi.stubEnv("EMAIL_STYLE_ENABLED", "");
-    const res = await POST(req(png(1200, 300)));
-    expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({ error: "email_style_disabled" });
-    expect(session.getAdminContext).not.toHaveBeenCalled();
-    expectNothingStored();
-  });
-
-  it("503s with the header options off", async () => {
-    vi.stubEnv("EMAIL_HEADER_OPTIONS_ENABLED", "false");
-    const res = await POST(req(png(1200, 300)));
-    expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({ error: "header_options_disabled" });
-    expectNothingStored();
-  });
-
   it("401s signed out and 403s for a member (uploading is admin-only)", async () => {
     session.getAdminContext.mockResolvedValue(null);
     expect((await POST(req(png(1200, 300)))).status).toBe(401);

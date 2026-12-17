@@ -142,6 +142,7 @@ const ALL_METERED: readonly MeteredFeature[] = [
   "publishers",
   "publisher_articles",
   "room_chat",
+  "site_build",
 ];
 
 const NO_LIMITS: Record<Allowance, null> = {
@@ -258,6 +259,7 @@ export const FEATURE_LABELS: Record<PlanFeature, string> = {
   publishers: "Publishers",
   publisher_articles: "Publisher articles",
   room_chat: "Ask the room",
+  site_build: "Vizzy writes pages",
   ...(Object.fromEntries(ENTERPRISE_FEATURES.map((f) => [f.id, f.label])) as Record<EnterpriseFeature, string>),
 };
 

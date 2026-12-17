@@ -1,6 +1,4 @@
-import { notFound } from "next/navigation";
 import { requireAdminContext } from "@/lib/auth/session";
-import { isBrandKitEnabled } from "@/lib/content/brandKit";
 import { CategoryGrid } from "@/components/admin/brand-kit/CategoryGrid";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { isPublishersEnabled } from "@/lib/publishers/flags";
@@ -14,7 +12,6 @@ export const dynamic = "force-dynamic";
  */
 export default async function BrandKitPage() {
   await requireAdminContext();
-  if (!isBrandKitEnabled()) notFound();
 
   // Nav v2 phase 3: this is Brand, the one home for how the brand looks and sounds.
   const phase3 = isNavV2Phase3Enabled();

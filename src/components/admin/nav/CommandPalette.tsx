@@ -31,7 +31,6 @@ import {
 import { openHowTo } from "@/components/help/openHowTo";
 import { isSetupGuideEnabled } from "@/lib/help/flags";
 import { shownHelpPages } from "@/lib/help/pages";
-import { isBrandKitUiEnabled } from "@/lib/content/brandKit";
 import { isInvitesUiEnabled } from "@/lib/invites/flags";
 import { isLifecycleUiEnabled } from "@/lib/lifecycle/flags";
 import { isInsightsHubEnabled, isNavV2Phase3Enabled } from "@/lib/nav/flags";
@@ -92,7 +91,7 @@ const SEARCH = isSearchUiEnabled();
  * (from the server) the Launches area Ideas, and `work` (from the server) adds Work.
  */
 const navItems = (people: boolean, ideas: boolean, work: boolean) =>
-  buildNav({ lifecycle, brandKit: isBrandKitUiEnabled(), review: true, phase3: PHASE3, people, ideas, work }).flatMap((s) => s.items);
+  buildNav({ lifecycle, review: true, phase3: PHASE3, people, ideas, work }).flatMap((s) => s.items);
 
 /**
  * An area's other words, in the words in use (`ideas`, from the server): Ideas were Launches, so

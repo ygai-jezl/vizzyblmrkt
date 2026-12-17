@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { forgetAllEditMemories, listEditMemories } from "@/lib/agents/memoryBank";
-import { isBrandVoiceEnabled } from "@/lib/content/brandKit";
 import { guardLearningRoute, isLearningOff } from "@/lib/content/editor/vizzyLearningAccess";
 import { memoryListLogEntry, writeLearnLog } from "@/lib/loops/learnLog";
 
@@ -29,7 +28,7 @@ export async function GET(req: Request) {
     return NextResponse.json({
       learn: !off,
       memories,
-      canAddToBrandVoice: g.ctx.role === "admin" && isBrandVoiceEnabled(),
+      canAddToBrandVoice: g.ctx.role === "admin",
     });
   } catch (err) {
     console.warn("[edit-vizzy] memories failed:", err instanceof Error ? err.message.slice(0, 200) : "error");

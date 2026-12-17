@@ -23,7 +23,7 @@ import { barParts, escapeSelection, liveSelection, selectBlock, selectedBlock, s
 import { adoptFromServer, canRedo, canUndo, recordChange, redo, startHistory, undo, undoKey, type History } from "@/components/sites/editor/undo";
 import { useDraftAutosave } from "@/components/sites/editor/useDraftAutosave";
 import type { PageLookKey } from "@/lib/looks/keys";
-import { startingBlock } from "@/lib/sites/blocks/firstDraft";
+import { startingBlock } from "@/lib/sites/blocks/starting";
 import { addBlock, freeBlockId, moveBlock, moveBy, removeBlock, setHidden as setBlockHidden } from "@/lib/sites/blocks/order";
 import type { Block, HideableKind, PageDraft } from "@/lib/sites/blocks/schema";
 import type { SitePageView as View } from "@/lib/sites/pages/admin";

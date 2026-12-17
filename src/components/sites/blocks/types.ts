@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { PageLookKey } from "@/lib/looks/keys";
 import type { PageTokens } from "@/lib/looks/tokens";
-import { STARTING_WORD_KEYS } from "@/lib/sites/blocks/firstDraft";
+import { STARTING_WORD_KEYS } from "@/lib/sites/blocks/starting";
 import type { FooterLinks } from "./FooterBlock";
 
 /** A page's words in its language: a catalogue key, with values for its {placeholders}. */

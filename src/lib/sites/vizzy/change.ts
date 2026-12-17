@@ -10,7 +10,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import type { Campaign } from "@/lib/types/campaign";
 import type { PageCheck, SitePage } from "@/lib/types/sitePage";
 import type { Tenant } from "@/lib/types/tenant";
-import { fit } from "../blocks/firstDraft";
+import { fit } from "../blocks/starting";
 import { BLOCK_LIMITS, BlockSchema, PageDraftSchema, type PageDraft, type Quote, type VizzyBlock, type VizzyBlockKind } from "../blocks/schema";
 import { runPageChecks } from "../pages/checkRunner";
 import { getSitePage, sameDraft, saveSitePageDraft, type ServiceResult } from "../pages/service";

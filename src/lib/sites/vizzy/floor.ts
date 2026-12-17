@@ -1,6 +1,6 @@
 import { aiTellsIn } from "@/lib/content/writingRules";
 import type { PageLookKey } from "@/lib/looks/keys";
-import { fit } from "../blocks/firstDraft";
+import { fit } from "../blocks/starting";
 import { BLOCK_LIMITS, blockOf, cleanText, COUNT_TOKEN, findBlock, isVizzyBlockKind, PageDraftSchema, VIZZY_BLOCK_KINDS, type PageDraft, type Quote } from "../blocks/schema";
 import type { QuoteCandidate } from "./plan";
 import type { PageSources } from "./sources";

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { getMessage } from "@/lib/i18n/messages";
-import { firstDraft, fit, STARTING_WORD_KEYS, startingBlock } from "./firstDraft";
+import { firstDraft } from "./firstDraft";
+import { fit, STARTING_WORD_KEYS, startingBlock } from "./starting";
 import { BlockSchema, blockOf, findBlock, HIDEABLE_BLOCKS, isBlockShown, shownWhileEditing, type HideableKind } from "./schema";
 
 // Make a page's first draft comes from the idea's own words, with no model call.

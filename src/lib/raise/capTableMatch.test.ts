@@ -3,7 +3,7 @@ import type { UseRead, UseResult } from "@/lib/connectors/byUse";
 import type { MeaningKey } from "@/lib/metrics/meanings";
 import { healthyAt } from "@/lib/connectors/health";
 import { ACME, ACME_MEMBER, FERNHILL } from "@/lib/raise/docs/testing/fixtures";
-import { createDataConnection } from "@/lib/tenant";
+import { changeDataConnection, createDataConnection } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { freshCollect } from "@/lib/types/dataConnection";
 import { readByUse, whoReadsUse } from "@/lib/connectors/byUse";
@@ -137,6 +137,9 @@ describe("for a person who can't read the cap table", () => {
     // An admin is told the place.
     expect(await capTableIssues(ACME, write, d)).toEqual([{ where: "answer", code: "cap_table", words: WORDS }]);
     expect(reader).toHaveBeenCalledTimes(1);
+    // Once the brand's own connection lets members read, a member is told the place too.
+    expect(await changeDataConnection(ACME, ID, () => ({ patch: { grants: [{ to: "members", can: "read" }] }, activity: [{ kind: "grants_changed", by: "usr_admin", at, code: "members_read" }] }), db)).toMatchObject({ ok: true });
+    expect(await capTableIssues(ACME_MEMBER, write, d)).toEqual([{ where: "answer", code: "cap_table", words: WORDS }]);
   });
 });
 

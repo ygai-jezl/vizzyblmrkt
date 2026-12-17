@@ -185,7 +185,8 @@ describe("the check's budget", () => {
     expect(busy.reader).toHaveBeenCalledTimes(2);
   });
 
-  it("checks or refuses each of 15 FAQ answers in a minute while YouGrow's own limit says busy, never letting one through unchecked", async () => {
+  // Through the FAQ path and the real read with a busy limiter: carta.test.ts.
+  it("refuses each of 15 writes while the read says busy, and keeps nothing, so each write asks again", async () => {
     const busy: UseResult = { reads: [read("cap_totals", [{ m: { capFullyDiluted: 10_240_000 } }])], failed: [{ connectionId: "dcn_cap", connectorId: "carta", code: "busy", stream: "round_values" }] };
     const { d, reader } = deps(busy);
     for (let i = 0; i < 15; i++) expect(await capTableIssues(ACME, { places: [{ where: "answer", text: `Our post money is $19.9M (${i})` }] }, d)).toEqual([{ where: null, code: "cap_unchecked", words: CAP_UNCHECKED_WORDS }]);

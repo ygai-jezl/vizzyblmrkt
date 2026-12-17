@@ -50,6 +50,10 @@ const { discover } = await import("../oauth/discovery");
 const { check, disconnect, listAccounts, listForActor, onePerBrandConnectionId, pickAccount, readLiveFor, readLiveManyFor, setGrants } = await import("../service");
 const { agentConnections, agentLiveRead } = await import("../agentApi");
 const { readByUse } = await import("../byUse");
+const { addFaqQuestions, readFaq } = await import("@/lib/raise/said/faq");
+const { faqAgentChange } = await import("@/lib/raise/said/faqApi");
+const { CAP_UNCHECKED_WORDS } = await import("@/lib/raise/capTableMatch");
+const { reasonsOn } = await import("@/lib/raise/said/testing/env");
 const { getConnector, readyMethods } = await import("../registry");
 const { forTenant } = await import("@/lib/tenant");
 
@@ -935,6 +939,26 @@ describe("the whole cap table in one read", () => {
     const one = await readByUse(A, "equity.cap_table", { measures: ["capFullyDiluted"], by: "day", period: "last_7_days" }, { ...deps(s), job: "cap_table_check" });
     expect(one.reads).toEqual([]);
     expect(one.failed.map((f) => f.code)).toEqual(["no_read_grant"]);
+  });
+
+  it("refuses each of 15 FAQ answers in a minute while the brand's own limit says busy, with nothing asked of Carta and none let through unchecked", async () => {
+    const s = named();
+    await given(s);
+    reasonsOn(["VIZZY_RAISE_ENABLED"]);
+    // The real read the match makes, with the connector limit saying busy to every request.
+    const busy = async () => true;
+    const log = vi.fn();
+    const capTable = { read: (ctx: TenantContext) => readByUse(ctx, "equity.cap_table", ask, { ...deps(s), limit: busy, job: "cap_table_check" }), log };
+    await addFaqQuestions(A, ["Is your post money about $19.9M?"], { db, now: NOW });
+    const [question] = await readFaq(A, db);
+    const before = s.mcpRequests.length;
+    for (let i = 0; i < 15; i++) {
+      const r = await faqAgentChange(A, { op: "answer", id: question!.id, answer: i % 2 ? "Yes, about $19.9M." : "Yes, $19.9M." }, { db, granted: async () => true, capTable });
+      expect(r).toEqual({ status: 400, body: { error: "cap_unchecked", issues: [CAP_UNCHECKED_WORDS] } });
+    }
+    expect(s.mcpRequests.length).toBe(before);
+    expect((await readFaq(A, db))[0]!.answer ?? null).toBeNull();
+    expect(log).toHaveBeenCalledWith("[raise] cap table check couldn't read, so the write waits", { host: "mcp.app.carta.com", code: "busy" });
   });
 
   it("gives each stream its own answer: one the login can't see fails alone, and the rest are read in the same session", async () => {

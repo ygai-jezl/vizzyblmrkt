@@ -49,9 +49,9 @@ export const BASE44_WORDS = {
       waiting: "Waiting for your first sign in. This checks every few seconds.",
       connectedTitle: "Your app is connected",
       connected: (time: string) => `A sign in arrived at ${time}. The secret is hidden now: make a new one any time on the product's Integration guide.`,
-      wrongTitle: "Base44 sent a different secret",
+      wrongTitle: "The secret didn't match",
       wrong: (time: string) =>
-        `Your app called YouGrow at ${time} with this product's key, but the secret didn't match. Copy the secret again, replace ${BASE44_SECRET} in Base44's Secrets, publish, then sign in again.`,
+        `A call at ${time} used this product's key id with a different secret. If that was your app, copy the secret again, replace ${BASE44_SECRET} in Base44's Secrets, publish, then sign in again.`,
       copyAgain: "Copy secret again",
       stillWaiting: "Still waiting for a sign in that works. This checks every few seconds.",
     },
@@ -67,6 +67,37 @@ export const BASE44_WORDS = {
       setUp: "Set it up",
     },
     done: "Done",
+  },
+
+  /**
+   * The product's Base44 panel, at the top of its Integration guide (build plan v3): the two
+   * credentials a Base44 app uses, in plain names, each with where it goes in Base44.
+   */
+  panel: {
+    title: "Your Base44 connection",
+    lead: "Two different credentials. Each goes in one place in Base44.",
+    secret: {
+      title: "App secret",
+      body: "Your app's function sends each sign up with it.",
+      where: "In Base44: Secrets, as",
+      waiting: "No call yet",
+      lastUsed: (when: string) => `Last used ${when}`,
+      wrong: (when: string) => `A call used a different secret at ${when}`,
+      makeNew: "Make a new secret",
+      making: "Making a new secret",
+      oldWorks: "The old one keeps working for 24 hours.",
+      shownOnce: `Copy it now: YouGrow shows it once. Replace ${BASE44_SECRET} in Base44's Secrets with it, then publish.`,
+    },
+    ai: {
+      title: "Base44's AI key",
+      body: "A second key, for Base44's AI, not your app. With it Base44's AI proposes your app's steps for you to review. Needs Base44's Builder plan.",
+      where: "In Base44: MCP settings, as a Bearer header",
+      note: "Opens Sites and Products for this brand, with your role. Lasts 90 days. Listed on Work keys.",
+      setUp: "Set it up",
+      hide: "Hide the steps",
+    },
+    settings: "This product's app secret and Base44's AI key are on its Integration guide.",
+    openGuide: "Open the Integration guide",
   },
 
   /** The keys step, for a Base44 app. */
@@ -96,26 +127,26 @@ export const BASE44_WORDS = {
   preview: "Preview the prompt",
 
   /**
-   * Route 2 (BASE44_MCP_ENABLED): Base44's AI calls YouGrow itself with a key of its own. In Connect a
-   * product, a second tab beside the prompt; on a product's Integration guide, its own section.
+   * Base44's AI (BASE44_MCP_ENABLED): a key of its own, made in the product's Base44 panel once the
+   * app is connected (build plan v3), so Base44's AI can propose the app's steps.
    */
   ai: {
     tabPrompt: "Paste a prompt",
     tabAi: "Connect Base44's AI",
     title: "Connect Base44's AI to YouGrow",
-    intro: "Base44's AI calls YouGrow itself: it gets the function to write and the name of the secret to ask you for, checks your first sign up arrives, and can propose your app's steps for you to review.",
+    intro: "With a key of its own, Base44's AI can look at your app and propose its getting started steps and facts, for you to review on Learn from repo. It can check your connection too.",
     keyTitle: "Make a key for Base44's AI",
     keyText: "The key opens Sites and Products for this whole brand, never Work, and acts with your role. Everyone in the Base44 workspace you add it to, and every app there, can use it. YouGrow shows it once.",
     makeKey: "Make key",
     making: "Making the key",
     shownOnce: "Copy it now: YouGrow shows it once. Paste it only into Base44's settings, never into the AI chat or your app's code.",
-    signInNote: `Your product is saved, and after you sign in you come back to its Integration guide to make the key. Keep the secret you copied: Base44's AI asks for ${BASE44_SECRET}.`,
+    signInNote: "After you sign in you come back to this product's Integration guide to make the key.",
     signIn: "Sign in again",
     addTitle: "Add YouGrow in Base44",
     addWait: "Make the key first. Then these are the settings to fill in.",
     askTitle: "Ask Base44's AI",
-    prompt: "Use YouGrow to send my app's sign ups to YouGrow, and check the first one arrives.",
-    askText: `When it asks for ${BASE44_SECRET} with a Set secrets request, enter the secret in that form, never in the chat. Then publish the app and sign in with a test account.`,
+    prompt: "Use YouGrow to look at my app and propose its getting started steps and facts, for me to review in YouGrow.",
+    askText: "Base44's AI sends what it proposes to YouGrow. Nothing changes until you tick what's right on Learn from repo.",
     copy: "Copy",
     copied: "Copied",
   },

@@ -41,12 +41,14 @@ export function ConnectionDetail({ connectionId, canEdit, base44Ai = null }: { c
   const [catalogDirty, setCatalogDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab | null>(null);
+  /** Built with Base44, while BASE44_CONNECT_ENABLED is on: its credentials live in the guide's Base44 panel. */
+  const [base44, setBase44] = useState(false);
 
   const load = useCallback(async () => {
     const r = await api<{
       connection: PublicConnection;
       diagnostics: ConnectionDiagnostics | null;
-      features?: { entities?: boolean; catalogHistory?: boolean; dateFacts?: boolean; personView?: boolean; stageClocks?: boolean };
+      features?: { entities?: boolean; catalogHistory?: boolean; dateFacts?: boolean; personView?: boolean; stageClocks?: boolean; base44?: boolean };
     }>(
       `/api/admin/connections/${connectionId}`,
     );
@@ -59,6 +61,7 @@ export function ConnectionDetail({ connectionId, canEdit, base44Ai = null }: { c
     setDateFacts(Boolean(r.data.features?.dateFacts));
     setPersonView(Boolean(r.data.features?.personView));
     setStageClocks(Boolean(r.data.features?.stageClocks));
+    setBase44(Boolean(r.data.features?.base44) && r.data.connection.builtWith?.platform === "base44");
     // ?tab=learn (etc.) opens a tab directly — e.g. from the setup wizard.
     const asked = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("tab") : null;
     const valid: Tab[] = ["setup", "sandbox", "events", "users", "test", "learn", "catalog", "guide", "settings"];
@@ -161,8 +164,10 @@ export function ConnectionDetail({ connectionId, canEdit, base44Ai = null }: { c
           onSaved={() => void load()}
         />
       ) : null}
-      {tab === "guide" ? <IntegrationGuide connection={connection} base44Ai={base44Ai} /> : null}
-      {tab === "settings" ? <ConnectionSettings connection={connection} canEdit={canEdit} stageClocks={stageClocks} onSaved={() => void load()} /> : null}
+      {tab === "guide" ? <IntegrationGuide connection={connection} base44Ai={base44Ai} canEdit={canEdit} onSaved={() => void load()} /> : null}
+      {tab === "settings" ? (
+        <ConnectionSettings connection={connection} canEdit={canEdit} stageClocks={stageClocks} base44={base44} onOpenGuide={() => openTab("guide")} onSaved={() => void load()} />
+      ) : null}
     </div>
   );
 }

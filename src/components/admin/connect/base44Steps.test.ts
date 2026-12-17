@@ -5,7 +5,7 @@ import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { BASE44_SECRET } from "@/lib/connect/base44Code";
 import { BASE44_WORDS } from "@/lib/connect/base44Words";
 import { Base44AiKey, base44KeyName, base44KeyRequest, CopyLine } from "./Base44AiKey";
-import { Base44SecretStep, Base44Steps, Base44WhatsNext, MASKED_SECRET } from "./Base44Steps";
+import { BASE44_AI_ANCHOR, Base44SecretStep, Base44Steps, Base44WhatsNext, MASKED_SECRET } from "./Base44Steps";
 import { Base44Status } from "./Base44Status";
 import { CopyAgentPrompt } from "./CopyAgentPrompt";
 import { Base44Card } from "@/components/admin/home/Base44Card";
@@ -123,7 +123,7 @@ describe("Connect your Base44 app", () => {
     expect(html).not.toContain(C.next.ai); // only once the app is connected
     const next = renderToStaticMarkup(createElement(Base44WhatsNext, { connectionId: "con 1" }));
     expect(text(next)).toContain(`${C.next.ai} ${C.next.optional} ${C.next.aiBody}`);
-    expect(next).toContain('href="/admin/products/con%201?tab=guide"');
+    expect(next).toContain(`href="/admin/products/con%201?tab=guide#${BASE44_AI_ANCHOR}"`);
   });
 
   it("masks the key it shows until the person asks to see it, and shows other lines whole", () => {
@@ -137,13 +137,16 @@ describe("Connect your Base44 app", () => {
     expect(plain).not.toContain("Show the key");
   });
 
-  it("route 2 makes a Base44 key for Sites and Products only, and waits for it before the settings", () => {
+  it("Base44's AI key is for Sites and Products only, and waits for it before the settings", () => {
     expect(base44KeyRequest("Notes app")).toEqual({ name: "Base44 workspace, from Notes app", app: "base44", access: "read_write", expiresInDays: 90, sessions: false, transcripts: false, permissions: ["sites", "products"] });
     expect(base44KeyName("x".repeat(80))).toHaveLength(60);
     const html = text(renderToStaticMarkup(createElement(Base44AiKey, { ai: { urls: URLS }, productName: "Notes app", afterSignIn: "/admin/products/con_1?tab=guide" })));
     for (const w of [BASE44_WORDS.ai.intro, BASE44_WORDS.ai.keyTitle, BASE44_WORDS.ai.makeKey, BASE44_WORDS.ai.addTitle, BASE44_WORDS.ai.addWait, BASE44_WORDS.ai.askTitle, BASE44_WORDS.ai.prompt]) expect(html, w).toContain(w);
     expect(html).not.toContain("/api/mcp/sites");
-    expect(BASE44_WORDS.ai.askText).toContain(`${BASE44_SECRET} with a Set secrets request`);
+    // Made once the app is connected: Base44 already has the secret, so it never asks for it here.
+    expect(BASE44_WORDS.ai.askText).not.toContain(BASE44_SECRET);
+    expect(BASE44_WORDS.ai.signInNote).not.toContain(BASE44_SECRET);
+    expect(BASE44_WORDS.ai.askText).toContain("Learn from repo");
   });
 
   it("keeps the coding agent's copy box as it was", () => {

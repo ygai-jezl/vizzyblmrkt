@@ -13,6 +13,9 @@ import { Button, CopyField } from "./ui";
 
 const W = BASE44_WORDS.connect;
 
+/** The anchor on a product's Integration guide What's next links to, so Base44's AI steps open on arrival. */
+export const BASE44_AI_ANCHOR = "base44-ai";
+
 /** How often the last step asks whether a sign in has arrived. */
 export const BASE44_STATUS_POLL_MS = 4000;
 
@@ -185,7 +188,7 @@ export function Base44WhatsNext({ connectionId }: { connectionId: string }) {
         </div>
         <a
           className="inline-flex items-center rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm font-medium text-neutral-800 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-200"
-          href={`/admin/products/${encodeURIComponent(connectionId)}?tab=guide`}
+          href={`/admin/products/${encodeURIComponent(connectionId)}?tab=guide#${BASE44_AI_ANCHOR}`}
         >
           {W.next.setUp}
         </a>
@@ -294,7 +297,7 @@ export function Base44SecretStep({
   );
 }
 
-function SecretLine({
+export function SecretLine({
   label,
   value,
   masked = false,

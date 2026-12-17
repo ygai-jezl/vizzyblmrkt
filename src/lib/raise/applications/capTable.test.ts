@@ -260,7 +260,7 @@ describe("the cap table in application drafts", () => {
     };
     const read = vi.fn(async (_c: TenantContext, _u: string, _ask: UseAsk) => answer);
     const before = JSON.stringify(await readApplication(ACME, id, { db }));
-    const body = (await capOf(id, ACME, { capTable: undefined, capTableDeps: { read, limited: no } })).body as ApplicationCapTable;
+    const body = (await capOf(id, ACME, { capTable: undefined, capTableDeps: { read, limited: no, connections: async () => [{ id: "dcn_cccccccccccccccccccc", name: "Ledgerly", gives: true, picked: true, noun: "company", lists: new Map() }] } })).body as ApplicationCapTable;
     expect(body.capTable).toEqual({ state: "read", figures: ["Fully diluted shares: 10,000,000 (from Ledgerly, as of 25 Nov)"] });
     expect(JSON.stringify(await readApplication(ACME, id, { db }))).toBe(before);
     expect(JSON.stringify(await readApplication(ACME, id, { db }))).not.toContain("10,000,000");

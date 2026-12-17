@@ -20,9 +20,13 @@ import { isRaiseCapTableEnabled } from "./flags";
  *   and one outcome on the connection's health, from the brand's connections that give the cap
  *   table and feed planning (members and Vizzy may both read them). With several, the first that
  *   answered is used.
- * - Our own limit (CAP_TABLE_LIMIT) stops a brand opening the tab over and over from reading its
- *   tool each time: a read over it says busy and reads nothing. So does the tool's own: a read it
- *   turns away as busy says busy too, never that it failed.
+ * - The brand's own connections are looked at first: a brand with no cap table to read never reads
+ *   the tool and is never counted against our own limit (CAP_TABLE_LIMIT), which stops a brand
+ *   opening the tab over and over from reading its tool each time: a read over it says busy and
+ *   reads nothing. So does the tool's own: a read it turns away as busy says busy too.
+ * - A read under way for the same brand and the same person (or Vizzy) is shared: a page, a save
+ *   and Vizzy asking at once read the tool once, and a read a save stopped waiting for still answers
+ *   the page that asks again, counted once.
  * - A list the tool's role refused says so on its own part (the tool's roles can hide one list but
  *   not another). A sign in that ended, or one that can't read the company picked any more (or a
  *   list answered for another company), stops the whole read: the connection needs attention.
@@ -143,6 +147,8 @@ export interface CapTableDeps {
   limited?: (ctx: TenantContext) => Promise<boolean>;
   /** The live read of the tool's lists together, as whoever asked (tests pass their own). */
   liveMany?: typeof readLiveManyFor;
+  /** The brand's cap table connections (tests pass their own). */
+  connections?: (ctx: TenantContext) => Promise<readonly CapConnection[]>;
 }
 
 /** Vizzy reading for the person whose role its signed token carries; a token with no role reads as a member. */
@@ -223,7 +229,7 @@ const stopping = (whys: readonly CapTableWhy[]): CapTableWhy | null => (whys.inc
 /** The part one of the tool's lists gives, by the meanings it reads. */
 const partOf = (meanings: readonly string[]): CapTablePart | null => PARTS.find((p) => CAP_TABLE_PARTS[p].some((k) => meanings.includes(k))) ?? null;
 
-interface CapConnection {
+export interface CapConnection {
   id: string;
   name: string;
   /** It gives the cap table: what it reads is chosen, and members and Vizzy may both read it. */
@@ -241,6 +247,7 @@ interface CapConnection {
  * which part refused, or that the company isn't chosen yet. Never read otherwise.
  */
 async function capConnections(ctx: TenantContext, deps: CapTableDeps): Promise<Map<string, CapConnection>> {
+  if (deps.connections) return new Map((await deps.connections(ctx)).map((c) => [c.id, c] as const));
   const manifestOf = deps.manifestOf ?? getConnector;
   const rows = await forTenant(ctx, deps.db).dataConnections.find({ where: [["status", "==", "connected"]], limit: 50, select: ["tenantId", "connectorId", "account", "grants"] });
   const out = new Map<string, CapConnection>();
@@ -252,9 +259,32 @@ async function capConnections(ctx: TenantContext, deps: CapTableDeps): Promise<M
   return out;
 }
 
-/** The brand's cap table now, for the Room tab or an application, read as `actor`. The read keeps no figure. */
-export async function readCapTable(ctx: TenantContext, actor: ConnectorActor, deps: CapTableDeps = {}): Promise<CapTable> {
+/** Reads under way, by brand and reader: shared until they finish, never kept after. */
+const underWay = new Map<string, Promise<CapTable>>();
+const readerOf = (a: ConnectorActor) => (a.kind === "human" ? `human:${a.uid}` : a.kind === "agent" ? `agent:${a.agent}:${a.forRole ?? ""}` : `job:${a.job}`);
+
+/**
+ * The brand's cap table now, for the Room tab or an application, read as `actor`, sharing a read
+ * already under way for the same brand and reader. The read keeps no figure.
+ */
+export function readCapTable(ctx: TenantContext, actor: ConnectorActor, deps: CapTableDeps = {}): Promise<CapTable> {
+  const key = `${ctx.tenantId}|${readerOf(actor)}`;
+  const was = underWay.get(key);
+  if (was) return was;
+  const now = readCapTableNow(ctx, actor, deps).finally(() => underWay.delete(key));
+  underWay.set(key, now);
+  return now;
+}
+
+async function readCapTableNow(ctx: TenantContext, actor: ConnectorActor, deps: CapTableDeps): Promise<CapTable> {
   if (!isRaiseCapTableEnabled()) return { state: "off" };
+  // The brand's own connections first: with no cap table to read, the tool is never read or counted.
+  const conns = await capConnections(ctx, deps).catch(() => new Map<string, CapConnection>());
+  if (![...conns.values()].some((c) => c.gives)) {
+    // Signed in, but the company isn't chosen yet: only the person who signed in can choose it.
+    const unpicked = [...conns.values()].find((c) => !c.picked);
+    return unpicked ? { state: "unpicked", connector: unpicked.name, noun: unpicked.noun } : { state: "none" };
+  }
   const limited = deps.limited ?? ((c: TenantContext) => isRateLimited(`tenant:${c.tenantId}`, CAP_TABLE_LIMIT, { db: deps.db }));
   if (await limited(ctx).catch(() => true)) return { state: "busy" };
   const read = deps.read ?? readByUse;
@@ -274,14 +304,9 @@ export async function readCapTable(ctx: TenantContext, actor: ConnectorActor, de
   // The connection used: the first that answered any list.
   const answered = r.reads[0]?.connectionId;
   if (!answered) {
-    if (!r.failed.length) {
-      // Signed in, but the company isn't chosen yet: only the person who signed in can choose it.
-      const unpicked = [...(await capConnections(ctx, deps).catch(() => new Map<string, CapConnection>())).values()].find((c) => !c.picked);
-      return unpicked ? { state: "unpicked", connector: unpicked.name, noun: unpicked.noun } : { state: "none" };
-    }
+    if (!r.failed.length) return { state: "none" };
     const whys = r.failed.map((f) => capTableWhy(f.code));
     if (whys.every((w) => w === "busy")) return { state: "busy" };
-    const conns = await capConnections(ctx, deps).catch(() => new Map<string, CapConnection>());
     const conn = conns.get(r.failed[0]!.connectionId);
     const why: CapTableWhy = stopping(whys) ?? (whys.every((w) => w === "role_refused") ? "role_refused" : "failed");
     return { state: "unread", connector: conn?.name ?? "", why, ...(why === "account_refused" ? { noun: conn?.noun ?? "account" } : {}) };
@@ -301,7 +326,7 @@ export async function readCapTable(ctx: TenantContext, actor: ConnectorActor, de
   }
   const failed = r.failed.filter((f) => f.connectionId === answered);
   if (failed.length) {
-    const conn = (await capConnections(ctx, deps).catch(() => new Map<string, CapConnection>())).get(answered);
+    const conn = conns.get(answered);
     const lists = conn?.lists ?? new Map<string, readonly string[]>();
     // A sign in that ended, or a list answered for another company, mid read: the connection needs
     // attention, and nothing more is shown until a person fixes it.

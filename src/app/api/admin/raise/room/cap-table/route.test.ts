@@ -57,8 +57,10 @@ describe("/api/admin/raise/room/cap-table", () => {
     expect(await res.json()).toEqual({ state: "none", lines: { cap_table: CAP_TABLE_COPY.none } });
   });
 
-  it("says busy over our own limit", async () => {
-    limits.isRateLimited.mockResolvedValueOnce(true);
-    expect(await (await route.GET(req())).json()).toEqual({ state: "busy", lines: { cap_table: CAP_TABLE_COPY.busy } });
+  it("never counts a brand with no cap table connected against our own limit", async () => {
+    limits.isRateLimited.mockResolvedValue(true);
+    expect(await (await route.GET(req())).json()).toEqual({ state: "none", lines: { cap_table: CAP_TABLE_COPY.none } });
+    const calls = limits.isRateLimited.mock.calls as unknown as Array<[string, { prefix?: string }]>;
+    expect(calls.filter((c) => c[1]?.prefix === "raise_cap_table")).toEqual([]);
   });
 });

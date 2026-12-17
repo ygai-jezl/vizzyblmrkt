@@ -22,6 +22,7 @@ import { CAP_TABLE_ITEMS, CAP_TABLE_COPY, capDay, capMoney, capRoundWords, capTa
 // connector's own lists under a made-up name (Ledgerly). Every company, round and number is made up.
 
 const CONN = "dcn_cccccccccccccccccccc";
+const FERN_CONN = "dcn_ffffffffffffffffffff";
 const admin = humanActor(ACME);
 const ACME_MEMBER: TenantContext = { ...ACME, userId: "usr_member", role: "member" };
 /** The cap table connector's own lists under a made-up name, so a list that failed names its part. */
@@ -82,7 +83,7 @@ const read = vi.fn(async (ctx: TenantContext, use: string, ask: UseAsk, _deps?: 
 });
 const deps = (extra: Record<string, unknown> = {}) => ({ db, now: () => NOW, read: read as never, limited: async () => false, manifestOf, ...extra });
 
-beforeEach(() => {
+beforeEach(async () => {
   db = new FakeFirestore();
   __resetRateLimitState();
   asks = [];
@@ -94,6 +95,8 @@ beforeEach(() => {
   vi.stubEnv("CONNECTOR_MCP_ENABLED", "true");
   vi.stubEnv("CONNECTOR_MCP_OAUTH_ENABLED", "true");
   vi.stubEnv("RAISE_CAP_TABLE_ENABLED", "true");
+  // The brand's cap table connection: picked, and given to members and Vizzy.
+  await seedConnection(ACME, CONN, "ledgerly");
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -164,7 +167,6 @@ describe("reading the cap table", () => {
   });
 
   it("reads as whoever asked, and logs the read as theirs", async () => {
-    await seedConnection(ACME, CONN, "ledgerly");
     const { readByUse } = await import("@/lib/connectors/byUse");
     const liveMany = vi.fn(async (_c: TenantContext, _a: unknown, _id: string, queries: readonly unknown[]) => ({
       ok: true as const,
@@ -182,14 +184,37 @@ describe("reading the cap table", () => {
     expect(liveMany.mock.calls[1]![1]).toEqual({ kind: "human", uid: "usr_admin", role: "admin" });
   });
 
-  it("says there is no cap table when no connection gives one", async () => {
-    answer = { reads: [], failed: [] };
-    expect(await readCapTable(ACME, admin, deps())).toEqual({ state: "none" });
+  it("says there is no cap table when no connection gives one, and never reads or counts it", async () => {
+    db = new FakeFirestore();
+    const limited = vi.fn(async () => false);
+    expect(await readCapTable(ACME, admin, deps({ limited }))).toEqual({ state: "none" });
+    expect(read).not.toHaveBeenCalled();
+    expect(limited).not.toHaveBeenCalled();
+  });
+
+  it("shares a read under way for the same brand and reader, so it is read and counted once", async () => {
+    let finish!: (r: UseResult) => void;
+    read.mockImplementationOnce(async (ctx: TenantContext, use: string, ask: UseAsk) => {
+      asks.push({ ctx, use, ask });
+      return new Promise<UseResult>((resolve) => (finish = resolve));
+    });
+    const limited = vi.fn(async () => false);
+    const first = readCapTable(ACME, admin, deps({ limited }));
+    const again = readCapTable(ACME, admin, deps({ limited }));
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    finish(all());
+    expect((await first).state).toBe("read");
+    expect(await again).toEqual(await first);
+    expect(limited).toHaveBeenCalledTimes(1);
+    // Done, it isn't kept: the next read reads again.
+    expect((await readCapTable(ACME, admin, deps({ limited }))).state).toBe("read");
+    expect(read).toHaveBeenCalledTimes(2);
   });
 
   it("says to choose the company when the tool is signed in but hasn't one yet, and who can", async () => {
     answer = { reads: [], failed: [] };
     // Empty until the person who signed in picks it.
+    db = new FakeFirestore();
     await seedConnection(ACME, CONN, "ledgerly", { account: "" });
     const t = await readCapTable(ACME, admin, deps());
     expect(t).toEqual({ state: "unpicked", connector: "Ledgerly", noun: "company" });
@@ -207,6 +232,7 @@ describe("reading the cap table", () => {
     for (let i = 0; i < CAP_TABLE_LIMIT.burstLimit; i++) expect((await readCapTable(ACME, admin, limitedDeps)).state).toBe("read");
     expect((await readCapTable(ACME, admin, limitedDeps)).state).toBe("busy");
     // Another brand has its own count.
+    await seedConnection(FERNHILL, FERN_CONN, "ledgerly");
     expect((await readCapTable(FERNHILL, admin, limitedDeps)).state).toBe("read");
   });
 
@@ -225,7 +251,6 @@ describe("reading the cap table", () => {
   });
 
   it("names the tool whose role refused one list, and still shows the rest", async () => {
-    await seedConnection(ACME, CONN, "ledgerly");
     answer = without("option_pool", "role_refused");
     const t = await readCapTable(ACME, admin, deps());
     if (t.state !== "read") throw new Error(t.state);
@@ -237,7 +262,6 @@ describe("reading the cap table", () => {
   });
 
   it("stops at a sign in that ended, in the tool's words, and names the tool when nothing was read", async () => {
-    await seedConnection(ACME, CONN, "ledgerly");
     answer = without("share_classes", "signin_again");
     expect(await readCapTable(ACME, admin, deps())).toEqual({ state: "unread", connector: "Ledgerly", why: "signin_again" });
     answer = { reads: [], failed: [{ connectionId: CONN, code: "role_refused" }] };
@@ -249,7 +273,6 @@ describe("reading the cap table", () => {
   });
 
   it("stops when the sign in can't read the company picked, or a list answered for another, and says so in the connectors' words", async () => {
-    await seedConnection(ACME, CONN, "ledgerly");
     answer = without("rounds", "account_refused");
     const t = await readCapTable(ACME, admin, deps());
     expect(t).toEqual({ state: "unread", connector: "Ledgerly", why: "account_refused", noun: "company" });
@@ -268,6 +291,7 @@ describe("reading the cap table", () => {
   });
 
   it("never reads another brand's connection", async () => {
+    db = new FakeFirestore();
     await seedConnection(FERNHILL, CONN, "ledgerly");
     const { readByUse } = await import("@/lib/connectors/byUse");
     const t = await readCapTable(ACME, admin, { db, now: () => NOW, limited: async () => false, read: readByUse, manifestOf });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { UseRead } from "@/lib/connectors/byUse";
 import type { MeaningKey } from "@/lib/metrics/meanings";
-import { capCouldMatch, capFiguresIn, capPlaceMatches, capValuesOf, type CapPlace } from "./capFigures";
+import { capCouldMatch, capFiguresIn, capPlaceMatches, capValuesOf, type CapPlace, type CapValue } from "./capFigures";
 
 /**
  * Every input a reviewer has proved, in either direction, in one table. The matcher regressed in
@@ -9,11 +9,13 @@ import { capCouldMatch, capFiguresIn, capPlaceMatches, capValuesOf, type CapPlac
  * cap figures it is read against, the text, the meaning of each figure in it that matches (in
  * order; empty when the text must pass), where each is (the exact text of its span: one number is
  * one figure with one span, its code, digits, scale and the code after), and whether it could match
- * before anything is read (capCouldMatch). A change that moves a row is deliberate: change the row
- * in the same commit, and say why.
+ * before anything is read: `could` for a person who can't read the cap table (capCouldMatch), and
+ * `reader`, when it differs, for one who can (capCouldMatch with `reader`, which counts every
+ * reading, so it never hides a figure from the exact check). A change that moves a row is
+ * deliberate: change the row in the same commit, and say why.
  */
 
-type Row = [caps: string, text: string, want: MeaningKey[], spans: string[], could: boolean];
+type Row = [caps: string, text: string, want: MeaningKey[], spans: string[], could: boolean, reader?: boolean];
 
 function read(stream: string, rows: Array<{ keys?: Record<string, string | null>; m: Partial<Record<MeaningKey, number | null>> }>): UseRead {
   return { connectionId: "dcn_cap", connectorId: "carta", connector: "Carta", stream, from: "live", period: null, rows: rows.map((r) => ({ keys: r.keys ?? {}, m: r.m })), more: false, notes: [], meanings: {} };
@@ -58,12 +60,33 @@ const FIXED: Record<string, UseRead[]> = {
   SEKILS: [...post("SEK", 120_000_000), ...post("ILS", 40_000_000)],
 };
 
+/** Round 10 review: a cap figure given as it is matched, where a read can't give it (several 409As in force, in word-like currencies). */
+const v = (meaning: MeaningKey, value: number, currency: string | null): CapValue => ({ meaning, connector: "Carta", connectionId: "dcn_cap", money: currency !== null, currency, value });
+const VALUES: Record<string, CapValue[]> = {
+  /** Post money PHP and USD 19,850,000, 19,850,000 fully diluted, 409As in PHP, SAR, TRY and PEN, and SAR 2,500 in SAFEs. */
+  M7: [
+    v("capPostMoney", 19_850_000, "PHP"), v("capPostMoney", 19_850_000, "USD"), v("capFullyDiluted", 19_850_000, null),
+    v("capFmvPerShare", 45, "PHP"), v("capFmvPerShare", 12.5, "SAR"), v("capFmvPerShare", 0.4512, "PHP"), v("capFmvPerShare", 19.9, "SAR"), v("capFmvPerShare", 45, "TRY"), v("capFmvPerShare", 45, "PEN"),
+    v("capConvertiblesInvested", 2500, "SAR"),
+  ],
+  /** Post money USD 19,850,000, 19,850,000 fully diluted and USD 500,000 in SAFEs. */
+  M7B: [v("capPostMoney", 19_850_000, "USD"), v("capFullyDiluted", 19_850_000, null), v("capConvertiblesInvested", 500_000, "USD")],
+};
+/** Round 10 review: a PHP 45 409A in force, USD 19,850,000 post money and 19,850,000 fully diluted, as Carta gives them. */
+FIXED.M7C = [
+  read("valuations", [{ keys: { day: "2026-06-01", currency: "PHP", status: "active", priceType: "fmv" }, m: { capFmvPerShare: 45 } }]),
+  read("round_values", [{ keys: { day: "2025-03-03", currency: "USD", kind: "share_class" }, m: { capPostMoney: 19_850_000 } }]),
+  read("cap_totals", [{ keys: { day: "2026-12-15" }, m: { capFullyDiluted: 19_850_000 } }]),
+];
+
 /** A fixture by name, or "CUR:value" for post money in that currency (with 10,000,000 shares fully diluted). */
 function caps(name: string): UseRead[] {
   if (FIXED[name]) return FIXED[name]!;
   const [currency, value] = name.split(":");
   return post(currency!, Number(value));
 }
+/** The cap figures a fixture gives, as the check matches them. */
+const valuesOf = (name: string): CapValue[] => VALUES[name] ?? capValuesOf(caps(name));
 
 const ROWS: Row[] = [
   // Round 6 correctness: ordinary lines on the seed (refusals here are coincidences at the precision shown, accepted).
@@ -907,6 +930,110 @@ const ROWS: Row[] = [
   ["SEED", "12x growth, 10,240,000 shares", ["capFullyDiluted"], ["10,240,000"], true],
   ["SEED", "50% 10,240,000 shares", ["capFullyDiluted"], ["10,240,000"], true],
   ["SEED", "10,240,000EUR", [], [], true],
+  // Round 10 matcher review: space groups before a number (I1), joins (I2), Chinese, Japanese and Korean scales before a word (I3), every currency sign (I4), areas (I5), and the minors.
+  ["SEED", "10 240 000 2 classes", ["capFullyDiluted"], ["10 240 000"], true],
+  ["SEED", "Totalt 10 240 000 2 aktieslag", ["capFullyDiluted"], ["10 240 000"], true],
+  ["SEED", "Enti\u00e8rement dilu\u00e9 : 10\u202f240\u202f000 1 classe", ["capFullyDiluted"], ["10\u202f240\u202f000"], true],
+  ["SEED", "Fully diluted 10 240 000 12 200 000 authorized", ["capFullyDiluted", "capAuthorizedShares"], ["10 240 000", "12 200 000"], true],
+  ["SEED", "Pool 1 500 000 14,6 %", ["capPoolReserved"], ["1 500 000"], true],
+  ["CAP", "USD 19 850 000 2026", ["capPostMoney"], ["USD 19 850 000"], true],
+  ["CAP", "10 000 000 2 classes", ["capFullyDiluted"], ["10 000 000"], true],
+  ["SEED", "Our $12M 2026 round", ["capPostMoney"], ["$12M"], true],
+  ["SEED", "Post money $12M 18 months ago", ["capPostMoney"], ["$12M"], true],
+  ["CAP", "Post money: $20M 2 years ago", ["capPostMoney"], ["$20M"], true],
+  ["CAP", "We passed 10 million 3 months early", ["capFullyDiluted"], ["10 million"], true],
+  ["SEED", "10 million 410,000 options", ["capFullyDiluted", "capPoolAvailable"], ["10 million", "410,000"], true],
+  ["SEED", "Pool 2M 410,000 left", ["capPoolAvailable"], ["410,000"], true],
+  ["SEED", "\u3012260-0013 \u5343\u8449\u770c\u5343\u8449\u5e02\u4e2d\u592e\u533a1-2-3", [], [], false],
+  ["SEED", "\u6240\u5728\u5730\uff1a\u3012102-0083 \u5343\u4ee3\u7530\u533a\u9eb9\u753a1-2-3", [], [], false],
+  ["SEED", "\u672c\u793e \u3012066-0012 \u5343\u6b73\u5e02\u672b\u5e831-1", [], [], false],
+  ["SEED", "\u3012102-0083 \u5343\u4ee3\u7530\u533a", [], [], false],
+  ["SEED", "\u3012066-0012 \u5343\u6b73\u5e02", [], [], false],
+  ["SEED", "\u96fb\u8a71 043-123-4567 \u5343\u8449\u652f\u5e97", [], [], false],
+  ["SEED", "\uc11c\uc6b8 06236 \ucc9c\ud638\ub300\ub85c", [], [], false],
+  ["SEED", "2024 \ucc9c\uc5f0\uac00\uc2a4 \uc218\uc785", [], [], false],
+  ["SEED", "Top 10 \ucc9c\uc5f0 \ud654\uc7a5\ud488", [], [], false],
+  ["SEED", "\u6bcf\u7bb112\u5343\u514b", [], [], false],
+  ["SEED", "\u5168\u7a0b10\u5343\u7c73", [], [], false],
+  ["SEED", "\u529f\u7387120\u5343\u74e6", [], [], false],
+  ["SEED", "1,500\u5343\u74e6", [], [], false],
+  ["SEED", "Top 10 \ub9cc\ud654", [], [], false],
+  ["SEED", "EXPO 2025 \u4e07\u535a", [], [], false],
+  ["CAP", "1000\ub9cc \uba85", ["capFullyDiluted"], ["1000\ub9cc"], true],
+  ["SEED", "10\ub9cc \uba85", [], [], true],
+  ["KRW:12000000000", "\u20a912,000,000,000", ["capPostMoney"], ["\u20a912,000,000,000"], true],
+  ["KRW:12000000000", "\u20a9120\uc5b5", ["capPostMoney"], ["\u20a9120\uc5b5"], true],
+  ["KRW:12000000000", "\u20a912B", ["capPostMoney"], ["\u20a912B"], true],
+  ["KRW:12000000000", "\uffe6120\uc5b5", ["capPostMoney"], ["\uffe6120\uc5b5"], true],
+  ["KRW:12000000000", "\ud3ec\uc2a4\ud2b8\uba38\ub2c8 \u20a9120\uc5b5", ["capPostMoney"], ["\u20a9120\uc5b5"], true],
+  ["ILS:40000000", "\u20aa40M", ["capPostMoney"], ["\u20aa40M"], true],
+  ["TRY:12000000", "\u20ba12M", ["capPostMoney"], ["\u20ba12M"], true],
+  ["PHP:12000000", "\u20b112M", ["capPostMoney"], ["\u20b112M"], true],
+  ["RUB:1200000000", "\u20bd1.2B", ["capPostMoney"], ["\u20bd1.2B"], true],
+  ["USD:12000000", "\u20bf12M", ["capPostMoney"], ["\u20bf12M"], true],
+  ["CAP", "Our office is 10m\u00b2", [], [], false],
+  ["SEED", "B\u00fcro mit 12m\u00b2", [], [], false],
+  ["SEED", "Our new office: 120m\u00b2", [], [], false],
+  ["CAP", "10m\u00b3 of storage", [], [], false],
+  ["SEED", "Con $12 mi hijo come", [], [], true],
+  ["EUR:12000000", "\u20ac12 mi sembra poco", [], [], true],
+  ["BRL:12000000", "BRL 12 mi", ["capPostMoney"], ["BRL 12 mi"], true],
+  ["SEED", "Visit naver.co.kr 24/7", [], [], false],
+  ["SEED", "PHP 25", [], [], false, true],
+  ["SEED", "25 PHP", [], [], false, true],
+  ["SEED", "SAR 12.5", [], [], false, true],
+  ["SEED", "12.5 SAR", [], [], false, true],
+  ["CAP", "1,000\u4e07\u500d", [], [], false],
+  ["CAP", "10M-fold", [], [], false],
+  ["SEED", "USD 12,000,000 mal invertidos", ["capPostMoney"], ["USD 12,000,000"], true],
+  ["SEED", "10,240,000 times $0.21", ["capFullyDiluted", "capFmvPerShare"], ["10,240,000", "$0.21"], true],
+  ["SEED", "10,240,000 mal", [], [], false],
+  ["CAP", "USD\u200e 19,850,000", ["capPostMoney"], ["USD\u200e 19,850,000"], true],
+  ["CAP", "Post money (USD): 19,850,000", ["capPostMoney"], ["USD): 19,850,000"], true],
+  ["CAP", "Post money, USD: 19.85M", ["capPostMoney"], ["USD: 19.85M"], true],
+  ["CAP", "Post money ($M): 19.85", ["capPostMoney"], ["$M): 19.85"], true],
+  // Round 10 shared review: word-like codes for each reader (R1), a plus sign (R3) and space groups (R4).
+  ["M7", "PHP 19,850,000", ["capPostMoney"], ["PHP 19,850,000"], true],
+  ["M7", "SAR 12.50", ["capFmvPerShare"], ["SAR 12.50"], true],
+  ["M7", "19 850 000", ["capFullyDiluted"], ["19 850 000"], true],
+  ["M7", "+19850000", [], [], false],
+  ["M7", "Post money PHP 19,850,000.", ["capPostMoney"], ["PHP 19,850,000"], true],
+  ["M7", "Post money +19,850,000 USD", ["capPostMoney"], ["19,850,000 USD"], true],
+  ["M7", "Post money: +19.85M USD", ["capPostMoney"], ["19.85M USD"], true],
+  ["M7", "Post money +$19.85M", ["capPostMoney"], ["$19.85M"], true],
+  ["M7", "Post money USD +19,850,000", ["capPostMoney"], ["USD +19,850,000"], true],
+  ["M7", "Fully diluted: +19,850,000 shares", ["capFullyDiluted"], ["19,850,000"], true],
+  ["M7", "We have 19 850 000 shares fully diluted", ["capFullyDiluted"], ["19 850 000"], true],
+  ["M7", "USD 19 850 000", ["capPostMoney"], ["USD 19 850 000"], true],
+  ["M7", "19 850 000 USD post money", ["capPostMoney"], ["19 850 000 USD"], true],
+  ["M7", "19 850 000 2 rounds", ["capFullyDiluted"], ["19 850 000"], true],
+  ["M7", "Strike price: PHP 45", ["capFmvPerShare"], ["PHP 45"], true],
+  ["M7", "Our 409A strike is PHP 0.4512", ["capFmvPerShare"], ["PHP 0.4512"], true],
+  ["M7", "Strike price SAR 12.5", ["capFmvPerShare"], ["SAR 12.5"], true],
+  ["M7", "Strike price: 45 TRY", ["capFmvPerShare"], ["45 TRY"], true],
+  ["M7", "Strike PEN 45", ["capFmvPerShare"], ["PEN 45"], true],
+  ["M7", "SAR 19.9 strike", ["capFmvPerShare"], ["SAR 19.9"], true],
+  ["M7", "PHP 45 per share", ["capFmvPerShare"], ["PHP 45 per share"], true],
+  ["M7", "SAR 2500 in SAFEs", ["capConvertiblesInvested"], ["SAR 2500"], false, true],
+  ["M7", "Strike price: USD 45", [], [], true],
+  ["M7", "Strike price: EUR 0.4512", [], [], true],
+  ["M7B", "Post money +19,850,000 USD", ["capPostMoney"], ["19,850,000 USD"], true],
+  ["M7B", "Post money: +19.85M USD", ["capPostMoney"], ["19.85M USD"], true],
+  ["M7B", "Post money USD +19,850,000", ["capPostMoney"], ["USD +19,850,000"], true],
+  ["M7B", "Fully diluted: +19,850,000 shares", ["capFullyDiluted"], ["19,850,000"], true],
+  ["M7B", "SAFEs: +500K USD", ["capConvertiblesInvested"], ["500K USD"], true],
+  ["M7B", "SAFEs: +500,000 USD this month", ["capConvertiblesInvested"], ["500,000 USD"], true],
+  ["M7B", "19 850 000 2 rounds", ["capFullyDiluted"], ["19 850 000"], true],
+  ["M7B", "Fully diluted 19 850 000 1 Jan 2026", ["capFullyDiluted"], ["19 850 000"], true],
+  ["M7B", "Phone: +1 415 555 0123", [], [], false],
+  ["M7B", "Phone: +14155550123", [], [], false],
+  ["M7C", "Strike price: PHP 45", ["capFmvPerShare"], ["PHP 45"], true],
+  ["M7C", "Strike price: PHP 45.00", ["capFmvPerShare"], ["PHP 45.00"], true],
+  ["M7C", "PHP 45 per share", ["capFmvPerShare"], ["PHP 45 per share"], true],
+  ["M7C", "Post money +19,850,000 USD", ["capPostMoney"], ["19,850,000 USD"], true],
+  ["M7C", "Post money: +19.85M USD", ["capPostMoney"], ["19.85M USD"], true],
+  ["M7C", "Fully diluted 19 850 000 1 Jan 2026", ["capFullyDiluted"], ["19 850 000"], true],
+  ["M7C", "Post money USD 19,850,000", ["capPostMoney"], ["USD 19,850,000"], true],
 ];
 
 /**
@@ -920,6 +1047,87 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["CAP", "nineteen million, eight hundred and fifty thousand dollars"], // Known limit: a join across a comma.
   ["JPY:124000000", "\u4e00\u5104\u4e8c\u5343\u56db\u767e\u4e07\u5186"], // Known limit: numbers in kanji.
   ["CAP", "19 850\n000 USD"], // Known limit: a line break inside a figure.
+  ["SEED", "10 240 000 2 classes"],
+  ["SEED", "Totalt 10 240 000 2 aktieslag"],
+  ["SEED", "Enti\u00e8rement dilu\u00e9 : 10\u202f240\u202f000 1 classe"],
+  ["SEED", "Fully diluted 10 240 000 12 200 000 authorized"],
+  ["SEED", "Pool 1 500 000 14,6 %"],
+  ["CAP", "USD 19 850 000 2026"],
+  ["CAP", "10 000 000 2 classes"],
+  ["SEED", "Our $12M 2026 round"],
+  ["SEED", "Post money $12M 18 months ago"],
+  ["CAP", "Post money: $20M 2 years ago"],
+  ["CAP", "We passed 10 million 3 months early"],
+  ["SEED", "10 million 410,000 options"],
+  ["SEED", "Pool 2M 410,000 left"],
+  ["SEED", "\u3012260-0013 \u5343\u8449\u770c\u5343\u8449\u5e02\u4e2d\u592e\u533a1-2-3"],
+  ["SEED", "\u6240\u5728\u5730\uff1a\u3012102-0083 \u5343\u4ee3\u7530\u533a\u9eb9\u753a1-2-3"],
+  ["SEED", "\u672c\u793e \u3012066-0012 \u5343\u6b73\u5e02\u672b\u5e831-1"],
+  ["SEED", "\u3012102-0083 \u5343\u4ee3\u7530\u533a"],
+  ["SEED", "\u3012066-0012 \u5343\u6b73\u5e02"],
+  ["SEED", "\u96fb\u8a71 043-123-4567 \u5343\u8449\u652f\u5e97"],
+  ["SEED", "\uc11c\uc6b8 06236 \ucc9c\ud638\ub300\ub85c"],
+  ["SEED", "2024 \ucc9c\uc5f0\uac00\uc2a4 \uc218\uc785"],
+  ["SEED", "Top 10 \ucc9c\uc5f0 \ud654\uc7a5\ud488"],
+  ["SEED", "\u6bcf\u7bb112\u5343\u514b"],
+  ["SEED", "\u5168\u7a0b10\u5343\u7c73"],
+  ["SEED", "\u529f\u7387120\u5343\u74e6"],
+  ["SEED", "1,500\u5343\u74e6"],
+  ["SEED", "Top 10 \ub9cc\ud654"],
+  ["SEED", "EXPO 2025 \u4e07\u535a"],
+  ["KRW:12000000000", "\u20a912,000,000,000"],
+  ["KRW:12000000000", "\u20a9120\uc5b5"],
+  ["KRW:12000000000", "\u20a912B"],
+  ["KRW:12000000000", "\uffe6120\uc5b5"],
+  ["KRW:12000000000", "\ud3ec\uc2a4\ud2b8\uba38\ub2c8 \u20a9120\uc5b5"],
+  ["ILS:40000000", "\u20aa40M"],
+  ["TRY:12000000", "\u20ba12M"],
+  ["PHP:12000000", "\u20b112M"],
+  ["RUB:1200000000", "\u20bd1.2B"],
+  ["USD:12000000", "\u20bf12M"],
+  ["CAP", "Our office is 10m\u00b2"],
+  ["SEED", "B\u00fcro mit 12m\u00b2"],
+  ["SEED", "Our new office: 120m\u00b2"],
+  ["CAP", "10m\u00b3 of storage"],
+  ["SEED", "Con $12 mi hijo come"],
+  ["EUR:12000000", "\u20ac12 mi sembra poco"],
+  ["SEED", "Visit naver.co.kr 24/7"],
+  ["SEED", "PHP 25"],
+  ["SEED", "25 PHP"],
+  ["SEED", "SAR 12.5"],
+  ["SEED", "12.5 SAR"],
+  ["CAP", "1,000\u4e07\u500d"],
+  ["CAP", "10M-fold"],
+  ["SEED", "USD 12,000,000 mal invertidos"],
+  ["SEED", "10,240,000 times $0.21"],
+  ["CAP", "USD\u200e 19,850,000"],
+  ["CAP", "Post money (USD): 19,850,000"],
+  ["CAP", "Post money, USD: 19.85M"],
+  ["CAP", "Post money ($M): 19.85"],
+  ["M7", "Post money +19,850,000 USD"],
+  ["M7", "Post money: +19.85M USD"],
+  ["M7", "Post money USD +19,850,000"],
+  ["M7", "Fully diluted: +19,850,000 shares"],
+  ["M7", "19 850 000 2 rounds"],
+  ["M7", "Strike price: PHP 45"],
+  ["M7", "Our 409A strike is PHP 0.4512"],
+  ["M7", "Strike price SAR 12.5"],
+  ["M7", "Strike price: 45 TRY"],
+  ["M7", "Strike PEN 45"],
+  ["M7", "SAR 19.9 strike"],
+  ["M7", "SAR 2500 in SAFEs"],
+  ["M7B", "Post money +19,850,000 USD"],
+  ["M7B", "Post money: +19.85M USD"],
+  ["M7B", "Post money USD +19,850,000"],
+  ["M7B", "Fully diluted: +19,850,000 shares"],
+  ["M7B", "SAFEs: +500K USD"],
+  ["M7B", "SAFEs: +500,000 USD this month"],
+  ["M7B", "19 850 000 2 rounds"],
+  ["M7B", "Fully diluted 19 850 000 1 Jan 2026"],
+  ["M7C", "Strike price: PHP 45"],
+  ["M7C", "Post money +19,850,000 USD"],
+  ["M7C", "Post money: +19.85M USD"],
+  ["M7C", "Fully diluted 19 850 000 1 Jan 2026"],
 ];
 
 describe("the regression table: every input a reviewer has proved", () => {
@@ -927,14 +1135,14 @@ describe("the regression table: every input a reviewer has proved", () => {
     const failing = new Set(FAILS.map(([name, text]) => `${name}\n${text}`));
     const wrong: string[] = [];
     const fixed: string[] = [];
-    for (const [name, text, want, spans, could] of ROWS) {
-      const values = capValuesOf(caps(name));
-      const found = capFiguresIn(text, values);
+    for (const [name, text, want, spans, could, reader = could] of ROWS) {
+      const found = capFiguresIn(text, valuesOf(name));
       const got = found.map((f) => f.meaning);
       const gotSpans = found.map((f) => text.slice(f.at, f.end));
       const gotCould = capCouldMatch([{ where: "answer", text }]);
-      const right = JSON.stringify([got, gotSpans, gotCould]) === JSON.stringify([want, spans, could]);
-      const line = `${name} ${JSON.stringify(text)}: want ${JSON.stringify(want)} at ${JSON.stringify(spans)} could ${could}, got ${JSON.stringify(got)} at ${JSON.stringify(gotSpans)} could ${gotCould}`;
+      const gotReader = capCouldMatch([{ where: "answer", text }], [], { reader: true });
+      const right = JSON.stringify([got, gotSpans, gotCould, gotReader]) === JSON.stringify([want, spans, could, reader]);
+      const line = `${name} ${JSON.stringify(text)}: want ${JSON.stringify(want)} at ${JSON.stringify(spans)} could ${could} reader ${reader}, got ${JSON.stringify(got)} at ${JSON.stringify(gotSpans)} could ${gotCould} reader ${gotReader}`;
       if (failing.delete(`${name}\n${text}`)) {
         if (right) fixed.push(line);
       } else if (!right) wrong.push(line);

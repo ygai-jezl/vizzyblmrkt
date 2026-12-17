@@ -891,12 +891,15 @@ function newIn(places: readonly CapPlace[], before: readonly CapPlace[]) {
  * in words (a number typed matches by equality). When none does, there is nothing to read the cap
  * table for.
  */
-export function capCouldMatch(places: readonly CapPlace[], before: readonly CapPlace[] = []): boolean {
-  return capPlacesThatCouldMatch(places, before).length > 0;
+export function capCouldMatch(places: readonly CapPlace[], before: readonly CapPlace[] = [], opts: CouldOptions = {}): boolean {
+  return capPlacesThatCouldMatch(places, before, opts).length > 0;
 }
 
+/** For whom a place could match: `reader`, a person who can read the cap table (round 10 R1 gives it its own rule). */
+export type CouldOptions = { reader?: boolean };
+
 /** The places that hold a figure new to them that could match a cap figure, with none read (as capCouldMatch), in order. */
-export function capPlacesThatCouldMatch(places: readonly CapPlace[], before: readonly CapPlace[] = []): CapPlace[] {
+export function capPlacesThatCouldMatch(places: readonly CapPlace[], before: readonly CapPlace[] = [], _opts: CouldOptions = {}): CapPlace[] {
   return newIn(places, before)
     .filter((p) => p.newReadings.some(couldMatch) || p.newTyped.some(couldMatchTyped))
     .map((p) => p.place);

@@ -352,3 +352,58 @@ def test_the_application_exception_reaches_raise_ops_only_while_the_cap_table_in
         # No word of an application's cap table list, nor of any exception to the chat only rule.
         assert "capTable" not in out and "exception" not in out.lower(), state
         assert RAISE_CAP_TABLE_INSTRUCTION in out, state
+
+
+# Where a cap table figure may or may not go, as the rules name the places. A sentence with "never"
+# forbids every place it names; one with "may", "is fine" or "is for" allows them.
+_PLACES = {
+    "deck": r"\bdecks?\b",
+    "investor update": r"\binvestor update",
+    "faq": r"\bfaq\b",
+    "draft answer to an investor": r"\bdraft answer to an investor",
+    "helper": r"\bhelper\b",
+    "application answer": r"\bapplication",
+}
+
+
+def _rules(block: str) -> "tuple[set[str], set[str], set[str]]":
+    """The places a block allows, forbids and names at all, sentence by sentence."""
+    allowed: "set[str]" = set()
+    forbidden: "set[str]" = set()
+    named: "set[str]" = set()
+    for sentence in re.split(r"(?<=\.)\s+", _flat(block)):
+        places = {p for p, pattern in _PLACES.items() if re.search(pattern, sentence)}
+        named |= places
+        if re.search(r"\bnever\b", sentence):
+            forbidden |= places
+        elif re.search(r"\bmay\b|\bis fine\b|\bis for\b", sentence):
+            allowed |= places
+    return allowed, forbidden, named
+
+
+def test_the_cap_table_rules_never_allow_what_another_forbids():
+    # Three rules speak of cap table figures: Raise Ops' Cap table figures (chat only, and never in a
+    # deck, an update, an FAQ or a draft answer to an investor), the root's own (the same, and never
+    # passed to a helper), and the cap table in application drafts, behind its switch: the one
+    # exception, application answers from that application's own list. No rule allows a place another
+    # forbids, and the exception names no place the others rule on, so a change to one can't loosen
+    # another without this failing.
+    from root_agent_pkg.sub_agents.raise_ops.prompts.instruction import RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION
+
+    root = next(line for line in ROOT_SYSTEM_INSTRUCTION.splitlines() if "Cap table figures stay in the chat" in line)
+    cap_allowed, cap_forbidden, _ = _rules(RAISE_CAP_TABLE_INSTRUCTION)
+    root_allowed, root_forbidden, _ = _rules(root)
+    app_allowed, app_forbidden, app_named = _rules(RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION)
+    # What the two chat rules forbid, read from their own words.
+    assert cap_forbidden >= {"deck", "investor update", "faq", "draft answer to an investor"}
+    assert root_forbidden >= cap_forbidden | {"helper"}
+    # The exception allows application answers only, and forbids nothing the chat rules allow.
+    assert app_allowed == {"application answer"}
+    assert not app_allowed & (cap_forbidden | root_forbidden)
+    assert not app_forbidden & (cap_allowed | root_allowed)
+    assert not (cap_allowed | root_allowed) & (cap_forbidden | root_forbidden)
+    # It restates none of the places the chat rules rule on, so they can change alone.
+    assert app_named == {"application answer"}
+    # And it calls itself the exception to the block it names.
+    assert _flat(RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION).startswith("# cap table figures in application drafts the one exception to cap table figures:")
+    assert RAISE_CAP_TABLE_INSTRUCTION.startswith("# Cap table figures\n")

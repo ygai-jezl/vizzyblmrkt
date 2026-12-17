@@ -19,7 +19,7 @@ import { DEFAULT_LAYOUT, outlineFor } from "./outlines";
 import { raiseContext, type RaisePackDeps } from "./pack";
 import { REVISE_PROMPT, REVISE_PROMPT_TAG, REVISE_TIMEOUT_MS, answerOf, revisePrompt, reviseSchema, rewritten, settledNeeds, withNotes, type Task, type TextCtx } from "./rewrite";
 import { saveRaiseVersion, type RaiseResult, type StoreDeps } from "./store";
-import { capTableIssueLines, capTableIssues, type CapMatchDeps } from "@/lib/raise/capTableMatch";
+import { CAP_HELD_WORDS, CAP_UNCHECKED_WORDS, capTableIssueLines, capTableIssues, type CapMatchDeps } from "@/lib/raise/capTableMatch";
 import { deckPlaces } from "./capPlaces";
 import { isLookKey, lookChoices, lookKeyOf, lookOf } from "./looks";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
@@ -523,7 +523,7 @@ export interface Revised {
   changed: NumberChange[];
 }
 
-const fail = (status: number, error: string, extra: { issues?: string[]; version?: number } = {}): RaiseResult<never> => ({ ok: false, status, error, ...extra });
+const fail = (status: number, error: string, extra: { issues?: string[]; version?: number; cap?: "matched" | "unchecked" } = {}): RaiseResult<never> => ({ ok: false, status, error, ...extra });
 
 /** Numbers a lender pack never shows (RAISE_NUMBERS_ENABLED): sign-ups and their growth. */
 const LENDER_NOT_SHOWN: ReadonlySet<string> = new Set(["waitlistSignups", "signupGrowth"]);
@@ -857,7 +857,7 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
   // Every change Vizzy makes, read as it would be saved: a figure new to the deck that is one of the
   // brand's own cap table figures is refused, whichever op or model answer put it there (capTableMatch.ts).
   const cap = await capTableIssues(ctx, { places: deckPlaces(slides), before: deckPlaces(read) }, { db: deps.db, ...deps.capTable });
-  if (cap.length) return fail(422, "invalid_ops", { issues: capTableIssueLines(cap) });
+  if (cap.length) return fail(422, "invalid_ops", { issues: capTableIssueLines(cap), cap: cap.some((i) => i.words === CAP_UNCHECKED_WORDS || i.words === CAP_HELD_WORDS) ? "unchecked" : "matched" });
 
   const lookNote = look && input.ops.every((o) => o.change === "look") ? NOTE_WORDS.lookChanged(lookOf(look).label) : undefined;
   const note =

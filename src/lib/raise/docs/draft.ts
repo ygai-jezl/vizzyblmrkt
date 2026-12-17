@@ -20,7 +20,7 @@ import { AMOUNT_NEED, DEFAULT_LAYOUT, MISSING_SECTION, SECTION_BRIEF, guidanceFo
 import { raiseContext, type RaisePack, type RaisePackDeps } from "./pack";
 import { createRaiseDoc, type RaiseResult, type StoreDeps } from "./store";
 import { capTableIssueLines, capTableIssues, type CapMatchDeps } from "@/lib/raise/capTableMatch";
-import { deckPlaces } from "./capPlaces";
+import { capLeftOutWords, deckPlaces, withoutCapParts } from "./capPlaces";
 import { defaultLookOf } from "./looks";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import {
@@ -55,7 +55,7 @@ import { CHANGE_WARNINGS, MISSING_WORDS, NOTE_WORDS, OUTLINE_NEED, SECTION_IN_SE
  * numbers is rewritten once in one batched call (the fix pass, rewrite.ts) while there is time.
  */
 
-export const DRAFT_PROMPT = { id: "raise.deck_draft", version: 3 } as const;
+export const DRAFT_PROMPT = { id: "raise.deck_draft", version: 4 } as const;
 export const DRAFT_PROMPT_TAG = `${DRAFT_PROMPT.id}@${DRAFT_PROMPT.version}`;
 export const DRAFT_TIMEOUT_MS = 75_000;
 const THINKING = 512;
@@ -796,14 +796,21 @@ export async function draftDeck(ctx: TenantContext, input: DraftInput, deps: Dra
   }
 
   const typedTitle = clip(input.title, L.title);
-  const title = typedTitle || answer?.title || pack.brandName || kindLabel(input.audience, stage);
+  let title = typedTitle || answer?.title || pack.brandName || kindLabel(input.audience, stage);
   const warnings = answer?.warnings ?? [];
-  const slides = answer?.slides ?? (await outlineDeck(c, title, warnings));
-  // A draft the chat asked for is read as it would be saved: one of the brand's own cap table
-  // figures on it is refused, whatever the brief or the model said (capTableMatch.ts).
+  let slides = answer?.slides ?? (await outlineDeck(c, title, warnings));
+  // A draft the chat asked for is read as it would be saved: each part holding one of the brand's
+  // own cap table figures is left out, whatever the brief or the model said, and the warnings say
+  // which (capTableMatch.ts). When the check couldn't run, nothing is saved: try again in a minute.
   if (input.by === "vizzy") {
     const cap = await capTableIssues(ctx, { places: deckPlaces(slides, title) }, { db: deps.db, ...deps.capTable });
-    if (cap.length) return { ok: false, status: 422, error: "invalid_input", issues: capTableIssueLines(cap) };
+    if (cap.some((i) => i.where === null)) return { ok: false, status: 422, error: "invalid_input", issues: capTableIssueLines(cap.filter((i) => i.where === null)).slice(0, 1) };
+    if (cap.length) {
+      const wheres = new Set(cap.map((i) => i.where!));
+      if (wheres.has("title")) title = pack.brandName || kindLabel(input.audience, stage);
+      slides = withoutCapParts(slides, wheres);
+      warnings.push(...[...wheres].map(capLeftOutWords));
+    }
   }
   // What made the words (LOOPS_ENABLED, learning loops step 5): raise_write, by Vizzy when the
   // chat asked for the deck. Nothing learns for decks yet, so reading after the call changes no

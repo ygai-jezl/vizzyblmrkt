@@ -1,6 +1,7 @@
 import type { CapPlace } from "@/lib/raise/capTableMatch";
 import { stripTokens } from "./text";
 import type { Slide } from "./types";
+import { SECTION_LABEL } from "./words";
 
 /**
  * A deck's places for the cap table match (capTableMatch.ts): each slide's headline, points, compare
@@ -29,4 +30,40 @@ export function deckPlaces(slides: readonly Slide[], title?: string): CapPlace[]
     });
   });
   return out;
+}
+
+const PART_WORDS: Record<string, string> = { headline: "the headline", points: "a point", compare: "the comparison", people: "a team line", notes: "the speaker notes", blocks: "a number block" };
+
+/** The warning for a part of a draft left out as it held a cap figure, naming the part, never the figure. */
+export function capLeftOutWords(where: string): string {
+  const [, n, part] = /^slides\.(\d+)\.([a-z]+)/.exec(where) ?? [];
+  if (!n || !part) return "The title matched a figure in your cap table, so it is the brand's name instead.";
+  return `Slide ${n}: YouGrow left out ${PART_WORDS[part] ?? "a part"}, as a number there matches a figure in your cap table.`;
+}
+
+/**
+ * A draft's slides with each part a cap figure matched (deckPlaces' names) left out: a point, a
+ * person, a number or the comparison taken away, a headline back to its section's name, the notes
+ * emptied. The slide's AI original follows, so the figure is kept nowhere. Pure.
+ */
+export function withoutCapParts(slides: readonly Slide[], wheres: ReadonlySet<string>): Slide[] {
+  return slides.map((s, i) => {
+    const at = `slides.${i + 1}`;
+    const hit = (part: string) => wheres.has(`${at}.${part}`);
+    const headline = hit("headline") ? SECTION_LABEL[s.section] : s.headline;
+    const points = s.points.filter((_, j) => !hit(`points.${j + 1}`));
+    const notes = hit("notes") ? "" : s.notes;
+    const people = s.people?.filter((_, j) => !hit(`people.${j + 1}`));
+    const { compare, ...rest } = s;
+    return {
+      ...rest,
+      headline,
+      points,
+      notes,
+      ...(compare && !hit("compare") ? { compare } : {}),
+      ...(people ? { people } : {}),
+      blocks: s.blocks.filter((_, j) => !hit(`blocks.${j + 1}`)),
+      ...(s.ai ? { ai: { ...s.ai, headline, points, notes } } : {}),
+    };
+  });
 }

@@ -37,7 +37,10 @@ import { CLEAN_LOOK } from "./looks";
  * projection and sort in memory, so no composite index is needed.
  */
 
-export type RaiseResult<T> = { ok: true; value: T } | { ok: false; status: number; error: string; version?: number; issues?: string[] };
+export type RaiseResult<T> =
+  | { ok: true; value: T }
+  /** `cap` says a refusal came from the cap table check: a figure matched, or it couldn't be checked just now. */
+  | { ok: false; status: number; error: string; version?: number; issues?: string[]; cap?: "matched" | "unchecked" };
 
 export interface StoreDeps {
   db?: FirestoreLike;

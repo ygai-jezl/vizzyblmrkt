@@ -105,6 +105,8 @@ const CARD_MESSAGES: Record<string, string> = {
   stale: "Someone already decided this card. Reload Review to see what is left.",
   revise_failed: "Vizzy couldn't make that version just now. Try again.",
   deck_not_found: "That deck is gone, so there is nothing to fix. Choose Not now.",
+  cap_figures: "Vizzy's fix had a number that matches a figure in your cap table, so it wasn't saved. Try again, or choose Not now and change the deck yourself.",
+  cap_unchecked: "Cap table figures couldn't be checked just now. Try again in a minute.",
 };
 
 export function saidMessage(error: string | undefined, where: "person" | "faq" | "card" = "person"): string {

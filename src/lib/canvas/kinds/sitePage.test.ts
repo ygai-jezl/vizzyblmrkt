@@ -10,7 +10,9 @@ import type { Made } from "@/lib/types/loopStamp";
 import type { Tenant } from "@/lib/types/tenant";
 import { asCard } from "@/components/admin/chat/cardData";
 import { getCanvasKind } from "../registry";
-import { authorSitePage, PAGE_CHANGE_LIMIT, PAGE_PLAN_LIMIT, PAGE_WRITE_LIMIT, type SitePageDeps } from "./sitePage";
+import { fullPage } from "@/lib/sites/blocks/testing/fullPage";
+import type { PageCheck, SitePage } from "@/lib/types/sitePage";
+import { authorSitePage, draftOutline, PAGE_CHANGE_LIMIT, PAGE_PLAN_LIMIT, PAGE_WRITE_LIMIT, pageCard, type SitePageDeps } from "./sitePage";
 
 // The site_page canvas kind: plan (free), write (one Vizzy build) and change (a block is one paid
 // action, a look is free), behind the switch, admins only, the brand's plan and its limits. The
@@ -242,5 +244,19 @@ describe("site_page canvas kind", () => {
 
   it("answers no_page for a change before the idea has a page", async () => {
     expect(await call(A, { mode: "change", look: "bold", scope: { campaignId: "box" } })).toMatchObject({ ok: false, status: 404, error: "no_page" });
+  });
+});
+
+describe("the page card's blocks", () => {
+  it("counts a Leaderboard as hidden while the checks say its idea has no leaderboard", () => {
+    const draft = fullPage("paper");
+    const board = draft.blocks.find((b) => b.kind === "leaderboard")!;
+    const off: PageCheck[] = [{ code: "leaderboard", blockId: board.id, stops: false, message: "The Leaderboard is on the page, but its leaderboard is off." }];
+    const row = (checks: PageCheck[]) => draftOutline(draft, checks).find((o) => o.name === "Leaderboard")!;
+    expect(row([]).shown).toBe(true);
+    expect(row(off)).toMatchObject({ shown: false, says: "hidden" });
+    const page = { campaignId: "box", draft } as SitePage;
+    const shown = (checks: PageCheck[]) => pageCard(page, "Page drafted", checks).stats?.[0]?.value;
+    expect(shown(off)).toBe(Number(shown([])) - 1);
   });
 });

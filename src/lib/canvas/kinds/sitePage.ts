@@ -99,8 +99,16 @@ function blockSays(block: Block): string {
   }
 }
 
-export function draftOutline(draft: PageDraft): CanvasOutlineRow[] {
-  return draft.blocks.map((b) => ({ name: blockName(b.kind), says: blockSays(b).slice(0, 120), shown: isBlockShown(b) }));
+/**
+ * Whether visitors see a block: as isBlockShown, and a Leaderboard not while the checks say its
+ * idea has no leaderboard (the draft alone can't tell).
+ */
+const showsWith = (checks: readonly PageCheck[]) => (b: Block) =>
+  isBlockShown(b) && !(b.kind === "leaderboard" && checks.some((c) => c.code === "leaderboard" && c.blockId === b.id));
+
+export function draftOutline(draft: PageDraft, checks: readonly PageCheck[] = []): CanvasOutlineRow[] {
+  const shows = showsWith(checks);
+  return draft.blocks.map((b) => ({ name: blockName(b.kind), says: (shows(b) ? blockSays(b) : OUTLINE_WORDS.hidden).slice(0, 120), shown: shows(b) }));
 }
 
 /** A look drawn small in the brand's colours, or nothing when it can't be worked out. */
@@ -145,13 +153,13 @@ export function pageCard(page: SitePage, title: string, checks: readonly PageChe
     url: pageViewUrl(page.campaignId),
     // The checks are read as words ("1 check to fix"), so the card's generic warning line stays off.
     stats: [
-      { label: "blocks shown", value: page.draft.blocks.filter(isBlockShown).length },
+      { label: "blocks shown", value: page.draft.blocks.filter(showsWith(checks)).length },
       { label: "", value: checks.length ? CARD_WORDS.checks(checks.length) : CARD_WORDS.checksClear },
     ],
     warnings: 0,
     note: CARD_WORDS.draftNote,
     cta: CARD_WORDS.open,
-    outline: draftOutline(page.draft),
+    outline: draftOutline(page.draft, checks),
   };
 }
 

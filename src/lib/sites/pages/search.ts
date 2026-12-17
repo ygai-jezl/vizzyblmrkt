@@ -35,6 +35,12 @@ function blockWords(block: Block): string[] {
       return block.items.flatMap((i) => [i.question, i.answer]);
     case "footer":
       return [block.line];
+    case "problem":
+      return [block.heading, block.body];
+    case "how_it_works":
+      return [block.heading, ...block.steps.filter((s) => s.title).flatMap((s) => [s.title, s.line])];
+    case "benefits":
+      return [block.heading, ...block.items.filter((i) => i.title).flatMap((i) => [i.title, i.line])];
   }
 }
 

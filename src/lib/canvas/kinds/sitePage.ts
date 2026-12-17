@@ -87,6 +87,12 @@ function blockSays(block: Block): string {
       return OUTLINE_WORDS.questions(block.items.filter((q) => q.question && q.answer).length);
     case "footer":
       return block.line;
+    case "problem":
+      return block.heading;
+    case "how_it_works":
+      return OUTLINE_WORDS.steps(block.steps.filter((s) => s.title).length);
+    case "benefits":
+      return OUTLINE_WORDS.items(block.items.filter((i) => i.title).length);
   }
 }
 

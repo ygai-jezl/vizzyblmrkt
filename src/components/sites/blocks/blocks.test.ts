@@ -194,6 +194,70 @@ describe("blocks in the page's order", () => {
   });
 });
 
+describe("Problem, How it works and Benefits", () => {
+  const steps = (n: number, title = (i: number) => `Step ${i}`.padEnd(BLOCK_LIMITS.stepTitle, "s")) => Array.from({ length: n }, (_, i) => ({ title: title(i), line: "l".repeat(BLOCK_LIMITS.stepLine) }));
+  const items = (n: number, title = (i: number) => `Benefit ${i}`.padEnd(BLOCK_LIMITS.benefitTitle, "b")) => Array.from({ length: n }, (_, i) => ({ title: title(i), line: "l".repeat(BLOCK_LIMITS.benefitLine) }));
+  const NEW = [
+    { id: "problem", kind: "problem", hidden: false, heading: "p".repeat(BLOCK_LIMITS.sectionHeading), body: "b".repeat(BLOCK_LIMITS.paragraph) },
+    { id: "how_it_works", kind: "how_it_works", hidden: false, heading: "How it works", steps: steps(BLOCK_LIMITS.steps) },
+    { id: "benefits", kind: "benefits", hidden: false, heading: "What you get", items: items(BLOCK_LIMITS.benefits) },
+  ];
+  /** The full draft with the three new blocks after the Waitlist, each with these changes. */
+  function withNew(look: string, change: Record<string, Record<string, unknown>> = {}): PageDraft {
+    const d = fullDraft(look);
+    const added = NEW.map((b) => ({ ...b, ...(change[b.kind] ?? {}) }));
+    return PageDraftSchema.parse({ ...d, blocks: [d.blocks[0], d.blocks[1], ...added, ...d.blocks.slice(2)] });
+  }
+
+  for (const key of PAGE_LOOK_KEYS) {
+    it(`${key}: draws each under the Hero's one main heading, steps numbered in a list`, () => {
+      const html = draw(withNew(key));
+      expect(html.match(/<h1\b/g)).toHaveLength(1);
+      for (const cls of ["ygp-problem", "ygp-steps", "ygp-benefits"]) expect(html).toMatch(new RegExp(`<section class="${cls}" aria-labelledby="([^"]+)"><h2 id="\\1" class="ygp-h2">`));
+      expect(html).toMatch(/<section class="ygp-steps"[^>]*><h2[^>]*>How it works<\/h2><ol class="ygp-list">(<li class="ygp-item"><h3 class="ygp-h3">Step \d[^<]*<\/h3><p>l+<\/p><\/li>){4}<\/ol>/);
+      expect(html).toMatch(/<ul class="ygp-list">(<li class="ygp-item"><h3 class="ygp-h3">Benefit \d[^<]*<\/h3><p>l+<\/p><\/li>){4}<\/ul>/);
+    });
+  }
+
+  it("brings each look's rules for them only to a page that has them", () => {
+    for (const key of PAGE_LOOK_KEYS) {
+      expect(draw(fullDraft(key))).not.toContain(".ygp-list");
+      const html = draw(withNew(key));
+      expect(html).toContain(".ygp-problem{");
+      expect(html).toContain(".ygp-steps .ygp-item::before{content:counter(ygp-step)");
+      expect(html.split("\n.ygp-list{").length - 1).toBe(1);
+    }
+    expect(draw(withNew("paper"))).toContain(".ygp .ygp-problem{background:var(--yg-surface)");
+  });
+
+  it("leaves out a Problem without its heading, and steps and items without a title", () => {
+    const html = draw(withNew("clean", { problem: { heading: "" }, how_it_works: { steps: steps(3, (i) => (i === 1 ? "" : `Step ${i}`)) } }));
+    expect(html).not.toContain('class="ygp-problem"');
+    expect(html.match(/<h3 class="ygp-h3">Step/g)).toHaveLength(2);
+    const empty = draw(withNew("clean", { how_it_works: { steps: steps(2, () => "") }, benefits: { items: items(2, () => "") } }));
+    expect(empty).not.toContain('class="ygp-steps"');
+    expect(empty).not.toContain('class="ygp-benefits"');
+  });
+
+  it("draws every field to fill in while editing, even empty ones", () => {
+    const edit = (f: { blockId: string; path: string; value: string }) => createElement("span", { "data-field": `${f.blockId}.${f.path}` }, f.value);
+    const html = draw(withNew("clean", { problem: { heading: "", body: "" }, how_it_works: { steps: steps(2, () => "") } }), undefined, { edit });
+    for (const field of ["problem.heading", "problem.body", "how_it_works.heading", "how_it_works.steps.0.title", "how_it_works.steps.1.line", "benefits.items.3.title"]) expect(html, field).toContain(`data-field="${field}"`);
+  });
+
+  it("holds each field to its limit, and steps and items to 2 to 4", () => {
+    const parses = (change: Record<string, Record<string, unknown>>) => PageDraftSchema.safeParse({ ...withNew("clean"), blocks: withNew("clean").blocks.map((b) => ({ ...b, ...(change[b.kind] ?? {}) })) }).success;
+    expect(parses({})).toBe(true);
+    expect(parses({ problem: { heading: "p".repeat(BLOCK_LIMITS.sectionHeading + 1) } })).toBe(false);
+    expect(parses({ problem: { body: "b".repeat(BLOCK_LIMITS.paragraph + 1) } })).toBe(false);
+    expect(parses({ how_it_works: { steps: steps(1) } })).toBe(false);
+    expect(parses({ how_it_works: { steps: steps(5) } })).toBe(false);
+    expect(parses({ how_it_works: { steps: [{ title: "t".repeat(BLOCK_LIMITS.stepTitle + 1), line: "" }, ...steps(1)] } })).toBe(false);
+    expect(parses({ benefits: { items: items(1) } })).toBe(false);
+    expect(parses({ benefits: { items: [{ title: "t", line: "l".repeat(BLOCK_LIMITS.benefitLine + 1) }, ...items(1)] } })).toBe(false);
+  });
+});
+
 describe("the footer", () => {
   it("carries the privacy link, Report this page and the brand's contact", () => {
     const html = draw(fullDraft("clean"));

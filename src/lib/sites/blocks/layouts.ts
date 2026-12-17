@@ -1,6 +1,7 @@
 import type { PageLookKey } from "@/lib/looks/keys";
 import { lookVariables } from "@/lib/looks/css";
 import type { PageTokens } from "@/lib/looks/tokens";
+import type { BlockKind } from "./schema";
 
 /**
  * How each look lays the blocks out (SITES_BLOCKS_ENABLED): not only its colours. Clean is one
@@ -12,6 +13,11 @@ import type { PageTokens } from "@/lib/looks/tokens";
  * The page is its own size container: Showcase's split and the heading's size follow the page's
  * width, not the window's, so the editor's phone size draws as a phone does. A browser without
  * container queries sizes the heading by the window and draws Showcase in one column.
+ *
+ * Problem, How it works and Benefits bring rules of their own for each look (Clean's plain
+ * columns, Bold's capitals, Dark's lighter panels, Paper's tinted Problem band, Showcase's wide
+ * panels, Friendly's cards), and a page carries them only when it has the block, so a page without
+ * them weighs and draws exactly as before.
  *
  * Every colour comes from the look's tokens through the `--yg-*` variables, and each text colour
  * sits only on a ground the tokens made it readable on (textPairs lists them, and the blocks test
@@ -120,18 +126,95 @@ const LOOKS: Record<PageLookKey, string> = {
 `,
 };
 
+/** Rules a block needs on every look, then a look's own; one part can serve more than one block. */
+interface CssPart {
+  all: string;
+  looks?: Partial<Record<PageLookKey, string>>;
+}
+
+/** How Steps and Benefits lay out their items: a heading, then columns of a title and a line each. */
+const LIST: CssPart = {
+  all: `
+.ygp-steps,.ygp-benefits{display:flex;flex-direction:column;gap:20px}
+.ygp-h3{font-family:var(--yg-heading-font);font-weight:var(--yg-heading-weight);margin:0;font-size:19px;line-height:1.25}
+.ygp-list{list-style:none;margin:0;padding:0;display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
+.ygp-item{display:flex;flex-direction:column;gap:6px}
+.ygp-item p{margin:0;color:var(--yg-muted);white-space:pre-line}
+`,
+  looks: {
+    bold: `
+.ygp-steps .ygp-h2,.ygp-benefits .ygp-h2{text-transform:uppercase;letter-spacing:.04em}
+`,
+    dark: `
+.ygp-item{background:var(--yg-surface);border-radius:var(--yg-radius);padding:20px}
+`,
+    showcase: `
+.ygp-item{border:1px solid var(--yg-hairline);border-radius:var(--yg-radius);padding:24px}
+`,
+    friendly: `
+.ygp-steps,.ygp-benefits{background:var(--yg-surface);border-radius:calc(var(--yg-radius) * 2 + 8px);padding:32px}
+`,
+  },
+};
+
+const PROBLEM: CssPart = {
+  all: `
+.ygp-problem{display:flex;flex-direction:column;gap:12px}
+.ygp-text{margin:0;white-space:pre-line;font-size:19px}
+`,
+  looks: {
+    bold: `
+.ygp-problem .ygp-h2{text-transform:uppercase;letter-spacing:.04em}
+`,
+    dark: `
+.ygp-problem{background:var(--yg-surface);border-radius:var(--yg-radius);padding:28px}
+`,
+    paper: `
+.ygp .ygp-problem{background:var(--yg-surface);border-top:0;border-radius:var(--yg-radius);padding:28px}
+`,
+    showcase: `
+@container (min-width:860px){.ygp-problem{display:grid;grid-template-columns:1fr 1.5fr;gap:48px;align-items:start}}
+`,
+    friendly: `
+.ygp-problem{background:var(--yg-surface);border-radius:calc(var(--yg-radius) * 2 + 8px);padding:32px}
+`,
+  },
+};
+
+/** Steps are numbered in order, each number on the button's colours. */
+const STEPS: CssPart = {
+  all: `
+.ygp-steps .ygp-list{counter-reset:ygp-step}
+.ygp-steps .ygp-item{counter-increment:ygp-step}
+.ygp-steps .ygp-item::before{content:counter(ygp-step);display:grid;place-items:center;width:32px;height:32px;border-radius:999px;background:var(--yg-accent);color:var(--yg-accent-text);font-weight:700}
+`,
+};
+
+/** The rules each kind of block brings, in the order they go into the page's style. */
+const BLOCK_CSS: Partial<Record<BlockKind, CssPart[]>> = {
+  problem: [PROBLEM],
+  how_it_works: [LIST, STEPS],
+  benefits: [LIST],
+};
+const BLOCK_CSS_ORDER = Object.keys(BLOCK_CSS) as BlockKind[];
+
 /** The most a page's markup and styles may weigh, in bytes, before the weight check advises. */
 export const PAGE_WEIGHT_BUDGET = 60_000;
 
-/** The layout rules for a look, without its colours. */
-export function blockLayoutCss(key: PageLookKey): string {
-  return (BASE + LOOKS[key]).trim();
+/** The layout rules for a look, without its colours, for a page with these kinds of block. */
+export function blockLayoutCss(key: PageLookKey, kinds: readonly BlockKind[] = []): string {
+  const parts = new Set<string>();
+  for (const kind of BLOCK_CSS_ORDER) {
+    if (!kinds.includes(kind)) continue;
+    for (const part of BLOCK_CSS[kind]!) parts.add(part.all + (part.looks?.[key] ?? ""));
+  }
+  return (BASE + LOOKS[key] + [...parts].join("")).trim();
 }
 
 /** Everything a page's one `<style>` holds: the look's variables, scoped to the page, then its layout. */
-export function blockPageCss(t: PageTokens): string {
+export function blockPageCss(t: PageTokens, kinds: readonly BlockKind[] = []): string {
   const vars = lookVariables(t)
     .map(([k, v]) => `${k}:${v}`)
     .join(";");
-  return `.ygp{${vars}}\n${blockLayoutCss(t.key)}`;
+  return `.ygp{${vars}}\n${blockLayoutCss(t.key, kinds)}`;
 }

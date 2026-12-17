@@ -133,5 +133,7 @@
   "email.steps.done": "{done} von {total} Schritten erledigt",
   "email.steps.more": "und {n} weitere",
   "article.translatedNote": "Aus dem Original übersetzt und von unserem Team geprüft.",
-  "widget.language.viewIn": "Diese Seite auf Deutsch ansehen"
+  "widget.language.viewIn": "Diese Seite auf Deutsch ansehen",
+  "page.howItWorks.heading": "So funktioniert es",
+  "page.benefits.heading": "Das bekommst du"
 }

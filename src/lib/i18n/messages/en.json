@@ -163,5 +163,7 @@
   "page.report.failed": "We couldn't send your report. Try again in a minute.",
   "page.report.tooMany": "Too many reports from here. Wait a while, then try again.",
   "page.report.unknown": "We couldn't find that page.",
-  "page.report.back": "Back to the page"
+  "page.report.back": "Back to the page",
+  "page.howItWorks.heading": "How it works",
+  "page.benefits.heading": "What you get"
 }

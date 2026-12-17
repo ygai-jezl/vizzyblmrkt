@@ -13,8 +13,8 @@ import { PAGE_LOOK_KEYS } from "@/lib/looks/keys";
  * draft saved before still reads the same.
  */
 
-/** Every kind of block this code knows, in the order a first draft puts them. */
-export const BLOCK_KINDS = ["hero", "waitlist", "count", "proof", "faq", "footer"] as const;
+/** Every kind of block this code knows: the Hero first and the Footer last, the others in the order Add a block lists them. */
+export const BLOCK_KINDS = ["hero", "waitlist", "problem", "how_it_works", "benefits", "count", "proof", "faq", "footer"] as const;
 export type BlockKind = (typeof BLOCK_KINDS)[number];
 
 /**
@@ -24,9 +24,17 @@ export type BlockKind = (typeof BLOCK_KINDS)[number];
 export const VIZZY_BLOCK_KINDS = ["hero", "waitlist", "count", "proof", "faq", "footer"] as const satisfies readonly BlockKind[];
 export type VizzyBlockKind = (typeof VIZZY_BLOCK_KINDS)[number];
 
+/** Whether Vizzy writes and changes a kind of block. */
+export function isVizzyBlockKind(kind: BlockKind): kind is VizzyBlockKind {
+  return (VIZZY_BLOCK_KINDS as readonly BlockKind[]).includes(kind);
+}
+
 /** The blocks every page has, and nobody can hide, move past the ends or remove: Hero first, Waitlist, Footer last. */
 export const ALWAYS_ON = ["hero", "waitlist", "footer"] as const satisfies readonly BlockKind[];
 export type AlwaysOnKind = (typeof ALWAYS_ON)[number];
+
+/** A kind of block a brand can add, hide and remove. */
+export type HideableKind = Exclude<BlockKind, AlwaysOnKind>;
 
 /** Whether a kind is always on a page. */
 export function isAlwaysOn(kind: BlockKind): kind is AlwaysOnKind {
@@ -54,6 +62,18 @@ export const BLOCK_LIMITS = {
   questions: 8,
   footerLine: 160,
   contact: 254,
+  /** Problem, How it works and Benefits. */
+  sectionHeading: 90,
+  paragraph: 600,
+  stepTitle: 60,
+  stepLine: 200,
+  benefitTitle: 60,
+  benefitLine: 240,
+  /** How it works has 2 to 4 steps, and Benefits 2 to 4 items. */
+  stepsMin: 2,
+  steps: 4,
+  benefitsMin: 2,
+  benefits: 4,
 } as const;
 
 /** The Count block's line carries the number here. */
@@ -176,7 +196,56 @@ export const FooterBlockSchema = z.object({
   contact,
 });
 
-export const BlockSchema = z.discriminatedUnion("kind", [HeroBlockSchema, WaitlistBlockSchema, CountBlockSchema, ProofBlockSchema, FaqBlockSchema, FooterBlockSchema]);
+export const ProblemBlockSchema = z.object({
+  id: blockId,
+  kind: z.literal("problem"),
+  hidden: z.boolean(),
+  /** The block isn't drawn until it has one. */
+  heading: line(BLOCK_LIMITS.sectionHeading),
+  body: text(BLOCK_LIMITS.paragraph),
+});
+
+export const StepSchema = z.object({
+  title: line(BLOCK_LIMITS.stepTitle),
+  line: text(BLOCK_LIMITS.stepLine),
+});
+export type Step = z.infer<typeof StepSchema>;
+
+export const HowItWorksBlockSchema = z.object({
+  id: blockId,
+  kind: z.literal("how_it_works"),
+  hidden: z.boolean(),
+  heading: line(BLOCK_LIMITS.sectionHeading),
+  /** Numbered on the page, in this order; a step without a title is left out. */
+  steps: z.array(StepSchema).min(BLOCK_LIMITS.stepsMin).max(BLOCK_LIMITS.steps),
+});
+
+export const BenefitSchema = z.object({
+  title: line(BLOCK_LIMITS.benefitTitle),
+  line: text(BLOCK_LIMITS.benefitLine),
+});
+export type Benefit = z.infer<typeof BenefitSchema>;
+
+export const BenefitsBlockSchema = z.object({
+  id: blockId,
+  kind: z.literal("benefits"),
+  hidden: z.boolean(),
+  heading: line(BLOCK_LIMITS.sectionHeading),
+  /** An item without a title is left out. */
+  items: z.array(BenefitSchema).min(BLOCK_LIMITS.benefitsMin).max(BLOCK_LIMITS.benefits),
+});
+
+export const BlockSchema = z.discriminatedUnion("kind", [
+  HeroBlockSchema,
+  WaitlistBlockSchema,
+  ProblemBlockSchema,
+  HowItWorksBlockSchema,
+  BenefitsBlockSchema,
+  CountBlockSchema,
+  ProofBlockSchema,
+  FaqBlockSchema,
+  FooterBlockSchema,
+]);
 export type Block = z.infer<typeof BlockSchema>;
 export type HeroBlock = z.infer<typeof HeroBlockSchema>;
 export type WaitlistBlock = z.infer<typeof WaitlistBlockSchema>;
@@ -184,6 +253,11 @@ export type CountBlock = z.infer<typeof CountBlockSchema>;
 export type ProofBlock = z.infer<typeof ProofBlockSchema>;
 export type FaqBlock = z.infer<typeof FaqBlockSchema>;
 export type FooterBlock = z.infer<typeof FooterBlockSchema>;
+export type ProblemBlock = z.infer<typeof ProblemBlockSchema>;
+export type HowItWorksBlock = z.infer<typeof HowItWorksBlockSchema>;
+export type BenefitsBlock = z.infer<typeof BenefitsBlockSchema>;
+/** A block Vizzy writes and changes. */
+export type VizzyBlock = Extract<Block, { kind: VizzyBlockKind }>;
 
 /**
  * A page's blocks and its look: what a draft holds and what each version keeps. The blocks are in
@@ -219,7 +293,8 @@ export function findBlock<K extends BlockKind>(draft: PageDraft, kind: K): Extra
 /**
  * Whether the editor draws a block: one the brand hid stays out, as visitors would see it, and
  * Proof or FAQ with no quote or question yet stays out until one is added. Count shows before
- * anyone has joined, so its line can be filled in.
+ * anyone has joined, and Problem, How it works and Benefits before they have words, so each can be
+ * filled in place.
  */
 export function shownWhileEditing(block: Block): boolean {
   if ("hidden" in block && block.hidden) return false;
@@ -228,10 +303,16 @@ export function shownWhileEditing(block: Block): boolean {
   return true;
 }
 
-/** Whether a block is drawn: a hideable block hidden by the brand, or Proof or FAQ left empty, isn't. */
+/**
+ * Whether a block is drawn: a hideable block hidden by the brand isn't, nor Proof or FAQ left empty,
+ * Problem without its heading, or How it works or Benefits without a titled step or item.
+ */
 export function isBlockShown(block: Block): boolean {
   if ("hidden" in block && block.hidden) return false;
   if (block.kind === "proof") return block.quotes.some((q) => q.quote !== "");
   if (block.kind === "faq") return block.items.some((q) => q.question !== "" && q.answer !== "");
+  if (block.kind === "problem") return block.heading !== "";
+  if (block.kind === "how_it_works") return block.steps.some((s) => s.title !== "");
+  if (block.kind === "benefits") return block.items.some((i) => i.title !== "");
   return true;
 }

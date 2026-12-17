@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { firstDraft, fit } from "./firstDraft";
-import { blockOf, findBlock, isBlockShown } from "./schema";
+import { getMessage } from "@/lib/i18n/messages";
+import { firstDraft, fit, STARTING_WORD_KEYS, startingBlock } from "./firstDraft";
+import { BlockSchema, blockOf, findBlock, HIDEABLE_BLOCKS, isBlockShown, shownWhileEditing, type HideableKind } from "./schema";
 
 // Make a page's first draft comes from the idea's own words, with no model call.
 
@@ -53,6 +54,48 @@ describe("firstDraft", () => {
     const heading = blockOf(d, "hero").heading;
     expect(heading.length).toBeLessThanOrEqual(90);
     expect(heading.endsWith("word")).toBe(true);
+  });
+});
+
+describe("startingBlock", () => {
+  const LANGUAGES = ["en", "de", "fr", "es", "ja", "ar"] as const;
+  const t = (locale: string) => (key: string) => getMessage(locale, key);
+
+  it("gives How it works and Benefits their heading and three empty steps or items", () => {
+    expect(startingBlock("how_it_works", t("en"), "how_it_works")).toEqual({
+      id: "how_it_works",
+      kind: "how_it_works",
+      hidden: false,
+      heading: "How it works",
+      steps: [
+        { title: "", line: "" },
+        { title: "", line: "" },
+        { title: "", line: "" },
+      ],
+    });
+    expect(startingBlock("benefits", t("en"), "benefits")).toMatchObject({ heading: "What you get", items: [{}, {}, {}] });
+    expect(startingBlock("problem", t("en"), "problem")).toEqual({ id: "problem", kind: "problem", hidden: false, heading: "", body: "" });
+    expect(startingBlock("count", t("en"), "count")).toMatchObject({ hidden: false, line: "Join {count} others" });
+  });
+
+  it("starts every block the editor can add, shown, valid, and drawn only once it has words", () => {
+    for (const kind of HIDEABLE_BLOCKS as HideableKind[]) {
+      const block = startingBlock(kind, t("en"), kind);
+      expect(BlockSchema.safeParse(block).success, kind).toBe(true);
+      expect(shownWhileEditing(block), kind).toBe(true);
+      expect(isBlockShown(block), kind).toBe(kind === "count");
+    }
+  });
+
+  it("takes its words in the page's language, in every language the catalogue carries", () => {
+    for (const locale of LANGUAGES) {
+      for (const key of STARTING_WORD_KEYS) expect(getMessage(locale, key), `${locale} ${key}`).not.toBe(key);
+      const how = startingBlock("how_it_works", t(locale), "how_it_works");
+      const benefits = startingBlock("benefits", t(locale), "benefits");
+      expect(how.kind === "how_it_works" && how.heading, locale).toBe(getMessage(locale, "page.howItWorks.heading"));
+      expect(benefits.kind === "benefits" && benefits.heading, locale).toBe(getMessage(locale, "page.benefits.heading"));
+      if (locale !== "en") expect(getMessage(locale, "page.howItWorks.heading"), locale).not.toBe("How it works");
+    }
   });
 });
 

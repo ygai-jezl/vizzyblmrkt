@@ -383,6 +383,9 @@ export const SITE_EDITOR_WORDS = {
     proof: "Proof",
     faq: "FAQ",
     footer: "Footer",
+    problem: "Problem",
+    how_it_works: "How it works",
+    benefits: "Benefits",
   },
   fields: {
     eyebrow: "Short line above the heading",
@@ -399,6 +402,12 @@ export const SITE_EDITOR_WORDS = {
     answer: "Answer {n}",
     footerLine: "Footer line",
     contact: "Contact",
+    sectionHeading: "Heading",
+    paragraph: "Paragraph",
+    stepTitle: "Step {n} title",
+    stepLine: "Step {n} line",
+    benefitTitle: "Benefit {n} title",
+    benefitLine: "Benefit {n} line",
   },
 } as const;
 

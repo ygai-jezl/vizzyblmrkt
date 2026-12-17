@@ -133,5 +133,7 @@
   "email.steps.done": "اكتمل {done} من أصل {total} خطوات",
   "email.steps.more": "و{n} أخرى",
   "article.translatedNote": "تُرجم من النص الأصلي وراجعه فريقنا.",
-  "widget.language.viewIn": "عرض هذه الصفحة بالعربية"
+  "widget.language.viewIn": "عرض هذه الصفحة بالعربية",
+  "page.howItWorks.heading": "كيف يعمل",
+  "page.benefits.heading": "ما ستحصل عليه"
 }

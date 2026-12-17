@@ -2,11 +2,14 @@ import { Fragment, type ReactNode } from "react";
 import type { PageTokens } from "@/lib/looks/tokens";
 import { blockPageCss } from "@/lib/sites/blocks/layouts";
 import { blockOf, isBlockShown, shownWhileEditing, type Block, type PageDraft } from "@/lib/sites/blocks/schema";
+import { BenefitsBlock } from "./BenefitsBlock";
 import { CountBlock } from "./CountBlock";
 import type { BlockEdit } from "./edit";
 import { FaqBlock } from "./FaqBlock";
 import { FooterBlock, type FooterLinks } from "./FooterBlock";
 import { Hero } from "./Hero";
+import { HowItWorksBlock } from "./HowItWorksBlock";
+import { ProblemBlock } from "./ProblemBlock";
 import { ProofBlock } from "./ProofBlock";
 import type { PageWords } from "./types";
 import { WaitlistBlock } from "./WaitlistBlock";
@@ -59,6 +62,12 @@ export function drawBlock(block: Block, p: DrawParts): ReactNode {
       return <FaqBlock block={block} heading={p.t("page.faq.heading")} edit={p.edit} />;
     case "footer":
       return <FooterBlock block={block} links={p.footer} t={p.t} edit={p.edit} />;
+    case "problem":
+      return <ProblemBlock block={block} edit={p.edit} />;
+    case "how_it_works":
+      return <HowItWorksBlock block={block} edit={p.edit} />;
+    case "benefits":
+      return <BenefitsBlock block={block} edit={p.edit} />;
   }
 }
 
@@ -98,7 +107,7 @@ export function BlockPage(props: BlockPageProps) {
   }
   return (
     <div className="ygp" data-look={tokens.key} lang={locale} dir={dir}>
-      <style>{blockPageCss(tokens)}</style>
+      <style>{blockPageCss(tokens, draft.blocks.map((b) => b.kind))}</style>
       {before}
       <main className="ygp-main">{main}</main>
       {framed(footerBlock, drawBlock(footerBlock, props))}

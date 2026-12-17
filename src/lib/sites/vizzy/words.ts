@@ -56,6 +56,8 @@ export const OUTLINE_WORDS = {
   hidden: "hidden",
   quotes: (n: number) => (n === 1 ? "1 quote" : `${n} quotes`),
   questions: (n: number) => (n === 1 ? "1 question" : `${n} questions`),
+  steps: (n: number) => (n === 1 ? "1 step" : `${n} steps`),
+  items: (n: number) => (n === 1 ? "1 item" : `${n} items`),
 } as const;
 
 /** What Vizzy is told after each call, to pass on in its own words. */

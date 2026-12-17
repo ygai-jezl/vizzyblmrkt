@@ -35,7 +35,17 @@ export interface CheckInput {
 }
 
 /** Each block's name as the editor shows it. */
-const BLOCK_NAMES: Record<Block["kind"], string> = { hero: "Hero", waitlist: "Waitlist", count: "Count", proof: "Proof", faq: "FAQ", footer: "Footer" };
+const BLOCK_NAMES: Record<Block["kind"], string> = {
+  hero: "Hero",
+  waitlist: "Waitlist",
+  count: "Count",
+  proof: "Proof",
+  faq: "FAQ",
+  footer: "Footer",
+  problem: "Problem",
+  how_it_works: "How it works",
+  benefits: "Benefits",
+};
 
 /** Each field's name, for the house words check. */
 const FIELD_NAMES: Record<string, string> = {
@@ -49,6 +59,8 @@ const FIELD_NAMES: Record<string, string> = {
   from: "Where a quote is from",
   question: "A question",
   answer: "An answer",
+  body: "The paragraph",
+  title: "A title",
 };
 
 function fieldsOf(block: Block): Array<[string, string]> {
@@ -65,6 +77,12 @@ function fieldsOf(block: Block): Array<[string, string]> {
       return block.items.flatMap((q): Array<[string, string]> => [["question", q.question], ["answer", q.answer]]);
     case "footer":
       return [["line", block.line]];
+    case "problem":
+      return [["heading", block.heading], ["body", block.body]];
+    case "how_it_works":
+      return [["heading", block.heading], ...block.steps.flatMap((s): Array<[string, string]> => [["title", s.title], ["line", s.line]])];
+    case "benefits":
+      return [["heading", block.heading], ...block.items.flatMap((i): Array<[string, string]> => [["title", i.title], ["line", i.line]])];
   }
 }
 

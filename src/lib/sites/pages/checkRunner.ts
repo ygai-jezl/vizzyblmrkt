@@ -35,7 +35,7 @@ export async function runPageChecks(ctx: TenantContext, draft: PageDraft, campai
     tokens,
     privacy: { own: !!tenant?.emailSenderConfig?.privacyPolicyUrl?.trim(), fallback: !!defaultPrivacyUrl() },
     consent: { copyShows, formHas },
-    weightBytes: tokens ? estimateWeight(draft, blockPageCss(tokens)) : 0,
+    weightBytes: tokens ? estimateWeight(draft, blockPageCss(tokens, draft.blocks.map((b) => b.kind))) : 0,
     privacyPlace: place("sending").label,
   });
 }

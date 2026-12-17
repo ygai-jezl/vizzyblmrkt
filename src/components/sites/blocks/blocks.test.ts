@@ -8,6 +8,7 @@ import { pageTokens, TEXT_CONTRAST } from "@/lib/looks/tokens";
 import { contrastBetween } from "@/lib/raise/docs/theme";
 import { PAGE_WEIGHT_BUDGET, textPairs } from "@/lib/sites/blocks/layouts";
 import { BLOCK_LIMITS, PageDraftSchema, type PageDraft } from "@/lib/sites/blocks/schema";
+import { fullPage } from "@/lib/sites/blocks/testing/fullPage";
 import { SignupForm } from "@/components/waitlist/SignupForm";
 import { BlockPage, type BlockPageProps } from "./BlockPage";
 
@@ -124,6 +125,17 @@ describe("the drawn page, in every look", () => {
 
     it(`${key}: stays under the weight budget with every field full`, () => {
       expect(Buffer.byteLength(html, "utf8")).toBeLessThan(PAGE_WEIGHT_BUDGET);
+    });
+
+    it(`${key}: stays under the weight budget with every block, every field full, in every kit`, () => {
+      // Ten leaderboard rows, as a page shows a typical leaderboard; the form and the status check as visitors get them.
+      const rows = Array.from({ length: 10 }, (_, i) => ({ rank: i + 1, name: "Someone S.", referrals: `${20 - i} referrals` }));
+      const status = { link: null, open: createElement("form", null, createElement("input", { type: "email", "aria-label": "Email" })) };
+      for (const [name, kit] of KITS) {
+        const full = draw(fullPage(key), kit, { leaderboard: rows, status });
+        expect(Buffer.byteLength(full, "utf8"), name).toBeLessThan(PAGE_WEIGHT_BUDGET);
+        expect(full.match(/<h1\b/g), name).toHaveLength(1);
+      }
     });
   }
 });

@@ -12,7 +12,7 @@ import type { PageDraft } from "@/lib/sites/blocks/schema";
  */
 
 /** What a check looks at (src/lib/sites/pages/checks.ts). */
-export const PAGE_CHECK_CODES = ["privacy", "consent", "contrast", "heading", "house_words", "weight", "link"] as const;
+export const PAGE_CHECK_CODES = ["privacy", "consent", "contrast", "heading", "house_words", "weight", "link", "leaderboard"] as const;
 export type PageCheckCode = (typeof PAGE_CHECK_CODES)[number];
 
 /** One check's finding: what it found, on which block (null for the whole page), and whether it stops Publish. */

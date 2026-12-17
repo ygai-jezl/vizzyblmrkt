@@ -283,6 +283,7 @@ export const CHECK_WORDS = {
   houseWordsQuote: "{field} has a dash as punctuation or a phrase that reads as written by AI. Quotes stay word for word, so edit or remove it yourself.",
   weight: "This page is heavier than we'd like. Shorten the longest answers or quotes.",
   link: "The footer's contact isn't an https address or an email address. Fix it before you publish.",
+  leaderboardOff: "The Leaderboard is on the page, but this idea has no leaderboard. Turn it on in the idea's settings, or remove the block.",
 } as const;
 
 /** A check's words with its names filled in. A function fills each, so a name holding $& stays as typed. */

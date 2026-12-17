@@ -3,7 +3,7 @@ import { TEXT_CONTRAST, type PageTokens } from "@/lib/looks/tokens";
 import { contrastBetween } from "@/lib/raise/docs/theme";
 import type { PageCheck } from "@/lib/types/sitePage";
 import { PAGE_WEIGHT_BUDGET, textPairs } from "../blocks/layouts";
-import { blockOf, isSafeLink, type Block, type PageDraft } from "../blocks/schema";
+import { blockOf, findBlock, isSafeLink, type Block, type PageDraft } from "../blocks/schema";
 import { CHECK_WORDS, checkLine } from "../words";
 
 /**
@@ -20,6 +20,10 @@ import { CHECK_WORDS, checkLine } from "../words";
  * | house words               | advice (on a quote: edit or remove it yourself)              |
  * | page weight               | advice                                                       |
  * | links well formed         | yes                                                          |
+ * | a Leaderboard to show     | advice, when the page has one and the idea has no leaderboard |
+ *
+ * The page's one main heading is the Hero's: no other block draws a level one heading, which the
+ * blocks' tests hold for every block in every look.
  */
 
 export interface CheckInput {
@@ -32,6 +36,8 @@ export interface CheckInput {
   weightBytes: number;
   /** Where the brand sets its privacy policy link. */
   privacyPlace: string;
+  /** Whether the idea has a leaderboard for a Leaderboard block to show. */
+  leaderboard: boolean;
 }
 
 /** Each block's name as the editor shows it. */
@@ -123,6 +129,10 @@ export function pageChecks(input: CheckInput): PageCheck[] {
   }
 
   if (input.weightBytes > PAGE_WEIGHT_BUDGET) on("weight", null, false, CHECK_WORDS.weight);
+
+  // A hidden Leaderboard draws nothing either way, so only a shown one needs the idea's leaderboard.
+  const board = findBlock(input.draft, "leaderboard");
+  if (board && !board.hidden && !input.leaderboard) on("leaderboard", board.id, false, CHECK_WORDS.leaderboardOff);
 
   return out.sort((a, b) => Number(b.stops) - Number(a.stops));
 }

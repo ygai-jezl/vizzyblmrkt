@@ -37,5 +37,6 @@ export async function runPageChecks(ctx: TenantContext, draft: PageDraft, campai
     consent: { copyShows, formHas },
     weightBytes: tokens ? estimateWeight(draft, blockPageCss(tokens, draft.blocks.map((b) => b.kind))) : 0,
     privacyPlace: place("sending").label,
+    leaderboard: campaign.usesLeaderboard && campaign.leaderboardLength > 0,
   });
 }

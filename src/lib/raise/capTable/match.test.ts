@@ -11,7 +11,10 @@ import { capHoldsIn, capShownSpansIn, couldHoldCapFigure } from "./match";
 describe("the hold's match", () => {
   it("holds a money figure the cap table gave, written with any currency or none", () => {
     const post = [12_400_000];
-    for (const f of ["CHF 12,400,000", "12,400,000 CHF", "CHF 12'400'000", "12.4 million francs", "CHF 12.4M", "$12,400,000", "12,400,000", "12 400 000 €", "12.400.000 CHF", "₹1,24,00,000", "USD12,400,000", "twelve million four hundred thousand"]) {
+    for (const f of [
+      "CHF 12,400,000", "12,400,000 CHF", "CHF 12'400'000", "12.4 million francs", "CHF 12.4M", "$12,400,000", "12,400,000", "12 400 000 €", "12.400.000 CHF", "₹1,24,00,000", "USD12,400,000",
+      "twelve million four hundred thousand", "12.4 Mio. EUR", "a 12.4-million-euro round", "12,400,000 JPY", "chf 12,400,000",
+    ]) {
       expect(capHoldsIn(`Post money ${f}.`, post), f).toBe(true);
     }
     // At the precision shown: "$12M" is 12,400,000 to the nearest million.
@@ -33,13 +36,14 @@ describe("the hold's match", () => {
   it("holds a price per share, and never a figure inside a longer one", () => {
     expect(capHoldsIn("Our 409A is 21 cents a share.", [0.21])).toBe(true);
     expect(capHoldsIn("Our 409A is $0.21.", [0.21])).toBe(true);
+    expect(capHoldsIn("Our 409A is 21 US cents.", [0.21])).toBe(true);
     expect(capHoldsIn("We are worth 1,500,000,000.", [1_500_000])).toBe(false);
     expect(capHoldsIn("Order 31,500,000.", [1_500_000])).toBe(false);
   });
 
   it("could hold any figure of two significant digits while the cap table can't be read, but never a year, a percentage or a multiple", () => {
     for (const f of ["We have 7,450 shares.", "Pool: 950.", "19,850,000 post money.", "CHF 12.4M.", "We raised $2.5M."]) expect(couldHoldCapFigure(f), f).toBe(true);
-    for (const f of ["We are 3 founders.", "Founded in 2019.", "We grew 40% a month.", "3x in a year.", "We raised $2M.", "We serve cafés."]) expect(couldHoldCapFigure(f), f).toBe(false);
+    for (const f of ["We are 3 founders.", "Founded in 2019.", "We grew 40% a month.", "A 12-percent stake.", "Up 12 pc.", "3x in a year.", "We raised $2M.", "We serve cafés."]) expect(couldHoldCapFigure(f), f).toBe(false);
   });
 });
 
@@ -57,6 +61,13 @@ describe("a copy of a figure as the list printed it", () => {
       ["Our market is worth €10,000,000 a year.", "10,000,000"],
       ["Our market is worth CHF 10,000,000 a year.", "10,000,000"],
       ["Our market is worth 10,000,000 EUR a year.", "10,000,000"],
+      // A code the shared matcher reads in lower case, a currency word, or a scale after a hyphen makes it money.
+      ["Our market is worth chf 10,000,000 a year.", "10,000,000"],
+      ["Our market is worth 10,000,000 usd a year.", "10,000,000"],
+      ["Our market is worth 10,000,000 US dollars a year.", "10,000,000"],
+      ["We closed a 10,000,000-dollar round.", "10,000,000"],
+      ["Our market is worth 10,000,000 Mio. a year.", "10,000,000"],
+      ["We grew 2-percent a week.", "2"],
       ["We hit $2M ARR.", "2"],
       ["We hit 2k paying users.", "2"],
       ["We have 2 million users.", "2"],
@@ -68,6 +79,14 @@ describe("a copy of a figure as the list printed it", () => {
     ] as const) {
       expect(spans(text, [shown]), `${shown} in ${text}`).toEqual([]);
     }
+  });
+
+  it("keeps a count by a word that is a code only in capitals, as the shared matcher reads it", () => {
+    // "all" and "top" are codes (ALL, TOP) only in capitals: in lower case the figure is still the count.
+    expect(spans("We have all 10,000,000 shares.", ["10,000,000"])).toEqual(["10,000,000"]);
+    expect(spans("All 4 SAFEs convert.", ["4"])).toEqual(["4"]);
+    expect(spans("Our top 4 SAFEs convert.", ["4"])).toEqual(["4"]);
+    expect(spans("ALL 10,000,000 shares.", ["10,000,000"])).toEqual([]);
   });
 
   it("leaves a made up figure around a small count flagged", () => {

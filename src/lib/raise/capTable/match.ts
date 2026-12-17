@@ -40,16 +40,28 @@ export function capSpansIn(text: string, values: readonly CapValue[]): Array<{ a
 
 const SPACE = /[\s\u00a0\u202f]+/gu;
 
-/** Directly before a figure, part of it: a currency sign, a letter, a digit, a digit and a decimal mark, or a sign and a space. */
-const PART_BEFORE = /(?:[\p{Sc}\p{L}\p{N}]|\p{N}[.,]|\p{Sc}[\s\u00a0\u202f])$/u;
-/** A currency code and a space directly before a figure ("CHF 10,000,000"). */
-const CODE_BEFORE = /(?<!\p{L})\p{Lu}{3}[\s\u00a0\u202f]$/u;
-/** Directly after a figure, part of it: a letter (a scale, a unit or x), a digit, a decimal part, a percent sign, a currency sign or ¢. */
-const PART_AFTER = /^(?:[\p{L}\p{N}%\p{Sc}]|[.,]\p{N})/u;
-/** After a space: a scale or a unit ("2 million", "4 x", "2 percent"), a percent sign or a currency sign. */
-const WORD_AFTER = /^[\s\u00a0\u202f]+(?:(?:k|thousand|mm|mn|mln|millions?|m|bn|billions?|b|lakhs?|crores?|cents?|percent|per\s?cent|x)(?!\p{L})|[%\p{Sc}])/iu;
-/** A currency code after a space ("10,000,000 EUR"). */
-const CODE_AFTER = /^[\s\u00a0\u202f]+\p{Lu}{3}(?!\p{L})/u;
+/** Directly before a figure, part of it: a currency sign, a letter, a digit, a digit and a grouping or decimal mark, or a sign and a space. */
+const PART_BEFORE = /(?:[\p{Sc}\p{L}\p{N}]|\p{N}[.,'\u2019]|\p{Sc}[\s\u00a0\u202f])$/u;
+/** Three letters on their own and a space directly before a figure: a currency code or not (codeBy). */
+const THREE_BEFORE = /(?<!\p{L})(\p{L}{3})[\s\u00a0\u202f]$/u;
+/** Directly after a figure, part of it: a letter (a scale, a unit or x), a digit, more groups or decimals, a percent sign, a currency sign or ¢. */
+const PART_AFTER = /^(?:[\p{L}\p{N}%\p{Sc}]|[.,'\u2019]\p{N})/u;
+/**
+ * After a space or a hyphen: a scale, a unit or a currency word ("2 million", "12-million-dollar",
+ * "12.4 Mio.", "4 x", "2 percent", "10,000,000 US dollars"), a percent sign or a currency sign.
+ */
+const WORD_AFTER =
+  /^[\s\u00a0\u202f-]+(?:(?:k|thousand|mm|mn|mln|mio|millions?|m|bn|billions?|b|lakhs?|crores?|(?:u\.?\s?s\.?\s?)?cents?|(?:u\.?\s?s\.?\s?)?dollars?|euros?|pounds?|percent|per\s?cent|pc|x)(?!\p{L})|[%\p{Sc}])/iu;
+/** Three letters on their own after a space: a currency code or not (codeBy). */
+const THREE_AFTER = /^[\s\u00a0\u202f]+(\p{L}{3})(?!\p{L})/u;
+/** A plain count the shared matcher reads, to ask it whether three letters by a number name a currency. */
+const PROBE: CapValue = { meaning: CAP_MEANINGS_MATCHED.find((m) => MEANINGS[m].unit !== "money")!, connector: "", connectionId: "", money: false, currency: null, value: 12 };
+/**
+ * Whether three letters by a figure are its currency code: any three capitals ("CHF", "ALL"), or a
+ * code the shared matcher reads in lower case too ("chf", "usd", but not "all" or "top"), asked of
+ * the matcher itself so the two never disagree.
+ */
+const codeBy = (word: string, side: "before" | "after") => /^\p{Lu}{3}$/u.test(word) || !capFiguresIn(side === "before" ? `${word} 12` : `12 ${word}`, [PROBE]).length;
 
 /**
  * Where some words hold a figure exactly as the application's list printed it ("CHF 1,500,000",
@@ -71,7 +83,10 @@ export function capShownSpansIn(text: string, shown: readonly string[]): Array<{
       const end = at + m[0].length;
       const before = text.slice(0, at);
       const after = text.slice(end);
-      if (PART_BEFORE.test(before) || CODE_BEFORE.test(before) || PART_AFTER.test(after) || WORD_AFTER.test(after) || CODE_AFTER.test(after)) continue;
+      const codeBefore = before.match(THREE_BEFORE)?.[1];
+      const codeAfter = after.match(THREE_AFTER)?.[1];
+      if (PART_BEFORE.test(before) || PART_AFTER.test(after) || WORD_AFTER.test(after)) continue;
+      if ((codeBefore && codeBy(codeBefore, "before")) || (codeAfter && codeBy(codeAfter, "after"))) continue;
       out.push({ at, end });
     }
   }
@@ -79,7 +94,7 @@ export function capShownSpansIn(text: string, shown: readonly string[]): Array<{
 }
 
 /** A count among the shared matcher's meanings, to match a number in words as a count. */
-const COUNT: MeaningKey = CAP_MEANINGS_MATCHED.find((m) => MEANINGS[m].unit !== "money")!;
+const COUNT: MeaningKey = PROBE.meaning;
 
 /** Two values equal within floating point, as the shared matcher compares them. */
 const near = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
@@ -87,14 +102,14 @@ const near = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Mat
 /** The fewest significant digits a figure shows to hold, as the shared matcher asks to match. */
 const MIN_DIGITS = 2;
 
-/** Scale words and cents after a number: "12.4M", "12.4 million", "15 lakh", "21 cents". */
+/** Scale words and cents after a number, after a space or a hyphen: "12.4M", "12.4 million", "12.4 Mio.", "12-million-euro", "15 lakh", "21 US cents". */
 const SCALE: Record<string, number> = {
-  k: 1e3, thousand: 1e3, m: 1e6, mm: 1e6, mn: 1e6, mln: 1e6, million: 1e6, millions: 1e6, b: 1e9, bn: 1e9, billion: 1e9, billions: 1e9,
+  k: 1e3, thousand: 1e3, m: 1e6, mm: 1e6, mn: 1e6, mln: 1e6, mio: 1e6, million: 1e6, millions: 1e6, b: 1e9, bn: 1e9, billion: 1e9, billions: 1e9,
   lakh: 1e5, lakhs: 1e5, crore: 1e7, crores: 1e7, cent: 0.01, cents: 0.01, "¢": 0.01,
 };
-const SCALE_AFTER = /^[\s\u00a0\u202f]?(k|thousand|mm|mn|mln|millions?|m|bn|billions?|b|lakhs?|crores?|cents?|¢)(?![\p{L}])/iu;
-/** A percentage or a multiple is never a cap table figure. */
-const NOT_A_FIGURE = /^[\s\u00a0\u202f]?(?:%|per\s?cent|percent|x(?![\p{L}]))/iu;
+const SCALE_AFTER = /^[\s\u00a0\u202f-]?(?:u\.?\s?s\.?\s?(?=cents?))?(k|thousand|mm|mn|mln|mio|millions?|m|bn|billions?|b|lakhs?|crores?|cents?|¢)(?![\p{L}])/iu;
+/** A percentage or a multiple is never a cap table figure: "12%", "12 percent", "12-percent", "12 pc", "4x". */
+const NOT_A_FIGURE = /^[\s\u00a0\u202f-]?(?:%|per\s?cent|percent|pc(?![\p{L}])|x(?![\p{L}]))/iu;
 /** A run of digits with grouping or decimal marks between them; a space only before a group of three. */
 const RUN = /(?<![\p{N}])\d+(?:(?:[,.'\u2019]|[ \u00a0\u202f](?=\d{3}(?!\d)))\d+)*/gu;
 const GAP = /[ \u00a0\u202f]/;

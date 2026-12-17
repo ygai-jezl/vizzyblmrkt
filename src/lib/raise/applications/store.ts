@@ -3,6 +3,7 @@ import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import {
   RAISE_APPLICATION_LIMITS as L,
   capFlagsOf,
+  capHeldIndexed,
   capHeldWordsOf,
   cleanAnswer,
   isRaiseApplicationId,
@@ -130,11 +131,18 @@ export function editedQuestions(was: readonly ApplicationQuestion[], edits: read
 
 const sameQuestions = (a: readonly ApplicationQuestion[], b: readonly ApplicationQuestion[]) => JSON.stringify(a) === JSON.stringify(b);
 
+/** A person's save: the application, whether it wrote a new version, and whether it held words brand search may have indexed (capHeldIndexed). */
+export interface ApplicationSaved {
+  application: RaiseApplication;
+  saved: boolean;
+  heldIndexed: boolean;
+}
+
 /** Save a person's change in one transaction. A stale version is a 409 with the version now. */
-export async function saveApplication(ctx: TenantContext, id: string, change: ApplicationChange, deps: AppStoreDeps = {}): Promise<AppResult<{ application: RaiseApplication; saved: boolean }>> {
+export async function saveApplication(ctx: TenantContext, id: string, change: ApplicationChange, deps: AppStoreDeps = {}): Promise<AppResult<ApplicationSaved>> {
   if (!isRaiseApplicationId(id)) return fail(404, "not_found");
   if (change.name !== undefined && !oneLine(change.name, L.name)) return fail(400, "name_needed");
-  let outcome = fail(404, "not_found") as AppResult<{ application: RaiseApplication; saved: boolean }>;
+  let outcome = fail(404, "not_found") as AppResult<ApplicationSaved>;
   const at = nowOf(deps);
   await repoOf(ctx, deps).claim(id, (raw) => {
     const a = parseRaiseApplication(raw);
@@ -149,7 +157,7 @@ export async function saveApplication(ctx: TenantContext, id: string, change: Ap
     const name = change.name !== undefined ? oneLine(change.name, L.name) : a.name;
     const questions = change.questions ? editedQuestions(a.questions, change.questions, change.by, at, change.capHold) : a.questions;
     if (name === a.name && sameQuestions(questions, a.questions)) {
-      outcome = { ok: true, value: { application: a, saved: false } };
+      outcome = { ok: true, value: { application: a, saved: false, heldIndexed: false } };
       return null;
     }
     const next = parseRaiseApplication({ ...a, name, questions, version: a.version + 1, updatedAt: at, updatedBy: change.by });
@@ -157,7 +165,7 @@ export async function saveApplication(ctx: TenantContext, id: string, change: Ap
       outcome = fail(400, "invalid_input");
       return null;
     }
-    outcome = { ok: true, value: { application: next, saved: true } };
+    outcome = { ok: true, value: { application: next, saved: true, heldIndexed: capHeldIndexed(a.questions, next.questions) } };
     const { id: _i, tenantId: _t, createdAt: _c, createdBy: _cb, ...patch } = next;
     return patch;
   });
@@ -184,6 +192,8 @@ export interface VizzyAnswersSaved {
   saved: number;
   /** Answers this save left as they were and now holds out of brand search, for the index to drop. */
   held: number;
+  /** Whether the save held words brand search may have indexed (capHeldIndexed). */
+  heldIndexed: boolean;
   /** The questions left because a person wrote them, in page order; empty with `replace`. */
   skipped: SkippedQuestion[];
 }
@@ -240,7 +250,7 @@ export async function saveVizzyAnswers(ctx: TenantContext, id: string, input: Vi
       return { ...rest, answer, by: "vizzy", at, ...capFlagsOf(q, answer, input.capHold, heldWords) };
     });
     if (!saved && !held) {
-      outcome = { ok: true, value: { application: a, saved: 0, held: 0, skipped } };
+      outcome = { ok: true, value: { application: a, saved: 0, held: 0, heldIndexed: false, skipped } };
       return null;
     }
     const doc = parseRaiseApplication({ ...a, questions, version: a.version + 1, updatedAt: at, updatedBy: "vizzy" });
@@ -248,7 +258,7 @@ export async function saveVizzyAnswers(ctx: TenantContext, id: string, input: Vi
       outcome = fail(400, "invalid_input");
       return null;
     }
-    outcome = { ok: true, value: { application: doc, saved, held, skipped } };
+    outcome = { ok: true, value: { application: doc, saved, held, heldIndexed: capHeldIndexed(a.questions, doc.questions), skipped } };
     return { questions: doc.questions, version: doc.version, updatedAt: at, updatedBy: "vizzy" };
   });
   return outcome;

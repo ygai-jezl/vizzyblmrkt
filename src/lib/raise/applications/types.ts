@@ -88,6 +88,17 @@ export const capHeldWordsOf = (questions: readonly Pick<ApplicationQuestion, "an
   new Set(questions.flatMap((q) => (q.capHeld === true && q.answer ? [q.answer] : [])));
 
 /**
+ * Whether a save held words brand search may have indexed with them: words an answer had, not held,
+ * before the save, that an answer has, held, after it. Brand search then drops the application's old
+ * entry before it embeds the question only (indexApplicationAfterSave), so an embedding that fails
+ * never leaves those words behind. Pure.
+ */
+export function capHeldIndexed(before: readonly Pick<ApplicationQuestion, "answer" | "capHeld">[], after: readonly Pick<ApplicationQuestion, "answer" | "capHeld">[]): boolean {
+  const open = new Set(before.flatMap((q) => (q.capHeld !== true && q.answer ? [q.answer] : [])));
+  return after.some((q) => q.capHeld === true && !!q.answer && open.has(q.answer));
+}
+
+/**
  * An answer's hold flag after a save (one rule for every path). An unchanged answer keeps its hold,
  * and is held too when it holds a figure this save read. A change to the answer's words decides it
  * again: on a save that read the cap table whole, the new words decide alone, so a hold they don't

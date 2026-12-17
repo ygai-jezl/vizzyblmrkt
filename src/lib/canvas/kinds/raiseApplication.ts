@@ -92,9 +92,9 @@ export async function authorRaiseApplication({ ctx, input }: CanvasAuthorArgs, d
   const r = await saveVizzyAnswers(ctx, id, { baseVersion: req.baseVersion, answers: req.answers, replace: req.replace, capHold: capHoldOf(cap) }, deps);
   if (!r.ok) return refused(r.status, r.error, r.questions ?? (r.version !== undefined ? [`version now: ${r.version}`] : undefined));
   const app = r.value.application;
-  const { saved, held, skipped } = r.value;
+  const { saved, held, heldIndexed, skipped } = r.value;
   const view = viewOf(app, ctx, figures, cap);
-  if (saved || held) indexApplicationAfterSave(ctx, app);
+  if (saved || held) await indexApplicationAfterSave(ctx, app, heldIndexed);
   const leftIds = new Set(skipped.map((x) => x.id));
   const saidFor = new Set(req.answers.map((x) => x.questionId).filter((qid) => !leftIds.has(qid)));
   // What to check in the answers this call saved (not the ones it left), for Vizzy to relay: "Question 3: ...".

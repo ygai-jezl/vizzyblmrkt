@@ -17,11 +17,15 @@ import { PLANNING } from "@/lib/connectors/testing/signals";
 import { answerWarnings } from "./checks";
 import { APPLICATIONS_CAP_TABLE_NOTE, APPLICATIONS_NOTE, applicationCapTableRead, applicationCreate, applicationRead, applicationSave, applicationsAgentRead, applicationsForVizzy, capTableForVizzy } from "./api";
 import { applicationSource, applicationVersion } from "./search";
-import { indexInBackground } from "@/lib/search/indexer";
+import { indexInBackground, removeFromIndex } from "@/lib/search/indexer";
 import { editedQuestions, readApplication } from "./store";
 import { capFlagsOf, type ApplicationCapTable, type ApplicationQuestion, type ApplicationView } from "./types";
 
-vi.mock("@/lib/search/indexer", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/search/indexer")>()), indexInBackground: vi.fn() }));
+vi.mock("@/lib/search/indexer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/search/indexer")>()),
+  indexInBackground: vi.fn(),
+  removeFromIndex: vi.fn(async () => "removed"),
+}));
 
 // The connected cap table's figures in application drafts (RAISE_CAP_TABLE_ENABLED): offered once
 // for the whole application, labelled with the tool and the day, read live and never kept by the
@@ -399,6 +403,7 @@ describe("the cap table in application drafts", () => {
     expect(await held(id)).toEqual([false, false, false]);
     offer = READ;
     vi.mocked(indexInBackground).mockClear();
+    vi.mocked(removeFromIndex).mockClear();
     // Vizzy sends its own words again, unchanged: the person's answer it didn't touch is held too.
     await vizzySaves(id, [[2, "We have 10,000,000 shares."]]);
     const after = (await readApplication(ACME, id, { db }))!;
@@ -406,6 +411,9 @@ describe("the cap table in application drafts", () => {
     expect(after.questions[1]).toMatchObject({ answer: MONEY, by: "usr_admin" });
     expect(after.questions[2]).toMatchObject({ by: "vizzy", at: NOW.toISOString() });
     expect(vi.mocked(indexInBackground).mock.calls.map((c) => c[2])).toEqual([applicationVersion(after)]);
+    // The words were indexed, so the old entry goes first.
+    expect(vi.mocked(removeFromIndex).mock.calls.map((c) => [c[1], c[2]])).toEqual([["raise_application", id]]);
+    expect(vi.mocked(removeFromIndex).mock.invocationCallOrder[0]!).toBeLessThan(vi.mocked(indexInBackground).mock.invocationCallOrder[0]!);
     // Nothing more to hold: the save writes nothing.
     await vizzySaves(id, [[2, "We have 10,000,000 shares."]]);
     expect((await readApplication(ACME, id, { db }))!.version).toBe(after.version);

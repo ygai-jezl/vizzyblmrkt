@@ -1,5 +1,5 @@
 import { isSearchIndexEnabled } from "@/lib/search/flags";
-import { indexInBackground, removeInBackground } from "@/lib/search/indexer";
+import { indexInBackground, removeFromIndex, removeInBackground } from "@/lib/search/indexer";
 import { contentHash } from "@/lib/search/text";
 import type { SearchSource, SearchStub } from "@/lib/search/types";
 import type { TenantContext } from "@/lib/tenant/types";
@@ -49,9 +49,16 @@ export function applicationStub(a: Searchable): SearchStub {
   return { kind: "raise_application", ref: a.id, version: applicationVersion(a), load: async () => applicationSource(a) };
 }
 
-/** An application was saved: index it after the response. Never slows or breaks the save. */
-export function indexApplicationAfterSave(ctx: Ctx, a: Searchable): void {
+/**
+ * An application was saved: index it after the response. Never breaks the save. When the save held
+ * words brand search may have indexed (`heldIndexed`, capHeldIndexed), the application's old entry is
+ * dropped first, before the response, so an embedding that fails after it leaves the questions only
+ * or nothing, never those words; the scheduled check indexes it again. That costs the save one
+ * removal, only when a hold is new.
+ */
+export async function indexApplicationAfterSave(ctx: Ctx, a: Searchable, heldIndexed = false): Promise<void> {
   if (!isRaiseApplicationsEnabled() || !isSearchIndexEnabled()) return;
+  if (heldIndexed) await removeFromIndex(ctx, "raise_application", a.id);
   indexInBackground(ctx, applicationSource(a), applicationVersion(a));
 }
 

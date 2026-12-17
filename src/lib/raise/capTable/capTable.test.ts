@@ -15,7 +15,7 @@ import { dashesIn } from "@/lib/content/writingRules";
 import { ACME, FERNHILL, NOW } from "@/lib/raise/docs/testing/fixtures";
 import { CAP_TABLE_LIMIT, CAP_TABLE_MEASURES, CAP_TABLE_PARTS, CAP_TABLE_USE, capTableFigures, capTableWhy, readCapTable, vizzyActor, type CapConnection, type CapTable } from "./read";
 import { starterItem } from "@/lib/raise/room/types";
-import { capHoldOf, capOfferOf } from "./applications";
+import { capCheckOf, capHoldOf, capOfferOf } from "./applications";
 import { CAP_TABLE_ITEMS, CAP_TABLE_COPY, capDay, capMoney, capRoundWords, capTableFigureLines, capTableItemLines, capUnpickedWords } from "./words";
 
 // The cap table in the Raise kit: read live by meaning through the equity.cap_table use, never kept.
@@ -58,10 +58,11 @@ const READS: Record<string, UseRead> = {
     // Expired before today: nothing more can be awarded from it, so it is left out.
     { keys: { day: "2026-01-10", plan: "2016 Plan" }, m: { capPoolReserved: 50_000, capPoolAvailable: null } },
   ]),
-  rounds: readOf("rounds", ["capCashRaised"], [
-    { keys: { day: "2026-03-03", kind: "note_block", currency: "USD" }, m: { capCashRaised: 500_000 } },
-    { keys: { day: "2023-05-01", kind: "share_class", currency: "USD" }, m: { capCashRaised: 1_500_000 } },
-    { keys: { day: null, kind: "share_class", currency: null }, m: { capCashRaised: null } },
+  // Each round lists its cash raised in one entry; the last raised nothing, so lists none.
+  rounds: readOf("rounds", ["capCashRaised", "capCashRaisedEntries"], [
+    { keys: { day: "2026-03-03", kind: "note_block", currency: "USD" }, m: { capCashRaised: 500_000, capCashRaisedEntries: 1 } },
+    { keys: { day: "2023-05-01", kind: "share_class", currency: "USD" }, m: { capCashRaised: 1_500_000, capCashRaisedEntries: 1 } },
+    { keys: { day: null, kind: "share_class", currency: null }, m: { capCashRaised: null, capCashRaisedEntries: 0 } },
   ]),
   round_values: readOf("round_values", ["capPostMoney"], [
     { keys: { day: "2026-03-03", kind: "note_block", currency: null }, m: { capPostMoney: null } },
@@ -149,14 +150,49 @@ describe("reading the cap table", () => {
     const rounds = READS.rounds!;
     expect(capTableFigures({ rounds }, "2026-12-01").raisedToDate).toEqual({ total: 2_000_000, currency: "USD", rounds: 2 });
     // Two currencies, a round with cash but no currency, a list cut short, or one round: no sum.
-    const euro = { ...rounds, rows: [...rounds.rows, { keys: { day: "2020-01-01", kind: "share_class", currency: "EUR" }, m: { capCashRaised: 100_000 } }] };
+    const euro = { ...rounds, rows: [...rounds.rows, { keys: { day: "2020-01-01", kind: "share_class", currency: "EUR" }, m: { capCashRaised: 100_000, capCashRaisedEntries: 1 } }] };
     expect(capTableFigures({ rounds: euro }, "2026-12-01").raisedToDate).toBeNull();
-    const unnamed = { ...rounds, rows: [...rounds.rows, { keys: { day: "2020-01-01", kind: "share_class", currency: null }, m: { capCashRaised: 100_000 } }] };
+    const unnamed = { ...rounds, rows: [...rounds.rows, { keys: { day: "2020-01-01", kind: "share_class", currency: null }, m: { capCashRaised: 100_000, capCashRaisedEntries: 1 } }] };
     expect(capTableFigures({ rounds: unnamed }, "2026-12-01").raisedToDate).toBeNull();
     expect(capTableFigures({ rounds: { ...rounds, more: true } }, "2026-12-01").raisedToDate).toBeNull();
     expect(capTableFigures({ rounds: { ...rounds, rows: rounds.rows.slice(0, 1) } }, "2026-12-01").raisedToDate).toBeNull();
     // A round whose cash the tool gave with no currency: the connectors drop it and mark the read.
     expect(capTableFigures({ rounds: { ...rounds, unpriced: true } as UseRead }, "2026-12-01").raisedToDate).toBeNull();
+    // A round with its cash in two entries gives the first only, and one whose entries the tool left
+    // out can't be told: no sum either way. With exactly one each, the sum.
+    const entries = (n: number | null) => ({ ...rounds, rows: rounds.rows.map((r, i) => (i === 1 ? { ...r, m: { ...r.m, capCashRaisedEntries: n } } : r)) });
+    expect(capTableFigures({ rounds: entries(2) }, "2026-12-01").raisedToDate).toBeNull();
+    expect(capTableFigures({ rounds: entries(null) }, "2026-12-01").raisedToDate).toBeNull();
+    expect(capTableFigures({ rounds: entries(1) }, "2026-12-01").raisedToDate).toEqual({ total: 2_000_000, currency: "USD", rounds: 2 });
+  });
+
+  it("isn't whole, and says why, when a round lists its cash raised in more than one entry", async () => {
+    // The Seed's cash came in many entries: only the first is read, so the round isn't whole.
+    const rounds = { ...READS.rounds!, rows: READS.rounds!.rows.map((r, i) => (i === 1 ? { ...r, m: { ...r.m, capCashRaisedEntries: 37 } } : r)) };
+    answer = { reads: Object.values(READS).map((r) => (r.stream === "rounds" ? rounds : r)), failed: [] };
+    const t = await readCapTable(ACME, admin, deps());
+    expect(t).toMatchObject({ state: "read", whole: false, split: true });
+    expect(t.state === "read" && t.figures.raisedToDate).toBeNull();
+    // How many entries a round lists is never offered or held as a figure an answer quotes.
+    expect(t.state === "read" ? t.counts ?? [] : []).not.toContain(37);
+    expect(t.state === "read" ? t.numbers : []).not.toContain(37);
+    const offer = capOfferOf(t);
+    expect(offer).toMatchObject({ state: "read", whole: false, line: CAP_TABLE_COPY.split("Ledgerly") });
+    expect(offer && offer.state === "read" ? offer.figures.join(" ") : "").not.toContain("Raised to date");
+  });
+
+  it("isn't whole when a list answered in a shape the connector doesn't read", async () => {
+    // The tool answered the valuations list, but not in a shape its connector reads: no rows, and flagged.
+    answer = { reads: Object.values(READS).map((r) => (r.stream === "round_values" ? ({ ...r, rows: [], unreadShape: true } as UseRead) : r)), failed: [] };
+    const t = await readCapTable(ACME, admin, deps());
+    expect(t).toMatchObject({ state: "read", whole: false });
+    const offer = capOfferOf(t);
+    expect(offer).toMatchObject({ state: "read", whole: false, line: CAP_TABLE_COPY.partial("Ledgerly") });
+    // A flag on a save then says the figure couldn't be checked against it.
+    expect(capCheckOf(offer)?.unchecked).toBe("Ledgerly");
+    // Every list in its own shape: whole.
+    answer = { reads: Object.values(READS), failed: [] };
+    expect(await readCapTable(ACME, admin, deps())).toMatchObject({ state: "read", whole: true });
   });
 
   it("isn't whole, and offers no raised to date, when a round's cash came with no currency", async () => {
@@ -199,7 +235,7 @@ describe("reading the cap table", () => {
     expect(await lineOf({ reads: Object.values(READS).map((r) => (r.stream === "rounds" ? ({ ...r, unpriced: true } as UseRead) : r)), failed: [] })).toBe(
       "Ledgerly gives some amounts with no currency, which YouGrow leaves out, so a figure that isn't listed here can't be checked against it.",
     );
-    for (const line of [CAP_TABLE_COPY.partial(""), CAP_TABLE_COPY.partialUntil("", "Why."), CAP_TABLE_COPY.unpriced("")]) expect(dashesIn(line)).toEqual([]);
+    for (const line of [CAP_TABLE_COPY.partial(""), CAP_TABLE_COPY.partialUntil("", "Why."), CAP_TABLE_COPY.unpriced(""), CAP_TABLE_COPY.split("")]) expect(dashesIn(line)).toEqual([]);
   });
 
   it("is whole only when every list the connection gives answered in full", async () => {

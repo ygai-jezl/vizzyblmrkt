@@ -3323,7 +3323,7 @@ describe("The cap table in the Raise kit (RAISE_CAP_TABLE_ENABLED)", () => {
     expect(text).toContain("the latest priced round's post money valuation, and SAFEs and notes. Never who holds what.");
     expect(text).toContain("An amount your tool gives with no currency is left out, and the Room says so; when that is the latest priced round's post money, no older round's takes its place.");
     expect(text).toContain("When nothing else from the rounds can be shown because your tool's login can't see them, the Room says that instead.");
-    expect(text).toContain('shows the first currency your tool lists, named, such as "$500,000 raised in USD", never as the round\'s total');
+    expect(text).toContain('A round whose cash your tool lists in more than one entry, such as in two currencies, shows the first entry, named, such as "$500,000 raised in USD", never as the round\'s total');
     expect(text).toContain("Each application draft is offered these figures once, as one list for the whole application");
   });
 
@@ -3357,8 +3357,8 @@ describe("The cap table in the Raise kit (RAISE_CAP_TABLE_ENABLED)", () => {
     // Copied from the list: never flagged, whatever its size or currency.
     expect(text).toContain('A figure copied from the list is never flagged as made up, whatever its size or currency, such as "4" share classes or "CHF 1,500,000", when it is copied whole: $2M, 2 Cr, 2 francs, 2% or 2 times is still flagged when the list shows 2 SAFEs.');
     expect(text).toContain("money with its currency shown");
-    expect(text).toContain("When your tool lists two or more rounds with cash, every one naming its cash in the same currency, it also gives raised to date, the sum of those rounds.");
-    expect(text).toContain("When it is something only a person can change, such as your tool's login not seeing part of it, or your tool giving some amounts with no currency, it says what, and every save is checked this way until it changes.");
+    expect(text).toContain("When your tool lists two or more rounds with cash, each in one entry and every one naming its cash in the same currency, it also gives raised to date, the sum of those rounds.");
+    expect(text).toContain("When it is something only a person can change, such as your tool's login not seeing part of it, your tool giving some amounts with no currency, or a round's cash in more than one entry, it says what, and every save is checked this way until it changes.");
     // The page asks again only when the read failed or took too long, as the code does.
     expect(text).toContain("when the read failed or took too long, the page asks once more");
     expect(text).not.toContain("and the page asks again");

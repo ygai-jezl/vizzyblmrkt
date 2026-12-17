@@ -82,6 +82,9 @@ export const CAP_TABLE_COPY = {
   unpriced: (tool: string) => `${tool || "Your cap table tool"} gives some amounts with no currency, which YouGrow leaves out, so a figure that isn't listed here can't be checked against it.`,
   /** The same in the Room, after its rounds: the money left out is never shown, and no older round's post money stands in for it. */
   unpricedRoom: (tool: string) => `${tool || "Your cap table tool"} gives some amounts with no currency, such as a round's cash or post money, and YouGrow leaves those out.`,
+  /** A round lists its cash raised in more than one entry: only the first is read, so no sum of rounds is given. */
+  split: (tool: string) =>
+    `${tool || "Your cap table tool"} lists some rounds' cash raised in more than one entry, and YouGrow reads only the first, so a figure that isn't listed here can't be checked against it.`,
   from: (tool: string) => `From ${tool || "your cap table tool"}`,
   addExport: (tool: string) => `Add ${tool ? `${tool}'s` : "its"} export as the file.`,
   /** The label on each figure offered to an application answer. */

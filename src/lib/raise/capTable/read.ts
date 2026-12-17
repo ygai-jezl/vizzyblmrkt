@@ -60,7 +60,7 @@ export const CAP_TABLE_PARTS = {
   totals: ["capFullyDiluted"],
   classes: ["capAuthorizedShares"],
   pool: ["capPoolReserved", "capPoolAvailable"],
-  rounds: ["capCashRaised"],
+  rounds: ["capCashRaised", "capCashRaisedEntries"],
   values: ["capPostMoney"],
   convertibles: ["capConvertiblesInvested", "capSafeCount", "capNotesOutstanding"],
   fmv: ["capFmvPerShare"],
@@ -109,9 +109,8 @@ export interface CapTableFigures {
   rounds: number | null;
   /**
    * The cash raised in every round the tool lists, summed: only when the whole list was read (none
-   * left out, none with its cash dropped for want of a currency), every round with cash names it in
-   * one currency, and there are two or more. Each round gives its first currency only (CapRound), so
-   * this is the sum of the rounds as read.
+   * left out, none with its cash dropped for want of a currency), every round with cash lists exactly
+   * one entry of it (capCashRaisedEntries) and names it in one currency, and there are two or more.
    */
   raisedToDate: { total: number; currency: string; rounds: number } | null;
   convertibles: { invested: number | null; currency: string | null; safes: number | null; notesOutstanding: number | null } | null;
@@ -165,6 +164,8 @@ export type CapTable =
       whole: boolean;
       /** True when a list gave money with no currency, which couldn't be read (capUnpriced). */
       unpriced?: boolean;
+      /** True when a round lists its cash raised in more than one entry, of which only the first is read (capCashRaisedEntries). */
+      split?: boolean;
     }
   /**
    * Nothing read. `noun` is the tool's word for what its sign in picks (company), for the words;
@@ -252,13 +253,20 @@ function poolOf(rows: UseRead["rows"], today: string): CapTableFigures["pool"] {
  */
 export const capUnpriced = (read: UseRead | undefined) => read?.unpriced === true;
 
+/** How many entries of cash raised a round lists (capCashRaisedEntries): null when the tool left it out. */
+const entriesOf = (row: UseRead["rows"][number]) => num(row.m.capCashRaisedEntries);
+
+/** Whether a list of rounds has one whose cash raised comes in more than one entry: only the first is read, so the round isn't whole. */
+export const capSplitRounds = (read: UseRead | undefined) => !!read?.rows.some((r) => (entriesOf(r) ?? 0) > 1);
+
 /** The sum of every round's cash raised, when it can be said in one currency (CapTableFigures.raisedToDate). */
 function raisedToDateOf(read: UseRead | undefined): CapTableFigures["raisedToDate"] {
   if (!read || read.more || capUnpriced(read)) return null;
   // A round with no cash and no currency raised nothing (such as common stock); one with either is counted.
   const withCash = read.rows.filter((r) => (r.m.capCashRaised !== null && r.m.capCashRaised !== undefined) || text(r.keys.currency) !== null);
-  const amounts = withCash.map((r) => ({ value: num(r.m.capCashRaised), currency: text(r.keys.currency)?.toUpperCase() ?? null }));
-  if (amounts.length < 2 || amounts.some((a) => a.value === null || a.currency === null)) return null;
+  const amounts = withCash.map((r) => ({ value: num(r.m.capCashRaised), currency: text(r.keys.currency)?.toUpperCase() ?? null, entries: entriesOf(r) }));
+  // Only a round with exactly one entry of cash is whole: more, and its cash is the first entry only; none said, and it can't be told.
+  if (amounts.length < 2 || amounts.some((a) => a.value === null || a.currency === null || a.entries !== 1)) return null;
   const currency = amounts[0]!.currency!;
   if (amounts.some((a) => a.currency !== currency)) return null;
   return { total: amounts.reduce((n, a) => n + a.value!, 0), currency, rounds: amounts.length };
@@ -464,21 +472,27 @@ async function readCapTableNow(ctx: TenantContext, actor: ConnectorActor, deps: 
   }
   const today = now().toISOString().slice(0, 10);
   const totalsDay = [...(reads.totals?.rows ?? [])].reverse().map((x) => dayOf(x.keys.day)).find(Boolean);
-  // Whole: every list the connection gives answered, none failed, none cut short, and none with money
-  // it couldn't read. A connection that answered but isn't among the brand's is never whole: its lists aren't known.
+  // Whole: every list the connection gives answered, in a shape the connector reads, none failed,
+  // none cut short, none with money it couldn't read, and no round with cash in more than one entry.
+  // A connection that answered but isn't among the brand's is never whole: its lists aren't known.
   const answering = conns.get(answered);
   const given = [...(answering?.lists.values() ?? [])].map(partOf).filter((p): p is CapTablePart => p !== null);
-  const cut = r.reads.some((got) => got.connectionId === answered && got.more);
-  const unpriced = r.reads.some((got) => got.connectionId === answered && capUnpriced(got));
-  const whole = !!answering && !failed.length && !cut && !unpriced && given.every((p) => reads[p]);
+  const mine = r.reads.filter((got) => got.connectionId === answered);
+  const cut = mine.some((got) => got.more);
+  const unpriced = mine.some(capUnpriced);
+  const shapeless = mine.some((got) => got.unreadShape === true);
+  const split = capSplitRounds(reads.rounds);
+  const whole = !!answering && !failed.length && !cut && !unpriced && !shapeless && !split && given.every((p) => reads[p]);
   const figures = capTableFigures(reads, today);
   // The sum offered as raised to date matches too, like each round's own.
   const sum = figures.raisedToDate;
   if (sum && !values.some((v) => v.meaning === "capCashRaised" && v.value === sum.total && v.currency === sum.currency)) {
     values.push({ meaning: "capCashRaised", connector, connectionId: answered, money: true, currency: sum.currency, value: sum.total });
   }
-  const numbers = [...new Set([...r.reads.filter((got) => got.connectionId === answered).flatMap((got) => got.rows.flatMap((row) => Object.values(row.m).filter((n): n is number => typeof n === "number" && Number.isFinite(n)))), ...values.map((v) => v.value)])];
-  const isCount = (k: string) => (MEANINGS as Record<string, { unit?: string } | undefined>)[k]?.unit === "count";
+  // How many entries a round lists is about the tool's list, never a figure an answer quotes: neither held nor offered.
+  const quoted = (k: string) => k !== "capCashRaisedEntries";
+  const numbers = [...new Set([...r.reads.filter((got) => got.connectionId === answered).flatMap((got) => got.rows.flatMap((row) => Object.entries(row.m).flatMap(([k, n]) => (quoted(k) && typeof n === "number" && Number.isFinite(n) ? [n] : [])))), ...values.map((v) => v.value)])];
+  const isCount = (k: string) => quoted(k) && (MEANINGS as Record<string, { unit?: string } | undefined>)[k]?.unit === "count";
   const counts = [...new Set(r.reads.filter((got) => got.connectionId === answered).flatMap((got) => got.rows.flatMap((row) => Object.entries(row.m).flatMap(([k, n]) => (isCount(k) && typeof n === "number" && Number.isInteger(n) && n > 0 ? [n] : [])))))];
-  return { state: "read", connector, connectionId: answered, asOf: totalsDay ?? today, figures, refused, values, numbers, ...(counts.length ? { counts } : {}), whole, ...(unpriced ? { unpriced } : {}) };
+  return { state: "read", connector, connectionId: answered, asOf: totalsDay ?? today, figures, refused, values, numbers, ...(counts.length ? { counts } : {}), whole, ...(unpriced ? { unpriced } : {}), ...(split ? { split } : {}) };
 }

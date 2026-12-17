@@ -200,9 +200,9 @@ const FIXTURES: Record<string, () => Promise<CapOffer> | CapOffer> = {
   r6failed: () => partOf({ cap_totals: [{ keys: { day: "2026-11-25" }, m: { capFullyDiluted: 10_000_000 } }], rounds: [round("2023-05-01", "USD", 1_500_000)] }, { failed: [{ stream: "round_values", code: "failed" }] }),
   r6refused: () => partOf({ cap_totals: [{ keys: { day: "2026-11-25" }, m: { capFullyDiluted: 10_000_000 } }], rounds: [round("2023-05-01", "USD", 1_500_000)] }, { failed: [{ stream: "round_values", code: "role_refused" }] }),
   r6cut: () => partOf({ cap_totals: [{ keys: { day: "2026-11-25" }, m: { capFullyDiluted: 10_000_000 } }], round_values: [post("2023-05-01", "USD", 19_850_000)] }, { as: { round_values: { more: true } } }),
-  // Round 6 security noshape: the tool answered the post money list in a shape the connector can't read (no rows, D1's note).
+  // Round 6 security noshape: the tool answered the post money list in a shape the connector can't read (no rows, D1's note and flag).
   r6noshape: () =>
-    readOf({ cap_totals: [{ keys: { day: "2026-11-25" }, m: { capFullyDiluted: 10_000_000 } }], rounds: [round("2023-05-01", "USD", 1_500_000)], round_values: [] }, { as: { round_values: { notes: [noRowsNote("Ledgerly")] } } }),
+    partOf({ cap_totals: [{ keys: { day: "2026-11-25" }, m: { capFullyDiluted: 10_000_000 } }], rounds: [round("2023-05-01", "USD", 1_500_000)], round_values: [] }, { as: { round_values: { notes: [noRowsNote("Ledgerly")], unreadShape: true } } }),
   // Round 4 correctness bounds: one printed figure each.
   r4b1m: () => hand([], [], ["1,000,000"]),
   r4b10m: () => hand([], [], ["10,000,000"]),
@@ -327,7 +327,7 @@ const ROWS: Row[] = [
     { from: `r6 in part, ${cap}`, cap, text: "We serve 4 clinics.", whole: false, unread: false },
   ]),
   // Round 6 security noshape: a list answered in a shape the connector can't read leaves the read in part.
-  { from: "r6 noshape", cap: "r6noshape", text: "Our post money after the priced round of May 2023 was $8,000,000.", whole: true, unread: true, flagged: true, fix: "part 2, a list we can't read" },
+  { from: "r6 noshape", cap: "r6noshape", text: "Our post money after the priced round of May 2023 was $8,000,000.", whole: true, unread: true, flagged: true },
   // Round 6 correctness and security proofs, each against the numbers its proof held.
   { from: "r6 P1 leading digits", cap: [19_850_000], text: "Our post money was $19.8M.", whole: true, unread: true, fix: "part 2, I1" },
   { from: "r6 P1 leading digits", cap: [19_850_000], text: "Our post money was 19.8 million dollars.", whole: true, unread: true, fix: "part 2, I1" },

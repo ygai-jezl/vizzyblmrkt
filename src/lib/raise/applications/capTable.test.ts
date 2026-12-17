@@ -348,9 +348,9 @@ describe("the cap table in application drafts", () => {
     const answer: UseResult = {
       reads: [
         listRead("rounds", [
-          { keys: { day: "2026-03-03", kind: "note_block", currency: "USD" }, m: { capCashRaised: 500_000 } },
-          { keys: { day: "2023-05-01", kind: "share_class", currency: "USD" }, m: { capCashRaised: 1_500_000 } },
-        ], ["capCashRaised"]),
+          { keys: { day: "2026-03-03", kind: "note_block", currency: "USD" }, m: { capCashRaised: 500_000, capCashRaisedEntries: 1 } },
+          { keys: { day: "2023-05-01", kind: "share_class", currency: "USD" }, m: { capCashRaised: 1_500_000, capCashRaisedEntries: 1 } },
+        ], ["capCashRaised", "capCashRaisedEntries"]),
       ],
       failed: [],
     };

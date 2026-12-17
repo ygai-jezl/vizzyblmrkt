@@ -283,9 +283,9 @@ export default function DataRoomHelp({
             </li>
             <li>
               Totals only: fully diluted shares, share classes, the option pool, the latest round and the cash it raised, the latest
-              priced round&apos;s post money valuation, and SAFEs and notes. Never who holds what. A round raised in more than one
-              currency shows the first currency your tool lists, named, such as &quot;$500,000 raised in USD&quot;, never as the
-              round&apos;s total. An amount your tool gives with no currency is left out, and the Room says so; when that is the latest
+              priced round&apos;s post money valuation, and SAFEs and notes. Never who holds what. A round whose cash your tool lists
+              in more than one entry, such as in two currencies, shows the first entry, named, such as &quot;$500,000 raised in
+              USD&quot;, never as the round&apos;s total. An amount your tool gives with no currency is left out, and the Room says so; when that is the latest
               priced round&apos;s post money, no older round&apos;s takes its place. When nothing else from the rounds can be shown
               because your tool&apos;s login can&apos;t see them, the Room says that instead.
             </li>

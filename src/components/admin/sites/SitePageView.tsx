@@ -8,7 +8,7 @@ import { INERT } from "@/components/sites/blocks/inert";
 import type { DraftPageParts } from "@/components/sites/blocks/types";
 import { isAllSaved, type SaveStatus } from "@/components/sites/editor/autosave";
 import { AskBlock } from "@/components/sites/editor/AskBlock";
-import { askAfterSave, blockToFix, type AskOutcome } from "@/components/sites/editor/askFlow";
+import { askAfterSave, type AskOutcome } from "@/components/sites/editor/askFlow";
 import { BlockFrame, FRAME_CSS } from "@/components/sites/editor/BlockFrame";
 import { BlockPanel, type PanelActions } from "@/components/sites/editor/BlockPanel";
 import { BlockPicker } from "@/components/sites/editor/BlockPicker";
@@ -27,37 +27,17 @@ import { SITE_EDITOR_WORDS, SITE_PAGE_WORDS, sitePageLine } from "@/lib/sites/wo
 import { EDITOR_WORDS } from "@/lib/sites/vizzy/words";
 import { editorHears } from "../chat/cardData";
 import { useShell } from "../nav/ShellProvider";
-import { Badge, Banner, Button, Section } from "../connect/ui";
+import { Badge, Banner, Button } from "../connect/ui";
+import { ChecksList } from "./ChecksList";
+import { PublishDialog } from "./PublishDialog";
 import { sitePageError } from "./SitePageCard";
+import { VersionsTab } from "./VersionsTab";
 
 type Dialog = { kind: "publish" } | { kind: "restore"; version: number } | null;
-
-/**
- * A finding's row: what it says, and whether it stops Publish. House words advice on a block Vizzy
- * can reword has Fix with Vizzy (VIZZY_SITES_ENABLED), which asks as Ask Vizzy about this block does.
- */
-export function CheckRow({ check, fix, fixing = false }: { check: PageCheck; fix?: () => void; fixing?: boolean }) {
-  return (
-    <li className="flex items-start gap-2 text-sm">
-      <Badge tone={check.stops ? "red" : "amber"}>{check.stops ? SITE_PAGE_WORDS.stops : SITE_PAGE_WORDS.advice}</Badge>
-      <span className="min-w-0 flex-1">{check.message}</span>
-      {fix ? (
-        <Button onClick={fix} disabled={fixing} className="shrink-0">
-          {fixing ? EDITOR_WORDS.asking : EDITOR_WORDS.fix}
-        </Button>
-      ) : null}
-    </li>
-  );
-}
 
 /** Whether two drafts hold the same look and words: both come from the same schema, in its order. */
 export function sameDraftWords(a: PageDraft, b: PageDraft): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
-}
-
-/** A version's day, as the list shows it. */
-export function versionDay(iso: string): string {
-  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
 }
 
 /** The quiet line beside the editor's buttons for where saving stands, or null when a banner says it. */
@@ -443,34 +423,20 @@ export function SitePageView({
       {problem ? <Banner tone="err">{problem}</Banner> : null}
 
       {dialog?.kind === "publish" ? (
-        <div role="dialog" aria-labelledby="publish-title" className="space-y-2 rounded-lg border border-neutral-300 p-4 dark:border-neutral-700">
-          <h3 id="publish-title" className="text-sm font-semibold">
-            {sitePageLine(SITE_PAGE_WORDS.publishTitle, { n: next })}
-          </h3>
-          <p className="text-sm">{sitePageLine(SITE_PAGE_WORDS.publishLine, { address })}</p>
-          {!view.liveVersion ? <p className="text-sm">{SITE_PAGE_WORDS.publishFirst}</p> : null}
-          {view.exploring ? <p className="text-sm">{sitePageLine(SITE_PAGE_WORDS.publishTesting, { one })}</p> : null}
-          <div className="flex gap-2 pt-1">
-            <Button tone="primary" disabled={busy || !allSaved} onClick={() => send("publish", { expectVersion: view.liveVersion ?? 0, expectUpdatedAt: autosave.state.updatedAt }, (n) => sitePageLine(SITE_PAGE_WORDS.published, { n }))}>
-              {busy ? SITE_PAGE_WORDS.publishing : SITE_PAGE_WORDS.publish}
-            </Button>
-            <Button onClick={() => setDialog(null)}>{SITE_PAGE_WORDS.cancel}</Button>
-          </div>
-        </div>
+        <PublishDialog
+          next={next}
+          address={address}
+          one={one}
+          firstTime={!view.liveVersion}
+          exploring={view.exploring}
+          busy={busy}
+          allSaved={allSaved}
+          onPublish={() => send("publish", { expectVersion: view.liveVersion ?? 0, expectUpdatedAt: autosave.state.updatedAt }, (n) => sitePageLine(SITE_PAGE_WORDS.published, { n }))}
+          onCancel={() => setDialog(null)}
+        />
       ) : null}
 
-      <Section title={SITE_PAGE_WORDS.checks}>
-        {view.checks.length === 0 ? (
-          <p className="text-sm text-neutral-500">{SITE_PAGE_WORDS.checksNone}</p>
-        ) : (
-          <ul className="space-y-2">
-            {view.checks.map((c, i) => {
-              const block = canFix ? blockToFix(c, draft) : null;
-              return <CheckRow key={`${c.code}-${i}`} check={c} fix={block ? () => void fixWithVizzy(c, block) : undefined} fixing={block !== null && fixing.has(block.id)} />;
-            })}
-          </ul>
-        )}
-      </Section>
+      <ChecksList checks={view.checks} draft={draft} canFix={canFix} fixing={fixing} onFix={(c, block) => void fixWithVizzy(c, block)} />
 
       {editing ? (
         <div className="space-y-3">
@@ -518,44 +484,18 @@ export function SitePageView({
         </div>
       )}
 
-      <Section title={SITE_PAGE_WORDS.versions}>
-        {view.versions.length === 0 ? (
-          <p className="text-sm text-neutral-500">{SITE_PAGE_WORDS.versionsNone}</p>
-        ) : (
-          <ul className="divide-y divide-neutral-200 text-sm dark:divide-neutral-800">
-            {view.versions.map((v) => (
-              <li key={v.number} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <span>
-                  {sitePageLine(SITE_PAGE_WORDS.versionLine, { n: v.number })} · {versionDay(v.publishedAt)}
-                  {v.restoredFrom ? ` · ${sitePageLine(SITE_PAGE_WORDS.restoredFrom, { n: v.restoredFrom })}` : ""}
-                  {v.draftedByVizzy ? ` · ${SITE_PAGE_WORDS.draftedByVizzy}` : ""}
-                </span>
-                {v.number === view.liveVersion ? (
-                  <Badge tone="green">{SITE_PAGE_WORDS.liveBadge}</Badge>
-                ) : canEdit ? (
-                  <Button disabled={locked || !allSaved} onClick={() => setDialog({ kind: "restore", version: v.number })}>
-                    {SITE_PAGE_WORDS.restore}
-                  </Button>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        )}
-        {dialog?.kind === "restore" ? (
-          <div role="dialog" aria-labelledby="restore-title" className="mt-3 space-y-2 rounded-lg border border-neutral-300 p-4 dark:border-neutral-700">
-            <h3 id="restore-title" className="text-sm font-semibold">
-              {sitePageLine(SITE_PAGE_WORDS.restoreTitle, { n: dialog.version })}
-            </h3>
-            <p className="text-sm">{SITE_PAGE_WORDS.restoreLine}</p>
-            <div className="flex gap-2 pt-1">
-              <Button tone="primary" disabled={busy || !allSaved} onClick={() => send("restore", { version: dialog.version, expectVersion: view.liveVersion ?? 0, expectUpdatedAt: autosave.state.updatedAt }, (n) => sitePageLine(SITE_PAGE_WORDS.restored, { n }))}>
-                {SITE_PAGE_WORDS.restore}
-              </Button>
-              <Button onClick={() => setDialog(null)}>{SITE_PAGE_WORDS.cancel}</Button>
-            </div>
-          </div>
-        ) : null}
-      </Section>
+      <VersionsTab
+        versions={view.versions}
+        liveVersion={view.liveVersion}
+        canEdit={canEdit}
+        locked={locked}
+        busy={busy}
+        allSaved={allSaved}
+        restoring={dialog?.kind === "restore" ? dialog.version : null}
+        onRestore={(version) => setDialog({ kind: "restore", version })}
+        onConfirm={(version) => send("restore", { version, expectVersion: view.liveVersion ?? 0, expectUpdatedAt: autosave.state.updatedAt }, (n) => sitePageLine(SITE_PAGE_WORDS.restored, { n }))}
+        onCancel={() => setDialog(null)}
+      />
     </div>
   );
 }

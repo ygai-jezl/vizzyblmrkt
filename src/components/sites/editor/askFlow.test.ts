@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { firstDraft } from "@/lib/sites/blocks/firstDraft";
 import { EDITOR_WORDS } from "@/lib/sites/vizzy/words";
 import type { PageCheck } from "@/lib/types/sitePage";
-import { CheckRow } from "@/components/admin/sites/SitePageView";
+import { CheckRow } from "@/components/admin/sites/ChecksList";
 import { AskBlock } from "./AskBlock";
 import { ASK_MAX, askAfterSave, blockToFix, cleanAsk } from "./askFlow";
 import { isSettled, settledNow, waiterStep, type SaveStatus } from "./autosave";

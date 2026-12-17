@@ -1,51 +1,140 @@
 "use client";
 
-import type { KeyboardEvent } from "react";
-import { shownWhileEditing, type PageDraft } from "@/lib/sites/blocks/schema";
+import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { canMove, moveBlock } from "@/lib/sites/blocks/order";
+import { shownWhileEditing, type Block, type PageDraft } from "@/lib/sites/blocks/schema";
 import { SITE_EDITOR_WORDS as W } from "@/lib/sites/words";
+import { blockState, blockSummary, dropIndex } from "./arrange";
+
+/** A block being dragged by its handle, and the place in the page's order it would land now. */
+interface Drag {
+  blockId: string;
+  pointerId: number;
+  to: number;
+}
+
+const PICK = "rounded-md border px-3 py-1.5 text-left text-sm disabled:cursor-not-allowed disabled:opacity-60";
+const PICK_ON = "border-blue-600 bg-blue-50 dark:border-blue-400 dark:bg-blue-950";
+const PICK_OFF = "border-neutral-200 bg-white hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-950 dark:hover:bg-neutral-900";
 
 /**
- * The Blocks list beside the page while selecting is on (VIZZY_SITES_ENABLED): every block in page
- * order, the selected one pressed. Picking one here selects it as clicking it on the page does, so
- * everything works by keyboard alone. A block the page doesn't draw (hidden, or Proof and FAQ with
- * nothing in them) can't be selected, and says so.
+ * The Blocks list beside the page while selecting is on: every block in page order, the selected
+ * one pressed. Picking one here selects it as clicking it on the page does, so everything works by
+ * keyboard alone. A block the page doesn't draw (hidden, or Proof and FAQ with nothing in them)
+ * can't be selected, and says so.
+ *
+ * In the full editor (SITES_FULL_EDITOR_ENABLED, `onMove` given) each row also says where its block
+ * stands (Always first, Always on, Always last, Shown or Hidden) and what it holds ("3 steps"), and
+ * every block but the Hero and the Footer has a handle to drag it by, with the mouse or a finger:
+ * the list shows where it would land, and letting go moves it there. The handle is for the pointer
+ * only; the keyboard moves a block with Move up and Move down on its bar.
  */
-export function BlockPicker({ draft, selectedId, onSelect, onEscape }: { draft: PageDraft; selectedId: string | null; onSelect: (blockId: string) => void; onEscape: () => void }) {
+export function BlockPicker({
+  draft,
+  selectedId,
+  onSelect,
+  onEscape,
+  onMove,
+}: {
+  draft: PageDraft;
+  selectedId: string | null;
+  onSelect: (blockId: string) => void;
+  onEscape: () => void;
+  /** The full editor: a drag let go, to move the block to this place in the page's order. */
+  onMove?: (blockId: string, to: number) => void;
+}) {
+  const listRef = useRef<HTMLOListElement>(null);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  // While dragging, the list shows the order letting go would make.
+  const shown = drag ? moveBlock(draft, drag.blockId, drag.to) : draft;
+
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
-    if (e.key !== "Escape" || selectedId === null) return;
+    if (e.key !== "Escape") return;
+    if (drag) {
+      e.stopPropagation();
+      setDrag(null);
+      return;
+    }
+    if (selectedId === null) return;
     e.stopPropagation();
     onEscape();
   };
+
+  function start(e: PointerEvent<HTMLElement>, blockId: string) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    setDrag({ blockId, pointerId: e.pointerId, to: draft.blocks.findIndex((b) => b.id === blockId) });
+  }
+
+  function follow(e: PointerEvent<HTMLElement>) {
+    if (!drag || e.pointerId !== drag.pointerId || !listRef.current) return;
+    const rows = [...listRef.current.querySelectorAll<HTMLElement>("[data-yge-row]")].map((el) => el.getBoundingClientRect());
+    const to = dropIndex(e.clientY, rows, shown.blocks.findIndex((b) => b.id === drag.blockId));
+    if (to !== drag.to) setDrag({ ...drag, to });
+  }
+
+  function end(e: PointerEvent<HTMLElement>, keep: boolean) {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    setDrag(null);
+    if (keep && onMove) onMove(drag.blockId, drag.to);
+  }
+
+  function pickButton(block: Block, full: boolean) {
+    const drawn = shownWhileEditing(block);
+    const on = block.id === selectedId;
+    const state = full ? blockState(block) : null;
+    return (
+      <button
+        type="button"
+        aria-pressed={on}
+        data-yge-pick={block.id}
+        disabled={!drawn}
+        onClick={() => onSelect(block.id)}
+        className={full ? `min-w-0 flex-1 ${PICK} ${on ? PICK_ON : PICK_OFF}${drag?.blockId === block.id ? " ring-2 ring-blue-600" : ""}` : `w-full ${PICK} ${on ? PICK_ON : PICK_OFF}`}
+      >
+        <span className="font-medium">{W.blocks[block.kind]}</span>
+        {state ? <span className="block text-xs text-neutral-600 dark:text-neutral-400">{[W.blockStates[state], blockSummary(block)].filter(Boolean).join(" · ")}</span> : null}
+        {on ? <span className="block text-xs text-blue-700 dark:text-blue-300">{W.selectedBadge}</span> : null}
+        {!drawn && state !== "hidden" ? <span className="block text-xs text-neutral-600 dark:text-neutral-400">{W.notShown}</span> : null}
+      </button>
+    );
+  }
+
   return (
     <section aria-labelledby="yge-blocks-title" className="space-y-2" onKeyDown={onKeyDown}>
       <h3 id="yge-blocks-title" className="text-sm font-semibold">
         {W.blocksTitle}
       </h3>
-      <ol className="space-y-1">
-        {draft.blocks.map((block) => {
-          const shown = shownWhileEditing(block);
-          const on = block.id === selectedId;
-          return (
-            <li key={block.id}>
-              <button
-                type="button"
-                aria-pressed={on}
-                data-yge-pick={block.id}
-                disabled={!shown}
-                onClick={() => onSelect(block.id)}
-                className={`w-full rounded-md border px-3 py-1.5 text-left text-sm disabled:cursor-not-allowed disabled:opacity-60 ${
-                  on ? "border-blue-600 bg-blue-50 dark:border-blue-400 dark:bg-blue-950" : "border-neutral-200 bg-white hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-950 dark:hover:bg-neutral-900"
-                }`}
-              >
-                <span className="font-medium">{W.blocks[block.kind]}</span>
-                {on ? <span className="block text-xs text-blue-700 dark:text-blue-300">{W.selectedBadge}</span> : null}
-                {!shown ? <span className="block text-xs text-neutral-600 dark:text-neutral-400">{W.notShown}</span> : null}
-              </button>
+      <ol ref={listRef} className="space-y-1">
+        {shown.blocks.map((block) =>
+          onMove ? (
+            <li key={block.id} data-yge-row={block.id} className="flex items-stretch gap-1">
+              {canMove(block) ? (
+                <span
+                  aria-hidden="true"
+                  title={W.dragTitle}
+                  data-yge-handle={block.id}
+                  onPointerDown={(e) => start(e, block.id)}
+                  onPointerMove={follow}
+                  onPointerUp={(e) => end(e, true)}
+                  onPointerCancel={(e) => end(e, false)}
+                  style={{ touchAction: "none" }}
+                  className={`flex w-6 shrink-0 select-none items-center justify-center rounded-md text-neutral-500 ${drag?.blockId === block.id ? "cursor-grabbing bg-blue-50 dark:bg-blue-950" : "cursor-grab hover:bg-neutral-100 dark:hover:bg-neutral-900"}`}
+                >
+                  ⠿
+                </span>
+              ) : (
+                <span aria-hidden="true" className="w-6 shrink-0" />
+              )}
+              {pickButton(block, true)}
             </li>
-          );
-        })}
+          ) : (
+            <li key={block.id}>{pickButton(block, false)}</li>
+          ),
+        )}
       </ol>
-      <p className="text-xs text-neutral-600 dark:text-neutral-400">{W.blocksNote}</p>
+      <p className="text-xs text-neutral-600 dark:text-neutral-400">{onMove ? W.blocksNoteFull : W.blocksNote}</p>
     </section>
   );
 }

@@ -54,10 +54,11 @@ export function selectedBlock(sel: Selection | null, draft: PageDraft): Block | 
 }
 
 /**
- * Whether selecting is on: only in the editor while it can change the draft, only where Vizzy can
- * change this brand's pages (the switch, the plan feature and an admin), and only inside the app's
- * shell, which carries the Vizzy panel.
+ * Whether selecting is on: only in the editor while it can change the draft, and then in the full
+ * editor (SITES_FULL_EDITOR_ENABLED), whose bar moves blocks, or where Vizzy can change this
+ * brand's pages (the switch, the plan feature and an admin) inside the app's shell, which carries
+ * the Vizzy panel.
  */
-export function selectingOn(input: { canChange: boolean; vizzy: boolean; shell: boolean }): boolean {
-  return input.canChange && input.vizzy && input.shell;
+export function selectingOn(input: { canChange: boolean; vizzy: boolean; shell: boolean; full?: boolean }): boolean {
+  return input.canChange && ((input.vizzy && input.shell) || input.full === true);
 }

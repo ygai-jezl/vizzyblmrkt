@@ -377,6 +377,13 @@ export const SITE_EDITOR_WORDS = {
   selectedBadge: "Selected",
   notShown: "Not on the page",
   selectedLine: (block: string) => `${block} selected`,
+  /** The full editor's Blocks list and the selected block's bar (SITES_FULL_EDITOR_ENABLED). */
+  blocksNoteFull: "Select a block here or on the page, then use Move up and Move down on its bar, or drag it by its handle. Escape lets it go.",
+  dragTitle: "Drag to move",
+  blockStates: { first: "Always first", always: "Always on", last: "Always last", shown: "Shown", hidden: "Hidden" },
+  moveUp: "Move up",
+  moveDown: "Move down",
+  moved: (block: string, place: number, total: number, below: string) => `${block} moved to place ${place} of ${total}, below ${below}.`,
   blocks: {
     hero: "Hero",
     waitlist: "Waitlist",

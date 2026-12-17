@@ -22,6 +22,7 @@ export const FRAME_CSS = `
 .ygp[data-look=paper] .ygp-main>.yge-block:has(>section)+.yge-block>section:not(.ygp-problem){${SECTION_RULE}}
 .yge-bar{position:absolute;top:-19px;right:6px;z-index:4;display:flex;gap:2px;background:#18181B;border-radius:8px;padding:3px}
 .yge-bar button{border:0;background:#27272A;color:#BFDBFE;border-radius:6px;padding:4px 10px;font:600 12px/1.5 system-ui,sans-serif;letter-spacing:0;text-transform:none;cursor:pointer}
+.yge-bar button:disabled{opacity:.5;cursor:default}
 .yge-bar button:focus-visible,.yge-ask button:focus-visible,.yge-ask input:focus-visible{outline:2px solid #2563EB;outline-offset:2px}
 .yge-ask{margin-top:14px;border:1px solid #C7D7FE;background:#FFFFFF;color:#18181B;border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px;font:400 14px/1.5 system-ui,sans-serif;letter-spacing:0;text-transform:none;text-align:left}
 .yge-ask label{font-weight:600;font-size:13px}

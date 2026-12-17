@@ -12,6 +12,8 @@ import { askAfterSave, type AskOutcome } from "@/components/sites/editor/askFlow
 import { BlockFrame, FRAME_CSS } from "@/components/sites/editor/BlockFrame";
 import { BlockPanel, type PanelActions } from "@/components/sites/editor/BlockPanel";
 import { BlockPicker } from "@/components/sites/editor/BlockPicker";
+import { BlockTools, ToolBar, type Tool } from "@/components/sites/editor/BlockTools";
+import { movedLine } from "@/components/sites/editor/arrange";
 import { DeviceToggle, frameFor, type Device } from "@/components/sites/editor/DeviceToggle";
 import { addQuestion, addQuote, removeQuestion, removeQuote, setField, setHidden, setLook } from "@/components/sites/editor/draftEdits";
 import { EDITOR_CSS, EditableText } from "@/components/sites/editor/EditableText";
@@ -20,7 +22,8 @@ import { escapeSelection, liveSelection, selectBlock, selectedBlock, selectingOn
 import { adoptFromServer, canRedo, canUndo, recordChange, redo, startHistory, undo, undoKey, type History } from "@/components/sites/editor/undo";
 import { useDraftAutosave } from "@/components/sites/editor/useDraftAutosave";
 import type { PageLookKey } from "@/lib/looks/keys";
-import type { Block, PageDraft } from "@/lib/sites/blocks/schema";
+import { moveBlock, moveBy } from "@/lib/sites/blocks/order";
+import { isVizzyBlockKind, type Block, type PageDraft } from "@/lib/sites/blocks/schema";
 import type { SitePageView as View } from "@/lib/sites/pages/admin";
 import type { PageCheck } from "@/lib/types/sitePage";
 import { SITE_EDITOR_WORDS, SITE_PAGE_WORDS, sitePageLine } from "@/lib/sites/words";
@@ -56,6 +59,10 @@ export function saveLine(status: SaveStatus): string | null {
  * every field as an input, show and hide, the look and the size. Changes save as the person types
  * and Undo takes them back; a draft someone else changed since stops saving with a line to reload,
  * and Publish waits until every change is saved, so it publishes what the person sees.
+ *
+ * The full editor (SITES_FULL_EDITOR_ENABLED) selects blocks with or without Vizzy, and moves the
+ * selected one with Move up and Move down on its bar or by its handle in the Blocks list, each move
+ * an Undo step of its own and said aloud for a screen reader.
  */
 export function SitePageView({
   initial,
@@ -66,6 +73,7 @@ export function SitePageView({
   previewUrl,
   startEditing = false,
   vizzy = null,
+  full = false,
 }: {
   initial: View;
   /** What the draft is drawn with, worked out on the server. */
@@ -82,6 +90,8 @@ export function SitePageView({
    * asking.
    */
   vizzy?: { idea: string; credits: number } | null;
+  /** The full editor (SITES_FULL_EDITOR_ENABLED): move blocks, by the bar or by dragging. */
+  full?: boolean;
 }) {
   const router = useRouter();
   const [view, setView] = useState(initial);
@@ -98,9 +108,11 @@ export function SitePageView({
   const [askProblem, setAskProblem] = useState<{ blockId: string; text: string } | null>(null);
   // The blocks Fix with Vizzy is asking about, each waiting for its own ask.
   const [fixing, setFixing] = useState<ReadonlySet<string>>(() => new Set());
-  // Where the keyboard goes after the next render: a picked block's bar, or back to the Blocks
-  // list when the selected block is let go from its bar.
-  const focusNext = useRef<{ to: "bar" | "pick"; blockId: string } | null>(null);
+  // Where the keyboard goes after the next render: a picked block's bar, back to the Blocks list
+  // when the selected block is let go from its bar, or back to the tool that just moved a block.
+  const focusNext = useRef<{ to: "bar" | "pick"; blockId: string } | { to: "tool"; blockId: string; tool: Tool } | null>(null);
+  // What the last move did, for a screen reader: "How it works moved to place 4 of 8, below Waitlist."
+  const [movedSay, setMovedSay] = useState("");
   const api = `/api/admin/campaigns/${encodeURIComponent(view.campaignId)}/site-page`;
   const autosave = useDraftAutosave({
     api,
@@ -152,9 +164,9 @@ export function SitePageView({
   const locked = busy || view.takenDown;
   const next = (view.liveVersion ?? 0) + 1;
 
-  // Selecting a block (VIZZY_SITES_ENABLED): on the page or in the Blocks list, only where Vizzy
-  // can change this page. A block no longer drawn is let go.
-  const selecting = selectingOn({ canChange, vizzy: vizzy !== null, shell: shell !== null });
+  // Selecting a block: on the page or in the Blocks list, where Vizzy can change this page
+  // (VIZZY_SITES_ENABLED) or in the full editor. A block no longer drawn is let go.
+  const selecting = selectingOn({ canChange, vizzy: vizzy !== null, shell: shell !== null, full });
   const sel = selecting ? liveSelection(selection, draft) : null;
   const selected = selecting ? selectedBlock(selection, draft) : null;
   const choose = (blockId: string) => setSelection((s) => selectBlock(s, blockId));
@@ -171,7 +183,16 @@ export function SitePageView({
     const root = rootRef.current;
     if (!root) return;
     if (want.to === "bar") {
-      root.querySelector<HTMLElement>(`[data-yge-block="${want.blockId}"] .yge-bar button`)?.focus();
+      root.querySelector<HTMLElement>(`[data-yge-block="${want.blockId}"] .yge-bar button:not(:disabled)`)?.focus();
+      return;
+    }
+    if (want.to === "tool") {
+      // The block was drawn again in its new place: the keyboard goes back to the tool it used, or
+      // to the other one when the block can't go further that way.
+      const block = root.querySelector<HTMLElement>(`[data-yge-block="${want.blockId}"]`);
+      const other: Tool = want.tool === "up" ? "down" : "up";
+      (block?.querySelector<HTMLElement>(`[data-yge-tool="${want.tool}"]:not(:disabled)`) ?? block?.querySelector<HTMLElement>(`[data-yge-tool="${other}"]`))?.focus();
+      block?.scrollIntoView?.({ block: "nearest" });
       return;
     }
     // Only when the keyboard was on the bar that went; someone typing in the block keeps their place.
@@ -184,6 +205,26 @@ export function SitePageView({
     if (!canChange || nextDraft === draft) return;
     setHistory((h) => recordChange(h, nextDraft, Date.now(), joinKey));
     autosave.edited(nextDraft);
+  }
+
+  /** Move a block (the full editor): an Undo step of its own, saved as any change is, and said aloud. */
+  function arrange(nextDraft: PageDraft, blockId: string) {
+    if (!canChange || nextDraft === draft) return;
+    change(nextDraft);
+    setMovedSay(movedLine(nextDraft, blockId) ?? "");
+  }
+
+  /** Move up or Move down on the selected block's bar. */
+  function moveFromBar(blockId: string, by: -1 | 1, tool: Tool) {
+    focusNext.current = { to: "tool", blockId, tool };
+    arrange(moveBy(draft, blockId, by), blockId);
+  }
+
+  /** A block dragged in the Blocks list and let go: it moves there, selected, and comes into view on the page. */
+  function moveFromList(blockId: string, to: number) {
+    arrange(moveBlock(draft, blockId, to), blockId);
+    choose(blockId);
+    canvasRef.current?.querySelector(`[data-yge-block="${blockId}"]`)?.scrollIntoView({ block: "nearest" });
   }
 
   function step(kind: "undo" | "redo") {
@@ -339,9 +380,12 @@ export function SitePageView({
   const frameBlock = selecting
     ? (block: Block, node: ReactNode) => {
         const on = sel?.blockId === block.id;
-        const bar =
-          on && vizzy ? (
+        const tools = on && full ? <BlockTools draft={draft} blockId={block.id} onMove={(by, tool) => moveFromBar(block.id, by, tool)} /> : null;
+        // Vizzy changes the blocks it knows; the full editor's other blocks have tools and no Ask.
+        const asks = vizzy !== null && shell !== null && isVizzyBlockKind(block.kind);
+        const bar = !on ? undefined : asks ? (
             <AskBlock
+              tools={tools}
               blockId={block.id}
               blockName={SITE_EDITOR_WORDS.blocks[block.kind]}
               credits={vizzy.credits}
@@ -353,6 +397,8 @@ export function SitePageView({
               }}
               onAsk={(text) => askFromBar(block, text)}
             />
+          ) : tools ? (
+            <ToolBar>{tools}</ToolBar>
           ) : undefined;
         return (
           <BlockFrame block={block} selected={on} onSelect={choose} onEscape={letGoFromPage} bar={bar}>
@@ -469,10 +515,15 @@ export function SitePageView({
               </div>
             </div>
             <div className="space-y-4 lg:max-h-[80vh] lg:overflow-auto lg:pr-1">
-              {selecting ? <BlockPicker draft={draft} selectedId={sel?.blockId ?? null} onSelect={pick} onEscape={letGo} /> : null}
+              {selecting ? <BlockPicker draft={draft} selectedId={sel?.blockId ?? null} onSelect={pick} onEscape={letGo} onMove={full ? moveFromList : undefined} /> : null}
               <span className="sr-only" aria-live="polite">
                 {selected ? SITE_EDITOR_WORDS.selectedLine(SITE_EDITOR_WORDS.blocks[selected.kind]) : ""}
               </span>
+              {full ? (
+                <span className="sr-only" aria-live="polite" data-yge-moved="">
+                  {movedSay}
+                </span>
+              ) : null}
               <LookPicker value={draft.look} tokens={parts.tokens} onChange={(key: PageLookKey) => change(setLook(draft, key))} disabled={!canChange} />
               <fieldset disabled={!canChange} className="min-w-0">
                 <BlockPanel draft={draft} problems={autosave.problems} on={on} />

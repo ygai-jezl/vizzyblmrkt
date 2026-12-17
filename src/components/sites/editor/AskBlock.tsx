@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { EDITOR_WORDS as W } from "@/lib/sites/vizzy/words";
 import { ASK_MAX, type AskOutcome } from "./askFlow";
 
@@ -10,7 +10,8 @@ import { ASK_MAX, type AskOutcome } from "./askFlow";
  * asks in the Vizzy panel; the page stays editable meanwhile. Escape closes the box (BlockFrame)
  * and puts the keyboard back on the bar. The box keeps its own Undo for what is typed in it. The
  * editor decides what an ask's outcome does (closing this box, or saying why it didn't go), since it
- * can finish after the person moved to another block.
+ * can finish after the person moved to another block. In the full editor (SITES_FULL_EDITOR_ENABLED)
+ * the bar also carries the block's tools, before Ask.
  */
 export function AskBlock({
   blockId,
@@ -20,6 +21,7 @@ export function AskBlock({
   problem = null,
   onAsking,
   onAsk,
+  tools = null,
 }: {
   blockId: string;
   /** The block's name as the editor shows it: Hero, FAQ. */
@@ -31,6 +33,8 @@ export function AskBlock({
   problem?: string | null;
   onAsking: (open: boolean) => void;
   onAsk: (text: string) => Promise<AskOutcome>;
+  /** The full editor's tools for this block (BlockTools), drawn on the bar before Ask. */
+  tools?: ReactNode;
 }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -61,6 +65,7 @@ export function AskBlock({
   return (
     <>
       <div className="yge-bar">
+        {tools}
         <button ref={toggleRef} type="button" aria-expanded={asking} aria-controls={asking ? id : undefined} onClick={() => onAsking(!asking)}>
           <span aria-hidden="true">✦ </span>
           {W.askButton}

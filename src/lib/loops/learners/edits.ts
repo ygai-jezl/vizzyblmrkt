@@ -229,7 +229,8 @@ export async function runEditsLearner(ctx: TenantContext, run: LearnRun, deps: E
       const named = namedIn(names, kept);
       const shown = kept.map((p) => {
         const scrub = names.people.get(p.personId)!;
-        return { draft: scrubIntroText(draftWords(p), scrub, names, named), sent: scrubIntroText(sentWords(p), scrub, names, named) };
+        const own = names.own.get(p.personId);
+        return { draft: scrubIntroText(draftWords(p), scrub, names, named, own), sent: scrubIntroText(sentWords(p), scrub, names, named, own) };
       });
 
       const left = run.deadlineMs - clock();

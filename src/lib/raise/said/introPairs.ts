@@ -6,7 +6,7 @@ import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { PersonMessage } from "@/lib/types/personMessage";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
-import { emptyNameSet, fieldNames, holdsNamed, holdsNameRun, joinNameSets, markNamed, markWords, namedWords, type IntroSide, type NameSet } from "./introNames";
+import { emptyNameSet, fieldNames, holdsNamed, holdsNameRun, joinNameSets, markNamed, namedWords, type IntroSide, type NameSet } from "./introNames";
 
 /**
  * The pairs intro learning learns from (Work task 32, piece 2): each intro Vizzy drafted that the
@@ -57,6 +57,10 @@ export interface IntroNames {
   fields: NameSet;
   /** Their firms' and introducers' distinctive words, folded: taken out of the words the model sees in any case. */
   takeOut: Set<string>;
+  /** Their firms' and introducers' plain words and everyday names ("index", "les"): taken out of the words the model sees wherever written with a capital. */
+  takeOutCap: Set<string>;
+  /** Each person's own name parts (by id), folded: taken out of their own intros in any case ("thanks again max!"). */
+  own: Map<string, Set<string>>;
 }
 
 /**
@@ -76,8 +80,10 @@ export async function introNames(ctx: TenantContext, personIds: readonly string[
   const firmKey = keyOf("raise.firm");
   const routeKey = keyOf("raise.route_in");
   const people = new Map<string, IdentityScrubber>();
+  const own = new Map<string, Set<string>>();
   const sets: NameSet[] = [];
   const takeOut = new Set<string>();
+  const takeOutCap = new Set<string>();
   unique.forEach((id, i) => {
     const p = rows[i] as unknown as Record<string, unknown> | null;
     if (!p) return;
@@ -90,9 +96,11 @@ export async function introNames(ctx: TenantContext, personIds: readonly string[
     const introducer = routeKey ? introducerName(text(fields[routeKey]).replace(LINK, " ").replace(/\S+@\S+/g, " "), firm) : "";
     const theirs = fieldNames({ name, firm, introducer }, isEverydayName);
     sets.push(theirs.names);
+    own.set(id, theirs.own);
     for (const f of theirs.takeOut) takeOut.add(f);
+    for (const f of theirs.takeOutCap) takeOutCap.add(f);
   });
-  return { people, fields: joinNameSets(...sets), takeOut };
+  return { people, fields: joinNameSets(...sets), takeOut, takeOutCap, own };
 }
 
 /** A pair's two sides as namedWords reads them: Vizzy's draft and the words sent. */
@@ -107,7 +115,7 @@ export function introSides(p: Pick<IntroPair, "channel" | "subject" | "body" | "
 /** Every word and phrase that may name someone in these pairs: the people's own fields, and the words the pairs write as names. */
 export function namedIn(names: IntroNames, pairs: ReadonlyArray<Pick<IntroPair, "channel" | "subject" | "body" | "offered">>): NameSet {
   // A firm's or introducer's word the model never sees keeps its own tier (mid sentence), whatever the pairs write.
-  const fromPairs = [...namedWords(pairs.flatMap(introSides))].filter((f) => !names.takeOut.has(f));
+  const fromPairs = [...namedWords(pairs.flatMap(introSides))].filter((f) => !names.takeOut.has(f) && !names.takeOutCap.has(f));
   return joinNameSets(names.fields, { ...emptyNameSet(), cap: new Set(fromPairs) });
 }
 
@@ -115,11 +123,13 @@ export function namedIn(names: IntroNames, pairs: ReadonlyArray<Pick<IntroPair, 
  * Whether a learned rule or example still names someone: two or more capitalised words together
  * that aren't all plain words, a word of `named` by its tier, or one of the people's addresses or
  * two parts of their name together. `example` says the text is an example, whose first line may be
- * an email's subject in Title Case. The learner leaves such a line out; the one writer refuses the
- * change.
+ * an email's subject in Title Case, and in which a firm's or introducer's plain word written with a
+ * capital counts too ("Index backed two clinic tools"), as the model never saw one. The learner
+ * leaves such a line out; the one writer refuses the change.
  */
 export function namesSomeone(text: string, names: IntroNames, named: NameSet, opts: { example?: boolean } = {}): boolean {
-  if (holdsNameRun(text, { subject: opts.example }) || holdsNamed(text, named)) return true;
+  const checked = opts.example ? joinNameSets(named, { ...emptyNameSet(), cap: names.takeOutCap }) : named;
+  if (holdsNameRun(text, { subject: opts.example }) || holdsNamed(text, checked)) return true;
   for (const scrub of names.people.values()) if (scrub.names(text)) return true;
   return false;
 }
@@ -132,12 +142,15 @@ const FIGURE = /[£$€]?\d(?:[\d,]*\d)?(?:\.\d+)?(?:%|\s?(?:k|m|bn|x|thousand|m
 
 /**
  * A pair's words with the person and every fact taken out: their name and address (by the
- * person's scrubber), then any link, handle, phone number and figure, then the firms' and
- * introducers' distinctive words (in any case), then each word of `named` by its tier (introNames.ts). What is
- * left is the shape of the writing, which is all a rule may learn.
+ * person's scrubber), then any link, handle, phone number and figure, then the person's own name
+ * parts and the firms' and introducers' distinctive words (in any case), the firms' and
+ * introducers' plain words wherever written with a capital, then each word of `named` by its tier
+ * (introNames.ts). The model sees less than a rule is checked for, so what is left is the shape of
+ * the writing, which is all a rule may learn.
  */
-export function scrubIntroText(text: string, scrub: IdentityScrubber, names: Pick<IntroNames, "takeOut">, named: NameSet): string {
+export function scrubIntroText(text: string, scrub: IdentityScrubber, names: Pick<IntroNames, "takeOut" | "takeOutCap">, named: NameSet, own: ReadonlySet<string> = new Set()): string {
   // Links first, so a word taken out of the middle of one can't leave the rest of it behind.
   const facts = scrub(text).replace(LINK, "[link]").replace(HANDLE, "[handle]").replace(PHONE, "[phone]").replace(FIGURE, "[figure]");
-  return markNamed(markWords(facts, names.takeOut), named);
+  const hidden: NameSet = { ...emptyNameSet(), any: new Set([...names.takeOut, ...own]), cap: new Set(names.takeOutCap) };
+  return markNamed(markNamed(facts, hidden), named);
 }

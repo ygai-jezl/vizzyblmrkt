@@ -17,13 +17,18 @@
  * in's capitalised words, taken out in any case by an identityScrubber (so "firstminute" and a firm
  * in a script without capitals go too), the Firm's whole name as a phrase, and its initials.
  *
- * Other languages: their greetings, sign offs and small words are plain words, a greeting's comma
- * and an opening quote or "¿" start a sentence, and in German, where every noun has a capital, one
- * capitalised word on its own never counts.
+ * Other languages: their greetings, sign offs and small words are plain words, and a greeting's
+ * comma and an opening quote or "¿" start a sentence. In German, where every noun has a capital,
+ * the nouns read as names: they are taken out and a rule that holds one is refused, the careful
+ * side.
  *
- * It is a net, not a proof: a third person's name typed in lower case only, one that is also a
- * plain word at the start of a sentence, or one in German written beside another name, can reach
- * the model; a rule that still holds two names together is refused. The person's own name and address go by
+ * What the model sees is scrubbed harder than a rule is checked (introPairs.ts): each investor's
+ * own name parts in any case in their own intro, and a firm's or introducer's plain words wherever
+ * they have a capital. So the check on what it writes can stay narrow and keep plain rules.
+ *
+ * It is a net, not a proof: a third person's name typed in lower case only, or one that is also a
+ * plain word at the start of a sentence, can reach the model; a rule that still holds two names
+ * together is refused. The person's own name and address go by
  * identityScrubber, in any case, before this runs.
  */
 
@@ -99,22 +104,23 @@ const COMMON = new Set(
     // Titles, which go before a name and are not one.
     "mr mrs ms miss mx dr prof sir madam herr frau senor senora sr sra srta monsieur madame mme mlle signor signora senhor senhora meneer mevrouw dhr mevr " +
     // Greetings, sign offs, small words and openers in the other languages intros are often written in;
-    // not ones that are also common names (Ella, Su, Le, Ma, Tu, Ola, Kara, Gentile).
+    // not ones that are also names (Ella, Les, Al, Del, Des, Elle, Che, Vi, Til, Una, Uma, Lo, Mi, Son,
+    // Dia, Nur, Bin, Bei, Im, Du, Su, Le, Ma, Tu, Ola, Kara, Gentile).
     "hola buenos buenas dias tardes noches estimado estimada estimados querido querida queridos yo usted ustedes el nosotros nosotras ellos " +
-    "mi mis tus nuestro nuestra nuestros nuestras la los las lo un una unos unas y o pero con sin para por de del al en como cuando " +
-    "donde que porque muy bien es son esta estan estamos estoy soy somos gracias saludo saludos abrazo abrazos atentamente cordialmente espero queria " +
-    "quisiera gustaria encantaria hablamos hablar escribo escribirte te les nos se ya tambien hoy manana " +
-    "bonjour bonsoir salut coucou cher chere chers je j'espere j'ai j'aimerais j'ecris vous nous il elle ils elles on des du au aux et ou mais avec " +
+    "mis tus nuestro nuestra nuestros nuestras la los las un unos unas y o pero con sin para por de en como cuando " +
+    "donde que porque muy bien es esta estan estamos estoy soy somos gracias saludo saludos abrazo abrazos atentamente cordialmente espero queria " +
+    "quisiera gustaria encantaria hablamos hablar escribo escribirte te nos se ya tambien hoy manana " +
+    "bonjour bonsoir salut coucou cher chere chers je j'espere j'ai j'aimerais j'ecris vous nous il ils elles on au aux et ou mais avec " +
     "pour dans sur chez est sont suis sommes etes merci cordialement salutations amities bonne journee qui tres votre vos notre nos mon mes ce cette c'est n'hesitez " +
     "hallo liebe lieber liebes sehr geehrte geehrter geehrten guten tag morgen abend ich du er wir ihr sie ihnen ihre ihren ihrem ihrer dein deine " +
-    "euch uns unser unsere mein meine der die das den dem ein eine einen einem einer und oder aber mit fur zum zur auf im am aus bei nach uber von " +
-    "vom wie wenn dass ist sind bin hat haben wird werden kann konnen mochte mochten wurde gerne gern viele gruße grußen gruß schone besten herzliche herzlichen " +
-    "danke vielen dank freundlichen mfg lg hoffe schon noch auch nicht nur " +
-    "oi bom boa dia tarde noite prezado prezada prezados senhor eu voce voces ele os um uma uns umas e mas sem no na nas do da dos das muito " +
+    "euch uns unser unsere mein meine der die das den dem ein eine einen einem einer und oder aber mit fur zum zur auf am aus nach uber von " +
+    "vom wie wenn dass ist sind hat haben wird werden kann konnen mochte mochten wurde gerne gern viele gruße grußen gruß schone besten herzliche herzlichen " +
+    "danke vielen dank freundlichen mfg lg hoffe schon noch auch nicht " +
+    "oi bom boa tarde noite prezado prezada prezados senhor eu voce voces ele os um uns umas e mas sem no na nas do da dos das muito " +
     "obrigado obrigada abraco abracos atenciosamente gostaria tudo " +
-    "ciao buongiorno buonasera salve gentili egregio io noi voi lui gli uno che grazie cordiali saluti spero vorrei " +
+    "ciao buongiorno buonasera salve gentili egregio io noi voi lui gli uno grazie cordiali saluti spero vorrei " +
     "hoi beste geachte heer ik wij jij je het een en of maar met voor op hoop groeten vriendelijke bedankt " +
-    "hej hejsan hei kære jag vi och men med til tack takk halsningar vanliga venlig hilsen mvh"
+    "hej hejsan hei kære jag och men med tack takk halsningar vanliga venlig hilsen mvh"
   )
     .split(" ")
     .map(foldWord),
@@ -128,7 +134,7 @@ const TITLES = new Set("mr mrs ms miss mx dr prof sir madam herr frau senor seno
  * spelling", "CEO"): never matched as one on their own.
  */
 const ACRONYMS = new Set(
-  "us uk eu usa ai ps ok hr pr it tv vc cv id ux ui qa ml vr ar am pm hq ceo cto cfo coo cmo cpo cso vp svp evp gm arr mrr api roi kpi faq nda cta saas gdpr seo mvp gtm smb sme crm erp ipo lp gp sdr ae nps dau mau ltv cac aov gmv yoy mom qoq ytd eta asap fyi tbd pdf".split(
+  "us uk eu usa ai ps ok hr pr it tv vc cv id ux ui qa ml vr ar am pm hq cc bcc dm ip pc pa ea os tam sam som sdk sla sso url ppc cpc cpm ctr kyc aml esg okr ceo cto cfo coo cmo cpo cso vp svp evp gm arr mrr api roi kpi faq nda cta saas gdpr seo mvp gtm smb sme crm erp ipo lp gp sdr ae nps dau mau ltv cac aov gmv yoy mom qoq ytd eta asap fyi tbd pdf".split(
     " ",
   ),
 );
@@ -202,10 +208,9 @@ export function nameParts(name: string): string[] {
  *
  * `greeted` also counts a word opening a line or a sentence with a comma, dash, colon or "!" after
  * it, as a name is when addressed ("mark, quick one"). `greeted` and `cap` also count a word that
- * isn't a plain word said last ("thanks again max!") or on a line with at most one other, as a sign
- * off's name is ("speak soon" then "tom"). `any` never counts everyday initials written in capitals
- * ("AI" for someone called Ai, "US"). Words in a script without spaces are matched anywhere in a
- * text, in every tier.
+ * isn't a plain word after a sign off's comma or line break ("Cheers,\ntom"), and `cap` a word in
+ * capitals. `any` never counts everyday initials written in capitals ("AI" for someone called Ai,
+ * "US", "TAM"). Words in a script without spaces are matched anywhere in a text, in every tier.
  */
 export interface NameSet {
   any: Set<string>;
@@ -230,14 +235,20 @@ export function joinNameSets(...sets: NameSet[]): NameSet {
  * Where each word of a person's fields goes in a NameSet. Their own name: a particle written in
  * lower case ("de", "van") only as a name; a plain word (Do, Call, Hope) mid sentence or when
  * addressed; an everyday name (Will, Grace) as a name or when addressed; any other part in any
- * case. Their firm and introducer: out of the words the model sees in any case (`takeOut`, all but
- * plain words and everyday names), so a rule counts a firm's word only mid sentence and an
- * introducer written with a capital in Route in as a name; everyday names as a name; the firm's
- * whole name as a phrase, and its initials in capitals.
+ * case. Their firm and introducer: out of the words the model sees in any case (`takeOut`), or
+ * wherever written with a capital for plain words and everyday names (`takeOutCap`); a rule counts
+ * a firm's word only mid sentence and an introducer written with a capital in Route in as a name;
+ * everyday names as a name; the firm's whole name as a phrase, and its initials and any word it
+ * writes in capitals in capitals. `own` is their name's parts, out of their own intros in any case.
  */
-export function fieldNames(person: { name: string; firm: string; introducer: string }, isEveryday: (f: string) => boolean): { names: NameSet; takeOut: Set<string> } {
+export function fieldNames(
+  person: { name: string; firm: string; introducer: string },
+  isEveryday: (f: string) => boolean,
+): { names: NameSet; takeOut: Set<string>; takeOutCap: Set<string>; own: Set<string> } {
   const names = emptyNameSet();
   const takeOut = new Set<string>();
+  const takeOutCap = new Set<string>();
+  const own = new Set(wordsOf(person.name).map((w) => w.f));
   for (const w of wordsOf(person.name)) {
     const f = w.f;
     if (lowerCase(w.base)) names.cap.add(f);
@@ -260,9 +271,15 @@ export function fieldNames(person: { name: string; firm: string; introducer: str
       names.upper.add(f);
       takeOut.add(f);
     }
-    if (COMMON.has(f)) names.mid.add(f);
-    else if (isEveryday(f)) names.cap.add(f);
-    else {
+    // A plain word or an everyday name ("Index", "Les", "Will") is out of what the model sees wherever
+    // it has a capital, and counts in a rule only mid sentence or written as a name.
+    if (COMMON.has(f)) {
+      names.mid.add(f);
+      takeOutCap.add(f);
+    } else if (isEveryday(f)) {
+      names.cap.add(f);
+      takeOutCap.add(f);
+    } else {
       // An introducer written as a name in Route in ("Sam") counts as one anywhere; a firm's word, or
       // Route in's lower case words, only mid sentence.
       (named ? names.cap : names.mid).add(f);
@@ -279,7 +296,7 @@ export function fieldNames(person: { name: string; firm: string; introducer: str
     const initials = ws.map((l) => l[0]).join("");
     if (ws.length >= 2 && !ACRONYMS.has(initials) && !COMMON.has(initials)) names.upper.add(initials);
   }
-  return { names, takeOut };
+  return { names, takeOut, takeOutCap, own };
 }
 
 /** Links, addresses and handles, taken out before words are read: a link's lower case "acme" says nothing about "Acme". */
@@ -305,8 +322,7 @@ const GREETING = new Set(
     .split(" ")
     .map(foldWord),
 );
-/** What follows a name said last, as someone is thanked or answered by it: "thanks again max!", "great meeting you mark." */
-const SAID_LAST = /^[ \t]*(?:[.!?…]|\r?\n|$)/u;
+
 
 const TRIM_END = /[\s"'“”‘’()[\]*•>-]+$/u;
 const TRIM_START = /^[\s"'“”‘’()[\]*•>-]+/u;
@@ -332,35 +348,21 @@ function startsSentence(text: string, at: number): boolean {
   return atStart(text.slice(from), at - from);
 }
 
-/** Small words of German, and of English, read folded: a text with more of the first is read as German. */
-const GERMAN = new Set(
-  "der die das und nicht ist mit fur ich wir sie ein eine einen einem einer zu zum zur auf den dem des auch sich sind haben hat wird werden kann konnen bei nach uber oder aber noch schon mein meine unser unsere uns ihnen ihre ihr dass wenn sehr gerne viel viele mochte wurde kurz kurze kurzer kurzes diese dieser".split(" "),
-);
-const ENGLISH = new Set("the and is are to of you we it that for with this be have on not our your will can".split(" "));
+/** The most words a phrase that names a firm holds ("Kleiner Perkins Caufield Byers"): longer runs are checked only this far. */
+const PHRASE_MAX = 6;
 
-/** Whether a text is written in German, where every noun has a capital. */
-function capitalisesNouns(text: string): boolean {
-  let de = 0;
-  let en = 0;
-  for (const m of text.matchAll(WORD)) {
-    const f = foldWord(m[0]);
-    if (GERMAN.has(f)) de += 1;
-    else if (ENGLISH.has(f)) en += 1;
-  }
-  return de >= 2 && de > en;
-}
-
-/** Runs of two or more capitalised words with only spaces or tabs between them, on one line. */
-function runsOf(text: string, words: readonly Word[]): Word[][] {
+/** Runs of two or more capitalised words (or, with `caps`, words in capitals) with only spaces or tabs between them, on one line. */
+function runsOf(text: string, words: readonly Word[], opts: { caps?: boolean } = {}): Word[][] {
   const runs: Word[][] = [];
   let run: Word[] = [];
+  const counts = (w: Word) => capitalised(w.base) || Boolean(opts.caps && allCaps(w.base));
   for (const w of words) {
     const prev = run[run.length - 1];
     const joined = prev && prev.base === prev.raw && /^[ \t]+$/.test(text.slice(prev.at + prev.raw.length, w.at));
-    if (capitalised(w.base) && (run.length === 0 || joined)) run.push(w);
+    if (counts(w) && (run.length === 0 || joined)) run.push(w);
     else {
       if (run.length >= 2) runs.push(run);
-      run = capitalised(w.base) ? [w] : [];
+      run = counts(w) ? [w] : [];
     }
   }
   if (run.length >= 2) runs.push(run);
@@ -375,10 +377,7 @@ export function namedWords(sides: readonly IntroSide[]): Set<string> {
   const lower = new Set<string>();
   const sure = new Set<string>();
   const unsure = new Set<string>();
-  // In German every noun has a capital, so capitals say little there: only a sign off's line, a
-  // word after a title, and a word beside one of those count. Two names together that the model
-  // may then see are still refused in what it writes (holdsNameRun).
-  const read = (text: string, subject: boolean, nouns: boolean) => {
+  const read = (text: string, subject: boolean) => {
     for (const line of text.replace(NOT_WORDS, " ").split("\n")) {
       const words = wordsOf(line);
       for (const w of words) if (lowerCase(w.base)) lower.add(w.f);
@@ -389,25 +388,24 @@ export function namedWords(sides: readonly IntroSide[]): Set<string> {
         const prev = words[i - 1];
         const titled = Boolean(prev && TITLES.has(prev.f) && /^\.?[ \t]+$/.test(line.slice(prev.at + prev.raw.length, w.at)));
         if (nameLine || titled) sure.add(w.f);
-        else if (nouns) return;
         else (subject || atStart(line, w.at) ? unsure : sure).add(w.f);
       });
       if (subject) continue;
       for (const run of runsOf(line, words)) {
         const plain = run.filter((w) => !COMMON.has(w.f));
         // Two names together, or a name beside one at the start of a sentence: each is a name.
-        if ((plain.length >= 2 && !nouns) || plain.some((w) => sure.has(w.f))) for (const w of plain) sure.add(w.f);
+        if (plain.length >= 2 || plain.some((w) => sure.has(w.f))) for (const w of plain) sure.add(w.f);
         // Plain words together in the middle of a sentence ("from First Round"): a name as a phrase.
-        // Not on a short line of capitals, which is a sign off ("All The Best"), nor in German.
+        // Not on a short line of capitals, which is a sign off ("All The Best"); a firm's name is
+        // short, so not a longer run either.
         const mid = atStart(line, run[0]!.at) ? run.slice(1) : run;
-        if (!nameLine && !nouns && mid.length >= 2 && mid.every((w) => COMMON.has(w.f))) sure.add(mid.map((w) => w.f).join(" "));
+        if (!nameLine && mid.length >= 2 && mid.length <= PHRASE_MAX && mid.every((w) => COMMON.has(w.f))) sure.add(mid.map((w) => w.f).join(" "));
       }
     }
   };
   for (const side of sides) {
-    const nouns = capitalisesNouns(`${side.subject ?? ""}\n${side.body}`);
-    if (side.subject) read(side.subject, true, nouns);
-    read(side.body, false, nouns);
+    if (side.subject) read(side.subject, true);
+    read(side.body, false);
   }
   for (const f of unsure) if (!lower.has(f)) sure.add(f);
   return sure;
@@ -420,26 +418,20 @@ const asName = (base: string) => capitalised(base) || caseless(base);
 function namedAt(text: string, set: NameSet): { words: Word[]; hits: Set<number> } {
   const words = wordsOf(text);
   const hits = new Set<number>();
-  // How many words each line holds, for a name on a line of its own ("speak soon" then "tom").
-  const lineOf = words.map((w) => text.lastIndexOf("\n", w.at - 1) + 1);
-  const onLine = new Map<number, number>();
-  for (const l of lineOf) onLine.set(l, (onLine.get(l) ?? 0) + 1);
   words.forEach((w, i) => {
     const prev = words[i - 1];
-    const after = text.slice(w.at + w.raw.length, w.at + w.raw.length + 8);
-    const afterGreeting = Boolean(prev && GREETING.has(prev.f) && /^[ \t]+$/.test(text.slice(prev.at + prev.raw.length, w.at)));
+    const between = prev ? text.slice(prev.at + prev.raw.length, w.at) : "";
+    const afterGreeting = Boolean(prev && GREETING.has(prev.f) && /^[ \t]+$/.test(between));
+    // After a sign off's comma or line break ("Cheers,\ntom"): only a name that isn't a plain word ("Hi, hope you're well" stays).
+    const afterSignOff = Boolean(prev && GREETING.has(prev.f) && !COMMON.has(w.f) && /^[ \t]*,?[ \t]*(?:\r?\n[ \t]*)?$/.test(between) && between !== "");
     // Addressed: opening a line or a sentence, with a comma, dash, colon or "!" straight after it ("mark, quick one").
-    const addressed = startsSentence(text, w.at) && ADDRESSED.test(after);
-    // Said last, as someone is thanked or answered ("thanks again max!"), or alone on its line or
-    // with one other, as a sign off's is: only a name that isn't a plain word ("Do it." stays).
-    const nameLike = !COMMON.has(w.f);
-    const saidLast = nameLike && SAID_LAST.test(after);
-    const ownLine = nameLike && (onLine.get(lineOf[i]!) ?? 0) <= 2;
+    const addressed = startsSentence(text, w.at) && ADDRESSED.test(text.slice(w.at + w.raw.length, w.at + w.raw.length + 8));
     const acronym = ACRONYMS.has(w.f) && w.base === w.base.toUpperCase();
+    const greeted = afterGreeting || afterSignOff;
     if (
       (set.any.has(w.f) && !acronym) ||
-      (set.greeted.has(w.f) && (afterGreeting || addressed || saidLast || ownLine)) ||
-      (set.cap.has(w.f) && (asName(w.base) || afterGreeting || ownLine)) ||
+      (set.greeted.has(w.f) && (greeted || addressed)) ||
+      (set.cap.has(w.f) && (asName(w.base) || (allCaps(w.base) && !acronym) || greeted)) ||
       (set.mid.has(w.f) && capitalised(w.base) && !startsSentence(text, w.at)) ||
       (set.upper.has(w.f) && allCaps(w.base))
     )
@@ -447,10 +439,10 @@ function namedAt(text: string, set: NameSet): { words: Word[]; hits: Set<number>
   });
   // Phrases only as long as the longest the set holds, so a long line of capitals costs little.
   let longest = 0;
-  for (const c of set.cap) if (c.includes(" ")) longest = Math.max(longest, c.split(" ").length);
+  for (const c of set.cap) if (c.includes(" ")) longest = Math.min(PHRASE_MAX, Math.max(longest, c.split(" ").length));
   if (longest >= 2) {
     const index = new Map(words.map((w, i) => [w, i]));
-    for (const run of runsOf(text, words)) {
+    for (const run of runsOf(text, words, { caps: true })) {
       for (let a = 0; a < run.length; a++) {
         for (let b = a + 2; b <= Math.min(run.length, a + longest); b++) {
           if (set.cap.has(run.slice(a, b).map((w) => w.f).join(" "))) for (const w of run.slice(a, b)) hits.add(index.get(w)!);

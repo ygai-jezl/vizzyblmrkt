@@ -181,7 +181,7 @@ describe("reading the cap table", () => {
         expect(t.state, f.code).not.toBe("none");
         const offer = capOfferOf(t);
         expect(offer, f.code).not.toBeNull();
-        expect(capHoldOf(offer).decide("We raised $2.5M at a $12M post money valuation."), f.code).toEqual({ held: true, unchecked: true });
+        expect(capHoldOf(offer).decide("We raised $3.7M at a $41M post money valuation."), f.code).toEqual({ held: true, unchecked: true });
       }
     }
   });

@@ -156,6 +156,8 @@ export type CapTable =
       refused: Partial<Record<CapTablePart, CapTableWhy>>;
       /** Every figure read, to match an application answer's figures against (match.ts). Never stored. */
       values: CapValue[];
+      /** Every number read, in every row of every list, and each total: what the hold matches (match.ts capHoldsIn). Never stored. */
+      numbers: number[];
       /** Every list the connection gives answered in full: none refused, failed or cut short. */
       whole: boolean;
     }
@@ -445,5 +447,6 @@ async function readCapTableNow(ctx: TenantContext, actor: ConnectorActor, deps: 
   if (sum && !values.some((v) => v.meaning === "capCashRaised" && v.value === sum.total && v.currency === sum.currency)) {
     values.push({ meaning: "capCashRaised", connector, connectionId: answered, money: true, currency: sum.currency, value: sum.total });
   }
-  return { state: "read", connector, connectionId: answered, asOf: totalsDay ?? today, figures, refused, values, whole };
+  const numbers = [...new Set([...r.reads.filter((got) => got.connectionId === answered).flatMap((got) => got.rows.flatMap((row) => Object.values(row.m).filter((n): n is number => typeof n === "number" && Number.isFinite(n)))), ...values.map((v) => v.value)])];
+  return { state: "read", connector, connectionId: answered, asOf: totalsDay ?? today, figures, refused, values, numbers, whole };
 }

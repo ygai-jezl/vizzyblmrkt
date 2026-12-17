@@ -174,7 +174,8 @@ describe("the cap table read against the tool", () => {
   });
 
   describe("a save that couldn't read every list holds an answer with a figure that could be the cap table's", () => {
-    const MONEY = "We raised $2,000,000 in our seed round in March 2025 at a $12,000,000 post money valuation.";
+    // Only the rounds list gives this figure: held unchecked when that list couldn't be read, and by the match when it is.
+    const MONEY = "We raised $2,000,000 in our seed round in March 2025.";
     async function saveWith(connectors: Record<string, unknown>) {
       const d = { db, now: () => NOW, granted: async () => true, limited: async () => false, figures: async () => [], capTableDeps: { connectors } };
       vi.stubEnv("RAISE_APPLICATIONS_ENABLED", "true");

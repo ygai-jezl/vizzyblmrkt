@@ -146,13 +146,16 @@ export default function ApplicationDraftsHelp({
             <li>
               Reading the figures keeps none of them. A figure you or Vizzy put in an answer is saved with the answer, like anything you
               type. An answer saved with one of these figures in it stays out of brand search, so it never turns up in search or in
-              Vizzy&apos;s other work; its question still does. A small count or a zero, such as 4 share classes, never holds an answer:
-              a figure holds one when it has at least two digits, with money in a currency or a count of 10,000 or more.
+              Vizzy&apos;s other work; its question still does. A number in an answer holds it when your cap table gives that number, to
+              the digits shown, with any currency written or none, such as 19,850,000 or CHF 12.4M for a post money of CHF 12,400,000,
+              and a count of any size, such as 950 shares. It needs at least two digits, so a single digit or a zero, such as 4 share
+              classes, never holds an answer, and nor does a percentage or a multiple.
             </li>
             <li>
               While your cap table connection can&apos;t be read whole for any reason, such as part of it refused, too many reads, no
               company chosen or members and Vizzy not both ticked, an answer saved with a figure that could be one of its figures, such as
-              $2.5M or 25,000, stays out of brand search too. The next save that reads it whole checks that answer again. Only a brand with
+              $2.5M, 950 or 25,000, stays out of brand search too: any number with at least two digits, other than a year on its own, a
+              percentage or a multiple. The next save that reads it whole checks that answer again. Only a brand with
               no cap table connected is never held.
             </li>
             <li>

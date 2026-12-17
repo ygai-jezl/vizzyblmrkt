@@ -3,7 +3,7 @@ import type { CapValue } from "@/lib/raise/capFigures";
 import type { TenantContext } from "@/lib/tenant";
 import { isApplicationsCapTableEnabled } from "./flags";
 import type { CapHold } from "@/lib/raise/applications/types";
-import { capShownHolds, capShownSpansIn, capSpansIn, couldHoldCapFigure } from "./match";
+import { capHoldsIn, couldHoldCapFigure } from "./match";
 import { readCapTable, type CapTable, type CapTableDeps } from "./read";
 import { CAP_TABLE_COPY, capTableOffered, capTableStateWords, capUnpickedWords } from "./words";
 
@@ -17,10 +17,11 @@ import { CAP_TABLE_COPY, capTableOffered, capTableStateWords, capUnpickedWords }
  *   cap table couldn't be read whole, the check stays strict, and the flag says it couldn't be
  *   checked just now.
  * - One rule for the hold: a new or changed answer that holds one of its figures is held out of
- *   brand search; and when the brand has a cap table connection that this save couldn't read whole,
- *   for any reason, so is one with a figure that could be one. Only a brand with no cap table
- *   connection is never held. Decided when it is saved and kept on the answer as flags, never the
- *   figure (capHoldOf).
+ *   brand search, by the hold's own lenient match (capHoldsIn: the number at the precision shown,
+ *   with any currency or none, and counts at any size); and when the brand has a cap table
+ *   connection that this save couldn't read whole, for any reason, so is one with a figure that
+ *   could be one (couldHoldCapFigure). Only a brand with no cap table connection is never held.
+ *   Decided when it is saved and kept on the answer as flags, never the figure (capHoldOf).
  * - The page never waits for it: it opens with the answers checked without the cap table, and asks
  *   for the figures after it shows, as the Room tab does.
  * - A save waits for it at most CAP_TABLE_SAVE_WAIT_MS, so it always finishes well inside the
@@ -30,20 +31,15 @@ import { CAP_TABLE_COPY, capTableOffered, capTableStateWords, capUnpickedWords }
 /** How long a save waits for the cap table before it checks the answers without it. */
 export const CAP_TABLE_SAVE_WAIT_MS = 8_000;
 
-/** A figure the list printed, as an answer may copy it, and whether a copy of it holds the answer. */
-export interface CapShown {
-  text: string;
-  holds: boolean;
-}
-
 /**
- * What an application is offered: read, the cap table's figures, the values they match and each as
- * printed, with `whole` false and a line when some of it couldn't be read; unread, the brand has a
- * cap table connection that couldn't be read, with the line that says why and whether asking again
- * may help (`again`); null, nothing to offer: the switch off, or no cap table connection.
+ * What an application is offered: read, the cap table's figures, the values they match, each figure
+ * as printed, and every number the hold matches (`holds`), with `whole` false and a line when some of
+ * it couldn't be read; unread, the brand has a cap table connection that couldn't be read, with the
+ * line that says why and whether asking again may help (`again`); null, nothing to offer: the switch
+ * off, or no cap table connection.
  */
 export type CapOffer =
-  | { state: "read"; connector: string; figures: string[]; values: CapValue[]; shown: CapShown[]; whole: boolean; line?: string }
+  | { state: "read"; connector: string; figures: string[]; values: CapValue[]; shown: string[]; holds: number[]; whole: boolean; line?: string }
   | { state: "unread"; connector: string; line: string; again: boolean }
   | null;
 
@@ -67,7 +63,8 @@ export function capOfferOf(t: CapTable): CapOffer {
       connector: t.connector,
       figures: offered.map((o) => o.line),
       values: t.values,
-      shown: offered.map((o) => ({ text: o.shown, holds: capShownHolds(o) })),
+      shown: offered.map((o) => o.shown),
+      holds: [...new Set([...t.numbers, ...offered.map((o) => o.value)])],
       whole: t.whole,
       ...(t.whole ? {} : { line: CAP_TABLE_COPY.partial(t.connector) }),
     };
@@ -80,16 +77,15 @@ export function capOfferOf(t: CapTable): CapOffer {
   return said ? { state: "unread", connector: t.state === "unread" ? t.connector : "", line: said.line, again: said.again } : null;
 }
 
-/** Whether some words hold one of the offer's figures: by the shared matcher, or copied from the list where a copy holds. */
-const matchedIn = (cap: Extract<CapOffer, { state: "read" }>, answer: string) =>
-  capSpansIn(answer, cap.values).length > 0 || capShownSpansIn(answer, cap.shown.filter((s) => s.holds).map((s) => s.text)).length > 0;
+/** Whether some words hold one of the offer's figures, by the hold's lenient match. */
+const matchedIn = (cap: Extract<CapOffer, { state: "read" }>, answer: string) => capHoldsIn(answer, cap.holds, cap.values);
 
 /**
  * The save's hold, from its offer (one rule): an answer that holds one of the cap table's figures
  * is held; when the brand has a cap table connection this save couldn't read whole, an answer with
- * a figure that could be one (two significant digits, money with a currency, or a count of 10,000
- * or more) is held too, marked `unchecked` so a later save that reads it whole decides it again.
- * With no cap table connection, nothing is held. Pure.
+ * a figure that could be one (two significant digits at any size, other than a percentage, a
+ * multiple or a year) is held too, marked `unchecked` so a later save that reads it whole decides it
+ * again. With no cap table connection, nothing is held. Pure.
  */
 export function capHoldOf(cap: CapOffer): CapHold {
   if (!cap) return { whole: false, decide: () => ({ held: false, unchecked: false }) };

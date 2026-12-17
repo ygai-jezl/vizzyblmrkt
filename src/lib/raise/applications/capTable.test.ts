@@ -40,10 +40,8 @@ const READ: CapOffer = {
   connector: "Ledgerly",
   figures: CAP,
   values: VALUES,
-  shown: [
-    { text: "10,000,000", holds: true },
-    { text: "$1,500,000", holds: true },
-  ],
+  shown: ["10,000,000", "$1,500,000"],
+  holds: [10_000_000, 1_500_000],
   whole: true,
 };
 /** Read, but some lists couldn't be: the figures read, and a line. */
@@ -191,8 +189,9 @@ describe("the cap table in application drafts", () => {
     for (const code of ["timeout", "rate_limited", "busy", "role_refused", "provider_error"]) {
       const id = await make();
       const r = await saveAnswers(id, "We raised $1,500,000 at an $8,000,000 post money valuation.", "We have 7,500 users.", realDeps({ reads: [totals], failed: [{ connectionId: CONN, code, stream: "rounds" }] }));
-      expect(await held(id), code).toEqual([false, true, false]);
-      expect(await unchecked(id), code).toEqual([false, true, false]);
+      // A count at any size could be one of the cap table's too.
+      expect(await held(id), code).toEqual([false, true, true]);
+      expect(await unchecked(id), code).toEqual([false, true, true]);
       const app = (await readApplication(ACME, id, { db }))!;
       expect(applicationSource(app).parts![1]!.text, code).toBe("How much have you raised to date?");
       const v = saved(r);
@@ -394,9 +393,10 @@ describe("the cap table in application drafts", () => {
 
   it("puts a read in the words of an offer: only a brand with no cap table connection is offered nothing", () => {
     const figures = { fullyDiluted: 10_000_000, shareClasses: null, pool: null, latestRound: null, valuation: null, rounds: null, raisedToDate: null, convertibles: null };
-    const read = capOfferOf({ state: "read", connector: "Ledgerly", connectionId: "dcn_x", asOf: "2026-11-25", figures, refused: {}, values: VALUES, whole: true });
-    expect(read).toEqual({ state: "read", connector: "Ledgerly", figures: [CAP[0]], values: VALUES, shown: [{ text: "10,000,000", holds: true }], whole: true });
-    const partial = capOfferOf({ state: "read", connector: "Ledgerly", connectionId: "dcn_x", asOf: "2026-11-25", figures, refused: { rounds: "role_refused" }, values: VALUES, whole: false });
+    const read = capOfferOf({ state: "read", connector: "Ledgerly", connectionId: "dcn_x", asOf: "2026-11-25", figures, refused: {}, values: VALUES, numbers: [10_000_000, 950], whole: true });
+    // Every number read holds, and each figure offered.
+    expect(read).toEqual({ state: "read", connector: "Ledgerly", figures: [CAP[0]], values: VALUES, shown: ["10,000,000"], holds: [10_000_000, 950], whole: true });
+    const partial = capOfferOf({ state: "read", connector: "Ledgerly", connectionId: "dcn_x", asOf: "2026-11-25", figures, refused: { rounds: "role_refused" }, values: VALUES, numbers: [], whole: false });
     expect(partial).toMatchObject({ whole: false, line: PARTIAL!.state === "read" ? PARTIAL!.line : "" });
     expect(capOfferOf({ state: "busy" })).toMatchObject({ state: "unread", again: false });
     expect(capOfferOf({ state: "unread", connector: "Ledgerly", why: "failed" })).toMatchObject({ state: "unread", connector: "Ledgerly", again: true });
@@ -408,6 +408,41 @@ describe("the cap table in application drafts", () => {
     expect(capOfferOf({ state: "off" })).toBeNull();
   });
 
+  it("holds a cap table figure on a whole read whatever currency it's written with, and a small company's counts", async () => {
+    const reads = {
+      reads: [
+        listRead("cap_totals", [{ keys: { day: "2026-11-25" }, m: { capFullyDiluted: 7_450 } }], ["capFullyDiluted"]),
+        listRead("round_values", [{ keys: { day: "2023-05-01", kind: "share_class", currency: "USD" }, m: { capPostMoney: 19_850_000 } }], ["capPostMoney"]),
+        listRead("convertibles", [{ keys: { day: "2026-11-25", currency: "USD" }, m: { capConvertiblesInvested: 750_000, capSafeCount: 2, capNotesOutstanding: 0 } }], ["capConvertiblesInvested", "capSafeCount", "capNotesOutstanding"]),
+      ],
+      failed: [],
+    };
+    const id = await make();
+    // A person's save: the post money with no currency, and the fully diluted count under 10,000.
+    await saveAnswers(id, "19,850,000, after our priced round in May 2023 (from Ledgerly, as of 25 Nov).", "We have 7,450 shares fully diluted.", realDeps(reads));
+    expect([await held(id), await unchecked(id)]).toEqual([
+      [false, true, true],
+      [false, false, false],
+    ]);
+    const app = (await readApplication(ACME, id, { db }))!;
+    expect(applicationSource(app).parts![1]!.text).not.toContain("19,850,000");
+    expect(applicationSource(app).parts![2]!.text).not.toContain("7,450");
+    // Vizzy's save, the same.
+    const out = await authorRaiseApplication(
+      {
+        ctx: ACME,
+        input: { kind: "raise_application", scope: { applicationId: id }, mode: "answer", baseVersion: app.version, replace: true, answers: [{ questionId: app.questions[1]!.id, answer: "Invested in SAFEs and notes: 750,000. Post money: 19,850,000." }] },
+        brief: "",
+        made: { unstamped: "loops_off" } as never,
+      } as never,
+      deps(realDeps(reads)) as never,
+    );
+    expect(out.ok).toBe(true);
+    const after = (await readApplication(ACME, id, { db }))!;
+    expect(after.questions[1]!).toMatchObject({ answer: "Invested in SAFEs and notes: 750,000. Post money: 19,850,000.", capHeld: true });
+    expect(applicationSource(after).parts![1]!.text).not.toContain("750,000");
+  });
+
   it("holds by one rule: a figure of the cap table, or any that could be one when it couldn't be read whole", () => {
     const held = (cap: CapOffer, answer: string) => capHoldOf(cap).decide(answer);
     expect(held(READ, "We raised $1,500,000.")).toEqual({ held: true, unchecked: false });
@@ -416,12 +451,16 @@ describe("the cap table in application drafts", () => {
     expect(held(PARTIAL, "We raised $1,500,000.")).toEqual({ held: true, unchecked: false });
     expect(held(PARTIAL, "Our post money was $8,000,000.")).toEqual({ held: true, unchecked: true });
     expect(held(PARTIAL, "We have 3 founders.")).toEqual({ held: false, unchecked: false });
-    // Unread: held when a figure could be one of the cap table's (D1's test: two significant digits, money
-    // with a currency or a count of 10,000 or more), never for one digit, a small count or none.
+    // Unread: held when a figure could be one of the cap table's (two significant digits, at any size,
+    // with any currency or none), never for one digit, a percentage, a multiple, a year or none.
     expect(held(UNREAD, "We raised $2.5M.")).toEqual({ held: true, unchecked: true });
     expect(held(UNREAD, "We raised $2M.").held).toBe(false);
     expect(held(UNREAD, "We have 25,000 users.").held).toBe(true);
-    expect(held(UNREAD, "We have 3 founders and 7,500 users.").held).toBe(false);
+    expect(held(UNREAD, "We have 7,500 users.").held).toBe(true);
+    expect(held(UNREAD, "The pool has 950 left.").held).toBe(true);
+    expect(held(UNREAD, "Post money 12,400,000 CHF.").held).toBe(true);
+    expect(held(UNREAD, "We have 3 founders.").held).toBe(false);
+    expect(held(UNREAD, "Founded in 2019, we grew 40% a month and 3x in a year.").held).toBe(false);
     expect(held(UNREAD, "We serve cafés.").held).toBe(false);
     expect(held(null, "We raised $1,500,000.").held).toBe(false);
     expect([capHoldOf(READ).whole, capHoldOf(PARTIAL).whole, capHoldOf(UNREAD).whole, capHoldOf(null).whole]).toEqual([true, false, false, false]);

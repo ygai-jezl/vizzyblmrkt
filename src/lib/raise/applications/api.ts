@@ -77,7 +77,7 @@ const byWords = (by: string | undefined, ctx: Pick<TenantContext, "userId">): An
  */
 const capCheckOf = (cap: CapOffer): CapCheck =>
   cap?.state === "read"
-    ? { values: cap.values, shown: cap.shown.map((s) => s.text), unchecked: cap.whole ? null : cap.connector }
+    ? { values: cap.values, shown: cap.shown, unchecked: cap.whole ? null : cap.connector }
     : cap?.state === "unread"
       ? { values: [], shown: [], unchecked: cap.connector }
       : null;

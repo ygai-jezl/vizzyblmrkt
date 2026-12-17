@@ -3348,7 +3348,7 @@ describe("The cap table in the Raise kit (RAISE_CAP_TABLE_ENABLED)", () => {
     expect(text).toContain("Any other holds to the digits shown, with its scale word, such as 19,850,000, $20M, 124 lacs or 1,985万, and a count of any size, in figures or words, such as 950 shares.");
     expect(text).toContain("a single digit or a zero, such as 4 share classes, never holds an answer, nor does 4,000 against 4 rounds, a percentage or a multiple.");
     // Copied from the list: never flagged, whatever its size or currency.
-    expect(text).toContain('A figure copied from the list is never flagged as made up, whatever its size or currency, such as "4" share classes or "CHF 1,500,000", when it is copied whole: $2M or 2% is still flagged when the list shows 2 SAFEs.');
+    expect(text).toContain('A figure copied from the list is never flagged as made up, whatever its size or currency, such as "4" share classes or "CHF 1,500,000", when it is copied whole: $2M, 2 Cr, 2 francs, 2% or 2 times is still flagged when the list shows 2 SAFEs.');
     expect(text).toContain("money with its currency shown");
     expect(text).toContain("When your tool lists two or more rounds with cash, every one naming its cash in the same currency, it also gives raised to date, the sum of those rounds.");
     expect(text).toContain("When it is something only a person can change, such as your tool's login not seeing part of it, or your tool giving some amounts with no currency, it says what, and every save is checked this way until it changes.");

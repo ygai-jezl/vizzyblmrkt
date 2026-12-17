@@ -199,10 +199,10 @@ const ROWS: Row[] = [
   ...held("r5 F2", "r5proofs", ["Our option pool has 1950 shares reserved."]),
   ...unheld("r5 F3", "r5proofs", ["Our last fund returned 12x."], false),
   ...unheld("r5 F3", "r5fmv", ["We trade at a 20x revenue multiple."], false),
-  ...["We raised 2 Cr last year.", "We hit 2 mil in ARR.", "Rs 2 lacs a month in revenue."].map((text): Row => ({ from: "r5 F4", cap: "r5two", text, flagged: true, fix: "C5" })),
+  ...["We raised 2 Cr last year.", "We hit 2 mil in ARR.", "Rs 2 lacs a month in revenue."].map((text): Row => ({ from: "r5 F4", cap: "r5two", text, flagged: true })),
   { from: "r5 F5", cap: "r5twomillion", text: "We raised $2M in our seed.", flagged: true, whole: false, unread: false },
   // Round 5 correctness shown, the flag: a scale, currency or multiple word next to a small count makes it another figure (C5).
-  ...["We raised 2 Cr last year.", "We hit 2 mil in ARR.", "Rs 2 Cr in revenue.", "Revenue grew 4 times."].map((text): Row => ({ from: "r5 shown", cap: "r5shownonly", text, flagged: true, fix: "C5" })),
+  ...["We raised 2 Cr last year.", "We hit 2 mil in ARR.", "Rs 2 Cr in revenue.", "Revenue grew 4 times."].map((text): Row => ({ from: "r5 shown", cap: "r5shownonly", text, flagged: true })),
   { from: "r5 shown", cap: "r5shownonly", text: "12x return on the last fund.", flagged: true },
   ...["We have 4 share classes.", "Our pool has 950 shares left."].map((text): Row => ({ from: "r5 shown", cap: "r5shownonly", text, flagged: false })),
   // Round 5 correctness small class: a figure equal to a value the list read is never flagged (C7), and is held.
@@ -276,15 +276,15 @@ ROWS.push(...PROBE2.map(([text, whole, unread, fix]): Row => ({ from: "r5 probe2
 const SHOWN = ["10,000,000", "4", "1,000,000", "420,000", "$1,500,000", "$2,600,000", "$19,850,000", "12", "2", "$750,000", "950", "CHF 1,500,000", "C$1,500,000", "₹15,00,000"];
 const COPIES: Array<[string, string[], string?]> = [
   // A scale, a currency or a multiple next to it makes it another figure.
-  ["Rs 2 Cr", [], "C5"], ["We raised 2 Cr last year.", [], "C5"], ["2 mil in ARR", [], "C5"], ["2 lacs", [], "C5"], ["2 L", [], "C5"], ["2 bil", [], "C5"], ["2 bln", [], "C5"], ["2 Mrd", [], "C5"],
-  ["12x return", []], ["12 times revenue", [], "C5"], ["4 times", [], "C5"], ["2 x", []],
-  ["2 francs", [], "C5"], ["2 rupees", [], "C5"], ["2 yen", [], "C5"],
-  ["₹15,00,000 crore", []], ["CHF 1,500,000 million", []], ["$1,500,000\nmillion", []], ["2\nmillion", []], ["2 million", []], ["2–million", [], "C5"],
-  ["2½", []], ["2¹", []], ["2²", []], ["4/5", [], "C5"], ["0.2", []], ["2.0", []], ["2,5", []], ["2'5", []],
-  ["$2", []], ["€2", []], ["2€", []], ["2 €", []], ["2$", []], ["2 $", []], ["USD 2", []], ["usd 2", []], ["Usd 2", []], ["Fr. 2", [], "C5"], ["SFr 2", [], "C5"], ["kr 2", [], "C5"], ["2 kr", [], "C5"], ["R 2", [], "C5"], ["R2", []],
+  ["Rs 2 Cr", []], ["We raised 2 Cr last year.", []], ["2 mil in ARR", []], ["2 lacs", []], ["2 L", []], ["2 bil", []], ["2 bln", []], ["2 Mrd", []],
+  ["12x return", []], ["12 times revenue", []], ["4 times", []], ["2 x", []],
+  ["2 francs", []], ["2 rupees", []], ["2 yen", []],
+  ["₹15,00,000 crore", []], ["CHF 1,500,000 million", []], ["$1,500,000\nmillion", []], ["2\nmillion", []], ["2 million", []], ["2–million", []],
+  ["2½", []], ["2¹", []], ["2²", []], ["4/5", []], ["0.2", []], ["2.0", []], ["2,5", []], ["2'5", []],
+  ["$2", []], ["€2", []], ["2€", []], ["2 €", []], ["2$", []], ["2 $", []], ["USD 2", []], ["usd 2", []], ["Usd 2", []], ["Fr. 2", []], ["SFr 2", []], ["kr 2", []], ["2 kr", []], ["R 2", []], ["R2", []],
   ["$1,500,000 CAD", []], ["CA$1,500,000", []], ["NZ$1,500,000", []], ["INR 15,00,000", []],
   // Words that aren't a currency, and copies as printed, still count.
-  ["4 NEW classes", ["4"], "C5"], ["2 CEO", ["2"], "C5"], ["12 VCs", ["12"]],
+  ["4 NEW classes", ["4"]], ["2 CEO", ["2"]], ["12 VCs", ["12"]],
   ["C$1,500,000", ["C$1,500,000"]], ["₹15,00,000", ["₹15,00,000"]], ["CHF 1,500,000", ["CHF 1,500,000"]],
   // Round 4 correctness bounds.
   ["We made $1,000,000 in revenue last year.", []], ["Our market is worth €10,000,000 a year.", []], ["We hit $2M ARR.", []], ["We hit 2k paying users.", []], ["We grew 4x last year.", []],

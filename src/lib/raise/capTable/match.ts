@@ -104,30 +104,54 @@ export function capSpansIn(text: string, values: readonly CapValue[]): Array<{ a
   return spansBack(read.from, capFiguresIn(read.text, values).filter((f) => !NOT_A_FIGURE.test(read.text.slice(f.end))));
 }
 
+/**
+ * Scale words after a number, after a space, a hyphen or none: "12.4M", "12.4 million", "12.4 Mio.",
+ * "12-million-euro", "₹1.24 Cr", "124 lacs", "$1.5 mil", "19,85 Millionen", "1,985万", "21 US cents".
+ * The hold's own list, until the shared cap figure reader gives its own.
+ */
+const SCALE: Record<string, number> = {
+  k: 1e3, thousand: 1e3, thousands: 1e3, tsd: 1e3,
+  m: 1e6, mm: 1e6, mn: 1e6, mln: 1e6, mio: 1e6, mil: 1e6, mill: 1e6, million: 1e6, millions: 1e6, millones: 1e6, millón: 1e6, millon: 1e6,
+  millionen: 1e6, milioni: 1e6, milione: 1e6, milhão: 1e6, milhões: 1e6, millió: 1e6, miljoen: 1e6, miljon: 1e6, miljoner: 1e6,
+  b: 1e9, bn: 1e9, bil: 1e9, bln: 1e9, billion: 1e9, billions: 1e9, mrd: 1e9, milliarde: 1e9, milliarden: 1e9,
+  lakh: 1e5, lakhs: 1e5, lac: 1e5, lacs: 1e5, cr: 1e7, crore: 1e7, crores: 1e7,
+  cent: 0.01, cents: 0.01, "¢": 0.01,
+};
+/** Scales written in Han characters, read with no space or word boundary: 1,985万, 1.5億, 1億2千万. */
+const HAN_SCALE: Record<string, number> = { 千万: 1e7, 万: 1e4, 億: 1e8, 亿: 1e8 };
+const SCALE_WORDS = Object.keys(SCALE).filter((w) => w !== "¢").sort((a, b) => b.length - a.length).join("|");
+
 const SPACE = /[\s\u00a0\u202f]+/gu;
 
-/** Directly before a figure, part of it: a currency sign, a letter, a digit, a digit and a grouping or decimal mark, or a sign and a space. */
-const PART_BEFORE = /(?:[\p{Sc}\p{L}\p{N}]|\p{N}[.,'\u2019]|\p{Sc}[\s\u00a0\u202f])$/u;
+/** Directly before a figure, part of it: a currency sign, a letter, a digit, a digit and a grouping, decimal or fraction mark, or a sign and a space. */
+const PART_BEFORE = /(?:[\p{Sc}\p{L}\p{N}]|\p{N}[.,'\u2019/]|\p{Sc}[\s\u00a0\u202f])$/u;
+/** A currency's word or sign in letters directly before a figure: "Rs 2", "Rs. 2", "Fr. 2", "SFr 2", "kr 2", and "R 2" in a capital. */
+const MONEY_BEFORE = /(?<![\p{L}])(?:[Rr][Ss]\.?|[Ss][Ff][Rr]\.?|[Ff][Rr]\.|[Kk][Rr]\.?|R)[\s  ]*$/u;
 /** Three letters on their own and a space directly before a figure: a currency code or not (codeBy). */
 const THREE_BEFORE = /(?<!\p{L})(\p{L}{3})[\s\u00a0\u202f]$/u;
-/** Directly after a figure, part of it: a letter (a scale, a unit or x), a digit, more groups or decimals, a percent sign, a currency sign or ¢. */
-const PART_AFTER = /^(?:[\p{L}\p{N}%\p{Sc}]|[.,'\u2019]\p{N})/u;
+/** Directly after a figure, part of it: a letter (a scale, a unit or x), a digit, more groups, decimals or a fraction, a percent sign, a currency sign or ¢. */
+const PART_AFTER = /^(?:[\p{L}\p{N}%\p{Sc}]|[.,'\u2019/]\p{N})/u;
+/** Currency words after a figure: "2 francs", "2 rupees", "10,000,000 US dollars", "2 kr". */
+const CURRENCY_WORDS = "(?:u\\.?\\s?s\\.?\\s?)?dollars?|euros?|pounds?|francs?|rupees?|yen|yuan|renminbi|kr|kronor|kroner|krona|krone|won|pesos?|reais|real|rand|lira|bucks|(?:u\\.?\\s?s\\.?\\s?)?cents?";
 /**
- * After a space or a hyphen: a scale, a unit or a currency word ("2 million", "12-million-dollar",
- * "12.4 Mio.", "4 x", "2 percent", "10,000,000 US dollars"), a percent sign or a currency sign.
+ * After a space, a hyphen or a dash: a scale (the hold's own list, "2 Cr", "2 mil", "2 lacs", "2
+ * Mrd"), a currency word, a multiple or a percentage ("4 times", "2 x", "2 percent"), a percent sign
+ * or a currency sign. A Han scale ("2万") sits directly after, a letter.
  */
-const WORD_AFTER =
-  /^[\s\u00a0\u202f-]+(?:(?:k|thousand|mm|mn|mln|mio|millions?|m|bn|billions?|b|lakhs?|crores?|(?:u\.?\s?s\.?\s?)?cents?|(?:u\.?\s?s\.?\s?)?dollars?|euros?|pounds?|percent|per\s?cent|pc|x)(?!\p{L})|[%\p{Sc}])/iu;
+const WORD_AFTER = new RegExp(`^[\\s\\u00a0\\u202f\\u2013-]+(?:(?:${SCALE_WORDS}|${CURRENCY_WORDS}|L|percent|per\\s?cent|pct|pc|x|×|times|fold)(?![\\p{L}])|[%\\p{Sc}])`, "iu");
 /** Three letters on their own after a space: a currency code or not (codeBy). */
 const THREE_AFTER = /^[\s\u00a0\u202f]+(\p{L}{3})(?!\p{L})/u;
 /** A plain count the shared matcher reads, to ask it whether three letters by a number name a currency. */
 const PROBE: CapValue = { meaning: CAP_MEANINGS_MATCHED.find((m) => MEANINGS[m].unit !== "money")!, connector: "", connectionId: "", money: false, currency: null, value: 12 };
+/** Every ISO 4217 code this runtime knows. */
+const ISO_CODES: ReadonlySet<string> = new Set(typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("currency") : []);
 /**
- * Whether three letters by a figure are its currency code: any three capitals ("CHF", "ALL"), or a
- * code the shared matcher reads in lower case too ("chf", "usd", but not "all" or "top"), asked of
- * the matcher itself so the two never disagree.
+ * Whether three letters by a figure are its currency code: a code in capitals ("CHF", "ALL", never
+ * "NEW" or "CEO"), or one the shared matcher reads in lower case too ("chf", "usd", but not "all" or
+ * "top"), asked of the matcher itself so the two never disagree.
  */
-const codeBy = (word: string, side: "before" | "after") => /^\p{Lu}{3}$/u.test(word) || !capFiguresIn(side === "before" ? `${word} 12` : `12 ${word}`, [PROBE]).length;
+const codeBy = (word: string, side: "before" | "after") =>
+  /^\p{Lu}{3}$/u.test(word) ? ISO_CODES.has(word) : !capFiguresIn(side === "before" ? `${word} 12` : `12 ${word}`, [PROBE]).length;
 
 /**
  * Where some words hold a figure exactly as the application's list printed it ("CHF 1,500,000",
@@ -153,7 +177,7 @@ export function capShownSpansIn(words: string, shown: readonly string[]): Array<
       const after = text.slice(end);
       const codeBefore = before.match(THREE_BEFORE)?.[1];
       const codeAfter = after.match(THREE_AFTER)?.[1];
-      if (PART_BEFORE.test(before) || PART_AFTER.test(after) || WORD_AFTER.test(after)) continue;
+      if (PART_BEFORE.test(before) || MONEY_BEFORE.test(before) || PART_AFTER.test(after) || WORD_AFTER.test(after)) continue;
       if ((codeBefore && codeBy(codeBefore, "before")) || (codeAfter && codeBy(codeAfter, "after"))) continue;
       out.push({ at, end });
     }
@@ -169,22 +193,6 @@ const MIN_DIGITS = 2;
 /** The fewest significant digits a number with a decimal mark shows to hold by its leading digits, whatever follows it. */
 const LEADING_DIGITS = 3;
 
-/**
- * Scale words after a number, after a space, a hyphen or none: "12.4M", "12.4 million", "12.4 Mio.",
- * "12-million-euro", "₹1.24 Cr", "124 lacs", "$1.5 mil", "19,85 Millionen", "1,985万", "21 US cents".
- * The hold's own list, until the shared cap figure reader gives its own.
- */
-const SCALE: Record<string, number> = {
-  k: 1e3, thousand: 1e3, thousands: 1e3, tsd: 1e3,
-  m: 1e6, mm: 1e6, mn: 1e6, mln: 1e6, mio: 1e6, mil: 1e6, mill: 1e6, million: 1e6, millions: 1e6, millones: 1e6, millón: 1e6, millon: 1e6,
-  millionen: 1e6, milioni: 1e6, milione: 1e6, milhão: 1e6, milhões: 1e6, millió: 1e6, miljoen: 1e6, miljon: 1e6, miljoner: 1e6,
-  b: 1e9, bn: 1e9, bil: 1e9, bln: 1e9, billion: 1e9, billions: 1e9, mrd: 1e9, milliarde: 1e9, milliarden: 1e9,
-  lakh: 1e5, lakhs: 1e5, lac: 1e5, lacs: 1e5, cr: 1e7, crore: 1e7, crores: 1e7,
-  cent: 0.01, cents: 0.01, "¢": 0.01,
-};
-/** Scales written in Han characters, read with no space or word boundary: 1,985万, 1.5億, 1億2千万. */
-const HAN_SCALE: Record<string, number> = { 千万: 1e7, 万: 1e4, 億: 1e8, 亿: 1e8 };
-const SCALE_WORDS = Object.keys(SCALE).filter((w) => w !== "¢").sort((a, b) => b.length - a.length).join("|");
 const LATIN_SCALE = new RegExp(`^[\\s\\u2013-]?(?:u\\.?\\s?s\\.?\\s?(?=cents?))?(${SCALE_WORDS})\\.?(?![\\p{L}])|^\\s?(¢)`, "iu");
 /** "L" for lakh only as a capital ("₹124 L", "124L"): a small l is a litre. */
 const LAKH_L = /^\s?(L)(?![\p{L}])/u;

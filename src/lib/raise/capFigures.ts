@@ -835,6 +835,35 @@ function figureOf(fd: Found, preShared: boolean, postShared: boolean, given?: st
 /** What may sit between two parts of one number: spaces alone, or nothing after a Chinese, Japanese or Korean scale. */
 const JOIN = /^[ \t]{0,8}$/;
 
+/** Between the two bounds of a range: a dash, a tilde or a wave dash, or "to" in a brand language. */
+const RANGE_TO = /^[^\S\r\n]*(?:[-~\u2013\u2014\u301c]|to|bis|\u00e0|a|al|at\u00e9|tot|till|til|do)[^\S\r\n]*$/iu;
+/** Or "and", when "between" is right before the lower bound ("between 1.5 and 2 million", "zwischen 1,5 und 2 Millionen"). */
+const RANGE_AND = /^[^\S\r\n]+(?:and|und|et|y|e|en|och|og|ja|i)[^\S\r\n]+$/iu;
+const BETWEEN = /(?:between|zwischen|entre|tra|fra|tussen|mellan|mellem|mi\u0119dzy)[^\S\r\n]+$/iu;
+
+/**
+ * A range's lower bound with no scale, read with its upper bound's scale and currency too, as one
+ * more reading: "between 1.5 and 2 million", "1,5 bis 2 Millionen", "1.5\u301c2M" and "$1.2 to 1.4M"
+ * read 1.5 as 1,500,000 and $1.2 as $1,200,000 as well. Only a reading no bigger than the upper
+ * bound, so "2024-12M" reads nothing more.
+ */
+function rangeReadings(text: string, lower: Figure, lowerFd: Found, upper: Figure): Reading[] {
+  if (lowerFd.post || lower.readings.some((r) => r.scale || r.percent)) return [];
+  const between = text.slice(lower.end, upper.at);
+  if (!RANGE_TO.test(between) && !(RANGE_AND.test(between) && BETWEEN.test(text.slice(Math.max(0, lower.at - 16), lower.at)))) return [];
+  const out: Reading[] = [];
+  for (const up of upper.readings) {
+    if (!up.scale || up.percent) continue;
+    for (const lo of lower.readings) {
+      const value = lo.value * up.scale;
+      if (value > up.value) continue;
+      const weak = lo.currency ? lo.weak : up.weak;
+      out.push({ value, precision: lo.precision * up.scale, currency: lo.currency ?? up.currency, percent: false, perShare: lo.perShare || up.perShare, ...(weak ? { weak } : {}), scale: up.scale });
+    }
+  }
+  return out;
+}
+
 /** Every figure in some plain words, where it is: digits as read above, and numbers in words, a number in two parts as one. */
 function figuresInPlain(text: string, wide: (i: number) => boolean = () => false): Figure[] {
   const digits = digitsFound(text, wide);
@@ -855,11 +884,18 @@ function figuresInPlain(text: string, wide: (i: number) => boolean = () => false
   const out: Figure[] = [];
   // The last part, or the parts joined so far, and whether another part may join it.
   let last: { fig: Figure; open: boolean; joined: boolean } | null = null;
+  // The last part on its own, for a range.
+  let part: { fig: Figure; fd: Found } | null = null;
   for (const [i, fd] of found.entries()) {
     const fig = figureOf(fd, i > 0 && shared[i - 1]!, shared[i]!);
     if (!fig) continue;
     // Every part is a figure of its own, with its own span.
     out.push(fig);
+    if (part) {
+      const more = rangeReadings(text, part.fig, part.fd, fig);
+      if (more.length) part.fig.readings = unique([...part.fig.readings, ...more]);
+    }
+    part = { fig, fd };
     const joined: Figure | null = last && last.open && !fd.pre ? joinOf(text, last.fig, fd, fig, shared[i]!) : null;
     if (joined) {
       last = { fig: joined, open: !fd.post && !fd.share, joined: true };

@@ -102,7 +102,7 @@ const ROWS: Row[] = [
   ["SEED", "Team of 12, hiring 4 more", [], [], false],
   ["SEED", "Q3 2026: 410 new clinics", [], [], false],
   ["SEED", "Average contract value $12,000", [], [], true],
-  ["SEED", "We reach 10-12 million patients", ["capAuthorizedShares"], ["12 million"], true],
+  ["SEED", "We reach 10-12 million patients", ["capFullyDiluted", "capAuthorizedShares"], ["10", "12 million"], true],
   ["SEED", "Our market is a $12B opportunity", [], [], true],
   ["SEED", "Net revenue retention 120%", [], [], false],
   ["SEED", "1.5x year over year growth", [], [], false],
@@ -1081,10 +1081,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["CAP", "nineteen million, eight hundred and fifty thousand dollars"], // Known limit: a join across a comma.
   ["JPY:124000000", "\u4e00\u5104\u4e8c\u5343\u56db\u767e\u4e07\u5186"], // Known limit: numbers in kanji.
   ["CAP", "19 850\n000 USD"], // Known limit: a line break inside a figure.
-  ["SEED", "between 1.5 and 2 million options"],
-  ["SEED", "1,5 bis 2 Millionen Optionen"],
-  ["SEED", "1.5\u301c2M options"],
-  ["SEED", "$1.2 to 1.4M in SAFEs"],
 ];
 
 describe("the regression table: every input a reviewer has proved", () => {

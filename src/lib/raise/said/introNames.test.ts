@@ -521,3 +521,57 @@ describe("introducers and firms in lower case, intros that keep the draft's gree
     expect(performance.now() - started).toBeLessThan(3000);
   });
 });
+
+describe("lower case notes, how words in Route in, particles, names that are words in other languages, and names in scripts beside Han", () => {
+  // Made-up investors: Will Price, Grace Young, Dawn Page, Ruth Ames, Iris Lane (through Tom), Juan de
+  // la Cruz, Jan van de Ven, Clara García, Massimo Ferri, Anna Post, Sophie Petit, Kenji Watanabe and
+  // Søren Østergaard.
+  const people = [
+    { name: "Will Price", firm: "Brightway Fund", route: "" },
+    { name: "Grace Young", firm: "Long Hill Capital", route: "" },
+    { name: "Dawn Page", firm: "Kestrel Ventures", route: "LinkedIn message" },
+    { name: "Ruth Ames", firm: "", route: "Reached out on LinkedIn" },
+    { name: "Iris Lane", firm: "", route: "Tom introduced us over email last week" },
+    { name: "Juan de la Cruz", firm: "Meseta Capital", route: "" },
+    { name: "Jan van de Ven", firm: "Gracht Ventures", route: "" },
+    { name: "Clara García", firm: "", route: "" },
+    { name: "Massimo Ferri", firm: "", route: "" },
+    { name: "Anna Post", firm: "", route: "" },
+    { name: "Sophie Petit", firm: "", route: "" },
+    { name: "Kenji Watanabe", firm: "", route: "" },
+    { name: "Søren Østergaard", firm: "", route: "" },
+  ];
+  const names = introNamesFrom(people.map((p, i) => ({ id: `ct_${i}`, name: p.name, email: null, firm: p.firm, routeIn: p.route })));
+  const toSide = (body: string) => ({ channel: "linkedin" as const, subject: "", body, offered: { subject: "", body: "Hi there, we build clinic scheduling. Open to a call?" } });
+  const sent = ["Hi Will, Priya suggested I write to you. We help physio clinics fill empty slots. Worth a call next week?", "hey grace, priya said you'd like what we do, worth a chat?"];
+  const named = namedIn(names, sent.map(toSide));
+  const seen = (i: number, text: string) => scrubIntroText(text, names.people.get(`ct_${i}`)!, names, named, names.own.get(`ct_${i}`));
+
+  it("doesn't take a one sentence note in lower case as proof a name is a plain word", () => {
+    expect(seen(0, sent[0]!)).toBe("Hi [name], [name] suggested I write to you. We help physio clinics fill empty slots. Worth a call next week?");
+  });
+
+  it("keeps rules that share a how word or a channel with Route in, and still takes out the introducer", () => {
+    for (const rule of ["Keep the LinkedIn message under 300 characters.", "Keep it short on LinkedIn.", "Follow up after a week.", "Say what changed since last week.", "Mention what you shipped last week."])
+      expect(namesSomeone(rule, names, named), rule).toBe(false);
+    expect(seen(4, "Hi Iris, Tom said you'd like this. Worth a chat?")).toBe("Hi [name], [name] said you'd like this. Worth a chat?");
+    expect(namesSomeone("Thank Tom for the intro.", names, named)).toBe(true);
+  });
+
+  it("keeps rules with the small words of a surname, and refuses the name itself", () => {
+    for (const rule of ["Habla de la propuesta de valor en una frase.", "Gebruik de voornaam van de investeerder.", "Noem de naam van de klant niet."])
+      expect(namesSomeone(rule, names, named), rule).toBe(false);
+    for (const line of ["Thank Juan for the intro.", "Mention Van de Ven's fund."]) expect(namesSomeone(line, names, named), line).toBe(true);
+  });
+
+  it("keeps rules with a name that is a plain word in another language, and refuses it written as a name", () => {
+    for (const rule of ["Termina con una pregunta clara.", "Al massimo tre frasi.", "Mention their latest post.", "Faites un petit paragraphe par idée."])
+      expect(namesSomeone(rule, names, named), rule).toBe(false);
+    for (const line of ["Thank Clara for the intro.", "Mention Massimo first."]) expect(namesSomeone(line, names, named), line).toBe(true);
+    expect(seen(7, "Hi Clara, we fill empty slots for physios. Worth a chat?")).toBe("Hi [name], we fill empty slots for physios. Worth a chat?");
+  });
+
+  it("finds a name with accents in an intro that also holds Han", () => {
+    expect(seen(11, "Hi Kenji, 山田さん: sørenøstergaard backed it. Worth a call?")).not.toContain("sørenøstergaard");
+  });
+});

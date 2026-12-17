@@ -55,15 +55,16 @@ const UNMARKED: Record<string, string> = { ı: "i", ł: "l", ø: "o", đ: "d", �
  * A word as it is compared: no accents, no case. A word in a script without spaces keeps its marks
  * and is only composed (NFC), so Hangul, kana and Thai stay whole and can be found in the text.
  */
-export const foldWord = (word: string): string =>
-  UNSPACED.test(word)
-    ? word.normalize("NFC").toLowerCase()
-    : word
-        .normalize("NFKD")
-        .replace(/\p{M}/gu, "")
-        .replace(/’/g, "'")
-        .toLowerCase()
-        .replace(/[ıłøđðþæœß]/g, (c) => UNMARKED[c] ?? c);
+export const foldWord = (word: string): string => (UNSPACED.test(word) ? word.normalize("NFC").toLowerCase() : foldText(word));
+
+/** A text with no accents and no case, whatever script it holds ("Søren, 山田" gives "soren, 山田"). */
+export const foldText = (text: string): string =>
+  text
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .replace(/’/g, "'")
+    .toLowerCase()
+    .replace(/[ıłøđðþæœß]/g, (c) => UNMARKED[c] ?? c);
 
 /** Written with a capital and at least one small letter: "Tom", "LinkedIn", "McKay". Not "AI", not "I". */
 const capitalised = (word: string) => /^\p{Lu}/u.test(word) && /\p{Ll}/u.test(word);
@@ -103,6 +104,7 @@ const COMMON = new Set(
     "speak trust sharing circling book booking wishes slot back existing product products launch launched introduced lawyer accountant user users " +
     "client clients customer customers company startup community program programme accelerator incubator cohort batch alumni school university " +
     "college job worked boss manager social proof story index update updates fundraising " +
+    "reached messaged followed asked emailed connected pinged contacted wrote referred " +
     // The words a rule starts with.
     "open keep say mention lead end ask name use start close add cut avoid make give show put share offer sign refer link note state explain " +
     "tell include drop skip swap try aim focus frame highlight address reference personalise personalize stick limit match finish begin mirror " +
@@ -179,6 +181,17 @@ const SHORT_NAMES = new Map(
  */
 const NAME_WORDS = new Set(
   "per le la les lo el al del della delle dello di da do dos das du des de den der dem ten ter te van von vom zu ibn bin bint abu su ma mi tu man so to un una".split(" "),
+);
+
+/**
+ * First names and surnames that are plain words in the other languages rules are written in ("una
+ * pregunta clara", "al massimo", "their latest post"): read like English everyday names, so a rule in
+ * lower case keeps them. The person's own scrubber still takes them out of what the model sees.
+ */
+const OTHER_EVERYDAY = new Set(
+  "clara claro claire chiara massimo franco franca wil post petit leal blanco blanca bianco bianca rosa rosso rossi santos cruz paz luz sol mar flor leon prado campos vega rio monte amor pilar esperanza gloria felix blanc roux grand fort marchand bakker visser klein groot jong boer koning costa rocha lima pinto branco flores fiore sereno felice giusto".split(
+    " ",
+  ),
 );
 
 /** Titles: the word after one is a name ("Frau Müller", "Dr. Patel"), even where a capital tells nothing. */
@@ -298,8 +311,9 @@ export function joinNameSets(...sets: NameSet[]): NameSet {
  */
 export function fieldNames(
   person: { name: string; firm: string; introducer: string },
-  isEveryday: (f: string) => boolean,
-): { names: NameSet; takeOut: Set<string>; takeOutCap: Set<string>; own: Set<string> } {
+  isEnglishEveryday: (f: string) => boolean,
+): { names: NameSet; takeOut: Set<string>; takeOutCap: Set<string>; own: Set<string>; introducer: string; checkName: string } {
+  const isEveryday = (f: string) => isEnglishEveryday(f) || OTHER_EVERYDAY.has(f);
   const names = emptyNameSet();
   const takeOut = new Set<string>();
   const takeOutCap = new Set<string>();
@@ -370,7 +384,15 @@ export function fieldNames(
     const initials = ws.map((l) => l[0]).join("");
     if (ws.length >= 2 && !ACRONYMS.has(initials) && !COMMON.has(initials)) names.upper.add(initials);
   }
-  return { names, takeOut, takeOutCap, own };
+  // The introducer as a person: Route in's words written as a name that aren't how-words or channels
+  // ("Tom" from "Tom introduced us over email last week", nothing from "LinkedIn message").
+  const asPerson = introducer.filter((w) => (capitalised(w.base) || caseless(w.base)) && !COMMON.has(w.f));
+  // Their name for the check on what the model writes, without particles, so "de la" alone names nobody.
+  const checkName = wordsOf(person.name)
+    .filter((w) => !lowerCase(w.base) && !NAME_WORDS.has(w.f))
+    .map((w) => w.base)
+    .join(" ");
+  return { names, takeOut, takeOutCap, own, introducer: asPerson.map((w) => w.base).join(" "), checkName };
 }
 
 /** Links, addresses and handles, taken out before words are read: a link's lower case "acme" says nothing about "Acme". */
@@ -440,7 +462,8 @@ function writesCapitals(text: string): boolean {
       else upper += 1;
     }
   }
-  return upper >= lowerStarts;
+  // A tie, or no sentence to go by, reads as lower case: the careful side.
+  return upper > lowerStarts;
 }
 
 /** The most words a phrase that names a firm holds ("Kleiner Perkins Caufield Byers"): longer runs are checked only this far. */

@@ -6,7 +6,7 @@ import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { PersonMessage } from "@/lib/types/personMessage";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
-import { emptyNameSet, fieldNames, foldWord, holdsNamed, holdsNameRun, isPlainWord, joinNameSets, markNamed, namedWords, type IntroSide, type NameSet } from "./introNames";
+import { emptyNameSet, fieldNames, foldText, foldWord, holdsNamed, holdsNameRun, isPlainWord, joinNameSets, markNamed, namedWords, type IntroSide, type NameSet } from "./introNames";
 
 /**
  * The pairs intro learning learns from (Work task 32, piece 2): each intro Vizzy drafted that the
@@ -61,8 +61,11 @@ export interface IntroNames {
   takeOutCap: Set<string>;
   /** Each person's own name parts (by id), folded: taken out of their own intros in any case ("thanks again max!"). */
   own: Map<string, Set<string>>;
-  /** Every person's and introducer's scrubber, with the folded words it looks for: run over every intro and checked in every rule. */
-  scrubbers: Array<{ scrub: IdentityScrubber; parts: string[] }>;
+  /**
+   * Every person's and introducer's scrubber, with the folded words it looks for: `scrub` runs over
+   * every intro; `check`, the same person without their name's particles, is asked about every rule.
+   */
+  scrubbers: Array<{ scrub: IdentityScrubber; check: IdentityScrubber; parts: string[] }>;
 }
 
 /** One person's record as intro learning reads it: their name and address, their Firm, and their Route in as written. */
@@ -97,11 +100,15 @@ export function introNamesFrom(records: readonly IntroRecord[]): IntroNames {
   for (const r of records) {
     const scrub = identityScrubber({ name: r.name, email: r.email });
     people.set(r.id, scrub);
-    scrubbers.push({ scrub, parts: partsOf(r.name, r.email) });
     // Links and addresses in Route in are taken out of the pairs as links; their parts ("https", "com") are nobody's name.
     const introducer = introducerName(r.routeIn.replace(LINK, " ").replace(/\S+@\S+/g, " "), r.firm);
-    if (introducer) scrubbers.push({ scrub: identityScrubber({ name: introducer }), parts: partsOf(introducer, null) });
     const theirs = fieldNames({ name: r.name, firm: r.firm, introducer }, isEverydayName);
+    scrubbers.push({ scrub, check: identityScrubber({ name: theirs.checkName, email: r.email }), parts: partsOf(r.name, r.email) });
+    // The introducer as a person, from the words Route in writes as a name.
+    if (theirs.introducer) {
+      const theirScrub = identityScrubber({ name: theirs.introducer });
+      scrubbers.push({ scrub: theirScrub, check: theirScrub, parts: partsOf(theirs.introducer, null) });
+    }
     sets.push(theirs.names);
     own.set(r.id, theirs.own);
     for (const f of theirs.takeOut) takeOut.add(f);
@@ -169,7 +176,7 @@ export function namedIn(names: IntroNames, pairs: ReadonlyArray<Pick<IntroPair, 
 export function namesSomeone(text: string, names: IntroNames, named: NameSet, opts: { example?: boolean } = {}): boolean {
   const checked = opts.example ? joinNameSets(named, { ...emptyNameSet(), cap: names.takeOutCap, any: new Set(writtenNames(named)) }) : named;
   if (holdsNameRun(text, { subject: opts.example }) || holdsNamed(text, checked)) return true;
-  for (const { scrub } of names.scrubbers) if (scrub.names(text)) return true;
+  for (const { check } of names.scrubbers) if (check.names(text)) return true;
   return false;
 }
 
@@ -206,7 +213,7 @@ export function scrubIntroText(
   // The pair's own person first, then everyone else in the pairs and their introducers ("mark hill
   // at [name] is leading"), each only where the text holds one of their words or an address.
   let scrubbed = scrub(text);
-  const hay = `${foldWord(text)}\n${text.normalize("NFC").toLowerCase()}`;
+  const hay = `${foldText(text)}\n${text.normalize("NFC").toLowerCase()}`;
   for (const other of names.scrubbers ?? []) {
     if (other.scrub === scrub) continue;
     if (text.includes("@") || other.parts.some((part) => hay.includes(part))) scrubbed = other.scrub(scrubbed);

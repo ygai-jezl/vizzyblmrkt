@@ -4,7 +4,7 @@ import type { RateLimitConfig } from "@/lib/tenant/rateLimit";
 import { canUseRaiseKit, overLimit } from "@/lib/raise/docs/adminApi";
 import { UPDATE_DRAFT_LIMIT, UPDATE_SAVE_LIMIT } from "@/lib/raise/updates/adminApi";
 import { figuresIn, termsIn, updateChecks } from "@/lib/raise/updates/checks";
-import { draftUpdate, updatePlaces, type UpdateDraftDeps } from "@/lib/raise/updates/draft";
+import { draftUpdate, updatePlaces, type DraftLeftOut, type UpdateDraftDeps } from "@/lib/raise/updates/draft";
 import { capTableIssueLines, capTableIssues, type CapMatchDeps } from "@/lib/raise/capTableMatch";
 import { isVizzyRaiseUpdatesEnabled } from "@/lib/raise/updates/flags";
 import { updateHref } from "@/lib/raise/updates/paths";
@@ -67,6 +67,16 @@ function saved(u: RaiseUpdate, summary: string, what: CanvasSaved): CanvasAuthor
   return { ok: true, id: u.id, status: u.status, url: updateHref(u.id), summary, warnings: [], card: updateCard(u), saved: what };
 }
 
+const linesLeft = (n: number): string => (n === 1 ? "One line was left out." : `${n} lines were left out.`);
+
+/** What a draft left out and why, for Vizzy's reply: counts and reasons, never a figure. */
+export function leftOutWords(l: DraftLeftOut): string[] {
+  return [
+    ...(l.figures ? [`${linesLeft(l.figures)} ${l.figures === 1 ? "It" : "Each"} wrote a figure of its own or offered terms: numbers go in the update's number blocks.`] : []),
+    ...(l.cap ? [`${linesLeft(l.cap)} ${l.capWhy ?? `${l.cap === 1 ? "It" : "Each"} had a number that matches a figure in your cap table, and cap table figures stay out of updates.`}`] : []),
+  ];
+}
+
 export async function authorRaiseUpdate({ ctx, input, brief }: CanvasAuthorArgs, deps: RaiseUpdateDeps = {}): Promise<CanvasAuthorOutcome> {
   if (!isVizzyRaiseUpdatesEnabled()) return refused(503, "unavailable");
   // Any member drafts and edits updates, as on the page; a token without a role fails closed.
@@ -81,9 +91,14 @@ export async function authorRaiseUpdate({ ctx, input, brief }: CanvasAuthorArgs,
     const r = await draftUpdate(ctx, { brief: brief.slice(0, L.brief), ai: true, by: "vizzy" }, { db: deps.db, now: deps.now, ...deps.draft });
     if (!r.ok) return refused(r.status, r.error);
     const u = r.value.update;
-    const words = r.value.drafted ? `Drafted the ${longMonth(u.month)} update with ${u.numbers.length} numbers YouGrow filled.` : `Started the ${longMonth(u.month)} update with ${u.numbers.length} numbers; add the words on its page.`;
+    const l = r.value.leftOut;
+    const words = r.value.drafted
+      ? `Drafted the ${longMonth(u.month)} update with ${u.numbers.length} numbers YouGrow filled.`
+      : l.all
+        ? `Started the ${longMonth(u.month)} update with ${u.numbers.length} numbers. Every line Vizzy wrote was left out, so add the words on its page.`
+        : `Started the ${longMonth(u.month)} update with ${u.numbers.length} numbers; add the words on its page.`;
     // The words count under raise_write where draftUpdate saves them, so the canvas counts none of its own.
-    return saved(u, `${words} It's a draft: an admin checks it and sends it from its page.`, "none");
+    return saved(u, [words, ...leftOutWords(l), "It's a draft: an admin checks it and sends it from its page."].join(" "), "none");
   }
 
   if (req.baseVersion === undefined) return refused(400, "invalid_input", ["baseVersion: read the update first"]);

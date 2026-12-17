@@ -5,6 +5,7 @@ import { agentRaiseUpdates } from "@/lib/raise/updates/agentApi";
 import { createUpdate, markSent, readUpdate, saveUpdate } from "@/lib/raise/updates/store";
 import type { Tenant } from "@/lib/types/tenant";
 import { authorRaiseUpdate, type RaiseUpdateDeps } from "./raiseUpdate";
+import { capTableHiddenWords } from "@/lib/raise/capTableMatch";
 import { CAP_MATCH_WORDS, capTable } from "@/lib/raise/testing/capTable";
 
 // Vizzy and investor updates (VIZZY_RAISE_ENABLED with RAISE_UPDATES_ENABLED): drafts and word
@@ -79,16 +80,41 @@ describe("the raise_update canvas", () => {
 
   it("refuses one of the brand's own cap table figures, even in words, unless it was there before", async () => {
     const u = await draft();
-    const capped = await authorRaiseUpdate(args({ mode: "revise", baseVersion: 1, scope: { updateId: u.id }, wins: ["Revenue passed twenty million."] }), deps({ capTable: capTable() }));
+    const capped = await authorRaiseUpdate(args({ mode: "revise", baseVersion: 1, scope: { updateId: u.id }, wins: ["Revenue passed twenty million dollars."] }), deps({ capTable: capTable() }));
     expect(capped).toMatchObject({ status: 422, error: "figures", issues: [`wins.1: ${CAP_MATCH_WORDS}`] });
-    await saveUpdate(ACME, u.id, { baseVersion: 1, text: { title: u.title, intro: "Hi.", wins: ["Revenue passed twenty million."], hard: [], help: [] }, by: "usr_admin" }, { db });
+    await saveUpdate(ACME, u.id, { baseVersion: 1, text: { title: u.title, intro: "Hi.", wins: ["Revenue passed twenty million dollars."], hard: [], help: [] }, by: "usr_admin" }, { db });
     expect(await authorRaiseUpdate(args({ mode: "revise", baseVersion: 2, scope: { updateId: u.id }, intro: "A shorter opening." }), deps({ capTable: capTable() }))).toMatchObject({ ok: true, saved: "rewritten" });
     // A draft the chat asks for leaves the line out, as it leaves out a line with a figure of its own.
-    generate.mockResolvedValueOnce(JSON.stringify({ title: "Acme, November 2026", intro: "Sharing shipped.", wins: ["Shipped sharing.", "Revenue passed twenty million."], hard: [], help: [] }));
+    generate.mockResolvedValueOnce(JSON.stringify({ title: "Acme, November 2026", intro: "Sharing shipped.", wins: ["Shipped sharing.", "Revenue passed twenty million dollars."], hard: [], help: [] }));
     const drafted = await authorRaiseUpdate(args({ mode: "draft" }, ACME, "notes"), deps({ draft: { ...deps().draft, capTable: capTable() } }));
     expect(drafted.ok).toBe(true);
     if (!drafted.ok) return;
     expect((await readUpdate(ACME, drafted.id, { db }))!.wins).toEqual(["Shipped sharing."]);
+    // And Vizzy's reply says how many lines went and why, never the figure.
+    expect(drafted.summary).toContain("One line was left out. It had a number that matches a figure in your cap table");
+    expect(drafted.summary).not.toMatch(/twenty|19|85/);
+  });
+
+  it("says so when every line the model wrote was left out, rather than reading as a failure", async () => {
+    generate.mockResolvedValueOnce(JSON.stringify({ title: "Acme in November", intro: "Revenue passed twenty million dollars.", wins: ["Signed 3 agencies.", "Revenue is nineteen point nine million dollars."], hard: [], help: [] }));
+    const drafted = await authorRaiseUpdate(args({ mode: "draft" }, ACME, "notes"), deps({ draft: { ...deps().draft, capTable: capTable() } }));
+    expect(drafted.ok).toBe(true);
+    if (!drafted.ok) return;
+    expect(drafted.summary).toContain("Every line Vizzy wrote was left out, so add the words on its page.");
+    expect(drafted.summary).toContain("One line was left out. It wrote a figure of its own or offered terms");
+    expect(drafted.summary).toContain("2 lines were left out. Each had a number that matches a figure in your cap table");
+  });
+
+  it("names no line to a member who can't read the cap table: every line with a number that could match goes, and the revise refusal is one line", async () => {
+    const hidden = capTable({ canRead: async () => false });
+    generate.mockResolvedValueOnce(JSON.stringify({ title: "Acme, November 2026", intro: "Sharing shipped.", wins: ["Shipped sharing.", "Revenue is nineteen point nine million dollars.", "We have twelve thousand five hundred users."], hard: [], help: [] }));
+    const drafted = await authorRaiseUpdate(args({ mode: "draft" }, ACME_MEMBER, "notes"), deps({ draft: { ...deps().draft, capTable: hidden } }));
+    expect(drafted.ok).toBe(true);
+    if (!drafted.ok) return;
+    expect((await readUpdate(ACME, drafted.id, { db }))!.wins).toEqual(["Shipped sharing."]);
+    expect(drafted.summary).toContain(`2 lines were left out. ${capTableHiddenWords("Carta")}`);
+    const revised = await authorRaiseUpdate(args({ mode: "revise", baseVersion: 1, scope: { updateId: drafted.id }, hard: ["Revenue is twenty million dollars."] }, ACME_MEMBER), deps({ capTable: hidden }));
+    expect(revised).toMatchObject({ status: 422, error: "figures", issues: [capTableHiddenWords("Carta")] });
   });
 
   it("never finds another brand's update", async () => {

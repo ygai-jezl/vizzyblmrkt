@@ -347,9 +347,10 @@ export default function RaiseKitHelp({
             </li>
             <li>
               With a cap table tool connected, such as Carta, YouGrow compares the figures in each change Vizzy makes with your cap
-              table and refuses one that matches, such as your post money valuation or fully diluted shares, even one you say in the
-              chat. Money raised is fine. If the tool can&apos;t be read at that moment, the change goes through unchecked. Type those
-              figures on the slide yourself.
+              table and refuses one that matches, such as your post money valuation, money in SAFEs and notes, or fully diluted
+              shares, even one you say in the chat. Money raised is fine. It checks whether or not members and Vizzy may read the
+              tool, and its message says only that a number matches your cap table, never which figure. If the tool can&apos;t be
+              read at that moment, the change goes through unchecked. Type those figures on the slide yourself.
             </li>
           </UL>
           <P>{NUMBER_DIALOG.typedLine}</P>

@@ -12,7 +12,7 @@ const { createRaiseDoc, readRaiseDoc } = await import("./store");
 const { renderText } = await import("./text");
 const { OP_ISSUES } = await import("./words");
 const { ACME, NOW, block, preSeedSlides, weeksOf } = await import("./testing/fixtures");
-const { POST_MONEY_WORDS, capTable } = await import("@/lib/raise/testing/capTable");
+const { CAP_MATCH_WORDS, capTable } = await import("@/lib/raise/testing/capTable");
 const { typedBlock } = await import("./metrics");
 const { createDataConnection } = await import("@/lib/tenant");
 const { healthyAt } = await import("@/lib/connectors/health");
@@ -240,9 +240,9 @@ describe("changes the model writes", () => {
     });
     const d = deps({ capTable: capTable() });
     generate.mockResolvedValueOnce(JSON.stringify({ slides: [{ task: "T1", headline: "Valued at $19.9M after the round", notes: "Shops keep joining." }] }));
-    expect(await revise(doc, [{ change: "rewrite", slide: 4, ask: "Lead with the weekly growth" }], {}, d)).toMatchObject({ ok: false, error: "invalid_ops", issues: [`slides.4.headline: ${POST_MONEY_WORDS}`] });
+    expect(await revise(doc, [{ change: "rewrite", slide: 4, ask: "Lead with the weekly growth" }], {}, d)).toMatchObject({ ok: false, error: "invalid_ops", issues: [`slides.4.headline: ${CAP_MATCH_WORDS}`] });
     const typed = await revise(doc, [{ change: "typed_number", slide: 2, name: "Shares", value: 10000000, unit: "count", quote: "we have 10,000,000 shares" }], {}, d);
-    expect(typed).toMatchObject({ ok: false, error: "invalid_ops", issues: [expect.stringMatching(/^slides\.2\.blocks\.1: That's your fully diluted shares from Carta\./)] });
+    expect(typed).toMatchObject({ ok: false, error: "invalid_ops", issues: [expect.stringMatching(/^slides\.2\.blocks\.1: That number matches a figure in your cap table from Carta\./)] });
     expect((await readRaiseDoc(ACME, doc.id, { db }))!.version).toBe(doc.version);
     // The founder's own figure on slide 5 never stops a change that keeps it.
     generate.mockResolvedValueOnce(JSON.stringify({ slides: [{ task: "T1", notes: "Say why owners care now, then pause." }] }));

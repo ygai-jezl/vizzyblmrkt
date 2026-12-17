@@ -920,11 +920,13 @@ async function shareToken(conn: DataConnection, manifest: ConnectorManifest, dep
  */
 async function usable(ctx: TenantContext, actor: ConnectorActor, id: string, action: "check" | "read_live", deps: ServiceDeps): Promise<Usable> {
   const conn = await load(ctx, id, deps);
-  if (!conn || !can(actor, "see", conn.grants)) return { ok: false, result: refuse(404, "not_found") };
-  if (!can(actor, action, conn.grants)) return { ok: false, result: refuse(403, action === "read_live" ? "no_read_grant" : "forbidden") };
+  const manifest = conn ? getConnector(conn.connectorId) : null;
+  // A job's read looks at what the tool gives too: the cap table check reads only a cap table.
+  const uses = manifest?.uses ?? [];
+  if (!conn || !can(actor, "see", conn.grants, uses)) return { ok: false, result: refuse(404, "not_found") };
+  if (!can(actor, action, conn.grants, uses)) return { ok: false, result: refuse(403, action === "read_live" ? "no_read_grant" : "forbidden") };
   // A files connection says so in its own words: it has files to pick, not numbers to read.
   if (conn.status !== "connected") return { ok: false, result: providerRefusal("disconnected", aboutOf(conn.connectorId)) };
-  const manifest = getConnector(conn.connectorId);
   if (!manifest) return { ok: false, result: refuse(404, "connector_off") };
   // A files connection has no stream to read live: refused before its token is opened.
   if (action === "read_live" && givesFiles(manifest)) return { ok: false, result: refuse(400, "unknown_stream") };

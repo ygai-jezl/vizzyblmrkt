@@ -53,6 +53,18 @@ describe("the grants table", () => {
     }
   }
 
+  it("lets the cap table check see and read a cap table connection whatever its grants, and nothing else", () => {
+    const capCheck: ConnectorActor = { kind: "job", job: "cap_table_check" };
+    const cap = ["vizzy.read", "equity.cap_table"];
+    for (const grants of [NONE, MEMBERS, VIZZY, BOTH]) {
+      for (const action of CONNECTOR_ACTIONS) expect(can(capCheck, action, grants, cap), action).toBe(action === "see" || action === "read_live");
+      expect(can(capCheck, "read_live", grants, ["vizzy.read", "signals.search"])).toBe(false);
+      expect(can(capCheck, "read_live", grants)).toBe(false);
+      // Every other job still needs a connection that feeds planning, whatever its tool gives.
+      expect(can(reviewJob, "read_live", grants, cap)).toBe(grants === BOTH);
+    }
+  });
+
   it("never lets an agent manage, whatever the grants say", () => {
     for (const action of ["connect", "check", "pause", "resume", "change_grants", "disconnect", "see_details"] as const) {
       expect(can(vizzyForAdmin, action, BOTH)).toBe(false);

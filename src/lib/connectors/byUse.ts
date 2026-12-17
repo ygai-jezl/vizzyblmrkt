@@ -3,7 +3,7 @@ import { meaningsOf, type Meaning, type MeaningKey } from "@/lib/metrics/meaning
 import type { DataConnection } from "@/lib/types/dataConnection";
 import type { RolledSpan } from "@/lib/types/metricSnapshot";
 import { isConnectorsCollectEnabled } from "./flags";
-import { feedsPlanning, type ConnectorJob } from "./grants";
+import { feedsPlanning, jobReads, type ConnectorJob } from "./grants";
 import { rolledId } from "./keys";
 import type { LiveAnswer } from "./live";
 import { COLLECT_BY, LIVE_BY_JOINS, LIVE_LIMITS, rowsCapOf, type ConnectorManifest, type ConnectorUse, type LiveBy, type ProducedStream } from "./manifest";
@@ -27,7 +27,9 @@ import { readableOnly } from "./sources";
  *   (partLive, through readableOnly).
  * - Collected numbers are read where the stream keeps them for the period (the rolled 28 and 90
  *   day docs, while CONNECTORS_COLLECT_ENABLED is on); everything else is read live, as one of the
- *   brand's scheduled jobs, which may read only a connection that feeds planning.
+ *   brand's scheduled jobs, which may read only a connection that feeds planning. The cap table
+ *   check (job cap_table_check) is the one exception: it reads every connection that gives the
+ *   cap table, as it gives back no figure (grants.ts jobReads).
  * - Connections are read at once, in parallel. A read that fails leaves that connection out, with
  *   its code, and never stops the others.
  * - A feature that has already chosen its connection (coverage picks one a kind) names it in
@@ -125,9 +127,15 @@ export interface UseDeps extends ServiceDeps {
 /** The most connections a brand's read looks at. */
 const MAX_CONNECTIONS = 50;
 
-/** Whether a connected connection gives this use: it has an account, feeds planning and its tool's manifest declares the use. Pure. */
-export function givesUse(c: Pick<DataConnection, "account" | "grants" | "connectorId">, use: ConnectorUse, manifestOf: (connectorId: string) => ConnectorManifest | null = getConnector): boolean {
-  return Boolean(c.account) && feedsPlanning(c.grants) && (manifestOf(c.connectorId)?.uses ?? []).includes(use);
+/**
+ * Whether a connected connection gives this use: it has an account, its tool's manifest declares
+ * the use, and it feeds planning, or, for the cap table check reading the cap table, whatever its
+ * grants (grants.ts jobReads). Pure.
+ */
+export function givesUse(c: Pick<DataConnection, "account" | "grants" | "connectorId">, use: ConnectorUse, manifestOf: (connectorId: string) => ConnectorManifest | null = getConnector, job?: ConnectorJob): boolean {
+  const uses = manifestOf(c.connectorId)?.uses ?? [];
+  if (!c.account || !uses.includes(use)) return false;
+  return job === "cap_table_check" ? use === "equity.cap_table" && jobReads(job, c.grants, uses) : feedsPlanning(c.grants);
 }
 
 /**
@@ -216,7 +224,7 @@ export async function readByUse(ctx: TenantContext, use: ConnectorUse, ask: UseA
   const manifestOf = deps.manifestOf ?? getConnector;
   const all = await forTenant(ctx, deps.db).dataConnections.find({ where: [["status", "==", "connected"]], limit: MAX_CONNECTIONS });
   const only = ask.connectionIds ? new Set(ask.connectionIds) : null;
-  const declared = all.filter((c) => (!only || only.has(c.id)) && givesUse(c, use, manifestOf));
+  const declared = all.filter((c) => (!only || only.has(c.id)) && givesUse(c, use, manifestOf, deps.job));
   const conns = await readableOnly(ctx, declared, deps);
   const live = deps.live ?? readLiveFor;
   const liveMany = deps.liveMany ?? readLiveManyFor;

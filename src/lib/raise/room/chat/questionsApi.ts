@@ -353,7 +353,7 @@ export async function roomQuestionsAgentChange(ctx: TenantContext, raw: unknown,
   const problem = await answerProblemFrom(ctx, body.data.answer, faqAnswers, { db: deps.db });
   if (problem) return { status: 400, body: { error: problem } };
   // Nor one of the brand's own cap table figures, unless the investor's question or the draft before had it (capTableMatch.ts).
-  const cap = await capTableIssues(ctx, { places: [{ where: "answer", text: body.data.answer }], before: [{ where: "question", text: row.question }, { where: "draft", text: row.draft?.text ?? "" }] }, { db: deps.db, job: "raise_room", ...deps.capTable });
+  const cap = await capTableIssues(ctx, { places: [{ where: "answer", text: body.data.answer }], before: [{ where: "question", text: row.question }, { where: "draft", text: row.draft?.text ?? "" }] }, { db: deps.db, ...deps.capTable });
   if (cap.length) return { status: 400, body: { error: "figures", issues: capTableIssueLines(cap) } };
   const r = await draftRoomAnswer(ctx, row.id, body.data.answer, { db: deps.db, ...(deps.now ? { now: deps.now } : {}), made: deps.made ?? null });
   if (!r.ok) return refused(r.error);

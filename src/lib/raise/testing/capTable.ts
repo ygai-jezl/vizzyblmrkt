@@ -13,4 +13,5 @@ export const CAP_READ: UseResult = {
 /** The match's deps for a test, reading CAP_READ: a new read each call, so no test shares another's. */
 export const capTable = (): CapMatchDeps => ({ read: async () => CAP_READ });
 
-export const POST_MONEY_WORDS = "That's your post money valuation from Carta. Cap table figures stay out of decks, updates, FAQ answers and room answers.";
+/** The words for any matched figure: the same whichever it is, so nothing read is given away. */
+export const CAP_MATCH_WORDS = "That number matches a figure in your cap table from Carta. Cap table figures stay out of decks, updates, FAQ answers and room answers.";

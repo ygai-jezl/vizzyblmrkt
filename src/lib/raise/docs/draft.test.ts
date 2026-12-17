@@ -16,7 +16,7 @@ const { seedStripe, stripeCatalog, stripeLive } = await import("@/lib/connectors
 const { outlineFor } = await import("./outlines");
 const { raiseContext } = await import("./pack");
 const { listRaiseDocs, readRaiseDoc } = await import("./store");
-const { POST_MONEY_WORDS, capTable } = await import("@/lib/raise/testing/capTable");
+const { CAP_MATCH_WORDS, capTable } = await import("@/lib/raise/testing/capTable");
 const { renderText } = await import("./text");
 const { ACME, FERNHILL, NOW, weeksOf } = await import("./testing/fixtures");
 type DeckSlide = import("./types").Slide;
@@ -91,7 +91,7 @@ describe("drafting a deck", () => {
   it("refuses a draft for Vizzy that holds one of the brand's own cap table figures, and leaves the page's draft to the person", async () => {
     generate.mockImplementation(async () => JSON.stringify(answer({ 9: { points: ["Raising at a $20M post money valuation"] } })));
     const r = await draftDeck(ACME, { audience: "investor", by: "vizzy" }, deps({ capTable: capTable() }));
-    expect(r).toMatchObject({ ok: false, status: 422, error: "invalid_input", issues: [`slides.10.points.1: ${POST_MONEY_WORDS}`] });
+    expect(r).toMatchObject({ ok: false, status: 422, error: "invalid_input", issues: [`slides.10.points.1: ${CAP_MATCH_WORDS}`] });
     expect(await listRaiseDocs(ACME, { db })).toEqual([]);
     expect((await draftDeck(ACME, { audience: "investor", by: "usr_admin" }, deps({ capTable: capTable() }))).ok).toBe(true);
   });

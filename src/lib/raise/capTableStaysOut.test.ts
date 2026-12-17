@@ -91,6 +91,8 @@ const NAMES_ALLOWED: Record<string, string> = {
   "src/lib/ontology/registry.ts": "lists Carta's measures among every connector's",
   // The one raise reader of a cap table: the use it reads and the figures it matches.
   "src/lib/raise/capTableMatch.ts": "reads the cap table to match, and gives back no figure",
+  // The pure matching it uses: which cap meanings are matched, given figures a caller read. No reader.
+  "src/lib/raise/capFigures.ts": "names the cap meanings it matches, and reads nothing",
 };
 
 function sourcesUnder(path: string): string[] {
@@ -223,8 +225,11 @@ describe("a cap table's figures stay out of decks, investor updates and Ask the 
       failed: [],
     });
     const issues = await match.capTableIssues({ tenantId: "ten_cap", region: "us", role: "admin", userId: "usr_cap" } as Parameters<typeof match.capTableIssues>[0], { places: [{ where: "answer", text: "Valued at $19.85M" }] }, { read });
-    expect(issues.map((i) => Object.keys(i).sort())).toEqual([["meaning", "where", "words"]]);
-    expect(JSON.stringify(issues)).not.toMatch(/19|85/);
+    // Only the place and the same words whichever figure matched: not the figure, nor which one it was.
+    expect(issues.map((i) => Object.keys(i).sort())).toEqual([["where", "words"]]);
+    expect(JSON.stringify(issues)).not.toMatch(/19|85|post money|capPostMoney/i);
+    // The pure matching it uses imports no reader.
+    expect(closureOf(["src/lib/raise/capFigures.ts"], readRepo).reads).toEqual({});
     // And every file that reaches a cap table reader is the match itself.
     const { reads } = closureOf(PATHS.flatMap(sourcesUnder), readRepo);
     const capReaders = Object.keys(reads).filter((f) => readRepo(f)!.includes(CAP_USE) || readRepo(f)!.includes("CAP_TABLE_USE"));

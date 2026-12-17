@@ -885,6 +885,22 @@ describe("the whole cap table in one read", () => {
     expect((await load(A, ID)).health).toMatchObject({ state: "ok", failures: 0 });
   });
 
+  it("is read by the cap table check whatever members and Vizzy may read, and by no other job without both", async () => {
+    const s = named();
+    await connected(s);
+    for (const grants of [[], [{ to: "members", can: "read" }], [{ to: "agent:vizzy", can: "read" }]] as const) {
+      expect(await setGrants(A, adminA, ID, { grants: [...grants] }, deps(s))).toMatchObject({ ok: true });
+      expect(await readByUse(A, "equity.cap_table", ask, { ...deps(s), job: "raise_deck" })).toEqual({ reads: [], failed: [] });
+      const checked = await readByUse(A, "equity.cap_table", ask, { ...deps(s), job: "cap_table_check" });
+      expect(checked.failed).toEqual([]);
+      expect(checked.reads.map((x) => x.stream)).toEqual(["cap_totals", "share_classes", "option_pool", "valuations", "rounds", "round_values", "convertibles"]);
+      // Only the cap table: another use reads nothing for the check.
+      expect(await readByUse(A, "vizzy.read", { measures: ["capFullyDiluted"], by: "day", period: "last_7_days" }, { ...deps(s), job: "cap_table_check" })).toEqual({ reads: [], failed: [] });
+    }
+    // The service's own rule agrees: the check reads this cap table connection live, grants or not.
+    expect(await readLiveFor(A, { kind: "job", job: "cap_table_check" }, ID, { stream: "cap_totals", by: "day", period: "last_7_days" }, deps(s))).toMatchObject({ ok: true });
+  });
+
   it("gives each stream its own answer: one the login can't see fails alone, and the rest are read in the same session", async () => {
     const s = named({ cap_table__list__equity_plans: () => cartaError("role_required") });
     await given(s);

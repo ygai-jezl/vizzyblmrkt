@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HELP_BODIES } from "@/components/help/bodies";
-import { POST_MONEY_WORDS, capTable } from "@/lib/raise/testing/capTable";
+import { CAP_MATCH_WORDS, capTable } from "@/lib/raise/testing/capTable";
 import { exportWholePerson } from "@/lib/audience/personExport";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { docToMarkdown } from "@/lib/developers/markdown";
@@ -496,7 +496,7 @@ describe("Vizzy", () => {
     const draft = (text: string) => roomQuestionsAgentChange(ACME, { op: "draft", id: q1.id, answer: text }, deps());
     expect(await draft("Yes, 500 clinics pay.")).toEqual({ status: 400, body: { error: "figures" } });
     // One of the brand's own cap table figures, even in words, never goes in a draft.
-    expect(await roomQuestionsAgentChange(ACME, { op: "draft", id: q1.id, answer: "We were valued at twenty million." }, deps({ capTable: capTable() }))).toEqual({ status: 400, body: { error: "figures", issues: [`answer: ${POST_MONEY_WORDS}`] } });
+    expect(await roomQuestionsAgentChange(ACME, { op: "draft", id: q1.id, answer: "We were valued at twenty million." }, deps({ capTable: capTable() }))).toEqual({ status: 400, body: { error: "figures", issues: [`answer: ${CAP_MATCH_WORDS}`] } });
     await addFaqQuestions(ACME, ["How many clinics pay?"], { db, now: NOW });
     const [entry] = await readFaq(ACME, db);
     await answerFaqQuestion(ACME, { id: entry!.id, answer: "61 clinics pay today.", by: "usr_admin" }, { db, now: NOW });

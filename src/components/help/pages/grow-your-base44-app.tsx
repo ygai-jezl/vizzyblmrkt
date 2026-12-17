@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { C, Code, H1, H2, Lead, Note, P } from "@/components/developers/Doc";
+import { C, Code, H1, H2, Lead, Note, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { BASE44_BACKFILL_FUNCTION, BASE44_FUNCTION, BASE44_SECRET } from "@/lib/connect/base44Code";
 import { BASE44_WORDS as W } from "@/lib/connect/base44Words";
@@ -15,16 +15,20 @@ import { KEY_CALL_MESSAGES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
 
 /**
  * Grow your Base44 app (Work task 34, BASE44_CONNECT_ENABLED, src/lib/help/pages.ts): How is your
- * app built? in Connect a product, the prompt for Base44's AI and the secret through its Set secrets
- * request, Base44's plans, the people an app already has, the waitlist and a sending domain on
- * base44.app, and Home's card. With BASE44_MCP_ENABLED, route 2 too: a key for Base44's AI. Every
- * label is quoted from src/lib/connect/base44Words.ts. It renders in the browser too (the How to
- * drawer), so it imports only words and plain data.
+ * app built? in Connect a product, then Connect your Base44 app in one step (build plan v3): the
+ * prompt, the secret when Base44's AI asks for it, and the live check. Then the product's Base44 panel
+ * on its Integration guide, the people an app already has, the waitlist and a sending domain on
+ * base44.app, and Home's card. With BASE44_MCP_ENABLED, a key for Base44's AI too, once the app is
+ * connected. Every label is quoted from src/lib/connect/base44Words.ts. It renders in the browser too
+ * (the How to drawer), so it imports only words and plain data.
  */
 
 /** The waitlist as get_page_kit gives it for a Base44 app (stack base44): grow-your-base44-app.test.ts checks they match. */
 export const BASE44_SCRIPT = `<script src="https://your-yougrow-address/sites.js" defer></script>`;
 export const BASE44_PART = `<yg-waitlist page-key="ygp_..."></yg-waitlist>`;
+
+const CW = W.connect;
+const PW = W.panel;
 
 export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
@@ -71,52 +75,68 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
         </li>
         <li>
           Type a <strong>Name</strong>, such as your app&apos;s name. Under <strong>{W.builtLabel}</strong>, choose{" "}
-          <strong>{W.builtBase44}</strong>, then press <strong>Create</strong>.
+          <strong>{W.builtBase44}</strong>, then press <strong>Create</strong>. <strong>{W.stepsTitle}</strong> opens, with three
+          steps.
         </li>
         <li>
-          Copy the key id and the secret. The secret is shown only once. {W.keysHint}
+          <strong>{CW.prompt.title}</strong>: press <strong>{W.copyButton}</strong>, and paste the prompt into your app&apos;s AI chat
+          in Base44. It holds no secret.
         </li>
         <li>
-          Tick <strong>I&apos;ve stored the secret somewhere safe</strong> and press <strong>Next</strong>.
+          <strong>{CW.secret.title}</strong>: Base44&apos;s AI writes a backend function named <C>{BASE44_FUNCTION}</C> and asks for{" "}
+          <C>{BASE44_SECRET}</C> with a <strong>Set secrets</strong> request. Press <strong>{CW.secret.copyName}</strong> and{" "}
+          <strong>{CW.secret.copySecret}</strong>, and paste each into that form. You can also add it yourself on your app&apos;s{" "}
+          <strong>Secrets</strong> page in Base44.
+        </li>
+        <li>
+          <strong>{CW.publish.title}</strong>: publish the app in Base44, then sign in to it with a test account. Once the sign in
+          arrives, the step says <strong>{CW.publish.connectedTitle}</strong>. Press <strong>{CW.done}</strong>.
         </li>
       </Steps>
-
-      <H2 id="prompt">Hand the prompt to Base44&apos;s AI</H2>
-      <P>
-        <strong>{W.stepsTitle}</strong> shows three steps:
-      </P>
-      <Steps>
-        {W.rows.map((r) => (
-          <li key={r.title}>
-            <strong>{r.title}</strong>. {r.body}
-          </li>
-        ))}
-      </Steps>
-      <P>
-        Press <strong>{W.copyButton}</strong> under <strong>{W.copyTitle}</strong> to copy the prompt. Base44&apos;s AI writes a
-        backend function named <C>{BASE44_FUNCTION}</C> and asks for <C>{BASE44_SECRET}</C> with a <strong>Set secrets</strong>{" "}
-        request. You can also add it yourself on your app&apos;s <strong>Secrets</strong> page in Base44.
-      </P>
       <Warning>
         Never paste the secret into Base44&apos;s chat. Base44 takes some known keys out of a message, but not YouGrow&apos;s, so the
         AI would read it.
       </Warning>
       <P>
-        Then press <strong>{W.next}</strong>. {W.listen} The same prompt is on your product&apos;s guide in YouGrow whenever you
-        need it again. What the AI reads is in <Open href="/developers/base44">Apps built with Base44</Open>.
+        The secret stays hidden until you press <strong>{CW.secret.show}</strong>, and stays on the step until your first sign in
+        arrives. If the step says <strong>{CW.publish.wrongTitle}</strong>, a call used a different secret, most often because Base44
+        has an old or mistyped one: copy it again, replace{" "}
+        <C>{BASE44_SECRET}</C> in Base44&apos;s <strong>Secrets</strong>, publish, then sign in again. The key id and YouGrow&apos;s
+        address are already in the prompt, and under <strong>{CW.details}</strong>. What the AI reads is in{" "}
+        <Open href="/developers/base44">Apps built with Base44</Open>.
+      </P>
+
+      <H2 id="panel">{PW.title}</H2>
+      <P>
+        Your product&apos;s <strong>Integration guide</strong> opens with <strong>{PW.title}</strong>: the credentials a Base44 app
+        uses, each with where it goes in Base44.
+      </P>
+      <UL>
+        <li>
+          <strong>{PW.secret.title}</strong>. {PW.secret.body} It goes in Base44&apos;s <strong>Secrets</strong>, as{" "}
+          <C>{BASE44_SECRET}</C>. Beside it, when a call last used it, or that a call used a different secret.
+        </li>
+        <li>
+          <strong>{PW.secret.makeNew}</strong> makes a new one and shows it once. Replace <C>{BASE44_SECRET}</C> in Base44&apos;s{" "}
+          <strong>Secrets</strong> with it, then publish. {PW.secret.oldWorks}
+        </li>
+      </UL>
+      <P>
+        A Base44 product&apos;s <strong>Settings</strong> tab sends you here, with <strong>{PW.openGuide}</strong>. Revoke stays on
+        Settings. The same prompt is on the guide whenever you need it again.
       </P>
 
       {ai ? (
         <>
-          <H2 id="base44-ai">Or let Base44&apos;s AI call YouGrow</H2>
+          <H2 id="base44-ai">{CW.next.ai}</H2>
           <P>
-            In place of the prompt, Base44&apos;s AI can call YouGrow itself, with a key of its own. It gets the function to write and
-            the secret&apos;s name, checks your first sign up arrives, and can propose your app&apos;s steps for you to review.
+            Optional, once your app is connected. {PW.ai.body} It can check your connection too.
           </P>
           <Steps>
             <li>
-              In <strong>{W.stepsTitle}</strong>, choose <strong>{W.ai.tabAi}</strong>. It&apos;s on your product&apos;s{" "}
-              <strong>Integration guide</strong> too, as <strong>{W.ai.title}</strong>.
+              On the connected step, under <strong>{CW.next.title}</strong>, press <strong>{CW.next.setUp}</strong>. Or on your
+              product&apos;s <strong>Integration guide</strong>, under <strong>{PW.ai.title}</strong>, press{" "}
+              <strong>{PW.ai.setUp}</strong>.
             </li>
             <li>
               Under <strong>{W.ai.keyTitle}</strong>, press <strong>{W.ai.makeKey}</strong>. If YouGrow asks you to sign in again,
@@ -133,11 +153,12 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
             </li>
           </Steps>
           <P>
-            The key opens Sites and Products for this whole brand, never Work, and acts with your role. Everyone in the Base44
-            workspace you add it to, and every app there, can use it, so add it only to a workspace your own team uses. It&apos;s on{" "}
-            <Open href="/help/work-keys#make-a-key">Work keys</Open> with your other keys, where you can stop it. If Base44&apos;s AI
-            proposes your app&apos;s steps, they wait on your product&apos;s <strong>Learn from repo</strong> tab, marked{" "}
-            <strong>{W.learn.from}</strong>. Tick what&apos;s right, then add it to the catalog: nothing changes until you do.
+            The key is not the app secret: your app never holds it. It opens Sites and Products for this whole brand, never Work,
+            and acts with your role. Everyone in the Base44 workspace you add it to, and every app there, can use it, so add it only
+            to a workspace your own team uses. It&apos;s on <Open href="/help/work-keys#make-a-key">Work keys</Open> with your other
+            keys, where you can stop it. If Base44&apos;s AI proposes your app&apos;s steps, they wait on your product&apos;s{" "}
+            <strong>Learn from repo</strong> tab, marked <strong>{W.learn.from}</strong>. Tick what&apos;s right, then add it to the
+            catalog: nothing changes until you do.
           </P>
         </>
       ) : null}
@@ -221,6 +242,9 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
       <H2 id="check">Check it worked</H2>
       <Checks>
         <li>A test sign in to your app shows on your product&apos;s Events in YouGrow within a minute.</li>
+        <li>
+          On the Integration guide, <strong>{PW.secret.title}</strong> says when a call last used it.
+        </li>
         <li>Users → Look up finds the test account by its Base44 user id, with its email and sign up date.</li>
         <li>Your Secrets page in Base44 lists {BASE44_SECRET}, and the chat never shows its value.</li>
         <li>Home shows your next action again once the first sign up arrives.</li>
@@ -229,11 +253,19 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
       <H2 id="messages">If you see a message</H2>
       <Messages
         rows={[
-          [WORK_KEY_MESSAGES.base44_off, <>Keys for Base44&apos;s AI are off in your copy of YouGrow. Use the prompt instead.</>],
-          [KEY_CALL_MESSAGES.base44_off, <>Keys for Base44&apos;s AI were turned off in your copy of YouGrow. Use the prompt instead.</>],
+          [
+            CW.publish.wrongTitle,
+            <>
+              A call used this product&apos;s key id with a different secret. If it was your app, copy the secret again, replace{" "}
+              {BASE44_SECRET} in Base44&apos;s Secrets, publish, then sign in again. Closed the window? Press {PW.secret.makeNew} on
+              the Integration guide.
+            </>,
+          ],
+          [WORK_KEY_MESSAGES.base44_off, <>Keys for Base44&apos;s AI are off in your copy of YouGrow. Your app still connects with the prompt.</>],
+          [KEY_CALL_MESSAGES.base44_off, <>Keys for Base44&apos;s AI were turned off in your copy of YouGrow. Your app still connects with the prompt.</>],
           ...(ai
             ? ([
-                [PRODUCTS_WORDS.noProducts, <>Base44&apos;s AI has a key made for something else. Make one in the Base44 step, as above.</>],
+                [PRODUCTS_WORDS.noProducts, <>Base44&apos;s AI has a key made for something else. Make one under {PW.ai.title}, as above.</>],
                 [PRODUCTS_WORDS.noApp, <>Connect the app as above, and choose {W.builtBase44} when asked how it&apos;s built.</>],
                 [PRODUCTS_WORDS.codeMapWaiting, <>Review the map on the product&apos;s Learn from repo tab, then ask Base44&apos;s AI again.</>],
                 [PRODUCTS_WORDS.learning, "Nothing to do: ask Base44's AI again once Learn from repo has finished."],

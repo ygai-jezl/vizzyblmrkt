@@ -100,24 +100,9 @@ export const BASE44_WORDS = {
     openGuide: "Open the Integration guide",
   },
 
-  /** The keys step, for a Base44 app. */
-  keysHint: `You'll enter the secret in Base44 when its AI asks for ${BASE44_SECRET}. Keep it until then.`,
-
-  /** The Base44 step. */
+  /** The Base44 step's title. */
   stepsTitle: "Connect your Base44 app",
-  rows: [
-    { title: "Copy the prompt", body: "It holds this product's key id and the function to write. It holds no secret." },
-    {
-      title: "Paste it into your app's AI chat in Base44",
-      body: `When the AI asks for ${BASE44_SECRET} with a Set secrets request, enter the secret in that form, never in the chat.`,
-    },
-    { title: "Publish, then sign in with a test account", body: "Publish the app again so the live app has the secret. Your test account shows on the next step." },
-  ],
   guideLink: "The guide Base44's AI reads",
-  next: "Next: wait for a test sign in",
-
-  /** The listen step, for a Base44 app. */
-  listen: "Sign in to your app with a test account. It shows here within a minute, and a refused write shows why.",
 
   /** The copy box, in the wizard and on a product's guide. */
   copyTitle: "Hand this to Base44's AI",
@@ -131,9 +116,6 @@ export const BASE44_WORDS = {
    * app is connected (build plan v3), so Base44's AI can propose the app's steps.
    */
   ai: {
-    tabPrompt: "Paste a prompt",
-    tabAi: "Connect Base44's AI",
-    title: "Connect Base44's AI to YouGrow",
     intro: "With a key of its own, Base44's AI can look at your app and propose its getting started steps and facts, for you to review on Learn from repo. It can check your connection too.",
     keyTitle: "Make a key for Base44's AI",
     keyText: "The key opens Sites and Products for this whole brand, never Work, and acts with your role. Everyone in the Base44 workspace you add it to, and every app there, can use it. YouGrow shows it once.",

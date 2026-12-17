@@ -118,7 +118,7 @@ describe("Connect your Base44 app", () => {
 
   it("no longer offers Base44's AI as a second way to connect: it waits on the product's guide", () => {
     const html = text(renderToStaticMarkup(createElement(Base44Steps, { ...STEPS, aiOffered: true })));
-    expect(html).not.toContain(BASE44_WORDS.ai.tabAi);
+    expect(html).not.toContain("Connect Base44's AI"); // the old second tab
     expect(html).not.toContain(BASE44_WORDS.ai.keyTitle);
     expect(html).not.toContain(C.next.ai); // only once the app is connected
     const next = renderToStaticMarkup(createElement(Base44WhatsNext, { connectionId: "con 1" }));

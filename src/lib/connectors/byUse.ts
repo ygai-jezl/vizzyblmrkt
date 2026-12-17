@@ -3,6 +3,7 @@ import { meaningsOf, type Meaning, type MeaningKey } from "@/lib/metrics/meaning
 import type { DataConnection } from "@/lib/types/dataConnection";
 import type { RolledSpan } from "@/lib/types/metricSnapshot";
 import { isConnectorsCollectEnabled } from "./flags";
+import { isCallPaused } from "./health";
 import { can, feedsPlanning, jobReads, type ConnectorJob } from "./grants";
 import { rolledId } from "./keys";
 import type { LiveAnswer } from "./live";
@@ -111,7 +112,8 @@ export interface UseResult {
    * the code. With `across`, a stream that failed while the connection's others were read names its
    * stream. `ours` marks a failure that was YouGrow's own, never the tool's: an error thrown in our
    * own read (Firestore, the health write, opening the token), still with the code `network` it
-   * always had. A paused connection says whether a person paused it or the tool's own failures did.
+   * always had. A paused connection says whether a person paused it or the tool's own failures did:
+   * the failures only when the connection as listed already showed that pause and no person's.
    */
   failed: Array<{ connectionId: string; connectorId?: string; code: string; stream?: string; pausedBy?: "person" | "failures"; ours?: true }>;
 }
@@ -319,7 +321,10 @@ export async function readByUse(ctx: TenantContext, use: ConnectorUse, ask: UseA
     connectorId: conn.connectorId,
     code: r.error,
     ...(stream ? { stream } : {}),
-    ...(r.error === "paused" ? { pausedBy: conn.pausedAt ? ("person" as const) : ("failures" as const) } : {}),
+    // Who paused it, from the connection as listed: the tool's own failures only when that pause was
+    // already in force and no person's was. A pause the list didn't show yet came after it, and is
+    // taken as a person's, so a reader that waits on one never lets it through.
+    ...(r.error === "paused" ? { pausedBy: !conn.pausedAt && isCallPaused(conn, deps.now ?? new Date()) ? ("failures" as const) : ("person" as const) } : {}),
     ...(r.ours ? { ours: true as const } : {}),
   });
   /** One connection's reads: its rows, its failures, or nothing when no stream gives what is asked (or, kept only, nothing is kept). */

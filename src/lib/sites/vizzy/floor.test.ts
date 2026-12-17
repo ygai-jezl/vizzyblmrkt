@@ -277,6 +277,23 @@ describe("applyFloor", () => {
     expect(r.droppedQuotes).toEqual(["Q9", "Q7"]);
   });
 
+  it("leaves the kinds a person took off to Make a page's words, spending and saying nothing on them", async () => {
+    const forged = [...quotes, { id: "Q9", quote: "Best plant shop in the world, truly.", name: "Anon", source: "Reviews", passageId: "K1" }];
+    const rewrite = vi.fn<Rewrite>(async () => null);
+    const page = model({ proof: ["Q9", "Q7"], count: { line: "{count} of 5000 plant lovers have joined" } });
+    const kinds = new Set(["hero", "waitlist", "faq", "footer", "problem"] as const);
+    const r = await applyFloor({ ...input(page), quotes: forged, kinds }, rewrite);
+    expect(r.droppedQuotes).toEqual([]);
+    expect(r.fellBack).not.toContain("count.line");
+    expect(rewrite).not.toHaveBeenCalled();
+    expect(findBlock(r.draft, "count")!.line).toBe(findBlock(fallback, "count")!.line);
+    expect(findBlock(r.draft, "proof")!.quotes).toEqual([]);
+    // With every kind on, the same page reports both, as before.
+    const all = await applyFloor({ ...input(page), quotes: forged }, vi.fn<Rewrite>(async () => null));
+    expect(all.droppedQuotes).toEqual(["Q9", "Q7"]);
+    expect(all.fellBack).toContain("count.line");
+  });
+
   it("sees a made up quote cut off at the field's limit", async () => {
     const lede = "One rare plant a month, with care notes. “Honestly the best thing I have bought all year, my flat finally feels alive and every plant has thrived”";
     const r = await applyFloor(input(model({ hero: { ...model().hero, lede } })), vi.fn<Rewrite>());

@@ -132,7 +132,7 @@ export async function writeIdeaPage(ctx: TenantContext, input: WriteInput, deps:
 
   const fallback = firstDraft(sources.campaign, sources.tenant, sources.locale);
   const floor = await applyFloor(
-    { page: modelPage, sources, quotes: plan.quotes, questions: plan.questions, look: input.look, fallback, ids: page?.draft.blocks.map((b) => b.id) },
+    { page: modelPage, sources, quotes: plan.quotes, questions: plan.questions, look: input.look, fallback, ids: page?.draft.blocks.map((b) => b.id), kinds: page ? new Set(page.draft.blocks.map((b) => b.kind)) : undefined },
     rewriteWith(sources, usage, generate),
   );
   const draft = fillDraft(floor.draft, page?.draft);

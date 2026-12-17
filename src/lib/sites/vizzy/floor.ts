@@ -1,7 +1,7 @@
 import { aiTellsIn } from "@/lib/content/writingRules";
 import type { PageLookKey } from "@/lib/looks/keys";
 import { fit } from "../blocks/starting";
-import { BLOCK_LIMITS, blockOf, cleanText, COUNT_TOKEN, findBlock, isVizzyBlockKind, PageDraftSchema, VIZZY_BLOCK_KINDS, type PageDraft, type Quote } from "../blocks/schema";
+import { BLOCK_LIMITS, blockOf, cleanText, COUNT_TOKEN, findBlock, isVizzyBlockKind, PageDraftSchema, VIZZY_BLOCK_KINDS, type BlockKind, type PageDraft, type Quote } from "../blocks/schema";
 import type { QuoteCandidate } from "./plan";
 import type { PageSources } from "./sources";
 
@@ -58,6 +58,12 @@ export interface FloorInput {
   fallback: PageDraft;
   /** The page's block ids, in order: the page's own when it has one. */
   ids?: readonly string[];
+  /**
+   * The kinds on the person's page (SITES_FULL_EDITOR_ENABLED lets them take some off). A kind not
+   * there is left to Make a page's words, spends no rewrite and reports nothing: fillDraft leaves it
+   * off. Every kind when none is given.
+   */
+  kinds?: ReadonlySet<BlockKind>;
 }
 
 /** What the floor did, for the warnings and the tests. */
@@ -455,7 +461,8 @@ export async function applyFloor(input: FloorInput, rewrite: Rewrite | null): Pr
   const fbHero = blockOf(fallback, "hero");
   const fbWaitlist = blockOf(fallback, "waitlist");
   const fbCount = findBlock(fallback, "count");
-  const faq = pickedQuestions(page.faq, input.questions);
+  const on = (kind: BlockKind) => !input.kinds || input.kinds.has(kind);
+  const faq = on("faq") ? pickedQuestions(page.faq, input.questions) : [];
   const fields: FloorField[] = [
     { key: "hero.eyebrow", text: page.hero.eyebrow, max: BLOCK_LIMITS.eyebrow, fallback: fbHero.eyebrow },
     { key: "hero.heading", text: page.hero.heading, max: BLOCK_LIMITS.heading, fallback: fbHero.heading },
@@ -463,7 +470,7 @@ export async function applyFloor(input: FloorInput, rewrite: Rewrite | null): Pr
     { key: "hero.button", text: page.hero.button, max: BLOCK_LIMITS.button, fallback: fbHero.button },
     { key: "waitlist.heading", text: page.waitlist.heading, max: BLOCK_LIMITS.waitlistHeading, fallback: fbWaitlist.heading },
     { key: "waitlist.line", text: page.waitlist.line, max: BLOCK_LIMITS.waitlistLine, fallback: fbWaitlist.line },
-    { key: "count.line", text: page.count.line, max: BLOCK_LIMITS.countLine, fallback: fbCount?.line ?? null, needsCount: true },
+    ...(on("count") ? [{ key: "count.line", text: page.count.line, max: BLOCK_LIMITS.countLine, fallback: fbCount?.line ?? null, needsCount: true }] : []),
     ...faq.map((f) => ({ key: `faq.${f.q}`, text: f.answer, max: BLOCK_LIMITS.answer, fallback: null })),
   ];
   const { texts, rewritten, fellBack } = await floorFields(fields, sources, rewrite);
@@ -472,7 +479,7 @@ export async function applyFloor(input: FloorInput, rewrite: Rewrite | null): Pr
   if (!texts["hero.button"]) texts["hero.button"] = fbHero.button;
 
   const text = (key: string) => texts[key] ?? "";
-  const { quotes, dropped } = quotesFrom(page.proof, input.quotes, sources);
+  const { quotes, dropped } = on("proof") ? quotesFrom(page.proof, input.quotes, sources) : { quotes: [], dropped: [] };
   const items = faq.map((f) => ({ question: fit(input.questions[f.q - 1]!, BLOCK_LIMITS.question), answer: text(`faq.${f.q}`) })).filter((i) => i.question && i.answer);
 
   const ids = input.ids && input.ids.length === VIZZY_BLOCK_KINDS.length ? input.ids : fallback.blocks.map((b) => b.id);
@@ -481,7 +488,7 @@ export async function applyFloor(input: FloorInput, rewrite: Rewrite | null): Pr
     blocks: [
       { id: ids[0], kind: "hero", eyebrow: text("hero.eyebrow"), heading: text("hero.heading"), lede: text("hero.lede"), button: text("hero.button") },
       { id: ids[1], kind: "waitlist", heading: text("waitlist.heading"), line: text("waitlist.line") },
-      { id: ids[2], kind: "count", hidden: sources.idea.hideCounts, line: text("count.line") },
+      { id: ids[2], kind: "count", hidden: sources.idea.hideCounts, line: on("count") ? text("count.line") : (fbCount?.line ?? "") },
       { id: ids[3], kind: "proof", hidden: false, quotes },
       { id: ids[4], kind: "faq", hidden: false, items },
       { id: ids[5], kind: "footer", line: fit(sources.brand.name, BLOCK_LIMITS.footerLine), contact: sources.contact },

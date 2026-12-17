@@ -62,6 +62,21 @@ export interface EditsLearnerResult {
   rows: number;
   /** A read or write failed part way: the lane tries again on its next visit. */
   failed?: boolean;
+  /** The channels whose tried key changed this visit, for the lane's `introTried`: the pairs a refused learn read, or "" once one learns. */
+  tried?: Record<string, string>;
+}
+
+/** Refusals that the same pairs would meet again: a name, or too many or too long. An answer that couldn't be read is tried again on the next visit. */
+const TRIED_AGAIN_REFUSES = (reason: LearnReason) => reason === "trust" || reason === "full";
+
+/** A short key for a set of pairs: the same ids in any order give the same key. */
+export function pairsKey(ids: readonly string[]): string {
+  let h = 0x811c9dc5;
+  for (const ch of [...ids].sort().join("|")) {
+    h ^= ch.charCodeAt(0);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return `${ids.length}.${h.toString(36)}`;
 }
 
 export interface EditsLearnerDeps {
@@ -72,6 +87,8 @@ export interface EditsLearnerDeps {
   loadTenant?: TenantLoad;
   /** Channels with a Go back card open: they never learn while it is. */
   goBackOpen?: () => Promise<ReadonlySet<string>>;
+  /** For each channel, the key of the pairs its last refused learn read (the lane's `introTried`). */
+  tried?: Readonly<Record<string, string>>;
   log?: (entry: LearnLogEntry) => Promise<void> | void;
 }
 
@@ -81,8 +98,17 @@ export function rulesFrom(text: string | null): { rules: string[]; examples: str
   const parsed = parseFirstJson(text) as { rules?: unknown; examples?: unknown } | null;
   if (!parsed || !Array.isArray(parsed.rules)) return null;
   const words = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
+  // An example keeps its lines, so an email's subject isn't read with the greeting under it as one name.
+  const lines = (v: unknown) =>
+    typeof v === "string"
+      ? v
+          .split("\n")
+          .map((l) => l.replace(/\s+/g, " ").trim())
+          .filter(Boolean)
+          .join("\n")
+      : "";
   const rules = parsed.rules.map(words).filter(Boolean).slice(0, LOOP_RULES.ruleItems);
-  const examples = (Array.isArray(parsed.examples) ? parsed.examples : []).map(words).filter(Boolean).slice(0, LOOP_RULES.examples);
+  const examples = (Array.isArray(parsed.examples) ? parsed.examples : []).map(lines).filter(Boolean).slice(0, LOOP_RULES.examples);
   return rules.length ? { rules, examples } : null;
 }
 
@@ -145,14 +171,17 @@ export async function runEditsLearner(ctx: TenantContext, run: LearnRun, deps: E
   const outcomes: EditsOutcome[] = [];
   let rows = 0;
   let failed = false;
+  const tried: Record<string, string> = {};
   try {
     const pointers = await readBrandPointers(ctx, db);
     if (pointers.pause?.intro) return { skipped: "paused", outcomes, rows };
     const goBack = (await deps.goBackOpen?.()) ?? new Set<string>();
 
     for (const scope of INTRO_SCOPES) {
+      let key: string | null = null;
       const refused = async (reason: LearnReason, code?: string) => {
         outcomes.push({ scope, outcome: "refused", reason, ...(code ? { code } : {}) });
+        if (key && TRIED_AGAIN_REFUSES(reason)) tried[scope] = key;
         await log({ outcome: "skipped", reason, ...(code ? { code } : {}) }, scope);
       };
       const pointer = pointers.scopes[scope];
@@ -190,11 +219,18 @@ export async function runEditsLearner(ctx: TenantContext, run: LearnRun, deps: E
         outcomes.push(keptGate);
         continue;
       }
+      // The same pairs a refused learn read teach nothing new either.
+      key = pairsKey(kept.map((p) => p.id));
+      if (deps.tried?.[scope] === key) {
+        outcomes.push({ scope, outcome: "waiting", why: "unchanged" });
+        continue;
+      }
       // The words the kept pairs use as names, as the one writer will work them out from the same pairs.
       const named = namedIn(names, kept);
       const shown = kept.map((p) => {
         const scrub = names.people.get(p.personId)!;
-        return { draft: scrubIntroText(draftWords(p), scrub, names, named), sent: scrubIntroText(sentWords(p), scrub, names, named) };
+        const own = names.own.get(p.personId);
+        return { draft: scrubIntroText(draftWords(p), scrub, names, named, own), sent: scrubIntroText(sentWords(p), scrub, names, named, own) };
       });
 
       const left = run.deadlineMs - clock();
@@ -230,9 +266,9 @@ export async function runEditsLearner(ctx: TenantContext, run: LearnRun, deps: E
       const answer = rulesFrom(text);
       // A rule or example the writer would refuse (a name, link, address, handle or phone number)
       // is left out here, so one bad line doesn't cost the rest; the writer still checks them all.
-      const fine = (t: string) => !textRefusalOf(t) && !namesSomeone(t, names, named);
+      const fine = (t: string, example: boolean) => !textRefusalOf(t) && !namesSomeone(t, names, named, { example });
       // A rule too long for the writer is left out too, so one long rule doesn't cost the rest.
-      const got = answer ? { rules: answer.rules.filter((r) => r.length <= LOOP_RULES.ruleChars && fine(r)), examples: answer.examples.filter(fine) } : null;
+      const got = answer ? { rules: answer.rules.filter((r) => r.length <= LOOP_RULES.ruleChars && fine(r, false)), examples: answer.examples.filter((e) => fine(e, true)) } : null;
       if (!got) {
         await refused("error", "answer");
         continue;
@@ -248,11 +284,12 @@ export async function runEditsLearner(ctx: TenantContext, run: LearnRun, deps: E
         continue;
       }
       outcomes.push({ scope, outcome: "learned", v: result.v });
+      if (deps.tried?.[scope]) tried[scope] = "";
       await log({ outcome: "learned", via: "edits" }, scope, evidence.length);
     }
   } catch (err) {
     console.warn("[loops] the edits learner failed for a brand", err instanceof Error ? err.message.slice(0, 200) : "error");
     failed = true;
   }
-  return { outcomes, rows, ...(failed ? { failed } : {}) };
+  return { outcomes, rows, ...(failed ? { failed } : {}), ...(Object.keys(tried).length ? { tried } : {}) };
 }

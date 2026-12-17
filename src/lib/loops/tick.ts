@@ -427,8 +427,10 @@ async function visitBrand(row: TenantPageRow, run: { learn: LearnRun; verdicts: 
   // 7b. Intro rules, once a day. A channel never learns past an open Go back card, so when the cards
   // couldn't be read, or the learner failed or ran out of budget, the next visit tries again.
   let introAt: string | undefined;
+  let introTried: Record<string, string> | undefined;
   if (introDue && cardsRead && run.deadlineMs - clock() >= LANE.MIN_LEFT_MS) {
-    const learned = await runEditsLearner(ctx, run.learn, { db, now, clock, goBackOpen, ...(deps.introLearner ?? {}) });
+    const learned = await runEditsLearner(ctx, run.learn, { db, now, clock, goBackOpen, tried: lane.introTried, ...(deps.introLearner ?? {}) });
+    if (learned.tried) introTried = learned.tried;
     out.rows += learned.rows;
     const fresh = learned.outcomes.filter((o) => o.outcome === "learned").length;
     out.learned += fresh;
@@ -469,6 +471,7 @@ async function visitBrand(row: TenantPageRow, run: { learn: LearnRun; verdicts: 
       ...(versions && quietUntil ? { seen: { week, hash: visitHash(shards, pointers) }, quietUntil } : {}),
       ...(behindWeeks !== null ? { behindWeek: lastClosed } : {}),
       ...(introAt ? { introAt } : {}),
+      ...(introTried ? { introTried } : {}),
       runs: (lane.runs ?? 0) + 1,
       lastRunAt: now.toISOString(),
     },

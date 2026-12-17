@@ -15,7 +15,7 @@ import { parseManifest, type ConnectorManifest } from "@/lib/connectors/manifest
 import { cartaManifest } from "@/lib/connectors/manifests/carta";
 import { PLANNING } from "@/lib/connectors/testing/signals";
 import { answerWarnings } from "./checks";
-import { APPLICATIONS_NOTE, applicationCapTableRead, applicationCreate, applicationRead, applicationSave, applicationsAgentRead } from "./api";
+import { APPLICATIONS_CAP_TABLE_NOTE, APPLICATIONS_NOTE, applicationCapTableRead, applicationCreate, applicationRead, applicationSave, applicationsAgentRead, applicationsForVizzy, capTableForVizzy } from "./api";
 import { applicationSource, applicationVersion } from "./search";
 import { readApplication } from "./store";
 import type { ApplicationCapTable, ApplicationView } from "./types";
@@ -109,6 +109,22 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("the cap table in application drafts", () => {
+  it("tells Vizzy about an application's cap table list only with application drafts and its switch on", async () => {
+    expect(capTableForVizzy(await applicationsForVizzy(ACME, { granted: yes }))).toBe("1");
+    // Application drafts off for the brand, or nothing sent about them: the same for the cap table.
+    expect(capTableForVizzy(await applicationsForVizzy(ACME, { granted: no }))).toBe("");
+    vi.stubEnv("VIZZY_RAISE_ENABLED", "false");
+    expect(capTableForVizzy(await applicationsForVizzy(ACME, { granted: yes }))).toBeUndefined();
+    vi.stubEnv("VIZZY_RAISE_ENABLED", "true");
+    // The cap table off, or the connector it needs: "" so a chat that had it loses it.
+    for (const k of ["RAISE_CAP_TABLE_ENABLED", "CONNECTOR_CARTA_ENABLED"]) {
+      vi.stubEnv(k, "false");
+      expect(await applicationsForVizzy(ACME, { granted: yes }), k).toBe("1");
+      expect(capTableForVizzy(await applicationsForVizzy(ACME, { granted: yes })), k).toBe("");
+      vi.stubEnv(k, "true");
+    }
+  });
+
   it("reads nothing, offers nothing and holds nothing with its switch off", async () => {
     vi.stubEnv("RAISE_CAP_TABLE_ENABLED", "false");
     const id = await make();
@@ -509,9 +525,14 @@ describe("the cap table in application drafts", () => {
     expect(body.figures).toEqual(FIGURES);
     expect(body.application.capTable).toEqual({ state: "read", figures: CAP });
     expect(capTable.mock.calls.at(-1)![1]).toEqual({ kind: "agent", agent: "vizzy", forRole: "admin" });
-    expect(body.note).toBe(APPLICATIONS_NOTE);
-    expect(APPLICATIONS_NOTE).toContain("rounds, money raised or valuation");
+    expect(body.note).toBe(APPLICATIONS_NOTE + APPLICATIONS_CAP_TABLE_NOTE);
+    expect(APPLICATIONS_CAP_TABLE_NOTE).toContain("rounds, money raised or valuation");
+    expect(APPLICATIONS_NOTE).not.toMatch(/cap ?table/i);
     expect((await applicationsAgentRead(OTHER, id, deps())).status).toBe(404);
+    // The switch off: the note says nothing of a cap table, for one application or the list.
+    vi.stubEnv("RAISE_CAP_TABLE_ENABLED", "false");
+    expect(((await applicationsAgentRead(ACME, id, deps())).body as { note: string }).note).toBe(APPLICATIONS_NOTE);
+    expect(((await applicationsAgentRead(ACME, null, deps())).body as { note: string }).note).toBe(APPLICATIONS_NOTE);
   });
 
   it("never spends the brand's cap table reads on Vizzy's read for a member, who can't answer, or an application with no question", async () => {

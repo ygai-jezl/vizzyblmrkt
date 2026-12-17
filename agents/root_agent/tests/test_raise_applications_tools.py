@@ -73,13 +73,15 @@ def test_the_words_keep_the_rules_the_tools_rely_on():
 
 
 def test_cap_table_figures_stay_in_the_answers_that_are_offered_them():
-    text = RAISE_APPLICATIONS_INSTRUCTION
-    assert "`capTable`" in text and "for the whole application" in text
-    assert "only in an answer to a question about rounds, money" in text
-    rule = text.split("Cap table figures belong in application")[1]
-    # The same places the chat's own rule keeps them out of (prompts/system_instruction.py).
-    for kept_out in ("deck", "investor update", "FAQ answer", "investor's question", "even when the founder says it", "[Add: ...]"):
-        assert kept_out in rule, kept_out
+    from root_agent_pkg.sub_agents.raise_ops.prompts.instruction import RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION
+
+    text = " ".join(RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION.split())
+    assert "`capTable`" in text and "for that whole application" in text
+    assert "questions about rounds, money raised or valuation, you may use a figure from that list: say the day it is as of" in text
+    assert "The list is for that application's answers only, and Cap table figures holds everywhere else, other answers included: leave an [Add: ...] gap there." in text
+    assert "\u2014" not in text and "\u2013" not in text and " - " not in text
+    # Application drafts itself never names the list: that is the cap table's own block, behind its switch.
+    assert "capTable" not in RAISE_APPLICATIONS_INSTRUCTION and "cap table" not in RAISE_APPLICATIONS_INSTRUCTION.lower()
 
 
 def test_both_tools_answer_not_switched_on_without_making_a_call(monkeypatch):

@@ -137,6 +137,12 @@ export function contextEnvelope(
      */
     raiseApplications?: string | null;
     /**
+     * The cap table in application drafts for this brand (RAISE_CAP_TABLE_ENABLED, with application
+     * drafts sent "1"): "1", or "" so a chat that had it loses it. Raise Ops is told it may use a
+     * figure from an application's own cap table list in that application's answers only on "1".
+     */
+    raiseCapTable?: string | null;
+    /**
      * Idea pages for this brand (VIZZY_SITES_ENABLED and its site_build grant): "1", or "" without the
      * grant so a chat that had it loses it. Nothing while the switch is off, as "" would tell Vizzy the
      * plan leaves pages out: a chat that had "1" keeps the tools, and the route answers unavailable.
@@ -175,6 +181,7 @@ export function contextEnvelope(
   if (typeof extras?.raiseRoomQuestions === "string" && /^1?$/.test(extras.raiseRoomQuestions)) payload.raiseRoomQuestions = extras.raiseRoomQuestions;
   if (typeof extras?.raiseRoom === "string" && /^1?$/.test(extras.raiseRoom)) payload.raiseRoom = extras.raiseRoom;
   if (typeof extras?.raiseApplications === "string" && /^1?$/.test(extras.raiseApplications)) payload.raiseApplications = extras.raiseApplications;
+  if (typeof extras?.raiseCapTable === "string" && /^1?$/.test(extras.raiseCapTable)) payload.raiseCapTable = extras.raiseCapTable;
   if (typeof extras?.sitePages === "string" && /^1?$/.test(extras.sitePages)) payload.sitePages = extras.sitePages;
   // Kept when empty too ("" = no profile any more); anything but digits is never sent.
   if (typeof extras?.profileRev === "string" && /^\d{0,12}$/.test(extras.profileRev)) payload.profileRev = extras.profileRev;

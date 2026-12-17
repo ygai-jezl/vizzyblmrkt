@@ -1,7 +1,7 @@
 import { givesUse, readByUse, type UseDeps, type UseRead, type UseResult } from "@/lib/connectors/byUse";
 import { mcpAccountNoun, type ConnectorManifest } from "@/lib/connectors/manifest";
 import type { ConnectorActor } from "@/lib/connectors/grants";
-import { getConnector } from "@/lib/connectors/registry";
+import { getConnector, listConnectors } from "@/lib/connectors/registry";
 import { readLiveManyFor, type ServiceDeps } from "@/lib/connectors/service";
 import type { MeaningKey } from "@/lib/metrics/meanings";
 import { capAnswerValues, type CapValue } from "./match";
@@ -337,7 +337,18 @@ export interface CapConnection {
 async function capConnections(ctx: TenantContext, deps: CapTableDeps): Promise<Map<string, CapConnection>> {
   if (deps.connections) return new Map((await deps.connections(ctx)).map((c) => [c.id, c] as const));
   const manifestOf = deps.manifestOf ?? getConnector;
-  const rows = await forTenant(ctx, deps.db).dataConnections.find({ where: [["status", "==", "connected"]], limit: 50, select: ["tenantId", "connectorId", "account", "grants", "pausedAt", "health"] });
+  // Only connections of a connector this copy offers that gives the cap table, as readByUse finds them
+  // (equality filters only, so no composite index): a brand with many other connections never reads
+  // as having none. None offered, there is none. Tests that pass their own manifests read the first ones.
+  const where: Array<[string, "==" | "in", unknown]> = [["status", "==", "connected"]];
+  if (!deps.manifestOf) {
+    const ids = listConnectors()
+      .filter((m) => (m.uses ?? []).includes(CAP_TABLE_USE))
+      .map((m) => m.id);
+    if (!ids.length) return new Map();
+    where.push(["connectorId", "in", ids.slice(0, 30)]);
+  }
+  const rows = await forTenant(ctx, deps.db).dataConnections.find({ where, limit: 50, select: ["tenantId", "connectorId", "account", "grants", "pausedAt", "health"] });
   const out = new Map<string, CapConnection>();
   for (const c of rows) {
     const m = manifestOf(c.connectorId);

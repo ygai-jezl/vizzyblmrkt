@@ -340,6 +340,17 @@ describe("reading the cap table", () => {
     expect(read).not.toHaveBeenCalled();
   });
 
+  it("finds the cap table connection however many other connections the brand has", async () => {
+    // Sixty connections of another tool first, then the cap table tool's own (Carta, from the registry,
+    // with no manifests of the test's own): more than the fifty a brand's list read looks at.
+    for (let i = 0; i < 60; i++) await seedConnection(ACME, `dcn_otherconnectionx${"abcdefghijklmnopqrstuvwxyz"[Math.floor(i / 26)]}${"abcdefghijklmnopqrstuvwxyz"[i % 26]}zz`, "papermark");
+    const CARTA = "dcn_cartacartacartacarta";
+    await seedConnection(ACME, CARTA, "carta");
+    answer = { reads: Object.values(READS).map((r) => ({ ...r, connectionId: CARTA, connectorId: "carta", connector: "Carta" })), failed: [] };
+    const t = await readCapTable(ACME, admin, { db, now: () => NOW, read: read as never, limited: async () => false });
+    expect(t).toMatchObject({ state: "read", connector: "Carta", connectionId: CARTA, whole: true });
+  });
+
   it("says busy and reads nothing over our own limit, counting each read once for the brand", async () => {
     expect(await readCapTable(ACME, admin, deps({ limited: async () => true }))).toEqual({ state: "busy" });
     expect(read).not.toHaveBeenCalled();

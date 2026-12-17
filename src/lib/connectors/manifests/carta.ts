@@ -122,6 +122,13 @@ export const cartaManifest: ConnectorManifestInput = {
       needs: ["openid", "read_mcp_companies", "Read your companies"],
     },
     {
+      what: "Your cap table's current figures, to check what Vizzy writes for your raise",
+      detail: "read even when no one may read Carta in chat, so a number from your cap table stays out of decks, updates, FAQ answers and room answers",
+      direction: "read",
+      where: "Kept in this server's memory for about a minute, never stored. Only whether a number matched is used, never the figure.",
+      needs: ["read_mcp_companies"],
+    },
+    {
       what: "The companies your Carta login can see, so you can pick the one this brand reads",
       direction: "read",
       where: "Listed while you pick. Only the company you pick is kept, by its Carta id and name.",

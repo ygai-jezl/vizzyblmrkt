@@ -89,7 +89,8 @@ export default function InvestorUpdatesHelp({ ideaWords, consentRecord = isConse
       <P>
         Vizzy writes from your lines and the last update sent. It never writes a figure of its own, and never writes about a round,
         a valuation, shares or terms. With a cap table tool connected, such as Carta, it leaves out a line that holds one of your
-        cap table figures, even in words. A draft by Vizzy counts one Update drafted by Vizzy on your plan.
+        cap table figures, even in words, and tells you how many lines it left out and why. A draft by Vizzy counts one Update
+        drafted by Vizzy on your plan.
       </P>
 
       <H2 id="numbers">Numbers</H2>

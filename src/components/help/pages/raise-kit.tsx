@@ -346,11 +346,22 @@ export default function RaiseKitHelp({
               to connect, and asks for anything nothing reads, such as your MRR, its month, currency and where it&apos;s from.
             </li>
             <li>
-              With a cap table tool connected, such as Carta, YouGrow compares the figures in each change Vizzy makes with your cap
-              table and refuses one that matches, such as your post money valuation, money in SAFEs and notes, or fully diluted
-              shares, even one you say in the chat. Money raised is fine. It checks whether or not members and Vizzy may read the
-              tool, and its message says only that a number matches your cap table, never which figure. If the tool can&apos;t be
-              read at that moment, the change goes through unchecked. Type those figures on the slide yourself.
+              With a cap table tool connected, such as Carta, YouGrow compares the new numbers in each change Vizzy makes with
+              today&apos;s cap table and refuses one that matches: your fully diluted shares, the option pool, the 409A in force, the
+              latest round&apos;s post money, and money in SAFEs and notes, even said in words or in the chat. Past rounds, each share
+              class and money raised are fine. A number matches only when it shows at least two digits, and money only with its
+              currency, so $20M can match a $19.85M post money but $2M or 20 million can&apos;t.
+            </li>
+            <li>
+              The check reads the tool only when a change holds a new number that could match, whether or not members and Vizzy
+              may read it, and keeps its figures in this server&apos;s memory for about a minute, never stored. A deck Vizzy drafts
+              leaves out the part that matched and says which. If YouGrow can&apos;t check just then, the change waits a minute; if
+              the tool itself can&apos;t be read, the change goes through unchecked. Type those figures on the slide yourself.
+            </li>
+            <li>
+              An admin is told where a number matched. Anyone who can&apos;t read the tool is told only that a number matched, and
+              after 3 of those in an hour, their changes with new numbers wait for the rest of the hour. Each one shows on the
+              tool&apos;s activity under Connected data, never with the number.
             </li>
           </UL>
           <P>{NUMBER_DIALOG.typedLine}</P>

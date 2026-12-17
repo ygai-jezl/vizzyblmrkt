@@ -194,9 +194,16 @@ describe("the Carta manifest", () => {
   it("says what it shares in the plan's words, and maps Carta's error codes", () => {
     expect(manifest.shares.map((s) => [s.what, s.detail ?? null, s.direction])).toEqual([
       ["Your company's cap table totals", "fully diluted shares, share classes, the option pool, 409A values, rounds, SAFEs and notes", "read"],
+      [
+        "Your cap table's current figures, to check what Vizzy writes for your raise",
+        "read even when no one may read Carta in chat, so a number from your cap table stays out of decks, updates, FAQ answers and room answers",
+        "read",
+      ],
       ["The companies your Carta login can see, so you can pick the one this brand reads", null, "read"],
       ["Never reads named shareholders or their holdings. Never issues equity, approves anything or sends email.", null, "never"],
     ]);
+    // The check's line says its figures stay in memory a minute, and only whether one matched is used.
+    expect(manifest.shares[1]!.where).toBe("Kept in this server's memory for about a minute, never stored. Only whether a number matched is used, never the figure.");
     expect(mcpMethod(manifest)!.toolErrors).toEqual({
       code: ["error.code", "code"],
       role: ["role_required", "scope_required"],

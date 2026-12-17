@@ -448,3 +448,19 @@ describe("normaliseFigureText, the text a figure is read from", () => {
     expect(normaliseFigureText("10\u00b2 and \u00bd and \u2469")).toBe("10\u00b2 and \u00bd and \u2469");
   });
 });
+
+describe("time", () => {
+  it("normalises and reads in time linear in the text's length", () => {
+    const ms = (f: () => unknown) => {
+      f();
+      const t0 = performance.now();
+      f();
+      return performance.now() - t0;
+    };
+    // Each takes a few milliseconds, where a pass quadratic in the length takes seconds. The limits are generous, for a busy machine.
+    expect(ms(() => normaliseFigureText("\u200b".repeat(20_000)))).toBeLessThan(500);
+    const numbers = Array.from({ length: 10_000 }, (_, i) => String(i % 100)).join(" ").slice(0, 30_000);
+    expect(ms(() => capPlaceMatches([{ where: "answer", text: numbers }], [{ where: "answer", text: numbers.slice(0, 15_000) }], FORMS))).toBeLessThan(500);
+    expect(ms(() => capCouldMatch([{ where: "answer", text: `$19 million${" ".repeat(30_000)}x 850 thousand` }]))).toBeLessThan(500);
+  });
+});

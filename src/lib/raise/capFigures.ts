@@ -408,55 +408,68 @@ function wordFigure(raw: string): { value: number; precision: number; big?: numb
 const INVISIBLE = /[\u200b-\u200d\u2060\u00ad]/;
 const ND = /\p{Nd}/u;
 const MARK = /\p{M}/u;
+/** Kept as written: superscript and subscript digits and the other number signs, so "10\u00b2" is never 102. */
+const KEEP = /^\p{No}/u;
 /** The value of a decimal digit in any script: digits come in runs of ten from zero, so it is its place in its run. */
 function digitOf(cp: number): number {
   let start = cp;
-  while (start > 0 && ND.test(String.fromCodePoint(start - 1))) start--;
+  while (start > 0 && cp - start < 60 && ND.test(String.fromCodePoint(start - 1))) start--;
   return (cp - start) % 10;
 }
+/** A letter and the marks on it, or any other character, as the matcher reads it. */
+function plainOf(cluster: string): string {
+  return KEEP.test(cluster) || cluster.length > 32 ? cluster : cluster.normalize("NFKC");
+}
+const digitLike = (c: string | undefined) => !!c && (ND.test(c) || /^[0-9]$/.test(c.normalize("NFKC")));
 
 /**
  * Text as the matcher reads it, each character with where it came from: NFKC (full width digits,
  * signs and letters as their plain forms; a figure space, thin space or narrow no break space as a
  * space), every decimal digit in any script as 0 to 9 (Arabic, Persian, Devanagari and the rest),
- * the Arabic thousands separator as a comma and its decimal separator as a dot, and zero width
- * characters and soft hyphens next to a digit dropped, so they never split a figure from its marks,
- * its sign or its scale. Superscript and subscript digits stay as
- * they are, so "10\u00b2" is never 102.
+ * the Arabic thousands separator as a comma and its decimal separator as a dot, and characters that
+ * show nothing dropped next to a digit, so they never split a figure from its marks, its sign or
+ * its scale. Superscript and subscript digits stay as they are, so "10\u00b2" is never 102. Linear
+ * in the text's length: a run of characters that show nothing is looked at once, a letter takes at
+ * most 32 marks, and whether the last character kept was a digit is remembered, never looked up.
  */
 function normalisedWithPlaces(text: string): { text: string; from: number[]; to: number[] } {
-  const chars = [...text];
-  let out = "";
+  const chars = Array.from(text);
+  const parts: string[] = [];
   const from: number[] = [];
   const to: number[] = [];
   let at = 0;
-  const digitLike = (c: string | undefined) => !!c && (ND.test(c) || /^[0-9]$/.test(c.normalize("NFKC")));
-  for (let i = 0; i < chars.length; i++) {
-    let c = chars[i]!;
-    if (INVISIBLE.test(c)) {
-      let j = i + 1;
-      while (j < chars.length && INVISIBLE.test(chars[j]!)) j++;
-      if (/\d$/.test(out) || digitLike(chars[j])) {
-        at += c.length;
-        continue;
-      }
+  let lastDigit = false;
+  const emit = (y: string, start: number, end: number) => {
+    parts.push(y);
+    for (let k = 0; k < y.length; k++) {
+      from.push(start);
+      to.push(end);
     }
-    // A letter and the marks on it are read together, so a word written with combining accents reads as one written composed.
-    while (i + 1 < chars.length && MARK.test(chars[i + 1]!)) c += chars[++i]!;
-    const end = at + c.length;
-    const plain = /\p{No}/u.test(c) ? c : c.normalize("NFKC");
-    for (const x of plain) {
+    lastDigit = /\d$/.test(y);
+  };
+  for (let i = 0; i < chars.length; ) {
+    if (INVISIBLE.test(chars[i]!)) {
+      // A run of them at once, dropped when it touches a digit.
+      let j = i;
+      let len = 0;
+      while (j < chars.length && INVISIBLE.test(chars[j]!)) len += chars[j++]!.length;
+      if (lastDigit || digitLike(chars[j])) at += len;
+      else for (; i < j; i++) emit(chars[i]!, at, (at += chars[i]!.length));
+      i = j;
+      continue;
+    }
+    let cluster = chars[i++]!;
+    while (i < chars.length && MARK.test(chars[i]!)) cluster += chars[i++]!;
+    const end = at + cluster.length;
+    let y = "";
+    for (const x of plainOf(cluster)) {
       const cp = x.codePointAt(0)!;
-      const y = cp > 0x7f && ND.test(x) ? String(digitOf(cp)) : x === "\u066c" ? "," : x === "\u066b" ? "." : x;
-      out += y;
-      for (let k = 0; k < y.length; k++) {
-        from.push(at);
-        to.push(end);
-      }
+      y += cp > 0x7f && ND.test(x) ? String(digitOf(cp)) : x === "\u066c" ? "," : x === "\u066b" ? "." : x;
     }
+    emit(y, at, end);
     at = end;
   }
-  return { text: out, from, to };
+  return { text: parts.join(""), from, to };
 }
 
 /**
@@ -546,8 +559,8 @@ function figureOf(fd: Found, preShared: boolean, postShared: boolean, given?: st
   return { at, end, readings: unique(readings) };
 }
 
-/** What may sit between two parts of one number on one line: a space, a comma or "and". */
-const JOIN = /^[ \t\u00a0]*,?[ \t\u00a0]*(?:and[ \t\u00a0]+)?$/i;
+/** What may sit between two parts of one number on one line: a space, a comma or "and", each at most 8 spaces long. */
+const JOIN = /^[ \t\u00a0]{0,8},?[ \t\u00a0]{0,8}(?:and[ \t\u00a0]{1,8})?$/i;
 
 /** Every figure in some plain words, where it is: digits as read above, and numbers in words, a number in two parts as one. */
 function figuresInPlain(text: string): Figure[] {
@@ -591,7 +604,7 @@ function figuresInPlain(text: string): Figure[] {
  * that is a cap figure on its own still matches. Null when they aren't one number.
  */
 function joinOf(text: string, a: Figure, fd: Found, b: Figure, postShared: boolean): Figure | null {
-  if (b.at < a.end || !JOIN.test(text.slice(a.end, b.at))) return null;
+  if (b.at < a.end || b.at - a.end > 28 || !JOIN.test(text.slice(a.end, b.at))) return null;
   const joined: Reading[] = [];
   let end = b.end;
   for (const ra of a.readings) {

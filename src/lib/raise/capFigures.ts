@@ -80,11 +80,19 @@ export interface CapFigure {
 /** A currency shown: an ISO code, "$" for any dollar, ANY for cents, or null for none. */
 const ANY = "*";
 /**
- * A figure read: where it is (numAt, where its number starts), its value, the precision it shows and its currency.
- * big is the scale it ends with when nothing follows it ("$19 million"), bare that no currency before it is read,
- * and joined that it is two parts read as one ("$19 million 850 thousand").
+ * One way to read a figure: its value, the precision it shows, its currency, and whether it is a
+ * percent or said per share. `weak`: money only from Rs with no scale, group of thousands or cents
+ * to say it is money, so before anything is read it could match only as a count would. `big`: the scale it ends with when nothing follows it ("$19
+ * million"), so a smaller part right after it may join it ("$19 million 850 thousand").
  */
-type Figure = { at: number; end: number; numAt?: number; value: number; precision: number; currency: string | null; percent: boolean; perShare: boolean; weak?: boolean; big?: number; bare?: boolean; joined?: boolean };
+type Reading = { value: number; precision: number; currency: string | null; percent: boolean; perShare: boolean; weak?: boolean; big?: number };
+/**
+ * A figure: one number where it is written, with one span (a code or sign before it that a reading
+ * uses, its digits or words, its scale, a code after it that a reading uses, and "a share"), and
+ * every way it may be read. It matches when any of its readings does. A code between two figures is
+ * read by both, each with it and without it, so both spans hold it.
+ */
+type Figure = { at: number; end: number; readings: Reading[] };
 
 const latestDay = (rows: ReadonlyArray<UseRead["rows"][number]>) => rows.reduce<string | null>((d, r) => (r.keys.day && (!d || r.keys.day > d) ? r.keys.day : d), null);
 
@@ -130,7 +138,8 @@ export function capValuesOf(reads: ReadonlyArray<Pick<UseRead, "connectionId" | 
 /** Signs and words for a currency, in lower case with no dots and a space for a hyphen ("U.S.-Dollar" is "us dollar"). "$" is any dollar, "¥" yen or yuan. */
 const SIGNS: Record<string, string> = { $: "$", us$: "USD", "us dollar": "USD", "us dollars": "USD", c$: "CAD", ca$: "CAD", a$: "AUD", au$: "AUD", nz$: "NZD", s$: "SGD", hk$: "HKD", r$: "BRL", rmb: "CNY", rs: "INR", "£": "GBP", "€": "EUR", "₹": "INR", "¥": "¥", dollar: "$", dollars: "$", pound: "GBP", pounds: "GBP", euro: "EUR", euros: "EUR",
   // Dollars in Spanish, Portuguese, Italian, Turkish and Indonesian, and the signs written after a number in Chinese and Japanese.
-  dólar: "$", dólares: "$", dolar: "$", dolares: "$", dollari: "$", 美元: "USD", ドル: "$", 人民币: "CNY", 元: "CNY", 日元: "JPY", 円: "JPY", 欧元: "EUR", 歐元: "EUR", ユーロ: "EUR" };
+  dólar: "$", dólares: "$", dolar: "$", dolares: "$", dollari: "$",
+  美元: "USD", ドル: "$", 人民币: "CNY", 元: "CNY", 日元: "JPY", 円: "JPY", 欧元: "EUR", 歐元: "EUR", ユーロ: "EUR" };
 /** Codes read in any case, as people write them in lower case too. */
 const ANY_CASE: ReadonlySet<string> = new Set(["USD", "GBP", "EUR", "CAD", "AUD", "NZD", "INR", "SGD", "CHF", "JPY", "CNY", "HKD", "SEK", "NOK", "DKK"]);
 /** Every ISO 4217 code this runtime knows (Carta gives a cap table's currency as one): any other than ANY_CASE counts only written in capitals. */
@@ -190,14 +199,20 @@ const NEEDS_CURRENCY = new Set(["mm", "mn", "mln", "mil", "mill", "bin"]);
 const RUPEES_ONLY = new Set(["cr", "crs", "lac", "lacs", "l"]);
 const SHORT_UNITS = new Set(["k", "m", "b", "mm", "mn", "mln"]);
 
+/** Horizontal white space: a code or a scale is read on its number's own line only. */
+const H = "[^\\S\\r\\n\\u2028\\u2029]";
+/** A letter before or after a code: a code ends where a word does. Chinese and Japanese signs need no space after them. */
+const LETTER = "[a-z]";
+
 // A currency before the number: a code (in brackets or not), letters before "$", Rs or RMB, only at the start of a word, so "fraud 12" names no AUD.
-const PRE = `(?<pre>(?<![a-z])(?:us\\$|ca\\$|au\\$|nz\\$|hk\\$|[casr]\\$|rs\\.?(?=\\s?\\d)|rmb(?=\\s?\\d))|[£$€₹¥]|(?<![a-z])(?:${CODES})(?=[\\s\\d])|\\((?:${CODES})\\)(?=\\s?\\d))?\\s?`;
+const PRE = `(?<pre>(?<!${LETTER})(?:us\\$|ca\\$|au\\$|nz\\$|hk\\$|[casr]\\$|rs\\.?(?=${H}?\\d)|rmb(?=${H}?\\d))|[£$€₹¥]|(?<!${LETTER})(?:${CODES})(?=${H}|\\d)|\\((?:${CODES})\\)(?=${H}?\\d))?${H}?`;
 // Lakh groups (15,00,000, kept only with ₹ or INR), comma groups, apostrophe groups (12'000'000), space
-// groups, two or more dot groups (10.234.567), or plain digits with one decimal mark ("0,01985", never 0,019 and 85). After a currency
-// sign, a decimal with no leading zero too ($.21). Never the middle of a number: no digit, dot or comma
-// before it (a dot only after Rs that starts a word, as in Rs.1,98,50,000, never Mrs. or hrs.), and no apostrophe group mark after a digit; a
-// quote before a number ('19.85M USD') is fine.
-const NUM = "(?<![\\d,])(?<!(?<!(?<![a-z])rs)\\.)(?<!\\d['\\u2019])(?<num>\\d{1,2}(?:,\\d{2})+,\\d{3}(?![\\d,])(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d{3}){2,}(?:,\\d+)?|\\d{1,3}(?:,\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:['\\u2019]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d+(?:[.,]\\d+)?|(?<=[$£€₹¥])\\.\\d+)";
+// groups, two or more dot groups (10.234.567), or plain digits with one decimal mark ("0,01985", never
+// 0,019 and 85). After a currency sign, a decimal with no leading zero too ($.21). Never the middle of
+// a number: no digit, dot or comma before it (a dot only after Rs that starts a word, as in
+// Rs.1,98,50,000, never Mrs. or hrs.), and no apostrophe group mark after a digit; a quote before a
+// number ('19.85M USD') is fine.
+const NUM = `(?<![\\d,])(?<!(?<!(?<!${LETTER})rs)\\.)(?<!\\d['\\u2019])(?<num>\\d{1,2}(?:,\\d{2})+,\\d{3}(?![\\d,])(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d{3}){2,}(?:,\\d+)?|\\d{1,3}(?:,\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:['\\u2019]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d+(?:[.,]\\d+)?|(?<=[$£€₹¥])\\.\\d+)`;
 const LAKHS = /^\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d+)?$/;
 const EXP = "(?:e\\+?(?<exp>\\d{1,2}))?";
 // A scale word ends where a word does, in Latin or Cyrillic letters; "mil millones" before "mil".
@@ -211,86 +226,107 @@ const UNIT_WORDS = [
   "千万", "千萬", "百万", "百萬", "万", "萬", "億", "亿", "천만", "만", "억",
   "crs?\\.?", "lacs?", "mio\\.?", "mln\\.?", "mill\\.?", "mil\\.?", "mm", "mn\\.?", "bn\\.?", "k", "m", "b", "l",
 ].join("|");
-const UNIT = `(?:(?<gap>\\s?-?\\s?)(?<unit>${UNIT_WORDS})(?:(?<=[万萬億亿만억])|(?![a-z\\u00c0-\\u024f\\u0400-\\u04ff]))|\\s?(?<cent>¢))?`;
+// A Chinese, Japanese or Korean scale may have more digits right after it ("1億2000万円").
+const UNIT = `(?:(?<gap>${H}?-?${H}?)(?<unit>${UNIT_WORDS})(?:(?<=[万萬億亿만억])|(?![a-z\\u00c0-\\u024f\\u0400-\\u04ff]))|${H}?(?<cent>¢))?`;
 // After the number, or after a hyphen ("12-million-dollar"): a code or a word ("US dollars", "U.S. dollars",
 // "US-Dollar", "US$", "U.S.$", "RMB"), in brackets or not, or a sign right after a scale ("12 M$", "1,5 M€").
 // Read ahead, never taken: a code between two figures ("19.85M USD 18.2M EUR", "$19.85M (EUR 18.2M)") is
-// the one before's code after it and the next one's code before it, and each figure weighs its own.
-// "de", "di" or "d'" before it too ("12 millones de dólares", "12 millions d'euros"), and the signs Chinese and Japanese write after a number ("12億円").
-const POST = `(?<after>(?:[\\s-]?(?:(?:de|di)\\s|d['\\u2019])?\\(?(?<post>u\\.?\\s?s\\.?[\\s-]?dollars?|u\\.?\\s?s\\.?\\s?\\$(?!\\d)|rmb|${CODES}|dollars?|d[oó]lar(?:es)?|dollari|pounds?|euros?|人民币|美元|日元|欧元|歐元|円|元|ドル|ユーロ|[$£€₹¥](?!\\d))\\)?(?![a-z]))?)`;
-const SHARE = "(?<share>(?:\\s+(?:a|per|each)\\s+|\\s?\\/\\s?)share(?![a-z]))?";
-const DIGITS = new RegExp(`${PRE}${NUM}${EXP}${UNIT}(?=${POST}${SHARE})`, "gi");
+// read by both. "de", "di" or "d'" before it too ("12 millones de dólares", "12 millions d'euros"),
+// dollars in other languages, and the signs Chinese and Japanese write after a number ("12億円").
+const POST = `(?<after>(?:(?:${H}|-)?(?:(?:de|di)${H}|d['\\u2019])?\\(?(?<post>u\\.?${H}?s\\.?(?:${H}|-)?dollars?|u\\.?${H}?s\\.?${H}?\\$(?!\\d)|rmb|${CODES}|dollars?|d[oó]lar(?:es)?|dollari|pounds?|euros?|人民币|美元|日元|欧元|歐元|円|元|ドル|ユーロ|[$£€₹¥](?!\\d))\\)?(?!${LETTER}))?)`;
+const SHARE = `(?<share>(?:${H}+(?:a|per|each)${H}+|${H}?\\/${H}?)share(?!${LETTER}))?`;
+const DIGITS = new RegExp(`${PRE}${NUM}${EXP}${UNIT}(?=${POST}${SHARE})`, "giud");
 
-/** A number as written, to its value and how many decimals it shows. */
-function numberOf(raw: string): { value: number; decimals: number } | null {
-  let t = raw.replace(/[ \u00a0\u202f'\u2019]/g, "");
-  if (LAKHS.test(t)) t = t.replace(/,/g, "");
-  else if (/^\d{1,3}(?:\.\d{3}){2,}(?:,\d+)?$/.test(t)) t = t.replace(/\./g, "").replace(",", ".");
-  else if (/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(t)) t = t.replace(/,/g, "");
-  else t = t.replace(",", ".");
+/** A number as written, to its value, how many decimals it shows, and whether it groups its thousands. */
+function numberOf(raw: string): { value: number; decimals: number; grouped: boolean } | null {
+  let t = raw.replace(/[   '’]/g, "");
+  let grouped = t !== raw;
+  if (LAKHS.test(t)) {
+    t = t.replace(/,/g, "");
+    grouped = true;
+  } else if (/^\d{1,3}(?:\.\d{3}){2,}(?:,\d+)?$/.test(t)) {
+    t = t.replace(/\./g, "").replace(",", ".");
+    grouped = true;
+  } else if (/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(t)) {
+    t = t.replace(/,/g, "");
+    grouped = true;
+  } else t = t.replace(",", ".");
   const value = Number(t);
   if (!Number.isFinite(value)) return null;
-  return { value, decimals: t.includes(".") ? t.split(".")[1]!.length : 0 };
+  return { value, decimals: t.includes(".") ? t.split(".")[1]!.length : 0, grouped };
 }
 
-/** Every figure in digits, where it is, with the precision it shows. */
-function digitFigures(text: string): Figure[] {
-  const out: Figure[] = [];
-  // Where the code the figure before read ahead lies, so a figure that takes it as its own code before is read without it too.
-  let aheadFrom = -1;
-  let aheadTo = -1;
+/** Scales a reading of a count never takes when the figure had a rupee code before it: "Rs 1.2 Cr" is rupees or nothing. */
+const INDIAN = new Set(["lakh", "lakhs", "crore", "crores", "cr", "crs", "lac", "lacs", "l"]);
+
+/** A code before or after a number, where it is. */
+type Code = { text: string; at: number; end: number };
+/**
+ * A number found, before it is read: where it is, the codes either side of it, and how to read it
+ * in a currency. `read` gives the readings for a currency shown, and whether they take the scale
+ * written (so the span runs to it).
+ */
+type Found = {
+  numAt: number;
+  numEnd: number;
+  /** Where the number and its scale as written end. */
+  unitEnd: number;
+  pre?: Code;
+  post?: Code;
+  share?: { end: number };
+  read: (currency: string | null, how: { weakCode: boolean; rupeeSaid: boolean }) => { readings: Reading[]; end: number };
+};
+
+/** Every number in digits, where it is, with how to read it. */
+function digitsFound(text: string): Found[] {
+  const out: Found[] = [];
   for (const m of text.matchAll(DIGITS)) {
-    const whole = m[0];
-    const { pre, num, exp, gap, unit: unitRaw, cent, after, post, share } = m.groups ?? {};
-    const start = m.index ?? 0;
-    const shared = !!pre && start < aheadTo && start + pre.length > aheadFrom;
-    aheadFrom = start + whole.length;
-    aheadTo = post ? aheadFrom + (after ?? "").length : -1;
-    const n = numberOf(num!);
+    const g = m.groups ?? {};
+    const ix = (m as RegExpMatchArray & { indices: { groups: Record<string, [number, number] | undefined> } }).indices.groups;
+    const n = numberOf(g.num!);
     if (!n) continue;
-    const numAt = start + whole.indexOf(num!);
-    // The currency before the number wins; one after only narrows a "$" or yen sign ("$12M CAD"). A code
-    // before that the figure before read ahead may be that figure's alone ("19,850,000 USD 10,000,000
-    // shares"), so the figure is read without it as well.
-    const before = currencyOf(pre);
-    const first = currencyBetween(before, currencyOf(post));
-    // The code before is part of the figure when the figure reads it: its own, or a sign the code after narrows.
-    const withPre = !!before && (first === before || !!(first && NARROWS[before]?.has(first)));
-    const readings = [{ shown: first, withPre }, ...(shared ? [{ shown: currencyBetween(null, currencyOf(post)), withPre: false }] : [])];
-    for (const [i, { shown, withPre }] of readings.entries()) {
-      if (readings.findIndex((r) => r.shown === shown) !== i) continue;
-      let currency = shown;
-      // Lakh groups are read only as rupees.
-      if (LAKHS.test(num!) && currency !== "INR") continue;
-      let unit = (unitRaw ?? cent ?? "").toLowerCase().replace(/[\s.]/g, "");
-      // A word read as no currency ("all 12M"), or a code the figure is read without, is no part of it.
-      const at = pre && !withPre ? numAt : start + (whole.length - whole.trimStart().length);
-      // The figure runs to its code after it and "a share", read ahead (clamped to the next figure in figuresIn).
-      let end = start + whole.length + (post ? (after ?? "").length : 0) + (share ?? "").length;
-      // A short unit after a space or a hyphen, or mm, mn, mln, mil, mill and bin, is a scale only with a currency, and Cr, L or lacs only with rupees.
-      if (unit && ((!currency && (NEEDS_CURRENCY.has(unit) || (SHORT_UNITS.has(unit) && gap))) || (RUPEES_ONLY.has(unit) && currency !== "INR"))) {
-        unit = "";
-        const numEnd = whole.indexOf(num!) + num!.length;
-        end = start + numEnd + (whole.slice(numEnd).match(/^e\+?\d{1,2}/i)?.[0].length ?? 0);
-      }
-      const percent = unit === "%" || /^per\s?cent$|^percent$|^pc$/.test(unit);
-      // "$12 mil" is twelve million in English and twelve thousand in Spanish and Portuguese ("R$ 12 mil"): read both.
-      for (let scale of unit === "mil" ? [1e6, 1e3] : [SCALES[unit] ?? 1]) {
-        if (/^(?:us)?cents?$|^¢$/.test(unit)) {
-          scale = 0.01;
-          currency = currency ?? (unit.startsWith("us") ? "USD" : ANY);
+    const [numAt, numOnlyEnd] = ix.num!;
+    const expEnd = ix.exp ? ix.exp[1] : numOnlyEnd;
+    const unitSpan = ix.unit ?? ix.cent;
+    const unitRaw = (g.unit ?? g.cent ?? "").toLowerCase().replace(/[\s.]/g, "");
+    const gap = !!g.gap;
+    const pre = g.pre && ix.pre ? { text: g.pre, at: ix.pre[0], end: ix.pre[1] } : undefined;
+    const post = g.post && ix.after ? { text: g.post, at: ix.after[0], end: ix.after[1] } : undefined;
+    const share = g.share && ix.share ? { end: ix.share[1] } : undefined;
+    const num = g.num!;
+    const tens = 10 ** Number(g.exp ?? 0);
+    out.push({
+      numAt,
+      numEnd: expEnd,
+      unitEnd: unitSpan ? unitSpan[1] : expEnd,
+      pre,
+      post,
+      share,
+      read: (shown, how) => {
+        let currency = shown;
+        // Lakh groups are read only as rupees.
+        if (LAKHS.test(num) && currency !== "INR") return { readings: [], end: expEnd };
+        let unit = unitRaw;
+        // A short unit after a space or a hyphen, or mm, mn, mln, mil, mill, mi, bi and bin, is a scale only with a currency,
+        // Cr, L or lacs only with rupees, and a count after a rupee code takes no Indian scale.
+        if (unit && ((!currency && (NEEDS_CURRENCY.has(unit) || (SHORT_UNITS.has(unit) && gap))) || (RUPEES_ONLY.has(unit) && currency !== "INR") || (!currency && how.rupeeSaid && INDIAN.has(unit)))) unit = "";
+        const end = unit && unitSpan ? unitSpan[1] : expEnd;
+        const percent = unit === "%" || /^per\s?cent$|^percent$|^pc$/.test(unit);
+        const readings: Reading[] = [];
+        // "$12 mil" is twelve million in English and twelve thousand in Spanish and Portuguese ("R$ 12 mil"): read both.
+        for (let scale of unit === "mil" ? [1e6, 1e3] : [SCALES[unit] ?? 1]) {
+          if (/^(?:us)?cents?$|^¢$/.test(unit)) {
+            scale = 0.01;
+            currency = currency ?? (unit.startsWith("us") ? "USD" : ANY);
+          }
+          const big = scale >= 1e3 && !post && !share && !percent ? scale : undefined;
+          // Money only from a code that is a word too is weak, unless a scale, a group of thousands or cents say it is money.
+          const weak = how.weakCode && currency !== null && !(scale >= 1e3 || n.grouped || n.decimals === 2);
+          readings.push({ value: n.value * tens * scale, precision: 10 ** -n.decimals * tens * scale, currency, percent, perShare: !!share, ...(weak ? { weak } : {}), ...(big ? { big } : {}) });
         }
-        const tens = 10 ** Number(exp ?? 0);
-        // "Rs" before a number is rupees, or restricted stock, a port or a car ("RS 10,000,000", "RS 232"): read both ways, and
-        // as rupees it makes a figure one that could match only as a count would, or said per share.
-        const rupeeWord = withPre && currency === "INR" && /^rs\.?$/i.test(pre!.trim());
-        // A scale with nothing after it may be followed by a smaller part ("$19 million 850 thousand"), joined in figuresIn.
-        const big = scale >= 1e3 && !post && !share && !percent ? scale : undefined;
-        const figure: Figure = { at, end, numAt, value: n.value * tens * scale, precision: 10 ** -n.decimals * tens * scale, currency, percent, perShare: !!share, ...(rupeeWord ? { weak: true } : {}), ...(big ? { big } : {}), bare: at === numAt };
-        out.push(figure);
-        if (currency && (WORDLIKE.has(currency) || rupeeWord)) out.push({ ...figure, at: rupeeWord ? numAt : figure.at, currency: null, weak: undefined, bare: true });
-      }
-    }
+        return { readings, end };
+      },
+    });
   }
   return out;
 }
@@ -306,11 +342,12 @@ const WORD = `(?:${[...Object.keys(SMALL), ...Object.keys(BIG), "hundred", "poin
  * Starting with a number, "a" or "half a" before a scale word, then more number words, "and" or "and
  * a half"; a currency code before it ("USD twelve million"), or a code or word after it, after a
  * space or a hyphen ("twelve million USD", "twelve million U.S. dollars", "twelve million US-Dollar",
- * "twelve-million-dollar", "twenty-one US cents"), RMB either side, and "a share" or "/share".
+ * "twelve-million-dollar", "twenty-one US cents"), RMB either side, and "a share" or "/share". On one line.
  */
+const WH = `(?:${H}|-)+`;
 const WORDS = new RegExp(
-  `(?:\\b(?<pre>rmb|${CODES})\\s+)?\\b(?<num>(?:${Object.keys(SMALL).join("|")}|a(?=[\\s-]+${SCALE_WORD})|half[\\s-]+a(?=[\\s-]+${SCALE_WORD}))(?:[\\s-]+(?:and[\\s-]+)?(?:a[\\s-]+half|${WORD}))*)\\b(?<pct>\\s*(?:per\\s?cent|percent))?(?=(?<after>(?:[\\s-]+(?<cur>u\\.?\\s?s\\.?[\\s-]?(?:dollars?|cents?)|dollars?|pounds?|euros?|cents?|rmb|${CODES})(?![a-z]))?)(?<share>(?:\\s+(?:a|per|each)\\s+|\\s?\\/\\s?)share\\b)?)`,
-  "gi",
+  `(?:\\b(?<pre>rmb|${CODES})${H}+)?\\b(?<num>(?:${Object.keys(SMALL).join("|")}|a(?=${WH}${SCALE_WORD})|half${WH}a(?=${WH}${SCALE_WORD}))(?:${WH}(?:and${WH})?(?:a${WH}half|${WORD}))*)\\b(?<pct>${H}*(?:per${H}?cent|percent))?(?=(?<after>(?:${WH}(?<cur>u\\.?${H}?s\\.?(?:${H}|-)?(?:dollars?|cents?)|dollars?|pounds?|euros?|cents?|rmb|${CODES})(?![a-z]))?)(?<share>(?:${H}+(?:a|per|each)${H}+|${H}?\\/${H}?)share\\b)?)`,
+  "gid",
 );
 
 /** A number in words, with the precision its words show: "twenty million" to the nearest million, "a hundred and twenty thousand" to the nearest thousand. */
@@ -436,94 +473,157 @@ function figuresIn(raw: string): Figure[] {
   const { text, from, to } = normalisedWithPlaces(raw);
   const back = (i: number) => (i < from.length ? from[i]! : raw.length);
   const backEnd = (i: number) => (i <= 0 ? 0 : to[i - 1]!);
-  return figuresInPlain(text).map((f) => ({ ...f, at: back(f.at), end: backEnd(f.end), ...(f.numAt === undefined ? {} : { numAt: back(f.numAt) }) }));
+  return figuresInPlain(text).map((f) => ({ ...f, at: back(f.at), end: backEnd(f.end) }));
+}
+
+/** Every number in words, where it is, with how to read it, from text whose numbers in digits are blanked. */
+function wordsFound(text: string): Found[] {
+  const out: Found[] = [];
+  for (const m of text.matchAll(WORDS)) {
+    const g = m.groups ?? {};
+    const ix = (m as RegExpMatchArray & { indices: { groups: Record<string, [number, number] | undefined> } }).indices.groups;
+    const f = wordFigure(g.num ?? "");
+    if (!f) continue;
+    // "twenty-one cents" is 0.21 in some currency, shown to the cent; "US cents" in US dollars.
+    const cents = /^(?:u\.?\s?s\.?[\s-]?)?cents?$/i.exec(g.cur ?? "");
+    const numAt = ix.num![0];
+    const numEnd = cents && ix.after ? ix.after[1] : ix.pct ? ix.pct[1] : ix.num![1];
+    const share = g.share && ix.share ? { end: ix.share[1] } : undefined;
+    const post = g.cur && !cents && ix.after ? { text: g.cur, at: ix.after[0], end: ix.after[1] } : undefined;
+    const scaled = /thousand|million|billion/i.test(g.num ?? "");
+    out.push({
+      numAt,
+      numEnd,
+      unitEnd: numEnd,
+      pre: g.pre && ix.pre ? { text: g.pre, at: ix.pre[0], end: ix.pre[1] } : undefined,
+      post,
+      share,
+      read: (shown, how) => {
+        const currency = cents ? (/^u/i.test(cents[0]) ? "USD" : ANY) : shown;
+        const big = f.big && !post && !share && !g.pct ? f.big : undefined;
+        const weak = how.weakCode && currency !== null && !scaled;
+        const r: Reading = { value: cents ? f.value / 100 : f.value, precision: cents ? f.precision / 100 : f.precision, currency, percent: !!g.pct, perShare: !!share, ...(weak ? { weak } : {}), ...(big ? { big } : {}) };
+        return { readings: [r], end: numEnd };
+      },
+    });
+  }
+  return out;
+}
+
+const readingKey = (r: Reading) => `${r.value.toPrecision(12)}|${r.precision.toPrecision(12)}|${r.currency}|${r.percent}|${r.perShare}|${!!r.weak}|${r.big ?? 0}`;
+const unique = (readings: Reading[]) => [...new Map(readings.map((r) => [readingKey(r), r])).values()];
+
+/**
+ * A number found, as one figure: read with each currency its codes may give. A code the figure
+ * before or after shares, a code that is a word too, and Rs are each read with the number and
+ * without it, so a count before the next figure's code stays a count ("10,000,000 (USD 0.0001
+ * par)"). `given` reads a second part in the first part's currency ("₹1 Cr 98.5 L").
+ */
+function figureOf(fd: Found, preShared: boolean, postShared: boolean, given?: string | null): Figure | null {
+  const b0 = given !== undefined ? given : fd.pre ? currencyOf(fd.pre.text) : null;
+  const a0 = fd.post ? currencyOf(fd.post.text) : null;
+  const rupee = given === undefined && !!fd.pre && b0 === "INR" && /^rs\.?$/i.test(fd.pre.text.trim());
+  const befores = b0 && given === undefined && (preShared || WORDLIKE.has(b0) || rupee) ? [b0, null] : [b0];
+  const afters = a0 && (postShared || WORDLIKE.has(a0)) ? [a0, null] : [a0];
+  const readings: Reading[] = [];
+  let at = fd.numAt;
+  let end = fd.numEnd;
+  for (const b of befores) {
+    for (const a of afters) {
+      const shown = currencyBetween(b, a);
+      const usesPre = !!b && (shown === b || !!(shown && NARROWS[b]?.has(shown)));
+      const usesPost = !!a && shown === a;
+      const weakCode = given === undefined && usesPre && rupee && !usesPost;
+      const got = fd.read(shown, { weakCode, rupeeSaid: b0 === "INR" });
+      if (!got.readings.length) continue;
+      readings.push(...got.readings);
+      if (usesPre && given === undefined && fd.pre) at = Math.min(at, fd.pre.at);
+      end = Math.max(end, usesPost && fd.post ? fd.post.end : got.end);
+    }
+  }
+  if (!readings.length) return null;
+  if (fd.share) end = Math.max(end, fd.share.end);
+  return { at, end, readings: unique(readings) };
 }
 
 /** What may sit between two parts of one number on one line: a space, a comma or "and". */
 const JOIN = /^[ \t\u00a0]*,?[ \t\u00a0]*(?:and[ \t\u00a0]+)?$/i;
 
-/**
- * Two parts of one number, as one figure: a part that ends with a scale and shows it whole ("$19
- * million", "nineteen million") and a smaller one right after it with no currency before it ("850
- * thousand", "eight hundred and fifty thousand dollars"), so "$19 million 850 thousand" is $19,850,000
- * to the thousand. The parts are kept too, so a part that is a cap figure on its own still matches.
- */
-function joinedParts(text: string, figures: readonly Figure[]): Figure[] {
-  const out: Figure[] = [];
-  let open: Figure[] = [];
-  const places = [...new Set(figures.map((f) => f.at))];
-  for (const at of places) {
-    const here = figures.filter((f) => f.at === at);
-    const joined: Figure[] = [];
-    for (const a of open) {
-      for (const b of here) {
-        if (!a.big || !b.bare || b.percent || b.value >= a.big || a.precision < a.big || !JOIN.test(text.slice(a.end, b.at))) continue;
-        const currency = currencyBetween(a.currency, b.currency);
-        if (joined.some((j) => j.currency === currency && j.value === a.value + b.value)) continue;
-        joined.push({ ...b, at: a.at, numAt: a.numAt ?? a.at, value: a.value + b.value, currency, weak: a.weak, bare: a.bare, joined: true });
-      }
-    }
-    out.push(...joined);
-    open = [...here, ...joined];
-  }
-  return out;
-}
-
-/** Every figure in some plain words, where it is: digits as read above, and numbers in words. */
+/** Every figure in some plain words, where it is: digits as read above, and numbers in words, a number in two parts as one. */
 function figuresInPlain(text: string): Figure[] {
-  const out = digitFigures(text);
-  // A scale word that belongs to a figure in digits ("2 million") is no figure of its own.
-  let rest = text;
-  // Blank from the number on, so a code before it stays for a number in words that reads it ahead ("twelve million USD 2 years ago").
-  for (const f of out) {
-    const from = f.numAt ?? f.at;
-    rest = rest.slice(0, from) + " ".repeat(Math.max(0, f.end - from)) + rest.slice(f.end);
+  const digits = digitsFound(text);
+  // The numbers in digits and their scales are blanked, never their codes, so a number in words reads a code beside one.
+  let rest = "";
+  let from = 0;
+  for (const d of digits) {
+    rest += text.slice(from, d.numAt) + " ".repeat(Math.max(0, d.unitEnd - d.numAt));
+    from = Math.max(from, d.unitEnd);
   }
-  for (const m of rest.matchAll(WORDS)) {
-    const g = m.groups ?? {};
-    const f = wordFigure(g.num ?? "");
-    const at = m.index ?? 0;
-    if (!f) continue;
-    // "twenty-one cents" is 0.21 in some currency, shown to the cent; "US cents" in US dollars.
-    const cents = /^(?:u\.?\s?s\.?[\s-]?)?cents?$/i.exec(g.cur ?? "");
-    const currency = cents ? (/^u/i.test(cents[0]) ? "USD" : ANY) : currencyBetween(currencyOf(g.pre), currencyOf(g.cur));
-    const value = cents ? f.value / 100 : f.value;
-    const precision = cents ? f.precision / 100 : f.precision;
-    // A word read as no currency ("all twelve million"), or one a code after replaced, is no part of the figure.
-    const pre = currencyOf(g.pre);
-    const from = g.pre && (!pre || (currency !== pre && !(currency && NARROWS[pre]?.has(currency)))) ? at + m[0].indexOf(g.num ?? "") : at;
-    const big = f.big && !g.cur && !g.share && !g.pct ? f.big : undefined;
-    const figure: Figure = { at: from, end: at + m[0].length + (g.cur ? (g.after ?? "").length : 0) + (g.share ?? "").length, value, precision, currency, percent: !!g.pct, perShare: !!g.share, ...(big ? { big } : {}), bare: from === at && !g.pre };
-    out.push(figure);
-    if (currency && WORDLIKE.has(currency)) out.push({ ...figure, currency: null });
+  rest += text.slice(from);
+  const found = [...digits, ...wordsFound(rest)].sort((a, b) => a.numAt - b.numAt);
+  // A code between two numbers on one line belongs to either.
+  const shared = found.map((fd, i) => {
+    const next = found[i + 1];
+    return !!(fd.post && next?.pre && fd.post.end > next.pre.at && next.pre.end > fd.post.at);
+  });
+  const out: Figure[] = [];
+  let open: { fig: Figure; open: boolean } | null = null;
+  for (const [i, fd] of found.entries()) {
+    const fig = figureOf(fd, i > 0 && shared[i - 1]!, shared[i]!);
+    if (!fig) continue;
+    const joined: Figure | null = open && open.open && !fd.pre ? joinOf(text, open.fig, fd, fig, shared[i]!) : null;
+    if (joined) {
+      open = { fig: joined, open: !fd.post && !fd.share };
+      continue;
+    }
+    if (open) out.push(open.fig);
+    open = { fig, open: !fd.post && !fd.share };
   }
-  out.sort((a, b) => a.at - b.at);
-  out.push(...joinedParts(text, out));
-  out.sort((a, b) => a.at - b.at);
-  // A code read ahead may be the next figure's own: a figure's span stops where the next one starts.
-  for (let i = 0; i < out.length; i++) {
-    const next = out.slice(i + 1).find((f) => f.at > out[i]!.at);
-    if (out[i]!.joined || !next || out[i]!.end <= next.at) continue;
-    let end = Math.max(next.at, out[i]!.at + 1);
-    while (end > out[i]!.at + 1 && /\s/.test(text[end - 1]!)) end--;
-    out[i] = { ...out[i]!, end };
-  }
+  if (open) out.push(open.fig);
   return out;
 }
 
-/** How many significant digits a figure shows: "$20M" two, "$1M" one, "$19,850,000" eight. */
-const shownDigits = (f: Pick<Figure, "value" | "precision">) => String(Math.round(f.value / f.precision)).replace(/^0+/, "").length;
+/**
+ * Two parts of one number as one figure: a part that ends with a scale and shows it whole ("$19
+ * million", "₹1 Cr") and a smaller part right after it, with spaces, a comma or "and" between them
+ * and no code before it ("850 thousand", "98.5 L", read in the first part's currency), so "$19
+ * million, 850 thousand" is $19,850,000 to the thousand. The parts' own readings stay on the figure, so a part
+ * that is a cap figure on its own still matches. Null when they aren't one number.
+ */
+function joinOf(text: string, a: Figure, fd: Found, b: Figure, postShared: boolean): Figure | null {
+  if (b.at < a.end || !JOIN.test(text.slice(a.end, b.at))) return null;
+  const joined: Reading[] = [];
+  let end = b.end;
+  for (const ra of a.readings) {
+    if (!ra.big || ra.percent || ra.precision < ra.big) continue;
+    const under = figureOf(fd, false, postShared, ra.currency);
+    if (!under) continue;
+    end = Math.max(end, under.end);
+    for (const rb of under.readings) {
+      if (rb.percent || rb.value >= ra.big) continue;
+      joined.push({ value: ra.value + rb.value, precision: rb.precision, currency: rb.currency, percent: false, perShare: rb.perShare, ...(ra.weak ? { weak: true } : {}), ...(rb.big ? { big: rb.big } : {}) });
+    }
+  }
+  if (!joined.length) return null;
+  const part = ({ big: _big, ...r }: Reading): Reading => r;
+  return { at: a.at, end, readings: unique([...joined, ...a.readings.map(part), ...b.readings.map(part)]) };
+}
+
+/** How many significant digits a reading shows: "$20M" two, "$1M" one, "$19,850,000" eight. */
+const shownDigits = (f: Pick<Reading, "value" | "precision">) => String(Math.round(f.value / f.precision)).replace(/^0+/, "").length;
 
 /** Whether a currency shown is the cap figure's: a "$" any dollar, a yen sign yen or yuan, cents any. */
 const sameCurrency = (shown: string | null, cap: string | null) => shown !== null && cap !== null && (shown === ANY || (NARROWS[shown]?.has(cap) ?? shown === cap));
 const near = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
 
-function textMatches(f: Figure, c: CapValue): boolean {
+function textMatches(f: Reading, c: CapValue): boolean {
   if (f.percent || f.value <= 0 || shownDigits(f) < MIN_DIGITS) return false;
   if (c.meaning === "capFmvPerShare") return (sameCurrency(f.currency, c.currency) || (f.currency === null && f.perShare)) && near(f.value, c.value);
   if (c.money ? !sameCurrency(f.currency, c.currency) : f.currency !== null || f.perShare) return false;
   return near(Math.round(c.value / f.precision) * f.precision, f.value);
 }
+/** Whether a figure matches a cap figure: any of its readings does. */
+const figureMatches = (f: Figure, c: CapValue) => f.readings.some((r) => textMatches(r, c));
 
 /**
  * A typed number is exact, so it matches only a cap figure it equals: 20,000,000 never matches a
@@ -535,39 +635,51 @@ function valueMatches(v: { value: number; unit?: string; currency?: string | nul
   return v.unit !== "money";
 }
 
-/** Whether a figure could match some cap figure, before any is read: enough digits, and money with a currency (not rupees read from "Rs" alone) or a count of 10,000 or more. */
-const couldMatch = (f: Figure) => !f.percent && f.value > 0 && shownDigits(f) >= MIN_DIGITS && ((f.currency !== null && !f.weak) || f.perShare || f.value >= SMALL_COUNT);
+/** Whether a reading could match some cap figure, before any is read: enough digits, and money with a currency (not weak) or a count of 10,000 or more. */
+const couldMatch = (f: Reading) => !f.percent && f.value > 0 && shownDigits(f) >= MIN_DIGITS && ((f.currency !== null && !f.weak) || f.perShare || f.value >= SMALL_COUNT);
 /** The same for a typed number, which matches only by equality: money with a currency, or a count of 10,000 or more. */
 const couldMatchTyped = (v: { value: number; unit?: string; currency?: string | null }) => v.unit !== "percent" && v.value > 0 && (v.unit === "money" ? !!v.currency : v.value >= SMALL_COUNT);
 
 const keyOf = (p: CapPlace) => p.key ?? p.where;
 
-/** What each place held before, by its key: the figures' values and numbers typed. */
-function heldBefore(before: readonly CapPlace[]): Map<string, { figures: Figure[]; typed: Array<{ value: number; unit?: string; currency?: string | null }> }> {
-  const out = new Map<string, { figures: Figure[]; typed: Array<{ value: number; unit?: string; currency?: string | null }> }>();
+type Typed = { value: number; unit?: string; currency?: string | null };
+/** A reading said the same way: value, precision, currency, percent and per share. */
+const saidKey = (r: Reading) => `${r.value.toPrecision(12)}|${r.precision.toPrecision(12)}|${r.currency}|${r.percent}|${r.perShare}`;
+/** A number typed the same way: value, unit and currency. */
+const typedKey = (v: Typed) => `${v.value.toPrecision(12)}|${v.unit ?? null}|${v.currency ?? null}`;
+
+type Held = { readings: Reading[]; said: Set<string>; typed: Typed[]; typedSaid: Set<string> };
+
+/** What each place held before, by its key: its figures' readings and numbers typed. */
+function heldBefore(before: readonly CapPlace[]): Map<string, Held> {
+  const out = new Map<string, Held>();
   for (const p of before) {
-    const had = out.get(keyOf(p)) ?? { figures: [], typed: [] };
-    if (p.text) had.figures.push(...figuresIn(p.text));
-    for (const v of p.values ?? []) if (typeof v.value === "number") had.typed.push({ ...v, value: v.value });
+    const had = out.get(keyOf(p)) ?? { readings: [], said: new Set<string>(), typed: [], typedSaid: new Set<string>() };
+    for (const f of p.text ? figuresIn(p.text) : []) {
+      for (const r of f.readings) {
+        had.readings.push(r);
+        had.said.add(saidKey(r));
+      }
+    }
+    for (const v of p.values ?? []) {
+      if (typeof v.value !== "number") continue;
+      had.typed.push({ ...v, value: v.value });
+      had.typedSaid.add(typedKey({ ...v, value: v.value }));
+    }
     out.set(keyOf(p), had);
   }
   return out;
 }
 
-type Typed = { value: number; unit?: string; currency?: string | null };
-/** The same figure said the same way: value, precision, currency, percent and per share. */
-const sameFigure = (a: Figure, b: Figure) => near(a.value, b.value) && near(a.precision, b.precision) && a.currency === b.currency && a.percent === b.percent && a.perShare === b.perShare;
-/** The same number typed: value, unit and currency. */
-const sameTyped = (a: Typed, b: Typed) => near(a.value, b.value) && (a.unit ?? null) === (b.unit ?? null) && (a.currency ?? null) === (b.currency ?? null);
-
 /**
- * Each place's figures and numbers, with what it held before and those that weren't there before
- * said the same way (the same value in another unit or currency is new).
+ * Each place's figures and numbers, with what it held before and the readings and numbers that
+ * weren't there before said the same way (the same value in another unit or currency is new).
  */
 function newIn(places: readonly CapPlace[], before: readonly CapPlace[]) {
   const held = heldBefore(before);
+  const none: Held = { readings: [], said: new Set(), typed: [], typedSaid: new Set() };
   return places.map((p) => {
-    const had = held.get(keyOf(p)) ?? { figures: [], typed: [] };
+    const had = held.get(keyOf(p)) ?? none;
     const figures = p.text ? figuresIn(p.text) : [];
     const typed = (p.values ?? []).flatMap((v): Typed[] => (typeof v.value === "number" ? [{ ...v, value: v.value }] : []));
     return {
@@ -575,8 +687,8 @@ function newIn(places: readonly CapPlace[], before: readonly CapPlace[]) {
       had,
       figures,
       typed,
-      newFigures: figures.filter((f) => !had.figures.some((h) => sameFigure(h, f))),
-      newTyped: typed.filter((v) => !had.typed.some((h) => sameTyped(h, v))),
+      newReadings: figures.flatMap((f) => f.readings).filter((r) => !had.said.has(saidKey(r))),
+      newTyped: typed.filter((v) => !had.typedSaid.has(typedKey(v))),
     };
   });
 }
@@ -594,21 +706,21 @@ export function capCouldMatch(places: readonly CapPlace[], before: readonly CapP
 /** The places that hold a figure new to them that could match a cap figure, with none read (as capCouldMatch), in order. */
 export function capPlacesThatCouldMatch(places: readonly CapPlace[], before: readonly CapPlace[] = []): CapPlace[] {
   return newIn(places, before)
-    .filter((p) => p.newFigures.some(couldMatch) || p.newTyped.some(couldMatchTyped))
+    .filter((p) => p.newReadings.some(couldMatch) || p.newTyped.some(couldMatchTyped))
     .map((p) => p.place);
 }
 
-/** Each figure in some words that matches one of the cap figures, in order: where it is, and which figure it matched first. */
+/**
+ * Each figure in some words that matches one of the cap figures, in order: where it is (one span a
+ * figure, its codes, digits, scale and "a share" with it, however many ways it reads), and the
+ * first cap figure any of its readings matches.
+ */
 export function capFiguresIn(text: string, values: readonly CapValue[]): CapFigure[] {
   if (!values.length || !text.trim()) return [];
-  const found = figuresIn(text).flatMap((f) => {
-    const c = values.find((v) => textMatches(f, v));
-    return c ? [{ at: f.at, end: f.end, meaning: c.meaning, connector: c.connector, joined: !!f.joined }] : [];
+  return figuresIn(text).flatMap((f) => {
+    const c = values.find((v) => figureMatches(f, v));
+    return c ? [{ at: f.at, end: f.end, meaning: c.meaning, connector: c.connector }] : [];
   });
-  // A part of a number matched as a whole ("$19 million" in "$19 million 850 thousand") is shown as the whole.
-  return found
-    .filter((f) => !found.some((j) => j !== f && j.joined && j.at <= f.at && f.end <= j.end && (j.at < f.at || f.end < j.end)))
-    .map(({ joined: _joined, ...f }) => f);
 }
 
 /** The cap figure a number typed or charted matches exactly, or null. */
@@ -616,7 +728,7 @@ export function capValueMatch(v: { value: number; unit?: string; currency?: stri
   return values.find((c) => valueMatches(v, c)) ?? null;
 }
 
-/** How closely a figure that matched a cap figure shows it: 0 when it is the figure exactly, else the step it rounds to. */
+/** How closely a reading that matched a cap figure shows it: 0 when it is the figure exactly, else the step it rounds to. */
 const shows = (f: { value: number; precision: number }, c: CapValue) => (near(f.value, c.value) ? 0 : f.precision);
 
 /**
@@ -631,15 +743,18 @@ export function capPlaceMatches(places: readonly CapPlace[], before: readonly Ca
   if (!values.length) return [];
   const out: Array<{ where: string; meaning: MeaningKey; connector: string; connectionId: string }> = [];
   for (const { place, had, figures, typed } of newIn(places, before)) {
-    // Each cap figure an old figure here matched, and the closest any of them showed it (a number typed is exact).
+    // Each cap figure an old reading here matched, and the closest any of them showed it (a number typed is exact).
     const kept = new Map<CapValue, number>();
     const keep = (c: CapValue, step: number) => kept.set(c, Math.min(step, kept.get(c) ?? Infinity));
-    for (const f of had.figures) for (const c of values) if (textMatches(f, c)) keep(c, shows(f, c));
+    for (const r of had.readings) for (const c of values) if (textMatches(r, c)) keep(c, shows(r, c));
     for (const v of had.typed) for (const c of values) if (valueMatches(v, c)) keep(c, 0);
     const keeps = (c: CapValue, step: number) => kept.has(c) && step >= kept.get(c)!;
-    const hit =
-      figures.flatMap((f) => values.filter((c) => textMatches(f, c) && !keeps(c, shows(f, c))))[0] ??
-      typed.flatMap((v) => values.filter((c) => valueMatches(v, c) && !keeps(c, 0)))[0];
+    let hit: CapValue | undefined;
+    for (const f of figures) {
+      for (const r of f.readings) hit ??= values.find((c) => textMatches(r, c) && !keeps(c, shows(r, c)));
+      if (hit) break;
+    }
+    hit ??= typed.flatMap((v) => values.filter((c) => valueMatches(v, c) && !keeps(c, 0)))[0];
     if (hit) out.push({ where: place.where, meaning: hit.meaning, connector: hit.connector, connectionId: hit.connectionId });
   }
   return out;

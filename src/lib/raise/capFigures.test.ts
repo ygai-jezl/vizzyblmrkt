@@ -393,14 +393,25 @@ describe("matching figures against the cap figures", () => {
       ["twenty million dollars", "capPostMoney", "Carta"],
     ]);
     expect(capFiguresIn(t, [])).toEqual([]);
-    // A code read ahead is in its figure, unless the next figure starts with it: spans never overlap.
+    // One number is one figure with one span, the whole figure: its code, digits, scale and the code after.
+    // A code is read on its number's own line only, so a code before a line break is never the next figure's.
     const two = "Post money 19,850,000 USD, then 10,234,567 shares; 19,850,000 USD\n10,234,567 shares";
     expect(capFiguresIn(two, FORMS).map((f) => [two.slice(f.at, f.end), f.meaning])).toEqual([
       ["19,850,000 USD", "capPostMoney"],
       ["10,234,567", "capFullyDiluted"],
-      ["19,850,000", "capPostMoney"],
+      ["19,850,000 USD", "capPostMoney"],
       ["10,234,567", "capFullyDiluted"],
     ]);
+    // A code between two figures on one line is a reading of each, so it is in the span of the one that matches.
+    const rupees = capValuesOf([read("round_values", [{ keys: { day: "2026-05-05", currency: "INR" }, m: { capPostMoney: 19_850_000 } }])]);
+    for (const [text, caps, span] of [
+      ["Post money \u20ac18.2M (USD 19,850,000)", FORMS, "USD 19,850,000"],
+      ["EUR 18.2M USD 19.85M", FORMS, "USD 19.85M"],
+      ["Our post money was Rs 1,98,50,000 in May.", rupees, "Rs 1,98,50,000"],
+      ["Post money Rs 1.985 crore.", rupees, "Rs 1.985 crore"],
+    ] as const) {
+      expect(capFiguresIn(text, caps).map((f) => text.slice(f.at, f.end))).toEqual([span]);
+    }
     // Read from the normalised text, placed in the words as written: full width, Arabic and zero width characters stay in the span.
     const wide = "Post money \uff04\uff11\uff19\uff0c\uff18\uff15\uff10\uff0c\uff10\uff10\uff10 USD; \u0661\u0660\u066c\u0662\u0663\u0664\u066c\u0665\u0666\u0667 shares, then 19\u200b,850,000 USD.";
     expect(capFiguresIn(wide, FORMS).map((f) => [wide.slice(f.at, f.end), f.meaning])).toEqual([

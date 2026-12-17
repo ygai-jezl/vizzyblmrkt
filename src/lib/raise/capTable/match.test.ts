@@ -71,6 +71,24 @@ describe("the hold's match", () => {
   });
 });
 
+describe("the hold's balance", () => {
+  it("reads a comma before exactly three digits as a thousands mark, so round thousands never hold against a small count", () => {
+    for (const f of ["We serve 4,000 clinics.", "We sold 1,250 units.", "We have 2.000 users."]) expect(capHoldsIn(f, [1, 2, 4, 1.25]), f).toBe(false);
+    expect(capHoldsIn("We granted 4,000 options.", [4_000])).toBe(true);
+    expect(capHoldsIn("19,85 Millionen", [19_850_000])).toBe(true);
+  });
+
+  it("holds a decimal with three or more digits by its first digits whatever follows, and any other at face value or with its scale", () => {
+    for (const f of ["19.85", "$19.85 mil", "19.85 km", "Post money valuation (USD millions): 19.85"]) expect(capHoldsIn(f, [19_850_000]), f).toBe(true);
+    for (const f of ["₹12.4 Cr", "124 lacs", "₹124 L", "12.4億"]) expect(capHoldsIn(f, [124_000_000, 12_400_000]), f).toBe(true);
+    for (const f of ["1,985万円", "$19 million 850 thousand", "nineteen million, eight hundred and fifty thousand dollars"]) expect(capHoldsIn(f, [19_850_000]), f).toBe(true);
+    // A whole number never holds by its first digits: 1985 isn't 19,850,000, nor 2 thousand 2.
+    for (const f of ["We have 1985 users.", "2 thousand users"]) expect(capHoldsIn(f, [19_850_000, 2]), f).toBe(false);
+    // A range gives its scale to both ends.
+    expect(capHoldsIn("We are raising 1.5 to 2 million.", [1_500_000])).toBe(true);
+  });
+});
+
 describe("a copy of a figure as the list printed it", () => {
   const spans = (text: string, shown: string[]) => capShownSpansIn(text, shown).map((s) => text.slice(s.at, s.end));
 

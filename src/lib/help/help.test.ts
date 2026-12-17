@@ -3342,8 +3342,10 @@ describe("The cap table in the Raise kit (RAISE_CAP_TABLE_ENABLED)", () => {
     expect(text).toContain("an answer saved with a figure that could be one of its figures, such as $2.5M, 950 or 25,000, stays out of brand search too: any number with at least two digits, other than a year on its own, a percentage or a multiple.");
     expect(text).toContain("Only a brand with no cap table connected is never held.");
     expect(text).toContain("A held answer stays held until its words change: saving it again unchanged, even once your cap table can be read whole, never lets it back into brand search. When you or Vizzy change its words, it is checked again.");
-    expect(text).toContain("A number in an answer holds it when your cap table gives that number, to the digits shown, with any currency written or none, such as 19,850,000 or CHF 12.4M for a post money of CHF 12,400,000, and a count of any size, such as 950 shares.");
-    expect(text).toContain("a single digit or a zero, such as 4 share classes, never holds an answer, and nor does a percentage or a multiple.");
+    expect(text).toContain("A number in an answer holds it when your cap table gives that number, with any currency written or none, in any script's digits.");
+    expect(text).toContain("One with a decimal point and three or more digits holds by its first digits, whatever follows, such as 19.85 or 19,85 Millionen for a post money of 19,850,000.");
+    expect(text).toContain("Any other holds to the digits shown, with its scale word, such as 19,850,000, $20M, 124 lacs or 1,985万, and a count of any size, in figures or words, such as 950 shares.");
+    expect(text).toContain("a single digit or a zero, such as 4 share classes, never holds an answer, nor does 4,000 against 4 rounds, a percentage or a multiple.");
     // Copied from the list: never flagged, whatever its size or currency.
     expect(text).toContain('A figure copied from the list is never flagged as made up, whatever its size or currency, such as "4" share classes or "CHF 1,500,000", when it is copied whole: $2M or 2% is still flagged when the list shows 2 SAFEs.');
     expect(text).toContain("money with its currency shown");

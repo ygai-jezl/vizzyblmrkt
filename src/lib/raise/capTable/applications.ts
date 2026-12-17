@@ -96,7 +96,7 @@ export function capOfferOf(t: CapTable): CapOffer {
 }
 
 /** Whether some words hold one of the offer's figures, by the hold's lenient match. */
-const matchedIn = (cap: Extract<CapOffer, { state: "read" }>, answer: string) => capHoldsIn(answer, cap.holds, cap.values);
+const matchedIn = (cap: Extract<CapOffer, { state: "read" }>, answer: string) => capHoldsIn(answer, cap.holds);
 
 /**
  * The save's hold, from its offer (one rule): a new or changed answer that holds one of the cap

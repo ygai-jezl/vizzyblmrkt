@@ -148,10 +148,12 @@ export default function ApplicationDraftsHelp({
             <li>
               Reading the figures keeps none of them. A figure you or Vizzy put in an answer is saved with the answer, like anything you
               type. An answer saved with one of these figures in it stays out of brand search, so it never turns up in search or in
-              Vizzy&apos;s other work; its question still does. A number in an answer holds it when your cap table gives that number, to
-              the digits shown, with any currency written or none, such as 19,850,000 or CHF 12.4M for a post money of CHF 12,400,000,
-              and a count of any size, such as 950 shares. It needs at least two digits, so a single digit or a zero, such as 4 share
-              classes, never holds an answer, and nor does a percentage or a multiple.
+              Vizzy&apos;s other work; its question still does. A number in an answer holds it when your cap table gives that number,
+              with any currency written or none, in any script&apos;s digits. One with a decimal point and three or more digits holds by
+              its first digits, whatever follows, such as 19.85 or 19,85 Millionen for a post money of 19,850,000. Any other holds to the
+              digits shown, with its scale word, such as 19,850,000, $20M, 124 lacs or 1,985万, and a count of any size, in figures or
+              words, such as 950 shares. It needs at least two digits, so a single digit or a zero, such as 4 share classes, never holds
+              an answer, nor does 4,000 against 4 rounds, a percentage or a multiple.
             </li>
             <li>
               While your cap table connection can&apos;t be read whole for any reason, such as part of it refused, too many reads, no

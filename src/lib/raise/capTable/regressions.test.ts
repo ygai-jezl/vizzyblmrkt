@@ -188,16 +188,17 @@ const ROWS: Row[] = [
   // Round 4 security no currency and paths.
   ...held("r4 nocurrency", "r4post", ["19,850,000, after our priced round in May 2023 (from Ledgerly, as of 25 Nov).", "Invested in SAFEs and notes: 750,000. Post money: 19,850,000.", "We raised $1,500,000 in May 2023 at a $19,850,000 post money valuation."]),
   // Round 5 correctness thousands: a small count never holds round thousands (C1).
-  ...unheld("r5 thousands", "r5thousands", ["We serve 4,000 clinics.", "We have 2,000 paying customers.", "1,000 users signed up last month.", "We sold 1,250 units."], true, { fix: "C1" }),
-  ...unheld("r5 thousands", "r5thousands", ["We have 2.000 users."], true, { fix: "C1" }),
+  ...unheld("r5 thousands", "r5thousands", ["We serve 4,000 clinics.", "We have 2,000 paying customers.", "1,000 users signed up last month.", "We sold 1,250 units."], true),
+  ...unheld("r5 thousands", "r5thousands", ["We have 2.000 users."], true),
   ...unheld("r5 thousands", "r5thousands", ["We serve 4 clinics."], false),
   // Round 5 correctness words, and the year rule (S4, C3).
-  ...held("r5 words", "r5words", ["The pool reserves nine hundred and fifty shares.", "We have seven thousand four hundred and fifty shares fully diluted.", "Our pool has 1950 shares.", "The pool reserves 1950."], { fix: "S4" }),
+  ...held("r5 words", "r5words", ["The pool reserves nine hundred and fifty shares.", "We have seven thousand four hundred and fifty shares fully diluted."]),
+  ...held("r5 words", "r5words", ["Our pool has 1950 shares.", "The pool reserves 1950."], { fix: "S4" }),
   // Round 5 correctness proofs F1 to F5.
-  ...held("r5 F1", "r5proofs", ["Our seed valued us at ₹1.24 Cr post money.", "We raised $1.5 mil in our seed round.", "Post money was 124 lacs."], { fix: "S2" }),
+  ...held("r5 F1", "r5proofs", ["Our seed valued us at ₹1.24 Cr post money.", "We raised $1.5 mil in our seed round.", "Post money was 124 lacs."]),
   ...held("r5 F2", "r5proofs", ["Our option pool has 1950 shares reserved."], { fix: "S4" }),
-  ...unheld("r5 F3", "r5proofs", ["Our last fund returned 12x."], false, { fix: "C4" }),
-  ...unheld("r5 F3", "r5fmv", ["We trade at a 20x revenue multiple."], false, { fix: "C4" }),
+  ...unheld("r5 F3", "r5proofs", ["Our last fund returned 12x."], false),
+  ...unheld("r5 F3", "r5fmv", ["We trade at a 20x revenue multiple."], false),
   ...["We raised 2 Cr last year.", "We hit 2 mil in ARR.", "Rs 2 lacs a month in revenue."].map((text): Row => ({ from: "r5 F4", cap: "r5two", text, flagged: true, fix: "C5" })),
   { from: "r5 F5", cap: "r5twomillion", text: "We raised $2M in our seed.", flagged: true, whole: false, unread: false },
   // Round 5 correctness shown, the flag: a scale, currency or multiple word next to a small count makes it another figure (C5).
@@ -216,52 +217,53 @@ const ROWS: Row[] = [
   ...held("r5 forms", "r5inr", ["Post money ₹१२,४०,००,०००"]),
   // The proof's own Devanagari figure is 12,10,00,000, another number: held only as one that could be.
   ...unheld("r5 forms", "r5inr", ["Post money ₹१२,१०,००,०००"], true),
-  ...held("r5 forms", "r5jpy", ["Post money valuation of 1,985万円."], { fix: "S2" }),
-  ...held("r5 forms", "r5inr", ["We closed at a post money of ₹12.4 Cr in May 2023.", "Post money Rs. 12.4 Cr."], { fix: "S2" }),
-  ...held("r5 forms", "r5eur", ["Bewertung nach der Runde: 19,85 Millionen Euro.", "Valoracion post money de 19,85 millones de euros."], { fix: "S2" }),
-  ...held("r5 forms", "r5usd", ["We were valued at $19.85 mil post money.", "Post money of $19 million 850 thousand.", "Post money valuation (USD millions): 19.85", "Post money of nineteen million, eight hundred and fifty thousand dollars."], { fix: "S2" }),
+  ...held("r5 forms", "r5jpy", ["Post money valuation of 1,985万円."]),
+  ...held("r5 forms", "r5inr", ["We closed at a post money of ₹12.4 Cr in May 2023.", "Post money Rs. 12.4 Cr."]),
+  ...held("r5 forms", "r5eur", ["Bewertung nach der Runde: 19,85 Millionen Euro.", "Valoracion post money de 19,85 millones de euros."]),
+  ...held("r5 forms", "r5usd", ["We were valued at $19.85 mil post money.", "Post money of $19 million 850 thousand.", "Post money valuation (USD millions): 19.85", "Post money of nineteen million, eight hundred and fifty thousand dollars."]),
   ...held("r5 forms", "r5eur", ["Valorisation post money : 19 850 000 €."]),
   ...held("r5 forms", "r5small", ["７,４５０ shares fully diluted"]),
   // Round 5 security inversion: never held when read whole but not when unread (S4), and spacing inside a number (S1).
-  ...held("r5 inversion", "r5inv", ["We have seven thousand four hundred and fifty shares fully diluted.", "The pool reserves nine hundred and fifty shares.", "2023 options are still free in the pool."], { fix: "S4" }),
+  ...held("r5 inversion", "r5inv", ["We have seven thousand four hundred and fifty shares fully diluted.", "The pool reserves nine hundred and fifty shares."]),
+  ...held("r5 inversion", "r5inv", ["2023 options are still free in the pool."], { fix: "S4" }),
   ...held("r5 inversion", "r5inv", ["Post money: 19,850​,000 dollars."]),
   ...held("r5 inversion", "r5inv", ["Post money: 19 850 000."]),
   // Round 5 security e2e.
   ...held("r5 e2e", "r5inr", ["Our post money after the priced round was ₹１２,４０,００,０００."]),
-  ...held("r5 e2e", "r5inr", ["Our post money after the priced round was ₹12.4 Cr."], { fix: "S2" }),
+  ...held("r5 e2e", "r5inr", ["Our post money after the priced round was ₹12.4 Cr."]),
 ];
 
 /** Round 5 correctness probes: each form against the probe's cap numbers, whole and unread. */
 const PROBE: Array<[string, boolean, boolean, string?]> = [
   ["12,400,000 CHF", true, true], ["CHF 12.4M", true, true], ["12.4 million francs", true, true], ["$12,400,000", true, true], ["19,850,000", true, true],
   ["12.4M", true, true], ["12.4m", true, true], ["12.4 Mio.", true, true], ["12.4-million", true, true], ["12.4 mn", true, true], ["12.4mm", true, true],
-  ["12.4 bn", true, true, "S2"], ["$0.0124bn", true, true], ["0.0124 billion", true, true],
+  ["12.4 bn", true, true], ["$0.0124bn", true, true], ["0.0124 billion", true, true],
   ["12 400 000", true, true], ["12'400'000", true, true], ["12.400.000", true, true], ["12,400,000.00", true, true], ["1,24,00,000", true, true], ["1.24 crore", true, true], ["124 lakh", true, true],
   ["12,4 Mio. EUR", true, true], ["12,4M", true, true], ["€12,4M", true, true],
   ["$19.85M", true, true], ["$19.9M", true, true], ["$20M", true, true], ["19.85 million", true, true],
   ["nineteen point eight five million", true, true], ["twelve point four million", true, true], ["twelve point four million francs", true, true], ["twelve point four million CHF", true, true],
   ["$12,400,\n000", true, true], ["12,400,\n000", true, true], ["$12.4\nmillion", true, true], ["12.4\nM", true, true],
   ["1.5e6", true, true], ["1.5E6", true, true], ["$1.5e6", true, true],
-  ["between $1.4M and $1.6M", false, true], ["$1.4M-$1.5M", true, true], ["1.4-1.5M", true, true], ["1.5-2M", true, true, "C14"], ["$1.5–2M", true, true, "C14"],
+  ["between $1.4M and $1.6M", false, true], ["$1.4M-$1.5M", true, true], ["1.4-1.5M", true, true], ["1.5-2M", true, true], ["$1.5–2M", true, true],
   ["7,450 shares", true, true], ["950 shares", true, true], ["7450", true, true], ["7.45k", true, true], ["7.45 thousand", true, true],
   ["2023", false, true, "S4"], ["in 2023 we", false, false], ["20%", false, false], ["3x", false, false], ["12-percent", false, false], ["12 pc", false, false], ["12 percent", false, false],
-  ["12x", false, false, "C4"], ["12 x", false, false, "C4"], ["12 times", false, false, "C4"], ["12th", false, false, "C4"],
+  ["12x", false, false], ["12 x", false, false], ["12 times", false, false, "C4"], ["12th", false, false, "C4"],
   ["12 employees", true, true], ["12-person team", true, true], ["12pc", false, false], ["12 PC", false, false], ["12 pcs", true, true], ["12 pieces", true, true],
   ["4 clinics", false, false], ["2 SAFEs", false, false], ["1,500,000", true, true], ["1.5 million", true, true], ["one and a half million", true, true], ["1.5M users", true, true],
   ["$1.5 million", true, true], ["USD 1.5M", true, true], ["1.50M", true, true], ["1.500M", true, true],
   ["1950", false, true, "S4"], ["in 1950", false, false], ["950", true, true], ["9.5 hundred", false, true],
-  ["12.4m²", true, true], ["12.4 mi", true, true, "S2"], ["12.4km", true, true, "S2"], ["12.4 kg", true, true, "S2"], ["12.4 mins", true, true, "S2"], ["12.4ms", true, true, "S2"], ["12.4 MB", true, true, "S2"],
+  ["12.4m²", true, true], ["12.4 mi", true, true], ["12.4km", true, true], ["12.4 kg", true, true], ["12.4 mins", true, true], ["12.4ms", true, true], ["12.4 MB", true, true],
 ];
 const PROBE2: Array<[string, boolean, boolean, string?]> = [
-  ["₹1.24 Cr", true, true, "S2"], ["Rs 1.24 Cr", true, true, "S2"], ["1.24 Cr.", true, true, "S2"], ["1.24cr", true, true, "S2"], ["₹124 L", true, true, "S2"], ["124L", true, true, "S2"],
-  ["124 lac", true, true, "S2"], ["124 lacs", true, true, "S2"], ["124 lacs INR", true, true, "S2"], ["1.24 crore", true, true],
-  ["$1.5 mil", true, true, "S2"], ["1.5mil", true, true, "S2"], ["1.5 mill", true, true, "S2"], ["$1.5 Mil.", true, true, "S2"], ["1.5 mln", true, true], ["1.5 Mn", true, true], ["$1.5MM", true, true],
-  ["¥150M", true, true], ["150 million yen", true, true], ["JPY 150m", true, true], ["1.5 oku", false, true], ["1.5億", true, true, "S2"], ["¥1.5億", true, true, "S2"],
+  ["₹1.24 Cr", true, true], ["Rs 1.24 Cr", true, true], ["1.24 Cr.", true, true], ["1.24cr", true, true], ["₹124 L", true, true], ["124L", true, true],
+  ["124 lac", true, true], ["124 lacs", true, true], ["124 lacs INR", true, true], ["1.24 crore", true, true],
+  ["$1.5 mil", true, true], ["1.5mil", true, true], ["1.5 mill", true, true], ["$1.5 Mil.", true, true], ["1.5 mln", true, true], ["1.5 Mn", true, true], ["$1.5MM", true, true],
+  ["¥150M", true, true], ["150 million yen", true, true], ["JPY 150m", true, true], ["1.5 oku", false, true], ["1.5億", true, true], ["¥1.5億", true, true],
   ["12 400 000", true, true], ["CHF 12 400 000", true, true], ["12_400_000", false, true],
   ["1950 shares", true, true, "S4"], ["1950", true, true, "S4"], ["2000 shares", true, true, "S4"], ["$2000", true, true], ["2000 CHF", true, true], ["2000 francs", true, true, "S4"], ["1,950 shares", true, true],
   ["12.4 M€", true, true], ["12,4 M€", true, true], ["12,4 Mio €", true, true], ["€12,4 Mio.", true, true],
-  ["1.5 to 2 million", true, true, "C14"], ["1.5 or 2 million", true, true, "C14"], ["$1.5M to $2M", true, true], ["1.5M–2M", true, true],
-  ["1.5 millió", true, true, "S2"], ["1,5 milhão", true, true, "S2"], ["1,5 millones", true, true, "S2"], ["1,5 milioni", true, true, "S2"], ["1,5 Millionen", true, true, "S2"],
+  ["1.5 to 2 million", true, true], ["1.5 or 2 million", true, true], ["$1.5M to $2M", true, true], ["1.5M–2M", true, true],
+  ["1.5 millió", true, true], ["1,5 milhão", true, true], ["1,5 millones", true, true], ["1,5 milioni", true, true], ["1,5 Millionen", true, true],
   ["12.4m.", true, true], ["12.4M+", true, true], ["~12.4M", true, true], ["12.4M-ish", true, true],
 ];
 ROWS.push(...PROBE.map(([text, whole, unread, fix]): Row => ({ from: "r5 probe", cap: "r5probe", text, whole, unread, ...(fix ? { fix } : {}) })));

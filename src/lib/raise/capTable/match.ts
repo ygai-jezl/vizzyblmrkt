@@ -161,26 +161,77 @@ export function capShownSpansIn(words: string, shown: readonly string[]): Array<
   return spansBack(read.from, out).sort((a, b) => a.at - b.at);
 }
 
-/** A count among the shared matcher's meanings, to match a number in words as a count. */
-const COUNT: MeaningKey = PROBE.meaning;
-
 /** Two values equal within floating point, as the shared matcher compares them. */
 const near = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
 
 /** The fewest significant digits a figure shows to hold, as the shared matcher asks to match. */
 const MIN_DIGITS = 2;
+/** The fewest significant digits a number with a decimal mark shows to hold by its leading digits, whatever follows it. */
+const LEADING_DIGITS = 3;
 
-/** Scale words and cents after a number, after a space or a hyphen: "12.4M", "12.4 million", "12.4 Mio.", "12-million-euro", "15 lakh", "21 US cents". */
+/**
+ * Scale words after a number, after a space, a hyphen or none: "12.4M", "12.4 million", "12.4 Mio.",
+ * "12-million-euro", "₹1.24 Cr", "124 lacs", "$1.5 mil", "19,85 Millionen", "1,985万", "21 US cents".
+ * The hold's own list, until the shared cap figure reader gives its own.
+ */
 const SCALE: Record<string, number> = {
-  k: 1e3, thousand: 1e3, m: 1e6, mm: 1e6, mn: 1e6, mln: 1e6, mio: 1e6, million: 1e6, millions: 1e6, b: 1e9, bn: 1e9, billion: 1e9, billions: 1e9,
-  lakh: 1e5, lakhs: 1e5, crore: 1e7, crores: 1e7, cent: 0.01, cents: 0.01, "¢": 0.01,
+  k: 1e3, thousand: 1e3, thousands: 1e3, tsd: 1e3,
+  m: 1e6, mm: 1e6, mn: 1e6, mln: 1e6, mio: 1e6, mil: 1e6, mill: 1e6, million: 1e6, millions: 1e6, millones: 1e6, millón: 1e6, millon: 1e6,
+  millionen: 1e6, milioni: 1e6, milione: 1e6, milhão: 1e6, milhões: 1e6, millió: 1e6, miljoen: 1e6, miljon: 1e6, miljoner: 1e6,
+  b: 1e9, bn: 1e9, bil: 1e9, bln: 1e9, billion: 1e9, billions: 1e9, mrd: 1e9, milliarde: 1e9, milliarden: 1e9,
+  lakh: 1e5, lakhs: 1e5, lac: 1e5, lacs: 1e5, cr: 1e7, crore: 1e7, crores: 1e7,
+  cent: 0.01, cents: 0.01, "¢": 0.01,
 };
-const SCALE_AFTER = /^[\s\u00a0\u202f-]?(?:u\.?\s?s\.?\s?(?=cents?))?(k|thousand|mm|mn|mln|mio|millions?|m|bn|billions?|b|lakhs?|crores?|cents?|¢)(?![\p{L}])/iu;
+/** Scales written in Han characters, read with no space or word boundary: 1,985万, 1.5億, 1億2千万. */
+const HAN_SCALE: Record<string, number> = { 千万: 1e7, 万: 1e4, 億: 1e8, 亿: 1e8 };
+const SCALE_WORDS = Object.keys(SCALE).filter((w) => w !== "¢").sort((a, b) => b.length - a.length).join("|");
+const LATIN_SCALE = new RegExp(`^[\\s\\u2013-]?(?:u\\.?\\s?s\\.?\\s?(?=cents?))?(${SCALE_WORDS})\\.?(?![\\p{L}])|^\\s?(¢)`, "iu");
+/** "L" for lakh only as a capital ("₹124 L", "124L"): a small l is a litre. */
+const LAKH_L = /^\s?(L)(?![\p{L}])/u;
+const HAN = /^\s?(千万|万|億|亿)/u;
+
+/** The scale word directly after a number, and how long it is. */
+function scaleAt(rest: string): { factor: number; length: number } | null {
+  const latin = rest.match(LATIN_SCALE);
+  if (latin) return { factor: SCALE[(latin[1] ?? latin[2])!.toLowerCase()] ?? 1, length: latin[0].length };
+  const l = rest.match(LAKH_L);
+  if (l) return { factor: 1e5, length: l[0].length };
+  const han = rest.match(HAN);
+  return han ? { factor: HAN_SCALE[han[1]!]!, length: han[0].length } : null;
+}
+
 /** A percentage or a multiple is never a cap table figure: "12%", "12 percent", "12-percent", "12 pc", "4x". */
-const NOT_A_FIGURE = /^[\s\u00a0\u202f-]?(?:%|per\s?cent|percent|pc(?![\p{L}])|x(?![\p{L}]))/iu;
+const NOT_A_FIGURE = /^[\s  -]?(?:%|per\s?cent|percent|pc(?![\p{L}])|x(?![\p{L}]))/iu;
 /** A run of digits with grouping or decimal marks between them; a space only before a group of three. */
-const RUN = /(?<![\p{N}])\d+(?:(?:[,.'\u2019]|[ \u00a0\u202f](?=\d{3}(?!\d)))\d+)*/gu;
-const GAP = /[ \u00a0\u202f]/;
+const RUN = /(?<![\p{N}])\d+(?:(?:[,.'’]|[   ](?=\d{3}(?!\d)))\d+)*/gu;
+const GAP = /[   ]/;
+/** The other end of a range, to give its scale to both ends: "1.5-2M", "1.5 to 2 million", "$1.5–2M". */
+const RANGE_TO = /^\s*(?:-|–|—|to|or)\s*\p{Sc}?\s*\d+(?:[.,]\d+)?/iu;
+/** A smaller part after a scaled number, summed with it: "$19 million 850 thousand", "1億2千万". */
+const NEXT_PART = /^[\s,]*(?:and\s+)?(\d+(?:[.,]\d{1,2})?)/iu;
+/** An exponent after a number: "1.5e6". */
+const EXPONENT = /^[eE]\+?(\d{1,2})(?![\p{L}\p{N}])/u;
+
+/** A figure the hold reads: its value, the precision it shows, its significant digits as written, and what it is. */
+interface HoldFigure {
+  value: number;
+  precision: number;
+  /** The digits as written with leading and trailing zeros left out, for a number with a decimal mark. */
+  sig: string;
+  /** Written with a decimal mark: "19.85", "12,4". */
+  decimal: boolean;
+  /**
+   * How many significant digits it shows: at its precision ("4,000" four, "$2.0M" two), but a number
+   * with a decimal mark and no scale shows its digits without trailing zeros ("2.000" one, as it may
+   * be two thousand).
+   */
+  digits: number;
+  /** Four digits from 1900 to 2099 on their own: maybe a year. */
+  year: boolean;
+}
+
+/** How many significant digits a value shows at a precision: "$20M" two, "$19,850,000" eight. */
+const shownDigits = (value: number, precision: number) => String(Math.round(value / precision)).replace(/^0+/, "").length;
 
 /** Whether marks group a number's digits: by threes ("12,400,000", "12'400'000", "12 400 000"), or India's way ("1,24,00,000"). */
 function grouped(parts: readonly string[], marks: readonly string[]): boolean {
@@ -190,61 +241,163 @@ function grouped(parts: readonly string[], marks: readonly string[]): boolean {
   return marks[0] === "," && parts.length >= 3 && parts[0]!.length <= 2 && parts.slice(1, -1).every((p) => p.length === 2) && parts.at(-1)!.length === 3;
 }
 
-/** Every way a run of digits reads: grouped as a whole number, with its last mark as a decimal point, and each part alone where a space could sit between two numbers. */
-function readingsOf(run: string): Array<{ value: number; decimals: number }> {
+/**
+ * Every way a run of digits reads: grouped as a whole number; with its last mark as a decimal mark (a
+ * point, or a comma followed by one or two digits, so "4,000" is only four thousand); and each part
+ * alone where a space could sit between two numbers ("In 2019 950 options").
+ */
+function readingsOf(run: string): Array<{ value: number; decimals: number; sig: string }> {
   const marks = run.match(/\D/g) ?? [];
   const parts = run.split(/\D/);
-  const out: Array<{ value: number; decimals: number }> = [];
-  if (grouped(parts, marks)) out.push({ value: Number(parts.join("")), decimals: 0 });
+  const out: Array<{ value: number; decimals: number; sig: string }> = [];
+  const digits = parts.join("");
+  if (grouped(parts, marks)) out.push({ value: Number(digits), decimals: 0, sig: digits.replace(/^0+/, "") });
   const last = marks.at(-1);
-  if ((last === "." || last === ",") && !marks.slice(0, -1).includes(last) && grouped(parts.slice(0, -1), marks.slice(0, -1))) {
-    out.push({ value: Number(`${parts.slice(0, -1).join("")}.${parts.at(-1)}`), decimals: parts.at(-1)!.length });
+  const tail = parts.at(-1)!;
+  const decimalMark = last === "." || (last === "," && tail.length <= 2);
+  if (decimalMark && !marks.slice(0, -1).includes(last!) && grouped(parts.slice(0, -1), marks.slice(0, -1))) {
+    out.push({ value: Number(`${parts.slice(0, -1).join("")}.${tail}`), decimals: tail.length, sig: digits.replace(/^0+/, "").replace(/0+$/, "") });
   }
   if (marks.some((m) => GAP.test(m))) for (const piece of run.split(GAP)) out.push(...readingsOf(piece));
   return out.filter((r) => Number.isFinite(r.value));
 }
 
-/**
- * Every figure in digits in some words, each way it could read, with the precision it shows: never a
- * percentage or a multiple, and only with two significant digits or more. The currency written with
- * it, if any, is never read: the hold doesn't need it.
- */
-function holdFiguresIn(text: string): Array<{ value: number; precision: number; year: boolean }> {
-  const out: Array<{ value: number; precision: number; year: boolean }> = [];
+/** Every figure in digits, each way it could read, with a scale written after it or after the other end of its range. */
+function digitFigures(text: string): HoldFigure[] {
+  const out: HoldFigure[] = [];
   for (const m of text.matchAll(RUN)) {
-    const after = text.slice(m.index! + m[0].length);
-    if (NOT_A_FIGURE.test(after)) continue;
-    const unit = after.match(SCALE_AFTER)?.[1]?.toLowerCase();
-    const scales = unit ? [1, SCALE[unit] ?? 1] : [1];
-    const year = /^(?:19|20)\d\d$/.test(m[0]);
+    let rest = text.slice(m.index! + m[0].length);
+    const exp = rest.match(EXPONENT);
+    const tens = exp ? 10 ** Number(exp[1]) : 1;
+    if (exp) rest = rest.slice(exp[0].length);
+    if (NOT_A_FIGURE.test(rest)) continue;
+    const range = scaleAt(rest) ? null : rest.match(RANGE_TO);
+    const scale = scaleAt(range ? rest.slice(range[0].length) : rest);
+    // Smaller parts after the scale add to it.
+    let extra = 0;
+    let smallest: number | null = null;
+    if (scale && !range) {
+      let after = rest.slice(scale.length);
+      let current = scale.factor;
+      for (let part = after.match(NEXT_PART); part; part = after.match(NEXT_PART)) {
+        const next = scaleAt(after.slice(part[0].length));
+        if (!next || next.factor >= current) break;
+        const n = Number(part[1]!.replace(",", "."));
+        const decimals = part[1]!.split(/[.,]/)[1]?.length ?? 0;
+        extra += n * next.factor;
+        smallest = next.factor * 10 ** -decimals;
+        current = next.factor;
+        after = after.slice(part[0].length + next.length);
+      }
+    }
+    const year = /^(?:19|20)\d\d$/.test(m[0]) && !exp;
     for (const r of readingsOf(m[0])) {
-      for (const scale of scales) {
-        const value = r.value * scale;
-        const precision = 10 ** -r.decimals * scale;
-        const digits = String(Math.round(value / precision)).replace(/^0+/, "").length;
-        if (value > 0 && digits >= MIN_DIGITS) out.push({ value, precision, year: year && scale === 1 });
+      const value = r.value * tens;
+      const precision = 10 ** -r.decimals * tens;
+      out.push({ value, precision, sig: r.sig, decimal: r.decimals > 0, digits: r.decimals > 0 ? r.sig.length : shownDigits(value, precision), year: year && !scale });
+      if (scale) {
+        const scaled = { value: value * scale.factor + extra, precision: smallest ?? precision * scale.factor };
+        out.push({ ...scaled, sig: r.sig, decimal: r.decimals > 0 && smallest === null, digits: shownDigits(scaled.value, scaled.precision), year: false });
       }
     }
   }
   return out;
 }
 
+const SMALL_WORDS: Record<string, number> = {
+  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15,
+  sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+};
+const WORD_SCALES: Record<string, number> = { thousand: 1e3, million: 1e6, billion: 1e9, lakh: 1e5, lakhs: 1e5, crore: 1e7, crores: 1e7, cent: 0.01, cents: 0.01 };
+/** What may sit between two words of one number: spaces, a hyphen, or a comma ("nineteen million, eight hundred"). */
+const WORD_GAP = /^(?:[\s-]+|,\s*)$/u;
+
+/**
+ * Every figure in words, summed across its parts with the precision its smallest part shows:
+ * "seven thousand four hundred and fifty" (1), "nineteen million, eight hundred and fifty thousand"
+ * (1,000), "twelve point four million" (100,000), "one and a half million", "twenty-one cents".
+ */
+function wordFigures(text: string): HoldFigure[] {
+  const words = [...text.toLowerCase().matchAll(/\p{L}+/gu)];
+  const out: HoldFigure[] = [];
+  const word = (j: number) => words[j]?.[0] ?? "";
+  const joined = (j: number) => j > 0 && j < words.length && WORD_GAP.test(text.slice(words[j - 1]!.index! + words[j - 1]![0].length, words[j]!.index!));
+  for (let i = 0; i < words.length; i++) {
+    if (!(word(i) in SMALL_WORDS) || (i > 0 && joined(i) && (word(i - 1) in SMALL_WORDS || word(i - 1) in WORD_SCALES || word(i - 1) === "hundred"))) continue;
+    let total = 0;
+    let group = 0;
+    let decimals = 0;
+    let seen = false;
+    let smallest = 1;
+    let smallestDecimals = 0;
+    let end = i;
+    for (let j = i; j < words.length && (j === i || joined(j)); j++) {
+      const w = word(j);
+      if (w in SMALL_WORDS) {
+        group += SMALL_WORDS[w]!;
+        seen = true;
+      } else if (w === "hundred" && seen) group *= 100;
+      else if (w in WORD_SCALES && seen) {
+        total += group * WORD_SCALES[w]!;
+        smallest = WORD_SCALES[w]!;
+        smallestDecimals = decimals;
+        group = 0;
+        decimals = 0;
+        seen = false;
+      } else if (w === "point" && seen && word(j + 1) in SMALL_WORDS && SMALL_WORDS[word(j + 1)]! < 10) {
+        for (; SMALL_WORDS[word(j + 1)] !== undefined && SMALL_WORDS[word(j + 1)]! < 10 && joined(j + 1); j++) group += SMALL_WORDS[word(j + 1)]! * 10 ** -++decimals;
+      } else if (w === "and" && word(j + 1) === "a" && word(j + 2) === "half" && seen) {
+        group += 0.5;
+        decimals = Math.max(decimals, 1);
+        j += 2;
+      } else if (w !== "and") break;
+      end = j;
+    }
+    if (seen) {
+      total += group;
+      smallest = 1;
+      smallestDecimals = decimals;
+    }
+    const rest = text.slice(words[end]!.index! + words[end]![0].length);
+    if (NOT_A_FIGURE.test(rest) || /^\s*(?:times|fold)(?![\p{L}])/iu.test(rest)) continue;
+    const precision = smallest * 10 ** -smallestDecimals;
+    out.push({ value: total, precision, sig: "", decimal: false, digits: shownDigits(total, precision), year: false });
+    i = end;
+  }
+  return out;
+}
+
+/** Every figure the hold reads in the matches' copy of some words, in digits and in words. */
+function holdFiguresIn(text: string): HoldFigure[] {
+  return [...digitFigures(text), ...wordFigures(text)].filter((f) => f.value > 0);
+}
+
+/** Whether a figure shows enough to hold: two significant digits. */
+const shows = (f: HoldFigure) => f.digits >= MIN_DIGITS;
+
+/** Whether a figure holds one number: by its leading digits, for a decimal with three or more ("19.85", "12.4"); else at the precision it shows. */
+function holdsNumber(f: HoldFigure, n: number): boolean {
+  if (f.decimal && f.sig.length >= LEADING_DIGITS) {
+    const step = 10 ** (Math.floor(Math.log10(n)) - f.sig.length + 1);
+    if (Math.round(n / step) === Number(f.sig)) return true;
+  }
+  return near(Math.round(n / f.precision) * f.precision, f.value);
+}
+
 /**
  * The hold's own match, deliberately lenient, since a hold costs an answer only its place in brand
- * search: some words hold a cap table figure when a number in them is one the cap table gave, at the
- * precision it shows, with any currency written or none ("12,400,000 CHF", "CHF 12.4M", "12.4
- * million francs", "$12,400,000", "19,850,000"), and a count at any size ("7,450 shares", "950
- * shares"); a figure in words too, with no currency or the cap figure's own. Two significant digits
- * at least, never a percentage or a multiple. Whether a figure is flagged as made up keeps the
- * shared matcher's rules (capSpansIn). Pure.
+ * search: some words hold a cap table figure when a number in them is one the cap table gave, with
+ * any currency written or none. A number with a decimal mark and three or more significant digits
+ * holds by its leading digits, whatever follows it ("19.85" against 19,850,000, "₹12.4 Cr" against
+ * 124,000,000); any other at the precision it shows, at face value or with its scale word ("$12M",
+ * "124 lacs", "1,985万", "$19 million 850 thousand"); a figure in words too. Two significant digits
+ * at least, never a percentage or a multiple, and a comma before exactly three digits is a thousands
+ * mark, so "4,000" never holds against 4. Whether a figure is flagged as made up keeps the shared
+ * matcher's rules (capSpansIn). Pure.
  */
-export function capHoldsIn(words: string, numbers: readonly number[], values: readonly CapValue[] = []): boolean {
-  const text = capMatchText(words).text;
+export function capHoldsIn(words: string, numbers: readonly number[]): boolean {
   const caps = numbers.filter((n) => Number.isFinite(n) && n > 0);
-  if (holdFiguresIn(text).some((f) => caps.some((n) => near(Math.round(n / f.precision) * f.precision, f.value)))) return true;
-  // Figures in words: by the shared matcher, as counts (no currency) and as each figure read.
-  const counts = caps.map((value): CapValue => ({ meaning: COUNT, connector: "", connectionId: "", money: false, currency: null, value }));
-  return capFiguresIn(text, [...counts, ...values]).length > 0;
+  return holdFiguresIn(capMatchText(words).text).some((f) => shows(f) && caps.some((n) => holdsNumber(f, n)));
 }
 
 /**
@@ -256,5 +409,5 @@ export function capHoldsIn(words: string, numbers: readonly number[], values: re
  */
 export function couldHoldCapFigure(words: string): boolean {
   const text = capMatchText(words).text;
-  return holdFiguresIn(text).some((f) => !f.year) || capCouldMatch([{ where: "answer", text }]);
+  return holdFiguresIn(text).some((f) => !f.year && shows(f)) || capCouldMatch([{ where: "answer", text }]);
 }

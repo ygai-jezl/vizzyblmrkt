@@ -138,7 +138,8 @@ function closedWords(f: UseResult["failed"][number]): string | null {
   if (TOOLS_OWN.has(f.code)) return null;
   if (PASSING.has(f.code)) return CAP_UNCHECKED_WORDS;
   if (SIGN_IN.has(f.code)) return `Cap table figures can't be checked, as the sign in for ${connector} needs renewing. An admin can connect it again on Connected, or take the number out.`;
-  if (f.code === "account_refused") return `Cap table figures can't be checked, as ${connector} answered for a company other than the one picked, or didn't find it. An admin can pick the company again on Connected or sign in again, or take the number out.`;
+  // The company read isn't the one picked: answered for another, not found, or more than one found for its id (Carta's ambiguous).
+  if (f.code === "account_refused") return `Cap table figures can't be checked, as ${connector} couldn't confirm the company picked: it found none, found more than one, or answered for another. An admin can pick the company again on Connected or sign in again, or take the number out.`;
   if (f.code === "body_too_large") return `Cap table figures can't be checked, as the ${connector} cap table is bigger than this copy of YouGrow reads. Ask whoever runs your copy to raise the limit, or take the number out.`;
   if (f.code === "source_broken" || f.code === "source_paused") return `Cap table figures can't be checked, as your organisation's ${connector} connection needs attention. An owner of your organisation can fix it, or take the number out.`;
   return `Cap table figures can't be checked, as this copy of YouGrow can't read ${connector} just now. Ask whoever runs your copy, or take the number out.`;

@@ -261,7 +261,7 @@ describe("the check's budget", () => {
     expect(ours.d.log).toHaveBeenCalledWith("[raise] cap table check couldn't read, so the write waits", { host: "mcp.app.carta.com", code: "network" });
     const signIn = "Cap table figures can't be checked, as the sign in for Carta needs renewing. An admin can connect it again on Connected, or take the number out.";
     const copy = "Cap table figures can't be checked, as this copy of YouGrow can't read Carta just now. Ask whoever runs your copy, or take the number out.";
-    const company = "Cap table figures can't be checked, as Carta answered for a company other than the one picked, or didn't find it. An admin can pick the company again on Connected or sign in again, or take the number out.";
+    const company = "Cap table figures can't be checked, as Carta couldn't confirm the company picked: it found none, found more than one, or answered for another. An admin can pick the company again on Connected or sign in again, or take the number out.";
     const tooBig = "Cap table figures can't be checked, as the Carta cap table is bigger than this copy of YouGrow reads. Ask whoever runs your copy to raise the limit, or take the number out.";
     const words: Array<[string, string]> = [
       ["busy", CAP_UNCHECKED_WORDS],

@@ -325,3 +325,20 @@ def test_google_slides_copies_are_read_and_the_button_is_named_never_pressed():
     assert "`slidescopies` (only when there are some)" in doc
     assert "`slidessave` is true only when the deck's page has a save to google slides button" in doc
     assert "you can't make a copy: the person presses it" in doc
+
+
+def test_the_cap_table_rule_and_the_application_drafts_rule_agree():
+    # The cap table block makes one exception, application answers from the application's own list,
+    # and the Application drafts block gives the same rule: neither tells Vizzy what the other forbids.
+    from root_agent_pkg.sub_agents.raise_ops.prompts.instruction import RAISE_APPLICATIONS_INSTRUCTION
+
+    cap = _flat(RAISE_CAP_TABLE_INSTRUCTION)
+    apps = _flat(RAISE_APPLICATIONS_INSTRUCTION)
+    assert "in this chat only, with one exception: an application draft's answer may use a figure from that application's own `captable` list" in cap
+    assert "cap table figures belong in application answers only" in apps
+    for kept_out in ("a deck", "an investor update", "an faq answer", "a draft answer to an investor"):
+        assert kept_out in cap, kept_out
+        assert kept_out in apps, kept_out
+    # Both always reach Raise Ops together while application drafts are on.
+    out = build_raise_ops_instruction(_ctx({"raiseApplications": "1"}))
+    assert RAISE_CAP_TABLE_INSTRUCTION in out and RAISE_APPLICATIONS_INSTRUCTION in out

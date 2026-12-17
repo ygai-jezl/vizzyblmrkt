@@ -251,6 +251,25 @@ describe("changes the model writes", () => {
     expect(await revise(doc, [{ change: "notes", slide: 5, ask: "Shorter" }], {}, d)).toMatchObject({ ok: true, value: { saved: true } });
   });
 
+  it("checks what members read beside the slides: the version note and a slide's needs", async () => {
+    const doc = await deck((slides) => {
+      slides[4] = { ...slides[4]!, points: ["Post money $20M, typed by the founder"] };
+      return slides;
+    });
+    const d = deps({ capTable: capTable() });
+    // The version note Vizzy writes.
+    const layout: Op = { change: "layout", slide: 4, layout: "big_number" };
+    expect(await revise(doc, [layout], { note: "Ready for the $19,850,000 post money round" }, d)).toMatchObject({ ok: false, status: 422, error: "cap_table", issues: [`note: ${CAP_MATCH_WORDS}`] });
+    // A need the model writes, refused by its place as a point would be.
+    generate.mockResolvedValueOnce(JSON.stringify({ slides: [{ task: "T1", headline: "Acme counts stock for small shops", points: [], notes: "Say why owners care.", needs: ["Confirm the $19,850,000 post money"] }] }));
+    const need = await revise(doc, [{ change: "rewrite", slide: 2, ask: "Tighten it" }], {}, d);
+    expect(need).toMatchObject({ ok: false, status: 422, error: "cap_table" });
+    expect(!need.ok && need.issues).toEqual([expect.stringMatching(new RegExp(`^slides\\.2\\.needs\\.\\d: ${CAP_MATCH_WORDS}$`))]);
+    expect((await readRaiseDoc(ACME, doc.id, { db }))!.version).toBe(doc.version);
+    // What the deck already showed may be said again in the note.
+    expect(await revise(doc, [layout], { note: "Kept the $20M post money on slide 5" }, d)).toMatchObject({ ok: true, value: { saved: true } });
+  });
+
   it("writes a new slide after the one named, numbers filled by the server", async () => {
     const doc = await deck();
     generate.mockResolvedValue(
@@ -961,6 +980,18 @@ describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
     expect(none.value.doc.current.slides[3]!.blocks.at(-1)!.period).toBeUndefined();
     const off = { ...months, series: [...months.series!.slice(0, 2), { label: "Oct 2026", value: 5900 }] } as Op;
     expect(await revise(await deck(), [off], {}, on())).toMatchObject({ ok: false, status: 422, error: "quote_mismatch", issues: ["ops.0.series: the number 5900 in the months isn't in what the person said"] });
+  });
+
+  it("checks the tool a person names on a Need, as members read it", async () => {
+    const doc = await deck((s) => s.map((x, i) => (i === 3 ? { ...x, needs: [{ id: "nd_mrrmrr01", text: "monthly recurring revenue", evidence: "recurring_revenue" }] } : x)));
+    const d = { ...on(), capTable: capTable() };
+    expect(await revise(doc, [{ change: "tool_wanted", slide: 4, evidence: "recurring_revenue", tool: "Carta, post money $19,850,000" }], {}, d)).toMatchObject({
+      ok: false,
+      status: 422,
+      error: "cap_table",
+      issues: [`slides.4.needs.1: ${CAP_MATCH_WORDS}`],
+    });
+    expect(await revise(doc, [{ change: "tool_wanted", slide: 4, evidence: "recurring_revenue", tool: "Paddle" }], {}, d)).toMatchObject({ ok: true });
   });
 
   it("records the tool a person names on the slide's Need for it, logs its slug, and refuses a key", async () => {

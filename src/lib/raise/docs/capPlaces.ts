@@ -5,8 +5,9 @@ import { SECTION_LABEL } from "./words";
 
 /**
  * A deck's places for the cap table match (capTableMatch.ts): each slide's headline, points, compare
- * cells, people lines and notes, and each number's words (its name, where it came from, the words it
- * was typed from) with its value and chart, named as Vizzy's issues name them. Each place's key is
+ * cells, people lines, notes and needs (what is missing, and the tool a person said it lives in), and
+ * each number's words (its name, where it came from, the words it was typed from) with its value and
+ * chart, named as Vizzy's issues name them. Each place's key is
  * its slide's id and part (a block's id), so what a slide held before goes with it when slides move.
  * Tokens are taken out of the words, as a block's figure is checked as its value. Pure.
  */
@@ -19,6 +20,7 @@ export function deckPlaces(slides: readonly Slide[], title?: string): CapPlace[]
     if (s.compare) out.push({ where: `${at}.compare`, key: `${s.id}.compare`, text: [s.compare.leftTitle, s.compare.rightTitle, ...s.compare.rows.flatMap((r) => [stripTokens(r.left), stripTokens(r.right)])].join("\n") });
     (s.people ?? []).forEach((p, j) => out.push({ where: `${at}.people.${j + 1}`, key: `${s.id}.people`, text: `${p.role}\n${p.line}` }));
     out.push({ where: `${at}.notes`, key: `${s.id}.notes`, text: stripTokens(s.notes) });
+    s.needs.forEach((n, j) => out.push({ where: `${at}.needs.${j + 1}`, key: `${s.id}.needs`, text: [n.text, n.wanted].filter(Boolean).join("\n") }));
     s.blocks.forEach((b, j) => {
       const unit = { unit: b.unit, currency: b.currency ?? null };
       out.push({
@@ -32,7 +34,7 @@ export function deckPlaces(slides: readonly Slide[], title?: string): CapPlace[]
   return out;
 }
 
-const PART_WORDS: Record<string, string> = { headline: "the headline", points: "a point", compare: "the comparison", people: "a team line", notes: "the speaker notes", blocks: "a number block" };
+const PART_WORDS: Record<string, string> = { headline: "the headline", points: "a point", compare: "the comparison", people: "a team line", notes: "the speaker notes", needs: "a need", blocks: "a number block" };
 
 /**
  * The warning for a part of a draft left out as it held a cap figure, naming the part, never the
@@ -49,7 +51,7 @@ export function capLeftOutWords(where: string, now: { title?: string; slides?: R
 
 /**
  * A draft's slides with each part a cap figure matched (deckPlaces' names) left out: a point, a
- * person, a number or the comparison taken away, a headline back to its section's name (the cover's
+ * person, a need, a number or the comparison taken away, a headline back to its section's name (the cover's
  * to the deck's title), the notes emptied. The AI original of each part taken out follows, so the
  * figure is kept nowhere; a slide with no part matched is as it was. Pure.
  */
@@ -62,12 +64,14 @@ export function withoutCapParts(slides: readonly Slide[], wheres: ReadonlySet<st
     const points = s.points.filter((_, j) => !hit(`points.${j + 1}`));
     const notes = hit("notes") ? "" : s.notes;
     const people = s.people?.filter((_, j) => !hit(`people.${j + 1}`));
+    const needs = s.needs.filter((_, j) => !hit(`needs.${j + 1}`));
     const { compare, ...rest } = s;
     return {
       ...rest,
       headline,
       points,
       notes,
+      needs,
       ...(compare && !hit("compare") ? { compare } : {}),
       ...(people ? { people } : {}),
       blocks: s.blocks.filter((_, j) => !hit(`blocks.${j + 1}`)),

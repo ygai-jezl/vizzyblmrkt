@@ -91,7 +91,11 @@ describe("drafting a deck", () => {
   });
 
   it("leaves out each part of a draft for Vizzy that holds one of the brand's own cap table figures, says which, and leaves the page's draft to the person", async () => {
-    generate.mockImplementation(async () => JSON.stringify(answer({ 9: { points: ["Raising at a $20M post money valuation"], notes: "We closed at nineteen point nine million dollars post money, and we are proud of the team." } })));
+    generate.mockImplementation(async () =>
+      JSON.stringify(
+        answer({ 9: { points: ["Raising at a $20M post money valuation"], notes: "We closed at nineteen point nine million dollars post money, and we are proud of the team.", needs: ["Confirm the $19,850,000 post money", "the use of funds"] } }),
+      ),
+    );
     const r = await draftDeck(ACME, { audience: "investor", by: "vizzy" }, deps({ capTable: capTable() }));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
@@ -99,11 +103,20 @@ describe("drafting a deck", () => {
     // The point and the notes go; the headline, with no figure, stays.
     expect(s.points).toEqual([]);
     expect(s.notes).toBe("");
+    // A need the model wrote with a figure goes as a point does; the other need stays.
+    expect(s.needs.map((n) => n.text)).toContain("the use of funds");
+    expect(JSON.stringify(s.needs)).not.toContain("19,850,000");
     expect(s.headline).toBe("Acme helps small shops with ask every week");
     // The AI original keeps no figure either.
     expect(s.ai).toMatchObject({ points: [], notes: "", headline: s.headline });
-    expect(JSON.stringify(r.value.doc)).not.toMatch(/\$20M|nineteen point nine/);
-    expect(r.value.warnings).toEqual(expect.arrayContaining(["Slide 10: YouGrow left out a point, as a number there matches a figure in your cap table.", "Slide 10: YouGrow left out the speaker notes, as a number there matches a figure in your cap table."]));
+    expect(JSON.stringify(r.value.doc)).not.toMatch(/\$20M|nineteen point nine|19,850,000/);
+    expect(r.value.warnings).toEqual(
+      expect.arrayContaining([
+        "Slide 10: YouGrow left out a point, as a number there matches a figure in your cap table.",
+        "Slide 10: YouGrow left out the speaker notes, as a number there matches a figure in your cap table.",
+        "Slide 10: YouGrow left out a need, as a number there matches a figure in your cap table.",
+      ]),
+    );
     expect(capLeftOutWords("title", { title: "Acme" })).toBe("YouGrow called the deck Acme in place of its title, as a number there matches a figure in your cap table.");
     // A person's own draft from the page is theirs.
     const own = await draftDeck(ACME, { audience: "investor", by: "usr_admin" }, deps({ capTable: capTable() }));

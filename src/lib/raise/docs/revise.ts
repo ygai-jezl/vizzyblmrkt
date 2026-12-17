@@ -854,14 +854,20 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
     warnings.push(...r.warnings);
   }
 
-  // Every change Vizzy makes, read as it would be saved: a figure new to the deck that is one of the
-  // brand's own cap table figures is refused, whichever op or model answer put it there (capTableMatch.ts).
-  const cap = await capTableIssues(ctx, { places: deckPlaces(slides), before: deckPlaces(read) }, { db: deps.db, ...deps.capTable });
-  if (cap.length) return fail(422, cap[0]!.code, { issues: capTableIssueLines(cap) });
-
   const lookNote = look && input.ops.every((o) => o.change === "look") ? NOTE_WORDS.lookChanged(lookOf(look).label) : undefined;
   const note =
     clip(input.note, L.note) || lookNote || (onlyRefresh(input.ops) && changed.length ? NOTE_WORDS.refreshed(changed.map((x) => `slide ${x.slideN} ${x.name} ${x.from} to ${x.to}`)) : undefined);
+
+  // Every change Vizzy makes, read as it would be saved: a figure new to the deck that is one of the
+  // brand's own cap table figures is refused, whichever op or model answer put it there (capTableMatch.ts).
+  // The version note is a place too, as members read it: what the deck already showed is its before.
+  const before = deckPlaces(read);
+  const cap = await capTableIssues(
+    ctx,
+    { places: [...deckPlaces(slides), ...(note ? [{ where: "note", text: note }] : [])], before: [...before, ...before.map((p) => ({ ...p, where: "note", key: "note" }))] },
+    { db: deps.db, ...deps.capTable },
+  );
+  if (cap.length) return fail(422, cap[0]!.code, { issues: capTableIssueLines(cap) });
   // What made the words (LOOPS_ENABLED, learning loops step 5): raise_write by Vizzy, read where
   // the version is saved. Only a version with the model's words counts made, once as it is saved:
   // a move, a layout, a number or a refresh is code, and a version saved over nothing counts none.

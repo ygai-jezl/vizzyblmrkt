@@ -117,7 +117,7 @@ const TOOL_REFUSED: ReadonlySet<string> = new Set(["role_refused", "item_not_fou
 /** Ours, and gone by the next write: our own limit, an error in our own read, a connection gone or changed under the read. */
 const PASSING: ReadonlySet<string> = new Set(["busy", "failed", "disconnected", "not_found", "part_ended", "people_unavailable"]);
 /** A sign in the tool turned down or we can't open: an admin connects again. */
-const SIGN_IN: ReadonlySet<string> = new Set(["secret_unopenable", "token_refused", "signin_again", "signin_refused", "account_refused"]);
+const SIGN_IN: ReadonlySet<string> = new Set(["secret_unopenable", "token_refused", "signin_again", "signin_refused"]);
 
 /** Whether this copy offers any connector that gives the cap table now: with none, nothing is read and nothing is asked of Firestore. */
 const capTableOffered = (): boolean => listConnectors().some((m) => m.uses.includes(CAP_TABLE_USE));
@@ -137,6 +137,7 @@ function closedWords(f: UseResult["failed"][number]): string | null {
   if (TOOLS_OWN.has(f.code)) return null;
   if (PASSING.has(f.code)) return CAP_UNCHECKED_WORDS;
   if (SIGN_IN.has(f.code)) return `Cap table figures can't be checked, as the sign in for ${connector} needs renewing. An admin can connect it again on Connected, or take the number out.`;
+  if (f.code === "account_refused") return `Cap table figures can't be checked, as ${connector} answered for a company other than the one picked, or didn't find it. An admin can pick the company again on Connected or sign in again, or take the number out.`;
   if (f.code === "body_too_large") return `Cap table figures can't be checked, as the ${connector} cap table is bigger than this copy of YouGrow reads. Ask whoever runs your copy to raise the limit, or take the number out.`;
   if (f.code === "source_broken" || f.code === "source_paused") return `Cap table figures can't be checked, as your organisation's ${connector} connection needs attention. An owner of your organisation can fix it, or take the number out.`;
   return `Cap table figures can't be checked, as this copy of YouGrow can't read ${connector} just now. Ask whoever runs your copy, or take the number out.`;

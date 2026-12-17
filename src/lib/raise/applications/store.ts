@@ -224,8 +224,8 @@ export async function saveVizzyAnswers(ctx: TenantContext, id: string, input: Vi
       const answer = next.get(q.id);
       if (answer === undefined || (answer === q.answer && q.by === "vizzy")) return q;
       saved += 1;
-      // The same words keep their hold flags (capFlagsOf), whoever saves them.
-      const { capHeld: _was, capUnchecked: _unchecked, ...rest } = q;
+      // The same words keep their hold (capFlagsOf), whoever saves them.
+      const { capHeld: _was, ...rest } = q;
       return { ...rest, answer, by: "vizzy", at, ...capFlagsOf(q, answer, input.capHold) };
     });
     if (!saved) {

@@ -21,7 +21,9 @@ import { CAP_TABLE_COPY, capTableOffered, capTableStateWords, capUnpickedWords }
  *   with any currency or none, and counts at any size); and when the brand has a cap table
  *   connection that this save couldn't read whole, for any reason, so is one with a figure that
  *   could be one (couldHoldCapFigure). Only a brand with no cap table connection is never held.
- *   Decided when it is saved and kept on the answer as flags, never the figure (capHoldOf).
+ *   Decided when it is saved and kept on the answer as a flag, never the figure (capHoldOf). A
+ *   hold is never lifted by itself: only a change to the answer's words decides it again, and a
+ *   later save that reads a figure in an unchanged answer can add one.
  * - The page never waits for it: it opens with the answers checked without the cap table, and asks
  *   for the figures after it shows, as the Room tab does.
  * - A save waits for it at most CAP_TABLE_SAVE_WAIT_MS, so it always finishes well inside the
@@ -81,31 +83,22 @@ export function capOfferOf(t: CapTable): CapOffer {
 const matchedIn = (cap: Extract<CapOffer, { state: "read" }>, answer: string) => capHoldsIn(answer, cap.holds, cap.values);
 
 /**
- * The save's hold, from its offer (one rule): an answer that holds one of the cap table's figures
- * is held; when the brand has a cap table connection this save couldn't read whole, an answer with
- * a figure that could be one (two significant digits at any size, other than a percentage, a
- * multiple or a year) is held too, marked `unchecked` so a later save that reads it whole decides it
- * again. With no cap table connection, nothing is held. Pure.
+ * The save's hold, from its offer (one rule): a new or changed answer that holds one of the cap
+ * table's figures is held; when the brand has a cap table connection this save couldn't read whole,
+ * one with a figure that could be one (two significant digits at any size, other than a percentage,
+ * a multiple or a year) is held too. An unchanged answer is held when it holds a figure this save
+ * read (`matches`), and a hold is never lifted but by a change to the answer's words (capFlagsOf).
+ * With no cap table connection, nothing is held. Pure.
  */
 export function capHoldOf(cap: CapOffer): CapHold {
-  if (!cap) return { whole: false, decide: () => ({ held: false, unchecked: false }) };
+  if (!cap) return { decide: () => false, matches: () => false };
   if (cap.state === "read") {
     return {
-      whole: cap.whole,
-      decide: (answer) => {
-        if (matchedIn(cap, answer)) return { held: true, unchecked: false };
-        const could = !cap.whole && couldHoldCapFigure(answer);
-        return { held: could, unchecked: could };
-      },
+      decide: (answer) => matchedIn(cap, answer) || (!cap.whole && couldHoldCapFigure(answer)),
+      matches: (answer) => matchedIn(cap, answer),
     };
   }
-  return {
-    whole: false,
-    decide: (answer) => {
-      const could = couldHoldCapFigure(answer);
-      return { held: could, unchecked: could };
-    },
-  };
+  return { decide: (answer) => couldHoldCapFigure(answer), matches: () => false };
 }
 
 /** Waited too long: the cap table wasn't checked, and asking again may find it read. */

@@ -10,6 +10,7 @@ import { PLANNING } from "@/lib/connectors/testing/signals";
 import { applicationCreate, applicationSave } from "@/lib/raise/applications/api";
 import { applicationSource } from "@/lib/raise/applications/search";
 import { readApplication } from "@/lib/raise/applications/store";
+import { capHoldOf, capOfferOf } from "./applications";
 import { CAP_TABLE_LIMIT, readCapTable, vizzyActor } from "./read";
 
 /**
@@ -174,7 +175,7 @@ describe("the cap table read against the tool", () => {
   });
 
   describe("a save that couldn't read every list holds an answer with a figure that could be the cap table's", () => {
-    // Only the rounds list gives this figure: held unchecked when that list couldn't be read, and by the match when it is.
+    // Only the rounds list gives this figure: held as one that could be when that list couldn't be read, and by the match when it is.
     const MONEY = "We raised $2,000,000 in our seed round in March 2025.";
     async function saveWith(connectors: Record<string, unknown>) {
       const d = { db, now: () => NOW, granted: async () => true, limited: async () => false, figures: async () => [], capTableDeps: { connectors } };
@@ -191,9 +192,11 @@ describe("the cap table read against the tool", () => {
       throttleRounds = true;
       const t = await readCapTable(A, admin, { db, now: () => NOW, connectors: { transport: server.transport, limit: async () => false, log: () => {} } });
       expect(t.state === "read" && t.whole).toBe(false);
+      // Held as a figure that could be one, since no figure read matches it.
+      expect(capHoldOf(capOfferOf(t)).matches(MONEY)).toBe(false);
       __resetRateLimitState();
       const { after, body } = await saveWith({ transport: server.transport, limit: async () => false, log: () => {} });
-      expect(after.questions[0]).toMatchObject({ capHeld: true, capUnchecked: true });
+      expect(after.questions[0]).toMatchObject({ capHeld: true });
       expect(applicationSource(after).parts![0]!.text).toBe("How much have you raised to date?");
       const flag = body.application.questions[0]!.warnings.find((w) => w.code === "figures");
       expect(flag?.text).toContain("couldn't be checked against Ledgerly just now");
@@ -203,14 +206,17 @@ describe("the cap table read against the tool", () => {
       let left = 5;
       const limit = async (_s: string, c: RateLimitConfig) => (c.prefix.startsWith("connector-conn:") ? left-- <= 0 : false);
       const { after } = await saveWith({ transport: server.transport, limit, log: () => {} });
-      expect(after.questions[0]).toMatchObject({ capHeld: true, capUnchecked: true });
+      expect(after.questions[0]).toMatchObject({ capHeld: true });
       expect(applicationSource(after).parts![0]!.text).not.toContain("2,000,000");
     });
 
     it("and holds it by the real match when the whole cap table is read", async () => {
+      const t = await readCapTable(A, admin, { db, now: () => NOW, connectors: { transport: server.transport, limit: async () => false, log: () => {} } });
+      expect(t.state === "read" && t.whole).toBe(true);
+      expect(capHoldOf(capOfferOf(t)).matches(MONEY)).toBe(true);
+      __resetRateLimitState();
       const { after } = await saveWith({ transport: server.transport, limit: (s: string, c: RateLimitConfig) => isRateLimited(s, c, { db }), log: () => {} });
       expect(after.questions[0]!.capHeld).toBe(true);
-      expect(after.questions[0]!.capUnchecked).toBeUndefined();
     });
   });
 

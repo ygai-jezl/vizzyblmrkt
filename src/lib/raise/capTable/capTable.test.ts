@@ -170,8 +170,9 @@ describe("reading the cap table", () => {
     const offer = capOfferOf(t);
     expect(offer).toMatchObject({ state: "read", whole: false, line: expect.any(String) });
     expect(offer && offer.state === "read" ? offer.figures.join(" ") : "").not.toContain("Raised to date");
-    // An answer with that round's cash is held, unchecked.
-    expect(capHoldOf(offer).decide("Our Series A in September 2025 raised $4,000,000.")).toEqual({ held: true, unchecked: true });
+    // An answer with that round's cash is held, though no figure read matches it.
+    expect(capHoldOf(offer).decide("Our Series A in September 2025 raised $4,000,000.")).toBe(true);
+    expect(capHoldOf(offer).matches("Our Series A in September 2025 raised $4,000,000.")).toBe(false);
     // Every list in full with nothing dropped: whole, and the sum offered.
     answer = { reads: Object.values(READS), failed: [] };
     const all = await readCapTable(ACME, admin, deps());
@@ -203,7 +204,7 @@ describe("reading the cap table", () => {
         expect(t.state, f.code).not.toBe("none");
         const offer = capOfferOf(t);
         expect(offer, f.code).not.toBeNull();
-        expect(capHoldOf(offer).decide("We raised $3.7M at a $41M post money valuation."), f.code).toEqual({ held: true, unchecked: true });
+        expect(capHoldOf(offer).decide("We raised $3.7M at a $41M post money valuation."), f.code).toBe(true);
       }
     }
   });

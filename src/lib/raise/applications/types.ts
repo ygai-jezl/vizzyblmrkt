@@ -59,39 +59,33 @@ export const ApplicationQuestionSchema = z.object({
   at: z.string().max(40).optional(),
   /**
    * True when the answer held one of the brand's cap table figures when it was saved, or the cap
-   * table couldn't be read to tell (RAISE_CAP_TABLE_ENABLED): brand search then holds the question
-   * only, until the answer changes. Never the figure.
+   * table couldn't be read whole to tell (RAISE_CAP_TABLE_ENABLED): brand search then holds the
+   * question only, until the answer's words change. Never the figure.
    */
   capHeld: z.boolean().optional(),
-  /**
-   * True when it was held only because the brand's cap table couldn't be read whole to tell: the
-   * next save that reads it whole decides the hold again, even with the answer unchanged.
-   */
-  capUnchecked: z.boolean().optional(),
 });
 export type ApplicationQuestion = z.infer<typeof ApplicationQuestionSchema>;
 
 /**
- * A save's hold out of brand search (capHoldOf in src/lib/raise/capTable/applications.ts): for a
- * new or changed answer, whether it is held and whether only because the cap table couldn't be read
- * whole; and whether this save read it whole, so an answer held unchecked is decided again.
+ * A save's hold out of brand search (capHoldOf in src/lib/raise/capTable/applications.ts): whether a
+ * new or changed answer is held (`decide`), and whether an answer holds a figure this save read
+ * (`matches`).
  */
 export interface CapHold {
-  whole: boolean;
-  decide: (answer: string) => { held: boolean; unchecked: boolean };
+  decide: (answer: string) => boolean;
+  matches: (answer: string) => boolean;
 }
 
 /**
- * An answer's hold flags after a save (one rule for every path): an unchanged answer keeps its
- * flags, unless it was held unchecked and this save read the cap table whole; a new or changed one
- * is decided by the save's hold (none without one). Pure.
+ * An answer's hold flag after a save (one rule for every path). A hold is never lifted by itself:
+ * an unchanged answer keeps it, and is held too when it holds a figure this save read; only a change
+ * to the answer's words decides it again, by the save's hold (none without one). Pure.
  */
-export function capFlagsOf(before: Pick<ApplicationQuestion, "answer" | "capHeld" | "capUnchecked"> | undefined, answer: string, hold: CapHold | undefined): Pick<ApplicationQuestion, "capHeld" | "capUnchecked"> {
+export function capFlagsOf(before: Pick<ApplicationQuestion, "answer" | "capHeld"> | undefined, answer: string, hold: CapHold | undefined): Pick<ApplicationQuestion, "capHeld"> {
   if (!answer) return {};
   const same = !!before && (before.answer ?? "") === answer;
-  const flags = (d: { held: boolean; unchecked: boolean }) => (d.held ? { capHeld: true, ...(d.unchecked ? { capUnchecked: true } : {}) } : {});
-  if (same && !(before!.capHeld && before!.capUnchecked && hold?.whole)) return flags({ held: before!.capHeld === true, unchecked: before!.capUnchecked === true });
-  return flags(hold ? hold.decide(answer) : { held: false, unchecked: false });
+  const held = same ? before!.capHeld === true || !!hold?.matches(answer) : !!hold?.decide(answer);
+  return held ? { capHeld: true } : {};
 }
 
 export const RaiseApplicationSchema = z.object({

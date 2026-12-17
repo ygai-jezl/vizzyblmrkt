@@ -155,8 +155,12 @@ export default function ApplicationDraftsHelp({
               While your cap table connection can&apos;t be read whole for any reason, such as part of it refused, too many reads, no
               company chosen or members and Vizzy not both ticked, an answer saved with a figure that could be one of its figures, such as
               $2.5M, 950 or 25,000, stays out of brand search too: any number with at least two digits, other than a year on its own, a
-              percentage or a multiple. The next save that reads it whole checks that answer again. Only a brand with
-              no cap table connected is never held.
+              percentage or a multiple. Only a brand with no cap table connected is never held.
+            </li>
+            <li>
+              A held answer stays held until its words change: saving it again unchanged, even once your cap table can be read whole,
+              never lets it back into brand search. When you or Vizzy change its words, it is checked again. A save that reads one of
+              your cap table&apos;s figures in an answer that wasn&apos;t held holds it too.
             </li>
             <li>
               The connection needs both members and Vizzy ticked on Settings › Connections › Connected.{" "}

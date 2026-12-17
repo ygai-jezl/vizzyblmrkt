@@ -3340,7 +3340,8 @@ describe("The cap table in the Raise kit (RAISE_CAP_TABLE_ENABLED)", () => {
     // The one hold rule, in the code's terms: any reason the connection couldn't be read whole holds, and only no connection doesn't.
     expect(text).toContain("While your cap table connection can't be read whole for any reason");
     expect(text).toContain("an answer saved with a figure that could be one of its figures, such as $2.5M, 950 or 25,000, stays out of brand search too: any number with at least two digits, other than a year on its own, a percentage or a multiple.");
-    expect(text).toContain("The next save that reads it whole checks that answer again. Only a brand with no cap table connected is never held.");
+    expect(text).toContain("Only a brand with no cap table connected is never held.");
+    expect(text).toContain("A held answer stays held until its words change: saving it again unchanged, even once your cap table can be read whole, never lets it back into brand search. When you or Vizzy change its words, it is checked again.");
     expect(text).toContain("A number in an answer holds it when your cap table gives that number, to the digits shown, with any currency written or none, such as 19,850,000 or CHF 12.4M for a post money of CHF 12,400,000, and a count of any size, such as 950 shares.");
     expect(text).toContain("a single digit or a zero, such as 4 share classes, never holds an answer, and nor does a percentage or a multiple.");
     // Copied from the list: never flagged, whatever its size or currency.

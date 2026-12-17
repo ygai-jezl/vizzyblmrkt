@@ -73,7 +73,6 @@ async function saveAnswers(id: string, money: string, users: string, extra: Reco
 const saved = (r: { body: unknown }) => (r.body as { application: ApplicationView }).application;
 const codes = (v: Pick<ApplicationView, "questions">, i: number) => v.questions[i]!.warnings.map((w) => w.code);
 const held = async (id: string) => (await readApplication(ACME, id, { db }))!.questions.map((q) => q.capHeld === true);
-const unchecked = async (id: string) => (await readApplication(ACME, id, { db }))!.questions.map((q) => q.capUnchecked === true);
 
 /** The cap table connector's own lists under a made-up name, read through the real reader with a fake read by use. */
 const CONN = "dcn_cccccccccccccccccccc";
@@ -191,7 +190,6 @@ describe("the cap table in application drafts", () => {
       const r = await saveAnswers(id, "We raised $1,500,000 at an $8,000,000 post money valuation.", "We have 7,500 users.", realDeps({ reads: [totals], failed: [{ connectionId: CONN, code, stream: "rounds" }] }));
       // A count at any size could be one of the cap table's too.
       expect(await held(id), code).toEqual([false, true, true]);
-      expect(await unchecked(id), code).toEqual([false, true, true]);
       const app = (await readApplication(ACME, id, { db }))!;
       expect(applicationSource(app).parts![1]!.text, code).toBe("How much have you raised to date?");
       const v = saved(r);
@@ -200,28 +198,50 @@ describe("the cap table in application drafts", () => {
     }
   });
 
-  it("decides a hold made unchecked again on the next save that reads the whole cap table, and keeps one it matched", async () => {
+  it("never lifts a hold by itself: only new words decide it again, and a save that reads a figure in unchanged words adds one", async () => {
     const id = await make();
+    const resave = async (name: string) => {
+      const app = (await readApplication(ACME, id, { db }))!;
+      const same = app.questions.map((q) => ({ id: q.id, q: q.q, answer: q.answer ?? "" }));
+      await applicationSave(ACME, id, { baseVersion: app.version, name, questions: same }, deps());
+    };
     offer = UNREAD;
     await saveAnswers(id, MONEY, "We have 25,000 users.");
-    expect([await held(id), await unchecked(id)]).toEqual([
-      [false, true, true],
-      [false, true, true],
-    ]);
-    // Still read in part: an unchanged answer keeps its flags.
-    offer = PARTIAL;
-    const app = (await readApplication(ACME, id, { db }))!;
-    const same = app.questions.map((q) => ({ id: q.id, q: q.q, answer: q.answer ?? "" }));
-    await applicationSave(ACME, id, { baseVersion: app.version, name: "Spring 2", questions: same }, deps());
-    expect(await unchecked(id)).toEqual([false, true, true]);
-    // Read whole: the figure that matched stays held, by the match now; the one that didn't is let go.
+    expect(await held(id)).toEqual([false, true, true]);
+    // A later save that reads it whole, the words unchanged: both stay held, the one no figure matches too.
     offer = READ;
-    const next = (await readApplication(ACME, id, { db }))!;
-    await applicationSave(ACME, id, { baseVersion: next.version, name: "Spring 3", questions: same }, deps());
-    expect([await held(id), await unchecked(id)]).toEqual([
-      [false, true, false],
-      [false, false, false],
-    ]);
+    await resave("Spring 2");
+    expect(await held(id)).toEqual([false, true, true]);
+    // New words are decided again: a figure of the cap table is held, words with none are let go.
+    await saveAnswers(id, `${MONEY} Thank you.`, "We have 26,000 users.");
+    expect(await held(id)).toEqual([false, true, false]);
+    // Saved with no cap table read, then read whole with the words unchanged: the match adds the hold.
+    offer = null;
+    await saveAnswers(id, MONEY, "We have 10,000,000 shares fully diluted.");
+    expect(await held(id)).toEqual([false, false, false]);
+    offer = READ;
+    await resave("Spring 3");
+    expect(await held(id)).toEqual([false, true, true]);
+    // Not read, unchanged words are never held by it: the users answer saved with no cap table read
+    // stays as it was, and the money answer keeps its hold.
+    offer = null;
+    await saveAnswers(id, MONEY, "We have 26,000 users.");
+    expect(await held(id)).toEqual([false, true, false]);
+    offer = UNREAD;
+    await resave("Spring 4");
+    expect(await held(id)).toEqual([false, true, false]);
+  });
+
+  it("keeps a hold on last month's figure when the cap table has moved on", async () => {
+    const id = await make();
+    offer = UNREAD;
+    await saveAnswers(id, MONEY, "We have 10,000,000 shares fully diluted.");
+    expect(await held(id)).toEqual([false, true, true]);
+    offer = { ...READ, values: [{ ...VALUES[0]!, value: 10_120_000 }, VALUES[1]!], holds: [10_120_000, 1_500_000] } as CapOffer;
+    const app = (await readApplication(ACME, id, { db }))!;
+    await applicationSave(ACME, id, { baseVersion: app.version, name: "Renamed", questions: app.questions.map((q) => ({ id: q.id, q: q.q, answer: q.answer ?? "" })) }, deps());
+    expect(await held(id)).toEqual([false, true, true]);
+    expect(applicationSource((await readApplication(ACME, id, { db }))!).parts![2]!.text).not.toContain("10,000,000");
   });
 
   it("holds an answer when the brand's cap table connection exists but can't be read here, whatever the reason", async () => {
@@ -279,7 +299,7 @@ describe("the cap table in application drafts", () => {
     const check = { values: VALUES, shown: ["$1,500,000", "10,000,000"], unchecked: null };
     for (const answer of ["We raised 1.5 million US dollars, that is $1,500,000.", "We raised USD 1.5 million ($1,500,000) on 10,000,000 shares.", "We raised $1,500,000 (1.5M USD)."]) {
       expect(answerWarnings(answer, "How much have you raised?", undefined, [], check).map((w) => w.code), answer).not.toContain("figures");
-      expect(capHoldOf(READ).decide(answer), answer).toEqual({ held: true, unchecked: false });
+      expect(capHoldOf(READ).matches(answer), answer).toBe(true);
     }
   });
 
@@ -440,10 +460,7 @@ describe("the cap table in application drafts", () => {
     const id = await make();
     // A person's save: the post money with no currency, and the fully diluted count under 10,000.
     await saveAnswers(id, "19,850,000, after our priced round in May 2023 (from Ledgerly, as of 25 Nov).", "We have 7,450 shares fully diluted.", realDeps(reads));
-    expect([await held(id), await unchecked(id)]).toEqual([
-      [false, true, true],
-      [false, false, false],
-    ]);
+    expect(await held(id)).toEqual([false, true, true]);
     const app = (await readApplication(ACME, id, { db }))!;
     expect(applicationSource(app).parts![1]!.text).not.toContain("19,850,000");
     expect(applicationSource(app).parts![2]!.text).not.toContain("7,450");
@@ -465,25 +482,25 @@ describe("the cap table in application drafts", () => {
 
   it("holds by one rule: a figure of the cap table, or any that could be one when it couldn't be read whole", () => {
     const held = (cap: CapOffer, answer: string) => capHoldOf(cap).decide(answer);
-    expect(held(READ, "We raised $1,500,000.")).toEqual({ held: true, unchecked: false });
-    expect(held(READ, "We raised $2,000,000.")).toEqual({ held: false, unchecked: false });
-    // Read in part: a figure it read is held by the match; any other that could be one is held unchecked.
-    expect(held(PARTIAL, "We raised $1,500,000.")).toEqual({ held: true, unchecked: false });
-    expect(held(PARTIAL, "Our post money was $8,000,000.")).toEqual({ held: true, unchecked: true });
-    expect(held(PARTIAL, "We have 3 founders.")).toEqual({ held: false, unchecked: false });
+    const matched = (cap: CapOffer, answer: string) => capHoldOf(cap).matches(answer);
+    expect([held(READ, "We raised $1,500,000."), matched(READ, "We raised $1,500,000.")]).toEqual([true, true]);
+    expect([held(READ, "We raised $2,000,000."), matched(READ, "We raised $2,000,000.")]).toEqual([false, false]);
+    // Read in part: a figure it read is held by the match; any other that could be one is held too.
+    expect([held(PARTIAL, "We raised $1,500,000."), matched(PARTIAL, "We raised $1,500,000.")]).toEqual([true, true]);
+    expect([held(PARTIAL, "Our post money was $8,000,000."), matched(PARTIAL, "Our post money was $8,000,000.")]).toEqual([true, false]);
+    expect(held(PARTIAL, "We have 3 founders.")).toBe(false);
     // Unread: held when a figure could be one of the cap table's (two significant digits, at any size,
     // with any currency or none), never for one digit, a percentage, a multiple, a year or none.
-    expect(held(UNREAD, "We raised $2.5M.")).toEqual({ held: true, unchecked: true });
-    expect(held(UNREAD, "We raised $2M.").held).toBe(false);
-    expect(held(UNREAD, "We have 25,000 users.").held).toBe(true);
-    expect(held(UNREAD, "We have 7,500 users.").held).toBe(true);
-    expect(held(UNREAD, "The pool has 950 left.").held).toBe(true);
-    expect(held(UNREAD, "Post money 12,400,000 CHF.").held).toBe(true);
-    expect(held(UNREAD, "We have 3 founders.").held).toBe(false);
-    expect(held(UNREAD, "Founded in 2019, we grew 40% a month and 3x in a year.").held).toBe(false);
-    expect(held(UNREAD, "We serve cafés.").held).toBe(false);
-    expect(held(null, "We raised $1,500,000.").held).toBe(false);
-    expect([capHoldOf(READ).whole, capHoldOf(PARTIAL).whole, capHoldOf(UNREAD).whole, capHoldOf(null).whole]).toEqual([true, false, false, false]);
+    expect([held(UNREAD, "We raised $2.5M."), matched(UNREAD, "We raised $2.5M.")]).toEqual([true, false]);
+    expect(held(UNREAD, "We raised $2M.")).toBe(false);
+    expect(held(UNREAD, "We have 25,000 users.")).toBe(true);
+    expect(held(UNREAD, "We have 7,500 users.")).toBe(true);
+    expect(held(UNREAD, "The pool has 950 left.")).toBe(true);
+    expect(held(UNREAD, "Post money 12,400,000 CHF.")).toBe(true);
+    expect(held(UNREAD, "We have 3 founders.")).toBe(false);
+    expect(held(UNREAD, "Founded in 2019, we grew 40% a month and 3x in a year.")).toBe(false);
+    expect(held(UNREAD, "We serve cafés.")).toBe(false);
+    expect([held(null, "We raised $1,500,000."), matched(null, "We raised $1,500,000.")]).toEqual([false, false]);
   });
 
   it("gives Vizzy the figures for the whole application, as Vizzy, and says where they may go", async () => {

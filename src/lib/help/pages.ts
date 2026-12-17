@@ -92,6 +92,8 @@ export interface HelpBodyProps {
   applicationsVizzy?: boolean;
   /** Vizzy plans, writes and changes an idea's page from the chat (isVizzySitesEnabled()). */
   vizzySites?: boolean;
+  /** An idea's page is arranged in the full editor: every block, add, move, hide, remove, Tablet (isSitesFullEditorEnabled()). */
+  sitesFullEditor?: boolean;
   /** A person's page has a timeline (isTimelineEnabled()). */
   timeline?: boolean;
   /** Vizzy reads people's fields and suggests changes (isVizzyFieldsEnabled()). */

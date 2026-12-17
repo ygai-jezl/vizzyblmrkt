@@ -117,7 +117,7 @@ describe("frames around the blocks", () => {
 
   it("keeps Paper's rule between blocks, from the same rule the look draws", () => {
     expect(blockLayoutCss("paper")).toContain(".ygp-main>section+section{border-top:1px solid var(--yg-hairline);padding-top:32px}");
-    expect(FRAME_CSS).toContain(".ygp[data-look=paper] .ygp-main>.yge-block:has(>section)+.yge-block>section{border-top:1px solid var(--yg-hairline);padding-top:32px}");
+    expect(FRAME_CSS).toContain(".ygp[data-look=paper] .ygp-main>.yge-block:has(>section)+.yge-block>section:not(.ygp-problem){border-top:1px solid var(--yg-hairline);padding-top:32px}");
   });
 });
 

@@ -105,7 +105,7 @@ A page of the brand's own that carries a launch's waitlist (SITES_VISITS_ENABLED
 
 ### Idea page (`site_page`)
 
-The page YouGrow draws at an idea's own address from blocks (SITES_PUBLISH_ENABLED, src/lib/sites/pages/service.ts): Hero, Waitlist, Count, Proof, FAQ and Footer, made from the idea's own words, with a draft and a pointer to its live version. A page has its own look, one of the six: it starts in the brand's look, and the editor (SITES_EDITOR_ENABLED) changes it for this page alone, never the brand's. Not a kind of launch page: those are the brand's own pages that carry the waitlist, found by visits, while this one is drawn by YouGrow, with drafts and versions. Its words are the brand's, about the idea; no one who visits it is kept on it.
+The page YouGrow draws at an idea's own address from blocks (SITES_PUBLISH_ENABLED, src/lib/sites/pages/service.ts): Hero, Waitlist, Count, Proof, FAQ and Footer, made from the idea's own words, with a draft and a pointer to its live version. The full editor (SITES_FULL_EDITOR_ENABLED) arranges them and adds Problem, How it works, Benefits, Leaderboard and Status check, each at most once, the Hero first and the Footer last; a Leaderboard's rows are read when the page is drawn and never kept on it. A page has its own look, one of the six: it starts in the brand's look, and the editor (SITES_EDITOR_ENABLED) changes it for this page alone, never the brand's. Not a kind of launch page: those are the brand's own pages that carry the waitlist, found by visits, while this one is drawn by YouGrow, with drafts and versions. Its words are the brand's, about the idea; no one who visits it is kept on it.
 
 - Status: built
 - Home: the brand's region
@@ -3009,7 +3009,7 @@ No line says this yet.
   - `src/lib/ontology/consent.ts`
 - `confirm_by_region` (rule, Confirming on for new ideas). Whether a new idea asks people to confirm follows the law and where the brand's data is kept, not results, so it must never bend to sign-ups or opens.
   - `src/lib/consent/confirmByRegion.ts`
-- `page_first_draft` (rule, An idea page's first draft). The first draft copies what the idea already says into the same places for every brand, with no model call, and nothing goes live until an admin reads the checks and publishes it, so there is no taste in it to learn.
+- `page_first_draft` (rule, An idea page's first draft). The first draft, and a block added from Add a block, put what the idea already says or fixed words in the page's language into the same places for every brand, with no model call, and nothing goes live until an admin reads the checks and publishes it, so there is no taste in it to learn.
   - `src/lib/sites/blocks/firstDraft.ts`
 - `page_checks` (rule, What stops an idea page going live). What stops a page going live follows fixed rules about the privacy link, the consent words, readable text, one heading and safe links, which keep visitors safe and the page lawful, so it must never bend to sign-ups.
   - `src/lib/sites/pages/checks.ts`

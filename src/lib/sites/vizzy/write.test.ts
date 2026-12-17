@@ -5,7 +5,8 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { PageCheck } from "@/lib/types/sitePage";
 import type { Tenant } from "@/lib/types/tenant";
-import { blockOf } from "../blocks/schema";
+import { addBlock, moveBlock, removeBlock } from "../blocks/order";
+import { blockOf, findBlock } from "../blocks/schema";
 import { getSitePage, liveSitePageVersion, listSitePageVersions, makeSitePage, publishSitePage, saveSitePageDraft } from "../pages/service";
 import { writeIdeaPage, writePrompt } from "./write";
 import { planPage } from "./plan";
@@ -62,7 +63,7 @@ describe("writeIdeaPage", () => {
     expect(page).toMatchObject({ draftBy: "vizzy", liveVersion: null, draftChecks: [advice] });
     expect(page!.draft.look).toBe("showcase");
     expect(blockOf(page!.draft, "hero").lede).toBe("Each plant comes with care notes, so it lives.");
-    expect(blockOf(page!.draft, "proof").quotes).toEqual([{ quote: "The care notes meant my calathea finally stopped dying.", name: "Sam, Leeds", from: "" }]);
+    expect(findBlock(page!.draft, "proof")!.quotes).toEqual([{ quote: "The care notes meant my calathea finally stopped dying.", name: "Sam, Leeds", from: "" }]);
     expect(blockOf(page!.draft, "footer")).toMatchObject({ line: "Fernhill Plants", contact: "hello@fernhill.example.com" });
     expect(counts.countMade).toHaveBeenCalledWith(A, "site_write", expect.anything(), expect.objectContaining({ type: "site_page" }));
   });
@@ -93,6 +94,32 @@ describe("writeIdeaPage", () => {
     const r = await writeIdeaPage(A, { campaignId: "box", look: "paper" }, deps(db));
     expect(r.ok).toBe(true);
     expect((await getSitePage(A, "box", { db }))!.draft.blocks.map((b) => b.id)).toEqual(["hero", "waitlist", "count", "proof", "faq", "footer"]);
+  });
+
+  it("writes into the page as the person arranged it: their order, their blocks, and what they took off", async () => {
+    for (const n of ["SITES_PAGES_ENABLED", "SITES_LOOKS_ENABLED", "SITES_BLOCKS_ENABLED", "SITES_PUBLISH_ENABLED", "SITES_EDITOR_ENABLED", "SITES_FULL_EDITOR_ENABLED"]) vi.stubEnv(n, "true");
+    try {
+      const db = world();
+      await makeSitePage(A, "box", { db, tenant, nowMs: NOW - 5000 });
+      const made = (await getSitePage(A, "box", { db }))!;
+      // The FAQ moved up under the Waitlist, Proof taken off, and a Problem added under the Hero.
+      let arranged = moveBlock(made.draft, "faq", 2);
+      arranged = removeBlock(arranged, "proof");
+      arranged = addBlock(arranged, { id: "problem", kind: "problem", hidden: false, heading: "Plants die of guesswork", body: "My own words." }, "hero");
+      const saved = await saveSitePageDraft(A, "box", arranged, { db, tenant, nowMs: NOW - 3000, expectUpdatedAt: made.updatedAt });
+      expect(saved.ok).toBe(true);
+      // Off again: Vizzy still keeps it, as a save of the same arrangement.
+      vi.stubEnv("SITES_FULL_EDITOR_ENABLED", "");
+      const r = await writeIdeaPage(A, { campaignId: "box", look: "paper", replace: true }, deps(db));
+      expect(r.ok).toBe(true);
+      const after = (await getSitePage(A, "box", { db }))!;
+      expect(after.draft.blocks.map((b) => b.kind)).toEqual(["hero", "problem", "waitlist", "faq", "count", "footer"]);
+      expect(findBlock(after.draft, "problem")).toMatchObject({ heading: "Plants die of guesswork", body: "My own words." });
+      expect(blockOf(after.draft, "hero").heading).toBe("One rare plant a month");
+      expect(findBlock(after.draft, "faq")!.items[0]!.answer).toBe("We replace it free within 14 days.");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("saves nothing when someone changed the draft while Vizzy wrote", async () => {

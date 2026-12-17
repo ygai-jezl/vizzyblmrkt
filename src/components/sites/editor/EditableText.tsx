@@ -146,4 +146,5 @@ export const EDITOR_CSS = `
 .ygp .ygp-faq-item p{margin:8px 0 0}
 .ygp .ygp-faq-item p.ygp-faq-q{margin:0}
 .ygp-waitlist button[type=submit]{background:var(--yg-accent)!important}
+.ygp-status button[type=submit]{background:var(--yg-accent)!important}
 `;

@@ -1,4 +1,4 @@
-import type { Block, PageDraft } from "@/lib/sites/blocks/schema";
+import { isVizzyBlockKind, type Block, type PageDraft } from "@/lib/sites/blocks/schema";
 import type { PageCheck } from "@/lib/types/sitePage";
 import type { SaveStatus } from "./autosave";
 
@@ -12,7 +12,8 @@ import type { SaveStatus } from "./autosave";
 /** The most an ask takes, in characters. */
 export const ASK_MAX = 300;
 
-export type AskOutcome = "asked" | "empty" | Exclude<SaveStatus, "saved" | "waiting" | "saving">;
+/** "cancelled": the ask was let go while it waited (its block left the page), so nothing was sent. */
+export type AskOutcome = "asked" | "empty" | "cancelled" | Exclude<SaveStatus, "saved" | "waiting" | "saving">;
 
 /** An ask as it is sent: on one line, spaces joined, and no longer than ASK_MAX. */
 export function cleanAsk(text: string): string {
@@ -27,10 +28,13 @@ export async function askAfterSave(input: {
   send: (words: string) => void;
   /** The words sent, from the ask. */
   words: (ask: string) => string;
+  /** Whether the ask still stands once saving settled; one let go meanwhile sends nothing and says nothing. */
+  wanted?: () => boolean;
 }): Promise<AskOutcome> {
   const ask = cleanAsk(input.text);
   if (!ask) return "empty";
   const status = await input.whenSaved();
+  if (input.wanted && !input.wanted()) return "cancelled";
   if (status === "failed" || status === "invalid" || status === "conflict") return status;
   if (status !== "saved") return "failed";
   input.send(input.words(ask));
@@ -39,10 +43,11 @@ export async function askAfterSave(input: {
 
 /**
  * The block Fix with Vizzy asks about for a check: house words advice on a block Vizzy can reword.
- * Never Proof, whose quotes stay word for word (its advice says to edit or remove them yourself).
+ * Never Proof, whose quotes stay word for word (its advice says to edit or remove them yourself),
+ * and never a block the person added from Add a block, which Vizzy doesn't write.
  */
 export function blockToFix(check: PageCheck, draft: PageDraft): Block | null {
   if (check.code !== "house_words" || check.stops || !check.blockId) return null;
   const block = draft.blocks.find((b) => b.id === check.blockId);
-  return block && block.kind !== "proof" ? block : null;
+  return block && block.kind !== "proof" && isVizzyBlockKind(block.kind) ? block : null;
 }

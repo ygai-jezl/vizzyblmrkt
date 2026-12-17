@@ -4,9 +4,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { firstDraft } from "@/lib/sites/blocks/firstDraft";
+import type { PageDraft } from "@/lib/sites/blocks/schema";
 import { EDITOR_WORDS } from "@/lib/sites/vizzy/words";
 import type { PageCheck } from "@/lib/types/sitePage";
-import { CheckRow } from "@/components/admin/sites/SitePageView";
+import { CheckRow } from "@/components/admin/sites/ChecksList";
 import { AskBlock } from "./AskBlock";
 import { ASK_MAX, askAfterSave, blockToFix, cleanAsk } from "./askFlow";
 import { isSettled, settledNow, waiterStep, type SaveStatus } from "./autosave";
@@ -34,6 +35,15 @@ describe("asking Vizzy about a block", () => {
       expect(send).not.toHaveBeenCalled();
       expect(EDITOR_WORDS.notSaved[status]).toMatch(/\.$/);
     }
+  });
+
+  it("sends nothing and says nothing for an ask let go while it waited", async () => {
+    for (const status of ["saved", "failed"] as const) {
+      const send = vi.fn();
+      expect(await askAfterSave({ text: "Shorter", whenSaved: async () => status, send, words, wanted: () => false })).toBe("cancelled");
+      expect(send).not.toHaveBeenCalled();
+    }
+    expect(await askAfterSave({ text: "Shorter", whenSaved: async () => "saved", send: vi.fn(), words, wanted: () => true })).toBe("asked");
   });
 
   it("does nothing for an empty ask, not even a save", async () => {
@@ -125,6 +135,13 @@ describe("Fix with Vizzy", () => {
     expect(blockToFix(check({ code: "weight", blockId: null }), draft)).toBeNull();
     expect(blockToFix(check({ code: "heading", stops: true }), draft)).toBeNull();
     expect(blockToFix(check({ blockId: "gone" }), draft)).toBeNull();
+  });
+
+  it("never on a block the person added, which Vizzy doesn't write", () => {
+    const problem = { id: "b_added", kind: "problem", hidden: false, heading: "Plants die \u2014 fast", body: "" } as const;
+    const arranged = { ...draft, blocks: [...draft.blocks.slice(0, 2), problem, ...draft.blocks.slice(2)] } as PageDraft;
+    expect(blockToFix(check({ blockId: "b_added" }), arranged)).toBeNull();
+    expect(blockToFix(check({}), arranged)?.kind).toBe("hero");
   });
 
   it("sends the advice with the block, the way Ask does", () => {

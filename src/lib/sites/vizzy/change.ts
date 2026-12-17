@@ -10,8 +10,8 @@ import type { TenantContext } from "@/lib/tenant/types";
 import type { Campaign } from "@/lib/types/campaign";
 import type { PageCheck, SitePage } from "@/lib/types/sitePage";
 import type { Tenant } from "@/lib/types/tenant";
-import { fit } from "../blocks/firstDraft";
-import { BLOCK_LIMITS, BlockSchema, PageDraftSchema, type Block, type BlockKind, type PageDraft, type Quote } from "../blocks/schema";
+import { fit } from "../blocks/starting";
+import { BLOCK_LIMITS, BlockSchema, PageDraftSchema, type PageDraft, type Quote, type VizzyBlock, type VizzyBlockKind } from "../blocks/schema";
 import { runPageChecks } from "../pages/checkRunner";
 import { getSitePage, sameDraft, saveSitePageDraft, type ServiceResult } from "../pages/service";
 import { floorFields, ownDomains, pickedQuestions, quotesFrom, tidyField, type FloorField } from "./floor";
@@ -30,7 +30,7 @@ import { gatherPageSources, type SourceDeps } from "./sources";
 export interface ChangeInput {
   campaignId: string;
   /** The block to change, by its kind. */
-  block?: BlockKind | null;
+  block?: VizzyBlockKind | null;
   /** The person's words about the block: untrusted, fenced. */
   ask?: string | null;
   /** A new look, with no model call. */
@@ -48,7 +48,7 @@ export interface Changed {
   /** The idea's name, as the page's sources read it. */
   idea: string;
   what: "block" | "look";
-  block: BlockKind | null;
+  block: VizzyBlockKind | null;
   /** Whether anything changed: false when Vizzy's words were the same, or none passed the floor. */
   changed: boolean;
   checks: PageCheck[];
@@ -56,7 +56,7 @@ export interface Changed {
 
 const TEXT = { type: "string" };
 /** Each block's fields as the model answers them, with their limits for the prompt. */
-const SHAPES: Record<BlockKind, { help: string; shape: string; schema: Record<string, unknown> }> = {
+const SHAPES: Record<VizzyBlockKind, { help: string; shape: string; schema: Record<string, unknown> }> = {
   hero: {
     help: `- eyebrow (up to ${BLOCK_LIMITS.eyebrow}), heading (up to ${BLOCK_LIMITS.heading}, never empty), lede (up to ${BLOCK_LIMITS.lede}), button (up to ${BLOCK_LIMITS.button}, never empty)`,
     shape: '{"eyebrow":"","heading":"","lede":"","button":""}',
@@ -90,7 +90,7 @@ const SHAPES: Record<BlockKind, { help: string; shape: string; schema: Record<st
 };
 
 /** The block as the prompt shows it, every value fenced. */
-function currentText(block: Block): string {
+function currentText(block: VizzyBlock): string {
   switch (block.kind) {
     case "hero":
       return `eyebrow: ${fenced(block.eyebrow)}\nheading: ${fenced(block.heading)}\nlede: ${fenced(block.lede)}\nbutton: ${fenced(block.button)}`;
@@ -142,7 +142,7 @@ export async function changeIdeaPage(ctx: TenantContext, input: ChangeInput, dep
   const kind = input.block;
   const ask = fenced(input.ask);
   if (!ask) return { ok: false, status: 400, error: "ask_missing" };
-  const current = page.draft.blocks.find((b) => b.kind === kind);
+  const current = page.draft.blocks.find((b): b is VizzyBlock => b.kind === kind);
   if (!current) return { ok: false, status: 400, error: "block_not_found" };
 
   const offeredQuotes = kind === "proof" ? findQuotes(sources.knowledge) : [];
@@ -180,7 +180,7 @@ export async function changeIdeaPage(ctx: TenantContext, input: ChangeInput, dep
   const fields = (list: Array<[string, number, string, boolean?]>): FloorField[] => list.map(([key, max, fallback, needsCount]) => ({ key, text: str(a[key]), max, fallback, ...(needsCount ? { needsCount } : {}) }));
 
   const kept = keptWith(ownDomains(sources));
-  let next: Block;
+  let next: VizzyBlock;
   switch (current.kind) {
     case "hero": {
       const { texts } = await floorFields(fields([["eyebrow", BLOCK_LIMITS.eyebrow, current.eyebrow], ["heading", BLOCK_LIMITS.heading, current.heading], ["lede", BLOCK_LIMITS.lede, current.lede], ["button", BLOCK_LIMITS.button, current.button]]), withCurrent, rewrite);

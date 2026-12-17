@@ -8,6 +8,7 @@ import { pageTokens, TEXT_CONTRAST } from "@/lib/looks/tokens";
 import { contrastBetween } from "@/lib/raise/docs/theme";
 import { PAGE_WEIGHT_BUDGET, textPairs } from "@/lib/sites/blocks/layouts";
 import { BLOCK_LIMITS, PageDraftSchema, type PageDraft } from "@/lib/sites/blocks/schema";
+import { fullPage } from "@/lib/sites/blocks/testing/fullPage";
 import { SignupForm } from "@/components/waitlist/SignupForm";
 import { BlockPage, type BlockPageProps } from "./BlockPage";
 
@@ -125,6 +126,17 @@ describe("the drawn page, in every look", () => {
     it(`${key}: stays under the weight budget with every field full`, () => {
       expect(Buffer.byteLength(html, "utf8")).toBeLessThan(PAGE_WEIGHT_BUDGET);
     });
+
+    it(`${key}: stays under the weight budget with every block, every field full, in every kit`, () => {
+      // Ten leaderboard rows, as a page shows a typical leaderboard; the form and the status check as visitors get them.
+      const rows = Array.from({ length: 10 }, (_, i) => ({ rank: i + 1, name: "Someone S.", referrals: `${20 - i} referrals` }));
+      const status = { link: null, open: createElement("form", null, createElement("input", { type: "email", "aria-label": "Email" })) };
+      for (const [name, kit] of KITS) {
+        const full = draw(fullPage(key), kit, { leaderboard: rows, status });
+        expect(Buffer.byteLength(full, "utf8"), name).toBeLessThan(PAGE_WEIGHT_BUDGET);
+        expect(full.match(/<h1\b/g), name).toHaveLength(1);
+      }
+    });
   }
 });
 
@@ -148,6 +160,191 @@ describe("blocks that show", () => {
     const html = draw({ ...d, blocks: d.blocks.map((b) => (b.kind === "hero" ? { ...b, heading: "<script>alert(1)</script>" } : b)) } as PageDraft);
     expect(html).not.toContain("<script>alert(1)</script>");
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+  });
+});
+
+describe("blocks in the page's order", () => {
+  /** The draft with its blocks in this order of ids (any left out are taken off). */
+  const ordered = (d: PageDraft, ...ids: string[]): PageDraft => ({ ...d, blocks: ids.map((id) => d.blocks.find((b) => b.id === id)!) });
+  /** Where each block's markup starts, in the order drawn. */
+  const drawnOrder = (html: string) => [...html.matchAll(/class="ygp-(hero|waitlist|count|proof|faq|footer)"/g)].map((m) => m[1]);
+
+  it("draws the blocks in the draft's order, the footer last", () => {
+    const d = fullDraft("clean");
+    expect(drawnOrder(draw(d))).toEqual(["hero", "waitlist", "count", "proof", "faq", "footer"]);
+    expect(drawnOrder(draw(ordered(d, "hero", "faq", "count", "waitlist", "proof", "footer")))).toEqual(["hero", "faq", "count", "waitlist", "proof", "footer"]);
+    expect(drawnOrder(draw(ordered(d, "hero", "proof", "waitlist", "footer")))).toEqual(["hero", "proof", "waitlist", "footer"]);
+  });
+
+  it("keeps the footer outside the main part of the page", () => {
+    const html = draw(ordered(fullDraft("clean"), "hero", "faq", "waitlist", "footer"));
+    expect(html.indexOf("</main>")).toBeLessThan(html.indexOf('class="ygp-footer"'));
+  });
+
+  it("sets the Hero and the Waitlist together only when the Waitlist comes straight after the Hero", () => {
+    const d = fullDraft("showcase");
+    const together = draw(d);
+    expect(together).toMatch(/<div class="ygp-top"><section class="ygp-hero"[\s\S]*?<\/section><section id="join" class="ygp-waitlist"/);
+    const apart = draw(ordered(d, "hero", "count", "waitlist", "proof", "faq", "footer"));
+    expect(apart).not.toContain('class="ygp-top"');
+    expect(drawnOrder(apart)).toEqual(["hero", "count", "waitlist", "proof", "faq", "footer"]);
+    const waitlistFirst = draw(ordered(d, "hero", "faq", "proof", "count", "waitlist", "footer"));
+    expect(waitlistFirst).not.toContain('class="ygp-top"');
+  });
+
+  it("sets them together when the only block between them isn't drawn", () => {
+    const d = fullDraft("showcase");
+    const between = ordered(d, "hero", "count", "waitlist", "proof", "faq", "footer");
+    expect(draw(between, undefined, { count: null })).toContain('class="ygp-top"');
+    const hidden = { ...between, blocks: between.blocks.map((b) => (b.kind === "count" ? { ...b, hidden: true } : b)) } as PageDraft;
+    expect(draw(hidden)).toContain('class="ygp-top"');
+  });
+
+  it("keeps one main heading, the Hero's, in any order", () => {
+    const html = draw(ordered(fullDraft("paper"), "hero", "faq", "proof", "waitlist", "count", "footer"));
+    expect(html.match(/<h1\b/g)).toHaveLength(1);
+  });
+});
+
+describe("Problem, How it works and Benefits", () => {
+  const steps = (n: number, title = (i: number) => `Step ${i}`.padEnd(BLOCK_LIMITS.stepTitle, "s")) => Array.from({ length: n }, (_, i) => ({ title: title(i), line: "l".repeat(BLOCK_LIMITS.stepLine) }));
+  const items = (n: number, title = (i: number) => `Benefit ${i}`.padEnd(BLOCK_LIMITS.benefitTitle, "b")) => Array.from({ length: n }, (_, i) => ({ title: title(i), line: "l".repeat(BLOCK_LIMITS.benefitLine) }));
+  const NEW = [
+    { id: "problem", kind: "problem", hidden: false, heading: "p".repeat(BLOCK_LIMITS.sectionHeading), body: "b".repeat(BLOCK_LIMITS.paragraph) },
+    { id: "how_it_works", kind: "how_it_works", hidden: false, heading: "How it works", steps: steps(BLOCK_LIMITS.steps) },
+    { id: "benefits", kind: "benefits", hidden: false, heading: "What you get", items: items(BLOCK_LIMITS.benefits) },
+  ];
+  /** The full draft with the three new blocks after the Waitlist, each with these changes. */
+  function withNew(look: string, change: Record<string, Record<string, unknown>> = {}): PageDraft {
+    const d = fullDraft(look);
+    const added = NEW.map((b) => ({ ...b, ...(change[b.kind] ?? {}) }));
+    return PageDraftSchema.parse({ ...d, blocks: [d.blocks[0], d.blocks[1], ...added, ...d.blocks.slice(2)] });
+  }
+
+  for (const key of PAGE_LOOK_KEYS) {
+    it(`${key}: draws each under the Hero's one main heading, steps numbered in a list`, () => {
+      const html = draw(withNew(key));
+      expect(html.match(/<h1\b/g)).toHaveLength(1);
+      for (const cls of ["ygp-problem", "ygp-steps", "ygp-benefits"]) expect(html).toMatch(new RegExp(`<section class="${cls}" aria-labelledby="([^"]+)"><h2 id="\\1" class="ygp-h2">`));
+      expect(html).toMatch(/<section class="ygp-steps"[^>]*><h2[^>]*>How it works<\/h2><ol class="ygp-list">(<li class="ygp-item"><h3 class="ygp-h3">Step \d[^<]*<\/h3><p>l+<\/p><\/li>){4}<\/ol>/);
+      expect(html).toMatch(/<ul class="ygp-list">(<li class="ygp-item"><h3 class="ygp-h3">Benefit \d[^<]*<\/h3><p>l+<\/p><\/li>){4}<\/ul>/);
+    });
+  }
+
+  it("brings each look's rules for them only to a page that has them", () => {
+    for (const key of PAGE_LOOK_KEYS) {
+      expect(draw(fullDraft(key))).not.toContain(".ygp-list");
+      const html = draw(withNew(key));
+      expect(html).toContain(".ygp-problem{");
+      expect(html).toContain(".ygp-steps .ygp-item::before{content:counter(ygp-step)");
+      expect(html.split("\n.ygp-list{").length - 1).toBe(1);
+    }
+    expect(draw(withNew("paper"))).toContain(".ygp .ygp-problem{background:var(--yg-surface)");
+  });
+
+  it("leaves out a Problem without its heading, and steps and items without a title", () => {
+    const html = draw(withNew("clean", { problem: { heading: "" }, how_it_works: { steps: steps(3, (i) => (i === 1 ? "" : `Step ${i}`)) } }));
+    expect(html).not.toContain('class="ygp-problem"');
+    expect(html.match(/<h3 class="ygp-h3">Step/g)).toHaveLength(2);
+    const empty = draw(withNew("clean", { how_it_works: { steps: steps(2, () => "") }, benefits: { items: items(2, () => "") } }));
+    expect(empty).not.toContain('class="ygp-steps"');
+    expect(empty).not.toContain('class="ygp-benefits"');
+  });
+
+  it("draws every field to fill in while editing, even empty ones", () => {
+    const edit = (f: { blockId: string; path: string; value: string }) => createElement("span", { "data-field": `${f.blockId}.${f.path}` }, f.value);
+    const html = draw(withNew("clean", { problem: { heading: "", body: "" }, how_it_works: { steps: steps(2, () => "") } }), undefined, { edit });
+    for (const field of ["problem.heading", "problem.body", "how_it_works.heading", "how_it_works.steps.0.title", "how_it_works.steps.1.line", "benefits.items.3.title"]) expect(html, field).toContain(`data-field="${field}"`);
+  });
+
+  it("holds each field to its limit, and steps and items to 2 to 4", () => {
+    const parses = (change: Record<string, Record<string, unknown>>) => PageDraftSchema.safeParse({ ...withNew("clean"), blocks: withNew("clean").blocks.map((b) => ({ ...b, ...(change[b.kind] ?? {}) })) }).success;
+    expect(parses({})).toBe(true);
+    expect(parses({ problem: { heading: "p".repeat(BLOCK_LIMITS.sectionHeading + 1) } })).toBe(false);
+    expect(parses({ problem: { body: "b".repeat(BLOCK_LIMITS.paragraph + 1) } })).toBe(false);
+    expect(parses({ how_it_works: { steps: steps(1) } })).toBe(false);
+    expect(parses({ how_it_works: { steps: steps(5) } })).toBe(false);
+    expect(parses({ how_it_works: { steps: [{ title: "t".repeat(BLOCK_LIMITS.stepTitle + 1), line: "" }, ...steps(1)] } })).toBe(false);
+    expect(parses({ benefits: { items: items(1) } })).toBe(false);
+    expect(parses({ benefits: { items: [{ title: "t", line: "l".repeat(BLOCK_LIMITS.benefitLine + 1) }, ...items(1)] } })).toBe(false);
+  });
+});
+
+describe("Leaderboard and Status check", () => {
+  const board = { id: "leaderboard", kind: "leaderboard", hidden: false, heading: "Top inviters", line: "Invite friends to move up." };
+  const check = { id: "status_check", kind: "status_check", hidden: false, heading: "Already on the list?", line: "" };
+  const rows = [
+    { rank: 1, name: "Ana S.", referrals: "4 referrals" },
+    { rank: 2, name: "Bo J.", referrals: "1 referral" },
+  ];
+  const status = { link: createElement("p", { "data-status": "link" }, "Signed up before?"), open: createElement("form", { "data-status": "open" }) };
+  /** The full draft with these blocks just above the Footer. */
+  function withBlocks(look: string, ...extra: Array<Record<string, unknown>>): PageDraft {
+    const d = fullDraft(look);
+    return PageDraftSchema.parse({ ...d, blocks: [...d.blocks.slice(0, -1), ...extra, d.blocks[d.blocks.length - 1]] });
+  }
+  const statusForms = (html: string) => (html.match(/data-status="(link|open)"/g) ?? []).map((m) => m.slice(13, -1));
+
+  it("draws the idea's rows under the block's heading, in every look", () => {
+    for (const key of PAGE_LOOK_KEYS) {
+      const html = draw(withBlocks(key, board), undefined, { leaderboard: rows });
+      expect(html).toMatch(/<section class="ygp-board" aria-labelledby="ygp-board"><h2 id="ygp-board" class="ygp-h2">Top inviters<\/h2><p class="ygp-sub">Invite friends to move up.<\/p><ol class="ygp-board-list">/);
+      expect(html.match(/<li><span><span class="ygp-rank">#\d<\/span>/g)).toHaveLength(2);
+      expect(html).toContain("Ana S.");
+      expect(html).toContain(".ygp-board-list{");
+      expect(html.match(/<h1\b/g)).toHaveLength(1);
+    }
+  });
+
+  it("isn't drawn for visitors when the idea has no leaderboard, or while nobody has referred anyone", () => {
+    expect(draw(withBlocks("clean", board), undefined, { leaderboard: null })).not.toContain('class="ygp-board"');
+    expect(draw(withBlocks("clean", board))).not.toContain('class="ygp-board"');
+    expect(draw(withBlocks("clean", board), undefined, { leaderboard: [] })).not.toContain('class="ygp-board"');
+    const edit = (f: { value: string }) => f.value;
+    expect(draw(withBlocks("clean", board), undefined, { leaderboard: [], edit })).toContain('class="ygp-board"');
+    // The editor draws it, framed, even while the idea's leaderboard is off, so it can be removed.
+    const off = draw(withBlocks("clean", board), undefined, { leaderboard: null, edit, frame: (b: { id: string }, node: unknown) => createElement("div", { "data-framed": b.id }, node as never) });
+    expect(off).toContain('<div data-framed="leaderboard"><section class="ygp-board"');
+    expect(off).not.toContain('class="ygp-board-list"');
+  });
+
+  it("shows Check your place once: under the form, or open in its block", () => {
+    expect(statusForms(draw(fullDraft("clean"), undefined, { status }))).toEqual(["link"]);
+    const html = draw(withBlocks("clean", check), undefined, { status });
+    expect(statusForms(html)).toEqual(["open"]);
+    expect(html).toMatch(/<section class="ygp-status" aria-labelledby="ygp-status"><h2 id="ygp-status" class="ygp-h2">Already on the list\?<\/h2><form data-status="open">/);
+    expect(statusForms(draw(withBlocks("clean", { ...check, hidden: true }), undefined, { status }))).toEqual(["link"]);
+    const edit = (f: { value: string }) => f.value;
+    const editing = draw(withBlocks("clean", check), undefined, { status, edit });
+    expect(statusForms(editing)).toEqual(["open"]);
+    // While editing, out of reach of the keyboard and the mouse, as the Waitlist's form is.
+    expect(editing).toMatch(/<section class="ygp-status"[^>]*>[\s\S]*<div inert=""[^>]*><form data-status="open">/);
+    expect(html).not.toContain("inert");
+  });
+
+  it("paints the Status check's result from the look, as the Waitlist's form is", () => {
+    // Someone on the list sees how many they referred, in the result's own fixed colours otherwise.
+    const html = draw(withBlocks("dark", check), undefined, { status });
+    expect(html).toContain(".ygp-status .text-neutral-900,.ygp-status .text-neutral-700{color:var(--yg-ink)!important}");
+    expect(html).toContain(".ygp-status .border-neutral-200,.ygp-status .border-neutral-300{border-color:var(--yg-border)!important}");
+    expect(draw(fullDraft("dark"), undefined, { status })).not.toContain(".ygp-status .text-neutral-900");
+  });
+
+  it("leaves the Status check out for someone who already sees their place", () => {
+    const html = draw(withBlocks("clean", check), undefined, { status: null });
+    expect(html).not.toContain('class="ygp-status"');
+    expect(statusForms(html)).toEqual([]);
+  });
+
+  it("holds the heading and line to their limits", () => {
+    const parses = (b: Record<string, unknown>) => PageDraftSchema.safeParse(withBlocksRaw(b)).success;
+    function withBlocksRaw(b: Record<string, unknown>) {
+      const d = fullDraft("clean");
+      return { ...d, blocks: [...d.blocks.slice(0, -1), b, d.blocks[d.blocks.length - 1]] };
+    }
+    expect(parses({ ...board, heading: "h".repeat(BLOCK_LIMITS.shortHeading) })).toBe(true);
+    expect(parses({ ...board, heading: "h".repeat(BLOCK_LIMITS.shortHeading + 1) })).toBe(false);
+    expect(parses({ ...check, line: "l".repeat(BLOCK_LIMITS.shortLine + 1) })).toBe(false);
   });
 });
 

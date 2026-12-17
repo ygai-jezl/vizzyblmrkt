@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { BLOCK_KINDS, BLOCK_LIMITS, blockOf, cleanLine, cleanText, contactHref, isBlockShown, isSafeLink, PageDraftSchema, type PageDraft } from "./schema";
+import { BLOCK_LIMITS, blockOf, findBlock, cleanLine, cleanText, contactHref, isBlockShown, isSafeLink, PageDraftSchema, type PageDraft } from "./schema";
 
-// A page's blocks: plain text with limits, one safe link, six blocks in their order.
+// A page's blocks: plain text with limits, one safe link, the Hero first and the Footer last.
 
 function draft(over: Partial<Record<string, unknown>> = {}): Record<string, unknown> {
   return {
@@ -27,16 +27,47 @@ function withBlock(kind: string, patch: Record<string, unknown>): Record<string,
 describe("a page draft", () => {
   it("reads the six blocks in their order", () => {
     const parsed = PageDraftSchema.parse(draft());
-    expect(parsed.blocks.map((b) => b.kind)).toEqual([...BLOCK_KINDS]);
+    expect(parsed.blocks.map((b) => b.kind)).toEqual(["hero", "waitlist", "count", "proof", "faq", "footer"]);
     expect(blockOf(parsed, "footer").line).toBe("Fernhill Plants");
   });
 
-  it("refuses blocks out of order, missing or repeated", () => {
-    const d = draft();
-    const blocks = d.blocks as unknown[];
-    expect(PageDraftSchema.safeParse({ ...d, blocks: [blocks[1], blocks[0], ...blocks.slice(2)] }).success).toBe(false);
-    expect(PageDraftSchema.safeParse({ ...d, blocks: blocks.slice(0, 5) }).success).toBe(false);
-    expect(PageDraftSchema.safeParse(withBlock("waitlist", { id: "hero" })).success).toBe(false);
+  it("reads every draft saved before blocks could move exactly as it was", () => {
+    const shapes = [
+      draft(),
+      withBlock("count", { hidden: true }),
+      withBlock("proof", { hidden: true, quotes: [{ quote: "Lovely", name: "Sam", from: "Leeds" }] }),
+      withBlock("faq", { items: [{ question: "When?", answer: "In spring." }] }),
+      draft({ look: "paper" }),
+    ];
+    for (const shape of shapes) {
+      const stored = JSON.parse(JSON.stringify(shape)) as unknown;
+      expect(PageDraftSchema.parse(stored)).toEqual(shape);
+    }
+  });
+
+  it("reads blocks in any order between the Hero and the Footer, and a page with blocks taken off", () => {
+    const blocks = draft().blocks as Array<Record<string, unknown>>;
+    const [hero, waitlist, count, proof, faq, footer] = blocks;
+    const moved = PageDraftSchema.parse({ ...draft(), blocks: [hero, faq, count, waitlist, proof, footer] });
+    expect(moved.blocks.map((b) => b.id)).toEqual(["hero", "faq", "count", "waitlist", "proof", "footer"]);
+    expect(PageDraftSchema.safeParse({ ...draft(), blocks: [hero, waitlist, footer] }).success).toBe(true);
+    expect(findBlock(PageDraftSchema.parse({ ...draft(), blocks: [hero, waitlist, footer] }), "count")).toBeUndefined();
+  });
+
+  it("refuses a page that breaks its rules, and says which", () => {
+    const blocks = draft().blocks as Array<Record<string, unknown>>;
+    const [hero, waitlist, count, proof, faq, footer] = blocks;
+    const problems = (list: unknown[]) => {
+      const parsed = PageDraftSchema.safeParse({ ...draft(), blocks: list });
+      return parsed.success ? [] : parsed.error.issues.map((i) => i.message);
+    };
+    expect(problems([waitlist, hero, count, proof, faq, footer])).toContain("hero_not_first");
+    expect(problems([hero, waitlist, count, proof, footer, faq])).toContain("footer_not_last");
+    expect(problems([hero, count, proof, faq, footer])).toContain("waitlist_missing");
+    expect(problems([hero, waitlist, count, { ...count, id: "count-2" }, footer])).toContain("block_kind_repeats");
+    expect(problems([hero, { ...waitlist, id: "hero" }, footer])).toContain("block_ids_repeat");
+    expect(problems([hero, footer]).length).toBeGreaterThan(0);
+    expect(problems([hero, waitlist, count, proof, faq, footer, { ...faq, id: "faq-2" }]).length).toBeGreaterThan(0);
   });
 
   it("refuses a look this build doesn't know", () => {
@@ -95,13 +126,13 @@ describe("which blocks show", () => {
 
   it("hides Proof and FAQ while they're empty, and any hidden block", () => {
     const d = parsed(draft());
-    expect(isBlockShown(blockOf(d, "proof"))).toBe(false);
-    expect(isBlockShown(blockOf(d, "faq"))).toBe(false);
-    expect(isBlockShown(blockOf(d, "count"))).toBe(true);
-    expect(isBlockShown(blockOf(parsed(withBlock("count", { hidden: true })), "count"))).toBe(false);
-    expect(isBlockShown(blockOf(parsed(withBlock("proof", { quotes: [{ quote: "Lovely", name: "Sam", from: "" }] })), "proof"))).toBe(true);
-    expect(isBlockShown(blockOf(parsed(withBlock("proof", { hidden: true, quotes: [{ quote: "Lovely", name: "Sam", from: "" }] })), "proof"))).toBe(false);
-    expect(isBlockShown(blockOf(parsed(withBlock("faq", { items: [{ question: "When?", answer: "" }] })), "faq"))).toBe(false);
+    expect(isBlockShown(findBlock(d, "proof")!)).toBe(false);
+    expect(isBlockShown(findBlock(d, "faq")!)).toBe(false);
+    expect(isBlockShown(findBlock(d, "count")!)).toBe(true);
+    expect(isBlockShown(findBlock(parsed(withBlock("count", { hidden: true })), "count")!)).toBe(false);
+    expect(isBlockShown(findBlock(parsed(withBlock("proof", { quotes: [{ quote: "Lovely", name: "Sam", from: "" }] })), "proof")!)).toBe(true);
+    expect(isBlockShown(findBlock(parsed(withBlock("proof", { hidden: true, quotes: [{ quote: "Lovely", name: "Sam", from: "" }] })), "proof")!)).toBe(false);
+    expect(isBlockShown(findBlock(parsed(withBlock("faq", { items: [{ question: "When?", answer: "" }] })), "faq")!)).toBe(false);
   });
 });
 

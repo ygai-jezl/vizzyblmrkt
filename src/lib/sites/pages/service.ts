@@ -6,6 +6,8 @@ import type { Campaign } from "@/lib/types/campaign";
 import type { Tenant } from "@/lib/types/tenant";
 import { sitePageVersionId, type PageCheck, type SitePage, type SitePageVersion } from "@/lib/types/sitePage";
 import { firstDraft } from "../blocks/firstDraft";
+import { orderChange } from "../blocks/order";
+import { isSitesFullEditorEnabled } from "../flags";
 import { indexPageAfterPublish } from "./search";
 import { PageDraftSchema, type PageDraft } from "../blocks/schema";
 
@@ -178,7 +180,9 @@ export async function saveSitePageDraft(
   if (!loaded.ok) return loaded;
   const page = await getSitePage(ctx, campaignId, deps);
   if (!page) return fail(404, "no_page");
-  if (draft.blocks.some((b, i) => b.id !== page.draft.blocks[i]?.id)) return fail(400, "invalid_draft", [{ path: "blocks", problem: "block_ids_changed" }]);
+  // With the full editor, moves, adds and removes save as the schema's rules allow. Without it the
+  // blocks stay as they are stored, so a page arranged while it was on still saves its words.
+  if (!isSitesFullEditorEnabled() && orderChange(page.draft, draft) !== "words") return fail(400, "invalid_draft", [{ path: "blocks", problem: "block_ids_changed" }]);
 
   const tenant = await tenantOf(ctx, deps);
   const draftChecks = await checksFor(draft, loaded.value, tenant, deps);

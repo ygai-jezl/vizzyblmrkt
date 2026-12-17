@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { firstDraft } from "@/lib/sites/blocks/firstDraft";
-import { BLOCK_LIMITS, blockOf } from "@/lib/sites/blocks/schema";
+import { BLOCK_LIMITS, blockOf, findBlock } from "@/lib/sites/blocks/schema";
 import { addQuestion, addQuote, draftProblems, fieldValue, removeQuestion, removeQuote, setField, setHidden, setLook } from "./draftEdits";
 
 // The editor's changes: each a new draft, the one before left as it was, only real text fields set.
@@ -19,8 +19,8 @@ describe("setField", () => {
 
   it("sets a quote's or a question's field by its place", () => {
     const d = setField(setField(addQuestion(addQuote(start())), "proof", "quotes.0.name", "Ana"), "faq", "items.0.answer", "Yes.");
-    expect(blockOf(d, "proof").quotes[0]).toEqual({ quote: "", name: "Ana", from: "" });
-    expect(blockOf(d, "faq").items[0]).toEqual({ question: "", answer: "Yes." });
+    expect(findBlock(d, "proof")!.quotes[0]).toEqual({ quote: "", name: "Ana", from: "" });
+    expect(findBlock(d, "faq")!.items[0]).toEqual({ question: "", answer: "Yes." });
     expect(fieldValue(d, "proof", "quotes.0.name")).toBe("Ana");
   });
 
@@ -28,8 +28,8 @@ describe("setField", () => {
     const d = start();
     expect(setField(d, "hero", "id", "x")).toBe(d);
     expect(setField(d, "hero", "kind", "faq")).toBe(d);
-    expect(blockOf(setField(d, "count", "hidden", "yes"), "count").hidden).toBe(false);
-    expect(blockOf(setField(d, "proof", "quotes.4.quote", "x"), "proof").quotes).toEqual([]);
+    expect(findBlock(setField(d, "count", "hidden", "yes"), "count")!.hidden).toBe(false);
+    expect(findBlock(setField(d, "proof", "quotes.4.quote", "x"), "proof")!.quotes).toEqual([]);
     expect(setField(d, "nowhere", "heading", "x")).toBe(d);
     expect(blockOf(setField(d, "hero", "__proto__", "x"), "hero")).toEqual(blockOf(d, "hero"));
     expect(fieldValue(d, "hero", "constructor")).toBe("");
@@ -39,9 +39,9 @@ describe("setField", () => {
 describe("show, hide and the look", () => {
   it("hides and shows Count, Proof and FAQ", () => {
     const hidden = setHidden(setHidden(start(), "proof", true), "count", true);
-    expect(blockOf(hidden, "proof").hidden).toBe(true);
-    expect(blockOf(hidden, "count").hidden).toBe(true);
-    expect(blockOf(setHidden(hidden, "proof", false), "proof").hidden).toBe(false);
+    expect(findBlock(hidden, "proof")!.hidden).toBe(true);
+    expect(findBlock(hidden, "count")!.hidden).toBe(true);
+    expect(findBlock(setHidden(hidden, "proof", false), "proof")!.hidden).toBe(false);
   });
 
   it("changes the look, and keeps the same draft when it is already that look", () => {
@@ -56,17 +56,17 @@ describe("quotes and questions", () => {
     let d = start();
     for (let i = 0; i < BLOCK_LIMITS.quotes + 2; i++) d = addQuote(d);
     for (let i = 0; i < BLOCK_LIMITS.questions + 2; i++) d = addQuestion(d);
-    expect(blockOf(d, "proof").quotes).toHaveLength(BLOCK_LIMITS.quotes);
-    expect(blockOf(d, "faq").items).toHaveLength(BLOCK_LIMITS.questions);
+    expect(findBlock(d, "proof")!.quotes).toHaveLength(BLOCK_LIMITS.quotes);
+    expect(findBlock(d, "faq")!.items).toHaveLength(BLOCK_LIMITS.questions);
   });
 
   it("removes the one asked for", () => {
     let d = addQuote(addQuote(start()));
     d = setField(setField(d, "proof", "quotes.0.quote", "First"), "proof", "quotes.1.quote", "Second");
-    expect(blockOf(removeQuote(d, 0), "proof").quotes.map((q) => q.quote)).toEqual(["Second"]);
+    expect(findBlock(removeQuote(d, 0), "proof")!.quotes.map((q) => q.quote)).toEqual(["Second"]);
     let f = addQuestion(addQuestion(start()));
     f = setField(f, "faq", "items.1.question", "Two?");
-    expect(blockOf(removeQuestion(f, 0), "faq").items).toEqual([{ question: "Two?", answer: "" }]);
+    expect(findBlock(removeQuestion(f, 0), "faq")!.items).toEqual([{ question: "Two?", answer: "" }]);
   });
 });
 

@@ -242,4 +242,12 @@ describe("planPage", () => {
     expect(planPage(sources(), page(true, null), theme, allRead)).toMatchObject({ hasPage: true, replaces: true });
     expect(planPage(sources(), page(false, 2), theme, allRead)).toMatchObject({ hasPage: true, replaces: false });
   });
+
+  it("lists only the blocks of Vizzy's six still on an arranged page, in its order", () => {
+    const block = (kind: string, extra: Record<string, unknown> = {}) => ({ id: `b_${kind}`, kind, ...extra });
+    const draft = { look: "clean", blocks: [block("hero"), block("problem"), block("faq"), block("waitlist"), block("proof"), block("footer")] };
+    const plan = planPage(sources(), { draftChanged: true, liveVersion: null, draft } as unknown as SitePage, theme, allRead);
+    expect(plan.blocks.map((b) => b.kind)).toEqual(["hero", "faq", "waitlist", "proof", "footer"]);
+    expect(planPage(sources(), null, theme, allRead).blocks.map((b) => b.kind)).toEqual(["hero", "waitlist", "count", "proof", "faq", "footer"]);
+  });
 });

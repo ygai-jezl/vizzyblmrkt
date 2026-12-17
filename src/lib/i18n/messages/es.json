@@ -133,5 +133,9 @@
   "email.steps.done": "{done} de {total} pasos completados",
   "email.steps.more": "y {n} más",
   "article.translatedNote": "Traducido del original y revisado por nuestro equipo.",
-  "widget.language.viewIn": "Ver esta página en español"
+  "widget.language.viewIn": "Ver esta página en español",
+  "page.howItWorks.heading": "Cómo funciona",
+  "page.benefits.heading": "Lo que obtienes",
+  "page.leaderboard.heading": "Quién más invita",
+  "page.statusCheck.heading": "¿Ya estás en la lista?"
 }

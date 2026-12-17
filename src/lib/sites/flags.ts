@@ -112,6 +112,17 @@ export function isSitesEditorEnabled(): boolean {
 }
 
 /**
+ * The full page editor (Work task 25, slice 7): blocks in any order, the five new blocks (Problem,
+ * How it works, Benefits, Leaderboard, Status check) from Add a block, moving, hiding and removing
+ * any block but Hero, Waitlist and Footer, and the Tablet size (needs SITES_EDITOR_ENABLED). Off:
+ * the editor works as slices 5 and 6 left it; a page saved while it was on still draws its blocks
+ * in its order and its words can still be changed.
+ */
+export function isSitesFullEditorEnabled(): boolean {
+  return process.env.SITES_FULL_EDITOR_ENABLED === "true" && isSitesEditorEnabled();
+}
+
+/**
  * A page address proven by a tag (Work task 34, Base44): on the Page & widget tab a brand adds an
  * address it can't add DNS records to, such as an app on a builder's own domain, and proves it
  * with a meta tag on that address's home page. Pages there then take sign-ups and visits like a

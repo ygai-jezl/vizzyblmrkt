@@ -1,14 +1,19 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import type { PageTokens } from "@/lib/looks/tokens";
 import { blockPageCss } from "@/lib/sites/blocks/layouts";
 import { blockOf, isBlockShown, shownWhileEditing, type Block, type PageDraft } from "@/lib/sites/blocks/schema";
+import { BenefitsBlock } from "./BenefitsBlock";
 import { CountBlock } from "./CountBlock";
 import type { BlockEdit } from "./edit";
 import { FaqBlock } from "./FaqBlock";
 import { FooterBlock, type FooterLinks } from "./FooterBlock";
 import { Hero } from "./Hero";
+import { HowItWorksBlock } from "./HowItWorksBlock";
+import { ProblemBlock } from "./ProblemBlock";
 import { ProofBlock } from "./ProofBlock";
-import type { PageWords } from "./types";
+import { LeaderboardBlock } from "./LeaderboardBlock";
+import { StatusCheckBlock } from "./StatusCheckBlock";
+import type { LeaderboardRow, PageWords, StatusParts } from "./types";
 import { WaitlistBlock } from "./WaitlistBlock";
 
 export interface BlockPageProps {
@@ -25,6 +30,13 @@ export interface BlockPageProps {
   notes: string[];
   /** The form, You're in, the closed state or Get started, drawn by the caller. */
   form: ReactNode;
+  /**
+   * Check your place, drawn by the caller: its link goes under the form, or the Status check block
+   * shows it open. None when the visitor already sees their place (You're in).
+   */
+  status?: StatusParts | null;
+  /** The idea's leaderboard rows, read when the page is drawn; null when the idea has no leaderboard. */
+  leaderboard?: LeaderboardRow[] | null;
   footer: FooterLinks;
   /** Anything that goes first, such as the visit beacon. */
   before?: ReactNode;
@@ -37,45 +49,94 @@ export interface BlockPageProps {
   frame?: (block: Block, node: ReactNode) => ReactNode;
 }
 
+/** What `drawBlock` needs besides the block: the parts of BlockPageProps every block may use. */
+type DrawParts = Pick<BlockPageProps, "tokens" | "brandName" | "t" | "count" | "notes" | "form" | "footer" | "edit" | "status" | "leaderboard"> & {
+  /** The Status check block is drawn, so the Waitlist leaves out its own link. */
+  statusOnPage?: boolean;
+};
+
+/** One block as visitors see it, or null when there is nothing to draw (Count before anyone joined). */
+export function drawBlock(block: Block, p: DrawParts): ReactNode {
+  switch (block.kind) {
+    case "hero":
+      return <Hero block={block} logoUrl={p.tokens.logoUrl} brandName={p.brandName} edit={p.edit} />;
+    case "waitlist":
+      return (
+        <WaitlistBlock block={block} notes={p.notes} edit={p.edit}>
+          {p.form}
+          {p.statusOnPage ? null : p.status?.link}
+        </WaitlistBlock>
+      );
+    case "count":
+      return p.edit || p.count !== null ? <CountBlock block={block} count={p.count ?? ""} edit={p.edit} /> : null;
+    case "proof":
+      return <ProofBlock block={block} label={p.t("page.proof.label")} edit={p.edit} />;
+    case "faq":
+      return <FaqBlock block={block} heading={p.t("page.faq.heading")} edit={p.edit} />;
+    case "footer":
+      return <FooterBlock block={block} links={p.footer} t={p.t} edit={p.edit} />;
+    case "problem":
+      return <ProblemBlock block={block} edit={p.edit} />;
+    case "how_it_works":
+      return <HowItWorksBlock block={block} edit={p.edit} />;
+    case "benefits":
+      return <BenefitsBlock block={block} edit={p.edit} />;
+    case "leaderboard":
+      // The editor draws it even while the idea's leaderboard is off, so it can still be moved,
+      // hidden or removed; visitors only see it once it has rows.
+      if (p.edit) return <LeaderboardBlock block={block} rows={p.leaderboard ?? []} edit={p.edit} />;
+      return p.leaderboard && p.leaderboard.length > 0 ? <LeaderboardBlock block={block} rows={p.leaderboard} edit={p.edit} /> : null;
+    case "status_check":
+      return p.status ? (
+        <StatusCheckBlock block={block} edit={p.edit}>
+          {p.status.open}
+        </StatusCheckBlock>
+      ) : null;
+  }
+}
+
 /**
  * An idea's page drawn from its blocks in its look (SITES_BLOCKS_ENABLED): one `<style>` with the
- * look's variables and layout, the Hero and the Waitlist together (Showcase sets them side by
- * side), then Count, Proof and FAQ when shown, then the footer. Every word is drawn as text.
+ * look's variables and layout, then the blocks in the draft's order, then the footer. When the
+ * Waitlist is drawn straight after the Hero the two go together (Showcase sets them side by side);
+ * otherwise each takes the full width. Every word is drawn as text.
  *
  * While editing, a block the brand hid stays out, as visitors would see it, but Count shows before
- * anyone has joined, and Proof and FAQ show with their empty quotes and questions, so each can be
- * filled in place (shownWhileEditing).
+ * anyone has joined, a Leaderboard shows with no rows, and Proof and FAQ show with their empty
+ * quotes and questions, so each can be filled in place (shownWhileEditing).
  */
-export function BlockPage({ draft, tokens, locale, dir, brandName, t, count, notes, form, footer, before, edit, frame }: BlockPageProps) {
-  const countBlock = blockOf(draft, "count");
-  const proof = blockOf(draft, "proof");
-  const faq = blockOf(draft, "faq");
-  const hero = blockOf(draft, "hero");
-  const waitlist = blockOf(draft, "waitlist");
+export function BlockPage(props: BlockPageProps) {
+  const { draft, tokens, locale, dir, before, edit, frame } = props;
   const footerBlock = blockOf(draft, "footer");
-  const showCount = edit ? shownWhileEditing(countBlock) : count !== null && isBlockShown(countBlock);
-  const showProof = edit ? shownWhileEditing(proof) : isBlockShown(proof);
-  const showFaq = edit ? shownWhileEditing(faq) : isBlockShown(faq);
   const framed = (block: Block, node: ReactNode) => (frame ? frame(block, node) : node);
+  const shows = (block: Block) => (edit ? shownWhileEditing(block) : isBlockShown(block));
+  const parts: DrawParts = { ...props, statusOnPage: !!props.status && draft.blocks.some((b) => b.kind === "status_check" && shows(b)) };
+  const drawn: Array<{ block: Block; node: ReactNode }> = [];
+  for (const block of draft.blocks) {
+    if (block.kind === "footer" || !shows(block)) continue;
+    const node = drawBlock(block, parts);
+    if (node !== null) drawn.push({ block, node: framed(block, node) });
+  }
+  const main: ReactNode[] = [];
+  for (let i = 0; i < drawn.length; i++) {
+    const { block, node } = drawn[i]!;
+    const next = drawn[i + 1];
+    if (block.kind === "hero" && next?.block.kind === "waitlist") {
+      main.push(
+        <div className="ygp-top" key={`${block.id}+${next.block.id}`}>
+          {node}
+          {next.node}
+        </div>,
+      );
+      i++;
+    } else main.push(<Fragment key={block.id}>{node}</Fragment>);
+  }
   return (
     <div className="ygp" data-look={tokens.key} lang={locale} dir={dir}>
-      <style>{blockPageCss(tokens)}</style>
+      <style>{blockPageCss(tokens, draft.blocks.map((b) => b.kind))}</style>
       {before}
-      <main className="ygp-main">
-        <div className="ygp-top">
-          {framed(hero, <Hero block={hero} logoUrl={tokens.logoUrl} brandName={brandName} edit={edit} />)}
-          {framed(
-            waitlist,
-            <WaitlistBlock block={waitlist} notes={notes} edit={edit}>
-              {form}
-            </WaitlistBlock>,
-          )}
-        </div>
-        {showCount ? framed(countBlock, <CountBlock block={countBlock} count={count ?? ""} edit={edit} />) : null}
-        {showProof ? framed(proof, <ProofBlock block={proof} label={t("page.proof.label")} edit={edit} />) : null}
-        {showFaq ? framed(faq, <FaqBlock block={faq} heading={t("page.faq.heading")} edit={edit} />) : null}
-      </main>
-      {framed(footerBlock, <FooterBlock block={footerBlock} links={footer} t={t} edit={edit} />)}
+      <main className="ygp-main">{main}</main>
+      {framed(footerBlock, drawBlock(footerBlock, parts))}
     </div>
   );
 }

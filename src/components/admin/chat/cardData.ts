@@ -1,3 +1,4 @@
+import { BLOCK_KINDS } from "@/lib/sites/blocks/schema";
 import { ASK_WORDS, CARD_WORDS } from "@/lib/sites/vizzy/words";
 
 /**
@@ -75,7 +76,8 @@ export interface CardChoice {
 
 const NOTE_MAX = 160;
 const CTA_MAX = 40;
-const OUTLINE_ROWS = 6;
+// One row per block: a page arranged in the full editor has up to one of each kind.
+const OUTLINE_ROWS = BLOCK_KINDS.length;
 const LOOKS_MAX = 3;
 const LOOK_KEY = /^[a-z]{1,20}$/;
 const HEX = /^#[0-9a-fA-F]{3,8}$/;
@@ -102,7 +104,7 @@ export function statLine(subtitle: string | undefined, stats: readonly CardStat[
   return [subtitle, ...stats.map(read)].filter(Boolean).join(" · ");
 }
 
-/** The outline's rows off the stream: up to six, each with a name; anything else is dropped. */
+/** The outline's rows off the stream: one per block a page can have, each with a name; anything else is dropped. */
 function asOutline(value: unknown): CardOutlineRow[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const rows = value.slice(0, OUTLINE_ROWS).flatMap((row): CardOutlineRow[] => {

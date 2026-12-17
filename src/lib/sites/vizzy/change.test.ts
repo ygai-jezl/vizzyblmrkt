@@ -3,7 +3,7 @@ import type { generateJsonWithSchema } from "@/lib/agents/gemini";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
-import { blockOf } from "../blocks/schema";
+import { blockOf, findBlock } from "../blocks/schema";
 import { getSitePage, makeSitePage, saveSitePageDraft } from "../pages/service";
 import { changeIdeaPage } from "./change";
 
@@ -69,9 +69,9 @@ describe("changeIdeaPage", () => {
   it("puts quotes in from knowledge by id, keeps ones already on the page, and drops unknown ids", async () => {
     const db = await world();
     await changeIdeaPage(A, { campaignId: "box", block: "proof", ask: "add the calathea quote" }, deps(db, gen({ proof: ["Q1", "Q9"] })));
-    expect(blockOf((await getSitePage(A, "box", { db }))!.draft, "proof").quotes).toEqual([{ quote: "The care notes meant my calathea finally stopped dying.", name: "Sam, Leeds", from: "" }]);
+    expect(findBlock((await getSitePage(A, "box", { db }))!.draft, "proof")!.quotes).toEqual([{ quote: "The care notes meant my calathea finally stopped dying.", name: "Sam, Leeds", from: "" }]);
     await changeIdeaPage(A, { campaignId: "box", block: "proof", ask: "keep it" }, deps(db, gen({ proof: ["C1"] })));
-    expect(blockOf((await getSitePage(A, "box", { db }))!.draft, "proof").quotes).toHaveLength(1);
+    expect(findBlock((await getSitePage(A, "box", { db }))!.draft, "proof")!.quotes).toHaveLength(1);
   });
 
   it("keeps a field the model left empty, and the person's line breaks when the words are the same", async () => {
@@ -140,7 +140,7 @@ describe("changeIdeaPage", () => {
     counts.countMade.mockClear();
     const before = (await getSitePage(A, "box", { db }))!;
     expect(await changeIdeaPage(A, { campaignId: "box", block: "count", ask: "x" }, deps(db, gen(null)))).toMatchObject({ ok: false, status: 502, error: "change_failed" });
-    const same = blockOf(before.draft, "count").line;
+    const same = findBlock(before.draft, "count")!.line;
     expect(await changeIdeaPage(A, { campaignId: "box", block: "count", ask: "x" }, deps(db, gen({ line: same })))).toMatchObject({ ok: true, value: { changed: false } });
     expect((await getSitePage(A, "box", { db }))!.updatedAt).toBe(before.updatedAt);
     expect(counts.countMade).not.toHaveBeenCalled();

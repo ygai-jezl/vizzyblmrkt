@@ -84,6 +84,7 @@ export const RESOURCES = {
       "publisher_site",
       "publisher_articles",
       "room_chat",
+      "site_write",
       "other",
     ],
   },
@@ -233,6 +234,7 @@ export const PURPOSE_LABELS: Record<ResourcePurpose, string> = {
   publisher_titles: "Sorting publishers' posts by subject",
   waitlist_voice: "Sign-up voice chat",
   room_chat: "Ask the room",
+  site_write: "Writing idea pages",
 };
 
 /**

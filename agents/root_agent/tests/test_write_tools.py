@@ -54,6 +54,9 @@ WRITERS = {
     # Campaign Ops
     "build_email_journey": "This saves a DRAFT only; it never sends and never activates.",
     "draft_invite_wave": "it never sends",
+    "plan_idea_page": "It saves nothing and charges nothing",
+    "write_idea_page": "It saves a draft only; it never publishes",
+    "change_idea_page": "It saves a draft change only; it never publishes",
     # Lifecycle Ops (set_journey_email_style is on it too)
     "draft_lifecycle_journey": "save it as a DRAFT",
     "save_lifecycle_graph": "This only ever changes the DRAFT: the published version is untouched until a human publishes.",

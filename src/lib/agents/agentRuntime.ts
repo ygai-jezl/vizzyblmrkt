@@ -137,6 +137,13 @@ export function contextEnvelope(
      */
     raiseApplications?: string | null;
     /**
+     * Idea pages for this brand (VIZZY_SITES_ENABLED and its site_build grant): "1", or "" without the
+     * grant so a chat that had it loses it. Nothing while the switch is off, as "" would tell Vizzy the
+     * plan leaves pages out: a chat that had "1" keeps the tools, and the route answers unavailable.
+     * Campaign Ops plans, writes and changes pages only on "1".
+     */
+    sitePages?: string | null;
+    /**
      * The brand profile's rev (ONBOARDING_ENABLED): digits only, so it stays brace-free. Vizzy
      * reads the profile again when it changes (callbacks/business_profile.py); "" = no profile.
      */
@@ -168,6 +175,7 @@ export function contextEnvelope(
   if (typeof extras?.raiseRoomQuestions === "string" && /^1?$/.test(extras.raiseRoomQuestions)) payload.raiseRoomQuestions = extras.raiseRoomQuestions;
   if (typeof extras?.raiseRoom === "string" && /^1?$/.test(extras.raiseRoom)) payload.raiseRoom = extras.raiseRoom;
   if (typeof extras?.raiseApplications === "string" && /^1?$/.test(extras.raiseApplications)) payload.raiseApplications = extras.raiseApplications;
+  if (typeof extras?.sitePages === "string" && /^1?$/.test(extras.sitePages)) payload.sitePages = extras.sitePages;
   // Kept when empty too ("" = no profile any more); anything but digits is never sent.
   if (typeof extras?.profileRev === "string" && /^\d{0,12}$/.test(extras.profileRev)) payload.profileRev = extras.profileRev;
   // Operator content language for the root agent. Omitted for English so the
@@ -559,7 +567,8 @@ export function addChatUsage(evt: VertexEvent, totals: Map<string, ModelTokens>)
 /**
  * The tools with which Vizzy's helpers (its sub-agents, each named `<area>_ops_agent`) build
  * something for a person to accept: a journey or its graph, an invite wave, a content plan or
- * pieces rewritten in it, a deck or its revision, a plan for one person. Their other tools read,
+ * pieces rewritten in it, a deck or its revision, a plan for one person, an idea's page drafted
+ * whole (a block change is its own action, counted where it saves). Their other tools read,
  * look up or propose fields, which are not builds.
  */
 export const SUB_AGENT_BUILD_TOOLS: ReadonlySet<string> = new Set([
@@ -572,6 +581,7 @@ export const SUB_AGENT_BUILD_TOOLS: ReadonlySet<string> = new Set([
   "save_person_plan",
   "draft_raise_doc",
   "revise_raise_doc",
+  "write_idea_page",
 ]);
 
 /**

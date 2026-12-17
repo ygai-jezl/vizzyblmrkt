@@ -38,6 +38,7 @@ import { raiseShortlistForVizzy } from "@/lib/raise/shortlist/vizzy";
 import { roomQuestionsForVizzy } from "@/lib/raise/room/chat/vizzy";
 import { roomForVizzy } from "@/lib/raise/room/vizzy";
 import { applicationsForVizzy } from "@/lib/raise/applications/api";
+import { sitePagesForVizzy } from "@/lib/sites/vizzy/access";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -133,8 +134,10 @@ export async function POST(req: Request) {
   const raiseRoom = await roomForVizzy(ctx);
   // Application drafts (RAISE_APPLICATIONS_ENABLED): Raise Ops reads applications and answers their questions only on "1".
   const raiseApplications = await applicationsForVizzy(ctx);
+  // Idea pages (VIZZY_SITES_ENABLED): Campaign Ops plans, writes and changes pages only on "1".
+  const sitePages = await sitePagesForVizzy(ctx);
   const text =
-    contextEnvelope(ctx, traceId, mode, { ctxToken, campaignId, locale, connectionId, journeyId, workspaceId, planId, page, personId, raiseDocId, profileRev, raiseReasons, raiseShortlist, raiseRoomQuestions, raiseRoom, raiseApplications }) +
+    contextEnvelope(ctx, traceId, mode, { ctxToken, campaignId, locale, connectionId, journeyId, workspaceId, planId, page, personId, raiseDocId, profileRev, raiseReasons, raiseShortlist, raiseRoomQuestions, raiseRoom, raiseApplications, sitePages }) +
     message;
 
   // STAMP_INPUTS_ENABLED, with VIZZY_TRACE_ENABLED to read the stamps: what the envelope carries, by

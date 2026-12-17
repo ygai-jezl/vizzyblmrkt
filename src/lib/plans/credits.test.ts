@@ -83,6 +83,18 @@ describe("the price table", () => {
     expect(CREDIT_ACTIONS.find((a) => a.id === "vizzy_thinking")?.credits).toBe(12);
   });
 
+  it("prices an idea page Vizzy writes as one build, and a block it changes at 2, in every table", () => {
+    const build = CREDIT_ACTIONS.find((a) => a.id === "vizzy_build")!;
+    expect(build).toMatchObject({ credits: 20, headline: true, purposes: ["vizzy_chat", "site_write"] });
+    const block = CREDIT_ACTIONS.find((a) => a.id === "page_block_change")!;
+    expect(block).toMatchObject({ label: "Vizzy changes a page block", credits: 2, headline: false, purposes: ["site_write"] });
+    expect(actionsCovering("site_write").sort()).toEqual(["page_block_change", "vizzy_build"]);
+    for (const month of ["2026-11", "2026-12"]) {
+      expect(creditTableFor(month).page_block_change, month).toBe(2);
+      expect(creditTableFor(month).vizzy_build, month).toBe(20);
+    }
+  });
+
   it("prices adding a publisher at 20, under Publisher articles, never a headline price", () => {
     const add = CREDIT_ACTIONS.find((a) => a.id === "add_publisher")!;
     expect(add).toMatchObject({ credits: 20, headline: false, purposes: ["publisher_articles"] });

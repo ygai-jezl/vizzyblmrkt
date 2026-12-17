@@ -90,6 +90,8 @@ export interface HelpBodyProps {
   knowledgeDrive?: boolean;
   /** Vizzy answers an application's questions from the chat (isVizzyRaiseApplicationsEnabled()). */
   applicationsVizzy?: boolean;
+  /** Vizzy plans, writes and changes an idea's page from the chat (isVizzySitesEnabled()). */
+  vizzySites?: boolean;
   /** A person's page has a timeline (isTimelineEnabled()). */
   timeline?: boolean;
   /** Vizzy reads people's fields and suggests changes (isVizzyFieldsEnabled()). */

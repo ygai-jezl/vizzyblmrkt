@@ -82,6 +82,7 @@ export const RULE_DECISIONS = {
   confirm_by_region: { label: "Confirming on for new ideas", file: "src/lib/consent/confirmByRegion.ts" },
   page_first_draft: { label: "An idea page's first draft", file: "src/lib/sites/blocks/firstDraft.ts" },
   page_checks: { label: "What stops an idea page going live", file: "src/lib/sites/pages/checks.ts" },
+  page_draft_floor: { label: "What Vizzy may put on an idea page", file: "src/lib/sites/vizzy/floor.ts" },
 } as const satisfies Record<string, { label: string; file: string }>;
 
 export type RuleDecision = keyof typeof RULE_DECISIONS;
@@ -216,6 +217,7 @@ export type ImageStyleScope = (typeof IMAGE_STYLE_SCOPES)[number];
 const IMAGES_BY = "2027-01-31";
 const POSTS_BY = "2027-03-31";
 const LATER = "2027-05-01";
+const PAGES_BY = "2027-06-16";
 
 /**
  * A meaning named after one provider (ga4, cf, linkedin, google). A loop's slow outcome and a Work
@@ -301,6 +303,10 @@ export const LOOPS = {
   room_chat: none(
     "Ask the room answers one investor only from what the team approved for investors, and learning from one investor's questions would carry them into answers for others; it knows more only when a person writes or accepts an FAQ answer, Answer it included, and Right or Wrong is kept for the team and changes nothing by itself.",
   ),
+  site_write: gap(
+    "Vizzy writes each idea page from the idea, the brand map, the brand's voice and its knowledge, and keeps which version it drafted, but it doesn't yet learn from the words people change before they publish.",
+    PAGES_BY,
+  ),
 
   // ----- Canvases Vizzy fills (src/lib/canvas/names.ts) -----
   "canvas.journey": gap("Vizzy's launch email copy gets changed on the canvas before it goes live, and with the agent record on whether a person changed it is kept, but not what they changed, so nothing learns from it yet.", LATER),
@@ -320,6 +326,7 @@ export const LOOPS = {
   "canvas.list_draft": gap("Vizzy picks stages and fields, and the team edits them before making the list; it doesn't learn from those edits yet.", "2027-06-01"),
   "canvas.list_entries": none("Who joins a list is a fact a person confirms when they add the card, so it is right or wrong rather than a taste."),
   "canvas.list_entry": none("A move to another stage is a fact about one person that a teammate confirms or dismisses, so it is right or wrong rather than a taste."),
+  "canvas.site_page": gap("Vizzy deals three looks to suit the business and doesn't yet learn which ones people pick and publish; that needs sign-ups by look, which come later.", PAGES_BY),
 
   // ----- Connector rules (src/lib/types/dataSignal.ts) -----
   rising_search: gap("A rising search your team plans or dismisses in Review stays away for 30 days, and one proposed as a question on a large brand map never comes back, but neither changes which searches count as rising.", LATER),
@@ -403,6 +410,9 @@ export const LOOPS = {
   ),
   page_checks: none(
     "What stops a page going live follows fixed rules about the privacy link, the consent words, readable text, one heading and safe links, which keep visitors safe and the page lawful, so it must never bend to sign-ups.",
+  ),
+  page_draft_floor: none(
+    "Vizzy keeps quotes word for word from your knowledge, numbers only from your sources and links only from your settings, the same for every brand, so a page never says something your brand didn't, and that must never bend to sign-ups.",
   ),
 
   // ----- Model calls with no meter (UNMETERED_CALLS above) -----

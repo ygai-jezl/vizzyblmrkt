@@ -82,7 +82,10 @@ export function drawBlock(block: Block, p: DrawParts): ReactNode {
     case "benefits":
       return <BenefitsBlock block={block} edit={p.edit} />;
     case "leaderboard":
-      return p.leaderboard && (p.edit || p.leaderboard.length > 0) ? <LeaderboardBlock block={block} rows={p.leaderboard} edit={p.edit} /> : null;
+      // The editor draws it even while the idea's leaderboard is off, so it can still be moved,
+      // hidden or removed; visitors only see it once it has rows.
+      if (p.edit) return <LeaderboardBlock block={block} rows={p.leaderboard ?? []} edit={p.edit} />;
+      return p.leaderboard && p.leaderboard.length > 0 ? <LeaderboardBlock block={block} rows={p.leaderboard} edit={p.edit} /> : null;
     case "status_check":
       return p.status ? (
         <StatusCheckBlock block={block} edit={p.edit}>
@@ -99,8 +102,8 @@ export function drawBlock(block: Block, p: DrawParts): ReactNode {
  * otherwise each takes the full width. Every word is drawn as text.
  *
  * While editing, a block the brand hid stays out, as visitors would see it, but Count shows before
- * anyone has joined, and Proof and FAQ show with their empty quotes and questions, so each can be
- * filled in place (shownWhileEditing).
+ * anyone has joined, a Leaderboard shows with no rows, and Proof and FAQ show with their empty
+ * quotes and questions, so each can be filled in place (shownWhileEditing).
  */
 export function BlockPage(props: BlockPageProps) {
   const { draft, tokens, locale, dir, before, edit, frame } = props;

@@ -272,12 +272,28 @@ describe("the Leaderboard and Status check blocks", () => {
     expect(html).toMatch(/<section class="ygp-status"[^>]*><h2[^>]*>Already on the list\?<\/h2><form/);
   });
 
-  it("draws the same Leaderboard and Status check in the editor's preview as on the address", async () => {
+  it("reads the leaderboard for the editor only with the full editor on, or a Leaderboard on the page", async () => {
     blocksOn();
     h.campaign = { ...CAMPAIGN, usesLeaderboard: true, leaderboardLength: 3 };
     h.board = ROWS;
+    const ctx = { tenantId: "ten_A", region: "us", source: "idtoken" } as const;
+    const plain = (h.live as { draft: never }).draft;
+    const off = await draftPageParts(ctx, h.campaign as never, TENANT as never, plain);
+    expect(off.leaderboard).toBeNull();
+    expect(h.boardReads).toBe(0);
+    liveWith({ id: "leaderboard", kind: "leaderboard", hidden: false, heading: "Top inviters", line: "" });
+    const withBoard = await draftPageParts(ctx, h.campaign as never, TENANT as never, (h.live as { draft: never }).draft);
+    expect(withBoard.leaderboard).toHaveLength(1);
+    expect(h.boardReads).toBe(1);
+  });
+
+  it("draws the same Leaderboard and Status check in the editor's preview as on the address", async () => {
+    blocksOn();
+    for (const n of ["SITES_PUBLISH_ENABLED", "SITES_EDITOR_ENABLED", "SITES_FULL_EDITOR_ENABLED"]) vi.stubEnv(n, "true");
+    h.campaign = { ...CAMPAIGN, usesLeaderboard: true, leaderboardLength: 3 };
+    h.board = ROWS;
     const parts = await draftPageParts({ tenantId: "ten_A", region: "us", source: "idtoken" }, h.campaign as never, TENANT as never, (h.live as { draft: never }).draft);
-    // Read whenever the idea has a leaderboard, so a block added in the editor draws at once.
+    // With the full editor on, read whenever the idea has a leaderboard, so a block added in the editor draws at once.
     expect(parts.leaderboard).toEqual([{ rank: 1, name: "Ana S.", referrals: "4 referrals" }]);
     expect(parts.status).not.toBeNull();
     liveWith(

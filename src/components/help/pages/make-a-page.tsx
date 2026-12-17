@@ -119,8 +119,9 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
           <UL>
             <li>
               The Leaderboard shows the top referrers as your sign-up page does: a first name and an initial, and how many each brought
-              in. It needs Show the referral leaderboard turned on in the {w.own} Settings, under Gamification. Its rows are read each
-              time the page is drawn, and are never kept in the draft or a version, or searched.
+              in. It needs Show the referral leaderboard turned on in the {w.own} Settings, under Gamification, with a Leaderboard length
+              above 0. Its rows are read each time the page is drawn, and are never kept in the draft or a version, or searched. While
+              the leaderboard is off, the editor still shows the block, empty, so you can move or remove it; visitors don't see it.
             </li>
             <li>
               The Status check puts Check your place on the page, open. The Waitlist then leaves out its own Check your place link, so

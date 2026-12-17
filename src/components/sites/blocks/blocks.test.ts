@@ -296,13 +296,16 @@ describe("Leaderboard and Status check", () => {
     }
   });
 
-  it("isn't drawn when the idea has no leaderboard, or for visitors while nobody has referred anyone", () => {
+  it("isn't drawn for visitors when the idea has no leaderboard, or while nobody has referred anyone", () => {
     expect(draw(withBlocks("clean", board), undefined, { leaderboard: null })).not.toContain('class="ygp-board"');
     expect(draw(withBlocks("clean", board))).not.toContain('class="ygp-board"');
     expect(draw(withBlocks("clean", board), undefined, { leaderboard: [] })).not.toContain('class="ygp-board"');
     const edit = (f: { value: string }) => f.value;
     expect(draw(withBlocks("clean", board), undefined, { leaderboard: [], edit })).toContain('class="ygp-board"');
-    expect(draw(withBlocks("clean", board), undefined, { leaderboard: null, edit })).not.toContain('class="ygp-board"');
+    // The editor draws it, framed, even while the idea's leaderboard is off, so it can be removed.
+    const off = draw(withBlocks("clean", board), undefined, { leaderboard: null, edit, frame: (b: { id: string }, node: unknown) => createElement("div", { "data-framed": b.id }, node as never) });
+    expect(off).toContain('<div data-framed="leaderboard"><section class="ygp-board"');
+    expect(off).not.toContain('class="ygp-board-list"');
   });
 
   it("shows Check your place once: under the form, or open in its block", () => {

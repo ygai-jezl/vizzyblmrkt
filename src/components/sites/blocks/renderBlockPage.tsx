@@ -17,6 +17,7 @@ import { platformOrigin } from "@/lib/platform/origin";
 import { isPlansEnabled } from "@/lib/plans/flags";
 import { loadThemeInput } from "@/lib/raise/docs/theme";
 import { blockOf, isBlockShown, type PageDraft } from "@/lib/sites/blocks/schema";
+import { isSitesFullEditorEnabled } from "@/lib/sites/flags";
 import { pageState, type PageState } from "@/lib/sites/pages/states";
 import { forTenant } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
@@ -247,8 +248,10 @@ export async function renderDraftPage(
  */
 export async function draftPageParts(ctx: TenantContext, campaign: Campaign, tenant: Tenant | null, draft: PageDraft): Promise<DraftPageParts> {
   const input = await draftInput(ctx, campaign, tenant, { justVerified: false });
-  // The rows come whenever the idea has a leaderboard, so a Leaderboard added in the editor draws at once.
-  const [parts, leaderboard] = await Promise.all([pageParts({ ...input, look: draft.look }), leaderboardRows(ctx, campaign, input.locale)]);
+  // With the full editor on, the rows come whenever the idea has a leaderboard, so a Leaderboard
+  // added in the editor draws at once. Otherwise only a page that already has one reads them.
+  const readsBoard = isSitesFullEditorEnabled() || draft.blocks.some((b) => b.kind === "leaderboard");
+  const [parts, leaderboard] = await Promise.all([pageParts({ ...input, look: draft.look }), readsBoard ? leaderboardRows(ctx, campaign, input.locale) : null]);
   const tokens = Object.fromEntries(PAGE_LOOK_KEYS.map((key) => [key, parts.tokensFor(key)])) as Record<PageLookKey, PageTokens>;
   return {
     tokens,

@@ -40,15 +40,30 @@ describe("a deck's cap places", () => {
     expect(out!.compare).toBeUndefined();
     expect(out!.ai).toEqual({ ...ai, headline: SECTION_LABEL.traction, points: ["Kept"], notes: "" });
     expect(JSON.stringify(out)).not.toMatch(/19\.9|10,240,000|19850000/);
-    // Nothing matched, nothing changes.
-    expect(withoutCapParts([s], new Set())).toEqual([s]);
-    expect([...hit].map(capLeftOutWords)).toEqual([
-      "Slide 1: YouGrow left out the headline, as a number there matches a figure in your cap table.",
+    expect([...hit].map((w) => capLeftOutWords(w, { slides: [out!] }))).toEqual([
+      "Slide 1: YouGrow put Traction in place of the headline, as a number there matches a figure in your cap table.",
       "Slide 1: YouGrow left out a point, as a number there matches a figure in your cap table.",
       "Slide 1: YouGrow left out the comparison, as a number there matches a figure in your cap table.",
       "Slide 1: YouGrow left out a team line, as a number there matches a figure in your cap table.",
       "Slide 1: YouGrow left out the speaker notes, as a number there matches a figure in your cap table.",
       "Slide 1: YouGrow left out a number block, as a number there matches a figure in your cap table.",
     ]);
+    // Nothing matched, nothing changes.
+    expect(withoutCapParts([s], new Set())).toEqual([s]);
+  });
+
+  it("changes only the slides and parts that matched, and puts the deck's title on a cover whose headline matched", () => {
+    const empty = slide({ section: "problem", headline: "Clinics lose hours", points: ["Kept"], notes: "Kept", ai: { ...ai, headline: "", points: ["Kept"], notes: "Kept" } });
+    const cover = slide({ section: "cover", headline: "Acme at $19.9M", points: [], notes: "", ai: { ...ai, headline: "Acme at $19.9M", points: [], notes: "" } });
+    const [a, b, c] = withoutCapParts([empty, s, cover], new Set(["slides.2.points.2", "slides.3.headline"]), "Acme");
+    expect(a).toBe(empty);
+    // A point matched: the AI original's headline and notes are as they were, only the point goes.
+    expect(b!.ai).toEqual({ ...ai, points: ["Kept"] });
+    expect(b!.headline).toBe(s.headline);
+    expect(c!.headline).toBe("Acme");
+    expect(c!.ai!.headline).toBe("Acme");
+    expect(capLeftOutWords("slides.3.headline", { slides: [a!, b!, c!] })).toBe("Slide 3: YouGrow put Acme in place of the headline, as a number there matches a figure in your cap table.");
+    expect(capLeftOutWords("title", { title: "Investor deck" })).toBe("YouGrow called the deck Investor deck in place of its title, as a number there matches a figure in your cap table.");
+    expect(capLeftOutWords("title")).toBe("YouGrow left out the title, as a number there matches a figure in your cap table.");
   });
 });

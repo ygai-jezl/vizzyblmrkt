@@ -104,7 +104,7 @@ describe("drafting a deck", () => {
     expect(s.ai).toMatchObject({ points: [], notes: "", headline: s.headline });
     expect(JSON.stringify(r.value.doc)).not.toMatch(/\$20M|nineteen point nine/);
     expect(r.value.warnings).toEqual(expect.arrayContaining(["Slide 10: YouGrow left out a point, as a number there matches a figure in your cap table.", "Slide 10: YouGrow left out the speaker notes, as a number there matches a figure in your cap table."]));
-    expect(capLeftOutWords("title")).toBe("The title matched a figure in your cap table, so it is the brand's name instead.");
+    expect(capLeftOutWords("title", { title: "Acme" })).toBe("YouGrow called the deck Acme in place of its title, as a number there matches a figure in your cap table.");
     // A person's own draft from the page is theirs.
     const own = await draftDeck(ACME, { audience: "investor", by: "usr_admin" }, deps({ capTable: capTable() }));
     expect(own.ok && own.value.doc.current.slides[9]!.points[0]).toBe("Raising at a $20M post money valuation");

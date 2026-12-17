@@ -808,8 +808,9 @@ export async function draftDeck(ctx: TenantContext, input: DraftInput, deps: Dra
     if (cap.length) {
       const wheres = new Set(cap.map((i) => i.where!));
       if (wheres.has("title")) title = pack.brandName || kindLabel(input.audience, stage);
-      slides = withoutCapParts(slides, wheres);
-      warnings.push(...[...wheres].map(capLeftOutWords));
+      slides = withoutCapParts(slides, wheres, title);
+      const now = { title, slides };
+      warnings.push(...[...wheres].map((w) => capLeftOutWords(w, now)));
     }
   }
   // What made the words (LOOPS_ENABLED, learning loops step 5): raise_write, by Vizzy when the

@@ -34,23 +34,31 @@ export function deckPlaces(slides: readonly Slide[], title?: string): CapPlace[]
 
 const PART_WORDS: Record<string, string> = { headline: "the headline", points: "a point", compare: "the comparison", people: "a team line", notes: "the speaker notes", blocks: "a number block" };
 
-/** The warning for a part of a draft left out as it held a cap figure, naming the part, never the figure. */
-export function capLeftOutWords(where: string): string {
+/**
+ * The warning for a part of a draft left out as it held a cap figure, naming the part, never the
+ * figure: with the draft as it is now, what took the title's or a headline's place.
+ */
+export function capLeftOutWords(where: string, now: { title?: string; slides?: ReadonlyArray<Pick<Slide, "headline">> } = {}): string {
   const [, n, part] = /^slides\.(\d+)\.([a-z]+)/.exec(where) ?? [];
-  if (!n || !part) return "The title matched a figure in your cap table, so it is the brand's name instead.";
-  return `Slide ${n}: YouGrow left out ${PART_WORDS[part] ?? "a part"}, as a number there matches a figure in your cap table.`;
+  const why = "as a number there matches a figure in your cap table.";
+  if (!n || !part) return now.title ? `YouGrow called the deck ${now.title} in place of its title, ${why}` : `YouGrow left out the title, ${why}`;
+  const headline = part === "headline" ? now.slides?.[Number(n) - 1]?.headline : undefined;
+  if (headline) return `Slide ${n}: YouGrow put ${headline} in place of the headline, ${why}`;
+  return `Slide ${n}: YouGrow left out ${PART_WORDS[part] ?? "a part"}, ${why}`;
 }
 
 /**
  * A draft's slides with each part a cap figure matched (deckPlaces' names) left out: a point, a
- * person, a number or the comparison taken away, a headline back to its section's name, the notes
- * emptied. The slide's AI original follows, so the figure is kept nowhere. Pure.
+ * person, a number or the comparison taken away, a headline back to its section's name (the cover's
+ * to the deck's title), the notes emptied. The AI original of each part taken out follows, so the
+ * figure is kept nowhere; a slide with no part matched is as it was. Pure.
  */
-export function withoutCapParts(slides: readonly Slide[], wheres: ReadonlySet<string>): Slide[] {
+export function withoutCapParts(slides: readonly Slide[], wheres: ReadonlySet<string>, title = ""): Slide[] {
   return slides.map((s, i) => {
     const at = `slides.${i + 1}`;
+    if (![...wheres].some((w) => w.startsWith(`${at}.`))) return s;
     const hit = (part: string) => wheres.has(`${at}.${part}`);
-    const headline = hit("headline") ? SECTION_LABEL[s.section] : s.headline;
+    const headline = hit("headline") ? (s.section === "cover" && title) || SECTION_LABEL[s.section] : s.headline;
     const points = s.points.filter((_, j) => !hit(`points.${j + 1}`));
     const notes = hit("notes") ? "" : s.notes;
     const people = s.people?.filter((_, j) => !hit(`people.${j + 1}`));
@@ -63,7 +71,16 @@ export function withoutCapParts(slides: readonly Slide[], wheres: ReadonlySet<st
       ...(compare && !hit("compare") ? { compare } : {}),
       ...(people ? { people } : {}),
       blocks: s.blocks.filter((_, j) => !hit(`blocks.${j + 1}`)),
-      ...(s.ai ? { ai: { ...s.ai, headline, points, notes } } : {}),
+      ...(s.ai
+        ? {
+            ai: {
+              ...s.ai,
+              ...(hit("headline") ? { headline } : {}),
+              points: s.ai.points.filter((p) => !s.points.some((q, j) => q === p && hit(`points.${j + 1}`))),
+              ...(hit("notes") ? { notes } : {}),
+            },
+          }
+        : {}),
     };
   });
 }

@@ -128,8 +128,12 @@ const SIGNS: Record<string, string> = { $: "$", us$: "USD", "us dollar": "USD", 
 const ANY_CASE: ReadonlySet<string> = new Set(["USD", "GBP", "EUR", "CAD", "AUD", "NZD", "INR", "SGD", "CHF", "JPY", "CNY", "HKD", "SEK", "NOK", "DKK"]);
 /** Every ISO 4217 code this runtime knows (Carta gives a cap table's currency as one): any other than ANY_CASE counts only written in capitals. */
 const ISO: ReadonlySet<string> = new Set([...ANY_CASE, ...(typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("currency") : [])]);
-/** Codes that are English words too ("ALL 10,240,000"): read both ways, as money in that currency and as a plain number. */
-const WORDLIKE: ReadonlySet<string> = new Set(["ALL", "BAM", "BOB", "CUP", "GEL", "MAD", "MOP", "PEN", "SOS", "TOP", "TRY"]);
+/**
+ * Codes that are English words or common abbreviations too ("ALL 10,240,000", "10,240,000 SAR units"
+ * for stock appreciation rights, "IRR" for a return, "TMT" or "SDG" in a deck): read both ways, as
+ * money in that currency and as a plain number.
+ */
+const WORDLIKE: ReadonlySet<string> = new Set(["ALL", "AMD", "BAM", "BOB", "COP", "CUP", "GEL", "IRR", "MAD", "MOP", "PEN", "PHP", "RUB", "SAR", "SDG", "SOS", "TMT", "TOP", "TRY"]);
 /** Every code, for the patterns: matched in any case, then kept only as currencyOf says. */
 const CODES = [...ISO].map((c) => c.toLowerCase()).join("|");
 

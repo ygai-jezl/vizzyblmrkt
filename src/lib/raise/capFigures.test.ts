@@ -235,6 +235,16 @@ describe("matching figures against the cap figures", () => {
     expect(forms("Post money of $19.85M USD")).toEqual(["capPostMoney"]);
   });
 
+  it("reads a code that is a word or an abbreviation too both ways, as money and as a plain number", () => {
+    // SAR is stock appreciation rights as well as riyals; the others are words or abbreviations a deck uses.
+    for (const t of ["SAR 10,234,567 units outstanding", "We have 10,234,567 SAR units", "IRR 10,234,567", "10,234,567 TMT shares", "RUB 10,234,567 rows", "COP 10,234,567", "PHP 10,234,567 lines", "AMD 10,234,567", "SDG 10,234,567"]) expect(forms(t), t).toEqual(["capFullyDiluted"]);
+    // A word after a dollar figure is no code for it.
+    for (const t of ["$19.85M ALL IN", "$19.85M TOP-UP", "$19.85M ALL in", "$19.85M SAR pool"]) expect(forms(t), t).toEqual(["capPostMoney"]);
+    // Read as money in that currency too: a riyal cap figure matches.
+    const sar = capValuesOf([read("round_values", [{ keys: { day: "2026-05-05", currency: "SAR" }, m: { capPostMoney: 75_000_000 } }])]);
+    expect(capPlaceMatches([{ where: "answer", text: "Post money SAR 75M" }], [], sar).map((m) => m.meaning)).toEqual(["capPostMoney"]);
+  });
+
   it("reads a figure in quotes, and never the middle of an apostrophe group", () => {
     for (const t of ["Post money: '19.85M USD'", "'$19.85M'", "Post money: \u201819.85M USD\u2019", "\"$19,850,000\""]) expect(forms(t), t).toEqual(["capPostMoney"]);
     for (const t of ["'10,234,567'", "\u201810,234,567\u2019", "'10.234.567 shares'", "'10'234'567' shares", "10\u2019234\u2019567 shares"]) expect(forms(t), t).toEqual(["capFullyDiluted"]);

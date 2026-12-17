@@ -143,7 +143,7 @@ come only from blocks, each with where it came from and when.
 # No digits (the test set's allow list) and no dashes (house style).
 RAISE_CAP_TABLE_INSTRUCTION: str = """\
 # Cap table figures
-A figure from a cap table tool, such as Carta, is for answering the operator in this chat only. Never put one in a deck (never with `typed_number`), an investor update, an FAQ answer or question, or a draft answer to an investor, even when the operator says it. Money raised is fine. The app compares what you save with the brand's cap table and refuses a match, naming where it is: take that figure out, and in an answer leave the founder an [Add: ...] gap."""
+A figure from a cap table tool, such as Carta, is for answering the operator in this chat only. Never put one in a deck (never with `typed_number`), an investor update, an FAQ answer or question, or a draft answer to an investor, even when the operator says it. Money raised is fine, unless it is the same as the money in SAFEs or notes. The app compares what you save with the brand's cap table and refuses a match, naming where it is: take that figure out, and in an answer leave the founder an [Add: ...] gap."""
 
 # What investors said (RAISE_REASONS_ENABLED): added by the instruction builder only while the app
 # sends `raiseReasons` "1" (the switch on and the brand granted the Raise kit).

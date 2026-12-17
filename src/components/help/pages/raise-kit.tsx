@@ -348,8 +348,8 @@ export default function RaiseKitHelp({
             <li>
               With a cap table tool connected, such as Carta, YouGrow compares the new numbers in each change Vizzy makes with
               today&apos;s cap table and refuses one that matches: your fully diluted shares, the option pool, the 409A in force, the
-              latest round&apos;s post money, and money in SAFEs and notes, even said in words or in the chat. Past rounds, each share
-              class and money raised are fine. A number in words matches only when it shows at least two digits, and money only
+              latest round&apos;s post money, and money in SAFEs and notes, even said in words or in the chat. Past rounds and each share
+              class are fine, and so is money raised, unless it is the same as the money in SAFEs or notes. A number in words matches only when it shows at least two digits, and money only
               with its currency, so $20M can match a $19.85M post money but $2M or 20 million can&apos;t. A number in a block
               matches only the figure it equals, with its unit and currency.
             </li>

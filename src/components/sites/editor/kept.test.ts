@@ -259,6 +259,38 @@ describe("the full editor", () => {
     expect($('[data-form="join"]')!.parentElement!.className).toBe("ygp-waitlist");
   });
 
+  it("with the full editor off, a second ask on a block leaves the first waiting one to go, as before", async () => {
+    const waiting: Array<(r: Response) => void> = [];
+    shell.ask.mockReset();
+    vi.stubGlobal("fetch", vi.fn((url: string) => (String(url).endsWith("/draft") ? new Promise<Response>((r) => waiting.push(r)) : Promise.resolve(new Response("{}", { status: 503 })))));
+    await mount(first(), true, false);
+    const hero = first().blocks[0]!.id;
+    const field = $("[contenteditable]")!;
+    await act(async () => {
+      field.textContent = "A new heading";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const ask = async (text: string) => {
+      await click($(`[data-yge-pick="${hero}"]`));
+      await click(askToggle(hero));
+      await typeIn(askBox(hero)!, text);
+      await act(async () => {
+        askBox(hero)!.form!.requestSubmit();
+      });
+    };
+    await ask("first ask");
+    // Another block, then back: the box is drawn anew, empty and free.
+    await click($('[data-yge-pick="waitlist"]'));
+    await ask("second ask");
+    for (let i = 0; i < 6 && waiting.length; i++) {
+      await act(async () => {
+        for (const settle of waiting.splice(0)) settle(new Response(JSON.stringify({ saved: { updatedAt: `2026-12-02T00:00:0${i}.000Z`, checks: [], draftChanged: true } }), { status: 200 }));
+        await new Promise((r) => setTimeout(r, 20));
+      });
+    }
+    expect(shell.ask.mock.calls.map((c) => String(c[0]).replace(/^.*: /, ""))).toEqual(["first ask", "second ask"]);
+  });
+
   it("with the full editor off, an ask box starts empty each time, as before", async () => {
     offline();
     await mount(first(), true, false);

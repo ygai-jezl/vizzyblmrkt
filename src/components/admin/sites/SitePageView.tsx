@@ -113,10 +113,11 @@ export function SitePageView({
   // here, so a box drawn again (the Waitlist moved into or out of the Hero's pair) keeps them.
   const [askBoxes, setAskBoxes] = useState<Record<string, { text: string; busy: boolean }>>({});
   const askBoxOf = (blockId: string) => askBoxes[blockId] ?? { text: "", busy: false };
-  // Each ask from a bar holds a ticket for its block. Taking the block off the page (Remove, or an
-  // Undo or Redo that takes it away) tears the ticket up, so an ask still waiting on a save sends
-  // nothing, and never touches the box of a block added back in its place.
-  const askTickets = useRef(new Map<string, number>());
+  // Each ask from a bar holds a ticket for its block. Only taking the block off the page (Remove,
+  // or an Undo or Redo that takes it away) tears its tickets up, so an ask still waiting on a save
+  // then sends nothing and never touches the box of a block added back in its place. Another ask
+  // on the same block never tears up one already waiting.
+  const askTickets = useRef(new Map<string, Set<number>>());
   const askSeq = useRef(0);
   const setAskBox = (blockId: string, part: Partial<{ text: string; busy: boolean }>) =>
     setAskBoxes((boxes) => ({ ...boxes, [blockId]: { ...(boxes[blockId] ?? { text: "", busy: false }), ...part } }));
@@ -481,13 +482,14 @@ export function SitePageView({
    */
   async function askFromBar(block: Block, text: string): Promise<AskOutcome> {
     const ticket = ++askSeq.current;
-    askTickets.current.set(block.id, ticket);
+    const tickets = askTickets.current.get(block.id) ?? new Set<number>();
+    askTickets.current.set(block.id, tickets.add(ticket));
     setAskProblem(null);
     setAskBox(block.id, { busy: true });
-    const outcome = await askAbout(block, text, () => askTickets.current.get(block.id) === ticket);
+    const outcome = await askAbout(block, text, () => askTickets.current.get(block.id)?.has(ticket) === true);
     // Let go while it waited: its block left the page, and anything there now isn't its business.
     if (outcome === "cancelled") return outcome;
-    askTickets.current.delete(block.id);
+    askTickets.current.get(block.id)?.delete(ticket);
     setAskBox(block.id, outcome === "asked" ? { busy: false, text: "" } : { busy: false });
     if (outcome === "asked") setSelection((s) => setAskingFor(s, block.id, false));
     else if (outcome !== "empty") {

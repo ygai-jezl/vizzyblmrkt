@@ -801,6 +801,8 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
   let sources: PackLine[] | undefined;
   /** Whether a slide took the model's words, so the version is something raise_write made. */
   let wrote = false;
+  /** New slides that fell back to their outline: a cover's headline is the deck's own title, which counts as there before. */
+  const outlined: string[] = [];
   if (tasks.length) {
     const tenant = (await tenantOnce()) ?? null;
     const fresh = await raiseContext(ctx, { audience: doc.audience, stage: doc.stage, typed: typedAbouts(work) }, { db: deps.db, loadTenant: async () => tenant, ...deps.pack, reader });
@@ -827,7 +829,7 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
       if (t.kind === "new") {
         const made = m
           ? await buildSlide(m, { section: t.section!, n, layout: t.layout, prompt: REVISE_PROMPT_TAG }, c, warnings)
-          : (warnings.push(CHANGE_WARNINGS.addOutline(n)), await outlineSlide(t.section!, c, doc.title, warnings, t.layout));
+          : (warnings.push(CHANGE_WARNINGS.addOutline(n)), outlined.push(t.id), await outlineSlide(t.section!, c, doc.title, warnings, t.layout));
         work[n - 1] = { ...made, id: t.id };
         if (m) wrote = true;
       } else if (t.kind === "rewrite") {
@@ -861,10 +863,14 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
   // Every change Vizzy makes, read as it would be saved: a figure new to the deck that is one of the
   // brand's own cap table figures is refused, whichever op or model answer put it there (capTableMatch.ts).
   // The version note is a place too, as members read it: what the deck already showed is its before.
-  const before = deckPlaces(read);
+  // The deck's own title copied onto a new slide's outline was there before too.
+  const before = [...deckPlaces(read), { where: "title", key: "title", text: doc.title }];
   const cap = await capTableIssues(
     ctx,
-    { places: [...deckPlaces(slides), ...(note ? [{ where: "note", text: note }] : [])], before: [...before, ...before.map((p) => ({ ...p, where: "note", key: "note" }))] },
+    {
+      places: [...deckPlaces(slides), ...(note ? [{ where: "note", text: note }] : [])],
+      before: [...before, ...before.map((p) => ({ ...p, where: "note", key: "note" })), ...outlined.map((id) => ({ where: "title", key: `${id}.headline`, text: doc.title }))],
+    },
     { db: deps.db, ...deps.capTable },
   );
   if (cap.length) return fail(422, cap[0]!.code, { issues: capTableIssueLines(cap) });

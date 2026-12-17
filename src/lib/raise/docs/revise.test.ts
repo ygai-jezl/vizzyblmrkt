@@ -251,6 +251,18 @@ describe("changes the model writes", () => {
     expect(await revise(doc, [{ change: "notes", slide: 5, ask: "Shorter" }], {}, d)).toMatchObject({ ok: true, value: { saved: true } });
   });
 
+  it("lets a new cover that falls back to its outline take the deck's own title, figure and all", async () => {
+    const doc = { ...(await deck()), title: "Acme at a $19.9M post" };
+    generate.mockResolvedValue(null);
+    const added = await revise(doc, [{ change: "add", after: 10, section: "cover" }], {}, deps({ capTable: capTable() }));
+    if (!added.ok) throw new Error(added.error);
+    expect(added.value.doc.current.slides.at(-1)).toMatchObject({ section: "cover", headline: "Acme at a $19.9M post" });
+    // A headline the model writes with the figure is still new there.
+    generate.mockResolvedValue(JSON.stringify({ slides: [{ task: "T1", headline: "Acme at a $19.9M post", points: [], notes: "Open with the round." }] }));
+    const written = await revise(added.value.doc, [{ change: "add", after: 11, section: "cover" }], {}, deps({ capTable: capTable() }));
+    expect(written).toMatchObject({ ok: false, status: 422, error: "cap_table", issues: [`slides.12.headline: ${CAP_MATCH_WORDS}`] });
+  });
+
   it("checks what members read beside the slides: the version note and a slide's needs", async () => {
     const doc = await deck((slides) => {
       slides[4] = { ...slides[4]!, points: ["Post money $20M, typed by the founder"] };

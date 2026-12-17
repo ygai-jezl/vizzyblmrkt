@@ -204,6 +204,29 @@ describe("matching figures against the cap figures", () => {
     expect(capPlaceMatches([{ where: "slides.1.blocks.1", values: [{ value: 12_000_000, unit: "money", currency: "USD" }] }], [{ where: "slides.1.blocks.1", values: [{ value: 12_000_000 }] }], TODAY)).toEqual([]);
   });
 
+  it("keeps a figure only when it shows the cap figure no more closely than the old one there did", () => {
+    const at = (text: string): CapPlace => ({ where: "answer", text });
+    // A rounded "$20M" there before never lets the exact post money in beside it, nor a closer "$19.9M".
+    expect(capPlaceMatches([at("We are raising $20M this spring, after a $19,850,000 post money.")], [at("We are raising $20M this spring.")], FORMS).map((x) => x.meaning)).toEqual(["capPostMoney"]);
+    expect(capPlaceMatches([at("Valued at $19.9M.")], [at("Valued at $20M.")], FORMS).map((x) => x.meaning)).toEqual(["capPostMoney"]);
+    // The same or a rounder figure is kept, and anything after the exact figure was there.
+    expect(capPlaceMatches([at("Valued at twenty million dollars.")], [at("Valued at $20M.")], FORMS)).toEqual([]);
+    expect(capPlaceMatches([at("Valued at $20M.")], [at("Valued at $19.9M.")], FORMS)).toEqual([]);
+    expect(capPlaceMatches([at("Valued at $19,850,000.")], [at("Valued at $19.85M.")], FORMS)).toEqual([]);
+    // A number typed is exact: one there before keeps any figure for it, and a new one is kept only after an exact one.
+    const block = (value: number, text?: string): CapPlace => ({ where: "b", values: [{ value, unit: "money", currency: "USD" }], ...(text ? { text } : {}) });
+    expect(capPlaceMatches([{ where: "b", text: "Post money $19.9M" }], [block(19_850_000)], FORMS)).toEqual([]);
+    expect(capPlaceMatches([block(19_850_000)], [{ where: "b", text: "Post money $19.9M" }], FORMS).map((x) => x.meaning)).toEqual(["capPostMoney"]);
+    expect(capPlaceMatches([block(19_850_000)], [{ where: "b", text: "Post money $19.85M" }], FORMS)).toEqual([]);
+  });
+
+  it("never lets a rounder guess there before, such as an investor's question, unlock the exact figure", () => {
+    // What a caller passing an investor's "around $20M?" as before would let in, and what it gets with the brand's own words only.
+    const answer: CapPlace[] = [{ where: "answer", text: "Close: $19,850,000." }];
+    expect(capPlaceMatches(answer, [], FORMS).map((x) => x.meaning)).toEqual(["capPostMoney"]);
+    expect(capPlaceMatches(answer, [{ where: "answer", text: "Is your post money around $20M?" }], FORMS).map((x) => x.meaning)).toEqual(["capPostMoney"]);
+  });
+
   it("says whether a write could match at all before anything is read", () => {
     expect(capCouldMatch([{ where: "answer", text: "We passed $1M ARR and 2 million bookings, 12% churn." }])).toBe(false);
     expect(capCouldMatch([{ where: "slides.1.headline", text: "Traction" }, { where: "slides.1.blocks.1", values: [{ value: 5, unit: "count" }] }])).toBe(false);

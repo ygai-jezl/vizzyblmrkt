@@ -117,9 +117,9 @@ export async function faqAgentChange(ctx: TenantContext, raw: unknown, deps: Faq
   if (!body.success) return { status: 400, body: { error: "invalid_input", issues: body.error.issues.slice(0, 5).map((i) => `${i.path.join(".")}: ${i.message}`) } };
   const now = deps.now?.();
   if (body.data.op === "add") {
-    // A question Vizzy adds never carries one of the brand's own cap table figures the FAQ didn't have (capTableMatch.ts).
-    const had = await readFaq(ctx, deps.db).catch(() => []);
-    const cap = await capTableIssues(ctx, { places: body.data.questions.map((q, i) => ({ where: `questions.${i + 1}`, key: "questions", text: q })), before: had.map((q) => ({ where: "questions", text: q.q })) }, { db: deps.db, ...deps.capTable });
+    // A question Vizzy adds never carries one of the brand's own cap table figures (capTableMatch.ts). The
+    // FAQ's questions are what investors asked, never the brand's words, so none counts as there before.
+    const cap = await capTableIssues(ctx, { places: body.data.questions.map((q, i) => ({ where: `questions.${i + 1}`, text: q })) }, { db: deps.db, ...deps.capTable });
     if (cap.length) return { status: 400, body: { error: cap[0]!.code, issues: capTableIssueLines(cap) } };
     const r = await addFaqQuestions(ctx, body.data.questions, { db: deps.db, now });
     return { status: 200, body: { questions: out(r.questions, ctx), added: r.added, askedAgain: r.counted, ...(r.full ? { full: r.full } : {}), note: FAQ_NOTE } };
@@ -129,8 +129,9 @@ export async function faqAgentChange(ctx: TenantContext, raw: unknown, deps: Faq
   if (!question) return { status: 404, body: { error: "question_not_found" } };
   const problem = await answerProblem(ctx, answer, question.q, deps);
   if (problem) return { status: 400, body: { error: problem } };
-  // Nor one of the brand's own cap table figures, unless the question or the answer before had it (capTableMatch.ts).
-  const cap = await capTableIssues(ctx, { places: [{ where: "answer", text: answer }], before: [{ where: "answer", text: question.q }, { where: "answer", text: question.answer ?? "" }] }, { db: deps.db, ...deps.capTable });
+  // Nor one of the brand's own cap table figures, unless the answer before had it (capTableMatch.ts): the
+  // question is an investor's, so a figure it holds never lets one through.
+  const cap = await capTableIssues(ctx, { places: [{ where: "answer", text: answer }], before: [{ where: "answer", text: question.answer ?? "" }] }, { db: deps.db, ...deps.capTable });
   if (cap.length) return { status: 400, body: { error: cap[0]!.code, issues: capTableIssueLines(cap) } };
   const r = await answerFaqQuestion(ctx, { id, answer, by: "vizzy", made: deps.made ?? null }, { db: deps.db, now });
   if (!r) return { status: 404, body: { error: "question_not_found" } };

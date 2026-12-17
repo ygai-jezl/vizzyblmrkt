@@ -333,20 +333,30 @@ export function capValueMatch(v: { value: number; unit?: string; currency?: stri
   return values.find((c) => valueMatches(v, c)) ?? null;
 }
 
+/** How closely a figure that matched a cap figure shows it: 0 when it is the figure exactly, else the step it rounds to. */
+const shows = (f: { value: number; precision: number }, c: CapValue) => (near(f.value, c.value) ? 0 : f.precision);
+
 /**
  * For each place of a write, the first cap figure it holds that is new to that place: its words,
- * then its numbers. `before` is what each place (by `key`, else `where`) held before: a figure
- * already there never matches, nor one that matches a cap figure an old figure there matched, so a
- * figure the founder typed, or "$19.85M" rewritten as "$19.9M", never blocks a change that keeps it.
+ * then its numbers. `before` is what each place (by `key`, else `where`) held before, in the
+ * brand's own words only: a figure already there never matches, nor one that matches a cap figure an
+ * old figure there matched while showing it no more closely, so a figure the founder typed, or
+ * "$19.85M" rewritten as "$19.9M", never blocks a change that keeps it, but "$20M" sharpened to
+ * "$19,850,000" does.
  */
 export function capPlaceMatches(places: readonly CapPlace[], before: readonly CapPlace[], values: readonly CapValue[]): Array<{ where: string; meaning: MeaningKey; connector: string; connectionId: string }> {
   if (!values.length) return [];
   const out: Array<{ where: string; meaning: MeaningKey; connector: string; connectionId: string }> = [];
   for (const { place, had, figures, typed } of newIn(places, before)) {
-    const kept = new Set<CapValue>([...had.figures.flatMap((f) => values.filter((c) => textMatches(f, c))), ...had.typed.flatMap((v) => values.filter((c) => valueMatches(v, c)))]);
+    // Each cap figure an old figure here matched, and the closest any of them showed it (a number typed is exact).
+    const kept = new Map<CapValue, number>();
+    const keep = (c: CapValue, step: number) => kept.set(c, Math.min(step, kept.get(c) ?? Infinity));
+    for (const f of had.figures) for (const c of values) if (textMatches(f, c)) keep(c, shows(f, c));
+    for (const v of had.typed) for (const c of values) if (valueMatches(v, c)) keep(c, 0);
+    const keeps = (c: CapValue, step: number) => kept.has(c) && step >= kept.get(c)!;
     const hit =
-      figures.flatMap((f) => values.filter((c) => !kept.has(c) && textMatches(f, c)))[0] ??
-      typed.flatMap((v) => values.filter((c) => !kept.has(c) && valueMatches(v, c)))[0];
+      figures.flatMap((f) => values.filter((c) => textMatches(f, c) && !keeps(c, shows(f, c))))[0] ??
+      typed.flatMap((v) => values.filter((c) => valueMatches(v, c) && !keeps(c, 0)))[0];
     if (hit) out.push({ where: place.where, meaning: hit.meaning, connector: hit.connector, connectionId: hit.connectionId });
   }
   return out;

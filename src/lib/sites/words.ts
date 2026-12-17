@@ -370,6 +370,11 @@ export const SITE_EDITOR_WORDS = {
   countProblem: "Keep {count} where the number goes.",
   countHint: "{count} becomes how many have joined. The line shows once someone has.",
   formNote: "The form works on the live page and in Preview.",
+  blocksTitle: "Blocks",
+  blocksNote: "Select a block here, or click it on the page. Escape lets it go.",
+  selectedBadge: "Selected",
+  notShown: "Not on the page",
+  selectedLine: (block: string) => `${block} selected`,
   blocks: {
     hero: "Hero",
     waitlist: "Waitlist",

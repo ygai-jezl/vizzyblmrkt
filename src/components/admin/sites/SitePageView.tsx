@@ -1,21 +1,24 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BlockPage } from "@/components/sites/blocks/BlockPage";
 import type { BlockEdit } from "@/components/sites/blocks/edit";
 import { INERT } from "@/components/sites/blocks/inert";
 import type { DraftPageParts } from "@/components/sites/blocks/types";
 import { isAllSaved, type SaveStatus } from "@/components/sites/editor/autosave";
+import { BlockFrame, FRAME_CSS } from "@/components/sites/editor/BlockFrame";
 import { BlockPanel, type PanelActions } from "@/components/sites/editor/BlockPanel";
+import { BlockPicker } from "@/components/sites/editor/BlockPicker";
 import { DeviceToggle, frameFor, type Device } from "@/components/sites/editor/DeviceToggle";
 import { addQuestion, addQuote, removeQuestion, removeQuote, setField, setHidden, setLook } from "@/components/sites/editor/draftEdits";
 import { EDITOR_CSS, EditableText } from "@/components/sites/editor/EditableText";
 import { LookPicker } from "@/components/sites/editor/LookPicker";
+import { escapeSelection, liveSelection, selectBlock, selectedBlock, selectingOn, type Selection } from "@/components/sites/editor/selection";
 import { canRedo, canUndo, recordChange, redo, startHistory, undo, undoKey, type History } from "@/components/sites/editor/undo";
 import { useDraftAutosave } from "@/components/sites/editor/useDraftAutosave";
 import type { PageLookKey } from "@/lib/looks/keys";
-import type { PageDraft } from "@/lib/sites/blocks/schema";
+import type { Block, PageDraft } from "@/lib/sites/blocks/schema";
 import type { SitePageView as View } from "@/lib/sites/pages/admin";
 import type { PageCheck } from "@/lib/types/sitePage";
 import { SITE_EDITOR_WORDS, SITE_PAGE_WORDS, sitePageLine } from "@/lib/sites/words";
@@ -67,6 +70,7 @@ export function SitePageView({
   address,
   previewUrl,
   startEditing = false,
+  vizzy = null,
 }: {
   initial: View;
   /** What the draft is drawn with, worked out on the server. */
@@ -77,6 +81,11 @@ export function SitePageView({
   previewUrl: string;
   /** Open in the editor (Edit page on the page card). */
   startEditing?: boolean;
+  /**
+   * Where Vizzy can change this page (VIZZY_SITES_ENABLED, the brand's site_build and an admin):
+   * the idea's name, for what Ask sends. Null hides selecting and asking.
+   */
+  vizzy?: { idea: string } | null;
 }) {
   const router = useRouter();
   const [view, setView] = useState(initial);
@@ -87,6 +96,7 @@ export function SitePageView({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [selection, setSelection] = useState<Selection | null>(null);
   const api = `/api/admin/campaigns/${encodeURIComponent(view.campaignId)}/site-page`;
   const autosave = useDraftAutosave({
     api,
@@ -101,7 +111,8 @@ export function SitePageView({
   // It shows Vizzy's draft only when nothing waits to save and no publish or restore is open or on
   // its way; otherwise a line says so, the person's words stay, and Publish still refuses a draft
   // they haven't seen.
-  const subscribe = useShell()?.onCanvasSaved ?? null;
+  const shell = useShell();
+  const subscribe = shell?.onCanvasSaved ?? null;
   const saveStateRef = useRef(autosave.state);
   saveStateRef.current = autosave.state;
   const holdRef = useRef(false);
@@ -135,6 +146,14 @@ export function SitePageView({
   const allSaved = isAllSaved(autosave.state);
   const locked = busy || view.takenDown;
   const next = (view.liveVersion ?? 0) + 1;
+
+  // Selecting a block (VIZZY_SITES_ENABLED): on the page or in the Blocks list, only where Vizzy
+  // can change this page. A block no longer drawn is let go.
+  const selecting = selectingOn({ canChange, vizzy: vizzy !== null, shell: shell !== null });
+  const sel = selecting ? liveSelection(selection, draft) : null;
+  const selected = selecting ? selectedBlock(selection, draft) : null;
+  const choose = (blockId: string) => setSelection((s) => selectBlock(s, blockId));
+  const letGo = () => setSelection((s) => escapeSelection(s));
 
   /** A change to the draft: kept for Undo and saved once typing stops. Typing in one field joins one step. */
   function change(nextDraft: PageDraft, joinKey: string | null = null) {
@@ -238,6 +257,20 @@ export function SitePageView({
     setProblem(sitePageError(out?.error, one));
   }
 
+  /** Pick a block in the Blocks list: selected, and brought into view on the page. */
+  function pick(blockId: string) {
+    choose(blockId);
+    canvasRef.current?.querySelector(`[data-yge-block="${blockId}"]`)?.scrollIntoView({ block: "nearest" });
+  }
+
+  const frameBlock = selecting
+    ? (block: Block, node: ReactNode) => (
+        <BlockFrame block={block} selected={sel?.blockId === block.id} onSelect={choose} onEscape={letGo}>
+          {node}
+        </BlockFrame>
+      )
+    : undefined;
+
   const status = autosave.state.status;
   const frame = frameFor(device, column);
   const page = (
@@ -253,6 +286,7 @@ export function SitePageView({
       form={parts.form}
       footer={parts.footer}
       edit={canChange ? edit : undefined}
+      frame={frameBlock}
     />
   );
 
@@ -348,11 +382,16 @@ export function SitePageView({
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
             <div ref={canvasRef} className="max-h-[80vh] overflow-auto rounded-lg border border-neutral-200 bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900">
               <style>{EDITOR_CSS}</style>
+              {selecting ? <style>{FRAME_CSS}</style> : null}
               <div className="mx-auto" style={frame.width ? { width: frame.width, zoom: frame.zoom } : undefined}>
                 {page}
               </div>
             </div>
             <div className="space-y-4 lg:max-h-[80vh] lg:overflow-auto lg:pr-1">
+              {selecting ? <BlockPicker draft={draft} selectedId={sel?.blockId ?? null} onSelect={pick} onEscape={letGo} /> : null}
+              <span className="sr-only" aria-live="polite">
+                {selected ? SITE_EDITOR_WORDS.selectedLine(SITE_EDITOR_WORDS.blocks[selected.kind]) : ""}
+              </span>
               <LookPicker value={draft.look} tokens={parts.tokens} onChange={(key: PageLookKey) => change(setLook(draft, key))} disabled={!canChange} />
               <fieldset disabled={!canChange} className="min-w-0">
                 <BlockPanel draft={draft} problems={autosave.problems} on={on} />

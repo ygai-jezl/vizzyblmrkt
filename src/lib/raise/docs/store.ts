@@ -39,7 +39,7 @@ import { CLEAN_LOOK } from "./looks";
 
 export type RaiseResult<T> =
   | { ok: true; value: T }
-  /** `cap` says a refusal came from the cap table check: a figure matched, or it couldn't be checked just now. */
+  /** A refusal from the cap table check has its code as `error`: cap_table, cap_unchecked or cap_readers_only (capTableMatch.ts). */
   | { ok: false; status: number; error: string; version?: number; issues?: string[] };
 
 export interface StoreDeps {

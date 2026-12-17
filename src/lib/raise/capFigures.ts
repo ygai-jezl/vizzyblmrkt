@@ -30,8 +30,9 @@ import { MEANINGS, type MeaningKey } from "@/lib/metrics/meanings";
  *     sign, "US dollars" or "U.S. dollars", and any ISO 4217 code ("CHF 12M", "12M CHF"); a code
  *     in lower case only for the common ones (usd, gbp, eur, cad, aud, nzd, inr, sgd, chf, jpy,
  *     cny, hkd, sek, nok, dkk), and only at the start of a word, so "fraud" or "all" says none.
- * - A number typed or charted matches only exactly, with at least two significant digits, its unit,
- *   and a currency for money.
+ * - A number typed or charted matches only a cap figure it equals, however few digits it shows, with
+ *   its unit and a currency for money. Before anything is read, one could match only as money with a
+ *   currency or as a count of 10,000 or more.
  * - Only figures new in their own place are matched (capPlaceMatches): a figure that matches a cap
  *   figure an old figure in that place matched too, showing it no more closely, never blocks. The
  *   same value in another unit or currency is new.
@@ -377,9 +378,10 @@ function newIn(places: readonly CapPlace[], before: readonly CapPlace[]) {
 }
 
 /**
- * Whether any place holds a figure new to it that could match a cap figure, with none read: at
- * least two significant digits, and money with a currency or a count of 10,000 or more. When none
- * does, there is nothing to read the cap table for.
+ * Whether any place holds a figure new to it that could match a cap figure, with none read: money
+ * with a currency or a count of 10,000 or more, showing at least two significant digits when it is
+ * in words (a number typed matches by equality). When none does, there is nothing to read the cap
+ * table for.
  */
 export function capCouldMatch(places: readonly CapPlace[], before: readonly CapPlace[] = []): boolean {
   return capPlacesThatCouldMatch(places, before).length > 0;

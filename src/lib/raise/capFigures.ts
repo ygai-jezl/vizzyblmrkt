@@ -407,8 +407,12 @@ function wordFigure(raw: string): { value: number; precision: number; big?: numb
   return value > 0 ? { value, precision, big: !current && !decimals && lastBig ? lastBig : undefined } : null;
 }
 
-/** Characters that show nothing, dropped next to a digit: zero width spaces and joiners, the word joiner and a soft hyphen. */
-const INVISIBLE = /[\u200b-\u200d\u2060\u00ad]/;
+/**
+ * Characters that show nothing, dropped next to a digit: zero width spaces and joiners, the word
+ * joiner, a soft hyphen, the byte order mark, and the marks that set a direction (LRM, RLM, ALM and
+ * the embeddings and isolates).
+ */
+const INVISIBLE = /[\u200b-\u200f\u2060\u00ad\ufeff\u061c\u202a-\u202e\u2066-\u2069]/;
 const ND = /\p{Nd}/u;
 const MARK = /\p{M}/u;
 /** Kept as written: other number signs (superscripts, circled digits, roman numerals) and symbols that are units ("㎡", "㎏"), so normalising never makes one a number and a scale. */

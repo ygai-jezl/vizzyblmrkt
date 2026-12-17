@@ -124,7 +124,7 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
               the leaderboard is off, the editor still shows the block, empty, so you can move or remove it, and the page leaves it out.
             </li>
             <li>
-              The Status check puts Check your place on the page, open. The Waitlist then leaves out its own Check your place link, so
+              The Status check puts the status check on the page, open. The Waitlist then leaves out its own Check your status link, so
               the page has it once.
             </li>
             <li>

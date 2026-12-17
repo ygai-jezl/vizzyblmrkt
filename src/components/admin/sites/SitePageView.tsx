@@ -8,7 +8,7 @@ import { INERT } from "@/components/sites/blocks/inert";
 import type { DraftPageParts } from "@/components/sites/blocks/types";
 import { isAllSaved, type SaveStatus } from "@/components/sites/editor/autosave";
 import { AskBlock } from "@/components/sites/editor/AskBlock";
-import { askAfterSave } from "@/components/sites/editor/askFlow";
+import { askAfterSave, blockToFix } from "@/components/sites/editor/askFlow";
 import { BlockFrame, FRAME_CSS } from "@/components/sites/editor/BlockFrame";
 import { BlockPanel, type PanelActions } from "@/components/sites/editor/BlockPanel";
 import { BlockPicker } from "@/components/sites/editor/BlockPicker";
@@ -32,12 +32,20 @@ import { sitePageError } from "./SitePageCard";
 
 type Dialog = { kind: "publish" } | { kind: "restore"; version: number } | null;
 
-/** A finding's row: what it says, and whether it stops Publish. */
-function CheckRow({ check }: { check: PageCheck }) {
+/**
+ * A finding's row: what it says, and whether it stops Publish. House words advice on a block Vizzy
+ * can reword has Fix with Vizzy (VIZZY_SITES_ENABLED), which asks as Ask Vizzy about this block does.
+ */
+export function CheckRow({ check, fix, fixing = false }: { check: PageCheck; fix?: () => void; fixing?: boolean }) {
   return (
     <li className="flex items-start gap-2 text-sm">
       <Badge tone={check.stops ? "red" : "amber"}>{check.stops ? SITE_PAGE_WORDS.stops : SITE_PAGE_WORDS.advice}</Badge>
-      <span>{check.message}</span>
+      <span className="min-w-0 flex-1">{check.message}</span>
+      {fix ? (
+        <Button onClick={fix} disabled={fixing} className="shrink-0">
+          {fixing ? EDITOR_WORDS.asking : EDITOR_WORDS.fix}
+        </Button>
+      ) : null}
     </li>
   );
 }
@@ -105,6 +113,7 @@ export function SitePageView({
   const [problem, setProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
+  const [fixing, setFixing] = useState<string | null>(null);
   const api = `/api/admin/campaigns/${encodeURIComponent(view.campaignId)}/site-page`;
   const autosave = useDraftAutosave({
     api,
@@ -288,6 +297,16 @@ export function SitePageView({
     });
   }
 
+  /** Fix with Vizzy on a check: asks about its block as Ask does, and says so when the ask can't go. */
+  async function fixWithVizzy(check: PageCheck, block: Block) {
+    setFixing(block.id);
+    setProblem(null);
+    const outcome = await askAbout(block, EDITOR_WORDS.fixAsk(check.message));
+    setFixing(null);
+    if (outcome !== "asked" && outcome !== "empty") setProblem(EDITOR_WORDS.notSaved[outcome]);
+  }
+  const canFix = vizzy !== null && shell !== null && canEdit && !view.takenDown;
+
   const frameBlock = selecting
     ? (block: Block, node: ReactNode) => {
         const on = sel?.blockId === block.id;
@@ -392,9 +411,10 @@ export function SitePageView({
           <p className="text-sm text-neutral-500">{SITE_PAGE_WORDS.checksNone}</p>
         ) : (
           <ul className="space-y-2">
-            {view.checks.map((c, i) => (
-              <CheckRow key={`${c.code}-${i}`} check={c} />
-            ))}
+            {view.checks.map((c, i) => {
+              const block = canFix ? blockToFix(c, draft) : null;
+              return <CheckRow key={`${c.code}-${i}`} check={c} fix={block ? () => void fixWithVizzy(c, block) : undefined} fixing={block !== null && fixing === block.id} />;
+            })}
           </ul>
         )}
       </Section>

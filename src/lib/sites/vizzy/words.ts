@@ -93,6 +93,9 @@ export const EDITOR_WORDS = {
   askNote: (credits: number) => `Waits for your changes to save, then asks in the Vizzy panel. A change costs ${credits === 1 ? "1 credit" : `${credits} credits`}. Only this block changes, and Undo takes it back.`,
   /** What Ask sends into the Vizzy panel; Vizzy's instructions know this shape. */
   askWords: (block: string, idea: string, ask: string) => `On the ${block} block of ${idea}'s page: ${ask}`,
+  fix: "Fix with Vizzy",
+  /** What Fix with Vizzy asks about a block's house words advice. */
+  fixAsk: (advice: string) => `${advice} Keep what it says.`,
   notSaved: {
     failed: "Your changes didn't save, so Vizzy wasn't asked. Try again in a moment.",
     invalid: "Fix the field marked in Every field first, then ask again.",

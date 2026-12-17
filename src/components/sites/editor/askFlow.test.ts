@@ -3,9 +3,12 @@ import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { firstDraft } from "@/lib/sites/blocks/firstDraft";
 import { EDITOR_WORDS } from "@/lib/sites/vizzy/words";
+import type { PageCheck } from "@/lib/types/sitePage";
+import { CheckRow } from "@/components/admin/sites/SitePageView";
 import { AskBlock } from "./AskBlock";
-import { ASK_MAX, askAfterSave, cleanAsk } from "./askFlow";
+import { ASK_MAX, askAfterSave, blockToFix, cleanAsk } from "./askFlow";
 import { isSettled, settledNow, type SaveStatus } from "./autosave";
 
 const words = (ask: string) => EDITOR_WORDS.askWords("Hero", "Rare plant box", ask);
@@ -90,5 +93,34 @@ describe("the bar and the ask box", () => {
     expect(EDITOR_WORDS.askNote(1)).toContain("A change costs 1 credit.");
     // Ask stays off until something is typed.
     expect(html).toMatch(/<button type="submit" disabled="">Ask<\/button>/);
+  });
+});
+
+describe("Fix with Vizzy", () => {
+  const draft = firstDraft({ waitlistName: "Rare plant box", productName: "Fernhill", hideCounts: false, configurationStyleJson: {} }, { tenantName: "Fernhill Plants", look: { key: "paper" } }, "en");
+  const idOf = (kind: string) => draft.blocks.find((b) => b.kind === kind)!.id;
+  const check = (over: Partial<PageCheck>): PageCheck => ({ code: "house_words", blockId: idOf("hero"), stops: false, message: "The heading in Hero has a dash as punctuation or a phrase that reads as written by AI. Reword it.", ...over });
+
+  it("asks about the block a house words advice names", () => {
+    expect(blockToFix(check({}), draft)?.kind).toBe("hero");
+    expect(blockToFix(check({ blockId: idOf("faq") }), draft)?.kind).toBe("faq");
+  });
+
+  it("never on a quote, on another check, on something that stops, or on a block that isn't there", () => {
+    expect(blockToFix(check({ blockId: idOf("proof") }), draft)).toBeNull();
+    expect(blockToFix(check({ code: "weight", blockId: null }), draft)).toBeNull();
+    expect(blockToFix(check({ code: "heading", stops: true }), draft)).toBeNull();
+    expect(blockToFix(check({ blockId: "gone" }), draft)).toBeNull();
+  });
+
+  it("sends the advice with the block, the way Ask does", () => {
+    const sent = EDITOR_WORDS.askWords("Hero", "Rare plant box", EDITOR_WORDS.fixAsk(check({}).message));
+    expect(sent).toBe("On the Hero block of Rare plant box's page: The heading in Hero has a dash as punctuation or a phrase that reads as written by AI. Reword it. Keep what it says.");
+  });
+
+  it("shows the button only on a row that has a fix", () => {
+    const row = (fix?: () => void) => renderToStaticMarkup(createElement(CheckRow, { check: check({}), fix }));
+    expect(row(() => {})).toContain(EDITOR_WORDS.fix);
+    expect(row()).not.toContain(EDITOR_WORDS.fix);
   });
 });

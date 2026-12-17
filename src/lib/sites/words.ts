@@ -280,6 +280,7 @@ export const CHECK_WORDS = {
   contrast: "Some text doesn't read clearly on its background ({what}). Pick another look.",
   heading: "Give the Hero a heading: it is the page's one main heading.",
   houseWords: "{field} has a dash as punctuation or a phrase that reads as written by AI. Reword it.",
+  houseWordsQuote: "{field} has a dash as punctuation or a phrase that reads as written by AI. Quotes stay word for word, so edit or remove it yourself.",
   weight: "This page is heavier than we'd like. Shorten the longest answers or quotes.",
   link: "The footer's contact isn't an https address or an email address. Fix it before you publish.",
 } as const;

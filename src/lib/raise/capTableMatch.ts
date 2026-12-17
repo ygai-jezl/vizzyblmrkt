@@ -29,8 +29,9 @@ export type { CapPlace } from "@/lib/raise/capFigures";
  *   stream it refused, a pause its own failures set), match nothing, so the write goes through
  *   unchecked (the owner accepted that), with one log line of the tool's host and the code. Every
  *   other failure fails closed, with words that say what to do: YouGrow's own limit or read, a sign
- *   in that needs renewing, a connection a person paused, this copy's own settings, and any code the
- *   list doesn't know.
+ *   in that needs renewing, a connection a person paused, this copy's own settings and caps (an
+ *   address our fetch refuses, a cap table bigger than it reads), and any code the list doesn't
+ *   know.
  * - Writes at once on a cold memory share one read per brand.
  */
 
@@ -99,12 +100,14 @@ const hostOf = (connectorId: string): string => {
 /**
  * Carta's own failures, the only ones a write goes through unchecked on (the owner accepted that):
  * its errors and outages, its throttling, and a stream it refused for the login's role, the item,
- * the plan or the account it named. A connection paused by failures is the tool's too, but only when
- * the failure that paused it is one of these.
+ * the plan or the account it named. `network` is only a failure reaching Carta (refused, reset, a
+ * name that doesn't resolve): an address our own fetch refuses reads as host_not_allowed. A
+ * connection paused by failures is the tool's too, but only when the failure that paused it is one
+ * of these.
  * Every other failure, ours or one this list doesn't know, stops the write with words that say what
- * to do.
+ * to do. That includes body_too_large: the cap is this copy's own (the manifest's maxBytes).
  */
-const TOOLS_OWN: ReadonlySet<string> = new Set(["provider_error", "bad_response", "body_too_large", "redirect_refused", "timeout", "network", "rate_limited", "role_refused", "item_not_found", "plan_refused", "account_unconfirmed"]);
+const TOOLS_OWN: ReadonlySet<string> = new Set(["provider_error", "bad_response", "redirect_refused", "timeout", "network", "rate_limited", "role_refused", "item_not_found", "plan_refused", "account_unconfirmed"]);
 /**
  * Of those, a stream the tool itself refuses the same way on the next read: the login can't see it,
  * the item isn't there, or the plan doesn't include it. A read whose only failures are these is kept
@@ -134,6 +137,7 @@ function closedWords(f: UseResult["failed"][number]): string | null {
   if (TOOLS_OWN.has(f.code)) return null;
   if (PASSING.has(f.code)) return CAP_UNCHECKED_WORDS;
   if (SIGN_IN.has(f.code)) return `Cap table figures can't be checked, as the sign in for ${connector} needs renewing. An admin can connect it again on Connected, or take the number out.`;
+  if (f.code === "body_too_large") return `Cap table figures can't be checked, as the ${connector} cap table is bigger than this copy of YouGrow reads. Ask whoever runs your copy to raise the limit, or take the number out.`;
   if (f.code === "source_broken" || f.code === "source_paused") return `Cap table figures can't be checked, as your organisation's ${connector} connection needs attention. An owner of your organisation can fix it, or take the number out.`;
   return `Cap table figures can't be checked, as this copy of YouGrow can't read ${connector} just now. Ask whoever runs your copy, or take the number out.`;
 }

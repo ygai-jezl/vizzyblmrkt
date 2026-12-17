@@ -1118,6 +1118,26 @@ describe("a pause our own failures set", () => {
   });
 });
 
+describe("a cap table bigger than this copy reads", () => {
+  it("keeps the cap table check waiting, with words that name the cause and who raises the cap", async () => {
+    const { capTableIssues } = await import("@/lib/raise/capTableMatch");
+    const CAP = manifest.produces.flatMap((p) => p.measures) as MeaningKey[];
+    const ask = { measures: CAP, by: "day", period: "last_7_days", across: true } as const;
+    // Every command answers more than the manifest's maxBytes: our own cap, not Carta's failure.
+    let big = false;
+    const s = fakeOAuthServer({ mcp: { tools: cartaTools(Object.fromEntries(ALLOWED.map((n) => [n, (a: Args) => (big ? { pad: "x".repeat(manifest.api.maxBytes + 1) } : ANSWERS[n]!(a))]))), sessionId: "made-up-session" }, registration: "ok" });
+    await connected(s);
+    big = true;
+    const log = vi.fn();
+    const capTable = { offered: () => true, read: (ctx: TenantContext) => readByUse(ctx, "equity.cap_table", ask, { ...deps(s), job: "cap_table_check" }), log };
+    const issues = await capTableIssues(A, { places: [{ where: "answer", text: "Yes, our post money was $12M." }] }, capTable);
+    expect(issues).toEqual([
+      { where: null, code: "cap_unchecked", words: "Cap table figures can't be checked, as the Carta cap table is bigger than this copy of YouGrow reads. Ask whoever runs your copy to raise the limit, or take the number out." },
+    ]);
+    expect(log).toHaveBeenCalledWith("[raise] cap table check couldn't read, so the write waits", { host: "mcp.app.carta.com", code: "body_too_large" });
+  });
+});
+
 describe("another brand", () => {
   it("is left alone: it can't read, list or pick on this brand's connection, and its own reads name only its own company", async () => {
     const s = server();

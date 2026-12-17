@@ -249,6 +249,7 @@ describe("the check's budget", () => {
     expect(ours.d.log).toHaveBeenCalledWith("[raise] cap table check couldn't read, so the write waits", { host: "mcp.app.carta.com", code: "network" });
     const signIn = "Cap table figures can't be checked, as the sign in for Carta needs renewing. An admin can connect it again on Connected, or take the number out.";
     const copy = "Cap table figures can't be checked, as this copy of YouGrow can't read Carta just now. Ask whoever runs your copy, or take the number out.";
+    const tooBig = "Cap table figures can't be checked, as the Carta cap table is bigger than this copy of YouGrow reads. Ask whoever runs your copy to raise the limit, or take the number out.";
     const words: Array<[string, string]> = [
       ["busy", CAP_UNCHECKED_WORDS],
       ["disconnected", CAP_UNCHECKED_WORDS],
@@ -270,6 +271,8 @@ describe("the check's budget", () => {
       ["tool_missing", copy],
       ["a_code_not_yet_written", copy],
       ["source_broken", "Cap table figures can't be checked, as your organisation's Carta connection needs attention. An owner of your organisation can fix it, or take the number out."],
+      // This copy's own cap on what it reads, not Carta's failure: whoever runs the copy raises it.
+      ["body_too_large", tooBig],
     ];
     for (const [code, said] of words) {
       const one = failing({ ...base, code });
@@ -286,13 +289,15 @@ describe("the check's budget", () => {
     );
     // Carta's own failures alone go through: its errors, outages and throttling, a pause its own failures set.
     const tool = (f: UseResult["failed"][number]) => deps({ reads: [], failed: [f] }).d;
-    for (const code of ["provider_error", "bad_response", "body_too_large", "redirect_refused", "timeout", "network", "rate_limited", "role_refused", "item_not_found", "plan_refused"]) {
+    for (const code of ["provider_error", "bad_response", "redirect_refused", "timeout", "network", "rate_limited", "role_refused", "item_not_found", "plan_refused"]) {
       expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, tool({ ...base, code })), code).toEqual([]);
     }
     for (const pausedFor of ["provider_error", "rate_limited", "timeout"]) expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, tool({ ...base, code: "paused", pausedBy: "failures", pausedFor })), pausedFor).toEqual([]);
     // A pause failures set waits unless the failure that set it is Carta's own: with that failure's words, or the paused words when it isn't known.
     expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, failing({ ...base, code: "paused", pausedBy: "failures", pausedFor: "query_refused" }).d)).toEqual(unchecked(copy));
     expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, failing({ ...base, code: "paused", pausedBy: "failures", pausedFor: "token_refused" }).d)).toEqual(unchecked(signIn));
+    expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, failing({ ...base, code: "paused", pausedBy: "failures", pausedFor: "body_too_large" }).d)).toEqual(unchecked(tooBig));
+    expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, failing({ ...base, code: "paused", pausedBy: "failures", pausedFor: "host_not_allowed" }).d)).toEqual(unchecked(copy));
     expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, failing({ ...base, code: "paused", pausedBy: "failures" }).d)).toEqual(
       unchecked("Cap table figures can't be checked while Carta is paused. An admin can resume it on Connected, or take the number out."),
     );

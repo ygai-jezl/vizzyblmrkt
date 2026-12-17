@@ -94,10 +94,12 @@ const capStateOf = (cap: Exclude<CapOffer, null> | "later"): ApplicationCapState
  * An application as its page shows it: each answer with who wrote it, its length and what to check.
  * The cap table's figures are offered once for the whole application. A figure in any answer that
  * is one of them is never flagged as made up; when the cap table couldn't be read whole, the check
- * stays strict and the flag says so. `later`: not read yet, so the page asks for it. Pure.
+ * stays strict and the flag says so. `later`: not read yet, so the page asks for it. `unchecked`:
+ * not read on purpose (Vizzy's read for a member, who can't answer), so the check stays strict and a
+ * flag says the cap table couldn't be checked, with no list. Pure.
  */
-export function viewOf(a: RaiseApplication, ctx: Pick<TenantContext, "userId">, figures: readonly string[], cap: CapOffer | "later" = null): ApplicationView {
-  const check = cap === "later" ? null : capCheckOf(cap);
+export function viewOf(a: RaiseApplication, ctx: Pick<TenantContext, "userId">, figures: readonly string[], cap: CapOffer | "later" | "unchecked" = null): ApplicationView {
+  const check = cap === "later" ? null : cap === "unchecked" ? { values: [], shown: [], unchecked: "" } : capCheckOf(cap);
   return {
     id: a.id,
     name: a.name,
@@ -117,7 +119,7 @@ export function viewOf(a: RaiseApplication, ctx: Pick<TenantContext, "userId">, 
         warnings: answerWarnings(answer, q.q, q.limit, figures, check),
       };
     }),
-    ...(cap ? { capTable: capStateOf(cap) } : {}),
+    ...(cap && cap !== "unchecked" ? { capTable: capStateOf(cap) } : {}),
   };
 }
 
@@ -297,7 +299,8 @@ export async function applicationsAgentRead(ctx: TenantContext, id: string | nul
   if (!a) return { status: 404, body: { error: "application_not_found" } };
   const needsCap = canAnswer && a.questions.length > 0;
   const [figures, cap] = await Promise.all([brandFigures(ctx, deps), needsCap ? applicationCapOffer(ctx, vizzyActor(ctx), deps) : Promise.resolve(null)]);
-  const view = viewOf(a, ctx, figures, cap);
+  // A member's read spends no cap table read, but a figure it flags still says it couldn't be checked.
+  const view = viewOf(a, ctx, figures, !needsCap && isApplicationsCapTableEnabled() ? "unchecked" : cap);
   return {
     status: 200,
     body: {

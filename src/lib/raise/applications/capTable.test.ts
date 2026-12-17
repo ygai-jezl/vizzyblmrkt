@@ -537,11 +537,23 @@ describe("the cap table in application drafts", () => {
 
   it("never spends the brand's cap table reads on Vizzy's read for a member, who can't answer, or an application with no question", async () => {
     const id = await make();
+    await saveAnswers(id, MONEY, "We have 4,310 users.");
     capTable.mockClear();
     const member = (await applicationsAgentRead(ACME_MEMBER, id, deps())).body as { application: ApplicationView; canAnswer: boolean };
     expect(member.canAnswer).toBe(false);
     expect(member.application.capTable).toBeUndefined();
     expect(capTable).not.toHaveBeenCalled();
+    // A cap table figure in an answer is flagged, as it wasn't checked, and the flag says so.
+    const flag = member.application.questions[1]!.warnings.find((w) => w.code === "figures");
+    expect(flag?.text).toContain("$1,500,000");
+    expect(flag?.text).toContain("If this is from your cap table, it couldn't be checked just now.");
+    // The admin's read checks it against the list: no flag.
+    expect(codes(((await applicationsAgentRead(ACME, id, deps())).body as { application: ApplicationView }).application, 1)).not.toContain("figures");
+    // With the switch off, nothing is said of a cap table.
+    vi.stubEnv("RAISE_CAP_TABLE_ENABLED", "false");
+    const off = (await applicationsAgentRead(ACME_MEMBER, id, deps())).body as { application: ApplicationView };
+    expect(off.application.questions[1]!.warnings.find((w) => w.code === "figures")?.text).not.toContain("cap table");
+    vi.stubEnv("RAISE_CAP_TABLE_ENABLED", "true");
     const app = (await readApplication(ACME, id, { db }))!;
     await applicationSave(ACME, id, { baseVersion: app.version, questions: [] }, deps());
     capTable.mockClear();

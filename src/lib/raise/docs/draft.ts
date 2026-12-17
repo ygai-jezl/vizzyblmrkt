@@ -20,7 +20,7 @@ import { AMOUNT_NEED, DEFAULT_LAYOUT, MISSING_SECTION, SECTION_BRIEF, guidanceFo
 import { raiseContext, type RaisePack, type RaisePackDeps } from "./pack";
 import { createRaiseDoc, type RaiseResult, type StoreDeps } from "./store";
 import { capTableIssueLines, capTableIssues, type CapMatchDeps } from "@/lib/raise/capTableMatch";
-import { capLeftOutWords, deckPlaces, withoutCapParts } from "./capPlaces";
+import { capLeftOutWords, capPartsWithBlocks, deckPlaces, withoutCapParts } from "./capPlaces";
 import { defaultLookOf } from "./looks";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import {
@@ -806,7 +806,8 @@ export async function draftDeck(ctx: TenantContext, input: DraftInput, deps: Dra
     const cap = await capTableIssues(ctx, { places: deckPlaces(slides, title) }, { db: deps.db, ...deps.capTable });
     if (cap.some((i) => i.where === null)) return { ok: false, status: 422, error: "cap_unchecked", issues: capTableIssueLines(cap.filter((i) => i.where === null)).slice(0, 1) };
     if (cap.length) {
-      const wheres = new Set(cap.map((i) => i.where!));
+      // A part showing a matched block's figure through its token goes with the block.
+      const wheres = capPartsWithBlocks(slides, new Set(cap.map((i) => i.where!)));
       if (wheres.has("title")) title = pack.brandName || kindLabel(input.audience, stage);
       slides = withoutCapParts(slides, wheres, title);
       const now = { title, slides };

@@ -1,5 +1,5 @@
 import type { CapPlace } from "@/lib/raise/capTableMatch";
-import { stripTokens } from "./text";
+import { stripTokens, tokenIdsIn } from "./text";
 import type { Slide } from "./types";
 import { SECTION_LABEL } from "./words";
 
@@ -50,12 +50,33 @@ export function capLeftOutWords(where: string, now: { title?: string; slides?: R
 }
 
 /**
- * A draft's slides with each part a cap figure matched (deckPlaces' names) left out: a point, a
+ * The parts a cap figure matched (deckPlaces' names), with each part that shows a matched number
+ * block's figure through its token (a headline, a point, a comparison cell or the notes naming
+ * {{mb_...}}): that part is matched too, so no token is left naming a block taken away. Pure.
+ */
+export function capPartsWithBlocks(slides: readonly Slide[], wheres: ReadonlySet<string>): Set<string> {
+  const out = new Set(wheres);
+  slides.forEach((s, i) => {
+    const at = `slides.${i + 1}`;
+    const gone = new Set(s.blocks.filter((_, j) => wheres.has(`${at}.blocks.${j + 1}`)).map((b) => b.id));
+    if (!gone.size) return;
+    const names = (text: string) => tokenIdsIn(text).some((id) => gone.has(id));
+    if (names(s.headline)) out.add(`${at}.headline`);
+    s.points.forEach((p, j) => names(p) && out.add(`${at}.points.${j + 1}`));
+    if (s.compare && s.compare.rows.some((r) => names(r.left) || names(r.right))) out.add(`${at}.compare`);
+    if (names(s.notes)) out.add(`${at}.notes`);
+  });
+  return out;
+}
+
+/**
+ * A draft's slides with each part a cap figure matched (deckPlaces' names, with capPartsWithBlocks) left out: a point, a
  * person, a need, a number or the comparison taken away, a headline back to its section's name (the cover's
  * to the deck's title), the notes emptied. The AI original of each part taken out follows, so the
  * figure is kept nowhere; a slide with no part matched is as it was. Pure.
  */
-export function withoutCapParts(slides: readonly Slide[], wheres: ReadonlySet<string>, title = ""): Slide[] {
+export function withoutCapParts(slides: readonly Slide[], matched: ReadonlySet<string>, title = ""): Slide[] {
+  const wheres = capPartsWithBlocks(slides, matched);
   return slides.map((s, i) => {
     const at = `slides.${i + 1}`;
     if (![...wheres].some((w) => w.startsWith(`${at}.`))) return s;

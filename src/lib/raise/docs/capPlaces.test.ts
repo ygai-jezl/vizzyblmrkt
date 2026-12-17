@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { block, NOW, slide } from "./testing/fixtures";
-import { capLeftOutWords, deckPlaces, withoutCapParts } from "./capPlaces";
+import { capLeftOutWords, capPartsWithBlocks, deckPlaces, withoutCapParts } from "./capPlaces";
+import { renderText } from "./text";
 import { SECTION_LABEL } from "./words";
 
 // The places of a deck for the cap table match, and a draft with the matched parts left out. Pure.
@@ -50,6 +51,26 @@ describe("a deck's cap places", () => {
     ]);
     // Nothing matched, nothing changes.
     expect(withoutCapParts([s], new Set())).toEqual([s]);
+  });
+
+  it("takes away a part that shows a matched block through its token, so no token is left naming a block taken away", () => {
+    const t = slide({
+      section: "traction",
+      headline: "Valued at {{mb_bbbbbbbb}} after the round",
+      points: ["Kept", "We closed at {{mb_bbbbbbbb}}", "{{mb_aaaaaaaa}} sign-ups"],
+      compare: { leftTitle: "Us", rightTitle: "Them", rows: [{ left: "{{mb_bbbbbbbb}}", right: "Less" }] },
+      notes: "Say {{mb_bbbbbbbb:period}} slowly.",
+      blocks: [block({ id: "mb_aaaaaaaa" }), block({ id: "mb_bbbbbbbb", value: 19_850_000, unit: "money", currency: "USD" })],
+    });
+    const wheres = capPartsWithBlocks([t], new Set(["slides.1.blocks.2"]));
+    expect([...wheres].sort()).toEqual(["slides.1.blocks.2", "slides.1.compare", "slides.1.headline", "slides.1.notes", "slides.1.points.2"]);
+    const [out] = withoutCapParts([t], new Set(["slides.1.blocks.2"]));
+    expect(out).toMatchObject({ headline: SECTION_LABEL.traction, points: ["Kept", "{{mb_aaaaaaaa}} sign-ups"], notes: "", blocks: [{ id: "mb_aaaaaaaa" }] });
+    expect(out!.compare).toBeUndefined();
+    expect(JSON.stringify(out)).not.toContain("mb_bbbbbbbb");
+    expect(renderText(out!.points[1]!, out!.blocks)).not.toMatch(/^ /);
+    // A block nothing matched leaves its parts as they are.
+    expect([...capPartsWithBlocks([t], new Set(["slides.1.points.1"]))]).toEqual(["slides.1.points.1"]);
   });
 
   it("changes only the slides and parts that matched, and puts the deck's title on a cover whose headline matched", () => {

@@ -1,11 +1,12 @@
 import { readFieldList } from "@/lib/audience/fieldList";
-import { identityScrubber, type IdentityScrubber } from "@/lib/audience/identityScrubber";
+import { introducerName } from "@/lib/audience/agentFields";
+import { identityScrubber, isEverydayName, type IdentityScrubber } from "@/lib/audience/identityScrubber";
 import { changedWords } from "@/lib/content/editMeasures";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { PersonMessage } from "@/lib/types/personMessage";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
-import { firmPhrases, firmWords, holdsNamed, holdsNameRun, markNamed, nameParts, namedWords, routeWords, type IntroSide } from "./introNames";
+import { emptyNameSet, fieldNames, holdsNamed, holdsNameRun, joinNameSets, markNamed, markWords, namedWords, type IntroSide, type NameSet } from "./introNames";
 
 /**
  * The pairs intro learning learns from (Work task 32, piece 2): each intro Vizzy drafted that the
@@ -50,23 +51,21 @@ export const changedEnough = (p: IntroPair): boolean => changedWords(draftWords(
 
 /** What intro learning takes out for the people in a set of intros: each one's name and address, and their firms and introducers. */
 export interface IntroNames {
-  /** For each person (by id), a scrubber for their name and address, in any case. An erased person is missing. */
+  /** For each person (by id), a scrubber for their name and address. An erased person is missing. */
   people: Map<string, IdentityScrubber>;
-  /** The people's name parts, folded: a rule that writes one as a name is refused. */
-  personParts: Set<string>;
-  /** Their firms' distinctive words and Route in's capitalised words, taken out in any case (and in a script without spaces, wherever they appear). */
-  others: IdentityScrubber;
-  /** Their firms' whole names, folded ("first round capital", "first round"): taken out where written as a name. */
-  phrases: Set<string>;
+  /** The words of their names, firms and introducers, by how sure each is (introNames.ts). */
+  fields: NameSet;
+  /** Their firms' and introducers' distinctive words, folded: taken out of the words the model sees in any case. */
+  takeOut: Set<string>;
 }
 
 /**
  * For the people in the pairs, what to take out: one read of the field list, and each person's
- * record by id (this brand's only). Their name and address go by identityScrubber, in any case.
- * Their firm's distinctive words and their introducer's name go in any case too, leaving the plain
- * words a firm's name can hold ("Point", "Lead", "Fund"), so a firm called Point Nine never costs a
- * rule its "point" (introNames.ts). A person erased since reads as missing, and their pairs are
- * left out.
+ * record by id (this brand's only). Their name and address go by identityScrubber. Their name's
+ * parts, their firm's words and their introducer's name (introducerName, as Vizzy's person fields
+ * read Route in) go into a NameSet by how sure each is, so a firm called Point Nine or an investor
+ * called Lance Call never costs a rule its "point" or "call" (introNames.ts). A person erased since
+ * reads as missing, and their pairs are left out.
  */
 export async function introNames(ctx: TenantContext, personIds: readonly string[], db?: FirestoreLike): Promise<IntroNames> {
   const repo = forTenant(ctx, db).contacts;
@@ -77,9 +76,8 @@ export async function introNames(ctx: TenantContext, personIds: readonly string[
   const firmKey = keyOf("raise.firm");
   const routeKey = keyOf("raise.route_in");
   const people = new Map<string, IdentityScrubber>();
-  const personParts = new Set<string>();
-  const otherWords = new Set<string>();
-  const phrases = new Set<string>();
+  const sets: NameSet[] = [];
+  const takeOut = new Set<string>();
   unique.forEach((id, i) => {
     const p = rows[i] as unknown as Record<string, unknown> | null;
     if (!p) return;
@@ -87,13 +85,13 @@ export async function introNames(ctx: TenantContext, personIds: readonly string[
     const text = (v: unknown) => (typeof v === "string" ? v : "");
     const name = [text(p.firstName), text(p.lastName)].filter(Boolean).join(" ");
     people.set(id, identityScrubber({ name, email: text(p.email) || null }));
-    for (const part of nameParts(name)) personParts.add(part);
     const firm = firmKey ? text(fields[firmKey]) : "";
-    for (const w of firmWords(firm)) otherWords.add(w);
-    for (const ph of firmPhrases(firm)) phrases.add(ph);
-    if (routeKey) for (const w of routeWords(text(fields[routeKey]))) otherWords.add(w);
+    const introducer = routeKey ? introducerName(text(fields[routeKey]), firm) : "";
+    const theirs = fieldNames({ name, firm, introducer }, isEverydayName);
+    sets.push(theirs.names);
+    for (const f of theirs.takeOut) takeOut.add(f);
   });
-  return { people, personParts, others: identityScrubber({ name: [...otherWords].join(" ") }), phrases };
+  return { people, fields: joinNameSets(...sets), takeOut };
 }
 
 /** A pair's two sides as namedWords reads them: Vizzy's draft and the words sent. */
@@ -105,37 +103,36 @@ export function introSides(p: Pick<IntroPair, "channel" | "subject" | "body" | "
   ];
 }
 
-/** Every word and phrase that may name someone in these pairs: the firms' whole names, and the capitalised words and phrases the pairs use as names. */
-export function namedIn(names: IntroNames, pairs: ReadonlyArray<Pick<IntroPair, "channel" | "subject" | "body" | "offered">>): Set<string> {
-  return new Set([...names.phrases, ...namedWords(pairs.flatMap(introSides))]);
+/** Every word and phrase that may name someone in these pairs: the people's own fields, and the words the pairs write as names. */
+export function namedIn(names: IntroNames, pairs: ReadonlyArray<Pick<IntroPair, "channel" | "subject" | "body" | "offered">>): NameSet {
+  return joinNameSets(names.fields, { ...emptyNameSet(), cap: namedWords(pairs.flatMap(introSides)) });
 }
 
 /**
  * Whether a learned rule or example still names someone: two or more capitalised words together
- * that aren't all plain words, a word or phrase the pairs use as a name, one of the people's name
- * parts written as a name or their address, or a firm's or introducer's word in any case. The
- * learner leaves such a line out; the one writer refuses the change.
+ * that aren't all plain words, a word of `named` by its tier, or one of the people's addresses or
+ * two parts of their name together. The learner leaves such a line out; the one writer refuses
+ * the change.
  */
-export function namesSomeone(text: string, names: IntroNames, named: ReadonlySet<string>): boolean {
-  if (holdsNameRun(text) || holdsNamed(text, named) || holdsNamed(text, names.personParts)) return true;
-  if (names.others(text) !== text) return true;
+export function namesSomeone(text: string, names: IntroNames, named: NameSet): boolean {
+  if (holdsNameRun(text) || holdsNamed(text, named)) return true;
   for (const scrub of names.people.values()) if (scrub.names(text)) return true;
   return false;
 }
 
 /** Links, as the loops' text check reads them (src/lib/loops/textCheck.ts), so none reaches the model. */
-const LINK = /\b(?:https?:\/\/|www\.)\S+|\b[\w-]+(?:\.[\w-]+)*\.(?:com|net|org|io|ai|app|dev|shop|store|info|biz|xyz|online|site|co|ly|me|uk|de|fr|eu|nl|ca|au|vc|fund|capital|gg|tech)(?:\/\S*)?\b/gi;
+const LINK = /\b(?:https?:\/\/|www\.)\S+|\b[\w-]+(?:\.[\w-]+)*\.(?:com|net|org|io|ai|app|dev|shop|store|info|biz|xyz|online|site|co|ly|me|uk|de|fr|eu|nl|ca|au|vc|fund|capital|gg|tech)\b(?:\/\S*)?|\b[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\/\S*/gi;
 const HANDLE = /(?<![\w.])@[A-Za-z0-9_][A-Za-z0-9_.-]{1,30}/g;
 const PHONE = /(?:\+\d[\d\s().-]{7,}\d)|\b\d{3}[\s.-]\d{3,4}[\s.-]\d{3,4}\b/g;
 const FIGURE = /[£$€]?\d(?:[\d,]*\d)?(?:\.\d+)?(?:%|\s?(?:k|m|bn|x|thousand|million|billion|percent)\b)?/gi;
 
 /**
  * A pair's words with the person and every fact taken out: their name and address (by the
- * person's scrubber), the firms' and introducers' words (in any case), then any link, handle,
- * phone number and figure, then each word and phrase in `named` (introNames.ts). What is left is
- * the shape of the writing, which is all a rule may learn.
+ * person's scrubber), the firms' and introducers' distinctive words (in any case), then any link,
+ * handle, phone number and figure, then each word of `named` by its tier (introNames.ts). What is
+ * left is the shape of the writing, which is all a rule may learn.
  */
-export function scrubIntroText(text: string, scrub: IdentityScrubber, names: Pick<IntroNames, "others">, named: ReadonlySet<string>): string {
-  const facts = names.others(scrub(text)).replace(LINK, "[link]").replace(HANDLE, "[handle]").replace(PHONE, "[phone]").replace(FIGURE, "[figure]");
+export function scrubIntroText(text: string, scrub: IdentityScrubber, names: Pick<IntroNames, "takeOut">, named: NameSet): string {
+  const facts = markWords(scrub(text), names.takeOut).replace(LINK, "[link]").replace(HANDLE, "[handle]").replace(PHONE, "[phone]").replace(FIGURE, "[figure]");
   return markNamed(facts, named);
 }

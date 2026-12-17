@@ -255,7 +255,7 @@ describe("the edits learner", () => {
         "Point out one result in the first line.",
         "Ask for a call, not the deck.",
         "Mention Point Nine by name.",
-        "Name firstminute when it fits.",
+        "Name Firstminute when it fits.",
       ],
     });
     const d = deps({
@@ -269,6 +269,55 @@ describe("the edits learner", () => {
     expect(d.prompts[0]).not.toContain("Lance");
     const row = await getPatternVersion(w.ctx, "intro.linkedin", 1, db);
     expect(row?.items?.map((i) => i.text)).toEqual(["Say why the fund is a fit.", "Keep the intro under a short paragraph.", "Point out one result in the first line.", "Ask for a call, not the deck."]);
+  });
+
+  it("never keeps an investor's own first name typed in lower case, or their firm written short", async () => {
+    // Ben Fairway is at Meadow Seed Fund; Ada Testwell at Craft Ventures.
+    const by = { type: "member" as const, id: "u_admin" };
+    expect((await setFieldValues(w.ctx, { object: "person", recordId: ada, changes: { [w.ids.firm]: "Craft Ventures" }, by, source: "editor" }, { db })).ok).toBe(true);
+    await message({ at: iso(3), body: "hey ada, given Craft's focus on clinic software, open to a short call next week?" });
+    await message({ personId: ben, at: iso(1), body: "hey ben, loved your post on clinics. Open to a short call next week?" });
+    const answer = JSON.stringify({
+      rules: ["Open in lower case with hey and the first name.", "Ask for a short call."],
+      examples: ["hey ben, loved your post on clinics. Open to a short call next week?", "given Craft's focus on clinic software, open to a short call next week?"],
+    });
+    const d = deps({
+      synthesize: async (p) => {
+        d.prompts.push(p);
+        return answer;
+      },
+    });
+    expect((await runEditsLearner(w.ctx, run(), d)).outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "learned", v: 1 });
+    expect(d.prompts[0]).toContain("hey [name], loved your post");
+    expect(d.prompts[0]).toContain("given [name]'s focus");
+    const row = await getPatternVersion(w.ctx, "intro.linkedin", 1, db);
+    expect(row?.items?.map((i) => i.text)).toEqual(["Open in lower case with hey and the first name.", "Ask for a short call."]);
+  });
+
+  it("sends the same pairs to the model once after a refusal, and again only once a new changed intro arrives", async () => {
+    await message({ at: iso(3) });
+    await message({ personId: ben, at: iso(2) });
+    const refuse = JSON.stringify({ rules: ["Mention Ada first."] });
+    const d1 = deps({ synthesize: async () => refuse });
+    const first = await runEditsLearner(w.ctx, run(), d1);
+    expect(first.outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "refused", reason: "trust", code: "name" });
+    expect(first.tried?.["intro.linkedin"]).toMatch(/^2\./);
+    // The next day, the same pairs: no model call.
+    let calls = 0;
+    const d2 = deps({
+      tried: first.tried,
+      synthesize: async () => {
+        calls += 1;
+        return ANSWER;
+      },
+    });
+    expect((await runEditsLearner(w.ctx, run(), d2)).outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "waiting", why: "unchanged" });
+    expect(calls).toBe(0);
+    // A new changed intro: it learns, and clears what was tried.
+    await message({ at: iso(1) });
+    const third = await runEditsLearner(w.ctx, run(), deps({ tried: first.tried }));
+    expect(third.outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "learned", v: 1 });
+    expect(third.tried).toEqual({ "intro.linkedin": "" });
   });
 
   it("adopts nothing when every rule names someone", async () => {

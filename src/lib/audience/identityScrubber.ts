@@ -79,6 +79,11 @@ const EVERYDAY = new Set(
   ).split(" "),
 );
 
+/** Whether a word is a name that is also an everyday word ("will", "mark", "grace"), read in lower case as the word. */
+export function isEverydayName(word: string): boolean {
+  return EVERYDAY.has(fold(word));
+}
+
 /** What the scrubber puts in place of what it takes out: `[name]`, `[email]` and `[id]`. */
 const SCRUBBED_MARK = /\[(?:name|email|id)\]/i;
 

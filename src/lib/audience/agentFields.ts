@@ -139,7 +139,7 @@ export function vizzyIntros(contact: Pick<Contact, "raiseIntro">, scrub: (s: str
 
 /** Words in a Route in note that say how, not who. */
 const NOT_A_NAME = new Set(
-  "intro introduction introducer warm via through from our my their his her angel angels investor investors partner partners friend friends colleague colleagues founder cofounder ceo cto board member advisor adviser mentor mutual contact connection former ex the and at of with mr mrs ms dr".split(" "),
+  "intro introduction introducer warm cold via through from our my their his her angel angels investor investors partner partners friend friends colleague colleagues founder cofounder ceo cto board member advisor adviser mentor mutual contact connection former ex the and at of with mr mrs ms dr event events conference demo day referral referred customer customers portfolio met meeting dinner coffee inbound outbound newsletter podcast post dm email website form".split(" "),
 );
 
 /**

@@ -87,7 +87,7 @@ const ANY = "*";
  * million"), so a smaller part right after it may join it ("$19 million 850 thousand"). `scale`: the
  * scale word it was read with, when it was.
  */
-type Reading = { value: number; precision: number; currency: string | null; percent: boolean; perShare: boolean; weak?: boolean; big?: number; scale?: number };
+type Reading = { value: number; precision: number; currency: string | null; percent: boolean; perShare: boolean; decimals: number; weak?: boolean; big?: number; scale?: number };
 /**
  * A figure: one number where it is written, with one span (a code or sign before it that a reading
  * uses, its digits or words, its scale, a code after it that a reading uses, and "a share"), and
@@ -445,10 +445,14 @@ const FRACTIONS: Record<string, [value: number, decimals: number]> = {
   "\u2156": [0.4, 1], "\u2157": [0.6, 1], "\u2158": [0.8, 1], "\u2159": [1 / 6, 2], "\u215a": [5 / 6, 2], "\u215b": [0.125, 3], "\u215c": [0.375, 3], "\u215d": [0.625, 3], "\u215e": [0.875, 3],
 };
 
-/** A number as written, to its value, how many decimals it shows, and whether it groups its thousands. */
-function numberOf(raw: string): { value: number; decimals: number; grouped: boolean } | null {
+/**
+ * A number as written, to its value, how many decimals it shows (a fraction sign as many as it is
+ * exact to), how many digits are written after a decimal mark (`written`), and whether it groups
+ * its thousands.
+ */
+function numberOf(raw: string): { value: number; decimals: number; written: number; grouped: boolean } | null {
   const fraction = FRACTIONS[raw.slice(-1)];
-  if (fraction) return { value: Number(raw.slice(0, -1)) + fraction[0], decimals: fraction[1], grouped: false };
+  if (fraction) return { value: Number(raw.slice(0, -1)) + fraction[0], decimals: fraction[1], written: 0, grouped: false };
   let t = raw.replace(/[   '’]/g, "");
   let grouped = t !== raw;
   if (LAKHS.test(t)) {
@@ -463,7 +467,8 @@ function numberOf(raw: string): { value: number; decimals: number; grouped: bool
   } else t = t.replace(",", ".");
   const value = Number(t);
   if (!Number.isFinite(value)) return null;
-  return { value, decimals: t.includes(".") ? t.split(".")[1]!.length : 0, grouped };
+  const decimals = t.includes(".") ? t.split(".")[1]!.length : 0;
+  return { value, decimals, written: decimals, grouped };
 }
 
 /** Scales a reading of a count never takes when the figure had a rupee code before it: "Rs 1.2 Cr" is rupees or nothing. */
@@ -531,7 +536,8 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
     if (g.han) {
       const h = hanNumber(g.han);
       if (!h) continue;
-      const reading = (currency: string | null): Reading => ({ value: h.value, precision: h.precision, currency, percent: false, perShare: !!share });
+      const decimals = [...g.han.matchAll(/\.(\d+)/g)].at(-1)?.[1]!.length ?? 0;
+      const reading = (currency: string | null): Reading => ({ value: h.value, precision: h.precision, currency, percent: false, perShare: !!share, decimals });
       out.push({ numAt, numEnd: numOnlyEnd, unitEnd: numOnlyEnd, pre, post, share, read: (shown) => ({ readings: [reading(shown)], end: numOnlyEnd }) });
       continue;
     }
@@ -586,7 +592,7 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
           const big = scale >= 1e3 && !post && !share && !percent ? scale : undefined;
           // Money only from a code that is a word too is weak, unless a scale, a group of thousands or cents say it is money.
           const weak = how.weakCode && currency !== null && !(scale >= 1e3 || n.grouped || n.decimals === 2);
-          readings.push({ value: n.value * tens * scale, precision: 10 ** -n.decimals * tens * scale, currency, percent, perShare: !!share, ...(weak ? { weak } : {}), ...(big ? { big } : {}), ...(scale > 1 ? { scale } : {}) });
+          readings.push({ value: n.value * tens * scale, precision: 10 ** -n.decimals * tens * scale, currency, percent, perShare: !!share, decimals: n.written, ...(weak ? { weak } : {}), ...(big ? { big } : {}), ...(scale > 1 ? { scale } : {}) });
         }
         return { readings, end };
       },
@@ -615,7 +621,7 @@ const WORDS = new RegExp(
 );
 
 /** A number in words, with the precision its words show: "twenty million" to the nearest million, "a hundred and twenty thousand" to the nearest thousand. */
-function wordFigure(raw: string): { value: number; precision: number; big?: number } | null {
+function wordFigure(raw: string): { value: number; precision: number; decimals: number; big?: number } | null {
   const words = raw.toLowerCase().split(/[\s-]+/).filter((x) => x && x !== "and");
   let total = 0;
   let current = 0;
@@ -623,6 +629,8 @@ function wordFigure(raw: string): { value: number; precision: number; big?: numb
   // The precision of the number before a scale word: 1 after "twenty", 100 after "hundred", 0.01 after "point eight five".
   let step = 1;
   let decimals: string | null = null;
+  // How many digits were said after the last "point".
+  let said = 0;
   // The last scale word, for "a million and a half": half of it, not half of one.
   let lastBig = 0;
   const fraction = () => (decimals ? Number(`0.${decimals}`) : 0);
@@ -640,6 +648,7 @@ function wordFigure(raw: string): { value: number; precision: number; big?: numb
       decimals = "";
     } else if (decimals !== null && w in SMALL && SMALL[w]! < 10) {
       decimals += String(SMALL[w]);
+      said = decimals.length;
       step = 10 ** -decimals.length;
     } else if (w === "hundred") {
       current = (current + fraction() || 1) * 100;
@@ -665,7 +674,8 @@ function wordFigure(raw: string): { value: number; precision: number; big?: numb
   }
   const value = total + current;
   // A number that ends with a scale word ("nineteen million") may be followed by a smaller part, joined in figuresIn.
-  return value > 0 ? { value, precision, big: !current && !decimals && lastBig ? lastBig : undefined } : null;
+  if (value === 0 && words.join(" ") === "zero") return { value, precision: 1, decimals: 0 };
+  return value > 0 ? { value, precision, decimals: said, big: !current && !decimals && lastBig ? lastBig : undefined } : null;
 }
 
 /**
@@ -786,7 +796,7 @@ function wordsFound(text: string): Found[] {
         const currency = cents ? (/^u/i.test(cents[0]) ? "USD" : ANY) : shown;
         const big = f.big && !post && !share && !g.pct ? f.big : undefined;
         const weak = how.weakCode && currency !== null && !scaled;
-        const r: Reading = { value: cents ? f.value / 100 : f.value, precision: cents ? f.precision / 100 : f.precision, currency, percent: !!g.pct, perShare: !!share, ...(weak ? { weak } : {}), ...(big ? { big } : {}), ...(f.big ? { scale: f.big } : {}) };
+        const r: Reading = { value: cents ? f.value / 100 : f.value, precision: cents ? f.precision / 100 : f.precision, currency, percent: !!g.pct, perShare: !!share, decimals: f.decimals, ...(weak ? { weak } : {}), ...(big ? { big } : {}), ...(f.big ? { scale: f.big } : {}) };
         return { readings: [r], end: numEnd };
       },
     });
@@ -858,7 +868,7 @@ function rangeReadings(text: string, lower: Figure, lowerFd: Found, upper: Figur
       const value = lo.value * up.scale;
       if (value > up.value) continue;
       const weak = lo.currency ? lo.weak : up.weak;
-      out.push({ value, precision: lo.precision * up.scale, currency: lo.currency ?? up.currency, percent: false, perShare: lo.perShare || up.perShare, ...(weak ? { weak } : {}), scale: up.scale });
+      out.push({ value, precision: lo.precision * up.scale, currency: lo.currency ?? up.currency, percent: false, perShare: lo.perShare || up.perShare, decimals: lo.decimals, ...(weak ? { weak } : {}), scale: up.scale });
     }
   }
   return out;
@@ -932,7 +942,7 @@ function joinOf(text: string, a: Figure, fd: Found, b: Figure, postShared: boole
       const fills = rb.scale ? rb.scale < ra.big : fd.intDigits === Math.round(Math.log10(ra.big));
       if (!fills) continue;
       end = Math.max(end, under.end);
-      joined.push({ value: ra.value + rb.value, precision: rb.precision, currency: rb.currency, percent: false, perShare: rb.perShare, ...(ra.weak ? { weak: true } : {}), ...(rb.big ? { big: rb.big } : {}) });
+      joined.push({ value: ra.value + rb.value, precision: rb.precision, currency: rb.currency, percent: false, perShare: rb.perShare, decimals: rb.decimals, ...(ra.weak ? { weak: true } : {}), ...(rb.big ? { big: rb.big } : {}) });
     }
   }
   if (!joined.length) return null;
@@ -1097,6 +1107,42 @@ export function capFiguresIn(text: string, values: readonly CapValue[]): CapFigu
   return figuresIn(text).flatMap((f) => {
     const c = values.find((v) => figureMatches(f, v));
     return c ? [{ at: f.at, end: f.end, meaning: c.meaning, connector: c.connector }] : [];
+  });
+}
+
+/**
+ * One way a figure may be read, for a caller that reads figures itself (Carta in the Room): its
+ * value; the step of its last digit shown (`precision`); its currency, an ISO code, or "$" for any
+ * dollar, "\u00a5" for yen or yuan, "kr" for any krona or krone, "fr" for any franc, "riyal" for any
+ * riyal or rial, "dirham" for AED or MAD, "*" for any currency (a sign with no one currency,
+ * cents, "grand" with none shown), or null for none; whether it is a percent or a price per share;
+ * and how many digits are written after a decimal mark (`decimals`: 1 for "19.8", 0 for
+ * "19,800,000").
+ */
+export interface CapReading {
+  value: number;
+  precision: number;
+  currency: string | null;
+  percent: boolean;
+  perShare: boolean;
+  decimals: number;
+}
+
+/**
+ * Every figure in some words, read only, in order of where each starts, with every way each may be
+ * read: the same figures the matcher reads, with their places as written, single digits and zero
+ * included (the matcher's two significant digits apply to matching only). A number in two parts
+ * gives each part and one more figure for the whole, whose span covers both, so spans may overlap.
+ */
+export function capFigureReadingsIn(text: string): ReadonlyArray<{ at: number; end: number; readings: readonly CapReading[] }> {
+  if (!text.trim()) return [];
+  return figuresIn(text).map((f) => {
+    const readings = new Map<string, CapReading>();
+    for (const { value, precision, currency, percent, perShare, decimals } of f.readings) {
+      const r: CapReading = { value, precision, currency, percent, perShare, decimals };
+      readings.set(`${saidKey({ ...r })}|${decimals}`, r);
+    }
+    return { at: f.at, end: f.end, readings: [...readings.values()] };
   });
 }
 

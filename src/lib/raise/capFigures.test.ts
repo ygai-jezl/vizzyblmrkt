@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { UseRead } from "@/lib/connectors/byUse";
 import type { MeaningKey } from "@/lib/metrics/meanings";
 import { LANGUAGES } from "@/lib/signals/markets";
-import { CAP_MEANINGS_MATCHED, capCouldMatch, capFiguresIn, capPlaceMatches, capPlacesThatCouldMatch, capValueMatch, capValuesOf, normaliseFigureText, NOT_A_FIGURE, NOT_A_FIGURE_BEFORE, PER_SHARE_WORDS, type CapPlace } from "./capFigures";
+import { CAP_MEANINGS_MATCHED, capCouldMatch, capFigureReadingsIn, capFiguresIn, capPlaceMatches, capPlacesThatCouldMatch, capValueMatch, capValuesOf, normaliseFigureText, NOT_A_FIGURE, NOT_A_FIGURE_BEFORE, PER_SHARE_WORDS, type CapPlace } from "./capFigures";
 
 // A made up company's cap table, as readByUse gives it.
 function read(stream: string, rows: Array<{ keys?: Record<string, string | null>; m: Partial<Record<MeaningKey, number | null>> }>): UseRead {
@@ -440,6 +440,50 @@ describe("matching figures against the cap figures", () => {
       ["1985\u4e07\u30c9\u30eb", "capPostMoney"],
       ["19,85 millones de d\u00f3lares", "capPostMoney"],
     ]);
+  });
+});
+
+describe("capFigureReadingsIn, every figure with every way it may be read, for Carta in the Room", () => {
+  const spans = (t: string) => capFigureReadingsIn(t).map((f) => t.slice(f.at, f.end));
+  const values = (t: string) => capFigureReadingsIn(t).map((f) => [t.slice(f.at, f.end), ...f.readings.map((r) => r.value)]);
+  it("gives every figure where it is written, single digits and zero too, which the matcher never matches", () => {
+    const t = "Fully diluted 10,240,000 in 4 classes, 0 debt, $19.8M post and zero notes";
+    expect(spans(t)).toEqual(["10,240,000", "4", "0", "$19.8M", "zero"]);
+    const [fd, four, zero, post, word] = capFigureReadingsIn(t);
+    expect(fd!.readings).toEqual([{ value: 10_240_000, precision: 1, currency: null, percent: false, perShare: false, decimals: 0 }]);
+    expect(four!.readings).toEqual([{ value: 4, precision: 1, currency: null, percent: false, perShare: false, decimals: 0 }]);
+    expect(zero!.readings.map((r) => r.value)).toEqual([0]);
+    expect(post!.readings).toMatchObject([{ value: 19_800_000, currency: "$", percent: false, perShare: false, decimals: 1 }]);
+    expect(word!.readings.map((r) => r.value)).toEqual([0]);
+    expect(capFigureReadingsIn("   ")).toEqual([]);
+  });
+  it("says how many digits are written after a decimal mark, however the number is written", () => {
+    const decimals = (t: string) => capFigureReadingsIn(t).flatMap((f) => f.readings.map((r) => r.decimals));
+    expect(decimals("19.8")).toEqual([1]);
+    expect(decimals("19,800,000")).toEqual([0]);
+    expect(decimals("$.21 a share")).toEqual([2]);
+    expect(decimals("1,5 Mio. EUR")).toEqual([1]);
+    expect(decimals("1\u00bd million")).toEqual([0]);
+    expect(decimals("nineteen point eight five million dollars")).toEqual([2]);
+    expect(decimals("1.5\u5104\u5186")).toEqual([1]);
+  });
+  it("reads percents, prices per share, scales, currencies by kind, every reading of a code that is a word too, and ranges", () => {
+    expect(capFigureReadingsIn("12 bps")[0]!.readings).toMatchObject([{ value: 12, percent: true }]);
+    expect(capFigureReadingsIn("$0.21 per share")[0]!.readings).toMatchObject([{ value: 0.21, currency: "$", perShare: true }]);
+    expect(values("3 dozen, 12 hundred and $12 grand")).toEqual([["3 dozen", 36], ["12 hundred", 1200], ["$12 grand", 12_000]]);
+    expect(capFigureReadingsIn("12 francs, \u20bf12 and 12 grand").map((f) => f.readings.map((r) => r.currency))).toEqual([["fr"], ["*"], ["*"]]);
+    expect(capFigureReadingsIn("PHP 45")[0]!.readings.map((r) => r.currency)).toEqual(["PHP", null]);
+    expect(values("between 1.5 and 2 million")).toEqual([["1.5", 1.5, 1_500_000], ["2 million", 2_000_000]]);
+  });
+  it("gives each part of a number in two parts, and the whole as one more figure over both", () => {
+    expect(values("10 million 410,000 options")).toEqual([["10 million", 10_000_000], ["10 million 410,000", 10_410_000], ["410,000", 410_000]]);
+    expect(values("$12M 2026 round")).toEqual([["$12M", 12_000_000], ["2026", 2026]]);
+  });
+  it("is the matcher's own reading: a figure it matches is a figure here, in the same place", () => {
+    for (const t of ["Valued at $19.9M", "Fully diluted, 10,240,000 shares.", "Strike price: PHP 45", "1億2千万円"]) {
+      const found = capFiguresIn(t, TODAY);
+      for (const f of found) expect(capFigureReadingsIn(t).some((g) => g.at === f.at && g.end === f.end), t).toBe(true);
+    }
   });
 });
 

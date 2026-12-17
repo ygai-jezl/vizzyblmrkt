@@ -75,6 +75,12 @@ const BASE = `
 .ygp-footer p{margin:0;width:100%;white-space:pre-line}
 `;
 
+/**
+ * Paper's rule between two blocks that follow each other. The editor draws its own copy for blocks
+ * it wraps while one is selected (BlockFrame), so a selected page keeps its rules.
+ */
+export const SECTION_RULE = "border-top:1px solid var(--yg-hairline);padding-top:32px";
+
 const LOOKS: Record<PageLookKey, string> = {
   clean: "",
   bold: `
@@ -91,7 +97,7 @@ const LOOKS: Record<PageLookKey, string> = {
 .ygp{font-family:Georgia,"Times New Roman",serif}
 .ygp-main{max-width:600px;gap:32px}
 .ygp-hero{text-align:left;align-items:flex-start}
-.ygp-main>section+section{border-top:1px solid var(--yg-hairline);padding-top:32px}
+.ygp-main>section+section{${SECTION_RULE}}
 .ygp-waitlist{background:transparent;border:0;padding:0}
 .ygp-waitlist input,.ygp-waitlist select,.ygp-waitlist textarea{background:var(--yg-ground)!important}
 `,

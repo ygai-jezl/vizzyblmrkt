@@ -184,6 +184,18 @@ export function blockOf<K extends BlockKind>(draft: PageDraft, kind: K): Extract
   return found as Extract<Block, { kind: K }>;
 }
 
+/**
+ * Whether the editor draws a block: one the brand hid stays out, as visitors would see it, and
+ * Proof or FAQ with no quote or question yet stays out until one is added. Count shows before
+ * anyone has joined, so its line can be filled in.
+ */
+export function shownWhileEditing(block: Block): boolean {
+  if ("hidden" in block && block.hidden) return false;
+  if (block.kind === "proof") return block.quotes.length > 0;
+  if (block.kind === "faq") return block.items.length > 0;
+  return true;
+}
+
 /** Whether a block is drawn: a hideable block hidden by the brand, or Proof or FAQ left empty, isn't. */
 export function isBlockShown(block: Block): boolean {
   if ("hidden" in block && block.hidden) return false;

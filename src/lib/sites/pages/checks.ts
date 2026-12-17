@@ -17,7 +17,7 @@ import { CHECK_WORDS, checkLine } from "../words";
  * | consent words on the form | when the copy shows them and the form has none; advice when the copy has them off |
  * | text readable (4.5 to 1)  | yes                                                          |
  * | the Hero's heading        | yes: it is the page's one main heading                       |
- * | house words               | advice                                                       |
+ * | house words               | advice (on a quote: edit or remove it yourself)              |
  * | page weight               | advice                                                       |
  * | links well formed         | yes                                                          |
  */
@@ -94,7 +94,9 @@ export function pageChecks(input: CheckInput): PageCheck[] {
 
   for (const block of input.draft.blocks) {
     const found = fieldsOf(block).find(([, text]) => text && (dashesIn(text).length > 0 || aiTellsIn(text).length > 0));
-    if (found) on("house_words", block.id, false, checkLine(CHECK_WORDS.houseWords, { field: `${FIELD_NAMES[found[0]] ?? "A field"} in ${BLOCK_NAMES[block.kind]}` }));
+    // Vizzy keeps quotes word for word, so a quote's advice says to edit or remove it yourself.
+    const words = block.kind === "proof" ? CHECK_WORDS.houseWordsQuote : CHECK_WORDS.houseWords;
+    if (found) on("house_words", block.id, false, checkLine(words, { field: `${FIELD_NAMES[found[0]] ?? "A field"} in ${BLOCK_NAMES[block.kind]}` }));
   }
 
   if (input.weightBytes > PAGE_WEIGHT_BUDGET) on("weight", null, false, CHECK_WORDS.weight);

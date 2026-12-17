@@ -86,3 +86,29 @@ export function mayLoseChanges(state: SaveState): boolean {
 export function isAllSaved(state: SaveState): boolean {
   return state.status === "saved";
 }
+
+/**
+ * Whether saving has come to rest, one way or the other: saved, failed, a field that won't save, or
+ * someone else's change. Nothing is on its way and nothing waits to go.
+ */
+export function isSettled(status: SaveStatus): boolean {
+  return status === "saved" || status === "failed" || status === "invalid" || status === "conflict";
+}
+
+/**
+ * Where to start when something must wait for every change to save (asking Vizzy about a block):
+ * saved, a field that won't save, or someone else's change answer at once; anything else saves now
+ * (a failed save is tried again) and waits for it to settle.
+ */
+export function settledNow(status: SaveStatus): SaveStatus | null {
+  return status === "saved" || status === "invalid" || status === "conflict" ? status : null;
+}
+
+/**
+ * What someone waiting for saving to settle (whenSaved) does after each step: settled answers them;
+ * a change still waiting is sent at once, since someone waits for it; a save on its way is waited on.
+ */
+export function waiterStep(status: SaveStatus): "answer" | "send" | "wait" {
+  if (isSettled(status)) return "answer";
+  return status === "waiting" ? "send" : "wait";
+}

@@ -18,7 +18,8 @@ import { CREDIT_ACTIONS } from "@/lib/plans/credits";
  * reports a page. Every label and message is quoted from src/lib/sites/words.ts,
  * as the screens show them; help.test.ts checks the quoted messages are still in the app.
  * With VIZZY_SITES_ENABLED (`vizzySites`, Work task 24), how to ask Vizzy to plan, write and change
- * the page, quoted from src/lib/sites/vizzy/words.ts, and what it costs.
+ * the page, select a block in the editor and ask about it, Fix with Vizzy, Undo after Vizzy's
+ * change, quoted from src/lib/sites/vizzy/words.ts, and what it costs.
  */
 export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzySites = isVizzySitesEnabled() }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
@@ -168,8 +169,33 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
             </li>
             <li>
               When you have the editor open as Vizzy changes the draft, the editor shows the change if you had nothing waiting to
-              save. If you had, or Publish or Restore is open, it asks you to reload the page first, and Publish won&apos;t go ahead
-              with a draft you haven&apos;t seen.
+              save, and <strong>{SITE_EDITOR_WORDS.undo}</strong> brings back your words from before it. If you had, or Publish or
+              Restore is open, it asks you to reload the page first, and Publish won&apos;t go ahead with a draft you haven&apos;t seen.
+            </li>
+          </UL>
+          <P>Or ask about one block from the editor:</P>
+          <Steps>
+            <li>
+              Select the block: click it on the page, move into its words with the keyboard, or pick it in{" "}
+              <strong>{SITE_EDITOR_WORDS.blocksTitle}</strong> beside the page. Escape lets it go.
+            </li>
+            <li>
+              Press <strong>{EDITOR_WORDS.askButton}</strong>, say what should change, and press <strong>{EDITOR_WORDS.ask}</strong>.
+            </li>
+            <li>
+              The editor saves your changes first, then asks in the Vizzy panel, which opens. Keep editing while Vizzy works; only that
+              block changes.
+            </li>
+          </Steps>
+          <UL>
+            <li>
+              If you typed in the page while Vizzy worked, your words win: Vizzy saves nothing and says so. Ask again to change the
+              block as it is now.
+            </li>
+            <li>
+              On a check that names a field with a dash as punctuation or a phrase that reads as written by AI, press{" "}
+              <strong>{EDITOR_WORDS.fix}</strong> to ask the same way. A quote in Proof has no such button: Vizzy keeps quotes word
+              for word, so edit or remove it yourself.
             </li>
           </UL>
           <P>
@@ -275,7 +301,7 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
       <P>
         Two more checks name what they found. One says some text doesn&apos;t read clearly on its background and stops Publish: pick
         another look. The other names a field with a dash as punctuation or a phrase that reads as written by AI: reword it when you
-        can.
+        can. On a quote, edit or remove it yourself, since quotes stay word for word.
       </P>
 
       <H2 id="preview">Preview it</H2>
@@ -349,9 +375,12 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
           [SITE_PAGE_ERRORS.failed, <>Try again in a minute. If it keeps happening, whoever runs your YouGrow can look at the logs.</>],
           ...(vizzySites
             ? ([
-                [EDITOR_WORDS.adopted, <>Nothing to do. The editor shows Vizzy&apos;s change, and Undo starts again from it.</>],
+                [EDITOR_WORDS.adopted, <>Nothing to do, unless you want your words back: press {SITE_EDITOR_WORDS.undo}.</>],
                 [EDITOR_WORDS.waiting, <>Reload the page to see Vizzy&apos;s change, then make again any change of yours it doesn&apos;t show.</>],
                 [CARD_WORDS.replaceNote, <>Publish the draft first to keep it as a version, or press {CARD_WORDS.replace}.</>],
+                [EDITOR_WORDS.notSaved.failed, <>Check your connection, then press {EDITOR_WORDS.ask} again.</>],
+                [EDITOR_WORDS.notSaved.invalid, <>The field says what it needs. Fix it, then ask.</>],
+                [EDITOR_WORDS.notSaved.conflict, <>Press {SITE_EDITOR_WORDS.reload}, then ask again about the block as it is now.</>],
               ] as Array<[string, ReactNode]>)
             : []),
         ]}

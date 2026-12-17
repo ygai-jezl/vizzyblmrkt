@@ -37,6 +37,12 @@ describe("the Vizzy writes pages help switch", () => {
     expect(on).toContain('id="vizzy-change"');
     expect(on).toContain("Vizzy changed this draft. Reload to see its change.");
     expect(on).toContain("a whole draft is 20, and one block is 2");
+    // Selecting a block and asking, Fix with Vizzy, and what the ask box says when it can't ask.
+    expect(on).toContain("Ask Vizzy about this block");
+    expect(on).toContain("Fix with Vizzy");
+    expect(on).toContain("Vizzy changed this draft. Undo takes it back.");
+    expect(on).toContain("Your changes didn&#x27;t save, so Vizzy wasn&#x27;t asked. Try again in a moment.");
+    expect(on).toContain("Someone else changed this draft. Reload, then ask again.");
     const off = html(HELP_BODIES["make-a-page"] as never, { vizzySites: false });
     expect(off).not.toContain('id="vizzy"');
     expect(off).not.toContain("Vizzy");

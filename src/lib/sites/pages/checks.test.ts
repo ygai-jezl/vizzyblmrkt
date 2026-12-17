@@ -82,6 +82,14 @@ describe("pageChecks", () => {
     expect(checks[0]).toMatchObject({ blockId: "hero", message: "The Hero's line in Hero has a dash as punctuation or a phrase that reads as written by AI. Reword it." });
   });
 
+  it("on a quote, says to edit or remove it yourself, since quotes stay word for word", () => {
+    const d = draft();
+    const quoted = { ...d, blocks: d.blocks.map((b) => (b.kind === "proof" ? { ...b, quotes: [{ quote: "Grew back — every time", name: "Sam", from: "Bristol" }] } : b)) } as PageDraft;
+    const checks = pageChecks(input({ draft: quoted }));
+    expect(codes(checks)).toEqual(["house_words:advice"]);
+    expect(checks[0]!.message).toBe("A quote in Proof has a dash as punctuation or a phrase that reads as written by AI. Quotes stay word for word, so edit or remove it yourself.");
+  });
+
   it("advises on weight past the budget", () => {
     expect(codes(pageChecks(input({ weightBytes: PAGE_WEIGHT_BUDGET + 1 })))).toEqual(["weight:advice"]);
   });

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { PageTokens } from "@/lib/looks/tokens";
 import { blockPageCss } from "@/lib/sites/blocks/layouts";
-import { blockOf, isBlockShown, type PageDraft } from "@/lib/sites/blocks/schema";
+import { blockOf, isBlockShown, shownWhileEditing, type Block, type PageDraft } from "@/lib/sites/blocks/schema";
 import { CountBlock } from "./CountBlock";
 import type { BlockEdit } from "./edit";
 import { FaqBlock } from "./FaqBlock";
@@ -30,6 +30,11 @@ export interface BlockPageProps {
   before?: ReactNode;
   /** The editor's fields (SITES_EDITOR_ENABLED); none on the public page. */
   edit?: BlockEdit;
+  /**
+   * What the editor draws around each block it shows, to select it (VIZZY_SITES_ENABLED); none on
+   * the public page, so its markup stays exactly as it is.
+   */
+  frame?: (block: Block, node: ReactNode) => ReactNode;
 }
 
 /**
@@ -39,31 +44,38 @@ export interface BlockPageProps {
  *
  * While editing, a block the brand hid stays out, as visitors would see it, but Count shows before
  * anyone has joined, and Proof and FAQ show with their empty quotes and questions, so each can be
- * filled in place.
+ * filled in place (shownWhileEditing).
  */
-export function BlockPage({ draft, tokens, locale, dir, brandName, t, count, notes, form, footer, before, edit }: BlockPageProps) {
+export function BlockPage({ draft, tokens, locale, dir, brandName, t, count, notes, form, footer, before, edit, frame }: BlockPageProps) {
   const countBlock = blockOf(draft, "count");
   const proof = blockOf(draft, "proof");
   const faq = blockOf(draft, "faq");
-  const showCount = edit ? !countBlock.hidden : count !== null && isBlockShown(countBlock);
-  const showProof = edit ? !proof.hidden && proof.quotes.length > 0 : isBlockShown(proof);
-  const showFaq = edit ? !faq.hidden && faq.items.length > 0 : isBlockShown(faq);
+  const hero = blockOf(draft, "hero");
+  const waitlist = blockOf(draft, "waitlist");
+  const footerBlock = blockOf(draft, "footer");
+  const showCount = edit ? shownWhileEditing(countBlock) : count !== null && isBlockShown(countBlock);
+  const showProof = edit ? shownWhileEditing(proof) : isBlockShown(proof);
+  const showFaq = edit ? shownWhileEditing(faq) : isBlockShown(faq);
+  const framed = (block: Block, node: ReactNode) => (frame ? frame(block, node) : node);
   return (
     <div className="ygp" data-look={tokens.key} lang={locale} dir={dir}>
       <style>{blockPageCss(tokens)}</style>
       {before}
       <main className="ygp-main">
         <div className="ygp-top">
-          <Hero block={blockOf(draft, "hero")} logoUrl={tokens.logoUrl} brandName={brandName} edit={edit} />
-          <WaitlistBlock block={blockOf(draft, "waitlist")} notes={notes} edit={edit}>
-            {form}
-          </WaitlistBlock>
+          {framed(hero, <Hero block={hero} logoUrl={tokens.logoUrl} brandName={brandName} edit={edit} />)}
+          {framed(
+            waitlist,
+            <WaitlistBlock block={waitlist} notes={notes} edit={edit}>
+              {form}
+            </WaitlistBlock>,
+          )}
         </div>
-        {showCount ? <CountBlock block={countBlock} count={count ?? ""} edit={edit} /> : null}
-        {showProof ? <ProofBlock block={proof} label={t("page.proof.label")} edit={edit} /> : null}
-        {showFaq ? <FaqBlock block={faq} heading={t("page.faq.heading")} edit={edit} /> : null}
+        {showCount ? framed(countBlock, <CountBlock block={countBlock} count={count ?? ""} edit={edit} />) : null}
+        {showProof ? framed(proof, <ProofBlock block={proof} label={t("page.proof.label")} edit={edit} />) : null}
+        {showFaq ? framed(faq, <FaqBlock block={faq} heading={t("page.faq.heading")} edit={edit} />) : null}
       </main>
-      <FooterBlock block={blockOf(draft, "footer")} links={footer} t={t} edit={edit} />
+      {framed(footerBlock, <FooterBlock block={footerBlock} links={footer} t={t} edit={edit} />)}
     </div>
   );
 }

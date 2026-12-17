@@ -121,8 +121,9 @@ export default function ApplicationDraftsHelp({
           </P>
           <UL>
             <li>
-              A figure in any answer that is one of these isn&apos;t flagged as made up, whether it is written in full or rounded, such as
-              $19.9M for $19,850,000. Any other figure is flagged for you to check.
+              A figure in any answer that matches your cap table isn&apos;t flagged as made up: one of these, or another your tool gives,
+              such as an earlier round or one share class. It can be written in full or rounded, such as $19.9M for $19,850,000, with at
+              least two digits, and money needs its currency shown. Any other figure is flagged for you to check.
             </li>
             {applicationsVizzy ? (
               <li>
@@ -142,8 +143,8 @@ export default function ApplicationDraftsHelp({
             <li>
               Reading the figures keeps none of them. A figure you or Vizzy put in an answer is saved with the answer, like anything you
               type. An answer saved with one of these figures in it stays out of brand search, so it never turns up in search or in
-              Vizzy&apos;s other work; its question still does. So does an answer saved with any figure while your cap table couldn&apos;t
-              be read. Change the answer and save it to have it checked again.
+              Vizzy&apos;s other work; its question still does. So does an answer saved while your cap table couldn&apos;t be read, when
+              it holds a figure that could be one, such as $2.5M or 25,000. Change the answer and save it to have it checked again.
             </li>
             <li>
               The connection needs both members and Vizzy ticked on Settings › Connections › Connected.{" "}

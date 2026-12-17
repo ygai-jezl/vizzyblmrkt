@@ -24,8 +24,8 @@ const OTHER: TenantContext = { tenantId: "ten_other", region: "us", source: "idt
 const FIGURES = ["Sign ups in the last 12 weeks: 4,310"];
 const CAP = ["Fully diluted shares: 10,000,000 (from Ledgerly, as of 25 Nov)", "Cash raised in the priced round of 1 May 2023: $1,500,000 (from Ledgerly, as of 25 Nov)"];
 const VALUES: CapValue[] = [
-  { meaning: "capFullyDiluted", connector: "Ledgerly", money: false, currency: null, value: 10_000_000 },
-  { meaning: "capCashRaised", connector: "Ledgerly", money: true, currency: "USD", value: 1_500_000 },
+  { meaning: "capFullyDiluted", connector: "Ledgerly", connectionId: "dcn_cartaaaaaaaaaaaaaaa", money: false, currency: null, value: 10_000_000 },
+  { meaning: "capCashRaised", connector: "Ledgerly", connectionId: "dcn_cartaaaaaaaaaaaaaaa", money: true, currency: "USD", value: 1_500_000 },
 ];
 const READ: CapOffer = { state: "read", connector: "Ledgerly", figures: CAP, values: VALUES };
 const UNREAD: CapOffer = { state: "unread", connector: "Ledgerly", line: "Ledgerly couldn't be read just now. Open this again later.", again: true };
@@ -194,7 +194,12 @@ describe("the cap table in application drafts", () => {
     expect(capOfferOf({ state: "unpicked", connector: "Ledgerly", noun: "company" })).toBeNull();
     expect(capHoldOf(READ)("We raised $1,500,000.")).toBe(true);
     expect(capHoldOf(READ)("We raised $2,000,000.")).toBe(false);
-    expect(capHoldOf(UNREAD)("We raised two million.")).toBe(true);
+    // Unread: held when a figure could be one of the cap table's (D1's test: two significant digits, money
+    // with a currency or a count of 10,000 or more), never for one digit, a small count or none.
+    expect(capHoldOf(UNREAD)("We raised $2.5M.")).toBe(true);
+    expect(capHoldOf(UNREAD)("We raised $2M.")).toBe(false);
+    expect(capHoldOf(UNREAD)("We have 25,000 users.")).toBe(true);
+    expect(capHoldOf(UNREAD)("We have 3 founders and 7,500 users.")).toBe(false);
     expect(capHoldOf(UNREAD)("We serve cafés.")).toBe(false);
     expect(capHoldOf(null)("We raised $1,500,000.")).toBe(false);
   });
@@ -228,7 +233,7 @@ describe("the cap table in application drafts", () => {
     expect(out.ok).toBe(true);
     expect(out.ok && out.warnings).toEqual([]);
     expect(await held(id)).toEqual([false, false, true]);
-    const slow = await save("We have 7,500 users.", { capTable: () => new Promise<CapOffer>(() => {}), capTableWaitMs: 20 });
+    const slow = await save("We have 17,500 users.", { capTable: () => new Promise<CapOffer>(() => {}), capTableWaitMs: 20 });
     expect(slow.ok).toBe(true);
     expect(await held(id)).toEqual([false, false, true]);
   });

@@ -2,7 +2,7 @@ import type { ConnectorActor } from "@/lib/connectors/grants";
 import type { CapValue } from "@/lib/raise/capFigures";
 import type { TenantContext } from "@/lib/tenant";
 import { isApplicationsCapTableEnabled } from "./flags";
-import { capSpansIn, hasFigure } from "./match";
+import { capSpansIn, couldHoldCapFigure } from "./match";
 import { readCapTable, type CapTable, type CapTableDeps } from "./read";
 import { CAP_TABLE_COPY, capTableFigureLines, capTableStateWords } from "./words";
 
@@ -59,11 +59,12 @@ export function capOfferOf(t: CapTable): CapOffer {
 /**
  * Whether a new or changed answer is held out of brand search, from the save's offer: it holds one
  * of the cap table's figures; or the brand has a cap table that couldn't be read to tell, and the
- * answer holds a figure, so it is held until a save that can tell. Without a cap table, never. Pure.
+ * answer holds a figure that could be one (D1's test: two significant digits, money with a currency
+ * or a count of 10,000 or more), so it is held until a save that can tell. Without a cap table, never. Pure.
  */
 export function capHoldOf(cap: CapOffer): (answer: string) => boolean {
   if (cap?.state === "read") return (answer) => capSpansIn(answer, cap.values).length > 0;
-  if (cap?.state === "unread") return hasFigure;
+  if (cap?.state === "unread") return couldHoldCapFigure;
   return () => false;
 }
 

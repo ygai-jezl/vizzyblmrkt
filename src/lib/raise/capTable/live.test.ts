@@ -132,7 +132,7 @@ describe("the cap table read against the tool", () => {
     });
     // Every figure an application answer may hold, money raised and the price per share among them.
     expect(new Set(t.values.map((v) => v.meaning))).toEqual(new Set(["capFullyDiluted", "capAuthorizedShares", "capPoolReserved", "capPoolAvailable", "capFmvPerShare", "capPostMoney", "capConvertiblesInvested", "capNotesOutstanding", "capCashRaised"]));
-    expect(t.values).toContainEqual({ meaning: "capCashRaised", connector: "Ledgerly", money: true, currency: "USD", value: 600_000 });
+    expect(t.values).toContainEqual({ meaning: "capCashRaised", connector: "Ledgerly", connectionId: expect.any(String), money: true, currency: "USD", value: 600_000 });
     expect(server.requests.filter((r) => r.method === "initialize")).toHaveLength(1);
     expect(toolCalls(server.requests).map((c) => c.args.name)).toEqual([
       "cap_table__list__ownership",

@@ -3330,5 +3330,7 @@ describe("The cap table in the Raise kit (RAISE_CAP_TABLE_ENABLED)", () => {
     expect(text).toContain("Reading the figures keeps none of them.");
     expect(text).toContain("saved with the answer, like anything you type");
     expect(text).toContain("stays out of brand search, so it never turns up in search or in Vizzy's other work; its question still does");
+    expect(text).toContain("saved while your cap table couldn't be read, when it holds a figure that could be one, such as $2.5M or 25,000");
+    expect(text).toContain("money needs its currency shown");
   });
 });

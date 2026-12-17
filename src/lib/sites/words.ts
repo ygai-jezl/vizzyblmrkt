@@ -356,6 +356,7 @@ export const SITE_EDITOR_WORDS = {
   lookIntro: "Each look lays the page out its own way, in your colours and fonts.",
   size: "Size",
   desktop: "Desktop",
+  tablet: "Tablet",
   phone: "Phone",
   fieldsTitle: "Every field",
   show: "Show this block",

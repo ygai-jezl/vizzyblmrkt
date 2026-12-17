@@ -5,13 +5,14 @@ import { PAGE_LOOK_KEYS, type PageLookKey } from "@/lib/looks/keys";
 import { KITS } from "@/lib/looks/testing/kits";
 import { pageTokens, type PageTokens } from "@/lib/looks/tokens";
 import { firstDraft } from "@/lib/sites/blocks/firstDraft";
+import { blockLayoutCss } from "@/lib/sites/blocks/layouts";
 import { BLOCK_LIMITS, type PageDraft } from "@/lib/sites/blocks/schema";
 import { SITE_EDITOR_WORDS } from "@/lib/sites/words";
 import { saveLine } from "@/components/admin/sites/SitePageView";
 import { BlockPage } from "../blocks/BlockPage";
 import type { BlockEdit } from "../blocks/edit";
 import { BlockPanel, panelFieldId, problemLine, type PanelActions } from "./BlockPanel";
-import { DESKTOP_WIDTH, DeviceToggle, frameFor, MIN_ZOOM, PHONE_WIDTH } from "./DeviceToggle";
+import { DESKTOP_WIDTH, DeviceToggle, frameFor, MIN_ZOOM, PHONE_WIDTH, TABLET_WIDTH } from "./DeviceToggle";
 import { addQuestion, addQuote, setField, setHidden } from "./draftEdits";
 import { cleanLength, EditableText, nearLimit } from "./EditableText";
 import { LookPicker } from "./LookPicker";
@@ -178,6 +179,18 @@ describe("the look and the size", () => {
     const html = renderToStaticMarkup(createElement(DeviceToggle, { value: "phone", onChange: () => {} }));
     expect(html).toMatch(/aria-pressed="true"[^>]*>Phone</);
     expect(html).toMatch(/aria-pressed="false"[^>]*>Desktop</);
+    expect(html.match(/<button/g)).toHaveLength(2);
+    expect(html).not.toContain("Tablet");
+  });
+
+  it("adds Tablet in the full editor: 768 wide at full size, where Showcase is one column", () => {
+    const html = renderToStaticMarkup(createElement(DeviceToggle, { value: "tablet", onChange: () => {}, tablet: true }));
+    expect([...html.matchAll(/>(\w+)<\/button>/g)].map((m) => m[1])).toEqual(["Desktop", "Tablet", "Phone"]);
+    expect(html).toMatch(/aria-pressed="true"[^>]*>Tablet</);
+    for (const column of [0, 500, 900, 2000]) expect(frameFor("tablet", column)).toEqual({ width: TABLET_WIDTH, zoom: 1 });
+    // Showcase sets things side by side only from 860 wide: a tablet gets its one column.
+    expect(blockLayoutCss("showcase")).toContain("@container (min-width:860px)");
+    expect(TABLET_WIDTH).toBeLessThan(860);
   });
 });
 

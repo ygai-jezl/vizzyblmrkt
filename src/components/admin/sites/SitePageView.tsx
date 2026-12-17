@@ -563,7 +563,7 @@ export function SitePageView({
               {saveLine(status)}
             </span>
             <span className="ml-auto">
-              <DeviceToggle value={device} onChange={setDevice} />
+              <DeviceToggle value={device} onChange={setDevice} tablet={full} />
             </span>
           </div>
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">

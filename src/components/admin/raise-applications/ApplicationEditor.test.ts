@@ -1,4 +1,5 @@
 import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { ApplicationCapTable, ApplicationView } from "@/lib/raise/applications/types";
 
@@ -6,7 +7,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: 
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: unknown }) => createElement("a", { href, ...rest }, children as never),
 }));
-const { CAP_ASK_AGAIN_MS, capAsker, capBlockOf, loadCapTable, needsCapAsk } = await import("./ApplicationEditor");
+const { ApplicationEditor, CAP_ASK_AGAIN_MS, capAsker, capBlockOf, loadCapTable, needsCapAsk } = await import("./ApplicationEditor");
 
 // How an application's page asks for the cap table (RAISE_CAP_TABLE_ENABLED): once for each version
 // that needs it, once more after a failure, and never using an answer for a version it moved on
@@ -31,6 +32,38 @@ describe("what the page shows of the cap table", () => {
     expect(capBlockOf(LATER)).toBeNull();
     expect(capBlockOf({ state: "none" })).toBeNull();
     expect(capBlockOf(undefined)).toBeNull();
+  });
+});
+
+describe("the page as it draws the cap table", () => {
+  const line = "Some of Ledgerly couldn't be read just now, so a figure that isn't listed here couldn't be checked against it.";
+  const figure = "Fully diluted shares: 10,000,000 (from Ledgerly, as of 25 Nov)";
+  const page = (capTable: Cap) =>
+    renderToStaticMarkup(
+      createElement(ApplicationEditor, {
+        initial: { id: "rap_aaaaaaaaaaaaaaaaaaaa", name: "Spring accelerator", version: 2, updatedAt: "2026-12-12T10:00:00.000Z", questions: [], answered: 0, capTable },
+        granted: true,
+        isAdmin: true,
+        capTable: true,
+      }),
+    );
+
+  it("shows the line on the page when a read isn't whole and has no figure to list", () => {
+    const html = page({ state: "read", figures: [], line });
+    expect(html).toContain(line.replace(/'/g, "&#x27;"));
+    expect(html).not.toContain("<details");
+  });
+
+  it("shows the line under the closed list when there are figures", () => {
+    const html = page({ state: "read", figures: [figure], line });
+    expect(html).toContain("<details");
+    expect(html).toContain(figure);
+    expect(html.indexOf(figure)).toBeLessThan(html.indexOf(line.replace(/'/g, "&#x27;")));
+  });
+
+  it("shows the line when the cap table wasn't read, and nothing with no line or figure", () => {
+    expect(page(LATE)).toContain((LATE as { line: string }).line);
+    expect(page({ state: "read", figures: [] })).not.toContain("Ledgerly");
   });
 });
 

@@ -5,7 +5,7 @@ import type { HelpBodyProps } from "@/lib/help/pages";
 import { isBrandNotesQuestionsUiEnabled, isBrandNotesRestUiEnabled, isBrandNotesUiEnabled } from "@/lib/brandNotes/flags";
 import { isCompetitorCoverageEnabled, isCompetitorsUiEnabled } from "@/lib/competitors/flags";
 import { isTheirFiguresEnabled } from "@/lib/content/blog/flags";
-import { isBlogHeroUiEnabled, isBrandImageStyleUiEnabled, isImageFormatsUiEnabled, isMoreStylesUiEnabled, isSiteFontsUiEnabled } from "@/lib/content/imageStyle/flags";
+import { isBlogHeroUiEnabled, isSiteFontsUiEnabled } from "@/lib/content/imageStyle/flags";
 import { watchByPlanText } from "@/lib/plans/catalog";
 import { PUBLISHER_ARTICLE_LIMITS } from "@/lib/types/publisher";
 import { isPlansUiEnabled, isWatchLimitsEnabled } from "@/lib/plans/flags";
@@ -36,7 +36,6 @@ import {
  * Suggested publishers (PUBLISHER_SUGGEST_ENABLED) where suggestions come from, and Dismiss.
  */
 export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
-  const imageStyle = isBrandImageStyleUiEnabled();
   const competitors = isCompetitorsUiEnabled();
   const theirFigures = isTheirFiguresEnabled();
   const coverage = isCompetitorCoverageEnabled();
@@ -143,64 +142,54 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled() }: Help
         </li>
       </Steps>
       <P>Emails can use some of the listed fonts, but never a font you upload.</P>
-      {imageStyle ? (
-        <P>
-          Images can use a font you upload (TTF, OTF, WOFF or WOFF2).
-          {isSiteFontsUiEnabled()
-            ? " Without one, they use the fonts your website uses, or the closest free font. Press Check my site under Found on your site to see which."
-            : ""}
-        </P>
-      ) : null}
+      <P>
+        Images can use a font you upload (TTF, OTF, WOFF or WOFF2).
+        {isSiteFontsUiEnabled()
+          ? " Without one, they use the fonts your website uses, or the closest free font. Press Check my site under Found on your site to see which."
+          : ""}
+      </P>
 
-      {imageStyle ? (
-        <>
-          <H2 id="image-style">Pick your image style</H2>
-          <P>
-            Every image Vizzy makes starts from your image style: social posts, eBook images, email images
-            {isBlogHeroUiEnabled() ? " and the hero image on every blog article" : ""}. Anyone making an image can pick
-            another style for that image only.
-          </P>
-          <Steps>
-            <li>
-              Open <Open href="/admin/brand-kit/image-style">Brand › Image style</Open>.
-            </li>
-            <li>
-              Pick a <strong>Default style</strong>. Drawn styles (
-              {isMoreStylesUiEnabled() ? "Product noir, Headline card, Data story, Type poster, Split card, Line art" : "Product noir, Headline card"})
-              show your words exactly; painted styles show no words.
-            </li>
-            <li>
-              Under <strong>Per channel</strong>, give a channel its own style if you want one.
-            </li>
-            <li>
-              Choose your <strong>Accent</strong>, and whether social images carry your logo and the post&apos;s headline.
-            </li>
-            <li>
-              Press <strong>Save</strong>.
-            </li>
-          </Steps>
-          <P>
-            Product noir is built from screens of your product. The first time you use it, you&apos;re asked for one to five
-            screenshots, kept in <Open href="/admin/brand-kit/screenshots">Brand › Screenshots</Open>. Crop out customer
-            names, emails and private numbers first.
-          </P>
-          {isMoreStylesUiEnabled() ? (
-            <P>
-              Data story draws a chart from numbers in your post or article. It only uses numbers written there, and never
-              one the fact check couldn&apos;t trace. With fewer than two, you&apos;re asked to add yours, or it&apos;s made
-              as a Type poster.
-            </P>
-          ) : null}
-          {isImageFormatsUiEnabled() ? (
-            <P>
-              Formats work in any style. Pick <strong>Format</strong> next to Style on a post, the hero card or the eBook
-              cover: a <strong>Portrait card</strong> (someone&apos;s words, their name and role), a{" "}
-              <strong>Partner lockup</strong> (your logo and a partner&apos;s name) or a <strong>Report cover</strong>. The
-              picture is a painted scene: never a person, and never a partner&apos;s logo.
-            </P>
-          ) : null}
-        </>
-      ) : null}
+      <H2 id="image-style">Pick your image style</H2>
+      <P>
+        Every image Vizzy makes starts from your image style: social posts, eBook images, email images
+        {isBlogHeroUiEnabled() ? " and the hero image on every blog article" : ""}. Anyone making an image can pick
+        another style for that image only.
+      </P>
+      <Steps>
+        <li>
+          Open <Open href="/admin/brand-kit/image-style">Brand › Image style</Open>.
+        </li>
+        <li>
+          Pick a <strong>Default style</strong>. Drawn styles (
+          Product noir, Headline card, Data story, Type poster, Split card, Line art)
+          show your words exactly; painted styles show no words.
+        </li>
+        <li>
+          Under <strong>Per channel</strong>, give a channel its own style if you want one.
+        </li>
+        <li>
+          Choose your <strong>Accent</strong>, and whether social images carry your logo and the post&apos;s headline.
+        </li>
+        <li>
+          Press <strong>Save</strong>.
+        </li>
+      </Steps>
+      <P>
+        Product noir is built from screens of your product. The first time you use it, you&apos;re asked for one to five
+        screenshots, kept in <Open href="/admin/brand-kit/screenshots">Brand › Screenshots</Open>. Crop out customer
+        names, emails and private numbers first.
+      </P>
+      <P>
+        Data story draws a chart from numbers in your post or article. It only uses numbers written there, and never
+        one the fact check couldn&apos;t trace. With fewer than two, you&apos;re asked to add yours, or it&apos;s made
+        as a Type poster.
+      </P>
+      <P>
+        Formats work in any style. Pick <strong>Format</strong> next to Style on a post, the hero card or the eBook
+        cover: a <strong>Portrait card</strong> (someone&apos;s words, their name and role), a{" "}
+        <strong>Partner lockup</strong> (your logo and a partner&apos;s name) or a <strong>Report cover</strong>. The
+        picture is a painted scene: never a person, and never a partner&apos;s logo.
+      </P>
 
       <H2 id="voice">Write your brand voice</H2>
       <P>
@@ -592,12 +581,8 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled() }: Help
                 ],
               ] as [string, string][])
             : []),
-          ...(imageStyle
-            ? ([
-                ["is built from screens of your product", "Press Add screenshots, or Make it without a screenshot, or pick another style."],
-                ["Can't be used in images. Upload it as TTF, OTF or WOFF.", "Upload the same font as a TTF, OTF or WOFF file."],
-              ] as [string, string][])
-            : []),
+          ["is built from screens of your product", "Press Add screenshots, or Make it without a screenshot, or pick another style."],
+          ["Can't be used in images. Upload it as TTF, OTF or WOFF.", "Upload the same font as a TTF, OTF or WOFF file."],
         ]}
       />
 

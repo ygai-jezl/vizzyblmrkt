@@ -164,8 +164,6 @@ describe("a lifecycle journey Vizzy drafts, counted where its record closes", ()
       db,
     );
   const styleViaRoute = (db: FakeFirestore, journeyId: string) => {
-    vi.stubEnv("EMAIL_STYLE_ENABLED", "true");
-    vi.stubEnv("EMAIL_JOURNEY_STYLE_ENABLED", "true");
     return viaRoute(
       "journey_style",
       agent,
@@ -415,7 +413,6 @@ describe("an image style Vizzy suggests, counted where its record closes", () =>
   const suggest = async (db: FakeFirestore, id: string) =>
     authorImageStyleSuggestion({ ctx: admin, input: { defaultStyleId: id, reason: "Fits the shop" }, made: await vizzyStamp(admin, "canvas.image_style"), brief: "" }, { db });
   const suggestedAt = (db: FakeFirestore) => (db.raw("tenants", "ten_A") as { imageStyleSuggestion: { suggestedAt: string } }).imageStyleSuggestion.suggestedAt;
-  beforeEach(() => vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true"));
 
   it("counts applying the newest suggestion kept, or edited when the admin changed it, and the one it superseded nothing", async () => {
     const db = world();

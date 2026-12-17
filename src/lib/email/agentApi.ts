@@ -6,28 +6,19 @@ import { EMAIL_THEME_PRESETS, type EmailTheme } from "@/lib/types/tenant";
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
 import { listLogos } from "@/lib/admin/brandLogos";
 import { listBrandAssets } from "@/lib/admin/brandAssets";
-import { BRAND_KIT_EMAIL_STYLE_ROUTE, isBrandKitLogosEnabled } from "@/lib/content/brandKit";
+import { BRAND_KIT_EMAIL_STYLE_ROUTE } from "@/lib/content/brandKit";
 import { themeForForm } from "@/components/admin/brand-kit/emailStyleForm";
 import { isEmailHeaderImage, isEmailLogo, styleFromBrandKit } from "./emailStyle";
 import { EMAIL_FONT_LIST } from "./emailFonts";
 import { EMAIL_THEME_PRESET_SPECS, PILL_RADIUS } from "./emailThemes";
-import {
-  isEmailHeaderOptionsEnabled,
-  isEmailLayoutStyleEnabled,
-  isEmailStyleEnabled,
-  isEmailThemesEnabled,
-  isEmailWebFontsEnabled,
-} from "./flags";
 
 /**
  * What Vizzy may READ to talk about and suggest the Email style: the saved style, the
  * pending suggestion (never who asked), what "Use brand kit" would pick, and the logos an
  * email can use. No people or addresses. Auth is the signed canvas capability token (the
- * tenant comes from it), gated by the Email style flag. The header options (a gradient, the
- * header text colour, and a header image an admin uploaded on the page) are in it only with
- * EMAIL_HEADER_OPTIONS_ENABLED on; off, it's exactly as without them. The theme (a look and two
- * fonts, with the looks and fonts to pick from) likewise, only with EMAIL_THEMES_ENABLED on, and
- * that the button colour colours Create layout buttons too, only with EMAIL_LAYOUT_STYLE_ENABLED on.
+ * tenant comes from it). It has the header options (a gradient, the header text colour, and a
+ * header image an admin uploaded on the page), the theme (a look and two fonts, with the looks
+ * and fonts to pick from), and that the button colour colours Create layout buttons too.
  */
 
 export type ApiResult = { status: number; body: unknown };
@@ -46,7 +37,6 @@ const THEME_NOTE =
   "Windows draws the corners and buttons square.";
 const WEB_FONTS_NOTE =
   " A web font shows only in Apple Mail, Outlook for Mac and a few other inboxes; Gmail, Outlook.com and the rest show its fallback.";
-const WEB_FONTS_OFF_NOTE = " Web fonts aren't switched on yet, so every inbox shows a web font's fallback.";
 const LAYOUTS_NOTE =
   " buttonColor also colours the buttons in Create email layouts, except a button set to its own colour " +
   "(only the layout editor can set that).";
@@ -83,33 +73,29 @@ function fonts() {
 }
 
 export function emailStyleAgentGate(req: Request): { ok: true; ctx: TenantContext } | { ok: false; result: ApiResult } {
-  if (!isEmailStyleEnabled()) return { ok: false, result: { status: 503, body: { error: "unavailable" } } };
   if (!isCanvasAuthConfigured()) return { ok: false, result: { status: 503, body: { error: "canvas_auth_unconfigured" } } };
   const verified = verifyCanvasContext(req.headers.get("x-canvas-context") ?? "");
   if (!verified.ok) return { ok: false, result: { status: 401, body: { error: "unauthorized", reason: verified.error } } };
   return { ok: true, ctx: tenantContextFromCanvasToken(verified.claims) };
 }
 
-/** The tenant's logos as the page lists them: none while Logos is off (emails carry no logo then). Throws if the list fails. */
+/** The tenant's logos as the page lists them. Throws if the list fails. */
 export async function emailStyleLogos(ctx: TenantContext): Promise<BrandLogo[]> {
-  return isBrandKitLogosEnabled() ? listLogos(ctx) : [];
+  return listLogos(ctx);
 }
 
 /** A header image an email can use: a PNG/JPEG `header` brand asset, with its size. */
 export type EmailHeaderImageRow = BrandAsset & { width: number; height: number };
 
 /**
- * The tenant's header images an email can use, newest first, as the page lists them: none (and
- * nothing read) while the header options are off. Throws if the list fails.
+ * The tenant's header images an email can use, newest first, as the page lists them. Throws if
+ * the list fails.
  */
 export async function emailHeaderImages(ctx: TenantContext): Promise<EmailHeaderImageRow[]> {
-  return isEmailHeaderOptionsEnabled() ? (await listBrandAssets(ctx, "header")).filter(isEmailHeaderImage) : [];
+  return (await listBrandAssets(ctx, "header")).filter(isEmailHeaderImage);
 }
 
 export async function agentEmailStyle(ctx: TenantContext, db?: FirestoreLike): Promise<ApiResult> {
-  const headerOptions = isEmailHeaderOptionsEnabled();
-  const themes = isEmailThemesEnabled();
-  const layouts = isEmailLayoutStyleEnabled();
   const [tenant, logos, images] = await Promise.all([
     getTenantById(ctx.tenantId, db).catch(() => null),
     emailStyleLogos(ctx).catch(() => null),
@@ -127,20 +113,16 @@ export async function agentEmailStyle(ctx: TenantContext, db?: FirestoreLike): P
   const saved = tenant.emailStyle;
   const pending = tenant.emailStyleSuggestion;
   const kit = styleFromBrandKit(tenant.brandKit, logos);
-  // The keys, with their defaults spelled out (null = solid, "auto", null = the colour header), only
-  // while the options are on. A colour 2 equal to the header colour draws solid (as the resolver has
-  // it), so it's null too.
+  // The keys, with their defaults spelled out (null = solid, "auto", null = the colour header). A
+  // colour 2 equal to the header colour draws solid (as the resolver has it), so it's null too.
   const optionsOf = (
     s: { headerColor: string; headerGradientColor?: string; headerText?: "white" | "black" },
     headerImageId: string | undefined,
-  ) =>
-    headerOptions
-      ? {
-          headerGradientColor: s.headerGradientColor && s.headerGradientColor !== s.headerColor ? s.headerGradientColor : null,
-          headerText: s.headerText ?? "auto",
-          headerImage: imageRef(headerImageId),
-        }
-      : {};
+  ) => ({
+    headerGradientColor: s.headerGradientColor && s.headerGradientColor !== s.headerColor ? s.headerGradientColor : null,
+    headerText: s.headerText ?? "auto",
+    headerImage: imageRef(headerImageId),
+  });
   return {
     status: 200,
     body: {
@@ -148,11 +130,11 @@ export async function agentEmailStyle(ctx: TenantContext, db?: FirestoreLike): P
       // Only an admin may suggest (and save); members can still ask what it is.
       canSuggest: ctx.role === "admin",
       // Vizzy may suggest a gradient, the header text colour and an uploaded header image too.
-      ...(headerOptions ? { headerOptions: true } : {}),
+      headerOptions: true,
       // And a theme: a look, and a heading and a body font.
-      ...(themes ? { themes: true } : {}),
+      themes: true,
       // And the button colour colours Create email layout buttons too, bar those on their own colour.
-      ...(layouts ? { layouts: true } : {}),
+      layouts: true,
       // What branded emails wear now; null = today's plain look, with no header band.
       current: saved
         ? {
@@ -161,7 +143,7 @@ export async function agentEmailStyle(ctx: TenantContext, db?: FirestoreLike): P
             headerColor: saved.headerColor,
             ...optionsOf(saved, saved.headerImage?.id),
             buttonColor: saved.accentColor,
-            ...(themes ? themeRead(saved.theme) : {}),
+            ...themeRead(saved.theme),
             updatedAt: saved.updatedAt ?? null,
           }
         : null,
@@ -173,7 +155,7 @@ export async function agentEmailStyle(ctx: TenantContext, db?: FirestoreLike): P
             headerColor: pending.headerColor,
             ...optionsOf(pending, pending.headerImageId),
             buttonColor: pending.accentColor,
-            ...(themes ? themeRead(pending.theme) : {}),
+            ...themeRead(pending.theme),
             source: pending.source,
             brief: pending.brief,
             notes: pending.notes,
@@ -195,13 +177,11 @@ export async function agentEmailStyle(ctx: TenantContext, db?: FirestoreLike): P
         format: l.mimeType === "image/png" ? "png" : "jpeg",
       })),
       // The banners an admin uploaded on the page; pass an id, or "none" for the colour header.
-      ...(headerOptions ? { headerImages: images.map((i) => ({ id: i.id, title: i.title })) } : {}),
+      headerImages: images.map((i) => ({ id: i.id, title: i.title })),
       // The looks and fonts a theme is made of.
-      ...(themes ? { themePresets: themePresets(), fonts: fonts() } : {}),
-      note:
-        (headerOptions ? NOTE + OPTIONS_NOTE + IMAGE_NOTE : NOTE) +
-        (themes ? THEME_NOTE + (isEmailWebFontsEnabled() ? WEB_FONTS_NOTE : WEB_FONTS_OFF_NOTE) : "") +
-        (layouts ? LAYOUTS_NOTE : ""),
+      themePresets: themePresets(),
+      fonts: fonts(),
+      note: NOTE + OPTIONS_NOTE + IMAGE_NOTE + THEME_NOTE + WEB_FONTS_NOTE + LAYOUTS_NOTE,
     },
   };
 }

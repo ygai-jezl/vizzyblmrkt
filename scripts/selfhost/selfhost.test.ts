@@ -543,9 +543,9 @@ describe("the env file npm run selfhost writes", { timeout: SLOW }, () => {
     const file = join(dir, "repo", "apphosting.live.yaml");
     const edited = readFileSync(file, "utf8")
       .replace('value: "owner@example.com"', 'value: "someone@example.com"')
-      .replace(/\n {6}BRAND_VOICE_ENABLED\n/, "\n");
+      .replace(/\n {6}BRAND_MAP_ENABLED\n/, "\n");
     writeFileSync(file, edited);
-    expect(switchOnIn(entryMap(edited), "BRAND_VOICE_ENABLED")).toBe(false);
+    expect(switchOnIn(entryMap(edited), "BRAND_MAP_ENABLED")).toBe(false);
 
     const plan = JSON.parse((await selfhost(["--json", "--app-url", appUrl()])).out);
     expect(plan.steps.find((s: { id: string }) => s.id === "envfile").state).toBe("todo");
@@ -554,10 +554,10 @@ describe("the env file npm run selfhost writes", { timeout: SLOW }, () => {
     expect(r.code).toBe(0);
     const env = entryMap(readFileSync(file, "utf8"));
     expect(env.get("ADMIN_ALLOWED_EMAILS")?.value).toBe("someone@example.com");
-    expect(switchOnIn(env, "BRAND_VOICE_ENABLED")).toBe(true);
-    expect(env.has("BRAND_VOICE_ENABLED")).toBe(false);
+    expect(switchOnIn(env, "BRAND_MAP_ENABLED")).toBe(true);
+    expect(env.has("BRAND_MAP_ENABLED")).toBe(false);
     // Added to the list once, and the list keeps the rest in their order.
-    expect(parseSwitchList(env.get("SWITCHES_ON")?.value).names.filter((n) => n === "BRAND_VOICE_ENABLED")).toHaveLength(1);
+    expect(parseSwitchList(env.get("SWITCHES_ON")?.value).names.filter((n) => n === "BRAND_MAP_ENABLED")).toHaveLength(1);
   });
 });
 

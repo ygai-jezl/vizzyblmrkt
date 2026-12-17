@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LoopStamp } from "@/lib/types/loopStamp";
 import type { EbookDoc } from "@/lib/types/contentPlan";
 
-// The eBook cover as a report cover (IMAGE_FORMATS_ENABLED): drawn at 4:5, no image model.
+// The eBook cover as a report cover: drawn at 4:5, no image model.
 const BOOK: EbookDoc = { title: "The state of AI search", subtitle: "What 120 teams told us", industryLens: "", tocConfirmed: true, chapters: [] } as unknown as EbookDoc;
 const guard = vi.hoisted(() => ({ guardEbookRoute: vi.fn() }));
 vi.mock("@/lib/content/create/ebookRoute", () => guard);
@@ -50,8 +50,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   store.draft = { ...BOOK };
   guard.guardEbookRoute.mockResolvedValue({ ok: { ctx: { tenantId: "ten_A", region: "us" }, ws: { id: "ws1" }, plan: { ebookDraft: store.draft } } });
-  vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
-  vi.stubEnv("IMAGE_FORMATS_ENABLED", "true");
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -67,13 +65,6 @@ describe("POST eBook cover as a report cover", () => {
     });
     expect(creative.generateEbookSlotImage).not.toHaveBeenCalled();
     expect(store.draft!.coverImage).toMatchObject({ imageAssetRef: "cover.png", aspect: "4:5", format: "report_cover" });
-  });
-
-  it("with the formats switch off, the cover is painted as before", async () => {
-    vi.stubEnv("IMAGE_FORMATS_ENABLED", "false");
-    await POST(req({ target: { kind: "cover" }, aspect: "1:1", brief: "A bold cover", format: "report_cover" }), params);
-    expect(render.renderStyleImage).not.toHaveBeenCalled();
-    expect(creative.generateEbookSlotImage).toHaveBeenCalled();
   });
 });
 
@@ -92,7 +83,6 @@ describe("POST eBook image with image style versions on (learning loops step 4)"
   };
   const noRemake = { kind: "ebook_image" as const, earlier: null, counts: false, purpose: "ebook_image" as const };
   beforeEach(() => {
-    vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "true");
     vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
     store.draft = { ...BOOK, chapters: [CHAPTER] } as unknown as EbookDoc;
     guard.guardEbookRoute.mockResolvedValue({ ok: { ctx: { tenantId: "ten_A", region: "us" }, ws: { id: "ws1" }, plan: { ebookDraft: store.draft } } });

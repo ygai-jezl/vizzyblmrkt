@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // The Colours page's save (Brand Kit › Colours): only the palette zones, and the stamp tokens of
 // colours kept from a source, checked at the save (learning loops step 5, decision 20). Hearth
@@ -19,10 +19,8 @@ const put = (body: unknown, headers: Record<string, string> = {}) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("BRAND_COLORS_ENABLED", "true");
   session.getAdminContext.mockResolvedValue(admin);
 });
-afterEach(() => vi.unstubAllEnvs());
 
 describe("PUT /api/admin/brand-kit/colours", () => {
   it("saves the palette zones, keeps the rest of the kit, and counts the tokens of kept colours kept as brand kit stamps", async () => {
@@ -35,8 +33,6 @@ describe("PUT /api/admin/brand-kit/colours", () => {
 
   it("checks no tokens when it saves nothing", async () => {
     expect((await put({ palette: "red" })).status).toBe(400);
-    vi.stubEnv("BRAND_COLORS_ENABLED", "false");
-    expect((await put({ palette: [] })).status).toBe(503);
     expect(hand.keptFromTokens).not.toHaveBeenCalled();
     expect(control.updateTenantConfig).not.toHaveBeenCalled();
   });

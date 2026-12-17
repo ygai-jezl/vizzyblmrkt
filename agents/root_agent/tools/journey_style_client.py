@@ -56,7 +56,7 @@ _ERRORS = {
     # The app may say why (a launch whose welcome emails haven't moved to the new engine).
     "journey_not_found": "I couldn't find that journey in this account, or it's archived.",
     "launch_not_found": "I couldn't find that waitlist in this account.",
-    # EMAIL_HEADER_OPTIONS_ENABLED is off: only a real gradient or a forced text colour is refused.
+    # Only an app from before 16 Dec 2026 with header options switched off sends this.
     "header_options_unavailable": "Gradient headers and header text colour aren't switched on in this environment yet.",
     "network_error": "I couldn't reach the app just now. Please try again.",
 }

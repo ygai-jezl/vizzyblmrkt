@@ -18,13 +18,11 @@ import { styleForImage } from "@/lib/content/imageStyle/forImage";
 import { countBrandAssetsUpTo } from "@/lib/admin/brandAssets";
 import { canonicalStyleId } from "@/lib/content/imageStyle/catalogue";
 import { learnedDirectiveFor } from "@/lib/content/imageStyle/learning";
-import { isBrandImageStyleEnabled as isBrandImageStyleOn } from "@/lib/content/imageStyle/flags";
 import { IMAGE_MODEL_SLUGS } from "@/lib/content/create/imageModels";
 import { resolveImageModel } from "@/lib/agents/modelConfig";
 import { htmlToText } from "@/lib/email/emailRender";
 import { formatTemplate, renderStyleImage, templateFor, type StyleImageResult } from "@/lib/content/imageStyle/render/styleImage";
 import { paintFormatScene } from "@/lib/content/imageStyle/formatScene";
-import { isImageFormatsEnabled } from "@/lib/content/imageStyle/flags";
 import { chartFromCopy, figureFromCopy } from "@/lib/content/imageStyle/chartFromCopy";
 import { seedFor } from "@/lib/content/imageStyle/render/templates/lineArt";
 import { ChartSchema, FigureSchema, FormatInputsSchema, ImageFormatIdSchema, type Chart, type Figure } from "@/lib/types/imageStyle";
@@ -47,7 +45,7 @@ const BodySchema = z.object({
   aspect: z.enum(["1:1", "4:5", "1.91:1"]),
   /** An old preset (the pre-image-style menu). */
   style: z.enum(SOCIAL_IMAGE_STYLE_IDS).optional(),
-  /** This image's own style (BRAND_IMAGE_STYLE_ENABLED): a style id, an old preset id, or "brand". */
+  /** This image's own style: a style id, an old preset id, or "brand". */
   styleId: z.string().min(1).max(40).optional(),
   /** The words on the image (template styles, or type over art). Empty = the post's first line. */
   headline: z.string().max(160).optional(),
@@ -59,7 +57,7 @@ const BodySchema = z.object({
   figure: FigureSchema.optional(),
   /** How many times this image has been made: Line art draws anew each time. */
   attempt: z.number().int().min(0).max(1000).optional(),
-  /** A format (IMAGE_FORMATS_ENABLED): portrait card, partner lockup, report cover, or standard. */
+  /** A format: portrait card, partner lockup, report cover, or standard. */
   format: ImageFormatIdSchema.optional(),
   formatInputs: FormatInputsSchema.optional(),
   /** Brand-style loop override (default true = apply learned style + references). */
@@ -117,13 +115,13 @@ export async function POST(req: Request, { params }: RouteParams) {
   // The new image's id, minted before learnedFor runs so the holdback's hash and its row agree.
   const assetId = newImageAssetId();
   const useBrandStyle = parsed.data.useBrandStyle !== false;
-  // The image's own pick, else the brand's style for this channel, else its default. With the
-  // image style off, only the old preset counts: exactly as before.
+  // The image's own pick (or an old preset), else the brand's style for this channel, else its
+  // default.
   const choice = styleForImage({
     surface: "social",
     channel: node.channel,
     tenant,
-    override: isBrandImageStyleOn() ? (parsed.data.styleId ?? parsed.data.style ?? null) : (parsed.data.style ?? null),
+    override: parsed.data.styleId ?? parsed.data.style ?? null,
   });
   // A style built from product screens asks for them the first time, at the moment it's used,
   // unless the person chose to make it without one. They're kept in Brand › Screenshots.
@@ -244,7 +242,7 @@ export async function POST(req: Request, { params }: RouteParams) {
   // A format (portrait card, partner lockup, report cover): drawn in the style's skin, around a
   // scene painted in the style (portrait and partner always; a report cover in a painted
   // style). Never a person, never the partner's logo: they're named in type.
-  const format = choice.enabled && isImageFormatsEnabled() ? formatTemplate(parsed.data.format) : null;
+  const format = formatTemplate(parsed.data.format);
   if (format) {
     const inputs = parsed.data.formatInputs ?? {};
     if (format === "portrait" && !inputs.quote?.trim()) {

@@ -60,8 +60,6 @@ describe("image looks in search", () => {
 
   it("lists each look in use while versions are on, and none while they are off", async () => {
     expect(await imageLookStubs(hearth)).toEqual([]);
-    vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "true");
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
     vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
     const stubs = await imageLookStubs(hearth);
     expect(stubs.map((s) => s.ref)).toEqual([`${NATURAL}@1`]);

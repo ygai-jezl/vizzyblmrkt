@@ -21,9 +21,6 @@ const routeExists = (href: string) => existsSync(pageFile(href));
  * allowlist follows it.
  */
 const PAGE_SWITCHES: Record<string, (env: ActionEnv) => ActionEnv> = {
-  isBrandKitLogosEnabled: (e) => ({ ...e, areas: { ...e.areas, logos: false } }),
-  isBrandVoiceEnabled: (e) => ({ ...e, areas: { ...e.areas, voice: false } }),
-  isEmailStyleEnabled: (e) => ({ ...e, areas: { ...e.areas, emailStyle: false } }),
   isBrandMapEnabled: (e) => ({ ...e, areas: { ...e.areas, brandMap: false } }),
   isInvitesUiEnabled: (e) => ({ ...e, areas: { ...e.areas, invites: false } }),
   isInvitesEnabled: (e) => ({ ...e, areas: { ...e.areas, invites: false } }),
@@ -86,7 +83,7 @@ describe("the next action allowlist", () => {
       expect(empty.has(id as never), id).toBe(false);
     }
     for (const id of ["ask.welcome_email", "ask.share_post"]) expect(empty.has(id as never), id).toBe(false);
-    // Logos, brand voice and Review only with their own switches: their pages answer 404 (or a stub) without them.
+    // Logos, brand voice and Review only while their areas are on.
     for (const id of ["page.logo", "page.voice", "page.review", "ask.brand_voice"]) expect(empty.has(id as never), id).toBe(false);
     for (const id of ["page.create_launch", "page.sending", "page.start_programme", "ask.plan_idea", "ask.waitlist_page"]) expect(empty.has(id as never), id).toBe(true);
     // Invites need lifecycle as well as the invites switch.
@@ -106,8 +103,8 @@ describe("the next action allowlist", () => {
         expect(resolveAction(id, off!(FULL)), `${id} with ${sw} off`).toBeNull();
       }
     }
-    // Logos, voice, Email style, the brand map, invites, products and journeys pages are gated today.
-    expect(gated).toBeGreaterThanOrEqual(7);
+    // The brand map, invites and products pages are gated today.
+    expect(gated).toBeGreaterThanOrEqual(5);
   });
 
   it("gives a member nothing: the card is for admins", () => {

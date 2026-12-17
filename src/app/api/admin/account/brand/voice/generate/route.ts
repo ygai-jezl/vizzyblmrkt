@@ -3,7 +3,6 @@ import { handBack, withStampToken } from "@/lib/loops/handBack";
 import { learnedFor } from "@/lib/loops/read";
 import { getAdminContext } from "@/lib/auth/session";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
-import { isBrandVoiceEnabled } from "@/lib/content/brandKit";
 import { getTenantById } from "@/lib/tenant";
 import { generateBrandVoiceFromDomain } from "@/lib/content/create/brandVoiceGen";
 import { aiUsage } from "@/lib/plans/meter";
@@ -19,7 +18,6 @@ export const dynamic = "force-dynamic";
 export async function POST(req: Request) {
   const blocked = sameOriginGuard(req);
   if (blocked) return blocked;
-  if (!isBrandVoiceEnabled()) return NextResponse.json({ error: "not_enabled" }, { status: 503 });
   const ctx = await getAdminContext();
   if (!ctx) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 

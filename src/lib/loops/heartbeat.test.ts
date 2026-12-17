@@ -556,8 +556,6 @@ describe("a brand's heartbeat", () => {
     // Only LOOPS_ENABLED on: images use the brand record's look, so Image style reaches no stage.
     expect((await run())[fleetCellId.kind("image_style", W)]).toBeUndefined();
     // With versions on, the same pointers are a look in use that a check has read.
-    vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "true");
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
     vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
     expect((await run())[fleetCellId.kind("image_style", W)]).toMatchObject({ st: { checked: { all: 1 } } });
   });

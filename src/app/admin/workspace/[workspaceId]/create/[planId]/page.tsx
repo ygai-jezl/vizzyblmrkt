@@ -7,10 +7,9 @@ import { headers } from "next/headers";
 import { getContentPlan, listTemplates } from "@/lib/tenant/workspaceContent";
 import { isEbookUiEnabled } from "@/lib/content/create/ebook";
 import { getPrimaryLogo } from "@/lib/admin/brandLogos";
-import { brandLogoAbsoluteUrl, isBrandKitLogosEnabled } from "@/lib/content/brandKit";
+import { brandLogoAbsoluteUrl } from "@/lib/content/brandKit";
 import { platformOrigin } from "@/lib/platform/origin";
 import { originFromHeaders } from "@/lib/http/origin";
-import { isEmailStyleEnabled } from "@/lib/email/flags";
 import { resolveEmailStyle } from "@/lib/email/resolveEmailStyle";
 import { resolveFooterBrand } from "@/lib/email/sender";
 import { ContentCanvas } from "@/components/admin/workspace/create/ContentCanvas";
@@ -46,12 +45,9 @@ export default async function ContentPlanPage({
     planRead,
     listTemplates(ctx, workspaceId),
     // The Email style and footer "sent by" newsletter previews wear, as the send does.
-    // Flag off: no tenant read.
-    isEmailStyleEnabled()
-      ? getTenantById(ctx.tenantId)
-          .then((tenant) => ({ style: resolveEmailStyle(tenant), footerBrand: resolveFooterBrand(tenant, null) }))
-          .catch(() => null)
-      : null,
+    getTenantById(ctx.tenantId)
+      .then((tenant) => ({ style: resolveEmailStyle(tenant), footerBrand: resolveFooterBrand(tenant, null) }))
+      .catch(() => null),
     // The brand map a blog article is written from: its checklist and markup read it in the
     // browser. Flag off (or none saved): null, and the canvas is as before.
     // At any size, only the part of the map close to this article (read once the plan is).
@@ -98,19 +94,17 @@ export default async function ContentPlanPage({
   }));
 
   // The tenant's primary brand logo (ABSOLUTE public URL, so it loads in a real inbox)
-  // defaults into new email-layout headers. Gated on the logos feature; fail-soft so a
-  // lookup never blocks the canvas. Origin: the platform origin, else the request origin.
+  // defaults into new email-layout headers. Fail-soft so a lookup never blocks the canvas.
+  // Origin: the platform origin, else the request origin.
   let primaryLogoUrl: string | null = null;
-  if (isBrandKitLogosEnabled()) {
-    try {
-      const logo = await getPrimaryLogo(ctx);
-      if (logo) {
-        const origin = platformOrigin() || originFromHeaders(await headers());
-        primaryLogoUrl = brandLogoAbsoluteUrl(origin, ctx.tenantId, logo.filename);
-      }
-    } catch (err) {
-      console.error("[create] primary logo lookup failed", err);
+  try {
+    const logo = await getPrimaryLogo(ctx);
+    if (logo) {
+      const origin = platformOrigin() || originFromHeaders(await headers());
+      primaryLogoUrl = brandLogoAbsoluteUrl(origin, ctx.tenantId, logo.filename);
     }
+  } catch (err) {
+    console.error("[create] primary logo lookup failed", err);
   }
 
   return (

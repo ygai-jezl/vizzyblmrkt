@@ -16,9 +16,6 @@ const req = (token?: string) =>
   });
 
 beforeEach(() => {
-  vi.stubEnv("EMAIL_STYLE_ENABLED", "true");
-  vi.stubEnv("EMAIL_JOURNEY_STYLE_ENABLED", "true");
-  vi.stubEnv("EMAIL_HEADER_OPTIONS_ENABLED", "false");
   vi.stubEnv("CANVAS_CONTEXT_SIGNING_KEY", "test-only-canvas-key");
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -36,21 +33,7 @@ async function productWorld() {
 }
 
 describe("journeyStyleAgentGate", () => {
-  it("503s while either flag is off, then checks the token", () => {
-    for (const [flag, value] of [
-      ["EMAIL_STYLE_ENABLED", "false"],
-      ["EMAIL_JOURNEY_STYLE_ENABLED", "false"],
-    ] as const) {
-      vi.stubEnv("EMAIL_STYLE_ENABLED", "true");
-      vi.stubEnv("EMAIL_JOURNEY_STYLE_ENABLED", "true");
-      vi.stubEnv(flag, value);
-      expect(journeyStyleAgentGate(req(signCanvasContext(admin)))).toEqual({
-        ok: false,
-        result: { status: 503, body: { error: "unavailable" } },
-      });
-    }
-    vi.stubEnv("EMAIL_STYLE_ENABLED", "true");
-    vi.stubEnv("EMAIL_JOURNEY_STYLE_ENABLED", "true");
+  it("checks the token", () => {
     expect(journeyStyleAgentGate(req())).toMatchObject({ ok: false, result: { status: 401 } });
     expect(journeyStyleAgentGate(req("forged.token"))).toMatchObject({ ok: false, result: { status: 401 } });
     expect(journeyStyleAgentGate(req(signCanvasContext(admin)))).toMatchObject({ ok: true, ctx: { tenantId: TENANT_ID, role: "admin" } });
@@ -74,16 +57,19 @@ describe("agentJourneyStyle", () => {
           url: `/admin/lifecycle/${journey.id}`,
         },
         canEdit: true,
+        headerOptions: true,
         brand: {
           url: "/admin/brand-kit/email-style",
           headerColor: "#0b1f3a",
           buttonColor: "#ff6b35",
+          headerGradientColor: null,
+          headerText: "auto",
           logo: false,
           name: "Sandbox Co",
           headerImage: false,
         },
         palette: [{ hex: "#0b1f3a", name: "Navy" }],
-        draft: { mode: "custom", headerColor: "#000080", buttonColor: "#f59e0b" },
+        draft: { mode: "custom", headerColor: "#000080", buttonColor: "#f59e0b", headerGradientColor: null, headerText: "auto" },
         live: { mode: "brand" },
         changedSincePublish: true,
         note: expect.stringContaining("Vizzy sets the draft only"),
@@ -93,8 +79,7 @@ describe("agentJourneyStyle", () => {
     expect(JSON.stringify(r.body)).not.toContain("@");
   });
 
-  it("with header options on, spells out the gradient and header text", async () => {
-    vi.stubEnv("EMAIL_HEADER_OPTIONS_ENABLED", "true");
+  it("spells out a gradient and the header text", async () => {
     const { db, journey } = await productWorld();
     await setJourneyStyle(db, journey.id, { ...NAVY, headerGradientColor: "#4f46e5" });
     const body = (await agentJourneyStyle(member, { journeyId: journey.id }, db)).body as Record<string, unknown>;

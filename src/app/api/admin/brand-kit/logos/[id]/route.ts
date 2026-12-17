@@ -5,23 +5,19 @@ import { getLogo, updateLogo, deleteLogo, setPrimaryLogo } from "@/lib/admin/bra
 import { deleteBrandLogo } from "@/lib/tenant/brandLogo";
 import { clearTenantEmailStyleLogo } from "@/lib/tenant/control";
 import { getTenantById } from "@/lib/tenant";
-import { isBrandKitLogosEnabled } from "@/lib/content/brandKit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
  * Rename (`title`) or set-primary a logo. Body: `{ title?: string; setPrimary?: true }`.
- * FLAG-GATED, same-origin only, tenant-scoped via getLogo/updateLogo/setPrimaryLogo.
+ * Same-origin only, tenant-scoped via getLogo/updateLogo/setPrimaryLogo.
  */
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const blocked = sameOriginGuard(req);
   if (blocked) return blocked;
   const ctx = await getAdminContext();
   if (!ctx) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  if (!isBrandKitLogosEnabled()) {
-    return NextResponse.json({ error: "brand_kit_logos_disabled" }, { status: 503 });
-  }
   const { id } = await params;
   const body = (await req.json().catch(() => ({}))) as { title?: unknown; setPrimary?: unknown };
 
@@ -57,9 +53,6 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
   if (blocked) return blocked;
   const ctx = await getAdminContext();
   if (!ctx) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  if (!isBrandKitLogosEnabled()) {
-    return NextResponse.json({ error: "brand_kit_logos_disabled" }, { status: 503 });
-  }
   const { id } = await params;
   const logo = await getLogo(ctx, id);
   if (!logo) return NextResponse.json({ error: "not_found" }, { status: 404 });

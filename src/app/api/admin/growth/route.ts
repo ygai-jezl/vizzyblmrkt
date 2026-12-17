@@ -7,7 +7,6 @@ import { isNavV2Phase2Enabled } from "@/lib/nav/flags";
 import { computeGrowth } from "@/lib/nav/growth";
 import { loadGrowthSignals } from "@/lib/nav/growthSignals";
 import { isBrandMapUiEnabled } from "@/lib/brandMap/flags";
-import { isEmailStyleUiEnabled } from "@/lib/email/flags";
 import { isSetupGuideEnabled } from "@/lib/help/flags";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isOnboardingEnabled } from "@/lib/onboarding/flags";
@@ -37,7 +36,7 @@ export async function GET(req: Request) {
     loadGrowthSignals(ctx, {
       lifecycle: isLifecycleEnabled(),
       invites: isInvitesUiEnabled() && isInvitesEnabled(),
-      setup: guide ? { emailStyle: isEmailStyleUiEnabled(), brandMap: isBrandMapUiEnabled() } : undefined,
+      setup: guide ? { emailStyle: true, brandMap: isBrandMapUiEnabled() } : undefined,
     }),
     // One more read, only while getting to know you is on. A blip leaves the sidebar as the page drew it.
     isOnboardingEnabled() ? getTenantById(ctx.tenantId).catch(() => null) : Promise.resolve(null),

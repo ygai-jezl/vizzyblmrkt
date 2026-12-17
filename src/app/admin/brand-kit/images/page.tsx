@@ -1,8 +1,7 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { requireAdminContext } from "@/lib/auth/session";
-import { isBrandKitEnabled, BRAND_KIT_ROUTE } from "@/lib/content/brandKit";
+import { BRAND_KIT_ROUTE } from "@/lib/content/brandKit";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { listImageAssets } from "@/lib/admin/brandKit";
 import type { ImageAsset } from "@/lib/types/imageAsset";
@@ -18,7 +17,6 @@ export const dynamic = "force-dynamic";
  */
 export default async function BrandKitImagesPage() {
   const ctx = await requireAdminContext();
-  if (!isBrandKitEnabled()) notFound();
 
   let images: ImageAsset[] = [];
   let cursor: string | null = null;

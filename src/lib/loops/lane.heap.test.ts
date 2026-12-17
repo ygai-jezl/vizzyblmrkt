@@ -47,8 +47,6 @@ describe.skipIf(typeof gc !== "function")("the loops lane's heap at its caps", (
   const hearth: TenantContext = { tenantId: "ten_00000", region: "us", source: "system" };
 
   beforeEach(async () => {
-    vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "true");
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
     vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
     db = new FakeFirestore();
     for (let i = 0; i < 10_000; i++) {

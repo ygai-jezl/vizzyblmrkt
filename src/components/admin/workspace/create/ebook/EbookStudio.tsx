@@ -327,7 +327,7 @@ export function EbookStudio({
         ),
       })),
   };
-  // The image's own style, saved with it (BRAND_IMAGE_STYLE_ENABLED), so the composer opens on it.
+  // The image's own style, saved with it, so the composer opens on it.
   const composerStyleId = (() => {
     const t = composer?.target;
     if (!t || !ebook) return null;

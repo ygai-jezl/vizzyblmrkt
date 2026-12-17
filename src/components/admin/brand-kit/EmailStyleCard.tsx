@@ -356,21 +356,21 @@ export function EmailStyleCard({
   /** The origin emails load the header image from; empty = the preview shows the colour header, as the send would. */
   headerImageOrigin: string;
   /**
-   * Themes are on (EMAIL_THEMES_ENABLED): the Theme section shows and Save sends `theme`. Off,
+   * Themes are on: the Theme section shows and Save sends `theme`. Off,
    * the page is as without them, and Save sends no theme key, so the server keeps what's stored.
    */
   themes: boolean;
-  /** Web fonts are on too (EMAIL_WEB_FONTS_ENABLED): the preview can show them, and the tiles use them. */
+  /** Web fonts are on too: the preview can show them, and the tiles use them. */
   webFonts: boolean;
   /** The origin emails load web fonts from; empty = the preview shows the safe fonts, as the send would. */
   fontOrigin: string;
   /** What "Use brand fonts" fills in; null with themes off. */
   fromBrandFonts: BrandFontsForEmail | null;
-  /** Layout buttons follow the Email style (EMAIL_LAYOUT_STYLE_ENABLED): only the Button colour hint changes. */
+  /** Layout buttons follow the Email style: only the Button colour hint changes. */
   layouts?: boolean;
   /**
-   * The sign-up confirmation and offboarding emails wear the Email style
-   * (EMAIL_STYLE_TRANSACTIONAL_ENABLED): the preview can show them too. Off, it's the welcome email alone.
+   * The sign-up confirmation and offboarding emails wear the Email style: the preview can show
+   * them too. Off, it's the welcome email alone.
    */
   transactional?: boolean;
 }) {

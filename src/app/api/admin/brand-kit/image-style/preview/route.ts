@@ -4,7 +4,6 @@ import { imageStyleAdmin } from "@/lib/content/imageStyle/admin";
 import { renderStyleImage, type TemplateId } from "@/lib/content/imageStyle/render/styleImage";
 import { RENDER_SIZES, type RenderSize } from "@/lib/content/imageStyle/render/render";
 import { PREVIEWABLE_STYLES } from "@/lib/content/imageStyle/preview";
-import { isMoreStylesEnabled } from "@/lib/content/imageStyle/flags";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,10 +34,6 @@ export async function GET(req: Request) {
   const asked = url.searchParams.get("styleId");
   const template = (asked === "title_card" ? "title_card" : PREVIEWABLE_STYLES.find((t) => t === asked)) as TemplateId | undefined;
   if (!template) return NextResponse.json({ error: "invalid_input" }, { status: 400 });
-  // The v2 styles preview only while they can be picked.
-  if (["data_story", "type_poster", "line_art"].includes(template) && !isMoreStylesEnabled()) {
-    return NextResponse.json({ error: "invalid_input" }, { status: 400 });
-  }
   const sizeParam = url.searchParams.get("size") ?? "share";
   const size: RenderSize = sizeParam in RENDER_SIZES ? (sizeParam as RenderSize) : "share";
   const accent = url.searchParams.get("accent") ?? "";

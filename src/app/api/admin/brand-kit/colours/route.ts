@@ -5,7 +5,6 @@ import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { getTenantById } from "@/lib/tenant";
 import { updateTenantConfig } from "@/lib/tenant/control";
 import { PaletteColorSchema, PaletteGroupSchema } from "@/lib/types/tenant";
-import { isBrandColorsEnabled } from "@/lib/content/brandKit";
 import { keptFromTokens } from "@/lib/loops/handBack";
 import { tokensFromRequest } from "@/lib/loops/stampHeader";
 
@@ -30,9 +29,6 @@ export async function PUT(req: Request) {
   if (blocked) return blocked;
   const ctx = await getAdminContext();
   if (!ctx) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  if (!isBrandColorsEnabled()) {
-    return NextResponse.json({ error: "brand_colours_disabled" }, { status: 503 });
-  }
   const parsed = ColoursPayloadSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "invalid_input" }, { status: 400 });
 

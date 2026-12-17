@@ -29,14 +29,12 @@ afterEach(() => vi.unstubAllEnvs());
 describe("POST site fonts", () => {
   it("needs both switches", async () => {
     expect((await POST(req())).status).toBe(503);
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
     expect(await (await POST(req())).json()).toMatchObject({ error: "site_fonts_disabled" });
     expect(detect.detectSiteFonts).not.toHaveBeenCalled();
   });
 
   describe("with the switches on", () => {
     beforeEach(() => {
-      vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
       vi.stubEnv("BRAND_IMAGE_STYLE_SITE_FONTS_ENABLED", "true");
     });
 

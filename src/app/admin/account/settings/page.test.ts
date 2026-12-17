@@ -325,10 +325,8 @@ describe("Settings › General, About your business", () => {
 });
 
 describe("Settings › General, Learning (image style versions or the learning loops)", () => {
-  const LEARNING = ["BRAND_STYLE_LOOP_ENABLED", "BRAND_IMAGE_STYLE_ENABLED", "IMAGE_STYLE_VERSIONS_ENABLED", "LOOPS_ENABLED", ...SWITCHES];
+  const LEARNING = ["IMAGE_STYLE_VERSIONS_ENABLED", "LOOPS_ENABLED", ...SWITCHES];
   const versionsOn = () => {
-    process.env.BRAND_STYLE_LOOP_ENABLED = "true";
-    process.env.BRAND_IMAGE_STYLE_ENABLED = "true";
     process.env.IMAGE_STYLE_VERSIONS_ENABLED = "true";
   };
 

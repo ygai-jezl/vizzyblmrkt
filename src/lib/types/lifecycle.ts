@@ -316,7 +316,7 @@ export const LifecycleSettingsSchema = z.object({
     .default({ requireMarketingConsent: false }),
   about: JourneyAboutSchema.default(JOURNEY_ABOUT_DEFAULT),
   /**
-   * The journey's own look (EMAIL_JOURNEY_STYLE_ENABLED), in the draft: its header and button
+   * The journey's own look, in the draft: its header and button
    * colours in place of the brand's Email style. Absent (or null) = the brand's. Publish copies it
    * to the journey's live `emailStyle`, which is what sends wear. Read leniently (a damaged style
    * reads as none, never a failed draft) and with no default, so settings without one carry no key.
@@ -430,7 +430,7 @@ export const LifecycleJourneySchema = z.object({
     .max(50)
     .optional(),
   /**
-   * The journey's live own look (EMAIL_JOURNEY_STYLE_ENABLED): the draft's `settings.emailStyle`
+   * The journey's live own look: the draft's `settings.emailStyle`
    * as last published, which every send from then on wears, whatever version an enrolment is on
    * (the brand's Email style works the same way). Null or absent = the brand's. Written only by
    * publish with the flag on; read leniently, like the draft's.

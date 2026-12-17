@@ -4,7 +4,6 @@ import { learnedFor } from "@/lib/loops/read";
 import { z } from "zod";
 import { getAdminContext } from "@/lib/auth/session";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
-import { isBrandColorsEnabled, isBrandKitLogosEnabled } from "@/lib/content/brandKit";
 import { getLogo, getPrimaryLogo, listLogos } from "@/lib/admin/brandLogos";
 import { readBrandLogo } from "@/lib/tenant/brandLogo";
 import { aiUsage } from "@/lib/plans/meter";
@@ -21,16 +20,12 @@ const Schema = z.object({ logoId: z.string().max(64).optional() });
 
 /**
  * Extract brand colours from an uploaded LOGO (the primary logo, or `logoId` if given, else the
- * newest) as review-tray candidates. Gated by BOTH the colours flag and the logos flag, so it
- * only appears where the Logos feature is live. Reuses the private logo store + vision helper;
+ * newest) as review-tray candidates. Reuses the private logo store + vision helper;
  * every hex is pixel-estimated. Never persists.
  */
 export async function POST(req: Request) {
   const blocked = sameOriginGuard(req);
   if (blocked) return blocked;
-  if (!isBrandColorsEnabled()) return NextResponse.json({ error: "not_enabled" }, { status: 503 });
-  if (!isBrandKitLogosEnabled())
-    return NextResponse.json({ error: "logos_not_enabled" }, { status: 503 });
   const ctx = await getAdminContext();
   if (!ctx) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 

@@ -520,7 +520,7 @@ describe("going live (LIFECYCLE_GO_LIVE_SWEEP)", () => {
   });
 });
 
-describe("Email style (EMAIL_STYLE_ENABLED)", () => {
+describe("Email style", () => {
   const FILE = "0f8fad5b-d9cb-469f-a165-70867728950e.png";
   const STYLE = {
     logo: { id: "logo_1", filename: FILE, width: 120, height: 40 },
@@ -528,11 +528,6 @@ describe("Email style (EMAIL_STYLE_ENABLED)", () => {
     headerColor: "#0b1f3a",
     accentColor: "#1d4ed8",
   };
-  beforeEach(() => {
-    vi.stubEnv("EMAIL_STYLE_ENABLED", "true");
-    vi.stubEnv("BRAND_KIT_LOGOS_ENABLED", "true");
-  });
-  afterEach(() => vi.unstubAllEnvs());
 
   /** Save the style, then send the (branded) welcome. */
   async function styledWelcome() {
@@ -550,25 +545,9 @@ describe("Email style (EMAIL_STYLE_ENABLED)", () => {
     expect(m.text).not.toContain("brand-logo");
   });
 
-  it("with the Logos flag off, the band shows the name instead", async () => {
-    vi.stubEnv("BRAND_KIT_LOGOS_ENABLED", "false");
-    const m = await styledWelcome();
-    expect(m.html).toContain('bgcolor="#0b1f3a"');
-    expect(m.html).not.toContain("<img");
-    expect(m.html).toContain(">Jez at Sandbox</span>");
-  });
-
-  it("flag off: no band, even with a style saved", async () => {
-    vi.stubEnv("EMAIL_STYLE_ENABLED", "false");
-    const m = await styledWelcome();
-    expect(m.html).not.toContain("#0b1f3a");
-    expect(m.html).not.toContain("color-scheme");
-    expect(m.html).toContain('<td bgcolor="#111111"');
-  });
-
-  // Pinned byte-for-byte: themes and journey styles are coming behind flags, and with them off
-  // the welcome a styled tenant sends must stay exactly this. The signed unsubscribe token
-  // carries the signing time, so it's masked.
+  // Pinned byte-for-byte: the welcome a styled tenant sends, on a journey with no style of its
+  // own, must stay exactly this. The signed unsubscribe token carries the signing time, so it's
+  // masked.
   const masked = (s: string | undefined) => (s ?? "").replace(/([?&]u=)[^"&\s)]+/g, "$1<token>");
 
   it("pins today's styled welcome", async () => {
@@ -601,26 +580,8 @@ describe("Email style (EMAIL_STYLE_ENABLED)", () => {
     `);
   });
 
-  it("pins today's welcome with the flag off and a style saved", async () => {
-    vi.stubEnv("EMAIL_STYLE_ENABLED", "false");
-    const m = await styledWelcome();
-    expect(masked(m.html)).toMatchInlineSnapshot(`
-      "<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Type" content="text/html; charset=UTF-8"></head><body style="margin:0;background:#f6f6f6">
-        <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#111;background:#fff">
-          
-          <div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#ffffff">Your first steps, and where you are with them</div><p>Hi Alex,</p>
-      <p>Welcome to Sandbox. Getting set up takes a few minutes — here's where you are:</p>
-      <table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 16px;border-collapse:collapse"><tr><td style="padding:4px 10px 4px 0;font-size:16px;vertical-align:top">☐</td><td style="padding:4px 0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;font-size:15px;color:#111"><a href="https://app.example.com/brand" target="_blank" rel="noopener noreferrer" style="color:#111;text-decoration:underline">Add your brand</a></td></tr><tr><td style="padding:4px 10px 4px 0;font-size:16px;vertical-align:top">☐</td><td style="padding:4px 0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;font-size:15px;color:#111"><a href="https://app.example.com/audits?new=1" target="_blank" rel="noopener noreferrer" style="color:#111;text-decoration:underline">Run an audit</a></td></tr><tr><td style="padding:4px 10px 4px 0;font-size:16px;vertical-align:top">☐</td><td style="padding:4px 0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;font-size:15px;color:#111"><a href="https://app.example.com/prompts" target="_blank" rel="noopener noreferrer" style="color:#111;text-decoration:underline">Monitor prompts</a></td></tr></table>
-      <div style="margin:8px 0 20px"><table role="presentation" cellpadding="0" cellspacing="0" style="display:inline-block;border-collapse:separate"><tr><td bgcolor="#111111" style="background:#111111;border-radius:8px"><a href="https://app.example.com/brand" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:12px 24px;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;font-size:15px;font-weight:600;color:#ffffff;text-decoration:none">Add your brand →</a></td></tr></table></div>
-      <p>Reply to this email if anything gets in your way — it comes straight to me.</p><div data-vzb-footer="1" style="text-align:center;margin:28px 0 0;padding-top:20px;border-top:1px solid #ededed;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;font-size:12px;line-height:1.7;color:#999999">This email was sent by Jez at Sandbox.<br />1 High Street, London<br /><a href="https://mk.test/unsubscribe?u=<token>" mc:disable-tracking target="_blank" rel="noopener noreferrer" style="color:#999999;text-decoration:underline">Manage preferences</a> &nbsp;|&nbsp; <a href="https://mk.test/unsubscribe?u=<token>" mc:disable-tracking target="_blank" rel="noopener noreferrer" style="color:#999999;text-decoration:underline">Unsubscribe</a> &nbsp;|&nbsp; <a href="https://sandbox.test/privacy" mc:disable-tracking target="_blank" rel="noopener noreferrer" style="color:#999999;text-decoration:underline">Privacy Policy</a></div>
-        </div>
-      </body></html>"
-    `);
-  });
-
-  describe("a journey's own style (EMAIL_JOURNEY_STYLE_ENABLED)", () => {
+  describe("a journey's own style", () => {
     const CUSTOM = { headerColor: "#14532d", accentColor: "#c2410c" };
-    beforeEach(() => vi.stubEnv("EMAIL_JOURNEY_STYLE_ENABLED", "true"));
 
     /** A styled tenant's world, with Custom in the journey's draft (published unless told not to). */
     async function customWorld(opts: { publish?: boolean } = {}) {
@@ -629,13 +590,6 @@ describe("Email style (EMAIL_STYLE_ENABLED)", () => {
       await setJourneyStyle(w.db, w.journey.id, CUSTOM, { publish: opts.publish, nowMs: T0 - 30 * MIN });
       return w;
     }
-
-    it("a journey on the brand's style sends the brand's look, byte for byte", async () => {
-      const brand = await styledWelcome();
-      vi.stubEnv("EMAIL_JOURNEY_STYLE_ENABLED", "false");
-      const today = await styledWelcome();
-      expect(masked(brand.html)).toBe(masked(today.html));
-    });
 
     it("a Custom style saved in the draft only keeps the brand's look", async () => {
       const w = await customWorld({ publish: false });
@@ -695,21 +649,6 @@ describe("Email style (EMAIL_STYLE_ENABLED)", () => {
       expect(letter.html).not.toContain(CUSTOM.headerColor);
       expect(letter.html).not.toContain(CUSTOM.accentColor);
       expect(letter.html).not.toContain("color-scheme");
-    });
-
-    // With either flag off, a stored journey style changes nothing: the welcome is the pinned one.
-    it.each([
-      ["EMAIL_JOURNEY_STYLE_ENABLED", "the brand's"],
-      ["EMAIL_STYLE_ENABLED", "today's unstyled"],
-    ])("with %s off and a journey style stored, the welcome is %s, byte for byte", async (flag) => {
-      const w = await customWorld();
-      expect((await forTenant(system, w.db).lifecycleJourneys.getById(w.journey.id))?.emailStyle).toEqual(CUSTOM);
-      vi.stubEnv(flag, "false");
-      await throughWelcome(w);
-      vi.stubEnv("EMAIL_JOURNEY_STYLE_ENABLED", "false");
-      const pinned = await styledWelcome();
-      expect(masked(w.sent[0]!.html)).toBe(masked(pinned.html));
-      expect(masked(w.sent[0]!.text)).toBe(masked(pinned.text));
     });
   });
 });

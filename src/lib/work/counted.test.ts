@@ -418,8 +418,6 @@ describe("what a due measure's check counts with the learning loops on (step 5, 
 
   it("counts a type and a LOOPS kind, which Work v1 couldn't, with an image kind counted as the image pool", async () => {
     // Image kinds are counted only with image style versions on (decision 22).
-    vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "true");
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
     vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
     const w = world({
       "fh:_types:2026-W48": { orgs: { content_plan: 10 }, made: { content_plan: 64 } },

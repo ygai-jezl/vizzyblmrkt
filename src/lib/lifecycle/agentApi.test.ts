@@ -5,9 +5,9 @@ import { agentLifecycleContext, agentLifecycleJourney } from "./agentApi";
 import { CONNECTION_ID, TENANT_ID, publishOnboarding, seedUser, seedWorld } from "./testing/fixtures";
 
 /**
- * What Lifecycle Ops reads, pinned whole. Journey styles add a `journeyStyle` key to the
- * context (only with EMAIL_JOURNEY_STYLE_ENABLED on) and an `emailStyle` to a draft's settings
- * (only once one is set). With neither, both answers must stay exactly this.
+ * What Lifecycle Ops reads, pinned whole. The context says whether an Email style is saved and
+ * that a journey can wear its own style; a draft's settings carry an `emailStyle` only once one
+ * is set. Without one, both answers must stay exactly this.
  */
 
 const agent: TenantContext = { tenantId: TENANT_ID, region: "eu", userId: "usr_1", role: "admin", source: "agent" };
@@ -15,8 +15,6 @@ const agent: TenantContext = { tenantId: TENANT_ID, region: "eu", userId: "usr_1
 beforeEach(() => {
   vi.stubEnv("LIFECYCLE_ENABLED", "true");
   vi.stubEnv("LIFECYCLE_CHAT_AUTHORING_ENABLED", "true");
-  vi.stubEnv("EMAIL_STYLE_ENABLED", "false");
-  vi.stubEnv("EMAIL_JOURNEY_STYLE_ENABLED", "false");
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -30,7 +28,7 @@ async function world() {
 }
 
 describe("Lifecycle Ops' context, as read today", () => {
-  it("pins the whole answer, with the Email style flag off", async () => {
+  it("pins the whole answer", async () => {
     const { db, journey } = await world();
     const r = await agentLifecycleContext(agent, db);
     expect(r.status).toBe(200);
@@ -106,6 +104,12 @@ describe("Lifecycle Ops' context, as read today", () => {
             "status": "active",
           },
         ],
+        "emailStyle": {
+          "configured": false,
+        },
+        "journeyStyle": {
+          "enabled": true,
+        },
         "journeys": [
           {
             "authoredBy": "human",
@@ -127,30 +131,15 @@ describe("Lifecycle Ops' context, as read today", () => {
     `);
   });
 
-  it("with the Email style flag on, adds only whether a style is saved", async () => {
+  it("says whether a style is saved, and changes nothing else when one is", async () => {
     const { db } = await world();
-    const off = (await agentLifecycleContext(agent, db)).body as Record<string, unknown>;
-    vi.stubEnv("EMAIL_STYLE_ENABLED", "true");
-    expect((await agentLifecycleContext(agent, db)).body).toEqual({ ...off, emailStyle: { configured: false } });
+    const unstyled = (await agentLifecycleContext(agent, db)).body as Record<string, unknown>;
+    expect(unstyled).toMatchObject({ emailStyle: { configured: false }, journeyStyle: { enabled: true } });
     db.seed("tenants", TENANT_ID, {
       ...db.raw("tenants", TENANT_ID),
       emailStyle: { logo: null, companyName: null, headerColor: "#0b1f3a", accentColor: "#ff6b35" },
     });
-    expect((await agentLifecycleContext(agent, db)).body).toEqual({ ...off, emailStyle: { configured: true } });
-  });
-
-  it("with journey styles on too, adds only that a journey can wear its own style", async () => {
-    const { db } = await world();
-    const off = (await agentLifecycleContext(agent, db)).body as Record<string, unknown>;
-    // Journey styles need the Email style: alone, the answer is the pin.
-    vi.stubEnv("EMAIL_JOURNEY_STYLE_ENABLED", "true");
-    expect((await agentLifecycleContext(agent, db)).body).toEqual(off);
-    vi.stubEnv("EMAIL_STYLE_ENABLED", "true");
-    expect((await agentLifecycleContext(agent, db)).body).toEqual({
-      ...off,
-      emailStyle: { configured: false },
-      journeyStyle: { enabled: true },
-    });
+    expect((await agentLifecycleContext(agent, db)).body).toEqual({ ...unstyled, emailStyle: { configured: true } });
   });
 });
 

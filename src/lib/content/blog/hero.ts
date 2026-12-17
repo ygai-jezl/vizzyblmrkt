@@ -23,7 +23,6 @@ import { formatTemplate, renderStyleImage, templateFor, type StyleImageRequest, 
 import { chartFromCopy, figureFromCopy, type CopyText } from "@/lib/content/imageStyle/chartFromCopy";
 import { paintFormatScene, type SceneRequest } from "@/lib/content/imageStyle/formatScene";
 import { seedFor } from "@/lib/content/imageStyle/render/templates/lineArt";
-import { isImageFormatsEnabled } from "@/lib/content/imageStyle/flags";
 import type { BlogBrief } from "@/lib/types/contentPlan";
 import type { Chart, Figure, FormatInputs, ImageFormatId } from "@/lib/types/imageStyle";
 import { countLostStamp, countMade } from "@/lib/loops/count";
@@ -113,7 +112,7 @@ export interface MakeHeroInput {
    *  (learnedFor; with image style versions off, undefined until any style has learned: then the
    *  brand's older learned look). Vizzy's canvas hero passes one too. */
   brandContextFor?: (learned: string | null | undefined) => string;
-  /** A format for the hero (IMAGE_FORMATS_ENABLED); absent = keep the article's. */
+  /** A format for the hero; absent = keep the article's. */
   format?: ImageFormatId;
   /** What the format draws; absent = keep the article's. */
   formatInputs?: FormatInputs;
@@ -202,7 +201,7 @@ export async function makeBlogHero(input: MakeHeroInput, deps: HeroDeps = defaul
   // What was learned for the hero's style (learnedFor): with image style versions off, today's
   // look from the brand record, exactly as before. The id is minted first, for the holdback's hash.
   // A format draws a card around its scene and never learns, so it is never held back.
-  const format = isImageFormatsEnabled() && resolved.engine !== "legacy" ? formatTemplate(claim.hero?.format) : null;
+  const format = resolved.engine !== "legacy" ? formatTemplate(claim.hero?.format) : null;
   const assetId = newImageAssetId();
   const heroStyle = canonicalStyleId(resolved.engine === "legacy" ? null : resolved.id);
   const learned = await learnedFor(
@@ -261,7 +260,7 @@ export async function makeBlogHero(input: MakeHeroInput, deps: HeroDeps = defaul
     return hero && share ? { hero: hero.png, share: share.png, note: hero.note } : null;
   };
 
-  // 3f. A format (IMAGE_FORMATS_ENABLED): pre-filled from the brief, drawn in the style's skin
+  // 3f. A format: pre-filled from the brief, drawn in the style's skin
   // around a painted scene (portrait and partner always; a report cover in a painted style).
   if (format && resolved.engine !== "legacy") {
     const fi = claim.hero?.formatInputs ?? {};

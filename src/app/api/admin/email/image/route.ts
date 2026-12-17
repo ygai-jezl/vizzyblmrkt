@@ -10,7 +10,6 @@ import { aiUsage } from "@/lib/plans/meter";
 import { activeBrandVoiceText } from "@/lib/content/create/activeBrandVoice";
 import { getTenantById } from "@/lib/tenant";
 import { styleForImage } from "@/lib/content/imageStyle/forImage";
-import { isBrandImageStyleEnabled } from "@/lib/content/imageStyle/flags";
 import { IMAGE_LIMIT_MESSAGE } from "@/lib/plans/resources";
 import { canonicalStyleId } from "@/lib/content/imageStyle/catalogue";
 import { newImageAssetId } from "@/lib/admin/brandKit";
@@ -24,7 +23,7 @@ export const dynamic = "force-dynamic";
 const ImageSchema = z.object({
   campaignId: z.string().min(1),
   brief: z.string().min(1).max(2000),
-  /** This image's own style (BRAND_IMAGE_STYLE_ENABLED): a style id or "brand". */
+  /** This image's own style: a style id or "brand". */
   styleId: z.string().min(1).max(40).optional(),
 });
 
@@ -56,11 +55,11 @@ export async function POST(req: Request) {
   // still emits absolute, loadable image URLs.
   const baseUrl = platformOrigin() || originFromHeaders(req.headers);
 
-  // The hero's own pick, else the brand's launch email style, else its default. Off, or before
-  // the brand picks: the hero model and today's prompt, exactly as before.
+  // The hero's own pick, else the brand's launch email style, else its default. Before the brand
+  // picks: the hero model and today's prompt.
   const choice = styleForImage({
     surface: "launchEmail",
-    tenant: isBrandImageStyleEnabled() ? await getTenantById(ctx.tenantId) : null,
+    tenant: await getTenantById(ctx.tenantId),
     override: parsed.data.styleId ?? null,
   });
   // What was learned for the hero's style (learnedFor). Off, and before the brand is seeded, the

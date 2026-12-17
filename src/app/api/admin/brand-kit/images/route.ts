@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { getAdminContext } from "@/lib/auth/session";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { listImageAssets } from "@/lib/admin/brandKit";
-import { isBrandKitEnabled } from "@/lib/content/brandKit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -10,16 +9,13 @@ export const dynamic = "force-dynamic";
 /**
  * List the tenant's Brand Kit image assets (newest first, keyset-paginated). The RSC
  * page loads page 1; this route serves "Load more" (and an optional ?kind= filter).
- * FLAG-GATED (503 until BRAND_KIT_ENABLED). Tenant-scoped by forTenant().
+ * Tenant-scoped by forTenant().
  */
 export async function GET(req: Request) {
   const blocked = sameOriginGuard(req);
   if (blocked) return blocked;
   const ctx = await getAdminContext();
   if (!ctx) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  if (!isBrandKitEnabled()) {
-    return NextResponse.json({ error: "brand_kit_disabled" }, { status: 503 });
-  }
 
   const sp = new URL(req.url).searchParams;
   try {

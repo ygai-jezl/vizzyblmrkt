@@ -13,7 +13,6 @@ const row = (id: string, style: string | null) => ({ id, style, workspaceId: "ws
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("BRAND_STYLE_REFS_ENABLED", "true");
   kit.listBrandExemplars.mockResolvedValue([row("a", "natural_photo"), row("b", "soft_3d"), row("c", "earthy"), row("d", null)]);
 });
 afterEach(() => vi.unstubAllEnvs());

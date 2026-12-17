@@ -123,7 +123,6 @@ describe("is the article live?", () => {
     expect(await checkLive("https://acme.example/blog/visibility", [TITLE], withImage)).not.toHaveProperty("shareImage");
     expect(await checkLive("https://acme.example/blog/visibility", [TITLE], withImage, { shareImage: true })).toMatchObject({ shareImage: true });
 
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
     vi.stubEnv("CREATE_BLOG_CITABLE_ENABLED", "true");
     vi.stubEnv("BLOG_HERO_ENABLED", "true");
     const db = new FakeFirestore();

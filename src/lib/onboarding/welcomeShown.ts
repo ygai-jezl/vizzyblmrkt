@@ -4,7 +4,6 @@ import { isOnboardingEnabled } from "@/lib/onboarding/flags";
 import { shouldWelcome } from "@/lib/onboarding/firstVisit";
 import { isLifecycleEnabled } from "@/lib/lifecycle/flags";
 import { isSetupGuideEnabled } from "@/lib/help/flags";
-import { isEmailStyleUiEnabled } from "@/lib/email/flags";
 import { isBrandMapUiEnabled } from "@/lib/brandMap/flags";
 import { loadGrowthSignals } from "@/lib/nav/growthSignals";
 import { startBusinessProfile } from "@/lib/tenant/control";
@@ -31,7 +30,7 @@ export async function markWelcomeShown(
     const guide = isSetupGuideEnabled();
     const signals = await (deps.loadSignals ?? loadGrowthSignals)(ctx, {
       lifecycle: isLifecycleEnabled(),
-      setup: guide ? { emailStyle: isEmailStyleUiEnabled(), brandMap: isBrandMapUiEnabled() } : undefined,
+      setup: guide ? { emailStyle: true, brandMap: isBrandMapUiEnabled() } : undefined,
     });
     if (!shouldWelcome(tenant, signals, ctx.role)) return false;
     return await (deps.start ?? ((id: string) => startBusinessProfile(id)))(ctx.tenantId);

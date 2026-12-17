@@ -10,7 +10,7 @@ import {
   type NavFlags,
 } from "./model";
 
-const ALL_ON: NavFlags = { lifecycle: true, brandKit: true };
+const ALL_ON: NavFlags = { lifecycle: true };
 const allItems = (flags: NavFlags = ALL_ON) => buildNav(flags).flatMap((s) => s.items);
 
 describe("buildNav", () => {
@@ -20,7 +20,7 @@ describe("buildNav", () => {
   });
 
   it("drops Review, Products and Journeys when lifecycle is off", () => {
-    const labels = allItems({ lifecycle: false, brandKit: true }).map((i) => i.label);
+    const labels = allItems({ lifecycle: false }).map((i) => i.label);
     expect(labels).not.toContain("Review");
     expect(labels).not.toContain("Products");
     expect(labels).not.toContain("Journeys");
@@ -28,14 +28,9 @@ describe("buildNav", () => {
   });
 
   it("phase 2 shows Review even where lifecycle is off", () => {
-    const labels = allItems({ lifecycle: false, brandKit: true, review: true }).map((i) => i.label);
+    const labels = allItems({ lifecycle: false, review: true }).map((i) => i.label);
     expect(labels).toContain("Review");
     expect(labels).not.toContain("Journeys");
-  });
-
-  it("sends Brand to the guidelines page when the Brand Kit UI is off", () => {
-    const brand = allItems({ lifecycle: true, brandKit: false }).find((i) => i.key === "brand")!;
-    expect(brand.href).toBe("/admin/account/brand");
   });
 
   it("has no links to Coming soon pages", () => {

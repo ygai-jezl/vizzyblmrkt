@@ -12,10 +12,10 @@ function render(props: Partial<Parameters<typeof ImageStyleCard>[0]> = {}): stri
 }
 
 describe("ImageStyleCard", () => {
-  it("lists the 13 styles, with the unbuilt ones marked Coming and not choosable", () => {
+  it("lists the 13 styles, all built, so none is marked Coming", () => {
     const html = render();
     expect((html.match(/aria-pressed="(true|false)"/g) ?? []).length).toBeGreaterThanOrEqual(13);
-    expect((html.match(/>Coming</g) ?? []).length).toBe(4);
+    expect((html.match(/>Coming</g) ?? []).length).toBe(0);
     expect(html).toContain("Product noir");
     expect(html).toContain("Default (Today&#x27;s presets)");
   });

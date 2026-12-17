@@ -1,9 +1,8 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { requireAdminContext } from "@/lib/auth/session";
 import { getTenantById } from "@/lib/tenant";
-import { isBrandColorsEnabled, BRAND_KIT_ROUTE } from "@/lib/content/brandKit";
+import { BRAND_KIT_ROUTE } from "@/lib/content/brandKit";
 import { BrandColoursPage } from "@/components/admin/brand-kit/BrandColoursPage";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +14,6 @@ export const dynamic = "force-dynamic";
  */
 export default async function BrandKitColoursPage() {
   const ctx = await requireAdminContext();
-  if (!isBrandColorsEnabled()) notFound();
 
   const tenant = await getTenantById(ctx.tenantId);
   const kit = tenant?.brandKit ?? {};

@@ -23,7 +23,6 @@ import { HowToDrawer } from "@/components/help/HowToDrawer";
 import { isSetupGuideEnabled } from "@/lib/help/flags";
 import { DeveloperDocsProvider } from "@/components/developers/DocsAvailability";
 import { isDevelopersDocsEnabled } from "@/lib/developers/flags";
-import { isEmailJourneyStyleEnabled, isEmailStyleEnabled } from "@/lib/email/flags";
 import { isNavV2Enabled, isNavV2Phase2Enabled, isNavV2Phase3Enabled, isThemeSwitchEnabled } from "@/lib/nav/flags";
 import { isListsEnabled, isListsVizzyEnabled } from "@/lib/lists/flags";
 import { isOneViewEnabled, isPeopleNameEnabled, isPersonBriefEnabled } from "@/lib/audience/flags";
@@ -229,14 +228,14 @@ export default async function AdminLayout({
         {/* The toast sits above every page and inside the theme, so one raised just before a
             client navigation still shows on the next page, in the chosen theme. */}
         <ToastProvider>
-          {/* Keyed by brand: switching brand starts a fresh Vizzy conversation. With journey
-              styles on, an admin's chat names the journey in view, so "this journey" works from
-              it. Only an admin's: a journey is read-only for a member, so Vizzy isn't pointed at it. */}
+          {/* Keyed by brand: switching brand starts a fresh Vizzy conversation. An admin's chat
+              names the journey in view, so "this journey" works from it. Only an admin's: a
+              journey is read-only for a member, so Vizzy isn't pointed at it. */}
           {phase2 ? (
             <ShellProvider
               key={ctx.tenantId}
               names={crumbNames}
-              journeyInContext={isEmailStyleEnabled() && isEmailJourneyStyleEnabled() && ctx.role === "admin"}
+              journeyInContext={ctx.role === "admin"}
               personInContext={isPersonInContextEnabled()}
               raiseInContext={isVizzyRaiseEnabled()}
               personBrief={isPersonBriefEnabled()}

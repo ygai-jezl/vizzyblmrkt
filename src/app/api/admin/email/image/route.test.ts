@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LoopStamp } from "@/lib/types/loopStamp";
 
-// The launch email hero: off, the hero model and today's prompt (no direction); on, the brand's launch
-// email style, else the hero's own pick.
+// The launch email hero: the hero's own pick, else the brand's launch email style.
 const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
 vi.mock("@/lib/auth/session", () => session);
 const tenantMod = vi.hoisted(() => ({
@@ -49,15 +48,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("POST /api/admin/email/image", () => {
-  it("off: no direction, no tenant read, the response as before", async () => {
-    const res = await POST(req({ campaignId: "camp_1", brief: "Launch day", styleId: "soft_3d" }));
-    expect(last()).toMatchObject({ direction: null });
-    expect(tenantMod.getTenantById).not.toHaveBeenCalled();
-    expect(await res.json()).toEqual({ imageUrl: "https://x/i.png", source: "agent3" });
-  });
-
-  it("on: the brand's launch email style, or the hero's own pick", async () => {
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
+  it("the brand's launch email style, or the hero's own pick", async () => {
     await POST(req({ campaignId: "camp_1", brief: "Launch day" }));
     expect(last()).toMatchObject({ direction: { label: "Natural photo" } });
     const res = await POST(req({ campaignId: "camp_1", brief: "Launch day", styleId: "paper_collage" }));
@@ -88,8 +79,6 @@ describe("POST /api/admin/email/image with image style versions on (learning loo
     at: "2027-01-15T10:00:00.000Z",
   };
   beforeEach(() => {
-    vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "true");
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
     vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
     vi.mocked(loopsRead.learnedFor).mockResolvedValue({ block: { look: "Warm daylight on flour.", holdback: false }, stamp });
   });

@@ -1,9 +1,7 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { requireAdminContext } from "@/lib/auth/session";
-import { BRAND_KIT_ROUTE, isBrandAssetsEnabled } from "@/lib/content/brandKit";
-import { isBrandImageStyleEnabled } from "@/lib/content/imageStyle/flags";
+import { BRAND_KIT_ROUTE } from "@/lib/content/brandKit";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { listBrandAssets } from "@/lib/admin/brandAssets";
 import type { BrandAsset } from "@/lib/types/brandAsset";
@@ -12,13 +10,12 @@ import { BrandAssetLibrary } from "@/components/admin/brand-kit/BrandAssetLibrar
 export const dynamic = "force-dynamic";
 
 /**
- * Brand › Screenshots (BRAND_IMAGE_STYLE_ENABLED): screens of the brand's product that template
+ * Brand › Screenshots: screens of the brand's product that template
  * styles build from (Product noir). Also filled from the style picker, at the moment someone
  * makes an image in a style that needs them. Never sent to the image model as references.
  */
 export default async function BrandKitScreenshotsPage() {
   const ctx = await requireAdminContext();
-  if (!isBrandImageStyleEnabled() || !isBrandAssetsEnabled()) notFound();
 
   let assets: BrandAsset[] = [];
   try {

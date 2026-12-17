@@ -4,7 +4,7 @@ import { resolveImageModel } from "@/lib/agents/modelConfig";
 import type { FormatInputs, ImageFormatId } from "@/lib/types/imageStyle";
 
 /**
- * The painted scene inside a format (IMAGE_FORMATS_ENABLED): Nano Banana 2 paints a place, an
+ * The painted scene inside a format: Nano Banana 2 paints a place, an
  * object or a metaphor for what the card says, in the image's style. Never a person (the card
  * names a real one in type) and never a logo (the partner is named in type). Null when there's
  * no time, the model fails or the brand has used its images for the month; the format is then

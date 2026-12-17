@@ -393,11 +393,6 @@ describe("approvals preview with an Email style", () => {
     headerColor: "#0b1f3a",
     accentColor: "#1d4ed8",
   };
-  beforeEach(() => {
-    vi.stubEnv("EMAIL_STYLE_ENABLED", "true");
-    vi.stubEnv("BRAND_KIT_LOGOS_ENABLED", "true");
-  });
-  afterEach(() => vi.unstubAllEnvs());
 
   it("a branded email's preview has the band, as the send will", async () => {
     const w = await world();
@@ -413,8 +408,8 @@ describe("approvals preview with an Email style", () => {
     expect(e1.previewHtml).toContain(AI_LINE_MARKER);
   });
 
-  // Pinned byte-for-byte: themes and journey styles are coming behind flags, and with them off
-  // the approvals preview of a branded email must stay exactly this.
+  // Pinned byte-for-byte: the approvals preview of a branded email, on a journey with no style of
+  // its own, must stay exactly this.
   it("pins today's branded preview", async () => {
     const w = await world();
     await setTenantEmailStyle(TENANT_ID, STYLE, w.db);
@@ -447,9 +442,8 @@ describe("approvals preview with an Email style", () => {
     expect(r1.previewHtml).not.toContain("color-scheme");
   });
 
-  describe("with a journey style (EMAIL_JOURNEY_STYLE_ENABLED)", () => {
+  describe("with a journey style", () => {
     const CUSTOM = { headerColor: "#14532d", accentColor: "#c2410c" };
-    beforeEach(() => vi.stubEnv("EMAIL_JOURNEY_STYLE_ENABLED", "true"));
 
     /** A styled tenant's world, with Custom in the journey's draft (published unless told not to). */
     async function styled(custom?: { publish?: boolean }) {
@@ -489,12 +483,6 @@ describe("approvals preview with an Email style", () => {
       expect(r1.previewHtml).toContain(AI_LINE_MARKER);
       expect(r1.previewHtml).not.toContain(CUSTOM.headerColor);
       expect(r1.previewHtml).not.toContain("color-scheme");
-    });
-
-    it("with the flag off and a journey style stored, the preview is the pinned one", async () => {
-      const w = await styled({});
-      vi.stubEnv("EMAIL_JOURNEY_STYLE_ENABLED", "false");
-      expect(await e1Preview(w)).toBe(await e1Preview(await styled()));
     });
   });
 });

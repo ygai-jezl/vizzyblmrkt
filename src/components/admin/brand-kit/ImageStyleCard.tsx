@@ -11,7 +11,6 @@ import {
   type StoredImageStyle,
 } from "@/lib/types/imageStyle";
 import { IMAGE_STYLES, imageStyleById, isStyleAvailable } from "@/lib/content/imageStyle/catalogue";
-import { isMoreStylesUiEnabled } from "@/lib/content/imageStyle/flags";
 import { isPreviewable } from "@/lib/content/imageStyle/preview";
 import { ImageStyleSwatch } from "./ImageStyleSwatch";
 import { RESET_CONFIRM } from "@/lib/loops/learnedWords";
@@ -246,13 +245,13 @@ export function ImageStyleCard({
                 key={s.id}
                 type="button"
                 aria-pressed={on}
-                disabled={disabled || !isStyleAvailable(s, isMoreStylesUiEnabled())}
+                disabled={disabled || !isStyleAvailable(s, true)}
                 onClick={() => pick(s.id)}
                 className={`flex flex-col gap-2 rounded-lg border-2 p-2 text-left transition-colors disabled:cursor-not-allowed ${
                   on
                     ? "border-blue-600 bg-blue-50 dark:bg-blue-950/40"
                     : "border-neutral-200 hover:border-neutral-300 dark:border-neutral-800"
-                } ${isStyleAvailable(s, isMoreStylesUiEnabled()) ? "" : "opacity-50"}`}
+                } ${isStyleAvailable(s, true) ? "" : "opacity-50"}`}
               >
                 <ImageStyleSwatch id={s.id} className="aspect-video w-full" />
                 <span className="flex items-center justify-between gap-2">
@@ -262,7 +261,7 @@ export function ImageStyleCard({
                   </span>
                   {on ? (
                     <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[11px] font-semibold text-blue-700 dark:bg-blue-900 dark:text-blue-200">Default</span>
-                  ) : !isStyleAvailable(s, isMoreStylesUiEnabled()) ? (
+                  ) : !isStyleAvailable(s, true) ? (
                     <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] text-neutral-500 dark:bg-neutral-800">Coming</span>
                   ) : null}
                 </span>
@@ -274,7 +273,7 @@ export function ImageStyleCard({
             );
           })}
         </div>
-        {canEdit && draft.defaultStyleId && isPreviewable(draft.defaultStyleId) && isStyleAvailable(imageStyleById(draft.defaultStyleId), isMoreStylesUiEnabled()) ? (
+        {canEdit && draft.defaultStyleId && isPreviewable(draft.defaultStyleId) && isStyleAvailable(imageStyleById(draft.defaultStyleId), true) ? (
           <figure className="space-y-1">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -295,7 +294,7 @@ export function ImageStyleCard({
         </div>
         <div className="grid max-w-xl grid-cols-[minmax(0,10rem)_minmax(0,1fr)] items-center gap-x-4 gap-y-2">
           {IMAGE_STYLE_CHANNELS.map((key) => {
-            const choices = IMAGE_STYLES.filter((s) => isStyleAvailable(s, isMoreStylesUiEnabled()) && (s.engine === "model" || TEMPLATE_CHANNELS.has(key)));
+            const choices = IMAGE_STYLES.filter((s) => isStyleAvailable(s, true) && (s.engine === "model" || TEMPLATE_CHANNELS.has(key)));
             return (
               <label key={key} className="contents">
                 <span className="text-sm text-neutral-700 dark:text-neutral-300">{channelLabel(key, ideas)}</span>

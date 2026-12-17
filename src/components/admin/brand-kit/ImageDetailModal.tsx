@@ -12,7 +12,6 @@ import {
   type ImageModelSlug,
 } from "@/lib/content/create/imageModels";
 import { ImageModelSelect } from "@/components/admin/ImageModelSelect";
-import { isBrandImageStyleUiEnabled } from "@/lib/content/imageStyle/flags";
 import { HOW_THIS_WAS_MADE } from "@/lib/loops/learnedWords";
 import type { ImageVoteView } from "@/lib/loops/learnedView";
 import { useImageStyleVersions } from "@/components/admin/imageStyle/useBrandImageStyle";
@@ -67,7 +66,7 @@ export function ImageDetailModal({
   const [done, setDone] = useState(false);
   // Image style versions (learning loops step 4, screen 2): the why behind a vote, and how the image
   // was made, shown only after a vote or under a closed "How this was made", so it can't sway one.
-  const versions = useImageStyleVersions(isBrandImageStyleUiEnabled());
+  const versions = useImageStyleVersions();
   const learning = useImageVote(versions, { asset: asset.id });
   const [voted, setVoted] = useState(asset.brandVote != null);
 

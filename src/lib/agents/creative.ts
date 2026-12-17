@@ -156,7 +156,7 @@ export interface GenerateHeroImageInput {
   /** Resolved tenant-global brand voice (fenced as untrusted); absent ⇒ tone enum only. */
   brandVoice?: string | null;
   /**
-   * The image style (BRAND_IMAGE_STYLE_ENABLED): written into the brief, and the image is made
+   * The image style: written into the brief, and the image is made
    * with the brand image model (Nano Banana lite) instead of the hero model. Absent = exactly as before.
    */
   direction?: ArtDirection | null;
@@ -224,7 +224,7 @@ export interface GenerateBlockImageInput {
   baseUrl?: string;
   /** Operator-selected image model id (resolveImageModel). Omit to use the default lite model. */
   imageModel?: string;
-  /** The image style (BRAND_IMAGE_STYLE_ENABLED), written into the brief. Absent = as before. */
+  /** The image style, written into the brief. Absent = as before. */
   direction?: ArtDirection | null;
   /** The brand's usage: the brief and the image are counted, and the image cap is checked first. */
   usage: AiUsage;
@@ -275,7 +275,7 @@ export interface GenerateSocialImageInput {
   aspect: SocialAspect;
   /** What the image is recorded as: an old preset id, or a style id when `direction` is given. */
   style: string;
-  /** A style's art direction (BRAND_IMAGE_STYLE_ENABLED); absent = the preset named by `style`. */
+  /** A style's art direction; absent = the preset named by `style`. */
   direction?: ArtDirection | null;
   /** Learning per style: reference images only from this style (null = any; absent = as before). */
   learningStyleId?: string | null;
@@ -462,7 +462,7 @@ export interface GenerateEbookImageInput {
   aspect: EbookAspect;
   /** Style preset id (see EBOOK_IMAGE_STYLES), or a style id when `direction` is given. */
   style: string;
-  /** A style's art direction (BRAND_IMAGE_STYLE_ENABLED); absent = the preset named by `style`. */
+  /** A style's art direction; absent = the preset named by `style`. */
   direction?: ArtDirection | null;
   /** Learning per style: reference images only from this style (null = any; absent = as before). */
   learningStyleId?: string | null;

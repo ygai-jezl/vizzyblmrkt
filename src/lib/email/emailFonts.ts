@@ -80,7 +80,7 @@ export function fontFor(style: Pick<ResolvedEmailStyle, "theme"> | null | undefi
   return isEmailFontId(id) ? EMAIL_FONTS[id].safeStack : FONT;
 }
 
-// ── Web fonts (EMAIL_WEB_FONTS_ENABLED) ──────────────────────────────────────
+// ── Web fonts ──────────────────────────────────────
 
 /**
  * The web font files, vendored in public/email-fonts/ with each family's OFL licence: the Latin

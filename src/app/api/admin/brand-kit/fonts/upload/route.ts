@@ -3,9 +3,7 @@ import { getAdminContext } from "@/lib/auth/session";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { storeBrandFont, deleteBrandFontBytes, MAX_FONT_BYTES } from "@/lib/tenant/brandFontStore";
 import { recordBrandFont, countBrandFontsUpTo, MAX_FONTS_PER_TENANT } from "@/lib/admin/brandFonts";
-import { isBrandFontsEnabled } from "@/lib/content/brandKit";
 import { sanitizeFontFamily } from "@/lib/content/fonts";
-import { isBrandImageStyleEnabled } from "@/lib/content/imageStyle/flags";
 import { inspectUploadedFont, inspectedFields } from "@/lib/content/imageStyle/render/fonts";
 
 export const runtime = "nodejs";
@@ -20,7 +18,7 @@ function familyFromName(raw: string): string {
 /**
  * Upload a custom FONT FILE (WOFF2 / WOFF / TTF / OTF) into the tenant's brand-global font library.
  * Bytes go to the private bucket under `brand/{tenantId}/fonts/...` and a `brand_fonts` registry row
- * is recorded. FLAG-GATED (BRAND_FONTS_ENABLED). Same-origin only; type is trusted from the
+ * is recorded. Same-origin only; type is trusted from the
  * magic-byte sniff inside storeBrandFont, not the client.
  */
 export async function POST(req: Request) {
@@ -28,9 +26,6 @@ export async function POST(req: Request) {
   if (blocked) return blocked;
   const ctx = await getAdminContext();
   if (!ctx) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  if (!isBrandFontsEnabled()) {
-    return NextResponse.json({ error: "brand_fonts_disabled" }, { status: 503 });
-  }
 
   const form = await req.formData().catch(() => null);
   const file = form?.get("file");
@@ -83,11 +78,9 @@ export async function POST(req: Request) {
     );
   }
 
-  // With the brand image style on, read the file for the image renderer: weight, italic, its real
-  // family name (so Inter Bold and Inter Regular are one family), and a TTF copy of a WOFF2.
-  const inspected = isBrandImageStyleEnabled()
-    ? await inspectUploadedFont(ctx.tenantId, stored, bytes)
-    : null;
+  // Read the file for the image renderer: weight, italic, its real family name (so Inter Bold
+  // and Inter Regular are one family), and a TTF copy of a WOFF2.
+  const inspected = await inspectUploadedFont(ctx.tenantId, stored, bytes);
 
   const rawName = typeof file.name === "string" ? file.name : "";
   const formFamily = typeof form?.get("family") === "string" ? String(form.get("family")) : "";

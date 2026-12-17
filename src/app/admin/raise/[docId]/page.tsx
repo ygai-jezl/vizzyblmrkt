@@ -1,6 +1,5 @@
 import { notFound } from "next/navigation";
 import { requireAdminContext } from "@/lib/auth/session";
-import { isBrandKitUiEnabled } from "@/lib/content/brandKit";
 import { deckView } from "@/lib/raise/docs/adminApi";
 import { isRaiseKitEnabled, isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
 import { readRaiseDoc } from "@/lib/raise/docs/store";
@@ -31,7 +30,7 @@ export default async function RaiseDeckPage({ params, searchParams }: Props) {
       initial={view}
       initialSlide={Number.isInteger(slide) && slide >= 1 ? slide - 1 : 0}
       vizzy={isVizzyRaiseEnabled()}
-      brandHref={isBrandKitUiEnabled() ? "/admin/brand-kit" : "/admin/account/brand"}
+      brandHref="/admin/brand-kit"
       outlineNotice={one(query.outline) === "1"}
     />
   );

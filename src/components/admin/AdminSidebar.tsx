@@ -27,7 +27,6 @@ import {
 import { BrandSwitcher, type BrandOption } from "./BrandSwitcher";
 import { LogoutButton } from "./LogoutButton";
 import { useApprovalCount } from "./nav/useApprovalCount";
-import { isBrandKitUiEnabled } from "@/lib/content/brandKit";
 import { isLifecycleUiEnabled } from "@/lib/lifecycle/flags";
 
 interface NavLink {
@@ -81,19 +80,14 @@ const STATIC_GROUPS: NavGroup[] = [
         icon: FolderKanban,
         matchPattern: "/admin/workspace",
       },
-      // Brand Kit asset library — hidden unless the client flag is on (NEXT_PUBLIC_*
-      // is inlined at build, so this evaluates once). matchPattern doesn't collide
-      // with /admin/workspace; the longest-match resolver highlights it on children.
-      ...(isBrandKitUiEnabled()
-        ? [
-            {
-              href: "/admin/brand-kit",
-              label: "Brand Kit",
-              icon: SwatchBook,
-              matchPattern: "/admin/brand-kit",
-            } as NavLink,
-          ]
-        : []),
+      // Brand Kit asset library. matchPattern doesn't collide with /admin/workspace; the
+      // longest-match resolver highlights it on children.
+      {
+        href: "/admin/brand-kit",
+        label: "Brand Kit",
+        icon: SwatchBook,
+        matchPattern: "/admin/brand-kit",
+      } as NavLink,
     ],
   },
   // Lifecycle journeys — journeys + connected products (Approvals joins in M3).

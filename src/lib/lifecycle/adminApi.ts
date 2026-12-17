@@ -53,7 +53,6 @@ import { duplicateJourney, exportJourneyDocument, importJourneyDocument, type Ex
 import { resolveBrandVoiceText } from "@/lib/content/create/brandContext";
 import { resolveFooterBrand, resolveSender } from "@/lib/email/sender";
 import { resolveEmailStyle } from "@/lib/email/resolveEmailStyle";
-import { isEmailHeaderOptionsEnabled, isEmailJourneyStyleEnabled, isEmailStyleEnabled } from "@/lib/email/flags";
 import { paletteChips } from "@/components/admin/brand-kit/emailStyleForm";
 import { countHeldWaitlistEnrolments } from "./waitlist/enrol";
 import { runWaitlistEnrolmentNow } from "./waitlist/runner";
@@ -148,15 +147,13 @@ export async function createJourney(ctx: TenantContext, input: unknown, db?: Fir
 }
 
 /**
- * What the journey editor's Email style section and its preview need (EMAIL_JOURNEY_STYLE_ENABLED,
- * over EMAIL_STYLE_ENABLED): the flag, whether a journey's gradient and header text draw (header
- * options), the brand's colours as quick picks, and the name a band falls back on, as
- * resolveJourneyEmailStyle has it. Null while either is off, so the detail is as before.
+ * What the journey editor's Email style section and its preview need: that it's on, that a
+ * journey's gradient and header text draw (header options), the brand's colours as quick picks,
+ * and the name a band falls back on, as resolveJourneyEmailStyle has it.
  */
 function journeyStyleDetail(tenant: Tenant | null) {
-  if (!isEmailStyleEnabled() || !isEmailJourneyStyleEnabled()) return null;
   return {
-    features: { journeyEmailStyle: true, emailHeaderOptions: isEmailHeaderOptionsEnabled() },
+    features: { journeyEmailStyle: true, emailHeaderOptions: true },
     journeyStyle: { palette: paletteChips(tenant?.brandKit), fallbackName: resolveFooterBrand(tenant, null) },
   };
 }
@@ -196,11 +193,11 @@ export async function getJourneyDetail(ctx: TenantContext, id: string, db?: Fire
         consentAtSend: false,
         optInAfterSignup: false,
         entities: false,
-        emailStyle: isEmailStyleEnabled(),
+        emailStyle: true,
         ...(translationsFeature(tenant) ? { translations: true } : {}),
-        ...own?.features,
+        ...own.features,
       },
-      ...(own ? { journeyStyle: own.journeyStyle } : {}),
+      journeyStyle: own.journeyStyle,
     });
   }
   const links = isLifecycleJourneyLinksEnabled();
@@ -267,15 +264,15 @@ export async function getJourneyDetail(ctx: TenantContext, id: string, db?: Fire
       consentAtSend: isLifecycleConsentAtSendEnabled(),
       optInAfterSignup: isLifecycleOptInAfterSignupEnabled(),
       entities: isEntitiesEnabled(),
-      emailStyle: isEmailStyleEnabled(),
+      emailStyle: true,
       ...(links ? { journeyLinks: true } : {}),
       ...(isLifecycleDateStartEnabled() ? { dateStart: true } : {}),
       ...(isLifecycleSendTrackingEnabled() ? { sendTracking: true } : {}),
       ...(isPersonViewEnabled() ? { personView: true } : {}),
       ...(translationsFeature(tenant) ? { translations: true } : {}),
-      ...own?.features,
+      ...own.features,
     },
-    ...(own ? { journeyStyle: own.journeyStyle } : {}),
+    journeyStyle: own.journeyStyle,
   });
 }
 

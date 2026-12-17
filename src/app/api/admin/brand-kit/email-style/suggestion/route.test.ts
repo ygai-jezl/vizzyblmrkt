@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Dismiss Vizzy's Email style suggestion: flag, then sign-in, then admin; clears only the
+// Dismiss Vizzy's Email style suggestion: sign-in, then admin; clears only the
 // suggestion the admin saw (by suggestedAt), never the saved style.
 const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
 vi.mock("@/lib/auth/session", () => session);
@@ -23,19 +23,11 @@ const req = (body?: unknown) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("EMAIL_STYLE_ENABLED", "true");
   session.getAdminContext.mockResolvedValue(admin);
 });
 afterEach(() => vi.unstubAllEnvs());
 
 describe("DELETE /api/admin/brand-kit/email-style/suggestion", () => {
-  it("503s with the flag off, before anything else", async () => {
-    vi.stubEnv("EMAIL_STYLE_ENABLED", "");
-    expect((await DELETE(req({ suggestedAt: SUGGESTED_AT }))).status).toBe(503);
-    expect(session.getAdminContext).not.toHaveBeenCalled();
-    expect(control.clearTenantEmailStyleSuggestion).not.toHaveBeenCalled();
-  });
-
   it("401s signed out and 403s for a member", async () => {
     session.getAdminContext.mockResolvedValue(null);
     expect((await DELETE(req({ suggestedAt: SUGGESTED_AT }))).status).toBe(401);

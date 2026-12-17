@@ -302,9 +302,9 @@ async function signup(req: Request, campaignId: string, page: PageRun | null, pr
           // A link only list confirms a subscription, never a place on a waitlist.
           ...(campaign.linkOnly ? { kind: "newsletter" as const } : {}),
         };
-        // With EMAIL_STYLE_TRANSACTIONAL_ENABLED, the Email style's colour header, button colour
-        // and card. A styled render that throws sends today's plain email instead: a throw here
-        // would otherwise cost the visitor their signup (the 503 below).
+        // The Email style's colour header, button colour and card. A styled render that throws
+        // sends today's plain email instead: a throw here would otherwise cost the visitor their
+        // signup (the 503 below).
         let message = verificationEmail(email);
         try {
           const style = resolveTransactionalEmailStyle(tenant);

@@ -114,7 +114,6 @@ describe("sending an invite", () => {
   });
 
   it("wears the saved Email style when it's switched on", async () => {
-    vi.stubEnv("EMAIL_STYLE_ENABLED", "true");
     const { db } = await queuedWave();
     const emailStyle = { logo: null, companyName: null, headerColor: "#0b1f3a", accentColor: "#1d4ed8" };
     vi.mocked(getTenantById).mockResolvedValueOnce({ id: "ten_A", tenantName: "Fernlight Co", emailStyle } as unknown as Tenant);

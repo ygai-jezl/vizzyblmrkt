@@ -9,6 +9,7 @@ import { firstDraft } from "@/lib/sites/blocks/firstDraft";
 import { addBlock } from "@/lib/sites/blocks/order";
 import type { PageDraft } from "@/lib/sites/blocks/schema";
 import { EDITOR_WORDS } from "@/lib/sites/vizzy/words";
+import { SITE_EDITOR_WORDS as W } from "@/lib/sites/words";
 
 const shell = { ask: vi.fn(), onCanvasSaved: null };
 vi.mock("@/components/admin/nav/ShellProvider", () => ({ useShell: () => shell }));
@@ -33,7 +34,7 @@ const click = (el: HTMLElement | null) =>
     el!.click();
   });
 
-function mount(draft: PageDraft, vizzy: boolean, full = true) {
+function mount(draft: PageDraft, vizzy: boolean, full = true, startEditing = true) {
   return act(async () => {
     root.render(
       createElement(SitePageView, {
@@ -55,7 +56,7 @@ function mount(draft: PageDraft, vizzy: boolean, full = true) {
         canEdit: true,
         address: "https://fernhill.example/p",
         previewUrl: "https://fernhill.example/preview",
-        startEditing: true,
+        startEditing,
         full,
         ...(vizzy ? { vizzy: { idea: "Plants that tell you when they're thirsty", credits: 2 } } : {}),
       }),
@@ -73,6 +74,7 @@ beforeEach(() => {
 
 const offline = () => vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "offline" }), { status: 503 })));
 const first = () => firstDraft(idea, { tenantName: "Fernhill Plants", look: { key: "paper" } }, "en");
+const button = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === text) ?? null;
 const askToggle = (id: string) => [...host.querySelectorAll<HTMLElement>(`[data-yge-block="${id}"] .yge-bar button`)].find((b) => b.hasAttribute("aria-expanded")) ?? null;
 const askBox = (id: string) => $<HTMLInputElement>(`[data-yge-block="${id}"] .yge-ask input`);
 const typeIn = (input: HTMLInputElement, text: string) =>
@@ -174,6 +176,87 @@ describe("the full editor", () => {
     }
     expect(host.textContent).toContain(EDITOR_WORDS.notSaved.failed);
     expect(shell.ask).not.toHaveBeenCalled();
+  });
+
+  describe("an ask still waiting on a save", () => {
+    let waiting: Array<(r: Response) => void>;
+    const settleAll = async (ok: boolean) => {
+      for (let i = 0; i < 6 && waiting.length; i++) {
+        await act(async () => {
+          for (const settle of waiting.splice(0)) settle(ok ? new Response(JSON.stringify({ saved: { updatedAt: `2026-12-02T00:00:0${i}.000Z`, checks: [], draftChanged: true } }), { status: 200 }) : new Response(JSON.stringify({ error: "offline" }), { status: 503 }));
+          await new Promise((r) => setTimeout(r, 20));
+        });
+      }
+    };
+    const askCount = async (text: string) => {
+      await click($('[data-yge-pick="count"]'));
+      if (!askBox("count")) await click(askToggle("count"));
+      await typeIn(askBox("count")!, text);
+      await act(async () => {
+        askBox("count")!.form!.requestSubmit();
+      });
+    };
+    beforeEach(async () => {
+      waiting = [];
+      shell.ask.mockReset();
+      vi.stubGlobal("fetch", vi.fn((url: string) => (String(url).endsWith("/draft") ? new Promise<Response>((r) => waiting.push(r)) : Promise.resolve(new Response("{}", { status: 503 })))));
+      await mount(first(), true);
+      const field = $("[contenteditable]")!;
+      await act(async () => {
+        field.textContent = "A new heading";
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    });
+
+    it("sends nothing about a block removed meanwhile", async () => {
+      await askCount("first ask");
+      await click($('[data-yge-block="count"] [data-yge-tool="remove"]'));
+      await settleAll(true);
+      expect(shell.ask).not.toHaveBeenCalled();
+    });
+
+    it("is let go when its block is removed and brought back, so only the new ask goes", async () => {
+      await askCount("first ask");
+      await click($('[data-yge-block="count"] [data-yge-tool="remove"]'));
+      await click(button(W.undo));
+      await askCount("second ask");
+      await settleAll(true);
+      expect(shell.ask).toHaveBeenCalledOnce();
+      expect(shell.ask.mock.calls[0]![0]).toContain("second ask");
+    });
+
+    it("never lands on a block of its kind added in its place", async () => {
+      await askCount("first ask");
+      await click($('[data-yge-block="count"] [data-yge-tool="remove"]'));
+      await click($('[data-yge-add="count"]'));
+      await click(askToggle("count"));
+      await typeIn(askBox("count")!, "new words typed");
+      await settleAll(false);
+      expect(askBox("count")!.value).toBe("new words typed");
+      expect(host.textContent).not.toContain(EDITOR_WORDS.notSaved.failed);
+    });
+  });
+
+  it("starts a block brought back by Undo or Redo afresh, as Add after Remove does", async () => {
+    offline();
+    await mount(first(), true);
+    await click($('[data-yge-pick="count"]'));
+    await click($('[data-yge-block="count"] [data-yge-tool="remove"]'));
+    await click($('[data-yge-add="count"]'));
+    await click(askToggle("count"));
+    await typeIn(askBox("count")!, "warmer please");
+    // Undo takes the added block away; Add brings one back.
+    await click(button(W.undo));
+    await click($('[data-yge-add="count"]'));
+    expect(askBox("count")).toBeNull();
+    await click(askToggle("count"));
+    expect(askBox("count")!.value).toBe("");
+  });
+
+  it("draws the forms as they are when not editing", async () => {
+    offline();
+    await mount(first(), false, true, false);
+    expect($('[data-form="join"]')!.parentElement!.className).toBe("ygp-waitlist");
   });
 
   it("with the full editor off, an ask box starts empty each time, as before", async () => {

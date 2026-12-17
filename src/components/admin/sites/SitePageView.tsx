@@ -113,6 +113,11 @@ export function SitePageView({
   // here, so a box drawn again (the Waitlist moved into or out of the Hero's pair) keeps them.
   const [askBoxes, setAskBoxes] = useState<Record<string, { text: string; busy: boolean }>>({});
   const askBoxOf = (blockId: string) => askBoxes[blockId] ?? { text: "", busy: false };
+  // Each ask from a bar holds a ticket for its block. Taking the block off the page (Remove, or an
+  // Undo or Redo that takes it away) tears the ticket up, so an ask still waiting on a save sends
+  // nothing, and never touches the box of a block added back in its place.
+  const askTickets = useRef(new Map<string, number>());
+  const askSeq = useRef(0);
   const setAskBox = (blockId: string, part: Partial<{ text: string; busy: boolean }>) =>
     setAskBoxes((boxes) => ({ ...boxes, [blockId]: { ...(boxes[blockId] ?? { text: "", busy: false }), ...part } }));
   // The blocks Fix with Vizzy is asking about, each waiting for its own ask.
@@ -324,9 +329,15 @@ export function SitePageView({
     if (block.kind === "hero" || block.kind === "waitlist" || block.kind === "footer") return;
     if (!arrange(removeBlock(draft, block.id), SITE_EDITOR_WORDS.removedSay(nameOf(block)))) return;
     focusNext.current = { to: "add", kind: block.kind };
-    setSelection((s) => (s?.blockId === block.id ? null : s));
-    setAskBoxes(({ [block.id]: _gone, ...rest }) => rest);
-    setAskProblem((p) => (p?.blockId === block.id ? null : p));
+    forget(block.id);
+  }
+
+  /** A block that left the page: its selection, its ask box and any ask still waiting go with it. */
+  function forget(blockId: string) {
+    askTickets.current.delete(blockId);
+    setSelection((s) => (s?.blockId === blockId ? null : s));
+    setAskBoxes(({ [blockId]: _gone, ...rest }) => rest);
+    setAskProblem((p) => (p?.blockId === blockId ? null : p));
   }
 
   function step(kind: "undo" | "redo") {
@@ -335,6 +346,8 @@ export function SitePageView({
     if (moved === history) return;
     setHistory(moved);
     autosave.edited(moved.present);
+    // Undo of an Add, or Redo of a Remove, takes a block away as Remove does.
+    for (const b of history.present.blocks) if (!moved.present.blocks.some((m) => m.id === b.id)) forget(b.id);
     // A step that arranged the page is said aloud, as the arranging was.
     const line = full ? stepLine(history.present, moved.present, kind, sel?.blockId ?? null) : null;
     if (line) {
@@ -450,10 +463,11 @@ export function SitePageView({
    * Ask Vizzy about one block: wait for every change to save, so Vizzy reads what the person sees,
    * then ask in the Vizzy panel, which opens. The page stays editable meanwhile.
    */
-  function askAbout(block: Block, text: string) {
+  function askAbout(block: Block, text: string, wanted: () => boolean) {
     const idea = vizzy?.idea ?? "";
     return askAfterSave({
       text,
+      wanted,
       whenSaved: autosave.whenSaved,
       send: (words) => shell?.ask(words),
       words: (ask) => EDITOR_WORDS.askWords(SITE_EDITOR_WORDS.blocks[block.kind], idea, ask),
@@ -466,14 +480,19 @@ export function SitePageView({
    * still open, else as the page's line.
    */
   async function askFromBar(block: Block, text: string): Promise<AskOutcome> {
+    const ticket = ++askSeq.current;
+    askTickets.current.set(block.id, ticket);
     setAskProblem(null);
     setAskBox(block.id, { busy: true });
-    const outcome = await askAbout(block, text);
+    const outcome = await askAbout(block, text, () => askTickets.current.get(block.id) === ticket);
+    // Let go while it waited: its block left the page, and anything there now isn't its business.
+    if (outcome === "cancelled") return outcome;
+    askTickets.current.delete(block.id);
     setAskBox(block.id, outcome === "asked" ? { busy: false, text: "" } : { busy: false });
     if (outcome === "asked") setSelection((s) => setAskingFor(s, block.id, false));
     else if (outcome !== "empty") {
-      // The block may have been hidden or removed while the ask waited: then its box isn't drawn.
-      const now = liveSelection(selectionRef.current, draftRef.current);
+      // In the full editor the block may have been hidden while the ask waited: then its box isn't drawn.
+      const now = full ? liveSelection(selectionRef.current, draftRef.current) : selectionRef.current;
       const line = EDITOR_WORDS.notSaved[outcome];
       if (now?.blockId === block.id && now.asking) setAskProblem({ blockId: block.id, text: line });
       else setProblem(line);
@@ -485,13 +504,14 @@ export function SitePageView({
   async function fixWithVizzy(check: PageCheck, block: Block) {
     setFixing((f) => new Set(f).add(block.id));
     setProblem(null);
-    const outcome = await askAbout(block, EDITOR_WORDS.fixAsk(check.message));
+    // Never about a block taken off the page while the ask waited.
+    const outcome = await askAbout(block, EDITOR_WORDS.fixAsk(check.message), () => draftRef.current.blocks.some((b) => b.id === block.id));
     setFixing((f) => {
       const left = new Set(f);
       left.delete(block.id);
       return left;
     });
-    if (outcome !== "asked" && outcome !== "empty") setProblem(EDITOR_WORDS.notSaved[outcome]);
+    if (outcome !== "asked" && outcome !== "empty" && outcome !== "cancelled") setProblem(EDITOR_WORDS.notSaved[outcome]);
   }
   const canFix = vizzy !== null && shell !== null && canEdit && !view.takenDown;
 
@@ -534,7 +554,7 @@ export function SitePageView({
   // While nothing can change (a conflict, or a publish or restore on its way) the page is drawn
   // without its editing, so in the full editor its forms are put out of reach on their own; the
   // words around them can still be selected and copied before Reload.
-  const lockForms = full && !canChange;
+  const lockForms = full && editing && !canChange;
   const outOfReach = (node: ReactNode) => (lockForms ? <div {...INERT}>{node}</div> : node);
   const page = (
     <BlockPage

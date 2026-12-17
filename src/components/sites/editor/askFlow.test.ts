@@ -37,6 +37,15 @@ describe("asking Vizzy about a block", () => {
     }
   });
 
+  it("sends nothing and says nothing for an ask let go while it waited", async () => {
+    for (const status of ["saved", "failed"] as const) {
+      const send = vi.fn();
+      expect(await askAfterSave({ text: "Shorter", whenSaved: async () => status, send, words, wanted: () => false })).toBe("cancelled");
+      expect(send).not.toHaveBeenCalled();
+    }
+    expect(await askAfterSave({ text: "Shorter", whenSaved: async () => "saved", send: vi.fn(), words, wanted: () => true })).toBe("asked");
+  });
+
   it("does nothing for an empty ask, not even a save", async () => {
     const whenSaved = vi.fn(async () => "saved" as const);
     const send = vi.fn();

@@ -652,7 +652,7 @@ const ROWS: Row[] = [
   ["CAP", "Mio. 19.85", [], false],
   ["CAP", "We are 10 Mn. strong", [], false],
   ["CAP", "10 bn. 5", [], true],
-  ["CAP", "Rs.10", [], true],
+  ["CAP", "Rs.10", [], false],
   ["CAP", "vs.10,000,000", [], false],
   ["CAP", "pcs.10,000,000", [], false],
   ["CAP", "No.10,000,000", [], false],
@@ -674,6 +674,11 @@ const ROWS: Row[] = [
   ["CAP", "19.85M us $", ["capPostMoney"], true],
   ["CAP", "19.85M U.S. $", ["capPostMoney"], true],
   ["CAP", "19.85M US $", ["capPostMoney"], true],
+  ["CAP", "Rs 10,000,000", ["capFullyDiluted"], true],
+  ["CAP", "Rs.10,000,000", ["capFullyDiluted"], true],
+  ["CAP", "RS 232 port", [], false],
+  ["CAP", "RS 10,000,000", ["capFullyDiluted"], true],
+  ["CAP", "rs 10M", ["capFullyDiluted"], true],
   // The review briefs of rounds 7 and 8.
   ["CAP", "Post money US$19,850,000 (GBP 15,600,000)", ["capPostMoney"], true],
   ["CAP", "$19.85M EUR equivalent", ["capPostMoney"], true],
@@ -687,6 +692,10 @@ const ROWS: Row[] = [
   ["CAP", "TOP nineteen point eight five million USD", ["capPostMoney"], true],
   ["CAP", "ALL 10,000,000 USD shares", [], true],
   ["SAR:75000000", "SAR 75M USD", [], true],
+  ["CAP", "Audi RS 6", [], false],
+  ["CAP", "Rs 232 a share", [], true],
+  ["INR:19850000", "RS 232 port", [], false],
+  ["INR:19850000", "Rs 1,98,50,000 raised", ["capPostMoney"], true],
 ];
 
 describe("the regression table: every input a reviewer has proved", () => {

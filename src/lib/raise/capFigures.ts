@@ -80,7 +80,7 @@ export interface CapFigure {
 /** A currency shown: an ISO code, "$" for any dollar, ANY for cents, or null for none. */
 const ANY = "*";
 /** A figure read: where it is (numAt, where its number starts), its value, the precision it shows and its currency. */
-type Figure = { at: number; end: number; numAt?: number; value: number; precision: number; currency: string | null; percent: boolean; perShare: boolean };
+type Figure = { at: number; end: number; numAt?: number; value: number; precision: number; currency: string | null; percent: boolean; perShare: boolean; weak?: boolean };
 
 const latestDay = (rows: ReadonlyArray<UseRead["rows"][number]>) => rows.reduce<string | null>((d, r) => (r.keys.day && (!d || r.keys.day > d) ? r.keys.day : d), null);
 
@@ -245,9 +245,12 @@ function digitFigures(text: string): Figure[] {
         currency = currency ?? (unit.startsWith("us") ? "USD" : ANY);
       }
       const tens = 10 ** Number(exp ?? 0);
-      const figure = { at, end, numAt, value: n.value * tens * scale, precision: 10 ** -n.decimals * tens * scale, currency, percent, perShare: !!share };
+      // "Rs" before a number is rupees, or restricted stock, a port or a car ("RS 10,000,000", "RS 232"): read both ways, and
+      // as rupees it makes a figure one that could match only as a count would, or said per share.
+      const rupeeWord = withPre && currency === "INR" && /^rs\.?$/i.test(pre!.trim());
+      const figure = { at, end, numAt, value: n.value * tens * scale, precision: 10 ** -n.decimals * tens * scale, currency, percent, perShare: !!share, ...(rupeeWord ? { weak: true } : {}) };
       out.push(figure);
-      if (currency && WORDLIKE.has(currency)) out.push({ ...figure, currency: null });
+      if (currency && (WORDLIKE.has(currency) || rupeeWord)) out.push({ ...figure, at: rupeeWord ? numAt : figure.at, currency: null, weak: undefined });
     }
   }
   return out;
@@ -387,8 +390,8 @@ function valueMatches(v: { value: number; unit?: string; currency?: string | nul
   return v.unit !== "money";
 }
 
-/** Whether a figure could match some cap figure, before any is read: enough digits, and money with a currency or a count of 10,000 or more. */
-const couldMatch = (f: Figure) => !f.percent && f.value > 0 && shownDigits(f) >= MIN_DIGITS && (f.currency !== null || f.perShare || f.value >= SMALL_COUNT);
+/** Whether a figure could match some cap figure, before any is read: enough digits, and money with a currency (not rupees read from "Rs" alone) or a count of 10,000 or more. */
+const couldMatch = (f: Figure) => !f.percent && f.value > 0 && shownDigits(f) >= MIN_DIGITS && ((f.currency !== null && !f.weak) || f.perShare || f.value >= SMALL_COUNT);
 /** The same for a typed number, which matches only by equality: money with a currency, or a count of 10,000 or more. */
 const couldMatchTyped = (v: { value: number; unit?: string; currency?: string | null }) => v.unit !== "percent" && v.value > 0 && (v.unit === "money" ? !!v.currency : v.value >= SMALL_COUNT);
 

@@ -654,7 +654,7 @@ const COPIES: Array<[string, string[], string?]> = [
   ["$2", []], ["€2", []], ["2€", []], ["2 €", []], ["2$", []], ["2 $", []], ["USD 2", []], ["usd 2", []], ["Usd 2", []], ["Fr. 2", []], ["SFr 2", []], ["kr 2", []], ["2 kr", []], ["R 2", []], ["R2", []],
   ["$1,500,000 CAD", []], ["CA$1,500,000", []], ["NZ$1,500,000", []], ["INR 15,00,000", []],
   // Words that aren't a currency, and copies as printed, still count.
-  ["4 NEW classes", ["4"]], ["2 CEO", ["2"]], ["12 VCs", ["12"]],
+  ["4 NEW classes", ["4"]], ["4 SAFEs", ["4"]], ["2 CEO", ["2"]], ["12 VCs", ["12"]],
   ["C$1,500,000", ["C$1,500,000"]], ["₹15,00,000", ["₹15,00,000"]], ["CHF 1,500,000", ["CHF 1,500,000"]],
   // Round 4 correctness bounds.
   ["We made $1,000,000 in revenue last year.", []], ["Our market is worth €10,000,000 a year.", []], ["We hit $2M ARR.", []], ["We hit 2k paying users.", []], ["We grew 4x last year.", []],

@@ -73,7 +73,7 @@ export const WARNING_WORDS = {
   dashes: "Has a dash used as punctuation. Use a full stop or a comma instead.",
   ai_tells: (phrases: readonly string[]) => `Has a phrase that reads as written by AI: ${phrases.slice(0, 3).map((p) => `"${p}"`).join(", ")}.`,
   /** Added to the figures warning when the brand's cap table couldn't be read for this check. */
-  capUnchecked: (tool: string) => ` If this is from your cap table, it couldn't be checked${tool ? ` against ${tool}` : ""} just now.`,
+  capUnchecked: (tool: string) => ` If this is from your cap table, it couldn't be checked${tool ? ` against ${tool}` : ""}.`,
 } as const;
 
 /** "question 2", "questions 2 and 5", "questions 2, 3 and 5". */

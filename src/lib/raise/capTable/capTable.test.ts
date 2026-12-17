@@ -180,6 +180,28 @@ describe("reading the cap table", () => {
     expect(all).not.toHaveProperty("unpriced");
   });
 
+  it("says why a read isn't whole: a lasting reason in its own words, money with no currency, or just now", async () => {
+    const lineOf = async (got: UseResult) => {
+      answer = got;
+      const offer = capOfferOf(await readCapTable(ACME, admin, deps()));
+      return offer && offer.state === "read" ? offer.line : undefined;
+    };
+    // A role that can't see a list lasts until someone changes it: every save until then holds.
+    expect(await lineOf(without("rounds", "role_refused"))).toBe(`${roleRefusedMessage("Ledgerly")} Until then, some of Ledgerly isn't listed here, and a figure that isn't listed can't be checked against it.`);
+    expect(await lineOf(without("rounds", "paused"))).toBe(`${CONNECTOR_ERRORS.paused} Until then, some of Ledgerly isn't listed here, and a figure that isn't listed can't be checked against it.`);
+    // The tool slowing YouGrow down, or a failure that may pass: just now.
+    for (const code of ["rate_limited", "timeout"]) {
+      expect(await lineOf(without("rounds", code)), code).toBe(CAP_TABLE_COPY.partial("Ledgerly"));
+    }
+    // A lasting reason first, whatever else failed.
+    expect(await lineOf({ reads: Object.values(READS).filter((r) => r.stream !== "rounds" && r.stream !== "convertibles"), failed: [{ connectionId: CONN, code: "timeout", stream: "rounds" }, { connectionId: CONN, code: "role_refused", stream: "convertibles" }] })).toContain(roleRefusedMessage("Ledgerly"));
+    // Money the tool gave with no currency.
+    expect(await lineOf({ reads: Object.values(READS).map((r) => (r.stream === "rounds" ? ({ ...r, unpriced: true } as UseRead) : r)), failed: [] })).toBe(
+      "Ledgerly gives some amounts with no currency, which YouGrow leaves out, so a figure that isn't listed here can't be checked against it.",
+    );
+    for (const line of [CAP_TABLE_COPY.partial(""), CAP_TABLE_COPY.partialUntil("", "Why."), CAP_TABLE_COPY.unpriced("")]) expect(dashesIn(line)).toEqual([]);
+  });
+
   it("is whole only when every list the connection gives answered in full", async () => {
     for (const [why, got] of [
       ["a list that failed", without("rounds", "timeout")],

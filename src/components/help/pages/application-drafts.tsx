@@ -117,8 +117,8 @@ export default function ApplicationDraftsHelp({
           <P>
             With your cap table tool connected, such as Carta, an application shows one closed list, &quot;{APPLICATION_WORDS.capTable}&quot;,
             above its questions. Open it to see each figure with where it comes from and the day it is as of, for example &quot;Fully diluted
-            shares: 10,000,000 (from Carta, as of 16 Dec)&quot;. When every round your tool lists names its cash in one currency, it also
-            gives raised to date, the sum of the rounds read.
+            shares: 10,000,000 (from Carta, as of 16 Dec)&quot;. When your tool lists two or more rounds with cash, every one naming its
+            cash in the same currency, it also gives raised to date, the sum of those rounds.
           </P>
           <UL>
             <li>
@@ -139,9 +139,11 @@ export default function ApplicationDraftsHelp({
             )}
             <li>
               The application opens at once, and YouGrow asks your cap table tool for the figures just after. When you save, it waits up to
-              a few seconds for them. If your tool can&apos;t be read whole just then, the answers are checked with what was read, and a
-              flagged figure says it couldn&apos;t be checked. The list says why, and when the read failed or took too long, the page asks
-              once more. Decks, investor updates and Ask the room never show cap table figures.
+              a few seconds for them. If your tool can&apos;t be read whole, the answers are checked with what was read, and a flagged
+              figure says it couldn&apos;t be checked. The list says why. When it is something only a person can change, such as your
+              tool&apos;s login not seeing part of it, or your tool giving some amounts with no currency, it says what, and every save is
+              checked this way until it changes. When it is just now, such as too many reads, it says so, and when the read failed or
+              took too long, the page asks once more. Decks, investor updates and Ask the room never show cap table figures.
             </li>
             <li>
               Reading the figures keeps none of them. A figure you or Vizzy put in an answer is saved with the answer, like anything you

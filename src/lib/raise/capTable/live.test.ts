@@ -199,7 +199,7 @@ describe("the cap table read against the tool", () => {
       expect(after.questions[0]).toMatchObject({ capHeld: true });
       expect(applicationSource(after).parts![0]!.text).toBe("How much have you raised to date?");
       const flag = body.application.questions[0]!.warnings.find((w) => w.code === "figures");
-      expect(flag?.text).toContain("couldn't be checked against Ledgerly just now");
+      expect(flag?.text).toContain("couldn't be checked against Ledgerly.");
     });
 
     it("when YouGrow's own limit for the connection tips over part way", async () => {

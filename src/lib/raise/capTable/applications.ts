@@ -4,8 +4,8 @@ import type { TenantContext } from "@/lib/tenant";
 import { isApplicationsCapTableEnabled } from "./flags";
 import type { CapHold } from "@/lib/raise/applications/types";
 import { capHoldsIn, couldHoldCapFigure } from "./match";
-import { readCapTable, type CapTable, type CapTableDeps } from "./read";
-import { CAP_TABLE_COPY, capTableOffered, capTableStateWords, capUnpickedWords } from "./words";
+import { CAP_TABLE_WHY_FIRST, readCapTable, type CapTable, type CapTableDeps, type CapTableWhy } from "./read";
+import { CAP_TABLE_COPY, capTableOffered, capTableStateWords, capUnpickedWords, capWhyWords } from "./words";
 
 /**
  * The cap table in application drafts (isApplicationsCapTableEnabled): its figures, offered once
@@ -56,6 +56,22 @@ export interface CapOfferDeps {
   capTableWaitMs?: number;
 }
 
+/** Reasons a list gave nothing that pass by themselves: the tool slowing YouGrow down, a limit, or a failure that may not happen again. */
+const PASSING: ReadonlySet<CapTableWhy> = new Set(["slowed", "busy", "failed"]);
+
+/**
+ * Why a read isn't whole, in words: a reason that lasts until someone acts on it, in its own words
+ * (a role that can't see a list, a pause), first; then money the tool gave with no currency; else
+ * some of it couldn't be read just now.
+ */
+function partialLine(t: Extract<CapTable, { state: "read" }>): string {
+  const whys = Object.values(t.refused);
+  const lasting = CAP_TABLE_WHY_FIRST.find((w) => !PASSING.has(w) && whys.includes(w));
+  if (lasting) return CAP_TABLE_COPY.partialUntil(t.connector, capWhyWords(lasting, t.connector));
+  if (t.unpriced) return CAP_TABLE_COPY.unpriced(t.connector);
+  return CAP_TABLE_COPY.partial(t.connector);
+}
+
 /** A cap table read as an offer to an application. Pure. */
 export function capOfferOf(t: CapTable): CapOffer {
   if (t.state === "read") {
@@ -68,7 +84,7 @@ export function capOfferOf(t: CapTable): CapOffer {
       shown: offered.map((o) => o.shown),
       holds: [...new Set([...t.numbers, ...offered.map((o) => o.value)])],
       whole: t.whole,
-      ...(t.whole ? {} : { line: CAP_TABLE_COPY.partial(t.connector) }),
+      ...(t.whole ? {} : { line: partialLine(t) }),
     };
   }
   // Nothing to offer: the switch is off, or the brand has no cap table connection.

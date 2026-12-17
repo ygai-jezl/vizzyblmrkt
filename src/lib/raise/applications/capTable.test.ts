@@ -168,7 +168,7 @@ describe("the cap table in application drafts", () => {
     const id = await make();
     const v = saved(await saveAnswers(id, MONEY, ""));
     expect(v.capTable).toEqual({ state: "unread", line: UNREAD.line, again: true });
-    expect(v.questions[1]!.warnings.find((w) => w.code === "figures")!.text).toContain("If this is from your cap table, it couldn't be checked against Ledgerly just now.");
+    expect(v.questions[1]!.warnings.find((w) => w.code === "figures")!.text).toContain("If this is from your cap table, it couldn't be checked against Ledgerly.");
   });
 
   it("saves without waiting long: a tool too slow is checked without, strict, and the page asks again", async () => {
@@ -210,7 +210,7 @@ describe("the cap table in application drafts", () => {
       expect(applicationSource(app).parts![1]!.text, code).toBe("How much have you raised to date?");
       const v = saved(r);
       expect(v.capTable, code).toMatchObject({ state: "read", line: expect.stringContaining("couldn't be read just now") });
-      expect(v.questions[1]!.warnings.find((w) => w.code === "figures")!.text, code).toContain("it couldn't be checked against Ledgerly just now");
+      expect(v.questions[1]!.warnings.find((w) => w.code === "figures")!.text, code).toContain("it couldn't be checked against Ledgerly.");
     }
   });
 
@@ -370,11 +370,11 @@ describe("the cap table in application drafts", () => {
     expect(after.questions[1]).toMatchObject({ answer: MONEY, by: "vizzy", capHeld: true });
   });
 
-  it("says a figure couldn't be checked just now without naming a tool it doesn't know", async () => {
+  it("says a figure couldn't be checked without naming a tool it doesn't know", async () => {
     const id = await make();
     const v = saved(await saveAnswers(id, MONEY, "", { capTable: () => new Promise<CapOffer>(() => {}), capTableWaitMs: 20 }));
     const flag = v.questions[1]!.warnings.find((w) => w.code === "figures")!.text;
-    expect(flag).toContain("If this is from your cap table, it couldn't be checked just now.");
+    expect(flag).toContain("If this is from your cap table, it couldn't be checked.");
     expect(flag).not.toContain("against it");
   });
 
@@ -433,7 +433,11 @@ describe("the cap table in application drafts", () => {
     // Every number read holds, and each figure offered.
     expect(read).toEqual({ state: "read", connector: "Ledgerly", figures: [CAP[0]], values: VALUES, shown: ["10,000,000"], holds: [10_000_000, 950], whole: true });
     const partial = capOfferOf({ state: "read", connector: "Ledgerly", connectionId: "dcn_x", asOf: "2026-11-25", figures, refused: { rounds: "role_refused" }, values: VALUES, numbers: [], whole: false });
-    expect(partial).toMatchObject({ whole: false, line: PARTIAL!.state === "read" ? PARTIAL!.line : "" });
+    // A role that can't see a list lasts: the line says so, in the connectors' words.
+    expect(partial).toMatchObject({ whole: false, line: expect.stringContaining("can't see this.") });
+    expect(partial).toMatchObject({ line: expect.stringContaining("Until then, some of Ledgerly isn't listed here") });
+    const passing = capOfferOf({ state: "read", connector: "Ledgerly", connectionId: "dcn_x", asOf: "2026-11-25", figures, refused: { rounds: "failed" }, values: VALUES, numbers: [], whole: false });
+    expect(passing).toMatchObject({ whole: false, line: PARTIAL!.state === "read" ? PARTIAL!.line : "" });
     expect(capOfferOf({ state: "busy" })).toMatchObject({ state: "unread", again: false });
     expect(capOfferOf({ state: "unread", connector: "Ledgerly", why: "failed" })).toMatchObject({ state: "unread", connector: "Ledgerly", again: true });
     expect(capOfferOf({ state: "unread", connector: "Ledgerly", why: "signin_again" })).toMatchObject({ state: "unread", again: false });
@@ -546,7 +550,7 @@ describe("the cap table in application drafts", () => {
     // A cap table figure in an answer is flagged, as it wasn't checked, and the flag says so.
     const flag = member.application.questions[1]!.warnings.find((w) => w.code === "figures");
     expect(flag?.text).toContain("$1,500,000");
-    expect(flag?.text).toContain("If this is from your cap table, it couldn't be checked just now.");
+    expect(flag?.text).toContain("If this is from your cap table, it couldn't be checked.");
     // The admin's read checks it against the list: no flag.
     expect(codes(((await applicationsAgentRead(ACME, id, deps())).body as { application: ApplicationView }).application, 1)).not.toContain("figures");
     // With the switch off, nothing is said of a cap table.

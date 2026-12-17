@@ -210,7 +210,7 @@ export function capTableWhy(code: string): CapTableWhy {
 }
 
 /** Which of several reasons to show: the one a person must act on first, then the rest. */
-const FIRST: readonly CapTableWhy[] = ["signin_again", "account_refused", "account_unconfirmed", "connector_off", "paused", "no_read_grant", "lasting", "role_refused", "slowed", "failed", "busy"];
+export const CAP_TABLE_WHY_FIRST: readonly CapTableWhy[] = ["signin_again", "account_refused", "account_unconfirmed", "connector_off", "paused", "no_read_grant", "lasting", "role_refused", "slowed", "failed", "busy"];
 
 const num = (v: number | null | undefined): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const text = (v: string | null | undefined): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
@@ -412,7 +412,7 @@ async function readCapTableNow(ctx: TenantContext, actor: ConnectorActor, deps: 
     if (!r.failed.length) return unreadOf(giving[0], giving[0]!.name, "failed", "failed", now());
     const whys = r.failed.map((f) => capTableWhy(f.code));
     if (whys.every((w) => w === "busy")) return { state: "busy" };
-    const why = FIRST.find((w) => whys.includes(w)) ?? "failed";
+    const why = CAP_TABLE_WHY_FIRST.find((w) => whys.includes(w)) ?? "failed";
     const first = r.failed[whys.indexOf(why)]!;
     const conn = conns.get(first.connectionId);
     return unreadOf(conn, conn?.name ?? giving[0]!.name, why, first.code, now(), first.pausedBy);

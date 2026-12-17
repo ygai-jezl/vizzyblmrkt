@@ -74,8 +74,12 @@ export const CAP_TABLE_COPY = {
   openAgainIn: (minutes: number) => (minutes <= 1 ? "Open this again in a minute." : `Open this again in about ${minutes} minutes.`),
   /** A save that stopped waiting for the read: the answers were checked without it. */
   late: "The cap table took too long to read, so these answers were checked without it.",
-  /** A read that gave some lists but not all: what is listed was read, the rest couldn't be. */
+  /** A read that gave some lists but not all, for a reason that passes: what is listed was read, the rest couldn't be just now. */
   partial: (tool: string) => `Some of ${tool || "your cap table"} couldn't be read just now, so a figure that isn't listed here couldn't be checked against it.`,
+  /** The same, for a reason that lasts until someone acts on it (`why`, its own words): every save until then is checked with what is listed. */
+  partialUntil: (tool: string, why: string) => `${why} Until then, some of ${tool || "your cap table"} isn't listed here, and a figure that isn't listed can't be checked against it.`,
+  /** The tool gave some money with no currency, which the connectors leave out (capUnpriced): it isn't listed, and no sum of rounds is given. */
+  unpriced: (tool: string) => `${tool || "Your cap table tool"} gives some amounts with no currency, which YouGrow leaves out, so a figure that isn't listed here can't be checked against it.`,
   from: (tool: string) => `From ${tool || "your cap table tool"}`,
   addExport: (tool: string) => `Add ${tool ? `${tool}'s` : "its"} export as the file.`,
   /** The label on each figure offered to an application answer. */

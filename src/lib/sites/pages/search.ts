@@ -41,6 +41,10 @@ function blockWords(block: Block): string[] {
       return [block.heading, ...block.steps.filter((s) => s.title).flatMap((s) => [s.title, s.line])];
     case "benefits":
       return [block.heading, ...block.items.filter((i) => i.title).flatMap((i) => [i.title, i.line])];
+    // The leaderboard's rows are people's names: only the block's own words are searched.
+    case "leaderboard":
+    case "status_check":
+      return [block.heading, block.line];
   }
 }
 

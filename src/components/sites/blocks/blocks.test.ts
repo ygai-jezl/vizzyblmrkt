@@ -258,6 +258,69 @@ describe("Problem, How it works and Benefits", () => {
   });
 });
 
+describe("Leaderboard and Status check", () => {
+  const board = { id: "leaderboard", kind: "leaderboard", hidden: false, heading: "Top inviters", line: "Invite friends to move up." };
+  const check = { id: "status_check", kind: "status_check", hidden: false, heading: "Already on the list?", line: "" };
+  const rows = [
+    { rank: 1, name: "Ana S.", referrals: "4 referrals" },
+    { rank: 2, name: "Bo J.", referrals: "1 referral" },
+  ];
+  const status = { link: createElement("p", { "data-status": "link" }, "Signed up before?"), open: createElement("form", { "data-status": "open" }) };
+  /** The full draft with these blocks just above the Footer. */
+  function withBlocks(look: string, ...extra: Array<Record<string, unknown>>): PageDraft {
+    const d = fullDraft(look);
+    return PageDraftSchema.parse({ ...d, blocks: [...d.blocks.slice(0, -1), ...extra, d.blocks[d.blocks.length - 1]] });
+  }
+  const statusForms = (html: string) => (html.match(/data-status="(link|open)"/g) ?? []).map((m) => m.slice(13, -1));
+
+  it("draws the idea's rows under the block's heading, in every look", () => {
+    for (const key of PAGE_LOOK_KEYS) {
+      const html = draw(withBlocks(key, board), undefined, { leaderboard: rows });
+      expect(html).toMatch(/<section class="ygp-board" aria-labelledby="ygp-board"><h2 id="ygp-board" class="ygp-h2">Top inviters<\/h2><p class="ygp-sub">Invite friends to move up.<\/p><ol class="ygp-board-list">/);
+      expect(html.match(/<li><span><span class="ygp-rank">#\d<\/span>/g)).toHaveLength(2);
+      expect(html).toContain("Ana S.");
+      expect(html).toContain(".ygp-board-list{");
+      expect(html.match(/<h1\b/g)).toHaveLength(1);
+    }
+  });
+
+  it("isn't drawn when the idea has no leaderboard, or for visitors while nobody has referred anyone", () => {
+    expect(draw(withBlocks("clean", board), undefined, { leaderboard: null })).not.toContain('class="ygp-board"');
+    expect(draw(withBlocks("clean", board))).not.toContain('class="ygp-board"');
+    expect(draw(withBlocks("clean", board), undefined, { leaderboard: [] })).not.toContain('class="ygp-board"');
+    const edit = (f: { value: string }) => f.value;
+    expect(draw(withBlocks("clean", board), undefined, { leaderboard: [], edit })).toContain('class="ygp-board"');
+    expect(draw(withBlocks("clean", board), undefined, { leaderboard: null, edit })).not.toContain('class="ygp-board"');
+  });
+
+  it("shows Check your place once: under the form, or open in its block", () => {
+    expect(statusForms(draw(fullDraft("clean"), undefined, { status }))).toEqual(["link"]);
+    const html = draw(withBlocks("clean", check), undefined, { status });
+    expect(statusForms(html)).toEqual(["open"]);
+    expect(html).toMatch(/<section class="ygp-status" aria-labelledby="ygp-status"><h2 id="ygp-status" class="ygp-h2">Already on the list\?<\/h2><form data-status="open">/);
+    expect(statusForms(draw(withBlocks("clean", { ...check, hidden: true }), undefined, { status }))).toEqual(["link"]);
+    const edit = (f: { value: string }) => f.value;
+    expect(statusForms(draw(withBlocks("clean", check), undefined, { status, edit }))).toEqual(["open"]);
+  });
+
+  it("leaves the Status check out for someone who already sees their place", () => {
+    const html = draw(withBlocks("clean", check), undefined, { status: null });
+    expect(html).not.toContain('class="ygp-status"');
+    expect(statusForms(html)).toEqual([]);
+  });
+
+  it("holds the heading and line to their limits", () => {
+    const parses = (b: Record<string, unknown>) => PageDraftSchema.safeParse(withBlocksRaw(b)).success;
+    function withBlocksRaw(b: Record<string, unknown>) {
+      const d = fullDraft("clean");
+      return { ...d, blocks: [...d.blocks.slice(0, -1), b, d.blocks[d.blocks.length - 1]] };
+    }
+    expect(parses({ ...board, heading: "h".repeat(BLOCK_LIMITS.shortHeading) })).toBe(true);
+    expect(parses({ ...board, heading: "h".repeat(BLOCK_LIMITS.shortHeading + 1) })).toBe(false);
+    expect(parses({ ...check, line: "l".repeat(BLOCK_LIMITS.shortLine + 1) })).toBe(false);
+  });
+});
+
 describe("the footer", () => {
   it("carries the privacy link, Report this page and the brand's contact", () => {
     const html = draw(fullDraft("clean"));

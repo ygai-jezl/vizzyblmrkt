@@ -45,6 +45,8 @@ const BLOCK_NAMES: Record<Block["kind"], string> = {
   problem: "Problem",
   how_it_works: "How it works",
   benefits: "Benefits",
+  leaderboard: "Leaderboard",
+  status_check: "Status check",
 };
 
 /** Each field's name, for the house words check. */
@@ -83,6 +85,9 @@ function fieldsOf(block: Block): Array<[string, string]> {
       return [["heading", block.heading], ...block.steps.flatMap((s): Array<[string, string]> => [["title", s.title], ["line", s.line]])];
     case "benefits":
       return [["heading", block.heading], ...block.items.flatMap((i): Array<[string, string]> => [["title", i.title], ["line", i.line]])];
+    case "leaderboard":
+    case "status_check":
+      return [["heading", block.heading], ["line", block.line]];
   }
 }
 

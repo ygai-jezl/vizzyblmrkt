@@ -17,6 +17,8 @@ const h = vi.hoisted(() => ({
   product: null as Record<string, unknown> | null,
   resolved: [] as unknown[],
   takenDown: false,
+  board: [] as Array<Record<string, unknown>>,
+  boardReads: 0,
 }));
 vi.mock("@/lib/sites/reporting/takedowns", () => ({ isTakenDown: async () => h.takenDown }));
 vi.mock("next/headers", () => ({
@@ -50,7 +52,12 @@ vi.mock("@/lib/tenant", () => ({
     productConnections: { getById: async () => h.product },
   }),
 }));
-vi.mock("@/lib/waitlist/leaderboard", () => ({ getLeaderboard: async () => [] }));
+vi.mock("@/lib/waitlist/leaderboard", () => ({
+  getLeaderboard: async () => {
+    h.boardReads++;
+    return h.board;
+  },
+}));
 vi.mock("@/lib/i18n/launchTranslations", async (orig) => ({
   ...(await orig<object>()),
   approvedLaunchLanguages: async () => ["fr"],
@@ -75,6 +82,8 @@ vi.mock("@/components/waitlist/SignupSuccess", () => ({
 }));
 
 const { hostedMetadata, renderHostedPage } = await import("./hosted");
+const { draftPageParts } = await import("@/components/sites/blocks/renderBlockPage");
+const { BlockPage } = await import("@/components/sites/blocks/BlockPage");
 
 const CAMPAIGN = {
   id: "camp1",
@@ -118,6 +127,8 @@ beforeEach(() => {
   h.product = null;
   h.resolved = [];
   h.takenDown = false;
+  h.board = [];
+  h.boardReads = 0;
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -213,6 +224,84 @@ describe("by the idea's status", () => {
     const html = await render();
     expect(isBlockPage(html)).toBe(true);
     expect(html).not.toContain("<form");
+  });
+});
+
+describe("the Leaderboard and Status check blocks", () => {
+  /** The live page with these blocks just above the Footer. */
+  function liveWith(...extra: Array<Record<string, unknown>>) {
+    const draft = (h.live as { draft: { blocks: unknown[] } }).draft;
+    draft.blocks = [...draft.blocks.slice(0, -1), ...extra, draft.blocks[draft.blocks.length - 1]];
+  }
+  const ROWS = [{ rank: 1, amount_referred: 4, first_name: "Ana", last_name: "S.", email: "a***@e***.com", phone: null }];
+
+  it("reads the leaderboard only for a page that shows one, and draws its masked rows", async () => {
+    blocksOn();
+    h.campaign = { ...CAMPAIGN, usesLeaderboard: true, leaderboardLength: 3 };
+    h.board = ROWS;
+    expect(await render()).not.toContain("Ana S.");
+    expect(h.boardReads).toBe(0);
+    liveWith({ id: "leaderboard", kind: "leaderboard", hidden: false, heading: "Top inviters", line: "" });
+    const html = await render();
+    expect(h.boardReads).toBe(1);
+    expect(html).toContain("Top inviters");
+    expect(html).toContain("Ana S.");
+    expect(html).toContain("4 referrals");
+    expect(html).not.toContain("a***@");
+  });
+
+  it("draws no Leaderboard when the idea has none", async () => {
+    blocksOn();
+    h.campaign = { ...CAMPAIGN, usesLeaderboard: false, leaderboardLength: 3 };
+    h.board = ROWS;
+    liveWith({ id: "leaderboard", kind: "leaderboard", hidden: false, heading: "Top inviters", line: "" });
+    const html = await render();
+    expect(html).not.toContain('class="ygp-board"');
+    expect(h.boardReads).toBe(0);
+  });
+
+  it("has Check your place once: under the form, or open in the Status check block", async () => {
+    blocksOn();
+    const before = await render();
+    expect(before.match(/Signed up before\?/g)).toHaveLength(1);
+    liveWith({ id: "status_check", kind: "status_check", hidden: false, heading: "Already on the list?", line: "" });
+    const html = await render();
+    expect(html).not.toContain("Signed up before?");
+    expect(html.match(/Enter the email you signed up with\./g)).toHaveLength(2);
+    expect(html.match(/<input[^>]*type="email"[^>]*aria-label="Enter the email you signed up with\."/g)).toHaveLength(1);
+    expect(html).toMatch(/<section class="ygp-status"[^>]*><h2[^>]*>Already on the list\?<\/h2><form/);
+  });
+
+  it("draws the same Leaderboard and Status check in the editor's preview as on the address", async () => {
+    blocksOn();
+    h.campaign = { ...CAMPAIGN, usesLeaderboard: true, leaderboardLength: 3 };
+    h.board = ROWS;
+    const parts = await draftPageParts({ tenantId: "ten_A", region: "us", source: "idtoken" }, h.campaign as never, TENANT as never, (h.live as { draft: never }).draft);
+    // Read whenever the idea has a leaderboard, so a block added in the editor draws at once.
+    expect(parts.leaderboard).toEqual([{ rank: 1, name: "Ana S.", referrals: "4 referrals" }]);
+    expect(parts.status).not.toBeNull();
+    liveWith(
+      { id: "leaderboard", kind: "leaderboard", hidden: false, heading: "Top inviters", line: "" },
+      { id: "status_check", kind: "status_check", hidden: false, heading: "Already on the list?", line: "" },
+    );
+    const draft = (h.live as { draft: never }).draft;
+    const preview = renderToStaticMarkup(
+      createElement(BlockPage, { draft, tokens: parts.tokens[(draft as { look: "friendly" }).look], locale: parts.locale, dir: parts.dir, brandName: parts.brandName, t: (k: string) => parts.words[k] ?? k, count: parts.count, notes: parts.notes, form: parts.form, status: parts.status, leaderboard: parts.leaderboard, footer: parts.footer }),
+    );
+    const address = await render();
+    const section = (html: string, cls: string) => html.match(new RegExp(`<section class="${cls}"[\\s\\S]*?</section>`))?.[0];
+    expect(section(preview, "ygp-board")).toBeDefined();
+    expect(section(preview, "ygp-board")).toBe(section(address, "ygp-board"));
+    expect(section(preview, "ygp-status")?.replace(/<form[\s\S]*$/, "")).toBe(section(address, "ygp-status")?.replace(/<form[\s\S]*$/, ""));
+  });
+
+  it("keeps the status check on a closed list, once", async () => {
+    blocksOn();
+    h.campaign = { ...CAMPAIGN, archivedAt: "2026-12-12T00:00:00Z" };
+    liveWith({ id: "status_check", kind: "status_check", hidden: false, heading: "Already on the list?", line: "" });
+    const html = await render();
+    expect(html).not.toContain("Signed up before?");
+    expect(html.match(/aria-label="Enter the email you signed up with\."/g)).toHaveLength(1);
   });
 });
 

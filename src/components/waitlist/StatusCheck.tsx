@@ -28,12 +28,15 @@ export function StatusCheck({
   campaignId,
   buttonColor,
   defaultOpen = false,
+  bare = false,
   messages,
   locale,
 }: {
   campaignId: string;
   buttonColor: string;
   defaultOpen?: boolean;
+  /** Under a heading of its own (a page's Status check block): the form leaves out its own. */
+  bare?: boolean;
   messages: MessageCatalog;
   locale: string;
 }) {
@@ -161,7 +164,7 @@ export function StatusCheck({
       className="space-y-3 rounded-xl border border-neutral-200 p-5 dark:border-neutral-800"
     >
       <div className="space-y-1 text-center">
-        <h2 className="text-base font-semibold">{t("widget.status.checkStatus")}</h2>
+        {bare ? null : <h2 className="text-base font-semibold">{t("widget.status.checkStatus")}</h2>}
         <p className="text-xs text-neutral-500">{t("widget.status.enterEmail")}</p>
       </div>
       <div className="flex gap-2">
@@ -169,6 +172,7 @@ export function StatusCheck({
           type="email"
           required
           value={email}
+          aria-label={t("widget.status.enterEmail")}
           placeholder={t("widget.signup.emailPlaceholder")}
           onChange={(e) => setEmail(e.target.value)}
           className="flex-1 rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"

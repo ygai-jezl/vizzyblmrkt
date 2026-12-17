@@ -165,5 +165,7 @@
   "page.report.unknown": "We couldn't find that page.",
   "page.report.back": "Back to the page",
   "page.howItWorks.heading": "How it works",
-  "page.benefits.heading": "What you get"
+  "page.benefits.heading": "What you get",
+  "page.leaderboard.heading": "Top inviters",
+  "page.statusCheck.heading": "Already on the list?"
 }

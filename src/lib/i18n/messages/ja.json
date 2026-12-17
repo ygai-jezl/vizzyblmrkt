@@ -135,5 +135,7 @@
   "article.translatedNote": "原文から翻訳し、当チームが確認しました。",
   "widget.language.viewIn": "このページを日本語で見る",
   "page.howItWorks.heading": "ご利用の流れ",
-  "page.benefits.heading": "得られるもの"
+  "page.benefits.heading": "得られるもの",
+  "page.leaderboard.heading": "招待数ランキング",
+  "page.statusCheck.heading": "すでに登録済みですか？"
 }

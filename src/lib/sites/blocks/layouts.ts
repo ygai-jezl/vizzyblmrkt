@@ -190,11 +190,54 @@ const STEPS: CssPart = {
 `,
 };
 
+/** Leaderboard and Status check: a heading and a line over the rows or the form. */
+const SHORT: CssPart = {
+  all: `
+.ygp-board,.ygp-status{display:flex;flex-direction:column;gap:12px}
+.ygp-sub{margin:0;color:var(--yg-muted);white-space:pre-line}
+`,
+  looks: {
+    bold: `
+.ygp-board .ygp-h2,.ygp-status .ygp-h2{text-transform:uppercase;letter-spacing:.04em}
+`,
+    dark: `
+.ygp-status{background:var(--yg-surface);border-radius:var(--yg-radius);padding:28px}
+`,
+    showcase: `
+.ygp-status{border:1px solid var(--yg-hairline);border-radius:var(--yg-radius);padding:28px}
+`,
+    friendly: `
+.ygp-board,.ygp-status{background:var(--yg-surface);border-radius:calc(var(--yg-radius) * 2 + 8px);padding:32px}
+`,
+  },
+};
+
+/** The leaderboard's rows: a rank, a name and the referrals on one line each. */
+const BOARD: CssPart = {
+  all: `
+.ygp-board-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.ygp-board-list li{display:flex;justify-content:space-between;gap:12px;padding:10px 14px;border:1px solid var(--yg-hairline);border-radius:var(--yg-radius)}
+.ygp-rank{color:var(--yg-muted);font-variant-numeric:tabular-nums}
+`,
+};
+
+/** The status check's own parts carry their own colours, so they are repainted from the look as the form's are. */
+const STATUS: CssPart = {
+  all: `
+.ygp-status form{border-color:var(--yg-border)!important}
+.ygp-status input{background:var(--yg-ground)!important;color:var(--yg-ink)!important;border-color:var(--yg-border)!important}
+.ygp-status .text-neutral-500,.ygp-status .text-neutral-400{color:var(--yg-muted)!important}
+.ygp-status button.text-white{color:var(--yg-accent-text)!important}
+`,
+};
+
 /** The rules each kind of block brings, in the order they go into the page's style. */
 const BLOCK_CSS: Partial<Record<BlockKind, CssPart[]>> = {
   problem: [PROBLEM],
   how_it_works: [LIST, STEPS],
   benefits: [LIST],
+  leaderboard: [SHORT, BOARD],
+  status_check: [SHORT, STATUS],
 };
 const BLOCK_CSS_ORDER = Object.keys(BLOCK_CSS) as BlockKind[];
 

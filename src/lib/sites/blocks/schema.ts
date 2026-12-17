@@ -14,7 +14,7 @@ import { PAGE_LOOK_KEYS } from "@/lib/looks/keys";
  */
 
 /** Every kind of block this code knows: the Hero first and the Footer last, the others in the order Add a block lists them. */
-export const BLOCK_KINDS = ["hero", "waitlist", "problem", "how_it_works", "benefits", "count", "proof", "faq", "footer"] as const;
+export const BLOCK_KINDS = ["hero", "waitlist", "problem", "how_it_works", "benefits", "count", "proof", "faq", "leaderboard", "status_check", "footer"] as const;
 export type BlockKind = (typeof BLOCK_KINDS)[number];
 
 /**
@@ -74,6 +74,9 @@ export const BLOCK_LIMITS = {
   steps: 4,
   benefitsMin: 2,
   benefits: 4,
+  /** Leaderboard and Status check. */
+  shortHeading: 80,
+  shortLine: 200,
 } as const;
 
 /** The Count block's line carries the number here. */
@@ -235,6 +238,24 @@ export const BenefitsBlockSchema = z.object({
   items: z.array(BenefitSchema).min(BLOCK_LIMITS.benefitsMin).max(BLOCK_LIMITS.benefits),
 });
 
+/** The idea's own leaderboard: its rows are read when the page is drawn, never kept in a draft. */
+export const LeaderboardBlockSchema = z.object({
+  id: blockId,
+  kind: z.literal("leaderboard"),
+  hidden: z.boolean(),
+  heading: line(BLOCK_LIMITS.shortHeading),
+  line: text(BLOCK_LIMITS.shortLine),
+});
+
+/** Check your place, open on the page; the Waitlist then leaves out its own link to it. */
+export const StatusCheckBlockSchema = z.object({
+  id: blockId,
+  kind: z.literal("status_check"),
+  hidden: z.boolean(),
+  heading: line(BLOCK_LIMITS.shortHeading),
+  line: text(BLOCK_LIMITS.shortLine),
+});
+
 export const BlockSchema = z.discriminatedUnion("kind", [
   HeroBlockSchema,
   WaitlistBlockSchema,
@@ -244,6 +265,8 @@ export const BlockSchema = z.discriminatedUnion("kind", [
   CountBlockSchema,
   ProofBlockSchema,
   FaqBlockSchema,
+  LeaderboardBlockSchema,
+  StatusCheckBlockSchema,
   FooterBlockSchema,
 ]);
 export type Block = z.infer<typeof BlockSchema>;
@@ -256,6 +279,8 @@ export type FooterBlock = z.infer<typeof FooterBlockSchema>;
 export type ProblemBlock = z.infer<typeof ProblemBlockSchema>;
 export type HowItWorksBlock = z.infer<typeof HowItWorksBlockSchema>;
 export type BenefitsBlock = z.infer<typeof BenefitsBlockSchema>;
+export type LeaderboardBlock = z.infer<typeof LeaderboardBlockSchema>;
+export type StatusCheckBlock = z.infer<typeof StatusCheckBlockSchema>;
 /** A block Vizzy writes and changes. */
 export type VizzyBlock = Extract<Block, { kind: VizzyBlockKind }>;
 

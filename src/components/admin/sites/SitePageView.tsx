@@ -375,6 +375,8 @@ export function SitePageView({
       count={parts.count}
       notes={parts.notes}
       form={parts.form}
+      status={parts.status}
+      leaderboard={parts.leaderboard}
       footer={parts.footer}
       edit={canChange ? edit : undefined}
       frame={frameBlock}

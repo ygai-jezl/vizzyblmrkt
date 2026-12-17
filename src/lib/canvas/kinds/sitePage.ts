@@ -93,6 +93,9 @@ function blockSays(block: Block): string {
       return OUTLINE_WORDS.steps(block.steps.filter((s) => s.title).length);
     case "benefits":
       return OUTLINE_WORDS.items(block.items.filter((i) => i.title).length);
+    case "leaderboard":
+    case "status_check":
+      return block.heading || block.line;
   }
 }
 

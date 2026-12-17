@@ -42,15 +42,15 @@ export function firstDraft(
 }
 
 /** The catalogue words a block added from Add a block starts with, so the editor can carry them in the page's language. */
-export const STARTING_WORD_KEYS = ["page.count.line", "page.howItWorks.heading", "page.benefits.heading"] as const;
+export const STARTING_WORD_KEYS = ["page.count.line", "page.howItWorks.heading", "page.benefits.heading", "page.leaderboard.heading", "page.statusCheck.heading"] as const;
 
 /**
  * A block added from Add a block (SITES_FULL_EDITOR_ENABLED), with the words it starts with: a
  * fixed mapping from the page language's catalogue, with no model call and no credits, as the
  * first draft's. Count takes its default line; Proof and FAQ start with one empty quote or
  * question and Problem empty; How it works and Benefits take their heading and three empty steps or
- * items. Each is shown, so it is on the page at once and can be filled in place, though visitors
- * see one only once it has words.
+ * items; Leaderboard and Status check take their heading. Each is shown, so it is on the page at
+ * once and can be filled in place, though visitors see one only once it has words.
  */
 export function startingBlock(kind: HideableKind, t: (key: string) => string, id: string): Block {
   const three = () => Array.from({ length: 3 }, () => ({ title: "", line: "" }));
@@ -61,6 +61,8 @@ export function startingBlock(kind: HideableKind, t: (key: string) => string, id
     problem: () => ({ kind, heading: "", body: "" }),
     how_it_works: () => ({ kind, heading: fit(t("page.howItWorks.heading"), BLOCK_LIMITS.sectionHeading), steps: three() }),
     benefits: () => ({ kind, heading: fit(t("page.benefits.heading"), BLOCK_LIMITS.sectionHeading), items: three() }),
+    leaderboard: () => ({ kind, heading: fit(t("page.leaderboard.heading"), BLOCK_LIMITS.shortHeading), line: "" }),
+    status_check: () => ({ kind, heading: fit(t("page.statusCheck.heading"), BLOCK_LIMITS.shortHeading), line: "" }),
   };
   return BlockSchema.parse({ id, hidden: false, ...(start[kind]() as object) });
 }

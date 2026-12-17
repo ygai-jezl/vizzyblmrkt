@@ -135,5 +135,7 @@
   "article.translatedNote": "Traduit de l’original et vérifié par notre équipe.",
   "widget.language.viewIn": "Voir cette page en français",
   "page.howItWorks.heading": "Comment ça marche",
-  "page.benefits.heading": "Ce que vous obtenez"
+  "page.benefits.heading": "Ce que vous obtenez",
+  "page.leaderboard.heading": "Meilleurs parrains",
+  "page.statusCheck.heading": "Déjà sur la liste ?"
 }

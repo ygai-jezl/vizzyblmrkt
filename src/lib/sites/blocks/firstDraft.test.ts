@@ -78,12 +78,13 @@ describe("startingBlock", () => {
     expect(startingBlock("count", t("en"), "count")).toMatchObject({ hidden: false, line: "Join {count} others" });
   });
 
-  it("starts every block the editor can add, shown, valid, and drawn only once it has words", () => {
+  it("starts every block the editor can add, shown and valid, drawn for visitors once it has words", () => {
     for (const kind of HIDEABLE_BLOCKS as HideableKind[]) {
       const block = startingBlock(kind, t("en"), kind);
       expect(BlockSchema.safeParse(block).success, kind).toBe(true);
       expect(shownWhileEditing(block), kind).toBe(true);
-      expect(isBlockShown(block), kind).toBe(kind === "count");
+      // Count, Leaderboard and Status check show their starting words; the rest wait for the person's.
+      expect(isBlockShown(block), kind).toBe(kind === "count" || kind === "leaderboard" || kind === "status_check");
     }
   });
 

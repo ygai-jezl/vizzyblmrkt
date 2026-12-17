@@ -11,7 +11,9 @@ import { Hero } from "./Hero";
 import { HowItWorksBlock } from "./HowItWorksBlock";
 import { ProblemBlock } from "./ProblemBlock";
 import { ProofBlock } from "./ProofBlock";
-import type { PageWords } from "./types";
+import { LeaderboardBlock } from "./LeaderboardBlock";
+import { StatusCheckBlock } from "./StatusCheckBlock";
+import type { LeaderboardRow, PageWords, StatusParts } from "./types";
 import { WaitlistBlock } from "./WaitlistBlock";
 
 export interface BlockPageProps {
@@ -28,6 +30,13 @@ export interface BlockPageProps {
   notes: string[];
   /** The form, You're in, the closed state or Get started, drawn by the caller. */
   form: ReactNode;
+  /**
+   * Check your place, drawn by the caller: its link goes under the form, or the Status check block
+   * shows it open. None when the visitor already sees their place (You're in).
+   */
+  status?: StatusParts | null;
+  /** The idea's leaderboard rows, read when the page is drawn; null when the idea has no leaderboard. */
+  leaderboard?: LeaderboardRow[] | null;
   footer: FooterLinks;
   /** Anything that goes first, such as the visit beacon. */
   before?: ReactNode;
@@ -41,7 +50,10 @@ export interface BlockPageProps {
 }
 
 /** What `drawBlock` needs besides the block: the parts of BlockPageProps every block may use. */
-type DrawParts = Pick<BlockPageProps, "tokens" | "brandName" | "t" | "count" | "notes" | "form" | "footer" | "edit">;
+type DrawParts = Pick<BlockPageProps, "tokens" | "brandName" | "t" | "count" | "notes" | "form" | "footer" | "edit" | "status" | "leaderboard"> & {
+  /** The Status check block is drawn, so the Waitlist leaves out its own link. */
+  statusOnPage?: boolean;
+};
 
 /** One block as visitors see it, or null when there is nothing to draw (Count before anyone joined). */
 export function drawBlock(block: Block, p: DrawParts): ReactNode {
@@ -52,6 +64,7 @@ export function drawBlock(block: Block, p: DrawParts): ReactNode {
       return (
         <WaitlistBlock block={block} notes={p.notes} edit={p.edit}>
           {p.form}
+          {p.statusOnPage ? null : p.status?.link}
         </WaitlistBlock>
       );
     case "count":
@@ -68,6 +81,14 @@ export function drawBlock(block: Block, p: DrawParts): ReactNode {
       return <HowItWorksBlock block={block} edit={p.edit} />;
     case "benefits":
       return <BenefitsBlock block={block} edit={p.edit} />;
+    case "leaderboard":
+      return p.leaderboard && (p.edit || p.leaderboard.length > 0) ? <LeaderboardBlock block={block} rows={p.leaderboard} edit={p.edit} /> : null;
+    case "status_check":
+      return p.status ? (
+        <StatusCheckBlock block={block} edit={p.edit}>
+          {p.status.open}
+        </StatusCheckBlock>
+      ) : null;
   }
 }
 
@@ -85,10 +106,12 @@ export function BlockPage(props: BlockPageProps) {
   const { draft, tokens, locale, dir, before, edit, frame } = props;
   const footerBlock = blockOf(draft, "footer");
   const framed = (block: Block, node: ReactNode) => (frame ? frame(block, node) : node);
+  const shows = (block: Block) => (edit ? shownWhileEditing(block) : isBlockShown(block));
+  const parts: DrawParts = { ...props, statusOnPage: !!props.status && draft.blocks.some((b) => b.kind === "status_check" && shows(b)) };
   const drawn: Array<{ block: Block; node: ReactNode }> = [];
   for (const block of draft.blocks) {
-    if (block.kind === "footer" || !(edit ? shownWhileEditing(block) : isBlockShown(block))) continue;
-    const node = drawBlock(block, props);
+    if (block.kind === "footer" || !shows(block)) continue;
+    const node = drawBlock(block, parts);
     if (node !== null) drawn.push({ block, node: framed(block, node) });
   }
   const main: ReactNode[] = [];
@@ -110,7 +133,7 @@ export function BlockPage(props: BlockPageProps) {
       <style>{blockPageCss(tokens, draft.blocks.map((b) => b.kind))}</style>
       {before}
       <main className="ygp-main">{main}</main>
-      {framed(footerBlock, drawBlock(footerBlock, props))}
+      {framed(footerBlock, drawBlock(footerBlock, parts))}
     </div>
   );
 }

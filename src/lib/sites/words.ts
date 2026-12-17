@@ -386,6 +386,8 @@ export const SITE_EDITOR_WORDS = {
     problem: "Problem",
     how_it_works: "How it works",
     benefits: "Benefits",
+    leaderboard: "Leaderboard",
+    status_check: "Status check",
   },
   fields: {
     eyebrow: "Short line above the heading",
@@ -408,6 +410,7 @@ export const SITE_EDITOR_WORDS = {
     stepLine: "Step {n} line",
     benefitTitle: "Benefit {n} title",
     benefitLine: "Benefit {n} line",
+    sectionLine: "Line under the heading",
   },
 } as const;
 

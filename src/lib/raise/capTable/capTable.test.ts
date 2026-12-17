@@ -338,12 +338,12 @@ describe("the cap table's words", () => {
     expect(capTableItemLines(t)).toEqual({
       cap_table: "From Ledgerly: 10,000,000 fully diluted, 4 share classes. Add Ledgerly's export as the file.",
       option_pool: "From Ledgerly: 1,000,000 reserved, 420,000 left.",
-      earlier_rounds: "From Ledgerly: SAFEs or notes, 3 Mar 2026, $500,000 raised. Priced round, 1 May 2023, $8,000,000 post money. 2 SAFEs, $750,000 in SAFEs and notes.",
+      earlier_rounds: "From Ledgerly: SAFEs or notes, 3 Mar 2026, $500,000 raised in USD. Priced round, 1 May 2023, $8,000,000 post money. 2 SAFEs, $750,000 in SAFEs and notes.",
     });
     // When the latest round is the priced one, its valuation joins it.
     if (t.state !== "read") throw new Error(t.state);
     const priced: CapTable = { ...t, figures: { ...t.figures, latestRound: { kind: "priced", closed: "2023-05-01", cashRaised: 1_500_000, currency: "USD" } } };
-    expect(capTableItemLines(priced).earlier_rounds).toBe("From Ledgerly: Priced round, 1 May 2023, $1,500,000 raised, $8,000,000 post money. 2 SAFEs, $750,000 in SAFEs and notes.");
+    expect(capTableItemLines(priced).earlier_rounds).toBe("From Ledgerly: Priced round, 1 May 2023, $1,500,000 raised in USD, $8,000,000 post money. 2 SAFEs, $750,000 in SAFEs and notes.");
     expect(capRoundWords({ kind: "priced", closed: "2026-03-03" })).toBe("Priced round, 3 Mar 2026");
     expect(capRoundWords({ kind: null, closed: null })).toBe("Latest round");
   });
@@ -362,10 +362,16 @@ describe("the cap table's words", () => {
   it("offers figures labelled with the tool and the day, in the company's currency", () => {
     const lines = capTableFigureLines(t);
     expect(lines).toContain("Fully diluted shares: 10,000,000 (from Ledgerly, as of 25 Nov)");
-    expect(lines).toContain("Cash raised in the SAFEs or notes of 3 Mar 2026: $500,000 (from Ledgerly, as of 25 Nov)");
+    expect(lines).toContain("Cash raised in USD in the SAFEs or notes of 3 Mar 2026: $500,000 (from Ledgerly, as of 25 Nov)");
     expect(lines).toContain("Post money valuation after the priced round of 1 May 2023: $8,000,000 (from Ledgerly, as of 25 Nov)");
     expect(lines).toContain("Notes outstanding: $100,000 (from Ledgerly, as of 25 Nov)");
     expect(capTableFigureLines({ state: "none" })).toEqual([]);
+    // A round's cash is in the first currency the tool lists, so it names that currency and is never called the round's total.
+    if (t.state !== "read") throw new Error(t.state);
+    const euro: CapTable = { ...t, figures: { ...t.figures, latestRound: { kind: "priced", closed: "2023-05-01", cashRaised: 2_000_000, currency: "EUR" } } };
+    expect(capTableFigureLines(euro)).toContain("Cash raised in EUR in the priced round of 1 May 2023: €2,000,000 (from Ledgerly, as of 25 Nov)");
+    expect(capTableItemLines(euro).earlier_rounds).toContain("Priced round, 1 May 2023, €2,000,000 raised in EUR, $8,000,000 post money.");
+    expect(capTableFigureLines(euro).join(" ")).not.toMatch(/total/i);
   });
 
   it("writes money in the currency the tool names, and a code for one the kit doesn't know", () => {

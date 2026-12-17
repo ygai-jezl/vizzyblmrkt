@@ -75,7 +75,8 @@ export type CapRoundKind = "priced" | "convertible" | null;
 
 /**
  * The latest round the tool lists: its kind, the day it closed and the cash it raised, in the
- * currency the tool names first (a round raised in two currencies gives its first, never a sum).
+ * currency the tool names first. A round raised in two currencies gives its first only, never a sum,
+ * so its words always name that currency and never call it the round's total.
  */
 export interface CapRound {
   kind: CapRoundKind;

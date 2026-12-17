@@ -43,6 +43,12 @@ export function capMoney(n: number, currency: string | null): string {
 }
 
 const count = (n: number) => formatNumber(n);
+/**
+ * " in USD": the currency a round's cash raised is in. The tool can list a round's cash in more than
+ * one currency, and the first only is read, so the amount names its currency and is never the
+ * round's total.
+ */
+const inCurrency = (currency: string | null) => (currency ? ` in ${currency.toUpperCase()}` : "");
 const plural = (n: number, one: string, many: string) => `${count(n)} ${n === 1 ? one : many}`;
 
 export const CAP_TABLE_COPY = {
@@ -154,7 +160,7 @@ export function capTableItemLines(t: CapTable): CapTableItemLines {
   // The valuation joins the latest round when it is that round's; else it has its own sentence.
   const sameRound = !!r && !!v && r.kind === "priced" && r.closed === v.closed;
   const postMoney = v ? `${capMoney(v.postMoney, v.currency)} post money` : null;
-  const roundWords = r ? [capRoundWords(r), r.cashRaised !== null ? `${capMoney(r.cashRaised, r.currency)} raised` : null, sameRound ? postMoney : null].filter(Boolean).join(", ") : null;
+  const roundWords = r ? [capRoundWords(r), r.cashRaised !== null ? `${capMoney(r.cashRaised, r.currency)} raised${inCurrency(r.currency)}` : null, sameRound ? postMoney : null].filter(Boolean).join(", ") : null;
   const valueWords = v && !sameRound ? `${capRoundWords({ kind: "priced", closed: v.closed })}, ${postMoney}` : null;
   const c = f.convertibles;
   const convWords = c
@@ -181,7 +187,7 @@ export function capTableFigureLines(t: CapTable): string[] {
   if (f.pool?.reserved != null) out.push(`Option pool reserved: ${count(f.pool.reserved)}`);
   if (f.pool?.available != null) out.push(`Option pool left: ${count(f.pool.available)}`);
   const r = f.latestRound;
-  if (r?.cashRaised != null) out.push(`Cash raised in ${roundIn(r)}: ${capMoney(r.cashRaised, r.currency)}`);
+  if (r?.cashRaised != null) out.push(`Cash raised${inCurrency(r.currency)} in ${roundIn(r)}: ${capMoney(r.cashRaised, r.currency)}`);
   const v = f.valuation;
   if (v) out.push(`Post money valuation after ${roundIn({ kind: "priced", closed: v.closed })}: ${capMoney(v.postMoney, v.currency)}`);
   if (f.rounds) out.push(`Rounds and blocks on the cap table: ${count(f.rounds)}`);

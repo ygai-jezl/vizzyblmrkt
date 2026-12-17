@@ -3343,6 +3343,7 @@ describe("The cap table in the Raise kit (RAISE_CAP_TABLE_ENABLED)", () => {
     expect(text).toContain("Only a brand with no cap table connected is never held.");
     expect(text).toContain("A held answer stays held until its words change: saving it again unchanged, even once your cap table can be read whole, never lets it back into brand search. When you or Vizzy change its words, it is checked again");
     expect(text).toContain("it stays held while its words still have a figure that could be one of your cap table's, even once your cap table is disconnected.");
+    expect(text).toContain("Any save, yours or Vizzy's, that reads one of your cap table's figures in an answer that wasn't held holds it too, even an answer the save left as it was.");
     expect(text).toContain("A number in an answer holds it when your cap table gives that number, with any currency written or none, in any script's digits.");
     expect(text).toContain("One with a decimal point and three or more digits holds by its first digits, whatever follows, such as 19.85 or 19,85 Millionen for a post money of 19,850,000.");
     expect(text).toContain("Any other holds to the digits shown, with its scale word, such as 19,850,000, $20M, 124 lacs or 1,985万, and a count of any size, in figures or words, such as 950 shares.");

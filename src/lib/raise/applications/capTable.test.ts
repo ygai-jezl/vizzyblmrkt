@@ -17,8 +17,11 @@ import { PLANNING } from "@/lib/connectors/testing/signals";
 import { answerWarnings } from "./checks";
 import { APPLICATIONS_CAP_TABLE_NOTE, APPLICATIONS_NOTE, applicationCapTableRead, applicationCreate, applicationRead, applicationSave, applicationsAgentRead, applicationsForVizzy, capTableForVizzy } from "./api";
 import { applicationSource, applicationVersion } from "./search";
+import { indexInBackground } from "@/lib/search/indexer";
 import { readApplication } from "./store";
 import type { ApplicationCapTable, ApplicationView } from "./types";
+
+vi.mock("@/lib/search/indexer", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/search/indexer")>()), indexInBackground: vi.fn() }));
 
 // The connected cap table's figures in application drafts (RAISE_CAP_TABLE_ENABLED): offered once
 // for the whole application, labelled with the tool and the day, read live and never kept by the
@@ -370,6 +373,49 @@ describe("the cap table in application drafts", () => {
     );
     const after = (await readApplication(ACME, id, { db }))!;
     expect(after.questions[1]).toMatchObject({ answer: MONEY, by: "vizzy", capHeld: true });
+  });
+
+  const vizzySaves = async (id: string, answers: Array<[number, string]>) => {
+    const app = (await readApplication(ACME, id, { db }))!;
+    return authorRaiseApplication(
+      {
+        ctx: ACME,
+        input: { kind: "raise_application", scope: { applicationId: id }, mode: "answer", baseVersion: app.version, answers: answers.map(([i, answer]) => ({ questionId: app.questions[i]!.id, answer })) },
+        brief: "",
+        made: { unstamped: "loops_off" } as never,
+      } as never,
+      deps() as never,
+    );
+  };
+
+  it("holds unchanged words when Vizzy's save reads a figure in them, as a person's save does, and indexes the hold", async () => {
+    vi.stubEnv("SEARCH_INDEX_ENABLED", "true");
+    const id = await make();
+    offer = null;
+    await saveAnswers(id, MONEY, "");
+    await vizzySaves(id, [[2, "We have 10,000,000 shares."]]);
+    expect(await held(id)).toEqual([false, false, false]);
+    offer = READ;
+    vi.mocked(indexInBackground).mockClear();
+    // Vizzy sends its own words again, unchanged: the person's answer it didn't touch is held too.
+    await vizzySaves(id, [[2, "We have 10,000,000 shares."]]);
+    const after = (await readApplication(ACME, id, { db }))!;
+    expect(await held(id)).toEqual([false, true, true]);
+    expect(after.questions[1]).toMatchObject({ answer: MONEY, by: "usr_admin" });
+    expect(after.questions[2]).toMatchObject({ by: "vizzy", at: NOW.toISOString() });
+    expect(vi.mocked(indexInBackground).mock.calls.map((c) => c[2])).toEqual([applicationVersion(after)]);
+    // Nothing more to hold: the save writes nothing.
+    await vizzySaves(id, [[2, "We have 10,000,000 shares."]]);
+    expect((await readApplication(ACME, id, { db }))!.version).toBe(after.version);
+  });
+
+  it("decides a hold again when Vizzy changes the words: none left to hold lifts it, one could still be keeps it", async () => {
+    const id = await make();
+    await vizzySaves(id, [[1, MONEY], [2, MONEY]]);
+    expect(await held(id)).toEqual([false, true, true]);
+    offer = null;
+    await vizzySaves(id, [[1, "We make coffee."], [2, "We raised $1,750,000 in our seed round."]]);
+    expect(await held(id)).toEqual([false, false, true]);
   });
 
   it("says a figure couldn't be checked without naming a tool it doesn't know", async () => {

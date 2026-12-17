@@ -180,6 +180,8 @@ export interface SkippedQuestion {
 export interface VizzyAnswersSaved {
   application: RaiseApplication;
   saved: number;
+  /** Answers this save left as they were and now holds out of brand search, for the index to drop. */
+  held: number;
   /** The questions left because a person wrote them, in page order; empty with `replace`. */
   skipped: SkippedQuestion[];
 }
@@ -220,16 +222,22 @@ export async function saveVizzyAnswers(ctx: TenantContext, id: string, input: Vi
       if (answer && !left.has(x.questionId)) next.set(x.questionId, answer);
     }
     let saved = 0;
+    let held = 0;
     const questions = a.questions.map((q) => {
       const answer = next.get(q.id);
-      if (answer === undefined || (answer === q.answer && q.by === "vizzy")) return q;
+      if (answer === undefined || (answer === q.answer && q.by === "vizzy")) {
+        // Words this save leaves as they are: its read may add a hold, as a person's save does, and never lifts one.
+        if (q.capHeld || !q.answer || !capFlagsOf(q, q.answer, input.capHold).capHeld) return q;
+        held += 1;
+        return { ...q, capHeld: true as const };
+      }
       saved += 1;
       // The same words keep their hold (capFlagsOf), whoever saves them.
       const { capHeld: _was, ...rest } = q;
       return { ...rest, answer, by: "vizzy", at, ...capFlagsOf(q, answer, input.capHold) };
     });
-    if (!saved) {
-      outcome = { ok: true, value: { application: a, saved: 0, skipped } };
+    if (!saved && !held) {
+      outcome = { ok: true, value: { application: a, saved: 0, held: 0, skipped } };
       return null;
     }
     const doc = parseRaiseApplication({ ...a, questions, version: a.version + 1, updatedAt: at, updatedBy: "vizzy" });
@@ -237,7 +245,7 @@ export async function saveVizzyAnswers(ctx: TenantContext, id: string, input: Vi
       outcome = fail(400, "invalid_input");
       return null;
     }
-    outcome = { ok: true, value: { application: doc, saved, skipped } };
+    outcome = { ok: true, value: { application: doc, saved, held, skipped } };
     return { questions: doc.questions, version: doc.version, updatedAt: at, updatedBy: "vizzy" };
   });
   return outcome;

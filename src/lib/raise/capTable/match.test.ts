@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { answerWarnings } from "@/lib/raise/applications/checks";
+import { answerWarnings, blanked } from "@/lib/raise/applications/checks";
 import { capHoldsIn, capMatchText, capShownSpansIn, capSpansIn, couldHoldCapFigure, type CapValue } from "./match";
 
 // The cap table's matches in application answers. The hold's own (capHoldsIn) is deliberately
@@ -132,6 +132,27 @@ describe("the hold's balance", () => {
     for (const f of ["We have 1985 users.", "2 thousand users"]) expect(capHoldsIn(f, [19_850_000, 2]), f).toBe(false);
     // A range gives its scale to both ends.
     expect(capHoldsIn("We are raising 1.5 to 2 million.", [1_500_000])).toBe(true);
+  });
+});
+
+describe("blanking the figures that are the cap table's", () => {
+  it("blanks the union of spans that overlap, keeping every position", () => {
+    // A join over both parts, and each part on its own, as the shared reader may give them.
+    const text = "Post money $19 million 850 thousand, then 4.";
+    const at = text.indexOf("$");
+    const join = { at, end: at + "$19 million 850 thousand".length };
+    expect(blanked(text, [join, { at, end: at + 11 }, { at: at + 12, end: join.end }])).toBe(`Post money ${" ".repeat(join.end - at)}, then 4.`);
+    expect(blanked(text, [{ at: at + 12, end: join.end }, join])).toBe(blanked(text, [join]));
+  });
+
+  it("never flags figures whose spans share a code between them", () => {
+    const chf = (value: number): CapValue => ({ meaning: "capPostMoney", connector: "Ledgerly", connectionId: "dcn_cccccccccccccccccccc", money: true, currency: "CHF", value });
+    const text = "We raised 1,500,000 CHF 2,000,000 later.";
+    const spans = capSpansIn(text, [chf(1_500_000), chf(2_000_000)]);
+    expect(spans.length).toBe(2);
+    expect(spans[0]!.end).toBeGreaterThan(spans[1]!.at);
+    const check = { values: [chf(1_500_000), chf(2_000_000)], shown: [], unchecked: null };
+    expect(answerWarnings(text, "How much have you raised?", undefined, [], check).map((w) => w.code)).not.toContain("figures");
   });
 });
 

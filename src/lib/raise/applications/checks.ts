@@ -63,7 +63,18 @@ export async function brandFigures(ctx: TenantContext, deps: FigureDeps = {}): P
 export type CapCheck = { values: readonly CapValue[]; shown: readonly string[]; unchecked: string | null } | null;
 
 /** Some words with the given spans blanked out, keeping every other character where it was. */
-const blanked = (text: string, spans: ReadonlyArray<{ at: number; end: number }>) => spans.reduceRight((t, f) => `${t.slice(0, f.at)}${" ".repeat(f.end - f.at)}${t.slice(f.end)}`, text);
+/**
+ * Some words with the union of some spans blanked, every position kept. Spans may overlap: a code
+ * between two figures is in both, and a number joined from two parts is a figure over both besides
+ * each part's own.
+ */
+export function blanked(text: string, spans: ReadonlyArray<{ at: number; end: number }>): string {
+  const cut = new Uint8Array(text.length);
+  for (const { at, end } of spans) cut.fill(1, Math.max(0, at), Math.min(text.length, end));
+  let out = "";
+  for (let i = 0; i < text.length; i++) out += cut[i] ? " " : text[i];
+  return out;
+}
 
 /** What to check in one answer before it goes in the form. Pure. */
 export function answerWarnings(answer: string, question: string, limit: AnswerLimit | undefined, figures: readonly string[], cap: CapCheck = null): AnswerWarning[] {

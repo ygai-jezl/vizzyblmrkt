@@ -3321,6 +3321,7 @@ describe("The cap table in the Raise kit (RAISE_CAP_TABLE_ENABLED)", () => {
   it("lists the post money valuation among the totals, a round's first currency by name, and one offer per application", () => {
     const text = md("data-room", { raiseCapTable: true, applicationsCapTable: true });
     expect(text).toContain("the latest priced round's post money valuation, and SAFEs and notes. Never who holds what.");
+    expect(text).toContain("An amount your tool gives with no currency is left out, and the Room says so; when that is the latest priced round's post money, no older round's takes its place.");
     expect(text).toContain('shows the first currency your tool lists, named, such as "$500,000 raised in USD", never as the round\'s total');
     expect(text).toContain("Each application draft is offered these figures once, as one list for the whole application");
   });

@@ -80,6 +80,8 @@ export const CAP_TABLE_COPY = {
   partialUntil: (tool: string, why: string) => `${why} Until then, some of ${tool || "your cap table"} isn't listed here, and a figure that isn't listed can't be checked against it.`,
   /** The tool gave some money with no currency, which the connectors leave out (capUnpriced): it isn't listed, and no sum of rounds is given. */
   unpriced: (tool: string) => `${tool || "Your cap table tool"} gives some amounts with no currency, which YouGrow leaves out, so a figure that isn't listed here can't be checked against it.`,
+  /** The same in the Room, after its rounds: the money left out is never shown, and no older round's post money stands in for it. */
+  unpricedRoom: (tool: string) => `${tool || "Your cap table tool"} gives some amounts with no currency, such as a round's cash or post money, and YouGrow leaves those out.`,
   from: (tool: string) => `From ${tool || "your cap table tool"}`,
   addExport: (tool: string) => `Add ${tool ? `${tool}'s` : "its"} export as the file.`,
   /** The label on each figure offered to an application answer. */
@@ -181,7 +183,8 @@ export function capTableItemLines(t: CapTable): CapTableItemLines {
   const convWords = c
     ? [c.safes !== null ? plural(c.safes, "SAFE", "SAFEs") : null, c.invested !== null ? `${capMoney(c.invested, c.currency)} in SAFEs and notes` : null].filter(Boolean).join(", ")
     : "";
-  const roundsLine = [roundWords ? `${roundWords}.` : null, valueWords ? `${valueWords}.` : null, convWords ? `${convWords.charAt(0).toUpperCase()}${convWords.slice(1)}.` : null].filter(Boolean).join(" ");
+  const unpriced = t.unpriced ? CAP_TABLE_COPY.unpricedRoom(t.connector) : null;
+  const roundsLine = [roundWords ? `${roundWords}.` : null, valueWords ? `${valueWords}.` : null, convWords ? `${convWords.charAt(0).toUpperCase()}${convWords.slice(1)}.` : null, unpriced].filter(Boolean).join(" ");
   out.earlier_rounds = roundsLine ? `${from}: ${roundsLine}` : (refusal("earlier_rounds") ?? undefined);
 
   for (const k of Object.keys(out) as CapTableItem[]) if (!out[k]) delete out[k];

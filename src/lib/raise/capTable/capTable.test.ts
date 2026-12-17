@@ -259,6 +259,12 @@ describe("reading the cap table", () => {
     // A priced round with no post money figure, or SAFEs and notes, give none.
     const none = { ...values, rows: [{ keys: { day: "2026-01-01", kind: "share_class", currency: null }, m: { capPostMoney: null } }, values.rows[0]!] };
     expect(capTableFigures({ values: none }, "2026-12-01").valuation).toBeNull();
+    // Never an older round's in place of the latest priced round's: one left with no figure, in either list, gives none.
+    const older = { ...values, rows: [{ keys: { day: "2025-09-09", kind: "share_class", currency: null }, m: { capPostMoney: null } }, ...values.rows] };
+    expect(capTableFigures({ values: older }, "2026-12-01").valuation).toBeNull();
+    const laterRound = { ...READS.rounds!, rows: [...READS.rounds!.rows, { keys: { day: "2025-09-09", kind: "share_class", currency: null }, m: { capCashRaised: null } }] };
+    expect(capTableFigures({ values, rounds: laterRound }, "2026-12-01").valuation).toBeNull();
+    expect(capTableFigures({ values, rounds: READS.rounds! }, "2026-12-01").valuation).toEqual({ closed: "2023-05-01", postMoney: 8_000_000, currency: "USD" });
     // The latest round is the latest by day, whatever order the tool lists them in.
     const seed = READS.rounds!.rows.slice(1, 2);
     expect(capTableFigures({ rounds: { ...READS.rounds!, rows: [...seed, READS.rounds!.rows[2]!] } }, "2026-12-01").latestRound).toEqual({ kind: "priced", closed: "2023-05-01", cashRaised: 1_500_000, currency: "USD" });
@@ -474,6 +480,15 @@ describe("the cap table's words", () => {
     if (t.state !== "read") throw new Error(t.state);
     const priced: CapTable = { ...t, figures: { ...t.figures, latestRound: { kind: "priced", closed: "2023-05-01", cashRaised: 1_500_000, currency: "USD" } } };
     expect(capTableItemLines(priced).earlier_rounds).toBe("From Ledgerly: Priced round, 1 May 2023, $1,500,000 raised in USD, $8,000,000 post money. 2 SAFEs, $750,000 in SAFEs and notes.");
+    // Money given with no currency: the Room says so after the rounds, and shows no older post money as the valuation.
+    const unpriced = { ...READS.rounds!, rows: [...READS.rounds!.rows, { keys: { day: "2025-09-09", kind: "share_class", currency: null }, m: { capCashRaised: null } }], unpriced: true } as UseRead;
+    const values = { ...READS.round_values!, rows: [{ keys: { day: "2025-09-09", kind: "share_class", currency: null }, m: { capPostMoney: null } }, ...READS.round_values!.rows], unpriced: true } as UseRead;
+    const room: CapTable = { ...t, figures: capTableFigures({ rounds: unpriced, values }, "2026-12-01"), unpriced: true, whole: false };
+    expect(capTableItemLines(room).earlier_rounds).toBe(
+      "From Ledgerly: SAFEs or notes, 3 Mar 2026, $500,000 raised in USD. Ledgerly gives some amounts with no currency, such as a round's cash or post money, and YouGrow leaves those out.",
+    );
+    expect(capTableItemLines({ ...room, figures: { ...room.figures, latestRound: null } }).earlier_rounds).toBe(`From Ledgerly: ${CAP_TABLE_COPY.unpricedRoom("Ledgerly")}`);
+    expect(dashesIn(CAP_TABLE_COPY.unpricedRoom(""))).toEqual([]);
     expect(capRoundWords({ kind: "priced", closed: "2026-03-03" })).toBe("Priced round, 3 Mar 2026");
     expect(capRoundWords({ kind: null, closed: null })).toBe("Latest round");
   });

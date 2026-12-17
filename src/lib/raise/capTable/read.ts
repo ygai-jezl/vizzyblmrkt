@@ -270,9 +270,14 @@ export function capTableFigures(reads: Partial<Record<CapTablePart, UseRead>>, t
   const rounds = reads.rounds?.rows ?? [];
   const last = byDay(rounds).at(-1) ?? null;
   const latestRound: CapRound | null = last ? { kind: capRoundKind(last.keys.kind), closed: dayOf(last.keys.day), cashRaised: num(last.m.capCashRaised), currency: text(last.keys.currency) } : null;
-  // Only a priced round has a post money valuation: the latest one with a figure, by the day it closed.
-  const priced = byDay((reads.values?.rows ?? []).filter((v) => capRoundKind(v.keys.kind) !== "convertible" && num(v.m.capPostMoney) !== null)).at(-1);
-  const valuation: CapValuation | null = priced ? { closed: dayOf(priced.keys.day), postMoney: num(priced.m.capPostMoney)!, currency: text(priced.keys.currency) } : null;
+  // Only a priced round has a post money valuation, and only the latest priced round's is given, by
+  // the day it closed: when that round has no figure (such as one given with no currency), an older
+  // round's is never given in its place.
+  const pricedValues = (reads.values?.rows ?? []).filter((v) => capRoundKind(v.keys.kind) !== "convertible");
+  const latestPriced = byDay([...pricedValues, ...rounds.filter((x) => capRoundKind(x.keys.kind) === "priced")]).at(-1);
+  const priced = byDay(pricedValues.filter((v) => num(v.m.capPostMoney) !== null)).at(-1);
+  const isLatest = !!priced && dayOf(priced.keys.day) === dayOf(latestPriced?.keys.day);
+  const valuation: CapValuation | null = priced && isLatest ? { closed: dayOf(priced.keys.day), postMoney: num(priced.m.capPostMoney)!, currency: text(priced.keys.currency) } : null;
   const conv = reads.convertibles?.rows[0];
   return {
     fullyDiluted,

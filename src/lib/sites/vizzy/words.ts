@@ -82,8 +82,20 @@ export const WAY_IN_WORDS = {
   ask: (idea: string) => `Write a page for ${idea}`,
 } as const;
 
-/** What an open page editor says when Vizzy saves this idea's page. */
+/** What an open page editor says when Vizzy saves this idea's page, and asking about one block. */
 export const EDITOR_WORDS = {
   adopted: "Vizzy changed this draft.",
   waiting: "Vizzy changed this draft. Reload to see its change.",
+  askButton: "Ask Vizzy about this block",
+  askLabel: (block: string) => `What should change in the ${block}?`,
+  ask: "Ask",
+  asking: "Saving your changes first…",
+  askNote: (credits: number) => `Waits for your changes to save, then asks in the Vizzy panel. A change costs ${credits === 1 ? "1 credit" : `${credits} credits`}. Only this block changes, and Undo takes it back.`,
+  /** What Ask sends into the Vizzy panel; Vizzy's instructions know this shape. */
+  askWords: (block: string, idea: string, ask: string) => `On the ${block} block of ${idea}'s page: ${ask}`,
+  notSaved: {
+    failed: "Your changes didn't save, so Vizzy wasn't asked. Try again in a moment.",
+    invalid: "Fix the field marked in Every field first, then ask again.",
+    conflict: "Someone else changed this draft. Reload, then ask again.",
+  },
 } as const;

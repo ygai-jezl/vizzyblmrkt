@@ -9,6 +9,7 @@ import { isSitesEditorEnabled } from "@/lib/sites/flags";
 import { pageAddress, previewAddress, sitePageView } from "@/lib/sites/pages/admin";
 import { runPageChecks } from "@/lib/sites/pages/checkRunner";
 import { canAskVizzyForPages } from "@/lib/sites/vizzy/access";
+import { CURRENT_CREDIT_TABLE } from "@/lib/plans/credits";
 import { getSitePage } from "@/lib/sites/pages/service";
 import { forTenant, getTenantById } from "@/lib/tenant";
 import { draftPageParts } from "@/components/sites/blocks/renderBlockPage";
@@ -51,7 +52,7 @@ export default async function LaunchSitePage({ params, searchParams }: { params:
       canEdit={ctx.role === "admin"}
       address={pageAddress(origin, ctx.tenantId, campaign.id)}
       previewUrl={previewAddress(here, ctx.tenantId, campaign.id)}
-      vizzy={askVizzy ? { idea: campaign.waitlistName } : null}
+      vizzy={askVizzy ? { idea: campaign.waitlistName, credits: CURRENT_CREDIT_TABLE.page_block_change } : null}
     />
   );
 }

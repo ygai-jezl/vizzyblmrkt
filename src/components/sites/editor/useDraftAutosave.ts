@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PageDraft } from "@/lib/sites/blocks/schema";
 import type { PageCheck } from "@/lib/types/sitePage";
-import { AUTOSAVE_DELAY_MS, canSendNow, mayLoseChanges, shouldSave, startSave, stepSave, type SaveEvent, type SaveState } from "./autosave";
+import { AUTOSAVE_DELAY_MS, canSendNow, isSettled, mayLoseChanges, settledNow, shouldSave, startSave, stepSave, type SaveEvent, type SaveState, type SaveStatus } from "./autosave";
 import { draftProblems, type DraftProblem } from "./draftEdits";
 
 /** What the server answers to a save. */
@@ -41,12 +41,25 @@ export function useDraftAutosave({ api, updatedAt, onSaved }: { api: string; upd
   const leavingRef = useRef(false);
   const onSavedRef = useRef(onSaved);
   onSavedRef.current = onSaved;
+  // Those waiting for saving to settle (whenSaved), and the send to call when a change made mid save
+  // still waits: someone is waiting, so it goes at once rather than after the usual pause.
+  const waitersRef = useRef<Array<(status: SaveStatus) => void>>([]);
+  const sendRef = useRef<(now?: boolean) => Promise<void>>(async () => undefined);
 
   // Steps the state at once, not at the next render, so two calls in one tick (pagehide straight
   // after visibilitychange) see each other and only one save goes.
   const dispatch = useCallback((event: SaveEvent) => {
     stateRef.current = stepSave(stateRef.current, event);
     setState(stateRef.current);
+    if (waitersRef.current.length === 0) return;
+    const status = stateRef.current.status;
+    if (isSettled(status)) {
+      const waiting = waitersRef.current;
+      waitersRef.current = [];
+      for (const resolve of waiting) resolve(status);
+    } else if (status === "waiting") {
+      queueMicrotask(() => void sendRef.current(true));
+    }
   }, []);
 
   const send = useCallback(
@@ -90,6 +103,8 @@ export function useDraftAutosave({ api, updatedAt, onSaved }: { api: string; upd
     },
     [api, dispatch],
   );
+
+  sendRef.current = send;
 
   // Save once typing stops: each change starts the wait again.
   useEffect(() => {
@@ -155,5 +170,18 @@ export function useDraftAutosave({ api, updatedAt, onSaved }: { api: string; upd
   /** Save now if anything waits, or try a failed save again (Done). */
   const flush = useCallback(() => void send(true), [send]);
 
-  return { state, problems, edited, reset, conflict, flush };
+  /**
+   * Save now and answer once saving settles: "saved" when every change is saved, else why not
+   * ("failed", "invalid" or "conflict"). Asking Vizzy about a block waits on it, so Vizzy reads
+   * the words the person sees.
+   */
+  const whenSaved = useCallback((): Promise<SaveStatus> => {
+    const now = settledNow(stateRef.current.status);
+    if (now) return Promise.resolve(now);
+    const settled = new Promise<SaveStatus>((resolve) => waitersRef.current.push(resolve));
+    void send(true);
+    return settled;
+  }, [send]);
+
+  return { state, problems, edited, reset, conflict, flush, whenSaved };
 }

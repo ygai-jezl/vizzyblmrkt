@@ -7,6 +7,8 @@ import type { BlockEdit } from "@/components/sites/blocks/edit";
 import { INERT } from "@/components/sites/blocks/inert";
 import type { DraftPageParts } from "@/components/sites/blocks/types";
 import { isAllSaved, type SaveStatus } from "@/components/sites/editor/autosave";
+import { AskBlock } from "@/components/sites/editor/AskBlock";
+import { askAfterSave } from "@/components/sites/editor/askFlow";
 import { BlockFrame, FRAME_CSS } from "@/components/sites/editor/BlockFrame";
 import { BlockPanel, type PanelActions } from "@/components/sites/editor/BlockPanel";
 import { BlockPicker } from "@/components/sites/editor/BlockPicker";
@@ -14,7 +16,7 @@ import { DeviceToggle, frameFor, type Device } from "@/components/sites/editor/D
 import { addQuestion, addQuote, removeQuestion, removeQuote, setField, setHidden, setLook } from "@/components/sites/editor/draftEdits";
 import { EDITOR_CSS, EditableText } from "@/components/sites/editor/EditableText";
 import { LookPicker } from "@/components/sites/editor/LookPicker";
-import { escapeSelection, liveSelection, selectBlock, selectedBlock, selectingOn, type Selection } from "@/components/sites/editor/selection";
+import { escapeSelection, liveSelection, selectBlock, selectedBlock, selectingOn, setAsking, type Selection } from "@/components/sites/editor/selection";
 import { canRedo, canUndo, recordChange, redo, startHistory, undo, undoKey, type History } from "@/components/sites/editor/undo";
 import { useDraftAutosave } from "@/components/sites/editor/useDraftAutosave";
 import type { PageLookKey } from "@/lib/looks/keys";
@@ -83,9 +85,10 @@ export function SitePageView({
   startEditing?: boolean;
   /**
    * Where Vizzy can change this page (VIZZY_SITES_ENABLED, the brand's site_build and an admin):
-   * the idea's name, for what Ask sends. Null hides selecting and asking.
+   * the idea's name, for what Ask sends, and what a block change costs. Null hides selecting and
+   * asking.
    */
-  vizzy?: { idea: string } | null;
+  vizzy?: { idea: string; credits: number } | null;
 }) {
   const router = useRouter();
   const [view, setView] = useState(initial);
@@ -181,6 +184,8 @@ export function SitePageView({
       const kind = undoKey(e);
       if (!kind) return;
       const target = e.target instanceof Node ? e.target : null;
+      // The ask box keeps its own Undo for what is typed in it.
+      if (target instanceof Element && target.closest("[data-yge-own-undo]")) return;
       const here = target === null || target === document.body || target === document.documentElement || !!rootRef.current?.contains(target);
       if (!here) return;
       e.preventDefault();
@@ -263,12 +268,40 @@ export function SitePageView({
     canvasRef.current?.querySelector(`[data-yge-block="${blockId}"]`)?.scrollIntoView({ block: "nearest" });
   }
 
+  /**
+   * Ask Vizzy about one block: wait for every change to save, so Vizzy reads what the person sees,
+   * then ask in the Vizzy panel, which opens. The page stays editable meanwhile.
+   */
+  function askAbout(block: Block, text: string) {
+    const idea = vizzy?.idea ?? "";
+    return askAfterSave({
+      text,
+      whenSaved: autosave.whenSaved,
+      send: (words) => shell?.ask(words),
+      words: (ask) => EDITOR_WORDS.askWords(SITE_EDITOR_WORDS.blocks[block.kind], idea, ask),
+    });
+  }
+
   const frameBlock = selecting
-    ? (block: Block, node: ReactNode) => (
-        <BlockFrame block={block} selected={sel?.blockId === block.id} onSelect={choose} onEscape={letGo}>
-          {node}
-        </BlockFrame>
-      )
+    ? (block: Block, node: ReactNode) => {
+        const on = sel?.blockId === block.id;
+        const bar =
+          on && vizzy ? (
+            <AskBlock
+              blockId={block.id}
+              blockName={SITE_EDITOR_WORDS.blocks[block.kind]}
+              credits={vizzy.credits}
+              asking={sel?.asking ?? false}
+              onAsking={(open) => setSelection((s) => setAsking(s, open))}
+              onAsk={(text) => askAbout(block, text)}
+            />
+          ) : undefined;
+        return (
+          <BlockFrame block={block} selected={on} onSelect={choose} onEscape={letGo} bar={bar}>
+            {node}
+          </BlockFrame>
+        );
+      }
     : undefined;
 
   const status = autosave.state.status;

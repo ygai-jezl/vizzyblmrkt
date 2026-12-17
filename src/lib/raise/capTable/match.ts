@@ -185,6 +185,11 @@ export function capShownSpansIn(words: string, shown: readonly string[]): Array<
   return spansBack(read.from, out).sort((a, b) => a.at - b.at);
 }
 
+/** A count read as an answer may copy it, at face value: grouped by thousands and not ("7,450", "7450"). */
+export function capCountForms(counts: readonly number[]): string[] {
+  return [...new Set(counts.filter((n) => Number.isInteger(n) && n > 0).flatMap((n) => [n.toLocaleString("en-US"), String(n)]))];
+}
+
 /** Two values equal within floating point, as the shared matcher compares them. */
 const near = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
 

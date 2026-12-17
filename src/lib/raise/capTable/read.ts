@@ -3,7 +3,7 @@ import { mcpAccountNoun, type ConnectorManifest } from "@/lib/connectors/manifes
 import type { ConnectorActor } from "@/lib/connectors/grants";
 import { getConnector, listConnectors } from "@/lib/connectors/registry";
 import { readLiveManyFor, type ServiceDeps } from "@/lib/connectors/service";
-import type { MeaningKey } from "@/lib/metrics/meanings";
+import { MEANINGS, type MeaningKey } from "@/lib/metrics/meanings";
 import { capAnswerValues, type CapValue } from "./match";
 import { forTenant, isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
@@ -159,6 +159,8 @@ export type CapTable =
       values: CapValue[];
       /** Every number read, in every row of every list, and each total: what the hold matches (match.ts capHoldsIn). Never stored. */
       numbers: number[];
+      /** Every count read (no money), at any size, in every row: one copied at face value is never flagged (match.ts capCountForms). Never stored. */
+      counts?: number[];
       /** Every list the connection gives answered in full: none refused, failed, cut short or with money dropped for want of a currency. */
       whole: boolean;
       /** True when a list gave money with no currency, which couldn't be read (capUnpriced). */
@@ -476,5 +478,7 @@ async function readCapTableNow(ctx: TenantContext, actor: ConnectorActor, deps: 
     values.push({ meaning: "capCashRaised", connector, connectionId: answered, money: true, currency: sum.currency, value: sum.total });
   }
   const numbers = [...new Set([...r.reads.filter((got) => got.connectionId === answered).flatMap((got) => got.rows.flatMap((row) => Object.values(row.m).filter((n): n is number => typeof n === "number" && Number.isFinite(n)))), ...values.map((v) => v.value)])];
-  return { state: "read", connector, connectionId: answered, asOf: totalsDay ?? today, figures, refused, values, numbers, whole, ...(unpriced ? { unpriced } : {}) };
+  const isCount = (k: string) => (MEANINGS as Record<string, { unit?: string } | undefined>)[k]?.unit === "count";
+  const counts = [...new Set(r.reads.filter((got) => got.connectionId === answered).flatMap((got) => got.rows.flatMap((row) => Object.entries(row.m).flatMap(([k, n]) => (isCount(k) && typeof n === "number" && Number.isInteger(n) && n > 0 ? [n] : [])))))];
+  return { state: "read", connector, connectionId: answered, asOf: totalsDay ?? today, figures, refused, values, numbers, ...(counts.length ? { counts } : {}), whole, ...(unpriced ? { unpriced } : {}) };
 }

@@ -124,7 +124,7 @@ export default function ApplicationDraftsHelp({
             <li>
               A figure copied from the list is never flagged as made up, whatever its size or currency, such as &quot;4&quot; share classes
               or &quot;CHF 1,500,000&quot;, when it is copied whole: $2M, 2 Cr, 2 francs, 2% or 2 times is still flagged when the list shows 2 SAFEs. Nor is one that matches your cap table another way: another figure your tool gives, such as an
-              earlier round or one share class, or one written rounded, such as $19.9M for $19,850,000, with at least two digits and money
+              earlier round, a count of any size copied whole, such as one share class&apos;s 7,450 shares, or one written rounded, such as $19.9M for $19,850,000, with at least two digits and money
               with its currency shown. Any other figure is flagged for you to check.
             </li>
             {applicationsVizzy ? (

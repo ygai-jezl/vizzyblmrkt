@@ -4,7 +4,7 @@ import type { UseRead } from "@/lib/connectors/byUse";
 import { humanActor } from "@/lib/connectors/grants";
 import { MEANINGS, type MeaningKey } from "@/lib/metrics/meanings";
 import { answerWarnings } from "@/lib/raise/applications/checks";
-import { capHoldOf, capOfferOf, type CapOffer } from "./applications";
+import { capCheckOf, capHoldOf, capOfferOf, type CapOffer } from "./applications";
 import { capShownSpansIn, type CapValue } from "./match";
 import { readCapTable } from "./read";
 import { capMoney } from "./words";
@@ -206,7 +206,10 @@ const ROWS: Row[] = [
   { from: "r5 shown", cap: "r5shownonly", text: "12x return on the last fund.", flagged: true },
   ...["We have 4 share classes.", "Our pool has 950 shares left."].map((text): Row => ({ from: "r5 shown", cap: "r5shownonly", text, flagged: false })),
   // Round 5 correctness small class: a figure equal to a value the list read is never flagged (C7), and is held.
-  { from: "r5 smallclass", cap: "r5class", text: "Our common class has 7,450 shares authorized.", whole: true, unread: true, flagged: false, fix: "C7" },
+  { from: "r5 smallclass", cap: "r5class", text: "Our common class has 7,450 shares authorized.", whole: true, unread: true, flagged: false },
+  { from: "r5 smallclass", cap: "r5class", text: "Our preferred class has 2550 shares.", whole: true, unread: true, flagged: false },
+  // A count copied whole only: money, a scale, a percentage or a longer number is still flagged.
+  ...["We raised $7,450.", "Our common class has 17,450 shares.", "We have 7,450k users.", "7,450% growth.", "We have 7,450.5 shares."].map((text): Row => ({ from: "r5 smallclass", cap: "r5class", text, flagged: true })),
   // Round 5 correctness survivors (C13).
   ...held("r5 survivors", "r5survivors", ["Post money was twelve point four million CHF.", "In 2019 950 options were granted."]),
   { from: "r5 survivors", cap: "r5survivors", text: "We grew 12x last year.", unread: false },
@@ -299,8 +302,8 @@ beforeAll(async () => {
 });
 afterAll(() => vi.unstubAllEnvs());
 
-const capCheck = (o: CapOffer) => (o?.state === "read" ? { values: o.values, shown: o.shown, unchecked: null } : null);
-const flaggedIn = (text: string, o: CapOffer) => answerWarnings(text, "Tell us about your company.", undefined, [], capCheck(o)).some((w) => w.code === "figures");
+// The check an application's page and Vizzy's save make (capCheckOf).
+const flaggedIn = (text: string, o: CapOffer) => answerWarnings(text, "Tell us about your company.", undefined, [], capCheckOf(o)).some((w) => w.code === "figures");
 
 describe("every input a reviewer proved", () => {
   for (const row of ROWS) {

@@ -6,12 +6,12 @@ import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasConte
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
-import { CAP_TABLE_SAVE_WAIT_MS, applicationCapOffer, capHoldOf, type CapOffer, type CapOfferDeps } from "@/lib/raise/capTable/applications";
+import { CAP_TABLE_SAVE_WAIT_MS, applicationCapOffer, capCheckOf, capHoldOf, type CapOffer, type CapOfferDeps } from "@/lib/raise/capTable/applications";
 import { isApplicationsCapTableEnabled } from "@/lib/raise/capTable/flags";
 import { vizzyActor } from "@/lib/raise/capTable/read";
 import { isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
-import { answerWarnings, brandFigures, type CapCheck, type FigureDeps } from "./checks";
+import { answerWarnings, brandFigures, type FigureDeps } from "./checks";
 import { isRaiseApplicationsEnabled, isVizzyRaiseApplicationsEnabled } from "./flags";
 import { applicationHref, APPLICATIONS_HREF } from "./paths";
 import { indexApplicationAfterSave, removeApplicationAfterDelete } from "./search";
@@ -71,16 +71,6 @@ export async function applicationsAdmin(req: Request, opts: { mutate: boolean })
 
 const byWords = (by: string | undefined, ctx: Pick<TenantContext, "userId">): AnsweredBy | null => (!by ? null : by === "vizzy" ? "Vizzy" : by === ctx.userId ? "You" : "A teammate");
 
-/**
- * What an application's offer adds to each answer's figure check: the cap table's values and its
- * figures as the list printed them, and, when it couldn't be read whole, the tool that couldn't be.
- */
-const capCheckOf = (cap: CapOffer): CapCheck =>
-  cap?.state === "read"
-    ? { values: cap.values, shown: cap.shown, unchecked: cap.whole ? null : cap.connector }
-    : cap?.state === "unread"
-      ? { values: [], shown: [], unchecked: cap.connector }
-      : null;
 
 /** An application's offer as its page and Vizzy see it: the figures once for the whole application, or why there are none. */
 const capStateOf = (cap: Exclude<CapOffer, null> | "later"): ApplicationCapState =>

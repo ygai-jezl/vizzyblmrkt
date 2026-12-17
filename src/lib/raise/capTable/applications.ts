@@ -2,8 +2,9 @@ import type { ConnectorActor } from "@/lib/connectors/grants";
 import type { CapValue } from "@/lib/raise/capFigures";
 import type { TenantContext } from "@/lib/tenant";
 import { isApplicationsCapTableEnabled } from "./flags";
+import type { CapCheck } from "@/lib/raise/applications/checks";
 import type { CapHold } from "@/lib/raise/applications/types";
-import { capHoldsIn, couldHoldCapFigure } from "./match";
+import { capCountForms, capHoldsIn, couldHoldCapFigure } from "./match";
 import { CAP_TABLE_WHY_FIRST, readCapTable, type CapTable, type CapTableDeps, type CapTableWhy } from "./read";
 import { CAP_TABLE_COPY, capTableOffered, capTableStateWords, capUnpickedWords, capWhyWords } from "./words";
 
@@ -41,7 +42,7 @@ export const CAP_TABLE_SAVE_WAIT_MS = 8_000;
  * off, or no cap table connection.
  */
 export type CapOffer =
-  | { state: "read"; connector: string; figures: string[]; values: CapValue[]; shown: string[]; holds: number[]; whole: boolean; line?: string }
+  | { state: "read"; connector: string; figures: string[]; values: CapValue[]; shown: string[]; holds: number[]; counts?: number[]; whole: boolean; line?: string }
   | { state: "unread"; connector: string; line: string; again: boolean }
   | null;
 
@@ -83,6 +84,7 @@ export function capOfferOf(t: CapTable): CapOffer {
       values: t.values,
       shown: offered.map((o) => o.shown),
       holds: [...new Set([...t.numbers, ...offered.map((o) => o.value)])],
+      ...(t.counts?.length ? { counts: t.counts } : {}),
       whole: t.whole,
       ...(t.whole ? {} : { line: partialLine(t) }),
     };
@@ -94,6 +96,18 @@ export function capOfferOf(t: CapTable): CapOffer {
   const said = capTableStateWords(t);
   return said ? { state: "unread", connector: t.state === "unread" ? t.connector : "", line: said.line, again: said.again } : null;
 }
+
+/**
+ * What an application's offer adds to each answer's figure check: the cap table's values, its
+ * figures as the list printed them and each count read at face value, at any size (such as one share
+ * class's 7,450 shares), and, when it couldn't be read whole, the tool that couldn't be.
+ */
+export const capCheckOf = (cap: CapOffer): CapCheck =>
+  cap?.state === "read"
+    ? { values: cap.values, shown: [...cap.shown, ...capCountForms(cap.counts ?? [])], unchecked: cap.whole ? null : cap.connector }
+    : cap?.state === "unread"
+      ? { values: [], shown: [], unchecked: cap.connector }
+      : null;
 
 /** Whether some words hold one of the offer's figures, by the hold's lenient match. */
 const matchedIn = (cap: Extract<CapOffer, { state: "read" }>, answer: string) => capHoldsIn(answer, cap.holds);

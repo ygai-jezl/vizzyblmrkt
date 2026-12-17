@@ -140,7 +140,9 @@ export function capValuesOf(reads: ReadonlyArray<Pick<UseRead, "connectionId" | 
 const SIGNS: Record<string, string> = { $: "$", us$: "USD", "us dollar": "USD", "us dollars": "USD", c$: "CAD", ca$: "CAD", a$: "AUD", au$: "AUD", nz$: "NZD", s$: "SGD", hk$: "HKD", r$: "BRL", rmb: "CNY", rs: "INR", "£": "GBP", "€": "EUR", "₹": "INR", "¥": "¥", dollar: "$", dollars: "$", pound: "GBP", pounds: "GBP", euro: "EUR", euros: "EUR",
   // Dollars in Spanish, Portuguese, Italian, Romanian, Polish, Turkish, Indonesian and Vietnamese, and the signs written after a number in Chinese, Japanese and Korean.
   dólar: "$", dólares: "$", dolar: "$", dolares: "$", dolari: "$", dolary: "$", dolara: "$", dolarów: "$", dollari: "$", "đô la": "$", "đôla": "$",
-  美元: "USD", 美金: "USD", 米ドル: "USD", usドル: "USD", "us ドル": "USD", ドル: "$", 달러: "$", 원: "KRW", 人民币: "CNY", 元: "CNY", 日元: "JPY", 円: "JPY", 欧元: "EUR", 歐元: "EUR", ユーロ: "EUR" };
+  美元: "USD", 美金: "USD", 米ドル: "USD", usドル: "USD", "us ドル": "USD", ドル: "$", 달러: "$", 원: "KRW", 人民币: "CNY", 元: "CNY", 日元: "JPY", 円: "JPY", 欧元: "EUR", 歐元: "EUR", ユーロ: "EUR", 유로: "EUR",
+  // Kronor and kroner ("kr" any krona or krone), the euro in Finnish and the zloty.
+  kr: "kr", kronor: "SEK", krona: "SEK", kroner: "kr", krone: "kr", euroa: "EUR", zł: "PLN", złotych: "PLN", złote: "PLN", złoty: "PLN" };
 /** Codes read in any case, as people write them in lower case too. */
 const ANY_CASE: ReadonlySet<string> = new Set(["USD", "GBP", "EUR", "CAD", "AUD", "NZD", "INR", "SGD", "CHF", "JPY", "CNY", "HKD", "SEK", "NOK", "DKK"]);
 /** Every ISO 4217 code this runtime knows (Carta gives a cap table's currency as one): any other than ANY_CASE counts only written in capitals. */
@@ -164,8 +166,8 @@ function currencyOf(raw: string | undefined): string | null {
   return ISO.has(code) && (ANY_CASE.has(code) || said === code) ? code : null;
 }
 
-/** What a sign that could be several currencies may be narrowed to by a code after the number: "$12M CAD", or the yen sign and JPY. */
-const NARROWS: Record<string, ReadonlySet<string>> = { $: new Set(["USD", "CAD", "AUD", "NZD", "SGD", "HKD"]), "\u00a5": new Set(["JPY", "CNY"]) };
+/** What a sign that could be several currencies may be narrowed to by a code after the number: "$12M CAD", the yen sign and JPY, or "kr" and NOK. */
+const NARROWS: Record<string, ReadonlySet<string>> = { $: new Set(["USD", "CAD", "AUD", "NZD", "SGD", "HKD"]), "\u00a5": new Set(["JPY", "CNY"]), kr: new Set(["SEK", "NOK", "DKK", "ISK"]) };
 
 /**
  * A figure's currency from what is before it and after it: the one before wins, and one after only
@@ -183,21 +185,30 @@ const SCALES: Record<string, number> = {
   k: 1e3, thousand: 1e3, m: 1e6, mm: 1e6, mn: 1e6, mln: 1e6, mio: 1e6, million: 1e6, millions: 1e6, b: 1e9, bn: 1e9, billion: 1e9, billions: 1e9, lakh: 1e5, lakhs: 1e5, crore: 1e7, crores: 1e7,
   // Indian short forms, read only with rupees: "₹1.98 Cr", "Rs 15 L", "15 lacs".
   cr: 1e7, crs: 1e7, lac: 1e5, lacs: 1e5, l: 1e5,
-  // "mil" is a million in English and a thousand in Spanish and Portuguese, so it is read both ways (see digitFigures); "mill" a million.
+  // "mil" is a million in English and a thousand in Spanish and Portuguese, so with a currency it is read both ways and without one as a thousand (see digitsFound); "mill" a million.
   mill: 1e6,
   // Brazilian "mi" and "bi" ("R$ 12 mi", "US$ 1,2 bi"), with a currency only, as "10 mi" is miles.
   mi: 1e6, bi: 1e9,
   // German, Spanish, French, Italian, Portuguese, Dutch, Polish, Romanian, Turkish, Indonesian, Vietnamese, Russian and Ukrainian.
   tausend: 1e3, tsd: 1e3, mila: 1e3, mii: 1e3, tys: 1e3, bin: 1e3, ribu: 1e3, nghìn: 1e3, ngàn: 1e3, тыс: 1e3, тис: 1e3,
+  // French and Italian, Dutch, Swedish and Norwegian, Danish, Finnish and Polish thousands.
+  mille: 1e3, duizend: 1e3, tusen: 1e3, tusind: 1e3, tuhat: 1e3, tuhatta: 1e3, tysiąc: 1e3, tysiące: 1e3, tysięcy: 1e3,
   millionen: 1e6, millones: 1e6, millón: 1e6, millon: 1e6, milione: 1e6, milioni: 1e6, milion: 1e6, miliony: 1e6, milionów: 1e6, milioane: 1e6, milhão: 1e6, milhões: 1e6, miljoen: 1e6, milyon: 1e6, juta: 1e6, triệu: 1e6,
+  // Swedish, Norwegian and Danish, and Finnish millions.
+  miljon: 1e6, miljoner: 1e6, millioner: 1e6, miljoona: 1e6, miljoonaa: 1e6, milj: 1e6,
   млн: 1e6, миллион: 1e6, миллиона: 1e6, миллионов: 1e6, мільйон: 1e6, мільйона: 1e6, мільйонів: 1e6,
   milmillones: 1e9, milliard: 1e9, milliards: 1e9, milliarde: 1e9, milliarden: 1e9, mrd: 1e9, miliardo: 1e9, miliardi: 1e9, miliard: 1e9, miliardy: 1e9, miliardów: 1e9, miliarde: 1e9, bilhão: 1e9, bilhões: 1e9, miljard: 1e9, mld: 1e9, milyar: 1e9, miliar: 1e9, tỷ: 1e9, tỉ: 1e9,
+  miljarder: 1e9, milliarder: 1e9, miljardi: 1e9, miljardia: 1e9,
+  // Swedish thousand, million and billion kronor ("12 Mkr"): a scale and a currency in one.
+  tkr: 1e3, mkr: 1e6, mdkr: 1e9,
   млрд: 1e9, миллиард: 1e9, миллиарда: 1e9, миллиардов: 1e9, мільярд: 1e9, мільярда: 1e9, мільярдів: 1e9,
-  // Chinese, Japanese and Korean: ten thousand, a hundred million, ten million and a million.
-  万: 1e4, 萬: 1e4, 만: 1e4, 億: 1e8, 亿: 1e8, 억: 1e8, 千万: 1e7, 千萬: 1e7, 천만: 1e7, 百万: 1e6, 百萬: 1e6,
+  // Chinese, Japanese and Korean: ten thousand, a hundred million, ten million, a million and a thousand.
+  万: 1e4, 萬: 1e4, 만: 1e4, 億: 1e8, 亿: 1e8, 억: 1e8, 千万: 1e7, 千萬: 1e7, 천만: 1e7, 百万: 1e6, 百萬: 1e6, 백만: 1e6, 千: 1e3, 천: 1e3,
 };
-/** Units that read as a scale only with a currency shown: "3mm aligners" and "10 m" are lengths, "10 mil" a thickness, "10 mi" miles and "10 bin" bins. */
-const NEEDS_CURRENCY = new Set(["mm", "mn", "mln", "mil", "mill", "mi", "bi", "bin"]);
+/** Units that read as a scale only with a currency shown: "3mm aligners" and "10 m" are lengths, "10 mi" miles and "10 bin" bins. */
+const NEEDS_CURRENCY = new Set(["mm", "mn", "mln", "mill", "mi", "bi", "bin"]);
+/** Units that say kronor as well as a scale. */
+const KRONOR = new Set(["tkr", "mkr", "mdkr"]);
 /** Units that read as a scale only with rupees shown: "15 L" is litres otherwise. */
 const RUPEES_ONLY = new Set(["cr", "crs", "lac", "lacs", "l"]);
 const SHORT_UNITS = new Set(["k", "m", "b", "mm", "mn", "mln"]);
@@ -208,7 +219,7 @@ const H = "[^\\S\\r\\n\\u2028\\u2029]";
 const LETTER = "[\\p{sc=Latin}\\p{sc=Cyrillic}\\p{sc=Greek}]";
 
 // A currency before the number: a code (in brackets or not), letters before "$", Rs or RMB, only at the start of a word, so "fraud 12" names no AUD.
-const PRE = `(?<pre>(?<!${LETTER})(?:us\\$|ca\\$|au\\$|nz\\$|hk\\$|[casr]\\$|rs\\.?(?=${H}?\\d)|rmb(?=${H}?\\d))|[£$€₹¥]|(?<!${LETTER})(?:${CODES})(?=${H}|\\d)|\\((?:${CODES})\\)(?=${H}?\\d))?${H}?`;
+const PRE = `(?<pre>(?<!${LETTER})(?:us\\$|ca\\$|au\\$|nz\\$|hk\\$|[casr]\\$|rs\\.?(?=${H}?\\d)|kr\\.?(?=${H}?\\d)|rmb(?=${H}?\\d))|[£$€₹¥]|(?<!${LETTER})(?:${CODES})(?=${H}|\\d)|\\((?:${CODES})\\)(?=${H}?\\d))?${H}?`;
 // Lakh groups (15,00,000, kept only with ₹ or INR), comma groups, apostrophe groups (12'000'000), space
 // groups of exactly three digits after the first (never a phone number, "415 555 0132"), two or more
 // dot groups (10.234.567), or plain digits with one decimal mark ("0,01985", never 0,019 and 85). After
@@ -221,14 +232,14 @@ const LAKHS = /^\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d+)?$/;
 const EXP = "(?:e\\+?(?<exp>\\d{1,2}))?";
 // A scale word ends where a word does, and never has a digit right after it ("10m2" is an area); "mil millones" before "mil".
 const UNIT_WORDS = [
-  "%", "per\\s?cent", "percent", "pc", "thousand", "millions?", "billions?", "lakhs?", "crores?", "u\\.?\\s?s\\.?\\s?cents?", "cents?",
-  "tausend", "tsd\\.?", "mila", "mii", "tys\\.?", "bin", "ribu", "nghìn", "ngàn", "тыс\\.?", "тис\\.?",
-  "mil\\s+millones", "millionen", "mill[oó]n(?:es)?", "milion(?:[eiy]|ów)?", "milioane", "milh(?:ão|ões)", "miljoen", "milyon", "juta", "triệu",
+  "%", "per\\s?cent", "percent", "pc", "thousand", "million(?:s|er)?", "billions?", "lakhs?", "crores?", "u\\.?\\s?s\\.?\\s?cents?", "cents?",
+  "tausend", "tsd\\.?", "mila", "mille", "mii", "tys\\.?", "tysi(?:ąc|ące|ęcy)", "duizend", "tusen", "tusind", "tuhat(?:ta)?", "bin", "ribu", "nghìn", "ngàn", "тыс\\.?", "тис\\.?",
+  "mil\\s+millones", "millionen", "mill[oó]n(?:es)?", "milion(?:[eiy]|ów)?", "milioane", "milh(?:ão|ões)", "miljoen", "miljon(?:er)?", "miljoonaa?", "milj\\.?", "milyon", "juta", "triệu",
   "млн\\.?", "миллион(?:а|ов)?", "мільйон(?:а|ів)?",
-  "milliard(?:s|e|en)?", "miliard(?:[oiy]|ów|e)?", "miliar", "bilh(?:ão|ões)", "miljard", "milyar", "mrd\\.?", "mld\\.?", "t[ỷỉ]",
+  "milliard(?:s|e|en|er)?", "miliard(?:[oiy]|ów|e)?", "miliar", "bilh(?:ão|ões)", "miljard(?:er|ia|i)?", "milyar", "mrd\\.?", "mld\\.?", "t[ỷỉ]",
   "млрд\\.?", "миллиард(?:а|ов)?", "мільярд(?:а|ів)?",
-  "千万", "千萬", "百万", "百萬", "万", "萬", "億", "亿", "천만", "만", "억",
-  "crs?\\.?", "lacs?", "mio\\.?", "mln\\.?", "mill\\.?", "mil\\.?", "mi", "bi", "mm", "mn\\.?", "bn\\.?", "k", "m", "b", "l",
+  "千万", "千萬", "百万", "百萬", "万", "萬", "億", "亿", "千", "천만", "백만", "만", "억", "천",
+  "mdkr", "[mt]kr", "crs?\\.?", "lacs?", "mio\\.?", "mln\\.?", "mill\\.?", "mil\\.?", "mi", "bi", "mm", "mn\\.?", "bn\\.?", "k", "m", "b", "l",
 ].join("|");
 // A Chinese, Japanese or Korean scale may have more digits right after it ("1億2000万円").
 const UNIT = `(?:(?<gap>${H}?-?${H}?)(?<unit>${UNIT_WORDS})(?:(?<=[万萬億亿만억])|(?!${LETTER}|\\d))|${H}?(?<cent>¢))?`;
@@ -237,7 +248,7 @@ const UNIT = `(?:(?<gap>${H}?-?${H}?)(?<unit>${UNIT_WORDS})(?:(?<=[万萬億亿�
 // Read ahead, never taken: a code between two figures ("19.85M USD 18.2M EUR", "$19.85M (EUR 18.2M)") is
 // read by both. "de", "di" or "d'" before it too ("12 millones de dólares", "12 millions d'euros"),
 // dollars in other languages, and the signs Chinese, Japanese and Korean write after a number ("12億円").
-const POST = `(?<after>(?:(?:${H}|-)?(?:(?:de|di)${H}|d['\\u2019])?\\(?(?<post>u\\.?${H}?s\\.?(?:${H}|-)?dollars?|u\\.?${H}?s\\.?${H}?\\$(?!\\d)|u\\.?${H}?s\\.?${H}?ドル|rmb|${CODES}|dollars?|d[oó]lar(?:es|i|y|a|ów)?|dollari|đô${H}?la|pounds?|euros?|米ドル|人民币|美元|美金|日元|欧元|歐元|円|元|ドル|ユーロ|달러|원|[$£€₹¥](?!\\d))\\)?(?!${LETTER}))?)`;
+const POST = `(?<after>(?:(?:${H}|-)?(?:(?:de|di)${H}|d['\\u2019])?\\(?(?<post>u\\.?${H}?s\\.?(?:${H}|-)?dollars?|u\\.?${H}?s\\.?${H}?\\$(?!\\d)|u\\.?${H}?s\\.?${H}?ドル|rmb|${CODES}|dollars?|d[oó]lar(?:es|i|y|a|ów)?|dollari|đô${H}?la|pounds?|euro(?:s|a)?|kr(?:onor|ona|oner|one)?\\.?|zł(?:otych|ote|oty)?|米ドル|人民币|美元|美金|日元|欧元|歐元|円|元|ドル|ユーロ|달러|원|유로|[$£€₹¥](?!\\d))\\)?(?!${LETTER}))?)`;
 const SHARE = `(?<share>(?:${H}+(?:a|per|each)${H}+|${H}?\\/${H}?)share(?!${LETTER}))?`;
 const DIGITS = new RegExp(`${PRE}${NUM}${EXP}${UNIT}(?=${POST}${SHARE})`, "giud");
 
@@ -316,10 +327,13 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
         // Cr, L or lacs only with rupees, and a count after a rupee code takes no Indian scale.
         if (unit && ((!currency && (NEEDS_CURRENCY.has(unit) || (SHORT_UNITS.has(unit) && gap))) || (RUPEES_ONLY.has(unit) && currency !== "INR") || (!currency && how.rupeeSaid && INDIAN.has(unit)))) unit = "";
         const end = unit && unitSpan ? unitSpan[1] : expEnd;
+        // "12 Mkr" says kronor: a krona before it narrows, another currency before it wins.
+        if (KRONOR.has(unit)) currency = currencyBetween(currency, "kr");
         const percent = unit === "%" || /^per\s?cent$|^percent$|^pc$/.test(unit);
         const readings: Reading[] = [];
         // "$12 mil" is twelve million in English and twelve thousand in Spanish and Portuguese ("R$ 12 mil"): read both.
-        for (let scale of unit === "mil" ? [1e6, 1e3] : [SCALES[unit] ?? 1]) {
+        // With no currency it is a thousand ("750 mil usuarios"), as no one writes a count of millions that way.
+        for (let scale of unit === "mil" ? (currency ? [1e6, 1e3] : [1e3]) : [SCALES[unit] ?? 1]) {
           if (/^(?:us)?cents?$|^¢$/.test(unit)) {
             scale = 0.01;
             currency = currency ?? (unit.startsWith("us") ? "USD" : ANY);

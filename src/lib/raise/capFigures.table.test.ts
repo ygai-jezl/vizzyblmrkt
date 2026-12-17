@@ -918,28 +918,11 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["CAP", "$19 million, 850 thousand"], // Known limit: a join across a comma.
   ["CAP", "$19 million and 850 thousand"], // Known limit: a join across "and".
   ["CAP", "nineteen million, eight hundred and fifty thousand dollars"], // Known limit: a join across a comma.
-  ["CAP", "19.85 mil"],
-  ["SEED", "410 mil opciones"],
-  ["EUR:750000", "750 mille euros"],
-  ["EUR:750000", "750 duizend euro"],
-  ["SEK:750000", "750 tusen kronor"],
-  ["NOK:750000", "750 tusen kroner"],
-  ["DKK:750000", "750 tusind kroner"],
-  ["EUR:750000", "750 tuhatta euroa"],
-  ["EUR:12000000", "12 miljoonaa euroa"],
-  ["PLN:750000", "750 tys. z\u0142"],
-  ["SEED", "410 tysi\u0119cy opcji"],
-  ["DKK:12000000", "12 millioner kroner"],
-  ["NOK:12000000", "kr 12 millioner"],
-  ["SEK:120000000", "120 miljoner kronor"],
-  ["SEK:12000000", "12 Mkr"],
-  ["EUR:750000", "75\ub9cc \uc720\ub85c"],
   ["JPY:124000000", "\u4e00\u5104\u4e8c\u5343\u56db\u767e\u4e07\u5186"], // Known limit: numbers in kanji.
   ["CAP", "\u06f1\u06f9\u060c\u06f8\u06f5\u06f0\u060c\u06f0\u06f0\u06f0 USD"],
   ["CAP", "$19\u0600,850,000"],
   ["JPY:124000000", "1\u51042\u53434\u767e\u4e07\u5186"],
   ["KRW:125000000", "1\uc5b5 2\ucc9c 5\ubc31\ub9cc \uc6d0"],
-  ["JPY:19850000", "19,850\u5343\u5186"],
   ["USD:124000000", "\u0661\u0662\u0664 \u0645\u0644\u064a\u0648\u0646 \u062f\u0648\u0644\u0627\u0631"],
   ["SEED", "\u0661\u0660\u066b\u0662\u0664 \u0645\u0644\u064a\u0648\u0646 \u0633\u0647\u0645"],
   ["USD:1500000", "$1\u00bd million"],

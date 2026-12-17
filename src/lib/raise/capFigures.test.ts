@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { UseRead } from "@/lib/connectors/byUse";
 import type { MeaningKey } from "@/lib/metrics/meanings";
+import { LANGUAGES } from "@/lib/signals/markets";
 import { CAP_MEANINGS_MATCHED, capCouldMatch, capFiguresIn, capPlaceMatches, capPlacesThatCouldMatch, capValueMatch, capValuesOf, normaliseFigureText, type CapPlace } from "./capFigures";
 
 // A made up company's cap table, as readByUse gives it.
@@ -469,5 +470,40 @@ describe("time", () => {
     const numbers = Array.from({ length: 10_000 }, (_, i) => String(i % 100)).join(" ").slice(0, 30_000);
     expect(ms(() => capPlaceMatches([{ where: "answer", text: numbers }], [{ where: "answer", text: numbers.slice(0, 15_000) }], FORMS))).toBeLessThan(500);
     expect(ms(() => capCouldMatch([{ where: "answer", text: `$19 million${" ".repeat(30_000)}x 850 thousand` }]))).toBeLessThan(500);
+  });
+});
+
+/** A thousand and a million in each language a brand writes in (LANGUAGES), each read as a count with no currency. */
+const SCALE_WORDS: Record<string, { thousand: string[]; million: string[] }> = {
+  en: { thousand: ["thousand"], million: ["million", "millions"] },
+  de: { thousand: ["Tausend", "Tsd."], million: ["Million", "Millionen", "Mio."] },
+  fr: { thousand: ["mille"], million: ["million", "millions"] },
+  nl: { thousand: ["duizend"], million: ["miljoen"] },
+  es: { thousand: ["mil"], million: ["mill\u00f3n", "millones"] },
+  it: { thousand: ["mila", "mille"], million: ["milione", "milioni"] },
+  pt: { thousand: ["mil"], million: ["milh\u00e3o", "milh\u00f5es"] },
+  sv: { thousand: ["tusen"], million: ["miljon", "miljoner"] },
+  nb: { thousand: ["tusen"], million: ["million", "millioner"] },
+  da: { thousand: ["tusind"], million: ["million", "millioner", "mio."] },
+  fi: { thousand: ["tuhat", "tuhatta"], million: ["miljoona", "miljoonaa", "milj."] },
+  pl: { thousand: ["tys.", "tysi\u0105ce", "tysi\u0119cy"], million: ["milion", "miliony", "milion\u00f3w"] },
+  ja: { thousand: ["\u5343"], million: ["\u767e\u4e07"] },
+  ko: { thousand: ["\ucc9c"], million: ["\ubc31\ub9cc"] },
+};
+
+describe("a thousand and a million in every language a brand writes in", () => {
+  it("has the words for each language in LANGUAGES, so a language added there fails until it has them", () => {
+    for (const lang of Object.keys(LANGUAGES)) {
+      expect(SCALE_WORDS[lang]?.thousand.length, lang).toBeGreaterThan(0);
+      expect(SCALE_WORDS[lang]?.million.length, lang).toBeGreaterThan(0);
+    }
+  });
+  it("reads each as its scale", () => {
+    const counts = capValuesOf([read("option_pool", [{ keys: {}, m: { capPoolReserved: 750_000 } }]), read("cap_totals", [{ keys: { day: "2026-12-15" }, m: { capFullyDiluted: 12_000_000 } }])]);
+    for (const [lang, words] of Object.entries(SCALE_WORDS)) {
+      const sep = lang === "ja" || lang === "ko" ? "" : " ";
+      for (const w of words.thousand) expect(capFiguresIn(`750${sep}${w}`, counts).map((f) => f.meaning), `${lang} ${w}`).toEqual(["capPoolReserved"]);
+      for (const w of words.million) expect(capFiguresIn(`12${sep}${w}`, counts).map((f) => f.meaning), `${lang} ${w}`).toEqual(["capFullyDiluted"]);
+    }
   });
 });

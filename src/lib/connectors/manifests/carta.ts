@@ -257,7 +257,8 @@ export const cartaManifest: ConnectorManifestInput = {
         numbersAsText: true,
         currency: "currency",
         // Cash raised is a list, one amount for each currency: the first is read, and how many entries
-        // there are (a path that names a list counts its items, and anything else is none), so a round
+        // there are (a path that names a list counts its items; anything else is read as a number, so
+        // a number, or text of one such as "3", gives that number, and anything else none), so a round
         // raised in two currencies says so. It counts entries: the same currency twice is 2.
         // A round is its kind (share_class, a priced round, or note_block, SAFEs or notes: carta-round-history
         // SKILL.md:76) and the day it closed, never its name, which the company writes and could name a person.

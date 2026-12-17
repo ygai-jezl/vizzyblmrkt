@@ -123,7 +123,8 @@ function addressRefused(err: unknown): boolean {
   const seen = new Set<unknown>();
   let e: unknown = err;
   while (e instanceof Error && !seen.has(e) && seen.size < MAX_CAUSES) {
-    if (e.message.startsWith("ssrf_blocked:")) return true;
+    // An error's message is text only by convention: one in the chain set to anything else is passed over, never thrown on.
+    if (typeof e.message === "string" && e.message.startsWith("ssrf_blocked:")) return true;
     seen.add(e);
     e = (e as Error & { cause?: unknown }).cause;
   }

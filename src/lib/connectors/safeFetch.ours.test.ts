@@ -35,6 +35,13 @@ describe("codeForThrow tells our own refusals from the network", () => {
     // 5 deep, and the 16th error in the chain: ours.
     expect(codeForThrow(wrapped(5, new Error("ssrf_blocked:10.0.0.1")))).toBe("address_private");
     expect(codeForThrow(wrapped(15, new Error("ssrf_blocked:10.0.0.1")))).toBe("address_private");
+    // An error in the chain whose message isn't text is passed over, never thrown on, and the walk goes on below it.
+    const odd = new Error("connect", { cause: new Error("ssrf_blocked:10.0.0.1") });
+    Object.assign(odd, { message: { code: 7 } });
+    expect(codeForThrow(new TypeError("fetch failed", { cause: odd }))).toBe("address_private");
+    const oddOnly = new Error("connect");
+    Object.assign(oddOnly, { message: undefined });
+    expect(codeForThrow(new TypeError("fetch failed", { cause: oddOnly }))).toBe("network");
     // Past 16 the walk stops, and it is the network as before.
     expect(codeForThrow(wrapped(16, new Error("ssrf_blocked:10.0.0.1")))).toBe("network");
     // A cause that loops back ends the walk instead of going round it.

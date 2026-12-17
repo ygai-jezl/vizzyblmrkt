@@ -1020,6 +1020,16 @@ describe("the token endpoint's refusals", () => {
     expect(lines).toEqual(["[connectors] oauth auth.example.test refresh provider_error 400 invalid_request"]);
   });
 
+  it("reads a token answer too big to take as one it can't use, never as a data read too big", async () => {
+    const lines: string[] = [];
+    const big = JSON.stringify({ access_token: "made-up-access", token_type: "Bearer", pad: "x".repeat(300 * 1024) });
+    const transport = async () => new Response(big, { status: 200, headers: { "content-type": "application/json" } });
+    const grant = { tokenEndpoint: `${OAUTH_ISSUER}/token`, clientId: "dcr-client-1", auth: "none" as const, resource: "https://mcp.example.test/v1/mcp" };
+    const r = await refreshTokens(grant, null, "made-up-refresh-9", { transport, log: (l: string) => lines.push(l) });
+    expect(r).toMatchObject({ ok: false, code: "bad_response" });
+    expect(lines).toEqual(["[connectors] oauth auth.example.test body_too_large 200"]);
+  });
+
   it("keeps a refresh answered with a bare 401 soft: the connection isn't marked Sign in again", async () => {
     const s = fakeOAuthServer({ mcp: { tools: TOOLS(TWO) }, registration: "ok", expiresIn: 120, refreshAnswer: { status: 401, body: {} } });
     await signIn(A, adminA, s);

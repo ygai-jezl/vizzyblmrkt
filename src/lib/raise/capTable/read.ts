@@ -255,7 +255,7 @@ export async function readCapTable(ctx: TenantContext, actor: ConnectorActor, de
     ...deps.connectors,
     db: deps.db,
     // Names the read for readByUse; the live read itself runs as whoever asked, and is logged as theirs.
-    job: "raise_cap_table",
+    job: "raise_room",
     liveMany: (c, _job, id, queries, d) => liveMany(c, actor, id, queries, d, "read"),
     ...(deps.manifestOf ? { manifestOf: deps.manifestOf } : {}),
     ...(deps.now ? { now: deps.now() } : {}),

@@ -118,7 +118,7 @@ describe("reading the cap table", () => {
     expect(a!.ask.shape).toBeUndefined();
     expect(a!.ask.personal).toBeUndefined();
     expect(CAP_TABLE_MEASURES).toEqual(Object.values(CAP_TABLE_PARTS).flat());
-    expect(read.mock.calls[0]![3]).toMatchObject({ job: "raise_cap_table" });
+    expect(read.mock.calls[0]![3]).toMatchObject({ job: "raise_room" });
   });
 
   it("gives the totals, the pool across plans, the latest round by kind and day, and the SAFEs and notes", async () => {

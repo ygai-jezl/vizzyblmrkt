@@ -146,6 +146,10 @@ const SIGNS: Record<string, string> = { $: "$", us$: "USD", "us dollar": "USD", 
   kr: "kr", kronor: "SEK", krona: "SEK", kroner: "kr", krone: "kr", euroa: "EUR", zł: "PLN", złotych: "PLN", złote: "PLN", złoty: "PLN",
   // Dollars and euros in Arabic.
   دولار: "$", دولارات: "$", "دولار أمريكي": "USD", يورو: "EUR",
+  // Francs (any, "Franken" Swiss), rupees, yen, libras (pounds), roubles, riyals and dirhams, written after a number, and euros and rupees before one too.
+  franc: "fr", francs: "fr", franken: "CHF", rupee: "INR", rupees: "INR", yen: "JPY", libra: "GBP", libras: "GBP",
+  ruble: "RUB", rubles: "RUB", rouble: "RUB", roubles: "RUB", "\u0440\u0443\u0431\u043b\u0435\u0439": "RUB", "\u0440\u0443\u0431\u043b\u044f": "RUB", "\u0440\u0443\u0431\u043b\u044c": "RUB",
+  "\u0631\u064a\u0627\u0644": "riyal", "\u062f\u0631\u0647\u0645": "dirham",
   // Currency signs with one currency each ("₩" and full width "￦" are won). Any other sign reads as any currency (see currencyOf).
   "₩": "KRW", "₪": "ILS", "₺": "TRY", "₱": "PHP", "₽": "RUB", "₴": "UAH", "₦": "NGN", "₫": "VND", "฿": "THB", "₸": "KZT", "₼": "AZN", "₾": "GEL", "₡": "CRC", "֏": "AMD", "৳": "BDT",
   "៛": "KHR", "₲": "PYG", "₵": "GHS", "₭": "LAK", "₮": "MNT", "؋": "AFN", "\ua838": "INR", "\u0bf9": "INR", "\u0af1": "INR" };
@@ -178,7 +182,14 @@ function currencyOf(raw: string | undefined): string | null {
 }
 
 /** What a sign that could be several currencies may be narrowed to by a code after the number: "$12M CAD", the yen sign and JPY, or "kr" and NOK. */
-const NARROWS: Record<string, ReadonlySet<string>> = { $: new Set(["USD", "CAD", "AUD", "NZD", "SGD", "HKD"]), "\u00a5": new Set(["JPY", "CNY"]), kr: new Set(["SEK", "NOK", "DKK", "ISK"]) };
+const NARROWS: Record<string, ReadonlySet<string>> = {
+  $: new Set(["USD", "CAD", "AUD", "NZD", "SGD", "HKD"]),
+  "\u00a5": new Set(["JPY", "CNY"]),
+  kr: new Set(["SEK", "NOK", "DKK", "ISK"]),
+  fr: new Set(["CHF", "XOF", "XAF", "XPF", "CDF", "RWF", "BIF", "DJF", "GNF", "KMF"]),
+  riyal: new Set(["SAR", "QAR", "OMR", "YER", "IRR"]),
+  dirham: new Set(["AED", "MAD"]),
+};
 
 /**
  * A figure's currency from what is before it and after it: the one before wins, and one after only
@@ -196,6 +207,10 @@ const wordCode = (c: Code | undefined, code: string | null) => !!c && !!code && 
 /** Scales, by the unit as written in lower case with no spaces or dots, in the languages YouGrow writes that use digits with a scale word or sign. */
 const SCALES: Record<string, number> = {
   k: 1e3, thousand: 1e3, m: 1e6, mm: 1e6, mn: 1e6, mln: 1e6, mio: 1e6, million: 1e6, millions: 1e6, b: 1e9, bn: 1e9, billion: 1e9, billions: 1e9, lakh: 1e5, lakhs: 1e5, crore: 1e7, crores: 1e7,
+  // A hundred and a dozen, and a grand: a thousand, in money ("$12 grand", or any currency when none is shown).
+  hundred: 1e2, dozen: 12, grand: 1e3,
+  // A billion as "bil" and "bln", only with a currency, as Swedish "12 bil" is 12 cars.
+  bil: 1e9, bln: 1e9,
   // Indian short forms, read only with rupees: "₹1.98 Cr", "Rs 15 L", "15 lacs".
   cr: 1e7, crs: 1e7, lac: 1e5, lacs: 1e5, l: 1e5,
   // "mil" is a million in English and a thousand in Spanish and Portuguese, so with a currency it is read both ways and without one as a thousand (see digitsFound); "mill" a million.
@@ -221,7 +236,7 @@ const SCALES: Record<string, number> = {
   万: 1e4, 萬: 1e4, 만: 1e4, 億: 1e8, 亿: 1e8, 억: 1e8, 千万: 1e7, 千萬: 1e7, 천만: 1e7, 百万: 1e6, 百萬: 1e6, 백만: 1e6, 千: 1e3, 천: 1e3,
 };
 /** Units that read as a scale only with a currency shown: "3mm aligners" and "10 m" are lengths, "10 mi" miles and "10 bin" bins. */
-const NEEDS_CURRENCY = new Set(["mm", "mn", "mln", "mill", "mi", "bi", "bin"]);
+const NEEDS_CURRENCY = new Set(["mm", "mn", "mln", "mill", "mi", "bi", "bin", "bil", "bln"]);
 /** Units that say kronor as well as a scale. */
 const KRONOR = new Set(["tkr", "mkr", "mdkr"]);
 /** Units that read as a scale only with rupees shown: "15 L" is litres otherwise. */
@@ -245,7 +260,7 @@ const LETTER = "[\\p{sc=Latin}\\p{sc=Cyrillic}\\p{sc=Greek}\\p{sc=Arabic}]";
 export const NOT_A_FIGURE: Readonly<Record<"percent" | "multiple" | "ordinal", Readonly<Record<string, readonly string[]>>>> = {
   percent: {
     any: ["%", "\u2030", "\u2031", "pp", "p.p.", "pc"],
-    en: ["percent", "per cent", "percentage points", "percentage point"],
+    en: ["percent", "per cent", "percentage points", "percentage point", "pct", "basis points", "basis point", "bps", "bp"],
     de: ["Prozent", "Prozentpunkte", "Prozentpunkt"],
     fr: ["pour cent", "pourcent"],
     nl: ["procent", "procentpunt", "procentpunten"],
@@ -296,7 +311,7 @@ const PERCENT = new Set(listed("percent").map((w) => w.toLowerCase().replace(/[\
 const LETTERS_ONLY = /^\p{L}{3,}$/u;
 /** After a number or its scale: a multiple or an ordinal, so the number is never a figure. `word` is the multiple word, if one. */
 const NOT_AFTER = new RegExp(
-  `^(?:${H}?-?${H}?(?<word>${patternOf(listed("multiple").filter((w) => LETTERS_ONLY.test(w))).join("|")})|(?:${patternOf([...listed("multiple").filter((w) => !LETTERS_ONLY.test(w)), ...listed("ordinal")]).join("|")}))(?!${LETTER}|\\d)`,
+  `^(?:${H}?-?${H}?(?<word>${patternOf(listed("multiple").filter((w) => LETTERS_ONLY.test(w))).join("|")})|(?:${patternOf([...listed("multiple").filter((w) => !LETTERS_ONLY.test(w)), ...listed("ordinal")]).join("|")})|${H}+(?<sign>[x\u00d7]))(?!${LETTER}|\\d)`,
   "iu",
 );
 /** A figure right after a word: a currency sign, letters before "$" or a code, then digits ("times $0.21", "times USD 0.21", "times 3"). */
@@ -305,15 +320,16 @@ const FIGURE_NEXT = new RegExp(`^${H}+(?:[a-z]{0,2}\\$|[^\\P{Sc}\u00a2]|[a-z]{3}
 /**
  * Whether what is right after a number (at `at`) makes it a multiple or an ordinal, never a figure:
  * "12-fach", "10M-fold", "12\u00d7", "12\u00ba", "1,000万倍". "mal" says a multiple only after a bare
- * number with no currency or scale ("USD 12,000,000 mal invertidos" is money), and "times" only when
- * no figure follows it ("10,240,000 times $0.21" is two figures).
+ * number with no currency or scale ("USD 12,000,000 mal invertidos" is money), and "times", or "x"
+ * after a space ("12 x"), only when no figure follows it ("10,240,000 times $0.21" and "10,240,000 x
+ * $0.21" are two figures).
  */
 function notAFigureAfter(text: string, at: number, bare: boolean): boolean {
   const m = NOT_AFTER.exec(text.slice(at, at + 32));
   if (!m) return false;
   const word = m.groups?.word?.toLowerCase();
   if (word === "mal") return bare;
-  if (word === "times") return !FIGURE_NEXT.test(text.slice(at + m[0].length, at + m[0].length + 24));
+  if (word === "times" || m.groups?.sign) return !FIGURE_NEXT.test(text.slice(at + m[0].length, at + m[0].length + 24));
   return true;
 }
 const NOT_BEFORE = new RegExp(`(?:${patternOf(NOT_A_FIGURE_BEFORE).join("|")})$`, "u");
@@ -322,7 +338,7 @@ const NOT_BEFORE = new RegExp(`(?:${patternOf(NOT_A_FIGURE_BEFORE).join("|")})$`
 const SIGN = "[^\\P{Sc}\u00a2]";
 // A currency before the number: a code (in brackets or not), letters before "$", Rs, kr or RMB, only at the start of a word, so "fraud 12" names
 // no AUD and "naver.co.kr 24/7" no krona; or any currency sign.
-const PRE = `(?<pre>(?<!${LETTER}|\\.)(?:us\\$|ca\\$|au\\$|nz\\$|hk\\$|[casr]\\$|rs\\.?(?=${H}?\\d)|kr\\.?(?=${H}?\\d)|rmb(?=${H}?\\d))|${SIGN}|(?<!${LETTER}|\\.)(?:${CODES})(?=${H}|\\d)|\\((?:${CODES})\\)(?=${H}?\\d))?${H}?`;
+const PRE = `(?<pre>(?<!${LETTER}|\\.)(?:us\\$|ca\\$|au\\$|nz\\$|hk\\$|[casr]\\$|rs\\.?(?=${H}?\\d)|kr\\.?(?=${H}?\\d)|rmb(?=${H}?\\d)|euros?(?=${H}?\\d)|rupees?(?=${H}?\\d))|${SIGN}|(?<!${LETTER}|\\.)(?:${CODES})(?=${H}|\\d)|\\((?:${CODES})\\)(?=${H}?\\d))?${H}?`;
 // Lakh groups (15,00,000, kept only with ₹ or INR), comma groups, apostrophe groups (12'000'000), space
 // groups of exactly three digits after the first, as many as there are ("10 240 000 2 classes" is
 // 10,240,000 and 2; two groups then four digits are a phone number, "415 555 0132", see digitsFound), two or more
@@ -338,14 +354,14 @@ const SPACE_PAIR = /^\d{1,3}[ \u00a0\u202f]\d{3}$/;
 const EXP = "(?:e\\+?(?<exp>\\d{1,2}))?";
 // A scale word ends where a word does, and never has a digit right after it ("10m2" is an area); "mil millones" before "mil".
 const UNIT_WORDS = [
-  ...patternOf(listed("percent")), "thousand", "million(?:s|er)?", "billions?", "lakhs?", "crores?", "u\\.?\\s?s\\.?\\s?cents?", "cents?",
+  ...patternOf(listed("percent")), "hundred", "dozen", "grand", "thousand", "million(?:s|er)?", "billions?", "lakhs?", "crores?", "u\\.?\\s?s\\.?\\s?cents?", "cents?",
   "tausend", "tsd\\.?", "mila", "mille", "mii", "tys\\.?", "tysi(?:ąc|ące|ęcy)", "duizend", "tusen", "tusind", "tuhat(?:ta)?", "bin", "ribu", "nghìn", "ngàn", "тыс\\.?", "тис\\.?",
   "mil\\s+millones", "millionen", "mill[oó]n(?:es)?", "milion(?:[eiy]|ów)?", "milioane", "milh(?:ão|ões)", "miljoen", "miljon(?:er)?", "miljoonaa?", "milj\\.?", "milyon", "juta", "triệu",
   "млн\\.?", "миллион(?:а|ов)?", "мільйон(?:а|ів)?",
   "milliard(?:s|e|en|er)?", "miliard(?:[oiy]|ów|e)?", "miliar", "bilh(?:ão|ões)", "miljard(?:er|ia|i)?", "milyar", "mrd\\.?", "mld\\.?", "t[ỷỉ]",
   "млрд\\.?", "миллиард(?:а|ов)?", "мільярд(?:а|ів)?",
   "آلاف", "ألف", "الف", "ملايين", "مليون", "مليارات", "مليار", "بليون",
-  "mdkr", "[mt]kr", "crs?\\.?", "lacs?", "mio\\.?", "mln\\.?", "mill\\.?", "mil\\.?", "mi", "bi", "mm", "mn\\.?", "bn\\.?", "k", "m", "b", "l",
+  "mdkr", "[mt]kr", "crs?\\.?", "lacs?", "mio\\.?", "mln\\.?", "mill\\.?", "mil\\.?", "mi", "bil\\.?", "bln\\.?", "bi", "mm", "mn\\.?", "bn\\.?", "k", "m", "b", "l",
 ].join("|");
 /** Chinese, Japanese and Korean scales, longest first. */
 const CJK_WORDS = ["千万", "千萬", "百万", "百萬", "천만", "백만", "万", "萬", "億", "亿", "千", "만", "억", "천"].join("|");
@@ -365,7 +381,7 @@ const UNIT = `(?:(?<gap>${H}?-?${H}?)(?<unit>${UNIT_WORDS})(?!${LETTER}|\\d|[\u0
 // Read ahead, never taken: a code between two figures ("19.85M USD 18.2M EUR", "$19.85M (EUR 18.2M)") is
 // read by both. "de", "di" or "d'" before it too ("12 millones de dólares", "12 millions d'euros"),
 // dollars in other languages, and the signs Chinese, Japanese and Korean write after a number ("12億円").
-const POST = `(?<after>(?:(?:${H}|-)?(?:(?:de|di)${H}|d['\\u2019])?\\(?(?<post>u\\.?${H}?s\\.?(?:${H}|-)?dollars?|u\\.?${H}?s\\.?${H}?\\$(?!\\d)|u\\.?${H}?s\\.?${H}?ドル|rmb|${CODES}|dollars?|d[oó]lar(?:es|i|y|a|ów)?|dollari|đô${H}?la|pounds?|euro(?:s|a)?|kr(?:onor|ona|oner|one)?\\.?|zł(?:otych|ote|oty)?|米ドル|人民币|美元|美金|日元|欧元|歐元|円|元|ドル|ユーロ|달러|원|유로|دولار(?:ات)?(?:${H}أمريكي)?|يورو|${SIGN}(?!\\d))\\)?(?!${LETTER}))?)`;
+const POST = `(?<after>(?:(?:${H}|-)?(?:(?:de|di)${H}|d['\\u2019])?\\(?(?<post>u\\.?${H}?s\\.?(?:${H}|-)?dollars?|u\\.?${H}?s\\.?${H}?\\$(?!\\d)|u\\.?${H}?s\\.?${H}?ドル|rmb|${CODES}|dollars?|d[oó]lar(?:es|i|y|a|ów)?|dollari|đô${H}?la|pounds?|euro(?:s|a)?|francs?|franken|rupees?|yen|libras?|r(?:o|)ubles?|\u0440\u0443\u0431\u043b(?:\u0435\u0439|\u044f|\u044c)|\u0631\u064a\u0627\u0644|\u062f\u0631\u0647\u0645|kr(?:onor|ona|oner|one)?\\.?|zł(?:otych|ote|oty)?|米ドル|人民币|美元|美金|日元|欧元|歐元|円|元|ドル|ユーロ|달러|원|유로|دولار(?:ات)?(?:${H}أمريكي)?|يورو|${SIGN}(?!\\d))\\)?(?!${LETTER}))?)`;
 const SHARE = `(?<share>(?:${H}+(?:a|per|each)${H}+|${H}?\\/${H}?)share(?!${LETTER}))?`;
 /** Chinese, Japanese and Korean scales: the small ones count inside a group of ten thousand, the big ones multiply a whole group. */
 const HAN_SMALL: Record<string, number> = { 千: 1e3, 百: 1e2, 十: 10, 천: 1e3, 백: 1e2, 십: 10 };
@@ -505,7 +521,9 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
     const [numAt, numOnlyEnd] = (ix.han ?? ix.num)!;
     // A label's code, sign or scale before a colon, for a number with no code or sign of its own.
     const label = !g.pre && text.lastIndexOf(":", numAt) >= numAt - 8 && text.lastIndexOf(":", numAt) >= 0 ? labelOf(text, numAt) : null;
-    const pre = g.pre && ix.pre ? { text: g.pre, at: ix.pre[0], end: ix.pre[1] } : label?.pre;
+    // "Euro" before a year is a championship, not money ("Euro 2024").
+    const euroYear = !!g.pre && /^euros?$/i.test(g.pre.trim()) && /^(?:19|20)\d\d$/.test(g.num ?? "") && !(ix.unit ?? ix.cjk ?? ix.cent);
+    const pre = g.pre && ix.pre && !euroYear ? { text: g.pre, at: ix.pre[0], end: ix.pre[1] } : label?.pre;
     const post = g.post && ix.after ? { text: g.post, at: ix.after[0], end: ix.after[1] } : undefined;
     const share = g.share && ix.share ? { end: ix.share[1] } : undefined;
     // A percent sign or an ordinal right before it ("%12,4", "第12位"): never a figure.
@@ -554,6 +572,8 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
         const end = unit && unitSpan ? unitSpan[1] : expEnd;
         // "12 Mkr" says kronor: a krona before it narrows, another currency before it wins.
         if (KRONOR.has(unit)) currency = currencyBetween(currency, "kr");
+        // "12 grand" is money in some currency.
+        if (unit === "grand") currency = currency ?? ANY;
         const percent = PERCENT.has(unit);
         const readings: Reading[] = [];
         // "$12 mil" is twelve million in English and twelve thousand in Spanish and Portuguese ("R$ 12 mil"): read both.

@@ -74,6 +74,7 @@ export function leftOutWords(l: DraftLeftOut): string[] {
   return [
     ...(l.figures ? [`${linesLeft(l.figures)} ${l.figures === 1 ? "It" : "Each"} wrote a figure of its own or offered terms: numbers go in the update's number blocks.`] : []),
     ...(l.cap ? [`${linesLeft(l.cap)} ${l.capWhy ?? `${l.cap === 1 ? "It" : "Each"} had a number that matches a figure in your cap table, and cap table figures stay out of updates.`}`] : []),
+    ...(l.capTitle ? [l.cap ? "The title was replaced with the brand's name and month, for the same reason." : `The title was replaced with the brand's name and month. ${l.capWhy ?? "It had a number that matches a figure in your cap table, and cap table figures stay out of updates."}`] : []),
   ];
 }
 

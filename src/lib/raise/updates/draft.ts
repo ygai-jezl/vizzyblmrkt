@@ -49,8 +49,10 @@ export function updatePlaces(u: Pick<UpdateText, "title" | "intro" | "wins" | "h
 export interface DraftLeftOut {
   /** Lines that wrote a figure of their own or offered shares or terms. */
   figures: number;
-  /** Lines that held a number matching the cap table, or that couldn't be checked against it. */
+  /** Lines that held a number matching the cap table, or that couldn't be checked against it. Never the title. */
   cap: number;
+  /** The title was replaced with the brand's name and month, for the same reason. */
+  capTitle: boolean;
   /** Why, in the match's own words, when no line matched (the check couldn't run, or the person can't read the cap table, so nothing was compared); null when each line matched. */
   capWhy: string | null;
   /** Every line was left out, so the draft has numbers and a subject only. */
@@ -65,10 +67,10 @@ type Words = { text: UpdateText; dropped: number; empty: boolean };
  * with a number that could match goes, with nothing compared. When the check couldn't run, every such
  * line goes too.
  */
-async function withoutCapFigures(ctx: TenantContext, words: Words, fallbackTitle: string, deps: UpdateDraftDeps): Promise<Words & { cap: number; capWhy: string | null }> {
+async function withoutCapFigures(ctx: TenantContext, words: Words, fallbackTitle: string, deps: UpdateDraftDeps): Promise<Words & { cap: number; capTitle: boolean; capWhy: string | null }> {
   const places = updatePlaces(words.text);
   const issues = await capTableIssues(ctx, { places }, { db: deps.db, ...deps.capTable });
-  if (!issues.length) return { ...words, cap: 0, capWhy: null };
+  if (!issues.length) return { ...words, cap: 0, capTitle: false, capWhy: null };
   const whole = issues.find((i) => i.where === null);
   const hit = new Set(whole ? places.filter((p) => capCouldMatch([p])).map((p) => p.where) : issues.map((i) => i.where));
   const t = words.text;
@@ -80,7 +82,8 @@ async function withoutCapFigures(ctx: TenantContext, words: Words, fallbackTitle
     help: t.help.filter((_, i) => !hit.has(`help.${i + 1}`)),
   };
   const why = issues.find((i) => i.code !== "cap_table");
-  return { text, dropped: words.dropped, empty: !text.intro && !UPDATE_SECTIONS.some((k) => text[k].length), cap: hit.size, capWhy: why?.words ?? null };
+  // The title is replaced, never left out, so it isn't counted as a line.
+  return { text, dropped: words.dropped, empty: !text.intro && !UPDATE_SECTIONS.some((k) => text[k].length), cap: hit.size - (hit.has("title") ? 1 : 0), capTitle: hit.has("title"), capWhy: why?.words ?? null };
 }
 
 export interface UpdateDraftInput {
@@ -169,7 +172,7 @@ export async function draftUpdate(ctx: TenantContext, input: UpdateDraftInput, d
   const fallbackTitle = `${brand}, ${longMonth(month)}`.slice(0, L.subject);
 
   let words: { text: UpdateText; dropped: number } | null = null;
-  const leftOut: DraftLeftOut = { figures: 0, cap: 0, capWhy: null, all: false };
+  const leftOut: DraftLeftOut = { figures: 0, cap: 0, capTitle: false, capWhy: null, all: false };
   if (input.ai) {
     const numberLines = numbers.map((n) => `- ${n.block.name}${changeWords(n) ? `: ${changeWords(n)!.replace(/ from .*? in /, " since ")}` : ""}`).join("\n") || "(none)";
     const prompt = renderPrompt(UPDATE_DRAFT_PROMPT.id, {
@@ -191,7 +194,7 @@ export async function draftUpdate(ctx: TenantContext, input: UpdateDraftInput, d
     // Words the chat asked for never carry one of the brand's own cap table figures.
     if (w && !w.empty && input.by === "vizzy") {
       const c = await withoutCapFigures(ctx, w, fallbackTitle, deps);
-      Object.assign(leftOut, { cap: c.cap, capWhy: c.capWhy });
+      Object.assign(leftOut, { cap: c.cap, capTitle: c.capTitle, capWhy: c.capWhy });
       w = c;
     }
     // Every line left out is said so, so it never reads as the model failing.

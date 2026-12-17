@@ -105,6 +105,18 @@ describe("the raise_update canvas", () => {
     expect(drafted.summary).toContain("2 lines were left out. Each had a number that matches a figure in your cap table");
   });
 
+  it("says the title was replaced, never counting it as a line left out", async () => {
+    generate.mockResolvedValueOnce(JSON.stringify({ title: "Valued at nineteen point nine million dollars", intro: "Sharing shipped.", wins: ["Shipped sharing."], hard: [], help: [] }));
+    const drafted = await authorRaiseUpdate(args({ mode: "draft" }, ACME, "notes"), deps({ draft: { ...deps().draft, capTable: capTable() } }));
+    expect(drafted.ok).toBe(true);
+    if (!drafted.ok) return;
+    expect(drafted.summary).toContain("The title was replaced with the brand's name and month. It had a number that matches a figure in your cap table, and cap table figures stay out of updates.");
+    expect(drafted.summary).not.toMatch(/lines? (?:was|were) left out/);
+    const saved = (await readUpdate(ACME, drafted.id, { db }))!;
+    expect(saved.title).not.toMatch(/nineteen/);
+    expect(saved.wins).toEqual(["Shipped sharing."]);
+  });
+
   it("leaves out each line with a number that could match for a member who can't read the cap table, with nothing read, and refuses such a line in a revise by its place", async () => {
     const read = vi.fn(async () => CAP_READ);
     const hidden = capTable({ ...CAP_ADMINS_ONLY, read });

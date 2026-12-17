@@ -21,7 +21,7 @@ import { issuesToProblems } from "./useDraftAutosave";
 // field, every field in the panel, the page's words editable in place, and the form left alone.
 
 const idea = { waitlistName: "Plants that tell you when they're thirsty", productName: "Fernhill Sensor", hideCounts: false, configurationStyleJson: {} };
-const noop: PanelActions = { field: () => {}, hidden: () => {}, addQuote: () => {}, removeQuote: () => {}, addQuestion: () => {}, removeQuestion: () => {} };
+const noop: PanelActions = { field: () => {}, hidden: () => {}, addQuote: () => {}, removeQuote: () => {}, addQuestion: () => {}, removeQuestion: () => {}, addEntry: () => {}, removeEntry: () => {}, moveEntryUp: () => {} };
 const kit = KITS[0]![1];
 const tokens = Object.fromEntries(PAGE_LOOK_KEYS.map((k) => [k, pageTokens(kit, k)!])) as Record<PageLookKey, PageTokens>;
 

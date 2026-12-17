@@ -16,7 +16,7 @@ import { BlockTools, ToolBar, type Tool } from "@/components/sites/editor/BlockT
 import { AddBlockDrawer } from "@/components/sites/editor/AddBlockDrawer";
 import { movedLine } from "@/components/sites/editor/arrange";
 import { DeviceToggle, frameFor, type Device } from "@/components/sites/editor/DeviceToggle";
-import { addQuestion, addQuote, removeQuestion, removeQuote, setField, setHidden, setLook } from "@/components/sites/editor/draftEdits";
+import { addEntry, addQuestion, addQuote, moveEntryUp, removeEntry, removeQuestion, removeQuote, setField, setHidden, setLook } from "@/components/sites/editor/draftEdits";
 import { EDITOR_CSS, EditableText } from "@/components/sites/editor/EditableText";
 import { LookPicker } from "@/components/sites/editor/LookPicker";
 import { barParts, escapeSelection, liveSelection, selectBlock, selectedBlock, selectingOn, setAskingFor, type Selection } from "@/components/sites/editor/selection";
@@ -331,6 +331,9 @@ export function SitePageView({
     removeQuote: (i) => change(removeQuote(draft, i)),
     addQuestion: () => change(addQuestion(draft)),
     removeQuestion: (i) => change(removeQuestion(draft, i)),
+    addEntry: (blockId) => change(addEntry(draft, blockId)),
+    removeEntry: (blockId, i) => change(removeEntry(draft, blockId, i)),
+    moveEntryUp: (blockId, i) => change(moveEntryUp(draft, blockId, i)),
   };
 
   const edit: BlockEdit = (f) => (

@@ -9,7 +9,7 @@ import type { LiveAnswer } from "./live";
 import { COLLECT_BY, LIVE_BY_JOINS, LIVE_LIMITS, rowsCapOf, type ConnectorManifest, type ConnectorUse, type LiveBy, type ProducedStream } from "./manifest";
 import { needsId, needsPage } from "./mcp/result";
 import type { LivePeriod } from "./period";
-import { getConnector } from "./registry";
+import { getConnector, listConnectors } from "./registry";
 import { MAX_STREAMS_A_READ, readLiveFor, readLiveManyFor, type ServiceDeps, type ServiceResult } from "./service";
 import { readSnapshot } from "./snapshots";
 import { readableOnly } from "./sources";
@@ -133,6 +133,24 @@ export interface UseDeps extends ServiceDeps {
 const MAX_CONNECTIONS = 50;
 
 /**
+ * The brand's connected connections to look at for a use, at most MAX_CONNECTIONS. For the cap
+ * table, only those of a connector this copy offers that gives it (equality filters only, so no
+ * composite index), so a brand with many other connections never leaves its cap table out; none
+ * offered, nothing is read. Tests that pass their own manifests read the first ones, as before.
+ */
+async function connectedFor(ctx: TenantContext, use: ConnectorUse, deps: Pick<UseDeps, "db" | "manifestOf">, select?: string[]): Promise<DataConnection[]> {
+  const where: Array<[string, "==" | "in", unknown]> = [["status", "==", "connected"]];
+  if (use === "equity.cap_table" && !deps.manifestOf) {
+    const ids = listConnectors()
+      .filter((m) => m.uses.includes(use))
+      .map((m) => m.id);
+    if (!ids.length) return [];
+    where.push(["connectorId", "in", ids.slice(0, 30)]);
+  }
+  return forTenant(ctx, deps.db).dataConnections.find({ where, limit: MAX_CONNECTIONS, ...(select ? { select } : {}) });
+}
+
+/**
  * Whether a connected connection gives this use: it has an account, its tool's manifest declares
  * the use, and it feeds planning, or, for the cap table check reading the cap table, whatever its
  * grants (grants.ts jobReads). Pure.
@@ -165,7 +183,7 @@ export function oldestOfOnePerBrand<C extends Pick<DataConnection, "id" | "conne
  */
 export async function whoReadsUse(ctx: TenantContext, use: ConnectorUse, deps: Pick<UseDeps, "db" | "manifestOf"> = {}): Promise<{ connectors: string[]; members: boolean }> {
   const manifestOf = deps.manifestOf ?? getConnector;
-  const rows = await forTenant(ctx, deps.db).dataConnections.find({ where: [["status", "==", "connected"]], limit: MAX_CONNECTIONS, select: ["tenantId", "connectorId", "account", "grants", "createdAt"] });
+  const rows = await connectedFor(ctx, use, deps, ["tenantId", "connectorId", "account", "grants", "createdAt"]);
   const giving = oldestOfOnePerBrand(
     rows.filter((c) => Boolean(c.account) && (manifestOf(c.connectorId)?.uses ?? []).includes(use)),
     manifestOf,
@@ -262,7 +280,7 @@ async function collectedRows(ctx: TenantContext, conn: DataConnection, stream: P
 /** The brand's rows of one kind of data, from every connection that declares it and feeds planning. */
 export async function readByUse(ctx: TenantContext, use: ConnectorUse, ask: UseAsk, deps: UseDeps): Promise<UseResult> {
   const manifestOf = deps.manifestOf ?? getConnector;
-  const all = await forTenant(ctx, deps.db).dataConnections.find({ where: [["status", "==", "connected"]], limit: MAX_CONNECTIONS });
+  const all = await connectedFor(ctx, use, deps);
   const only = ask.connectionIds ? new Set(ask.connectionIds) : null;
   const declared = oldestOfOnePerBrand(all.filter((c) => givesUse(c, use, manifestOf, deps.job)), manifestOf).filter((c) => !only || only.has(c.id));
   const conns = await readableOnly(ctx, declared, deps);

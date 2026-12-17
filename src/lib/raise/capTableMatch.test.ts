@@ -6,7 +6,7 @@ import { ACME, ACME_MEMBER, FERNHILL } from "@/lib/raise/docs/testing/fixtures";
 import { createDataConnection } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { freshCollect } from "@/lib/types/dataConnection";
-import { readByUse } from "@/lib/connectors/byUse";
+import { readByUse, whoReadsUse } from "@/lib/connectors/byUse";
 import { CAP_MEANINGS_MATCHED } from "./capFigures";
 import { CAP_TABLE_USE, CAP_UNCHECKED_WORDS, capReadersOnlyWords, capTableIssueLines, capTableIssues, capTableWords, type CapMatchDeps, type CapPlace } from "./capTableMatch";
 
@@ -296,6 +296,24 @@ describe("the check's budget", () => {
     expect(unconfirmed.d.log).toHaveBeenCalledWith("[raise] cap table check read nothing from the tool, so the write goes unchecked", { host: "mcp.app.carta.com", code: "account_unconfirmed" });
     await capTableIssues(ACME, { places: [text("$19.9M")] }, unconfirmed.d);
     expect(unconfirmed.reader).toHaveBeenCalledTimes(2);
+  });
+
+  it("finds Carta however many other connections the brand has", async () => {
+    const at = "2026-12-01T10:00:00.000Z";
+    const db = new FakeFirestore();
+    for (const name of ["CONNECTORS_ENABLED", "CONNECTOR_MCP_ENABLED", "CONNECTOR_MCP_OAUTH_ENABLED", "CONNECTOR_CARTA_ENABLED"]) vi.stubEnv(name, "true");
+    try {
+      const conn = (id: string, connectorId: string) => ({ id, connectorId, method: "mcp_oauth" as const, label: connectorId, account: "company.example", ownerUid: "usr_admin", grants: [], secrets: {}, health: healthyAt(new Date(at)), pausedAt: null, pausedBy: null, status: "connected" as const, createdAt: at, updatedAt: at, disconnectedAt: null, collect: freshCollect(at) });
+      // Sixty connections of another tool first, then Carta: more than the fifty a brand's read looks at.
+      for (let i = 0; i < 60; i++) await createDataConnection(ACME, conn(`dcn_otherconnectionx${"abcdefghijklmnopqrstuvwxyz"[Math.floor(i / 26)]}${"abcdefghijklmnopqrstuvwxyz"[i % 26]}zz`, "papermark"), [{ kind: "connected", by: "usr_admin", at }], db);
+      await createDataConnection(ACME, conn("dcn_cartacartacartacarta", "carta"), [{ kind: "connected", by: "usr_admin", at }], db);
+      expect(await whoReadsUse(ACME, CAP_TABLE_USE, { db })).toEqual({ connectors: ["Carta"], members: false });
+      const liveMany = vi.fn(async () => ({ ok: true as const, status: 200 as const, value: [] }));
+      await readByUse(ACME, CAP_TABLE_USE, { measures: CAP_MEANINGS_MATCHED, by: "day", period: "last_7_days", across: true }, { db, job: "cap_table_check", liveMany });
+      expect(liveMany).toHaveBeenCalledWith(expect.anything(), expect.anything(), "dcn_cartacartacartacarta", expect.anything(), expect.anything());
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("waits when readByUse itself gives our own error: a Firestore error thrown inside the read", async () => {

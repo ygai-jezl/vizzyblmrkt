@@ -132,8 +132,18 @@ export const RaiseApplicationSchema = z.object({
   createdBy: z.string().max(128),
   updatedAt: z.string(),
   updatedBy: z.string().max(128),
+  /**
+   * True when the name holds a cap table figure, decided by the same rule as an answer (capFlagsOf)
+   * when it is set and on each save (RAISE_CAP_TABLE_ENABLED): brand search then titles the
+   * application "Application", never the name.
+   */
+  capNameHeld: z.boolean().optional(),
 });
 export type RaiseApplication = z.infer<typeof RaiseApplicationSchema>;
+
+/** The name's hold after a save, by the answers' rule (capFlagsOf): the name as it was and whether it was held, and the name now. Pure. */
+export const capNameHeldOf = (before: Pick<RaiseApplication, "name" | "capNameHeld"> | undefined, name: string, hold: CapHold | undefined): boolean =>
+  capFlagsOf(before ? { answer: before.name, capHeld: before.capNameHeld } : undefined, name, hold).capHeld === true;
 
 export function parseRaiseApplication(raw: unknown): RaiseApplication | null {
   const r = RaiseApplicationSchema.safeParse(raw);

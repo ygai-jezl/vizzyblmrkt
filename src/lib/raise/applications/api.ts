@@ -168,7 +168,10 @@ export async function applicationCreate(ctx: TenantContext, raw: unknown, deps: 
   if (!body.success) return { status: 400, body: { error: "invalid_input" } };
   if (!(await hasKit(ctx, deps))) return NOT_INCLUDED;
   if (await limited(ctx, deps)) return { status: 429, body: { error: "rate_limited" } };
-  const r = await createApplication(ctx, { name: body.data.name, questions: questionsFromPaste(body.data.paste ?? ""), by: ctx.userId ?? "unknown" }, store(deps));
+  // A name with a figure that could be the cap table's is held as an answer is: the cap table is read
+  // for it, waiting a short while only, and only then.
+  const capHold = isApplicationsCapTableEnabled() && capHoldOf(null).keeps(body.data.name) ? capHoldOf(await applicationCapOffer(ctx, humanActor(ctx), deps, CAP_TABLE_SAVE_WAIT_MS)) : undefined;
+  const r = await createApplication(ctx, { name: body.data.name, questions: questionsFromPaste(body.data.paste ?? ""), by: ctx.userId ?? "unknown", capHold }, store(deps));
   if (!r.ok) return { status: r.status, body: { error: r.error } };
   await indexApplicationAfterSave(ctx, r.value);
   return { status: 201, body: { id: r.value.id, url: applicationHref(r.value.id) } };

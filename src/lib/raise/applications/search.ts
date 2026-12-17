@@ -17,11 +17,14 @@ import type { RaiseApplication } from "./types";
  * brand's cap table figures, or the cap table couldn't be read to tell) is indexed as its question
  * only, whatever the switch or the question's words say later: brand search answers the whole brand
  * and Vizzy's other work, which never check the cap table's grants. The flag goes only with a change
- * to the answer.
+ * to the answer. A name held by the same rule (`capNameHeld`) is titled "Application", never the name.
  */
 
 type Ctx = Pick<TenantContext, "tenantId" | "region">;
-type Searchable = Pick<RaiseApplication, "id" | "name" | "version" | "questions">;
+type Searchable = Pick<RaiseApplication, "id" | "name" | "version" | "questions" | "capNameHeld">;
+
+/** The title brand search gives an application whose name holds a cap table figure (`capNameHeld`): never the name. */
+export const HELD_NAME_TITLE = "Application";
 
 /** The application as a search source: one part per question. Pure. */
 export function applicationSource(a: Searchable): SearchSource {
@@ -29,7 +32,7 @@ export function applicationSource(a: Searchable): SearchSource {
   return {
     kind: "raise_application",
     ref: a.id,
-    title: a.name,
+    title: a.capNameHeld ? HELD_NAME_TITLE : a.name,
     body: "",
     url,
     parts: a.questions.map((q, i) => ({
@@ -42,7 +45,14 @@ export function applicationSource(a: Searchable): SearchSource {
 
 /** An application's version in brand search: it changes on every save, and says when an answer is held out, so an entry indexed before the flag is indexed again. */
 export const applicationVersion = (a: Searchable): string =>
-  contentHash("raise_application", a.id, String(a.version), a.name, ...(a.questions.some((q) => q.capHeld) ? ["cap_held"] : []));
+  contentHash(
+    "raise_application",
+    a.id,
+    String(a.version),
+    a.name,
+    ...(a.questions.some((q) => q.capHeld) ? ["cap_held"] : []),
+    ...(a.capNameHeld ? ["cap_name_held"] : []),
+  );
 
 /** The sweep's view of an application. */
 export function applicationStub(a: Searchable): SearchStub {

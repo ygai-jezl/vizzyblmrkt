@@ -5,6 +5,7 @@ import {
   capFlagsOf,
   capHeldIndexed,
   capHeldWordsOf,
+  capNameHeldOf,
   cleanAnswer,
   isRaiseApplicationId,
   newApplicationId,
@@ -60,6 +61,8 @@ export interface NewApplication {
   questions: Array<{ q: string; limit?: AnswerLimit }>;
   /** The person's user id. */
   by: string;
+  /** The hold for the name (capHoldOf); left out, the name isn't held. */
+  capHold?: CapHold;
 }
 
 /** A new application. Refused at 20. */
@@ -72,7 +75,8 @@ export async function createApplication(ctx: TenantContext, input: NewApplicatio
   const questions = input.questions.slice(0, L.questions).map((x) => ({ id: newQuestionId(), q: oneLine(x.q, L.question), ...(x.limit ? { limit: x.limit } : {}) }));
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const id = newApplicationId();
-    const doc = parseRaiseApplication({ id, tenantId: ctx.tenantId, kind: "application", name, questions, version: 1, createdAt: at, createdBy: input.by, updatedAt: at, updatedBy: input.by });
+    const held = capNameHeldOf(undefined, name, input.capHold);
+    const doc = parseRaiseApplication({ id, tenantId: ctx.tenantId, kind: "application", name, questions, version: 1, createdAt: at, createdBy: input.by, updatedAt: at, updatedBy: input.by, ...(held ? { capNameHeld: true } : {}) });
     if (!doc) return fail(400, "invalid_input");
     try {
       const { id: _i, tenantId: _t, ...data } = doc;
@@ -156,16 +160,20 @@ export async function saveApplication(ctx: TenantContext, id: string, change: Ap
     }
     const name = change.name !== undefined ? oneLine(change.name, L.name) : a.name;
     const questions = change.questions ? editedQuestions(a.questions, change.questions, change.by, at, change.capHold) : a.questions;
-    if (name === a.name && sameQuestions(questions, a.questions)) {
+    // The name is held by the answers' rule; a lifted hold is written as false, so the stored flag goes.
+    const nameHeld = capNameHeldOf(a, name, change.capHold);
+    if (name === a.name && sameQuestions(questions, a.questions) && nameHeld === (a.capNameHeld === true)) {
       outcome = { ok: true, value: { application: a, saved: false, heldIndexed: false } };
       return null;
     }
-    const next = parseRaiseApplication({ ...a, name, questions, version: a.version + 1, updatedAt: at, updatedBy: change.by });
+    const nameFlag = nameHeld || a.capNameHeld !== undefined ? { capNameHeld: nameHeld } : {};
+    const next = parseRaiseApplication({ ...a, name, questions, ...nameFlag, version: a.version + 1, updatedAt: at, updatedBy: change.by });
     if (!next) {
       outcome = fail(400, "invalid_input");
       return null;
     }
-    outcome = { ok: true, value: { application: next, saved: true, heldIndexed: capHeldIndexed(a.questions, next.questions) } };
+    const nameIndexed = nameHeld && a.capNameHeld !== true && name === a.name;
+    outcome = { ok: true, value: { application: next, saved: true, heldIndexed: capHeldIndexed(a.questions, next.questions) || nameIndexed } };
     const { id: _i, tenantId: _t, createdAt: _c, createdBy: _cb, ...patch } = next;
     return patch;
   });
@@ -192,7 +200,9 @@ export interface VizzyAnswersSaved {
   saved: number;
   /** Answers this save left as they were and now holds out of brand search, for the index to drop. */
   held: number;
-  /** Whether the save held words brand search may have indexed (capHeldIndexed). */
+  /** Whether the save held the name, unchanged, out of brand search: a save that reads a figure in it holds it, as it does an answer. */
+  nameHeld: boolean;
+  /** Whether the save held words brand search may have indexed (capHeldIndexed, or the name). */
   heldIndexed: boolean;
   /** The questions left because a person wrote them, in page order; empty with `replace`. */
   skipped: SkippedQuestion[];
@@ -249,17 +259,18 @@ export async function saveVizzyAnswers(ctx: TenantContext, id: string, input: Vi
       const { capHeld: _was, ...rest } = q;
       return { ...rest, answer, by: "vizzy", at, ...capFlagsOf(q, answer, input.capHold, heldWords) };
     });
-    if (!saved && !held) {
-      outcome = { ok: true, value: { application: a, saved: 0, held: 0, heldIndexed: false, skipped } };
+    const nameHeld = a.capNameHeld !== true && capNameHeldOf(a, a.name, input.capHold);
+    if (!saved && !held && !nameHeld) {
+      outcome = { ok: true, value: { application: a, saved: 0, held: 0, nameHeld: false, heldIndexed: false, skipped } };
       return null;
     }
-    const doc = parseRaiseApplication({ ...a, questions, version: a.version + 1, updatedAt: at, updatedBy: "vizzy" });
+    const doc = parseRaiseApplication({ ...a, questions, ...(nameHeld ? { capNameHeld: true } : {}), version: a.version + 1, updatedAt: at, updatedBy: "vizzy" });
     if (!doc) {
       outcome = fail(400, "invalid_input");
       return null;
     }
-    outcome = { ok: true, value: { application: doc, saved, held, heldIndexed: capHeldIndexed(a.questions, doc.questions), skipped } };
-    return { questions: doc.questions, version: doc.version, updatedAt: at, updatedBy: "vizzy" };
+    outcome = { ok: true, value: { application: doc, saved, held, nameHeld, heldIndexed: capHeldIndexed(a.questions, doc.questions) || nameHeld, skipped } };
+    return { questions: doc.questions, ...(nameHeld ? { capNameHeld: true } : {}), version: doc.version, updatedAt: at, updatedBy: "vizzy" };
   });
   return outcome;
 }

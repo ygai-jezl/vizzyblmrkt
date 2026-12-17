@@ -167,7 +167,7 @@ export default function ApplicationDraftsHelp({
               table whole decides by the new words alone, so it lets the answer go when they have none of your cap table&apos;s figures.
               Any other save keeps it held while its new words still have a figure that could be one of your cap table&apos;s, even once
               your cap table is disconnected. The hold goes with the words: a held answer moved to another question stays held the
-              same way. Any save,
+              same way. The application&apos;s name is held by the same rule, and brand search then calls it Application. Any save,
               yours or Vizzy&apos;s, that reads one of your cap table&apos;s figures in an answer that wasn&apos;t held holds it too, even
               an answer the save left as it was.
             </li>

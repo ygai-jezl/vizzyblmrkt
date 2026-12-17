@@ -16,7 +16,7 @@ import { cartaManifest } from "@/lib/connectors/manifests/carta";
 import { PLANNING } from "@/lib/connectors/testing/signals";
 import { answerWarnings } from "./checks";
 import { APPLICATIONS_CAP_TABLE_NOTE, APPLICATIONS_NOTE, applicationCapTableRead, applicationCreate, applicationRead, applicationSave, applicationsAgentRead, applicationsForVizzy, capTableForVizzy } from "./api";
-import { applicationSource, applicationVersion } from "./search";
+import { HELD_NAME_TITLE, applicationSource, applicationVersion } from "./search";
 import { indexInBackground, removeFromIndex } from "@/lib/search/indexer";
 import { editedQuestions, readApplication } from "./store";
 import { capFlagsOf, type ApplicationCapTable, type ApplicationQuestion, type ApplicationView } from "./types";
@@ -531,6 +531,65 @@ describe("the cap table in application drafts", () => {
     await vizzySaves(id, [[1, "See the next answer."], [2, "Our post money after the priced round was $19,850,000."]]);
     expect(await held(id)).toEqual([false, false, true]);
     expect(applicationSource((await readApplication(ACME, id, { db }))!).parts![2]!.text).toBe("How many users do you have?");
+  });
+
+  it("holds the application's name by the answers' rule, and titles it Application in brand search", async () => {
+    const titleOf = async (id: string) => applicationSource((await readApplication(ACME, id, { db }))!).title;
+    // A name with no figure that could be one is never read against the cap table.
+    const plain = await make();
+    expect(capTable).not.toHaveBeenCalled();
+    expect((await readApplication(ACME, plain, { db }))!.capNameHeld).toBeUndefined();
+    expect(await titleOf(plain)).toBe("Spring accelerator");
+    // One with a figure of the cap table is held when it is made, and never titles the entry.
+    const r = await applicationCreate(ACME, { name: "Seed at $1,500,000", paste: PASTE }, deps());
+    const id = (r.body as { id: string }).id;
+    expect(capTable).toHaveBeenCalledTimes(1);
+    const made = (await readApplication(ACME, id, { db }))!;
+    expect(made.capNameHeld).toBe(true);
+    expect(applicationSource(made).title).toBe(HELD_NAME_TITLE);
+    expect(JSON.stringify(applicationSource(made))).not.toContain("1,500,000");
+    // Renamed on a whole read: the new name decides alone.
+    const rename = async (name: string) => {
+      const app = (await readApplication(ACME, id, { db }))!;
+      return applicationSave(ACME, id, { baseVersion: app.version, name }, deps());
+    };
+    await rename("Seed round");
+    expect((await readApplication(ACME, id, { db }))!.capNameHeld).toBe(false);
+    expect(await titleOf(id)).toBe("Seed round");
+    await rename("Seed round of $1,500,000");
+    expect(await titleOf(id)).toBe(HELD_NAME_TITLE);
+    // With no whole read, a held name stays held while it could hold a figure.
+    offer = UNREAD;
+    await rename("Seed round of $1,500,000 in 2023");
+    expect(await titleOf(id)).toBe(HELD_NAME_TITLE);
+  });
+
+  it("holds an unchanged name when a later save reads a figure in it, and drops the entry that had it first", async () => {
+    vi.stubEnv("SEARCH_INDEX_ENABLED", "true");
+    offer = null;
+    const r = await applicationCreate(ACME, { name: "Seed at $1,500,000", paste: PASTE }, deps());
+    const id = (r.body as { id: string }).id;
+    expect((await readApplication(ACME, id, { db }))!.capNameHeld).toBeUndefined();
+    vi.mocked(removeFromIndex).mockClear();
+    offer = READ;
+    await saveAnswers(id, "", "");
+    const after = (await readApplication(ACME, id, { db }))!;
+    expect(after.capNameHeld).toBe(true);
+    expect(applicationSource(after).title).toBe(HELD_NAME_TITLE);
+    expect(vi.mocked(removeFromIndex).mock.calls.map((c) => c[2])).toEqual([id]);
+    expect(applicationVersion(after)).not.toBe(applicationVersion({ ...after, capNameHeld: undefined }));
+  });
+
+  it("holds an unchanged name when Vizzy's save reads a figure in it, and says so", async () => {
+    offer = null;
+    const r = await applicationCreate(ACME, { name: "Seed at $1,500,000", paste: PASTE }, deps());
+    const id = (r.body as { id: string }).id;
+    await vizzySaves(id, [[1, "We make coffee."]]);
+    offer = READ;
+    const out = await vizzySaves(id, [[1, "We make coffee."]]);
+    const after = (await readApplication(ACME, id, { db }))!;
+    expect(after.capNameHeld).toBe(true);
+    expect((out as { summary: string }).summary).toBe(`Saved no new words. Kept the application's name out of brand search with no words changed, as version ${after.version}.`);
   });
 
   for (const gone of ["the connection is gone", "the switch is off"] as const) {

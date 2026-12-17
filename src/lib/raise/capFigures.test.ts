@@ -1,134 +1,204 @@
 import { describe, expect, it } from "vitest";
 import type { UseRead } from "@/lib/connectors/byUse";
 import type { MeaningKey } from "@/lib/metrics/meanings";
-import { CAP_MEANINGS_MATCHED, capFiguresIn, capPlaceMatches, capValueMatch, capValuesOf, type CapPlace } from "./capFigures";
+import { CAP_MEANINGS_MATCHED, capCouldMatch, capFiguresIn, capPlaceMatches, capValueMatch, capValuesOf, type CapPlace } from "./capFigures";
 
 // A made up company's cap table, as readByUse gives it.
 function read(stream: string, rows: Array<{ keys?: Record<string, string | null>; m: Partial<Record<MeaningKey, number | null>> }>): UseRead {
   return { connectionId: "dcn_cap", connectorId: "carta", connector: "Carta", stream, from: "live", period: null, rows: rows.map((r) => ({ keys: r.keys ?? {}, m: r.m })), more: false, notes: [], meanings: {} };
 }
-const READS: UseRead[] = [
-  read("cap_totals", [{ m: { capFullyDiluted: 10_000_000 } }]),
-  read("share_classes", [{ m: { capAuthorizedShares: 8_000 } }]),
-  read("option_pool", [{ m: { capPoolReserved: 1_200_000, capPoolAvailable: 40_000 } }, { m: { capPoolReserved: 260_000, capPoolAvailable: 10_000 } }]),
-  read("valuations", [{ keys: { currency: "USD" }, m: { capFmvPerShare: 0.5012 } }]),
-  read("rounds", [{ keys: { currency: "USD" }, m: { capCashRaised: 1_500_000 } }]),
-  read("round_values", [{ keys: { currency: "USD" }, m: { capPostMoney: 19_850_000 } }]),
-  read("convertibles", [
-    { keys: { currency: "GBP" }, m: { capNotesOutstanding: 250_000, capSafeCount: 12 } },
-    { keys: { currency: "USD" }, m: { capConvertiblesInvested: 1_750_000 } },
-  ]),
-];
-const VALUES = capValuesOf(READS);
 
-const text = (t: string): CapPlace => ({ where: "answer", text: t });
-const kinds = (t: string) => capPlaceMatches([text(t)], [], VALUES).map((m) => m.meaning);
+/** The reviewers' seed company: two classes, one plan, two rounds, SAFEs and two 409As. */
+const SEED: UseRead[] = [
+  read("cap_totals", [{ keys: { day: "2026-12-15" }, m: { capFullyDiluted: 10_240_000 } }]),
+  read("share_classes", [{ keys: { day: "2024-01-10", classId: "1" }, m: { capAuthorizedShares: 10_000_000 } }, { keys: { day: "2025-03-03", classId: "2" }, m: { capAuthorizedShares: 2_200_000 } }]),
+  read("option_pool", [{ keys: { day: "2034-01-10", planId: "11" }, m: { capPoolReserved: 1_500_000, capPoolAvailable: 410_000 } }]),
+  read("valuations", [
+    { keys: { day: "2025-06-01", currency: "USD", status: "expired", priceType: "fmv" }, m: { capFmvPerShare: 0.12 } },
+    { keys: { day: "2026-06-01", currency: "USD", status: "active", priceType: "fmv" }, m: { capFmvPerShare: 0.21 } },
+  ]),
+  read("rounds", [{ keys: { day: "2026-05-05", currency: "USD" }, m: { capCashRaised: 3_000_000 } }]),
+  read("round_values", [
+    { keys: { day: "2025-02-01", currency: "USD", kind: "share_class" }, m: { capPostMoney: 4_000_000 } },
+    { keys: { day: "2026-05-05", currency: "USD", kind: "share_class" }, m: { capPostMoney: 12_000_000 } },
+  ]),
+  read("convertibles", [{ keys: { day: "2026-12-15", currency: "USD" }, m: { capConvertiblesInvested: 1_200_000, capNotesOutstanding: null, capSafeCount: 3 } }]),
+];
+const TODAY = capValuesOf(SEED);
+const seed = (t: string) => capPlaceMatches([{ where: "answer", text: t }], [], TODAY).map((m) => m.meaning);
+
+/** A company with figures that show many digits, for the forms. */
+const FORMS = capValuesOf([
+  read("cap_totals", [{ keys: { day: "2026-12-15" }, m: { capFullyDiluted: 10_234_567 } }]),
+  read("round_values", [{ keys: { day: "2026-05-05", currency: "USD" }, m: { capPostMoney: 19_850_000 } }]),
+  read("valuations", [{ keys: { day: "2026-06-01", currency: "USD", status: "active", priceType: "fmv" }, m: { capFmvPerShare: 0.25 } }]),
+  read("option_pool", [{ keys: { day: null }, m: { capPoolReserved: 120_000 } }]),
+  read("convertibles", [{ keys: { currency: "GBP" }, m: { capNotesOutstanding: 1_500_000 } }]),
+]);
+const forms = (t: string) => capPlaceMatches([{ where: "answer", text: t }], [], FORMS).map((m) => m.meaning);
 
 describe("the cap figures matched", () => {
-  it("are every cap figure but money raised and the count of SAFEs, with small counts left out and the pool's totals added", () => {
+  it("are today's: totals, the price in force and the latest round, never one class, one plan, a past round or an old 409A", () => {
+    expect(TODAY.map((v) => `${v.meaning}:${v.value}${v.currency ? ` ${v.currency}` : ""}`).sort()).toEqual(
+      ["capAuthorizedShares:12200000", "capConvertiblesInvested:1200000 USD", "capFmvPerShare:0.21 USD", "capFullyDiluted:10240000", "capPoolAvailable:410000", "capPoolReserved:1500000", "capPostMoney:12000000 USD"].sort(),
+    );
+    expect(TODAY.every((v) => v.connectionId === "dcn_cap" && v.connector === "Carta")).toBe(true);
     expect(CAP_MEANINGS_MATCHED).not.toContain("capCashRaised");
     expect(CAP_MEANINGS_MATCHED).not.toContain("capSafeCount");
-    expect(CAP_MEANINGS_MATCHED).toEqual(expect.arrayContaining(["capConvertiblesInvested", "capNotesOutstanding", "capPostMoney", "capFmvPerShare"]));
-    const kept = VALUES.map((v) => `${v.meaning}:${v.value}`);
-    expect(kept).not.toContain("capAuthorizedShares:8000");
-    expect(kept).not.toContain("capCashRaised:1500000");
-    expect(kept).not.toContain("capSafeCount:12");
-    expect(kept).toEqual(expect.arrayContaining(["capPoolReserved:1460000", "capPoolAvailable:50000", "capConvertiblesInvested:1750000", "capNotesOutstanding:250000"]));
+  });
+
+  it("are every row as well with all, for a caller that shows them", () => {
+    const all = capValuesOf(SEED, { all: true }).map((v) => `${v.meaning}:${v.value}`);
+    expect(all).toEqual(expect.arrayContaining(["capAuthorizedShares:10000000", "capAuthorizedShares:2200000", "capPostMoney:4000000", "capFmvPerShare:0.12", "capAuthorizedShares:12200000"]));
+  });
+});
+
+describe("ordinary lines pass on the seed company, and its own figures don't", () => {
+  it.each([
+    "We passed $1M ARR",
+    "2 million bookings",
+    "SMS reminders cost $0.12 each",
+    "Shipping is $1",
+    "We are raising $4M",
+    "Our post money was $4.0M last year",
+    "2.2 million patients booked",
+    "Churn fell to 12%",
+    "In 2019 we had 1200 clinics",
+    "We sent 10,234 reminders",
+    "A $500k pilot",
+    "Revenue grew from $0.4M to $1.9M",
+    "3mm aligners in a 12pc set",
+    "On June 1, 2000 clinics joined",
+    "Fees are 1.2 percent",
+    "We raised $3M in May",
+  ])("passes: %s", (line) => {
+    expect(seed(line)).toEqual([]);
+  });
+
+  it.each([
+    ["Fully diluted, 10,240,000 shares", "capFullyDiluted"],
+    ["10.24 million shares", "capFullyDiluted"],
+    ["12.2 million shares authorized", "capAuthorizedShares"],
+    ["A pool of 1.5 million", "capPoolReserved"],
+    ["410,000 options left", "capPoolAvailable"],
+    ["$12M post money", "capPostMoney"],
+    ["twelve million dollars", "capPostMoney"],
+    ["$1.2M in SAFEs", "capConvertiblesInvested"],
+    ["$0.21 a share", "capFmvPerShare"],
+    ["21 cents a share", "capFmvPerShare"],
+    ["0.21 per share", "capFmvPerShare"],
+  ])("refuses: %s", (line, meaning) => {
+    expect(seed(line)).toEqual([meaning]);
   });
 });
 
 describe("matching figures against the cap figures", () => {
-  it("matches a figure at the precision it is written, never a coarser guess", () => {
-    expect(kinds("We closed at $20M post.")).toEqual(["capPostMoney"]);
-    expect(kinds("Valued at $19.9M.")).toEqual(["capPostMoney"]);
-    expect(kinds("We were valued at $19,850,000.")).toEqual(["capPostMoney"]);
-    expect(kinds("twenty million")).toEqual(["capPostMoney"]);
-    expect(kinds("Valued at $19M.")).toEqual([]);
-    expect(kinds("Valued at $20,000,000.")).toEqual([]);
-    expect(kinds("$20MM, as a banker writes it")).toEqual(["capPostMoney"]);
-    expect(kinds("2e7")).toEqual(["capPostMoney"]);
+  it("matches at the precision a figure shows, with two significant digits at least", () => {
+    expect(forms("We closed at $20M post.")).toEqual(["capPostMoney"]);
+    expect(forms("Valued at $19.9M.")).toEqual(["capPostMoney"]);
+    expect(forms("We were valued at $19,850,000.")).toEqual(["capPostMoney"]);
+    expect(forms("Valued at $19M.")).toEqual([]);
+    expect(forms("Valued at $20,000,000.")).toEqual([]);
+    expect(forms("10m shares")).toEqual(["capFullyDiluted"]);
+    expect(forms("1.2 million")).toEqual([]);
+    expect(forms("2e7 dollars")).toEqual([]);
   });
 
-  it("reads a figure however it is written: suffixes, words, separators and scientific notation", () => {
-    for (const t of ["$20mn", "$20mln", "USD 19.85m", "$19,850k", "1.985e7 dollars", "nineteen point eight five million", "$0.02bn"]) expect(kinds(t), t).toEqual(["capPostMoney"]);
-    expect(kinds("ten million shares")).toEqual(["capFullyDiluted"]);
-    expect(kinds("one point four six million shares in the pool")).toEqual(["capPoolReserved"]);
+  it.each([
+    "$20MM",
+    "$20mm",
+    "$20mn",
+    "$20mln",
+    "$12-million and $19.85-million",
+    "$19.85 M",
+    "$20 M",
+    "$19.85 millions",
+    "USD 19.85m",
+    "19.85M USD",
+    "$19,850k",
+    "1.985e7 dollars",
+    "$0.0199bn",
+    "twenty million dollars",
+    "nineteen point eight five million dollars",
+  ])("reads %s as the post money", (t) => {
+    expect(forms(t)).toEqual(["capPostMoney"]);
   });
 
-  it("matches money only in its own currency or with none shown, and a count only with none", () => {
-    expect(kinds("£20M")).toEqual([]);
-    expect(kinds("C$20M")).toEqual([]);
-    expect(kinds("USD 20M")).toEqual(["capPostMoney"]);
-    expect(kinds("Notes of £250k")).toEqual(["capNotesOutstanding"]);
-    expect(kinds("Notes of 250,000")).toEqual(["capNotesOutstanding"]);
-    expect(kinds("Notes of $250k")).toEqual([]);
-    expect(kinds("10 million shares")).toEqual(["capFullyDiluted"]);
-    expect(kinds("$10M")).toEqual([]);
+  it("reads groups, words and prices however they are written", () => {
+    expect(forms("10 234 567 shares")).toEqual(["capFullyDiluted"]);
+    expect(forms("10.234.567 shares")).toEqual(["capFullyDiluted"]);
+    expect(forms("10 234 567 shares")).toEqual(["capFullyDiluted"]);
+    expect(forms("a hundred and twenty thousand options")).toEqual(["capPoolReserved"]);
+    expect(forms("one and a half million pounds of notes")).toEqual(["capNotesOutstanding"]);
+    expect(forms("half a million pounds")).toEqual([]);
+    expect(forms("25 cents a share")).toEqual(["capFmvPerShare"]);
+    expect(forms("0.25 per share")).toEqual(["capFmvPerShare"]);
+    expect(forms("$0.25 each")).toEqual(["capFmvPerShare"]);
+    expect(forms("0.25 each")).toEqual([]);
   });
 
-  it("matches the terms: money in SAFEs and notes, and notes outstanding", () => {
-    expect(kinds("We hold $1.75M in SAFEs.")).toEqual(["capConvertiblesInvested"]);
-    expect(kinds("one point seven five million in convertibles")).toEqual(["capConvertiblesInvested"]);
-    expect(kinds("£0.25M of notes")).toEqual(["capNotesOutstanding"]);
+  it("never matches money without a currency, a count with one, a percent, or a length", () => {
+    expect(forms("19.85 million")).toEqual([]);
+    expect(forms("nineteen point eight five million")).toEqual([]);
+    expect(forms("£19.85M")).toEqual([]);
+    expect(forms("C$19.85M")).toEqual([]);
+    expect(forms("$10.23M shares")).toEqual([]);
+    expect(forms("19.85%")).toEqual([]);
+    expect(forms("10 m of cable and 20mm screws")).toEqual([]);
   });
 
-  it("matches a price per share only exactly, with a currency", () => {
-    expect(kinds("Our last price was $0.5012 a share.")).toEqual(["capFmvPerShare"]);
-    expect(kinds("Our last price was $0.50 a share.")).toEqual([]);
-    expect(kinds("Our last price was 0.5012 a share.")).toEqual([]);
-  });
-
-  it("leaves out money raised, the count of SAFEs, small counts, percents, years and dates", () => {
-    expect(kinds("We raised $1.5M.")).toEqual([]);
-    expect(kinds("We have 12 SAFEs and 8,000 authorized shares.")).toEqual([]);
-    expect(kinds("Founders hold 62%, sixty two percent.")).toEqual([]);
-    expect(kinds("Since 2019, and on 26 Nov 2025, a million shops.")).toEqual([]);
-  });
-
-  it("matches the pool as each plan and as its total", () => {
-    expect(kinds("A pool of 1,200,000 shares")).toEqual(["capPoolReserved"]);
-    expect(kinds("A pool of 1.46 million shares")).toEqual(["capPoolReserved"]);
-    expect(kinds("50,000 options left")).toEqual(["capPoolAvailable"]);
-  });
-
-  it("checks numbers typed, in a series or charted exactly, with their unit and currency, the terms among them", () => {
+  it("checks numbers typed, in a series or charted exactly, with two significant digits, their unit and a currency for money", () => {
     const m = capPlaceMatches(
       [
-        { where: "slides.2.blocks.1", values: [{ value: 19_850_000, unit: "money", currency: "USD" }] },
-        { where: "slides.2.blocks.2", values: [{ value: 20_000_000, unit: "money", currency: "USD" }] },
-        { where: "slides.3.blocks.1.series", values: [{ value: 9 }, { value: 10_000_000, unit: "count" }] },
-        { where: "slides.4.blocks.1", values: [{ value: 19_850_000, unit: "money", currency: "GBP" }] },
-        { where: "slides.5.blocks.1", values: [{ value: 10_000_000, unit: "percent" }, { value: null }] },
-        { where: "slides.6.blocks.1", values: [{ value: 1_750_000, unit: "money", currency: "USD" }] },
-        { where: "slides.6.blocks.2", values: [{ value: 3, unit: "count" }, { value: 250_000, unit: "money", currency: "GBP" }] },
-        { where: "slides.7.blocks.1", values: [{ value: 1_500_000, unit: "money", currency: "USD" }, { value: 12, unit: "count" }] },
+        { where: "slides.2.blocks.1", values: [{ value: 12_000_000, unit: "money", currency: "USD" }] },
+        { where: "slides.2.blocks.2", values: [{ value: 12_000_000, unit: "money" }] },
+        { where: "slides.3.blocks.1", values: [{ value: 9 }, { value: 10_240_000, unit: "count" }] },
+        { where: "slides.4.blocks.1", values: [{ value: 4_000_000, unit: "money", currency: "USD" }] },
+        { where: "slides.5.blocks.1", values: [{ value: 1_200_000, unit: "money", currency: "USD" }] },
+        { where: "slides.6.blocks.1", values: [{ value: 3_000_000, unit: "money", currency: "USD" }, { value: 3, unit: "count" }] },
+        { where: "slides.7.blocks.1", values: [{ value: 12_000_000, unit: "percent" }, { value: null }] },
       ],
       [],
-      VALUES,
+      TODAY,
     );
     expect(m.map((x) => [x.where, x.meaning])).toEqual([
       ["slides.2.blocks.1", "capPostMoney"],
-      ["slides.3.blocks.1.series", "capFullyDiluted"],
-      ["slides.6.blocks.1", "capConvertiblesInvested"],
-      ["slides.6.blocks.2", "capNotesOutstanding"],
+      ["slides.3.blocks.1", "capFullyDiluted"],
+      ["slides.5.blocks.1", "capConvertiblesInvested"],
     ]);
-    expect(capValueMatch({ value: 250_000, unit: "money", currency: "GBP" }, VALUES)?.meaning).toBe("capNotesOutstanding");
-    expect(capValueMatch({ value: 1_500_000, unit: "money", currency: "USD" }, VALUES)).toBeNull();
+    expect(capValueMatch({ value: 0.21, unit: "money", currency: "USD" }, TODAY)?.meaning).toBe("capFmvPerShare");
+    expect(capValueMatch({ value: 3_000_000, unit: "money", currency: "USD" }, TODAY)).toBeNull();
   });
 
-  it("never matches a figure that was there before the write", () => {
-    expect(capPlaceMatches([text("Post money was $20M.")], [{ where: "answer", text: "We closed at $20M." }], VALUES)).toEqual([]);
-    expect(capPlaceMatches([{ where: "slides.1.blocks.1", values: [{ value: 19_850_000, unit: "money", currency: "USD" }] }], [{ where: "slides.1.blocks.1", values: [{ value: 19_850_000 }] }], VALUES)).toEqual([]);
-    expect(capPlaceMatches([text("Post money was $20M and the pool 1.46 million.")], [text("We closed at $20M.")], VALUES).map((x) => x.meaning)).toEqual(["capPoolReserved"]);
+  it("judges new figures by place, and keeps a rewrite of a figure that matched the same cap figure there", () => {
+    const at = (key: string, text: string): CapPlace => ({ where: key, text });
+    expect(capPlaceMatches([at("answer", "Post money was $12M.")], [at("answer", "We closed at $12M.")], TODAY)).toEqual([]);
+    // The same figure in another place is new there.
+    expect(capPlaceMatches([at("slides.2.headline", "$12M post")], [at("slides.1.headline", "$12M post")], TODAY).map((x) => x.where)).toEqual(["slides.2.headline"]);
+    // A slide's place goes by its key, so a slide moved keeps what it held.
+    expect(capPlaceMatches([{ where: "slides.3.headline", key: "s_ab.headline", text: "$12M post" }], [{ where: "slides.2.headline", key: "s_ab.headline", text: "$12M post" }], TODAY)).toEqual([]);
+    // "$19.85M" rewritten as "$19.9M" matches the same post money, so it is kept.
+    expect(capPlaceMatches([at("answer", "Valued at $19.9M.")], [at("answer", "Valued at $19.85M.")], FORMS)).toEqual([]);
+    expect(capPlaceMatches([at("answer", "Valued at $19.9M and 10.2 million shares.")], [at("answer", "Valued at $19.85M.")], FORMS).map((x) => x.meaning)).toEqual(["capFullyDiluted"]);
+    expect(capPlaceMatches([{ where: "slides.1.blocks.1", values: [{ value: 12_000_000, unit: "money", currency: "USD" }] }], [{ where: "slides.1.blocks.1", values: [{ value: 12_000_000 }] }], TODAY)).toEqual([]);
+  });
+
+  it("says whether a write could match at all before anything is read", () => {
+    expect(capCouldMatch([{ where: "answer", text: "We passed $1M ARR and 2 million bookings, 12% churn." }])).toBe(false);
+    expect(capCouldMatch([{ where: "slides.1.headline", text: "Traction" }, { where: "slides.1.blocks.1", values: [{ value: 5, unit: "count" }] }])).toBe(false);
+    expect(capCouldMatch([{ where: "answer", text: "1,200 clinics" }])).toBe(false);
+    expect(capCouldMatch([{ where: "answer", text: "$12M" }], [{ where: "answer", text: "$12M" }])).toBe(false);
+    expect(capCouldMatch([{ where: "answer", text: "$12M" }])).toBe(true);
+    expect(capCouldMatch([{ where: "answer", text: "10.2 million shares" }])).toBe(true);
+    expect(capCouldMatch([{ where: "slides.1.blocks.1", values: [{ value: 12_000_000, unit: "money", currency: "USD" }] }])).toBe(true);
   });
 
   it("finds where each matching figure is in some words, for a caller that shows them", () => {
-    const t = "Post money $19.9M, $1.5M raised, a pool of 1.46 million and twenty million again.";
-    const found = capFiguresIn(t, VALUES);
-    expect(found.map((f) => [t.slice(f.at, f.end), f.meaning, f.connector])).toEqual([
+    const t = "Post money $19.9M, $3M raised, 10.23 million shares and twenty million dollars again.";
+    expect(capFiguresIn(t, FORMS).map((f) => [t.slice(f.at, f.end), f.meaning, f.connector])).toEqual([
       ["$19.9M", "capPostMoney", "Carta"],
-      ["1.46 million", "capPoolReserved", "Carta"],
-      ["twenty million", "capPostMoney", "Carta"],
+      ["10.23 million", "capFullyDiluted", "Carta"],
+      ["twenty million dollars", "capPostMoney", "Carta"],
     ]);
     expect(capFiguresIn(t, [])).toEqual([]);
   });

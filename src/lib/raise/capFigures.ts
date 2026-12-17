@@ -1,6 +1,5 @@
 import type { UseRead } from "@/lib/connectors/byUse";
 import { MEANINGS, type MeaningKey } from "@/lib/metrics/meanings";
-import { figureSpans } from "@/lib/raise/said/figures";
 
 /**
  * Matching figures against a brand's own cap table figures, given figures already read: pure, with
@@ -8,29 +7,43 @@ import { figureSpans } from "@/lib/raise/said/figures";
  * (capTableMatch.ts) uses it for what Vizzy writes, and an application answer can use it for what
  * it shows, with the cap figures its own read gave.
  *
- * - Matched: every cap figure but money raised (capCashRaised, left out on purpose, as decks show
- *   it) and the count of SAFEs, and no count under 10,000, which would match anything. Counts that
- *   add up across rows (each share class, each plan) are matched as their total too.
- * - A figure in words matches when the cap figure, rounded to the precision the words show, is it:
- *   $19,850,000 is "$20M" and "$19.9M", never "$19M". Digits with separators and decimals,
- *   currencies, k, m, mm, mn, mln, bn and b, scientific notation, and numbers in words ("twenty
- *   million", "nineteen point eight five million") are read; a percent, a year or a date never matches.
- * - Money matches only in its own currency or with none shown ("$" for any dollar); a count only
- *   with no currency shown. A price per share matches only exactly, with a currency.
- * - A number typed or charted matches only exactly, with its unit and currency when known.
+ * - Matched: today's figures only. The fully diluted shares, the authorized shares and the pool
+ *   reserved and available as totals, the price per share in force, the latest round's post
+ *   money, and SAFEs and notes outstanding as totals; never one share class, one plan, a past
+ *   round or an old valuation (capValuesOf; `all` gives every row, for a caller that shows them).
+ *   Never money raised (capCashRaised, left out on purpose, as decks show it), nor the count of
+ *   SAFEs, nor a count under 10,000.
+ * - A figure must show at least two significant digits: "$20M", "$19.9M", "1.2 million" and "10m"
+ *   can match; "$1M" and "2 million" never do. It matches when the cap figure, rounded to the
+ *   precision it shows, is it: $19,850,000 is "$20M" and "$19.9M", never "$19M".
+ * - Money matches only with a currency shown, its own ("$" for any dollar, "cents" for any). A count
+ *   matches only with none. A price per share matches only exactly, with a currency, in cents, or
+ *   said "per share". A percent never matches.
+ * - Forms read here only (src/lib/raise/said/figures.ts stays as madeUpFigures reads): digits with
+ *   comma, space or dot groups and decimals, currencies before or after, k, m, million(s), bn, b,
+ *   billion(s), and mm, mn and mln with a currency, joined by a space or a hyphen, scientific
+ *   notation, cents, and numbers in words ("twenty million", "nineteen point eight five million",
+ *   "one and a half million", "a hundred and twenty thousand").
+ * - A number typed or charted matches only exactly, with at least two significant digits, its unit,
+ *   and a currency for money.
+ * - Only figures new in their own place are matched (capPlaceMatches): one already in that place
+ *   before, or a rewrite of one that matched the same cap figure there, never blocks.
  */
 
 /** The cap figures matched: every one but money raised and the count of SAFEs. */
 export const CAP_MEANINGS_MATCHED = ["capFullyDiluted", "capAuthorizedShares", "capPoolReserved", "capPoolAvailable", "capFmvPerShare", "capPostMoney", "capConvertiblesInvested", "capNotesOutstanding"] as const satisfies readonly MeaningKey[];
 /** Counts below this would match ordinary numbers. */
 const SMALL_COUNT = 10_000;
-/** Counts that add up across rows (each share class, each plan), matched as a total too. */
-const ADDS_UP: ReadonlySet<string> = new Set(["capAuthorizedShares", "capPoolReserved", "capPoolAvailable"]);
+/** The fewest significant digits a figure shows to match. */
+const MIN_DIGITS = 2;
+/** Figures read today as one total across rows (each share class, each plan; the convertibles summary). */
+const TOTALS: ReadonlySet<string> = new Set(["capAuthorizedShares", "capPoolReserved", "capPoolAvailable", "capConvertiblesInvested", "capNotesOutstanding"]);
 
-/** One of the brand's cap figures to match against: its meaning, the tool it came from, and its currency when it is money. */
+/** One of the brand's cap figures to match against: its meaning, where it came from, and its currency when it is money. */
 export interface CapValue {
   meaning: MeaningKey;
   connector: string;
+  connectionId: string;
   money: boolean;
   currency: string | null;
   value: number;
@@ -40,6 +53,8 @@ export interface CapValue {
 export interface CapPlace {
   /** Where it goes, as the refusal names it: "slides.3.points.2", "answer", "wins.1". */
   where: string;
+  /** The place it is, for what was there before: the same slide and part, field or answer. `where` when left out. */
+  key?: string;
   /** Its words. */
   text?: string;
   /** Its numbers as typed or charted, with their unit and currency when known. */
@@ -54,136 +69,248 @@ export interface CapFigure {
   connector: string;
 }
 
-type Figure = { value: number; precision: number; currency: string | null; percent: boolean };
+/** A currency shown: an ISO code, "$" for any dollar, ANY for cents, or null for none. */
+const ANY = "*";
+type Figure = { at: number; end: number; value: number; precision: number; currency: string | null; percent: boolean; perShare: boolean };
+
+const latestDay = (rows: ReadonlyArray<UseRead["rows"][number]>) => rows.reduce<string | null>((d, r) => (r.keys.day && (!d || r.keys.day > d) ? r.keys.day : d), null);
 
 /**
  * The cap figures to match against, from the reads of a cap table (readByUse with
- * equity.cap_table, across): the matched meanings only, each money figure with its row's currency,
- * the totals of counts that add up, and no count under 10,000.
+ * equity.cap_table, across): today's figures by default (see above), or with `all` every row and
+ * the totals. Each money figure has its row's currency; a count under 10,000 is left out.
  */
-export function capValuesOf(reads: ReadonlyArray<Pick<UseRead, "connector" | "rows">>): CapValue[] {
+export function capValuesOf(reads: ReadonlyArray<Pick<UseRead, "connectionId" | "connector" | "rows">>, opts: { all?: boolean } = {}): CapValue[] {
   const out: CapValue[] = [];
+  const add = (read: Pick<UseRead, "connectionId" | "connector">, meaning: MeaningKey, value: number, currency: string | null) => {
+    const money = MEANINGS[meaning].unit === "money";
+    if (!out.some((v) => v.meaning === meaning && v.value === value && v.currency === (money ? currency : null))) out.push({ meaning, connector: read.connector, connectionId: read.connectionId, money, currency: money ? currency : null, value });
+  };
   for (const read of reads) {
-    const totals = new Map<string, CapValue>();
-    for (const row of read.rows) {
-      for (const meaning of CAP_MEANINGS_MATCHED) {
-        const value = row.m[meaning];
-        if (typeof value !== "number" || !Number.isFinite(value)) continue;
-        const money = MEANINGS[meaning].unit === "money";
-        const currency = money ? (row.keys.currency ?? null) : null;
-        out.push({ meaning, connector: read.connector, money, currency, value });
-        if (ADDS_UP.has(meaning)) {
-          const t = totals.get(meaning);
-          totals.set(meaning, { meaning, connector: read.connector, money, currency, value: (t?.value ?? 0) + value });
-        }
+    for (const meaning of CAP_MEANINGS_MATCHED) {
+      const rows = read.rows.filter((r) => typeof r.m[meaning] === "number" && Number.isFinite(r.m[meaning]));
+      if (!rows.length) continue;
+      const valueOf = (r: (typeof rows)[number]) => r.m[meaning] as number;
+      const currencyOf = (r: (typeof rows)[number]) => r.keys.currency ?? null;
+      if (TOTALS.has(meaning)) {
+        const byCurrency = new Map<string | null, number>();
+        for (const r of rows) byCurrency.set(currencyOf(r), (byCurrency.get(currencyOf(r)) ?? 0) + valueOf(r));
+        for (const [currency, total] of byCurrency) add(read, meaning, total, currency);
+        if (opts.all) for (const r of rows) add(read, meaning, valueOf(r), currencyOf(r));
+        continue;
       }
+      let today = rows;
+      if (!opts.all && meaning === "capFmvPerShare") {
+        // The price in force: an active valuation, never an expense accounting value (asc718).
+        const active = rows.filter((r) => r.keys.status === "active" && r.keys.priceType !== "asc718");
+        today = active.length || rows.some((r) => r.keys.status) ? active : rows.filter((r) => r.keys.day === latestDay(rows));
+      } else if (!opts.all) {
+        const day = latestDay(rows);
+        today = day ? rows.filter((r) => r.keys.day === day) : rows;
+      }
+      for (const r of today) add(read, meaning, valueOf(r), currencyOf(r));
     }
-    for (const t of totals.values()) if (!out.some((v) => v.meaning === t.meaning && v.value === t.value)) out.push(t);
   }
   return out.filter((v) => v.money || v.value >= SMALL_COUNT);
 }
 
-const SIGNS: Record<string, string> = { $: "$", us$: "USD", usd: "USD", c$: "CAD", ca$: "CAD", cad: "CAD", a$: "AUD", au$: "AUD", aud: "AUD", nz$: "NZD", nzd: "NZD", s$: "SGD", sgd: "SGD", "£": "GBP", gbp: "GBP", "€": "EUR", eur: "EUR", "₹": "INR", inr: "INR" };
-const SCALES: Record<string, number> = { k: 1e3, thousand: 1e3, m: 1e6, mm: 1e6, mn: 1e6, mln: 1e6, million: 1e6, b: 1e9, bn: 1e9, billion: 1e9, lakh: 1e5, lakhs: 1e5, crore: 1e7, crores: 1e7 };
-const RAW = /^(us\$|ca\$|au\$|nz\$|[cas]\$|[£$€₹]|usd|gbp|eur|cad|aud|nzd|inr|sgd)?(\d+)(?:\.(\d+))?(?:e\+?(\d{1,2}))?(%|percent|pc|x|k|thousand|mln|mm|mn|m|million|bn|b|billion|lakhs?|crores?)?$/;
+const SIGNS: Record<string, string> = { $: "$", us$: "USD", usd: "USD", c$: "CAD", ca$: "CAD", cad: "CAD", a$: "AUD", au$: "AUD", aud: "AUD", nz$: "NZD", nzd: "NZD", s$: "SGD", sgd: "SGD", "£": "GBP", gbp: "GBP", "€": "EUR", eur: "EUR", "₹": "INR", inr: "INR", dollar: "$", dollars: "$", pound: "GBP", pounds: "GBP", euro: "EUR", euros: "EUR" };
+const SCALES: Record<string, number> = { k: 1e3, thousand: 1e3, m: 1e6, mm: 1e6, mn: 1e6, mln: 1e6, million: 1e6, millions: 1e6, b: 1e9, bn: 1e9, billion: 1e9, billions: 1e9, lakh: 1e5, lakhs: 1e5, crore: 1e7, crores: 1e7 };
+/** Units that read as a scale only with a currency shown: "3mm aligners" and "10 m" are lengths. */
+const NEEDS_CURRENCY = new Set(["mm", "mn", "mln"]);
+const SHORT_UNITS = new Set(["k", "m", "b", "mm", "mn", "mln"]);
 
-/** One figure as written, with the precision it shows: "$19.9M" is 19,900,000 to the nearest 100,000. */
-function figureOf(raw: string): Figure | null {
-  const m = RAW.exec(raw.toLowerCase().replace(/[\s,]/g, ""));
-  if (!m) return null;
-  const [, sign, whole, frac = "", exp = "0", unit] = m;
-  if (unit === "x") return null;
-  const scale = (unit && SCALES[unit]) || 1;
-  const precision = 10 ** (Number(exp) - frac.length) * scale;
-  const value = Number(`${whole}.${frac || "0"}`) * 10 ** Number(exp) * scale;
-  return { value, precision, currency: sign ? (SIGNS[sign] ?? null) : null, percent: unit === "%" || unit === "percent" || unit === "pc" };
+const PRE = "(us\\$|ca\\$|au\\$|nz\\$|[cas]\\$|[£$€₹]|(?:usd|gbp|eur|cad|aud|nzd|inr|sgd)(?=[\\s\\d]))?\\s?";
+// Comma groups, space groups, two or more dot groups (10.234.567), or plain digits with one decimal mark.
+const NUM = "(?<![\\d.,])(\\d{1,3}(?:\\.\\d{3}){2,}(?:,\\d+)?|\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d+(?:[.,]\\d+)?)";
+const EXP = "(?:e\\+?(\\d{1,2}))?";
+const UNIT = "(?:(\\s?-?\\s?)(%|per\\s?cent|percent|pc|thousand|millions?|billions?|lakhs?|crores?|cents?|mln|mm|mn|bn|k|m|b)(?![a-z])|\\s?(¢))?";
+const POST = "(?:\\s?(usd|gbp|eur|cad|aud|nzd|inr|sgd|dollars?|pounds?|euros?)(?![a-z]))?";
+const SHARE = "((?:\\s+(?:a|per|each))\\s+share(?![a-z]))?";
+const DIGITS = new RegExp(`${PRE}${NUM}${EXP}${UNIT}${POST}${SHARE}`, "gi");
+
+/** A number as written, to its value and how many decimals it shows. */
+function numberOf(raw: string): { value: number; decimals: number } | null {
+  let t = raw.replace(/[   ]/g, "");
+  if (/^\d{1,3}(?:\.\d{3}){2,}(?:,\d+)?$/.test(t)) t = t.replace(/\./g, "").replace(",", ".");
+  else if (/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(t)) t = t.replace(/,/g, "");
+  else t = t.replace(",", ".");
+  const value = Number(t);
+  if (!Number.isFinite(value)) return null;
+  return { value, decimals: t.includes(".") ? t.split(".")[1]!.length : 0 };
+}
+
+/** Every figure in digits, where it is, with the precision it shows. */
+function digitFigures(text: string): Figure[] {
+  const out: Figure[] = [];
+  for (const m of text.matchAll(DIGITS)) {
+    const [whole, pre, num, exp, gap, unitRaw, cent, post, share] = m;
+    const n = numberOf(num!);
+    if (!n) continue;
+    let unit = (unitRaw ?? cent ?? "").toLowerCase().replace(/\s/g, "");
+    const signRaw = (pre ?? post ?? "").toLowerCase();
+    let currency: string | null = signRaw ? (SIGNS[signRaw] ?? null) : null;
+    const start = m.index ?? 0;
+    const at = start + (whole.length - whole.trimStart().length);
+    let end = start + whole.length;
+    // A short unit after a space or a hyphen, or mm, mn and mln, is a scale only with a currency.
+    if (unit && !currency && (NEEDS_CURRENCY.has(unit) || (SHORT_UNITS.has(unit) && gap))) {
+      unit = "";
+      const after = whole.indexOf(num!) + num!.length;
+      end = start + after + (whole.slice(after).match(/^e\+?\d{1,2}/i)?.[0].length ?? 0);
+    }
+    const percent = unit === "%" || /^per\s?cent$|^percent$|^pc$/.test(unit);
+    let scale = SCALES[unit] ?? 1;
+    if (unit === "cent" || unit === "cents" || unit === "¢") {
+      scale = 0.01;
+      currency = currency ?? ANY;
+    }
+    const tens = 10 ** Number(exp ?? 0);
+    out.push({ at, end, value: n.value * tens * scale, precision: 10 ** -n.decimals * tens * scale, currency, percent, perShare: !!share });
+  }
+  return out;
 }
 
 const SMALL: Record<string, number> = {
   zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
   twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90,
 };
-const BIG: Record<string, number> = { hundred: 100, thousand: 1e3, million: 1e6, billion: 1e9 };
-const WORD = `(?:${[...Object.keys(SMALL), ...Object.keys(BIG), "point"].join("|")})`;
-/** Starting with a number, never a bare scale word: "a million shops" is no figure, "one million" is. */
-const WORDS = new RegExp(`\\b(?:${Object.keys(SMALL).join("|")})(?:(?:[\\s-]+(?:and[\\s-]+)?)${WORD})*\\b(?:\\s*(?:per\\s?cent|percent|pc)\\b)?`, "gi");
+const BIG: Record<string, number> = { thousand: 1e3, million: 1e6, billion: 1e9 };
+const SCALE_WORD = "(?:hundred|thousand|million|billion)";
+const WORD = `(?:${[...Object.keys(SMALL), ...Object.keys(BIG), "hundred", "point"].join("|")})`;
+/** Starting with a number, "a" or "half a" before a scale word, then more number words, "and" or "and a half". */
+const WORDS = new RegExp(
+  `\\b(?:${Object.keys(SMALL).join("|")}|a(?=[\\s-]+${SCALE_WORD})|half[\\s-]+a(?=[\\s-]+${SCALE_WORD}))(?:[\\s-]+(?:and[\\s-]+)?(?:a[\\s-]+half|${WORD}))*\\b(\\s*(?:per\\s?cent|percent))?(?:\\s+(dollars?|pounds?|euros?)\\b)?((?:\\s+(?:a|per|each))\\s+share\\b)?`,
+  "gi",
+);
 
-/**
- * A number in words, with the precision its last scale word shows: "twenty million" to the nearest
- * million, "nineteen point eight five million" to the nearest ten thousand, "sixty two percent".
- */
-function wordFigure(raw: string): Figure | null {
-  const percent = /(?:per\s?cent|percent|pc)$/i.test(raw);
+/** A number in words, with the precision its words show: "twenty million" to the nearest million, "a hundred and twenty thousand" to the nearest thousand. */
+function wordFigure(raw: string): { value: number; precision: number } | null {
+  const words = raw.toLowerCase().split(/[\s-]+/).filter((x) => x && x !== "and");
   let total = 0;
   let current = 0;
   let precision = 1;
-  // The digits said after "point", one word each, until a scale word or the end.
+  // The precision of the number before a scale word: 1 after "twenty", 100 after "hundred", 0.01 after "point eight five".
+  let step = 1;
   let decimals: string | null = null;
   const fraction = () => (decimals ? Number(`0.${decimals}`) : 0);
-  for (const w of raw.toLowerCase().replace(/(?:per\s?cent|percent|pc)$/, "").split(/[\s-]+/).filter((x) => x && x !== "and")) {
-    if (w === "point") {
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i]!;
+    if (w === "a") {
+      if (words[i + 1] !== "half") current = current || 1;
+    } else if (w === "half") {
+      current += 0.5;
+      step = 0.1;
+    } else if (w === "point") {
       decimals = "";
     } else if (decimals !== null && w in SMALL && SMALL[w]! < 10) {
       decimals += String(SMALL[w]);
-    } else if (decimals !== null && w in BIG) {
-      total += (current + fraction()) * BIG[w]!;
-      precision = 10 ** -decimals.length * BIG[w]!;
+      step = 10 ** -decimals.length;
+    } else if (w === "hundred") {
+      current = (current + fraction() || 1) * 100;
+      decimals = null;
+      step = 100;
+    } else if (w in BIG) {
+      total += (current + fraction() || 1) * BIG[w]!;
+      precision = step * BIG[w]!;
       current = 0;
       decimals = null;
+      step = 1;
     } else if (decimals !== null) {
       break;
     } else if (w in SMALL) {
       current += SMALL[w]!;
-      precision = 1;
-    } else if (w === "hundred") {
-      current = (current || 1) * 100;
-      precision = 100;
-    } else if (w in BIG) {
-      total += (current || 1) * BIG[w]!;
-      current = 0;
-      precision = BIG[w]!;
+      step = 1;
     }
   }
-  if (decimals !== null) {
+  if (current || decimals) {
     current += fraction();
-    precision = 10 ** -decimals.length;
+    precision = step;
   }
   const value = total + current;
-  return value > 0 ? { value, precision, currency: null, percent } : null;
+  return value > 0 ? { value, precision } : null;
 }
 
-/** Every figure in some words, where it is: digits as the figure rule reads them (never a year or a date), and numbers in words. */
-function figuresIn(text: string): Array<Figure & { at: number; end: number }> {
-  const out: Array<Figure & { at: number; end: number }> = [];
+/** Every figure in some words, where it is: digits as read above, and numbers in words. */
+function figuresIn(text: string): Figure[] {
+  const out = digitFigures(text);
+  // A scale word that belongs to a figure in digits ("2 million") is no figure of its own.
   let rest = text;
-  for (const s of figureSpans(text, true)) {
-    const f = figureOf(text.slice(s.at, s.end));
-    if (f) out.push({ ...f, at: s.at, end: s.end });
-    // A scale word that belongs to a figure in digits ("2 million") is no figure of its own.
-    rest = rest.slice(0, s.at) + " ".repeat(s.end - s.at) + rest.slice(s.end);
-  }
+  for (const f of out) rest = rest.slice(0, f.at) + " ".repeat(f.end - f.at) + rest.slice(f.end);
   for (const m of rest.matchAll(WORDS)) {
-    const f = wordFigure(m[0]);
+    const f = wordFigure(m[0].replace(/\s*(?:per\s?cent|percent)$/i, "").replace(/\s+(?:dollars?|pounds?|euros?)\s*$/i, "").replace(/\s+(?:a|per|each)\s+share$/i, ""));
     const at = m.index ?? 0;
-    if (f) out.push({ ...f, at, end: at + m[0].length });
+    if (f) out.push({ at, end: at + m[0].length, ...f, currency: m[2] ? (SIGNS[m[2].toLowerCase()] ?? null) : null, percent: !!m[1], perShare: !!m[3] });
   }
   return out.sort((a, b) => a.at - b.at);
 }
 
-const sameCurrency = (shown: string | null, cap: string | null) => shown === null || (shown === "$" ? cap !== null && /^(?:USD|CAD|AUD|NZD|SGD)$/.test(cap) : shown === cap);
+/** How many significant digits a figure shows: "$20M" two, "$1M" one, "$19,850,000" eight. */
+const shownDigits = (f: Pick<Figure, "value" | "precision">) => String(Math.round(f.value / f.precision)).replace(/^0+/, "").length;
+/** How many significant digits a typed number has: 12,000,000 two, 4,000,000 one, 0.21 two. */
+const typedDigits = (value: number) => {
+  const t = Math.abs(value).toPrecision(15).replace(/e.*$/, "").replace(".", "").replace(/^0+/, "").replace(/0+$/, "");
+  return t.length;
+};
+
+const sameCurrency = (shown: string | null, cap: string | null) => shown !== null && cap !== null && (shown === ANY || (shown === "$" ? /^(?:USD|CAD|AUD|NZD|SGD)$/.test(cap) : shown === cap));
 const near = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
 
 function textMatches(f: Figure, c: CapValue): boolean {
-  if (f.percent || f.value <= 0) return false;
-  if (c.meaning === "capFmvPerShare") return f.currency !== null && sameCurrency(f.currency, c.currency) && near(f.value, c.value);
-  if (c.money ? !sameCurrency(f.currency, c.currency) : f.currency !== null) return false;
+  if (f.percent || f.value <= 0 || shownDigits(f) < MIN_DIGITS) return false;
+  if (c.meaning === "capFmvPerShare") return (sameCurrency(f.currency, c.currency) || (f.currency === null && f.perShare)) && near(f.value, c.value);
+  if (c.money ? !sameCurrency(f.currency, c.currency) : f.currency !== null || f.perShare) return false;
   return near(Math.round(c.value / f.precision) * f.precision, f.value);
 }
 
 function valueMatches(v: { value: number; unit?: string; currency?: string | null }, c: CapValue): boolean {
-  if (v.unit === "percent" || !near(v.value, c.value)) return false;
+  if (v.unit === "percent" || typedDigits(v.value) < MIN_DIGITS || !near(v.value, c.value)) return false;
   if (c.money) return v.unit !== "count" && sameCurrency(v.currency ?? null, c.currency);
   return v.unit !== "money";
+}
+
+/** Whether a figure could match some cap figure, before any is read: enough digits, and money with a currency or a count of 10,000 or more. */
+const couldMatch = (f: Figure) => !f.percent && f.value > 0 && shownDigits(f) >= MIN_DIGITS && (f.currency !== null || f.perShare || f.value >= SMALL_COUNT);
+const couldMatchTyped = (v: { value: number; unit?: string; currency?: string | null }) =>
+  v.unit !== "percent" && v.value > 0 && typedDigits(v.value) >= MIN_DIGITS && (v.unit === "money" ? !!v.currency : v.value >= SMALL_COUNT);
+
+const keyOf = (p: CapPlace) => p.key ?? p.where;
+
+/** What each place held before, by its key: the figures' values and numbers typed. */
+function heldBefore(before: readonly CapPlace[]): Map<string, { figures: Figure[]; typed: Array<{ value: number; unit?: string; currency?: string | null }> }> {
+  const out = new Map<string, { figures: Figure[]; typed: Array<{ value: number; unit?: string; currency?: string | null }> }>();
+  for (const p of before) {
+    const had = out.get(keyOf(p)) ?? { figures: [], typed: [] };
+    if (p.text) had.figures.push(...figuresIn(p.text));
+    for (const v of p.values ?? []) if (typeof v.value === "number") had.typed.push({ ...v, value: v.value });
+    out.set(keyOf(p), had);
+  }
+  return out;
+}
+
+/** Each place's figures and numbers that weren't in that place before. */
+function newIn(places: readonly CapPlace[], before: readonly CapPlace[]) {
+  const held = heldBefore(before);
+  return places.map((p) => {
+    const had = held.get(keyOf(p)) ?? { figures: [], typed: [] };
+    const old = [...had.figures.map((f) => f.value), ...had.typed.map((v) => v.value)];
+    const isNew = (value: number) => !old.some((h) => near(h, value));
+    return {
+      place: p,
+      had,
+      figures: p.text ? figuresIn(p.text).filter((f) => isNew(f.value)) : [],
+      typed: (p.values ?? []).flatMap((v) => (typeof v.value === "number" && isNew(v.value) ? [{ ...v, value: v.value }] : [])),
+    };
+  });
+}
+
+/**
+ * Whether any place holds a figure new to it that could match a cap figure, with none read: at
+ * least two significant digits, and money with a currency or a count of 10,000 or more. When none
+ * does, there is nothing to read the cap table for.
+ */
+export function capCouldMatch(places: readonly CapPlace[], before: readonly CapPlace[] = []): boolean {
+  return newIn(places, before).some((p) => p.figures.some(couldMatch) || p.typed.some(couldMatchTyped));
 }
 
 /** Each figure in some words that matches one of the cap figures, in order: where it is, and which figure it matched first. */
@@ -201,24 +328,20 @@ export function capValueMatch(v: { value: number; unit?: string; currency?: stri
 }
 
 /**
- * For each place of a write, the first cap figure it holds that wasn't there before: its words,
- * then its numbers. A figure in `before` (its words or numbers) never matches, so one already there
- * (a figure the founder typed) never blocks a change that keeps it.
+ * For each place of a write, the first cap figure it holds that is new to that place: its words,
+ * then its numbers. `before` is what each place (by `key`, else `where`) held before: a figure
+ * already there never matches, nor one that matches a cap figure an old figure there matched, so a
+ * figure the founder typed, or "$19.85M" rewritten as "$19.9M", never blocks a change that keeps it.
  */
-export function capPlaceMatches(places: readonly CapPlace[], before: readonly CapPlace[], values: readonly CapValue[]): Array<{ where: string; meaning: MeaningKey; connector: string }> {
+export function capPlaceMatches(places: readonly CapPlace[], before: readonly CapPlace[], values: readonly CapValue[]): Array<{ where: string; meaning: MeaningKey; connector: string; connectionId: string }> {
   if (!values.length) return [];
-  const had: number[] = [];
-  for (const p of before) {
-    if (p.text) had.push(...figuresIn(p.text).map((f) => f.value));
-    for (const v of p.values ?? []) if (typeof v.value === "number") had.push(v.value);
-  }
-  const isNew = (value: number) => !had.some((h) => near(h, value));
-  const out: Array<{ where: string; meaning: MeaningKey; connector: string }> = [];
-  for (const p of places) {
+  const out: Array<{ where: string; meaning: MeaningKey; connector: string; connectionId: string }> = [];
+  for (const { place, had, figures, typed } of newIn(places, before)) {
+    const kept = new Set<CapValue>([...had.figures.flatMap((f) => values.filter((c) => textMatches(f, c))), ...had.typed.flatMap((v) => values.filter((c) => valueMatches(v, c)))]);
     const hit =
-      (p.text ? figuresIn(p.text).filter((f) => isNew(f.value)).flatMap((f) => values.filter((c) => textMatches(f, c))) : [])[0] ??
-      (p.values ?? []).flatMap((v) => (typeof v.value === "number" && isNew(v.value) ? values.filter((c) => valueMatches({ ...v, value: v.value! }, c)) : []))[0];
-    if (hit) out.push({ where: p.where, meaning: hit.meaning, connector: hit.connector });
+      figures.flatMap((f) => values.filter((c) => !kept.has(c) && textMatches(f, c)))[0] ??
+      typed.flatMap((v) => values.filter((c) => !kept.has(c) && valueMatches(v, c)))[0];
+    if (hit) out.push({ where: place.where, meaning: hit.meaning, connector: hit.connector, connectionId: hit.connectionId });
   }
   return out;
 }

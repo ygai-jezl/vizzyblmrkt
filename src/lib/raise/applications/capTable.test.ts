@@ -19,7 +19,7 @@ import { APPLICATIONS_CAP_TABLE_NOTE, APPLICATIONS_NOTE, applicationCapTableRead
 import { applicationSource, applicationVersion } from "./search";
 import { indexInBackground } from "@/lib/search/indexer";
 import { readApplication } from "./store";
-import type { ApplicationCapTable, ApplicationView } from "./types";
+import { capFlagsOf, type ApplicationCapTable, type ApplicationView } from "./types";
 
 vi.mock("@/lib/search/indexer", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/search/indexer")>()), indexInBackground: vi.fn() }));
 
@@ -231,8 +231,9 @@ describe("the cap table in application drafts", () => {
     offer = READ;
     await resave("Spring 2");
     expect(await held(id)).toEqual([false, true, true]);
-    // New words are decided again: a figure of the cap table is held, words with no figure are let go.
-    await saveAnswers(id, `${MONEY} Thank you.`, "We have many users.");
+    // New words read whole are decided again by themselves: a figure of the cap table is held, and
+    // words with none of its figures are let go.
+    await saveAnswers(id, `${MONEY} Thank you.`, "We have 26,000 users.");
     expect(await held(id)).toEqual([false, true, false]);
     // Saved with no cap table read, then read whole with the words unchanged: the match adds the hold.
     // The money answer, changed, keeps its hold while it holds a figure that could be one.
@@ -242,9 +243,10 @@ describe("the cap table in application drafts", () => {
     offer = READ;
     await resave("Spring 3");
     expect(await held(id)).toEqual([false, true, true]);
-    // Not read, unchanged words are never held by it: the users answer, let go and saved again with
-    // no cap table read, stays as it was, and the money answer keeps its hold.
-    await saveAnswers(id, MONEY, "We have many users.");
+    // Not read, unchanged words are never held by it: the users answer, let go by a whole read and
+    // saved again with no cap table read, stays as it was, and the money answer keeps its hold.
+    await saveAnswers(id, MONEY, "We have 26,000 users.");
+    expect(await held(id)).toEqual([false, true, false]);
     offer = null;
     await saveAnswers(id, MONEY, "We have 26,000 users.");
     expect(await held(id)).toEqual([false, true, false]);
@@ -455,6 +457,29 @@ describe("the cap table in application drafts", () => {
     vi.stubEnv("RAISE_CAP_TABLE_ENABLED", "true");
     await saveAnswers(id, "We raised a seed round from angels.", "");
     expect(await held(id)).toEqual([false, false, false]);
+  });
+
+  it("lifts a hold the new words don't earn on a save that reads the cap table whole, and keeps it on any other save while they could hold a figure", async () => {
+    const before = "Post money was $19,850,000. We have 12 employees.";
+    const after = "We have 12 employees.";
+    for (const [state, keeps] of [["READ", false], ["PARTIAL", true], ["UNREAD", true], ["null", true]] as const) {
+      const id = await make();
+      offer = UNREAD;
+      await saveAnswers(id, before, "");
+      expect(await held(id), state).toEqual([false, true, false]);
+      offer = { READ, PARTIAL, UNREAD, null: null }[state];
+      await saveAnswers(id, after, "");
+      expect(await held(id), state).toEqual([false, keeps, false]);
+      const app = (await readApplication(ACME, id, { db }))!;
+      expect(applicationSource(app).parts![1]!.text, state).toBe(keeps ? "How much have you raised to date?" : `How much have you raised to date?\n${after}`);
+    }
+    // The rule itself, on the words alone: a whole read decides by the new words, and with no hold to ask a held answer stays held.
+    const was = { answer: before, capHeld: true as const };
+    expect(capFlagsOf(was, after, capHoldOf(READ))).toEqual({});
+    expect(capFlagsOf(was, after, capHoldOf(PARTIAL))).toEqual({ capHeld: true });
+    expect(capFlagsOf(was, after, undefined)).toEqual({ capHeld: true });
+    expect(capFlagsOf(was, "We have many employees.", undefined)).toEqual({ capHeld: true });
+    expect(capFlagsOf(was, "We raised $1,500,000.", capHoldOf(READ))).toEqual({ capHeld: true });
   });
 
   for (const gone of ["the connection is gone", "the switch is off"] as const) {

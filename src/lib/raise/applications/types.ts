@@ -69,26 +69,28 @@ export type ApplicationQuestion = z.infer<typeof ApplicationQuestionSchema>;
 /**
  * A save's hold out of brand search (capHoldOf in src/lib/raise/capTable/applications.ts): whether a
  * new or changed answer is held (`decide`), whether an answer holds a figure this save read
- * (`matches`), and whether a held answer whose words changed still holds a figure that could be a
- * cap table figure (`keeps`), whatever this save read.
+ * (`matches`), whether this save read the cap table whole (`whole`), and whether a held answer whose
+ * words changed still holds a figure that could be a cap table figure (`keeps`), whatever this save read.
  */
 export interface CapHold {
   decide: (answer: string) => boolean;
   matches: (answer: string) => boolean;
+  whole: boolean;
   keeps: (answer: string) => boolean;
 }
 
 /**
- * An answer's hold flag after a save (one rule for every path). A hold is never lifted by itself:
- * an unchanged answer keeps it, and is held too when it holds a figure this save read; a change to
- * the answer's words decides it again by the save's hold, and a held answer stays held while its new
- * words still hold a figure that could be one, even with the connection gone or the switch off. With
- * no hold to ask, a held answer stays held. Pure.
+ * An answer's hold flag after a save (one rule for every path). An unchanged answer keeps its hold,
+ * and is held too when it holds a figure this save read. A change to the answer's words decides it
+ * again: on a save that read the cap table whole, the new words decide alone, so a hold they don't
+ * earn is lifted; on any other save (the cap table read in part or not at all, the connection gone or
+ * the switch off), a held answer also stays held while its new words still hold a figure that could
+ * be one. With no hold to ask, a held answer stays held. Pure.
  */
 export function capFlagsOf(before: Pick<ApplicationQuestion, "answer" | "capHeld"> | undefined, answer: string, hold: CapHold | undefined): Pick<ApplicationQuestion, "capHeld"> {
   if (!answer) return {};
   const same = !!before && (before.answer ?? "") === answer;
-  const kept = before?.capHeld === true && (hold ? hold.keeps(answer) : true);
+  const kept = before?.capHeld === true && !hold?.whole && (hold ? hold.keeps(answer) : true);
   const held = same ? before!.capHeld === true || !!hold?.matches(answer) : !!hold?.decide(answer) || kept;
   return held ? { capHeld: true } : {};
 }

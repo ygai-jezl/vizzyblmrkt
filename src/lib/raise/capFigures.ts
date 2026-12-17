@@ -910,7 +910,49 @@ function valueMatches(v: { value: number; unit?: string; currency?: string | nul
 }
 
 /** Whether a reading could match some cap figure, before any is read: enough digits, and money with a currency (not weak) or a count of 10,000 or more. */
-const couldMatch = (f: Reading) => !f.percent && f.value > 0 && shownDigits(f) >= MIN_DIGITS && ((f.currency !== null && !f.weak) || f.perShare || f.value >= SMALL_COUNT);
+/**
+ * Whether a reading could match a cap figure before anything is read. Money from a code that is a
+ * word too ("PHP 45") counts only when `weakOk` says so: always for a person who can read the cap
+ * table, and for one who can't only with a word for a price per share near it.
+ */
+const couldMatch = (f: Reading, weakOk: () => boolean) => !f.percent && f.value > 0 && shownDigits(f) >= MIN_DIGITS && ((f.currency !== null && (!f.weak || weakOk())) || f.perShare || f.value >= SMALL_COUNT);
+
+/**
+ * Words that say a price per share, in each language a brand writes in (src/lib/signals/markets.ts
+ * LANGUAGES) and in any: near money from a code that is a word too, they make it a figure that
+ * could match for a person who can't read the cap table ("Strike price: PHP 45", "SAR 19.9 strike").
+ */
+export const PER_SHARE_WORDS: Readonly<Record<string, readonly string[]>> = {
+  any: ["409A", "FMV", "PPS", "/share"],
+  en: ["strike", "exercise", "price", "per share", "a share", "each share", "share price"],
+  de: ["Strike", "Aus\u00fcbungspreis", "Basispreis", "Preis", "pro Aktie", "je Aktie", "pro Anteil", "je Anteil", "Aktienkurs"],
+  fr: ["prix", "exercice", "par action", "strike"],
+  nl: ["uitoefenprijs", "prijs", "per aandeel", "strike"],
+  es: ["precio", "ejercicio", "por acci\u00f3n", "strike"],
+  it: ["prezzo", "esercizio", "per azione", "strike"],
+  pt: ["pre\u00e7o", "exerc\u00edcio", "por a\u00e7\u00e3o", "strike"],
+  sv: ["l\u00f6senpris", "teckningskurs", "pris", "per aktie", "strike"],
+  nb: ["innl\u00f8sningskurs", "tegningskurs", "pris", "per aksje", "strike"],
+  da: ["udnyttelseskurs", "tegningskurs", "pris", "pr. aktie", "per aktie", "strike"],
+  fi: ["merkint\u00e4hinta", "toteutushinta", "hinta", "per osake", "osakkeelta", "osakekohtainen", "strike"],
+  pl: ["cena", "wykonania", "za akcj\u0119", "na akcj\u0119", "strike"],
+  ja: ["\u884c\u4f7f\u4fa1\u683c", "\u4fa1\u683c", "\u682a\u4fa1", "1\u682a", "\u4e00\u682a"],
+  ko: ["\ud589\uc0ac\uac00", "\uac00\uaca9", "\uc8fc\uac00", "\uc8fc\ub2f9"],
+};
+/** Any per share word, at the start of a word unless it is Chinese, Japanese or Korean. */
+const PER_SHARE = new RegExp(
+  [...new Set(Object.values(PER_SHARE_WORDS).flat())]
+    .sort((a, b) => b.length - a.length)
+    .map((w) => (/^[\p{L}\d]/u.test(w) && !/^[\p{sc=Han}\p{sc=Hangul}\d]/u.test(w) ? `(?<!${LETTER})` : "") + escapeRe(w).replace(/ /g, `${H}?`))
+    .join("|"),
+  "iu",
+);
+/** Whether a per share word is near a figure: up to 48 characters either side of it, on its line. */
+function perShareNear(text: string, f: Pick<Figure, "at" | "end">): boolean {
+  const before = text.slice(Math.max(0, f.at - 48), f.at);
+  const after = text.slice(f.end, f.end + 48);
+  return PER_SHARE.test(before.slice(before.search(/[^\n\r\u2028\u2029]*$/)) + " " + after.split(/[\n\r\u2028\u2029]/)[0]);
+}
 /** The same for a typed number, which matches only by equality: money with a currency, or a count of 10,000 or more. */
 const couldMatchTyped = (v: { value: number; unit?: string; currency?: string | null }) => v.unit !== "percent" && v.value > 0 && (v.unit === "money" ? !!v.currency : v.value >= SMALL_COUNT);
 
@@ -961,7 +1003,7 @@ function newIn(places: readonly CapPlace[], before: readonly CapPlace[]) {
       had,
       figures,
       typed,
-      newReadings: figures.flatMap((f) => f.readings).filter((r) => !had.said.has(saidKey(r))),
+      newFigures: figures.map((f) => ({ f, readings: f.readings.filter((r) => !had.said.has(saidKey(r))) })),
       newTyped: typed.filter((v) => !had.typedSaid.has(typedKey(v))),
     };
   });
@@ -971,19 +1013,21 @@ function newIn(places: readonly CapPlace[], before: readonly CapPlace[]) {
  * Whether any place holds a figure new to it that could match a cap figure, with none read: money
  * with a currency or a count of 10,000 or more, showing at least two significant digits when it is
  * in words (a number typed matches by equality). When none does, there is nothing to read the cap
- * table for.
+ * table for. Money from a code that is a word too ("PHP 45") counts for a person who can read the
+ * cap table (`reader`), so the exact check decides for them, and for one who can't only with a per
+ * share word near it (PER_SHARE_WORDS).
  */
 export function capCouldMatch(places: readonly CapPlace[], before: readonly CapPlace[] = [], opts: CouldOptions = {}): boolean {
   return capPlacesThatCouldMatch(places, before, opts).length > 0;
 }
 
-/** For whom a place could match: `reader`, a person who can read the cap table (round 10 R1 gives it its own rule). */
+/** For whom a place could match: `reader`, a person who can read the cap table, for whom every reading counts. */
 export type CouldOptions = { reader?: boolean };
 
 /** The places that hold a figure new to them that could match a cap figure, with none read (as capCouldMatch), in order. */
-export function capPlacesThatCouldMatch(places: readonly CapPlace[], before: readonly CapPlace[] = [], _opts: CouldOptions = {}): CapPlace[] {
+export function capPlacesThatCouldMatch(places: readonly CapPlace[], before: readonly CapPlace[] = [], opts: CouldOptions = {}): CapPlace[] {
   return newIn(places, before)
-    .filter((p) => p.newReadings.some(couldMatch) || p.newTyped.some(couldMatchTyped))
+    .filter((p) => p.newFigures.some(({ f, readings }) => readings.some((r) => couldMatch(r, () => !!opts.reader || perShareNear(p.place.text ?? "", f)))) || p.newTyped.some(couldMatchTyped))
     .map((p) => p.place);
 }
 

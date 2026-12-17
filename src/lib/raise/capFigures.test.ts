@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { UseRead } from "@/lib/connectors/byUse";
 import type { MeaningKey } from "@/lib/metrics/meanings";
 import { LANGUAGES } from "@/lib/signals/markets";
-import { CAP_MEANINGS_MATCHED, capCouldMatch, capFiguresIn, capPlaceMatches, capPlacesThatCouldMatch, capValueMatch, capValuesOf, normaliseFigureText, NOT_A_FIGURE, NOT_A_FIGURE_BEFORE, type CapPlace } from "./capFigures";
+import { CAP_MEANINGS_MATCHED, capCouldMatch, capFiguresIn, capPlaceMatches, capPlacesThatCouldMatch, capValueMatch, capValuesOf, normaliseFigureText, NOT_A_FIGURE, NOT_A_FIGURE_BEFORE, PER_SHARE_WORDS, type CapPlace } from "./capFigures";
 
 // A made up company's cap table, as readByUse gives it.
 function read(stream: string, rows: Array<{ keys?: Record<string, string | null>; m: Partial<Record<MeaningKey, number | null>> }>): UseRead {
@@ -525,6 +525,25 @@ describe("a thousand and a million in every language a brand writes in", () => {
       const sep = lang === "ja" || lang === "ko" ? "" : " ";
       for (const w of words.thousand) expect(capFiguresIn(`750${sep}${w}`, counts).map((f) => f.meaning), `${lang} ${w}`).toEqual(["capPoolReserved"]);
       for (const w of words.million) expect(capFiguresIn(`12${sep}${w}`, counts).map((f) => f.meaning), `${lang} ${w}`).toEqual(["capFullyDiluted"]);
+    }
+  });
+});
+
+describe("a price per share in every language a brand writes in", () => {
+  it("has per share words for each language in LANGUAGES, so a language added there fails until it has them", () => {
+    for (const lang of Object.keys(LANGUAGES)) expect(PER_SHARE_WORDS[lang]?.length, lang).toBeGreaterThan(0);
+  });
+  it("makes money from a code that is a word too a figure that could match for someone who can't read the cap table, only near one", () => {
+    for (const [lang, words] of Object.entries(PER_SHARE_WORDS)) {
+      for (const w of words) {
+        expect(capCouldMatch([{ where: "answer", text: `${w} PHP 45` }]), `${lang} ${w}`).toBe(true);
+        expect(capCouldMatch([{ where: "answer", text: `SAR 19.9 ${w}` }]), `${lang} ${w}`).toBe(true);
+      }
+    }
+    for (const t of ["PHP 8.1", "COP 28", "UN SDG 10", "Strike\nPHP 45", "Surprise PHP 45"]) {
+      expect(capCouldMatch([{ where: "answer", text: t }]), t).toBe(false);
+      // For someone who can read the cap table every reading could match, so the exact check decides.
+      expect(capCouldMatch([{ where: "answer", text: t }], [], { reader: true }), t).toBe(true);
     }
   });
 });

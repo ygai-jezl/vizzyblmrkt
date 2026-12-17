@@ -66,6 +66,23 @@ describe("the cap table check on a write, for a person who can read the cap tabl
     expect(reader).toHaveBeenCalledTimes(1);
   });
 
+  it("compares money from a code that is a word too, such as a 409A in pesos, with or without a per share word near it", async () => {
+    // A PHP 45 409A in force: "PHP 45" reads as pesos and as a plain 45, and only the exact check can tell.
+    const php: UseResult = { reads: [...CAP.reads, read("valuations", [{ keys: { day: "2026-06-01", currency: "PHP", status: "active", priceType: "fmv" }, m: { capFmvPerShare: 45 } }])], failed: [] };
+    for (const t of ["Strike price: PHP 45", "Our 409A strike is PHP 45", "Strike price SAR 45 and PHP 45", "PHP 45"]) {
+      const { d, reader } = deps(php);
+      expect(await capTableIssues(ACME, { places: [text(t)] }, d), t).toEqual([{ where: "answer", code: "cap_table", words: WORDS }]);
+      expect(reader, t).toHaveBeenCalledTimes(1);
+    }
+    // A member who may read the cap table is compared the same way.
+    const member = deps(php, { access: async () => ({ connectors: ["Carta"], members: true }) });
+    expect(await capTableIssues(ACME_MEMBER, { places: [text("PHP 45")] }, member.d)).toEqual([{ where: "answer", code: "cap_table", words: WORDS }]);
+    // One that matches nothing reads and passes: "We moved off PHP 8.1".
+    const { d, reader } = deps(php);
+    expect(await capTableIssues(ACME, { places: [text("We moved off PHP 8.1 last year.")] }, d)).toEqual([]);
+    expect(reader).toHaveBeenCalledTimes(1);
+  });
+
   it("never blocks a figure that was there before the write", async () => {
     const { d, reader } = deps();
     expect(await capTableIssues(ACME, { places: [text("Post money was $20M.")], before: [{ where: "answer", text: "We closed at $20M." }] }, d)).toEqual([]);
@@ -96,6 +113,30 @@ describe("for a person who can't read the cap table", () => {
     // A write with no number that could match goes through, without asking who may read.
     expect(await capTableIssues(ACME_MEMBER, { places: [text("We passed $1M ARR")] }, d)).toEqual([]);
     expect(d.access).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses money from a code that is a word too only with a per share word near it, and lets the rest through uncompared", async () => {
+    const { d, reader } = deps();
+    const write = {
+      places: [
+        { where: "wins.1", text: "Strike price: PHP 45" },
+        { where: "wins.2", text: "SAR 19.9 strike" },
+        { where: "wins.3", text: "Aus\u00fcbungspreis: PHP 45" },
+        { where: "wins.4", text: "We moved off PHP 8.1 last year." },
+        { where: "wins.5", text: "COP 28 in Dubai" },
+        { where: "wins.6", text: "PHP 45" },
+      ],
+    };
+    expect(await capTableIssues(ACME_MEMBER, write, d)).toEqual([
+      { where: "wins.1", code: "cap_readers_only", words: READERS_ONLY },
+      { where: "wins.2", code: "cap_readers_only", words: READERS_ONLY },
+      { where: "wins.3", code: "cap_readers_only", words: READERS_ONLY },
+    ]);
+    // Who may read is asked, as an admin's write would be compared; nothing is read.
+    expect(d.access).toHaveBeenCalledTimes(1);
+    expect(reader).not.toHaveBeenCalled();
+    // A known limit: a member's amount in such a code with no per share word goes through uncompared.
+    expect(await capTableIssues(ACME_MEMBER, { places: [text("PHP 45")] }, d)).toEqual([]);
   });
 
   it("refuses nothing when no connection gives a cap table, and waits when who may read can't be told", async () => {

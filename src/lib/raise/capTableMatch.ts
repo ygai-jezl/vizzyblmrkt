@@ -14,8 +14,9 @@ export type { CapPlace } from "@/lib/raise/capFigures";
  * figure or which one it was (src/lib/raise/capTableStaysOut.test.ts holds both). The matching
  * itself is capFigures.ts.
  *
- * - It reads only when a place holds a figure new to it that could match (capPlacesThatCouldMatch)
- *   and this copy offers a connector that gives the cap table (its switch on), so most writes, a
+ * - It reads only when a place holds a figure new to it that could match (capPlacesThatCouldMatch,
+ *   with every reading counted, money from a code that is a word too as well, so the exact check
+ *   decides for anyone who can read the cap table) and this copy offers a connector that gives the cap table (its switch on), so most writes, a
  *   layout change among them, never read. It reads through readByUse, all of a
  *   connection's cap table streams at once, as the cap_table_check job: every connected connection
  *   that gives `equity.cap_table`, whatever members and Vizzy may read, so taking those grants away
@@ -221,8 +222,8 @@ export function capReadersOnlyWords(connector: string): string {
  */
 export async function capTableIssues(ctx: TenantContext, write: { places: readonly CapPlace[]; before?: readonly CapPlace[] }, deps: CapMatchDeps = {}): Promise<CapTableIssue[]> {
   const before = write.before ?? [];
-  const could = capPlacesThatCouldMatch(write.places, before);
-  if (!could.length || !(deps.offered ?? capTableOffered)()) return [];
+  // For someone who can read the cap table every reading could match, so the exact check decides.
+  if (!capPlacesThatCouldMatch(write.places, before, { reader: true }).length || !(deps.offered ?? capTableOffered)()) return [];
   if (ctx.role !== "admin") {
     let access: CapAccess;
     try {
@@ -232,7 +233,8 @@ export async function capTableIssues(ctx: TenantContext, write: { places: readon
     }
     if (!access.connectors.length) return [];
     // Someone who can't read the cap table never reaches it: the place is refused with nothing compared.
-    if (!access.members) return could.map((p) => ({ where: p.where, code: "cap_readers_only", words: capReadersOnlyWords(access.connectors[0]!) }));
+    // Money from a code that is a word too counts for them only with a per share word near it ("Strike price: PHP 45").
+    if (!access.members) return capPlacesThatCouldMatch(write.places, before).map((p) => ({ where: p.where, code: "cap_readers_only", words: capReadersOnlyWords(access.connectors[0]!) }));
   }
   const got = await capValues(ctx, deps);
   if ("closed" in got) return [{ where: null, code: "cap_unchecked", words: got.closed }];

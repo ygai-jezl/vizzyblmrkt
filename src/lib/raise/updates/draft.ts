@@ -72,7 +72,7 @@ async function withoutCapFigures(ctx: TenantContext, words: Words, fallbackTitle
   const issues = await capTableIssues(ctx, { places }, { db: deps.db, ...deps.capTable });
   if (!issues.length) return { ...words, cap: 0, capTitle: false, capWhy: null };
   const whole = issues.find((i) => i.where === null);
-  const hit = new Set(whole ? places.filter((p) => capCouldMatch([p])).map((p) => p.where) : issues.map((i) => i.where));
+  const hit = new Set(whole ? places.filter((p) => capCouldMatch([p], [], { reader: true })).map((p) => p.where) : issues.map((i) => i.where));
   const t = words.text;
   const text: UpdateText = {
     title: hit.has("title") ? fallbackTitle : t.title,

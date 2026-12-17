@@ -56,6 +56,18 @@ describe("connection health", () => {
     expect(connectorMessage("share_access_lost")).toBe(CONNECTOR_ERRORS.share_access_lost);
   });
 
+  it("counts a listed host that leads to a private network as the network did: check, then paused after enough in a row", () => {
+    let h = ok;
+    for (let i = 1; i < FAILURES_BEFORE_PAUSE; i++) {
+      const r = healthAfterFailure(h, "address_private", NOW)!;
+      expect(r).toMatchObject({ pausedNow: false, health: { state: "check", failures: i, lastErrorCode: "address_private" } });
+      expect(healthAfterFailure(h, "network", NOW)).toEqual({ ...r, health: { ...r.health, lastErrorCode: "network" } });
+      h = r.health;
+    }
+    expect(healthAfterFailure(h, "address_private", NOW)).toMatchObject({ pausedNow: true, health: { state: "paused", pausedUntil: "2026-11-21T11:00:00.000Z" } });
+    expect(connectorMessage("address_private")).toBe("This connector's address leads to a private network, so YouGrow won't call it. Ask whoever runs your copy of YouGrow.");
+  });
+
   it("leaves health alone for YouGrow's own refusals", () => {
     for (const code of ["busy", "paused", "host_not_allowed", "vault_unconfigured", "disconnected"] as const) expect(healthAfterFailure(ok, code, NOW)).toBeNull();
   });

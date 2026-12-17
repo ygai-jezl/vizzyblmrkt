@@ -921,6 +921,7 @@ const SHORT: Readonly<Record<string, string>> = {
   provider_error: "the provider had a problem",
   timeout: "the provider took too long",
   network: "the provider couldn't be reached",
+  address_private: "its address leads to a private network",
   secret_unopenable: "its saved token can't be opened",
   query_refused: "the provider refused the question",
   role_refused: "the login connected can't see it",

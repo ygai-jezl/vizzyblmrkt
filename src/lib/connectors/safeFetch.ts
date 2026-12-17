@@ -102,23 +102,22 @@ export function codeForThrow(err: unknown): ConnectorErrorCode {
   const name = err instanceof Error ? err.name : "";
   const message = err instanceof Error ? err.message : "";
   if (message === "too_many_redirects") return "redirect_refused";
-  if (ourRefusal(err)) return "host_not_allowed";
+  if (["invalid_url", "scheme_not_https", "host_blocked", "port_blocked"].includes(message)) return "host_not_allowed";
+  if (addressRefused(err)) return "address_private";
   if (name === "TimeoutError" || name === "AbortError") return "timeout";
   return "network";
 }
 
-/** Refusals our own fetch wrapper decides, before or while it connects. */
-const OUR_REFUSALS = new Set(["invalid_url", "scheme_not_https", "host_blocked", "port_blocked", "origin_blocked"]);
-
 /**
- * Whether we refused the call ourselves. The address check at connect time throws inside the DNS
- * lookup, so fetch reports it as "fetch failed" with our "ssrf_blocked:" error as its cause: walk
- * a few causes deep so that reads as ours, not as the network.
+ * Whether our own address check refused the call: a listed host that resolves to a private address.
+ * The check runs inside the DNS lookup at connect time, so fetch reports it as "fetch failed" with
+ * our "ssrf_blocked:" error as its cause; walk a few causes deep. It counts as a failure like the
+ * network, but says what it is.
  */
-function ourRefusal(err: unknown): boolean {
+function addressRefused(err: unknown): boolean {
   let e: unknown = err;
   for (let depth = 0; depth < 4 && e instanceof Error; depth++) {
-    if (OUR_REFUSALS.has(e.message) || e.message.startsWith("ssrf_blocked:")) return true;
+    if (e.message.startsWith("ssrf_blocked:")) return true;
     e = (e as Error & { cause?: unknown }).cause;
   }
   return false;

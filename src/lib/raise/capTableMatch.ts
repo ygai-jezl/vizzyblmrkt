@@ -30,7 +30,7 @@ export type { CapPlace } from "@/lib/raise/capFigures";
  *   unchecked (the owner accepted that), with one log line of the tool's host and the code. Every
  *   other failure fails closed, with words that say what to do: YouGrow's own limit or read, a sign
  *   in that needs renewing, a connection a person paused, this copy's own settings and caps (an
- *   address our fetch refuses, a cap table bigger than it reads), and any code the list doesn't
+ *   address our own check refuses, a cap table bigger than it reads), and any code the list doesn't
  *   know.
  * - Writes at once on a cold memory share one read per brand.
  */
@@ -101,7 +101,8 @@ const hostOf = (connectorId: string): string => {
  * Carta's own failures, the only ones a write goes through unchecked on (the owner accepted that):
  * its errors and outages, its throttling, and a stream it refused for the login's role, the item,
  * the plan or the account it named. `network` is only a failure reaching Carta (refused, reset, a
- * name that doesn't resolve): an address our own fetch refuses reads as host_not_allowed. A
+ * name that doesn't resolve): an address our own check refuses is address_private, and the URL,
+ * host and port checks host_not_allowed. A
  * connection paused by failures is the tool's too, but only when the failure that paused it is one
  * of these.
  * Every other failure, ours or one this list doesn't know, stops the write with words that say what

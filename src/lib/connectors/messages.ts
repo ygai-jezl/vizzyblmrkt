@@ -33,6 +33,8 @@ export const CONNECTOR_ERRORS = {
   plan_refused: "Your plan with the provider has no API, so nothing was read. Check which of its plans includes it, then connect again.",
   tool_missing: "The provider's server no longer offers something this connector reads, so nothing was read. Ask whoever runs your copy of YouGrow to update it.",
   host_not_allowed: "YouGrow stopped a call to an address this connector doesn't list.",
+  // A listed host that resolves to a private address: refused by our own check, and counted as a failure like the network.
+  address_private: "This connector's address leads to a private network, so YouGrow won't call it. Ask whoever runs your copy of YouGrow.",
   busy: "This connection was asked a lot in the last few minutes. Try again shortly.",
   paused: "This connection is paused. An admin can resume it.",
   vault_unconfigured: "This copy of YouGrow has no key to seal tokens yet (CONNECTORS_VAULT_KEY). Ask whoever runs it to set one.",

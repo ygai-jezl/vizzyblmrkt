@@ -277,6 +277,8 @@ describe("the check's budget", () => {
       ["oauth_off", copy],
       ["signin_unconfigured", copy],
       ["host_not_allowed", copy],
+      // Our own check refusing a listed host that resolves to a private address: a failure, but ours.
+      ["address_private", copy],
       ["no_read_grant", copy],
       ["connector_off", copy],
       ["invalid_input", copy],
@@ -311,6 +313,7 @@ describe("the check's budget", () => {
     expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, failing({ ...base, code: "paused", pausedBy: "failures", pausedFor: "token_refused" }).d)).toEqual(unchecked(signIn));
     expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, failing({ ...base, code: "paused", pausedBy: "failures", pausedFor: "body_too_large" }).d)).toEqual(unchecked(tooBig));
     expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, failing({ ...base, code: "paused", pausedBy: "failures", pausedFor: "host_not_allowed" }).d)).toEqual(unchecked(copy));
+    expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, failing({ ...base, code: "paused", pausedBy: "failures", pausedFor: "address_private" }).d)).toEqual(unchecked(copy));
     expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, failing({ ...base, code: "paused", pausedBy: "failures" }).d)).toEqual(
       unchecked("Cap table figures can't be checked while Carta is paused. An admin can resume it on Connected, or take the number out."),
     );

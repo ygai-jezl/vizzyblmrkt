@@ -153,12 +153,13 @@ const NARROWS: Record<string, ReadonlySet<string>> = { $: new Set(["USD", "CAD",
 
 /**
  * A figure's currency from what is before it and after it: the one before wins, and one after only
- * narrows a "$" or a yen sign before it to one of the currencies it could be. So "$19.85M EUR
- * equivalent" stays dollars, and "$12M CAD" is Canadian.
+ * narrows a "$" or a yen sign before it to one of the currencies it could be, or replaces a code
+ * before that is a word too. So "$19.85M EUR equivalent" stays dollars, "$12M CAD" is Canadian and
+ * "TOP 19.85M USD" is US dollars.
  */
 function currencyBetween(before: string | null, after: string | null): string | null {
   if (!before) return after;
-  return after && NARROWS[before]?.has(after) ? after : before;
+  return after && (NARROWS[before]?.has(after) || WORDLIKE.has(before)) ? after : before;
 }
 
 const SCALES: Record<string, number> = { k: 1e3, thousand: 1e3, m: 1e6, mm: 1e6, mn: 1e6, mln: 1e6, mio: 1e6, million: 1e6, millions: 1e6, b: 1e9, bn: 1e9, billion: 1e9, billions: 1e9, lakh: 1e5, lakhs: 1e5, crore: 1e7, crores: 1e7 };
@@ -217,7 +218,10 @@ function digitFigures(text: string): Figure[] {
     // before that the figure before read ahead may be that figure's alone ("19,850,000 USD 10,000,000
     // shares"), so the figure is read without it as well.
     const before = currencyOf(pre);
-    const readings = [{ shown: currencyBetween(before, currencyOf(post)), withPre: !!before }, ...(shared ? [{ shown: currencyBetween(null, currencyOf(post)), withPre: false }] : [])];
+    const first = currencyBetween(before, currencyOf(post));
+    // The code before is part of the figure when the figure reads it: its own, or a sign the code after narrows.
+    const withPre = !!before && (first === before || !!(first && NARROWS[before]?.has(first)));
+    const readings = [{ shown: first, withPre }, ...(shared ? [{ shown: currencyBetween(null, currencyOf(post)), withPre: false }] : [])];
     for (const [i, { shown, withPre }] of readings.entries()) {
       if (readings.findIndex((r) => r.shown === shown) !== i) continue;
       let currency = shown;
@@ -340,8 +344,9 @@ function figuresIn(text: string): Figure[] {
     const currency = cents ? (/^u/i.test(cents[0]) ? "USD" : ANY) : currencyBetween(currencyOf(g.pre), currencyOf(g.cur));
     const value = cents ? f.value / 100 : f.value;
     const precision = cents ? f.precision / 100 : f.precision;
-    // A word read as no currency ("all twelve million") is no part of the figure.
-    const from = g.pre && !currencyOf(g.pre) ? at + m[0].indexOf(g.num ?? "") : at;
+    // A word read as no currency ("all twelve million"), or one a code after replaced, is no part of the figure.
+    const pre = currencyOf(g.pre);
+    const from = g.pre && (!pre || (currency !== pre && !(currency && NARROWS[pre]?.has(currency)))) ? at + m[0].indexOf(g.num ?? "") : at;
     const figure = { at: from, end: at + m[0].length + (g.cur ? (g.after ?? "").length : 0) + (g.share ?? "").length, value, precision, currency, percent: !!g.pct, perShare: !!g.share };
     out.push(figure);
     if (currency && WORDLIKE.has(currency)) out.push({ ...figure, currency: null });

@@ -507,6 +507,11 @@ const ROWS: Row[] = [
   ["CAP", "19.85M dollars 2 years ago", ["capPostMoney"], true],
   ["CAP", "19.85M US dollars 2 years ago", ["capPostMoney"], true],
   ["CAP", "19.85M US$ 2 years ago", ["capPostMoney"], true],
+  ["CAP", "ALL 19.85M USD", ["capPostMoney"], true],
+  ["CAP", "TOP 19.85M USD", ["capPostMoney"], true],
+  ["CAP", "TRY 19.85M USD", ["capPostMoney"], true],
+  ["CAP", "PEN 19,850,000 USD", ["capPostMoney"], true],
+  ["CAP", "SAR 19.85M USD", ["capPostMoney"], true],
   // Round 8 review: quotes, apostrophes and contractions.
   ["CAP", "'10,000,000 shares'", ["capFullyDiluted"], true],
   ["CAP", "We're 12 people", [], false],
@@ -679,6 +684,9 @@ const ROWS: Row[] = [
   ["CAP", "Post money 18.2M EUR\n19.85M USD", ["capPostMoney"], true],
   ["CAP", "EUR 18.2M USD 19.85M", ["capPostMoney"], true],
   ["CAP", "nineteen point eight five million dollars\n2 years on", ["capPostMoney"], true],
+  ["CAP", "TOP nineteen point eight five million USD", ["capPostMoney"], true],
+  ["CAP", "ALL 10,000,000 USD shares", [], true],
+  ["SAR:75000000", "SAR 75M USD", [], true],
 ];
 
 describe("the regression table: every input a reviewer has proved", () => {

@@ -7,7 +7,8 @@ import { ideaWord } from "@/lib/nav/terms";
 import { place } from "@/lib/nav/places";
 import { PAGE_LOOK_WORDS } from "@/lib/looks/words";
 import { CHECK_WORDS, checkLine, PAGE_CARD_WORDS, SITE_EDITOR_WORDS, SITE_PAGE_ERRORS, SITE_PAGE_WORDS, sitePageLine } from "@/lib/sites/words";
-import { isVizzySitesEnabled } from "@/lib/sites/flags";
+import { isSitesFullEditorEnabled, isVizzySitesEnabled } from "@/lib/sites/flags";
+import { HIDEABLE_BLOCKS, type HideableKind } from "@/lib/sites/blocks/schema";
 import { CARD_WORDS, EDITOR_WORDS, LOOK_REASONS, WAY_IN_WORDS } from "@/lib/sites/vizzy/words";
 import { CREDIT_ACTIONS } from "@/lib/plans/credits";
 
@@ -20,8 +21,13 @@ import { CREDIT_ACTIONS } from "@/lib/plans/credits";
  * With VIZZY_SITES_ENABLED (`vizzySites`, Work task 24), how to ask Vizzy to plan, write and change
  * the page, select a block in the editor and ask about it, Fix with Vizzy, Undo after Vizzy's
  * change, quoted from src/lib/sites/vizzy/words.ts, and what it costs.
+ * With SITES_FULL_EDITOR_ENABLED (`sitesFullEditor`, Work task 25), every block and what it shows,
+ * arranging the page (add, move, hide, remove, by mouse and by keyboard), the Leaderboard's and
+ * Status check's rules, Tablet, and their messages.
  */
-export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzySites = isVizzySitesEnabled() }: HelpBodyProps = {}) {
+export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzySites = isVizzySitesEnabled(), sitesFullEditor = isSitesFullEditorEnabled() }: HelpBodyProps = {}) {
+  const full = sitesFullEditor;
+  const W = SITE_EDITOR_WORDS;
   const w = ideaWord(ideaWords);
   const sending = place("sending");
   const credits = (id: string) => CREDIT_ACTIONS.find((a) => a.id === id)?.credits ?? 0;
@@ -95,6 +101,75 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
         </li>
       </UL>
       <P>The page uses your brand&apos;s look, or Clean when you haven&apos;t picked one.</P>
+
+      {full ? (
+        <>
+          <H2 id="blocks">The blocks</H2>
+          <P>
+            A page has up to {HIDEABLE_BLOCKS.length + 3} blocks, each once. Hero, Waitlist and Footer are on every page; add any of the
+            others from <strong>{W.addTitle}</strong>.
+          </P>
+          <UL>
+            {(HIDEABLE_BLOCKS as readonly HideableKind[]).map((kind) => (
+              <li key={kind}>
+                <strong>{W.blocks[kind]}</strong>: {W.blockLines[kind]}
+              </li>
+            ))}
+          </UL>
+          <UL>
+            <li>
+              The Leaderboard shows the top referrers as your sign-up page does: a first name and an initial, and how many each brought
+              in. It needs Show the referral leaderboard turned on in the {w.own} Settings, under Gamification. Its rows are read each
+              time the page is drawn, and are never kept in the draft or a version, or searched.
+            </li>
+            <li>
+              The Status check puts Check your place on the page, open. The Waitlist then leaves out its own Check your place link, so
+              the page has it once.
+            </li>
+            <li>
+              How it works has two to four steps, and Benefits two to four items. In <strong>{W.fieldsTitle}</strong>,{" "}
+              <strong>{W.addStep}</strong>, <strong>{sitePageLine(W.moveStepUp, { n: 2 })}</strong> and{" "}
+              <strong>{sitePageLine(W.removeStep, { n: 2 })}</strong> keep them in that range, and so do the same buttons for benefits.
+            </li>
+          </UL>
+
+          <H2 id="arrange">Arrange the page</H2>
+          <Steps>
+            <li>
+              Press <strong>{SITE_PAGE_WORDS.edit}</strong>, then select a block: click it on the page, or pick it in{" "}
+              <strong>{W.blocksTitle}</strong> beside the page.
+            </li>
+            <li>
+              Use its bar: <strong>{W.moveUp}</strong>, <strong>{W.moveDown}</strong>, <strong>{W.hide}</strong> or{" "}
+              <strong>{W.remove}</strong>. After a move the keyboard stays on the button you pressed.
+            </li>
+            <li>
+              Or drag a block by its handle in <strong>{W.blocksTitle}</strong>, with the mouse or a finger. The list shows where it will
+              go, and letting go moves it there.
+            </li>
+          </Steps>
+          <UL>
+            <li>
+              <strong>{W.addTitle}</strong> lists the blocks the page doesn&apos;t have. A new one goes below the selected block, or above
+              the Footer, with starting words in the page&apos;s language. It uses no AI and no credits, and the keyboard goes to its
+              first field.
+            </li>
+            <li>
+              <strong>{W.hide}</strong> keeps a block&apos;s words; <strong>{W.showBlock}</strong> beside it in{" "}
+              <strong>{W.blocksTitle}</strong> brings it back. <strong>{W.remove}</strong> takes it off the page and back to{" "}
+              <strong>{W.addTitle}</strong>.
+            </li>
+            <li>
+              <strong>{W.undo}</strong> takes back each move, add, hide or remove, one at a time.
+            </li>
+            <li>The Hero is always first and the Footer always last. The Waitlist can move, but is always on.</li>
+            <li>
+              A screen reader hears each change, for example &quot;{W.moved(W.blocks.how_it_works, 4, 8, W.blocks.waitlist)}&quot;. Escape lets
+              the selected block go.
+            </li>
+          </UL>
+        </>
+      ) : null}
 
       {vizzySites ? (
         <>
@@ -197,6 +272,12 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
               <strong>{EDITOR_WORDS.fix}</strong> to ask the same way. A quote in Proof has no such button: Vizzy keeps quotes word
               for word, so edit or remove it yourself.
             </li>
+            {full ? (
+              <li>
+                Vizzy writes and changes the blocks a first draft has: Hero, Waitlist, Count, Proof, FAQ and Footer. The blocks you add
+                are yours to write. A whole draft from Vizzy keeps your order, the blocks you added and the ones you took off.
+              </li>
+            ) : null}
           </UL>
           <P>
             What it costs, in AI credits: a plan and a new look are free, a whole draft is {credits("vizzy_build")}, and one block is{" "}
@@ -234,7 +315,16 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
           or Shift with Ctrl or Cmd Z, puts it back. Undo remembers what you changed since you opened the page.
         </li>
         <li>
-          <strong>{SITE_EDITOR_WORDS.desktop}</strong> and <strong>{SITE_EDITOR_WORDS.phone}</strong> show the page at each size.
+          {full ? (
+            <>
+              <strong>{W.desktop}</strong>, <strong>{W.tablet}</strong> and <strong>{W.phone}</strong> show the page at each size. Tablet
+              is 768 pixels wide, where Showcase shows one column.
+            </>
+          ) : (
+            <>
+              <strong>{SITE_EDITOR_WORDS.desktop}</strong> and <strong>{SITE_EDITOR_WORDS.phone}</strong> show the page at each size.
+            </>
+          )}
         </li>
         <li>
           The form shows as visitors see it but doesn&apos;t work in the editor. Try it in <strong>{SITE_PAGE_WORDS.preview}</strong>.
@@ -244,8 +334,9 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
 
       <H2 id="show-hide">Show or hide a block</H2>
       <P>
-        Count, Proof and FAQ each have <strong>{SITE_EDITOR_WORDS.show}</strong>. Untick it and the block leaves the page; tick it to bring
-        it back with what it said. Hero, Waitlist and Footer always show.
+        {full ? <>Every block but the Hero, Waitlist and Footer has</> : <>Count, Proof and FAQ each have</>}{" "}
+        <strong>{SITE_EDITOR_WORDS.show}</strong> in <strong>{SITE_EDITOR_WORDS.fieldsTitle}</strong>. Untick it and the block leaves the
+        page; tick it to bring it back with what it said. Hero, Waitlist and Footer always show.
       </P>
       <UL>
         <li>
@@ -296,6 +387,7 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
           [CHECK_WORDS.heading, <>Stops Publish. Every page needs one main heading.</>],
           [CHECK_WORDS.link, <>Stops Publish. Use an https address or an email address.</>],
           [CHECK_WORDS.weight, <>Advice. The page still works; it just loads slower on a weak connection.</>],
+          ...(full ? ([[CHECK_WORDS.leaderboardOff, <>Advice. The block stays off the page until the leaderboard is on.</>]] as Array<[string, ReactNode]>) : []),
         ]}
       />
       <P>
@@ -373,6 +465,7 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
           [SITE_PAGE_ERRORS.taken_down, <>See If someone reports the page, above.</>],
           [SITE_PAGE_ERRORS.forbidden, <>Ask an admin on your team.</>],
           [SITE_PAGE_ERRORS.failed, <>Try again in a minute. If it keeps happening, whoever runs your YouGrow can look at the logs.</>],
+          ...(full ? ([[W.leaderboardNone, <>Turn it on, then open the page again to add the Leaderboard.</>]] as Array<[string, ReactNode]>) : []),
           ...(vizzySites
             ? ([
                 [EDITOR_WORDS.adopted, <>Nothing to do, unless you want your words back: press {SITE_EDITOR_WORDS.undo}.</>],

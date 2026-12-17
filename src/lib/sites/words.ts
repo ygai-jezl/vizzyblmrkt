@@ -283,7 +283,7 @@ export const CHECK_WORDS = {
   houseWordsQuote: "{field} has a dash as punctuation or a phrase that reads as written by AI. Quotes stay word for word, so edit or remove it yourself.",
   weight: "This page is heavier than we'd like. Shorten the longest answers or quotes.",
   link: "The footer's contact isn't an https address or an email address. Fix it before you publish.",
-  leaderboardOff: "The Leaderboard is on the page, but this idea has no leaderboard. Turn it on in the idea's settings, or remove the block.",
+  leaderboardOff: "The Leaderboard is on the page, but its leaderboard is off. Turn on Show the referral leaderboard in Settings, under Gamification, or remove the block.",
 } as const;
 
 /** A check's words with its names filled in. A function fills each, so a name holding $& stays as typed. */
@@ -408,7 +408,7 @@ export const SITE_EDITOR_WORDS = {
   addTitle: "Add a block",
   addNote: "A new block goes below the selected one, or above the Footer.",
   addAllOn: "Every block is on the page.",
-  leaderboardNone: "This idea has no leaderboard. Turn it on in the idea's settings to add this block.",
+  leaderboardNone: "Turn on Show the referral leaderboard in Settings, under Gamification, to add this block.",
   /** What each block that can be added shows, in Add a block. */
   blockLines: {
     count: "How many people have joined, in one line.",

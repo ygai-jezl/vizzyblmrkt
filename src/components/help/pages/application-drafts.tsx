@@ -151,7 +151,8 @@ export default function ApplicationDraftsHelp({
               type. An answer saved with one of these figures in it stays out of brand search, so it never turns up in search or in
               Vizzy&apos;s other work; its question still does. A number in an answer holds it when your cap table gives that number,
               with any currency written or none, in any script&apos;s digits. One with a decimal point and three or more digits holds by
-              its first digits, whatever follows, such as 19.85 or 19,85 Millionen for a post money of 19,850,000. Any other holds to the
+              its first digits, rounded or cut short, whatever follows, such as 19.85, 19.9, 19.8 or 19,85 Millionen for a post money of
+              19,850,000. Any other holds to the
               digits shown, with its scale word, such as 19,850,000, $20M, 124 lacs or 1,985万, and a count of any size, in figures or
               words, such as 950 shares. It needs at least two digits, so a single digit or a zero, such as 4 share classes, never holds
               an answer, nor does 4,000 against 4 rounds, a percentage or a multiple.
@@ -159,8 +160,8 @@ export default function ApplicationDraftsHelp({
             <li>
               While your cap table connection can&apos;t be read whole for any reason, such as part of it refused, too many reads, no
               company chosen or members and Vizzy not both ticked, an answer saved with a figure that could be one of its figures, such as
-              $2.5M, 950 or 25,000, stays out of brand search too: any number with at least two digits, in figures or words, other than a
-              year in a date, such as in 2023, a percentage or a multiple. Only a brand with no cap table connected is never held.
+              $2.5M, 950 or 25,000, stays out of brand search too: any number with at least two digits, however it is grouped, in figures
+              or words, other than a year in a date, such as in 2023 (2023 users is a number), a percentage, a multiple or an ordinal. Only a brand with no cap table connected is never held.
             </li>
             <li>
               A held answer stays held until its words change: saving it again unchanged, even once your cap table can be read whole,

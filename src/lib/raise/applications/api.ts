@@ -265,7 +265,8 @@ export const APPLICATIONS_NOTE =
 /**
  * Vizzy's read: with an id, that application's questions, answers (who wrote each, its length and
  * what to check) and the figures an answer may use; without one, the list. `canAnswer` is false for
- * a member: Vizzy then reads but never answers.
+ * a member: Vizzy then reads but never answers, so it never reads the cap table either, and spends
+ * none of the brand's cap table reads; nor does it for an application with no question.
  */
 export async function applicationsAgentRead(ctx: TenantContext, id: string | null, deps: AppApiDeps = {}): Promise<ApiResult> {
   if (!(await hasKit(ctx, deps))) return NOT_INCLUDED;
@@ -276,7 +277,8 @@ export async function applicationsAgentRead(ctx: TenantContext, id: string | nul
   }
   const a = await readApplication(ctx, id, store(deps));
   if (!a) return { status: 404, body: { error: "application_not_found" } };
-  const [figures, cap] = await Promise.all([brandFigures(ctx, deps), applicationCapOffer(ctx, vizzyActor(ctx), deps)]);
+  const needsCap = canAnswer && a.questions.length > 0;
+  const [figures, cap] = await Promise.all([brandFigures(ctx, deps), needsCap ? applicationCapOffer(ctx, vizzyActor(ctx), deps) : Promise.resolve(null)]);
   const view = viewOf(a, ctx, figures, cap);
   return {
     status: 200,

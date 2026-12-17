@@ -429,6 +429,20 @@ describe("the cap table in application drafts", () => {
     expect((await applicationsAgentRead(OTHER, id, deps())).status).toBe(404);
   });
 
+  it("never spends the brand's cap table reads on Vizzy's read for a member, who can't answer, or an application with no question", async () => {
+    const id = await make();
+    capTable.mockClear();
+    const member = (await applicationsAgentRead(ACME_MEMBER, id, deps())).body as { application: ApplicationView; canAnswer: boolean };
+    expect(member.canAnswer).toBe(false);
+    expect(member.application.capTable).toBeUndefined();
+    expect(capTable).not.toHaveBeenCalled();
+    const app = (await readApplication(ACME, id, { db }))!;
+    await applicationSave(ACME, id, { baseVersion: app.version, questions: [] }, deps());
+    capTable.mockClear();
+    expect(((await applicationsAgentRead(ACME, id, deps())).body as { application: ApplicationView }).application.capTable).toBeUndefined();
+    expect(capTable).not.toHaveBeenCalled();
+  });
+
   it("checks and holds Vizzy's saved answers with the figures too, and waits a short while only", async () => {
     const id = await make();
     const save = async (answer: string, extra: Record<string, unknown> = {}) => {

@@ -19,7 +19,7 @@ import { MEANINGS, type MeaningKey } from "@/lib/metrics/meanings";
  * - Money matches only with a currency shown, its own ("$" for any dollar, "cents" for any). A count
  *   matches only with none. A price per share matches only exactly, with a currency, in cents, or
  *   said "per share". A percent never matches.
- * - Forms read here only (src/lib/raise/said/figures.ts stays as madeUpFigures reads): digits with
+ * - Forms read here only (madeUpFigures in src/lib/raise/said/intro.ts keeps its own rule): digits with
  *   comma, space or dot groups and decimals, currencies before or after, k, m, million(s), bn, b,
  *   billion(s), and mm, mn and mln with a currency, joined by a space or a hyphen, scientific
  *   notation, cents, and numbers in words ("twenty million", "nineteen point eight five million",

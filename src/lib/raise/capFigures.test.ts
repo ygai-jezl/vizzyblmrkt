@@ -68,6 +68,7 @@ describe("ordinary lines pass on the seed company, and its own figures don't", (
     "A $500k pilot",
     "Revenue grew from $0.4M to $1.9M",
     "3mm aligners in a 12pc set",
+    "10mm implants",
     "On June 1, 2000 clinics joined",
     "Fees are 1.2 percent",
     "We raised $3M in May",

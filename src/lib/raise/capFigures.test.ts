@@ -148,7 +148,7 @@ describe("matching figures against the cap figures", () => {
     expect(forms("10 m of cable and 20mm screws")).toEqual([]);
   });
 
-  it("checks numbers typed, in a series or charted exactly, with two significant digits, their unit and a currency for money", () => {
+  it("checks numbers typed, in a series or charted by equality, with their unit and a currency for money", () => {
     const m = capPlaceMatches(
       [
         { where: "slides.2.blocks.1", values: [{ value: 12_000_000, unit: "money", currency: "USD" }] },
@@ -169,6 +169,26 @@ describe("matching figures against the cap figures", () => {
     ]);
     expect(capValueMatch({ value: 0.21, unit: "money", currency: "USD" }, TODAY)?.meaning).toBe("capFmvPerShare");
     expect(capValueMatch({ value: 3_000_000, unit: "money", currency: "USD" }, TODAY)).toBeNull();
+  });
+
+  it("matches a typed round number that equals a cap figure, however few digits it shows, and never one near it", () => {
+    const round = capValuesOf([
+      read("round_values", [{ keys: { day: "2026-05-05", currency: "USD" }, m: { capPostMoney: 20_000_000 } }]),
+      read("cap_totals", [{ keys: { day: "2026-12-15" }, m: { capFullyDiluted: 10_000_000 } }]),
+    ]);
+    const typed = (v: { value: number; unit?: string; currency?: string | null }) => capPlaceMatches([{ where: "slides.2.blocks.1", values: [v] }], [], round).map((m) => m.meaning);
+    expect(typed({ value: 20_000_000, unit: "money", currency: "USD" })).toEqual(["capPostMoney"]);
+    expect(typed({ value: 10_000_000, unit: "count" })).toEqual(["capFullyDiluted"]);
+    expect(typed({ value: 10_000_000 })).toEqual(["capFullyDiluted"]);
+    // Equality, not the two digit rule words follow: $20M in words matches a $19.85M post money, a typed 20,000,000 doesn't.
+    expect(typed({ value: 20_000_000, unit: "money" })).toEqual([]);
+    expect(typed({ value: 19_999_999, unit: "money", currency: "USD" })).toEqual([]);
+    expect(capValueMatch({ value: 20_000_000, unit: "money", currency: "USD" }, FORMS)).toBeNull();
+    // Before anything is read, a typed number could match when it is money with a currency, or a count of 10,000 or more.
+    expect(capCouldMatch([{ where: "b", values: [{ value: 20_000_000, unit: "money", currency: "USD" }] }])).toBe(true);
+    expect(capCouldMatch([{ where: "b", values: [{ value: 10_000, unit: "count" }] }])).toBe(true);
+    expect(capCouldMatch([{ where: "b", values: [{ value: 9_999, unit: "count" }] }])).toBe(false);
+    expect(capCouldMatch([{ where: "b", values: [{ value: 20_000_000, unit: "money" }] }])).toBe(false);
   });
 
   it("judges new figures by place, and keeps a rewrite of a figure that matched the same cap figure there", () => {

@@ -247,11 +247,6 @@ function figuresIn(text: string): Figure[] {
 
 /** How many significant digits a figure shows: "$20M" two, "$1M" one, "$19,850,000" eight. */
 const shownDigits = (f: Pick<Figure, "value" | "precision">) => String(Math.round(f.value / f.precision)).replace(/^0+/, "").length;
-/** How many significant digits a typed number has: 12,000,000 two, 4,000,000 one, 0.21 two. */
-const typedDigits = (value: number) => {
-  const t = Math.abs(value).toPrecision(15).replace(/e.*$/, "").replace(".", "").replace(/^0+/, "").replace(/0+$/, "");
-  return t.length;
-};
 
 const sameCurrency = (shown: string | null, cap: string | null) => shown !== null && cap !== null && (shown === ANY || (shown === "$" ? /^(?:USD|CAD|AUD|NZD|SGD)$/.test(cap) : shown === cap));
 const near = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
@@ -263,16 +258,20 @@ function textMatches(f: Figure, c: CapValue): boolean {
   return near(Math.round(c.value / f.precision) * f.precision, f.value);
 }
 
+/**
+ * A typed number is exact, so it matches only a cap figure it equals: 20,000,000 never matches a
+ * $19,850,000 post money, as a typed 19,850,000 does. Money with the same currency, a count as a count.
+ */
 function valueMatches(v: { value: number; unit?: string; currency?: string | null }, c: CapValue): boolean {
-  if (v.unit === "percent" || typedDigits(v.value) < MIN_DIGITS || !near(v.value, c.value)) return false;
+  if (v.unit === "percent" || !near(v.value, c.value)) return false;
   if (c.money) return v.unit !== "count" && sameCurrency(v.currency ?? null, c.currency);
   return v.unit !== "money";
 }
 
 /** Whether a figure could match some cap figure, before any is read: enough digits, and money with a currency or a count of 10,000 or more. */
 const couldMatch = (f: Figure) => !f.percent && f.value > 0 && shownDigits(f) >= MIN_DIGITS && (f.currency !== null || f.perShare || f.value >= SMALL_COUNT);
-const couldMatchTyped = (v: { value: number; unit?: string; currency?: string | null }) =>
-  v.unit !== "percent" && v.value > 0 && typedDigits(v.value) >= MIN_DIGITS && (v.unit === "money" ? !!v.currency : v.value >= SMALL_COUNT);
+/** The same for a typed number, which matches only by equality: money with a currency, or a count of 10,000 or more. */
+const couldMatchTyped = (v: { value: number; unit?: string; currency?: string | null }) => v.unit !== "percent" && v.value > 0 && (v.unit === "money" ? !!v.currency : v.value >= SMALL_COUNT);
 
 const keyOf = (p: CapPlace) => p.key ?? p.where;
 

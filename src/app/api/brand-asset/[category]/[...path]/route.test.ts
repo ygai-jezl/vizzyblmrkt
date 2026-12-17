@@ -54,6 +54,16 @@ describe("GET /api/brand-asset/[category]/[...path]", () => {
     expect((await get("graphic", ["ten_A", FILE])).status).toBe(404);
   });
 
+  it("serves an idea page picture the same way, from brand/{tenant}/pages/", async () => {
+    const res = await get("page", ["ten_A", FILE]);
+    expect(res.status).toBe(200);
+    expect(store.readBrandAsset).toHaveBeenLastCalledWith("ten_A", "page", FILE);
+    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect((await get("pages", ["ten_A", FILE])).status).toBe(404);
+    expect((await get("page", ["ten_A", "..", FILE])).status).toBe(404);
+    expect(store.readBrandAsset).toHaveBeenCalledTimes(1);
+  });
+
   it("serves an email header image the same way, from brand/{tenant}/headers/", async () => {
     const res = await get("header", ["ten_A", FILE]);
     expect(res.status).toBe(200);

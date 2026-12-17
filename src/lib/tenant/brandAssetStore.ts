@@ -21,7 +21,8 @@ import type { BrandAssetKind } from "@/lib/types/brandAsset";
  * doc; the full key is reconstructed from the tenantId + category. Raster-only (PNG/JPG/WebP) so
  * the bytes are directly ingestible by the image model. Type trusted from the magic-byte sniff.
  * Email header images live here too (`brand/{tenantId}/headers/{file}`); their upload route
- * narrows them to PNG/JPEG before storing.
+ * narrows them to PNG/JPEG before storing. So do idea page pictures (`brand/{tenantId}/pages/{file}`),
+ * stored without their metadata by the page picture routes.
  *
  * NOT the same as `src/lib/tenant/brandAsset.ts` (the brand-guideline PDF store).
  */
@@ -42,7 +43,7 @@ export const MAX_ASSET_BYTES = MAX_SCREENSHOT_BYTES;
 /** A stored asset filename: `<uuid>.<ext>` — reuse the anchored screenshot regex (no `/`/`..`). */
 export const ASSET_FILENAME = SCREENSHOT_FILENAME;
 
-/** The GCS sub-prefix per category (`icons/`, `graphics/`, `headers/`) — pluralised for readability. */
+/** The GCS sub-prefix per category (`icons/`, `graphics/`, `headers/`, `pages/`), pluralised for readability. */
 function segmentFor(category: BrandAssetKind): string {
   return `${category}s`;
 }

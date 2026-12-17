@@ -113,6 +113,18 @@ describe("storeBrandAsset", () => {
     });
   });
 
+  it("saves an idea page picture under brand/{tenant}/pages/, the same way", async () => {
+    const res = await storeBrandAsset("ten_A", "page", PNG, "image/png");
+
+    expect(res).toEqual({ ok: true, filename: expect.stringMatching(/^[0-9a-f-]{36}\.png$/), mimeType: "image/png" });
+    const { filename } = res as { filename: string };
+    expect(gcs.file).toHaveBeenLastCalledWith(`brand/ten_A/pages/${filename}`);
+    expect(await readBrandAsset("ten_B", "page", FILE)).toEqual({ bytes: PNG, contentType: "image/png" });
+    expect(gcs.file).toHaveBeenLastCalledWith(`brand/ten_B/pages/${FILE}`);
+    await deleteBrandAssetBytes("ten_A", "page", FILE);
+    expect(gcs.file).toHaveBeenLastCalledWith(`brand/ten_A/pages/${FILE}`);
+  });
+
   it("saves an email header image under brand/{tenant}/headers/, the same way", async () => {
     const res = await storeBrandAsset("ten_A", "header", PNG, "image/png");
 

@@ -1013,15 +1013,38 @@ describe("the whole cap table in one read", () => {
     const first = await faqAgentChange(A, { op: "answer", id: question!.id, answer: "Yes, about $12M." }, { db, granted: async () => true, capTable });
     expect(first.status).toBe(200);
     expect((await readFaq(A, db))[0]!.answer).toBe("Yes, about $12M.");
-    // Carta's own failure: the write goes through unchecked, with one line, like bad_response.
+    // Carta's own failure: the write goes through unchecked, with one line and its own code.
     expect(log).toHaveBeenCalledTimes(1);
-    expect(log).toHaveBeenCalledWith("[raise] cap table check read nothing from the tool, so the write goes unchecked", { host: "mcp.app.carta.com", code: "bad_response" });
-    // Never kept: the next write with a new figure reads Carta again (a figure the answer had before is never checked).
+    expect(log).toHaveBeenCalledWith("[raise] cap table check read nothing from the tool, so the write goes unchecked", { host: "mcp.app.carta.com", code: "unread_shape" });
+    // Kept for the minute, as Carta would answer the same way: the next write with a new figure reads nothing (a figure the answer had before is never checked).
     const read1 = s.mcpRequests.length;
     expect(read1).toBeGreaterThan(before);
     expect((await faqAgentChange(A, { op: "answer", id: question!.id, answer: "No, about $11M." }, { db, granted: async () => true, capTable })).status).toBe(200);
-    expect(s.mcpRequests.length).toBeGreaterThan(read1);
-    expect(log).toHaveBeenCalledTimes(2);
+    expect(s.mcpRequests.length).toBe(read1);
+    expect(log).toHaveBeenCalledTimes(1);
+  });
+
+  it("flags every stream Carta answers in a shape it doesn't read, and only those, leaving the connection well", async () => {
+    // One connection, whose answers each read changes.
+    let over: Record<string, (a: Args) => unknown> = {};
+    const s = named(Object.fromEntries(ALLOWED.map((name) => [name, (a: Args) => (over[name] ?? ANSWERS[name]!)(a)])));
+    await given(s);
+    const flagged = async (answers: Record<string, (a: Args) => unknown>) => {
+      over = answers;
+      const r = await readByUse(A, "equity.cap_table", ask, { ...deps(s), job: "cap_table_check" });
+      expect(r.failed).toEqual([]);
+      expect((await load(A, ID)).health).toMatchObject({ state: "ok", failures: 0 });
+      return r.reads.filter((x) => x.unreadShape).map((x) => x.stream).sort();
+    };
+    // The ownership summary answered as totals, the notes summary renamed, and post money under another name.
+    expect(await flagged({ cap_table__list__ownership: () => ({ meta, totals: { total_outstanding: "8000000", total_fully_diluted: "10000000.000000" }, results: [], next: null }) })).toEqual(["cap_totals"]);
+    expect(await flagged({ cap_table__get__convertible_notes: () => ({ meta, convertibles_summary: { currency: "USD", total_dollar_amount: "500000.00" } }) })).toEqual(["convertibles"]);
+    const renamed = { meta, results: [{ kind: "share_class", closing_date: "2025-03-03", cash_raised: [{ amount: "2000000.00", currency: "USD" }], post_money_valuation: { amount: "12000000.00", currency: "USD" } }], has_next: false, next: null };
+    expect(await flagged({ cap_table__list__financings: () => renamed })).toEqual(["round_values"]);
+    // Items that aren't objects hold no number.
+    expect(await flagged({ cap_table__list__financings: () => ({ meta, results: ["Series Seed", 12000000], has_next: false, next: null }) })).toEqual(["round_values", "rounds"]);
+    // A brand with no rounds yet is read whole.
+    expect(await flagged({ cap_table__list__financings: () => ({ meta, results: [], has_next: false, next: null }) })).toEqual([]);
   });
 
   it("gives each stream its own answer: one the login can't see fails alone, and the rest are read in the same session", async () => {

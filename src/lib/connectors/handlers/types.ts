@@ -72,8 +72,10 @@ export type LiveRow = Record<string, string | number | null>;
  * - period: the days actually read, in the provider's time zone;
  * - totals: the provider's own totals for the period, by measure, where it gives them;
  * - more: the provider has rows this answer leaves out;
- * - unreadShape: the provider answered, but not in the shape the manifest reads, so rows is empty
- *   and its note says so. A flag, so no reader has to match the note's words.
+ * - unreadShape: the provider answered, but not in the shape the manifest reads: the rows aren't
+ *   where it says (rows is empty and its note says so), or there are rows but none holds any of the
+ *   stream's numbers where it says (rows as read, every number null). A flag, so no reader has to
+ *   match the note's words. An empty list is never flagged.
  */
 export type LiveHookResult =
   | { ok: true; rows: LiveRow[]; notes: string[]; period: ReadPeriod; totals?: Record<string, number | null>; more?: boolean; unpriced?: true; unreadShape?: true }

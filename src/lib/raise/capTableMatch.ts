@@ -27,8 +27,8 @@ export type { CapPlace } from "@/lib/raise/capFigures";
  *   writing for one) never reaches the tool: each place holding a new figure that could match is
  *   refused as it is, with nothing compared, so nothing about the figures can be learned by trying.
  * - Only Carta's own failures, on a closed list (TOOLS_OWN: its errors, outages and throttling, a
- *   stream it refused, a pause its own failures set, a list it answered in a shape we can't read,
- *   flagged unreadShape and taken as bad_response), match nothing, so the write goes through
+ *   stream it refused, a pause its own failures set, a stream it answered in a shape we can't read,
+ *   flagged unreadShape and logged as unread_shape), match nothing, so the write goes through
  *   unchecked (the owner accepted that), with one log line of the tool's host and the code. Every
  *   other failure fails closed, with words that say what to do: YouGrow's own limit or read, a sign
  *   in that needs renewing, a connection a person paused, this copy's own settings and caps (an
@@ -110,13 +110,14 @@ const hostOf = (connectorId: string): string => {
  * Every other failure, ours or one this list doesn't know, stops the write with words that say what
  * to do. That includes body_too_large: the cap is this copy's own (the manifest's maxBytes).
  */
-const TOOLS_OWN: ReadonlySet<string> = new Set(["provider_error", "bad_response", "redirect_refused", "timeout", "network", "rate_limited", "role_refused", "item_not_found", "plan_refused", "account_unconfirmed"]);
+const TOOLS_OWN: ReadonlySet<string> = new Set(["provider_error", "bad_response", "unread_shape", "redirect_refused", "timeout", "network", "rate_limited", "role_refused", "item_not_found", "plan_refused", "account_unconfirmed"]);
 /**
- * Of those, a stream the tool itself refuses the same way on the next read: the login can't see it,
- * the item isn't there, or the plan doesn't include it. A read whose only failures are these is kept
- * for the minute like a whole one. An account the tool didn't confirm is never kept.
+ * Of those, a stream the tool itself answers the same way on the next read: the login can't see it,
+ * the item isn't there, the plan doesn't include it, or the tool answers in a shape this connector
+ * doesn't read (unread_shape). A read whose only failures are these is kept for the minute like a
+ * whole one. An account the tool didn't confirm is never kept.
  */
-const TOOL_REFUSED: ReadonlySet<string> = new Set(["role_refused", "item_not_found", "plan_refused"]);
+const TOOL_REFUSED: ReadonlySet<string> = new Set(["role_refused", "item_not_found", "plan_refused", "unread_shape"]);
 /** Ours, and gone by the next write: our own limit, an error in our own read, a connection gone or changed under the read. */
 const PASSING: ReadonlySet<string> = new Set(["busy", "failed", "disconnected", "not_found", "part_ended", "people_unavailable"]);
 /** A sign in the tool turned down or we can't open: an admin connects again. */
@@ -174,9 +175,10 @@ async function readCapValues(ctx: TenantContext, deps: CapMatchDeps, byBrand: Ma
     log("[raise] cap table check couldn't read, so the write waits", { host: "unknown", code: "failed" });
     return { closed: CAP_UNCHECKED_WORDS };
   }
-  // A stream the tool answered in a shape we can't read is the tool's own failure, like bad_response:
-  // the write goes unchecked on it, with its log line, and the read isn't kept.
-  const unread = r.reads.filter((x) => x.unreadShape).map((x) => ({ connectionId: x.connectionId, connectorId: x.connectorId, code: "bad_response", stream: x.stream }));
+  // A stream the tool answered in a shape we can't read is the tool's own failure, with its own code:
+  // the write goes unchecked on it, with its log line, and the read is kept for the minute, as the
+  // tool would answer the same way again.
+  const unread = r.reads.filter((x) => x.unreadShape).map((x) => ({ connectionId: x.connectionId, connectorId: x.connectorId, code: "unread_shape", stream: x.stream }));
   const failed: UseResult["failed"] = [...r.failed, ...unread];
   const closed = failed.map(closedWords);
   // One line per check for each host and code, not one per stream: every stream of an unconfirmed account fails alike.

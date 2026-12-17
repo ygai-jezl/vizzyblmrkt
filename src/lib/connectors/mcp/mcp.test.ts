@@ -294,6 +294,29 @@ describe("mcp.live", () => {
     expect(whole.ok && whole.answer).not.toHaveProperty("unreadShape");
   });
 
+  it("flags rows that hold none of the stream's numbers where the manifest says, keeping the rows and notes it always gave", async () => {
+    const q = { stream: "daily", period: "last_7_days", by: "day", limit: 100 } as const;
+    const answering = (data: unknown[]) => depsOf(fakeMcpServer({ tools: { ...TOOLS, history: () => ({ data, pagination: { hasMore: false } }) } }).transport);
+    const normal = await mcpLive({ ...input(), query: q, today: "2026-11-21" }, answering([{ date: "2026-11-20", count: 12 }]));
+    // The count renamed: the row as read before, its number null, the same notes, and the flag.
+    const renamed = await mcpLive({ ...input(), query: q, today: "2026-11-21" }, answering([{ date: "2026-11-20", hits: 12 }]));
+    expect(normal).not.toHaveProperty("unreadShape");
+    expect(renamed).toEqual({ ...normal, rows: [{ day: "2026-11-20", cfRequests: null }], unreadShape: true });
+    // Items that aren't objects hold none either.
+    expect(await mcpLive({ ...input(), query: q, today: "2026-11-21" }, answering(["2026-11-20", 12]))).toMatchObject({ ok: true, unreadShape: true });
+    // Some rows read and others with no number, a null number, or an empty list: read, no flag.
+    for (const data of [[{ date: "2026-11-20", count: 12 }, { date: "2026-11-19", hits: 9 }], [{ date: "2026-11-20", count: null }], []]) {
+      expect(await mcpLive({ ...input(), query: q, today: "2026-11-21" }, answering(data)), JSON.stringify(data)).not.toHaveProperty("unreadShape");
+    }
+    // readLive answers as it did, flag and all, and collecting keeps what it kept: the day with no number.
+    expect(await readLive({ ...input(), query: q }, answering([{ date: "2026-11-20", hits: 12 }]))).toMatchObject({ ok: true, answer: { rows: [{ day: "2026-11-20", cfRequests: null }], unreadShape: true } });
+    const collected = await mcpCollect({ ...input(), ask: { stream: collectedStream(manifest)!, cursor: EMPTY_CURSOR, now: NOW, canStart: () => true } }, answering([{ date: "2026-11-20", hits: 12 }]));
+    expect(collected.failure).toBeNull();
+    expect(collected.days.find((d) => d.day === "2026-11-20")!.docs[0]!.totals).toEqual({ cfRequests: null });
+    expect(streamRows({ data: [{ hits: 1 }] }, { rows: "data", keys: {}, measures: { a: "count" } })).toEqual({ rows: [{ a: null }], more: false, unpriced: false, unread: true });
+    expect(streamRows({ data: [{ hits: 1 }] }, { rows: "data", keys: { h: "hits" }, measures: {} })).toEqual({ rows: [{ h: "1" }], more: false, unpriced: false });
+  });
+
   it("goes through readLive: page keys cleaned to their paths, every number with its meaning", async () => {
     const r = await readLive({ ...input(), query: { stream: "pages", period: "last_28_days", by: "page", limit: 100, page: "/pricing" } }, depsOf(fakeMcpServer({ tools: TOOLS }).transport));
     expect(r).toMatchObject({ ok: true, answer: { connectorId: "acme-answers", rows: [{ page: "/pricing", engines: "chatgpt, claude", cfPageViews: 4 }] } });

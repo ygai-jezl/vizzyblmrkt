@@ -103,7 +103,7 @@ export interface UseRead {
   unmatchedPeople?: number;
   /** True when a row's amount of money was left out for want of a currency (its note says so): the read isn't whole. Live reads only. */
   unpriced?: true;
-  /** True when the tool answered in a shape this connector doesn't read, so there are no rows (its note says so): the read isn't whole. Live reads only. */
+  /** True when the tool answered in a shape this connector doesn't read, so no number in it was read (see LiveHookResult): the read isn't whole. Live reads only. */
   unreadShape?: true;
 }
 

@@ -215,9 +215,12 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
  * A stream read as one row (oneRow) reads the object at its rows path as its only row. Null when
  * the rows aren't where the manifest says (the provider changed its answer), so nothing is read as
  * zero. `unpriced` is true when a row gave an amount of money but no currency it could be read in,
- * so that amount was dropped; a row with no amount at all (an empty list, a null) isn't.
+ * so that amount was dropped; a row with no amount at all (an empty list, a null) isn't. `unread`
+ * is set when there are rows but none holds any of the stream's numbers at its path, even as null
+ * (an item that isn't an object holds none): the provider answered in a shape the manifest doesn't
+ * read. Rows where some numbers are there and others null are read; an empty list is never unread.
  */
-export function streamRows(data: unknown, block: Pick<McpStream, "rows" | "more" | "keys" | "measures" | "oneRow" | "without">, rules: RowRules = {}): { rows: LiveRow[]; more: boolean; unpriced: boolean } | null {
+export function streamRows(data: unknown, block: Pick<McpStream, "rows" | "more" | "keys" | "measures" | "oneRow" | "without">, rules: RowRules = {}): { rows: LiveRow[]; more: boolean; unpriced: boolean; unread?: true } | null {
   const found = valueAt(data, block.rows);
   // One row only when the object holds at least one of the stream's keys or numbers: a wrapped or other object isn't it.
   const given = block.oneRow ? (isRecord(found) && Object.values({ ...block.keys, ...block.measures }).some((path) => valueAt(found, path) !== undefined) ? [found] : null) : found;
@@ -262,7 +265,9 @@ export function streamRows(data: unknown, block: Pick<McpStream, "rows" | "more"
     }
     return row;
   });
-  return { rows, more: block.more ? valueAt(data, block.more) === true : false, unpriced };
+  const paths = Object.values(block.measures);
+  const unread = paths.length > 0 && list.length > 0 && !list.some((item) => isRecord(item) && paths.some((path) => valueAt(item, path) !== undefined));
+  return { rows, more: block.more ? valueAt(data, block.more) === true : false, unpriced, ...(unread ? { unread: true as const } : {}) };
 }
 
 /** What a read fills its arguments from. */

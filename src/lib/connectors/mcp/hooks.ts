@@ -444,7 +444,7 @@ function planLive(input: LiveInput): LivePlan {
   return { stream, block, args, limit, dated, byMonth, lastComplete, window, monthsChanged: !!months?.changed, period };
 }
 
-type InSession = { ok: true; mapped: { rows: LiveRow[]; more: boolean; unpriced: boolean } | null; details: string[]; stoppedEarly: boolean } | HookFailure;
+type InSession = { ok: true; mapped: { rows: LiveRow[]; more: boolean; unpriced: boolean; unread: boolean } | null; details: string[]; stoppedEarly: boolean } | HookFailure;
 
 /**
  * One planned read in an open session: the stream's call (page by page for a list with a cursor),
@@ -459,7 +459,9 @@ async function readInSession(session: McpSession, input: LiveInput, plan: Exclud
   const read = called.pages.map((data) => streamRows(data, block, rules(accountCurrency)));
   // Rows that aren't where the manifest says, on any page, give none.
   if (read.some((page) => page === null)) return { ok: true, mapped: null, details: [], stoppedEarly: false };
-  const mapped = { rows: read.flatMap((page) => page!.rows), more: called.more || read.some((page) => page!.more), unpriced: read.some((page) => page!.unpriced) };
+  // Unread when some page has rows none of which holds a number at its path, and no page has one that does.
+  const unread = read.some((page) => page!.unread) && read.every((page) => page!.unread || !page!.rows.length);
+  const mapped = { rows: read.flatMap((page) => page!.rows), more: called.more || read.some((page) => page!.more), unpriced: read.some((page) => page!.unpriced), unread };
   // Newest first for events, before the details pick each person's latest.
   if (stream.at) mapped.rows.sort((a, b) => String(b[stream.at!] ?? "").localeCompare(String(a[stream.at!] ?? "")));
   const details = await addDetails(session, mapped.rows.slice(0, limit), stream, input.manifest.name, input.people);
@@ -492,7 +494,8 @@ function finishLive(input: LiveInput, plan: Exclude<LivePlan, { done: LiveHookRe
         ? mapped.rows.filter((row) => typeof row[dayKey] === "string" && row[dayKey]! >= window.from && row[dayKey]! <= window.to).sort((a, b) => String(a[dayKey]).localeCompare(String(b[dayKey])))
         : [...mapped.rows].sort((a, b) => byDayThenNone(a[dayKey], b[dayKey]))
       : mapped.rows;
-  return { ok: true, rows, notes, period, more: mapped.more, ...(block.currency && mapped.unpriced ? { unpriced: true as const } : {}) };
+  // Rows with none of the stream's numbers where the manifest says are flagged, the rows and notes kept as they are.
+  return { ok: true, rows, notes, period, more: mapped.more, ...(block.currency && mapped.unpriced ? { unpriced: true as const } : {}), ...(mapped.unread ? { unreadShape: true as const } : {}) };
 }
 
 type LiveInput = Parameters<LiveHook>[0];

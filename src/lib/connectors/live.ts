@@ -144,8 +144,8 @@ export interface LiveAnswer {
    */
   unpriced?: true;
   /**
-   * True when the provider answered in a shape this connector doesn't read, so there are no rows
-   * (its note says so in words): the answer isn't whole. Absent otherwise.
+   * True when the provider answered in a shape this connector doesn't read, so no number in it was
+   * read (see LiveHookResult): the answer isn't whole. Absent otherwise.
    */
   unreadShape?: true;
 }

@@ -345,7 +345,7 @@ describe("the check's budget", () => {
     );
     // Carta's own failures alone go through: its errors, outages and throttling, a pause its own failures set.
     const tool = (f: UseResult["failed"][number]) => deps({ reads: [], failed: [f] }).d;
-    for (const code of ["provider_error", "bad_response", "redirect_refused", "timeout", "network", "rate_limited", "role_refused", "item_not_found", "plan_refused"]) {
+    for (const code of ["provider_error", "bad_response", "unread_shape", "redirect_refused", "timeout", "network", "rate_limited", "role_refused", "item_not_found", "plan_refused"]) {
       expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, tool({ ...base, code })), code).toEqual([]);
     }
     for (const pausedFor of ["provider_error", "rate_limited", "timeout"]) expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, tool({ ...base, code: "paused", pausedBy: "failures", pausedFor })), pausedFor).toEqual([]);
@@ -369,17 +369,22 @@ describe("the check's budget", () => {
     expect(unconfirmed.reader).toHaveBeenCalledTimes(2);
   });
 
-  it("lets a write through when Carta answers a list in a shape we can't read, like bad_response: with its log line, and keeps nothing", async () => {
+  it("lets a write through when Carta answers a stream in a shape we can't read: with its own log line, unread_shape, and keeps the read for the minute", async () => {
     // round_values came back flagged, with no rows: its post money is unread, so "$19.9M" passes.
     const unread: UseRead = { ...read("round_values", []), unreadShape: true };
     const reads = [...CAP.reads.filter((x) => x.stream !== "round_values"), unread];
     const flagged = deps({ reads, failed: [] });
     expect(await capTableIssues(ACME, { places: [text("Valued at $19.9M")] }, flagged.d)).toEqual([]);
     expect(flagged.d.log).toHaveBeenCalledTimes(1);
-    expect(flagged.d.log).toHaveBeenCalledWith("[raise] cap table check read nothing from the tool, so the write goes unchecked", { host: "mcp.app.carta.com", code: "bad_response" });
-    // The streams it did read still match, and the read is never kept: each write reads again.
+    expect(flagged.d.log).toHaveBeenCalledWith("[raise] cap table check read nothing from the tool, so the write goes unchecked", { host: "mcp.app.carta.com", code: "unread_shape" });
+    // The streams it did read still match, and the read is kept for the minute: Carta would answer the same way again.
     expect(await capTableIssues(ACME, { places: [text("Fully diluted, 10,240,000 shares.")] }, flagged.d)).toEqual([{ where: "answer", code: "cap_table", words: WORDS }]);
-    expect(flagged.reader).toHaveBeenCalledTimes(2);
+    expect(flagged.reader).toHaveBeenCalledTimes(1);
+    // A flagged read with another failure of Carta's that isn't kept is read again on the next write.
+    const mixed = deps({ reads, failed: [{ connectionId: "dcn_cap", connectorId: "carta", code: "timeout", stream: "option_pool" }] });
+    await capTableIssues(ACME, { places: [text("Valued at $19.9M")] }, mixed.d);
+    await capTableIssues(ACME, { places: [text("Valued at $19.9M")] }, mixed.d);
+    expect(mixed.reader).toHaveBeenCalledTimes(2);
     // The same reads with no flag are a whole read: kept for the minute, and nothing logged.
     const whole = deps({ reads: [...CAP.reads.filter((x) => x.stream !== "round_values"), read("round_values", [])], failed: [] });
     expect(await capTableIssues(ACME, { places: [text("Valued at $19.9M")] }, whole.d)).toEqual([]);

@@ -23,11 +23,59 @@ import { APPLICATION_WORDS as W, applicationMessage, limitWords, shortDay } from
  * admin edits the name, the questions and the answers and saves them together; a save from an older
  * version is refused, so nobody undoes anyone else's. Members read and copy. With Vizzy on (`vizzy`),
  * Ask Vizzy to answer them opens the chat, and the page reads the answers again when Vizzy saves.
- * With the cap table on (`capTable`), the page asks for its figures after it opens, once for each
- * version, as the Room tab does: one closed list, From your cap table, shows them for the whole
- * application, and a figure in any answer that is one of them is not flagged. YouGrow never submits
+ * With the cap table on (`capTable`), the page asks for its figures after it opens, and after a save
+ * that couldn't read them in time, once for each version and once more if that fails, as the Room
+ * tab does: one closed list, From your cap table, shows them for the whole application, and a figure
+ * in any answer that is one of them is not flagged. Members get them too. YouGrow never submits
  * anything.
  */
+
+/** How long the page waits before it asks for the cap table a second time. */
+export const CAP_ASK_AGAIN_MS = 2_000;
+
+/** Whether the page should ask for the cap table: not read yet, or not read in time with a chance that asking again helps. */
+export const needsCapAsk = (v: { capTable?: ApplicationCapTable["capTable"] }) => v.capTable?.state === "later" || (v.capTable?.state === "unread" && v.capTable.again);
+
+/**
+ * Asks for the cap table once for each version that needs it (needsCapAsk), each ask with a ticket:
+ * an answer is used only while its ticket is the newest, so one for a version the page has moved on
+ * from is dropped, and the newer version's own ask answers instead. Pure.
+ */
+export function capAsker() {
+  let asked: number | null = null;
+  let ticket = 0;
+  return {
+    /** A ticket when this version should be asked for now, else null. */
+    ask(v: Pick<ApplicationView, "version" | "capTable">): number | null {
+      if (!needsCapAsk(v) || asked === v.version) return null;
+      asked = v.version;
+      ticket += 1;
+      return ticket;
+    },
+    /** Whether an answer for this ticket is still the one the page wants. */
+    current: (t: number) => t === ticket,
+  };
+}
+
+/**
+ * The cap table for an application, asked once more after a failure, or an answer that says asking
+ * again may help. The last answer, or null when none came.
+ */
+export async function loadCapTable(id: string, get: typeof fetch = fetch, pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))): Promise<ApplicationCapTable | null> {
+  let last: ApplicationCapTable | null = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (attempt) await pause(CAP_ASK_AGAIN_MS);
+    try {
+      const res = await get(applicationCapTableApi(id), { headers: { accept: "application/json" } });
+      if (!res.ok) continue;
+      last = (await res.json()) as ApplicationCapTable;
+      if (!needsCapAsk(last)) return last;
+    } catch {
+      // Asked once more, then the answers stay checked as they were.
+    }
+  }
+  return last;
+}
 
 type Row = { id?: string; q: string; limit: AnswerLimit | null; answer: string };
 type Draft = { name: string; questions: Row[] };
@@ -68,24 +116,20 @@ export function ApplicationEditor({
 
   // The cap table's figures, and each answer checked against them for the version they were checked against.
   const [cap, setCap] = useState<ApplicationCapTable | null>(null);
-  const capAsked = useRef<number | null>(null);
+  const asker = useRef(capAsker()).current;
   useEffect(() => {
-    if (!capTable || view.capTable?.state !== "later" || capAsked.current === view.version) return;
-    capAsked.current = view.version;
-    void (async () => {
-      try {
-        const res = await fetch(applicationCapTableApi(view.id), { headers: { accept: "application/json" } });
-        if (!res.ok) return;
-        // Used only while the page shows the version they were checked against (capFor).
-        setCap((await res.json()) as ApplicationCapTable);
-      } catch {
-        // The answers stay checked as they were.
-      }
-    })();
-  }, [capTable, view.capTable, view.id, view.version]);
+    if (!capTable) return;
+    const ticket = asker.ask(view);
+    if (ticket === null) return;
+    void loadCapTable(view.id).then((got) => {
+      // Dropped when the page has asked again since, for a newer version; else used only while the
+      // page shows the version the answers were checked against (capFor).
+      if (got && asker.current(ticket)) setCap(got);
+    });
+  }, [asker, capTable, view]);
   const capFor = (id: string | undefined) => (id && cap && cap.version === view.version ? cap.questions.find((q) => q.id === id) : undefined);
   // The figures don't depend on the version: a save that read the cap table brings its own.
-  const capShown = view.capTable?.state === "later" ? cap?.capTable : view.capTable;
+  const capShown = needsCapAsk(view) && cap ? cap.capTable : view.capTable;
 
   const reload = useCallback(async () => {
     try {

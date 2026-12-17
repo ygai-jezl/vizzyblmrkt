@@ -14,7 +14,7 @@ import { BlockPanel, type PanelActions } from "@/components/sites/editor/BlockPa
 import { BlockPicker } from "@/components/sites/editor/BlockPicker";
 import { BlockTools, ToolBar, type Tool } from "@/components/sites/editor/BlockTools";
 import { AddBlockDrawer } from "@/components/sites/editor/AddBlockDrawer";
-import { movedLine } from "@/components/sites/editor/arrange";
+import { movedLine, stepLine } from "@/components/sites/editor/arrange";
 import { DeviceToggle, frameFor, type Device } from "@/components/sites/editor/DeviceToggle";
 import { addEntry, addQuestion, addQuote, moveEntryUp, removeEntry, removeQuestion, removeQuote, setField, setHidden, setLook } from "@/components/sites/editor/draftEdits";
 import { EDITOR_CSS, EditableText } from "@/components/sites/editor/EditableText";
@@ -114,11 +114,19 @@ export function SitePageView({
   // Where the keyboard goes after the next render: a picked block's bar, back to the Blocks list
   // when the selected block is let go from its bar, back to the tool that just moved a block, to
   // a new block's first field, to Show on a block just hidden, or to Add a block for one removed.
+  // After Undo or Redo it stays where it is, unless what it was on went: then it goes to the
+  // block's place in the list, or to Add a block when the block left the page.
   const focusNext = useRef<
-    { to: "bar" | "pick" | "field" | "show"; blockId: string } | { to: "tool"; blockId: string; tool: Tool } | { to: "add"; kind: HideableKind } | null
+    | { to: "bar" | "pick" | "field" | "show"; blockId: string }
+    | { to: "tool"; blockId: string; tool: Tool }
+    | { to: "add"; kind: HideableKind }
+    | { to: "kept"; blockId: string; kind: string }
+    | null
   >(null);
-  // What the last arranging did, for a screen reader: "How it works moved to place 4 of 8, below Waitlist."
-  const [arrangedSay, setArrangedSay] = useState("");
+  // What the last arranging did, for a screen reader: "How it works moved to place 4 of 8, below
+  // Waitlist." Each line is drawn anew, so the same words twice are said twice.
+  const [arrangedSay, setArrangedSay] = useState({ say: "", n: 0 });
+  const sayArranged = (say: string) => setArrangedSay((was) => ({ say, n: was.n + 1 }));
   const api = `/api/admin/campaigns/${encodeURIComponent(view.campaignId)}/site-page`;
   const autosave = useDraftAutosave({
     api,
@@ -196,6 +204,16 @@ export function SitePageView({
       root.querySelector<HTMLElement>(`[data-yge-show="${want.blockId}"]`)?.focus();
       return;
     }
+    if (want.to === "kept") {
+      const active = document.activeElement;
+      if (active && active !== document.body && active.isConnected) return;
+      (
+        root.querySelector<HTMLElement>(`[data-yge-pick="${want.blockId}"]`) ??
+        root.querySelector<HTMLElement>(`[data-yge-add="${want.kind}"]:not(:disabled)`) ??
+        root.querySelector<HTMLElement>("#yge-add-title")
+      )?.focus();
+      return;
+    }
     if (want.to === "field") {
       // A new block: its first field on the page, else its first in Every field.
       const field =
@@ -237,7 +255,7 @@ export function SitePageView({
   function arrange(nextDraft: PageDraft, say: string | null): boolean {
     if (!canChange || nextDraft === draft) return false;
     change(nextDraft);
-    setArrangedSay(say ?? "");
+    sayArranged(say ?? "");
     return true;
   }
   const nameOf = (block: Block) => SITE_EDITOR_WORDS.blocks[block.kind];
@@ -289,6 +307,12 @@ export function SitePageView({
     if (moved === history) return;
     setHistory(moved);
     autosave.edited(moved.present);
+    // A step that arranged the page is said aloud, as the arranging was.
+    const line = full ? stepLine(history.present, moved.present, kind, sel?.blockId ?? null) : null;
+    if (line) {
+      sayArranged(line.say);
+      focusNext.current = { to: "kept", blockId: line.block.id, kind: line.block.kind };
+    }
   }
 
   // Ctrl or Cmd Z is the editor's own Undo, before a field's own undo sees it: anywhere in the
@@ -385,8 +409,12 @@ export function SitePageView({
 
   /** Pick a block in the Blocks list: selected, and brought into view on the page. */
   function pick(blockId: string) {
+    // Picking the block already selected draws nothing new, so its bar is focused now rather
+    // than after a render that may come much later.
+    const again = sel?.blockId === blockId;
     choose(blockId);
-    focusNext.current = { to: "bar", blockId };
+    if (again) rootRef.current?.querySelector<HTMLElement>(`[data-yge-block="${blockId}"] .yge-bar button:not(:disabled)`)?.focus();
+    else focusNext.current = { to: "bar", blockId };
     canvasRef.current?.querySelector(`[data-yge-block="${blockId}"]`)?.scrollIntoView({ block: "nearest" });
   }
 
@@ -585,7 +613,7 @@ export function SitePageView({
               </span>
               {full ? (
                 <span className="sr-only" aria-live="polite" data-yge-arranged="">
-                  {arrangedSay}
+                  <span key={arrangedSay.n}>{arrangedSay.say}</span>
                 </span>
               ) : null}
               <LookPicker value={draft.look} tokens={parts.tokens} onChange={(key: PageLookKey) => change(setLook(draft, key))} disabled={!canChange} />

@@ -49,3 +49,32 @@ export function movedLine(draft: PageDraft, blockId: string): string | null {
   if (at < 1 || !above) return null;
   return W.moved(W.blocks[draft.blocks[at]!.kind], at + 1, draft.blocks.length, W.blocks[above.kind]);
 }
+
+/**
+ * What Undo or Redo did to the page's arrangement, said aloud: "Undone. FAQ is back on the page."
+ * With the block it concerns, so the keyboard has somewhere to go when its control went with it.
+ * Null when the step changed only words or the look, which the person sees where they are.
+ * Two neighbours that swapped places could each be the one that moved: `prefer`, the selected
+ * block, which is the one the person moved, settles it.
+ */
+export function stepLine(before: PageDraft, after: PageDraft, kind: "undo" | "redo", prefer: string | null = null): { say: string; block: Block } | null {
+  const lead = kind === "undo" ? W.undoneSay : W.redoneSay;
+  const was = new Map(before.blocks.map((b) => [b.id, b]));
+  const now = new Map(after.blocks.map((b) => [b.id, b]));
+  const back = after.blocks.find((b) => !was.has(b.id));
+  if (back) return { say: `${lead} ${W.backSay(W.blocks[back.kind])}`, block: back };
+  const off = before.blocks.find((b) => !now.has(b.id));
+  if (off) return { say: `${lead} ${W.offSay(W.blocks[off.kind])}`, block: off };
+  const flipped = after.blocks.find((b) => "hidden" in b && b.hidden !== (was.get(b.id) as { hidden?: boolean } | undefined)?.hidden);
+  if (flipped) {
+    const name = W.blocks[flipped.kind];
+    return { say: `${lead} ${"hidden" in flipped && flipped.hidden ? W.hiddenSay(name) : W.shownSay(name)}`, block: flipped };
+  }
+  const ids = (d: PageDraft, skip: string) => d.blocks.filter((b) => b.id !== skip).map((b) => b.id).join(" ");
+  if (ids(before, "") === ids(after, "")) return null;
+  // One block moved: the one that, left out, leaves both orders the same.
+  const could = after.blocks.filter((b) => ids(before, b.id) === ids(after, b.id));
+  const moved = could.find((b) => b.id === prefer) ?? could[0];
+  const line = moved ? movedLine(after, moved.id) : null;
+  return { say: line ? `${lead} ${line}` : lead, block: moved ?? after.blocks[0]! };
+}

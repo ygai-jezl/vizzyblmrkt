@@ -405,6 +405,11 @@ export const SITE_EDITOR_WORDS = {
   shownSay: (block: string) => `${block} shown.`,
   removedSay: (block: string) => `${block} removed. Undo brings it back.`,
   addedSay: (block: string, below: string) => `${block} added below ${below}.`,
+  /** Undo or Redo of a step that arranged the page, said aloud before what it did. */
+  undoneSay: "Undone.",
+  redoneSay: "Redone.",
+  backSay: (block: string) => `${block} is back on the page.`,
+  offSay: (block: string) => `${block} is off the page.`,
   addTitle: "Add a block",
   addNote: "A new block goes below the selected one, or above the Footer.",
   addAllOn: "Every block is on the page.",

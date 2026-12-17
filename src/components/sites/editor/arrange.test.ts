@@ -5,13 +5,13 @@ import { PAGE_LOOK_KEYS, type PageLookKey } from "@/lib/looks/keys";
 import { KITS } from "@/lib/looks/testing/kits";
 import { pageTokens, type PageTokens } from "@/lib/looks/tokens";
 import { firstDraft } from "@/lib/sites/blocks/firstDraft";
-import { moveBlock, moveBy, setHidden } from "@/lib/sites/blocks/order";
+import { moveBlock, moveBy, removeBlock, setHidden } from "@/lib/sites/blocks/order";
 import type { Block, PageDraft } from "@/lib/sites/blocks/schema";
 import { fullPage } from "@/lib/sites/blocks/testing/fullPage";
 import { SITE_EDITOR_WORDS as W } from "@/lib/sites/words";
 import { SitePageView } from "@/components/admin/sites/SitePageView";
 import { AskBlock } from "./AskBlock";
-import { blockState, blockSummary, dropIndex, movedLine } from "./arrange";
+import { blockState, blockSummary, dropIndex, movedLine, stepLine } from "./arrange";
 import { BlockPicker } from "./BlockPicker";
 import { BlockTools } from "./BlockTools";
 import { selectingOn } from "./selection";
@@ -127,6 +127,35 @@ describe("moving a block", () => {
     h = undo(h);
     expect(h.present).toBe(d);
     expect(order(redo(h).present).indexOf("faq")).toBe(order(d).indexOf("faq") - 1);
+  });
+});
+
+describe("Undo and Redo of arranging, said aloud", () => {
+  const d = fullPage("clean");
+  const faq = idOf(d, "faq");
+  const kinds = (line: ReturnType<typeof stepLine>) => line && { say: line.say, kind: line.block.kind };
+
+  it("says what came back, went, was hidden or shown, or moved", () => {
+    const gone = removeBlock(d, faq);
+    expect(kinds(stepLine(gone, d, "undo"))).toEqual({ say: "Undone. FAQ is back on the page.", kind: "faq" });
+    expect(kinds(stepLine(d, gone, "redo"))).toEqual({ say: "Redone. FAQ is off the page.", kind: "faq" });
+    const hidden = setHidden(d, faq, true);
+    expect(kinds(stepLine(d, hidden, "redo"))).toEqual({ say: "Redone. FAQ hidden. Its words are kept.", kind: "faq" });
+    expect(kinds(stepLine(hidden, d, "undo"))).toEqual({ say: "Undone. FAQ shown.", kind: "faq" });
+    // Two neighbours swapped: the selected one is the one that moved.
+    const up = moveBy(d, faq, -1);
+    const back = stepLine(up, d, "undo", faq);
+    expect(back?.block.id).toBe(faq);
+    expect(back?.say).toBe(`Undone. ${movedLine(d, faq)}`);
+    // Further than one place, there is only one.
+    const top = moveBlock(d, faq, 1);
+    expect(stepLine(top, d, "undo")?.block.id).toBe(faq);
+    expect(stepLine(d, top, "redo")?.say).toBe("Redone. FAQ moved to place 2 of 11, below Hero.");
+  });
+
+  it("says nothing for a change of words or look", () => {
+    expect(stepLine(d, { ...d, look: "bold" }, "undo")).toBeNull();
+    expect(stepLine(d, d, "redo")).toBeNull();
   });
 });
 

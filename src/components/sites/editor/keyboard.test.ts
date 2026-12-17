@@ -39,6 +39,11 @@ const click = (el: HTMLElement | null) =>
     el!.click();
   });
 const button = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === text) ?? null;
+/** Ctrl Z, or Ctrl Shift Z, pressed where the keyboard is. */
+const press = (shift = false) =>
+  act(() => {
+    (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, shiftKey: shift, bubbles: true, cancelable: true }));
+  });
 
 beforeEach(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -131,6 +136,42 @@ describe("the full editor by keyboard", () => {
     await click(button(W.undo));
     expect(rows()).toEqual(draft.blocks.map((b) => b.id));
     expect($(`[data-yge-block="${faq}"]`)!.textContent).toContain("Does it need batteries?");
+  });
+
+  it("says Undo and Redo of arranging aloud, says the same line twice, and keeps the keyboard when its control goes", async () => {
+    const faq = idOf("faq");
+    await click($(`[data-yge-pick="${faq}"]`));
+    await click($(`[data-yge-block="${faq}"] [data-yge-tool="remove"]`));
+    const first = $("[data-yge-arranged] span");
+    expect(document.activeElement).toBe($('[data-yge-add="faq"]'));
+    // Ctrl Z on Add a block's FAQ button, which goes as FAQ comes back.
+    await press();
+    expect(rows()).toContain(faq);
+    expect(said()).toBe("Undone. FAQ is back on the page.");
+    expect(document.activeElement).toBe($(`[data-yge-pick="${faq}"]`));
+    await press(true);
+    expect(said()).toBe("Redone. FAQ is off the page.");
+    expect(document.activeElement).toBe($('[data-yge-add="faq"]'));
+    await press();
+    // The same removal again is drawn anew, so a screen reader says it again.
+    await click($(`[data-yge-pick="${faq}"]`));
+    await click($(`[data-yge-block="${faq}"] [data-yge-tool="remove"]`));
+    expect(said()).toBe("FAQ removed. Undo brings it back.");
+    expect($("[data-yge-arranged] span")).not.toBe(first);
+    // A move undone says where the block went back to; a change of words says nothing.
+    await press();
+    await click($(`[data-yge-pick="${faq}"]`));
+    await click($(`[data-yge-block="${faq}"] [data-yge-tool="up"]`));
+    await press();
+    expect(said()).toBe("Undone. FAQ moved to place 5 of 6, below Proof.");
+  });
+
+  it("puts the keyboard on the bar when the block picked is already selected", async () => {
+    const faq = idOf("faq");
+    await click($(`[data-yge-pick="${faq}"]`));
+    $(`[data-yge-pick="${faq}"]`)!.focus();
+    await click($(`[data-yge-pick="${faq}"]`));
+    expect(document.activeElement).toBe($(`[data-yge-block="${faq}"] [data-yge-tool="up"]`));
   });
 
   it("has no Hide, Remove or Move on the Hero, and no Hide or Remove on the Waitlist", async () => {

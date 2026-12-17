@@ -121,7 +121,7 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
               The Leaderboard shows the top referrers as your sign-up page does: a first name and an initial, and how many each brought
               in. It needs Show the referral leaderboard turned on in the {w.own} Settings, under Gamification, with a Leaderboard length
               above 0. Its rows are read each time the page is drawn, and are never kept in the draft or a version, or searched. While
-              the leaderboard is off, the editor still shows the block, empty, so you can move or remove it; visitors don't see it.
+              the leaderboard is off, the editor still shows the block, empty, so you can move or remove it, and the page leaves it out.
             </li>
             <li>
               The Status check puts Check your place on the page, open. The Waitlist then leaves out its own Check your place link, so
@@ -165,8 +165,8 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
             </li>
             <li>The Hero is always first and the Footer always last. The Waitlist can move, but is always on.</li>
             <li>
-              A screen reader hears each change, for example &quot;{W.moved(W.blocks.how_it_works, 4, 8, W.blocks.waitlist)}&quot;. Escape lets
-              the selected block go.
+              A screen reader hears each change, for example &quot;{W.moved(W.blocks.how_it_works, 4, 8, W.blocks.waitlist)}&quot;, and each
+              Undo or Redo of one, for example &quot;{W.undoneSay} {W.backSay(W.blocks.faq)}&quot;. Escape lets the selected block go.
             </li>
           </UL>
         </>

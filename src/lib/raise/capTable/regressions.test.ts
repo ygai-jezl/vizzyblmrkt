@@ -137,6 +137,20 @@ const FIXTURES: Record<string, () => Promise<CapOffer> | CapOffer> = {
   r5twomillion: () => hand([2_000_000], [value("capCashRaised", 2_000_000, "USD")], ["$2,000,000"]),
   r5shownonly: () => hand([], [], ["4", "2", "12", "950", "10,000,000", "$1,500,000"]),
   r5two: () => hand([], [], ["2"]),
+  // Round 5 mutants (C13): an offered total no row or value gives (the pool in force, 1,000,000 of
+  // 1,050,000 reserved), and a count only a row gives (a block of 12 SAFEs).
+  r5pooltotal: () =>
+    offerOf({
+      option_pool: [
+        { keys: { day: "2031-01-01", plan: "2021 Plan" }, m: { capPoolReserved: 800_000, capPoolAvailable: 300_000 } },
+        { keys: { day: null, plan: "2024 Plan" }, m: { capPoolReserved: 200_000, capPoolAvailable: 120_000 } },
+        { keys: { day: "2026-01-10", plan: "2016 Plan" }, m: { capPoolReserved: 50_000, capPoolAvailable: 75_000 } },
+      ],
+    }),
+  r5safes: () =>
+    offerOf({
+      convertibles: [{ keys: { currency: "USD" }, m: { capConvertiblesInvested: 750_000, capSafeCount: 12, capNotesOutstanding: 0 } }, { keys: { currency: "USD" }, m: { capConvertiblesInvested: 250_000, capSafeCount: 31, capNotesOutstanding: 0 } }],
+    }),
 };
 
 /**
@@ -210,6 +224,9 @@ const ROWS: Row[] = [
   { from: "r5 smallclass", cap: "r5class", text: "Our preferred class has 2550 shares.", whole: true, unread: true, flagged: false },
   // A count copied whole only: money, a scale, a percentage or a longer number is still flagged.
   ...["We raised $7,450.", "Our common class has 17,450 shares.", "We have 7,450k users.", "7,450% growth.", "We have 7,450.5 shares."].map((text): Row => ({ from: "r5 smallclass", cap: "r5class", text, flagged: true })),
+  // Round 5 mutants (C13): an offered total holds though no row gives it, and a row's own count holds though no value does.
+  ...held("r5 mutants", "r5pooltotal", ["Our option pool has 1,000,000 shares reserved."]),
+  ...held("r5 mutants", "r5safes", ["We issued 31 SAFEs in our second block."]),
   // Round 5 correctness survivors (C13).
   ...held("r5 survivors", "r5survivors", ["Post money was twelve point four million CHF.", "In 2019 950 options were granted."]),
   { from: "r5 survivors", cap: "r5survivors", text: "We grew 12x last year.", unread: false },

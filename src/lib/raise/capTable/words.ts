@@ -48,7 +48,8 @@ const plural = (n: number, one: string, many: string) => `${count(n)} ${n === 1 
 export const CAP_TABLE_COPY = {
   /** No connection gives the cap table and feeds planning. */
   none: "No cap table connected that members and Vizzy may both read. Connect your cap table tool in Settings › Connections, then tick both on Connected, to see its totals here.",
-  busy: "The cap table was read a moment ago. Open this again in a minute to read it again.",
+  /** Our own limit, or the connection's, a minute's or an hour's: which, and so when, isn't known. */
+  busy: "Your cap table has been read many times recently, so it wasn't read again just now. Open this again later.",
   failed: (tool: string) => `${tool || "Your cap table tool"} couldn't be read just now. Open this again later.`,
   /** The connection isn't given to members and Vizzy, so a person can't read it here. */
   noReadGrant: (tool: string) => `Your ${tool || "cap table"} connection isn't given to members and Vizzy. An admin can tick both on its row on Settings › Connections › Connected.`,

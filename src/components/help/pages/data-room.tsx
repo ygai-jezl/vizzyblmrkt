@@ -301,7 +301,7 @@ export default function DataRoomHelp({
             rows={[
               [CAP_TABLE_COPY.none, `Connect your cap table tool from Browse, then tick ${CONNECTED_COPY.members} and ${CONNECTED_COPY.vizzy} on its row on Connected.`],
               [capUnpickedWords("Carta", "company"), "Carta is signed in, but nobody has chosen which company this brand reads. The person who signed in chooses it on the connection's row on Connected."],
-              [CAP_TABLE_COPY.busy, "YouGrow reads your cap table tool at most a few times a minute for your brand. Open the Room tab again in a minute."],
+              [CAP_TABLE_COPY.busy, "YouGrow reads your cap table tool at most a few times a minute and a set number of times an hour for your brand. Open the Room tab again later: after a lot of reads in one hour, it can take up to an hour."],
               [capWhyWords("role_refused", "Carta"), "The Carta login that was connected can't see that part. A Carta admin can give that login more access, then open the Room tab again."],
               [capWhyWords("signin_again", "Carta"), "Carta ended YouGrow's sign in. Only the person who connected Carta can sign in again, on the connection's row on Connected."],
               [capWhyWords("account_refused", "Carta", "company"), "The Carta login can't read the company this brand picked any more, or Carta answered for another company. Whoever connected Carta signs in again with a login that can see it, or picks another company, on Connected."],

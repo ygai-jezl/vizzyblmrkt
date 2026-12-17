@@ -606,7 +606,7 @@ function wordFigure(raw: string): { value: number; precision: number; big?: numb
 }
 
 /**
- * Characters that show nothing, dropped next to a digit: every format character (zero width spaces
+ * Characters that show nothing, dropped wherever they are: every format character (zero width spaces
  * and joiners, the word joiner, a soft hyphen, the byte order mark, the marks that set a direction
  * such as LRM, RLM, ALM and the embeddings and isolates, and the rest).
  */
@@ -633,7 +633,6 @@ function plainOf(cluster: string): string {
   // Letters are only composed ("triệu" written with combining marks), never turned into other letters, except full width ones.
   return LETTER_FIRST.test(cluster) && !isWide(cp) ? cluster.normalize("NFC") : cluster.normalize("NFKC");
 }
-const digitLike = (c: string | undefined) => !!c && (ND.test(c) || /^[0-9]$/.test(c.normalize("NFKC")));
 
 /**
  * Text as the matcher reads it, each character with where it came from: digits, signs, marks and
@@ -641,8 +640,8 @@ const digitLike = (c: string | undefined) => !!c && (ND.test(c) || /^[0-9]$/.tes
  * as a space), every decimal digit in any script as 0 to 9 (Arabic, Persian, Devanagari and the
  * rest), the Arabic thousands separator and comma as a comma, its decimal separator as a dot and its
  * percent and per mille signs as % and \u2030, and
- * characters that show nothing dropped next to a digit, so they never split a figure from its
- * marks, its sign or its scale. Letters are composed with their marks only; full width letters are
+ * characters that show nothing dropped wherever they are, so they never split a figure from its
+ * marks, its code, its sign or its scale ("USD\u200e 19,850,000"). Letters are composed with their marks only; full width letters are
  * plain letters, and `wide` marks them. Superscripts, circled digits and unit symbols stay as they
  * are, so "10²" is never 102 and "10㎡" never 10 million. Linear in the text's length.
  */
@@ -653,7 +652,6 @@ function normalisedWithPlaces(text: string): { text: string; from: number[]; to:
   const to: number[] = [];
   const wide: boolean[] = [];
   let at = 0;
-  let lastDigit = false;
   const emit = (y: string, start: number, end: number, w: boolean) => {
     parts.push(y);
     for (let k = 0; k < y.length; k++) {
@@ -661,17 +659,10 @@ function normalisedWithPlaces(text: string): { text: string; from: number[]; to:
       to.push(end);
       wide.push(w);
     }
-    lastDigit = /\d$/.test(y);
   };
   for (let i = 0; i < chars.length; ) {
     if (INVISIBLE.test(chars[i]!)) {
-      // A run of them at once, dropped when it touches a digit.
-      let j = i;
-      let len = 0;
-      while (j < chars.length && INVISIBLE.test(chars[j]!)) len += chars[j++]!.length;
-      if (lastDigit || digitLike(chars[j])) at += len;
-      else for (; i < j; i++) emit(chars[i]!, at, (at += chars[i]!.length), false);
-      i = j;
+      at += chars[i++]!.length;
       continue;
     }
     let cluster = chars[i++]!;

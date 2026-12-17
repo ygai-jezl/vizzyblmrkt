@@ -438,10 +438,11 @@ describe("normaliseFigureText, the text a figure is read from", () => {
     expect(normaliseFigureText("\u06f1\u06f9 \u0967\u096f \u09e7\u09ef \u0e51\u0e59")).toBe("19 19 19 19");
     expect(normaliseFigureText("\ud835\udfcf\ud835\udfd7")).toBe("19");
   });
-  it("turns figure, thin and narrow spaces into a space, and drops invisible characters next to a digit only", () => {
+  it("turns figure, thin and narrow spaces into a space, and drops invisible characters wherever they are", () => {
     expect(normaliseFigureText("19\u2007850\u2009000\u202f000")).toBe("19 850 000 000");
     expect(normaliseFigureText("$\u200b19\u200c,850\u2060,0\u00ad00\u200dM")).toBe("$19,850,000M");
-    expect(normaliseFigureText("a\u200bb \ud83d\udc68\u200d\ud83d\udc69")).toBe("a\u200bb \ud83d\udc68\u200d\ud83d\udc69");
+    expect(normaliseFigureText("a\u200bb \ud83d\udc68\u200d\ud83d\udc69")).toBe("ab \ud83d\udc68\ud83d\udc69");
+    expect(normaliseFigureText("USD\u200e 19,850,000")).toBe("USD 19,850,000");
   });
   it("keeps unit signs as they are, so a size never becomes a number and a scale", () => {
     expect(normaliseFigureText("10\u33a1 and 12\u338f")).toBe("10\u33a1 and 12\u338f");

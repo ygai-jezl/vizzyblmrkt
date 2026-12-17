@@ -213,6 +213,28 @@ describe("matching figures against the cap figures", () => {
     expect(capCouldMatch([{ where: "answer", text: "SEK 15M" }])).toBe(true);
   });
 
+  it("reads each figure with its own currency: a code after a figure never takes the next figure's, and only narrows a dollar or yen sign", () => {
+    // Post money $19,850,000.
+    for (const t of [
+      "Our post money was $19.85M (EUR 18.2M).",
+      "Post money US$19,850,000 (GBP 15,600,000)",
+      "Valued at $19.9 million (EUR 18 million)",
+      "$19.85M EUR equivalent",
+      "Post money $19.85M (CHF 17.5M)",
+      "Valued at $19.85M ILS-equivalent",
+      "Valued at nineteen point eight five million dollars (EUR 18M)",
+      "\u20ac18.2M (USD 19.85M)",
+      "Post money \u20ac18.2M (USD 19,850,000)",
+      "Post money \u00a315.6M (US$19.85M)",
+      "(USD) 19.85M",
+      "Valued at $19.85M (USD)",
+    ])
+      expect(forms(t), t).toEqual(["capPostMoney"]);
+    // A code after a "$" narrows it to that dollar.
+    expect(forms("Post money of $19.85M SGD")).toEqual([]);
+    expect(forms("Post money of $19.85M USD")).toEqual(["capPostMoney"]);
+  });
+
   it("reads a currency code only at the start of a word, so fraud, Europe or a cadence names none", () => {
     const aud = capValuesOf([read("round_values", [{ keys: { day: "2026-05-05", currency: "AUD" }, m: { capPostMoney: 12_000_000 } }])]);
     const on = (t: string) => capPlaceMatches([{ where: "answer", text: t }], [], aud).map((m) => m.meaning);

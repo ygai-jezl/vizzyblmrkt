@@ -449,7 +449,8 @@ const McpMethodSchema = z
      * Where each read's result names the account it answered for, for a provider that finds an
      * account by its name as well as its id (so an id sent as text could match another account's
      * name). A read whose result names another account is refused (account_refused); a result that
-     * names none isn't checked.
+     * names none, or not as text or a number, is refused too (account_unconfirmed), so a wrong path
+     * fails closed on the first read rather than passing unchecked.
      */
     accountEcho: JsonPath.optional(),
     /**

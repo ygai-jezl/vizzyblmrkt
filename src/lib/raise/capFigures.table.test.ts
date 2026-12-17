@@ -462,7 +462,7 @@ const ROWS: Row[] = [
   ["SAR:75000000", "Post money SAR 75M", ["capPostMoney"], ["SAR 75M"], true],
   ["PHP:75000000", "PHP 75M", ["capPostMoney"], ["PHP 75M"], true],
   ["PHP:75000000", "75M PHP", ["capPostMoney"], ["75M PHP"], true],
-  ["PHP:75000000", "\u20b175M", [], [], true],
+  ["PHP:75000000", "\u20b175M", ["capPostMoney"], ["\u20b175M"], true],
   ["PHP:75000000", "php 75M", [], [], true],
   ["CAD:19850000", "$19.85M", ["capPostMoney"], ["$19.85M"], true],
   ["CAD:19850000", "C$19.85M", ["capPostMoney"], ["C$19.85M"], true],
@@ -1047,16 +1047,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["CAP", "nineteen million, eight hundred and fifty thousand dollars"], // Known limit: a join across a comma.
   ["JPY:124000000", "\u4e00\u5104\u4e8c\u5343\u56db\u767e\u4e07\u5186"], // Known limit: numbers in kanji.
   ["CAP", "19 850\n000 USD"], // Known limit: a line break inside a figure.
-  ["KRW:12000000000", "\u20a912,000,000,000"],
-  ["KRW:12000000000", "\u20a9120\uc5b5"],
-  ["KRW:12000000000", "\u20a912B"],
-  ["KRW:12000000000", "\uffe6120\uc5b5"],
-  ["KRW:12000000000", "\ud3ec\uc2a4\ud2b8\uba38\ub2c8 \u20a9120\uc5b5"],
-  ["ILS:40000000", "\u20aa40M"],
-  ["TRY:12000000", "\u20ba12M"],
-  ["PHP:12000000", "\u20b112M"],
-  ["RUB:1200000000", "\u20bd1.2B"],
-  ["USD:12000000", "\u20bf12M"],
   ["CAP", "Our office is 10m\u00b2"],
   ["SEED", "B\u00fcro mit 12m\u00b2"],
   ["SEED", "Our new office: 120m\u00b2"],

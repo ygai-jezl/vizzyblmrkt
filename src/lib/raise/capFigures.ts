@@ -145,7 +145,10 @@ const SIGNS: Record<string, string> = { $: "$", us$: "USD", "us dollar": "USD", 
   // Kronor and kroner ("kr" any krona or krone), the euro in Finnish and the zloty.
   kr: "kr", kronor: "SEK", krona: "SEK", kroner: "kr", krone: "kr", euroa: "EUR", zł: "PLN", złotych: "PLN", złote: "PLN", złoty: "PLN",
   // Dollars and euros in Arabic.
-  دولار: "$", دولارات: "$", "دولار أمريكي": "USD", يورو: "EUR" };
+  دولار: "$", دولارات: "$", "دولار أمريكي": "USD", يورو: "EUR",
+  // Currency signs with one currency each ("₩" and full width "￦" are won). Any other sign reads as any currency (see currencyOf).
+  "₩": "KRW", "₪": "ILS", "₺": "TRY", "₱": "PHP", "₽": "RUB", "₴": "UAH", "₦": "NGN", "₫": "VND", "฿": "THB", "₸": "KZT", "₼": "AZN", "₾": "GEL", "₡": "CRC", "֏": "AMD", "৳": "BDT",
+  "៛": "KHR", "₲": "PYG", "₵": "GHS", "₭": "LAK", "₮": "MNT", "؋": "AFN", "\ua838": "INR", "\u0bf9": "INR", "\u0af1": "INR" };
 /** Codes read in any case, as people write them in lower case too. */
 const ANY_CASE: ReadonlySet<string> = new Set(["USD", "GBP", "EUR", "CAD", "AUD", "NZD", "INR", "SGD", "CHF", "JPY", "CNY", "HKD", "SEK", "NOK", "DKK"]);
 /** Every ISO 4217 code this runtime knows (Carta gives a cap table's currency as one): any other than ANY_CASE counts only written in capitals. */
@@ -159,12 +162,17 @@ const WORDLIKE: ReadonlySet<string> = new Set(["ALL", "AMD", "BAM", "BOB", "COP"
 /** Every code, for the patterns: matched in any case, then kept only as currencyOf says. */
 const CODES = [...ISO].map((c) => c.toLowerCase()).join("|");
 
-/** The currency a sign, word or code says, or null: a code other than ANY_CASE only in capitals, so "all" or "top" says none. Brackets around it are dropped. */
+/**
+ * The currency a sign, word or code says, or null: a code other than ANY_CASE only in capitals, so
+ * "all" or "top" says none, and a currency sign with no one currency ("¤", "₿", "₨", "﷼") any.
+ * Brackets around it are dropped.
+ */
 function currencyOf(raw: string | undefined): string | null {
   const said = (raw ?? "").replace(/[()]/g, "").trim();
   if (!said) return null;
   const plain = said.toLowerCase().replace(/\./g, "").replace(/[\s-]+/g, " ").replace(/ (?=\$)/g, "");
   if (plain in SIGNS) return SIGNS[plain]!;
+  if (/^\p{Sc}$/u.test(plain)) return ANY;
   const code = said.toUpperCase();
   return ISO.has(code) && (ANY_CASE.has(code) || said === code) ? code : null;
 }
@@ -174,14 +182,16 @@ const NARROWS: Record<string, ReadonlySet<string>> = { $: new Set(["USD", "CAD",
 
 /**
  * A figure's currency from what is before it and after it: the one before wins, and one after only
- * narrows a "$" or a yen sign before it to one of the currencies it could be, or replaces a code
- * before that is a word too. So "$19.85M EUR equivalent" stays dollars, "$12M CAD" is Canadian and
- * "TOP 19.85M USD" is US dollars.
+ * narrows a "$", a yen sign or a sign of any currency before it to one of the currencies it could
+ * be, or replaces a code before that is a word too (`wordBefore`). So "$19.85M EUR equivalent" stays
+ * dollars, "$12M CAD" is Canadian and "TOP 19.85M USD" is US dollars.
  */
-function currencyBetween(before: string | null, after: string | null): string | null {
+function currencyBetween(before: string | null, after: string | null, wordBefore = false): string | null {
   if (!before) return after;
-  return after && (NARROWS[before]?.has(after) || WORDLIKE.has(before)) ? after : before;
+  return after && (before === ANY || NARROWS[before]?.has(after) || wordBefore) ? after : before;
 }
+/** A code written in letters that is a word too ("PHP", "TRY"), never a sign for the same currency ("₱", "₺"). */
+const wordCode = (c: Code | undefined, code: string | null) => !!c && !!code && WORDLIKE.has(code) && /^\(?\p{L}/u.test(c.text.trim());
 
 /** Scales, by the unit as written in lower case with no spaces or dots, in the languages YouGrow writes that use digits with a scale word or sign. */
 const SCALES: Record<string, number> = {
@@ -289,8 +299,10 @@ const NOT_AFTER = new RegExp(
 );
 const NOT_BEFORE = new RegExp(`(?:${patternOf(NOT_A_FIGURE_BEFORE).join("|")})$`, "u");
 
-// A currency before the number: a code (in brackets or not), letters before "$", Rs or RMB, only at the start of a word, so "fraud 12" names no AUD.
-const PRE = `(?<pre>(?<!${LETTER})(?:us\\$|ca\\$|au\\$|nz\\$|hk\\$|[casr]\\$|rs\\.?(?=${H}?\\d)|kr\\.?(?=${H}?\\d)|rmb(?=${H}?\\d))|[£$€₹¥]|(?<!${LETTER})(?:${CODES})(?=${H}|\\d)|\\((?:${CODES})\\)(?=${H}?\\d))?${H}?`;
+/** Any currency sign but the cent sign, which is read after a number as cents. */
+const SIGN = "[^\\P{Sc}\u00a2]";
+// A currency before the number: a code (in brackets or not), letters before "$", Rs or RMB, only at the start of a word, so "fraud 12" names no AUD; or any currency sign.
+const PRE = `(?<pre>(?<!${LETTER})(?:us\\$|ca\\$|au\\$|nz\\$|hk\\$|[casr]\\$|rs\\.?(?=${H}?\\d)|kr\\.?(?=${H}?\\d)|rmb(?=${H}?\\d))|${SIGN}|(?<!${LETTER})(?:${CODES})(?=${H}|\\d)|\\((?:${CODES})\\)(?=${H}?\\d))?${H}?`;
 // Lakh groups (15,00,000, kept only with ₹ or INR), comma groups, apostrophe groups (12'000'000), space
 // groups of exactly three digits after the first, as many as there are ("10 240 000 2 classes" is
 // 10,240,000 and 2; two groups then four digits are a phone number, "415 555 0132", see digitsFound), two or more
@@ -299,7 +311,7 @@ const PRE = `(?<pre>(?<!${LETTER})(?:us\\$|ca\\$|au\\$|nz\\$|hk\\$|[casr]\\$|rs\
 // dot or comma before it (a dot only after Rs that starts a word, as in Rs.1,98,50,000, never Mrs. or
 // hrs.), and no apostrophe group mark after a digit; a quote before a number ('19.85M USD') is fine.
 // After a plus sign, only a phone number's shapes are never read (see digitsFound).
-const NUM = `(?<![\\d,])(?<!(?<!(?<!${LETTER})rs)\\.)(?<!\\d['\\u2019])(?<num>\\d{1,2}(?:,\\d{2})+,\\d{3}(?![\\d,])(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d{3}){2,}(?:,\\d+)?|\\d{1,3}(?:,\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:['\\u2019]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d+[\\u00bc-\\u00be\\u2150-\\u215e]|\\d+(?:[.,]\\d+)?|(?<=[$£€₹¥])\\.\\d+)`;
+const NUM = `(?<![\\d,])(?<!(?<!(?<!${LETTER})rs)\\.)(?<!\\d['\\u2019])(?<num>\\d{1,2}(?:,\\d{2})+,\\d{3}(?![\\d,])(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d{3}){2,}(?:,\\d+)?|\\d{1,3}(?:,\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:['\\u2019]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d+[\\u00bc-\\u00be\\u2150-\\u215e]|\\d+(?:[.,]\\d+)?|(?<=${SIGN})\\.\\d+)`;
 const LAKHS = /^\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d+)?$/;
 /** A number in exactly two space groups ("415 555"). */
 const SPACE_PAIR = /^\d{1,3}[ \u00a0\u202f]\d{3}$/;
@@ -332,7 +344,7 @@ const UNIT = `(?:(?<gap>${H}?-?${H}?)(?<unit>${UNIT_WORDS})(?!${LETTER}|\\d)|(?<
 // Read ahead, never taken: a code between two figures ("19.85M USD 18.2M EUR", "$19.85M (EUR 18.2M)") is
 // read by both. "de", "di" or "d'" before it too ("12 millones de dólares", "12 millions d'euros"),
 // dollars in other languages, and the signs Chinese, Japanese and Korean write after a number ("12億円").
-const POST = `(?<after>(?:(?:${H}|-)?(?:(?:de|di)${H}|d['\\u2019])?\\(?(?<post>u\\.?${H}?s\\.?(?:${H}|-)?dollars?|u\\.?${H}?s\\.?${H}?\\$(?!\\d)|u\\.?${H}?s\\.?${H}?ドル|rmb|${CODES}|dollars?|d[oó]lar(?:es|i|y|a|ów)?|dollari|đô${H}?la|pounds?|euro(?:s|a)?|kr(?:onor|ona|oner|one)?\\.?|zł(?:otych|ote|oty)?|米ドル|人民币|美元|美金|日元|欧元|歐元|円|元|ドル|ユーロ|달러|원|유로|دولار(?:ات)?(?:${H}أمريكي)?|يورو|[$£€₹¥](?!\\d))\\)?(?!${LETTER}))?)`;
+const POST = `(?<after>(?:(?:${H}|-)?(?:(?:de|di)${H}|d['\\u2019])?\\(?(?<post>u\\.?${H}?s\\.?(?:${H}|-)?dollars?|u\\.?${H}?s\\.?${H}?\\$(?!\\d)|u\\.?${H}?s\\.?${H}?ドル|rmb|${CODES}|dollars?|d[oó]lar(?:es|i|y|a|ów)?|dollari|đô${H}?la|pounds?|euro(?:s|a)?|kr(?:onor|ona|oner|one)?\\.?|zł(?:otych|ote|oty)?|米ドル|人民币|美元|美金|日元|欧元|歐元|円|元|ドル|ユーロ|달러|원|유로|دولار(?:ات)?(?:${H}أمريكي)?|يورو|${SIGN}(?!\\d))\\)?(?!${LETTER}))?)`;
 const SHARE = `(?<share>(?:${H}+(?:a|per|each)${H}+|${H}?\\/${H}?)share(?!${LETTER}))?`;
 /** Chinese, Japanese and Korean scales: the small ones count inside a group of ten thousand, the big ones multiply a whole group. */
 const HAN_SMALL: Record<string, number> = { 千: 1e3, 百: 1e2, 十: 10, 천: 1e3, 백: 1e2, 십: 10 };
@@ -736,17 +748,19 @@ function figureOf(fd: Found, preShared: boolean, postShared: boolean, given?: st
   const b0 = given !== undefined ? given : fd.pre ? currencyOf(fd.pre.text) : null;
   const a0 = fd.post ? currencyOf(fd.post.text) : null;
   const rupee = given === undefined && !!fd.pre && b0 === "INR" && /^rs\.?$/i.test(fd.pre.text.trim());
-  const befores = b0 && given === undefined && (preShared || WORDLIKE.has(b0) || rupee) ? [b0, null] : [b0];
-  const afters = a0 && (postShared || WORDLIKE.has(a0)) ? [a0, null] : [a0];
+  const preWord = given === undefined && wordCode(fd.pre, b0);
+  const postWord = wordCode(fd.post, a0);
+  const befores = b0 && given === undefined && (preShared || preWord || rupee) ? [b0, null] : [b0];
+  const afters = a0 && (postShared || postWord) ? [a0, null] : [a0];
   const readings: Reading[] = [];
   let at = fd.numAt;
   let end = fd.numEnd;
   for (const b of befores) {
     for (const a of afters) {
-      const shown = currencyBetween(b, a);
+      const shown = currencyBetween(b, a, preWord);
       const usesPre = !!b && (shown === b || !!(shown && NARROWS[b]?.has(shown)));
       const usesPost = !!a && shown === a;
-      const weakCode = given === undefined && (usesPre || usesPost) && (!usesPre || WORDLIKE.has(b!) || rupee) && (!usesPost || WORDLIKE.has(a!));
+      const weakCode = given === undefined && (usesPre || usesPost) && (!usesPre || preWord || rupee) && (!usesPost || postWord);
       const got = fd.read(shown, { weakCode, rupeeSaid: b0 === "INR" });
       if (!got.readings.length) continue;
       readings.push(...got.readings);

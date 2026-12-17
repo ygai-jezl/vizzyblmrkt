@@ -47,7 +47,7 @@ vi.mock("../registry", async (importOriginal) => {
 
 const { startMcpSignIn, finishMcpSignIn } = await import("../oauth/signIn");
 const { discover } = await import("../oauth/discovery");
-const { check, listAccounts, listForActor, pickAccount, readLiveFor, setGrants } = await import("../service");
+const { check, disconnect, listAccounts, listForActor, onePerBrandConnectionId, pickAccount, readLiveFor, setGrants } = await import("../service");
 const { agentConnections, agentLiveRead } = await import("../agentApi");
 const { readByUse } = await import("../byUse");
 const { getConnector, readyMethods } = await import("../registry");
@@ -259,8 +259,9 @@ const coAdminA: ConnectorActor = { kind: "human", uid: "usr_coadmin", role: "adm
 const NOW = new Date("2026-12-16T10:00:00.000Z");
 const ORIGIN = "https://app.example.test";
 const HEADERS = new Headers({ origin: ORIGIN, host: "app.example.test" });
-const ID = "dcn_cccccccccccccccccccc";
-const ID_B = "dcn_dddddddddddddddddddd";
+/** Carta is connected once per brand, so its connection's id is fixed by the brand. */
+const ID = onePerBrandConnectionId(A.tenantId, "carta");
+const ID_B = onePerBrandConnectionId(B.tenantId, "carta");
 type Args = Record<string, unknown>;
 
 /** The accounts a made-up Carta login sees: two companies (one typed fund, as Carta types a holding company), a fund and a firm. */
@@ -418,6 +419,28 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("connecting Carta", () => {
+  it("saves only one of two sign ins that finish together, on the brand's one connection id", async () => {
+    const s = server();
+    const starts = [await startMcpSignIn(A, adminA, "carta", {}, HEADERS, deps(s)), await startMcpSignIn(A, coAdminA, "carta", {}, HEADERS, deps(s))];
+    const finishes = starts.map((st, i) => {
+      if (!st.ok) throw new Error(st.error);
+      return finishMcpSignIn(A, i ? coAdminA : adminA, { connectorId: "carta", query: s.approve(st.value.url), cookieHeader: `${st.value.cookie.name}=${st.value.cookie.value}` }, deps(s));
+    });
+    const done = await Promise.all(finishes);
+    expect(done.filter((r) => r.ok)).toEqual([expect.objectContaining({ connectionId: ID })]);
+    expect(done.filter((r) => !r.ok)).toEqual([expect.objectContaining({ reason: "one_per_brand" })]);
+    expect((await forTenant(A, db).dataConnections.find({ where: [["connectorId", "==", "carta"]], limit: 5 })).map((c) => c.id)).toEqual([ID]);
+  });
+
+  it("starts again as new, with no grants, on the same id once the brand disconnected it", async () => {
+    const s = server();
+    await connected(s);
+    await setGrants(A, adminA, ID, { grants: PLANNING }, deps(s));
+    expect(await disconnect(A, adminA, ID, deps(s))).toMatchObject({ ok: true });
+    expect(await signIn(A, coAdminA, s)).toMatchObject({ ok: true, connectionId: ID, reconnected: false });
+    expect(await load(A, ID)).toMatchObject({ status: "connected", grants: [], ownerUid: "usr_coadmin", disconnectedAt: null });
+  });
+
   it("connects once per brand: a co-admin's new sign in is refused with plain words, and signing in again on it still works", async () => {
     const s = server();
     // Two sign ins started before either finished: only the first to finish is saved.

@@ -74,6 +74,15 @@ export function filesConnectionId(tenantId: string, connectorId: string, account
   return idOf(createHash("sha256").update(`yougrow:files-connection:v1\n${tenantId}\n${connectorId}\n${account}`).digest());
 }
 
+/**
+ * The id of a connection a brand connects only once (a manifest's onePerBrand, such as Carta), fixed
+ * by its brand and connector, so two sign ins that finish together claim one document and only the
+ * first saves. A hash, in the same form as a random id.
+ */
+export function onePerBrandConnectionId(tenantId: string, connectorId: string): string {
+  return idOf(createHash("sha256").update(`yougrow:one-per-brand-connection:v1\n${tenantId}\n${connectorId}`).digest());
+}
+
 function refuse(status: 400 | 403 | 404 | 409 | 429 | 502 | 503, error: string, message?: string): ServiceResult<never> {
   return { ok: false, status, error, ...(message ? { message } : {}) };
 }

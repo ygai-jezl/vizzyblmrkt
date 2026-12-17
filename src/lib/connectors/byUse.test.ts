@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { createDataConnection, type TenantContext } from "@/lib/tenant";
 import { freshCollect, type ConnectionGrant } from "@/lib/types/dataConnection";
-import { connectionIdsForUse, membersReadUse, readByUse, streamForUse, type UseDeps } from "./byUse";
+import { connectionIdsForUse, membersReadUse, oldestOfOnePerBrand, readByUse, streamForUse, type UseDeps } from "./byUse";
 import { healthyAt } from "./health";
 import { rolledId } from "./keys";
 import type { LiveAnswer } from "./live";
@@ -107,6 +107,21 @@ describe("readByUse", () => {
     expect(await readByUse(A, "signals.ai_answers", { measures: ["cfVisits"], by: "topic", period: "last_28_days" }, d)).toEqual({ reads: [], failed: [] });
     expect(live).not.toHaveBeenCalled();
     expect((await readByUse(B, "signals.ai_answers", { measures: ["cfVisits"], by: "topic", period: "last_28_days" }, d)).reads.map((x) => x.connectionId)).toEqual(["dcn_bbbbbbbbbbbbbbbbbbbb"]);
+  });
+
+  it("reads a connector a brand connects once from its oldest connection alone, however many an old race left", async () => {
+    const once: ConnectorManifest = { ...answers, onePerBrand: true };
+    const onceOf = (id: string) => (id === once.id ? once : manifestOf(id));
+    const row = (id: string, createdAt: string, connectorId = once.id) => ({ id, connectorId, createdAt });
+    expect(oldestOfOnePerBrand([row("b", "2026-11-02"), row("c", "2026-11-01"), row("a", "2026-11-01"), row("z", "2026-11-03", other.id)], onceOf).map((c) => c.id)).toEqual(["a", "z"]);
+    await seed(A, "dcn_bbbbbbbbbbbbbbbbbbbb");
+    await seed(A, "dcn_aaaaaaaaaaaaaaaaaaaa");
+    const { deps: d } = deps({ manifestOf: onceOf });
+    const r = await readByUse(A, "signals.ai_answers", { measures: ["cfVisits"], by: "topic", period: "last_28_days" }, d);
+    expect(r.reads.map((x) => x.connectionId)).toEqual(["dcn_aaaaaaaaaaaaaaaaaaaa"]);
+    expect(await connectionIdsForUse(A, "signals.ai_answers", { db, manifestOf: onceOf })).toEqual(["dcn_aaaaaaaaaaaaaaaaaaaa"]);
+    // Asked for the other by id, it is still skipped.
+    expect((await readByUse(A, "signals.ai_answers", { measures: ["cfVisits"], by: "topic", period: "last_28_days", connectionIds: ["dcn_bbbbbbbbbbbbbbbbbbbb"] }, d)).reads).toEqual([]);
   });
 
   it("says members may read a use only when every connected connection that gives it lets them", async () => {

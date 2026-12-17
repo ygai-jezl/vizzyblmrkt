@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { changeDataConnection, consumeConnectionState, createConnectionState, createDataConnection, forTenant, STATE_VALID_MS, type TenantContext } from "@/lib/tenant";
+import { changeDataConnection, claimDataConnection, consumeConnectionState, createConnectionState, createDataConnection, forTenant, STATE_VALID_MS, type TenantContext } from "@/lib/tenant";
 import { isRateLimited, type RateLimitConfig } from "@/lib/tenant/rateLimit";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { generatePkce } from "@/lib/social/x/oauth";
@@ -11,7 +11,7 @@ import { healthyAt } from "../health";
 import { mcpOAuthOf, type McpOAuth } from "../manifest";
 import { connectorMessage, MCP_SIGN_IN_BUSY, onePerBrandMessage, SIGNIN_REASONS, type SignInReason } from "../messages";
 import { getConnector, knownConnector } from "../registry";
-import { changePropertyPlan, newDataConnectionId, type ServiceDeps, type ServiceResult } from "../service";
+import { changePropertyPlan, newDataConnectionId, onePerBrandConnectionId, type ServiceDeps, type ServiceResult } from "../service";
 import { connectorsOrigin, COOKIE_MAX_AGE_SEC, cookieValue, FUTURE_SKEW_MS, readState, sameText, StartBodySchema, stateCookieName, stateIdOf, type StartedSignIn } from "../signIn";
 import { ACCESS_SLOT, REFRESH_SLOT } from "../tokenKeeper";
 import { isVaultConfigured, openConnectorSecret, sealConnectorSecret, signConnectorState, VaultOpenError, verifyConnectorState } from "../vault";
@@ -96,13 +96,13 @@ export function isMcpSignInConnector(connectorId: string): boolean {
   return !!m && mcpOAuthOf(m) !== null;
 }
 
-/** Start a sign in to a connector's MCP server, or for one of its connections to sign in again. Admins only. */
 /** Whether the brand has a connected connection of this connector. */
 async function hasConnection(ctx: TenantContext, connectorId: string, deps: { db?: FirestoreLike }): Promise<boolean> {
   const found = await forTenant(ctx, deps.db).dataConnections.find({ where: [["connectorId", "==", connectorId], ["status", "==", "connected"]], limit: 1 });
   return found.length > 0;
 }
 
+/** Start a sign in to a connector's MCP server, or for one of its connections to sign in again. Admins only. */
 export async function startMcpSignIn(ctx: TenantContext, actor: ConnectorActor, connectorId: string, body: unknown, headers: Headers, deps: McpSignInDeps = {}): Promise<ServiceResult<StartedSignIn>> {
   const m = getConnector(connectorId);
   if (!m) return refused(404, "not_found");
@@ -282,7 +282,8 @@ export async function finishMcpSignIn(
   const prior = claimed.state.connectionId ? await conns.getById(claimed.state.connectionId) : null;
   if (prior?.source) return dropped("bad_state");
   const again = prior && prior.connectorId === m.id && prior.method === "mcp_oauth" && prior.oauth && prior.status === "connected" ? prior : null;
-  const id = again ? again.id : (deps.newId ?? newDataConnectionId)();
+  // A connector a brand connects only once has one fixed id, so a sign in racing another claims the same document.
+  const id = again ? again.id : m.onePerBrand ? onePerBrandConnectionId(ctx.tenantId, m.id) : (deps.newId ?? newDataConnectionId)();
 
   const verify = VERIFY_HOOKS[m.verify.hook];
   if (!verify) return dropped("connector_off");
@@ -328,7 +329,7 @@ export async function finishMcpSignIn(
     if (replaced.record) await endOldGrant(ctx, { id, connectorId: m.id, ...replaced.record }, grant, refreshToken, method.auth, deps);
     return { ok: true, connectorId: m.id, connectionId: id, reconnected: true, cookieName };
   }
-  // A connector a brand connects only once: two sign ins started together save only the first.
+  // A connector a brand connects only once: one already connected keeps it.
   if (m.onePerBrand && (await hasConnection(ctx, m.id, deps).catch(() => true))) return dropped("one_per_brand");
   // One connection per account a brand reads: another already reading it keeps it.
   if (checked.account) {
@@ -342,28 +343,32 @@ export async function finishMcpSignIn(
     });
     if (existing.length) return dropped("account_taken");
   }
+  const fresh = {
+    label: checked.label ?? m.name,
+    account: checked.account ?? "",
+    ownerUid: uid,
+    grants: [],
+    ...signedIn,
+    pausedAt: null,
+    pausedBy: null,
+    status: "connected" as const,
+    disconnectedAt: null,
+  };
   try {
-    await createDataConnection(
-      ctx,
-      {
-        id,
-        connectorId: m.id,
-        method: "mcp_oauth",
-        label: checked.label ?? m.name,
-        account: checked.account ?? "",
-        ownerUid: uid,
-        grants: [],
-        ...signedIn,
-        pausedAt: null,
-        pausedBy: null,
-        status: "connected",
-        createdAt: at,
-        updatedAt: at,
-        disconnectedAt: null,
-      },
-      [{ kind: "connected", by: uid, at }],
-      deps.db,
-    );
+    if (m.onePerBrand) {
+      // Its one document, claimed in a transaction: two sign ins that finish together save only the
+      // first, and one disconnected before starts again as new, with no grants.
+      const r = await claimDataConnection(
+        ctx,
+        { id, connectorId: m.id, method: "mcp_oauth", ...fresh, createdAt: at, updatedAt: at },
+        [{ kind: "connected", by: uid, at }],
+        (cur) => (cur.connectorId !== m.id || cur.method !== "mcp_oauth" || cur.source || cur.status === "connected" ? null : { patch: { ...fresh, updatedAt: at }, activity: [{ kind: "connected", by: uid, at }] }),
+        deps.db,
+      );
+      if (!r.ok) return dropped("one_per_brand");
+    } else {
+      await createDataConnection(ctx, { id, connectorId: m.id, method: "mcp_oauth", ...fresh, createdAt: at, updatedAt: at }, [{ kind: "connected", by: uid, at }], deps.db);
+    }
   } catch {
     return dropped("save_failed");
   }

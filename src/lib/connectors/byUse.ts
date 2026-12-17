@@ -139,13 +139,30 @@ export function givesUse(c: Pick<DataConnection, "account" | "grants" | "connect
 }
 
 /**
+ * A connector a brand connects only once (onePerBrand) is read from its oldest connected connection
+ * alone, however many an old race left: the others are skipped, never merged. Pure.
+ */
+export function oldestOfOnePerBrand<C extends Pick<DataConnection, "id" | "connectorId" | "createdAt">>(conns: readonly C[], manifestOf: (connectorId: string) => ConnectorManifest | null = getConnector): C[] {
+  const first = new Map<string, C>();
+  for (const c of conns) {
+    if (!manifestOf(c.connectorId)?.onePerBrand) continue;
+    const had = first.get(c.connectorId);
+    if (!had || c.createdAt < had.createdAt || (c.createdAt === had.createdAt && c.id < had.id)) first.set(c.connectorId, c);
+  }
+  return conns.filter((c) => !manifestOf(c.connectorId)?.onePerBrand || first.get(c.connectorId) === c);
+}
+
+/**
  * Whether members may read live every connected connection that gives this use (each has the
  * members grant), so a member could read it themselves: for a feature that says more only to a
  * person who could. False when none gives it. One read of the fields that decide it, through forTenant.
  */
 export async function membersReadUse(ctx: TenantContext, use: ConnectorUse, deps: Pick<UseDeps, "db" | "manifestOf"> = {}): Promise<boolean> {
-  const rows = await forTenant(ctx, deps.db).dataConnections.find({ where: [["status", "==", "connected"]], limit: MAX_CONNECTIONS, select: ["tenantId", "connectorId", "account", "grants"] });
-  const giving = rows.filter((c) => Boolean(c.account) && ((deps.manifestOf ?? getConnector)(c.connectorId)?.uses ?? []).includes(use));
+  const rows = await forTenant(ctx, deps.db).dataConnections.find({ where: [["status", "==", "connected"]], limit: MAX_CONNECTIONS, select: ["tenantId", "connectorId", "account", "grants", "createdAt"] });
+  const giving = oldestOfOnePerBrand(
+    rows.filter((c) => Boolean(c.account) && ((deps.manifestOf ?? getConnector)(c.connectorId)?.uses ?? []).includes(use)),
+    deps.manifestOf,
+  );
   return giving.length > 0 && giving.every((c) => can({ kind: "human", uid: "", role: "member" }, "read_live", c.grants));
 }
 
@@ -158,10 +175,12 @@ export async function connectionIdsForUse(ctx: TenantContext, use: ConnectorUse,
   const rows = await forTenant(ctx, deps.db).dataConnections.find({
     where: [["status", "==", "connected"]],
     limit: MAX_CONNECTIONS,
-    select: ["tenantId", "connectorId", "account", "grants"],
+    select: ["tenantId", "connectorId", "account", "grants", "createdAt"],
   });
-  return rows
-    .filter((c) => givesUse(c, use, deps.manifestOf ?? getConnector))
+  return oldestOfOnePerBrand(
+    rows.filter((c) => givesUse(c, use, deps.manifestOf ?? getConnector)),
+    deps.manifestOf,
+  )
     .map((c) => c.id)
     .sort();
 }
@@ -235,7 +254,7 @@ export async function readByUse(ctx: TenantContext, use: ConnectorUse, ask: UseA
   const manifestOf = deps.manifestOf ?? getConnector;
   const all = await forTenant(ctx, deps.db).dataConnections.find({ where: [["status", "==", "connected"]], limit: MAX_CONNECTIONS });
   const only = ask.connectionIds ? new Set(ask.connectionIds) : null;
-  const declared = all.filter((c) => (!only || only.has(c.id)) && givesUse(c, use, manifestOf, deps.job));
+  const declared = oldestOfOnePerBrand(all.filter((c) => givesUse(c, use, manifestOf, deps.job)), manifestOf).filter((c) => !only || only.has(c.id));
   const conns = await readableOnly(ctx, declared, deps);
   const live = deps.live ?? readLiveFor;
   const liveMany = deps.liveMany ?? readLiveManyFor;

@@ -52,7 +52,7 @@ describe("/api/admin/raise/applications/[applicationId]/cap-table", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
     const body = (await res.json()) as { version: number; capTable: string; questions: Array<{ capTable?: string[] }> };
-    expect(body).toMatchObject({ version: 1, capTable: "none" });
+    expect(body).toMatchObject({ version: 1, capTable: { state: "none" } });
     expect(body.questions.some((q) => q.capTable)).toBe(false);
   });
 

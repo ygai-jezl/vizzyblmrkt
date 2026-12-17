@@ -3,6 +3,7 @@ import { gapsIn, withoutGaps } from "@/lib/raise/gaps";
 import { metricReader } from "@/lib/raise/docs/metrics";
 import { listDecksForSearch } from "@/lib/raise/docs/store";
 import { formatValue } from "@/lib/raise/docs/text";
+import { capSpansIn, type CapValue } from "@/lib/raise/capTable/match";
 import { figuresOf, madeUpFigures } from "@/lib/raise/said/intro";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { answerLength, overLimit, type AnswerLimit, type AnswerWarning } from "./types";
@@ -53,14 +54,27 @@ export async function brandFigures(ctx: TenantContext, deps: FigureDeps = {}): P
   return [...decks, ...own];
 }
 
+/**
+ * What the connected cap table adds to the figure check (RAISE_CAP_TABLE_ENABLED): the figures it
+ * gave, so one of them is never flagged as made up; or the tool that couldn't be read just now, so a
+ * flag says so; or nothing.
+ */
+export type CapCheck = { values: readonly CapValue[] } | { unchecked: string } | null;
+
+/** Some words with the given spans blanked out, keeping every other character where it was. */
+const blanked = (text: string, spans: ReadonlyArray<{ at: number; end: number }>) => spans.reduceRight((t, f) => `${t.slice(0, f.at)}${" ".repeat(f.end - f.at)}${t.slice(f.end)}`, text);
+
 /** What to check in one answer before it goes in the form. Pure. */
-export function answerWarnings(answer: string, question: string, limit: AnswerLimit | undefined, figures: readonly string[]): AnswerWarning[] {
+export function answerWarnings(answer: string, question: string, limit: AnswerLimit | undefined, figures: readonly string[], cap: CapCheck = null): AnswerWarning[] {
   const text = answer.trim();
   if (!text) return [];
   const out: AnswerWarning[] = [];
+  // A figure that is exactly one of the cap table's, by the shared matcher (currency, precision,
+  // number words), is the cap table's: never flagged, on any question.
+  const checked = cap && "values" in cap ? blanked(text, capSpansIn(text, cap.values)) : text;
   // A gap's figures are the founder's to fill, never a claim; the question's own figures may be repeated.
-  const made = madeUpFigures(withoutGaps(text), [question, ...figures]);
-  if (made.length) out.push({ code: "figures", text: WARNING_WORDS.figures(madeFiguresAsWritten(text, made)) });
+  const made = madeUpFigures(withoutGaps(checked), [question, ...figures]);
+  if (made.length) out.push({ code: "figures", text: WARNING_WORDS.figures(madeFiguresAsWritten(checked, made)) + (cap && "unchecked" in cap ? WARNING_WORDS.capUnchecked(cap.unchecked) : "") });
   if (limit && overLimit(text, limit)) out.push({ code: "over_limit", text: WARNING_WORDS.over_limit(answerLength(text, limit.unit), limit) });
   if (gapsIn(text)) out.push({ code: "gap", text: WARNING_WORDS.gap });
   if (dashesIn(text).length) out.push({ code: "dashes", text: WARNING_WORDS.dashes });

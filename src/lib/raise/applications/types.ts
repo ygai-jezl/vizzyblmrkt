@@ -57,6 +57,12 @@ export const ApplicationQuestionSchema = z.object({
   by: z.string().max(128).optional(),
   /** When the answer was written. */
   at: z.string().max(40).optional(),
+  /**
+   * True when the answer held one of the brand's cap table figures when it was saved, or the cap
+   * table couldn't be read to tell (RAISE_CAP_TABLE_ENABLED): brand search then holds the question
+   * only, until the answer changes. Never the figure.
+   */
+  capHeld: z.boolean().optional(),
 });
 export type ApplicationQuestion = z.infer<typeof ApplicationQuestionSchema>;
 
@@ -176,13 +182,14 @@ export interface QuestionView {
   /** The answer's length in its limit's unit (characters with no limit). */
   length: number;
   warnings: AnswerWarning[];
-  /**
-   * The connected cap table's figures this answer may use, each labelled with the tool and the day
-   * (RAISE_CAP_TABLE_ENABLED): only on a question about rounds, money raised or valuation
-   * (asksAboutMoney), and only when the cap table was read.
-   */
-  capTable?: string[];
 }
+
+/**
+ * The connected cap table for a whole application (RAISE_CAP_TABLE_ENABLED): `later`, not read yet,
+ * so the page asks for it (ApplicationCapTable); `read`, its figures, each labelled with the tool
+ * and the day it is as of; `unread`, why there are none, and whether asking again may help.
+ */
+export type ApplicationCapState = { state: "later" } | { state: "read"; figures: string[] } | { state: "unread"; line: string; again: boolean };
 
 export interface ApplicationView {
   id: string;
@@ -191,20 +198,16 @@ export interface ApplicationView {
   updatedAt: string;
   questions: QuestionView[];
   answered: number;
-  /**
-   * The connected cap table on its money questions (RAISE_CAP_TABLE_ENABLED): `read`, its figures
-   * are listed and checked; `later`, not read yet or not in time, so the page asks for them
-   * (ApplicationCapTable). Absent when there is nothing to offer.
-   */
-  capTable?: "read" | "later";
+  /** The connected cap table, offered once for the whole application. Absent when there is nothing to offer. */
+  capTable?: ApplicationCapState;
 }
 
-/** The cap table's figures for an application's money questions, which its page asks for after it opens. */
+/** The cap table for an application, which its page asks for after it opens, with each answer checked against it. */
 export interface ApplicationCapTable {
-  /** The version they were checked against: the page uses them only while it shows that version. */
+  /** The version the answers were checked against: the page uses those checks only while it shows that version. */
   version: number;
-  capTable: "read" | "later" | "none";
-  questions: Array<Pick<QuestionView, "id" | "warnings" | "capTable">>;
+  capTable: ApplicationCapState | { state: "none" };
+  questions: Array<Pick<QuestionView, "id" | "warnings">>;
 }
 
 export interface ApplicationSummary {

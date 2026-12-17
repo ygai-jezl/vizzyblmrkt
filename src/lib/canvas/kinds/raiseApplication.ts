@@ -2,7 +2,7 @@ import { z } from "zod";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { APPLICATIONS_LIMIT, viewOf } from "@/lib/raise/applications/api";
 import { brandFigures, type FigureDeps } from "@/lib/raise/applications/checks";
-import { CAP_TABLE_SAVE_WAIT_MS, applicationCapOffer, type CapOfferDeps } from "@/lib/raise/capTable/applications";
+import { CAP_TABLE_SAVE_WAIT_MS, applicationCapOffer, capHoldOf, type CapOfferDeps } from "@/lib/raise/capTable/applications";
 import { vizzyActor } from "@/lib/raise/capTable/read";
 import { isVizzyRaiseApplicationsEnabled } from "@/lib/raise/applications/flags";
 import { applicationHref } from "@/lib/raise/applications/paths";
@@ -86,12 +86,13 @@ export async function authorRaiseApplication({ ctx, input }: CanvasAuthorArgs, d
   if (await (deps.limited ?? ((c) => isRateLimited(`tenant:${c.tenantId}`, APPLICATIONS_LIMIT, { db: deps.db })))(ctx)) return refused(429, "rate_limited");
   const req = parsed.data;
   const id = req.scope.applicationId;
-  const r = await saveVizzyAnswers(ctx, id, { baseVersion: req.baseVersion, answers: req.answers, replace: req.replace }, deps);
+  // The cap table first, as on the page: an answer with one of its figures is held out of brand
+  // search, and such a figure is never flagged.
+  const [figures, cap] = await Promise.all([brandFigures(ctx, deps), applicationCapOffer(ctx, vizzyActor(ctx), deps, CAP_TABLE_SAVE_WAIT_MS)]);
+  const r = await saveVizzyAnswers(ctx, id, { baseVersion: req.baseVersion, answers: req.answers, replace: req.replace, capHeld: capHoldOf(cap) }, deps);
   if (!r.ok) return refused(r.status, r.error, r.questions ?? (r.version !== undefined ? [`version now: ${r.version}`] : undefined));
   const app = r.value.application;
   const { saved, skipped } = r.value;
-  // The cap table's figures count only on questions about rounds, money raised or valuation, as on the page.
-  const [figures, cap] = await Promise.all([brandFigures(ctx, deps), applicationCapOffer(ctx, vizzyActor(ctx), app.questions, deps, CAP_TABLE_SAVE_WAIT_MS)]);
   const view = viewOf(app, ctx, figures, cap);
   if (saved) indexApplicationAfterSave(ctx, app);
   const leftIds = new Set(skipped.map((x) => x.id));

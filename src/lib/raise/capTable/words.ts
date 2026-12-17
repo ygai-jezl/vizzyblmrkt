@@ -41,6 +41,8 @@ export const CAP_TABLE_COPY = {
   none: "No cap table connected that members and Vizzy may both read. Connect your cap table tool in Settings › Connections, then tick both on Connected, to see its totals here.",
   busy: "The cap table was read a moment ago. Open this again in a minute to read it again.",
   failed: (tool: string) => `${tool || "Your cap table tool"} couldn't be read just now. Open this again later.`,
+  /** A save that stopped waiting for the read: the answers were checked without it. */
+  late: "The cap table took too long to read, so these answers were checked without it.",
   from: (tool: string) => `From ${tool || "your cap table tool"}`,
   addExport: (tool: string) => `Add ${tool ? `${tool}'s` : "its"} export as the file.`,
   /** The label on each figure offered to an application answer. */
@@ -92,13 +94,22 @@ export type CapTableItem = keyof typeof CAP_TABLE_ITEMS;
 /** One line under each of the three items, for the team only; items with nothing to say are left out. */
 export type CapTableItemLines = Partial<Record<CapTableItem, string>>;
 
+/**
+ * What a cap table that gave no figures says, and whether asking again soon may help (`again`): only
+ * after a passing failure. Null when there is nothing to say (the switch off, or figures read). Pure.
+ */
+export function capTableStateWords(t: CapTable): { line: string; again: boolean } | null {
+  if (t.state === "off" || t.state === "read") return null;
+  if (t.state === "busy") return { line: CAP_TABLE_COPY.busy, again: false };
+  if (t.state === "none") return { line: CAP_TABLE_COPY.none, again: false };
+  if (t.state === "unpicked") return { line: capUnpickedWords(t.connector, t.noun), again: false };
+  return { line: capWhyWords(t.why, t.connector, t.noun), again: t.why === "failed" };
+}
+
 /** The cap table's lines under the data room's items. Pure. */
 export function capTableItemLines(t: CapTable): CapTableItemLines {
-  if (t.state === "off") return {};
-  if (t.state === "busy") return { cap_table: CAP_TABLE_COPY.busy };
-  if (t.state === "none") return { cap_table: CAP_TABLE_COPY.none };
-  if (t.state === "unpicked") return { cap_table: capUnpickedWords(t.connector, t.noun) };
-  if (t.state === "unread") return { cap_table: capWhyWords(t.why, t.connector, t.noun) };
+  const said = capTableStateWords(t);
+  if (t.state !== "read") return said ? { cap_table: said.line } : {};
   const f = t.figures;
   const from = CAP_TABLE_COPY.from(t.connector);
   const out: CapTableItemLines = {};
@@ -133,9 +144,8 @@ export function capTableItemLines(t: CapTable): CapTableItemLines {
 }
 
 /**
- * The figures an application answer may use from the cap table, as "Name: display (from <tool>, as
- * of 16 Dec)", for the answers that ask about rounds, money raised or valuation only (asksAboutMoney).
- * Empty unless the cap table was read. Pure.
+ * The cap table's figures offered to an application, once for the whole application, as "Name:
+ * display (from <tool>, as of 16 Dec)". Empty unless the cap table was read. Pure.
  */
 export function capTableFigureLines(t: CapTable): string[] {
   if (t.state !== "read") return [];

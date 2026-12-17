@@ -78,6 +78,11 @@ const ANSWERS: Record<string, (a: Args) => unknown> = {
     ],
     next: null,
   }),
+  cap_table__list__valuations: () => ({
+    meta,
+    results: [{ effective_date: "2026-06-01", price: { amount: "1.20", currency: "USD" }, source: "409A", price_type: "FMV", status: "ACTIVE" }],
+    next: null,
+  }),
   cap_table__get__convertible_notes: () => ({ meta, summary: { currency: "USD", total_dollar_amount: "600000.00", maturity: { total_outstanding_debt: "0" }, by_type: { SAFE: 2 } } }),
 };
 /** Every figure the made-up company has, as the tool writes it: none may be stored by a read. */
@@ -113,7 +118,7 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("the cap table read against the tool", () => {
-  it("reads every list in one session with the tool, about 10 requests", async () => {
+  it("reads every list in one session with the tool, about 12 requests", async () => {
     const t = await readCapTable(A, admin, deps());
     if (t.state !== "read") throw new Error(JSON.stringify(t));
     expect(t.figures).toEqual({
@@ -125,6 +130,9 @@ describe("the cap table read against the tool", () => {
       rounds: 2,
       convertibles: { invested: 600_000, currency: "USD", safes: 2, notesOutstanding: 0 },
     });
+    // Every figure an application answer may hold, money raised and the price per share among them.
+    expect(new Set(t.values.map((v) => v.meaning))).toEqual(new Set(["capFullyDiluted", "capAuthorizedShares", "capPoolReserved", "capPoolAvailable", "capFmvPerShare", "capPostMoney", "capConvertiblesInvested", "capNotesOutstanding", "capCashRaised"]));
+    expect(t.values).toContainEqual({ meaning: "capCashRaised", connector: "Ledgerly", money: true, currency: "USD", value: 600_000 });
     expect(server.requests.filter((r) => r.method === "initialize")).toHaveLength(1);
     expect(toolCalls(server.requests).map((c) => c.args.name)).toEqual([
       "cap_table__list__ownership",
@@ -133,8 +141,9 @@ describe("the cap table read against the tool", () => {
       "cap_table__list__financings",
       "cap_table__list__financings",
       "cap_table__get__convertible_notes",
+      "cap_table__list__valuations",
     ]);
-    expect(server.requests.length).toBeLessThanOrEqual(10);
+    expect(server.requests.length).toBeLessThanOrEqual(12);
     // The rest of our minute still fits: our limit's reads stay inside the tool's 120 a minute.
     expect(CAP_TABLE_LIMIT.burstLimit * server.requests.length).toBeLessThan(120);
   });

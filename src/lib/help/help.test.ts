@@ -3317,15 +3317,17 @@ describe("The cap table in the Raise kit (RAISE_CAP_TABLE_ENABLED)", () => {
     expect(md("data-room", { raiseCapTable: true, applicationsCapTable: false })).not.toContain("/help/application-drafts");
   });
 
-  it("says how long Vizzy's chat keeps the figures it was given, only while chats expire", () => {
-    expect(md("application-drafts", { raiseCapTable: true, applicationsVizzy: true, vizzyChatDays: 30 })).toContain("until the chat is deleted 30 days after it starts");
-    expect(md("application-drafts", { raiseCapTable: true, applicationsVizzy: true, vizzyChatDays: null })).not.toContain("until the chat is deleted");
+  it("says Vizzy's chat keeps what it read until the chat is deleted, and when, while chats expire", () => {
+    expect(md("application-drafts", { raiseCapTable: true, applicationsVizzy: true, vizzyChatDays: 30 })).toContain("until the chat is deleted, 30 days after it starts");
+    const kept = md("application-drafts", { raiseCapTable: true, applicationsVizzy: true, vizzyChatDays: null });
+    expect(kept).toContain("until the chat is deleted.");
+    expect(kept).not.toContain("days after it starts");
   });
 
   it("says the read keeps no figure, and a figure put in an answer is saved with it and stays out of brand search", () => {
     const text = md("application-drafts", { raiseCapTable: true, applicationsVizzy: true });
     expect(text).toContain("Reading the figures keeps none of them.");
     expect(text).toContain("saved with the answer, like anything you type");
-    expect(text).toContain("stay out of brand search");
+    expect(text).toContain("stays out of brand search, so it never turns up in search or in Vizzy's other work; its question still does");
   });
 });

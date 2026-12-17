@@ -23,9 +23,10 @@ import { APPLICATION_WORDS as W, applicationMessage, limitWords, shortDay } from
  * admin edits the name, the questions and the answers and saves them together; a save from an older
  * version is refused, so nobody undoes anyone else's. Members read and copy. With Vizzy on (`vizzy`),
  * Ask Vizzy to answer them opens the chat, and the page reads the answers again when Vizzy saves.
- * With the cap table on (`capTable`), the page asks for its figures after it opens, and again after a
- * save that couldn't read it in time, once for each version, as the Room tab does: the money
- * questions then list them, and their checks count them. YouGrow never submits anything.
+ * With the cap table on (`capTable`), the page asks for its figures after it opens, once for each
+ * version, as the Room tab does: one closed list, From your cap table, shows them for the whole
+ * application, and a figure in any answer that is one of them is not flagged. YouGrow never submits
+ * anything.
  */
 
 type Row = { id?: string; q: string; limit: AnswerLimit | null; answer: string };
@@ -65,11 +66,11 @@ export function ApplicationEditor({
     setDraft(draftOf(v));
   }, []);
 
-  // The cap table's figures for the money questions, for the version they were checked against.
+  // The cap table's figures, and each answer checked against them for the version they were checked against.
   const [cap, setCap] = useState<ApplicationCapTable | null>(null);
   const capAsked = useRef<number | null>(null);
   useEffect(() => {
-    if (!capTable || view.capTable !== "later" || capAsked.current === view.version) return;
+    if (!capTable || view.capTable?.state !== "later" || capAsked.current === view.version) return;
     capAsked.current = view.version;
     void (async () => {
       try {
@@ -83,6 +84,8 @@ export function ApplicationEditor({
     })();
   }, [capTable, view.capTable, view.id, view.version]);
   const capFor = (id: string | undefined) => (id && cap && cap.version === view.version ? cap.questions.find((q) => q.id === id) : undefined);
+  // The figures don't depend on the version: a save that read the cap table brings its own.
+  const capShown = view.capTable?.state === "later" ? cap?.capTable : view.capTable;
 
   const reload = useCallback(async () => {
     try {
@@ -213,11 +216,24 @@ export function ApplicationEditor({
         </div>
       ) : null}
 
+      {capShown?.state === "read" && capShown.figures.length ? (
+        <details className="rounded-md border border-neutral-200 p-3 text-xs text-neutral-600 dark:border-neutral-800 dark:text-neutral-400">
+          <summary className="cursor-pointer">{W.capTable}</summary>
+          <ul className="mt-1 space-y-0.5">
+            {capShown.figures.map((f) => (
+              <li key={f}>{f}</li>
+            ))}
+          </ul>
+        </details>
+      ) : capShown?.state === "unread" && capShown.line ? (
+        <p className="text-xs text-neutral-600 dark:text-neutral-400">{capShown.line}</p>
+      ) : null}
+
       <ol className="space-y-4">
         {draft.questions.map((row, i) => {
           const savedRow = row.id ? saved.get(row.id) : undefined;
           const capRow = capFor(row.id);
-          const kept = savedRow && capRow ? { ...savedRow, warnings: capRow.warnings, capTable: capRow.capTable ?? savedRow.capTable } : savedRow;
+          const kept = savedRow && capRow ? { ...savedRow, warnings: capRow.warnings } : savedRow;
           const unchanged = !!kept && kept.answer === row.answer;
           const length = answerLength(row.answer, row.limit?.unit ?? "chars");
           const over = overLimit(row.answer, row.limit ?? undefined);
@@ -272,16 +288,6 @@ export function ApplicationEditor({
                   </button>
                 ) : null}
               </div>
-              {kept?.capTable?.length ? (
-                <details className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
-                  <summary className="cursor-pointer">{W.capTable(kept.capTable.length)}</summary>
-                  <ul className="mt-1 space-y-0.5">
-                    {kept.capTable.map((f) => (
-                      <li key={f}>{f}</li>
-                    ))}
-                  </ul>
-                </details>
-              ) : null}
               {kept && unchanged && kept.warnings.length ? (
                 <ul className="mt-2 space-y-1 text-xs text-amber-800 dark:text-amber-300">
                   {kept.warnings.map((w) => (

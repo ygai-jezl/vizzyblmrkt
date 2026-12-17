@@ -52,8 +52,8 @@ export const APPLICATION_WORDS = {
   copied: "Copied",
   copyAll: "Copy all answers",
   removeQuestion: "Remove question",
-  /** Under a question about rounds, money raised or valuation, with the connected cap table read (RAISE_CAP_TABLE_ENABLED). */
-  capTable: (n: number) => (n === 1 ? "1 figure from your cap table this answer may use" : `${n} figures from your cap table this answer may use`),
+  /** The connected cap table's figures, once for the whole application (RAISE_CAP_TABLE_ENABLED). */
+  capTable: "From your cap table",
   deleteApplication: "Delete application",
   deleteConfirm: "Delete this application and its answers? This can't be undone.",
   deleteYes: "Yes, delete it",
@@ -72,6 +72,8 @@ export const WARNING_WORDS = {
   gap: "A gap to fill before you send.",
   dashes: "Has a dash used as punctuation. Use a full stop or a comma instead.",
   ai_tells: (phrases: readonly string[]) => `Has a phrase that reads as written by AI: ${phrases.slice(0, 3).map((p) => `"${p}"`).join(", ")}.`,
+  /** Added to the figures warning when the brand's cap table couldn't be read for this check. */
+  capUnchecked: (tool: string) => ` If this is from your cap table, it couldn't be checked against ${tool || "it"} just now.`,
 } as const;
 
 /** "question 2", "questions 2 and 5", "questions 2, 3 and 5". */

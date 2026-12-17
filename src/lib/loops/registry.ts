@@ -71,7 +71,6 @@ export const RULE_DECISIONS = {
   room_gap: { label: "Data room gaps at Diligence", file: "src/lib/raise/room/review.ts" },
   room_decline: { label: "Investor questions Ask the room turns down", file: "src/lib/raise/room/chat/declines.ts" },
   room_asked_three: { label: "The same question from three investors", file: "src/lib/raise/room/chat/questions.ts" },
-  cap_table_asks: { label: "Application questions offered the cap table", file: "src/lib/raise/capTable/asks.ts" },
   deck_outline: { label: "Deck sections by kind and stage", file: "src/lib/raise/docs/outlines.ts" },
   paste_columns: { label: "Pasted columns read as fields", file: "src/lib/crm/paste/columns.ts" },
   list_templates: { label: "Starting stages and fields for a new list", file: "src/lib/lists/templates.ts" },
@@ -403,9 +402,6 @@ export const LOOPS = {
   room_asked_three: gap(
     "A card comes up when three investors ask the same question in 30 days and the deck doesn't answer it, at most once a month for a question; whether the team asked Vizzy for a new version or chose Not now is kept on each card, and whether a new deck version stops the question being asked is not counted yet.",
     LATER,
-  ),
-  cap_table_asks: none(
-    "The cap table's figures are only offered to questions about rounds, money raised or valuation; whoever writes the answer chooses what goes in it, and the answers are copied out of YouGrow into another organisation's form, so nothing shows which offer helped.",
   ),
   room_gap: gap("A row comes up for each person at Diligence, or Decision on a loan or a grant, while the data room has items missing; which rows lead the team to fill a gap, or to send the room, is not counted yet.", LATER),
   deck_outline: gap("Every new deck starts from YouGrow's shipped outline for its kind and stage, and which outlines led to meetings is not counted yet.", LATER),

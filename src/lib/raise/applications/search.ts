@@ -3,8 +3,6 @@ import { indexInBackground, removeInBackground } from "@/lib/search/indexer";
 import { contentHash } from "@/lib/search/text";
 import type { SearchSource, SearchStub } from "@/lib/search/types";
 import type { TenantContext } from "@/lib/tenant/types";
-import { asksAboutMoney } from "@/lib/raise/capTable/asks";
-import { isCapTableSearchHeld } from "@/lib/raise/capTable/flags";
 import { isRaiseApplicationsEnabled } from "./flags";
 import { applicationHref } from "./paths";
 import type { RaiseApplication } from "./types";
@@ -15,10 +13,11 @@ import type { RaiseApplication } from "./types";
  * wrote. A save writes through straight away; a delete takes it out. Off (RAISE_APPLICATIONS_ENABLED
  * or the index), nothing is written, and the sweep lists none, so it removes any that were indexed.
  *
- * While the cap table is in the Raise kit (isCapTableSearchHeld), a question about rounds, money
- * raised or valuation is indexed without its answer, which may hold a cap table figure: brand search
- * answers the whole brand and Vizzy's other work, which never check the cap table's grants. The
- * version follows the switch, so turning it on or off indexes every application again.
+ * An answer held out of brand search (`capHeld`, decided when it was saved: it held one of the
+ * brand's cap table figures, or the cap table couldn't be read to tell) is indexed as its question
+ * only, whatever the switch or the question's words say later: brand search answers the whole brand
+ * and Vizzy's other work, which never check the cap table's grants. The flag goes only with a change
+ * to the answer.
  */
 
 type Ctx = Pick<TenantContext, "tenantId" | "region">;
@@ -27,7 +26,6 @@ type Searchable = Pick<RaiseApplication, "id" | "name" | "version" | "questions"
 /** The application as a search source: one part per question. Pure. */
 export function applicationSource(a: Searchable): SearchSource {
   const url = applicationHref(a.id);
-  const held = isCapTableSearchHeld();
   return {
     kind: "raise_application",
     ref: a.id,
@@ -36,14 +34,15 @@ export function applicationSource(a: Searchable): SearchSource {
     url,
     parts: a.questions.map((q, i) => ({
       title: `Question ${i + 1}: ${q.q}`.slice(0, 200),
-      text: (held && asksAboutMoney(q.q) ? [q.q] : [q.q, q.answer ?? ""]).filter(Boolean).join("\n"),
+      text: (q.capHeld ? [q.q] : [q.q, q.answer ?? ""]).filter(Boolean).join("\n"),
       url,
     })),
   };
 }
 
-/** An application's version in brand search: it changes on every save, and when money answers start or stop being held out. */
-export const applicationVersion = (a: Searchable): string => contentHash("raise_application", a.id, String(a.version), a.name, ...(isCapTableSearchHeld() ? ["cap_table_held"] : []));
+/** An application's version in brand search: it changes on every save, and says when an answer is held out, so an entry indexed before the flag is indexed again. */
+export const applicationVersion = (a: Searchable): string =>
+  contentHash("raise_application", a.id, String(a.version), a.name, ...(a.questions.some((q) => q.capHeld) ? ["cap_held"] : []));
 
 /** The sweep's view of an application. */
 export function applicationStub(a: Searchable): SearchStub {

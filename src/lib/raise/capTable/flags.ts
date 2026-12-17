@@ -28,13 +28,3 @@ export function isRoomCapTableEnabled(): boolean {
 export function isApplicationsCapTableEnabled(): boolean {
   return isRaiseCapTableEnabled() && isRaiseApplicationsEnabled();
 }
-
-/**
- * Whether answers to money questions stay out of brand search: while RAISE_CAP_TABLE_ENABLED is on,
- * read alone, so answers saved while it was on stay out even when the cap table tool or its sign in switches go
- * off. An answer may hold a cap table figure, and brand search answers anyone in the brand and Vizzy
- * with no cap table grant. Server only.
- */
-export function isCapTableSearchHeld(): boolean {
-  return process.env.RAISE_CAP_TABLE_ENABLED === "true";
-}

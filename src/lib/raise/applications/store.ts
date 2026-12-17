@@ -97,10 +97,16 @@ export interface ApplicationChange {
   questions?: QuestionEdit[];
   /** The person's user id. */
   by: string;
+  /** Whether a new or changed answer is held out of brand search (capHoldOf); left out, none is. */
+  capHeld?: (answer: string) => boolean;
 }
 
-/** The questions after a person's save: an answer they changed is theirs from now; one they left keeps who wrote it. Pure. */
-export function editedQuestions(was: readonly ApplicationQuestion[], edits: readonly QuestionEdit[], by: string, at: string): ApplicationQuestion[] {
+/**
+ * The questions after a person's save: an answer they changed is theirs from now; one they left
+ * keeps who wrote it, and whether it is held out of brand search (`capHeld`), which only a change
+ * to the answer decides again. Pure.
+ */
+export function editedQuestions(was: readonly ApplicationQuestion[], edits: readonly QuestionEdit[], by: string, at: string, capHeld: (answer: string) => boolean = () => false): ApplicationQuestion[] {
   const kept = new Map(was.map((q) => [q.id, q]));
   const seen = new Set<string>();
   const out: ApplicationQuestion[] = [];
@@ -114,7 +120,8 @@ export function editedQuestions(was: readonly ApplicationQuestion[], edits: read
     const limit = e.limit === undefined ? before?.limit : (e.limit ?? undefined);
     const sameAnswer = !!before && (before.answer ?? "") === answer;
     const who = !answer ? {} : sameAnswer ? { by: before!.by, at: before!.at } : { by, at };
-    out.push({ id, q, ...(limit ? { limit } : {}), ...(answer ? { answer } : {}), ...(who.by ? { by: who.by } : {}), ...(who.at ? { at: who.at } : {}) });
+    const held = !!answer && (sameAnswer ? before!.capHeld === true : capHeld(answer));
+    out.push({ id, q, ...(limit ? { limit } : {}), ...(answer ? { answer } : {}), ...(who.by ? { by: who.by } : {}), ...(who.at ? { at: who.at } : {}), ...(held ? { capHeld: true } : {}) });
   }
   return out;
 }
@@ -138,7 +145,7 @@ export async function saveApplication(ctx: TenantContext, id: string, change: Ap
       return null;
     }
     const name = change.name !== undefined ? oneLine(change.name, L.name) : a.name;
-    const questions = change.questions ? editedQuestions(a.questions, change.questions, change.by, at) : a.questions;
+    const questions = change.questions ? editedQuestions(a.questions, change.questions, change.by, at, change.capHeld) : a.questions;
     if (name === a.name && sameQuestions(questions, a.questions)) {
       outcome = { ok: true, value: { application: a, saved: false } };
       return null;
@@ -160,6 +167,8 @@ export interface VizzyAnswers {
   answers: Array<{ questionId: string; answer: string }>;
   /** True only when the founder asked Vizzy to rewrite an answer a person wrote. */
   replace?: boolean;
+  /** Whether a new or changed answer is held out of brand search (capHoldOf); left out, none is. */
+  capHeld?: (answer: string) => boolean;
 }
 
 /** A question Vizzy's save left as it was because a person wrote its answer: its id and its number on the page. */
@@ -215,7 +224,8 @@ export async function saveVizzyAnswers(ctx: TenantContext, id: string, input: Vi
       const answer = next.get(q.id);
       if (answer === undefined || (answer === q.answer && q.by === "vizzy")) return q;
       saved += 1;
-      return { ...q, answer, by: "vizzy", at };
+      const { capHeld: _was, ...rest } = q;
+      return { ...rest, answer, by: "vizzy", at, ...(input.capHeld?.(answer) ? { capHeld: true } : {}) };
     });
     if (!saved) {
       outcome = { ok: true, value: { application: a, saved: 0, skipped } };

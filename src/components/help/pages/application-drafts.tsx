@@ -11,8 +11,8 @@ import { APPLICATION_MESSAGES, APPLICATION_WORDS, WARNING_WORDS } from "@/lib/ra
  * /help/application-drafts, shown only while RAISE_APPLICATIONS_ENABLED is on. The tab's words are
  * quoted from src/lib/raise/applications/words.ts, so the page says what the screen says. The examples
  * use a made-up café brand. With Vizzy answering applications (`applicationsVizzy`), a section on it.
- * With the cap table in the Raise kit (`raiseCapTable`, isApplicationsCapTableEnabled), how answers
- * about money are offered the connected cap table's figures; with chats that expire (`vizzyChatDays`,
+ * With the cap table in the Raise kit (`raiseCapTable`, isApplicationsCapTableEnabled), how an
+ * application is offered the connected cap table's figures; with chats that expire (`vizzyChatDays`,
  * VIZZY_CHAT_EXPIRY_ENABLED), how long Vizzy's chat keeps the figures it was given.
  */
 export default function ApplicationDraftsHelp({
@@ -115,33 +115,35 @@ export default function ApplicationDraftsHelp({
         <>
           <H2 id="cap-table">Figures from your cap table</H2>
           <P>
-            With your cap table tool connected, such as Carta, a question about rounds, money raised or valuation shows &quot;
-            {APPLICATION_WORDS.capTable(3)}&quot; under it. Open it to see each figure with where it comes from and the day, for example
-            &quot;Fully diluted shares: 10,000,000 (from Carta, as of 16 Dec)&quot;.
+            With your cap table tool connected, such as Carta, an application shows one closed list, &quot;{APPLICATION_WORDS.capTable}&quot;,
+            above its questions. Open it to see each figure with where it comes from and the day it is as of, for example &quot;Fully diluted
+            shares: 10,000,000 (from Carta, as of 16 Dec)&quot;.
           </P>
           <UL>
             <li>
-              Only those questions are offered the figures. In that answer they count as figures it may use; in any other answer the same
-              figure is flagged for you to check.
+              A figure in any answer that is one of these isn&apos;t flagged as made up, whether it is written in full or rounded, such as
+              $19.9M for $19,850,000. Any other figure is flagged for you to check.
             </li>
             {applicationsVizzy ? (
               <li>
-                Vizzy is given them on those questions only, and says the day they are as of. The figures Vizzy was given stay in that chat
-                with Vizzy, like anything said there
-                {vizzyChatDays ? `, until the chat is deleted ${chatDaysWords(vizzyChatDays)} after it starts` : null}.
+                Vizzy is given the list for the whole application, and uses a figure only in an answer to a question about rounds, money
+                raised or valuation, saying the day it is as of. What Vizzy reads about an application, these figures among it, stays in
+                that chat with Vizzy until the chat is deleted
+                {vizzyChatDays ? `, ${chatDaysWords(vizzyChatDays)} after it starts` : null}.
               </li>
             ) : (
-              <li>Copy what you need into the answer yourself.</li>
+              <li>Copy what you need into an answer yourself.</li>
             )}
             <li>
-              The application opens at once, and YouGrow asks your cap table tool for the figures just after. When you save, it waits a few
-              seconds for them. If your tool is busy or slow, figures in sentences about money raised or your cap table aren&apos;t flagged,
-              and the page asks again. Decks, investor updates and Ask the room never show cap table figures.
+              The application opens at once, and YouGrow asks your cap table tool for the figures just after. When you save, it waits up to
+              a few seconds for them. If your tool can&apos;t be read just then, the answers are checked without it, a flagged figure says
+              it couldn&apos;t be checked, and the page asks again. Decks, investor updates and Ask the room never show cap table figures.
             </li>
             <li>
               Reading the figures keeps none of them. A figure you or Vizzy put in an answer is saved with the answer, like anything you
-              type. While the cap table is on, answers to these questions stay out of brand search, so a figure in one never turns up in
-              search or in Vizzy&apos;s other work.
+              type. An answer saved with one of these figures in it stays out of brand search, so it never turns up in search or in
+              Vizzy&apos;s other work; its question still does. So does an answer saved with any figure while your cap table couldn&apos;t
+              be read. Change the answer and save it to have it checked again.
             </li>
             <li>
               The connection needs both members and Vizzy ticked on Settings › Connections › Connected.{" "}
@@ -157,7 +159,7 @@ export default function ApplicationDraftsHelp({
         {raiseCapTable ? (
           <li>
             Nothing from reading your cap table, apart from a line on the connection saying who read it and when. A cap table figure is
-            kept only when someone puts it in an answer, and then it stays out of brand search.{" "}
+            kept only when someone puts it in an answer, and then that answer stays out of brand search.{" "}
             <Open href="#cap-table">Figures from your cap table</Open> has the rest.
           </li>
         ) : null}

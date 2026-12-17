@@ -4,6 +4,7 @@ import type { ConnectorActor } from "@/lib/connectors/grants";
 import { getConnector } from "@/lib/connectors/registry";
 import { readLiveManyFor, type ServiceDeps } from "@/lib/connectors/service";
 import type { MeaningKey } from "@/lib/metrics/meanings";
+import { capAnswerValues, type CapValue } from "./match";
 import { forTenant, isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { isRaiseCapTableEnabled } from "./flags";
@@ -35,14 +36,18 @@ import { isRaiseCapTableEnabled } from "./flags";
 export const CAP_TABLE_USE = "equity.cap_table" as const;
 
 /**
- * Our own limit on a brand's cap table reads. A whole read is one session with the tool, about 10
- * requests (opening it, a call for each of its 6 lists and a next page, closing it), and the cap table tool
- * allows 120 a minute and 1,800 an hour for a connection: 6 reads a minute and 60 an hour stay well
- * under both, with room left for Vizzy's own reads in the chat.
+ * Our own limit on a brand's cap table reads. A whole read is one session with the tool, about 12
+ * requests (opening it, a call for each of its 7 lists and a next page or two, closing it), and the
+ * cap table tool allows 120 a minute and 1,800 an hour for a connection: 6 reads a minute and 60 an
+ * hour stay well under both, with room left for Vizzy's own reads in the chat.
  */
 export const CAP_TABLE_LIMIT: RateLimitConfig = { prefix: "raise_cap_table", burstLimit: 6, hourlyLimit: 60 };
 
-/** The parts read, each by the first meaning its list gives: every part is one of the tool's lists. */
+/**
+ * The parts read, each by the first meaning its list gives: every part is one of the tool's lists.
+ * The price per share (fmv) is read only to match an application answer's figures: its rows name no
+ * share class, so it isn't shown.
+ */
 export const CAP_TABLE_PARTS = {
   totals: ["capFullyDiluted"],
   classes: ["capAuthorizedShares"],
@@ -50,6 +55,7 @@ export const CAP_TABLE_PARTS = {
   rounds: ["capCashRaised"],
   values: ["capPostMoney"],
   convertibles: ["capConvertiblesInvested", "capSafeCount", "capNotesOutstanding"],
+  fmv: ["capFmvPerShare"],
 } as const satisfies Record<string, readonly MeaningKey[]>;
 export type CapTablePart = keyof typeof CAP_TABLE_PARTS;
 const PARTS = Object.keys(CAP_TABLE_PARTS) as CapTablePart[];
@@ -118,6 +124,8 @@ export type CapTable =
       figures: CapTableFigures;
       /** Parts the tool gave nothing for, and why. */
       refused: Partial<Record<CapTablePart, CapTableWhy>>;
+      /** Every figure read, to match an application answer's figures against (match.ts). Never stored. */
+      values: CapValue[];
     }
   /** Nothing read. `noun` is the tool's word for what its sign in picks (company), for the words. */
   | { state: "unread"; connector: string; why: CapTableWhy; noun?: string };
@@ -281,6 +289,10 @@ export async function readCapTable(ctx: TenantContext, actor: ConnectorActor, de
   const reads: Partial<Record<CapTablePart, UseRead>> = {};
   const refused: Partial<Record<CapTablePart, CapTableWhy>> = {};
   let connector = "";
+  const values = capAnswerValues(
+    r.reads.filter((got) => got.connectionId === answered),
+    CAP_TABLE_MEASURES,
+  );
   for (const got of r.reads) {
     if (got.connectionId !== answered) continue;
     connector ||= got.connector;
@@ -302,5 +314,5 @@ export async function readCapTable(ctx: TenantContext, actor: ConnectorActor, de
   }
   const today = (deps.now?.() ?? new Date()).toISOString().slice(0, 10);
   const totalsDay = [...(reads.totals?.rows ?? [])].reverse().map((x) => dayOf(x.keys.day)).find(Boolean);
-  return { state: "read", connector, connectionId: answered, asOf: totalsDay ?? today, figures: capTableFigures(reads, today), refused };
+  return { state: "read", connector, connectionId: answered, asOf: totalsDay ?? today, figures: capTableFigures(reads, today), refused, values };
 }

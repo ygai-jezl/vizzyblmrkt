@@ -3,6 +3,7 @@ import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import {
   RAISE_APPLICATION_LIMITS as L,
   capFlagsOf,
+  capHeldWordsOf,
   cleanAnswer,
   isRaiseApplicationId,
   newApplicationId,
@@ -109,6 +110,7 @@ export interface ApplicationChange {
  */
 export function editedQuestions(was: readonly ApplicationQuestion[], edits: readonly QuestionEdit[], by: string, at: string, capHold?: CapHold): ApplicationQuestion[] {
   const kept = new Map(was.map((q) => [q.id, q]));
+  const heldWords = capHeldWordsOf(was);
   const seen = new Set<string>();
   const out: ApplicationQuestion[] = [];
   for (const e of edits.slice(0, L.questions)) {
@@ -121,7 +123,7 @@ export function editedQuestions(was: readonly ApplicationQuestion[], edits: read
     const limit = e.limit === undefined ? before?.limit : (e.limit ?? undefined);
     const sameAnswer = !!before && (before.answer ?? "") === answer;
     const who = !answer ? {} : sameAnswer ? { by: before!.by, at: before!.at } : { by, at };
-    out.push({ id, q, ...(limit ? { limit } : {}), ...(answer ? { answer } : {}), ...(who.by ? { by: who.by } : {}), ...(who.at ? { at: who.at } : {}), ...capFlagsOf(before, answer, capHold) });
+    out.push({ id, q, ...(limit ? { limit } : {}), ...(answer ? { answer } : {}), ...(who.by ? { by: who.by } : {}), ...(who.at ? { at: who.at } : {}), ...capFlagsOf(before, answer, capHold, heldWords) });
   }
   return out;
 }
@@ -223,18 +225,19 @@ export async function saveVizzyAnswers(ctx: TenantContext, id: string, input: Vi
     }
     let saved = 0;
     let held = 0;
+    const heldWords = capHeldWordsOf(a.questions);
     const questions = a.questions.map((q) => {
       const answer = next.get(q.id);
       if (answer === undefined || (answer === q.answer && q.by === "vizzy")) {
         // Words this save leaves as they are: its read may add a hold, as a person's save does, and never lifts one.
-        if (q.capHeld || !q.answer || !capFlagsOf(q, q.answer, input.capHold).capHeld) return q;
+        if (q.capHeld || !q.answer || !capFlagsOf(q, q.answer, input.capHold, heldWords).capHeld) return q;
         held += 1;
         return { ...q, capHeld: true as const };
       }
       saved += 1;
       // The same words keep their hold (capFlagsOf), whoever saves them.
       const { capHeld: _was, ...rest } = q;
-      return { ...rest, answer, by: "vizzy", at, ...capFlagsOf(q, answer, input.capHold) };
+      return { ...rest, answer, by: "vizzy", at, ...capFlagsOf(q, answer, input.capHold, heldWords) };
     });
     if (!saved && !held) {
       outcome = { ok: true, value: { application: a, saved: 0, held: 0, skipped } };

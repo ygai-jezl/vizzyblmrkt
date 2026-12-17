@@ -80,18 +80,33 @@ export interface CapHold {
 }
 
 /**
+ * The words of every held answer in an application before a save: the hold goes with an answer's
+ * words, not its question, so words moved to another question, or to one deleted and added again,
+ * keep it (capFlagsOf). Pure.
+ */
+export const capHeldWordsOf = (questions: readonly Pick<ApplicationQuestion, "answer" | "capHeld">[]): ReadonlySet<string> =>
+  new Set(questions.flatMap((q) => (q.capHeld === true && q.answer ? [q.answer] : [])));
+
+/**
  * An answer's hold flag after a save (one rule for every path). An unchanged answer keeps its hold,
  * and is held too when it holds a figure this save read. A change to the answer's words decides it
  * again: on a save that read the cap table whole, the new words decide alone, so a hold they don't
  * earn is lifted; on any other save (the cap table read in part or not at all, the connection gone or
  * the switch off), a held answer also stays held while its new words still hold a figure that could
- * be one. With no hold to ask, a held answer stays held. Pure.
+ * be one, and words equal to any answer held before the save (`heldWords`, capHeldWordsOf), under any
+ * question, stay held. With no hold to ask, a held answer stays held. Pure.
  */
-export function capFlagsOf(before: Pick<ApplicationQuestion, "answer" | "capHeld"> | undefined, answer: string, hold: CapHold | undefined): Pick<ApplicationQuestion, "capHeld"> {
+export function capFlagsOf(
+  before: Pick<ApplicationQuestion, "answer" | "capHeld"> | undefined,
+  answer: string,
+  hold: CapHold | undefined,
+  heldWords?: ReadonlySet<string>,
+): Pick<ApplicationQuestion, "capHeld"> {
   if (!answer) return {};
   const same = !!before && (before.answer ?? "") === answer;
   const kept = before?.capHeld === true && !hold?.whole && (hold ? hold.keeps(answer) : true);
-  const held = same ? before!.capHeld === true || !!hold?.matches(answer) : !!hold?.decide(answer) || kept;
+  const carried = !hold?.whole && !!heldWords?.has(answer);
+  const held = carried || (same ? before!.capHeld === true || !!hold?.matches(answer) : !!hold?.decide(answer) || kept);
   return held ? { capHeld: true } : {};
 }
 

@@ -166,7 +166,8 @@ export default function ApplicationDraftsHelp({
               never lets it back into brand search. When you or Vizzy change its words, it is checked again. A save that reads your cap
               table whole decides by the new words alone, so it lets the answer go when they have none of your cap table&apos;s figures.
               Any other save keeps it held while its new words still have a figure that could be one of your cap table&apos;s, even once
-              your cap table is disconnected. Any save,
+              your cap table is disconnected. The hold goes with the words: a held answer moved to another question stays held the
+              same way. Any save,
               yours or Vizzy&apos;s, that reads one of your cap table&apos;s figures in an answer that wasn&apos;t held holds it too, even
               an answer the save left as it was.
             </li>

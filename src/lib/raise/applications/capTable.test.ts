@@ -18,8 +18,8 @@ import { answerWarnings } from "./checks";
 import { APPLICATIONS_CAP_TABLE_NOTE, APPLICATIONS_NOTE, applicationCapTableRead, applicationCreate, applicationRead, applicationSave, applicationsAgentRead, applicationsForVizzy, capTableForVizzy } from "./api";
 import { applicationSource, applicationVersion } from "./search";
 import { indexInBackground } from "@/lib/search/indexer";
-import { readApplication } from "./store";
-import { capFlagsOf, type ApplicationCapTable, type ApplicationView } from "./types";
+import { editedQuestions, readApplication } from "./store";
+import { capFlagsOf, type ApplicationCapTable, type ApplicationQuestion, type ApplicationView } from "./types";
 
 vi.mock("@/lib/search/indexer", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/search/indexer")>()), indexInBackground: vi.fn() }));
 
@@ -480,6 +480,44 @@ describe("the cap table in application drafts", () => {
     expect(capFlagsOf(was, after, undefined)).toEqual({ capHeld: true });
     expect(capFlagsOf(was, "We have many employees.", undefined)).toEqual({ capHeld: true });
     expect(capFlagsOf(was, "We raised $1,500,000.", capHoldOf(READ))).toEqual({ capHeld: true });
+  });
+
+  it("carries a hold by the answer's words, not the question, when a save with no whole read moves them", () => {
+    const words = "Our post money after the priced round was $19,850,000.";
+    const was: ApplicationQuestion[] = [
+      { id: "q_aaaaaaaaaaaa", q: "What is your valuation?", answer: words, by: "usr_admin", at: "2026-12-01T00:00:00.000Z", capHeld: true },
+      { id: "q_bbbbbbbbbbbb", q: "Anything else?", answer: "TBD", by: "usr_admin", at: "2026-12-01T00:00:00.000Z" },
+    ];
+    const at = NOW.toISOString();
+    const parts = (qs: ApplicationQuestion[]) => applicationSource({ id: "rap_aaaaaaaaaaaaaaaaaaaa", name: "Spring", version: 2, questions: qs }).parts!.map((p) => p.text);
+    for (const [state, hold] of [["no connection", capHoldOf(null)], ["unread", capHoldOf(UNREAD)], ["in part", capHoldOf(PARTIAL)], ["no hold", undefined]] as const) {
+      // Moved to the other question, kept by id.
+      const moved = editedQuestions(was, [{ id: "q_aaaaaaaaaaaa", q: "What is your valuation?", answer: "See below." }, { id: "q_bbbbbbbbbbbb", q: "Anything else?", answer: words }], "usr_admin", at, hold);
+      // With no hold to ask, the answer left behind stays held too.
+      expect(moved.map((q) => q.capHeld === true), state).toEqual([state === "no hold", true]);
+      expect(parts(moved).join("\n"), state).not.toContain("19,850,000");
+      // The question deleted and added again with a new id, the same words.
+      const again = editedQuestions(was, [{ q: "What is your post money valuation?", answer: words }, { id: "q_bbbbbbbbbbbb", q: "Anything else?", answer: "TBD" }], "usr_admin", at, hold);
+      expect(again.map((q) => q.capHeld === true), state).toEqual([true, false]);
+      expect(again[0]!.id, state).not.toBe("q_aaaaaaaaaaaa");
+      expect(parts(again).join("\n"), state).not.toContain("19,850,000");
+    }
+    // A whole read decides moved words by themselves: none of its figures, let go; one of them, held.
+    const whole = editedQuestions(was, [{ id: "q_bbbbbbbbbbbb", q: "Anything else?", answer: words }], "usr_admin", at, capHoldOf(READ));
+    expect(whole.map((q) => q.capHeld === true)).toEqual([false]);
+    const figure = editedQuestions([{ ...was[0]!, answer: MONEY }], [{ q: "How much?", answer: MONEY }], "usr_admin", at, capHoldOf(READ));
+    expect(figure.map((q) => q.capHeld === true)).toEqual([true]);
+  });
+
+  it("carries a hold to the question Vizzy moves the words to on a save with no whole read", async () => {
+    const id = await make();
+    offer = UNREAD;
+    await vizzySaves(id, [[1, "Our post money after the priced round was $19,850,000."]]);
+    expect(await held(id)).toEqual([false, true, false]);
+    offer = null;
+    await vizzySaves(id, [[1, "See the next answer."], [2, "Our post money after the priced round was $19,850,000."]]);
+    expect(await held(id)).toEqual([false, false, true]);
+    expect(applicationSource((await readApplication(ACME, id, { db }))!).parts![2]!.text).toBe("How many users do you have?");
   });
 
   for (const gone of ["the connection is gone", "the switch is off"] as const) {

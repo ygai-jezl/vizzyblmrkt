@@ -151,6 +151,49 @@ describe("blocks that show", () => {
   });
 });
 
+describe("blocks in the page's order", () => {
+  /** The draft with its blocks in this order of ids (any left out are taken off). */
+  const ordered = (d: PageDraft, ...ids: string[]): PageDraft => ({ ...d, blocks: ids.map((id) => d.blocks.find((b) => b.id === id)!) });
+  /** Where each block's markup starts, in the order drawn. */
+  const drawnOrder = (html: string) => [...html.matchAll(/class="ygp-(hero|waitlist|count|proof|faq|footer)"/g)].map((m) => m[1]);
+
+  it("draws the blocks in the draft's order, the footer last", () => {
+    const d = fullDraft("clean");
+    expect(drawnOrder(draw(d))).toEqual(["hero", "waitlist", "count", "proof", "faq", "footer"]);
+    expect(drawnOrder(draw(ordered(d, "hero", "faq", "count", "waitlist", "proof", "footer")))).toEqual(["hero", "faq", "count", "waitlist", "proof", "footer"]);
+    expect(drawnOrder(draw(ordered(d, "hero", "proof", "waitlist", "footer")))).toEqual(["hero", "proof", "waitlist", "footer"]);
+  });
+
+  it("keeps the footer outside the main part of the page", () => {
+    const html = draw(ordered(fullDraft("clean"), "hero", "faq", "waitlist", "footer"));
+    expect(html.indexOf("</main>")).toBeLessThan(html.indexOf('class="ygp-footer"'));
+  });
+
+  it("sets the Hero and the Waitlist together only when the Waitlist comes straight after the Hero", () => {
+    const d = fullDraft("showcase");
+    const together = draw(d);
+    expect(together).toMatch(/<div class="ygp-top"><section class="ygp-hero"[\s\S]*?<\/section><section id="join" class="ygp-waitlist"/);
+    const apart = draw(ordered(d, "hero", "count", "waitlist", "proof", "faq", "footer"));
+    expect(apart).not.toContain('class="ygp-top"');
+    expect(drawnOrder(apart)).toEqual(["hero", "count", "waitlist", "proof", "faq", "footer"]);
+    const waitlistFirst = draw(ordered(d, "hero", "faq", "proof", "count", "waitlist", "footer"));
+    expect(waitlistFirst).not.toContain('class="ygp-top"');
+  });
+
+  it("sets them together when the only block between them isn't drawn", () => {
+    const d = fullDraft("showcase");
+    const between = ordered(d, "hero", "count", "waitlist", "proof", "faq", "footer");
+    expect(draw(between, undefined, { count: null })).toContain('class="ygp-top"');
+    const hidden = { ...between, blocks: between.blocks.map((b) => (b.kind === "count" ? { ...b, hidden: true } : b)) } as PageDraft;
+    expect(draw(hidden)).toContain('class="ygp-top"');
+  });
+
+  it("keeps one main heading, the Hero's, in any order", () => {
+    const html = draw(ordered(fullDraft("paper"), "hero", "faq", "proof", "waitlist", "count", "footer"));
+    expect(html.match(/<h1\b/g)).toHaveLength(1);
+  });
+});
+
 describe("the footer", () => {
   it("carries the privacy link, Report this page and the brand's contact", () => {
     const html = draw(fullDraft("clean"));

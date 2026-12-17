@@ -100,6 +100,8 @@ export interface UseRead {
   meanings: Partial<Record<MeaningKey, Meaning>>;
   /** For a stream about people: how many weren't in this brand, so their rows are left out. */
   unmatchedPeople?: number;
+  /** True when a row's amount of money was left out for want of a currency (its note says so): the read isn't whole. Live reads only. */
+  unpriced?: true;
 }
 
 export interface UseResult {
@@ -289,6 +291,7 @@ export async function readByUse(ctx: TenantContext, use: ConnectorUse, ask: UseA
     more: a.more,
     notes: a.notes,
     ...(a.unmatchedPeople !== undefined ? { unmatchedPeople: a.unmatchedPeople } : {}),
+    ...(a.unpriced ? { unpriced: true as const } : {}),
   });
   // An error thrown in our own read (Firestore, the health write, opening the token) is ours, never the
   // tool's: still `network` to every reader, and marked ours for one that must tell them apart.

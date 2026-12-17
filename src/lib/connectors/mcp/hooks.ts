@@ -492,7 +492,7 @@ function finishLive(input: LiveInput, plan: Exclude<LivePlan, { done: LiveHookRe
         ? mapped.rows.filter((row) => typeof row[dayKey] === "string" && row[dayKey]! >= window.from && row[dayKey]! <= window.to).sort((a, b) => String(a[dayKey]).localeCompare(String(b[dayKey])))
         : [...mapped.rows].sort((a, b) => byDayThenNone(a[dayKey], b[dayKey]))
       : mapped.rows;
-  return { ok: true, rows, notes, period, more: mapped.more };
+  return { ok: true, rows, notes, period, more: mapped.more, ...(block.currency && mapped.unpriced ? { unpriced: true as const } : {}) };
 }
 
 type LiveInput = Parameters<LiveHook>[0];

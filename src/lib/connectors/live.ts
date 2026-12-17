@@ -138,6 +138,11 @@ export interface LiveAnswer {
    * rows are left out and their emails never kept or shown (service.ts, matchPeople).
    */
   unmatchedPeople?: number;
+  /**
+   * True when a row gave an amount of money with no currency it could be read in, so the amount was
+   * left out (its note says so in words): the answer isn't whole. Absent otherwise.
+   */
+  unpriced?: true;
 }
 
 const numberOrNull = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -234,6 +239,7 @@ function answerOf(manifest: ConnectorManifest, stream: ProducedStream, query: Li
       meanings: meaningsOf([...stream.measures, ...READ_COUNTS].filter((k) => present.has(k))),
       notes: [...new Set(r.notes)],
       asOf: now.toISOString(),
+      ...(r.unpriced ? { unpriced: true as const } : {}),
     },
   };
 }

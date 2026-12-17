@@ -664,6 +664,8 @@ describe("Carta's streams, read live", () => {
     const unpriced = noCurrencyNote("Carta", { noun: "company" });
     expect(cash.ok && cash.value.notes).not.toContain(unpriced);
     expect(values.ok && values.value.notes).not.toContain(unpriced);
+    expect(cash.ok && cash.value).not.toHaveProperty("unpriced");
+    expect(values.ok && values.value).not.toHaveProperty("unpriced");
     // An amount Carta gives with no currency has no figure, and each stream says so.
     const noCode = server({
       cap_table__list__financings: () => ({
@@ -680,8 +682,13 @@ describe("Carta's streams, read live", () => {
     for (const stream of ["rounds", "round_values"]) {
       const r = await read(noCode, stream);
       expect(r.ok && r.value.notes, stream).toContain(unpriced);
+      expect(r.ok && r.value.unpriced, stream).toBe(true);
       expect(JSON.stringify(r.ok && r.value.rows), stream).not.toMatch(/4000000|30000000/);
     }
+    // A reader by use sees it as data, not only as a note: each read that left money out says unpriced, so it isn't whole.
+    const byUse = await readByUse(A, "equity.cap_table", { measures: ["capFullyDiluted", "capCashRaised", "capPostMoney"], by: "day", period: "last_7_days", across: true }, { ...deps(noCode), job: "cap_table_check" });
+    expect(byUse.failed).toEqual([]);
+    expect(Object.fromEntries(byUse.reads.map((x) => [x.stream, x.unpriced ?? false]))).toEqual({ cap_totals: false, rounds: true, round_values: true });
   });
 
   it("reads the SAFE and note totals from the summary, and no figure for money whose currency Carta doesn't name", async () => {

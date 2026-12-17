@@ -74,7 +74,7 @@ export type LiveRow = Record<string, string | number | null>;
  * - more: the provider has rows this answer leaves out.
  */
 export type LiveHookResult =
-  | { ok: true; rows: LiveRow[]; notes: string[]; period: ReadPeriod; totals?: Record<string, number | null>; more?: boolean }
+  | { ok: true; rows: LiveRow[]; notes: string[]; period: ReadPeriod; totals?: Record<string, number | null>; more?: boolean; unpriced?: true }
   | HookFailure;
 
 /** One thing a signed in connection can read, for the picker: a site, a property. */

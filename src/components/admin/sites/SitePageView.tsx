@@ -109,8 +109,8 @@ export function SitePageView({
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
   const [askProblem, setAskProblem] = useState<{ blockId: string; text: string } | null>(null);
-  // What each block's ask box holds, and whether its ask waits on a save: kept here, so a box
-  // drawn again (the Waitlist moved into or out of the Hero's pair) keeps them.
+  // What each block's ask box holds, and whether its ask waits on a save, in the full editor: kept
+  // here, so a box drawn again (the Waitlist moved into or out of the Hero's pair) keeps them.
   const [askBoxes, setAskBoxes] = useState<Record<string, { text: string; busy: boolean }>>({});
   const askBoxOf = (blockId: string) => askBoxes[blockId] ?? { text: "", busy: false };
   const setAskBox = (blockId: string, part: Partial<{ text: string; busy: boolean }>) =>
@@ -140,6 +140,8 @@ export function SitePageView({
     onSaved: (saved) => setView((v) => ({ ...v, checks: saved.checks, draftChanged: saved.draftChanged, updatedAt: saved.updatedAt })),
   });
   const draft = history.present;
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
   const conflict = autosave.state.status === "conflict";
 
   // Vizzy answered about this idea's page in the chat (VIZZY_SITES_ENABLED). The editor reads the
@@ -314,10 +316,17 @@ export function SitePageView({
     if (block) removeFromBar(block);
   }
 
-  /** Remove on the bar: off the page and back in Add a block, where the keyboard goes. Undo brings it back. */
+  /**
+   * Remove on the bar: off the page and back in Add a block, where the keyboard goes. Undo brings it
+   * back. Its selection and ask box go with it, so a block of that kind added again starts afresh.
+   */
   function removeFromBar(block: Block) {
     if (block.kind === "hero" || block.kind === "waitlist" || block.kind === "footer") return;
-    if (arrange(removeBlock(draft, block.id), SITE_EDITOR_WORDS.removedSay(nameOf(block)))) focusNext.current = { to: "add", kind: block.kind };
+    if (!arrange(removeBlock(draft, block.id), SITE_EDITOR_WORDS.removedSay(nameOf(block)))) return;
+    focusNext.current = { to: "add", kind: block.kind };
+    setSelection((s) => (s?.blockId === block.id ? null : s));
+    setAskBoxes(({ [block.id]: _gone, ...rest }) => rest);
+    setAskProblem((p) => (p?.blockId === block.id ? null : p));
   }
 
   function step(kind: "undo" | "redo") {
@@ -463,7 +472,8 @@ export function SitePageView({
     setAskBox(block.id, outcome === "asked" ? { busy: false, text: "" } : { busy: false });
     if (outcome === "asked") setSelection((s) => setAskingFor(s, block.id, false));
     else if (outcome !== "empty") {
-      const now = selectionRef.current;
+      // The block may have been hidden or removed while the ask waited: then its box isn't drawn.
+      const now = liveSelection(selectionRef.current, draftRef.current);
       const line = EDITOR_WORDS.notSaved[outcome];
       if (now?.blockId === block.id && now.asking) setAskProblem({ blockId: block.id, text: line });
       else setProblem(line);
@@ -506,7 +516,7 @@ export function SitePageView({
                 setSelection((s) => setAskingFor(s, block.id, open));
               }}
               onAsk={(text) => askFromBar(block, text)}
-              kept={{ ...askBoxOf(block.id), setText: (text) => setAskBox(block.id, { text }) }}
+              kept={full ? { ...askBoxOf(block.id), setText: (text) => setAskBox(block.id, { text }) } : undefined}
             />
           ) : tools ? (
             <ToolBar>{tools}</ToolBar>
@@ -521,6 +531,11 @@ export function SitePageView({
 
   const status = autosave.state.status;
   const frame = frameFor(device, column);
+  // While nothing can change (a conflict, or a publish or restore on its way) the page is drawn
+  // without its editing, so in the full editor its forms are put out of reach on their own; the
+  // words around them can still be selected and copied before Reload.
+  const lockForms = full && !canChange;
+  const outOfReach = (node: ReactNode) => (lockForms ? <div {...INERT}>{node}</div> : node);
   const page = (
     <BlockPage
       draft={draft}
@@ -531,8 +546,8 @@ export function SitePageView({
       t={(key) => parts.words[key] ?? key}
       count={parts.count}
       notes={parts.notes}
-      form={parts.form}
-      status={parts.status}
+      form={outOfReach(parts.form)}
+      status={parts.status && lockForms ? { link: outOfReach(parts.status.link), open: outOfReach(parts.status.open) } : parts.status}
       leaderboard={parts.leaderboard}
       footer={parts.footer}
       edit={canChange ? edit : undefined}
@@ -621,9 +636,7 @@ export function SitePageView({
             <div ref={canvasRef} className={`max-h-[80vh] overflow-auto rounded-lg border border-neutral-200 bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900${selecting ? " pt-6" : ""}`}>
               <style>{EDITOR_CSS}</style>
               {selecting ? <style>{FRAME_CSS}</style> : null}
-              {/* While nothing can change (a conflict, or a publish or restore on its way), the page is out of
-                  reach, so its forms, drawn as visitors get them then, can't be used from here. */}
-              <div className="mx-auto" style={frame.width ? { width: frame.width, zoom: frame.zoom } : undefined} {...(canChange ? {} : INERT)}>
+              <div className="mx-auto" style={frame.width ? { width: frame.width, zoom: frame.zoom } : undefined}>
                 {page}
               </div>
             </div>

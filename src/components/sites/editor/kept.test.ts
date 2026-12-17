@@ -8,6 +8,7 @@ import { pageTokens, type PageTokens } from "@/lib/looks/tokens";
 import { firstDraft } from "@/lib/sites/blocks/firstDraft";
 import { addBlock } from "@/lib/sites/blocks/order";
 import type { PageDraft } from "@/lib/sites/blocks/schema";
+import { EDITOR_WORDS } from "@/lib/sites/vizzy/words";
 
 const shell = { ask: vi.fn(), onCanvasSaved: null };
 vi.mock("@/components/admin/nav/ShellProvider", () => ({ useShell: () => shell }));
@@ -32,7 +33,7 @@ const click = (el: HTMLElement | null) =>
     el!.click();
   });
 
-function mount(draft: PageDraft, vizzy: boolean) {
+function mount(draft: PageDraft, vizzy: boolean, full = true) {
   return act(async () => {
     root.render(
       createElement(SitePageView, {
@@ -55,7 +56,7 @@ function mount(draft: PageDraft, vizzy: boolean) {
         address: "https://fernhill.example/p",
         previewUrl: "https://fernhill.example/preview",
         startEditing: true,
-        full: true,
+        full,
         ...(vizzy ? { vizzy: { idea: "Plants that tell you when they're thirsty", credits: 2 } } : {}),
       }),
     );
@@ -69,6 +70,16 @@ beforeEach(() => {
   document.body.appendChild(host);
   root = createRoot(host);
 });
+
+const offline = () => vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "offline" }), { status: 503 })));
+const first = () => firstDraft(idea, { tenantName: "Fernhill Plants", look: { key: "paper" } }, "en");
+const askToggle = (id: string) => [...host.querySelectorAll<HTMLElement>(`[data-yge-block="${id}"] .yge-bar button`)].find((b) => b.hasAttribute("aria-expanded")) ?? null;
+const askBox = (id: string) => $<HTMLInputElement>(`[data-yge-block="${id}"] .yge-ask input`);
+const typeIn = (input: HTMLInputElement, text: string) =>
+  act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, text);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
 
 afterEach(() => {
   act(() => root.unmount());
@@ -119,5 +130,62 @@ describe("the full editor", () => {
     expect($("[contenteditable]")).toBeNull();
     expect(outOfReach('[data-form="status"]')).toBe(true);
     expect(outOfReach('[data-form="join"]')).toBe(true);
+    // Only the forms: the words around them can still be selected and copied before Reload.
+    expect($(".ygp-h1")).not.toBeNull();
+    expect(outOfReach(".ygp-h1")).toBe(false);
+  });
+
+  it("lets go of a removed block's ask, so one added again starts afresh", async () => {
+    offline();
+    await mount(first(), true);
+    await click($('[data-yge-pick="count"]'));
+    await click(askToggle("count"));
+    await typeIn(askBox("count")!, "shorter please");
+    await click($('[data-yge-block="count"] [data-yge-tool="remove"]'));
+    await click($('[data-yge-add="count"]'));
+    expect($('[data-yge-pick="count"]')!.getAttribute("aria-pressed")).toBe("true");
+    expect(askBox("count")).toBeNull();
+    await click(askToggle("count"));
+    expect(askBox("count")!.value).toBe("");
+  });
+
+  it("says why an ask didn't go on the page when its block was hidden while it waited", async () => {
+    const waiting: Array<(r: Response) => void> = [];
+    vi.stubGlobal("fetch", vi.fn((url: string) => (String(url).endsWith("/draft") ? new Promise<Response>((r) => waiting.push(r)) : Promise.resolve(new Response("{}", { status: 503 })))));
+    await mount(first(), true);
+    // A change waits to save, so the ask waits for it.
+    const field = $("[contenteditable]")!;
+    await act(async () => {
+      field.textContent = "A new heading";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click($('[data-yge-pick="count"]'));
+    await click(askToggle("count"));
+    await typeIn(askBox("count")!, "shorter please");
+    await act(async () => {
+      askBox("count")!.form!.requestSubmit();
+    });
+    await click($('[data-yge-block="count"] [data-yge-tool="hide"]'));
+    for (let i = 0; i < 5 && waiting.length; i++) {
+      await act(async () => {
+        for (const settle of waiting.splice(0)) settle(new Response(JSON.stringify({ error: "offline" }), { status: 503 }));
+        await new Promise((r) => setTimeout(r, 20));
+      });
+    }
+    expect(host.textContent).toContain(EDITOR_WORDS.notSaved.failed);
+    expect(shell.ask).not.toHaveBeenCalled();
+  });
+
+  it("with the full editor off, an ask box starts empty each time, as before", async () => {
+    offline();
+    await mount(first(), true, false);
+    const hero = first().blocks[0]!.id;
+    await click($(`[data-yge-pick="${hero}"]`));
+    await click(askToggle(hero));
+    await typeIn(askBox(hero)!, "punchier");
+    await click($('[data-yge-pick="waitlist"]'));
+    await click($(`[data-yge-pick="${hero}"]`));
+    await click(askToggle(hero));
+    expect(askBox(hero)!.value).toBe("");
   });
 });

@@ -356,6 +356,23 @@ These tools answer "not switched on" until the brand has them: say so plainly.
 """
 
 
+# Application drafts' figure rule, and the same rule while the cap table in application drafts is on
+# (RAISE_CAP_TABLE_ENABLED): then it names the application's own cap table list too, so the two
+# blocks agree on where an answer's figures may come from. Off, Application drafts never names it.
+RAISE_APPLICATIONS_FIGURE_RULE: str = "Every figure must be in the deck or in `figures`."
+RAISE_APPLICATIONS_CAP_FIGURE_RULE: str = (
+    "Every figure must be in the deck, in `figures` or, as Cap table figures in\n"
+    "  application drafts says, in that application's `capTable` list."
+)
+
+
+def raise_applications_instruction(cap_table: bool) -> str:
+    """Application drafts, its figure rule naming the application's cap table list only while that is on."""
+    if not cap_table:
+        return RAISE_APPLICATIONS_INSTRUCTION
+    return RAISE_APPLICATIONS_INSTRUCTION.replace(RAISE_APPLICATIONS_FIGURE_RULE, RAISE_APPLICATIONS_CAP_FIGURE_RULE, 1)
+
+
 # The cap table in application drafts (RAISE_CAP_TABLE_ENABLED): added by the instruction builder only
 # while the app sends `raiseCapTable` "1" (application drafts on for the brand, and this switch), after
 # Cap table figures and Application drafts. It is the one exception to Cap table figures and says only

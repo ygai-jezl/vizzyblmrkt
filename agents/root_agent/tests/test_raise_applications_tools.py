@@ -84,6 +84,19 @@ def test_cap_table_figures_stay_in_the_answers_that_are_offered_them():
     assert "capTable" not in RAISE_APPLICATIONS_INSTRUCTION and "cap table" not in RAISE_APPLICATIONS_INSTRUCTION.lower()
 
 
+def test_both_tools_name_the_applications_cap_table_list_in_their_figure_rule():
+    # Where an answer's figures may come from: the deck, `figures`, and the application's cap table
+    # list only where the instruction allows it. The list is there only with RAISE_CAP_TABLE_ENABLED on.
+    read = " ".join((rt.get_raise_application.__doc__ or "").split())
+    save = " ".join((rt.answer_raise_application.__doc__ or "").split())
+    assert "every figure an answer may use besides" not in read
+    assert "`figures` lists the brand's figures an answer may use besides the deck's own" in read
+    assert "and `application.capTable.figures`, when there, the brand's cap table figures for the whole application: use one of those only where your instruction says you may, and never otherwise." in read
+    assert "Every figure must be in `figures`, the brand's deck or, only where your instruction says you may use one, `application.capTable.figures`;" in save
+    for text in (read, save):
+        assert "\u2014" not in text and "\u2013" not in text and " - " not in text
+
+
 def test_both_tools_answer_not_switched_on_without_making_a_call(monkeypatch):
     _no_call(monkeypatch)
     for state in ({"ctxToken": "tok"}, {"ctxToken": "tok", "raiseApplications": ""}):

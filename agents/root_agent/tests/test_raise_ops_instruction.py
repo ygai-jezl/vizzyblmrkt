@@ -331,13 +331,24 @@ def test_the_application_exception_reaches_raise_ops_only_while_the_cap_table_in
     # RAISE_CAP_TABLE_ENABLED: the app sends `raiseCapTable` "1" only with application drafts on and
     # the switch on. Off, Vizzy is never told a cap table figure may go anywhere but the chat.
     from root_agent_pkg.sub_agents.raise_ops.instruction_builder import cap_table_applications_on
-    from root_agent_pkg.sub_agents.raise_ops.prompts.instruction import RAISE_APPLICATIONS_INSTRUCTION, RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION
+    from root_agent_pkg.sub_agents.raise_ops.prompts.instruction import (
+        RAISE_APPLICATIONS_CAP_FIGURE_RULE,
+        RAISE_APPLICATIONS_FIGURE_RULE,
+        RAISE_APPLICATIONS_INSTRUCTION,
+        RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION,
+        raise_applications_instruction,
+    )
 
     on = build_raise_ops_instruction(_ctx({"raiseApplications": "1", "raiseCapTable": "1"}))
     assert cap_table_applications_on({"raiseApplications": "1", "raiseCapTable": "1"})
     assert on.endswith(RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION.rstrip("\n")) or RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION in on
     # After the rule it makes an exception to, and after the section it applies in.
-    assert on.index(RAISE_CAP_TABLE_INSTRUCTION) < on.index(RAISE_APPLICATIONS_INSTRUCTION) < on.index(RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION)
+    assert on.index(RAISE_CAP_TABLE_INSTRUCTION) < on.index(raise_applications_instruction(True)) < on.index(RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION)
+    # Application drafts' own figure rule names the application's list too, only while it is on.
+    assert RAISE_APPLICATIONS_INSTRUCTION.count(RAISE_APPLICATIONS_FIGURE_RULE) == 1
+    assert RAISE_APPLICATIONS_CAP_FIGURE_RULE in on and RAISE_APPLICATIONS_FIGURE_RULE not in on
+    assert raise_applications_instruction(False) == RAISE_APPLICATIONS_INSTRUCTION
+    assert RAISE_APPLICATIONS_FIGURE_RULE in build_raise_ops_instruction(_ctx({"raiseApplications": "1"}))
     for state in (
         {"raiseApplications": "1"},
         {"raiseApplications": "1", "raiseCapTable": ""},

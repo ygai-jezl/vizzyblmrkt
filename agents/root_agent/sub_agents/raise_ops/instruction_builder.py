@@ -21,7 +21,6 @@ from typing import TYPE_CHECKING
 from ...context.business_profile import profile_block_for
 from ...context.language import language_directive
 from .prompts.instruction import (
-    RAISE_APPLICATIONS_INSTRUCTION,
     RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION,
     RAISE_CAP_TABLE_INSTRUCTION,
     RAISE_OPS_INSTRUCTION,
@@ -29,6 +28,7 @@ from .prompts.instruction import (
     RAISE_ROOM_INSTRUCTION,
     RAISE_ROOM_QUESTIONS_INSTRUCTION,
     RAISE_SHORTLIST_INSTRUCTION,
+    raise_applications_instruction,
 )
 
 if TYPE_CHECKING:
@@ -93,7 +93,7 @@ def build_raise_ops_instruction(ctx: "ReadonlyContext") -> str:
     if room_on(state):
         parts.append(RAISE_ROOM_INSTRUCTION)
     if applications_on(state):
-        parts.append(RAISE_APPLICATIONS_INSTRUCTION)
+        parts.append(raise_applications_instruction(cap_table_applications_on(state)))
     # The one exception to Cap table figures, only while the cap table in application drafts is on.
     if cap_table_applications_on(state):
         parts.append(RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION)

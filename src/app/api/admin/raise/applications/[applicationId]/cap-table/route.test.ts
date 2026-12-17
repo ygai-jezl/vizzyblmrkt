@@ -56,7 +56,14 @@ describe("/api/admin/raise/applications/[applicationId]/cap-table", () => {
     expect(body.questions.some((q) => q.capTable)).toBe(false);
   });
 
-  it("404s for an application that isn't the brand's", async () => {
-    expect((await call("app_nonexistent00000000")).status).toBe(404);
+  it("404s for an application that isn't the brand's: one made under another brand, asked for as this one", async () => {
+    const other = { ...admin, tenantId: "ten_other", userId: "usr_other" } as const;
+    const made = await applicationCreate(other, { name: "Autumn grant", paste: "1. What do you do?" }, { db: store.db as FakeFirestore, granted: async () => true, limited: async () => false });
+    const theirs = (made.body as { id: string }).id;
+    expect(made.status).toBe(201);
+    expect((await call(theirs)).status).toBe(404);
+    // The same id is found by its own brand.
+    session.getAdminContext.mockResolvedValue(other);
+    expect((await call(theirs)).status).toBe(200);
   });
 });

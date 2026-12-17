@@ -86,7 +86,8 @@ export async function introNames(ctx: TenantContext, personIds: readonly string[
     const name = [text(p.firstName), text(p.lastName)].filter(Boolean).join(" ");
     people.set(id, identityScrubber({ name, email: text(p.email) || null }));
     const firm = firmKey ? text(fields[firmKey]) : "";
-    const introducer = routeKey ? introducerName(text(fields[routeKey]), firm) : "";
+    // Links and addresses in Route in are taken out of the pairs as links; their parts ("https", "com") are nobody's name.
+    const introducer = routeKey ? introducerName(text(fields[routeKey]).replace(LINK, " ").replace(/\S+@\S+/g, " "), firm) : "";
     const theirs = fieldNames({ name, firm, introducer }, isEverydayName);
     sets.push(theirs.names);
     for (const f of theirs.takeOut) takeOut.add(f);
@@ -105,7 +106,9 @@ export function introSides(p: Pick<IntroPair, "channel" | "subject" | "body" | "
 
 /** Every word and phrase that may name someone in these pairs: the people's own fields, and the words the pairs write as names. */
 export function namedIn(names: IntroNames, pairs: ReadonlyArray<Pick<IntroPair, "channel" | "subject" | "body" | "offered">>): NameSet {
-  return joinNameSets(names.fields, { ...emptyNameSet(), cap: namedWords(pairs.flatMap(introSides)) });
+  // A firm's or introducer's word the model never sees keeps its own tier (mid sentence), whatever the pairs write.
+  const fromPairs = [...namedWords(pairs.flatMap(introSides))].filter((f) => !names.takeOut.has(f));
+  return joinNameSets(names.fields, { ...emptyNameSet(), cap: new Set(fromPairs) });
 }
 
 /**
@@ -128,11 +131,12 @@ const FIGURE = /[£$€]?\d(?:[\d,]*\d)?(?:\.\d+)?(?:%|\s?(?:k|m|bn|x|thousand|m
 
 /**
  * A pair's words with the person and every fact taken out: their name and address (by the
- * person's scrubber), the firms' and introducers' distinctive words (in any case), then any link,
- * handle, phone number and figure, then each word of `named` by its tier (introNames.ts). What is
+ * person's scrubber), then any link, handle, phone number and figure, then the firms' and
+ * introducers' distinctive words (in any case), then each word of `named` by its tier (introNames.ts). What is
  * left is the shape of the writing, which is all a rule may learn.
  */
 export function scrubIntroText(text: string, scrub: IdentityScrubber, names: Pick<IntroNames, "takeOut">, named: NameSet): string {
-  const facts = markWords(scrub(text), names.takeOut).replace(LINK, "[link]").replace(HANDLE, "[handle]").replace(PHONE, "[phone]").replace(FIGURE, "[figure]");
-  return markNamed(facts, named);
+  // Links first, so a word taken out of the middle of one can't leave the rest of it behind.
+  const facts = scrub(text).replace(LINK, "[link]").replace(HANDLE, "[handle]").replace(PHONE, "[phone]").replace(FIGURE, "[figure]");
+  return markNamed(markWords(facts, names.takeOut), named);
 }

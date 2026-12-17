@@ -299,6 +299,8 @@ describe("the edits learner", () => {
     await message({ personId: ben, at: iso(2) });
     const refuse = JSON.stringify({ rules: ["Mention Ada first."] });
     const d1 = deps({ synthesize: async () => refuse });
+    // An answer that couldn't be read is tried again on the next visit: nothing is kept.
+    expect((await runEditsLearner(w.ctx, run(), deps({ synthesize: async () => "not json" }))).tried).toBeUndefined();
     const first = await runEditsLearner(w.ctx, run(), d1);
     expect(first.outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "refused", reason: "trust", code: "name" });
     expect(first.tried?.["intro.linkedin"]).toMatch(/^2\./);
@@ -360,6 +362,15 @@ describe("the one writer for intro rules", () => {
     expect(await proposeLearnedRules(w.ctx, "intro.linkedin", ok, [a, b], opts)).toMatchObject({ ok: true, v: 1 });
     // Another learn that worked out the same version is refused.
     expect(await proposeLearnedRules(w.ctx, "intro.linkedin", ok, [a, b], opts)).toEqual({ ok: false, reason: "error", code: "moved" });
+  });
+
+  it("reads an email example with its lines, so a Title Case subject and the greeting under it aren't one name, and keeps it as one line", async () => {
+    const a = await message({ at: iso(3), channel: "email" });
+    const b = await message({ personId: ben, at: iso(1), channel: "email" });
+    const example = "Physio Clinics Waste Empty Slots\nHi [name], we help clinics fill empty slots. Open to a call?";
+    expect(await proposeLearnedRules(w.ctx, "intro.email", { op: "add", rules: ["Keep it short."], examples: [example] }, [a, b], { basedOn: 0, now: NOW, db })).toMatchObject({ ok: true, v: 1 });
+    const row = await getPatternVersion(w.ctx, "intro.email", 1, db);
+    expect(row?.items?.find((i) => i.type === "example")?.text).toBe("Physio Clinics Waste Empty Slots Hi [name], we help clinics fill empty slots. Open to a call?");
   });
 
   it("refuses with intro learning off", async () => {

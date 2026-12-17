@@ -69,14 +69,16 @@ describe("a person's own fields", () => {
     expect([...f.names.any]).toEqual(["ben"]);
     expect([...f.names.mid].sort()).toEqual(["craft", "do"]);
     expect([...f.names.cap].sort()).toEqual(["craft ventures", "price", "will"]);
-    expect([...f.names.greeted].sort()).toEqual([]);
+    expect([...f.names.greeted].sort()).toEqual(["do"]);
     expect([...f.takeOut]).toEqual([]);
     const g = fieldNames({ name: "Grace Okafor", firm: "Lead Edge Capital", introducer: introducerName("Intro via Jo Adeyemi at the YC event") }, isEverydayName);
     expect([...g.names.greeted]).toEqual(["grace"]);
     expect([...g.names.any]).toEqual(["okafor"]);
     expect([...g.takeOut].sort()).toEqual(["adeyemi", "edge", "jo", "yc"]);
-    expect([...g.names.cap]).toEqual(expect.arrayContaining(["grace", "edge", "jo", "adeyemi", "yc", "lead edge capital", "lead edge"]));
-    expect([...g.names.mid]).toEqual(["lead"]);
+    // The introducer written with capitals counts as a name; the firm's words and "YC" only mid sentence, as the model never sees them.
+    expect([...g.names.cap].sort()).toEqual(["adeyemi", "grace", "jo", "lead edge", "lead edge capital"]);
+    expect([...g.names.mid].sort()).toEqual(["edge", "lead", "yc"]);
+    expect([...g.names.upper]).toEqual(["lec"]);
   });
 
   it("takes a firm's words without its generic ones, with its whole name as a phrase", () => {
@@ -85,7 +87,7 @@ describe("a person's own fields", () => {
     expect(firmPhrases("First Round Capital")).toEqual(["first round capital", "first round"]);
     expect(firmPhrases("Founders Fund")).toEqual(["founders fund"]);
     expect(introducerName("Introducer: Sam")).toBe("Sam");
-    expect(introducerName("Cold, met at the demo day event")).toBe("");
+    expect(introducerName("Cold, met at the demo event")).toBe("");
   });
 });
 
@@ -156,5 +158,76 @@ describe("a learned rule or example that names someone", () => {
     );
     const han = fieldNames({ name: "", firm: "红杉中国", introducer: "" }, isEverydayName);
     expect(scrubIntroText("我们很喜欢红杉中国的投资", scrub, { takeOut: han.takeOut }, joinNameSets(n, han.names))).not.toContain("红杉中国");
+  });
+});
+
+describe("investors addressed in lower case, firms in links, and names in other languages", () => {
+  // Made-up investors: Mark Hale, Will Fenn, Max Orr, Rose Lund, Grant Ives, Sky Moss, Hope Vale and
+  // Chase Iyer at Story Ventures, Social Capital, Index Ventures and Union Square Ventures; Jan de
+  // Vries, Ana da Silva and Ai Tanaka; introducers through a LinkedIn link and a Product Hunt launch.
+  const people = [
+    { name: "Mark Hale", firm: "Story Ventures", route: "" },
+    { name: "Will Fenn", firm: "Social Capital", route: "https://www.linkedin.com/in/samlee" },
+    { name: "Max Orr", firm: "Index Ventures", route: "Product Hunt launch" },
+    { name: "Rose Lund", firm: "Union Square Ventures", route: "Existing investor" },
+    { name: "Grant Ives", firm: "", route: "" },
+    { name: "Sky Moss", firm: "", route: "" },
+    { name: "Hope Vale", firm: "", route: "" },
+    { name: "Chase Iyer", firm: "", route: "" },
+    { name: "Jan de Vries", firm: "", route: "" },
+    { name: "Ana da Silva", firm: "", route: "" },
+    { name: "Ai Tanaka", firm: "", route: "" },
+  ];
+  const sets = people.map((p) => fieldNames({ name: p.name, firm: p.firm, introducer: introducerName(p.route.replace(/\b(?:https?:\/\/|www\.)\S+/g, " "), p.firm) }, isEverydayName));
+  const names: IntroNames = {
+    people: new Map(people.map((p, i) => [`ct_${i}`, identityScrubber({ name: p.name, email: null })])),
+    fields: joinNameSets(...sets.map((s) => s.names)),
+    takeOut: new Set(sets.flatMap((s) => [...s.takeOut])),
+  };
+  const n = names.fields;
+
+  it("refuses an investor addressed by name in lower case, and a firm's initials", () => {
+    for (const line of [
+      "mark, a mutual friend said we should talk.",
+      "will, a friend said to write.",
+      "max, thanks for reading.",
+      "rose - good to meet at the event.",
+      "grant, your health team came up.",
+      "sky, loved your post.",
+      "hey hope, quick one.",
+      "hey chase - quick one.",
+      "Given USV's focus, this fits.",
+    ])
+      expect(namesSomeone(line, names, n), line).toBe(true);
+    // A name in a Title Case subject is caught by the names the pairs hold, as the learner builds them.
+    const subject = "Intro To Sam Lee At Acme";
+    const withPairs = joinNameSets(n, capOnly(namedWords([{ subject, body: "Hi Ben, a friend suggested I write." }])));
+    expect(namesSomeone(`${subject}\nHi [name], a friend suggested I write.`, names, withPairs)).toBe(true);
+  });
+
+  it("keeps rules that share a word with a firm, an introducer or a name, in English and in other languages", () => {
+    for (const rule of [
+      "Social proof comes after the problem.",
+      "Story before numbers, always.",
+      "Index the ask to one clear question.",
+      "Product first, then the team.",
+      "Launch news goes last.",
+      "Existing customers come before the market size.",
+      "Use Oxford commas.",
+      "Prefer Australian spelling.",
+      "Write 'Speak soon' to sign off.",
+      "Lead with the outcome, not the AI.",
+      "Houd de notitie kort en stel één vraag aan het einde.",
+      "Comece com o resultado de um cliente.",
+      "Physio Clinics Waste Empty Slots\nHi [name], we help clinics fill empty slots. Open to a call?",
+    ])
+      expect(namesSomeone(rule, names, n), rule).toBe(false);
+  });
+
+  it("takes a link out whole whatever Route in holds, and never reads its parts as names", () => {
+    expect([...names.takeOut]).not.toEqual(expect.arrayContaining(["https"]));
+    expect([...names.takeOut].some((w) => ["https", "www", "com", "linkedin"].includes(w))).toBe(false);
+    const scrub = names.people.get("ct_1")!;
+    expect(scrubIntroText("Book at calendly.com/jess-carter/30min or see https://www.fitwell.health/team/tom-baker", scrub, names, n)).toBe("Book at [link] or see [link]");
   });
 });

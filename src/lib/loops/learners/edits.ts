@@ -66,8 +66,8 @@ export interface EditsLearnerResult {
   tried?: Record<string, string>;
 }
 
-/** Refusals that the same pairs would meet again: a name, too many or too long, or an answer that couldn't be read. */
-const TRIED_AGAIN_REFUSES = (reason: LearnReason, code?: string) => reason === "trust" || reason === "full" || (reason === "error" && (code === "answer" || code === "empty"));
+/** Refusals that the same pairs would meet again: a name, or too many or too long. An answer that couldn't be read is tried again on the next visit. */
+const TRIED_AGAIN_REFUSES = (reason: LearnReason) => reason === "trust" || reason === "full";
 
 /** A short key for a set of pairs: the same ids in any order give the same key. */
 export function pairsKey(ids: readonly string[]): string {
@@ -98,8 +98,17 @@ export function rulesFrom(text: string | null): { rules: string[]; examples: str
   const parsed = parseFirstJson(text) as { rules?: unknown; examples?: unknown } | null;
   if (!parsed || !Array.isArray(parsed.rules)) return null;
   const words = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
+  // An example keeps its lines, so an email's subject isn't read with the greeting under it as one name.
+  const lines = (v: unknown) =>
+    typeof v === "string"
+      ? v
+          .split("\n")
+          .map((l) => l.replace(/\s+/g, " ").trim())
+          .filter(Boolean)
+          .join("\n")
+      : "";
   const rules = parsed.rules.map(words).filter(Boolean).slice(0, LOOP_RULES.ruleItems);
-  const examples = (Array.isArray(parsed.examples) ? parsed.examples : []).map(words).filter(Boolean).slice(0, LOOP_RULES.examples);
+  const examples = (Array.isArray(parsed.examples) ? parsed.examples : []).map(lines).filter(Boolean).slice(0, LOOP_RULES.examples);
   return rules.length ? { rules, examples } : null;
 }
 
@@ -172,7 +181,7 @@ export async function runEditsLearner(ctx: TenantContext, run: LearnRun, deps: E
       let key: string | null = null;
       const refused = async (reason: LearnReason, code?: string) => {
         outcomes.push({ scope, outcome: "refused", reason, ...(code ? { code } : {}) });
-        if (key && TRIED_AGAIN_REFUSES(reason, code)) tried[scope] = key;
+        if (key && TRIED_AGAIN_REFUSES(reason)) tried[scope] = key;
         await log({ outcome: "skipped", reason, ...(code ? { code } : {}) }, scope);
       };
       const pointer = pointers.scopes[scope];

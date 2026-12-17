@@ -74,6 +74,9 @@ const COMMON = new Set(
     "building working running raising launching helping making scaling growing thinking looking always hoping interested previously kindly " +
     "sometimes generally typically especially particularly obviously clearly simply truly genuinely personally excuse forgive pardon enclosed " +
     "speaking talking getting seeing reading hearing meeting based besides beyond whilst several lots huge massive fan admirer longtime " +
+    "speak trust sharing circling book booking wishes slot back existing product products launch launched introduced lawyer accountant user users " +
+    "client clients customer customers company startup community program programme accelerator incubator cohort batch alumni school university " +
+    "college job worked boss manager social proof story index " +
     // The words a rule starts with.
     "open keep say mention lead end ask name use start close add cut avoid make give show put share offer sign refer link note state explain " +
     "tell include drop skip swap try aim focus frame highlight address reference personalise personalize stick limit match finish begin mirror " +
@@ -154,51 +157,73 @@ export function nameParts(name: string): string[] {
  * - `greeted`: in any case right after a greeting ("hey will"), else as `cap`: a name that is also an everyday word.
  * - `cap`: written as a name (with a capital, or in a script without capitals) anywhere; words and phrases ("first round").
  * - `mid`: written with a capital in the middle of a sentence only: a plain word that is a name here ("given Craft's focus", not "Craft a short opener").
+ * - `upper`: a firm's initials, written in capitals ("USV's focus"; "ask" stays a word even for All Seasons Kapital).
  *
- * Words in a script without spaces are matched anywhere in a text, in every tier.
+ * `greeted` also counts a word opening a line or a sentence with a comma, dash, colon or "!" after
+ * it, as a name is when addressed ("mark, quick one"). `any` never counts a word of three letters
+ * or fewer written all in capitals ("AI" for someone called Ai). Words in a script without spaces
+ * are matched anywhere in a text, in every tier.
  */
 export interface NameSet {
   any: Set<string>;
   greeted: Set<string>;
   cap: Set<string>;
   mid: Set<string>;
+  upper: Set<string>;
 }
 
-export const emptyNameSet = (): NameSet => ({ any: new Set(), greeted: new Set(), cap: new Set(), mid: new Set() });
+const TIERS = ["any", "greeted", "cap", "mid", "upper"] as const;
+
+export const emptyNameSet = (): NameSet => ({ any: new Set(), greeted: new Set(), cap: new Set(), mid: new Set(), upper: new Set() });
 
 /** One NameSet holding every word of the ones given. */
 export function joinNameSets(...sets: NameSet[]): NameSet {
   const out = emptyNameSet();
-  for (const s of sets) for (const tier of ["any", "greeted", "cap", "mid"] as const) for (const w of s[tier]) out[tier].add(w);
+  for (const s of sets) for (const tier of TIERS) for (const w of s[tier]) out[tier].add(w);
   return out;
 }
 
 /**
- * Where each word of a person's fields goes in a NameSet. Their own name: a plain word (Do, Call)
- * only mid sentence, an everyday name (Will, Grace) after a greeting or as a name, any other part in
- * any case. Their firm and introducer: a plain word mid sentence only, anything else as a name (the
- * words the model sees lose them in any case, through `takeOut`).
+ * Where each word of a person's fields goes in a NameSet. Their own name: a particle written in
+ * lower case ("de", "van") only as a name; a plain word (Do, Call, Hope) mid sentence or when
+ * addressed; an everyday name (Will, Grace) as a name or when addressed; any other part in any
+ * case. Their firm and introducer: out of the words the model sees in any case (`takeOut`, all but
+ * plain words and everyday names), so a rule counts a firm's word only mid sentence and an
+ * introducer written with a capital in Route in as a name; everyday names as a name; the firm's
+ * whole name as a phrase, and its initials in capitals.
  */
 export function fieldNames(person: { name: string; firm: string; introducer: string }, isEveryday: (f: string) => boolean): { names: NameSet; takeOut: Set<string> } {
   const names = emptyNameSet();
   const takeOut = new Set<string>();
-  for (const f of nameParts(person.name)) {
-    if (COMMON.has(f)) names.mid.add(f);
-    else if (isEveryday(f)) {
+  for (const w of wordsOf(person.name)) {
+    const f = w.f;
+    if (lowerCase(w.base)) names.cap.add(f);
+    else if (COMMON.has(f)) {
+      names.mid.add(f);
+      names.greeted.add(f);
+    } else if (isEveryday(f)) {
       names.greeted.add(f);
       names.cap.add(f);
     } else names.any.add(f);
   }
   // Route in's plain words that say where, not who ("from LinkedIn"), never count: a rule says them often.
-  const introducer = nameParts(person.introducer).filter((f) => !FIRM_GENERIC.has(f) && !CHANNELS.has(f));
-  for (const f of [...firmWords(person.firm), ...introducer]) {
+  const introducer = wordsOf(person.introducer).filter((w) => !FIRM_GENERIC.has(w.f) && !CHANNELS.has(w.f));
+  const words = [...firmWords(person.firm).map((f) => ({ f, person: false })), ...introducer.map((w) => ({ f: w.f, person: capitalised(w.base) || caseless(w.base) }))];
+  for (const { f, person: named } of words) {
     if (COMMON.has(f)) names.mid.add(f);
+    else if (isEveryday(f)) names.cap.add(f);
     else {
-      names.cap.add(f);
-      if (!isEveryday(f)) takeOut.add(f);
+      // An introducer written as a name in Route in ("Sam") counts as one anywhere; a firm's word, or
+      // Route in's lower case words, only mid sentence.
+      (named ? names.cap : names.mid).add(f);
+      takeOut.add(f);
     }
   }
   for (const ph of firmPhrases(person.firm)) names.cap.add(ph);
+  const initials = wordsOf(person.firm)
+    .map((w) => w.f[0])
+    .join("");
+  if (initials.length >= 3) names.upper.add(initials);
   return { names, takeOut };
 }
 
@@ -213,6 +238,8 @@ export interface IntroSide {
 
 /** A greeting and a name before a comma: the word after the comma starts the sentence ("Hi Ben, Hope you're well"). */
 const GREETING_COMMA = /^(?:hi|hello|hey|dear|morning|afternoon|evening|good morning|good afternoon)\b[^,.!?]*,$/i;
+/** What follows a name when someone is addressed by it: "mark, …", "rose - …", "sam: …", "max! …". */
+const ADDRESSED = /^[ \t]*(?:[,:!]|[-–—][ \t])/u;
 /** A greeting word, for a name written straight after it in any case ("hey will"). */
 const GREETING = new Set(["hi", "hello", "hey", "dear", "morning", "thanks", "thank", "cheers"]);
 
@@ -297,12 +324,16 @@ function namedAt(text: string, set: NameSet): { words: Word[]; hits: Set<number>
   const hits = new Set<number>();
   words.forEach((w, i) => {
     const prev = words[i - 1];
-    const greeted = Boolean(prev && GREETING.has(prev.f) && /^[ \t]+$/.test(text.slice(prev.at + prev.raw.length, w.at)));
+    const afterGreeting = Boolean(prev && GREETING.has(prev.f) && /^[ \t]+$/.test(text.slice(prev.at + prev.raw.length, w.at)));
+    // Addressed: opening a line or a sentence, with a comma, dash, colon or "!" straight after it ("mark, quick one").
+    const addressed = startsSentence(text, w.at) && ADDRESSED.test(text.slice(w.at + w.raw.length));
+    const shortCaps = w.base.length <= 3 && w.base === w.base.toUpperCase() && !caseless(w.base);
     if (
-      set.any.has(w.f) ||
-      (set.greeted.has(w.f) && greeted) ||
+      (set.any.has(w.f) && !shortCaps) ||
+      (set.greeted.has(w.f) && (afterGreeting || addressed)) ||
       (set.cap.has(w.f) && asName(w.base)) ||
-      (set.mid.has(w.f) && capitalised(w.base) && !startsSentence(text, w.at))
+      (set.mid.has(w.f) && capitalised(w.base) && !startsSentence(text, w.at)) ||
+      (set.upper.has(w.f) && w.base === w.base.toUpperCase() && !caseless(w.base))
     )
       hits.add(i);
   });
@@ -317,7 +348,10 @@ function namedAt(text: string, set: NameSet): { words: Word[]; hits: Set<number>
 }
 
 /** A set's words in a script without spaces, longest first: matched anywhere in a text. */
-const unspacedOf = (set: NameSet) => [...set.any, ...set.greeted, ...set.cap, ...set.mid].filter((n) => UNSPACED.test(n)).sort((a, b) => b.length - a.length);
+const unspacedOf = (set: NameSet) =>
+  TIERS.flatMap((t) => [...set[t]])
+    .filter((n) => UNSPACED.test(n))
+    .sort((a, b) => b.length - a.length);
 
 /** The text with every word of `set` put as `[name]`, each by its tier, a possessive or contraction kept ("[name]'s"). */
 export function markNamed(text: string, set: NameSet): string {
@@ -348,8 +382,18 @@ export function markWords(text: string, words: ReadonlySet<string>): string {
   return markNamed(text, set);
 }
 
-/** Whether a learned rule or example holds two or more capitalised words together, at least one of them not a plain word ("Will Price", not "British English"). */
+/** Whether a learned rule or example holds two or more capitalised words together, at least one of them not a plain word ("Will Price", not "British English" or "Use Oxford"). */
 export function holdsNameRun(text: string): boolean {
-  for (const line of text.split("\n")) for (const run of runsOf(line, wordsOf(line))) if (run.some((w) => !COMMON.has(w.f))) return true;
+  for (const line of text.split("\n")) {
+    const words = wordsOf(line);
+    // A line of four or more words, nearly all capitalised, is an email's subject ("Physio Clinics
+    // Waste Empty Slots"), not a name: the names in it are caught one by one, as `named` holds them.
+    if (words.length >= 4 && words.filter((w) => capitalised(w.base)).length >= words.length * 0.75) continue;
+    for (const run of runsOf(line, words)) {
+      // A plain word starting the sentence is the sentence's, not the name's ("Use Oxford commas").
+      const named = atStart(line, run[0]!.at) && COMMON.has(run[0]!.f) ? run.slice(1) : run;
+      if (named.length >= 2 && named.some((w) => !COMMON.has(w.f))) return true;
+    }
+  }
   return false;
 }

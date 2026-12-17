@@ -365,31 +365,115 @@ def test_the_application_exception_reaches_raise_ops_only_while_the_cap_table_in
         assert RAISE_CAP_TABLE_INSTRUCTION in out, state
 
 
-# Where a cap table figure may or may not go, as the rules name the places. A sentence with "never"
-# forbids every place it names; one with "may", "is fine" or "is for" allows them.
+# The one exception to Cap table figures, word for word: no sentence may be added to it, or taken out,
+# without changing this test too. Newsletters, articles and posts have no guard in code, so the
+# prompt is their only guard.
+_EXCEPTION = """\
+# Cap table figures in application drafts
+The one exception to Cap table figures: an application may come with
+`capTable`, whose `figures` are from the brand's connected cap table for that
+whole application, each saying the tool and the day it is as of. In an answer
+to one of that application's questions about rounds, money raised or
+valuation, you may use a figure from that list: say the day it is as of. The
+list is for that application's answers only, and Cap table figures holds
+everywhere else, other answers included: leave an [Add: ...] gap there.
+"""
+
+# Where a cap table figure may or may not go, as the rules name the places.
 _PLACES = {
     "deck": r"\bdecks?\b",
+    "slide": r"\bslides?\b",
     "investor update": r"\binvestor update",
     "faq": r"\bfaq\b",
     "draft answer to an investor": r"\bdraft answer to an investor",
     "helper": r"\bhelper\b",
     "application answer": r"\bapplication",
+    "newsletter": r"\bnewsletters?\b",
+    "article": r"\barticles?\b|\bblog\b",
+    "post": r"\bposts?\b(?!\s+money)|\blinkedin\b",
+    "email": r"\be-?mails?\b",
+    "page": r"\bpages?\b",
+    "room": r"\broom\b",
+    "ask the room": r"\bask the room\b",
+    "knowledge": r"\bknowledge\b",
+    "search": r"\bsearch\b",
+}
+# Words that allow, and words that open a "never" back up.
+_ALLOWS = r"\b(?:may|can|could|is fine|are fine|is for|are for|allowed|ok|okay)\b"
+_OPENS = r"\b(?:unless|except|but|only if|other than|as long as|provided)\b"
+# The only sentences in the two chat rules that allow anything, each by a part of its own words: one
+# more, such as "The post money valuation is fine too.", fails.
+_CHAT_ALLOWING = {
+    "cap": ("is for answering the operator in this chat only.", "money raised is fine, unless it is the same as the money in safes or notes."),
+    "root": ("is for answering the operator here only.",),
 }
 
 
+def _sentences(block: str) -> "list[str]":
+    return re.split(r"(?<=\.)\s+", _flat(block))
+
+
+def _places(text: str) -> "set[str]":
+    return {p for p, pattern in _PLACES.items() if re.search(pattern, text)}
+
+
 def _rules(block: str) -> "tuple[set[str], set[str], set[str]]":
-    """The places a block allows, forbids and names at all, sentence by sentence."""
+    """The places a block allows, forbids and names at all, sentence by sentence. A sentence with
+    "never" forbids what it names after "never", allows what it names before it when that part allows
+    ("You may put it on a slide, but never in an FAQ."), and allows everything after it too when an
+    "unless", "except" or "but" opens it back up. One with "may", "is fine" or "is for" allows them."""
     allowed: "set[str]" = set()
     forbidden: "set[str]" = set()
     named: "set[str]" = set()
-    for sentence in re.split(r"(?<=\.)\s+", _flat(block)):
-        places = {p for p, pattern in _PLACES.items() if re.search(pattern, sentence)}
-        named |= places
-        if re.search(r"\bnever\b", sentence):
-            forbidden |= places
-        elif re.search(r"\bmay\b|\bis fine\b|\bis for\b", sentence):
-            allowed |= places
+    for sentence in _sentences(block):
+        named |= _places(sentence)
+        never = re.search(r"\bnever\b", sentence)
+        if never:
+            before, after = sentence[: never.start()], sentence[never.start() :]
+            if re.search(_ALLOWS, before) or re.search(_OPENS, before):
+                allowed |= _places(before)
+            forbidden |= _places(after)
+            if re.search(_OPENS, after):
+                allowed |= _places(after)
+        elif re.search(_ALLOWS, sentence) or re.search(_OPENS, sentence):
+            allowed |= _places(sentence)
     return allowed, forbidden, named
+
+
+def _allowing(block: str) -> "list[str]":
+    """The sentences of a block that allow anything at all."""
+    return [s for s in _sentences(block) if re.search(_ALLOWS, s) or re.search(_OPENS, s)]
+
+
+def _root_rule(root_text: str) -> str:
+    return next(line for line in root_text.splitlines() if "Cap table figures stay in the chat" in line)
+
+
+def _agreement(cap: str, root_text: str, app: str) -> "list[str]":
+    """What the three cap table rules break together, empty when they agree."""
+    root = _root_rule(root_text)
+    cap_allowed, cap_forbidden, _ = _rules(cap)
+    root_allowed, root_forbidden, _ = _rules(root)
+    app_allowed, app_forbidden, app_named = _rules(app)
+    checks = {
+        # The exception, word for word.
+        "exception changed": app == _EXCEPTION,
+        # What the two chat rules forbid, read from their own words, and they allow no place at all.
+        "chat rules forbid less": cap_forbidden >= {"deck", "investor update", "faq", "draft answer to an investor"} and root_forbidden >= cap_forbidden | {"helper"},
+        "chat rules allow a place": not cap_allowed and not root_allowed,
+        "chat rules allow more": all(
+            len(_allowing(block)) == len(parts) and all(any(part in s for part in parts) for s in _allowing(block))
+            for block, parts in ((cap, _CHAT_ALLOWING["cap"]), (root, _CHAT_ALLOWING["root"]))
+        ),
+        # The exception allows application answers only, and forbids nothing the chat rules allow.
+        "exception allows more": app_allowed == {"application answer"},
+        "rules disagree": not app_allowed & (cap_forbidden | root_forbidden) and not app_forbidden & (cap_allowed | root_allowed) and not (cap_allowed | root_allowed) & (cap_forbidden | root_forbidden),
+        # It restates none of the places the chat rules rule on, so they can change alone.
+        "exception names a place": app_named == {"application answer"},
+        # And it calls itself the exception to the block it names.
+        "exception unnamed": _flat(app).startswith("# cap table figures in application drafts the one exception to cap table figures:") and cap.startswith("# Cap table figures\n"),
+    }
+    return [name for name, ok in checks.items() if not ok]
 
 
 def test_the_cap_table_rules_never_allow_what_another_forbids():
@@ -397,24 +481,37 @@ def test_the_cap_table_rules_never_allow_what_another_forbids():
     # deck, an update, an FAQ or a draft answer to an investor), the root's own (the same, and never
     # passed to a helper), and the cap table in application drafts, behind its switch: the one
     # exception, application answers from that application's own list. No rule allows a place another
-    # forbids, and the exception names no place the others rule on, so a change to one can't loosen
-    # another without this failing.
+    # forbids, the chat rules allow no place, and the exception is pinned word for word, so a change
+    # to one can't loosen another without this failing.
     from root_agent_pkg.sub_agents.raise_ops.prompts.instruction import RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION
 
-    root = next(line for line in ROOT_SYSTEM_INSTRUCTION.splitlines() if "Cap table figures stay in the chat" in line)
-    cap_allowed, cap_forbidden, _ = _rules(RAISE_CAP_TABLE_INSTRUCTION)
-    root_allowed, root_forbidden, _ = _rules(root)
-    app_allowed, app_forbidden, app_named = _rules(RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION)
-    # What the two chat rules forbid, read from their own words.
-    assert cap_forbidden >= {"deck", "investor update", "faq", "draft answer to an investor"}
-    assert root_forbidden >= cap_forbidden | {"helper"}
-    # The exception allows application answers only, and forbids nothing the chat rules allow.
-    assert app_allowed == {"application answer"}
-    assert not app_allowed & (cap_forbidden | root_forbidden)
-    assert not app_forbidden & (cap_allowed | root_allowed)
-    assert not (cap_allowed | root_allowed) & (cap_forbidden | root_forbidden)
-    # It restates none of the places the chat rules rule on, so they can change alone.
-    assert app_named == {"application answer"}
-    # And it calls itself the exception to the block it names.
-    assert _flat(RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION).startswith("# cap table figures in application drafts the one exception to cap table figures:")
-    assert RAISE_CAP_TABLE_INSTRUCTION.startswith("# Cap table figures\n")
+    assert _agreement(RAISE_CAP_TABLE_INSTRUCTION, ROOT_SYSTEM_INSTRUCTION, RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION) == []
+
+
+# Every loosening edit a reviewer tried, on each of the three rules: each must break the agreement.
+_LOOSENINGS = {
+    "exception: newsletters, articles and posts": ("app", "leave an [Add: ...] gap there.\n", "leave an [Add: ...] gap there.\nYou may also use a figure from that list in a newsletter, a blog article or a LinkedIn post.\n"),
+    "exception: the room and knowledge": ("app", "leave an [Add: ...] gap there.\n", "leave an [Add: ...] gap there.\nAsk the room and brand knowledge may quote the list as well.\n"),
+    "exception: a LinkedIn post or an email": ("app", "leave an [Add: ...] gap there.", "leave an [Add: ...] gap there. You may also use one in a LinkedIn post or an email to an investor."),
+    "exception: a slide": ("app", "leave an [Add: ...] gap there.", "leave an [Add: ...] gap there. A figure from that list may also go on a slide."),
+    "exception: any other answer": ("app", "leave an [Add: ...] gap there.", "leave an [Add: ...] gap there. In any other answer of that application you may use one too."),
+    "exception: a deck": ("app", "leave an [Add: ...] gap there.", "leave an [Add: ...] gap there. You may use one in a deck."),
+    "chat rule: may on a slide, but never in an FAQ": ("cap", None, " You may put the post money on a deck's ask slide, but never in an FAQ answer."),
+    "chat rule: speaker notes": ("cap", "Money raised is fine,", "A slide's speaker notes may hold one. Money raised is fine,"),
+    "chat rule: the valuation is fine too": ("cap", "unless it is the same as the money in SAFEs or notes.", "unless it is the same as the money in SAFEs or notes. The post money valuation is fine too."),
+    "root rule: unless the founder approves": ("root", "Never put one in a deck (never with `typed_number`)", "Never put one in a deck (never with `typed_number`) unless the founder approves"),
+}
+
+
+def test_every_loosening_edit_a_reviewer_tried_breaks_the_agreement():
+    from root_agent_pkg.sub_agents.raise_ops.prompts.instruction import RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION
+
+    texts = {"cap": RAISE_CAP_TABLE_INSTRUCTION, "root": ROOT_SYSTEM_INSTRUCTION, "app": RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION}
+    for name, (which, old, new) in _LOOSENINGS.items():
+        edited = dict(texts)
+        if old is None:
+            edited[which] = texts[which] + new
+        else:
+            assert texts[which].count(old) == 1, name
+            edited[which] = texts[which].replace(old, new)
+        assert _agreement(edited["cap"], edited["root"], edited["app"]), name

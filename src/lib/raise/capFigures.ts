@@ -291,14 +291,17 @@ const NOT_BEFORE = new RegExp(`(?:${patternOf(NOT_A_FIGURE_BEFORE).join("|")})$`
 // A currency before the number: a code (in brackets or not), letters before "$", Rs or RMB, only at the start of a word, so "fraud 12" names no AUD.
 const PRE = `(?<pre>(?<!${LETTER})(?:us\\$|ca\\$|au\\$|nz\\$|hk\\$|[casr]\\$|rs\\.?(?=${H}?\\d)|kr\\.?(?=${H}?\\d)|rmb(?=${H}?\\d))|[£$€₹¥]|(?<!${LETTER})(?:${CODES})(?=${H}|\\d)|\\((?:${CODES})\\)(?=${H}?\\d))?${H}?`;
 // Lakh groups (15,00,000, kept only with ₹ or INR), comma groups, apostrophe groups (12'000'000), space
-// groups of exactly three digits after the first (never a phone number, "415 555 0132"), two or more
+// groups of exactly three digits after the first, as many as there are ("10 240 000 2 classes" is
+// 10,240,000 and 2; two groups then four digits are a phone number, "415 555 0132", see digitsFound), two or more
 // dot groups (10.234.567), digits and a fraction sign ("1\u00bd"), or plain digits with one decimal mark ("0,01985", never 0,019 and 85). After
 // a currency sign, a decimal with no leading zero too ($.21). Never the middle of a number: no digit,
 // dot or comma before it (a dot only after Rs that starts a word, as in Rs.1,98,50,000, never Mrs. or
 // hrs.), no apostrophe group mark after a digit, and no plus sign ("+1 415", a phone number); a quote
 // before a number ('19.85M USD') is fine.
-const NUM = `(?<![\\d,+])(?<!(?<!(?<!${LETTER})rs)\\.)(?<!\\d['\\u2019])(?<num>\\d{1,2}(?:,\\d{2})+,\\d{3}(?![\\d,])(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d{3}){2,}(?:,\\d+)?|\\d{1,3}(?:,\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:['\\u2019]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?![\\d]|[ \\u00a0\\u202f]\\d)(?:\\.\\d+)?|\\d+[\\u00bc-\\u00be\\u2150-\\u215e]|\\d+(?:[.,]\\d+)?|(?<=[$£€₹¥])\\.\\d+)`;
+const NUM = `(?<![\\d,+])(?<!(?<!(?<!${LETTER})rs)\\.)(?<!\\d['\\u2019])(?<num>\\d{1,2}(?:,\\d{2})+,\\d{3}(?![\\d,])(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d{3}){2,}(?:,\\d+)?|\\d{1,3}(?:,\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:['\\u2019]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d+[\\u00bc-\\u00be\\u2150-\\u215e]|\\d+(?:[.,]\\d+)?|(?<=[$£€₹¥])\\.\\d+)`;
 const LAKHS = /^\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d+)?$/;
+/** A number in exactly two space groups ("415 555"). */
+const SPACE_PAIR = /^\d{1,3}[ \u00a0\u202f]\d{3}$/;
 const EXP = "(?:e\\+?(?<exp>\\d{1,2}))?";
 // A scale word ends where a word does, and never has a digit right after it ("10m2" is an area); "mil millones" before "mil".
 const UNIT_WORDS = [
@@ -444,6 +447,8 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
       out.push({ numAt, numEnd: numOnlyEnd, unitEnd: numOnlyEnd, pre, post, share, read: (shown) => ({ readings: [reading(shown)], end: numOnlyEnd }) });
       continue;
     }
+    // Two space groups then a space and four digits are a phone number ("415 555 0132"), not 415,555.
+    if (SPACE_PAIR.test(g.num!) && /^[ \u00a0\u202f]\d{4}/.test(text.slice(numOnlyEnd, numOnlyEnd + 5))) continue;
     const n = numberOf(g.num!);
     if (!n) continue;
     const expEnd = ix.exp ? ix.exp[1] : numOnlyEnd;

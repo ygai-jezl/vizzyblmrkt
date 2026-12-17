@@ -474,6 +474,10 @@ describe("time", () => {
     const numbers = Array.from({ length: 10_000 }, (_, i) => String(i % 100)).join(" ").slice(0, 30_000);
     expect(ms(() => capPlaceMatches([{ where: "answer", text: numbers }], [{ where: "answer", text: numbers.slice(0, 15_000) }], FORMS))).toBeLessThan(500);
     expect(ms(() => capCouldMatch([{ where: "answer", text: `$19 million${" ".repeat(30_000)}x 850 thousand` }]))).toBeLessThan(500);
+    // Space groups read in one pass, however many (round 10 m1: 120 KB of " 000" groups then a digit).
+    const groups = `1${" 000".repeat(30_000)} 1`;
+    expect(groups.length).toBeGreaterThan(120_000);
+    expect(ms(() => capCouldMatch([{ where: "answer", text: groups }]))).toBeLessThan(500);
   });
 });
 

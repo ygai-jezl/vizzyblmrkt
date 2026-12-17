@@ -1047,13 +1047,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["CAP", "nineteen million, eight hundred and fifty thousand dollars"], // Known limit: a join across a comma.
   ["JPY:124000000", "\u4e00\u5104\u4e8c\u5343\u56db\u767e\u4e07\u5186"], // Known limit: numbers in kanji.
   ["CAP", "19 850\n000 USD"], // Known limit: a line break inside a figure.
-  ["SEED", "10 240 000 2 classes"],
-  ["SEED", "Totalt 10 240 000 2 aktieslag"],
-  ["SEED", "Enti\u00e8rement dilu\u00e9 : 10\u202f240\u202f000 1 classe"],
-  ["SEED", "Fully diluted 10 240 000 12 200 000 authorized"],
-  ["SEED", "Pool 1 500 000 14,6 %"],
-  ["CAP", "USD 19 850 000 2026"],
-  ["CAP", "10 000 000 2 classes"],
   ["SEED", "Our $12M 2026 round"],
   ["SEED", "Post money $12M 18 months ago"],
   ["CAP", "Post money: $20M 2 years ago"],
@@ -1108,7 +1101,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["M7", "Post money: +19.85M USD"],
   ["M7", "Post money USD +19,850,000"],
   ["M7", "Fully diluted: +19,850,000 shares"],
-  ["M7", "19 850 000 2 rounds"],
   ["M7", "Strike price: PHP 45"],
   ["M7", "Our 409A strike is PHP 0.4512"],
   ["M7", "Strike price SAR 12.5"],
@@ -1122,12 +1114,9 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["M7B", "Fully diluted: +19,850,000 shares"],
   ["M7B", "SAFEs: +500K USD"],
   ["M7B", "SAFEs: +500,000 USD this month"],
-  ["M7B", "19 850 000 2 rounds"],
-  ["M7B", "Fully diluted 19 850 000 1 Jan 2026"],
   ["M7C", "Strike price: PHP 45"],
   ["M7C", "Post money +19,850,000 USD"],
   ["M7C", "Post money: +19.85M USD"],
-  ["M7C", "Fully diluted 19 850 000 1 Jan 2026"],
 ];
 
 describe("the regression table: every input a reviewer has proved", () => {

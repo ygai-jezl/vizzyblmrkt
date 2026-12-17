@@ -200,7 +200,7 @@ const SCALES: Record<string, number> = {
   cr: 1e7, crs: 1e7, lac: 1e5, lacs: 1e5, l: 1e5,
   // "mil" is a million in English and a thousand in Spanish and Portuguese, so with a currency it is read both ways and without one as a thousand (see digitsFound); "mill" a million.
   mill: 1e6,
-  // Brazilian "mi" and "bi" ("R$ 12 mi", "US$ 1,2 bi"), with a currency only, as "10 mi" is miles.
+  // Brazilian "mi" and "bi" ("R$ 12 mi", "US$ 1,2 bi"), only right after an amount in R$, US$ or BRL, as "10 mi" is miles and "$12 mi hijo" my son.
   mi: 1e6, bi: 1e9,
   // German, Spanish, French, Italian, Portuguese, Dutch, Polish, Romanian, Turkish, Indonesian, Vietnamese, Russian and Ukrainian.
   tausend: 1e3, tsd: 1e3, mila: 1e3, mii: 1e3, tys: 1e3, bin: 1e3, ribu: 1e3, nghìn: 1e3, ngàn: 1e3, тыс: 1e3, тис: 1e3,
@@ -227,6 +227,8 @@ const KRONOR = new Set(["tkr", "mkr", "mdkr"]);
 /** Units that read as a scale only with rupees shown: "15 L" is litres otherwise. */
 const RUPEES_ONLY = new Set(["cr", "crs", "lac", "lacs", "l"]);
 const SHORT_UNITS = new Set(["k", "m", "b", "mm", "mn", "mln"]);
+/** Units that read as a scale only in Brazilian reals or with US$ ("R$ 12 mi", "US$ 1,2 bi", "12 mi BRL"). */
+const BRAZILIAN = new Set(["mi", "bi"]);
 
 /** Horizontal white space: a code or a scale is read on its number's own line only. */
 const H = "[^\\S\\r\\n\\u2028\\u2029]";
@@ -501,9 +503,10 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
         // Lakh groups are read only as rupees.
         if (LAKHS.test(num) && currency !== "INR") return { readings: [], end: expEnd };
         let unit = unitRaw;
-        // A short unit after a space or a hyphen, or mm, mn, mln, mil, mill, mi, bi and bin, is a scale only with a currency,
+        // A short unit after a space or a hyphen, or mm, mn, mln, mil, mill, mi, bi and bin, is a scale only with a currency (mi and bi only in reals or US$),
         // Cr, L or lacs only with rupees, and a count after a rupee code takes no Indian scale.
         if (unit && ((!currency && (NEEDS_CURRENCY.has(unit) || (SHORT_UNITS.has(unit) && gap))) || (RUPEES_ONLY.has(unit) && currency !== "INR") || (!currency && how.rupeeSaid && INDIAN.has(unit)))) unit = "";
+        if (BRAZILIAN.has(unit) && currency !== "BRL" && !(currency === "USD" && /^us\$$/i.test(pre?.text.trim() ?? ""))) unit = "";
         const end = unit && unitSpan ? unitSpan[1] : expEnd;
         // "12 Mkr" says kronor: a krona before it narrows, another currency before it wins.
         if (KRONOR.has(unit)) currency = currencyBetween(currency, "kr");

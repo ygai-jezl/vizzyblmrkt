@@ -159,7 +159,13 @@ describe("a page plan card", () => {
       }),
     )!;
     expect(r.outline?.[0]).toEqual({ name: "Hero", says: "", shown: true });
-    expect(r.outline!.length).toBeLessThanOrEqual(6);
+    expect(r.outline!.length).toBeLessThanOrEqual(11);
+    // An arranged page has up to eleven blocks, so the card keeps every one, down to the Footer.
+    const eleven = Array.from({ length: 12 }, (_, i) => ({ name: i === 10 ? "Footer" : `B${i}`, says: "x", shown: i !== 8 }));
+    const all = asCard(plan({ outline: eleven }))!.outline!;
+    expect(all).toHaveLength(11);
+    expect(all[10]).toEqual({ name: "Footer", says: "x", shown: true });
+    expect(all[8]!.shown).toBe(false);
     // Only the first three looks are read, and of those only the well formed one is kept.
     expect(r.choice?.looks.map((l) => l.key)).toEqual(["dark"]);
     expect(asCard(plan({ choice: { idea: "", looks: [{ key: "paper", label: "Paper" }] } }))).not.toHaveProperty("choice");

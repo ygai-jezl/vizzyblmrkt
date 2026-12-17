@@ -408,6 +408,26 @@ describe("the cap table in application drafts", () => {
     expect(capOfferOf({ state: "off" })).toBeNull();
   });
 
+  it("leaves a made up figure flagged beside a small count the list shows, such as 2 SAFEs or 1 share class", async () => {
+    const reads = {
+      reads: [
+        listRead("cap_totals", [{ keys: { day: "2026-11-25" }, m: { capFullyDiluted: 10_000_000 } }], ["capFullyDiluted"]),
+        listRead("share_classes", [{ keys: { day: "2024-01-10" }, m: { capAuthorizedShares: 12_000_000 } }], ["capAuthorizedShares"]),
+        listRead("rounds", [{ keys: { day: "2026-03-03", kind: "note_block", currency: "USD" }, m: { capCashRaised: 600_000 } }], ["capCashRaised"]),
+        listRead("convertibles", [{ keys: { day: "2026-11-25", currency: "USD" }, m: { capConvertiblesInvested: 600_000, capSafeCount: 2, capNotesOutstanding: 0 } }], ["capConvertiblesInvested", "capSafeCount", "capNotesOutstanding"]),
+      ],
+      failed: [],
+    };
+    const id = await make("1. What traction do you have?");
+    for (const answer of ["We reached $1M in annual revenue last year.", "We reached $2M in annual revenue last year.", "Revenue grew 2x and we have 1 million users.", "We grow 2% a week."]) {
+      const app = (await readApplication(ACME, id, { db }))!;
+      const r = await applicationSave(ACME, id, { baseVersion: app.version, questions: [{ id: app.questions[0]!.id, q: app.questions[0]!.q, answer }] }, deps(realDeps(reads)));
+      const v = saved(r);
+      expect(v.capTable, answer).toMatchObject({ state: "read", figures: expect.arrayContaining([expect.stringContaining("SAFEs: 2")]) });
+      expect(codes(v, 0), answer).toContain("figures");
+    }
+  });
+
   it("holds a cap table figure on a whole read whatever currency it's written with, and a small company's counts", async () => {
     const reads = {
       reads: [

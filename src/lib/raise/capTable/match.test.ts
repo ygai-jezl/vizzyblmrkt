@@ -1,0 +1,80 @@
+import { describe, expect, it } from "vitest";
+import { answerWarnings } from "@/lib/raise/applications/checks";
+import { capHoldsIn, capShownSpansIn, couldHoldCapFigure } from "./match";
+
+// The cap table's matches in application answers. The hold's own (capHoldsIn) is deliberately
+// lenient, since a hold costs an answer only its place in brand search: a number the cap table gave,
+// at the precision shown, with any currency or none, and a count at any size from two significant
+// digits. A copy of a figure as the list printed it (capShownSpansIn) is never flagged as made up,
+// but only as the whole figure. Every figure is made up.
+
+describe("the hold's match", () => {
+  it("holds a money figure the cap table gave, written with any currency or none", () => {
+    const post = [12_400_000];
+    for (const f of ["CHF 12,400,000", "12,400,000 CHF", "CHF 12'400'000", "12.4 million francs", "CHF 12.4M", "$12,400,000", "12,400,000", "12 400 000 €", "12.400.000 CHF", "₹1,24,00,000", "USD12,400,000", "twelve million four hundred thousand"]) {
+      expect(capHoldsIn(`Post money ${f}.`, post), f).toBe(true);
+    }
+    // At the precision shown: "$12M" is 12,400,000 to the nearest million.
+    expect(capHoldsIn("Post money $12M.", post)).toBe(true);
+    for (const f of ["12,500,000", "$12.5M", "12,400,001", "1,240%", "12.4x", "$1M"]) expect(capHoldsIn(`Post money ${f}.`, post), f).toBe(false);
+  });
+
+  it("holds a count at any size from two significant digits", () => {
+    const small = [7_450, 6_000, 2_500, 950, 420, 2];
+    expect(capHoldsIn("We have 7,450 shares fully diluted.", small)).toBe(true);
+    expect(capHoldsIn("Founders hold 6,000 shares of common and investors 2,500 preferred.", small)).toBe(true);
+    expect(capHoldsIn("The pool reserves 950 shares.", small)).toBe(true);
+    expect(capHoldsIn("420 are left.", small)).toBe(true);
+    // One significant digit never holds: "2" SAFEs isn't "2 founders".
+    expect(capHoldsIn("We are 2 founders.", small)).toBe(false);
+    expect(capHoldsIn("We have 7,451 users.", small)).toBe(false);
+  });
+
+  it("holds a price per share, and never a figure inside a longer one", () => {
+    expect(capHoldsIn("Our 409A is 21 cents a share.", [0.21])).toBe(true);
+    expect(capHoldsIn("Our 409A is $0.21.", [0.21])).toBe(true);
+    expect(capHoldsIn("We are worth 1,500,000,000.", [1_500_000])).toBe(false);
+    expect(capHoldsIn("Order 31,500,000.", [1_500_000])).toBe(false);
+  });
+
+  it("could hold any figure of two significant digits while the cap table can't be read, but never a year, a percentage or a multiple", () => {
+    for (const f of ["We have 7,450 shares.", "Pool: 950.", "19,850,000 post money.", "CHF 12.4M.", "We raised $2.5M."]) expect(couldHoldCapFigure(f), f).toBe(true);
+    for (const f of ["We are 3 founders.", "Founded in 2019.", "We grew 40% a month.", "3x in a year.", "We raised $2M.", "We serve cafés."]) expect(couldHoldCapFigure(f), f).toBe(false);
+  });
+});
+
+describe("a copy of a figure as the list printed it", () => {
+  const spans = (text: string, shown: string[]) => capShownSpansIn(text, shown).map((s) => text.slice(s.at, s.end));
+
+  it("is the whole figure, with any run of spaces, and never part of another", () => {
+    expect(spans("We have 10,000,000 shares fully diluted.", ["10,000,000"])).toEqual(["10,000,000"]);
+    expect(spans("Post money was CHF\u00a012,400,000.", ["CHF 12,400,000"])).toEqual(["CHF\u00a012,400,000"]);
+    expect(spans("We have 4 share classes.", ["4"])).toEqual(["4"]);
+    for (const [text, shown] of [
+      ["We are worth 1,500,000,000.", "1,500,000"],
+      ["We are worth 21,500,000.", "1,500,000"],
+      ["We made $1,000,000 in revenue last year.", "1,000,000"],
+      ["Our market is worth €10,000,000 a year.", "10,000,000"],
+      ["Our market is worth CHF 10,000,000 a year.", "10,000,000"],
+      ["Our market is worth 10,000,000 EUR a year.", "10,000,000"],
+      ["We hit $2M ARR.", "2"],
+      ["We hit 2k paying users.", "2"],
+      ["We have 2 million users.", "2"],
+      ["We grow 2% a week.", "2"],
+      ["We grow 2 percent a week.", "2"],
+      ["We grew 4x last year.", "4"],
+      ["We spend $600,000k on ads.", "$600,000"],
+      ["It costs $1.5 a month.", "1"],
+    ] as const) {
+      expect(spans(text, [shown]), `${shown} in ${text}`).toEqual([]);
+    }
+  });
+
+  it("leaves a made up figure around a small count flagged", () => {
+    const check = { values: [], shown: ["1", "2", "4"], unchecked: null };
+    for (const text of ["We reached $1M in annual revenue last year.", "We reached $2M in annual revenue last year.", "Revenue grew 2x and we have 1 million users.", "We grow 2% a week.", "We grew 4x last year."]) {
+      expect(answerWarnings(text, "What traction do you have?", undefined, [], check).map((w) => w.code), text).toContain("figures");
+    }
+    expect(answerWarnings("We have 4 share classes and 2 SAFEs.", "What traction do you have?", undefined, [], check).map((w) => w.code)).not.toContain("figures");
+  });
+});

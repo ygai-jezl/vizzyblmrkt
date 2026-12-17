@@ -40,11 +40,24 @@ export function capSpansIn(text: string, values: readonly CapValue[]): Array<{ a
 
 const SPACE = /[\s\u00a0\u202f]+/gu;
 
+/** Directly before a figure, part of it: a currency sign, a letter, a digit, a digit and a decimal mark, or a sign and a space. */
+const PART_BEFORE = /(?:[\p{Sc}\p{L}\p{N}]|\p{N}[.,]|\p{Sc}[\s\u00a0\u202f])$/u;
+/** A currency code and a space directly before a figure ("CHF 10,000,000"). */
+const CODE_BEFORE = /(?<!\p{L})\p{Lu}{3}[\s\u00a0\u202f]$/u;
+/** Directly after a figure, part of it: a letter (a scale, a unit or x), a digit, a decimal part, a percent sign, a currency sign or ¢. */
+const PART_AFTER = /^(?:[\p{L}\p{N}%\p{Sc}]|[.,]\p{N})/u;
+/** After a space: a scale or a unit ("2 million", "4 x", "2 percent"), a percent sign or a currency sign. */
+const WORD_AFTER = /^[\s\u00a0\u202f]+(?:(?:k|thousand|mm|mn|mln|millions?|m|bn|billions?|b|lakhs?|crores?|cents?|percent|per\s?cent|x)(?!\p{L})|[%\p{Sc}])/iu;
+/** A currency code after a space ("10,000,000 EUR"). */
+const CODE_AFTER = /^[\s\u00a0\u202f]+\p{Lu}{3}(?!\p{L})/u;
+
 /**
  * Where some words hold a figure exactly as the application's list printed it ("CHF 1,500,000",
- * "₹15,00,000", "4"), any run of spaces matching any other, and never inside a longer number. So a
- * figure copied from the list is always known, in any currency or grouping, whatever the shared
- * matcher reads.
+ * "₹15,00,000", "4"), any run of spaces matching any other, as the whole figure: nothing that would
+ * make it another figure sits directly before or after it, such as a sign or a code ("$2" isn't
+ * "2", nor "€10,000,000" "10,000,000"), a scale or a unit ("$2M", "2 million", "2%", "4x"), or more
+ * digits ("1,500,000,000"). So a figure copied from the list is always known, in any currency or
+ * grouping, whatever the shared matcher reads, and a made up one around it is still flagged.
  */
 export function capShownSpansIn(text: string, shown: readonly string[]): Array<{ at: number; end: number }> {
   const out: Array<{ at: number; end: number }> = [];
@@ -53,8 +66,14 @@ export function capShownSpansIn(text: string, shown: readonly string[]): Array<{
       .split(SPACE)
       .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
       .join("[\\s\\u00a0\\u202f]+");
-    const re = new RegExp(`(?<![\\p{N}])(?<![\\p{N}][.,])${body}(?![\\p{N}])(?![.,]\\p{N})`, "gu");
-    for (const m of text.matchAll(re)) out.push({ at: m.index!, end: m.index! + m[0].length });
+    for (const m of text.matchAll(new RegExp(body, "gu"))) {
+      const at = m.index!;
+      const end = at + m[0].length;
+      const before = text.slice(0, at);
+      const after = text.slice(end);
+      if (PART_BEFORE.test(before) || CODE_BEFORE.test(before) || PART_AFTER.test(after) || WORD_AFTER.test(after) || CODE_AFTER.test(after)) continue;
+      out.push({ at, end });
+    }
   }
   return out.sort((a, b) => a.at - b.at);
 }

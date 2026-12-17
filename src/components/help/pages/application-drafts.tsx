@@ -123,7 +123,7 @@ export default function ApplicationDraftsHelp({
           <UL>
             <li>
               A figure copied from the list is never flagged as made up, whatever its size or currency, such as &quot;4&quot; share classes
-              or &quot;CHF 1,500,000&quot;. Nor is one that matches your cap table another way: another figure your tool gives, such as an
+              or &quot;CHF 1,500,000&quot;, when it is copied whole: $2M or 2% is still flagged when the list shows 2 SAFEs. Nor is one that matches your cap table another way: another figure your tool gives, such as an
               earlier round or one share class, or one written rounded, such as $19.9M for $19,850,000, with at least two digits and money
               with its currency shown. Any other figure is flagged for you to check.
             </li>

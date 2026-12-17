@@ -3344,7 +3344,7 @@ describe("The cap table in the Raise kit (RAISE_CAP_TABLE_ENABLED)", () => {
     expect(text).toContain("A number in an answer holds it when your cap table gives that number, to the digits shown, with any currency written or none, such as 19,850,000 or CHF 12.4M for a post money of CHF 12,400,000, and a count of any size, such as 950 shares.");
     expect(text).toContain("a single digit or a zero, such as 4 share classes, never holds an answer, and nor does a percentage or a multiple.");
     // Copied from the list: never flagged, whatever its size or currency.
-    expect(text).toContain('A figure copied from the list is never flagged as made up, whatever its size or currency, such as "4" share classes or "CHF 1,500,000"');
+    expect(text).toContain('A figure copied from the list is never flagged as made up, whatever its size or currency, such as "4" share classes or "CHF 1,500,000", when it is copied whole: $2M or 2% is still flagged when the list shows 2 SAFEs.');
     expect(text).toContain("money with its currency shown");
     expect(text).toContain("raised to date, the sum of the rounds read");
     // The page asks again only when the read failed or took too long, as the code does.

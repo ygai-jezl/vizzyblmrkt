@@ -3353,7 +3353,9 @@ describe("The cap table in the Raise kit (RAISE_CAP_TABLE_ENABLED)", () => {
     expect(text).toContain("A number in an answer holds it when your cap table gives that number, with any currency written or none, in any script's digits.");
     expect(text).toContain("One with a decimal point and three or more digits holds by its first digits, rounded or cut short, whatever follows, such as 19.85, 19.9, 19.8 or 19,85 Millionen for a post money of 19,850,000.");
     expect(text).toContain("Any other holds to the digits shown, with its scale word, such as 19,850,000, $20M, 124 lacs or 1,985万, and a count of any size, in figures or words, such as 950 shares.");
-    expect(text).toContain("a single digit or a zero, such as 4 share classes, never holds an answer, nor does 4,000 against 4 rounds, a percentage or a multiple.");
+    expect(text).toContain("It needs at least two significant digits, so a single digit or a zero, such as 4 share classes or $8M, never holds an answer, nor does 4,000 against 4 rounds, a percentage or a multiple.");
+    // The shared reader's Known limits, as the hold meets them.
+    expect(text).toContain("A number in kanji, one split across lines, and one in two parts with a comma between, such as $19 million, 850 thousand, are read in parts or not at all.");
     // Copied from the list: never flagged, whatever its size or currency.
     expect(text).toContain('A figure copied from the list is never flagged as made up, whatever its size or currency, such as "4" share classes or "CHF 1,500,000", when it is copied whole: $2M, 2 Cr, 2 francs, 2% or 2 times is still flagged when the list shows 2 SAFEs.');
     expect(text).toContain("money with its currency shown");

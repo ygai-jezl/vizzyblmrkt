@@ -154,8 +154,9 @@ export default function ApplicationDraftsHelp({
               its first digits, rounded or cut short, whatever follows, such as 19.85, 19.9, 19.8 or 19,85 Millionen for a post money of
               19,850,000. Any other holds to the
               digits shown, with its scale word, such as 19,850,000, $20M, 124 lacs or 1,985万, and a count of any size, in figures or
-              words, such as 950 shares. It needs at least two digits, so a single digit or a zero, such as 4 share classes, never holds
-              an answer, nor does 4,000 against 4 rounds, a percentage or a multiple.
+              words, such as 950 shares. It needs at least two significant digits, so a single digit or a zero, such as 4 share classes or
+              $8M, never holds an answer, nor does 4,000 against 4 rounds, a percentage or a multiple. A number in kanji, one split across
+              lines, and one in two parts with a comma between, such as $19 million, 850 thousand, are read in parts or not at all.
             </li>
             <li>
               While your cap table connection can&apos;t be read whole for any reason, such as part of it refused, too many reads, no

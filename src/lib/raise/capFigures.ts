@@ -79,8 +79,12 @@ export interface CapFigure {
 
 /** A currency shown: an ISO code, "$" for any dollar, ANY for cents, or null for none. */
 const ANY = "*";
-/** A figure read: where it is (numAt, where its number starts), its value, the precision it shows and its currency. */
-type Figure = { at: number; end: number; numAt?: number; value: number; precision: number; currency: string | null; percent: boolean; perShare: boolean; weak?: boolean };
+/**
+ * A figure read: where it is (numAt, where its number starts), its value, the precision it shows and its currency.
+ * big is the scale it ends with when nothing follows it ("$19 million"), bare that no currency before it is read,
+ * and joined that it is two parts read as one ("$19 million 850 thousand").
+ */
+type Figure = { at: number; end: number; numAt?: number; value: number; precision: number; currency: string | null; percent: boolean; perShare: boolean; weak?: boolean; big?: number; bare?: boolean; joined?: boolean };
 
 const latestDay = (rows: ReadonlyArray<UseRead["rows"][number]>) => rows.reduce<string | null>((d, r) => (r.keys.day && (!d || r.keys.day > d) ? r.keys.day : d), null);
 
@@ -124,7 +128,9 @@ export function capValuesOf(reads: ReadonlyArray<Pick<UseRead, "connectionId" | 
 }
 
 /** Signs and words for a currency, in lower case with no dots and a space for a hyphen ("U.S.-Dollar" is "us dollar"). "$" is any dollar, "¥" yen or yuan. */
-const SIGNS: Record<string, string> = { $: "$", us$: "USD", "us dollar": "USD", "us dollars": "USD", c$: "CAD", ca$: "CAD", a$: "AUD", au$: "AUD", nz$: "NZD", s$: "SGD", hk$: "HKD", r$: "BRL", rmb: "CNY", rs: "INR", "£": "GBP", "€": "EUR", "₹": "INR", "¥": "¥", dollar: "$", dollars: "$", pound: "GBP", pounds: "GBP", euro: "EUR", euros: "EUR" };
+const SIGNS: Record<string, string> = { $: "$", us$: "USD", "us dollar": "USD", "us dollars": "USD", c$: "CAD", ca$: "CAD", a$: "AUD", au$: "AUD", nz$: "NZD", s$: "SGD", hk$: "HKD", r$: "BRL", rmb: "CNY", rs: "INR", "£": "GBP", "€": "EUR", "₹": "INR", "¥": "¥", dollar: "$", dollars: "$", pound: "GBP", pounds: "GBP", euro: "EUR", euros: "EUR",
+  // Dollars in Spanish, Portuguese, Italian, Turkish and Indonesian, and the signs written after a number in Chinese and Japanese.
+  dólar: "$", dólares: "$", dolar: "$", dolares: "$", dollari: "$", 美元: "USD", ドル: "$", 人民币: "CNY", 元: "CNY", 日元: "JPY", 円: "JPY", 欧元: "EUR", 歐元: "EUR", ユーロ: "EUR" };
 /** Codes read in any case, as people write them in lower case too. */
 const ANY_CASE: ReadonlySet<string> = new Set(["USD", "GBP", "EUR", "CAD", "AUD", "NZD", "INR", "SGD", "CHF", "JPY", "CNY", "HKD", "SEK", "NOK", "DKK"]);
 /** Every ISO 4217 code this runtime knows (Carta gives a cap table's currency as one): any other than ANY_CASE counts only written in capitals. */
@@ -162,27 +168,56 @@ function currencyBetween(before: string | null, after: string | null): string | 
   return after && (NARROWS[before]?.has(after) || WORDLIKE.has(before)) ? after : before;
 }
 
-const SCALES: Record<string, number> = { k: 1e3, thousand: 1e3, m: 1e6, mm: 1e6, mn: 1e6, mln: 1e6, mio: 1e6, million: 1e6, millions: 1e6, b: 1e9, bn: 1e9, billion: 1e9, billions: 1e9, lakh: 1e5, lakhs: 1e5, crore: 1e7, crores: 1e7 };
-/** Units that read as a scale only with a currency shown: "3mm aligners" and "10 m" are lengths. */
-const NEEDS_CURRENCY = new Set(["mm", "mn", "mln"]);
+/** Scales, by the unit as written in lower case with no spaces or dots, in the languages YouGrow writes that use digits with a scale word or sign. */
+const SCALES: Record<string, number> = {
+  k: 1e3, thousand: 1e3, m: 1e6, mm: 1e6, mn: 1e6, mln: 1e6, mio: 1e6, million: 1e6, millions: 1e6, b: 1e9, bn: 1e9, billion: 1e9, billions: 1e9, lakh: 1e5, lakhs: 1e5, crore: 1e7, crores: 1e7,
+  // Indian short forms, read only with rupees: "₹1.98 Cr", "Rs 15 L", "15 lacs".
+  cr: 1e7, crs: 1e7, lac: 1e5, lacs: 1e5, l: 1e5,
+  // "mil" is a million in English and a thousand in Spanish and Portuguese, so it is read both ways (see digitFigures); "mill" a million.
+  mill: 1e6,
+  // German, Spanish, French, Italian, Portuguese, Dutch, Polish, Romanian, Turkish, Indonesian, Vietnamese, Russian and Ukrainian.
+  tausend: 1e3, tsd: 1e3, mila: 1e3, mii: 1e3, tys: 1e3, bin: 1e3, ribu: 1e3, nghìn: 1e3, ngàn: 1e3, тыс: 1e3, тис: 1e3,
+  millionen: 1e6, millones: 1e6, millón: 1e6, millon: 1e6, milione: 1e6, milioni: 1e6, milion: 1e6, miliony: 1e6, milionów: 1e6, milioane: 1e6, milhão: 1e6, milhões: 1e6, miljoen: 1e6, milyon: 1e6, juta: 1e6, triệu: 1e6,
+  млн: 1e6, миллион: 1e6, миллиона: 1e6, миллионов: 1e6, мільйон: 1e6, мільйона: 1e6, мільйонів: 1e6,
+  milmillones: 1e9, milliard: 1e9, milliards: 1e9, milliarde: 1e9, milliarden: 1e9, mrd: 1e9, miliardo: 1e9, miliardi: 1e9, miliard: 1e9, miliardy: 1e9, miliardów: 1e9, miliarde: 1e9, bilhão: 1e9, bilhões: 1e9, miljard: 1e9, mld: 1e9, milyar: 1e9, miliar: 1e9, tỷ: 1e9, tỉ: 1e9,
+  млрд: 1e9, миллиард: 1e9, миллиарда: 1e9, миллиардов: 1e9, мільярд: 1e9, мільярда: 1e9, мільярдів: 1e9,
+  // Chinese, Japanese and Korean: ten thousand, a hundred million, ten million and a million.
+  万: 1e4, 萬: 1e4, 만: 1e4, 億: 1e8, 亿: 1e8, 억: 1e8, 千万: 1e7, 千萬: 1e7, 천만: 1e7, 百万: 1e6, 百萬: 1e6,
+};
+/** Units that read as a scale only with a currency shown: "3mm aligners" and "10 m" are lengths, "10 mil" a thickness and "10 bin" bins. */
+const NEEDS_CURRENCY = new Set(["mm", "mn", "mln", "mil", "mill", "bin"]);
+/** Units that read as a scale only with rupees shown: "15 L" is litres otherwise. */
+const RUPEES_ONLY = new Set(["cr", "crs", "lac", "lacs", "l"]);
 const SHORT_UNITS = new Set(["k", "m", "b", "mm", "mn", "mln"]);
 
 // A currency before the number: a code (in brackets or not), letters before "$", Rs or RMB, only at the start of a word, so "fraud 12" names no AUD.
 const PRE = `(?<pre>(?<![a-z])(?:us\\$|ca\\$|au\\$|nz\\$|hk\\$|[casr]\\$|rs\\.?(?=\\s?\\d)|rmb(?=\\s?\\d))|[£$€₹¥]|(?<![a-z])(?:${CODES})(?=[\\s\\d])|\\((?:${CODES})\\)(?=\\s?\\d))?\\s?`;
 // Lakh groups (15,00,000, kept only with ₹ or INR), comma groups, apostrophe groups (12'000'000), space
-// groups, two or more dot groups (10.234.567), or plain digits with one decimal mark. After a currency
+// groups, two or more dot groups (10.234.567), or plain digits with one decimal mark ("0,01985", never 0,019 and 85). After a currency
 // sign, a decimal with no leading zero too ($.21). Never the middle of a number: no digit, dot or comma
 // before it (a dot only after Rs, as in Rs.1,98,50,000), and no apostrophe group mark after a digit; a
 // quote before a number ('19.85M USD') is fine.
-const NUM = "(?<![\\d,])(?<!(?<!rs)\\.)(?<!\\d['\\u2019])(?<num>\\d{1,2}(?:,\\d{2})+,\\d{3}(?![\\d,])(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d{3}){2,}(?:,\\d+)?|\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d{1,3}(?:['\\u2019]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d+(?:[.,]\\d+)?|(?<=[$£€₹¥])\\.\\d+)";
+const NUM = "(?<![\\d,])(?<!(?<!rs)\\.)(?<!\\d['\\u2019])(?<num>\\d{1,2}(?:,\\d{2})+,\\d{3}(?![\\d,])(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d{3}){2,}(?:,\\d+)?|\\d{1,3}(?:,\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:['\\u2019]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d+(?:[.,]\\d+)?|(?<=[$£€₹¥])\\.\\d+)";
 const LAKHS = /^\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d+)?$/;
 const EXP = "(?:e\\+?(?<exp>\\d{1,2}))?";
-const UNIT = "(?:(?<gap>\\s?-?\\s?)(?<unit>%|per\\s?cent|percent|pc|thousand|millions?|billions?|lakhs?|crores?|u\\.?\\s?s\\.?\\s?cents?|cents?|mio\\.?|mln\\.?|mm|mn\\.?|bn\\.?|k|m|b)(?![a-z])|\\s?(?<cent>¢))?";
+// A scale word ends where a word does, in Latin or Cyrillic letters; "mil millones" before "mil".
+const UNIT_WORDS = [
+  "%", "per\\s?cent", "percent", "pc", "thousand", "millions?", "billions?", "lakhs?", "crores?", "u\\.?\\s?s\\.?\\s?cents?", "cents?",
+  "tausend", "tsd\\.?", "mila", "mii", "tys\\.?", "bin", "ribu", "nghìn", "ngàn", "тыс\\.?", "тис\\.?",
+  "mil\\s+millones", "millionen", "mill[oó]n(?:es)?", "milion(?:[eiy]|ów)?", "milioane", "milh(?:ão|ões)", "miljoen", "milyon", "juta", "triệu",
+  "млн\\.?", "миллион(?:а|ов)?", "мільйон(?:а|ів)?",
+  "milliard(?:s|e|en)?", "miliard(?:[oiy]|ów|e)?", "miliar", "bilh(?:ão|ões)", "miljard", "milyar", "mrd\\.?", "mld\\.?", "t[ỷỉ]",
+  "млрд\\.?", "миллиард(?:а|ов)?", "мільярд(?:а|ів)?",
+  "千万", "千萬", "百万", "百萬", "万", "萬", "億", "亿", "천만", "만", "억",
+  "crs?\\.?", "lacs?", "mio\\.?", "mln\\.?", "mill\\.?", "mil\\.?", "mm", "mn\\.?", "bn\\.?", "k", "m", "b", "l",
+].join("|");
+const UNIT = `(?:(?<gap>\\s?-?\\s?)(?<unit>${UNIT_WORDS})(?:(?<=[万萬億亿만억])|(?![a-z\\u00c0-\\u024f\\u0400-\\u04ff]))|\\s?(?<cent>¢))?`;
 // After the number, or after a hyphen ("12-million-dollar"): a code or a word ("US dollars", "U.S. dollars",
 // "US-Dollar", "US$", "U.S.$", "RMB"), in brackets or not, or a sign right after a scale ("12 M$", "1,5 M€").
 // Read ahead, never taken: a code between two figures ("19.85M USD 18.2M EUR", "$19.85M (EUR 18.2M)") is
 // the one before's code after it and the next one's code before it, and each figure weighs its own.
-const POST = `(?<after>(?:[\\s-]?\\(?(?<post>u\\.?\\s?s\\.?[\\s-]?dollars?|u\\.?\\s?s\\.?\\s?\\$(?!\\d)|rmb|${CODES}|dollars?|pounds?|euros?|[$£€₹¥](?!\\d))\\)?(?![a-z]))?)`;
+// "de", "di" or "d'" before it too ("12 millones de dólares", "12 millions d'euros"), and the signs Chinese and Japanese write after a number ("12億円").
+const POST = `(?<after>(?:[\\s-]?(?:(?:de|di)\\s|d['\\u2019])?\\(?(?<post>u\\.?\\s?s\\.?[\\s-]?dollars?|u\\.?\\s?s\\.?\\s?\\$(?!\\d)|rmb|${CODES}|dollars?|d[oó]lar(?:es)?|dollari|pounds?|euros?|人民币|美元|日元|欧元|歐元|円|元|ドル|ユーロ|[$£€₹¥](?!\\d))\\)?(?![a-z]))?)`;
 const SHARE = "(?<share>(?:\\s+(?:a|per|each)\\s+|\\s?\\/\\s?)share(?![a-z]))?";
 const DIGITS = new RegExp(`${PRE}${NUM}${EXP}${UNIT}(?=${POST}${SHARE})`, "gi");
 
@@ -232,25 +267,29 @@ function digitFigures(text: string): Figure[] {
       const at = pre && !withPre ? numAt : start + (whole.length - whole.trimStart().length);
       // The figure runs to its code after it and "a share", read ahead (clamped to the next figure in figuresIn).
       let end = start + whole.length + (post ? (after ?? "").length : 0) + (share ?? "").length;
-      // A short unit after a space or a hyphen, or mm, mn and mln, is a scale only with a currency.
-      if (unit && !currency && (NEEDS_CURRENCY.has(unit) || (SHORT_UNITS.has(unit) && gap))) {
+      // A short unit after a space or a hyphen, or mm, mn, mln, mil, mill and bin, is a scale only with a currency, and Cr, L or lacs only with rupees.
+      if (unit && ((!currency && (NEEDS_CURRENCY.has(unit) || (SHORT_UNITS.has(unit) && gap))) || (RUPEES_ONLY.has(unit) && currency !== "INR"))) {
         unit = "";
         const numEnd = whole.indexOf(num!) + num!.length;
         end = start + numEnd + (whole.slice(numEnd).match(/^e\+?\d{1,2}/i)?.[0].length ?? 0);
       }
       const percent = unit === "%" || /^per\s?cent$|^percent$|^pc$/.test(unit);
-      let scale = SCALES[unit] ?? 1;
-      if (/^(?:us)?cents?$|^¢$/.test(unit)) {
-        scale = 0.01;
-        currency = currency ?? (unit.startsWith("us") ? "USD" : ANY);
+      // "$12 mil" is twelve million in English and twelve thousand in Spanish and Portuguese ("R$ 12 mil"): read both.
+      for (let scale of unit === "mil" ? [1e6, 1e3] : [SCALES[unit] ?? 1]) {
+        if (/^(?:us)?cents?$|^¢$/.test(unit)) {
+          scale = 0.01;
+          currency = currency ?? (unit.startsWith("us") ? "USD" : ANY);
+        }
+        const tens = 10 ** Number(exp ?? 0);
+        // "Rs" before a number is rupees, or restricted stock, a port or a car ("RS 10,000,000", "RS 232"): read both ways, and
+        // as rupees it makes a figure one that could match only as a count would, or said per share.
+        const rupeeWord = withPre && currency === "INR" && /^rs\.?$/i.test(pre!.trim());
+        // A scale with nothing after it may be followed by a smaller part ("$19 million 850 thousand"), joined in figuresIn.
+        const big = scale >= 1e3 && !post && !share && !percent ? scale : undefined;
+        const figure: Figure = { at, end, numAt, value: n.value * tens * scale, precision: 10 ** -n.decimals * tens * scale, currency, percent, perShare: !!share, ...(rupeeWord ? { weak: true } : {}), ...(big ? { big } : {}), bare: at === numAt };
+        out.push(figure);
+        if (currency && (WORDLIKE.has(currency) || rupeeWord)) out.push({ ...figure, at: rupeeWord ? numAt : figure.at, currency: null, weak: undefined, bare: true });
       }
-      const tens = 10 ** Number(exp ?? 0);
-      // "Rs" before a number is rupees, or restricted stock, a port or a car ("RS 10,000,000", "RS 232"): read both ways, and
-      // as rupees it makes a figure one that could match only as a count would, or said per share.
-      const rupeeWord = withPre && currency === "INR" && /^rs\.?$/i.test(pre!.trim());
-      const figure = { at, end, numAt, value: n.value * tens * scale, precision: 10 ** -n.decimals * tens * scale, currency, percent, perShare: !!share, ...(rupeeWord ? { weak: true } : {}) };
-      out.push(figure);
-      if (currency && (WORDLIKE.has(currency) || rupeeWord)) out.push({ ...figure, at: rupeeWord ? numAt : figure.at, currency: null, weak: undefined });
     }
   }
   return out;
@@ -275,7 +314,7 @@ const WORDS = new RegExp(
 );
 
 /** A number in words, with the precision its words show: "twenty million" to the nearest million, "a hundred and twenty thousand" to the nearest thousand. */
-function wordFigure(raw: string): { value: number; precision: number } | null {
+function wordFigure(raw: string): { value: number; precision: number; big?: number } | null {
   const words = raw.toLowerCase().split(/[\s-]+/).filter((x) => x && x !== "and");
   let total = 0;
   let current = 0;
@@ -324,12 +363,14 @@ function wordFigure(raw: string): { value: number; precision: number } | null {
     precision = step;
   }
   const value = total + current;
-  return value > 0 ? { value, precision } : null;
+  // A number that ends with a scale word ("nineteen million") may be followed by a smaller part, joined in figuresIn.
+  return value > 0 ? { value, precision, big: !current && !decimals && lastBig ? lastBig : undefined } : null;
 }
 
 /** Characters that show nothing, dropped next to a digit: zero width spaces and joiners, the word joiner and a soft hyphen. */
 const INVISIBLE = /[\u200b-\u200d\u2060\u00ad]/;
 const ND = /\p{Nd}/u;
+const MARK = /\p{M}/u;
 /** The value of a decimal digit in any script: digits come in runs of ten from zero, so it is its place in its run. */
 function digitOf(cp: number): number {
   let start = cp;
@@ -354,16 +395,18 @@ function normalisedWithPlaces(text: string): { text: string; from: number[]; to:
   let at = 0;
   const digitLike = (c: string | undefined) => !!c && (ND.test(c) || /^[0-9]$/.test(c.normalize("NFKC")));
   for (let i = 0; i < chars.length; i++) {
-    const c = chars[i]!;
-    const end = at + c.length;
+    let c = chars[i]!;
     if (INVISIBLE.test(c)) {
       let j = i + 1;
       while (j < chars.length && INVISIBLE.test(chars[j]!)) j++;
       if (/\d$/.test(out) || digitLike(chars[j])) {
-        at = end;
+        at += c.length;
         continue;
       }
     }
+    // A letter and the marks on it are read together, so a word written with combining accents reads as one written composed.
+    while (i + 1 < chars.length && MARK.test(chars[i + 1]!)) c += chars[++i]!;
+    const end = at + c.length;
     const plain = /\p{No}/u.test(c) ? c : c.normalize("NFKC");
     for (const x of plain) {
       const cp = x.codePointAt(0)!;
@@ -396,6 +439,36 @@ function figuresIn(raw: string): Figure[] {
   return figuresInPlain(text).map((f) => ({ ...f, at: back(f.at), end: backEnd(f.end), ...(f.numAt === undefined ? {} : { numAt: back(f.numAt) }) }));
 }
 
+/** What may sit between two parts of one number on one line: a space, a comma or "and". */
+const JOIN = /^[ \t\u00a0]*,?[ \t\u00a0]*(?:and[ \t\u00a0]+)?$/i;
+
+/**
+ * Two parts of one number, as one figure: a part that ends with a scale and shows it whole ("$19
+ * million", "nineteen million") and a smaller one right after it with no currency before it ("850
+ * thousand", "eight hundred and fifty thousand dollars"), so "$19 million 850 thousand" is $19,850,000
+ * to the thousand. The parts are kept too, so a part that is a cap figure on its own still matches.
+ */
+function joinedParts(text: string, figures: readonly Figure[]): Figure[] {
+  const out: Figure[] = [];
+  let open: Figure[] = [];
+  const places = [...new Set(figures.map((f) => f.at))];
+  for (const at of places) {
+    const here = figures.filter((f) => f.at === at);
+    const joined: Figure[] = [];
+    for (const a of open) {
+      for (const b of here) {
+        if (!a.big || !b.bare || b.percent || b.value >= a.big || a.precision < a.big || !JOIN.test(text.slice(a.end, b.at))) continue;
+        const currency = currencyBetween(a.currency, b.currency);
+        if (joined.some((j) => j.currency === currency && j.value === a.value + b.value)) continue;
+        joined.push({ ...b, at: a.at, numAt: a.numAt ?? a.at, value: a.value + b.value, currency, weak: a.weak, bare: a.bare, joined: true });
+      }
+    }
+    out.push(...joined);
+    open = [...here, ...joined];
+  }
+  return out;
+}
+
 /** Every figure in some plain words, where it is: digits as read above, and numbers in words. */
 function figuresInPlain(text: string): Figure[] {
   const out = digitFigures(text);
@@ -419,15 +492,18 @@ function figuresInPlain(text: string): Figure[] {
     // A word read as no currency ("all twelve million"), or one a code after replaced, is no part of the figure.
     const pre = currencyOf(g.pre);
     const from = g.pre && (!pre || (currency !== pre && !(currency && NARROWS[pre]?.has(currency)))) ? at + m[0].indexOf(g.num ?? "") : at;
-    const figure = { at: from, end: at + m[0].length + (g.cur ? (g.after ?? "").length : 0) + (g.share ?? "").length, value, precision, currency, percent: !!g.pct, perShare: !!g.share };
+    const big = f.big && !g.cur && !g.share && !g.pct ? f.big : undefined;
+    const figure: Figure = { at: from, end: at + m[0].length + (g.cur ? (g.after ?? "").length : 0) + (g.share ?? "").length, value, precision, currency, percent: !!g.pct, perShare: !!g.share, ...(big ? { big } : {}), bare: from === at && !g.pre };
     out.push(figure);
     if (currency && WORDLIKE.has(currency)) out.push({ ...figure, currency: null });
   }
   out.sort((a, b) => a.at - b.at);
+  out.push(...joinedParts(text, out));
+  out.sort((a, b) => a.at - b.at);
   // A code read ahead may be the next figure's own: a figure's span stops where the next one starts.
   for (let i = 0; i < out.length; i++) {
     const next = out.slice(i + 1).find((f) => f.at > out[i]!.at);
-    if (!next || out[i]!.end <= next.at) continue;
+    if (out[i]!.joined || !next || out[i]!.end <= next.at) continue;
     let end = Math.max(next.at, out[i]!.at + 1);
     while (end > out[i]!.at + 1 && /\s/.test(text[end - 1]!)) end--;
     out[i] = { ...out[i]!, end };
@@ -525,10 +601,14 @@ export function capPlacesThatCouldMatch(places: readonly CapPlace[], before: rea
 /** Each figure in some words that matches one of the cap figures, in order: where it is, and which figure it matched first. */
 export function capFiguresIn(text: string, values: readonly CapValue[]): CapFigure[] {
   if (!values.length || !text.trim()) return [];
-  return figuresIn(text).flatMap((f) => {
+  const found = figuresIn(text).flatMap((f) => {
     const c = values.find((v) => textMatches(f, v));
-    return c ? [{ at: f.at, end: f.end, meaning: c.meaning, connector: c.connector }] : [];
+    return c ? [{ at: f.at, end: f.end, meaning: c.meaning, connector: c.connector, joined: !!f.joined }] : [];
   });
+  // A part of a number matched as a whole ("$19 million" in "$19 million 850 thousand") is shown as the whole.
+  return found
+    .filter((f) => !found.some((j) => j !== f && j.joined && j.at <= f.at && f.end <= j.end && (j.at < f.at || f.end < j.end)))
+    .map(({ joined: _joined, ...f }) => f);
 }
 
 /** The cap figure a number typed or charted matches exactly, or null. */

@@ -121,7 +121,8 @@ const SCALES: Record<string, number> = { k: 1e3, thousand: 1e3, m: 1e6, mm: 1e6,
 const NEEDS_CURRENCY = new Set(["mm", "mn", "mln"]);
 const SHORT_UNITS = new Set(["k", "m", "b", "mm", "mn", "mln"]);
 
-const PRE = "(us\\$|ca\\$|au\\$|nz\\$|[cas]\\$|[£$€₹]|(?:usd|gbp|eur|cad|aud|nzd|inr|sgd)(?=[\\s\\d]))?\\s?";
+// A currency before the number: a code or a letter before "$" only at the start of a word, so "fraud 12" names no AUD.
+const PRE = "((?<![a-z])(?:us\\$|ca\\$|au\\$|nz\\$|[cas]\\$)|[£$€₹]|(?<![a-z])(?:usd|gbp|eur|cad|aud|nzd|inr|sgd)(?=[\\s\\d]))?\\s?";
 // Comma groups, space groups, two or more dot groups (10.234.567), or plain digits with one decimal mark.
 // After a currency sign, a decimal with no leading zero too ($.21).
 const NUM = "(?<![\\d.,])(\\d{1,3}(?:\\.\\d{3}){2,}(?:,\\d+)?|\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d+(?:[.,]\\d+)?|(?<=[$£€₹])\\.\\d+)";

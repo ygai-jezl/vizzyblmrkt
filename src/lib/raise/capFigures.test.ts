@@ -168,6 +168,16 @@ describe("matching figures against the cap figures", () => {
     expect(meaning("version .21 a share")).toEqual([]);
   });
 
+  it("reads a currency code only at the start of a word, so fraud, Europe or a cadence names none", () => {
+    const aud = capValuesOf([read("round_values", [{ keys: { day: "2026-05-05", currency: "AUD" }, m: { capPostMoney: 12_000_000 } }])]);
+    const on = (t: string) => capPlaceMatches([{ where: "answer", text: t }], [], aud).map((m) => m.meaning);
+    for (const t of ["Stopped fraud 12 million times", "Stopped fraud 12M times", "Applaud 12,000,000 sign-ups", "Mercad 12M visits", "Europe 12M people"]) expect(on(t), t).toEqual([]);
+    expect(on("AUD 12M post money")).toEqual(["capPostMoney"]);
+    expect(on("Stopped fraud, AUD 12M post money")).toEqual(["capPostMoney"]);
+    expect(capCouldMatch([{ where: "answer", text: "Blocked fraud 15 times" }])).toBe(false);
+    expect(capCouldMatch([{ where: "answer", text: "AUD 15M" }])).toBe(true);
+  });
+
   it("checks numbers typed, in a series or charted by equality, with their unit and a currency for money", () => {
     const m = capPlaceMatches(
       [

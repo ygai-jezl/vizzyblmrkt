@@ -337,8 +337,8 @@ const NOT_BEFORE = new RegExp(`(?:${patternOf(NOT_A_FIGURE_BEFORE).join("|")})$`
 /** Any currency sign but the cent sign, which is read after a number as cents. */
 const SIGN = "[^\\P{Sc}\u00a2]";
 // A currency before the number: a code (in brackets or not), letters before "$", Rs, kr or RMB, only at the start of a word, so "fraud 12" names
-// no AUD and "naver.co.kr 24/7" no krona; or any currency sign.
-const PRE = `(?<pre>(?<!${LETTER}|\\.)(?:us\\$|ca\\$|au\\$|nz\\$|hk\\$|[casr]\\$|rs\\.?(?=${H}?\\d)|kr\\.?(?=${H}?\\d)|rmb(?=${H}?\\d)|euros?(?=${H}?\\d)|rupees?(?=${H}?\\d))|${SIGN}|(?<!${LETTER}|\\.)(?:${CODES})(?=${H}|\\d)|\\((?:${CODES})\\)(?=${H}?\\d))?${H}?`;
+// no AUD, and kr never after a dot either, so "naver.co.kr 24/7" names no krona ("c.USD 19.85M" is US dollars); or any currency sign.
+const PRE = `(?<pre>(?<!${LETTER})(?:us\\$|ca\\$|au\\$|nz\\$|hk\\$|[casr]\\$|rs\\.?(?=${H}?\\d)|(?<!\\.)kr\\.?(?=${H}?\\d)|rmb(?=${H}?\\d)|euros?(?=${H}?\\d)|rupees?(?=${H}?\\d))|${SIGN}|(?<!${LETTER})(?:${CODES})(?=${H}|\\d)|\\((?:${CODES})\\)(?=${H}?\\d))?${H}?`;
 // Lakh groups (15,00,000, kept only with ₹ or INR), comma groups, apostrophe groups (12'000'000), space
 // groups of exactly three digits after the first, as many as there are ("10 240 000 2 classes" is
 // 10,240,000 and 2; two groups then four digits are a phone number, "415 555 0132", see digitsFound), two or more
@@ -363,19 +363,22 @@ const UNIT_WORDS = [
   "آلاف", "ألف", "الف", "ملايين", "مليون", "مليارات", "مليار", "بليون",
   "mdkr", "[mt]kr", "crs?\\.?", "lacs?", "mio\\.?", "mln\\.?", "mill\\.?", "mil\\.?", "mi", "bil\\.?", "bln\\.?", "bi", "mm", "mn\\.?", "bn\\.?", "k", "m", "b", "l",
 ].join("|");
-/** Chinese, Japanese and Korean scales, longest first. */
-const CJK_WORDS = ["千万", "千萬", "百万", "百萬", "천만", "백만", "万", "萬", "億", "亿", "千", "만", "억", "천"].join("|");
+/** Chinese, Japanese and Korean scales, longest first: the big ones, then 千 and 천, which are checked against what follows them. */
+const CJK_BIG = ["千万", "千萬", "百万", "百萬", "천만", "백만", "万", "萬", "億", "亿", "만", "억"].join("|");
+const CJK_SMALL = "[千천]";
 /**
- * What a Chinese, Japanese or Korean scale may have right after it in Han or Hangul: another scale,
- * a currency ("円", "元", "원", "달러", "美元", "米ドル") or a count word ("人", "名", "株", "件", "명",
- * "주", "개", "건"). Before any other ("千葉", "千克", "千米", "千瓦", "천연", "万博") it is a word, not a scale.
+ * What 千 or 천 may have right after it in Han or Hangul: another scale, a currency ("円", "元", "원",
+ * "달러", "美元", "米ドル") or a count word ("人", "名", "株", "件", "명", "주", "개", "건"). Before any
+ * other ("千葉", "千克", "千米", "千瓦", "천연") it is a word, not a scale. A big scale is read before any
+ * word ("12万用户", "3億年", "100만대"), as words that start with one ("万博", "만화") come after a space;
+ * and no scale follows a space.
  */
 const CJK_NEXT = "(?:[千百十万萬億亿兆천백십만억조]|円|元|원|달러|美元|美金|米ドル|人民币|日元|欧元|歐元|유로|[人名株件명주개건])";
 const CJK_ENDS = `(?:(?![\\p{sc=Han}\\p{sc=Hangul}])|(?=${CJK_NEXT}))`;
-// A scale word after a space or a hyphen, or none, never with a digit or a superscript right after it
-// ("10m2", "10m²" and "10m³" are areas and volumes); a Chinese, Japanese or Korean scale right after the
-// digits only, which may have more digits right after it when it is a big one ("1億2000万円").
-const UNIT = `(?:(?<gap>${H}?-?${H}?)(?<unit>${UNIT_WORDS})(?!${LETTER}|\\d|[\u00b2\u00b3\u00b9\u2070-\u2079])|(?<cjk>${CJK_WORDS})(?:(?<=[万萬億亿만억])|(?!\\d))${CJK_ENDS}|${H}?(?<cent>¢))?`;
+// A scale word after a space or a hyphen, or none, never with a digit right after it ("10m2" is an area; "10m²"
+// and "10m³" are too, see digitsFound, while "$12M¹" is a footnote); a Chinese, Japanese or Korean scale right after the
+// digits only, which may have more digits right after it when it is a big one ("1億2000万円"), and only 千 and 천 are checked against the word after them.
+const UNIT = `(?:(?<gap>${H}?-?${H}?)(?<unit>${UNIT_WORDS})(?!${LETTER}|\\d)|(?<cjk>(?:${CJK_BIG})|${CJK_SMALL}(?!\\d)${CJK_ENDS})|${H}?(?<cent>¢))?`;
 // After the number, or after a hyphen ("12-million-dollar"): a code or a word ("US dollars", "U.S. dollars",
 // "US-Dollar", "US$", "U.S.$", "RMB"), in brackets or not, or a sign right after a scale ("12 M$", "1,5 M€").
 // Read ahead, never taken: a code between two figures ("19.85M USD 18.2M EUR", "$19.85M (EUR 18.2M)") is
@@ -391,7 +394,7 @@ const HAN_SCALE = "[千百十천백십万萬億亿만억兆조]";
 // A number in Chinese, Japanese or Korean parts, read as one ("1億2,400万", "1億2千4百万", "1억 2천만",
 // "1万2000"): digits and a scale, then more parts, a group's scale after its small parts, and digits
 // with no scale to end it.
-const HAN = `(?<han>(?<![\\d,+])${HN}${HAN_SCALE}(?:(?:${H}?${HN}${HAN_SCALE}|[万萬億亿만억兆조])+(?:${HN}(?![\\d,.]))?|${HN}(?![\\d,.])))(?:(?<!${HAN_SCALE})|${CJK_ENDS})`;
+const HAN = `(?<han>(?<![\\d,+])${HN}${HAN_SCALE}(?:(?:${H}?${HN}${HAN_SCALE}|[万萬億亿만억兆조])+(?:${HN}(?![\\d,.]))?|${HN}(?![\\d,.])))(?:(?<![千천])|${CJK_ENDS})`;
 const DIGITS = new RegExp(`${PRE}\\+?(?:${HAN}|${NUM}${EXP}${UNIT})(?=${POST}${SHARE})`, "giud");
 
 /** A number in Chinese, Japanese or Korean parts, to its value and the step of its last digit: "1億2千4百万" is 124,000,000 to the million. */
@@ -574,6 +577,8 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
         // A short unit after a space or a hyphen, or mm, mn, mln, mil, mill, mi, bi and bin, is a scale only with a currency (mi and bi only in reals or US$),
         // Cr, L or lacs only with rupees, and a count after a rupee code takes no Indian scale.
         if (unit && ((!currency && (NEEDS_CURRENCY.has(unit) || (SHORT_UNITS.has(unit) && gap))) || (RUPEES_ONLY.has(unit) && currency !== "INR") || (!currency && how.rupeeSaid && INDIAN.has(unit)))) unit = "";
+        // An m with a square or a cube right after it and no currency is an area or a volume ("10m²", "120m²", "10m³"); a footnote after money stays ("$12M²").
+        if (unit === "m" && !currency && unitSpan && /^[\u00b2\u00b3]/.test(text.charAt(unitSpan[1]))) unit = "";
         if (BRAZILIAN.has(unit) && currency !== "BRL" && !(currency === "USD" && /^us\$$/i.test(pre?.text.trim() ?? ""))) unit = "";
         const end = unit && unitSpan ? unitSpan[1] : expEnd;
         // "12 Mkr" says kronor: a krona before it narrows, another currency before it wins.

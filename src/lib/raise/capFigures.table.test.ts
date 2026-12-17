@@ -1068,6 +1068,14 @@ const ROWS: Row[] = [
   ["SEED", "1.5\u301c2M options", ["capPoolReserved"], ["1.5"], true],
   ["SEED", "$1.2 to 1.4M in SAFEs", ["capConvertiblesInvested"], ["$1.2"], true],
   ["SEED", "between 10 and 12 percent", [], [], false],
+  // Round 10, from the differential run against round 9: big Chinese, Japanese and Korean scales before a word, footnotes after money, and a code after an abbreviation.
+  ["SEED", "12\u4e07\u7528\u6237", [], [], true],
+  ["SEED", "1.5\u4e07\u7528\u6237", [], [], true],
+  ["SEED", "12\u5104\u5e74", [], [], true],
+  ["SEED", "$12M\u00b9", ["capPostMoney"], ["$12M"], true],
+  ["SEED", "$12M\u00b2 post money", ["capPostMoney"], ["$12M"], true],
+  ["CAP", "c.USD 19.85M", ["capPostMoney"], ["USD 19.85M"], true],
+  ["CAP", "approx.USD 19.85M", ["capPostMoney"], ["USD 19.85M"], true],
 ];
 
 /**

@@ -65,12 +65,19 @@ export function applicationCard(v: ApplicationView, save?: { saved: number; skip
   };
 }
 
-/** What Vizzy relays after a save: how many it saved, which it left and why, and what to check. */
-export function savedSummary(saved: number, version: number, skipped: readonly SkippedQuestion[], warnings: number): string {
+/**
+ * What Vizzy relays after a save: how many it saved, which it left and why, and what to check. A save
+ * that changed no words but held answers out of brand search (`held`) still wrote a version, so it
+ * says which, and Vizzy's next save starts from it.
+ */
+export function savedSummary(saved: number, version: number, skipped: readonly SkippedQuestion[], warnings: number, held = 0): string {
   const it = skipped.length === 1 ? "it" : "them";
   const left = skipped.length
     ? ` Left ${questionNumbers(skipped.map((x) => x.n))} as ${skipped.length === 1 ? "it is" : "they are"}: someone on the team wrote ${it}. Ask the founder before sending ${it} again with replace true.`
     : "";
+  if (!saved && held) {
+    return `Saved no new words. Kept ${held} answer${held === 1 ? "" : "s"} out of brand search with no words changed, as version ${version}.${left}`;
+  }
   if (!saved) return skipped.length ? `Saved no answers.${left}` : "Nothing changed: those answers were already saved.";
   const check = warnings ? `${warnings} thing${warnings === 1 ? "" : "s"} to check.` : "Nothing to check.";
   return `Saved ${saved} answer${saved === 1 ? "" : "s"} as version ${version}.${left} ${check} The team checks each answer and copies it into the form: YouGrow never submits anything.`;
@@ -99,7 +106,7 @@ export async function authorRaiseApplication({ ctx, input }: CanvasAuthorArgs, d
   const saidFor = new Set(req.answers.map((x) => x.questionId).filter((qid) => !leftIds.has(qid)));
   // What to check in the answers this call saved (not the ones it left), for Vizzy to relay: "Question 3: ...".
   const warnings = view.questions.flatMap((q, i) => (saidFor.has(q.id) ? q.warnings.map((w) => `Question ${i + 1}: ${w.text}`) : []));
-  const summary = savedSummary(saved, app.version, skipped, warnings.length);
+  const summary = savedSummary(saved, app.version, skipped, warnings.length, held);
   return {
     ok: true,
     id: app.id,

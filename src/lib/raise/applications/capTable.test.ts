@@ -405,8 +405,10 @@ describe("the cap table in application drafts", () => {
     vi.mocked(indexInBackground).mockClear();
     vi.mocked(removeFromIndex).mockClear();
     // Vizzy sends its own words again, unchanged: the person's answer it didn't touch is held too.
-    await vizzySaves(id, [[2, "We have 10,000,000 shares."]]);
+    const r = await vizzySaves(id, [[2, "We have 10,000,000 shares."]]);
     const after = (await readApplication(ACME, id, { db }))!;
+    // A new version with no words changed: the summary says so and gives it, so Vizzy's next save isn't stale.
+    expect((r as { summary: string }).summary).toBe(`Saved no new words. Kept 2 answers out of brand search with no words changed, as version ${after.version}.`);
     expect(await held(id)).toEqual([false, true, true]);
     expect(after.questions[1]).toMatchObject({ answer: MONEY, by: "usr_admin" });
     expect(after.questions[2]).toMatchObject({ by: "vizzy", at: NOW.toISOString() });
@@ -414,9 +416,12 @@ describe("the cap table in application drafts", () => {
     // The words were indexed, so the old entry goes first.
     expect(vi.mocked(removeFromIndex).mock.calls.map((c) => [c[1], c[2]])).toEqual([["raise_application", id]]);
     expect(vi.mocked(removeFromIndex).mock.invocationCallOrder[0]!).toBeLessThan(vi.mocked(indexInBackground).mock.invocationCallOrder[0]!);
+    const next = await vizzySaves(id, [[2, "We have 10,000,000 shares fully diluted."]]);
+    expect(next).toMatchObject({ ok: true, summary: expect.stringContaining(`as version ${after.version + 1}.`) });
     // Nothing more to hold: the save writes nothing.
-    await vizzySaves(id, [[2, "We have 10,000,000 shares."]]);
-    expect((await readApplication(ACME, id, { db }))!.version).toBe(after.version);
+    const now = (await readApplication(ACME, id, { db }))!.version;
+    expect(await vizzySaves(id, [[2, "We have 10,000,000 shares fully diluted."]])).toMatchObject({ summary: "Nothing changed: those answers were already saved." });
+    expect((await readApplication(ACME, id, { db }))!.version).toBe(now);
   });
 
   it("decides a hold again when Vizzy changes the words: none left to hold lifts it, one could still be keeps it", async () => {

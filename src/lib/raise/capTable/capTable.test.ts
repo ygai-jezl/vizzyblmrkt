@@ -342,6 +342,10 @@ describe("reading the cap table", () => {
   it("says busy and reads nothing over our own limit, counting each read once for the brand", async () => {
     expect(await readCapTable(ACME, admin, deps({ limited: async () => true }))).toEqual({ state: "busy" });
     expect(read).not.toHaveBeenCalled();
+    // Our limit that can't be checked (its store failed) counts as over it: busy, and nothing read.
+    expect(await readCapTable(ACME, admin, deps({ limited: async () => Promise.reject(new Error("limit store down")) }))).toEqual({ state: "busy" });
+    expect(read).not.toHaveBeenCalled();
+    expect(capOfferOf({ state: "busy" })).toMatchObject({ state: "unread", line: CAP_TABLE_COPY.busy, again: false });
     const limitedDeps = { db, now: () => NOW, read: read as never, manifestOf };
     for (let i = 0; i < CAP_TABLE_LIMIT.burstLimit; i++) expect((await readCapTable(ACME, admin, limitedDeps)).state).toBe("read");
     expect((await readCapTable(ACME, admin, limitedDeps)).state).toBe("busy");

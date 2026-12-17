@@ -356,9 +356,11 @@ export default function RaiseKitHelp({
             <li>
               The check reads the tool only when a change holds a new number that could match, and keeps its figures in this
               server&apos;s memory for about a minute, never stored. A deck Vizzy drafts leaves out the part that matched and says
-              which. If the tool itself has a problem answering, the change goes through unchecked. If anything else stops the
-              check, such as YouGrow being busy, a sign in that needs renewing or a paused connection, the change waits and says
-              what to do. Type those figures on the slide yourself.
+              which. If the tool itself has a problem answering, such as an error, an outage or too many requests, the change goes
+              through unchecked, and so it does while the connection is paused for those problems. If anything else stops the
+              check, such as YouGrow being busy, a sign in that needs renewing, a cap table bigger than your copy of YouGrow reads, a
+              connection an admin paused, or a pause other problems caused, the change waits and says what to do. Type those
+              figures on the slide yourself.
             </li>
             <li>
               An admin, or a member the tool&apos;s connection lets read it, is told where a number matched. For anyone else the

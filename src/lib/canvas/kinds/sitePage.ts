@@ -5,7 +5,7 @@ import { pageTokens } from "@/lib/looks/tokens";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { countAction } from "@/lib/plans/meter";
 import { loadThemeInput, type ThemeInput } from "@/lib/raise/docs/theme";
-import { BLOCK_KINDS, isBlockShown, type Block, type BlockKind, type PageDraft } from "@/lib/sites/blocks/schema";
+import { isBlockShown, VIZZY_BLOCK_KINDS, type Block, type BlockKind, type PageDraft } from "@/lib/sites/blocks/schema";
 import { isVizzySitesEnabled } from "@/lib/sites/flags";
 import { getSitePage } from "@/lib/sites/pages/service";
 import { pageViewUrl } from "@/lib/sites/pages/search";
@@ -53,7 +53,7 @@ const SitePageInput = z.object({
   /** write: the person pressed Replace the draft. */
   replace: z.boolean().optional(),
   /** change: the block to change. */
-  block: z.enum(BLOCK_KINDS).optional(),
+  block: z.enum(VIZZY_BLOCK_KINDS).optional(),
 });
 
 export interface SitePageDeps extends WriteDeps {

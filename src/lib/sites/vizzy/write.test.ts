@@ -5,7 +5,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { PageCheck } from "@/lib/types/sitePage";
 import type { Tenant } from "@/lib/types/tenant";
-import { blockOf } from "../blocks/schema";
+import { blockOf, findBlock } from "../blocks/schema";
 import { getSitePage, liveSitePageVersion, listSitePageVersions, makeSitePage, publishSitePage, saveSitePageDraft } from "../pages/service";
 import { writeIdeaPage, writePrompt } from "./write";
 import { planPage } from "./plan";
@@ -62,7 +62,7 @@ describe("writeIdeaPage", () => {
     expect(page).toMatchObject({ draftBy: "vizzy", liveVersion: null, draftChecks: [advice] });
     expect(page!.draft.look).toBe("showcase");
     expect(blockOf(page!.draft, "hero").lede).toBe("Each plant comes with care notes, so it lives.");
-    expect(blockOf(page!.draft, "proof").quotes).toEqual([{ quote: "The care notes meant my calathea finally stopped dying.", name: "Sam, Leeds", from: "" }]);
+    expect(findBlock(page!.draft, "proof")!.quotes).toEqual([{ quote: "The care notes meant my calathea finally stopped dying.", name: "Sam, Leeds", from: "" }]);
     expect(blockOf(page!.draft, "footer")).toMatchObject({ line: "Fernhill Plants", contact: "hello@fernhill.example.com" });
     expect(counts.countMade).toHaveBeenCalledWith(A, "site_write", expect.anything(), expect.objectContaining({ type: "site_page" }));
   });

@@ -1,7 +1,7 @@
 import { aiTellsIn } from "@/lib/content/writingRules";
 import type { PageLookKey } from "@/lib/looks/keys";
 import { fit } from "../blocks/firstDraft";
-import { BLOCK_KINDS, BLOCK_LIMITS, blockOf, cleanText, COUNT_TOKEN, PageDraftSchema, type PageDraft, type Quote } from "../blocks/schema";
+import { BLOCK_LIMITS, blockOf, cleanText, COUNT_TOKEN, findBlock, PageDraftSchema, VIZZY_BLOCK_KINDS, type PageDraft, type Quote } from "../blocks/schema";
 import type { QuoteCandidate } from "./plan";
 import type { PageSources } from "./sources";
 
@@ -454,7 +454,7 @@ export async function applyFloor(input: FloorInput, rewrite: Rewrite | null): Pr
   const { page, sources, fallback } = input;
   const fbHero = blockOf(fallback, "hero");
   const fbWaitlist = blockOf(fallback, "waitlist");
-  const fbCount = blockOf(fallback, "count");
+  const fbCount = findBlock(fallback, "count");
   const faq = pickedQuestions(page.faq, input.questions);
   const fields: FloorField[] = [
     { key: "hero.eyebrow", text: page.hero.eyebrow, max: BLOCK_LIMITS.eyebrow, fallback: fbHero.eyebrow },
@@ -463,7 +463,7 @@ export async function applyFloor(input: FloorInput, rewrite: Rewrite | null): Pr
     { key: "hero.button", text: page.hero.button, max: BLOCK_LIMITS.button, fallback: fbHero.button },
     { key: "waitlist.heading", text: page.waitlist.heading, max: BLOCK_LIMITS.waitlistHeading, fallback: fbWaitlist.heading },
     { key: "waitlist.line", text: page.waitlist.line, max: BLOCK_LIMITS.waitlistLine, fallback: fbWaitlist.line },
-    { key: "count.line", text: page.count.line, max: BLOCK_LIMITS.countLine, fallback: fbCount.line, needsCount: true },
+    { key: "count.line", text: page.count.line, max: BLOCK_LIMITS.countLine, fallback: fbCount?.line ?? null, needsCount: true },
     ...faq.map((f) => ({ key: `faq.${f.q}`, text: f.answer, max: BLOCK_LIMITS.answer, fallback: null })),
   ];
   const { texts, rewritten, fellBack } = await floorFields(fields, sources, rewrite);
@@ -475,7 +475,7 @@ export async function applyFloor(input: FloorInput, rewrite: Rewrite | null): Pr
   const { quotes, dropped } = quotesFrom(page.proof, input.quotes, sources);
   const items = faq.map((f) => ({ question: fit(input.questions[f.q - 1]!, BLOCK_LIMITS.question), answer: text(`faq.${f.q}`) })).filter((i) => i.question && i.answer);
 
-  const ids = input.ids && input.ids.length === BLOCK_KINDS.length ? input.ids : fallback.blocks.map((b) => b.id);
+  const ids = input.ids && input.ids.length === VIZZY_BLOCK_KINDS.length ? input.ids : fallback.blocks.map((b) => b.id);
   const draft = PageDraftSchema.parse({
     look: input.look,
     blocks: [

@@ -4,7 +4,7 @@ import { contentHash } from "@/lib/search/text";
 import type { SearchSource, SearchStub } from "@/lib/search/types";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { SitePage, SitePageVersion } from "@/lib/types/sitePage";
-import { blockOf, isBlockShown, type PageDraft } from "../blocks/schema";
+import { blockOf, isBlockShown, type Block, type PageDraft } from "../blocks/schema";
 import { isSitesBlocksEnabled } from "../flags";
 
 /**
@@ -19,24 +19,29 @@ type Ctx = Pick<TenantContext, "tenantId" | "region">;
 
 export const pageViewUrl = (campaignId: string) => `/admin/launches/${encodeURIComponent(campaignId)}/page`;
 
-/** The words a visitor reads on a page, in order, as plain text. Pure. */
+/** The words one block shows a visitor, or none when it isn't drawn. The Hero's heading is the title. */
+function blockWords(block: Block): string[] {
+  if (!isBlockShown(block)) return [];
+  switch (block.kind) {
+    case "hero":
+      return [block.eyebrow, block.lede];
+    case "waitlist":
+      return [block.heading, block.line];
+    case "count":
+      return [block.line.replace("{count}", "").replace(/\s+/g, " ").trim()];
+    case "proof":
+      return block.quotes.map((q) => q.quote);
+    case "faq":
+      return block.items.flatMap((i) => [i.question, i.answer]);
+    case "footer":
+      return [block.line];
+  }
+}
+
+/** The words a visitor reads on a page, in the page's order, as plain text. Pure. */
 export function pageWords(draft: PageDraft): string {
-  const hero = blockOf(draft, "hero");
-  const waitlist = blockOf(draft, "waitlist");
-  const count = blockOf(draft, "count");
-  const proof = blockOf(draft, "proof");
-  const faq = blockOf(draft, "faq");
-  const footer = blockOf(draft, "footer");
-  return [
-    hero.eyebrow,
-    hero.lede,
-    waitlist.heading,
-    waitlist.line,
-    isBlockShown(count) ? count.line.replace("{count}", "").replace(/\s+/g, " ").trim() : "",
-    ...(isBlockShown(proof) ? proof.quotes.map((q) => q.quote) : []),
-    ...(isBlockShown(faq) ? faq.items.flatMap((i) => [i.question, i.answer]) : []),
-    footer.line,
-  ]
+  return draft.blocks
+    .flatMap(blockWords)
     .map((s) => s.trim())
     .filter(Boolean)
     .join("\n");

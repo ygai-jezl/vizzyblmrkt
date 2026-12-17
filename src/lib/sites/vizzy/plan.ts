@@ -5,7 +5,7 @@ import { pageTokens, TEXT_CONTRAST } from "@/lib/looks/tokens";
 import { contrastBetween, type ThemeInput } from "@/lib/raise/docs/theme";
 import type { SitePage } from "@/lib/types/sitePage";
 import { textPairs } from "../blocks/layouts";
-import { BLOCK_KINDS, BLOCK_LIMITS, type BlockKind } from "../blocks/schema";
+import { BLOCK_LIMITS, VIZZY_BLOCK_KINDS, type VizzyBlockKind } from "../blocks/schema";
 import { holdsContact, NOUN_TOO, SAYS_WORDS } from "./floor";
 import { SITE_EDITOR_WORDS } from "../words";
 import type { PageSources, Passage } from "./sources";
@@ -33,7 +33,7 @@ export interface QuoteCandidate {
 }
 
 export interface PlanBlock {
-  kind: BlockKind;
+  kind: VizzyBlockKind;
   /** The block's name as the editor shows it. */
   name: string;
   says: string;
@@ -290,7 +290,7 @@ export function planPage(sources: PageSources, page: SitePage | null, theme: The
   const quotes = findQuotes(sources.knowledge);
   const questions = answerableQuestions(sources);
   const firstQuoteFrom = quotes.find((q) => q.source)?.source;
-  const says: Record<BlockKind, { says: string; shown: boolean }> = {
+  const says: Record<VizzyBlockKind, { says: string; shown: boolean }> = {
     hero: { says: PLAN_WORDS.hero, shown: true },
     waitlist: { says: PLAN_WORDS.waitlist, shown: true },
     count: { says: sources.idea.hideCounts ? PLAN_WORDS.countHidden : PLAN_WORDS.countShown, shown: !sources.idea.hideCounts },
@@ -301,7 +301,7 @@ export function planPage(sources: PageSources, page: SitePage | null, theme: The
   return {
     campaignId: sources.campaign.id,
     idea: sources.idea.name,
-    blocks: BLOCK_KINDS.map((kind) => ({ kind, name: SITE_EDITOR_WORDS.blocks[kind], ...says[kind] })),
+    blocks: VIZZY_BLOCK_KINDS.map((kind) => ({ kind, name: SITE_EDITOR_WORDS.blocks[kind], ...says[kind] })),
     looks: dealLooks(theme, brandLookKey(sources.tenant), businessKind(sources.brand), readable),
     quotes,
     questions,

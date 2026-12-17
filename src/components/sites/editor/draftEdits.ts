@@ -1,4 +1,5 @@
 import type { PageLookKey } from "@/lib/looks/keys";
+import { setHidden as setBlockHidden } from "@/lib/sites/blocks/order";
 import { BLOCK_LIMITS, PageDraftSchema, type Block, type PageDraft } from "@/lib/sites/blocks/schema";
 
 /**
@@ -60,9 +61,10 @@ export function fieldValue(draft: PageDraft, blockId: string, path: string): str
   return typeof value === "string" ? value : "";
 }
 
-/** Show or hide Count, Proof or FAQ. */
+/** Show or hide Count, Proof or FAQ, keeping its words; the same draft when the page hasn't one. */
 export function setHidden(draft: PageDraft, kind: Hideable, hidden: boolean): PageDraft {
-  return withKind(draft, kind, (b) => ("hidden" in b ? ({ ...b, hidden } as Block) : b));
+  const block = draft.blocks.find((b) => b.kind === kind);
+  return block ? setBlockHidden(draft, block.id, hidden) : draft;
 }
 
 /** Change the look. */

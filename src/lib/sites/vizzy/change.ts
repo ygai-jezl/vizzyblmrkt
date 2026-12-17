@@ -11,7 +11,7 @@ import type { Campaign } from "@/lib/types/campaign";
 import type { PageCheck, SitePage } from "@/lib/types/sitePage";
 import type { Tenant } from "@/lib/types/tenant";
 import { fit } from "../blocks/firstDraft";
-import { BLOCK_LIMITS, BlockSchema, PageDraftSchema, type Block, type BlockKind, type PageDraft, type Quote } from "../blocks/schema";
+import { BLOCK_LIMITS, BlockSchema, PageDraftSchema, type Block, type PageDraft, type Quote, type VizzyBlockKind } from "../blocks/schema";
 import { runPageChecks } from "../pages/checkRunner";
 import { getSitePage, sameDraft, saveSitePageDraft, type ServiceResult } from "../pages/service";
 import { floorFields, ownDomains, pickedQuestions, quotesFrom, tidyField, type FloorField } from "./floor";
@@ -30,7 +30,7 @@ import { gatherPageSources, type SourceDeps } from "./sources";
 export interface ChangeInput {
   campaignId: string;
   /** The block to change, by its kind. */
-  block?: BlockKind | null;
+  block?: VizzyBlockKind | null;
   /** The person's words about the block: untrusted, fenced. */
   ask?: string | null;
   /** A new look, with no model call. */
@@ -48,7 +48,7 @@ export interface Changed {
   /** The idea's name, as the page's sources read it. */
   idea: string;
   what: "block" | "look";
-  block: BlockKind | null;
+  block: VizzyBlockKind | null;
   /** Whether anything changed: false when Vizzy's words were the same, or none passed the floor. */
   changed: boolean;
   checks: PageCheck[];
@@ -56,7 +56,7 @@ export interface Changed {
 
 const TEXT = { type: "string" };
 /** Each block's fields as the model answers them, with their limits for the prompt. */
-const SHAPES: Record<BlockKind, { help: string; shape: string; schema: Record<string, unknown> }> = {
+const SHAPES: Record<VizzyBlockKind, { help: string; shape: string; schema: Record<string, unknown> }> = {
   hero: {
     help: `- eyebrow (up to ${BLOCK_LIMITS.eyebrow}), heading (up to ${BLOCK_LIMITS.heading}, never empty), lede (up to ${BLOCK_LIMITS.lede}), button (up to ${BLOCK_LIMITS.button}, never empty)`,
     shape: '{"eyebrow":"","heading":"","lede":"","button":""}',

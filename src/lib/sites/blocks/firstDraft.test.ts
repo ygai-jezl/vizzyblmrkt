@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { firstDraft, fit } from "./firstDraft";
-import { blockOf, isBlockShown } from "./schema";
+import { blockOf, findBlock, isBlockShown } from "./schema";
 
 // Make a page's first draft comes from the idea's own words, with no model call.
 
@@ -23,13 +23,13 @@ describe("firstDraft", () => {
   it("takes the page language's default words for the Waitlist and Count", () => {
     const d = firstDraft(idea, brand, "en");
     expect(blockOf(d, "waitlist").heading).toBe("Be first in line");
-    expect(blockOf(d, "count").line).toBe("Join {count} others");
+    expect(findBlock(d, "count")!.line).toBe("Join {count} others");
   });
 
   it("starts Proof and FAQ empty, so they stay hidden until filled", () => {
     const d = firstDraft(idea, brand, "en");
-    expect(isBlockShown(blockOf(d, "proof"))).toBe(false);
-    expect(isBlockShown(blockOf(d, "faq"))).toBe(false);
+    expect(isBlockShown(findBlock(d, "proof")!)).toBe(false);
+    expect(isBlockShown(findBlock(d, "faq")!)).toBe(false);
   });
 
   it("uses Clean and the default join words when the brand and idea have none", () => {
@@ -45,7 +45,7 @@ describe("firstDraft", () => {
   });
 
   it("hides Count when the idea hides its counts, as today", () => {
-    expect(blockOf(firstDraft({ ...idea, hideCounts: true }, brand, "en"), "count").hidden).toBe(true);
+    expect(findBlock(firstDraft({ ...idea, hideCounts: true }, brand, "en"), "count")!.hidden).toBe(true);
   });
 
   it("cuts a long heading at a word, within the limit", () => {

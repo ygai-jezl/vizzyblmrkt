@@ -7,15 +7,34 @@ import { PAGE_LOOK_KEYS } from "@/lib/looks/keys";
  * can run on the page. The one link a brand types (the footer's contact) is an https address or an
  * email address, checked here on every save.
  *
- * In this slice a page has the six blocks in a fixed order; Count, Proof and FAQ can be hidden.
- * Reordering and more blocks come with slice 7, so each block already carries its own id.
+ * A page is an ordered list of blocks, each with its own id: the Hero first, the Footer last, one
+ * Waitlist, and each kind at most once. Slice 5 drew six blocks in a fixed order; with the full
+ * editor (SITES_FULL_EDITOR_ENABLED, slice 7) people move, add, hide and remove blocks, and every
+ * draft saved before still reads the same.
  */
 
+/** Every kind of block this code knows, in the order a first draft puts them. */
 export const BLOCK_KINDS = ["hero", "waitlist", "count", "proof", "faq", "footer"] as const;
 export type BlockKind = (typeof BLOCK_KINDS)[number];
 
-/** The blocks a brand can hide. Hero, Waitlist and Footer always show. */
-export const HIDEABLE_BLOCKS: readonly BlockKind[] = Object.freeze(["count", "proof", "faq"]);
+/**
+ * The blocks Vizzy writes and changes: slice 5's six. Its plan, its changes, its first drafts and
+ * its canvas see only these, so what Vizzy sees stays the same as kinds are added.
+ */
+export const VIZZY_BLOCK_KINDS = ["hero", "waitlist", "count", "proof", "faq", "footer"] as const satisfies readonly BlockKind[];
+export type VizzyBlockKind = (typeof VIZZY_BLOCK_KINDS)[number];
+
+/** The blocks every page has, and nobody can hide, move past the ends or remove: Hero first, Waitlist, Footer last. */
+export const ALWAYS_ON = ["hero", "waitlist", "footer"] as const satisfies readonly BlockKind[];
+export type AlwaysOnKind = (typeof ALWAYS_ON)[number];
+
+/** Whether a kind is always on a page. */
+export function isAlwaysOn(kind: BlockKind): kind is AlwaysOnKind {
+  return (ALWAYS_ON as readonly BlockKind[]).includes(kind);
+}
+
+/** The blocks a brand can hide or remove: every kind but Hero, Waitlist and Footer. */
+export const HIDEABLE_BLOCKS: readonly BlockKind[] = Object.freeze(BLOCK_KINDS.filter((k) => !isAlwaysOn(k)));
 
 /** The longest each field may be, in characters, and the most quotes and questions. */
 export const BLOCK_LIMITS = {
@@ -166,22 +185,35 @@ export type ProofBlock = z.infer<typeof ProofBlockSchema>;
 export type FaqBlock = z.infer<typeof FaqBlockSchema>;
 export type FooterBlock = z.infer<typeof FooterBlockSchema>;
 
-/** A page's blocks and its look: what a draft holds and what each version keeps. */
+/**
+ * A page's blocks and its look: what a draft holds and what each version keeps. The blocks are in
+ * the page's order: the Hero first, the Footer last, one Waitlist, each kind at most once, and no
+ * two with one id.
+ */
 export const PageDraftSchema = z.object({
   look: z.enum(PAGE_LOOK_KEYS),
   blocks: z
     .array(BlockSchema)
-    .length(BLOCK_KINDS.length)
-    .refine((blocks) => blocks.every((b, i) => b.kind === BLOCK_KINDS[i]), { message: "blocks_out_of_order" })
+    .min(ALWAYS_ON.length)
+    .max(BLOCK_KINDS.length)
+    .refine((blocks) => blocks[0]?.kind === "hero", { message: "hero_not_first" })
+    .refine((blocks) => blocks[blocks.length - 1]?.kind === "footer", { message: "footer_not_last" })
+    .refine((blocks) => blocks.some((b) => b.kind === "waitlist"), { message: "waitlist_missing" })
+    .refine((blocks) => new Set(blocks.map((b) => b.kind)).size === blocks.length, { message: "block_kind_repeats" })
     .refine((blocks) => new Set(blocks.map((b) => b.id)).size === blocks.length, { message: "block_ids_repeat" }),
 });
 export type PageDraft = z.infer<typeof PageDraftSchema>;
 
-/** One block of a draft by its kind (a draft always has each of the six). */
-export function blockOf<K extends BlockKind>(draft: PageDraft, kind: K): Extract<Block, { kind: K }> {
+/** One of the blocks every draft has: Hero, Waitlist or Footer. */
+export function blockOf<K extends AlwaysOnKind>(draft: PageDraft, kind: K): Extract<Block, { kind: K }> {
   const found = draft.blocks.find((b) => b.kind === kind);
   if (!found) throw new Error(`page draft has no ${kind} block`);
   return found as Extract<Block, { kind: K }>;
+}
+
+/** A block of a draft by its kind, or undefined when the page doesn't have one. */
+export function findBlock<K extends BlockKind>(draft: PageDraft, kind: K): Extract<Block, { kind: K }> | undefined {
+  return draft.blocks.find((b) => b.kind === kind) as Extract<Block, { kind: K }> | undefined;
 }
 
 /**

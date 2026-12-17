@@ -1,9 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import type { PageCheck } from "@/lib/types/sitePage";
-import { BLOCK_LIMITS, blockOf, type PageDraft } from "../blocks/schema";
+import { BLOCK_LIMITS, blockOf, findBlock, type PageDraft } from "../blocks/schema";
 import { getSitePage, getSitePageVersion, listSitePageVersions, makeSitePage, publishSitePage, restoreSitePage, sameDraft, saveSitePageDraft, VERSIONS_LISTED } from "./service";
 
 // An idea's page: made from the idea's words, published as numbered versions that never change,
@@ -277,7 +277,7 @@ describe("saveSitePageDraft", () => {
     const page = await getSitePage(A, "sensor", { db: fdb(db) });
     expect(page?.draft.look).toBe("friendly");
     expect(blockOf(page!.draft, "hero").heading).toBe("Know when to water");
-    expect(blockOf(page!.draft, "count").hidden).toBe(true);
+    expect(findBlock(page!.draft, "count")!.hidden).toBe(true);
     expect(page).toMatchObject({ updatedAt: "2026-12-15T10:00:05.000Z", updatedBy: "usr_ana" });
   });
 
@@ -287,7 +287,7 @@ describe("saveSitePageDraft", () => {
     const hidden = await saveSitePageDraft(A, "sensor", change(draft, "proof", { hidden: true }), deps(db, { ...later(1_000), expectUpdatedAt: updatedAt }));
     const shown = await saveSitePageDraft(A, "sensor", change(draft, "proof", { hidden: false }), deps(db, { ...later(2_000), expectUpdatedAt: hidden.ok ? hidden.value.updatedAt : "" }));
     expect(shown.ok).toBe(true);
-    expect(blockOf((await getSitePage(A, "sensor", { db: fdb(db) }))!.draft, "proof").hidden).toBe(false);
+    expect(findBlock((await getSitePage(A, "sensor", { db: fdb(db) }))!.draft, "proof")!.hidden).toBe(false);
   });
 
   it("answers 409 when the draft changed since the person saw it, and writes nothing", async () => {
@@ -346,6 +346,84 @@ describe("saveSitePageDraft", () => {
     expect(await saveSitePageDraft(A, "sensor", renamed, deps(db, { expectUpdatedAt: updatedAt }))).toMatchObject({ ok: false, status: 400, detail: [{ path: "blocks", problem: "block_ids_changed" }] });
     const swapped = { ...draft, blocks: [draft.blocks[1], draft.blocks[0], ...draft.blocks.slice(2)] };
     expect(await saveSitePageDraft(A, "sensor", swapped, deps(db, { expectUpdatedAt: updatedAt }))).toMatchObject({ ok: false, status: 400 });
+  });
+
+  describe("arranging blocks", () => {
+    const FULL = ["SITES_PAGES_ENABLED", "SITES_LOOKS_ENABLED", "SITES_BLOCKS_ENABLED", "SITES_PUBLISH_ENABLED", "SITES_EDITOR_ENABLED", "SITES_FULL_EDITOR_ENABLED"];
+    const fullEditor = () => FULL.forEach((name) => vi.stubEnv(name, "true"));
+    afterEach(() => vi.unstubAllEnvs());
+    const byId = (draft: PageDraft, ...ids: string[]): PageDraft => ({ ...draft, blocks: ids.map((id) => draft.blocks.find((b) => b.id === id)!) });
+
+    it("saves a move, a removal and a block put back with the full editor on", async () => {
+      fullEditor();
+      const db = world();
+      const { draft, updatedAt } = await made(db);
+      const moved = byId(draft, "hero", "faq", "waitlist", "count", "proof", "footer");
+      const r = await saveSitePageDraft(A, "sensor", moved, deps(db, { ...later(1_000), expectUpdatedAt: updatedAt }));
+      expect(r.ok).toBe(true);
+      expect((await getSitePage(A, "sensor", { db: fdb(db) }))!.draft.blocks.map((b) => b.id)).toEqual(["hero", "faq", "waitlist", "count", "proof", "footer"]);
+      const fewer = byId(draft, "hero", "waitlist", "footer");
+      const r2 = await saveSitePageDraft(A, "sensor", fewer, deps(db, { ...later(2_000), expectUpdatedAt: r.ok ? r.value.updatedAt : "" }));
+      expect(r2.ok).toBe(true);
+      const back = byId(draft, "hero", "waitlist", "count", "footer");
+      expect((await saveSitePageDraft(A, "sensor", back, deps(db, { ...later(3_000), expectUpdatedAt: r2.ok ? r2.value.updatedAt : "" }))).ok).toBe(true);
+    });
+
+    it("refuses a move with the full editor off, and still saves the words of a page arranged while it was on", async () => {
+      const db = world();
+      const { draft, updatedAt } = await made(db);
+      const moved = byId(draft, "hero", "faq", "waitlist", "count", "proof", "footer");
+      expect(await saveSitePageDraft(A, "sensor", moved, deps(db, { expectUpdatedAt: updatedAt }))).toMatchObject({ ok: false, status: 400, detail: [{ path: "blocks", problem: "block_ids_changed" }] });
+      expect(await saveSitePageDraft(A, "sensor", byId(draft, "hero", "waitlist", "footer"), deps(db, { expectUpdatedAt: updatedAt }))).toMatchObject({ ok: false, detail: [{ problem: "block_ids_changed" }] });
+
+      fullEditor();
+      const r = await saveSitePageDraft(A, "sensor", moved, deps(db, { ...later(1_000), expectUpdatedAt: updatedAt }));
+      expect(r.ok).toBe(true);
+      vi.unstubAllEnvs();
+      const worded = change(moved, "faq", { hidden: true });
+      expect((await saveSitePageDraft(A, "sensor", change(worded, "hero", { heading: "Know when to water" }), deps(db, { ...later(2_000), expectUpdatedAt: r.ok ? r.value.updatedAt : "" }))).ok).toBe(true);
+      expect(blockOf((await getSitePage(A, "sensor", { db: fdb(db) }))!.draft, "hero").heading).toBe("Know when to water");
+    });
+
+    it("refuses a page without its Hero, Waitlist or Footer, out of place, with two of one kind or a repeated id", async () => {
+      fullEditor();
+      const db = world();
+      const { draft, updatedAt } = await made(db);
+      const count = findBlock(draft, "count")!;
+      const broken: Array<[PageDraft, string]> = [
+        [byId(draft, "waitlist", "count", "footer"), "hero_not_first"],
+        [byId(draft, "hero", "count", "footer"), "waitlist_missing"],
+        [byId(draft, "hero", "waitlist", "count"), "footer_not_last"],
+        [byId(draft, "waitlist", "hero", "count", "footer"), "hero_not_first"],
+        [byId(draft, "hero", "waitlist", "footer", "count"), "footer_not_last"],
+        [{ ...draft, blocks: [...draft.blocks.slice(0, 3), { ...count, id: "count-2" }, ...draft.blocks.slice(3)] }, "block_kind_repeats"],
+        [{ ...draft, blocks: draft.blocks.map((b) => (b.kind === "faq" ? { ...b, id: "proof" } : b)) }, "block_ids_repeat"],
+      ];
+      for (const [next, problem] of broken) {
+        const r = await saveSitePageDraft(A, "sensor", next, deps(db, { expectUpdatedAt: updatedAt }));
+        expect(r, problem).toMatchObject({ ok: false, status: 400, error: "invalid_draft" });
+        expect(!r.ok && (r.detail as Array<{ problem: string }>).map((d) => d.problem), problem).toContain(problem);
+      }
+      expect((await getSitePage(A, "sensor", { db: fdb(db) }))!.draft).toEqual(draft);
+    });
+
+    it("restores a version published before blocks could move, with the full editor on or off", async () => {
+      const db = world();
+      await makeSitePage(A, "sensor", deps(db));
+      await publishSitePage(A, "sensor", deps(db));
+      const first = (await getSitePageVersion(A, "sensor", 1, { db: fdb(db) }))!.draft;
+      fullEditor();
+      const { draft, updatedAt } = { draft: first, updatedAt: (await getSitePage(A, "sensor", { db: fdb(db) }))!.updatedAt };
+      const saved = await saveSitePageDraft(A, "sensor", byId(draft, "hero", "faq", "waitlist", "footer"), deps(db, { ...later(1_000), expectUpdatedAt: updatedAt }));
+      expect(saved.ok).toBe(true);
+      await publishSitePage(A, "sensor", deps(db, later(2_000)));
+      const r = await restoreSitePage(A, "sensor", 1, deps(db, later(3_000)));
+      expect(r.ok && r.value.version).toMatchObject({ number: 3, restoredFrom: 1 });
+      expect((await getSitePage(A, "sensor", { db: fdb(db) }))!.draft).toEqual(first);
+      vi.unstubAllEnvs();
+      expect((await restoreSitePage(A, "sensor", 2, deps(db, later(4_000)))).ok).toBe(true);
+      expect((await getSitePage(A, "sensor", { db: fdb(db) }))!.draft.blocks.map((b) => b.id)).toEqual(["hero", "faq", "waitlist", "footer"]);
+    });
   });
 
   it("runs the checks on each save and keeps them with the draft", async () => {

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Campaign } from "@/lib/types/campaign";
 import type { Tenant } from "@/lib/types/tenant";
 import { firstDraft } from "../blocks/firstDraft";
-import { blockOf } from "../blocks/schema";
+import { blockOf, findBlock } from "../blocks/schema";
 import { applyFloor, foundWordForWord, holdsContact, knownNumbers, numbersIn, phoneIn, quotesSomeone, stripLinks, undash, unsourcedNumbers, type ModelPage, type Rewrite } from "./floor";
 import { findQuotes } from "./plan";
 import type { PageSources } from "./sources";
@@ -261,8 +261,8 @@ describe("applyFloor", () => {
     expect(rewrite).not.toHaveBeenCalled();
     expect(blockOf(r.draft, "hero")).toMatchObject({ heading: "One rare plant a month", button: "Join the list" });
     // The words and who said them, never the file they came from.
-    expect(blockOf(r.draft, "proof").quotes).toEqual([{ quote: "The care notes meant my calathea finally stopped dying.", name: "Sam, Leeds", from: "" }]);
-    expect(blockOf(r.draft, "faq").items).toEqual([{ question: "What if a plant arrives damaged?", answer: "We replace it free within 14 days." }]);
+    expect(findBlock(r.draft, "proof")!.quotes).toEqual([{ quote: "The care notes meant my calathea finally stopped dying.", name: "Sam, Leeds", from: "" }]);
+    expect(findBlock(r.draft, "faq")!.items).toEqual([{ question: "What if a plant arrives damaged?", answer: "We replace it free within 14 days." }]);
     expect(blockOf(r.draft, "footer")).toMatchObject({ line: "Fernhill Plants", contact: "hello@fernhill.example.com" });
     expect(r.draft.look).toBe("paper");
     expect(r.draft.blocks.map((b) => b.id)).toEqual(["hero", "waitlist", "count", "proof", "faq", "footer"]);
@@ -271,7 +271,7 @@ describe("applyFloor", () => {
   it("drops a quote id it didn't offer and one whose words aren't in the passages", async () => {
     const forged = [...quotes, { id: "Q9", quote: "Best plant shop in the world, truly.", name: "Anon", source: "Reviews", passageId: "K1" }];
     const r = await applyFloor({ ...input(model({ proof: ["Q9", "Q7", "Q1"] })), quotes: forged }, null);
-    expect(blockOf(r.draft, "proof").quotes.map((q) => q.quote)).toEqual(["The care notes meant my calathea finally stopped dying."]);
+    expect(findBlock(r.draft, "proof")!.quotes.map((q) => q.quote)).toEqual(["The care notes meant my calathea finally stopped dying."]);
     expect(r.droppedQuotes).toEqual(["Q9", "Q7"]);
   });
 
@@ -299,7 +299,7 @@ describe("applyFloor", () => {
 
   it("keeps a number the sources have, written in another script", async () => {
     const r = await applyFloor(input(model({ faq: [{ q: 2, answer: "نستبدلها مجانا خلال ١٤ يوما." }] })), vi.fn<Rewrite>());
-    expect(blockOf(r.draft, "faq").items[0]!.answer).toBe("نستبدلها مجانا خلال ١٤ يوما.");
+    expect(findBlock(r.draft, "faq")!.items[0]!.answer).toBe("نستبدلها مجانا خلال ١٤ يوما.");
   });
 
   it("writes a field with an unsourced number again once, and keeps the new words", async () => {
@@ -320,7 +320,7 @@ describe("applyFloor", () => {
     const page = model({ hero: { ...model().hero, heading: "The 3 rarest plants" }, faq: [{ q: 1, answer: "We deliver in 2 days." }, { q: 2, answer: "Replaced free within 14 days." }] });
     const r = await applyFloor(input(page), rewrite);
     expect(blockOf(r.draft, "hero").heading).toBe("Rare plant box");
-    expect(blockOf(r.draft, "faq").items).toEqual([{ question: "What if a plant arrives damaged?", answer: "Replaced free within 14 days." }]);
+    expect(findBlock(r.draft, "faq")!.items).toEqual([{ question: "What if a plant arrives damaged?", answer: "Replaced free within 14 days." }]);
     expect(r.fellBack.sort()).toEqual(["faq.1", "hero.heading"]);
   });
 
@@ -337,7 +337,7 @@ describe("applyFloor", () => {
     const page = model({ hero: { ...model().hero, lede: "Rare plants — sent with care. See https://evil.example.com" }, count: { line: "Lots of people joined" } });
     const r = await applyFloor(input(page), null);
     expect(blockOf(r.draft, "hero").lede).toBe("Rare plants, sent with care. See");
-    expect(blockOf(r.draft, "count").line).toBe(blockOf(fallback, "count").line);
+    expect(findBlock(r.draft, "count")!.line).toBe(findBlock(fallback, "count")!.line);
   });
 
   it("never leaves the heading or the button empty, and keeps the page's own block ids", async () => {
@@ -349,6 +349,6 @@ describe("applyFloor", () => {
 
   it("ignores questions it wasn't offered and repeats", async () => {
     const r = await applyFloor(input(model({ faq: [{ q: 0, answer: "x" }, { q: 3, answer: "y" }, { q: 1, answer: "In a box." }, { q: 1, answer: "Again." }] })), null);
-    expect(blockOf(r.draft, "faq").items).toEqual([{ question: "How do you deliver plants safely?", answer: "In a box." }]);
+    expect(findBlock(r.draft, "faq")!.items).toEqual([{ question: "How do you deliver plants safely?", answer: "In a box." }]);
   });
 });

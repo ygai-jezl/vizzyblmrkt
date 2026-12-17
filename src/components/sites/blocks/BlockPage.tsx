@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { PageTokens } from "@/lib/looks/tokens";
 import { blockPageCss } from "@/lib/sites/blocks/layouts";
-import { blockOf, isBlockShown, shownWhileEditing, type Block, type PageDraft } from "@/lib/sites/blocks/schema";
+import { blockOf, findBlock, isBlockShown, shownWhileEditing, type Block, type PageDraft } from "@/lib/sites/blocks/schema";
 import { CountBlock } from "./CountBlock";
 import type { BlockEdit } from "./edit";
 import { FaqBlock } from "./FaqBlock";
@@ -47,15 +47,13 @@ export interface BlockPageProps {
  * filled in place (shownWhileEditing).
  */
 export function BlockPage({ draft, tokens, locale, dir, brandName, t, count, notes, form, footer, before, edit, frame }: BlockPageProps) {
-  const countBlock = blockOf(draft, "count");
-  const proof = blockOf(draft, "proof");
-  const faq = blockOf(draft, "faq");
+  const countBlock = findBlock(draft, "count");
+  const proof = findBlock(draft, "proof");
+  const faq = findBlock(draft, "faq");
   const hero = blockOf(draft, "hero");
   const waitlist = blockOf(draft, "waitlist");
   const footerBlock = blockOf(draft, "footer");
-  const showCount = edit ? shownWhileEditing(countBlock) : count !== null && isBlockShown(countBlock);
-  const showProof = edit ? shownWhileEditing(proof) : isBlockShown(proof);
-  const showFaq = edit ? shownWhileEditing(faq) : isBlockShown(faq);
+  const shows = (block: Block | undefined): block is Block => block !== undefined && (edit ? shownWhileEditing(block) : isBlockShown(block));
   const framed = (block: Block, node: ReactNode) => (frame ? frame(block, node) : node);
   return (
     <div className="ygp" data-look={tokens.key} lang={locale} dir={dir}>
@@ -71,9 +69,9 @@ export function BlockPage({ draft, tokens, locale, dir, brandName, t, count, not
             </WaitlistBlock>,
           )}
         </div>
-        {showCount ? framed(countBlock, <CountBlock block={countBlock} count={count ?? ""} edit={edit} />) : null}
-        {showProof ? framed(proof, <ProofBlock block={proof} label={t("page.proof.label")} edit={edit} />) : null}
-        {showFaq ? framed(faq, <FaqBlock block={faq} heading={t("page.faq.heading")} edit={edit} />) : null}
+        {shows(countBlock) && (edit || count !== null) ? framed(countBlock, <CountBlock block={countBlock} count={count ?? ""} edit={edit} />) : null}
+        {shows(proof) ? framed(proof, <ProofBlock block={proof} label={t("page.proof.label")} edit={edit} />) : null}
+        {shows(faq) ? framed(faq, <FaqBlock block={faq} heading={t("page.faq.heading")} edit={edit} />) : null}
       </main>
       {framed(footerBlock, <FooterBlock block={footerBlock} links={footer} t={t} edit={edit} />)}
     </div>

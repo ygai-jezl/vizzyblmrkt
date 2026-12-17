@@ -235,6 +235,25 @@ describe("matching figures against the cap figures", () => {
     expect(forms("Post money of $19.85M USD")).toEqual(["capPostMoney"]);
   });
 
+  it("reads US$ and US-Dollar after a number, Mio and Mn. with a dot, HK$, R$, RMB, and Rs with lakh groups", () => {
+    // Post money $19,850,000.
+    for (const t of ["19,85 Mio. US-Dollar", "19.85 Mio US$", "19.85M U.S.$", "19.85M US$", "19.85 Mio. USD", "USD 19,85 Mio.", "19.85 Mn. USD", "19.85 Mln. USD", "nineteen point eight five million US-dollars"]) expect(forms(t), t).toEqual(["capPostMoney"]);
+    const on = (currency: string, value: number) => {
+      const cap = capValuesOf([read("round_values", [{ keys: { day: "2026-05-05", currency }, m: { capPostMoney: value } }])]);
+      return (t: string) => capPlaceMatches([{ where: "answer", text: t }], [], cap).map((m) => m.meaning);
+    };
+    const hkd = on("HKD", 120_000_000);
+    for (const t of ["HK$120M", "HK$ 120 million", "Post money $120M HKD", "$120M"]) expect(hkd(t), t).toEqual(["capPostMoney"]);
+    expect(on("USD", 120_000_000)("HK$120M")).toEqual([]);
+    const cny = on("CNY", 120_000_000);
+    for (const t of ["RMB 120M", "RMB120M", "120M RMB", "rmb 120 million", "\u00a5120M", "RMB one hundred and twenty million"]) expect(cny(t), t).toEqual(["capPostMoney"]);
+    for (const t of ["R$12M", "R$ 12,000,000"]) expect(on("BRL", 12_000_000)(t), t).toEqual(["capPostMoney"]);
+    const inr = on("INR", 19_850_000);
+    for (const t of ["Rs 1,98,50,000", "Rs. 1,98,50,000", "Rs.1,98,50,000", "Rs 1.985 crore", "\u20b91,98,50,000"]) expect(inr(t), t).toEqual(["capPostMoney"]);
+    // Ordinary text names no currency: Rs only at the start of a word, lakh groups only with rupees.
+    for (const t of ["Mrs 1,98,50,000", "Over 5 yrs 1,98,50,000 rides", "1,98,50,000 visits", "Errs 19.85M times"]) expect(inr(t), t).toEqual([]);
+  });
+
   it("reads a code that is a word or an abbreviation too both ways, as money and as a plain number", () => {
     // SAR is stock appreciation rights as well as riyals; the others are words or abbreviations a deck uses.
     for (const t of ["SAR 10,234,567 units outstanding", "We have 10,234,567 SAR units", "IRR 10,234,567", "10,234,567 TMT shares", "RUB 10,234,567 rows", "COP 10,234,567", "PHP 10,234,567 lines", "AMD 10,234,567", "SDG 10,234,567"]) expect(forms(t), t).toEqual(["capFullyDiluted"]);

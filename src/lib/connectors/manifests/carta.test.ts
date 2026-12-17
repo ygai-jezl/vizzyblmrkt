@@ -172,6 +172,7 @@ describe("the Carta manifest", () => {
       "capPoolAvailable",
       "capFmvPerShare",
       "capCashRaised",
+      "capCashRaisedCurrencies",
       "capPostMoney",
       "capConvertiblesInvested",
       "capNotesOutstanding",
@@ -641,15 +642,16 @@ describe("Carta's streams, read live", () => {
     expect(r.ok && r.value.meanings.capFmvPerShare?.unit).toBe("money");
   });
 
-  it("reads each round's cash raised in its first currency, and post money in its own, naming no investor", async () => {
+  it("reads each round's cash raised in its first currency and how many currencies it lists, and post money in its own, naming no investor", async () => {
     const s = server();
     await connected(s);
     const cash = await read(s, "rounds");
     expect(cash.ok && cash.value.rows).toEqual([
-      { closed: "2023-01-01", kind: "share_class", currency: null, capCashRaised: null },
-      { closed: "2024-03-03", kind: "note_block", currency: "USD", capCashRaised: 500_000 },
-      { closed: "2025-03-03", kind: "share_class", currency: "USD", capCashRaised: 2_000_000 },
+      { closed: "2023-01-01", kind: "share_class", currency: null, capCashRaised: null, capCashRaisedCurrencies: 0 },
+      { closed: "2024-03-03", kind: "note_block", currency: "USD", capCashRaised: 500_000, capCashRaisedCurrencies: 1 },
+      { closed: "2025-03-03", kind: "share_class", currency: "USD", capCashRaised: 2_000_000, capCashRaisedCurrencies: 2 },
     ]);
+    expect(cash.ok && cash.value.meanings.capCashRaisedCurrencies?.unit).toBe("count");
     const values = await read(s, "round_values");
     expect(values.ok && values.value.rows).toEqual([
       { closed: "2023-01-01", kind: "share_class", currency: null, capPostMoney: null },
@@ -905,7 +907,7 @@ describe("the whole cap table in one read", () => {
     const counted: string[] = [];
     const limit = async (_subject: string, config: { prefix: string }) => (counted.push(config.prefix), false);
     const r = await readByUse(A, "equity.cap_table", ask, { ...deps(s), limit, job: "raise_deck" });
-    expect(CAP).toHaveLength(10);
+    expect(CAP).toHaveLength(11);
     expect(r.failed).toEqual([]);
     expect(r.reads.map((x) => x.stream)).toEqual(["cap_totals", "share_classes", "option_pool", "valuations", "rounds", "round_values", "convertibles"]);
     expect(new Set(r.reads.flatMap((x) => Object.keys(x.meanings)))).toEqual(new Set(CAP));

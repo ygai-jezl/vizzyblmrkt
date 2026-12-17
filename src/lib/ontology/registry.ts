@@ -3338,6 +3338,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
         "capPoolAvailable",
         "capFmvPerShare",
         "capCashRaised",
+        "capCashRaisedCurrencies",
         "capPostMoney",
         "capConvertiblesInvested",
         "capNotesOutstanding",

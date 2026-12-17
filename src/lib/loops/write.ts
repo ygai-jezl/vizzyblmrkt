@@ -7,7 +7,7 @@ import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { ImageAsset } from "@/lib/types/imageAsset";
 import { EVIDENCE_IDS_MAX, type LearnedPatternVersion } from "@/lib/types/learnedPatternVersion";
 import { isIntroLearningOn } from "@/lib/raise/said/flags";
-import { introScrubbers, NAME_RUN } from "@/lib/raise/said/introPairs";
+import { introNames, namedIn, namesSomeone } from "@/lib/raise/said/introPairs";
 import type { PersonMessage } from "@/lib/types/personMessage";
 import { clipExample, INTRO_LOOP, introChannelOf, isIntroScope } from "./introRules";
 import type { LearnReason } from "./learnLog";
@@ -209,7 +209,7 @@ export interface LearnedRulesChange {
 /** One rule's or example's words, cleaned to one line. */
 const oneLine = (t: unknown): string => (typeof t === "string" ? t.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim() : "");
 
-type IntroEvidence = Pick<PersonMessage, "id" | "personId" | "channel" | "drafted" | "edited" | "offered" | "at">;
+type IntroEvidence = Pick<PersonMessage, "id" | "personId" | "channel" | "drafted" | "edited" | "offered" | "subject" | "body" | "at">;
 
 /** The evidence messages, or why they can't be evidence: each must be this brand's intro on the scope's channel that Vizzy drafted and a person changed. */
 async function readIntroEvidence(ctx: TenantContext, channel: "email" | "linkedin", ids: readonly string[], db?: FirestoreLike): Promise<IntroEvidence[] | { code: string }> {
@@ -230,7 +230,8 @@ async function readIntroEvidence(ctx: TenantContext, channel: "email" | "linkedi
  * far the words can be trusted: every evidence id must be this brand's intro on the channel that
  * Vizzy drafted and a person changed, and every rule and example goes through the loops' text
  * check (no link, email address, handle or phone number) and must name none of the evidence's
- * people, firms or introducers (reason trust, code name). Nothing is cleaned and kept.
+ * people, firms or introducers, nor use a word the evidence writes as a name (reason trust, code
+ * name). Nothing is cleaned and kept.
  */
 export async function proposeLearnedRules(
   ctx: TenantContext,
@@ -262,11 +263,9 @@ export async function proposeLearnedRules(
   if (!Array.isArray(evidence)) return refuse("trust", evidence.code);
   // A rule or example that still names one of the people, firms or introducers is refused.
   try {
-    const scrubbers = await introScrubbers(ctx, evidence.map((e) => e.personId), opts.db);
-    for (const t of [...rules, ...examples]) {
-      if (new RegExp(NAME_RUN.source, "u").test(t)) return refuse("trust", "name");
-      for (const scrub of scrubbers.values()) if (scrub(t) !== t) return refuse("trust", "name");
-    }
+    const names = await introNames(ctx, evidence.map((e) => e.personId), opts.db);
+    const named = namedIn(names, evidence);
+    for (const t of [...rules, ...examples]) if (namesSomeone(t, names, named)) return refuse("trust", "name");
   } catch (err) {
     console.warn("[loops] checking intro rules for names failed", err instanceof Error ? err.message.slice(0, 200) : "error");
     return refuse("error", "evidence_read");

@@ -2,7 +2,7 @@ import { generateJsonWithSchema, parseFirstJson } from "@/lib/agents/gemini";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { aiUsage } from "@/lib/plans/meter";
 import { isIntroLearningOn } from "@/lib/raise/said/flags";
-import { changedEnough, draftWords, introScrubbers, NAME_RUN, readChangedIntros, scrubIntroText, sentWords, type IntroPair } from "@/lib/raise/said/introPairs";
+import { changedEnough, draftWords, introNames, namedIn, namesSomeone, readChangedIntros, scrubIntroText, sentWords, type IntroPair } from "@/lib/raise/said/introPairs";
 import { getTenantById } from "@/lib/tenant";
 import { readBrandPointers } from "@/lib/tenant/loops";
 import { getPatternVersion, listPatternVersions } from "@/lib/tenant/patternVersions";
@@ -31,7 +31,8 @@ import { DEADLINE_MARGIN_MS, takeCall, type LearnRun, type Synthesize } from "./
  *   LEARN_MIN_WORDS words or more, read on the message store's index. A send with no Vizzy draft,
  *   or a tiny change, teaches nothing (it still counts as kept or edited for the check).
  * - Before the model sees a pair, code takes out each investor's name and address, their firm, the
- *   person named in Route in, and every link, handle, phone number and figure.
+ *   person named in Route in, every link, handle, phone number and figure, and any word the pairs
+ *   write with a capital where a sentence doesn't call for one (src/lib/raise/said/introNames.ts).
  * - One model call per channel under loop_learn, within the run's deadline. A model that is
  *   missing, fails or times out adopts nothing, and the learner tries again on the next visit.
  * - Pairs an Undo or a Forget left out (`excludedEvidence` on a version row) never teach again.
@@ -92,6 +93,16 @@ export function pairsText(pairs: ReadonlyArray<{ draft: string; sent: string }>)
 
 const dayOf = (iso: string) => iso.slice(0, 10);
 
+type Waiting = Extract<EditsOutcome, { outcome: "waiting" }>;
+
+/** Why a channel waits whatever its changed drafts say: rules a person set, an open Go back card, or rules adopted under a week ago. Read before any message. */
+export function holdOf(scope: IntroScope, pointer: BrandPointers["scopes"][string] | undefined, goBack: ReadonlySet<string>, now: Date): Waiting | null {
+  if (pointer?.setBy === "person") return { scope, outcome: "waiting", why: "set_by_person" };
+  if (goBack.has(scope)) return { scope, outcome: "waiting", why: "go_back_open" };
+  if (pointer && pointer.v > 0 && now.getTime() - Date.parse(pointer.adoptedAt) < LOOP_RULES.learnEveryDays * DAY_MS) return { scope, outcome: "waiting", why: "week" };
+  return null;
+}
+
 /** Whether a channel may learn this visit, from its pointer, the Go back cards and its changed drafts. */
 export function gateOf(
   scope: IntroScope,
@@ -100,10 +111,9 @@ export function gateOf(
   pairs: readonly IntroPair[],
   goBack: ReadonlySet<string>,
   now: Date,
-): { open: true } | Extract<EditsOutcome, { outcome: "waiting" }> {
-  if (pointer?.setBy === "person") return { scope, outcome: "waiting", why: "set_by_person" };
-  if (goBack.has(scope)) return { scope, outcome: "waiting", why: "go_back_open" };
-  if (pointer && pointer.v > 0 && now.getTime() - Date.parse(pointer.adoptedAt) < LOOP_RULES.learnEveryDays * DAY_MS) return { scope, outcome: "waiting", why: "week" };
+): { open: true } | Waiting {
+  const hold = holdOf(scope, pointer, goBack, now);
+  if (hold) return hold;
   if (!hasRules) {
     const days = new Set(pairs.map((p) => dayOf(p.at))).size;
     if (pairs.length < LOOP_RULES.editsFloor.pairs || days < LOOP_RULES.editsFloor.days) return { scope, outcome: "waiting", why: "floor", have: pairs.length, need: LOOP_RULES.editsFloor.pairs };
@@ -146,6 +156,12 @@ export async function runEditsLearner(ctx: TenantContext, run: LearnRun, deps: E
         await log({ outcome: "skipped", reason, ...(code ? { code } : {}) }, scope);
       };
       const pointer = pointers.scopes[scope];
+      // A channel that waits whatever its drafts say reads none of them.
+      const hold = holdOf(scope, pointer, goBack, now);
+      if (hold) {
+        outcomes.push(hold);
+        continue;
+      }
       const row = pointer && pointer.v > 0 ? await getPatternVersion(ctx, scope, pointer.v, db) : null;
       const inUse = introRulesOf(row);
       const [read, versions] = await Promise.all([readChangedIntros(ctx, introChannelOf(scope), { db }), listPatternVersions(ctx, scope, VERSION_ROWS, db)]);
@@ -166,15 +182,17 @@ export async function runEditsLearner(ctx: TenantContext, run: LearnRun, deps: E
         continue;
       }
 
-      const scrubbers = await introScrubbers(ctx, pairs.map((p) => p.personId), db);
-      const kept = pairs.filter((p) => scrubbers.has(p.personId));
+      const names = await introNames(ctx, pairs.map((p) => p.personId), db);
+      const kept = pairs.filter((p) => names.people.has(p.personId));
       if (kept.length < Math.min(pairs.length, LOOP_RULES.editsFloor.pairs)) {
         outcomes.push({ scope, outcome: "waiting", why: "floor", have: kept.length, need: LOOP_RULES.editsFloor.pairs });
         continue;
       }
+      // The words the kept pairs use as names, as the one writer will work them out from the same pairs.
+      const named = namedIn(names, kept);
       const shown = kept.map((p) => {
-        const scrub = scrubbers.get(p.personId)!;
-        return { draft: scrubIntroText(draftWords(p), scrub), sent: scrubIntroText(sentWords(p), scrub) };
+        const scrub = names.people.get(p.personId)!;
+        return { draft: scrubIntroText(draftWords(p), scrub, named), sent: scrubIntroText(sentWords(p), scrub, named) };
       });
 
       const left = run.deadlineMs - clock();
@@ -210,7 +228,7 @@ export async function runEditsLearner(ctx: TenantContext, run: LearnRun, deps: E
       const answer = rulesFrom(text);
       // A rule or example the writer would refuse (a name, link, address, handle or phone number)
       // is left out here, so one bad line doesn't cost the rest; the writer still checks them all.
-      const fine = (t: string) => !textRefusalOf(t) && !new RegExp(NAME_RUN.source, "u").test(t) && [...scrubbers.values()].every((scrub) => scrub(t) === t);
+      const fine = (t: string) => !textRefusalOf(t) && !namesSomeone(t, names, named);
       const got = answer ? { rules: answer.rules.filter(fine), examples: answer.examples.filter(fine) } : null;
       if (!got) {
         await refused("error", "answer");

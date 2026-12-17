@@ -166,6 +166,31 @@ describe("the full editor by keyboard", () => {
     expect(said()).toBe("Undone. FAQ moved to place 5 of 6, below Proof.");
   });
 
+  it("lets go of a drag wherever the pointer is, and Escape anywhere cancels one", async () => {
+    const pointer = (el: EventTarget, type: string, clientY: number) =>
+      act(() => {
+        el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 7, button: 0, clientY }));
+      });
+    const waitlist = idOf("waitlist");
+    // Down past every row, then let go off the list: the handle has been drawn again by then.
+    await pointer($(`[data-yge-handle="${waitlist}"]`)!, "pointerdown", 0);
+    await pointer(document.body, "pointermove", 1000);
+    expect(rows()).toEqual([idOf("hero"), idOf("count"), idOf("proof"), idOf("faq"), waitlist, idOf("footer")]);
+    await pointer(document.body, "pointerup", 1000);
+    expect(said()).toBe("Waitlist moved to place 5 of 6, below FAQ.");
+    expect($(`[data-yge-pick="${waitlist}"]`)!.className).not.toContain("ring-2");
+    // A drag Escape cancels leaves the page as it was, with the keyboard anywhere.
+    await pointer($(`[data-yge-handle="${idOf("faq")}"]`)!, "pointerdown", 1000);
+    await pointer(document.body, "pointermove", 0);
+    expect(rows()[1]).toBe(idOf("faq"));
+    await act(() => {
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(rows()).toEqual([idOf("hero"), idOf("count"), idOf("proof"), idOf("faq"), waitlist, idOf("footer")]);
+    await pointer(document.body, "pointerup", 0);
+    expect(rows()[3]).toBe(idOf("faq"));
+  });
+
   it("puts the keyboard on the bar when the block picked is already selected", async () => {
     const faq = idOf("faq");
     await click($(`[data-yge-pick="${faq}"]`));

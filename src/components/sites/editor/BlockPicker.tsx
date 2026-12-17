@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { canMove, moveBlock } from "@/lib/sites/blocks/order";
 import { shownWhileEditing, type Block, type PageDraft } from "@/lib/sites/blocks/schema";
 import { SITE_EDITOR_WORDS as W } from "@/lib/sites/words";
@@ -51,6 +51,9 @@ export function BlockPicker({
   const [drag, setDrag] = useState<Drag | null>(null);
   // While dragging, the list shows the order letting go would make.
   const shown = drag ? moveBlock(draft, drag.blockId, drag.to) : draft;
+  // The latest of each, for the window's listeners while a drag lasts.
+  const latest = useRef({ drag, draft, onMove });
+  latest.current = { drag, draft, onMove };
 
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     if (e.key !== "Escape") return;
@@ -71,18 +74,48 @@ export function BlockPicker({
     setDrag({ blockId, pointerId: e.pointerId, to: draft.blocks.findIndex((b) => b.id === blockId) });
   }
 
-  function follow(e: PointerEvent<HTMLElement>) {
-    if (!drag || e.pointerId !== drag.pointerId || !listRef.current) return;
-    const rows = [...listRef.current.querySelectorAll<HTMLElement>("[data-yge-row]")].map((el) => el.getBoundingClientRect());
-    const to = dropIndex(e.clientY, rows, shown.blocks.findIndex((b) => b.id === drag.blockId));
-    if (to !== drag.to) setDrag({ ...drag, to });
-  }
-
-  function end(e: PointerEvent<HTMLElement>, keep: boolean) {
-    if (!drag || e.pointerId !== drag.pointerId) return;
-    setDrag(null);
-    if (keep && onMove) onMove(drag.blockId, drag.to);
-  }
+  // While a drag lasts, the window follows the pointer and the letting go: the list redraws in the
+  // order it would land, which can take the handle out of the page and its pointer capture with it,
+  // so the handle alone could miss the letting go. Escape anywhere cancels it.
+  const dragging = drag ? `${drag.blockId} ${drag.pointerId}` : null;
+  useEffect(() => {
+    if (!dragging) return;
+    const mine = (e: globalThis.PointerEvent) => {
+      const d = latest.current.drag;
+      return d && e.pointerId === d.pointerId ? d : null;
+    };
+    const follow = (e: globalThis.PointerEvent) => {
+      const d = mine(e);
+      if (!d || !listRef.current) return;
+      const rows = [...listRef.current.querySelectorAll<HTMLElement>("[data-yge-row]")].map((el) => el.getBoundingClientRect());
+      const from = moveBlock(latest.current.draft, d.blockId, d.to).blocks.findIndex((b) => b.id === d.blockId);
+      const to = dropIndex(e.clientY, rows, from);
+      if (to !== d.to) setDrag({ ...d, to });
+    };
+    const end = (keep: boolean) => (e: globalThis.PointerEvent) => {
+      const d = mine(e);
+      if (!d) return;
+      setDrag(null);
+      if (keep) latest.current.onMove?.(d.blockId, d.to);
+    };
+    const up = end(true);
+    const cancel = end(false);
+    const escape = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      setDrag(null);
+    };
+    window.addEventListener("pointermove", follow);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
+    window.addEventListener("keydown", escape, true);
+    return () => {
+      window.removeEventListener("pointermove", follow);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("keydown", escape, true);
+    };
+  }, [dragging]);
 
   function pickButton(block: Block, full: boolean) {
     const drawn = shownWhileEditing(block);
@@ -120,9 +153,6 @@ export function BlockPicker({
                   title={W.dragTitle}
                   data-yge-handle={block.id}
                   onPointerDown={(e) => start(e, block.id)}
-                  onPointerMove={follow}
-                  onPointerUp={(e) => end(e, true)}
-                  onPointerCancel={(e) => end(e, false)}
                   style={{ touchAction: "none" }}
                   className={`flex w-6 shrink-0 select-none items-center justify-center rounded-md text-neutral-500 ${drag?.blockId === block.id ? "cursor-grabbing bg-blue-50 dark:bg-blue-950" : "cursor-grab hover:bg-neutral-100 dark:hover:bg-neutral-900"}`}
                 >

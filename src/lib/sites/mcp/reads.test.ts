@@ -238,7 +238,12 @@ describe("list_ideas and get_idea", () => {
       vi.stubEnv("SITES_EDITOR_ENABLED", "true");
       vi.stubEnv("SITES_FULL_EDITOR_ENABLED", "true");
       const i = await tool(lumen, "get_idea", { idea: "spring" });
-      expect(i.hostedPage.blocks).toEqual(live.blocks.map((b) => ({ kind: b.kind, shows: b.kind !== "benefits" })));
+      // The idea has no leaderboard, so its Leaderboard doesn't show.
+      expect(i.hostedPage.blocks).toEqual(live.blocks.map((b) => ({ kind: b.kind, shows: b.kind !== "benefits" && b.kind !== "leaderboard" })));
+      w.us.seed("campaigns", "spring", idea(LUMEN_US, "spring", { waitlistName: "Offline notes", usesLeaderboard: true, leaderboardLength: 10, hideCounts: true }));
+      const shows = (await tool(lumen, "get_idea", { idea: "spring" })).hostedPage.blocks.filter((b: Body) => b.shows).map((b: Body) => b.kind);
+      expect(shows).toContain("leaderboard");
+      expect(shows).not.toContain("count");
       // The live version's, not the draft's: no words from either.
       expect(JSON.stringify(i)).not.toContain("Plants that tell you");
       // Before the first publish, none.

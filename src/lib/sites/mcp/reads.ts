@@ -16,7 +16,7 @@ import type { Campaign } from "@/lib/types/campaign";
 import type { LaunchPage } from "@/lib/types/launchPage";
 import { isClosed } from "@/lib/waitlist/closed";
 import { isSearchEnabled } from "@/lib/search/flags";
-import { isBlockShown } from "../blocks/schema";
+import { isBlockShown, type Block } from "../blocks/schema";
 import { isSitesBlocksEnabled, isSitesFullEditorEnabled, isSitesLooksEnabled, isSitesPagesEnabled, isSitesPublishEnabled } from "../flags";
 import { getSitePageVersion } from "../pages/service";
 import { pageAddress } from "../pages/paths";
@@ -126,9 +126,18 @@ function ideaLine(c: Campaign, hasPage?: boolean) {
  * answer is as before): its live version, look and address, whether the draft has changes since,
  * and what visitors see there now. Null before Make a page. Never the draft's words: get the live
  * words from search_brand (kind page). With SITES_FULL_EDITOR_ENABLED, also `blocks`: the live
- * page's blocks in order, each with its kind and whether visitors see it (null before the first
- * publish), so an agent knows what the page holds without its words.
+ * page's blocks in order, each with its kind and whether it shows (null before the first publish),
+ * so an agent knows what the page holds without its words. A block shows when it is on and has its
+ * words, Count when the idea shows counts, and a Leaderboard when the idea has a leaderboard; Count
+ * and a Leaderboard still wait for someone to join or bring someone in.
  */
+function blockShows(b: Block, c: Campaign): boolean {
+  if (!isBlockShown(b)) return false;
+  if (b.kind === "count") return !c.hideCounts;
+  if (b.kind === "leaderboard") return c.usesLeaderboard && c.leaderboardLength > 0;
+  return true;
+}
+
 async function hostedPageOf(call: SitesCall, c: Campaign) {
   if (!isSitesBlocksEnabled()) return undefined;
   const page = await forTenant(call.ctx, dbOf(call)).sitePages.getById(c.id).catch(() => null);
@@ -145,7 +154,7 @@ async function hostedPageOf(call: SitesCall, c: Campaign) {
     draftChanged: page.draftChanged,
     visitorsSee,
     takenDown,
-    ...(isSitesFullEditorEnabled() ? { blocks: live ? live.draft.blocks.map((b) => ({ kind: b.kind, shows: isBlockShown(b) })) : null } : {}),
+    ...(isSitesFullEditorEnabled() ? { blocks: live ? live.draft.blocks.map((b) => ({ kind: b.kind, shows: blockShows(b, c) })) : null } : {}),
   };
 }
 
@@ -236,7 +245,7 @@ const getIdea = sitesTool({
   name: "get_idea",
   title: "Read an idea",
   description:
-    "One idea in full: what the team expects and for whom, its goal, audience and tone, its languages, the pages connected to it with their last check, and its page made from blocks (hostedPage): the live version, its look and address, whether the draft has changes, what visitors see there now, and, where it has them, the live page's blocks in order (each one's kind and whether it shows).",
+    "One idea in full: what the team expects and for whom, its goal, audience and tone, its languages, the pages connected to it with their last check, and its page made from blocks (hostedPage): the live version, its look and address, whether the draft has changes, what visitors see there now, and, where it has them, the live page's blocks in order (each one's kind and whether it shows: Count only when the idea shows counts, a Leaderboard only when the idea has a leaderboard).",
   kind: "read",
   input: z.object({ idea: IdeaId.describe("The idea's id, from list_ideas.") }).strict(),
   run: async (call, args) => {

@@ -47,7 +47,7 @@ vi.mock("../registry", async (importOriginal) => {
 
 const { startMcpSignIn, finishMcpSignIn } = await import("../oauth/signIn");
 const { discover } = await import("../oauth/discovery");
-const { check, disconnect, listAccounts, listForActor, onePerBrandConnectionId, pickAccount, readLiveFor, setGrants } = await import("../service");
+const { check, disconnect, listAccounts, listForActor, onePerBrandConnectionId, pickAccount, readLiveFor, readLiveManyFor, setGrants } = await import("../service");
 const { agentConnections, agentLiveRead } = await import("../agentApi");
 const { readByUse } = await import("../byUse");
 const { getConnector, readyMethods } = await import("../registry");
@@ -927,8 +927,14 @@ describe("the whole cap table in one read", () => {
       // Only the cap table: another use reads nothing for the check.
       expect(await readByUse(A, "vizzy.read", { measures: ["capFullyDiluted"], by: "day", period: "last_7_days" }, { ...deps(s), job: "cap_table_check" })).toEqual({ reads: [], failed: [] });
     }
-    // The service's own rule agrees: the check reads this cap table connection live, grants or not.
-    expect(await readLiveFor(A, { kind: "job", job: "cap_table_check" }, ID, { stream: "cap_totals", by: "day", period: "last_7_days" }, deps(s))).toMatchObject({ ok: true });
+    // The service's own rule agrees: the check reads this cap table connection live, grants or not,
+    // and only all at once through readLiveManyFor: never one stream through readLiveFor, nor across false.
+    const job: ConnectorActor = { kind: "job", job: "cap_table_check" };
+    expect(await readLiveManyFor(A, job, ID, [{ stream: "cap_totals", by: "day", period: "last_7_days" }], deps(s))).toMatchObject({ ok: true });
+    expect(await readLiveFor(A, job, ID, { stream: "cap_totals", by: "day", period: "last_7_days" }, deps(s))).toMatchObject({ ok: false, status: 403, error: "no_read_grant" });
+    const one = await readByUse(A, "equity.cap_table", { measures: ["capFullyDiluted"], by: "day", period: "last_7_days" }, { ...deps(s), job: "cap_table_check" });
+    expect(one.reads).toEqual([]);
+    expect(one.failed.map((f) => f.code)).toEqual(["no_read_grant"]);
   });
 
   it("gives each stream its own answer: one the login can't see fails alone, and the rest are read in the same session", async () => {

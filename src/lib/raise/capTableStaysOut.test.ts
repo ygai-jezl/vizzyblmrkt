@@ -216,6 +216,16 @@ describe("a cap table's figures stay out of decks, investor updates and Ask the 
     expect(naming.sort()).toEqual(Object.keys(NAMES_ALLOWED).sort());
   });
 
+  it("lets only the match name the cap table check's job, which reads a cap table's streams all at once", () => {
+    // Outside the connector modules that define and honour it, the match alone names the job.
+    const naming = sourcesUnder("src").filter((f) => readRepo(f)!.includes("cap_table_check"));
+    expect(naming.sort()).toEqual(["src/lib/connectors/byUse.ts", "src/lib/connectors/grants.ts", "src/lib/connectors/service.ts", "src/lib/raise/capTableMatch.ts"]);
+    // It reads all of a cap table's streams at once (readLiveManyFor), the only way the service honours the job.
+    const match = readRepo("src/lib/raise/capTableMatch.ts")!;
+    expect(match.match(/readByUse\(c, CAP_TABLE_USE, \{[^}]*across: true \}, \{ db: deps\.db, job: "cap_table_check" \}\)/g)).toHaveLength(1);
+    expect(readRepo("src/lib/connectors/service.ts")!).toContain(`if (actor.kind === "job" && actor.job === "cap_table_check") return refuse(403, "no_read_grant");`);
+  });
+
   it("gives a cap figure to no deck, update, FAQ or room code: the match is its one reader, and it hands back places and kinds only", async () => {
     const match = await import("./capTableMatch");
     // Nothing that reads or returns a figure is exported: words and the use only.

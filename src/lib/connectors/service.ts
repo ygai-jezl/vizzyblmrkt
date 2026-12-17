@@ -1104,6 +1104,8 @@ export async function readLiveFor(
   deps: ServiceDeps = {},
   record: ActivityKind | null = null,
 ): Promise<ServiceResult<LiveAnswer>> {
+  // The cap table check reads all of a cap table's streams at once, through readLiveManyFor alone.
+  if (actor.kind === "job" && actor.job === "cap_table_check") return refuse(403, "no_read_grant");
   const u = await usable(ctx, actor, id, "read_live", deps);
   if (!u.ok) return u.result;
   const now = nowOf(deps);

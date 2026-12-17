@@ -84,7 +84,7 @@ export const WAY_IN_WORDS = {
 
 /** What an open page editor says when Vizzy saves this idea's page, and asking about one block. */
 export const EDITOR_WORDS = {
-  adopted: "Vizzy changed this draft.",
+  adopted: "Vizzy changed this draft. Undo takes it back.",
   waiting: "Vizzy changed this draft. Reload to see its change.",
   askButton: "Ask Vizzy about this block",
   askLabel: (block: string) => `What should change in the ${block}?`,

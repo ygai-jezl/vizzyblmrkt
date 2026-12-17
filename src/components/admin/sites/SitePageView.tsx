@@ -17,7 +17,7 @@ import { addQuestion, addQuote, removeQuestion, removeQuote, setField, setHidden
 import { EDITOR_CSS, EditableText } from "@/components/sites/editor/EditableText";
 import { LookPicker } from "@/components/sites/editor/LookPicker";
 import { escapeSelection, liveSelection, selectBlock, selectedBlock, selectingOn, setAsking, type Selection } from "@/components/sites/editor/selection";
-import { canRedo, canUndo, recordChange, redo, startHistory, undo, undoKey, type History } from "@/components/sites/editor/undo";
+import { adoptFromServer, canRedo, canUndo, recordChange, redo, startHistory, undo, undoKey, type History } from "@/components/sites/editor/undo";
 import { useDraftAutosave } from "@/components/sites/editor/useDraftAutosave";
 import type { PageLookKey } from "@/lib/looks/keys";
 import type { Block, PageDraft } from "@/lib/sites/blocks/schema";
@@ -40,6 +40,11 @@ function CheckRow({ check }: { check: PageCheck }) {
       <span>{check.message}</span>
     </li>
   );
+}
+
+/** Whether two drafts hold the same look and words: both come from the same schema, in its order. */
+export function sameDraftWords(a: PageDraft, b: PageDraft): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
 }
 
 /** A version's day, as the list shows it. */
@@ -112,8 +117,8 @@ export function SitePageView({
   // Vizzy answered about this idea's page in the chat (VIZZY_SITES_ENABLED). The editor reads the
   // page again and does nothing when the draft is the one it has (the same look, the same words).
   // It shows Vizzy's draft only when nothing waits to save and no publish or restore is open or on
-  // its way; otherwise a line says so, the person's words stay, and Publish still refuses a draft
-  // they haven't seen.
+  // its way, as an Undo step of its own, so Undo brings back the words from before; otherwise a
+  // line says so, the person's words stay, and Publish still refuses a draft they haven't seen.
   const shell = useShell();
   const subscribe = shell?.onCanvasSaved ?? null;
   const saveStateRef = useRef(autosave.state);
@@ -131,9 +136,10 @@ export function SitePageView({
       setNotice(EDITOR_WORDS.waiting);
       return;
     }
+    const arrived = out.page.draft;
     setView(out.page);
-    setHistory(startHistory(out.page.draft));
-    autosave.reset(out.page.updatedAt, out.page.draft);
+    setHistory((h) => adoptFromServer(h, arrived, Date.now(), sameDraftWords));
+    autosave.reset(out.page.updatedAt, arrived);
     setNotice(EDITOR_WORDS.adopted);
   };
   useEffect(() => {

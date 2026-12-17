@@ -168,6 +168,51 @@ describe("matching figures against the cap figures", () => {
     expect(meaning("version .21 a share")).toEqual([]);
   });
 
+  it("reads every ISO code before or after a number, lakh groups with rupees only, and the other plain forms", () => {
+    // Post money $12,000,000 and a $0.21 409A; CHF 1,500,000 in SAFEs; notes of \u00a51.2B, \u20aa40M, SEK 120M and \u20b915 lakh outstanding; 10,240,000 shares.
+    const many = capValuesOf([
+      read("round_values", [{ keys: { day: "2026-05-05", currency: "USD" }, m: { capPostMoney: 12_000_000 } }]),
+      read("valuations", [{ keys: { day: "2026-06-01", currency: "USD", status: "active", priceType: "fmv" }, m: { capFmvPerShare: 0.21 } }]),
+      read("convertibles", [
+        { keys: { currency: "CHF" }, m: { capConvertiblesInvested: 1_500_000 } },
+        { keys: { currency: "JPY" }, m: { capNotesOutstanding: 1_200_000_000 } },
+        { keys: { currency: "ILS" }, m: { capNotesOutstanding: 40_000_000 } },
+        { keys: { currency: "SEK" }, m: { capNotesOutstanding: 120_000_000 } },
+        { keys: { currency: "INR" }, m: { capNotesOutstanding: 1_500_000 } },
+      ]),
+      read("cap_totals", [{ keys: { day: "2026-12-15" }, m: { capFullyDiluted: 10_240_000 } }]),
+    ]);
+    const meaning = (t: string) => capPlaceMatches([{ where: "answer", text: t }], [], many).map((m) => m.meaning);
+    const table: Array<[string, string]> = [
+      ["a 12-million-dollar post money", "capPostMoney"],
+      ["a twelve-million-dollar post money", "capPostMoney"],
+      ["12 million U.S. dollars", "capPostMoney"],
+      ["12'000'000 USD", "capPostMoney"],
+      ["12\u2019000\u2019000 USD", "capPostMoney"],
+      ["12 Mio. USD", "capPostMoney"],
+      ["USD 12M", "capPostMoney"],
+      ["21 US cents a share", "capFmvPerShare"],
+      ["twenty-one US cents a share", "capFmvPerShare"],
+      ["CHF 1,500,000", "capConvertiblesInvested"],
+      ["1,500,000 CHF", "capConvertiblesInvested"],
+      ["CHF 1.5M", "capConvertiblesInvested"],
+      ["1.5M CHF", "capConvertiblesInvested"],
+      ["\u00a51.2B JPY", "capNotesOutstanding"],
+      ["JPY 1.2 billion", "capNotesOutstanding"],
+      ["ILS 40M", "capNotesOutstanding"],
+      ["SEK 120 million", "capNotesOutstanding"],
+      ["\u20b915,00,000", "capNotesOutstanding"],
+      ["INR 15,00,000", "capNotesOutstanding"],
+      // A code that is a word too, in capitals: read as money in it and as a plain number.
+      ["ALL 10,240,000 shares", "capFullyDiluted"],
+    ];
+    for (const [t, m] of table) expect(meaning(t), t).toEqual([m]);
+    // Ordinary lines still pass: a code another currency's, a word in lower case, lakh groups without rupees, and a short unit after a space with no currency.
+    for (const t of ["CHF 12M raised", "12M SEK in revenue", "ILS 1.5M grant", "We serve all 12M shops", "Top 12M brands", "15,00,000 visits", "$15,00,000", "10.24 M shares", "1.5 m options", "the 12 million"]) expect(meaning(t), t).toEqual([]);
+    expect(capCouldMatch([{ where: "answer", text: "We serve all 15 shops" }])).toBe(false);
+    expect(capCouldMatch([{ where: "answer", text: "SEK 15M" }])).toBe(true);
+  });
+
   it("reads a currency code only at the start of a word, so fraud, Europe or a cadence names none", () => {
     const aud = capValuesOf([read("round_values", [{ keys: { day: "2026-05-05", currency: "AUD" }, m: { capPostMoney: 12_000_000 } }])]);
     const on = (t: string) => capPlaceMatches([{ where: "answer", text: t }], [], aud).map((m) => m.meaning);

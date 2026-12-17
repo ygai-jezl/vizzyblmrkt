@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PageDraft } from "@/lib/sites/blocks/schema";
 import type { PageCheck } from "@/lib/types/sitePage";
-import { AUTOSAVE_DELAY_MS, canSendNow, isSettled, mayLoseChanges, settledNow, shouldSave, startSave, stepSave, type SaveEvent, type SaveState, type SaveStatus } from "./autosave";
+import { AUTOSAVE_DELAY_MS, canSendNow, mayLoseChanges, settledNow, shouldSave, startSave, stepSave, waiterStep, type SaveEvent, type SaveState, type SaveStatus } from "./autosave";
 import { draftProblems, type DraftProblem } from "./draftEdits";
 
 /** What the server answers to a save. */
@@ -53,11 +53,12 @@ export function useDraftAutosave({ api, updatedAt, onSaved }: { api: string; upd
     setState(stateRef.current);
     if (waitersRef.current.length === 0) return;
     const status = stateRef.current.status;
-    if (isSettled(status)) {
+    const next = waiterStep(status);
+    if (next === "answer") {
       const waiting = waitersRef.current;
       waitersRef.current = [];
       for (const resolve of waiting) resolve(status);
-    } else if (status === "waiting") {
+    } else if (next === "send") {
       queueMicrotask(() => void sendRef.current(true));
     }
   }, []);

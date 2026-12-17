@@ -23,6 +23,14 @@ export function setAsking(sel: Selection | null, asking: boolean): Selection | n
   return sel && sel.asking !== asking ? { ...sel, asking } : sel;
 }
 
+/**
+ * Open or close one block's ask box: only while that block is still the one selected, so an ask
+ * that finishes after the person moved on never closes another block's box.
+ */
+export function setAskingFor(sel: Selection | null, blockId: string, asking: boolean): Selection | null {
+  return sel?.blockId === blockId ? setAsking(sel, asking) : sel;
+}
+
 /** Escape: an open ask box closes first; then the block is let go. */
 export function escapeSelection(sel: Selection | null): Selection | null {
   if (!sel) return null;

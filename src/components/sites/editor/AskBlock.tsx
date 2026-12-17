@@ -8,13 +8,16 @@ import { ASK_MAX, type AskOutcome } from "./askFlow";
  * The selected block's bar and its ask box (VIZZY_SITES_ENABLED): Ask Vizzy about this block opens
  * "What should change in the Hero?" with Ask. Ask waits for the person's changes to save, then
  * asks in the Vizzy panel; the page stays editable meanwhile. Escape closes the box (BlockFrame)
- * and puts the keyboard back on the bar. The box keeps its own Undo for what is typed in it.
+ * and puts the keyboard back on the bar. The box keeps its own Undo for what is typed in it. The
+ * editor decides what an ask's outcome does (closing this box, or saying why it didn't go), since it
+ * can finish after the person moved to another block.
  */
 export function AskBlock({
   blockId,
   blockName,
   credits,
   asking,
+  problem = null,
   onAsking,
   onAsk,
 }: {
@@ -24,12 +27,13 @@ export function AskBlock({
   /** What a block change costs, from the price table. */
   credits: number;
   asking: boolean;
+  /** Why the last ask from this box didn't go, or null. */
+  problem?: string | null;
   onAsking: (open: boolean) => void;
   onAsk: (text: string) => Promise<AskOutcome>;
 }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const wasAsking = useRef(asking);
@@ -48,15 +52,9 @@ export function AskBlock({
     e.preventDefault();
     if (busy) return;
     setBusy(true);
-    setProblem(null);
     const outcome = await onAsk(text);
     setBusy(false);
-    if (outcome === "asked") {
-      setText("");
-      onAsking(false);
-      return;
-    }
-    if (outcome !== "empty") setProblem(W.notSaved[outcome]);
+    if (outcome === "asked") setText("");
   }
 
   const id = `yge-ask-${blockId}`;

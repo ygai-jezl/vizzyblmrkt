@@ -13,7 +13,7 @@ import type { BlockEdit } from "../blocks/edit";
 import { BlockFrame, FRAME_CSS } from "./BlockFrame";
 import { BlockPicker } from "./BlockPicker";
 import { addQuote, setField, setHidden } from "./draftEdits";
-import { escapeSelection, liveSelection, selectBlock, selectedBlock, selectingOn, setAsking } from "./selection";
+import { escapeSelection, liveSelection, selectBlock, selectedBlock, selectingOn, setAsking, setAskingFor } from "./selection";
 
 const idea = { waitlistName: "Plants that tell you when they're thirsty", productName: "Fernhill Sensor", hideCounts: false, configurationStyleJson: {} };
 const kit = KITS[0]![1];
@@ -49,6 +49,13 @@ describe("the selection", () => {
     const asking = setAsking(a, true)!;
     expect(selectBlock(asking, "hero")).toBe(asking);
     expect(selectBlock(asking, "faq")).toEqual({ blockId: "faq", asking: false });
+  });
+
+  it("an ask that finishes after the person moved on never closes another block's box", () => {
+    const waitlist = { blockId: "waitlist", asking: true };
+    expect(setAskingFor(waitlist, "hero", false)).toBe(waitlist);
+    expect(setAskingFor(waitlist, "waitlist", false)).toEqual({ blockId: "waitlist", asking: false });
+    expect(setAskingFor(null, "hero", false)).toBeNull();
   });
 
   it("Escape closes the ask box first, then lets the block go", () => {
@@ -99,10 +106,13 @@ describe("frames around the blocks", () => {
   });
 
   it("leaves the public page and an unframed editor exactly as they were", () => {
-    const d = draft();
+    const d = setField(addQuote(draft()), "proof", "quotes.0.quote", "It saved my fern.");
     expect(page(d)).not.toContain("yge-block");
     expect(page(d, { edit })).not.toContain("yge-block");
-    expect(page(d, { frame: undefined })).toBe(page(d));
+    // A frame that adds nothing changes nothing: framing touches each block and nothing else.
+    const bare = (_block: Block, node: ReactNode) => node;
+    expect(page(d, { frame: bare })).toBe(page(d));
+    expect(page(d, { edit, frame: bare })).toBe(page(d, { edit }));
   });
 
   it("keeps Paper's rule between blocks, from the same rule the look draws", () => {
@@ -124,5 +134,7 @@ describe("the Blocks list", () => {
     expect(html.match(/disabled=""/g)).toHaveLength(2);
     expect(html.match(new RegExp(SITE_EDITOR_WORDS.notShown, "g"))).toHaveLength(2);
     expect(html).toContain(SITE_EDITOR_WORDS.blocksNote);
+    // Each button can be found again, to put the keyboard back on it when its block is let go.
+    expect(html).toContain(`data-yge-pick="${idOf(d, "hero")}"`);
   });
 });

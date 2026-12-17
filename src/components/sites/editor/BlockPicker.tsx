@@ -30,6 +30,7 @@ export function BlockPicker({ draft, selectedId, onSelect, onEscape }: { draft: 
               <button
                 type="button"
                 aria-pressed={on}
+                data-yge-pick={block.id}
                 disabled={!shown}
                 onClick={() => onSelect(block.id)}
                 className={`w-full rounded-md border px-3 py-1.5 text-left text-sm disabled:cursor-not-allowed disabled:opacity-60 ${

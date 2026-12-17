@@ -8,7 +8,7 @@ import { INERT } from "@/components/sites/blocks/inert";
 import type { DraftPageParts } from "@/components/sites/blocks/types";
 import { isAllSaved, type SaveStatus } from "@/components/sites/editor/autosave";
 import { AskBlock } from "@/components/sites/editor/AskBlock";
-import { askAfterSave, blockToFix } from "@/components/sites/editor/askFlow";
+import { askAfterSave, blockToFix, type AskOutcome } from "@/components/sites/editor/askFlow";
 import { BlockFrame, FRAME_CSS } from "@/components/sites/editor/BlockFrame";
 import { BlockPanel, type PanelActions } from "@/components/sites/editor/BlockPanel";
 import { BlockPicker } from "@/components/sites/editor/BlockPicker";
@@ -16,7 +16,7 @@ import { DeviceToggle, frameFor, type Device } from "@/components/sites/editor/D
 import { addQuestion, addQuote, removeQuestion, removeQuote, setField, setHidden, setLook } from "@/components/sites/editor/draftEdits";
 import { EDITOR_CSS, EditableText } from "@/components/sites/editor/EditableText";
 import { LookPicker } from "@/components/sites/editor/LookPicker";
-import { escapeSelection, liveSelection, selectBlock, selectedBlock, selectingOn, setAsking, type Selection } from "@/components/sites/editor/selection";
+import { escapeSelection, liveSelection, selectBlock, selectedBlock, selectingOn, setAskingFor, type Selection } from "@/components/sites/editor/selection";
 import { adoptFromServer, canRedo, canUndo, recordChange, redo, startHistory, undo, undoKey, type History } from "@/components/sites/editor/undo";
 import { useDraftAutosave } from "@/components/sites/editor/useDraftAutosave";
 import type { PageLookKey } from "@/lib/looks/keys";
@@ -113,7 +113,14 @@ export function SitePageView({
   const [problem, setProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
-  const [fixing, setFixing] = useState<string | null>(null);
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
+  const [askProblem, setAskProblem] = useState<{ blockId: string; text: string } | null>(null);
+  // The blocks Fix with Vizzy is asking about, each waiting for its own ask.
+  const [fixing, setFixing] = useState<ReadonlySet<string>>(() => new Set());
+  // Where the keyboard goes after the next render: a picked block's bar, or back to the Blocks
+  // list when the selected block is let go from its bar.
+  const focusNext = useRef<{ to: "bar" | "pick"; blockId: string } | null>(null);
   const api = `/api/admin/campaigns/${encodeURIComponent(view.campaignId)}/site-page`;
   const autosave = useDraftAutosave({
     api,
@@ -172,6 +179,25 @@ export function SitePageView({
   const selected = selecting ? selectedBlock(selection, draft) : null;
   const choose = (blockId: string) => setSelection((s) => selectBlock(s, blockId));
   const letGo = () => setSelection((s) => escapeSelection(s));
+  /** Escape on the page: as letGo, and when the block goes, the keyboard goes back to its place in the list. */
+  const letGoFromPage = () => {
+    if (sel && !sel.asking) focusNext.current = { to: "pick", blockId: sel.blockId };
+    letGo();
+  };
+  useEffect(() => {
+    const want = focusNext.current;
+    if (!want) return;
+    focusNext.current = null;
+    const root = rootRef.current;
+    if (!root) return;
+    if (want.to === "bar") {
+      root.querySelector<HTMLElement>(`[data-yge-block="${want.blockId}"] .yge-bar button`)?.focus();
+      return;
+    }
+    // Only when the keyboard was on the bar that went; someone typing in the block keeps their place.
+    const active = document.activeElement;
+    if (!active || active === document.body || !active.isConnected) root.querySelector<HTMLElement>(`[data-yge-pick="${want.blockId}"]`)?.focus();
+  });
 
   /** A change to the draft: kept for Undo and saved once typing stops. Typing in one field joins one step. */
   function change(nextDraft: PageDraft, joinKey: string | null = null) {
@@ -280,6 +306,7 @@ export function SitePageView({
   /** Pick a block in the Blocks list: selected, and brought into view on the page. */
   function pick(blockId: string) {
     choose(blockId);
+    focusNext.current = { to: "bar", blockId };
     canvasRef.current?.querySelector(`[data-yge-block="${blockId}"]`)?.scrollIntoView({ block: "nearest" });
   }
 
@@ -297,12 +324,34 @@ export function SitePageView({
     });
   }
 
+  /**
+   * Ask from a block's bar. The ask can finish after the person moved on, so its outcome is tied to
+   * its block: it closes only that block's box, and says why it didn't go in that box while it is
+   * still open, else as the page's line.
+   */
+  async function askFromBar(block: Block, text: string): Promise<AskOutcome> {
+    setAskProblem(null);
+    const outcome = await askAbout(block, text);
+    if (outcome === "asked") setSelection((s) => setAskingFor(s, block.id, false));
+    else if (outcome !== "empty") {
+      const now = selectionRef.current;
+      const line = EDITOR_WORDS.notSaved[outcome];
+      if (now?.blockId === block.id && now.asking) setAskProblem({ blockId: block.id, text: line });
+      else setProblem(line);
+    }
+    return outcome;
+  }
+
   /** Fix with Vizzy on a check: asks about its block as Ask does, and says so when the ask can't go. */
   async function fixWithVizzy(check: PageCheck, block: Block) {
-    setFixing(block.id);
+    setFixing((f) => new Set(f).add(block.id));
     setProblem(null);
     const outcome = await askAbout(block, EDITOR_WORDS.fixAsk(check.message));
-    setFixing(null);
+    setFixing((f) => {
+      const left = new Set(f);
+      left.delete(block.id);
+      return left;
+    });
     if (outcome !== "asked" && outcome !== "empty") setProblem(EDITOR_WORDS.notSaved[outcome]);
   }
   const canFix = vizzy !== null && shell !== null && canEdit && !view.takenDown;
@@ -317,12 +366,16 @@ export function SitePageView({
               blockName={SITE_EDITOR_WORDS.blocks[block.kind]}
               credits={vizzy.credits}
               asking={sel?.asking ?? false}
-              onAsking={(open) => setSelection((s) => setAsking(s, open))}
-              onAsk={(text) => askAbout(block, text)}
+              problem={askProblem?.blockId === block.id ? askProblem.text : null}
+              onAsking={(open) => {
+                setAskProblem(null);
+                setSelection((s) => setAskingFor(s, block.id, open));
+              }}
+              onAsk={(text) => askFromBar(block, text)}
             />
           ) : undefined;
         return (
-          <BlockFrame block={block} selected={on} onSelect={choose} onEscape={letGo} bar={bar}>
+          <BlockFrame block={block} selected={on} onSelect={choose} onEscape={letGoFromPage} bar={bar}>
             {node}
           </BlockFrame>
         );
@@ -413,7 +466,7 @@ export function SitePageView({
           <ul className="space-y-2">
             {view.checks.map((c, i) => {
               const block = canFix ? blockToFix(c, draft) : null;
-              return <CheckRow key={`${c.code}-${i}`} check={c} fix={block ? () => void fixWithVizzy(c, block) : undefined} fixing={block !== null && fixing === block.id} />;
+              return <CheckRow key={`${c.code}-${i}`} check={c} fix={block ? () => void fixWithVizzy(c, block) : undefined} fixing={block !== null && fixing.has(block.id)} />;
             })}
           </ul>
         )}
@@ -439,7 +492,8 @@ export function SitePageView({
             </span>
           </div>
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
-            <div ref={canvasRef} className="max-h-[80vh] overflow-auto rounded-lg border border-neutral-200 bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900">
+            {/* While a block can be selected, room above the page for the first block's name and bar (Bold's page starts at its top). */}
+            <div ref={canvasRef} className={`max-h-[80vh] overflow-auto rounded-lg border border-neutral-200 bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900${selecting ? " pt-6" : ""}`}>
               <style>{EDITOR_CSS}</style>
               {selecting ? <style>{FRAME_CSS}</style> : null}
               <div className="mx-auto" style={frame.width ? { width: frame.width, zoom: frame.zoom } : undefined}>

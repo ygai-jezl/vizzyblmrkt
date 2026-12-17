@@ -9,7 +9,7 @@ import type { PageCheck } from "@/lib/types/sitePage";
 import { CheckRow } from "@/components/admin/sites/SitePageView";
 import { AskBlock } from "./AskBlock";
 import { ASK_MAX, askAfterSave, blockToFix, cleanAsk } from "./askFlow";
-import { isSettled, settledNow, type SaveStatus } from "./autosave";
+import { isSettled, settledNow, waiterStep, type SaveStatus } from "./autosave";
 
 const words = (ask: string) => EDITOR_WORDS.askWords("Hero", "Rare plant box", ask);
 
@@ -62,6 +62,15 @@ describe("waiting for a save", () => {
     expect(isSettled("saving")).toBe(false);
   });
 
+  it("after each step, answers when settled, sends a change still waiting at once, and waits on a save on its way", () => {
+    expect(waiterStep("saved")).toBe("answer");
+    expect(waiterStep("failed")).toBe("answer");
+    expect(waiterStep("invalid")).toBe("answer");
+    expect(waiterStep("conflict")).toBe("answer");
+    expect(waiterStep("waiting")).toBe("send");
+    expect(waiterStep("saving")).toBe("wait");
+  });
+
   it("answers at once only when there is nothing to send; a failed save is tried again first", () => {
     expect(settledNow("saved")).toBe("saved");
     expect(settledNow("invalid")).toBe("invalid");
@@ -73,8 +82,13 @@ describe("waiting for a save", () => {
 });
 
 describe("the bar and the ask box", () => {
-  const draw = (asking: boolean) =>
-    renderToStaticMarkup(createElement(AskBlock, { blockId: "hero", blockName: "Hero", credits: 2, asking, onAsking: () => {}, onAsk: async () => "asked" as const }));
+  const draw = (asking: boolean, problem: string | null = null) =>
+    renderToStaticMarkup(createElement(AskBlock, { blockId: "hero", blockName: "Hero", credits: 2, asking, problem, onAsking: () => {}, onAsk: async () => "asked" as const }));
+
+  it("says why the last ask didn't go, in the box, only when the editor says so", () => {
+    expect(draw(true, EDITOR_WORDS.notSaved.failed)).toContain(`role="alert" class="yge-ask-problem">${EDITOR_WORDS.notSaved.failed.replace(/'/g, "&#x27;")}`);
+    expect(draw(true)).not.toContain('role="alert"');
+  });
 
   it("shows Ask Vizzy about this block, closed", () => {
     const html = draw(false);

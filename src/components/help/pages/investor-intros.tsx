@@ -175,9 +175,10 @@ export default function InvestorIntrosHelp({
               and {LOOP_RULES.examples} short examples.
             </li>
             <li>
-              Names, email addresses, firms, the person named in Route in, links, handles, phone numbers and figures are taken out
-              before anything is learned, so a rule never carries one investor&apos;s details into another&apos;s draft. A change of a
-              word or two still counts as changed, but teaches nothing.
+              Before anything is learned, YouGrow takes out each investor&apos;s name and email address, their firm, the person named
+              in Route in, links, handles, phone numbers, figures, and words written as names. A rule or example that still holds
+              one is left out. It is a careful check, not a promise: read the rules on the card, and use Edit or Forget if one
+              carries a detail it shouldn&apos;t. A change of a word or two still counts as changed, but teaches nothing.
             </li>
             <li>
               About 1 intro in 20 is written without what Vizzy learned, so YouGrow can check that learning helps. It compares how

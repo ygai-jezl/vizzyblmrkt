@@ -23,11 +23,12 @@ export type { CapPlace } from "@/lib/raise/capFigures";
  *   connection has the members grant) is ever checked against it. Anyone else (a member, or Vizzy
  *   writing for one) never reaches the tool: each place holding a new figure that could match is
  *   refused as it is, with nothing compared, so nothing about the figures can be learned by trying.
- * - Carta itself failing (an error, an outage, its own rate limit, a pause its own failures set)
- *   matches nothing, so the write goes through unchecked (the owner accepted that), with one log line
- *   of the tool's host and the code. What is ours fails closed, with words that say what to do:
- *   YouGrow's own limit saying busy, an error in our own read, a saved sign in we can't open, a copy
- *   with no key to open it, and a connection a person paused.
+ * - Only Carta's own failures, on a closed list (TOOLS_OWN: its errors, outages and throttling, a
+ *   stream it refused, a pause its own failures set), match nothing, so the write goes through
+ *   unchecked (the owner accepted that), with one log line of the tool's host and the code. Every
+ *   other failure fails closed, with words that say what to do: YouGrow's own limit or read, a sign
+ *   in that needs renewing, a connection a person paused, this copy's own settings, and any code the
+ *   list doesn't know.
  * - Writes at once on a cold memory share one read per brand.
  */
 
@@ -91,30 +92,37 @@ const hostOf = (connectorId: string): string => {
   }
 };
 
-/** Codes that are YouGrow's own, not the tool's: the write can't be checked, so it waits. */
-const OURS: ReadonlySet<string> = new Set(["busy", "failed"]);
 /**
- * A stream the tool itself refuses, and refuses the same way on the next read: the login can't see
- * it, the item or the tool isn't there, the plan doesn't include it, or the query or account isn't
- * one it takes. A read whose only failures are these is kept for the minute like a whole one.
+ * Carta's own failures, the only ones a write goes through unchecked on (the owner accepted that):
+ * its errors and outages, its throttling, and a stream it refused for the login's role, the item,
+ * the plan or the account it named. A connection paused by the tool's own failures is the tool's too.
+ * Every other failure, ours or one this list doesn't know, stops the write with words that say what
+ * to do.
  */
-const TOOL_REFUSED: ReadonlySet<string> = new Set(["role_refused", "item_not_found", "query_refused", "plan_refused", "tool_missing", "account_unconfirmed"]);
+const TOOLS_OWN: ReadonlySet<string> = new Set(["provider_error", "bad_response", "body_too_large", "redirect_refused", "timeout", "network", "rate_limited", "role_refused", "item_not_found", "plan_refused", "account_unconfirmed"]);
+/**
+ * Of those, a stream the tool itself refuses the same way on the next read: the login can't see it,
+ * the item isn't there, or the plan doesn't include it. A read whose only failures are these is kept
+ * for the minute like a whole one. An account the tool didn't confirm is never kept.
+ */
+const TOOL_REFUSED: ReadonlySet<string> = new Set(["role_refused", "item_not_found", "plan_refused"]);
+/** Ours, and gone by the next write: our own limit, an error in our own read, a connection gone or changed under the read. */
+const PASSING: ReadonlySet<string> = new Set(["busy", "failed", "disconnected", "not_found", "part_ended", "people_unavailable"]);
+/** A sign in the tool turned down or we can't open: an admin connects again. */
+const SIGN_IN: ReadonlySet<string> = new Set(["secret_unopenable", "token_refused", "signin_again", "signin_refused", "account_refused"]);
 
 const nameOf = (connectorId: string | undefined): string => MANIFESTS.find((m) => m.id === connectorId)?.name ?? "your cap table tool";
 
-/**
- * Why a failure stops the write, in words that say what to do, or null when it is the tool's own
- * and the write goes unchecked. Ours: our own limit, an error in our own read, a saved sign in we
- * can't open, a copy with no key to open it, and a connection a person paused. A connection paused
- * by the tool's own failures is the tool's.
- */
+/** Why a failure stops the write, in words that say what to do, or null when it is the tool's own and the write goes unchecked. */
 function closedWords(f: UseResult["failed"][number]): string | null {
   const connector = nameOf(f.connectorId);
-  if (f.ours || OURS.has(f.code)) return CAP_UNCHECKED_WORDS;
-  if (f.code === "secret_unopenable") return `Cap table figures can't be checked, as YouGrow can't open the saved sign in for ${connector}. An admin can connect it again on Connected, or take the number out.`;
-  if (f.code === "vault_unconfigured") return `Cap table figures can't be checked, as this copy of YouGrow can't open ${connector}. Ask whoever runs your copy, or take the number out.`;
-  if (f.code === "paused" && f.pausedBy === "person") return `Cap table figures can't be checked while ${connector} is paused. An admin can resume it on Connected, or take the number out.`;
-  return null;
+  if (f.ours) return CAP_UNCHECKED_WORDS;
+  if (f.code === "paused") return f.pausedBy === "failures" ? null : `Cap table figures can't be checked while ${connector} is paused. An admin can resume it on Connected, or take the number out.`;
+  if (TOOLS_OWN.has(f.code)) return null;
+  if (PASSING.has(f.code)) return CAP_UNCHECKED_WORDS;
+  if (SIGN_IN.has(f.code)) return `Cap table figures can't be checked, as the sign in for ${connector} needs renewing. An admin can connect it again on Connected, or take the number out.`;
+  if (f.code === "source_broken" || f.code === "source_paused") return `Cap table figures can't be checked, as your organisation's ${connector} connection needs attention. An owner of your organisation can fix it, or take the number out.`;
+  return `Cap table figures can't be checked, as this copy of YouGrow can't read ${connector} just now. Ask whoever runs your copy, or take the number out.`;
 }
 
 /** The brand's cap figures: from memory for a minute, else from the read under way, else read. Closed when our own limit or read stopped it. */

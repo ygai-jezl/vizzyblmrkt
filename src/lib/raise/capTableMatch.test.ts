@@ -219,26 +219,65 @@ describe("the check's budget", () => {
     expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, deps({ reads: [], failed: [] }).d)).toEqual([]);
   });
 
-  it("waits, saying what to do, when what stopped the read is ours: an error in our own read, a sign in we can't open, no key, or a person's pause", async () => {
+  it("waits, saying what to do, on every failure that isn't Carta's own: ours, our settings, a sign in, a person's pause, or a code it doesn't know", async () => {
     const failing = (f: UseResult["failed"][number]) => deps({ reads: CAP.reads, failed: [f] });
     const unchecked = (words: string) => [{ where: null, code: "cap_unchecked", words }];
     const base = { connectionId: "dcn_cap", connectorId: "carta" };
     const ours = failing({ ...base, code: "network", ours: true });
     expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, ours.d)).toEqual(unchecked(CAP_UNCHECKED_WORDS));
     expect(ours.d.log).toHaveBeenCalledWith("[raise] cap table check couldn't read, so the write waits", { host: "mcp.app.carta.com", code: "network" });
-    expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, failing({ ...base, code: "secret_unopenable" }).d)).toEqual(
-      unchecked("Cap table figures can't be checked, as YouGrow can't open the saved sign in for Carta. An admin can connect it again on Connected, or take the number out."),
-    );
-    expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, failing({ ...base, code: "vault_unconfigured" }).d)).toEqual(
-      unchecked("Cap table figures can't be checked, as this copy of YouGrow can't open Carta. Ask whoever runs your copy, or take the number out."),
-    );
+    const signIn = "Cap table figures can't be checked, as the sign in for Carta needs renewing. An admin can connect it again on Connected, or take the number out.";
+    const copy = "Cap table figures can't be checked, as this copy of YouGrow can't read Carta just now. Ask whoever runs your copy, or take the number out.";
+    const words: Array<[string, string]> = [
+      ["busy", CAP_UNCHECKED_WORDS],
+      ["disconnected", CAP_UNCHECKED_WORDS],
+      ["not_found", CAP_UNCHECKED_WORDS],
+      ["people_unavailable", CAP_UNCHECKED_WORDS],
+      ["secret_unopenable", signIn],
+      ["token_refused", signIn],
+      ["signin_again", signIn],
+      ["account_refused", signIn],
+      ["vault_unconfigured", copy],
+      ["oauth_unconfigured", copy],
+      ["oauth_off", copy],
+      ["signin_unconfigured", copy],
+      ["host_not_allowed", copy],
+      ["no_read_grant", copy],
+      ["connector_off", copy],
+      ["invalid_input", copy],
+      ["query_refused", copy],
+      ["tool_missing", copy],
+      ["a_code_not_yet_written", copy],
+      ["source_broken", "Cap table figures can't be checked, as your organisation's Carta connection needs attention. An owner of your organisation can fix it, or take the number out."],
+    ];
+    for (const [code, said] of words) {
+      const one = failing({ ...base, code });
+      expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, one.d), code).toEqual(unchecked(said));
+      expect(one.d.log, code).toHaveBeenCalledWith("[raise] cap table check couldn't read, so the write waits", { host: "mcp.app.carta.com", code });
+    }
+    // On one stream as on the whole connection: query_refused may be our own plan refusing the question.
+    expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, failing({ ...base, code: "query_refused", stream: "round_values" }).d)).toEqual(unchecked(copy));
     expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, failing({ ...base, code: "paused", pausedBy: "person" }).d)).toEqual(
       unchecked("Cap table figures can't be checked while Carta is paused. An admin can resume it on Connected, or take the number out."),
     );
-    // Paused by Carta's own failures, or a network failure Carta's call returned, is the tool's: the write goes through.
+    expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, failing({ ...base, code: "paused" }).d)).toEqual(
+      unchecked("Cap table figures can't be checked while Carta is paused. An admin can resume it on Connected, or take the number out."),
+    );
+    // Carta's own failures alone go through: its errors, outages and throttling, a pause its own failures set.
     const tool = (f: UseResult["failed"][number]) => deps({ reads: [], failed: [f] }).d;
+    for (const code of ["provider_error", "bad_response", "body_too_large", "redirect_refused", "timeout", "network", "rate_limited", "role_refused", "item_not_found", "plan_refused"]) {
+      expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, tool({ ...base, code })), code).toEqual([]);
+    }
     expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, tool({ ...base, code: "paused", pausedBy: "failures" }))).toEqual([]);
-    expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, tool({ ...base, code: "network" }))).toEqual([]);
+  });
+
+  it("lets a write through when Carta doesn't confirm the account, with one log line of host and code, and keeps nothing", async () => {
+    const unconfirmed = deps({ reads: CAP.reads.slice(0, 1), failed: [{ connectionId: "dcn_cap", connectorId: "carta", code: "account_unconfirmed", stream: "round_values" }] });
+    expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, unconfirmed.d)).toEqual([]);
+    expect(unconfirmed.d.log).toHaveBeenCalledTimes(1);
+    expect(unconfirmed.d.log).toHaveBeenCalledWith("[raise] cap table check read nothing from the tool, so the write goes unchecked", { host: "mcp.app.carta.com", code: "account_unconfirmed" });
+    await capTableIssues(ACME, { places: [text("$19.9M")] }, unconfirmed.d);
+    expect(unconfirmed.reader).toHaveBeenCalledTimes(2);
   });
 
   it("waits when readByUse itself gives our own error: a Firestore error thrown inside the read", async () => {

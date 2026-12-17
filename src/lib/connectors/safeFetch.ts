@@ -97,12 +97,15 @@ function codeForStatus(status: number): ConnectorErrorCode {
   return "query_refused";
 }
 
+/** Our own URL checks' refusals, thrown before any call: each is host_not_allowed, ours, and fails closed. */
+const URL_REFUSED: ReadonlySet<string> = new Set(["invalid_url", "scheme_not_https", "host_blocked", "port_blocked", "origin_blocked"]);
+
 /** The code for a request that threw: a refused address, a redirect, a timeout or the network. */
 export function codeForThrow(err: unknown): ConnectorErrorCode {
   const name = err instanceof Error ? err.name : "";
   const message = err instanceof Error ? err.message : "";
   if (message === "too_many_redirects") return "redirect_refused";
-  if (["invalid_url", "scheme_not_https", "host_blocked", "port_blocked"].includes(message)) return "host_not_allowed";
+  if (URL_REFUSED.has(message)) return "host_not_allowed";
   if (addressRefused(err)) return "address_private";
   if (name === "TimeoutError" || name === "AbortError") return "timeout";
   return "network";
@@ -111,13 +114,17 @@ export function codeForThrow(err: unknown): ConnectorErrorCode {
 /**
  * Whether our own address check refused the call: a listed host that resolves to a private address.
  * The check runs inside the DNS lookup at connect time, so fetch reports it as "fetch failed" with
- * our "ssrf_blocked:" error as its cause; walk a few causes deep. It counts as a failure like the
- * network, but says what it is.
+ * our "ssrf_blocked:" error as its cause, as deep as the layers between wrap it. The whole chain is
+ * walked, each error once, so a cause that loops back ends the walk, and at most MAX_CAUSES errors.
+ * It counts as a failure like the network, but says what it is.
  */
+const MAX_CAUSES = 16;
 function addressRefused(err: unknown): boolean {
+  const seen = new Set<unknown>();
   let e: unknown = err;
-  for (let depth = 0; depth < 4 && e instanceof Error; depth++) {
+  while (e instanceof Error && !seen.has(e) && seen.size < MAX_CAUSES) {
     if (e.message.startsWith("ssrf_blocked:")) return true;
+    seen.add(e);
     e = (e as Error & { cause?: unknown }).cause;
   }
   return false;

@@ -26,9 +26,41 @@ describe("codeForThrow tells our own refusals from the network", () => {
     expect(CONNECTOR_ERRORS.address_private).toBe("This connector's address leads to a private network, so YouGrow won't call it. Ask whoever runs your copy of YouGrow.");
   });
 
+  it("walks the whole cause chain, each error once and at most 16, so a refusal however deep is still ours", () => {
+    const wrapped = (depth: number, inner: Error) => {
+      let e = inner;
+      for (let i = 0; i < depth; i++) e = new Error(`layer ${i}`, { cause: e });
+      return e;
+    };
+    // 5 deep, and the 16th error in the chain: ours.
+    expect(codeForThrow(wrapped(5, new Error("ssrf_blocked:10.0.0.1")))).toBe("address_private");
+    expect(codeForThrow(wrapped(15, new Error("ssrf_blocked:10.0.0.1")))).toBe("address_private");
+    // Past 16 the walk stops, and it is the network as before.
+    expect(codeForThrow(wrapped(16, new Error("ssrf_blocked:10.0.0.1")))).toBe("network");
+    // A cause that loops back ends the walk instead of going round it.
+    const self = new Error("fetch failed");
+    Object.assign(self, { cause: self });
+    expect(codeForThrow(self)).toBe("network");
+    const a = new Error("fetch failed");
+    const b = new Error("connect", { cause: a });
+    Object.assign(a, { cause: b });
+    expect(codeForThrow(a)).toBe("network");
+    // A loop below a refusal still finds it.
+    const ours = new Error("ssrf_blocked:10.0.0.1");
+    const top = new Error("fetch failed", { cause: new Error("connect", { cause: ours }) });
+    Object.assign(ours, { cause: top });
+    expect(codeForThrow(top)).toBe("address_private");
+  });
+
+  it("reads an origin our own list refuses as host_not_allowed, ours, so it fails closed", async () => {
+    expect(codeForThrow(new Error("origin_blocked"))).toBe("host_not_allowed");
+    const err = await safeFetch("https://other.example.test/v1", { method: "GET" }, { maxRedirects: 0, allowedPorts: [443], allowedOrigins: ["https://api.example.test"], timeoutMs: 3000 }).then(() => null, (e: unknown) => e);
+    expect((err as Error).message).toBe("origin_blocked");
+    expect(codeForThrow(err)).toBe("host_not_allowed");
+  });
+
   it("keeps every other code as it was before: our URL checks host_not_allowed, the rest the network", () => {
     for (const message of ["invalid_url", "scheme_not_https", "host_blocked", "port_blocked"]) expect(codeForThrow(new Error(message))).toBe("host_not_allowed");
-    expect(codeForThrow(new Error("origin_blocked"))).toBe("network");
     expect(codeForThrow(new TypeError("fetch failed"))).toBe("network");
     expect(codeForThrow(new TypeError("fetch failed", { cause: Object.assign(new Error("connect ECONNREFUSED 203.0.113.9:443"), { code: "ECONNREFUSED" }) }))).toBe("network");
     expect(codeForThrow(new TypeError("fetch failed", { cause: new Error("getaddrinfo ENOTFOUND api.example.test") }))).toBe("network");

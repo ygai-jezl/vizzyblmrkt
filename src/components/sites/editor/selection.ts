@@ -1,4 +1,5 @@
-import { shownWhileEditing, type Block, type PageDraft } from "@/lib/sites/blocks/schema";
+import { canMove } from "@/lib/sites/blocks/order";
+import { isVizzyBlockKind, shownWhileEditing, type Block, type PageDraft } from "@/lib/sites/blocks/schema";
 
 /**
  * Selecting a block in the editor (VIZZY_SITES_ENABLED, website builder slice 6): click it on the
@@ -61,4 +62,13 @@ export function selectedBlock(sel: Selection | null, draft: PageDraft): Block | 
  */
 export function selectingOn(input: { canChange: boolean; vizzy: boolean; shell: boolean; full?: boolean }): boolean {
   return input.canChange && ((input.vizzy && input.shell) || input.full === true);
+}
+
+/**
+ * What the selected block's bar carries: Ask Vizzy where Vizzy can change this page and knows the
+ * block (VIZZY_BLOCK_KINDS), and in the full editor the tools, for every block but the Hero and the
+ * Footer. A bar with neither isn't drawn.
+ */
+export function barParts(input: { block: Block; full: boolean; vizzy: boolean; shell: boolean }): { ask: boolean; tools: boolean } {
+  return { ask: input.vizzy && input.shell && isVizzyBlockKind(input.block.kind), tools: input.full && canMove(input.block) };
 }

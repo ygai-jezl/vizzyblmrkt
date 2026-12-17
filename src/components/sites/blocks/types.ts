@@ -1,13 +1,17 @@
 import type { ReactNode } from "react";
 import type { PageLookKey } from "@/lib/looks/keys";
 import type { PageTokens } from "@/lib/looks/tokens";
+import { STARTING_WORD_KEYS } from "@/lib/sites/blocks/firstDraft";
 import type { FooterLinks } from "./FooterBlock";
 
 /** A page's words in its language: a catalogue key, with values for its {placeholders}. */
 export type PageWords = (key: string, vars?: Record<string, string | number>) => string;
 
-/** The catalogue words a block page draws besides the brand's own: the editor gets them as they are. */
-export const BLOCK_PAGE_WORD_KEYS = ["page.proof.label", "page.faq.heading", "page.footer.contact", "page.footer.report", "page.footer.madeWith"] as const;
+/**
+ * The catalogue words a block page draws besides the brand's own, and the words a block added in
+ * the full editor starts with: the editor gets them as they are.
+ */
+export const BLOCK_PAGE_WORD_KEYS = ["page.proof.label", "page.faq.heading", "page.footer.contact", "page.footer.report", "page.footer.madeWith", ...STARTING_WORD_KEYS] as const;
 
 /**
  * Everything the editor needs to draw a draft as its address would, besides the draft itself

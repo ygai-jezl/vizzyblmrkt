@@ -131,11 +131,11 @@ describe("moving a block", () => {
 });
 
 describe("the bar's tools", () => {
-  const tools = (d: PageDraft, kind: Block["kind"]) => renderToStaticMarkup(createElement(BlockTools, { draft: d, blockId: idOf(d, kind), onMove: noop }));
+  const tools = (d: PageDraft, kind: Block["kind"]) => renderToStaticMarkup(createElement(BlockTools, { draft: d, blockId: idOf(d, kind), onMove: noop, onHide: noop, onRemove: noop }));
 
   it("has Move up and Move down, each off where the block can't go further", () => {
     const d = fullPage("paper");
-    expect(tools(d, "faq")).toBe(`<button type="button" data-yge-tool="up">${W.moveUp}</button><button type="button" data-yge-tool="down">${W.moveDown}</button>`);
+    expect(tools(d, "faq").startsWith(`<button type="button" data-yge-tool="up">${W.moveUp}</button><button type="button" data-yge-tool="down">${W.moveDown}</button>`)).toBe(true);
     expect(tools(d, "waitlist")).toContain(`data-yge-tool="up" disabled=""`);
     expect(tools(d, "waitlist")).not.toContain(`data-yge-tool="down" disabled=""`);
     expect(tools(d, "status_check")).toContain(`data-yge-tool="down" disabled=""`);
@@ -224,13 +224,13 @@ describe("the editor", () => {
 
     const on = editor(true);
     expect(on).toContain("data-yge-handle");
-    expect(on).toContain("data-yge-moved");
+    expect(on).toContain("data-yge-arranged");
     expect(on).toContain("data-yge-block");
     // Off, with no Vizzy: no list, no handles, no frames, nothing said about moves.
     const off = editor(false);
     expect(off).not.toContain("data-yge-handle");
     expect(off).not.toContain("data-yge-pick");
-    expect(off).not.toContain("data-yge-moved");
+    expect(off).not.toContain("data-yge-arranged");
     expect(off).not.toContain("data-yge-block");
     expect(off).not.toContain(W.moveUp);
   });

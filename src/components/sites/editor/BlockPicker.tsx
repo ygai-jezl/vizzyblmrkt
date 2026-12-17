@@ -27,7 +27,8 @@ const PICK_OFF = "border-neutral-200 bg-white hover:bg-neutral-50 dark:border-ne
  * stands (Always first, Always on, Always last, Shown or Hidden) and what it holds ("3 steps"), and
  * every block but the Hero and the Footer has a handle to drag it by, with the mouse or a finger:
  * the list shows where it would land, and letting go moves it there. The handle is for the pointer
- * only; the keyboard moves a block with Move up and Move down on its bar.
+ * only; the keyboard moves a block with Move up and Move down on its bar. A hidden block, which the
+ * page doesn't draw and so can't be selected, has Show here.
  */
 export function BlockPicker({
   draft,
@@ -35,6 +36,7 @@ export function BlockPicker({
   onSelect,
   onEscape,
   onMove,
+  onShow,
 }: {
   draft: PageDraft;
   selectedId: string | null;
@@ -42,6 +44,8 @@ export function BlockPicker({
   onEscape: () => void;
   /** The full editor: a drag let go, to move the block to this place in the page's order. */
   onMove?: (blockId: string, to: number) => void;
+  /** The full editor: Show on a hidden block. */
+  onShow?: (blockId: string) => void;
 }) {
   const listRef = useRef<HTMLOListElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -128,6 +132,17 @@ export function BlockPicker({
                 <span aria-hidden="true" className="w-6 shrink-0" />
               )}
               {pickButton(block, true)}
+              {onShow && blockState(block) === "hidden" ? (
+                <button
+                  type="button"
+                  data-yge-show={block.id}
+                  aria-label={W.showBlockLabel(W.blocks[block.kind])}
+                  onClick={() => onShow(block.id)}
+                  className="shrink-0 rounded-md border border-neutral-200 bg-white px-2 text-xs font-medium hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-950 dark:hover:bg-neutral-900"
+                >
+                  {W.showBlock}
+                </button>
+              ) : null}
             </li>
           ) : (
             <li key={block.id}>{pickButton(block, false)}</li>

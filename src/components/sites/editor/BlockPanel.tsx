@@ -178,7 +178,7 @@ export function BlockPanel({ draft, problems, on }: { draft: PageDraft; problems
       <h3 className="text-sm font-semibold">{W.fieldsTitle}</h3>
       <p className="text-xs text-neutral-500">{W.emptyNote}</p>
       {draft.blocks.map((block) => (
-        <fieldset key={block.id} className="space-y-2 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
+        <fieldset key={block.id} data-yge-fields={block.id} className="space-y-2 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
           <legend className="px-1 text-sm font-semibold">{W.blocks[block.kind]}</legend>
           <ShowToggle block={block} on={on} />
           {"hidden" in block && block.hidden ? null : <BlockFields block={block} problems={problems} on={on} />}

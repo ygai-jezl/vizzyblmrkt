@@ -13,17 +13,19 @@ import { BlockFrame, FRAME_CSS } from "@/components/sites/editor/BlockFrame";
 import { BlockPanel, type PanelActions } from "@/components/sites/editor/BlockPanel";
 import { BlockPicker } from "@/components/sites/editor/BlockPicker";
 import { BlockTools, ToolBar, type Tool } from "@/components/sites/editor/BlockTools";
+import { AddBlockDrawer } from "@/components/sites/editor/AddBlockDrawer";
 import { movedLine } from "@/components/sites/editor/arrange";
 import { DeviceToggle, frameFor, type Device } from "@/components/sites/editor/DeviceToggle";
 import { addQuestion, addQuote, removeQuestion, removeQuote, setField, setHidden, setLook } from "@/components/sites/editor/draftEdits";
 import { EDITOR_CSS, EditableText } from "@/components/sites/editor/EditableText";
 import { LookPicker } from "@/components/sites/editor/LookPicker";
-import { escapeSelection, liveSelection, selectBlock, selectedBlock, selectingOn, setAskingFor, type Selection } from "@/components/sites/editor/selection";
+import { barParts, escapeSelection, liveSelection, selectBlock, selectedBlock, selectingOn, setAskingFor, type Selection } from "@/components/sites/editor/selection";
 import { adoptFromServer, canRedo, canUndo, recordChange, redo, startHistory, undo, undoKey, type History } from "@/components/sites/editor/undo";
 import { useDraftAutosave } from "@/components/sites/editor/useDraftAutosave";
 import type { PageLookKey } from "@/lib/looks/keys";
-import { moveBlock, moveBy } from "@/lib/sites/blocks/order";
-import { isVizzyBlockKind, type Block, type PageDraft } from "@/lib/sites/blocks/schema";
+import { startingBlock } from "@/lib/sites/blocks/firstDraft";
+import { addBlock, freeBlockId, moveBlock, moveBy, removeBlock, setHidden as setBlockHidden } from "@/lib/sites/blocks/order";
+import type { Block, HideableKind, PageDraft } from "@/lib/sites/blocks/schema";
 import type { SitePageView as View } from "@/lib/sites/pages/admin";
 import type { PageCheck } from "@/lib/types/sitePage";
 import { SITE_EDITOR_WORDS, SITE_PAGE_WORDS, sitePageLine } from "@/lib/sites/words";
@@ -60,9 +62,10 @@ export function saveLine(status: SaveStatus): string | null {
  * and Undo takes them back; a draft someone else changed since stops saving with a line to reload,
  * and Publish waits until every change is saved, so it publishes what the person sees.
  *
- * The full editor (SITES_FULL_EDITOR_ENABLED) selects blocks with or without Vizzy, and moves the
- * selected one with Move up and Move down on its bar or by its handle in the Blocks list, each move
- * an Undo step of its own and said aloud for a screen reader.
+ * The full editor (SITES_FULL_EDITOR_ENABLED) selects blocks with or without Vizzy. The selected
+ * one moves with Move up and Move down on its bar, or by its handle in the Blocks list, and hides
+ * or comes off the page from its bar; Add a block puts one below it with its starting words. Each
+ * change is an Undo step of its own and is said aloud for a screen reader.
  */
 export function SitePageView({
   initial,
@@ -109,10 +112,13 @@ export function SitePageView({
   // The blocks Fix with Vizzy is asking about, each waiting for its own ask.
   const [fixing, setFixing] = useState<ReadonlySet<string>>(() => new Set());
   // Where the keyboard goes after the next render: a picked block's bar, back to the Blocks list
-  // when the selected block is let go from its bar, or back to the tool that just moved a block.
-  const focusNext = useRef<{ to: "bar" | "pick"; blockId: string } | { to: "tool"; blockId: string; tool: Tool } | null>(null);
-  // What the last move did, for a screen reader: "How it works moved to place 4 of 8, below Waitlist."
-  const [movedSay, setMovedSay] = useState("");
+  // when the selected block is let go from its bar, back to the tool that just moved a block, to
+  // a new block's first field, to Show on a block just hidden, or to Add a block for one removed.
+  const focusNext = useRef<
+    { to: "bar" | "pick" | "field" | "show"; blockId: string } | { to: "tool"; blockId: string; tool: Tool } | { to: "add"; kind: HideableKind } | null
+  >(null);
+  // What the last arranging did, for a screen reader: "How it works moved to place 4 of 8, below Waitlist."
+  const [arrangedSay, setArrangedSay] = useState("");
   const api = `/api/admin/campaigns/${encodeURIComponent(view.campaignId)}/site-page`;
   const autosave = useDraftAutosave({
     api,
@@ -182,6 +188,23 @@ export function SitePageView({
     focusNext.current = null;
     const root = rootRef.current;
     if (!root) return;
+    if (want.to === "add") {
+      (root.querySelector<HTMLElement>(`[data-yge-add="${want.kind}"]:not(:disabled)`) ?? root.querySelector<HTMLElement>("#yge-add-title"))?.focus();
+      return;
+    }
+    if (want.to === "show") {
+      root.querySelector<HTMLElement>(`[data-yge-show="${want.blockId}"]`)?.focus();
+      return;
+    }
+    if (want.to === "field") {
+      // A new block: its first field on the page, else its first in Every field.
+      const field =
+        root.querySelector<HTMLElement>(`[data-yge-block="${want.blockId}"] [contenteditable]`) ??
+        root.querySelector<HTMLElement>(`[data-yge-fields="${want.blockId}"] input, [data-yge-fields="${want.blockId}"] textarea`);
+      field?.focus();
+      field?.scrollIntoView?.({ block: "nearest" });
+      return;
+    }
     if (want.to === "bar") {
       root.querySelector<HTMLElement>(`[data-yge-block="${want.blockId}"] .yge-bar button:not(:disabled)`)?.focus();
       return;
@@ -207,24 +230,57 @@ export function SitePageView({
     autosave.edited(nextDraft);
   }
 
-  /** Move a block (the full editor): an Undo step of its own, saved as any change is, and said aloud. */
-  function arrange(nextDraft: PageDraft, blockId: string) {
-    if (!canChange || nextDraft === draft) return;
+  /**
+   * Arrange the page (the full editor): move, add, hide, show or remove a block. An Undo step of its
+   * own, saved as any change is, and said aloud. False when nothing changed.
+   */
+  function arrange(nextDraft: PageDraft, say: string | null): boolean {
+    if (!canChange || nextDraft === draft) return false;
     change(nextDraft);
-    setMovedSay(movedLine(nextDraft, blockId) ?? "");
+    setArrangedSay(say ?? "");
+    return true;
   }
+  const nameOf = (block: Block) => SITE_EDITOR_WORDS.blocks[block.kind];
 
   /** Move up or Move down on the selected block's bar. */
   function moveFromBar(blockId: string, by: -1 | 1, tool: Tool) {
-    focusNext.current = { to: "tool", blockId, tool };
-    arrange(moveBy(draft, blockId, by), blockId);
+    const moved = moveBy(draft, blockId, by);
+    if (arrange(moved, movedLine(moved, blockId))) focusNext.current = { to: "tool", blockId, tool };
   }
 
   /** A block dragged in the Blocks list and let go: it moves there, selected, and comes into view on the page. */
   function moveFromList(blockId: string, to: number) {
-    arrange(moveBlock(draft, blockId, to), blockId);
+    const moved = moveBlock(draft, blockId, to);
+    arrange(moved, movedLine(moved, blockId));
     choose(blockId);
     canvasRef.current?.querySelector(`[data-yge-block="${blockId}"]`)?.scrollIntoView({ block: "nearest" });
+  }
+
+  /** Add a block: below the selected one, or above the Footer, with its starting words, selected with the keyboard in its first field. */
+  function addFromDrawer(kind: HideableKind) {
+    const block = startingBlock(kind, (key) => parts.words[key] ?? "", freeBlockId(draft, kind));
+    const added = addBlock(draft, block, sel?.blockId ?? null);
+    const above = added.blocks[added.blocks.findIndex((b) => b.id === block.id) - 1];
+    if (!arrange(added, above ? SITE_EDITOR_WORDS.addedSay(nameOf(block), nameOf(above)) : null)) return;
+    choose(block.id);
+    focusNext.current = { to: "field", blockId: block.id };
+  }
+
+  /** Hide on the bar: the words stay, and the keyboard goes to Show in the Blocks list. */
+  function hideFromBar(block: Block) {
+    if (arrange(setBlockHidden(draft, block.id, true), SITE_EDITOR_WORDS.hiddenSay(nameOf(block)))) focusNext.current = { to: "show", blockId: block.id };
+  }
+
+  /** Show in the Blocks list: the block is drawn again, and the keyboard goes to its place in the list. */
+  function showFromList(blockId: string) {
+    const block = draft.blocks.find((b) => b.id === blockId);
+    if (block && arrange(setBlockHidden(draft, blockId, false), SITE_EDITOR_WORDS.shownSay(nameOf(block)))) focusNext.current = { to: "pick", blockId };
+  }
+
+  /** Remove on the bar: off the page and back in Add a block, where the keyboard goes. Undo brings it back. */
+  function removeFromBar(block: Block) {
+    if (block.kind === "hero" || block.kind === "waitlist" || block.kind === "footer") return;
+    if (arrange(removeBlock(draft, block.id), SITE_EDITOR_WORDS.removedSay(nameOf(block)))) focusNext.current = { to: "add", kind: block.kind };
   }
 
   function step(kind: "undo" | "redo") {
@@ -380,10 +436,12 @@ export function SitePageView({
   const frameBlock = selecting
     ? (block: Block, node: ReactNode) => {
         const on = sel?.blockId === block.id;
-        const tools = on && full ? <BlockTools draft={draft} blockId={block.id} onMove={(by, tool) => moveFromBar(block.id, by, tool)} /> : null;
-        // Vizzy changes the blocks it knows; the full editor's other blocks have tools and no Ask.
-        const asks = vizzy !== null && shell !== null && isVizzyBlockKind(block.kind);
-        const bar = !on ? undefined : asks ? (
+        const has = barParts({ block, full, vizzy: vizzy !== null, shell: shell !== null });
+        const tools =
+          on && has.tools ? (
+            <BlockTools draft={draft} blockId={block.id} onMove={(by, tool) => moveFromBar(block.id, by, tool)} onHide={() => hideFromBar(block)} onRemove={() => removeFromBar(block)} />
+          ) : null;
+        const bar = !on ? undefined : has.ask && vizzy ? (
             <AskBlock
               tools={tools}
               blockId={block.id}
@@ -515,13 +573,16 @@ export function SitePageView({
               </div>
             </div>
             <div className="space-y-4 lg:max-h-[80vh] lg:overflow-auto lg:pr-1">
-              {selecting ? <BlockPicker draft={draft} selectedId={sel?.blockId ?? null} onSelect={pick} onEscape={letGo} onMove={full ? moveFromList : undefined} /> : null}
+              {selecting ? (
+                <BlockPicker draft={draft} selectedId={sel?.blockId ?? null} onSelect={pick} onEscape={letGo} onMove={full ? moveFromList : undefined} onShow={full ? showFromList : undefined} />
+              ) : null}
+              {selecting && full ? <AddBlockDrawer draft={draft} leaderboard={parts.leaderboard !== null} onAdd={addFromDrawer} /> : null}
               <span className="sr-only" aria-live="polite">
                 {selected ? SITE_EDITOR_WORDS.selectedLine(SITE_EDITOR_WORDS.blocks[selected.kind]) : ""}
               </span>
               {full ? (
-                <span className="sr-only" aria-live="polite" data-yge-moved="">
-                  {movedSay}
+                <span className="sr-only" aria-live="polite" data-yge-arranged="">
+                  {arrangedSay}
                 </span>
               ) : null}
               <LookPicker value={draft.look} tokens={parts.tokens} onChange={(key: PageLookKey) => change(setLook(draft, key))} disabled={!canChange} />

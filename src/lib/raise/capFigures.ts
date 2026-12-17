@@ -142,7 +142,9 @@ const SIGNS: Record<string, string> = { $: "$", us$: "USD", "us dollar": "USD", 
   dólar: "$", dólares: "$", dolar: "$", dolares: "$", dolari: "$", dolary: "$", dolara: "$", dolarów: "$", dollari: "$", "đô la": "$", "đôla": "$",
   美元: "USD", 美金: "USD", 米ドル: "USD", usドル: "USD", "us ドル": "USD", ドル: "$", 달러: "$", 원: "KRW", 人民币: "CNY", 元: "CNY", 日元: "JPY", 円: "JPY", 欧元: "EUR", 歐元: "EUR", ユーロ: "EUR", 유로: "EUR",
   // Kronor and kroner ("kr" any krona or krone), the euro in Finnish and the zloty.
-  kr: "kr", kronor: "SEK", krona: "SEK", kroner: "kr", krone: "kr", euroa: "EUR", zł: "PLN", złotych: "PLN", złote: "PLN", złoty: "PLN" };
+  kr: "kr", kronor: "SEK", krona: "SEK", kroner: "kr", krone: "kr", euroa: "EUR", zł: "PLN", złotych: "PLN", złote: "PLN", złoty: "PLN",
+  // Dollars and euros in Arabic.
+  دولار: "$", دولارات: "$", "دولار أمريكي": "USD", يورو: "EUR" };
 /** Codes read in any case, as people write them in lower case too. */
 const ANY_CASE: ReadonlySet<string> = new Set(["USD", "GBP", "EUR", "CAD", "AUD", "NZD", "INR", "SGD", "CHF", "JPY", "CNY", "HKD", "SEK", "NOK", "DKK"]);
 /** Every ISO 4217 code this runtime knows (Carta gives a cap table's currency as one): any other than ANY_CASE counts only written in capitals. */
@@ -199,6 +201,8 @@ const SCALES: Record<string, number> = {
   млн: 1e6, миллион: 1e6, миллиона: 1e6, миллионов: 1e6, мільйон: 1e6, мільйона: 1e6, мільйонів: 1e6,
   milmillones: 1e9, milliard: 1e9, milliards: 1e9, milliarde: 1e9, milliarden: 1e9, mrd: 1e9, miliardo: 1e9, miliardi: 1e9, miliard: 1e9, miliardy: 1e9, miliardów: 1e9, miliarde: 1e9, bilhão: 1e9, bilhões: 1e9, miljard: 1e9, mld: 1e9, milyar: 1e9, miliar: 1e9, tỷ: 1e9, tỉ: 1e9,
   miljarder: 1e9, milliarder: 1e9, miljardi: 1e9, miljardia: 1e9,
+  // Arabic: a thousand, a million and a billion.
+  ألف: 1e3, الف: 1e3, آلاف: 1e3, مليون: 1e6, ملايين: 1e6, مليار: 1e9, مليارات: 1e9, بليون: 1e9,
   // Swedish thousand, million and billion kronor ("12 Mkr"): a scale and a currency in one.
   tkr: 1e3, mkr: 1e6, mdkr: 1e9,
   млрд: 1e9, миллиард: 1e9, миллиарда: 1e9, миллиардов: 1e9, мільярд: 1e9, мільярда: 1e9, мільярдів: 1e9,
@@ -216,29 +220,96 @@ const SHORT_UNITS = new Set(["k", "m", "b", "mm", "mn", "mln"]);
 /** Horizontal white space: a code or a scale is read on its number's own line only. */
 const H = "[^\\S\\r\\n\\u2028\\u2029]";
 /** A letter of a script that writes words with spaces between them: a code or scale ends where such a word does. Chinese, Japanese and Korean signs need no space after them. */
-const LETTER = "[\\p{sc=Latin}\\p{sc=Cyrillic}\\p{sc=Greek}]";
+const LETTER = "[\\p{sc=Latin}\\p{sc=Cyrillic}\\p{sc=Greek}\\p{sc=Arabic}]";
+
+/**
+ * What makes a number never a figure, in each language a brand writes in (src/lib/signals/markets.ts
+ * LANGUAGES) and in any: a percent, a multiple or an ordinal, by the word or sign written right after
+ * it ("12,4 Prozent", "12-fach", "12\u00d7", "12\u00ba"). Percent words may follow a space or a hyphen and
+ * multiple words of letters too; signs, the letters of an ordinal and "x" follow the number with
+ * nothing between. Carta in the Room reads with these lists too.
+ */
+export const NOT_A_FIGURE: Readonly<Record<"percent" | "multiple" | "ordinal", Readonly<Record<string, readonly string[]>>>> = {
+  percent: {
+    any: ["%", "\u2030", "\u2031", "pp", "p.p.", "pc"],
+    en: ["percent", "per cent", "percentage points", "percentage point"],
+    de: ["Prozent", "Prozentpunkte", "Prozentpunkt"],
+    fr: ["pour cent", "pourcent"],
+    nl: ["procent", "procentpunt", "procentpunten"],
+    es: ["por ciento", "puntos porcentuales"],
+    it: ["per cento", "percento", "punti percentuali"],
+    pt: ["por cento", "pontos percentuais"],
+    sv: ["procent", "procentenheter"],
+    nb: ["prosent", "prosentpoeng"],
+    da: ["procent", "procentpoint"],
+    fi: ["prosenttia", "prosentti", "prosenttiyksikk\u00f6\u00e4"],
+    pl: ["procent", "proc.", "punkt\u00f3w procentowych"],
+    ja: ["\u30d1\u30fc\u30bb\u30f3\u30c8"],
+    ko: ["\ud37c\uc13c\ud2b8", "\ud504\ub85c"],
+  },
+  multiple: {
+    any: ["\u00d7", "x"],
+    en: ["times", "fold"],
+    de: ["fach", "mal"],
+    fr: ["fois"],
+    nl: ["keer", "maal"],
+    es: ["veces"],
+    it: ["volte"],
+    pt: ["vezes"],
+    sv: ["g\u00e5nger"],
+    nb: ["ganger"],
+    da: ["gange"],
+    fi: ["kertaa", "kertainen"],
+    pl: ["razy", "krotnie"],
+    ja: ["\u500d"],
+    ko: ["\ubc30"],
+  },
+  ordinal: {
+    any: ["\u00ba", "\u00aa", ".\u00ba", ".\u00aa"],
+    en: ["st", "nd", "rd", "th"],
+    fr: ["e", "er", "re", "\u00e8me", "eme"],
+    ja: ["\u4f4d", "\u756a\u76ee"],
+    ko: ["\ubc88\uc9f8", "\uc704"],
+  },
+};
+/** Written right before a number, so it is never a figure: a percent sign as Turkish writes it ("%12,4"), Chinese "\u767e\u5206\u4e4b", or an ordinal ("\u7b2c12\u4f4d", "\uc81c12"). */
+export const NOT_A_FIGURE_BEFORE: readonly string[] = ["%", "\u767e\u5206\u4e4b", "\u7b2c", "\uc81c"];
+const escapeRe = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** A word as a pattern: a space in it may be any horizontal space or none. Longest first, so "Prozentpunkte" is read before "Prozent". */
+const patternOf = (words: readonly string[]) => [...new Set(words)].sort((a, b) => b.length - a.length).map((w) => escapeRe(w).replace(/ /g, `${H}?`));
+const listed = (kind: keyof typeof NOT_A_FIGURE) => Object.values(NOT_A_FIGURE[kind]).flat();
+/** A word or sign that says a percent, as a scale is written; read without spaces or dots, as a unit is. */
+const PERCENT = new Set(listed("percent").map((w) => w.toLowerCase().replace(/[\s.]/g, "")));
+const LETTERS_ONLY = /^\p{L}{3,}$/u;
+/** After a number with no scale: a multiple or an ordinal, so the number is never a figure. */
+const NOT_AFTER = new RegExp(
+  `^(?:${H}?-?${H}?(?:${patternOf(listed("multiple").filter((w) => LETTERS_ONLY.test(w))).join("|")})|(?:${patternOf([...listed("multiple").filter((w) => !LETTERS_ONLY.test(w)), ...listed("ordinal")]).join("|")}))(?!${LETTER}|\\d)`,
+  "iu",
+);
+const NOT_BEFORE = new RegExp(`(?:${patternOf(NOT_A_FIGURE_BEFORE).join("|")})$`, "u");
 
 // A currency before the number: a code (in brackets or not), letters before "$", Rs or RMB, only at the start of a word, so "fraud 12" names no AUD.
 const PRE = `(?<pre>(?<!${LETTER})(?:us\\$|ca\\$|au\\$|nz\\$|hk\\$|[casr]\\$|rs\\.?(?=${H}?\\d)|kr\\.?(?=${H}?\\d)|rmb(?=${H}?\\d))|[£$€₹¥]|(?<!${LETTER})(?:${CODES})(?=${H}|\\d)|\\((?:${CODES})\\)(?=${H}?\\d))?${H}?`;
 // Lakh groups (15,00,000, kept only with ₹ or INR), comma groups, apostrophe groups (12'000'000), space
 // groups of exactly three digits after the first (never a phone number, "415 555 0132"), two or more
-// dot groups (10.234.567), or plain digits with one decimal mark ("0,01985", never 0,019 and 85). After
+// dot groups (10.234.567), digits and a fraction sign ("1\u00bd"), or plain digits with one decimal mark ("0,01985", never 0,019 and 85). After
 // a currency sign, a decimal with no leading zero too ($.21). Never the middle of a number: no digit,
 // dot or comma before it (a dot only after Rs that starts a word, as in Rs.1,98,50,000, never Mrs. or
 // hrs.), no apostrophe group mark after a digit, and no plus sign ("+1 415", a phone number); a quote
 // before a number ('19.85M USD') is fine.
-const NUM = `(?<![\\d,+])(?<!(?<!(?<!${LETTER})rs)\\.)(?<!\\d['\\u2019])(?<num>\\d{1,2}(?:,\\d{2})+,\\d{3}(?![\\d,])(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d{3}){2,}(?:,\\d+)?|\\d{1,3}(?:,\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:['\\u2019]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?![\\d]|[ \\u00a0\\u202f]\\d)(?:\\.\\d+)?|\\d+(?:[.,]\\d+)?|(?<=[$£€₹¥])\\.\\d+)`;
+const NUM = `(?<![\\d,+])(?<!(?<!(?<!${LETTER})rs)\\.)(?<!\\d['\\u2019])(?<num>\\d{1,2}(?:,\\d{2})+,\\d{3}(?![\\d,])(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d{3}){2,}(?:,\\d+)?|\\d{1,3}(?:,\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:['\\u2019]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?![\\d]|[ \\u00a0\\u202f]\\d)(?:\\.\\d+)?|\\d+[\\u00bc-\\u00be\\u2150-\\u215e]|\\d+(?:[.,]\\d+)?|(?<=[$£€₹¥])\\.\\d+)`;
 const LAKHS = /^\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d+)?$/;
 const EXP = "(?:e\\+?(?<exp>\\d{1,2}))?";
 // A scale word ends where a word does, and never has a digit right after it ("10m2" is an area); "mil millones" before "mil".
 const UNIT_WORDS = [
-  "%", "per\\s?cent", "percent", "pc", "thousand", "million(?:s|er)?", "billions?", "lakhs?", "crores?", "u\\.?\\s?s\\.?\\s?cents?", "cents?",
+  ...patternOf(listed("percent")), "thousand", "million(?:s|er)?", "billions?", "lakhs?", "crores?", "u\\.?\\s?s\\.?\\s?cents?", "cents?",
   "tausend", "tsd\\.?", "mila", "mille", "mii", "tys\\.?", "tysi(?:ąc|ące|ęcy)", "duizend", "tusen", "tusind", "tuhat(?:ta)?", "bin", "ribu", "nghìn", "ngàn", "тыс\\.?", "тис\\.?",
   "mil\\s+millones", "millionen", "mill[oó]n(?:es)?", "milion(?:[eiy]|ów)?", "milioane", "milh(?:ão|ões)", "miljoen", "miljon(?:er)?", "miljoonaa?", "milj\\.?", "milyon", "juta", "triệu",
   "млн\\.?", "миллион(?:а|ов)?", "мільйон(?:а|ів)?",
   "milliard(?:s|e|en|er)?", "miliard(?:[oiy]|ów|e)?", "miliar", "bilh(?:ão|ões)", "miljard(?:er|ia|i)?", "milyar", "mrd\\.?", "mld\\.?", "t[ỷỉ]",
   "млрд\\.?", "миллиард(?:а|ов)?", "мільярд(?:а|ів)?",
   "千万", "千萬", "百万", "百萬", "万", "萬", "億", "亿", "千", "천만", "백만", "만", "억", "천",
+  "آلاف", "ألف", "الف", "ملايين", "مليون", "مليارات", "مليار", "بليون",
   "mdkr", "[mt]kr", "crs?\\.?", "lacs?", "mio\\.?", "mln\\.?", "mill\\.?", "mil\\.?", "mi", "bi", "mm", "mn\\.?", "bn\\.?", "k", "m", "b", "l",
 ].join("|");
 // A Chinese, Japanese or Korean scale may have more digits right after it ("1億2000万円").
@@ -248,12 +319,74 @@ const UNIT = `(?:(?<gap>${H}?-?${H}?)(?<unit>${UNIT_WORDS})(?:(?<=[万萬億亿�
 // Read ahead, never taken: a code between two figures ("19.85M USD 18.2M EUR", "$19.85M (EUR 18.2M)") is
 // read by both. "de", "di" or "d'" before it too ("12 millones de dólares", "12 millions d'euros"),
 // dollars in other languages, and the signs Chinese, Japanese and Korean write after a number ("12億円").
-const POST = `(?<after>(?:(?:${H}|-)?(?:(?:de|di)${H}|d['\\u2019])?\\(?(?<post>u\\.?${H}?s\\.?(?:${H}|-)?dollars?|u\\.?${H}?s\\.?${H}?\\$(?!\\d)|u\\.?${H}?s\\.?${H}?ドル|rmb|${CODES}|dollars?|d[oó]lar(?:es|i|y|a|ów)?|dollari|đô${H}?la|pounds?|euro(?:s|a)?|kr(?:onor|ona|oner|one)?\\.?|zł(?:otych|ote|oty)?|米ドル|人民币|美元|美金|日元|欧元|歐元|円|元|ドル|ユーロ|달러|원|유로|[$£€₹¥](?!\\d))\\)?(?!${LETTER}))?)`;
+const POST = `(?<after>(?:(?:${H}|-)?(?:(?:de|di)${H}|d['\\u2019])?\\(?(?<post>u\\.?${H}?s\\.?(?:${H}|-)?dollars?|u\\.?${H}?s\\.?${H}?\\$(?!\\d)|u\\.?${H}?s\\.?${H}?ドル|rmb|${CODES}|dollars?|d[oó]lar(?:es|i|y|a|ów)?|dollari|đô${H}?la|pounds?|euro(?:s|a)?|kr(?:onor|ona|oner|one)?\\.?|zł(?:otych|ote|oty)?|米ドル|人民币|美元|美金|日元|欧元|歐元|円|元|ドル|ユーロ|달러|원|유로|دولار(?:ات)?(?:${H}أمريكي)?|يورو|[$£€₹¥](?!\\d))\\)?(?!${LETTER}))?)`;
 const SHARE = `(?<share>(?:${H}+(?:a|per|each)${H}+|${H}?\\/${H}?)share(?!${LETTER}))?`;
-const DIGITS = new RegExp(`${PRE}${NUM}${EXP}${UNIT}(?=${POST}${SHARE})`, "giud");
+/** Chinese, Japanese and Korean scales: the small ones count inside a group of ten thousand, the big ones multiply a whole group. */
+const HAN_SMALL: Record<string, number> = { 千: 1e3, 百: 1e2, 十: 10, 천: 1e3, 백: 1e2, 십: 10 };
+const HAN_BIG: Record<string, number> = { 万: 1e4, 萬: 1e4, 만: 1e4, 億: 1e8, 亿: 1e8, 억: 1e8, 兆: 1e12, 조: 1e12 };
+const HN = "(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?";
+const HAN_SCALE = "[千百十천백십万萬億亿만억兆조]";
+// A number in Chinese, Japanese or Korean parts, read as one ("1億2,400万", "1億2千4百万", "1억 2천만",
+// "1万2000"): digits and a scale, then more parts, a group's scale after its small parts, and digits
+// with no scale to end it.
+const HAN = `(?<han>(?<![\\d,+])${HN}${HAN_SCALE}(?:(?:${H}?${HN}${HAN_SCALE}|[万萬億亿만억兆조])+(?:${HN}(?![\\d,.]))?|${HN}(?![\\d,.])))`;
+const DIGITS = new RegExp(`${PRE}(?:${HAN}|${NUM}${EXP}${UNIT})(?=${POST}${SHARE})`, "giud");
+
+/** A number in Chinese, Japanese or Korean parts, to its value and the step of its last digit: "1億2千4百万" is 124,000,000 to the million. */
+function hanNumber(raw: string): { value: number; precision: number } | null {
+  let total = 0;
+  let group = 0;
+  let groupStep = 1;
+  let step = 1;
+  let lastBig = Infinity;
+  let lastSmall = Infinity;
+  for (const [, digits, scale] of raw.matchAll(/(\d[\d,]*(?:\.\d+)?)?([千百十천백십万萬億亿만억兆조])?/gu)) {
+    if (!digits && !scale) continue;
+    const n = digits ? numberOf(digits) : null;
+    if (digits && !n) return null;
+    const shown = n ? 10 ** -n.decimals : 1;
+    const small = scale ? HAN_SMALL[scale] : undefined;
+    const big = scale ? HAN_BIG[scale] : undefined;
+    if (small) {
+      if (!n || small >= lastSmall) return null;
+      group += n.value * small;
+      groupStep = shown * small;
+      lastSmall = small;
+    } else if (big) {
+      if (big >= lastBig) return null;
+      if (n) {
+        group += n.value;
+        groupStep = shown;
+      }
+      if (!group) return null;
+      total += group * big;
+      step = groupStep * big;
+      group = 0;
+      groupStep = 1;
+      lastBig = big;
+      lastSmall = Infinity;
+    } else if (n) {
+      group += n.value;
+      groupStep = shown;
+    }
+  }
+  if (group) {
+    total += group;
+    step = groupStep;
+  }
+  return total > 0 ? { value: total, precision: step } : null;
+}
+
+/** Fraction signs after digits ("1\u00bd"), each with its value and the decimals it shows. */
+const FRACTIONS: Record<string, [value: number, decimals: number]> = {
+  "\u00bc": [0.25, 2], "\u00bd": [0.5, 1], "\u00be": [0.75, 2], "\u2150": [1 / 7, 2], "\u2151": [1 / 9, 2], "\u2152": [0.1, 1], "\u2153": [1 / 3, 2], "\u2154": [2 / 3, 2], "\u2155": [0.2, 1],
+  "\u2156": [0.4, 1], "\u2157": [0.6, 1], "\u2158": [0.8, 1], "\u2159": [1 / 6, 2], "\u215a": [5 / 6, 2], "\u215b": [0.125, 3], "\u215c": [0.375, 3], "\u215d": [0.625, 3], "\u215e": [0.875, 3],
+};
 
 /** A number as written, to its value, how many decimals it shows, and whether it groups its thousands. */
 function numberOf(raw: string): { value: number; decimals: number; grouped: boolean } | null {
+  const fraction = FRACTIONS[raw.slice(-1)];
+  if (fraction) return { value: Number(raw.slice(0, -1)) + fraction[0], decimals: fraction[1], grouped: false };
   let t = raw.replace(/[   '’]/g, "");
   let grouped = t !== raw;
   if (LAKHS.test(t)) {
@@ -298,17 +431,28 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
   for (const m of text.matchAll(DIGITS)) {
     const g = m.groups ?? {};
     const ix = (m as RegExpMatchArray & { indices: { groups: Record<string, [number, number] | undefined> } }).indices.groups;
-    const n = numberOf(g.num!);
-    if (!n) continue;
-    const [numAt, numOnlyEnd] = ix.num!;
-    const expEnd = ix.exp ? ix.exp[1] : numOnlyEnd;
-    const unitSpan = ix.unit ?? ix.cent;
-    const unitRaw = (g.unit ?? g.cent ?? "").toLowerCase().replace(/[\s.]/g, "");
-    // A short unit written full width ("１０ｍ") is a length or a size, as after a space.
-    const gap = !!g.gap || (!!ix.unit && wide(ix.unit[0]));
     const pre = g.pre && ix.pre ? { text: g.pre, at: ix.pre[0], end: ix.pre[1] } : undefined;
     const post = g.post && ix.after ? { text: g.post, at: ix.after[0], end: ix.after[1] } : undefined;
     const share = g.share && ix.share ? { end: ix.share[1] } : undefined;
+    const [numAt, numOnlyEnd] = (ix.han ?? ix.num)!;
+    // A percent sign or an ordinal right before it ("%12,4", "第12位"): never a figure.
+    if (NOT_BEFORE.test(text.slice(Math.max(0, numAt - 3), numAt))) continue;
+    if (g.han) {
+      const h = hanNumber(g.han);
+      if (!h) continue;
+      const reading = (currency: string | null): Reading => ({ value: h.value, precision: h.precision, currency, percent: false, perShare: !!share });
+      out.push({ numAt, numEnd: numOnlyEnd, unitEnd: numOnlyEnd, pre, post, share, read: (shown) => ({ readings: [reading(shown)], end: numOnlyEnd }) });
+      continue;
+    }
+    const n = numberOf(g.num!);
+    if (!n) continue;
+    const expEnd = ix.exp ? ix.exp[1] : numOnlyEnd;
+    const unitSpan = ix.unit ?? ix.cent;
+    // A multiple or an ordinal right after it ("12-fach", "12\u00d7", "12\u00ba"): never a figure.
+    if (!unitSpan && NOT_AFTER.test(text.slice(expEnd, expEnd + 32))) continue;
+    const unitRaw = (g.unit ?? g.cent ?? "").toLowerCase().replace(/[\s.]/g, "");
+    // A short unit written full width ("１０ｍ") is a length or a size, as after a space.
+    const gap = !!g.gap || (!!ix.unit && wide(ix.unit[0]));
     const num = g.num!;
     const tens = 10 ** Number(g.exp ?? 0);
     out.push({
@@ -329,7 +473,7 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
         const end = unit && unitSpan ? unitSpan[1] : expEnd;
         // "12 Mkr" says kronor: a krona before it narrows, another currency before it wins.
         if (KRONOR.has(unit)) currency = currencyBetween(currency, "kr");
-        const percent = unit === "%" || /^per\s?cent$|^percent$|^pc$/.test(unit);
+        const percent = PERCENT.has(unit);
         const readings: Reading[] = [];
         // "$12 mil" is twelve million in English and twelve thousand in Spanish and Portuguese ("R$ 12 mil"): read both.
         // With no currency it is a thousand ("750 mil usuarios"), as no one writes a count of millions that way.
@@ -430,6 +574,8 @@ function wordFigure(raw: string): { value: number; precision: number; big?: numb
  */
 const INVISIBLE = /\p{Cf}/u;
 const ND = /\p{Nd}/u;
+/** The Arabic thousands separator and comma, decimal separator, and percent and per mille signs, as the matcher reads them. */
+const ARABIC_MARKS: Record<string, string> = { "\u066c": ",", "\u060c": ",", "\u066b": ".", "\u066a": "%", "\u0609": "\u2030", "\u060a": "\u2031" };
 const MARK = /\p{M}/u;
 /** Kept as written: other number signs (superscripts, circled digits, roman numerals) and symbols that are units ("㎡", "㎏"), so normalising never makes one a number and a scale. */
 const KEEP = /^[\p{No}\p{Nl}\p{So}]/u;
@@ -455,7 +601,8 @@ const digitLike = (c: string | undefined) => !!c && (ND.test(c) || /^[0-9]$/.tes
  * Text as the matcher reads it, each character with where it came from: digits, signs, marks and
  * spaces in their plain forms (NFKC: "１９" as 19, "＄" as $, a figure, thin or narrow no break space
  * as a space), every decimal digit in any script as 0 to 9 (Arabic, Persian, Devanagari and the
- * rest), the Arabic thousands separator and comma as a comma and its decimal separator as a dot, and
+ * rest), the Arabic thousands separator and comma as a comma, its decimal separator as a dot and its
+ * percent and per mille signs as % and \u2030, and
  * characters that show nothing dropped next to a digit, so they never split a figure from its
  * marks, its sign or its scale. Letters are composed with their marks only; full width letters are
  * plain letters, and `wide` marks them. Superscripts, circled digits and unit symbols stay as they
@@ -496,7 +643,7 @@ function normalisedWithPlaces(text: string): { text: string; from: number[]; to:
     let y = "";
     for (const x of plainOf(cluster)) {
       const cp = x.codePointAt(0)!;
-      y += cp > 0x7f && ND.test(x) ? String(digitOf(cp)) : x === "\u066c" || x === "\u060c" ? "," : x === "\u066b" ? "." : x;
+      y += cp > 0x7f && ND.test(x) ? String(digitOf(cp)) : (ARABIC_MARKS[x] ?? x);
     }
     emit(y, at, end, w);
     at = end;

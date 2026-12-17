@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { UseRead } from "@/lib/connectors/byUse";
 import type { MeaningKey } from "@/lib/metrics/meanings";
 import { LANGUAGES } from "@/lib/signals/markets";
-import { CAP_MEANINGS_MATCHED, capCouldMatch, capFiguresIn, capPlaceMatches, capPlacesThatCouldMatch, capValueMatch, capValuesOf, normaliseFigureText, type CapPlace } from "./capFigures";
+import { CAP_MEANINGS_MATCHED, capCouldMatch, capFiguresIn, capPlaceMatches, capPlacesThatCouldMatch, capValueMatch, capValuesOf, normaliseFigureText, NOT_A_FIGURE, NOT_A_FIGURE_BEFORE, type CapPlace } from "./capFigures";
 
 // A made up company's cap table, as readByUse gives it.
 function read(stream: string, rows: Array<{ keys?: Record<string, string | null>; m: Partial<Record<MeaningKey, number | null>> }>): UseRead {
@@ -508,6 +508,31 @@ describe("a thousand and a million in every language a brand writes in", () => {
       const sep = lang === "ja" || lang === "ko" ? "" : " ";
       for (const w of words.thousand) expect(capFiguresIn(`750${sep}${w}`, counts).map((f) => f.meaning), `${lang} ${w}`).toEqual(["capPoolReserved"]);
       for (const w of words.million) expect(capFiguresIn(`12${sep}${w}`, counts).map((f) => f.meaning), `${lang} ${w}`).toEqual(["capFullyDiluted"]);
+    }
+  });
+});
+
+describe("never a figure: a percent, a multiple or an ordinal", () => {
+  it("has percent and multiple words for each language in LANGUAGES", () => {
+    for (const lang of Object.keys(LANGUAGES)) {
+      expect(NOT_A_FIGURE.percent[lang]?.length, `${lang} percent`).toBeGreaterThan(0);
+      expect(NOT_A_FIGURE.multiple[lang]?.length, `${lang} multiple`).toBeGreaterThan(0);
+    }
+  });
+  it("never reads a number with one of them after or before it as a figure, where the same number alone matches", () => {
+    expect(capFiguresIn("10,240,000", TODAY).map((f) => f.meaning)).toEqual(["capFullyDiluted"]);
+    const texts: string[] = [];
+    for (const [kind, langs] of Object.entries(NOT_A_FIGURE)) {
+      for (const w of Object.values(langs).flat()) {
+        texts.push(`10,240,000${w}`);
+        if (kind === "percent" || (kind === "multiple" && /^\p{L}{3,}$/u.test(w))) texts.push(`10,240,000 ${w}`);
+        if (kind === "multiple" && /^\p{L}{3,}$/u.test(w)) texts.push(`10,240,000-${w}`);
+      }
+    }
+    for (const w of NOT_A_FIGURE_BEFORE) texts.push(`${w}10,240,000`);
+    for (const t of texts) {
+      expect(capFiguresIn(t, TODAY), t).toEqual([]);
+      expect(capCouldMatch([{ where: "answer", text: t }]), t).toBe(false);
     }
   });
 });

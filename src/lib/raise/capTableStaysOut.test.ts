@@ -218,15 +218,15 @@ describe("a cap table's figures stay out of decks, investor updates and Ask the 
 
   it("gives a cap figure to no deck, update, FAQ or room code: the match is its one reader, and it hands back places and kinds only", async () => {
     const match = await import("./capTableMatch");
-    // Nothing that reads or returns a figure is exported: words, the use and the refusal limit only.
-    expect(Object.keys(match).sort()).toEqual(["CAP_HELD_WORDS", "CAP_REFUSALS", "CAP_TABLE_USE", "CAP_UNCHECKED_WORDS", "capTableHiddenWords", "capTableIssueLines", "capTableIssues", "capTableWords"]);
+    // Nothing that reads or returns a figure is exported: words and the use only.
+    expect(Object.keys(match).sort()).toEqual(["CAP_TABLE_USE", "CAP_UNCHECKED_WORDS", "capReadersOnlyWords", "capTableIssueLines", "capTableIssues", "capTableWords"]);
     const read = async () => ({
       reads: [{ connectionId: "dcn_cap", connectorId: "carta", connector: "Carta", stream: "round_values", from: "live" as const, period: null, rows: [{ keys: { currency: "USD" }, m: { capPostMoney: 19_850_000 } }], more: false, notes: [], meanings: {} }],
       failed: [],
     });
     const issues = await match.capTableIssues({ tenantId: "ten_cap", region: "us", role: "admin", userId: "usr_cap" } as Parameters<typeof match.capTableIssues>[0], { places: [{ where: "answer", text: "Valued at $19.85M" }] }, { read });
-    // Only the place and the same words whichever figure matched: not the figure, nor which one it was.
-    expect(issues.map((i) => Object.keys(i).sort())).toEqual([["where", "words"]]);
+    // Only the place, a code and the same words whichever figure matched: not the figure, nor which one it was.
+    expect(issues.map((i) => Object.keys(i).sort())).toEqual([["code", "where", "words"]]);
     expect(JSON.stringify(issues)).not.toMatch(/19|85|post money|capPostMoney/i);
     // The pure matching it uses imports no reader.
     expect(closureOf(["src/lib/raise/capFigures.ts"], readRepo).reads).toEqual({});

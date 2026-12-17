@@ -1,13 +1,12 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { UseRead, UseResult } from "@/lib/connectors/byUse";
 import type { MeaningKey } from "@/lib/metrics/meanings";
 import { healthyAt } from "@/lib/connectors/health";
 import { ACME, ACME_MEMBER, FERNHILL } from "@/lib/raise/docs/testing/fixtures";
 import { createDataConnection } from "@/lib/tenant";
-import { DATA_CONNECTION_ACTIVITY } from "@/lib/tenant/dataConnections";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { freshCollect } from "@/lib/types/dataConnection";
-import { CAP_HELD_WORDS, CAP_UNCHECKED_WORDS, capTableHiddenWords, capTableIssueLines, capTableIssues, capTableWords, type CapMatchDeps, type CapPlace } from "./capTableMatch";
+import { CAP_UNCHECKED_WORDS, capReadersOnlyWords, capTableIssueLines, capTableIssues, capTableWords, type CapMatchDeps, type CapPlace } from "./capTableMatch";
 
 // A made up company's cap table, as readByUse gives it.
 function read(stream: string, rows: Array<{ keys?: Record<string, string | null>; m: Partial<Record<MeaningKey, number | null>> }>): UseRead {
@@ -25,25 +24,18 @@ const CAP: UseResult = {
 
 const text = (t: string): CapPlace => ({ where: "answer", text: t });
 const WORDS = capTableWords("Carta");
-/** Deps for one test: its own read, refusal count and activity rows, so no test shares another's memory. */
+const READERS_ONLY = capReadersOnlyWords("Carta");
+/** Deps for one test: its own read, so no test shares another's memory. Carta gives the cap table, and members may not read it. */
 function deps(result: UseResult | (() => Promise<UseResult>) = CAP, over: Partial<CapMatchDeps> = {}) {
-  const used = new Map<string, number>();
-  const rows: Array<{ tenantId: string; connectionId: string; by: string | undefined }> = [];
   const reader = vi.fn(typeof result === "function" ? result : async () => result);
-  const d: CapMatchDeps = {
-    read: reader,
-    canRead: async () => false,
-    refusals: { used: async (s) => (used.get(s) ?? 0) >= 3, add: async (s) => void used.set(s, (used.get(s) ?? 0) + 1) },
-    record: async (ctx, connectionId) => void rows.push({ tenantId: ctx.tenantId, connectionId, by: ctx.userId }),
-    log: vi.fn(),
-    ...over,
-  };
-  return { d, reader, rows, used };
+  const access = vi.fn(async () => ({ connectors: ["Carta"], members: false }));
+  const d: CapMatchDeps = { read: reader, access, log: vi.fn(), ...over };
+  return { d, reader, access };
 }
 
 describe("the cap table check on a write, for a person who can read the cap table", () => {
   it("names each place that holds a new cap figure, in the same words whichever figure it is, and never the figure", async () => {
-    const { d } = deps();
+    const { d, access } = deps();
     const issues = await capTableIssues(ACME, {
       places: [
         { where: "slides.3.headline", text: "Valued at $19.9M" },
@@ -54,20 +46,22 @@ describe("the cap table check on a write, for a person who can read the cap tabl
       ],
     }, d);
     expect(issues).toEqual([
-      { where: "slides.3.headline", words: WORDS },
-      { where: "slides.3.notes", words: WORDS },
-      { where: "slides.4.blocks.1", words: WORDS },
-      { where: "slides.4.blocks.2", words: WORDS },
+      { where: "slides.3.headline", code: "cap_table", words: WORDS },
+      { where: "slides.3.notes", code: "cap_table", words: WORDS },
+      { where: "slides.4.blocks.1", code: "cap_table", words: WORDS },
+      { where: "slides.4.blocks.2", code: "cap_table", words: WORDS },
     ]);
     expect(WORDS).toBe("That number matches a figure in your cap table from Carta. Cap table figures stay out of decks, updates, FAQ answers and room answers.");
     expect(capTableIssueLines(issues.slice(0, 1))).toEqual([`slides.3.headline: ${WORDS}`]);
     expect(JSON.stringify(issues.map((i) => i.words))).not.toMatch(/\d|post money|diluted|SAFE|notes outstanding/i);
+    // An admin may always read it, so who may is never asked.
+    expect(access).not.toHaveBeenCalled();
   });
 
   it("gives a member who may read the cap table the places too", async () => {
-    const { d, rows } = deps(CAP, { canRead: async () => true });
-    expect(await capTableIssues(ACME_MEMBER, { places: [text("Valued at $19.9M")] }, d)).toEqual([{ where: "answer", words: WORDS }]);
-    expect(rows).toEqual([]);
+    const { d, reader } = deps(CAP, { access: async () => ({ connectors: ["Carta"], members: true }) });
+    expect(await capTableIssues(ACME_MEMBER, { places: [text("Valued at $19.9M")] }, d)).toEqual([{ where: "answer", code: "cap_table", words: WORDS }]);
+    expect(reader).toHaveBeenCalledTimes(1);
   });
 
   it("never blocks a figure that was there before the write", async () => {
@@ -78,51 +72,69 @@ describe("the cap table check on a write, for a person who can read the cap tabl
 });
 
 describe("for a person who can't read the cap table", () => {
-  it("names no place, counts the refusal and writes an activity row; after 3 in an hour, a write with a new figure waits without a read", async () => {
-    const { d, reader, rows, used } = deps();
-    const write = { places: [{ where: "wins.1", text: "Nothing here" }, { where: "wins.2", text: "nineteen point nine million dollars" }] };
-    for (let i = 0; i < 3; i++) expect(await capTableIssues(ACME_MEMBER, write, d)).toEqual([{ where: null, words: capTableHiddenWords("Carta") }]);
-    expect(capTableIssueLines([{ where: null, words: CAP_HELD_WORDS }])).toEqual([CAP_HELD_WORDS]);
-    expect(used.get("ten_acme:usr_member")).toBe(3);
-    expect(rows).toEqual(Array(3).fill({ tenantId: "ten_acme", connectionId: "dcn_cap", by: "usr_member" }));
-    const reads = reader.mock.calls.length;
-    expect(await capTableIssues(ACME_MEMBER, { places: [text("$12.5M")] }, d)).toEqual([{ where: null, words: CAP_HELD_WORDS }]);
-    expect(reader.mock.calls.length).toBe(reads);
-    // A write with no figure that could match still goes through, and an admin is never held.
+  it("refuses each place holding a new number that could match, naming the place, without reading the cap table", async () => {
+    const { d, reader } = deps();
+    const write = {
+      places: [
+        { where: "wins.1", text: "Nothing here" },
+        { where: "wins.2", text: "nineteen point nine million dollars" },
+        { where: "wins.3", text: "We passed $1M ARR" },
+        { where: "wins.4", text: "Revenue is $12.5M" },
+        { where: "wins.5", text: "We closed at $20M." },
+      ],
+      before: [{ where: "wins.5", text: "We closed at $20M." }],
+    };
+    // Whether a number matches or not, the words are the same, so nothing read is given away: nothing is read.
+    expect(await capTableIssues(ACME_MEMBER, write, d)).toEqual([
+      { where: "wins.2", code: "cap_readers_only", words: READERS_ONLY },
+      { where: "wins.4", code: "cap_readers_only", words: READERS_ONLY },
+    ]);
+    expect(reader).not.toHaveBeenCalled();
+    expect(READERS_ONLY).toBe("Vizzy can't write numbers like this here for you, as only someone who can read the Carta connection can check them against the cap table. Take the number out, or ask an admin.");
+    // A write with no number that could match goes through, without asking who may read.
     expect(await capTableIssues(ACME_MEMBER, { places: [text("We passed $1M ARR")] }, d)).toEqual([]);
-    expect(await capTableIssues(ACME, { places: [text("$12.5M")] }, d)).toEqual([]);
-    expect(CAP_HELD_WORDS).toBe("These numbers can't be checked just now. Try again later, or ask an admin.");
-    expect(capTableHiddenWords("Carta")).toBe("A number here matches a figure in your cap table from Carta. Cap table figures stay out of decks, updates, FAQ answers and room answers.");
+    expect(d.access).toHaveBeenCalledTimes(1);
   });
 
-  it("counts with the shared limit and writes the row on the connection by default, with no figure on it", async () => {
+  it("refuses nothing when no connection gives a cap table, and waits when who may read can't be told", async () => {
+    const none = deps(CAP, { access: async () => ({ connectors: [], members: false }) });
+    expect(await capTableIssues(ACME_MEMBER, { places: [text("$19.9M")] }, none.d)).toEqual([]);
+    expect(none.reader).not.toHaveBeenCalled();
+    const thrown = deps(CAP, { access: async () => Promise.reject(new Error("firestore down")) });
+    expect(await capTableIssues(ACME_MEMBER, { places: [text("$19.9M")] }, thrown.d)).toEqual([{ where: null, code: "cap_unchecked", words: CAP_UNCHECKED_WORDS }]);
+    expect(thrown.reader).not.toHaveBeenCalled();
+  });
+
+  afterEach(() => void vi.unstubAllEnvs());
+
+  it("asks the brand's own connections who may read by default: only admins, until the connection lets members read", async () => {
+    // Carta is offered only with its switches on.
+    for (const name of ["CONNECTORS_ENABLED", "CONNECTOR_MCP_ENABLED", "CONNECTOR_MCP_OAUTH_ENABLED", "CONNECTOR_CARTA_ENABLED"]) vi.stubEnv(name, "true");
+    vi.stubEnv("CONNECTORS_VAULT_KEY", "cap-test-vault-root-0123456789abcdef");
     const db = new FakeFirestore();
     const ID = "dcn_cartacartacartacarta";
     const at = "2026-12-01T10:00:00.000Z";
-    await createDataConnection(
-      ACME,
-      { id: ID, connectorId: "carta", method: "mcp_oauth", label: "Carta", account: "company.example", ownerUid: "usr_admin", grants: [], secrets: {}, health: healthyAt(new Date(at)), pausedAt: null, pausedBy: null, status: "connected", createdAt: at, updatedAt: at, disconnectedAt: null, collect: freshCollect(at) },
-      [{ kind: "connected", by: "usr_admin", at }],
-      db,
-    );
+    const connect = (ctx: typeof ACME, id: string, grants: Array<{ to: "members"; can: "read" }>) =>
+      createDataConnection(
+        ctx,
+        { id, connectorId: "carta", method: "mcp_oauth", label: "Carta", account: "company.example", ownerUid: "usr_admin", grants, secrets: {}, health: healthyAt(new Date(at)), pausedAt: null, pausedBy: null, status: "connected", createdAt: at, updatedAt: at, disconnectedAt: null, collect: freshCollect(at) },
+        [{ kind: "connected", by: "usr_admin", at }],
+        db,
+      );
     const reader = vi.fn(async (): Promise<UseResult> => ({ reads: CAP.reads.map((r) => ({ ...r, connectionId: ID })), failed: [] }));
     const d: CapMatchDeps = { db, read: reader, log: vi.fn() };
     const write = { places: [text("Revenue is nineteen point nine million dollars")] };
-    for (let i = 0; i < 3; i++) expect(await capTableIssues(ACME_MEMBER, write, d)).toEqual([{ where: null, words: capTableHiddenWords("Carta") }]);
-    expect(await capTableIssues(ACME_MEMBER, write, d)).toEqual([{ where: null, words: CAP_HELD_WORDS }]);
+    // No connection yet: nothing to check.
+    expect(await capTableIssues(ACME_MEMBER, write, d)).toEqual([]);
+    await connect(ACME, ID, []);
+    expect(await capTableIssues(ACME_MEMBER, write, d)).toEqual([{ where: "answer", code: "cap_readers_only", words: READERS_ONLY }]);
+    expect(reader).not.toHaveBeenCalled();
+    // Another brand's connection that lets members read changes nothing here.
+    await connect(FERNHILL, "dcn_fernfernfernfernfern", [{ to: "members", can: "read" }]);
+    expect(await capTableIssues(ACME_MEMBER, write, d)).toEqual([{ where: "answer", code: "cap_readers_only", words: READERS_ONLY }]);
+    // An admin is told the place.
+    expect(await capTableIssues(ACME, write, d)).toEqual([{ where: "answer", code: "cap_table", words: WORDS }]);
     expect(reader).toHaveBeenCalledTimes(1);
-    const rows = db.dump(DATA_CONNECTION_ACTIVITY).filter((r) => r.code === "cap_match");
-    expect(rows.map((r) => ({ kind: r.kind, by: r.by, connectionId: r.connectionId }))).toEqual(Array(3).fill({ kind: "read", by: "usr_member", connectionId: ID }));
-    expect(JSON.stringify(rows)).not.toMatch(/19|nineteen|million/);
-    // An admin is still told the place.
-    expect(await capTableIssues(ACME, write, d)).toEqual([{ where: "answer", words: WORDS }]);
-  });
-
-  it("counts nothing when nothing matches", async () => {
-    const { d, rows, used } = deps();
-    expect(await capTableIssues(ACME_MEMBER, { places: [text("$12.5M in bookings")] }, d)).toEqual([]);
-    expect(used.size).toBe(0);
-    expect(rows).toEqual([]);
   });
 });
 
@@ -140,7 +152,7 @@ describe("the check's budget", () => {
   it("keeps a brand's figures in memory for a minute, for that brand only", async () => {
     let now = 1_000_000;
     const { d, reader } = deps(CAP, { now: () => now });
-    for (let i = 0; i < 15; i++) expect(await capTableIssues({ ...ACME }, { places: [text(`Valued at $19.9M, take ${i}`)] }, d)).toEqual([{ where: "answer", words: WORDS }]);
+    for (let i = 0; i < 15; i++) expect(await capTableIssues({ ...ACME }, { places: [text(`Valued at $19.9M, take ${i}`)] }, d)).toEqual([{ where: "answer", code: "cap_table", words: WORDS }]);
     expect(reader).toHaveBeenCalledTimes(1);
     await capTableIssues(FERNHILL, { places: [text("$19.9M")] }, d);
     expect(reader).toHaveBeenCalledTimes(2);
@@ -152,7 +164,7 @@ describe("the check's budget", () => {
   it("checks or refuses each of 15 FAQ answers in a minute while YouGrow's own limit says busy, never letting one through unchecked", async () => {
     const busy: UseResult = { reads: [read("cap_totals", [{ m: { capFullyDiluted: 10_240_000 } }])], failed: [{ connectionId: "dcn_cap", connectorId: "carta", code: "busy", stream: "round_values" }] };
     const { d, reader } = deps(busy);
-    for (let i = 0; i < 15; i++) expect(await capTableIssues(ACME, { places: [{ where: "answer", text: `Our post money is $19.9M (${i})` }] }, d)).toEqual([{ where: null, words: CAP_UNCHECKED_WORDS }]);
+    for (let i = 0; i < 15; i++) expect(await capTableIssues(ACME, { places: [{ where: "answer", text: `Our post money is $19.9M (${i})` }] }, d)).toEqual([{ where: null, code: "cap_unchecked", words: CAP_UNCHECKED_WORDS }]);
     // Nothing partial is kept, so each write asks again.
     expect(reader).toHaveBeenCalledTimes(15);
     expect(CAP_UNCHECKED_WORDS).toBe("Cap table figures couldn't be checked just now. Try again in a minute.");
@@ -160,15 +172,15 @@ describe("the check's budget", () => {
 
   it("refuses when our own read fails, and lets the write through, with a log line of host and code, when the tool itself fails", async () => {
     const thrown = deps(async () => Promise.reject(new Error("firestore down")));
-    expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, thrown.d)).toEqual([{ where: null, words: CAP_UNCHECKED_WORDS }]);
+    expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, thrown.d)).toEqual([{ where: null, code: "cap_unchecked", words: CAP_UNCHECKED_WORDS }]);
     expect(thrown.d.log).toHaveBeenCalledWith(expect.any(String), { host: "unknown", code: "failed" });
     const down = deps({ reads: [], failed: [{ connectionId: "dcn_cap", connectorId: "carta", code: "provider_error" }] });
     expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, down.d)).toEqual([]);
     expect(down.d.log).toHaveBeenCalledWith(expect.any(String), { host: "mcp.app.carta.com", code: "provider_error" });
     // A stream the tool refuses leaves only its own figures unmatched: the rest still match.
     const partial = deps({ reads: CAP.reads, failed: [{ connectionId: "dcn_cap", connectorId: "carta", code: "role_refused", stream: "option_pool" }] });
-    expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, partial.d)).toEqual([{ where: "answer", words: WORDS }]);
-    expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, partial.d)).toEqual([{ where: "answer", words: WORDS }]);
+    expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, partial.d)).toEqual([{ where: "answer", code: "cap_table", words: WORDS }]);
+    expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, partial.d)).toEqual([{ where: "answer", code: "cap_table", words: WORDS }]);
     expect(partial.reader).toHaveBeenCalledTimes(2);
     // No cap table connected: nothing to match.
     expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, deps({ reads: [], failed: [] }).d)).toEqual([]);

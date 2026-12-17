@@ -353,15 +353,15 @@ export default function RaiseKitHelp({
               currency, so $20M can match a $19.85M post money but $2M or 20 million can&apos;t.
             </li>
             <li>
-              The check reads the tool only when a change holds a new number that could match, whether or not members and Vizzy
-              may read it, and keeps its figures in this server&apos;s memory for about a minute, never stored. A deck Vizzy drafts
-              leaves out the part that matched and says which. If YouGrow can&apos;t check just then, the change waits a minute; if
-              the tool itself can&apos;t be read, the change goes through unchecked. Type those figures on the slide yourself.
+              The check reads the tool only when a change holds a new number that could match, and keeps its figures in this
+              server&apos;s memory for about a minute, never stored. A deck Vizzy drafts leaves out the part that matched and says
+              which. If YouGrow can&apos;t check just then, the change waits a minute; if the tool itself can&apos;t be read, the
+              change goes through unchecked. Type those figures on the slide yourself.
             </li>
             <li>
-              An admin is told where a number matched. Anyone who can&apos;t read the tool is told only that a number matched, and
-              after 3 of those in an hour, their changes with new numbers wait for the rest of the hour. Each one shows on the
-              tool&apos;s activity under Connected data, never with the number.
+              An admin, or a member the tool&apos;s connection lets read it, is told where a number matched. For anyone else the
+              tool is never read: Vizzy leaves out or refuses each new number that could match, says where, and asks them to take
+              it out or ask an admin.
             </li>
           </UL>
           <P>{NUMBER_DIALOG.typedLine}</P>

@@ -51,7 +51,7 @@ export interface DraftLeftOut {
   figures: number;
   /** Lines that held a number matching the cap table, or that couldn't be checked against it. */
   cap: number;
-  /** Why, in the match's own words, when it named no place (the check couldn't run, or the person can't read the cap table); null when each line matched. */
+  /** Why, in the match's own words, when no line matched (the check couldn't run, or the person can't read the cap table, so nothing was compared); null when each line matched. */
   capWhy: string | null;
   /** Every line was left out, so the draft has numbers and a subject only. */
   all: boolean;
@@ -61,8 +61,9 @@ type Words = { text: UpdateText; dropped: number; empty: boolean };
 
 /**
  * The words with each line that holds one of the brand's own cap table figures taken out, as a line
- * with a figure of its own is (capTableMatch.ts). When the match names no place (the check couldn't
- * run, or the person can't read the cap table), every line with a number that could match goes.
+ * with a figure of its own is (capTableMatch.ts). For a person who can't read the cap table, each line
+ * with a number that could match goes, with nothing compared. When the check couldn't run, every such
+ * line goes too.
  */
 async function withoutCapFigures(ctx: TenantContext, words: Words, fallbackTitle: string, deps: UpdateDraftDeps): Promise<Words & { cap: number; capWhy: string | null }> {
   const places = updatePlaces(words.text);
@@ -78,7 +79,8 @@ async function withoutCapFigures(ctx: TenantContext, words: Words, fallbackTitle
     hard: t.hard.filter((_, i) => !hit.has(`hard.${i + 1}`)),
     help: t.help.filter((_, i) => !hit.has(`help.${i + 1}`)),
   };
-  return { text, dropped: words.dropped, empty: !text.intro && !UPDATE_SECTIONS.some((k) => text[k].length), cap: hit.size, capWhy: whole?.words ?? null };
+  const why = issues.find((i) => i.code !== "cap_table");
+  return { text, dropped: words.dropped, empty: !text.intro && !UPDATE_SECTIONS.some((k) => text[k].length), cap: hit.size, capWhy: why?.words ?? null };
 }
 
 export interface UpdateDraftInput {

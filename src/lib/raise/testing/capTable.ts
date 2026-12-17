@@ -12,19 +12,17 @@ export const CAP_READ: UseResult = {
 
 /**
  * The match's deps for a test, reading CAP_READ: a new read each call, so no test shares another's
- * memory. Everyone may read the cap table (so each place is named), refusals are counted in memory
- * and no activity row is written; a test of those passes its own.
+ * memory. Carta gives the cap table and members may read it, so each place is named; a test of a
+ * member who can't passes its own access.
  */
-export const capTable = (over: Partial<CapMatchDeps> = {}): CapMatchDeps => {
-  const counts = new Map<string, number>();
-  return {
-    read: async () => CAP_READ,
-    canRead: async () => true,
-    refusals: { used: async (who) => (counts.get(who) ?? 0) >= 3, add: async (who) => void counts.set(who, (counts.get(who) ?? 0) + 1) },
-    record: async () => undefined,
-    ...over,
-  };
-};
+export const capTable = (over: Partial<CapMatchDeps> = {}): CapMatchDeps => ({
+  read: async () => CAP_READ,
+  access: async () => ({ connectors: ["Carta"], members: true }),
+  ...over,
+});
+
+/** Access for a member who can't read the cap table Carta gives. */
+export const CAP_ADMINS_ONLY: Pick<CapMatchDeps, "access"> = { access: async () => ({ connectors: ["Carta"], members: false }) };
 
 /** The words for any matched figure: the same whichever it is, so nothing read is given away. */
 export const CAP_MATCH_WORDS = "That number matches a figure in your cap table from Carta. Cap table figures stay out of decks, updates, FAQ answers and room answers.";

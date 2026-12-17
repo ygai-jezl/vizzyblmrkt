@@ -980,8 +980,6 @@ export function activityWords(
     case "access_checked":
       return e.code === "ok" ? `Access checked: ${name} can see the property` : `Access checked for ${name}: ${shortWhy(e.code)}`;
     case "read":
-      // A raise write by someone who can't read the cap table held a number that matched it: never the number.
-      if (e.code === "cap_match") return `A number in a raise write matched a figure in ${name}`;
       return `Vizzy read ${name}`;
     case "collected":
       return `Numbers collected for ${name}`;

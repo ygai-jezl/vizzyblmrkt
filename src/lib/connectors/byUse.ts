@@ -153,17 +153,22 @@ export function oldestOfOnePerBrand<C extends Pick<DataConnection, "id" | "conne
 }
 
 /**
- * Whether members may read live every connected connection that gives this use (each has the
- * members grant), so a member could read it themselves: for a feature that says more only to a
- * person who could. False when none gives it. One read of the fields that decide it, through forTenant.
+ * Who may read live the brand's connections that give this use: the tools that give it (by name,
+ * none when no connected connection does), and whether members may read every one (each has the
+ * members grant), so a member could read it themselves. For a feature that does more only for a
+ * person who could. One read of the fields that decide it, through forTenant.
  */
-export async function membersReadUse(ctx: TenantContext, use: ConnectorUse, deps: Pick<UseDeps, "db" | "manifestOf"> = {}): Promise<boolean> {
+export async function whoReadsUse(ctx: TenantContext, use: ConnectorUse, deps: Pick<UseDeps, "db" | "manifestOf"> = {}): Promise<{ connectors: string[]; members: boolean }> {
+  const manifestOf = deps.manifestOf ?? getConnector;
   const rows = await forTenant(ctx, deps.db).dataConnections.find({ where: [["status", "==", "connected"]], limit: MAX_CONNECTIONS, select: ["tenantId", "connectorId", "account", "grants", "createdAt"] });
   const giving = oldestOfOnePerBrand(
-    rows.filter((c) => Boolean(c.account) && ((deps.manifestOf ?? getConnector)(c.connectorId)?.uses ?? []).includes(use)),
-    deps.manifestOf,
+    rows.filter((c) => Boolean(c.account) && (manifestOf(c.connectorId)?.uses ?? []).includes(use)),
+    manifestOf,
   );
-  return giving.length > 0 && giving.every((c) => can({ kind: "human", uid: "", role: "member" }, "read_live", c.grants));
+  return {
+    connectors: [...new Set(giving.map((c) => manifestOf(c.connectorId)?.name ?? c.connectorId))],
+    members: giving.length > 0 && giving.every((c) => can({ kind: "human", uid: "", role: "member" }, "read_live", c.grants)),
+  };
 }
 
 /**

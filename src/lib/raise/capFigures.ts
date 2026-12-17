@@ -310,7 +310,14 @@ function newIn(places: readonly CapPlace[], before: readonly CapPlace[]) {
  * does, there is nothing to read the cap table for.
  */
 export function capCouldMatch(places: readonly CapPlace[], before: readonly CapPlace[] = []): boolean {
-  return newIn(places, before).some((p) => p.figures.some(couldMatch) || p.typed.some(couldMatchTyped));
+  return capPlacesThatCouldMatch(places, before).length > 0;
+}
+
+/** The places that hold a figure new to them that could match a cap figure, with none read (as capCouldMatch), in order. */
+export function capPlacesThatCouldMatch(places: readonly CapPlace[], before: readonly CapPlace[] = []): CapPlace[] {
+  return newIn(places, before)
+    .filter((p) => p.figures.some(couldMatch) || p.typed.some(couldMatchTyped))
+    .map((p) => p.place);
 }
 
 /** Each figure in some words that matches one of the cap figures, in order: where it is, and which figure it matched first. */

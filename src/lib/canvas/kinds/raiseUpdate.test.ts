@@ -5,8 +5,8 @@ import { agentRaiseUpdates } from "@/lib/raise/updates/agentApi";
 import { createUpdate, markSent, readUpdate, saveUpdate } from "@/lib/raise/updates/store";
 import type { Tenant } from "@/lib/types/tenant";
 import { authorRaiseUpdate, type RaiseUpdateDeps } from "./raiseUpdate";
-import { capTableHiddenWords } from "@/lib/raise/capTableMatch";
-import { CAP_MATCH_WORDS, capTable } from "@/lib/raise/testing/capTable";
+import { capReadersOnlyWords } from "@/lib/raise/capTableMatch";
+import { CAP_ADMINS_ONLY, CAP_MATCH_WORDS, CAP_READ, capTable } from "@/lib/raise/testing/capTable";
 
 // Vizzy and investor updates (VIZZY_RAISE_ENABLED with RAISE_UPDATES_ENABLED): drafts and word
 // changes only, never a send; terms refused; another brand's update simply not found.
@@ -105,16 +105,18 @@ describe("the raise_update canvas", () => {
     expect(drafted.summary).toContain("2 lines were left out. Each had a number that matches a figure in your cap table");
   });
 
-  it("names no line to a member who can't read the cap table: every line with a number that could match goes, and the revise refusal is one line", async () => {
-    const hidden = capTable({ canRead: async () => false });
+  it("leaves out each line with a number that could match for a member who can't read the cap table, with nothing read, and refuses such a line in a revise by its place", async () => {
+    const read = vi.fn(async () => CAP_READ);
+    const hidden = capTable({ ...CAP_ADMINS_ONLY, read });
     generate.mockResolvedValueOnce(JSON.stringify({ title: "Acme, November 2026", intro: "Sharing shipped.", wins: ["Shipped sharing.", "Revenue is nineteen point nine million dollars.", "We have twelve thousand five hundred users."], hard: [], help: [] }));
     const drafted = await authorRaiseUpdate(args({ mode: "draft" }, ACME_MEMBER, "notes"), deps({ draft: { ...deps().draft, capTable: hidden } }));
     expect(drafted.ok).toBe(true);
     if (!drafted.ok) return;
     expect((await readUpdate(ACME, drafted.id, { db }))!.wins).toEqual(["Shipped sharing."]);
-    expect(drafted.summary).toContain(`2 lines were left out. ${capTableHiddenWords("Carta")}`);
+    expect(drafted.summary).toContain(`2 lines were left out. ${capReadersOnlyWords("Carta")}`);
     const revised = await authorRaiseUpdate(args({ mode: "revise", baseVersion: 1, scope: { updateId: drafted.id }, hard: ["Revenue is twenty million dollars."] }, ACME_MEMBER), deps({ capTable: hidden }));
-    expect(revised).toMatchObject({ status: 422, error: "figures", issues: [capTableHiddenWords("Carta")] });
+    expect(revised).toMatchObject({ status: 422, error: "figures", issues: [`hard.1: ${capReadersOnlyWords("Carta")}`] });
+    expect(read).not.toHaveBeenCalled();
   });
 
   it("never finds another brand's update", async () => {

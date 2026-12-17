@@ -1,8 +1,6 @@
-import { membersReadUse, readByUse, type UseResult } from "@/lib/connectors/byUse";
+import { readByUse, whoReadsUse, type UseResult } from "@/lib/connectors/byUse";
 import { MANIFESTS } from "@/lib/connectors/manifests";
-import { CAP_MEANINGS_MATCHED, capCouldMatch, capPlaceMatches, capValuesOf, type CapPlace, type CapValue } from "@/lib/raise/capFigures";
-import { changeDataConnection } from "@/lib/tenant";
-import { isAtRateLimit, isRateLimited, type RateLimitConfig } from "@/lib/tenant/rateLimit";
+import { CAP_MEANINGS_MATCHED, capPlaceMatches, capPlacesThatCouldMatch, capValuesOf, type CapPlace, type CapValue } from "@/lib/raise/capFigures";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 
 export type { CapPlace } from "@/lib/raise/capFigures";
@@ -15,22 +13,20 @@ export type { CapPlace } from "@/lib/raise/capFigures";
  * figure or which one it was (src/lib/raise/capTableStaysOut.test.ts holds both). The matching
  * itself is capFigures.ts.
  *
- * - It reads only when a place holds a figure new to it that could match (capCouldMatch), so most
- *   writes, a layout change among them, never read. It reads through readByUse, all of a
+ * - It reads only when a place holds a figure new to it that could match (capPlacesThatCouldMatch),
+ *   so most writes, a layout change among them, never read. It reads through readByUse, all of a
  *   connection's cap table streams at once, as the cap_table_check job: every connected connection
  *   that gives `equity.cap_table`, whatever members and Vizzy may read, so taking those grants away
  *   never turns the check off. The figures read are kept in this server's memory for a minute per
  *   brand, never written anywhere.
+ * - Only someone who can read the cap table themselves (an admin, or a member when every cap table
+ *   connection has the members grant) is ever checked against it. Anyone else (a member, or Vizzy
+ *   writing for one) never reaches the tool: each place holding a new figure that could match is
+ *   refused as it is, with nothing compared, so nothing about the figures can be learned by trying.
  * - Carta itself failing (an error, an outage, its own rate limit) matches nothing, so the write
  *   goes through unchecked (the owner accepted that), with one log line of the tool's host and the
  *   code. YouGrow's own limit saying busy, or our own read failing, fails closed: the write is
  *   refused with words to try again in a minute.
- * - A person who can read the cap table themselves (an admin, or a member with the members grant)
- *   is told each place that holds a match. Anyone else (a member, or Vizzy writing for one) gets
- *   one line for the whole write, naming no place; each such refusal is counted, and after 3 in an
- *   hour their raise writes with a new figure are refused for the rest of the hour without reading
- *   the cap table. Each one is an activity row on the connection (who and when, never the figure),
- *   so admins can see it.
  */
 
 /** The use a cap table tool gives. */
@@ -40,31 +36,37 @@ export const CAP_TABLE_USE = "equity.cap_table";
 const KEEP_MS = 60_000;
 /** The most brands kept at once. */
 const KEEP_BRANDS = 1_000;
-/** Refusals of a person who can't read the cap table, before their writes with new figures wait out the hour. */
-export const CAP_REFUSALS: RateLimitConfig = { prefix: "raise-cap-match", burstLimit: 3, hourlyLimit: 3 };
 
 /** The words for a check that couldn't run, as YouGrow's own limit or read stopped it. */
 export const CAP_UNCHECKED_WORDS = "Cap table figures couldn't be checked just now. Try again in a minute.";
-/** The words for a person whose writes wait out the hour. */
-export const CAP_HELD_WORDS = "These numbers can't be checked just now. Try again later, or ask an admin.";
+
+/** Who may read the brand's cap table: the tools that give one (none: nothing to check), and whether members may read each. */
+export interface CapAccess {
+  connectors: string[];
+  members: boolean;
+}
 
 export interface CapMatchDeps {
   db?: FirestoreLike;
   /** The read (tests pass their own): readByUse as the cap_table_check job by default. */
   read?: (ctx: TenantContext) => Promise<UseResult>;
-  /** Whether a person who isn't an admin can read the cap table themselves (tests pass their own). */
-  canRead?: (ctx: TenantContext) => Promise<boolean>;
-  /** The count of refusals for one person (tests pass their own): the shared rate limit counter by default. */
-  refusals?: { used: (subject: string) => Promise<boolean>; add: (subject: string) => Promise<void> };
-  /** The activity row on the connection for a refusal (tests pass their own). */
-  record?: (ctx: TenantContext, connectionId: string) => Promise<void>;
+  /** Who may read the cap table, for a person who isn't an admin (tests pass their own): whoReadsUse by default. */
+  access?: (ctx: TenantContext) => Promise<CapAccess>;
   log?: (line: string, detail: { host: string; code: string }) => void;
   now?: () => number;
 }
 
-/** Where a cap figure matched, in the same words whichever figure it was, or null for the whole write. Never the figure. */
+/**
+ * Why a write can't take a number, by its code: `cap_table`, it matches a cap figure; `cap_unchecked`,
+ * the check couldn't run; `cap_readers_only`, the person can't read the cap table, so nothing was
+ * compared.
+ */
+export type CapIssueCode = "cap_table" | "cap_unchecked" | "cap_readers_only";
+
+/** Where a write can't take a number, in the same words whichever figure it was, or null for the whole write. Never the figure. */
 export interface CapTableIssue {
   where: string | null;
+  code: CapIssueCode;
   /** In words, for the person and Vizzy: "That number matches a figure in your cap table from Carta. ..." */
   words: string;
 }
@@ -117,43 +119,36 @@ export function capTableWords(connector: string): string {
   return `That number matches a figure in your cap table from ${connector}. Cap table figures stay out of decks, updates, FAQ answers and room answers.`;
 }
 
-/** The one line for a person who can't read the cap table: no place, no figure. */
-export function capTableHiddenWords(connector: string): string {
-  return `A number here matches a figure in your cap table from ${connector}. Cap table figures stay out of decks, updates, FAQ answers and room answers.`;
+/** The words for a place a person who can't read the cap table asked for a number in: nothing was compared. */
+export function capReadersOnlyWords(connector: string): string {
+  return `Vizzy can't write numbers like this here for you, as only someone who can read the ${connector} connection can check them against the cap table. Take the number out, or ask an admin.`;
 }
 
-const defaultRefusals = (db: FirestoreLike | undefined) => ({
-  used: (subject: string) => isAtRateLimit(subject, CAP_REFUSALS, { db }),
-  add: async (subject: string) => void (await isRateLimited(subject, CAP_REFUSALS, { db })),
-});
-
-const defaultRecord = (db: FirestoreLike | undefined, now: () => number) => async (ctx: TenantContext, connectionId: string) => {
-  const at = new Date(now()).toISOString();
-  await changeDataConnection(ctx, connectionId, (cur) => ({ patch: { updatedAt: cur.updatedAt }, activity: [{ kind: "read", by: ctx.userId ?? "unknown", code: "cap_match", at }] }), db);
-};
-
 /**
- * Where a write would put one of the brand's cap figures, if anywhere. `before` is what each place
- * held before the write (CapPlace.key), whose figures never block. Empty when nothing could match,
- * nothing matches, no connection gives a cap table, or the tool itself couldn't be read. One issue
- * with no place when the check couldn't run, the person's writes wait out the hour, or the person
- * can't read the cap table themselves.
+ * Where a write can't take a number. `before` is what each place held before the write
+ * (CapPlace.key), whose figures never block. Empty when nothing could match, nothing matches, no
+ * connection gives a cap table, or the tool itself couldn't be read. For a person who can't read
+ * the cap table, each place holding a new figure that could match, with nothing read. One issue with
+ * no place when the check couldn't run.
  */
 export async function capTableIssues(ctx: TenantContext, write: { places: readonly CapPlace[]; before?: readonly CapPlace[] }, deps: CapMatchDeps = {}): Promise<CapTableIssue[]> {
   const before = write.before ?? [];
-  if (!capCouldMatch(write.places, before)) return [];
-  const reads = ctx.role === "admin" || (await (deps.canRead ?? ((c: TenantContext) => membersReadUse(c, CAP_TABLE_USE, { db: deps.db })))(ctx).catch(() => false));
-  const refusals = deps.refusals ?? defaultRefusals(deps.db);
-  const who = `${ctx.tenantId}:${ctx.userId ?? "unknown"}`;
-  if (!reads && (await refusals.used(who).catch(() => false))) return [{ where: null, words: CAP_HELD_WORDS }];
+  const could = capPlacesThatCouldMatch(write.places, before);
+  if (!could.length) return [];
+  if (ctx.role !== "admin") {
+    let access: CapAccess;
+    try {
+      access = await (deps.access ?? ((c: TenantContext) => whoReadsUse(c, CAP_TABLE_USE, { db: deps.db })))(ctx);
+    } catch {
+      return [{ where: null, code: "cap_unchecked", words: CAP_UNCHECKED_WORDS }];
+    }
+    if (!access.connectors.length) return [];
+    // Someone who can't read the cap table never reaches it: the place is refused with nothing compared.
+    if (!access.members) return could.map((p) => ({ where: p.where, code: "cap_readers_only", words: capReadersOnlyWords(access.connectors[0]!) }));
+  }
   const got = await capValues(ctx, deps);
-  if ("closed" in got) return [{ where: null, words: CAP_UNCHECKED_WORDS }];
-  const matches = capPlaceMatches(write.places, before, got.values);
-  if (!matches.length) return [];
-  if (reads) return matches.map((m) => ({ where: m.where, words: capTableWords(m.connector) }));
-  await refusals.add(who).catch(() => undefined);
-  await (deps.record ?? defaultRecord(deps.db, deps.now ?? Date.now))(ctx, matches[0]!.connectionId).catch(() => undefined);
-  return [{ where: null, words: capTableHiddenWords(matches[0]!.connector) }];
+  if ("closed" in got) return [{ where: null, code: "cap_unchecked", words: CAP_UNCHECKED_WORDS }];
+  return capPlaceMatches(write.places, before, got.values).map((m) => ({ where: m.where, code: "cap_table", words: capTableWords(m.connector) }));
 }
 
 /** Issues as lines for a refusal: "slides.3.headline: That number matches ...", or the words alone for the whole write. */

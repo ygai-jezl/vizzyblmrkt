@@ -915,13 +915,6 @@ const ROWS: Row[] = [
  * the Known limits in the pull request that adds the matcher, each with its reason.
  */
 const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
-  ["SEED", "Phone: +1 415 555 0123"],
-  ["CAP", "Call 415 555 0132"],
-  ["CAP", "We moved off PHP 8.1 last year."],
-  ["CAP", "COP 28 in Dubai"],
-  ["CAP", "COP 21 Paris"],
-  ["CAP", "SDG 12 goals"],
-  ["CAP", "UN SDG 10"],
   ["CAP", "$19 million, 850 thousand"], // Known limit: a join across a comma.
   ["CAP", "$19 million and 850 thousand"], // Known limit: a join across "and".
   ["CAP", "nineteen million, eight hundred and fifty thousand dollars"], // Known limit: a join across a comma.

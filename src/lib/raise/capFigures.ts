@@ -81,8 +81,9 @@ export interface CapFigure {
 const ANY = "*";
 /**
  * One way to read a figure: its value, the precision it shows, its currency, and whether it is a
- * percent or said per share. `weak`: money only from Rs with no scale, group of thousands or cents
- * to say it is money, so before anything is read it could match only as a count would. `big`: the scale it ends with when nothing follows it ("$19
+ * percent or said per share. `weak`: money only from a code that is a word too (Rs, PHP, COP) with
+ * no scale, group of thousands or cents to say it is money, so before anything is read it could
+ * match only as a count would. `big`: the scale it ends with when nothing follows it ("$19
  * million"), so a smaller part right after it may join it ("$19 million 850 thousand").
  */
 type Reading = { value: number; precision: number; currency: string | null; percent: boolean; perShare: boolean; weak?: boolean; big?: number };
@@ -209,12 +210,13 @@ const LETTER = "[a-z]";
 // A currency before the number: a code (in brackets or not), letters before "$", Rs or RMB, only at the start of a word, so "fraud 12" names no AUD.
 const PRE = `(?<pre>(?<!${LETTER})(?:us\\$|ca\\$|au\\$|nz\\$|hk\\$|[casr]\\$|rs\\.?(?=${H}?\\d)|rmb(?=${H}?\\d))|[£$€₹¥]|(?<!${LETTER})(?:${CODES})(?=${H}|\\d)|\\((?:${CODES})\\)(?=${H}?\\d))?${H}?`;
 // Lakh groups (15,00,000, kept only with ₹ or INR), comma groups, apostrophe groups (12'000'000), space
-// groups, two or more dot groups (10.234.567), or plain digits with one decimal mark ("0,01985", never
-// 0,019 and 85). After a currency sign, a decimal with no leading zero too ($.21). Never the middle of
-// a number: no digit, dot or comma before it (a dot only after Rs that starts a word, as in
-// Rs.1,98,50,000, never Mrs. or hrs.), and no apostrophe group mark after a digit; a quote before a
-// number ('19.85M USD') is fine.
-const NUM = `(?<![\\d,])(?<!(?<!(?<!${LETTER})rs)\\.)(?<!\\d['\\u2019])(?<num>\\d{1,2}(?:,\\d{2})+,\\d{3}(?![\\d,])(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d{3}){2,}(?:,\\d+)?|\\d{1,3}(?:,\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:['\\u2019]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d+(?:[.,]\\d+)?|(?<=[$£€₹¥])\\.\\d+)`;
+// groups of exactly three digits after the first (never a phone number, "415 555 0132"), two or more
+// dot groups (10.234.567), or plain digits with one decimal mark ("0,01985", never 0,019 and 85). After
+// a currency sign, a decimal with no leading zero too ($.21). Never the middle of a number: no digit,
+// dot or comma before it (a dot only after Rs that starts a word, as in Rs.1,98,50,000, never Mrs. or
+// hrs.), no apostrophe group mark after a digit, and no plus sign ("+1 415", a phone number); a quote
+// before a number ('19.85M USD') is fine.
+const NUM = `(?<![\\d,+])(?<!(?<!(?<!${LETTER})rs)\\.)(?<!\\d['\\u2019])(?<num>\\d{1,2}(?:,\\d{2})+,\\d{3}(?![\\d,])(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d{3}){2,}(?:,\\d+)?|\\d{1,3}(?:,\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:['\\u2019]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?![\\d]|[ \\u00a0\\u202f]\\d)(?:\\.\\d+)?|\\d+(?:[.,]\\d+)?|(?<=[$£€₹¥])\\.\\d+)`;
 const LAKHS = /^\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d+)?$/;
 const EXP = "(?:e\\+?(?<exp>\\d{1,2}))?";
 // A scale word ends where a word does, and never has a digit right after it ("10m2" is an area); "mil millones" before "mil".
@@ -562,7 +564,7 @@ function figureOf(fd: Found, preShared: boolean, postShared: boolean, given?: st
       const shown = currencyBetween(b, a);
       const usesPre = !!b && (shown === b || !!(shown && NARROWS[b]?.has(shown)));
       const usesPost = !!a && shown === a;
-      const weakCode = given === undefined && usesPre && rupee && !usesPost;
+      const weakCode = given === undefined && (usesPre || usesPost) && (!usesPre || WORDLIKE.has(b!) || rupee) && (!usesPost || WORDLIKE.has(a!));
       const got = fd.read(shown, { weakCode, rupeeSaid: b0 === "INR" });
       if (!got.readings.length) continue;
       readings.push(...got.readings);

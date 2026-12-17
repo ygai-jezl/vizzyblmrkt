@@ -75,7 +75,9 @@ export interface CapTableIssue {
 
 /** The figures read, or why the write waits, in words for the person. */
 type Got = { values: CapValue[] } | { closed: string };
-const memo = new WeakMap<object, Map<string, { at: number; values: CapValue[] }>>();
+/** A brand's figures in memory: when read, and the streams the tool itself refused that read, if any. */
+type Kept = { at: number; values: CapValue[]; refused: string[] };
+const memo = new WeakMap<object, Map<string, Kept>>();
 /** The read under way for each brand, so writes at once on a cold memory share one read. */
 const reading = new WeakMap<object, Map<string, Promise<Got>>>();
 const DEFAULT_KEY = {};
@@ -91,6 +93,12 @@ const hostOf = (connectorId: string): string => {
 
 /** Codes that are YouGrow's own, not the tool's: the write can't be checked, so it waits. */
 const OURS: ReadonlySet<string> = new Set(["busy", "failed"]);
+/**
+ * A stream the tool itself refuses, and refuses the same way on the next read: the login can't see
+ * it, the item or the tool isn't there, the plan doesn't include it, or the query or account isn't
+ * one it takes. A read whose only failures are these is kept for the minute like a whole one.
+ */
+const TOOL_REFUSED: ReadonlySet<string> = new Set(["role_refused", "item_not_found", "query_refused", "plan_refused", "tool_missing", "account_unconfirmed"]);
 
 const nameOf = (connectorId: string | undefined): string => MANIFESTS.find((m) => m.id === connectorId)?.name ?? "your cap table tool";
 
@@ -113,7 +121,7 @@ function closedWords(f: UseResult["failed"][number]): string | null {
 async function capValues(ctx: TenantContext, deps: CapMatchDeps): Promise<Got> {
   const key = deps.read ?? deps.db ?? DEFAULT_KEY;
   const now = deps.now?.() ?? Date.now();
-  const byBrand = memo.get(key) ?? new Map<string, { at: number; values: CapValue[] }>();
+  const byBrand = memo.get(key) ?? new Map<string, Kept>();
   memo.set(key, byBrand);
   const had = byBrand.get(ctx.tenantId);
   if (had && now - had.at < KEEP_MS) return { values: had.values };
@@ -126,8 +134,8 @@ async function capValues(ctx: TenantContext, deps: CapMatchDeps): Promise<Got> {
   return read;
 }
 
-/** One read of the brand's cap figures, kept in memory when it is whole. */
-async function readCapValues(ctx: TenantContext, deps: CapMatchDeps, byBrand: Map<string, { at: number; values: CapValue[] }>, now: number): Promise<Got> {
+/** One read of the brand's cap figures, kept in memory when it is whole or only streams the tool itself refused failed. */
+async function readCapValues(ctx: TenantContext, deps: CapMatchDeps, byBrand: Map<string, Kept>, now: number): Promise<Got> {
   const log = deps.log ?? ((line, detail) => console.warn(line, detail));
   let r: UseResult;
   try {
@@ -141,10 +149,12 @@ async function readCapValues(ctx: TenantContext, deps: CapMatchDeps, byBrand: Ma
   const why = closed.find((w) => w !== null);
   if (why) return { closed: why };
   const values = capValuesOf(r.reads);
-  // Only a whole read is kept: a tool that failed is asked again on the next write.
-  if (!r.failed.length) {
+  // A whole read is kept, and one whose only failures are streams the tool itself refused, noting
+  // which: reading again would only be refused again. Any other failure of the tool's is asked again
+  // on the next write, and ours never reaches here.
+  if (r.failed.every((f) => f.stream && TOOL_REFUSED.has(f.code))) {
     for (const [brand, kept] of byBrand) if (now - kept.at >= KEEP_MS || byBrand.size >= KEEP_BRANDS) byBrand.delete(brand);
-    byBrand.set(ctx.tenantId, { at: now, values });
+    byBrand.set(ctx.tenantId, { at: now, values, refused: r.failed.map((f) => f.stream!) });
   }
   return { values };
 }

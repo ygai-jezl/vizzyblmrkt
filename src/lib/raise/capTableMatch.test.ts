@@ -201,11 +201,19 @@ describe("the check's budget", () => {
     const down = deps({ reads: [], failed: [{ connectionId: "dcn_cap", connectorId: "carta", code: "provider_error" }] });
     expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, down.d)).toEqual([]);
     expect(down.d.log).toHaveBeenCalledWith(expect.any(String), { host: "mcp.app.carta.com", code: "provider_error" });
-    // A stream the tool refuses leaves only its own figures unmatched: the rest still match.
+    // A stream the tool refuses leaves only its own figures unmatched: the rest still match, and the
+    // read is kept for the minute, as reading again would be refused again.
     const partial = deps({ reads: CAP.reads, failed: [{ connectionId: "dcn_cap", connectorId: "carta", code: "role_refused", stream: "option_pool" }] });
     expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, partial.d)).toEqual([{ where: "answer", code: "cap_table", words: WORDS }]);
     expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, partial.d)).toEqual([{ where: "answer", code: "cap_table", words: WORDS }]);
-    expect(partial.reader).toHaveBeenCalledTimes(2);
+    expect(partial.reader).toHaveBeenCalledTimes(1);
+    // A stream that failed some other way, or the whole connection failing, is asked again.
+    for (const failed of [{ code: "bad_response", stream: "option_pool" }, { code: "provider_error" }]) {
+      const again = deps({ reads: CAP.reads, failed: [{ connectionId: "dcn_cap", connectorId: "carta", ...failed }] });
+      await capTableIssues(ACME, { places: [text("$19.9M")] }, again.d);
+      await capTableIssues(ACME, { places: [text("$19.9M")] }, again.d);
+      expect(again.reader).toHaveBeenCalledTimes(2);
+    }
     // No cap table connected: nothing to match.
     expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, deps({ reads: [], failed: [] }).d)).toEqual([]);
   });

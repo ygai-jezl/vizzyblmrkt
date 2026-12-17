@@ -172,7 +172,7 @@ describe("the Carta manifest", () => {
       "capPoolAvailable",
       "capFmvPerShare",
       "capCashRaised",
-      "capCashRaisedCurrencies",
+      "capCashRaisedEntries",
       "capPostMoney",
       "capConvertiblesInvested",
       "capNotesOutstanding",
@@ -642,16 +642,16 @@ describe("Carta's streams, read live", () => {
     expect(r.ok && r.value.meanings.capFmvPerShare?.unit).toBe("money");
   });
 
-  it("reads each round's cash raised in its first currency and how many currencies it lists, and post money in its own, naming no investor", async () => {
+  it("reads each round's cash raised in its first currency and how many entries it lists, and post money in its own, naming no investor", async () => {
     const s = server();
     await connected(s);
     const cash = await read(s, "rounds");
     expect(cash.ok && cash.value.rows).toEqual([
-      { closed: "2023-01-01", kind: "share_class", currency: null, capCashRaised: null, capCashRaisedCurrencies: 0 },
-      { closed: "2024-03-03", kind: "note_block", currency: "USD", capCashRaised: 500_000, capCashRaisedCurrencies: 1 },
-      { closed: "2025-03-03", kind: "share_class", currency: "USD", capCashRaised: 2_000_000, capCashRaisedCurrencies: 2 },
+      { closed: "2023-01-01", kind: "share_class", currency: null, capCashRaised: null, capCashRaisedEntries: 0 },
+      { closed: "2024-03-03", kind: "note_block", currency: "USD", capCashRaised: 500_000, capCashRaisedEntries: 1 },
+      { closed: "2025-03-03", kind: "share_class", currency: "USD", capCashRaised: 2_000_000, capCashRaisedEntries: 2 },
     ]);
-    expect(cash.ok && cash.value.meanings.capCashRaisedCurrencies?.unit).toBe("count");
+    expect(cash.ok && cash.value.meanings.capCashRaisedEntries?.unit).toBe("count");
     const values = await read(s, "round_values");
     expect(values.ok && values.value.rows).toEqual([
       { closed: "2023-01-01", kind: "share_class", currency: null, capPostMoney: null },
@@ -691,6 +691,32 @@ describe("Carta's streams, read live", () => {
     const byUse = await readByUse(A, "equity.cap_table", { measures: ["capFullyDiluted", "capCashRaised", "capPostMoney"], by: "day", period: "last_7_days", across: true }, { ...deps(noCode), job: "cap_table_check" });
     expect(byUse.failed).toEqual([]);
     expect(Object.fromEntries(byUse.reads.map((x) => [x.stream, x.unpriced ?? false]))).toEqual({ cap_totals: false, rounds: true, round_values: true });
+  });
+
+  it("counts a round's cash raised entries, not its currencies: the same currency twice is 2, an empty entry 1, and none when Carta leaves it out", async () => {
+    const s = server({
+      cap_table__list__financings: () => ({
+        meta,
+        results: [
+          { kind: "share_class", id: 4, name: "Series B Preferred", closing_date: "2026-04-04", cash_raised: [{ amount: "1000000.00", currency: "USD" }, { amount: "2000000.00", currency: "USD" }], post_money: null },
+          { kind: "share_class", id: 5, name: "Series A Preferred", closing_date: "2026-03-03", cash_raised: [{}], post_money: null },
+          { kind: "note_block", id: 6, name: "Bridge notes", closing_date: "2026-02-02", post_money: null },
+          { kind: "note_block", id: 7, name: "Seed notes", closing_date: "2026-01-01", cash_raised: null, post_money: null },
+        ],
+        has_next: false,
+        next: null,
+      }),
+    });
+    await connected(s);
+    const cash = await read(s, "rounds");
+    expect(cash.ok && cash.value.rows).toEqual([
+      { closed: "2026-01-01", kind: "note_block", currency: null, capCashRaised: null, capCashRaisedEntries: null },
+      { closed: "2026-02-02", kind: "note_block", currency: null, capCashRaised: null, capCashRaisedEntries: null },
+      { closed: "2026-03-03", kind: "share_class", currency: null, capCashRaised: null, capCashRaisedEntries: 1 },
+      { closed: "2026-04-04", kind: "share_class", currency: "USD", capCashRaised: 1_000_000, capCashRaisedEntries: 2 },
+    ]);
+    // The second entry is never added to the first, even in the same currency.
+    expect(JSON.stringify(cash)).not.toMatch(/2000000|3000000/);
   });
 
   it("reads the SAFE and note totals from the summary, and no figure for money whose currency Carta doesn't name", async () => {

@@ -242,7 +242,7 @@ export const cartaManifest: ConnectorManifestInput = {
       description: "Each round, priced or a block of SAFEs or notes, with the day it closed and the cash it raised. Neither its name nor any investor is read.",
       shape: "numbers",
       keys: ["closed", "kind", "currency"],
-      measures: ["capCashRaised", "capCashRaisedCurrencies"],
+      measures: ["capCashRaised", "capCashRaisedEntries"],
       joins: { closed: "day" },
       lagDays: 0,
       days: AS_THEY_STAND,
@@ -256,12 +256,13 @@ export const cartaManifest: ConnectorManifestInput = {
         rows: "results",
         numbersAsText: true,
         currency: "currency",
-        // Cash raised is a list, one amount for each currency: the first is read, and how many there are
-        // (a path that names a list counts its items), so a round raised in two currencies says so.
+        // Cash raised is a list, one amount for each currency: the first is read, and how many entries
+        // there are (a path that names a list counts its items, and anything else is none), so a round
+        // raised in two currencies says so. It counts entries: the same currency twice is 2.
         // A round is its kind (share_class, a priced round, or note_block, SAFEs or notes: carta-round-history
         // SKILL.md:76) and the day it closed, never its name, which the company writes and could name a person.
         keys: { closed: "closing_date", kind: "kind", currency: "cash_raised.0.currency" },
-        measures: { capCashRaised: "cash_raised.0.amount", capCashRaisedCurrencies: "cash_raised" },
+        measures: { capCashRaised: "cash_raised.0.amount", capCashRaisedEntries: "cash_raised" },
       },
     },
     {

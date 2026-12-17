@@ -478,15 +478,15 @@ export const MEANINGS = {
     grain: "one round or block, on the day it closed",
     unit: "money",
     source: "Carta, from the company's financing history",
-    caveat: "A round raised in two currencies shows the first only; Currencies raised in says how many it lists. A class that raised no cash, such as common stock, has none.",
+    caveat: "Only the first entry Carta lists for a round is read, so a round raised in two currencies shows the first only; Cash raised entries says how many it lists. A class that raised no cash, such as common stock, has none.",
   },
-  capCashRaisedCurrencies: {
-    name: "Currencies raised in",
-    definition: "How many amounts of cash raised Carta lists for one round, or one block of SAFEs or notes: one for each currency it raised in.",
+  capCashRaisedEntries: {
+    name: "Cash raised entries",
+    definition: "How many entries of cash raised Carta lists for one round, or one block of SAFEs or notes. Each entry counts, whatever it holds: the same currency listed twice counts 2, and an entry with no amount counts 1.",
     grain: "one round or block, on the day it closed",
     unit: "count",
     source: "Carta, from the company's financing history",
-    caveat: "More than one means Cash raised shows only the first currency's amount. Zero for a class that raised no cash.",
+    caveat: "More than one means Cash raised shows only the first entry's amount. It counts entries, not currencies. Zero when Carta lists none, as for a class that raised no cash; none at all, not zero, when Carta leaves cash raised out or sends it empty (null).",
   },
   capPostMoney: {
     name: "Post money valuation",

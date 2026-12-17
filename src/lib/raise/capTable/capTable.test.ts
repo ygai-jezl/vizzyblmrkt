@@ -15,6 +15,7 @@ import { dashesIn } from "@/lib/content/writingRules";
 import { ACME, FERNHILL, NOW } from "@/lib/raise/docs/testing/fixtures";
 import { CAP_TABLE_LIMIT, CAP_TABLE_MEASURES, CAP_TABLE_PARTS, CAP_TABLE_USE, capTableFigures, capTableWhy, readCapTable, vizzyActor, type CapConnection, type CapTable } from "./read";
 import { starterItem } from "@/lib/raise/room/types";
+import { capHoldOf, capOfferOf } from "./applications";
 import { CAP_TABLE_ITEMS, CAP_TABLE_COPY, capDay, capMoney, capRoundWords, capTableFigureLines, capTableItemLines, capUnpickedWords } from "./words";
 
 // The cap table in the Raise kit: read live by meaning through the equity.cap_table use, never kept.
@@ -168,6 +169,28 @@ describe("reading the cap table", () => {
       expect(t.state, why).toBe("read");
       expect(t.state === "read" && t.whole, why).toBe(false);
     }
+  });
+
+  it("treats every failure of our own as couldn't read, never as no cap table, so an application save holds", async () => {
+    const ours = (code: string, over: Record<string, unknown> = {}) => ({ connectionId: CONN, connectorId: "ledgerly", code, ours: true as const, ...over });
+    for (const f of [ours("network"), ours("busy"), ours("secret_unopenable"), ours("vault_unconfigured"), { connectionId: CONN, code: "paused", pausedBy: "person" as const }]) {
+      // The whole read, and one list of it.
+      for (const got of [{ reads: [], failed: [f] }, { reads: Object.values(READS).filter((r) => r.stream !== "rounds"), failed: [{ ...f, stream: "rounds" }] }] as UseResult[]) {
+        answer = got;
+        const t = await readCapTable(ACME, admin, deps());
+        expect(t.state, f.code).not.toBe("none");
+        const offer = capOfferOf(t);
+        expect(offer, f.code).not.toBeNull();
+        expect(capHoldOf(offer).decide("We raised $2.5M at a $12M post money valuation."), f.code).toEqual({ held: true, unchecked: true });
+      }
+    }
+  });
+
+  it("tells a pause a person set from one the tool's failures set by the read's own word", async () => {
+    answer = { reads: [], failed: [{ connectionId: CONN, code: "paused", pausedBy: "person" }] };
+    expect(await readCapTable(ACME, admin, deps())).toMatchObject({ state: "unread", why: "paused" });
+    answer = { reads: [], failed: [{ connectionId: CONN, code: "paused", pausedBy: "failures" }] };
+    expect(await readCapTable(ACME, admin, deps())).toMatchObject({ state: "unread", why: "slowed" });
   });
 
   it("never reads a connection it couldn't look at, or a read that threw or gave nothing, as no cap table", async () => {

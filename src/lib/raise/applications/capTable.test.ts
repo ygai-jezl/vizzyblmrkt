@@ -14,6 +14,7 @@ import { healthyAt } from "@/lib/connectors/health";
 import { parseManifest, type ConnectorManifest } from "@/lib/connectors/manifest";
 import { cartaManifest } from "@/lib/connectors/manifests/carta";
 import { PLANNING } from "@/lib/connectors/testing/signals";
+import { answerWarnings } from "./checks";
 import { APPLICATIONS_NOTE, applicationCapTableRead, applicationCreate, applicationRead, applicationSave, applicationsAgentRead } from "./api";
 import { applicationSource, applicationVersion } from "./search";
 import { readApplication } from "./store";
@@ -272,6 +273,14 @@ describe("the cap table in application drafts", () => {
       expect(codes(v, 1), `${currency} ${copied.join(" ")}`).not.toContain("figures");
       expect(await held(id), currency).toEqual([false, true, false]);
       expect(applicationSource((await readApplication(ACME, id, { db }))!).parts![1]!.text, currency).toBe("How much have you raised to date?");
+    }
+  });
+
+  it("knows a figure in the shared matcher's other forms beside one copied from the list", () => {
+    const check = { values: VALUES, shown: ["$1,500,000", "10,000,000"], unchecked: null };
+    for (const answer of ["We raised 1.5 million US dollars, that is $1,500,000.", "We raised USD 1.5 million ($1,500,000) on 10,000,000 shares.", "We raised $1,500,000 (1.5M USD)."]) {
+      expect(answerWarnings(answer, "How much have you raised?", undefined, [], check).map((w) => w.code), answer).not.toContain("figures");
+      expect(capHoldOf(READ).decide(answer), answer).toEqual({ held: true, unchecked: false });
     }
   });
 

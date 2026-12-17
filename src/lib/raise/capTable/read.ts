@@ -284,8 +284,10 @@ const stopping = (whys: readonly CapTableWhy[]): CapTableWhy | null => (["signin
  * Nothing read from a connection, and why: a pause a person set, or one the tool's own limit set
  * (slowed, with how long is left when known), told apart by the connection.
  */
-function unreadOf(conn: CapConnection | undefined, connector: string, why: CapTableWhy, code: string, now: Date): CapTable {
-  const w: CapTableWhy = why === "paused" && conn && !conn.pausedByPerson ? "slowed" : why;
+function unreadOf(conn: CapConnection | undefined, connector: string, why: CapTableWhy, code: string, now: Date, pausedBy?: "person" | "failures"): CapTable {
+  // Who paused it: the read's own word when it gives one, else the connection's.
+  const byPerson = pausedBy ? pausedBy === "person" : !!conn?.pausedByPerson;
+  const w: CapTableWhy = why === "paused" && (pausedBy || conn) && !byPerson ? "slowed" : why;
   const left = w === "slowed" && conn?.pausedUntil ? Math.ceil((Date.parse(conn.pausedUntil) - now.getTime()) / 60_000) : NaN;
   return {
     state: "unread",
@@ -402,7 +404,7 @@ async function readCapTableNow(ctx: TenantContext, actor: ConnectorActor, deps: 
     const why = FIRST.find((w) => whys.includes(w)) ?? "failed";
     const first = r.failed[whys.indexOf(why)]!;
     const conn = conns.get(first.connectionId);
-    return unreadOf(conn, conn?.name ?? giving[0]!.name, why, first.code, now());
+    return unreadOf(conn, conn?.name ?? giving[0]!.name, why, first.code, now(), first.pausedBy);
   }
   const reads: Partial<Record<CapTablePart, UseRead>> = {};
   const refused: Partial<Record<CapTablePart, CapTableWhy>> = {};

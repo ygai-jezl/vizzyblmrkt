@@ -155,6 +155,28 @@ describe("reading the cap table", () => {
     expect(capTableFigures({ rounds: unnamed }, "2026-12-01").raisedToDate).toBeNull();
     expect(capTableFigures({ rounds: { ...rounds, more: true } }, "2026-12-01").raisedToDate).toBeNull();
     expect(capTableFigures({ rounds: { ...rounds, rows: rounds.rows.slice(0, 1) } }, "2026-12-01").raisedToDate).toBeNull();
+    // A round whose cash the tool gave with no currency: the connectors drop it and mark the read.
+    expect(capTableFigures({ rounds: { ...rounds, unpriced: true } as UseRead }, "2026-12-01").raisedToDate).toBeNull();
+  });
+
+  it("isn't whole, and offers no raised to date, when a round's cash came with no currency", async () => {
+    // The Series A's 4,000,000 came with no currency, so the connectors dropped it: the rows left
+    // would sum to the other rounds only.
+    const rounds = { ...READS.rounds!, rows: [...READS.rounds!.rows, { keys: { day: "2025-09-01", kind: "share_class", currency: null }, m: { capCashRaised: null } }], unpriced: true } as UseRead;
+    answer = { reads: Object.values(READS).map((r) => (r.stream === "rounds" ? rounds : r)), failed: [] };
+    const t = await readCapTable(ACME, admin, deps());
+    expect(t).toMatchObject({ state: "read", whole: false, unpriced: true });
+    expect(t.state === "read" && t.figures.raisedToDate).toBeNull();
+    const offer = capOfferOf(t);
+    expect(offer).toMatchObject({ state: "read", whole: false, line: expect.any(String) });
+    expect(offer && offer.state === "read" ? offer.figures.join(" ") : "").not.toContain("Raised to date");
+    // An answer with that round's cash is held, unchecked.
+    expect(capHoldOf(offer).decide("Our Series A in September 2025 raised $4,000,000.")).toEqual({ held: true, unchecked: true });
+    // Every list in full with nothing dropped: whole, and the sum offered.
+    answer = { reads: Object.values(READS), failed: [] };
+    const all = await readCapTable(ACME, admin, deps());
+    expect(all).toMatchObject({ state: "read", whole: true });
+    expect(all).not.toHaveProperty("unpriced");
   });
 
   it("is whole only when every list the connection gives answered in full", async () => {

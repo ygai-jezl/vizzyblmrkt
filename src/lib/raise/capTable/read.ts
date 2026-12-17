@@ -109,8 +109,9 @@ export interface CapTableFigures {
   rounds: number | null;
   /**
    * The cash raised in every round the tool lists, summed: only when the whole list was read (none
-   * left out), every round with cash names it in one currency, and there are two or more. Each round
-   * gives its first currency only (CapRound), so this is the sum of the rounds as read.
+   * left out, none with its cash dropped for want of a currency), every round with cash names it in
+   * one currency, and there are two or more. Each round gives its first currency only (CapRound), so
+   * this is the sum of the rounds as read.
    */
   raisedToDate: { total: number; currency: string; rounds: number } | null;
   convertibles: { invested: number | null; currency: string | null; safes: number | null; notesOutstanding: number | null } | null;
@@ -158,8 +159,10 @@ export type CapTable =
       values: CapValue[];
       /** Every number read, in every row of every list, and each total: what the hold matches (match.ts capHoldsIn). Never stored. */
       numbers: number[];
-      /** Every list the connection gives answered in full: none refused, failed or cut short. */
+      /** Every list the connection gives answered in full: none refused, failed, cut short or with money dropped for want of a currency. */
       whole: boolean;
+      /** True when a list gave money with no currency, which couldn't be read (capUnpriced). */
+      unpriced?: boolean;
     }
   /**
    * Nothing read. `noun` is the tool's word for what its sign in picks (company), for the words;
@@ -241,9 +244,15 @@ function poolOf(rows: UseRead["rows"], today: string): CapTableFigures["pool"] {
   return { reserved: totalOf(inForce.map((r) => num(r.m.capPoolReserved))), available: totalOf(inForce.map((r) => num(r.m.capPoolAvailable))) };
 }
 
+/**
+ * Whether a list gave money with no currency, which the connectors leave out of its rows and mark on
+ * the read (`unpriced`): a round's cash with no currency is a round the sum can't count.
+ */
+export const capUnpriced = (read: UseRead | undefined) => (read as (UseRead & { unpriced?: boolean }) | undefined)?.unpriced === true;
+
 /** The sum of every round's cash raised, when it can be said in one currency (CapTableFigures.raisedToDate). */
 function raisedToDateOf(read: UseRead | undefined): CapTableFigures["raisedToDate"] {
-  if (!read || read.more) return null;
+  if (!read || read.more || capUnpriced(read)) return null;
   // A round with no cash and no currency raised nothing (such as common stock); one with either is counted.
   const withCash = read.rows.filter((r) => (r.m.capCashRaised !== null && r.m.capCashRaised !== undefined) || text(r.keys.currency) !== null);
   const amounts = withCash.map((r) => ({ value: num(r.m.capCashRaised), currency: text(r.keys.currency)?.toUpperCase() ?? null }));
@@ -437,10 +446,11 @@ async function readCapTableNow(ctx: TenantContext, actor: ConnectorActor, deps: 
   }
   const today = now().toISOString().slice(0, 10);
   const totalsDay = [...(reads.totals?.rows ?? [])].reverse().map((x) => dayOf(x.keys.day)).find(Boolean);
-  // Whole: every list the connection gives answered, none failed and none cut short.
+  // Whole: every list the connection gives answered, none failed, none cut short, and none with money it couldn't read.
   const given = [...(conns.get(answered)?.lists.values() ?? [])].map(partOf).filter((p): p is CapTablePart => p !== null);
   const cut = r.reads.some((got) => got.connectionId === answered && got.more);
-  const whole = !failed.length && !cut && given.every((p) => reads[p]);
+  const unpriced = r.reads.some((got) => got.connectionId === answered && capUnpriced(got));
+  const whole = !failed.length && !cut && !unpriced && given.every((p) => reads[p]);
   const figures = capTableFigures(reads, today);
   // The sum offered as raised to date matches too, like each round's own.
   const sum = figures.raisedToDate;
@@ -448,5 +458,5 @@ async function readCapTableNow(ctx: TenantContext, actor: ConnectorActor, deps: 
     values.push({ meaning: "capCashRaised", connector, connectionId: answered, money: true, currency: sum.currency, value: sum.total });
   }
   const numbers = [...new Set([...r.reads.filter((got) => got.connectionId === answered).flatMap((got) => got.rows.flatMap((row) => Object.values(row.m).filter((n): n is number => typeof n === "number" && Number.isFinite(n)))), ...values.map((v) => v.value)])];
-  return { state: "read", connector, connectionId: answered, asOf: totalsDay ?? today, figures, refused, values, numbers, whole };
+  return { state: "read", connector, connectionId: answered, asOf: totalsDay ?? today, figures, refused, values, numbers, whole, ...(unpriced ? { unpriced } : {}) };
 }

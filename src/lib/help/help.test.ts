@@ -3337,7 +3337,17 @@ describe("The cap table in the Raise kit (RAISE_CAP_TABLE_ENABLED)", () => {
     expect(text).toContain("Reading the figures keeps none of them.");
     expect(text).toContain("saved with the answer, like anything you type");
     expect(text).toContain("stays out of brand search, so it never turns up in search or in Vizzy's other work; its question still does");
-    expect(text).toContain("saved while your cap table couldn't be read, when it holds a figure that could be one, such as $2.5M or 25,000");
-    expect(text).toContain("money needs its currency shown");
+    // The one hold rule, in the code's terms: any reason the connection couldn't be read whole holds, and only no connection doesn't.
+    expect(text).toContain("While your cap table connection can't be read whole for any reason");
+    expect(text).toContain("an answer saved with a figure that could be one of its figures, such as $2.5M or 25,000, stays out of brand search too");
+    expect(text).toContain("The next save that reads it whole checks that answer again. Only a brand with no cap table connected is never held.");
+    expect(text).toContain("A small count or a zero, such as 4 share classes, never holds an answer");
+    // Copied from the list: never flagged, whatever its size or currency.
+    expect(text).toContain('A figure copied from the list is never flagged as made up, whatever its size or currency, such as "4" share classes or "CHF 1,500,000"');
+    expect(text).toContain("money with its currency shown");
+    expect(text).toContain("raised to date, the sum of the rounds read");
+    // The page asks again only when the read failed or took too long, as the code does.
+    expect(text).toContain("when the read failed or took too long, the page asks once more");
+    expect(text).not.toContain("and the page asks again");
   });
 });

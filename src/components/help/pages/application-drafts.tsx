@@ -117,13 +117,15 @@ export default function ApplicationDraftsHelp({
           <P>
             With your cap table tool connected, such as Carta, an application shows one closed list, &quot;{APPLICATION_WORDS.capTable}&quot;,
             above its questions. Open it to see each figure with where it comes from and the day it is as of, for example &quot;Fully diluted
-            shares: 10,000,000 (from Carta, as of 16 Dec)&quot;.
+            shares: 10,000,000 (from Carta, as of 16 Dec)&quot;. When every round your tool lists names its cash in one currency, it also
+            gives raised to date, the sum of the rounds read.
           </P>
           <UL>
             <li>
-              A figure in any answer that matches your cap table isn&apos;t flagged as made up: one of these, or another your tool gives,
-              such as an earlier round or one share class. It can be written in full or rounded, such as $19.9M for $19,850,000, with at
-              least two digits, and money needs its currency shown. Any other figure is flagged for you to check.
+              A figure copied from the list is never flagged as made up, whatever its size or currency, such as &quot;4&quot; share classes
+              or &quot;CHF 1,500,000&quot;. Nor is one that matches your cap table another way: another figure your tool gives, such as an
+              earlier round or one share class, or one written rounded, such as $19.9M for $19,850,000, with at least two digits and money
+              with its currency shown. Any other figure is flagged for you to check.
             </li>
             {applicationsVizzy ? (
               <li>
@@ -137,14 +139,21 @@ export default function ApplicationDraftsHelp({
             )}
             <li>
               The application opens at once, and YouGrow asks your cap table tool for the figures just after. When you save, it waits up to
-              a few seconds for them. If your tool can&apos;t be read just then, the answers are checked without it, a flagged figure says
-              it couldn&apos;t be checked, and the page asks again. Decks, investor updates and Ask the room never show cap table figures.
+              a few seconds for them. If your tool can&apos;t be read whole just then, the answers are checked with what was read, and a
+              flagged figure says it couldn&apos;t be checked. The list says why, and when the read failed or took too long, the page asks
+              once more. Decks, investor updates and Ask the room never show cap table figures.
             </li>
             <li>
               Reading the figures keeps none of them. A figure you or Vizzy put in an answer is saved with the answer, like anything you
               type. An answer saved with one of these figures in it stays out of brand search, so it never turns up in search or in
-              Vizzy&apos;s other work; its question still does. So does an answer saved while your cap table couldn&apos;t be read, when
-              it holds a figure that could be one, such as $2.5M or 25,000. Change the answer and save it to have it checked again.
+              Vizzy&apos;s other work; its question still does. A small count or a zero, such as 4 share classes, never holds an answer:
+              a figure holds one when it has at least two digits, with money in a currency or a count of 10,000 or more.
+            </li>
+            <li>
+              While your cap table connection can&apos;t be read whole for any reason, such as part of it refused, too many reads, no
+              company chosen or members and Vizzy not both ticked, an answer saved with a figure that could be one of its figures, such as
+              $2.5M or 25,000, stays out of brand search too. The next save that reads it whole checks that answer again. Only a brand with
+              no cap table connected is never held.
             </li>
             <li>
               The connection needs both members and Vizzy ticked on Settings › Connections › Connected.{" "}

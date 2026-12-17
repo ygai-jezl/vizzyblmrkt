@@ -363,6 +363,8 @@ const ROWS: Row[] = [
   { from: "r6 P5 forms", cap: [750_000], text: "Post money $.75M", whole: true, unread: true, fix: "part 2, M12" },
   { from: "r6 P5 forms", cap: [0.21], text: "FMV $.21 a share", whole: true, unread: true, fix: "part 2, M12" },
   { from: "r6 P5 known limit", cap: [19_850_000], text: "Post money 19 850\n000 €", unread: true },
+  // Known limit: "12.500" reads as 12.5 as well as 12,500, so it holds a post money of 12,500,000 by its leading digits.
+  { from: "r6 known limit", cap: [12_500_000], text: "Wir haben 12.500 Nutzer.", whole: true, unread: true },
   { from: "r6 P5 malformed", cap: [19_850_000], text: "Post money: 19,850­000.", unread: true },
   { from: "r6 han and parts", cap: [1_240_000_000], text: "12億4,000万円", whole: true, unread: true },
   { from: "r6 han and parts", cap: [1_240_000_000], text: "12億4000万円", whole: true, unread: true },

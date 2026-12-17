@@ -393,5 +393,13 @@ describe("matching figures against the cap figures", () => {
       ["twenty million dollars", "capPostMoney", "Carta"],
     ]);
     expect(capFiguresIn(t, [])).toEqual([]);
+    // A code read ahead is in its figure, unless the next figure starts with it: spans never overlap.
+    const two = "Post money 19,850,000 USD, then 10,234,567 shares; 19,850,000 USD\n10,234,567 shares";
+    expect(capFiguresIn(two, FORMS).map((f) => [two.slice(f.at, f.end), f.meaning])).toEqual([
+      ["19,850,000 USD", "capPostMoney"],
+      ["10,234,567", "capFullyDiluted"],
+      ["19,850,000", "capPostMoney"],
+      ["10,234,567", "capFullyDiluted"],
+    ]);
   });
 });

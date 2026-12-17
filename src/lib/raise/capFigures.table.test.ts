@@ -451,6 +451,15 @@ const ROWS: Row[] = [
   ["CAP", "Post money: 19.85M USD (18 months ago)", ["capPostMoney"], true],
   ["CAP", "- Post money: 19.85M USD\n- Runway: 18 months", ["capPostMoney"], true],
   ["CAP", "Fully diluted: 10,000,000\n2. Post money: 19.85M USD", ["capFullyDiluted", "capPostMoney"], true],
+  ["CAP", "1. Post money: 19.85M USD\n2. Runway: 18 months", ["capPostMoney"], true],
+  ["CAP", "Post money: 19,850,000 USD\n12 investors joined the round.", ["capPostMoney"], true],
+  ["CAP", "Post money 19.85M USD\n\n2025 plans: hire", ["capPostMoney"], true],
+  ["CAP", "Our seed closed at a post money of 19.85M USD 18 months ago.", ["capPostMoney"], true],
+  ["CAP", "Valued at 19,850,000 USD 2 years ago, we have grown since.", ["capPostMoney"], true],
+  ["CAP", "Post money: 19.85 million dollars\n2. Next steps", ["capPostMoney"], true],
+  ["CAP", "Post money of 19.85 million US dollars 18 months ago", ["capPostMoney"], true],
+  ["CAP", "Post money: 19.85M USD\t2024", ["capPostMoney"], true],
+  ["CAP", "Post money 19.85M (USD) 18.2M (EUR)", ["capPostMoney"], true],
   // Round 8 review: pairs, and codes followed by numbers.
   ["CAP", "Our post money was $19.85M (EUR 18.2M).", ["capPostMoney"], true],
   ["CAP", "$19.85M / EUR 18.2M", ["capPostMoney"], true],
@@ -488,6 +497,16 @@ const ROWS: Row[] = [
   ["CAP", "USD$19.85M", ["capPostMoney"], true],
   ["CAP", "US$ 19.85M (\u20ac18.2M)", ["capPostMoney"], true],
   ["CAP", "19.85M dollars (18.2M euros)", ["capPostMoney"], true],
+  ["CAP", "19.85M USD 18.2M EUR", ["capPostMoney"], true],
+  ["CAP", "Post money of 19.85M USD 2 years ago", ["capPostMoney"], true],
+  ["CAP", "Valued at 19,850,000 USD 18 months ago", ["capPostMoney"], true],
+  ["CAP", "19,850,000 USD 10,000,000 shares", ["capPostMoney", "capFullyDiluted"], true],
+  ["CAP", "19.85M (USD) 18.2M (EUR)", ["capPostMoney"], true],
+  ["CAP", "nineteen point eight five million USD 2 years ago", ["capPostMoney"], true],
+  ["CAP", "post money nineteen point eight five million USD 2024", ["capPostMoney"], true],
+  ["CAP", "19.85M dollars 2 years ago", ["capPostMoney"], true],
+  ["CAP", "19.85M US dollars 2 years ago", ["capPostMoney"], true],
+  ["CAP", "19.85M US$ 2 years ago", ["capPostMoney"], true],
   // Round 8 review: quotes, apostrophes and contractions.
   ["CAP", "'10,000,000 shares'", ["capFullyDiluted"], true],
   ["CAP", "We're 12 people", [], false],
@@ -647,9 +666,19 @@ const ROWS: Row[] = [
   ["CAP", "a 19.85M us dollar round", ["capPostMoney"], true],
   ["CAP", "tell us 19.85M dollars", ["capPostMoney"], true],
   ["CAP", "send 19.85M to us $", [], true],
+  ["CAP", "19.85M us $", ["capPostMoney"], true],
+  ["CAP", "19.85M U.S. $", ["capPostMoney"], true],
+  ["CAP", "19.85M US $", ["capPostMoney"], true],
   // The review briefs of rounds 7 and 8.
   ["CAP", "Post money US$19,850,000 (GBP 15,600,000)", ["capPostMoney"], true],
   ["CAP", "$19.85M EUR equivalent", ["capPostMoney"], true],
+  ["CAP", "Our last round:\n1. Post money: 19.85M USD\n2. Lead investor: Example Ventures", ["capPostMoney"], true],
+  ["CAP", "We closed at a post money of 19.85M USD 18 months ago.", ["capPostMoney"], true],
+  // Round 8: brief I-1 and the forms each fix adds.
+  ["CAP", "18.2M EUR 19.85M USD", ["capPostMoney"], true],
+  ["CAP", "Post money 18.2M EUR\n19.85M USD", ["capPostMoney"], true],
+  ["CAP", "EUR 18.2M USD 19.85M", ["capPostMoney"], true],
+  ["CAP", "nineteen point eight five million dollars\n2 years on", ["capPostMoney"], true],
 ];
 
 describe("the regression table: every input a reviewer has proved", () => {

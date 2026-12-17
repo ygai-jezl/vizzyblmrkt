@@ -336,9 +336,10 @@ const CJK_WORDS = ["千万", "千萬", "百万", "百萬", "천만", "백만", "
  */
 const CJK_NEXT = "(?:[千百十万萬億亿兆천백십만억조]|円|元|원|달러|美元|美金|米ドル|人民币|日元|欧元|歐元|유로|[人名株件명주개건])";
 const CJK_ENDS = `(?:(?![\\p{sc=Han}\\p{sc=Hangul}])|(?=${CJK_NEXT}))`;
-// A scale word after a space or a hyphen, or none; a Chinese, Japanese or Korean scale right after the
+// A scale word after a space or a hyphen, or none, never with a digit or a superscript right after it
+// ("10m2", "10m²" and "10m³" are areas and volumes); a Chinese, Japanese or Korean scale right after the
 // digits only, which may have more digits right after it when it is a big one ("1億2000万円").
-const UNIT = `(?:(?<gap>${H}?-?${H}?)(?<unit>${UNIT_WORDS})(?!${LETTER}|\\d)|(?<cjk>${CJK_WORDS})(?:(?<=[万萬億亿만억])|(?!\\d))${CJK_ENDS}|${H}?(?<cent>¢))?`;
+const UNIT = `(?:(?<gap>${H}?-?${H}?)(?<unit>${UNIT_WORDS})(?!${LETTER}|\\d|[\u00b2\u00b3\u00b9\u2070-\u2079])|(?<cjk>${CJK_WORDS})(?:(?<=[万萬億亿만억])|(?!\\d))${CJK_ENDS}|${H}?(?<cent>¢))?`;
 // After the number, or after a hyphen ("12-million-dollar"): a code or a word ("US dollars", "U.S. dollars",
 // "US-Dollar", "US$", "U.S.$", "RMB"), in brackets or not, or a sign right after a scale ("12 M$", "1,5 M€").
 // Read ahead, never taken: a code between two figures ("19.85M USD 18.2M EUR", "$19.85M (EUR 18.2M)") is

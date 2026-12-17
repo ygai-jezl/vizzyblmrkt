@@ -119,7 +119,7 @@ export async function faqAgentChange(ctx: TenantContext, raw: unknown, deps: Faq
   if (body.data.op === "add") {
     // A question Vizzy adds never carries one of the brand's own cap table figures the FAQ didn't have (capTableMatch.ts).
     const had = await readFaq(ctx, deps.db).catch(() => []);
-    const cap = await capTableIssues(ctx, { places: body.data.questions.map((q, i) => ({ where: `questions.${i + 1}`, text: q })), before: had.map((q) => ({ where: q.id, text: q.q })) }, { db: deps.db, ...deps.capTable });
+    const cap = await capTableIssues(ctx, { places: body.data.questions.map((q, i) => ({ where: `questions.${i + 1}`, key: "questions", text: q })), before: had.map((q) => ({ where: "questions", text: q.q })) }, { db: deps.db, ...deps.capTable });
     if (cap.length) return { status: 400, body: { error: "figures", issues: capTableIssueLines(cap) } };
     const r = await addFaqQuestions(ctx, body.data.questions, { db: deps.db, now });
     return { status: 200, body: { questions: out(r.questions, ctx), added: r.added, askedAgain: r.counted, ...(r.full ? { full: r.full } : {}), note: FAQ_NOTE } };
@@ -130,7 +130,7 @@ export async function faqAgentChange(ctx: TenantContext, raw: unknown, deps: Faq
   const problem = await answerProblem(ctx, answer, question.q, deps);
   if (problem) return { status: 400, body: { error: problem } };
   // Nor one of the brand's own cap table figures, unless the question or the answer before had it (capTableMatch.ts).
-  const cap = await capTableIssues(ctx, { places: [{ where: "answer", text: answer }], before: [{ where: "question", text: question.q }, { where: "answer", text: question.answer ?? "" }] }, { db: deps.db, ...deps.capTable });
+  const cap = await capTableIssues(ctx, { places: [{ where: "answer", text: answer }], before: [{ where: "answer", text: question.q }, { where: "answer", text: question.answer ?? "" }] }, { db: deps.db, ...deps.capTable });
   if (cap.length) return { status: 400, body: { error: "figures", issues: capTableIssueLines(cap) } };
   const r = await answerFaqQuestion(ctx, { id, answer, by: "vizzy", made: deps.made ?? null }, { db: deps.db, now });
   if (!r) return { status: 404, body: { error: "question_not_found" } };

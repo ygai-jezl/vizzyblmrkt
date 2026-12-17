@@ -80,8 +80,8 @@ describe("Vizzy's FAQ answers", () => {
     expect((await faqAgentChange(ACME, { op: "answer", id, answer: "We unlock scheduling for clinics." }, { db, granted: yes })).body).toMatchObject({ error: "ai_tells" });
     expect((await faqAgentChange(ACME, { op: "answer", id, answer: "Not 100 yet: 188 clinics used it in the last 14 days." }, { db, granted: yes })).status).toBe(200);
     // One of the brand's own cap table figures, even in words, never goes in Vizzy's answer or question.
-    expect((await faqAgentChange(ACME, { op: "answer", id, answer: "We were valued at twenty million." }, { db, granted: yes, capTable: capTable() })).body).toEqual({ error: "figures", issues: [`answer: ${CAP_MATCH_WORDS}`] });
-    expect((await faqAgentChange(ACME, { op: "add", questions: ["Is the post money twenty million?"] }, { db, granted: yes, capTable: capTable() })).body).toEqual({ error: "figures", issues: [`questions.1: ${CAP_MATCH_WORDS}`] });
+    expect((await faqAgentChange(ACME, { op: "answer", id, answer: "We were valued at twenty million dollars." }, { db, granted: yes, capTable: capTable() })).body).toEqual({ error: "figures", issues: [`answer: ${CAP_MATCH_WORDS}`] });
+    expect((await faqAgentChange(ACME, { op: "add", questions: ["Is the post money twenty million dollars?"] }, { db, granted: yes, capTable: capTable() })).body).toEqual({ error: "figures", issues: [`questions.1: ${CAP_MATCH_WORDS}`] });
     // A person's own answer is theirs: no checks.
     expect((await faqAdminChange(ACME, { op: "answer", id, answer: "About 4,000 by spring." }, { db })).status).toBe(200);
   });

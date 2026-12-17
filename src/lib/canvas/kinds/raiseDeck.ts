@@ -140,7 +140,7 @@ export async function authorRaiseDeck({ ctx, input, brief }: CanvasAuthorArgs, d
     const sourceId = req.scope!.docId!;
     // The copy's title takes the fund's name: one of the brand's own cap table figures in it is refused (capTableMatch.ts).
     const source = await readRaiseDoc(ctx, sourceId, deps);
-    const cap = await capTableIssues(ctx, { places: [{ where: "fund", text: req.fund! }], before: source ? [{ where: "title", text: source.title }] : [] }, { db: deps.db, ...deps.capTable });
+    const cap = await capTableIssues(ctx, { places: [{ where: "fund", text: req.fund! }], before: source ? [{ where: "fund", text: source.title }] : [] }, { db: deps.db, ...deps.capTable });
     if (cap.length) return refused(422, "invalid_input", capTableIssueLines(cap));
     const r = await copyRaiseDoc(ctx, sourceId, { fund: req.fund!, companyId: req.companyId, look: defaultLookOf(tenant), by: "vizzy" }, deps);
     if (!r.ok) return refused(r.status, r.error === "not_found" ? "doc_not_found" : r.error);

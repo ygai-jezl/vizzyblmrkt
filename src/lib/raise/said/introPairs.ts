@@ -114,11 +114,12 @@ export function namedIn(names: IntroNames, pairs: ReadonlyArray<Pick<IntroPair, 
 /**
  * Whether a learned rule or example still names someone: two or more capitalised words together
  * that aren't all plain words, a word of `named` by its tier, or one of the people's addresses or
- * two parts of their name together. The learner leaves such a line out; the one writer refuses
- * the change.
+ * two parts of their name together. `example` says the text is an example, whose first line may be
+ * an email's subject in Title Case. The learner leaves such a line out; the one writer refuses the
+ * change.
  */
-export function namesSomeone(text: string, names: IntroNames, named: NameSet): boolean {
-  if (holdsNameRun(text) || holdsNamed(text, named)) return true;
+export function namesSomeone(text: string, names: IntroNames, named: NameSet, opts: { example?: boolean } = {}): boolean {
+  if (holdsNameRun(text, { subject: opts.example }) || holdsNamed(text, named)) return true;
   for (const scrub of names.people.values()) if (scrub.names(text)) return true;
   return false;
 }

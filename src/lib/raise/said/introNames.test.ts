@@ -78,7 +78,8 @@ describe("a person's own fields", () => {
     // The introducer written with capitals counts as a name; the firm's words and "YC" only mid sentence, as the model never sees them.
     expect([...g.names.cap].sort()).toEqual(["adeyemi", "grace", "jo", "lead edge", "lead edge capital"]);
     expect([...g.names.mid].sort()).toEqual(["edge", "lead", "yc"]);
-    expect([...g.names.upper]).toEqual(["lec"]);
+    // The firm's initials with and without its generic ending, and the introducer's "YC" as written.
+    expect([...g.names.upper].sort()).toEqual(["le", "lec", "yc"]);
   });
 
   it("takes a firm's words without its generic ones, with its whole name as a phrase", () => {
@@ -219,9 +220,10 @@ describe("investors addressed in lower case, firms in links, and names in other 
       "Lead with the outcome, not the AI.",
       "Houd de notitie kort en stel één vraag aan het einde.",
       "Comece com o resultado de um cliente.",
-      "Physio Clinics Waste Empty Slots\nHi [name], we help clinics fill empty slots. Open to a call?",
     ])
       expect(namesSomeone(rule, names, n), rule).toBe(false);
+    // An example's Title Case subject is read word by word.
+    expect(namesSomeone("Physio Clinics Waste Empty Slots\nHi [name], we help clinics fill empty slots. Open to a call?", names, n, { example: true })).toBe(false);
   });
 
   it("takes a link out whole whatever Route in holds, and never reads its parts as names", () => {
@@ -229,5 +231,89 @@ describe("investors addressed in lower case, firms in links, and names in other 
     expect([...names.takeOut].some((w) => ["https", "www", "com", "linkedin"].includes(w))).toBe(false);
     const scrub = names.people.get("ct_1")!;
     expect(scrubIntroText("Book at calendly.com/jess-carter/30min or see https://www.fitwell.health/team/tom-baker", scrub, names, n)).toBe("Book at [link] or see [link]");
+  });
+});
+
+describe("firms in capitals, names said in other languages or last, and rules in German, Spanish and French", () => {
+  // Made-up investors and firms: Grace Okafor at QRX, Will Brandt at NEB, Max Holm at Kestrel Pine
+  // Partners, Mark Dunn at Z Harbour, Lena Ruiz at Ultra Sound Partners, introduced by JB.
+  const people = [
+    { name: "Grace Okafor", firm: "QRX", route: "" },
+    { name: "Will Brandt", firm: "NEB", route: "Intro via JB" },
+    { name: "Max Holm", firm: "Kestrel Pine Partners", route: "" },
+    { name: "Mark Dunn", firm: "Z Harbour", route: "" },
+    { name: "Lena Ruiz", firm: "Ultra Sound Partners", route: "" },
+  ];
+  const sets = people.map((p) => fieldNames({ name: p.name, firm: p.firm, introducer: introducerName(p.route, p.firm) }, isEverydayName));
+  const names: IntroNames = {
+    people: new Map(people.map((p, i) => [`ct_${i}`, identityScrubber({ name: p.name, email: null })])),
+    fields: joinNameSets(...sets.map((s) => s.names)),
+    takeOut: new Set(sets.flatMap((s) => [...s.takeOut])),
+  };
+  const n = names.fields;
+
+  it("refuses a firm or introducer written in capitals, and a firm's two letter initials", () => {
+    for (const line of ["Reference QRX's essays on network effects early.", "Cite NEB's note on clinics.", "Cite KP's note on clinics.", "Say you are a ZH alum.", "Thank JB for the intro."])
+      expect(namesSomeone(line, names, n), line).toBe(true);
+    expect(scrubIntroText("QRX's essays shaped our product. JB said hi.", names.people.get("ct_0")!, names, n)).toBe("[name]'s essays shaped our product. [name] said hi.");
+    // Everyday initials stay words, whatever a firm's initials spell.
+    expect(namesSomeone("Use US spelling.", names, n)).toBe(false);
+  });
+
+  it("refuses an everyday name after a greeting in another language, or said last", () => {
+    for (const line of ["hola grace, the health team came up.", "hej will, vi hjälper kliniker.", "bonjour grace, une question.", "thanks again max!", "great meeting you mark.", "see you soon, mark"])
+      expect(namesSomeone(line, names, n), line).toBe(true);
+    // A plain word said last is still a plain word.
+    expect(namesSomeone("Keep it to one ask and hit the point.", names, n)).toBe(false);
+  });
+
+  it("refuses a sign off's name in lower case, on its own line or after the sign off", () => {
+    const withTom = joinNameSets(n, capOnly(["tom"]));
+    expect(namesSomeone("speak soon\ntom", names, withTom, { example: true })).toBe(true);
+    expect(namesSomeone("Sign off with 'speak soon tom'.", names, withTom)).toBe(true);
+  });
+
+  it("keeps German rules: a noun's capital is not a name, but a title's name and a sign off's are", () => {
+    const sides = [{ body: "Hallo Frau Weber,\nviele Praxen verlieren jede Woche Stunden mit leeren Terminen. Wir helfen Kunden, Zeit zu sparen. Hätten Sie Zeit für ein kurzes Gespräch?\nViele Grüße\nTom" }];
+    const found = namedWords(sides);
+    expect([...found].sort()).toEqual(["tom", "weber"]);
+    const withPairs = joinNameSets(n, capOnly(found));
+    for (const rule of [
+      "Frage nach einem kurzen Anruf statt nach einem Gespräch.",
+      "Nenne zuerst, wie viel Zeit die Kunden sparen.",
+      "Schreibe freie Termine statt leere Termine.",
+      "Beginne mit Hallo und dem Vornamen.",
+    ])
+      expect(namesSomeone(rule, names, withPairs), rule).toBe(false);
+    expect(namesSomeone("Nenne Frau Weber zuerst.", names, withPairs)).toBe(true);
+  });
+
+  it("keeps Spanish and French rules that quote a sentence's first words", () => {
+    const sides = [
+      { body: "Hola Luis,\nEspero que estés bien. Te escribo porque ayudamos a clínicas. ¿Hablamos?\nUn saludo,\nAna" },
+      { body: "Bonjour Luis,\nJ'espère que vous allez bien. Nous aidons les cliniques.\nCordialement,\nAna" },
+    ];
+    const found = namedWords(sides);
+    expect([...found].sort()).toEqual(["ana", "luis"]);
+    const withPairs = joinNameSets(n, capOnly(found));
+    for (const rule of [
+      "Termina con una pregunta corta como '¿Hablamos?'.",
+      "Empieza con 'Te escribo porque' en vez de 'Espero que estés bien'.",
+      "Commencez par « Nous aidons » plutôt que « J'espère que vous allez bien ».",
+      "Avoid Dear Sir or Madam.",
+    ])
+      expect(namesSomeone(rule, names, withPairs), rule).toBe(false);
+  });
+
+  it("reads a Title Case line as a subject only in an example's first line, never in a rule", () => {
+    for (const rule of ["Mention Sarah Lee first.", "Thank Sarah Lee early.", "Name Kestrel Health early."]) expect(namesSomeone(rule, names, n), rule).toBe(true);
+    expect(namesSomeone("Physio Clinics Waste Empty Slots\nHi [name], open to a call?", names, n, { example: true })).toBe(false);
+  });
+
+  it("reads a long line of capitals quickly", () => {
+    const long = Array.from({ length: 1300 }, () => "Ab").join(" ");
+    const started = performance.now();
+    markNamed(long, joinNameSets(n, capOnly(["first round capital"])));
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });

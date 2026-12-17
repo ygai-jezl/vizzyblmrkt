@@ -267,7 +267,7 @@ export async function proposeLearnedRules(
     const named = namedIn(names, evidence);
     // An example is read with its lines, as the learner read it, so a subject and a greeting aren't one name.
     const exampleLines = change.examples.map((e) => e.split("\n").map(oneLine).filter(Boolean).join("\n")).filter(Boolean);
-    for (const t of [...rules, ...exampleLines]) if (namesSomeone(t, names, named)) return refuse("trust", "name");
+    if (rules.some((t) => namesSomeone(t, names, named)) || exampleLines.some((t) => namesSomeone(t, names, named, { example: true }))) return refuse("trust", "name");
   } catch (err) {
     console.warn("[loops] checking intro rules for names failed", err instanceof Error ? err.message.slice(0, 200) : "error");
     return refuse("error", "evidence_read");

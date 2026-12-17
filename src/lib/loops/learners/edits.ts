@@ -265,9 +265,9 @@ export async function runEditsLearner(ctx: TenantContext, run: LearnRun, deps: E
       const answer = rulesFrom(text);
       // A rule or example the writer would refuse (a name, link, address, handle or phone number)
       // is left out here, so one bad line doesn't cost the rest; the writer still checks them all.
-      const fine = (t: string) => !textRefusalOf(t) && !namesSomeone(t, names, named);
+      const fine = (t: string, example: boolean) => !textRefusalOf(t) && !namesSomeone(t, names, named, { example });
       // A rule too long for the writer is left out too, so one long rule doesn't cost the rest.
-      const got = answer ? { rules: answer.rules.filter((r) => r.length <= LOOP_RULES.ruleChars && fine(r)), examples: answer.examples.filter(fine) } : null;
+      const got = answer ? { rules: answer.rules.filter((r) => r.length <= LOOP_RULES.ruleChars && fine(r, false)), examples: answer.examples.filter((e) => fine(e, true)) } : null;
       if (!got) {
         await refused("error", "answer");
         continue;

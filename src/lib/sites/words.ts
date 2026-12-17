@@ -401,6 +401,7 @@ export const SITE_EDITOR_WORDS = {
   remove: "Remove",
   showBlock: "Show",
   showBlockLabel: (block: string) => `Show ${block}`,
+  removeBlockLabel: (block: string) => `Remove ${block}`,
   hiddenSay: (block: string) => `${block} hidden. Its words are kept.`,
   shownSay: (block: string) => `${block} shown.`,
   removedSay: (block: string) => `${block} removed. Undo brings it back.`,

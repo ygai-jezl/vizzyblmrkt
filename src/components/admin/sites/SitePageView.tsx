@@ -115,7 +115,7 @@ export function SitePageView({
   // when the selected block is let go from its bar, back to the tool that just moved a block, to
   // a new block's first field, to Show on a block just hidden, or to Add a block for one removed.
   // After Undo or Redo it stays where it is, unless what it was on went: then it goes to the
-  // block's place in the list, or to Add a block when the block left the page.
+  // block's place in the list, its Show or Remove there, or to Add a block when it left the page.
   const focusNext = useRef<
     | { to: "bar" | "pick" | "field" | "show"; blockId: string }
     | { to: "tool"; blockId: string; tool: Tool }
@@ -205,10 +205,14 @@ export function SitePageView({
       return;
     }
     if (want.to === "kept") {
+      // Lost: gone from the page, or a button that turned off under the keyboard (a block's place
+      // in the list once Undo hides it).
       const active = document.activeElement;
-      if (active && active !== document.body && active.isConnected) return;
+      if (active && active !== document.body && active.isConnected && !active.matches(":disabled")) return;
       (
-        root.querySelector<HTMLElement>(`[data-yge-pick="${want.blockId}"]`) ??
+        root.querySelector<HTMLElement>(`[data-yge-pick="${want.blockId}"]:not(:disabled)`) ??
+        root.querySelector<HTMLElement>(`[data-yge-show="${want.blockId}"]`) ??
+        root.querySelector<HTMLElement>(`[data-yge-remove="${want.blockId}"]`) ??
         root.querySelector<HTMLElement>(`[data-yge-add="${want.kind}"]:not(:disabled)`) ??
         root.querySelector<HTMLElement>("#yge-add-title")
       )?.focus();
@@ -293,6 +297,12 @@ export function SitePageView({
   function showFromList(blockId: string) {
     const block = draft.blocks.find((b) => b.id === blockId);
     if (block && arrange(setBlockHidden(draft, blockId, false), SITE_EDITOR_WORDS.shownSay(nameOf(block)))) focusNext.current = { to: "pick", blockId };
+  }
+
+  /** Remove on an empty block's row in the Blocks list, which the page doesn't draw: as Remove on a bar. */
+  function removeFromList(blockId: string) {
+    const block = draft.blocks.find((b) => b.id === blockId);
+    if (block) removeFromBar(block);
   }
 
   /** Remove on the bar: off the page and back in Add a block, where the keyboard goes. Undo brings it back. */
@@ -605,7 +615,7 @@ export function SitePageView({
             </div>
             <div className="space-y-4 lg:max-h-[80vh] lg:overflow-auto lg:pr-1">
               {selecting ? (
-                <BlockPicker draft={draft} selectedId={sel?.blockId ?? null} onSelect={pick} onEscape={letGo} onMove={full ? moveFromList : undefined} onShow={full ? showFromList : undefined} />
+                <BlockPicker draft={draft} selectedId={sel?.blockId ?? null} onSelect={pick} onEscape={letGo} onMove={full ? moveFromList : undefined} onShow={full ? showFromList : undefined} onRemove={full ? removeFromList : undefined} />
               ) : null}
               {selecting && full ? <AddBlockDrawer draft={draft} leaderboard={parts.leaderboard !== null} onAdd={addFromDrawer} /> : null}
               <span className="sr-only" aria-live="polite">

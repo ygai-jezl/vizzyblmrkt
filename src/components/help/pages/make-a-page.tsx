@@ -120,7 +120,7 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
             <li>
               The Leaderboard shows the top referrers as your sign-up page does: a first name and an initial, and how many each brought
               in. It needs Show the referral leaderboard turned on in the {w.own} Settings, under Gamification, with a Leaderboard length
-              above 0. Its rows are read each time the page is drawn, and are never kept in the draft or a version, or searched. While
+              above 0. Its rows are read each time the page is drawn and never kept in the draft or a version, and search leaves the block out. While
               the leaderboard is off, the editor still shows the block, empty, so you can move or remove it, and the page leaves it out.
             </li>
             <li>
@@ -158,7 +158,8 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
             <li>
               <strong>{W.hide}</strong> keeps a block&apos;s words; <strong>{W.showBlock}</strong> beside it in{" "}
               <strong>{W.blocksTitle}</strong> brings it back. <strong>{W.remove}</strong> takes it off the page and back to{" "}
-              <strong>{W.addTitle}</strong>.
+              <strong>{W.addTitle}</strong>. An empty Proof or FAQ isn&apos;t on the page, so its <strong>{W.remove}</strong> is in{" "}
+              <strong>{W.blocksTitle}</strong>.
             </li>
             <li>
               <strong>{W.undo}</strong> takes back each move, add, hide or remove, one at a time.

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { canMove, moveBlock } from "@/lib/sites/blocks/order";
-import { shownWhileEditing, type Block, type PageDraft } from "@/lib/sites/blocks/schema";
+import { isAlwaysOn, shownWhileEditing, type Block, type PageDraft } from "@/lib/sites/blocks/schema";
 import { SITE_EDITOR_WORDS as W } from "@/lib/sites/words";
 import { blockState, blockSummary, dropIndex } from "./arrange";
 
@@ -28,7 +28,8 @@ const PICK_OFF = "border-neutral-200 bg-white hover:bg-neutral-50 dark:border-ne
  * every block but the Hero and the Footer has a handle to drag it by, with the mouse or a finger:
  * the list shows where it would land, and letting go moves it there. The handle is for the pointer
  * only; the keyboard moves a block with Move up and Move down on its bar. A hidden block, which the
- * page doesn't draw and so can't be selected, has Show here.
+ * page doesn't draw and so can't be selected, has Show here, and an empty Proof or FAQ, which the
+ * page doesn't draw either, has Remove.
  */
 export function BlockPicker({
   draft,
@@ -37,6 +38,7 @@ export function BlockPicker({
   onEscape,
   onMove,
   onShow,
+  onRemove,
 }: {
   draft: PageDraft;
   selectedId: string | null;
@@ -46,6 +48,8 @@ export function BlockPicker({
   onMove?: (blockId: string, to: number) => void;
   /** The full editor: Show on a hidden block. */
   onShow?: (blockId: string) => void;
+  /** The full editor: Remove on a block the page doesn't draw because it is empty. */
+  onRemove?: (blockId: string) => void;
 }) {
   const listRef = useRef<HTMLOListElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -171,6 +175,17 @@ export function BlockPicker({
                   className="shrink-0 rounded-md border border-neutral-200 bg-white px-2 text-xs font-medium hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-950 dark:hover:bg-neutral-900"
                 >
                   {W.showBlock}
+                </button>
+              ) : null}
+              {onRemove && blockState(block) === "shown" && !isAlwaysOn(block.kind) && !shownWhileEditing(block) ? (
+                <button
+                  type="button"
+                  data-yge-remove={block.id}
+                  aria-label={W.removeBlockLabel(W.blocks[block.kind])}
+                  onClick={() => onRemove(block.id)}
+                  className="shrink-0 rounded-md border border-neutral-200 bg-white px-2 text-xs font-medium hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-950 dark:hover:bg-neutral-900"
+                >
+                  {W.remove}
                 </button>
               ) : null}
             </li>

@@ -166,6 +166,42 @@ describe("the full editor by keyboard", () => {
     expect(said()).toBe("Undone. FAQ moved to place 5 of 6, below Proof.");
   });
 
+  it("puts the keyboard on Show when Undo or Redo hides the block it was on", async () => {
+    const faq = idOf("faq");
+    await click($(`[data-yge-pick="${faq}"]`));
+    await click($(`[data-yge-block="${faq}"] [data-yge-tool="hide"]`));
+    expect(document.activeElement).toBe($(`[data-yge-show="${faq}"]`));
+    await press();
+    expect(document.activeElement).toBe($(`[data-yge-pick="${faq}"]`));
+    await click($(`[data-yge-pick="${faq}"]`));
+    expect(document.activeElement).toBe($(`[data-yge-block="${faq}"] [data-yge-tool="up"]`));
+    // Redo takes the bar away with the block.
+    await press(true);
+    expect(said()).toBe("Redone. FAQ hidden. Its words are kept.");
+    expect(document.activeElement).toBe($(`[data-yge-show="${faq}"]`));
+    // Show, then Undo: the place in the list turns off under the keyboard.
+    await click($(`[data-yge-show="${faq}"]`));
+    expect(document.activeElement).toBe($(`[data-yge-pick="${faq}"]`));
+    await press();
+    expect(document.activeElement).toBe($(`[data-yge-show="${faq}"]`));
+  });
+
+  it("removes an empty Proof, which the page doesn't draw, from its row in the list", async () => {
+    const proof = idOf("proof");
+    expect($(`[data-yge-pick="${proof}"]`)!.hasAttribute("disabled")).toBe(true);
+    // Only the empty one: FAQ has a question, so it is removed from its bar.
+    expect($(`[data-yge-remove="${idOf("faq")}"]`)).toBeNull();
+    const remove = $(`[data-yge-remove="${proof}"]`)!;
+    expect(remove.getAttribute("aria-label")).toBe("Remove Proof");
+    await click(remove);
+    expect(rows()).not.toContain(proof);
+    expect(said()).toBe("Proof removed. Undo brings it back.");
+    expect(document.activeElement).toBe($('[data-yge-add="proof"]'));
+    await press();
+    expect(rows()).toContain(proof);
+    expect(document.activeElement).toBe($(`[data-yge-remove="${proof}"]`));
+  });
+
   it("lets go of a drag wherever the pointer is, and Escape anywhere cancels one", async () => {
     const pointer = (el: EventTarget, type: string, clientY: number) =>
       act(() => {

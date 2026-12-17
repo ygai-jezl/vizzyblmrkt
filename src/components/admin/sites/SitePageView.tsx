@@ -109,6 +109,12 @@ export function SitePageView({
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
   const [askProblem, setAskProblem] = useState<{ blockId: string; text: string } | null>(null);
+  // What each block's ask box holds, and whether its ask waits on a save: kept here, so a box
+  // drawn again (the Waitlist moved into or out of the Hero's pair) keeps them.
+  const [askBoxes, setAskBoxes] = useState<Record<string, { text: string; busy: boolean }>>({});
+  const askBoxOf = (blockId: string) => askBoxes[blockId] ?? { text: "", busy: false };
+  const setAskBox = (blockId: string, part: Partial<{ text: string; busy: boolean }>) =>
+    setAskBoxes((boxes) => ({ ...boxes, [blockId]: { ...(boxes[blockId] ?? { text: "", busy: false }), ...part } }));
   // The blocks Fix with Vizzy is asking about, each waiting for its own ask.
   const [fixing, setFixing] = useState<ReadonlySet<string>>(() => new Set());
   // Where the keyboard goes after the next render: a picked block's bar, back to the Blocks list
@@ -452,7 +458,9 @@ export function SitePageView({
    */
   async function askFromBar(block: Block, text: string): Promise<AskOutcome> {
     setAskProblem(null);
+    setAskBox(block.id, { busy: true });
     const outcome = await askAbout(block, text);
+    setAskBox(block.id, outcome === "asked" ? { busy: false, text: "" } : { busy: false });
     if (outcome === "asked") setSelection((s) => setAskingFor(s, block.id, false));
     else if (outcome !== "empty") {
       const now = selectionRef.current;
@@ -498,6 +506,7 @@ export function SitePageView({
                 setSelection((s) => setAskingFor(s, block.id, open));
               }}
               onAsk={(text) => askFromBar(block, text)}
+              kept={{ ...askBoxOf(block.id), setText: (text) => setAskBox(block.id, { text }) }}
             />
           ) : tools ? (
             <ToolBar>{tools}</ToolBar>
@@ -612,7 +621,9 @@ export function SitePageView({
             <div ref={canvasRef} className={`max-h-[80vh] overflow-auto rounded-lg border border-neutral-200 bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900${selecting ? " pt-6" : ""}`}>
               <style>{EDITOR_CSS}</style>
               {selecting ? <style>{FRAME_CSS}</style> : null}
-              <div className="mx-auto" style={frame.width ? { width: frame.width, zoom: frame.zoom } : undefined}>
+              {/* While nothing can change (a conflict, or a publish or restore on its way), the page is out of
+                  reach, so its forms, drawn as visitors get them then, can't be used from here. */}
+              <div className="mx-auto" style={frame.width ? { width: frame.width, zoom: frame.zoom } : undefined} {...(canChange ? {} : INERT)}>
                 {page}
               </div>
             </div>

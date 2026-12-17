@@ -248,7 +248,7 @@ function poolOf(rows: UseRead["rows"], today: string): CapTableFigures["pool"] {
  * Whether a list gave money with no currency, which the connectors leave out of its rows and mark on
  * the read (`unpriced`): a round's cash with no currency is a round the sum can't count.
  */
-export const capUnpriced = (read: UseRead | undefined) => (read as (UseRead & { unpriced?: boolean }) | undefined)?.unpriced === true;
+export const capUnpriced = (read: UseRead | undefined) => read?.unpriced === true;
 
 /** The sum of every round's cash raised, when it can be said in one currency (CapTableFigures.raisedToDate). */
 function raisedToDateOf(read: UseRead | undefined): CapTableFigures["raisedToDate"] {

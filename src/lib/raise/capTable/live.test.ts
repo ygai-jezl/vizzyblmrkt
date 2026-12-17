@@ -12,6 +12,7 @@ import { applicationSource } from "@/lib/raise/applications/search";
 import { readApplication } from "@/lib/raise/applications/store";
 import { capHoldOf, capOfferOf } from "./applications";
 import { CAP_TABLE_LIMIT, readCapTable, vizzyActor } from "./read";
+import { CAP_TABLE_COPY } from "./words";
 
 /**
  * The cap table read end to end: the real read by use, the connectors' own service and limiters and
@@ -80,6 +81,7 @@ const ANSWERS: Record<string, (a: Args) => unknown> = {
     meta,
     results: [
       { kind: "note_block", name: "Bridge SAFE", closing_date: "2026-03-03", cash_raised: [{ amount: "600000.00", currency: "USD" }], post_money: null },
+      ...(noCurrencyRound ? [{ kind: "share_class", name: "Series A Preferred", closing_date: "2025-09-09", cash_raised: [{ amount: "4000000.00", currency: null }], post_money: { amount: "30000000.00" } }] : []),
       { kind: "share_class", name: "Series Seed Preferred", closing_date: "2025-03-03", cash_raised: [{ amount: "2000000.00", currency: "USD" }], post_money: { amount: "12000000.00", currency: "USD" } },
     ],
     next: null,
@@ -96,6 +98,8 @@ const FIGURES = ["10000000", "12000000", "2500000", "1000000", "420000", "600000
 
 /** The tool throttles its rounds list, cutting the session there (test switch). */
 let throttleRounds = false;
+/** The rounds list has a Series A whose cash and post money come with no currency (test switch). */
+let noCurrencyRound = false;
 const tools: Record<string, (args: Args) => FakeToolAnswer> = {
   who_am_i: () => ({ site: "101", name: "Northwind Ltd" }),
   read_tool: (a) =>
@@ -116,10 +120,23 @@ function snapshot(): Record<string, unknown> {
   return Object.fromEntries([...cols.entries()].map(([name, docs]) => [name, [...docs.entries()]]));
 }
 
+/** Saves one answer to a new application, reading the cap table through the given connector settings. */
+async function saveAnswer(answer: string, connectors: Record<string, unknown>) {
+  const d = { db, now: () => NOW, granted: async () => true, limited: async () => false, figures: async () => [], capTableDeps: { connectors } };
+  vi.stubEnv("RAISE_APPLICATIONS_ENABLED", "true");
+  const c = await applicationCreate(A, { name: "Spring accelerator", paste: "1. How much have you raised to date?" }, d);
+  const id = (c.body as { id: string }).id;
+  const app = (await readApplication(A, id, { db }))!;
+  const r = await applicationSave(A, id, { baseVersion: app.version, questions: [{ id: app.questions[0]!.id, q: app.questions[0]!.q, answer }] }, d as never);
+  expect(r.status).toBe(200);
+  return { after: (await readApplication(A, id, { db }))!, body: r.body as { application: { questions: Array<{ warnings: Array<{ code: string; text: string }> }> } } };
+}
+
 beforeEach(async () => {
   db = new FakeFirestore();
   __resetRateLimitState();
   throttleRounds = false;
+  noCurrencyRound = false;
   server = fakeMcpServer({ tools, sessionId: "made-up-session" });
   for (const k of ["RAISE_KIT_ENABLED", "CONNECTORS_ENABLED", "CONNECTOR_MCP_ENABLED", "CONNECTOR_MCP_OAUTH_ENABLED", "CONNECTOR_CARTA_ENABLED", "CONNECTOR_LEDGERLY_ENABLED", "RAISE_CAP_TABLE_ENABLED"]) vi.stubEnv(k, "true");
   vi.stubEnv("CONNECTORS_VAULT_KEY", "cap-table-test-vault-root-0123456789abcdef");
@@ -179,16 +196,7 @@ describe("the cap table read against the tool", () => {
   describe("a save that couldn't read every list holds an answer with a figure that could be the cap table's", () => {
     // Only the rounds list gives this figure: held as one that could be when that list couldn't be read, and by the match when it is.
     const MONEY = "We raised $2,000,000 in our seed round in March 2025.";
-    async function saveWith(connectors: Record<string, unknown>) {
-      const d = { db, now: () => NOW, granted: async () => true, limited: async () => false, figures: async () => [], capTableDeps: { connectors } };
-      vi.stubEnv("RAISE_APPLICATIONS_ENABLED", "true");
-      const c = await applicationCreate(A, { name: "Spring accelerator", paste: "1. How much have you raised to date?" }, d);
-      const id = (c.body as { id: string }).id;
-      const app = (await readApplication(A, id, { db }))!;
-      const r = await applicationSave(A, id, { baseVersion: app.version, questions: [{ id: app.questions[0]!.id, q: app.questions[0]!.q, answer: MONEY }] }, d as never);
-      expect(r.status).toBe(200);
-      return { after: (await readApplication(A, id, { db }))!, body: r.body as { application: { questions: Array<{ warnings: Array<{ code: string; text: string }> }> } } };
-    }
+    const saveWith = (connectors: Record<string, unknown>) => saveAnswer(MONEY, connectors);
 
     it("when the tool throttles the rounds list part way", async () => {
       throttleRounds = true;
@@ -219,6 +227,33 @@ describe("the cap table read against the tool", () => {
       __resetRateLimitState();
       const { after } = await saveWith({ transport: server.transport, limit: (s: string, c: RateLimitConfig) => isRateLimited(s, c, { db }), log: () => {} });
       expect(after.questions[0]!.capHeld).toBe(true);
+    });
+  });
+
+  describe("a round whose cash the tool gives with no currency", () => {
+    // The made-up Series A's cash and post money come with no currency: the connectors leave that money out and mark the read (unpriced).
+    it("is read as not whole, with no sum of rounds offered, and says why", async () => {
+      noCurrencyRound = true;
+      const t = await readCapTable(A, admin, deps());
+      if (t.state !== "read") throw new Error(JSON.stringify(t));
+      expect(t.unpriced).toBe(true);
+      expect(t.whole).toBe(false);
+      expect(t.figures.raisedToDate).toBeNull();
+      expect(t.values.map((v) => v.value)).not.toContain(4_000_000);
+      expect(t.values.map((v) => v.value)).not.toContain(30_000_000);
+      const offer = capOfferOf(t);
+      if (offer?.state !== "read") throw new Error(JSON.stringify(offer));
+      expect(offer.figures.join("\n")).not.toContain("Raised to date");
+      expect(offer.line).toBe(CAP_TABLE_COPY.unpriced("Ledgerly"));
+    });
+
+    it("holds an answer that quotes that round's cash, which the read couldn't check", async () => {
+      noCurrencyRound = true;
+      const { after, body } = await saveAnswer("Our Series A in September 2025 raised $4,000,000.", { transport: server.transport, limit: async () => false, log: () => {} });
+      expect(after.questions[0]).toMatchObject({ capHeld: true });
+      expect(applicationSource(after).parts![0]!.text).toBe("How much have you raised to date?");
+      const flag = body.application.questions[0]!.warnings.find((w) => w.code === "figures");
+      expect(flag?.text).toContain("couldn't be checked against Ledgerly.");
     });
   });
 

@@ -413,9 +413,9 @@ describe("readByUse reads connections at once", () => {
     const unseen = await readByUse(A, "signals.ai_answers", { measures: ["cfVisits"], by: "topic", period: "last_28_days" }, { ...deps().deps, live: paused });
     expect(unseen.failed).toEqual([{ connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", connectorId: expect.any(String), code: "paused", pausedBy: "person" }]);
     const at = "2026-11-20T10:00:00.000Z";
-    await changeDataConnection(A, "dcn_aaaaaaaaaaaaaaaaaaaa", (cur) => ({ patch: { health: { ...cur.health, state: "paused", pausedUntil: "2099-01-01T00:00:00.000Z" } }, activity: [{ kind: "paused", by: "system", at, code: "provider_error" }] }), db);
+    await changeDataConnection(A, "dcn_aaaaaaaaaaaaaaaaaaaa", (cur) => ({ patch: { health: { ...cur.health, state: "paused", lastErrorCode: "provider_error", pausedUntil: "2099-01-01T00:00:00.000Z" } }, activity: [{ kind: "paused", by: "system", at, code: "provider_error" }] }), db);
     const r = await readByUse(A, "signals.ai_answers", { measures: ["cfVisits"], by: "topic", period: "last_28_days" }, { ...deps().deps, live: paused });
-    expect(r.failed).toEqual([{ connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", connectorId: expect.any(String), code: "paused", pausedBy: "failures" }]);
+    expect(r.failed).toEqual([{ connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", connectorId: expect.any(String), code: "paused", pausedBy: "failures", pausedFor: "provider_error" }]);
     await changeDataConnection(A, "dcn_aaaaaaaaaaaaaaaaaaaa", () => ({ patch: { pausedAt: at, pausedBy: "usr_admin" }, activity: [{ kind: "paused", by: "usr_admin", at }] }), db);
     const byPerson = await readByUse(A, "signals.ai_answers", { measures: ["cfVisits"], by: "topic", period: "last_28_days" }, { ...deps().deps, live: paused });
     expect(byPerson.failed[0]).toMatchObject({ code: "paused", pausedBy: "person" });

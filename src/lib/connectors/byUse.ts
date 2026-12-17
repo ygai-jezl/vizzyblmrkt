@@ -113,9 +113,10 @@ export interface UseResult {
    * stream. `ours` marks a failure that was YouGrow's own, never the tool's: an error thrown in our
    * own read (Firestore, the health write, opening the token), still with the code `network` it
    * always had. A paused connection says whether a person paused it or the tool's own failures did:
-   * the failures only when the connection as listed already showed that pause and no person's.
+   * the failures only when the connection as listed already showed that pause and no person's, with
+   * `pausedFor`, the last code that counted toward it (rate_limited, provider_error, query_refused).
    */
-  failed: Array<{ connectionId: string; connectorId?: string; code: string; stream?: string; pausedBy?: "person" | "failures"; ours?: true }>;
+  failed: Array<{ connectionId: string; connectorId?: string; code: string; stream?: string; pausedBy?: "person" | "failures"; pausedFor?: string; ours?: true }>;
 }
 
 export interface UseDeps extends ServiceDeps {
@@ -324,7 +325,11 @@ export async function readByUse(ctx: TenantContext, use: ConnectorUse, ask: UseA
     // Who paused it, from the connection as listed: the tool's own failures only when that pause was
     // already in force and no person's was. A pause the list didn't show yet came after it, and is
     // taken as a person's, so a reader that waits on one never lets it through.
-    ...(r.error === "paused" ? { pausedBy: !conn.pausedAt && isCallPaused(conn, deps.now ?? new Date()) ? ("failures" as const) : ("person" as const) } : {}),
+    ...(r.error === "paused"
+      ? !conn.pausedAt && isCallPaused(conn, deps.now ?? new Date())
+        ? { pausedBy: "failures" as const, ...(conn.health.lastErrorCode ? { pausedFor: conn.health.lastErrorCode } : {}) }
+        : { pausedBy: "person" as const }
+      : {}),
     ...(r.ours ? { ours: true as const } : {}),
   });
   /** One connection's reads: its rows, its failures, or nothing when no stream gives what is asked (or, kept only, nothing is kept). */

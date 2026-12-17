@@ -99,7 +99,8 @@ const hostOf = (connectorId: string): string => {
 /**
  * Carta's own failures, the only ones a write goes through unchecked on (the owner accepted that):
  * its errors and outages, its throttling, and a stream it refused for the login's role, the item,
- * the plan or the account it named. A connection paused by the tool's own failures is the tool's too.
+ * the plan or the account it named. A connection paused by failures is the tool's too, but only when
+ * the failure that paused it is one of these.
  * Every other failure, ours or one this list doesn't know, stops the write with words that say what
  * to do.
  */
@@ -124,7 +125,12 @@ const nameOf = (connectorId: string | undefined): string => MANIFESTS.find((m) =
 function closedWords(f: UseResult["failed"][number]): string | null {
   const connector = nameOf(f.connectorId);
   if (f.ours) return CAP_UNCHECKED_WORDS;
-  if (f.code === "paused") return f.pausedBy === "failures" ? null : `Cap table figures can't be checked while ${connector} is paused. An admin can resume it on Connected, or take the number out.`;
+  if (f.code === "paused") {
+    // A pause the tool's own failures set is the tool's only when what set it is the tool's own; a
+    // pause our own failure set (query_refused five times) waits with that failure's words.
+    if (f.pausedBy === "failures" && f.pausedFor && f.pausedFor !== "paused") return TOOLS_OWN.has(f.pausedFor) ? null : closedWords({ ...f, code: f.pausedFor, pausedBy: undefined, pausedFor: undefined });
+    return `Cap table figures can't be checked while ${connector} is paused. An admin can resume it on Connected, or take the number out.`;
+  }
   if (TOOLS_OWN.has(f.code)) return null;
   if (PASSING.has(f.code)) return CAP_UNCHECKED_WORDS;
   if (SIGN_IN.has(f.code)) return `Cap table figures can't be checked, as the sign in for ${connector} needs renewing. An admin can connect it again on Connected, or take the number out.`;

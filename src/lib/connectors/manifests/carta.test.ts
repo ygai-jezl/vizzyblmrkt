@@ -1096,6 +1096,28 @@ describe("the whole cap table in one read", () => {
   });
 });
 
+describe("a pause our own failures set", () => {
+  it("keeps the cap table check waiting: query_refused five times pauses the connection, and the writes after it still wait", async () => {
+    const { capTableIssues } = await import("@/lib/raise/capTableMatch");
+    const CAP = manifest.produces.flatMap((p) => p.measures) as MeaningKey[];
+    const ask = { measures: CAP, by: "day", period: "last_7_days", across: true } as const;
+    // Every command refused with a reason the manifest doesn't list (query_refused), as our own bad arguments would be.
+    let refusing = false;
+    const s = fakeOAuthServer({ mcp: { tools: cartaTools(Object.fromEntries(ALLOWED.map((n) => [n, (a: Args) => (refusing ? cartaError("invalid_argument") : ANSWERS[n]!(a))]))), sessionId: "made-up-session" }, registration: "ok" });
+    await connected(s);
+    refusing = true;
+    const codes: string[] = [];
+    for (let i = 0; i < 7; i++) {
+      const capTable = { offered: () => true, read: (ctx: TenantContext) => readByUse(ctx, "equity.cap_table", ask, { ...deps(s), job: "cap_table_check" }), log: vi.fn() };
+      const issues = await capTableIssues(A, { places: [{ where: "answer", text: "Yes, our post money was $12M." }] }, capTable);
+      codes.push(issues[0]?.code ?? "none");
+    }
+    expect(codes).toEqual(Array(7).fill("cap_unchecked"));
+    // The connection did pause on its failures: the last two writes met that pause, and still waited.
+    expect((await load(A, ID)).health).toMatchObject({ lastErrorCode: "query_refused", pausedUntil: expect.any(String) });
+  });
+});
+
 describe("another brand", () => {
   it("is left alone: it can't read, list or pick on this brand's connection, and its own reads name only its own company", async () => {
     const s = server();

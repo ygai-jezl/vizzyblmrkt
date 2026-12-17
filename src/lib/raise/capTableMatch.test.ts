@@ -289,7 +289,13 @@ describe("the check's budget", () => {
     for (const code of ["provider_error", "bad_response", "body_too_large", "redirect_refused", "timeout", "network", "rate_limited", "role_refused", "item_not_found", "plan_refused"]) {
       expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, tool({ ...base, code })), code).toEqual([]);
     }
-    expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, tool({ ...base, code: "paused", pausedBy: "failures" }))).toEqual([]);
+    for (const pausedFor of ["provider_error", "rate_limited", "timeout"]) expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, tool({ ...base, code: "paused", pausedBy: "failures", pausedFor })), pausedFor).toEqual([]);
+    // A pause failures set waits unless the failure that set it is Carta's own: with that failure's words, or the paused words when it isn't known.
+    expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, failing({ ...base, code: "paused", pausedBy: "failures", pausedFor: "query_refused" }).d)).toEqual(unchecked(copy));
+    expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, failing({ ...base, code: "paused", pausedBy: "failures", pausedFor: "token_refused" }).d)).toEqual(unchecked(signIn));
+    expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, failing({ ...base, code: "paused", pausedBy: "failures" }).d)).toEqual(
+      unchecked("Cap table figures can't be checked while Carta is paused. An admin can resume it on Connected, or take the number out."),
+    );
   });
 
   it("lets a write through when Carta doesn't confirm the account, with one log line of host and code, and keeps nothing", async () => {

@@ -195,9 +195,9 @@ const PRE = `(?<pre>(?<![a-z])(?:us\\$|ca\\$|au\\$|nz\\$|hk\\$|[casr]\\$|rs\\.?(
 // Lakh groups (15,00,000, kept only with ₹ or INR), comma groups, apostrophe groups (12'000'000), space
 // groups, two or more dot groups (10.234.567), or plain digits with one decimal mark ("0,01985", never 0,019 and 85). After a currency
 // sign, a decimal with no leading zero too ($.21). Never the middle of a number: no digit, dot or comma
-// before it (a dot only after Rs, as in Rs.1,98,50,000), and no apostrophe group mark after a digit; a
+// before it (a dot only after Rs that starts a word, as in Rs.1,98,50,000, never Mrs. or hrs.), and no apostrophe group mark after a digit; a
 // quote before a number ('19.85M USD') is fine.
-const NUM = "(?<![\\d,])(?<!(?<!rs)\\.)(?<!\\d['\\u2019])(?<num>\\d{1,2}(?:,\\d{2})+,\\d{3}(?![\\d,])(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d{3}){2,}(?:,\\d+)?|\\d{1,3}(?:,\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:['\\u2019]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d+(?:[.,]\\d+)?|(?<=[$£€₹¥])\\.\\d+)";
+const NUM = "(?<![\\d,])(?<!(?<!(?<![a-z])rs)\\.)(?<!\\d['\\u2019])(?<num>\\d{1,2}(?:,\\d{2})+,\\d{3}(?![\\d,])(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d{3}){2,}(?:,\\d+)?|\\d{1,3}(?:,\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:['\\u2019]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d+(?:[.,]\\d+)?|(?<=[$£€₹¥])\\.\\d+)";
 const LAKHS = /^\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d+)?$/;
 const EXP = "(?:e\\+?(?<exp>\\d{1,2}))?";
 // A scale word ends where a word does, in Latin or Cyrillic letters; "mil millones" before "mil".

@@ -681,6 +681,8 @@ const ROWS: Row[] = [
   ["CAP", "RS 232 port", [], false],
   ["CAP", "RS 10,000,000", ["capFullyDiluted"], true],
   ["CAP", "rs 10M", ["capFullyDiluted"], true],
+  ["CAP", "Mrs.10,000,000", [], false],
+  ["CAP", "hrs.10,000,000", [], false],
   // The review briefs of rounds 7 and 8.
   ["CAP", "Post money US$19,850,000 (GBP 15,600,000)", ["capPostMoney"], true],
   ["CAP", "$19.85M EUR equivalent", ["capPostMoney"], true],
@@ -763,6 +765,9 @@ const ROWS: Row[] = [
   ["EUR:12000000", "12 millions d'euros", ["capPostMoney"], true],
   ["BRL:12000000", "R$ 12 mil", ["capPostMoney"], true],
   ["BRL:12000", "R$ 12 mil", ["capPostMoney"], true],
+  ["CAP", "Mrs.19,850,000 USD", [], false],
+  ["CAP", "2 hrs.10,000,000 shares", [], false],
+  ["INR:19850000", "(Rs.1,98,50,000)", ["capPostMoney"], true],
 ];
 
 describe("the regression table: every input a reviewer has proved", () => {

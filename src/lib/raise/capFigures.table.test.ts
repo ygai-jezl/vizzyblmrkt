@@ -919,7 +919,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["CAP", "$19 million and 850 thousand"], // Known limit: a join across "and".
   ["CAP", "nineteen million, eight hundred and fifty thousand dollars"], // Known limit: a join across a comma.
   ["CAP", "19.85 mil"],
-  ["CAP", "19,85 mln dolar\u00f3w"],
   ["SEED", "410 mil opciones"],
   ["EUR:750000", "750 mille euros"],
   ["EUR:750000", "750 duizend euro"],

@@ -14,7 +14,7 @@ import type { BlockEdit } from "../blocks/edit";
 import { BlockPanel, panelFieldId, problemLine, type PanelActions } from "./BlockPanel";
 import { DESKTOP_WIDTH, DeviceToggle, frameFor, MIN_ZOOM, PHONE_WIDTH, TABLET_WIDTH } from "./DeviceToggle";
 import { addQuestion, addQuote, setField, setHidden } from "./draftEdits";
-import { cleanLength, EditableText, nearLimit } from "./EditableText";
+import { cleanLength, EDITOR_CSS, EditableText, nearLimit } from "./EditableText";
 import { LookPicker } from "./LookPicker";
 import { issuesToProblems } from "./useDraftAutosave";
 
@@ -209,5 +209,13 @@ describe("saving", () => {
     expect(saveLine("waiting")).toBe(SITE_EDITOR_WORDS.waiting);
     expect(saveLine("conflict")).toBeNull();
     expect(saveLine("failed")).toBeNull();
+  });
+});
+
+describe("the editor's styles", () => {
+  it("repaints the Waitlist's and the Status check's buttons from the look in use", () => {
+    // The server draws both buttons in the draft's look; a look picked in the editor repaints them.
+    expect(EDITOR_CSS).toContain(".ygp-waitlist button[type=submit]{background:var(--yg-accent)!important}");
+    expect(EDITOR_CSS).toContain(".ygp-status button[type=submit]{background:var(--yg-accent)!important}");
   });
 });

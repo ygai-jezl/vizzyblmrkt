@@ -34,6 +34,16 @@ import { APPLICATION_WORDS as W, applicationMessage, limitWords, shortDay } from
 export const CAP_ASK_AGAIN_MS = 2_000;
 
 /** Whether the page should ask for the cap table: not read yet, or not read in time with a chance that asking again helps. */
+/**
+ * What the page shows of the cap table above the questions: the figures read, as a closed list, and
+ * its line whenever there is one, such as why a read isn't whole, even with no figure to list.
+ */
+export function capBlockOf(c: ApplicationCapTable["capTable"] | undefined): { figures: readonly string[]; line: string | null } | null {
+  if (c?.state === "read") return c.figures.length || c.line ? { figures: c.figures, line: c.line ?? null } : null;
+  if (c?.state === "unread" && c.line) return { figures: [], line: c.line };
+  return null;
+}
+
 export const needsCapAsk = (v: { capTable?: ApplicationCapTable["capTable"] }) => v.capTable?.state === "later" || (v.capTable?.state === "unread" && v.capTable.again);
 
 /**
@@ -130,6 +140,7 @@ export function ApplicationEditor({
   const capFor = (id: string | undefined) => (id && cap && cap.version === view.version ? cap.questions.find((q) => q.id === id) : undefined);
   // The figures don't depend on the version: a save that read the cap table brings its own.
   const capShown = needsCapAsk(view) && cap ? cap.capTable : view.capTable;
+  const capBlock = capBlockOf(capShown);
 
   const reload = useCallback(async () => {
     try {
@@ -260,18 +271,18 @@ export function ApplicationEditor({
         </div>
       ) : null}
 
-      {capShown?.state === "read" && capShown.figures.length ? (
+      {capBlock?.figures.length ? (
         <details className="rounded-md border border-neutral-200 p-3 text-xs text-neutral-600 dark:border-neutral-800 dark:text-neutral-400">
           <summary className="cursor-pointer">{W.capTable}</summary>
           <ul className="mt-1 space-y-0.5">
-            {capShown.figures.map((f) => (
+            {capBlock.figures.map((f) => (
               <li key={f}>{f}</li>
             ))}
           </ul>
-          {capShown.line ? <p className="mt-1">{capShown.line}</p> : null}
+          {capBlock.line ? <p className="mt-1">{capBlock.line}</p> : null}
         </details>
-      ) : capShown?.state === "unread" && capShown.line ? (
-        <p className="text-xs text-neutral-600 dark:text-neutral-400">{capShown.line}</p>
+      ) : capBlock?.line ? (
+        <p className="text-xs text-neutral-600 dark:text-neutral-400">{capBlock.line}</p>
       ) : null}
 
       <ol className="space-y-4">

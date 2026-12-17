@@ -6,7 +6,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: 
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: unknown }) => createElement("a", { href, ...rest }, children as never),
 }));
-const { CAP_ASK_AGAIN_MS, capAsker, loadCapTable, needsCapAsk } = await import("./ApplicationEditor");
+const { CAP_ASK_AGAIN_MS, capAsker, capBlockOf, loadCapTable, needsCapAsk } = await import("./ApplicationEditor");
 
 // How an application's page asks for the cap table (RAISE_CAP_TABLE_ENABLED): once for each version
 // that needs it, once more after a failure, and never using an answer for a version it moved on
@@ -19,6 +19,20 @@ const LATE: Cap = { state: "unread", line: "The cap table took too long to read,
 const READ: Cap = { state: "read", figures: ["Fully diluted shares: 10,000,000 (from Ledgerly, as of 25 Nov)"] };
 const answer = (version: number, capTable: ApplicationCapTable["capTable"]): ApplicationCapTable => ({ version, capTable, questions: [] });
 const reply = (body: unknown, ok = true) => ({ ok, json: async () => body }) as Response;
+
+describe("what the page shows of the cap table", () => {
+  it("shows the line whenever a read isn't whole, with or without a figure to list", () => {
+    const line = "Some of Ledgerly couldn't be read just now, so a figure that isn't listed here couldn't be checked against it.";
+    expect(capBlockOf({ state: "read", figures: [], line })).toEqual({ figures: [], line });
+    expect(capBlockOf({ state: "read", figures: ["Fully diluted shares: 10,000,000 (from Ledgerly, as of 25 Nov)"], line })).toEqual({ figures: ["Fully diluted shares: 10,000,000 (from Ledgerly, as of 25 Nov)"], line });
+    expect(capBlockOf(READ)).toEqual({ figures: (READ as { figures: string[] }).figures, line: null });
+    expect(capBlockOf(LATE)).toEqual({ figures: [], line: (LATE as { line: string }).line });
+    expect(capBlockOf({ state: "read", figures: [] })).toBeNull();
+    expect(capBlockOf(LATER)).toBeNull();
+    expect(capBlockOf({ state: "none" })).toBeNull();
+    expect(capBlockOf(undefined)).toBeNull();
+  });
+});
 
 describe("asking for an application's cap table", () => {
   it("asks only while it isn't read, or wasn't read in time and asking again may help", () => {

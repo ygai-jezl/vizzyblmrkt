@@ -3339,7 +3339,7 @@ describe("The cap table in the Raise kit (RAISE_CAP_TABLE_ENABLED)", () => {
     expect(text).toContain("stays out of brand search, so it never turns up in search or in Vizzy's other work; its question still does");
     // The one hold rule, in the code's terms: any reason the connection couldn't be read whole holds, and only no connection doesn't.
     expect(text).toContain("While your cap table connection can't be read whole for any reason");
-    expect(text).toContain("an answer saved with a figure that could be one of its figures, such as $2.5M, 950 or 25,000, stays out of brand search too: any number with at least two digits, other than a year on its own, a percentage or a multiple.");
+    expect(text).toContain("an answer saved with a figure that could be one of its figures, such as $2.5M, 950 or 25,000, stays out of brand search too: any number with at least two digits, in figures or words, other than a year in a date, such as in 2023, a percentage or a multiple.");
     expect(text).toContain("Only a brand with no cap table connected is never held.");
     expect(text).toContain("A held answer stays held until its words change: saving it again unchanged, even once your cap table can be read whole, never lets it back into brand search. When you or Vizzy change its words, it is checked again");
     expect(text).toContain("it stays held while its words still have a figure that could be one of your cap table's, even once your cap table is disconnected.");

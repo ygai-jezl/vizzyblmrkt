@@ -193,10 +193,10 @@ const ROWS: Row[] = [
   ...unheld("r5 thousands", "r5thousands", ["We serve 4 clinics."], false),
   // Round 5 correctness words, and the year rule (S4, C3).
   ...held("r5 words", "r5words", ["The pool reserves nine hundred and fifty shares.", "We have seven thousand four hundred and fifty shares fully diluted."]),
-  ...held("r5 words", "r5words", ["Our pool has 1950 shares.", "The pool reserves 1950."], { fix: "S4" }),
+  ...held("r5 words", "r5words", ["Our pool has 1950 shares.", "The pool reserves 1950."]),
   // Round 5 correctness proofs F1 to F5.
   ...held("r5 F1", "r5proofs", ["Our seed valued us at ₹1.24 Cr post money.", "We raised $1.5 mil in our seed round.", "Post money was 124 lacs."]),
-  ...held("r5 F2", "r5proofs", ["Our option pool has 1950 shares reserved."], { fix: "S4" }),
+  ...held("r5 F2", "r5proofs", ["Our option pool has 1950 shares reserved."]),
   ...unheld("r5 F3", "r5proofs", ["Our last fund returned 12x."], false),
   ...unheld("r5 F3", "r5fmv", ["We trade at a 20x revenue multiple."], false),
   ...["We raised 2 Cr last year.", "We hit 2 mil in ARR.", "Rs 2 lacs a month in revenue."].map((text): Row => ({ from: "r5 F4", cap: "r5two", text, flagged: true, fix: "C5" })),
@@ -225,7 +225,7 @@ const ROWS: Row[] = [
   ...held("r5 forms", "r5small", ["７,４５０ shares fully diluted"]),
   // Round 5 security inversion: never held when read whole but not when unread (S4), and spacing inside a number (S1).
   ...held("r5 inversion", "r5inv", ["We have seven thousand four hundred and fifty shares fully diluted.", "The pool reserves nine hundred and fifty shares."]),
-  ...held("r5 inversion", "r5inv", ["2023 options are still free in the pool."], { fix: "S4" }),
+  ...held("r5 inversion", "r5inv", ["2023 options are still free in the pool."]),
   ...held("r5 inversion", "r5inv", ["Post money: 19,850​,000 dollars."]),
   ...held("r5 inversion", "r5inv", ["Post money: 19 850 000."]),
   // Round 5 security e2e.
@@ -246,12 +246,12 @@ const PROBE: Array<[string, boolean, boolean, string?]> = [
   ["1.5e6", true, true], ["1.5E6", true, true], ["$1.5e6", true, true],
   ["between $1.4M and $1.6M", false, true], ["$1.4M-$1.5M", true, true], ["1.4-1.5M", true, true], ["1.5-2M", true, true], ["$1.5–2M", true, true],
   ["7,450 shares", true, true], ["950 shares", true, true], ["7450", true, true], ["7.45k", true, true], ["7.45 thousand", true, true],
-  ["2023", false, true, "S4"], ["in 2023 we", false, false], ["20%", false, false], ["3x", false, false], ["12-percent", false, false], ["12 pc", false, false], ["12 percent", false, false],
+  ["2023", false, true], ["in 2023 we", false, false], ["20%", false, false], ["3x", false, false], ["12-percent", false, false], ["12 pc", false, false], ["12 percent", false, false],
   ["12x", false, false], ["12 x", false, false], ["12 times", false, false, "C4"], ["12th", false, false, "C4"],
   ["12 employees", true, true], ["12-person team", true, true], ["12pc", false, false], ["12 PC", false, false], ["12 pcs", true, true], ["12 pieces", true, true],
   ["4 clinics", false, false], ["2 SAFEs", false, false], ["1,500,000", true, true], ["1.5 million", true, true], ["one and a half million", true, true], ["1.5M users", true, true],
   ["$1.5 million", true, true], ["USD 1.5M", true, true], ["1.50M", true, true], ["1.500M", true, true],
-  ["1950", false, true, "S4"], ["in 1950", false, false], ["950", true, true], ["9.5 hundred", false, true],
+  ["1950", false, true], ["in 1950", false, false], ["950", true, true], ["9.5 hundred", false, true],
   ["12.4m²", true, true], ["12.4 mi", true, true], ["12.4km", true, true], ["12.4 kg", true, true], ["12.4 mins", true, true], ["12.4ms", true, true], ["12.4 MB", true, true],
 ];
 const PROBE2: Array<[string, boolean, boolean, string?]> = [
@@ -260,7 +260,7 @@ const PROBE2: Array<[string, boolean, boolean, string?]> = [
   ["$1.5 mil", true, true], ["1.5mil", true, true], ["1.5 mill", true, true], ["$1.5 Mil.", true, true], ["1.5 mln", true, true], ["1.5 Mn", true, true], ["$1.5MM", true, true],
   ["¥150M", true, true], ["150 million yen", true, true], ["JPY 150m", true, true], ["1.5 oku", false, true], ["1.5億", true, true], ["¥1.5億", true, true],
   ["12 400 000", true, true], ["CHF 12 400 000", true, true], ["12_400_000", false, true],
-  ["1950 shares", true, true, "S4"], ["1950", true, true, "S4"], ["2000 shares", true, true, "S4"], ["$2000", true, true], ["2000 CHF", true, true], ["2000 francs", true, true, "S4"], ["1,950 shares", true, true],
+  ["1950 shares", true, true], ["1950", true, true], ["2000 shares", true, true], ["$2000", true, true], ["2000 CHF", true, true], ["2000 francs", true, true], ["1,950 shares", true, true],
   ["12.4 M€", true, true], ["12,4 M€", true, true], ["12,4 Mio €", true, true], ["€12,4 Mio.", true, true],
   ["1.5 to 2 million", true, true], ["1.5 or 2 million", true, true], ["$1.5M to $2M", true, true], ["1.5M–2M", true, true],
   ["1.5 millió", true, true], ["1,5 milhão", true, true], ["1,5 millones", true, true], ["1,5 milioni", true, true], ["1,5 Millionen", true, true],

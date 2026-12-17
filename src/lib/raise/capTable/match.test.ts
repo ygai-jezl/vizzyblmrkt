@@ -65,6 +65,19 @@ describe("the hold's match", () => {
     expect(capHoldsIn("Order 31,500,000.", [1_500_000])).toBe(false);
   });
 
+  it("reads four digits as a year only in a date, so a bare count from 1900 to 2099 holds, read whole or not", () => {
+    for (const f of ["Founded in 2019.", "Since 2021 we grew.", "We closed in May 2023.", "On Sept. 3, 2023 we closed.", "Q3 2024 revenue", "FY2025 plan", "From 2019 to 2021 we grew.", "Due 03/2026."]) {
+      expect(couldHoldCapFigure(f), f).toBe(false);
+      expect(capHoldsIn(f, [2019, 2021, 2023, 2024, 2025, 2026]), f).toBe(false);
+    }
+    for (const f of ["2023 options are still free in the pool.", "Our pool has 1950 shares.", "We have 2000 shares."]) {
+      expect(couldHoldCapFigure(f), f).toBe(true);
+      expect(capHoldsIn(f, [2_023, 1_950, 2_000]), f).toBe(true);
+    }
+    // Words under 10,000 are read too, whole or not.
+    expect(couldHoldCapFigure("The pool reserves nine hundred and fifty shares.")).toBe(true);
+  });
+
   it("could hold any figure of two significant digits while the cap table can't be read, but never a year, a percentage or a multiple", () => {
     for (const f of ["We have 7,450 shares.", "Pool: 950.", "19,850,000 post money.", "CHF 12.4M.", "We raised $2.5M."]) expect(couldHoldCapFigure(f), f).toBe(true);
     for (const f of ["We are 3 founders.", "Founded in 2019.", "We grew 40% a month.", "A 12-percent stake.", "Up 12 pc.", "3x in a year.", "We raised $2M.", "We serve cafés."]) expect(couldHoldCapFigure(f), f).toBe(false);

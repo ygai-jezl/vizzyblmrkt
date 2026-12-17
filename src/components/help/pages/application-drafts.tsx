@@ -158,8 +158,8 @@ export default function ApplicationDraftsHelp({
             <li>
               While your cap table connection can&apos;t be read whole for any reason, such as part of it refused, too many reads, no
               company chosen or members and Vizzy not both ticked, an answer saved with a figure that could be one of its figures, such as
-              $2.5M, 950 or 25,000, stays out of brand search too: any number with at least two digits, other than a year on its own, a
-              percentage or a multiple. Only a brand with no cap table connected is never held.
+              $2.5M, 950 or 25,000, stays out of brand search too: any number with at least two digits, in figures or words, other than a
+              year in a date, such as in 2023, a percentage or a multiple. Only a brand with no cap table connected is never held.
             </li>
             <li>
               A held answer stays held until its words change: saving it again unchanged, even once your cap table can be read whole,

@@ -1,6 +1,6 @@
 import type { UseRead } from "@/lib/connectors/byUse";
 import { MEANINGS, type MeaningKey } from "@/lib/metrics/meanings";
-import { CAP_MEANINGS_MATCHED, capCouldMatch, capFiguresIn, capValuesOf, type CapValue } from "@/lib/raise/capFigures";
+import { CAP_MEANINGS_MATCHED, capFiguresIn, capValuesOf, type CapValue } from "@/lib/raise/capFigures";
 
 /**
  * The one place the cap table in application drafts uses the shared cap figure matcher
@@ -209,6 +209,12 @@ const GAP = /[   ]/;
 const RANGE_TO = /^\s*(?:-|–|—|to|or)\s*\p{Sc}?\s*\d+(?:[.,]\d+)?/iu;
 /** A smaller part after a scaled number, summed with it: "$19 million 850 thousand", "1億2千万". */
 const NEXT_PART = /^[\s,]*(?:and\s+)?(\d+(?:[.,]\d{1,2})?)/iu;
+/** The months, as a date names them before a year: "May 2023", "Sept. 3, 2023". */
+const MONTHS = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
+/** What makes four digits from 1900 to 2099 a year: in, since, by, from, until, a month, a day, a quarter or a half, FY. */
+const DATE_WORDS = `(?:(?<![\\p{L}])(?:in|since|by|from|until|till|through)\\s+|(?<![\\p{L}])(?:${MONTHS})\\.?\\s+(?:\\d{1,2}(?:st|nd|rd|th)?,?\\s+)?|(?<![\\p{L}])[qh][1-4]\\s*'?|(?<![\\p{L}])fy\\s*'?|(?<!\\d)\\d{1,2}[/.-])`;
+/** A year in a date: that context before it, or the year before it in a range ("from 2019 to 2021"). */
+const DATE_BEFORE = new RegExp(`(?:${DATE_WORDS}|${DATE_WORDS}(?:19|20)\\d\\d\\s*(?:-|\\u2013|to|and)\\s*)$`, "iu");
 /** An exponent after a number: "1.5e6". */
 const EXPONENT = /^[eE]\+?(\d{1,2})(?![\p{L}\p{N}])/u;
 
@@ -226,7 +232,7 @@ interface HoldFigure {
    * be two thousand).
    */
   digits: number;
-  /** Four digits from 1900 to 2099 on their own: maybe a year. */
+  /** Four digits from 1900 to 2099 in a date ("in 2023", "May 2023", "FY2023"): a year, never a figure. A bare one is a number. */
   year: boolean;
 }
 
@@ -290,7 +296,7 @@ function digitFigures(text: string): HoldFigure[] {
         after = after.slice(part[0].length + next.length);
       }
     }
-    const year = /^(?:19|20)\d\d$/.test(m[0]) && !exp;
+    const year = /^(?:19|20)\d\d$/.test(m[0]) && !exp && DATE_BEFORE.test(text.slice(0, m.index));
     for (const r of readingsOf(m[0])) {
       const value = r.value * tens;
       const precision = 10 ** -r.decimals * tens;
@@ -367,9 +373,9 @@ function wordFigures(text: string): HoldFigure[] {
   return out;
 }
 
-/** Every figure the hold reads in the matches' copy of some words, in digits and in words. */
+/** Every figure the hold reads in the matches' copy of some words, in digits and in words, other than a year in a date. */
 function holdFiguresIn(text: string): HoldFigure[] {
-  return [...digitFigures(text), ...wordFigures(text)].filter((f) => f.value > 0);
+  return [...digitFigures(text), ...wordFigures(text)].filter((f) => f.value > 0 && !f.year);
 }
 
 /** Whether a figure shows enough to hold: two significant digits. */
@@ -402,12 +408,11 @@ export function capHoldsIn(words: string, numbers: readonly number[]): boolean {
 
 /**
  * Whether some words hold a figure that could be a cap table figure, with none read to tell: kept
- * out of brand search while the cap table can't be read whole. Any figure the hold's match could
- * hold (two significant digits, at any size, with any currency or none, never a percentage or a
- * multiple) other than a year on its own ("2023"), and any figure the shared matcher could match. So
- * a read that fails never holds less than one that answers.
+ * out of brand search while the cap table can't be read whole. Any figure the hold's own match reads
+ * (two significant digits, at any size, in figures or words, with any currency or none, never a
+ * percentage, a multiple or a year in a date), so a read that fails never holds less than one that
+ * answers: the two read the same figures.
  */
 export function couldHoldCapFigure(words: string): boolean {
-  const text = capMatchText(words).text;
-  return holdFiguresIn(text).some((f) => !f.year && shows(f)) || capCouldMatch([{ where: "answer", text }]);
+  return holdFiguresIn(capMatchText(words).text).some(shows);
 }

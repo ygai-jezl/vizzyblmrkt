@@ -102,7 +102,7 @@ const COMMON = new Set(
     "speaking talking getting seeing reading hearing forward meeting based besides beyond whilst several lots huge massive fan admirer longtime " +
     "speak trust sharing circling book booking wishes slot back existing product products launch launched introduced lawyer accountant user users " +
     "client clients customer customers company startup community program programme accelerator incubator cohort batch alumni school university " +
-    "college job worked boss manager social proof story index " +
+    "college job worked boss manager social proof story index update updates fundraising " +
     // The words a rule starts with.
     "open keep say mention lead end ask name use start close add cut avoid make give show put share offer sign refer link note state explain " +
     "tell include drop skip swap try aim focus frame highlight address reference personalise personalize stick limit match finish begin mirror " +
@@ -139,6 +139,46 @@ const COMMON = new Set(
   )
     .split(" ")
     .map(foldWord),
+);
+
+/** The short names people are often called by, for a first name in a record ("thomas" gives "tom" and "tommy"). */
+const SHORT_NAMES = new Map(
+  (
+    "thomas:tom,tommy michael:mike,mick,mikey,mikael david:dave,davey,davy katherine:kate,katie,kat,kath catherine:kate,katie,cat,cath " +
+    "kathryn:kate,katie,kat andrew:andy,drew joseph:joe,joey josephine:jo,josie stephen:steve,stevie steven:steve,stevie " +
+    "anthony:tony antony:tony william:will,bill,billy,liam,wills robert:rob,bob,bobby,robbie richard:rich,rick,ricky,richie " +
+    "james:jim,jimmy,jamie elizabeth:liz,lizzie,beth,betty,eliza,libby margaret:maggie,meg,peggy,maisie jennifer:jen,jenny,jenna " +
+    "christopher:chris,kit christina:chris,tina christine:chris,tina nicholas:nick,nicky nicola:nicky,nic alexander:alex,xander,sandy " +
+    "alexandra:alex,lexi,sandra,sandy benjamin:ben,benji,benny daniel:dan,danny danielle:dani matthew:matt,matty samuel:sam,sammy " +
+    "samantha:sam,sammy jonathan:jon,jonny,johnny john:johnny,jack edward:ed,eddie,ted,ned charles:charlie,chas,chuck patrick:pat,paddy " +
+    "patricia:pat,patty,trish peter:pete timothy:tim,timmy jacob:jake joshua:josh nathan:nate,nat nathaniel:nate,nat natalie:nat,talia " +
+    "zachary:zach,zack gregory:greg jeffrey:jeff geoffrey:geoff kenneth:ken,kenny lawrence:larry,laurie ronald:ron,ronnie " +
+    "donald:don,donny douglas:doug frederick:fred,freddie gerald:gerry harold:harry,hal henry:harry,hank leonard:leo,len,lenny " +
+    "raymond:ray vincent:vince francis:frank,fran frances:fran,frankie gabriel:gabe gabriella:gabby,gabi gabrielle:gabby,gabi " +
+    "susan:sue,suzy,susie deborah:deb,debbie rebecca:becky,becca,bex victoria:vicky,tori,vic abigail:abby,abi jessica:jess,jessie " +
+    "olivia:liv,livvy isabella:izzy,bella,isa isabel:izzy,bella eleanor:ellie,nell,nora emily:em,emmy caroline:carrie,caro " +
+    "theodore:theo,ted kimberly:kim pamela:pam dorothy:dot,dottie jacqueline:jackie,jacqui suzanne:suzy,sue amanda:mandy " +
+    "melissa:mel melanie:mel stephanie:steph,stef christian:chris kristina:kris,tina kristen:kris maximilian:max,maxi " +
+    "maxwell:max sebastian:seb,bastian oliver:ollie,olly benedict:ben,benny cameron:cam timothée:tim dominic:dom,nic " +
+    "nicolas:nico,nick alessandro:ale,sandro francesco:franco,checco giuseppe:beppe,pino guillermo:memo,guille alejandro:alex,ale " +
+    "francisco:paco,fran,pancho jose:pepe ignacio:nacho manuel:manu,manolo antonio:toni,tony,toño fernando:nando " +
+    "eduardo:edu,dudu roberto:beto,rober jessamine:jess wilhelm:willi,wim johannes:hannes,jan,johan katharina:kathi,kati,katja " +
+    "elisabeth:lisa,liesl,elise aleksandr:sasha,sanya dmitri:dima mikhail:misha"
+  )
+    .split(" ")
+    .map((entry) => {
+      const [name, shorts] = entry.split(":") as [string, string];
+      return [foldWord(name), shorts.split(",").map(foldWord)] as const;
+    }),
+);
+
+/**
+ * Name parts that are also small words in the languages rules are written in ("Per", "Le", "Van",
+ * "Di", "Del", "Al", "Su"): like a particle, they count only written with a capital mid sentence, so
+ * "One idea per sentence." and "Commencez par le prénom." stay.
+ */
+const NAME_WORDS = new Set(
+  "per le la les lo el al del della delle dello di da do dos das du des de den der dem ten ter te van von vom zu ibn bin bint abu su ma mi tu man so to un una".split(" "),
 );
 
 /** Titles: the word after one is a name ("Frau Müller", "Dr. Patel"), even where a capital tells nothing. */
@@ -264,13 +304,10 @@ export function fieldNames(
   const takeOut = new Set<string>();
   const takeOutCap = new Set<string>();
   const own = new Set(wordsOf(person.name).map((w) => w.f));
-  // A short name the team may write for them ("ben" for Benjamin, "sam" for Samantha): out of their
-  // own intros in any case, and counted after a greeting or when addressed ("ben, quick one").
+  // A short name the team may write for them ("tom" for Thomas, "ben" for Benjamin): out of their
+  // own intros in any case, and counted after a greeting or when addressed ("tom, quick one").
   for (const part of [...own]) {
-    if (part.length < 5 || UNSPACED.test(part)) continue;
-    for (let k = 3; k <= Math.min(5, part.length - 1); k++) {
-      const short = part.slice(0, k);
-      if (COMMON.has(short)) continue;
+    for (const short of SHORT_NAMES.get(part) ?? []) {
       own.add(short);
       names.greeted.add(short);
     }
@@ -280,7 +317,7 @@ export function fieldNames(
     // A particle ("do", "de", "van") counts only written with a capital mid sentence, so "Do not
     // open with Dear." stays; an everyday name the same, and after a greeting or when addressed, so
     // "Max two short paragraphs." stays. The model never sees either in their own intros (`own`).
-    if (lowerCase(w.base)) names.mid.add(f);
+    if (lowerCase(w.base) || NAME_WORDS.has(f)) names.mid.add(f);
     else if (COMMON.has(f)) {
       names.mid.add(f);
       names.greeted.add(f);
@@ -347,10 +384,12 @@ const GREETING_COMMA =
 const ADDRESSED = /^[ \t]*(?:[,:!]|[-–—][ \t])/u;
 /** A greeting or sign off word, read folded, for a name written straight after it in any case ("hey will", "hola grace", "speak soon tom"). */
 const GREETING = new Set(
-  "hi hello hey hiya heya yo dear morning afternoon evening thanks thank cheers best regards soon hola buenos buenas dias tardes estimado estimada querido querida bonjour bonsoir salut coucou cher chere merci hallo liebe lieber geehrte geehrter tag morgen moin servus danke hoi beste geachte ciao buongiorno buonasera salve gentile caro cara ola oi dia prezado prezada obrigado obrigada hej hejsan hei kære kare kara tack takk"
+  "hi hello hey hiya heya yo dear morning afternoon evening thanks thank cheers soon hola buenos buenas dias tardes estimado estimada querido querida bonjour bonsoir salut coucou cher chere merci hallo liebe lieber geehrte geehrter tag morgen moin servus danke hoi beste geachte ciao buongiorno buonasera salve gentile caro cara ola oi dia prezado prezada obrigado obrigada hej hejsan hei kære kare kara tack takk"
     .split(" ")
     .map(foldWord),
 );
+/** A sign off, for a name after its comma or line break ("Best,\ntom"): the greetings and a few more. */
+const SIGN_OFF = new Set([...GREETING, ...["best", "regards", "warmest", "warmly", "kindest", "sincerely", "yours"].map(foldWord)]);
 
 
 const TRIM_END = /[\s"'“”‘’()[\]*•>-]+$/u;
@@ -375,6 +414,20 @@ function atStart(line: string, at: number): boolean {
 function startsSentence(text: string, at: number): boolean {
   const from = text.lastIndexOf("\n", at - 1) + 1;
   return atStart(text.slice(from), at - from);
+}
+
+/** Whether a text starts most of its sentences with a capital, as cased writing does; "hey tom, quick one. open to a call?" doesn't. */
+function writesCapitals(text: string): boolean {
+  let upper = 0;
+  let lowerStarts = 0;
+  for (const line of text.replace(NOT_WORDS, " ").split("\n")) {
+    for (const w of wordsOf(line)) {
+      if (caseless(w.base) || !atStart(line, w.at)) continue;
+      if (lowerCase(w.base)) lowerStarts += 1;
+      else upper += 1;
+    }
+  }
+  return upper >= lowerStarts;
 }
 
 /** The most words a phrase that names a firm holds ("Kleiner Perkins Caufield Byers"): longer runs are checked only this far. */
@@ -406,10 +459,11 @@ export function namedWords(sides: readonly IntroSide[]): Set<string> {
   const lower = new Set<string>();
   const sure = new Set<string>();
   const unsure = new Set<string>();
-  const read = (text: string, subject: boolean) => {
+  const read = (text: string, subject: boolean, cased: boolean) => {
     for (const line of text.replace(NOT_WORDS, " ").split("\n")) {
       const words = wordsOf(line);
-      for (const w of words) if (lowerCase(w.base)) lower.add(w.f);
+      // A text written in lower case throughout ("hey tom, priya and i…") says nothing about a word's case.
+      if (cased) for (const w of words) if (lowerCase(w.base)) lower.add(w.f);
       // A line of one to three capitalised words, such as a sign off's name.
       const nameLine = !subject && words.length > 0 && words.length <= 3 && words.every((w) => capitalised(w.base));
       words.forEach((w, i) => {
@@ -433,8 +487,9 @@ export function namedWords(sides: readonly IntroSide[]): Set<string> {
     }
   };
   for (const side of sides) {
-    if (side.subject) read(side.subject, true);
-    read(side.body, false);
+    const cased = writesCapitals(`${side.subject ?? ""}\n${side.body}`);
+    if (side.subject) read(side.subject, true, cased);
+    read(side.body, false, cased);
   }
   for (const f of unsure) if (!lower.has(f)) sure.add(f);
   return sure;
@@ -452,7 +507,7 @@ function namedAt(text: string, set: NameSet): { words: Word[]; hits: Set<number>
     const between = prev ? text.slice(prev.at + prev.raw.length, w.at) : "";
     const afterGreeting = Boolean(prev && GREETING.has(prev.f) && /^[ \t]+$/.test(between));
     // After a sign off's comma or line break ("Cheers,\ntom"): only a name that isn't a plain word ("Hi, hope you're well" stays).
-    const afterSignOff = Boolean(prev && GREETING.has(prev.f) && !COMMON.has(w.f) && /^[ \t]*,?[ \t]*(?:\r?\n[ \t]*)?$/.test(between) && between !== "");
+    const afterSignOff = Boolean(prev && SIGN_OFF.has(prev.f) && !COMMON.has(w.f) && /^[ \t]*,?[ \t]*(?:\r?\n[ \t]*)?$/.test(between) && between !== "");
     // Addressed: opening a line or a sentence, with a comma, dash, colon or "!" straight after it ("mark, quick one").
     const addressed = startsSentence(text, w.at) && ADDRESSED.test(text.slice(w.at + w.raw.length, w.at + w.raw.length + 8));
     const acronym = ACRONYMS.has(w.f) && w.base === w.base.toUpperCase();

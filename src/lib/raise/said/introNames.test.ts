@@ -70,11 +70,11 @@ describe("a person's own fields", () => {
     // Everyday names ("Will", "Price") count only mid sentence, after a greeting or when addressed: the model never sees them with a capital.
     expect([...f.names.mid].sort()).toEqual(["craft", "do", "price", "will"]);
     expect([...f.names.cap].sort()).toEqual(["craft ventures"]);
-    expect([...f.names.greeted].sort()).toEqual(["do"]);
+    // "Do" is also a small word, so it counts only mid sentence, as a particle does.
+    expect([...f.names.greeted]).toEqual([]);
     expect([...f.takeOut]).toEqual([]);
     const g = fieldNames({ name: "Grace Okafor", firm: "Lead Edge Capital", introducer: introducerName("Intro via Jo Adeyemi at the YC event") }, isEverydayName);
-    // With the short names the team may write for her, counted after a greeting or when addressed.
-    expect([...g.names.greeted].sort()).toEqual(["gra", "grac", "grace", "oka", "okaf", "okafo"]);
+    expect([...g.names.greeted]).toEqual(["grace"]);
     expect([...g.names.any]).toEqual(["okafor"]);
     expect([...g.takeOut].sort()).toEqual(["adeyemi", "edge", "jo", "yc"]);
     // The introducer written with capitals counts as a name; the firm's words and "YC" only mid sentence, as the model never sees them.
@@ -158,8 +158,9 @@ describe("a learned rule or example that names someone", () => {
   // the words below show, so "event" or "general" in a rule is the team's own word.
   it("takes them out of the words the model sees, in lower case and in a script without capitals too", () => {
     const scrub = names.people.get("ct_jane")!;
+    // Every person's scrubber runs on every intro, so Lance Call's takes out "Call" too: the model sees less, never more.
     expect(scrubIntroText("Hi Jane, June at Brightpath suggested I write. Loved firstminute's bet, and hey ben too. Call 020 7946 0000 or see lnkd.in/abc", scrub, names, n)).toBe(
-      "Hi [name], [name] at [name] suggested I write. Loved [name]'s bet, and hey [name] too. Call [phone] or see [link]",
+      "Hi [name], [name] at [name] suggested I write. Loved [name]'s bet, and hey [name] too. [name] [phone] or see [link]",
     );
     const han = fieldNames({ name: "", firm: "红杉中国", introducer: "" }, isEverydayName);
     expect(scrubIntroText("我们很喜欢红杉中国的投资", scrub, { takeOut: han.takeOut, takeOutCap: han.takeOutCap }, joinNameSets(n, han.names))).not.toContain("红杉中国");
@@ -435,5 +436,66 @@ describe("names the pairs write, scripts without spaces, particles and everyday 
 
   it("reads letters with no accent to take off as identityScrubber does", () => {
     expect(seen(6, "soren suggested I write, and Søren's note helped.")).toBe("[name] suggested I write, and [name]'s note helped.");
+  });
+});
+
+describe("short names, intros written in lower case, other investors, and name parts that are small words", () => {
+  // Made-up investors: Thomas Ashworth, Ada Testwell, Mark Hill, Per Lindqvist, Minh Le, Lieke Van
+  // Dijk, Marco Di Stefano, Lucia Del Rio, Fahad Al-Rashid, Lisa Su, Wayne Fairbank, Mateo Garcia.
+  const people = [
+    { name: "Thomas Ashworth", firm: "Northfield Ventures" },
+    { name: "Ada Testwell", firm: "" },
+    { name: "Mark Hill", firm: "" },
+    { name: "Per Lindqvist", firm: "" },
+    { name: "Minh Le", firm: "" },
+    { name: "Lieke Van Dijk", firm: "" },
+    { name: "Marco Di Stefano", firm: "" },
+    { name: "Lucia Del Rio", firm: "" },
+    { name: "Fahad Al-Rashid", firm: "" },
+    { name: "Lisa Su", firm: "" },
+    { name: "Wayne Fairbank", firm: "" },
+    { name: "Mateo Garcia", firm: "" },
+  ];
+  const sets = people.map((p) => fieldNames({ name: p.name, firm: p.firm, introducer: "" }, isEverydayName));
+  const names: IntroNames = {
+    people: new Map(people.map((p, i) => [`ct_${i}`, identityScrubber({ name: p.name, email: null })])),
+    fields: joinNameSets(...sets.map((s) => s.names)),
+    takeOut: new Set(sets.flatMap((s) => [...s.takeOut])),
+    takeOutCap: new Set(sets.flatMap((s) => [...s.takeOutCap])),
+    own: new Map(sets.map((s, i) => [`ct_${i}`, s.own])),
+  };
+  const toSide = (body: string) => ({ channel: "linkedin" as const, subject: "", body, offered: { subject: "", body: "Hi there, we build clinic scheduling. Open to a call?" } });
+  const sent = ["hey tom, quick one: priya and i fill empty slots for physios. open to a call?", "Hi Ada, Priya suggested I write. We fill empty slots. Open to a call?", "hey ada, mark hill at kestrel is leading. open to a call?"];
+  const named = namedIn(names, sent.map(toSide));
+  const seen = (i: number, text: string) => scrubIntroText(text, names.people.get(`ct_${i}`)!, names, named, names.own.get(`ct_${i}`));
+
+  it("takes an investor's short name out of their own intro, and a name an intro in lower case also writes", () => {
+    expect(seen(0, sent[0]!)).toBe("hey [name], quick one: [name] and i fill empty slots for physios. open to a call?");
+    expect(namesSomeone("hey tom, quick one: open to a call?", names, named, { example: true })).toBe(true);
+    expect(namesSomeone("hey [name], quick one: priya and i fill empty slots.", names, named, { example: true })).toBe(true);
+  });
+
+  it("takes another investor in the pairs out of every intro", () => {
+    expect(seen(1, sent[2]!)).not.toContain("mark hill");
+  });
+
+  it("keeps rules whose small words are someone's name part, and plain rules after a sign off word", () => {
+    for (const rule of [
+      "One idea per sentence.",
+      "Keep to one ask per note.",
+      "Commencez par le prénom.",
+      "Gebruik de voornaam van de investeerder.",
+      "Inizia con il nome di battesimo.",
+      "Pon la pregunta al final del mensaje.",
+      "Usa su nombre de pila.",
+      "Explain in one line why this is the best way to reach them.",
+      "Sign off with cheers mate on casual notes.",
+    ])
+      expect(namesSomeone(rule, names, named), rule).toBe(false);
+    for (const line of ["Thank Per for the intro.", "Mention Van Dijk first."]) expect(namesSomeone(line, names, named), line).toBe(true);
+  });
+
+  it("keeps an example whose short subject is plain words", () => {
+    expect(namesSomeone("Fundraising Update\nHi [name], a quick update on our raise.", names, named, { example: true })).toBe(false);
   });
 });

@@ -155,15 +155,24 @@ const FIGURE = /[£$€]?\d(?:[\d,]*\d)?(?:\.\d+)?(?:%|\s?(?:k|m|bn|x|thousand|m
 
 /**
  * A pair's words with the person and every fact taken out: their name and address (by the
- * person's scrubber), then any link, handle, phone number and figure, then the person's own name
+ * person's scrubber, then everyone else's in the pairs), then any link, handle, phone number and figure, then the person's own name
  * parts, the firms' and introducers' distinctive words and the names the pairs write (in any case), the firms' and
  * introducers' plain words wherever written with a capital, then each word of `named` by its tier
  * (introNames.ts). The model sees less than a rule is checked for, so what is left is the shape of
  * the writing, which is all a rule may learn.
  */
-export function scrubIntroText(text: string, scrub: IdentityScrubber, names: Pick<IntroNames, "takeOut" | "takeOutCap">, named: NameSet, own: ReadonlySet<string> = new Set()): string {
+export function scrubIntroText(
+  text: string,
+  scrub: IdentityScrubber,
+  names: Pick<IntroNames, "takeOut" | "takeOutCap"> & Partial<Pick<IntroNames, "people">>,
+  named: NameSet,
+  own: ReadonlySet<string> = new Set(),
+): string {
+  // The pair's own person first, then everyone else in the pairs ("mark hill at [name] is leading").
+  let scrubbed = scrub(text);
+  for (const other of names.people?.values() ?? []) if (other !== scrub) scrubbed = other(scrubbed);
   // Links first, so a word taken out of the middle of one can't leave the rest of it behind.
-  const facts = scrub(text).replace(LINK, "[link]").replace(HANDLE, "[handle]").replace(PHONE, "[phone]").replace(FIGURE, "[figure]");
+  const facts = scrubbed.replace(LINK, "[link]").replace(HANDLE, "[handle]").replace(PHONE, "[phone]").replace(FIGURE, "[figure]");
   // Everyday names ("Max", "Will") are out wherever written with a capital; in lower case they are the word.
   const everyday = [...named.mid].filter((f) => isEverydayName(f));
   const hidden: NameSet = { ...emptyNameSet(), any: new Set([...names.takeOut, ...own, ...writtenNames(named)]), cap: new Set([...names.takeOutCap, ...everyday]) };

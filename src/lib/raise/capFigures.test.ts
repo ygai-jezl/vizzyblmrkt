@@ -235,6 +235,15 @@ describe("matching figures against the cap figures", () => {
     expect(forms("Post money of $19.85M USD")).toEqual(["capPostMoney"]);
   });
 
+  it("reads a figure in quotes, and never the middle of an apostrophe group", () => {
+    for (const t of ["Post money: '19.85M USD'", "'$19.85M'", "Post money: \u201819.85M USD\u2019", "\"$19,850,000\""]) expect(forms(t), t).toEqual(["capPostMoney"]);
+    for (const t of ["'10,234,567'", "\u201810,234,567\u2019", "'10.234.567 shares'", "'10'234'567' shares", "10\u2019234\u2019567 shares"]) expect(forms(t), t).toEqual(["capFullyDiluted"]);
+    // The part after a group mark is no number of its own: 10'234'567 is one figure, so its tail 234'567 matches nothing.
+    const tail = capValuesOf([read("cap_totals", [{ keys: { day: "2026-12-15" }, m: { capFullyDiluted: 234_567 } }])]);
+    expect(capPlaceMatches([{ where: "answer", text: "10'234'567 shares" }], [], tail)).toEqual([]);
+    expect(capPlaceMatches([{ where: "answer", text: "'234'567' shares" }], [], tail).map((m) => m.meaning)).toEqual(["capFullyDiluted"]);
+  });
+
   it("reads a currency code only at the start of a word, so fraud, Europe or a cadence names none", () => {
     const aud = capValuesOf([read("round_values", [{ keys: { day: "2026-05-05", currency: "AUD" }, m: { capPostMoney: 12_000_000 } }])]);
     const on = (t: string) => capPlaceMatches([{ where: "answer", text: t }], [], aud).map((m) => m.meaning);

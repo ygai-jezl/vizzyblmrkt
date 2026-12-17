@@ -165,8 +165,9 @@ const SHORT_UNITS = new Set(["k", "m", "b", "mm", "mn", "mln"]);
 const PRE = `((?<![a-z])(?:us\\$|ca\\$|au\\$|nz\\$|[cas]\\$)|[£$€₹¥]|(?<![a-z])(?:${CODES})(?=[\\s\\d])|\\((?:${CODES})\\)(?=\\s?\\d))?\\s?`;
 // Lakh groups (15,00,000, kept only with ₹ or INR), comma groups, apostrophe groups (12'000'000), space
 // groups, two or more dot groups (10.234.567), or plain digits with one decimal mark. After a currency
-// sign, a decimal with no leading zero too ($.21).
-const NUM = "(?<![\\d.,'\\u2019])(\\d{1,2}(?:,\\d{2})+,\\d{3}(?![\\d,])(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d{3}){2,}(?:,\\d+)?|\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d{1,3}(?:['\\u2019]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d+(?:[.,]\\d+)?|(?<=[$£€₹¥])\\.\\d+)";
+// sign, a decimal with no leading zero too ($.21). Never the middle of a number: no digit, dot or comma
+// before it, and no apostrophe group mark after a digit; a quote before a number ('19.85M USD') is fine.
+const NUM = "(?<![\\d.,])(?<!\\d['\\u2019])(\\d{1,2}(?:,\\d{2})+,\\d{3}(?![\\d,])(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d{3}){2,}(?:,\\d+)?|\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d{1,3}(?:['\\u2019]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d+(?:[.,]\\d+)?|(?<=[$£€₹¥])\\.\\d+)";
 const LAKHS = /^\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d+)?$/;
 const EXP = "(?:e\\+?(\\d{1,2}))?";
 const UNIT = "(?:(\\s?-?\\s?)(%|per\\s?cent|percent|pc|thousand|millions?|billions?|lakhs?|crores?|u\\.?\\s?s\\.?\\s?cents?|cents?|mio\\.?|mln|mm|mn|bn|k|m|b)(?![a-z])|\\s?(¢))?";

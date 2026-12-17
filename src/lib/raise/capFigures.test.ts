@@ -442,6 +442,10 @@ describe("normaliseFigureText, the text a figure is read from", () => {
     expect(normaliseFigureText("$\u200b19\u200c,850\u2060,0\u00ad00\u200dM")).toBe("$19,850,000M");
     expect(normaliseFigureText("a\u200bb \ud83d\udc68\u200d\ud83d\udc69")).toBe("a\u200bb \ud83d\udc68\u200d\ud83d\udc69");
   });
+  it("keeps unit signs as they are, so a size never becomes a number and a scale", () => {
+    expect(normaliseFigureText("10\u33a1 and 12\u338f")).toBe("10\u33a1 and 12\u338f");
+    expect(normaliseFigureText("\uff11\uff10\uff4d")).toBe("10m");
+  });
   it("leaves plain text, superscripts and other number signs as they are", () => {
     const plain = "Post money $19.85M, 10,234,567 shares.";
     expect(normaliseFigureText(plain)).toBe(plain);

@@ -215,7 +215,7 @@ const PRE = `(?<pre>(?<!${LETTER})(?:us\\$|ca\\$|au\\$|nz\\$|hk\\$|[casr]\\$|rs\
 const NUM = `(?<![\\d,])(?<!(?<!(?<!${LETTER})rs)\\.)(?<!\\d['\\u2019])(?<num>\\d{1,2}(?:,\\d{2})+,\\d{3}(?![\\d,])(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d{3}){2,}(?:,\\d+)?|\\d{1,3}(?:,\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:['\\u2019]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d+(?:[.,]\\d+)?|(?<=[$£€₹¥])\\.\\d+)`;
 const LAKHS = /^\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d+)?$/;
 const EXP = "(?:e\\+?(?<exp>\\d{1,2}))?";
-// A scale word ends where a word does, in Latin or Cyrillic letters; "mil millones" before "mil".
+// A scale word ends where a word does, and never has a digit right after it ("10m2" is an area); "mil millones" before "mil".
 const UNIT_WORDS = [
   "%", "per\\s?cent", "percent", "pc", "thousand", "millions?", "billions?", "lakhs?", "crores?", "u\\.?\\s?s\\.?\\s?cents?", "cents?",
   "tausend", "tsd\\.?", "mila", "mii", "tys\\.?", "bin", "ribu", "nghìn", "ngàn", "тыс\\.?", "тис\\.?",
@@ -227,7 +227,7 @@ const UNIT_WORDS = [
   "crs?\\.?", "lacs?", "mio\\.?", "mln\\.?", "mill\\.?", "mil\\.?", "mm", "mn\\.?", "bn\\.?", "k", "m", "b", "l",
 ].join("|");
 // A Chinese, Japanese or Korean scale may have more digits right after it ("1億2000万円").
-const UNIT = `(?:(?<gap>${H}?-?${H}?)(?<unit>${UNIT_WORDS})(?:(?<=[万萬億亿만억])|(?![a-z\\u00c0-\\u024f\\u0400-\\u04ff]))|${H}?(?<cent>¢))?`;
+const UNIT = `(?:(?<gap>${H}?-?${H}?)(?<unit>${UNIT_WORDS})(?:(?<=[万萬億亿만억])|(?![a-z\\u00c0-\\u024f\\u0400-\\u04ff]|\\d))|${H}?(?<cent>¢))?`;
 // After the number, or after a hyphen ("12-million-dollar"): a code or a word ("US dollars", "U.S. dollars",
 // "US-Dollar", "US$", "U.S.$", "RMB"), in brackets or not, or a sign right after a scale ("12 M$", "1,5 M€").
 // Read ahead, never taken: a code between two figures ("19.85M USD 18.2M EUR", "$19.85M (EUR 18.2M)") is
@@ -277,8 +277,8 @@ type Found = {
   read: (currency: string | null, how: { weakCode: boolean; rupeeSaid: boolean }) => { readings: Reading[]; end: number };
 };
 
-/** Every number in digits, where it is, with how to read it. */
-function digitsFound(text: string): Found[] {
+/** Every number in digits, where it is, with how to read it. `wide(i)` says whether the character at i was written full width. */
+function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
   const out: Found[] = [];
   for (const m of text.matchAll(DIGITS)) {
     const g = m.groups ?? {};
@@ -289,7 +289,8 @@ function digitsFound(text: string): Found[] {
     const expEnd = ix.exp ? ix.exp[1] : numOnlyEnd;
     const unitSpan = ix.unit ?? ix.cent;
     const unitRaw = (g.unit ?? g.cent ?? "").toLowerCase().replace(/[\s.]/g, "");
-    const gap = !!g.gap;
+    // A short unit written full width ("１０ｍ") is a length or a size, as after a space.
+    const gap = !!g.gap || (!!ix.unit && wide(ix.unit[0]));
     const pre = g.pre && ix.pre ? { text: g.pre, at: ix.pre[0], end: ix.pre[1] } : undefined;
     const post = g.post && ix.after ? { text: g.post, at: ix.after[0], end: ix.after[1] } : undefined;
     const share = g.share && ix.share ? { end: ix.share[1] } : undefined;
@@ -408,8 +409,11 @@ function wordFigure(raw: string): { value: number; precision: number; big?: numb
 const INVISIBLE = /[\u200b-\u200d\u2060\u00ad]/;
 const ND = /\p{Nd}/u;
 const MARK = /\p{M}/u;
-/** Kept as written: superscript and subscript digits and the other number signs, so "10\u00b2" is never 102. */
-const KEEP = /^\p{No}/u;
+/** Kept as written: other number signs (superscripts, circled digits, roman numerals) and symbols that are units ("㎡", "㎏"), so normalising never makes one a number and a scale. */
+const KEEP = /^[\p{No}\p{Nl}\p{So}]/u;
+const LETTER_FIRST = /^\p{L}/u;
+/** Full width and half width forms ("１０", "＄", "ｍ"). */
+const isWide = (cp: number) => cp >= 0xff00 && cp <= 0xffef;
 /** The value of a decimal digit in any script: digits come in runs of ten from zero, so it is its place in its run. */
 function digitOf(cp: number): number {
   let start = cp;
@@ -418,32 +422,37 @@ function digitOf(cp: number): number {
 }
 /** A letter and the marks on it, or any other character, as the matcher reads it. */
 function plainOf(cluster: string): string {
-  return KEEP.test(cluster) || cluster.length > 32 ? cluster : cluster.normalize("NFKC");
+  if (KEEP.test(cluster) || cluster.length > 32) return cluster;
+  const cp = cluster.codePointAt(0)!;
+  // Letters are only composed ("triệu" written with combining marks), never turned into other letters, except full width ones.
+  return LETTER_FIRST.test(cluster) && !isWide(cp) ? cluster.normalize("NFC") : cluster.normalize("NFKC");
 }
 const digitLike = (c: string | undefined) => !!c && (ND.test(c) || /^[0-9]$/.test(c.normalize("NFKC")));
 
 /**
- * Text as the matcher reads it, each character with where it came from: NFKC (full width digits,
- * signs and letters as their plain forms; a figure space, thin space or narrow no break space as a
- * space), every decimal digit in any script as 0 to 9 (Arabic, Persian, Devanagari and the rest),
- * the Arabic thousands separator as a comma and its decimal separator as a dot, and characters that
- * show nothing dropped next to a digit, so they never split a figure from its marks, its sign or
- * its scale. Superscript and subscript digits stay as they are, so "10\u00b2" is never 102. Linear
- * in the text's length: a run of characters that show nothing is looked at once, a letter takes at
- * most 32 marks, and whether the last character kept was a digit is remembered, never looked up.
+ * Text as the matcher reads it, each character with where it came from: digits, signs, marks and
+ * spaces in their plain forms (NFKC: "１９" as 19, "＄" as $, a figure, thin or narrow no break space
+ * as a space), every decimal digit in any script as 0 to 9 (Arabic, Persian, Devanagari and the
+ * rest), the Arabic thousands separator as a comma and its decimal separator as a dot, and
+ * characters that show nothing dropped next to a digit, so they never split a figure from its
+ * marks, its sign or its scale. Letters are composed with their marks only; full width letters are
+ * plain letters, and `wide` marks them. Superscripts, circled digits and unit symbols stay as they
+ * are, so "10²" is never 102 and "10㎡" never 10 million. Linear in the text's length.
  */
-function normalisedWithPlaces(text: string): { text: string; from: number[]; to: number[] } {
+function normalisedWithPlaces(text: string): { text: string; from: number[]; to: number[]; wide: boolean[] } {
   const chars = Array.from(text);
   const parts: string[] = [];
   const from: number[] = [];
   const to: number[] = [];
+  const wide: boolean[] = [];
   let at = 0;
   let lastDigit = false;
-  const emit = (y: string, start: number, end: number) => {
+  const emit = (y: string, start: number, end: number, w: boolean) => {
     parts.push(y);
     for (let k = 0; k < y.length; k++) {
       from.push(start);
       to.push(end);
+      wide.push(w);
     }
     lastDigit = /\d$/.test(y);
   };
@@ -454,22 +463,23 @@ function normalisedWithPlaces(text: string): { text: string; from: number[]; to:
       let len = 0;
       while (j < chars.length && INVISIBLE.test(chars[j]!)) len += chars[j++]!.length;
       if (lastDigit || digitLike(chars[j])) at += len;
-      else for (; i < j; i++) emit(chars[i]!, at, (at += chars[i]!.length));
+      else for (; i < j; i++) emit(chars[i]!, at, (at += chars[i]!.length), false);
       i = j;
       continue;
     }
     let cluster = chars[i++]!;
     while (i < chars.length && MARK.test(chars[i]!)) cluster += chars[i++]!;
     const end = at + cluster.length;
+    const w = isWide(cluster.codePointAt(0)!);
     let y = "";
     for (const x of plainOf(cluster)) {
       const cp = x.codePointAt(0)!;
       y += cp > 0x7f && ND.test(x) ? String(digitOf(cp)) : x === "\u066c" ? "," : x === "\u066b" ? "." : x;
     }
-    emit(y, at, end);
+    emit(y, at, end, w);
     at = end;
   }
-  return { text: parts.join(""), from, to };
+  return { text: parts.join(""), from, to, wide };
 }
 
 /**
@@ -483,10 +493,10 @@ export function normaliseFigureText(text: string): string {
 /** Every figure in some words, where it is in them: read from the normalised text, with places in the words as written. */
 function figuresIn(raw: string): Figure[] {
   if (/^[\x00-\x7f]*$/.test(raw)) return figuresInPlain(raw);
-  const { text, from, to } = normalisedWithPlaces(raw);
+  const { text, from, to, wide } = normalisedWithPlaces(raw);
   const back = (i: number) => (i < from.length ? from[i]! : raw.length);
   const backEnd = (i: number) => (i <= 0 ? 0 : to[i - 1]!);
-  return figuresInPlain(text).map((f) => ({ ...f, at: back(f.at), end: backEnd(f.end) }));
+  return figuresInPlain(text, (i) => !!wide[i]).map((f) => ({ ...f, at: back(f.at), end: backEnd(f.end) }));
 }
 
 /** Every number in words, where it is, with how to read it, from text whose numbers in digits are blanked. */
@@ -563,8 +573,8 @@ function figureOf(fd: Found, preShared: boolean, postShared: boolean, given?: st
 const JOIN = /^[ \t]{0,8}$/;
 
 /** Every figure in some plain words, where it is: digits as read above, and numbers in words, a number in two parts as one. */
-function figuresInPlain(text: string): Figure[] {
-  const digits = digitsFound(text);
+function figuresInPlain(text: string, wide: (i: number) => boolean = () => false): Figure[] {
+  const digits = digitsFound(text, wide);
   // The numbers in digits and their scales are blanked, never their codes, so a number in words reads a code beside one.
   let rest = "";
   let from = 0;

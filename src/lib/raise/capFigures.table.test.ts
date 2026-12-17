@@ -922,15 +922,10 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["CAP", "COP 21 Paris"],
   ["CAP", "SDG 12 goals"],
   ["CAP", "UN SDG 10"],
-  ["CAP", "$19.85Mn.10"],
   ["CAP", "$19 million, 850 thousand"], // Known limit: a join across a comma.
   ["CAP", "$19 million and 850 thousand"], // Known limit: a join across "and".
   ["CAP", "nineteen million, eight hundred and fifty thousand dollars"], // Known limit: a join across a comma.
   ["CAP", "19.85 mil"],
-  ["CAP", "10\u33a1"],
-  ["SEED", "12\u33a1 office"],
-  ["CAP", "\uff11\uff10\uff4d"],
-  ["CAP", "10m2"],
   ["CAP", "19,85 milioane de dolari"],
   ["CAP", "19,85 tri\u1ec7u \u0111\u00f4 la"],
   ["CAP", "1985\u4e07\u7f8e\u91d1"],

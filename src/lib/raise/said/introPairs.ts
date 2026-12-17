@@ -6,7 +6,7 @@ import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { PersonMessage } from "@/lib/types/personMessage";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
-import { emptyNameSet, fieldNames, holdsNamed, holdsNameRun, joinNameSets, markNamed, namedWords, type IntroSide, type NameSet } from "./introNames";
+import { emptyNameSet, fieldNames, holdsNamed, holdsNameRun, isPlainWord, joinNameSets, markNamed, namedWords, type IntroSide, type NameSet } from "./introNames";
 
 /**
  * The pairs intro learning learns from (Work task 32, piece 2): each intro Vizzy drafted that the
@@ -116,7 +116,10 @@ export function introSides(p: Pick<IntroPair, "channel" | "subject" | "body" | "
 export function namedIn(names: IntroNames, pairs: ReadonlyArray<Pick<IntroPair, "channel" | "subject" | "body" | "offered">>): NameSet {
   // A firm's or introducer's word the model never sees keeps its own tier (mid sentence), whatever the pairs write.
   const fromPairs = [...namedWords(pairs.flatMap(introSides))].filter((f) => !names.takeOut.has(f) && !names.takeOutCap.has(f));
-  return joinNameSets(names.fields, { ...emptyNameSet(), cap: new Set(fromPairs) });
+  // An everyday name the pairs write as one ("Hi Max") counts in a rule only mid sentence, so "Max
+  // two short paragraphs." stays; the model never sees it with a capital (scrubIntroText).
+  const everyday = fromPairs.filter((f) => !f.includes(" ") && isEverydayName(f));
+  return joinNameSets(names.fields, { ...emptyNameSet(), cap: new Set(fromPairs.filter((f) => !everyday.includes(f))), mid: new Set(everyday) });
 }
 
 /**
@@ -124,14 +127,24 @@ export function namedIn(names: IntroNames, pairs: ReadonlyArray<Pick<IntroPair, 
  * that aren't all plain words, a word of `named` by its tier, or one of the people's addresses or
  * two parts of their name together. `example` says the text is an example, whose first line may be
  * an email's subject in Title Case, and in which a firm's or introducer's plain word written with a
- * capital counts too ("Index backed two clinic tools"), as the model never saw one. The learner
+ * capital ("Index backed two clinic tools") and a name the pairs write, in any case ("priya
+ * suggested i write"), count too, as the model never saw either. The learner
  * leaves such a line out; the one writer refuses the change.
  */
 export function namesSomeone(text: string, names: IntroNames, named: NameSet, opts: { example?: boolean } = {}): boolean {
-  const checked = opts.example ? joinNameSets(named, { ...emptyNameSet(), cap: names.takeOutCap }) : named;
+  const checked = opts.example ? joinNameSets(named, { ...emptyNameSet(), cap: names.takeOutCap, any: new Set(writtenNames(named)) }) : named;
   if (holdsNameRun(text, { subject: opts.example }) || holdsNamed(text, checked)) return true;
   for (const scrub of names.people.values()) if (scrub.names(text)) return true;
   return false;
+}
+
+/**
+ * The single words of `named` written as names that are neither plain words nor everyday names: a
+ * name the pairs write with a capital somewhere, taken out of what the model sees in any case ("priya
+ * suggested i…"). An everyday name in lower case is the word ("we will").
+ */
+function writtenNames(named: NameSet): string[] {
+  return [...named.cap].filter((w) => !w.includes(" ") && !isPlainWord(w) && !isEverydayName(w));
 }
 
 /** Links, as the loops' text check reads them (src/lib/loops/textCheck.ts), so none reaches the model. */
@@ -143,7 +156,7 @@ const FIGURE = /[£$€]?\d(?:[\d,]*\d)?(?:\.\d+)?(?:%|\s?(?:k|m|bn|x|thousand|m
 /**
  * A pair's words with the person and every fact taken out: their name and address (by the
  * person's scrubber), then any link, handle, phone number and figure, then the person's own name
- * parts and the firms' and introducers' distinctive words (in any case), the firms' and
+ * parts, the firms' and introducers' distinctive words and the names the pairs write (in any case), the firms' and
  * introducers' plain words wherever written with a capital, then each word of `named` by its tier
  * (introNames.ts). The model sees less than a rule is checked for, so what is left is the shape of
  * the writing, which is all a rule may learn.
@@ -151,6 +164,8 @@ const FIGURE = /[£$€]?\d(?:[\d,]*\d)?(?:\.\d+)?(?:%|\s?(?:k|m|bn|x|thousand|m
 export function scrubIntroText(text: string, scrub: IdentityScrubber, names: Pick<IntroNames, "takeOut" | "takeOutCap">, named: NameSet, own: ReadonlySet<string> = new Set()): string {
   // Links first, so a word taken out of the middle of one can't leave the rest of it behind.
   const facts = scrub(text).replace(LINK, "[link]").replace(HANDLE, "[handle]").replace(PHONE, "[phone]").replace(FIGURE, "[figure]");
-  const hidden: NameSet = { ...emptyNameSet(), any: new Set([...names.takeOut, ...own]), cap: new Set(names.takeOutCap) };
+  // Everyday names ("Max", "Will") are out wherever written with a capital; in lower case they are the word.
+  const everyday = [...named.mid].filter((f) => isEverydayName(f));
+  const hidden: NameSet = { ...emptyNameSet(), any: new Set([...names.takeOut, ...own, ...writtenNames(named)]), cap: new Set([...names.takeOutCap, ...everyday]) };
   return markNamed(markNamed(facts, hidden), named);
 }

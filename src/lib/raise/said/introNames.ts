@@ -48,8 +48,22 @@ const CONTRACTION_BASES = new Set(
 /** Scripts written without spaces, where a name is found inside a run of text, not as a word of its own. */
 const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 
-/** A word as it is compared: no accents, no case. */
-export const foldWord = (word: string): string => word.normalize("NFKD").replace(/\p{M}/gu, "").replace(/’/g, "'").toLowerCase();
+/** Letters with no accent to take off, read as identityScrubber reads them: "Søren" as "soren". */
+const UNMARKED: Record<string, string> = { ı: "i", ł: "l", ø: "o", đ: "d", ð: "d", þ: "th", æ: "ae", œ: "oe", ß: "ss" };
+
+/**
+ * A word as it is compared: no accents, no case. A word in a script without spaces keeps its marks
+ * and is only composed (NFC), so Hangul, kana and Thai stay whole and can be found in the text.
+ */
+export const foldWord = (word: string): string =>
+  UNSPACED.test(word)
+    ? word.normalize("NFC").toLowerCase()
+    : word
+        .normalize("NFKD")
+        .replace(/\p{M}/gu, "")
+        .replace(/’/g, "'")
+        .toLowerCase()
+        .replace(/[ıłøđðþæœß]/g, (c) => UNMARKED[c] ?? c);
 
 /** Written with a capital and at least one small letter: "Tom", "LinkedIn", "McKay". Not "AI", not "I". */
 const capitalised = (word: string) => /^\p{Lu}/u.test(word) && /\p{Ll}/u.test(word);
@@ -120,7 +134,8 @@ const COMMON = new Set(
     "obrigado obrigada abraco abracos atenciosamente gostaria tudo " +
     "ciao buongiorno buonasera salve gentili egregio io noi voi lui gli uno grazie cordiali saluti spero vorrei " +
     "hoi beste geachte heer ik wij jij je het een en of maar met voor op hoop groeten vriendelijke bedankt " +
-    "hej hejsan hei kære jag och men med tack takk halsningar vanliga venlig hilsen mvh"
+    "hej hejsan hei kære jag och men med tack takk halsningar vanliga venlig hilsen mvh " +
+    "hiya howdy warmest kindest buona giornata ate breve groetjes amicalement muchas muchos favour favor choose ditch opt"
   )
     .split(" ")
     .map(foldWord),
@@ -233,13 +248,13 @@ export function joinNameSets(...sets: NameSet[]): NameSet {
 
 /**
  * Where each word of a person's fields goes in a NameSet. Their own name: a particle written in
- * lower case ("de", "van") only as a name; a plain word (Do, Call, Hope) mid sentence or when
- * addressed; an everyday name (Will, Grace) as a name or when addressed; any other part in any
- * case. Their firm and introducer: out of the words the model sees in any case (`takeOut`), or
- * wherever written with a capital for plain words and everyday names (`takeOutCap`); a rule counts
- * a firm's word only mid sentence and an introducer written with a capital in Route in as a name;
- * everyday names as a name; the firm's whole name as a phrase, and its initials and any word it
- * writes in capitals in capitals. `own` is their name's parts, out of their own intros in any case.
+ * lower case ("de", "van") mid sentence only; a plain word (Do, Call, Hope) or an everyday name
+ * (Will, Grace) mid sentence, after a greeting or when addressed; any other part in any case.
+ * Their firm and introducer: out of the words the model sees in any case (`takeOut`), or wherever
+ * written with a capital for plain words and everyday names (`takeOutCap`); a rule counts a firm's
+ * word and an everyday name only mid sentence, and an introducer written with a capital in Route in
+ * as a name; the firm's whole name as a phrase, and its initials and any word it writes in capitals
+ * in capitals. `own` is their name's parts, out of their own intros in any case.
  */
 export function fieldNames(
   person: { name: string; firm: string; introducer: string },
@@ -249,15 +264,29 @@ export function fieldNames(
   const takeOut = new Set<string>();
   const takeOutCap = new Set<string>();
   const own = new Set(wordsOf(person.name).map((w) => w.f));
+  // A short name the team may write for them ("ben" for Benjamin, "sam" for Samantha): out of their
+  // own intros in any case, and counted after a greeting or when addressed ("ben, quick one").
+  for (const part of [...own]) {
+    if (part.length < 5 || UNSPACED.test(part)) continue;
+    for (let k = 3; k <= Math.min(5, part.length - 1); k++) {
+      const short = part.slice(0, k);
+      if (COMMON.has(short)) continue;
+      own.add(short);
+      names.greeted.add(short);
+    }
+  }
   for (const w of wordsOf(person.name)) {
     const f = w.f;
-    if (lowerCase(w.base)) names.cap.add(f);
+    // A particle ("do", "de", "van") counts only written with a capital mid sentence, so "Do not
+    // open with Dear." stays; an everyday name the same, and after a greeting or when addressed, so
+    // "Max two short paragraphs." stays. The model never sees either in their own intros (`own`).
+    if (lowerCase(w.base)) names.mid.add(f);
     else if (COMMON.has(f)) {
       names.mid.add(f);
       names.greeted.add(f);
     } else if (isEveryday(f)) {
       names.greeted.add(f);
-      names.cap.add(f);
+      names.mid.add(f);
     } else names.any.add(f);
   }
   // Route in's plain words that say where, not who ("from LinkedIn"), never count: a rule says them often.
@@ -277,7 +306,7 @@ export function fieldNames(
       names.mid.add(f);
       takeOutCap.add(f);
     } else if (isEveryday(f)) {
-      names.cap.add(f);
+      names.mid.add(f);
       takeOutCap.add(f);
     } else {
       // An introducer written as a name in Route in ("Sam") counts as one anywhere; a firm's word, or
@@ -313,7 +342,7 @@ export interface IntroSide {
  * ("Hi Ben, Hope you're well", "Hola Luis, Espero que…", "Bonjour Luis, J'espère…").
  */
 const GREETING_COMMA =
-  /^(?:hi|hello|hey|hiya|heya|yo|dear|morning|afternoon|evening|good morning|good afternoon|good evening|hola|buenos dias|buenas tardes|buenas|estimad[oa]s?|querid[oa]s?|bonjour|bonsoir|salut|coucou|cher|chere|chers|hallo|liebe[rs]?|sehr geehrte[rn]?|guten tag|guten morgen|moin|servus|hoi|beste|geachte|ciao|buongiorno|buonasera|salve|gentile|gentili|caro|cara|ola|oi|bom dia|boa tarde|prezad[oa]s?|hej|hejsan|hei|kære|kare|kara)(?![\p{L}'])[^,.!?]*,$/u;
+  /^(?:hi|hello|hey|hiya|heya|yo|dear|morning|afternoon|evening|good morning|good afternoon|good evening|hola|buenos dias|buenas tardes|buenas|estimad[oa]s?|querid[oa]s?|bonjour|bonsoir|salut|coucou|cher|chere|chers|hallo|liebe[rs]?|sehr geehrte[rn]?|guten tag|guten morgen|moin|servus|hoi|beste|geachte|ciao|buongiorno|buonasera|salve|gentile|gentili|caro|cara|ola|oi|bom dia|boa tarde|prezad[oa]s?|hej|hejsan|hei|kaere|kare|kara)(?![\p{L}'])[^,.!?]*,$/u;
 /** What follows a name when someone is addressed by it: "mark, …", "rose - …", "sam: …", "max! …". */
 const ADDRESSED = /^[ \t]*(?:[,:!]|[-–—][ \t])/u;
 /** A greeting or sign off word, read folded, for a name written straight after it in any case ("hey will", "hola grace", "speak soon tom"). */
@@ -470,15 +499,19 @@ export function markNamed(text: string, set: NameSet): string {
     from = w.at + w.base.length;
   });
   out += text.slice(from);
-  for (const n of unspacedOf(set)) out = out.split(n).join("[name]");
+  const unspaced = unspacedOf(set);
+  if (unspaced.length > 0) {
+    out = out.normalize("NFC");
+    for (const n of unspaced) out = out.split(n).join("[name]");
+  }
   return out;
 }
 
 /** Whether a learned rule or example holds a word of `set`, by its tier ("Mention Tom first" does, "keep the point short" doesn't). */
 export function holdsNamed(text: string, set: NameSet): boolean {
   if (namedAt(text, set).hits.size > 0) return true;
-  const folded = foldWord(text);
-  return unspacedOf(set).some((n) => folded.includes(n));
+  const composed = text.normalize("NFC").toLowerCase();
+  return unspacedOf(set).some((n) => composed.includes(n));
 }
 
 /** The text with every word of `words` (folded) put as `[name]` in any case, and each in a script without spaces wherever it appears. */

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { introducerName } from "@/lib/audience/agentFields";
 import { identityScrubber, isEverydayName } from "@/lib/audience/identityScrubber";
 import { emptyNameSet, fieldNames, firmPhrases, firmWords, holdsNamed, holdsNameRun, joinNameSets, markNamed, namedWords, type NameSet } from "./introNames";
-import { namesSomeone, scrubIntroText, type IntroNames } from "./introPairs";
+import { namedIn, namesSomeone, scrubIntroText, type IntroNames } from "./introPairs";
 
 /**
  * Made-up people, firms and brands throughout: Jane Okafor, Ben, Lena, Tom, Priya, Sam, Jo Adeyemi,
@@ -67,17 +67,19 @@ describe("a person's own fields", () => {
   it("files their name, firm and introducer by how sure each word is", () => {
     const f = fieldNames({ name: "Ben Do", firm: "Craft Ventures", introducer: introducerName("Mutual connection: Will Price", "Craft Ventures") }, isEverydayName);
     expect([...f.names.any]).toEqual(["ben"]);
-    expect([...f.names.mid].sort()).toEqual(["craft", "do"]);
-    expect([...f.names.cap].sort()).toEqual(["craft ventures", "price", "will"]);
+    // Everyday names ("Will", "Price") count only mid sentence, after a greeting or when addressed: the model never sees them with a capital.
+    expect([...f.names.mid].sort()).toEqual(["craft", "do", "price", "will"]);
+    expect([...f.names.cap].sort()).toEqual(["craft ventures"]);
     expect([...f.names.greeted].sort()).toEqual(["do"]);
     expect([...f.takeOut]).toEqual([]);
     const g = fieldNames({ name: "Grace Okafor", firm: "Lead Edge Capital", introducer: introducerName("Intro via Jo Adeyemi at the YC event") }, isEverydayName);
-    expect([...g.names.greeted]).toEqual(["grace"]);
+    // With the short names the team may write for her, counted after a greeting or when addressed.
+    expect([...g.names.greeted].sort()).toEqual(["gra", "grac", "grace", "oka", "okaf", "okafo"]);
     expect([...g.names.any]).toEqual(["okafor"]);
     expect([...g.takeOut].sort()).toEqual(["adeyemi", "edge", "jo", "yc"]);
     // The introducer written with capitals counts as a name; the firm's words and "YC" only mid sentence, as the model never sees them.
-    expect([...g.names.cap].sort()).toEqual(["adeyemi", "grace", "jo", "lead edge", "lead edge capital"]);
-    expect([...g.names.mid].sort()).toEqual(["edge", "lead", "yc"]);
+    expect([...g.names.cap].sort()).toEqual(["adeyemi", "jo", "lead edge", "lead edge capital"]);
+    expect([...g.names.mid].sort()).toEqual(["edge", "grace", "lead", "yc"]);
     // The firm's initials with and without its generic ending, and the introducer's "YC" as written.
     expect([...g.names.upper].sort()).toEqual(["le", "lec", "yc"]);
   });
@@ -346,5 +348,92 @@ describe("firms in capitals, names in other languages, what the model sees, and 
     markNamed(long, joinNameSets(n, capOnly(["first round capital"])));
     markNamed(`Loved it. ${plain}`, joinNameSets(n, capOnly(namedWords([{ body: `Loved it. ${plain}` }]))));
     expect(performance.now() - started).toBeLessThan(1000);
+  });
+});
+
+describe("names the pairs write, scripts without spaces, particles and everyday names at a rule's start", () => {
+  // Made-up investors: Ada Kim at Hanbit Ventures through 윤다온, Ana do Carmo, Carlos de la Fuente,
+  // Jan van der Berg, Max Lund, Chase Orr and Strong Bay; an introducer Søren Holm; a cofounder Priya.
+  const people = [
+    { name: "Ada Kim", firm: "한빛벤처스", route: "윤다온" },
+    { name: "Ana do Carmo", firm: "", route: "" },
+    { name: "Carlos de la Fuente", firm: "", route: "" },
+    { name: "Jan van der Berg", firm: "", route: "" },
+    { name: "Max Lund", firm: "", route: "" },
+    { name: "Chase Orr", firm: "ハヤテキャピタル", route: "ダニエル" },
+    { name: "Strong Bay", firm: "", route: "Intro via Søren Holm" },
+  ];
+  const sets = people.map((p) => fieldNames({ name: p.name, firm: p.firm, introducer: introducerName(p.route, p.firm) }, isEverydayName));
+  const names: IntroNames = {
+    people: new Map(people.map((p, i) => [`ct_${i}`, identityScrubber({ name: p.name, email: null })])),
+    fields: joinNameSets(...sets.map((s) => s.names)),
+    takeOut: new Set(sets.flatMap((s) => [...s.takeOut])),
+    takeOutCap: new Set(sets.flatMap((s) => [...s.takeOutCap])),
+    own: new Map(sets.map((s, i) => [`ct_${i}`, s.own])),
+  };
+  const n = names.fields;
+  const seen = (i: number, text: string, named: NameSet = n) => scrubIntroText(text, names.people.get(`ct_${i}`)!, names, named, names.own.get(`ct_${i}`));
+
+  it("takes a name the pairs write with a capital out of what the model sees in any case", () => {
+    const named = joinNameSets(n, capOnly(namedWords([{ body: "Hi Ada, my cofounder Priya Raman and I build clinic scheduling." }, { body: "hey ada, priya and i fill empty slots. thanks again priya!" }])));
+    expect(seen(0, "hey ada, priya and i fill empty slots. thanks again priya!", named)).toBe("hey [name], [name] and i fill empty slots. thanks again [name]!");
+    // An everyday name in lower case is the word: "we will" stays.
+    expect(seen(0, "we will send the deck.", joinNameSets(named, capOnly(["will"])))).toBe("we will send the deck.");
+  });
+
+  it("takes Korean, Japanese and Thai names out of what the model sees, inside longer words too", () => {
+    expect(seen(0, "윤다온님이 소개해 주셨습니다. 한빛벤처스의 투자 방향과 맞습니다.")).toBe("[name]님이 소개해 주셨습니다. [name]의 투자 방향과 맞습니다.");
+    expect(seen(5, "ダニエルさんから紹介されました。ハヤテキャピタルの投資に興味があります。")).toBe("[name]さんから紹介されました。[name]の投資に興味があります。");
+    const thai = fieldNames({ name: "", firm: "", introducer: "วิชัย" }, isEverydayName);
+    expect(scrubIntroText("คุณวิชัยแนะนำให้ติดต่อ", names.people.get("ct_0")!, { takeOut: thai.takeOut, takeOutCap: thai.takeOutCap }, joinNameSets(n, thai.names))).toBe("คุณ[name]แนะนำให้ติดต่อ");
+    expect(namesSomeone("윤다온님을 먼저 언급하세요.", names, n)).toBe(true);
+  });
+
+  it("keeps rules that start with a name's particle or an everyday name, and still refuses them mid sentence", () => {
+    for (const rule of [
+      "Do not open with Dear.",
+      "Do say why the fund is a fit.",
+      "La primera línea dice el problema.",
+      "De entrada, di por qué encaja.",
+      "Van de eerste zin een vraag maken.",
+      "Max two short paragraphs.",
+      "Chase up after a week.",
+      "Strong verbs over adjectives.",
+      "Favour Hi over Dear.",
+      "Choose Hey over Hello.",
+      "Sign off with Warmest regards.",
+      "Sluit af met Groetjes.",
+    ])
+      expect(namesSomeone(rule, names, n), rule).toBe(false);
+    for (const line of ["Mention Van der Berg first.", "Thank Max for the call.", "hey max, quick one."]) expect(namesSomeone(line, names, n), line).toBe(true);
+  });
+
+  it("takes an investor's short name out of their own intro, and refuses it when addressed", () => {
+    const ben = fieldNames({ name: "Benjamin Fairway", firm: "", introducer: "" }, isEverydayName);
+    const withBen: IntroNames = { ...names, people: new Map([...names.people, ["ct_ben", identityScrubber({ name: "Benjamin Fairway", email: null })]]), fields: joinNameSets(n, ben.names), own: new Map([...names.own, ["ct_ben", ben.own]]) };
+    expect(scrubIntroText("ben, quick one: open to a call?", withBen.people.get("ct_ben")!, withBen, withBen.fields, withBen.own.get("ct_ben"))).toBe("[name], quick one: open to a call?");
+    expect(namesSomeone("ben, quick one: open to a call?", withBen, withBen.fields, { example: true })).toBe(true);
+    expect(namesSomeone("Keep the benefit up front.", withBen, withBen.fields)).toBe(false);
+  });
+
+  it("leaves an example out that holds a name the pairs write, in any case", () => {
+    const named = joinNameSets(n, capOnly(namedWords([{ body: "Hi Ada, my cofounder Priya Raman and I build clinic scheduling." }])));
+    expect(namesSomeone("hey [name], priya suggested i reach out.", names, named, { example: true })).toBe(true);
+    expect(namesSomeone("Write in lower case.", names, named)).toBe(false);
+  });
+
+  it("counts an everyday name the pairs write as one only mid sentence in a rule, and hides it with a capital from the model", () => {
+    const sides = [
+      { body: "Hi Max, we fill empty slots. Mark at Kestrel said to write." },
+      { body: "Will you be around next week? Speak soon." },
+    ];
+    const named = namedIn(names, sides.map((sd) => ({ channel: "linkedin" as const, subject: "", body: sd.body, offered: { subject: "", body: sd.body } })));
+    for (const rule of ["Max two short paragraphs.", "Mark the ask clearly."]) expect(namesSomeone(rule, names, named), rule).toBe(false);
+    expect(namesSomeone("Thank Mark for the intro.", names, named)).toBe(true);
+    expect(seen(0, "Mark at Kestrel said to write. Max is busy. We will mark it.", named)).toBe("[name] at [name] said to write. [name] is busy. We will mark it.");
+  });
+
+  it("reads letters with no accent to take off as identityScrubber does", () => {
+    expect(seen(6, "soren suggested I write, and Søren's note helped.")).toBe("[name] suggested I write, and [name]'s note helped.");
   });
 });

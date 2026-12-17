@@ -134,7 +134,7 @@ const COMMON = new Set(
     "danke vielen dank freundlichen mfg lg hoffe schon noch auch nicht " +
     "oi bom boa tarde noite prezado prezada prezados senhor eu voce voces ele os um uns umas e mas sem no na nas do da dos das muito " +
     "obrigado obrigada abraco abracos atenciosamente gostaria tudo " +
-    "ciao buongiorno buonasera salve gentili egregio io noi voi lui gli uno grazie cordiali saluti spero vorrei " +
+    "ciao buongiorno buonasera salve gentili egregio io noi voi lui gli uno grazie cordiali saluti spero vorrei ti ci lhe " +
     "hoi beste geachte heer ik wij jij je het een en of maar met voor op hoop groeten vriendelijke bedankt " +
     "hej hejsan hei kære jag och men med tack takk halsningar vanliga venlig hilsen mvh " +
     "hiya howdy warmest kindest buona giornata ate breve groetjes amicalement muchas muchos favour favor choose ditch opt"
@@ -184,15 +184,20 @@ const NAME_WORDS = new Set(
 );
 
 /**
- * First names and surnames that are plain words in the other languages rules are written in ("una
- * pregunta clara", "al massimo", "their latest post"): read like English everyday names, so a rule in
- * lower case keeps them. The person's own scrubber still takes them out of what the model sees.
+ * First names and surnames that are plain words in English or the other languages rules are written
+ * in ("una pregunta clara", "al massimo", "their latest post", "um tom direto", "niet meer dan drie
+ * zinnen"): read like English everyday names, so a rule in lower case keeps them. The person's own
+ * scrubber, and for a short one `takeOut`, still take them out of what the model sees.
  */
 const OTHER_EVERYDAY = new Set(
-  "clara claro claire chiara massimo franco franca wil post petit leal blanco blanca bianco bianca rosa rosso rossi santos cruz paz luz sol mar flor leon prado campos vega rio monte amor pilar esperanza gloria felix blanc roux grand fort marchand bakker visser klein groot jong boer koning costa rocha lima pinto branco flores fiore sereno felice giusto".split(
-    " ",
-  ),
+  ("clara claro claire chiara massimo franco franca wil post petit leal blanco blanca bianco bianca rosa rosso rossi santos cruz paz luz sol mar flor leon prado campos vega rio monte amor pilar esperanza gloria felix blanc roux grand fort marchand bakker visser klein groot jong boer koning costa rocha lima pinto branco flores fiore sereno felice giusto " +
+    // Small words of those languages that are also names (Uma, Son, Mai, Lei, Elke, Toon); not names
+    // an English intro is full of (Tom, Dan, Ella), which a short name's own tier keeps (fieldNames).
+    "uma una son ola dia che elle vi mai lei tan nao meer lange elke toon ton min gentile cortes nada sales said").split(" "),
 );
+
+/** Whether a folded name is a plain word in one of the other languages rules are written in (OTHER_EVERYDAY). */
+export const isOtherEveryday = (f: string): boolean => OTHER_EVERYDAY.has(f);
 
 /** Titles: the word after one is a name ("Frau Müller", "Dr. Patel"), even where a capital tells nothing. */
 const TITLES = new Set("mr mrs ms miss mx dr prof sir madam herr frau senor senora sr sra srta monsieur madame mme mlle signor signora senhor senhora meneer mevrouw dhr mevr".split(" "));
@@ -342,6 +347,14 @@ export function fieldNames(
     } else if (isEveryday(f)) {
       greets(f);
       names.mid.add(f);
+      // A short one ("Uma", "Tom") the person's scrubber leaves in lower case is out of every intro in any case.
+      if (f.length <= 3 && !isEnglishEveryday(f)) takeOut.add(f);
+    } else if (f.length <= 3) {
+      // A short part ("Kai", "Ivo") counts written as a name, after a greeting or when addressed, so a
+      // word it spells in another language stays in a rule; the model never sees it in any case.
+      names.cap.add(f);
+      greets(f);
+      takeOut.add(f);
     } else names.any.add(f);
   }
   // Route in's plain words that say where, not who ("from LinkedIn"), never count: a rule says them often.
@@ -395,8 +408,20 @@ export function fieldNames(
   return { names, takeOut, takeOutCap, own, introducer: asPerson.map((w) => w.base).join(" "), checkName };
 }
 
-/** Links, addresses and handles, taken out before words are read: a link's lower case "acme" says nothing about "Acme". */
-const NOT_WORDS = /\b(?:https?:\/\/|www\.)\S+|\S+@\S+|(?<![\w.])@\S+|\b[\w-]+(?:\.[\w-]+)+\b(?:\/\S*)?/gi;
+/** Links, as the loops' text check reads them (src/lib/loops/textCheck.ts): scrubIntroText takes them out, so none reaches the model. */
+export const LINK =
+  /\b(?:https?:\/\/|www\.)\S+|\b[\w-]+(?:\.[\w-]+)*\.(?:com|net|org|io|ai|app|dev|shop|store|info|biz|xyz|online|site|co|ly|me|uk|de|fr|eu|nl|ca|au|vc|fund|capital|gg|tech)\b(?:\/\S*)?|\b[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\/\S*/gi;
+/** Handles ("@sam_k", "@Søren"): scrubIntroText takes them out. */
+export const HANDLE = /(?<![\p{L}\p{N}_.])@[\p{L}\p{N}_][\p{L}\p{N}_.-]{1,30}/gu;
+/** An email address written plainly: every scrubber takes one out (identityScrubber reads more ways of writing one). */
+const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}/gu;
+
+/**
+ * A text without what the model never sees, before its words are read: addresses, links and
+ * handles, so a link's lower case "acme" says nothing about "Acme". Only those: words joined by a dot
+ * or an "@" that are none of them ("day.Priya", "thanks@Priya") reach the model, so they are read.
+ */
+const unseen = (text: string): string => text.replace(EMAIL, " ").replace(LINK, " ").replace(HANDLE, " ");
 
 /** One side of an intro: an email's subject and body, or a note's body. */
 export interface IntroSide {
@@ -450,7 +475,7 @@ function startsSentence(text: string, at: number): boolean {
 function writesCapitals(text: string): boolean {
   let upper = 0;
   let lowerStarts = 0;
-  for (const line of text.replace(NOT_WORDS, " ").split("\n")) {
+  for (const line of unseen(text).split("\n")) {
     const words = wordsOf(line);
     // A greeting, a sign off and a name's line are often kept from the draft: they tell nothing.
     if (words.length <= 3) continue;
@@ -496,7 +521,7 @@ export function namedWords(sides: readonly IntroSide[]): Set<string> {
   const sure = new Set<string>();
   const unsure = new Set<string>();
   const read = (text: string, subject: boolean, cased: boolean) => {
-    for (const line of text.replace(NOT_WORDS, " ").split("\n")) {
+    for (const line of unseen(text).split("\n")) {
       const words = wordsOf(line);
       // A text written in lower case throughout ("hey tom, priya and i…") says nothing about a word's case.
       if (cased) for (const w of words) if (lowerCase(w.base)) lower.add(w.f);
@@ -552,7 +577,8 @@ function namedAt(text: string, set: NameSet): { words: Word[]; hits: Set<number>
       (set.any.has(w.f) && !acronym) ||
       (set.greeted.has(w.f) && (greeted || addressed)) ||
       (set.cap.has(w.f) && (asName(w.base) || (allCaps(w.base) && !acronym) || greeted)) ||
-      (set.mid.has(w.f) && capitalised(w.base) && !startsSentence(text, w.at)) ||
+      // A greeting that is also a name ("Comece com Olá", Ola Nordmann) is the greeting here: the model never sees the name.
+      (set.mid.has(w.f) && capitalised(w.base) && !startsSentence(text, w.at) && !GREETING.has(w.f)) ||
       (set.upper.has(w.f) && allCaps(w.base))
     )
       hits.add(i);

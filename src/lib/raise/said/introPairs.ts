@@ -6,7 +6,26 @@ import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { PersonMessage } from "@/lib/types/personMessage";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
-import { emptyNameSet, fieldNames, foldText, foldWord, holdsNamed, holdsNameRun, isPlainWord, joinNameSets, markNamed, namedWords, type IntroSide, type NameSet } from "./introNames";
+import {
+  emptyNameSet,
+  fieldNames,
+  foldText,
+  foldWord,
+  HANDLE,
+  holdsNamed,
+  holdsNameRun,
+  isOtherEveryday,
+  isPlainWord,
+  joinNameSets,
+  LINK,
+  markNamed,
+  namedWords,
+  type IntroSide,
+  type NameSet,
+} from "./introNames";
+
+/** An everyday name, in English or as a plain word in another language ("Will", "Uma"): the word in lower case. */
+const everydayName = (f: string): boolean => isEverydayName(f) || isOtherEveryday(f);
 
 /**
  * The pairs intro learning learns from (Work task 32, piece 2): each intro Vizzy drafted that the
@@ -160,7 +179,7 @@ export function namedIn(names: IntroNames, pairs: ReadonlyArray<Pick<IntroPair, 
   const fromPairs = [...namedWords(pairs.flatMap(introSides))].filter((f) => !names.takeOut.has(f) && !names.takeOutCap.has(f));
   // An everyday name the pairs write as one ("Hi Max") counts in a rule only mid sentence, so "Max
   // two short paragraphs." stays; the model never sees it with a capital (scrubIntroText).
-  const everyday = fromPairs.filter((f) => !f.includes(" ") && isEverydayName(f));
+  const everyday = fromPairs.filter((f) => !f.includes(" ") && everydayName(f));
   return joinNameSets(names.fields, { ...emptyNameSet(), cap: new Set(fromPairs.filter((f) => !everyday.includes(f))), mid: new Set(everyday) });
 }
 
@@ -174,7 +193,9 @@ export function namedIn(names: IntroNames, pairs: ReadonlyArray<Pick<IntroPair, 
  * leaves such a line out; the one writer refuses the change.
  */
 export function namesSomeone(text: string, names: IntroNames, named: NameSet, opts: { example?: boolean } = {}): boolean {
-  const checked = opts.example ? joinNameSets(named, { ...emptyNameSet(), cap: names.takeOutCap, any: new Set(writtenNames(named)) }) : named;
+  const checked = opts.example
+    ? joinNameSets(named, { ...emptyNameSet(), cap: new Set([...names.takeOutCap, ...otherEveryday(named)]), any: new Set(writtenNames(named)) })
+    : named;
   if (holdsNameRun(text, { subject: opts.example }) || holdsNamed(text, checked)) return true;
   for (const { check } of names.scrubbers) if (check.names(text)) return true;
   return false;
@@ -186,12 +207,17 @@ export function namesSomeone(text: string, names: IntroNames, named: NameSet, op
  * suggested i…"). An everyday name in lower case is the word ("we will").
  */
 function writtenNames(named: NameSet): string[] {
-  return [...named.cap].filter((w) => !w.includes(" ") && !isPlainWord(w) && !isEverydayName(w));
+  return [...named.cap].filter((w) => !w.includes(" ") && !isPlainWord(w) && !everydayName(w));
 }
 
-/** Links, as the loops' text check reads them (src/lib/loops/textCheck.ts), so none reaches the model. */
-const LINK = /\b(?:https?:\/\/|www\.)\S+|\b[\w-]+(?:\.[\w-]+)*\.(?:com|net|org|io|ai|app|dev|shop|store|info|biz|xyz|online|site|co|ly|me|uk|de|fr|eu|nl|ca|au|vc|fund|capital|gg|tech)\b(?:\/\S*)?|\b[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\/\S*/gi;
-const HANDLE = /(?<![\w.])@[A-Za-z0-9_][A-Za-z0-9_.-]{1,30}/g;
+/**
+ * The names in `named` that are plain words only in another language ("uma", "mai", "clara"): out of
+ * what the model sees in any case, and in an example counted wherever written with a capital.
+ */
+function otherEveryday(named: NameSet): string[] {
+  return [...named.mid].filter((f) => isOtherEveryday(f) && !isEverydayName(f));
+}
+
 const PHONE = /(?:\+\d[\d\s().-]{7,}\d)|\b\d{3}[\s.-]\d{3,4}[\s.-]\d{3,4}\b/g;
 const FIGURE = /[£$€]?\d(?:[\d,]*\d)?(?:\.\d+)?(?:%|\s?(?:k|m|bn|x|thousand|million|billion|percent)\b)?/gi;
 
@@ -220,8 +246,14 @@ export function scrubIntroText(
   }
   // Links first, so a word taken out of the middle of one can't leave the rest of it behind.
   const facts = scrubbed.replace(LINK, "[link]").replace(HANDLE, "[handle]").replace(PHONE, "[phone]").replace(FIGURE, "[figure]");
-  // Everyday names ("Max", "Will") are out wherever written with a capital; in lower case they are the word.
-  const everyday = [...named.mid].filter((f) => isEverydayName(f));
-  const hidden: NameSet = { ...emptyNameSet(), any: new Set([...names.takeOut, ...own, ...writtenNames(named)]), cap: new Set([...names.takeOutCap, ...everyday]) };
+  // Everyday names ("Max", "Will") are out wherever written with a capital; in lower case they are the
+  // word. One that is a plain word only in another language ("Uma", "Mai") is out in any case, so the
+  // check may read it in lower case as the word ("termine com uma pergunta").
+  const everyday = [...named.mid].filter((f) => everydayName(f));
+  const hidden: NameSet = {
+    ...emptyNameSet(),
+    any: new Set([...names.takeOut, ...own, ...writtenNames(named), ...otherEveryday(named)]),
+    cap: new Set([...names.takeOutCap, ...everyday]),
+  };
   return markNamed(markNamed(facts, hidden), named);
 }

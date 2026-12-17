@@ -67,13 +67,14 @@ describe("a person's own fields", () => {
   it("files their name, firm and introducer by how sure each word is", () => {
     const f = fieldNames({ name: "Ben Do", firm: "Craft Ventures", introducer: introducerName("Mutual connection: Will Price", "Craft Ventures") }, isEverydayName);
     // The firm's whole name counts in any case too, as not every word of it is a plain word.
-    expect([...f.names.any].sort()).toEqual(["ben", "craft ventures"]);
+    expect([...f.names.any].sort()).toEqual(["craft ventures"]);
     // Everyday names ("Will", "Price") count only mid sentence, after a greeting or when addressed: the model never sees them with a capital.
     expect([...f.names.mid].sort()).toEqual(["craft", "do", "price", "will"]);
-    expect([...f.names.cap].sort()).toEqual(["craft ventures"]);
+    // A short name ("Ben", a word in Dutch) counts written as a name or greeted, and the model never sees it in any case.
+    expect([...f.names.cap].sort()).toEqual(["ben", "craft ventures"]);
     // "Do" is also a small word, so it counts only mid sentence, as a particle does.
-    expect([...f.names.greeted]).toEqual([]);
-    expect([...f.takeOut]).toEqual([]);
+    expect([...f.names.greeted]).toEqual(["ben"]);
+    expect([...f.takeOut]).toEqual(["ben"]);
     const g = fieldNames({ name: "Grace Okafor", firm: "Lead Edge Capital", introducer: introducerName("Intro via Jo Adeyemi at the YC event") }, isEverydayName);
     expect([...g.names.greeted]).toEqual(["grace"]);
     expect([...g.names.any].sort()).toEqual(["lead edge", "lead edge capital", "okafor"]);
@@ -573,5 +574,66 @@ describe("lower case notes, how words in Route in, particles, names that are wor
 
   it("finds a name with accents in an intro that also holds Han", () => {
     expect(seen(11, "Hi Kenji, 山田さん: sørenøstergaard backed it. Worth a call?")).not.toContain("sørenøstergaard");
+  });
+});
+
+describe("names joined to a word by a dot or an @, and investors whose name is a small word in another language", () => {
+  // Made-up investors: Ada Kemp, Ben Ruiz, Tom Hartley, Uma Raghavan, Dan Okafor, Sophie van der Meer,
+  // Elke Janssen, Minh Son, Mai Tanaka, Wei Tan, Rita Sales, Said Benali, Min Park, Marco Gentile, Ana
+  // Cortés, Nada Haddad, Clara Ruiz, Massimo Ferri, Nao Kobayashi, Ola Nordmann, Lei Zhang and Toon Peeters.
+  const people = ["Ada Kemp", "Ben Ruiz", "Tom Hartley", "Uma Raghavan", "Dan Okafor", "Sophie van der Meer", "Elke Janssen", "Minh Son", "Mai Tanaka", "Wei Tan", "Rita Sales", "Said Benali", "Min Park", "Marco Gentile", "Ana Cortés", "Nada Haddad", "Clara Ruiz", "Massimo Ferri", "Nao Kobayashi", "Ola Nordmann", "Lei Zhang", "Toon Peeters"];
+  const names = introNamesFrom(people.map((name, i) => ({ id: `ct_${i}`, name, email: null, firm: "", routeIn: "" })));
+  const toSide = (body: string) => ({ channel: "linkedin" as const, subject: "", body, offered: { subject: "", body: "Hi there, we build clinic scheduling. Open to a call?" } });
+  const sent = [
+    "Hi Ada, great to meet you at the demo day.Priya suggested I write. Worth a call?",
+    "Hi Ben, thanks for your time last week.Priya mentioned your fund. Dr.Okonkwo too (e.g.Okonkwo). Ask @Søren or thanks@Priya.",
+    "Oi Uma, uma pergunta: podemos falar?",
+    "Hola Clara, una pregunta clara: ¿hablamos?",
+    "Ciao Massimo, al massimo due righe. Ti va una call?",
+  ];
+  const named = namedIn(names, sent.map(toSide));
+  const seen = (i: number, text: string) => scrubIntroText(text, names.people.get(`ct_${i}`)!, names, named, names.own.get(`ct_${i}`));
+
+  it("reads a name joined to the word before it by a dot or an @, and takes out a handle in any script", () => {
+    expect(seen(0, sent[0]!)).toBe("Hi [name], great to meet you at the demo day.[name] suggested I write. Worth a call?");
+    expect(seen(1, sent[1]!)).toBe("Hi [name], thanks for your time last week.[name] mentioned your fund. Dr.[name] too (e.g.[name]). Ask [handle] or thanks@[name].");
+    for (const line of ["Say Priya suggested the intro in the first line.", "Mention Okonkwo early."]) expect(namesSomeone(line, names, named), line).toBe(true);
+  });
+
+  it("takes an investor's short name out of every intro in any case, and refuses it written as a name", () => {
+    expect(seen(0, "hey ada, uma and mai liked it. tom too.")).toBe("hey [name], [name] and [name] liked it. [name] too.");
+    for (const line of ["Thank Uma for the intro.", "Thank Tom for the intro.", "Mention Mai first."]) expect(namesSomeone(line, names, named), line).toBe(true);
+  });
+
+  it("keeps plain rules in six languages that hold an investor's name as a word", () => {
+    for (const rule of [
+      "Use um tom direto e caloroso.",
+      "Termine com uma pergunta curta.",
+      "Uma ideia por frase.",
+      "Não repita o nome do fundo.",
+      "Comece com Olá e o primeiro nome.",
+      "Niet meer dan drie zinnen.",
+      "Gebruik niet meer dan één cijfer.",
+      "Houd elke zin kort.",
+      "Houd de toon luchtig.",
+      "Commencez par son prénom.",
+      "Gardez un ton direct.",
+      "Non usare mai punti esclamativi.",
+      "Dai del lei all'investitore.",
+      "Usa un tono gentile e diretto.",
+      "No seas tan formal.",
+      "Sé cortés pero directo.",
+      "Nada de emojis.",
+      "Avoid sales language.",
+      "Refer to what they said on the podcast.",
+      "Ask for a 20 min call.",
+    ])
+      expect(namesSomeone(rule, names, named), rule).toBe(false);
+  });
+
+  it("keeps examples that hold such a name as a word in lower case, and refuses a name the pairs write", () => {
+    for (const example of ["Hola [name], una pregunta clara: ¿hablamos el martes?", "Ciao [name], al massimo due righe: ti va una call?", "Oi [name], uma pergunta: podemos falar?"])
+      expect(namesSomeone(example, names, named, { example: true }), example).toBe(false);
+    for (const example of ["Hi [name], Priya suggested I write.", "Hi [name], Tom suggested I write."]) expect(namesSomeone(example, names, named, { example: true }), example).toBe(true);
   });
 });

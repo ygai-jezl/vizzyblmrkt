@@ -202,6 +202,16 @@ describe("the full editor by keyboard", () => {
     expect(document.activeElement).toBe($(`[data-yge-remove="${proof}"]`));
   });
 
+  it("puts the keyboard on Remove when Show brings back an empty Proof, which still isn't drawn", async () => {
+    const proof = idOf("proof");
+    await click($(`[data-yge-fields="${proof}"] input[type="checkbox"]`));
+    const show = $(`[data-yge-show="${proof}"]`)!;
+    show.focus();
+    await click(show);
+    expect(said()).toBe("Proof shown.");
+    expect(document.activeElement).toBe($(`[data-yge-remove="${proof}"]`));
+  });
+
   it("lets go of a drag wherever the pointer is, and Escape anywhere cancels one", async () => {
     const pointer = (el: EventTarget, type: string, clientY: number) =>
       act(() => {

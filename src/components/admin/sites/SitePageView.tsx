@@ -293,10 +293,13 @@ export function SitePageView({
     if (arrange(setBlockHidden(draft, block.id, true), SITE_EDITOR_WORDS.hiddenSay(nameOf(block)))) focusNext.current = { to: "show", blockId: block.id };
   }
 
-  /** Show in the Blocks list: the block is drawn again, and the keyboard goes to its place in the list. */
+  /**
+   * Show in the Blocks list: the block is drawn again, and the keyboard goes to its place in the
+   * list, or to its Remove there when it is an empty Proof or FAQ, which still isn't drawn.
+   */
   function showFromList(blockId: string) {
     const block = draft.blocks.find((b) => b.id === blockId);
-    if (block && arrange(setBlockHidden(draft, blockId, false), SITE_EDITOR_WORDS.shownSay(nameOf(block)))) focusNext.current = { to: "pick", blockId };
+    if (block && arrange(setBlockHidden(draft, blockId, false), SITE_EDITOR_WORDS.shownSay(nameOf(block)))) focusNext.current = { to: "kept", blockId, kind: block.kind };
   }
 
   /** Remove on an empty block's row in the Blocks list, which the page doesn't draw: as Remove on a bar. */

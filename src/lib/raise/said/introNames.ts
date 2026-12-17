@@ -312,17 +312,21 @@ export function fieldNames(
       names.greeted.add(short);
     }
   }
-  for (const w of wordsOf(person.name)) {
+  for (const [i, w] of wordsOf(person.name).entries()) {
     const f = w.f;
+    // Only a first name is greeted or addressed by; a surname that is a word ("Short", "Price") counts only mid sentence.
+    const greets = (g: string) => {
+      if (i === 0) names.greeted.add(g);
+    };
     // A particle ("do", "de", "van") counts only written with a capital mid sentence, so "Do not
     // open with Dear." stays; an everyday name the same, and after a greeting or when addressed, so
     // "Max two short paragraphs." stays. The model never sees either in their own intros (`own`).
     if (lowerCase(w.base) || NAME_WORDS.has(f)) names.mid.add(f);
     else if (COMMON.has(f)) {
       names.mid.add(f);
-      names.greeted.add(f);
+      greets(f);
     } else if (isEveryday(f)) {
-      names.greeted.add(f);
+      greets(f);
       names.mid.add(f);
     } else names.any.add(f);
   }
@@ -352,7 +356,11 @@ export function fieldNames(
       takeOut.add(f);
     }
   }
-  for (const ph of firmPhrases(person.firm)) names.cap.add(ph);
+  // The firm's whole name as a phrase; in any case too unless every word is a plain word ("long hill's note", not "the first round").
+  for (const ph of firmPhrases(person.firm)) {
+    names.cap.add(ph);
+    if (!ph.split(" ").every((f) => COMMON.has(f))) names.any.add(ph);
+  }
   // The firm's initials, with and without its generic ending ("KP", "YC", "USV"), single letters
   // included; not ones that spell a plain word or everyday initials ("ASK", "US").
   const letters = [...person.firm.matchAll(WORD)].map((m) => foldWord(m[0]));
@@ -380,8 +388,8 @@ export interface IntroSide {
  */
 const GREETING_COMMA =
   /^(?:hi|hello|hey|hiya|heya|yo|dear|morning|afternoon|evening|good morning|good afternoon|good evening|hola|buenos dias|buenas tardes|buenas|estimad[oa]s?|querid[oa]s?|bonjour|bonsoir|salut|coucou|cher|chere|chers|hallo|liebe[rs]?|sehr geehrte[rn]?|guten tag|guten morgen|moin|servus|hoi|beste|geachte|ciao|buongiorno|buonasera|salve|gentile|gentili|caro|cara|ola|oi|bom dia|boa tarde|prezad[oa]s?|hej|hejsan|hei|kaere|kare|kara)(?![\p{L}'])[^,.!?]*,$/u;
-/** What follows a name when someone is addressed by it: "mark, …", "rose - …", "sam: …", "max! …". */
-const ADDRESSED = /^[ \t]*(?:[,:!]|[-–—][ \t])/u;
+/** What follows a name when someone is addressed by it: "mark, …", "rose - …", "max! …". Not a colon: "Price: leave the round size out." */
+const ADDRESSED = /^[ \t]*(?:[,!]|[-–—][ \t])/u;
 /** A greeting or sign off word, read folded, for a name written straight after it in any case ("hey will", "hola grace", "speak soon tom"). */
 const GREETING = new Set(
   "hi hello hey hiya heya yo dear morning afternoon evening thanks thank cheers soon hola buenos buenas dias tardes estimado estimada querido querida bonjour bonsoir salut coucou cher chere merci hallo liebe lieber geehrte geehrter tag morgen moin servus danke hoi beste geachte ciao buongiorno buonasera salve gentile caro cara ola oi dia prezado prezada obrigado obrigada hej hejsan hei kære kare kara tack takk"
@@ -421,8 +429,13 @@ function writesCapitals(text: string): boolean {
   let upper = 0;
   let lowerStarts = 0;
   for (const line of text.replace(NOT_WORDS, " ").split("\n")) {
-    for (const w of wordsOf(line)) {
-      if (caseless(w.base) || !atStart(line, w.at)) continue;
+    const words = wordsOf(line);
+    // A greeting, a sign off and a name's line are often kept from the draft: they tell nothing.
+    if (words.length <= 3) continue;
+    for (const w of words) {
+      if (caseless(w.base) || !atStart(line, w.at) || SIGN_OFF.has(w.f)) continue;
+      // "Hi Ada, we fill…": a word after a greeting's comma is often in lower case in cased writing.
+      if (/,[ \t]*$/.test(line.slice(0, w.at))) continue;
       if (lowerCase(w.base)) lowerStarts += 1;
       else upper += 1;
     }
@@ -507,7 +520,7 @@ function namedAt(text: string, set: NameSet): { words: Word[]; hits: Set<number>
     const between = prev ? text.slice(prev.at + prev.raw.length, w.at) : "";
     const afterGreeting = Boolean(prev && GREETING.has(prev.f) && /^[ \t]+$/.test(between));
     // After a sign off's comma or line break ("Cheers,\ntom"): only a name that isn't a plain word ("Hi, hope you're well" stays).
-    const afterSignOff = Boolean(prev && SIGN_OFF.has(prev.f) && !COMMON.has(w.f) && /^[ \t]*,?[ \t]*(?:\r?\n[ \t]*)?$/.test(between) && between !== "");
+    const afterSignOff = Boolean(prev && SIGN_OFF.has(prev.f) && !COMMON.has(w.f) && /^[ \t]*,?[ \t]*(?:\r?\n[ \t]*)?$/.test(between) && /[,\n]/.test(between));
     // Addressed: opening a line or a sentence, with a comma, dash, colon or "!" straight after it ("mark, quick one").
     const addressed = startsSentence(text, w.at) && ADDRESSED.test(text.slice(w.at + w.raw.length, w.at + w.raw.length + 8));
     const acronym = ACRONYMS.has(w.f) && w.base === w.base.toUpperCase();
@@ -521,6 +534,20 @@ function namedAt(text: string, set: NameSet): { words: Word[]; hits: Set<number>
     )
       hits.add(i);
   });
+  // Phrases held in any case ("long hill"): words with only spaces or tabs between them, however written.
+  let longestAny = 0;
+  for (const c of set.any) if (c.includes(" ")) longestAny = Math.min(PHRASE_MAX, Math.max(longestAny, c.split(" ").length));
+  if (longestAny >= 2) {
+    for (let a = 0; a < words.length; a++) {
+      let joined = words[a]!.f;
+      for (let b = a + 1; b < Math.min(words.length, a + longestAny); b++) {
+        const prev = words[b - 1]!;
+        if (prev.base !== prev.raw || !/^[ \t]+$/.test(text.slice(prev.at + prev.raw.length, words[b]!.at))) break;
+        joined += ` ${words[b]!.f}`;
+        if (set.any.has(joined)) for (let k = a; k <= b; k++) hits.add(k);
+      }
+    }
+  }
   // Phrases only as long as the longest the set holds, so a long line of capitals costs little.
   let longest = 0;
   for (const c of set.cap) if (c.includes(" ")) longest = Math.min(PHRASE_MAX, Math.max(longest, c.split(" ").length));

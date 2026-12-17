@@ -6,7 +6,7 @@ import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { PersonMessage } from "@/lib/types/personMessage";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
-import { emptyNameSet, fieldNames, holdsNamed, holdsNameRun, isPlainWord, joinNameSets, markNamed, namedWords, type IntroSide, type NameSet } from "./introNames";
+import { emptyNameSet, fieldNames, foldWord, holdsNamed, holdsNameRun, isPlainWord, joinNameSets, markNamed, namedWords, type IntroSide, type NameSet } from "./introNames";
 
 /**
  * The pairs intro learning learns from (Work task 32, piece 2): each intro Vizzy drafted that the
@@ -61,6 +61,53 @@ export interface IntroNames {
   takeOutCap: Set<string>;
   /** Each person's own name parts (by id), folded: taken out of their own intros in any case ("thanks again max!"). */
   own: Map<string, Set<string>>;
+  /** Every person's and introducer's scrubber, with the folded words it looks for: run over every intro and checked in every rule. */
+  scrubbers: Array<{ scrub: IdentityScrubber; parts: string[] }>;
+}
+
+/** One person's record as intro learning reads it: their name and address, their Firm, and their Route in as written. */
+export interface IntroRecord {
+  id: string;
+  name: string;
+  email: string | null;
+  firm: string;
+  routeIn: string;
+}
+
+/** The folded words a scrubber looks for: a name's parts and its address's name part. */
+function partsOf(name: string, email: string | null): string[] {
+  const local = (email ?? "").split("@")[0] ?? "";
+  return [...`${name} ${local.replace(/[._+-]+/g, " ")}`.matchAll(/\p{L}[\p{L}\p{M}]*/gu)].map((m) => foldWord(m[0])).filter((f) => f.length >= 2);
+}
+
+/**
+ * What to take out for these people (pure; introNames reads the records). Each person's and each
+ * introducer's name and address go by an identityScrubber, as Vizzy's person fields read them. Their
+ * name's parts, their firm's words and their introducer's name (introducerName) go into a NameSet by
+ * how sure each is, so a firm called Point Nine or an investor called Lance Call never costs a rule
+ * its "point" or "call" (introNames.ts).
+ */
+export function introNamesFrom(records: readonly IntroRecord[]): IntroNames {
+  const people = new Map<string, IdentityScrubber>();
+  const own = new Map<string, Set<string>>();
+  const scrubbers: IntroNames["scrubbers"] = [];
+  const sets: NameSet[] = [];
+  const takeOut = new Set<string>();
+  const takeOutCap = new Set<string>();
+  for (const r of records) {
+    const scrub = identityScrubber({ name: r.name, email: r.email });
+    people.set(r.id, scrub);
+    scrubbers.push({ scrub, parts: partsOf(r.name, r.email) });
+    // Links and addresses in Route in are taken out of the pairs as links; their parts ("https", "com") are nobody's name.
+    const introducer = introducerName(r.routeIn.replace(LINK, " ").replace(/\S+@\S+/g, " "), r.firm);
+    if (introducer) scrubbers.push({ scrub: identityScrubber({ name: introducer }), parts: partsOf(introducer, null) });
+    const theirs = fieldNames({ name: r.name, firm: r.firm, introducer }, isEverydayName);
+    sets.push(theirs.names);
+    own.set(r.id, theirs.own);
+    for (const f of theirs.takeOut) takeOut.add(f);
+    for (const f of theirs.takeOutCap) takeOutCap.add(f);
+  }
+  return { people, fields: joinNameSets(...sets), takeOut, takeOutCap, own, scrubbers };
 }
 
 /**
@@ -79,28 +126,16 @@ export async function introNames(ctx: TenantContext, personIds: readonly string[
   const keyOf = (preset: "raise.firm" | "raise.route_in") => rf.byPreset[preset]?.key ?? null;
   const firmKey = keyOf("raise.firm");
   const routeKey = keyOf("raise.route_in");
-  const people = new Map<string, IdentityScrubber>();
-  const own = new Map<string, Set<string>>();
-  const sets: NameSet[] = [];
-  const takeOut = new Set<string>();
-  const takeOutCap = new Set<string>();
+  const records: IntroRecord[] = [];
   unique.forEach((id, i) => {
     const p = rows[i] as unknown as Record<string, unknown> | null;
     if (!p) return;
     const fields = (p.fields ?? {}) as Record<string, unknown>;
     const text = (v: unknown) => (typeof v === "string" ? v : "");
     const name = [text(p.firstName), text(p.lastName)].filter(Boolean).join(" ");
-    people.set(id, identityScrubber({ name, email: text(p.email) || null }));
-    const firm = firmKey ? text(fields[firmKey]) : "";
-    // Links and addresses in Route in are taken out of the pairs as links; their parts ("https", "com") are nobody's name.
-    const introducer = routeKey ? introducerName(text(fields[routeKey]).replace(LINK, " ").replace(/\S+@\S+/g, " "), firm) : "";
-    const theirs = fieldNames({ name, firm, introducer }, isEverydayName);
-    sets.push(theirs.names);
-    own.set(id, theirs.own);
-    for (const f of theirs.takeOut) takeOut.add(f);
-    for (const f of theirs.takeOutCap) takeOutCap.add(f);
+    records.push({ id, name, email: text(p.email) || null, firm: firmKey ? text(fields[firmKey]) : "", routeIn: routeKey ? text(fields[routeKey]) : "" });
   });
-  return { people, fields: joinNameSets(...sets), takeOut, takeOutCap, own };
+  return introNamesFrom(records);
 }
 
 /** A pair's two sides as namedWords reads them: Vizzy's draft and the words sent. */
@@ -134,7 +169,7 @@ export function namedIn(names: IntroNames, pairs: ReadonlyArray<Pick<IntroPair, 
 export function namesSomeone(text: string, names: IntroNames, named: NameSet, opts: { example?: boolean } = {}): boolean {
   const checked = opts.example ? joinNameSets(named, { ...emptyNameSet(), cap: names.takeOutCap, any: new Set(writtenNames(named)) }) : named;
   if (holdsNameRun(text, { subject: opts.example }) || holdsNamed(text, checked)) return true;
-  for (const scrub of names.people.values()) if (scrub.names(text)) return true;
+  for (const { scrub } of names.scrubbers) if (scrub.names(text)) return true;
   return false;
 }
 
@@ -164,13 +199,18 @@ const FIGURE = /[£$€]?\d(?:[\d,]*\d)?(?:\.\d+)?(?:%|\s?(?:k|m|bn|x|thousand|m
 export function scrubIntroText(
   text: string,
   scrub: IdentityScrubber,
-  names: Pick<IntroNames, "takeOut" | "takeOutCap"> & Partial<Pick<IntroNames, "people">>,
+  names: Pick<IntroNames, "takeOut" | "takeOutCap"> & Partial<Pick<IntroNames, "scrubbers">>,
   named: NameSet,
   own: ReadonlySet<string> = new Set(),
 ): string {
-  // The pair's own person first, then everyone else in the pairs ("mark hill at [name] is leading").
+  // The pair's own person first, then everyone else in the pairs and their introducers ("mark hill
+  // at [name] is leading"), each only where the text holds one of their words or an address.
   let scrubbed = scrub(text);
-  for (const other of names.people?.values() ?? []) if (other !== scrub) scrubbed = other(scrubbed);
+  const hay = `${foldWord(text)}\n${text.normalize("NFC").toLowerCase()}`;
+  for (const other of names.scrubbers ?? []) {
+    if (other.scrub === scrub) continue;
+    if (text.includes("@") || other.parts.some((part) => hay.includes(part))) scrubbed = other.scrub(scrubbed);
+  }
   // Links first, so a word taken out of the middle of one can't leave the rest of it behind.
   const facts = scrubbed.replace(LINK, "[link]").replace(HANDLE, "[handle]").replace(PHONE, "[phone]").replace(FIGURE, "[figure]");
   // Everyday names ("Max", "Will") are out wherever written with a capital; in lower case they are the word.

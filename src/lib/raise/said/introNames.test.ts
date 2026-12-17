@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { introducerName } from "@/lib/audience/agentFields";
 import { identityScrubber, isEverydayName } from "@/lib/audience/identityScrubber";
 import { emptyNameSet, fieldNames, firmPhrases, firmWords, holdsNamed, holdsNameRun, joinNameSets, markNamed, namedWords, type NameSet } from "./introNames";
-import { namedIn, namesSomeone, scrubIntroText, type IntroNames } from "./introPairs";
+import { introNamesFrom, namedIn, namesSomeone, scrubIntroText, type IntroNames } from "./introPairs";
 
 /**
  * Made-up people, firms and brands throughout: Jane Okafor, Ben, Lena, Tom, Priya, Sam, Jo Adeyemi,
@@ -66,7 +66,8 @@ describe("the words in intros written as names", () => {
 describe("a person's own fields", () => {
   it("files their name, firm and introducer by how sure each word is", () => {
     const f = fieldNames({ name: "Ben Do", firm: "Craft Ventures", introducer: introducerName("Mutual connection: Will Price", "Craft Ventures") }, isEverydayName);
-    expect([...f.names.any]).toEqual(["ben"]);
+    // The firm's whole name counts in any case too, as not every word of it is a plain word.
+    expect([...f.names.any].sort()).toEqual(["ben", "craft ventures"]);
     // Everyday names ("Will", "Price") count only mid sentence, after a greeting or when addressed: the model never sees them with a capital.
     expect([...f.names.mid].sort()).toEqual(["craft", "do", "price", "will"]);
     expect([...f.names.cap].sort()).toEqual(["craft ventures"]);
@@ -75,7 +76,7 @@ describe("a person's own fields", () => {
     expect([...f.takeOut]).toEqual([]);
     const g = fieldNames({ name: "Grace Okafor", firm: "Lead Edge Capital", introducer: introducerName("Intro via Jo Adeyemi at the YC event") }, isEverydayName);
     expect([...g.names.greeted]).toEqual(["grace"]);
-    expect([...g.names.any]).toEqual(["okafor"]);
+    expect([...g.names.any].sort()).toEqual(["lead edge", "lead edge capital", "okafor"]);
     expect([...g.takeOut].sort()).toEqual(["adeyemi", "edge", "jo", "yc"]);
     // The introducer written with capitals counts as a name; the firm's words and "YC" only mid sentence, as the model never sees them.
     expect([...g.names.cap].sort()).toEqual(["adeyemi", "jo", "lead edge", "lead edge capital"]);
@@ -103,14 +104,7 @@ describe("a learned rule or example that names someone", () => {
     { id: "ct_ben", name: "Ben Do", email: "ben@craft.example.test", firm: "Craft Ventures", route: "Mutual connection: Sam" },
     { id: "ct_mark", name: "Mark Hale", email: "mark@story.example.test", firm: "Story Ventures", route: "Event" },
   ];
-  const sets = people.map((p) => fieldNames({ name: p.name, firm: p.firm, introducer: introducerName(p.route, p.firm) }, isEverydayName));
-  const names: IntroNames = {
-    people: new Map(people.map((p) => [p.id, identityScrubber({ name: p.name, email: p.email })])),
-    fields: joinNameSets(...sets.map((s) => s.names)),
-    takeOut: new Set(sets.flatMap((s) => [...s.takeOut])),
-    takeOutCap: new Set(sets.flatMap((s) => [...s.takeOutCap])),
-    own: new Map(people.map((p, i) => [p.id, sets[i]!.own])),
-  };
+  const names = introNamesFrom(people.map((p) => ({ id: p.id, name: p.name, email: p.email, firm: p.firm, routeIn: p.route })));
   const n = joinNameSets(names.fields, capOnly(named(["Hi Jane, June at Brightpath suggested I write. Loved firstminute's bet on clinics.\nBest,\nPriya"])));
 
   it("keeps the rules a team writes, whatever words their investors' names and firms hold", () => {
@@ -184,14 +178,7 @@ describe("investors addressed in lower case, firms in links, and names in other 
     { name: "Ana da Silva", firm: "", route: "" },
     { name: "Ai Tanaka", firm: "", route: "" },
   ];
-  const sets = people.map((p) => fieldNames({ name: p.name, firm: p.firm, introducer: introducerName(p.route.replace(/\b(?:https?:\/\/|www\.)\S+/g, " "), p.firm) }, isEverydayName));
-  const names: IntroNames = {
-    people: new Map(people.map((p, i) => [`ct_${i}`, identityScrubber({ name: p.name, email: null })])),
-    fields: joinNameSets(...sets.map((s) => s.names)),
-    takeOut: new Set(sets.flatMap((s) => [...s.takeOut])),
-    takeOutCap: new Set(sets.flatMap((s) => [...s.takeOutCap])),
-    own: new Map(sets.map((s, i) => [`ct_${i}`, s.own])),
-  };
+  const names = introNamesFrom(people.map((p, i) => ({ id: `ct_${i}`, name: p.name, email: null, firm: p.firm, routeIn: p.route })));
   const n = names.fields;
 
   it("refuses an investor addressed by name in lower case, and a firm's initials", () => {
@@ -258,14 +245,7 @@ describe("firms in capitals, names in other languages, what the model sees, and 
     { name: "Day Ross", firm: "Story Ventures", route: "" },
     { name: "Strong Bay", firm: "Story Ventures", route: "" },
   ];
-  const sets = people.map((p) => fieldNames({ name: p.name, firm: p.firm, introducer: introducerName(p.route, p.firm) }, isEverydayName));
-  const names: IntroNames = {
-    people: new Map(people.map((p, i) => [`ct_${i}`, identityScrubber({ name: p.name, email: null })])),
-    fields: joinNameSets(...sets.map((s) => s.names)),
-    takeOut: new Set(sets.flatMap((s) => [...s.takeOut])),
-    takeOutCap: new Set(sets.flatMap((s) => [...s.takeOutCap])),
-    own: new Map(sets.map((s, i) => [`ct_${i}`, s.own])),
-  };
+  const names = introNamesFrom(people.map((p, i) => ({ id: `ct_${i}`, name: p.name, email: null, firm: p.firm, routeIn: p.route })));
   const n = names.fields;
   const seen = (i: number, text: string) => scrubIntroText(text, names.people.get(`ct_${i}`)!, names, n, names.own.get(`ct_${i}`));
 
@@ -364,14 +344,7 @@ describe("names the pairs write, scripts without spaces, particles and everyday 
     { name: "Chase Orr", firm: "ハヤテキャピタル", route: "ダニエル" },
     { name: "Strong Bay", firm: "", route: "Intro via Søren Holm" },
   ];
-  const sets = people.map((p) => fieldNames({ name: p.name, firm: p.firm, introducer: introducerName(p.route, p.firm) }, isEverydayName));
-  const names: IntroNames = {
-    people: new Map(people.map((p, i) => [`ct_${i}`, identityScrubber({ name: p.name, email: null })])),
-    fields: joinNameSets(...sets.map((s) => s.names)),
-    takeOut: new Set(sets.flatMap((s) => [...s.takeOut])),
-    takeOutCap: new Set(sets.flatMap((s) => [...s.takeOutCap])),
-    own: new Map(sets.map((s, i) => [`ct_${i}`, s.own])),
-  };
+  const names = introNamesFrom(people.map((p, i) => ({ id: `ct_${i}`, name: p.name, email: null, firm: p.firm, routeIn: p.route })));
   const n = names.fields;
   const seen = (i: number, text: string, named: NameSet = n) => scrubIntroText(text, names.people.get(`ct_${i}`)!, names, named, names.own.get(`ct_${i}`));
 
@@ -456,14 +429,7 @@ describe("short names, intros written in lower case, other investors, and name p
     { name: "Wayne Fairbank", firm: "" },
     { name: "Mateo Garcia", firm: "" },
   ];
-  const sets = people.map((p) => fieldNames({ name: p.name, firm: p.firm, introducer: "" }, isEverydayName));
-  const names: IntroNames = {
-    people: new Map(people.map((p, i) => [`ct_${i}`, identityScrubber({ name: p.name, email: null })])),
-    fields: joinNameSets(...sets.map((s) => s.names)),
-    takeOut: new Set(sets.flatMap((s) => [...s.takeOut])),
-    takeOutCap: new Set(sets.flatMap((s) => [...s.takeOutCap])),
-    own: new Map(sets.map((s, i) => [`ct_${i}`, s.own])),
-  };
+  const names = introNamesFrom(people.map((p, i) => ({ id: `ct_${i}`, name: p.name, email: null, firm: p.firm, routeIn: "" })));
   const toSide = (body: string) => ({ channel: "linkedin" as const, subject: "", body, offered: { subject: "", body: "Hi there, we build clinic scheduling. Open to a call?" } });
   const sent = ["hey tom, quick one: priya and i fill empty slots for physios. open to a call?", "Hi Ada, Priya suggested I write. We fill empty slots. Open to a call?", "hey ada, mark hill at kestrel is leading. open to a call?"];
   const named = namedIn(names, sent.map(toSide));
@@ -497,5 +463,61 @@ describe("short names, intros written in lower case, other investors, and name p
 
   it("keeps an example whose short subject is plain words", () => {
     expect(namesSomeone("Fundraising Update\nHi [name], a quick update on our raise.", names, named, { example: true })).toBe(false);
+  });
+});
+
+describe("introducers and firms in lower case, intros that keep the draft's greeting, surnames that are words, sign offs", () => {
+  // Made-up investors: Ada Kemp (through Mark Hill), Ben Ruiz (at Long Hill Ventures, through Sam
+  // Green), Clare Short, Grace Long, Joan Price, Frances Way and Mia Day.
+  const people = [
+    { name: "Ada Kemp", firm: "", route: "Intro via Mark Hill" },
+    { name: "Ben Ruiz", firm: "Long Hill Ventures", route: "Intro via Sam Green" },
+    { name: "Clare Short", firm: "", route: "" },
+    { name: "Grace Long", firm: "", route: "" },
+    { name: "Joan Price", firm: "", route: "" },
+    { name: "Frances Way", firm: "", route: "" },
+    { name: "Mia Day", firm: "", route: "" },
+  ];
+  const names = introNamesFrom(people.map((p, i) => ({ id: `ct_${i}`, name: p.name, email: null, firm: p.firm, routeIn: p.route })));
+  const toSide = (body: string) => ({ channel: "linkedin" as const, subject: "", body, offered: { subject: "", body: "Hi there, we build clinic scheduling. Open to a call?" } });
+  const sent = [
+    "Hi Ada, we fill empty slots for physios. Priya suggested I write to you first. Worth a chat?",
+    "Hi Ben,\n\npriya said you'd like this. we fill empty slots for physios.\n\nBest,\nJez",
+  ];
+  const named = namedIn(names, sent.map(toSide));
+  const seen = (i: number, text: string) => scrubIntroText(text, names.people.get(`ct_${i}`)!, names, named, names.own.get(`ct_${i}`));
+
+  it("takes an introducer and a firm's whole name out in lower case too, and refuses them", () => {
+    expect(seen(0, "hey ada, mark hill said you'd be the right person.")).toBe("hey [name], [name] [name] said you'd be the right person.");
+    expect(seen(1, "loved long hill's note.")).toBe("loved [name] [name]'s note.");
+    expect(seen(1, "hey ben, sam green said to write.")).toBe("hey [name], [name] [name] said to write.");
+    for (const line of ["Name mark hill as the introducer.", "Mention long hill's note on clinics in the opener."]) expect(namesSomeone(line, names, named), line).toBe(true);
+    // One everyday word alone is the word.
+    expect(namesSomeone("Mark the ask clearly, and keep it short.", names, named)).toBe(false);
+  });
+
+  it("reads an intro in lower case as one even when it keeps the draft's greeting and sign off", () => {
+    expect(seen(1, sent[1]!)).not.toContain("priya");
+    expect(seen(0, sent[0]!)).not.toContain("Priya");
+    expect(namesSomeone("Hi [name], we fill empty slots for physios. Priya suggested I write to you first. Worth a chat?", names, named, { example: true })).toBe(true);
+  });
+
+  it("keeps rules that start with a surname that is a word, or have one after a colon", () => {
+    for (const rule of ["Tone: short, warm and direct.", "Style: short, plain sentences.", "Short, direct sentences work best.", "Long, formal openers get cut.", "Price: leave the round size out."])
+      expect(namesSomeone(rule, names, named), rule).toBe(false);
+    expect(namesSomeone("grace, quick one: open to a call?", names, named, { example: true })).toBe(true);
+  });
+
+  it("counts a name after a sign off only with a comma or line break between", () => {
+    for (const rule of ["Find the best way to say the ask in one line.", "Tuesday is the best day to send."]) expect(namesSomeone(rule, names, named), rule).toBe(false);
+    expect(namesSomeone("Best,\ngrace", names, named, { example: true })).toBe(true);
+  });
+
+  it("runs another person's scrubber only where the intro holds one of their words", () => {
+    const many = introNamesFrom(Array.from({ length: 12 }, (_, i) => ({ id: `ct_${i}`, name: `Person${String.fromCharCode(97 + i)} Testwell${i}`, email: `p${i}@example.test`, firm: "", routeIn: "" })));
+    const body = "x".repeat(4000);
+    const started = performance.now();
+    for (let k = 0; k < 24; k++) scrubIntroText(body, many.people.get("ct_0")!, many, emptyNameSet(), many.own.get("ct_0"));
+    expect(performance.now() - started).toBeLessThan(3000);
   });
 });

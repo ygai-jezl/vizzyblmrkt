@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { UseRead } from "@/lib/connectors/byUse";
 import type { MeaningKey } from "@/lib/metrics/meanings";
-import { CAP_MEANINGS_MATCHED, capCouldMatch, capFiguresIn, capPlaceMatches, capPlacesThatCouldMatch, capValueMatch, capValuesOf, type CapPlace } from "./capFigures";
+import { CAP_MEANINGS_MATCHED, capCouldMatch, capFiguresIn, capPlaceMatches, capPlacesThatCouldMatch, capValueMatch, capValuesOf, normaliseFigureText, type CapPlace } from "./capFigures";
 
 // A made up company's cap table, as readByUse gives it.
 function read(stream: string, rows: Array<{ keys?: Record<string, string | null>; m: Partial<Record<MeaningKey, number | null>> }>): UseRead {
@@ -401,5 +401,31 @@ describe("matching figures against the cap figures", () => {
       ["19,850,000", "capPostMoney"],
       ["10,234,567", "capFullyDiluted"],
     ]);
+    // Read from the normalised text, placed in the words as written: full width, Arabic and zero width characters stay in the span.
+    const wide = "Post money \uff04\uff11\uff19\uff0c\uff18\uff15\uff10\uff0c\uff10\uff10\uff10 USD; \u0661\u0660\u066c\u0662\u0663\u0664\u066c\u0665\u0666\u0667 shares, then 19\u200b,850,000 USD.";
+    expect(capFiguresIn(wide, FORMS).map((f) => [wide.slice(f.at, f.end), f.meaning])).toEqual([
+      ["\uff04\uff11\uff19\uff0c\uff18\uff15\uff10\uff0c\uff10\uff10\uff10 USD", "capPostMoney"],
+      ["\u0661\u0660\u066c\u0662\u0663\u0664\u066c\u0665\u0666\u0667", "capFullyDiluted"],
+      ["19\u200b,850,000 USD", "capPostMoney"],
+    ]);
+  });
+});
+
+describe("normaliseFigureText, the text a figure is read from", () => {
+  it("reads digits from any script, full width signs and marks, and Arabic separators", () => {
+    expect(normaliseFigureText("\uff04\uff11\uff19\uff0c\uff18\uff15\uff10")).toBe("$19,850");
+    expect(normaliseFigureText("\u0661\u0669\u066c\u0668\u0665\u0660\u066b\u0665")).toBe("19,850.5");
+    expect(normaliseFigureText("\u06f1\u06f9 \u0967\u096f \u09e7\u09ef \u0e51\u0e59")).toBe("19 19 19 19");
+    expect(normaliseFigureText("\ud835\udfcf\ud835\udfd7")).toBe("19");
+  });
+  it("turns figure, thin and narrow spaces into a space, and drops invisible characters next to a digit only", () => {
+    expect(normaliseFigureText("19\u2007850\u2009000\u202f000")).toBe("19 850 000 000");
+    expect(normaliseFigureText("$\u200b19\u200c,850\u2060,0\u00ad00\u200dM")).toBe("$19,850,000M");
+    expect(normaliseFigureText("a\u200bb \ud83d\udc68\u200d\ud83d\udc69")).toBe("a\u200bb \ud83d\udc68\u200d\ud83d\udc69");
+  });
+  it("leaves plain text, superscripts and other number signs as they are", () => {
+    const plain = "Post money $19.85M, 10,234,567 shares.";
+    expect(normaliseFigureText(plain)).toBe(plain);
+    expect(normaliseFigureText("10\u00b2 and \u00bd and \u2469")).toBe("10\u00b2 and \u00bd and \u2469");
   });
 });

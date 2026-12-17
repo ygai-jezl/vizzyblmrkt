@@ -327,8 +327,77 @@ function wordFigure(raw: string): { value: number; precision: number } | null {
   return value > 0 ? { value, precision } : null;
 }
 
-/** Every figure in some words, where it is: digits as read above, and numbers in words. */
-function figuresIn(text: string): Figure[] {
+/** Characters that show nothing, dropped next to a digit: zero width spaces and joiners, the word joiner and a soft hyphen. */
+const INVISIBLE = /[\u200b-\u200d\u2060\u00ad]/;
+const ND = /\p{Nd}/u;
+/** The value of a decimal digit in any script: digits come in runs of ten from zero, so it is its place in its run. */
+function digitOf(cp: number): number {
+  let start = cp;
+  while (start > 0 && ND.test(String.fromCodePoint(start - 1))) start--;
+  return (cp - start) % 10;
+}
+
+/**
+ * Text as the matcher reads it, each character with where it came from: NFKC (full width digits,
+ * signs and letters as their plain forms; a figure space, thin space or narrow no break space as a
+ * space), every decimal digit in any script as 0 to 9 (Arabic, Persian, Devanagari and the rest),
+ * the Arabic thousands separator as a comma and its decimal separator as a dot, and zero width
+ * characters and soft hyphens next to a digit dropped, so they never split a figure from its marks,
+ * its sign or its scale. Superscript and subscript digits stay as
+ * they are, so "10\u00b2" is never 102.
+ */
+function normalisedWithPlaces(text: string): { text: string; from: number[]; to: number[] } {
+  const chars = [...text];
+  let out = "";
+  const from: number[] = [];
+  const to: number[] = [];
+  let at = 0;
+  const digitLike = (c: string | undefined) => !!c && (ND.test(c) || /^[0-9]$/.test(c.normalize("NFKC")));
+  for (let i = 0; i < chars.length; i++) {
+    const c = chars[i]!;
+    const end = at + c.length;
+    if (INVISIBLE.test(c)) {
+      let j = i + 1;
+      while (j < chars.length && INVISIBLE.test(chars[j]!)) j++;
+      if (/\d$/.test(out) || digitLike(chars[j])) {
+        at = end;
+        continue;
+      }
+    }
+    const plain = /\p{No}/u.test(c) ? c : c.normalize("NFKC");
+    for (const x of plain) {
+      const cp = x.codePointAt(0)!;
+      const y = cp > 0x7f && ND.test(x) ? String(digitOf(cp)) : x === "\u066c" ? "," : x === "\u066b" ? "." : x;
+      out += y;
+      for (let k = 0; k < y.length; k++) {
+        from.push(at);
+        to.push(end);
+      }
+    }
+    at = end;
+  }
+  return { text: out, from, to };
+}
+
+/**
+ * The text a figure is read from: the same normalising the matcher does before it reads (see
+ * normalisedWithPlaces), never changing what is stored. Carta in the Room reads with this too.
+ */
+export function normaliseFigureText(text: string): string {
+  return /^[\x00-\x7f]*$/.test(text) ? text : normalisedWithPlaces(text).text;
+}
+
+/** Every figure in some words, where it is in them: read from the normalised text, with places in the words as written. */
+function figuresIn(raw: string): Figure[] {
+  if (/^[\x00-\x7f]*$/.test(raw)) return figuresInPlain(raw);
+  const { text, from, to } = normalisedWithPlaces(raw);
+  const back = (i: number) => (i < from.length ? from[i]! : raw.length);
+  const backEnd = (i: number) => (i <= 0 ? 0 : to[i - 1]!);
+  return figuresInPlain(text).map((f) => ({ ...f, at: back(f.at), end: backEnd(f.end), ...(f.numAt === undefined ? {} : { numAt: back(f.numAt) }) }));
+}
+
+/** Every figure in some plain words, where it is: digits as read above, and numbers in words. */
+function figuresInPlain(text: string): Figure[] {
   const out = digitFigures(text);
   // A scale word that belongs to a figure in digits ("2 million") is no figure of its own.
   let rest = text;

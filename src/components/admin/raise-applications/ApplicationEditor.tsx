@@ -33,7 +33,6 @@ import { APPLICATION_WORDS as W, applicationMessage, limitWords, shortDay } from
 /** How long the page waits before it asks for the cap table a second time. */
 export const CAP_ASK_AGAIN_MS = 2_000;
 
-/** Whether the page should ask for the cap table: not read yet, or not read in time with a chance that asking again helps. */
 /**
  * What the page shows of the cap table above the questions: the figures read, as a closed list, and
  * its line whenever there is one, such as why a read isn't whole, even with no figure to list.
@@ -44,6 +43,7 @@ export function capBlockOf(c: ApplicationCapTable["capTable"] | undefined): { fi
   return null;
 }
 
+/** Whether the page should ask for the cap table: not read yet, or not read in time with a chance that asking again helps. */
 export const needsCapAsk = (v: { capTable?: ApplicationCapTable["capTable"] }) => v.capTable?.state === "later" || (v.capTable?.state === "unread" && v.capTable.again);
 
 /**

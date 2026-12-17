@@ -1,12 +1,36 @@
 import { describe, expect, it } from "vitest";
 import { answerWarnings } from "@/lib/raise/applications/checks";
-import { capHoldsIn, capShownSpansIn, couldHoldCapFigure } from "./match";
+import { capHoldsIn, capMatchText, capShownSpansIn, couldHoldCapFigure } from "./match";
 
 // The cap table's matches in application answers. The hold's own (capHoldsIn) is deliberately
 // lenient, since a hold costs an answer only its place in brand search: a number the cap table gave,
 // at the precision shown, with any currency or none, and a count at any size from two significant
 // digits. A copy of a figure as the list printed it (capShownSpansIn) is never flagged as made up,
 // but only as the whole figure. Every figure is made up.
+
+describe("the words the matches read", () => {
+  it("reads digits from any script, compatibility forms and marks, and maps each character back", () => {
+    for (const [words, read] of [
+      ["１９,８５０,０００", "19,850,000"],
+      ["評価額は１９，８５０，０００円", "評価額は19,850,000円"],
+      ["١٩٬٨٥٠٬٠٠٠", "19,850,000"],
+      ["١٫٥", "1.5"],
+      ["۱۹,۸۵۰,۰۰۰", "19,850,000"],
+      ["₹१२,४०,००,०००", "₹12,40,00,000"],
+      ["19\u2009850\u2009000", "19 850 000"],
+      ["19\u2007850\u202f000", "19 850 000"],
+      ["19,850\u200b,000", "19,850,000"],
+      ["$12,400,\n000", "$12,400,000"],
+    ] as const) {
+      expect(capMatchText(words).text, words).toBe(read);
+    }
+    // A number sign that isn't a digit stays, so "2²" and "2½" are never 22 or 212.
+    expect(capMatchText("2² and 2½").text).toBe("2² and 2½");
+    const { text, from } = capMatchText("Raised ＄１,５００,０００.");
+    expect(from).toHaveLength(text.length + 1);
+    expect(capShownSpansIn("Raised ＄１,５００,０００.", ["$1,500,000"])).toEqual([{ at: 7, end: 17 }]);
+  });
+});
 
 describe("the hold's match", () => {
   it("holds a money figure the cap table gave, written with any currency or none", () => {

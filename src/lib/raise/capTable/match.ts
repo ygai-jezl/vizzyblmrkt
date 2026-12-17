@@ -33,9 +33,75 @@ export function capAnswerValues(reads: ReadonlyArray<Pick<UseRead, "connectionId
   return out;
 }
 
+/** Characters that never show, dropped inside a number: zero width space and joiners, the word joiner, a soft hyphen. */
+const INVISIBLE = /^[\u200b-\u200d\u2060\u00ad]$/u;
+/** Arabic's own thousands and decimal marks. */
+const ARABIC_MARKS: Record<string, string> = { "\u066c": ",", "\u066b": "." };
+/** A digit or a number's mark, on either side of a character that never shows. */
+const NUMBER_PART = /^[\d,.'\u2019 ]$/u;
+
+/** A digit's value in any script: digits come in runs of ten from zero, so it is how many digits sit just below it. */
+function digitOf(c: string): string {
+  let cp = c.codePointAt(0)!;
+  let below = 0;
+  while (below < 60 && /\p{Nd}/u.test(String.fromCodePoint(cp - 1))) {
+    below += 1;
+    cp -= 1;
+  }
+  return String(below % 10);
+}
+
+/**
+ * Some words as the matches read them, never as stored: each character in compatibility form (NFKC:
+ * full width digits and commas, thin, figure and narrow spaces as spaces), a digit of any script
+ * ("١٩", "۱۹", "१२") as its ASCII digit, Arabic's marks as a comma and a point, a character that
+ * never shows dropped inside a number, and a number broken across lines ("12,400,\n000") joined.
+ * Other number signs ("²", "½") stay as they are, so "2²" is never 22. Each character maps back to
+ * the one it came from (`from`, with the words' length last), so a match is blanked where it was
+ * written. The one place the matches normalise words, until the shared cap figure reader
+ * (capFigures.ts) gives its own.
+ */
+export function capMatchText(text: string): { text: string; from: number[] } {
+  const chars = [...text];
+  let out = "";
+  const from: number[] = [];
+  let at = 0;
+  for (let i = 0; i < chars.length; i++) {
+    const c = chars[i]!;
+    let piece: string;
+    if (/\p{Nd}/u.test(c)) piece = digitOf(c);
+    else if (c in ARABIC_MARKS) piece = ARABIC_MARKS[c]!;
+    else if (INVISIBLE.test(c) && NUMBER_PART.test(out.at(-1) ?? "") && /^[\p{Nd},.'\u2019\u066b\u066c]$/u.test(chars[i + 1] ?? "")) piece = "";
+    else if (/\p{No}/u.test(c)) piece = c;
+    else piece = c.normalize("NFKC");
+    for (let k = 0; k < piece.length; k++) {
+      out += piece[k];
+      from.push(at);
+    }
+    at += c.length;
+  }
+  from.push(text.length);
+  // A number broken across lines after a grouping mark is one number.
+  let joined = "";
+  const map: number[] = [];
+  let last = 0;
+  for (const m of out.matchAll(/(?<=\d[,.'\u2019])[ \t]*\r?\n[ \t]*(?=\d)/gu)) {
+    joined += out.slice(last, m.index);
+    map.push(...from.slice(last, m.index));
+    last = m.index! + m[0].length;
+  }
+  joined += out.slice(last);
+  map.push(...from.slice(last));
+  return { text: joined, from: map };
+}
+
+/** Spans in the matches' copy of some words, back where they are in the words. */
+const spansBack = (from: readonly number[], spans: ReadonlyArray<{ at: number; end: number }>) => spans.map(({ at, end }) => ({ at: from[at]!, end: from[end]! }));
+
 /** Where some words hold one of those figures, in order. */
 export function capSpansIn(text: string, values: readonly CapValue[]): Array<{ at: number; end: number }> {
-  return capFiguresIn(text, values).map(({ at, end }) => ({ at, end }));
+  const read = capMatchText(text);
+  return spansBack(read.from, capFiguresIn(read.text, values));
 }
 
 const SPACE = /[\s\u00a0\u202f]+/gu;
@@ -71,9 +137,11 @@ const codeBy = (word: string, side: "before" | "after") => /^\p{Lu}{3}$/u.test(w
  * digits ("1,500,000,000"). So a figure copied from the list is always known, in any currency or
  * grouping, whatever the shared matcher reads, and a made up one around it is still flagged.
  */
-export function capShownSpansIn(text: string, shown: readonly string[]): Array<{ at: number; end: number }> {
+export function capShownSpansIn(words: string, shown: readonly string[]): Array<{ at: number; end: number }> {
+  const read = capMatchText(words);
+  const text = read.text;
   const out: Array<{ at: number; end: number }> = [];
-  for (const s of new Set(shown.map((x) => x.trim()).filter(Boolean))) {
+  for (const s of new Set(shown.map((x) => capMatchText(x.trim()).text).filter(Boolean))) {
     const body = s
       .split(SPACE)
       .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
@@ -90,7 +158,7 @@ export function capShownSpansIn(text: string, shown: readonly string[]): Array<{
       out.push({ at, end });
     }
   }
-  return out.sort((a, b) => a.at - b.at);
+  return spansBack(read.from, out).sort((a, b) => a.at - b.at);
 }
 
 /** A count among the shared matcher's meanings, to match a number in words as a count. */
@@ -170,7 +238,8 @@ function holdFiguresIn(text: string): Array<{ value: number; precision: number; 
  * at least, never a percentage or a multiple. Whether a figure is flagged as made up keeps the
  * shared matcher's rules (capSpansIn). Pure.
  */
-export function capHoldsIn(text: string, numbers: readonly number[], values: readonly CapValue[] = []): boolean {
+export function capHoldsIn(words: string, numbers: readonly number[], values: readonly CapValue[] = []): boolean {
+  const text = capMatchText(words).text;
   const caps = numbers.filter((n) => Number.isFinite(n) && n > 0);
   if (holdFiguresIn(text).some((f) => caps.some((n) => near(Math.round(n / f.precision) * f.precision, f.value)))) return true;
   // Figures in words: by the shared matcher, as counts (no currency) and as each figure read.
@@ -185,6 +254,7 @@ export function capHoldsIn(text: string, numbers: readonly number[], values: rea
  * multiple) other than a year on its own ("2023"), and any figure the shared matcher could match. So
  * a read that fails never holds less than one that answers.
  */
-export function couldHoldCapFigure(text: string): boolean {
+export function couldHoldCapFigure(words: string): boolean {
+  const text = capMatchText(words).text;
   return holdFiguresIn(text).some((f) => !f.year) || capCouldMatch([{ where: "answer", text }]);
 }

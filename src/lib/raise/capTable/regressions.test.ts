@@ -211,23 +211,23 @@ const ROWS: Row[] = [
   { from: "r5 survivors", cap: "r5survivors", text: "We grew 12x last year.", unread: false },
   // Round 5 security forms: digits from other scripts (S1), and scale words (S2).
   ...held("r5 forms", "r5usd", ["Our post money was 19,850,000 after the priced round."]),
-  ...held("r5 forms", "r5usd", ["Our post money was １９,８５０,０００ dollars.", "Post money: ١٩٬٨٥٠٬٠٠٠ USD", "Post money: ۱۹,۸۵۰,۰۰۰"], { fix: "S1" }),
-  ...held("r5 forms", "r5jpy", ["評価額は１９，８５０，０００円です。"], { fix: "S1" }),
-  ...held("r5 forms", "r5inr", ["Post money ₹१२,४०,००,०००"], { fix: "S1" }),
+  ...held("r5 forms", "r5usd", ["Our post money was １９,８５０,０００ dollars.", "Post money: ١٩٬٨٥٠٬٠٠٠ USD", "Post money: ۱۹,۸۵۰,۰۰۰"]),
+  ...held("r5 forms", "r5jpy", ["評価額は１９，８５０，０００円です。"]),
+  ...held("r5 forms", "r5inr", ["Post money ₹१२,४०,००,०००"]),
   // The proof's own Devanagari figure is 12,10,00,000, another number: held only as one that could be.
-  ...unheld("r5 forms", "r5inr", ["Post money ₹१२,१०,००,०००"], true, { fix: "S1" }),
+  ...unheld("r5 forms", "r5inr", ["Post money ₹१२,१०,००,०००"], true),
   ...held("r5 forms", "r5jpy", ["Post money valuation of 1,985万円."], { fix: "S2" }),
   ...held("r5 forms", "r5inr", ["We closed at a post money of ₹12.4 Cr in May 2023.", "Post money Rs. 12.4 Cr."], { fix: "S2" }),
   ...held("r5 forms", "r5eur", ["Bewertung nach der Runde: 19,85 Millionen Euro.", "Valoracion post money de 19,85 millones de euros."], { fix: "S2" }),
   ...held("r5 forms", "r5usd", ["We were valued at $19.85 mil post money.", "Post money of $19 million 850 thousand.", "Post money valuation (USD millions): 19.85", "Post money of nineteen million, eight hundred and fifty thousand dollars."], { fix: "S2" }),
-  ...held("r5 forms", "r5eur", ["Valorisation post money : 19 850 000 €."], { fix: "S1" }),
-  ...held("r5 forms", "r5small", ["７,４５０ shares fully diluted"], { fix: "S1" }),
+  ...held("r5 forms", "r5eur", ["Valorisation post money : 19 850 000 €."]),
+  ...held("r5 forms", "r5small", ["７,４５０ shares fully diluted"]),
   // Round 5 security inversion: never held when read whole but not when unread (S4), and spacing inside a number (S1).
   ...held("r5 inversion", "r5inv", ["We have seven thousand four hundred and fifty shares fully diluted.", "The pool reserves nine hundred and fifty shares.", "2023 options are still free in the pool."], { fix: "S4" }),
-  ...held("r5 inversion", "r5inv", ["Post money: 19,850​,000 dollars."], { fix: "S1" }),
-  ...held("r5 inversion", "r5inv", ["Post money: 19 850 000."], { fix: "S1" }),
+  ...held("r5 inversion", "r5inv", ["Post money: 19,850​,000 dollars."]),
+  ...held("r5 inversion", "r5inv", ["Post money: 19 850 000."]),
   // Round 5 security e2e.
-  ...held("r5 e2e", "r5inr", ["Our post money after the priced round was ₹１２,４０,００,０００."], { fix: "S1" }),
+  ...held("r5 e2e", "r5inr", ["Our post money after the priced round was ₹１２,４０,００,０００."]),
   ...held("r5 e2e", "r5inr", ["Our post money after the priced round was ₹12.4 Cr."], { fix: "S2" }),
 ];
 
@@ -240,7 +240,7 @@ const PROBE: Array<[string, boolean, boolean, string?]> = [
   ["12,4 Mio. EUR", true, true], ["12,4M", true, true], ["€12,4M", true, true],
   ["$19.85M", true, true], ["$19.9M", true, true], ["$20M", true, true], ["19.85 million", true, true],
   ["nineteen point eight five million", true, true], ["twelve point four million", true, true], ["twelve point four million francs", true, true], ["twelve point four million CHF", true, true],
-  ["$12,400,\n000", true, true, "C15"], ["12,400,\n000", true, true, "C15"], ["$12.4\nmillion", true, true], ["12.4\nM", true, true],
+  ["$12,400,\n000", true, true], ["12,400,\n000", true, true], ["$12.4\nmillion", true, true], ["12.4\nM", true, true],
   ["1.5e6", true, true], ["1.5E6", true, true], ["$1.5e6", true, true],
   ["between $1.4M and $1.6M", false, true], ["$1.4M-$1.5M", true, true], ["1.4-1.5M", true, true], ["1.5-2M", true, true, "C14"], ["$1.5–2M", true, true, "C14"],
   ["7,450 shares", true, true], ["950 shares", true, true], ["7450", true, true], ["7.45k", true, true], ["7.45 thousand", true, true],

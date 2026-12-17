@@ -303,8 +303,9 @@ const NOT_BEFORE = new RegExp(`(?:${patternOf(NOT_A_FIGURE_BEFORE).join("|")})$`
 
 /** Any currency sign but the cent sign, which is read after a number as cents. */
 const SIGN = "[^\\P{Sc}\u00a2]";
-// A currency before the number: a code (in brackets or not), letters before "$", Rs or RMB, only at the start of a word, so "fraud 12" names no AUD; or any currency sign.
-const PRE = `(?<pre>(?<!${LETTER})(?:us\\$|ca\\$|au\\$|nz\\$|hk\\$|[casr]\\$|rs\\.?(?=${H}?\\d)|kr\\.?(?=${H}?\\d)|rmb(?=${H}?\\d))|${SIGN}|(?<!${LETTER})(?:${CODES})(?=${H}|\\d)|\\((?:${CODES})\\)(?=${H}?\\d))?${H}?`;
+// A currency before the number: a code (in brackets or not), letters before "$", Rs, kr or RMB, only at the start of a word, so "fraud 12" names
+// no AUD and "naver.co.kr 24/7" no krona; or any currency sign.
+const PRE = `(?<pre>(?<!${LETTER}|\\.)(?:us\\$|ca\\$|au\\$|nz\\$|hk\\$|[casr]\\$|rs\\.?(?=${H}?\\d)|kr\\.?(?=${H}?\\d)|rmb(?=${H}?\\d))|${SIGN}|(?<!${LETTER}|\\.)(?:${CODES})(?=${H}|\\d)|\\((?:${CODES})\\)(?=${H}?\\d))?${H}?`;
 // Lakh groups (15,00,000, kept only with ₹ or INR), comma groups, apostrophe groups (12'000'000), space
 // groups of exactly three digits after the first, as many as there are ("10 240 000 2 classes" is
 // 10,240,000 and 2; two groups then four digits are a phone number, "415 555 0132", see digitsFound), two or more

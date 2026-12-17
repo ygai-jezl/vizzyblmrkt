@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { UseRead } from "@/lib/connectors/byUse";
 import type { MeaningKey } from "@/lib/metrics/meanings";
-import { CAP_MEANINGS_MATCHED, capCouldMatch, capFiguresIn, capPlaceMatches, capValueMatch, capValuesOf, type CapPlace } from "./capFigures";
+import { CAP_MEANINGS_MATCHED, capCouldMatch, capFiguresIn, capPlaceMatches, capPlacesThatCouldMatch, capValueMatch, capValuesOf, type CapPlace } from "./capFigures";
 
 // A made up company's cap table, as readByUse gives it.
 function read(stream: string, rows: Array<{ keys?: Record<string, string | null>; m: Partial<Record<MeaningKey, number | null>> }>): UseRead {
@@ -221,7 +221,20 @@ describe("matching figures against the cap figures", () => {
     // "$19.85M" rewritten as "$19.9M" matches the same post money, so it is kept.
     expect(capPlaceMatches([at("answer", "Valued at $19.9M.")], [at("answer", "Valued at $19.85M.")], FORMS)).toEqual([]);
     expect(capPlaceMatches([at("answer", "Valued at $19.9M and 10.2 million shares.")], [at("answer", "Valued at $19.85M.")], FORMS).map((x) => x.meaning)).toEqual(["capFullyDiluted"]);
-    expect(capPlaceMatches([{ where: "slides.1.blocks.1", values: [{ value: 12_000_000, unit: "money", currency: "USD" }] }], [{ where: "slides.1.blocks.1", values: [{ value: 12_000_000 }] }], TODAY)).toEqual([]);
+    expect(capPlaceMatches([{ where: "slides.1.blocks.1", values: [{ value: 12_000_000, unit: "money", currency: "USD" }] }], [{ where: "slides.1.blocks.1", values: [{ value: 12_000_000, unit: "money", currency: "USD" }] }], TODAY)).toEqual([]);
+  });
+
+  it("keeps a figure only by the same cap figure: the same value in another unit or currency there before keeps nothing", () => {
+    const at = (text: string): CapPlace => ({ where: "slides.3.points.2", key: "s.points", text });
+    const was = (text: string): CapPlace => ({ where: "slides.3.points.1", key: "s.points", text });
+    for (const old of ["12 million bookings a year", "We serve 12,000,000 patients", "A EUR 12M grant"]) {
+      expect(capPlaceMatches([at("Our post money was $12M")], [was(old)], TODAY).map((x) => x.meaning), old).toEqual(["capPostMoney"]);
+      expect(capPlacesThatCouldMatch([at("Our post money was $12M")], [was(old)]), old).toHaveLength(1);
+    }
+    // A typed count there before keeps no money of the same value.
+    expect(capPlaceMatches([{ where: "b", values: [{ value: 12_000_000, unit: "money", currency: "USD" }] }], [{ where: "b", values: [{ value: 12_000_000 }] }], TODAY).map((x) => x.where)).toEqual(["b"]);
+    // The same figure said the same way needs no read at all.
+    expect(capPlacesThatCouldMatch([at("Our post money was $12M")], [was("Raised at $12M")])).toEqual([]);
   });
 
   it("keeps a figure only when it shows the cap figure no more closely than the old one there did", () => {

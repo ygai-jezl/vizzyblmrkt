@@ -26,8 +26,9 @@ import { MEANINGS, type MeaningKey } from "@/lib/metrics/meanings";
  *   "one and a half million", "a hundred and twenty thousand").
  * - A number typed or charted matches only exactly, with at least two significant digits, its unit,
  *   and a currency for money.
- * - Only figures new in their own place are matched (capPlaceMatches): one already in that place
- *   before, or a rewrite of one that matched the same cap figure there, never blocks.
+ * - Only figures new in their own place are matched (capPlaceMatches): a figure that matches a cap
+ *   figure an old figure in that place matched too, showing it no more closely, never blocks. The
+ *   same value in another unit or currency is new.
  */
 
 /** The cap figures matched: every one but money raised and the count of SAFEs. */
@@ -307,18 +308,29 @@ function heldBefore(before: readonly CapPlace[]): Map<string, { figures: Figure[
   return out;
 }
 
-/** Each place's figures and numbers that weren't in that place before. */
+type Typed = { value: number; unit?: string; currency?: string | null };
+/** The same figure said the same way: value, precision, currency, percent and per share. */
+const sameFigure = (a: Figure, b: Figure) => near(a.value, b.value) && near(a.precision, b.precision) && a.currency === b.currency && a.percent === b.percent && a.perShare === b.perShare;
+/** The same number typed: value, unit and currency. */
+const sameTyped = (a: Typed, b: Typed) => near(a.value, b.value) && (a.unit ?? null) === (b.unit ?? null) && (a.currency ?? null) === (b.currency ?? null);
+
+/**
+ * Each place's figures and numbers, with what it held before and those that weren't there before
+ * said the same way (the same value in another unit or currency is new).
+ */
 function newIn(places: readonly CapPlace[], before: readonly CapPlace[]) {
   const held = heldBefore(before);
   return places.map((p) => {
     const had = held.get(keyOf(p)) ?? { figures: [], typed: [] };
-    const old = [...had.figures.map((f) => f.value), ...had.typed.map((v) => v.value)];
-    const isNew = (value: number) => !old.some((h) => near(h, value));
+    const figures = p.text ? figuresIn(p.text) : [];
+    const typed = (p.values ?? []).flatMap((v): Typed[] => (typeof v.value === "number" ? [{ ...v, value: v.value }] : []));
     return {
       place: p,
       had,
-      figures: p.text ? figuresIn(p.text).filter((f) => isNew(f.value)) : [],
-      typed: (p.values ?? []).flatMap((v) => (typeof v.value === "number" && isNew(v.value) ? [{ ...v, value: v.value }] : [])),
+      figures,
+      typed,
+      newFigures: figures.filter((f) => !had.figures.some((h) => sameFigure(h, f))),
+      newTyped: typed.filter((v) => !had.typed.some((h) => sameTyped(h, v))),
     };
   });
 }
@@ -335,7 +347,7 @@ export function capCouldMatch(places: readonly CapPlace[], before: readonly CapP
 /** The places that hold a figure new to them that could match a cap figure, with none read (as capCouldMatch), in order. */
 export function capPlacesThatCouldMatch(places: readonly CapPlace[], before: readonly CapPlace[] = []): CapPlace[] {
   return newIn(places, before)
-    .filter((p) => p.figures.some(couldMatch) || p.typed.some(couldMatchTyped))
+    .filter((p) => p.newFigures.some(couldMatch) || p.newTyped.some(couldMatchTyped))
     .map((p) => p.place);
 }
 
@@ -359,10 +371,10 @@ const shows = (f: { value: number; precision: number }, c: CapValue) => (near(f.
 /**
  * For each place of a write, the first cap figure it holds that is new to that place: its words,
  * then its numbers. `before` is what each place (by `key`, else `where`) held before, in the
- * brand's own words only: a figure already there never matches, nor one that matches a cap figure an
- * old figure there matched while showing it no more closely, so a figure the founder typed, or
+ * brand's own words only: a figure that matches a cap figure is kept only when an old figure there
+ * matched that same cap figure, showing it no more closely. So a figure the founder typed, or
  * "$19.85M" rewritten as "$19.9M", never blocks a change that keeps it, but "$20M" sharpened to
- * "$19,850,000" does.
+ * "$19,850,000" does, and so does "$12M" where "12 million bookings" or "EUR 12M" was.
  */
 export function capPlaceMatches(places: readonly CapPlace[], before: readonly CapPlace[], values: readonly CapValue[]): Array<{ where: string; meaning: MeaningKey; connector: string; connectionId: string }> {
   if (!values.length) return [];

@@ -47,7 +47,7 @@ describe("pageWords", () => {
     expect(words).not.toContain("Join");
   });
 
-  it("covers the full editor's blocks in the page's order, and never a leaderboard's rows", () => {
+  it("covers the full editor's blocks in the page's order, and never a leaderboard", () => {
     const d = moveBlock(fullPage("paper"), "benefits", 1);
     const words = pageWords(d);
     const at = (text: string) => words.indexOf(text);
@@ -59,6 +59,10 @@ describe("pageWords", () => {
     // A draft holds no rows: anything like them is dropped when it is read.
     const withRows = { ...d, blocks: d.blocks.map((b) => (b.kind === "leaderboard" ? { ...b, rows: [{ name: "Ada L." }] } : b)) };
     expect(pageWords(PageDraftSchema.parse(withRows))).not.toContain("Ada L.");
+    // Nor its heading: visitors see it only while the idea has a leaderboard with rows.
+    const board = d.blocks.find((b) => b.kind === "leaderboard")!;
+    expect(board.kind === "leaderboard" && board.heading).toBeTruthy();
+    expect(words).not.toContain(board.kind === "leaderboard" ? board.heading : "");
     expect(pageWords(setHidden(d, "problem", true))).not.toContain("Plants die of guesswork");
   });
 });

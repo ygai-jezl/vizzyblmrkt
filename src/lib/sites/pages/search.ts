@@ -41,8 +41,10 @@ function blockWords(block: Block): string[] {
       return [block.heading, ...block.steps.filter((s) => s.title).flatMap((s) => [s.title, s.line])];
     case "benefits":
       return [block.heading, ...block.items.filter((i) => i.title).flatMap((i) => [i.title, i.line])];
-    // The leaderboard's rows are people's names: only the block's own words are searched.
+    // Visitors see a Leaderboard only while the idea has a leaderboard with rows, which the page's
+    // words can't tell, and its rows are people's names: none of it is searched.
     case "leaderboard":
+      return [];
     case "status_check":
       return [block.heading, block.line];
   }

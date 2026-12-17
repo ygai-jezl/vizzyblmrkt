@@ -296,9 +296,9 @@ const PRE = `(?<pre>(?<!${LETTER})(?:us\\$|ca\\$|au\\$|nz\\$|hk\\$|[casr]\\$|rs\
 // dot groups (10.234.567), digits and a fraction sign ("1\u00bd"), or plain digits with one decimal mark ("0,01985", never 0,019 and 85). After
 // a currency sign, a decimal with no leading zero too ($.21). Never the middle of a number: no digit,
 // dot or comma before it (a dot only after Rs that starts a word, as in Rs.1,98,50,000, never Mrs. or
-// hrs.), no apostrophe group mark after a digit, and no plus sign ("+1 415", a phone number); a quote
-// before a number ('19.85M USD') is fine.
-const NUM = `(?<![\\d,+])(?<!(?<!(?<!${LETTER})rs)\\.)(?<!\\d['\\u2019])(?<num>\\d{1,2}(?:,\\d{2})+,\\d{3}(?![\\d,])(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d{3}){2,}(?:,\\d+)?|\\d{1,3}(?:,\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:['\\u2019]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d+[\\u00bc-\\u00be\\u2150-\\u215e]|\\d+(?:[.,]\\d+)?|(?<=[$£€₹¥])\\.\\d+)`;
+// hrs.), and no apostrophe group mark after a digit; a quote before a number ('19.85M USD') is fine.
+// After a plus sign, only a phone number's shapes are never read (see digitsFound).
+const NUM = `(?<![\\d,])(?<!(?<!(?<!${LETTER})rs)\\.)(?<!\\d['\\u2019])(?<num>\\d{1,2}(?:,\\d{2})+,\\d{3}(?![\\d,])(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d{3}){2,}(?:,\\d+)?|\\d{1,3}(?:,\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:['\\u2019]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d+[\\u00bc-\\u00be\\u2150-\\u215e]|\\d+(?:[.,]\\d+)?|(?<=[$£€₹¥])\\.\\d+)`;
 const LAKHS = /^\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d+)?$/;
 /** A number in exactly two space groups ("415 555"). */
 const SPACE_PAIR = /^\d{1,3}[ \u00a0\u202f]\d{3}$/;
@@ -333,7 +333,7 @@ const HAN_SCALE = "[千百十천백십万萬億亿만억兆조]";
 // "1万2000"): digits and a scale, then more parts, a group's scale after its small parts, and digits
 // with no scale to end it.
 const HAN = `(?<han>(?<![\\d,+])${HN}${HAN_SCALE}(?:(?:${H}?${HN}${HAN_SCALE}|[万萬億亿만억兆조])+(?:${HN}(?![\\d,.]))?|${HN}(?![\\d,.])))`;
-const DIGITS = new RegExp(`${PRE}(?:${HAN}|${NUM}${EXP}${UNIT})(?=${POST}${SHARE})`, "giud");
+const DIGITS = new RegExp(`${PRE}\\+?(?:${HAN}|${NUM}${EXP}${UNIT})(?=${POST}${SHARE})`, "giud");
 
 /** A number in Chinese, Japanese or Korean parts, to its value and the step of its last digit: "1億2千4百万" is 124,000,000 to the million. */
 function hanNumber(raw: string): { value: number; precision: number } | null {
@@ -447,6 +447,9 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
       out.push({ numAt, numEnd: numOnlyEnd, unitEnd: numOnlyEnd, pre, post, share, read: (shown) => ({ readings: [reading(shown)], end: numOnlyEnd }) });
       continue;
     }
+    // After a plus sign, seven or more digits with no groups, or space groups, are a phone number
+    // ("+14155550123", "+1 415 555 0123"); a grouped or scaled figure is read ("+19,850,000 USD", "+500K USD").
+    if (text[numAt - 1] === "+" && (/^\d{7,}$/.test(g.num!) || /[ \u00a0\u202f]/.test(g.num!))) continue;
     // Two space groups then a space and four digits are a phone number ("415 555 0132"), not 415,555.
     if (SPACE_PAIR.test(g.num!) && /^[ \u00a0\u202f]\d{4}/.test(text.slice(numOnlyEnd, numOnlyEnd + 5))) continue;
     const n = numberOf(g.num!);

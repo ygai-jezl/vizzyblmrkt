@@ -285,6 +285,12 @@ export const LaneStateSchema = z.object({
   quietUntil: Iso.optional(),
   /** The last visit that ran intro learning (Work task 32): the edits learner and the check run once a day. */
   introAt: Iso.optional(),
+  /**
+   * Intro learning: for each intro channel, the key of the pairs its last refused learn read (a
+   * name, a full or an unreadable answer), so the same pairs aren't sent to the model again each
+   * day; "" once it learns. A new changed intro changes the key.
+   */
+  introTried: z.record(z.string().max(40), z.string().max(40)).optional(),
 });
 export type LaneState = z.infer<typeof LaneStateSchema>;
 

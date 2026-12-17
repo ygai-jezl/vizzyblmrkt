@@ -62,6 +62,21 @@ export interface EditsLearnerResult {
   rows: number;
   /** A read or write failed part way: the lane tries again on its next visit. */
   failed?: boolean;
+  /** The channels whose tried key changed this visit, for the lane's `introTried`: the pairs a refused learn read, or "" once one learns. */
+  tried?: Record<string, string>;
+}
+
+/** Refusals that the same pairs would meet again: a name, too many or too long, or an answer that couldn't be read. */
+const TRIED_AGAIN_REFUSES = (reason: LearnReason, code?: string) => reason === "trust" || reason === "full" || (reason === "error" && (code === "answer" || code === "empty"));
+
+/** A short key for a set of pairs: the same ids in any order give the same key. */
+export function pairsKey(ids: readonly string[]): string {
+  let h = 0x811c9dc5;
+  for (const ch of [...ids].sort().join("|")) {
+    h ^= ch.charCodeAt(0);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return `${ids.length}.${h.toString(36)}`;
 }
 
 export interface EditsLearnerDeps {
@@ -72,6 +87,8 @@ export interface EditsLearnerDeps {
   loadTenant?: TenantLoad;
   /** Channels with a Go back card open: they never learn while it is. */
   goBackOpen?: () => Promise<ReadonlySet<string>>;
+  /** For each channel, the key of the pairs its last refused learn read (the lane's `introTried`). */
+  tried?: Readonly<Record<string, string>>;
   log?: (entry: LearnLogEntry) => Promise<void> | void;
 }
 
@@ -145,14 +162,17 @@ export async function runEditsLearner(ctx: TenantContext, run: LearnRun, deps: E
   const outcomes: EditsOutcome[] = [];
   let rows = 0;
   let failed = false;
+  const tried: Record<string, string> = {};
   try {
     const pointers = await readBrandPointers(ctx, db);
     if (pointers.pause?.intro) return { skipped: "paused", outcomes, rows };
     const goBack = (await deps.goBackOpen?.()) ?? new Set<string>();
 
     for (const scope of INTRO_SCOPES) {
+      let key: string | null = null;
       const refused = async (reason: LearnReason, code?: string) => {
         outcomes.push({ scope, outcome: "refused", reason, ...(code ? { code } : {}) });
+        if (key && TRIED_AGAIN_REFUSES(reason, code)) tried[scope] = key;
         await log({ outcome: "skipped", reason, ...(code ? { code } : {}) }, scope);
       };
       const pointer = pointers.scopes[scope];
@@ -188,6 +208,12 @@ export async function runEditsLearner(ctx: TenantContext, run: LearnRun, deps: E
       const keptGate = kept.length === pairs.length ? gate : gateOf(scope, pointer, inUse.rules.length > 0, kept, goBack, now);
       if (!("open" in keptGate)) {
         outcomes.push(keptGate);
+        continue;
+      }
+      // The same pairs a refused learn read teach nothing new either.
+      key = pairsKey(kept.map((p) => p.id));
+      if (deps.tried?.[scope] === key) {
+        outcomes.push({ scope, outcome: "waiting", why: "unchanged" });
         continue;
       }
       // The words the kept pairs use as names, as the one writer will work them out from the same pairs.
@@ -248,11 +274,12 @@ export async function runEditsLearner(ctx: TenantContext, run: LearnRun, deps: E
         continue;
       }
       outcomes.push({ scope, outcome: "learned", v: result.v });
+      if (deps.tried?.[scope]) tried[scope] = "";
       await log({ outcome: "learned", via: "edits" }, scope, evidence.length);
     }
   } catch (err) {
     console.warn("[loops] the edits learner failed for a brand", err instanceof Error ? err.message.slice(0, 200) : "error");
     failed = true;
   }
-  return { outcomes, rows, ...(failed ? { failed } : {}) };
+  return { outcomes, rows, ...(failed ? { failed } : {}), ...(Object.keys(tried).length ? { tried } : {}) };
 }

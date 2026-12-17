@@ -492,6 +492,43 @@ describe("intro learning in the lane (RAISE_INTRO_LEARNING_ENABLED, Work task 32
     expect(after.seen).toEqual(before.seen);
   });
 
+  it("keeps the pairs a refused learn read, so the next day's visit doesn't send them to the model again", async () => {
+    brand("ten_hearth");
+    for (const [id, day] of [["ct_ada", "2026-12-14"], ["ct_ben", "2026-12-15"]] as const) {
+      db.seed("contacts", id, { tenantId: "ten_hearth", contactKey: `${id}@example.test`, email: `${id}@example.test`, firstName: id.slice(3) });
+      db.seed("person_messages", `pm_${id}`, {
+        id: `pm_${id}`,
+        tenantId: "ten_hearth",
+        personId: id,
+        direction: "out",
+        channel: "linkedin",
+        subject: "",
+        body: "Hi there, a friend suggested I write. Open to a short call next week?",
+        privacyLine: null,
+        offered: { subject: "", body: "Hello, I am building scheduling for clinics. Could we find twenty minutes for a call?" },
+        drafted: true,
+        edited: true,
+        docId: null,
+        n: null,
+        source: "i_sent_it",
+        at: `${day}T09:00:00.000Z`,
+        by: "u_admin",
+      });
+    }
+    let calls = 0;
+    const introLearner = {
+      synthesize: async () => {
+        calls += 1;
+        return JSON.stringify({ rules: ["Mention Ada first."] });
+      },
+    };
+    await lane({ introLearner });
+    expect(calls).toBe(1);
+    expect((await readLaneState(ctx, db)).introTried?.["intro.linkedin"]).toMatch(/^2\./);
+    await lane({ introLearner, now: () => new Date(NOW.getTime() + 25 * 3_600_000) });
+    expect(calls).toBe(1);
+  });
+
   it("tries again on the next visit when the open Go back cards can't be read", async () => {
     brand("ten_hearth");
     await lane({

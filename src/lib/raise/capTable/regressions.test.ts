@@ -247,7 +247,7 @@ const PROBE: Array<[string, boolean, boolean, string?]> = [
   ["between $1.4M and $1.6M", false, true], ["$1.4M-$1.5M", true, true], ["1.4-1.5M", true, true], ["1.5-2M", true, true], ["$1.5–2M", true, true],
   ["7,450 shares", true, true], ["950 shares", true, true], ["7450", true, true], ["7.45k", true, true], ["7.45 thousand", true, true],
   ["2023", false, true], ["in 2023 we", false, false], ["20%", false, false], ["3x", false, false], ["12-percent", false, false], ["12 pc", false, false], ["12 percent", false, false],
-  ["12x", false, false], ["12 x", false, false], ["12 times", false, false, "C4"], ["12th", false, false, "C4"],
+  ["12x", false, false], ["12 x", false, false], ["12 times", false, false], ["12th", false, false],
   ["12 employees", true, true], ["12-person team", true, true], ["12pc", false, false], ["12 PC", false, false], ["12 pcs", true, true], ["12 pieces", true, true],
   ["4 clinics", false, false], ["2 SAFEs", false, false], ["1,500,000", true, true], ["1.5 million", true, true], ["one and a half million", true, true], ["1.5M users", true, true],
   ["$1.5 million", true, true], ["USD 1.5M", true, true], ["1.50M", true, true], ["1.500M", true, true],

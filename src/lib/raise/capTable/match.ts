@@ -98,10 +98,10 @@ export function capMatchText(text: string): { text: string; from: number[] } {
 /** Spans in the matches' copy of some words, back where they are in the words. */
 const spansBack = (from: readonly number[], spans: ReadonlyArray<{ at: number; end: number }>) => spans.map(({ at, end }) => ({ at: from[at]!, end: from[end]! }));
 
-/** Where some words hold one of those figures, in order. */
+/** Where some words hold one of those figures, in order: never a multiple or a percentage the shared matcher read as one ("12x"). */
 export function capSpansIn(text: string, values: readonly CapValue[]): Array<{ at: number; end: number }> {
   const read = capMatchText(text);
-  return spansBack(read.from, capFiguresIn(read.text, values));
+  return spansBack(read.from, capFiguresIn(read.text, values).filter((f) => !NOT_A_FIGURE.test(read.text.slice(f.end))));
 }
 
 const SPACE = /[\s\u00a0\u202f]+/gu;
@@ -200,8 +200,11 @@ function scaleAt(rest: string): { factor: number; length: number } | null {
   return han ? { factor: HAN_SCALE[han[1]!]!, length: han[0].length } : null;
 }
 
-/** A percentage or a multiple is never a cap table figure: "12%", "12 percent", "12-percent", "12 pc", "4x". */
-const NOT_A_FIGURE = /^[\s  -]?(?:%|per\s?cent|percent|pc(?![\p{L}])|x(?![\p{L}]))/iu;
+/**
+ * A percentage, a multiple or an ordinal is never a cap table figure, on any read: "12%", "12
+ * percent", "12 pct", "12 pc", "4x", "12×", "12 times", "12-fold", "12th".
+ */
+const NOT_A_FIGURE = /^(?:[\s\u00a0\u202f-]?(?:%|per\s?cent|percent|pct|pc|x|×|times|fold)|st|nd|rd|th)(?![\p{L}])/iu;
 /** A run of digits with grouping or decimal marks between them; a space only before a group of three. */
 const RUN = /(?<![\p{N}])\d+(?:(?:[,.'’]|[   ](?=\d{3}(?!\d)))\d+)*/gu;
 const GAP = /[   ]/;
@@ -365,7 +368,7 @@ function wordFigures(text: string): HoldFigure[] {
       smallestDecimals = decimals;
     }
     const rest = text.slice(words[end]!.index! + words[end]![0].length);
-    if (NOT_A_FIGURE.test(rest) || /^\s*(?:times|fold)(?![\p{L}])/iu.test(rest)) continue;
+    if (NOT_A_FIGURE.test(rest)) continue;
     const precision = smallest * 10 ** -smallestDecimals;
     out.push({ value: total, precision, sig: "", decimal: false, digits: shownDigits(total, precision), year: false });
     i = end;

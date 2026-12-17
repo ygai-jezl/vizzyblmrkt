@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { answerWarnings } from "@/lib/raise/applications/checks";
-import { capHoldsIn, capMatchText, capShownSpansIn, couldHoldCapFigure } from "./match";
+import { capHoldsIn, capMatchText, capShownSpansIn, capSpansIn, couldHoldCapFigure, type CapValue } from "./match";
 
 // The cap table's matches in application answers. The hold's own (capHoldsIn) is deliberately
 // lenient, since a hold costs an answer only its place in brand search: a number the cap table gave,
@@ -78,7 +78,17 @@ describe("the hold's match", () => {
     expect(couldHoldCapFigure("The pool reserves nine hundred and fifty shares.")).toBe(true);
   });
 
-  it("could hold any figure of two significant digits while the cap table can't be read, but never a year, a percentage or a multiple", () => {
+  it("never holds or matches a multiple, a percentage or an ordinal, on any read", () => {
+    const twelve: CapValue = { meaning: "capFullyDiluted", connector: "Ledgerly", connectionId: "dcn_cccccccccccccccccccc", money: false, currency: null, value: 12 };
+    for (const f of ["Our last fund returned 12x.", "12× revenue", "Revenue grew 12 times.", "A 12-fold return.", "Up 12 pct.", "Up 12 pc.", "Up 12%.", "Our 12th hire."]) {
+      expect(capHoldsIn(f, [12]), f).toBe(false);
+      expect(couldHoldCapFigure(f), f).toBe(false);
+      expect(capSpansIn(f, [twelve]), f).toEqual([]);
+    }
+    expect(capHoldsIn("We trade at a 20x revenue multiple.", [19.85])).toBe(false);
+  });
+
+    it("could hold any figure of two significant digits while the cap table can't be read, but never a year, a percentage or a multiple", () => {
     for (const f of ["We have 7,450 shares.", "Pool: 950.", "19,850,000 post money.", "CHF 12.4M.", "We raised $2.5M."]) expect(couldHoldCapFigure(f), f).toBe(true);
     for (const f of ["We are 3 founders.", "Founded in 2019.", "We grew 40% a month.", "A 12-percent stake.", "Up 12 pc.", "3x in a year.", "We raised $2M.", "We serve cafés."]) expect(couldHoldCapFigure(f), f).toBe(false);
   });

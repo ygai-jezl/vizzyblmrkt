@@ -171,7 +171,16 @@ async function readCapValues(ctx: TenantContext, deps: CapMatchDeps, byBrand: Ma
     return { closed: CAP_UNCHECKED_WORDS };
   }
   const closed = r.failed.map(closedWords);
-  r.failed.forEach((f, i) => log(closed[i] ? "[raise] cap table check couldn't read, so the write waits" : "[raise] cap table check read nothing from the tool, so the write goes unchecked", { host: f.connectorId ? hostOf(f.connectorId) : "unknown", code: f.code }));
+  // One line per check for each host and code, not one per stream: every stream of an unconfirmed account fails alike.
+  const said = new Set<string>();
+  r.failed.forEach((f, i) => {
+    const line = closed[i] ? "[raise] cap table check couldn't read, so the write waits" : "[raise] cap table check read nothing from the tool, so the write goes unchecked";
+    const detail = { host: f.connectorId ? hostOf(f.connectorId) : "unknown", code: f.code };
+    const key = `${line}\n${detail.host}\n${detail.code}`;
+    if (said.has(key)) return;
+    said.add(key);
+    log(line, detail);
+  });
   const why = closed.find((w) => w !== null);
   if (why) return { closed: why };
   const values = capValuesOf(r.reads);

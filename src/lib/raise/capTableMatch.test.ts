@@ -240,6 +240,18 @@ describe("the check's budget", () => {
     expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, deps({ reads: [], failed: [] }).d)).toEqual([]);
   });
 
+  it("logs one line a check for each host and code, not one a stream", async () => {
+    const streams = ["cap_totals", "share_classes", "option_pool", "valuations", "rounds", "round_values", "convertibles"];
+    const unconfirmed = deps({ reads: [], failed: streams.map((stream) => ({ connectionId: "dcn_cap", connectorId: "carta", code: "account_unconfirmed", stream })) });
+    expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, unconfirmed.d)).toEqual([]);
+    expect(unconfirmed.d.log).toHaveBeenCalledTimes(1);
+    expect(unconfirmed.d.log).toHaveBeenCalledWith("[raise] cap table check read nothing from the tool, so the write goes unchecked", { host: "mcp.app.carta.com", code: "account_unconfirmed" });
+    // Two codes are two lines.
+    const mixed = deps({ reads: [], failed: [...streams.map((stream) => ({ connectionId: "dcn_cap", connectorId: "carta", code: "role_refused", stream })), { connectionId: "dcn_cap", connectorId: "carta", code: "query_refused", stream: "rounds" }] });
+    await capTableIssues(ACME, { places: [text("$19.9M")] }, mixed.d);
+    expect(mixed.d.log).toHaveBeenCalledTimes(2);
+  });
+
   it("waits, saying what to do, on every failure that isn't Carta's own: ours, our settings, a sign in, a person's pause, or a code it doesn't know", async () => {
     const failing = (f: UseResult["failed"][number]) => deps({ reads: CAP.reads, failed: [f] });
     const unchecked = (words: string) => [{ where: null, code: "cap_unchecked", words }];

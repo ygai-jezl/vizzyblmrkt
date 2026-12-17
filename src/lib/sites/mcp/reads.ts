@@ -16,7 +16,9 @@ import type { Campaign } from "@/lib/types/campaign";
 import type { LaunchPage } from "@/lib/types/launchPage";
 import { isClosed } from "@/lib/waitlist/closed";
 import { isSearchEnabled } from "@/lib/search/flags";
-import { isSitesBlocksEnabled, isSitesLooksEnabled, isSitesPagesEnabled, isSitesPublishEnabled } from "../flags";
+import { isBlockShown } from "../blocks/schema";
+import { isSitesBlocksEnabled, isSitesFullEditorEnabled, isSitesLooksEnabled, isSitesPagesEnabled, isSitesPublishEnabled } from "../flags";
+import { getSitePageVersion } from "../pages/service";
 import { pageAddress } from "../pages/paths";
 import { pageOrigins } from "../origins";
 import { pageStatus } from "../launchPages";
@@ -123,7 +125,9 @@ function ideaLine(c: Campaign, hasPage?: boolean) {
  * The idea's page made from blocks at its own address (SITES_BLOCKS_ENABLED; off: undefined, so the
  * answer is as before): its live version, look and address, whether the draft has changes since,
  * and what visitors see there now. Null before Make a page. Never the draft's words: get the live
- * words from search_brand (kind page).
+ * words from search_brand (kind page). With SITES_FULL_EDITOR_ENABLED, also `blocks`: the live
+ * page's blocks in order, each with its kind and whether visitors see it (null before the first
+ * publish), so an agent knows what the page holds without its words.
  */
 async function hostedPageOf(call: SitesCall, c: Campaign) {
   if (!isSitesBlocksEnabled()) return undefined;
@@ -132,6 +136,7 @@ async function hostedPageOf(call: SitesCall, c: Campaign) {
   const takenDown = isSitesPublishEnabled() && Boolean(await getPageTakedown(call.ctx.tenantId, c.id, call.deps.controlDb).catch(() => null));
   // The address shows the live page for every status but Exploring, which keeps the sign up page.
   const visitorsSee = takenDown ? "not_available" : page.liveVersion && c.idea?.status !== "exploring" ? "this_page" : "signup_page";
+  const live = isSitesFullEditorEnabled() && page.liveVersion ? await getSitePageVersion(call.ctx, c.id, page.liveVersion, { db: dbOf(call) }).catch(() => null) : null;
   return {
     liveVersion: page.liveVersion,
     liveSince: day(page.liveSince),
@@ -140,6 +145,7 @@ async function hostedPageOf(call: SitesCall, c: Campaign) {
     draftChanged: page.draftChanged,
     visitorsSee,
     takenDown,
+    ...(isSitesFullEditorEnabled() ? { blocks: live ? live.draft.blocks.map((b) => ({ kind: b.kind, shows: isBlockShown(b) })) : null } : {}),
   };
 }
 
@@ -230,7 +236,7 @@ const getIdea = sitesTool({
   name: "get_idea",
   title: "Read an idea",
   description:
-    "One idea in full: what the team expects and for whom, its goal, audience and tone, its languages, the pages connected to it with their last check, and its page made from blocks (hostedPage): the live version, its look and address, whether the draft has changes, and what visitors see there now.",
+    "One idea in full: what the team expects and for whom, its goal, audience and tone, its languages, the pages connected to it with their last check, and its page made from blocks (hostedPage): the live version, its look and address, whether the draft has changes, what visitors see there now, and, where it has them, the live page's blocks in order (each one's kind and whether it shows).",
   kind: "read",
   input: z.object({ idea: IdeaId.describe("The idea's id, from list_ideas.") }).strict(),
   run: async (call, args) => {

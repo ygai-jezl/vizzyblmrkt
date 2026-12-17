@@ -16,7 +16,7 @@ import { firstDraft } from "../blocks/firstDraft";
 import type { PageDraft } from "../blocks/schema";
 import { runPageChecks } from "../pages/checkRunner";
 import { getSitePage, makeSitePage, saveSitePageDraft, type ServiceResult } from "../pages/service";
-import { applyFloor, type FloorResult, type ModelPage } from "./floor";
+import { applyFloor, fillDraft, type FloorResult, type ModelPage } from "./floor";
 import { planPage, type PagePlan } from "./plan";
 import { avoidText, askText, brandFacts, fenced, ideaFacts, knowledgeText, questionsText, quotesText, rewriteWith, THINKING, voiceText, WRITE_PROMPT, WRITE_TIMEOUT_MS } from "./prompt";
 import { gatherPageSources, type PageSources, type SourceDeps } from "./sources";
@@ -27,7 +27,9 @@ import { gatherPageSources, type PageSources, type SourceDeps } from "./sources"
  * structured output, then the floor in code (floor.ts), then the checks Publish runs. Saved as the
  * idea's page when it has none, or in place of its draft; the live version never changes. A draft
  * that isn't what's live is replaced only when the person said Replace the draft, and a draft
- * changed while Vizzy wrote is never overwritten. On any failure nothing is saved.
+ * changed while Vizzy wrote is never overwritten. Vizzy writes its six blocks into the page as the
+ * person arranged it (fillDraft): their order, the blocks Vizzy doesn't write and the ones they took
+ * off stay as they were. On any failure nothing is saved.
  */
 
 export interface WriteInput {
@@ -133,19 +135,20 @@ export async function writeIdeaPage(ctx: TenantContext, input: WriteInput, deps:
     { page: modelPage, sources, quotes: plan.quotes, questions: plan.questions, look: input.look, fallback, ids: page?.draft.blocks.map((b) => b.id) },
     rewriteWith(sources, usage, generate),
   );
+  const draft = fillDraft(floor.draft, page?.draft);
   const check = deps.check ?? ((d: PageDraft, c: Campaign, t: Tenant | null) => runPageChecks(ctx, d, c, t));
   const pageDeps = { db: deps.db, tenant: sources.tenant, check, ...(deps.nowMs !== undefined ? { nowMs: deps.nowMs } : {}) };
 
   let saved: SitePage | null;
   let checks: PageCheck[];
   if (!page) {
-    const made = await makeSitePage(ctx, input.campaignId, { ...pageDeps, vizzy: { draft: floor.draft, by: "vizzy" } });
+    const made = await makeSitePage(ctx, input.campaignId, { ...pageDeps, vizzy: { draft, by: "vizzy" } });
     // Someone made the page while Vizzy wrote: their draft stays.
     if (!made.ok) return made.error === "page_exists" ? { ok: false, status: 409, error: "draft_changed" } : made;
     saved = made.value;
     checks = made.value.draftChecks;
   } else {
-    const r = await saveSitePageDraft(ctx, input.campaignId, floor.draft, { ...pageDeps, expectUpdatedAt: page.updatedAt, by: "vizzy" });
+    const r = await saveSitePageDraft(ctx, input.campaignId, draft, { ...pageDeps, expectUpdatedAt: page.updatedAt, by: "vizzy" });
     if (!r.ok) return r;
     checks = r.value.draftChecks;
     saved = await getSitePage(ctx, input.campaignId, deps);

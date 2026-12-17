@@ -128,6 +128,15 @@ describe("site_page canvas kind", () => {
     expect(await call(A, { mode: "publish", scope: { campaignId: "box" } })).toMatchObject({ ok: false, status: 400 });
   });
 
+  it("changes only the six blocks Vizzy writes: a block a person added is theirs, and costs nothing", async () => {
+    await makeSitePage(A, "box", { db, tenant, nowMs: NOW - 5000 });
+    for (const block of ["problem", "how_it_works", "benefits", "leaderboard", "status_check"]) {
+      expect(await call(A, { mode: "change", block, ask: "Shorter", scope: { campaignId: "box" } })).toMatchObject({ ok: false, status: 400, error: "block_not_vizzy" });
+    }
+    expect(await call(A, { mode: "change", block: "sidebar", ask: "Shorter", scope: { campaignId: "box" } })).toMatchObject({ ok: false, status: 400, error: "invalid_input" });
+    expect(generate).not.toHaveBeenCalled();
+  });
+
   it("holds each action to its own limit per brand", async () => {
     await makeSitePage(A, "box", { db, tenant, nowMs: NOW - 5000 });
     await call(A, { mode: "plan", scope: { campaignId: "box" } });

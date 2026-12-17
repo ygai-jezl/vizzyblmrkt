@@ -1,7 +1,7 @@
 import { aiTellsIn } from "@/lib/content/writingRules";
 import type { PageLookKey } from "@/lib/looks/keys";
 import { fit } from "../blocks/firstDraft";
-import { BLOCK_LIMITS, blockOf, cleanText, COUNT_TOKEN, findBlock, PageDraftSchema, VIZZY_BLOCK_KINDS, type PageDraft, type Quote } from "../blocks/schema";
+import { BLOCK_LIMITS, blockOf, cleanText, COUNT_TOKEN, findBlock, isVizzyBlockKind, PageDraftSchema, VIZZY_BLOCK_KINDS, type PageDraft, type Quote } from "../blocks/schema";
 import type { QuoteCandidate } from "./plan";
 import type { PageSources } from "./sources";
 
@@ -488,4 +488,23 @@ export async function applyFloor(input: FloorInput, rewrite: Rewrite | null): Pr
     ],
   });
   return { draft, rewritten, fellBack, droppedQuotes: dropped };
+}
+
+/**
+ * Vizzy's six blocks put into the person's page (SITES_FULL_EDITOR_ENABLED lets them arrange it):
+ * each of the six Vizzy wrote takes the place, and the id, of the person's block of that kind;
+ * their order stays, every block Vizzy doesn't write stays as it is, and any of the six they took
+ * off stays off. A page with none yet gets the six as Vizzy wrote them. On a page of the six in
+ * their first order this is the written draft with the page's ids, as before. Pure.
+ */
+export function fillDraft(written: PageDraft, person: PageDraft | null | undefined): PageDraft {
+  if (!person) return written;
+  const byKind = new Map(written.blocks.map((b) => [b.kind, b]));
+  return PageDraftSchema.parse({
+    look: written.look,
+    blocks: person.blocks.map((b) => {
+      const mine = isVizzyBlockKind(b.kind) ? byKind.get(b.kind) : undefined;
+      return mine ? { ...mine, id: b.id } : b;
+    }),
+  });
 }

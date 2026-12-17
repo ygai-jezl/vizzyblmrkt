@@ -5,7 +5,7 @@ import { pageTokens } from "@/lib/looks/tokens";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { countAction } from "@/lib/plans/meter";
 import { loadThemeInput, type ThemeInput } from "@/lib/raise/docs/theme";
-import { isBlockShown, VIZZY_BLOCK_KINDS, type Block, type BlockKind, type PageDraft } from "@/lib/sites/blocks/schema";
+import { BLOCK_KINDS, isBlockShown, isVizzyBlockKind, type Block, type BlockKind, type PageDraft } from "@/lib/sites/blocks/schema";
 import { isVizzySitesEnabled } from "@/lib/sites/flags";
 import { getSitePage } from "@/lib/sites/pages/service";
 import { pageViewUrl } from "@/lib/sites/pages/search";
@@ -52,8 +52,8 @@ const SitePageInput = z.object({
   ask: z.string().trim().max(1000).optional(),
   /** write: the person pressed Replace the draft. */
   replace: z.boolean().optional(),
-  /** change: the block to change. */
-  block: z.enum(VIZZY_BLOCK_KINDS).optional(),
+  /** change: the block to change: one of the six Vizzy writes (block_not_vizzy for the others). */
+  block: z.enum(BLOCK_KINDS).optional(),
 });
 
 export interface SitePageDeps extends WriteDeps {
@@ -172,6 +172,9 @@ export async function authorSitePage({ ctx, input }: CanvasAuthorArgs, deps: Sit
   if (req.mode === "write" && !req.look) return refused(400, "invalid_input", ["look: one of the plan's looks"]);
   if (req.mode === "change" && !req.block && !req.look) return refused(400, "invalid_input", ["block or look: what to change"]);
   if (req.mode === "change" && req.block && !req.ask) return refused(400, "invalid_input", ["ask: what should change in the block"]);
+  // The blocks a person adds in the full editor are theirs to write: Vizzy changes the six it writes.
+  const vizzyBlock = req.block && isVizzyBlockKind(req.block) ? req.block : null;
+  if (req.mode === "change" && req.block && !vizzyBlock) return refused(400, "block_not_vizzy");
   if (!(await (deps.granted ?? ((c) => brandCanUse(c, "site_build")))(ctx))) return refused(403, "not_included");
   const limit = req.mode === "plan" ? PAGE_PLAN_LIMIT : req.mode === "write" ? PAGE_WRITE_LIMIT : PAGE_CHANGE_LIMIT;
   if (await (deps.limited ?? ((c, l) => isRateLimited(`tenant:${c.tenantId}`, l, { db: deps.db })))(ctx, limit)) return refused(429, "rate_limited");
@@ -204,7 +207,7 @@ export async function authorSitePage({ ctx, input }: CanvasAuthorArgs, deps: Sit
     return saved(page, pageCard(page, CARD_WORDS.drafted(idea), checks), summary, created ? "created" : "rewritten");
   }
 
-  const r = await changeIdeaPage(ctx, { campaignId, block: req.block, ask: req.ask, look: req.block ? null : req.look }, deps);
+  const r = await changeIdeaPage(ctx, { campaignId, block: vizzyBlock, ask: req.ask, look: vizzyBlock ? null : req.look }, deps);
   if (!r.ok) return refused(r.status, r.error);
   const { page, idea, what, block, changed, checks } = r.value;
   if (what === "look") {

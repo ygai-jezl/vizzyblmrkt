@@ -3,7 +3,9 @@ import type { Campaign } from "@/lib/types/campaign";
 import type { Tenant } from "@/lib/types/tenant";
 import { firstDraft } from "../blocks/firstDraft";
 import { blockOf, findBlock } from "../blocks/schema";
-import { applyFloor, foundWordForWord, holdsContact, knownNumbers, numbersIn, phoneIn, quotesSomeone, stripLinks, undash, unsourcedNumbers, type ModelPage, type Rewrite } from "./floor";
+import { addBlock, moveBlock, removeBlock } from "../blocks/order";
+import { fullPage } from "../blocks/testing/fullPage";
+import { applyFloor, fillDraft, foundWordForWord, holdsContact, knownNumbers, numbersIn, phoneIn, quotesSomeone, stripLinks, undash, unsourcedNumbers, type ModelPage, type Rewrite } from "./floor";
 import { findQuotes } from "./plan";
 import type { PageSources } from "./sources";
 
@@ -350,5 +352,50 @@ describe("applyFloor", () => {
   it("ignores questions it wasn't offered and repeats", async () => {
     const r = await applyFloor(input(model({ faq: [{ q: 0, answer: "x" }, { q: 3, answer: "y" }, { q: 1, answer: "In a box." }, { q: 1, answer: "Again." }] })), null);
     expect(findBlock(r.draft, "faq")!.items).toEqual([{ question: "How do you deliver plants safely?", answer: "In a box." }]);
+  });
+});
+
+describe("fillDraft", () => {
+  // Vizzy's six, as written for a new page, and a page the person arranged.
+  const written = () => {
+    const d = fullPage("bold");
+    return { look: "showcase" as const, blocks: d.blocks.filter((b) => ["hero", "waitlist", "count", "proof", "faq", "footer"].includes(b.kind)).map((b) => ({ ...b, id: `w-${b.kind}` })) };
+  };
+  const kinds = (d: { blocks: Array<{ kind: string }> }) => d.blocks.map((b) => b.kind);
+
+  it("gives a new page the six as written", () => {
+    const w = written();
+    expect(fillDraft(w, null)).toBe(w);
+    expect(fillDraft(w, undefined)).toBe(w);
+  });
+
+  it("writes the six into the person's page, keeping its order, its ids and every block Vizzy doesn't write", () => {
+    const person = moveBlock(fullPage("paper"), "faq", 2);
+    const out = fillDraft(written(), person);
+    expect(kinds(out)).toEqual(kinds(person));
+    expect(out.blocks.map((b) => b.id)).toEqual(person.blocks.map((b) => b.id));
+    expect(out.look).toBe("showcase");
+    for (const b of out.blocks) {
+      const mine = written().blocks.find((w) => w.kind === b.kind);
+      if (mine) expect(b).toEqual({ ...mine, id: b.id });
+      else expect(b).toEqual(person.blocks.find((p) => p.kind === b.kind));
+    }
+  });
+
+  it("leaves off any of the six the person took off", () => {
+    const person = removeBlock(removeBlock(fullPage("paper"), "faq"), "proof");
+    const out = fillDraft(written(), person);
+    expect(kinds(out)).toEqual(kinds(person));
+    expect(kinds(out)).not.toContain("faq");
+    expect(kinds(out)).not.toContain("proof");
+  });
+
+  it("on today's page of the six in order, is the written draft with the page's ids, as before", () => {
+    const first = firstDraft({ waitlistName: "Rare plant box", hideCounts: false, configurationStyleJson: {} }, { tenantName: "Fernhill Plants", look: { key: "paper" } }, "en");
+    const w = written();
+    expect(fillDraft(w, first)).toEqual({ look: w.look, blocks: w.blocks.map((b, i) => ({ ...b, id: first.blocks[i]!.id })) });
+    // A block the person added stays where they put it.
+    const added = addBlock(first, { id: "problem", kind: "problem", hidden: false, heading: "Plants die of guesswork", body: "" }, first.blocks[0]!.id);
+    expect(kinds(fillDraft(w, added))).toEqual(["hero", "problem", "waitlist", "count", "proof", "faq", "footer"]);
   });
 });

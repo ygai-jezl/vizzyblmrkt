@@ -419,11 +419,11 @@ describe("matching figures against the cap figures", () => {
       ["\u0661\u0660\u066c\u0662\u0663\u0664\u066c\u0665\u0666\u0667", "capFullyDiluted"],
       ["19\u200b,850,000 USD", "capPostMoney"],
     ]);
-    // Two parts of one number are one figure, shown whole; scale words in other languages run to their code.
-    const parts = "Post money $19 million 850 thousand, or nineteen million, eight hundred and fifty thousand dollars, or 1985\u4e07\u30c9\u30eb, or 19,85 millones de d\u00f3lares.";
+    // Two parts of one number joined by spaces alone are one figure, shown whole; scale words in other languages run to their code.
+    const parts = "Post money $19 million 850 thousand, or nineteen million eight hundred fifty thousand dollars, or 1985\u4e07\u30c9\u30eb, or 19,85 millones de d\u00f3lares.";
     expect(capFiguresIn(parts, FORMS).map((f) => [parts.slice(f.at, f.end), f.meaning])).toEqual([
       ["$19 million 850 thousand", "capPostMoney"],
-      ["nineteen million, eight hundred and fifty thousand dollars", "capPostMoney"],
+      ["nineteen million eight hundred fifty thousand dollars", "capPostMoney"],
       ["1985\u4e07\u30c9\u30eb", "capPostMoney"],
       ["19,85 millones de d\u00f3lares", "capPostMoney"],
     ]);

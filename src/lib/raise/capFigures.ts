@@ -559,8 +559,8 @@ function figureOf(fd: Found, preShared: boolean, postShared: boolean, given?: st
   return { at, end, readings: unique(readings) };
 }
 
-/** What may sit between two parts of one number on one line: a space, a comma or "and", each at most 8 spaces long. */
-const JOIN = /^[ \t\u00a0]{0,8},?[ \t\u00a0]{0,8}(?:and[ \t\u00a0]{1,8})?$/i;
+/** What may sit between two parts of one number: spaces alone, or nothing after a Chinese, Japanese or Korean scale. */
+const JOIN = /^[ \t]{0,8}$/;
 
 /** Every figure in some plain words, where it is: digits as read above, and numbers in words, a number in two parts as one. */
 function figuresInPlain(text: string): Figure[] {
@@ -598,13 +598,13 @@ function figuresInPlain(text: string): Figure[] {
 
 /**
  * Two parts of one number as one figure: a part that ends with a scale and shows it whole ("$19
- * million", "₹1 Cr") and a smaller part right after it, with spaces, a comma or "and" between them
- * and no code before it ("850 thousand", "98.5 L", read in the first part's currency), so "$19
- * million, 850 thousand" is $19,850,000 to the thousand. The parts' own readings stay on the figure, so a part
+ * million", "₹1 Cr") and a smaller part right after it, with spaces alone between them and no code
+ * before it ("850 thousand", "98.5 L", read in the first part's currency), so "$19 million 850
+ * thousand" is $19,850,000 to the thousand. The parts' own readings stay on the figure, so a part
  * that is a cap figure on its own still matches. Null when they aren't one number.
  */
 function joinOf(text: string, a: Figure, fd: Found, b: Figure, postShared: boolean): Figure | null {
-  if (b.at < a.end || b.at - a.end > 28 || !JOIN.test(text.slice(a.end, b.at))) return null;
+  if (b.at < a.end || b.at - a.end > 8 || !JOIN.test(text.slice(a.end, b.at))) return null;
   const joined: Reading[] = [];
   let end = b.end;
   for (const ra of a.readings) {

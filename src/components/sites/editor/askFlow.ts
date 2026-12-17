@@ -1,4 +1,4 @@
-import type { Block, PageDraft } from "@/lib/sites/blocks/schema";
+import { isVizzyBlockKind, type Block, type PageDraft } from "@/lib/sites/blocks/schema";
 import type { PageCheck } from "@/lib/types/sitePage";
 import type { SaveStatus } from "./autosave";
 
@@ -39,10 +39,11 @@ export async function askAfterSave(input: {
 
 /**
  * The block Fix with Vizzy asks about for a check: house words advice on a block Vizzy can reword.
- * Never Proof, whose quotes stay word for word (its advice says to edit or remove them yourself).
+ * Never Proof, whose quotes stay word for word (its advice says to edit or remove them yourself),
+ * and never a block the person added from Add a block, which Vizzy doesn't write.
  */
 export function blockToFix(check: PageCheck, draft: PageDraft): Block | null {
   if (check.code !== "house_words" || check.stops || !check.blockId) return null;
   const block = draft.blocks.find((b) => b.id === check.blockId);
-  return block && block.kind !== "proof" ? block : null;
+  return block && block.kind !== "proof" && isVizzyBlockKind(block.kind) ? block : null;
 }

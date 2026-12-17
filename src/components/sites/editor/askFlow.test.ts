@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { firstDraft } from "@/lib/sites/blocks/firstDraft";
+import type { PageDraft } from "@/lib/sites/blocks/schema";
 import { EDITOR_WORDS } from "@/lib/sites/vizzy/words";
 import type { PageCheck } from "@/lib/types/sitePage";
 import { CheckRow } from "@/components/admin/sites/ChecksList";
@@ -125,6 +126,13 @@ describe("Fix with Vizzy", () => {
     expect(blockToFix(check({ code: "weight", blockId: null }), draft)).toBeNull();
     expect(blockToFix(check({ code: "heading", stops: true }), draft)).toBeNull();
     expect(blockToFix(check({ blockId: "gone" }), draft)).toBeNull();
+  });
+
+  it("never on a block the person added, which Vizzy doesn't write", () => {
+    const problem = { id: "b_added", kind: "problem", hidden: false, heading: "Plants die \u2014 fast", body: "" } as const;
+    const arranged = { ...draft, blocks: [...draft.blocks.slice(0, 2), problem, ...draft.blocks.slice(2)] } as PageDraft;
+    expect(blockToFix(check({ blockId: "b_added" }), arranged)).toBeNull();
+    expect(blockToFix(check({}), arranged)?.kind).toBe("hero");
   });
 
   it("sends the advice with the block, the way Ask does", () => {

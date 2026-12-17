@@ -123,6 +123,22 @@ describe("drafting a deck", () => {
     expect(own.ok && own.value.doc.current.slides[9]!.points[0]).toBe("Raising at a $20M post money valuation");
   });
 
+  it("puts another title on a draft whose title and cover hold a cap figure, and the cover takes it, saying both", async () => {
+    generate.mockImplementation(async () => JSON.stringify({ ...answer({ 0: { headline: "Acme at a $19.9M post" } }), title: "Acme at a $19.9M post" }));
+    const r = await draftDeck(ACME, { audience: "investor", by: "vizzy" }, deps({ capTable: capTable() }));
+    if (!r.ok) throw new Error(r.error);
+    const { title } = r.value.doc;
+    const cover = r.value.doc.current.slides[0]!;
+    expect(title).not.toMatch(/19/);
+    expect(cover.headline).toBe(title);
+    expect(cover.ai?.headline).toBe(title);
+    expect(JSON.stringify(r.value.doc)).not.toContain("19.9");
+    expect(r.value.warnings.filter((w) => w.includes("cap table"))).toEqual([
+      `YouGrow called the deck ${title} in place of its title, as a number there matches a figure in your cap table.`,
+      `Slide 1: YouGrow put ${title} in place of the headline, as a number there matches a figure in your cap table.`,
+    ]);
+  });
+
   it("saves no draft for Vizzy when the cap table couldn't be checked, and says to try again", async () => {
     generate.mockImplementation(async () => JSON.stringify(answer({ 9: { points: ["Raising at a $20M post money valuation"] } })));
     const busy = capTable({ read: async () => ({ reads: [], failed: [{ connectionId: "dcn_cap", connectorId: "carta", code: "busy" }] }) });

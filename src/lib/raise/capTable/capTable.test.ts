@@ -5,7 +5,7 @@ import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
 import { freshCollect } from "@/lib/types/dataConnection";
 import type { UseAsk, UseRead, UseResult } from "@/lib/connectors/byUse";
 import { cartaManifest } from "@/lib/connectors/manifests/carta";
-import { roleRefusedMessage, signedInAccountGoneMessage, signInAgainMessage } from "@/lib/connectors/messages";
+import { accountUnconfirmedMessage, CONNECTOR_ERRORS, connectorMessage, roleRefusedMessage, signedInAccountGoneMessage, signInAgainMessage } from "@/lib/connectors/messages";
 import { MEANINGS, type MeaningKey } from "@/lib/metrics/meanings";
 import { humanActor } from "@/lib/connectors/grants";
 import { healthyAt } from "@/lib/connectors/health";
@@ -13,7 +13,7 @@ import { parseManifest, type ConnectorManifest } from "@/lib/connectors/manifest
 import { PLANNING } from "@/lib/connectors/testing/signals";
 import { dashesIn } from "@/lib/content/writingRules";
 import { ACME, FERNHILL, NOW } from "@/lib/raise/docs/testing/fixtures";
-import { CAP_TABLE_LIMIT, CAP_TABLE_MEASURES, CAP_TABLE_PARTS, CAP_TABLE_USE, capTableFigures, capTableWhy, readCapTable, vizzyActor, type CapTable } from "./read";
+import { CAP_TABLE_LIMIT, CAP_TABLE_MEASURES, CAP_TABLE_PARTS, CAP_TABLE_USE, capTableFigures, capTableWhy, readCapTable, vizzyActor, type CapConnection, type CapTable } from "./read";
 import { starterItem } from "@/lib/raise/room/types";
 import { CAP_TABLE_ITEMS, CAP_TABLE_COPY, capDay, capMoney, capRoundWords, capTableFigureLines, capTableItemLines, capUnpickedWords } from "./words";
 
@@ -243,11 +243,36 @@ describe("reading the cap table", () => {
     expect(CAP_TABLE_LIMIT.hourlyLimit * REQUESTS_A_READ).toBeLessThanOrEqual(Math.min(per.connection.perHour, per.brand.perHour) * 0.6);
   });
 
-  it("says busy, never failed, when the tool turns the read away as busy", async () => {
-    for (const code of ["busy", "rate_limited"]) {
+  it("says busy, never failed, when the connection was asked a lot, and that the tool slowed reads when it did", async () => {
+    answer = { reads: [], failed: [{ connectionId: CONN, code: "busy" }] };
+    expect(await readCapTable(ACME, admin, deps())).toEqual({ state: "busy" });
+    answer = { reads: [], failed: [{ connectionId: CONN, code: "rate_limited" }] };
+    const t = await readCapTable(ACME, admin, deps());
+    expect(t).toEqual({ state: "unread", connector: "Ledgerly", why: "slowed" });
+    expect(capTableItemLines(t).cap_table).toBe(CONNECTOR_ERRORS.rate_limited);
+  });
+
+  it("gives a failure a person must act on its own line, never one that says to try later", async () => {
+    const lineFor = async (code: string, over: Partial<CapConnection> = {}) => {
       answer = { reads: [], failed: [{ connectionId: CONN, code }] };
-      expect(await readCapTable(ACME, admin, deps())).toEqual({ state: "busy" });
+      const conn: CapConnection = { id: CONN, name: "Ledgerly", gives: true, picked: true, noun: "company", lists: new Map(), ...over };
+      return capTableItemLines(await readCapTable(ACME, admin, deps({ connections: async () => [conn] }))).cap_table!;
+    };
+    expect(await lineFor("paused", { pausedByPerson: true })).toBe(CONNECTOR_ERRORS.paused);
+    // A pause the tool's own limit set: it ends by itself, and says when if known.
+    expect(await lineFor("paused", { pausedUntil: new Date(NOW.getTime() + 12 * 60_000).toISOString() })).toBe(`${CONNECTOR_ERRORS.rate_limited} Open this again in about 12 minutes.`);
+    expect(await lineFor("paused", { pausedUntil: null })).toBe(CONNECTOR_ERRORS.rate_limited);
+    expect(await lineFor("no_read_grant")).toBe(CAP_TABLE_COPY.noReadGrant("Ledgerly"));
+    expect(await lineFor("connector_off")).toBe(CAP_TABLE_COPY.connectorOff("Ledgerly"));
+    expect(await lineFor("account_unconfirmed")).toBe(accountUnconfirmedMessage("Ledgerly", "company"));
+    expect(await lineFor("plan_refused")).toBe(connectorMessage("plan_refused", { name: "Ledgerly", chat: false }));
+    expect(await lineFor("disconnected")).toBe(CONNECTOR_ERRORS.disconnected);
+    for (const code of ["paused", "no_read_grant", "connector_off", "account_unconfirmed", "plan_refused", "disconnected", "tool_missing"]) {
+      expect(await lineFor(code, { pausedByPerson: true }), code).not.toMatch(/again later|try again/i);
     }
+    // A sign in that ends, or a company the tool didn't name, outranks a part's refusal.
+    answer = { reads: [], failed: [{ connectionId: CONN, code: "role_refused", stream: "share_classes" }, { connectionId: CONN, code: "account_unconfirmed" }] };
+    expect((await readCapTable(ACME, admin, deps())) as { why?: string }).toMatchObject({ why: "account_unconfirmed" });
   });
 
   it("names the tool whose role refused one list, and still shows the rest", async () => {
@@ -285,9 +310,12 @@ describe("reading the cap table", () => {
   it("puts a provider's failure codes in the Raise kit's words", () => {
     expect(capTableWhy("role_refused")).toBe("role_refused");
     expect(capTableWhy("account_refused")).toBe("account_refused");
-    for (const code of ["signin_again", "token_refused", "disconnected"]) expect(capTableWhy(code)).toBe("signin_again");
-    for (const code of ["busy", "rate_limited"]) expect(capTableWhy(code)).toBe("busy");
-    for (const code of ["network", "timeout", "bad_response"]) expect(capTableWhy(code)).toBe("failed");
+    for (const code of ["signin_again", "token_refused", "signin_refused"]) expect(capTableWhy(code)).toBe("signin_again");
+    expect(capTableWhy("busy")).toBe("busy");
+    expect(capTableWhy("rate_limited")).toBe("slowed");
+    for (const code of ["paused", "no_read_grant", "connector_off", "account_unconfirmed"]) expect(capTableWhy(code)).toBe(code);
+    for (const code of ["disconnected", "secret_unopenable", "plan_refused", "tool_missing", "a_code_from_later"]) expect(capTableWhy(code)).toBe("lasting");
+    for (const code of ["network", "timeout", "bad_response", "provider_error"]) expect(capTableWhy(code)).toBe("failed");
   });
 
   it("never reads another brand's connection", async () => {

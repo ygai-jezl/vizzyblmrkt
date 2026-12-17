@@ -1,4 +1,13 @@
-import { roleRefusedMessage, signedInAccountGoneMessage, signedInAccountNeededMessage, signerPicksMessage, signInAgainMessage } from "@/lib/connectors/messages";
+import {
+  accountUnconfirmedMessage,
+  CONNECTOR_ERRORS,
+  connectorMessage,
+  roleRefusedMessage,
+  signedInAccountGoneMessage,
+  signedInAccountNeededMessage,
+  signerPicksMessage,
+  signInAgainMessage,
+} from "@/lib/connectors/messages";
 import { formatMoney, formatNumber } from "@/lib/raise/docs/text";
 import { CURRENCIES, type Currency } from "@/lib/raise/docs/types";
 import type { CapRound, CapTable, CapTablePart, CapTableWhy } from "./read";
@@ -41,6 +50,12 @@ export const CAP_TABLE_COPY = {
   none: "No cap table connected that members and Vizzy may both read. Connect your cap table tool in Settings › Connections, then tick both on Connected, to see its totals here.",
   busy: "The cap table was read a moment ago. Open this again in a minute to read it again.",
   failed: (tool: string) => `${tool || "Your cap table tool"} couldn't be read just now. Open this again later.`,
+  /** The connection isn't given to members and Vizzy, so a person can't read it here. */
+  noReadGrant: (tool: string) => `Your ${tool || "cap table"} connection isn't given to members and Vizzy. An admin can tick both on its row on Settings › Connections › Connected.`,
+  /** The tool is turned off on this copy of YouGrow. */
+  connectorOff: (tool: string) => `${tool || "Your cap table tool"} is turned off on this copy of YouGrow, so it can't be read. Ask whoever runs it.`,
+  /** When a pause the tool's own limit set ends, when known. */
+  openAgainIn: (minutes: number) => (minutes <= 1 ? "Open this again in a minute." : `Open this again in about ${minutes} minutes.`),
   /** A save that stopped waiting for the read: the answers were checked without it. */
   late: "The cap table took too long to read, so these answers were checked without it.",
   from: (tool: string) => `From ${tool || "your cap table tool"}`,
@@ -50,14 +65,22 @@ export const CAP_TABLE_COPY = {
 } as const;
 
 /**
- * What a refusal says, in the connectors' own words: the tool's role, a sign in to do again, a sign
- * in that can't see the company picked any more (`noun`, the tool's word for it), the tool busy, or
- * anything else.
+ * What a refusal says, in the connectors' own words wherever they have them: the tool's role, a
+ * sign in to do again, a sign in that can't see the company picked any more or a company the tool
+ * didn't name (`noun`, the tool's word for it), a person's pause, the tool slowing YouGrow down (with
+ * how long is left, `minutes`, when known), a lasting failure's own words (`code`), our own limit, or
+ * a failure that may pass. Only a passing failure says to try again.
  */
-export function capWhyWords(why: CapTableWhy, tool: string, noun = "account"): string {
+export function capWhyWords(why: CapTableWhy, tool: string, noun = "account", more: { code?: string; minutes?: number } = {}): string {
   if (why === "role_refused") return roleRefusedMessage(tool || "cap table tool");
   if (why === "signin_again") return signInAgainMessage(tool || "Your cap table tool");
   if (why === "account_refused") return signedInAccountGoneMessage(tool || "your cap table tool", noun);
+  if (why === "account_unconfirmed") return accountUnconfirmedMessage(tool || "Your cap table tool", noun);
+  if (why === "paused") return CONNECTOR_ERRORS.paused;
+  if (why === "no_read_grant") return CAP_TABLE_COPY.noReadGrant(tool);
+  if (why === "connector_off") return CAP_TABLE_COPY.connectorOff(tool);
+  if (why === "lasting") return connectorMessage(more.code, { name: tool || "Your cap table tool", chat: false });
+  if (why === "slowed") return more.minutes ? `${CONNECTOR_ERRORS.rate_limited} ${CAP_TABLE_COPY.openAgainIn(more.minutes)}` : CONNECTOR_ERRORS.rate_limited;
   if (why === "busy") return CAP_TABLE_COPY.busy;
   return CAP_TABLE_COPY.failed(tool);
 }
@@ -103,7 +126,7 @@ export function capTableStateWords(t: CapTable): { line: string; again: boolean 
   if (t.state === "busy") return { line: CAP_TABLE_COPY.busy, again: false };
   if (t.state === "none") return { line: CAP_TABLE_COPY.none, again: false };
   if (t.state === "unpicked") return { line: capUnpickedWords(t.connector, t.noun), again: false };
-  return { line: capWhyWords(t.why, t.connector, t.noun), again: t.why === "failed" };
+  return { line: capWhyWords(t.why, t.connector, t.noun, { code: t.code, minutes: t.minutes }), again: t.why === "failed" };
 }
 
 /** The cap table's lines under the data room's items. Pure. */

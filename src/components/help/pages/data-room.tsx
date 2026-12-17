@@ -305,6 +305,11 @@ export default function DataRoomHelp({
               [capWhyWords("role_refused", "Carta"), "The Carta login that was connected can't see that part. A Carta admin can give that login more access, then open the Room tab again."],
               [capWhyWords("signin_again", "Carta"), "Carta ended YouGrow's sign in. Only the person who connected Carta can sign in again, on the connection's row on Connected."],
               [capWhyWords("account_refused", "Carta", "company"), "The Carta login can't read the company this brand picked any more, or Carta answered for another company. Whoever connected Carta signs in again with a login that can see it, or picks another company, on Connected."],
+              [capWhyWords("account_unconfirmed", "Carta", "company"), "Carta's answer didn't say which company it was for, so YouGrow showed nothing rather than guess. Open the Room tab again; if it stays, sign in to Carta again on Connected."],
+              [capWhyWords("paused", "Carta"), "Someone paused the connection on Connected. An admin presses Resume on its row."],
+              [capWhyWords("slowed", "Carta", "company", { minutes: 12 }), "Carta asked YouGrow to slow down, so reading it is paused for a while and starts again by itself. When YouGrow knows when, the line says so."],
+              [capWhyWords("no_read_grant", "Carta"), `The connection isn't given to members and Vizzy. An admin ticks ${CONNECTED_COPY.members} and ${CONNECTED_COPY.vizzy} on its row on Connected.`],
+              [capWhyWords("connector_off", "Carta"), "Carta is switched off on this copy of YouGrow. Ask whoever runs it to turn it on."],
               [capWhyWords("failed", "Carta"), "Carta didn't answer this time. Open the Room tab again later."],
             ]}
           />

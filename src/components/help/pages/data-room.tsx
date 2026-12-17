@@ -282,8 +282,10 @@ export default function DataRoomHelp({
               as the person who opened it. The read keeps no figure: the connection&apos;s activity only says who read it and when.
             </li>
             <li>
-              Totals only: fully diluted shares, share classes, the option pool, the latest round, and SAFEs and notes. Never who holds
-              what.
+              Totals only: fully diluted shares, share classes, the option pool, the latest round and the cash it raised, the latest
+              priced round&apos;s post money valuation, and SAFEs and notes. Never who holds what. A round raised in more than one
+              currency shows the first currency your tool lists, named, such as &quot;$500,000 raised in USD&quot;, never as the
+              round&apos;s total.
             </li>
             <li>
               Investors never see these lines: not on their room page, in Ask the room or in what Vizzy says about the room. Decks and
@@ -292,8 +294,8 @@ export default function DataRoomHelp({
             <li>Marking an item Ready still needs your own link to the file, such as the export from your cap table tool.</li>
             {applicationsCapTable ? (
               <li>
-                Application answers about rounds, money raised or valuation are offered the same figures:{" "}
-                <Open href="/help/application-drafts#cap-table">Application drafts</Open> says how.
+                Each application draft is offered these figures once, as one list for the whole application, and an answer that holds
+                one isn&apos;t flagged as made up: <Open href="/help/application-drafts#cap-table">Application drafts</Open> says how.
               </li>
             ) : null}
           </UL>

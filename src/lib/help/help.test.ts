@@ -3318,6 +3318,13 @@ describe("The cap table in the Raise kit (RAISE_CAP_TABLE_ENABLED)", () => {
     expect(md("data-room", { raiseCapTable: true, applicationsCapTable: false })).not.toContain("/help/application-drafts");
   });
 
+  it("lists the post money valuation among the totals, a round's first currency by name, and one offer per application", () => {
+    const text = md("data-room", { raiseCapTable: true, applicationsCapTable: true });
+    expect(text).toContain("the latest priced round's post money valuation, and SAFEs and notes. Never who holds what.");
+    expect(text).toContain('shows the first currency your tool lists, named, such as "$500,000 raised in USD", never as the round\'s total');
+    expect(text).toContain("Each application draft is offered these figures once, as one list for the whole application");
+  });
+
   it("says Vizzy's chat keeps what it read until the chat is deleted, and when, while chats expire", () => {
     expect(md("application-drafts", { raiseCapTable: true, applicationsVizzy: true, vizzyChatDays: 30 })).toContain("until the chat is deleted, 30 days after it starts");
     const kept = md("application-drafts", { raiseCapTable: true, applicationsVizzy: true, vizzyChatDays: null });

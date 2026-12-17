@@ -919,8 +919,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["CAP", "$19 million and 850 thousand"], // Known limit: a join across "and".
   ["CAP", "nineteen million, eight hundred and fifty thousand dollars"], // Known limit: a join across a comma.
   ["JPY:124000000", "\u4e00\u5104\u4e8c\u5343\u56db\u767e\u4e07\u5186"], // Known limit: numbers in kanji.
-  ["CAP", "\u06f1\u06f9\u060c\u06f8\u06f5\u06f0\u060c\u06f0\u06f0\u06f0 USD"],
-  ["CAP", "$19\u0600,850,000"],
   ["JPY:124000000", "1\u51042\u53434\u767e\u4e07\u5186"],
   ["KRW:125000000", "1\uc5b5 2\ucc9c 5\ubc31\ub9cc \uc6d0"],
   ["USD:124000000", "\u0661\u0662\u0664 \u0645\u0644\u064a\u0648\u0646 \u062f\u0648\u0644\u0627\u0631"],

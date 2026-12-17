@@ -450,6 +450,10 @@ describe("normaliseFigureText, the text a figure is read from", () => {
   it("drops the marks that set a direction next to a digit", () => {
     expect(normaliseFigureText("$\u200e19,850,000 and US$\u200f19,850,000 and \u202a19\u202c,850")).toBe("$19,850,000 and US$19,850,000 and 19,850");
   });
+  it("drops every format character next to a digit, in runs, and reads the Arabic comma as a group mark", () => {
+    expect(normaliseFigureText("\u06f1\u06f9\u060c\u06f8\u06f5\u06f0\u060c\u06f0\u06f0\u06f0")).toBe("19,850,000");
+    expect(normaliseFigureText("$\u061c\u2066\u206919\ufeff,850\u0600,000")).toBe("$19,850,000");
+  });
   it("leaves plain text, superscripts and other number signs as they are", () => {
     const plain = "Post money $19.85M, 10,234,567 shares.";
     expect(normaliseFigureText(plain)).toBe(plain);

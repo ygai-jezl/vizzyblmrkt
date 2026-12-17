@@ -424,11 +424,11 @@ function wordFigure(raw: string): { value: number; precision: number; big?: numb
 }
 
 /**
- * Characters that show nothing, dropped next to a digit: zero width spaces and joiners, the word
- * joiner, a soft hyphen, the byte order mark, and the marks that set a direction (LRM, RLM, ALM and
- * the embeddings and isolates).
+ * Characters that show nothing, dropped next to a digit: every format character (zero width spaces
+ * and joiners, the word joiner, a soft hyphen, the byte order mark, the marks that set a direction
+ * such as LRM, RLM, ALM and the embeddings and isolates, and the rest).
  */
-const INVISIBLE = /[\u200b-\u200f\u2060\u00ad\ufeff\u061c\u202a-\u202e\u2066-\u2069]/;
+const INVISIBLE = /\p{Cf}/u;
 const ND = /\p{Nd}/u;
 const MARK = /\p{M}/u;
 /** Kept as written: other number signs (superscripts, circled digits, roman numerals) and symbols that are units ("㎡", "㎏"), so normalising never makes one a number and a scale. */
@@ -455,7 +455,7 @@ const digitLike = (c: string | undefined) => !!c && (ND.test(c) || /^[0-9]$/.tes
  * Text as the matcher reads it, each character with where it came from: digits, signs, marks and
  * spaces in their plain forms (NFKC: "１９" as 19, "＄" as $, a figure, thin or narrow no break space
  * as a space), every decimal digit in any script as 0 to 9 (Arabic, Persian, Devanagari and the
- * rest), the Arabic thousands separator as a comma and its decimal separator as a dot, and
+ * rest), the Arabic thousands separator and comma as a comma and its decimal separator as a dot, and
  * characters that show nothing dropped next to a digit, so they never split a figure from its
  * marks, its sign or its scale. Letters are composed with their marks only; full width letters are
  * plain letters, and `wide` marks them. Superscripts, circled digits and unit symbols stay as they
@@ -496,7 +496,7 @@ function normalisedWithPlaces(text: string): { text: string; from: number[]; to:
     let y = "";
     for (const x of plainOf(cluster)) {
       const cp = x.codePointAt(0)!;
-      y += cp > 0x7f && ND.test(x) ? String(digitOf(cp)) : x === "\u066c" ? "," : x === "\u066b" ? "." : x;
+      y += cp > 0x7f && ND.test(x) ? String(digitOf(cp)) : x === "\u066c" || x === "\u060c" ? "," : x === "\u066b" ? "." : x;
     }
     emit(y, at, end, w);
     at = end;

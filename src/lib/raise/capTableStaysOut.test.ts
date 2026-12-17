@@ -218,8 +218,8 @@ describe("a cap table's figures stay out of decks, investor updates and Ask the 
 
   it("gives a cap figure to no deck, update, FAQ or room code: the match is its one reader, and it hands back places and kinds only", async () => {
     const match = await import("./capTableMatch");
-    // Nothing that reads or returns a figure is exported.
-    expect(Object.keys(match).sort()).toEqual(["CAP_TABLE_USE", "capTableIssueLines", "capTableIssues", "capTableWords"]);
+    // Nothing that reads or returns a figure is exported: words, the use and the refusal limit only.
+    expect(Object.keys(match).sort()).toEqual(["CAP_HELD_WORDS", "CAP_REFUSALS", "CAP_TABLE_USE", "CAP_UNCHECKED_WORDS", "capTableHiddenWords", "capTableIssueLines", "capTableIssues", "capTableWords"]);
     const read = async () => ({
       reads: [{ connectionId: "dcn_cap", connectorId: "carta", connector: "Carta", stream: "round_values", from: "live" as const, period: null, rows: [{ keys: { currency: "USD" }, m: { capPostMoney: 19_850_000 } }], more: false, notes: [], meanings: {} }],
       failed: [],

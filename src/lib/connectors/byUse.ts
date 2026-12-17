@@ -3,7 +3,7 @@ import { meaningsOf, type Meaning, type MeaningKey } from "@/lib/metrics/meaning
 import type { DataConnection } from "@/lib/types/dataConnection";
 import type { RolledSpan } from "@/lib/types/metricSnapshot";
 import { isConnectorsCollectEnabled } from "./flags";
-import { feedsPlanning, jobReads, type ConnectorJob } from "./grants";
+import { can, feedsPlanning, jobReads, type ConnectorJob } from "./grants";
 import { rolledId } from "./keys";
 import type { LiveAnswer } from "./live";
 import { COLLECT_BY, LIVE_BY_JOINS, LIVE_LIMITS, rowsCapOf, type ConnectorManifest, type ConnectorUse, type LiveBy, type ProducedStream } from "./manifest";
@@ -136,6 +136,17 @@ export function givesUse(c: Pick<DataConnection, "account" | "grants" | "connect
   const uses = manifestOf(c.connectorId)?.uses ?? [];
   if (!c.account || !uses.includes(use)) return false;
   return job === "cap_table_check" ? use === "equity.cap_table" && jobReads(job, c.grants, uses) : feedsPlanning(c.grants);
+}
+
+/**
+ * Whether members may read live every connected connection that gives this use (each has the
+ * members grant), so a member could read it themselves: for a feature that says more only to a
+ * person who could. False when none gives it. One read of the fields that decide it, through forTenant.
+ */
+export async function membersReadUse(ctx: TenantContext, use: ConnectorUse, deps: Pick<UseDeps, "db" | "manifestOf"> = {}): Promise<boolean> {
+  const rows = await forTenant(ctx, deps.db).dataConnections.find({ where: [["status", "==", "connected"]], limit: MAX_CONNECTIONS, select: ["tenantId", "connectorId", "account", "grants"] });
+  const giving = rows.filter((c) => Boolean(c.account) && ((deps.manifestOf ?? getConnector)(c.connectorId)?.uses ?? []).includes(use));
+  return giving.length > 0 && giving.every((c) => can({ kind: "human", uid: "", role: "member" }, "read_live", c.grants));
 }
 
 /**

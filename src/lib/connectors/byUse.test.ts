@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { createDataConnection, type TenantContext } from "@/lib/tenant";
 import { freshCollect, type ConnectionGrant } from "@/lib/types/dataConnection";
-import { connectionIdsForUse, readByUse, streamForUse, type UseDeps } from "./byUse";
+import { connectionIdsForUse, membersReadUse, readByUse, streamForUse, type UseDeps } from "./byUse";
 import { healthyAt } from "./health";
 import { rolledId } from "./keys";
 import type { LiveAnswer } from "./live";
@@ -107,6 +107,19 @@ describe("readByUse", () => {
     expect(await readByUse(A, "signals.ai_answers", { measures: ["cfVisits"], by: "topic", period: "last_28_days" }, d)).toEqual({ reads: [], failed: [] });
     expect(live).not.toHaveBeenCalled();
     expect((await readByUse(B, "signals.ai_answers", { measures: ["cfVisits"], by: "topic", period: "last_28_days" }, d)).reads.map((x) => x.connectionId)).toEqual(["dcn_bbbbbbbbbbbbbbbbbbbb"]);
+  });
+
+  it("says members may read a use only when every connected connection that gives it lets them", async () => {
+    expect(await membersReadUse(A, "signals.ai_answers", { db, manifestOf })).toBe(false);
+    await seed(A, "dcn_bbbbbbbbbbbbbbbbbbbb", { grants: [{ to: "members", can: "read" }] });
+    await seed(A, "dcn_cccccccccccccccccccc", { connectorId: other.id });
+    await seed(A, "dcn_dddddddddddddddddddd", { status: "disconnected" });
+    await seed(B, "dcn_ffffffffffffffffffff", { grants: [] });
+    expect(await membersReadUse(A, "signals.ai_answers", { db, manifestOf })).toBe(true);
+    expect(await membersReadUse(B, "signals.ai_answers", { db, manifestOf })).toBe(false);
+    // One more that only Vizzy may read, and members may no longer read the use.
+    await seed(A, "dcn_aaaaaaaaaaaaaaaaaaaa", { grants: [{ to: "agent:vizzy", can: "read" }] });
+    expect(await membersReadUse(A, "signals.ai_answers", { db, manifestOf })).toBe(false);
   });
 
   it("names the same connections by id alone, sorted, from one read of a few fields, and only the brand's own", async () => {

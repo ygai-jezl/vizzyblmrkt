@@ -330,16 +330,23 @@ export function SitePageView({
     if (block.kind === "hero" || block.kind === "waitlist" || block.kind === "footer") return;
     if (!arrange(removeBlock(draft, block.id), SITE_EDITOR_WORDS.removedSay(nameOf(block)))) return;
     focusNext.current = { to: "add", kind: block.kind };
-    forget(block.id);
   }
 
-  /** A block that left the page: its selection, its ask box and any ask still waiting go with it. */
-  function forget(blockId: string) {
-    askTickets.current.delete(blockId);
-    setSelection((s) => (s?.blockId === blockId ? null : s));
-    setAskBoxes(({ [blockId]: _gone, ...rest }) => rest);
-    setAskProblem((p) => (p?.blockId === blockId ? null : p));
-  }
+  // A block that left the page, whichever way (Remove, an Undo or Redo, a restore, Vizzy's draft):
+  // its selection, its ask box and any ask still waiting go with it, so a block of that kind added
+  // again starts afresh.
+  const onPage = useRef(new Set(draft.blocks.map((b) => b.id)));
+  useEffect(() => {
+    const now = new Set(draft.blocks.map((b) => b.id));
+    for (const blockId of onPage.current) {
+      if (now.has(blockId)) continue;
+      askTickets.current.delete(blockId);
+      setSelection((s) => (s?.blockId === blockId ? null : s));
+      setAskBoxes(({ [blockId]: _gone, ...rest }) => rest);
+      setAskProblem((p) => (p?.blockId === blockId ? null : p));
+    }
+    onPage.current = now;
+  }, [draft]);
 
   function step(kind: "undo" | "redo") {
     if (!canChange) return;
@@ -347,8 +354,6 @@ export function SitePageView({
     if (moved === history) return;
     setHistory(moved);
     autosave.edited(moved.present);
-    // Undo of an Add, or Redo of a Remove, takes a block away as Remove does.
-    for (const b of history.present.blocks) if (!moved.present.blocks.some((m) => m.id === b.id)) forget(b.id);
     // A step that arranged the page is said aloud, as the arranging was.
     const line = full ? stepLine(history.present, moved.present, kind, sel?.blockId ?? null) : null;
     if (line) {

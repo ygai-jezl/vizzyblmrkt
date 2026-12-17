@@ -34,11 +34,11 @@ const click = (el: HTMLElement | null) =>
     el!.click();
   });
 
-function mount(draft: PageDraft, vizzy: boolean, full = true, startEditing = true) {
+function mount(draft: PageDraft, vizzy: boolean, full = true, startEditing = true, over: Record<string, unknown> = {}) {
   return act(async () => {
     root.render(
       createElement(SitePageView, {
-        initial: { campaignId: "c1", look: "paper", draft, checks: [], draftChanged: false, updatedAt: "2026-12-01T00:00:00.000Z", liveVersion: null, liveSince: null, versions: [], exploring: false, takenDown: false },
+        initial: { campaignId: "c1", look: "paper", draft, checks: [], draftChanged: false, updatedAt: "2026-12-01T00:00:00.000Z", liveVersion: null, liveSince: null, versions: [], exploring: false, takenDown: false, ...over },
         parts: {
           tokens,
           locale: "en",
@@ -247,6 +247,28 @@ describe("the full editor", () => {
     await typeIn(askBox("count")!, "warmer please");
     // Undo takes the added block away; Add brings one back.
     await click(button(W.undo));
+    await click($('[data-yge-add="count"]'));
+    expect(askBox("count")).toBeNull();
+    await click(askToggle("count"));
+    expect(askBox("count")!.value).toBe("");
+  });
+
+  it("starts a block afresh after a restore took it off the page", async () => {
+    const page = first();
+    const without = { ...page, blocks: page.blocks.filter((b) => b.kind !== "count") };
+    const versions = [1, 2].map((number) => ({ number, publishedAt: "2026-12-01T00:00:00.000Z", restoredFrom: null, draftedByVizzy: false }));
+    const view = { campaignId: "c1", look: "paper", checks: [], draftChanged: false, updatedAt: "2026-12-02T00:00:00.000Z", liveVersion: 3, liveSince: null, versions, exploring: false, takenDown: false };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (String(url).endsWith("/restore") ? new Response(JSON.stringify({ version: 3, page: { ...view, draft: without } }), { status: 200 }) : new Response("{}", { status: 503 }))));
+    await mount(page, true, true, true, { liveVersion: 2, versions });
+    await click($('[data-yge-pick="count"]'));
+    await click(askToggle("count"));
+    await typeIn(askBox("count")!, "typed but not sent");
+    // Restore version 1, which has no Count, and confirm it.
+    await click(button("Restore"));
+    await act(async () => {
+      [...host.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === "Restore")!.click();
+    });
+    expect($('[data-yge-pick="count"]')).toBeNull();
     await click($('[data-yge-add="count"]'));
     expect(askBox("count")).toBeNull();
     await click(askToggle("count"));

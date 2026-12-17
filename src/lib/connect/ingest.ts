@@ -87,7 +87,10 @@ export async function recordDiagnostics(
   }
 }
 
-/** Stamp health.lastEventAt (throttled — at most once a minute). */
+/**
+ * Stamp health.lastEventAt (at most once a minute), by its path, so a connection read
+ * earlier can't undo another health field (a wrong secret note, the context checks).
+ */
 export async function touchHealth(
   ctx: TenantContext,
   connection: ProductConnection,
@@ -98,9 +101,8 @@ export async function touchHealth(
   if (summary.accepted + summary.duplicates === 0) return;
   const last = connection.health?.lastEventAt ? Date.parse(connection.health.lastEventAt) : 0;
   if (nowMs - last < HEALTH_WRITE_INTERVAL_MS) return;
+  const patch = { "health.lastEventAt": new Date(nowMs).toISOString() };
   await forTenant(ctx, db)
-    .productConnections.update(connection.id, {
-      health: { ...connection.health, lastEventAt: new Date(nowMs).toISOString() },
-    })
+    .productConnections.update(connection.id, patch as unknown as Partial<ProductConnection>)
     .catch(() => {});
 }

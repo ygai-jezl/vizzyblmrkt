@@ -84,9 +84,10 @@ const ANY = "*";
  * percent or said per share. `weak`: money only from a code that is a word too (Rs, PHP, COP) with
  * no scale, group of thousands or cents to say it is money, so before anything is read it could
  * match only as a count would. `big`: the scale it ends with when nothing follows it ("$19
- * million"), so a smaller part right after it may join it ("$19 million 850 thousand").
+ * million"), so a smaller part right after it may join it ("$19 million 850 thousand"). `scale`: the
+ * scale word it was read with, when it was.
  */
-type Reading = { value: number; precision: number; currency: string | null; percent: boolean; perShare: boolean; weak?: boolean; big?: number };
+type Reading = { value: number; precision: number; currency: string | null; percent: boolean; perShare: boolean; weak?: boolean; big?: number; scale?: number };
 /**
  * A figure: one number where it is written, with one span (a code or sign before it that a reading
  * uses, its digits or words, its scale, a code after it that a reading uses, and "a share"), and
@@ -425,6 +426,8 @@ type Found = {
   pre?: Code;
   post?: Code;
   share?: { end: number };
+  /** How many digits the number shows before any decimal mark, for a number in digits ("850,000" six). */
+  intDigits?: number;
   read: (currency: string | null, how: { weakCode: boolean; rupeeSaid: boolean }) => { readings: Reading[]; end: number };
 };
 
@@ -470,6 +473,7 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
       pre,
       post,
       share,
+      intDigits: num.split(/[.,](?=\d{1,2}$)|\.(?=\d+$)/)[0]!.replace(/\D/g, "").length,
       read: (shown, how) => {
         let currency = shown;
         // Lakh groups are read only as rupees.
@@ -493,7 +497,7 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
           const big = scale >= 1e3 && !post && !share && !percent ? scale : undefined;
           // Money only from a code that is a word too is weak, unless a scale, a group of thousands or cents say it is money.
           const weak = how.weakCode && currency !== null && !(scale >= 1e3 || n.grouped || n.decimals === 2);
-          readings.push({ value: n.value * tens * scale, precision: 10 ** -n.decimals * tens * scale, currency, percent, perShare: !!share, ...(weak ? { weak } : {}), ...(big ? { big } : {}) });
+          readings.push({ value: n.value * tens * scale, precision: 10 ** -n.decimals * tens * scale, currency, percent, perShare: !!share, ...(weak ? { weak } : {}), ...(big ? { big } : {}), ...(scale > 1 ? { scale } : {}) });
         }
         return { readings, end };
       },
@@ -702,7 +706,7 @@ function wordsFound(text: string): Found[] {
         const currency = cents ? (/^u/i.test(cents[0]) ? "USD" : ANY) : shown;
         const big = f.big && !post && !share && !g.pct ? f.big : undefined;
         const weak = how.weakCode && currency !== null && !scaled;
-        const r: Reading = { value: cents ? f.value / 100 : f.value, precision: cents ? f.precision / 100 : f.precision, currency, percent: !!g.pct, perShare: !!share, ...(weak ? { weak } : {}), ...(big ? { big } : {}) };
+        const r: Reading = { value: cents ? f.value / 100 : f.value, precision: cents ? f.precision / 100 : f.precision, currency, percent: !!g.pct, perShare: !!share, ...(weak ? { weak } : {}), ...(big ? { big } : {}), ...(f.big ? { scale: f.big } : {}) };
         return { readings: [r], end: numEnd };
       },
     });
@@ -710,7 +714,7 @@ function wordsFound(text: string): Found[] {
   return out;
 }
 
-const readingKey = (r: Reading) => `${r.value.toPrecision(12)}|${r.precision.toPrecision(12)}|${r.currency}|${r.percent}|${r.perShare}|${!!r.weak}|${r.big ?? 0}`;
+const readingKey = (r: Reading) => `${r.value.toPrecision(12)}|${r.precision.toPrecision(12)}|${r.currency}|${r.percent}|${r.perShare}|${!!r.weak}|${r.big ?? 0}|${r.scale ?? 0}`;
 const unique = (readings: Reading[]) => [...new Map(readings.map((r) => [readingKey(r), r])).values()];
 
 /**
@@ -767,28 +771,35 @@ function figuresInPlain(text: string, wide: (i: number) => boolean = () => false
     return !!(fd.post && next?.pre && fd.post.end > next.pre.at && next.pre.end > fd.post.at);
   });
   const out: Figure[] = [];
-  let open: { fig: Figure; open: boolean } | null = null;
+  // The last part, or the parts joined so far, and whether another part may join it.
+  let last: { fig: Figure; open: boolean; joined: boolean } | null = null;
   for (const [i, fd] of found.entries()) {
     const fig = figureOf(fd, i > 0 && shared[i - 1]!, shared[i]!);
     if (!fig) continue;
-    const joined: Figure | null = open && open.open && !fd.pre ? joinOf(text, open.fig, fd, fig, shared[i]!) : null;
+    // Every part is a figure of its own, with its own span.
+    out.push(fig);
+    const joined: Figure | null = last && last.open && !fd.pre ? joinOf(text, last.fig, fd, fig, shared[i]!) : null;
     if (joined) {
-      open = { fig: joined, open: !fd.post && !fd.share };
+      last = { fig: joined, open: !fd.post && !fd.share, joined: true };
       continue;
     }
-    if (open) out.push(open.fig);
-    open = { fig, open: !fd.post && !fd.share };
+    if (last?.joined) out.push(last.fig);
+    last = { fig, open: !fd.post && !fd.share, joined: false };
   }
-  if (open) out.push(open.fig);
-  return out;
+  if (last?.joined) out.push(last.fig);
+  // In order of where each starts, a whole number in parts after its first part.
+  return out.sort((a, b) => a.at - b.at || a.end - b.end);
 }
 
 /**
- * Two parts of one number as one figure: a part that ends with a scale and shows it whole ("$19
- * million", "₹1 Cr") and a smaller part right after it, with spaces alone between them and no code
- * before it ("850 thousand", "98.5 L", read in the first part's currency), so "$19 million 850
- * thousand" is $19,850,000 to the thousand. The parts' own readings stay on the figure, so a part
- * that is a cap figure on its own still matches. Null when they aren't one number.
+ * Two parts of one number, as one more figure on top of the parts: a part that ends with a scale and
+ * shows it whole ("$19 million", "₹1 Cr"), and a part right after it, with spaces alone between them
+ * and no code before it, that fills that scale: it has a smaller scale word ("850 thousand", "98.5 L",
+ * read in the first part's currency), or as many digits as the scale has zeros ("850,000" after a
+ * million). So "$19 million 850 thousand" and "$19 million 850,000" are $19,850,000, and "$12M 2026"
+ * or "10 million 3 months" join nothing. Its only readings are the whole; each part stays a figure
+ * with its own span, so a part that is a cap figure on its own still matches. Null when they aren't
+ * one number.
  */
 function joinOf(text: string, a: Figure, fd: Found, b: Figure, postShared: boolean): Figure | null {
   if (b.at < a.end || b.at - a.end > 8 || !JOIN.test(text.slice(a.end, b.at))) return null;
@@ -798,15 +809,16 @@ function joinOf(text: string, a: Figure, fd: Found, b: Figure, postShared: boole
     if (!ra.big || ra.percent || ra.precision < ra.big) continue;
     const under = figureOf(fd, false, postShared, ra.currency);
     if (!under) continue;
-    end = Math.max(end, under.end);
     for (const rb of under.readings) {
       if (rb.percent || rb.value >= ra.big) continue;
+      const fills = rb.scale ? rb.scale < ra.big : fd.intDigits === Math.round(Math.log10(ra.big));
+      if (!fills) continue;
+      end = Math.max(end, under.end);
       joined.push({ value: ra.value + rb.value, precision: rb.precision, currency: rb.currency, percent: false, perShare: rb.perShare, ...(ra.weak ? { weak: true } : {}), ...(rb.big ? { big: rb.big } : {}) });
     }
   }
   if (!joined.length) return null;
-  const part = ({ big: _big, ...r }: Reading): Reading => r;
-  return { at: a.at, end, readings: unique([...joined, ...a.readings.map(part), ...b.readings.map(part)]) };
+  return { at: a.at, end, readings: unique(joined) };
 }
 
 /** How many significant digits a reading shows: "$20M" two, "$1M" one, "$19,850,000" eight. */

@@ -487,8 +487,10 @@ export function measureHint(task: { status: WorkStatus }, m: Measure): string | 
 export interface OperatorCounting {
   /** LOOPS_ENABLED: a purpose, a type or a loop kind is counted from the learning loops' weekly counts. */
   loops: boolean;
-  /** IMAGE_STYLE_VERSIONS_ENABLED: an image kind, and the image learner, are counted too. */
+  /** IMAGE_STYLE_VERSIONS_ENABLED: an image kind is counted too. */
   images: boolean;
+  /** The learners' own counts (loop_learn) are written: image style versions or intro learning on. Missing means as `images`. */
+  learners?: boolean;
   /** The usage meter is on: a purpose's AI calls are kept to count. */
   meter: boolean;
 }
@@ -503,7 +505,8 @@ export interface OperatorCounting {
 export function loopsCountHint(p: { counts: string; loopKind?: string }, counting: OperatorCounting | null | undefined): string | null {
   if (!counting?.loops || (p.counts !== "purpose" && p.counts !== "type" && p.counts !== "loopKind")) return null;
   if (p.counts === "purpose" && !counting.meter) return WORK_COPY.meterOffHint;
-  if (p.counts === "loopKind" && p.loopKind && (isImageKind(p.loopKind) || p.loopKind === "loop_learn") && !counting.images) return IMAGES_OFF_LINE;
+  if (p.counts === "loopKind" && p.loopKind === "loop_learn" && !(counting.learners ?? counting.images)) return IMAGES_OFF_LINE;
+  if (p.counts === "loopKind" && p.loopKind && isImageKind(p.loopKind) && !counting.images) return IMAGES_OFF_LINE;
   return WORK_COPY.loopsCountHint;
 }
 

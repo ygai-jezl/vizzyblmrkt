@@ -113,7 +113,8 @@ const ACTION_INFO: readonly ActionInfo[] = [
   { id: "journey_email", label: "Journey email written with AI", purposes: ["journeys"], headline: false },
   { id: "translation", label: "Translation of an email or page", purposes: ["translation"], headline: false },
   { id: "article_translation", label: "Translation of an article", purposes: ["translation"], headline: false },
-  { id: "deck_draft", label: "Deck drafted by Vizzy", purposes: ["raise_write"], headline: false },
+  // An intro in Vizzy's words counts once, like a deck draft (src/lib/raise/said/intro.ts).
+  { id: "deck_draft", label: "Deck drafted by Vizzy", purposes: ["raise_write", "raise_intro"], headline: false },
   { id: "update_draft", label: "Update drafted by Vizzy", purposes: ["raise_write"], headline: false },
   { id: "carousel_slide", label: "Carousel slide", purposes: ["carousel"], headline: false },
   { id: "brand_map_large", label: "Brand map research, larger run", purposes: ["brand_map_research"], headline: false },

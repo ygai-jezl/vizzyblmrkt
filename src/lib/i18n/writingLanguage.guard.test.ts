@@ -85,6 +85,7 @@ const LEFT_AS_THEY_ARE: Record<string, string> = {
   "content.style_profile_synthesize": "guidance for the image model",
   "content.style_look_learn": "a learned image look, guidance for the image model",
   "content.post_patterns_synthesize": "guidance for other prompts, not copy",
+  "loops.intro_rules": "rules for the intro writer, not copy: intros stay in English for now",
   "content.trending_topics": "finds topics on the web for other prompts",
   "brand.competitor_find": "names competitors and their sites",
   "signals.judge_found": JUDGES,

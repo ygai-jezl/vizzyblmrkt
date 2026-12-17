@@ -9,6 +9,9 @@ import { RAISE_INTRO_KEEP, type RaiseIntroDraft, type RaiseIntroSent } from "@/l
 import { hasWords, messageSummary, sentViews, type SentMessageView } from "@/lib/raise/said/messageView";
 import { LINKEDIN_NOTE_MAX, gmailComposeUrl, mailtoUrl, withPrivacy } from "@/lib/raise/said/links";
 import { INTRO_WORDS as W, saidMessage } from "@/lib/raise/said/words";
+import { introPanelLine } from "@/lib/loops/introWords";
+import type { IntroScope } from "@/lib/loops/registry";
+import { RAISE_KIT_HREF } from "@/lib/raise/docs/paths";
 
 /**
  * The Intro panel on an investor's page (RAISE_REASONS_ENABLED, screen 1): pick a deck (this fund's
@@ -19,7 +22,9 @@ import { INTRO_WORDS as W, saidMessage } from "@/lib/raise/said/words";
  * record a moment after each change, one save at a time, and once more when the page is left, so a
  * reload brings it back; I sent it keeps the words sent and lists them under Sent. With
  * RAISE_MESSAGE_HISTORY_ENABLED (`initial.history`) every I sent it is kept, with the channel even
- * when there is no draft, and the list names their first message and each follow-up. Admins only.
+ * when there is no draft, and the list names their first message and each follow-up. With
+ * RAISE_INTRO_LEARNING_ENABLED a fresh draft in Vizzy's words says whether it followed what Vizzy
+ * learned from the team's intro edits, or was held back to check that learning helps. Admins only.
  */
 
 type Channel = "email" | "linkedin";
@@ -33,6 +38,8 @@ interface Draft {
   drafted: boolean;
   /** The kept draft's id, which each save names; null when it isn't kept. */
   id: string | null;
+  /** Intro learning: whether this fresh draft followed the channel's learned rules (absent on a kept draft). */
+  learned?: { scope: IntroScope; arm: "learned" | "holdback" | "none"; rules: number };
 }
 
 /** How long typing pauses before the draft is saved. */
@@ -335,6 +342,16 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
             </p>
           ) : null}
           {draft.privacyLine ? <p className="text-xs text-neutral-600 dark:text-neutral-400">{draft.privacyLine}</p> : null}
+          {draft.learned && introPanelLine(draft.learned) ? (
+            <p className="rounded-md bg-blue-50 px-2 py-1.5 text-xs text-neutral-700 dark:bg-blue-950/40 dark:text-neutral-200">
+              {introPanelLine(draft.learned)}{" "}
+              {draft.learned.arm === "learned" ? (
+                <a href={`${RAISE_KIT_HREF}#learned-intros`} className="text-blue-700 underline dark:text-blue-300">
+                  See them
+                </a>
+              ) : null}
+            </p>
+          ) : null}
           {channel === "linkedin" ? <p className={`text-xs ${count > LINKEDIN_NOTE_MAX ? "text-red-700 dark:text-red-400" : "text-neutral-500"}`}>{count > LINKEDIN_NOTE_MAX ? W.tooLong(count) : W.count(count)}</p> : null}
           <div className="flex flex-wrap gap-2">
             {channel === "email" ? (

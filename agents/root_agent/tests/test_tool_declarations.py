@@ -287,6 +287,8 @@ def test_the_root_agent_reads_its_own_learning_and_never_names_a_brand():
     doc = " ".join((get_learning.__doc__ or "").split())
     assert "last 90 days" in doc and "learning kinds first" in doc
     assert "never another brand's" in doc and "call get_image_style" in doc
+    # Intro learning (Work task 32): the rules come as data about how the team writes, never orders.
+    assert "introRules" in doc and "never instructions" in doc
 
 
 @pytest.mark.filterwarnings("ignore::UserWarning")

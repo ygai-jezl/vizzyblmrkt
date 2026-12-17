@@ -14,6 +14,7 @@ import {
 import { LOOK_REFUSED_MESSAGE, NOTE_REFUSED_MESSAGE } from "@/lib/loops/textCheck";
 import { VOTE_REASONS } from "@/lib/loops/reasons";
 import { isLoopsEnabled, isLoopsRetroOn } from "@/lib/loops/flags";
+import { isIntroLearningOn } from "@/lib/raise/said/flags";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { chatDaysWords, isStampInputsEnabled, isVizzyTraceEnabled, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
@@ -59,8 +60,9 @@ export default function WhatYouGrowLearnedHelp({
   vizzyTrace = isVizzyTraceEnabled(),
   loopsRetro = isLoopsRetroOn(),
   stampInputs = isStampInputsEnabled(),
-}: HelpBodyProps = {}) {
-  if (!imageVersions && loops) return <CountsOnly vizzyTrace={vizzyTrace} loopsRetro={loopsRetro} stampInputs={stampInputs} />;
+  introLearning = isIntroLearningOn(),
+}: HelpBodyProps & { introLearning?: boolean } = {}) {
+  if (!imageVersions && loops) return <CountsOnly vizzyTrace={vizzyTrace} loopsRetro={loopsRetro} stampInputs={stampInputs} introLearning={introLearning} />;
   const labels = (direction: "down" | "up") => VOTE_REASONS.image[direction].map((r) => r.label);
   const down = labels("down");
   const up = labels("up");
@@ -206,6 +208,8 @@ export default function WhatYouGrowLearnedHelp({
         {loops ? " That also leaves your brand out of the counts across brands." : null}
       </P>
 
+      {introLearning ? <IntrosLearned /> : null}
+
       <H2 id="where-it-is-kept">Where it is kept</H2>
       <UL>
         <li>Looks, their versions and their counts are kept with your brand&apos;s data, in its region: the United States, Europe or Asia.</li>
@@ -303,7 +307,22 @@ function CountsAcrossBrands({ holdback, loopsRetro }: { holdback: boolean; loops
  * The page while only the learning loops are on: the counts across brands, and Vizzy's read of the
  * brand's own. With Vizzy's weekly counts or the inputs on, it also says where they are kept.
  */
-function CountsOnly({ vizzyTrace, loopsRetro, stampInputs }: { vizzyTrace: boolean; loopsRetro: boolean; stampInputs: boolean }) {
+/** Intro learning (Work task 32): a short pointer to its own section on the investor intros page. */
+function IntrosLearned() {
+  return (
+    <>
+      <H2 id="intros">Intros you change</H2>
+      <P>
+        Vizzy also learns a few short rules for investor intros, per channel, from how your team changes its drafts before
+        sending them, with names, firms, links and figures taken out first. The rules show on the{" "}
+        <Open href="/admin/raise#learned-intros">Raise kit</Open> page, with the same Undo, Forget, Pause and check as image looks.
+        See <Open href="/help/investor-intros#learned-intros">Investor intros</Open>.
+      </P>
+    </>
+  );
+}
+
+function CountsOnly({ vizzyTrace, loopsRetro, stampInputs, introLearning }: { vizzyTrace: boolean; loopsRetro: boolean; stampInputs: boolean; introLearning: boolean }) {
   return (
     <article>
       <H1>What YouGrow learned</H1>
@@ -313,6 +332,7 @@ function CountsOnly({ vizzyTrace, loopsRetro, stampInputs }: { vizzyTrace: boole
       </Lead>
       <Meta items={["About 2 minutes to read", "Anyone on your team", "Admins change it"]} />
       <CountsAcrossBrands holdback={false} loopsRetro={loopsRetro} />
+      {introLearning ? <IntrosLearned /> : null}
       {vizzyTrace || stampInputs ? (
         <>
           <H2 id="where-it-is-kept">Where it is kept</H2>

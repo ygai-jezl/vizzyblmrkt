@@ -81,16 +81,19 @@ const TENANT_LEARN_HELPERS: Record<string, string> = {
 
 /** Where the version row and the brand's pointer are written together: the one writer, the seed and the person actions. */
 const TOGETHER_WRITERS: Record<string, readonly string[]> = {
-  appendPatternVersionTx: ["src/lib/loops/actions.ts", "src/lib/loops/seed.ts", "src/lib/loops/write.ts", "src/lib/tenant/patternVersions.ts"],
-  writeBrandPointersTx: ["src/lib/loops/actions.ts", "src/lib/loops/seed.ts", "src/lib/loops/write.ts", "src/lib/tenant/loops.ts"],
-  removeWordsTx: ["src/lib/loops/actions.ts", "src/lib/tenant/patternVersions.ts"],
+  appendPatternVersionTx: ["src/lib/loops/actions.ts", "src/lib/loops/introActions.ts", "src/lib/loops/seed.ts", "src/lib/loops/write.ts", "src/lib/tenant/patternVersions.ts"],
+  writeBrandPointersTx: ["src/lib/loops/actions.ts", "src/lib/loops/introActions.ts", "src/lib/loops/seed.ts", "src/lib/loops/write.ts", "src/lib/tenant/loops.ts"],
+  removeWordsTx: ["src/lib/loops/actions.ts", "src/lib/loops/introActions.ts", "src/lib/tenant/patternVersions.ts"],
 };
 
 describe("the one writer", () => {
   it("is called only by the learners in src/lib/loops/learners/", () => {
-    const callers = using("proposeLearned").filter((f) => f !== "src/lib/loops/write.ts");
-    expect(callers.length).toBeGreaterThan(0);
-    for (const f of callers) expect(f, `${f} calls proposeLearned`).toMatch(/^src\/lib\/loops\/learners\//);
+    // proposeLearned for image looks, proposeLearnedRules for intro rules (Work task 32, piece 2).
+    for (const writer of ["proposeLearned", "proposeLearnedRules"]) {
+      const callers = using(writer).filter((f) => f !== "src/lib/loops/write.ts");
+      expect(callers.length, writer).toBeGreaterThan(0);
+      for (const f of callers) expect(f, `${f} calls ${writer}`).toMatch(/^src\/lib\/loops\/learners\//);
+    }
   });
 
   it("is the only place, with the seed and the person actions, that writes a version row and its pointer together", () => {
@@ -160,7 +163,7 @@ describe("what the loops may not do", () => {
     expect(agent.length).toBeGreaterThan(0);
     for (const f of agent) {
       for (const m of importsOf(f.code)) expect(m, f.file).not.toMatch(/^@\/lib\/loops\/(?:write|actions|learners)(?:\/|$)/);
-      expect(f.code, f.file).not.toMatch(/\b(?:proposeLearned|appendPatternVersionTx|writeBrandPointersTx)\b/);
+      expect(f.code, f.file).not.toMatch(/\b(?:proposeLearned|proposeLearnedRules|appendPatternVersionTx|writeBrandPointersTx)\b/);
     }
   });
 });

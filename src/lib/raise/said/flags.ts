@@ -1,5 +1,7 @@
 import { isRaiseKitEnabled, isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
 import { isRaisePipelineEnabled } from "@/lib/raise/pipeline/flags";
+import { isLoopsEnabled } from "@/lib/loops/flags";
+import { LOOP_SWITCHES } from "@/lib/loops/switches";
 
 /**
  * What investors said (RAISE_REASONS_ENABLED, S2c): a deck for each fund made from the brand's main
@@ -62,4 +64,17 @@ export function isRaiseIntroKeepEnabled(): boolean {
  */
 export function isRaiseMessageHistoryEnabled(): boolean {
   return isRaiseIntroKeepEnabled() && process.env.RAISE_MESSAGE_HISTORY_ENABLED === "true";
+}
+
+/**
+ * Intro learning (RAISE_INTRO_LEARNING_ENABLED, Work task 32 piece 2; needs
+ * RAISE_MESSAGE_HISTORY_ENABLED and LOOPS_ENABLED): rules learned per channel from how the team
+ * changed Vizzy's intro drafts before I sent it (src/lib/loops/learners/edits.ts), kept as versions
+ * with Undo, Edit, Forget and Pause, and followed by the next intro on that channel. Off, no rules
+ * are learned or followed and nothing shows; intros are still metered under raise_intro, stamped
+ * and counted per channel (intro.email, intro.linkedin), and drafted on raise.intro_draft v2 with
+ * its rules slot empty.
+ */
+export function isIntroLearningOn(): boolean {
+  return isRaiseMessageHistoryEnabled() && isLoopsEnabled() && LOOP_SWITCHES.RAISE_INTRO_LEARNING_ENABLED();
 }

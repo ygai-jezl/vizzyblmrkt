@@ -54,8 +54,8 @@ export const LEARN_REASONS = [
 ] as const;
 export type LearnReason = (typeof LEARN_REASONS)[number];
 
-/** How a brand that learned may learn: the learning plan key, Vizzy in Edit mode (ADR-0021), or the loops' votes learner. */
-export type LearnVia = "learning_key" | "edit_vizzy" | "votes";
+/** How a brand that learned may learn: the learning plan key, Vizzy in Edit mode (ADR-0021), or the loops' votes or edits learner. */
+export type LearnVia = "learning_key" | "edit_vizzy" | "votes" | "edits";
 
 /** What happened, as a line says it. */
 export type LearnResult = { outcome: "learned"; via: LearnVia } | { outcome: "skipped"; reason: LearnReason; code?: string };

@@ -168,7 +168,7 @@ export interface VotesLearnerDeps {
 /** The first look, the fewest votes a side a check is read at. */
 const FIRST_LOOK = LOOK_SIZES[0]!;
 /** A call stops this long before the run's deadline, so its outcome is still written in time. */
-const DEADLINE_MARGIN_MS = 2_000;
+export const DEADLINE_MARGIN_MS = 2_000;
 /** A small thinking budget: the look is a short summary of fingerprints, and thinking is most of a call's time. */
 const THINKING_BUDGET = 256;
 /** Liked rows read, newest first, before keeping a scope's own; the top LIKED_FOR_LOOK of them write its look. */
@@ -471,7 +471,8 @@ export async function profileImage(
 
 // ----- The run -----
 
-function takeCall(run: LearnRun): boolean {
+/** Take one learner call from the run's budget, or say there is none left. Shared with the edits learner. */
+export function takeCall(run: LearnRun): boolean {
   if (run.callsLeft <= 0 || run.dayLeft <= 0) return false;
   run.callsLeft--;
   run.dayLeft--;

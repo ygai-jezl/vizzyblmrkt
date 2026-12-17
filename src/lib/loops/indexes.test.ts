@@ -96,6 +96,18 @@ describe("the indexes the image verdict reads", () => {
   });
 });
 
+describe("the index the edits learner reads (Work task 32, piece 2)", () => {
+  it("reads a brand's changed Vizzy intros on one channel newest first: tenant, channel, drafted, edited, then sent at descending", () => {
+    const found = FILE.indexes.some(
+      (i) =>
+        i.collectionGroup === "person_messages" &&
+        i.queryScope === "COLLECTION" &&
+        i.fields.map((f) => `${f.fieldPath}:${f.order ?? f.arrayConfig}`).join("|") === "tenantId:ASCENDING|channel:ASCENDING|drafted:ASCENDING|edited:ASCENDING|at:DESCENDING",
+    );
+    expect(found).toBe(true);
+  });
+});
+
 describe("the time to live on loop_days", () => {
   const script = readFileSync(join(ROOT, "infra", "lifecycle", "setup.sh"), "utf8");
   const ttlCase = /^ {2}ttl\)\n([\s\S]*?)^ {4};;$/m.exec(script)?.[1] ?? "";

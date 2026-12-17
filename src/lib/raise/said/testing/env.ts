@@ -14,3 +14,10 @@ export const REASONS_SWITCHES = [
 export function reasonsOn(extra: readonly string[] = []): void {
   for (const k of [...REASONS_SWITCHES, ...extra]) vi.stubEnv(k, "true");
 }
+
+/** Every switch intro learning needs (RAISE_INTRO_LEARNING_ENABLED, Work task 32 piece 2), for tests. */
+export const INTRO_LEARNING_SWITCHES = ["RAISE_INTRO_KEEP_ENABLED", "RAISE_MESSAGE_HISTORY_ENABLED", "LOOPS_ENABLED", "RAISE_INTRO_LEARNING_ENABLED"] as const;
+
+export function introLearningOn(extra: readonly string[] = []): void {
+  reasonsOn([...INTRO_LEARNING_SWITCHES, ...extra]);
+}

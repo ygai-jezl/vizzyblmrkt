@@ -1,6 +1,7 @@
 import { isoWeekOf } from "@/lib/connectors/period";
 import { changedWords } from "@/lib/content/editMeasures";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
+import { isIntroLearningOn } from "@/lib/raise/said/flags";
 import { addToLoopDay, loopDayId, loopDayTtlAt } from "@/lib/tenant/loops";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { LOOP_SIGNALS, NO_DRAFT, type CounterTree, type LoopSignal } from "@/lib/types/loopDay";
@@ -36,17 +37,23 @@ import { STAMP_REFUSALS, type StampRefusal } from "./stamp";
  *   no stamp: voted and liked only. The votes learner reads their likes, as every image teaches
  *   the brand look, so a new upload is noticed without reading image rows.
  *
- * Decision 22: image kinds (and the image learner's own loop_learn) count only with
- * IMAGE_STYLE_VERSIONS_ENABLED on; every other kind counts only with LOOPS_ENABLED on (step 5).
+ * Decision 22: image kinds count only with IMAGE_STYLE_VERSIONS_ENABLED on, and the learners'
+ * own loop_learn with that or intro learning on; every other kind counts only with LOOPS_ENABLED
+ * on (step 5).
  * Notes and words are never counted. Batch senders add up a run's counts in a CountBuffer and
  * write each brand's once, at the end of the run (4.1). Server only.
  */
 
 const KIND_KEY = /^[a-z0-9_]+(?:\.[a-z0-9_]+)?$/;
 
-/** Whether this kind's counts are written at all (decision 22). */
+/**
+ * Whether this kind's counts are written at all (decision 22). The learners' own loop_learn counts
+ * (their outcomes and learning cards) are written while either learner can run: the image looks'
+ * or intro learning's (Work task 32, piece 2), so a week's card limit holds for intros too.
+ */
 export function countsFor(kind: LoopKind): boolean {
-  if (isImageKind(kind) || kind === "loop_learn") return isImageStyleVersionsOn();
+  if (kind === "loop_learn") return isImageStyleVersionsOn() || isIntroLearningOn();
+  if (isImageKind(kind)) return isImageStyleVersionsOn();
   return isLoopsEnabled();
 }
 

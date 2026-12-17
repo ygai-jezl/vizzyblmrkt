@@ -85,8 +85,11 @@ export type ScopePointer = z.infer<typeof ScopePointerSchema>;
 export const BrandPointersSchema = z.object({
   /** By scope, such as `image_style.natural_photo`. */
   scopes: z.record(z.string().max(40), ScopePointerSchema).default({}),
-  /** Image learning paused: whatever look is in use stays in use, and nothing new is learned. */
-  pause: z.object({ image_style: z.object({ at: Iso }).optional() }).optional(),
+  /**
+   * Learning paused, by loop: image_style for image looks, intro for intro rules (Work task 32,
+   * piece 2). Whatever is in use stays in use, and nothing new is learned.
+   */
+  pause: z.object({ image_style: z.object({ at: Iso }).optional(), intro: z.object({ at: Iso }).optional() }).optional(),
   /** The brand turned off the holdback, and from step 5 counts across brands. */
   fleetOptOut: z.object({ at: Iso }).optional(),
   /** When the looks on the brand record were copied into versions. */
@@ -280,6 +283,8 @@ export const LaneStateSchema = z.object({
   seen: z.object({ week: z.string().regex(ISO_WEEK_RE), hash: z.string().max(16) }).optional(),
   /** Until when nothing is due by time alone (a look's week, a read waiting on images to age), as the last full visit worked out. */
   quietUntil: Iso.optional(),
+  /** The last visit that ran intro learning (Work task 32): the edits learner and the check run once a day. */
+  introAt: Iso.optional(),
 });
 export type LaneState = z.infer<typeof LaneStateSchema>;
 

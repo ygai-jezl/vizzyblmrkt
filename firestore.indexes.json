@@ -672,6 +672,32 @@
       ]
     },
     {
+      "collectionGroup": "person_messages",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "tenantId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "channel",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "drafted",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "edited",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "at",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
       "collectionGroup": "brand_logos",
       "queryScope": "COLLECTION",
       "fields": [

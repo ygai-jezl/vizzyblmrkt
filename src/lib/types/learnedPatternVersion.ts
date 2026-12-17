@@ -93,6 +93,17 @@ export const LearnedPatternVersionSchema = z.object({
       downReasons: z.record(z.string().max(40), z.number().int().min(0).max(EVIDENCE_IDS_MAX)).optional(),
     })
     .optional(),
+  /**
+   * Where learned intro rules came from (Work task 32, piece 2), worked out by the one writer from
+   * the messages it read, never given by a learner: how many changed intros fed them and when the
+   * newest was sent. Counts only: no words and no person.
+   */
+  editCounts: z
+    .object({
+      changed: z.number().int().min(0).max(EVIDENCE_IDS_MAX),
+      newestAt: z.string().max(40).nullable(),
+    })
+    .optional(),
   /** Images left out of later looks: an Undo's trigger likes, or a Forget's whole evidence. */
   excludedEvidence: z.array(z.string().max(128)).max(EVIDENCE_IDS_MAX).optional(),
   /** A Forget's hash of the words it removed, so the same look is never learned again. */

@@ -15,7 +15,7 @@ import type { LoopSwitch } from "./switches";
  * - gap(why, revisit): it should learn and doesn't yet, with a date to look again;
  * - none(why): it should never learn;
  * - learns(...): it learns for each brand through the loops, behind its own switch
- *   (src/lib/loops/switches.ts). The image kinds are the first, from step 4;
+ *   (src/lib/loops/switches.ts). The image kinds are the first, from step 4, then intros;
  * - fleetOnly(...): it is counted for every brand and improved by pull request. No line does yet.
  *
  * A new AI purpose, canvas or connector rule, or a new key in RULE_DECISIONS or UNMETERED_CALLS,
@@ -214,6 +214,17 @@ export const IMAGE_STYLE_SCOPES = [
 ] as const;
 export type ImageStyleScope = (typeof IMAGE_STYLE_SCOPES)[number];
 
+/**
+ * Where intros learn (Work task 32, piece 2): one scope per channel, since a LinkedIn connection
+ * note of 300 characters and an email are written differently. Each is a learned_pattern_versions
+ * channel holding up to LOOP_RULES.ruleItems rules and LOOP_RULES.examples examples.
+ */
+export const INTRO_SCOPES = ["intro.email", "intro.linkedin"] as const;
+export type IntroScope = (typeof INTRO_SCOPES)[number];
+
+/** Every scope a learner writes versions for: the image looks and the intro rules. */
+export const LEARNING_SCOPES: readonly string[] = [...IMAGE_STYLE_SCOPES, ...INTRO_SCOPES];
+
 const IMAGES_BY = "2027-01-31";
 const POSTS_BY = "2027-03-31";
 const LATER = "2027-05-01";
@@ -273,10 +284,8 @@ export const LOOPS = {
   product_map: none("It reads what your product's code does today, a fact rather than a taste, and a person decides what goes in the catalog."),
   onboarding: none("It turns what the founder said into the four answers and facts in their own words, and the founder keeps, changes or removes each one before anything is saved."),
   next_action: own("next_action_card", "A step your team dismissed stays off the card for 30 days, and the next card for the brand reads what was done, answered, dismissed with its reason or left untouched."),
-  raise_write: gap(
-    "Vizzy keeps its own draft of each slide beside the version a person saves, and where intros are kept, its draft of each intro beside the words sent, counted kept or edited where every message is kept, but the next deck or intro learns nothing from those changes yet.",
-    LATER,
-  ),
+  raise_write: gap("Vizzy keeps its own draft of each slide beside the version a person saves, but the next deck learns nothing from those changes yet.", LATER),
+  raise_intro: learns("RAISE_INTRO_LEARNING_ENABLED", "edits", INTRO_SCOPES),
   voice_insights: none("It sums up what one person said in a voice chat, in their own words, and learning from it would carry one person's words into another person's summary."),
   paste_fields: none("It only asks: a column it thinks matches one of your fields is shown as a question, and the admin picks the field or a new one before anything is added."),
   publisher_site: none("It copies a publisher's feed file through Google when its site turns our reader away, the same addresses in and nothing chosen."),
@@ -454,6 +463,12 @@ export const LOOP_RULES = {
   exampleWords: 120,
   /** The edits learner waits for 2 edit pairs on 2 different days, so one rushed afternoon teaches nothing. */
   editsFloor: { pairs: 2, days: 2 },
+  /** After its first rules, a channel learns again only once 3 more changed drafts arrive, so each change rests on fresh edits. */
+  newEdits: 3,
+  /** The edits learner reads at most the newest 12 changed drafts, so one call stays small and recent. */
+  editPairs: 12,
+  /** A learned rule fits in 200 characters, so each one stays a short instruction a person can read at a glance. */
+  ruleChars: 200,
   /** A version adopted without a card holds for 20 outputs, so its guard window is always read before it can change again. */
   holdAutoAdopted: 20,
   /** At most 1 learning card per kind per brand a week, so learning never floods the people it learns from. */

@@ -909,7 +909,7 @@ A message the team sent one person themselves and recorded with I sent it on the
   - `exportWholePerson` in `src/lib/audience/personExport.ts`, on a person's erase or export (AUDIENCE_ONE_VIEW_ENABLED is on)
 - Search: none. The team's own messages to an investor are read on that person's page and by Vizzy for that person, not in brand search.
 - Numbers: none. No numbers an agent reads.
-- Made by: `raise_write` (see Learning)
+- Made by: `raise_intro` (see Learning)
 
 ### Person move (`person_move`)
 
@@ -2644,11 +2644,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-144 kinds: 5 learn, 0 fleet only, 24 own, 48 gap and 67 none.
+145 kinds: 6 learn, 0 fleet only, 24 own, 48 gap and 67 none.
 
-191 call sites: 8 learn, 0 fleet only, 34 own, 58 gap and 91 none.
+192 call sites: 9 learn, 0 fleet only, 34 own, 57 gap and 92 none.
 
-Not learning: 149 of 191 call sites, under gap and none lines.
+Not learning: 149 of 192 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2668,6 +2668,8 @@ Not learning: 149 of 191 call sites, under gap and none lines.
 
 ### Learns
 
+- `raise_intro` (AI purpose, Writing intros), behind `RAISE_INTRO_LEARNING_ENABLED`: learns from edits in `intro.email`, `intro.linkedin`, checked by `editShare` and guarded by `unusedShare`.
+  - `src/lib/raise/said/intro.ts`
 - `blog_hero` (AI purpose, Blog hero images), behind `IMAGE_STYLE_VERSIONS_ENABLED`: learns from votes in `image_style.illustration`, `image_style.editorial_photo`, `image_style.soft_3d`, `image_style.paper_collage`, `image_style.natural_photo`, `image_style.product_still_life`, `image_style.brand_character`, `image_style.brand`, checked by `likedShare` and guarded by `remadeShare`.
   - `src/lib/content/blog/hero.ts`
   - `src/lib/loops/remake.ts`
@@ -2789,10 +2791,9 @@ No line says this yet.
   - `src/lib/i18n/translate.ts`
 - `vizzy_chat` (AI purpose, Vizzy chat), look again by 2027-05-01. Vizzy's Work task suggestions and drafts and the notes it suggests in chat keep what it proposed beside what the person did with each one, and with the learning loops on Work's answers are counted kept, edited or dismissed, but nothing learns from those choices yet.
   - `src/app/api/admin/agent/chat/route.ts`
-- `raise_write` (AI purpose, Writing decks), look again by 2027-05-01. Vizzy keeps its own draft of each slide beside the version a person saves, and where intros are kept, its draft of each intro beside the words sent, counted kept or edited where every message is kept, but the next deck or intro learns nothing from those changes yet.
+- `raise_write` (AI purpose, Writing decks), look again by 2027-05-01. Vizzy keeps its own draft of each slide beside the version a person saves, but the next deck learns nothing from those changes yet.
   - `src/lib/raise/docs/draft.ts`
   - `src/lib/raise/docs/revise.ts`
-  - `src/lib/raise/said/intro.ts`
   - `src/lib/raise/updates/draft.ts`
 - `publisher_titles` (AI purpose, Sorting publishers' posts by subject), look again by 2027-05-01. Each new post from a publisher is matched to up to 3 of your subjects at a fixed closeness cut off, still to be measured, and nothing a person does moves that cut off or corrects a match yet.
   - `src/lib/publishers/match.ts`
@@ -2891,6 +2892,7 @@ No line says this yet.
 - `images` (AI purpose, Images). This is the image style learner from before versions, and where versions are on its calls move to the loops' own learner.
   - `src/lib/content/create/styleProfile.ts`
 - `loop_learn` (AI purpose, Learning and checking it helps). The learners themselves, judged by the loops they feed.
+  - `src/lib/loops/learners/edits.ts`
   - `src/lib/loops/learners/votes.ts`
   - `src/lib/loops/remake.ts`
 - `product_map` (AI purpose, Learning your product). It reads what your product's code does today, a fact rather than a taste, and a person decides what goes in the catalog.

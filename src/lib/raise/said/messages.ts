@@ -26,7 +26,7 @@ import { keptOf, wasEdited } from "./kept";
  *   when it was first kept.
  * - A Vizzy intro's loop stamp, kept on the draft, goes on the message (LOOPS_ENABLED), and the send
  *   counts it kept or edited, once, for the send that paired with it (countDraftOutcome), so the
- *   learning loops can tell how often the team changes Vizzy's intros (raise_write).
+ *   learning loops can tell how often the team changes Vizzy's intros (raise_intro, per channel).
  * - Intros kept on the contact before (`raiseIntro.sent`, at most 10) stay there, so turning the
  *   switch off shows them as before, and are read beside the store under ids made from them.
  *

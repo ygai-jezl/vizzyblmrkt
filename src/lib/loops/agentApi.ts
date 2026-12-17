@@ -1,5 +1,7 @@
 import { isStampInputsEnabled, isVizzyTraceEnabled } from "@/lib/agents/flags";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
+import { isIntroLearningOn } from "@/lib/raise/said/flags";
+import { introLearnedView, introRulesForVizzy } from "./introView";
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
 import { meaningsOf, numberKeys } from "@/lib/metrics/meanings";
 import { isRateLimited, type TenantContext } from "@/lib/tenant";
@@ -561,6 +563,8 @@ export async function agentLearning(ctx: TenantContext, q: LearningQuery = {}, d
     note: NOTE,
     countWords: COUNT_WORDS,
     ...(isVizzyTraceEnabled() ? { vizzy: await vizzySection(ctx, now, deps.db) } : {}),
+    // Intro learning (Work task 32): the rules each intro channel uses, in words.
+    ...(isIntroLearningOn() ? { introRules: await introLearnedView(ctx, { db: deps.db, now }).then(introRulesForVizzy).catch(() => null) } : {}),
   };
   return { status: 200, body: { ...body, meanings: meaningsOf(numberKeys(body)) } };
 }

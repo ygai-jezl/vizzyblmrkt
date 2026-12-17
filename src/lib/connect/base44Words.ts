@@ -19,6 +19,56 @@ export const BASE44_WORDS = {
   builtOther: "Something else",
   builtHint: "A Base44 app gets a prompt for Base44's AI, in place of code to write.",
 
+  /**
+   * Connect your Base44 app in one step (build plan v3): the prompt, then the secret when Base44 asks
+   * for it, then a live check. No separate keys step: the key id is in the prompt and under Details.
+   */
+  connect: {
+    prompt: { title: "Copy the prompt", body: "Paste it into your app's AI chat in Base44. It holds no secret." },
+    secret: {
+      title: "When Base44 asks for a secret, give it this one",
+      body: "Base44's AI asks with a Set secrets request. Paste each line into that form, never into the chat.",
+      locked: "Copy the prompt first, and this step opens.",
+      openNow: "Open it now",
+      name: "Name",
+      value: "Value",
+      show: "Show the secret",
+      hide: "Hide the secret",
+      copyName: "Copy name",
+      copySecret: "Copy secret",
+      copied: "Copied",
+      keep: "It stays here until your first sign in arrives.",
+      lost: "Closed this window?",
+      makeNew: "Make a new secret",
+      making: "Making a new secret",
+      madeNew: `A new secret: replace ${BASE44_SECRET} in Base44's Secrets with it. The old one keeps working for 24 hours.`,
+    },
+    publish: {
+      title: "Publish, then sign in with a test account",
+      body: "Publish so the live app has the secret. Each sign in sends that person here.",
+      waiting: "Waiting for your first sign in. This checks every few seconds.",
+      connectedTitle: "Your app is connected",
+      connected: (time: string) => `A sign in arrived at ${time}. The secret is hidden now: make a new one any time on the product's Integration guide.`,
+      wrongTitle: "Base44 sent a different secret",
+      wrong: (time: string) =>
+        `Your app called YouGrow at ${time} with this product's key, but the secret didn't match. Copy the secret again, replace ${BASE44_SECRET} in Base44's Secrets, publish, then sign in again.`,
+      copyAgain: "Copy secret again",
+      stillWaiting: "Still waiting for a sign in that works. This checks every few seconds.",
+    },
+    doneRows: { prompt: "Copy the prompt", secret: "Give Base44 the secret" },
+    details: "Details for developers: key id and address",
+    keyId: "Key id",
+    address: "Address",
+    next: {
+      title: "What's next",
+      ai: "Let Base44's AI propose your app's steps",
+      optional: "Optional",
+      aiBody: "A second key, for Base44's AI, not your app. Needs Base44's Builder plan.",
+      setUp: "Set it up",
+    },
+    done: "Done",
+  },
+
   /** The keys step, for a Base44 app. */
   keysHint: `You'll enter the secret in Base44 when its AI asks for ${BASE44_SECRET}. Keep it until then.`,
 

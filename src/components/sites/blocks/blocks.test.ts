@@ -315,7 +315,11 @@ describe("Leaderboard and Status check", () => {
     expect(html).toMatch(/<section class="ygp-status" aria-labelledby="ygp-status"><h2 id="ygp-status" class="ygp-h2">Already on the list\?<\/h2><form data-status="open">/);
     expect(statusForms(draw(withBlocks("clean", { ...check, hidden: true }), undefined, { status }))).toEqual(["link"]);
     const edit = (f: { value: string }) => f.value;
-    expect(statusForms(draw(withBlocks("clean", check), undefined, { status, edit }))).toEqual(["open"]);
+    const editing = draw(withBlocks("clean", check), undefined, { status, edit });
+    expect(statusForms(editing)).toEqual(["open"]);
+    // While editing, out of reach of the keyboard and the mouse, as the Waitlist's form is.
+    expect(editing).toMatch(/<section class="ygp-status"[^>]*>[\s\S]*<div inert=""[^>]*><form data-status="open">/);
+    expect(html).not.toContain("inert");
   });
 
   it("paints the Status check's result from the look, as the Waitlist's form is", () => {

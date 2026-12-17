@@ -12,10 +12,11 @@ export const CAP_READ: UseResult = {
 
 /**
  * The match's deps for a test, reading CAP_READ: a new read each call, so no test shares another's
- * memory. Carta gives the cap table and members may read it, so each place is named; a test of a
- * member who can't passes its own access.
+ * memory. Carta is offered, gives the cap table and members may read it, so each place is named; a
+ * test of a member who can't passes its own access.
  */
 export const capTable = (over: Partial<CapMatchDeps> = {}): CapMatchDeps => ({
+  offered: () => true,
   read: async () => CAP_READ,
   access: async () => ({ connectors: ["Carta"], members: true }),
   ...over,

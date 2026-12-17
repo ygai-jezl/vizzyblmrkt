@@ -31,7 +31,7 @@ const READERS_ONLY = capReadersOnlyWords("Carta");
 function deps(result: UseResult | (() => Promise<UseResult>) = CAP, over: Partial<CapMatchDeps> = {}) {
   const reader = vi.fn(typeof result === "function" ? result : async () => result);
   const access = vi.fn(async () => ({ connectors: ["Carta"], members: false }));
-  const d: CapMatchDeps = { read: reader, access, log: vi.fn(), ...over };
+  const d: CapMatchDeps = { offered: () => true, read: reader, access, log: vi.fn(), ...over };
   return { d, reader, access };
 }
 
@@ -149,6 +149,24 @@ describe("the check's budget", () => {
     expect(reader).not.toHaveBeenCalled();
     await capTableIssues(ACME, { places: [text("$12.5M")] }, d);
     expect(reader).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads nothing, not even Firestore, when this copy offers no connector that gives the cap table", async () => {
+    vi.stubEnv("CONNECTOR_CARTA_ENABLED", "");
+    const touched: string[] = [];
+    // Any use of the database at all fails the test: a Firestore error must not refuse the write.
+    const db = new Proxy({}, { get: (_t, p) => { touched.push(String(p)); throw new Error("14 UNAVAILABLE"); } }) as unknown as CapMatchDeps["db"];
+    try {
+      expect(await capTableIssues(ACME, { places: [text("Yes, $19.9M.")] }, { db, log: vi.fn() })).toEqual([]);
+      expect(await capTableIssues(ACME_MEMBER, { places: [text("Yes, $19.9M.")] }, { db, log: vi.fn() })).toEqual([]);
+      expect(touched).toEqual([]);
+      const { d, reader, access } = deps(CAP, { offered: () => false });
+      expect(await capTableIssues(ACME_MEMBER, { places: [text("Valued at $19.9M")] }, d)).toEqual([]);
+      expect(reader).not.toHaveBeenCalled();
+      expect(access).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("keeps a brand's figures in memory for a minute, for that brand only", async () => {

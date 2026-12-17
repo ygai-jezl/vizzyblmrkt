@@ -1,5 +1,6 @@
 import { readByUse, whoReadsUse, type UseResult } from "@/lib/connectors/byUse";
 import { MANIFESTS } from "@/lib/connectors/manifests";
+import { listConnectors } from "@/lib/connectors/registry";
 import { CAP_MEANINGS_MATCHED, capPlaceMatches, capPlacesThatCouldMatch, capValuesOf, type CapPlace, type CapValue } from "@/lib/raise/capFigures";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 
@@ -13,8 +14,9 @@ export type { CapPlace } from "@/lib/raise/capFigures";
  * figure or which one it was (src/lib/raise/capTableStaysOut.test.ts holds both). The matching
  * itself is capFigures.ts.
  *
- * - It reads only when a place holds a figure new to it that could match (capPlacesThatCouldMatch),
- *   so most writes, a layout change among them, never read. It reads through readByUse, all of a
+ * - It reads only when a place holds a figure new to it that could match (capPlacesThatCouldMatch)
+ *   and this copy offers a connector that gives the cap table (its switch on), so most writes, a
+ *   layout change among them, never read. It reads through readByUse, all of a
  *   connection's cap table streams at once, as the cap_table_check job: every connected connection
  *   that gives `equity.cap_table`, whatever members and Vizzy may read, so taking those grants away
  *   never turns the check off. The figures read are kept in this server's memory for a minute per
@@ -57,6 +59,8 @@ export interface CapMatchDeps {
   access?: (ctx: TenantContext) => Promise<CapAccess>;
   log?: (line: string, detail: { host: string; code: string }) => void;
   now?: () => number;
+  /** Whether this copy offers a connector that gives the cap table now (tests pass their own): its switch on and a way to connect it ready. */
+  offered?: () => boolean;
 }
 
 /**
@@ -110,6 +114,9 @@ const TOOL_REFUSED: ReadonlySet<string> = new Set(["role_refused", "item_not_fou
 const PASSING: ReadonlySet<string> = new Set(["busy", "failed", "disconnected", "not_found", "part_ended", "people_unavailable"]);
 /** A sign in the tool turned down or we can't open: an admin connects again. */
 const SIGN_IN: ReadonlySet<string> = new Set(["secret_unopenable", "token_refused", "signin_again", "signin_refused", "account_refused"]);
+
+/** Whether this copy offers any connector that gives the cap table now: with none, nothing is read and nothing is asked of Firestore. */
+const capTableOffered = (): boolean => listConnectors().some((m) => m.uses.includes(CAP_TABLE_USE));
 
 const nameOf = (connectorId: string | undefined): string => MANIFESTS.find((m) => m.id === connectorId)?.name ?? "your cap table tool";
 
@@ -179,15 +186,16 @@ export function capReadersOnlyWords(connector: string): string {
 
 /**
  * Where a write can't take a number. `before` is what each place held before the write
- * (CapPlace.key), whose figures never block. Empty when nothing could match, nothing matches, no
- * connection gives a cap table, or the tool itself couldn't be read. For a person who can't read
+ * (CapPlace.key), whose figures never block. Empty when nothing could match, nothing matches, this
+ * copy offers no connector that gives a cap table (nothing is read then, not even Firestore), no
+ * connection gives one, or the tool itself couldn't be read. For a person who can't read
  * the cap table, each place holding a new figure that could match, with nothing read. One issue with
  * no place when the check couldn't run.
  */
 export async function capTableIssues(ctx: TenantContext, write: { places: readonly CapPlace[]; before?: readonly CapPlace[] }, deps: CapMatchDeps = {}): Promise<CapTableIssue[]> {
   const before = write.before ?? [];
   const could = capPlacesThatCouldMatch(write.places, before);
-  if (!could.length) return [];
+  if (!could.length || !(deps.offered ?? capTableOffered)()) return [];
   if (ctx.role !== "admin") {
     let access: CapAccess;
     try {

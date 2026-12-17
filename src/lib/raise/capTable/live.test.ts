@@ -7,6 +7,9 @@ import { humanActor, type ConnectorActor } from "@/lib/connectors/grants";
 import { connect, setGrants } from "@/lib/connectors/service";
 import { fakeMcpServer, toolCalls, type FakeToolAnswer } from "@/lib/connectors/testing/mcpServer";
 import { PLANNING } from "@/lib/connectors/testing/signals";
+import { applicationCreate, applicationSave } from "@/lib/raise/applications/api";
+import { applicationSource } from "@/lib/raise/applications/search";
+import { readApplication } from "@/lib/raise/applications/store";
 import { CAP_TABLE_LIMIT, readCapTable, vizzyActor } from "./read";
 
 /**
@@ -88,9 +91,14 @@ const ANSWERS: Record<string, (a: Args) => unknown> = {
 /** Every figure the made-up company has, as the tool writes it: none may be stored by a read. */
 const FIGURES = ["10000000", "12000000", "2500000", "1000000", "420000", "600000", "2000000", "12000000"];
 
+/** The tool throttles its rounds list, cutting the session there (test switch). */
+let throttleRounds = false;
 const tools: Record<string, (args: Args) => FakeToolAnswer> = {
   who_am_i: () => ({ site: "101", name: "Northwind Ltd" }),
-  read_tool: (a) => ANSWERS[String(a.name)]?.(a) ?? { isError: true, text: JSON.stringify({ error: { code: "not_found" } }) },
+  read_tool: (a) =>
+    throttleRounds && a.name === "cap_table__list__financings"
+      ? { isError: true, text: JSON.stringify({ error: { code: "throttled" } }) }
+      : (ANSWERS[String(a.name)]?.(a) ?? { isError: true, text: JSON.stringify({ error: { code: "not_found" } }) }),
 };
 
 let db: FakeFirestore;
@@ -108,6 +116,7 @@ function snapshot(): Record<string, unknown> {
 beforeEach(async () => {
   db = new FakeFirestore();
   __resetRateLimitState();
+  throttleRounds = false;
   server = fakeMcpServer({ tools, sessionId: "made-up-session" });
   for (const k of ["RAISE_KIT_ENABLED", "CONNECTORS_ENABLED", "CONNECTOR_MCP_ENABLED", "CONNECTOR_MCP_OAUTH_ENABLED", "CONNECTOR_CARTA_ENABLED", "CONNECTOR_LEDGERLY_ENABLED", "RAISE_CAP_TABLE_ENABLED"]) vi.stubEnv(k, "true");
   vi.stubEnv("CONNECTORS_VAULT_KEY", "cap-table-test-vault-root-0123456789abcdef");
@@ -128,8 +137,10 @@ describe("the cap table read against the tool", () => {
       latestRound: { kind: "convertible", closed: "2026-03-03", cashRaised: 600_000, currency: "USD" },
       valuation: { closed: "2025-03-03", postMoney: 12_000_000, currency: "USD" },
       rounds: 2,
+      raisedToDate: { total: 2_600_000, currency: "USD", rounds: 2 },
       convertibles: { invested: 600_000, currency: "USD", safes: 2, notesOutstanding: 0 },
     });
+    expect(t.whole).toBe(true);
     // Every figure an application answer may hold, money raised and the price per share among them.
     expect(new Set(t.values.map((v) => v.meaning))).toEqual(new Set(["capFullyDiluted", "capAuthorizedShares", "capPoolReserved", "capPoolAvailable", "capFmvPerShare", "capPostMoney", "capConvertiblesInvested", "capNotesOutstanding", "capCashRaised"]));
     expect(t.values).toContainEqual({ meaning: "capCashRaised", connector: "Ledgerly", connectionId: expect.any(String), money: true, currency: "USD", value: 600_000 });
@@ -160,6 +171,46 @@ describe("the cap table read against the tool", () => {
     const written = JSON.stringify(Object.fromEntries(changed.map((name) => [name, after[name]])));
     for (const f of FIGURES) expect(written, f).not.toContain(f);
     expect(written).not.toMatch(/share_class|note_block|Northwind/);
+  });
+
+  describe("a save that couldn't read every list holds an answer with a figure that could be the cap table's", () => {
+    const MONEY = "We raised $2,000,000 in our seed round in March 2025 at a $12,000,000 post money valuation.";
+    async function saveWith(connectors: Record<string, unknown>) {
+      const d = { db, now: () => NOW, granted: async () => true, limited: async () => false, figures: async () => [], capTableDeps: { connectors } };
+      vi.stubEnv("RAISE_APPLICATIONS_ENABLED", "true");
+      const c = await applicationCreate(A, { name: "Spring accelerator", paste: "1. How much have you raised to date?" }, d);
+      const id = (c.body as { id: string }).id;
+      const app = (await readApplication(A, id, { db }))!;
+      const r = await applicationSave(A, id, { baseVersion: app.version, questions: [{ id: app.questions[0]!.id, q: app.questions[0]!.q, answer: MONEY }] }, d as never);
+      expect(r.status).toBe(200);
+      return { after: (await readApplication(A, id, { db }))!, body: r.body as { application: { questions: Array<{ warnings: Array<{ code: string; text: string }> }> } } };
+    }
+
+    it("when the tool throttles the rounds list part way", async () => {
+      throttleRounds = true;
+      const t = await readCapTable(A, admin, { db, now: () => NOW, connectors: { transport: server.transport, limit: async () => false, log: () => {} } });
+      expect(t.state === "read" && t.whole).toBe(false);
+      __resetRateLimitState();
+      const { after, body } = await saveWith({ transport: server.transport, limit: async () => false, log: () => {} });
+      expect(after.questions[0]).toMatchObject({ capHeld: true, capUnchecked: true });
+      expect(applicationSource(after).parts![0]!.text).toBe("How much have you raised to date?");
+      const flag = body.application.questions[0]!.warnings.find((w) => w.code === "figures");
+      expect(flag?.text).toContain("couldn't be checked against Ledgerly just now");
+    });
+
+    it("when YouGrow's own limit for the connection tips over part way", async () => {
+      let left = 5;
+      const limit = async (_s: string, c: RateLimitConfig) => (c.prefix.startsWith("connector-conn:") ? left-- <= 0 : false);
+      const { after } = await saveWith({ transport: server.transport, limit, log: () => {} });
+      expect(after.questions[0]).toMatchObject({ capHeld: true, capUnchecked: true });
+      expect(applicationSource(after).parts![0]!.text).not.toContain("2,000,000");
+    });
+
+    it("and holds it by the real match when the whole cap table is read", async () => {
+      const { after } = await saveWith({ transport: server.transport, limit: (s: string, c: RateLimitConfig) => isRateLimited(s, c, { db }), log: () => {} });
+      expect(after.questions[0]!.capHeld).toBe(true);
+      expect(after.questions[0]!.capUnchecked).toBeUndefined();
+    });
   });
 
   it("logs each read on the connection as whoever asked, a person or Vizzy, with no figure", async () => {

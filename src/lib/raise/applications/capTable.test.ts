@@ -1,12 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant";
-import type { UseAsk, UseResult } from "@/lib/connectors/byUse";
+import type { UseAsk, UseRead, UseResult } from "@/lib/connectors/byUse";
 import type { ConnectorActor } from "@/lib/connectors/grants";
 import { MEANINGS } from "@/lib/metrics/meanings";
 import { authorRaiseApplication } from "@/lib/canvas/kinds/raiseApplication";
 import { CAP_TABLE_SAVE_WAIT_MS, capHoldOf, capOfferOf, type CapOffer } from "@/lib/raise/capTable/applications";
 import type { CapValue } from "@/lib/raise/capTable/match";
+import type { CapConnection } from "@/lib/raise/capTable/read";
+import { createDataConnection } from "@/lib/tenant";
+import { freshCollect } from "@/lib/types/dataConnection";
+import { healthyAt } from "@/lib/connectors/health";
+import { parseManifest, type ConnectorManifest } from "@/lib/connectors/manifest";
+import { cartaManifest } from "@/lib/connectors/manifests/carta";
+import { PLANNING } from "@/lib/connectors/testing/signals";
 import { APPLICATIONS_NOTE, applicationCapTableRead, applicationCreate, applicationRead, applicationSave, applicationsAgentRead } from "./api";
 import { applicationSource, applicationVersion } from "./search";
 import { readApplication } from "./store";
@@ -27,7 +34,19 @@ const VALUES: CapValue[] = [
   { meaning: "capFullyDiluted", connector: "Ledgerly", connectionId: "dcn_cartaaaaaaaaaaaaaaa", money: false, currency: null, value: 10_000_000 },
   { meaning: "capCashRaised", connector: "Ledgerly", connectionId: "dcn_cartaaaaaaaaaaaaaaa", money: true, currency: "USD", value: 1_500_000 },
 ];
-const READ: CapOffer = { state: "read", connector: "Ledgerly", figures: CAP, values: VALUES };
+const READ: CapOffer = {
+  state: "read",
+  connector: "Ledgerly",
+  figures: CAP,
+  values: VALUES,
+  shown: [
+    { text: "10,000,000", holds: true },
+    { text: "$1,500,000", holds: true },
+  ],
+  whole: true,
+};
+/** Read, but some lists couldn't be: the figures read, and a line. */
+const PARTIAL: CapOffer = { ...READ, whole: false, line: "Some of Ledgerly couldn't be read just now, so a figure that isn't listed here couldn't be checked against it." };
 const UNREAD: CapOffer = { state: "unread", connector: "Ledgerly", line: "Ledgerly couldn't be read just now. Open this again later.", again: true };
 const PASTE = "1. What does your company do? (300)\n2. How much have you raised to date?\n3. How many users do you have?";
 const MONEY = "We raised $1,500,000 in our seed round.";
@@ -55,6 +74,30 @@ async function saveAnswers(id: string, money: string, users: string, extra: Reco
 const saved = (r: { body: unknown }) => (r.body as { application: ApplicationView }).application;
 const codes = (v: Pick<ApplicationView, "questions">, i: number) => v.questions[i]!.warnings.map((w) => w.code);
 const held = async (id: string) => (await readApplication(ACME, id, { db }))!.questions.map((q) => q.capHeld === true);
+const unchecked = async (id: string) => (await readApplication(ACME, id, { db }))!.questions.map((q) => q.capUnchecked === true);
+
+/** The cap table connector's own lists under a made-up name, read through the real reader with a fake read by use. */
+const CONN = "dcn_cccccccccccccccccccc";
+const ledgerly: ConnectorManifest = { ...parseManifest(cartaManifest), id: "ledgerly", name: "Ledgerly" };
+const manifestOf = (id: string) => (id === "ledgerly" ? ledgerly : null);
+const GIVING: CapConnection = { id: CONN, name: "Ledgerly", gives: true, picked: true, noun: "company", lists: new Map() };
+const listRead = (stream: string, rows: UseRead["rows"], meanings: Array<keyof typeof MEANINGS>): UseRead => ({
+  connectionId: CONN,
+  connectorId: "ledgerly",
+  connector: "Ledgerly",
+  stream,
+  from: "live",
+  period: null,
+  rows,
+  more: false,
+  notes: [],
+  meanings: Object.fromEntries(meanings.map((m) => [m, MEANINGS[m]])),
+});
+/** Deps that read the cap table through the real reader, answering with `answer`. */
+const realDeps = (answer: UseResult, connections: () => Promise<readonly CapConnection[]> = async () => [GIVING]) => ({
+  capTable: undefined,
+  capTableDeps: { read: vi.fn(async (_c: TenantContext, _u: string, _a: UseAsk) => answer), limited: no, connections },
+});
 
 beforeEach(() => {
   db = new FakeFirestore();
@@ -130,8 +173,165 @@ describe("the cap table in application drafts", () => {
 
   it("reads the cap table once for a save, before it writes", async () => {
     const id = await make();
+    const versions: number[] = [];
+    const first = vi.fn(async (): Promise<CapOffer> => {
+      versions.push((await readApplication(ACME, id, { db }))!.version);
+      return READ;
+    });
+    await saveAnswers(id, MONEY, "", { capTable: first });
+    expect(first).toHaveBeenCalledTimes(1);
+    // Read while the application was still at the version the save was made from.
+    expect(versions).toEqual([1]);
+    expect((await readApplication(ACME, id, { db }))!.version).toBe(2);
+  });
+
+  it("holds every answer with a figure that could be the cap table's when only part of it was read, and says so", async () => {
+    const totals = listRead("cap_totals", [{ keys: { day: "2026-11-25" }, m: { capFullyDiluted: 10_000_000 } }], ["capFullyDiluted"]);
+    for (const code of ["timeout", "rate_limited", "busy", "role_refused", "provider_error"]) {
+      const id = await make();
+      const r = await saveAnswers(id, "We raised $1,500,000 at an $8,000,000 post money valuation.", "We have 7,500 users.", realDeps({ reads: [totals], failed: [{ connectionId: CONN, code, stream: "rounds" }] }));
+      expect(await held(id), code).toEqual([false, true, false]);
+      expect(await unchecked(id), code).toEqual([false, true, false]);
+      const app = (await readApplication(ACME, id, { db }))!;
+      expect(applicationSource(app).parts![1]!.text, code).toBe("How much have you raised to date?");
+      const v = saved(r);
+      expect(v.capTable, code).toMatchObject({ state: "read", line: expect.stringContaining("couldn't be read just now") });
+      expect(v.questions[1]!.warnings.find((w) => w.code === "figures")!.text, code).toContain("it couldn't be checked against Ledgerly just now");
+    }
+  });
+
+  it("decides a hold made unchecked again on the next save that reads the whole cap table, and keeps one it matched", async () => {
+    const id = await make();
+    offer = UNREAD;
+    await saveAnswers(id, MONEY, "We have 25,000 users.");
+    expect([await held(id), await unchecked(id)]).toEqual([
+      [false, true, true],
+      [false, true, true],
+    ]);
+    // Still read in part: an unchanged answer keeps its flags.
+    offer = PARTIAL;
+    const app = (await readApplication(ACME, id, { db }))!;
+    const same = app.questions.map((q) => ({ id: q.id, q: q.q, answer: q.answer ?? "" }));
+    await applicationSave(ACME, id, { baseVersion: app.version, name: "Spring 2", questions: same }, deps());
+    expect(await unchecked(id)).toEqual([false, true, true]);
+    // Read whole: the figure that matched stays held, by the match now; the one that didn't is let go.
+    offer = READ;
+    const next = (await readApplication(ACME, id, { db }))!;
+    await applicationSave(ACME, id, { baseVersion: next.version, name: "Spring 3", questions: same }, deps());
+    expect([await held(id), await unchecked(id)]).toEqual([
+      [false, true, false],
+      [false, false, false],
+    ]);
+  });
+
+  it("holds an answer when the brand's cap table connection exists but can't be read here, whatever the reason", async () => {
+    const at = "2026-11-01T10:00:00.000Z";
+    const seed = (over: Record<string, unknown>) =>
+      createDataConnection(
+        ACME,
+        { id: CONN, connectorId: "ledgerly", method: "mcp_oauth", label: "Northwind Ltd", account: "corp_1", ownerUid: "usr_admin", grants: PLANNING, secrets: {}, health: healthyAt(new Date(at)), pausedAt: null, pausedBy: null, status: "connected", createdAt: at, updatedAt: at, disconnectedAt: null, collect: freshCollect(at), ...over } as never,
+        [{ kind: "connected", by: "usr_admin", at }],
+        db,
+      );
+    const read = vi.fn(async (): Promise<UseResult> => ({ reads: [], failed: [] }));
+    const through = { capTable: undefined, capTableDeps: { read, limited: no, manifestOf } };
+    // Not given to members and Vizzy: nothing is read here, and the answer is held.
+    await seed({ grants: [] });
+    const ungranted = await make();
+    const r = await saveAnswers(ungranted, MONEY, "", through);
+    expect(await held(ungranted)).toEqual([false, true, false]);
+    expect(saved(r).capTable).toMatchObject({ state: "unread", again: false });
+    expect(read).not.toHaveBeenCalled();
+    // Looking up the brand's connections failed, or the read threw: held too.
+    for (const extra of [
+      realDeps({ reads: [], failed: [] }, async () => {
+        throw new Error("deadline exceeded");
+      }),
+      { capTable: undefined, capTableDeps: { read: async () => Promise.reject(new Error("unavailable")), limited: no, connections: async () => [GIVING] } },
+    ]) {
+      const id = await make();
+      await saveAnswers(id, MONEY, "", extra);
+      expect(await held(id)).toEqual([false, true, false]);
+    }
+  });
+
+  it("knows a figure copied from the list in any currency or grouping, and never flags one the list offered, whatever its size", async () => {
+    for (const currency of ["USD", "INR", "CHF", "JPY"]) {
+      const answer: UseResult = {
+        reads: [
+          listRead("rounds", [{ keys: { day: "2023-05-01", kind: "share_class", currency }, m: { capCashRaised: 1_500_000 } }], ["capCashRaised"]),
+          listRead("round_values", [{ keys: { day: "2023-05-01", kind: "share_class", currency }, m: { capPostMoney: 8_000_000 } }], ["capPostMoney"]),
+        ],
+        failed: [],
+      };
+      const id = await make();
+      const list = (await capOf(id, ACME, realDeps(answer))).body as ApplicationCapTable;
+      const figures = (list.capTable as { figures: string[] }).figures;
+      const copied = figures.map((f) => f.slice(f.indexOf(": ") + 2, f.indexOf(" (from")));
+      const v = saved(await saveAnswers(id, `We raised ${copied[0]} at a post money of ${copied[1]}.`, "", realDeps(answer)));
+      expect(codes(v, 1), `${currency} ${copied.join(" ")}`).not.toContain("figures");
+      expect(await held(id), currency).toEqual([false, true, false]);
+      expect(applicationSource((await readApplication(ACME, id, { db }))!).parts![1]!.text, currency).toBe("How much have you raised to date?");
+    }
+  });
+
+  it("never flags a small count or a zero the list offered, and never holds for one", async () => {
+    const answer: UseResult = {
+      reads: [
+        listRead("share_classes", [{ keys: {}, m: { capAuthorizedShares: 9_000_000 } }, { keys: {}, m: { capAuthorizedShares: 3_000_000 } }, { keys: {}, m: { capAuthorizedShares: 2_000_000 } }, { keys: {}, m: { capAuthorizedShares: 1_000_000 } }], ["capAuthorizedShares"]),
+        listRead("convertibles", [{ keys: { day: "2026-12-15", currency: "USD" }, m: { capConvertiblesInvested: 750_000, capSafeCount: 2, capNotesOutstanding: 0 } }], ["capConvertiblesInvested", "capSafeCount", "capNotesOutstanding"]),
+      ],
+      failed: [],
+    };
+    const id = await make();
+    const v = saved(await saveAnswers(id, "We have 4 share classes and have issued 2 SAFEs, with $0 in notes outstanding.", "We run 4 clinics.", realDeps(answer)));
+    expect(codes(v, 1)).not.toContain("figures");
+    expect(await held(id)).toEqual([false, false, false]);
+  });
+
+  it("offers the sum of the rounds read as raised to date, in their one currency, and knows it in an answer", async () => {
+    const answer: UseResult = {
+      reads: [
+        listRead("rounds", [
+          { keys: { day: "2026-03-03", kind: "note_block", currency: "USD" }, m: { capCashRaised: 500_000 } },
+          { keys: { day: "2023-05-01", kind: "share_class", currency: "USD" }, m: { capCashRaised: 1_500_000 } },
+        ], ["capCashRaised"]),
+      ],
+      failed: [],
+    };
+    const id = await make();
+    const list = (await capOf(id, ACME, realDeps(answer))).body as ApplicationCapTable;
+    expect((list.capTable as { figures: string[] }).figures).toContain("Raised to date in USD, the sum of the 2 rounds read: $2,000,000 (from Ledgerly, as of 12 Dec)");
+    const v = saved(await saveAnswers(id, "We have raised $2.0M to date.", "", realDeps(answer)));
+    expect(codes(v, 1)).not.toContain("figures");
+    expect(await held(id)).toEqual([false, true, false]);
+  });
+
+  it("keeps a held answer's hold when Vizzy saves the same words, with or without a cap table", async () => {
+    const id = await make();
     await saveAnswers(id, MONEY, "");
-    expect(capTable).toHaveBeenCalledTimes(1);
+    expect(await held(id)).toEqual([false, true, false]);
+    offer = null;
+    const app = (await readApplication(ACME, id, { db }))!;
+    await authorRaiseApplication(
+      {
+        ctx: ACME,
+        input: { kind: "raise_application", scope: { applicationId: id }, mode: "answer", baseVersion: app.version, replace: true, answers: [{ questionId: app.questions[1]!.id, answer: MONEY }] },
+        brief: "",
+        made: { unstamped: "loops_off" } as never,
+      } as never,
+      deps() as never,
+    );
+    const after = (await readApplication(ACME, id, { db }))!;
+    expect(after.questions[1]).toMatchObject({ answer: MONEY, by: "vizzy", capHeld: true });
+  });
+
+  it("says a figure couldn't be checked just now without naming a tool it doesn't know", async () => {
+    const id = await make();
+    const v = saved(await saveAnswers(id, MONEY, "", { capTable: () => new Promise<CapOffer>(() => {}), capTableWaitMs: 20 }));
+    const flag = v.questions[1]!.warnings.find((w) => w.code === "figures")!.text;
+    expect(flag).toContain("If this is from your cap table, it couldn't be checked just now.");
+    expect(flag).not.toContain("against it");
   });
 
   it("holds an answer saved with a cap table figure out of brand search, as a flag on the answer, never the figure", async () => {
@@ -183,25 +383,39 @@ describe("the cap table in application drafts", () => {
     expect(applicationVersion(a)).toBe(before);
   });
 
-  it("puts a read in the words of an offer: a refusal, busy or failed is unread with its line, no cap table is nothing", () => {
-    const read = capOfferOf({ state: "read", connector: "Ledgerly", connectionId: "dcn_x", asOf: "2026-11-25", figures: { fullyDiluted: 10_000_000, shareClasses: null, pool: null, latestRound: null, valuation: null, rounds: null, convertibles: null }, refused: {}, values: VALUES });
-    expect(read).toEqual({ state: "read", connector: "Ledgerly", figures: [CAP[0]], values: VALUES });
+  it("puts a read in the words of an offer: only a brand with no cap table connection is offered nothing", () => {
+    const figures = { fullyDiluted: 10_000_000, shareClasses: null, pool: null, latestRound: null, valuation: null, rounds: null, raisedToDate: null, convertibles: null };
+    const read = capOfferOf({ state: "read", connector: "Ledgerly", connectionId: "dcn_x", asOf: "2026-11-25", figures, refused: {}, values: VALUES, whole: true });
+    expect(read).toEqual({ state: "read", connector: "Ledgerly", figures: [CAP[0]], values: VALUES, shown: [{ text: "10,000,000", holds: true }], whole: true });
+    const partial = capOfferOf({ state: "read", connector: "Ledgerly", connectionId: "dcn_x", asOf: "2026-11-25", figures, refused: { rounds: "role_refused" }, values: VALUES, whole: false });
+    expect(partial).toMatchObject({ whole: false, line: PARTIAL!.state === "read" ? PARTIAL!.line : "" });
     expect(capOfferOf({ state: "busy" })).toMatchObject({ state: "unread", again: false });
     expect(capOfferOf({ state: "unread", connector: "Ledgerly", why: "failed" })).toMatchObject({ state: "unread", connector: "Ledgerly", again: true });
     expect(capOfferOf({ state: "unread", connector: "Ledgerly", why: "signin_again" })).toMatchObject({ state: "unread", again: false });
+    expect(capOfferOf({ state: "unread", connector: "Ledgerly", why: "no_read_grant" })).toMatchObject({ state: "unread", again: false });
+    // A connection whose company isn't chosen yet can't be read: unread, with who can choose it.
+    expect(capOfferOf({ state: "unpicked", connector: "Ledgerly", noun: "company" })).toMatchObject({ state: "unread", connector: "Ledgerly", again: false });
     expect(capOfferOf({ state: "none" })).toBeNull();
     expect(capOfferOf({ state: "off" })).toBeNull();
-    expect(capOfferOf({ state: "unpicked", connector: "Ledgerly", noun: "company" })).toBeNull();
-    expect(capHoldOf(READ)("We raised $1,500,000.")).toBe(true);
-    expect(capHoldOf(READ)("We raised $2,000,000.")).toBe(false);
+  });
+
+  it("holds by one rule: a figure of the cap table, or any that could be one when it couldn't be read whole", () => {
+    const held = (cap: CapOffer, answer: string) => capHoldOf(cap).decide(answer);
+    expect(held(READ, "We raised $1,500,000.")).toEqual({ held: true, unchecked: false });
+    expect(held(READ, "We raised $2,000,000.")).toEqual({ held: false, unchecked: false });
+    // Read in part: a figure it read is held by the match; any other that could be one is held unchecked.
+    expect(held(PARTIAL, "We raised $1,500,000.")).toEqual({ held: true, unchecked: false });
+    expect(held(PARTIAL, "Our post money was $8,000,000.")).toEqual({ held: true, unchecked: true });
+    expect(held(PARTIAL, "We have 3 founders.")).toEqual({ held: false, unchecked: false });
     // Unread: held when a figure could be one of the cap table's (D1's test: two significant digits, money
     // with a currency or a count of 10,000 or more), never for one digit, a small count or none.
-    expect(capHoldOf(UNREAD)("We raised $2.5M.")).toBe(true);
-    expect(capHoldOf(UNREAD)("We raised $2M.")).toBe(false);
-    expect(capHoldOf(UNREAD)("We have 25,000 users.")).toBe(true);
-    expect(capHoldOf(UNREAD)("We have 3 founders and 7,500 users.")).toBe(false);
-    expect(capHoldOf(UNREAD)("We serve cafés.")).toBe(false);
-    expect(capHoldOf(null)("We raised $1,500,000.")).toBe(false);
+    expect(held(UNREAD, "We raised $2.5M.")).toEqual({ held: true, unchecked: true });
+    expect(held(UNREAD, "We raised $2M.").held).toBe(false);
+    expect(held(UNREAD, "We have 25,000 users.").held).toBe(true);
+    expect(held(UNREAD, "We have 3 founders and 7,500 users.").held).toBe(false);
+    expect(held(UNREAD, "We serve cafés.").held).toBe(false);
+    expect(held(null, "We raised $1,500,000.").held).toBe(false);
+    expect([capHoldOf(READ).whole, capHoldOf(PARTIAL).whole, capHoldOf(UNREAD).whole, capHoldOf(null).whole]).toEqual([true, false, false, false]);
   });
 
   it("gives Vizzy the figures for the whole application, as Vizzy, and says where they may go", async () => {
@@ -265,7 +479,7 @@ describe("the cap table in application drafts", () => {
     };
     const read = vi.fn(async (_c: TenantContext, _u: string, _ask: UseAsk) => answer);
     const before = JSON.stringify(await readApplication(ACME, id, { db }));
-    const body = (await capOf(id, ACME, { capTable: undefined, capTableDeps: { read, limited: no, connections: async () => [{ id: "dcn_cccccccccccccccccccc", name: "Ledgerly", gives: true, picked: true, noun: "company", lists: new Map() }] } })).body as ApplicationCapTable;
+    const body = (await capOf(id, ACME, { capTable: undefined, capTableDeps: { read, limited: no, connections: async () => [GIVING] } })).body as ApplicationCapTable;
     expect(body.capTable).toEqual({ state: "read", figures: ["Fully diluted shares: 10,000,000 (from Ledgerly, as of 25 Nov)"] });
     expect(JSON.stringify(await readApplication(ACME, id, { db }))).toBe(before);
     expect(JSON.stringify(await readApplication(ACME, id, { db }))).not.toContain("10,000,000");

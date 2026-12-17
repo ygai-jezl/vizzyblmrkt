@@ -69,6 +69,7 @@ const READS: Record<string, UseRead> = {
   convertibles: readOf("convertibles", ["capConvertiblesInvested", "capNotesOutstanding", "capSafeCount"], [
     { keys: { day: "2026-11-25", currency: "USD" }, m: { capConvertiblesInvested: 750_000, capSafeCount: 2, capNotesOutstanding: 100_000 } },
   ]),
+  valuations: readOf("valuations", ["capFmvPerShare"], [{ keys: { day: "2026-06-01", currency: "USD", status: "active", priceType: "fmv" }, m: { capFmvPerShare: 0.5 } }]),
 };
 const all = (): UseResult => ({ reads: Object.values(READS), failed: [] });
 /** Every list but one, which failed with this code. */
@@ -136,8 +137,50 @@ describe("reading the cap table", () => {
       // The SAFEs closed after the priced round, which still gives the valuation.
       valuation: { closed: "2023-05-01", postMoney: 8_000_000, currency: "USD" },
       rounds: 3,
+      // Every round with cash names it in one currency, so their sum is offered (the third raised nothing).
+      raisedToDate: { total: 2_000_000, currency: "USD", rounds: 2 },
       convertibles: { invested: 750_000, currency: "USD", safes: 2, notesOutstanding: 100_000 },
     });
+    expect(t.whole).toBe(true);
+  });
+
+  it("says raised to date only for every round read, in one currency", () => {
+    const rounds = READS.rounds!;
+    expect(capTableFigures({ rounds }, "2026-12-01").raisedToDate).toEqual({ total: 2_000_000, currency: "USD", rounds: 2 });
+    // Two currencies, a round with cash but no currency, a list cut short, or one round: no sum.
+    const euro = { ...rounds, rows: [...rounds.rows, { keys: { day: "2020-01-01", kind: "share_class", currency: "EUR" }, m: { capCashRaised: 100_000 } }] };
+    expect(capTableFigures({ rounds: euro }, "2026-12-01").raisedToDate).toBeNull();
+    const unnamed = { ...rounds, rows: [...rounds.rows, { keys: { day: "2020-01-01", kind: "share_class", currency: null }, m: { capCashRaised: 100_000 } }] };
+    expect(capTableFigures({ rounds: unnamed }, "2026-12-01").raisedToDate).toBeNull();
+    expect(capTableFigures({ rounds: { ...rounds, more: true } }, "2026-12-01").raisedToDate).toBeNull();
+    expect(capTableFigures({ rounds: { ...rounds, rows: rounds.rows.slice(0, 1) } }, "2026-12-01").raisedToDate).toBeNull();
+  });
+
+  it("is whole only when every list the connection gives answered in full", async () => {
+    for (const [why, got] of [
+      ["a list that failed", without("rounds", "timeout")],
+      ["a list left out of the session", { reads: Object.values(READS).filter((r) => r.stream !== "convertibles"), failed: [] }],
+      ["a list cut short", { reads: Object.values(READS).map((r) => (r.stream === "rounds" ? { ...r, more: true } : r)), failed: [] }],
+      ["a failure with no list", { reads: Object.values(READS), failed: [{ connectionId: CONN, code: "busy" }] }],
+    ] as const) {
+      answer = got as UseResult;
+      const t = await readCapTable(ACME, admin, deps());
+      expect(t.state, why).toBe("read");
+      expect(t.state === "read" && t.whole, why).toBe(false);
+    }
+  });
+
+  it("never reads a connection it couldn't look at, or a read that threw or gave nothing, as no cap table", async () => {
+    const conns = async () => {
+      throw new Error("deadline exceeded");
+    };
+    expect(await readCapTable(ACME, admin, deps({ connections: conns }))).toEqual({ state: "unread", connector: "", why: "failed" });
+    const threw = vi.fn(async () => {
+      throw new Error("firestore unavailable");
+    });
+    expect(await readCapTable(ACME, admin, deps({ read: threw }))).toEqual({ state: "unread", connector: "Ledgerly", why: "failed" });
+    answer = { reads: [], failed: [] };
+    expect(await readCapTable(ACME, admin, deps())).toEqual({ state: "unread", connector: "Ledgerly", why: "failed" });
   });
 
   it("takes the valuation from the latest priced round with one, by the day it closed, never by a name", () => {
@@ -219,10 +262,13 @@ describe("reading the cap table", () => {
     const t = await readCapTable(ACME, admin, deps());
     expect(t).toEqual({ state: "unpicked", connector: "Ledgerly", noun: "company" });
     expect(capTableItemLines(t)).toEqual({ cap_table: "Choose which company this connection reads first. Only the person who signed in to Ledgerly can choose the company." });
-    // Once chosen but not yet given to members and Vizzy, it says how to tick both.
+    // Once chosen but not yet given to members and Vizzy, it can't be read here, and says how to tick both.
     db = new FakeFirestore();
     await seedConnection(ACME, CONN, "ledgerly", { grants: [] });
-    expect(await readCapTable(ACME, admin, deps())).toEqual({ state: "none" });
+    const ungranted = await readCapTable(ACME, admin, deps());
+    expect(ungranted).toEqual({ state: "unread", connector: "Ledgerly", why: "no_read_grant" });
+    expect(capTableItemLines(ungranted)).toEqual({ cap_table: CAP_TABLE_COPY.noReadGrant("Ledgerly") });
+    expect(read).not.toHaveBeenCalled();
   });
 
   it("says busy and reads nothing over our own limit, counting each read once for the brand", async () => {
@@ -379,6 +425,12 @@ describe("the cap table's words", () => {
     expect(capMoney(2_000_000, "eur")).toBe("€2,000,000");
     expect(capMoney(750_000, "CHF")).toBe("CHF 750,000");
     expect(capMoney(1_250, null)).toBe("1,250");
+    // Never the tool's own string when it isn't a three letter code.
+    expect(capMoney(750_000, "<b>not a code</b>")).toBe("750,000");
+    if (t.state !== "read") throw new Error(t.state);
+    const odd: CapTable = { ...t, figures: { ...t.figures, latestRound: { kind: "priced", closed: "2023-05-01", cashRaised: 2_000_000, currency: "dollars of the realm" } } };
+    expect(capTableFigureLines(odd)).toContain("Cash raised in the priced round of 1 May 2023: 2,000,000 (from Ledgerly, as of 25 Nov)");
+    expect(capTableItemLines(odd).earlier_rounds).toContain("2,000,000 raised, $8,000,000 post money");
     expect(capDay("2026-03-03")).toBe("3 Mar 2026");
     expect(capDay("soon")).toBe("");
   });

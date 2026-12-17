@@ -268,6 +268,7 @@ export function ApplicationEditor({
               <li key={f}>{f}</li>
             ))}
           </ul>
+          {capShown.line ? <p className="mt-1">{capShown.line}</p> : null}
         </details>
       ) : capShown?.state === "unread" && capShown.line ? (
         <p className="text-xs text-neutral-600 dark:text-neutral-400">{capShown.line}</p>

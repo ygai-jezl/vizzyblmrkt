@@ -40,3 +40,35 @@ export function couldHoldCapFigure(text: string): boolean {
 export function capSpansIn(text: string, values: readonly CapValue[]): Array<{ at: number; end: number }> {
   return capFiguresIn(text, values).map(({ at, end }) => ({ at, end }));
 }
+
+const SPACE = /[\s\u00a0\u202f]+/gu;
+
+/**
+ * Where some words hold a figure exactly as the application's list printed it ("CHF 1,500,000",
+ * "₹15,00,000", "4"), any run of spaces matching any other, and never inside a longer number. So a
+ * figure copied from the list is always known, in any currency or grouping, whatever the shared
+ * matcher reads.
+ */
+export function capShownSpansIn(text: string, shown: readonly string[]): Array<{ at: number; end: number }> {
+  const out: Array<{ at: number; end: number }> = [];
+  for (const s of new Set(shown.map((x) => x.trim()).filter(Boolean))) {
+    const body = s
+      .split(SPACE)
+      .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+      .join("[\\s\\u00a0\\u202f]+");
+    const re = new RegExp(`(?<![\\p{N}])(?<![\\p{N}][.,])${body}(?![\\p{N}])(?![.,]\\p{N})`, "gu");
+    for (const m of text.matchAll(re)) out.push({ at: m.index!, end: m.index! + m[0].length });
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+
+/**
+ * Whether a figure the list printed is one that holds an answer out of brand search when copied:
+ * by the shared matcher's own rules (two significant digits, money with a currency, or a count of
+ * 10,000 or more), read from the figure as printed or from its value. "4" share classes never holds
+ * "4 clinics"; "$0" never holds.
+ */
+export function capShownHolds(o: { shown: string; value: number; money: boolean; currency: string | null }): boolean {
+  if (!(o.value > 0)) return false;
+  return couldHoldCapFigure(o.shown) || capCouldMatch([{ where: "figure", values: [{ value: o.value, ...(o.money ? { unit: "money", currency: o.currency } : {}) }] }]);
+}

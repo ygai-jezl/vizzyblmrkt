@@ -71,17 +71,29 @@ export async function applicationsAdmin(req: Request, opts: { mutate: boolean })
 
 const byWords = (by: string | undefined, ctx: Pick<TenantContext, "userId">): AnsweredBy | null => (!by ? null : by === "vizzy" ? "Vizzy" : by === ctx.userId ? "You" : "A teammate");
 
-/** What an application's offer adds to each answer's figure check: the cap table's values, or that it couldn't be read. */
-const capCheckOf = (cap: CapOffer): CapCheck => (cap?.state === "read" ? { values: cap.values } : cap?.state === "unread" ? { unchecked: cap.connector } : null);
+/**
+ * What an application's offer adds to each answer's figure check: the cap table's values and its
+ * figures as the list printed them, and, when it couldn't be read whole, the tool that couldn't be.
+ */
+const capCheckOf = (cap: CapOffer): CapCheck =>
+  cap?.state === "read"
+    ? { values: cap.values, shown: cap.shown.map((s) => s.text), unchecked: cap.whole ? null : cap.connector }
+    : cap?.state === "unread"
+      ? { values: [], shown: [], unchecked: cap.connector }
+      : null;
 
 /** An application's offer as its page and Vizzy see it: the figures once for the whole application, or why there are none. */
 const capStateOf = (cap: Exclude<CapOffer, null> | "later"): ApplicationCapState =>
-  cap === "later" ? { state: "later" } : cap.state === "read" ? { state: "read", figures: cap.figures } : { state: "unread", line: cap.line, again: cap.again };
+  cap === "later"
+    ? { state: "later" }
+    : cap.state === "read"
+      ? { state: "read", figures: cap.figures, ...(cap.line ? { line: cap.line } : {}) }
+      : { state: "unread", line: cap.line, again: cap.again };
 
 /**
  * An application as its page shows it: each answer with who wrote it, its length and what to check.
  * The cap table's figures are offered once for the whole application. A figure in any answer that
- * is exactly one of them is never flagged as made up; when the cap table couldn't be read, the check
+ * is one of them is never flagged as made up; when the cap table couldn't be read whole, the check
  * stays strict and the flag says so. `later`: not read yet, so the page asks for it. Pure.
  */
 export function viewOf(a: RaiseApplication, ctx: Pick<TenantContext, "userId">, figures: readonly string[], cap: CapOffer | "later" = null): ApplicationView {
@@ -205,7 +217,7 @@ export async function applicationSave(ctx: TenantContext, id: string, raw: unkno
   // The cap table first, waiting a short while only, so the save can hold an answer with one of its
   // figures out of brand search, and always finishes with its version kept.
   const [figures, cap] = await Promise.all([brandFigures(ctx, deps), applicationCapOffer(ctx, humanActor(ctx), deps, CAP_TABLE_SAVE_WAIT_MS)]);
-  const r = await saveApplication(ctx, id, { baseVersion, name, questions, by: ctx.userId ?? "unknown", capHeld: capHoldOf(cap) }, store(deps));
+  const r = await saveApplication(ctx, id, { baseVersion, name, questions, by: ctx.userId ?? "unknown", capHold: capHoldOf(cap) }, store(deps));
   if (!r.ok) return { status: r.status, body: { error: r.error, ...(r.version !== undefined ? { version: r.version } : {}) } };
   if (r.value.saved) indexApplicationAfterSave(ctx, r.value.application);
   return { status: 200, body: { application: viewOf(r.value.application, ctx, figures, cap), saved: r.value.saved } };

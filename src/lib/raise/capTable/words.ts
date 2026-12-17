@@ -37,9 +37,15 @@ const isCurrency = (c: string): c is Currency => (CURRENCIES as readonly string[
 
 /** An amount in the currency the tool names: "$500,000", "€2,000,000", "CHF 750,000" outside the kit's own currencies. */
 export function capMoney(n: number, currency: string | null): string {
-  const code = currency?.toUpperCase() ?? null;
+  const code = codeOf(currency);
   if (code && isCurrency(code)) return formatMoney(n, code);
-  return code && /^[A-Z]{3}$/.test(code) ? `${code} ${formatNumber(n)}` : formatNumber(n);
+  return code ? `${code} ${formatNumber(n)}` : formatNumber(n);
+}
+
+/** A currency the tool names, as a three letter code, or null for anything else: never printed as the tool sent it. */
+function codeOf(currency: string | null): string | null {
+  const code = currency?.trim().toUpperCase() ?? "";
+  return /^[A-Z]{3}$/.test(code) ? code : null;
 }
 
 const count = (n: number) => formatNumber(n);
@@ -48,7 +54,10 @@ const count = (n: number) => formatNumber(n);
  * one currency, and the first only is read, so the amount names its currency and is never the
  * round's total.
  */
-const inCurrency = (currency: string | null) => (currency ? ` in ${currency.toUpperCase()}` : "");
+const inCurrency = (currency: string | null) => {
+  const code = codeOf(currency);
+  return code ? ` in ${code}` : "";
+};
 const plural = (n: number, one: string, many: string) => `${count(n)} ${n === 1 ? one : many}`;
 
 export const CAP_TABLE_COPY = {
@@ -65,6 +74,8 @@ export const CAP_TABLE_COPY = {
   openAgainIn: (minutes: number) => (minutes <= 1 ? "Open this again in a minute." : `Open this again in about ${minutes} minutes.`),
   /** A save that stopped waiting for the read: the answers were checked without it. */
   late: "The cap table took too long to read, so these answers were checked without it.",
+  /** A read that gave some lists but not all: what is listed was read, the rest couldn't be. */
+  partial: (tool: string) => `Some of ${tool || "your cap table"} couldn't be read just now, so a figure that isn't listed here couldn't be checked against it.`,
   from: (tool: string) => `From ${tool || "your cap table tool"}`,
   addExport: (tool: string) => `Add ${tool ? `${tool}'s` : "its"} export as the file.`,
   /** The label on each figure offered to an application answer. */
@@ -173,27 +184,49 @@ export function capTableItemLines(t: CapTable): CapTableItemLines {
   return out;
 }
 
+/** One figure offered to an application: its line, the figure exactly as the line shows it, and its value. */
+export interface CapOffered {
+  /** "Name: display (from <tool>, as of 16 Dec)". */
+  line: string;
+  /** The figure as the line prints it ("$1,500,000", "CHF 1,500,000", "4"), so a copy of it is always known. */
+  shown: string;
+  value: number;
+  /** Its currency when it is money, as a three letter code, else null. */
+  currency: string | null;
+  money: boolean;
+}
+
 /**
- * The cap table's figures offered to an application, once for the whole application, as "Name:
- * display (from <tool>, as of 16 Dec)". Empty unless the cap table was read. Pure.
+ * The cap table's figures offered to an application, once for the whole application, each with
+ * the figure as its line shows it. Empty unless the cap table was read. Pure.
  */
-export function capTableFigureLines(t: CapTable): string[] {
+export function capTableOffered(t: CapTable): CapOffered[] {
   if (t.state !== "read") return [];
   const f = t.figures;
   const label = ` (${CAP_TABLE_COPY.asOf(t.connector, t.asOf)})`;
-  const out: string[] = [];
-  if (f.fullyDiluted !== null) out.push(`Fully diluted shares: ${count(f.fullyDiluted)}`);
-  if (f.shareClasses) out.push(`Share classes: ${count(f.shareClasses)}`);
-  if (f.pool?.reserved != null) out.push(`Option pool reserved: ${count(f.pool.reserved)}`);
-  if (f.pool?.available != null) out.push(`Option pool left: ${count(f.pool.available)}`);
+  const out: CapOffered[] = [];
+  const countOf = (name: string, n: number) => out.push({ line: `${name}: ${count(n)}${label}`, shown: count(n), value: n, currency: null, money: false });
+  const moneyOf = (name: string, n: number, currency: string | null) =>
+    out.push({ line: `${name}: ${capMoney(n, currency)}${label}`, shown: capMoney(n, currency), value: n, currency: codeOf(currency), money: true });
+  if (f.fullyDiluted !== null) countOf("Fully diluted shares", f.fullyDiluted);
+  if (f.shareClasses) countOf("Share classes", f.shareClasses);
+  if (f.pool?.reserved != null) countOf("Option pool reserved", f.pool.reserved);
+  if (f.pool?.available != null) countOf("Option pool left", f.pool.available);
   const r = f.latestRound;
-  if (r?.cashRaised != null) out.push(`Cash raised${inCurrency(r.currency)} in ${roundIn(r)}: ${capMoney(r.cashRaised, r.currency)}`);
+  if (r?.cashRaised != null) moneyOf(`Cash raised${inCurrency(r.currency)} in ${roundIn(r)}`, r.cashRaised, r.currency);
+  const sum = f.raisedToDate;
+  if (sum) moneyOf(`Raised to date${inCurrency(sum.currency)}, the sum of the ${count(sum.rounds)} rounds read`, sum.total, sum.currency);
   const v = f.valuation;
-  if (v) out.push(`Post money valuation after ${roundIn({ kind: "priced", closed: v.closed })}: ${capMoney(v.postMoney, v.currency)}`);
-  if (f.rounds) out.push(`Rounds and blocks on the cap table: ${count(f.rounds)}`);
+  if (v) moneyOf(`Post money valuation after ${roundIn({ kind: "priced", closed: v.closed })}`, v.postMoney, v.currency);
+  if (f.rounds) countOf("Rounds and blocks on the cap table", f.rounds);
   const c = f.convertibles;
-  if (c?.invested != null) out.push(`Invested in SAFEs and notes: ${capMoney(c.invested, c.currency)}`);
-  if (c?.safes != null) out.push(`SAFEs: ${count(c.safes)}`);
-  if (c?.notesOutstanding != null) out.push(`Notes outstanding: ${capMoney(c.notesOutstanding, c.currency)}`);
-  return out.map((l) => `${l}${label}`);
+  if (c?.invested != null) moneyOf("Invested in SAFEs and notes", c.invested, c.currency);
+  if (c?.safes != null) countOf("SAFEs", c.safes);
+  if (c?.notesOutstanding != null) moneyOf("Notes outstanding", c.notesOutstanding, c.currency);
+  return out;
+}
+
+/** The lines of capTableOffered. Pure. */
+export function capTableFigureLines(t: CapTable): string[] {
+  return capTableOffered(t).map((o) => o.line);
 }

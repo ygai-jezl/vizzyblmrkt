@@ -24,9 +24,13 @@ import { isRaiseCapTableEnabled } from "./flags";
  *   the tool and is never counted against our own limit (CAP_TABLE_LIMIT), which stops a brand
  *   opening the tab over and over from reading its tool each time: a read over it says busy and
  *   reads nothing. So does the tool's own: a read it turns away as busy says busy too.
- * - A read under way for the same brand and the same person (or Vizzy) is shared: a page, a save
- *   and Vizzy asking at once read the tool once, and a read a save stopped waiting for still answers
- *   the page that asks again, counted once.
+ * - A read under way for the same brand and the same reader is shared: the same person's page and
+ *   save asking at once read the tool once, and a read a save stopped waiting for still answers the
+ *   page that asks again, counted once. Each reader reads with their own access, so a person and
+ *   Vizzy never share a read.
+ * - A brand with a cap table connection that couldn't be read whole just now, for any reason (no
+ *   company chosen, members and Vizzy not both given it, our limit, the tool's, a list refused or cut
+ *   short, an error), is never read as having no cap table: it is unread, or read with `whole` false.
  * - A list the tool's role refused says so on its own part (the tool's roles can hide one list but
  *   not another). A sign in that ended, or one that can't read the company picked any more (or a
  *   list answered for another company), stops the whole read: the connection needs attention.
@@ -103,6 +107,12 @@ export interface CapTableFigures {
   valuation: CapValuation | null;
   /** How many rounds and blocks the tool lists. */
   rounds: number | null;
+  /**
+   * The cash raised in every round the tool lists, summed: only when the whole list was read (none
+   * left out), every round with cash names it in one currency, and there are two or more. Each round
+   * gives its first currency only (CapRound), so this is the sum of the rounds as read.
+   */
+  raisedToDate: { total: number; currency: string; rounds: number } | null;
   convertibles: { invested: number | null; currency: string | null; safes: number | null; notesOutstanding: number | null } | null;
 }
 
@@ -146,6 +156,8 @@ export type CapTable =
       refused: Partial<Record<CapTablePart, CapTableWhy>>;
       /** Every figure read, to match an application answer's figures against (match.ts). Never stored. */
       values: CapValue[];
+      /** Every list the connection gives answered in full: none refused, failed or cut short. */
+      whole: boolean;
     }
   /**
    * Nothing read. `noun` is the tool's word for what its sign in picks (company), for the words;
@@ -227,6 +239,18 @@ function poolOf(rows: UseRead["rows"], today: string): CapTableFigures["pool"] {
   return { reserved: totalOf(inForce.map((r) => num(r.m.capPoolReserved))), available: totalOf(inForce.map((r) => num(r.m.capPoolAvailable))) };
 }
 
+/** The sum of every round's cash raised, when it can be said in one currency (CapTableFigures.raisedToDate). */
+function raisedToDateOf(read: UseRead | undefined): CapTableFigures["raisedToDate"] {
+  if (!read || read.more) return null;
+  // A round with no cash and no currency raised nothing (such as common stock); one with either is counted.
+  const withCash = read.rows.filter((r) => (r.m.capCashRaised !== null && r.m.capCashRaised !== undefined) || text(r.keys.currency) !== null);
+  const amounts = withCash.map((r) => ({ value: num(r.m.capCashRaised), currency: text(r.keys.currency)?.toUpperCase() ?? null }));
+  if (amounts.length < 2 || amounts.some((a) => a.value === null || a.currency === null)) return null;
+  const currency = amounts[0]!.currency!;
+  if (amounts.some((a) => a.currency !== currency)) return null;
+  return { total: amounts.reduce((n, a) => n + a.value!, 0), currency, rounds: amounts.length };
+}
+
 /** The figures from each part's read of one connection, on the day given (UTC). Pure. */
 export function capTableFigures(reads: Partial<Record<CapTablePart, UseRead>>, today: string): CapTableFigures {
   const totals = reads.totals?.rows ?? [];
@@ -246,6 +270,7 @@ export function capTableFigures(reads: Partial<Record<CapTablePart, UseRead>>, t
     latestRound,
     valuation,
     rounds: reads.rounds ? rounds.length : null,
+    raisedToDate: raisedToDateOf(reads.rounds),
     convertibles: conv
       ? { invested: num(conv.m.capConvertiblesInvested), currency: text(conv.keys.currency), safes: num(conv.m.capSafeCount), notesOutstanding: num(conv.m.capNotesOutstanding) }
       : null,
@@ -332,11 +357,23 @@ export function readCapTable(ctx: TenantContext, actor: ConnectorActor, deps: Ca
 async function readCapTableNow(ctx: TenantContext, actor: ConnectorActor, deps: CapTableDeps): Promise<CapTable> {
   if (!isRaiseCapTableEnabled()) return { state: "off" };
   // The brand's own connections first: with no cap table to read, the tool is never read or counted.
-  const conns = await capConnections(ctx, deps).catch(() => new Map<string, CapConnection>());
-  if (![...conns.values()].some((c) => c.gives)) {
+  const now = () => deps.now?.() ?? new Date();
+  let conns: Map<string, CapConnection>;
+  try {
+    conns = await capConnections(ctx, deps);
+  } catch {
+    // Not knowing whether there is a cap table is never "none".
+    return { state: "unread", connector: "", why: "failed" };
+  }
+  const all = [...conns.values()];
+  if (!all.length) return { state: "none" };
+  const giving = all.filter((c) => c.gives);
+  if (!giving.length) {
     // Signed in, but the company isn't chosen yet: only the person who signed in can choose it.
-    const unpicked = [...conns.values()].find((c) => !c.picked);
-    return unpicked ? { state: "unpicked", connector: unpicked.name, noun: unpicked.noun } : { state: "none" };
+    const unpicked = all.find((c) => !c.picked);
+    if (unpicked) return { state: "unpicked", connector: unpicked.name, noun: unpicked.noun };
+    // Members and Vizzy aren't both given it, so it can't be read here: an admin ticks both.
+    return unreadOf(all[0], all[0]!.name, "no_read_grant", "no_read_grant", now());
   }
   const limited = deps.limited ?? ((c: TenantContext) => isRateLimited(`tenant:${c.tenantId}`, CAP_TABLE_LIMIT, { db: deps.db }));
   if (await limited(ctx).catch(() => true)) return { state: "busy" };
@@ -352,18 +389,20 @@ async function readCapTableNow(ctx: TenantContext, actor: ConnectorActor, deps: 
     ...(deps.now ? { now: deps.now() } : {}),
   };
   const r = await read(ctx, CAP_TABLE_USE, { measures: CAP_TABLE_MEASURES, by: "day", period: "last_7_days", limit: ROWS, across: true }, useDeps).catch(
-    (): UseResult => ({ reads: [], failed: [] }),
+    (): UseResult | null => null,
   );
+  // A read that failed outright, or gave nothing for a connection that gives the cap table: unread.
+  if (!r) return unreadOf(giving[0], giving[0]!.name, "failed", "failed", now());
   // The connection used: the first that answered any list.
   const answered = r.reads[0]?.connectionId;
   if (!answered) {
-    if (!r.failed.length) return { state: "none" };
+    if (!r.failed.length) return unreadOf(giving[0], giving[0]!.name, "failed", "failed", now());
     const whys = r.failed.map((f) => capTableWhy(f.code));
     if (whys.every((w) => w === "busy")) return { state: "busy" };
     const why = FIRST.find((w) => whys.includes(w)) ?? "failed";
     const first = r.failed[whys.indexOf(why)]!;
     const conn = conns.get(first.connectionId);
-    return unreadOf(conn, conn?.name ?? "", why, first.code, deps.now?.() ?? new Date());
+    return unreadOf(conn, conn?.name ?? giving[0]!.name, why, first.code, now());
   }
   const reads: Partial<Record<CapTablePart, UseRead>> = {};
   const refused: Partial<Record<CapTablePart, CapTableWhy>> = {};
@@ -386,13 +425,23 @@ async function readCapTableNow(ctx: TenantContext, actor: ConnectorActor, deps: 
     // attention, and nothing more is shown until a person fixes it.
     const whys = failed.map((f) => capTableWhy(f.code));
     const stop = stopping(whys);
-    if (stop) return unreadOf(conn, connector, stop, failed[whys.indexOf(stop)]!.code, deps.now?.() ?? new Date());
+    if (stop) return unreadOf(conn, connector, stop, failed[whys.indexOf(stop)]!.code, now());
     for (const f of failed) {
       const part = f.stream ? partOf(lists.get(f.stream) ?? []) : null;
       if (part && !reads[part]) refused[part] = capTableWhy(f.code);
     }
   }
-  const today = (deps.now?.() ?? new Date()).toISOString().slice(0, 10);
+  const today = now().toISOString().slice(0, 10);
   const totalsDay = [...(reads.totals?.rows ?? [])].reverse().map((x) => dayOf(x.keys.day)).find(Boolean);
-  return { state: "read", connector, connectionId: answered, asOf: totalsDay ?? today, figures: capTableFigures(reads, today), refused, values };
+  // Whole: every list the connection gives answered, none failed and none cut short.
+  const given = [...(conns.get(answered)?.lists.values() ?? [])].map(partOf).filter((p): p is CapTablePart => p !== null);
+  const cut = r.reads.some((got) => got.connectionId === answered && got.more);
+  const whole = !failed.length && !cut && given.every((p) => reads[p]);
+  const figures = capTableFigures(reads, today);
+  // The sum offered as raised to date matches too, like each round's own.
+  const sum = figures.raisedToDate;
+  if (sum && !values.some((v) => v.meaning === "capCashRaised" && v.value === sum.total && v.currency === sum.currency)) {
+    values.push({ meaning: "capCashRaised", connector, connectionId: answered, money: true, currency: sum.currency, value: sum.total });
+  }
+  return { state: "read", connector, connectionId: answered, asOf: totalsDay ?? today, figures, refused, values, whole };
 }

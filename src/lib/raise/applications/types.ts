@@ -63,8 +63,36 @@ export const ApplicationQuestionSchema = z.object({
    * only, until the answer changes. Never the figure.
    */
   capHeld: z.boolean().optional(),
+  /**
+   * True when it was held only because the brand's cap table couldn't be read whole to tell: the
+   * next save that reads it whole decides the hold again, even with the answer unchanged.
+   */
+  capUnchecked: z.boolean().optional(),
 });
 export type ApplicationQuestion = z.infer<typeof ApplicationQuestionSchema>;
+
+/**
+ * A save's hold out of brand search (capHoldOf in src/lib/raise/capTable/applications.ts): for a
+ * new or changed answer, whether it is held and whether only because the cap table couldn't be read
+ * whole; and whether this save read it whole, so an answer held unchecked is decided again.
+ */
+export interface CapHold {
+  whole: boolean;
+  decide: (answer: string) => { held: boolean; unchecked: boolean };
+}
+
+/**
+ * An answer's hold flags after a save (one rule for every path): an unchanged answer keeps its
+ * flags, unless it was held unchecked and this save read the cap table whole; a new or changed one
+ * is decided by the save's hold (none without one). Pure.
+ */
+export function capFlagsOf(before: Pick<ApplicationQuestion, "answer" | "capHeld" | "capUnchecked"> | undefined, answer: string, hold: CapHold | undefined): Pick<ApplicationQuestion, "capHeld" | "capUnchecked"> {
+  if (!answer) return {};
+  const same = !!before && (before.answer ?? "") === answer;
+  const flags = (d: { held: boolean; unchecked: boolean }) => (d.held ? { capHeld: true, ...(d.unchecked ? { capUnchecked: true } : {}) } : {});
+  if (same && !(before!.capHeld && before!.capUnchecked && hold?.whole)) return flags({ held: before!.capHeld === true, unchecked: before!.capUnchecked === true });
+  return flags(hold ? hold.decide(answer) : { held: false, unchecked: false });
+}
 
 export const RaiseApplicationSchema = z.object({
   id: z.string().regex(RAISE_APPLICATION_ID),
@@ -189,7 +217,8 @@ export interface QuestionView {
  * so the page asks for it (ApplicationCapTable); `read`, its figures, each labelled with the tool
  * and the day it is as of; `unread`, why there are none, and whether asking again may help.
  */
-export type ApplicationCapState = { state: "later" } | { state: "read"; figures: string[] } | { state: "unread"; line: string; again: boolean };
+/** The cap table as an application shows it: `line` on a read says some of it couldn't be read. */
+export type ApplicationCapState = { state: "later" } | { state: "read"; figures: string[]; line?: string } | { state: "unread"; line: string; again: boolean };
 
 export interface ApplicationView {
   id: string;

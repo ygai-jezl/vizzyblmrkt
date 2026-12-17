@@ -2,6 +2,7 @@ import { forTenant, TenantIsolationError, type TenantCollection, type WhereClaus
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import {
   RAISE_APPLICATION_LIMITS as L,
+  capFlagsOf,
   cleanAnswer,
   isRaiseApplicationId,
   newApplicationId,
@@ -10,6 +11,7 @@ import {
   parseRaiseApplication,
   type AnswerLimit,
   type ApplicationQuestion,
+  type CapHold,
   type RaiseApplication,
 } from "./types";
 
@@ -97,16 +99,15 @@ export interface ApplicationChange {
   questions?: QuestionEdit[];
   /** The person's user id. */
   by: string;
-  /** Whether a new or changed answer is held out of brand search (capHoldOf); left out, none is. */
-  capHeld?: (answer: string) => boolean;
+  /** The save's hold out of brand search (capHoldOf); left out, no new or changed answer is held. */
+  capHold?: CapHold;
 }
 
 /**
  * The questions after a person's save: an answer they changed is theirs from now; one they left
- * keeps who wrote it, and whether it is held out of brand search (`capHeld`), which only a change
- * to the answer decides again. Pure.
+ * keeps who wrote it, and whether it is held out of brand search (capFlagsOf). Pure.
  */
-export function editedQuestions(was: readonly ApplicationQuestion[], edits: readonly QuestionEdit[], by: string, at: string, capHeld: (answer: string) => boolean = () => false): ApplicationQuestion[] {
+export function editedQuestions(was: readonly ApplicationQuestion[], edits: readonly QuestionEdit[], by: string, at: string, capHold?: CapHold): ApplicationQuestion[] {
   const kept = new Map(was.map((q) => [q.id, q]));
   const seen = new Set<string>();
   const out: ApplicationQuestion[] = [];
@@ -120,8 +121,7 @@ export function editedQuestions(was: readonly ApplicationQuestion[], edits: read
     const limit = e.limit === undefined ? before?.limit : (e.limit ?? undefined);
     const sameAnswer = !!before && (before.answer ?? "") === answer;
     const who = !answer ? {} : sameAnswer ? { by: before!.by, at: before!.at } : { by, at };
-    const held = !!answer && (sameAnswer ? before!.capHeld === true : capHeld(answer));
-    out.push({ id, q, ...(limit ? { limit } : {}), ...(answer ? { answer } : {}), ...(who.by ? { by: who.by } : {}), ...(who.at ? { at: who.at } : {}), ...(held ? { capHeld: true } : {}) });
+    out.push({ id, q, ...(limit ? { limit } : {}), ...(answer ? { answer } : {}), ...(who.by ? { by: who.by } : {}), ...(who.at ? { at: who.at } : {}), ...capFlagsOf(before, answer, capHold) });
   }
   return out;
 }
@@ -145,7 +145,7 @@ export async function saveApplication(ctx: TenantContext, id: string, change: Ap
       return null;
     }
     const name = change.name !== undefined ? oneLine(change.name, L.name) : a.name;
-    const questions = change.questions ? editedQuestions(a.questions, change.questions, change.by, at, change.capHeld) : a.questions;
+    const questions = change.questions ? editedQuestions(a.questions, change.questions, change.by, at, change.capHold) : a.questions;
     if (name === a.name && sameQuestions(questions, a.questions)) {
       outcome = { ok: true, value: { application: a, saved: false } };
       return null;
@@ -167,8 +167,8 @@ export interface VizzyAnswers {
   answers: Array<{ questionId: string; answer: string }>;
   /** True only when the founder asked Vizzy to rewrite an answer a person wrote. */
   replace?: boolean;
-  /** Whether a new or changed answer is held out of brand search (capHoldOf); left out, none is. */
-  capHeld?: (answer: string) => boolean;
+  /** The save's hold out of brand search (capHoldOf); left out, no new or changed answer is held. */
+  capHold?: CapHold;
 }
 
 /** A question Vizzy's save left as it was because a person wrote its answer: its id and its number on the page. */
@@ -224,8 +224,9 @@ export async function saveVizzyAnswers(ctx: TenantContext, id: string, input: Vi
       const answer = next.get(q.id);
       if (answer === undefined || (answer === q.answer && q.by === "vizzy")) return q;
       saved += 1;
-      const { capHeld: _was, ...rest } = q;
-      return { ...rest, answer, by: "vizzy", at, ...(input.capHeld?.(answer) ? { capHeld: true } : {}) };
+      // The same words keep their hold flags (capFlagsOf), whoever saves them.
+      const { capHeld: _was, capUnchecked: _unchecked, ...rest } = q;
+      return { ...rest, answer, by: "vizzy", at, ...capFlagsOf(q, answer, input.capHold) };
     });
     if (!saved) {
       outcome = { ok: true, value: { application: a, saved: 0, skipped } };

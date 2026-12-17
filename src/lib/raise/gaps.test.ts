@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { gapsIn, withoutGaps } from "./gaps";
+import { madeUpFigures } from "./said/intro";
 
 /** A gap Vizzy left for the founder ("[Add: ...]"): found in any bracket and spelling, and never read as a claim. */
 describe("gaps a draft leaves", () => {
@@ -20,7 +21,11 @@ describe("gaps a draft leaves", () => {
     expect(withoutGaps("Revenue is [Add: ARR for 2025]. We sell to clinics.")).toBe("Revenue is . We sell to clinics.");
     expect(withoutGaps("(Add: how many of your 40 clinics pay) today")).toBe(" today");
     expect(withoutGaps("［Add：40 clinics］")).toBe("");
-    // One never closed comes out only to the end of its line: the lines after it are still read.
-    expect(withoutGaps("Thanks for asking [Add context\nOur post money valuation is $20M.")).toBe("Thanks for asking \nOur post money valuation is $20M.");
+  });
+
+  it("takes out a gap never closed to the end of the text, as the made up figure check has always read it", () => {
+    const answer = "Happy to share more [Add context on pilots\nWe have 40 clinics live today.";
+    expect(withoutGaps(answer)).toBe("Happy to share more ");
+    expect(madeUpFigures(withoutGaps(answer), [])).toEqual([]);
   });
 });

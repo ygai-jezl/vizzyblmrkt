@@ -163,8 +163,9 @@ export default function ApplicationDraftsHelp({
             </li>
             <li>
               A held answer stays held until its words change: saving it again unchanged, even once your cap table can be read whole,
-              never lets it back into brand search. When you or Vizzy change its words, it is checked again. A save that reads one of
-              your cap table&apos;s figures in an answer that wasn&apos;t held holds it too.
+              never lets it back into brand search. When you or Vizzy change its words, it is checked again, and it stays held while
+              its words still have a figure that could be one of your cap table&apos;s, even once your cap table is disconnected. A save
+              that reads one of your cap table&apos;s figures in an answer that wasn&apos;t held holds it too.
             </li>
             <li>
               The connection needs both members and Vizzy ticked on Settings › Connections › Connected.{" "}

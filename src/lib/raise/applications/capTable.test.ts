@@ -228,18 +228,20 @@ describe("the cap table in application drafts", () => {
     offer = READ;
     await resave("Spring 2");
     expect(await held(id)).toEqual([false, true, true]);
-    // New words are decided again: a figure of the cap table is held, words with none are let go.
-    await saveAnswers(id, `${MONEY} Thank you.`, "We have 26,000 users.");
+    // New words are decided again: a figure of the cap table is held, words with no figure are let go.
+    await saveAnswers(id, `${MONEY} Thank you.`, "We have many users.");
     expect(await held(id)).toEqual([false, true, false]);
     // Saved with no cap table read, then read whole with the words unchanged: the match adds the hold.
+    // The money answer, changed, keeps its hold while it holds a figure that could be one.
     offer = null;
     await saveAnswers(id, MONEY, "We have 10,000,000 shares fully diluted.");
-    expect(await held(id)).toEqual([false, false, false]);
+    expect(await held(id)).toEqual([false, true, false]);
     offer = READ;
     await resave("Spring 3");
     expect(await held(id)).toEqual([false, true, true]);
-    // Not read, unchanged words are never held by it: the users answer saved with no cap table read
-    // stays as it was, and the money answer keeps its hold.
+    // Not read, unchanged words are never held by it: the users answer, let go and saved again with
+    // no cap table read, stays as it was, and the money answer keeps its hold.
+    await saveAnswers(id, MONEY, "We have many users.");
     offer = null;
     await saveAnswers(id, MONEY, "We have 26,000 users.");
     expect(await held(id)).toEqual([false, true, false]);
@@ -403,20 +405,40 @@ describe("the cap table in application drafts", () => {
     vi.stubEnv("RAISE_CAP_TABLE_ENABLED", "false");
     const now = (await readApplication(ACME, id, { db }))!;
     expect(applicationSource(now).parts![1]!.text).toBe("Tell us about the team.");
-    // Changed, it is decided again: with no cap table, never held.
+    // Changed, it is decided again: words with no figure are let go.
     vi.stubEnv("RAISE_CAP_TABLE_ENABLED", "true");
     await saveAnswers(id, "We raised a seed round from angels.", "");
     expect(await held(id)).toEqual([false, false, false]);
   });
 
-  it("holds an answer with a figure that couldn't be checked, and leaves a brand without a cap table untouched", async () => {
+  for (const gone of ["the connection is gone", "the switch is off"] as const) {
+    it(`keeps a held answer held through an edit once ${gone}, while its words still hold a figure that could be one`, async () => {
+      const id = await make();
+      offer = READ;
+      await saveAnswers(id, MONEY, "");
+      expect(await held(id)).toEqual([false, true, false]);
+      if (gone === "the connection is gone") offer = null;
+      else vi.stubEnv("RAISE_CAP_TABLE_ENABLED", "false");
+      // One character more: still held, and its figure stays out of brand search.
+      await saveAnswers(id, `${MONEY}.`, "");
+      expect(await held(id)).toEqual([false, true, false]);
+      const now = (await readApplication(ACME, id, { db }))!;
+      expect(applicationSource(now).parts![1]!.text).not.toMatch(/\d/);
+      // Words with no figure at all are let go.
+      await saveAnswers(id, "We raised a seed round from angels.", "");
+      expect(await held(id)).toEqual([false, false, false]);
+    });
+  }
+
+  it("holds an answer with a figure that couldn't be checked, and holds nothing new for a brand without a cap table", async () => {
     const id = await make();
     offer = UNREAD;
     await saveAnswers(id, MONEY, "We serve cafés.");
     expect(await held(id)).toEqual([false, true, false]);
+    // No cap table now: an answer that wasn't held isn't, and one that was stays held while it could hold a figure.
     offer = null;
     await saveAnswers(id, "We raised $2,000,000.", "We have 7,500 users.");
-    expect(await held(id)).toEqual([false, false, false]);
+    expect(await held(id)).toEqual([false, true, false]);
   });
 
   it("says in brand search's version when an answer is held, so an entry indexed before is indexed again", () => {

@@ -104,17 +104,20 @@ const matchedIn = (cap: Extract<CapOffer, { state: "read" }>, answer: string) =>
  * one with a figure that could be one (two significant digits at any size, other than a percentage,
  * a multiple or a year) is held too. An unchanged answer is held when it holds a figure this save
  * read (`matches`), and a hold is never lifted but by a change to the answer's words (capFlagsOf).
- * With no cap table connection, nothing is held. Pure.
+ * With no cap table connection, nothing new is held, and a held answer whose words change stays held
+ * while it holds a figure that could be one (`keeps`), as it does with the switch off. Pure.
  */
 export function capHoldOf(cap: CapOffer): CapHold {
-  if (!cap) return { decide: () => false, matches: () => false };
+  const keeps = couldHoldCapFigure;
+  if (!cap) return { decide: () => false, matches: () => false, keeps };
   if (cap.state === "read") {
     return {
       decide: (answer) => matchedIn(cap, answer) || (!cap.whole && couldHoldCapFigure(answer)),
       matches: (answer) => matchedIn(cap, answer),
+      keeps,
     };
   }
-  return { decide: (answer) => couldHoldCapFigure(answer), matches: () => false };
+  return { decide: (answer) => couldHoldCapFigure(answer), matches: () => false, keeps };
 }
 
 /** Waited too long: the cap table wasn't checked, and asking again may find it read. */

@@ -41,6 +41,8 @@ vi.mock("@/lib/connectors/registry", async (importOriginal) => {
   });
   return {
     ...actual,
+    // The list too: the cap table's connections are looked up by the connectors that give it.
+    listConnectors: () => [...actual.listConnectors(), ledgerly],
     getConnector: (id: string) => (id === "ledgerly" ? ledgerly : actual.getConnector(id)),
     knownConnector: (id: string) => (id === "ledgerly" ? ledgerly : actual.knownConnector(id)),
   };

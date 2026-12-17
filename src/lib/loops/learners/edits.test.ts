@@ -196,7 +196,24 @@ describe("the edits learner", () => {
     const answer = JSON.stringify({ rules: ["Use British English spelling.", "Keep it to three short sentences.", "Mention Ada first."], examples: ["See https://acme.example.test for more."] });
     expect((await runEditsLearner(w.ctx, run(), deps({ synthesize: async () => answer }))).outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "learned", v: 1 });
     const row = await getPatternVersion(w.ctx, "intro.linkedin", 1, db);
-    expect(row?.items?.map((i) => i.text)).toEqual(["Keep it to three short sentences."]);
+    expect(row?.items?.map((i) => i.text)).toEqual(["Use British English spelling.", "Keep it to three short sentences."]);
+  });
+
+  it("leaves out a rule too long to keep, and keeps the rest", async () => {
+    await message({ at: iso(3) });
+    await message({ personId: ben, at: iso(1) });
+    const answer = JSON.stringify({ rules: [`Keep it short ${"and plain ".repeat(25)}.`, "Ask for a short call."] });
+    expect((await runEditsLearner(w.ctx, run(), deps({ synthesize: async () => answer }))).outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "learned", v: 1 });
+    expect((await getPatternVersion(w.ctx, "intro.linkedin", 1, db))?.items?.map((i) => i.text)).toEqual(["Ask for a short call."]);
+  });
+
+  it("waits when pairs of a person erased since leave too few days", async () => {
+    await message({ at: iso(3, 9) });
+    await message({ personId: ben, at: iso(3, 11) });
+    await message({ personId: "ct_erased", at: iso(1) });
+    const d = deps();
+    expect((await runEditsLearner(w.ctx, run(), d)).outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "waiting", why: "floor", have: 2, need: 2 });
+    expect(d.prompts).toEqual([]);
   });
 
   it("takes out a name written as one word, and leaves out a rule or example that holds one", async () => {
@@ -220,18 +237,38 @@ describe("the edits learner", () => {
     expect(row?.items?.map((i) => i.text)).toEqual(["Keep it to three short sentences.", "Hi [name], [name] suggested I write. Open to a short call next week?"]);
   });
 
-  it("keeps a plain rule that shares a word with a firm or Route in", async () => {
-    // Ben's firm is Meadow Seed Fund; Ada came through "Intro via Sam Lee", with a firm called Point Nine Capital.
+  it("keeps a plain rule that shares a word with a firm, Route in or an investor's name, and takes the firm out in any case", async () => {
+    // Ben's firm is Meadow Seed Fund; Ada came through "Intro via Sam Lee", with a firm called Point Nine Capital;
+    // Lance Call is at firstminute, which the team writes in lower case.
     const by = { type: "member" as const, id: "u_admin" };
     const routeKey = w.rf.byPreset["raise.route_in"]!.key;
     const set = await setFieldValues(w.ctx, { object: "person", recordId: ada, changes: { [routeKey]: "Intro via Sam Lee", [w.ids.firm]: "Point Nine Capital" }, by, source: "editor" }, { db });
     expect(set.ok).toBe(true);
+    const lance = await w.add({ email: "lance@firstminute.example.test", first: "Lance", last: "Call", stage: "contacted", firm: "firstminute" });
     await message({ at: iso(3) });
-    await message({ personId: ben, at: iso(1) });
-    const answer = JSON.stringify({ rules: ["Say why the fund is a fit.", "Keep the intro under a short paragraph.", "Get to the point in the first line.", "Mention Point Nine by name."] });
-    expect((await runEditsLearner(w.ctx, run(), deps({ synthesize: async () => answer }))).outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "learned", v: 1 });
+    await message({ personId: ben, at: iso(2) });
+    await message({ personId: lance, at: iso(1), body: "Hi Lance, loved firstminute's bet on clinic software. Open to a short call next week?" });
+    const answer = JSON.stringify({
+      rules: [
+        "Say why the fund is a fit.",
+        "Keep the intro under a short paragraph.",
+        "Point out one result in the first line.",
+        "Ask for a call, not the deck.",
+        "Mention Point Nine by name.",
+        "Name firstminute when it fits.",
+      ],
+    });
+    const d = deps({
+      synthesize: async (p) => {
+        d.prompts.push(p);
+        return answer;
+      },
+    });
+    expect((await runEditsLearner(w.ctx, run(), d)).outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "learned", v: 1 });
+    expect(d.prompts[0]).not.toContain("firstminute");
+    expect(d.prompts[0]).not.toContain("Lance");
     const row = await getPatternVersion(w.ctx, "intro.linkedin", 1, db);
-    expect(row?.items?.map((i) => i.text)).toEqual(["Say why the fund is a fit.", "Keep the intro under a short paragraph.", "Get to the point in the first line."]);
+    expect(row?.items?.map((i) => i.text)).toEqual(["Say why the fund is a fit.", "Keep the intro under a short paragraph.", "Point out one result in the first line.", "Ask for a call, not the deck."]);
   });
 
   it("adopts nothing when every rule names someone", async () => {

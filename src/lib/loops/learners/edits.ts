@@ -183,16 +183,18 @@ export async function runEditsLearner(ctx: TenantContext, run: LearnRun, deps: E
       }
 
       const names = await introNames(ctx, pairs.map((p) => p.personId), db);
+      // Pairs of people erased since are left out, and what is left must still pass the floor and the new edits.
       const kept = pairs.filter((p) => names.people.has(p.personId));
-      if (kept.length < Math.min(pairs.length, LOOP_RULES.editsFloor.pairs)) {
-        outcomes.push({ scope, outcome: "waiting", why: "floor", have: kept.length, need: LOOP_RULES.editsFloor.pairs });
+      const keptGate = kept.length === pairs.length ? gate : gateOf(scope, pointer, inUse.rules.length > 0, kept, goBack, now);
+      if (!("open" in keptGate)) {
+        outcomes.push(keptGate);
         continue;
       }
       // The words the kept pairs use as names, as the one writer will work them out from the same pairs.
       const named = namedIn(names, kept);
       const shown = kept.map((p) => {
         const scrub = names.people.get(p.personId)!;
-        return { draft: scrubIntroText(draftWords(p), scrub, named), sent: scrubIntroText(sentWords(p), scrub, named) };
+        return { draft: scrubIntroText(draftWords(p), scrub, names, named), sent: scrubIntroText(sentWords(p), scrub, names, named) };
       });
 
       const left = run.deadlineMs - clock();
@@ -229,7 +231,8 @@ export async function runEditsLearner(ctx: TenantContext, run: LearnRun, deps: E
       // A rule or example the writer would refuse (a name, link, address, handle or phone number)
       // is left out here, so one bad line doesn't cost the rest; the writer still checks them all.
       const fine = (t: string) => !textRefusalOf(t) && !namesSomeone(t, names, named);
-      const got = answer ? { rules: answer.rules.filter(fine), examples: answer.examples.filter(fine) } : null;
+      // A rule too long for the writer is left out too, so one long rule doesn't cost the rest.
+      const got = answer ? { rules: answer.rules.filter((r) => r.length <= LOOP_RULES.ruleChars && fine(r)), examples: answer.examples.filter(fine) } : null;
       if (!got) {
         await refused("error", "answer");
         continue;

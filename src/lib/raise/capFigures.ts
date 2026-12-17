@@ -294,11 +294,28 @@ const listed = (kind: keyof typeof NOT_A_FIGURE) => Object.values(NOT_A_FIGURE[k
 /** A word or sign that says a percent, as a scale is written; read without spaces or dots, as a unit is. */
 const PERCENT = new Set(listed("percent").map((w) => w.toLowerCase().replace(/[\s.]/g, "")));
 const LETTERS_ONLY = /^\p{L}{3,}$/u;
-/** After a number with no scale: a multiple or an ordinal, so the number is never a figure. */
+/** After a number or its scale: a multiple or an ordinal, so the number is never a figure. `word` is the multiple word, if one. */
 const NOT_AFTER = new RegExp(
-  `^(?:${H}?-?${H}?(?:${patternOf(listed("multiple").filter((w) => LETTERS_ONLY.test(w))).join("|")})|(?:${patternOf([...listed("multiple").filter((w) => !LETTERS_ONLY.test(w)), ...listed("ordinal")]).join("|")}))(?!${LETTER}|\\d)`,
+  `^(?:${H}?-?${H}?(?<word>${patternOf(listed("multiple").filter((w) => LETTERS_ONLY.test(w))).join("|")})|(?:${patternOf([...listed("multiple").filter((w) => !LETTERS_ONLY.test(w)), ...listed("ordinal")]).join("|")}))(?!${LETTER}|\\d)`,
   "iu",
 );
+/** A figure right after a word: a currency sign, letters before "$" or a code, then digits ("times $0.21", "times USD 0.21", "times 3"). */
+const FIGURE_NEXT = new RegExp(`^${H}+(?:[a-z]{0,2}\\$|[^\\P{Sc}\u00a2]|[a-z]{3}(?=${H}?\\.?\\d))?${H}?\\.?\\d`, "iu");
+
+/**
+ * Whether what is right after a number (at `at`) makes it a multiple or an ordinal, never a figure:
+ * "12-fach", "10M-fold", "12\u00d7", "12\u00ba", "1,000万倍". "mal" says a multiple only after a bare
+ * number with no currency or scale ("USD 12,000,000 mal invertidos" is money), and "times" only when
+ * no figure follows it ("10,240,000 times $0.21" is two figures).
+ */
+function notAFigureAfter(text: string, at: number, bare: boolean): boolean {
+  const m = NOT_AFTER.exec(text.slice(at, at + 32));
+  if (!m) return false;
+  const word = m.groups?.word?.toLowerCase();
+  if (word === "mal") return bare;
+  if (word === "times") return !FIGURE_NEXT.test(text.slice(at + m[0].length, at + m[0].length + 24));
+  return true;
+}
 const NOT_BEFORE = new RegExp(`(?:${patternOf(NOT_A_FIGURE_BEFORE).join("|")})$`, "u");
 
 /** Any currency sign but the cent sign, which is read after a number as cents. */
@@ -484,8 +501,8 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
     if (!n) continue;
     const expEnd = ix.exp ? ix.exp[1] : numOnlyEnd;
     const unitSpan = ix.unit ?? ix.cjk ?? ix.cent;
-    // A multiple or an ordinal right after it ("12-fach", "12\u00d7", "12\u00ba"): never a figure.
-    if (!unitSpan && NOT_AFTER.test(text.slice(expEnd, expEnd + 32))) continue;
+    // A multiple or an ordinal right after it or its scale ("12-fach", "10M-fold", "12\u00d7", "12\u00ba"): never a figure.
+    if (notAFigureAfter(text, unitSpan ? unitSpan[1] : expEnd, !pre && !unitSpan)) continue;
     const unitRaw = (g.unit ?? g.cjk ?? g.cent ?? "").toLowerCase().replace(/[\s.]/g, "");
     // A short unit written full width ("１０ｍ") is a length or a size, as after a space.
     const gap = !!g.gap || (!!ix.unit && wide(ix.unit[0]));

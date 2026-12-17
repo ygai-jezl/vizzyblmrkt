@@ -3,6 +3,7 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import type { MeaningKey } from "@/lib/metrics/meanings";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { loopsSourceRepo } from "@/lib/loops/operators";
+import { countsFor } from "@/lib/loops/count";
 import { isLoopsEnabled } from "@/lib/loops/flags";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { isUsageMeterEnabled } from "@/lib/plans/flags";
@@ -319,7 +320,7 @@ async function formOptions(scope: WorkScope, deps: WorkDeps, o: { self?: WorkTas
     meanings: meaningChoices({ operator: scope.operator, current: o.current ?? null }),
     operator: scope.operator,
     loopsRepo: scope.operator ? own : null,
-    counting: scope.operator ? { loops: isLoopsEnabled(), images: isImageStyleVersionsOn(), meter: isUsageMeterEnabled() } : null,
+    counting: scope.operator ? { loops: isLoopsEnabled(), images: isImageStyleVersionsOn(), learners: countsFor("loop_learn"), meter: isUsageMeterEnabled() } : null,
   };
 }
 

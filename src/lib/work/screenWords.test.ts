@@ -340,6 +340,10 @@ describe("the measure picker's hint for an operator's own counts", () => {
     expect(loopsCountHint({ counts: "purpose" }, { ...on, meter: false })).toBe(WORK_COPY.meterOffHint);
     expect(loopsCountHint({ counts: "loopKind", loopKind: "blog_hero" }, { ...on, images: false })).toBe(IMAGES_OFF_LINE);
     expect(loopsCountHint({ counts: "loopKind", loopKind: "loop_learn" }, { ...on, images: false })).toBe(IMAGES_OFF_LINE);
+    expect(loopsCountHint({ counts: "loopKind", loopKind: "loop_learn" }, { ...on, images: false, learners: false })).toBe(IMAGES_OFF_LINE);
+    // Intro learning on with image learning off: the learners' own counts are kept (Work task 32, piece 2).
+    expect(loopsCountHint({ counts: "loopKind", loopKind: "loop_learn" }, { ...on, images: false, learners: true })).toBe(WORK_COPY.loopsCountHint);
+    expect(loopsCountHint({ counts: "loopKind", loopKind: "blog_hero" }, { ...on, images: false, learners: true })).toBe(IMAGES_OFF_LINE);
     expect(loopsCountHint({ counts: "loopKind", loopKind: "next_up" }, { ...on, images: false })).toBe(WORK_COPY.loopsCountHint);
   });
 

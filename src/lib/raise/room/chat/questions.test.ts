@@ -497,6 +497,13 @@ describe("Vizzy", () => {
     expect(await draft("Yes, 500 clinics pay.")).toEqual({ status: 400, body: { error: "figures" } });
     // One of the brand's own cap table figures, even in words, never goes in a draft.
     expect(await roomQuestionsAgentChange(ACME, { op: "draft", id: q1.id, answer: "We were valued at twenty million dollars." }, deps({ capTable: capTable() }))).toEqual({ status: 400, body: { error: "figures", issues: [`answer: ${CAP_MATCH_WORDS}`] } });
+    // Unless the investor's own question named it, or the draft before had it.
+    const q2 = await asked("Jo", "Is your post money twenty million dollars?");
+    expect((await roomQuestionsAgentChange(ACME, { op: "draft", id: q2.id, answer: "Yes, twenty million dollars." }, deps({ capTable: capTable() }))).status).toBe(200);
+    expect((await roomQuestionsAgentChange(ACME, { op: "draft", id: q2.id, answer: "Yes: twenty million dollars, as you say." }, deps({ capTable: capTable() }))).status).toBe(200);
+    const q3 = await asked("Sam", "How did the last round go?");
+    expect((await roomQuestionsAgentChange(ACME, { op: "draft", id: q3.id, answer: "Well: twenty million dollars post money." }, deps())).status).toBe(200);
+    expect((await roomQuestionsAgentChange(ACME, { op: "draft", id: q3.id, answer: "It went well, at twenty million dollars post money." }, deps({ capTable: capTable() }))).status).toBe(200);
     await addFaqQuestions(ACME, ["How many clinics pay?"], { db, now: NOW });
     const [entry] = await readFaq(ACME, db);
     await answerFaqQuestion(ACME, { id: entry!.id, answer: "61 clinics pay today.", by: "usr_admin" }, { db, now: NOW });

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { createRaiseDoc, listRaiseDocs } from "@/lib/raise/docs/store";
 import { ACME, ACME_MEMBER, FERNHILL, NOW, block, preSeedSlides } from "@/lib/raise/docs/testing/fixtures";
-import { cleanQuestion, faqDocId, readFaq, withAsked } from "./faq";
+import { addFaqQuestions, cleanQuestion, faqDocId, readFaq, withAsked } from "./faq";
 import { CAP_MATCH_WORDS, capTable } from "@/lib/raise/testing/capTable";
 import { faqAdminChange, faqAgentChange, faqAgentRead, faqRead } from "./faqApi";
 import { reasonsOn } from "./testing/env";
@@ -82,6 +82,16 @@ describe("Vizzy's FAQ answers", () => {
     // One of the brand's own cap table figures, even in words, never goes in Vizzy's answer or question.
     expect((await faqAgentChange(ACME, { op: "answer", id, answer: "We were valued at twenty million dollars." }, { db, granted: yes, capTable: capTable() })).body).toEqual({ error: "figures", issues: [`answer: ${CAP_MATCH_WORDS}`] });
     expect((await faqAgentChange(ACME, { op: "add", questions: ["Is the post money twenty million dollars?"] }, { db, granted: yes, capTable: capTable() })).body).toEqual({ error: "figures", issues: [`questions.1: ${CAP_MATCH_WORDS}`] });
+    // A figure the FAQ already held is no new figure: a question asked again in other words, and an answer to a question that names it.
+    await addFaqQuestions(ACME, ["Is the post money twenty million dollars?"], { db, now: NOW });
+    expect((await faqAgentChange(ACME, { op: "add", questions: ["Was the post money twenty million dollars?"] }, { db, granted: yes, capTable: capTable() })).status).toBe(200);
+    const named = (await readFaq(ACME, db)).find((q) => q.q === "Is the post money twenty million dollars?")!;
+    expect((await faqAgentChange(ACME, { op: "answer", id: named.id, answer: "Yes, twenty million dollars." }, { db, granted: yes, capTable: capTable() })).status).toBe(200);
+    // And a rewrite of Vizzy's own answer that keeps it.
+    expect((await faqAgentChange(ACME, { op: "answer", id: named.id, answer: "Yes, it was twenty million dollars." }, { db, granted: yes, capTable: capTable() })).status).toBe(200);
+    // A person's answer that named it before, too.
+    expect((await faqAdminChange(ACME, { op: "answer", id, answer: "Our post money was twenty million dollars." }, { db })).status).toBe(200);
+    expect((await faqAgentChange(ACME, { op: "answer", id, answer: "Not yet. Our post money was twenty million dollars." }, { db, granted: yes, capTable: capTable() })).status).toBe(200);
     // A person's own answer is theirs: no checks.
     expect((await faqAdminChange(ACME, { op: "answer", id, answer: "About 4,000 by spring." }, { db })).status).toBe(200);
   });

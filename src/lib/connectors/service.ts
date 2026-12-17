@@ -1126,6 +1126,19 @@ export async function readLiveFor(
 export const MAX_STREAMS_A_READ = 10;
 
 /**
+ * Each stream's part in a read of several (acrossOutcome): read when it gave rows, or it is no
+ * dated stream; a dated stream whose window held nothing is no stream read, so a failure beside it
+ * still counts. A refusal stays as it is. Pure.
+ */
+export function streamOutcomes<F extends { ok: false }>(
+  manifest: ConnectorManifest,
+  queries: ReadonlyArray<{ stream: string }>,
+  results: ReadonlyArray<{ ok: true; answer: { rows: readonly unknown[] } } | F>,
+): Array<{ ok: true; read: boolean } | F> {
+  return results.map((r, i) => (r.ok ? { ok: true as const, read: r.answer.rows.length > 0 || !takesDaysOf(streamOf(manifest, queries[i]!.stream) ?? {}) } : r));
+}
+
+/**
  * Several streams of one connection read live together, for the same people readLiveFor serves:
  * one access check, one token (refreshed once when refused), one connection to the provider where
  * its hook can (one MCP session: one initialize and one close for every stream), and one outcome on
@@ -1170,9 +1183,7 @@ export async function readLiveManyFor(
   const failures = results.filter((r): r is HookFailure => !r.ok && r.code !== "busy");
   if (!failures.length && results.every((r) => !r.ok)) return providerRefusal("busy");
   // One outcome for the read (acrossOutcome): a dated stream whose window held nothing is no stream read.
-  const chosen: { ok: true } | HookFailure = acrossOutcome(
-    results.map((r, i) => (r.ok ? { ok: true as const, read: r.answer.rows.length > 0 || !takesDaysOf(streamOf(u.manifest, queries[i]!.stream) ?? {}) } : r)),
-  );
+  const chosen: { ok: true } | HookFailure = acrossOutcome(streamOutcomes<HookFailure>(u.manifest, queries, results));
   const outcome = chosen.ok ? chosen : { ...chosen, code: await partFailure(u.conn, chosen.code, byOf(actor), deps) };
   await changeDataConnection(ctx, id, (cur) => outcomePlan(cur, outcome, actor, now, record), deps.db);
   const out: Array<ServiceResult<LiveAnswer>> = [];

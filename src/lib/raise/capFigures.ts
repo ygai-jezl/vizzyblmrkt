@@ -114,7 +114,7 @@ export function capValuesOf(reads: ReadonlyArray<Pick<UseRead, "connectionId" | 
   return out.filter((v) => v.money || v.value >= SMALL_COUNT);
 }
 
-const SIGNS: Record<string, string> = { $: "$", us$: "USD", usd: "USD", c$: "CAD", ca$: "CAD", cad: "CAD", a$: "AUD", au$: "AUD", aud: "AUD", nz$: "NZD", nzd: "NZD", s$: "SGD", sgd: "SGD", "£": "GBP", gbp: "GBP", "€": "EUR", eur: "EUR", "₹": "INR", inr: "INR", dollar: "$", dollars: "$", pound: "GBP", pounds: "GBP", euro: "EUR", euros: "EUR" };
+const SIGNS: Record<string, string> = { $: "$", us$: "USD", usd: "USD", "us dollar": "USD", "us dollars": "USD", c$: "CAD", ca$: "CAD", cad: "CAD", a$: "AUD", au$: "AUD", aud: "AUD", nz$: "NZD", nzd: "NZD", s$: "SGD", sgd: "SGD", "£": "GBP", gbp: "GBP", "€": "EUR", eur: "EUR", "₹": "INR", inr: "INR", dollar: "$", dollars: "$", pound: "GBP", pounds: "GBP", euro: "EUR", euros: "EUR" };
 const SCALES: Record<string, number> = { k: 1e3, thousand: 1e3, m: 1e6, mm: 1e6, mn: 1e6, mln: 1e6, million: 1e6, millions: 1e6, b: 1e9, bn: 1e9, billion: 1e9, billions: 1e9, lakh: 1e5, lakhs: 1e5, crore: 1e7, crores: 1e7 };
 /** Units that read as a scale only with a currency shown: "3mm aligners" and "10 m" are lengths. */
 const NEEDS_CURRENCY = new Set(["mm", "mn", "mln"]);
@@ -122,11 +122,13 @@ const SHORT_UNITS = new Set(["k", "m", "b", "mm", "mn", "mln"]);
 
 const PRE = "(us\\$|ca\\$|au\\$|nz\\$|[cas]\\$|[£$€₹]|(?:usd|gbp|eur|cad|aud|nzd|inr|sgd)(?=[\\s\\d]))?\\s?";
 // Comma groups, space groups, two or more dot groups (10.234.567), or plain digits with one decimal mark.
-const NUM = "(?<![\\d.,])(\\d{1,3}(?:\\.\\d{3}){2,}(?:,\\d+)?|\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d+(?:[.,]\\d+)?)";
+// After a currency sign, a decimal with no leading zero too ($.21).
+const NUM = "(?<![\\d.,])(\\d{1,3}(?:\\.\\d{3}){2,}(?:,\\d+)?|\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d+(?:[.,]\\d+)?|(?<=[$£€₹])\\.\\d+)";
 const EXP = "(?:e\\+?(\\d{1,2}))?";
 const UNIT = "(?:(\\s?-?\\s?)(%|per\\s?cent|percent|pc|thousand|millions?|billions?|lakhs?|crores?|cents?|mln|mm|mn|bn|k|m|b)(?![a-z])|\\s?(¢))?";
-const POST = "(?:\\s?(usd|gbp|eur|cad|aud|nzd|inr|sgd|dollars?|pounds?|euros?)(?![a-z]))?";
-const SHARE = "((?:\\s+(?:a|per|each))\\s+share(?![a-z]))?";
+// After the number: a code or a word ("US dollars"), in brackets or not, or a sign right after a scale ("12 M$", "1,5 M€").
+const POST = "(?:\\s?\\(?(us\\s?dollars?|usd|gbp|eur|cad|aud|nzd|inr|sgd|dollars?|pounds?|euros?|[$£€₹](?!\\d))\\)?(?![a-z]))?";
+const SHARE = "((?:\\s+(?:a|per|each)\\s+|\\s?\\/\\s?)share(?![a-z]))?";
 const DIGITS = new RegExp(`${PRE}${NUM}${EXP}${UNIT}${POST}${SHARE}`, "gi");
 
 /** A number as written, to its value and how many decimals it shows. */
@@ -148,7 +150,7 @@ function digitFigures(text: string): Figure[] {
     const n = numberOf(num!);
     if (!n) continue;
     let unit = (unitRaw ?? cent ?? "").toLowerCase().replace(/\s/g, "");
-    const signRaw = (pre ?? post ?? "").toLowerCase();
+    const signRaw = (pre ?? post ?? "").toLowerCase().replace(/\s+/g, " ");
     let currency: string | null = signRaw ? (SIGNS[signRaw] ?? null) : null;
     const start = m.index ?? 0;
     const at = start + (whole.length - whole.trimStart().length);
@@ -178,9 +180,14 @@ const SMALL: Record<string, number> = {
 const BIG: Record<string, number> = { thousand: 1e3, million: 1e6, billion: 1e9 };
 const SCALE_WORD = "(?:hundred|thousand|million|billion)";
 const WORD = `(?:${[...Object.keys(SMALL), ...Object.keys(BIG), "hundred", "point"].join("|")})`;
-/** Starting with a number, "a" or "half a" before a scale word, then more number words, "and" or "and a half". */
+const CODES = "usd|gbp|eur|cad|aud|nzd|inr|sgd";
+/**
+ * Starting with a number, "a" or "half a" before a scale word, then more number words, "and" or "and
+ * a half"; a currency code before it ("USD twelve million"), or a code or word after it ("twelve
+ * million USD", "twelve million US dollars", "twenty-one cents"), and "a share" or "/share".
+ */
 const WORDS = new RegExp(
-  `\\b(?:${Object.keys(SMALL).join("|")}|a(?=[\\s-]+${SCALE_WORD})|half[\\s-]+a(?=[\\s-]+${SCALE_WORD}))(?:[\\s-]+(?:and[\\s-]+)?(?:a[\\s-]+half|${WORD}))*\\b(\\s*(?:per\\s?cent|percent))?(?:\\s+(dollars?|pounds?|euros?)\\b)?((?:\\s+(?:a|per|each))\\s+share\\b)?`,
+  `(?:\\b(?<pre>${CODES})\\s+)?\\b(?<num>(?:${Object.keys(SMALL).join("|")}|a(?=[\\s-]+${SCALE_WORD})|half[\\s-]+a(?=[\\s-]+${SCALE_WORD}))(?:[\\s-]+(?:and[\\s-]+)?(?:a[\\s-]+half|${WORD}))*)\\b(?<pct>\\s*(?:per\\s?cent|percent))?(?:\\s+(?<cur>us\\s+dollars?|dollars?|pounds?|euros?|cents?|${CODES})\\b)?(?<share>(?:\\s+(?:a|per|each)\\s+|\\s?\\/\\s?)share\\b)?`,
   "gi",
 );
 
@@ -193,11 +200,16 @@ function wordFigure(raw: string): { value: number; precision: number } | null {
   // The precision of the number before a scale word: 1 after "twenty", 100 after "hundred", 0.01 after "point eight five".
   let step = 1;
   let decimals: string | null = null;
+  // The last scale word, for "a million and a half": half of it, not half of one.
+  let lastBig = 0;
   const fraction = () => (decimals ? Number(`0.${decimals}`) : 0);
   for (let i = 0; i < words.length; i++) {
     const w = words[i]!;
     if (w === "a") {
       if (words[i + 1] !== "half") current = current || 1;
+    } else if (w === "half" && !current && lastBig) {
+      total += lastBig / 2;
+      precision = lastBig / 10;
     } else if (w === "half") {
       current += 0.5;
       step = 0.1;
@@ -213,6 +225,7 @@ function wordFigure(raw: string): { value: number; precision: number } | null {
     } else if (w in BIG) {
       total += (current + fraction() || 1) * BIG[w]!;
       precision = step * BIG[w]!;
+      lastBig = BIG[w]!;
       current = 0;
       decimals = null;
       step = 1;
@@ -238,9 +251,16 @@ function figuresIn(text: string): Figure[] {
   let rest = text;
   for (const f of out) rest = rest.slice(0, f.at) + " ".repeat(f.end - f.at) + rest.slice(f.end);
   for (const m of rest.matchAll(WORDS)) {
-    const f = wordFigure(m[0].replace(/\s*(?:per\s?cent|percent)$/i, "").replace(/\s+(?:dollars?|pounds?|euros?)\s*$/i, "").replace(/\s+(?:a|per|each)\s+share$/i, ""));
+    const g = m.groups ?? {};
+    const f = wordFigure(g.num ?? "");
     const at = m.index ?? 0;
-    if (f) out.push({ at, end: at + m[0].length, ...f, currency: m[2] ? (SIGNS[m[2].toLowerCase()] ?? null) : null, percent: !!m[1], perShare: !!m[3] });
+    if (!f) continue;
+    const said = (g.cur ?? g.pre ?? "").toLowerCase().replace(/\s+/g, " ");
+    // "twenty-one cents" is 0.21 in some currency, shown to the cent.
+    const cents = /^cents?$/.test(said);
+    const value = cents ? f.value / 100 : f.value;
+    const precision = cents ? f.precision / 100 : f.precision;
+    out.push({ at, end: at + m[0].length, value, precision, currency: cents ? ANY : said ? (SIGNS[said] ?? null) : null, percent: !!g.pct, perShare: !!g.share });
   }
   return out.sort((a, b) => a.at - b.at);
 }

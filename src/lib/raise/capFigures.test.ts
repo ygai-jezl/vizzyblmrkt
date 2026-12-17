@@ -148,6 +148,26 @@ describe("matching figures against the cap figures", () => {
     expect(forms("10 m of cable and 20mm screws")).toEqual([]);
   });
 
+  it("reads plain forms of money and price per share: codes and words either side, signs after a scale, and cents", () => {
+    // Post money $12,000,000, a $0.21 409A, \u20ac1.5M in SAFEs and a 1,500,000 share pool.
+    const plain = capValuesOf([
+      read("round_values", [{ keys: { day: "2026-05-05", currency: "USD" }, m: { capPostMoney: 12_000_000 } }]),
+      read("valuations", [{ keys: { day: "2026-06-01", currency: "USD", status: "active", priceType: "fmv" }, m: { capFmvPerShare: 0.21 } }]),
+      read("convertibles", [{ keys: { currency: "EUR" }, m: { capConvertiblesInvested: 1_500_000 } }]),
+      read("option_pool", [{ keys: {}, m: { capPoolReserved: 1_500_000 } }]),
+    ]);
+    const meaning = (t: string) => capPlaceMatches([{ where: "answer", text: t }], [], plain).map((m) => m.meaning);
+    for (const t of ["12 million US dollars", "twelve million USD", "USD twelve million", "12 M$", "12M (USD)", "twelve million US dollars"]) expect(meaning(t), t).toEqual(["capPostMoney"]);
+    expect(meaning("1,5 M\u20ac")).toEqual(["capConvertiblesInvested"]);
+    for (const t of ["$.21 a share", "0.21/share", "twenty-one cents a share", "21 cents a share"]) expect(meaning(t), t).toEqual(["capFmvPerShare"]);
+    // "A million and a half" is 1,500,000, never 1,000,000.5.
+    expect(meaning("a million and a half shares")).toEqual(["capPoolReserved"]);
+    expect(meaning("two million and a half shares")).toEqual([]);
+    // A sign before the next number stays with it, and a decimal with no leading zero needs a sign.
+    expect(meaning("12 $5M")).toEqual([]);
+    expect(meaning("version .21 a share")).toEqual([]);
+  });
+
   it("checks numbers typed, in a series or charted by equality, with their unit and a currency for money", () => {
     const m = capPlaceMatches(
       [

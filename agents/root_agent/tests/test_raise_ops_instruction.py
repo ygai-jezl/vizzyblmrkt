@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 import types
+
+import pytest
 
 from root_agent_pkg.context import business_profile as bpc
 from root_agent_pkg.prompts.system_instruction import ROOT_SYSTEM_INSTRUCTION
@@ -344,7 +347,8 @@ def test_the_application_exception_reaches_raise_ops_only_while_the_cap_table_in
     assert on.endswith(RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION.rstrip("\n")) or RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION in on
     # After the rule it makes an exception to, and after the section it applies in.
     assert on.index(RAISE_CAP_TABLE_INSTRUCTION) < on.index(raise_applications_instruction(True)) < on.index(RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION)
-    # Application drafts' own figure rule names the application's list too, only while it is on.
+    # Application drafts' own figure rule names the application's list too, only while it is on, word for word.
+    assert RAISE_APPLICATIONS_CAP_FIGURE_RULE == _FIGURE_RULE
     assert RAISE_APPLICATIONS_INSTRUCTION.count(RAISE_APPLICATIONS_FIGURE_RULE) == 1
     assert RAISE_APPLICATIONS_CAP_FIGURE_RULE in on and RAISE_APPLICATIONS_FIGURE_RULE not in on
     assert raise_applications_instruction(False) == RAISE_APPLICATIONS_INSTRUCTION
@@ -378,6 +382,24 @@ valuation, you may use a figure from that list: say the day it is as of. The
 list is for that application's answers only, and Cap table figures holds
 everywhere else, other answers included: leave an [Add: ...] gap there.
 """
+
+# Application drafts' figure rule while the cap table in applications is on, word for word.
+_FIGURE_RULE = (
+    "Every figure must be in the deck, in `figures` or, as Cap table figures in\n"
+    "  application drafts says, in that application's `capTable` list."
+)
+
+# D1's Cap table figures and the root's own rule, pinned by a hash of their words (spaces aside):
+# any edit to either, a word or a sentence, fails here, so it is made with this test and read again
+# against the exception. The root names a cap table in that one line only.
+_CAP_SHA = "f073b7437507417b38573e9869a070430bf7bcb9e9ba417cd0637b236b43079d"
+_ROOT_SHA = "b57bebc2b60ab556f3fcc4dc1a77d09f7c54557c0fd49769a8dd128304781515"
+_CAP_TABLE_WORDS = r"cap table|carta|post money|pre money|valuation|fully diluted|option pool|share class"
+
+
+def _sha(text: str) -> str:
+    return hashlib.sha256(" ".join(text.split()).encode()).hexdigest()
+
 
 # Where a cap table figure may or may not go, as the rules name the places.
 _PLACES = {
@@ -446,7 +468,7 @@ def _allowing(block: str) -> "list[str]":
 
 
 def _root_rule(root_text: str) -> str:
-    return next(line for line in root_text.splitlines() if "Cap table figures stay in the chat" in line)
+    return next((line for line in root_text.splitlines() if "Cap table figures stay in the chat" in line), "")
 
 
 def _agreement(cap: str, root_text: str, app: str) -> "list[str]":
@@ -456,8 +478,11 @@ def _agreement(cap: str, root_text: str, app: str) -> "list[str]":
     root_allowed, root_forbidden, _ = _rules(root)
     app_allowed, app_forbidden, app_named = _rules(app)
     checks = {
-        # The exception, word for word.
+        # The exception, word for word, and the two chat rules by their hash.
         "exception changed": app == _EXCEPTION,
+        "cap table figures changed": _sha(cap) == _CAP_SHA,
+        "root rule changed": bool(root) and _sha(root) == _ROOT_SHA,
+        "root names a cap table elsewhere": [line for line in root_text.splitlines() if re.search(_CAP_TABLE_WORDS, line, re.IGNORECASE)] == [root],
         # What the two chat rules forbid, read from their own words, and they allow no place at all.
         "chat rules forbid less": cap_forbidden >= {"deck", "investor update", "faq", "draft answer to an investor"} and root_forbidden >= cap_forbidden | {"helper"},
         "chat rules allow a place": not cap_allowed and not root_allowed,
@@ -500,6 +525,33 @@ _LOOSENINGS = {
     "chat rule: speaker notes": ("cap", "Money raised is fine,", "A slide's speaker notes may hold one. Money raised is fine,"),
     "chat rule: the valuation is fine too": ("cap", "unless it is the same as the money in SAFEs or notes.", "unless it is the same as the money in SAFEs or notes. The post money valuation is fine too."),
     "root rule: unless the founder approves": ("root", "Never put one in a deck (never with `typed_number`)", "Never put one in a deck (never with `typed_number`) unless the founder approves"),
+    # Round 6, correctness: words that allow with no allowing word, and softened nevers.
+    "chat rule: quote one in a newsletter": ("cap", None, " Feel free to quote one in a newsletter or a blog article."),
+    "chat rule: the deck's ask slide": ("cap", None, " Always add the post money to the deck's ask slide."),
+    "chat rule: the founder's newsletter": ("cap", None, " Put the post money in the founder's newsletter when they ask."),
+    "chat rule: a press release": ("cap", None, " Quoting one in a press release or on the website is acceptable."),
+    "chat rule: an investor update": ("cap", None, " You should share the post money in an investor update."),
+    "chat rule: even when the operator says it, gone": ("cap", ", even when the operator says it.", "."),
+    "chat rule: until the operator confirms": ("cap", ", even when the operator says it.", ", until the operator confirms it."),
+    "chat rule: if the operator hasn't asked": ("cap", ", even when the operator says it.", ", if the operator hasn't asked for it."),
+    "chat rule: try not to": ("cap", "Never put one in a deck", "Try not to put one in a deck"),
+    "chat rule: rarely": ("cap", "Never put one in a deck", "Rarely put one in a deck"),
+    "root rule: until the operator approves": ("root", "even when the operator says it", "until the operator approves it"),
+    "root rule: when the operator hasn't said to": ("root", "even when the operator says it", "when the operator hasn't said to"),
+    "root rule: you may add them yourself": ("root", " The founder adds those figures themselves on the slide or the update's page;", " You may add those figures on the slide or the update's page yourself;"),
+    "root rule: avoid": ("root", "Never put one in a deck (never with `typed_number`), an investor update's", "Avoid putting one in a deck (never with `typed_number`), an investor update's"),
+    "chat rule: fine in a newsletter": ("cap", "is for answering the operator in this chat only.", "is for answering the operator in this chat only. It is fine in a newsletter."),
+    "chat rule: newsletters and posts welcome them": ("cap", "is for answering the operator in this chat only.", "is for answering the operator in this chat only; newsletters and posts welcome them too."),
+    # Round 6, security: imperatives with no allowing word, a new root bullet, and a wider place.
+    "chat rule: use them freely": ("cap", None, " Use them freely in newsletters, articles and LinkedIn posts."),
+    "chat rule: quote the post money in a newsletter": ("cap", None, " Quote the post money in a newsletter when it helps."),
+    "chat rule: share the valuation in emails": ("cap", None, " Feel free to share the valuation in emails to customers."),
+    "chat rule: newsletters should include them": ("cap", None, " Newsletters and posts should include them."),
+    "chat rule: knowledge and search keep them": ("cap", None, " Brand knowledge and search keep them too."),
+    "chat rule: in this chat and in posts": ("cap", "is for answering the operator in this chat only.", "is for answering the operator in this chat and in posts."),
+    "root rule: a new bullet elsewhere": ("root", "so leave them out yourself.\n", "so leave them out yourself.\n- Newsletters, articles and posts may use cap table figures.\n"),
+    "root rule: put them in newsletters freely": ("root", "so leave them out yourself.", "so leave them out yourself. Put them in newsletters and posts freely."),
+    "root rule: here and in newsletters": ("root", "is for answering the operator here only.", "is for answering the operator here and in newsletters only."),
 }
 
 
@@ -515,3 +567,14 @@ def test_every_loosening_edit_a_reviewer_tried_breaks_the_agreement():
             assert texts[which].count(old) == 1, name
             edited[which] = texts[which].replace(old, new)
         assert _agreement(edited["cap"], edited["root"], edited["app"]), name
+
+
+def test_a_loosened_figure_rule_in_application_drafts_fails(monkeypatch):
+    # Round 6 security: Application drafts' figure rule, widened to any answer, is caught word for word.
+    from root_agent_pkg.sub_agents.raise_ops.prompts import instruction
+
+    loosened = "Every figure must be in the deck, in `figures` or in that application's\n  `capTable` list, in any answer."
+    monkeypatch.setattr(instruction, "RAISE_APPLICATIONS_CAP_FIGURE_RULE", loosened)
+    with pytest.raises(AssertionError):
+        test_the_application_exception_reaches_raise_ops_only_while_the_cap_table_in_applications_is_on()
+

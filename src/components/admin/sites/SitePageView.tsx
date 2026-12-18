@@ -16,14 +16,16 @@ import { BlockTools, ToolBar, type Tool } from "@/components/sites/editor/BlockT
 import { AddBlockDrawer } from "@/components/sites/editor/AddBlockDrawer";
 import { movedLine, stepLine } from "@/components/sites/editor/arrange";
 import { DeviceToggle, frameFor, type Device } from "@/components/sites/editor/DeviceToggle";
-import { addEntry, addQuestion, addQuote, moveEntryUp, removeEntry, removeQuestion, removeQuote, setField, setHidden, setLook } from "@/components/sites/editor/draftEdits";
+import { addEntry, addQuestion, addQuote, moveEntryUp, removeEntry, removeQuestion, removeQuote, setField, setHidden, setLook, setPicture } from "@/components/sites/editor/draftEdits";
 import { EDITOR_CSS, EditableText } from "@/components/sites/editor/EditableText";
 import { LookPicker } from "@/components/sites/editor/LookPicker";
+import { PicturePicker } from "@/components/sites/editor/PicturePicker";
 import { barParts, escapeSelection, liveSelection, selectBlock, selectedBlock, selectingOn, setAskingFor, type Selection } from "@/components/sites/editor/selection";
 import { adoptFromServer, canRedo, canUndo, recordChange, redo, startHistory, undo, undoKey, type History } from "@/components/sites/editor/undo";
 import { useDraftAutosave } from "@/components/sites/editor/useDraftAutosave";
 import type { PageLookKey } from "@/lib/looks/keys";
-import type { PagePictures } from "@/lib/sites/blocks/pictures";
+import type { Picture } from "@/lib/sites/blocks/schema";
+import type { PagePictureChoice, PagePictures } from "@/lib/sites/blocks/pictures";
 import { startingBlock } from "@/lib/sites/blocks/starting";
 import { addBlock, freeBlockId, moveBlock, moveBy, removeBlock, setHidden as setBlockHidden } from "@/lib/sites/blocks/order";
 import type { Block, HideableKind, PageDraft } from "@/lib/sites/blocks/schema";
@@ -105,6 +107,10 @@ export function SitePageView({
   useEffect(() => {
     if (view.pictures) setPictures((p) => ({ ...p, ...view.pictures }));
   }, [view.pictures]);
+  // The block the picture picker is open for (the full editor), and the Choose a picture the
+  // keyboard goes back to once it closes.
+  const [picking, setPicking] = useState<string | null>(null);
+  const backToChoose = useRef<string | null>(null);
   const [history, setHistory] = useState<History<PageDraft>>(() => startHistory(initial.draft));
   const [editing, setEditing] = useState(canEdit && startEditing);
   const [device, setDevice] = useState<Device>("desktop");
@@ -348,6 +354,7 @@ export function SitePageView({
     for (const blockId of onPage.current) {
       if (now.has(blockId)) continue;
       askTickets.current.delete(blockId);
+      setPicking((p) => (p === blockId ? null : p));
       setSelection((s) => (s?.blockId === blockId ? null : s));
       setAskBoxes(({ [blockId]: _gone, ...rest }) => rest);
       setAskProblem((p) => (p?.blockId === blockId ? null : p));
@@ -412,7 +419,29 @@ export function SitePageView({
     addEntry: (blockId) => change(addEntry(draft, blockId)),
     removeEntry: (blockId, i) => change(removeEntry(draft, blockId, i)),
     moveEntryUp: (blockId, i) => change(moveEntryUp(draft, blockId, i)),
+    choosePicture: full ? (blockId) => setPicking(blockId) : undefined,
   };
+
+  /** Close the picture picker, and put the keyboard back on the block's Choose a picture. */
+  function closePicker() {
+    backToChoose.current = picking;
+    setPicking(null);
+  }
+  useEffect(() => {
+    const id = backToChoose.current;
+    if (!id || picking) return;
+    backToChoose.current = null;
+    rootRef.current?.querySelector<HTMLElement>(`[data-yge-choose="${id}"]`)?.focus();
+  });
+
+  /** A picture chosen in the picker: drawn at once, and an Undo step of its own. */
+  function putPicture(blockId: string, picture: Picture, choice: PagePictureChoice) {
+    setPictures((p) => ({ ...p, [choice.id]: { src: choice.src, width: choice.width, height: choice.height, byteSize: choice.byteSize } }));
+    change(setPicture(draft, blockId, picture));
+    closePicker();
+  }
+  const pickingBlock = picking ? draft.blocks.find((b) => b.id === picking) : undefined;
+  const pickerFor = pickingBlock && (pickingBlock.kind === "hero" || pickingBlock.kind === "image_band") ? pickingBlock : null;
 
   const edit: BlockEdit = (f) => (
     <EditableText
@@ -687,6 +716,23 @@ export function SitePageView({
                 <span className="sr-only" aria-live="polite" data-yge-arranged="">
                   <span key={arrangedSay.n}>{arrangedSay.say}</span>
                 </span>
+              ) : null}
+              {full && canChange && pickerFor ? (
+                <PicturePicker
+                  key={pickerFor.id}
+                  blockName={SITE_EDITOR_WORDS.blocks[pickerFor.kind]}
+                  current={pickerFor.picture ?? null}
+                  onUse={(picture, choice) => putPicture(pickerFor.id, picture, choice)}
+                  onTakeOff={
+                    pickerFor.picture
+                      ? () => {
+                          change(setPicture(draft, pickerFor.id, null));
+                          closePicker();
+                        }
+                      : null
+                  }
+                  onClose={closePicker}
+                />
               ) : null}
               <LookPicker value={draft.look} tokens={parts.tokens} onChange={(key: PageLookKey) => change(setLook(draft, key))} disabled={!canChange} />
               <fieldset disabled={!canChange} className="min-w-0">

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { firstDraft } from "@/lib/sites/blocks/firstDraft";
 import { BLOCK_LIMITS, blockOf, findBlock } from "@/lib/sites/blocks/schema";
-import { addQuestion, addQuote, draftProblems, fieldValue, removeQuestion, removeQuote, setField, setHidden, setLook } from "./draftEdits";
+import { addQuestion, addQuote, draftProblems, fieldValue, removeQuestion, removeQuote, setField, setHidden, setLook, setPicture } from "./draftEdits";
 
 // The editor's changes: each a new draft, the one before left as it was, only real text fields set.
 
@@ -101,5 +101,46 @@ describe("a picture's id", () => {
     expect(setField(draft, "hero", "picture.id", other)).toBe(draft);
     const described = setField(draft, "hero", "picture.description", "A fern on a sill");
     expect(described.blocks[0]).toMatchObject({ picture: { id: ID, description: "A fern on a sill" } });
+  });
+});
+
+describe("setPicture", () => {
+  const ID = "0b4e8a52-3f0e-4b8e-9d55-1c2f3a4b5c6d";
+  const page = async () => {
+    const { PageDraftSchema } = await import("@/lib/sites/blocks/schema");
+    return PageDraftSchema.parse({
+      look: "clean",
+      blocks: [
+        { id: "hero", kind: "hero", eyebrow: "", heading: "Plants", lede: "", button: "Join" },
+        { id: "image_band", kind: "image_band", hidden: false, picture: null, caption: "" },
+        { id: "waitlist", kind: "waitlist", heading: "Join", line: "" },
+        { id: "footer", kind: "footer", line: "", contact: "" },
+      ],
+    });
+  };
+
+  it("puts a picture on the Hero and takes it off again, leaving no key behind", async () => {
+    const draft = await page();
+    const on = setPicture(draft, "hero", { id: ID, description: "A fern on a sill" });
+    expect(on.blocks[0]).toMatchObject({ picture: { id: ID, description: "A fern on a sill" } });
+    const off = setPicture(on, "hero", null);
+    expect("picture" in off.blocks[0]!).toBe(false);
+    // Nothing to take off: the same draft.
+    expect(setPicture(draft, "hero", null)).toBe(draft);
+  });
+
+  it("puts a picture in an Image band, and taking it off leaves the band empty", async () => {
+    const draft = await page();
+    const on = setPicture(draft, "image_band", { id: ID, description: "" });
+    expect(on.blocks[1]).toMatchObject({ picture: { id: ID, description: "" } });
+    expect(setPicture(on, "image_band", null).blocks[1]).toMatchObject({ picture: null });
+  });
+
+  it("leaves the draft alone for another block, a missing block, or an id that isn't a page picture's", async () => {
+    const draft = await page();
+    expect(setPicture(draft, "waitlist", { id: ID, description: "" })).toBe(draft);
+    expect(setPicture(draft, "gone", { id: ID, description: "" })).toBe(draft);
+    expect(setPicture(draft, "hero", { id: "../../secret", description: "" })).toBe(draft);
+    expect(setPicture(draft, "hero", { id: ID, description: "x".repeat(BLOCK_LIMITS.pictureDescription + 1) })).toBe(draft);
   });
 });

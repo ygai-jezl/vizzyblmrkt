@@ -1,0 +1,325 @@
+// @vitest-environment jsdom
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PAGE_LOOK_KEYS, type PageLookKey } from "@/lib/looks/keys";
+import { KITS } from "@/lib/looks/testing/kits";
+import { pageTokens, type PageTokens } from "@/lib/looks/tokens";
+import { firstDraft } from "@/lib/sites/blocks/firstDraft";
+import type { PagePictureChoice } from "@/lib/sites/blocks/pictures";
+import type { PageDraft } from "@/lib/sites/blocks/schema";
+import { PAGE_PICTURE_WORDS, SITE_EDITOR_WORDS as W } from "@/lib/sites/words";
+import { SitePageView } from "@/components/admin/sites/SitePageView";
+import { IMAGES_API, PICTURES_API, PicturePicker } from "./PicturePicker";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
+
+// The picture picker (SITES_FULL_EDITOR_ENABLED) in a real DOM: picking, uploading (made smaller
+// in the browser first), copying from Images after saying the copy is public, deleting, and the
+// keyboard; then the picker inside the editor, where a chosen picture is drawn and is an Undo step.
+
+const FERN: PagePictureChoice = { id: "0b4e8a52-3f0e-4b8e-9d55-1c2f3a4b5c6d", title: "Fern on a sill", src: "/api/brand-asset/page/ten_a/fern.jpg", width: 1600, height: 900, byteSize: 240_000, createdAt: "2026-12-01T00:00:00.000Z" };
+const LEAF: PagePictureChoice = { ...FERN, id: "7d6c5b4a-3f2e-4d1c-8b0a-9e8f7d6c5b4a", title: "Leaf", src: "/api/brand-asset/page/ten_a/leaf.png" };
+const UPLOADED: PagePictureChoice = { ...FERN, id: "5a5a5a5a-1b1b-4c4c-8d8d-9e9e9e9e9e9e", title: "fern", src: "/api/brand-asset/page/ten_a/up.jpg" };
+
+type Call = { url: string; method: string; body: unknown };
+let calls: Call[];
+let root: Root;
+let host: HTMLDivElement;
+
+const $ = <T extends HTMLElement = HTMLElement>(selector: string) => host.querySelector<T>(selector);
+const button = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === text) ?? null;
+const said = () => $("[data-yge-picker-say]")?.textContent ?? "";
+/** Let the fetches and the state they set finish. */
+const settle = async () => {
+  for (let i = 0; i < 6; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
+};
+const click = async (el: HTMLElement | null) => {
+  expect(el).not.toBeNull();
+  await act(async () => el!.click());
+  await settle();
+};
+const key = (el: Element | null, k: string) =>
+  act(() => {
+    el!.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+  });
+const type = (el: HTMLInputElement | null, value: string) =>
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, value);
+    el!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+function routes(over: Partial<Record<string, () => Response>> = {}) {
+  const ok = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      calls.push({ url: input, method, body: init?.body });
+      const hit = over[`${method} ${input}`];
+      if (hit) return hit();
+      if (method === "GET" && input === PICTURES_API) return ok({ pictures: [FERN] });
+      if (method === "GET" && input === IMAGES_API) return ok({ images: [{ id: "img1", title: "Fern at dusk", workspaceId: "ws 1", filename: "a.png" }], nextCursor: "c2" });
+      if (method === "GET" && input === `${IMAGES_API}?cursor=c2`) return ok({ images: [{ id: "img2", title: "", workspaceId: "ws1", filename: "b.png" }], nextCursor: null });
+      if (method === "POST" && input === `${PICTURES_API}/from-image`) return ok({ picture: LEAF }, 201);
+      if (method === "POST" && input === PICTURES_API) return ok({ picture: UPLOADED }, 201);
+      if (method === "DELETE") return ok({ error: "picture_in_use", message: PAGE_PICTURE_WORDS.inUse }, 409);
+      return ok({ error: "offline" }, 503);
+    }),
+  );
+}
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  Element.prototype.scrollIntoView = () => {};
+  calls = [];
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+
+afterEach(() => {
+  delete (URL as { createObjectURL?: unknown }).createObjectURL;
+  delete (URL as { revokeObjectURL?: unknown }).revokeObjectURL;
+  act(() => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("the picture picker", () => {
+  const onUse = vi.fn();
+  const onClose = vi.fn();
+  const onTakeOff = vi.fn();
+  const open = async (current: { id: string; description: string } | null = null) => {
+    onUse.mockReset();
+    onClose.mockReset();
+    onTakeOff.mockReset();
+    await act(async () => root.render(createElement(PicturePicker, { blockName: "Hero", current, onUse, onTakeOff: current ? onTakeOff : null, onClose })));
+    await settle();
+  };
+
+  it("opens on Page pictures with the keyboard on its heading, and uses a picked picture with its description", async () => {
+    routes();
+    await open();
+    expect(document.activeElement?.textContent).toBe(W.pickerTitle("Hero"));
+    expect($("[data-yge-picker] [role=tab][aria-selected=true]")?.textContent).toBe(W.pickerPageTab);
+    expect(host.textContent).toContain(W.pickerDetails);
+    // Nothing picked yet: Use this picture waits, and there's nothing to take off.
+    expect(($("[data-yge-use]") as HTMLButtonElement).disabled).toBe(true);
+    expect(button(W.pickerTakeOff)).toBeNull();
+    await click($<HTMLInputElement>(`input[type=radio][value="${FERN.id}"]`));
+    await type($<HTMLInputElement>("[data-yge-picker] input:not([type])"), "A fern on a sill");
+    await click($("[data-yge-use]"));
+    expect(onUse).toHaveBeenCalledWith({ id: FERN.id, description: "A fern on a sill" }, FERN);
+  });
+
+  it("starts from the block's own picture and description, and can take it off", async () => {
+    routes();
+    await open({ id: FERN.id, description: "A fern" });
+    expect($<HTMLInputElement>(`input[type=radio][value="${FERN.id}"]`)!.checked).toBe(true);
+    expect($<HTMLInputElement>("[data-yge-picker] input:not([type])")!.value).toBe("A fern");
+    await click(button(W.pickerTakeOff));
+    expect(onTakeOff).toHaveBeenCalledOnce();
+  });
+
+  it("moves between its tabs with the arrow keys, and Escape closes it", async () => {
+    routes();
+    await open();
+    const pageTab = $("[role=tab][aria-selected=true]")!;
+    pageTab.focus();
+    await key(pageTab, "ArrowRight");
+    await settle();
+    expect(document.activeElement?.textContent).toBe(W.pickerImagesTab);
+    expect(document.activeElement?.getAttribute("aria-selected")).toBe("true");
+    await key(document.activeElement, "ArrowLeft");
+    expect(document.activeElement?.textContent).toBe(W.pickerPageTab);
+    await key(document.activeElement, "Escape");
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("says a copy from Images is public before anything is copied, then copies one and picks it", async () => {
+    routes();
+    await open();
+    await click(button(W.pickerImagesTab));
+    const panel = $("[role=tabpanel]")!;
+    const publicLine = panel.querySelector("[data-yge-public]")!;
+    expect(publicLine.textContent).toBe(W.pickerPublic);
+    // The line comes before the first Copy, so it is read first.
+    const copyButton = panel.querySelector<HTMLButtonElement>('[data-yge-copy="img1"]')!;
+    expect(publicLine.compareDocumentPosition(copyButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(copyButton.getAttribute("aria-label")).toBe(W.pickerCopy("Fern at dusk"));
+    expect(copyButton.textContent).toBe(W.pickerCopyShort);
+    // Shown through the signed in proxy, never a public address.
+    expect(panel.querySelector("img")!.getAttribute("src")).toBe("/api/admin/workspace/ws%201/asset/a.png");
+    expect(calls.some((c) => c.url.includes("from-image"))).toBe(false);
+    // More images, an untitled one named as such.
+    await click(button(W.pickerMore));
+    expect($('[data-yge-copy="img2"]')!.getAttribute("aria-label")).toBe(W.pickerCopy(W.pickerUntitled));
+    expect(button(W.pickerMore)).toBeNull();
+
+    await click($('[data-yge-copy="img1"]'));
+    const copied = calls.find((c) => c.url === `${PICTURES_API}/from-image`)!;
+    expect(JSON.parse(copied.body as string)).toEqual({ imageId: "img1" });
+    // Back on Page pictures, with the copy picked and the keyboard on the tab.
+    expect(document.activeElement?.textContent).toBe(W.pickerPageTab);
+    expect(said()).toBe(W.pickerCopied);
+    expect($<HTMLInputElement>(`input[type=radio][value="${LEAF.id}"]`)!.checked).toBe(true);
+    await click($("[data-yge-use]"));
+    expect(onUse).toHaveBeenCalledWith({ id: LEAF.id, description: "" }, LEAF);
+  });
+
+  it("says why a picture can't be deleted while a page uses it, in the route's own words", async () => {
+    routes();
+    await open();
+    const del = $(`[data-yge-delete="${FERN.id}"]`)!;
+    expect(del.getAttribute("aria-label")).toBe(W.pickerDelete(FERN.title));
+    expect(del.textContent).toBe(W.pickerDeleteShort);
+    await click(del);
+    expect(calls.at(-1)).toMatchObject({ method: "DELETE", url: `${PICTURES_API}/${FERN.id}` });
+    expect(said()).toBe(PAGE_PICTURE_WORDS.inUse);
+    expect($(`input[type=radio][value="${FERN.id}"]`)).not.toBeNull();
+  });
+
+  it("takes a deleted picture out of the list", async () => {
+    routes({ [`DELETE ${PICTURES_API}/${FERN.id}`]: () => new Response(JSON.stringify({ ok: true }), { status: 200 }) });
+    await open({ id: FERN.id, description: "" });
+    await click($(`[data-yge-delete="${FERN.id}"]`));
+    expect($(`input[type=radio][value="${FERN.id}"]`)).toBeNull();
+    expect(host.textContent).toContain(W.pickerNone);
+    expect(($("[data-yge-use]") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  describe("uploading", () => {
+    /** A browser that can draw: each picture loads 3000 by 2000, and every encoding is `bytes` long. */
+    function canDraw(bytes: number) {
+      vi.stubGlobal(
+        "Image",
+        class {
+          naturalWidth = 3000;
+          naturalHeight = 2000;
+          onload: (() => void) | null = null;
+          onerror: (() => void) | null = null;
+          set src(_v: string) {
+            queueMicrotask(() => this.onload?.());
+          }
+        },
+      );
+      // jsdom has no object URLs.
+      Object.assign(URL, { createObjectURL: () => "blob:picked", revokeObjectURL: () => {} });
+      const drawn: Array<[number, number]> = [];
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) {
+        return {
+          drawImage: () => drawn.push([this.width, this.height]),
+          getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4).fill(255) }),
+        } as unknown as CanvasRenderingContext2D;
+      } as never);
+      vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((cb: BlobCallback, mime?: string) => cb(new Blob([new Uint8Array(bytes)], { type: mime })));
+      return drawn;
+    }
+    const pick = (file: File) =>
+      act(async () => {
+        const input = $<HTMLInputElement>("[data-yge-upload]")!;
+        Object.defineProperty(input, "files", { value: [file], configurable: true });
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+
+    it("draws a photo again at most 2,000 pixels wide, uploads it, and picks it", async () => {
+      routes();
+      const drawn = canDraw(400_000);
+      await open();
+      await pick(new File([new Uint8Array(3_000_000)], "fern.HEIC.jpg", { type: "image/jpeg" }));
+      await settle();
+      expect(drawn[0]).toEqual([2000, 1333]);
+      const sent = calls.find((c) => c.method === "POST" && c.url === PICTURES_API)!.body as FormData;
+      const file = sent.get("file") as File;
+      expect(file.name).toBe("fern.HEIC.jpg");
+      expect(file.type).toBe("image/jpeg");
+      expect(file.size).toBe(400_000);
+      expect($<HTMLInputElement>(`input[type=radio][value="${UPLOADED.id}"]`)!.checked).toBe(true);
+      expect(said()).toBe("");
+    });
+
+    it("says what to do when a picture can't be read, is still too big, or the route refuses it", async () => {
+      routes({ [`POST ${PICTURES_API}`]: () => new Response(JSON.stringify({ error: "limit_reached", message: PAGE_PICTURE_WORDS.limit }), { status: 409 }) });
+      canDraw(5 * 1024 * 1024);
+      await open();
+      await pick(new File(["GIF89a"], "moving.gif", { type: "image/gif" }));
+      await settle();
+      expect(said()).toBe(W.pickerCantRead);
+      await pick(new File([new Uint8Array(10)], "huge.jpg", { type: "image/jpeg" }));
+      await settle();
+      expect(said()).toBe(W.pickerTooBig);
+      expect(calls.some((c) => c.method === "POST")).toBe(false);
+
+      vi.mocked(HTMLCanvasElement.prototype.toBlob).mockImplementation((cb: BlobCallback, mime?: string) => cb(new Blob([new Uint8Array(1000)], { type: mime })));
+      await pick(new File([new Uint8Array(10)], "fern.jpg", { type: "image/jpeg" }));
+      await settle();
+      expect(said()).toBe(PAGE_PICTURE_WORDS.limit);
+    });
+  });
+});
+
+describe("the picture picker in the full editor", () => {
+  const kit = KITS[0]![1];
+  const tokens = Object.fromEntries(PAGE_LOOK_KEYS.map((k) => [k, pageTokens(kit, k)!])) as Record<PageLookKey, PageTokens>;
+  const idea = { waitlistName: "Plants that tell you when they're thirsty", productName: "Fernhill Sensor", hideCounts: false, configurationStyleJson: {} };
+  const draft: PageDraft = firstDraft(idea, { tenantName: "Fernhill Plants", look: { key: "paper" } }, "en");
+  const words: Record<string, string> = { "page.count.line": "{count} people have joined" };
+
+  beforeEach(async () => {
+    routes();
+    await act(async () => {
+      root.render(
+        createElement(SitePageView, {
+          initial: { campaignId: "c1", look: "paper", draft, checks: [], draftChanged: false, updatedAt: "2026-12-01T00:00:00.000Z", liveVersion: null, liveSince: null, versions: [], exploring: false, takenDown: false },
+          parts: { tokens, locale: "en", dir: "ltr", brandName: "Fernhill Plants", words, count: "12", notes: [], form: null, status: null, leaderboard: null, footer: { privacyUrl: "https://fernhill.example/privacy", privacyLabel: "Privacy policy", reportHref: null, madeWithHref: null } },
+          one: "idea",
+          canEdit: true,
+          address: "https://fernhill.example/p",
+          previewUrl: "https://fernhill.example/preview",
+          startEditing: true,
+          full: true,
+        }),
+      );
+    });
+  });
+
+  it("puts the chosen picture in the Hero at once, as one Undo step, with the keyboard back on Change the picture", async () => {
+    const choose = $('[data-yge-choose="hero"]')!;
+    expect(choose.textContent).toBe(W.choosePicture);
+    await click(choose);
+    expect($("[data-yge-picker]")).not.toBeNull();
+    expect(document.activeElement?.textContent).toBe(W.pickerTitle(W.blocks.hero));
+    await click($<HTMLInputElement>(`input[type=radio][value="${FERN.id}"]`));
+    await type($<HTMLInputElement>("[data-yge-picker] input:not([type])"), "A fern on a sill");
+    await click($("[data-yge-use]"));
+
+    expect($("[data-yge-picker]")).toBeNull();
+    const img = $<HTMLImageElement>("img.ygp-hero-picture")!;
+    expect(img.getAttribute("src")).toBe(FERN.src);
+    expect(img.getAttribute("alt")).toBe("A fern on a sill");
+    expect(document.activeElement).toBe($('[data-yge-choose="hero"]'));
+    expect(document.activeElement?.textContent).toBe(W.changePicture);
+
+    await click(button(W.undo));
+    expect($("img.ygp-hero-picture")).toBeNull();
+    await click(button(W.redo));
+    expect($("img.ygp-hero-picture")).not.toBeNull();
+
+    // Take it off from the picker.
+    await click($('[data-yge-choose="hero"]'));
+    await click(button(W.pickerTakeOff));
+    expect($("img.ygp-hero-picture")).toBeNull();
+    expect(document.activeElement?.textContent).toBe(W.choosePicture);
+  });
+
+  it("closes on Cancel without changing the page", async () => {
+    await click($('[data-yge-choose="hero"]'));
+    await click(button(W.pickerCancel));
+    expect($("[data-yge-picker]")).toBeNull();
+    expect($("img.ygp-hero-picture")).toBeNull();
+    expect(button(W.undo)?.hasAttribute("disabled")).toBe(true);
+    expect(document.activeElement).toBe($('[data-yge-choose="hero"]'));
+  });
+});

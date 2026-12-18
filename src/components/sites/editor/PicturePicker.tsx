@@ -1,0 +1,360 @@
+"use client";
+
+import { useEffect, useId, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
+import { Button, inputClass } from "@/components/admin/connect/ui";
+import { allOpaque } from "@/components/admin/brand-kit/headerImage";
+import type { PagePictureChoice } from "@/lib/sites/blocks/pictures";
+import { BLOCK_LIMITS, type Picture } from "@/lib/sites/blocks/schema";
+import { SITE_EDITOR_WORDS as W } from "@/lib/sites/words";
+import { climbPictureLadder, isPictureType, pictureAttempts, pictureFileName, pictureSize, type PictureStep } from "./pictureShrink";
+
+/** The page picture routes, and the brand's Images. */
+export const PICTURES_API = "/api/admin/sites/page-pictures";
+export const IMAGES_API = "/api/admin/brand-kit/images";
+
+/** One of the brand's Images, as the From Images tab lists it (its address is the signed in proxy's, never public). */
+interface ImageChoice {
+  id: string;
+  title: string;
+  src: string;
+}
+
+type Tab = "page" | "images";
+
+/** Load a picked file for drawing; null if it won't load or has no size. */
+function loadImage(src: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img.naturalWidth > 0 && img.naturalHeight > 0 ? img : null);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+/** The picture drawn at most `maxWidth` wide, smoothed; null when there's no canvas. */
+function draw(img: HTMLImageElement, maxWidth: number): HTMLCanvasElement | null {
+  const size = pictureSize(img.naturalWidth, img.naturalHeight, maxWidth);
+  if (!size) return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = size.width;
+  canvas.height = size.height;
+  const g = canvas.getContext("2d");
+  if (!g) return null;
+  g.imageSmoothingEnabled = true;
+  g.imageSmoothingQuality = "high";
+  g.drawImage(img, 0, 0, size.width, size.height);
+  return canvas;
+}
+
+function toBlob(canvas: HTMLCanvasElement, mime: string, quality?: number): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    try {
+      canvas.toBlob(resolve, mime, quality);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+/** A picked file made ready to upload (pictureShrink.ts has the steps), or why it can't be. */
+async function preparePicture(file: File): Promise<{ file: File } | { message: string }> {
+  const type = file.type;
+  if (!isPictureType(type)) return { message: W.pickerCantRead };
+  const src = URL.createObjectURL(file);
+  try {
+    const img = await loadImage(src);
+    if (!img) return { message: W.pickerCantRead };
+    const canvases = new Map<number, HTMLCanvasElement | null>();
+    const at = (maxWidth: number) => {
+      if (!canvases.has(maxWidth)) canvases.set(maxWidth, draw(img, maxWidth));
+      return canvases.get(maxWidth) ?? null;
+    };
+    let opaque = true;
+    if (type !== "image/jpeg") {
+      const canvas = at(2000);
+      const g = canvas?.getContext("2d");
+      if (!canvas || !g) return { message: W.pickerCantRead };
+      opaque = allOpaque(g.getImageData(0, 0, canvas.width, canvas.height).data);
+    }
+    const steps = pictureAttempts({ type, opaque, width: img.naturalWidth, height: img.naturalHeight });
+    const encode = async (step: PictureStep): Promise<Blob | null> => {
+      if (step === "original") return file;
+      const canvas = at(step.maxWidth);
+      return canvas ? toBlob(canvas, step.mime, step.quality) : null;
+    };
+    const picked = await climbPictureLadder(steps, encode);
+    if (picked === "unreadable") return { message: W.pickerCantRead };
+    if (picked === "too_big") return { message: W.pickerTooBig };
+    const outType = picked.step === "original" ? type : isPictureType(picked.result.type) ? picked.result.type : picked.step.mime;
+    return { file: new File([picked.result], pictureFileName(file.name, outType), { type: outType }) };
+  } catch {
+    return { message: W.pickerCantRead };
+  } finally {
+    URL.revokeObjectURL(src);
+  }
+}
+
+/** What a refused call says: the route's own words when it sent some. */
+async function refusal(res: Response | null): Promise<string> {
+  const out = (await res?.json().catch(() => null)) as { message?: unknown } | null;
+  return typeof out?.message === "string" ? out.message : W.pickerFailed;
+}
+
+/**
+ * Choose a picture for the Hero or an Image band (SITES_FULL_EDITOR_ENABLED). Page pictures lists
+ * the brand's own, to pick, upload (made smaller here first) or delete (refused while a page uses
+ * one); From Images copies one of the brand's private Images into page pictures, saying first that
+ * the copy is public. The description says what the picture shows. Escape or Cancel closes it;
+ * everything works by keyboard alone.
+ */
+export function PicturePicker({
+  blockName,
+  current,
+  onUse,
+  onTakeOff,
+  onClose,
+}: {
+  /** The block's name, as the editor shows it. */
+  blockName: string;
+  current: Picture | null;
+  onUse: (picture: Picture, choice: PagePictureChoice) => void;
+  /** Take the picture off the block; none when it has no picture. */
+  onTakeOff: (() => void) | null;
+  onClose: () => void;
+}) {
+  const id = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const [tab, setTab] = useState<Tab>("page");
+  const [pictures, setPictures] = useState<PagePictureChoice[] | null>(null);
+  const [images, setImages] = useState<ImageChoice[] | null>(null);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<string | null>(current?.id ?? null);
+  const [description, setDescription] = useState(current?.description ?? "");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    headingRef.current?.focus();
+    let live = true;
+    void fetch(PICTURES_API)
+      .then((res) => (res.ok ? (res.json() as Promise<{ pictures: PagePictureChoice[] }>) : Promise.reject(new Error("list"))))
+      .then((out) => live && setPictures(out.pictures))
+      .catch(() => {
+        if (!live) return;
+        setPictures([]);
+        setMessage(W.pickerFailed);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  async function loadImages(after: string | null) {
+    const res = await fetch(after ? `${IMAGES_API}?cursor=${encodeURIComponent(after)}` : IMAGES_API).catch(() => null);
+    const out = (res?.ok ? await res.json().catch(() => null) : null) as { images?: Array<{ id: string; title?: string | null; workspaceId: string; filename: string }>; nextCursor?: string | null } | null;
+    if (!out?.images) {
+      setImages((list) => list ?? []);
+      setMessage(W.pickerFailed);
+      return;
+    }
+    const more = out.images.map((img) => ({ id: img.id, title: img.title?.trim() || W.pickerUntitled, src: `/api/admin/workspace/${encodeURIComponent(img.workspaceId)}/asset/${encodeURIComponent(img.filename)}` }));
+    setImages((list) => [...(list ?? []), ...more]);
+    setCursor(out.nextCursor ?? null);
+  }
+
+  function show(next: Tab) {
+    setTab(next);
+    if (next === "images" && images === null) void loadImages(null);
+  }
+
+  /** Arrow keys move between the two tabs, as a tab list does. */
+  function onTabKey(e: KeyboardEvent<HTMLButtonElement>) {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const next: Tab = tab === "page" ? "images" : "page";
+    show(next);
+    document.getElementById(`${id}-${next}-tab`)?.focus();
+  }
+
+  /** A picture added (uploaded or copied): first in the list, and picked. */
+  function added(picture: PagePictureChoice) {
+    setPictures((list) => [picture, ...(list ?? []).filter((p) => p.id !== picture.id)]);
+    setChosen(picture.id);
+  }
+
+  async function upload(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setBusy(true);
+    setMessage(W.pickerWorking);
+    const ready = await preparePicture(file);
+    if ("message" in ready) {
+      setBusy(false);
+      setMessage(ready.message);
+      return;
+    }
+    const body = new FormData();
+    body.append("file", ready.file);
+    const res = await fetch(PICTURES_API, { method: "POST", body }).catch(() => null);
+    const out = (res?.ok ? await res.json().catch(() => null) : null) as { picture?: PagePictureChoice } | null;
+    setBusy(false);
+    if (out?.picture) {
+      added(out.picture);
+      setMessage("");
+    } else setMessage(await refusal(res));
+  }
+
+  async function copy(image: ImageChoice) {
+    setBusy(true);
+    setMessage(W.pickerWorking);
+    const res = await fetch(`${PICTURES_API}/from-image`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ imageId: image.id }) }).catch(() => null);
+    const out = (res?.ok ? await res.json().catch(() => null) : null) as { picture?: PagePictureChoice } | null;
+    setBusy(false);
+    if (!out?.picture) {
+      setMessage(await refusal(res));
+      return;
+    }
+    added(out.picture);
+    setTab("page");
+    setMessage(W.pickerCopied);
+    document.getElementById(`${id}-page-tab`)?.focus();
+  }
+
+  async function remove(picture: PagePictureChoice) {
+    setBusy(true);
+    setMessage(W.pickerWorking);
+    const res = await fetch(`${PICTURES_API}/${encodeURIComponent(picture.id)}`, { method: "DELETE" }).catch(() => null);
+    setBusy(false);
+    if (!res?.ok) {
+      setMessage(await refusal(res));
+      return;
+    }
+    setPictures((list) => (list ?? []).filter((p) => p.id !== picture.id));
+    if (chosen === picture.id) setChosen(null);
+    setMessage("");
+  }
+
+  const choice = pictures?.find((p) => p.id === chosen) ?? null;
+  const tabClass = (on: boolean) => `rounded-md px-3 py-1.5 text-sm font-medium ${on ? "bg-neutral-900 text-white dark:bg-white dark:text-neutral-900" : "text-neutral-700 dark:text-neutral-300"}`;
+
+  return (
+    <section
+      role="dialog"
+      aria-labelledby={`${id}-title`}
+      data-yge-picker=""
+      className="space-y-3 rounded-lg border border-neutral-300 p-3 dark:border-neutral-700"
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        e.stopPropagation();
+        onClose();
+      }}
+    >
+      <h3 id={`${id}-title`} ref={headingRef} tabIndex={-1} className="text-sm font-semibold outline-none">
+        {W.pickerTitle(blockName)}
+      </h3>
+      <div role="tablist" aria-labelledby={`${id}-title`} className="flex gap-1">
+        {(["page", "images"] as const).map((t) => (
+          <button
+            key={t}
+            type="button"
+            role="tab"
+            id={`${id}-${t}-tab`}
+            aria-selected={tab === t}
+            aria-controls={`${id}-${t}-panel`}
+            tabIndex={tab === t ? 0 : -1}
+            className={tabClass(tab === t)}
+            onClick={() => show(t)}
+            onKeyDown={onTabKey}
+          >
+            {t === "page" ? W.pickerPageTab : W.pickerImagesTab}
+          </button>
+        ))}
+      </div>
+
+      {tab === "page" ? (
+        <div role="tabpanel" id={`${id}-page-panel`} aria-labelledby={`${id}-page-tab`} className="space-y-2">
+          <p className="text-xs text-neutral-500">{W.pickerDetails}</p>
+          <label className={`inline-flex cursor-pointer items-center rounded-md border border-neutral-300 px-3 py-1.5 text-sm font-medium focus-within:outline focus-within:outline-2 dark:border-neutral-700${busy ? " opacity-50" : ""}`}>
+            {W.pickerUpload}
+            <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={busy} onChange={(e) => void upload(e)} data-yge-upload="" />
+          </label>
+          {pictures !== null && pictures.length === 0 ? <p className="text-sm text-neutral-500">{W.pickerNone}</p> : null}
+          {pictures && pictures.length > 0 ? (
+            <fieldset className="space-y-1">
+              <legend className="sr-only">{W.pickerPageTab}</legend>
+              {pictures.map((p) => (
+                <div key={p.id} className="flex items-center gap-2">
+                  <label className="flex min-w-0 flex-1 items-center gap-2 text-sm">
+                    <input type="radio" name={`${id}-picture`} value={p.id} checked={chosen === p.id} onChange={() => setChosen(p.id)} />
+                    {/* eslint-disable-next-line @next/next/no-img-element -- the brand's own page picture, as a small preview. */}
+                    <img src={p.src} alt="" width={64} height={Math.max(1, Math.round((64 * p.height) / Math.max(1, p.width)))} className="h-12 w-16 rounded object-cover" />
+                    <span className="truncate">{p.title}</span>
+                  </label>
+                  <Button tone="danger" disabled={busy} aria-label={W.pickerDelete(p.title)} onClick={() => void remove(p)} data-yge-delete={p.id}>
+                    {W.pickerDeleteShort}
+                  </Button>
+                </div>
+              ))}
+            </fieldset>
+          ) : null}
+        </div>
+      ) : (
+        <div role="tabpanel" id={`${id}-images-panel`} aria-labelledby={`${id}-images-tab`} className="space-y-2">
+          <p className="text-sm" data-yge-public="">
+            {W.pickerPublic}
+          </p>
+          {images !== null && images.length === 0 ? <p className="text-sm text-neutral-500">{W.pickerImagesNone}</p> : null}
+          {images?.map((img) => (
+            <div key={img.id} className="flex items-center gap-2 text-sm">
+              {/* eslint-disable-next-line @next/next/no-img-element -- one of the brand's private Images, through the signed in proxy. */}
+              <img src={img.src} alt="" width={64} height={48} className="h-12 w-16 rounded object-cover" />
+              <span className="min-w-0 flex-1 truncate">{img.title}</span>
+              <Button disabled={busy} aria-label={W.pickerCopy(img.title)} onClick={() => void copy(img)} data-yge-copy={img.id}>
+                {W.pickerCopyShort}
+              </Button>
+            </div>
+          ))}
+          {cursor ? (
+            <Button disabled={busy} onClick={() => void loadImages(cursor)}>
+              {W.pickerMore}
+            </Button>
+          ) : null}
+        </div>
+      )}
+
+      <p className="min-h-[1.25rem] text-sm" role="status" aria-live="polite" data-yge-picker-say="">
+        {message}
+      </p>
+
+      <div className="space-y-1">
+        <label htmlFor={`${id}-description`} className="block text-sm font-medium">
+          {W.fields.pictureDescription}
+        </label>
+        <input
+          id={`${id}-description`}
+          className={inputClass}
+          value={description}
+          maxLength={BLOCK_LIMITS.pictureDescription}
+          aria-describedby={`${id}-description-note`}
+          onChange={(e) => setDescription(e.target.value)}
+        />
+        <p id={`${id}-description-note`} className="text-xs text-neutral-500">
+          {W.pictureDescriptionNote}
+        </p>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        <Button tone="primary" disabled={busy || !choice} onClick={() => choice && onUse({ id: choice.id, description }, choice)} data-yge-use="">
+          {W.pickerUse}
+        </Button>
+        {onTakeOff ? (
+          <Button disabled={busy} onClick={onTakeOff}>
+            {W.pickerTakeOff}
+          </Button>
+        ) : null}
+        <Button onClick={onClose}>{W.pickerCancel}</Button>
+      </div>
+    </section>
+  );
+}

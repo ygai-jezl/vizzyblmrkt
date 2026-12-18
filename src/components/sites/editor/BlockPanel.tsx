@@ -31,6 +31,19 @@ export interface PanelActions {
   addEntry: (blockId: string) => void;
   removeEntry: (blockId: string, index: number) => void;
   moveEntryUp: (blockId: string, index: number) => void;
+  /** Open the picture picker for the Hero or an Image band (the full editor); none without it. */
+  choosePicture?: (blockId: string) => void;
+}
+
+/** The Hero's and the Image band's Choose a picture, which opens the picture picker. */
+function ChoosePicture({ block, on }: { block: Extract<Block, { kind: "hero" | "image_band" }>; on: PanelActions }) {
+  if (!on.choosePicture) return null;
+  const choose = on.choosePicture;
+  return (
+    <Button onClick={() => choose(block.id)} data-yge-choose={block.id}>
+      {block.picture ? W.changePicture : W.choosePicture}
+    </Button>
+  );
 }
 
 /** Where the keyboard goes after the panel draws again: a field or button, by its id. */
@@ -198,6 +211,7 @@ function BlockFields({ block, problems, on, focusAfter }: { block: Block; proble
           <TextField {...p} path="heading" label={F.heading} value={block.heading} max={BLOCK_LIMITS.heading} />
           <TextField {...p} path="lede" label={F.lede} value={block.lede} max={BLOCK_LIMITS.lede} multiline />
           <TextField {...p} path="button" label={F.button} value={block.button} max={BLOCK_LIMITS.button} />
+          <ChoosePicture block={block} on={on} />
           {block.picture ? (
             <TextField {...p} path="picture.description" label={F.pictureDescription} value={block.picture.description} max={BLOCK_LIMITS.pictureDescription} hint={W.pictureDescriptionNote} />
           ) : null}
@@ -283,6 +297,7 @@ function BlockFields({ block, problems, on, focusAfter }: { block: Block; proble
     case "image_band":
       return (
         <>
+          <ChoosePicture block={block} on={on} />
           {block.picture ? (
             <TextField {...p} path="picture.description" label={F.pictureDescription} value={block.picture.description} max={BLOCK_LIMITS.pictureDescription} hint={W.pictureDescriptionNote} />
           ) : (

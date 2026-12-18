@@ -1,6 +1,6 @@
 import type { PageLookKey } from "@/lib/looks/keys";
 import { setHidden as setBlockHidden } from "@/lib/sites/blocks/order";
-import { BLOCK_LIMITS, PageDraftSchema, type Block, type HideableKind, type PageDraft } from "@/lib/sites/blocks/schema";
+import { BLOCK_LIMITS, PageDraftSchema, PictureSchema, type Block, type HideableKind, type PageDraft, type Picture } from "@/lib/sites/blocks/schema";
 
 /**
  * The editor's changes to a draft (SITES_EDITOR_ENABLED), each returning a new draft and leaving
@@ -64,6 +64,25 @@ export function fieldValue(draft: PageDraft, blockId: string, path: string): str
 export function setHidden(draft: PageDraft, kind: HideableKind, hidden: boolean): PageDraft {
   const block = draft.blocks.find((b) => b.kind === kind);
   return block ? setBlockHidden(draft, block.id, hidden) : draft;
+}
+
+/**
+ * Put a picture on the Hero or an Image band, chosen in the picture picker, or take it off (null).
+ * The same draft for any other block, or for a picture that isn't a page picture's id.
+ */
+export function setPicture(draft: PageDraft, blockId: string, picture: Picture | null): PageDraft {
+  const block = draft.blocks.find((b) => b.id === blockId);
+  if (!block || (block.kind !== "hero" && block.kind !== "image_band")) return draft;
+  const parsed = picture ? PictureSchema.safeParse(picture) : null;
+  if (parsed && !parsed.success) return draft;
+  const next = parsed ? parsed.data : null;
+  if (block.kind === "image_band") return withBlock(draft, blockId, () => ({ ...block, picture: next }));
+  if (!next) {
+    if (!block.picture) return draft;
+    const { picture: _gone, ...rest } = block;
+    return withBlock(draft, blockId, () => rest);
+  }
+  return withBlock(draft, blockId, () => ({ ...block, picture: next }));
 }
 
 /** Change the look. */

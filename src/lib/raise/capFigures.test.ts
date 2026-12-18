@@ -792,6 +792,21 @@ describe("currency words that are ordinary words too (round 13 I-1)", () => {
   });
 });
 
+describe("a decimal comma after groups (round 14 I-A and I-B)", () => {
+  it("reads space groups and one dot group with a decimal comma as one amount, and a comma then three digits after space groups as no decimal", () => {
+    const read = (t: string) => readingsOf(t).map((r) => [r.value, r.currency, r.decimals]);
+    expect(read("24 600 000,00 \u20ac")).toEqual([[24_600_000, "EUR", 2]]);
+    expect(read("24\u202f600\u202f000,5\u00a0z\u0142")).toEqual([[24_600_000.5, "PLN", 1]]);
+    expect(read("500.000,00 \u20ac")).toEqual([[500_000, "EUR", 2]]);
+    expect(read("R$ 1.250,5")).toEqual([[1_250.5, "BRL", 1]]);
+    // "12 410,000%" may be 12 and 410,000, so the comma there is no decimal comma, as before round 14.
+    const spans = (t: string) => capFigureReadingsIn(t).map((f) => t.slice(f.at, f.end));
+    expect(spans("12 410,000%")).toEqual(["12 410"]);
+    // More after one dot group and a comma is a list, not one amount.
+    expect(spans("1.200,1.300")[0]).toBe("1.200");
+  });
+});
+
 describe("phone numbers are never figures", () => {
   it("has phone nouns and call verbs for each language in LANGUAGES, so a language added there fails until it has them", () => {
     for (const lang of Object.keys(LANGUAGES)) {

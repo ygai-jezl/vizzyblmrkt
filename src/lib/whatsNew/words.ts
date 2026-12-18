@@ -48,6 +48,13 @@ export const WHATS_NEW_WORDS = {
   toggle: "Draft What's new from pull requests",
   shared: (product: string) => `This is ${product}'s setting. Changing it here changes it everywhere.`,
   noRepo: "Pick a repository in this product's Settings first.",
+  /** On the newsletter screens (piece 2). */
+  fromProduct: "What's new from",
+  pickProduct: "Pick a product",
+  noProduct: "None",
+  intoNewsletter: "Once a section for this product is approved on the Weekly page, it goes into the newsletter word for word, after its opening.",
+  handOffFirst: "What's new comes from the product this is handed off to. Hand it off once it launches, or mark it Just a list, then pick one here.",
+  productGone: "That product isn't connected any more. Pick another one.",
   repos: "Repositories to read",
   reposHint: "Up to 3, from the ones the YouGrow GitHub App can read.",
   branch: "Branch",

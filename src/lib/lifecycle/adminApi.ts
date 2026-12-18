@@ -177,7 +177,8 @@ export async function getJourneyDetail(ctx: TenantContext, id: string, db?: Fire
       journey,
       audience: "waitlist",
       connection: null,
-      launch: campaign ? { id: campaign.id, name: campaign.waitlistName || campaign.id, archived: Boolean(campaign.archivedAt) } : null,
+      // Its idea says which product its weekly newsletter takes What's new from (Work task 39).
+      launch: campaign ? { id: campaign.id, name: campaign.waitlistName || campaign.id, archived: Boolean(campaign.archivedAt), idea: campaign.idea ?? null } : null,
       held,
       version: version ? { version: version.version, publishedAt: version.publishedAt, publishedBy: version.publishedBy ?? null } : null,
       issues: validateLifecycleDraft(journey.draft, NO_CATALOG, { audience: "waitlist" }).issues,

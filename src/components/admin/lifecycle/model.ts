@@ -1,4 +1,5 @@
 import type { ConnectionCatalog } from "@/lib/types/productConnection";
+import type { Idea } from "@/lib/types/campaign";
 import type {
   ContentPool,
   LifecycleCondition,
@@ -69,8 +70,8 @@ export interface JourneyDetail {
   journey: LifecycleJourney;
   /** Product users, or a launch's waitlist (engine move). */
   audience: "product" | "waitlist";
-  /** Waitlist journeys: their launch. */
-  launch: { id: string; name: string; archived: boolean } | null;
+  /** Waitlist journeys: their launch, with its idea (which product its newsletter takes What's new from). */
+  launch: { id: string; name: string; archived: boolean; idea?: Idea | null } | null;
   /** Waitlist journeys: people waiting while it's paused (or the launch archived). */
   held?: number;
   connection: {

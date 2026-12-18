@@ -54,7 +54,7 @@ import type {
   JourneyStatus,
   JourneyBranch,
 } from "@/lib/types/journey";
-import type { Question } from "@/lib/types/campaign";
+import type { Idea, Question } from "@/lib/types/campaign";
 import { branchLabel, DEFAULT_BRANCH } from "@/lib/journey/conditions";
 import { TriggerNode, EmailNode, WaitNode, ConditionNode, ExitNode } from "./nodes";
 import { NodeInspector } from "./NodeInspector";
@@ -115,11 +115,14 @@ export function JourneyCanvas({
   campaignId,
   initial,
   questions = [],
+  idea = null,
   readOnly = false,
 }: {
   campaignId: string;
   initial: Journey;
   questions?: Question[];
+  /** The launch's idea, for its newsletter's What's new (Work task 39). */
+  idea?: Idea | null;
   /**
    * Engine move D6: the original editor is read-only — the journey can be
    * paused and resumed, but not edited or published for the first time.
@@ -429,6 +432,7 @@ export function JourneyCanvas({
           node={selected}
           campaignId={campaignId}
           questions={questions}
+          idea={idea}
           onUpdate={updateNodeData}
           onDelete={deleteNode}
           onClose={deselectAndSave}

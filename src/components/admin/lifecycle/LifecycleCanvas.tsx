@@ -29,6 +29,8 @@ import { ConditionList } from "./ConditionList";
 import { ContinuesFromField, ContinuesToList } from "./JourneyLinks";
 import { conditionText, newId, startLabel, type FieldOption, type GraphIssue, type JourneyChain } from "./model";
 import { Button, Field, inputClass } from "../connect/ui";
+import { LaunchWhatsNew } from "../whatsNew/NewsletterWhatsNew";
+import type { Idea } from "@/lib/types/campaign";
 
 /**
  * The lifecycle canvas: the journey's graph in React Flow (drag, connect, add,
@@ -137,6 +139,7 @@ export function LifecycleCanvas({
   waitlist = false,
   links = null,
   dateStart = false,
+  launch = null,
 }: {
   graph: LifecycleGraph;
   pools: ContentPool[];
@@ -152,6 +155,8 @@ export function LifecycleCanvas({
   links?: CanvasLinks | null;
   /** The journey starts when a date passes (LIFECYCLE_DATE_START): `triggerEvent` is then that start in words. */
   dateStart?: boolean;
+  /** A launch's journey: the launch and its idea, for its newsletter's What's new (Work task 39). */
+  launch?: { id: string; idea: Idea | null } | null;
 }) {
   const ADDABLE = useMemo(() => addable(waitlist), [waitlist]);
   const seeded = useMemo(() => toRf(graph), []); // eslint-disable-line react-hooks/exhaustive-deps -- seed once; remount to reload
@@ -280,6 +285,7 @@ export function LifecycleCanvas({
               waitlist={waitlist}
               links={links}
               dateStart={dateStart}
+              launch={launch}
               onPatch={(patch) => patchData(selected.id, patch)}
               onRemove={() => removeNode(selected.id)}
               onRemoveBranchEdges={(branchId) =>
@@ -322,6 +328,7 @@ function Inspector({
   waitlist,
   links,
   dateStart,
+  launch,
   onPatch,
   onRemove,
   onRemoveBranchEdges,
@@ -336,6 +343,7 @@ function Inspector({
   waitlist: boolean;
   links: CanvasLinks | null;
   dateStart: boolean;
+  launch: { id: string; idea: Idea | null } | null;
   onPatch: (patch: Partial<LifecycleNodeData>) => void;
   onRemove: () => void;
   onRemoveBranchEdges: (branchId: string) => void;
@@ -538,6 +546,8 @@ function Inspector({
           Then add them to the weekly newsletter
         </label>
       ) : null}
+
+      {node.type === "exit" && waitlist && d.exitTarget === "weekly" && launch ? <LaunchWhatsNew campaignId={launch.id} idea={launch.idea} /> : null}
 
       {node.type === "exit" && links ? (
         <ContinuesToList journeyId={links.journeyId} chain={links.chain} readOnly={readOnly} onLinked={links.onLinked} />

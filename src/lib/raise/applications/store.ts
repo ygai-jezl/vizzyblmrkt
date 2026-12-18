@@ -173,7 +173,8 @@ export async function saveApplication(ctx: TenantContext, id: string, change: Ap
       outcome = fail(400, "invalid_input");
       return null;
     }
-    const nameIndexed = nameHeld && a.capNameHeld !== true && name === a.name;
+    // A name held now that wasn't: the old entry was titled with the old name, whatever the new one is.
+    const nameIndexed = nameHeld && a.capNameHeld !== true;
     outcome = { ok: true, value: { application: next, saved: true, heldIndexed: capHeldIndexed(a.questions, next.questions) || nameIndexed } };
     const { id: _i, tenantId: _t, createdAt: _c, createdBy: _cb, ...patch } = next;
     return patch;

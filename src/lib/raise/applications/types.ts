@@ -88,15 +88,19 @@ export const capHeldWordsOf = (questions: readonly Pick<ApplicationQuestion, "an
   new Set([...questions.flatMap((q) => (q.capHeld === true && q.answer ? [q.answer] : [])), ...(heldName ? [heldName] : [])]);
 
 /**
- * Whether a save held words brand search may have indexed with them: words an answer had, not held,
- * before the save, that an answer has, held, after it. Brand search then drops the application's old
- * entry before it embeds the question only (indexApplicationAfterSave), so an embedding that fails
- * never leaves those words behind. Pure.
+ * Whether a save held an answer whose last entry in brand search may have had words: a question held
+ * after the save that had words, not held, before it, whether its words changed or not, or words an
+ * answer had, not held, before the save that an answer has, held, after it (moved to another
+ * question). Brand search then drops the application's old entry before it embeds the question only
+ * (indexApplicationAfterSave), so an embedding that fails never leaves the old words behind. Pure.
  */
-export function capHeldIndexed(before: readonly Pick<ApplicationQuestion, "answer" | "capHeld">[], after: readonly Pick<ApplicationQuestion, "answer" | "capHeld">[]): boolean {
-  const open = new Set(before.flatMap((q) => (q.capHeld !== true && q.answer ? [q.answer] : [])));
-  return after.some((q) => q.capHeld === true && !!q.answer && open.has(q.answer));
+export function capHeldIndexed(before: readonly QuestionHold[], after: readonly QuestionHold[]): boolean {
+  const open = before.filter((q) => q.capHeld !== true && !!q.answer);
+  const words = new Set(open.map((q) => q.answer));
+  const ids = new Set(open.flatMap((q) => (q.id ? [q.id] : [])));
+  return after.some((q) => q.capHeld === true && !!q.answer && (words.has(q.answer) || (!!q.id && ids.has(q.id))));
 }
+type QuestionHold = Pick<ApplicationQuestion, "answer" | "capHeld"> & { id?: string };
 
 /**
  * An answer's hold flag after a save (one rule for every path). An unchanged answer keeps its hold,

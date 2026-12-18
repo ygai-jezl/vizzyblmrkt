@@ -773,6 +773,16 @@ export function namedWords(sides: readonly IntroSide[]): Set<string> {
         for (const mid of mids)
           if (!nameLine && mid.length >= 2 && mid.length <= PHRASE_MAX && mid.every((w) => COMMON.has(nameFold(w)))) sure.add(mid.map((w) => w.f).join(" "));
       }
+      // And the phrases the line gives read wholly as before: whole tokens, its links, addresses and
+      // handles taken out and nothing more, so a word this reading cuts or takes out ("d'Europe", the
+      // "(dot) com" of a typed address) doesn't join a phrase to the word beside it.
+      const asBefore = raw.replace(NOT_WORDS, " ");
+      const wordsBefore = wordsOf(asBefore, false);
+      if (wordsBefore.length > 3 || !wordsBefore.every((w) => capitalised(w.base)))
+        for (const run of runsOf(asBefore, wordsBefore)) {
+          const mid = atStart(asBefore, run[0]!.at) ? run.slice(1) : run;
+          if (mid.length >= 2 && mid.length <= PHRASE_MAX && mid.every((w) => COMMON.has(w.f))) sure.add(mid.map((w) => w.f).join(" "));
+        }
     }
   };
   for (const side of sides) {

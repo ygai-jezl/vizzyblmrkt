@@ -1526,3 +1526,47 @@ describe("a name around a token the reader took out only in part", () => {
     expect(namesSomeone("Say Price suggested the intro.", names, named)).toBe(true);
   });
 });
+
+describe("a firm's plain-word phrase beside a word the reader cuts or takes out", () => {
+  // Made-up investors Lisa Brenner and Ben Testcroft; Jo and First Round are in no record.
+  const records = [
+    { id: "ct_0", name: "Lisa Brenner", email: "lisa@example.test", firm: "Meadow Seed Fund", routeIn: "" },
+    { id: "ct_1", name: "Ben Testcroft", email: "ben@example.test", firm: "Brook Capital", routeIn: "" },
+  ];
+  const names = introNamesFrom(records);
+  const side = (who: string, body: string) => ({ channel: "linkedin" as const, subject: "", body, offered: { subject: "", body: `Hi ${who}, I'm the founder of Clinicly. Open to a call?` } });
+  const other = side("Ben", "Hi Ben, we fill empty slots at physio clinics. We said yes to the first round of pilots. Open to a call Thursday?");
+  const shown = (body: string) => {
+    const named = namedIn(names, [side("Lisa", body), other]);
+    return { text: scrubIntroText(body, names.people.get("ct_0")!, names, named, names.own.get("ct_0")), named };
+  };
+
+  it("reads the phrase before a word cut at a lower-case elision, in French and Italian", () => {
+    for (const body of [
+      "Bonjour Lisa, merci pour votre temps. J'ai parlé avec First Round d'Europe hier. On en parle jeudi ?",
+      "Ciao Lisa, grazie del tempo. Ho parlato con First Round dell'Europa ieri. Ci sentiamo giovedì?",
+      "Bonjour Lisa, merci pour votre temps. J'ai parlé avec First Round l'Atelier hier. On en parle jeudi ?",
+    ]) {
+      const { text, named } = shown(body);
+      expect(text, body).not.toMatch(/First Round/);
+      expect(namesSomeone("Mention First Round's interest early.", names, named), body).toBe(true);
+    }
+  });
+
+  it("reads the phrase beside a typed address with its dot written out", () => {
+    for (const body of [
+      "Hi Lisa, thanks for your time. I spoke with First Round jo@firstround (dot) com Priya about the deck.",
+      "Hi Lisa, thanks for your time. Jo Lee jo@firstround [dot] com First Round asked me to write.",
+      "Hi Lisa, thanks for your time. I spoke with First Round jo@firstround (dot) com Monday about the deck.",
+    ]) {
+      const { text, named } = shown(body);
+      expect(text, body).not.toMatch(/First Round/);
+      expect(namesSomeone("Mention First Round's interest early.", names, named), body).toBe(true);
+    }
+  });
+
+  it("finds the phrase on its own, as before", () => {
+    expect(named(["Merci. J'ai parlé avec First Round d'Europe hier."])).toContain("first round");
+    expect(named(["Thanks. I spoke with First Round jo@firstround (dot) com Monday about it."])).toContain("first round");
+  });
+});

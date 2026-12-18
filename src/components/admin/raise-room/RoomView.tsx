@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useShell } from "@/components/admin/nav/ShellProvider";
 import { DrivePicker } from "@/components/admin/connectors/DrivePicker";
-import type { CapTableItemLines } from "@/lib/raise/capTable/words";
+import { CAP_TABLE_COPY, type CapTableItemLines } from "@/lib/raise/capTable/words";
 import { ROOM_API, ROOM_CAP_TABLE_API } from "@/lib/raise/room/paths";
 import type { WaitingRoomChange } from "@/lib/raise/room/suggestions";
 import { ROOM_GROUPS, ROOM_KITS, ROOM_STATUSES, ROOM_WHERE, opensFile, type RoomGroup, type RoomItemView, type RoomKit, type RoomStatus, type RoomView as Room, type RoomWhere } from "@/lib/raise/room/types";
@@ -90,16 +90,20 @@ export function capLinesByItem(lines: CapTableItemLines): Record<string, string>
   return Object.fromEntries(Object.entries(lines).filter(([, v]) => !!v).map(([k, v]) => [`s_${k}`, v as string]));
 }
 
-/** The cap table's lines by item, asked for after the tab opens; none when the answer doesn't come or isn't one. */
+/**
+ * The cap table's lines by item, asked for after the tab opens. None when the cap table is off for
+ * the brand (404, or 403 for a plan without the Raise kit); when the ask gets no answer it can read
+ * (a 500, the network), a line under the Cap table item says so, never silence.
+ */
 export async function loadCapLines(get: typeof fetch = fetch): Promise<Record<string, string>> {
+  const lost = { s_cap_table: CAP_TABLE_COPY.roomLost };
   try {
     const res = await get(ROOM_CAP_TABLE_API, { headers: { accept: "application/json" } });
-    if (!res.ok) return {};
+    if (!res.ok) return res.status === 403 || res.status === 404 ? {} : lost;
     const data = (await res.json()) as { lines?: CapTableItemLines };
     return data.lines ? capLinesByItem(data.lines) : {};
   } catch {
-    // No lines: the room is the same without them.
-    return {};
+    return lost;
   }
 }
 

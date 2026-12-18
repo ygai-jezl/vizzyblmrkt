@@ -115,6 +115,8 @@ export const CAP_TABLE_COPY = {
   shape: (tool: string) => `${tool || "Your cap table tool"} gave some figures in a form YouGrow can't read, so a figure that isn't listed here can't be checked against it.`,
   /** A list with more rows than one read takes: the rest aren't listed. */
   cut: (tool: string) => `${tool || "Your cap table tool"} gave more rows than YouGrow reads at once, so a figure that isn't listed here can't be checked against it.`,
+  /** The Room tab's ask for the cap table got no answer (a 500 or the network): said under the Cap table item, never silence. */
+  roomLost: "Your cap table couldn't be read just now. Open the Room tab again later.",
   /** The same three in the Room, after the item's figures: what YouGrow left out, never silently. */
   shapeRoom: (tool: string) => `${tool || "Your cap table tool"} gave some figures in a form YouGrow can't read, and YouGrow leaves those out.`,
   cutRoom: (tool: string) => `${tool || "Your cap table tool"} gave more rows than YouGrow reads at once, and YouGrow leaves the rest out.`,

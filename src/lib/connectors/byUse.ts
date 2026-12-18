@@ -302,6 +302,7 @@ export async function readByUse(ctx: TenantContext, use: ConnectorUse, ask: UseA
     meanings: meaningsOf(stream.measures.filter((k) => ask.measures.includes(k as MeaningKey))),
   });
   const days = typeof ask.period === "string" ? { period: ask.period } : { from: ask.period.from, to: ask.period.to };
+  // The cap check's lists are read whole whatever the limit asked (HookInput.whole, set by the service for its job).
   const queryOf = (stream: ProducedStream) => ({ stream: stream.stream, ...days, by: ask.by, limit: Math.min(ask.limit ?? LIVE_LIMITS.maxRows, rowsCapOf(stream)), ...(ask.id !== undefined ? { id: ask.id } : {}) });
   /** A live answer as a feature reads it: keys by the shared key each joins on, numbers by meaning. */
   const liveRead = (conn: DataConnection, m: ConnectorManifest, stream: ProducedStream, a: LiveAnswer): UseRead => ({

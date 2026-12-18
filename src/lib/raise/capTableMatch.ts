@@ -29,7 +29,8 @@ export type { CapPlace } from "@/lib/raise/capFigures";
  * - Only Carta's own failures, on a closed list (TOOLS_OWN: its errors, outages and throttling, a
  *   stream it refused, a pause its own failures set, a stream it answered in a shape we can't read,
  *   or where one of the figures this check matches isn't read, flagged unreadShape or
- *   unreadMeasures and logged as unread_shape), match nothing, so the write goes through
+ *   unreadMeasures and logged as unread_shape, and a list still going on after the check read it
+ *   whole, logged as cut_short), match nothing, so the write goes through
  *   unchecked (the owner accepted that), with one log line of the tool's host and the code. Every
  *   other failure fails closed, with words that say what to do: YouGrow's own limit or read, a sign
  *   in that needs renewing, a connection a person paused, this copy's own settings and caps (an
@@ -111,14 +112,15 @@ const hostOf = (connectorId: string): string => {
  * Every other failure, ours or one this list doesn't know, stops the write with words that say what
  * to do. That includes body_too_large: the cap is this copy's own (the manifest's maxBytes).
  */
-const TOOLS_OWN: ReadonlySet<string> = new Set(["provider_error", "bad_response", "unread_shape", "redirect_refused", "timeout", "network", "rate_limited", "role_refused", "item_not_found", "plan_refused", "account_unconfirmed"]);
+const TOOLS_OWN: ReadonlySet<string> = new Set(["provider_error", "bad_response", "unread_shape", "cut_short", "redirect_refused", "timeout", "network", "rate_limited", "role_refused", "item_not_found", "plan_refused", "account_unconfirmed"]);
 /**
  * Of those, a stream the tool itself answers the same way on the next read: the login can't see it,
- * the item isn't there, the plan doesn't include it, or the tool answers in a shape this connector
- * doesn't read (unread_shape). A read whose only failures are these is kept for the minute like a
- * whole one. An account the tool didn't confirm is never kept.
+ * the item isn't there, the plan doesn't include it, the tool answers in a shape this connector
+ * doesn't read (unread_shape), or a list goes on past what the check reads whole (cut_short). A read
+ * whose only failures are these is kept for the minute like a whole one. An account the tool didn't
+ * confirm is never kept.
  */
-const TOOL_REFUSED: ReadonlySet<string> = new Set(["role_refused", "item_not_found", "plan_refused", "unread_shape"]);
+const TOOL_REFUSED: ReadonlySet<string> = new Set(["role_refused", "item_not_found", "plan_refused", "unread_shape", "cut_short"]);
 /** Ours, and gone by the next write: our own limit, an error in our own read, a connection gone or changed under the read. */
 const PASSING: ReadonlySet<string> = new Set(["busy", "failed", "disconnected", "not_found", "part_ended", "people_unavailable"]);
 /** A sign in the tool turned down or we can't open: an admin connects again. */
@@ -184,7 +186,12 @@ async function readCapValues(ctx: TenantContext, deps: CapMatchDeps, byBrand: Ma
   const unread = r.reads
     .filter((x) => x.unreadShape || x.unreadMeasures?.some((m) => matched.has(m)))
     .map((x) => ({ connectionId: x.connectionId, connectorId: x.connectorId, code: "unread_shape", stream: x.stream }));
-  const failed: UseResult["failed"] = [...r.failed, ...unread];
+  // A list that still goes on after it was read whole (more than CHECK_ROWS rows or MCP_MAX_PAGES
+  // pages, or the tool named a page it had already given) is checked only in part: like a shape we
+  // can't read, the write goes through with the notice and its own log line, as a company too big to
+  // read whole would otherwise be stopped for good.
+  const cut = r.reads.filter((x) => x.more).map((x) => ({ connectionId: x.connectionId, connectorId: x.connectorId, code: "cut_short", stream: x.stream }));
+  const failed: UseResult["failed"] = [...r.failed, ...unread, ...cut];
   const closed = failed.map(closedWords);
   // One line per check for each host and code, not one per stream: every stream of an unconfirmed account fails alike.
   const said = new Set<string>();

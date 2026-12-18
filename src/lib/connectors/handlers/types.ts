@@ -26,6 +26,12 @@ export interface HookInput {
    * it out: only for the cap check, which matches it in any currency (the service sets it).
    */
   keepUnpriced?: boolean;
+  /**
+   * Read a list whole: up to MCP_MAX_PAGES pages and CHECK_ROWS rows, whatever the stream's own page
+   * cap and the rows asked: only for the cap check, so a normal company's lists are checked in full
+   * (the service sets it). A list that still goes on comes back with `more`.
+   */
+  whole?: boolean;
 }
 
 /** Of the values a personal stream names (emails), those that are one of the brand's people. */

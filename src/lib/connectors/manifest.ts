@@ -132,18 +132,23 @@ const isFilesUse = (u: ConnectorUse) => (FILES_USES as readonly string[]).includ
  */
 export const LIVE_LIMITS = { maxDays: 93, maxMonths: 13, maxRows: 100, maxListRows: 500, maxBytes: 512 * 1024 } as const;
 
-/**
- * The most rows one read of a stream gives: a list in pages (an MCP cursor) as many as its pages
- * hold at maxRows a page, up to maxListRows; any other stream maxRows.
- */
 /** True when a read of a stream covers days: one read by its own hooks, or an MCP stream whose call takes them. */
 export const takesDaysOf = (stream: { mcp?: { fill?: Record<string, string> } }) =>
   !stream.mcp || Object.values(stream.mcp.fill ?? {}).some((f) => f === "from" || f === "to" || f === "fromTime" || f === "toTime");
 
-export function rowsCapOf(stream: { mcp?: { cursor?: { maxPages: number } } } | undefined): number {
+/**
+ * The most rows one read of a stream gives: a list in pages (an MCP cursor) as many as its pages
+ * hold at maxRows a page, up to maxListRows; any other stream maxRows. A list read whole, for the
+ * cap check alone (HookInput.whole), takes up to MCP_MAX_PAGES pages and CHECK_ROWS rows.
+ */
+export function rowsCapOf(stream: { mcp?: { cursor?: { maxPages: number } } } | undefined, whole = false): number {
   const pages = stream?.mcp?.cursor?.maxPages;
-  return pages ? Math.min(LIVE_LIMITS.maxListRows, pages * LIVE_LIMITS.maxRows) : LIVE_LIMITS.maxRows;
+  if (!pages) return LIVE_LIMITS.maxRows;
+  return whole ? Math.min(CHECK_ROWS, MCP_MAX_PAGES * LIVE_LIMITS.maxRows) : Math.min(LIVE_LIMITS.maxListRows, pages * LIVE_LIMITS.maxRows);
 }
+
+/** The most pages one read of a list follows: its own cap, or MCP_MAX_PAGES when it is read whole for the cap check. */
+export const pagesCapOf = (cursor: { maxPages: number }, whole = false): number => (whole ? MCP_MAX_PAGES : cursor.maxPages);
 
 /** Plain words a person reads: one line, no markup. The house style test checks the words. */
 const Copy = (max = 300) =>
@@ -500,6 +505,12 @@ const McpMethodSchema = z
 
 /** The most pages one read follows through a tool's cursor, and the most detail calls it makes. */
 export const MCP_MAX_PAGES = 10;
+/**
+ * The most rows a list gives the cap check, read whole (HookInput.whole): a normal company's share
+ * classes, plans, valuations and rounds in full. Every page still counts in the connection's call
+ * budget (safeFetch), and a list that goes on past it is told, never read as whole.
+ */
+export const CHECK_ROWS = 1_000;
 export const MCP_MAX_DETAILS = 20;
 
 /**

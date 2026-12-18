@@ -176,7 +176,7 @@ export async function readLive(
   if (!stream || !hook) return { ok: false, code: "query_refused", retryAfterSec: null };
   const now = deps.now ?? new Date();
   const r = await hook({ ...input, today: todayIn(now, stream.timeZone ?? "UTC") }, deps);
-  return answerOf(manifest, stream, query, r, now);
+  return answerOf(manifest, stream, query, r, now, input.whole === true);
 }
 
 /**
@@ -198,17 +198,17 @@ export async function readLiveMany(
   const known = asked.filter((a) => a.stream);
   const read = known.length ? await many(known.map((a) => ({ manifest, ...rest, query: a.query, today: todayIn(now, a.stream!.timeZone ?? "UTC") })), deps) : [];
   let next = 0;
-  return asked.map((a) => (a.stream ? answerOf(manifest, a.stream, a.query, read[next++] ?? refused, now) : refused));
+  return asked.map((a) => (a.stream ? answerOf(manifest, a.stream, a.query, read[next++] ?? refused, now, rest.whole === true) : refused));
 }
 
-/** A hook's answer as a live answer: only the stream's keys and measures, at most `limit` rows. */
-function answerOf(manifest: ConnectorManifest, stream: ProducedStream, query: LiveQuery, r: LiveHookResult, now: Date): { ok: true; answer: LiveAnswer } | HookFailure {
+/** A hook's answer as a live answer: only the stream's keys and measures, at most `limit` rows (a list read whole, its whole cap: HookInput.whole). */
+function answerOf(manifest: ConnectorManifest, stream: ProducedStream, query: LiveQuery, r: LiveHookResult, now: Date, whole = false): { ok: true; answer: LiveAnswer } | HookFailure {
   if (!r.ok) return r;
   const measures = new Set<string>(stream.measures);
   const counts = new Set<string>(READ_COUNTS);
   const keys = new Set<string>(stream.keys);
   const pageKeys = new Set(Object.entries(stream.joins).filter(([, shared]) => shared === "page").map(([k]) => k));
-  const limit = Math.min(query.limit, rowsCapOf(stream));
+  const limit = whole ? rowsCapOf(stream, true) : Math.min(query.limit, rowsCapOf(stream));
   const cut = r.rows.length > limit;
   // By day or month the latest are kept; otherwise the hook's first (most important) rows.
   const kept = cut ? (query.by === "day" || query.by === "month" ? r.rows.slice(-limit) : r.rows.slice(0, limit)) : r.rows;

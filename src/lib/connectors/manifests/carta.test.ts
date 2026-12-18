@@ -52,7 +52,7 @@ const { agentConnections, agentLiveRead } = await import("../agentApi");
 const { readByUse } = await import("../byUse");
 const { addFaqQuestions, readFaq } = await import("@/lib/raise/said/faq");
 const { faqAgentChange } = await import("@/lib/raise/said/faqApi");
-const { CAP_UNCHECKED_WORDS, capTableIssues } = await import("@/lib/raise/capTableMatch");
+const { CAP_UNCHECKED_WORDS, capTableCheck, capTableIssues } = await import("@/lib/raise/capTableMatch");
 const { CAP_MEANINGS_MATCHED } = await import("@/lib/raise/capFigures");
 const { reasonsOn } = await import("@/lib/raise/said/testing/env");
 const { getConnector, readyMethods } = await import("../registry");
@@ -1306,5 +1306,70 @@ describe("a figure Carta gives in a shape we don't read", () => {
     }
     // No post money key on any row can't be told from one renamed: flagged, and the write still checked on the rest.
     expect(await checked(financings([{ kind: "note_block", closing_date: "2024-03-03", cash_raised: [{ amount: "500000.00", currency: "USD" }] }]), FD)).toEqual({ codes: ["cap_table"], logged: ["unread_shape"] });
+  });
+});
+
+describe("a list longer than one read", () => {
+  const named = (over: Record<string, (a: Args) => unknown> = {}) => fakeOAuthServer({ mcp: { tools: cartaTools(over), sessionId: "made-up-session" }, registration: "ok" });
+  const ask = { measures: [...CAP_MEANINGS_MATCHED], by: "day", period: "last_7_days", across: true } as const;
+  const classes = (id: number, authorized: string) => ({ id, stock_type: "Preferred", authorized_quantity: authorized, board_approval_date: "2025-03-03" });
+  /** Share classes on three pages: 14,500,000 on the first, 3,000,000 on the second and 1,000,000 on the third, 18,500,000 in all. */
+  const threePages = (a: Args) =>
+    a.after === "page-3"
+      ? { meta, results: [classes(4, "1000000")], next: null }
+      : a.after === "page-2"
+        ? { meta, results: [classes(3, "3000000")], next: "page-3" }
+        : { meta, results: [classes(2, "2500000"), { ...classes(1, "12000000"), stock_type: "Common" }], next: "page-2" };
+  /** A check of one write as an admin against this made-up Carta, as the app makes it: its codes, whether the notice shows, and each log line's code. */
+  const checkOn = async (over: Record<string, (a: Args) => unknown>, text: string) => {
+    db = new FakeFirestore();
+    control = new FakeFirestore();
+    ids = [ID, ID_B];
+    const s = named(over);
+    await connected(s);
+    expect(await setGrants(A, adminA, ID, { grants: PLANNING }, deps(s))).toMatchObject({ ok: true });
+    const log = vi.fn();
+    const read = (ctx: TenantContext) => readByUse(ctx, "equity.cap_table", ask, { ...deps(s), job: "cap_table_check" });
+    const r = await capTableCheck(A, { places: [{ where: "answer", text }] }, { db, read, log, offered: () => true });
+    return { s, codes: r.issues.map((i) => i.code), notice: r.notice !== null, logged: log.mock.calls.map((c) => (c[1] as { code: string }).code) };
+  };
+
+  it("reads each list whole for the cap check, up to 10 pages, while every other job stops at the stream's own pages", async () => {
+    const s = named({ cap_table__list__share_classes: threePages });
+    await connected(s);
+    expect(await setGrants(A, adminA, ID, { grants: PLANNING }, deps(s))).toMatchObject({ ok: true });
+    const checked = (await readByUse(A, "equity.cap_table", ask, { ...deps(s), job: "cap_table_check" })).reads.find((x) => x.stream === "share_classes")!;
+    expect([checked.rows.length, checked.more]).toEqual([4, false]);
+    const deck = (await readByUse(A, "equity.cap_table", ask, { ...deps(s), job: "raise_deck" })).reads.find((x) => x.stream === "share_classes")!;
+    expect([deck.rows.length, deck.more]).toEqual([3, true]);
+    // The whole list is checked: the real total is refused, and the total of two pages is no figure of the company's.
+    expect(await checkOn({ cap_table__list__share_classes: threePages }, "Authorized shares: 18,500,000.")).toMatchObject({ codes: ["cap_table"], notice: false, logged: [] });
+    expect(await checkOn({ cap_table__list__share_classes: threePages }, "Authorized shares: 17,500,000.")).toMatchObject({ codes: [], notice: false, logged: [] });
+  });
+
+  it("reads the 101st financing on Carta's second page, so the latest round's post money is checked", async () => {
+    const notes = Array.from({ length: 100 }, (_, i) => ({ kind: "note_block", id: 1000 + i, closing_date: "2023-01-01", cash_raised: [{ amount: "10000.00", currency: "USD" }], post_money: null }));
+    const fin = (a: Args) =>
+      a.after === "page-2"
+        ? { meta, results: [{ kind: "share_class", id: 2, closing_date: "2026-03-03", cash_raised: [{ amount: "4000000.00", currency: "USD" }], post_money: { amount: "19850000.00", currency: "USD" } }], has_next: false, next: null }
+        : { meta, results: notes, has_next: true, next: "page-2" };
+    expect(await checkOn({ cap_table__list__financings: fin }, "Our post money was $19.85M.")).toMatchObject({ codes: ["cap_table"], notice: false, logged: [] });
+  });
+
+  it("lets the write through with the notice and one cut_short line when a list goes on past 10 pages, and stops asking at the tenth", async () => {
+    const endless = (a: Args) => {
+      const n = typeof a.after === "string" ? Number(a.after.slice(5)) : 1;
+      return { meta, results: [classes(n, "1000000")], next: `page-${n + 1}` };
+    };
+    const r = await checkOn({ cap_table__list__share_classes: endless }, "Authorized shares: 18,500,000.");
+    expect(r).toMatchObject({ codes: [], notice: true, logged: ["cut_short"] });
+    expect(readCalls(r.s).filter((c) => c.name === "cap_table__list__share_classes")).toHaveLength(10);
+  });
+
+  it("lets the write through with the notice and one cut_short line when Carta answers the first page again for the next", async () => {
+    const pageOneAgain = () => ({ meta, results: [classes(2, "2500000"), { ...classes(1, "12000000"), stock_type: "Common" }], next: "page-2" });
+    expect(await checkOn({ cap_table__list__share_classes: pageOneAgain }, "Authorized shares: 17,500,000.")).toMatchObject({ codes: [], notice: true, logged: ["cut_short"] });
+    // What was read is still checked: the first page's own total is refused.
+    expect(await checkOn({ cap_table__list__share_classes: pageOneAgain }, "Authorized shares: 14,500,000.")).toMatchObject({ codes: ["cap_table"] });
   });
 });

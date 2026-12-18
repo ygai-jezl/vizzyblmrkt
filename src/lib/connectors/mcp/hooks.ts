@@ -1,7 +1,7 @@
 import { newestDue, nextAt, planDays } from "../collect/schedule";
 import type { AccountsHook, CollectHook, CollectResult, ConnectorAccount, HookFailure, HookInput, LiveHook, LiveHookResult, LiveManyHook, LiveRow, PeopleIn, VerifyHook } from "../handlers/types";
 import type { ReadPeriod } from "../period";
-import { LIVE_LIMITS, mcpAccountNoun, mcpMethod, mcpOAuthOf, rowsCapOf, streamOf, type ConnectorManifest, type McpOAuth, type McpStream, type ProducedStream } from "../manifest";
+import { LIVE_LIMITS, mcpAccountNoun, mcpMethod, mcpOAuthOf, pagesCapOf, rowsCapOf, streamOf, type ConnectorManifest, type McpOAuth, type McpStream, type ProducedStream } from "../manifest";
 import type { ConnectorErrorCode } from "../messages";
 import { MEANINGS } from "@/lib/metrics/meanings";
 import { addDays, cappedNote, dayEndInstant, dayStartInstant, daysIn, monthEnd, monthStart, nothingYetNote, resolveWindow, wholeMonths, wholeMonthsNote } from "../period";
@@ -280,6 +280,7 @@ async function callPages(
   args: Record<string, unknown>,
   limit: number,
   otherAccount: (data: unknown) => ConnectorErrorCode | null = () => null,
+  whole = false,
 ): Promise<{ ok: true; pages: unknown[]; stoppedEarly: boolean; more: boolean } | HookFailure> {
   const first = await session.callTool(block.tool, args);
   if (!first.ok) return first;
@@ -292,7 +293,7 @@ async function callPages(
   let rows = countRows(pages[0], block);
   let cursor = nextCursor(pages[0], paging.next);
   const seen = new Set<string>();
-  while (cursor && rows < limit && pages.length < paging.maxPages) {
+  while (cursor && rows < limit && pages.length < pagesCapOf(paging, whole)) {
     // A cursor too long to send whole: stop, saying the list may go on.
     if (cursor.length > MAX_CURSOR) return { ok: true, pages, stoppedEarly: false, more: true };
     seen.add(cursor);
@@ -440,7 +441,8 @@ function planLive(input: LiveInput): LivePlan {
     return { done: { ok: true, rows: [], notes: [nothingYetNote(manifest.name, from, to, lastComplete)], period: { from, to, timeZone: stream.timeZone ?? "UTC", finalThrough: null }, more: false } };
   }
   const period = { from: window.from, to: window.to, timeZone: stream.timeZone ?? "UTC", finalThrough: window.empty ? null : window.to };
-  const limit = Math.min(query.limit, rowsCapOf(stream));
+  // The cap check reads a list whole, whatever rows it asked for (HookInput.whole).
+  const limit = input.whole ? rowsCapOf(stream, true) : Math.min(query.limit, rowsCapOf(stream));
   const args = callArgs(block, fillsFor(input, window.from, window.to, limit, query.page, stream.timeZone ?? "UTC", query.id));
   if (!args) return { done: failed("query_refused") };
   return { stream, block, args, limit, dated, byMonth, lastComplete, window, monthsChanged: !!months?.changed, period };
@@ -455,7 +457,7 @@ type InSession = { ok: true; mapped: { rows: LiveRow[]; more: boolean; unpriced:
 async function readInSession(session: McpSession, input: LiveInput, plan: Exclude<LivePlan, { done: LiveHookResult }>): Promise<InSession> {
   const { stream, block, args, limit } = plan;
   const rules = (currency: string | null) => ({ ...rulesOf(stream, input.account, currency, input.keepUnpriced === true), ...(stream.at ? { atKey: stream.at } : {}) });
-  const called = await callPages(session, block, args, limit, (data) => echoProblem(input, data));
+  const called = await callPages(session, block, args, limit, (data) => echoProblem(input, data), input.whole === true);
   if (!called.ok) return called;
   const accountCurrency = called.pages.some((data) => rowsLackCurrency(data, block)) ? await accountCurrencyOf(session, input.manifest) : null;
   const read = called.pages.map((data) => streamRows(data, block, rules(accountCurrency)));
@@ -483,7 +485,7 @@ function finishLive(input: LiveInput, plan: Exclude<LivePlan, { done: LiveHookRe
   else if (dated && window.capped) notes.push(cappedNote(manifest.name, lastComplete));
   if (!dated) notes.push(stream.shape === "numbers" ? asTheyStandNote(manifest.name) : listedNowNote(manifest.name));
   if (!mapped) return { ok: true, rows: [], notes: [...notes, noRowsNote(manifest.name)], period, more: false, unreadShape: true };
-  if (r.stoppedEarly && block.cursor) notes.push(stoppedEarlyNote(manifest.name, block.cursor.maxPages));
+  if (r.stoppedEarly && block.cursor) notes.push(stoppedEarlyNote(manifest.name, pagesCapOf(block.cursor, input.whole === true)));
   notes.push(...r.details);
   // Only when an amount was dropped for want of its currency: a row with no amount (an empty list, a null) needs no note.
   if (block.currency && mapped.unpriced) notes.push(noCurrencyNote(manifest.name, mcpOAuthOf(manifest) ? { noun: mcpAccountNoun(manifest) ?? "account" } : undefined));

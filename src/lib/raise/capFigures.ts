@@ -344,6 +344,14 @@ const FUSED: Record<string, readonly [scale: number, currency: string]> = Object
   ["mdkr", [1e9, "kr"]],
 ]);
 const FUSED_WORDS = Object.keys(FUSED).sort((a, b) => b.length - a.length).join("|");
+/**
+ * More of them read only after a number, as before one they are other words: French "24,6 Me" (only
+ * so, with its capital and a decimal or group mark, as "10 Me" is often something else), "24 600 t\u20ac"
+ * and German "24.600 T\u20ac", and kroner as Danish, Swedish and Norwegian shorten them ("87,5 mio.kr.",
+ * "198,5 mnkr"; "87.500 t.kr." is tkr). Keyed as SCALES are.
+ */
+const FUSED_AFTER: Record<string, readonly [scale: number, currency: string]> = { me: [1e6, "EUR"], "t\u20ac": [1e3, "EUR"], miokr: [1e6, "kr"], mnkr: [1e6, "kr"] };
+const fusedOf = (unit: string) => FUSED[unit] ?? FUSED_AFTER[unit];
 
 /** Signs and words for a currency, in lower case with no dots and a space for a hyphen ("U.S.-Dollar" is "us dollar"). "$" is any dollar, "¥" yen or yuan. */
 const SIGNS: Record<string, string> = { ...Object.fromEntries(TABLE_MONEY.map(([w, c]) => [signKey(w), c])), ...Object.fromEntries(Object.entries(FUSED).map(([w, [, c]]) => [w, c])), $: "$", us$: "USD", "us dollar": "USD", "us dollars": "USD", c$: "CAD", ca$: "CAD", a$: "AUD", au$: "AUD", nz$: "NZD", s$: "SGD", hk$: "HKD", r$: "BRL", rmb: "CNY", rs: "INR", "£": "GBP", "€": "EUR", "₹": "INR", "¥": "¥", dollar: "$", dollars: "$", pound: "GBP", pounds: "GBP", euro: "EUR", euros: "EUR",
@@ -453,6 +461,7 @@ const SCALES: Record<string, number> = {
   miljarder: 1e9, milliarder: 1e9, miljardi: 1e9, miljardia: 1e9,
   // Arabic: a thousand, a million and a billion.
   ألف: 1e3, الف: 1e3, آلاف: 1e3, مليون: 1e6, ملايين: 1e6, مليار: 1e9, مليارات: 1e9, بليون: 1e9,
+  ...Object.fromEntries(Object.entries(FUSED_AFTER).map(([w, [scale]]) => [w, scale])),
   // Swedish thousand, million and billion kronor ("12 Mkr"): a scale and a currency in one.
   tkr: 1e3, mkr: 1e6, mdkr: 1e9,
   млрд: 1e9, миллиард: 1e9, миллиарда: 1e9, миллиардов: 1e9, мільярд: 1e9, мільярда: 1e9, мільярдів: 1e9,
@@ -585,6 +594,8 @@ const dotPatterns = (words: readonly string[]) => patternOf(words).map((p) => p.
 // A scale word ends where a word does, and never has a digit right after it ("10m2" is an area); "mil millones" before "mil".
 // Every brand language's scale words (FIGURE_WORDS), longest first, then a scale and a currency in one ("MSEK"), then the rest.
 const UNIT_WORDS = [
+  // Scales and currencies in one read only after a number (FUSED_AFTER), first, so "mio.kr." is never "mio" alone.
+  "t\\.kr\\.?", "mio\\.?kr\\.?", "mnkr", "t\u20ac", "me",
   ...dotPatterns([...tableWords("thousand"), ...tableWords("million"), ...tableWords("billion")]),
   FUSED_WORDS,
   "\u0915\u0930\u094b\u0921\u093c", "\u0932\u093e\u0916",
@@ -620,7 +631,7 @@ const UNIT = `(?:(?<gap>${H}?-?${H}?)(?<unit>${UNIT_WORDS})(?!${LETTER}|\\d)|(?<
 // Read ahead, never taken: a code between two figures ("19.85M USD 18.2M EUR", "$19.85M (EUR 18.2M)") is
 // read by both. "de", "di" or "d'" before it too ("12 millones de dólares", "12 millions d'euros"),
 // dollars in other languages, and the signs Chinese, Japanese and Korean write after a number ("12億円").
-const POST = `(?<after>(?:(?:${H}|-)?(?:(?:de|di)${H}|d['\\u2019])?\\(?(?<post>${dotPatterns(TABLE_MONEY.map(([w]) => w)).join("|")}|u\\.?${H}?s\\.?(?:${H}|-)?dollars?|u\\.?${H}?s\\.?${H}?\\$(?!\\d)|u\\.?${H}?s\\.?${H}?ドル|rmb|${CODES}|dollars?|d[oó]lar(?:es|i|y|a|ów)?|dollari|đô${H}?la|pounds?|euro(?:s|a)?|francs?|franken|rupees?|yen|libras?|r(?:o|)ubles?|\u0440\u0443\u0431\u043b(?:\u0435\u0439|\u044f|\u044c)|\u0631\u064a\u0627\u0644|\u062f\u0631\u0647\u0645|kr(?:onor|ona|oner|one)?\\.?|zł(?:otych|ote|oty)?|米ドル|人民币|美元|美金|日元|欧元|歐元|円|元|ドル|ユーロ|달러|원|유로|دولار(?:ات)?(?:${H}أمريكي)?|يورو|${SIGN}(?!\\d))\\)?(?!${LETTER}))?)`;
+const POST = `(?<after>(?:(?:${H}|-)?(?:(?:de|di)${H}|d['\\u2019])?\\(?(?<post>${dotPatterns(TABLE_MONEY.map(([w]) => w)).join("|")}|u\\.?${H}?s\\.?(?:${H}|-)?dollars?|u\\.?${H}?s\\.?${H}?\\$(?!\\d)|u\\.?${H}?s\\.?${H}?ドル|rmb|${CODES}|dollars?|d[oó]lar(?:es|i|y|a|ów)?|dollari|đô${H}?la|pounds?|euro(?:s|a)?|francs?|franken|s?fr\\.|rupees?|yen|libras?|r(?:o|)ubles?|\u0440\u0443\u0431\u043b(?:\u0435\u0439|\u044f|\u044c)|\u0631\u064a\u0627\u0644|\u062f\u0631\u0647\u0645|kr(?:onor|ona|oner|one)?\\.?|zł(?:otych|ote|oty)?|米ドル|人民币|美元|美金|日元|欧元|歐元|円|元|ドル|ユーロ|달러|원|유로|دولار(?:ات)?(?:${H}أمريكي)?|يورو|${SIGN}(?!\\d))\\)?(?!${LETTER}))?)`;
 const SHARE = `(?<share>(?:${H}+(?:a|per|each)${H}+|${H}?\\/${H}?)share(?!${LETTER}))?`;
 /** Chinese, Japanese and Korean scales: the small ones count inside a group of ten thousand, the big ones multiply a whole group. */
 const HAN_SMALL: Record<string, number> = { 千: 1e3, 百: 1e2, 十: 10, 천: 1e3, 백: 1e2, 십: 10 };
@@ -877,7 +888,9 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
     const pre = g.pre && ix.pre && !euroYear && !notRand ? { text: g.pre, at: ix.pre[0], end: ix.pre[1] } : label?.pre;
     // A scale and a currency in one before the number ("MEUR 19,85") gives its scale to a number with none of its own.
     const preFused = pre && FUSED[pre.text.trim().toLowerCase()] ? pre.text.trim().toLowerCase() : "";
-    const post = g.post && ix.after ? { text: g.post, at: ix.after[0], end: ix.after[1] } : undefined;
+    // "Fr." after a number is francs only after a scale ("15,6 Mio. Fr."), as "12 Fr." may be a Friday.
+    const frAlone = !!g.post && /^s?fr\.$/i.test(g.post.trim()) && !(ix.unit ?? ix.cjk);
+    const post = g.post && ix.after && !frAlone ? { text: g.post, at: ix.after[0], end: ix.after[1] } : undefined;
     const share = g.share && ix.share ? { end: ix.share[1] } : undefined;
     // A percent sign or an ordinal right before it ("%12,4", "第12位"): never a figure.
     if (NOT_BEFORE.test(text.slice(Math.max(0, numAt - 3), numAt))) continue;
@@ -943,10 +956,11 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
         if (unit === "pc" && (intDigits >= 4 || n.grouped)) unit = "";
         // "grand" is a thousand in money only with a currency or at the end of a clause ("We raised 12 grand.", "$12 grand in SAFEs"); before a word it is a word ("12 grand openings", "24 Grand Prix weekends").
         if (unit === "grand" && !currency && !(unitSpan && CLAUSE_END.test(text.slice(unitSpan[1], unitSpan[1] + 8)))) unit = "";
+        if (unit === "me" && (g.unit?.trim() !== "Me" || !/[.,\s\u00a0\u202f]/.test(num))) unit = "";
         const end = unit && unitSpan ? unitSpan[1] : expEnd;
         const pence = unit === "p" || unit === "pence";
         // "12 Mkr" says kronor and "198,5 MSEK" Swedish kronor: a currency before it that it narrows gives way, another wins.
-        if (FUSED[unit]) currency = currencyBetween(currency, FUSED[unit]![1]);
+        if (fusedOf(unit)) currency = currencyBetween(currency, fusedOf(unit)![1]);
         // "12 grand." is money in some currency.
         if (unit === "grand") currency = currency ?? ANY;
         const percent = PERCENT.has(unit);
@@ -1253,7 +1267,7 @@ const JOIN = /^[ \t]{0,8}$/;
 const RANGE_TO = /^(?:[-\u2013]|[^\S\r\n]*(?:[~\u301c]|\u304b\u3089)[^\S\r\n]*|[^\S\r\n]*(?:\u307e\u305f\u306f|\ub610\ub294)[^\S\r\n]*|[^\S\r\n]+(?:to|bis|\u00e0|a|al|at\u00e9|tot|till|til|do|or|oder|ou|o|eller|tai|lub)[^\S\r\n]+)$/iu;
 /** Or "and", when "between" is right before the lower bound ("between 1.5 and 2 million", "zwischen 1,5 und 2 Millionen"). */
 const RANGE_AND = /^[^\S\r\n]+(?:and|und|et|y|e|en|och|og|ja|i)[^\S\r\n]+$/iu;
-const BETWEEN = /(?:between|zwischen|entre|tra|fra|tussen|mellan|mellem|mi\u0119dzy)[^\S\r\n]+$/iu;
+const BETWEEN = /(?:between|zwischen|entre|tra|fra|tussen|mellan|mellom|mellem|mi\u0119dzy)[^\S\r\n]+$/iu;
 
 /**
  * A range's lower bound with no scale, read with its upper bound's scale and currency too, as one

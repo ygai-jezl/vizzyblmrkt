@@ -1337,6 +1337,8 @@ const ROWS: Row[] = [
   ["NOK:145000000", "Verdsettelse mellom 140 og 145 millioner kroner", ["capPostMoney"], ["145 millioner kroner"], true],
   ["CAP", "Weight (pounds): 120", [], [], false],
   ["CAP", "Peso (kg): 12", [], [], false],
+  ["NOK:145000000", "Verdsettelse mellom 145 og 150 millioner kroner", ["capPostMoney"], ["145"], true],
+  ["EUR:10000000", "Top 10 Me Too stories", [], [], false],
 ];
 
 /**
@@ -1354,13 +1356,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["KRW:12000000000", "\uae30\uc5c5\uac00\uce58 120 \uc5b5 \uc6d0"], // Known limit: a space before a Korean scale.
   ["HUF:1500000", "1,5 milli\u00f3 forint"], // Known limit: Hungarian, not a brand language.
   ["C124", "twelve crore forty lakh"], // Known limit: crore and lakh in words.
-  ["CHF:15600000", "Bewertung: 15,6 Mio. Fr."],
-  ["EUR:24600000", "Valorisation : 24,6 Me"],
-  ["EUR:24600000", "Valorisation : 24 600 t\u20ac"],
-  ["EUR:24600000", "Bewertung: 24.600 T\u20ac"],
-  ["DKK:87500000", "V\u00e6rdians\u00e6ttelse: 87.500 t.kr."],
-  ["DKK:87500000", "V\u00e6rdians\u00e6ttelse: 87,5 mio.kr."],
-  ["SEK:198500000", "V\u00e4rdering: 198,5 mnkr"],
 ];
 
 describe("the regression table: every input a reviewer has proved", () => {

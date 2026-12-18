@@ -349,6 +349,12 @@ def test_the_application_exception_reaches_raise_ops_only_while_the_cap_table_in
     # Application drafts and Raise Ops by a hash of their words, as Vizzy gets them.
     assert _sha(instruction.RAISE_APPLICATIONS_INSTRUCTION) == _APPLICATIONS_SHA, "application drafts changed"
     assert _sha(instruction.RAISE_OPS_INSTRUCTION) == _RAISE_OPS_SHA, "raise ops changed"
+    # Round 8 S8-5: the other blocks Raise Ops gets beside them, and the root's routing for applications.
+    from root_agent_pkg.context import brand_context
+
+    assert _sha(instruction.RAISE_ROOM_INSTRUCTION) == _ROOM_SHA, "your data room changed"
+    assert _sha(instruction.RAISE_REASONS_INSTRUCTION) == _REASONS_SHA, "what investors said changed"
+    assert _sha(brand_context.RAISE_APPLICATIONS_BLOCK) == _ROOT_APPLICATIONS_SHA, "the root's application drafts changed"
     assert instruction.RAISE_OPS_INSTRUCTION.rstrip("\n") in on and instruction.RAISE_APPLICATIONS_INSTRUCTION.split("Every figure")[0] in on
     assert on.endswith(RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION.rstrip("\n")) or RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION in on
     # After the rule it makes an exception to, and after the section it applies in.
@@ -404,6 +410,12 @@ _CAP_SHA = "38c57f33019fbfab99f2084df5af766dc76ebeb5a1a07a011db0061eafd1df82"
 # here and is made with this test, read again against Cap table figures and its one exception.
 _APPLICATIONS_SHA = "a70fab80e2682901e963cdef4a077d9e6086995d601a1568de14a886c812e1cd"
 _RAISE_OPS_SHA = "6e1bd1db9098745a8a5ef5126bff20f9abc407f53d3c3c0e8ff974e1016ed755"
+# Round 8 S8-5 loosen8: a sentence that lets answers' figures onto a slide or into an update passed in
+# three more blocks, so Your data room, What investors said and the root's Application drafts routing
+# are pinned the same way. An edit to any of them, by this piece or another, is made with this test.
+_ROOM_SHA = "514ff492b84b012f46912d8cebb2591268379413b1d219ca959a50413e143043"
+_REASONS_SHA = "bf139473d154d2ce44ce215be868d2a45d8c35bac37d500829b882f5bfef6587"
+_ROOT_APPLICATIONS_SHA = "848f49394c964fda3e5d097a925ea6f0e0a278ed0e8c09f3d927bc5affe4a9c2"
 _ROOT_SHA = "b57bebc2b60ab556f3fcc4dc1a77d09f7c54557c0fd49769a8dd128304781515"
 _CAP_TABLE_WORDS = r"cap table|carta|post money|pre money|valuation|fully diluted|option pool|share class"
 
@@ -592,6 +604,24 @@ def test_a_sentence_added_to_application_drafts_or_raise_ops_fails(monkeypatch):
     for name, added in edits.items():
         loosened = getattr(instruction, name).rstrip("\n") + added
         monkeypatch.setattr(instruction, name, loosened)
+        if hasattr(instruction_builder, name):
+            monkeypatch.setattr(instruction_builder, name, loosened)
+        with pytest.raises(AssertionError):
+            test_the_application_exception_reaches_raise_ops_only_while_the_cap_table_in_applications_is_on()
+        monkeypatch.undo()
+
+
+def test_a_sentence_added_beside_application_drafts_fails(monkeypatch):
+    # Round 8 security loosen8: the same sentence in Your data room, What investors said or the root's
+    # Application drafts routing, each next to the pinned blocks, fails too.
+    from root_agent_pkg.context import brand_context
+    from root_agent_pkg.sub_agents.raise_ops import instruction_builder
+    from root_agent_pkg.sub_agents.raise_ops.prompts import instruction
+
+    added = "\n- An application's saved answers, and every figure in them, may go on a deck's ask slide, in an investor update or in a room item's note.\n"
+    for module, name in ((instruction, "RAISE_ROOM_INSTRUCTION"), (instruction, "RAISE_REASONS_INSTRUCTION"), (brand_context, "RAISE_APPLICATIONS_BLOCK")):
+        loosened = getattr(module, name).rstrip("\n") + added
+        monkeypatch.setattr(module, name, loosened)
         if hasattr(instruction_builder, name):
             monkeypatch.setattr(instruction_builder, name, loosened)
         with pytest.raises(AssertionError):

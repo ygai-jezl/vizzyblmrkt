@@ -10,9 +10,9 @@ import { PLANNING } from "@/lib/connectors/testing/signals";
 import { applicationCreate, applicationSave } from "@/lib/raise/applications/api";
 import { applicationSource } from "@/lib/raise/applications/search";
 import { readApplication } from "@/lib/raise/applications/store";
-import { capHoldOf, capOfferOf } from "./applications";
+import { capHoldOf, capOfferOf, capSaveNotice } from "./applications";
 import { CAP_TABLE_LIMIT, readCapTable, vizzyActor } from "./read";
-import { CAP_TABLE_COPY } from "./words";
+import { CAP_TABLE_COPY, capTableItemLines } from "./words";
 
 /**
  * The cap table read end to end: the real read by use, the connectors' own service and limiters and
@@ -80,9 +80,17 @@ const ANSWERS: Record<string, (a: Args) => unknown> = {
   cap_table__list__financings: () => ({
     meta,
     results: [
-      { kind: "note_block", name: "Bridge SAFE", closing_date: "2026-03-03", cash_raised: [{ amount: "600000.00", currency: "USD" }], post_money: null },
+      drift === "shape" ? { kind: "note_block", name: "Bridge SAFE", closing_date: "2026-03-03" } : { kind: "note_block", name: "Bridge SAFE", closing_date: "2026-03-03", cash_raised: [{ amount: "600000.00", currency: "USD" }], post_money: null },
       ...(noCurrencyRound ? [{ kind: "share_class", name: "Series A Preferred", closing_date: "2025-09-09", cash_raised: [{ amount: "4000000.00", currency: null }], post_money: { amount: "30000000.00" } }] : []),
-      { kind: "share_class", name: "Series Seed Preferred", closing_date: "2025-03-03", cash_raised: [{ amount: "2000000.00", currency: "USD" }], post_money: { amount: "12000000.00", currency: "USD" } },
+      drift === "shape"
+        ? { kind: "share_class", name: "Series Seed Preferred", closing_date: "2025-03-03" }
+        : {
+            kind: "share_class",
+            name: "Series Seed Preferred",
+            closing_date: "2025-03-03",
+            cash_raised: [{ amount: drift === "cash_object" ? { value: "2000000.00" } : "2000000.00", currency: "USD" }],
+            post_money: drift === "post_money_text" ? "12000000.00" : { amount: "12000000.00", currency: "USD" },
+          },
     ],
     next: null,
   }),
@@ -100,6 +108,12 @@ const FIGURES = ["10000000", "12000000", "2500000", "1000000", "420000", "600000
 let throttleRounds = false;
 /** The rounds list has a Series A whose cash and post money come with no currency (test switch). */
 let noCurrencyRound = false;
+/**
+ * How the seed round's row drifts from the shape the connector reads (test switch): its post money
+ * as text, its cash as an object (each a measure the connector flags unread, D1's unreadMeasures),
+ * or neither key at all (the whole list unread, unreadShape; the note block has no numbers either).
+ */
+let drift: "none" | "post_money_text" | "cash_object" | "shape" = "none";
 const tools: Record<string, (args: Args) => FakeToolAnswer> = {
   who_am_i: () => ({ site: "101", name: "Northwind Ltd" }),
   read_tool: (a) =>
@@ -137,6 +151,7 @@ beforeEach(async () => {
   __resetRateLimitState();
   throttleRounds = false;
   noCurrencyRound = false;
+  drift = "none";
   server = fakeMcpServer({ tools, sessionId: "made-up-session" });
   for (const k of ["RAISE_KIT_ENABLED", "CONNECTORS_ENABLED", "CONNECTOR_MCP_ENABLED", "CONNECTOR_MCP_OAUTH_ENABLED", "CONNECTOR_CARTA_ENABLED", "CONNECTOR_LEDGERLY_ENABLED", "RAISE_CAP_TABLE_ENABLED"]) vi.stubEnv(k, "true");
   vi.stubEnv("CONNECTORS_VAULT_KEY", "cap-table-test-vault-root-0123456789abcdef");
@@ -255,6 +270,35 @@ describe("the cap table read against the tool", () => {
       const flag = body.application.questions[0]!.warnings.find((w) => w.code === "figures");
       expect(flag?.text).toContain("couldn't be checked against Ledgerly.");
     });
+  });
+
+  // Round 7 correctness C1 and security I1: a list the tool answers in a shape the connector can't
+  // read, in part or in whole, through the real hook. Never whole: the answer is held, the save says
+  // so, the list says why, a flag says it couldn't be checked, and the Room says what it left out.
+  describe("a list whose numbers come in a shape the connector doesn't read", () => {
+    for (const [d, answer, item] of [
+      ["post_money_text", "Our post money after the seed round was $12,000,000.", "earlier_rounds"],
+      ["cash_object", "We raised $2,000,000 in our seed round.", "earlier_rounds"],
+      ["shape", "We raised $2,000,000 in our seed round.", "earlier_rounds"],
+    ] as const) {
+      it(`${d}: is read as not whole, holds the answer, and says so on the page, the flag and the Room`, async () => {
+        drift = d;
+        const t = await readCapTable(A, admin, deps());
+        if (t.state !== "read") throw new Error(JSON.stringify(t));
+        expect(t.whole).toBe(false);
+        expect(t.missing?.values ?? t.missing?.rounds).toBe("shape");
+        const offer = capOfferOf(t);
+        if (offer?.state !== "read") throw new Error(JSON.stringify(offer));
+        expect(offer.line).toBe(CAP_TABLE_COPY.shape("Ledgerly"));
+        expect(capTableItemLines(t)[item]).toContain(CAP_TABLE_COPY.shapeRoom("Ledgerly"));
+        __resetRateLimitState();
+        const { after, body } = await saveAnswer(answer, { transport: server.transport, limit: async () => false, log: () => {} });
+        expect(after.questions[0]).toMatchObject({ capHeld: true });
+        expect(applicationSource(after).parts![0]!.text).toBe("How much have you raised to date?");
+        expect((body as { capNotice?: string }).capNotice).toBe(capSaveNotice(offer));
+        expect(body.application.questions[0]!.warnings.find((w) => w.code === "figures")?.text).toContain("couldn't be checked against Ledgerly.");
+      });
+    }
   });
 
   it("logs each read on the connection as whoever asked, a person or Vizzy, with no figure", async () => {

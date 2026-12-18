@@ -287,7 +287,9 @@ export default function DataRoomHelp({
               in more than one entry, such as in two currencies, shows the first entry, named, such as &quot;$500,000 raised in
               USD&quot;, never as the round&apos;s total. An amount your tool gives with no currency is left out, and the Room says so; when that is the latest
               priced round&apos;s post money, no older round&apos;s takes its place. When nothing else from the rounds can be shown
-              because your tool&apos;s login can&apos;t see them, the Room says that instead.
+              because your tool&apos;s login can&apos;t see them, the Room says that instead. When your tool gives some figures in a
+              form YouGrow can&apos;t read, or more rows than YouGrow reads at once, the line says what YouGrow left out, and a round
+              whose cash is in more than one entry says that it shows only the first.
             </li>
             <li>
               Investors never see these lines: not on their room page, in Ask the room or in what Vizzy says about the room. Decks and

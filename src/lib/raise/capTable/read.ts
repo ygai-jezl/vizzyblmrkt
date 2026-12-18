@@ -166,6 +166,12 @@ export type CapTable =
       unpriced?: boolean;
       /** True when a round lists its cash raised in more than one entry, of which only the first is read (capCashRaisedEntries). */
       split?: boolean;
+      /**
+       * Lists that answered with some of their rows or numbers missing and no failure to say why: cut
+       * short (more rows than one read takes), or in a shape the connector doesn't read, whole
+       * (unreadShape) or for one of the cap table's measures (unreadMeasures). Never whole.
+       */
+      missing?: Partial<Record<CapTablePart, "cut" | "shape">>;
     }
   /**
    * Nothing read. `noun` is the tool's word for what its sign in picks (company), for the words;
@@ -478,9 +484,20 @@ async function readCapTableNow(ctx: TenantContext, actor: ConnectorActor, deps: 
   const answering = conns.get(answered);
   const given = [...(answering?.lists.values() ?? [])].map(partOf).filter((p): p is CapTablePart => p !== null);
   const mine = r.reads.filter((got) => got.connectionId === answered);
+  // A list answered in part, with nothing failed to say so: cut short (D1's `more`, which its
+  // cut_short code marks too), or in a shape the connector doesn't read, as a whole (unreadShape) or
+  // for a measure the cap table uses (unreadMeasures). A failed list is in `failed`, whatever its code.
+  const used = new Set<string>(CAP_TABLE_MEASURES);
+  const missing: Partial<Record<CapTablePart, "cut" | "shape">> = {};
+  for (const got of mine) {
+    const part = partOf(Object.keys(got.meanings));
+    const shape = got.unreadShape === true || (got.unreadMeasures ?? []).some((m) => used.has(m));
+    if (!part || (!shape && !got.more)) continue;
+    missing[part] = shape ? "shape" : (missing[part] ?? "cut");
+  }
   const cut = mine.some((got) => got.more);
   const unpriced = mine.some(capUnpriced);
-  const shapeless = mine.some((got) => got.unreadShape === true);
+  const shapeless = Object.values(missing).includes("shape");
   const split = capSplitRounds(reads.rounds);
   const whole = !!answering && !failed.length && !cut && !unpriced && !shapeless && !split && given.every((p) => reads[p]);
   const figures = capTableFigures(reads, today);
@@ -494,5 +511,5 @@ async function readCapTableNow(ctx: TenantContext, actor: ConnectorActor, deps: 
   const numbers = [...new Set([...r.reads.filter((got) => got.connectionId === answered).flatMap((got) => got.rows.flatMap((row) => Object.entries(row.m).flatMap(([k, n]) => (quoted(k) && typeof n === "number" && Number.isFinite(n) ? [n] : [])))), ...values.map((v) => v.value)])];
   const isCount = (k: string) => quoted(k) && (MEANINGS as Record<string, { unit?: string } | undefined>)[k]?.unit === "count";
   const counts = [...new Set(r.reads.filter((got) => got.connectionId === answered).flatMap((got) => got.rows.flatMap((row) => Object.entries(row.m).flatMap(([k, n]) => (isCount(k) && typeof n === "number" && Number.isInteger(n) && n > 0 ? [n] : [])))))];
-  return { state: "read", connector, connectionId: answered, asOf: totalsDay ?? today, figures, refused, values, numbers, ...(counts.length ? { counts } : {}), whole, ...(unpriced ? { unpriced } : {}), ...(split ? { split } : {}) };
+  return { state: "read", connector, connectionId: answered, asOf: totalsDay ?? today, figures, refused, values, numbers, ...(counts.length ? { counts } : {}), whole, ...(unpriced ? { unpriced } : {}), ...(split ? { split } : {}), ...(Object.keys(missing).length ? { missing } : {}) };
 }

@@ -64,8 +64,8 @@ const PASSING: ReadonlySet<CapTableWhy> = new Set(["slowed", "busy", "failed"]);
 /**
  * Why a read isn't whole, in words: a reason that lasts until someone acts on it, in its own words
  * (a role that can't see a list, a pause), first; then money the tool gave with no currency; then a
- * round with its cash in more than one entry; else some of it couldn't be read just now (a list
- * answered in a shape the connector doesn't read says so too).
+ * round with its cash in more than one entry; then figures in a form the connector can't read; then
+ * more rows than one read takes; else some of it couldn't be read just now.
  */
 function partialLine(t: Extract<CapTable, { state: "read" }>): string {
   const whys = Object.values(t.refused);
@@ -73,6 +73,9 @@ function partialLine(t: Extract<CapTable, { state: "read" }>): string {
   if (lasting) return CAP_TABLE_COPY.partialUntil(t.connector, capWhyWords(lasting, t.connector));
   if (t.unpriced) return CAP_TABLE_COPY.unpriced(t.connector);
   if (t.split) return CAP_TABLE_COPY.split(t.connector);
+  const missing = Object.values(t.missing ?? {});
+  if (missing.includes("shape")) return CAP_TABLE_COPY.shape(t.connector);
+  if (missing.includes("cut")) return CAP_TABLE_COPY.cut(t.connector);
   return CAP_TABLE_COPY.partial(t.connector);
 }
 

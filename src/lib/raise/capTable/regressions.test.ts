@@ -5,10 +5,10 @@ import { humanActor } from "@/lib/connectors/grants";
 import { noRowsNote } from "@/lib/connectors/mcp/hooks";
 import { MEANINGS, type MeaningKey } from "@/lib/metrics/meanings";
 import { answerWarnings } from "@/lib/raise/applications/checks";
-import { capCheckOf, capHoldOf, capOfferOf, type CapOffer } from "./applications";
+import { capCheckOf, capHoldOf, capOfferOf, capSaveNotice, type CapOffer } from "./applications";
 import { capHoldsIn, capShownSpansIn, couldHoldCapFigure, type CapValue } from "./match";
 import { readCapTable } from "./read";
-import { capMoney } from "./words";
+import { CAP_TABLE_COPY, capMoney } from "./words";
 
 // Every input a reviewer of the cap table in application drafts proved, in either direction, in one
 // table, so a change to the matches can't quietly undo an earlier round's fix. Each row names the
@@ -203,6 +203,18 @@ const FIXTURES: Record<string, () => Promise<CapOffer> | CapOffer> = {
   // Round 6 security noshape: the tool answered the post money list in a shape the connector can't read (no rows, D1's note and flag).
   r6noshape: () =>
     partOf({ cap_totals: [{ keys: { day: "2026-11-25" }, m: { capFullyDiluted: 10_000_000 } }], rounds: [round("2023-05-01", "USD", 1_500_000)], round_values: [] }, { as: { round_values: { notes: [noRowsNote("Ledgerly")], unreadShape: true } } }),
+  // Round 7 correctness measures and security measures: a list answered with its rows, but one of the
+  // cap table's numbers on them in a form the connector can't read (D1's unreadMeasures). And D1 round
+  // 12's cut_short, a matched list with more rows than one read takes, failed with its code or flagged.
+  r7postmoney: () =>
+    partOf({ cap_totals: [{ keys: { day: "2026-11-25" }, m: { capFullyDiluted: 10_000_000 } }], round_values: [post("2023-05-01", "USD", null)] }, { as: { round_values: { unreadMeasures: ["capPostMoney"] } } }),
+  r7cash: () =>
+    partOf({ cap_totals: [{ keys: { day: "2026-11-25" }, m: { capFullyDiluted: 10_000_000 } }], rounds: [round("2023-05-01", "USD", null)] }, { as: { rounds: { unreadMeasures: ["capCashRaised"] } } }),
+  r7cutshort: () =>
+    partOf(
+      { cap_totals: [{ keys: { day: "2026-11-25" }, m: { capFullyDiluted: 10_000_000 } }], round_values: [post("2023-05-01", "USD", 19_850_000)] },
+      { as: { round_values: { more: true } }, failed: [{ stream: "round_values", code: "cut_short" }] },
+    ),
   // Round 4 correctness bounds: one printed figure each.
   r4b1m: () => hand([], [], ["1,000,000"]),
   r4b10m: () => hand([], [], ["10,000,000"]),
@@ -325,10 +337,13 @@ const ROWS: Row[] = [
   { from: "r4 bounds", cap: "r4b600k", text: "We spend $600,000k on ads.", flagged: true },
   { from: "r5 inversion", cap: "r5inv", text: "Post money: 19,850­000.", unread: true },
   // Round 6: reads that answered but aren't whole hold any figure that could be one, and the flag stays strict.
-  ...["r6failed", "r6refused", "r6cut", "r4livecash"].flatMap((cap): Row[] => [
+  ...["r6failed", "r6refused", "r6cut", "r4livecash", "r7postmoney", "r7cash", "r7cutshort"].flatMap((cap): Row[] => [
     { from: `r6 in part, ${cap}`, cap, text: "Our post money valuation was $8,000,000.", whole: true, unread: true, flagged: true },
     { from: `r6 in part, ${cap}`, cap, text: "We serve 4 clinics.", whole: false, unread: false },
   ]),
+  // Round 7 measures: the figure the unread number would have matched is held, and flagged as unchecked.
+  { from: "r7 measures", cap: "r7postmoney", text: "Our post money after the seed round was $19,850,000.", whole: true, unread: true, flagged: true },
+  { from: "r7 measures", cap: "r7cash", text: "We raised $2,350,000 in our seed round.", whole: true, unread: true, flagged: true },
   // Round 6 security noshape: a list answered in a shape the connector can't read leaves the read in part.
   { from: "r6 noshape", cap: "r6noshape", text: "Our post money after the priced round of May 2023 was $8,000,000.", whole: true, unread: true, flagged: true },
   // Round 6 correctness and security proofs, each against the numbers its proof held.
@@ -835,6 +850,23 @@ describe("every input a reviewer proved", () => {
 
 // Round 6 security perf and correctness timing: the longest answer a save takes, in every shape the reviewers
 // timed, is read in well under a second by each reading (the bound is generous for a loaded machine).
+// Round 7 measures: each read in part says why on the application's page, and the save's notice comes with it.
+describe("a read in part says why", () => {
+  for (const [cap, line] of [
+    ["r6cut", CAP_TABLE_COPY.cut("Ledgerly")],
+    ["r6noshape", CAP_TABLE_COPY.shape("Ledgerly")],
+    ["r7postmoney", CAP_TABLE_COPY.shape("Ledgerly")],
+    ["r7cash", CAP_TABLE_COPY.shape("Ledgerly")],
+    ["r4livecash", CAP_TABLE_COPY.unpriced("Ledgerly")],
+  ] as const) {
+    it(cap, () => {
+      const offer = offers.get(cap)!;
+      expect(offer.state === "read" && offer.line).toBe(line);
+      expect(capSaveNotice(offer)).toBe(CAP_TABLE_COPY.saveNotice("Ledgerly"));
+    });
+  }
+});
+
 describe("long answers stay quick", () => {
   const most = 5_500;
   const fill = (unit: string) => unit.repeat(Math.ceil(most / unit.length)).slice(0, most);

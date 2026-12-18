@@ -187,7 +187,7 @@ describe("reading the cap table", () => {
     const t = await readCapTable(ACME, admin, deps());
     expect(t).toMatchObject({ state: "read", whole: false });
     const offer = capOfferOf(t);
-    expect(offer).toMatchObject({ state: "read", whole: false, line: CAP_TABLE_COPY.partial("Ledgerly") });
+    expect(offer).toMatchObject({ state: "read", whole: false, line: CAP_TABLE_COPY.shape("Ledgerly") });
     // A flag on a save then says the figure couldn't be checked against it.
     expect(capCheckOf(offer)?.unchecked).toBe("Ledgerly");
     // Every list in its own shape: whole.
@@ -534,6 +534,16 @@ describe("the cap table's words", () => {
       "From Ledgerly: SAFEs or notes, 3 Mar 2026, $500,000 raised in USD. Ledgerly gives some amounts with no currency, such as a round's cash or post money, and YouGrow leaves those out.",
     );
     expect(dashesIn(CAP_TABLE_COPY.unpricedRoom(""))).toEqual([]);
+    // Round 7: a list cut short, one in a form the connector can't read, and a round's cash in more
+    // than one entry each say so after the item's figures, or alone when the item has none.
+    const left: CapTable = { ...t, whole: false, missing: { pool: "cut", values: "shape" }, split: true };
+    expect(capTableItemLines(left).option_pool).toBe(`From Ledgerly: 1,000,000 reserved, 420,000 left. ${CAP_TABLE_COPY.cutRoom("Ledgerly")}`);
+    expect(capTableItemLines(left).earlier_rounds).toBe(
+      `From Ledgerly: SAFEs or notes, 3 Mar 2026, $500,000 raised in USD. Priced round, 1 May 2023, $8,000,000 post money. 2 SAFEs, $750,000 in SAFEs and notes. ${CAP_TABLE_COPY.shapeRoom("Ledgerly")} ${CAP_TABLE_COPY.splitRoom("Ledgerly")}`,
+    );
+    expect(capTableItemLines({ ...left, figures: { ...t.figures, pool: null } }).option_pool).toBe(`From Ledgerly: ${CAP_TABLE_COPY.cutRoom("Ledgerly")}`);
+    expect(capTableItemLines(left).cap_table).not.toContain("YouGrow");
+    for (const line of [CAP_TABLE_COPY.shape(""), CAP_TABLE_COPY.cut(""), CAP_TABLE_COPY.shapeRoom(""), CAP_TABLE_COPY.cutRoom(""), CAP_TABLE_COPY.splitRoom("")]) expect(dashesIn(line)).toEqual([]);
     expect(capRoundWords({ kind: "priced", closed: "2026-03-03" })).toBe("Priced round, 3 Mar 2026");
     expect(capRoundWords({ kind: null, closed: null })).toBe("Latest round");
   });

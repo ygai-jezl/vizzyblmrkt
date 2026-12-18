@@ -94,6 +94,14 @@ export const CAP_TABLE_COPY = {
   /** A round lists its cash raised in more than one entry: only the first is read, so no sum of rounds is given. */
   split: (tool: string) =>
     `${tool || "Your cap table tool"} lists some rounds' cash raised in more than one entry, and YouGrow reads only the first, so a figure that isn't listed here can't be checked against it.`,
+  /** A list in a shape the connector doesn't read, whole or for one of its numbers (unreadShape, unreadMeasures): what isn't read isn't listed. */
+  shape: (tool: string) => `${tool || "Your cap table tool"} gave some figures in a form YouGrow can't read, so a figure that isn't listed here can't be checked against it.`,
+  /** A list with more rows than one read takes: the rest aren't listed. */
+  cut: (tool: string) => `${tool || "Your cap table tool"} gave more rows than YouGrow reads at once, so a figure that isn't listed here can't be checked against it.`,
+  /** The same three in the Room, after the item's figures: what YouGrow left out, never silently. */
+  shapeRoom: (tool: string) => `${tool || "Your cap table tool"} gave some figures in a form YouGrow can't read, and YouGrow leaves those out.`,
+  cutRoom: (tool: string) => `${tool || "Your cap table tool"} gave more rows than YouGrow reads at once, and YouGrow leaves the rest out.`,
+  splitRoom: (tool: string) => `${tool || "Your cap table tool"} lists some rounds' cash raised in more than one entry, and YouGrow shows only the first.`,
   from: (tool: string) => `From ${tool || "your cap table tool"}`,
   addExport: (tool: string) => `Add ${tool ? `${tool}'s` : "its"} export as the file.`,
   /** The label on each figure offered to an application answer. */
@@ -201,6 +209,18 @@ export function capTableItemLines(t: CapTable): CapTableItemLines {
   // line (such as the tool's role, which lasts until someone changes it) comes before that sentence.
   const unpricedLine = unpriced ? `${from}: ${unpriced}` : undefined;
   out.earlier_rounds = roundsLine ? `${from}: ${[roundsLine, unpriced].filter(Boolean).join(" ")}` : (refusal("earlier_rounds") ?? unpricedLine);
+
+  // What YouGrow left out of an item says so after its figures, never silently: a list cut short or
+  // in a form the connector can't read, and a round whose cash raised is in more than one entry.
+  for (const item of Object.keys(CAP_TABLE_ITEMS) as CapTableItem[]) {
+    const kinds = new Set(CAP_TABLE_ITEMS[item].map((p) => t.missing?.[p]));
+    const left = [
+      kinds.has("shape") ? CAP_TABLE_COPY.shapeRoom(t.connector) : null,
+      kinds.has("cut") ? CAP_TABLE_COPY.cutRoom(t.connector) : null,
+      item === "earlier_rounds" && t.split ? CAP_TABLE_COPY.splitRoom(t.connector) : null,
+    ].filter(Boolean);
+    if (left.length) out[item] = out[item] ? `${out[item]} ${left.join(" ")}` : `${from}: ${left.join(" ")}`;
+  }
 
   for (const k of Object.keys(out) as CapTableItem[]) if (!out[k]) delete out[k];
   return out;

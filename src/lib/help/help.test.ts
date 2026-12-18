@@ -3367,7 +3367,8 @@ describe("The cap table in the Raise kit (RAISE_CAP_TABLE_ENABLED)", () => {
     expect(text).toContain('A figure copied from the list is never flagged as made up, whatever its size or currency, such as "4" share classes or "CHF 1,500,000", when it is copied whole: $2M, 2 Cr, 2 francs, 2% or 2 times is still flagged when the list shows 2 SAFEs.');
     expect(text).toContain("money with its currency shown");
     expect(text).toContain("When your tool lists two or more rounds with cash, each in one entry and every one naming its cash in the same currency, it also gives raised to date, the sum of those rounds.");
-    expect(text).toContain("When it is something only a person can change, such as your tool's login not seeing part of it, your tool giving some amounts with no currency, or a round's cash in more than one entry, it says what, and every save is checked this way until it changes.");
+    expect(text).toContain("When it is something only a person can change, such as your tool's login not seeing part of it, your tool giving some amounts with no currency, some figures in a form YouGrow can't read or more rows than YouGrow reads at once, or a round's cash in more than one entry, it says what, and every save is checked this way until it changes.");
+    expect(md("data-room", { raiseCapTable: true })).toContain("When your tool gives some figures in a form YouGrow can't read, or more rows than YouGrow reads at once, the line says what YouGrow left out, and a round whose cash is in more than one entry says that it shows only the first.");
     // The page asks again only when the read failed or took too long, as the code does.
     expect(text).toContain("when the read failed or took too long, the page asks once more");
     expect(text).not.toContain("and the page asks again");

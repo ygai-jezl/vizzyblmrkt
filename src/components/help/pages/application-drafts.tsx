@@ -142,8 +142,9 @@ export default function ApplicationDraftsHelp({
               The application opens at once, and YouGrow asks your cap table tool for the figures just after. When you save, it waits up to
               a few seconds for them. If your tool can&apos;t be read whole, the answers are checked with what was read, and a flagged
               figure says it couldn&apos;t be checked. The list says why. When it is something only a person can change, such as your
-              tool&apos;s login not seeing part of it, your tool giving some amounts with no currency, or a round&apos;s cash in more than
-              one entry, it says what, and every save is
+              tool&apos;s login not seeing part of it, your tool giving some amounts with no currency, some figures in a form YouGrow
+              can&apos;t read or more rows than YouGrow reads at once, or a round&apos;s cash in more than one entry, it says what, and
+              every save is
               checked this way until it changes. When it is just now, such as too many reads, it says so, and when the read failed or
               took too long, the page asks once more. Decks, investor updates and Ask the room never show cap table figures.
             </li>

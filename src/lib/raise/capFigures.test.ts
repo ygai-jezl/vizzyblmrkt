@@ -621,6 +621,18 @@ describe("each brand language's words for a figure (FIGURE_WORDS)", () => {
   });
 });
 
+describe("ranges", () => {
+  it("read a lower bound with the upper bound's scale only across a bare dash, a tilde or a spaced range word", () => {
+    for (const t of ["We reach 10-12 million patients", "10\u201312 million", "1.5\u301c2M", "1.5\u304b\u30892M", "1,5 bis 2 Millionen", "1.5 to 2 million"]) {
+      const lower = t.startsWith("1") && !t.startsWith("10") ? 1_500_000 : 10_000_000;
+      expect(readsAs(t, lower, null), t).toBe(true);
+    }
+    for (const t of ["Chapter 10 \u2014 15 million reasons to care.", "Step 12 - 20M rows migrated.", "Step 12 \u2013 20M rows"]) {
+      expect(capFigureReadingsIn(t).flatMap((f) => f.readings).filter((r) => r.value >= 10_000_000 && r.value < 15_000_000), t).toEqual([]);
+    }
+  });
+});
+
 describe("one dot group", () => {
   it("reads both ways, as a decimal and as a group of thousands, in its currency", () => {
     for (const [text, values, currency] of [

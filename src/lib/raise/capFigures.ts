@@ -1174,8 +1174,12 @@ function figureOf(fd: Found, preShared: boolean, postShared: boolean, given?: st
 /** What may sit between two parts of one number: spaces alone, or nothing after a Chinese, Japanese or Korean scale. */
 const JOIN = /^[ \t]{0,8}$/;
 
-/** Between the two bounds of a range: a dash, a tilde or a wave dash, or "to" in a brand language. */
-const RANGE_TO = /^[^\S\r\n]*(?:[-~\u2013\u2014\u301c]|to|bis|\u00e0|a|al|at\u00e9|tot|till|til|do)[^\S\r\n]*$/iu;
+/**
+ * Between the two bounds of a range: a hyphen or an en dash with no spaces ("10-12", "1.5\u20132M"), a
+ * tilde or a wave dash, or "to" in a brand language, with spaces ("1,5 bis 2", "1.5\u301c2", "1.5\u304b\u30892").
+ * A spaced dash, or an em dash, sets two things apart ("Chapter 10 \u2014 15 million reasons", "Step 12 - 20M rows").
+ */
+const RANGE_TO = /^(?:[-\u2013]|[^\S\r\n]*(?:[~\u301c]|\u304b\u3089)[^\S\r\n]*|[^\S\r\n]+(?:to|bis|\u00e0|a|al|at\u00e9|tot|till|til|do)[^\S\r\n]+)$/iu;
 /** Or "and", when "between" is right before the lower bound ("between 1.5 and 2 million", "zwischen 1,5 und 2 Millionen"). */
 const RANGE_AND = /^[^\S\r\n]+(?:and|und|et|y|e|en|och|og|ja|i)[^\S\r\n]+$/iu;
 const BETWEEN = /(?:between|zwischen|entre|tra|fra|tussen|mellan|mellem|mi\u0119dzy)[^\S\r\n]+$/iu;

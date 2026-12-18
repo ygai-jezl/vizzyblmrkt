@@ -1182,8 +1182,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["CAP", "nineteen million, eight hundred and fifty thousand dollars"], // Known limit: a join across a comma.
   ["JPY:124000000", "\u4e00\u5104\u4e8c\u5343\u56db\u767e\u4e07\u5186"], // Known limit: numbers in kanji.
   ["CAP", "19 850\n000 USD"], // Known limit: a line break inside a figure.
-  ["USD:19850000", "Chapter 10 \u2014 15 million reasons to care."],
-  ["SEED", "Step 12 - 20M rows migrated."],
   ["SEED", "SDG 10 is a shared goal."],
   ["SEED", "J'ai pris le TOP 10 des clients."],
   ["M7C", "Fair market value: PHP 45"],

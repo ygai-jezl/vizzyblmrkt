@@ -61,6 +61,11 @@ const TOKENS = [
   ["{{block.insight}}", "The product's insight for this person"],
 ] as const;
 
+/** The What's new block (LIFECYCLE_WHATS_NEW_BLOCK_ENABLED), offered after the others while on. */
+const WHATS_NEW_TOKEN = ["{{block.whats_new}}", "Your product's latest approved What's new section, the same for everyone"] as const;
+const productTokensFor = (whatsNew: boolean) => (whatsNew ? [...TOKENS, WHATS_NEW_TOKEN] : TOKENS);
+const WHATS_NEW_SAMPLE = "## What's new\n\n- (Your product's latest approved What's new section appears here. With none from the last 14 days, nothing shows.)";
+
 /** A welcome journey's tokens; `w` names the launch, or the idea while the words are on. */
 const waitlistTokens = (w: IdeaWord) =>
   [
@@ -100,7 +105,7 @@ function renderWaitlistPreview(
   return { subject: c.subject, html: c.html };
 }
 
-function sampleValues(catalog: ConnectionCatalog | undefined, productName: string, brand: string, postalAddress: string | null): RenderValues {
+function sampleValues(catalog: ConnectionCatalog | undefined, productName: string, brand: string, postalAddress: string | null, whatsNew = false): RenderValues {
   const steps = [...(catalog?.onboardingSteps ?? [])].sort((a, b) => a.order - b.order);
   return {
     user: { id: "preview", first_name: "Alex", email: "alex@example.com" },
@@ -111,6 +116,7 @@ function sampleValues(catalog: ConnectionCatalog | undefined, productName: strin
     checklist: steps.map((s, i) => ({ label: s.label, done: i === 0, url: s.url ?? null })),
     insight: { sentence: "(The product's insight for this person appears here.)", aiLine: null },
     footer: { brand, unsubscribeUrl: "#", managePreferencesUrl: "#", privacyUrl: "#", postalAddress },
+    ...(whatsNew ? { whatsNew: { markdown: WHATS_NEW_SAMPLE } } : {}),
   };
 }
 
@@ -129,6 +135,7 @@ export function PoolsEditor({
   onChange,
   waitlist = false,
   translations = null,
+  whatsNewBlock = false,
 }: {
   pools: ContentPool[];
   fields: FieldOption[];
@@ -148,10 +155,14 @@ export function PoolsEditor({
   waitlist?: boolean;
   /** Each email's language tabs (ASSET_TRANSLATIONS_ENABLED); null = none, as before. */
   translations?: PoolTranslations | null;
+  /** Offer {{block.whats_new}} and preview it (LIFECYCLE_WHATS_NEW_BLOCK_ENABLED); product journeys only. */
+  whatsNewBlock?: boolean;
 }) {
   const current = pools.find((p) => p.id === focusPoolId) ?? pools[0] ?? null;
   const w = ideaWord(useWords().ideas);
-  const values = useMemo(() => sampleValues(catalog, productName, brand, postalAddress), [catalog, productName, brand, postalAddress]);
+  const offerWhatsNew = whatsNewBlock && !waitlist;
+  const values = useMemo(() => sampleValues(catalog, productName, brand, postalAddress, offerWhatsNew), [catalog, productName, brand, postalAddress, offerWhatsNew]);
+  const productTokens = productTokensFor(offerWhatsNew);
 
   const setPool = (id: string, patch: Partial<ContentPool>) => onChange(pools.map((p) => (p.id === id ? { ...p, ...patch } : p)));
   const setItems = (pool: ContentPool, items: PoolItem[]) => setPool(pool.id, { items });
@@ -197,7 +208,7 @@ export function PoolsEditor({
         <details className="mt-4 rounded-md border border-neutral-200 p-2 text-xs dark:border-neutral-800">
           <summary className="cursor-pointer font-medium">Personalisation tokens</summary>
           <ul className="mt-2 space-y-1.5">
-            {(waitlist ? waitlistTokens(w) : TOKENS).map(([t, d]) => (
+            {(waitlist ? waitlistTokens(w) : productTokens).map(([t, d]) => (
               <li key={t}>
                 <code className="break-all font-mono">{t}</code>
                 <div className="text-neutral-500">{d}</div>
@@ -270,6 +281,7 @@ export function PoolsEditor({
                   waitlist={waitlist ? { launchName: productName, brand, arm: current.abTest ? (i === 0 ? "Control" : `Variant ${String.fromCharCode(65 + i)}`) : null } : null}
                   poolId={current.id}
                   translations={translations}
+                  whatsNewBlock={offerWhatsNew}
                   onChange={(next) => setItems(current, current.items.map((x, j) => (j === i ? next : x)))}
                   onMove={(dir) => {
                     const items = [...current.items];
@@ -353,6 +365,7 @@ function ItemEditor({
   waitlist,
   poolId,
   translations,
+  whatsNewBlock,
   onChange,
   onMove,
   onRemove,
@@ -369,6 +382,8 @@ function ItemEditor({
   waitlist: { launchName: string; brand: string; arm: string | null } | null;
   poolId: string;
   translations: PoolTranslations | null;
+  /** Edit mode's Merge values include {{block.whats_new}} (LIFECYCLE_WHATS_NEW_BLOCK_ENABLED). */
+  whatsNewBlock: boolean;
   onChange: (next: PoolItem) => void;
   onMove: (dir: -1 | 1) => void;
   onRemove: () => void;
@@ -502,7 +517,7 @@ function ItemEditor({
               primaryLabel="Done"
               draftKey={`pool:${item.id}`}
               maxChars={20000}
-              tokens={tokensOf(waitlist ? WAITLIST_TOKENS : TOKENS)}
+              tokens={tokensOf(waitlist ? WAITLIST_TOKENS : productTokensFor(whatsNewBlock))}
               onSave={(body) => {
                 set({ body, layout: null });
                 return true;

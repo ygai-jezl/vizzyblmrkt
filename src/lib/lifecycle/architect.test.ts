@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { NO_USAGE } from "@/lib/agents/gemini";
 import type { ConnectionCatalog } from "@/lib/types/productConnection";
 import { buildProductOnboardingDraft } from "./templates/productOnboarding";
@@ -63,7 +63,20 @@ describe("tidyCopy", () => {
     expect(out).not.toContain("{{fact.sov}}");
     expect(out).toContain("{{block.insight}}");
   });
+
+  it("keeps the What's new block only while it is on, and keeps one the email already had", () => {
+    const written = "<p>Hi!</p>\n{{block.whats_new}}";
+    expect(tidyCopy(written, [])).not.toContain("{{block.whats_new}}");
+    vi.stubEnv("LIFECYCLE_WHATS_NEW_BLOCK_ENABLED", "true");
+    expect(tidyCopy(written, [])).not.toContain("{{block.whats_new}}"); // What's new itself is still off
+    vi.stubEnv("NEWSLETTER_WHATS_NEW_ENABLED", "true");
+    expect(tidyCopy(written, [])).toContain("{{block.whats_new}}");
+    vi.unstubAllEnvs();
+    expect(tidyCopy("<p>Hi!</p>", ["block.whats_new"])).toContain("{{block.whats_new}}");
+  });
 });
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe("architectLifecycleDraft", () => {
   it("writes fresh copy for every email, keeping each email's blocks", async () => {

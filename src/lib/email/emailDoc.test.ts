@@ -27,6 +27,8 @@ describe("emailToEditorHtml", () => {
     );
     // A token inside a sentence stays where it is.
     expect(emailToEditorHtml("<p>See {{block.insight}} below</p>")).toBe("<p>See {{block.insight}} below</p>");
+    // The What's new block (Work task 39) too.
+    expect(emailToEditorHtml("<p>Hi,</p>\n{{block.whats_new}}\n<p>Bye.</p>")).toBe("<p>Hi,</p>\n<p>{{block.whats_new}}</p>\n<p>Bye.</p>");
   });
 
   it("is empty for an empty body", () => {

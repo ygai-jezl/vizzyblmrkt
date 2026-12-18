@@ -84,8 +84,10 @@ export type MessageClass = z.infer<typeof MessageClass>;
 /**
  * One email in a pool. `body` is HTML (or plain text) that may contain merge
  * tokens ({{user.first_name|there}}, {{fact.x}}, {{next_step.url}}…) and dynamic
- * blocks ({{block.checklist}}, {{block.next_step}}, {{block.insight}}), rendered
- * per recipient at send time. A `letter` is a plain founder-style note.
+ * blocks ({{block.checklist}}, {{block.next_step}}, {{block.insight}}, and
+ * {{block.whats_new}}, the product's approved What's new section, the same for
+ * everyone), rendered per recipient at send time. A `letter` is a plain
+ * founder-style note.
  */
 export const PoolItemSchema = z.object({
   id: z.string().regex(SLUG),

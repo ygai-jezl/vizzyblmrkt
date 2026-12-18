@@ -14,6 +14,7 @@ from root_agent_pkg.sub_agents.lifecycle_ops.prompts.instruction import (
     DATE_START_ADDENDUM,
     JOURNEY_LINKS_ADDENDUM,
     JOURNEY_STYLE_ADDENDUM,
+    WHATS_NEW_BLOCK_ADDENDUM,
     LIFECYCLE_OPS_INSTRUCTION,
 )
 from root_agent_pkg.sub_agents.lifecycle_ops.tools import lifecycle_client as lc
@@ -440,3 +441,34 @@ def test_the_companies_rule_after_a_company_read_until_one_says_they_are_off():
     assert COMPANY_FIELDS_ADDENDUM not in build_lifecycle_ops_instruction(_ctx({"companyFieldsEnabled": False}))
     text = " ".join(COMPANY_FIELDS_ADDENDUM.split())
     assert "never who they are" in text and "only read" in text
+
+
+def test_the_whats_new_block_rule_only_while_the_block_is_on():
+    assert build_lifecycle_ops_instruction(_ctx({"whatsNewBlockEnabled": False})) == LIFECYCLE_OPS_INSTRUCTION
+    on = build_lifecycle_ops_instruction(_ctx({"whatsNewBlockEnabled": True}))
+    assert on == LIFECYCLE_OPS_INSTRUCTION + "\n\n" + WHATS_NEW_BLOCK_ADDENDUM
+    # After the date rules, before the look rules.
+    every = build_lifecycle_ops_instruction(_ctx({"dateStartEnabled": True, "whatsNewBlockEnabled": True, "journeyStyleEnabled": True}))
+    assert every == "\n\n".join([LIFECYCLE_OPS_INSTRUCTION, DATE_START_ADDENDUM, WHATS_NEW_BLOCK_ADDENDUM, JOURNEY_STYLE_ADDENDUM])
+
+
+def test_the_whats_new_block_rule_never_lets_vizzy_write_product_news():
+    rule = WHATS_NEW_BLOCK_ADDENDUM
+    assert "{{block.whats_new}}" in rule
+    assert "write no product news" in rule
+    assert "a person approved" in rule
+    assert "get_whats_new" in rule
+    assert "\u2014" not in rule and "\u2013" not in rule
+
+
+def test_every_context_read_rewrites_the_whats_new_block_flag(monkeypatch):
+    monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example.com")
+    state = {"ctxToken": "tok", "whatsNewBlockEnabled": True}
+    replies = iter([{"connections": []}, {"whatsNewBlock": {"enabled": True}}])
+    monkeypatch.setattr(lc, "_request", lambda *_a, **_k: (200, json.dumps(next(replies))))
+    lc.get_context(state)
+    assert state["whatsNewBlockEnabled"] is False
+    assert build_lifecycle_ops_instruction(_ctx(state)) == LIFECYCLE_OPS_INSTRUCTION
+    lc.get_context(state)
+    assert state["whatsNewBlockEnabled"] is True
+    assert WHATS_NEW_BLOCK_ADDENDUM in build_lifecycle_ops_instruction(_ctx(state))

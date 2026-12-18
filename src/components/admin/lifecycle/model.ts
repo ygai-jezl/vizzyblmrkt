@@ -112,6 +112,8 @@ export interface JourneyDetail {
     sendTracking?: boolean;
     /** Each person in a product journey opens their own page (AUDIENCE_PERSON_VIEW); only sent while on. */
     personView?: boolean;
+    /** Product journey emails offer {{block.whats_new}} (LIFECYCLE_WHATS_NEW_BLOCK_ENABLED); only sent while on. */
+    whatsNewBlock?: boolean;
     /** Each email's language tabs (ASSET_TRANSLATIONS_ENABLED, 2+ languages, the brand's feature); only sent while on. */
     translations?: boolean;
     /** The journey's own Email style in Settings and the preview; only sent while on. */

@@ -9,7 +9,8 @@ written by the same reads and by the journey style tools), it adds the rule for 
 journey's own look and points the Email style rule at it. Where journeys can continue
 from one another (`journeyLinksEnabled`, written by the same reads), it adds how to
 build one that does; likewise how to branch on a date fact (`dateFactsEnabled`) and how
-to build a journey that starts when a date passes (`dateStartEnabled`). Where one person's
+to build a journey that starts when a date passes (`dateStartEnabled`), and how to use the
+What's new block (`whatsNewBlockEnabled`). Where one person's
 situation can be read (`personBriefEnabled`, written by the same reads, or a `personId` in the
 session: the app only names the person in view while it can), it adds how to read them and
 the rules for it; and where a plan can be drafted for that person (`personPlansEnabled`,
@@ -40,6 +41,7 @@ from .prompts.instruction import (
     PERSON_BRIEF_ADDENDUM,
     PERSON_FIELDS_ADDENDUM,
     PERSON_PLANS_ADDENDUM,
+    WHATS_NEW_BLOCK_ADDENDUM,
 )
 
 if TYPE_CHECKING:
@@ -83,6 +85,8 @@ def build_lifecycle_ops_instruction(ctx: "ReadonlyContext") -> str:
         parts.append(DATE_FACTS_ADDENDUM)
     if state and state.get("dateStartEnabled"):
         parts.append(DATE_START_ADDENDUM)
+    if state and state.get("whatsNewBlockEnabled"):
+        parts.append(WHATS_NEW_BLOCK_ADDENDUM)
     journey_styles = bool(state and state.get("journeyStyleEnabled"))
     if state and state.get("emailStyleConfigured"):
         parts.append(

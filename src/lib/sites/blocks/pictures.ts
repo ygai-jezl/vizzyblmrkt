@@ -35,5 +35,8 @@ export interface PagePictureChoice extends PagePicture {
   createdAt: string;
 }
 
+/** The most a page's pictures may weigh together, in bytes, before the checks advise. Change it here. */
+export const PAGE_PICTURES_BUDGET = 1_000_000;
+
 /** The most a page picture may be: what an upload or a copy from Images is held to. */
 export const PAGE_PICTURE_LIMITS = { bytes: 4 * 1024 * 1024, width: 4096, height: 4096, count: 20 } as const;

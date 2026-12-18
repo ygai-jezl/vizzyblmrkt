@@ -3,7 +3,7 @@ import { TEXT_CONTRAST, type PageTokens } from "@/lib/looks/tokens";
 import { contrastBetween } from "@/lib/raise/docs/theme";
 import type { PageCheck } from "@/lib/types/sitePage";
 import { PAGE_WEIGHT_BUDGET, textPairs } from "../blocks/layouts";
-import { shownPicture, type PagePictures } from "../blocks/pictures";
+import { PAGE_PICTURES_BUDGET, shownPicture, type PagePictures } from "../blocks/pictures";
 import { blockOf, findBlock, isSafeLink, type Block, type PageDraft } from "../blocks/schema";
 import { CHECK_WORDS, checkLine } from "../words";
 
@@ -45,8 +45,7 @@ export interface CheckInput {
   pictures?: PagePictures;
 }
 
-/** The most a page's pictures may weigh together, in bytes, before the check advises. Change it here. */
-export const PAGE_PICTURES_BUDGET = 1_000_000;
+export { PAGE_PICTURES_BUDGET };
 
 /** Bytes as whole KB, as the checks say them. */
 const kb = (bytes: number) => Math.max(1, Math.round(bytes / 1000)).toLocaleString("en-GB");

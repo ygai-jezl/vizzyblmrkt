@@ -6,7 +6,8 @@ import type { HelpBodyProps } from "@/lib/help/pages";
 import { ideaWord } from "@/lib/nav/terms";
 import { place } from "@/lib/nav/places";
 import { PAGE_LOOK_WORDS } from "@/lib/looks/words";
-import { CHECK_WORDS, checkLine, PAGE_CARD_WORDS, SITE_EDITOR_WORDS, SITE_PAGE_ERRORS, SITE_PAGE_WORDS, sitePageLine } from "@/lib/sites/words";
+import { CHECK_WORDS, checkLine, PAGE_CARD_WORDS, PAGE_PICTURE_WORDS, SITE_EDITOR_WORDS, SITE_PAGE_ERRORS, SITE_PAGE_WORDS, sitePageLine } from "@/lib/sites/words";
+import { PAGE_PICTURE_LIMITS, PAGE_PICTURES_BUDGET } from "@/lib/sites/blocks/pictures";
 import { isSitesFullEditorEnabled, isVizzySitesEnabled } from "@/lib/sites/flags";
 import { HIDEABLE_BLOCKS, type HideableKind } from "@/lib/sites/blocks/schema";
 import { CARD_WORDS, EDITOR_WORDS, LOOK_REASONS, WAY_IN_WORDS } from "@/lib/sites/vizzy/words";
@@ -23,7 +24,8 @@ import { CREDIT_ACTIONS } from "@/lib/plans/credits";
  * change, quoted from src/lib/sites/vizzy/words.ts, and what it costs.
  * With SITES_FULL_EDITOR_ENABLED (`sitesFullEditor`, Work task 25), every block and what it shows,
  * arranging the page (add, move, hide, remove, by mouse and by keyboard), the Leaderboard's and
- * Status check's rules, Tablet, and their messages.
+ * Status check's rules, Tablet, page pictures (made smaller and stripped of their details, public,
+ * described, copied from Images), the Image band, View a version, and their messages.
  */
 export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzySites = isVizzySitesEnabled(), sitesFullEditor = isSitesFullEditorEnabled() }: HelpBodyProps = {}) {
   const full = sitesFullEditor;
@@ -168,6 +170,61 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
             <li>
               A screen reader hears each change, for example &quot;{W.moved(W.blocks.how_it_works, 4, 8, W.blocks.waitlist)}&quot;, and each
               Undo or Redo of one, for example &quot;{W.undoneSay} {W.backSay(W.blocks.faq)}&quot;. Escape lets the selected block go.
+            </li>
+          </UL>
+
+          <H2 id="pictures">Add pictures</H2>
+          <P>The Hero can have a picture under its button, and the Image band is one wide picture with a caption.</P>
+          <Steps>
+            <li>
+              Press <strong>{SITE_PAGE_WORDS.edit}</strong>. In <strong>{W.fieldsTitle}</strong>, under the Hero or the Image band, press{" "}
+              <strong>{W.choosePicture}</strong>.
+            </li>
+            <li>
+              In <strong>{W.pickerPageTab}</strong>, pick one of your page pictures, or press <strong>{W.pickerUpload}</strong> to add one.
+              Or open <strong>{W.pickerImagesTab}</strong> and press <strong>{W.pickerCopyShort}</strong> on one of your brand&apos;s images
+              in YouGrow.
+            </li>
+            <li>
+              In <strong>{W.fields.pictureDescription}</strong>, say what the picture shows, then press <strong>{W.pickerUse}</strong>.
+            </li>
+          </Steps>
+          <UL>
+            <li>
+              Before a picture leaves your device, your browser makes it smaller: at most 2,000 pixels wide, and about 1 MB when it can
+              be. A photo is saved again, so it turns the right way up. Pictures with see-through parts stay PNG.
+            </li>
+            <li>
+              PNG, JPG and WebP pictures that don&apos;t move. Each can be up to 4 MB and {PAGE_PICTURE_LIMITS.width.toLocaleString("en-GB")}{" "}
+              pixels on each side, and a brand keeps up to {PAGE_PICTURE_LIMITS.count} page pictures.
+            </li>
+            <li>
+              Every picture is kept without its details, such as where and when it was taken and the camera it came from, whichever tab it
+              came from.
+            </li>
+            <li>
+              Page pictures are public: anyone can see them on your page, and anyone with a picture&apos;s address can open it. Your
+              images in YouGrow stay private. {W.pickerImagesTab} makes a public copy, and says so before you copy: &quot;{W.pickerPublic}&quot;
+            </li>
+            <li>
+              The description is what people who can&apos;t see the picture hear or read instead. Leave it empty only when the picture is
+              decoration. The checks give advice for a picture with no description.
+            </li>
+            <li>
+              The Image band stays off the page until it has a picture; its caption is optional. Below the Hero, pictures load as visitors
+              scroll to them.
+            </li>
+            <li>
+              <strong>{W.pickerTakeOff}</strong> takes the picture off the block, and it stays in {W.pickerPageTab}.{" "}
+              <strong>{W.undo}</strong> takes back a picture as it takes back any change.
+            </li>
+            <li>
+              <strong>{W.pickerDeleteShort}</strong> in {W.pickerPageTab} deletes a picture for good. A picture on a draft or a live page
+              can&apos;t be deleted until it&apos;s taken off. An older version that had it shows without it.
+            </li>
+            <li>
+              The checks count pictures apart from the page, and give advice once a page&apos;s pictures come to more than{" "}
+              {(PAGE_PICTURES_BUDGET / 1000).toLocaleString("en-GB")} KB.
             </li>
           </UL>
         </>
@@ -389,7 +446,13 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
           [CHECK_WORDS.heading, <>Stops Publish. Every page needs one main heading.</>],
           [CHECK_WORDS.link, <>Stops Publish. Use an https address or an email address.</>],
           [CHECK_WORDS.weight, <>Advice. The page still works; it just loads slower on a weak connection.</>],
-          ...(full ? ([[CHECK_WORDS.leaderboardOff, <>Advice. The block stays off the page until the leaderboard is on.</>]] as Array<[string, ReactNode]>) : []),
+          ...(full
+            ? ([
+                [CHECK_WORDS.leaderboardOff, <>Advice. The block stays off the page until the leaderboard is on.</>],
+                [checkLine(CHECK_WORDS.pictureDescription, { field: "The Image band's picture" }), <>Advice. Press {W.changePicture} and fill in {W.fields.pictureDescription}.</>],
+                [checkLine(CHECK_WORDS.pictureWeight, { page: "96", pictures: "1,380" }), <>Advice. Upload a smaller copy, or use the picture on fewer blocks.</>],
+              ] as Array<[string, ReactNode]>)
+            : []),
         ]}
       />
       <P>
@@ -436,6 +499,14 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
         <strong>{SITE_PAGE_WORDS.liveBadge}</strong>. Press <strong>{SITE_PAGE_WORDS.restore}</strong> on an older one to put it back: it
         goes live again as a new version, and becomes the draft. Changes in the draft since the live version are lost.
       </P>
+      {full ? (
+        <P>
+          Press <strong>{W.view}</strong> on any version to look at it in place of the draft. A line at the top says which version and
+          when, for example &quot;{W.viewingLine(2, "10 Dec")}&quot; Press <strong>{SITE_PAGE_WORDS.restore}</strong> there to put it
+          back, or <strong>{W.backToDraft}</strong> to return to the draft just as you left it. If pictures in it were deleted since,
+          Restore says so first. Everyone on the team can look at a version.
+        </P>
+      ) : null}
       <P>Only admins can make, change, publish or restore a page. Everyone else on the team can open the draft, its checks and the preview.</P>
 
       <H2 id="reports">If someone reports the page</H2>
@@ -467,7 +538,25 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
           [SITE_PAGE_ERRORS.taken_down, <>See If someone reports the page, above.</>],
           [SITE_PAGE_ERRORS.forbidden, <>Ask an admin on your team.</>],
           [SITE_PAGE_ERRORS.failed, <>Try again in a minute. If it keeps happening, whoever runs your YouGrow can look at the logs.</>],
-          ...(full ? ([[W.leaderboardNone, <>Turn it on, then open the page again to add the Leaderboard.</>]] as Array<[string, ReactNode]>) : []),
+          ...(full
+            ? ([
+                [W.leaderboardNone, <>Turn it on, then open the page again to add the Leaderboard.</>],
+                [W.noPicture, <>Press {W.choosePicture} under the Image band in {W.fieldsTitle}.</>],
+                [PAGE_PICTURE_WORDS.tooLarge, <>Save a smaller copy and upload that.</>],
+                [W.pickerTooBig, <>Save a smaller copy and upload that.</>],
+                [PAGE_PICTURE_WORDS.badType, <>Save it as PNG, JPG or WebP. HEIC photos from a phone need saving as JPG first.</>],
+                [W.pickerCantRead, <>Open the picture on your device and save it again as PNG, JPG or WebP.</>],
+                [PAGE_PICTURE_WORDS.cantRead, <>Save one frame as a still picture, then upload that.</>],
+                [PAGE_PICTURE_WORDS.badSize, <>Save a smaller copy and upload that.</>],
+                [PAGE_PICTURE_WORDS.limit, <>Delete a picture you no longer use in {W.pickerPageTab}.</>],
+                [PAGE_PICTURE_WORDS.inUse, <>Take it off every block and draft that has it, then delete it.</>],
+                [PAGE_PICTURE_WORDS.imageGone, <>Someone deleted it from Images. Open {W.pickerImagesTab} again to see what&apos;s left.</>],
+                [PAGE_PICTURE_WORDS.failed, <>Try again in a minute.</>],
+                [W.pickerFailed, <>Check your connection, then try again.</>],
+                [W.viewFailed, <>Check your connection, then press {W.view} again.</>],
+                [W.restoreGone(1), <>Restore goes ahead without it. Afterwards, choose another picture for that block if you want one.</>],
+              ] as Array<[string, ReactNode]>)
+            : []),
           ...(vizzySites
             ? ([
                 [EDITOR_WORDS.adopted, <>Nothing to do, unless you want your words back: press {SITE_EDITOR_WORDS.undo}.</>],

@@ -113,6 +113,8 @@ vi.hoisted(() => {
   process.env.SITES_BLOCKS_ENABLED = "true";
   process.env.SITES_PUBLISH_ENABLED = "true";
   process.env.SITES_EDITOR_ENABLED = "true";
+  // Website builder slice 7: every block, arranging, page pictures and View a version, on Make a page.
+  process.env.SITES_FULL_EDITOR_ENABLED = "true";
   // Website builder slice 6: Vizzy plans, writes and changes an idea's page, on Make a page and Plan and usage.
   process.env.VIZZY_SITES_ENABLED = "true";
   // Page addresses proven by a tag (Work task 34), on Put your waitlist on any page and Grow your Base44 app.
@@ -374,6 +376,8 @@ function isAppMessage(message: string): boolean {
   if ((["lastTrashed", "lastGone", "lastNoAccess", "lastPublic", "lastLink"] as const).some((k) => ROOM_DRIVE_WORDS[k]("12 Dec") === message)) return true;
   // An idea page's privacy checks, filled with where the privacy policy link lives, as the check runner fills them.
   if ([CHECK_WORDS.privacyMissing, CHECK_WORDS.privacyDefault].some((t) => checkLine(t, { place: place("sending").label }) === message)) return true;
+  // An idea page's picture checks, filled with a made-up block and made-up sizes, as the checks fill them.
+  if (message === checkLine(CHECK_WORDS.pictureDescription, { field: "The Image band's picture" }) || message === checkLine(CHECK_WORDS.pictureWeight, { page: "96", pictures: "1,380" })) return true;
   // Who opened a Papermark link: the lines built from made-up counts, a made-up person and a made-up item.
   if ([ROOM_VIEWS_WORDS.opened(7, 3), ROOM_VIEWS_WORDS.more(1), ROOM_VIEWS_WORDS.more(2), ROOM_VIEWS_WORDS.outside(1), ROOM_VIEWS_WORDS.checked("just now")].includes(message)) return true;
   if (message === `${ROOM_VIEWS_WORDS.person("Ada Example", "2 days ago", "4 min")} · ${ROOM_VIEWS_WORDS.more(2)}`) return true;

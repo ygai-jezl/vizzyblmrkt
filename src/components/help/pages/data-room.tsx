@@ -278,8 +278,9 @@ export default function DataRoomHelp({
           <UL>
             <li>
               YouGrow reads it from a cap table connection on Settings › Connections › Connected that has both{" "}
-              <strong>{CONNECTED_COPY.members}</strong> and <strong>{CONNECTED_COPY.vizzy}</strong> ticked, each time the Room tab opens,
-              as the person who opened it. The read keeps no figure: the connection&apos;s activity only says who read it and when.
+              <strong>{CONNECTED_COPY.members}</strong> and <strong>{CONNECTED_COPY.vizzy}</strong> ticked, each time the Room tab opens
+              with at least one of these three items shown, as the person who opened it. With all three hidden, or on a list without
+              them, nothing is read. The read keeps no figure: the connection&apos;s activity only says who read it and when.
             </li>
             <li>
               Totals only: fully diluted shares, share classes, the option pool, the latest round and the cash it raised, the latest

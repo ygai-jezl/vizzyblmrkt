@@ -90,13 +90,24 @@ export function capLinesByItem(lines: CapTableItemLines): Record<string, string>
   return Object.fromEntries(Object.entries(lines).filter(([, v]) => !!v).map(([k, v]) => [`s_${k}`, v as string]));
 }
 
+/** The starter items the cap table's lines sit under. */
+export const CAP_ITEMS: readonly string[] = ["s_cap_table", "s_option_pool", "s_earlier_rounds"];
+
+/**
+ * The first cap item the room shows, or null. A hidden item doesn't count, and a list without any
+ * (the funding list) has none: then the cap table isn't read at all.
+ */
+export function capItemShown(items: readonly Pick<RoomItemView, "id">[]): string | null {
+  return items.find((i) => CAP_ITEMS.includes(i.id))?.id ?? null;
+}
+
 /**
  * The cap table's lines by item, asked for after the tab opens. None when the cap table is off for
  * the brand (404, or 403 for a plan without the Raise kit); when the ask gets no answer it can read
- * (a 500, the network), a line under the Cap table item says so, never silence.
+ * (a 500, the network), a line under the first cap item the room shows says so, never silence.
  */
-export async function loadCapLines(get: typeof fetch = fetch): Promise<Record<string, string>> {
-  const lost = { s_cap_table: CAP_TABLE_COPY.roomLost };
+export async function loadCapLines(get: typeof fetch = fetch, under = "s_cap_table"): Promise<Record<string, string>> {
+  const lost = { [under]: CAP_TABLE_COPY.roomLost };
   try {
     const res = await get(ROOM_CAP_TABLE_API, { headers: { accept: "application/json" } });
     if (!res.ok) return res.status === 403 || res.status === 404 ? {} : lost;
@@ -197,18 +208,20 @@ export function RoomView({
       // The next change or reload shows it.
     }
   }, []);
-  // The cap table is read live from the brand's tool after the tab opens, so the room shows at once.
+  // The cap table is read live from the brand's tool after the tab opens, so the room shows at once,
+  // and only while the room shows an item its lines sit under: no read for lines nobody sees.
   const [capLines, setCapLines] = useState<Record<string, string>>({});
+  const capAt = capTable ? capItemShown(room.items) : null;
   useEffect(() => {
-    if (!capTable) return;
+    if (!capAt) return;
     let gone = false;
-    void loadCapLines().then((lines) => {
+    void loadCapLines(fetch, capAt).then((lines) => {
       if (!gone) setCapLines(lines);
     });
     return () => {
       gone = true;
     };
-  }, [capTable]);
+  }, [capAt]);
 
   const subscribe = shell?.onCanvasSaved ?? null;
   useEffect(() => {

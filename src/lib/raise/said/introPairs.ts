@@ -19,6 +19,7 @@ import {
   joinNameSets,
   LINK,
   markNamed,
+  SPELLED_EMAIL,
   namedWords,
   type IntroSide,
   type NameSet,
@@ -194,7 +195,7 @@ export function namedIn(names: IntroNames, pairs: ReadonlyArray<Pick<IntroPair, 
  */
 export function namesSomeone(text: string, names: IntroNames, named: NameSet, opts: { example?: boolean } = {}): boolean {
   const checked = opts.example
-    ? joinNameSets(named, { ...emptyNameSet(), cap: new Set([...names.takeOutCap, ...otherEveryday(named)]), any: new Set(writtenNames(named)) })
+    ? joinNameSets(named, { ...emptyNameSet(), cap: names.takeOutCap, any: new Set(writtenNames(named)) })
     : named;
   if (holdsNameRun(text, { subject: opts.example }) || holdsNamed(text, checked, { rule: !opts.example })) return true;
   for (const { check } of names.scrubbers) if (check.names(text)) return true;
@@ -212,7 +213,8 @@ function writtenNames(named: NameSet): string[] {
 
 /**
  * The names in `named` that are plain words only in another language ("uma", "mai", "clara"): out of
- * what the model sees in any case, and in an example counted wherever written with a capital.
+ * what the model sees in any case, so a rule or example counts them only mid sentence, as written
+ * with a capital ("Thank Uma for the intro."), and "Una chiamata?" or "Olá [name]," stay.
  */
 function otherEveryday(named: NameSet): string[] {
   return [...named.mid].filter((f) => isOtherEveryday(f) && !isEverydayName(f));
@@ -245,7 +247,7 @@ export function scrubIntroText(
     if (text.includes("@") || other.parts.some((part) => hay.includes(part))) scrubbed = other.scrub(scrubbed);
   }
   // Links first, so a word taken out of the middle of one can't leave the rest of it behind.
-  const facts = scrubbed.replace(LINK, "[link]").replace(HANDLE, "[handle]").replace(PHONE, "[phone]").replace(FIGURE, "[figure]");
+  const facts = scrubbed.replace(SPELLED_EMAIL, "[email]").replace(LINK, "[link]").replace(HANDLE, "[handle]").replace(PHONE, "[phone]").replace(FIGURE, "[figure]");
   // Everyday names ("Max", "Will") are out wherever written with a capital; in lower case they are the
   // word. One that is a plain word only in another language ("Uma", "Mai") is out in any case, so the
   // check may read it in lower case as the word ("termine com uma pergunta").

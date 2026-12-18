@@ -687,3 +687,56 @@ describe("names in handles and file names, firm words that are greetings, and sm
     for (const rule of ["Comece com Bom Dia e o nome.", "Dai del lei all'investitore.", "Niet meer dan drie zinnen."]) expect(namesSomeone(rule, names, named), rule).toBe(false);
   });
 });
+
+describe("quoted sign offs, names beside digits and symbols, French and Italian elision, and greetings in other languages", () => {
+  // Made-up investors: Thomas Reed, Giulia Testoni (at Alven Capital), Marco Testini (at Atomico), Ada
+  // Kort, Ben Snel and Lucia Bueno. Priya and Antoine are made-up people the intros mention.
+  const people = [
+    { name: "Thomas Reed", firm: "" },
+    { name: "Giulia Testoni", firm: "Alven Capital" },
+    { name: "Marco Testini", firm: "Atomico" },
+    { name: "Ada Kort", firm: "" },
+    { name: "Ben Snel", firm: "" },
+    { name: "Lucia Bueno", firm: "" },
+  ];
+  const names = introNamesFrom(people.map((p, i) => ({ id: `ct_${i}`, name: p.name, email: null, firm: p.firm, routeIn: "" })));
+  const toSide = (body: string, channel: "email" | "linkedin" = "linkedin") => ({ channel, subject: "", body, offered: { subject: "", body: "Hi there, we build clinic scheduling. Open to a call?" } });
+  const sent = [
+    "Hi Giulia, we help physio clinics fill empty slots. Priya suggested I write. Her Signal is priya92.ok, her files are priya2024.pdf, priya1@kestrel, priya88, #priya, priya+deals or signal:priya, or write priya at kestrel dot vc. Worth a call?",
+    "Bonjour Giulia, j'ai vu l'annonce d'Alven sur la santé. Je viens de la part d'Antoine, comme me l'a dit de Antoine Testard. Un appel ?",
+    "Ciao Marco, ho letto l'ultimo post dell'Atomico. Caro Marco, ti va una chiamata?",
+    "Hi Ada,\n\nPatient no-shows cost physio clinics a day a week. We built a patient-first booking tool. Worth a call next week?\n\nBest,\nJez",
+  ];
+  const named = namedIn(names, sent.map((b) => toSide(b)));
+  const seen = (i: number, text: string) => scrubIntroText(text, names.people.get(`ct_${i}`)!, names, named, names.own.get(`ct_${i}`));
+
+  it("refuses a short name in a quoted sign off in a rule", () => {
+    for (const line of ['Say "thanks, tom" when he made the intro.', 'End with "Thanks, tom".']) expect(namesSomeone(line, names, named), line).toBe(true);
+  });
+
+  it("doesn't take a name beside digits or symbols, or in a spelled out address, as proof it is a plain word", () => {
+    const shown = seen(1, sent[0]!);
+    expect(shown).not.toMatch(/priya/i);
+    expect(shown).toContain("[email]");
+    expect(namesSomeone("Say Priya suggested the intro in the first line.", names, named)).toBe(true);
+  });
+
+  it("reads the word after an elided article as a word of its own", () => {
+    const fr = seen(1, sent[1]!);
+    expect(fr).toContain("l'annonce d'[name]");
+    expect(fr).not.toContain("Antoine");
+    expect(seen(2, sent[2]!)).toContain("dell'[name]");
+    for (const line of ["Citez l'annonce d'Alven en ouverture.", "Dites que vous venez de la part d'Antoine.", "Cita il post dell'Atomico nella prima riga."]) expect(namesSomeone(line, names, named), line).toBe(true);
+  });
+
+  it("keeps a word written in lower case only in hyphenated words as a plain word", () => {
+    expect(seen(3, sent[3]!)).toContain("Patient no-shows cost");
+    expect(namesSomeone("Patient no-shows are the hook: lead with them.", names, named)).toBe(false);
+  });
+
+  it("keeps rules and examples with greetings in other languages, and surnames that are plain words", () => {
+    for (const rule of ["Usa Hola en LinkedIn.", "Évitez Cher en ouverture.", "Gebruik Hoi op LinkedIn.", "Usa Caro con chi conosci già.", "Apri con Caro, poi il nome.", "Houd het kort.", "Kom snel ter zake.", "Es bueno cerrar con una pregunta."])
+      expect(namesSomeone(rule, names, named), rule).toBe(false);
+    for (const example of ["Caro [name], ti va una chiamata?", "Olá [name], ajudamos clínicas a preencher horários vazios. Uma chamada?"]) expect(namesSomeone(example, names, named, { example: true }), example).toBe(false);
+  });
+});

@@ -193,7 +193,9 @@ const OTHER_EVERYDAY = new Set(
   ("clara claro claire chiara massimo franco franca wil post petit leal blanco blanca bianco bianca rosa rosso rossi santos cruz paz luz sol mar flor leon prado campos vega rio monte amor pilar esperanza gloria felix blanc roux grand fort marchand bakker visser klein groot jong boer koning costa rocha lima pinto branco flores fiore sereno felice giusto " +
     // Small words of those languages that are also names (Uma, Son, Mai, Lei, Elke, Toon); not names
     // an English intro is full of (Tom, Dan, Ella), which a short name's own tier keeps (fieldNames).
-    "uma una son ola dia che elle vi mai lei dai tan nao meer lange elke toon ton min gentile cortes nada sales said").split(" "),
+    "uma una son ola dia che elle vi mai lei dai tan nao meer lange elke toon ton min gentile cortes nada sales said " +
+    // Greetings and plain rule words that are also names (Cara, Caro, Kort, Snel, Bueno, Clair, Ora).
+    "cara caro kort snel bueno buena clair pronto chiaro curto corto presto ora").split(" "),
 );
 
 /** Whether a folded name is a plain word in one of the other languages rules are written in (OTHER_EVERYDAY). */
@@ -238,11 +240,17 @@ type Word = { at: number; raw: string; base: string; f: string };
 function wordsOf(text: string): Word[] {
   const out: Word[] = [];
   for (const m of text.matchAll(WORD)) {
-    const base = baseOf(m[0]);
-    if (base && base.length >= 2) out.push({ at: m.index, raw: m[0], base, f: foldWord(base) });
+    // French and Italian elision: the word after "d'", "l'", "qu'" or "dell'" is a word of its own ("d'Alven", "dell'Atomico").
+    const cut = ELISION.exec(m[0])?.[0].length ?? 0;
+    const raw = m[0].slice(cut);
+    const base = baseOf(raw);
+    if (base && base.length >= 2) out.push({ at: m.index + cut, raw, base, f: foldWord(base) });
   }
   return out;
 }
+
+/** An elided small word before an apostrophe, in French and Italian: "l'", "d'", "qu'", "jusqu'", "dell'", "all'", "un'". */
+const ELISION = /^(?:[cdjlmnst]|qu|jusqu|lorsqu|puisqu|quoiqu|dell|dall|nell|sull|all|coll|quell|un|gl)['’](?=\p{L})/iu;
 
 /** Whether a folded word is a plain word: one a sentence or a rule may hold in any case without naming anyone. */
 export const isPlainWord = (f: string): boolean => COMMON.has(f);
@@ -413,6 +421,8 @@ export const LINK =
   /\b(?:https?:\/\/|www\.)\S+|\b[\w-]+(?:\.[\w-]+)*\.(?:com|net|org|io|ai|app|dev|shop|store|info|biz|xyz|online|site|co|ly|me|uk|de|fr|eu|nl|ca|au|vc|fund|capital|gg|tech)\b(?:\/\S*)?|\b[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\/\S*/gi;
 /** Handles ("@sam_k", "@Søren"): scrubIntroText takes them out. */
 export const HANDLE = /(?<![\p{L}\p{N}_.])@[\p{L}\p{N}_][\p{L}\p{N}_.-]{1,30}/gu;
+/** An address spelled out in words ("priya at kestrel dot vc"): scrubIntroText takes it out as an address. */
+export const SPELLED_EMAIL = /[\p{L}\p{N}._%+-]+[ \t]+at[ \t]+[\p{L}\p{N}-]+(?:[ \t]+dot[ \t]+[\p{L}\p{N}-]+)+/giu;
 /** An email address written plainly: every scrubber takes one out (identityScrubber reads more ways of writing one). */
 const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}/gu;
 
@@ -421,7 +431,7 @@ const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}
  * handles, so a link's lower case "acme" says nothing about "Acme". Only those: words joined by a dot
  * or an "@" that are none of them ("day.Priya", "thanks@Priya") reach the model, so they are read.
  */
-const unseen = (text: string): string => text.replace(EMAIL, " ").replace(LINK, " ").replace(HANDLE, " ");
+const unseen = (text: string): string => text.replace(EMAIL, " ").replace(SPELLED_EMAIL, " ").replace(LINK, " ").replace(HANDLE, " ");
 
 /** One side of an intro: an email's subject and body, or a note's body. */
 export interface IntroSide {
@@ -519,9 +529,21 @@ function runsOf(text: string, words: readonly Word[], opts: { caps?: boolean } =
   return runs;
 }
 
-/** Whether a word is joined to a letter or digit by a dot, "@", underscore, slash or hyphen ("priya.okonkwo", "priya@kestrel", "priya-notes"). */
+/**
+ * Whether a word sits in a handle, an address, a file name or a number rather than in a sentence
+ * ("priya.okonkwo", "priya92", "#priya", "priya+deals", "signal:priya"): anything other than the word
+ * alone, or words joined by hyphens ("patient-first"), with quotes, brackets and punctuation around.
+ */
 function joined(line: string, w: Word): boolean {
-  return /[\p{L}\p{N}][._@/-]$/u.test(line.slice(Math.max(0, w.at - 2), w.at)) || /^[._@/-][\p{L}\p{N}]/u.test(line.slice(w.at + w.raw.length, w.at + w.raw.length + 2));
+  let from = w.at;
+  while (from > 0 && !/\s/u.test(line[from - 1]!)) from -= 1;
+  let to = w.at + w.raw.length;
+  while (to < line.length && !/\s/u.test(line[to]!)) to += 1;
+  const token = line
+    .slice(from, to)
+    .replace(/^[("'“‘«[¿¡]+/u, "")
+    .replace(/[.,;:!?)"'’”»\]…]+$/u, "");
+  return !/^[\p{L}\p{M}'’]+(?:-[\p{L}\p{M}'’]+)*$/u.test(token);
 }
 
 /**
@@ -582,7 +604,7 @@ function namedAt(text: string, set: NameSet, opts: { rule?: boolean } = {}): { w
     const afterGreeting = Boolean(prev && GREETING.has(prev.f) && /^[ \t]+$/.test(between));
     // After a sign off's comma or line break ("Cheers,\ntom"): only a name that isn't a plain word ("Hi, hope you're well" stays).
     // In a rule, only a name that stands alone after it ("Sign off with Best, grace."), so "Begin met Hoi, dan de voornaam." stays.
-    const alone = !opts.rule || /^[ \t]*(?:[.,!?;:)]|\r?\n|$)/.test(text.slice(w.at + w.raw.length));
+    const alone = !opts.rule || /^[ \t]*(?:[.,!?;:)\]"'’”»*]|\r?\n|$)/.test(text.slice(w.at + w.raw.length));
     const afterSignOff = Boolean(prev && SIGN_OFF.has(prev.f) && !COMMON.has(w.f) && alone && /^[ \t]*,?[ \t]*(?:\r?\n[ \t]*)?$/.test(between) && /[,\n]/.test(between));
     // Addressed: opening a line or a sentence, with a comma, dash, colon or "!" straight after it ("mark, quick one").
     const addressed = startsSentence(text, w.at) && ADDRESSED.test(text.slice(w.at + w.raw.length, w.at + w.raw.length + 8));
@@ -683,7 +705,9 @@ export function holdsNameRun(text: string, opts: { subject?: boolean } = {}): bo
     for (const run of runsOf(line, words)) {
       // A plain word starting the sentence is the sentence's, not the name's ("Use Oxford commas"); a
       // greeting is a plain word here ("Comece com Bom Dia"), and a name beside one still counts.
-      const named = atStart(line, run[0]!.at) && COMMON.has(run[0]!.f) ? run.slice(1) : run;
+      // So is any first word before only greetings and plain words ("Usa Hola en LinkedIn", "Évitez Cher").
+      const plainRest = run.slice(1).every((w) => COMMON.has(w.f) || GREETING.has(w.f));
+      const named = atStart(line, run[0]!.at) && (COMMON.has(run[0]!.f) || plainRest) ? run.slice(1) : run;
       if (named.length >= 2 && named.some((w) => !COMMON.has(w.f) && !GREETING.has(w.f))) return true;
     }
   }

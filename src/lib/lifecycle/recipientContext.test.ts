@@ -50,3 +50,14 @@ describe("a date fact in an email", () => {
     expect(display(values(user(), live({})), "last_active_at")).toBe("1 October 2026");
   });
 });
+
+describe("the What's new block's values (Work task 39, piece 3)", () => {
+  it("carries the section it is given, and nothing without one", () => {
+    const u = user();
+    const rc = buildRecipientContext({ user: u, connection, context: null, emailsSent: 0, enrolledAtMs: NOW, nowMs: NOW });
+    const markdown = "## What's new\n\n- **CSV export**: Download any report as a CSV file.";
+    expect(buildRenderValues({ user: u, connection, rc, context: null, insight: null, footer, whatsNew: { markdown } }).whatsNew).toEqual({ markdown });
+    expect(buildRenderValues({ user: u, connection, rc, context: null, insight: null, footer }).whatsNew).toBeUndefined();
+    expect(buildRenderValues({ user: u, connection, rc, context: null, insight: null, footer, whatsNew: null }).whatsNew).toBeUndefined();
+  });
+});

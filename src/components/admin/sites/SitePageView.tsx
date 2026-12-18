@@ -109,6 +109,13 @@ export function SitePageView({
   useEffect(() => {
     if (view.pictures) setPictures((p) => ({ ...p, ...view.pictures }));
   }, [view.pictures]);
+  // Pictures surely deleted: as the server last said, and any deleted in the picker since. A
+  // picture missing only because its read failed isn't here, so the editor never calls it deleted.
+  const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set(initial.gonePictures ?? []));
+  useEffect(() => {
+    const said = view.gonePictures;
+    if (said?.length) setGone((g) => new Set([...g, ...said]));
+  }, [view.gonePictures]);
   // The block the picture picker is open for (the full editor), and the Choose a picture the
   // keyboard goes back to once it closes.
   const [picking, setPicking] = useState<string | null>(null);
@@ -125,6 +132,14 @@ export function SitePageView({
   const [dialog, setDialog] = useState<Dialog>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // A failed publish, restore or View is said aloud; when the control that asked has gone (a
+  // dialog closed), the keyboard lands on the problem too, not on the page's start.
+  const problemRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!problem) return;
+    const at = document.activeElement;
+    if (!at || at === document.body) problemRef.current?.focus();
+  }, [problem]);
   const [notice, setNotice] = useState<string | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
   const selectionRef = useRef(selection);
@@ -432,7 +447,7 @@ export function SitePageView({
     moveEntryUp: (blockId, i) => change(moveEntryUp(draft, blockId, i)),
     choosePicture: full ? (blockId) => setPicking(blockId) : undefined,
     picking,
-    pictureGone: (id) => !pictures[id],
+    pictureGone: (id) => gone.has(id),
   };
 
   /** Close the picture picker, and put the keyboard back on the block's Choose a picture. */
@@ -440,6 +455,11 @@ export function SitePageView({
     backToChoose.current = picking;
     setPicking(null);
   }
+  // When editing pauses (a publish on its way, a version shown, a conflict), the picker closes
+  // rather than wait hidden.
+  useEffect(() => {
+    if (!canChange) setPicking(null);
+  }, [canChange]);
   useEffect(() => {
     const id = backToChoose.current;
     if (!id || picking) return;
@@ -714,7 +734,11 @@ export function SitePageView({
       {editing && status === "failed" ? <Banner tone="err">{SITE_EDITOR_WORDS.failed}</Banner> : null}
       {editing && status === "invalid" ? <Banner tone="err">{SITE_EDITOR_WORDS.invalid}</Banner> : null}
       {notice ? <Banner tone="ok">{notice}</Banner> : null}
-      {problem ? <Banner tone="err">{problem}</Banner> : null}
+      {problem ? (
+        <div ref={problemRef} role="alert" tabIndex={-1} className="outline-none">
+          <Banner tone="err">{problem}</Banner>
+        </div>
+      ) : null}
 
       {dialog?.kind === "publish" ? (
         <PublishDialog
@@ -814,9 +838,10 @@ export function SitePageView({
                   blockName={SITE_EDITOR_WORDS.blocks[pickerFor.kind]}
                   current={pickerFor.picture ?? null}
                   held={pictureIdsOf(draft)}
-                  onDeleted={(gone) =>
-                    setPictures(({ [gone]: _gone, ...rest }) => rest)
-                  }
+                  onDeleted={(deleted) => {
+                    setPictures(({ [deleted]: _deleted, ...rest }) => rest);
+                    setGone((g) => new Set([...g, deleted]));
+                  }}
                   onUse={(picture, choice) => putPicture(pickerFor.id, picture, choice)}
                   onTakeOff={
                     pickerFor.picture

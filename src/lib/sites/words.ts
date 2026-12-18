@@ -418,6 +418,7 @@ export const SITE_EDITOR_WORDS = {
   pickerTooBig: "This picture is still over 4 MB after making it smaller. Try a smaller one.",
   pickerFailed: "That didn't work. Try again in a minute.",
   pickerUntitled: "Untitled image",
+  pickerWait: "Wait for the picture already on its way, then try again.",
   // View a version (SITES_FULL_EDITOR_ENABLED).
   view: "View",
   viewLabel: (n: number) => `View version ${n}`,
@@ -520,7 +521,7 @@ export const PAGE_PICTURE_WORDS = {
   badSize: "A picture can be at most 4096 pixels wide and 4096 tall.",
   limit: "You can keep up to 20 page pictures. Delete one to add another.",
   inUse: "This picture is on a page. Take it off the page first.",
-  imageGone: "That image isn't there any more, so it has left the list. Pick another.",
+  imageGone: "We couldn't read that image. It may have been deleted from Images. Pick another, or try again.",
   failed: "Couldn't save the picture. Try again.",
 } as const;
 

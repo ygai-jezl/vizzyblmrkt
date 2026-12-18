@@ -452,6 +452,7 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
                 [CHECK_WORDS.leaderboardOff, <>Advice. The block stays off the page until the leaderboard is on.</>],
                 [checkLine(CHECK_WORDS.pictureDescription, { field: "The Image band's picture" }), <>Advice. Press {W.changePicture} and fill in {W.fields.pictureDescription}.</>],
                 [checkLine(CHECK_WORDS.pictureWeight, { page: "96", pictures: "1,380" }), <>Advice. Upload a smaller copy of the picture, or use fewer pictures.</>],
+                [checkLine(CHECK_WORDS.weightWithPictures, { page: "96", pictures: "420" }), <>Advice. The words and blocks are heavy on their own, pictures aside. Shorten the longest answers or quotes.</>],
               ] as Array<[string, ReactNode]>)
             : []),
         ]}
@@ -552,7 +553,8 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
                 [PAGE_PICTURE_WORDS.limit, <>Delete a picture you no longer use in {W.pickerPageTab}.</>],
                 [PAGE_PICTURE_WORDS.failed, <>Try again in a minute.</>],
                 [PAGE_PICTURE_WORDS.inUse, <>Take it off every block that has it. If the live page shows it, publish without it too. Then delete it.</>],
-                [PAGE_PICTURE_WORDS.imageGone, <>Someone deleted it from Images. Copy another, or upload the picture yourself.</>],
+                [PAGE_PICTURE_WORDS.imageGone, <>Someone may have deleted it from Images, or the read failed. Try again, copy another, or upload the picture yourself.</>],
+                [W.pickerWait, <>Another picture is still being made smaller and uploaded. Pick the file again once it shows in the list.</>],
                 [W.pictureGone, <>Press {W.choosePicture} to pick another, or {W.pickerTakeOff} there to leave the block without one.</>],
                 [W.pickerFailed, <>Check your connection, then try again.</>],
                 [W.viewFailed, <>Check your connection, then press {W.view} again.</>],

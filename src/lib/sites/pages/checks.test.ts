@@ -248,6 +248,9 @@ describe("pictures", () => {
       ["picture_description", "image_band", "A picture's description in Image band has a dash as punctuation or a phrase that reads as written by AI. Reword it."],
     ]);
     for (const c of checks) expect(blockToFix(c, d)).toBeNull();
+    // Nothing on a description nobody sees: a hidden band's, or a deleted picture's.
+    expect(pageChecks(input({ draft: withPictures(null, { id: B, description: "A shelf - with ferns", hidden: true }), pictures: { [B]: pic(1000) } }))).toEqual([]);
+    expect(pageChecks(input({ draft: d, pictures: {} }))).toEqual([]);
     // The Hero's own words still go to Fix with Vizzy.
     const heading = pageChecks(input({ draft: draft({ heading: "Plants - that talk", picture: { id: A, description: "A fern" } }), pictures: { [A]: pic(1000) } }));
     expect(heading.map((c) => c.code)).toEqual(["house_words"]);

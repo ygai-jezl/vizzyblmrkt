@@ -142,6 +142,19 @@ export function PicturePicker({
   const [message, setMessage] = useState("");
   const [loadingImages, setLoadingImages] = useState(false);
   const loadingRef = useRef(false);
+  // A button that takes itself away (Delete, or Show more on the last page) would drop the
+  // keyboard out of the picker, and with it Escape and the picker's own Ctrl Z. After it goes,
+  // the keyboard lands here instead: the element this names, or the heading.
+  const refocus = useRef<{ copy: string } | true | null>(null);
+  useEffect(() => {
+    const want = refocus.current;
+    if (want === null) return;
+    refocus.current = null;
+    const at = document.activeElement;
+    if (at && at !== document.body) return;
+    const target = want === true ? null : Array.from(document.querySelectorAll<HTMLElement>("[data-yge-copy]")).find((el) => el.dataset.ygeCopy === want.copy);
+    (target ?? headingRef.current)?.focus();
+  });
 
   /** Pick a picture: its description is the block's own for its own picture, and starts empty for another. */
   function pick(next: string | null) {
@@ -179,11 +192,16 @@ export function PicturePicker({
       return;
     }
     const more = out.images.map((img) => ({ id: img.id, title: img.title?.trim() || W.pickerUntitled, src: `/api/admin/workspace/${encodeURIComponent(img.workspaceId)}/asset/${encodeURIComponent(img.filename)}` }));
+    const seen = new Set((images ?? []).map((i) => i.id));
+    const fresh = more.filter((i) => !seen.has(i.id));
     setImages((list) => {
-      const seen = new Set((list ?? []).map((i) => i.id));
-      return [...(list ?? []), ...more.filter((i) => !seen.has(i.id))];
+      const had = new Set((list ?? []).map((i) => i.id));
+      return [...(list ?? []), ...more.filter((i) => !had.has(i.id))];
     });
-    setCursor(out.nextCursor ?? null);
+    const nextCursor = out.nextCursor ?? null;
+    // Show more on the last page goes away: the keyboard moves to the first image it brought.
+    if (after && !nextCursor) refocus.current = fresh[0] ? { copy: fresh[0].id } : true;
+    setCursor(nextCursor);
   }
 
   function show(next: Tab) {
@@ -220,7 +238,11 @@ export function PicturePicker({
   async function upload(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = "";
-    if (!file || busy) return;
+    if (!file) return;
+    if (busy) {
+      setMessage(W.pickerWait);
+      return;
+    }
     setBusy(true);
     setMessage(W.pickerWorking);
     const out = await send(file);
@@ -241,10 +263,9 @@ export function PicturePicker({
     const res = await fetch(image.src, { cache: "no-store" }).catch(() => null);
     const blob = res?.ok ? await res.blob().catch(() => null) : null;
     if (!blob) {
+      // A 404 may be a deleted image or a read that failed, so the image stays listed to try again.
       setBusy(false);
-      const gone = res?.status === 404;
-      if (gone) setImages((list) => (list ?? []).filter((i) => i.id !== image.id));
-      setMessage(gone ? PAGE_PICTURE_WORDS.imageGone : W.pickerFailed);
+      setMessage(res?.status === 404 ? PAGE_PICTURE_WORDS.imageGone : W.pickerFailed);
       return;
     }
     const out = await send(new File([blob], image.title, { type: blob.type }));
@@ -274,6 +295,7 @@ export function PicturePicker({
       setMessage(await refusal(res));
       return;
     }
+    refocus.current = true;
     setPictures((list) => (list ?? []).filter((p) => p.id !== picture.id));
     if (chosen === picture.id) pick(null);
     onDeleted?.(picture.id);

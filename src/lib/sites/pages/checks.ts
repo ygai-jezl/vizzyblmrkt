@@ -51,14 +51,14 @@ export { PAGE_PICTURES_BUDGET };
 const kb = (bytes: number) => Math.max(1, Math.round(bytes / 1000)).toLocaleString("en-GB");
 
 /** The pictures visitors see: the Hero's, and a shown Image band's, each once, where the page finds them. */
-function shownPictures(draft: PageDraft, pictures: PagePictures | undefined): Array<{ blockId: string; field: string; description: string; id: string; byteSize: number }> {
-  const out: Array<{ blockId: string; field: string; description: string; id: string; byteSize: number }> = [];
+function shownPictures(draft: PageDraft, pictures: PagePictures | undefined): Array<{ blockId: string; blockName: string; field: string; description: string; id: string; byteSize: number }> {
+  const out: Array<{ blockId: string; blockName: string; field: string; description: string; id: string; byteSize: number }> = [];
   for (const block of draft.blocks) {
     if (block.kind !== "hero" && block.kind !== "image_band") continue;
     if (block.kind === "image_band" && block.hidden) continue;
     const found = shownPicture(block.picture, pictures);
     if (!found || !block.picture) continue;
-    out.push({ blockId: block.id, field: `The ${BLOCK_NAMES[block.kind]}'s picture`, description: block.picture.description, id: block.picture.id, byteSize: found.byteSize });
+    out.push({ blockId: block.id, blockName: BLOCK_NAMES[block.kind], field: `The ${BLOCK_NAMES[block.kind]}'s picture`, description: block.picture.description, id: block.picture.id, byteSize: found.byteSize });
   }
   return out;
 }
@@ -156,15 +156,14 @@ export function pageChecks(input: CheckInput): PageCheck[] {
     if (found) on("house_words", block.id, false, checkLine(words, { field: `${FIELD_NAMES[found[0]] ?? "A field"} in ${BLOCK_NAMES[block.kind]}` }));
   }
 
-  // A picture's description is the person's own: its advice is about the picture, never offered to
-  // Fix with Vizzy, which writes a block's words but never a description.
-  for (const block of input.draft.blocks) {
-    if ((block.kind !== "hero" && block.kind !== "image_band") || !block.picture?.description) continue;
-    const text = block.picture.description;
-    if (dashesIn(text).length > 0 || aiTellsIn(text).length > 0) on("picture_description", block.id, false, checkLine(CHECK_WORDS.houseWords, { field: `${FIELD_NAMES.description} in ${BLOCK_NAMES[block.kind]}` }));
-  }
+  // Each picture the page shows: an empty description, or one with a dash or a phrase that reads as
+  // AI. It's the person's own words, so the advice is about the picture and never offered to Fix
+  // with Vizzy, which writes a block's words but never a description.
   const pictures = shownPictures(input.draft, input.pictures);
-  for (const p of pictures) if (!p.description) on("picture_description", p.blockId, false, checkLine(CHECK_WORDS.pictureDescription, { field: p.field }));
+  for (const p of pictures) {
+    if (!p.description) on("picture_description", p.blockId, false, checkLine(CHECK_WORDS.pictureDescription, { field: p.field }));
+    else if (dashesIn(p.description).length > 0 || aiTellsIn(p.description).length > 0) on("picture_description", p.blockId, false, checkLine(CHECK_WORDS.houseWords, { field: `${FIELD_NAMES.description} in ${p.blockName}` }));
+  }
   const pictureBytes = [...new Map(pictures.map((p) => [p.id, p.byteSize])).values()].reduce((sum, n) => sum + n, 0);
   const sizes = { page: kb(input.weightBytes), pictures: kb(pictureBytes) };
 

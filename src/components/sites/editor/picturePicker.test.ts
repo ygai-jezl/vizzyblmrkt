@@ -8,7 +8,7 @@ import { pageTokens, type PageTokens } from "@/lib/looks/tokens";
 import { firstDraft } from "@/lib/sites/blocks/firstDraft";
 import type { PagePictureChoice } from "@/lib/sites/blocks/pictures";
 import type { PageDraft } from "@/lib/sites/blocks/schema";
-import { PAGE_PICTURE_WORDS, SITE_EDITOR_WORDS as W } from "@/lib/sites/words";
+import { PAGE_PICTURE_WORDS, SITE_EDITOR_WORDS as W, SITE_PAGE_WORDS } from "@/lib/sites/words";
 import { SitePageView } from "@/components/admin/sites/SitePageView";
 import { IMAGES_API, PICTURES_API, PicturePicker } from "./PicturePicker";
 
@@ -208,15 +208,20 @@ describe("the picture picker", () => {
     // Shown through the signed in proxy, never a public address.
     expect(panel.querySelector("img")!.getAttribute("src")).toBe("/api/admin/workspace/ws%201/asset/a.png");
     expect(calls.some((c) => c.method === "POST")).toBe(false);
-    // More images, an untitled one named as such.
-    await click(button(W.pickerMore));
+    // More images, an untitled one named as such. Show more goes after the last page, and the
+    // keyboard moves to the first image it brought rather than falling out of the picker.
+    const more = button(W.pickerMore)!;
+    more.focus();
+    await click(more);
     expect($('[data-yge-copy="img2"]')!.getAttribute("aria-label")).toBe(W.pickerCopy(W.pickerUntitled));
     expect(button(W.pickerMore)).toBeNull();
+    expect(document.activeElement).toBe($('[data-yge-copy="img2"]'));
 
-    // An image deleted from Images since: it says so and leaves the list.
+    // An image that can't be read (deleted from Images since, or the read failed): it says so,
+    // and stays listed to try again.
     await click($('[data-yge-copy="img2"]'));
     expect(said()).toBe(PAGE_PICTURE_WORDS.imageGone);
-    expect($('[data-yge-copy="img2"]')).toBeNull();
+    expect($('[data-yge-copy="img2"]')).not.toBeNull();
 
     await click($('[data-yge-copy="img1"]'));
     // Read privately, drawn again here (so a phone photo turns the right way up), then sent as an upload.
@@ -272,11 +277,17 @@ describe("the picture picker", () => {
     expect(calls.filter((c) => c.url === IMAGES_API)).toHaveLength(2);
   });
 
-  it("takes a deleted picture out of the list", async () => {
+  it("takes a deleted picture out of the list, with the keyboard kept in the picker", async () => {
     routes({ [`DELETE ${PICTURES_API}/${FERN.id}`]: () => new Response(JSON.stringify({ ok: true }), { status: 200 }) });
     await open({ id: FERN.id, description: "" });
-    await click($(`[data-yge-delete="${FERN.id}"]`));
+    const del = $(`[data-yge-delete="${FERN.id}"]`)!;
+    del.focus();
+    await click(del);
     expect($(`input[type=radio][value="${FERN.id}"]`)).toBeNull();
+    // Delete went with its picture: the keyboard lands on the heading, so Escape still closes.
+    expect(document.activeElement?.textContent).toBe(W.pickerTitle("Hero"));
+    await key(document.activeElement, "Escape");
+    expect(onClose).toHaveBeenCalledOnce();
     expect(host.textContent).toContain(W.pickerNone);
     expect(($("[data-yge-use]") as HTMLButtonElement).disabled).toBe(true);
   });
@@ -303,6 +314,23 @@ describe("the picture picker", () => {
       expect(file.size).toBe(400_000);
       expect($<HTMLInputElement>(`input[type=radio][value="${UPLOADED.id}"]`)!.checked).toBe(true);
       expect(said()).toBe("");
+    });
+
+    it("says to wait when a file is picked while another is on its way, and sends only the first", async () => {
+      let answer: (r: Response) => void = () => {};
+      routes({ [`POST ${PICTURES_API}`]: () => new Promise<Response>((r) => (answer = r)) });
+      canDraw(400_000);
+      await open();
+      await pick(new File([new Uint8Array(10)], "fern.jpg", { type: "image/jpeg" }));
+      await settle();
+      expect(said()).toBe(W.pickerWorking);
+      await pick(new File([new Uint8Array(10)], "leaf.jpg", { type: "image/jpeg" }));
+      await settle();
+      expect(said()).toBe(W.pickerWait);
+      answer(new Response(JSON.stringify({ picture: UPLOADED }), { status: 201 }));
+      await settle();
+      expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
+      expect($<HTMLInputElement>(`input[type=radio][value="${UPLOADED.id}"]`)!.checked).toBe(true);
     });
 
     it("says what to do when a picture can't be read, is still too big, or the route refuses it", async () => {
@@ -332,12 +360,13 @@ describe("the picture picker in the full editor", () => {
   const draft: PageDraft = firstDraft(idea, { tenantName: "Fernhill Plants", look: { key: "paper" } }, "en");
   const words: Record<string, string> = { "page.count.line": "{count} people have joined" };
 
-  beforeEach(async () => {
-    routes();
-    await act(async () => {
+  const withPicture = { ...draft, blocks: draft.blocks.map((b) => (b.kind === "hero" ? { ...b, picture: { id: FERN.id, description: "A fern" } } : b)) } as PageDraft;
+  const show = (key: string, over: { draft?: PageDraft; pictures?: Record<string, never>; gonePictures?: string[] } = {}) =>
+    act(async () => {
       root.render(
         createElement(SitePageView, {
-          initial: { campaignId: "c1", look: "paper", draft, checks: [], draftChanged: false, updatedAt: "2026-12-01T00:00:00.000Z", liveVersion: null, liveSince: null, versions: [], exploring: false, takenDown: false },
+          key,
+          initial: { campaignId: "c1", look: "paper", draft, checks: [], draftChanged: false, updatedAt: "2026-12-01T00:00:00.000Z", liveVersion: null, liveSince: null, versions: [], exploring: false, takenDown: false, ...over },
           parts: { tokens, locale: "en", dir: "ltr", brandName: "Fernhill Plants", words, count: "12", notes: [], form: null, status: null, leaderboard: null, footer: { privacyUrl: "https://fernhill.example/privacy", privacyLabel: "Privacy policy", reportHref: null, madeWithHref: null } },
           one: "idea",
           canEdit: true,
@@ -348,6 +377,34 @@ describe("the picture picker in the full editor", () => {
         }),
       );
     });
+
+  beforeEach(async () => {
+    routes();
+    await show("first");
+  });
+
+  it("calls a picture deleted only when the server says it surely is, not when its read failed", async () => {
+    await show("gone", { draft: withPicture, pictures: {}, gonePictures: [FERN.id] });
+    expect($('[data-yge-fields="hero"] [data-yge-picture-gone]')!.textContent).toBe(W.pictureGone);
+    await show("unread", { draft: withPicture, pictures: {} });
+    expect($('[data-yge-fields="hero"] [data-yge-picture-gone]')).toBeNull();
+  });
+
+  it("closes while a publish is on its way, and stays closed after", async () => {
+    let answer: (r: Response) => void = () => {};
+    const list = vi.mocked(fetch).getMockImplementation()!;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => (init?.method === "POST" && url.endsWith("/publish") ? new Promise<Response>((r) => (answer = r)) : list(url, init))));
+    await click($('[data-yge-choose="hero"]'));
+    expect($("[data-yge-picker]")).not.toBeNull();
+    await click(button(SITE_PAGE_WORDS.publish));
+    await click($('[role=dialog][aria-labelledby="publish-title"] button'));
+    expect($("[data-yge-picker]")).toBeNull();
+    answer(new Response(JSON.stringify({ error: "failed" }), { status: 500 }));
+    await settle();
+    expect($("[data-yge-picker]")).toBeNull();
+    // Editing is back, and so is Choose a picture.
+    await click($('[data-yge-choose="hero"]'));
+    expect($("[data-yge-picker]")).not.toBeNull();
   });
 
   it("puts the chosen picture in the Hero at once, as one Undo step, with the keyboard back on Change the picture", async () => {

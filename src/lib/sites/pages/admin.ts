@@ -11,7 +11,7 @@ import type { PagePictures } from "../blocks/pictures";
 import type { PageDraft } from "../blocks/schema";
 import { isSitesEditorEnabled, isSitesFullEditorEnabled, isSitesPublishEnabled } from "../flags";
 import { runPageChecks } from "./checkRunner";
-import { lookUpPagePictures, pagePictures } from "./pictures";
+import { lookUpPagePictures } from "./pictures";
 import { getSitePage, getSitePageVersion, listSitePageVersions, makeSitePage, publishSitePage, restoreSitePage, saveSitePageDraft, type PageDeps, type VersionLine } from "./service";
 
 /**
@@ -67,13 +67,15 @@ export interface SitePageView {
   takenDown: boolean;
   /** The brand's page pictures the draft holds, by id, so the editor draws them (always sent; none before slice 7). */
   pictures?: PagePictures;
+  /** Pictures the draft holds that were surely deleted (a read that failed isn't counted), so the editor says so. */
+  gonePictures?: string[];
 }
 
 /** The page as the screens show it. */
 export async function sitePageView(ctx: TenantContext, campaign: Campaign, page: SitePage, deps: Pick<PageAdminDeps, "db" | "controlDb"> = {}): Promise<SitePageView> {
-  const [takedown, pictures] = await Promise.all([
+  const [takedown, looked] = await Promise.all([
     getPageTakedown(ctx.tenantId, campaign.id, deps.controlDb).catch(() => null),
-    pagePictures(ctx, [page.draft], deps).catch(() => ({})),
+    lookUpPagePictures(ctx, [page.draft], deps).catch(() => ({ pictures: {} as PagePictures, gone: [] as string[] })),
   ]);
   return {
     campaignId: campaign.id,
@@ -87,7 +89,8 @@ export async function sitePageView(ctx: TenantContext, campaign: Campaign, page:
     versions: await listSitePageVersions(ctx, campaign.id, deps),
     exploring: campaign.idea?.status === "exploring",
     takenDown: takedown !== null,
-    pictures,
+    pictures: looked.pictures,
+    gonePictures: looked.gone,
   };
 }
 

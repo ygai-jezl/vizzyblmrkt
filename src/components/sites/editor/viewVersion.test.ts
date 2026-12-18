@@ -10,6 +10,7 @@ import type { PageDraft } from "@/lib/sites/blocks/schema";
 import type { SitePageVersionView, SitePageView as View } from "@/lib/sites/pages/admin";
 import { SITE_EDITOR_WORDS as W, SITE_PAGE_WORDS, sitePageLine } from "@/lib/sites/words";
 import { SitePageView } from "@/components/admin/sites/SitePageView";
+import { sitePageError } from "@/components/admin/sites/SitePageCard";
 import { versionShortDay } from "@/components/admin/sites/VersionsTab";
 import { setField } from "./draftEdits";
 
@@ -217,7 +218,25 @@ describe("View a version", () => {
     await render();
     await click($('[data-yge-view="1"]'));
     expect($("[data-yge-viewing]")).toBeNull();
-    expect(host.textContent).toContain(W.viewFailed);
+    // Said aloud, as an alert.
+    expect($("[role=alert]")?.textContent).toBe(W.viewFailed);
     expect($('[data-yge-fields="hero"]')).not.toBeNull();
+  });
+
+  it("says a failed restore aloud, with the keyboard on what went wrong once the dialog has gone", async () => {
+    routes();
+    const answer = vi.mocked(fetch).getMockImplementation()!;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => (init?.method === "POST" ? new Response(JSON.stringify({ error: "failed" }), { status: 500 }) : answer(url, init))));
+    await render();
+    await click($('[data-yge-view="1"]'));
+    await click($('[data-yge-viewing="1"] button'));
+    const confirm = $<HTMLButtonElement>('[data-yge-viewing="1"] [data-yge-restore="1"] button')!;
+    confirm.focus();
+    await click(confirm);
+    const alert = $("[role=alert]")!;
+    expect(alert.textContent).toBe(sitePageError("failed", "idea"));
+    expect(document.activeElement).toBe(alert);
+    // Still looking at the version.
+    expect($('[data-yge-viewing="1"]')).not.toBeNull();
   });
 });

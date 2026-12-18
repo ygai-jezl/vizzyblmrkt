@@ -248,6 +248,13 @@ describe("looking at a version", () => {
     expect(out.pictures[FULL_PAGE_PICTURE_IDS.hero]).toEqual({ src: "/api/brand-asset/page/ten_A/fern.jpg", width: 1600, height: 900, byteSize: 240_000 });
   });
 
+  it("says on the page itself which of the draft's pictures are surely gone", async () => {
+    const { deps } = await published();
+    const out = (await (await handleGetSitePage(req("GET"), "sensor", deps)).json()) as { page: { pictures: Record<string, unknown>; gonePictures: string[] } };
+    expect(Object.keys(out.page.pictures)).toEqual([FULL_PAGE_PICTURE_IDS.hero]);
+    expect(out.page.gonePictures).toEqual([FULL_PAGE_PICTURE_IDS.band]);
+  });
+
   it("lets a member look", async () => {
     const { deps } = await published();
     session.getAdminContext.mockResolvedValue(member);

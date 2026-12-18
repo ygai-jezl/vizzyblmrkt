@@ -301,7 +301,8 @@ const YEAR_TAIL = /((?:19|20)\d\d)[/\u2013-]$/;
  */
 function yearIn(digits: string, before: string, after: string): boolean {
   const tail = /^\d\d$/.test(digits) ? YEAR_TAIL.exec(before) : null;
-  if (tail) return (Number(tail[1]) + 1) % 100 === Number(digits) && yearIn(tail[1], before.slice(0, tail.index), before.slice(tail.index + 4) + digits + after);
+  const year = tail?.[1];
+  if (tail && year) return (Number(year) + 1) % 100 === Number(digits) && yearIn(year, before.slice(0, tail.index), before.slice(tail.index + 4) + digits + after);
   return /^(?:19|20)\d\d$/.test(digits) && (DATE_BEFORE.test(before) || DATE_AFTER.test(after)) && !COUNT_AFTER.test(after);
 }
 

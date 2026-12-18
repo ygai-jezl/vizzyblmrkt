@@ -1,5 +1,8 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { addressError, addressLine } from "./PageAddresses";
+import { addressError, addressLine, PageAddresses } from "./PageAddresses";
+import { BETA_LABEL } from "./connectors/words";
 import { PAGE_ADDRESS_ERRORS, PAGE_ADDRESS_WORDS } from "@/lib/sites/words";
 import type { PageAddressView } from "@/lib/sites/pageAddresses";
 
@@ -43,5 +46,13 @@ describe("addressError", () => {
     expect(addressError("sites_tag_verify_disabled")).toBe(PAGE_ADDRESS_ERRORS.failed);
     expect(addressError(undefined)).toBe(PAGE_ADDRESS_ERRORS.failed);
     expect(addressError("toString")).toBe(PAGE_ADDRESS_ERRORS.failed);
+  });
+});
+
+describe("Page addresses in beta, open to every brand", () => {
+  it("tags the section Beta and says what beta means under its help", () => {
+    const html = renderToStaticMarkup(createElement(PageAddresses, { canEdit: true }));
+    expect(html).toContain(`>${BETA_LABEL}<`);
+    expect(html.replace(/<!-- -->/g, "")).toContain(`${PAGE_ADDRESS_WORDS.help} ${PAGE_ADDRESS_WORDS.beta}`.replace(/'/g, "&#x27;"));
   });
 });

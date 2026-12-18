@@ -537,11 +537,11 @@ export type LearnedPostPatterns = z.infer<typeof LearnedPostPatternsSchema>;
  * and the setter); lenient on read (TenantSchema catches a damaged value as "none", because
  * every tenant read — incl. the delivery crons — parses the whole doc).
  *
- * Header options (EMAIL_HEADER_OPTIONS_ENABLED): a gradient's second colour, a forced header
+ * Header options: a gradient's second colour, a forced header
  * text colour, and a header image (a banner in place of the logo and name). Stored only when
  * set: absent = a solid header / Auto text / the colour header. Absent in a Save = keep what's
  * stored. A damaged stored option drops alone; the band still draws (a damaged image = Colour).
- * The theme (EMAIL_THEMES_ENABLED) works the same way: stored only when it isn't Classic with
+ * The theme works the same way: stored only when it isn't Classic with
  * the system font, kept when a Save leaves it out, and dropped alone when damaged.
  */
 export const EMAIL_STYLE_LIMITS = { logoWidth: 200, logoHeight: 48, companyName: 80 } as const;
@@ -604,7 +604,7 @@ export const HeaderTextSchema = z.enum(HEADER_TEXT_CHOICES);
 export type HeaderTextChoice = z.infer<typeof HeaderTextSchema>;
 
 /**
- * Email theme (EMAIL_THEMES_ENABLED): one of four looks (page colour, card corners, button
+ * Email theme: one of four looks (page colour, card corners, button
  * shape, spacing: src/lib/email/emailThemes.ts) and a heading and a body font. Fonts are by id,
  * never CSS: the stacks are in src/lib/email/emailFonts.ts. The first five are installed almost
  * everywhere; the rest are web fonts, which only some inboxes load (others see a safe stack).
@@ -679,9 +679,9 @@ export const StoredEmailStyleSchema = EmailStyleInputSchema.extend({
 export type StoredEmailStyle = z.infer<typeof StoredEmailStyleSchema>;
 
 /**
- * A journey's own look (EMAIL_JOURNEY_STYLE_ENABLED), for lifecycle journeys: product journeys,
+ * A journey's own look, for lifecycle journeys: product journeys,
  * and launch welcome journeys on the new engine. Its header and button colours, and a gradient
- * and header text (these two draw only with EMAIL_HEADER_OPTIONS_ENABLED), in place of the
+ * and header text, in place of the
  * brand's; the brand's logo, name and theme stay, and there's never a banner. No style = the
  * brand's Email style. The gradient and text are stored only when set (absent = solid / Auto).
  * Strict on write (JourneyEmailStyleSchema: the human draft route and Vizzy's kind); lenient on
@@ -721,7 +721,7 @@ export const EMAIL_STYLE_SUGGESTION_LIMITS = { brief: 500, notes: 5, note: 200 }
  * The header options are stored only when set (absent = solid / Auto / the colour header), and
  * strictly: a damaged one reads the whole suggestion as none, as for any other field. A header
  * image is by id only: its file and size come from the row on Review. The theme
- * (EMAIL_THEMES_ENABLED) likewise: stored only when it isn't Classic with the system font,
+ * likewise: stored only when it isn't Classic with the system font,
  * without the look's own fonts, and strictly.
  */
 export const EmailStyleSuggestionSchema = z.object({

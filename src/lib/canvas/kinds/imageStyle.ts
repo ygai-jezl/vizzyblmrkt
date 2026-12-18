@@ -5,7 +5,6 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import { IMAGE_STYLE_CHANNELS, IMAGE_STYLE_SUGGESTION_LIMITS, ImageStyleIdSchema, ImageStyleSuggestionSchema } from "@/lib/types/imageStyle";
 import { BRAND_KIT_IMAGE_STYLE_ROUTE } from "@/lib/content/brandKit";
 import { imageStyleById, isStyleAvailable } from "@/lib/content/imageStyle/catalogue";
-import { isBrandImageStyleEnabled, isMoreStylesEnabled } from "@/lib/content/imageStyle/flags";
 import { recordDraft, styleKeyPart } from "@/lib/agentRecord/record";
 import { imageStylePrint } from "@/lib/agentRecord/fingerprints";
 import type { CanvasAuthorArgs, CanvasAuthorOutcome, CanvasKind } from "../types";
@@ -36,7 +35,6 @@ export async function authorImageStyleSuggestion(
   { ctx, input, made }: CanvasAuthorArgs,
   deps: { db?: FirestoreLike } = {},
 ): Promise<CanvasAuthorOutcome> {
-  if (!isBrandImageStyleEnabled()) return { ok: false, status: 503, error: "unavailable" };
   // Saving is admin-only, so suggesting is too. A token without a role fails closed.
   if (ctx.role !== "admin") return { ok: false, status: 403, error: "forbidden" };
   const req = ImageStyleInput.safeParse(input);
@@ -44,7 +42,7 @@ export async function authorImageStyleSuggestion(
   const { defaultStyleId, reason } = req.data;
   const channels = Object.fromEntries(Object.entries(req.data.channels ?? {}).filter(([, v]) => v));
   const unbuilt = [["default", defaultStyleId], ...Object.entries(channels)]
-    .filter(([, id]) => !isStyleAvailable(imageStyleById(id as string), isMoreStylesEnabled()))
+    .filter(([, id]) => !isStyleAvailable(imageStyleById(id as string), true))
     .map(([where, id]) => `${where}: ${labelOf(id as string)} isn't available yet`);
   if (unbuilt.length) return { ok: false, status: 400, error: "style_not_built", issues: unbuilt };
   if (await isRateLimited(`tenant:${ctx.tenantId}`, AUTHOR_LIMIT, { db: deps.db })) {

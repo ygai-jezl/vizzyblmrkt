@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 /**
  * For Vizzy: the brand's image style (saved, pending suggestion and the styles to pick from),
  * so it can answer "what's my image style?" and suggest one. No person's data. Auth: the signed
- * canvas capability token in `X-Canvas-Context`; gated by BRAND_IMAGE_STYLE_ENABLED. With
+ * canvas capability token in `X-Canvas-Context`. With
  * STAMP_INPUTS_ENABLED it also says, as `packPart`, the hash of what it showed (src/lib/agents/inputs.ts).
  */
 export async function GET(req: Request) {

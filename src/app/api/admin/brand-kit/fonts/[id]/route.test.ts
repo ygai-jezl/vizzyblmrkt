@@ -12,7 +12,6 @@ const del = () => DELETE(new Request("http://localhost/api/admin/brand-kit/fonts
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("BRAND_FONTS_ENABLED", "true");
   session.getAdminContext.mockResolvedValue({ tenantId: "ten_A", region: "us", userId: "u", role: "admin" });
 });
 

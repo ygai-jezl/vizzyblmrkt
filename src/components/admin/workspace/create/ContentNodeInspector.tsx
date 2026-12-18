@@ -12,13 +12,10 @@ import type { ContentNode } from "@/lib/types/contentPlan";
 import {
   SOCIAL_ASPECTS,
   SOCIAL_IMAGE_STYLES,
-  DEFAULT_SOCIAL_IMAGE_STYLE,
-  socialImageStyle,
   defaultAspectForChannel,
   isSocialImageChannel,
   isSocialImageUiEnabled,
   type SocialAspect,
-  type SocialImageStyle,
 } from "@/lib/content/create/socialImage";
 import {
   DEFAULT_IMAGE_MODEL_SLUG,
@@ -27,7 +24,6 @@ import {
 } from "@/lib/content/create/imageModels";
 import { ImageModelSelect } from "@/components/admin/ImageModelSelect";
 import { ImageStylePicker } from "@/components/admin/imageStyle/ImageStylePicker";
-import { isBrandImageStyleUiEnabled, isImageFormatsUiEnabled, isMoreStylesUiEnabled } from "@/lib/content/imageStyle/flags";
 import { FormatFields, FORMAT_OPTIONS, formatReady } from "@/components/admin/imageStyle/FormatFields";
 import { resolveImageStyle } from "@/lib/content/imageStyle/resolve";
 import { useBrandImageStyle, useImageStyleVersions } from "@/components/admin/imageStyle/useBrandImageStyle";
@@ -587,24 +583,20 @@ function SocialImageControls({
   const [aspect, setAspect] = useState<SocialAspect>(
     node.imageAspect ?? defaultAspectForChannel(node.channel),
   );
-  const [style, setStyle] = useState<SocialImageStyle>(DEFAULT_SOCIAL_IMAGE_STYLE);
-  // Image style (BRAND_IMAGE_STYLE_ENABLED): this image's own pick, null = the brand's. Saved
-  // with the post, so a regenerate keeps it.
-  const styleUi = isBrandImageStyleUiEnabled();
+  // Image style: this image's own pick, null = the brand's. Saved with the post, so a
+  // regenerate keeps it.
   const [styleId, setStyleId] = useState<string | null>(node.imageStyleId ?? null);
   // A drawn (template) style puts words on the image, as does a painted one when the brand puts
   // its headline on social images. Blank = the post's first line. Saved with the post.
-  const { style: brandStyle } = useBrandImageStyle(styleUi);
-  const resolved = styleUi
-    ? resolveImageStyle({ enabled: true, surface: "social", channel: node.channel, brand: brandStyle ?? undefined, override: styleId, more: isMoreStylesUiEnabled() })
-    : null;
+  const { style: brandStyle } = useBrandImageStyle();
+  const resolved = resolveImageStyle({ enabled: true, surface: "social", channel: node.channel, brand: brandStyle ?? undefined, override: styleId, more: true });
   // Image style versions (learning loops step 4): the new look notice, thumbs with the why behind a
   // vote, and the 1 in 20 line under Use learned brand style. Off, none of it shows.
-  const versions = useImageStyleVersions(styleUi);
-  const learning = useImageVote(versions, { file: node.imageAssetRef ?? null, style: resolved?.engine === "model" ? resolved.id : null });
-  const drawn = resolved?.engine === "template";
-  const drawnId = drawn && resolved && resolved.engine === "template" ? resolved.id : null;
-  const showWords = drawn || (resolved?.engine === "model" && !!brandStyle && brandStyle.headlineOnSocial !== false);
+  const versions = useImageStyleVersions();
+  const learning = useImageVote(versions, { file: node.imageAssetRef ?? null, style: resolved.engine === "model" ? resolved.id : null });
+  const drawn = resolved.engine === "template";
+  const drawnId = resolved.engine === "template" ? resolved.id : null;
+  const showWords = drawn || (resolved.engine === "model" && !!brandStyle && brandStyle.headlineOnSocial !== false);
   const [headline, setHeadline] = useState(node.imageHeadline ?? "");
   // v2 drawn styles: Data story's numbers (shown once found, or when the person adds theirs),
   // Type poster's big number, and Line art's attempt (each Make again draws anew).
@@ -613,11 +605,10 @@ function SocialImageControls({
   const [needsNumbers, setNeedsNumbers] = useState<string | null>(null);
   const [figure, setFigure] = useState<Figure>(node.imageFormatInputs?.figure ?? { value: "", unit: "" });
   const [attempt, setAttempt] = useState(node.imageAssetRef ? 1 : 0);
-  // Formats (IMAGE_FORMATS_ENABLED): the card's own words; its scene is painted from them.
-  const formatsUi = styleUi && isImageFormatsUiEnabled();
+  // Formats: the card's own words; its scene is painted from them.
   const [format, setFormat] = useState<ImageFormatId>(node.imageFormat ?? "standard");
   const [formatInputs, setFormatInputs] = useState<FormatInputs>(node.imageFormatInputs ?? {});
-  const asFormat = formatsUi && format !== "standard";
+  const asFormat = format !== "standard";
   const editChart = (next: ChartDraft) => {
     setChartDraft(next);
     setChartEdited(true);
@@ -662,13 +653,13 @@ function SocialImageControls({
           body: JSON.stringify({
             ...(brief.trim() ? { brief: brief.trim() } : {}),
             aspect,
-            ...(styleUi ? { styleId: pick ?? "brand" } : { style }),
+            styleId: pick ?? "brand",
             ...(showWords && headline.trim() ? { headline: headline.trim() } : {}),
             ...(opts.withoutScreenshot ? { withoutScreenshot: true } : {}),
             ...(ownChart ? { chart: ownChart } : {}),
             ...(forStyle === "type_poster" && figure.value.trim() ? { figure: { value: figure.value.trim(), unit: figure.unit.trim() } } : {}),
             ...(forStyle === "line_art" ? { attempt } : {}),
-            ...(asFormat ? { format, formatInputs } : formatsUi ? { format: "standard" } : {}),
+            ...(asFormat ? { format, formatInputs } : { format: "standard" }),
             useBrandStyle,
             model: imageModelOverride(model, "social"),
           }),
@@ -699,9 +690,11 @@ function SocialImageControls({
           imageAssetRef: data.imageAssetRef,
           imageAspect: aspect,
           imagePrompt: data.imagePrompt ?? null,
-          ...(styleUi ? { imageStyleId: pick, imageHeadline: showWords && headline.trim() ? headline.trim() : null } : {}),
+          imageStyleId: pick,
+          imageHeadline: showWords && headline.trim() ? headline.trim() : null,
           ...(data.chart ? { imageChart: data.chart } : {}),
-          ...(formatsUi ? { imageFormat: format, ...(asFormat ? { imageFormatInputs: formatInputs } : {}) } : {}),
+          imageFormat: format,
+          ...(asFormat ? { imageFormatInputs: formatInputs } : {}),
         });
       } else {
         setErr(data.message ?? "Couldn't generate — try again.");
@@ -819,26 +812,24 @@ function SocialImageControls({
         </div>
       ) : null}
       {learning.view?.image && hasImage ? <PostImageVotes key={learning.view.image.id} view={learning.view} /> : null}
-      {formatsUi ? (
-        <div className="mb-2">
-          <label className="flex items-center gap-2 text-[10px] uppercase tracking-wide text-neutral-400">
-            Format
-            <select
-              value={format}
-              disabled={busy !== null}
-              onChange={(e) => setFormat(e.target.value as ImageFormatId)}
-              className="rounded-md border border-neutral-300 px-2 py-1 text-xs normal-case text-neutral-800 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200"
-            >
-              {FORMAT_OPTIONS.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          {asFormat ? <FormatFields format={format} inputs={formatInputs} onChange={setFormatInputs} disabled={busy !== null} /> : null}
-        </div>
-      ) : null}
+      <div className="mb-2">
+        <label className="flex items-center gap-2 text-[10px] uppercase tracking-wide text-neutral-400">
+          Format
+          <select
+            value={format}
+            disabled={busy !== null}
+            onChange={(e) => setFormat(e.target.value as ImageFormatId)}
+            className="rounded-md border border-neutral-300 px-2 py-1 text-xs normal-case text-neutral-800 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200"
+          >
+            {FORMAT_OPTIONS.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {asFormat ? <FormatFields format={format} inputs={formatInputs} onChange={setFormatInputs} disabled={busy !== null} /> : null}
+      </div>
       {asFormat || (drawn && drawnId !== "split_card") ? null : (
         <textarea
           value={brief}
@@ -945,38 +936,18 @@ function SocialImageControls({
           </button>
         ))}
       </div>
-      {styleUi ? (
-        <div className="mt-2">
-          <div className="mb-1 text-[10px] uppercase tracking-wide text-neutral-400">Style</div>
-          <ImageStylePicker
-            surface="social"
-            channel={node.channel}
-            value={styleId}
-            onChange={setStyleId}
-            legacy={SOCIAL_IMAGE_STYLES.map((s) => ({ id: s.id, label: s.label }))}
-            disabled={busy !== null}
-            selectClassName="w-full rounded-md border border-neutral-300 px-2 py-1 text-xs text-neutral-800 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200"
-          />
-        </div>
-      ) : (
-        <div className="mt-2">
-          <label className="flex items-center gap-2 text-[10px] uppercase tracking-wide text-neutral-400">
-            Style
-            <select
-              value={style}
-              onChange={(e) => setStyle(e.target.value as SocialImageStyle)}
-              className="rounded-md border border-neutral-300 px-2 py-1 text-xs normal-case text-neutral-800 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200"
-            >
-              {SOCIAL_IMAGE_STYLES.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <p className="mt-1 text-[10px] text-neutral-400">{socialImageStyle(style).hint}</p>
-        </div>
-      )}
+      <div className="mt-2">
+        <div className="mb-1 text-[10px] uppercase tracking-wide text-neutral-400">Style</div>
+        <ImageStylePicker
+          surface="social"
+          channel={node.channel}
+          value={styleId}
+          onChange={setStyleId}
+          legacy={SOCIAL_IMAGE_STYLES.map((s) => ({ id: s.id, label: s.label }))}
+          disabled={busy !== null}
+          selectClassName="w-full rounded-md border border-neutral-300 px-2 py-1 text-xs text-neutral-800 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200"
+        />
+      </div>
       <div className="mt-2">
         <label className="flex items-center gap-2 text-[10px] uppercase tracking-wide text-neutral-400">
           Model

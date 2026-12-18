@@ -311,10 +311,10 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "site_page",
     name: "Idea page",
     description:
-      "The page YouGrow draws at an idea's own address from blocks (SITES_PUBLISH_ENABLED, src/lib/sites/pages/service.ts): Hero, Waitlist, Count, Proof, FAQ and Footer, made from the idea's own words, with a draft and a pointer to its live version. A page has its own look, one of the six: it starts in the brand's look, and the editor (SITES_EDITOR_ENABLED) changes it for this page alone, never the brand's. Not a kind of launch page: those are the brand's own pages that carry the waitlist, found by visits, while this one is drawn by YouGrow, with drafts and versions. Its words are the brand's, about the idea; no one who visits it is kept on it.",
+      "The page YouGrow draws at an idea's own address from blocks (SITES_PUBLISH_ENABLED, src/lib/sites/pages/service.ts): Hero, Waitlist, Count, Proof, FAQ and Footer, made from the idea's own words, with a draft and a pointer to its live version. The full editor (SITES_FULL_EDITOR_ENABLED) arranges them and adds Problem, How it works, Benefits, Leaderboard and Status check, each at most once, the Hero first and the Footer last; a Leaderboard's rows are read when the page is drawn and never kept on it. A page has its own look, one of the six: it starts in the brand's look, and the editor (SITES_EDITOR_ENABLED) changes it for this page alone, never the brand's. Not a kind of launch page: those are the brand's own pages that carry the waitlist, found by visits, while this one is drawn by YouGrow, with drafts and versions. Its words are the brand's, about the idea; no one who visits it is kept on it.",
     place: "idea",
     status: "built",
-    madeBy: ["page_first_draft", "page_checks"],
+    madeBy: ["page_first_draft", "page_checks", "site_write", "page_draft_floor", "canvas.site_page"],
     home: "brand",
     personal: "none",
     stores: [regional("site_pages", "one document per idea, with the idea's id: the draft's blocks and its own look, saved by the editor as the brand works and refused when it changed since, the checks it last ran, and the live version's number; read by id")],
@@ -1105,7 +1105,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       "A message the team sent one person themselves and recorded with I sent it on their page (RAISE_MESSAGE_HISTORY_ENABLED): how it went (by email or on LinkedIn), the deck version that went with it, and, when the Intro panel had a draft, the words sent beside the words YouGrow offered for them (Vizzy's, or the short plain start) and whether they differ. One with no draft keeps only that it went. When their record showed nothing sent before the first one kept (no Last touch, Deck sent, stage past the first or intro kept on the contact, marked on the contact as raiseMessages), the oldest is their first message and the rest are follow-ups, worked out when read; otherwise none is called the first. YouGrow never sends one; it is the team's own record of what they sent, shown on the Intro panel, on the person's timeline and in Vizzy's read of the person (admins only, with their name, address and introducer taken out).",
     place: "customers",
     status: "built",
-    madeBy: ["raise_write"],
+    madeBy: ["raise_intro"],
     home: "brand",
     personal: "people",
     stores: [

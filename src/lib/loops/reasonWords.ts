@@ -32,6 +32,7 @@ export const CANVAS_TITLES: Record<CanvasKindName, string> = {
   list_draft: "New list or its settings",
   list_entries: "Adds to a list",
   list_entry: "A move in a list",
+  site_page: "An idea's page",
 };
 
 /** Each connector rule by what it flags. */

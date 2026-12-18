@@ -12,7 +12,7 @@ import type { PageDraft } from "@/lib/sites/blocks/schema";
  */
 
 /** What a check looks at (src/lib/sites/pages/checks.ts). */
-export const PAGE_CHECK_CODES = ["privacy", "consent", "contrast", "heading", "house_words", "weight", "link"] as const;
+export const PAGE_CHECK_CODES = ["privacy", "consent", "contrast", "heading", "house_words", "weight", "link", "leaderboard"] as const;
 export type PageCheckCode = (typeof PAGE_CHECK_CODES)[number];
 
 /** One check's finding: what it found, on which block (null for the whole page), and whether it stops Publish. */
@@ -43,6 +43,12 @@ export interface SitePage {
   createdBy: string | null;
   updatedAt: string;
   updatedBy: string | null;
+  /**
+   * "vizzy" when Vizzy wrote the draft (VIZZY_SITES_ENABLED), kept through hand edits and cleared
+   * only when Make a page or a restore of a version Vizzy didn't draft replaces it. Absent on pages
+   * from before.
+   */
+  draftBy?: "vizzy" | null;
 }
 
 export interface SitePageVersion {
@@ -60,6 +66,8 @@ export interface SitePageVersion {
   publishedBy: string | null;
   /** The version a restore brought back, or null. */
   restoredFrom: number | null;
+  /** "vizzy" when the draft it was published from began as Vizzy's draft, so pages Vizzy drafted can be counted. */
+  draftedBy?: "vizzy" | null;
 }
 
 /** A version's document id. */

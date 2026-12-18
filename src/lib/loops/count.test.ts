@@ -23,6 +23,7 @@ import {
   MADE_AT_ONCE_MAX,
   shardOf,
 } from "./count";
+import { introLearningOn } from "@/lib/raise/said/testing/env";
 import { sumWeek } from "./testing/sumWeek";
 
 /** The Count step (src/lib/loops/count.ts, learning loops step 4, 3.1 of the plan for steps 4 and 5). */
@@ -45,8 +46,6 @@ const stamp: LoopStamp = {
 };
 
 function versionsOn() {
-  vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "true");
-  vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
   vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
 }
 
@@ -85,6 +84,16 @@ describe("with versions off, or for a kind step 5 turns on", () => {
     for (const kind of ["blog_write", "edit_mode", "send_time", "canvas.journey"] as const) expect(countsFor(kind), kind).toBe(false);
     await countUnstamped(hearth, "blog_write", "loops_off", { db: untouchable, now: NOW });
     await countCard(hearth, "edit_mode", "proposed", { db: untouchable, now: NOW });
+  });
+
+  it("counts the learners' own outcomes and cards with intro learning on, image versions off (Work task 32, piece 2)", async () => {
+    introLearningOn();
+    expect(countsFor("loop_learn")).toBe(true);
+    expect(countsFor("post_image")).toBe(false);
+    const db = new FakeFirestore();
+    await countCard(hearth, "loop_learn", "proposed", { db, now: NOW, random: () => 0 });
+    await countLearnOutcome(hearth, "loop_learn", "learned", { db, now: NOW, random: () => 0 });
+    expect(sumWeek(db, hearth.tenantId, loopWeekOf(NOW))).toMatchObject({ k: { loop_learn: { proposed: 1 } }, r: { loop_learn: { learned: 1 } } });
   });
 });
 

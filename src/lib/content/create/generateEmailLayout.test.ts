@@ -125,8 +125,6 @@ describe("generateEmailLayout and the learned image look (learning loops step 4)
   });
 
   it("with them on, a layout leaves the learned image look out", async () => {
-    vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "true");
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
     vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
     await generateEmailLayout({ ...base, brandKit: kit });
     expect(prompt()).not.toContain("Warm daylight on flour.");

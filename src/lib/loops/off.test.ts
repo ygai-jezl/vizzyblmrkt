@@ -56,8 +56,6 @@ const untouchable = new Proxy({}, { get: (_t, p) => { throw new Error(`touched t
 const LOOPS_KINDS = (Object.keys(LOOPS) as LoopKind[]).filter((k) => !isImageKind(k) && k !== "loop_learn");
 
 function versionsOn() {
-  vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "true");
-  vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
   vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
 }
 

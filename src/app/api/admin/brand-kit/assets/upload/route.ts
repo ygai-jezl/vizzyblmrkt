@@ -3,7 +3,6 @@ import { getAdminContext } from "@/lib/auth/session";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { isAllowedScreenshotType, sniffImageMime } from "@/lib/workspace/assetStore";
 import { readImageSize, stripImageMetadata } from "@/lib/email/imageSize";
-import { isBrandImageStyleEnabled } from "@/lib/content/imageStyle/flags";
 import { storeBrandAsset, MAX_ASSET_BYTES } from "@/lib/tenant/brandAssetStore";
 import {
   recordBrandAsset,
@@ -11,7 +10,6 @@ import {
   MAX_ASSETS_PER_CATEGORY,
 } from "@/lib/admin/brandAssets";
 import { BrandAssetCategorySchema } from "@/lib/types/brandAsset";
-import { isBrandAssetsEnabled } from "@/lib/content/brandKit";
 
 export const runtime = "nodejs";
 
@@ -21,7 +19,7 @@ export const dynamic = "force-dynamic";
 /**
  * Upload an ICON or GRAPHIC (PNG / JPG / WebP) into the tenant's brand-global asset library. The
  * `category` form field routes it to `brand/{tenantId}/{category}s/...` and a `brand_assets` row is
- * recorded. FLAG-GATED (BRAND_ASSETS_ENABLED). Same-origin only; type is trusted from the
+ * recorded. Same-origin only; type is trusted from the
  * magic-byte sniff inside storeBrandAsset, not the client. Raster-only so the bytes can be fed to
  * the image model as visual references.
  */
@@ -30,19 +28,13 @@ export async function POST(req: Request) {
   if (blocked) return blocked;
   const ctx = await getAdminContext();
   if (!ctx) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  if (!isBrandAssetsEnabled()) {
-    return NextResponse.json({ error: "brand_assets_disabled" }, { status: 503 });
-  }
 
   const form = await req.formData().catch(() => null);
   const category = BrandAssetCategorySchema.safeParse(form?.get("category"));
   if (!category.success) return NextResponse.json({ error: "invalid_category" }, { status: 400 });
-  // Screenshots (BRAND_IMAGE_STYLE_ENABLED) are product screens for template styles: only with
-  // the image style on, and PNG/JPEG only (the template renderer can't read WebP).
+  // Screenshots are product screens for template styles: PNG/JPEG only (the template renderer
+  // can't read WebP).
   const screenshot = category.data === "screenshot";
-  if (screenshot && !isBrandImageStyleEnabled()) {
-    return NextResponse.json({ error: "invalid_category" }, { status: 400 });
-  }
   const file = form?.get("file");
   if (!file || !(file instanceof File) || file.size === 0) {
     return NextResponse.json({ error: "invalid_input" }, { status: 400 });

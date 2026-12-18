@@ -79,11 +79,13 @@ export const RESOURCES = {
       "onboarding",
       "next_action",
       "raise_write",
+      "raise_intro",
       "voice_insights",
       "paste_fields",
       "publisher_site",
       "publisher_articles",
       "room_chat",
+      "site_write",
       "other",
     ],
   },
@@ -212,6 +214,7 @@ export const PURPOSE_LABELS: Record<ResourcePurpose, string> = {
   onboarding: "Getting to know you",
   next_action: "Your next action",
   raise_write: "Writing decks",
+  raise_intro: "Writing intros",
   voice_insights: "Voice chat insights",
   paste_fields: "Matching pasted columns to your fields",
   publisher_site: "Reading a publisher's feed through Google",
@@ -233,6 +236,7 @@ export const PURPOSE_LABELS: Record<ResourcePurpose, string> = {
   publisher_titles: "Sorting publishers' posts by subject",
   waitlist_voice: "Sign-up voice chat",
   room_chat: "Ask the room",
+  site_write: "Writing idea pages",
 };
 
 /**

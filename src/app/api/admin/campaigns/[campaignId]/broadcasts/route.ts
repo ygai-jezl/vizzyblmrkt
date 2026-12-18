@@ -21,7 +21,7 @@ const CreateBroadcastSchema = z.object({
     .nullable()
     .optional(),
   agentMeta: AgentMetaSchema.optional(),
-  /** The hero's own style (BRAND_IMAGE_STYLE_ENABLED); null = the brand's. */
+  /** The hero's own style; null = the brand's. */
   heroImageStyleId: z.string().max(40).nullable().optional(),
   // "weekly" targets the launch's weekly-newsletter opt-in segment (the Weekly
   // tab); absent ⇒ "launch" (the whole-launch waitlist segment, existing UI).

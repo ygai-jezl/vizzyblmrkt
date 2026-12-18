@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { PageDraft } from "../blocks/schema";
+import { moveBlock, setHidden } from "../blocks/order";
+import { PageDraftSchema, type PageDraft } from "../blocks/schema";
+import { fullPage } from "../blocks/testing/fullPage";
 import { pageSearchVersion, pageSource, pageStub, pageWords } from "./search";
 
 // Idea pages in brand search: the live version's words, never a draft, who is quoted or the contact.
@@ -43,6 +45,25 @@ describe("pageWords", () => {
     expect(words).not.toContain("My fern");
     expect(words).not.toContain("batteries");
     expect(words).not.toContain("Join");
+  });
+
+  it("covers the full editor's blocks in the page's order, and never a leaderboard", () => {
+    const d = moveBlock(fullPage("paper"), "benefits", 1);
+    const words = pageWords(d);
+    const at = (text: string) => words.indexOf(text);
+    for (const text of ["Plants die of guesswork", "Most houseplants are watered", "Step 1", "Push the sensor into the soil"]) expect(words).toContain(text);
+    const benefits = d.blocks.find((b) => b.kind === "benefits")!;
+    const firstBenefit = benefits.kind === "benefits" ? benefits.items[0]!.title.replace(/\.+$/, "") : "";
+    expect(at(firstBenefit)).toBeGreaterThan(-1);
+    expect(at(firstBenefit)).toBeLessThan(at("Plants die of guesswork"));
+    // A draft holds no rows: anything like them is dropped when it is read.
+    const withRows = { ...d, blocks: d.blocks.map((b) => (b.kind === "leaderboard" ? { ...b, rows: [{ name: "Ada L." }] } : b)) };
+    expect(pageWords(PageDraftSchema.parse(withRows))).not.toContain("Ada L.");
+    // Nor its heading: visitors see it only while the idea has a leaderboard with rows.
+    const board = d.blocks.find((b) => b.kind === "leaderboard")!;
+    expect(board.kind === "leaderboard" && board.heading).toBeTruthy();
+    expect(words).not.toContain(board.kind === "leaderboard" ? board.heading : "");
+    expect(pageWords(setHidden(d, "problem", true))).not.toContain("Plants die of guesswork");
   });
 });
 

@@ -11,7 +11,6 @@ import { DEFAULT_EBOOK_IMAGE_STYLE, EBOOK_IMAGE_STYLE_IDS } from "@/lib/content/
 import { styleForImage } from "@/lib/content/imageStyle/forImage";
 import { canonicalStyleId } from "@/lib/content/imageStyle/catalogue";
 import { learnedDirectiveFor } from "@/lib/content/imageStyle/learning";
-import { isBrandImageStyleEnabled } from "@/lib/content/imageStyle/flags";
 import { IMAGE_MODEL_SLUGS } from "@/lib/content/create/imageModels";
 import { resolveImageModel } from "@/lib/agents/modelConfig";
 import { imageScopeOf, learnedFor, notLearningStamp } from "@/lib/loops/read";
@@ -21,7 +20,6 @@ import { readRemake, recordRemake, remakeUsage } from "@/lib/loops/remake";
 import { deleteImageAsset, newImageAssetId } from "@/lib/admin/brandKit";
 import { EbookAspect } from "@/lib/types/contentPlan";
 import { htmlToText } from "@/lib/email/emailRender";
-import { isImageFormatsEnabled } from "@/lib/content/imageStyle/flags";
 import { imageStyleById } from "@/lib/content/imageStyle/catalogue";
 import { renderStyleImage } from "@/lib/content/imageStyle/render/styleImage";
 import { deleteWorkspaceAsset, storeWorkspaceImage } from "@/lib/workspace/assetStore";
@@ -46,7 +44,7 @@ const BodySchema = z.object({
   aspect: EbookAspect,
   /** An old preset (the pre-image-style menu). */
   style: z.enum(EBOOK_IMAGE_STYLE_IDS).optional(),
-  /** This image's own style (BRAND_IMAGE_STYLE_ENABLED): a style id, an old preset id, or "brand". */
+  /** This image's own style: a style id, an old preset id, or "brand". */
   styleId: z.string().min(1).max(40).optional(),
   mode: z.enum(["create", "edit"]).default("create"),
   instruction: z.string().max(1000).optional(),
@@ -54,7 +52,7 @@ const BodySchema = z.object({
   useBrandStyle: z.boolean().optional(),
   /** Operator-selected image model slug (lite | full). Omit to use the surface default (full). */
   model: z.enum(IMAGE_MODEL_SLUGS).optional(),
-  /** The cover as a report cover (IMAGE_FORMATS_ENABLED), drawn with no image model. */
+  /** The cover as a report cover, drawn with no image model. */
   format: ImageFormatIdSchema.optional(),
   formatInputs: FormatInputsSchema.optional(),
 });
@@ -128,16 +126,16 @@ export async function POST(req: Request, { params }: RouteParams) {
   // The new image's id, minted before learnedFor runs so the holdback's hash and its row agree.
   const assetId = newImageAssetId();
   // This image's own pick, else the brand's eBook style, else its default (a template style
-  // becomes its model twin here). Off: only the old preset counts, exactly as before.
+  // becomes its model twin here).
   const choice = styleForImage({
     surface: "ebook",
     tenant,
-    override: isBrandImageStyleEnabled() ? (parsed.data.styleId ?? style ?? null) : (style ?? null),
+    override: parsed.data.styleId ?? style ?? null,
   });
 
-  // A report cover (IMAGE_FORMATS_ENABLED): drawn, not painted, at 4:5, in the brand's style
-  // (this cover's own pick, else the brand's eBook style, else its default).
-  if (target.kind === "cover" && mode === "create" && parsed.data.format === "report_cover" && isImageFormatsEnabled()) {
+  // A report cover: drawn, not painted, at 4:5, in the brand's style (this cover's own pick,
+  // else the brand's eBook style, else its default).
+  if (target.kind === "cover" && mode === "create" && parsed.data.format === "report_cover") {
     const own = parsed.data.styleId && imageStyleById(parsed.data.styleId) ? parsed.data.styleId : null;
     const skin = own ?? tenant?.imageStyle?.channels?.ebook ?? tenant?.imageStyle?.defaultStyleId ?? "headline_card";
     const fi = parsed.data.formatInputs ?? {};

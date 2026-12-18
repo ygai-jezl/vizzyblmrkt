@@ -68,10 +68,10 @@ export function SettingsPanel({
   optInAfterSignup?: boolean;
   /** API v2 entities (CONNECT_ENTITIES_ENABLED): the About setting and the `entity.created` trigger. */
   entities?: boolean;
-  /** Links Sender to Brand › Email style (EMAIL_STYLE_ENABLED). */
+  /** Links Sender to Brand › Email style. */
   emailStyleEnabled?: boolean;
   /**
-   * The journey's own Email style (EMAIL_JOURNEY_STYLE_ENABLED): an Email style section after
+   * The journey's own Email style: an Email style section after
    * Sender, in place of the link. Null = the link, as before.
    */
   journeyStyle?: JourneyStyleControl | null;
@@ -357,7 +357,7 @@ export interface JourneyStyleControl {
   brand: ResolvedEmailStyle | null;
   /** The brand's colours as quick picks. */
   palette: PaletteChip[];
-  /** Gradient and Header text draw (EMAIL_HEADER_OPTIONS_ENABLED). */
+  /** Gradient and Header text draw. */
   headerOptions: boolean;
   /** The draft's style differs from the one the journey's emails wear now. */
   changedSincePublish: boolean;

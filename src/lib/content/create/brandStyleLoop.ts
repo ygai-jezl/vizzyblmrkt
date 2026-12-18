@@ -1,19 +1,9 @@
 /**
  * Flags + constants for the brand-style feedback loop (RL-lite image generation).
  * Pure env reads, no imports — safe from both server routes and the creative layer.
- * The capture/gallery UI itself rides on BRAND_KIT_ENABLED (see content/brandKit.ts);
- * these gate the parts that call models or change generation.
+ * The vision extraction, style synthesis and style reference images are always on (their
+ * switches were retired on 2026-12-16); best-of-N still has its own switch.
  */
-
-/** L1 — allow the vision extraction + style synthesis writes (kill switch). */
-export function isBrandStyleLoopEnabled(): boolean {
-  return process.env.BRAND_STYLE_LOOP_ENABLED === "true";
-}
-
-/** L2 — attach on-brand exemplars as STYLE reference images to generation. */
-export function isBrandStyleRefsEnabled(): boolean {
-  return process.env.BRAND_STYLE_REFS_ENABLED === "true";
-}
 
 /** L3 — generate N candidates and auto-pick the most on-brand (off by default). */
 export function isBestOfNEnabled(): boolean {

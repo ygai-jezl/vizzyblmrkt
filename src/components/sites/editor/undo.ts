@@ -68,3 +68,13 @@ export function undoKey(e: { key: string; metaKey: boolean; ctrlKey: boolean; sh
   if (key === "y" && e.ctrlKey && !e.metaKey) return "redo";
   return null;
 }
+
+/**
+ * A draft that arrived from the server, such as Vizzy's change (VIZZY_SITES_ENABLED): shown as a
+ * step of its own, so Undo brings back the words from before it. The same draft again changes
+ * nothing, and Redo's steps go, as for any change.
+ */
+export function adoptFromServer<T>(h: History<T>, next: T, at: number, same: (a: T, b: T) => boolean): History<T> {
+  if (same(h.present, next)) return h;
+  return recordChange(h, next, at, null);
+}

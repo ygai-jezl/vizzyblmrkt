@@ -159,8 +159,8 @@ export async function publishOnboarding(
 }
 
 /**
- * Give a journey (either kind) its own email style in the draft, as the editor's draft save does
- * (it sticks only with EMAIL_JOURNEY_STYLE_ENABLED on), then publish it unless `publish` is false.
+ * Give a journey (either kind) its own email style in the draft, as the editor's draft save does,
+ * then publish it unless `publish` is false.
  */
 export async function setJourneyStyle(
   db: FakeFirestore,

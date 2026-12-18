@@ -50,14 +50,14 @@ _ERRORS = {
     "logos_unavailable": "I couldn't read your logos just now. Please try again.",
     "invalid_header_image": "That header image can't be used",
     "header_images_unavailable": "I couldn't read your header images just now. Please try again.",
-    # EMAIL_HEADER_OPTIONS_ENABLED is off: only a real gradient, forced text colour or header
-    # image id is refused.
+    # Only an app from before 16 Dec 2026 with header options switched off sends this: a real
+    # gradient, forced text colour or header image id is refused.
     "header_options_unavailable": (
         "Gradient headers, header text colour and header images aren't switched on in this "
         "environment yet."
     ),
-    # EMAIL_THEMES_ENABLED is off: only a look other than Classic, a font other than the
-    # system font, or "use brand fonts" is refused.
+    # Only an app from before 16 Dec 2026 with themes switched off sends this: a look other
+    # than Classic, a font other than the system font, or "use brand fonts" is refused.
     "themes_unavailable": "Email themes and fonts aren't switched on in this environment yet.",
     "network_error": "I couldn't reach the app just now. Please try again.",
 }

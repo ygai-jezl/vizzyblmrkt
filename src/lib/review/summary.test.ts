@@ -681,7 +681,7 @@ describe("Vizzy's styles and notes (agent record)", () => {
       db.seed("brand_notes", id!, { tenantId: "ten_A", text: "A note we saw.", status, source, createdAt: "2026-12-01T00:00:00.000Z" });
     }
     db.seed("brand_notes", "bn_other000", { tenantId: "ten_B", text: "Another brand's note.", status: "suggested", source: "chat" });
-    for (const k of ["LIFECYCLE_ENABLED", "EMAIL_STYLE_ENABLED", "BRAND_NOTES_ENABLED"]) vi.stubEnv(k, "true");
+    for (const k of ["LIFECYCLE_ENABLED", "BRAND_NOTES_ENABLED"]) vi.stubEnv(k, "true");
     return db;
   }
   const titles = async (who: TenantContext, db: FakeFirestore) => (await loadReview(who, { lifecycle: true, includeContent: false }, db)).items.map((i) => i.title);

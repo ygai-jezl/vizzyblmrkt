@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Bot, Check, ChevronDown, ChevronRight, Copy } from "lucide-react";
 import { BASE44_WORDS } from "@/lib/connect/base44Words";
+import { BetaTag } from "@/components/admin/connectors/ConnectorTile";
 import { api, errorText } from "./api";
 import { Button } from "./ui";
 
@@ -15,11 +16,14 @@ export function CopyAgentPrompt({
   connectionId,
   prompt: given,
   which = "agent",
+  onCopied,
 }: {
   connectionId: string;
   prompt?: string;
   /** base44: the prompt for Base44's AI chat, for a product built with Base44 (BASE44_CONNECT_ENABLED). */
   which?: "agent" | "base44";
+  /** Called once the prompt is on the clipboard: Connect your Base44 app opens its secret step then. */
+  onCopied?: () => void;
 }) {
   const [prompt, setPrompt] = useState<string | null>(given ?? null);
   const [state, setState] = useState<"idle" | "copied" | "error">("idle");
@@ -48,6 +52,7 @@ export function CopyAgentPrompt({
     try {
       await navigator.clipboard.writeText(p);
       setState("copied");
+      onCopied?.();
       setTimeout(() => setState("idle"), 2500);
     } catch {
       setOpen(true); // clipboard blocked — show it so they can copy by hand
@@ -61,7 +66,10 @@ export function CopyAgentPrompt({
         <div className="flex items-start gap-2 text-sm">
           <Bot size={16} className="mt-0.5 shrink-0 text-violet-600" />
           <div>
-            <div className="font-medium">{which === "base44" ? BASE44_WORDS.copyTitle : "Hand this to your coding agent"}</div>
+            <div className="flex items-center gap-2 font-medium">
+              {which === "base44" ? BASE44_WORDS.copyTitle : "Hand this to your coding agent"}
+              {which === "base44" ? <BetaTag /> : null}
+            </div>
             <div className="text-xs text-neutral-600 dark:text-neutral-400">
               {which === "base44"
                 ? BASE44_WORDS.copyBody
@@ -75,7 +83,7 @@ export function CopyAgentPrompt({
       </div>
       <button
         type="button"
-        className="inline-flex items-center gap-1 text-xs text-neutral-500 hover:text-neutral-800"
+        className="inline-flex items-center gap-1 text-xs text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-200"
         onClick={() => {
           setOpen(!open);
           if (!prompt) void load();

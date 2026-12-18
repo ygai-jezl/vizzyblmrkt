@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { getEditMemory } from "@/lib/agents/memoryBank";
-import { isBrandVoiceEnabled } from "@/lib/content/brandKit";
 import { guardLearningRoute } from "@/lib/content/editor/vizzyLearningAccess";
 import { appendBrandVoiceRule } from "@/lib/tenant/control";
 
@@ -17,7 +16,6 @@ export async function POST(req: Request, { params }: RouteParams) {
   const g = await guardLearningRoute(req);
   if ("response" in g) return g.response;
   if (g.ctx.role !== "admin") return NextResponse.json({ error: "forbidden" }, { status: 403 });
-  if (!isBrandVoiceEnabled()) return NextResponse.json({ error: "brand_voice_disabled" }, { status: 503 });
   const { memoryId } = await params;
   try {
     const memory = await getEditMemory(g.ctx, memoryId);

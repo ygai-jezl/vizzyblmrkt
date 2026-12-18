@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { firstDraft, fit } from "./firstDraft";
-import { blockOf, isBlockShown } from "./schema";
+import { getMessage } from "@/lib/i18n/messages";
+import { firstDraft } from "./firstDraft";
+import { fit, STARTING_WORD_KEYS, startingBlock } from "./starting";
+import { BlockSchema, blockOf, findBlock, HIDEABLE_BLOCKS, isBlockShown, shownWhileEditing, type HideableKind } from "./schema";
 
 // Make a page's first draft comes from the idea's own words, with no model call.
 
@@ -23,13 +25,13 @@ describe("firstDraft", () => {
   it("takes the page language's default words for the Waitlist and Count", () => {
     const d = firstDraft(idea, brand, "en");
     expect(blockOf(d, "waitlist").heading).toBe("Be first in line");
-    expect(blockOf(d, "count").line).toBe("Join {count} others");
+    expect(findBlock(d, "count")!.line).toBe("Join {count} others");
   });
 
   it("starts Proof and FAQ empty, so they stay hidden until filled", () => {
     const d = firstDraft(idea, brand, "en");
-    expect(isBlockShown(blockOf(d, "proof"))).toBe(false);
-    expect(isBlockShown(blockOf(d, "faq"))).toBe(false);
+    expect(isBlockShown(findBlock(d, "proof")!)).toBe(false);
+    expect(isBlockShown(findBlock(d, "faq")!)).toBe(false);
   });
 
   it("uses Clean and the default join words when the brand and idea have none", () => {
@@ -45,7 +47,7 @@ describe("firstDraft", () => {
   });
 
   it("hides Count when the idea hides its counts, as today", () => {
-    expect(blockOf(firstDraft({ ...idea, hideCounts: true }, brand, "en"), "count").hidden).toBe(true);
+    expect(findBlock(firstDraft({ ...idea, hideCounts: true }, brand, "en"), "count")!.hidden).toBe(true);
   });
 
   it("cuts a long heading at a word, within the limit", () => {
@@ -53,6 +55,49 @@ describe("firstDraft", () => {
     const heading = blockOf(d, "hero").heading;
     expect(heading.length).toBeLessThanOrEqual(90);
     expect(heading.endsWith("word")).toBe(true);
+  });
+});
+
+describe("startingBlock", () => {
+  const LANGUAGES = ["en", "de", "fr", "es", "ja", "ar"] as const;
+  const t = (locale: string) => (key: string) => getMessage(locale, key);
+
+  it("gives How it works and Benefits their heading and three empty steps or items", () => {
+    expect(startingBlock("how_it_works", t("en"), "how_it_works")).toEqual({
+      id: "how_it_works",
+      kind: "how_it_works",
+      hidden: false,
+      heading: "How it works",
+      steps: [
+        { title: "", line: "" },
+        { title: "", line: "" },
+        { title: "", line: "" },
+      ],
+    });
+    expect(startingBlock("benefits", t("en"), "benefits")).toMatchObject({ heading: "What you get", items: [{}, {}, {}] });
+    expect(startingBlock("problem", t("en"), "problem")).toEqual({ id: "problem", kind: "problem", hidden: false, heading: "", body: "" });
+    expect(startingBlock("count", t("en"), "count")).toMatchObject({ hidden: false, line: "Join {count} others" });
+  });
+
+  it("starts every block the editor can add, shown and valid, drawn for visitors once it has words", () => {
+    for (const kind of HIDEABLE_BLOCKS as HideableKind[]) {
+      const block = startingBlock(kind, t("en"), kind);
+      expect(BlockSchema.safeParse(block).success, kind).toBe(true);
+      expect(shownWhileEditing(block), kind).toBe(true);
+      // Count, Leaderboard and Status check show their starting words; the rest wait for the person's.
+      expect(isBlockShown(block), kind).toBe(kind === "count" || kind === "leaderboard" || kind === "status_check");
+    }
+  });
+
+  it("takes its words in the page's language, in every language the catalogue carries", () => {
+    for (const locale of LANGUAGES) {
+      for (const key of STARTING_WORD_KEYS) expect(getMessage(locale, key), `${locale} ${key}`).not.toBe(key);
+      const how = startingBlock("how_it_works", t(locale), "how_it_works");
+      const benefits = startingBlock("benefits", t(locale), "benefits");
+      expect(how.kind === "how_it_works" && how.heading, locale).toBe(getMessage(locale, "page.howItWorks.heading"));
+      expect(benefits.kind === "benefits" && benefits.heading, locale).toBe(getMessage(locale, "page.benefits.heading"));
+      if (locale !== "en") expect(getMessage(locale, "page.howItWorks.heading"), locale).not.toBe("How it works");
+    }
   });
 });
 

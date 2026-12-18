@@ -40,7 +40,6 @@ const tenant = (over: Partial<Tenant> = {}) => ({ id: "ten_A", tenantName: "Acme
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
 });
 afterEach(() => vi.unstubAllEnvs());
 

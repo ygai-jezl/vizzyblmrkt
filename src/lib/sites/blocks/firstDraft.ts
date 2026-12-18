@@ -2,7 +2,8 @@ import { getMessage } from "@/lib/i18n/messages";
 import { brandLookKey } from "@/lib/looks/looks";
 import type { PageLookKey } from "@/lib/looks/keys";
 import type { Campaign } from "@/lib/types/campaign";
-import { BLOCK_LIMITS, cleanLine, PageDraftSchema, type PageDraft } from "./schema";
+import { BLOCK_LIMITS, PageDraftSchema, type PageDraft } from "./schema";
+import { fit } from "./starting";
 
 /**
  * Make a page's first draft (learning line page_first_draft): a fixed mapping from what the idea
@@ -39,13 +40,4 @@ export function firstDraft(
       { id: "footer", kind: "footer", line: fit(tenant?.tenantName ?? "", BLOCK_LIMITS.footerLine), contact: "" },
     ],
   });
-}
-
-/** One line of at most `max` characters, cut at a word where it can be. */
-export function fit(text: string, max: number): string {
-  const clean = cleanLine(text);
-  if (clean.length <= max) return clean;
-  const cut = clean.slice(0, max);
-  const space = cut.lastIndexOf(" ");
-  return (space > max / 2 ? cut.slice(0, space) : cut).trim();
 }

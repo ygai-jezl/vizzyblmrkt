@@ -30,9 +30,9 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 
 /**
- * The offboarding email as it goes out today, pinned whole. A styled version is coming
- * behind a flag (EMAIL_STYLE_TRANSACTIONAL_ENABLED); with it off, this payload must not
- * change, even for a tenant with an Email style saved and the Email style flag on.
+ * The offboarding email for a tenant with no Email style saved, pinned whole: the plain email.
+ * With an Email style saved, it wears the style's colour header and card, with the same
+ * subject, text and sender.
  */
 
 const ctx: TenantContext = { tenantId: "ten_A", region: "us", source: "system" };
@@ -58,6 +58,8 @@ const TENANT = {
     headerImage: { id: "hdr_1", filename: "3f2504e0-4f89-41d3-9a0c-0305e82c3301.jpg", width: 1200, height: 300 },
   },
 };
+// The same tenant with no Email style saved: the plain email.
+const PLAIN_TENANT = { ...TENANT, emailStyle: undefined };
 
 function job(id: string, payload: Record<string, unknown>) {
   return {
@@ -99,14 +101,11 @@ function world(opts: { offboardingEmail?: Record<string, unknown>; locale?: stri
   return db;
 }
 
-describe("the offboarding email, as sent today", () => {
+describe("the offboarding email, with no Email style saved", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     send.mockResolvedValue({ sent: true, provider: "mandrill", id: "m_1" });
-    tenantRegistry.tenant = TENANT;
-    vi.stubEnv("EMAIL_STYLE_ENABLED", "true");
-    vi.stubEnv("EMAIL_HEADER_OPTIONS_ENABLED", "true");
-    vi.stubEnv("BRAND_KIT_LOGOS_ENABLED", "true");
+    tenantRegistry.tenant = PLAIN_TENANT;
     vi.stubEnv("EMAIL_LINK_ORIGIN", "https://app.example.com");
   });
   afterEach(() => vi.unstubAllEnvs());
@@ -186,19 +185,9 @@ describe("the offboarding email, as sent today", () => {
     await processEmailJobs(ctx, 25, world());
     expect(send.mock.calls[0]![0]).toMatchObject({ fromEmail: undefined, fromName: undefined, replyTo: undefined });
   });
-
-  it("still goes to a suppressed address today, exactly as to anyone else", async () => {
-    await processEmailJobs(ctx, 25, world());
-    const db = world();
-    await suppressEmail(ctx, { email: "maya@example.com", reason: "unsubscribe", source: "footer" }, db);
-    expect(await processEmailJobs(ctx, 25, db)).toMatchObject({ processed: 1, done: 1, failed: 0 });
-    expect(send).toHaveBeenCalledTimes(2);
-    expect(send.mock.calls[1]![0]).toEqual(send.mock.calls[0]![0]);
-    expect(db.raw("email_jobs", "offboard:s1")).toMatchObject({ status: "done", emailSentAt: expect.any(String) });
-  });
 });
 
-describe("the offboarding email, with EMAIL_STYLE_TRANSACTIONAL_ENABLED", () => {
+describe("the offboarding email, with an Email style saved", () => {
   const LOGO = "https://app.example.com/api/brand-logo/ten_A/0f8fad5b-d9cb-469f-a165-70867728950e.png";
   let plain: Record<string, unknown>;
 
@@ -206,17 +195,13 @@ describe("the offboarding email, with EMAIL_STYLE_TRANSACTIONAL_ENABLED", () => 
     vi.clearAllMocks();
     render.styledThrows = false;
     send.mockResolvedValue({ sent: true, provider: "mandrill", id: "m_1" });
-    tenantRegistry.tenant = TENANT;
-    vi.stubEnv("EMAIL_STYLE_ENABLED", "true");
-    vi.stubEnv("EMAIL_HEADER_OPTIONS_ENABLED", "true");
-    vi.stubEnv("BRAND_KIT_LOGOS_ENABLED", "true");
     vi.stubEnv("EMAIL_LINK_ORIGIN", "https://app.example.com");
-    // Today's payload, from the pins above, to compare against.
-    vi.stubEnv("EMAIL_STYLE_TRANSACTIONAL_ENABLED", "false");
+    // The plain payload, from the pins above, to compare against.
+    tenantRegistry.tenant = PLAIN_TENANT;
     await processEmailJobs(ctx, 25, world());
     plain = send.mock.calls[0]![0];
     send.mockClear();
-    vi.stubEnv("EMAIL_STYLE_TRANSACTIONAL_ENABLED", "true");
+    tenantRegistry.tenant = TENANT;
   });
   afterEach(() => vi.unstubAllEnvs());
 
@@ -253,19 +238,14 @@ describe("the offboarding email, with EMAIL_STYLE_TRANSACTIONAL_ENABLED", () => 
     expect(db.raw("email_jobs", "offboard:s1")).toMatchObject({ status: "done", emailSentAt: null });
   });
 
-  it("with no Email style saved, a damaged one or the Email style off: today's email, exactly", async () => {
-    tenantRegistry.tenant = { ...TENANT, emailStyle: undefined };
-    await processEmailJobs(ctx, 25, world());
+  it("with a damaged Email style saved: the plain email, exactly", async () => {
     tenantRegistry.tenant = { ...TENANT, emailStyle: { ...TENANT.emailStyle, headerColor: "red" } };
     await processEmailJobs(ctx, 25, world());
-    tenantRegistry.tenant = TENANT;
-    vi.stubEnv("EMAIL_STYLE_ENABLED", "false");
-    await processEmailJobs(ctx, 25, world());
-    expect(send).toHaveBeenCalledTimes(3);
+    expect(send).toHaveBeenCalledTimes(1);
     for (const [payload] of send.mock.calls) expect(payload).toEqual(plain);
   });
 
-  it("a styled render that throws sends today's email instead", async () => {
+  it("a styled render that throws sends the plain email instead", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     render.styledThrows = true;
     const db = world();

@@ -34,7 +34,6 @@ const upload = () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("BRAND_KIT_ENABLED", "true");
   session.getAdminContext.mockResolvedValue({ tenantId: "ten_hearth", region: "us", userId: "u_maya", role: "admin" });
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -53,8 +52,6 @@ describe("POST brand reference upload", () => {
   });
 
   it("with versions on, counts the upload as a like and profiles it, and nothing rewrites a look", async () => {
-    vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "true");
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
     vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
     const res = await POST(upload());
     expect(res.status).toBe(200);
@@ -70,8 +67,6 @@ describe("POST brand reference upload", () => {
   });
 
   it("a profile that fails never fails the upload", async () => {
-    vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "true");
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
     vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
     learner.profileImage.mockRejectedValueOnce(new Error("model down"));
     expect((await POST(upload())).status).toBe(200);

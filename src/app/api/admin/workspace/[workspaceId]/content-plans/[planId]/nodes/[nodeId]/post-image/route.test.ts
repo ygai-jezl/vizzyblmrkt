@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LoopStamp } from "@/lib/types/loopStamp";
 
-// The social post image: with the image style off, exactly today's inputs; on, the post's own
-// pick, then the brand's channel style, then its default, saved with the post.
+// The social post image: the post's own pick, then the brand's channel style, then its default,
+// saved with the post.
 const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
 vi.mock("@/lib/auth/session", () => session);
 const tenantMod = vi.hoisted(() => ({
@@ -84,16 +84,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("POST post-image", () => {
-  it("image style off: the old preset, no direction, nothing new saved", async () => {
-    const res = await POST(req({ brief: "A desk", aspect: "1:1", style: "retro", styleId: "soft_3d" }), params);
-    expect(res.status).toBe(200);
-    expect(lastCall()).toMatchObject({ style: "retro", direction: null });
-    expect(lastPatch()).not.toHaveProperty("imageStyleId");
-    expect(await res.json()).toEqual({ imageAssetRef: "img.png", imagePrompt: "p" });
-  });
-
-  it("image style on: the brand's channel style, saved as the brand's (null)", async () => {
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
+  it("the brand's channel style, saved as the brand's (null)", async () => {
     const res = await POST(req({ brief: "A desk", aspect: "1:1", styleId: "brand" }), params);
     expect(lastCall()).toMatchObject({ style: "natural_photo", direction: { label: "Natural photo" } });
     expect((lastCall().direction as { keywords: string }).keywords).toContain("daylight");
@@ -102,28 +93,24 @@ describe("POST post-image", () => {
   });
 
   it("this post's own pick wins and is saved with the post", async () => {
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
     await POST(req({ brief: "A desk", aspect: "1:1", styleId: "soft_3d" }), params);
     expect(lastCall()).toMatchObject({ style: "soft_3d", direction: { label: "Soft 3D" } });
     expect(lastPatch()).toMatchObject({ imageStyleId: "soft_3d" });
   });
 
   it("an old preset picked for one post is still that old look", async () => {
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
     await POST(req({ brief: "A desk", aspect: "1:1", styleId: "popart" }), params);
     expect(lastCall()).toMatchObject({ style: "popart", direction: null });
     expect(lastPatch()).toMatchObject({ imageStyleId: "popart" });
   });
 
   it("before a brand picks, today's default preset", async () => {
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
     tenantMod.getTenantById.mockResolvedValue({});
     await POST(req({ brief: "A desk", aspect: "1:1", styleId: "brand" }), params);
     expect(lastCall()).toMatchObject({ style: "cinematic", direction: null });
   });
 
   it("learning per style: the style's own learned look, and references from that style only", async () => {
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
     tenantMod.getTenantById.mockResolvedValue({
       brandKit: { learnedImageStyle: "Global look." },
       imageStyle: {
@@ -135,15 +122,9 @@ describe("POST post-image", () => {
     expect(lastCall()).toMatchObject({ style: "soft_3d", learningStyleId: "soft_3d" });
     expect(lastCall().brandContext).toContain("Pastel ground, one object.");
     expect(lastCall().brandContext).not.toContain("Global look.");
-    // Off: the brand's one learned look, and no style filter on references.
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "");
-    await POST(req({ brief: "A desk", aspect: "1:1", style: "retro" }), params);
-    expect(lastCall()).not.toHaveProperty("learningStyleId");
-    expect(lastCall().brandContext).toContain("Global look.");
   });
 
   it("a style built from product screens asks for them first, unless made without one", async () => {
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
     const res = await POST(req({ brief: "A desk", aspect: "1:1", styleId: "product_noir" }), params);
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ error: "needs_screenshots" });
@@ -158,13 +139,11 @@ describe("POST post-image", () => {
   });
 
   it("refuses a style id that's too long", async () => {
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
     const res = await POST(req({ brief: "A desk", aspect: "1:1", styleId: "x".repeat(41) }), params);
     expect(res.status).toBe(400);
   });
 
   describe("template styles are drawn, not painted", () => {
-    beforeEach(() => vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true"));
     const lastRender = () => render.renderStyleImage.mock.calls.at(-1)![0];
 
     it("draws the post's first line in the brand's Headline card, with no brief needed", async () => {
@@ -198,7 +177,6 @@ describe("POST post-image", () => {
   });
 
   describe("type over painted art", () => {
-    beforeEach(() => vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true"));
 
     it("lays the headline and logo over the art when the brand asked for them", async () => {
       await POST(req({ brief: "A desk", aspect: "1.91:1", styleId: "soft_3d" }), params);
@@ -225,11 +203,7 @@ describe("POST post-image", () => {
     });
   });
 
-  describe("v2 drawn styles (BRAND_IMAGE_STYLE_MORE_ENABLED)", () => {
-    beforeEach(() => {
-      vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
-      vi.stubEnv("BRAND_IMAGE_STYLE_MORE_ENABLED", "true");
-    });
+  describe("v2 drawn styles", () => {
     const lastRender = () => render.renderStyleImage.mock.calls.at(-1)![0];
     const CHART = { kind: "line", unit: "%", points: [{ label: "a", value: 1 }, { label: "b", value: 2 }] };
 
@@ -282,20 +256,9 @@ describe("POST post-image", () => {
       expect(lastRender()).toMatchObject({ template: "split_card" });
       expect(lastRender()).not.toHaveProperty("art");
     });
-
-    it("with the v2 switch off, the four fall back to v1 looks", async () => {
-      vi.stubEnv("BRAND_IMAGE_STYLE_MORE_ENABLED", "false");
-      await POST(req({ aspect: "1:1", styleId: "type_poster" }), params);
-      expect(lastRender()).toMatchObject({ template: "headline_card" });
-      expect(numbers.figureFromCopy).not.toHaveBeenCalled();
-    });
   });
 
-  describe("formats (IMAGE_FORMATS_ENABLED)", () => {
-    beforeEach(() => {
-      vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
-      vi.stubEnv("IMAGE_FORMATS_ENABLED", "true");
-    });
+  describe("formats", () => {
     const lastRender = () => render.renderStyleImage.mock.calls.at(-1)![0];
 
     it("a portrait card paints a scene for the quote and draws the card in the post's style", async () => {
@@ -317,16 +280,11 @@ describe("POST post-image", () => {
       expect(lastRender()).not.toHaveProperty("art");
     });
 
-    it("a failed paint still draws the card; with the switch off, the format is ignored", async () => {
+    it("a failed paint still draws the card", async () => {
       scene.paintFormatScene.mockResolvedValueOnce(null);
       await POST(req({ aspect: "1:1", format: "partner", formatInputs: { partner: "Example" } }), params);
       expect(lastRender()).toMatchObject({ template: "partner", formatInputs: { partner: "Example" } });
       expect(lastRender()).not.toHaveProperty("art");
-      vi.stubEnv("IMAGE_FORMATS_ENABLED", "false");
-      render.renderStyleImage.mockClear();
-      await POST(req({ brief: "A desk", aspect: "1:1", styleId: "soft_3d", format: "partner", formatInputs: { partner: "Example" } }), params);
-      expect(render.renderStyleImage).not.toHaveBeenCalledWith(expect.objectContaining({ template: "partner" }));
-      expect(creative.generateSocialPostImage).toHaveBeenCalled();
     });
   });
 });
@@ -344,8 +302,6 @@ describe("POST post-image with image style versions on (learning loops step 4)",
     at: "2027-01-15T10:00:00.000Z",
   };
   beforeEach(() => {
-    vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "true");
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
     vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
     content.getContentPlan.mockResolvedValue({ graph: { nodes: [{ ...plan.graph.nodes[0], imageAssetRef: "earlier.png" }] } });
   });
@@ -394,7 +350,6 @@ describe("POST post-image with image style versions on (learning loops step 4)",
 
 describe("POST post-image with image style versions off (decision 22)", () => {
   it("reads no loops, counts nothing and meters post_image as before", async () => {
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
     await POST(req({ brief: "A desk", aspect: "1:1", styleId: "soft_3d" }), params);
     expect(loopsRemake.remakeUsage).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ purpose: "post_image", earlier: null }), expect.anything());
     expect((lastCall() as { learning: unknown }).learning).toMatchObject({ made: { unstamped: "image_versions_off" } });

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { canRedo, canUndo, JOIN_MS, recordChange, redo, startHistory, undo, undoKey, UNDO_LIMIT } from "./undo";
+import { firstDraft } from "@/lib/sites/blocks/firstDraft";
+import { sameDraftWords } from "@/components/admin/sites/SitePageView";
+import { setField } from "./draftEdits";
+import { adoptFromServer, canRedo, canUndo, JOIN_MS, recordChange, redo, startHistory, undo, undoKey, UNDO_LIMIT } from "./undo";
 
 // The editor's undo: a burst of typing in one field is one step; choices are steps of their own.
 
@@ -77,5 +80,40 @@ describe("undoKey", () => {
     expect(press("y", { metaKey: true })).toBeNull();
     expect(press("z", { metaKey: true, altKey: true })).toBeNull();
     expect(press("a", { ctrlKey: true })).toBeNull();
+  });
+});
+
+describe("Vizzy's change arriving", () => {
+  const idea = { waitlistName: "Rare plant box", productName: "Fernhill", hideCounts: false, configurationStyleJson: {} };
+  const mine = setField(firstDraft(idea, { tenantName: "Fernhill Plants", look: { key: "paper" } }, "en"), "hero", "lede", "My words.");
+  // What the server sends back: the same draft read again, a new object.
+  const again = JSON.parse(JSON.stringify(mine)) as typeof mine;
+  const vizzys = setField(again, "hero", "lede", "Vizzy's words.");
+
+  it("is a step of its own: Undo brings back the words from before, Redo puts Vizzy's back", () => {
+    let h = recordChange(startHistory(firstDraft(idea, { tenantName: "Fernhill Plants", look: { key: "paper" } }, "en")), mine, 1_000, "hero.lede");
+    h = adoptFromServer(h, vizzys, 1_100, sameDraftWords);
+    expect(h.present).toBe(vizzys);
+    expect(h.joinKey).toBeNull();
+    const back = undo(h);
+    expect(back.present).toBe(mine);
+    expect(redo(back).present).toBe(vizzys);
+  });
+
+  it("doesn't join the typing before it, even straight after", () => {
+    const h = adoptFromServer(recordChange(startHistory(again), mine, 1_000, "hero.lede"), vizzys, 1_001, sameDraftWords);
+    expect(h.past).toHaveLength(2);
+  });
+
+  it("changes nothing when the draft is the one the editor has", () => {
+    const h = recordChange(startHistory(again), mine, 1_000);
+    expect(adoptFromServer(h, JSON.parse(JSON.stringify(mine)), 2_000, sameDraftWords)).toBe(h);
+    expect(sameDraftWords(mine, vizzys)).toBe(false);
+  });
+
+  it("drops what Redo could put back, as any change does", () => {
+    const h = undo(recordChange(startHistory(again), mine, 1_000));
+    expect(canRedo(h)).toBe(true);
+    expect(canRedo(adoptFromServer(h, vizzys, 2_000, sameDraftWords))).toBe(false);
   });
 });

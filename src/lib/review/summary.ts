@@ -35,8 +35,6 @@ import {
   BRAND_KIT_PUBLISHERS_ROUTE,
 } from "@/lib/content/brandKit";
 import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
-import { isEmailStyleEnabled } from "@/lib/email/flags";
-import { isBrandImageStyleEnabled } from "@/lib/content/imageStyle/flags";
 import { isBrandNotesEnabled } from "@/lib/brandNotes/flags";
 import type { BrandNote } from "@/lib/types/brandNote";
 import type { Tenant } from "@/lib/types/tenant";
@@ -580,9 +578,8 @@ const NOTES_READ = 50;
  * (equality on status and source only, up to 50: a full read says "or more").
  */
 async function agentRecordItems(ctx: TenantContext, db?: FirestoreLike): Promise<ReviewItem[]> {
-  const styles = isEmailStyleEnabled() || isBrandImageStyleEnabled();
   const [tenant, notes] = await Promise.all([
-    styles ? soft("style suggestions", getTenantById(ctx.tenantId, db), null as Tenant | null) : (null as Tenant | null),
+    soft("style suggestions", getTenantById(ctx.tenantId, db), null as Tenant | null),
     isBrandNotesEnabled()
       ? soft(
           "suggested notes",
@@ -598,8 +595,8 @@ async function agentRecordItems(ctx: TenantContext, db?: FirestoreLike): Promise
       : ([] as BrandNote[]),
   ]);
   return [
-    isEmailStyleEnabled() ? agentStyleItem("email", tenant?.emailStyleSuggestion) : null,
-    isBrandImageStyleEnabled() ? agentStyleItem("image", tenant?.imageStyleSuggestion) : null,
+    agentStyleItem("email", tenant?.emailStyleSuggestion),
+    agentStyleItem("image", tenant?.imageStyleSuggestion),
     agentNotesItem(notes.length, notes.length >= NOTES_READ),
   ].filter((i): i is ReviewItem => !!i);
 }

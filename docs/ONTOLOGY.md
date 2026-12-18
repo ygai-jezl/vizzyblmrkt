@@ -105,7 +105,7 @@ A page of the brand's own that carries a launch's waitlist (SITES_VISITS_ENABLED
 
 ### Idea page (`site_page`)
 
-The page YouGrow draws at an idea's own address from blocks (SITES_PUBLISH_ENABLED, src/lib/sites/pages/service.ts): Hero, Waitlist, Count, Proof, FAQ and Footer, made from the idea's own words, with a draft and a pointer to its live version. A page has its own look, one of the six: it starts in the brand's look, and the editor (SITES_EDITOR_ENABLED) changes it for this page alone, never the brand's. Not a kind of launch page: those are the brand's own pages that carry the waitlist, found by visits, while this one is drawn by YouGrow, with drafts and versions. Its words are the brand's, about the idea; no one who visits it is kept on it.
+The page YouGrow draws at an idea's own address from blocks (SITES_PUBLISH_ENABLED, src/lib/sites/pages/service.ts): Hero, Waitlist, Count, Proof, FAQ and Footer, made from the idea's own words, with a draft and a pointer to its live version. The full editor (SITES_FULL_EDITOR_ENABLED) arranges them and adds Problem, How it works, Benefits, Leaderboard and Status check, each at most once, the Hero first and the Footer last; a Leaderboard's rows are read when the page is drawn and never kept on it. A page has its own look, one of the six: it starts in the brand's look, and the editor (SITES_EDITOR_ENABLED) changes it for this page alone, never the brand's. Not a kind of launch page: those are the brand's own pages that carry the waitlist, found by visits, while this one is drawn by YouGrow, with drafts and versions. Its words are the brand's, about the idea; no one who visits it is kept on it.
 
 - Status: built
 - Home: the brand's region
@@ -118,7 +118,7 @@ The page YouGrow draws at an idea's own address from blocks (SITES_PUBLISH_ENABL
 - Export: none. The brand's own words for a page, with no one's personal data.
 - Search: `page`
 - Numbers: none. Its visits are counted on the idea's address as the hosted page (widget_view_days).
-- Made by: `page_first_draft`, `page_checks` (see Learning)
+- Made by: `page_first_draft`, `page_checks`, `site_write`, `page_draft_floor`, `canvas.site_page` (see Learning)
 
 ### Idea page version (`site_page_version`)
 
@@ -909,7 +909,7 @@ A message the team sent one person themselves and recorded with I sent it on the
   - `exportWholePerson` in `src/lib/audience/personExport.ts`, on a person's erase or export (AUDIENCE_ONE_VIEW_ENABLED is on)
 - Search: none. The team's own messages to an investor are read on that person's page and by Vizzy for that person, not in brand search.
 - Numbers: none. No numbers an agent reads.
-- Made by: `raise_write` (see Learning)
+- Made by: `raise_intro` (see Learning)
 
 ### Person move (`person_move`)
 
@@ -2644,11 +2644,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-141 kinds: 5 learn, 0 fleet only, 24 own, 46 gap and 66 none.
+145 kinds: 6 learn, 0 fleet only, 24 own, 48 gap and 67 none.
 
-187 call sites: 8 learn, 0 fleet only, 34 own, 55 gap and 90 none.
+192 call sites: 9 learn, 0 fleet only, 34 own, 57 gap and 92 none.
 
-Not learning: 145 of 187 call sites, under gap and none lines.
+Not learning: 149 of 192 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2668,6 +2668,8 @@ Not learning: 145 of 187 call sites, under gap and none lines.
 
 ### Learns
 
+- `raise_intro` (AI purpose, Writing intros), behind `RAISE_INTRO_LEARNING_ENABLED`: learns from edits in `intro.email`, `intro.linkedin`, checked by `editShare` and guarded by `unusedShare`.
+  - `src/lib/raise/said/intro.ts`
 - `blog_hero` (AI purpose, Blog hero images), behind `IMAGE_STYLE_VERSIONS_ENABLED`: learns from votes in `image_style.illustration`, `image_style.editorial_photo`, `image_style.soft_3d`, `image_style.paper_collage`, `image_style.natural_photo`, `image_style.product_still_life`, `image_style.brand_character`, `image_style.brand`, checked by `likedShare` and guarded by `remadeShare`.
   - `src/lib/content/blog/hero.ts`
   - `src/lib/loops/remake.ts`
@@ -2789,10 +2791,9 @@ No line says this yet.
   - `src/lib/i18n/translate.ts`
 - `vizzy_chat` (AI purpose, Vizzy chat), look again by 2027-05-01. Vizzy's Work task suggestions and drafts and the notes it suggests in chat keep what it proposed beside what the person did with each one, and with the learning loops on Work's answers are counted kept, edited or dismissed, but nothing learns from those choices yet.
   - `src/app/api/admin/agent/chat/route.ts`
-- `raise_write` (AI purpose, Writing decks), look again by 2027-05-01. Vizzy keeps its own draft of each slide beside the version a person saves, and where intros are kept, its draft of each intro beside the words sent, counted kept or edited where every message is kept, but the next deck or intro learns nothing from those changes yet.
+- `raise_write` (AI purpose, Writing decks), look again by 2027-05-01. Vizzy keeps its own draft of each slide beside the version a person saves, but the next deck learns nothing from those changes yet.
   - `src/lib/raise/docs/draft.ts`
   - `src/lib/raise/docs/revise.ts`
-  - `src/lib/raise/said/intro.ts`
   - `src/lib/raise/updates/draft.ts`
 - `publisher_titles` (AI purpose, Sorting publishers' posts by subject), look again by 2027-05-01. Each new post from a publisher is matched to up to 3 of your subjects at a fixed closeness cut off, still to be measured, and nothing a person does moves that cut off or corrects a match yet.
   - `src/lib/publishers/match.ts`
@@ -2850,6 +2851,11 @@ No line says this yet.
   - `src/lib/loops/retro/measure.ts`
 - `canvas.list_draft` (canvas), look again by 2027-06-01. Vizzy picks stages and fields, and the team edits them before making the list; it doesn't learn from those edits yet.
   - `src/lib/canvas/kinds/listDraft.ts`
+- `site_write` (AI purpose, Writing idea pages), look again by 2027-06-16. Vizzy writes each idea page from the idea, the brand map, the brand's voice and its knowledge, and keeps which version it drafted, but it doesn't yet learn from the words people change before they publish.
+  - `src/lib/sites/vizzy/change.ts`
+  - `src/lib/sites/vizzy/write.ts`
+- `canvas.site_page` (canvas), look again by 2027-06-16. Vizzy deals three looks to suit the business and doesn't yet learn which ones people pick and publish; that needs sign-ups by look, which come later.
+  - `src/lib/canvas/kinds/sitePage.ts`
 
 ### None
 
@@ -2886,6 +2892,7 @@ No line says this yet.
 - `images` (AI purpose, Images). This is the image style learner from before versions, and where versions are on its calls move to the loops' own learner.
   - `src/lib/content/create/styleProfile.ts`
 - `loop_learn` (AI purpose, Learning and checking it helps). The learners themselves, judged by the loops they feed.
+  - `src/lib/loops/learners/edits.ts`
   - `src/lib/loops/learners/votes.ts`
   - `src/lib/loops/remake.ts`
 - `product_map` (AI purpose, Learning your product). It reads what your product's code does today, a fact rather than a taste, and a person decides what goes in the catalog.
@@ -3002,10 +3009,12 @@ No line says this yet.
   - `src/lib/ontology/consent.ts`
 - `confirm_by_region` (rule, Confirming on for new ideas). Whether a new idea asks people to confirm follows the law and where the brand's data is kept, not results, so it must never bend to sign-ups or opens.
   - `src/lib/consent/confirmByRegion.ts`
-- `page_first_draft` (rule, An idea page's first draft). The first draft copies what the idea already says into the same places for every brand, with no model call, and nothing goes live until an admin reads the checks and publishes it, so there is no taste in it to learn.
+- `page_first_draft` (rule, An idea page's first draft). The first draft, and a block added from Add a block, put what the idea already says or fixed words in the page's language into the same places for every brand, with no model call, and nothing goes live until an admin reads the checks and publishes it, so there is no taste in it to learn.
   - `src/lib/sites/blocks/firstDraft.ts`
 - `page_checks` (rule, What stops an idea page going live). What stops a page going live follows fixed rules about the privacy link, the consent words, readable text, one heading and safe links, which keep visitors safe and the page lawful, so it must never bend to sign-ups.
   - `src/lib/sites/pages/checks.ts`
+- `page_draft_floor` (rule, What Vizzy may put on an idea page). Vizzy keeps quotes word for word from your knowledge, numbers only from your sources and links only from your settings, the same for every brand, so a page never says something your brand didn't, and that must never bend to sign-ups.
+  - `src/lib/sites/vizzy/floor.ts`
 - `edit_memory` (model call with no meter, Memory Bank memories). This is Memory Bank's own learner, which picks what to remember from each member's edits, and it is judged by the Edit mode changes and the LinkedIn and X drafts those memories shape.
   - `src/lib/agents/memoryBank.ts`
 - `search_rerank` (model call with no meter, Search rerank). The ranking model only reorders the same search results by how well each answers the words asked, so it holds no taste of yours to learn.

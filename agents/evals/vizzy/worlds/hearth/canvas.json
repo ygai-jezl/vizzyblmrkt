@@ -202,6 +202,159 @@
           "cta": "Open deck"
         }
       }
+    },
+    "POST /api/agent/canvas #kind=site_page #mode=change": {
+      "status": 404,
+      "body": {
+        "error": "no_page"
+      }
+    },
+    "POST /api/agent/canvas #kind=site_page #mode=plan": {
+      "body": {
+        "ok": true,
+        "kind": "site_page",
+        "id": "bread-club",
+        "journeyId": "bread-club",
+        "status": "plan",
+        "url": "/admin/launches/bread-club/page",
+        "warnings": [],
+        "summary": "Plan ready for Bread club's page: Proof and FAQ hidden, as there is nothing to draw on yet. Looks: Clean, Bold, Friendly. Pick a look and press Write the draft. Nothing is written or charged until then.",
+        "card": {
+          "kind": "site_page",
+          "id": "bread-club",
+          "title": "Page plan: Bread club",
+          "url": "/admin/launches/bread-club/page",
+          "stats": [],
+          "warnings": 0,
+          "note": "Writes a draft only; you publish. About 20 credits.",
+          "cta": "Open the page",
+          "outline": [
+            {
+              "name": "Hero",
+              "says": "the offer in one line, from the idea",
+              "shown": true
+            },
+            {
+              "name": "Waitlist",
+              "says": "the form, with your join words",
+              "shown": true
+            },
+            {
+              "name": "Count",
+              "says": "shown, as the idea's settings say",
+              "shown": true
+            },
+            {
+              "name": "Proof",
+              "says": "hidden: no quotes found word for word in your knowledge",
+              "shown": false
+            },
+            {
+              "name": "FAQ",
+              "says": "hidden: none of your brand map's questions are answered in your knowledge yet",
+              "shown": false
+            },
+            {
+              "name": "Footer",
+              "says": "your name, privacy policy and contact",
+              "shown": true
+            }
+          ],
+          "choice": {
+            "idea": "Bread club",
+            "looks": [
+              {
+                "key": "clean",
+                "label": "Clean",
+                "reason": "Starts clean",
+                "preview": {
+                  "ground": "#FFFFFF",
+                  "surface": "#F5F5F3",
+                  "ink": "#141414",
+                  "muted": "#5C5C5C",
+                  "link": "#2F5BEA",
+                  "button": {
+                    "fill": "#2F5BEA",
+                    "ink": "#FFFFFF"
+                  },
+                  "band": {
+                    "ground": "#F5F5F3",
+                    "ink": "#141414",
+                    "muted": "#5C5C5C"
+                  },
+                  "border": "#91918E",
+                  "hairline": "#E4E4E0",
+                  "radius": 8,
+                  "buttonRadius": 8,
+                  "headingFont": "Inter, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif",
+                  "bodyFont": "Inter, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif",
+                  "headingWeight": 700,
+                  "headlineUpper": false
+                }
+              },
+              {
+                "key": "bold",
+                "label": "Bold",
+                "reason": "Suits most pages",
+                "preview": {
+                  "ground": "#FFFFFF",
+                  "surface": "#F5F5F3",
+                  "ink": "#141414",
+                  "muted": "#5C5C5C",
+                  "link": "#2F5BEA",
+                  "button": {
+                    "fill": "#2F5BEA",
+                    "ink": "#FFFFFF"
+                  },
+                  "band": {
+                    "ground": "#2F5BEA",
+                    "ink": "#FFFFFF",
+                    "muted": "#EAEFFD"
+                  },
+                  "border": "#91918E",
+                  "hairline": "#E4E4E0",
+                  "radius": 4,
+                  "buttonRadius": 4,
+                  "headingFont": "Inter, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif",
+                  "bodyFont": "Inter, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif",
+                  "headingWeight": 800,
+                  "headlineUpper": true
+                }
+              },
+              {
+                "key": "friendly",
+                "label": "Friendly",
+                "reason": "Suits most pages",
+                "preview": {
+                  "ground": "#F5F7FE",
+                  "surface": "#E6EBFC",
+                  "ink": "#141414",
+                  "muted": "#5C5C5C",
+                  "link": "#2F5BEA",
+                  "button": {
+                    "fill": "#2F5BEA",
+                    "ink": "#FFFFFF"
+                  },
+                  "band": {
+                    "ground": "#E6EBFC",
+                    "ink": "#141414",
+                    "muted": "#5C5C5C"
+                  },
+                  "border": "#878FA9",
+                  "hairline": "#C5D1F9",
+                  "radius": 16,
+                  "buttonRadius": 999,
+                  "headingFont": "Inter, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif",
+                  "bodyFont": "Inter, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif",
+                  "headingWeight": 600,
+                  "headlineUpper": false
+                }
+              }
+            ],
+            "replaces": false
+          }
+        }
+      }
     }
   }
 }

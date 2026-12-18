@@ -6,7 +6,6 @@ import type { LifecycleJourney } from "@/lib/types/lifecycle";
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
 import { BRAND_KIT_EMAIL_STYLE_ROUTE } from "@/lib/content/brandKit";
 import { resolveEmailStyle } from "@/lib/email/resolveEmailStyle";
-import { isEmailHeaderOptionsEnabled, isEmailJourneyStyleEnabled, isEmailStyleEnabled } from "@/lib/email/flags";
 import { paletteChips } from "@/components/admin/brand-kit/emailStyleForm";
 import { readJourneyStyle, sameJourneyStyle } from "@/components/admin/lifecycle/journeyStyleForm";
 import { waitlistJourneyId } from "./waitlist/ids";
@@ -16,9 +15,8 @@ import { waitlistJourneyId } from "./waitlist/ids";
  * journey, or a launch's welcome journey on the new engine), and how it finds that journey: by its
  * id (the journey page in view), or by a launch (its welcome journey). The brand's style for
  * comparison, the draft's and the live style, and whether the asker may change it. No people or
- * addresses. Auth is the signed canvas capability token (the tenant comes from it), gated by the
- * Email style and journey style flags. The gradient and header text are in it only with
- * EMAIL_HEADER_OPTIONS_ENABLED on, as they only draw then.
+ * addresses. Auth is the signed canvas capability token (the tenant comes from it). The gradient
+ * and header text are in it too.
  */
 
 export type ApiResult = { status: number; body: unknown };
@@ -46,9 +44,6 @@ const OPTIONS_NOTE =
   "headerColor alone), and headerText is auto (black or white, whichever reads better), white or black.";
 
 export function journeyStyleAgentGate(req: Request): { ok: true; ctx: TenantContext } | { ok: false; result: ApiResult } {
-  if (!isEmailStyleEnabled() || !isEmailJourneyStyleEnabled()) {
-    return { ok: false, result: { status: 503, body: { error: "unavailable" } } };
-  }
   if (!isCanvasAuthConfigured()) return { ok: false, result: { status: 503, body: { error: "canvas_auth_unconfigured" } } };
   const verified = verifyCanvasContext(req.headers.get("x-canvas-context") ?? "");
   if (!verified.ok) return { ok: false, result: { status: 401, body: { error: "unauthorized", reason: verified.error } } };
@@ -85,22 +80,18 @@ export function launchEngineNote(launch: Campaign | null): string | null {
 
 /**
  * A journey style as Vizzy reads it: the brand's, or Custom with its colours (the gradient and
- * header text spelled out, null = solid and "auto", only with header options on).
+ * header text spelled out, null = solid and "auto").
  */
-function journeyStyleRead(value: unknown, headerOptions: boolean) {
+function journeyStyleRead(value: unknown) {
   const style = readJourneyStyle(value);
   if (!style) return { mode: "brand" as const };
   return {
     mode: "custom" as const,
     headerColor: style.headerColor,
     buttonColor: style.accentColor,
-    ...(headerOptions
-      ? {
-          headerGradientColor:
-            style.headerGradientColor && style.headerGradientColor !== style.headerColor ? style.headerGradientColor : null,
-          headerText: style.headerText ?? "auto",
-        }
-      : {}),
+    headerGradientColor:
+      style.headerGradientColor && style.headerGradientColor !== style.headerColor ? style.headerGradientColor : null,
+    headerText: style.headerText ?? "auto",
   };
 }
 
@@ -116,7 +107,6 @@ export async function agentJourneyStyle(
   if (!found.ok) return { status: found.status, body: { error: found.error, ...(found.issues ? { issues: found.issues } : {}) } };
 
   const { journey, launch } = found;
-  const headerOptions = isEmailHeaderOptionsEnabled();
   const tenant = await getTenantById(ctx.tenantId, db).catch(() => null);
   const brand = resolveEmailStyle(tenant);
   const draft = journey.draft.settings.emailStyle;
@@ -136,16 +126,15 @@ export async function agentJourneyStyle(
       // Only an admin may set it; members can still ask what it is.
       canEdit: ctx.role === "admin",
       // Vizzy may set a gradient and the header text colour too.
-      ...(headerOptions ? { headerOptions: true } : {}),
+      headerOptions: true,
       // What the brand's emails wear (null = today's plain look, with no header band).
       brand: brand
         ? {
             url: BRAND_KIT_EMAIL_STYLE_ROUTE,
             headerColor: brand.headerColor,
             buttonColor: brand.accentColor,
-            ...(headerOptions
-              ? { headerGradientColor: brand.headerGradientColor ?? null, headerText: brand.headerText ?? "auto" }
-              : {}),
+            headerGradientColor: brand.headerGradientColor ?? null,
+            headerText: brand.headerText ?? "auto",
             logo: Boolean(brand.logo),
             name: brand.name,
             // A Custom journey never shows it: its emails show the logo (or name) on the header colour.
@@ -155,10 +144,10 @@ export async function agentJourneyStyle(
       // The brand's colours, to pick from.
       palette: paletteChips(tenant?.brandKit),
       // What the draft holds, and what the journey's emails wear now (null = not published yet).
-      draft: journeyStyleRead(draft, headerOptions),
-      live: journey.publishedVersion ? journeyStyleRead(journey.emailStyle, headerOptions) : null,
+      draft: journeyStyleRead(draft),
+      live: journey.publishedVersion ? journeyStyleRead(journey.emailStyle) : null,
       changedSincePublish: Boolean(journey.publishedVersion) && !sameJourneyStyle(draft, journey.emailStyle),
-      note: (headerOptions ? NOTE + OPTIONS_NOTE : NOTE) + (engineNote ? ` ${engineNote}` : ""),
+      note: NOTE + OPTIONS_NOTE + (engineNote ? ` ${engineNote}` : ""),
     },
   };
 }

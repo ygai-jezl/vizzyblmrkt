@@ -3,6 +3,7 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import type { ProductConnection } from "@/lib/types/productConnection";
 import { readRequestTextCapped } from "@/lib/http/readBody";
 import { parseBasicAuth, resolveConnection, secretMatches } from "../connectionAuth";
+import { noteRightSecret, noteWrongSecret } from "../wrongSecret";
 import { environmentOf } from "../environments";
 import { BatchRequestSchema, EventRequestSchema, fieldErrors, parseUserPatch, UserIdSchema, V2_LIMITS, type FieldError, type MeResponse } from "./contract";
 import { isApiV2Enabled, isDateFactsEnabled, isEntitiesEnabled } from "./flags";
@@ -70,7 +71,12 @@ async function gate(req: Request, deps: V2HttpDeps, readBody: boolean): Promise<
     const resolved = await resolveConnection(creds.keyId, nowMs, deps.db);
     if (!resolved) return { ok: false, response: unauthorized() };
     ({ ctx, connection } = resolved);
-    if (!secretMatches(connection, creds.secret, nowMs)) return { ok: false, response: unauthorized() };
+    if (!secretMatches(connection, creds.secret, nowMs)) {
+      // Built with Base44 only: so Connect a product can say the secret is wrong. Same 401 either way.
+      await noteWrongSecret(ctx, connection, nowMs, deps.db);
+      return { ok: false, response: unauthorized() };
+    }
+    await noteRightSecret(ctx, connection, nowMs, deps.db);
   } catch (err) {
     console.error(`[api-v2] auth unavailable: ${err instanceof Error ? err.message.slice(0, 200) : "error"}`);
     return { ok: false, response: json(503, { error: "unavailable" }, { "retry-after": "5" }) };

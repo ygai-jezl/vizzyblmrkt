@@ -1,5 +1,5 @@
 /**
- * Learning per style (BRAND_IMAGE_STYLE_ENABLED): which learned directive an image's prompt
+ * Learning per style: which learned directive an image's prompt
  * gets. Pure.
  *
  * - `undefined`: use the brand's one learned look, exactly as before (assembleBrandContext's

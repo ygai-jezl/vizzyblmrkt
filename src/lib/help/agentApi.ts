@@ -1,6 +1,5 @@
 import { isBrandMapUiEnabled } from "@/lib/brandMap/flags";
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
-import { isEmailStyleUiEnabled } from "@/lib/email/flags";
 import { isInvitesEnabled, isInvitesUiEnabled } from "@/lib/invites/flags";
 import { isLifecycleEnabled } from "@/lib/lifecycle/flags";
 import { computeGrowth, nextStepOf } from "@/lib/nav/growth";
@@ -54,7 +53,7 @@ export async function agentSetupStatus(ctx: TenantContext, db?: FirestoreLike, o
       {
         lifecycle: isLifecycleEnabled(),
         invites: isInvitesUiEnabled() && isInvitesEnabled(),
-        setup: { emailStyle: isEmailStyleUiEnabled(), brandMap: isBrandMapUiEnabled() },
+        setup: { emailStyle: true, brandMap: isBrandMapUiEnabled() },
       },
       db,
     ),

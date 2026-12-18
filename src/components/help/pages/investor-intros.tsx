@@ -3,7 +3,9 @@ import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from 
 import { chatDaysWords, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { LOOK_WORDS, STUDIO_WORDS } from "@/lib/raise/docs/words";
-import { isRaiseDeckLooksEnabled, isRaiseIntroKeepEnabled, isRaiseLookResultsEnabled, isRaiseMessageHistoryEnabled } from "@/lib/raise/said/flags";
+import { isIntroLearningOn, isRaiseDeckLooksEnabled, isRaiseIntroKeepEnabled, isRaiseLookResultsEnabled, isRaiseMessageHistoryEnabled } from "@/lib/raise/said/flags";
+import { INTRO_CARD_TITLE, INTRO_FORGOTTEN_REFUSED, INTRO_KEEP, INTRO_MEMBER_LINE, INTRO_RULES_REFUSED, INTRO_RULES_SHAPE, INTRO_WORDS_REMOVED, introPanelLine } from "@/lib/loops/introWords";
+import { LOOP_RULES } from "@/lib/loops/registry";
 import { isSitesLooksEnabled } from "@/lib/sites/flags";
 import { LOOK_RESULTS_WORDS } from "@/lib/raise/said/words";
 import { FAQ_WORDS, INTRO_WORDS, SAID_MESSAGES, THREE_ALIKE_WORDS } from "@/lib/raise/said/words";
@@ -21,7 +23,8 @@ export default function InvestorIntrosHelp({
   lookResults = isRaiseLookResultsEnabled(),
   introKeep = isRaiseIntroKeepEnabled(),
   messageHistory = isRaiseMessageHistoryEnabled(),
-}: HelpBodyProps & { introKeep?: boolean; messageHistory?: boolean } = {}) {
+  introLearning = isIntroLearningOn(),
+}: HelpBodyProps & { introKeep?: boolean; messageHistory?: boolean; introLearning?: boolean } = {}) {
   // The brand's one look for pages and decks (SITES_LOOKS_ENABLED); read on the server only.
   const brandLook = isSitesLooksEnabled();
   return (
@@ -142,10 +145,56 @@ export default function InvestorIntrosHelp({
               address, and write new words in the chat for you to paste in. Vizzy can&apos;t change the draft itself.
             </li>
             <li>Your drafts and sent intros are part of their record: exporting their data includes them, and erasing them deletes them.</li>
+            {introLearning ? (
+              <li>
+                Vizzy keeps its own draft beside the words you sent, counts whether you changed it, and learns from your changes: see{" "}
+                <a href="#learned-intros">{INTRO_CARD_TITLE}</a>.
+              </li>
+            ) : (
+              <li>
+                Vizzy keeps its own draft beside the words you sent{messageHistory ? ", and counts whether you changed it" : ""}, but it
+                doesn&apos;t learn from your changes yet.
+              </li>
+            )}
+          </UL>
+        </>
+      ) : null}
+
+      {introKeep && introLearning ? (
+        <>
+          <H2 id="learned-intros">{INTRO_CARD_TITLE}</H2>
+          <P>
+            When your team changes Vizzy&apos;s draft and then presses {INTRO_WORDS.sentIt}, Vizzy learns a few short rules from the
+            change, for your brand only and separately for email and LinkedIn. The next intro on that channel follows them, and its
+            Intro panel says so, for example &quot;{introPanelLine({ arm: "learned", rules: 4, scope: "intro.linkedin" })}&quot;
+          </P>
+          <UL>
             <li>
-              Vizzy keeps its own draft beside the words you sent{messageHistory ? ", and counts whether you changed it" : ""}, but it
-              doesn&apos;t learn from your changes yet.
+              A channel learns once it has {LOOP_RULES.editsFloor.pairs} changed intros from {LOOP_RULES.editsFloor.days} different
+              days, and again when {LOOP_RULES.newEdits} more arrive, at most once a week. It keeps up to {LOOP_RULES.ruleItems} rules
+              and {LOOP_RULES.examples} short examples.
             </li>
+            <li>
+              Before anything is learned, YouGrow takes out each investor&apos;s name and email address, their firm, the person named
+              in Route in, links, handles, phone numbers, figures, and words written as names. A rule or example that still holds
+              one is left out. It is a careful check, not a promise: read the rules on the card, and use Edit or Forget if one
+              carries a detail it shouldn&apos;t. In German, where every noun has a capital, the nouns are taken out too, so
+              few rules are learned from intros written in German. A change of a word or two still counts as changed, but
+              teaches nothing.
+            </li>
+            <li>
+              About 1 intro in 20 is written without what Vizzy learned, so YouGrow can check that learning helps. It compares how
+              often your team changes drafts written with the rules against the drafts before them, and watches drafts nobody
+              sends. If the rules read worse, a Go back card waits in <Open href="/admin/review">Review</Open>: Go back, or{" "}
+              {INTRO_KEEP}.
+            </li>
+            <li>
+              The rules show on the <Open href="/admin/raise#learned-intros">Raise kit</Open> page, under Which looks land. Admins
+              can Undo (the rules before come back, and the intros that taught the undone ones are left out), Edit the rules (set
+              by your team, so Vizzy leaves them alone), Forget (no rules, and never learn from those intros again), see History,
+              and Pause intro learning from the card&apos;s menu. Members read the card: {INTRO_MEMBER_LINE}
+            </li>
+            <li>Vizzy can read the rules too, as data about how your team writes, when you ask what it learned.</li>
           </UL>
         </>
       ) : null}
@@ -230,6 +279,7 @@ export default function InvestorIntrosHelp({
         <li>&quot;Jo replied: not one for us right now, the market feels crowded.&quot;</li>
         <li>&quot;Draft an answer to the most asked question in our FAQ.&quot;</li>
         {deckLooks && lookResults ? <li>&quot;Which of our deck looks is getting more first meetings?&quot;</li> : null}
+        {introKeep && introLearning ? <li>&quot;What have you learned from how we change your intros?&quot;</li> : null}
       </UL>
 
       <H2 id="check">Check it worked</H2>
@@ -238,6 +288,12 @@ export default function InvestorIntrosHelp({
         <li>An investor&apos;s page shows the Intro panel, and Open in Gmail fills in the subject and the message.</li>
         <li>After I sent it, the board shows them under Contacted with today as Last touch.</li>
         {introKeep && messageHistory ? <li>After I sent it, Sent on their Intro panel lists it, and the first one says First message.</li> : null}
+        {introKeep && introLearning ? (
+          <li>
+            After {LOOP_RULES.editsFloor.pairs} changed LinkedIn intros on {LOOP_RULES.editsFloor.days} days, {INTRO_CARD_TITLE} on the
+            Raise kit page shows LinkedIn rules within a day, and the next LinkedIn draft says it follows them.
+          </li>
+        ) : null}
         <li>The deck&apos;s versions list keeps the version you sent.</li>
         {deckLooks ? <li>A deck put in Bold, Dark or Paper saves a new version, and an earlier version still shows in the look it had.</li> : null}
         {deckLooks && lookResults ? <li>After I sent it on an investor, {LOOK_RESULTS_WORDS.title} on the Raise kit page counts one more for that deck&apos;s look.</li> : null}
@@ -255,6 +311,14 @@ export default function InvestorIntrosHelp({
           [SAID_MESSAGES.deck_full!, `Make a copy for the next funds the same way, with ${INTRO_WORDS.makeForFund} on an investor's Intro or by asking Vizzy, and change the copy. The versions you already sent stay as they were.`],
           [INTRO_WORDS.outline, "Change the words before you send it, or draft it again later."],
           [PASTE_MESSAGES.board_stage_gone, "Pick a stage your board still uses, or choose Not on the board, and read the list again."],
+          ...(introKeep && introLearning
+            ? ([
+                [INTRO_RULES_REFUSED, "Take out the link, email address, handle or phone number, then save again."],
+                [INTRO_RULES_SHAPE, "Shorten or remove rules until they fit, then save again."],
+                [INTRO_FORGOTTEN_REFUSED, "Nothing to do: Vizzy writes that channel's intros without learned rules until it learns new ones."],
+                [INTRO_WORDS_REMOVED, "Edit the rules instead, or wait for Vizzy to learn new ones."],
+              ] as [string, string][])
+            : []),
         ]}
       />
 

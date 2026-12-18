@@ -5,7 +5,8 @@ import { isWorkKeysEnabled } from "@/lib/work/flags";
  * page it hosts, the page keys that let that page talk to YouGrow, and test sign-ups from a
  * person's own computer. Then page visits and the sign-up rate (Work task 20, slice 2), and the
  * brand's look (Work task 21, slice 3), and building a page in a person's own AI editor (Work task
- * 22, slice 4), and a page for any idea made from blocks (Work task 23, slice 5). Each switch is off
+ * 22, slice 4), a page for any idea made from blocks (Work task 23, slice 5), and Vizzy writing that
+ * page (Work task 24, slice 6). Each switch is off
  * unless it is exactly "true", and off means the app behaves as it did before.
  */
 
@@ -111,6 +112,17 @@ export function isSitesEditorEnabled(): boolean {
 }
 
 /**
+ * The full page editor (Work task 25, slice 7): blocks in any order, the five new blocks (Problem,
+ * How it works, Benefits, Leaderboard, Status check) from Add a block, moving, hiding and removing
+ * any block but Hero, Waitlist and Footer, and the Tablet size (needs SITES_EDITOR_ENABLED). Off:
+ * the editor works as slices 5 and 6 left it; a page saved while it was on still draws its blocks
+ * in its order and its words can still be changed.
+ */
+export function isSitesFullEditorEnabled(): boolean {
+  return process.env.SITES_FULL_EDITOR_ENABLED === "true" && isSitesEditorEnabled();
+}
+
+/**
  * A page address proven by a tag (Work task 34, Base44): on the Page & widget tab a brand adds an
  * address it can't add DNS records to, such as an app on a builder's own domain, and proves it
  * with a meta tag on that address's home page. Pages there then take sign-ups and visits like a
@@ -120,4 +132,15 @@ export function isSitesEditorEnabled(): boolean {
  */
 export function isSitesTagVerifyEnabled(): boolean {
   return process.env.SITES_TAG_VERIFY_ENABLED === "true" && isSitesPageKeysEnabled();
+}
+
+/**
+ * Vizzy writes an idea's page (Work task 24, slice 6): the plan card in the chat, Vizzy's page
+ * tools, Ask Vizzy to write it on the page card, and the Vizzy part of the page's help (needs
+ * SITES_EDITOR_ENABLED). Each brand also needs the plan feature `site_build`, checked live. Off:
+ * no Vizzy button, Vizzy's page tools answer that pages aren't switched on, and Make a page works
+ * as before.
+ */
+export function isVizzySitesEnabled(): boolean {
+  return process.env.VIZZY_SITES_ENABLED === "true" && isSitesEditorEnabled();
 }

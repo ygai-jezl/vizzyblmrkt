@@ -16,7 +16,8 @@ import { activePlanOf } from "@/lib/plans/catalog";
 import { platformOrigin } from "@/lib/platform/origin";
 import { isPlansEnabled } from "@/lib/plans/flags";
 import { loadThemeInput } from "@/lib/raise/docs/theme";
-import { blockOf, type PageDraft } from "@/lib/sites/blocks/schema";
+import { blockOf, isBlockShown, type PageDraft } from "@/lib/sites/blocks/schema";
+import { isSitesFullEditorEnabled } from "@/lib/sites/flags";
 import { pageState, type PageState } from "@/lib/sites/pages/states";
 import { forTenant } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
@@ -24,7 +25,8 @@ import type { Campaign } from "@/lib/types/campaign";
 import type { Tenant } from "@/lib/types/tenant";
 import type { SignupConsent } from "@/components/waitlist/SignupForm";
 import type { buildSharePayload } from "@/lib/waitlist/postSignup";
-import { BLOCK_PAGE_WORD_KEYS, type DraftPageParts } from "./types";
+import { leaderboardRows } from "./leaderboardRows";
+import { BLOCK_PAGE_WORD_KEYS, type DraftPageParts, type StatusParts } from "./types";
 
 /** What the idea's address shows now: its waves and product are read only when its status needs them. */
 export async function addressState(ctx: TenantContext, campaign: Campaign): Promise<PageState> {
@@ -61,7 +63,8 @@ export interface BlockPageInput {
 /**
  * What a block page draws around its blocks: the look's tokens from Brand, the Waitlist block's
  * form from today's sign-up page (or You're in after confirming, the closed state, or Get started),
- * the lines the idea's status adds, the count, and the footer every page we host carries.
+ * Check your place (under the form, or open in the Status check block), the lines the idea's
+ * status adds, the count, and the footer every page we host carries.
  */
 async function pageParts(input: Omit<BlockPageInput, "draft"> & { look: PageLookKey }) {
   const { ctx, campaign, tenant, state, locale } = input;
@@ -73,7 +76,10 @@ async function pageParts(input: Omit<BlockPageInput, "draft"> & { look: PageLook
   const buttonColor = tokens.button.fill;
   const style = campaign.configurationStyleJson;
   const successLine = style.statusDescription ?? t("widget.success.onList");
-  const status = <StatusCheck campaignId={campaign.id} buttonColor={buttonColor} messages={messages} locale={locale} />;
+  const status: StatusParts = {
+    link: <StatusCheck campaignId={campaign.id} buttonColor={buttonColor} messages={messages} locale={locale} />,
+    open: <StatusCheck campaignId={campaign.id} buttonColor={buttonColor} messages={messages} locale={locale} defaultOpen bare />,
+  };
 
   let form: ReactNode;
   if (input.verified) {
@@ -102,7 +108,6 @@ async function pageParts(input: Omit<BlockPageInput, "draft"> & { look: PageLook
     form = (
       <>
         <WaitlistClosed message={t("widget.closed.message")} />
-        {status}
       </>
     );
   } else if (state.action === "get_started" && state.startUrl) {
@@ -111,7 +116,6 @@ async function pageParts(input: Omit<BlockPageInput, "draft"> & { look: PageLook
         <a className="ygp-button" href={state.startUrl} rel="noopener">
           {t("page.launched.cta")}
         </a>
-        {status}
       </>
     );
   } else {
@@ -133,7 +137,6 @@ async function pageParts(input: Omit<BlockPageInput, "draft"> & { look: PageLook
           {...(input.consent ? { consent: input.consent } : {})}
           {...(input.preview ? { preview: true } : {})}
         />
-        {status}
       </>
     );
   }
@@ -155,6 +158,8 @@ async function pageParts(input: Omit<BlockPageInput, "draft"> & { look: PageLook
     count: campaign.hideCounts || input.totalSignups <= 0 ? null : formatNumber(locale, input.totalSignups),
     notes,
     form,
+    // Someone who just confirmed sees their place already.
+    status: input.verified ? null : status,
     footer: {
       privacyUrl: resolvePrivacyUrl(tenant) || null,
       privacyLabel: t("email.footer.privacy"),
@@ -167,7 +172,8 @@ async function pageParts(input: Omit<BlockPageInput, "draft"> & { look: PageLook
 
 /** An idea's page drawn from its blocks (SITES_BLOCKS_ENABLED), in the draft's look. */
 export async function renderBlockPage(input: BlockPageInput) {
-  const parts = await pageParts({ ...input, look: input.draft.look });
+  const showsBoard = input.draft.blocks.some((b) => b.kind === "leaderboard" && isBlockShown(b));
+  const [parts, leaderboard] = await Promise.all([pageParts({ ...input, look: input.draft.look }), showsBoard ? leaderboardRows(input.ctx, input.campaign, input.locale) : null]);
   return (
     <BlockPage
       draft={input.draft}
@@ -179,6 +185,8 @@ export async function renderBlockPage(input: BlockPageInput) {
       count={parts.count}
       notes={parts.notes}
       form={parts.form}
+      status={parts.status}
+      leaderboard={leaderboard}
       footer={parts.footer}
       before={input.before}
     />
@@ -239,7 +247,11 @@ export async function renderDraftPage(
  * the editor's styles repaint it from the look in use. Members of the brand only.
  */
 export async function draftPageParts(ctx: TenantContext, campaign: Campaign, tenant: Tenant | null, draft: PageDraft): Promise<DraftPageParts> {
-  const parts = await pageParts({ ...(await draftInput(ctx, campaign, tenant, { justVerified: false })), look: draft.look });
+  const input = await draftInput(ctx, campaign, tenant, { justVerified: false });
+  // With the full editor on, the rows come whenever the idea has a leaderboard, so a Leaderboard
+  // added in the editor draws at once. Otherwise only a page that already has one reads them.
+  const readsBoard = isSitesFullEditorEnabled() || draft.blocks.some((b) => b.kind === "leaderboard");
+  const [parts, leaderboard] = await Promise.all([pageParts({ ...input, look: draft.look }), readsBoard ? leaderboardRows(ctx, campaign, input.locale) : null]);
   const tokens = Object.fromEntries(PAGE_LOOK_KEYS.map((key) => [key, parts.tokensFor(key)])) as Record<PageLookKey, PageTokens>;
   return {
     tokens,
@@ -250,6 +262,8 @@ export async function draftPageParts(ctx: TenantContext, campaign: Campaign, ten
     count: parts.count,
     notes: parts.notes,
     form: parts.form,
+    status: parts.status,
+    leaderboard,
     footer: parts.footer,
   };
 }

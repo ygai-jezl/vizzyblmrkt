@@ -12,7 +12,6 @@ import {
 } from "@/lib/types/tenant";
 import { cleanCompanyName, isEmailHeaderImage, isEmailLogo } from "@/lib/email/emailStyle";
 import { emailStyleAdmin } from "@/lib/email/emailStyleAdmin";
-import { isEmailHeaderOptionsEnabled, isEmailThemesEnabled } from "@/lib/email/flags";
 import { closeStyle, memberOf } from "@/lib/agentRecord/record";
 import { emailStylePrint } from "@/lib/agentRecord/fingerprints";
 import { forgetReviewCount } from "@/lib/review/summary";
@@ -30,10 +29,9 @@ function clampPx(n: unknown, max: number): unknown {
 
 /**
  * Tidy what the page sent (logo and header image sizes, company name) before the strict parse
- * sees it. With the header options or themes off, their keys are dropped, so the setter keeps
- * whatever is stored.
+ * sees it.
  */
-function normalise(body: unknown, on: { headerOptions: boolean; themes: boolean }): unknown {
+function normalise(body: unknown): unknown {
   if (!body || typeof body !== "object") return body;
   const { logo, companyName, headerImage } = body as { logo?: unknown; companyName?: unknown; headerImage?: unknown };
   const size = logo && typeof logo === "object" ? (logo as { width?: unknown; height?: unknown }) : null;
@@ -57,27 +55,7 @@ function normalise(body: unknown, on: { headerOptions: boolean; themes: boolean 
       height: clampPx(image.height, EMAIL_HEADER_IMAGE_LIMITS.height),
     };
   }
-  if (!on.headerOptions) {
-    delete tidy.headerGradientColor;
-    delete tidy.headerText;
-    delete tidy.headerImage;
-  }
-  if (!on.themes) delete tidy.theme;
   return tidy;
-}
-
-/** What was saved, minus the header options while they're off, so the response is as without them. */
-function withoutHeaderOptions(style: StoredEmailStyle | null) {
-  if (!style) return style;
-  const { headerGradientColor: _gradient, headerText: _text, headerImage: _image, ...rest } = style;
-  return rest;
-}
-
-/** What was saved, minus the theme while themes are off, so the response is as without it. */
-function withoutTheme<T extends { theme?: unknown }>(style: T | null) {
-  if (!style) return style;
-  const { theme: _theme, ...rest } = style;
-  return rest;
 }
 
 /**
@@ -109,21 +87,16 @@ async function withoutDeletedHeaderImage(
  * Save the Email style (Brand › Email style). Admin-only; members can view the page. The
  * logo must be one of this tenant's PNG/JPEG logos, by id and filename. Writes only
  * `tenant.emailStyle`, and, with `fromSuggestion`, clears the suggestion it applies (if it's
- * still the pending one). The header options (gradient, text colour, header image) are taken
- * only while EMAIL_HEADER_OPTIONS_ENABLED is on; off, they're ignored and the saved ones are
- * kept. A header image must be one of this tenant's header images, by id and filename, and
- * is stored with the size read from its file at upload, whatever the body says; it's checked
- * again after the write, in case it was deleted meanwhile. The theme is taken only while
- * EMAIL_THEMES_ENABLED is on, in the same way.
+ * still the pending one). A header image must be one of this tenant's header images, by id
+ * and filename, and is stored with the size read from its file at upload, whatever the body
+ * says; it's checked again after the write, in case it was deleted meanwhile.
  */
 export async function PUT(req: Request) {
   const g = await emailStyleAdmin(req);
   if (!g.ok) return g.response;
   const { ctx } = g;
-  const headerOptions = isEmailHeaderOptionsEnabled();
-  const themes = isEmailThemesEnabled();
 
-  const parsed = SaveSchema.safeParse(normalise(await req.json().catch(() => null), { headerOptions, themes }));
+  const parsed = SaveSchema.safeParse(normalise(await req.json().catch(() => null)));
   if (!parsed.success) {
     return NextResponse.json(
       {
@@ -166,8 +139,7 @@ export async function PUT(req: Request) {
   }
   const emailStyle =
     style.headerImage && saved ? await withoutDeletedHeaderImage(ctx, style.headerImage, saved) : saved;
-  const shown = headerOptions ? emailStyle : withoutHeaderOptions(emailStyle);
-  return NextResponse.json({ emailStyle: themes ? shown : withoutTheme(shown) });
+  return NextResponse.json({ emailStyle });
 }
 
 /** "Reset to default": remove the Email style, so emails go back to today's look. A pending suggestion stays. */

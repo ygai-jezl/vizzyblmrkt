@@ -113,6 +113,8 @@ vi.hoisted(() => {
   process.env.SITES_BLOCKS_ENABLED = "true";
   process.env.SITES_PUBLISH_ENABLED = "true";
   process.env.SITES_EDITOR_ENABLED = "true";
+  // Website builder slice 6: Vizzy plans, writes and changes an idea's page, on Make a page and Plan and usage.
+  process.env.VIZZY_SITES_ENABLED = "true";
   // Page addresses proven by a tag (Work task 34), on Put your waitlist on any page and Grow your Base44 app.
   process.env.SITES_TAG_VERIFY_ENABLED = "true";
   process.env.AUDIENCE_PERSON_LINKS_ENABLED = "true";
@@ -203,8 +205,6 @@ vi.hoisted(() => {
   process.env.ONBOARDING_ENABLED = "true";
   process.env.ONBOARDING_VOICE_ENABLED = "true";
   // What YouGrow learned (image style versions, learning loops step 4) needs the image style and its loop.
-  process.env.BRAND_STYLE_LOOP_ENABLED = "true";
-  process.env.BRAND_IMAGE_STYLE_ENABLED = "true";
   process.env.IMAGE_STYLE_VERSIONS_ENABLED = "true";
   // Settings › History (piece O part 2), with its help page.
   process.env.SETTINGS_HISTORY_ENABLED = "true";

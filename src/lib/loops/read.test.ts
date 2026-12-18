@@ -23,8 +23,6 @@ const NATURAL_LOOK = "Overhead daylight, flour dusted on dark wood, loaves close
 const BRAND_LOOK = "Warm natural light, rustic wood and linen, honest close ups of bread.";
 
 function versionsOn() {
-  vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "true");
-  vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
   vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
 }
 
@@ -117,8 +115,6 @@ describe("with the switches off (decision 22)", () => {
         stamp: { unstamped: "image_versions_off" },
       });
     }
-    vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "true");
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
     expect((await learnedFor(hearth, "blog_hero", { legacy: BRAND_LOOK }, { db: untouchable })).stamp).toEqual({ unstamped: "image_versions_off" });
   });
 

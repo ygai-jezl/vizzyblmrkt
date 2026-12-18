@@ -4,11 +4,13 @@ import { pageTokens, type PageTokens } from "@/lib/looks/tokens";
 import type { Campaign } from "@/lib/types/campaign";
 import type { Tenant } from "@/lib/types/tenant";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
-import { PAGE_WEIGHT_BUDGET } from "../blocks/layouts";
-import { PageDraftSchema, type PageDraft } from "../blocks/schema";
+import { blockPageCss, PAGE_WEIGHT_BUDGET } from "../blocks/layouts";
+import { BLOCK_KINDS, PageDraftSchema, type PageDraft } from "../blocks/schema";
+import { fullPage } from "../blocks/testing/fullPage";
+import { PAGE_LOOK_KEYS } from "@/lib/looks/keys";
 import { CHECK_WORDS } from "../words";
 import { pageChecks, stopsPublish, type CheckInput } from "./checks";
-import { runPageChecks } from "./checkRunner";
+import { estimateWeight, runPageChecks } from "./checkRunner";
 
 // What stops Publish and what is advice: the same floor for every brand.
 
@@ -33,6 +35,7 @@ const input = (over: Partial<CheckInput> = {}): CheckInput => ({
   consent: { copyShows: true, formHas: true },
   weightBytes: 20_000,
   privacyPlace: "Settings › Sending",
+  leaderboard: true,
   ...over,
 });
 const codes = (checks: ReturnType<typeof pageChecks>) => checks.map((c) => `${c.code}:${c.stops ? "stops" : "advice"}`);
@@ -82,8 +85,58 @@ describe("pageChecks", () => {
     expect(checks[0]).toMatchObject({ blockId: "hero", message: "The Hero's line in Hero has a dash as punctuation or a phrase that reads as written by AI. Reword it." });
   });
 
+  it("on a quote, says to edit or remove it yourself, since quotes stay word for word", () => {
+    const d = draft();
+    const quoted = { ...d, blocks: d.blocks.map((b) => (b.kind === "proof" ? { ...b, quotes: [{ quote: "Grew back — every time", name: "Sam", from: "Bristol" }] } : b)) } as PageDraft;
+    const checks = pageChecks(input({ draft: quoted }));
+    expect(codes(checks)).toEqual(["house_words:advice"]);
+    expect(checks[0]!.message).toBe("A quote in Proof has a dash as punctuation or a phrase that reads as written by AI. Quotes stay word for word, so edit or remove it yourself.");
+  });
+
   it("advises on weight past the budget", () => {
     expect(codes(pageChecks(input({ weightBytes: PAGE_WEIGHT_BUDGET + 1 })))).toEqual(["weight:advice"]);
+  });
+
+  it("advises on a Leaderboard the idea can't show, and not on a hidden one", () => {
+    const board = { id: "leaderboard", kind: "leaderboard", hidden: false, heading: "Top inviters", line: "" };
+    const d = draft();
+    const withBoard = (hidden: boolean) => PageDraftSchema.parse({ ...d, blocks: [...d.blocks.slice(0, -1), { ...board, hidden }, d.blocks[d.blocks.length - 1]] });
+    const off = pageChecks(input({ draft: withBoard(false), leaderboard: false }));
+    expect(codes(off)).toEqual(["leaderboard:advice"]);
+    expect(off[0]).toMatchObject({ blockId: "leaderboard", message: CHECK_WORDS.leaderboardOff });
+    expect(pageChecks(input({ draft: withBoard(false), leaderboard: true }))).toEqual([]);
+    expect(pageChecks(input({ draft: withBoard(true), leaderboard: false }))).toEqual([]);
+    expect(pageChecks(input({ leaderboard: false }))).toEqual([]);
+  });
+
+  it("runs house words over every new block's fields, naming the field and block", () => {
+    const tell = "a dash - here";
+    const cases: Array<[string, Record<string, unknown>, string]> = [
+      ["problem", { body: tell }, "The paragraph in Problem"],
+      ["how_it_works", { steps: [{ title: tell, line: "" }, { title: "Two", line: "" }] }, "A title in How it works"],
+      ["benefits", { items: [{ title: "One", line: tell }, { title: "Two", line: "" }] }, "The line in Benefits"],
+      ["leaderboard", { heading: tell }, "The heading in Leaderboard"],
+      ["status_check", { line: tell }, "The line in Status check"],
+    ];
+    for (const [kind, patch, field] of cases) {
+      const page = fullPage("clean");
+      const changed = PageDraftSchema.parse({ ...page, blocks: page.blocks.map((b) => (b.kind === kind ? { ...b, ...patch } : b)) });
+      const found = pageChecks(input({ draft: changed })).filter((c) => c.code === "house_words");
+      expect(found, kind).toHaveLength(1);
+      expect(found[0]!.blockId, kind).toBe(kind);
+      expect(found[0]!.message, kind).toContain(field);
+    }
+  });
+
+  it("weighs a page with every block at its limits under the budget, in every look and kit", () => {
+    for (const key of PAGE_LOOK_KEYS) {
+      const page = fullPage(key);
+      expect(new Set(page.blocks.map((b) => b.kind))).toEqual(new Set(BLOCK_KINDS));
+      for (const [name, kit] of KITS) {
+        const weight = estimateWeight(page, blockPageCss(pageTokens(kit, key)!, page.blocks.map((b) => b.kind)));
+        expect(weight, `${key} for ${name}`).toBeLessThan(PAGE_WEIGHT_BUDGET);
+      }
+    }
   });
 
   it("lists what stops first", () => {
@@ -114,6 +167,15 @@ describe("runPageChecks", () => {
     expect(codes(own).filter((c) => c.startsWith("privacy"))).toEqual([]);
     vi.stubEnv("EMAIL_DEFAULT_PRIVACY_URL", "https://yougrow.example/privacy");
     expect(codes(await runPageChecks(ctx, draft(), campaign, { tenantName: "Fernhill" } as Tenant))).toContain("privacy:advice");
+  });
+
+  it("advises on a Leaderboard when the idea has none", async () => {
+    vi.stubEnv("CONSENT_WORDING_ENABLED", "");
+    const brand = { tenantName: "Fernhill", emailSenderConfig: { privacyPolicyUrl: "https://fernhill.example/privacy" } } as unknown as Tenant;
+    const page = fullPage("clean");
+    const leaderboard = (on: boolean) => ({ ...campaign, usesLeaderboard: on, leaderboardLength: on ? 5 : 0 }) as Campaign;
+    expect(codes(await runPageChecks(ctx, page, leaderboard(false), brand))).toContain("leaderboard:advice");
+    expect(codes(await runPageChecks(ctx, page, leaderboard(true), brand))).not.toContain("leaderboard:advice");
   });
 
   it("advises when this copy shows no consent words", async () => {

@@ -4,6 +4,7 @@ import {
   isSitesComponentsEnabled,
   isSitesEditorDoorEnabled,
   isSitesEditorEnabled,
+  isSitesFullEditorEnabled,
   isSitesMcpEnabled,
   isSitesPageKeysEnabled,
   isSitesPagesEnabled,
@@ -13,6 +14,7 @@ import {
   isSitesTagVerifyEnabled,
   isSitesTestSignupsEnabled,
   isSitesVisitsEnabled,
+  isVizzySitesEnabled,
 } from "./flags";
 
 // The waitlist on any page and its visits: each switch on only at exactly "true".
@@ -154,6 +156,49 @@ describe("block pages, publishing and the editor", () => {
       vi.stubEnv("SITES_PUBLISH_ENABLED", "true");
       vi.stubEnv("SITES_EDITOR_ENABLED", v);
       expect(isSitesEditorEnabled(), JSON.stringify(v)).toBe(false);
+    }
+  });
+});
+
+describe("Vizzy writing an idea's page", () => {
+  const editorOn = () => {
+    for (const k of ["SITES_PAGES_ENABLED", "SITES_LOOKS_ENABLED", "SITES_BLOCKS_ENABLED", "SITES_PUBLISH_ENABLED", "SITES_EDITOR_ENABLED"]) vi.stubEnv(k, "true");
+  };
+
+  it("needs the editor on, and is on only at exactly \"true\"", () => {
+    vi.stubEnv("VIZZY_SITES_ENABLED", "true");
+    expect(isVizzySitesEnabled()).toBe(false);
+    editorOn();
+    expect(isVizzySitesEnabled()).toBe(true);
+    vi.stubEnv("SITES_EDITOR_ENABLED", "");
+    expect(isVizzySitesEnabled()).toBe(false);
+    vi.stubEnv("SITES_EDITOR_ENABLED", "true");
+    vi.stubEnv("SITES_BLOCKS_ENABLED", "");
+    expect(isVizzySitesEnabled()).toBe(false);
+    vi.stubEnv("SITES_BLOCKS_ENABLED", "true");
+    for (const v of NOT_ON) {
+      vi.stubEnv("VIZZY_SITES_ENABLED", v);
+      expect(isVizzySitesEnabled(), JSON.stringify(v)).toBe(false);
+    }
+  });
+});
+
+describe("the full page editor", () => {
+  const editorOn = () => {
+    for (const k of ["SITES_PAGES_ENABLED", "SITES_LOOKS_ENABLED", "SITES_BLOCKS_ENABLED", "SITES_PUBLISH_ENABLED", "SITES_EDITOR_ENABLED"]) vi.stubEnv(k, "true");
+  };
+
+  it("needs the editor on, and is on only at exactly \"true\"", () => {
+    vi.stubEnv("SITES_FULL_EDITOR_ENABLED", "true");
+    expect(isSitesFullEditorEnabled()).toBe(false);
+    editorOn();
+    expect(isSitesFullEditorEnabled()).toBe(true);
+    vi.stubEnv("SITES_EDITOR_ENABLED", "");
+    expect(isSitesFullEditorEnabled()).toBe(false);
+    vi.stubEnv("SITES_EDITOR_ENABLED", "true");
+    for (const v of NOT_ON) {
+      vi.stubEnv("SITES_FULL_EDITOR_ENABLED", v);
+      expect(isSitesFullEditorEnabled(), JSON.stringify(v)).toBe(false);
     }
   });
 });

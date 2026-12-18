@@ -31,7 +31,6 @@ const suggest = (db: FakeFirestore, input: unknown, ctx = admin) => authorImageS
 
 beforeEach(() => {
   __resetRateLimitState();
-  vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -49,14 +48,11 @@ describe("image_style canvas kind", () => {
     expect(stored.imageStyle).toEqual(SAVED);
   });
 
-  it("only admins, only with the switch on, only styles that are built", async () => {
+  it("only admins, only a known style, only with a reason", async () => {
     const db = world();
     expect(await suggest(db, { defaultStyleId: "soft_3d", reason: "x" }, member)).toMatchObject({ ok: false, status: 403 });
-    expect(await suggest(db, { defaultStyleId: "type_poster", reason: "Bold numbers." })).toMatchObject({ ok: false, error: "style_not_built" });
     expect(await suggest(db, { defaultStyleId: "nope", reason: "x" })).toMatchObject({ ok: false, error: "invalid_input" });
     expect(await suggest(db, { defaultStyleId: "soft_3d", reason: "" })).toMatchObject({ ok: false, error: "invalid_input" });
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "false");
-    expect(await suggest(db, { defaultStyleId: "soft_3d", reason: "x" })).toMatchObject({ ok: false, status: 503 });
   });
 
   it("Vizzy's read: what's saved, what's pending, and what can be picked", async () => {
@@ -67,7 +63,7 @@ describe("image_style canvas kind", () => {
     expect(body.current).toMatchObject({ defaultStyleId: "headline_card", defaultLabel: "Headline card", channels: { linkedin: "natural_photo" } });
     expect(body.pending).toMatchObject({ defaultLabel: "Soft 3D", reason: "Playful." });
     expect(body.pending).not.toHaveProperty("suggestedBy");
-    expect(body.styles.find((s) => s.id === "type_poster")?.built).toBe(false);
+    expect(body.styles.find((s) => s.id === "type_poster")?.built).toBe(true);
     expect(body).toMatchObject({ canSuggest: true });
     expect(((await agentImageStyle(member, db as never)).body as { canSuggest: boolean }).canSuggest).toBe(false);
   });
@@ -102,8 +98,6 @@ describe("Vizzy's read of what image style learned (learning loops step 4, 3.10)
   });
 
   it("returns each look's words, who set it and the reasons and notes given, quoted as data", async () => {
-    vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "true");
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
     vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
     const db = world();
     await learned(db);
@@ -127,8 +121,6 @@ describe("Vizzy's read of what image style learned (learning loops step 4, 3.10)
   });
 
   it("names each look it read by scope and version for the inputs, only with them on", async () => {
-    vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "true");
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
     vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
     const db = world();
     await learned(db);

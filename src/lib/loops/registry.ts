@@ -15,7 +15,7 @@ import type { LoopSwitch } from "./switches";
  * - gap(why, revisit): it should learn and doesn't yet, with a date to look again;
  * - none(why): it should never learn;
  * - learns(...): it learns for each brand through the loops, behind its own switch
- *   (src/lib/loops/switches.ts). The image kinds are the first, from step 4;
+ *   (src/lib/loops/switches.ts). The image kinds are the first, from step 4, then intros;
  * - fleetOnly(...): it is counted for every brand and improved by pull request. No line does yet.
  *
  * A new AI purpose, canvas or connector rule, or a new key in RULE_DECISIONS or UNMETERED_CALLS,
@@ -82,6 +82,7 @@ export const RULE_DECISIONS = {
   confirm_by_region: { label: "Confirming on for new ideas", file: "src/lib/consent/confirmByRegion.ts" },
   page_first_draft: { label: "An idea page's first draft", file: "src/lib/sites/blocks/firstDraft.ts" },
   page_checks: { label: "What stops an idea page going live", file: "src/lib/sites/pages/checks.ts" },
+  page_draft_floor: { label: "What Vizzy may put on an idea page", file: "src/lib/sites/vizzy/floor.ts" },
 } as const satisfies Record<string, { label: string; file: string }>;
 
 export type RuleDecision = keyof typeof RULE_DECISIONS;
@@ -213,9 +214,21 @@ export const IMAGE_STYLE_SCOPES = [
 ] as const;
 export type ImageStyleScope = (typeof IMAGE_STYLE_SCOPES)[number];
 
+/**
+ * Where intros learn (Work task 32, piece 2): one scope per channel, since a LinkedIn connection
+ * note of 300 characters and an email are written differently. Each is a learned_pattern_versions
+ * channel holding up to LOOP_RULES.ruleItems rules and LOOP_RULES.examples examples.
+ */
+export const INTRO_SCOPES = ["intro.email", "intro.linkedin"] as const;
+export type IntroScope = (typeof INTRO_SCOPES)[number];
+
+/** Every scope a learner writes versions for: the image looks and the intro rules. */
+export const LEARNING_SCOPES: readonly string[] = [...IMAGE_STYLE_SCOPES, ...INTRO_SCOPES];
+
 const IMAGES_BY = "2027-01-31";
 const POSTS_BY = "2027-03-31";
 const LATER = "2027-05-01";
+const PAGES_BY = "2027-06-16";
 
 /**
  * A meaning named after one provider (ga4, cf, linkedin, google). A loop's slow outcome and a Work
@@ -271,10 +284,8 @@ export const LOOPS = {
   product_map: none("It reads what your product's code does today, a fact rather than a taste, and a person decides what goes in the catalog."),
   onboarding: none("It turns what the founder said into the four answers and facts in their own words, and the founder keeps, changes or removes each one before anything is saved."),
   next_action: own("next_action_card", "A step your team dismissed stays off the card for 30 days, and the next card for the brand reads what was done, answered, dismissed with its reason or left untouched."),
-  raise_write: gap(
-    "Vizzy keeps its own draft of each slide beside the version a person saves, and where intros are kept, its draft of each intro beside the words sent, counted kept or edited where every message is kept, but the next deck or intro learns nothing from those changes yet.",
-    LATER,
-  ),
+  raise_write: gap("Vizzy keeps its own draft of each slide beside the version a person saves, but the next deck learns nothing from those changes yet.", LATER),
+  raise_intro: learns("RAISE_INTRO_LEARNING_ENABLED", "edits", INTRO_SCOPES),
   voice_insights: none("It sums up what one person said in a voice chat, in their own words, and learning from it would carry one person's words into another person's summary."),
   paste_fields: none("It only asks: a column it thinks matches one of your fields is shown as a question, and the admin picks the field or a new one before anything is added."),
   publisher_site: none("It copies a publisher's feed file through Google when its site turns our reader away, the same addresses in and nothing chosen."),
@@ -301,6 +312,10 @@ export const LOOPS = {
   room_chat: none(
     "Ask the room answers one investor only from what the team approved for investors, and learning from one investor's questions would carry them into answers for others; it knows more only when a person writes or accepts an FAQ answer, Answer it included, and Right or Wrong is kept for the team and changes nothing by itself.",
   ),
+  site_write: gap(
+    "Vizzy writes each idea page from the idea, the brand map, the brand's voice and its knowledge, and keeps which version it drafted, but it doesn't yet learn from the words people change before they publish.",
+    PAGES_BY,
+  ),
 
   // ----- Canvases Vizzy fills (src/lib/canvas/names.ts) -----
   "canvas.journey": gap("Vizzy's launch email copy gets changed on the canvas before it goes live, and with the agent record on whether a person changed it is kept, but not what they changed, so nothing learns from it yet.", LATER),
@@ -320,6 +335,7 @@ export const LOOPS = {
   "canvas.list_draft": gap("Vizzy picks stages and fields, and the team edits them before making the list; it doesn't learn from those edits yet.", "2027-06-01"),
   "canvas.list_entries": none("Who joins a list is a fact a person confirms when they add the card, so it is right or wrong rather than a taste."),
   "canvas.list_entry": none("A move to another stage is a fact about one person that a teammate confirms or dismisses, so it is right or wrong rather than a taste."),
+  "canvas.site_page": gap("Vizzy deals three looks to suit the business and doesn't yet learn which ones people pick and publish; that needs sign-ups by look, which come later.", PAGES_BY),
 
   // ----- Connector rules (src/lib/types/dataSignal.ts) -----
   rising_search: gap("A rising search your team plans or dismisses in Review stays away for 30 days, and one proposed as a question on a large brand map never comes back, but neither changes which searches count as rising.", LATER),
@@ -399,10 +415,13 @@ export const LOOPS = {
   consent_check: none("Whether someone may be emailed follows what they agreed to and what the law asks, so it must never bend to what got opens or clicks."),
   confirm_by_region: none("Whether a new idea asks people to confirm follows the law and where the brand's data is kept, not results, so it must never bend to sign-ups or opens."),
   page_first_draft: none(
-    "The first draft copies what the idea already says into the same places for every brand, with no model call, and nothing goes live until an admin reads the checks and publishes it, so there is no taste in it to learn.",
+    "The first draft, and a block added from Add a block, put what the idea already says or fixed words in the page's language into the same places for every brand, with no model call, and nothing goes live until an admin reads the checks and publishes it, so there is no taste in it to learn.",
   ),
   page_checks: none(
     "What stops a page going live follows fixed rules about the privacy link, the consent words, readable text, one heading and safe links, which keep visitors safe and the page lawful, so it must never bend to sign-ups.",
+  ),
+  page_draft_floor: none(
+    "Vizzy keeps quotes word for word from your knowledge, numbers only from your sources and links only from your settings, the same for every brand, so a page never says something your brand didn't, and that must never bend to sign-ups.",
   ),
 
   // ----- Model calls with no meter (UNMETERED_CALLS above) -----
@@ -444,6 +463,12 @@ export const LOOP_RULES = {
   exampleWords: 120,
   /** The edits learner waits for 2 edit pairs on 2 different days, so one rushed afternoon teaches nothing. */
   editsFloor: { pairs: 2, days: 2 },
+  /** After its first rules, a channel learns again only once 3 more changed drafts arrive, so each change rests on fresh edits. */
+  newEdits: 3,
+  /** The edits learner reads at most the newest 12 changed drafts, so one call stays small and recent. */
+  editPairs: 12,
+  /** A learned rule fits in 200 characters, so each one stays a short instruction a person can read at a glance. */
+  ruleChars: 200,
   /** A version adopted without a card holds for 20 outputs, so its guard window is always read before it can change again. */
   holdAutoAdopted: 20,
   /** At most 1 learning card per kind per brand a week, so learning never floods the people it learns from. */

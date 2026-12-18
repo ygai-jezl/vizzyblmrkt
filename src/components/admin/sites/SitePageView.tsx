@@ -1,42 +1,48 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BlockPage } from "@/components/sites/blocks/BlockPage";
 import type { BlockEdit } from "@/components/sites/blocks/edit";
 import { INERT } from "@/components/sites/blocks/inert";
 import type { DraftPageParts } from "@/components/sites/blocks/types";
 import { isAllSaved, type SaveStatus } from "@/components/sites/editor/autosave";
+import { AskBlock } from "@/components/sites/editor/AskBlock";
+import { askAfterSave, type AskOutcome } from "@/components/sites/editor/askFlow";
+import { BlockFrame, FRAME_CSS } from "@/components/sites/editor/BlockFrame";
 import { BlockPanel, type PanelActions } from "@/components/sites/editor/BlockPanel";
+import { BlockPicker } from "@/components/sites/editor/BlockPicker";
+import { BlockTools, ToolBar, type Tool } from "@/components/sites/editor/BlockTools";
+import { AddBlockDrawer } from "@/components/sites/editor/AddBlockDrawer";
+import { movedLine, stepLine } from "@/components/sites/editor/arrange";
 import { DeviceToggle, frameFor, type Device } from "@/components/sites/editor/DeviceToggle";
-import { addQuestion, addQuote, removeQuestion, removeQuote, setField, setHidden, setLook } from "@/components/sites/editor/draftEdits";
+import { addEntry, addQuestion, addQuote, moveEntryUp, removeEntry, removeQuestion, removeQuote, setField, setHidden, setLook } from "@/components/sites/editor/draftEdits";
 import { EDITOR_CSS, EditableText } from "@/components/sites/editor/EditableText";
 import { LookPicker } from "@/components/sites/editor/LookPicker";
-import { canRedo, canUndo, recordChange, redo, startHistory, undo, undoKey, type History } from "@/components/sites/editor/undo";
+import { barParts, escapeSelection, liveSelection, selectBlock, selectedBlock, selectingOn, setAskingFor, type Selection } from "@/components/sites/editor/selection";
+import { adoptFromServer, canRedo, canUndo, recordChange, redo, startHistory, undo, undoKey, type History } from "@/components/sites/editor/undo";
 import { useDraftAutosave } from "@/components/sites/editor/useDraftAutosave";
 import type { PageLookKey } from "@/lib/looks/keys";
-import type { PageDraft } from "@/lib/sites/blocks/schema";
+import { startingBlock } from "@/lib/sites/blocks/starting";
+import { addBlock, freeBlockId, moveBlock, moveBy, removeBlock, setHidden as setBlockHidden } from "@/lib/sites/blocks/order";
+import type { Block, HideableKind, PageDraft } from "@/lib/sites/blocks/schema";
 import type { SitePageView as View } from "@/lib/sites/pages/admin";
 import type { PageCheck } from "@/lib/types/sitePage";
 import { SITE_EDITOR_WORDS, SITE_PAGE_WORDS, sitePageLine } from "@/lib/sites/words";
-import { Badge, Banner, Button, Section } from "../connect/ui";
+import { EDITOR_WORDS } from "@/lib/sites/vizzy/words";
+import { editorHears } from "../chat/cardData";
+import { useShell } from "../nav/ShellProvider";
+import { Badge, Banner, Button } from "../connect/ui";
+import { ChecksList } from "./ChecksList";
+import { PublishDialog } from "./PublishDialog";
 import { sitePageError } from "./SitePageCard";
+import { VersionsTab } from "./VersionsTab";
 
 type Dialog = { kind: "publish" } | { kind: "restore"; version: number } | null;
 
-/** A finding's row: what it says, and whether it stops Publish. */
-function CheckRow({ check }: { check: PageCheck }) {
-  return (
-    <li className="flex items-start gap-2 text-sm">
-      <Badge tone={check.stops ? "red" : "amber"}>{check.stops ? SITE_PAGE_WORDS.stops : SITE_PAGE_WORDS.advice}</Badge>
-      <span>{check.message}</span>
-    </li>
-  );
-}
-
-/** A version's day, as the list shows it. */
-export function versionDay(iso: string): string {
-  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
+/** Whether two drafts hold the same look and words: both come from the same schema, in its order. */
+export function sameDraftWords(a: PageDraft, b: PageDraft): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
 }
 
 /** The quiet line beside the editor's buttons for where saving stands, or null when a banner says it. */
@@ -55,6 +61,11 @@ export function saveLine(status: SaveStatus): string | null {
  * every field as an input, show and hide, the look and the size. Changes save as the person types
  * and Undo takes them back; a draft someone else changed since stops saving with a line to reload,
  * and Publish waits until every change is saved, so it publishes what the person sees.
+ *
+ * The full editor (SITES_FULL_EDITOR_ENABLED) selects blocks with or without Vizzy. The selected
+ * one moves with Move up and Move down on its bar, or by its handle in the Blocks list, and hides
+ * or comes off the page from its bar; Add a block puts one below it with its starting words. Each
+ * change is an Undo step of its own and is said aloud for a screen reader.
  */
 export function SitePageView({
   initial,
@@ -64,6 +75,8 @@ export function SitePageView({
   address,
   previewUrl,
   startEditing = false,
+  vizzy = null,
+  full = false,
 }: {
   initial: View;
   /** What the draft is drawn with, worked out on the server. */
@@ -74,6 +87,14 @@ export function SitePageView({
   previewUrl: string;
   /** Open in the editor (Edit page on the page card). */
   startEditing?: boolean;
+  /**
+   * Where Vizzy can change this page (VIZZY_SITES_ENABLED, the brand's site_build and an admin):
+   * the idea's name, for what Ask sends, and what a block change costs. Null hides selecting and
+   * asking.
+   */
+  vizzy?: { idea: string; credits: number } | null;
+  /** The full editor (SITES_FULL_EDITOR_ENABLED): move blocks, by the bar or by dragging. */
+  full?: boolean;
 }) {
   const router = useRouter();
   const [view, setView] = useState(initial);
@@ -84,6 +105,40 @@ export function SitePageView({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
+  const [askProblem, setAskProblem] = useState<{ blockId: string; text: string } | null>(null);
+  // What each block's ask box holds, and whether its ask waits on a save, in the full editor: kept
+  // here, so a box drawn again (the Waitlist moved into or out of the Hero's pair) keeps them.
+  const [askBoxes, setAskBoxes] = useState<Record<string, { text: string; busy: boolean }>>({});
+  const askBoxOf = (blockId: string) => askBoxes[blockId] ?? { text: "", busy: false };
+  // Each ask from a bar holds a ticket for its block. Only taking the block off the page (Remove,
+  // or an Undo or Redo that takes it away) tears its tickets up, so an ask still waiting on a save
+  // then sends nothing and never touches the box of a block added back in its place. Another ask
+  // on the same block never tears up one already waiting.
+  const askTickets = useRef(new Map<string, Set<number>>());
+  const askSeq = useRef(0);
+  const setAskBox = (blockId: string, part: Partial<{ text: string; busy: boolean }>) =>
+    setAskBoxes((boxes) => ({ ...boxes, [blockId]: { ...(boxes[blockId] ?? { text: "", busy: false }), ...part } }));
+  // The blocks Fix with Vizzy is asking about, each waiting for its own ask.
+  const [fixing, setFixing] = useState<ReadonlySet<string>>(() => new Set());
+  // Where the keyboard goes after the next render: a picked block's bar, back to the Blocks list
+  // when the selected block is let go from its bar, back to the tool that just moved a block, to
+  // a new block's first field, to Show on a block just hidden, or to Add a block for one removed.
+  // After Undo or Redo it stays where it is, unless what it was on went: then it goes to the
+  // block's place in the list, its Show or Remove there, or to Add a block when it left the page.
+  const focusNext = useRef<
+    | { to: "bar" | "pick" | "field" | "show"; blockId: string }
+    | { to: "tool"; blockId: string; tool: Tool }
+    | { to: "add"; kind: HideableKind }
+    | { to: "kept"; blockId: string; kind: string }
+    | null
+  >(null);
+  // What the last arranging did, for a screen reader: "How it works moved to place 4 of 8, below
+  // Waitlist." Each line is drawn anew, so the same words twice are said twice.
+  const [arrangedSay, setArrangedSay] = useState({ say: "", n: 0 });
+  const sayArranged = (say: string) => setArrangedSay((was) => ({ say, n: was.n + 1 }));
   const api = `/api/admin/campaigns/${encodeURIComponent(view.campaignId)}/site-page`;
   const autosave = useDraftAutosave({
     api,
@@ -91,7 +146,44 @@ export function SitePageView({
     onSaved: (saved) => setView((v) => ({ ...v, checks: saved.checks, draftChanged: saved.draftChanged, updatedAt: saved.updatedAt })),
   });
   const draft = history.present;
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
   const conflict = autosave.state.status === "conflict";
+
+  // Vizzy answered about this idea's page in the chat (VIZZY_SITES_ENABLED). The editor reads the
+  // page again and does nothing when the draft is the one it has (the same look, the same words).
+  // It shows Vizzy's draft only when nothing waits to save and no publish or restore is open or on
+  // its way, as an Undo step of its own, so Undo brings back the words from before; otherwise a
+  // line says so, the person's words stay, and Publish still refuses a draft they haven't seen.
+  const shell = useShell();
+  const subscribe = shell?.onCanvasSaved ?? null;
+  const saveStateRef = useRef(autosave.state);
+  saveStateRef.current = autosave.state;
+  const holdRef = useRef(false);
+  holdRef.current = dialog !== null || busy;
+  const adoptRef = useRef<() => Promise<void>>(async () => undefined);
+  adoptRef.current = async () => {
+    const base = saveStateRef.current.updatedAt;
+    const res = await fetch(api, { cache: "no-store" }).catch(() => null);
+    const out = (await res?.json().catch(() => null)) as { page?: View | null } | null;
+    if (!res?.ok || !out?.page) return;
+    if (out.page.updatedAt === saveStateRef.current.updatedAt) return;
+    if (holdRef.current || !isAllSaved(saveStateRef.current) || saveStateRef.current.updatedAt !== base) {
+      setNotice(EDITOR_WORDS.waiting);
+      return;
+    }
+    const arrived = out.page.draft;
+    setView(out.page);
+    setHistory((h) => adoptFromServer(h, arrived, Date.now(), sameDraftWords));
+    autosave.reset(out.page.updatedAt, arrived);
+    setNotice(EDITOR_WORDS.adopted);
+  };
+  useEffect(() => {
+    if (!subscribe) return;
+    return subscribe((card) => {
+      if (editorHears(card, initial.campaignId)) void adoptRef.current();
+    });
+  }, [subscribe, initial.campaignId]);
   // Editing pauses while a publish or restore is on its way, so nothing typed meanwhile is lost
   // when the draft comes back from the server.
   const canChange = editing && !conflict && !busy;
@@ -100,6 +192,73 @@ export function SitePageView({
   const locked = busy || view.takenDown;
   const next = (view.liveVersion ?? 0) + 1;
 
+  // Selecting a block: on the page or in the Blocks list, where Vizzy can change this page
+  // (VIZZY_SITES_ENABLED) or in the full editor. A block no longer drawn is let go.
+  const selecting = selectingOn({ canChange, vizzy: vizzy !== null, shell: shell !== null, full });
+  const sel = selecting ? liveSelection(selection, draft) : null;
+  const selected = selecting ? selectedBlock(selection, draft) : null;
+  const choose = (blockId: string) => setSelection((s) => selectBlock(s, blockId));
+  const letGo = () => setSelection((s) => escapeSelection(s));
+  /** Escape on the page: as letGo, and when the block goes, the keyboard goes back to its place in the list. */
+  const letGoFromPage = () => {
+    if (sel && !sel.asking) focusNext.current = { to: "pick", blockId: sel.blockId };
+    letGo();
+  };
+  useEffect(() => {
+    const want = focusNext.current;
+    if (!want) return;
+    focusNext.current = null;
+    const root = rootRef.current;
+    if (!root) return;
+    if (want.to === "add") {
+      (root.querySelector<HTMLElement>(`[data-yge-add="${want.kind}"]:not(:disabled)`) ?? root.querySelector<HTMLElement>("#yge-add-title"))?.focus();
+      return;
+    }
+    if (want.to === "show") {
+      root.querySelector<HTMLElement>(`[data-yge-show="${want.blockId}"]`)?.focus();
+      return;
+    }
+    if (want.to === "kept") {
+      // Lost: gone from the page, or a button that turned off under the keyboard (a block's place
+      // in the list once Undo hides it).
+      const active = document.activeElement;
+      if (active && active !== document.body && active.isConnected && !active.matches(":disabled")) return;
+      (
+        root.querySelector<HTMLElement>(`[data-yge-pick="${want.blockId}"]:not(:disabled)`) ??
+        root.querySelector<HTMLElement>(`[data-yge-show="${want.blockId}"]`) ??
+        root.querySelector<HTMLElement>(`[data-yge-remove="${want.blockId}"]`) ??
+        root.querySelector<HTMLElement>(`[data-yge-add="${want.kind}"]:not(:disabled)`) ??
+        root.querySelector<HTMLElement>("#yge-add-title")
+      )?.focus();
+      return;
+    }
+    if (want.to === "field") {
+      // A new block: its first field on the page, else its first in Every field.
+      const field =
+        root.querySelector<HTMLElement>(`[data-yge-block="${want.blockId}"] [contenteditable]`) ??
+        root.querySelector<HTMLElement>(`[data-yge-fields="${want.blockId}"] input, [data-yge-fields="${want.blockId}"] textarea`);
+      field?.focus();
+      field?.scrollIntoView?.({ block: "nearest" });
+      return;
+    }
+    if (want.to === "bar") {
+      root.querySelector<HTMLElement>(`[data-yge-block="${want.blockId}"] .yge-bar button:not(:disabled)`)?.focus();
+      return;
+    }
+    if (want.to === "tool") {
+      // The block was drawn again in its new place: the keyboard goes back to the tool it used, or
+      // to the other one when the block can't go further that way.
+      const block = root.querySelector<HTMLElement>(`[data-yge-block="${want.blockId}"]`);
+      const other: Tool = want.tool === "up" ? "down" : "up";
+      (block?.querySelector<HTMLElement>(`[data-yge-tool="${want.tool}"]:not(:disabled)`) ?? block?.querySelector<HTMLElement>(`[data-yge-tool="${other}"]`))?.focus();
+      block?.scrollIntoView?.({ block: "nearest" });
+      return;
+    }
+    // Only when the keyboard was on the bar that went; someone typing in the block keeps their place.
+    const active = document.activeElement;
+    if (!active || active === document.body || !active.isConnected) root.querySelector<HTMLElement>(`[data-yge-pick="${want.blockId}"]`)?.focus();
+  });
+
   /** A change to the draft: kept for Undo and saved once typing stops. Typing in one field joins one step. */
   function change(nextDraft: PageDraft, joinKey: string | null = null) {
     if (!canChange || nextDraft === draft) return;
@@ -107,12 +266,100 @@ export function SitePageView({
     autosave.edited(nextDraft);
   }
 
+  /**
+   * Arrange the page (the full editor): move, add, hide, show or remove a block. An Undo step of its
+   * own, saved as any change is, and said aloud. False when nothing changed.
+   */
+  function arrange(nextDraft: PageDraft, say: string | null): boolean {
+    if (!canChange || nextDraft === draft) return false;
+    change(nextDraft);
+    sayArranged(say ?? "");
+    return true;
+  }
+  const nameOf = (block: Block) => SITE_EDITOR_WORDS.blocks[block.kind];
+
+  /** Move up or Move down on the selected block's bar. */
+  function moveFromBar(blockId: string, by: -1 | 1, tool: Tool) {
+    const moved = moveBy(draft, blockId, by);
+    if (arrange(moved, movedLine(moved, blockId))) focusNext.current = { to: "tool", blockId, tool };
+  }
+
+  /** A block dragged in the Blocks list and let go: it moves there, selected, and comes into view on the page. */
+  function moveFromList(blockId: string, to: number) {
+    const moved = moveBlock(draft, blockId, to);
+    arrange(moved, movedLine(moved, blockId));
+    choose(blockId);
+    canvasRef.current?.querySelector(`[data-yge-block="${blockId}"]`)?.scrollIntoView({ block: "nearest" });
+  }
+
+  /** Add a block: below the selected one, or above the Footer, with its starting words, selected with the keyboard in its first field. */
+  function addFromDrawer(kind: HideableKind) {
+    const block = startingBlock(kind, (key) => parts.words[key] ?? "", freeBlockId(draft, kind));
+    const added = addBlock(draft, block, sel?.blockId ?? null);
+    const above = added.blocks[added.blocks.findIndex((b) => b.id === block.id) - 1];
+    if (!arrange(added, above ? SITE_EDITOR_WORDS.addedSay(nameOf(block), nameOf(above)) : null)) return;
+    choose(block.id);
+    focusNext.current = { to: "field", blockId: block.id };
+  }
+
+  /** Hide on the bar: the words stay, and the keyboard goes to Show in the Blocks list. */
+  function hideFromBar(block: Block) {
+    if (arrange(setBlockHidden(draft, block.id, true), SITE_EDITOR_WORDS.hiddenSay(nameOf(block)))) focusNext.current = { to: "show", blockId: block.id };
+  }
+
+  /**
+   * Show in the Blocks list: the block is drawn again, and the keyboard goes to its place in the
+   * list, or to its Remove there when it is an empty Proof or FAQ, which still isn't drawn.
+   */
+  function showFromList(blockId: string) {
+    const block = draft.blocks.find((b) => b.id === blockId);
+    if (block && arrange(setBlockHidden(draft, blockId, false), SITE_EDITOR_WORDS.shownSay(nameOf(block)))) focusNext.current = { to: "kept", blockId, kind: block.kind };
+  }
+
+  /** Remove on an empty block's row in the Blocks list, which the page doesn't draw: as Remove on a bar. */
+  function removeFromList(blockId: string) {
+    const block = draft.blocks.find((b) => b.id === blockId);
+    if (block) removeFromBar(block);
+  }
+
+  /**
+   * Remove on the bar: off the page and back in Add a block, where the keyboard goes. Undo brings it
+   * back. Its selection and ask box go with it, so a block of that kind added again starts afresh.
+   */
+  function removeFromBar(block: Block) {
+    if (block.kind === "hero" || block.kind === "waitlist" || block.kind === "footer") return;
+    if (!arrange(removeBlock(draft, block.id), SITE_EDITOR_WORDS.removedSay(nameOf(block)))) return;
+    focusNext.current = { to: "add", kind: block.kind };
+  }
+
+  // A block that left the page, whichever way (Remove, an Undo or Redo, a restore, Vizzy's draft):
+  // its selection, its ask box and any ask still waiting go with it, so a block of that kind added
+  // again starts afresh.
+  const onPage = useRef(new Set(draft.blocks.map((b) => b.id)));
+  useEffect(() => {
+    const now = new Set(draft.blocks.map((b) => b.id));
+    for (const blockId of onPage.current) {
+      if (now.has(blockId)) continue;
+      askTickets.current.delete(blockId);
+      setSelection((s) => (s?.blockId === blockId ? null : s));
+      setAskBoxes(({ [blockId]: _gone, ...rest }) => rest);
+      setAskProblem((p) => (p?.blockId === blockId ? null : p));
+    }
+    onPage.current = now;
+  }, [draft]);
+
   function step(kind: "undo" | "redo") {
     if (!canChange) return;
     const moved = kind === "undo" ? undo(history) : redo(history);
     if (moved === history) return;
     setHistory(moved);
     autosave.edited(moved.present);
+    // A step that arranged the page is said aloud, as the arranging was.
+    const line = full ? stepLine(history.present, moved.present, kind, sel?.blockId ?? null) : null;
+    if (line) {
+      sayArranged(line.say);
+      focusNext.current = { to: "kept", blockId: line.block.id, kind: line.block.kind };
+    }
   }
 
   // Ctrl or Cmd Z is the editor's own Undo, before a field's own undo sees it: anywhere in the
@@ -126,6 +373,8 @@ export function SitePageView({
       const kind = undoKey(e);
       if (!kind) return;
       const target = e.target instanceof Node ? e.target : null;
+      // The ask box keeps its own Undo for what is typed in it.
+      if (target instanceof Element && target.closest("[data-yge-own-undo]")) return;
       const here = target === null || target === document.body || target === document.documentElement || !!rootRef.current?.contains(target);
       if (!here) return;
       e.preventDefault();
@@ -153,6 +402,9 @@ export function SitePageView({
     removeQuote: (i) => change(removeQuote(draft, i)),
     addQuestion: () => change(addQuestion(draft)),
     removeQuestion: (i) => change(removeQuestion(draft, i)),
+    addEntry: (blockId) => change(addEntry(draft, blockId)),
+    removeEntry: (blockId, i) => change(removeEntry(draft, blockId, i)),
+    moveEntryUp: (blockId, i) => change(moveEntryUp(draft, blockId, i)),
   };
 
   const edit: BlockEdit = (f) => (
@@ -202,8 +454,115 @@ export function SitePageView({
     setProblem(sitePageError(out?.error, one));
   }
 
+  /** Pick a block in the Blocks list: selected, and brought into view on the page. */
+  function pick(blockId: string) {
+    // Picking the block already selected draws nothing new, so its bar is focused now rather
+    // than after a render that may come much later.
+    const again = sel?.blockId === blockId;
+    choose(blockId);
+    if (again) rootRef.current?.querySelector<HTMLElement>(`[data-yge-block="${blockId}"] .yge-bar button:not(:disabled)`)?.focus();
+    else focusNext.current = { to: "bar", blockId };
+    canvasRef.current?.querySelector(`[data-yge-block="${blockId}"]`)?.scrollIntoView({ block: "nearest" });
+  }
+
+  /**
+   * Ask Vizzy about one block: wait for every change to save, so Vizzy reads what the person sees,
+   * then ask in the Vizzy panel, which opens. The page stays editable meanwhile.
+   */
+  function askAbout(block: Block, text: string, wanted: () => boolean) {
+    const idea = vizzy?.idea ?? "";
+    return askAfterSave({
+      text,
+      wanted,
+      whenSaved: autosave.whenSaved,
+      send: (words) => shell?.ask(words),
+      words: (ask) => EDITOR_WORDS.askWords(SITE_EDITOR_WORDS.blocks[block.kind], idea, ask),
+    });
+  }
+
+  /**
+   * Ask from a block's bar. The ask can finish after the person moved on, so its outcome is tied to
+   * its block: it closes only that block's box, and says why it didn't go in that box while it is
+   * still open, else as the page's line.
+   */
+  async function askFromBar(block: Block, text: string): Promise<AskOutcome> {
+    const ticket = ++askSeq.current;
+    const tickets = askTickets.current.get(block.id) ?? new Set<number>();
+    askTickets.current.set(block.id, tickets.add(ticket));
+    setAskProblem(null);
+    setAskBox(block.id, { busy: true });
+    const outcome = await askAbout(block, text, () => askTickets.current.get(block.id)?.has(ticket) === true);
+    // Let go while it waited: its block left the page, and anything there now isn't its business.
+    if (outcome === "cancelled") return outcome;
+    askTickets.current.get(block.id)?.delete(ticket);
+    setAskBox(block.id, outcome === "asked" ? { busy: false, text: "" } : { busy: false });
+    if (outcome === "asked") setSelection((s) => setAskingFor(s, block.id, false));
+    else if (outcome !== "empty") {
+      // In the full editor the block may have been hidden while the ask waited: then its box isn't drawn.
+      const now = full ? liveSelection(selectionRef.current, draftRef.current) : selectionRef.current;
+      const line = EDITOR_WORDS.notSaved[outcome];
+      if (now?.blockId === block.id && now.asking) setAskProblem({ blockId: block.id, text: line });
+      else setProblem(line);
+    }
+    return outcome;
+  }
+
+  /** Fix with Vizzy on a check: asks about its block as Ask does, and says so when the ask can't go. */
+  async function fixWithVizzy(check: PageCheck, block: Block) {
+    setFixing((f) => new Set(f).add(block.id));
+    setProblem(null);
+    // Never about a block taken off the page while the ask waited.
+    const outcome = await askAbout(block, EDITOR_WORDS.fixAsk(check.message), () => draftRef.current.blocks.some((b) => b.id === block.id));
+    setFixing((f) => {
+      const left = new Set(f);
+      left.delete(block.id);
+      return left;
+    });
+    if (outcome !== "asked" && outcome !== "empty" && outcome !== "cancelled") setProblem(EDITOR_WORDS.notSaved[outcome]);
+  }
+  const canFix = vizzy !== null && shell !== null && canEdit && !view.takenDown;
+
+  const frameBlock = selecting
+    ? (block: Block, node: ReactNode) => {
+        const on = sel?.blockId === block.id;
+        const has = barParts({ block, full, vizzy: vizzy !== null, shell: shell !== null });
+        const tools =
+          on && has.tools ? (
+            <BlockTools draft={draft} blockId={block.id} onMove={(by, tool) => moveFromBar(block.id, by, tool)} onHide={() => hideFromBar(block)} onRemove={() => removeFromBar(block)} />
+          ) : null;
+        const bar = !on ? undefined : has.ask && vizzy ? (
+            <AskBlock
+              tools={tools}
+              blockId={block.id}
+              blockName={SITE_EDITOR_WORDS.blocks[block.kind]}
+              credits={vizzy.credits}
+              asking={sel?.asking ?? false}
+              problem={askProblem?.blockId === block.id ? askProblem.text : null}
+              onAsking={(open) => {
+                setAskProblem(null);
+                setSelection((s) => setAskingFor(s, block.id, open));
+              }}
+              onAsk={(text) => askFromBar(block, text)}
+              kept={full ? { ...askBoxOf(block.id), setText: (text) => setAskBox(block.id, { text }) } : undefined}
+            />
+          ) : tools ? (
+            <ToolBar>{tools}</ToolBar>
+          ) : undefined;
+        return (
+          <BlockFrame block={block} selected={on} onSelect={choose} onEscape={letGoFromPage} bar={bar}>
+            {node}
+          </BlockFrame>
+        );
+      }
+    : undefined;
+
   const status = autosave.state.status;
   const frame = frameFor(device, column);
+  // While nothing can change (a conflict, or a publish or restore on its way) the page is drawn
+  // without its editing, so in the full editor its forms are put out of reach on their own; the
+  // words around them can still be selected and copied before Reload.
+  const lockForms = full && editing && !canChange;
+  const outOfReach = (node: ReactNode) => (lockForms ? <div {...INERT}>{node}</div> : node);
   const page = (
     <BlockPage
       draft={draft}
@@ -214,9 +573,12 @@ export function SitePageView({
       t={(key) => parts.words[key] ?? key}
       count={parts.count}
       notes={parts.notes}
-      form={parts.form}
+      form={outOfReach(parts.form)}
+      status={parts.status && lockForms ? { link: outOfReach(parts.status.link), open: outOfReach(parts.status.open) } : parts.status}
+      leaderboard={parts.leaderboard}
       footer={parts.footer}
       edit={canChange ? edit : undefined}
+      frame={frameBlock}
     />
   );
 
@@ -262,33 +624,20 @@ export function SitePageView({
       {problem ? <Banner tone="err">{problem}</Banner> : null}
 
       {dialog?.kind === "publish" ? (
-        <div role="dialog" aria-labelledby="publish-title" className="space-y-2 rounded-lg border border-neutral-300 p-4 dark:border-neutral-700">
-          <h3 id="publish-title" className="text-sm font-semibold">
-            {sitePageLine(SITE_PAGE_WORDS.publishTitle, { n: next })}
-          </h3>
-          <p className="text-sm">{sitePageLine(SITE_PAGE_WORDS.publishLine, { address })}</p>
-          {!view.liveVersion ? <p className="text-sm">{SITE_PAGE_WORDS.publishFirst}</p> : null}
-          {view.exploring ? <p className="text-sm">{sitePageLine(SITE_PAGE_WORDS.publishTesting, { one })}</p> : null}
-          <div className="flex gap-2 pt-1">
-            <Button tone="primary" disabled={busy || !allSaved} onClick={() => send("publish", { expectVersion: view.liveVersion ?? 0, expectUpdatedAt: autosave.state.updatedAt }, (n) => sitePageLine(SITE_PAGE_WORDS.published, { n }))}>
-              {busy ? SITE_PAGE_WORDS.publishing : SITE_PAGE_WORDS.publish}
-            </Button>
-            <Button onClick={() => setDialog(null)}>{SITE_PAGE_WORDS.cancel}</Button>
-          </div>
-        </div>
+        <PublishDialog
+          next={next}
+          address={address}
+          one={one}
+          firstTime={!view.liveVersion}
+          exploring={view.exploring}
+          busy={busy}
+          allSaved={allSaved}
+          onPublish={() => send("publish", { expectVersion: view.liveVersion ?? 0, expectUpdatedAt: autosave.state.updatedAt }, (n) => sitePageLine(SITE_PAGE_WORDS.published, { n }))}
+          onCancel={() => setDialog(null)}
+        />
       ) : null}
 
-      <Section title={SITE_PAGE_WORDS.checks}>
-        {view.checks.length === 0 ? (
-          <p className="text-sm text-neutral-500">{SITE_PAGE_WORDS.checksNone}</p>
-        ) : (
-          <ul className="space-y-2">
-            {view.checks.map((c, i) => (
-              <CheckRow key={`${c.code}-${i}`} check={c} />
-            ))}
-          </ul>
-        )}
-      </Section>
+      <ChecksList checks={view.checks} draft={draft} canFix={canFix} fixing={fixing} onFix={(c, block) => void fixWithVizzy(c, block)} />
 
       {editing ? (
         <div className="space-y-3">
@@ -306,17 +655,31 @@ export function SitePageView({
               {saveLine(status)}
             </span>
             <span className="ml-auto">
-              <DeviceToggle value={device} onChange={setDevice} />
+              <DeviceToggle value={device} onChange={setDevice} tablet={full} />
             </span>
           </div>
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
-            <div ref={canvasRef} className="max-h-[80vh] overflow-auto rounded-lg border border-neutral-200 bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900">
+            {/* While a block can be selected, room above the page for the first block's name and bar (Bold's page starts at its top). */}
+            <div ref={canvasRef} className={`max-h-[80vh] overflow-auto rounded-lg border border-neutral-200 bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900${selecting ? " pt-6" : ""}`}>
               <style>{EDITOR_CSS}</style>
+              {selecting ? <style>{FRAME_CSS}</style> : null}
               <div className="mx-auto" style={frame.width ? { width: frame.width, zoom: frame.zoom } : undefined}>
                 {page}
               </div>
             </div>
             <div className="space-y-4 lg:max-h-[80vh] lg:overflow-auto lg:pr-1">
+              {selecting ? (
+                <BlockPicker draft={draft} selectedId={sel?.blockId ?? null} onSelect={pick} onEscape={letGo} onMove={full ? moveFromList : undefined} onShow={full ? showFromList : undefined} onRemove={full ? removeFromList : undefined} />
+              ) : null}
+              {selecting && full ? <AddBlockDrawer draft={draft} leaderboard={parts.leaderboard !== null} onAdd={addFromDrawer} /> : null}
+              <span className="sr-only" aria-live="polite">
+                {selected ? SITE_EDITOR_WORDS.selectedLine(SITE_EDITOR_WORDS.blocks[selected.kind]) : ""}
+              </span>
+              {full ? (
+                <span className="sr-only" aria-live="polite" data-yge-arranged="">
+                  <span key={arrangedSay.n}>{arrangedSay.say}</span>
+                </span>
+              ) : null}
               <LookPicker value={draft.look} tokens={parts.tokens} onChange={(key: PageLookKey) => change(setLook(draft, key))} disabled={!canChange} />
               <fieldset disabled={!canChange} className="min-w-0">
                 <BlockPanel draft={draft} problems={autosave.problems} on={on} />
@@ -330,43 +693,18 @@ export function SitePageView({
         </div>
       )}
 
-      <Section title={SITE_PAGE_WORDS.versions}>
-        {view.versions.length === 0 ? (
-          <p className="text-sm text-neutral-500">{SITE_PAGE_WORDS.versionsNone}</p>
-        ) : (
-          <ul className="divide-y divide-neutral-200 text-sm dark:divide-neutral-800">
-            {view.versions.map((v) => (
-              <li key={v.number} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <span>
-                  {sitePageLine(SITE_PAGE_WORDS.versionLine, { n: v.number })} · {versionDay(v.publishedAt)}
-                  {v.restoredFrom ? ` · ${sitePageLine(SITE_PAGE_WORDS.restoredFrom, { n: v.restoredFrom })}` : ""}
-                </span>
-                {v.number === view.liveVersion ? (
-                  <Badge tone="green">{SITE_PAGE_WORDS.liveBadge}</Badge>
-                ) : canEdit ? (
-                  <Button disabled={locked || !allSaved} onClick={() => setDialog({ kind: "restore", version: v.number })}>
-                    {SITE_PAGE_WORDS.restore}
-                  </Button>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        )}
-        {dialog?.kind === "restore" ? (
-          <div role="dialog" aria-labelledby="restore-title" className="mt-3 space-y-2 rounded-lg border border-neutral-300 p-4 dark:border-neutral-700">
-            <h3 id="restore-title" className="text-sm font-semibold">
-              {sitePageLine(SITE_PAGE_WORDS.restoreTitle, { n: dialog.version })}
-            </h3>
-            <p className="text-sm">{SITE_PAGE_WORDS.restoreLine}</p>
-            <div className="flex gap-2 pt-1">
-              <Button tone="primary" disabled={busy || !allSaved} onClick={() => send("restore", { version: dialog.version, expectVersion: view.liveVersion ?? 0, expectUpdatedAt: autosave.state.updatedAt }, (n) => sitePageLine(SITE_PAGE_WORDS.restored, { n }))}>
-                {SITE_PAGE_WORDS.restore}
-              </Button>
-              <Button onClick={() => setDialog(null)}>{SITE_PAGE_WORDS.cancel}</Button>
-            </div>
-          </div>
-        ) : null}
-      </Section>
+      <VersionsTab
+        versions={view.versions}
+        liveVersion={view.liveVersion}
+        canEdit={canEdit}
+        locked={locked}
+        busy={busy}
+        allSaved={allSaved}
+        restoring={dialog?.kind === "restore" ? dialog.version : null}
+        onRestore={(version) => setDialog({ kind: "restore", version })}
+        onConfirm={(version) => send("restore", { version, expectVersion: view.liveVersion ?? 0, expectUpdatedAt: autosave.state.updatedAt }, (n) => sitePageLine(SITE_PAGE_WORDS.restored, { n }))}
+        onCancel={() => setDialog(null)}
+      />
     </div>
   );
 }

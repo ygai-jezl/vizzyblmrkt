@@ -4,8 +4,6 @@ import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { isAllowedScreenshotType } from "@/lib/workspace/assetStore";
 import { storeBrandLogo, MAX_LOGO_BYTES } from "@/lib/tenant/brandLogo";
 import { recordLogo, countLogosUpTo, pinPrimaryLogo, MAX_LOGOS_PER_TENANT } from "@/lib/admin/brandLogos";
-import { isBrandKitLogosEnabled } from "@/lib/content/brandKit";
-import { isEmailHeaderOptionsEnabled } from "@/lib/email/flags";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,20 +12,16 @@ export const dynamic = "force-dynamic";
  * Upload a corporate logo (PNG / JPG / WebP) into the tenant's brand-global Logos library.
  * Bytes go to the private bucket under `brand/{tenantId}/logos/...` and a `brand_logos`
  * registry row is recorded. The FIRST logo a tenant uploads becomes the primary (the one
- * defaulted into email headers). FLAG-GATED (BRAND_KIT_LOGOS_ENABLED). Same-origin only;
+ * defaulted into email headers). Same-origin only;
  * type is trusted from the magic-byte sniff inside storeBrandLogo, not the client.
  * Optional form field `keepPrimary=1` (the Email style's logo clean-up): today's primary is
  * flagged first, so the new logo can't take its place; the response then adds `primaryId`.
- * It's read only with EMAIL_HEADER_OPTIONS_ENABLED on; off, it's ignored, as before it existed.
  */
 export async function POST(req: Request) {
   const blocked = sameOriginGuard(req);
   if (blocked) return blocked;
   const ctx = await getAdminContext();
   if (!ctx) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  if (!isBrandKitLogosEnabled()) {
-    return NextResponse.json({ error: "brand_kit_logos_disabled" }, { status: 503 });
-  }
 
   const form = await req.formData().catch(() => null);
   const file = form?.get("file");
@@ -73,7 +67,7 @@ export async function POST(req: Request) {
   // (a page's copy can be stale); that changes nothing else, even if the upload then fails.
   // If it can't be flagged, nothing is uploaded.
   let primaryId: string | null = null;
-  if (isEmailHeaderOptionsEnabled() && form?.get("keepPrimary") === "1" && !isPrimary) {
+  if (form?.get("keepPrimary") === "1" && !isPrimary) {
     try {
       primaryId = await pinPrimaryLogo(ctx);
     } catch (err) {

@@ -1,6 +1,7 @@
 "use client";
 
-import { BLOCK_LIMITS, HIDEABLE_BLOCKS, type Block, type PageDraft } from "@/lib/sites/blocks/schema";
+import { useEffect, useRef } from "react";
+import { BLOCK_LIMITS, HIDEABLE_BLOCKS, type Block, type HideableKind, type PageDraft } from "@/lib/sites/blocks/schema";
 import { SITE_EDITOR_WORDS as W, sitePageLine } from "@/lib/sites/words";
 import { Button, inputClass } from "@/components/admin/connect/ui";
 import type { DraftProblem } from "./draftEdits";
@@ -21,12 +22,19 @@ export function panelFieldId(blockId: string, path: string): string {
 
 export interface PanelActions {
   field: (blockId: string, path: string, text: string) => void;
-  hidden: (kind: "count" | "proof" | "faq", hidden: boolean) => void;
+  hidden: (kind: HideableKind, hidden: boolean) => void;
   addQuote: () => void;
   removeQuote: (index: number) => void;
   addQuestion: () => void;
   removeQuestion: (index: number) => void;
+  /** How it works's steps and Benefits' items. */
+  addEntry: (blockId: string) => void;
+  removeEntry: (blockId: string, index: number) => void;
+  moveEntryUp: (blockId: string, index: number) => void;
 }
+
+/** Where the keyboard goes after the panel draws again: a field or button, by its id. */
+type FocusAfter = (id: string) => void;
 
 function TextField({
   blockId,
@@ -86,7 +94,7 @@ function TextField({
 
 function ShowToggle({ block, on }: { block: Block; on: PanelActions }) {
   if (!("hidden" in block) || !HIDEABLE_BLOCKS.includes(block.kind)) return null;
-  const kind = block.kind as "count" | "proof" | "faq";
+  const kind = block.kind as HideableKind;
   return (
     <div className="space-y-1">
       <label className="flex items-center gap-2 text-sm">
@@ -98,7 +106,89 @@ function ShowToggle({ block, on }: { block: Block; on: PanelActions }) {
   );
 }
 
-function BlockFields({ block, problems, on }: { block: Block; problems: DraftProblem[]; on: PanelActions }) {
+/** The words for How it works's steps or Benefits' items. */
+const ENTRY_WORDS = {
+  steps: { title: F.stepTitle, line: F.stepLine, titleMax: BLOCK_LIMITS.stepTitle, lineMax: BLOCK_LIMITS.stepLine, min: BLOCK_LIMITS.stepsMin, max: BLOCK_LIMITS.steps, add: W.addStep, remove: W.removeStep, up: W.moveStepUp, full: W.stepsFull, few: W.stepsFew },
+  items: { title: F.benefitTitle, line: F.benefitLine, titleMax: BLOCK_LIMITS.benefitTitle, lineMax: BLOCK_LIMITS.benefitLine, min: BLOCK_LIMITS.benefitsMin, max: BLOCK_LIMITS.benefits, add: W.addBenefit, remove: W.removeBenefit, up: W.moveBenefitUp, full: W.benefitsFull, few: W.benefitsFew },
+} as const;
+
+/**
+ * How it works's steps or Benefits' items, each a title and a line, with Add, Move up and Remove
+ * kept within two to four, all by keyboard: after each, the keyboard goes to the step it moved,
+ * the one added, or the one before the one removed.
+ */
+function EntryFields({
+  blockId,
+  list,
+  entries,
+  problems,
+  on,
+  focusAfter,
+}: {
+  blockId: string;
+  list: keyof typeof ENTRY_WORDS;
+  entries: ReadonlyArray<{ title: string; line: string }>;
+  problems: DraftProblem[];
+  on: PanelActions;
+  focusAfter: FocusAfter;
+}) {
+  const w = ENTRY_WORDS[list];
+  const p = { blockId, problems, on };
+  const titleId = (i: number) => panelFieldId(blockId, `${list}.${i}.title`);
+  const upId = (i: number) => `${panelFieldId(blockId, `${list}.${i}`)}-up`;
+  return (
+    <>
+      {entries.map((entry, i) => {
+        const n = i + 1;
+        return (
+          <div key={i} className="space-y-2 rounded-md border border-neutral-200 p-2 dark:border-neutral-800">
+            <TextField {...p} path={`${list}.${i}.title`} label={sitePageLine(w.title, { n })} value={entry.title} max={w.titleMax} />
+            <TextField {...p} path={`${list}.${i}.line`} label={sitePageLine(w.line, { n })} value={entry.line} max={w.lineMax} multiline />
+            <div className="flex flex-wrap gap-2">
+              {i > 0 ? (
+                <Button
+                  id={upId(i)}
+                  onClick={() => {
+                    focusAfter(i - 1 > 0 ? upId(i - 1) : titleId(0));
+                    on.moveEntryUp(blockId, i);
+                  }}
+                >
+                  {sitePageLine(w.up, { n })}
+                </Button>
+              ) : null}
+              {entries.length > w.min ? (
+                <Button
+                  tone="danger"
+                  onClick={() => {
+                    focusAfter(titleId(Math.max(0, i - 1)));
+                    on.removeEntry(blockId, i);
+                  }}
+                >
+                  {sitePageLine(w.remove, { n })}
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        );
+      })}
+      {entries.length < w.max ? (
+        <Button
+          onClick={() => {
+            focusAfter(titleId(entries.length));
+            on.addEntry(blockId);
+          }}
+        >
+          {w.add}
+        </Button>
+      ) : (
+        <p className="text-xs text-neutral-500">{w.full}</p>
+      )}
+      {entries.length <= w.min ? <p className="text-xs text-neutral-500">{w.few}</p> : null}
+    </>
+  );
+}
+
+function BlockFields({ block, problems, on, focusAfter }: { block: Block; problems: DraftProblem[]; on: PanelActions; focusAfter: FocusAfter }) {
   const p = { blockId: block.id, problems, on };
   switch (block.kind) {
     case "hero":
@@ -157,6 +247,36 @@ function BlockFields({ block, problems, on }: { block: Block; problems: DraftPro
           {block.items.length < BLOCK_LIMITS.questions ? <Button onClick={on.addQuestion}>{W.addQuestion}</Button> : <p className="text-xs text-neutral-500">{W.questionsFull}</p>}
         </>
       );
+    case "problem":
+      return (
+        <>
+          <TextField {...p} path="heading" label={F.sectionHeading} value={block.heading} max={BLOCK_LIMITS.sectionHeading} />
+          <TextField {...p} path="body" label={F.paragraph} value={block.body} max={BLOCK_LIMITS.paragraph} multiline />
+        </>
+      );
+    case "how_it_works":
+      return (
+        <>
+          <TextField {...p} path="heading" label={F.sectionHeading} value={block.heading} max={BLOCK_LIMITS.sectionHeading} />
+          <EntryFields blockId={block.id} list="steps" entries={block.steps} problems={problems} on={on} focusAfter={focusAfter} />
+        </>
+      );
+    case "benefits":
+      return (
+        <>
+          <TextField {...p} path="heading" label={F.sectionHeading} value={block.heading} max={BLOCK_LIMITS.sectionHeading} />
+          <EntryFields blockId={block.id} list="items" entries={block.items} problems={problems} on={on} focusAfter={focusAfter} />
+        </>
+      );
+    case "leaderboard":
+    case "status_check":
+      return (
+        <>
+          <TextField {...p} path="heading" label={F.sectionHeading} value={block.heading} max={BLOCK_LIMITS.shortHeading} />
+          <TextField {...p} path="line" label={F.sectionLine} value={block.line} max={BLOCK_LIMITS.shortLine} multiline />
+          <p className="text-xs text-neutral-500">{block.kind === "leaderboard" ? W.leaderboardNote : W.statusNote}</p>
+        </>
+      );
     case "footer":
       return (
         <>
@@ -169,19 +289,31 @@ function BlockFields({ block, problems, on }: { block: Block; problems: DraftPro
 
 /**
  * Every field of the page as a labelled input, block by block (SITES_EDITOR_ENABLED), with show
- * and hide for Count, Proof and FAQ, and quotes and questions added or removed within their limits:
- * the whole page can be changed with the keyboard alone, and a field that won't save says why.
+ * and hide for every block that can be hidden, and quotes, questions, steps and benefits added or
+ * removed within their limits: the whole page can be changed with the keyboard alone, and a field
+ * that won't save says why.
  */
 export function BlockPanel({ draft, problems, on }: { draft: PageDraft; problems: DraftProblem[]; on: PanelActions }) {
+  // After a step is added, moved or removed, the keyboard goes to it once the panel draws again.
+  const focusId = useRef<string | null>(null);
+  const focusAfter: FocusAfter = (id) => {
+    focusId.current = id;
+  };
+  useEffect(() => {
+    const id = focusId.current;
+    if (!id) return;
+    focusId.current = null;
+    document.getElementById(id)?.focus();
+  });
   return (
     <div className="space-y-3">
       <h3 className="text-sm font-semibold">{W.fieldsTitle}</h3>
       <p className="text-xs text-neutral-500">{W.emptyNote}</p>
       {draft.blocks.map((block) => (
-        <fieldset key={block.id} className="space-y-2 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
+        <fieldset key={block.id} data-yge-fields={block.id} className="space-y-2 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
           <legend className="px-1 text-sm font-semibold">{W.blocks[block.kind]}</legend>
           <ShowToggle block={block} on={on} />
-          {"hidden" in block && block.hidden ? null : <BlockFields block={block} problems={problems} on={on} />}
+          {"hidden" in block && block.hidden ? null : <BlockFields block={block} problems={problems} on={on} focusAfter={focusAfter} />}
         </fieldset>
       ))}
     </div>

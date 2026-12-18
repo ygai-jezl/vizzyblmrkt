@@ -7,7 +7,6 @@ import {
   EBOOK_ASPECTS,
   EBOOK_ASPECT_LABELS,
   EBOOK_IMAGE_STYLES,
-  DEFAULT_EBOOK_IMAGE_STYLE,
 } from "@/lib/content/create/ebook";
 import {
   DEFAULT_IMAGE_MODEL_SLUG,
@@ -16,7 +15,6 @@ import {
 } from "@/lib/content/create/imageModels";
 import { ImageModelSelect } from "@/components/admin/ImageModelSelect";
 import { ImageStylePicker } from "@/components/admin/imageStyle/ImageStylePicker";
-import { isBrandImageStyleUiEnabled, isImageFormatsUiEnabled } from "@/lib/content/imageStyle/flags";
 import { FormatFields } from "@/components/admin/imageStyle/FormatFields";
 import type { FormatInputs } from "@/lib/types/imageStyle";
 
@@ -56,7 +54,7 @@ export function EbookImageComposer({
   chapters: { id: string; title: string }[];
   /** True when the target already holds an image (so we lead with Refine, not Generate). */
   hasImage: boolean;
-  /** The image's own style, saved with it (BRAND_IMAGE_STYLE_ENABLED); null = the brand's. */
+  /** The image's own style, saved with it; null = the brand's. */
   seedStyleId?: string | null;
   onEbook: (ebook: EbookDoc) => void;
   onClose: () => void;
@@ -65,9 +63,7 @@ export function EbookImageComposer({
   const [mode, setMode] = useState<"create" | "edit">(seedMode);
   const [brief, setBrief] = useState(seedBrief);
   const [aspect, setAspect] = useState<EbookAspect>(seedAspect);
-  const [style, setStyle] = useState<string>(DEFAULT_EBOOK_IMAGE_STYLE);
-  // Image style (BRAND_IMAGE_STYLE_ENABLED): this image's own pick, null = the brand's.
-  const styleUi = isBrandImageStyleUiEnabled();
+  // This image's own style pick, null = the brand's.
   const [styleId, setStyleId] = useState<string | null>(seedStyleId);
   // Per-generation image model (defaults to this surface's current model — full).
   const [model, setModel] = useState<ImageModelSlug>(DEFAULT_IMAGE_MODEL_SLUG.ebook);
@@ -80,8 +76,8 @@ export function EbookImageComposer({
   // Effective target: the fixed one, or the picker's choice for a free "+" create.
   const effectiveTarget: EbookImageTarget | null =
     target ?? (pickKind === "cover" ? { kind: "cover" } : pickChapter ? { kind: "new", chapterId: pickChapter } : null);
-  // The cover as a report cover (IMAGE_FORMATS_ENABLED): drawn at 4:5 from the eBook's title.
-  const reportUi = isImageFormatsUiEnabled() && effectiveTarget?.kind === "cover" && mode === "create";
+  // The cover as a report cover: drawn at 4:5 from the eBook's title.
+  const reportUi = effectiveTarget?.kind === "cover" && mode === "create";
   const [coverAs, setCoverAs] = useState<"image" | "report_cover">("image");
   const [coverInputs, setCoverInputs] = useState<FormatInputs>({});
   const asReport = reportUi && coverAs === "report_cover";
@@ -98,7 +94,7 @@ export function EbookImageComposer({
         body: JSON.stringify({
           target: effectiveTarget,
           aspect,
-          ...(styleUi ? { styleId: styleId ?? "brand" } : { style }),
+          styleId: styleId ?? "brand",
           model: imageModelOverride(model, "ebook"),
           ...payload,
         }),
@@ -216,30 +212,17 @@ export function EbookImageComposer({
             ))}
           </select>
         </label>
-        {styleUi ? (
-          <div className="flex items-start gap-1.5 text-sm">
-            <span className="pt-1 text-neutral-500">Style</span>
-            <ImageStylePicker
-              surface="ebook"
-              value={styleId}
-              onChange={setStyleId}
-              legacy={EBOOK_IMAGE_STYLES.map((s) => ({ id: s.id, label: s.label }))}
-              disabled={busy}
-              selectClassName="rounded-md border border-neutral-300 px-2 py-1 text-sm dark:border-neutral-700 dark:bg-neutral-900"
-            />
-          </div>
-        ) : (
-          <label className="flex items-center gap-1.5 text-sm">
-            <span className="text-neutral-500">Style</span>
-            <select value={style} onChange={(e) => setStyle(e.target.value)} className="rounded-md border border-neutral-300 px-2 py-1 text-sm dark:border-neutral-700 dark:bg-neutral-900">
-              {EBOOK_IMAGE_STYLES.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
+        <div className="flex items-start gap-1.5 text-sm">
+          <span className="pt-1 text-neutral-500">Style</span>
+          <ImageStylePicker
+            surface="ebook"
+            value={styleId}
+            onChange={setStyleId}
+            legacy={EBOOK_IMAGE_STYLES.map((s) => ({ id: s.id, label: s.label }))}
+            disabled={busy}
+            selectClassName="rounded-md border border-neutral-300 px-2 py-1 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+          />
+        </div>
         <label className="flex items-center gap-1.5 text-sm">
           <span className="text-neutral-500">Model</span>
           <ImageModelSelect value={model} onChange={setModel} />

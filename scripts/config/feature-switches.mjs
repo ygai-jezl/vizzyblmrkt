@@ -12,7 +12,7 @@ export const SWITCH_LIST_FILE = "src/lib/switches/switches.json";
 /**
  * The switch list's entries, in file order.
  * @param {string} repoRoot
- * @returns {{ name: string, group: string, added: string, what: string }[]}
+ * @returns {{ name: string, group: string, added: string, kind: "release" | "capability" | "ops", review?: string, what: string }[]}
  */
 export function listedSwitches(repoRoot) {
   return JSON.parse(readFileSync(join(repoRoot, SWITCH_LIST_FILE), "utf8")).switches;

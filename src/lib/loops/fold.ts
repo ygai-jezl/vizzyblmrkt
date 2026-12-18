@@ -1,7 +1,7 @@
 import { isoWeekStart, loopDayId, loopDayTtlAt, mergeLaneState, readLoopDays, readLoopDaysTx, runLoopsTransaction, setLoopDayTx } from "@/lib/tenant/loops";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { loopWeekOf } from "./count";
-import { IMAGE_STYLE_SCOPES, LOOP_RULES } from "./registry";
+import { LEARNING_SCOPES, LOOP_RULES } from "./registry";
 
 /**
  * The fold (learning loops step 4, 4.5 of the plan for steps 4 and 5): each closed week's counter
@@ -49,7 +49,7 @@ export function addTree(into: Tree, from: unknown): Tree {
 /** A deep copy of a tree of plain data. */
 const copy = (t: unknown): Tree => (isObj(t) ? (JSON.parse(JSON.stringify(t)) as Tree) : {});
 
-const isLearningScope = (scope: string) => (IMAGE_STYLE_SCOPES as readonly string[]).includes(scope);
+const isLearningScope = (scope: string) => LEARNING_SCOPES.includes(scope);
 
 /**
  * What a week's counters add to each learning version's totals, keyed `<scope>|<v>`: the

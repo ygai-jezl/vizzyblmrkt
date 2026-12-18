@@ -6,6 +6,8 @@ import { storedKey } from "@/lib/work/testing/keys";
 import { FERNHILL, makeWorld, PRIYA, T0, type World } from "@/lib/work/testing/world";
 import { __resetWorkKeyCaches } from "@/lib/work/keys/auth";
 import { NO_LOOK_YET } from "@/lib/looks/words";
+import { setHidden } from "@/lib/sites/blocks/order";
+import { fullPage } from "@/lib/sites/blocks/testing/fullPage";
 import { handleSitesMcp, type SitesMcpDeps } from "./server";
 import { SITE_SEARCH_KINDS } from "./reads";
 import { SITES_READ_WORDS, SITES_TOOL_NOTE } from "./words";
@@ -225,6 +227,28 @@ describe("list_ideas and get_idea", () => {
       expect((await tool(lumen, "get_idea", { idea: "spring" })).hostedPage).toMatchObject({ visitorsSee: "signup_page" });
       w.control.seed("page_takedowns", `${LUMEN_US}~spring`, { tenantId: LUMEN_US, campaignId: "spring", reason: "scam", takenDownAt: T0, takenDownBy: "u_op" });
       expect((await tool(lumen, "get_idea", { idea: "spring" })).hostedPage).toMatchObject({ visitorsSee: "not_available", takenDown: true });
+    });
+
+    it("lists the live page's blocks in order with whether each shows, never their words, only in the full editor", async () => {
+      blocks();
+      const live = setHidden(fullPage("paper"), "benefits", true);
+      w.us.seed("site_pages", "spring", page(LUMEN_US, "spring", { draft: fullPage("bold") }));
+      w.us.seed("site_page_versions", "spring_v3", { id: "spring_v3", tenantId: LUMEN_US, campaignId: "spring", number: 3, draft: live, checks: [], publishedAt: T0, publishedBy: NINA, restoredFrom: null });
+      expect((await tool(lumen, "get_idea", { idea: "spring" })).hostedPage).not.toHaveProperty("blocks");
+      vi.stubEnv("SITES_EDITOR_ENABLED", "true");
+      vi.stubEnv("SITES_FULL_EDITOR_ENABLED", "true");
+      const i = await tool(lumen, "get_idea", { idea: "spring" });
+      // The idea has no leaderboard, so its Leaderboard doesn't show.
+      expect(i.hostedPage.blocks).toEqual(live.blocks.map((b) => ({ kind: b.kind, shows: b.kind !== "benefits" && b.kind !== "leaderboard" })));
+      w.us.seed("campaigns", "spring", idea(LUMEN_US, "spring", { waitlistName: "Offline notes", usesLeaderboard: true, leaderboardLength: 10, hideCounts: true }));
+      const shows = (await tool(lumen, "get_idea", { idea: "spring" })).hostedPage.blocks.filter((b: Body) => b.shows).map((b: Body) => b.kind);
+      expect(shows).toContain("leaderboard");
+      expect(shows).not.toContain("count");
+      // The live version's, not the draft's: no words from either.
+      expect(JSON.stringify(i)).not.toContain("Plants that tell you");
+      // Before the first publish, none.
+      w.us.seed("site_pages", "spring", page(LUMEN_US, "spring", { liveVersion: null, liveSince: null }));
+      expect((await tool(lumen, "get_idea", { idea: "spring" })).hostedPage.blocks).toBeNull();
     });
 
     it("is null before Make a page, and never another brand's page", async () => {

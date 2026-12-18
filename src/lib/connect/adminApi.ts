@@ -20,6 +20,7 @@ import { normalizeHost, registrableDomain } from "@/lib/domains/registrableDomai
 import { isAllowedLink, linkDomainOf } from "./links";
 import { createConnection, revokeConnection, rotateConnectionSecret } from "./keys";
 import { invalidateConnectionCaches } from "./connectionAuth";
+import { forgetWrongSecretNote } from "./wrongSecret";
 import { fetchProductContext, recordContextHealth, type ContextClientDeps } from "./contextClient";
 import { sendConnectionWebhook } from "./webhookClient";
 import { eraseProductUser } from "./erase";
@@ -428,6 +429,7 @@ export async function rotateProductConnectionSecret(
   const rotated = await rotateConnectionSecret(ctx, id, db);
   if (!rotated) return fail(409, "connection_revoked");
   invalidateConnectionCaches(conn.keyId, ctx.tenantId, id);
+  forgetWrongSecretNote(ctx.tenantId, id);
   return ok({ secret: rotated.secret });
 }
 

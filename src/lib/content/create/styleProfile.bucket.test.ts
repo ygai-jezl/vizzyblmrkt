@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const kit = vi.hoisted(() => ({
   getImageAsset: vi.fn(),
@@ -27,9 +27,7 @@ const row = (id: string, style: string, rating: number, medium: string) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "true");
 });
-afterEach(() => vi.unstubAllEnvs());
 
 describe("refreshLearnedStyleBucket", () => {
   it("learns from this style's thumbs only (old presets count towards the style they map to)", async () => {
@@ -53,15 +51,10 @@ describe("refreshLearnedStyleBucket", () => {
     expect(control.setTenantLearnedImageStyle).not.toHaveBeenCalled();
   });
 
-  it("clears the style when its last thumb up is gone, and does nothing with the loop off", async () => {
+  it("clears the style when its last thumb up is gone", async () => {
     kit.listBrandExemplars.mockResolvedValue([row("b", "natural_photo", 10, "daylight photo")]);
     kit.listBrandNegatives.mockResolvedValue([]);
     await refreshLearnedStyleBucket(ctx, "soft_3d");
     expect(control.setTenantStyleLearned).toHaveBeenCalledWith("ten_A", "soft_3d", { directive: null, sampleCount: 0 });
-
-    vi.clearAllMocks();
-    vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "");
-    await refreshLearnedStyleBucket(ctx, "soft_3d");
-    expect(kit.listBrandExemplars).not.toHaveBeenCalled();
   });
 });

@@ -20,6 +20,9 @@ import { roomView } from "@/lib/raise/room/types";
 import { RoomView } from "@/components/admin/raise-room/RoomView";
 import { lookResultsFor } from "@/lib/raise/said/lookResults";
 import { LookResultsCard } from "@/components/admin/raise-deck/LookResultsCard";
+import { IntroLearnedCard } from "@/components/admin/raise-deck/IntroLearnedCard";
+import { introLearnedView } from "@/lib/loops/introView";
+import { isIntroLearningOn } from "@/lib/raise/said/flags";
 import { RoomChatPanel } from "@/components/admin/raise-room/RoomChatPanel";
 import { isRoomChatEnabled, isRoomQuestionsEnabled } from "@/lib/raise/room/chat/flags";
 import { roomChatRead, type RoomChatRead } from "@/lib/raise/room/chat/adminApi";
@@ -40,6 +43,8 @@ type Props = { searchParams: Promise<Record<string, string | string[] | undefine
  * the data room, and with ROOM_CHAT_ENABLED its Ask the room panel under it; with
  * RAISE_ROOM_VIZZY_ENABLED, Vizzy's suggestions wait under their items. With
  * RAISE_APPLICATIONS_ENABLED, an Applications tab (?tab=applications) holds application drafts.
+ * With RAISE_INTRO_LEARNING_ENABLED, the Decks tab shows what Vizzy learned from the team's intro
+ * edits (#learned-intros), between Which looks land and Your FAQ.
  */
 export default async function RaiseKitPage({ searchParams }: Props) {
   if (!isRaiseKitEnabled()) notFound();
@@ -107,12 +112,19 @@ export default async function RaiseKitPage({ searchParams }: Props) {
   // RAISE_LOOK_RESULTS_ENABLED: which looks land, between the decks and the FAQ (null when off, not granted or no board;
   // with a board but no Deck sent yet, the card says to press Set up for raising).
   const looks = faq && granted ? await lookResultsFor(ctx).catch(() => null) : null;
+  // RAISE_INTRO_LEARNING_ENABLED: what Vizzy learned from the team's intro edits, between the looks and the FAQ.
+  const intros = faq && isIntroLearningOn() ? await introLearnedView(ctx).catch(() => null) : null;
   const list = faq ? (
     <div className="space-y-6">
       {kit}
       {looks ? (
         <div className="max-w-4xl">
           <LookResultsCard results={looks} />
+        </div>
+      ) : null}
+      {intros ? (
+        <div className="max-w-4xl">
+          <IntroLearnedCard initial={intros} />
         </div>
       ) : null}
       <div className="max-w-4xl">

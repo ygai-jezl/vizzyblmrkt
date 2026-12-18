@@ -10,7 +10,11 @@ import { agentDedupeKey, type AgentAction, type AgentActionId } from "@/lib/type
 import type { LookRead } from "@/lib/types/loopDay";
 import { countCard, type CountDeps } from "./count";
 import { BRAND_SCOPE } from "./read";
-import { IMAGE_STYLE_SCOPES, LOOP_RULES } from "./registry";
+import { isIntroLearningOn } from "@/lib/raise/said/flags";
+import { RAISE_KIT_HREF } from "@/lib/raise/docs/paths";
+import { isIntroScope } from "./introRules";
+import { introGoBackDetail, introGoBackTitle } from "./introWords";
+import { LEARNING_SCOPES, LOOP_RULES } from "./registry";
 import { NOT_ADJUSTED_FOR_SEASON, shortDay, verdictWords } from "./verdictWords";
 
 /**
@@ -49,7 +53,7 @@ export interface GoBackBasis {
   evidence: { liked: number; disliked: number; newestAt: string | null } | null;
 }
 
-const isLearningScope = (scope: unknown): scope is string => typeof scope === "string" && (IMAGE_STYLE_SCOPES as readonly string[]).includes(scope);
+const isLearningScope = (scope: unknown): scope is string => typeof scope === "string" && LEARNING_SCOPES.includes(scope);
 
 /** The card's payload, or null for one this build can't read. */
 export function goBackOf(a: Pick<AgentAction, "action" | "proposal">): GoBackProposal | null {
@@ -110,11 +114,11 @@ export async function proposeGoBack(
         {
           kind: "metric",
           ref: `${input.scope}.v${input.from}`,
-          meaning: input.basis.read.decidedBy === "guard" ? "remadeShare" : "likedShare",
+          meaning: isIntroScope(input.scope) ? (input.basis.read.decidedBy === "guard" ? "unusedShare" : "editShare") : input.basis.read.decidedBy === "guard" ? "remadeShare" : "likedShare",
           at,
         },
       ],
-      review: { kind: "learned", href: `${BRAND_KIT_IMAGE_STYLE_ROUTE}#learned` },
+      review: { kind: "learned", href: isIntroScope(input.scope) ? `${RAISE_KIT_HREF}#learned-intros` : `${BRAND_KIT_IMAGE_STYLE_ROUTE}#learned` },
       requestedBy: { type: "agent", id: LEARNING_AGENT },
       expiresAt: new Date(now.getTime() + LOOP_RULES.cardDays * DAY_MS).toISOString(),
       at,
@@ -200,17 +204,26 @@ export function goBackReviewItem(a: AgentAction, role: TenantContext["role"]): R
   const g = goBackOf(a);
   const basis = basisOf(a);
   if (!g || !basis) return null;
-  const name = lookLabel(g.scope);
-  const title = g.scope === BRAND_SCOPE ? "Go back to your brand's earlier look?" : `Go back to the earlier ${name} look?`;
-  const details = [verdictWords(basis.read, { since: basis.since }), NOT_ADJUSTED_FOR_SEASON, evidenceLine(basis.evidence)].filter((l): l is string => !!l);
-  if (role !== "admin") details.push("Only admins can go back or keep a look.");
+  const intro = isIntroScope(g.scope) ? g.scope : null;
+  const name = intro ? "" : lookLabel(g.scope);
+  const title = intro ? introGoBackTitle(intro, g.from, basis.read) : g.scope === BRAND_SCOPE ? "Go back to your brand's earlier look?" : `Go back to the earlier ${name} look?`;
+  const details = (intro ? [introGoBackDetail(basis.read, g.from, g.to), NOT_ADJUSTED_FOR_SEASON] : [verdictWords(basis.read, { since: basis.since }), NOT_ADJUSTED_FOR_SEASON, evidenceLine(basis.evidence)]).filter((l): l is string => !!l);
+  if (role !== "admin") details.push(intro ? "Only admins can go back or keep these rules." : "Only admins can go back or keep a look.");
   const item = agentActionReviewItem(a, { title, detail: details.join(" "), action: role === "admin" ? "Review" : "Open" });
   return item ? { ...item, details, goBack: { cardId: a.id, scope: g.scope, to: g.to } } : null;
 }
 
-/** Review's "What YouGrow learned": each open Go back card, while image style versions are on. */
+/** Review's "What YouGrow learned": each open Go back card, while image style versions or intro learning are on (each only for its own scopes). */
 export async function learnedReviewItems(ctx: TenantContext, deps: CardDeps = {}): Promise<ReviewItem[]> {
-  if (!isImageStyleVersionsOn()) return [];
+  const images = isImageStyleVersionsOn();
+  const intros = isIntroLearningOn();
+  if (!images && !intros) return [];
   const open = await openGoBackCards(ctx, deps);
-  return open.map((a) => goBackReviewItem(a, ctx.role)).filter((i): i is ReviewItem => !!i);
+  return open
+    .filter((a) => {
+      const g = goBackOf(a);
+      return g ? (isIntroScope(g.scope) ? intros : images) : false;
+    })
+    .map((a) => goBackReviewItem(a, ctx.role))
+    .filter((i): i is ReviewItem => !!i);
 }

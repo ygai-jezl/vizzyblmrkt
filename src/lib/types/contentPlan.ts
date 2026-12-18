@@ -107,7 +107,7 @@ const MAX_IMAGES_PER_CHAPTER = 8;
 const MAX_CHAPTER_CHARS = 16000;
 
 /** Operator-facing eBook image aspect ratios (see src/lib/content/create/ebook.ts). */
-/** "4:5" is the report cover only (IMAGE_FORMATS_ENABLED); the aspect menu offers the other two. */
+/** "4:5" is the report cover only; the aspect menu offers the other two. */
 export const EbookAspect = z.enum(["1:1", "1:4", "4:5"]);
 export type EbookAspect = z.infer<typeof EbookAspect>;
 
@@ -134,7 +134,7 @@ export const EbookImageSlotSchema = z.object({
   imagePrompt: z.string().max(1000).nullable().optional(),
   /** This image's own style, picked when it was made (a style or old preset id); absent = the brand's. */
   imageStyleId: z.string().max(40).nullable().optional(),
-  /** v2: the cover as a report cover (IMAGE_FORMATS_ENABLED) and what it draws. */
+  /** v2: the cover as a report cover and what it draws. */
   format: ImageFormatIdSchema.optional().catch(undefined),
   formatInputs: FormatInputsSchema.optional().catch(undefined),
 });
@@ -667,7 +667,7 @@ export const BlogHeroSchema = z.object({
   /** The headline it was made for, to say "the title changed since". */
   forTitle: z.string().max(200).default(""),
   note: z.enum(["no_screenshot", "bundled_font", "no_numbers"]).nullable().optional(),
-  /** v2: a format for the hero (IMAGE_FORMATS_ENABLED), what it draws, and Data story's numbers. */
+  /** v2: a format for the hero, what it draws, and Data story's numbers. */
   format: ImageFormatIdSchema.optional().catch(undefined),
   formatInputs: FormatInputsSchema.optional().catch(undefined),
   chart: ChartSchema.optional().catch(undefined),
@@ -941,7 +941,7 @@ export const ContentNodeSchema = z.object({
   /** The expanded image prompt (transparency / re-roll reference). */
   imagePrompt: z.string().max(1000).nullable().optional(),
   /** This image's own style, picked when it was made (a style or old preset id); absent/null =
-   *  the brand's (BRAND_IMAGE_STYLE_ENABLED). Saved so a regenerate keeps it. */
+   *  the brand's. Saved so a regenerate keeps it. */
   imageStyleId: z.string().max(40).nullable().optional(),
   /** Brand image style: the words drawn on this post's image (`*stars*` mark the highlight). */
   imageHeadline: z.string().max(160).nullable().optional(),

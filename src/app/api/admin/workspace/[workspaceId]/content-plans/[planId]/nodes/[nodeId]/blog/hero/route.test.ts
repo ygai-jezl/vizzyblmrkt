@@ -24,7 +24,6 @@ const req = (method: string, body?: unknown) =>
 beforeEach(() => {
   vi.clearAllMocks();
   session.getAdminContext.mockResolvedValue({ tenantId: "ten_A", region: "us", userId: "u", role: "admin" });
-  vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
   vi.stubEnv("CREATE_BLOG_CITABLE_ENABLED", "true");
   vi.stubEnv("BLOG_HERO_ENABLED", "true");
 });

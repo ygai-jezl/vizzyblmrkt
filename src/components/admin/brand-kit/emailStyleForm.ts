@@ -409,7 +409,7 @@ export function paletteChips(kit: BrandKit | null | undefined, max = 12): Palett
  * What Save sends (before `fromSuggestion`), key for key. The header options' keys come only
  * with `headerOptions`, and then always: null = solid, "auto" = Auto, a null image = the colour
  * header; an undefined `headerImage` (no image list) leaves the image out, so the server keeps
- * it. The theme comes only with `themes` (EMAIL_THEMES_ENABLED), compacted as it's stored (null =
+ * it. The theme comes only with `themes`, compacted as it's stored (null =
  * Classic with the system font). With both off, it's the body the page sent before either.
  */
 export function emailStyleSaveInput(
@@ -445,7 +445,7 @@ export function emailStyleSaveInput(
   };
 }
 
-// ── Theme (EMAIL_THEMES_ENABLED) ─────────────────────────────────────────────
+// ── Theme ─────────────────────────────────────────────
 
 /** A theme as the form holds it: a look and both fonts, filled in (a stored one leaves out the look's own). */
 export interface FormTheme {
@@ -611,7 +611,7 @@ export function brandFontsToEmail(
   return { headingFont, bodyFont, notes };
 }
 
-// ── Sign-up confirmation and offboarding (EMAIL_STYLE_TRANSACTIONAL_ENABLED) ──
+// ── Sign-up confirmation and offboarding ──
 
 /** The emails the preview can show. Only the welcome email unless these two wear the style. */
 export type PreviewEmail = "welcome" | "confirmation" | "offboarding";

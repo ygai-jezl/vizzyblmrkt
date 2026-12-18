@@ -8,8 +8,8 @@
  *   (src/lib/content/imageStyle/render), so words are always exact.
  *
  * v1 built 9 styles; v2 adds the last 4 drawn ones (Data story, Type poster, Split card, Line
- * art), available only with BRAND_IMAGE_STYLE_MORE_ENABLED (`isStyleAvailable`). A style that
- * isn't available keeps a saved choice and resolves to `builtFallback`.
+ * art). A style that isn't available (`isStyleAvailable`) keeps a saved choice and resolves to
+ * `builtFallback`.
  * A template style on a surface that can't take one (eBook, email) resolves to `modelTwin`.
  */
 import type { ImageStyleId } from "@/lib/types/imageStyle";
@@ -32,7 +32,7 @@ export interface ImageStyleDefinition {
   engine: ImageStyleEngine;
   /** Drawn or painted by code that exists. */
   built: boolean;
-  /** Shipped in v2: available only while BRAND_IMAGE_STYLE_MORE_ENABLED is on. */
+  /** Shipped in v2: available only with `more` (every caller passes it now). */
   since?: "v2";
   /** Model styles: the art direction that leads the image prompt. */
   keywords: string;
@@ -221,8 +221,8 @@ export function imageStyleById(id: string | null | undefined): ImageStyleDefinit
 }
 
 /**
- * Whether a style can be made here: built, and for a v2 style, its switch on (`more`: the
- * server's isMoreStylesEnabled(), or isMoreStylesUiEnabled() in the browser).
+ * Whether a style can be made here: built, and for a v2 style, `more` (every caller passes true:
+ * the v2 styles' switch was retired on 2026-12-16).
  */
 export function isStyleAvailable(def: ImageStyleDefinition | null | undefined, more: boolean): boolean {
   return Boolean(def?.built && (def.since !== "v2" || more));

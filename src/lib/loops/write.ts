@@ -6,6 +6,10 @@ import { appendPatternVersionTx } from "@/lib/tenant/patternVersions";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { ImageAsset } from "@/lib/types/imageAsset";
 import { EVIDENCE_IDS_MAX, type LearnedPatternVersion } from "@/lib/types/learnedPatternVersion";
+import { isIntroLearningOn } from "@/lib/raise/said/flags";
+import { introNames, namedIn, namesSomeone } from "@/lib/raise/said/introPairs";
+import type { PersonMessage } from "@/lib/types/personMessage";
+import { clipExample, INTRO_LOOP, introChannelOf, isIntroScope } from "./introRules";
 import type { LearnReason } from "./learnLog";
 import { IMAGE_STYLE_SCOPES, LOOP_RULES, type ImageStyleScope } from "./registry";
 import { textRefusalOf, type TextRefusal } from "./textCheck";
@@ -189,6 +193,131 @@ export async function proposeLearned(
   } catch (err) {
     // A second writer created the same version first (create() refuses it), or the commit failed.
     console.warn("[loops] adopting a learned look failed", err instanceof Error ? err.message.slice(0, 200) : "error");
+    return refuse("error", "conflict");
+  }
+}
+
+// ----- Intro rules (Work task 32, piece 2) -----
+
+/** What the edits learner proposes for an intro channel: its rules, in order, and up to 2 examples. */
+export interface LearnedRulesChange {
+  op: "add" | "replace";
+  rules: readonly string[];
+  examples: readonly string[];
+}
+
+/** One rule's or example's words, cleaned to one line. */
+const oneLine = (t: unknown): string => (typeof t === "string" ? t.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim() : "");
+
+type IntroEvidence = Pick<PersonMessage, "id" | "personId" | "channel" | "drafted" | "edited" | "offered" | "subject" | "body" | "at">;
+
+/** The evidence messages, or why they can't be evidence: each must be this brand's intro on the scope's channel that Vizzy drafted and a person changed. */
+async function readIntroEvidence(ctx: TenantContext, channel: "email" | "linkedin", ids: readonly string[], db?: FirestoreLike): Promise<IntroEvidence[] | { code: string }> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0 || unique.length !== ids.length || unique.length > LOOP_RULES.editPairs) return { code: "evidence_ids" };
+  const repo = forTenant(ctx, db).personMessages;
+  // getById checks each row is this brand's: another brand's id reads as missing.
+  const rows = await Promise.all(unique.map((id) => repo.getById(id)));
+  for (const row of rows) {
+    if (!row || row.channel !== channel || row.drafted !== true || row.edited !== true || !row.offered) return { code: "evidence" };
+  }
+  return rows as IntroEvidence[];
+}
+
+/**
+ * Adopt learned rules for an intro channel as its next version, or say why not. Only a learner in
+ * src/lib/loops/learners/ may call it. Like proposeLearned, it never takes the caller's word for how
+ * far the words can be trusted: every evidence id must be this brand's intro on the channel that
+ * Vizzy drafted and a person changed, and every rule and example goes through the loops' text
+ * check (no link, email address, handle or phone number) and must name none of the evidence's
+ * people, firms or introducers, nor use a word the evidence writes as a name (reason trust, code
+ * name). Nothing is cleaned and kept.
+ */
+export async function proposeLearnedRules(
+  ctx: TenantContext,
+  scope: string,
+  change: LearnedRulesChange,
+  evidenceIds: readonly string[],
+  opts: ProposeOptions,
+): Promise<ProposeResult> {
+  if (!isIntroLearningOn()) return refuse("switch");
+  if (!isIntroScope(scope)) return refuse("error", "scope");
+  if (change.op !== "add" && change.op !== "replace") return refuse("error", "change");
+  const rules = change.rules.map(oneLine).filter(Boolean);
+  const examples = change.examples.map((e) => clipExample(oneLine(e))).filter(Boolean);
+  if (rules.length === 0) return refuse("error", "empty");
+  if (rules.length > LOOP_RULES.ruleItems || examples.length > LOOP_RULES.examples) return refuse("full", "too_many");
+  if (rules.some((r) => r.length > LOOP_RULES.ruleChars)) return refuse("full", "too_long");
+  for (const t of [...rules, ...examples]) {
+    const refused = textRefusalOf(t);
+    if (refused) return refuse("trust", refused);
+  }
+
+  let evidence: IntroEvidence[] | { code: string };
+  try {
+    evidence = await readIntroEvidence(ctx, introChannelOf(scope), evidenceIds, opts.db);
+  } catch (err) {
+    console.warn("[loops] reading intro rules' evidence failed", err instanceof Error ? err.message.slice(0, 200) : "error");
+    return refuse("error", "evidence_read");
+  }
+  if (!Array.isArray(evidence)) return refuse("trust", evidence.code);
+  // A rule or example that still names one of the people, firms or introducers is refused.
+  try {
+    const names = await introNames(ctx, evidence.map((e) => e.personId), opts.db);
+    const named = namedIn(names, evidence);
+    // An example is read with its lines, as the learner read it, so a subject and a greeting aren't one name.
+    const exampleLines = change.examples.map((e) => e.split("\n").map(oneLine).filter(Boolean).join("\n")).filter(Boolean);
+    if (rules.some((t) => namesSomeone(t, names, named)) || exampleLines.some((t) => namesSomeone(t, names, named, { example: true }))) return refuse("trust", "name");
+  } catch (err) {
+    console.warn("[loops] checking intro rules for names failed", err instanceof Error ? err.message.slice(0, 200) : "error");
+    return refuse("error", "evidence_read");
+  }
+  const newestAt = evidence.reduce<string | null>((n, e) => (!n || e.at > n ? e.at : n), null);
+  const now = (opts.now ?? new Date()).toISOString();
+
+  try {
+    return await runLoopsTransaction(
+      ctx,
+      async (txn) => {
+        const pointers = await readBrandPointersTx(txn, ctx, opts.db);
+        if (pointers.pause?.intro) return refuse("paused");
+        const current = pointers.scopes[scope];
+        if (current?.setBy === "person") return refuse("off_by_person", "set_by_person");
+        if ((current?.v ?? 0) !== opts.basedOn) return refuse("error", "moved");
+        const v = (current?.v ?? 0) + 1;
+        const items = [
+          ...rules.map((text, i) => ({ id: `r${i + 1}`, type: "rule" as const, text, trust: "own_content" as const, from: "edits" as const })),
+          ...examples.map((text, i) => ({ id: `e${i + 1}`, type: "example" as const, text, trust: "own_content" as const, from: "edits" as const })),
+        ];
+        appendPatternVersionTx(
+          txn,
+          ctx,
+          {
+            channel: scope,
+            version: v,
+            directive: null,
+            perform: [],
+            avoid: [],
+            judgeRationale: "",
+            evidence: [],
+            createdBy: "auto",
+            createdAt: now,
+            loop: INTRO_LOOP,
+            setBy: "learned",
+            items,
+            change: { op: change.op, itemId: "r1" },
+            evidenceIds: [...evidenceIds],
+            editCounts: { changed: evidence.length, newestAt },
+          },
+          opts.db,
+        );
+        writeBrandPointersTx(txn, ctx, { ...pointers, scopes: { ...pointers.scopes, [scope]: { v, setBy: "learned", adoptedAt: now } } }, opts.db);
+        return { ok: true as const, v, itemId: "r1" };
+      },
+      opts.db,
+    );
+  } catch (err) {
+    console.warn("[loops] adopting learned intro rules failed", err instanceof Error ? err.message.slice(0, 200) : "error");
     return refuse("error", "conflict");
   }
 }

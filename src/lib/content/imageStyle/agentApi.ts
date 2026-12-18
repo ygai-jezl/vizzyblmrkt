@@ -5,13 +5,13 @@ import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasConte
 import { BRAND_KIT_IMAGE_STYLE_ROUTE } from "@/lib/content/brandKit";
 import { IMAGE_STYLE_CHANNELS } from "@/lib/types/imageStyle";
 import { IMAGE_STYLES, imageStyleById, isStyleAvailable } from "./catalogue";
-import { isBlogHeroEnabled, isBrandImageStyleEnabled, isImageStyleVersionsOn, isMoreStylesEnabled } from "./flags";
+import { isBlogHeroEnabled, isImageStyleVersionsOn } from "./flags";
 import { learnedForVizzy, type LearnedViewDeps } from "@/lib/loops/learnedView";
 
 /**
  * For Vizzy: the brand's image style (saved, pending suggestion, the styles it can pick from), so
  * it can answer "what's my image style?" and suggest one. Brand-wide; no person's data. Auth: the
- * signed canvas capability token; gated by BRAND_IMAGE_STYLE_ENABLED.
+ * signed canvas capability token.
  *
  * With image style versions on (IMAGE_STYLE_VERSIONS_ENABLED, learning loops step 4, 3.10) it also
  * returns `learned`: each style's look, who set it, where it came from, how its images did, its
@@ -23,7 +23,6 @@ import { learnedForVizzy, type LearnedViewDeps } from "@/lib/loops/learnedView";
 export type ApiResult = { status: number; body: unknown; refs?: string[] };
 
 export function imageStyleAgentGate(req: Request): { ok: true; ctx: TenantContext } | { ok: false; result: ApiResult } {
-  if (!isBrandImageStyleEnabled()) return { ok: false, result: { status: 503, body: { error: "unavailable" } } };
   if (!isCanvasAuthConfigured()) return { ok: false, result: { status: 503, body: { error: "canvas_auth_unconfigured" } } };
   const verified = verifyCanvasContext(req.headers.get("x-canvas-context") ?? "");
   if (!verified.ok) return { ok: false, result: { status: 401, body: { error: "unauthorized", reason: verified.error } } };
@@ -67,7 +66,7 @@ export async function agentImageStyle(ctx: TenantContext, db?: FirestoreLike, le
         id: s.id,
         label: s.label,
         hint: s.hint,
-        built: isStyleAvailable(s, isMoreStylesEnabled()),
+        built: isStyleAvailable(s, true),
         kind: s.engine === "template" ? "drawn: exact words and numbers" : "painted: no words in the art",
         ...(s.requires.length ? { needs: s.requires } : {}),
       })),

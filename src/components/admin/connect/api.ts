@@ -41,6 +41,10 @@ export interface PublicConnection {
     lastContextOkAt?: string | null;
     lastContextError?: string | null;
     consecutiveContextFailures?: number;
+    /** A call used this key id with a different secret (Built with Base44 only). */
+    lastWrongSecretAt?: string | null;
+    /** The first right secret after a wrong one. */
+    lastAuthOkAt?: string | null;
   };
   sandbox?: {
     users: SandboxUser[];

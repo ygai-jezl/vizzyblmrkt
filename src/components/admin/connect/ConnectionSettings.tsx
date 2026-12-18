@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Modal } from "@/components/admin/email/Modal";
 import { api, errorText, type PublicConnection } from "./api";
+import { BASE44_WORDS } from "@/lib/connect/base44Words";
 import { KeyReveal } from "./KeyReveal";
 import { Banner, Button, Field, Section, inputClass } from "./ui";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
@@ -21,12 +22,17 @@ export function ConnectionSettings({
   connection,
   canEdit,
   stageClocks = false,
+  base44 = false,
+  onOpenGuide,
   onSaved,
 }: {
   connection: PublicConnection;
   canEdit: boolean;
   /** Show the New, Stuck and Quiet clocks (AUDIENCE_ONE_VIEW_ENABLED). */
   stageClocks?: boolean;
+  /** Built with Base44 (BASE44_CONNECT_ENABLED): its secret is made new in the guide's Base44 panel. */
+  base44?: boolean;
+  onOpenGuide?: () => void;
   onSaved: () => void;
 }) {
   const router = useRouter();
@@ -292,8 +298,13 @@ export function ConnectionSettings({
 
       {canEdit && connection.status !== "revoked" ? (
         <Section title="Credentials" description={`Key id ${connection.keyId} · secret ${connection.secretPrefix}…${connection.rotating ? " · rotating (old secret still valid)" : ""}`}>
+          {base44 ? <p className="text-sm text-neutral-600 dark:text-neutral-400">{BASE44_WORDS.panel.settings}</p> : null}
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => void rotate()}>Rotate secret</Button>
+            {base44 ? (
+              <Button onClick={onOpenGuide}>{BASE44_WORDS.panel.openGuide}</Button>
+            ) : (
+              <Button onClick={() => void rotate()}>Rotate secret</Button>
+            )}
             <Button tone="danger" onClick={() => void revoke()}>Revoke connection</Button>
           </div>
         </Section>

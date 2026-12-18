@@ -4,6 +4,7 @@ import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warnin
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isSitesMcpEnabled } from "@/lib/sites/flags";
 import { isBase44McpEnabled } from "@/lib/connect/flags";
+import { BASE44_WORDS } from "@/lib/connect/base44Words";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { PLAN_PAGE_COPY } from "@/lib/work/planView";
 import { PLAN_CARD_MAX, WORK_REVIEW_COPY } from "@/lib/work/reviewCards";
@@ -134,8 +135,9 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
           <li>
             For an app built with Base44, pick {WORK_KEY_APP_LABEL.base44}. Its key opens {WORK_KEY_PERMISSION_LABEL.sites} and{" "}
             <strong>{WORK_KEY_PERMISSION_LABEL.products}</strong> ({KEYS_PAGE_COPY.opensProducts.replace(/^Products: /, "")}), and never{" "}
-            {WORK_KEY_PERMISSION_LABEL.work}. It&apos;s easiest to make in the Base44 step of Connect a product (
-            <Open href="/help/grow-your-base44-app#base44-ai">Grow your Base44 app</Open>).
+            {WORK_KEY_PERMISSION_LABEL.work}. It&apos;s easiest to make on a Base44 product&apos;s Integration guide, under{" "}
+            {BASE44_WORDS.panel.ai.title} (
+            <Open href="/help/grow-your-base44-app#base44-ai">Grow your Base44 app</Open>). {BASE44_WORDS.beta}
           </li>
         ) : null}
         <li>

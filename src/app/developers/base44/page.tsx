@@ -16,6 +16,7 @@ import { V2_LIMITS, V2_PATHS } from "@/lib/connect/v2/contract";
 import { isSitesPanelEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
 import { kitFiles } from "@/lib/sites/mcp/pageKit";
 import { PRODUCTS_WORDS } from "@/lib/sites/mcp/words";
+import { BASE44_WORDS } from "@/lib/connect/base44Words";
 import { connectLines } from "@/lib/work/keys/screenWords";
 import { connectUrlsFor } from "@/lib/work/keys/screen";
 import { PAGE_ADDRESS_WORDS } from "@/lib/sites/words";
@@ -45,6 +46,7 @@ export default function Base44Docs() {
         welcome, getting started and nudges. You don&apos;t write the code yourself: YouGrow gives you a prompt for Base44&apos;s AI
         chat, and this page is what that AI reads.
       </Lead>
+      <Note>{BASE44_WORDS.beta}</Note>
       <Note>
         In YouGrow, <strong>Products → Connect a product</strong> asks how your app is built. Choose <strong>Base44</strong> and it
         gives you the key id and the prompt to paste. The steps, for the people who use it, are in{" "}
@@ -55,7 +57,7 @@ export default function Base44Docs() {
       <H2 id="before">Before you start</H2>
       <UL>
         <li>
-          A product in YouGrow, with its <strong>key id</strong> (<C>ygk_…</C>, public) and <strong>secret</strong> (shown once).
+          A product in YouGrow, with its <strong>key id</strong> (<C>ygk_…</C>, public) and <strong>secret</strong> (private: it goes only in Base44&apos;s Secrets).
         </li>
         <li>An app that asks people to sign in. With no sign in, there are no users to send.</li>
         <li>Backend functions, which every Base44 plan has.</li>
@@ -171,11 +173,12 @@ export default function Base44Docs() {
 
       {ai ? (
         <>
-          <H2 id="base44-ai">Or let Base44&apos;s AI call YouGrow</H2>
+          <H2 id="base44-ai">Let Base44&apos;s AI call YouGrow</H2>
           <P>
-            In place of the prompt, Base44&apos;s AI can call YouGrow itself, with a key of its own. In YouGrow, the Base44 step of{" "}
-            <strong>Connect a product</strong>, and a Base44 product&apos;s <strong>Integration guide</strong>, make one: it opens Sites
-            and Products for that brand, and nothing in Work. Then add YouGrow to the Base44 workspace as a custom MCP server:
+            Once the app is connected, Base44&apos;s AI can call YouGrow itself, with a key of its own: not the app secret, which
+            only the app holds. In YouGrow, a Base44 product&apos;s <strong>Integration guide</strong> makes one, under{" "}
+            <strong>{BASE44_WORDS.panel.ai.title}</strong>: it opens Sites and Products for that brand, and nothing in Work. Then add
+            YouGrow to the Base44 workspace as a custom MCP server:
           </P>
           <Code title="In Base44">{ai.lines.join("\n")}</Code>
           <P>{ai.note}</P>

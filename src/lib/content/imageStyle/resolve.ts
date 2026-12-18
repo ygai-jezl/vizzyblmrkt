@@ -44,7 +44,7 @@ export type ResolvedImageStyle =
     };
 
 export interface ResolveImageStyleInput {
-  /** isBrandImageStyleEnabled() on the server, isBrandImageStyleUiEnabled() in the browser. */
+  /** False only in tests that pin the old presets: every caller passes true. */
   enabled: boolean;
   surface: ImageSurface;
   /** For social: the post's channel ("linkedin" | "x" | "instagram"). */
@@ -52,7 +52,7 @@ export interface ResolveImageStyleInput {
   brand?: StoredImageStyle | null;
   /** The image's own pick: a style id, an old preset id, "brand" or null (= the brand's). */
   override?: string | null;
-  /** The v2 styles are available (isMoreStylesEnabled() / isMoreStylesUiEnabled()). */
+  /** The v2 styles are available: every caller passes true. */
   more?: boolean;
 }
 

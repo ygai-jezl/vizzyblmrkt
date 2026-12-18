@@ -1,13 +1,12 @@
 import type { PageLookKey } from "@/lib/looks/keys";
-import { BLOCK_LIMITS, PageDraftSchema, type Block, type PageDraft } from "@/lib/sites/blocks/schema";
+import { setHidden as setBlockHidden } from "@/lib/sites/blocks/order";
+import { BLOCK_LIMITS, PageDraftSchema, type Block, type HideableKind, type PageDraft } from "@/lib/sites/blocks/schema";
 
 /**
  * The editor's changes to a draft (SITES_EDITOR_ENABLED), each returning a new draft and leaving
  * the one it was given as it was, so Undo can keep every step. Words are kept as typed (spaces and
  * all, so typing never jumps); the server cleans them on save. Pure.
  */
-
-type Hideable = "count" | "proof" | "faq";
 
 function withBlock(draft: PageDraft, blockId: string, change: (b: Block) => Block): PageDraft {
   let found = false;
@@ -60,9 +59,10 @@ export function fieldValue(draft: PageDraft, blockId: string, path: string): str
   return typeof value === "string" ? value : "";
 }
 
-/** Show or hide Count, Proof or FAQ. */
-export function setHidden(draft: PageDraft, kind: Hideable, hidden: boolean): PageDraft {
-  return withKind(draft, kind, (b) => ("hidden" in b ? ({ ...b, hidden } as Block) : b));
+/** Show or hide a block that can be hidden, keeping its words; the same draft when the page hasn't one. */
+export function setHidden(draft: PageDraft, kind: HideableKind, hidden: boolean): PageDraft {
+  const block = draft.blocks.find((b) => b.kind === kind);
+  return block ? setBlockHidden(draft, block.id, hidden) : draft;
 }
 
 /** Change the look. */
@@ -86,6 +86,44 @@ export function addQuestion(draft: PageDraft): PageDraft {
 
 export function removeQuestion(draft: PageDraft, index: number): PageDraft {
   return withKind(draft, "faq", (b) => (b.kind === "faq" ? { ...b, items: b.items.filter((_, i) => i !== index) } : b));
+}
+
+/** How it works's steps and Benefits' items: the list a block holds, and how short and long it may be. */
+const ENTRY_LISTS = {
+  how_it_works: { list: "steps", min: BLOCK_LIMITS.stepsMin, max: BLOCK_LIMITS.steps },
+  benefits: { list: "items", min: BLOCK_LIMITS.benefitsMin, max: BLOCK_LIMITS.benefits },
+} as const;
+
+type Entry = { title: string; line: string };
+
+/** A copy of How it works or Benefits with its list changed; any other block as it was, and the same draft when nothing changes. */
+function withEntries(draft: PageDraft, blockId: string, change: (entries: Entry[], limits: { min: number; max: number }) => Entry[] | null): PageDraft {
+  const block = draft.blocks.find((b) => b.id === blockId);
+  if (!block || (block.kind !== "how_it_works" && block.kind !== "benefits")) return draft;
+  const { list, min, max } = ENTRY_LISTS[block.kind];
+  const entries = block.kind === "how_it_works" ? block.steps : block.items;
+  const next = change(entries, { min, max });
+  return next ? withBlock(draft, blockId, (b) => ({ ...b, [list]: next }) as Block) : draft;
+}
+
+/** Add an empty step or benefit at the end, up to four. */
+export function addEntry(draft: PageDraft, blockId: string): PageDraft {
+  return withEntries(draft, blockId, (entries, { max }) => (entries.length < max ? [...entries, { title: "", line: "" }] : null));
+}
+
+/** Remove a step or benefit, never below two. */
+export function removeEntry(draft: PageDraft, blockId: string, index: number): PageDraft {
+  return withEntries(draft, blockId, (entries, { min }) => (entries.length > min && index >= 0 && index < entries.length ? entries.filter((_, i) => i !== index) : null));
+}
+
+/** Move a step or benefit one place up. */
+export function moveEntryUp(draft: PageDraft, blockId: string, index: number): PageDraft {
+  return withEntries(draft, blockId, (entries) => {
+    if (index < 1 || index >= entries.length) return null;
+    const next = [...entries];
+    [next[index - 1], next[index]] = [next[index]!, next[index - 1]!];
+    return next;
+  });
 }
 
 /** A field that won't save as it is: which block and field, and what is wrong. */

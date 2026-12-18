@@ -4,6 +4,31 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0048 · Every switch has a kind, and a release switch a review date (2026-12-16)
+
+**Context.** ADR-0047 made switches cheap in settings, but not in code. On 16 Dec the switch list held 327 switches, the oldest from June, and nothing said which were meant to go. Industry practice treats switches as stock with a carrying cost: Fowler and Hodgson's toggle categories (release, experiment, ops, permission) differ most in how long each should live, and Unleash gives each kind an expected lifetime, 40 days for a release switch, and flags the ones that outlive it.
+
+**Decision.**
+- Each entry in `src/lib/switches/switches.json` has a `kind`:
+  - `release` ships a feature dark and is temporary;
+  - `capability` stays, for something a copy sets up or pays for outside the code (a vendor app or key, a Google Cloud service, a provider, its own legal texts);
+  - `ops` stays, for a safety, cost, privacy or policy choice, or something only the hosted service uses.
+- How the 327 were sorted:
+  - a feature that only needs a capability is still `release`, and once retired it checks the capability's switch;
+  - a `NEXT_PUBLIC_` twin takes its server switch's kind;
+  - doubt means `release`.
+  - On 16 Dec that gave 282 release, 23 capability and 22 ops.
+- A `release` switch has a `review` date at most 90 days ahead. `scripts/config/feature-switches.test.ts` fails without one, or with a later one; a past date never fails.
+  - Today's release switches took their `added` date plus 90 days, between 2027-01-15 and 2027-03-16, so they come due in turns rather than all at once.
+- The weekly retro (ADR-0042) adds one line, `switches_due`, for whoever maintains the code. It names the release switches past their date and says when the list holds more than 100 release switches, a soft limit. It reads only the switch list in the code: no data, no model call, never a card.
+- Retiring a release switch removes its read, so the feature is simply on, then its line, and then each deployment drops the name from `SWITCHES_ON` (the add-a-switch skill, section 8). A deployment's sync can warn on a leftover name with `npm run check:settings`. It never blocks on one, because a retired name is harmless: the server ignores and logs it.
+
+**Why 90 days, not 40.** A feature here goes through dev, a promotion and a private flip per deployment, often a week or more each, and the review date is when to look again, not a deadline. The soft limit is a report, not a failing test, so a busy week never blocks a merge.
+
+**Consequences.** Retiring a release switch turns its feature on for every copy that upgrades, so it happens only once the feature is on wherever it should be, one group at a time, and the pull request says so. Selfhost's `KEPT_OFF` stays its own list: it says what a new copy leaves off and why, which a kind doesn't.
+
+---
+
 ## ADR-0047 · Switches that are on go in one setting, SWITCHES_ON, and a deployment's settings stay under App Hosting's 50 KB step output (2026-12-16)
 
 **Status:** accepted. In the code for every copy; each deployment moves over by packing its own

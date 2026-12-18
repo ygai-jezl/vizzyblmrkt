@@ -55,6 +55,7 @@ export const METERED_FEATURES = [
   "publishers",
   "publisher_articles",
   "room_chat",
+  "site_build",
 ] as const;
 export type MeteredFeature = (typeof METERED_FEATURES)[number];
 
@@ -116,6 +117,7 @@ export const FEATURE_SWITCHES: Readonly<Record<Exclude<MeteredFeature, CreditChe
   publishers: ["PUBLISHERS_ENABLED", "PUBLISHER_SUGGEST_ENABLED"],
   publisher_articles: ["PUBLISHER_ARTICLES_ENABLED"],
   room_chat: ["ROOM_CHAT_ENABLED"],
+  site_build: ["VIZZY_SITES_ENABLED"],
 };
 
 /**

@@ -1,6 +1,6 @@
 import { H1, H2, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Messages, Meta, NextPage, Open } from "@/components/help/blocks";
-import { allowanceLabels, PLANS, planSummary, planWatch, WATCH_LABELS, watchByPlanText } from "@/lib/plans/catalog";
+import { allowanceLabels, FEATURE_LABELS, PLANS, planSummary, planWatch, WATCH_LABELS, watchByPlanText } from "@/lib/plans/catalog";
 import { isPublisherArticlesEnabled, isPublishersEnabled } from "@/lib/publishers/flags";
 import { isEditModeLearningFollowsVizzyEnabled } from "@/lib/content/editor/flags";
 import { isAiCreditsUiEnabled, isOrganisationJoinEnabled, isUsageMeterUiEnabled, isWatchLimitsEnabled } from "@/lib/plans/flags";
@@ -17,6 +17,7 @@ import { isOnboardingVoiceEnabled } from "@/lib/onboarding/flags";
 import { isVoiceInsightsEnabled } from "@/lib/voiceInsights/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { isVizzySitesEnabled } from "@/lib/sites/flags";
 import { ideaWord } from "@/lib/nav/terms";
 
 /**
@@ -32,6 +33,7 @@ export default function PlanAndUsageHelp({
   ideaWords = isIdeaWordsEnabled(),
   onboardingVoice = isOnboardingVoiceEnabled(),
   lists = isListsEnabled(),
+  vizzySites = isVizzySitesEnabled(),
 }: HelpBodyProps = {}) {
   const meter = isUsageMeterUiEnabled();
   // AI credits (NEXT_PUBLIC_AI_CREDITS_ENABLED): counted and shown, with every price.
@@ -264,6 +266,17 @@ export default function PlanAndUsageHelp({
             Without one, lookups wait, emails use their standard line (the approval list says AI lines are switched off),
             and sign-up pages and their embeds offer no voice chat: a voice chat link in an email opens the page without it.
           </P>
+          {vizzySites ? (
+            <P>
+              Vizzy writing {w.a} page for you is part of a plan too, listed as <strong>{FEATURE_LABELS.site_build}</strong>, on{" "}
+              {PLANS.filter((p) => (p.features as readonly string[]).includes("site_build"))
+                .map((p) => p.name)
+                .join(", ")
+                .replace(/, ([^,]+)$/, " and $1")}
+              . Without it, Vizzy says so, and Make a page still makes the first draft for free (
+              <Open href="/help/make-a-page#vizzy">Ask Vizzy to write it</Open>).
+            </P>
+          ) : null}
         </>
       ) : null}
 

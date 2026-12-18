@@ -3,7 +3,7 @@
 import type { FormatInputs, ImageFormatId } from "@/lib/types/imageStyle";
 
 /**
- * A format's own fields (IMAGE_FORMATS_ENABLED), shared by social posts, the blog hero card and
+ * A format's own fields, shared by social posts, the blog hero card and
  * the eBook cover. Only the chosen format's fields show. The picture is painted from what the
  * card says: never a person, never the partner's logo.
  */

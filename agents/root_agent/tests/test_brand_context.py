@@ -106,6 +106,16 @@ def test_pasted_investor_replies_and_the_faq_go_to_raise_ops_only_while_the_bran
         assert RAISE_REASONS_BLOCK not in build_dynamic_instruction(_ctx(state))
 
 
+def test_idea_pages_go_to_campaign_ops_only_while_the_brand_has_them():
+    from root_agent_pkg.context.brand_context import SITE_PAGES_BLOCK
+
+    on = build_dynamic_instruction(_ctx({"sitePages": "1"}))
+    assert on.endswith(SITE_PAGES_BLOCK)
+    assert "campaign_ops_agent" in SITE_PAGES_BLOCK and "Write the draft" in SITE_PAGES_BLOCK
+    for state in ({}, {"sitePages": ""}, {"sitePages": "0"}, {"sitePages": 1}):
+        assert SITE_PAGES_BLOCK not in build_dynamic_instruction(_ctx(state))
+
+
 # --- The launch in view: its id, so a tool that asks for this launch gets the real one -------------
 
 LAUNCH_LINE = "The launch on this page has the id `bread-club`. Use that id when a tool asks for this launch."

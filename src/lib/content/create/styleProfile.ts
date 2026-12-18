@@ -15,7 +15,6 @@ import { canonicalStyleId } from "@/lib/content/imageStyle/catalogue";
 import type { ImageStyleId } from "@/lib/types/imageStyle";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { ImageAsset } from "@/lib/types/imageAsset";
-import { isBrandStyleLoopEnabled } from "./brandStyleLoop";
 
 /**
  * Layer 1 of the brand-style feedback loop: turn operator-approved images into a
@@ -67,7 +66,6 @@ export async function extractStyleProfile(input: {
  * the response). No-op when the loop kill switch is off.
  */
 export async function refreshExemplarStyle(ctx: TenantContext, assetId: string): Promise<void> {
-  if (!isBrandStyleLoopEnabled()) return;
   const asset = await getImageAsset(ctx, assetId);
   if (!asset) return;
   const profile = await extractStyleProfile({
@@ -108,7 +106,6 @@ export function profileLine(a: Pick<ImageAsset, "styleProfile">): string | null 
  * Fail-soft; no-op when the loop is off.
  */
 export async function refreshLearnedImageStyle(ctx: TenantContext): Promise<void> {
-  if (!isBrandStyleLoopEnabled()) return;
   try {
     const [exemplars, negatives] = await Promise.all([
       listBrandExemplars(ctx, { limit: MAX_EXEMPLARS_FOR_SYNTHESIS }),
@@ -127,13 +124,12 @@ const MAX_POOL_FOR_STYLE = 100;
 const MAX_NEGATIVE_POOL_FOR_STYLE = 50;
 
 /**
- * Learning per style (BRAND_IMAGE_STYLE_ENABLED): re-learn one style's directive from the
+ * Learning per style: re-learn one style's directive from the
  * thumbs on images made in that style only (old presets count towards the style they map
  * to), and store it under that style. Reads a wider pool and filters in memory, so no new
  * index. Fail-soft; no-op when the loop is off.
  */
 export async function refreshLearnedStyleBucket(ctx: TenantContext, styleId: ImageStyleId): Promise<void> {
-  if (!isBrandStyleLoopEnabled()) return;
   try {
     const [pool, negativePool] = await Promise.all([
       listBrandExemplars(ctx, { limit: MAX_POOL_FOR_STYLE }),

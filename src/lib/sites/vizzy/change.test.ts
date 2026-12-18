@@ -1,0 +1,148 @@
+import { describe, expect, it, vi } from "vitest";
+import type { generateJsonWithSchema } from "@/lib/agents/gemini";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import type { Tenant } from "@/lib/types/tenant";
+import { blockOf, findBlock } from "../blocks/schema";
+import { getSitePage, makeSitePage, saveSitePageDraft } from "../pages/service";
+import { changeIdeaPage } from "./change";
+
+// What Vizzy makes is counted under site_write once it is saved (learning loops), and nothing else is.
+const counts = vi.hoisted(() => ({ countMade: vi.fn(async () => undefined) }));
+vi.mock("@/lib/loops/count", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/loops/count")>()), ...counts }));
+
+// Vizzy changes one block's words, or the look: the floor on its words, the other blocks exactly
+// as they were, nothing saved over a person's typing, and a look change with no model call.
+
+const A: TenantContext = { tenantId: "ten_fern", region: "us", source: "idtoken", userId: "usr_ana", role: "admin" };
+const B: TenantContext = { tenantId: "ten_other", region: "us", source: "idtoken", userId: "usr_bo", role: "admin" };
+const NOW = Date.parse("2026-12-16T10:00:00Z");
+const tenant = { id: "ten_fern", tenantName: "Fernhill Plants", look: { key: "paper" } } as unknown as Tenant;
+const knowledge = [
+  { text: 'A tester said: "The care notes meant my calathea finally stopped dying." Sam, Leeds', title: "Tester calls, March" },
+  { text: "Damaged plants are replaced free within 14 days.", title: "Delivery" },
+];
+
+async function world(): Promise<FirestoreLike> {
+  const fake = new FakeFirestore();
+  fake.seed("campaigns", "box", { tenantId: "ten_fern", waitlistName: "Rare plant box", hideCounts: false, configurationStyleJson: { joinButtonLabel: "Join the list" }, createdAt: "2026-12-01T00:00:00Z" });
+  const db = fake as unknown as FirestoreLike;
+  await makeSitePage(A, "box", { db, tenant, nowMs: NOW - 5000 });
+  return db;
+}
+
+const gen = (out: unknown) => vi.fn<typeof generateJsonWithSchema>(async () => (out === null ? null : JSON.stringify(out)));
+const deps = (db: FirestoreLike, generate: ReturnType<typeof gen>) => ({ db, loadTenant: async () => tenant, brandMap: async () => null, knowledge: async () => knowledge, check: async () => [], nowMs: NOW, generate });
+
+describe("changeIdeaPage", () => {
+  it("changes only the Hero, held to the floor, and leaves the other blocks exactly as they were", async () => {
+    const db = await world();
+    counts.countMade.mockClear();
+    const before = (await getSitePage(A, "box", { db }))!;
+    const generate = gen({ eyebrow: "", heading: "One rare plant a month — delivered", lede: "The pot goes back free. See www.example.com", button: "Join the list" });
+    const r = await changeIdeaPage(A, { campaignId: "box", block: "hero", ask: "shorter, and say the pot goes back free" }, deps(db, generate));
+    expect(r).toMatchObject({ ok: true, value: { what: "block", block: "hero", changed: true } });
+    expect(counts.countMade).toHaveBeenCalledTimes(1);
+    expect(counts.countMade).toHaveBeenCalledWith(A, "site_write", expect.anything(), expect.objectContaining({ type: "site_page" }));
+    const after = (await getSitePage(A, "box", { db }))!;
+    expect(blockOf(after.draft, "hero")).toMatchObject({ heading: "One rare plant a month, delivered", lede: "The pot goes back free. See" });
+    expect(after.draft.blocks.filter((b) => b.kind !== "hero")).toEqual(before.draft.blocks.filter((b) => b.kind !== "hero"));
+    expect(after.draft.look).toBe(before.draft.look);
+    // A change isn't a draft Vizzy wrote whole.
+    expect(after.draftBy ?? null).toBeNull();
+    expect(generate.mock.calls[0]![0]).toContain("shorter, and say the pot goes back free");
+  });
+
+  it("keeps the words before when Vizzy's number isn't in the sources and the rewrite fails", async () => {
+    const db = await world();
+    const generate = vi
+      .fn<typeof generateJsonWithSchema>()
+      .mockResolvedValueOnce(JSON.stringify({ heading: "Join 4,000 plant lovers", line: "We write when boxes open." }))
+      .mockResolvedValueOnce(JSON.stringify({ heading: "Join 4,000 happy plant lovers" }));
+    const r = await changeIdeaPage(A, { campaignId: "box", block: "waitlist", ask: "make it exciting" }, deps(db, generate));
+    expect(r.ok).toBe(true);
+    const w = blockOf((await getSitePage(A, "box", { db }))!.draft, "waitlist");
+    expect(w.line).toBe("We write when boxes open.");
+    expect(w.heading).not.toContain("4,000");
+  });
+
+  it("puts quotes in from knowledge by id, keeps ones already on the page, and drops unknown ids", async () => {
+    const db = await world();
+    await changeIdeaPage(A, { campaignId: "box", block: "proof", ask: "add the calathea quote" }, deps(db, gen({ proof: ["Q1", "Q9"] })));
+    expect(findBlock((await getSitePage(A, "box", { db }))!.draft, "proof")!.quotes).toEqual([{ quote: "The care notes meant my calathea finally stopped dying.", name: "Sam, Leeds", from: "" }]);
+    await changeIdeaPage(A, { campaignId: "box", block: "proof", ask: "keep it" }, deps(db, gen({ proof: ["C1"] })));
+    expect(findBlock((await getSitePage(A, "box", { db }))!.draft, "proof")!.quotes).toHaveLength(1);
+  });
+
+  it("keeps a field the model left empty, and the person's line breaks when the words are the same", async () => {
+    const db = await world();
+    const before = (await getSitePage(A, "box", { db }))!;
+    const typed = { ...before.draft, blocks: before.draft.blocks.map((b) => (b.kind === "hero" ? { ...b, lede: "Care notes with every plant.\nPots go back free." } : b)) };
+    await saveSitePageDraft(A, "box", typed, { db, tenant, nowMs: NOW - 2000, expectUpdatedAt: before.updatedAt });
+    const hero = blockOf(typed, "hero");
+    // The same words on one line, and nothing else: nothing to save, nothing to charge.
+    counts.countMade.mockClear();
+    const same = await changeIdeaPage(A, { campaignId: "box", block: "hero", ask: "tidy it" }, deps(db, gen({ eyebrow: hero.eyebrow, heading: hero.heading, lede: "Care notes with every plant. Pots go back free.", button: hero.button })));
+    expect(same).toMatchObject({ ok: true, value: { changed: false } });
+    expect(counts.countMade).not.toHaveBeenCalled();
+    // A new heading with every other field left empty: only the heading changes.
+    const r = await changeIdeaPage(A, { campaignId: "box", block: "hero", ask: "a shorter heading" }, deps(db, gen({ eyebrow: "", heading: "Rare plants, monthly", lede: "", button: "" })));
+    expect(r).toMatchObject({ ok: true, value: { changed: true } });
+    expect(blockOf((await getSitePage(A, "box", { db }))!.draft, "hero")).toMatchObject({ heading: "Rare plants, monthly", lede: "Care notes with every plant.\nPots go back free.", button: hero.button, eyebrow: hero.eyebrow });
+  });
+
+  it("keeps an address the person typed in a field Vizzy didn't change", async () => {
+    const db = await world();
+    const before = (await getSitePage(A, "box", { db }))!;
+    const typed = { ...before.draft, blocks: before.draft.blocks.map((b) => (b.kind === "hero" ? { ...b, lede: "Order at plantbox.shop today." } : b)) };
+    await saveSitePageDraft(A, "box", typed, { db, tenant, nowMs: NOW - 2000, expectUpdatedAt: before.updatedAt });
+    const hero = blockOf(typed, "hero");
+    const r = await changeIdeaPage(A, { campaignId: "box", block: "hero", ask: "a shorter heading" }, deps(db, gen({ eyebrow: hero.eyebrow, heading: "Rare plants, monthly", lede: "Order at plantbox.shop today.", button: hero.button })));
+    expect(r).toMatchObject({ ok: true, value: { changed: true } });
+    expect(blockOf((await getSitePage(A, "box", { db }))!.draft, "hero")).toMatchObject({ heading: "Rare plants, monthly", lede: "Order at plantbox.shop today." });
+  });
+
+  it("changes the look with no model call, and says when nothing changed", async () => {
+    const db = await world();
+    counts.countMade.mockClear();
+    const generate = gen(null);
+    expect(await changeIdeaPage(A, { campaignId: "box", look: "friendly" }, deps(db, generate))).toMatchObject({ ok: true, value: { what: "look", changed: true } });
+    expect((await getSitePage(A, "box", { db }))!.draft.look).toBe("friendly");
+    expect(await changeIdeaPage(A, { campaignId: "box", look: "friendly" }, deps(db, generate))).toMatchObject({ ok: true, value: { changed: false } });
+    expect(generate).not.toHaveBeenCalled();
+    expect(counts.countMade).not.toHaveBeenCalled();
+  });
+
+  it("saves nothing over a person who typed while Vizzy worked", async () => {
+    const db = await world();
+    const generate = vi.fn<typeof generateJsonWithSchema>(async () => {
+      const p = await getSitePage(A, "box", { db });
+      const mine = { ...p!.draft, blocks: p!.draft.blocks.map((b) => (b.kind === "hero" ? { ...b, lede: "My words." } : b)) };
+      await saveSitePageDraft(A, "box", mine, { db, tenant, nowMs: NOW - 1000, expectUpdatedAt: p!.updatedAt });
+      return JSON.stringify({ eyebrow: "", heading: "Vizzy's heading", lede: "Vizzy's line.", button: "Join" });
+    });
+    expect(await changeIdeaPage(A, { campaignId: "box", block: "hero", ask: "change it" }, deps(db, generate))).toMatchObject({ ok: false, status: 409, error: "draft_changed" });
+    expect(blockOf((await getSitePage(A, "box", { db }))!.draft, "hero").lede).toBe("My words.");
+  });
+
+  it("refuses with nothing to change, no ask, no page, or another brand's page", async () => {
+    const db = await world();
+    const generate = gen({});
+    expect(await changeIdeaPage(A, { campaignId: "box" }, deps(db, generate))).toMatchObject({ ok: false, status: 400, error: "nothing_to_change" });
+    expect(await changeIdeaPage(A, { campaignId: "box", block: "hero", ask: "  " }, deps(db, generate))).toMatchObject({ ok: false, status: 400, error: "ask_missing" });
+    expect(await changeIdeaPage(A, { campaignId: "none", block: "hero", ask: "x" }, deps(db, generate))).toMatchObject({ ok: false, status: 404 });
+    expect(await changeIdeaPage(B, { campaignId: "box", block: "hero", ask: "x" }, deps(db, generate))).toMatchObject({ ok: false, status: 404 });
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  it("saves nothing when the model fails, or its words change nothing", async () => {
+    const db = await world();
+    counts.countMade.mockClear();
+    const before = (await getSitePage(A, "box", { db }))!;
+    expect(await changeIdeaPage(A, { campaignId: "box", block: "count", ask: "x" }, deps(db, gen(null)))).toMatchObject({ ok: false, status: 502, error: "change_failed" });
+    const same = findBlock(before.draft, "count")!.line;
+    expect(await changeIdeaPage(A, { campaignId: "box", block: "count", ask: "x" }, deps(db, gen({ line: same })))).toMatchObject({ ok: true, value: { changed: false } });
+    expect((await getSitePage(A, "box", { db }))!.updatedAt).toBe(before.updatedAt);
+    expect(counts.countMade).not.toHaveBeenCalled();
+  });
+});

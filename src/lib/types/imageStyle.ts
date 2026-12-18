@@ -141,7 +141,7 @@ export const ImageStyleSuggestionSchema = z.object({
 });
 export type ImageStyleSuggestion = z.infer<typeof ImageStyleSuggestionSchema>;
 
-// ── v2: what drawn styles and formats draw (BRAND_IMAGE_STYLE_MORE_ENABLED, IMAGE_FORMATS_ENABLED) ──
+// ── v2: what drawn styles and formats draw ──
 
 /** A chart's shape: a line over time, bars side by side, or a before and after. */
 export const CHART_KINDS = ["line", "bar", "compare"] as const;

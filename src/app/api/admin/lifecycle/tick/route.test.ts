@@ -894,14 +894,12 @@ describe("the lifecycle tick with the password account clean-up", () => {
 });
 
 describe("the lifecycle tick with the learning loops lane", () => {
-  /** Image style versions and the switches they need (isImageStyleVersionsOn). */
+  /** Image style versions on (isImageStyleVersionsOn). */
   const versionsOn = () => {
-    vi.stubEnv("BRAND_STYLE_LOOP_ENABLED", "true");
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
     vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
   };
 
-  it("runs the lane for the scheduler with only image style versions and their switches on, within its own time", async () => {
+  it("runs the lane for the scheduler with only image style versions on, within its own time", async () => {
     versionsOn();
     const before = Date.now();
     const res = await POST(machine());
@@ -950,14 +948,6 @@ describe("the lifecycle tick with the learning loops lane", () => {
     await POST(machine());
     const [, deps] = loopsLane.runLoopsLane.mock.calls[1] as unknown as [unknown, { readSourceRepo: unknown }];
     expect(deps.readSourceRepo).toBeUndefined();
-  });
-
-  it("stays dark, never loading the lane, with IMAGE_STYLE_VERSIONS_ENABLED on but a switch it needs off", async () => {
-    vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
-    vi.stubEnv("BRAND_IMAGE_STYLE_ENABLED", "true");
-    const res = await POST(machine());
-    expect(await res.json()).toEqual({ ok: true, skipped: "lifecycle_disabled" });
-    expect(loopsLane.runLoopsLane).not.toHaveBeenCalled();
   });
 
   it("never fails the scheduler's call when the lane fails, and never runs for a signed-in admin", async () => {

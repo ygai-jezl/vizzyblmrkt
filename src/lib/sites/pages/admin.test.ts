@@ -9,6 +9,7 @@ import type { PageCheck } from "@/lib/types/sitePage";
 import type { Tenant } from "@/lib/types/tenant";
 import { DRAFT_BODY_LIMIT, handleGetSitePage, handleMakeSitePage, handlePublishSitePage, handleRestoreSitePage, handleSaveSitePageDraft, pageAddress, previewAddress } from "./admin";
 import type { PageDraft } from "../blocks/schema";
+import { fullPage } from "../blocks/testing/fullPage";
 
 // An idea page's admin APIs: origin, switches, sign-in, admins for changes, and only this brand's idea.
 
@@ -209,6 +210,17 @@ describe("saving the draft", () => {
       body: JSON.stringify({ draft, expectUpdatedAt: updatedAt, pad: "x".repeat(DRAFT_BODY_LIMIT) }),
     });
     expect((await handleSaveSitePageDraft(huge, "sensor", deps)).status).toBe(413);
+  });
+
+  it("takes a full page with every block at its limits, with room to spare, saved with the full editor on", async () => {
+    vi.stubEnv("SITES_FULL_EDITOR_ENABLED", "true");
+    const { deps, updatedAt } = await made();
+    const draft = fullPage("paper");
+    const body = JSON.stringify({ draft, expectUpdatedAt: updatedAt });
+    // Under half the limit, so a page with pictures' descriptions and longer words still fits.
+    expect(body.length).toBeLessThan(DRAFT_BODY_LIMIT / 2);
+    const res = await handleSaveSitePageDraft(put({ draft, expectUpdatedAt: updatedAt }), "sensor", deps);
+    expect(res.status).toBe(200);
   });
 });
 

@@ -175,7 +175,6 @@ export async function renderHostedPage(campaignId: string, sp: Search, pathLang:
   const totalSignups = await repo.signups.count([
     ["campaignId", "==", campaignId],
   ]);
-  const leaderboard = await getLeaderboard(ctx, campaign);
 
   const style = campaign.configurationStyleJson;
   const buttonColor = style.widgetButtonColor ?? "#111827";
@@ -259,6 +258,8 @@ export async function renderHostedPage(campaignId: string, sp: Search, pathLang:
       });
     }
   }
+  // Today's page shows the idea's leaderboard under the form; a block page reads it only for its Leaderboard block.
+  const leaderboard = await getLeaderboard(ctx, campaign);
 
   return (
     <main

@@ -247,7 +247,6 @@ describe("Vizzy's welcome-journey drafts for a moved launch", () => {
   });
 
   it("keeps the journey's own email style when it redrafts the emails", async () => {
-    vi.stubEnv("EMAIL_JOURNEY_STYLE_ENABLED", "true");
     const NAVY = { headerColor: "#0b1f3a", accentColor: "#ff6b35" };
     const { journey } = await moved();
     const doc = structuredClone(fake.raw("lifecycle_journeys", journey.id)) as { draft: { settings: Record<string, unknown> } };

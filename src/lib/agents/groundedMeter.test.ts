@@ -308,6 +308,7 @@ const UNRESOLVED: Record<string, Unresolved> = {
 const UNSTAMPED: Record<string, UnstampedReason> = {
   "src/app/api/admin/agent/chat/route.ts": "chat_reply",
   "src/lib/loops/learners/votes.ts": "learner",
+  "src/lib/loops/learners/edits.ts": "learner",
   "src/lib/distribute/feedback/patterns.ts": "learner",
   "src/lib/content/create/styleProfile.ts": "learner",
   "src/app/api/agent/audience/companies/filter/route.ts": "reads_only",

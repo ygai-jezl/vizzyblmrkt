@@ -44,8 +44,6 @@ export interface NavFlags {
   lifecycle: boolean;
   /** Show Review. Defaults to `lifecycle`; nav v2 phase 2 turns it on everywhere. */
   review?: boolean;
-  /** Brand Kit UI; when off, Brand opens the brand guidelines. */
-  brandKit: boolean;
   /**
    * Nav v2 phase 3, one home per noun: Journeys lists waitlist journeys too (so it
    * shows without lifecycle), Settings opens on General, brand guidelines live
@@ -125,7 +123,7 @@ export function buildNav(flags: NavFlags): NavSection[] {
       items: [
         {
           key: "brand",
-          href: flags.brandKit ? "/admin/brand-kit" : p3 ? "/admin/brand-kit/guidelines" : "/admin/account/brand",
+          href: "/admin/brand-kit",
           label: "Brand",
           match: ["/admin/brand-kit", "/admin/account/brand"],
         },

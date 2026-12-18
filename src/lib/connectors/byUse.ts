@@ -105,6 +105,8 @@ export interface UseRead {
   unpriced?: true;
   /** True when the tool answered in a shape this connector doesn't read, so no number in it was read (see LiveHookResult): the read isn't whole. Live reads only. */
   unreadShape?: true;
+  /** The measures no row reads, each judged on its own, when the shape as a whole is read (see LiveHookResult). Live reads only. */
+  unreadMeasures?: string[];
 }
 
 export interface UseResult {
@@ -316,6 +318,7 @@ export async function readByUse(ctx: TenantContext, use: ConnectorUse, ask: UseA
     ...(a.unmatchedPeople !== undefined ? { unmatchedPeople: a.unmatchedPeople } : {}),
     ...(a.unpriced ? { unpriced: true as const } : {}),
     ...(a.unreadShape ? { unreadShape: true as const } : {}),
+    ...(a.unreadMeasures?.length ? { unreadMeasures: a.unreadMeasures } : {}),
   });
   // An error thrown in our own read (Firestore, the health write, opening the token) is ours, never the
   // tool's: still `network` to every reader, and marked ours for one that must tell them apart.

@@ -28,7 +28,8 @@ export type { CapPlace } from "@/lib/raise/capFigures";
  *   refused as it is, with nothing compared, so nothing about the figures can be learned by trying.
  * - Only Carta's own failures, on a closed list (TOOLS_OWN: its errors, outages and throttling, a
  *   stream it refused, a pause its own failures set, a stream it answered in a shape we can't read,
- *   flagged unreadShape and logged as unread_shape), match nothing, so the write goes through
+ *   or where one of the figures this check matches isn't read, flagged unreadShape or
+ *   unreadMeasures and logged as unread_shape), match nothing, so the write goes through
  *   unchecked (the owner accepted that), with one log line of the tool's host and the code. Every
  *   other failure fails closed, with words that say what to do: YouGrow's own limit or read, a sign
  *   in that needs renewing, a connection a person paused, this copy's own settings and caps (an
@@ -177,8 +178,12 @@ async function readCapValues(ctx: TenantContext, deps: CapMatchDeps, byBrand: Ma
   }
   // A stream the tool answered in a shape we can't read is the tool's own failure, with its own code:
   // the write goes unchecked on it, with its log line, and the read is kept for the minute, as the
-  // tool would answer the same way again.
-  const unread = r.reads.filter((x) => x.unreadShape).map((x) => ({ connectionId: x.connectionId, connectorId: x.connectorId, code: "unread_shape", stream: x.stream }));
+  // tool would answer the same way again. So is one where a figure the check matches isn't read,
+  // judged one measure at a time (the stream's other figures are still matched).
+  const matched: ReadonlySet<string> = new Set(CAP_MEANINGS_MATCHED);
+  const unread = r.reads
+    .filter((x) => x.unreadShape || x.unreadMeasures?.some((m) => matched.has(m)))
+    .map((x) => ({ connectionId: x.connectionId, connectorId: x.connectorId, code: "unread_shape", stream: x.stream }));
   const failed: UseResult["failed"] = [...r.failed, ...unread];
   const closed = failed.map(closedWords);
   // One line per check for each host and code, not one per stream: every stream of an unconfirmed account fails alike.

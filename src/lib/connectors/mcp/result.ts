@@ -164,8 +164,78 @@ export interface RowRules {
   timeZone?: string;
   /** The tool sends numbers as text: plain decimals are read as numbers. */
   numbersAsText?: boolean;
-  /** For money: the key naming each row's currency, the stream's money measures, whether amounts are in minor units, and the account's own currency for a row that names none. */
-  money?: { currencyKey: string; measures: ReadonlySet<string>; minorUnits: boolean; digits?: Readonly<Record<string, number>>; accountCurrency: string | null };
+  /**
+   * For money: the key naming each row's currency, the stream's money measures, whether amounts are
+   * in minor units, and the account's own currency for a row that names none. `keepUnpriced` keeps
+   * an amount whose currency can't be read, its currency written as ANY_CURRENCY, for a check that
+   * matches it in any currency (the cap check); never an amount in minor units, which needs its
+   * currency to be read at all.
+   */
+  money?: { currencyKey: string; measures: ReadonlySet<string>; minorUnits: boolean; digits?: Readonly<Record<string, number>>; accountCurrency: string | null; keepUnpriced?: boolean };
+}
+
+/** A row's currency when the tool gave an amount but no currency that could be read, kept for a check that matches it in any currency (RowRules.money.keepUnpriced). */
+export const ANY_CURRENCY = "*";
+
+/**
+ * How one measure stood across a stream's rows: how many rows there were, how many lacked it
+ * altogether, how many held something that isn't a number or nothing, how many gave an amount of
+ * money, and how many of those amounts were dropped for want of a currency.
+ */
+export type MeasureTally = { rows: number; absent: number; other: number; amounts: number; dropped: number };
+
+/**
+ * How the value at a measure's path stands in an item:
+ * - absent: the path isn't there, in an object that holds other things (an item that isn't an
+ *   object holds nothing at all);
+ * - null: real nothing, a null or empty text, or a null, an empty object or an empty list on the
+ *   way ("summary": null or {}, "post_money": null), which is how a tool says it has nothing;
+ * - number: a number, as the stream reads numbers;
+ * - other: anything else, such as an object, text that isn't a plain decimal, or text where an
+ *   object should be ({ "amount": "1" } or "12,000,000.00" for a number, "12000000.00" for
+ *   { "amount" }).
+ */
+function presenceAt(item: unknown, path: string, asText: boolean): "absent" | "null" | "number" | "other" {
+  if (path !== "$" && !isRecord(item)) return "absent";
+  let cur: unknown = item;
+  const names = path === "$" ? [] : path.split(".");
+  for (let i = 0; i < names.length; i++) {
+    const name = names[i]!;
+    if (cur === null || cur === undefined) return "null";
+    if (Array.isArray(cur)) {
+      if (!/^\d+$/.test(name)) return "other";
+      if (Number(name) >= cur.length) return cur.length ? "absent" : "null";
+      cur = cur[Number(name)];
+      continue;
+    }
+    if (typeof cur !== "object") return "other";
+    if (!Object.prototype.hasOwnProperty.call(cur, name)) return i > 0 && !Object.keys(cur).length ? "null" : "absent";
+    cur = (cur as Record<string, unknown>)[name];
+  }
+  if (cur === null || cur === undefined || (typeof cur === "string" && !cur.trim())) return "null";
+  return numberAt(cur, asText) !== null ? "number" : "other";
+}
+
+/**
+ * The measures a stream's rows don't read, each judged on its own: absent on every row, holding
+ * something that isn't a number or nothing on any row, or money whose every amount was dropped for
+ * want of a currency. A stream with no rows has none: an empty list is real nothing.
+ */
+export function unreadMeasuresOf(tally: Readonly<Record<string, MeasureTally>>): string[] {
+  return Object.entries(tally)
+    .filter(([, t]) => t.rows > 0 && (t.absent === t.rows || t.other > 0 || (t.amounts > 0 && t.dropped === t.amounts)))
+    .map(([measure]) => measure);
+}
+
+/** Two tallies of the same stream added together, as for a list read page by page. */
+export function addTallies(a: Readonly<Record<string, MeasureTally>>, b: Readonly<Record<string, MeasureTally>>): Record<string, MeasureTally> {
+  const out: Record<string, MeasureTally> = {};
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    const x = a[k] ?? { rows: 0, absent: 0, other: 0, amounts: 0, dropped: 0 };
+    const y = b[k] ?? { rows: 0, absent: 0, other: 0, amounts: 0, dropped: 0 };
+    out[k] = { rows: x.rows + y.rows, absent: x.absent + y.absent, other: x.other + y.other, amounts: x.amounts + y.amounts, dropped: x.dropped + y.dropped };
+  }
+  return out;
 }
 
 /**
@@ -215,12 +285,19 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
  * A stream read as one row (oneRow) reads the object at its rows path as its only row. Null when
  * the rows aren't where the manifest says (the provider changed its answer), so nothing is read as
  * zero. `unpriced` is true when a row gave an amount of money but no currency it could be read in,
- * so that amount was dropped; a row with no amount at all (an empty list, a null) isn't. `unread`
- * is set when there are rows but none holds any of the stream's numbers at its path, even as null
- * (an item that isn't an object holds none): the provider answered in a shape the manifest doesn't
- * read. Rows where some numbers are there and others null are read; an empty list is never unread.
+ * so that amount was dropped; a row with no amount at all (an empty list, a null) isn't. With
+ * money.keepUnpriced the amount is kept instead, its currency ANY_CURRENCY. `unread` is set when
+ * there are rows but none holds any of the stream's numbers at its path, even as null (an item that
+ * isn't an object holds none, and a null or empty object on the way is a null): the provider
+ * answered in a shape the manifest doesn't read. Rows where some numbers are there and others null
+ * are read; an empty list is never unread. `tally` says how each measure stood, so a reader can
+ * judge each one on its own (unreadMeasuresOf).
  */
-export function streamRows(data: unknown, block: Pick<McpStream, "rows" | "more" | "keys" | "measures" | "oneRow" | "without">, rules: RowRules = {}): { rows: LiveRow[]; more: boolean; unpriced: boolean; unread?: true } | null {
+export function streamRows(
+  data: unknown,
+  block: Pick<McpStream, "rows" | "more" | "keys" | "measures" | "oneRow" | "without">,
+  rules: RowRules = {},
+): { rows: LiveRow[]; more: boolean; unpriced: boolean; unread?: true; tally: Record<string, MeasureTally> } | null {
   const found = valueAt(data, block.rows);
   // One row only when the object holds at least one of the stream's keys or numbers: a wrapped or other object isn't it.
   const given = block.oneRow ? (isRecord(found) && Object.values({ ...block.keys, ...block.measures }).some((path) => valueAt(found, path) !== undefined) ? [found] : null) : found;
@@ -229,6 +306,7 @@ export function streamRows(data: unknown, block: Pick<McpStream, "rows" | "more"
   const list = block.without ? given.filter((item) => !isSet(valueAt(item, block.without!))) : given;
   const money = rules.money;
   let unpriced = false;
+  const tally: Record<string, MeasureTally> = Object.fromEntries(Object.keys(block.measures).map((k) => [k, { rows: 0, absent: 0, other: 0, amounts: 0, dropped: 0 }]));
   const rows = list.map((item) => {
     const row: LiveRow = {};
     for (const [key, path] of Object.entries(block.keys)) {
@@ -253,21 +331,34 @@ export function streamRows(data: unknown, block: Pick<McpStream, "rows" | "more"
                   : text;
     }
     for (const [measure, path] of Object.entries(block.measures)) {
+      const t = tally[measure]!;
+      t.rows++;
+      const how = presenceAt(item, path, rules.numbersAsText === true);
+      if (how === "absent") t.absent++;
+      else if (how === "other") t.other++;
       const n = numberAt(valueAt(item, path), rules.numbersAsText);
       if (!money || !money.measures.has(measure)) {
         row[measure] = n;
         continue;
       }
-      // Money is a number only with its currency, never a guess.
+      if (n !== null) t.amounts++;
+      // Money is a number only with its currency, never a guess: kept in any currency only for a check that matches it so.
       const currency = row[money.currencyKey];
-      if (n !== null && typeof currency !== "string") unpriced = true;
+      if (n !== null && typeof currency !== "string" && money.keepUnpriced && !money.minorUnits) {
+        row[money.currencyKey] = ANY_CURRENCY;
+        row[measure] = n;
+        continue;
+      }
+      if (n !== null && typeof currency !== "string") {
+        unpriced = true;
+        t.dropped++;
+      }
       row[measure] = n === null || typeof currency !== "string" ? null : money.minorUnits ? n / minorUnit(currency, money.digits) : n;
     }
     return row;
   });
-  const paths = Object.values(block.measures);
-  const unread = paths.length > 0 && list.length > 0 && !list.some((item) => isRecord(item) && paths.some((path) => valueAt(item, path) !== undefined));
-  return { rows, more: block.more ? valueAt(data, block.more) === true : false, unpriced, ...(unread ? { unread: true as const } : {}) };
+  const unread = list.length > 0 && Object.keys(tally).length > 0 && Object.values(tally).every((t) => t.absent === t.rows);
+  return { rows, more: block.more ? valueAt(data, block.more) === true : false, unpriced, ...(unread ? { unread: true as const } : {}), tally };
 }
 
 /** What a read fills its arguments from. */

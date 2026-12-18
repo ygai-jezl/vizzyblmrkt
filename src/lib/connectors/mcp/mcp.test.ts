@@ -6,7 +6,7 @@ import { fakeMcpServer, MCP_TEST_URL as URL_, testMcpManifest, toolCalls } from 
 import { answerMessages, eventStreamMessages, MCP_PROTOCOL_VERSIONS, openMcpSession, responseTo, toolRefusal } from "./client";
 import { mcpAccounts, mcpCollect, mcpLive, mcpVerify, noRowsNote, asTheyStandNote } from "./hooks";
 import { testMcpOAuthManifest } from "../testing/oauthServer";
-import { callArgs, dayOf, instantOf, jsonIn, keyText, ownPage, streamRows, valueAt } from "./result";
+import { addTallies, ANY_CURRENCY, callArgs, dayOf, instantOf, jsonIn, keyText, ownPage, streamRows, unreadMeasuresOf, valueAt } from "./result";
 
 /**
  * The one MCP engine (ADR-0019) against a made-up MCP server: nothing reaches the network, the
@@ -313,8 +313,8 @@ describe("mcp.live", () => {
     const collected = await mcpCollect({ ...input(), ask: { stream: collectedStream(manifest)!, cursor: EMPTY_CURSOR, now: NOW, canStart: () => true } }, answering([{ date: "2026-11-20", hits: 12 }]));
     expect(collected.failure).toBeNull();
     expect(collected.days.find((d) => d.day === "2026-11-20")!.docs[0]!.totals).toEqual({ cfRequests: null });
-    expect(streamRows({ data: [{ hits: 1 }] }, { rows: "data", keys: {}, measures: { a: "count" } })).toEqual({ rows: [{ a: null }], more: false, unpriced: false, unread: true });
-    expect(streamRows({ data: [{ hits: 1 }] }, { rows: "data", keys: { h: "hits" }, measures: {} })).toEqual({ rows: [{ h: "1" }], more: false, unpriced: false });
+    expect(streamRows({ data: [{ hits: 1 }] }, { rows: "data", keys: {}, measures: { a: "count" } })).toEqual({ rows: [{ a: null }], more: false, unpriced: false, unread: true, tally: { a: { rows: 1, absent: 1, other: 0, amounts: 0, dropped: 0 } } });
+    expect(streamRows({ data: [{ hits: 1 }] }, { rows: "data", keys: { h: "hits" }, measures: {} })).toEqual({ rows: [{ h: "1" }], more: false, unpriced: false, tally: {} });
   });
 
   it("goes through readLive: page keys cleaned to their paths, every number with its meaning", async () => {
@@ -399,7 +399,7 @@ describe("reading a result as data", () => {
     expect(keyText(["chatgpt", "claude"])).toBe("chatgpt, claude");
     expect(keyText("two\nlines")).toBe("two lines");
     expect(keyText({})).toBeNull();
-    expect(streamRows({ data: [{ n: "4", m: 4 }] }, { rows: "data", keys: {}, measures: { a: "n", b: "m" } })).toEqual({ rows: [{ a: null, b: 4 }], more: false, unpriced: false });
+    expect(streamRows({ data: [{ n: "4", m: 4 }] }, { rows: "data", keys: {}, measures: { a: "n", b: "m" } })).toMatchObject({ rows: [{ a: null, b: 4 }], more: false, unpriced: false });
     // without: a row with a value at that path is left out, so a sub item its top row counts isn't counted twice.
     const top = { rows: "data", keys: { name: "n" }, measures: { v: "v" }, without: "parent" };
     expect(streamRows({ data: [{ n: "a", v: 10 }, { n: "b", v: 2, parent: 1 }, { n: "c", v: 3, parent: null }, { n: "d", v: 4, parent: "" }, { n: "e", v: 5, parent: { id: 1 } }] }, top)!.rows.map((r) => r.name)).toEqual(["a", "c", "d"]);
@@ -409,6 +409,11 @@ describe("reading a result as data", () => {
     expect(streamRows({ data: [{ a: 5, c: "USD" }, { a: null, c: null }, { c: null }] }, priced, money)).toMatchObject({ rows: [{ paid: 5 }, { paid: null }, { paid: null }], unpriced: false });
     expect(streamRows({ data: [{ a: 5, c: "USD" }, { a: 7 }] }, priced, money)).toMatchObject({ rows: [{ paid: 5 }, { currency: null, paid: null }], unpriced: true });
     expect(streamRows({ data: {} }, { rows: "data", keys: {}, measures: {} })).toBeNull();
+    // keepUnpriced (the cap check alone) keeps the amount in any currency instead; never an amount in minor units.
+    const kept = streamRows({ data: [{ a: 5, c: "USD" }, { a: 7 }, { a: 9, c: "Dollar" }] }, priced, { money: { ...money.money, keepUnpriced: true } });
+    expect(kept).toMatchObject({ rows: [{ currency: "USD", paid: 5 }, { currency: ANY_CURRENCY, paid: 7 }, { currency: ANY_CURRENCY, paid: 9 }], unpriced: false });
+    expect(unreadMeasuresOf(kept!.tally)).toEqual([]);
+    expect(streamRows({ data: [{ a: 700 }] }, priced, { money: { ...money.money, minorUnits: true, keepUnpriced: true } })).toMatchObject({ rows: [{ currency: null, paid: null }], unpriced: true });
     expect(jsonIn('Some words.\n{"a":1}\nMore words.')).toEqual({ a: 1 });
     // A list in words is the list, whichever opening comes first, and braces after it don't matter.
     expect(jsonIn('Rows:\n[{"a":1},{"a":2}]\nSee {docs}.')).toEqual([{ a: 1 }, { a: 2 }]);
@@ -430,10 +435,62 @@ describe("reading a result as data", () => {
   });
 });
 
+describe("each measure judged on its own", () => {
+  const block = { rows: "results", keys: { day: "d", currency: "money.currency" }, measures: { reserved: "reserved", available: "available", paid: "money.amount" } };
+  const rules = { numbersAsText: true, money: { currencyKey: "currency", measures: new Set(["paid"]), minorUnits: false, accountCurrency: null } };
+  const unread = (results: unknown[], over: Partial<typeof rules> = {}) => {
+    const r = streamRows({ results }, block, { ...rules, ...over });
+    return r ? { unread: r.unread ?? false, measures: unreadMeasuresOf(r.tally) } : null;
+  };
+  it("flags a measure absent on every row, though the others are read", () => {
+    expect(unread([{ d: "2026-01-01", reserved_quantity: "1000", available: "420", money: { amount: "5", currency: "USD" } }])).toEqual({ unread: false, measures: ["reserved"] });
+    // Absent on one row and read on another is read.
+    expect(unread([{ d: "2026-01-01", reserved: "1000", available: "420", money: null }, { d: "2026-01-02", available: "1", money: null }])).toEqual({ unread: false, measures: [] });
+    // Every measure absent on every row is the shape as a whole.
+    expect(unread([{ d: "2026-01-01", x: 1 }])).toEqual({ unread: true, measures: ["reserved", "available", "paid"] });
+  });
+  it("flags a measure that holds something that isn't a number or nothing, on any row", () => {
+    // (A list is a count of its items, as a manifest can ask for.)
+    for (const bad of [{ value: "1000" }, "1,000", "10,000,000.000000", "one thousand", true]) {
+      expect(unread([{ d: "2026-01-01", reserved: bad, available: "420", money: null }]), JSON.stringify(bad)).toEqual({ unread: false, measures: ["reserved"] });
+    }
+    // Text where an object should be, and an object where a number should be.
+    expect(unread([{ d: "2026-01-01", reserved: "1", available: "2", money: "12000000.00" }])).toEqual({ unread: false, measures: ["paid"] });
+    expect(unread([{ d: "2026-01-01", reserved: "1", available: "2", money: { amount: { value: "5" }, currency: "USD" } }])).toEqual({ unread: false, measures: ["paid"] });
+  });
+  it("flags money whose every amount was left out for want of a currency, unless the cap check keeps it", () => {
+    expect(unread([{ d: "2026-01-01", reserved: "1", available: "2", money: { amount: "5" } }])).toEqual({ unread: false, measures: ["paid"] });
+    expect(unread([{ d: "2026-01-01", reserved: "1", available: "2", money: { amount: "5" } }, { d: "2026-01-02", reserved: "1", available: "2", money: { amount: "6", currency: "EUR" } }])).toEqual({ unread: false, measures: [] });
+    expect(unread([{ d: "2026-01-01", reserved: "1", available: "2", money: { amount: "5" } }], { money: { ...rules.money, keepUnpriced: true } } as never)).toEqual({ unread: false, measures: [] });
+  });
+  it("never flags real nothing: a null, a null or empty object on the way, an empty list, or no rows", () => {
+    expect(unread([{ d: "2026-01-01", reserved: null, available: "", money: null }])).toEqual({ unread: false, measures: [] });
+    expect(unread([{ d: "2026-01-01", reserved: "1", available: "2", money: {} }])).toEqual({ unread: false, measures: [] });
+    expect(unread([])).toEqual({ unread: false, measures: [] });
+    const listed = streamRows({ results: [{ d: "2026-11-18", results: [] }] }, { rows: "results", keys: { day: "d" }, measures: { paid: "results.0.amount" } });
+    expect(listed!.unread).toBeUndefined();
+    expect(unreadMeasuresOf(listed!.tally)).toEqual([]);
+    // A one row read whose summary is null or {} is Carta's "nothing to report".
+    const one = { rows: "$", oneRow: true as const, keys: { asOf: "meta.as_of" }, measures: { total: "summary.total", count: "summary.by_type.SAFE" } };
+    for (const summary of [null, {}, { total: null, by_type: {} }]) {
+      const r = streamRows({ meta: { as_of: "2026-12-15" }, summary }, one, { numbersAsText: true })!;
+      expect([r.unread ?? false, unreadMeasuresOf(r.tally)], JSON.stringify(summary)).toEqual([false, []]);
+    }
+    // A summary renamed, or one holding other things, is absent.
+    expect(unreadMeasuresOf(streamRows({ meta: { as_of: "2026-12-15" }, summary: { total_invested: "5", by_type: { SAFE: 2 } } }, one, { numbersAsText: true })!.tally)).toEqual(["total"]);
+  });
+  it("adds a list's pages up before judging", () => {
+    const page1 = streamRows({ results: [{ d: "2026-01-01", reserved_quantity: "1", available: "2", money: null }] }, block, rules)!;
+    const page2 = streamRows({ results: [{ d: "2026-01-02", reserved: "3", available: "4", money: null }] }, block, rules)!;
+    expect(unreadMeasuresOf(page1.tally)).toEqual(["reserved"]);
+    expect(unreadMeasuresOf(addTallies(page1.tally, page2.tally))).toEqual([]);
+  });
+});
+
 describe("one row reads, event times and a refusing tool's reason", () => {
   it("reads the object at a one row path as its only row, and nothing when it isn't one", () => {
     const block = { rows: "$", oneRow: true as const, keys: { link: "link_id" }, measures: { cfVisits: "views" } };
-    expect(streamRows({ link_id: "lnk_1", views: 4 }, block)).toEqual({ rows: [{ link: "lnk_1", cfVisits: 4 }], more: false, unpriced: false });
+    expect(streamRows({ link_id: "lnk_1", views: 4 }, block)).toEqual({ rows: [{ link: "lnk_1", cfVisits: 4 }], more: false, unpriced: false, tally: { cfVisits: { rows: 1, absent: 0, other: 0, amounts: 0, dropped: 0 } } });
     expect(streamRows([{ link_id: "lnk_1" }], block)).toBeNull();
     expect(streamRows(null, block)).toBeNull();
   });

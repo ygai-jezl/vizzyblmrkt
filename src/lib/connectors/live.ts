@@ -148,6 +148,8 @@ export interface LiveAnswer {
    * read (see LiveHookResult): the answer isn't whole. Absent otherwise.
    */
   unreadShape?: true;
+  /** The measures no row reads, each judged on its own, when the shape as a whole is read (see LiveHookResult): the answer isn't whole for them. Absent when there are none. */
+  unreadMeasures?: string[];
 }
 
 const numberOrNull = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -246,6 +248,7 @@ function answerOf(manifest: ConnectorManifest, stream: ProducedStream, query: Li
       asOf: now.toISOString(),
       ...(r.unpriced ? { unpriced: true as const } : {}),
       ...(r.unreadShape ? { unreadShape: true as const } : {}),
+      ...(r.unreadMeasures?.length ? { unreadMeasures: [...r.unreadMeasures] } : {}),
     },
   };
 }

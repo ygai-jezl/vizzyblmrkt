@@ -52,7 +52,8 @@ const { agentConnections, agentLiveRead } = await import("../agentApi");
 const { readByUse } = await import("../byUse");
 const { addFaqQuestions, readFaq } = await import("@/lib/raise/said/faq");
 const { faqAgentChange } = await import("@/lib/raise/said/faqApi");
-const { CAP_UNCHECKED_WORDS } = await import("@/lib/raise/capTableMatch");
+const { CAP_UNCHECKED_WORDS, capTableIssues } = await import("@/lib/raise/capTableMatch");
+const { CAP_MEANINGS_MATCHED } = await import("@/lib/raise/capFigures");
 const { reasonsOn } = await import("@/lib/raise/said/testing/env");
 const { getConnector, readyMethods } = await import("../registry");
 const { forTenant } = await import("@/lib/tenant");
@@ -687,10 +688,13 @@ describe("Carta's streams, read live", () => {
       expect(r.ok && r.value.unpriced, stream).toBe(true);
       expect(JSON.stringify(r.ok && r.value.rows), stream).not.toMatch(/4000000|30000000/);
     }
-    // A reader by use sees it as data, not only as a note: each read that left money out says unpriced, so it isn't whole.
+    // The cap check alone keeps each amount, in any currency ("*"), so it is matched however it is written, never dropped to go through unchecked.
     const byUse = await readByUse(A, "equity.cap_table", { measures: ["capFullyDiluted", "capCashRaised", "capPostMoney"], by: "day", period: "last_7_days", across: true }, { ...deps(noCode), job: "cap_table_check" });
     expect(byUse.failed).toEqual([]);
-    expect(Object.fromEntries(byUse.reads.map((x) => [x.stream, x.unpriced ?? false]))).toEqual({ cap_totals: false, rounds: true, round_values: true });
+    expect(Object.fromEntries(byUse.reads.map((x) => [x.stream, x.unpriced ?? false]))).toEqual({ cap_totals: false, rounds: false, round_values: false });
+    expect(byUse.reads.find((x) => x.stream === "round_values")!.rows.map((r) => [r.keys.currency, r.m.capPostMoney])).toEqual([["*", 30_000_000]]);
+    expect(byUse.reads.find((x) => x.stream === "rounds")!.rows.map((r) => [r.keys.currency, r.m.capCashRaised])).toEqual([["*", 4_000_000]]);
+    expect(byUse.reads.some((x) => x.unreadShape || x.unreadMeasures)).toBe(false);
   });
 
   it("counts a round's cash raised entries, not its currencies: the same currency twice is 2, an empty entry 1, and none when Carta leaves it out", async () => {
@@ -1232,5 +1236,75 @@ describe("another brand", () => {
     await read(s, "cap_totals", B, adminB, ID_B);
     await read(s, "cap_totals");
     expect(readCalls(s).slice(before).map((c) => (c.arguments as Args).corporation_id)).toEqual(["202", "101"]);
+  });
+});
+
+describe("a figure Carta gives in a shape we don't read", () => {
+  const named = (over: Record<string, (a: Args) => unknown> = {}) => fakeOAuthServer({ mcp: { tools: cartaTools(over), sessionId: "made-up-session" }, registration: "ok" });
+  const conv = (summary: unknown) => ({ cap_table__get__convertible_notes: () => ({ meta, summary }) });
+  const financings = (results: unknown[]) => ({ cap_table__list__financings: () => ({ meta, results, has_next: false, next: null }) });
+  /** One write checked as an admin, against a cap table check that reads this made-up Carta: its codes, and the code each log line gives. */
+  const checked = async (over: Record<string, (a: Args) => unknown>, text: string) => {
+    // A brand of its own each time, as each case is a separate connection.
+    db = new FakeFirestore();
+    control = new FakeFirestore();
+    ids = [ID, ID_B];
+    const s = named(over);
+    await connected(s);
+    expect(await setGrants(A, adminA, ID, { grants: PLANNING }, deps(s))).toMatchObject({ ok: true });
+    const log = vi.fn();
+    const read = (ctx: TenantContext) => readByUse(ctx, "equity.cap_table", { measures: [...CAP_MEANINGS_MATCHED], by: "day", period: "last_7_days", across: true }, { ...deps(s), job: "cap_table_check" });
+    const issues = await capTableIssues(A, { places: [{ where: "answer", text }] }, { db, read, log, offered: () => true });
+    return { codes: issues.map((i) => i.code), logged: log.mock.calls.map((c) => (c[1] as { code: string }).code) };
+  };
+  const SAFES = "We raised $500,000 in SAFEs.";
+  const POST = "Our post money was $12,000,000.";
+
+  it("matches an amount Carta gives with no currency it names, in any currency, for the cap check alone", async () => {
+    for (const over of [
+      conv({ total_dollar_amount: "500000.00", maturity: { total_outstanding_debt: "0" }, by_type: { SAFE: 2 } }),
+      conv({ currency_code: "USD", total_dollar_amount: "500000.00", maturity: { total_outstanding_debt: "0" }, by_type: { SAFE: 2 } }),
+      { cap_table__get__convertible_notes: () => ({ meta: { ...meta, currency: "USD" }, summary: { total_dollar_amount: "500000.00", maturity: { total_outstanding_debt: "0" }, by_type: { SAFE: 2 } } }) },
+    ]) {
+      expect(await checked(over, SAFES)).toEqual({ codes: ["cap_table"], logged: [] });
+    }
+    expect(await checked(financings([{ kind: "share_class", closing_date: "2025-03-03", cash_raised: [], post_money: { amount: "12000000.00", currency_code: "USD" } }]), POST)).toEqual({ codes: ["cap_table"], logged: [] });
+  });
+
+  it("flags and logs a stream where one figure the check matches isn't read, each judged on its own", async () => {
+    const cases: Array<[Record<string, (a: Args) => unknown>, string]> = [
+      // Carta's money shape where a total was: an object, not a number.
+      [conv({ total_dollar_amount: { amount: "500000.00", currency: "USD" }, maturity: { total_outstanding_debt: { amount: "0", currency: "USD" } }, by_type: { SAFE: 2 } }), SAFES],
+      // The money renamed while the SAFE count is where it says.
+      [conv({ currency: "USD", total_invested: "500000.00", maturity: { outstanding_debt: "0" }, by_type: { SAFE: 2 } }), SAFES],
+      // Text where the post money object was.
+      [financings([{ kind: "share_class", closing_date: "2025-03-03", cash_raised: [], post_money: "12000000.00", currency: "USD" }]), POST],
+      // A total with group marks, which a plain decimal never has.
+      [{ cap_table__list__ownership: () => ({ meta, summary: { total_outstanding: "8,000,000", total_fully_diluted: "10,000,000.000000" }, results: [], next: null }) }, "We have 10,000,000 fully diluted shares."],
+      // An authorized count as an object.
+      [{ cap_table__list__share_classes: () => ({ meta, results: [{ id: 1, stock_type: "Common", authorized_quantity: { value: "12000000" }, board_approval_date: "2024-01-10" }], next: null }) }, "We have 12,000,000 authorized shares."],
+      // The pool's reserved count renamed while its available count is where it says.
+      [{ cap_table__list__equity_plans: () => ({ meta, results: [{ equity_plan_id: 11, reserved: "1000000", available_quantity: "420000", expiration_date: "2034-01-10", parent_plan_id: null }], next: null }) }, "Our option pool is 1,000,000 shares."],
+    ];
+    for (const [over, text] of cases) expect(await checked(over, text), text).toEqual({ codes: [], logged: ["unread_shape"] });
+  });
+
+  it("reads Carta's nothing to report as nothing, never as a shape it doesn't read", async () => {
+    const FD = "We have 10,000,000 fully diluted shares.";
+    const nothing: Array<Record<string, (a: Args) => unknown>> = [
+      conv(null),
+      conv({}),
+      conv({ currency: "USD", total_dollar_amount: "0", maturity: { total_outstanding_debt: "0" }, by_type: {} }),
+      conv({ currency: null, total_dollar_amount: null, maturity: null, by_type: {} }),
+      // A company with SAFEs only: its note blocks have no post money.
+      financings([{ kind: "note_block", closing_date: "2024-03-03", cash_raised: [{ amount: "500000.00", currency: "USD" }], post_money: null }]),
+      { cap_table__list__equity_plans: () => ({ meta, results: [], next: null }) },
+      { cap_table__list__valuations: () => ({ meta, results: [], has_next: false, next: null }) },
+    ];
+    for (const over of nothing) {
+      expect(await checked(over, FD)).toEqual({ codes: ["cap_table"], logged: [] });
+    }
+    // No post money key on any row can't be told from one renamed: flagged, and the write still checked on the rest.
+    expect(await checked(financings([{ kind: "note_block", closing_date: "2024-03-03", cash_raised: [{ amount: "500000.00", currency: "USD" }] }]), FD)).toEqual({ codes: ["cap_table"], logged: ["unread_shape"] });
   });
 });

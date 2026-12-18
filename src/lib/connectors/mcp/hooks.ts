@@ -6,7 +6,7 @@ import type { ConnectorErrorCode } from "../messages";
 import { MEANINGS } from "@/lib/metrics/meanings";
 import { addDays, cappedNote, dayEndInstant, dayStartInstant, daysIn, monthEnd, monthStart, nothingYetNote, resolveWindow, wholeMonths, wholeMonthsNote } from "../period";
 import { withMcpSession, type McpTarget } from "./client";
-import { callArgs, currencyCode, keyText, needsId, needsPage, numberAt, pageUrlOf, placeArg, resultData, rowsLackCurrency, streamRows, valueAt, type FillValues, type RowRules } from "./result";
+import { addTallies, callArgs, currencyCode, keyText, needsId, needsPage, numberAt, pageUrlOf, placeArg, resultData, rowsLackCurrency, streamRows, unreadMeasuresOf, valueAt, type FillValues, type RowRules } from "./result";
 import type { McpSession } from "./client";
 
 /**
@@ -218,7 +218,7 @@ const dayKeyOf = (stream: ProducedStream) => Object.entries(stream.joins).find((
  * writes numbers, and, for a stream with money, where each row's currency is (the account's own
  * for a row that names none).
  */
-function rulesOf(stream: ProducedStream, account: string, accountCurrency: string | null = null): RowRules {
+function rulesOf(stream: ProducedStream, account: string, accountCurrency: string | null = null, keepUnpriced = false): RowRules {
   const joined = (key: string) => new Set(Object.entries(stream.joins).filter(([, shared]) => shared === key).map(([k]) => k));
   const block = stream.mcp;
   const money = new Set(stream.measures.filter((k) => MEANINGS[k as keyof typeof MEANINGS]?.unit === "money"));
@@ -229,7 +229,9 @@ function rulesOf(stream: ProducedStream, account: string, accountCurrency: strin
     account,
     timeZone: stream.timeZone ?? "UTC",
     ...(block?.numbersAsText ? { numbersAsText: true } : {}),
-    ...(block?.currency ? { money: { currencyKey: block.currency, measures: money, minorUnits: block.minorUnits === true, ...(block.currencyDigits ? { digits: block.currencyDigits } : {}), accountCurrency } } : {}),
+    ...(block?.currency
+      ? { money: { currencyKey: block.currency, measures: money, minorUnits: block.minorUnits === true, ...(block.currencyDigits ? { digits: block.currencyDigits } : {}), accountCurrency, ...(keepUnpriced ? { keepUnpriced } : {}) } }
+      : {}),
   };
 }
 
@@ -444,7 +446,7 @@ function planLive(input: LiveInput): LivePlan {
   return { stream, block, args, limit, dated, byMonth, lastComplete, window, monthsChanged: !!months?.changed, period };
 }
 
-type InSession = { ok: true; mapped: { rows: LiveRow[]; more: boolean; unpriced: boolean; unread: boolean } | null; details: string[]; stoppedEarly: boolean } | HookFailure;
+type InSession = { ok: true; mapped: { rows: LiveRow[]; more: boolean; unpriced: boolean; unread: boolean; unreadMeasures: string[] } | null; details: string[]; stoppedEarly: boolean } | HookFailure;
 
 /**
  * One planned read in an open session: the stream's call (page by page for a list with a cursor),
@@ -452,7 +454,7 @@ type InSession = { ok: true; mapped: { rows: LiveRow[]; more: boolean; unpriced:
  */
 async function readInSession(session: McpSession, input: LiveInput, plan: Exclude<LivePlan, { done: LiveHookResult }>): Promise<InSession> {
   const { stream, block, args, limit } = plan;
-  const rules = (currency: string | null) => ({ ...rulesOf(stream, input.account, currency), ...(stream.at ? { atKey: stream.at } : {}) });
+  const rules = (currency: string | null) => ({ ...rulesOf(stream, input.account, currency, input.keepUnpriced === true), ...(stream.at ? { atKey: stream.at } : {}) });
   const called = await callPages(session, block, args, limit, (data) => echoProblem(input, data));
   if (!called.ok) return called;
   const accountCurrency = called.pages.some((data) => rowsLackCurrency(data, block)) ? await accountCurrencyOf(session, input.manifest) : null;
@@ -461,7 +463,9 @@ async function readInSession(session: McpSession, input: LiveInput, plan: Exclud
   if (read.some((page) => page === null)) return { ok: true, mapped: null, details: [], stoppedEarly: false };
   // Unread when some page has rows none of which holds a number at its path, and no page has one that does.
   const unread = read.some((page) => page!.unread) && read.every((page) => page!.unread || !page!.rows.length);
-  const mapped = { rows: read.flatMap((page) => page!.rows), more: called.more || read.some((page) => page!.more), unpriced: read.some((page) => page!.unpriced), unread };
+  // Each measure judged on its own across every page: one no row reads is flagged, though the others are read.
+  const unreadMeasures = unread ? [] : unreadMeasuresOf(read.reduce((all, page) => addTallies(all, page!.tally), {}));
+  const mapped = { rows: read.flatMap((page) => page!.rows), more: called.more || read.some((page) => page!.more), unpriced: read.some((page) => page!.unpriced), unread, unreadMeasures };
   // Newest first for events, before the details pick each person's latest.
   if (stream.at) mapped.rows.sort((a, b) => String(b[stream.at!] ?? "").localeCompare(String(a[stream.at!] ?? "")));
   const details = await addDetails(session, mapped.rows.slice(0, limit), stream, input.manifest.name, input.people);
@@ -494,8 +498,17 @@ function finishLive(input: LiveInput, plan: Exclude<LivePlan, { done: LiveHookRe
         ? mapped.rows.filter((row) => typeof row[dayKey] === "string" && row[dayKey]! >= window.from && row[dayKey]! <= window.to).sort((a, b) => String(a[dayKey]).localeCompare(String(b[dayKey])))
         : [...mapped.rows].sort((a, b) => byDayThenNone(a[dayKey], b[dayKey]))
       : mapped.rows;
-  // Rows with none of the stream's numbers where the manifest says are flagged, the rows and notes kept as they are.
-  return { ok: true, rows, notes, period, more: mapped.more, ...(block.currency && mapped.unpriced ? { unpriced: true as const } : {}), ...(mapped.unread ? { unreadShape: true as const } : {}) };
+  // Rows with none of the stream's numbers where the manifest says are flagged, and so is each measure no row reads, the rows and notes kept as they are.
+  return {
+    ok: true,
+    rows,
+    notes,
+    period,
+    more: mapped.more,
+    ...(block.currency && mapped.unpriced ? { unpriced: true as const } : {}),
+    ...(mapped.unread ? { unreadShape: true as const } : {}),
+    ...(mapped.unreadMeasures.length ? { unreadMeasures: mapped.unreadMeasures } : {}),
+  };
 }
 
 type LiveInput = Parameters<LiveHook>[0];

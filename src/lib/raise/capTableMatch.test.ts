@@ -397,6 +397,26 @@ describe("the check's budget", () => {
     expect(all.d.log).toHaveBeenCalledTimes(1);
   });
 
+  it("flags a stream where one figure it matches isn't read, each judged on its own, and still matches the rest", async () => {
+    // The convertibles total isn't read (Carta renamed it), while the notes outstanding are.
+    const conv: UseRead = { ...read("convertibles", [{ keys: { currency: "USD" }, m: { capConvertiblesInvested: null, capNotesOutstanding: 450_000, capSafeCount: 12 } }]), unreadMeasures: ["capConvertiblesInvested"] };
+    const flagged = deps({ reads: [...CAP.reads.filter((x) => x.stream !== "convertibles"), conv], failed: [] });
+    expect(await capTableIssues(ACME, { places: [text("We raised $1.75M in SAFEs.")] }, flagged.d)).toEqual([]);
+    expect(flagged.d.log).toHaveBeenCalledWith("[raise] cap table check read nothing from the tool, so the write goes unchecked", { host: "mcp.app.carta.com", code: "unread_shape" });
+    expect(await capTableIssues(ACME, { places: [text("Notes outstanding: $450,000.")] }, flagged.d)).toEqual([{ where: "answer", code: "cap_table", words: WORDS }]);
+    expect(flagged.reader).toHaveBeenCalledTimes(1);
+    // A measure the check doesn't match (the SAFE count, cash raised) isn't flagged.
+    const unmatched = deps({ reads: CAP.reads.map((x) => (x.stream === "convertibles" ? { ...x, unreadMeasures: ["capSafeCount"] } : x.stream === "rounds" ? { ...x, unreadMeasures: ["capCashRaised"] } : x)), failed: [] });
+    expect(await capTableIssues(ACME, { places: [text("We raised $1.75M in SAFEs.")] }, unmatched.d)).toEqual([{ where: "answer", code: "cap_table", words: WORDS }]);
+    expect(unmatched.d.log).not.toHaveBeenCalled();
+  });
+
+  it("matches an amount Carta gave with no currency it named in any currency shown, never as a bare count", async () => {
+    const any = deps({ reads: [read("convertibles", [{ keys: { currency: "*" }, m: { capConvertiblesInvested: 1_750_000 } }])], failed: [] });
+    for (const t of ["We raised $1.75M in SAFEs.", "We raised \u20ac1,750,000 in SAFEs.", "SAFEs: 1.75 million kronor"]) expect(await capTableIssues(ACME, { places: [text(t)] }, any.d), t).toEqual([{ where: "answer", code: "cap_table", words: WORDS }]);
+    expect(await capTableIssues(ACME, { places: [text("We have 1,750,000 options.")] }, any.d)).toEqual([]);
+  });
+
   it("finds Carta however many other connections the brand has", async () => {
     const at = "2026-12-01T10:00:00.000Z";
     const db = new FakeFirestore();

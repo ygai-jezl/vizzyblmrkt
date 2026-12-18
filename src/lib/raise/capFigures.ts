@@ -1348,8 +1348,12 @@ function joinOf(text: string, a: Figure, fd: Found, b: Figure, postShared: boole
 /** How many significant digits a reading shows: "$20M" two, "$1M" one, "$19,850,000" eight. */
 const shownDigits = (f: Pick<Reading, "value" | "precision">) => String(Math.round(f.value / f.precision)).replace(/^0+/, "").length;
 
-/** Whether a currency shown is the cap figure's: a "$" any dollar, a yen sign yen or yuan, cents any. */
-const sameCurrency = (shown: string | null, cap: string | null) => shown !== null && cap !== null && (shown === ANY || (NARROWS[shown]?.has(cap) ?? shown === cap));
+/**
+ * Whether a currency shown is the cap figure's: a "$" any dollar, a yen sign yen or yuan, cents any.
+ * A cap figure the tool gave with no currency it named ("*", kept only for this check) is any
+ * currency shown.
+ */
+const sameCurrency = (shown: string | null, cap: string | null) => shown !== null && cap !== null && (shown === ANY || cap === ANY || (NARROWS[shown]?.has(cap) ?? shown === cap));
 const near = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
 
 function textMatches(f: Reading, c: CapValue): boolean {

@@ -21,6 +21,11 @@ export interface HookInput {
   token: string;
   /** Which people a personal stream names are the brand's own, so calls spent on a person go only to them (the service gives it). */
   people?: PeopleIn;
+  /**
+   * Keep an amount of money whose currency can't be read, in any currency ("*"), instead of leaving
+   * it out: only for the cap check, which matches it in any currency (the service sets it).
+   */
+  keepUnpriced?: boolean;
 }
 
 /** Of the values a personal stream names (emails), those that are one of the brand's people. */
@@ -75,10 +80,15 @@ export type LiveRow = Record<string, string | number | null>;
  * - unreadShape: the provider answered, but not in the shape the manifest reads: the rows aren't
  *   where it says (rows is empty and its note says so), or there are rows but none holds any of the
  *   stream's numbers where it says (rows as read, every number null). A flag, so no reader has to
- *   match the note's words. An empty list is never flagged.
+ *   match the note's words. An empty list is never flagged. A null, or a null or empty object on the
+ *   way to a number, is the provider saying it has nothing, never a shape it doesn't read;
+ * - unreadMeasures: when the shape as a whole is read, the measures no row reads, each judged on
+ *   its own: absent on every row, holding something that isn't a number or nothing on any row, or
+ *   money whose every amount was left out for want of a currency (their numbers are null). Absent
+ *   when there are none, and never for an empty list.
  */
 export type LiveHookResult =
-  | { ok: true; rows: LiveRow[]; notes: string[]; period: ReadPeriod; totals?: Record<string, number | null>; more?: boolean; unpriced?: true; unreadShape?: true }
+  | { ok: true; rows: LiveRow[]; notes: string[]; period: ReadPeriod; totals?: Record<string, number | null>; more?: boolean; unpriced?: true; unreadShape?: true; unreadMeasures?: string[] }
   | HookFailure;
 
 /** One thing a signed in connection can read, for the picker: a site, a property. */

@@ -1176,8 +1176,10 @@ export async function readLiveManyFor(
     queries.push(checked.query);
   }
   const people = brandPeople(ctx, deps.db);
+  // The cap check keeps an amount whose currency can't be read, to match it in any currency: left out, a figure would go through unchecked.
+  const keepUnpriced = actor.kind === "job" && actor.job === "cap_table_check";
   const tried = await retryRefusedToken(ctx, u, byOf(actor), deps, async (token) => {
-    const results = await readLiveMany({ manifest: u.manifest, connection: u.conn, account: u.conn.account, token, queries, people: people.inBrand }, deps);
+    const results = await readLiveMany({ manifest: u.manifest, connection: u.conn, account: u.conn.account, token, queries, people: people.inBrand, ...(keepUnpriced ? { keepUnpriced } : {}) }, deps);
     // A token turned down is the whole session's: refreshed once, and every stream read again.
     const refused = results.find((r): r is HookFailure => !r.ok && r.code === "token_refused");
     return refused ?? { ok: true as const, results };

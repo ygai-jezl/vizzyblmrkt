@@ -265,6 +265,8 @@ describe("brand search when a save holds words it had indexed", () => {
     expect(capHeldIndexed([open], [open, { id: "q2", answer: `${MONEY} Thank you.`, capHeld: true }])).toBe(true);
     // Round 9: a question removed and added again with a new id, lightly edited and now held.
     expect(capHeldIndexed([open], [{ id: "q9", answer: `${MONEY} Thanks.`, capHeld: true }])).toBe(true);
+    // Words held before and still held are nothing new, whatever else search has.
+    expect(capHeldIndexed([open, { ...held, id: "q2" }], [open, { ...held, id: "q2" }])).toBe(false);
     // Every answer before was held, so search had none of their words.
     expect(capHeldIndexed([held], [held, { id: "q2", answer: `${MONEY} Thank you.`, capHeld: true }])).toBe(false);
     // A question with no words before had none in search.

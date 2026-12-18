@@ -388,7 +388,7 @@ export default function RaiseKitHelp({
               ],
               [
                 "We couldn't check the numbers against your cap table in Carta just now, so this went through unchecked. Check any figures before you share it.",
-                "It was saved. Check each figure in it against your cap table yourself before you share it. The check runs again on your next change.",
+                "It was saved. Look in it for any figure from your cap table, such as post money, share counts, SAFE or note totals or the 409A price, and take it out before you share it. The check runs again on your next change.",
               ],
               [
                 "We can't check the numbers against your cap table while Carta is paused. An admin can resume it on Connected, or take the number out.",

@@ -62,8 +62,19 @@ describe("LaunchWhatsNew", () => {
     await show(createElement(LaunchWhatsNew, { campaignId: "team-spaces", idea: { status: "launched", productConnectionId: "pcn_app" } }));
     expect(container.innerHTML).toBe("");
     serve({ connections: [sandbox, gone], features: { whatsNew: true }, canEdit: true });
-    await show(createElement(LaunchWhatsNew, { campaignId: "team-spaces", idea: { status: "launched" } }));
+    await show(createElement(LaunchWhatsNew, { key: "none", campaignId: "team-spaces", idea: { status: "launched" } }));
+    expect(calls).toHaveLength(1);
     expect(container.innerHTML).toBe("");
+  });
+
+  it("in Settings it draws its box only round something to show", async () => {
+    serve({ connections: [sandbox], features: { whatsNew: true }, canEdit: true });
+    await show(createElement(LaunchWhatsNew, { campaignId: "team-spaces", idea: { status: "launched" }, framed: true }));
+    expect(container.innerHTML).toBe("");
+    serve({ connections: [app], features: { whatsNew: true }, canEdit: true });
+    await show(createElement(LaunchWhatsNew, { key: "app", campaignId: "team-spaces", idea: { status: "launched", productConnectionId: "pcn_app" }, framed: true }));
+    expect(container.querySelector("div.rounded-md.border")).not.toBeNull();
+    expect(container.textContent).toContain("Acme app");
   });
 
   it("shows the product's own toggle for the product the launch was handed off to, saying it's shared", async () => {

@@ -123,8 +123,11 @@ export function canNameProduct(idea: Pick<Idea, "status" | "justAList"> | null |
   return idea?.status === "launched" || idea?.justAList === true;
 }
 
-/** The journey's newsletter step and the launch's Settings: the launch's product and its toggle. */
-export function LaunchWhatsNew({ campaignId, idea }: { campaignId: string; idea: Idea | null | undefined }) {
+/**
+ * The journey's newsletter step and the launch's Settings: the launch's product and its toggle.
+ * `framed` draws a box round it (Settings), so nothing is drawn while it has nothing to show.
+ */
+export function LaunchWhatsNew({ campaignId, idea, framed = false }: { campaignId: string; idea: Idea | null | undefined; framed?: boolean }) {
   const loaded = useWhatsNewProducts();
   const [named, setNamed] = useState<string | null>(idea?.productConnectionId ?? null);
   const [settings, setSettings] = useState<Record<string, WhatsNewSettings | null>>({});
@@ -146,7 +149,7 @@ export function LaunchWhatsNew({ campaignId, idea }: { campaignId: string; idea:
   }
 
   return (
-    <div className="space-y-2">
+    <div className={framed ? "space-y-2 rounded-md border border-neutral-200 p-3 dark:border-neutral-800" : "space-y-2"}>
       {canName && canEdit && (!product || loaded.products.length > 1) ? (
         <ProductSelect products={loaded.products} value={product?.id ?? null} onChange={(id) => void name(id)} disabled={busy} placeholder={W.pickProduct} />
       ) : null}

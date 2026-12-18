@@ -213,6 +213,13 @@ describe("WebP, for an idea page's pictures", () => {
     expect(readImageSize(riff(chunk("VP8L", [0x00, 0, 0, 0, 0])))).toBeNull();
   });
 
+  it("refuses an extended WebP whose frame isn't its canvas's size, so a small canvas can't hide a huge frame", () => {
+    expect(readImageSize(riff(vp8x(0, 100, 100), vp8l(16000, 16000)))).toBeNull();
+    expect(readImageSize(riff(vp8x(0, 100, 100), vp8(99, 100)))).toBeNull();
+    expect(readImageSize(riff(vp8x(0, 100, 100)))).toBeNull();
+    expect(readImageSize(riff(vp8x(0, 100, 100), vp8l(100, 100)))).toEqual({ width: 100, height: 100 });
+  });
+
   it("keeps the picture, its alpha and colour profile, and drops EXIF, XMP and anything else", () => {
     const file = riff(vp8x(0x20 | 0x10 | 0x08 | 0x04, 640, 480), chunk("ICCP", ICC), chunk("ALPH", [7]), vp8(640, 480), chunk("EXIF", GPS), chunk("XMP ", XMP), chunk("ZZZZ", [1, 2]));
     const out = stripImageMetadata(file)!;

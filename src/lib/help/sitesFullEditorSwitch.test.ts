@@ -46,7 +46,7 @@ describe("the full editor help switch", () => {
     expect(on).toContain('id="pictures"');
     for (const word of [W.choosePicture, W.pickerUpload, W.pickerUse, W.pickerTakeOff, W.view, W.backToDraft]) expect(on).toContain(`<strong>${word}</strong>`);
     expect(on).toContain(esc(W.pickerPublic));
-    expect(on).toContain(esc(W.viewingLine(2, "10 Dec")));
+    expect(on).toContain(esc(W.viewingLine(2, "10 Dec", true)));
     for (const message of [PAGE_PICTURE_WORDS.inUse, PAGE_PICTURE_WORDS.limit, PAGE_PICTURE_WORDS.imageGone, W.restoreGone(1), W.viewFailed]) expect(on).toContain(esc(message));
     const off = html(HELP_BODIES["make-a-page"] as never, { sitesFullEditor: false });
     expect(off).not.toContain('id="blocks"');

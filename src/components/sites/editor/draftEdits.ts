@@ -76,6 +76,8 @@ export function setPicture(draft: PageDraft, blockId: string, picture: Picture |
   const parsed = picture ? PictureSchema.safeParse(picture) : null;
   if (parsed && !parsed.success) return draft;
   const next = parsed ? parsed.data : null;
+  const was = block.picture ?? null;
+  if (was?.id === next?.id && was?.description === next?.description) return draft;
   if (block.kind === "image_band") return withBlock(draft, blockId, () => ({ ...block, picture: next }));
   if (!next) {
     if (!block.picture) return draft;

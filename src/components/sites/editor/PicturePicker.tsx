@@ -5,7 +5,7 @@ import { Button, inputClass } from "@/components/admin/connect/ui";
 import { allOpaque } from "@/components/admin/brand-kit/headerImage";
 import type { PagePictureChoice } from "@/lib/sites/blocks/pictures";
 import { BLOCK_LIMITS, type Picture } from "@/lib/sites/blocks/schema";
-import { SITE_EDITOR_WORDS as W } from "@/lib/sites/words";
+import { PAGE_PICTURE_WORDS, SITE_EDITOR_WORDS as W } from "@/lib/sites/words";
 import { climbPictureLadder, isPictureType, pictureAttempts, pictureFileName, pictureSize, type PictureStep } from "./pictureShrink";
 
 /** The page picture routes, and the brand's Images. */
@@ -104,23 +104,31 @@ async function refusal(res: Response | null): Promise<string> {
  * Choose a picture for the Hero or an Image band (SITES_FULL_EDITOR_ENABLED). Page pictures lists
  * the brand's own, to pick, upload (made smaller here first) or delete (refused while a page uses
  * one); From Images copies one of the brand's private Images into page pictures, saying first that
- * the copy is public. The description says what the picture shows. Escape or Cancel closes it;
- * everything works by keyboard alone.
+ * the copy is public: the image is read through the signed in proxy and sent as an upload, so it
+ * is turned the right way up and made smaller like any other. The description says what the
+ * chosen picture shows, and starts empty for another picture. Escape or Cancel closes it;
+ * everything works by keyboard alone, and Ctrl or Cmd Z in it is the field's own.
  */
 export function PicturePicker({
   blockName,
   current,
+  held = [],
   onUse,
   onTakeOff,
   onClose,
+  onDeleted,
 }: {
   /** The block's name, as the editor shows it. */
   blockName: string;
   current: Picture | null;
+  /** The pictures the draft holds now, which can't be deleted until they're taken off. */
+  held?: readonly string[];
   onUse: (picture: Picture, choice: PagePictureChoice) => void;
   /** Take the picture off the block; none when it has no picture. */
   onTakeOff: (() => void) | null;
   onClose: () => void;
+  /** A picture deleted, so the page stops drawing it. */
+  onDeleted?: (id: string) => void;
 }) {
   const id = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -132,6 +140,14 @@ export function PicturePicker({
   const [description, setDescription] = useState(current?.description ?? "");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [loadingImages, setLoadingImages] = useState(false);
+  const loadingRef = useRef(false);
+
+  /** Pick a picture: its description is the block's own for its own picture, and starts empty for another. */
+  function pick(next: string | null) {
+    setChosen(next);
+    setDescription(next !== null && next === current?.id ? current.description : "");
+  }
 
   useEffect(() => {
     headingRef.current?.focus();
@@ -149,16 +165,25 @@ export function PicturePicker({
     };
   }, []);
 
+  /** One page of Images; never two at once, and an image already listed isn't listed again. */
   async function loadImages(after: string | null) {
+    if (loadingRef.current) return;
+    loadingRef.current = true;
+    setLoadingImages(true);
     const res = await fetch(after ? `${IMAGES_API}?cursor=${encodeURIComponent(after)}` : IMAGES_API).catch(() => null);
     const out = (res?.ok ? await res.json().catch(() => null) : null) as { images?: Array<{ id: string; title?: string | null; workspaceId: string; filename: string }>; nextCursor?: string | null } | null;
+    loadingRef.current = false;
+    setLoadingImages(false);
     if (!out?.images) {
       setImages((list) => list ?? []);
       setMessage(W.pickerFailed);
       return;
     }
     const more = out.images.map((img) => ({ id: img.id, title: img.title?.trim() || W.pickerUntitled, src: `/api/admin/workspace/${encodeURIComponent(img.workspaceId)}/asset/${encodeURIComponent(img.filename)}` }));
-    setImages((list) => [...(list ?? []), ...more]);
+    setImages((list) => {
+      const seen = new Set((list ?? []).map((i) => i.id));
+      return [...(list ?? []), ...more.filter((i) => !seen.has(i.id))];
+    });
     setCursor(out.nextCursor ?? null);
   }
 
@@ -179,7 +204,18 @@ export function PicturePicker({
   /** A picture added (uploaded or copied): first in the list, and picked. */
   function added(picture: PagePictureChoice) {
     setPictures((list) => [picture, ...(list ?? []).filter((p) => p.id !== picture.id)]);
-    setChosen(picture.id);
+    pick(picture.id);
+  }
+
+  /** Make a picture ready in the browser and upload it: the new page picture, or what to say instead. */
+  async function send(file: File): Promise<PagePictureChoice | string> {
+    const ready = await preparePicture(file);
+    if ("message" in ready) return ready.message;
+    const body = new FormData();
+    body.append("file", ready.file);
+    const res = await fetch(PICTURES_API, { method: "POST", body }).catch(() => null);
+    const out = (res?.ok ? await res.json().catch(() => null) : null) as { picture?: PagePictureChoice } | null;
+    return out?.picture ?? (await refusal(res));
   }
 
   async function upload(e: ChangeEvent<HTMLInputElement>) {
@@ -188,40 +224,47 @@ export function PicturePicker({
     if (!file) return;
     setBusy(true);
     setMessage(W.pickerWorking);
-    const ready = await preparePicture(file);
-    if ("message" in ready) {
-      setBusy(false);
-      setMessage(ready.message);
+    const out = await send(file);
+    setBusy(false);
+    if (typeof out === "string") {
+      setMessage(out);
       return;
     }
-    const body = new FormData();
-    body.append("file", ready.file);
-    const res = await fetch(PICTURES_API, { method: "POST", body }).catch(() => null);
-    const out = (res?.ok ? await res.json().catch(() => null) : null) as { picture?: PagePictureChoice } | null;
-    setBusy(false);
-    if (out?.picture) {
-      added(out.picture);
-      setMessage("");
-    } else setMessage(await refusal(res));
+    added(out);
+    setMessage("");
   }
 
+  /** Copy one of the brand's Images: read privately, then made ready and uploaded as any picture is. */
   async function copy(image: ImageChoice) {
     setBusy(true);
     setMessage(W.pickerWorking);
-    const res = await fetch(`${PICTURES_API}/from-image`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ imageId: image.id }) }).catch(() => null);
-    const out = (res?.ok ? await res.json().catch(() => null) : null) as { picture?: PagePictureChoice } | null;
-    setBusy(false);
-    if (!out?.picture) {
-      setMessage(await refusal(res));
+    const res = await fetch(image.src, { cache: "no-store" }).catch(() => null);
+    const blob = res?.ok ? await res.blob().catch(() => null) : null;
+    if (!blob) {
+      setBusy(false);
+      const gone = res?.status === 404;
+      if (gone) setImages((list) => (list ?? []).filter((i) => i.id !== image.id));
+      setMessage(gone ? PAGE_PICTURE_WORDS.imageGone : W.pickerFailed);
       return;
     }
-    added(out.picture);
+    const out = await send(new File([blob], image.title, { type: blob.type }));
+    setBusy(false);
+    if (typeof out === "string") {
+      setMessage(out);
+      return;
+    }
+    added(out);
     setTab("page");
     setMessage(W.pickerCopied);
     document.getElementById(`${id}-page-tab`)?.focus();
   }
 
   async function remove(picture: PagePictureChoice) {
+    // The draft may hold it before it has saved, which the server can't see yet.
+    if (held.includes(picture.id)) {
+      setMessage(PAGE_PICTURE_WORDS.inUse);
+      return;
+    }
     setBusy(true);
     setMessage(W.pickerWorking);
     const res = await fetch(`${PICTURES_API}/${encodeURIComponent(picture.id)}`, { method: "DELETE" }).catch(() => null);
@@ -231,7 +274,8 @@ export function PicturePicker({
       return;
     }
     setPictures((list) => (list ?? []).filter((p) => p.id !== picture.id));
-    if (chosen === picture.id) setChosen(null);
+    if (chosen === picture.id) pick(null);
+    onDeleted?.(picture.id);
     setMessage("");
   }
 
@@ -243,6 +287,7 @@ export function PicturePicker({
       role="dialog"
       aria-labelledby={`${id}-title`}
       data-yge-picker=""
+      data-yge-own-undo=""
       className="space-y-3 rounded-lg border border-neutral-300 p-3 dark:border-neutral-700"
       onKeyDown={(e) => {
         if (e.key !== "Escape") return;
@@ -286,7 +331,7 @@ export function PicturePicker({
               {pictures.map((p) => (
                 <div key={p.id} className="flex items-center gap-2">
                   <label className="flex min-w-0 flex-1 items-center gap-2 text-sm">
-                    <input type="radio" name={`${id}-picture`} value={p.id} checked={chosen === p.id} onChange={() => setChosen(p.id)} />
+                    <input type="radio" name={`${id}-picture`} value={p.id} checked={chosen === p.id} onChange={() => pick(p.id)} />
                     {/* eslint-disable-next-line @next/next/no-img-element -- the brand's own page picture, as a small preview. */}
                     <img src={p.src} alt="" width={64} height={Math.max(1, Math.round((64 * p.height) / Math.max(1, p.width)))} className="h-12 w-16 rounded object-cover" />
                     <span className="truncate">{p.title}</span>
@@ -316,7 +361,7 @@ export function PicturePicker({
             </div>
           ))}
           {cursor ? (
-            <Button disabled={busy} onClick={() => void loadImages(cursor)}>
+            <Button disabled={busy || loadingImages} onClick={() => void loadImages(cursor)}>
               {W.pickerMore}
             </Button>
           ) : null}

@@ -28,7 +28,7 @@ import type { Picture } from "@/lib/sites/blocks/schema";
 import type { PagePictureChoice, PagePictures } from "@/lib/sites/blocks/pictures";
 import { startingBlock } from "@/lib/sites/blocks/starting";
 import { addBlock, freeBlockId, moveBlock, moveBy, removeBlock, setHidden as setBlockHidden } from "@/lib/sites/blocks/order";
-import type { Block, HideableKind, PageDraft } from "@/lib/sites/blocks/schema";
+import { pictureIdsOf, type Block, type HideableKind, type PageDraft } from "@/lib/sites/blocks/schema";
 import type { SitePageVersionView, SitePageView as View } from "@/lib/sites/pages/admin";
 import type { PageCheck } from "@/lib/types/sitePage";
 import { SITE_EDITOR_WORDS, SITE_PAGE_WORDS, sitePageLine } from "@/lib/sites/words";
@@ -181,7 +181,8 @@ export function SitePageView({
   const saveStateRef = useRef(autosave.state);
   saveStateRef.current = autosave.state;
   const holdRef = useRef(false);
-  holdRef.current = dialog !== null || busy;
+  // Vizzy's draft waits too while a version is shown, so Back finds the draft as it was left.
+  holdRef.current = dialog !== null || busy || viewing !== null;
   const adoptRef = useRef<() => Promise<void>>(async () => undefined);
   adoptRef.current = async () => {
     const base = saveStateRef.current.updatedAt;
@@ -482,7 +483,9 @@ export function SitePageView({
       return;
     }
     backToView.current = n;
-    setDialog((d) => (d?.kind === "restore" ? null : d));
+    // Nothing waits behind the version: an open Publish or Restore, or the picture picker, closes.
+    setDialog(null);
+    setPicking(null);
     setViewing(out.version);
   }
   /** Back to your draft: the draft as it was, and the keyboard back on View. */
@@ -729,7 +732,7 @@ export function SitePageView({
         <section aria-labelledby="yge-viewing-line" data-yge-viewing={viewing.number} className="space-y-3">
           <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/40">
             <p id="yge-viewing-line" ref={viewingLineRef} tabIndex={-1} className="min-w-0 flex-1 text-sm font-medium outline-none">
-              {SITE_EDITOR_WORDS.viewingLine(viewing.number, versionShortDay(viewing.publishedAt))}
+              {SITE_EDITOR_WORDS.viewingLine(viewing.number, versionShortDay(viewing.publishedAt), canEdit && viewing.number !== view.liveVersion)}
             </p>
             {canEdit && viewing.number !== view.liveVersion ? (
               <Button tone="primary" disabled={locked || !allSaved} onClick={() => setDialog({ kind: "restore", version: viewing.number, from: "view" })}>
@@ -806,6 +809,10 @@ export function SitePageView({
                   key={pickerFor.id}
                   blockName={SITE_EDITOR_WORDS.blocks[pickerFor.kind]}
                   current={pickerFor.picture ?? null}
+                  held={pictureIdsOf(draft)}
+                  onDeleted={(gone) =>
+                    setPictures(({ [gone]: _gone, ...rest }) => rest)
+                  }
                   onUse={(picture, choice) => putPicture(pickerFor.id, picture, choice)}
                   onTakeOff={
                     pickerFor.picture

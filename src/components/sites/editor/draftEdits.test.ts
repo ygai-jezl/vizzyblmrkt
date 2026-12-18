@@ -125,8 +125,9 @@ describe("setPicture", () => {
     expect(on.blocks[0]).toMatchObject({ picture: { id: ID, description: "A fern on a sill" } });
     const off = setPicture(on, "hero", null);
     expect("picture" in off.blocks[0]!).toBe(false);
-    // Nothing to take off: the same draft.
+    // Nothing to take off, or the same picture and words again: the same draft, so no empty Undo step.
     expect(setPicture(draft, "hero", null)).toBe(draft);
+    expect(setPicture(on, "hero", { id: ID, description: "A fern on a sill" })).toBe(on);
   });
 
   it("puts a picture in an Image band, and taking it off leaves the band empty", async () => {

@@ -8,14 +8,12 @@ const store = vi.hoisted(() => ({
   deleteBrandAssetBytes: vi.fn(async () => {}),
 }));
 vi.mock("@/lib/tenant/brandAssetStore", () => store);
-const workspace = vi.hoisted(() => ({ readWorkspaceAsset: vi.fn() }));
-vi.mock("@/lib/workspace/assetStore", async (original) => ({ ...(await original<typeof import("@/lib/workspace/assetStore")>()), readWorkspaceAsset: workspace.readWorkspaceAsset }));
 
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { PAGE_PICTURE_LIMITS } from "../blocks/pictures";
 import { PageDraftSchema, type PageDraft } from "../blocks/schema";
-import { handleCopyImageToPagePictures, handleDeletePagePicture, handleListPagePictures, handleUploadPagePicture } from "./pictureAdmin";
+import { handleDeletePagePicture, handleListPagePictures, handleUploadPagePicture, PAGE_PICTURES_LISTED } from "./pictureAdmin";
 
 // An idea page's pictures: the switch, sign-in, admins for changes, still pictures by their bytes
 // without their details, the brand's own only, and none deleted while a page uses it.
@@ -41,7 +39,6 @@ const upload = (bytes: Buffer, name = "fern.jpg", type = "image/jpeg") => {
   fd.append("file", new File([new Uint8Array(bytes)], name, { type }));
   return req("POST", "", fd);
 };
-const fromImage = (imageId: unknown) => req("POST", "/from-image", JSON.stringify({ imageId }), { "content-type": "application/json" });
 
 const row = (tenantId: string, category: string, n = 0) => ({
   tenantId,
@@ -71,8 +68,6 @@ function world() {
   db.seed("brand_assets", OURS, { id: OURS, ...row("ten_A", "page") });
   db.seed("brand_assets", THEIRS, { id: THEIRS, ...row("ten_B", "page") });
   db.seed("brand_assets", ICON, { id: ICON, ...row("ten_A", "icon") });
-  db.seed("image_assets", "img_A", { id: "img_A", tenantId: "ten_A", workspaceId: "ws_1", filename: "gen.png", mimeType: "image/png", kind: "social", title: "Spring fern", createdAt: "2026-12-01T00:00:00.000Z" });
-  db.seed("image_assets", "img_B", { id: "img_B", tenantId: "ten_B", workspaceId: "ws_9", filename: "theirs.png", mimeType: "image/png", kind: "social", createdAt: "2026-12-01T00:00:00.000Z" });
   return { db, deps: { db: db as unknown as FirestoreLike } };
 }
 const page = (db: FakeFirestore, campaignId: string, draft: PageDraft, liveVersion: number | null = null, liveDraft?: PageDraft) => {
@@ -90,7 +85,6 @@ beforeEach(() => {
     store.stored.push({ tenantId, category, bytes });
     return { ok: true, filename: `new-${++n}.${mimeType.split("/")[1]}`, mimeType };
   });
-  workspace.readWorkspaceAsset.mockResolvedValue({ bytes: jpeg(1024, 1024), contentType: "image/jpeg" });
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -98,7 +92,7 @@ describe("the gate", () => {
   it("answers 503 for every route while the full editor is off, reading and writing nothing", async () => {
     vi.stubEnv("SITES_FULL_EDITOR_ENABLED", "false");
     const { deps } = world();
-    for (const res of [await handleListPagePictures(req("GET"), deps), await handleUploadPagePicture(upload(jpeg(10, 10)), deps), await handleCopyImageToPagePictures(fromImage("img_A"), deps), await handleDeletePagePicture(req("DELETE"), OURS, deps)]) {
+    for (const res of [await handleListPagePictures(req("GET"), deps), await handleUploadPagePicture(upload(jpeg(10, 10)), deps), await handleDeletePagePicture(req("DELETE"), OURS, deps)]) {
       expect(res.status).toBe(503);
       expect(await res.json()).toEqual({ error: "page_pictures_disabled" });
     }
@@ -113,7 +107,6 @@ describe("the gate", () => {
     session.getAdminContext.mockResolvedValue(member);
     expect((await handleListPagePictures(req("GET"), deps)).status).toBe(200);
     expect((await handleUploadPagePicture(upload(jpeg(10, 10)), deps)).status).toBe(403);
-    expect((await handleCopyImageToPagePictures(fromImage("img_A"), deps)).status).toBe(403);
     expect((await handleDeletePagePicture(req("DELETE"), OURS, deps)).status).toBe(403);
     expect(store.storeBrandAsset).not.toHaveBeenCalled();
     expect(store.deleteBrandAssetBytes).not.toHaveBeenCalled();
@@ -130,6 +123,14 @@ describe("listing", () => {
   it("lists only the brand's own page pictures, with their public address and size", async () => {
     const res = await handleListPagePictures(req("GET"), world().deps);
     expect(await res.json()).toEqual({ pictures: [{ id: OURS, title: "A picture", src: "/api/brand-asset/page/ten_A/file-0.jpg", width: 1600, height: 900, byteSize: 1000, createdAt: "2026-12-17T00:00:00.000Z" }] });
+  });
+
+  it("lists past the cap, so any extras can still be seen and deleted", async () => {
+    const { db, deps } = world();
+    for (let i = 1; i <= PAGE_PICTURE_LIMITS.count + 2; i++) db.seed("brand_assets", `pic_${i}`, { id: `pic_${i}`, ...row("ten_A", "page", i) });
+    const out = (await (await handleListPagePictures(req("GET"), deps)).json()) as { pictures: unknown[] };
+    expect(out.pictures).toHaveLength(PAGE_PICTURE_LIMITS.count + 3);
+    expect(PAGE_PICTURES_LISTED).toBeGreaterThan(PAGE_PICTURE_LIMITS.count);
   });
 });
 
@@ -170,29 +171,16 @@ describe("uploading", () => {
     expect(await res.json()).toEqual({ error: "limit_reached", message: "You can keep up to 20 page pictures. Delete one to add another." });
     expect(store.storeBrandAsset).not.toHaveBeenCalled();
   });
-});
 
-describe("copying from Images", () => {
-  it("copies the brand's own image, stripped, and leaves the private one where it was", async () => {
+  it("adds nothing when it can't count the pictures, so the cap always holds", async () => {
     const { db, deps } = world();
-    const res = await handleCopyImageToPagePictures(fromImage("img_A"), deps);
-    expect(res.status).toBe(201);
-    expect(workspace.readWorkspaceAsset).toHaveBeenCalledWith("ten_A", "ws_1", "gen.png");
-    expect(store.stored[0]!.bytes.includes(Buffer.from(GPS))).toBe(false);
-    expect(((await res.json()) as { picture: { title: string } }).picture.title).toBe("Spring fern");
-    expect(db.raw("image_assets", "img_A")).toMatchObject({ workspaceId: "ws_1", filename: "gen.png" });
-  });
-
-  it("answers 404 for another brand's image or one whose file is gone, and 400 for bad input", async () => {
-    const { deps } = world();
-    expect((await handleCopyImageToPagePictures(fromImage("img_B"), deps)).status).toBe(404);
-    expect(workspace.readWorkspaceAsset).not.toHaveBeenCalled();
-    workspace.readWorkspaceAsset.mockResolvedValue(null);
-    const gone = await handleCopyImageToPagePictures(fromImage("img_A"), deps);
-    expect(gone.status).toBe(404);
-    expect(await gone.json()).toEqual({ error: "image_gone", message: "That image isn't there any more. Reload Images to see what's left." });
-    expect((await handleCopyImageToPagePictures(fromImage(""), deps)).status).toBe(400);
-    expect((await handleCopyImageToPagePictures(req("POST", "/from-image", JSON.stringify({ imageId: "img_A", src: "https://elsewhere.example/x.png" }), { "content-type": "application/json" }), deps)).status).toBe(400);
+    const find = vi.spyOn(db, "collection");
+    find.mockImplementation(() => {
+      throw new Error("unavailable");
+    });
+    const res = await handleUploadPagePicture(upload(jpeg(10, 10)), deps);
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: "count_failed", message: "Couldn't save the picture. Try again." });
     expect(store.storeBrandAsset).not.toHaveBeenCalled();
   });
 });

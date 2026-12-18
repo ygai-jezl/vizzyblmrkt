@@ -49,7 +49,7 @@ const type = (el: HTMLInputElement | null, value: string) =>
     el!.dispatchEvent(new Event("input", { bubbles: true }));
   });
 
-function routes(over: Partial<Record<string, () => Response>> = {}) {
+function routes(over: Partial<Record<string, () => Response | Promise<Response>>> = {}) {
   const ok = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   vi.stubGlobal(
     "fetch",
@@ -61,7 +61,9 @@ function routes(over: Partial<Record<string, () => Response>> = {}) {
       if (method === "GET" && input === PICTURES_API) return ok({ pictures: [FERN] });
       if (method === "GET" && input === IMAGES_API) return ok({ images: [{ id: "img1", title: "Fern at dusk", workspaceId: "ws 1", filename: "a.png" }], nextCursor: "c2" });
       if (method === "GET" && input === `${IMAGES_API}?cursor=c2`) return ok({ images: [{ id: "img2", title: "", workspaceId: "ws1", filename: "b.png" }], nextCursor: null });
-      if (method === "POST" && input === `${PICTURES_API}/from-image`) return ok({ picture: LEAF }, 201);
+      // The brand's Images, through the signed in proxy: one there, one deleted since.
+      if (method === "GET" && input === "/api/admin/workspace/ws%201/asset/a.png") return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/png" } });
+      if (method === "GET" && input === "/api/admin/workspace/ws1/asset/b.png") return new Response("not found", { status: 404 });
       if (method === "POST" && input === PICTURES_API) return ok({ picture: UPLOADED }, 201);
       if (method === "DELETE") return ok({ error: "picture_in_use", message: PAGE_PICTURE_WORDS.inUse }, 409);
       return ok({ error: "offline" }, 503);
@@ -69,6 +71,32 @@ function routes(over: Partial<Record<string, () => Response>> = {}) {
   );
 }
 
+/** A browser that can draw: each picture loads 3000 by 2000, and every encoding is `bytes` long. */
+function canDraw(bytes: number) {
+  vi.stubGlobal(
+    "Image",
+    class {
+      naturalWidth = 3000;
+      naturalHeight = 2000;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_v: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+    },
+  );
+  // jsdom has no object URLs.
+  Object.assign(URL, { createObjectURL: () => "blob:picked", revokeObjectURL: () => {} });
+  const drawn: Array<[number, number]> = [];
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) {
+    return {
+      drawImage: () => drawn.push([this.width, this.height]),
+      getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4).fill(255) }),
+    } as unknown as CanvasRenderingContext2D;
+  } as never);
+  vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((cb: BlobCallback, mime?: string) => cb(new Blob([new Uint8Array(bytes)], { type: mime })));
+  return drawn;
+}
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   Element.prototype.scrollIntoView = () => {};
@@ -91,11 +119,13 @@ describe("the picture picker", () => {
   const onUse = vi.fn();
   const onClose = vi.fn();
   const onTakeOff = vi.fn();
-  const open = async (current: { id: string; description: string } | null = null) => {
+  const onDeleted = vi.fn();
+  const open = async (current: { id: string; description: string } | null = null, held: string[] = []) => {
     onUse.mockReset();
     onClose.mockReset();
     onTakeOff.mockReset();
-    await act(async () => root.render(createElement(PicturePicker, { blockName: "Hero", current, onUse, onTakeOff: current ? onTakeOff : null, onClose })));
+    onDeleted.mockReset();
+    await act(async () => root.render(createElement(PicturePicker, { blockName: "Hero", current, held, onUse, onTakeOff: current ? onTakeOff : null, onClose, onDeleted })));
     await settle();
   };
 
@@ -138,8 +168,33 @@ describe("the picture picker", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it("starts the description empty for another picture, and the block's own for its own", async () => {
+    routes({ [`GET ${PICTURES_API}`]: () => new Response(JSON.stringify({ pictures: [FERN, LEAF] }), { status: 200 }) });
+    await open({ id: FERN.id, description: "A fern" });
+    const description = () => $<HTMLInputElement>("[data-yge-picker] input:not([type])")!;
+    await click($<HTMLInputElement>(`input[type=radio][value="${LEAF.id}"]`));
+    expect(description().value).toBe("");
+    await type(description(), "A leaf");
+    await click($<HTMLInputElement>(`input[type=radio][value="${FERN.id}"]`));
+    expect(description().value).toBe("A fern");
+  });
+
+  it("loads Images once, however quickly the tabs are switched", async () => {
+    let answer: (r: Response) => void = () => {};
+    routes({ [`GET ${IMAGES_API}`]: () => new Promise<Response>((r) => (answer = r)) });
+    await open();
+    await act(async () => button(W.pickerImagesTab)!.click());
+    await act(async () => button(W.pickerPageTab)!.click());
+    await act(async () => button(W.pickerImagesTab)!.click());
+    answer(new Response(JSON.stringify({ images: [{ id: "img1", title: "Fern at dusk", workspaceId: "ws 1", filename: "a.png" }], nextCursor: null }), { status: 200 }));
+    await settle();
+    expect(calls.filter((c) => c.url === IMAGES_API)).toHaveLength(1);
+    expect(host.querySelectorAll('[data-yge-copy="img1"]')).toHaveLength(1);
+  });
+
   it("says a copy from Images is public before anything is copied, then copies one and picks it", async () => {
     routes();
+    const drawn = canDraw(300_000);
     await open();
     await click(button(W.pickerImagesTab));
     const panel = $("[role=tabpanel]")!;
@@ -152,21 +207,41 @@ describe("the picture picker", () => {
     expect(copyButton.textContent).toBe(W.pickerCopyShort);
     // Shown through the signed in proxy, never a public address.
     expect(panel.querySelector("img")!.getAttribute("src")).toBe("/api/admin/workspace/ws%201/asset/a.png");
-    expect(calls.some((c) => c.url.includes("from-image"))).toBe(false);
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
     // More images, an untitled one named as such.
     await click(button(W.pickerMore));
     expect($('[data-yge-copy="img2"]')!.getAttribute("aria-label")).toBe(W.pickerCopy(W.pickerUntitled));
     expect(button(W.pickerMore)).toBeNull();
 
+    // An image deleted from Images since: it says so and leaves the list.
+    await click($('[data-yge-copy="img2"]'));
+    expect(said()).toBe(PAGE_PICTURE_WORDS.imageGone);
+    expect($('[data-yge-copy="img2"]')).toBeNull();
+
     await click($('[data-yge-copy="img1"]'));
-    const copied = calls.find((c) => c.url === `${PICTURES_API}/from-image`)!;
-    expect(JSON.parse(copied.body as string)).toEqual({ imageId: "img1" });
+    // Read privately, drawn again here (so a phone photo turns the right way up), then sent as an upload.
+    expect(calls.some((c) => c.url === "/api/admin/workspace/ws%201/asset/a.png")).toBe(true);
+    expect(drawn[0]).toEqual([2000, 1333]);
+    const sent = calls.find((c) => c.method === "POST" && c.url === PICTURES_API)!.body as FormData;
+    expect((sent.get("file") as File).name).toBe("Fern at dusk.jpg");
+    expect((sent.get("file") as File).size).toBe(300_000);
     // Back on Page pictures, with the copy picked and the keyboard on the tab.
     expect(document.activeElement?.textContent).toBe(W.pickerPageTab);
     expect(said()).toBe(W.pickerCopied);
-    expect($<HTMLInputElement>(`input[type=radio][value="${LEAF.id}"]`)!.checked).toBe(true);
+    expect($<HTMLInputElement>(`input[type=radio][value="${UPLOADED.id}"]`)!.checked).toBe(true);
     await click($("[data-yge-use]"));
-    expect(onUse).toHaveBeenCalledWith({ id: LEAF.id, description: "" }, LEAF);
+    expect(onUse).toHaveBeenCalledWith({ id: UPLOADED.id, description: "" }, UPLOADED);
+  });
+
+  it("won't delete a picture the draft holds before it has saved, and tells the page when one is deleted", async () => {
+    routes({ [`DELETE ${PICTURES_API}/${FERN.id}`]: () => new Response(JSON.stringify({ ok: true }), { status: 200 }) });
+    await open(null, [FERN.id]);
+    await click($(`[data-yge-delete="${FERN.id}"]`));
+    expect(said()).toBe(PAGE_PICTURE_WORDS.inUse);
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+    await open(null, []);
+    await click($(`[data-yge-delete="${FERN.id}"]`));
+    expect(onDeleted).toHaveBeenCalledWith(FERN.id);
   });
 
   it("says why a picture can't be deleted while a page uses it, in the route's own words", async () => {
@@ -191,32 +266,6 @@ describe("the picture picker", () => {
   });
 
   describe("uploading", () => {
-    /** A browser that can draw: each picture loads 3000 by 2000, and every encoding is `bytes` long. */
-    function canDraw(bytes: number) {
-      vi.stubGlobal(
-        "Image",
-        class {
-          naturalWidth = 3000;
-          naturalHeight = 2000;
-          onload: (() => void) | null = null;
-          onerror: (() => void) | null = null;
-          set src(_v: string) {
-            queueMicrotask(() => this.onload?.());
-          }
-        },
-      );
-      // jsdom has no object URLs.
-      Object.assign(URL, { createObjectURL: () => "blob:picked", revokeObjectURL: () => {} });
-      const drawn: Array<[number, number]> = [];
-      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) {
-        return {
-          drawImage: () => drawn.push([this.width, this.height]),
-          getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4).fill(255) }),
-        } as unknown as CanvasRenderingContext2D;
-      } as never);
-      vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((cb: BlobCallback, mime?: string) => cb(new Blob([new Uint8Array(bytes)], { type: mime })));
-      return drawn;
-    }
     const pick = (file: File) =>
       act(async () => {
         const input = $<HTMLInputElement>("[data-yge-upload]")!;
@@ -312,6 +361,44 @@ describe("the picture picker in the full editor", () => {
     await click(button(W.pickerTakeOff));
     expect($("img.ygp-hero-picture")).toBeNull();
     expect(document.activeElement?.textContent).toBe(W.choosePicture);
+  });
+
+  it("keeps Ctrl Z in its description to the field, so the page's Undo doesn't run behind it", async () => {
+    await click($('[data-yge-choose="hero"]'));
+    await click($<HTMLInputElement>(`input[type=radio][value="${FERN.id}"]`));
+    await click($("[data-yge-use]"));
+    expect($("img.ygp-hero-picture")).not.toBeNull();
+    await click($('[data-yge-choose="hero"]'));
+    const description = $<HTMLInputElement>("[data-yge-picker] input:not([type])")!;
+    description.focus();
+    await act(async () => {
+      description.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
+    });
+    expect($("[data-yge-picker]")).not.toBeNull();
+    expect($("img.ygp-hero-picture")).not.toBeNull();
+  });
+
+  it("stops drawing a picture deleted in the picker", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if ((init?.method ?? "GET") === "GET" && url === PICTURES_API) return new Response(JSON.stringify({ pictures: [FERN] }), { status: 200 });
+        if (init?.method === "DELETE") return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        return new Response(JSON.stringify({ error: "offline" }), { status: 503 });
+      }),
+    );
+    await click($('[data-yge-choose="hero"]'));
+    await click($<HTMLInputElement>(`input[type=radio][value="${FERN.id}"]`));
+    await click($("[data-yge-use]"));
+    await click($('[data-yge-choose="hero"]'));
+    await click(button(W.pickerTakeOff));
+    await click($('[data-yge-choose="hero"]'));
+    await click($(`[data-yge-delete="${FERN.id}"]`));
+    await click(button(W.pickerCancel));
+    // Undo brings the deleted picture's id back, and the page draws no picture for it.
+    await click(button(W.undo));
+    expect($("img.ygp-hero-picture")).toBeNull();
+    expect($('[data-yge-choose="hero"]')!.textContent).toBe(W.changePicture);
   });
 
   it("closes on Cancel without changing the page", async () => {

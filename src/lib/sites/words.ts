@@ -421,7 +421,7 @@ export const SITE_EDITOR_WORDS = {
   // View a version (SITES_FULL_EDITOR_ENABLED).
   view: "View",
   viewLabel: (n: number) => `View version ${n}`,
-  viewingLine: (n: number, day: string) => `You're looking at version ${n}, from ${day}. Nothing changes until you restore it.`,
+  viewingLine: (n: number, day: string, restorable: boolean) => `You're looking at version ${n}, from ${day}.${restorable ? " Nothing changes until you restore it." : ""}`,
   backToDraft: "Back to your draft",
   viewFailed: "Couldn't open that version. Try again.",
   restoreGone: (count: number) =>

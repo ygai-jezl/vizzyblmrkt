@@ -123,26 +123,38 @@ function webpChunks(b: Uint8Array): WebpChunk[] | null {
   return i === riffEnd && chunks.length > 0 ? chunks : null;
 }
 
-/**
- * The canvas size from the first chunk: VP8X holds width and height less one (24 bits each, at 4
- * and 7); a lossy VP8 frame holds them after its start code (14 bits each, at 6 and 8); a lossless
- * VP8L holds them less one after its signature byte (14 bits each).
- */
-function webpSize(b: Uint8Array): ImageSize | null {
-  const first = webpChunks(b)?.[0];
-  if (!first) return null;
-  const p = first.payload;
-  if (first.type === "VP8X") return p.length >= 10 ? sized(le24(p, 4) + 1, le24(p, 7) + 1) : null;
-  if (first.type === "VP8 ") {
+/** A VP8 or VP8L frame's own size: a lossy frame holds it after its start code (14 bits each, at 6 and 8); a lossless one holds it less one after its signature byte (14 bits each). */
+function frameSize(chunk: WebpChunk): ImageSize | null {
+  const p = chunk.payload;
+  if (chunk.type === "VP8 ") {
     if (p.length < 10 || p[3] !== 0x9d || p[4] !== 0x01 || p[5] !== 0x2a) return null;
     return sized(le16(p, 6) & 0x3fff, le16(p, 8) & 0x3fff);
   }
-  if (first.type === "VP8L") {
+  if (chunk.type === "VP8L") {
     if (p.length < 5 || p[0] !== 0x2f) return null;
     const bits = le32(p, 1);
     return sized((bits & 0x3fff) + 1, ((bits >>> 14) & 0x3fff) + 1);
   }
   return null;
+}
+
+/**
+ * The picture's size. A simple file is one VP8 or VP8L frame, which holds it. An extended file
+ * starts with VP8X, whose canvas holds width and height less one (24 bits each, at 4 and 7); its
+ * frame must be the canvas's size, as decoders require, so a small canvas can't hide a huge frame.
+ */
+function webpSize(b: Uint8Array): ImageSize | null {
+  const chunks = webpChunks(b);
+  const first = chunks?.[0];
+  if (!chunks || !first) return null;
+  if (first.type !== "VP8X") return frameSize(first);
+  const p = first.payload;
+  if (p.length < 10) return null;
+  const canvas = sized(le24(p, 4) + 1, le24(p, 7) + 1);
+  const frame = chunks.find((c) => c.type === "VP8 " || c.type === "VP8L");
+  if (!canvas || !frame) return null;
+  const own = frameSize(frame);
+  return own && own.width === canvas.width && own.height === canvas.height ? canvas : null;
 }
 
 /** The WebP chunks that draw a still picture as it looks. */

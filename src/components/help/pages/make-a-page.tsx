@@ -183,7 +183,7 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
             <li>
               In <strong>{W.pickerPageTab}</strong>, pick one of your page pictures, or press <strong>{W.pickerUpload}</strong> to add one.
               Or open <strong>{W.pickerImagesTab}</strong> and press <strong>{W.pickerCopyShort}</strong> on one of your brand&apos;s images
-              in YouGrow.
+              in YouGrow: it is made smaller and kept the same way as an upload.
             </li>
             <li>
               In <strong>{W.fields.pictureDescription}</strong>, say what the picture shows, then press <strong>{W.pickerUse}</strong>.
@@ -192,7 +192,7 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
           <UL>
             <li>
               Before a picture leaves your device, your browser makes it smaller: at most 2,000 pixels wide, and about 1 MB when it can
-              be. A photo is saved again, so it turns the right way up. Pictures with see-through parts stay PNG.
+              be. A photo is saved again, so it turns the right way up. Pictures with see-through parts keep them.
             </li>
             <li>
               PNG, JPG and WebP pictures that don&apos;t move. Each can be up to 4 MB and {PAGE_PICTURE_LIMITS.width.toLocaleString("en-GB")}{" "}
@@ -219,8 +219,9 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
               <strong>{W.undo}</strong> takes back a picture as it takes back any change.
             </li>
             <li>
-              <strong>{W.pickerDeleteShort}</strong> in {W.pickerPageTab} deletes a picture for good. A picture on a draft or a live page
-              can&apos;t be deleted until it&apos;s taken off. An older version that had it shows without it.
+              <strong>{W.pickerDeleteShort}</strong> in {W.pickerPageTab} deletes a picture for good. A picture in a draft can&apos;t be
+              deleted until it&apos;s taken off, and one on a live page until you publish without it. An older version that had it shows
+              without it.
             </li>
             <li>
               The checks count pictures apart from the page, and give advice once a page&apos;s pictures come to more than{" "}
@@ -450,7 +451,7 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
             ? ([
                 [CHECK_WORDS.leaderboardOff, <>Advice. The block stays off the page until the leaderboard is on.</>],
                 [checkLine(CHECK_WORDS.pictureDescription, { field: "The Image band's picture" }), <>Advice. Press {W.changePicture} and fill in {W.fields.pictureDescription}.</>],
-                [checkLine(CHECK_WORDS.pictureWeight, { page: "96", pictures: "1,380" }), <>Advice. Upload a smaller copy, or use the picture on fewer blocks.</>],
+                [checkLine(CHECK_WORDS.pictureWeight, { page: "96", pictures: "1,380" }), <>Advice. Upload a smaller copy of the picture, or use fewer pictures.</>],
               ] as Array<[string, ReactNode]>)
             : []),
         ]}
@@ -502,7 +503,7 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
       {full ? (
         <P>
           Press <strong>{W.view}</strong> on any version to look at it in place of the draft. A line at the top says which version and
-          when, for example &quot;{W.viewingLine(2, "10 Dec")}&quot; Press <strong>{SITE_PAGE_WORDS.restore}</strong> there to put it
+          when, for example &quot;{W.viewingLine(2, "10 Dec", true)}&quot; Press <strong>{SITE_PAGE_WORDS.restore}</strong> there to put it
           back, or <strong>{W.backToDraft}</strong> to return to the draft just as you left it. If pictures in it were deleted since,
           Restore says so first. Everyone on the team can look at a version.
         </P>
@@ -549,9 +550,9 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
                 [PAGE_PICTURE_WORDS.cantRead, <>Save one frame as a still picture, then upload that.</>],
                 [PAGE_PICTURE_WORDS.badSize, <>Save a smaller copy and upload that.</>],
                 [PAGE_PICTURE_WORDS.limit, <>Delete a picture you no longer use in {W.pickerPageTab}.</>],
-                [PAGE_PICTURE_WORDS.inUse, <>Take it off every block and draft that has it, then delete it.</>],
-                [PAGE_PICTURE_WORDS.imageGone, <>Someone deleted it from Images. Open {W.pickerImagesTab} again to see what&apos;s left.</>],
                 [PAGE_PICTURE_WORDS.failed, <>Try again in a minute.</>],
+                [PAGE_PICTURE_WORDS.inUse, <>Take it off every block that has it. If the live page shows it, publish without it too. Then delete it.</>],
+                [PAGE_PICTURE_WORDS.imageGone, <>Someone deleted it from Images, so it leaves the list. Close the picker and open it again to see the rest as they are now.</>],
                 [W.pickerFailed, <>Check your connection, then try again.</>],
                 [W.viewFailed, <>Check your connection, then press {W.view} again.</>],
                 [W.restoreGone(1), <>Restore goes ahead without it. Afterwards, choose another picture for that block if you want one.</>],

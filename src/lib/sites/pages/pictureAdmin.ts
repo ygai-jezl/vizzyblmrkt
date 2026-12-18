@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
-import { z } from "zod";
 import { getAdminContext } from "@/lib/auth/session";
 import { brandAssetPublicUrl } from "@/lib/content/brandKit";
 import { readImageSize, stripImageMetadata } from "@/lib/email/imageSize";
@@ -9,7 +8,7 @@ import { forTenant } from "@/lib/tenant";
 import { deleteBrandAssetBytes, storeBrandAsset } from "@/lib/tenant/brandAssetStore";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { BrandAsset } from "@/lib/types/brandAsset";
-import { readWorkspaceAsset, sniffImageMime } from "@/lib/workspace/assetStore";
+import { sniffImageMime } from "@/lib/workspace/assetStore";
 import { PAGE_PICTURE_LIMITS, type PagePictureChoice } from "../blocks/pictures";
 import { pictureIdsOf } from "../blocks/schema";
 import { isSitesFullEditorEnabled } from "../flags";
@@ -19,7 +18,9 @@ import { sitePageVersionId } from "@/lib/types/sitePage";
 /**
  * An idea page's pictures (SITES_FULL_EDITOR_ENABLED): the brand's own, kept as brand assets of the
  * kind `page` and served publicly, since a page shows them to everyone. Members may look; only
- * admins add, copy from Images or delete. Gate: origin, switch (503 while off), sign-in, role,
+ * admins add or delete. A copy from the brand's Images is made in the browser and arrives as an
+ * upload, so it is turned the right way up and made smaller like any other. Gate: origin, switch
+ * (503 while off), sign-in, role,
  * then input. Every picture is a still PNG, JPEG or WebP by its bytes, stored without its
  * metadata (EXIF, GPS, XMP, text chunks), with its pixel size, and the brand keeps at most
  * PAGE_PICTURE_LIMITS.count. A picture a page draft or a live version uses can't be deleted.
@@ -57,9 +58,15 @@ export function pictureChoice(row: BrandAsset): PagePictureChoice {
   };
 }
 
+/**
+ * How many the list shows: past the cap, so any extras (two uploads at the same moment can pass
+ * it) can still be seen and deleted.
+ */
+export const PAGE_PICTURES_LISTED = 100;
+
 /** The brand's page pictures, newest first, on the (tenantId, category, createdAt) index brand_assets already has. */
 async function listPictures(ctx: TenantContext, deps: PictureAdminDeps): Promise<BrandAsset[]> {
-  return forTenant(ctx, deps.db).brandAssets.find({ where: [["category", "==", "page"]], orderBy: [["createdAt", "desc"]], limit: PAGE_PICTURE_LIMITS.count });
+  return forTenant(ctx, deps.db).brandAssets.find({ where: [["category", "==", "page"]], orderBy: [["createdAt", "desc"]], limit: PAGE_PICTURES_LISTED });
 }
 
 /** GET: the brand's page pictures. Members may look. */
@@ -95,14 +102,15 @@ async function addPicture(ctx: TenantContext, bytes: Buffer, title: string, deps
   if (!clean || !size) return refuse(400, "bad_type", W.cantRead);
   if (size.width > PAGE_PICTURE_LIMITS.width || size.height > PAGE_PICTURE_LIMITS.height) return refuse(400, "bad_size", W.badSize);
 
-  // The cap from one index-free read; a read that fails skips it rather than blocking.
-  let count: number | null = null;
+  // The cap from one index-free read; a read that fails adds nothing, so the cap always holds.
+  let count: number;
   try {
     count = (await forTenant(ctx, deps.db).brandAssets.find({ where: [["category", "==", "page"]], limit: PAGE_PICTURE_LIMITS.count + 1 })).length;
-  } catch {
-    count = null;
+  } catch (err) {
+    console.error("[sites] page picture count failed", err);
+    return refuse(502, "count_failed", W.failed);
   }
-  if (count !== null && count >= PAGE_PICTURE_LIMITS.count) return refuse(409, "limit_reached", W.limit);
+  if (count >= PAGE_PICTURE_LIMITS.count) return refuse(409, "limit_reached", W.limit);
 
   const stored = await storeBrandAsset(ctx.tenantId, "page", clean, sniffed);
   if (!stored.ok) return refuse(stored.reason === "no_asset_bucket" ? 503 : 502, stored.reason, W.failed);
@@ -135,24 +143,6 @@ export async function handleUploadPagePicture(req: Request, deps: PictureAdminDe
   if (!file || !(file instanceof File) || file.size === 0) return refuse(400, "invalid_input");
   if (file.size > PAGE_PICTURE_LIMITS.bytes) return refuse(413, "too_large", W.tooLarge);
   return addPicture(g.ctx, Buffer.from(await file.arrayBuffer()), pictureTitle(file.name, "Page picture"), deps);
-}
-
-const FromImageSchema = z.object({ imageId: z.string().min(1).max(128) }).strict();
-
-/**
- * POST: copy one of the brand's own Images (by id) into its page pictures, stripped, so it can be
- * shown in public. The image in Images stays as it was, private. Admins only.
- */
-export async function handleCopyImageToPagePictures(req: Request, deps: PictureAdminDeps = {}): Promise<Response> {
-  const g = await gate(req, true);
-  if (!g.ok) return g.response;
-  const parsed = FromImageSchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return refuse(400, "invalid_input");
-  const image = await forTenant(g.ctx, deps.db).imageAssets.getById(parsed.data.imageId).catch(() => null);
-  if (!image) return refuse(404, "not_found");
-  const asset = await readWorkspaceAsset(g.ctx.tenantId, image.workspaceId, image.filename);
-  if (!asset) return refuse(404, "image_gone", W.imageGone);
-  return addPicture(g.ctx, asset.bytes, pictureTitle(image.title, "Image"), deps);
 }
 
 /** Whether any of the brand's page drafts or live versions holds the picture. */

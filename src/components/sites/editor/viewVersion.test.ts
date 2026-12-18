@@ -121,7 +121,7 @@ describe("View a version", () => {
 
     expect(calls.at(-1)).toMatchObject({ method: "GET", url: `${API}/versions/1` });
     const shown = $('[data-yge-viewing="1"]')!;
-    const line = W.viewingLine(1, versionShortDay(PUBLISHED));
+    const line = W.viewingLine(1, versionShortDay(PUBLISHED), true);
     expect(line).toContain("Nothing changes until you restore it.");
     expect(document.activeElement?.textContent).toBe(line);
     expect(shown.textContent).toContain("Version one's heading");
@@ -130,6 +130,22 @@ describe("View a version", () => {
     expect($("[contenteditable]")).toBeNull();
     expect($('[data-yge-fields="hero"]')).toBeNull();
     expect((button(SITE_PAGE_WORDS.publish) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("closes an open Publish and the picture picker, so nothing waits behind the version", async () => {
+    routes();
+    await render();
+    await click(button(SITE_PAGE_WORDS.publish));
+    const publishTitle = sitePageLine(SITE_PAGE_WORDS.publishTitle, { n: 3 });
+    expect(host.textContent).toContain(publishTitle);
+    await click($('[data-yge-choose="hero"]'));
+    expect($("[data-yge-picker]")).not.toBeNull();
+    await click($('[data-yge-view="1"]'));
+    expect(host.textContent).not.toContain(publishTitle);
+    expect($("[data-yge-picker]")).toBeNull();
+    await click(button(W.backToDraft));
+    expect($("[data-yge-picker]")).toBeNull();
+    expect(host.textContent).not.toContain(publishTitle);
   });
 
   it("goes Back to the draft as it was, with the keyboard back on View", async () => {
@@ -182,7 +198,9 @@ describe("View a version", () => {
     // Looking at another version closes the dialog and moves the keyboard to its line.
     await click($('[data-yge-view="2"]'));
     expect($("[data-yge-restore]")).toBeNull();
-    expect(document.activeElement?.textContent).toBe(W.viewingLine(2, versionShortDay(versions[0]!.publishedAt)));
+    // The live version can't be restored, so its line doesn't speak of restoring.
+    expect(document.activeElement?.textContent).toBe(W.viewingLine(2, versionShortDay(versions[0]!.publishedAt), false));
+    expect(document.activeElement?.textContent).not.toContain("restore");
     expect([...host.querySelectorAll('[data-yge-viewing="2"] button')].map((b) => b.textContent)).toEqual([W.backToDraft]);
   });
 

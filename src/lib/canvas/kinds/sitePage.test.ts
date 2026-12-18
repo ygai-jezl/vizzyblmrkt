@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { generateJsonWithSchema } from "@/lib/agents/gemini";
 import { loadThemeInput, type ThemeInput } from "@/lib/raise/docs/theme";
 import { blockOf } from "@/lib/sites/blocks/schema";
-import { getSitePage, makeSitePage } from "@/lib/sites/pages/service";
+import { setHidden } from "@/lib/sites/blocks/order";
+import { getSitePage, makeSitePage, saveSitePageDraft } from "@/lib/sites/pages/service";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { RateLimitConfig } from "@/lib/tenant/rateLimit";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
@@ -197,6 +198,22 @@ describe("site_page canvas kind", () => {
     expect(await call(A, { mode: "write", look: "paper", replace: true, scope: { campaignId: "box" } })).toMatchObject({ ok: true, saved: "rewritten" });
     // A whole draft is counted as a Vizzy build by the chat, never here.
     expect(counted).toEqual([]);
+  });
+
+  it("keeps a block the person hid hidden, in the plan and in the draft Vizzy writes", async () => {
+    expect(await call(A, { mode: "write", look: "paper", scope: { campaignId: "box" } })).toMatchObject({ ok: true, saved: "created" });
+    const page = (await getSitePage(A, "box", { db }))!;
+    const faq = page.draft.blocks.find((b) => b.kind === "faq")!;
+    const hid = await saveSitePageDraft(A, "box", setHidden(page.draft, faq.id, true), { db, tenant, check: async () => [], nowMs: NOW + 1000, expectUpdatedAt: page.updatedAt });
+    expect(hid.ok).toBe(true);
+
+    const plan = await call(A, { mode: "plan", scope: { campaignId: "box" } });
+    expect(plan.ok && plan.summary).toContain("FAQ kept hidden, as you hid it");
+    expect(plan.ok && plan.card.outline?.find((o) => o.name === "FAQ")).toMatchObject({ shown: false });
+
+    expect(await call(A, { mode: "write", look: "paper", replace: true, scope: { campaignId: "box" } })).toMatchObject({ ok: true, saved: "rewritten" });
+    const after = (await getSitePage(A, "box", { db }))!.draft.blocks.find((b) => b.kind === "faq")!;
+    expect(after).toMatchObject({ id: faq.id, hidden: true, items: [{ answer: "We replace it free within 14 days." }] });
   });
 
   it("passes a failed write through, saving and counting nothing", async () => {

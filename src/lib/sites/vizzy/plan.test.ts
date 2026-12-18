@@ -250,4 +250,22 @@ describe("planPage", () => {
     expect(plan.blocks.map((b) => b.kind)).toEqual(["hero", "faq", "waitlist", "proof", "footer"]);
     expect(planPage(sources(), null, theme, allRead).blocks.map((b) => b.kind)).toEqual(["hero", "waitlist", "count", "proof", "faq", "footer"]);
   });
+
+  it("says a block the person hid stays hidden, even with words to draw on", () => {
+    const block = (kind: string, extra: Record<string, unknown> = {}) => ({ id: `b_${kind}`, kind, ...extra });
+    const draft = { look: "clean", blocks: [block("hero"), block("waitlist"), block("count", { hidden: true }), block("proof", { hidden: false }), block("faq", { hidden: true }), block("footer")] };
+    const plan = planPage(sources(), { draftChanged: false, liveVersion: 1, draft } as unknown as SitePage, theme, allRead);
+    expect(plan.blocks.map((b) => [b.kind, b.shown, b.kept])).toEqual([
+      ["hero", true, false],
+      ["waitlist", true, false],
+      ["count", false, true],
+      ["proof", true, false],
+      ["faq", false, true],
+      ["footer", true, false],
+    ]);
+    expect(plan.blocks[4]!.says).toBe(PLAN_WORDS.keptHidden);
+    expect(plan.blocks[3]!.says).toBe(PLAN_WORDS.proof(2, "Tester calls, March"));
+    // A new page has nothing the person hid.
+    expect(planPage(sources(), null, theme, allRead).blocks.every((b) => !b.kept)).toBe(true);
+  });
 });

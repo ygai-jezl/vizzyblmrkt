@@ -15,6 +15,7 @@ export const PLAN_WORDS = {
   faq: (n: number) => `${n === 1 ? "1 question" : `${n} questions`} from your brand map that your knowledge or the idea answers`,
   faqHidden: "hidden: none of your brand map's questions are answered in your knowledge yet",
   footer: "your name, privacy policy and contact",
+  keptHidden: "kept hidden, as you hid it. Vizzy writes its words for when you show it",
 } as const;
 
 /** Why a look is dealt. */
@@ -63,8 +64,13 @@ export const OUTLINE_WORDS = {
 
 /** What Vizzy is told after each call, to pass on in its own words. */
 export const SAY_WORDS = {
-  planned: (idea: string, looks: string[], hidden: string[]) =>
-    `Plan ready for ${idea}'s page: ${hidden.length ? `${hidden.join(" and ")} hidden, as there is nothing to draw on yet` : "all six blocks shown"}. Looks: ${looks.join(", ")}. Pick a look and press Write the draft. Nothing is written or charged until then.`,
+  planned: (idea: string, looks: string[], hidden: string[], kept: string[]) => {
+    const parts = [
+      ...(kept.length ? [`${kept.join(" and ")} kept hidden, as you hid ${kept.length === 1 ? "it" : "them"}`] : []),
+      ...(hidden.length ? [`${hidden.join(" and ")} hidden, as there is nothing to draw on yet`] : []),
+    ];
+    return `Plan ready for ${idea}'s page: ${parts.length ? parts.join("; ") : "all six blocks shown"}. Looks: ${looks.join(", ")}. Pick a look and press Write the draft. Nothing is written or charged until then.`;
+  },
   plannedReplaces: "Writing replaces the draft that isn't published; a live page stays as it is.",
   noLooks: "None of the six looks reads well in the brand's colours. Change the colours on Brand kit, then plan again.",
   note: (ask: string) => `Vizzy writes it with this note: ${ask}`,

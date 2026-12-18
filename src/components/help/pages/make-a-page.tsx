@@ -305,6 +305,10 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
               <strong>{CARD_WORDS.replace}</strong>. Writing replaces that draft; a live page stays as it is.
             </li>
             <li>
+              A block you hid stays hidden when Vizzy writes. The plan says it is kept hidden, and Vizzy still writes its words, so
+              they&apos;re ready if you show it again.
+            </li>
+            <li>
               When you have the editor open as Vizzy changes the draft, the editor shows the change if you had nothing waiting to
               save, and <strong>{SITE_EDITOR_WORDS.undo}</strong> brings back your words from before it. If you had, or Publish or
               Restore is open, it asks you to reload the page first, and Publish won&apos;t go ahead with a draft you haven&apos;t seen.

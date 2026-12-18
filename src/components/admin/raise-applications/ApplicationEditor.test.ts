@@ -119,7 +119,7 @@ describe("asking for an application's cap table", () => {
 
 // The owner's rule: when a save couldn't check the numbers against the cap table, the person is told.
 describe("a save or a new application that couldn't read the cap table whole says so", () => {
-  const NOTICE = "We couldn't read all of your cap table in Ledgerly for this save, so the numbers in these answers couldn't all be checked.";
+  const NOTICE = "We couldn't read all of your cap table in Ledgerly, so some numbers weren't checked.";
   it("says Saved, then the save's notice when it has one", () => {
     expect(savedNote()).toBe("Saved");
     expect(savedNote(NOTICE)).toBe(`Saved. ${NOTICE}`);

@@ -218,8 +218,11 @@ export default function ApplicationDraftsHelp({
           [APPLICATION_MESSAGES.not_included!, "Ask whoever runs your YouGrow to add the Raise kit to your plan."],
           ...(raiseCapTable
             ? ([
-                [CAP_TABLE_COPY.saveNotice(""), "Your answers are saved. Check each figure in them before you share them, and save again once your cap table tool can be read to have them checked."],
-                [CAP_TABLE_COPY.nameNotice(""), "Open the application from the link. Rename it once your cap table tool can be read to have its name checked again."],
+                [
+                  CAP_TABLE_COPY.saveNotice(""),
+                  "Your answers are saved. Check each figure in them before you share them. Saving again changes nothing: change an answer's words while your cap table tool can be read to have it checked again. When the list says your tool gives some amounts with no currency or a round's cash in more than one entry, it is never read whole until that changes in the tool, so until then an answer with a number stays out of brand search.",
+                ],
+                [CAP_TABLE_COPY.nameNotice(""), "Open the application from the link. Change its name while your cap table tool can be read to have it checked again."],
               ] as Array<[string, string]>)
             : []),
         ]}

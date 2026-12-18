@@ -179,7 +179,7 @@ def test_a_save_that_left_a_persons_answer_says_which_and_to_ask_first(monkeypat
 
 
 def test_a_save_that_couldnt_read_the_cap_table_whole_carries_the_apps_words_for_vizzy_to_say(monkeypatch):
-    notice = "We couldn't read all of your cap table in Ledgerly for this save, so the numbers in these answers couldn't all be checked. An answer with a number stays out of brand search until you change it while Ledgerly can be read. Check any figures before you share them."
+    notice = "We couldn't read all of your cap table in Ledgerly, so some numbers weren't checked. An answer or a name with a number stays out of brand search until you change it while Ledgerly can be read. Check any figures before you share them."
     body = {"ok": True, "id": APP, "card": {"stats": [{"label": "version", "value": 3}], "unchecked": notice}, "summary": f"Saved 1 answer as version 3. Nothing to check. {notice}", "warnings": [notice], "capNotice": notice}
     _capture(monkeypatch, body=body)
     out = rt.answer_raise_application(APP, 2, [{"question_id": Q1, "answer": "We raised $1,500,000."}], _ctx(ON))

@@ -195,7 +195,7 @@ describe("the cap table in application drafts", () => {
   it("tells the person on every save that couldn't read the cap table whole, whatever the reason, and Vizzy in its result", async () => {
     const id = await make();
     const notice = (r: { body: unknown }) => (r.body as { capNotice?: string }).capNotice;
-    const words = "We couldn't read all of your cap table in Ledgerly for this save, so the numbers in these answers couldn't all be checked. An answer with a number stays out of brand search until you change it while Ledgerly can be read. Check any figures before you share them.";
+    const words = "We couldn't read all of your cap table in Ledgerly, so some numbers weren't checked. An answer or a name with a number stays out of brand search until you change it while Ledgerly can be read. Check any figures before you share them.";
     // Read whole, or no cap table connected: nothing went unchecked, so nothing to say.
     expect(notice(await saveAnswers(id, MONEY, ""))).toBeUndefined();
     expect(notice(await saveAnswers(id, MONEY, "We have 7,500 users.", { capTable: async () => null }))).toBeUndefined();
@@ -203,7 +203,7 @@ describe("the cap table in application drafts", () => {
     expect(notice(await saveAnswers(id, MONEY, "We have 7,600 users.", { capTable: async () => PARTIAL }))).toBe(words);
     expect(notice(await saveAnswers(id, MONEY, "We have 7,700 users.", { capTable: async () => UNREAD }))).toBe(words);
     const late = notice(await saveAnswers(id, MONEY, "We have 7,800 users.", { capTable: () => new Promise<CapOffer>(() => {}), capTableWaitMs: 20 }));
-    expect(late).toBe("We couldn't read all of your cap table for this save, so the numbers in these answers couldn't all be checked. An answer with a number stays out of brand search until you change it while your cap table tool can be read. Check any figures before you share them.");
+    expect(late).toBe("We couldn't read all of your cap table, so some numbers weren't checked. An answer or a name with a number stays out of brand search until you change it while your cap table tool can be read. Check any figures before you share them.");
     // Through the real reader: a list refused, failed or answered in a shape it doesn't read.
     const totals = listRead("cap_totals", [{ keys: { day: "2026-11-25" }, m: { capFullyDiluted: 10_000_000 } }], ["capFullyDiluted"]);
     for (const code of ["timeout", "busy", "role_refused", "unread_shape"]) {
@@ -223,7 +223,7 @@ describe("the cap table in application drafts", () => {
     expect(whole.ok && [whole.capNotice, whole.card.unchecked, whole.warnings.includes(words)]).toEqual([undefined, undefined, false]);
     // A new application whose name has a number: held and told when the cap table couldn't be read whole.
     const named = await applicationCreate(ACME, { name: "Seed at $1,500,000", paste: PASTE }, deps({ capTable: async () => UNREAD }));
-    expect(notice(named)).toBe("We couldn't read all of your cap table in Ledgerly just now, so this application's name stays out of brand search while it has a number that could be one of its figures. Change the name while Ledgerly can be read to have it checked again.");
+    expect(notice(named)).toBe("We couldn't read all of your cap table in Ledgerly, so this application's name stays out of brand search while it has a number that could be one of its figures. Change the name while Ledgerly can be read to have it checked again.");
     expect(notice(await applicationCreate(ACME, { name: "Seed at $1,500,000", paste: PASTE }, deps()))).toBeUndefined();
     expect(notice(await applicationCreate(ACME, { name: "Spring accelerator", paste: PASTE }, deps({ capTable: async () => UNREAD })))).toBeUndefined();
   });

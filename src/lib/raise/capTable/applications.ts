@@ -144,7 +144,7 @@ export function capHoldOf(cap: CapOffer): CapHold {
 
 /**
  * What a save tells the person when it couldn't read the cap table whole, for any reason (unread,
- * late, read in part): the numbers in its answers couldn't all be checked, and an answer with one
+ * late, read in part): some of its numbers weren't checked, and an answer or a name with one
  * stays out of brand search. `name` for a new application's name. Null when it read the cap table
  * whole, or the brand has none, so nothing went unchecked. Pure.
  */

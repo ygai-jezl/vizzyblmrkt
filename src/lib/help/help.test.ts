@@ -3360,6 +3360,10 @@ describe("The cap table in the Raise kit (RAISE_CAP_TABLE_ENABLED)", () => {
     expect(text).toContain("Every save like that says so beside Saved, and Vizzy says so in the chat, so you know to check the figures; a new application whose name has such a number says so before it opens.");
     expect(text).toContain(CAP_TABLE_COPY.saveNotice(""));
     expect(text).toContain(CAP_TABLE_COPY.nameNotice(""));
+    // Round 7: saving again lifts nothing, and a cap table never read whole keeps answers with a number out of search.
+    expect(text).toContain("Saving again changes nothing: change an answer's words while your cap table tool can be read to have it checked again.");
+    expect(text).toContain("it is never read whole until that changes in the tool, so until then an answer with a number stays out of brand search.");
+    expect(text).not.toContain("save again once");
     expect(md("application-drafts", { raiseCapTable: false, applicationsVizzy: true })).not.toContain(CAP_TABLE_COPY.saveNotice(""));
     // The shared reader's Known limits, as the hold meets them.
     expect(text).toContain("A number in kanji, one split across lines, and one in two parts with a comma between, such as $19 million, 850 thousand, are read in parts or not at all.");

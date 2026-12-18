@@ -730,12 +730,13 @@ const PRE = `(?<pre>(?<!${LETTER})(?:us\\$|ca\\$|au\\$|nz\\$|hk\\$|[casr]\\$|rs\
 // Lakh groups (15,00,000, kept only with ₹ or INR, and whole before a comma: "₹15,00,000, from"), comma groups, apostrophe groups (12'000'000), space
 // groups of exactly three digits after the first, as many as there are, with a decimal point or a decimal comma ("10 240 000 2 classes" is
 // 10,240,000 and 2, and "24 600 000,00 €" EUR 24,600,000, as French, Polish, Nordic and Portuguese money is written; two groups then four digits are a phone number, "415 555 0132", see digitsFound), two or more
-// dot groups (10.234.567), digits and a fraction sign or a fraction sign alone ("1\u00bd", "\u00be million"), or plain digits with one decimal mark ("0,01985", never 0,019 and 85; a group after a lone 0 is decimals, "0,145"). After
+// dot groups (10.234.567), one dot group with a decimal comma after it ("500.000,00 €" is EUR 500,000, as German, Spanish, Italian,
+// Danish, Dutch and Brazilian money under a million is written; never with more after it, "1.200,1.300"), digits and a fraction sign or a fraction sign alone ("1\u00bd", "\u00be million"), or plain digits with one decimal mark ("0,01985", never 0,019 and 85; a group after a lone 0 is decimals, "0,145"). After
 // a currency sign, a decimal with no leading zero too ($.21). Never the middle of a number: no digit,
 // dot or comma before it (a dot only after Rs that starts a word, as in Rs.1,98,50,000, never Mrs. or
 // hrs.), and no apostrophe group mark after a digit; a quote before a number ('19.85M USD') is fine.
 // After a plus sign, only a phone number's shapes are never read (see digitsFound).
-const NUM = `(?<![\\d,])(?<!(?<!(?<!${LETTER})rs)\\.)(?<!\\d['\\u2019])(?<num>\\d{1,2}(?:,\\d{2})+,\\d{3}(?!\\d|,\\d)(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d{3}){2,}(?:,\\d+)?|(?!0,)\\d{1,3}(?:,\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:['\\u2019]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?!\\d)(?:[.,]\\d+)?|\\d*[\\u00bc-\\u00be\\u2150-\\u215e]|\\d+(?:[.,]\\d+)?|(?<=${SIGN})\\.\\d+)`;
+const NUM = `(?<![\\d,])(?<!(?<!(?<!${LETTER})rs)\\.)(?<!\\d['\\u2019])(?<num>\\d{1,2}(?:,\\d{2})+,\\d{3}(?!\\d|,\\d)(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d{3}){2,}(?:,\\d+)?|(?!0\\.)\\d{1,3}\\.\\d{3},\\d+(?![.,]\\d)|(?!0,)\\d{1,3}(?:,\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:['\\u2019]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?!\\d)(?:[.,]\\d+)?|\\d*[\\u00bc-\\u00be\\u2150-\\u215e]|\\d+(?:[.,]\\d+)?|(?<=${SIGN})\\.\\d+)`;
 const LAKHS = /^\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d+)?$/;
 /** One dot group: a decimal or a group of thousands ("410.000"); after a lone 0 only a decimal ("0.145"). */
 const DOT_GROUP = /^(?!0\.)\d{1,3}\.\d{3}$/;
@@ -861,7 +862,7 @@ function numberOf(raw: string): { value: number; decimals: number; written: numb
   if (LAKHS.test(t)) {
     t = t.replace(/,/g, "");
     grouped = true;
-  } else if (/^\d{1,3}(?:\.\d{3}){2,}(?:,\d+)?$/.test(t)) {
+  } else if (/^\d{1,3}(?:\.\d{3}){2,}(?:,\d+)?$|^\d{1,3}\.\d{3},\d+$/.test(t)) {
     t = t.replace(/\./g, "").replace(",", ".");
     grouped = true;
   } else if (/^(?!0,)\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(t)) {

@@ -1568,10 +1568,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["CAP", "Tenemos 12 MDD en el cat\u00e1logo."], // Known limit: MDD as a private label.
   ["P1M", "100\ub9cc \uba85\ubaa9"], // Known limit: 명목 (nominal) read as 명, a count of people.
   ["CAP", "Tu sei milioni di volte"], // Known limit: a multiple word after di.
-  ["R14E5", "Wandeldarlehen: 500.000,00 \u20ac"],
-  ["R14E5", "Wandeldarlehen: 500.000,00\u00a0\u20ac"],
-  ["R14E5", "Notas convertibles: 500.000,00 \u20ac"],
-  ["R14B5", "M\u00fatuos convers\u00edveis: R$\u00a0500.000,00"],
   ["USD:24600000", "Valorisation post-money : 24 600 000 $US"],
   ["MXN:24600000", "Valuaci\u00f3n post-money: $24,600,000.00"],
   ["MXN:52000000", "Post-money (in millions of pesos): 52"],

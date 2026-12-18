@@ -715,6 +715,22 @@ describe("the cap table in application drafts", () => {
     expect(applicationVersion(after)).not.toBe(applicationVersion({ ...after, capNameHeld: undefined }));
   });
 
+  // Round 9 sweep (st_nameIndexed_samename): a new name held, while the old one was indexed with its figure.
+  it("drops the entry first when a person's save renames the application to a name it holds", async () => {
+    vi.stubEnv("SEARCH_INDEX_ENABLED", "true");
+    offer = null;
+    const r = await applicationCreate(ACME, { name: "Seed at $1,500,000", paste: PASTE }, deps());
+    const id = (r.body as { id: string }).id;
+    vi.mocked(removeFromIndex).mockClear();
+    offer = READ;
+    const app = (await readApplication(ACME, id, { db }))!;
+    await applicationSave(ACME, id, { baseVersion: app.version, name: "Seed at $1,500,000 (spring)", questions: app.questions.map((q) => ({ id: q.id, q: q.q, answer: q.answer ?? "" })) }, deps());
+    const after = (await readApplication(ACME, id, { db }))!;
+    expect(after.name).toBe("Seed at $1,500,000 (spring)");
+    expect(after.capNameHeld).toBe(true);
+    expect(vi.mocked(removeFromIndex).mock.calls.map((c) => c[2])).toEqual([id]);
+  });
+
   it("holds an unchanged name when Vizzy's save reads a figure in it, and says so", async () => {
     offer = null;
     const r = await applicationCreate(ACME, { name: "Seed at $1,500,000", paste: PASTE }, deps());

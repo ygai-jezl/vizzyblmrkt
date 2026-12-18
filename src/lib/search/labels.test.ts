@@ -5,12 +5,12 @@ describe("the Search card's groups", () => {
   it("leave out Decks while the Raise kit is off, so the card looks as it did before", () => {
     const off = shownGroups({ decks: false }).map((g) => g.label);
     expect(off).not.toContain("Decks");
-    expect(off).toEqual(KIND_GROUPS.filter((g) => g.key !== "decks" && g.key !== "voice_chats" && g.key !== "applications" && g.key !== "pages").map((g) => g.label));
+    expect(off).toEqual(KIND_GROUPS.filter((g) => g.key !== "decks" && g.key !== "voice_chats" && g.key !== "applications" && g.key !== "pages" && g.key !== "whats_new").map((g) => g.label));
   });
 
   it("show Decks last while it is on", () => {
     expect(shownGroups({ decks: true }).map((g) => g.label).at(-1)).toBe("Decks");
-    expect(shownGroups({ decks: true })).toHaveLength(KIND_GROUPS.length - 3);
+    expect(shownGroups({ decks: true })).toHaveLength(KIND_GROUPS.length - 4);
   });
 
   it("show Applications only while application drafts are on, after Decks", () => {
@@ -25,6 +25,13 @@ describe("the Search card's groups", () => {
     expect(shownGroups({ decks: false, pages: true }).map((g) => g.label)).toContain("Idea pages");
     expect(groupOf("page")).toBe("pages");
     expect(KIND_LABEL.page).toBe("Idea page");
+  });
+
+  it("show What's new only while What's new drafts are on", () => {
+    expect(shownGroups({ decks: false }).map((g) => g.label)).not.toContain("What's new");
+    expect(shownGroups({ decks: false, whatsNew: true }).map((g) => g.label)).toContain("What's new");
+    expect(groupOf("whats_new")).toBe("whats_new");
+    expect(KIND_LABEL.whats_new).toBe("What's new");
   });
 
   it("show Voice chats only when the server says the viewer may find them (ADR-0032)", () => {

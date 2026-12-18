@@ -55,6 +55,10 @@ import { boardStageHint, COMPANY_REMOVE, PASTE_MESSAGES, ROW_REASONS } from "@/l
 import { REVIEW_ORDER, REVIEW_SECTIONS } from "@/lib/review/summary";
 import { LOOP_RULES } from "@/lib/loops/registry";
 import { RETRO_HELP_HREF } from "@/lib/loops/retro/words";
+import { WHATS_NEW_HELP_A_DAY, WHATS_NEW_HELP_CREDITS } from "@/components/help/pages/whats-new-from-pull-requests";
+import { CURRENT_CREDIT_TABLE } from "@/lib/plans/credits";
+import { WHATS_NEW_DRAFTS_A_DAY, WHATS_NEW_KINDS } from "@/lib/types/whatsNew";
+import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
 import { NO_FEED_MESSAGE, NO_SOURCE_NAMED, NONE_READ_YET, NOT_SORTED, SIGNAL_NEEDS, THEIR_OWN_RESEARCH, namesLine, readsMonthText } from "@/lib/publishers/words";
 import { NO_SUGGESTIONS, WATCH_AS_PUBLISHER } from "@/lib/publishers/suggestWords";
 import { PRESS_LEFT_OUT_TITLE, PRESS_SOURCES_TITLE, PRESS_TITLE, READ_FIGURE_FOUND, leftOutLine, leftOutMoreLine, pressBadge } from "@/lib/publishers/pressWords";
@@ -268,6 +272,8 @@ vi.hoisted(() => {
   process.env.CONSENT_RECORD_ENABLED = "true";
   // What people agree to (piece F3): its sections on six pages, their links and the messages they quote.
   process.env.CONSENT_WORDING_ENABLED = "true";
+  // What's new from pull requests (Work task 39): its page, and its lines on Connect your product and Write and schedule.
+  process.env.NEWSLETTER_WHATS_NEW_ENABLED = "true";
 });
 
 const SRC = join(process.cwd(), "src");
@@ -2119,6 +2125,66 @@ describe("Drafts from Vizzy and the agent record (AGENT_RECORD_ENABLED)", () => 
     expect(work({ agentRecord: false, workVizzy: true })).toContain("Someone added it already. Open the task from the link next to it; nothing was added twice.");
     expect(work({ agentRecord: true, workVizzy: false })).not.toContain(already);
     for (const line of on.split("\n")) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+  });
+});
+
+describe("What's new from pull requests (NEWSLETTER_WHATS_NEW_ENABLED)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const SLUG = "whats-new-from-pull-requests";
+  const md = () => docToMarkdown(HELP_BODIES[SLUG]!(), "https://app.example.com");
+
+  it("is listed after Onboarding journeys, with its sections, and linked from Connect your product and Write and schedule", () => {
+    const i = HELP_PAGES.findIndex((p) => p.slug === SLUG);
+    expect(HELP_PAGES[i - 1]?.slug).toBe("onboarding-journeys");
+    expect(HELP_PAGES[i]).toMatchObject({ label: "What's new from pull requests", group: "retain", onlyWhen: "whats_new" });
+    expect([...anchorsOf(SLUG)]).toEqual(["turn-on", "what-we-read", "draft", "checks", "vizzy", "check", "messages"]);
+    expect(anchorsOf("connect-your-product").has("whats-new")).toBe(true);
+    for (const page of ["connect-your-product", "write-and-schedule"]) {
+      expect(docToMarkdown(HELP_BODIES[page]!(), "https://app.example.com"), page).toContain(`(https://app.example.com/help/${SLUG}.md)`);
+    }
+  });
+
+  it("is hidden and not served while the switch is off, and so are its lines elsewhere", () => {
+    vi.stubEnv("NEWSLETTER_WHATS_NEW_ENABLED", "");
+    expect(shownHelpPages().some((p) => p.slug === SLUG)).toBe(false);
+    expect(helpLlmsTxt("https://app.example.com")).not.toContain(`/help/${SLUG}.md`);
+    expect(docToMarkdown(HELP_BODIES["write-and-schedule"]!(), "https://app.example.com")).not.toContain(`/help/${SLUG}`);
+    vi.stubEnv("NEWSLETTER_WHATS_NEW_ENABLED", "true");
+    expect(shownHelpPages().some((p) => p.slug === SLUG)).toBe(true);
+  });
+
+  it("names the buttons in the screens' own words, with a non software example, and the price and daily limit the server uses", () => {
+    const text = md();
+    for (const w of [WHATS_NEW_WORDS.toggle, WHATS_NEW_WORDS.repos, WHATS_NEW_WORDS.save, WHATS_NEW_WORDS.check, WHATS_NEW_WORDS.draft, WHATS_NEW_WORDS.draftAgain, WHATS_NEW_WORDS.edit, WHATS_NEW_WORDS.approve, WHATS_NEW_WORDS.addToNewsletter, WHATS_NEW_WORDS.copy]) {
+      expect(text).toContain(`**${w}**`);
+    }
+    for (const k of WHATS_NEW_KINDS) expect(text).toContain(WHATS_NEW_WORDS.kinds[k]);
+    for (const c of ["passed", "rewritten", "flagged", "unchecked"] as const) expect(text).toContain(WHATS_NEW_WORDS.checks[c]);
+    expect(text).toContain(WHATS_NEW_WORDS.releaseNoteTip);
+    expect(text).toContain("gift wrapping");
+    expect(WHATS_NEW_HELP_CREDITS).toBe(CURRENT_CREDIT_TABLE.whats_new_draft);
+    expect(WHATS_NEW_HELP_A_DAY).toBe(WHATS_NEW_DRAFTS_A_DAY);
+    expect(text).toContain(`${WHATS_NEW_HELP_CREDITS} AI credits`);
+  });
+
+  it("quotes the messages a person can see, and keeps to house style", () => {
+    const text = md();
+    for (const m of [
+      WHATS_NEW_WORDS.errors.github_app_needed,
+      WHATS_NEW_WORDS.errors.classic,
+      WHATS_NEW_WORDS.errors.permission,
+      WHATS_NEW_WORDS.errors.nothing_merged,
+      WHATS_NEW_WORDS.errors.too_many_today,
+      WHATS_NEW_WORDS.errors.too_long,
+      WHATS_NEW_WORDS.notSorted,
+      WHATS_NEW_WORDS.notWritten,
+    ]) {
+      expect(text).toContain(`"${m}"`);
+    }
+    for (const line of text.split("\n")) {
       expect(dashesIn(line), line).toEqual([]);
       expect(aiTellsIn(line), line).toEqual([]);
     }

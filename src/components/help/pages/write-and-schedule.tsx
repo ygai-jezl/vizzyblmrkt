@@ -12,6 +12,7 @@ import {
 import { isAiDraftKeptEnabled, isAiOriginalsEnabled, isApprovedExamplesEnabled } from "@/lib/content/create/flags";
 import { isLearnFromPostEditsEnabled, isPostResultsEnabled } from "@/lib/distribute/flags";
 import { isNewsletterMarkdownEmailUiEnabled } from "@/lib/email/flags";
+import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { isSignalsDataForSeoEnabled } from "@/lib/signals/flags";
 import { isAutopilotEnabled } from "@/lib/autopilot/flags";
 import { isBlogDatesUiEnabled, isBlogFreshnessUiEnabled, isBlogLiveWatchEnabled, isBlogRefreshUiEnabled, isRefreshTheirPointsEnabled } from "@/lib/brandMap/flags";
@@ -570,6 +571,14 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
           <strong>Schedule for later</strong> and press <strong>Schedule</strong>.
         </li>
       </Steps>
+
+      {isWhatsNewEnabled() ? (
+        <P>
+          Products with What&apos;s new on have a card at the top of the same page: draft the section from your merged pull
+          requests, approve it, then press <strong>Add to a newsletter</strong> before you send. See{" "}
+          <Open href="/help/whats-new-from-pull-requests">What&apos;s new from pull requests</Open>.
+        </P>
+      ) : null}
 
       {isNewsletterMarkdownEmailUiEnabled() ? (
         <P>

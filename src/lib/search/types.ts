@@ -39,6 +39,8 @@ export const SEARCH_KINDS = [
   "list",
   // An idea page's live version: the words visitors read (SITES_BLOCKS_ENABLED), never a draft or who is quoted.
   "page",
+  // A product's approved What's new section (NEWSLETTER_WHATS_NEW_ENABLED): its lines only, never a pull request's description.
+  "whats_new",
 ] as const;
 export type SearchKind = (typeof SEARCH_KINDS)[number];
 

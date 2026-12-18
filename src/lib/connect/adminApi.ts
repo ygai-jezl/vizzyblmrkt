@@ -43,6 +43,9 @@ import { ENTITY_ID_RE } from "./v2/contract";
 import { isOwnOrVerifiedAddress } from "@/lib/lifecycle/policy";
 import { isOneViewEnabled, isPersonViewEnabled } from "@/lib/audience/flags";
 import { personAfterProductRevoked } from "@/lib/audience/personHooks";
+import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
+import { resolveWhatsNewSave } from "@/lib/whatsNew/settings";
+import { WhatsNewInputSchema, whatsNewOf } from "@/lib/types/whatsNew";
 
 /**
  * The Products admin API, as plain functions (status + body) so they're tested
@@ -152,6 +155,7 @@ export async function getConnectionDetail(ctx: TenantContext, id: string, db?: F
       personView: isPersonViewEnabled(),
       stageClocks: isOneViewEnabled(),
       base44: isBase44ConnectEnabled(),
+      whatsNew: isWhatsNewEnabled(),
     },
   });
 }
@@ -180,6 +184,8 @@ const PatchInput = z
     defaults: z.object({ timezone: z.string().max(64), locale: z.string().max(16) }).optional(),
     /** Built with Base44, or null for not (BASE44_CONNECT_ENABLED). Keeps an app id Base44 already sent. */
     builtWith: z.enum(BUILT_WITH_PLATFORMS).nullable().optional(),
+    /** What's new from pull requests (NEWSLETTER_WHATS_NEW_ENABLED): any of its fields, merged over what is kept. */
+    whatsNew: WhatsNewInputSchema.optional(),
   })
   .strict();
 
@@ -220,6 +226,16 @@ export async function patchConnection(
     p.builtWith === undefined || p.builtWith === (conn.builtWith?.platform ?? null)
       ? undefined
       : chosenBuiltWith(p.builtWith, conn.kind, new Date().toISOString());
+
+  // What's new reads only through the brand's GitHub App install: each repository must be on it.
+  let whatsNew: ProductConnection["whatsNew"];
+  if (p.whatsNew !== undefined) {
+    if (!isWhatsNewEnabled() || conn.kind !== "custom") return fail(400, "whats_new_unavailable");
+    const tenant = await getTenantById(ctx.tenantId, db).catch(() => null);
+    const saved = resolveWhatsNewSave(p.whatsNew, whatsNewOf(conn), tenant, { userId: ctx.userId ?? null, now: new Date().toISOString() });
+    if (!saved.ok) return fail(400, saved.error, saved.detail);
+    whatsNew = saved.value;
+  }
 
   if (conn.kind === "sandbox" && (p.contextEndpoint !== undefined || p.webhookEndpoint !== undefined)) {
     return fail(400, "sandbox_endpoints_fixed");
@@ -273,6 +289,7 @@ export async function patchConnection(
     ...(p.consentPolicy ? { consentPolicy: p.consentPolicy } : {}),
     ...(p.defaults ? { defaults: p.defaults } : {}),
     ...(builtWith !== undefined ? { builtWith } : {}),
+    ...(whatsNew !== undefined ? { whatsNew } : {}),
     // New clocks move people's stages today, not at tomorrow's check.
     ...(p.stageClocks !== undefined && JSON.stringify(p.stageClocks) !== JSON.stringify(conn.stageClocks ?? null)
       ? { stageClocks: p.stageClocks, personSweep: null }

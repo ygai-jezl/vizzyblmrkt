@@ -1,0 +1,250 @@
+import { TEXT_MODEL } from "@/lib/agents/modelConfig";
+import { writingLanguage } from "@/lib/i18n/writingLanguage";
+import { countMade } from "@/lib/loops/count";
+import { learnedFor } from "@/lib/loops/read";
+import { brandCanUse } from "@/lib/plans/brandAccess";
+import { aiUsage, countAction } from "@/lib/plans/meter";
+import { forTenant, getTenantById } from "@/lib/tenant";
+import { isRateLimited, type RateLimitConfig } from "@/lib/tenant/rateLimit";
+import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import type { Tenant } from "@/lib/types/tenant";
+import {
+  WHATS_NEW_DRAFTS_A_DAY,
+  whatsNewHeading,
+  whatsNewOf,
+  type WhatsNewDraft,
+  type WhatsNewDraftLine,
+  type WhatsNewDraftPull,
+  type WhatsNewKind,
+} from "@/lib/types/whatsNew";
+import { ANALYSE_PROMPT, analysePulls, type Analysis, type PullVerdict } from "./analyse";
+import { candidatesFrom, MAX_CANDIDATES, type Candidate, type Generate } from "./candidates";
+import { cleanPullTitle } from "./clean";
+import { isWhatsNewEnabled } from "./flags";
+import { CHECK_PROMPT, checkMeaning } from "./meaning";
+import { presortFiles, presortPull, type PresortVerdict } from "./presort";
+import { readProductPulls, type ProductRead, type ReadDeps, type ReadPull, type WhatsNewReadWhy } from "./read";
+import { sectionMarkdown } from "./section";
+import { createDraft, draftsToday, lastApprovedEnd, listDrafts } from "./store";
+import { knownNames, latestMap, vocabularyOf } from "./vocabulary";
+import { changesToWrite, WRITE_PROMPT, writeLines } from "./write";
+
+/**
+ * One What's new draft for one product (Work task 39), the whole run:
+ *
+ * 1. Gates: the switch (503 unavailable), the product (404), its setting on (409 off), the brand's
+ *    plan (403 plan), at most WHATS_NEW_DRAFTS_A_DAY a product a day (429), and a short burst limit.
+ * 2. Read its pull requests merged since the last approved draft (read.ts), with file names only
+ *    for the ones the pre-sort leaves.
+ * 3. Pre-sort by fixed rules, then sort the rest with the model (analyse.ts).
+ * 4. Write the features and improvements, and anything a person ticked in (write.ts), and check
+ *    each line's meaning (meaning.ts).
+ * 5. Save the draft: the pull requests with their verdicts and at most 240 characters of evidence,
+ *    never a description or file names, and the section as Markdown. Counted once (credits) when
+ *    the model answered, and stamped for the learning loops.
+ *
+ * Every model call spends under the purpose whats_new. Nothing is sent or published: a person
+ * approves the draft before its section goes anywhere.
+ */
+
+export const DRAFT_BURST_LIMIT: RateLimitConfig = { prefix: "whats_new_draft", burstLimit: 2, hourlyLimit: 10 };
+
+export interface DraftInput {
+  connectionId: string;
+  /** A user id, or "vizzy". */
+  by: string;
+  /** A person's ticks, by pull request key (`owner/name#number`). */
+  ticks?: Record<string, "in" | "out">;
+  /** A person's kinds, by key, over the sorter's. */
+  kinds?: Record<string, WhatsNewKind>;
+}
+
+export interface DraftDeps {
+  db?: FirestoreLike;
+  now?: () => Date;
+  loadTenant?: (id: string) => Promise<Tenant | null>;
+  canUse?: (ctx: TenantContext) => Promise<boolean>;
+  limited?: (subject: string) => Promise<boolean>;
+  readPulls?: typeof readProductPulls;
+  read?: ReadDeps;
+  generate?: Generate;
+}
+
+export type DraftError = "unavailable" | "not_found" | "off" | "plan" | "too_many_today" | "busy" | "nothing_merged" | WhatsNewReadWhy;
+
+export type DraftResult =
+  | { ok: true; draft: WhatsNewDraft }
+  | { ok: false; status: number; error: DraftError; window?: { from: string; to: string } };
+
+const READ_STATUS: Record<WhatsNewReadWhy, number> = {
+  off: 409,
+  no_repos: 409,
+  no_app: 409,
+  classic: 409,
+  app_missing: 409,
+  permission: 409,
+  not_installed: 409,
+  slow_down: 429,
+  error: 502,
+};
+
+const keyOf = (p: { repo: string; number: number }) => `${p.repo}#${p.number}`;
+
+export async function draftWhatsNew(ctx: TenantContext, input: DraftInput, deps: DraftDeps = {}): Promise<DraftResult> {
+  if (!isWhatsNewEnabled()) return { ok: false, status: 503, error: "unavailable" };
+  const now = deps.now?.() ?? new Date();
+  const conn = await forTenant(ctx, deps.db).productConnections.getById(input.connectionId);
+  if (!conn || conn.status === "revoked" || conn.kind !== "custom") return { ok: false, status: 404, error: "not_found" };
+  const settings = whatsNewOf(conn);
+  if (!settings?.enabled) return { ok: false, status: 409, error: "off" };
+  const tenant = await (deps.loadTenant ?? ((id: string) => getTenantById(id, deps.db)))(ctx.tenantId).catch(() => null);
+  const canUse = deps.canUse ?? ((c: TenantContext) => brandCanUse(c, "whats_new", async () => tenant));
+  if (!(await canUse(ctx))) return { ok: false, status: 403, error: "plan" };
+  const drafts = await listDrafts(ctx, conn.id, { db: deps.db });
+  if (draftsToday(drafts, now.getTime()) >= WHATS_NEW_DRAFTS_A_DAY) return { ok: false, status: 429, error: "too_many_today" };
+  const limited = deps.limited ?? ((s: string) => isRateLimited(s, DRAFT_BURST_LIMIT, { db: deps.db, now: now.getTime() }));
+  if (await limited(`${ctx.tenantId}:${conn.id}`)) return { ok: false, status: 429, error: "busy" };
+
+  // 2. Read, with file names only for what the pre-sort leaves.
+  const presort = (p: ReadPull): PresortVerdict | null => presortPull(p, settings) ?? presortFiles(p.files);
+  const read: ProductRead = await (deps.readPulls ?? readProductPulls)(
+    { settings, tenant, since: lastApprovedEnd(drafts), needsFiles: (p) => !presortPull(p, settings) },
+    { now: () => now.getTime(), ...deps.read },
+  );
+  if (!read.ok) return { ok: false, status: READ_STATUS[read.why], error: read.why };
+  if (!read.pulls.length) return { ok: false, status: 409, error: "nothing_merged", window: read.window };
+
+  // 3. Pre-sort, then the model for the rest. Pre-sorted ones go last, so a person can still tick one in.
+  const coded = new Map(read.pulls.map((p) => [keyOf(p), presort(p)]));
+  const ordered = [...read.pulls.filter((p) => !coded.get(keyOf(p))), ...read.pulls.filter((p) => coded.get(keyOf(p)))];
+  const cands = candidatesFrom(ordered, conn.linkDomains ?? []);
+  const overflow = ordered.slice(MAX_CANDIDATES);
+  const forModel = cands.filter((c) => !coded.get(keyOf(c)));
+  const usage = aiUsage(ctx, "whats_new", { db: deps.db, tenant });
+  const map = await latestMap(ctx, conn.id, { db: deps.db });
+  const vocabulary = vocabularyOf(conn, map);
+  const analysis = await analysePulls(forModel, vocabulary, { usage, generate: deps.generate });
+  const verdicts = mergeVerdicts(cands, analysis, coded, input.kinds ?? {});
+
+  // 4. Write what code chose, then check its meaning.
+  const ticks = input.ticks ?? {};
+  const refOfKey = new Map(cands.map((c) => [keyOf(c), c.ref]));
+  const tickRefs = (t: "in" | "out") => Object.entries(ticks).filter(([, v]) => v === t).map(([k]) => refOfKey.get(k)).filter((r): r is string => !!r);
+  const changes = changesToWrite(cands, { verdicts: Object.fromEntries([...verdicts].map(([ref, v]) => [ref, v.verdict])), groups: analysis.groups }, { in: tickRefs("in"), out: tickRefs("out") });
+  const heading = whatsNewHeading(settings);
+  const written = await writeLines(changes, cands, { vocabulary, heading }, { usage, generate: deps.generate });
+  const checked = written?.lines.length
+    ? await checkMeaning(written.lines, cands, { names: knownNames(vocabulary), language: await writingLanguage(usage) }, { usage, generate: deps.generate })
+    : [];
+
+  // 5. Save.
+  const keyOfRef = new Map(cands.map((c) => [c.ref, keyOf(c)]));
+  const writtenRefs = new Set(changes.flatMap((c) => c.refs));
+  const pulls: WhatsNewDraftPull[] = [
+    ...cands.map((c) => draftPull(c, verdicts.get(c.ref)!, writtenRefs.has(c.ref), ticks[keyOf(c)] ?? null)),
+    ...overflow.map((p) => overflowPull(p, ticks[keyOf(p)] ?? null)),
+  ];
+  const lines: WhatsNewDraftLine[] = checked.map((l) => ({
+    id: l.id,
+    pulls: l.refs.map((r) => keyOfRef.get(r)!).filter(Boolean),
+    title: l.title,
+    text: l.text,
+    check: l.check,
+    problems: l.problems,
+    note: l.note,
+    original: l.original ?? null,
+  }));
+  const modelAnswered = (analysis.sorted && forModel.length > 0) || !!written?.lines.length;
+  const promptIds = [...(forModel.length ? [ANALYSE_PROMPT.id] : []), ...(written?.lines.length ? [WRITE_PROMPT.id, CHECK_PROMPT.id] : [])];
+  const made = modelAnswered ? (await learnedFor(ctx, "whats_new", { promptId: WRITE_PROMPT.id, ...(input.by === "vizzy" ? { by: "vizzy" as const } : {}) }, { now }).catch(() => null))?.stamp ?? null : null;
+  const draft = await createDraft(
+    ctx,
+    {
+      connectionId: conn.id,
+      window: read.window,
+      repos: settings.repos.map((r) => r.fullPath),
+      pulls,
+      groups: analysis.groups.map((g) => g.map((r) => keyOfRef.get(r)!).filter(Boolean)),
+      ai: lines,
+      lines,
+      heading,
+      markdown: sectionMarkdown(heading, lines),
+      left: {
+        repos: read.repos.filter((r) => r.cut).map((r) => ({ repo: r.repo, cut: String(r.cut) })),
+        filesLeft: read.filesLeft,
+        notAnalysed: overflow.length,
+        notSorted: forModel.length > 0 && !analysis.sorted,
+        notWritten: changes.length > 0 && !written,
+        uncited: written?.uncited ?? 0,
+      },
+      made: promptIds.length && modelAnswered ? { promptIds, model: TEXT_MODEL } : null,
+      createdBy: input.by,
+    },
+    { db: deps.db, now: () => now },
+  );
+  if (made) await countMade(ctx, "whats_new", made, { type: "whats_new_draft", db: deps.db, now }).catch(() => undefined);
+  // AI credits: one draft the model answered for counts once; a draft code made alone costs nothing.
+  if (modelAnswered) await countAction(ctx, "whats_new_draft", 1, { db: deps.db, now: () => now }).catch(() => undefined);
+  return { ok: true, draft };
+}
+
+interface Sorted {
+  verdict: PullVerdict;
+  by: WhatsNewDraftPull["sortedBy"];
+  reason: string | null;
+}
+
+/** Each candidate's verdict: a person's kind over the pre-sort's over the model's. Pure. */
+export function mergeVerdicts(cands: readonly Candidate[], analysis: Analysis, coded: ReadonlyMap<string, PresortVerdict | null>, kinds: Record<string, WhatsNewKind>): Map<string, Sorted> {
+  const out = new Map<string, Sorted>();
+  for (const c of cands) {
+    const key = keyOf(c);
+    const code = coded.get(key) ?? null;
+    const ai = analysis.verdicts[c.ref];
+    let s: Sorted = code
+      ? { verdict: { ref: c.ref, kind: code.kind, off: false, why: "", evidence: "" }, by: "code", reason: code.reason }
+      : { verdict: ai ?? { ref: c.ref, kind: "unclear", off: false, why: "", evidence: "", reason: "no_answer" }, by: "ai", reason: ai?.reason ?? null };
+    const mine = kinds[key];
+    if (mine && mine !== s.verdict.kind) s = { verdict: { ...s.verdict, kind: mine }, by: "person", reason: null };
+    out.set(c.ref, s);
+  }
+  return out;
+}
+
+function draftPull(c: Candidate, s: Sorted, written: boolean, ticked: "in" | "out" | null): WhatsNewDraftPull {
+  return {
+    key: keyOf(c),
+    repo: c.repo,
+    number: c.number,
+    title: c.title.slice(0, 300),
+    url: c.url,
+    labels: c.labels,
+    kind: s.verdict.kind,
+    off: s.verdict.off,
+    sortedBy: s.by,
+    reason: s.reason,
+    why: s.verdict.why,
+    evidence: s.verdict.evidence,
+    written,
+    ticked,
+  };
+}
+
+function overflowPull(p: ReadPull, ticked: "in" | "out" | null): WhatsNewDraftPull {
+  return {
+    key: keyOf(p),
+    repo: p.repo,
+    number: p.number,
+    title: cleanPullTitle(p.title).slice(0, 300),
+    url: p.url,
+    labels: p.labels.slice(0, 20).map((l) => l.replace(/[<>]/g, "").slice(0, 50)),
+    kind: "unclear",
+    off: false,
+    sortedBy: "code",
+    reason: "not_analysed",
+    why: "",
+    evidence: "",
+    written: false,
+    ticked,
+  };
+}

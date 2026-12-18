@@ -51,6 +51,28 @@ export function Badge({ children, tone = "neutral" }: { children: ReactNode; ton
   return <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${tones[tone]}`}>{children}</span>;
 }
 
+/** An on and off switch, saved by its owner. `label` is read by screen readers and shown beside it. */
+export function Toggle({ checked, onChange, label, disabled = false }: { checked: boolean; onChange: (next: boolean) => void; label: string; disabled?: boolean }) {
+  return (
+    <label className="inline-flex items-center gap-2 text-sm">
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={label}
+        disabled={disabled}
+        onClick={() => onChange(!checked)}
+        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+          checked ? "bg-neutral-900 dark:bg-white" : "bg-neutral-300 dark:bg-neutral-700"
+        }`}
+      >
+        <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform dark:bg-neutral-900 ${checked ? "translate-x-4" : "translate-x-0.5"}`} />
+      </button>
+      <span>{label}</span>
+    </label>
+  );
+}
+
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
     <label className="block space-y-1">

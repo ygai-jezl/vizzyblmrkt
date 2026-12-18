@@ -111,6 +111,52 @@ describe("the hold's match", () => {
     }
   });
 
+  // Round 8 M2, M3 and the mt_de_von_off gap: every word in every brand language, one by one. A year
+  // after each date, month or season word isn't held; four digits after each count word, or a range to
+  // a count, are a count and held, read or not.
+  it("checks each year, season, count and range word in each brand language", () => {
+    const bare = (w: string) => w.replace(/\*$/, "");
+    for (const lang of Object.keys(LANGUAGES)) {
+      const words = YEAR_WORDS[lang]!;
+      expect(words.counts.length, `${lang} counts`).toBeGreaterThan(0);
+      if (lang !== "ja" && lang !== "ko") {
+        expect(words.seasons.length, `${lang} seasons`).toBeGreaterThanOrEqual(4);
+        expect(words.to.length, `${lang} to`).toBeGreaterThan(0);
+      }
+      for (const w of [...words.before, ...words.months, ...words.seasons].map(bare)) {
+        const f = `${w} 2019`;
+        expect(couldHoldCapFigure(f), `${lang}: ${f}`).toBe(false);
+        expect(capHoldsIn(f, [2019]), `${lang}: ${f}`).toBe(false);
+      }
+      for (const w of words.after.map(bare)) {
+        const f = `2019 ${w}`;
+        expect(couldHoldCapFigure(f), `${lang}: ${f}`).toBe(false);
+      }
+      const date = bare(words.before[0] ?? "");
+      for (const w of words.counts.map(bare)) {
+        const f = date ? `${date} 2019 ${w}` : `2019${w}`;
+        expect(couldHoldCapFigure(f), `${lang}: ${f}`).toBe(true);
+        expect(capHoldsIn(f, [2019]), `${lang}: ${f}`).toBe(true);
+      }
+      for (const t of words.to) {
+        const f = `${date} 1950 ${t} 2400 ${bare(words.counts[0]!)}`;
+        expect(capHoldsIn(f, [1950]), `${lang}: ${f}`).toBe(true);
+        expect(couldHoldCapFigure(`${date} 1950 ${t} 2023`), `${lang}: ${date} 1950 ${t} 2023`).toBe(false);
+      }
+    }
+    // The reviews' sentences: counts after a date word that is also a preposition, and seasons and cohorts.
+    for (const f of ["Poolen \u00f6kade till 2000 optioner.", "Mamy jeszcze do 2000 opcji w puli.", "bis 2000 Optionen", "hasta 2000 opciones", "Puljen gikk fra 2000 til 2400 opsjoner."]) {
+      expect(couldHoldCapFigure(f), f).toBe(true);
+      expect(capHoldsIn(f, [2_000]), f).toBe(true);
+    }
+    for (const f of ["Techstars Spring 2026", "Summer 2025 batch", "We joined the Fall 2024 cohort.", "Class of 2025", "Fr\u00fchjahr 2026", "Printemps 2026", "Primavera 2026", "Winter 2025/26", "FY2025-26"]) {
+      expect(couldHoldCapFigure(f), f).toBe(false);
+      expect(capHoldsIn(f, [2024, 2025, 2026, 26]), f).toBe(false);
+    }
+    // Only the next year's two digits make a tail: "2025/40" holds its 40.
+    expect(couldHoldCapFigure("Winter 2025/40")).toBe(true);
+  });
+
   it("holds a decimal of three or more digits by its leading digits, rounded or cut short, within floating point", () => {
     // Rounded: 19,850,000 shows as 19.9; cut short: as 19.8, and 1,235,999 as 1.235.
     for (const f of ["Post money 19.9.", "Post money 19.8.", "Post money $19.8M.", "Post money 19.8 million dollars."]) expect(capHoldsIn(f, [19_850_000]), f).toBe(true);

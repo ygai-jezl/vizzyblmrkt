@@ -10,6 +10,7 @@ import type { Block, PageDraft } from "@/lib/sites/blocks/schema";
 import { SITE_EDITOR_WORDS as W } from "@/lib/sites/words";
 import { SitePageView } from "@/components/admin/sites/SitePageView";
 import { addQuestion, setField } from "./draftEdits";
+import { readyToType } from "./EditableText";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 
@@ -108,9 +109,43 @@ describe("the full editor by keyboard", () => {
     expect(field.getAttribute("contenteditable")).toBe("plaintext-only");
     expect(field.closest("[data-yge-block]")?.getAttribute("data-yge-block")).toBe("how_it_works");
     expect($('[data-yge-pick="how_it_works"]')!.getAttribute("aria-pressed")).toBe("true");
+    // The words it starts with are selected, so typing replaces them and doesn't go in front.
+    expect(field.textContent).toBe("How it works");
+    const range = window.getSelection()!.getRangeAt(0);
+    expect(range.toString()).toBe("How it works");
+    expect(field.contains(range.commonAncestorContainer)).toBe(true);
     // It left Add a block; the Leaderboard stays off, with its reason.
     expect($('[data-yge-add="how_it_works"]')).toBeNull();
     expect($('[data-yge-add="leaderboard"]')!.hasAttribute("disabled")).toBe(true);
+  });
+
+  it("puts the keyboard in a new block's empty first field with nothing selected", async () => {
+    window.getSelection()!.removeAllRanges();
+    await click($('[data-yge-add="problem"]'));
+    const field = document.activeElement as HTMLElement;
+    expect(field.closest("[data-yge-block]")?.getAttribute("data-yge-block")).toBe("problem");
+    expect(field.textContent).toBe("");
+    const sel = window.getSelection()!;
+    expect(sel.rangeCount === 0 || sel.getRangeAt(0).collapsed).toBe(true);
+  });
+
+  it("keeps {count} in a new Count block's line, with the keyboard after its words", async () => {
+    const count = idOf("count");
+    await click($(`[data-yge-pick="${count}"]`));
+    await click($(`[data-yge-block="${count}"] [data-yge-tool="remove"]`));
+    await click($('[data-yge-add="count"]'));
+    const field = document.activeElement as HTMLElement;
+    expect(field.closest("[data-yge-block]")?.getAttribute("data-yge-block")).toBe("count");
+    expect(field.textContent).toBe("{count} people have joined");
+    const range = window.getSelection()!.getRangeAt(0);
+    expect(range.collapsed).toBe(true);
+    expect(range.toString()).toBe("");
+    expect(field.contains(range.startContainer)).toBe(true);
+    // At the end of the words: nothing of the field comes after the caret.
+    const after = document.createRange();
+    after.selectNodeContents(field);
+    after.setStart(range.startContainer, range.startOffset);
+    expect(after.toString()).toBe("");
   });
 
   it("hides a block from its bar, keeping the keyboard on Show, and shows it again", async () => {
@@ -251,5 +286,35 @@ describe("the full editor by keyboard", () => {
     await click($(`[data-yge-pick="${idOf("waitlist")}"]`));
     const bar = $(`[data-yge-block="${idOf("waitlist")}"] .yge-bar`)!;
     expect([...bar.querySelectorAll("button")].map((b) => b.textContent)).toEqual([W.moveUp, W.moveDown]);
+  });
+});
+
+describe("readyToType", () => {
+  it("selects all of an input's words, and of a field's, nothing in an empty field, and keeps {count}", () => {
+    const input = document.createElement("input");
+    input.value = "How it works";
+    document.body.appendChild(input);
+    input.focus();
+    readyToType(input);
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, 12]);
+    input.value = "{count} people have joined";
+    readyToType(input);
+    expect([input.selectionStart, input.selectionEnd]).toEqual([26, 26]);
+    input.remove();
+
+    const field = document.createElement("span");
+    field.textContent = "Why join";
+    document.body.appendChild(field);
+    readyToType(field);
+    expect(window.getSelection()!.toString()).toBe("Why join");
+    field.textContent = "{count} people have joined";
+    readyToType(field);
+    expect(window.getSelection()!.toString()).toBe("");
+    expect(window.getSelection()!.getRangeAt(0).collapsed).toBe(true);
+    field.textContent = "";
+    window.getSelection()!.removeAllRanges();
+    readyToType(field);
+    expect(window.getSelection()!.rangeCount).toBe(0);
+    field.remove();
   });
 });

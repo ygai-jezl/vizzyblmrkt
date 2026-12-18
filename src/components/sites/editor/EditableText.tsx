@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
-import { cleanLine, cleanText } from "@/lib/sites/blocks/schema";
+import { cleanLine, cleanText, COUNT_TOKEN } from "@/lib/sites/blocks/schema";
 import { SITE_EDITOR_WORDS } from "@/lib/sites/words";
 
 // The server draws this too (the page view opens straight into the editor with ?edit=1).
@@ -30,6 +30,31 @@ function caretToEnd(el: HTMLElement) {
   const range = document.createRange();
   range.selectNodeContents(el);
   range.collapse(false);
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
+/**
+ * Readies a new block's first field: its starting words selected, so typing replaces them and an
+ * arrow key keeps them (focus alone left the caret before them, and typing went in front). Words
+ * holding {count}, which the page needs, aren't selected: the caret goes after them instead.
+ */
+export function readyToType(el: HTMLElement) {
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+    if (el.value.includes(COUNT_TOKEN)) el.setSelectionRange(el.value.length, el.value.length);
+    else el.select();
+    return;
+  }
+  const text = el.textContent ?? "";
+  if (!text) return;
+  if (text.includes(COUNT_TOKEN)) {
+    caretToEnd(el);
+    return;
+  }
+  const sel = window.getSelection();
+  if (!sel) return;
+  const range = document.createRange();
+  range.selectNodeContents(el);
   sel.removeAllRanges();
   sel.addRange(range);
 }

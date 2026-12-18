@@ -136,7 +136,7 @@ const COMMON = new Set(
     "danke vielen dank freundlichen mfg lg hoffe schon noch auch nicht " +
     "oi bom boa tarde noite prezado prezada prezados senhor eu voce voces ele os um uns umas e mas sem no na nas do da dos das muito " +
     "obrigado obrigada abraco abracos atenciosamente gostaria tudo " +
-    "ciao buongiorno buonasera salve gentili egregio io noi voi lui gli uno grazie cordiali saluti spero vorrei ti ci lhe " +
+    "ciao buongiorno buonasera salve gentili egregio io noi voi lui gli uno grazie cordiali saluti spero vorrei lhe " +
     "hoi beste geachte heer ik wij jij je het een en of maar met voor op hoop groeten vriendelijke bedankt niet geen nooit " +
     "hej hejsan hei kære jag och men med tack takk halsningar vanliga venlig hilsen mvh " +
     "hiya howdy warmest kindest buona giornata ate breve groetjes amicalement muchas muchos favour favor choose ditch opt"
@@ -573,6 +573,15 @@ function joined(line: string, w: Word): boolean {
   return !/^[\p{L}\p{M}'’]+(?:-[\p{L}\p{M}'’]+)*$/u.test(token);
 }
 
+/** Whether a word sits in a token shaped like a link or an address: letters or digits either side of a dot or an "@" ("clinicly.es"). */
+function inLink(line: string, w: Word): boolean {
+  let from = w.at;
+  while (from > 0 && !/[\s—–]/u.test(line[from - 1]!)) from -= 1;
+  let to = w.at + w.raw.length;
+  while (to < line.length && !/[\s—–]/u.test(line[to]!)) to += 1;
+  return /[\p{L}\p{N}][.@][\p{L}\p{N}]/u.test(line.slice(from, to));
+}
+
 /**
  * The words in these intros written as names, folded, with phrases of plain words that are a name
  * together ("first round"): a NameSet's `cap` tier. See the file's comment for the rules.
@@ -588,8 +597,9 @@ export function namedWords(sides: readonly IntroSide[]): Set<string> {
       // case, nor does a word joined to another as in a handle or a file name ("priya.okonkwo").
       if (cased) for (const w of words) if (lowerCase(w.base) && !joined(line, w)) lower.add(w.f);
       // A line of one to three capitalised words, such as a sign off's name.
-      // A word in a link or file name beside it doesn't count ("Will — clinicly.es").
-      const own = words.filter((w) => !joined(line, w));
+      // A word in a link or address beside it doesn't count ("Will — clinicly.es"); a symbol or a
+      // figure does ("-Will", "Revenue: £40k/mo"), as before.
+      const own = words.filter((w) => !inLink(line, w));
       const nameLine = !subject && own.length > 0 && own.length <= 3 && own.every((w) => capitalised(w.base));
       words.forEach((w, i) => {
         if (!capitalised(w.base) || COMMON.has(w.f)) return;

@@ -632,7 +632,8 @@ describe("names joined to a word by a dot or an @, and investors whose name is a
   });
 
   it("keeps examples that hold such a name as a word in lower case, and refuses a name the pairs write", () => {
-    for (const example of ["Hola [name], una pregunta clara: ¿hablamos el martes?", "Ciao [name], al massimo due righe: ti va una call?", "Oi [name], uma pergunta: podemos falar?"])
+    // "Ti" at a sentence's start in the pairs may be a name (Ti is a given name), so an example with "ti" is not in this list.
+    for (const example of ["Hola [name], una pregunta clara: ¿hablamos el martes?", "Ciao [name], al massimo due righe: una call?", "Oi [name], uma pergunta: podemos falar?"])
       expect(namesSomeone(example, names, named, { example: true }), example).toBe(false);
     for (const example of ["Hi [name], Priya suggested I write.", "Hi [name], Tom suggested I write."]) expect(namesSomeone(example, names, named, { example: true }), example).toBe(true);
   });
@@ -849,5 +850,55 @@ describe("names that are seasonal words, and a sign off's name beside an address
   it("reads a sign off's name beside an address or a link as a name", () => {
     expect(seen(1, sent[1]!)).toMatch(/\n\[name\] \| \[email\]$/);
     expect(seen(1, sent[2]!)).toMatch(/\n\[name\] — /);
+  });
+});
+
+describe("sign offs after a symbol, metric labels before a figure, and a third person named Ti", () => {
+  // Made-up investors: Ada Testwell (at Meadow Seed Fund) and Ben Testcroft. Will and Jez sign off;
+  // Ti Nguyen is a made-up advisor the intros mention.
+  const records = [
+    { id: "ct_0", name: "Ada Testwell", email: null, firm: "Meadow Seed Fund", routeIn: "" },
+    { id: "ct_1", name: "Ben Testcroft", email: null, firm: "", routeIn: "" },
+  ];
+  const names = introNamesFrom(records);
+  const toSide = (body: string) => ({ channel: "linkedin" as const, subject: "", body, offered: { subject: "", body: "Hi there, we build clinic scheduling. Open to a call?" } });
+  const sent = [
+    "Hi Ada, we help physio clinics fill empty slots and we will show you the numbers. Worth a call?\n-Will",
+    "Hi Ben, we fill empty slots for physio clinics. Worth a call next week?\n~Will",
+    "Hi Ada, we grew three times this year. Worth a call?\n-Jez",
+    "Hi Ada,\n\nOur revenue tripled this year and churn is low:\n\n- Revenue: £40k/mo\n- Churn: 2%/mo\n\nWorth a call next week?\n\nBest,\nJez",
+    "Hi Ben, I met Ti Nguyen at the clinic summit, and my advisor Ti thought you would like the numbers. Worth a call?",
+    "Hi Ben, we help physio clinics fill empty slots. Worth a call?\nWill — clinicly.es",
+  ];
+  const named = namedIn(names, sent.map(toSide));
+  const seen = (i: number, text: string) => scrubIntroText(text, names.people.get(`ct_${i}`)!, names, named, names.own.get(`ct_${i}`));
+
+  it("takes out a sign off's name after a dash or a tilde, and refuses a rule naming it", () => {
+    // Each intro on its own, so nothing else teaches Will or Jez as a name.
+    const cases: [number, string, RegExp, string][] = [
+      [0, sent[0]!, /\n-\[name\]$/, "Sign off with Will."],
+      [1, sent[1]!, /\n~\[name\]$/, "Sign off with Will."],
+      [0, sent[2]!, /\n-\[name\]$/, "Sign off as Jez, no title."],
+    ];
+    for (const [i, body, hidden, rule] of cases) {
+      const alone = namedIn(names, [toSide(body)]);
+      expect(scrubIntroText(body, names.people.get(`ct_${i}`)!, names, alone, names.own.get(`ct_${i}`)), body).toMatch(hidden);
+      expect(namesSomeone(rule, names, alone), rule).toBe(true);
+      expect(namesSomeone("Keep it short.", names, alone)).toBe(false);
+    }
+  });
+
+  it("keeps a metric label before a figure and a unit, and the rules about it", () => {
+    expect(seen(0, sent[3]!)).toContain("- Revenue: [figure]/mo\n- Churn: [figure]/mo");
+    for (const line of ["Revenue first, then the ask.", "Churn figures go last.", "Lead with revenue."]) expect(namesSomeone(line, names, named), line).toBe(false);
+  });
+
+  it("takes out a third person named Ti and refuses a rule naming them", () => {
+    expect(seen(1, sent[4]!)).toBe("Hi [name], I met [name] [name] at the clinic summit, and my advisor [name] thought you would like the numbers. Worth a call?");
+    expect(namesSomeone("Say early that Ti suggested the intro.", names, named)).toBe(true);
+  });
+
+  it("still reads a sign off's name beside a link as a name", () => {
+    expect(seen(1, sent[5]!)).toMatch(/\n\[name\] — /);
   });
 });

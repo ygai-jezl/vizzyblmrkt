@@ -1028,3 +1028,52 @@ describe("sign offs with a smiley or a label, names beside a file name, links in
     expect(namesSomeone("Sign off as Jez.", names, named)).toBe(true);
   });
 });
+
+describe("addresses with a spaced @, plain words beside an emoji or a slash, and a bracketed address's mailbox word", () => {
+  // Made-up investors: Ada Testwell and Ben Testcroft. Priya and Tobias are made-up people the intros mention.
+  const records = [
+    { id: "ct_0", name: "Ada Testwell", email: null, firm: "Meadow Seed Fund", routeIn: "" },
+    { id: "ct_1", name: "Ben Testcroft", email: null, firm: "", routeIn: "" },
+  ];
+  const names = introNamesFrom(records);
+  const toSide = (body: string) => ({ channel: "linkedin" as const, subject: "", body, offered: { subject: "", body: "Hi there, we build clinic scheduling. Open to a call?" } });
+  const scrub = (named: ReturnType<typeof namedIn>, i: number, text: string) => scrubIntroText(text, names.people.get(`ct_${i}`)!, names, named, names.own.get(`ct_${i}`));
+
+  it("reads a name beside an address with a spaced @, or one on the next line, as a name", () => {
+    const other = "Hi Ben, Priya runs ops at our clinic and will send the deck. Ask priya if you want the numbers. Worth a call?";
+    for (const at of ["My cofounder Priya @ clinicly.io can share the deck.", "My cofounder Priya @clinicly.io can share the deck.", "My cofounder Priya@ clinicly.io can share the deck.", "Thanks,\nPriya\n@clinicly.bsky.social"]) {
+      const body = `Hi Ada, we fill empty slots for physio clinics. Worth a call? ${at}`;
+      const named = namedIn(names, [toSide(body), toSide(other)]);
+      expect(scrub(named, 1, other), at).toBe("Hi [name], [name] runs ops at our clinic and will send the deck. Ask [name] if you want the numbers. Worth a call?");
+      expect(namesSomeone("Mention that Priya will send the deck.", names, named), at).toBe(true);
+    }
+  });
+
+  it("never reads a lower case name glued to its own address as a plain word", () => {
+    const bodies = ["Hi Ada, Tobias suggested I write. Worth a call?", "Hi Ben, reach him as tobias–tobias@kestrel.vc if easier. Coffee next week?"];
+    const named = namedIn(names, bodies.map(toSide));
+    expect(scrub(named, 0, bodies[0]!)).toBe("Hi [name], [name] suggested I write. Worth a call?");
+    expect(namesSomeone("Say early that Tobias suggested the intro.", names, named)).toBe(true);
+  });
+
+  it("counts a plain word beside an emoji, a slash or an asterisk as written in lower case", () => {
+    const bodies = [
+      "Hi Ada, we fill empty slots for *physio* clinics, physio/dental both. Would love to chat🙂",
+      "Hi Ben, we fill empty slots for clinics. Physio first, then dental. Chat next week?",
+    ];
+    const named = namedIn(names, bodies.map(toSide));
+    expect(scrub(named, 0, bodies[0]!)).toContain("physio/dental both. Would love to chat🙂");
+    for (const rule of ["Chat is better than call: use it.", "Physio before dental."]) expect(namesSomeone(rule, names, named), rule).toBe(false);
+    expect(namesSomeone("Hi [name], we fill empty slots for physio clinics. Would love to chat next week?", names, named, { example: true })).toBe(false);
+  });
+
+  it("keeps a rule with the mailbox word of a bracketed address", () => {
+    const bodies = [
+      "Hi Ada, we fill empty slots for physio clinics. Worth a call?\nJez\nContact (at) clinicly (dot) es",
+      "Hi Ben, feel free to contact me with questions. Coffee next week?",
+    ];
+    const named = namedIn(names, bodies.map(toSide));
+    expect(namesSomeone("Contact details go last.", names, named)).toBe(false);
+    expect(namesSomeone("Sign off as Jez.", names, named)).toBe(true);
+  });
+});

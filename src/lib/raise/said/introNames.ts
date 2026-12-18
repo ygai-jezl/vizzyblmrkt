@@ -441,25 +441,27 @@ export const SPELLED_EMAIL = /[\p{L}\p{N}._%+-]+[ \t]+at[ \t]+[\p{L}\p{N}-]+(?:[
 /** A scrubber for no one: it takes out every address, typed or written out ("priya [at] kestrel [dot] vc"), as every scrubber does. */
 export const ADDRESSES = identityScrubber({});
 
-/** An address with only its words written as names left ("Priya (at) kestrel (dot) vc" as "Priya"). */
-const capitalsOf = (address: string): string => address.replace(/[\p{L}\p{M}]+|[^\p{L}\p{M}]/gu, (w) => (/^\p{Lu}/u.test(w) ? w : " ".repeat(w.length)));
+/**
+ * A line as names are read from it: without an address whose "@" sits between two words
+ * ("Contact@Clinicly.es", "will@clinicly.example.test"), links and handles, as the reader always
+ * took them out. An address in any other shape is read as written, as it always was, so a name in
+ * it is a name ("Priya @ clinicly.io", "Priya (at) kestrel (dot) vc", "Priya%40kestrel.vc"). Words
+ * joined by a dot or an "@" that are none of these ("day.Priya", "thanks@Priya") reach the model,
+ * so they are read.
+ */
+const namesOf = (line: string): string =>
+  line
+    .replace(EMAIL_LIKE, (m) => (/\S@\S/u.test(m) ? " ".repeat(m.length) : m))
+    .replace(LINK, " ")
+    .replace(HANDLE, " ");
 
 /**
- * A text without what the model never sees, before its words are read: addresses, links and
- * handles, so a link's lower case "acme" says nothing about "Acme". Only those: words joined by a dot
- * or an "@" that are none of them ("day.Priya", "thanks@Priya") reach the model, so they are read.
- * An address typed with an "@" goes whole, as it always did ("Contact@Clinicly.es"). One in any
- * other shape, bracketed, encoded, full width or spelled out, keeps its words written as names, as
- * when it was read as words, so a rule naming them is still refused ("Priya (at) kestrel (dot) vc",
- * "Priya%40kestrel.vc"); its lower case words say nothing about case.
+ * A line as plain words are read from it: without anything shaped like an address, a link or a
+ * handle, so their lower case words say nothing about case ("priya [at] kestrel [dot] vc", a link's
+ * "acme").
  */
-const unseen = (text: string): string =>
-  ADDRESSES(
-    text
-      .replace(/[＠﹫]/gu, " ")
-      .replace(EMAIL_LIKE, (m) => (m.includes("@") ? " ".repeat(m.length) : capitalsOf(m)))
-      .replace(SPELLED_EMAIL, capitalsOf),
-  )
+const plainOf = (line: string): string =>
+  ADDRESSES(line.replace(/\S+@\S+/gu, " ").replace(SPELLED_EMAIL, " "))
     .replace(/\[email\]/g, " ")
     .replace(LINK, " ")
     .replace(HANDLE, " ");
@@ -527,7 +529,8 @@ function startsSentence(text: string, at: number): boolean {
 function writesCapitals(text: string): boolean {
   let upper = 0;
   let lowerStarts = 0;
-  for (const line of unseen(text).split("\n")) {
+  for (const raw of text.split("\n")) {
+    const line = plainOf(raw);
     const words = wordsOf(line);
     // A greeting, a sign off and a name's line are often kept from the draft: they tell nothing.
     if (words.length <= 3) continue;
@@ -565,26 +568,14 @@ function runsOf(text: string, words: readonly Word[], opts: { caps?: boolean } =
 }
 
 /**
- * Whether a word sits in a handle, an address, a file name or a number rather than in a sentence
- * ("priya.okonkwo", "priya92", "#priya", "priya+deals", "signal:priya"): anything other than the word
- * alone, or words joined by hyphens ("patient-first"), with quotes, brackets and punctuation around.
+ * A token whose words are joined as in a handle, a file name or a number rather than written in a
+ * sentence ("priya.okonkwo", "priya-notes.pdf", "priya92", "#priya", "priya+deals", "signal:priya"):
+ * a dot, "@", "#", "+", "_" or colon between letters or digits, a digit, or a "#" or "@" first.
+ * Not an emoji, a slash, an asterisk, a quote or a comma ("chat🙂", "physio/dental", "*clinics*").
  */
-function joined(line: string, w: Word): boolean {
-  return !/^[\p{L}\p{M}'’]+(?:-[\p{L}\p{M}'’]+)*$/u.test(tokenOf(line, w));
-}
-
-/** The token a word sits in, less quotes, brackets and punctuation around it. */
-function tokenOf(line: string, w: Word): string {
-  let from = w.at;
-  // A token ends at a space or at an em or en dash ("clinics—physio and dental—fill").
-  while (from > 0 && !/[\s—–]/u.test(line[from - 1]!)) from -= 1;
-  let to = w.at + w.raw.length;
-  while (to < line.length && !/[\s—–]/u.test(line[to]!)) to += 1;
-  return line
-    .slice(from, to)
-    .replace(/^[("'“‘«[¿¡]+/u, "")
-    .replace(/[.,;:!?)"'’”»\]…]+$/u, "");
-}
+const JOINED = /[\p{L}\p{M}\p{N}][.@#+_:][\p{L}\p{N}]|\p{N}|(?:^|[("'“‘«[¿¡])[#@]/u;
+/** A token ends at a space or at an em or en dash ("clinics—physio and dental—fill"). */
+const TOKEN = /[^\s—–]+/gu;
 
 /**
  * Letters, digits, underscores and hyphens joined by dots, as the reader took them out before it
@@ -605,14 +596,16 @@ export function namedWords(sides: readonly IntroSide[]): Set<string> {
   const sure = new Set<string>();
   const unsure = new Set<string>();
   const read = (text: string, subject: boolean, cased: boolean) => {
-    for (const line of unseen(text).split("\n")) {
+    for (const raw of text.split("\n")) {
+      const line = namesOf(raw);
+      // A text written in lower case throughout ("hey tom, priya and i…") says nothing about a word's
+      // case, nor does a word in an address, a link or a handle, or one joined to another as in a
+      // file name ("priya.okonkwo").
+      if (cased) for (const [token] of plainOf(raw).matchAll(TOKEN)) if (!JOINED.test(token)) for (const w of wordsOf(token)) if (lowerCase(w.base)) lower.add(w.f);
       const dotted = [...line.matchAll(DOTTED)].map((m) => ({ from: m.index, to: m.index + m[0].length, file: FILE_ENDING.test(m[0]) }));
       const within = (w: Word, file: boolean) => dotted.some((d) => (!file || d.file) && w.at >= d.from && w.at < d.to);
       // A file name's words are never read, as names or as plain words, as before ("Traction_Report.pdf").
       const words = wordsOf(line).filter((w) => !within(w, true));
-      // A text written in lower case throughout ("hey tom, priya and i…") says nothing about a word's
-      // case, nor does a word joined to another as in a handle or a file name ("priya.okonkwo").
-      if (cased) for (const w of words) if (lowerCase(w.base) && !joined(line, w)) lower.add(w.f);
       // A line of one to three capitalised words, such as a sign off's name.
       // Words joined by dots beside it don't count ("Will — clinicly.es", "Churn: 2.1%/mo"); a symbol
       // does ("-Will", "Priya :)"), as before.

@@ -6,6 +6,7 @@ import { isVizzyRaiseApplicationsEnabled } from "@/lib/raise/applications/flags"
 import { isApplicationsCapTableEnabled } from "@/lib/raise/capTable/flags";
 import { RAISE_APPLICATION_LIMITS } from "@/lib/raise/applications/types";
 import { APPLICATION_MESSAGES, APPLICATION_WORDS, WARNING_WORDS } from "@/lib/raise/applications/words";
+import { CAP_TABLE_COPY } from "@/lib/raise/capTable/words";
 
 /**
  * /help/application-drafts, shown only while RAISE_APPLICATIONS_ENABLED is on. The tab's words are
@@ -163,7 +164,9 @@ export default function ApplicationDraftsHelp({
               While your cap table connection can&apos;t be read whole for any reason, such as part of it refused, too many reads, no
               company chosen or members and Vizzy not both ticked, an answer saved with a figure that could be one of its figures, such as
               $2.5M, 950 or 25,000, stays out of brand search too: any number with at least two digits, however it is grouped, in figures
-              or words, or one digit with a currency or a scale word, such as $8M, other than a year in a date, such as in 2023 (2023 users is a number), a percentage, a multiple or an ordinal. Only a brand with no cap table connected is never held.
+              or words, or one digit with a currency or a scale word, such as $8M, other than a year in a date, such as in 2023 (2023 users is a number), a percentage, a multiple or an ordinal. Only a brand with no cap table connected is never held. Every save like that says so beside
+              Saved, and Vizzy says so in the chat, so you know to check the figures; a new application whose name has such a number says so
+              before it opens.
             </li>
             <li>
               A held answer stays held until its words change: saving it again unchanged, even once your cap table can be read whole,
@@ -212,6 +215,12 @@ export default function ApplicationDraftsHelp({
           [APPLICATION_MESSAGES.stale_version!, "Someone saved after you opened the page. Copy anything you changed, reload, then add it again."],
           [APPLICATION_MESSAGES.application_limit!, "Delete an application you no longer need."],
           [APPLICATION_MESSAGES.not_included!, "Ask whoever runs your YouGrow to add the Raise kit to your plan."],
+          ...(raiseCapTable
+            ? ([
+                [CAP_TABLE_COPY.saveNotice(""), "Your answers are saved. Check each figure in them before you share them, and save again once your cap table tool can be read to have them checked."],
+                [CAP_TABLE_COPY.nameNotice(""), "Open the application from the link. Rename it once your cap table tool can be read to have its name checked again."],
+              ] as Array<[string, string]>)
+            : []),
         ]}
       />
 

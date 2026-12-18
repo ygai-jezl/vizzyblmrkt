@@ -33,7 +33,7 @@ import { BETA_HELP, COLLECT_HELP, HEALTH_HELP, SEARCH_CONSOLE_FRESHNESS_ERASED, 
 import { SUGGESTION_BUSY } from "@/lib/connectors/signals/review";
 import { allConnectors } from "@/lib/connectors/catalog";
 import { mcpAccountNoun } from "@/lib/connectors/manifest";
-import { capUnpickedWords, capWhyWords } from "@/lib/raise/capTable/words";
+import { CAP_TABLE_COPY, capUnpickedWords, capWhyWords } from "@/lib/raise/capTable/words";
 import {
   CONNECTOR_ERRORS,
   keyCheckRefusedMessage,
@@ -434,6 +434,8 @@ function isAppMessage(message: string): boolean {
   if ((["role_refused", "signin_again", "account_refused", "account_unconfirmed", "no_read_grant", "connector_off", "failed"] as const).some((why) => capWhyWords(why, "Carta", "company") === message)) return true;
   if (message === capWhyWords("slowed", "Carta", "company", { minutes: 12 })) return true;
   if (message === capUnpickedWords("Carta", "company")) return true;
+  // A save's notice when the cap table couldn't be read whole, built with no tool named, as for a save that stopped waiting.
+  if (message === CAP_TABLE_COPY.saveNotice("") || message === CAP_TABLE_COPY.nameNotice("")) return true;
   if (message === `${ROOM_VIEWS_WORDS.person("Ada Example", "2 days ago", "4 min")} · ${ROOM_VIEWS_WORDS.more(2)}`) return true;
   if (message === ROOM_VIEWS_WORDS.personOpened(ROOM_VIEWS_WORDS.personItem("Pitch deck", "2 days ago", "4 min"))) return true;
   // The cap table check's words name the tool that gives the cap table; the help page quotes them for Carta.
@@ -3354,6 +3356,11 @@ describe("The cap table in the Raise kit (RAISE_CAP_TABLE_ENABLED)", () => {
     expect(text).toContain("One with a decimal point and three or more digits holds by its first digits, rounded or cut short, whatever follows, such as 19.85, 19.9, 19.8 or 19,85 Millionen for a post money of 19,850,000.");
     expect(text).toContain("Any other holds to the digits shown, with its scale word, such as 19,850,000, $20M, 124 lacs or 1,985万, and a count of any size, in figures or words, such as 950 shares.");
     expect(text).toContain("It needs at least two significant digits, or one with a currency or a scale word, such as $8M, which holds only a number of exactly that value, 8,000,000. A single digit on its own or a zero, such as 4 share classes, never holds an answer, nor does 4,000 against 4 rounds, a percentage or a multiple.");
+    // The owner's rule: every save that couldn't read the cap table whole says so, with the words people see.
+    expect(text).toContain("Every save like that says so beside Saved, and Vizzy says so in the chat, so you know to check the figures; a new application whose name has such a number says so before it opens.");
+    expect(text).toContain(CAP_TABLE_COPY.saveNotice(""));
+    expect(text).toContain(CAP_TABLE_COPY.nameNotice(""));
+    expect(md("application-drafts", { raiseCapTable: false, applicationsVizzy: true })).not.toContain(CAP_TABLE_COPY.saveNotice(""));
     // The shared reader's Known limits, as the hold meets them.
     expect(text).toContain("A number in kanji, one split across lines, and one in two parts with a comma between, such as $19 million, 850 thousand, are read in parts or not at all.");
     // Copied from the list: never flagged, whatever its size or currency.

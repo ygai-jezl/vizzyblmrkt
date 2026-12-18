@@ -203,9 +203,9 @@ async function readCapValues(ctx: TenantContext, deps: CapMatchDeps, byBrand: Ma
     .filter((x) => x.unreadShape || x.unreadMeasures?.some((m) => matched.has(m)))
     .map((x) => ({ connectionId: x.connectionId, connectorId: x.connectorId, code: "unread_shape", stream: x.stream }));
   // A list that still goes on after it was read whole (more than CHECK_ROWS rows or MCP_MAX_PAGES
-  // pages, or the tool named a page it had already given) is checked only in part: like a shape we
-  // can't read, the write goes through with the notice and its own log line, as a company too big to
-  // read whole would otherwise be stopped for good.
+  // pages, the tool named a page it had already given, or a cursor longer than 1,000 characters) is
+  // checked only in part: like a shape we can't read, the write goes through with the notice and its
+  // own log line, as a company too big to read whole would otherwise be stopped for good.
   const cut = r.reads.filter((x) => x.more).map((x) => ({ connectionId: x.connectionId, connectorId: x.connectorId, code: "cut_short", stream: x.stream }));
   const failed: UseResult["failed"] = [...r.failed, ...unread, ...cut];
   const closed = failed.map(closedWords);

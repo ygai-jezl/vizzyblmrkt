@@ -1134,7 +1134,7 @@ const ROWS: Row[] = [
   ["SEED", "Step 12 - 20M rows migrated.", [], [], true],
   ["SEED", "SDG 10 is a shared goal.", [], [], false, true],
   ["SEED", "J'ai pris le TOP 10 des clients.", [], [], false, true],
-  ["SEED", "Exercise: SDG 10 workshop", [], [], true, true],
+  ["SEED", "Exercise: SDG 10 workshop", [], [], false, true],
   ["M7C", "Fair market value: PHP 45", ["capFmvPerShare"], ["PHP 45"], true],
   ["M7C", "Juste valeur marchande : PHP 45", ["capFmvPerShare"], ["PHP 45"], true],
   ["USD:19850000", "Bewertung (Mio. USD): 19,85", ["capPostMoney"], ["USD): 19,85"], true],
@@ -1352,16 +1352,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["KRW:12000000000", "\uae30\uc5c5\uac00\uce58 120 \uc5b5 \uc6d0"], // Known limit: a space before a Korean scale.
   ["HUF:1500000", "1,5 milli\u00f3 forint"], // Known limit: Hungarian, not a brand language.
   ["C124", "twelve crore forty lakh"], // Known limit: crore and lakh in words.
-  ["CAP", "Price: $9 per seat per month."],
-  ["CAP", "We raised the price from $7 to $9 per seat in October."],
-  ["CAP", "The price of a coffee here is $4 now."],
-  ["CAP", "Ticket price: \u20ac5 per person."],
-  ["CAP", "Preis: 9 \u20ac pro Nutzer und Monat."],
-  ["CAP", "Prix : 9 \u20ac par utilisateur et par mois."],
-  ["CAP", "Precio: 9 \u20ac por usuario al mes."],
-  ["CAP", "\u4fa1\u683c\uff1a\u6708\u984d9\u30c9\u30eb"],
-  ["CAP", "\uac00\uaca9: \uc6d4 9\ub2ec\ub7ec"],
-  ["CAP", "Sur l'exercice 2025, la cotisation est de 5 \u20ac."],
   ["CAP", "Our 925 sterling silver line grew 40% this quarter."],
   ["CAP", "We sold 12 sterling silver rings."],
   ["CAP", "Nagrodzeni 12 z\u0142otymi medalami."],

@@ -1362,14 +1362,20 @@ function numberOfParts(given: NumberPart[], nl: NumberLang): { value: number; hu
 
 /**
  * Danish and Norwegian "to" (two) is English "to" too, so it is a number only before a scale word in
- * lower case that a currency or a share word follows ("to mio. kr", "to millioner aksjer", "to mia.
- * kroner"), never in "thanks to Mio", "goes to mill." or "to Mia EUR team".
+ * lower case that a currency or a share word follows ("to mio. kr", "to millioner norske kroner", "to
+ * millioner aksjer", "to mia. kroner"), or with a currency right before it ("NOK to millioner"), never
+ * in "thanks to Mio", "goes to mill." or "to Mia EUR team". A currency is one figureOf reads (POST).
  */
 const TWO_SHARES = /^(?:aksje|aktie|andel|anpart|opsjon|option|warrant)/iu;
-function twoSaidBefore(text: string, scale: { at: number; end: number; low: string }): boolean {
+const TWO_MONEY_AFTER = new RegExp(`^\\.?${POST}`, "iu");
+function twoSaidBefore(text: string, two: { at: number }, scale: { at: number; end: number; low: string }): boolean {
   if (text.slice(scale.at, scale.end) !== scale.low) return false;
-  const next = /^\.?[^\S\r\n]*(\p{Sc}|[\p{L}.]+)/u.exec(text.slice(scale.end, scale.end + LONGEST_WORD))?.[1];
-  return !!next && (currencyOf(next) !== null || TWO_SHARES.test(next));
+  const before = /(?:^|[^\p{L}.])(\p{Sc}|[\p{L}.]+)[^\S\r\n]+$/u.exec(text.slice(Math.max(0, two.at - LONGEST_WORD), two.at))?.[1];
+  if (before && currencyOf(before) !== null) return true;
+  const money = TWO_MONEY_AFTER.exec(text.slice(scale.end, scale.end + LONGEST_WORD))?.groups?.post;
+  if (money && currencyOf(money) !== null) return true;
+  const next = /^\.?[^\S\r\n]*([\p{L}.]+)/u.exec(text.slice(scale.end, scale.end + LONGEST_WORD))?.[1];
+  return !!next && TWO_SHARES.test(next);
 }
 
 /** A number said in words before a scale word, where its words are in the normalised text, and its value; `scaleAt` where a thousand in the same word starts. */
@@ -1417,7 +1423,7 @@ function numbersSaidIn(text: string): NumberSaid[] {
     for (const nl of NUMBER_LANGS) {
       if (nl.scales.has(w.low) && gapAfter(i - 1)) {
         const n = numberEndingAt(i - 1, nl);
-        if (n && (w.low !== "million" || n.value === 1) && (words[i - 1]!.low !== "to" || twoSaidBefore(text, w))) {
+        if (n && (w.low !== "million" || n.value === 1) && (words[i - 1]!.low !== "to" || twoSaidBefore(text, words[i - 1]!, w))) {
           take(n.from, i - 1, n);
           const between = n.from - 1;
           if (RANGE_WORDS.has(words[between]?.low ?? "") && gapAfter(between) && gapAfter(between - 1)) {

@@ -1457,6 +1457,12 @@ const ROWS: Row[] = [
   ["DKK:2000000", "V\u00e6rdi: to mio. kr.", ["capPostMoney"], ["to mio. kr."], true],
   ["DKK:2000000000", "V\u00e6rdi: to mia. kroner", ["capPostMoney"], ["to mia. kroner"], true],
   ["FD2M", "Fullt utvannet: to millioner aksjer", ["capFullyDiluted"], ["to millioner"], false, true],
+  ["NOK:2000000", "Verdsettelse: to millioner norske kroner", ["capPostMoney"], ["to millioner norske kroner"], true],
+  ["DKK:2000000", "V\u00e6rdi: to millioner danske kroner", ["capPostMoney"], ["to millioner danske kroner"], true],
+  ["USD:2000000", "Verdsettelse: to millioner amerikanske dollar", ["capPostMoney"], ["to millioner amerikanske dollar"], true],
+  ["NOK:2000000", "Verdsettelse: NOK to millioner", ["capPostMoney"], ["NOK to millioner"], true],
+  ["DKK:2000000", "V\u00e6rdi: to mio.kr.", ["capPostMoney"], ["to mio.kr."], true],
+  ["EUR:2000000", "V\u00e6rdi: to mio. \u20ac", ["capPostMoney"], ["to mio. \u20ac"], true],
   // Round 13 Known limits, each on FAILS with its ideal answer: number words, mill., label words, thousands headers, halves, sterling alone, narrowed per share words, a short plus number, a decimal in words, MDD, 명목 and volte after di.
   ["B25K", "vinte e cinco mil reais", ["capConvertiblesInvested"], ["vinte e cinco mil reais"], true],
   ["FD305K", "tre hundre og fem tusen aksjer", ["capFullyDiluted"], ["tre hundre og fem tusen"], true],

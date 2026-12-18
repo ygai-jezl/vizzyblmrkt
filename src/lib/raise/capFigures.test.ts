@@ -614,9 +614,23 @@ describe("each brand language's words for a figure (FIGURE_WORDS)", () => {
       ["19,85 MDKK", 19_850_000, "DKK"],
       ["MUSD 19.85", 19_850_000, "USD"],
       ["TSEK 19 850", 19_850_000, "SEK"],
+      ["TEUR 19.850", 19_850_000, "EUR"],
       ["500 kEUR", 500_000, "EUR"],
       ["12 Mkr", 12_000_000, "kr"],
     ] as const) expect(readsAs(text, value, currency), text).toBe(true);
+  });
+});
+
+describe("one dot group", () => {
+  it("reads both ways, as a decimal and as a group of thousands, in its currency", () => {
+    for (const [text, values, currency] of [
+      ["410.000 Optionen", [410, 410_000], null],
+      ["750.000 \u20ac", [750, 750_000], "EUR"],
+      ["1.250 EUR", [1.25, 1250], "EUR"],
+    ] as const) for (const v of values) expect(readsAs(text, v, currency), `${text} ${v}`).toBe(true);
+    // Two or more dot groups are one grouped number only.
+    expect(readsAs("10.240.000", 10_240_000, null)).toBe(true);
+    expect(readsAs("10.240.000", 10.24, null)).toBe(false);
   });
 });
 

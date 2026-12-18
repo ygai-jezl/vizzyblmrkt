@@ -85,9 +85,10 @@ const ANY = "*";
  * no scale, group of thousands or cents to say it is money, so before anything is read it could
  * match only as a count would. `big`: the scale it ends with when nothing follows it ("$19
  * million"), so a smaller part right after it may join it ("$19 million 850 thousand"). `scale`: the
- * scale word it was read with, when it was.
+ * scale word it was read with, when it was. `thousands`: one dot group read as a group of thousands
+ * ("850.000" as 850,000), which shows three more whole digits than it has before the dot.
  */
-type Reading = { value: number; precision: number; currency: string | null; percent: boolean; perShare: boolean; decimals: number; weak?: boolean; big?: number; scale?: number };
+type Reading = { value: number; precision: number; currency: string | null; percent: boolean; perShare: boolean; decimals: number; weak?: boolean; big?: number; scale?: number; thousands?: boolean };
 /**
  * A figure: one number where it is written, with one span (a code or sign before it that a reading
  * uses, its digits or words, its scale, a code after it that a reading uses, and "a share"), and
@@ -555,6 +556,8 @@ const PRE = `(?<pre>(?<!${LETTER})(?:us\\$|ca\\$|au\\$|nz\\$|hk\\$|[casr]\\$|rs\
 // After a plus sign, only a phone number's shapes are never read (see digitsFound).
 const NUM = `(?<![\\d,])(?<!(?<!(?<!${LETTER})rs)\\.)(?<!\\d['\\u2019])(?<num>\\d{1,2}(?:,\\d{2})+,\\d{3}(?![\\d,])(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d{3}){2,}(?:,\\d+)?|\\d{1,3}(?:,\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:['\\u2019]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d+[\\u00bc-\\u00be\\u2150-\\u215e]|\\d+(?:[.,]\\d+)?|(?<=${SIGN})\\.\\d+)`;
 const LAKHS = /^\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d+)?$/;
+/** One dot group: a decimal or a group of thousands ("410.000"). */
+const DOT_GROUP = /^\d{1,3}\.\d{3}$/;
 /** A number in exactly two space groups ("415 555"). */
 const SPACE_PAIR = /^\d{1,3}[ \u00a0\u202f]\d{3}$/;
 const EXP = "(?:e\\+?(?<exp>\\d{1,2}))?";
@@ -909,6 +912,11 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
           // Money only from a code that is a word too is weak, unless a scale, a group of thousands or cents say it is money.
           const weak = how.weakCode && currency !== null && !(scale >= 1e3 || n.grouped || n.decimals === 2);
           readings.push({ value: n.value * tens * scale, precision: 10 ** -n.decimals * tens * scale, currency, percent, perShare: !!share, decimals: n.written, ...(weak ? { weak } : {}), ...(big ? { big } : {}), ...(scale > 1 ? { scale } : {}) });
+          // One dot group is a decimal or a group of thousands ("410.000 Optionen", "750.000 €"): read both. The second is weak like a bare number, as nothing says which it is.
+          if (DOT_GROUP.test(num)) {
+            const weakToo = how.weakCode && currency !== null && !(scale >= 1e3);
+            readings.push({ value: n.value * 1e3 * tens * scale, precision: tens * scale, currency, percent, perShare: !!share, decimals: 0, thousands: true, ...(weakToo ? { weak: weakToo } : {}), ...(scale > 1 ? { scale } : {}) });
+          }
         }
         return { readings, end };
       },
@@ -1260,7 +1268,7 @@ function joinOf(text: string, a: Figure, fd: Found, b: Figure, postShared: boole
     if (!under) continue;
     for (const rb of under.readings) {
       if (rb.percent || rb.value >= ra.big) continue;
-      const fills = rb.scale ? rb.scale < ra.big : fd.intDigits === Math.round(Math.log10(ra.big));
+      const fills = rb.scale ? rb.scale < ra.big : (fd.intDigits ?? 0) + (rb.thousands ? 3 : 0) === Math.round(Math.log10(ra.big));
       if (!fills) continue;
       end = Math.max(end, under.end);
       joined.push({ value: ra.value + rb.value, precision: rb.precision, currency: rb.currency, percent: false, perShare: rb.perShare, decimals: rb.decimals, ...(ra.weak ? { weak: true } : {}), ...(rb.big ? { big: rb.big } : {}) });

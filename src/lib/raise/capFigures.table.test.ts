@@ -1190,9 +1190,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["M7C", "Juste valeur marchande : PHP 45"],
   ["JPY:12000000000", "\u8a55\u4fa1\u984d 120 \u5104\u5186"], // Known limit: a space before a Japanese scale.
   ["KRW:12000000000", "\uae30\uc5c5\uac00\uce58 120 \uc5b5 \uc6d0"], // Known limit: a space before a Korean scale.
-  ["SEED", "410.000 Optionen"],
-  ["EUR:750000", "750.000 \u20ac"],
-  ["EUR:19850000", "TEUR 19.850"],
 ];
 
 describe("the regression table: every input a reviewer has proved", () => {

@@ -312,7 +312,8 @@ const NOT_A_FIGURE_AFTER = new RegExp(
  * Whether a run the shared reader reads alone, but not in its words, is no figure because one of the
  * reader's own words for a percentage, a multiple or an ordinal sits next to it ("12 x", "12th",
  * "%12"). Any other run it leaves out in its words, such as one after a plus sign it takes for a phone
- * number ("+420 000 options"), may still be a figure, so the hold weighs it.
+ * number ("+1 415 555 0100"), may still be a figure, so the hold weighs it. A plus sign before thousands
+ * groups ("+420 000 options") the reader reads itself, so its reading decides: there is one rule.
  */
 const listedBeside = (text: string, at: number, end: number) => NOT_A_FIGURE_AFTER.test(text.slice(end, end + 32)) || LISTED_BEFORE.test(text.slice(Math.max(0, at - 16), at));
 
@@ -335,7 +336,7 @@ function asMoney(rest: string): readonly CapReading[] {
 
 /**
  * The readings as money of every run of two or more digits that the shared reader read with no
- * currency, or not at all ("1,24,00,000" with no ₹, "+420 000 options"), other than a year in a date.
+ * currency, or not at all ("1,24,00,000" with no ₹, "+34 912 345 678"), other than a year in a date.
  * A run it read with a currency or as a percentage, or reads alone but not in the words with one of
  * its percentage, multiple or ordinal words beside it (listedBeside), is never asked again.
  */
@@ -396,7 +397,7 @@ export function capHoldsIn(words: string, numbers: readonly number[]): boolean {
  * Whether some words already read have a run of two or more significant digits, however its marks
  * group it, that could be a figure: one the shared reader reads in them, unless every reading is a
  * percentage, or one it reads in no figure (a number written in a way no reader takes, such as
- * "19,850000", or one after a plus sign it takes for a phone number, "+420 000"), unless it reads
+ * "19,850000", or one after a plus sign it takes for a phone number, "+1 415 555 0100"), unless it reads
  * the run alone and one of its percentage, multiple or ordinal words sits beside it ("12 x", "12th",
  * listedBeside). A year in a date never holds.
  */

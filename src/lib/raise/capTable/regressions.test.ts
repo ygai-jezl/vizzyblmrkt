@@ -694,8 +694,9 @@ ROWS.push(
   ] as Array<[string, number[], boolean, boolean]>).map(([text, cap, whole, unread]): Row => ({ from: "D1 round 11", cap, text, whole, unread })),
 );
 // Round 7 security plusrun, plus7 and plus7b: a plus sign before a space-grouped figure, the thousands mark in Swedish, French,
-// Norwegian, Danish, Finnish and Polish, makes the reader take the run for a phone number. The hold weighs it all the same, read
-// and unread; only the reader's own percentage, multiple or ordinal words beside a run let it go.
+// Norwegian, Danish, Finnish and Polish. Since D1's round 12 the reader reads thousands groups after a plus sign itself, and the
+// hold takes its reading; a run it still takes for a phone number the hold weighs all the same, read and unread. Only the
+// reader's own percentage, multiple or ordinal words beside a run let it go.
 ROWS.push(
   ...([
     ["Optionspoolen ökade med +420 000 optioner.", [420_000], true, true],

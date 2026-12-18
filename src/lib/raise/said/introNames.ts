@@ -145,6 +145,9 @@ const COMMON = new Set(
     .map(foldWord),
 );
 
+/** Plain words added to COMMON since an introducer's name was first read: their name still keeps them, as it always did. */
+const PLAIN_SINCE = new Set(["lhe", "niet", "geen", "nooit"]);
+
 /** The short names people are often called by, for a first name in a record ("thomas" gives "tom" and "tommy"). */
 const SHORT_NAMES = new Map(
   (
@@ -456,15 +459,16 @@ export function fieldNames(
   }
   // The introducer as a person: Route in's words written as a name that aren't how-words or channels
   // ("Tom" from "Tom introduced us over email last week", nothing from "LinkedIn message").
-  // Their name goes to the scrubber in order, as before, so it reads run together too ("anadsa"): a
-  // word cut at an elision whole where the whole is written as a name ("Ana D'Sa"; not
-  // "dall'Università", whose "dall" would read as a part of the name). A second copy puts the stem
-  // in its place unless that is a plain word ("Ana Sa"), so no copy holds a word twice.
+  // Their name goes to the scrubber in order exactly as before: each token whole, and only the tokens
+  // read as a name before, so it reads run together as before ("anadsa" for "Ana D'Sa", "tomwu" for
+  // "Tom Wu, met at l'Atelier"). A second copy, which only ever hides more, puts each word cut at an
+  // elision by its stem unless that is a plain word ("Ana Sa", "Tom Wu Atelier").
+  const asWritten = wordsOf(person.introducer, false)
+    .filter((w) => !FIRM_GENERIC.has(w.f) && !CHANNELS.has(w.f) && (capitalised(w.base) || caseless(w.base)))
+    .filter((w) => !COMMON.has(w.f) || PLAIN_SINCE.has(w.f))
+    .map((w) => w.base);
   const kept = introducer.filter((w) => (capitalised(w.base) || caseless(w.base)) && !COMMON.has(nameFold(w)));
   const wholeOf = (w: Word) => `${person.introducer.slice(w.from, w.at)}${w.base}`;
-  const asWritten = kept.flatMap((w) =>
-    w.at === w.from ? [w.base] : capitalised(wholeOf(w)) ? [wholeOf(w)] : COMMON.has(w.f) ? [] : [w.base],
-  );
   const asStems = kept.flatMap((w) =>
     w.at === w.from ? [w.base] : !COMMON.has(w.f) ? [w.base] : capitalised(wholeOf(w)) ? [wholeOf(w)] : [],
   );

@@ -1420,3 +1420,27 @@ describe("an introducer whose surname is cut at an apostrophe, written run toget
     expect(namesSomeone("Keep the note short.", names, named)).toBe(false);
   });
 });
+
+describe("an introducer's name as before, beside a word with an elision in Route in", () => {
+  // Made-up investors Nell Testbrook and Uri Testvale; Tom Wu and Ana D'Angel are made-up introducers.
+  const records = [
+    { id: "ct_0", name: "Nell Testbrook", email: null, firm: "Pine Seed Fund", routeIn: "Tom Wu, met at l'Atelier" },
+    { id: "ct_1", name: "Uri Testvale", email: null, firm: "Brook Capital", routeIn: "Intro via Ana D'Angel" },
+  ];
+  const names = introNamesFrom(records);
+  const toSide = (body: string) => ({ channel: "linkedin" as const, subject: "", body, offered: { subject: "", body: "Hi there, we build clinic scheduling. Open to a call?" } });
+
+  it("takes the name out run together when Route in names a place after an elision", () => {
+    const body = "Hi Nell, Tom Wu suggested I write; his Telegram is tomwu. Open to a call?";
+    const named = namedIn(names, [toSide(body)]);
+    expect(scrubIntroText(body, names.people.get("ct_0")!, names, named, names.own.get("ct_0"))).not.toMatch(/tomwu/i);
+    expect(namesSomeone("Mention tomwu first.", names, named)).toBe(true);
+  });
+
+  it("keeps a surname whose stem after the elision is a firm's word in the name", () => {
+    const body = "Hi Uri, find Ana as anadangel on Telegram. Open to a call?";
+    const named = namedIn(names, [toSide(body)]);
+    expect(scrubIntroText(body, names.people.get("ct_1")!, names, named, names.own.get("ct_1"))).not.toMatch(/anadangel/i);
+    expect(namesSomeone("Hi [name], anadangel suggested I write.", names, named, { example: true })).toBe(true);
+  });
+});

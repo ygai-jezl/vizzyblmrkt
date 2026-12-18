@@ -4,7 +4,7 @@ Generated from `src/lib/ontology/registry.ts` and `src/lib/loops/registry.ts`. D
 
 Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
 
-130 types: 112 built and 18 planned.
+131 types: 113 built and 18 planned.
 
 On rows, `personId` means the `ct_` id of a person record (`src/lib/ontology/person.ts`). Events share one envelope (`src/lib/ontology/events.ts`).
 
@@ -602,7 +602,7 @@ A product connected to the brand: its keys, endpoints, catalog and what has arri
   - `product_connections`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
   - `connection_keys`, control plane Firestore, in `src/lib/tenant/connectionKeys.ts`. The lookup from key id to brand, no secret.
   - `connection_diagnostics`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. Event names, trait keys and recent rejections.
-- Links: `product_user` through connectionId (many); `catalog` through the connection's catalog; `repo_map` through connectionId (many); `idea` through campaigns.idea.productConnectionId, the ideas handed off to it (many)
+- Links: `product_user` through connectionId (many); `catalog` through the connection's catalog; `repo_map` through connectionId (many); `whats_new_draft` through connectionId, its What's new drafts (whatsNew holds the product's setting) (many); `idea` through campaigns.idea.productConnectionId, the ideas handed off to it (many)
 - Erase:
   - `deleteConnectionKey` in `src/lib/tenant/connectionKeys.ts`, on removing the record (when the connection's key is replaced or removed)
 - Export: none. The brand's own settings.
@@ -641,6 +641,22 @@ What Vizzy learned from a product's code, read only: its screens, entities and s
 - Search: `repo_map`
 - Numbers: none. No numbers an agent reads.
 - Made by: `product_map` (see Learning)
+
+### What's new draft (`whats_new_draft`)
+
+A product's What's new section drafted from the pull requests merged into its repos (NEWSLETTER_WHATS_NEW_ENABLED): each pull request's title, labels, link, what it was sorted as and why, with at most 240 cleaned characters that back it, and the lines written from them, as the AI left them and as a person changed them. Never a description, a diff, a file name or who wrote a pull request. The newest 26 are kept for each product.
+
+- Status: built
+- Home: the brand's region
+- Personal: the brand's own team
+- Stores:
+  - `whats_new_drafts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. `createdBy`, `updatedBy`, `approvedBy` and `declinedBy` are user ids, or vizzy.
+- Links: `product` through connectionId; `member` through createdBy, approvedBy
+- Erase: gap. No path removes a team member's user id from a draft when they leave the team; a product keeps only its newest 26 drafts, so it goes with them.
+- Export: gap. Team member ids on a draft stay as ids, with no export by team member.
+- Search: `whats_new`
+- Numbers: none. No numbers an agent reads.
+- Made by: `whats_new`, `whats_new_presort` (see Learning)
 
 ### Product user (`product_user`)
 
@@ -2443,6 +2459,9 @@ What the registry records as missing, by type. Each is a known gap, not a promis
 - Catalog (`catalog`):
   - Erase: no path removes a team member's user id in `savedBy` when they leave the team; it stays an id and shows as Former team member
   - Export: team member ids in `savedBy` stay as ids, with no export by team member
+- What's new draft (`whats_new_draft`):
+  - Erase: no path removes a team member's user id from a draft when they leave the team; a product keeps only its newest 26 drafts, so it goes with them
+  - Export: team member ids on a draft stay as ids, with no export by team member
 - Product user (`product_user`):
   - Numbers: people counts per launch and product reach Vizzy through get_counts with no meanings (`src/lib/audience/agentCounts.ts`)
 - Product event (`product_event`):
@@ -2644,11 +2663,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-145 kinds: 6 learn, 0 fleet only, 24 own, 48 gap and 67 none.
+147 kinds: 6 learn, 0 fleet only, 24 own, 49 gap and 68 none.
 
-192 call sites: 9 learn, 0 fleet only, 34 own, 57 gap and 92 none.
+194 call sites: 9 learn, 0 fleet only, 34 own, 58 gap and 93 none.
 
-Not learning: 149 of 192 call sites, under gap and none lines.
+Not learning: 151 of 194 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2851,6 +2870,8 @@ No line says this yet.
   - `src/lib/loops/retro/measure.ts`
 - `canvas.list_draft` (canvas), look again by 2027-06-01. Vizzy picks stages and fields, and the team edits them before making the list; it doesn't learn from those edits yet.
   - `src/lib/canvas/kinds/listDraft.ts`
+- `whats_new` (AI purpose, What's new drafts), look again by 2027-06-15. Each What's new draft keeps the AI's sorting and lines beside the pull requests your team ticked in or out and the lines they changed, but the next draft learns nothing from those changes yet.
+  - `src/lib/whatsNew/draft.ts`
 - `site_write` (AI purpose, Writing idea pages), look again by 2027-06-16. Vizzy writes each idea page from the idea, the brand map, the brand's voice and its knowledge, and keeps which version it drafted, but it doesn't yet learn from the words people change before they publish.
   - `src/lib/sites/vizzy/change.ts`
   - `src/lib/sites/vizzy/write.ts`
@@ -3015,6 +3036,8 @@ No line says this yet.
   - `src/lib/sites/pages/checks.ts`
 - `page_draft_floor` (rule, What Vizzy may put on an idea page). Vizzy keeps quotes word for word from your knowledge, numbers only from your sources and links only from your settings, the same for every brand, so a page never says something your brand didn't, and that must never bend to sign-ups.
   - `src/lib/sites/vizzy/floor.ts`
+- `whats_new_presort` (rule, Pull requests What's new leaves out first). Which pull requests are left out before any AI follows fixed rules and your product's own labels, and a person sees and can change every one before anything is approved, so there is no taste in it to learn.
+  - `src/lib/whatsNew/presort.ts`
 - `edit_memory` (model call with no meter, Memory Bank memories). This is Memory Bank's own learner, which picks what to remember from each member's edits, and it is judged by the Edit mode changes and the LinkedIn and X drafts those memories shape.
   - `src/lib/agents/memoryBank.ts`
 - `search_rerank` (model call with no meter, Search rerank). The ranking model only reorders the same search results by how well each answers the words asked, so it holds no taste of yours to learn.

@@ -642,14 +642,24 @@ function writesCapitals(text: string): boolean {
 /** The most words a phrase that names a firm holds ("Kleiner Perkins Caufield Byers"): longer runs are checked only this far. */
 const PHRASE_MAX = 6;
 
+/**
+ * Whether two words are joined by `gap` (spaces, or a title's full stop and spaces): in `text`, or in
+ * `before`, the same line read as before, where the gap in `text` holds a space, so an address or a
+ * handle between two tokens joins them as it always did, and words glued in one token stay apart.
+ */
+function joins(text: string, before: string | undefined, prev: Word, w: Word, gap: RegExp): boolean {
+  const between = text.slice(prev.at + prev.raw.length, w.from);
+  return gap.test(between) || (before !== undefined && /[ \t]/.test(between) && gap.test(before.slice(prev.at + prev.raw.length, w.from)));
+}
+
 /** Runs of two or more capitalised words (or, with `caps`, words in capitals) with only spaces or tabs between them, on one line. */
-function runsOf(text: string, words: readonly Word[], opts: { caps?: boolean } = {}): Word[][] {
+function runsOf(text: string, words: readonly Word[], opts: { caps?: boolean; before?: string } = {}): Word[][] {
   const runs: Word[][] = [];
   let run: Word[] = [];
   const counts = (w: Word) => capitalised(w.base) || Boolean(opts.caps && allCaps(w.base));
   for (const w of words) {
     const prev = run[run.length - 1];
-    const joined = prev && prev.base === prev.raw && /^[ \t]+$/.test(text.slice(prev.at + prev.raw.length, w.from));
+    const joined = prev && prev.base === prev.raw && joins(text, opts.before, prev, w, /^[ \t]+$/);
     if (counts(w) && (run.length === 0 || joined)) run.push(w);
     else {
       if (run.length >= 2) runs.push(run);
@@ -730,14 +740,18 @@ export function namedWords(sides: readonly IntroSide[]): Set<string> {
           doubt(w);
           return;
         }
+        // A title before a name, and a run of names, are joined where the line read as before joins
+        // them, across a space: an address or a handle went whole with its brackets or quotes
+        // ("Dr. (okafor@…) Okafor", "Mark (@markhill) Hill"), while words glued in one token stay
+        // apart ("Zoë@Clinicly"). That reading takes out all this one does, and more.
         const prev = words[i - 1];
-        const titled = Boolean(prev && TITLES.has(prev.f) && /^\.?[ \t]+$/.test(line.slice(prev.at + prev.raw.length, w.from)));
+        const titled = Boolean(prev && TITLES.has(prev.f) && joins(line, before, prev, w, /^\.?[ \t]+$/));
         if (nameLine || titled) name(w);
         else if (subject || startHere(w.at)) doubt(w);
         else name(w);
       });
       if (subject) continue;
-      for (const run of runsOf(line, words.filter((w) => !within(w, false)))) {
+      for (const run of runsOf(line, words.filter((w) => !within(w, false)), { before })) {
         const plain = run.filter((w) => !COMMON.has(nameFold(w)));
         // Two names together, or a name beside one at the start of a sentence: each is a name.
         if (plain.length >= 2 || plain.some((w) => sure.has(nameFold(w)))) for (const w of plain) name(w);

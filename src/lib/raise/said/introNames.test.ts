@@ -1472,3 +1472,28 @@ describe("a name glued to a word like a domain ending, in an accented letter", (
     expect(namesSomeone("Cita l'amico comune all'inizio.", names, named)).toBe(false);
   });
 });
+
+describe("a name around an address or handle in brackets", () => {
+  // Made-up investors Lisa Brenner and Ben Testcroft; Mark Hill is a made-up introducer in no record.
+  const records = [
+    { id: "ct_0", name: "Lisa Brenner", email: "lisa@example.test", firm: "Meadow Seed Fund", routeIn: "" },
+    { id: "ct_1", name: "Ben Testcroft", email: "ben@example.test", firm: "Brook Capital", routeIn: "" },
+  ];
+  const names = introNamesFrom(records);
+  const side = (who: string, body: string) => ({ channel: "linkedin" as const, subject: "", body, offered: { subject: "", body: `Hi ${who}, I'm the founder of Clinicly. Open to a call?` } });
+  const other = side("Ben", "Hi Ben, we fill empty slots at physio clinics, one at a time. We will mark the date if you say yes. Open to a call Thursday?");
+
+  it("reads a first name and surname either side of a bracketed address or handle as one name", () => {
+    for (const middle of ["(mark@hill.example.test)", "<mark@hill.example.test>", "(@markhill)", "\"@markhill\""]) {
+      const body = `Hi Lisa, thanks for your time. Mark ${middle} Hill suggested I write. Open to a call Thursday?`;
+      const named = namedIn(names, [side("Lisa", body), other]);
+      expect(scrubIntroText(body, names.people.get("ct_0")!, names, named, names.own.get("ct_0")), middle).not.toMatch(/Mark/);
+      expect(namesSomeone("Say Mark suggested the intro.", names, named), middle).toBe(true);
+    }
+  });
+
+  it("reads a name after a title with a bracketed address between", () => {
+    const n = named(["Hi Lisa, thanks.\nDr. (okafor@clinic.example.test) Okafor suggested I write.", "Ask okafor's team for the numbers."]);
+    expect(n.has("okafor")).toBe(true);
+  });
+});

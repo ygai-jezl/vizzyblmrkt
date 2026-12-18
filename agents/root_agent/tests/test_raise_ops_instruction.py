@@ -392,7 +392,7 @@ _FIGURE_RULE = (
 # D1's Cap table figures and the root's own rule, pinned by a hash of their words (spaces aside):
 # any edit to either, a word or a sentence, fails here, so it is made with this test and read again
 # against the exception. The root names a cap table in that one line only.
-_CAP_SHA = "f073b7437507417b38573e9869a070430bf7bcb9e9ba417cd0637b236b43079d"
+_CAP_SHA = "38c57f33019fbfab99f2084df5af766dc76ebeb5a1a07a011db0061eafd1df82"
 _ROOT_SHA = "b57bebc2b60ab556f3fcc4dc1a77d09f7c54557c0fd49769a8dd128304781515"
 _CAP_TABLE_WORDS = r"cap table|carta|post money|pre money|valuation|fully diluted|option pool|share class"
 

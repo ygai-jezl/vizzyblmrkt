@@ -842,7 +842,10 @@ function shortGroupsAlone(groups: readonly string[]): number {
 }
 /**
  * Where the phone numbers are, as runs of digit groups split by a space or a hyphen that are never
- * figures: a run right after a plus sign ("+34 91 123 45 67"); one that starts with a 0 ("044 123 45
+ * figures: a run right after a plus sign whose groups after the first aren't all exactly three digits
+ * ("+34 91 123 45 67", "+1 415 555 0132", "+46 8 123 456 78"), or that holds ten digits or more, as a
+ * phone number with its country code does ("+34 912 345 678", "+48 123 456 789"), where "+420 000
+ * options" and "+19 850 000 USD" are figures; one that starts with a 0 ("044 123 45
  * 67", "08-123 456 78"); space groups with two or more short groups on their own and no number of a
  * million or more ("91 123 45 67", where "10 240 000 2 classes", "10 240 000 12 200 000" and "1 10
  * 000 000 3" are figures); and any run right after a
@@ -857,7 +860,7 @@ function phoneSpans(text: string): Array<[number, number]> {
     const groups = run.split(/[ \u00a0\u202f-]/);
     const spaced = !run.includes("-");
     const clean = spaced && groups[0]!.length <= 3 && groups.slice(1).every((x) => x.length === 3);
-    if (m[1] === "+" || groups[0]!.startsWith("0") || (spaced && shortGroupsAlone(groups) >= 2) || PHONE_NOUN.test(lineBefore(text, at, 40)) || (!clean && PHONE_VERB.test(lineBefore(text, at, 24)))) out.push([at, at + run.length]);
+    if ((m[1] === "+" && (!clean || run.replace(/\D/g, "").length >= 10)) || groups[0]!.startsWith("0") || (spaced && shortGroupsAlone(groups) >= 2) || PHONE_NOUN.test(lineBefore(text, at, 40)) || (!clean && PHONE_VERB.test(lineBefore(text, at, 24)))) out.push([at, at + run.length]);
   }
   return out;
 }
@@ -866,6 +869,12 @@ function phoneDigits(text: string, at: number, digits: string): boolean {
   if (!/^\d{6,}$/.test(digits)) return false;
   return (digits.length >= 7 && digits.startsWith("0")) || PHONE_NOUN.test(lineBefore(text, at, 40)) || (digits.length >= 7 && PHONE_VERB.test(lineBefore(text, at, 24)));
 }
+
+/**
+ * A count of people right after a Chinese, Japanese or Korean scale, with no currency: "1천만 명", "1千万人",
+ * "1千万名", which is never a cap figure ("1千万人民币" is money, read by its currency).
+ */
+const peopleAfter = (text: string, at: number, money: boolean) => !money && /^[^\S\r\n]?(?:[\u4eba\uba85]|\u540d(?!\p{sc=Han}))/u.test(text.slice(at, at + 3));
 
 /** The end of a clause: punctuation, a line break or the end of the text, after spaces. */
 const CLAUSE_END = /^[^\S\r\n]*(?:[.,;:!?)\]\r\n\u2028\u2029]|$)/;
@@ -896,7 +905,7 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
     if (NOT_BEFORE.test(text.slice(Math.max(0, numAt - 3), numAt))) continue;
     if (g.han) {
       const h = hanNumber(g.han);
-      if (!h) continue;
+      if (!h || peopleAfter(text, numOnlyEnd, !!(pre || post))) continue;
       const decimals = [...g.han.matchAll(/\.(\d+)/g)].at(-1)?.[1]!.length ?? 0;
       // A scale in it gives its last digits their scale, as a scale word does ("1천만" and "2千万" a scale of ten million, "2.5億" a hundred million); "1万2000" ends in plain digits and has none.
       const scale = Math.round(h.precision * 10 ** decimals);
@@ -904,9 +913,9 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
       out.push({ numAt, numEnd: numOnlyEnd, unitEnd: numOnlyEnd, pre, post, share, read: (shown) => ({ readings: [reading(shown)], end: numOnlyEnd }) });
       continue;
     }
-    // After a plus sign, seven or more digits with no groups, or space groups, are a phone number
-    // ("+14155550123", "+1 415 555 0123"); a grouped or scaled figure is read ("+19,850,000 USD", "+500K USD").
-    if (text[numAt - 1] === "+" && (/^\d{7,}$/.test(g.num!) || /[ \u00a0\u202f]/.test(g.num!))) continue;
+    // After a plus sign, seven or more digits with no groups are a phone number ("+14155550123"); space groups are one
+    // as phoneSpans says ("+1 415 555 0123"), and a figure otherwise ("+420 000 options", "+19,850,000 USD", "+500K USD").
+    if (text[numAt - 1] === "+" && /^\d{7,}$/.test(g.num!)) continue;
     // Inside a phone number's run of groups, or plain digits that are one (see phoneSpans and phoneDigits).
     // A number with its own scale or currency ("12 10M", "1 21 cents") is a figure all the same.
     while (phone < phones.length && phones[phone]![1] <= numAt) phone++;
@@ -918,6 +927,7 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
     if (!n) continue;
     const expEnd = ix.exp ? ix.exp[1] : numOnlyEnd;
     const unitSpan = ix.unit ?? ix.cjk ?? ix.cent;
+    if (ix.cjk && peopleAfter(text, ix.cjk[1], !!(pre || post))) continue;
     const intDigits = g.num!.split(/[.,](?=\d{1,2}$)|\.(?=\d+$)/)[0]!.replace(/\D/g, "").length;
     // A multiple or an ordinal right after it or its scale ("12-fach", "10M-fold", "12\u00d7", "12\u00ba"): never a figure.
     if (notAFigureAfter(text, unitSpan ? unitSpan[1] : expEnd, !pre && !unitSpan, !unitSpan && n.grouped && intDigits >= 7)) continue;

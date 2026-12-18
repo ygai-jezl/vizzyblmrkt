@@ -406,7 +406,7 @@ describe("matching figures against the cap figures", () => {
     expect(capCouldMatch([{ where: "answer", text: "We passed $1M ARR" }])).toBe(true);
     expect(capCouldMatch([{ where: "answer", text: "2 million bookings" }])).toBe(false);
     expect(capCouldMatch([{ where: "answer", text: "2 million bookings" }], [], { reader: true })).toBe(true);
-    for (const t of ["Thanks a million", "From $9 a month per seat", "We charge $0.05 per message", "1\u4e07\u4eba\u306e\u30e6\u30fc\u30b6\u30fc"]) {
+    for (const t of ["Thanks a million", "From $9 a month per seat", "We charge $0.05 per message", "1\u4e07\u4ef6\u306e\u6ce8\u6587"]) {
       expect(capCouldMatch([{ where: "answer", text: t }]), t).toBe(false);
       expect(capCouldMatch([{ where: "answer", text: t }], [], { reader: true }), t).toBe(true);
     }

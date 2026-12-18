@@ -991,8 +991,8 @@ const ROWS: Row[] = [
   ["SEED", "1,500\u5343\u74e6", [], [], false],
   ["SEED", "Top 10 \ub9cc\ud654", [], [], false],
   ["SEED", "EXPO 2025 \u4e07\u535a", [], [], false],
-  ["CAP", "1000\ub9cc \uba85", ["capFullyDiluted"], ["1000\ub9cc"], true],
-  ["SEED", "10\ub9cc \uba85", [], [], true],
+  ["CAP", "1000\ub9cc \uba85", [], [], false],
+  ["SEED", "10\ub9cc \uba85", [], [], false],
   ["KRW:12000000000", "\u20a912,000,000,000", ["capPostMoney"], ["\u20a912,000,000,000"], true],
   ["KRW:12000000000", "\u20a9120\uc5b5", ["capPostMoney"], ["\u20a9120\uc5b5"], true],
   ["KRW:12000000000", "\u20a912B", ["capPostMoney"], ["\u20a912B"], true],
@@ -1264,7 +1264,7 @@ const ROWS: Row[] = [
   ["SEED", "We hit 1 million downloads", [], [], false, true],
   // Round 11b, for a member who can't read the cap table: one significant digit could match only as money with both a currency and a scale word, or with a per share word; readers keep the owner's rule.
   ["SEED", "Over 1 million downloads", [], [], false, true],
-  ["SEED", "1\u4e07\u4eba\u306e\u30e6\u30fc\u30b6\u30fc", [], [], false, true],
+  ["SEED", "1\u4e07\u4eba\u306e\u30e6\u30fc\u30b6\u30fc", [], [], false],
   ["SEED", "Thanks a million", [], [], false, true],
   ["SEED", "Half a million reasons", [], [], false, true],
   ["SEED", "From $9 a month per seat", [], [], false, true],
@@ -1409,14 +1409,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["F085", "Strike of 85c"], // Known limit: cents written as c.
   ["S1250", "L\u00f6senpriset \u00e4r 12:50 kr per aktie."], // Known limit: Swedish kronor written with a colon.
   ["SEED", "Liga: 12 200 000 18 equipos"], // Known limit: space groups followed by a short group, read as a phone number.
-  ["CAP", "\ub204\uc801 \uc0ac\uc6a9\uc790 1\ucc9c\ub9cc \uba85\uc744 \ub3cc\ud30c\ud588\uc2b5\ub2c8\ub2e4."],
-  ["CAP", "\u7d2f\u8a081\u5343\u4e07\u4eba\u304c\u5229\u7528\u3002"],
-  ["CAP", "\u4f1a\u54e1\u6570\u306f1\u5343\u4e07\u540d\u3067\u3059\u3002"],
-  ["A420", "+420 000 optioner"],
-  ["A420", "Le pool a augment\u00e9 de +420 000 options"],
-  ["E750", "+750 000 \u20ac lev\u00e9s"],
-  ["K750", "Vi tog in +750 000 kr"],
-  ["CAP", "Post money: +19 850 000 USD"],
   ["EUR:8000000", "Post money: acht Millionen Euro"],
   ["EUR:12000000", "Wir haben zw\u00f6lf Millionen Euro eingesammelt."],
   ["EUR:200000000", "Bewertung: zweihundert Millionen Euro"],

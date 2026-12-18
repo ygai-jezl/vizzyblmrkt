@@ -103,6 +103,11 @@ const VALUES: Record<string, CapValue[]> = {
   A420: [v("capPoolAvailable", 420_000, null)],
   E750: [v("capConvertiblesInvested", 750_000, "EUR")],
   K750: [v("capConvertiblesInvested", 750_000, "SEK")],
+  /** Round 13: post money PLN 42,300,000 with 1,840,000 fully diluted, post money SEK 198,500,000 with 3,250,000 fully diluted, a 2,000,000 pool, and 8,000,000 fully diluted. */
+  PL184: [v("capPostMoney", 42_300_000, "PLN"), v("capFullyDiluted", 1_840_000, null)],
+  K325: [v("capPostMoney", 198_500_000, "SEK"), v("capFullyDiluted", 3_250_000, null)],
+  P2M: [v("capPoolReserved", 2_000_000, null)],
+  FD8M: [v("capFullyDiluted", 8_000_000, null)],
 };
 /** Round 10 review: a PHP 45 409A in force, USD 19,850,000 post money and 19,850,000 fully diluted, as Carta gives them. */
 FIXED.M7C = [
@@ -1418,6 +1423,27 @@ const ROWS: Row[] = [
   ["CAP", "Das Team hat zw\u00f6lf Mitarbeiter und acht Standorte.", [], [], false],
   ["CAP", "Wir wachsen zwischen zwei und zwanzig Millionen Nutzer im Jahr.", [], [], true],
   ["SEED", "Elf Freunde m\u00fcsst ihr sein.", [], [], false],
+  // Round 13 matcher review: a weak currency word adds a plain number only beside weak money (I-1), Peso: as a weight label (I-2), and English to before a scale word.
+  ["PL184", "Przychody wynios\u0142y 1,84 mln z\u0142otych.", [], [], true],
+  ["PL184", "Przychody: 1,8 mln z\u0142otych w 2025 roku.", [], [], true],
+  ["PL184", "Przychody wynios\u0142y 1 840 000 z\u0142otych.", [], [], true],
+  ["P2M", "Przychody: 2 mln z\u0142otych.", [], [], true],
+  ["K325", "Liikevaihto oli 3,25 miljoonaa kruunua.", [], [], true],
+  ["FD8M", "O\u015bmiu milion\u00f3w z\u0142otych", [], [], true],
+  ["PL184", "Przychody: 1,8 mln z\u0142 w 2025 roku.", [], [], true],
+  ["CAP", "Peso: 1,2 kg", [], [], false],
+  ["CAP", "Peso: 12 kg.", [], [], false],
+  ["CAP", "Il nuovo modello (peso: 1,2 kg) arriva a marzo.", [], [], false],
+  ["CAP", "Nuevo modelo, peso: 1,2 kg por unidad.", [], [], false],
+  ["MXN:24600000", "Valuaci\u00f3n: 24,6 millones de pesos", ["capPostMoney"], ["24,6 millones de pesos"], true],
+  ["MXN:24600000", "Valuaci\u00f3n (MXN, millones): 24,6", ["capPostMoney"], ["MXN, millones): 24,6"], true],
+  ["P2M", "Huge thanks to Mio, our new designer.", [], [], false],
+  ["P2M", "The wheat goes to mill.", [], [], false],
+  ["CAP", "Send the deck to Mia EUR team", [], [], false],
+  ["NOK:2000000", "Verdsettelse: to millioner kroner", ["capPostMoney"], ["to millioner kroner"], true],
+  ["DKK:2000000", "V\u00e6rdi: to mio. kr.", ["capPostMoney"], ["to mio. kr."], true],
+  ["DKK:2000000000", "V\u00e6rdi: to mia. kroner", ["capPostMoney"], ["to mia. kroner"], true],
+  ["FD2M", "Fullt utvannet: to millioner aksjer", ["capFullyDiluted"], ["to millioner"], false, true],
 ];
 
 /**
@@ -1438,6 +1464,19 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["F085", "Strike of 85c"], // Known limit: cents written as c.
   ["S1250", "L\u00f6senpriset \u00e4r 12:50 kr per aktie."], // Known limit: Swedish kronor written with a colon.
   ["SEED", "Liga: 12 200 000 18 equipos"], // Known limit: space groups followed by a short group, read as a phone number.
+  ["PL184", "Przychody wynios\u0142y 1,84 mln z\u0142otych."],
+  ["PL184", "Przychody: 1,8 mln z\u0142otych w 2025 roku."],
+  ["PL184", "Przychody wynios\u0142y 1 840 000 z\u0142otych."],
+  ["P2M", "Przychody: 2 mln z\u0142otych."],
+  ["K325", "Liikevaihto oli 3,25 miljoonaa kruunua."],
+  ["FD8M", "O\u015bmiu milion\u00f3w z\u0142otych"],
+  ["CAP", "Peso: 1,2 kg"],
+  ["CAP", "Peso: 12 kg."],
+  ["CAP", "Il nuovo modello (peso: 1,2 kg) arriva a marzo."],
+  ["CAP", "Nuevo modelo, peso: 1,2 kg por unidad."],
+  ["P2M", "Huge thanks to Mio, our new designer."],
+  ["P2M", "The wheat goes to mill."],
+  ["CAP", "Send the deck to Mia EUR team"],
 ];
 
 describe("the regression table: every input a reviewer has proved", () => {

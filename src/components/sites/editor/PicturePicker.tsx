@@ -117,6 +117,7 @@ export function PicturePicker({
   onTakeOff,
   onClose,
   onDeleted,
+  beforeDelete,
 }: {
   /** The block's name, as the editor shows it. */
   blockName: string;
@@ -129,6 +130,8 @@ export function PicturePicker({
   onClose: () => void;
   /** A picture deleted, so the page stops drawing it. */
   onDeleted?: (id: string) => void;
+  /** Save the draft before a delete, so one just taken off is off on the server too; false if it didn't save. */
+  beforeDelete?: () => Promise<boolean>;
 }) {
   const id = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -145,8 +148,12 @@ export function PicturePicker({
   const descriptionRef = useRef(description);
   descriptionRef.current = description;
   const [busy, setBusy] = useState(false);
-  // What the status line says. Each line is its own, so the same line twice is said twice.
-  const [say, setSay] = useState({ n: 0, text: "" });
+  // What the status line says. Each line is its own, so the same line twice is said twice. A
+  // failed list says which, so only a load of that list that works takes it away.
+  const [say, setSay] = useState<{ n: number; text: string; failed?: Tab }>({ n: 0, text: "" });
+  // Page pictures loads when the picker opens; a load that failed tries again when the tab is shown.
+  const [listTry, setListTry] = useState(0);
+  const [listFailed, setListFailed] = useState(false);
   const setMessage = (text: string) => setSay((was) => ({ n: was.n + 1, text }));
   const [loadingImages, setLoadingImages] = useState(false);
   const loadingRef = useRef(false);
@@ -171,18 +178,26 @@ export function PicturePicker({
 
   useEffect(() => {
     headingRef.current?.focus();
+  }, []);
+  useEffect(() => {
     let live = true;
     void fetch(PICTURES_API)
       .then((res) => (res.ok ? (res.json() as Promise<{ pictures: PagePictureChoice[] }>) : Promise.reject(new Error("list"))))
-      .then((out) => live && setPictures(out.pictures))
+      .then((out) => {
+        if (!live) return;
+        setPictures(out.pictures);
+        setSay((was) => (was.failed === "page" ? { n: was.n + 1, text: "" } : was));
+      })
       .catch(() => {
         // Left unloaded, so it never reads as "no page pictures yet".
-        if (live) setSay((was) => ({ n: was.n + 1, text: W.pickerFailed }));
+        if (!live) return;
+        setListFailed(true);
+        setSay((was) => ({ n: was.n + 1, text: W.pickerFailed, failed: "page" }));
       });
     return () => {
       live = false;
     };
-  }, []);
+  }, [listTry]);
 
   /** One page of Images; never two at once, and an image already listed isn't listed again. */
   async function loadImages(after: string | null) {
@@ -195,7 +210,7 @@ export function PicturePicker({
     setLoadingImages(false);
     if (!out?.images) {
       // A first page that fails stays unloaded, so opening the tab again tries again.
-      setMessage(W.pickerFailed);
+      setSay((was) => ({ n: was.n + 1, text: W.pickerFailed, failed: "images" }));
       return;
     }
     const more = out.images.map((img) => ({ id: img.id, title: img.title?.trim() || W.pickerUntitled, src: `/api/admin/workspace/${encodeURIComponent(img.workspaceId)}/asset/${encodeURIComponent(img.filename)}` }));
@@ -210,13 +225,17 @@ export function PicturePicker({
     const first = fresh[0]?.id;
     if (after && !nextCursor) refocus.current = () => Array.from(document.querySelectorAll<HTMLElement>("[data-yge-copy]")).find((el) => el.dataset.ygeCopy === first);
     setCursor(nextCursor);
-    // A load that worked after one that didn't: the old failure goes.
-    setSay((was) => (was.text === W.pickerFailed ? { n: was.n + 1, text: "" } : was));
+    // A load that worked after one of Images that didn't: that failure goes, and only that one.
+    setSay((was) => (was.failed === "images" ? { n: was.n + 1, text: "" } : was));
   }
 
   function show(next: Tab) {
     setTab(next);
     if (next === "images" && images === null) void loadImages(null);
+    if (next === "page" && listFailed) {
+      setListFailed(false);
+      setListTry((n) => n + 1);
+    }
   }
 
   /** Arrow keys move between the two tabs, as a tab list does. */
@@ -310,6 +329,11 @@ export function PicturePicker({
     }
     setBusy(true);
     setMessage(W.pickerWorking);
+    if (beforeDelete && !(await beforeDelete())) {
+      setBusy(false);
+      setMessage(W.pickerFailed);
+      return;
+    }
     const res = await fetch(`${PICTURES_API}/${encodeURIComponent(picture.id)}`, { method: "DELETE" }).catch(() => null);
     setBusy(false);
     if (!res?.ok) {

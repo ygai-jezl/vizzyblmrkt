@@ -290,13 +290,39 @@ describe("the picture picker", () => {
     expect(host.textContent).not.toContain(W.pickerNone);
     await click(button(W.pickerImagesTab));
     expect(host.textContent).not.toContain(W.pickerImagesNone);
-    // Opening the tab again tries again, and once it works the failure goes.
+    // Opening the tab again tries again. Images works now, but Page pictures still doesn't, so
+    // the line that says so stays.
     imagesUp = true;
     await click(button(W.pickerPageTab));
     await click(button(W.pickerImagesTab));
     expect(calls.filter((c) => c.url === IMAGES_API)).toHaveLength(2);
     expect(host.textContent).toContain(W.pickerImagesNone);
+    expect(said()).toBe(W.pickerFailed);
+  });
+
+  it("keeps saying Page pictures didn't load while Images works, and tries again when the tab is shown", async () => {
+    let up = false;
+    routes({ [`GET ${PICTURES_API}`]: () => (up ? new Response(JSON.stringify({ pictures: [FERN] }), { status: 200 }) : new Response(JSON.stringify({ error: "list_failed" }), { status: 502 })) });
+    await open();
+    expect(said()).toBe(W.pickerFailed);
+    await click(button(W.pickerImagesTab));
+    expect($('[data-yge-copy="img1"]')).not.toBeNull();
+    expect(said()).toBe(W.pickerFailed);
+    up = true;
+    await click(button(W.pickerPageTab));
+    expect($(`input[type=radio][value="${FERN.id}"]`)).not.toBeNull();
     expect(said()).toBe("");
+    expect(calls.filter((c) => c.url === PICTURES_API && c.method === "GET")).toHaveLength(2);
+  });
+
+  it("deletes nothing when the draft won't save first", async () => {
+    routes();
+    await act(async () => root.render(createElement(PicturePicker, { blockName: "Hero", current: null, held: [], onUse: () => {}, onTakeOff: null, onClose: () => {}, beforeDelete: async () => false })));
+    await settle();
+    await click($(`[data-yge-delete="${FERN.id}"]`));
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
+    expect(said()).toBe(W.pickerFailed);
+    expect($(`input[type=radio][value="${FERN.id}"]`)).not.toBeNull();
   });
 
   it("says the same line again when it happens again", async () => {
@@ -564,11 +590,14 @@ describe("the picture picker in the full editor", () => {
     expect($("img.ygp-hero-picture")).not.toBeNull();
   });
 
-  it("stops drawing a picture deleted in the picker", async () => {
+  it("stops drawing a picture deleted in the picker, saving the draft first so the server sees it taken off", async () => {
+    const order: string[] = [];
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method) order.push(init.method);
         if ((init?.method ?? "GET") === "GET" && url === PICTURES_API) return new Response(JSON.stringify({ pictures: [FERN] }), { status: 200 });
+        if (init?.method === "PUT") return new Response(JSON.stringify({ saved: { updatedAt: `2026-12-02T00:00:0${order.length % 10}.000Z`, checks: [], draftChanged: true } }), { status: 200 });
         if (init?.method === "DELETE") return new Response(JSON.stringify({ ok: true }), { status: 200 });
         return new Response(JSON.stringify({ error: "offline" }), { status: 503 });
       }),
@@ -580,6 +609,9 @@ describe("the picture picker in the full editor", () => {
     await click(button(W.pickerTakeOff));
     await click($('[data-yge-choose="hero"]'));
     await click($(`[data-yge-delete="${FERN.id}"]`));
+    // Taken off moments ago: the draft saved before the delete went.
+    expect(order.at(-1)).toBe("DELETE");
+    expect(order.at(-2)).toBe("PUT");
     await click(button(W.pickerCancel));
     // Undo brings the deleted picture's id back: the page draws none, and the panel says why.
     await click(button(W.undo));

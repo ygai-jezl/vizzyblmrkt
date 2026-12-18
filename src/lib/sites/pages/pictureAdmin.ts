@@ -5,7 +5,7 @@ import { brandAssetPublicUrl } from "@/lib/content/brandKit";
 import { readImageSize, stripImageMetadata } from "@/lib/email/imageSize";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { forTenant } from "@/lib/tenant";
-import { deleteBrandAssetBytes, storeBrandAsset } from "@/lib/tenant/brandAssetStore";
+import { deleteBrandAssetBytes, removeBrandAssetBytes, storeBrandAsset } from "@/lib/tenant/brandAssetStore";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { BrandAsset } from "@/lib/types/brandAsset";
 import { sniffImageMime } from "@/lib/workspace/assetStore";
@@ -146,28 +146,41 @@ export async function handleUploadPagePicture(req: Request, deps: PictureAdminDe
   return addPicture(g.ctx, Buffer.from(await file.arrayBuffer()), pictureTitle(file.name, "Page picture"), deps);
 }
 
-/** Whether any of the brand's page drafts or live versions holds the picture. */
-export async function pictureInUse(ctx: TenantContext, pictureId: string, deps: PictureAdminDeps = {}): Promise<boolean> {
+/** The idea whose page draft or live version holds the picture, or null when none does. */
+export async function pictureInUse(ctx: TenantContext, pictureId: string, deps: PictureAdminDeps = {}): Promise<string | null> {
   const repo = forTenant(ctx, deps.db);
   const pages = await repo.sitePages.find({ limit: 1000 });
   for (const page of pages) {
-    if (pictureIdsOf(page.draft).includes(pictureId)) return true;
+    if (pictureIdsOf(page.draft).includes(pictureId)) return page.campaignId;
     if (!page.liveVersion) continue;
     const live = await repo.sitePageVersions.getById(sitePageVersionId(page.campaignId, page.liveVersion));
-    if (live && pictureIdsOf(live.draft).includes(pictureId)) return true;
+    if (live && pictureIdsOf(live.draft).includes(pictureId)) return page.campaignId;
   }
-  return false;
+  return null;
 }
 
-/** DELETE: a page picture, row then bytes. Refused while a page draft or live version uses it. Admins only. */
+/**
+ * DELETE: a page picture, bytes then row, so a delete that fails never leaves the picture public
+ * with nothing to delete it by. Refused while a page draft or live version uses it, naming the
+ * idea, since every idea's picker lists the brand's pictures. Admins only.
+ */
 export async function handleDeletePagePicture(req: Request, id: string, deps: PictureAdminDeps = {}): Promise<Response> {
   const g = await gate(req, true);
   if (!g.ok) return g.response;
   const repo = forTenant(g.ctx, deps.db);
   const row = await repo.brandAssets.getById(id).catch(() => null);
   if (!row || row.category !== "page") return refuse(404, "not_found");
-  if (await pictureInUse(g.ctx, id, deps)) return refuse(409, "picture_in_use", W.inUse);
-  await repo.brandAssets.delete(id);
-  await deleteBrandAssetBytes(g.ctx.tenantId, "page", row.filename);
+  const usedBy = await pictureInUse(g.ctx, id, deps);
+  if (usedBy !== null) {
+    const idea = await repo.campaigns.getById(usedBy).catch(() => null);
+    return refuse(409, "picture_in_use", idea?.waitlistName ? W.inUseOn(idea.waitlistName) : W.inUse);
+  }
+  if (!(await removeBrandAssetBytes(g.ctx.tenantId, "page", row.filename))) return refuse(502, "delete_failed", W.deleteFailed);
+  try {
+    await repo.brandAssets.delete(id);
+  } catch (err) {
+    console.error("[sites] page picture row delete failed", err);
+    return refuse(502, "delete_failed", W.deleteFailed);
+  }
   return json(200, { ok: true });
 }

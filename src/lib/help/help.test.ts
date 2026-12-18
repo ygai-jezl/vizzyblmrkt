@@ -19,7 +19,7 @@ import { SUGGESTION_BUSY } from "@/lib/connectors/signals/review";
 import { allConnectors } from "@/lib/connectors/catalog";
 import { CONNECTOR_ERRORS, keyCheckRefusedMessage, otherAccountKeyMessage, planRefusedMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
 import { ROOM_DRIVE_WORDS, ROOM_VIEWS_WORDS } from "@/lib/raise/room/words";
-import { CHECK_WORDS, checkLine } from "@/lib/sites/words";
+import { CHECK_WORDS, checkLine, PAGE_PICTURE_WORDS } from "@/lib/sites/words";
 import { place } from "@/lib/nav/places";
 import { helpLlmsTxt, helpPageMarkdown } from "./agentFiles";
 import { HELP_PAGES, helpGroups, helpPage, isHelpPageShown, nextHelpPage, shownHelpPages, type HelpBodyProps } from "./pages";
@@ -378,6 +378,8 @@ function isAppMessage(message: string): boolean {
   if ([CHECK_WORDS.privacyMissing, CHECK_WORDS.privacyDefault].some((t) => checkLine(t, { place: place("sending").label }) === message)) return true;
   // An idea page's picture checks, filled with a made-up block and made-up sizes, as the checks fill them.
   if (message === checkLine(CHECK_WORDS.pictureDescription, { field: "The Image band's picture" }) || message === checkLine(CHECK_WORDS.pictureWeight, { page: "96", pictures: "1,380" }) || message === checkLine(CHECK_WORDS.weightWithPictures, { page: "96", pictures: "420" })) return true;
+  // A page picture's delete refused while another idea's page holds it, named with a made-up idea.
+  if (message === PAGE_PICTURE_WORDS.inUseOn("Fernhill Sensor")) return true;
   // Who opened a Papermark link: the lines built from made-up counts, a made-up person and a made-up item.
   if ([ROOM_VIEWS_WORDS.opened(7, 3), ROOM_VIEWS_WORDS.more(1), ROOM_VIEWS_WORDS.more(2), ROOM_VIEWS_WORDS.outside(1), ROOM_VIEWS_WORDS.checked("just now")].includes(message)) return true;
   if (message === `${ROOM_VIEWS_WORDS.person("Ada Example", "2 days ago", "4 min")} · ${ROOM_VIEWS_WORDS.more(2)}`) return true;

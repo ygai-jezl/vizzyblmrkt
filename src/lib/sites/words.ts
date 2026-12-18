@@ -524,6 +524,8 @@ export const PAGE_PICTURE_WORDS = {
   badSize: "A picture can be at most 4096 pixels wide and 4096 tall.",
   limit: "You can keep up to 20 page pictures. Delete one to add another.",
   inUse: "This picture is on a page. Take it off the page first.",
+  inUseOn: (idea: string) => `This picture is on the page for ${idea}. Take it off there first.`,
+  deleteFailed: "Couldn't delete the picture. Try again.",
   imageGone: "We couldn't read that image. It may have been deleted from Images. Pick another, or try again.",
   failed: "Couldn't save the picture. Try again.",
 } as const;

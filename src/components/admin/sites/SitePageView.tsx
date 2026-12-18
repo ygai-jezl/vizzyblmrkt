@@ -859,6 +859,7 @@ export function SitePageView({
                   blockName={SITE_EDITOR_WORDS.blocks[pickerFor.kind]}
                   current={pickerFor.picture ?? null}
                   held={pictureIdsOf(draft)}
+                  beforeDelete={async () => (await autosave.whenSaved()) === "saved"}
                   onDeleted={(deleted) => {
                     setPictures(({ [deleted]: _deleted, ...rest }) => rest);
                     setGone((g) => new Set([...g, deleted]));

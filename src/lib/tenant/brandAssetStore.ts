@@ -111,6 +111,26 @@ export async function readBrandAsset(
   }
 }
 
+/**
+ * Delete an asset's bytes and say whether they're gone, for a delete that must not leave a public
+ * copy behind. A file already gone counts as gone, and so does a name nothing could be stored or
+ * served under; only a delete that fails is false.
+ */
+export async function removeBrandAssetBytes(tenantId: string, category: BrandAssetKind, filename: string): Promise<boolean> {
+  if (!ASSET_FILENAME.test(filename)) return true;
+  const bucketName = process.env.EMAIL_ASSET_BUCKET;
+  if (!bucketName) return true;
+  try {
+    await getStorage(adminApp())
+      .bucket(bucketName)
+      .file(keyFor(tenantId, category, filename))
+      .delete({ ignoreNotFound: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function deleteBrandAssetBytes(
   tenantId: string,
   category: BrandAssetKind,

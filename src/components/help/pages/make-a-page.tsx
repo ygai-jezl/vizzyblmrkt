@@ -554,6 +554,8 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
                 [PAGE_PICTURE_WORDS.limit, <>Delete a picture you no longer use in {W.pickerPageTab}.</>],
                 [PAGE_PICTURE_WORDS.failed, <>Try again in a minute.</>],
                 [PAGE_PICTURE_WORDS.inUse, <>Take it off every block that has it. If the live page shows it, publish without it too. Then delete it.</>],
+                [PAGE_PICTURE_WORDS.inUseOn("Fernhill Sensor"), <>Every idea&apos;s page shares the brand&apos;s pictures. Open that idea&apos;s page, take the picture off, and publish without it if the live page shows it. Then delete it.</>],
+                [PAGE_PICTURE_WORDS.deleteFailed, <>Nothing was deleted. Try again in a minute.</>],
                 [PAGE_PICTURE_WORDS.imageGone, <>Someone may have deleted it from Images, or the read failed. Try again, copy another, or upload the picture yourself.</>],
                 [W.pickerWait, <>The picker is still uploading, copying or deleting a picture. Pick the file again once that&apos;s done.</>],
                 [W.pictureGone, <>Press {W.choosePicture} to pick another, or {W.pickerTakeOff} there to leave the block without one.</>],

@@ -6,6 +6,7 @@ const store = vi.hoisted(() => ({
   stored: [] as Array<{ tenantId: string; category: string; bytes: Buffer }>,
   storeBrandAsset: vi.fn(),
   deleteBrandAssetBytes: vi.fn(async () => {}),
+  removeBrandAssetBytes: vi.fn(async () => true),
 }));
 vi.mock("@/lib/tenant/brandAssetStore", () => store);
 
@@ -196,13 +197,32 @@ describe("uploading", () => {
 });
 
 describe("deleting", () => {
-  it("deletes a picture no page uses, row and bytes", async () => {
+  it("deletes a picture no page uses, bytes then row", async () => {
     const { db, deps } = world();
     page(db, "sensor", draftWith(null));
     const res = await handleDeletePagePicture(req("DELETE"), OURS, deps);
     expect(res.status).toBe(200);
     expect(db.raw("brand_assets", OURS)).toBeUndefined();
-    expect(store.deleteBrandAssetBytes).toHaveBeenCalledWith("ten_A", "page", "file-0.jpg");
+    expect(store.removeBrandAssetBytes).toHaveBeenCalledWith("ten_A", "page", "file-0.jpg");
+  });
+
+  it("keeps the row when the bytes won't delete, so the picture is never public with nothing to delete it by", async () => {
+    const { db, deps } = world();
+    store.removeBrandAssetBytes.mockResolvedValueOnce(false);
+    const res = await handleDeletePagePicture(req("DELETE"), OURS, deps);
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: "delete_failed", message: "Couldn't delete the picture. Try again." });
+    expect(db.raw("brand_assets", OURS)).toBeDefined();
+  });
+
+  it("names the idea whose page holds the picture", async () => {
+    const { db, deps } = world();
+    db.seed("campaigns", "sensor", { tenantId: "ten_A", waitlistName: "Fernhill Sensor", hideCounts: false, configurationStyleJson: {}, createdAt: "2026-12-01T00:00:00Z" });
+    page(db, "sensor", draftWith(OURS));
+    const res = await handleDeletePagePicture(req("DELETE"), OURS, deps);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "picture_in_use", message: "This picture is on the page for Fernhill Sensor. Take it off there first." });
+    expect(store.removeBrandAssetBytes).not.toHaveBeenCalled();
   });
 
   it("refuses while a page's draft or its live version uses it", async () => {
@@ -213,7 +233,7 @@ describe("deleting", () => {
       expect(res.status).toBe(409);
       expect(await res.json()).toEqual({ error: "picture_in_use", message: "This picture is on a page. Take it off the page first." });
       expect(db.raw("brand_assets", OURS)).toBeDefined();
-      expect(store.deleteBrandAssetBytes).not.toHaveBeenCalled();
+      expect(store.removeBrandAssetBytes).not.toHaveBeenCalled();
     }
   });
 
@@ -222,6 +242,6 @@ describe("deleting", () => {
     for (const id of [THEIRS, ICON, "nothing"]) expect((await handleDeletePagePicture(req("DELETE"), id, deps)).status, id).toBe(404);
     expect(db.raw("brand_assets", THEIRS)).toBeDefined();
     expect(db.raw("brand_assets", ICON)).toBeDefined();
-    expect(store.deleteBrandAssetBytes).not.toHaveBeenCalled();
+    expect(store.removeBrandAssetBytes).not.toHaveBeenCalled();
   });
 });

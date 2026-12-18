@@ -257,7 +257,7 @@ describe("pictures", () => {
     expect(blockToFix(heading[0]!, draft({ heading: "Plants - that talk" }))?.kind).toBe("hero");
   });
 
-  it("aims the browser's shrinking under the weight advice, so one picture alone never sets it off", () => {
+  it("aims the browser's shrinking under the weight advice", () => {
     expect(PICTURE_TARGET_BYTES).toBeLessThan(PAGE_PICTURES_BUDGET);
   });
 

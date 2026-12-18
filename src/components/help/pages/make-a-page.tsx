@@ -79,7 +79,7 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
         Once the {w.one} has a page, the card shows <strong>{sitePageLine(SITE_PAGE_WORDS.live, { n: 1 })}</strong> or{" "}
         <strong>{SITE_PAGE_WORDS.notLive}</strong>, <strong>{SITE_PAGE_WORDS.draftChanged}</strong> when the draft differs from the live
         version, when the draft last saved (<strong>{sitePageLine(SITE_PAGE_WORDS.draftSavedAt, { when: "16:42" })}</strong>, in your own
-        time), and the page&apos;s <strong>{SITE_PAGE_WORDS.address}</strong>. The draft saves by itself, whether you change it or Vizzy does. <strong>{SITE_PAGE_WORDS.edit}</strong> opens the draft in the editor;{" "}
+        time), and the page&apos;s <strong>{SITE_PAGE_WORDS.address}</strong>. The draft saves by itself. <strong>{SITE_PAGE_WORDS.edit}</strong> opens the draft in the editor;{" "}
         <strong>{SITE_PAGE_WORDS.view}</strong> opens the live page. A link only list keeps its address private, so it gets no page.
       </P>
 

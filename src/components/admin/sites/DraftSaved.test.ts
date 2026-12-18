@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { act, createElement } from "react";
-import { createRoot } from "react-dom/client";
-import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { hydrateRoot } from "react-dom/client";
+import { renderToStaticMarkup, renderToString } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
 import { SITE_PAGE_WORDS } from "@/lib/sites/words";
 import { DraftSaved, savedWhen } from "./DraftSaved";
 
@@ -39,13 +39,22 @@ describe("DraftSaved", () => {
     expect(html).not.toMatch(/\d\d:\d\d/);
   });
 
-  it("adds the time once the page runs in the browser", async () => {
+  it("takes over the server's HTML without a mismatch, then adds the time", async () => {
+    const updatedAt = new Date().toISOString();
     const host = document.createElement("div");
+    host.innerHTML = renderToString(createElement(DraftSaved, { updatedAt }));
     document.body.appendChild(host);
-    const root = createRoot(host);
-    await act(async () => root.render(createElement(DraftSaved, { updatedAt: new Date().toISOString() })));
+    const errors: unknown[] = [];
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    let root: ReturnType<typeof hydrateRoot> | undefined;
+    await act(async () => {
+      root = hydrateRoot(host, createElement(DraftSaved, { updatedAt }), { onRecoverableError: (e) => errors.push(e) });
+    });
+    expect(errors).toEqual([]);
+    expect(logged).not.toHaveBeenCalled();
     expect(host.textContent).toMatch(/^Draft saved \d\d:\d\d$/);
-    act(() => root.unmount());
+    logged.mockRestore();
+    act(() => root!.unmount());
     host.remove();
   });
 });

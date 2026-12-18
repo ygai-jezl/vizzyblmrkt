@@ -1291,8 +1291,11 @@ function figuresInPlain(text: string, wide: (i: number) => boolean = () => false
 
 /** Currencies written with a decimal comma, and the families that are. */
 const DECIMAL_COMMA: ReadonlySet<string> = new Set(["EUR", "CHF", "SEK", "NOK", "DKK", "ISK", "PLN", "CZK", "HUF", "RON", "BGN", "BRL", "ARS", "CLP", "COP", "UYU", "PYG", "IDR", "RUB", "UAH", "TRY", "VND", "kr", "fr", "peso"]);
-/** Groups after a comma and a space, each exactly three digits ("19, 850, 000"). */
-const COMMA_SPACED = /(?<![\d.,])\d{1,3}(?:, \d{3})+(?!\d|[.,]\d)/g;
+/**
+ * Two or more groups after a comma and a space, each exactly three digits ("19, 850, 000"). One group
+ * is a list or an address ("Unit 12, 410 Old Street", "Drottninggatan 12, 111 51"), so it joins none.
+ */
+const COMMA_SPACED = /(?<![\d.,])\d{1,3}(?:, \d{3}){2,}(?!\d|[.,]\d)/g;
 /**
  * Each number written in groups after a comma and a space ("Post money 19, 850, 000", "$19, 850,
  * 000"), read as the number it would be without the spaces, as one more figure over its parts, which

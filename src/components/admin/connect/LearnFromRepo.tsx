@@ -376,7 +376,7 @@ export function LearnFromRepo({
                           </div>
                           {it.detail ? <p className="text-sm text-neutral-600 dark:text-neutral-400">{it.detail}</p> : null}
                           {it.evidence.length > 0 ? (
-                            <button type="button" className="mt-1 inline-flex items-center gap-1 text-xs text-neutral-500 hover:text-neutral-800" onClick={() => setOpen(open === id ? null : id)}>
+                            <button type="button" className="mt-1 inline-flex items-center gap-1 text-xs text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-200" onClick={() => setOpen(open === id ? null : id)}>
                               {open === id ? <ChevronDown size={12} /> : <ChevronRight size={12} />} Evidence ({verified}/{it.evidence.length} verified)
                             </button>
                           ) : null}

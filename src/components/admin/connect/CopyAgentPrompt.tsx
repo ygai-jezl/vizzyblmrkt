@@ -83,7 +83,7 @@ export function CopyAgentPrompt({
       </div>
       <button
         type="button"
-        className="inline-flex items-center gap-1 text-xs text-neutral-500 hover:text-neutral-800"
+        className="inline-flex items-center gap-1 text-xs text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-200"
         onClick={() => {
           setOpen(!open);
           if (!prompt) void load();

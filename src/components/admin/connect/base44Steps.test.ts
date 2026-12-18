@@ -93,6 +93,7 @@ describe("Connect your Base44 app", () => {
     expect(html.indexOf(KEY_ID)).toBeGreaterThan(details);
     expect(html.indexOf("https://app.example.test")).toBeGreaterThan(details);
     expect(text(html.slice(details))).toContain(C.details);
+    expect(text(html.slice(details))).toContain(C.detailsWhy);
   });
 
   it("says waiting, connected or that Base44 sent a different secret, live", () => {
@@ -114,6 +115,20 @@ describe("Connect your Base44 app", () => {
   it("links the guide only when this YouGrow publishes docs", () => {
     const html = renderToStaticMarkup(createElement(Base44Steps, STEPS));
     expect(html).not.toContain(BASE44_WORDS.guideLink);
+  });
+
+  it("keeps every text link readable on hover in dark mode", () => {
+    const hovers = (html: string) => [...html.matchAll(/class="([^"]*hover:text-[^"]*)"/g)].map((m) => m[1]);
+    const shown = [
+      renderToStaticMarkup(createElement(Base44Steps, { ...STEPS, guideUrl: "https://app.example.test/developers/base44" })),
+      renderToStaticMarkup(createElement(CopyAgentPrompt, { connectionId: "con_1", which: "base44" })),
+      renderToStaticMarkup(
+        createElement(Base44SecretStep, { open: false, secret: SECRET, shown: false, made: false, busy: false, onOpen: () => {}, onToggle: () => {}, onMakeNew: () => {} }),
+      ),
+    ];
+    const classes = shown.flatMap(hovers);
+    expect(classes.length).toBeGreaterThanOrEqual(3);
+    for (const c of classes) expect(c, c).toMatch(/dark:hover:text-/);
   });
 
   it("no longer offers Base44's AI as a second way to connect: it waits on the product's guide", () => {

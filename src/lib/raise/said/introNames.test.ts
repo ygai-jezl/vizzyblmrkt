@@ -902,3 +902,58 @@ describe("sign offs after a symbol, metric labels before a figure, and a third p
     expect(seen(1, sent[5]!)).toMatch(/\n\[name\] — /);
   });
 });
+
+describe("names in bracketed addresses, names joined by a dot beside an accent, file names, and figures with a decimal point", () => {
+  // Made-up investors: Ada Testwell and Ben Testcroft. Priya is a made-up advisor; Zoë Testmore signs off.
+  const records = [
+    { id: "ct_0", name: "Ada Testwell", email: null, firm: "Meadow Seed Fund", routeIn: "" },
+    { id: "ct_1", name: "Ben Testcroft", email: null, firm: "", routeIn: "" },
+  ];
+  const names = introNamesFrom(records);
+  const toSide = (body: string) => ({ channel: "linkedin" as const, subject: "", body, offered: { subject: "", body: "Hi there, we build clinic scheduling. Open to a call?" } });
+  const alone = (i: number, bodies: string[]) => {
+    const named = namedIn(names, bodies.map(toSide));
+    return { named, seen: (text: string) => scrubIntroText(text, names.people.get(`ct_${i}`)!, names, named, names.own.get(`ct_${i}`)) };
+  };
+
+  it("reads a name in a bracketed address, so its lower case copy is taken out and a rule naming it refused", () => {
+    for (const address of ["Priya (at) kestrel (dot) vc", "Priya[at]kestrel[dot]vc"]) {
+      const body = `Hi Ben, my advisor is reachable at ${address} and priya can share the deck. Worth a call?`;
+      const { named, seen } = alone(1, [body]);
+      expect(seen(body), address).toBe("Hi [name], my advisor is reachable at [email] and [name] can share the deck. Worth a call?");
+      expect(namesSomeone("Mention Priya as the advisor.", names, named), address).toBe(true);
+    }
+  });
+
+  it("reads a sign off joined by a dot beside an accent as a name line", () => {
+    const bodies = ["Hi Ada, we fill empty slots for physio clinics. Worth a call?\nBest,\nZoë.Testmore", "Hi Ben, we fill empty slots for physio clinics. Coffee next week?\nthanks, zoë"];
+    const { named, seen } = alone(0, bodies);
+    expect(seen(bodies[0]!)).toMatch(/\n\[name\]\.\[name\]$/);
+    expect(seen(bodies[1]!)).toMatch(/\nthanks, \[name\]$/);
+    expect(namesSomeone("Sign off as Zoë.", names, named)).toBe(true);
+  });
+
+  it("never reads a file name's words as names, so rules with those words are kept", () => {
+    const bodies = [
+      "Hi Ada, I've attached Traction_Report.pdf for context. Worth a call?",
+      "Hi Ben, Pricing.pdf is attached, and the Metrics_Dashboard.xlsx and Retention_Cohorts.csv are in the deck. Coffee next week?",
+    ];
+    const { named, seen } = alone(0, bodies);
+    expect(seen(bodies[0]!)).toBe("Hi [name], I've attached Traction_Report.pdf for context. Worth a call?");
+    for (const line of ["Traction before team.", "Pricing stays out of the first note.", "Metrics: one number only.", "Retention beats growth as proof."]) {
+      expect(namesSomeone(line, names, named), line).toBe(false);
+    }
+  });
+
+  it("keeps a metric label before a figure with a decimal point, and a label before a link", () => {
+    const bodies = [
+      "Hi Ada, we fill empty slots, which cuts churn and keeps retention high.\nChurn: 2.1%/mo\nRetention: 94.5%/yr\nWe grew three times this year. Worth a call?",
+      "Hi Ben, our website has the numbers. Coffee next week?\nWebsite: clínicly.es",
+    ];
+    // Each label is also written in lower case, as a real intro does: a capitalised word that starts
+    // a line and is never written in lower case reads as a name, as on dev.
+    const { named, seen } = alone(0, bodies);
+    expect(seen(bodies[0]!)).toContain("retention high.\nChurn: [figure]/mo\nRetention: [figure]/yr");
+    for (const line of ["Churn figures go last.", "Retention before growth.", "Website link goes last."]) expect(namesSomeone(line, names, named), line).toBe(false);
+  });
+});

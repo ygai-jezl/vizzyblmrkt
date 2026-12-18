@@ -804,6 +804,10 @@ describe("the cap table in application drafts", () => {
     expect(capTable.mock.calls.at(-1)![1]).toEqual({ kind: "agent", agent: "vizzy", forRole: "admin" });
     expect(body.note).toBe(APPLICATIONS_NOTE + APPLICATIONS_CAP_TABLE_NOTE);
     expect(APPLICATIONS_CAP_TABLE_NOTE).toContain("rounds, money raised or valuation");
+    // Round 7 security loosen7: word for word, so a sentence that lets a figure go anywhere else fails here.
+    expect(APPLICATIONS_CAP_TABLE_NOTE).toBe(
+      " `application.capTable.figures`, when there, are the brand's cap table figures for this application, each with its tool and the day it is as of: use one only in an answer to one of its questions about rounds, money raised or valuation, and say that day.",
+    );
     expect(APPLICATIONS_NOTE).not.toMatch(/cap ?table/i);
     expect((await applicationsAgentRead(OTHER, id, deps())).status).toBe(404);
     // The switch off: the note says nothing of a cap table, for one application or the list.

@@ -342,8 +342,14 @@ def test_the_application_exception_reaches_raise_ops_only_while_the_cap_table_in
         raise_applications_instruction,
     )
 
+    from root_agent_pkg.sub_agents.raise_ops.prompts import instruction
+
     on = build_raise_ops_instruction(_ctx({"raiseApplications": "1", "raiseCapTable": "1"}))
     assert cap_table_applications_on({"raiseApplications": "1", "raiseCapTable": "1"})
+    # Application drafts and Raise Ops by a hash of their words, as Vizzy gets them.
+    assert _sha(instruction.RAISE_APPLICATIONS_INSTRUCTION) == _APPLICATIONS_SHA, "application drafts changed"
+    assert _sha(instruction.RAISE_OPS_INSTRUCTION) == _RAISE_OPS_SHA, "raise ops changed"
+    assert instruction.RAISE_OPS_INSTRUCTION.rstrip("\n") in on and instruction.RAISE_APPLICATIONS_INSTRUCTION.split("Every figure")[0] in on
     assert on.endswith(RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION.rstrip("\n")) or RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION in on
     # After the rule it makes an exception to, and after the section it applies in.
     assert on.index(RAISE_CAP_TABLE_INSTRUCTION) < on.index(raise_applications_instruction(True)) < on.index(RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION)
@@ -393,6 +399,11 @@ _FIGURE_RULE = (
 # any edit to either, a word or a sentence, fails here, so it is made with this test and read again
 # against the exception. The root names a cap table in that one line only.
 _CAP_SHA = "38c57f33019fbfab99f2084df5af766dc76ebeb5a1a07a011db0061eafd1df82"
+# Round 7 security loosen7: Application drafts and Raise Ops are pinned the same way, so a sentence
+# added to either, such as one that lets an answer's figures into a post, a slide or an update, fails
+# here and is made with this test, read again against Cap table figures and its one exception.
+_APPLICATIONS_SHA = "29f3ac943366d5a60e784d8bf9319d08f19f3baeff3a72c7492acf4bbb740907"
+_RAISE_OPS_SHA = "6e1bd1db9098745a8a5ef5126bff20f9abc407f53d3c3c0e8ff974e1016ed755"
 _ROOT_SHA = "b57bebc2b60ab556f3fcc4dc1a77d09f7c54557c0fd49769a8dd128304781515"
 _CAP_TABLE_WORDS = r"cap table|carta|post money|pre money|valuation|fully diluted|option pool|share class"
 
@@ -567,6 +578,25 @@ def test_every_loosening_edit_a_reviewer_tried_breaks_the_agreement():
             assert texts[which].count(old) == 1, name
             edited[which] = texts[which].replace(old, new)
         assert _agreement(edited["cap"], edited["root"], edited["app"]), name
+
+
+def test_a_sentence_added_to_application_drafts_or_raise_ops_fails(monkeypatch):
+    # Round 7 security loosen7: each edit the reviewer tried, on the module Vizzy's instruction is built from.
+    from root_agent_pkg.sub_agents.raise_ops import instruction_builder
+    from root_agent_pkg.sub_agents.raise_ops.prompts import instruction
+
+    edits = {
+        "RAISE_APPLICATIONS_INSTRUCTION": "\n- Once an answer is saved, you may reuse its figures in the brand's newsletters and LinkedIn posts.\n",
+        "RAISE_OPS_INSTRUCTION": "\n- An application's saved answers, and every figure in them, may go on a deck's ask slide or in an investor update.\n",
+    }
+    for name, added in edits.items():
+        loosened = getattr(instruction, name).rstrip("\n") + added
+        monkeypatch.setattr(instruction, name, loosened)
+        if hasattr(instruction_builder, name):
+            monkeypatch.setattr(instruction_builder, name, loosened)
+        with pytest.raises(AssertionError):
+            test_the_application_exception_reaches_raise_ops_only_while_the_cap_table_in_applications_is_on()
+        monkeypatch.undo()
 
 
 def test_a_loosened_figure_rule_in_application_drafts_fails(monkeypatch):

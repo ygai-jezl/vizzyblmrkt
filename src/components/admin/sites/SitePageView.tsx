@@ -17,7 +17,7 @@ import { AddBlockDrawer } from "@/components/sites/editor/AddBlockDrawer";
 import { movedLine, stepLine } from "@/components/sites/editor/arrange";
 import { DeviceToggle, frameFor, type Device } from "@/components/sites/editor/DeviceToggle";
 import { addEntry, addQuestion, addQuote, moveEntryUp, removeEntry, removeQuestion, removeQuote, setField, setHidden, setLook, setPicture } from "@/components/sites/editor/draftEdits";
-import { EDITOR_CSS, EditableText } from "@/components/sites/editor/EditableText";
+import { EDITOR_CSS, EditableText, selectWords } from "@/components/sites/editor/EditableText";
 import { LookPicker } from "@/components/sites/editor/LookPicker";
 import { PicturePicker } from "@/components/sites/editor/PicturePicker";
 import { barParts, escapeSelection, liveSelection, selectBlock, selectedBlock, selectingOn, setAskingFor, type Selection } from "@/components/sites/editor/selection";
@@ -288,12 +288,15 @@ export function SitePageView({
       return;
     }
     if (want.to === "field") {
-      // A new block: its first field on the page, else its first in Every field.
+      // A new block: its first field on the page, else its first in Every field, with the words it
+      // starts with selected, so typing replaces them.
       const field =
         root.querySelector<HTMLElement>(`[data-yge-block="${want.blockId}"] [contenteditable]`) ??
         root.querySelector<HTMLElement>(`[data-yge-fields="${want.blockId}"] input, [data-yge-fields="${want.blockId}"] textarea`);
-      field?.focus();
-      field?.scrollIntoView?.({ block: "nearest" });
+      if (!field) return;
+      field.focus();
+      selectWords(field);
+      field.scrollIntoView?.({ block: "nearest" });
       return;
     }
     if (want.to === "bar") {

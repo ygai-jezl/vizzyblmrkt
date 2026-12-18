@@ -10,6 +10,7 @@ import type { Block, PageDraft } from "@/lib/sites/blocks/schema";
 import { SITE_EDITOR_WORDS as W } from "@/lib/sites/words";
 import { SitePageView } from "@/components/admin/sites/SitePageView";
 import { addQuestion, setField } from "./draftEdits";
+import { selectWords } from "./EditableText";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 
@@ -108,9 +109,23 @@ describe("the full editor by keyboard", () => {
     expect(field.getAttribute("contenteditable")).toBe("plaintext-only");
     expect(field.closest("[data-yge-block]")?.getAttribute("data-yge-block")).toBe("how_it_works");
     expect($('[data-yge-pick="how_it_works"]')!.getAttribute("aria-pressed")).toBe("true");
+    // The words it starts with are selected, so typing replaces them and doesn't go in front.
+    expect(field.textContent).toBe("How it works");
+    const range = window.getSelection()!.getRangeAt(0);
+    expect(range.toString()).toBe("How it works");
+    expect(field.contains(range.commonAncestorContainer)).toBe(true);
     // It left Add a block; the Leaderboard stays off, with its reason.
     expect($('[data-yge-add="how_it_works"]')).toBeNull();
     expect($('[data-yge-add="leaderboard"]')!.hasAttribute("disabled")).toBe(true);
+  });
+
+  it("puts the keyboard in a new block's empty first field with nothing selected", async () => {
+    window.getSelection()!.removeAllRanges();
+    await click($('[data-yge-add="problem"]'));
+    const field = document.activeElement as HTMLElement;
+    expect(field.closest("[data-yge-block]")?.getAttribute("data-yge-block")).toBe("problem");
+    expect(field.textContent).toBe("");
+    expect(window.getSelection()!.toString()).toBe("");
   });
 
   it("hides a block from its bar, keeping the keyboard on Show, and shows it again", async () => {
@@ -251,5 +266,28 @@ describe("the full editor by keyboard", () => {
     await click($(`[data-yge-pick="${idOf("waitlist")}"]`));
     const bar = $(`[data-yge-block="${idOf("waitlist")}"] .yge-bar`)!;
     expect([...bar.querySelectorAll("button")].map((b) => b.textContent)).toEqual([W.moveUp, W.moveDown]);
+  });
+});
+
+describe("selectWords", () => {
+  it("selects all of an input's words, and of a field's, and nothing in an empty field", () => {
+    const input = document.createElement("input");
+    input.value = "How it works";
+    document.body.appendChild(input);
+    input.focus();
+    selectWords(input);
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, 12]);
+    input.remove();
+
+    const field = document.createElement("span");
+    field.textContent = "Why join";
+    document.body.appendChild(field);
+    selectWords(field);
+    expect(window.getSelection()!.toString()).toBe("Why join");
+    field.textContent = "";
+    window.getSelection()!.removeAllRanges();
+    selectWords(field);
+    expect(window.getSelection()!.rangeCount).toBe(0);
+    field.remove();
   });
 });

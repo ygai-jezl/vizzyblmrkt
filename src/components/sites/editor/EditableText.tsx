@@ -35,6 +35,23 @@ function caretToEnd(el: HTMLElement) {
 }
 
 /**
+ * Selects all of a field's words, so typing replaces the words a new block starts with and an
+ * arrow key keeps them. Focus alone leaves the caret before them, and typing went in front.
+ */
+export function selectWords(el: HTMLElement) {
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+    el.select();
+    return;
+  }
+  const sel = window.getSelection();
+  if (!sel || !el.textContent) return;
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
+/**
  * One field of the page, changed where it sits (SITES_EDITOR_ENABLED): plain text only, pasted
  * text arrives as plain text, Enter does nothing in a one line field, nothing past the limit is
  * taken, and the count shows near it. The words are set from `value` only when they differ from

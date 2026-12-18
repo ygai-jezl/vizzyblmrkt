@@ -77,6 +77,14 @@ const VALUES: Record<string, CapValue[]> = {
   ],
   /** Post money USD 19,850,000, 19,850,000 fully diluted and USD 500,000 in SAFEs. */
   M7B: [v("capPostMoney", 19_850_000, "USD"), v("capFullyDiluted", 19_850_000, null), v("capConvertiblesInvested", 500_000, "USD")],
+  /** Round 11 X6: cap figures under 10,000 or in thousandths, which a read never gives, to show how a figure reads. */
+  N1950: [v("capPoolAvailable", 1950, null)],
+  C7450: [v("capAuthorizedShares", 7450, null)],
+  F1235: [v("capFmvPerShare", 1.235, "EUR")],
+  N12: [v("capAuthorizedShares", 12, null), v("capPoolAvailable", 25, null)],
+  /** Round 11 X6: a 750,000 pool and USD 750,000 post money, and 124,000,000 fully diluted. */
+  Q750: [v("capPoolReserved", 750_000, null), v("capPostMoney", 750_000, "USD")],
+  C124: [v("capFullyDiluted", 124_000_000, null)],
 };
 /** Round 10 review: a PHP 45 409A in force, USD 19,850,000 post money and 19,850,000 fully diluted, as Carta gives them. */
 FIXED.M7C = [
@@ -1169,6 +1177,40 @@ const ROWS: Row[] = [
   ["GBP:19850000", "19.85 million pounds", ["capPostMoney"], ["19.85 million pounds"], true],
   ["USD:19850000", "1985\u4e07\u7c73\u30c9\u30eb", ["capPostMoney"], ["1985\u4e07\u7c73\u30c9\u30eb"], true],
   ["KRW:19850000000", "198\uc5b5 5\ucc9c\ub9cc \uc6d0", ["capPostMoney"], ["198\uc5b5 5\ucc9c\ub9cc \uc6d0"], true],
+  // Round 11, from Carta in the Room (X6): lakh groups before a comma, a dot group in a join, number word pairs, pieces, a price with a decimal comma, crore after the rupee sign, fractions alone, joins after words, comma spaced groups, "or" in ranges, multiples after words, francs and the rand, and " x" after a big grouped number.
+  ["INR:1500000", "\u20b915,00,000, from our seed.", ["capPostMoney"], ["\u20b915,00,000"], true],
+  ["INR:12400000", "\u20b91,24,00,000, from our seed.", ["capPostMoney"], ["\u20b91,24,00,000"], true],
+  ["EUR:19850000", "19 Millionen 850.000 Euro", ["capPostMoney"], ["19 Millionen 850.000 Euro"], true],
+  ["N1950", "nineteen fifty options", ["capPoolAvailable"], ["nineteen fifty"], false],
+  ["C7450", "Common: 7,450 pc", ["capAuthorizedShares"], ["7,450"], false],
+  ["F1235", "Preis je Aktie: 1,235 EUR", ["capFmvPerShare"], ["1,235 EUR"], true],
+  ["INR:120000000", "\u20b912 \u0915\u0930\u094b\u0921\u093c", ["capPostMoney"], ["\u20b912 \u0915\u0930\u094b\u0921\u093c"], true],
+  ["INR:120000000", "\u20b9\u0967\u0968 \u0915\u0930\u094b\u0921\u093c", ["capPostMoney"], ["\u20b9\u0967\u0968 \u0915\u0930\u094b\u0921\u093c"], true],
+  ["INR:120000000", "\u092a\u094b\u0938\u094d\u091f \u092e\u0928\u0940 \u20b9\u0967\u0968 \u0915\u0930\u094b\u0921\u093c", ["capPostMoney"], ["\u20b9\u0967\u0968 \u0915\u0930\u094b\u0921\u093c"], true],
+  ["Q750", "\u00be million options", ["capPoolReserved"], ["\u00be million"], true],
+  ["Q750", "$\u00be million", ["capPostMoney"], ["$\u00be million"], true],
+  ["HUF:1500000", "1,5 milli\u00f3 forint", ["capPostMoney"], ["1,5 milli\u00f3 forint"], true],
+  ["CAP", "nineteen million 850 thousand dollars", ["capPostMoney"], ["nineteen million 850 thousand dollars"], true],
+  ["C124", "twelve crore forty lakh", ["capFullyDiluted"], ["twelve crore forty lakh"], true],
+  ["EURFD", "Post money 19, 850, 000", ["capFullyDiluted"], ["19, 850, 000"], true],
+  ["CAP", "Post money $19, 850, 000", ["capPostMoney"], ["$19, 850, 000"], true],
+  ["R5", "1.5 or 2 million", ["capPoolReserved"], ["1.5"], true],
+  ["R5", "Pool: 1,5 oder 2 Millionen", ["capPoolReserved"], ["1,5"], true],
+  ["R5", "Pool : 1,5 ou 2 millions", ["capPoolReserved"], ["1,5"], true],
+  ["R5", "Pool: 1,5 o 2 millones", ["capPoolReserved"], ["1,5"], true],
+  ["R5", "Pool: 1,5 eller 2 miljoner", ["capPoolReserved"], ["1,5"], true],
+  ["R5", "Pooli: 1,5 tai 2 miljoonaa", ["capPoolReserved"], ["1,5"], true],
+  ["R5", "Pula: 1,5 lub 2 miliony", ["capPoolReserved"], ["1,5"], true],
+  ["N12", "Revenue grew twenty-five times.", [], [], false],
+  ["N12", "a twelve-fold return", [], [], false],
+  ["CHF:12", "Fr. 12", ["capPostMoney"], ["Fr. 12"], true],
+  ["CHF:12", "SFr 12", ["capPostMoney"], ["SFr 12"], true],
+  ["ZAR:12", "R 12", [], [], false],
+  ["ZAR:12", "R12", [], [], false],
+  ["ZAR:12500000", "R12,500,000", ["capPostMoney"], ["R12,500,000"], true],
+  ["ZAR:12.5", "R 12.50", ["capPostMoney"], ["R 12.50"], true],
+  ["ZAR:12000000", "R12M", ["capPostMoney"], ["R12M"], true],
+  ["EURFD", "Fully diluted | 19,850,000 x", ["capFullyDiluted"], ["19,850,000"], true],
 ];
 
 /**
@@ -1184,6 +1226,28 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["CAP", "19 850\n000 USD"], // Known limit: a line break inside a figure.
   ["JPY:12000000000", "\u8a55\u4fa1\u984d 120 \u5104\u5186"], // Known limit: a space before a Japanese scale.
   ["KRW:12000000000", "\uae30\uc5c5\uac00\uce58 120 \uc5b5 \uc6d0"], // Known limit: a space before a Korean scale.
+  ["INR:1500000", "\u20b915,00,000, from our seed."],
+  ["INR:12400000", "\u20b91,24,00,000, from our seed."],
+  ["N1950", "nineteen fifty options"],
+  ["C7450", "Common: 7,450 pc"],
+  ["F1235", "Preis je Aktie: 1,235 EUR"],
+  ["Q750", "\u00be million options"],
+  ["Q750", "$\u00be million"],
+  ["HUF:1500000", "1,5 milli\u00f3 forint"], // Known limit: Hungarian, not a brand language.
+  ["CAP", "nineteen million 850 thousand dollars"],
+  ["C124", "twelve crore forty lakh"], // Known limit: crore and lakh in words.
+  ["EURFD", "Post money 19, 850, 000"],
+  ["CAP", "Post money $19, 850, 000"],
+  ["R5", "1.5 or 2 million"],
+  ["R5", "Pool: 1,5 oder 2 Millionen"],
+  ["R5", "Pool : 1,5 ou 2 millions"],
+  ["R5", "Pool: 1,5 o 2 millones"],
+  ["R5", "Pool: 1,5 eller 2 miljoner"],
+  ["R5", "Pooli: 1,5 tai 2 miljoonaa"],
+  ["R5", "Pula: 1,5 lub 2 miliony"],
+  ["N12", "Revenue grew twenty-five times."],
+  ["N12", "a twelve-fold return"],
+  ["EURFD", "Fully diluted | 19,850,000 x"],
 ];
 
 describe("the regression table: every input a reviewer has proved", () => {

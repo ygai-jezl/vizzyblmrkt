@@ -291,6 +291,9 @@ so turn it on by hand once you have read this.
   Carta to send the sign in back. Carta takes your copy's client metadata document, so nothing is
   registered at Carta first. It never reads a holder by name. Each read is live and nothing is
   stored, though what Vizzy reads stays in that chat's history for as long as Vizzy chats are kept.
+  Without `CONNECTORS_OAUTH_ORIGIN`, Carta isn't offered even with its switch on: nobody can connect
+  it, so the cap table check in the Raise kit has nothing to read and shows no notice. Set it before
+  you tell admins to connect Carta.
 - `CONNECTOR_PERSONAL_DATA_ENABLED` lets a connector read rows that name people, such as who opened
   a Papermark link. Turn it on only once your privacy notice and data processing terms name that
   data. A person is shown only when they are already one of the brand's people; anyone else is

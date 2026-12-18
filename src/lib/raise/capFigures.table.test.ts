@@ -96,6 +96,9 @@ const VALUES: Record<string, CapValue[]> = {
   P20M: [v("capPoolReserved", 20_000_000, null)],
   G042: [v("capFmvPerShare", 0.42, "GBP")],
   FD846: [v("capFullyDiluted", 8_460_000, null)],
+  /** Round 12 Known limits: a USD 0.85 409A and a SEK 12.50 409A. */
+  F085: [v("capFmvPerShare", 0.85, "USD")],
+  S1250: [v("capFmvPerShare", 12.5, "SEK")],
 };
 /** Round 10 review: a PHP 45 409A in force, USD 19,850,000 post money and 19,850,000 fully diluted, as Carta gives them. */
 FIXED.M7C = [
@@ -1339,6 +1342,9 @@ const ROWS: Row[] = [
   ["CAP", "Peso (kg): 12", [], [], false],
   ["NOK:145000000", "Verdsettelse mellom 145 og 150 millioner kroner", ["capPostMoney"], ["145"], true],
   ["EUR:10000000", "Top 10 Me Too stories", [], [], false],
+  ["F085", "Strike of 85c", ["capFmvPerShare"], ["85c"], true],
+  ["S1250", "L\u00f6senpriset \u00e4r 12:50 kr per aktie.", ["capFmvPerShare"], ["12:50 kr per aktie"], true],
+  ["SEED", "Liga: 12 200 000 18 equipos", ["capAuthorizedShares"], ["12 200 000"], true],
 ];
 
 /**
@@ -1356,6 +1362,9 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["KRW:12000000000", "\uae30\uc5c5\uac00\uce58 120 \uc5b5 \uc6d0"], // Known limit: a space before a Korean scale.
   ["HUF:1500000", "1,5 milli\u00f3 forint"], // Known limit: Hungarian, not a brand language.
   ["C124", "twelve crore forty lakh"], // Known limit: crore and lakh in words.
+  ["F085", "Strike of 85c"], // Known limit: cents written as c.
+  ["S1250", "L\u00f6senpriset \u00e4r 12:50 kr per aktie."], // Known limit: Swedish kronor written with a colon.
+  ["SEED", "Liga: 12 200 000 18 equipos"], // Known limit: space groups followed by a short group, read as a phone number.
 ];
 
 describe("the regression table: every input a reviewer has proved", () => {

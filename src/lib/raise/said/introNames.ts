@@ -236,7 +236,12 @@ function baseOf(token: string): string | null {
   return token;
 }
 
-type Word = { at: number; raw: string; base: string; f: string };
+/**
+ * A word: where it starts (`at`), where its token starts before any elision (`from`: "D'" in
+ * "D'Souza"), and for a word kept whole at an elision, the fold of the part after it (`alt`:
+ * "atelier" for "L'atelier"), so a record and an intro that elide differently still match.
+ */
+type Word = { at: number; from: number; raw: string; base: string; f: string; alt?: string };
 
 /**
  * The words of a text with where they start, each read through baseOf; small words' contractions and
@@ -251,10 +256,13 @@ function wordsOf(text: string, elide = true): Word[] {
     // in a capitalised word whose rest is in lower case, which is a name of its own ("D'souza", "N'diaye").
     const elided = ELISION.exec(m[0])?.[0].length ?? 0;
     const whole = /^\p{Lu}/u.test(m[0]) && !/^\p{Lu}/u.test(m[0].slice(elided));
-    const cut = elide && elided && !ENGLISH_ENDING.test(m[0].slice(elided)) && !whole ? elided : 0;
+    const elides = elide && elided > 0 && !ENGLISH_ENDING.test(m[0].slice(elided));
+    const cut = elides && !whole ? elided : 0;
     const raw = m[0].slice(cut);
     const base = baseOf(raw);
-    if (base && base.length >= 2) out.push({ at: m.index + cut, raw, base, f: foldWord(base) });
+    const rest = elides && whole ? baseOf(m[0].slice(elided)) : null;
+    const alt = rest && rest.length >= 2 ? foldWord(rest) : undefined;
+    if (base && base.length >= 2) out.push({ at: m.index + cut, from: m.index, raw, base, f: foldWord(base), ...(alt ? { alt } : {}) });
   }
   return out;
 }
@@ -378,8 +386,11 @@ export function fieldNames(
     } else names.any.add(f);
   }
   // Route in's plain words that say where, not who ("from LinkedIn"), never count: a rule says them often.
-  const introducer = wordsOf(person.introducer).filter((w) => !FIRM_GENERIC.has(w.f) && !CHANNELS.has(w.f));
-  const firm = wordsOf(person.firm).filter((w) => !FIRM_GENERIC.has(w.f));
+  // A word kept whole at an elision ("L'atelier") also counts by the part after it ("atelier"), as an
+  // intro may elide it the other way ("l'atelier", "L'Atelier").
+  const both = (ws: Word[]) => ws.flatMap((w) => (w.alt ? [w, { ...w, base: w.alt, f: w.alt, alt: undefined }] : [w]));
+  const introducer = both(wordsOf(person.introducer)).filter((w) => !FIRM_GENERIC.has(w.f) && !CHANNELS.has(w.f));
+  const firm = both(wordsOf(person.firm)).filter((w) => !FIRM_GENERIC.has(w.f));
   const words = [...firm.map((w) => ({ w, person: false })), ...introducer.map((w) => ({ w, person: capitalised(w.base) || caseless(w.base) }))];
   for (const { w, person: named } of words) {
     const f = w.f;
@@ -435,13 +446,13 @@ export function fieldNames(
  */
 const LINK_PART = String.raw`[\p{L}\p{N}\p{M}_-]`;
 export const LINK = new RegExp(
-  String.raw`(?<![\p{L}\p{N}\p{M}_])(?:https?:\/\/|www\.)\S+` +
+  String.raw`(?<![\p{Lu}\p{Ll}\p{Lt}\p{N}\p{M}_])(?:https?:\/\/|www\.)\S+` +
     String.raw`|(?<!${LINK_PART})${LINK_PART}+(?:\.${LINK_PART}+)*\.(?:com|net|org|io|ai|app|dev|shop|store|info|biz|xyz|online|site|co|ly|me|uk|de|fr|eu|nl|ca|au|vc|fund|capital|gg|tech)(?![\p{L}\p{N}\p{M}_])(?:\/\S*)?` +
     String.raw`|(?<!${LINK_PART})${LINK_PART}+(?:\.${LINK_PART}+)*\.[a-z]{2,}\/\S*`,
   "giu",
 );
 /** Handles ("@sam_k", "@Søren"), however long: scrubIntroText takes them out whole. */
-export const HANDLE = /(?<![\p{L}\p{N}_.])@[\p{L}\p{N}_][\p{L}\p{N}\p{M}_.-]+/gu;
+export const HANDLE = /(?<![\p{Lu}\p{Ll}\p{Lt}\p{M}\p{N}_.])@[\p{L}\p{N}_][\p{L}\p{N}\p{M}_.-]+/gu;
 /** An address spelled out in words ("priya at kestrel dot vc"): scrubIntroText takes it out as an address. */
 export const SPELLED_EMAIL = /[\p{L}\p{N}._%+-]+[ \t]+at[ \t]+[\p{L}\p{N}-]+(?:[ \t]+dot[ \t]+[\p{L}\p{N}-]+)+/giu;
 /** A scrubber for no one: it takes out every address, typed or written out ("priya [at] kestrel [dot] vc"), as every scrubber does. */
@@ -532,6 +543,23 @@ function atStart(line: string, at: number): boolean {
   return at <= 160 && GREETING_COMMA.test(foldWord(before.replace(TRIM_START, "")));
 }
 
+/**
+ * atStart on a line whose blanks (a link or an address taken out, keeping the line's length) are
+ * closed up to one space first, so a long link before a word doesn't fill the stretch atStart looks
+ * at ("… [link] Will and I wrote it").
+ */
+function closedUp(line: string): { starts: (at: number) => boolean } {
+  const at = new Int32Array(line.length + 1);
+  let text = "";
+  for (let i = 0; i < line.length; i++) {
+    at[i] = text.length;
+    if (/[ \t]/.test(line[i]!) && /[ \t]$/.test(text)) continue;
+    text += line[i];
+  }
+  at[line.length] = text.length;
+  return { starts: (i: number) => atStart(text, at[i]!) };
+}
+
 /** atStart for a word anywhere in a text of several lines. */
 function startsSentence(text: string, at: number): boolean {
   const from = text.lastIndexOf("\n", at - 1) + 1;
@@ -568,7 +596,7 @@ function runsOf(text: string, words: readonly Word[], opts: { caps?: boolean } =
   const counts = (w: Word) => capitalised(w.base) || Boolean(opts.caps && allCaps(w.base));
   for (const w of words) {
     const prev = run[run.length - 1];
-    const joined = prev && prev.base === prev.raw && /^[ \t]+$/.test(text.slice(prev.at + prev.raw.length, w.at));
+    const joined = prev && prev.base === prev.raw && /^[ \t]+$/.test(text.slice(prev.at + prev.raw.length, w.from));
     if (counts(w) && (run.length === 0 || joined)) run.push(w);
     else {
       if (run.length >= 2) runs.push(run);
@@ -627,7 +655,9 @@ export function namedWords(sides: readonly IntroSide[]): Set<string> {
       // took the full stop after it with it ("jez@clinicly.example.test. Priya will join"). A word
       // that reading took out is judged on this line alone.
       const before = raw.replace(NOT_WORDS, (m) => " ".repeat(m.length));
-      const startHere = (at: number) => atStart(line, at) && (before[at] !== line[at] || atStart(before, at));
+      const wide = closedUp(line);
+      const narrow = closedUp(before);
+      const startHere = (at: number) => wide.starts(at) && (before[at] !== line[at] || narrow.starts(at));
       const nameLine = !subject && own.length > 0 && own.length <= 3 && own.every((w) => capitalised(w.base));
       words.forEach((w, i) => {
         if (!capitalised(w.base) || COMMON.has(w.f)) return;
@@ -638,7 +668,7 @@ export function namedWords(sides: readonly IntroSide[]): Set<string> {
           return;
         }
         const prev = words[i - 1];
-        const titled = Boolean(prev && TITLES.has(prev.f) && /^\.?[ \t]+$/.test(line.slice(prev.at + prev.raw.length, w.at)));
+        const titled = Boolean(prev && TITLES.has(prev.f) && /^\.?[ \t]+$/.test(line.slice(prev.at + prev.raw.length, w.from)));
         if (nameLine || titled) sure.add(w.f);
         else (subject || startHere(w.at) ? unsure : sure).add(w.f);
       });
@@ -673,7 +703,7 @@ function namedAt(text: string, set: NameSet, opts: { rule?: boolean } = {}): { w
   const hits = new Set<number>();
   words.forEach((w, i) => {
     const prev = words[i - 1];
-    const between = prev ? text.slice(prev.at + prev.raw.length, w.at) : "";
+    const between = prev ? text.slice(prev.at + prev.raw.length, w.from) : "";
     const afterGreeting = Boolean(prev && GREETING.has(prev.f) && /^[ \t]+$/.test(between));
     // After a sign off's comma or line break ("Cheers,\ntom"): only a name that isn't a plain word ("Hi, hope you're well" stays).
     // In a rule, only a name that stands alone after it ("Sign off with Best, grace."), so "Begin met Hoi, dan de voornaam." stays.
@@ -683,13 +713,14 @@ function namedAt(text: string, set: NameSet, opts: { rule?: boolean } = {}): { w
     const addressed = startsSentence(text, w.at) && ADDRESSED.test(text.slice(w.at + w.raw.length, w.at + w.raw.length + 8));
     const acronym = ACRONYMS.has(w.f) && w.base === w.base.toUpperCase();
     const greeted = afterGreeting || afterSignOff;
+    const holds = (tier: ReadonlySet<string>) => tier.has(w.f) || (w.alt !== undefined && tier.has(w.alt));
     if (
-      (set.any.has(w.f) && !acronym) ||
-      (set.greeted.has(w.f) && (greeted || addressed)) ||
-      (set.cap.has(w.f) && (asName(w.base) || (allCaps(w.base) && !acronym) || greeted)) ||
+      (holds(set.any) && !acronym) ||
+      (holds(set.greeted) && (greeted || addressed)) ||
+      (holds(set.cap) && (asName(w.base) || (allCaps(w.base) && !acronym) || greeted)) ||
       // A greeting that is also a name ("Comece com Olá", Ola Nordmann) is the greeting here: the model never sees the name.
-      (set.mid.has(w.f) && capitalised(w.base) && !startsSentence(text, w.at) && !GREETING_NAMES.has(w.f)) ||
-      (set.upper.has(w.f) && allCaps(w.base))
+      (holds(set.mid) && capitalised(w.base) && !startsSentence(text, w.at) && !GREETING_NAMES.has(w.f)) ||
+      (holds(set.upper) && allCaps(w.base))
     )
       hits.add(i);
   });
@@ -701,7 +732,7 @@ function namedAt(text: string, set: NameSet, opts: { rule?: boolean } = {}): { w
       let joined = words[a]!.f;
       for (let b = a + 1; b < Math.min(words.length, a + longestAny); b++) {
         const prev = words[b - 1]!;
-        if (prev.base !== prev.raw || !/^[ \t]+$/.test(text.slice(prev.at + prev.raw.length, words[b]!.at))) break;
+        if (prev.base !== prev.raw || !/^[ \t]+$/.test(text.slice(prev.at + prev.raw.length, words[b]!.from))) break;
         joined += ` ${words[b]!.f}`;
         if (set.any.has(joined)) for (let k = a; k <= b; k++) hits.add(k);
       }

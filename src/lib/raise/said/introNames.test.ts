@@ -1172,3 +1172,53 @@ describe("surnames after an apostrophe, names after an address that ends a sente
     expect(namesSomeone("Physio clinics are the audience: say so early.", names, namedIn(names, bodies.map(toSide)))).toBe(false);
   });
 });
+
+describe("names after a long link, first names before an elided surname, firms that elide, Han names beside an address, and handles in Chinese text", () => {
+  // Made-up investors: Ada Testwell (at L'Atelier Ventures), Ben Testcroft (at D'Amato Capital) and
+  // 伟 李. Will D'Souza and Priya Okafor are made-up people the intros mention.
+  const records = [
+    { id: "ct_0", name: "Ada Testwell", email: null, firm: "L'Atelier Ventures", routeIn: "" },
+    { id: "ct_1", name: "Ben Testcroft", email: null, firm: "D'Amato Capital", routeIn: "" },
+    { id: "ct_2", name: "伟 李", email: "liwei@example.test", firm: "", routeIn: "" },
+  ];
+  const names = introNamesFrom(records);
+  const toSide = (body: string) => ({ channel: "linkedin" as const, subject: "", body, offered: { subject: "", body: "Hi there, we build clinic scheduling. Open to a call?" } });
+  const scrub = (named: ReturnType<typeof namedIn>, i: number, text: string) => scrubIntroText(text, names.people.get(`ct_${i}`)!, names, named, names.own.get(`ct_${i}`));
+  const plain = "Hi Ben, it will save your team time. Worth a call?";
+
+  it("reads a name after a long link as mid sentence", () => {
+    const link = `https://clinicly.example.test/decks/${"seed-round-".repeat(16)}final`;
+    const body = `Hi Ada, the deck is at ${link} Will and I wrote it together. Worth a call?`;
+    const named = namedIn(names, [toSide(body), toSide(plain)]);
+    expect(scrub(named, 0, body)).toBe("Hi [name], the deck is at [link] [name] and I wrote it together. Worth a call?");
+    expect(namesSomeone("Say that Will wrote the deck.", names, named)).toBe(true);
+  });
+
+  it("reads a first name before an elided surname as a name", () => {
+    const body = "Hi Ada,\nWill D'Souza runs our pilots. Worth a call?";
+    const named = namedIn(names, [toSide(body), toSide(plain)]);
+    expect(scrub(named, 0, body)).not.toContain("Will");
+    expect(namesSomeone("Say that Will runs the pilots.", names, named)).toBe(true);
+  });
+
+  it("takes out a firm's elided word however the intro elides it", () => {
+    const bodies = ["Bonjour Ada,\nL'atelier a mené notre tour de table. Un appel ?", "Buongiorno Ben, D'amato ha investito in cliniche, e l'atelier anche. Una chiamata?"];
+    const named = namedIn(names, bodies.map(toSide));
+    expect(scrub(named, 0, bodies[0]!)).not.toMatch(/atelier/i);
+    expect(scrub(named, 1, bodies[1]!)).not.toMatch(/atelier|amato/i);
+    for (const rule of ["Mention that L'atelier led the round.", "Say that D'amato invested."]) expect(namesSomeone(rule, names, named), rule).toBe(true);
+  });
+
+  it("takes out a Han name written in one piece, beside an address or not", () => {
+    for (const body of ["Hi Ada, 李伟 suggested I write. Reach me at jez@clinicly.example.test.", "Hi Ada, 李伟 suggested I write. Worth a call?"]) {
+      expect(scrub(namedIn(names, [toSide(body)]), 0, body), body).not.toContain("李伟");
+    }
+  });
+
+  it("takes out a handle or a link written straight after Chinese text", () => {
+    const bodies = ["我们的运营负责人是@priya_okafor，她会参加通话。", "她的主页https://priyaokafor.cn 有介绍"];
+    const named = namedIn(names, bodies.map(toSide));
+    expect(scrub(named, 0, bodies[0]!)).toBe("我们的运营负责人是[handle]，她会参加通话。");
+    expect(scrub(named, 0, bodies[1]!)).toBe("她的主页[link] 有介绍");
+  });
+});

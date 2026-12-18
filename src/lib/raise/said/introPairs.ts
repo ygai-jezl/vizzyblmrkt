@@ -98,10 +98,15 @@ export interface IntroRecord {
   routeIn: string;
 }
 
-/** The folded words a scrubber looks for: a name's parts and its address's name part. */
+/**
+ * The folded words a scrubber looks for: a name's parts and its address's name part, and a name of
+ * one letter parts joined both ways, as Han and Hangul names are written ("伟 李" as "李伟").
+ */
 function partsOf(name: string, email: string | null): string[] {
   const local = (email ?? "").split("@")[0] ?? "";
-  return [...`${name} ${local.replace(/[._+-]+/g, " ")}`.matchAll(/\p{L}[\p{L}\p{M}]*/gu)].map((m) => foldWord(m[0])).filter((f) => f.length >= 2);
+  const words = [...name.matchAll(/\p{L}[\p{L}\p{M}]*/gu)].map((m) => foldWord(m[0]));
+  const joined = words.length >= 2 && words.some((w) => w.length < 2) ? [words.join(""), [...words].reverse().join("")] : [];
+  return [...[...`${name} ${local.replace(/[._+-]+/g, " ")}`.matchAll(/\p{L}[\p{L}\p{M}]*/gu)].map((m) => foldWord(m[0])), ...joined].filter((f) => f.length >= 2);
 }
 
 /**
@@ -243,12 +248,12 @@ export function scrubIntroText(
   // behind ("[name] at Kestrel dot vc", "@[name]_Halcyon").
   const bare = ADDRESSES(text).replace(SPELLED_EMAIL, "[email]").replace(LINK, "[link]").replace(HANDLE, "[handle]");
   // Then the pair's own person, then everyone else in the pairs and their introducers ("mark hill
-  // at [name] is leading"), each only where the text holds one of their words or an address.
+  // at [name] is leading"), each only where the text holds one of their words or held an "@".
   let scrubbed = scrub(bare);
   const hay = `${foldText(bare)}\n${bare.normalize("NFC").toLowerCase()}`;
   for (const other of names.scrubbers ?? []) {
     if (other.scrub === scrub) continue;
-    if (bare.includes("@") || other.parts.some((part) => hay.includes(part))) scrubbed = other.scrub(scrubbed);
+    if (text.includes("@") || other.parts.some((part) => hay.includes(part))) scrubbed = other.scrub(scrubbed);
   }
   const facts = scrubbed.replace(PHONE, "[phone]").replace(FIGURE, "[figure]");
   // Everyday names ("Max", "Will") are out wherever written with a capital; in lower case they are the

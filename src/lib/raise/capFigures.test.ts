@@ -511,6 +511,12 @@ describe("normaliseFigureText, the text a figure is read from", () => {
     expect(normaliseFigureText("\u06f1\u06f9\u060c\u06f8\u06f5\u06f0\u060c\u06f0\u06f0\u06f0")).toBe("19,850,000");
     expect(normaliseFigureText("$\u061c\u2066\u206919\ufeff,850\u0600,000")).toBe("$19,850,000");
   });
+  it("keeps the rial and rupee signs as signs, which NFKC would turn into letters, so they read before a number", () => {
+    expect(normaliseFigureText("\ufdfc12M")).toBe("\ufdfc12M");
+    expect(normaliseFigureText("\u20a815,00,000")).toBe("\u20a815,00,000");
+    expect(readsAs("\u20a815,00,000", 1_500_000, "INR")).toBe(true);
+    expect(readsAs("\ufdfc12M", 12_000_000, "riyal")).toBe(true);
+  });
   it("leaves plain text, superscripts and other number signs as they are", () => {
     const plain = "Post money $19.85M, 10,234,567 shares.";
     expect(normaliseFigureText(plain)).toBe(plain);

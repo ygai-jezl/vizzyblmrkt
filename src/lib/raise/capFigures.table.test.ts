@@ -1188,8 +1188,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["SEED", "J'ai pris le TOP 10 des clients."],
   ["M7C", "Fair market value: PHP 45"],
   ["M7C", "Juste valeur marchande : PHP 45"],
-  ["SEED", "\ufdfc12M"],
-  ["SAR:12000000", "\ufdfc12M"],
   ["JPY:12000000000", "\u8a55\u4fa1\u984d 120 \u5104\u5186"], // Known limit: a space before a Japanese scale.
   ["KRW:12000000000", "\uae30\uc5c5\uac00\uce58 120 \uc5b5 \uc6d0"], // Known limit: a space before a Korean scale.
   ["SEED", "410.000 Optionen"],

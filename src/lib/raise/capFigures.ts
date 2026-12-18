@@ -1015,9 +1015,11 @@ function digitOf(cp: number): number {
   while (start > 0 && cp - start < 60 && ND.test(String.fromCodePoint(start - 1))) start--;
   return (cp - start) % 10;
 }
+/** A currency sign that NFKC turns into letters (the rial sign "\ufdfc" into Arabic letters, the rupee sign "\u20a8" into "Rs"): kept as the sign, so it reads before a number. */
+const SIGN_OF_LETTERS = (cluster: string) => /^\p{Sc}$/u.test(cluster) && /\p{L}/u.test(cluster.normalize("NFKC"));
 /** A letter and the marks on it, or any other character, as the matcher reads it. */
 function plainOf(cluster: string): string {
-  if (KEEP.test(cluster) || cluster.length > 32) return cluster;
+  if (KEEP.test(cluster) || cluster.length > 32 || SIGN_OF_LETTERS(cluster)) return cluster;
   const cp = cluster.codePointAt(0)!;
   // Letters are only composed ("triệu" written with combining marks), never turned into other letters, except full width ones.
   return LETTER_FIRST.test(cluster) && !isWide(cp) ? cluster.normalize("NFC") : cluster.normalize("NFKC");

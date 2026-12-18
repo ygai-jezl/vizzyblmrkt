@@ -45,8 +45,8 @@ describe("every notice fits the chat card whole", () => {
       "Some of your cap table in Ledgerly can't be read until the reason under From your cap table changes, so some numbers weren't checked and an answer or a name with a number stays out of brand search. Check any figures before you share them.",
     );
     for (const say of [CAP_TABLE_COPY.saveLastingNotice, CAP_TABLE_COPY.nameLastingNotice, CAP_TABLE_COPY.readLastingNotice]) expect(say("Ledgerly")).toContain("in Ledgerly");
-    expect(CAP_TABLE_COPY.memberReadNotice).toBe(
-      "The numbers in these answers weren't checked against your cap table in this chat. Opening the application in YouGrow checks them. Check any figures before you share them.",
-    );
+    // Round 9 R9-7: true in every case, so it never says opening the application checks them.
+    expect(CAP_TABLE_COPY.memberReadNotice).toBe("The numbers in these answers weren't checked against your cap table in this chat. Check any figures before you share them.");
+    expect(CAP_TABLE_COPY.memberReadNotice).not.toMatch(/opening|checks them/i);
   });
 });

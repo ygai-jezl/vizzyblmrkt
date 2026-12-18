@@ -1372,4 +1372,16 @@ describe("a list longer than one read", () => {
     // What was read is still checked: the first page's own total is refused.
     expect(await checkOn({ cap_table__list__share_classes: pageOneAgain }, "Authorized shares: 14,500,000.")).toMatchObject({ codes: ["cap_table"] });
   });
+
+  it("gives the notice when every plan names a parent, so our filter leaves none: never read as no pool", async () => {
+    const plans = () => ({
+      meta,
+      results: [
+        { equity_plan_id: 11, reserved_quantity: "1000000", available_quantity: "420000", expiration_date: "2034-01-10", parent_plan_id: 0 },
+        { equity_plan_id: 12, reserved_quantity: "200000", available_quantity: null, expiration_date: null, parent_plan_id: 11 },
+      ],
+      next: null,
+    });
+    expect(await checkOn({ cap_table__list__equity_plans: plans }, "Our option pool is 1,000,000 shares, 420,000 still free.")).toMatchObject({ codes: [], notice: true, logged: ["unread_shape"] });
+  });
 });

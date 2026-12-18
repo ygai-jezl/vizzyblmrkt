@@ -289,8 +289,9 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
  * money.keepUnpriced the amount is kept instead, its currency ANY_CURRENCY. `unread` is set when
  * there are rows but none holds any of the stream's numbers at its path, even as null (an item that
  * isn't an object holds none, and a null or empty object on the way is a null): the provider
- * answered in a shape the manifest doesn't read. Rows where some numbers are there and others null
- * are read; an empty list is never unread. `tally` says how each measure stood, so a reader can
+ * answered in a shape the manifest doesn't read. It is set too when `without` leaves out every
+ * item of a list that had some, as the tool then marks top items in a way the manifest doesn't
+ * read. Rows where some numbers are there and others null are read; an empty list is never unread. `tally` says how each measure stood, so a reader can
  * judge each one on its own (unreadMeasuresOf).
  */
 export function streamRows(
@@ -357,7 +358,9 @@ export function streamRows(
     }
     return row;
   });
-  const unread = list.length > 0 && Object.keys(tally).length > 0 && Object.values(tally).every((t) => t.absent === t.rows);
+  // A filter that empties a list that had items (every plan naming a parent) leaves none read: unread, never nothing to report.
+  const emptied = !!block.without && given.length > 0 && list.length === 0;
+  const unread = emptied || (list.length > 0 && Object.keys(tally).length > 0 && Object.values(tally).every((t) => t.absent === t.rows));
   return { rows, more: block.more ? valueAt(data, block.more) === true : false, unpriced, ...(unread ? { unread: true as const } : {}), tally };
 }
 

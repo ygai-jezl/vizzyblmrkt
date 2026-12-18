@@ -1335,6 +1335,8 @@ const ROWS: Row[] = [
   ["SEK:198500000", "V\u00e4rdering: 198,5 mnkr", ["capPostMoney"], ["198,5 mnkr"], true],
   ["CAP", "Vi ses 12 Fr.", [], [], false],
   ["NOK:145000000", "Verdsettelse mellom 140 og 145 millioner kroner", ["capPostMoney"], ["145 millioner kroner"], true],
+  ["CAP", "Weight (pounds): 120", [], [], false],
+  ["CAP", "Peso (kg): 12", [], [], false],
 ];
 
 /**
@@ -1352,21 +1354,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["KRW:12000000000", "\uae30\uc5c5\uac00\uce58 120 \uc5b5 \uc6d0"], // Known limit: a space before a Korean scale.
   ["HUF:1500000", "1,5 milli\u00f3 forint"], // Known limit: Hungarian, not a brand language.
   ["C124", "twelve crore forty lakh"], // Known limit: crore and lakh in words.
-  ["PLN:42300000", "Wycena (mln z\u0142): 42,3"],
-  ["SEK:198500000", "V\u00e4rdering (Mkr): 198,5"],
-  ["NOK:145000000", "Verdi (mill. kr): 145"],
-  ["DKK:87500000", "V\u00e6rdi (mio. kr.): 87,5"],
-  ["EUR:24600000", "Arvostus (milj. euroa): 24,6"],
-  ["EUR:24600000", "Bewertung (TEUR): 24.600"],
-  ["EUR:24600000", "Valutazione (\u20ac/mln): 24,6"],
-  ["USD:19850000", "Valorisation (millions de dollars) : 19,85"],
-  ["JPY:1985000000", "\u8a55\u4fa1\u984d\uff08\u767e\u4e07\u5186\uff09\uff1a1,985"],
-  ["KRW:24500000000", "\uae30\uc5c5\uac00\uce58(\uc5b5 \uc6d0): 245"],
-  ["USD:24600000", "Post money ($000): 24,600"],
-  ["USD:24600000", "Post money ($000s): 24,600"],
-  ["USD:24600000", "Post money (millions of USD): 24.6"],
-  ["USD:24600000", "Post money (in thousands of USD): 24,600"],
-  ["GBP:9750000", "Post money (\u00a3000): 9,750"],
   ["CHF:15600000", "Bewertung: 15,6 Mio. Fr."],
   ["EUR:24600000", "Valorisation : 24,6 Me"],
   ["EUR:24600000", "Valorisation : 24 600 t\u20ac"],

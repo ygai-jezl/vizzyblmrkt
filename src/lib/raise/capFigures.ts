@@ -738,14 +738,22 @@ type Found = {
 /**
  * A label's currency and scale, right before a colon and the number on the same line: "Post money
  * (USD): 19,850,000", "Post money, USD: 19.85M", "Post money ($M): 19.85", "Post money [USD]:
- * 19,850,000". A code or a sign may be written with or without brackets, and a scale word of any
- * brand language before it or after it ("Bewertung (Mio. USD): 19,85", "(millones de USD)", "(M$)",
- * "(USD mln)", "(USD, millions)"); a scale alone only in brackets ("Shares (millions): 10.24"), and a
- * short one ("(M)") only with a currency, as "Length (m): 12" is in metres.
+ * 19,850,000". A code, a sign or a currency word may be written with or without brackets, and a
+ * scale word of any brand language before it or after it ("Bewertung (Mio. USD): 19,85", "(millones
+ * de USD)", "(M$)", "(USD mln)", "(USD, millions)", "(\u20ac/mln)", "(millions of USD)", "(in thousands
+ * of USD)", "(mln z\u0142)", "(mill. kr)", "(milj. euroa)", "(millions de dollars)", "(\u767e\u4e07\u5186)",
+ * "(\uc5b5 \uc6d0)"), a scale and a currency in one ("(TEUR)", "(Mkr)"), or thousands after a sign or
+ * a code ("($000)", "($000s)", "(\u00a3000)"); a scale alone only in brackets ("Shares (millions):
+ * 10.24"), and a short one ("(M)") only with a currency, as "Length (m): 12" is in metres. "pound"
+ * and "pounds" alone are left out, as "Weight (pounds): 120" is a weight.
  */
-const LABEL_SCALE = [...dotPatterns([...tableWords("thousand"), ...tableWords("million"), ...tableWords("billion")]), "thousands?", "millions?", "billions?"].join("|");
+const LABEL_SCALE = [...dotPatterns([...tableWords("thousand"), ...tableWords("million"), ...tableWords("billion")]), "thousands?", "millions?", "billions?", "\u5343\u4e07|\u5343\u842c|\u767e\u4e07|\u767e\u842c|\ucc9c\ub9cc|\ubc31\ub9cc|\u5104|\u4ebf|\uc5b5|\u4e07|\u842c|\ub9cc|\u5343|\ucc9c"].join("|");
+const LABEL_MONEY = [
+  ...dotPatterns(TABLE_MONEY.map(([w]) => w).filter((w) => !/^pounds?$/i.test(w) && !CJK_WORD.test(w))),
+  "dollars?", "euros?", "euroa", "kr\\.?", "z\u0142", "\u5186", "\u5143", "\uc6d0", "\ub2ec\ub7ec", "\u30c9\u30eb", "\u7f8e\u5143", "\u30e6\u30fc\u30ed", "\uc720\ub85c",
+].join("|");
 const LABEL = new RegExp(
-  `(?<![\\p{L}\\d$])(?<open>[(\\[]${H}?)?(?:(?<scaleA>${LABEL_SCALE})${H}?(?:(?:de|di)${H}|d['\\u2019])?)?(?:(?<code>${CODES})|(?<sign>(?:us|ca|au|nz|hk|[casr])\\$|${SIGN}))?(?:${H}?,?${H}?(?<scaleB>${LABEL_SCALE}))?${H}?[)\\]]?${H}?:${H}*$`,
+  `(?:(?<open>[(\\[]${H}?)|(?<![\\p{L}\\d$]))(?:in${H}+)?(?:(?<fused>${FUSED_WORDS})|(?:(?<scaleA>${LABEL_SCALE})${H}?(?:(?:de|di|of)${H}+|d['\\u2019])?)?(?:(?<code>${CODES})|(?<sign>(?:us|ca|au|nz|hk|[casr])\\$|${SIGN})|(?<word>${LABEL_MONEY}))?)(?<k>000s?)?(?:${H}?[,/]?${H}?(?<scaleB>${LABEL_SCALE}))?${H}?[)\\]]?${H}?:${H}*$`,
   "iud",
 );
 function labelOf(text: string, numAt: number): { pre?: Code; unit: string; dotted?: boolean } | null {
@@ -755,14 +763,16 @@ function labelOf(text: string, numAt: number): { pre?: Code; unit: string; dotte
   if (!m || !m.groups) return null;
   const g = m.groups;
   const ix = (m as RegExpExecArray & { indices: { groups: Record<string, [number, number] | undefined> } }).indices.groups;
-  const said = g.code ?? g.sign;
+  const said = g.fused ?? g.code ?? g.sign ?? g.word;
   const scale = g.scaleA ?? g.scaleB;
   if (!said && !(scale && g.open)) return null;
   const base = from + line.search(/[^\r\n\u2028\u2029]*$/);
-  const span = ix.code ?? ix.sign;
+  const span = ix.fused ?? ix.code ?? ix.sign ?? ix.word;
   const pre = said && span && currencyOf(said) ? { text: said, at: base + span[0], end: base + span[1] } : undefined;
   if (!pre && !(scale && g.open)) return null;
-  return { pre, unit: scaleKey(scale ?? ""), ...(scale?.trimEnd().endsWith(".") ? { dotted: true } : {}) };
+  // A scale and a currency in one gives both; "000" after a sign or a code is thousands.
+  const unit = g.fused && pre ? scaleKey(g.fused) : g.k && pre ? "thousand" : scaleKey(scale ?? "");
+  return { pre, unit, ...(!g.fused && !g.k && scale?.trimEnd().endsWith(".") ? { dotted: true } : {}) };
 }
 
 /**

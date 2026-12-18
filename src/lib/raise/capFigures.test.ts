@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { UseRead } from "@/lib/connectors/byUse";
 import type { MeaningKey } from "@/lib/metrics/meanings";
 import { LANGUAGES } from "@/lib/signals/markets";
-import { CAP_MEANINGS_MATCHED, capCouldMatch, capFigureReadingsIn, capFiguresIn, capPlaceMatches, capPlacesThatCouldMatch, capValueMatch, capValuesOf, normaliseFigureText, NOT_A_FIGURE, NOT_A_FIGURE_BEFORE, PER_SHARE_WORDS, type CapPlace } from "./capFigures";
+import { CAP_MEANINGS_MATCHED, capCouldMatch, capFigureReadingsIn, capFiguresIn, capPlaceMatches, capPlacesThatCouldMatch, capValueMatch, capValuesOf, FIGURE_WORDS, normaliseFigureText, NOT_A_FIGURE, NOT_A_FIGURE_BEFORE, PER_SHARE_WORDS, type CapPlace } from "./capFigures";
 
 // A made up company's cap table, as readByUse gives it.
 function read(stream: string, rows: Array<{ keys?: Record<string, string | null>; m: Partial<Record<MeaningKey, number | null>> }>): UseRead {
@@ -570,6 +570,47 @@ describe("a thousand and a million in every language a brand writes in", () => {
       for (const w of words.thousand) expect(capFiguresIn(`750${sep}${w}`, counts).map((f) => f.meaning), `${lang} ${w}`).toEqual(["capPoolReserved"]);
       for (const w of words.million) expect(capFiguresIn(`12${sep}${w}`, counts).map((f) => f.meaning), `${lang} ${w}`).toEqual(["capFullyDiluted"]);
     }
+  });
+});
+
+/** Short forms that are a scale only with a currency ("12 k" after a space, "12 mm", "12 Md"), as digitsFound reads them. */
+const WITH_CURRENCY = new Set(["k", "m", "b", "mm", "mn", "mln", "mill", "md", "mds", "mdr", "mia", "mi", "bi", "bil", "bln"]);
+const near = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b));
+const readsAs = (text: string, value: number, currency: string | null) => capFigureReadingsIn(text).some((f) => f.readings.some((r) => near(r.value, value) && r.currency === currency));
+
+describe("each brand language's words for a figure (FIGURE_WORDS)", () => {
+  it("has a thousand, a million, a billion, a dollar and the euro for each language in LANGUAGES, so a language added there fails until it has them", () => {
+    for (const lang of Object.keys(LANGUAGES)) {
+      const words = FIGURE_WORDS[lang];
+      for (const kind of ["thousand", "million", "billion"] as const) expect(words?.[kind].length, `${lang} ${kind}`).toBeGreaterThan(0);
+      expect((words?.money.$?.length ?? 0) + (words?.money.USD?.length ?? 0), `${lang} dollar`).toBeGreaterThan(0);
+      expect(words?.money.EUR?.length, `${lang} euro`).toBeGreaterThan(0);
+    }
+  });
+  it("reads each scale word as its scale, as a count and as money, and each currency word as its currency", () => {
+    for (const [lang, words] of Object.entries(FIGURE_WORDS)) {
+      const sep = lang === "ja" || lang === "ko" ? "" : " ";
+      const money = Object.entries(words.money);
+      for (const [scale, list] of [[1e3, words.thousand], [1e6, words.million], [1e9, words.billion]] as const) {
+        for (const w of list) {
+          if (!WITH_CURRENCY.has(w.toLowerCase().replace(/\./g, ""))) expect(readsAs(`12${sep}${w}`, 12 * scale, null), `${lang} ${w}`).toBe(true);
+          expect(money.some(([currency, said]) => readsAs(`12${sep}${w}${sep}${said[0]}`, 12 * scale, currency)), `${lang} ${w} with a currency`).toBe(true);
+        }
+      }
+      for (const [currency, said] of money) for (const w of said) expect(readsAs(`19,85${sep}${words.million[0]}${sep}${w}`, 19_850_000, currency), `${lang} ${w}`).toBe(true);
+    }
+  });
+  it("reads a scale and a currency in one, before or after a number", () => {
+    for (const [text, value, currency] of [
+      ["198,5 MSEK", 198_500_000, "SEK"],
+      ["MEUR 19,85", 19_850_000, "EUR"],
+      ["19,85 MNOK", 19_850_000, "NOK"],
+      ["19,85 MDKK", 19_850_000, "DKK"],
+      ["MUSD 19.85", 19_850_000, "USD"],
+      ["TSEK 19 850", 19_850_000, "SEK"],
+      ["500 kEUR", 500_000, "EUR"],
+      ["12 Mkr", 12_000_000, "kr"],
+    ] as const) expect(readsAs(text, value, currency), text).toBe(true);
   });
 });
 

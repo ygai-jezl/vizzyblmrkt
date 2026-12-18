@@ -24,7 +24,7 @@ function blockWords(block: Block): string[] {
   if (!isBlockShown(block)) return [];
   switch (block.kind) {
     case "hero":
-      return [block.eyebrow, block.lede];
+      return [block.eyebrow, block.lede, block.picture?.description ?? ""];
     case "waitlist":
       return [block.heading, block.line];
     case "count":
@@ -47,6 +47,9 @@ function blockWords(block: Block): string[] {
       return [];
     case "status_check":
       return [block.heading, block.line];
+    // An Image band shows once it has a picture: its caption and what the picture shows.
+    case "image_band":
+      return block.picture ? [block.caption, block.picture.description] : [];
   }
 }
 

@@ -1304,7 +1304,7 @@ An image made for the brand's content, with its prompt and where it is used.
 
 ### Brand kit (`brand_kit`)
 
-How the brand looks and sounds: voice, colours, email style, image style and its look for pages and decks on the brand record, plus its logos, fonts, icons, graphics and guideline files. The look is one of six, picked on Brand › Look, and is served as CSS variables and a design tokens file. The image style keeps the look learned from thumbs and ratings for each style, used only while image style versions are off, and Vizzy's suggested style waits beside it.
+How the brand looks and sounds: voice, colours, email style, image style and its look for pages and decks on the brand record, plus its logos, fonts, icons, graphics and guideline files, and the pictures its idea pages show (SITES_FULL_EDITOR_ENABLED), which are public and never sent to the image model. The look is one of six, picked on Brand › Look, and is served as CSS variables and a design tokens file. The image style keeps the look learned from thumbs and ratings for each style, used only while image style versions are off, and Vizzy's suggested style waits beside it.
 
 - Status: built
 - Home: the brand's region
@@ -1315,7 +1315,7 @@ How the brand looks and sounds: voice, colours, email style, image style and its
   - `brand_assets`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
   - `brand/{tenantId}/logos/{file}`, Cloud Storage, in `src/lib/tenant/brandLogo.ts`. Logo files; residency gap: one EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
   - `brand/{tenantId}/fonts/{file}`, Cloud Storage, in `src/lib/tenant/brandFontStore.ts`. Font files; residency gap: one EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
-  - `brand/{tenantId}/{category}/{file}`, Cloud Storage, in `src/lib/tenant/brandAssetStore.ts`. Icons and graphics; residency gap: one EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
+  - `brand/{tenantId}/{category}/{file}`, Cloud Storage, in `src/lib/tenant/brandAssetStore.ts`. Icons, graphics, screenshots, email header images and idea page pictures; residency gap: one EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
   - `brand/{tenantId}/{file}`, Cloud Storage, in `src/lib/tenant/brandAsset.ts`. Brand guideline files, read only on the server; residency gap: one EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
   - `tenants`, control plane Firestore, in `src/lib/tenant/control.ts`. The looks learned from image votes, `brandKit.learnedImageStyle` and `imageStyle.learned`, used only while IMAGE_STYLE_VERSIONS_ENABLED is off; residency gap: the brand record is in the control plane, in the United States, whatever the brand's region.
 - Links: `brand` through brandKit, brandVoice, imageStyle (with its learned looks), imageStyleSuggestion and look on the brand record

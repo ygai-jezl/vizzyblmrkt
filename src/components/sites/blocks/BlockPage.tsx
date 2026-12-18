@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode } from "react";
 import type { PageTokens } from "@/lib/looks/tokens";
-import { blockPageCss } from "@/lib/sites/blocks/layouts";
+import { blockPageCss, type PageCssKey } from "@/lib/sites/blocks/layouts";
+import { shownPicture, type PagePictures } from "@/lib/sites/blocks/pictures";
 import { blockOf, isBlockShown, shownWhileEditing, type Block, type PageDraft } from "@/lib/sites/blocks/schema";
 import { BenefitsBlock } from "./BenefitsBlock";
 import { CountBlock } from "./CountBlock";
@@ -9,6 +10,7 @@ import { FaqBlock } from "./FaqBlock";
 import { FooterBlock, type FooterLinks } from "./FooterBlock";
 import { Hero } from "./Hero";
 import { HowItWorksBlock } from "./HowItWorksBlock";
+import { ImageBandBlock } from "./ImageBandBlock";
 import { ProblemBlock } from "./ProblemBlock";
 import { ProofBlock } from "./ProofBlock";
 import { LeaderboardBlock } from "./LeaderboardBlock";
@@ -37,6 +39,8 @@ export interface BlockPageProps {
   status?: StatusParts | null;
   /** The idea's leaderboard rows, read when the page is drawn; null when the idea has no leaderboard. */
   leaderboard?: LeaderboardRow[] | null;
+  /** The brand's page pictures the draft holds, by id: a picture not here isn't drawn. */
+  pictures?: PagePictures;
   footer: FooterLinks;
   /** Anything that goes first, such as the visit beacon. */
   before?: ReactNode;
@@ -50,7 +54,7 @@ export interface BlockPageProps {
 }
 
 /** What `drawBlock` needs besides the block: the parts of BlockPageProps every block may use. */
-type DrawParts = Pick<BlockPageProps, "tokens" | "brandName" | "t" | "count" | "notes" | "form" | "footer" | "edit" | "status" | "leaderboard"> & {
+type DrawParts = Pick<BlockPageProps, "tokens" | "brandName" | "t" | "count" | "notes" | "form" | "footer" | "edit" | "status" | "leaderboard" | "pictures"> & {
   /** The Status check block is drawn, so the Waitlist leaves out its own link. */
   statusOnPage?: boolean;
 };
@@ -59,7 +63,7 @@ type DrawParts = Pick<BlockPageProps, "tokens" | "brandName" | "t" | "count" | "
 export function drawBlock(block: Block, p: DrawParts): ReactNode {
   switch (block.kind) {
     case "hero":
-      return <Hero block={block} logoUrl={p.tokens.logoUrl} brandName={p.brandName} edit={p.edit} />;
+      return <Hero block={block} logoUrl={p.tokens.logoUrl} brandName={p.brandName} picture={shownPicture(block.picture, p.pictures)} edit={p.edit} />;
     case "waitlist":
       return (
         <WaitlistBlock block={block} notes={p.notes} edit={p.edit}>
@@ -92,7 +96,19 @@ export function drawBlock(block: Block, p: DrawParts): ReactNode {
           {p.status.open}
         </StatusCheckBlock>
       ) : null;
+    case "image_band": {
+      // A picture the brand has deleted since isn't drawn; while editing, the band says it has none.
+      const picture = shownPicture(block.picture, p.pictures);
+      return picture || p.edit ? <ImageBandBlock block={block} picture={picture} edit={p.edit} /> : null;
+    }
   }
+}
+
+/** The style rules a page needs: its kinds of block, and the Hero's picture when it draws one. */
+function cssKeys(draft: PageDraft, pictures: PagePictures | undefined): PageCssKey[] {
+  const keys: PageCssKey[] = draft.blocks.map((b) => b.kind);
+  if (shownPicture(blockOf(draft, "hero").picture, pictures)) keys.push("hero_picture");
+  return keys;
 }
 
 /**
@@ -133,7 +149,7 @@ export function BlockPage(props: BlockPageProps) {
   }
   return (
     <div className="ygp" data-look={tokens.key} lang={locale} dir={dir}>
-      <style>{blockPageCss(tokens, draft.blocks.map((b) => b.kind))}</style>
+      <style>{blockPageCss(tokens, cssKeys(draft, props.pictures))}</style>
       {before}
       <main className="ygp-main">{main}</main>
       {framed(footerBlock, drawBlock(footerBlock, parts))}

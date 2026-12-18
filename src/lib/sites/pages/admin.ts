@@ -7,15 +7,18 @@ import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Campaign } from "@/lib/types/campaign";
 import type { PageCheck, SitePage } from "@/lib/types/sitePage";
 import type { Tenant } from "@/lib/types/tenant";
+import type { PagePictures } from "../blocks/pictures";
 import type { PageDraft } from "../blocks/schema";
-import { isSitesEditorEnabled, isSitesPublishEnabled } from "../flags";
+import { isSitesEditorEnabled, isSitesFullEditorEnabled, isSitesPublishEnabled } from "../flags";
 import { runPageChecks } from "./checkRunner";
-import { getSitePage, listSitePageVersions, makeSitePage, publishSitePage, restoreSitePage, saveSitePageDraft, type PageDeps, type VersionLine } from "./service";
+import { lookUpPagePictures } from "./pictures";
+import { getSitePage, getSitePageVersion, listSitePageVersions, makeSitePage, publishSitePage, restoreSitePage, saveSitePageDraft, type PageDeps, type VersionLine } from "./service";
 
 /**
  * The admin APIs behind an idea's page (SITES_PUBLISH_ENABLED; Make a page and saving the draft
  * also need SITES_EDITOR_ENABLED): read it with its checks and versions, make it, save its draft,
- * publish it, restore a version. Gate: origin, switch (404 while off), sign-in, then admin for
+ * publish it, restore a version, and look at one version (SITES_FULL_EDITOR_ENABLED). Gate: origin,
+ * switch (404 while off), sign-in, then admin for
  * anything that changes it; the idea must be this brand's, and a link only list never has a page.
  */
 
@@ -31,10 +34,10 @@ const json = (status: number, body: unknown) => NextResponse.json(body, { status
 
 type Gate = { ok: true; ctx: TenantContext; campaign: Campaign } | { ok: false; response: Response };
 
-async function gate(req: Request, campaignId: string, opts: { write: boolean; editor?: boolean }, deps: PageAdminDeps): Promise<Gate> {
+async function gate(req: Request, campaignId: string, opts: { write: boolean; editor?: boolean; full?: boolean }, deps: PageAdminDeps): Promise<Gate> {
   const blocked = sameOriginGuard(req);
   if (blocked) return { ok: false, response: blocked };
-  if (!isSitesPublishEnabled() || (opts.editor && !isSitesEditorEnabled())) return { ok: false, response: json(404, { error: "not_found" }) };
+  if (!isSitesPublishEnabled() || (opts.editor && !isSitesEditorEnabled()) || (opts.full && !isSitesFullEditorEnabled())) return { ok: false, response: json(404, { error: "not_found" }) };
   const ctx = await getAdminContext();
   if (!ctx) return { ok: false, response: json(401, { error: "unauthorized" }) };
   if (opts.write && ctx.role !== "admin") return { ok: false, response: json(403, { error: "forbidden" }) };
@@ -62,11 +65,18 @@ export interface SitePageView {
   exploring: boolean;
   /** Taken down after a report by the people who run this copy: Publish and Restore are refused. */
   takenDown: boolean;
+  /** The brand's page pictures the draft holds, by id, so the editor draws them (always sent; none before slice 7). */
+  pictures?: PagePictures;
+  /** Pictures the draft holds that were surely deleted (a read that failed isn't counted), so the editor says so. */
+  gonePictures?: string[];
 }
 
 /** The page as the screens show it. */
 export async function sitePageView(ctx: TenantContext, campaign: Campaign, page: SitePage, deps: Pick<PageAdminDeps, "db" | "controlDb"> = {}): Promise<SitePageView> {
-  const takedown = await getPageTakedown(ctx.tenantId, campaign.id, deps.controlDb).catch(() => null);
+  const [takedown, looked] = await Promise.all([
+    getPageTakedown(ctx.tenantId, campaign.id, deps.controlDb).catch(() => null),
+    lookUpPagePictures(ctx, [page.draft], deps).catch(() => ({ pictures: {} as PagePictures, gone: [] as string[] })),
+  ]);
   return {
     campaignId: campaign.id,
     look: page.draft.look,
@@ -79,6 +89,8 @@ export async function sitePageView(ctx: TenantContext, campaign: Campaign, page:
     versions: await listSitePageVersions(ctx, campaign.id, deps),
     exploring: campaign.idea?.status === "exploring",
     takenDown: takedown !== null,
+    pictures: looked.pictures,
+    gonePictures: looked.gone,
   };
 }
 
@@ -88,7 +100,7 @@ function pageDeps(ctx: TenantContext, deps: PageAdminDeps): PageDeps {
     controlDb: deps.controlDb,
     nowMs: deps.nowMs,
     tenant: deps.tenant,
-    check: deps.check ?? ((draft, campaign, tenant) => runPageChecks(ctx, draft, campaign, tenant)),
+    check: deps.check ?? ((draft, campaign, tenant) => runPageChecks(ctx, draft, campaign, tenant, { db: deps.db })),
   };
 }
 
@@ -98,6 +110,46 @@ export async function handleGetSitePage(req: Request, campaignId: string, deps: 
   if (!g.ok) return g.response;
   const page = await getSitePage(g.ctx, campaignId, deps);
   return json(200, { page: page ? await sitePageView(g.ctx, g.campaign, page, deps) : null });
+}
+
+/** One published version, as View draws it: its words and look, and the pictures it holds that are still there. */
+export interface SitePageVersionView {
+  number: number;
+  publishedAt: string;
+  restoredFrom: number | null;
+  draftedByVizzy: boolean;
+  draft: PageDraft;
+  pictures: PagePictures;
+  /** How many of its pictures were surely deleted since (a read that failed isn't counted): a restore draws the page without them. */
+  gonePictures: number;
+}
+
+/**
+ * GET: one version of the idea's page, to look at before restoring it (SITES_FULL_EDITOR_ENABLED).
+ * Members may look. A number that isn't a version of this brand's idea is 404.
+ */
+export async function handleGetSitePageVersion(req: Request, campaignId: string, number: string, deps: PageAdminDeps = {}): Promise<Response> {
+  const g = await gate(req, campaignId, { write: false, full: true }, deps);
+  if (!g.ok) return g.response;
+  const version = /^[1-9][0-9]{0,8}$/.test(number) ? await getSitePageVersion(g.ctx, campaignId, Number(number), deps) : null;
+  if (!version) return json(404, { error: "version_not_found" });
+  const { pictures, gone } = await lookUpPagePictures(g.ctx, [version.draft], deps).catch(() => ({ pictures: {} as PagePictures, gone: [] as string[] }));
+  const view: SitePageVersionView = {
+    number: version.number,
+    publishedAt: version.publishedAt,
+    restoredFrom: version.restoredFrom ?? null,
+    draftedByVizzy: version.draftedBy === "vizzy",
+    draft: version.draft,
+    pictures,
+    // Only pictures visitors would see: a hidden Image band's isn't missed.
+    gonePictures: gone.filter((id) => shownPictureIds(version.draft).has(id)).length,
+  };
+  return json(200, { version: view });
+}
+
+/** The pictures a draft shows visitors: the Hero's, and a shown Image band's. */
+function shownPictureIds(draft: PageDraft): Set<string> {
+  return new Set(draft.blocks.flatMap((b) => ((b.kind === "hero" || (b.kind === "image_band" && !b.hidden)) && b.picture ? [b.picture.id] : [])));
 }
 
 /** POST: Make a page from the idea's own words. Admins only. */

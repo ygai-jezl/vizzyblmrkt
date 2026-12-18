@@ -18,6 +18,7 @@ import { isPlansEnabled } from "@/lib/plans/flags";
 import { loadThemeInput } from "@/lib/raise/docs/theme";
 import { blockOf, isBlockShown, type PageDraft } from "@/lib/sites/blocks/schema";
 import { isSitesFullEditorEnabled } from "@/lib/sites/flags";
+import { pagePictures } from "@/lib/sites/pages/pictures";
 import { pageState, type PageState } from "@/lib/sites/pages/states";
 import { forTenant } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
@@ -173,7 +174,11 @@ async function pageParts(input: Omit<BlockPageInput, "draft"> & { look: PageLook
 /** An idea's page drawn from its blocks (SITES_BLOCKS_ENABLED), in the draft's look. */
 export async function renderBlockPage(input: BlockPageInput) {
   const showsBoard = input.draft.blocks.some((b) => b.kind === "leaderboard" && isBlockShown(b));
-  const [parts, leaderboard] = await Promise.all([pageParts({ ...input, look: input.draft.look }), showsBoard ? leaderboardRows(input.ctx, input.campaign, input.locale) : null]);
+  const [parts, leaderboard, pictures] = await Promise.all([
+    pageParts({ ...input, look: input.draft.look }),
+    showsBoard ? leaderboardRows(input.ctx, input.campaign, input.locale) : null,
+    pagePictures(input.ctx, [input.draft]).catch(() => ({})),
+  ]);
   return (
     <BlockPage
       draft={input.draft}
@@ -187,6 +192,7 @@ export async function renderBlockPage(input: BlockPageInput) {
       form={parts.form}
       status={parts.status}
       leaderboard={leaderboard}
+      pictures={pictures}
       footer={parts.footer}
       before={input.before}
     />

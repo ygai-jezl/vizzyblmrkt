@@ -233,21 +233,43 @@ const STATUS: CssPart = {
 `,
 };
 
+/** The Hero's picture: as wide as the Hero's column, in the look's corners. */
+const HERO_PICTURE: CssPart = {
+  all: `
+.ygp-hero-picture{display:block;width:100%;max-width:640px;height:auto;margin-top:12px;border-radius:var(--yg-radius)}
+`,
+};
+
+/** The Image band: one wide picture in the look's corners, its caption quiet under it. */
+const BAND: CssPart = {
+  all: `
+.ygp-band{margin:0;display:flex;flex-direction:column;gap:10px}
+.ygp-band-picture{display:block;width:100%;height:auto;border-radius:var(--yg-radius)}
+.ygp-caption{margin:0;text-align:center;color:var(--yg-muted);font-size:15px}
+.ygp-band-empty{margin:0;padding:48px 24px;border:2px dashed var(--yg-border);border-radius:var(--yg-radius);text-align:center;color:var(--yg-muted)}
+`,
+};
+
+/** What a page's style is made for: its kinds of block, and the Hero's picture when it draws one. */
+export type PageCssKey = BlockKind | "hero_picture";
+
 /** The rules each kind of block brings, in the order they go into the page's style. */
-const BLOCK_CSS: Partial<Record<BlockKind, CssPart[]>> = {
+const BLOCK_CSS: Partial<Record<PageCssKey, CssPart[]>> = {
+  hero_picture: [HERO_PICTURE],
   problem: [PROBLEM],
   how_it_works: [LIST, STEPS],
   benefits: [LIST],
+  image_band: [BAND],
   leaderboard: [SHORT, BOARD],
   status_check: [SHORT, STATUS],
 };
-const BLOCK_CSS_ORDER = Object.keys(BLOCK_CSS) as BlockKind[];
+const BLOCK_CSS_ORDER = Object.keys(BLOCK_CSS) as PageCssKey[];
 
 /** The most a page's markup and styles may weigh, in bytes, before the weight check advises. */
 export const PAGE_WEIGHT_BUDGET = 60_000;
 
 /** The layout rules for a look, without its colours, for a page with these kinds of block. */
-export function blockLayoutCss(key: PageLookKey, kinds: readonly BlockKind[] = []): string {
+export function blockLayoutCss(key: PageLookKey, kinds: readonly PageCssKey[] = []): string {
   const parts = new Set<string>();
   for (const kind of BLOCK_CSS_ORDER) {
     if (!kinds.includes(kind)) continue;
@@ -257,7 +279,7 @@ export function blockLayoutCss(key: PageLookKey, kinds: readonly BlockKind[] = [
 }
 
 /** Everything a page's one `<style>` holds: the look's variables, scoped to the page, then its layout. */
-export function blockPageCss(t: PageTokens, kinds: readonly BlockKind[] = []): string {
+export function blockPageCss(t: PageTokens, kinds: readonly PageCssKey[] = []): string {
   const vars = lookVariables(t)
     .map(([k, v]) => `${k}:${v}`)
     .join(";");

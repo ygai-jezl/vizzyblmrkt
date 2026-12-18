@@ -1,15 +1,17 @@
 import { BLOCK_LIMITS, type HeroBlock } from "@/lib/sites/blocks/schema";
+import type { ShownPicture } from "@/lib/sites/blocks/pictures";
 import { SITE_EDITOR_WORDS } from "@/lib/sites/words";
 import { fieldOf, type BlockEdit } from "./edit";
 
 const F = SITE_EDITOR_WORDS.fields;
 
 /**
- * The page's top: a short line, the page's one main heading, a line under it, and a button to the
- * form. While editing, every field shows (empty ones too, so they can be filled) and the button
- * stays put instead of jumping to the form.
+ * The page's top: a short line, the page's one main heading, a line under it, a button to the
+ * form, and the brand's picture under it when it has one (it loads at once, as the page's top).
+ * While editing, every field shows (empty ones too, so they can be filled) and the button stays
+ * put instead of jumping to the form.
  */
-export function Hero({ block, logoUrl, brandName, edit }: { block: HeroBlock; logoUrl: string | null; brandName: string; edit?: BlockEdit }) {
+export function Hero({ block, logoUrl, brandName, picture = null, edit }: { block: HeroBlock; logoUrl: string | null; brandName: string; picture?: ShownPicture | null; edit?: BlockEdit }) {
   const field = (path: "eyebrow" | "heading" | "lede" | "button", label: string, multiline = false) =>
     fieldOf(edit, { blockId: block.id, path, value: block[path], label, max: BLOCK_LIMITS[path], multiline });
   return (
@@ -27,6 +29,10 @@ export function Hero({ block, logoUrl, brandName, edit }: { block: HeroBlock; lo
         <a className="ygp-button" href="#join">
           {block.button}
         </a>
+      ) : null}
+      {picture ? (
+        // eslint-disable-next-line @next/next/no-img-element -- the brand's own page picture, served at its stored size.
+        <img className="ygp-hero-picture" src={picture.src} width={picture.width} height={picture.height} alt={picture.alt} decoding="async" />
       ) : null}
     </section>
   );

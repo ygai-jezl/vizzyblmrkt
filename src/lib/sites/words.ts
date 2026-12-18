@@ -284,11 +284,18 @@ export const CHECK_WORDS = {
   weight: "This page is heavier than we'd like. Shorten the longest answers or quotes.",
   link: "The footer's contact isn't an https address or an email address. Fix it before you publish.",
   leaderboardOff: "The Leaderboard is on the page, but its leaderboard is off. In Settings, under Gamification, turn on Show the referral leaderboard and give it a Leaderboard length, or remove the block.",
+  /** Pictures (SITES_FULL_EDITOR_ENABLED): `{page}` and `{pictures}` are in KB. */
+  weightWithPictures: "This page is about {page} KB, plus {pictures} KB of pictures, heavier than we'd like. Shorten the longest answers or quotes.",
+  pictureWeight: "This page is about {page} KB, plus {pictures} KB of pictures. Use fewer pictures, or smaller ones.",
+  pictureDescription: "{field} has no description. Say what it shows, for people who can't see it.",
+  pictureGone: "{field} was deleted, so visitors see none. Choose another picture, or take it off.",
 } as const;
 
+type CheckNames = { place?: string; field?: string; what?: string; page?: string; pictures?: string };
+
 /** A check's words with its names filled in. A function fills each, so a name holding $& stays as typed. */
-export function checkLine(text: string, names: { place?: string; field?: string; what?: string }): string {
-  return text.replace(/\{(place|field|what)\}/g, (all, k: "place" | "field" | "what") => names[k] ?? all);
+export function checkLine(text: string, names: CheckNames): string {
+  return text.replace(/\{(place|field|what|page|pictures)\}/g, (all, k: keyof CheckNames) => names[k] ?? all);
 }
 
 /**
@@ -385,6 +392,52 @@ export const SITE_EDITOR_WORDS = {
   countProblem: "Keep {count} where the number goes.",
   countHint: "{count} becomes how many have joined. The line shows once someone has.",
   formNote: "The form works on the live page and in Preview.",
+  /** An Image band with no picture yet, in the editor. Visitors don't see the block until it has one. */
+  noPicture: "No picture yet. Visitors see this block once it has one.",
+  /** The picture picker (SITES_FULL_EDITOR_ENABLED). */
+  choosePicture: "Choose a picture",
+  changePicture: "Change the picture",
+  pickerTitle: (block: string) => `Choose a picture for the ${block}`,
+  pickerPageTab: "Page pictures",
+  pickerImagesTab: "From Images",
+  pickerUpload: "Upload a picture",
+  pickerWorking: "Working on it",
+  pickerDetails: "Pictures are made smaller here, then kept without their details, such as where and when they were taken.",
+  pickerNone: "No page pictures yet. Upload one, or copy one from Images.",
+  pickerPublic: "A copy of the image you pick becomes a page picture. Page pictures are public: anyone can see them on the page. The image in Images stays private.",
+  pickerImagesNone: "No images in Images yet.",
+  pickerCopy: (title: string) => `Copy ${title} to page pictures`,
+  pickerCopyShort: "Copy",
+  pickerCopied: "Copied to page pictures, and picked. Press Use this picture to put it on the page.",
+  pickerMore: "Show more images",
+  pickerDelete: (title: string) => `Delete ${title}`,
+  pickerDeleteShort: "Delete",
+  pickerUse: "Use this picture",
+  pickerTakeOff: "Take the picture off",
+  pickerCancel: "Cancel",
+  pickerCantRead: "We couldn't read this picture. Try a PNG, JPG or WebP.",
+  pickerTooBig: "This picture is still over 4 MB after making it smaller. Try a smaller one.",
+  pickerFailed: "That didn't work. Try again in a minute.",
+  pickerUntitled: "Untitled image",
+  pickerWait: "Wait for the picker to finish what it's doing, then pick the file again.",
+  pickerUploaded: "Uploaded, and picked. Press Use this picture to put it on the page.",
+  pickerAdded: "Added to page pictures. Your pick stays as it was; pick the new one in the list when you want it.",
+  pickerDeleted: "Picture deleted.",
+  pickerListFailed: "Your page pictures didn't load, so some may be missing here.",
+  pickerRetry: "Try again",
+  pickerSaveFirst: "If you took it off this page, the draft hasn't saved yet: once it has, try again.",
+  pickerNotFound: "We couldn't find that picture. It may be deleted already, or the brand was changed in another tab. Reload the page, then try again.",
+  // View a version (SITES_FULL_EDITOR_ENABLED).
+  view: "View",
+  viewLabel: (n: number) => `View version ${n}`,
+  viewingLine: (n: number, day: string, restorable: boolean) => `You're looking at version ${n}, from ${day}.${restorable ? " Nothing changes until you restore it." : ""}`,
+  backToDraft: "Back to your draft",
+  viewFailed: "Couldn't open that version. Try again.",
+  restoreGone: (count: number) =>
+    count === 1 ? "A picture in this version was deleted since, so the page goes live without it." : `${count} pictures in this version were deleted since, so the page goes live without them.`,
+  /** Under a picture's description field. */
+  pictureGone: "This picture was deleted, so the page shows none. Choose another, or take it off.",
+  pictureDescriptionNote: "Say what the picture shows, for people who can't see it. Leave it empty only when the picture is decoration.",
   blocksTitle: "Blocks",
   blocksNote: "Select a block here, or click it on the page. Escape lets it go.",
   selectedBadge: "Selected",
@@ -425,6 +478,7 @@ export const SITE_EDITOR_WORDS = {
     benefits: "Two to four reasons to join.",
     leaderboard: "Who has brought in the most people, by first name.",
     status_check: "Lets people who joined check their place.",
+    image_band: "One wide picture with a caption.",
   },
   blocks: {
     hero: "Hero",
@@ -438,6 +492,7 @@ export const SITE_EDITOR_WORDS = {
     benefits: "Benefits",
     leaderboard: "Leaderboard",
     status_check: "Status check",
+    image_band: "Image band",
   },
   fields: {
     eyebrow: "Short line above the heading",
@@ -461,7 +516,23 @@ export const SITE_EDITOR_WORDS = {
     benefitTitle: "Benefit {n} title",
     benefitLine: "Benefit {n} line",
     sectionLine: "Line under the heading",
+    caption: "Caption",
+    pictureDescription: "What the picture shows",
   },
+} as const;
+
+/** Page pictures (SITES_FULL_EDITOR_ENABLED): what the picture routes answer when they refuse. */
+export const PAGE_PICTURE_WORDS = {
+  tooLarge: "The picture is over 4 MB. Try a smaller one.",
+  badType: "Upload a PNG, JPG or WebP picture.",
+  cantRead: "We couldn't read this picture, or it moves. Save it as a still PNG, JPG or WebP.",
+  badSize: "A picture can be at most 4096 pixels wide and 4096 tall.",
+  limit: "You can keep up to 20 page pictures. Delete one to add another.",
+  inUse: "This picture is on a page. Take it off the page first.",
+  inUseOn: (idea: string) => `This picture is on the page for ${idea}. Take it off there first.`,
+  deleteFailed: "Couldn't delete the picture. Try again.",
+  imageGone: "We couldn't read that image. It may have been deleted from Images. Pick another, or try again.",
+  failed: "Couldn't save the picture. Try again.",
 } as const;
 
 /** What a refused change on an idea's page says, by the API's reason. */

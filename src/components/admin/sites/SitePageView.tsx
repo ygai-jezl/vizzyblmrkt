@@ -16,17 +16,20 @@ import { BlockTools, ToolBar, type Tool } from "@/components/sites/editor/BlockT
 import { AddBlockDrawer } from "@/components/sites/editor/AddBlockDrawer";
 import { movedLine, stepLine } from "@/components/sites/editor/arrange";
 import { DeviceToggle, frameFor, type Device } from "@/components/sites/editor/DeviceToggle";
-import { addEntry, addQuestion, addQuote, moveEntryUp, removeEntry, removeQuestion, removeQuote, setField, setHidden, setLook } from "@/components/sites/editor/draftEdits";
+import { addEntry, addQuestion, addQuote, moveEntryUp, removeEntry, removeQuestion, removeQuote, setField, setHidden, setLook, setPicture } from "@/components/sites/editor/draftEdits";
 import { EDITOR_CSS, EditableText } from "@/components/sites/editor/EditableText";
 import { LookPicker } from "@/components/sites/editor/LookPicker";
+import { PicturePicker } from "@/components/sites/editor/PicturePicker";
 import { barParts, escapeSelection, liveSelection, selectBlock, selectedBlock, selectingOn, setAskingFor, type Selection } from "@/components/sites/editor/selection";
 import { adoptFromServer, canRedo, canUndo, recordChange, redo, startHistory, undo, undoKey, type History } from "@/components/sites/editor/undo";
 import { useDraftAutosave } from "@/components/sites/editor/useDraftAutosave";
 import type { PageLookKey } from "@/lib/looks/keys";
+import type { Picture } from "@/lib/sites/blocks/schema";
+import type { PagePictureChoice, PagePictures } from "@/lib/sites/blocks/pictures";
 import { startingBlock } from "@/lib/sites/blocks/starting";
 import { addBlock, freeBlockId, moveBlock, moveBy, removeBlock, setHidden as setBlockHidden } from "@/lib/sites/blocks/order";
-import type { Block, HideableKind, PageDraft } from "@/lib/sites/blocks/schema";
-import type { SitePageView as View } from "@/lib/sites/pages/admin";
+import { pictureIdsOf, type Block, type HideableKind, type PageDraft } from "@/lib/sites/blocks/schema";
+import type { SitePageVersionView, SitePageView as View } from "@/lib/sites/pages/admin";
 import type { PageCheck } from "@/lib/types/sitePage";
 import { SITE_EDITOR_WORDS, SITE_PAGE_WORDS, sitePageLine } from "@/lib/sites/words";
 import { EDITOR_WORDS } from "@/lib/sites/vizzy/words";
@@ -36,9 +39,10 @@ import { Badge, Banner, Button } from "../connect/ui";
 import { ChecksList } from "./ChecksList";
 import { PublishDialog } from "./PublishDialog";
 import { sitePageError } from "./SitePageCard";
-import { VersionsTab } from "./VersionsTab";
+import { RestoreDialog, versionShortDay, VersionsTab } from "./VersionsTab";
 
-type Dialog = { kind: "publish" } | { kind: "restore"; version: number } | null;
+// A restore opened while looking at a version (from: "view") is drawn under that version.
+type Dialog = { kind: "publish" } | { kind: "restore"; version: number; from?: "view"; gone?: number } | null;
 
 /** Whether two drafts hold the same look and words: both come from the same schema, in its order. */
 export function sameDraftWords(a: PageDraft, b: PageDraft): boolean {
@@ -65,7 +69,8 @@ export function saveLine(status: SaveStatus): string | null {
  * The full editor (SITES_FULL_EDITOR_ENABLED) selects blocks with or without Vizzy. The selected
  * one moves with Move up and Move down on its bar, or by its handle in the Blocks list, and hides
  * or comes off the page from its bar; Add a block puts one below it with its starting words. Each
- * change is an Undo step of its own and is said aloud for a screen reader.
+ * change is an Undo step of its own and is said aloud for a screen reader. View on a version draws
+ * it read only in place of the draft, with Restore and Back to your draft; the draft waits as it was.
  */
 export function SitePageView({
   initial,
@@ -98,12 +103,49 @@ export function SitePageView({
 }) {
   const router = useRouter();
   const [view, setView] = useState(initial);
+  // Every page picture the page view has sent, so an Undo back to an earlier draft, or a restored
+  // one, still draws its pictures.
+  const [pictures, setPictures] = useState<PagePictures>(() => initial.pictures ?? {});
+  useEffect(() => {
+    if (view.pictures) setPictures((p) => ({ ...p, ...view.pictures }));
+  }, [view.pictures]);
+  // Pictures surely deleted: as the server last said, and any deleted in the picker since. A
+  // picture missing only because its read failed isn't here, so the editor never calls it deleted.
+  const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set(initial.gonePictures ?? []));
+  useEffect(() => {
+    const said = view.gonePictures;
+    if (said?.length) setGone((g) => new Set([...g, ...said]));
+  }, [view.gonePictures]);
+  // The block the picture picker is open for (the full editor), and the Choose a picture the
+  // keyboard goes back to once it closes.
+  const [picking, setPicking] = useState<string | null>(null);
+  const backToChoose = useRef<string | null>(null);
+  // The version being looked at (the full editor), the one View is fetching, and the View the
+  // keyboard goes back to once it closes.
+  const [viewing, setViewing] = useState<SitePageVersionView | null>(null);
+  const [opening, setOpening] = useState<number | null>(null);
+  const viewingLineRef = useRef<HTMLParagraphElement>(null);
+  const backToView = useRef<number | null>(null);
   const [history, setHistory] = useState<History<PageDraft>>(() => startHistory(initial.draft));
   const [editing, setEditing] = useState(canEdit && startEditing);
   const [device, setDevice] = useState<Device>("desktop");
   const [dialog, setDialog] = useState<Dialog>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // A failed publish, restore or View is said aloud; when the control that asked has gone (a
+  // dialog closed), the keyboard lands on the problem too, not on the page's start.
+  // Said once: by the keyboard landing on it, or else through the alert line below.
+  const problemRef = useRef<HTMLDivElement>(null);
+  const [problemSay, setProblemSay] = useState({ say: "", n: 0 });
+  useEffect(() => {
+    if (!problem) {
+      setProblemSay((was) => (was.say ? { say: "", n: was.n + 1 } : was));
+      return;
+    }
+    const at = document.activeElement;
+    if (!at || at === document.body) problemRef.current?.focus();
+    else setProblemSay((was) => ({ say: problem, n: was.n + 1 }));
+  }, [problem]);
   const [notice, setNotice] = useState<string | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
   const selectionRef = useRef(selection);
@@ -143,7 +185,19 @@ export function SitePageView({
   const autosave = useDraftAutosave({
     api,
     updatedAt: initial.updatedAt,
-    onSaved: (saved) => setView((v) => ({ ...v, checks: saved.checks, draftChanged: saved.draftChanged, updatedAt: saved.updatedAt })),
+    onSaved: (saved, sent) => {
+      setView((v) => ({ ...v, checks: saved.checks, draftChanged: saved.draftChanged, updatedAt: saved.updatedAt }));
+      // A picture the checks found deleted (by another admin, say): the panel says so and the
+      // canvas stops drawing a copy the browser kept.
+      const deleted = saved.checks.flatMap((c) => {
+        // Read against the draft that was saved: an Undo meanwhile may have put another picture there.
+        const block = c.code === "picture_gone" ? sent.blocks.find((b) => b.id === c.blockId) : undefined;
+        return block && (block.kind === "hero" || block.kind === "image_band") && block.picture ? [block.picture.id] : [];
+      });
+      if (deleted.length === 0) return;
+      setGone((g) => new Set([...g, ...deleted]));
+      setPictures((p) => Object.fromEntries(Object.entries(p).filter(([id]) => !deleted.includes(id))));
+    },
   });
   const draft = history.present;
   const draftRef = useRef(draft);
@@ -160,7 +214,8 @@ export function SitePageView({
   const saveStateRef = useRef(autosave.state);
   saveStateRef.current = autosave.state;
   const holdRef = useRef(false);
-  holdRef.current = dialog !== null || busy;
+  // Vizzy's draft waits too while a version is shown, so Back finds the draft as it was left.
+  holdRef.current = dialog !== null || busy || viewing !== null;
   const adoptRef = useRef<() => Promise<void>>(async () => undefined);
   adoptRef.current = async () => {
     const base = saveStateRef.current.updatedAt;
@@ -185,8 +240,8 @@ export function SitePageView({
     });
   }, [subscribe, initial.campaignId]);
   // Editing pauses while a publish or restore is on its way, so nothing typed meanwhile is lost
-  // when the draft comes back from the server.
-  const canChange = editing && !conflict && !busy;
+  // when the draft comes back from the server, and while a version is being looked at.
+  const canChange = editing && !conflict && !busy && viewing === null;
   const stops = view.checks.some((c) => c.stops);
   const allSaved = isAllSaved(autosave.state);
   const locked = busy || view.takenDown;
@@ -341,6 +396,7 @@ export function SitePageView({
     for (const blockId of onPage.current) {
       if (now.has(blockId)) continue;
       askTickets.current.delete(blockId);
+      setPicking((p) => (p === blockId ? null : p));
       setSelection((s) => (s?.blockId === blockId ? null : s));
       setAskBoxes(({ [blockId]: _gone, ...rest }) => rest);
       setAskProblem((p) => (p?.blockId === blockId ? null : p));
@@ -387,13 +443,15 @@ export function SitePageView({
   // The canvas column's width, so a desktop page is laid out wide and zoomed to fit.
   const canvasRef = useRef<HTMLDivElement>(null);
   const [column, setColumn] = useState(0);
+  // The canvas is drawn while editing, and comes back after a version is shown: it's watched again then.
+  const canvasShown = editing && viewing === null;
   useEffect(() => {
     const el = canvasRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     const seen = new ResizeObserver((entries) => setColumn(Math.floor(entries[0]?.contentRect.width ?? 0)));
     seen.observe(el);
     return () => seen.disconnect();
-  }, [editing]);
+  }, [canvasShown]);
 
   const on: PanelActions = {
     field: (blockId, path, text) => change(setField(draft, blockId, path, text), `${blockId}.${path}`),
@@ -405,7 +463,46 @@ export function SitePageView({
     addEntry: (blockId) => change(addEntry(draft, blockId)),
     removeEntry: (blockId, i) => change(removeEntry(draft, blockId, i)),
     moveEntryUp: (blockId, i) => change(moveEntryUp(draft, blockId, i)),
+    choosePicture: full ? (blockId) => setPicking(blockId) : undefined,
+    picking,
+    pictureGone: (id) => gone.has(id),
   };
+
+  /** Close the picture picker, and put the keyboard back on the block's Choose a picture. */
+  function closePicker() {
+    backToChoose.current = picking;
+    setPicking(null);
+  }
+  // Once the picker has gone, the keyboard goes back to the block's Choose a picture, unless it is
+  // already somewhere else (on the bar that hid the block, say). If Choose is gone or turned off,
+  // it goes to the block's Show on the page, then to Reload after a conflict.
+  useEffect(() => {
+    const id = backToChoose.current;
+    if (!id || picking) return;
+    backToChoose.current = null;
+    const at = document.activeElement;
+    if (at && at !== document.body) return;
+    const root = rootRef.current;
+    const target = [`[data-yge-choose="${id}"]`, `[data-yge-fields="${id}"] input`, "[data-yge-reload]"]
+      .map((s) => root?.querySelector<HTMLElement>(s) ?? null)
+      .find((el) => el !== null && !el.matches(":disabled"));
+    target?.focus();
+  });
+
+  /** A picture chosen in the picker: drawn at once, and an Undo step of its own. */
+  function putPicture(blockId: string, picture: Picture, choice: PagePictureChoice) {
+    setPictures((p) => ({ ...p, [choice.id]: { src: choice.src, width: choice.width, height: choice.height, byteSize: choice.byteSize } }));
+    change(setPicture(draft, blockId, picture));
+    closePicker();
+  }
+  const pickingBlock = picking ? draft.blocks.find((b) => b.id === picking) : undefined;
+  const pickerFor = pickingBlock && (pickingBlock.kind === "hero" || pickingBlock.kind === "image_band") ? pickingBlock : null;
+  // When editing pauses (a publish on its way, a conflict) or the block is hidden, the picker
+  // closes rather than wait hidden, and the keyboard goes back as it does on Cancel.
+  const pickerShut = picking !== null && (!canChange || !pickerFor || ("hidden" in pickerFor && pickerFor.hidden));
+  useEffect(() => {
+    if (pickerShut) closePicker();
+  });
 
   const edit: BlockEdit = (f) => (
     <EditableText
@@ -419,9 +516,75 @@ export function SitePageView({
   );
 
   function done() {
+    askingRef.current++;
     autosave.flush();
     setEditing(false);
   }
+
+  const restore = (version: number) =>
+    void send("restore", { version, expectVersion: view.liveVersion ?? 0, expectUpdatedAt: autosave.state.updatedAt }, (n) => sitePageLine(SITE_PAGE_WORDS.restored, { n }));
+
+  /**
+   * Restore from the Versions list. In the full editor it first finds how many of the version's
+   * pictures were deleted since, so the dialog says so as View's does; if that read fails, the
+   * dialog opens without it, and the checks say so after.
+   */
+  async function askRestore(n: number) {
+    const mine = ++askingRef.current;
+    if (!full) {
+      setDialog({ kind: "restore", version: n });
+      return;
+    }
+    const res = await fetch(`${api}/versions/${n}`, { cache: "no-store" }).catch(() => null);
+    const out = (res?.ok ? await res.json().catch(() => null) : null) as { version?: SitePageVersionView } | null;
+    // Something else was asked meanwhile (View, Publish, another Restore): that one stands.
+    if (mine !== askingRef.current) return;
+    setDialog({ kind: "restore", version: n, gone: out?.version?.gonePictures ?? 0 });
+  }
+  // Counts what was last asked of the dialogs, so a Restore read that lands late opens nothing.
+  const askingRef = useRef(0);
+
+  /** View: fetch one version and draw it in place of the draft. */
+  async function openVersion(n: number) {
+    const mine = ++askingRef.current;
+    setOpening(n);
+    setProblem(null);
+    const res = await fetch(`${api}/versions/${n}`, { cache: "no-store" }).catch(() => null);
+    const out = (res?.ok ? await res.json().catch(() => null) : null) as { version?: SitePageVersionView } | null;
+    setOpening(null);
+    // Something else was asked meanwhile (Publish, a Restore, another View): that one stands.
+    if (mine !== askingRef.current) return;
+    if (!out?.version) {
+      setProblem(SITE_EDITOR_WORDS.viewFailed);
+      return;
+    }
+    backToView.current = n;
+    // Nothing waits behind the version: an open Publish or Restore, or the picture picker, closes.
+    setDialog(null);
+    setPicking(null);
+    setViewing(out.version);
+  }
+  /** Back to your draft: the draft as it was, and the keyboard back on View. */
+  function closeVersion() {
+    // A View still on its way is let go with the version: Back means the draft.
+    askingRef.current++;
+    setDialog((d) => (d?.kind === "restore" && d.from === "view" ? null : d));
+    setViewing(null);
+  }
+  // Opening a version puts the keyboard on the line that says which; closing it, back on its View.
+  const shownVersion = viewing?.number ?? null;
+  const wasShown = useRef<number | null>(null);
+  useEffect(() => {
+    const was = wasShown.current;
+    wasShown.current = shownVersion;
+    if (shownVersion !== null) {
+      if (shownVersion !== was) viewingLineRef.current?.focus();
+      return;
+    }
+    const back = backToView.current;
+    backToView.current = null;
+    if (was !== null && back !== null) rootRef.current?.querySelector<HTMLElement>(`[data-yge-view="${back}"]`)?.focus();
+  }, [shownVersion]);
 
   async function send(path: string, body: unknown, after: (n: number) => string) {
     setBusy(true);
@@ -435,7 +598,10 @@ export function SitePageView({
       setView(out.page);
       // A restore brings back an earlier draft; a publish keeps this one. Either way the draft
       // changed on the server, so saving starts again from it.
-      if (path === "restore") setHistory(startHistory(out.page.draft));
+      if (path === "restore") {
+        setHistory(startHistory(out.page.draft));
+        setViewing(null);
+      }
       autosave.reset(out.page.updatedAt, path === "restore" ? out.page.draft : draft);
       // A save from another tab landed mid publish: the version holds these words, and theirs
       // stay the draft, so this tab stops saving over them.
@@ -576,6 +742,7 @@ export function SitePageView({
       form={outOfReach(parts.form)}
       status={parts.status && lockForms ? { link: outOfReach(parts.status.link), open: outOfReach(parts.status.open) } : parts.status}
       leaderboard={parts.leaderboard}
+      pictures={pictures}
       footer={parts.footer}
       edit={canChange ? edit : undefined}
       frame={frameBlock}
@@ -603,7 +770,11 @@ export function SitePageView({
             {SITE_PAGE_WORDS.preview}
           </a>
           {canEdit ? (
-            <Button tone="primary" disabled={locked || stops || !allSaved} title={allSaved ? undefined : SITE_EDITOR_WORDS.publishWaits} onClick={() => setDialog({ kind: "publish" })}>
+            <Button tone="primary" disabled={locked || stops || !allSaved || viewing !== null} title={allSaved ? undefined : SITE_EDITOR_WORDS.publishWaits} onClick={() => {
+                askingRef.current++;
+                setDialog({ kind: "publish" });
+              }}
+            >
               {SITE_PAGE_WORDS.publish}
             </Button>
           ) : null}
@@ -615,13 +786,22 @@ export function SitePageView({
       {conflict ? (
         <div className="flex flex-wrap items-center gap-3">
           <Banner tone="err">{SITE_EDITOR_WORDS.conflict}</Banner>
-          <Button onClick={() => window.location.reload()}>{SITE_EDITOR_WORDS.reload}</Button>
+          <Button onClick={() => window.location.reload()} data-yge-reload="">
+            {SITE_EDITOR_WORDS.reload}
+          </Button>
         </div>
       ) : null}
       {editing && status === "failed" ? <Banner tone="err">{SITE_EDITOR_WORDS.failed}</Banner> : null}
       {editing && status === "invalid" ? <Banner tone="err">{SITE_EDITOR_WORDS.invalid}</Banner> : null}
       {notice ? <Banner tone="ok">{notice}</Banner> : null}
-      {problem ? <Banner tone="err">{problem}</Banner> : null}
+      {problem ? (
+        <div ref={problemRef} tabIndex={-1} className="outline-none" data-yge-problem="">
+          <Banner tone="err">{problem}</Banner>
+        </div>
+      ) : null}
+      <span className="sr-only" role="alert" data-yge-problem-say="">
+        <span key={problemSay.n}>{problemSay.say}</span>
+      </span>
 
       {dialog?.kind === "publish" ? (
         <PublishDialog
@@ -637,9 +817,48 @@ export function SitePageView({
         />
       ) : null}
 
-      <ChecksList checks={view.checks} draft={draft} canFix={canFix} fixing={fixing} onFix={(c, block) => void fixWithVizzy(c, block)} />
+      {viewing ? null : <ChecksList checks={view.checks} draft={draft} canFix={canFix} fixing={fixing} onFix={(c, block) => void fixWithVizzy(c, block)} />}
 
-      {editing ? (
+      {viewing ? (
+        <section aria-labelledby="yge-viewing-line" data-yge-viewing={viewing.number} className="space-y-3">
+          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/40">
+            <p id="yge-viewing-line" ref={viewingLineRef} tabIndex={-1} className="min-w-0 flex-1 text-sm font-medium outline-none">
+              {SITE_EDITOR_WORDS.viewingLine(viewing.number, versionShortDay(viewing.publishedAt), canEdit && viewing.number !== view.liveVersion)}
+            </p>
+            {canEdit && viewing.number !== view.liveVersion ? (
+              <Button tone="primary" disabled={locked || !allSaved} onClick={() => {
+                  askingRef.current++;
+                  setDialog({ kind: "restore", version: viewing.number, from: "view" });
+                }}
+              >
+                {SITE_PAGE_WORDS.restore}
+              </Button>
+            ) : null}
+            <Button onClick={closeVersion}>{SITE_EDITOR_WORDS.backToDraft}</Button>
+          </div>
+          {dialog?.kind === "restore" && dialog.from === "view" ? (
+            <RestoreDialog version={dialog.version} gone={viewing.gonePictures} busy={busy} allSaved={allSaved} onConfirm={restore} onCancel={() => setDialog(null)} />
+          ) : null}
+          {/* Read only: its words can be read and copied; its forms are out of reach. */}
+          <div className="max-h-[720px] overflow-auto rounded-lg border border-neutral-200 dark:border-neutral-800">
+            <BlockPage
+              draft={viewing.draft}
+              tokens={parts.tokens[viewing.draft.look]}
+              locale={parts.locale}
+              dir={parts.dir}
+              brandName={parts.brandName}
+              t={(key) => parts.words[key] ?? key}
+              count={parts.count}
+              notes={parts.notes}
+              form={<div {...INERT}>{parts.form}</div>}
+              status={parts.status ? { link: <div {...INERT}>{parts.status.link}</div>, open: <div {...INERT}>{parts.status.open}</div> } : null}
+              leaderboard={parts.leaderboard}
+              pictures={viewing.pictures}
+              footer={parts.footer}
+            />
+          </div>
+        </section>
+      ) : editing ? (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <Button tone="primary" onClick={done}>
@@ -680,6 +899,29 @@ export function SitePageView({
                   <span key={arrangedSay.n}>{arrangedSay.say}</span>
                 </span>
               ) : null}
+              {full && canChange && pickerFor ? (
+                <PicturePicker
+                  key={pickerFor.id}
+                  blockName={SITE_EDITOR_WORDS.blocks[pickerFor.kind]}
+                  current={pickerFor.picture ?? null}
+                  held={pictureIdsOf(draft)}
+                  saveFirst={autosave.whenSaved}
+                  onDeleted={(deleted) => {
+                    setPictures(({ [deleted]: _deleted, ...rest }) => rest);
+                    setGone((g) => new Set([...g, deleted]));
+                  }}
+                  onUse={(picture, choice) => putPicture(pickerFor.id, picture, choice)}
+                  onTakeOff={
+                    pickerFor.picture
+                      ? () => {
+                          change(setPicture(draft, pickerFor.id, null));
+                          closePicker();
+                        }
+                      : null
+                  }
+                  onClose={closePicker}
+                />
+              ) : null}
               <LookPicker value={draft.look} tokens={parts.tokens} onChange={(key: PageLookKey) => change(setLook(draft, key))} disabled={!canChange} />
               <fieldset disabled={!canChange} className="min-w-0">
                 <BlockPanel draft={draft} problems={autosave.problems} on={on} />
@@ -700,10 +942,13 @@ export function SitePageView({
         locked={locked}
         busy={busy}
         allSaved={allSaved}
-        restoring={dialog?.kind === "restore" ? dialog.version : null}
-        onRestore={(version) => setDialog({ kind: "restore", version })}
-        onConfirm={(version) => send("restore", { version, expectVersion: view.liveVersion ?? 0, expectUpdatedAt: autosave.state.updatedAt }, (n) => sitePageLine(SITE_PAGE_WORDS.restored, { n }))}
+        restoring={dialog?.kind === "restore" && dialog.from !== "view" ? dialog.version : null}
+        restoringGone={dialog?.kind === "restore" && dialog.from !== "view" ? dialog.gone : undefined}
+        onRestore={(version) => void askRestore(version)}
+        onConfirm={restore}
         onCancel={() => setDialog(null)}
+        onView={full ? (version) => void openVersion(version) : undefined}
+        opening={opening}
       />
     </div>
   );

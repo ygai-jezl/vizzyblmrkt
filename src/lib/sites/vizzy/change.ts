@@ -125,7 +125,7 @@ export async function changeIdeaPage(ctx: TenantContext, input: ChangeInput, dep
   const gathered = await gatherPageSources(ctx, input.campaignId, deps);
   if (!gathered.ok) return gathered;
   const sources = gathered.value;
-  const check = deps.check ?? ((d: PageDraft, c: Campaign, t: Tenant | null) => runPageChecks(ctx, d, c, t));
+  const check = deps.check ?? ((d: PageDraft, c: Campaign, t: Tenant | null) => runPageChecks(ctx, d, c, t, { db: deps.db }));
   // A change keeps the draft's mark as it was: only a draft Vizzy wrote whole counts as drafted by Vizzy.
   const save = async (draft: PageDraft) =>
     saveSitePageDraft(ctx, input.campaignId, draft, { db: deps.db, tenant: sources.tenant, check, expectUpdatedAt: page.updatedAt, ...(deps.nowMs !== undefined ? { nowMs: deps.nowMs } : {}) });

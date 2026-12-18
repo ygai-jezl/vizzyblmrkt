@@ -8,7 +8,7 @@ import { PAGE_LOOK_KEYS } from "@/lib/looks/keys";
 import { KITS } from "@/lib/looks/testing/kits";
 import { pageTokens } from "@/lib/looks/tokens";
 import { BLOCK_KINDS, type Block, type PageDraft } from "@/lib/sites/blocks/schema";
-import { fullPage } from "@/lib/sites/blocks/testing/fullPage";
+import { FULL_PAGE_PICTURES, fullPage } from "@/lib/sites/blocks/testing/fullPage";
 import { SignupForm } from "@/components/waitlist/SignupForm";
 import { StatusCheck } from "@/components/waitlist/StatusCheck";
 import { BlockPage } from "./BlockPage";
@@ -60,6 +60,7 @@ function draw(draft: PageDraft): string {
       form,
       status,
       leaderboard: rows,
+      pictures: FULL_PAGE_PICTURES,
       footer: { privacyUrl: "https://fernhill.example/privacy", privacyLabel: "Privacy policy", reportHref: "https://yougrow.example/report", madeWithHref: "https://yougrow.example" },
       frame: (block: Block, node: ReactNode) => createElement("div", { "data-a11y": block.kind }, node),
     }),
@@ -109,6 +110,6 @@ describe("axe", () => {
 
   it("checked every block in every look", () => {
     expect(pairs).toBe(BLOCK_KINDS.length * PAGE_LOOK_KEYS.length);
-    expect(pairs).toBe(66);
+    expect(pairs).toBe(72);
   });
 });

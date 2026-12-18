@@ -368,7 +368,8 @@ export default function RaiseKitHelp({
             <li>
               An admin, or a member the tool&apos;s connection lets read it, is told where a number matched. For anyone else the
               tool is never read: Vizzy leaves out or refuses each new number that could match, says where, and asks them to take
-              it out or ask an admin.
+              it out or ask an admin. For them a number showing one digit counts only as money with a word such as million, such as
+              $2M, or as a price per share, so 1 million downloads or $9 a month never stops their change.
             </li>
           </UL>
           <Messages

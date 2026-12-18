@@ -84,8 +84,8 @@ export interface CapHold {
  * words, not its question, so words moved to another question, or to one deleted and added again,
  * keep it (capFlagsOf). Pure.
  */
-export const capHeldWordsOf = (questions: readonly Pick<ApplicationQuestion, "answer" | "capHeld">[]): ReadonlySet<string> =>
-  new Set(questions.flatMap((q) => (q.capHeld === true && q.answer ? [q.answer] : [])));
+export const capHeldWordsOf = (questions: readonly Pick<ApplicationQuestion, "answer" | "capHeld">[], heldName?: string): ReadonlySet<string> =>
+  new Set([...questions.flatMap((q) => (q.capHeld === true && q.answer ? [q.answer] : [])), ...(heldName ? [heldName] : [])]);
 
 /**
  * Whether a save held words brand search may have indexed with them: words an answer had, not held,
@@ -141,9 +141,13 @@ export const RaiseApplicationSchema = z.object({
 });
 export type RaiseApplication = z.infer<typeof RaiseApplicationSchema>;
 
-/** The name's hold after a save, by the answers' rule (capFlagsOf): the name as it was and whether it was held, and the name now. Pure. */
-export const capNameHeldOf = (before: Pick<RaiseApplication, "name" | "capNameHeld"> | undefined, name: string, hold: CapHold | undefined): boolean =>
-  capFlagsOf(before ? { answer: before.name, capHeld: before.capNameHeld } : undefined, name, hold).capHeld === true;
+/**
+ * The name's hold after a save, by the answers' rule (capFlagsOf): the name as it was and whether it
+ * was held, and the name now. A name that is a held answer's words (`heldWords`), as a name keeps
+ * them (one line, cut to its length), stays held on a save with no whole read too. Pure.
+ */
+export const capNameHeldOf = (before: Pick<RaiseApplication, "name" | "capNameHeld"> | undefined, name: string, hold: CapHold | undefined, heldWords?: ReadonlySet<string>): boolean =>
+  capFlagsOf(before ? { answer: before.name, capHeld: before.capNameHeld } : undefined, name, hold, heldWords && new Set([...heldWords].map((w) => oneLine(w, L.name)))).capHeld === true;
 
 export function parseRaiseApplication(raw: unknown): RaiseApplication | null {
   const r = RaiseApplicationSchema.safeParse(raw);

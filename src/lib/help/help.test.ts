@@ -3349,7 +3349,7 @@ describe("The cap table in the Raise kit (RAISE_CAP_TABLE_ENABLED)", () => {
     expect(text).toContain("A held answer stays held until its words change: saving it again unchanged, even once your cap table can be read whole, never lets it back into brand search. When you or Vizzy change its words, it is checked again");
     expect(text).toContain("A save that reads your cap table whole decides by the new words alone, so it lets the answer go when they have none of your cap table's figures.");
     expect(text).toContain("Any other save keeps it held while its new words still have a figure that could be one of your cap table's, even once your cap table is disconnected.");
-    expect(text).toContain("The hold goes with the words: a held answer moved to another question stays held the same way.");
+    expect(text).toContain("The hold goes with the words: a held answer moved to another question stays held the same way, and so do its words put in the name, or a held name's words put in an answer.");
     expect(text).toContain("The application's name is held by the same rule, and brand search then calls it Application.");
     expect(text).toContain("another figure your tool gives, such as an earlier round, a count of any size copied whole, such as one share class's 7,450 shares, or one written rounded,");
     expect(text).toContain("Any save, yours or Vizzy's, that reads one of your cap table's figures in an answer that wasn't held holds it too, even an answer the save left as it was.");

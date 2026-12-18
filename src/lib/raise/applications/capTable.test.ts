@@ -20,7 +20,7 @@ import { APPLICATIONS_CAP_TABLE_NOTE, APPLICATIONS_NOTE, applicationCapTableRead
 import { HELD_NAME_TITLE, applicationSource, applicationVersion } from "./search";
 import { indexSource, removeFromIndex } from "@/lib/search/indexer";
 import { editedQuestions, readApplication } from "./store";
-import { capFlagsOf, type ApplicationCapTable, type ApplicationQuestion, type ApplicationView } from "./types";
+import { capFlagsOf, capHeldWordsOf, capNameHeldOf, type ApplicationCapTable, type ApplicationQuestion, type ApplicationView } from "./types";
 
 vi.mock("@/lib/search/indexer", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/search/indexer")>()),
@@ -558,6 +558,37 @@ describe("the cap table in application drafts", () => {
     expect(whole.map((q) => q.capHeld === true)).toEqual([false]);
     const figure = editedQuestions([{ ...was[0]!, answer: MONEY }], [{ q: "How much?", answer: MONEY }], "usr_admin", at, capHoldOf(READ));
     expect(figure.map((q) => q.capHeld === true)).toEqual([true]);
+  });
+
+  // Round 7 security: held words go with the words between the name and the answers, on a save with no whole read.
+  it("keeps a held answer's words held in the name, and a held name's words held in an answer, on a save with no whole read", async () => {
+    const words = "Seed at $19,850,000 post money";
+    const at = NOW.toISOString();
+    const was: ApplicationQuestion[] = [{ id: "q_aaaaaaaaaaaa", q: "What is your valuation?", answer: words, by: "usr_admin", at: "2026-12-01T00:00:00.000Z", capHeld: true }];
+    for (const [state, hold] of [["no connection", capHoldOf(null)], ["unread", capHoldOf(UNREAD)], ["in part", capHoldOf(PARTIAL)], ["no hold", undefined]] as const) {
+      // A held answer's words pasted into the name, as the name keeps them.
+      expect(capNameHeldOf({ name: "Spring", capNameHeld: false }, words, hold, capHeldWordsOf(was)), state).toBe(true);
+      expect(capNameHeldOf({ name: "Spring", capNameHeld: false }, words, hold), state).toBe(state === "unread" || state === "in part");
+      // A held name's words pasted into an answer.
+      const edited = editedQuestions([{ ...was[0]!, answer: "TBD", capHeld: undefined }], [{ id: "q_aaaaaaaaaaaa", q: "What is your valuation?", answer: words }], "usr_admin", at, hold, words);
+      expect(edited[0]!.capHeld, state).toBe(true);
+    }
+    // A whole read decides the words by themselves.
+    expect(capNameHeldOf({ name: "Spring", capNameHeld: false }, words, capHoldOf(READ), capHeldWordsOf(was))).toBe(false);
+    // Through a save with no cap table connection: the answer's words in the name stay out of brand search.
+    const id = await make();
+    offer = UNREAD;
+    await saveAnswers(id, words, "");
+    expect((await held(id))[1]).toBe(true);
+    offer = null;
+    const app = (await readApplication(ACME, id, { db }))!;
+    await applicationSave(ACME, id, { baseVersion: app.version, name: words, questions: app.questions.map((q) => ({ id: q.id, q: q.q, answer: q.answer ?? "" })) }, deps());
+    const after = (await readApplication(ACME, id, { db }))!;
+    expect(after.capNameHeld).toBe(true);
+    expect(applicationSource(after).title).toBe(HELD_NAME_TITLE);
+    // And the held name's words pasted into an answer stay held.
+    await applicationSave(ACME, id, { baseVersion: after.version, questions: after.questions.map((q, i) => ({ id: q.id, q: q.q, answer: i === 0 ? words : (q.answer ?? "") })) }, deps());
+    expect((await held(id))[0]).toBe(true);
   });
 
   it("carries a hold to the question Vizzy moves the words to on a save with no whole read", async () => {

@@ -113,9 +113,10 @@ export interface ApplicationChange {
  * The questions after a person's save: an answer they changed is theirs from now; one they left
  * keeps who wrote it, and whether it is held out of brand search (capFlagsOf). Pure.
  */
-export function editedQuestions(was: readonly ApplicationQuestion[], edits: readonly QuestionEdit[], by: string, at: string, capHold?: CapHold): ApplicationQuestion[] {
+export function editedQuestions(was: readonly ApplicationQuestion[], edits: readonly QuestionEdit[], by: string, at: string, capHold?: CapHold, heldName?: string): ApplicationQuestion[] {
   const kept = new Map(was.map((q) => [q.id, q]));
-  const heldWords = capHeldWordsOf(was);
+  // Words held before the save, an answer's or the name's (`heldName`), stay held wherever they go.
+  const heldWords = capHeldWordsOf(was, heldName);
   const seen = new Set<string>();
   const out: ApplicationQuestion[] = [];
   for (const e of edits.slice(0, L.questions)) {
@@ -159,9 +160,9 @@ export async function saveApplication(ctx: TenantContext, id: string, change: Ap
       return null;
     }
     const name = change.name !== undefined ? oneLine(change.name, L.name) : a.name;
-    const questions = change.questions ? editedQuestions(a.questions, change.questions, change.by, at, change.capHold) : a.questions;
-    // The name is held by the answers' rule; a lifted hold is written as false, so the stored flag goes.
-    const nameHeld = capNameHeldOf(a, name, change.capHold);
+    const questions = change.questions ? editedQuestions(a.questions, change.questions, change.by, at, change.capHold, a.capNameHeld ? a.name : undefined) : a.questions;
+    // The name is held by the answers' rule, a held answer's words in it too; a lifted hold is written as false, so the stored flag goes.
+    const nameHeld = capNameHeldOf(a, name, change.capHold, capHeldWordsOf(a.questions));
     if (name === a.name && sameQuestions(questions, a.questions) && nameHeld === (a.capNameHeld === true)) {
       outcome = { ok: true, value: { application: a, saved: false, heldIndexed: false } };
       return null;
@@ -245,7 +246,7 @@ export async function saveVizzyAnswers(ctx: TenantContext, id: string, input: Vi
     }
     let saved = 0;
     let held = 0;
-    const heldWords = capHeldWordsOf(a.questions);
+    const heldWords = capHeldWordsOf(a.questions, a.capNameHeld ? a.name : undefined);
     const questions = a.questions.map((q) => {
       const answer = next.get(q.id);
       if (answer === undefined || (answer === q.answer && q.by === "vizzy")) {

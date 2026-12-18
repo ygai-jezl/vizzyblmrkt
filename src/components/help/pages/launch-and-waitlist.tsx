@@ -306,7 +306,8 @@ export default function LaunchAndWaitlistHelp({
           Once your {w.one} has a live page, the embedded form and Check your status take your page&apos;s look, so the
           form looks the same on your page and on your site. <strong>Branding</strong> names the look. To use your own
           colours in embeds instead, tick <strong>{FORM_LOOK_WORDS.ownLabel}</strong> and press{" "}
-          <strong>Save branding</strong>. A form whose colours you changed before keeps them until you untick it.
+          <strong>Save branding</strong>. A form whose colours you changed before keeps them until you untick it, and
+          embed code that sets colours of its own keeps those.
         </P>
       ) : null}
       <P>

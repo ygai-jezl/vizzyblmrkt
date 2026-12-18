@@ -40,6 +40,11 @@ interface CampaignOption {
   waitlistName: string;
   /** The campaign's current editable settings — drives the Design + Social tabs. */
   settings: CampaignSettings;
+  /**
+   * The look of the idea's live page (SITES_FORM_FOLLOWS_PAGE_ENABLED, read on the server): the
+   * embeds take it unless own colours is on. Absent = no live page, or the switch is off.
+   */
+  formLook?: { label: string; button: string };
 }
 
 type Tab = "design" | "social";
@@ -127,7 +132,6 @@ export function WidgetBuilder({
   siteForm,
   anyPage,
   languages,
-  formLook,
 }: {
   /** The admin's own request origin — used for the (authenticated) preview iframe. */
   origin: string;
@@ -149,11 +153,6 @@ export function WidgetBuilder({
   anyPage?: { canEdit: boolean; domains: { label: string; href: string }; pages?: boolean; tagAddresses?: boolean; editor?: EditorDoor & { open?: boolean } };
   /** The launch's languages (PAGE_LANGUAGES_ENABLED): the snippet can say which its page is in. */
   languages?: Array<{ code: string; name: string }>;
-  /**
-   * The look of the idea's live page (SITES_FORM_FOLLOWS_PAGE_ENABLED, read on the server): the
-   * embeds take it unless own colours is on. Absent = no live page, or the switch is off.
-   */
-  formLook?: { label: string; button: string };
 }) {
   const router = useRouter();
   const [ownForm, setOwnForm] = useState(false);
@@ -169,6 +168,7 @@ export function WidgetBuilder({
     () => Object.fromEntries(campaigns.map((c) => [c.id, c.settings])),
   );
   const settings = settingsById[campaignId];
+  const formLook = campaigns.find((c) => c.id === campaignId)?.formLook;
 
   // Design (branding) + Social form state, seeded from the selected campaign and
   // re-seeded only when the campaign actually changes (NOT when settingsById

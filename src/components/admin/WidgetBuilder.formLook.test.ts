@@ -31,9 +31,8 @@ async function mount(style: Record<string, unknown>, formLook?: typeof LOOK) {
         origin: "https://yougrow.test",
         embedOrigin: "https://yougrow.test",
         tenantId: "ten_A",
-        campaigns: [{ id: "camp1", waitlistName: "Fernhill Sensor", settings: settings(style) }],
+        campaigns: [{ id: "camp1", waitlistName: "Fernhill Sensor", settings: settings(style), ...(formLook ? { formLook } : {}) }],
         initialCampaignId: "camp1",
-        ...(formLook ? { formLook } : {}),
       }),
     );
   });
@@ -89,6 +88,35 @@ describe("Branding once the idea's page is live", () => {
     await act(async () => button("Save branding").click());
     expect(puts).toHaveLength(1);
     expect(puts[0]!.configurationStyleJson).toMatchObject({ embedOwnColours: true, widgetButtonColor: "#111827" });
+  });
+});
+
+describe("Branding across ideas", () => {
+  it("names the look only for the idea whose page is live, as the picker moves between them", async () => {
+    await act(async () => {
+      root.render(
+        createElement(WidgetBuilder, {
+          origin: "https://yougrow.test",
+          embedOrigin: "https://yougrow.test",
+          tenantId: "ten_A",
+          campaigns: [
+            { id: "camp1", waitlistName: "Fernhill Sensor", settings: settings({ widgetButtonColor: "#111827" }) },
+            { id: "camp2", waitlistName: "Fernhill Pots", settings: settings({ widgetButtonColor: "#111827" }), formLook: LOOK },
+          ],
+          initialCampaignId: "camp1",
+        }),
+      );
+    });
+    expect(host.querySelector("[data-yge-form-look]")).toBeNull();
+    const picker = host.querySelector("select")!;
+    await act(async () => {
+      const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
+      set.call(picker, "camp2");
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(text()).toContain(formLookLine(FORM_LOOK_WORDS.follows, "Friendly"));
+    expect(preview()).toContain("/admin-preview/camp2?");
+    expect(preview()).toContain("own=0");
   });
 });
 

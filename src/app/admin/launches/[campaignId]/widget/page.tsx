@@ -103,13 +103,13 @@ export default async function LaunchWidgetPage({
             id: campaign.id,
             waitlistName: campaign.waitlistName,
             settings: toCampaignSettings(campaign),
+            ...(formLook ? { formLook: { label: formLook.label, button: formLook.look.button } } : {}),
           },
         ]}
         initialCampaignId={campaign.id}
         siteForm={isSiteSignupsEnabled() ? { canEdit: ctx.role === "admin" } : undefined}
         anyPage={anyPageOn ? { canEdit: ctx.role === "admin", domains: place("sending"), pages: isSitesPagesEnabled(), tagAddresses: isSitesTagVerifyEnabled(), ...(editor ? { editor } : {}) } : undefined}
         languages={isPageLanguagesEnabled() ? await widgetLanguages(ctx.tenantId, campaign) : undefined}
-        formLook={formLook ? { label: formLook.label, button: formLook.look.button } : undefined}
       />
     </div>
   );

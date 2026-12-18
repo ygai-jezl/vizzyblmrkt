@@ -1435,7 +1435,7 @@ const ROWS: Row[] = [
   ["CAP", "Das Team hat zw\u00f6lf Mitarbeiter und acht Standorte.", [], [], false],
   ["CAP", "Wir wachsen zwischen zwei und zwanzig Millionen Nutzer im Jahr.", [], [], true],
   ["SEED", "Elf Freunde m\u00fcsst ihr sein.", [], [], false],
-  // Round 13 matcher review: a weak currency word adds a plain number only beside weak money (I-1), Peso: as a weight label (I-2), and English to before a scale word.
+  // Round 13 matcher review: a weak currency word adds a plain number only beside weak money (I-1), Peso: as a weight label (I-2) with pesos after a scale word and de still money, and English to before a scale word.
   ["PL184", "Przychody wynios\u0142y 1,84 mln z\u0142otych.", [], [], true],
   ["PL184", "Przychody: 1,8 mln z\u0142otych w 2025 roku.", [], [], true],
   ["PL184", "Przychody wynios\u0142y 1 840 000 z\u0142otych.", [], [], true],
@@ -1450,6 +1450,10 @@ const ROWS: Row[] = [
   ["MXN:24600000", "Valuaci\u00f3n: 24,6 millones de pesos", ["capPostMoney"], ["24,6 millones de pesos"], true],
   ["MXN:24600000", "Valuaci\u00f3n (MXN, millones): 24,6", ["capPostMoney"], ["MXN, millones): 24,6"], true],
   ["MXN:24600000", "Valuaci\u00f3n (millones de pesos): 24,6", ["capPostMoney"], ["pesos): 24,6"], true],
+  ["MXN:1250000", "Ingresos (miles de pesos): 1.250", ["capPostMoney"], ["pesos): 1.250"], true],
+  ["MXN:2500000000", "Valuaci\u00f3n (miles de millones de pesos): 2,5", ["capPostMoney"], ["pesos): 2,5"], true],
+  ["MXN:24600000", "Avalia\u00e7\u00e3o (milh\u00f5es de pesos): 24,6", ["capPostMoney"], ["pesos): 24,6"], true],
+  ["P2M", "Usuarios (miles): 2.000", [], [], false],
   ["P2M", "Huge thanks to Mio, our new designer.", [], [], false],
   ["P2M", "The wheat goes to mill.", [], [], false],
   ["CAP", "Send the deck to Mia EUR team", [], [], false],
@@ -1510,7 +1514,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["F085", "Strike of 85c"], // Known limit: cents written as c.
   ["S1250", "L\u00f6senpriset \u00e4r 12:50 kr per aktie."], // Known limit: Swedish kronor written with a colon.
   ["SEED", "Liga: 12 200 000 18 equipos"], // Known limit: space groups followed by a short group, read as a phone number.
-  ["MXN:24600000", "Valuaci\u00f3n (millones de pesos): 24,6"], // Known limit: pesos alone in a label, as pounds alone (I-2).
   ["B25K", "vinte e cinco mil reais"], // Known limit: number words go to the first language that parses (cinco mil).
   ["FD305K", "tre hundre og fem tusen aksjer"], // Known limit: number words go to the first language that parses (fem tusen).
   ["FD120M", "et hundrede og tyve millioner aktier"], // Known limit: number words go to the first language that parses (tyve millioner).

@@ -910,15 +910,25 @@ type Found = {
  * a code ("($000)", "($000s)", "(\u00a3000)"); a scale alone only in brackets ("Shares (millions):
  * 10.24"), and a short one ("(M)") only with a currency, as "Length (m): 12" is in metres. "pound",
  * "pounds", "peso" and "pesos" alone are left out, as "Weight (pounds): 120" and "Peso: 1,2 kg" are
- * weights (peso is weight in Spanish, Italian and Portuguese).
+ * weights (peso is weight in Spanish, Italian and Portuguese); "pesos" is money only right after a
+ * scale word and "de" or "di" (LABEL_PESOS).
  */
 const LABEL_SCALE = [...dotPatterns([...tableWords("thousand"), ...tableWords("million"), ...tableWords("billion")]), "thousands?", "millions?", "billions?", "\u5343\u4e07|\u5343\u842c|\u767e\u4e07|\u767e\u842c|\ucc9c\ub9cc|\ubc31\ub9cc|\u5104|\u4ebf|\uc5b5|\u4e07|\u842c|\ub9cc|\u5343|\ucc9c"].join("|");
 const LABEL_MONEY = [
   ...dotPatterns(TABLE_MONEY.map(([w]) => w).filter((w) => !/^(?:pounds?|pesos?)$/i.test(w) && !CJK_WORD.test(w))),
   "dollars?", "euros?", "euroa", "kr\\.?", "z\u0142", "\u5186", "\u5143", "\uc6d0", "\ub2ec\ub7ec", "\u30c9\u30eb", "\u7f8e\u5143", "\u30e6\u30fc\u30ed", "\uc720\ub85c",
 ].join("|");
+/**
+ * "pesos" in a label right after a scale word and "de" or "di", as Spanish tables head a column
+ * "(millones de pesos)", "(miles de pesos)", "(miles de millones de pesos)" or "(mil millones de
+ * pesos)", and Portuguese and Italian ones "(milh\u00f5es de pesos)", "(milhares de pesos)" or "(milioni di
+ * pesos)". "miles", "milhares" and "migliaia" are thousands here only, as "Distance (miles): 12" is
+ * in miles, and "miles de millones" a billion.
+ */
+const PESOS_SCALES: Record<string, string> = { miles: "thousand", milhares: "thousand", migliaia: "thousand", milesdemillones: "milmillones" };
+const LABEL_PESOS = `(?<scaleP>miles${H}+de${H}+millones|miles|milhares|migliaia|${LABEL_SCALE})${H}+(?:de|di)${H}+(?<pesos>pesos)`;
 const LABEL = new RegExp(
-  `(?:(?<open>[(\\[]${H}?)|(?<![\\p{L}\\d$]))(?:in${H}+)?(?:(?<fused>${FUSED_WORDS})|(?:(?<scaleA>${LABEL_SCALE})${H}?(?:(?:de|di|of)${H}+|d['\\u2019])?)?(?:(?<code>${CODES})|(?<sign>(?:us|ca|au|nz|hk|[casr])\\$|${SIGN})|(?<word>${LABEL_MONEY}))?)(?<k>000s?)?(?:${H}?[,/]?${H}?(?<scaleB>${LABEL_SCALE}))?${H}?[)\\]]?${H}?:${H}*$`,
+  `(?:(?<open>[(\\[]${H}?)|(?<![\\p{L}\\d$]))(?:in${H}+)?(?:(?<fused>${FUSED_WORDS})|${LABEL_PESOS}|(?:(?<scaleA>${LABEL_SCALE})${H}?(?:(?:de|di|of)${H}+|d['\\u2019])?)?(?:(?<code>${CODES})|(?<sign>(?:us|ca|au|nz|hk|[casr])\\$|${SIGN})|(?<word>${LABEL_MONEY}))?)(?<k>000s?)?(?:${H}?[,/]?${H}?(?<scaleB>${LABEL_SCALE}))?${H}?[)\\]]?${H}?:${H}*$`,
   "iud",
 );
 function labelOf(text: string, numAt: number): { pre?: Code; unit: string; dotted?: boolean } | null {
@@ -928,15 +938,15 @@ function labelOf(text: string, numAt: number): { pre?: Code; unit: string; dotte
   if (!m || !m.groups) return null;
   const g = m.groups;
   const ix = (m as RegExpExecArray & { indices: { groups: Record<string, [number, number] | undefined> } }).indices.groups;
-  const said = g.fused ?? g.code ?? g.sign ?? g.word;
-  const scale = g.scaleA ?? g.scaleB;
+  const said = g.fused ?? g.code ?? g.sign ?? g.word ?? g.pesos;
+  const scale = g.scaleA ?? g.scaleP ?? g.scaleB;
   if (!said && !(scale && g.open)) return null;
   const base = from + line.search(/[^\r\n\u2028\u2029]*$/);
-  const span = ix.fused ?? ix.code ?? ix.sign ?? ix.word;
+  const span = ix.fused ?? ix.code ?? ix.sign ?? ix.word ?? ix.pesos;
   const pre = said && span && currencyOf(said) ? { text: said, at: base + span[0], end: base + span[1] } : undefined;
   if (!pre && !(scale && g.open)) return null;
   // A scale and a currency in one gives both; "000" after a sign or a code is thousands.
-  const unit = g.fused && pre ? scaleKey(g.fused) : g.k && pre ? "thousand" : scaleKey(scale ?? "");
+  const unit = g.fused && pre ? scaleKey(g.fused) : g.k && pre ? "thousand" : g.scaleP ? (PESOS_SCALES[scaleKey(g.scaleP)] ?? scaleKey(g.scaleP)) : scaleKey(scale ?? "");
   return { pre, unit, ...(!g.fused && !g.k && scale?.trimEnd().endsWith(".") ? { dotted: true } : {}) };
 }
 

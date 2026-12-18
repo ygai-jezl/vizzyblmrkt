@@ -456,12 +456,19 @@ const namesOf = (line: string): string =>
     .replace(HANDLE, " ");
 
 /**
- * A line as plain words are read from it: without anything shaped like an address, a link or a
- * handle, so their lower case words say nothing about case ("priya [at] kestrel [dot] vc", a link's
- * "acme").
+ * Links, addresses, handles and words joined by dots, as the reader takes them out whole before it
+ * reads a line's shape: whether a line is a sign off's name, whether a text is written in capitals,
+ * and which words in it are plain. The words of these tokens are still read as names (namesOf).
+ */
+const NOT_WORDS = /\b(?:https?:\/\/|www\.)\S+|\S+@\S+|(?<![\w.])@\S+|\b[\w-]+(?:\.[\w-]+)+\b(?:\/\S*)?/gi;
+
+/**
+ * A line as plain words are read from it: without the tokens above, nor anything else shaped like
+ * an address, a link or a handle, so their lower case words say nothing about case ("priya [at]
+ * kestrel [dot] vc", "@clinicly/priya", a link's "acme").
  */
 const plainOf = (line: string): string =>
-  ADDRESSES(line.replace(/\S+@\S+/gu, " ").replace(SPELLED_EMAIL, " "))
+  ADDRESSES(line.replace(NOT_WORDS, " ").replace(SPELLED_EMAIL, " "))
     .replace(/\[email\]/g, " ")
     .replace(LINK, " ")
     .replace(HANDLE, " ");
@@ -529,8 +536,7 @@ function startsSentence(text: string, at: number): boolean {
 function writesCapitals(text: string): boolean {
   let upper = 0;
   let lowerStarts = 0;
-  for (const raw of text.split("\n")) {
-    const line = plainOf(raw);
+  for (const line of text.replace(NOT_WORDS, " ").split("\n")) {
     const words = wordsOf(line);
     // A greeting, a sign off and a name's line are often kept from the draft: they tell nothing.
     if (words.length <= 3) continue;
@@ -570,10 +576,11 @@ function runsOf(text: string, words: readonly Word[], opts: { caps?: boolean } =
 /**
  * A token whose words are joined as in a handle, a file name or a number rather than written in a
  * sentence ("priya.okonkwo", "priya-notes.pdf", "priya92", "#priya", "priya+deals", "signal:priya"):
- * a dot, "@", "#", "+", "_" or colon between letters or digits, a digit, or a "#" or "@" first.
- * Not an emoji, a slash, an asterisk, a quote or a comma ("chat🙂", "physio/dental", "*clinics*").
+ * a dot, "@", "#", "+", "_" or colon between letters or digits, a digit touching a letter, or a "#"
+ * or "@" first. Not an emoji, a slash, an asterisk, a quote, a comma or a figure across a hyphen
+ * ("chat🙂", "physio/dental", "*clinics*", "12-clinic").
  */
-const JOINED = /[\p{L}\p{M}\p{N}][.@#+_:][\p{L}\p{N}]|\p{N}|(?:^|[("'“‘«[¿¡])[#@]/u;
+const JOINED = /[\p{L}\p{M}\p{N}][.@#+_:][\p{L}\p{N}]|\p{L}\p{M}*\p{N}|\p{N}\p{L}|(?:^|[("'“‘«[¿¡])[#@]/u;
 /** A token ends at a space or at an em or en dash ("clinics—physio and dental—fill"). */
 const TOKEN = /[^\s—–]+/gu;
 
@@ -602,14 +609,13 @@ export function namedWords(sides: readonly IntroSide[]): Set<string> {
       // case, nor does a word in an address, a link or a handle, or one joined to another as in a
       // file name ("priya.okonkwo").
       if (cased) for (const [token] of plainOf(raw).matchAll(TOKEN)) if (!JOINED.test(token)) for (const w of wordsOf(token)) if (lowerCase(w.base)) lower.add(w.f);
-      const dotted = [...line.matchAll(DOTTED)].map((m) => ({ from: m.index, to: m.index + m[0].length, file: FILE_ENDING.test(m[0]) }));
-      const within = (w: Word, file: boolean) => dotted.some((d) => (!file || d.file) && w.at >= d.from && w.at < d.to);
+      const files = [...line.matchAll(DOTTED)].filter((m) => FILE_ENDING.test(m[0])).map((m) => [m.index, m.index + m[0].length] as const);
       // A file name's words are never read, as names or as plain words, as before ("Traction_Report.pdf").
-      const words = wordsOf(line).filter((w) => !within(w, true));
-      // A line of one to three capitalised words, such as a sign off's name.
-      // Words joined by dots beside it don't count ("Will — clinicly.es", "Churn: 2.1%/mo"); a symbol
-      // does ("-Will", "Priya :)"), as before.
-      const own = words.filter((w) => !within(w, false));
+      const words = wordsOf(line).filter((w) => !files.some(([from, to]) => w.at >= from && w.at < to));
+      // A line of one to three capitalised words, such as a sign off's name, read without its links,
+      // addresses, handles and dotted words, as before ("Will — clinicly.es", "Will email:will@…",
+      // "Churn: 2.1%/mo"); a symbol counts ("-Will", "Priya :)").
+      const own = wordsOf(raw.replace(NOT_WORDS, " "));
       const nameLine = !subject && own.length > 0 && own.length <= 3 && own.every((w) => capitalised(w.base));
       words.forEach((w, i) => {
         if (!capitalised(w.base) || COMMON.has(w.f)) return;

@@ -1077,3 +1077,45 @@ describe("addresses with a spaced @, plain words beside an emoji or a slash, and
     expect(namesSomeone("Sign off as Jez.", names, named)).toBe(true);
   });
 });
+
+describe("text glued to a handle or an address, dotted words in lower case notes, and figures across a hyphen", () => {
+  // Made-up investors: Ada Testwell and Ben Testcroft. Priya and Will are made-up people the intros mention.
+  const records = [
+    { id: "ct_0", name: "Ada Testwell", email: null, firm: "Meadow Seed Fund", routeIn: "" },
+    { id: "ct_1", name: "Ben Testcroft", email: null, firm: "", routeIn: "" },
+  ];
+  const names = introNamesFrom(records);
+  const toSide = (body: string) => ({ channel: "linkedin" as const, subject: "", body, offered: { subject: "", body: "Hi there, we build clinic scheduling. Open to a call?" } });
+  const scrub = (named: ReturnType<typeof namedIn>, i: number, text: string) => scrubIntroText(text, names.people.get(`ct_${i}`)!, names, named, names.own.get(`ct_${i}`));
+  const suggested = "Hi Ada,\nPriya suggested I reach out. Worth a call?";
+
+  it("never reads a word glued to a handle as a plain word", () => {
+    for (const handle of ["@clinicly/priya", "@clinicly+priya", "@clinicly,priya"]) {
+      const named = namedIn(names, [toSide(suggested), toSide(`Hi Ben, for ops questions ping ${handle} on the team. Worth a call?`)]);
+      expect(scrub(named, 0, suggested), handle).toBe("Hi [name],\n[name] suggested I reach out. Worth a call?");
+      expect(namesSomeone("Say that Priya suggested the intro.", names, named), handle).toBe(true);
+    }
+  });
+
+  it("reads a sign off's name as a name when a word is glued to the address beside it", () => {
+    const bodies = ["Hi Ada, we will send numbers next week. Worth a call?\nWill email:will@clinicly.es", "Hi Ben, we fill empty slots for physio clinics. Worth a call?\nWill email:will@clinicly.es"];
+    const named = namedIn(names, bodies.map(toSide));
+    expect(scrub(named, 1, bodies[1]!)).toMatch(/\n\[name\] email:\[email\]$/);
+    expect(namesSomeone("Sign off as Will.", names, named)).toBe(true);
+  });
+
+  it("never reads a lower case note as written in capitals for a capital after a dot", () => {
+    const bodies = ["hey ada — priya here, from Clinicly.Health, open to a call next week?", "Hi Ben, Priya suggested I reach out. Worth a call?"];
+    const named = namedIn(names, bodies.map(toSide));
+    expect(scrub(named, 1, bodies[1]!)).toBe("Hi [name], [name] suggested I reach out. Worth a call?");
+    expect(namesSomeone("Mention Priya first.", names, named)).toBe(true);
+  });
+
+  it("keeps a plain rule when a note names a site with a country ending, or a figure across a hyphen", () => {
+    const spanish = ["Hola Ada, somos clinicly.es y llenamos huecos en clínicas pequeñas. Te va bien una llamada?", "Hola Ben, Clínicas pequeñas pierden un día por semana."];
+    expect(namesSomeone("Clínicas pequeñas: di el problema primero.", names, namedIn(names, spanish.map(toSide)))).toBe(false);
+    const figures = ["Hi Ada, we run 12-clinic pilots and offer a 20-minute call. Worth it?", "Hi Ben, Clinic owners love it. Minute one shows the problem."];
+    const named = namedIn(names, figures.map(toSide));
+    for (const rule of ["Clinic owners are the buyer: say so.", "Minute one: the problem."]) expect(namesSomeone(rule, names, named), rule).toBe(false);
+  });
+});

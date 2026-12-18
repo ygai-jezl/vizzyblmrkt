@@ -1226,7 +1226,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["CAP", "19 850\n000 USD"], // Known limit: a line break inside a figure.
   ["JPY:12000000000", "\u8a55\u4fa1\u984d 120 \u5104\u5186"], // Known limit: a space before a Japanese scale.
   ["KRW:12000000000", "\uae30\uc5c5\uac00\uce58 120 \uc5b5 \uc6d0"], // Known limit: a space before a Korean scale.
-  ["C7450", "Common: 7,450 pc"],
   ["HUF:1500000", "1,5 milli\u00f3 forint"], // Known limit: Hungarian, not a brand language.
   ["C124", "twelve crore forty lakh"], // Known limit: crore and lakh in words.
 ];

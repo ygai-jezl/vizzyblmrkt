@@ -899,6 +899,8 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
         // An m with a square or a cube right after it and no currency is an area or a volume ("10m²", "120m²", "10m³"); a footnote after money stays ("$12M²").
         if (unit === "m" && !currency && unitSpan && /^[\u00b2\u00b3]/.test(text.charAt(unitSpan[1]))) unit = "";
         if (BRAZILIAN.has(unit) && currency !== "BRL" && !(currency === "USD" && /^us\$$/i.test(pre?.text.trim() ?? ""))) unit = "";
+        // "pc" after a count of four or more digits, or one with a group mark, is pieces ("Common: 7,450 pc"); after a smaller one it is per cent ("12 pc").
+        if (unit === "pc" && (intDigits >= 4 || n.grouped)) unit = "";
         // "grand" is a thousand in money only with a currency or at the end of a clause ("We raised 12 grand.", "$12 grand in SAFEs"); before a word it is a word ("12 grand openings", "24 Grand Prix weekends").
         if (unit === "grand" && !currency && !(unitSpan && CLAUSE_END.test(text.slice(unitSpan[1], unitSpan[1] + 8)))) unit = "";
         const end = unit && unitSpan ? unitSpan[1] : expEnd;
@@ -906,8 +908,6 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
         if (FUSED[unit]) currency = currencyBetween(currency, FUSED[unit]![1]);
         // "12 grand." is money in some currency.
         if (unit === "grand") currency = currency ?? ANY;
-        // "pc" after a count of four or more digits, or one with a group mark, is pieces ("Common: 7,450 pc"); after a smaller one it is per cent ("12 pc").
-        if (unit === "pc" && (intDigits >= 4 || n.grouped)) unit = "";
         const percent = PERCENT.has(unit);
         const readings: Reading[] = [];
         // "$12 mil" is twelve million in English and twelve thousand in Spanish and Portuguese ("R$ 12 mil"): read both.

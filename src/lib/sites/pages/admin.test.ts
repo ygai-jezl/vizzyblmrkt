@@ -7,9 +7,9 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { PageCheck } from "@/lib/types/sitePage";
 import type { Tenant } from "@/lib/types/tenant";
-import { DRAFT_BODY_LIMIT, handleGetSitePage, handleMakeSitePage, handlePublishSitePage, handleRestoreSitePage, handleSaveSitePageDraft, pageAddress, previewAddress } from "./admin";
+import { DRAFT_BODY_LIMIT, handleGetSitePage, handleGetSitePageVersion, handleMakeSitePage, handlePublishSitePage, handleRestoreSitePage, handleSaveSitePageDraft, pageAddress, previewAddress, type SitePageVersionView } from "./admin";
 import type { PageDraft } from "../blocks/schema";
-import { fullPage } from "../blocks/testing/fullPage";
+import { FULL_PAGE_PICTURE_IDS, fullPage } from "../blocks/testing/fullPage";
 
 // An idea page's admin APIs: origin, switches, sign-in, admins for changes, and only this brand's idea.
 
@@ -221,6 +221,61 @@ describe("saving the draft", () => {
     expect(body.length).toBeLessThan(DRAFT_BODY_LIMIT / 2);
     const res = await handleSaveSitePageDraft(put({ draft, expectUpdatedAt: updatedAt }), "sensor", deps);
     expect(res.status).toBe(200);
+  });
+});
+
+describe("looking at a version", () => {
+  const view = (n: string, deps: ReturnType<typeof world>["deps"]) => handleGetSitePageVersion(req("GET"), "sensor", n, deps);
+  /** Version 1 holds the full page: the Hero's picture is still there, the Image band's was deleted. */
+  async function published() {
+    vi.stubEnv("SITES_FULL_EDITOR_ENABLED", "true");
+    const w = world();
+    w.db.seed("brand_assets", FULL_PAGE_PICTURE_IDS.hero, { tenantId: "ten_A", category: "page", filename: "fern.jpg", mimeType: "image/jpeg", title: "Fern", byteSize: 240_000, width: 1600, height: 900, createdAt: "2026-12-10T00:00:00.000Z" });
+    const made = (await (await handleMakeSitePage(req("POST"), "sensor", w.deps)).json()) as { page: { updatedAt: string } };
+    await handleSaveSitePageDraft(req("PUT", { draft: fullPage("paper"), expectUpdatedAt: made.page.updatedAt }), "sensor", w.deps);
+    await handlePublishSitePage(req("POST", { expectVersion: 0 }), "sensor", w.deps);
+    return w;
+  }
+
+  it("answers one version's words, the pictures still there, and how many are gone", async () => {
+    const { deps } = await published();
+    const res = await view("1", deps);
+    expect(res.status).toBe(200);
+    const out = ((await res.json()) as { version: SitePageVersionView }).version;
+    expect(out).toMatchObject({ number: 1, publishedAt: "2026-12-15T10:00:00.000Z", restoredFrom: null, draftedByVizzy: false, gonePictures: 1 });
+    expect(out.draft).toEqual(fullPage("paper"));
+    expect(Object.keys(out.pictures)).toEqual([FULL_PAGE_PICTURE_IDS.hero]);
+    expect(out.pictures[FULL_PAGE_PICTURE_IDS.hero]).toEqual({ src: "/api/brand-asset/page/ten_A/fern.jpg", width: 1600, height: 900, byteSize: 240_000 });
+  });
+
+  it("lets a member look", async () => {
+    const { deps } = await published();
+    session.getAdminContext.mockResolvedValue(member);
+    expect((await view("1", deps)).status).toBe(200);
+  });
+
+  it("is 404 with the full editor off, 401 signed out, and refuses a cross-site request", async () => {
+    const { deps } = await published();
+    vi.stubEnv("SITES_FULL_EDITOR_ENABLED", "");
+    expect((await view("1", deps)).status).toBe(404);
+    vi.stubEnv("SITES_FULL_EDITOR_ENABLED", "true");
+    session.getAdminContext.mockResolvedValue(null);
+    expect((await view("1", deps)).status).toBe(401);
+    session.getAdminContext.mockResolvedValue(admin);
+    expect((await handleGetSitePageVersion(req("GET", undefined, { origin: "https://evil.test" }), "sensor", "1", deps)).status).toBe(403);
+  });
+
+  it("is 404 for a number that isn't a version, another brand's idea, or another brand's version", async () => {
+    const { db, deps } = await published();
+    for (const n of ["0", "2", "-1", "1.5", "01", "abc", "1e3", "9999999999"]) expect(await body(await view(n, deps))).toEqual({ error: "version_not_found" });
+    session.getAdminContext.mockResolvedValue(other);
+    expect(await body(await view("1", deps))).toEqual({ error: "not_found" });
+    session.getAdminContext.mockResolvedValue(admin);
+    // A version kept under this idea's id for another brand is never read.
+    db.seed("site_page_versions", "theirs_v1", { tenantId: "ten_B", campaignId: "theirs", number: 1, draft: fullPage("paper"), checks: [], publishedAt: "2026-12-01T00:00:00Z", publishedBy: null, restoredFrom: null });
+    expect((await handleGetSitePageVersion(req("GET"), "theirs", "1", deps)).status).toBe(404);
+    db.seed("site_page_versions", "sensor_v7", { tenantId: "ten_B", campaignId: "sensor", number: 7, draft: fullPage("paper"), checks: [], publishedAt: "2026-12-01T00:00:00Z", publishedBy: null, restoredFrom: null });
+    expect(await body(await view("7", deps))).toEqual({ error: "version_not_found" });
   });
 });
 

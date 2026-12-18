@@ -418,6 +418,14 @@ export const SITE_EDITOR_WORDS = {
   pickerTooBig: "This picture is still over 4 MB after making it smaller. Try a smaller one.",
   pickerFailed: "That didn't work. Try again in a minute.",
   pickerUntitled: "Untitled image",
+  // View a version (SITES_FULL_EDITOR_ENABLED).
+  view: "View",
+  viewLabel: (n: number) => `View version ${n}`,
+  viewingLine: (n: number, day: string) => `You're looking at version ${n}, from ${day}. Nothing changes until you restore it.`,
+  backToDraft: "Back to your draft",
+  viewFailed: "Couldn't open that version. Try again.",
+  restoreGone: (count: number) =>
+    count === 1 ? "A picture in this version was deleted since, so the page goes live without it." : `${count} pictures in this version were deleted since, so the page goes live without them.`,
   /** Under a picture's description field. */
   pictureDescriptionNote: "Say what the picture shows, for people who can't see it. Leave it empty only when the picture is decoration.",
   blocksTitle: "Blocks",

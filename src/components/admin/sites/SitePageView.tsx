@@ -29,7 +29,7 @@ import type { PagePictureChoice, PagePictures } from "@/lib/sites/blocks/picture
 import { startingBlock } from "@/lib/sites/blocks/starting";
 import { addBlock, freeBlockId, moveBlock, moveBy, removeBlock, setHidden as setBlockHidden } from "@/lib/sites/blocks/order";
 import type { Block, HideableKind, PageDraft } from "@/lib/sites/blocks/schema";
-import type { SitePageView as View } from "@/lib/sites/pages/admin";
+import type { SitePageVersionView, SitePageView as View } from "@/lib/sites/pages/admin";
 import type { PageCheck } from "@/lib/types/sitePage";
 import { SITE_EDITOR_WORDS, SITE_PAGE_WORDS, sitePageLine } from "@/lib/sites/words";
 import { EDITOR_WORDS } from "@/lib/sites/vizzy/words";
@@ -39,9 +39,10 @@ import { Badge, Banner, Button } from "../connect/ui";
 import { ChecksList } from "./ChecksList";
 import { PublishDialog } from "./PublishDialog";
 import { sitePageError } from "./SitePageCard";
-import { VersionsTab } from "./VersionsTab";
+import { RestoreDialog, versionShortDay, VersionsTab } from "./VersionsTab";
 
-type Dialog = { kind: "publish" } | { kind: "restore"; version: number } | null;
+// A restore opened while looking at a version (from: "view") is drawn under that version.
+type Dialog = { kind: "publish" } | { kind: "restore"; version: number; from?: "view" } | null;
 
 /** Whether two drafts hold the same look and words: both come from the same schema, in its order. */
 export function sameDraftWords(a: PageDraft, b: PageDraft): boolean {
@@ -68,7 +69,8 @@ export function saveLine(status: SaveStatus): string | null {
  * The full editor (SITES_FULL_EDITOR_ENABLED) selects blocks with or without Vizzy. The selected
  * one moves with Move up and Move down on its bar, or by its handle in the Blocks list, and hides
  * or comes off the page from its bar; Add a block puts one below it with its starting words. Each
- * change is an Undo step of its own and is said aloud for a screen reader.
+ * change is an Undo step of its own and is said aloud for a screen reader. View on a version draws
+ * it read only in place of the draft, with Restore and Back to your draft; the draft waits as it was.
  */
 export function SitePageView({
   initial,
@@ -111,6 +113,12 @@ export function SitePageView({
   // keyboard goes back to once it closes.
   const [picking, setPicking] = useState<string | null>(null);
   const backToChoose = useRef<string | null>(null);
+  // The version being looked at (the full editor), the one View is fetching, and the View the
+  // keyboard goes back to once it closes.
+  const [viewing, setViewing] = useState<SitePageVersionView | null>(null);
+  const [opening, setOpening] = useState<number | null>(null);
+  const viewingLineRef = useRef<HTMLParagraphElement>(null);
+  const backToView = useRef<number | null>(null);
   const [history, setHistory] = useState<History<PageDraft>>(() => startHistory(initial.draft));
   const [editing, setEditing] = useState(canEdit && startEditing);
   const [device, setDevice] = useState<Device>("desktop");
@@ -198,8 +206,8 @@ export function SitePageView({
     });
   }, [subscribe, initial.campaignId]);
   // Editing pauses while a publish or restore is on its way, so nothing typed meanwhile is lost
-  // when the draft comes back from the server.
-  const canChange = editing && !conflict && !busy;
+  // when the draft comes back from the server, and while a version is being looked at.
+  const canChange = editing && !conflict && !busy && viewing === null;
   const stops = view.checks.some((c) => c.stops);
   const allSaved = isAllSaved(autosave.state);
   const locked = busy || view.takenDown;
@@ -459,6 +467,44 @@ export function SitePageView({
     setEditing(false);
   }
 
+  const restore = (version: number) =>
+    void send("restore", { version, expectVersion: view.liveVersion ?? 0, expectUpdatedAt: autosave.state.updatedAt }, (n) => sitePageLine(SITE_PAGE_WORDS.restored, { n }));
+
+  /** View: fetch one version and draw it in place of the draft. */
+  async function openVersion(n: number) {
+    setOpening(n);
+    setProblem(null);
+    const res = await fetch(`${api}/versions/${n}`, { cache: "no-store" }).catch(() => null);
+    const out = (res?.ok ? await res.json().catch(() => null) : null) as { version?: SitePageVersionView } | null;
+    setOpening(null);
+    if (!out?.version) {
+      setProblem(SITE_EDITOR_WORDS.viewFailed);
+      return;
+    }
+    backToView.current = n;
+    setDialog((d) => (d?.kind === "restore" ? null : d));
+    setViewing(out.version);
+  }
+  /** Back to your draft: the draft as it was, and the keyboard back on View. */
+  function closeVersion() {
+    setDialog((d) => (d?.kind === "restore" && d.from === "view" ? null : d));
+    setViewing(null);
+  }
+  // Opening a version puts the keyboard on the line that says which; closing it, back on its View.
+  const shownVersion = viewing?.number ?? null;
+  const wasShown = useRef<number | null>(null);
+  useEffect(() => {
+    const was = wasShown.current;
+    wasShown.current = shownVersion;
+    if (shownVersion !== null) {
+      if (shownVersion !== was) viewingLineRef.current?.focus();
+      return;
+    }
+    const back = backToView.current;
+    backToView.current = null;
+    if (was !== null && back !== null) rootRef.current?.querySelector<HTMLElement>(`[data-yge-view="${back}"]`)?.focus();
+  }, [shownVersion]);
+
   async function send(path: string, body: unknown, after: (n: number) => string) {
     setBusy(true);
     setProblem(null);
@@ -471,7 +517,10 @@ export function SitePageView({
       setView(out.page);
       // A restore brings back an earlier draft; a publish keeps this one. Either way the draft
       // changed on the server, so saving starts again from it.
-      if (path === "restore") setHistory(startHistory(out.page.draft));
+      if (path === "restore") {
+        setHistory(startHistory(out.page.draft));
+        setViewing(null);
+      }
       autosave.reset(out.page.updatedAt, path === "restore" ? out.page.draft : draft);
       // A save from another tab landed mid publish: the version holds these words, and theirs
       // stay the draft, so this tab stops saving over them.
@@ -640,7 +689,7 @@ export function SitePageView({
             {SITE_PAGE_WORDS.preview}
           </a>
           {canEdit ? (
-            <Button tone="primary" disabled={locked || stops || !allSaved} title={allSaved ? undefined : SITE_EDITOR_WORDS.publishWaits} onClick={() => setDialog({ kind: "publish" })}>
+            <Button tone="primary" disabled={locked || stops || !allSaved || viewing !== null} title={allSaved ? undefined : SITE_EDITOR_WORDS.publishWaits} onClick={() => setDialog({ kind: "publish" })}>
               {SITE_PAGE_WORDS.publish}
             </Button>
           ) : null}
@@ -674,9 +723,44 @@ export function SitePageView({
         />
       ) : null}
 
-      <ChecksList checks={view.checks} draft={draft} canFix={canFix} fixing={fixing} onFix={(c, block) => void fixWithVizzy(c, block)} />
+      {viewing ? null : <ChecksList checks={view.checks} draft={draft} canFix={canFix} fixing={fixing} onFix={(c, block) => void fixWithVizzy(c, block)} />}
 
-      {editing ? (
+      {viewing ? (
+        <section aria-labelledby="yge-viewing-line" data-yge-viewing={viewing.number} className="space-y-3">
+          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/40">
+            <p id="yge-viewing-line" ref={viewingLineRef} tabIndex={-1} className="min-w-0 flex-1 text-sm font-medium outline-none">
+              {SITE_EDITOR_WORDS.viewingLine(viewing.number, versionShortDay(viewing.publishedAt))}
+            </p>
+            {canEdit && viewing.number !== view.liveVersion ? (
+              <Button tone="primary" disabled={locked || !allSaved} onClick={() => setDialog({ kind: "restore", version: viewing.number, from: "view" })}>
+                {SITE_PAGE_WORDS.restore}
+              </Button>
+            ) : null}
+            <Button onClick={closeVersion}>{SITE_EDITOR_WORDS.backToDraft}</Button>
+          </div>
+          {dialog?.kind === "restore" && dialog.from === "view" ? (
+            <RestoreDialog version={dialog.version} gone={viewing.gonePictures} busy={busy} allSaved={allSaved} onConfirm={restore} onCancel={() => setDialog(null)} />
+          ) : null}
+          {/* Read only: its words can be read and copied; its forms are out of reach. */}
+          <div className="max-h-[720px] overflow-auto rounded-lg border border-neutral-200 dark:border-neutral-800">
+            <BlockPage
+              draft={viewing.draft}
+              tokens={parts.tokens[viewing.draft.look]}
+              locale={parts.locale}
+              dir={parts.dir}
+              brandName={parts.brandName}
+              t={(key) => parts.words[key] ?? key}
+              count={parts.count}
+              notes={parts.notes}
+              form={<div {...INERT}>{parts.form}</div>}
+              status={parts.status ? { link: <div {...INERT}>{parts.status.link}</div>, open: <div {...INERT}>{parts.status.open}</div> } : null}
+              leaderboard={parts.leaderboard}
+              pictures={viewing.pictures}
+              footer={parts.footer}
+            />
+          </div>
+        </section>
+      ) : editing ? (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
             <Button tone="primary" onClick={done}>
@@ -754,10 +838,12 @@ export function SitePageView({
         locked={locked}
         busy={busy}
         allSaved={allSaved}
-        restoring={dialog?.kind === "restore" ? dialog.version : null}
+        restoring={dialog?.kind === "restore" && dialog.from !== "view" ? dialog.version : null}
         onRestore={(version) => setDialog({ kind: "restore", version })}
-        onConfirm={(version) => send("restore", { version, expectVersion: view.liveVersion ?? 0, expectUpdatedAt: autosave.state.updatedAt }, (n) => sitePageLine(SITE_PAGE_WORDS.restored, { n }))}
+        onConfirm={restore}
         onCancel={() => setDialog(null)}
+        onView={full ? (version) => void openVersion(version) : undefined}
+        opening={opening}
       />
     </div>
   );

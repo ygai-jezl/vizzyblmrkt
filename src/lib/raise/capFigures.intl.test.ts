@@ -35,10 +35,6 @@ const LOCALES: Readonly<Record<string, readonly string[]>> = {
  * the test fails when one listed matches or one not listed slips.
  */
 const SLIPS: ReadonlySet<string> = new Set([
-  "fr-FR USD capPostMoney currency0",
-  "fr-FR USD capPostMoney currency2",
-  "fr-FR USD capConvertiblesInvested currency0",
-  "fr-FR USD capConvertiblesInvested currency2",
   "es-MX MXN capPostMoney currency0",
   "es-MX MXN capPostMoney currency2",
   "es-MX MXN capConvertiblesInvested currency0",

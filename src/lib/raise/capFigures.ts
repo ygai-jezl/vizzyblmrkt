@@ -506,7 +506,7 @@ const FUSED_AFTER: Record<string, readonly [scale: number, currency: string]> = 
 const fusedOf = (unit: string) => FUSED[unit] ?? FUSED_AFTER[unit];
 
 /** Signs and words for a currency, in lower case with no dots and a space for a hyphen ("U.S.-Dollar" is "us dollar"). "$" is any dollar, "¥" yen or yuan. */
-const SIGNS: Record<string, string> = { ...Object.fromEntries(TABLE_MONEY.map(([w, c]) => [signKey(w), c])), ...Object.fromEntries(Object.entries(FUSED).map(([w, [, c]]) => [w, c])), $: "$", us$: "USD", "us dollar": "USD", "us dollars": "USD", c$: "CAD", ca$: "CAD", a$: "AUD", au$: "AUD", nz$: "NZD", s$: "SGD", hk$: "HKD", r$: "BRL", rmb: "CNY", rs: "INR", "£": "GBP", "€": "EUR", "₹": "INR", "¥": "¥", dollar: "$", dollars: "$", pound: "GBP", pounds: "GBP", euro: "EUR", euros: "EUR",
+const SIGNS: Record<string, string> = { ...Object.fromEntries(TABLE_MONEY.map(([w, c]) => [signKey(w), c])), ...Object.fromEntries(Object.entries(FUSED).map(([w, [, c]]) => [w, c])), $: "$", us$: "USD", $us: "USD", "us dollar": "USD", "us dollars": "USD", c$: "CAD", ca$: "CAD", a$: "AUD", au$: "AUD", nz$: "NZD", s$: "SGD", hk$: "HKD", r$: "BRL", rmb: "CNY", rs: "INR", "£": "GBP", "€": "EUR", "₹": "INR", "¥": "¥", dollar: "$", dollars: "$", pound: "GBP", pounds: "GBP", euro: "EUR", euros: "EUR",
   // Dollars in Spanish, Portuguese, Italian, Romanian, Polish, Turkish, Indonesian and Vietnamese, and the signs written after a number in Chinese, Japanese and Korean.
   dólar: "$", dólares: "$", dolar: "$", dolares: "$", dolari: "$", dolary: "$", dolara: "$", dolarów: "$", dollari: "$", "đô la": "$", "đôla": "$",
   美元: "USD", 美金: "USD", 米ドル: "USD", usドル: "USD", "us ドル": "USD", ドル: "$", 달러: "$", 원: "KRW", 人民币: "CNY", 元: "CNY", 日元: "JPY", 円: "JPY", 欧元: "EUR", 歐元: "EUR", ユーロ: "EUR", 유로: "EUR",
@@ -781,11 +781,11 @@ const CJK_ENDS = `(?:(?![\\p{sc=Han}\\p{sc=Hangul}])|(?=${CJK_NEXT}))`;
 // digits only, which may have more digits right after it when it is a big one ("1億2000万円"), and only 千 and 천 are checked against the word after them.
 const UNIT = `(?:(?<gap>${H}?-?${H}?)(?<unit>${UNIT_WORDS})(?!${LETTER}|\\d)|(?<cjk>(?:${CJK_BIG})|${CJK_SMALL}(?!\\d)${CJK_ENDS})|${H}?(?<cent>¢))?`;
 // After the number, or after a hyphen ("12-million-dollar"): a code or a word ("US dollars", "U.S. dollars",
-// "US-Dollar", "US$", "U.S.$", "RMB"), in brackets or not, or a sign right after a scale ("12 M$", "1,5 M€").
+// "US-Dollar", "US$", "U.S.$", "RMB", and "$US" as French writes US dollars, "24 600 000 $US"), in brackets or not, or a sign right after a scale ("12 M$", "1,5 M€").
 // Read ahead, never taken: a code between two figures ("19.85M USD 18.2M EUR", "$19.85M (EUR 18.2M)") is
 // read by both. "de", "di" or "d'" before it too ("12 millones de dólares", "12 millions d'euros"),
 // dollars in other languages, and the signs Chinese, Japanese and Korean write after a number ("12億円").
-const POST = `(?<after>(?:(?:${H}|-)?(?:(?:de|di)${H}|d['\\u2019])?\\(?(?<post>${dotPatterns(TABLE_MONEY.map(([w]) => w)).join("|")}|u\\.?${H}?s\\.?(?:${H}|-)?dollars?|u\\.?${H}?s\\.?${H}?\\$(?!\\d)|u\\.?${H}?s\\.?${H}?ドル|rmb|${CODES}|dollars?|d[oó]lar(?:es|i|y|a|ów)?|dollari|đô${H}?la|pounds?|euro(?:s|a)?|francs?|franken|s?fr\\.|rupees?|yen|libras?|r(?:o|)ubles?|\u0440\u0443\u0431\u043b(?:\u0435\u0439|\u044f|\u044c)|\u0631\u064a\u0627\u0644|\u062f\u0631\u0647\u0645|kr(?:onor|ona|oner|one)?\\.?|zł(?:otych|ote|oty)?|米ドル|人民币|美元|美金|日元|欧元|歐元|円|元|ドル|ユーロ|달러|원|유로|دولار(?:ات)?(?:${H}أمريكي)?|يورو|${SIGN}(?!\\d))\\)?(?!${LETTER}))?)`;
+const POST = `(?<after>(?:(?:${H}|-)?(?:(?:de|di)${H}|d['\\u2019])?\\(?(?<post>${dotPatterns(TABLE_MONEY.map(([w]) => w)).join("|")}|u\\.?${H}?s\\.?(?:${H}|-)?dollars?|u\\.?${H}?s\\.?${H}?\\$(?!\\d)|u\\.?${H}?s\\.?${H}?ドル|rmb|${CODES}|dollars?|d[oó]lar(?:es|i|y|a|ów)?|dollari|đô${H}?la|pounds?|euro(?:s|a)?|francs?|franken|s?fr\\.|rupees?|yen|libras?|r(?:o|)ubles?|\u0440\u0443\u0431\u043b(?:\u0435\u0439|\u044f|\u044c)|\u0631\u064a\u0627\u0644|\u062f\u0631\u0647\u0645|kr(?:onor|ona|oner|one)?\\.?|zł(?:otych|ote|oty)?|米ドル|人民币|美元|美金|日元|欧元|歐元|円|元|ドル|ユーロ|달러|원|유로|دولار(?:ات)?(?:${H}أمريكي)?|يورو|\\$us|${SIGN}(?!\\d))\\)?(?!${LETTER}))?)`;
 const SHARE = `(?<share>(?:${H}+(?:a|per|each)${H}+|${H}?\\/${H}?)share(?!${LETTER}))?`;
 /** Chinese, Japanese and Korean scales: the small ones count inside a group of ten thousand, the big ones multiply a whole group. */
 const HAN_SMALL: Record<string, number> = { 千: 1e3, 百: 1e2, 十: 10, 천: 1e3, 백: 1e2, 십: 10 };

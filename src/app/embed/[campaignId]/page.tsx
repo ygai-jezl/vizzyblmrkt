@@ -22,6 +22,8 @@ import { waitlistNameSizeClass, signupCountSizeClass } from "@/lib/widget/textSi
 import { EmbedAutoResize } from "./EmbedAutoResize";
 import { isSitesVisitsEnabled } from "@/lib/sites/flags";
 import { isTakenDown } from "@/lib/sites/reporting/takedowns";
+import { FORM_LOOK_CLASS, formColourRules, usesOwnColours } from "@/lib/sites/formLook";
+import { pageFormLook } from "@/lib/sites/pageFormLook";
 import { formConsent, shownWords } from "@/lib/consent/wordingStore";
 
 export const runtime = "nodejs";
@@ -86,12 +88,17 @@ export default async function EmbedPage({
   const t = (key: string, vars?: Record<string, string | number>) => getMessage(locale, key, vars);
 
   const style = campaign.configurationStyleJson;
-  const buttonColor = theme.buttonColor ?? style.widgetButtonColor ?? "#111827";
-  const fontColor = theme.fontColor ?? style.widgetFontColor;
+  // Once the idea's page is live, the form takes the colours its Waitlist block has there
+  // (SITES_FORM_FOLLOWS_PAGE_ENABLED), unless the idea uses its own colours or the pasted code sets
+  // a colour of its own, which keeps every colour as that code and Branding say.
+  const pastedColours = Boolean(theme.buttonColor || theme.fontColor || theme.backgroundColor);
+  const look = pastedColours || usesOwnColours(style) ? null : (await pageFormLook(ctx, campaign, tenant))?.look ?? null;
+  const buttonColor = look?.button ?? theme.buttonColor ?? style.widgetButtonColor ?? "#111827";
+  const fontColor = look?.ink ?? theme.fontColor ?? style.widgetFontColor;
   // Like button/font above, the saved campaign colour is the fallback when no
   // per-embed query override is present — otherwise a saved background never
   // reaches a real embed (the snippet carries no colour; only the preview does).
-  const backgroundColor = theme.backgroundColor ?? style.widgetBackgroundColor;
+  const backgroundColor = look?.ground ?? theme.backgroundColor ?? style.widgetBackgroundColor;
   const showHeader = !campaign.removeWidgetHeaders;
   const showCount = !campaign.hideCounts;
   // Post-signup voice CTA. Applies to every variant: the compact mini/docked
@@ -123,12 +130,13 @@ export default async function EmbedPage({
     <>
       {/* Force a transparent canvas so the widget blends into the host page. */}
       <style>{"html,body{background:transparent!important}body{margin:0}"}</style>
+      {look ? <style>{formColourRules(`.${FORM_LOOK_CLASS}`)}</style> : null}
       <EmbedAutoResize background={backgroundColor} campaignId={campaign.id} countVisits={isSitesVisitsEnabled()}>
         <div
-          className="mx-auto flex max-w-md flex-col gap-5 px-4 py-4"
+          className={`mx-auto flex max-w-md flex-col gap-5 px-4 py-4${look ? ` ${FORM_LOOK_CLASS}` : ""}`}
           lang={locale}
           dir={dir}
-          style={fontColor ? { color: fontColor } : undefined}
+          style={look ? { ...look.style, color: look.ink } : fontColor ? { color: fontColor } : undefined}
         >
           <LanguageSwitcher
             locales={supportedLocales}

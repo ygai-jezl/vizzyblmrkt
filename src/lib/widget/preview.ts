@@ -43,6 +43,8 @@ export interface PreviewBrandingDraft {
   waitlistNameSize?: TextSize;
   signupCountSize?: TextSize;
   removeWidgetHeaders?: boolean;
+  /** Own colours in embeds, unsaved (SITES_FORM_FOLLOWS_PAGE_ENABLED): sent only when the builder offers the choice. */
+  embedOwnColours?: boolean;
 }
 
 export interface PreviewUrlParams {
@@ -92,5 +94,6 @@ export function buildPreviewUrl({
   if (draft?.waitlistNameSize) qs.set("nameSize", draft.waitlistNameSize);
   if (draft?.signupCountSize) qs.set("countSize", draft.signupCountSize);
   qs.set("header", draft?.removeWidgetHeaders ? "0" : "1");
+  if (draft?.embedOwnColours !== undefined) qs.set("own", draft.embedOwnColours ? "1" : "0");
   return `${base}/admin-preview/${encodeURIComponent(campaignId)}?${qs.toString()}`;
 }

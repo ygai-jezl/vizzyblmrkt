@@ -538,6 +538,24 @@ export const PAGE_PICTURE_WORDS = {
   failed: "Couldn't save the picture. Try again.",
 } as const;
 
+/**
+ * Embed & Design's words on where the form's colours come from once the idea's page is live
+ * (SITES_FORM_FOLLOWS_PAGE_ENABLED). {look} is the page's look by name.
+ */
+export const FORM_LOOK_WORDS = {
+  follows: "Your embeds take your page's look, {look}, so the form looks the same everywhere. Change the look on the page.",
+  own: "Your embeds use your own colours, not your page's look ({look}).",
+  ownLabel: "Use my own colours in embeds",
+  ownHint: "Off: the Full, Mini and Docked forms and Check your status take the colours your form has on the page.",
+  hidden: "Background, button and font colours are hidden while your embeds take your page's look.",
+  shared: "The success message and the join button words are your page's too.",
+} as const;
+
+/** A form look line with the page's look by name. */
+export function formLookLine(text: string, look: string): string {
+  return text.replace("{look}", look);
+}
+
 /** What a refused change on an idea's page says, by the API's reason. */
 export const SITE_PAGE_ERRORS = {
   publish_conflict: "Someone published a newer version. Reload to see it.",

@@ -7,9 +7,10 @@ import { platformOrigin } from "@/lib/platform/origin";
 import { toCampaignSettings } from "@/lib/admin/campaignSettings";
 import { WidgetBuilder } from "@/components/admin/WidgetBuilder";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
-import { isSitesEditorDoorEnabled, isSitesEditorEnabled, isSitesPagesEnabled, isSitesPanelEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
+import { isSitesEditorDoorEnabled, isSitesEditorEnabled, isSitesFormFollowsPageEnabled, isSitesPagesEnabled, isSitesPanelEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
 import { SitePageCard } from "@/components/admin/sites/SitePageCard";
 import { getSitePage } from "@/lib/sites/pages/service";
+import { pageFormLook } from "@/lib/sites/pageFormLook";
 import { canAskVizzyForPages } from "@/lib/sites/vizzy/access";
 import { pageAddress } from "@/lib/sites/pages/admin";
 import { SITE_PAGE_WORDS } from "@/lib/sites/words";
@@ -70,6 +71,8 @@ export default async function LaunchWidgetPage({
           askVizzy: await canAskVizzyForPages(ctx),
         }
       : null;
+  // The live page's look, which the embeds take unless own colours is on (SITES_FORM_FOLLOWS_PAGE_ENABLED).
+  const formLook = isSitesFormFollowsPageEnabled() ? await pageFormLook(ctx, campaign, await getTenantById(ctx.tenantId).catch(() => null)) : null;
 
   return (
     <div className="space-y-4">
@@ -100,6 +103,7 @@ export default async function LaunchWidgetPage({
             id: campaign.id,
             waitlistName: campaign.waitlistName,
             settings: toCampaignSettings(campaign),
+            ...(formLook ? { formLook: { label: formLook.label, button: formLook.look.button } } : {}),
           },
         ]}
         initialCampaignId={campaign.id}

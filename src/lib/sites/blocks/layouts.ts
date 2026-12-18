@@ -2,6 +2,7 @@ import type { PageLookKey } from "@/lib/looks/keys";
 import { lookVariables } from "@/lib/looks/css";
 import type { PageTokens } from "@/lib/looks/tokens";
 import type { BlockKind } from "./schema";
+import { formColourRules } from "../formLook";
 
 /**
  * How each look lays the blocks out (SITES_BLOCKS_ENABLED): not only its colours. Clean is one
@@ -22,7 +23,8 @@ import type { BlockKind } from "./schema";
  * Every colour comes from the look's tokens through the `--yg-*` variables, and each text colour
  * sits only on a ground the tokens made it readable on (textPairs lists them, and the blocks test
  * and the contrast check read that list). The form's own parts (src/components/waitlist) carry
- * their own colours, so this repaints them from the same variables. Pure.
+ * their own colours, so this repaints them from the same variables, with the rules the embeds that
+ * follow the page use too (formColourRules). Pure.
  */
 
 /** Each text colour a look draws and the ground it sits on: what the contrast check measures. */
@@ -63,11 +65,7 @@ const BASE = `
 .ygp-waitlist{background:var(--yg-surface);border:1px solid var(--yg-hairline);border-radius:var(--yg-radius);padding:28px;display:flex;flex-direction:column;gap:16px;scroll-margin-top:24px}
 .ygp-waitlist-line{margin:0;color:var(--yg-muted);white-space:pre-line}
 .ygp-note{margin:0;color:var(--yg-muted);font-size:15px}
-.ygp-waitlist input,.ygp-waitlist select,.ygp-waitlist textarea{background:var(--yg-ground)!important;color:var(--yg-ink)!important;border-color:var(--yg-border)!important}
-.ygp-waitlist label,.ygp-waitlist .text-neutral-900{color:var(--yg-ink)!important}
-.ygp-waitlist .text-neutral-500,.ygp-waitlist .text-neutral-400{color:var(--yg-muted)!important}
-.ygp-waitlist .border-neutral-200,.ygp-waitlist .border-neutral-300{border-color:var(--yg-border)!important}
-.ygp-waitlist button.text-white:not(.bg-neutral-900){color:var(--yg-accent-text)!important}
+${formColourRules(".ygp-waitlist")}
 .ygp-count{margin:0;text-align:center;color:var(--yg-muted);font-weight:600}
 .ygp-proof{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin:0;padding:0}
 .ygp-quote{margin:0;background:var(--yg-surface);border-radius:var(--yg-radius);padding:20px;display:flex;flex-direction:column;gap:10px}

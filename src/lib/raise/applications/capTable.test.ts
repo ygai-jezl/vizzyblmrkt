@@ -21,7 +21,7 @@ import { APPLICATIONS_CAP_TABLE_NOTE, APPLICATIONS_NOTE, applicationCapTableRead
 import { HELD_NAME_TITLE, applicationSource, applicationVersion } from "./search";
 import { indexSource, removeFromIndex } from "@/lib/search/indexer";
 import { editedQuestions, readApplication, saveApplication, saveVizzyAnswers } from "./store";
-import { capFlagsOf, capHeldWordsOf, capNameHeldOf, warmedHold, type ApplicationCapTable, type ApplicationQuestion, type ApplicationView, type CapHold } from "./types";
+import { capFlagsOf, capHeldWordsOf, capNameHeldOf, oneLine, warmedHold, type ApplicationCapTable, type ApplicationQuestion, type ApplicationView, type CapHold } from "./types";
 
 vi.mock("@/lib/search/indexer", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/search/indexer")>()),
@@ -596,6 +596,65 @@ describe("the cap table in application drafts", () => {
     // And the held name's words pasted into an answer stay held.
     await applicationSave(ACME, id, { baseVersion: after.version, questions: after.questions.map((q, i) => ({ id: q.id, q: q.q, answer: i === 0 ? words : (q.answer ?? "") })) }, deps());
     expect((await held(id))[0]).toBe(true);
+  });
+
+  // Round 8 test gap: a name keeps a held answer's words as one line cut to its length, and stays held.
+  it("keeps a long or many line held answer held in the name, cut to the name's length", async () => {
+    const long = "Our seed round closed at $19,850,000 post money with three funds and our angels joining in.";
+    const lines = "Seed round:\n$19,850,000 post money";
+    expect(long.length).toBeGreaterThan(80);
+    for (const words of [long, lines]) {
+      const was = [{ answer: words, capHeld: true as const }];
+      const name = oneLine(words, 80);
+      expect(name).not.toBe(words);
+      for (const hold of [capHoldOf(null), undefined]) expect(capNameHeldOf({ name: "Spring", capNameHeld: false }, name, hold, capHeldWordsOf(was))).toBe(true);
+      // Control: the same name with nothing held before isn't held with no read.
+      expect(capNameHeldOf({ name: "Spring", capNameHeld: false }, name, capHoldOf(null), capHeldWordsOf([]))).toBe(false);
+    }
+    // Through a person's save with no cap table connection: the answer pasted into the name, which keeps 80 characters of it.
+    const id = await make();
+    offer = UNREAD;
+    await saveAnswers(id, long, "");
+    expect((await held(id))[1]).toBe(true);
+    offer = null;
+    const app = (await readApplication(ACME, id, { db }))!;
+    await applicationSave(ACME, id, { baseVersion: app.version, name: long, questions: app.questions.map((q) => ({ id: q.id, q: q.q, answer: q.answer ?? "" })) }, deps());
+    const after = (await readApplication(ACME, id, { db }))!;
+    expect(after.name).toBe(oneLine(long, 80));
+    expect(after.capNameHeld).toBe(true);
+    expect(applicationSource(after).title).toBe(HELD_NAME_TITLE);
+  });
+
+  // Round 8 test gap: the name alone holds the words, so nothing but the name can carry them.
+  it("keeps a held name's words held in an answer when no answer holds them, on a person's save and Vizzy's", async () => {
+    const words = "Seed at $19,850,000 post money";
+    const nameOnly = async () => {
+      const id = await make();
+      offer = UNREAD;
+      await saveAnswers(id, words, "");
+      offer = null;
+      const app = (await readApplication(ACME, id, { db }))!;
+      await applicationSave(ACME, id, { baseVersion: app.version, name: words, questions: app.questions.map((q) => ({ id: q.id, q: q.q, answer: q.answer ?? "" })) }, deps());
+      await saveAnswers(id, "TBD", "");
+      const after = (await readApplication(ACME, id, { db }))!;
+      expect(after.capNameHeld).toBe(true);
+      expect(after.questions.map((q) => q.capHeld === true)).toEqual([false, false, false]);
+      return id;
+    };
+    // A person pastes the name's words into an answer, with no cap table connection to read.
+    const mine = await nameOnly();
+    await saveAnswers(mine, "TBD", words);
+    expect(await held(mine)).toEqual([false, false, true]);
+    // Vizzy writes them into an answer.
+    const its = await nameOnly();
+    await vizzySaves(its, [[2, words]]);
+    expect(await held(its)).toEqual([false, false, true]);
+    // Control: the same words on an application whose name holds nothing aren't held with no read.
+    const plain = await make();
+    offer = null;
+    await saveAnswers(plain, "TBD", words);
+    await vizzySaves(plain, [[0, words]]);
+    expect(await held(plain)).toEqual([false, false, false]);
   });
 
   it("carries a hold to the question Vizzy moves the words to on a save with no whole read", async () => {

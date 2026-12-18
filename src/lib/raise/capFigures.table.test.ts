@@ -234,7 +234,7 @@ const ROWS: Row[] = [
   ["FD1024", "10.24 mm shares", [], [], false],
   ["FD1024", "10,24 Mio. shares", ["capFullyDiluted"], ["10,24 Mio."], true],
   ["FD1024", "10.24 mn shares", [], [], false],
-  ["FD1024", "10.24 mln shares", [], [], false],
+  ["FD1024", "10.24 mln shares", ["capFullyDiluted"], ["10.24 mln"], true],
   ["FD1024", "10.24 M shares", [], [], false],
   ["FD1024", "10.24-M shares", [], [], false],
   ["FD1024", "ten million two hundred forty thousand shares", ["capFullyDiluted"], ["ten million two hundred forty thousand"], true],
@@ -681,7 +681,7 @@ const ROWS: Row[] = [
   ["CAP", "10M U.S.$", [], [], true],
   ["CAP", "10,000,000 US-Dollar", [], [], true],
   ["CAP", "10.0 Mn. users", [], [], false],
-  ["CAP", "10.0 Mln. users", [], [], false],
+  ["CAP", "10.0 Mln. users", ["capFullyDiluted"], ["10.0 Mln."], true],
   ["CAP", "10.0 Bn. users", [], [], true],
   ["CAP", "$19.85 Mn.", ["capPostMoney"], ["$19.85 Mn."], true],
   ["CAP", "$19.85 Mln.", ["capPostMoney"], ["$19.85 Mln."], true],
@@ -1211,6 +1211,19 @@ const ROWS: Row[] = [
   ["ZAR:12.5", "R 12.50", ["capPostMoney"], ["R 12.50"], true],
   ["ZAR:12000000", "R12M", ["capPostMoney"], ["R12M"], true],
   ["EURFD", "Fully diluted | 19,850,000 x", ["capFullyDiluted"], ["19,850,000"], true],
+  // Round 11b: mln, Mln. and mln. as a million for counts too, with no currency, and comma spaced groups joined only when two or more three digit groups follow.
+  ["SEED", "W pe\u0142ni rozwodnione: 10,24 mln akcji", ["capFullyDiluted"], ["10,24 mln"], true],
+  ["SEED", "Volledig verwaterd: 10,24 mln aandelen", ["capFullyDiluted"], ["10,24 mln"], true],
+  ["SEED", "Totale diluito: 10,24 Mln. di azioni", ["capFullyDiluted"], ["10,24 Mln."], true],
+  ["SEED", "Pula opcji: 1,5 mln. akcji", ["capPoolReserved"], ["1,5 mln."], true],
+  ["SEED", "Optiepool: 1,5 MLN aandelen", ["capPoolReserved"], ["1,5 MLN"], true],
+  ["SEED", "Fully diluted: 10.24 mln shares", ["capFullyDiluted"], ["10.24 mln"], true],
+  ["SEED", "W pe\u0142ni rozwodnione: 10,24 M akcji", [], [], false],
+  ["SEED", "Sizes 10 M and 12 L in stock", [], [], false],
+  ["SEED", "Unit 12, 410 Old Street", [], [], false, false],
+  ["SEED", "Drottninggatan 12, 111 51 Stockholm", [], [], false, false],
+  ["SEED", "Pool reserved 1, 500, 000", ["capPoolReserved"], ["1, 500, 000"], true],
+  ["CAP", "Fully diluted 10, 000, 000", ["capFullyDiluted"], ["10, 000, 000"], true],
 ];
 
 /**
@@ -1219,6 +1232,8 @@ const ROWS: Row[] = [
  * the Known limits in the pull request that adds the matcher, each with its reason.
  */
 const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
+  ["CAP", "10.0 Mln. users"],
+  ["FD1024", "10.24 mln shares"],
   ["CAP", "$19 million, 850 thousand"], // Known limit: a join across a comma.
   ["CAP", "$19 million and 850 thousand"], // Known limit: a join across "and".
   ["CAP", "nineteen million, eight hundred and fifty thousand dollars"], // Known limit: a join across a comma.
@@ -1228,6 +1243,14 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["KRW:12000000000", "\uae30\uc5c5\uac00\uce58 120 \uc5b5 \uc6d0"], // Known limit: a space before a Korean scale.
   ["HUF:1500000", "1,5 milli\u00f3 forint"], // Known limit: Hungarian, not a brand language.
   ["C124", "twelve crore forty lakh"], // Known limit: crore and lakh in words.
+  ["SEED", "W pe\u0142ni rozwodnione: 10,24 mln akcji"],
+  ["SEED", "Volledig verwaterd: 10,24 mln aandelen"],
+  ["SEED", "Totale diluito: 10,24 Mln. di azioni"],
+  ["SEED", "Pula opcji: 1,5 mln. akcji"],
+  ["SEED", "Optiepool: 1,5 MLN aandelen"],
+  ["SEED", "Fully diluted: 10.24 mln shares"],
+  ["SEED", "Unit 12, 410 Old Street"],
+  ["SEED", "Drottninggatan 12, 111 51 Stockholm"],
 ];
 
 describe("the regression table: every input a reviewer has proved", () => {

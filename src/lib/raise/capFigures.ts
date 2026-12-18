@@ -568,15 +568,15 @@ const PRE = `(?<pre>(?<!${LETTER})(?:us\\$|ca\\$|au\\$|nz\\$|hk\\$|[casr]\\$|rs\
 // Lakh groups (15,00,000, kept only with ₹ or INR, and whole before a comma: "₹15,00,000, from"), comma groups, apostrophe groups (12'000'000), space
 // groups of exactly three digits after the first, as many as there are ("10 240 000 2 classes" is
 // 10,240,000 and 2; two groups then four digits are a phone number, "415 555 0132", see digitsFound), two or more
-// dot groups (10.234.567), digits and a fraction sign or a fraction sign alone ("1\u00bd", "\u00be million"), or plain digits with one decimal mark ("0,01985", never 0,019 and 85). After
+// dot groups (10.234.567), digits and a fraction sign or a fraction sign alone ("1\u00bd", "\u00be million"), or plain digits with one decimal mark ("0,01985", never 0,019 and 85; a group after a lone 0 is decimals, "0,145"). After
 // a currency sign, a decimal with no leading zero too ($.21). Never the middle of a number: no digit,
 // dot or comma before it (a dot only after Rs that starts a word, as in Rs.1,98,50,000, never Mrs. or
 // hrs.), and no apostrophe group mark after a digit; a quote before a number ('19.85M USD') is fine.
 // After a plus sign, only a phone number's shapes are never read (see digitsFound).
-const NUM = `(?<![\\d,])(?<!(?<!(?<!${LETTER})rs)\\.)(?<!\\d['\\u2019])(?<num>\\d{1,2}(?:,\\d{2})+,\\d{3}(?!\\d|,\\d)(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d{3}){2,}(?:,\\d+)?|\\d{1,3}(?:,\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:['\\u2019]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d*[\\u00bc-\\u00be\\u2150-\\u215e]|\\d+(?:[.,]\\d+)?|(?<=${SIGN})\\.\\d+)`;
+const NUM = `(?<![\\d,])(?<!(?<!(?<!${LETTER})rs)\\.)(?<!\\d['\\u2019])(?<num>\\d{1,2}(?:,\\d{2})+,\\d{3}(?!\\d|,\\d)(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d{3}){2,}(?:,\\d+)?|(?!0,)\\d{1,3}(?:,\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:['\\u2019]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d*[\\u00bc-\\u00be\\u2150-\\u215e]|\\d+(?:[.,]\\d+)?|(?<=${SIGN})\\.\\d+)`;
 const LAKHS = /^\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d+)?$/;
-/** One dot group: a decimal or a group of thousands ("410.000"). */
-const DOT_GROUP = /^\d{1,3}\.\d{3}$/;
+/** One dot group: a decimal or a group of thousands ("410.000"); after a lone 0 only a decimal ("0.145"). */
+const DOT_GROUP = /^(?!0\.)\d{1,3}\.\d{3}$/;
 /** A number in exactly two space groups ("415 555"). */
 const SPACE_PAIR = /^\d{1,3}[ \u00a0\u202f]\d{3}$/;
 const EXP = "(?:e\\+?(?<exp>\\d{1,2}))?";
@@ -700,7 +700,7 @@ function numberOf(raw: string): { value: number; decimals: number; written: numb
   } else if (/^\d{1,3}(?:\.\d{3}){2,}(?:,\d+)?$/.test(t)) {
     t = t.replace(/\./g, "").replace(",", ".");
     grouped = true;
-  } else if (/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(t)) {
+  } else if (/^(?!0,)\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(t)) {
     t = t.replace(/,/g, "");
     grouped = true;
   } else t = t.replace(",", ".");
@@ -1303,7 +1303,7 @@ function figuresInPlain(text: string, wide: (i: number) => boolean = () => false
     const fig = figureOf(fd, i > 0 && shared[i - 1]!, shared[i]!);
     if (!fig) continue;
     // A price in a currency written with a decimal comma, with a per share word near: "Preis je Aktie: 1,235 EUR" is 1.235 too.
-    if (fd.raw && /^\d{1,3},\d{3}$/.test(fd.raw) && perShareNear(text, fig)) {
+    if (fd.raw && /^(?!0,)\d{1,3},\d{3}$/.test(fd.raw) && perShareNear(text, fig)) {
       const comma = fig.readings.filter((r) => r.currency && DECIMAL_COMMA.has(r.currency) && !r.scale && !r.percent);
       if (comma.length) fig.readings = unique([...fig.readings, ...comma.map(({ big: _big, ...r }) => ({ ...r, value: r.value / 1e3, precision: r.precision / 1e3, decimals: 3 }))]);
     }
@@ -1492,8 +1492,12 @@ const couldMatchTyped = (v: { value: number; unit?: string; currency?: string | 
 const keyOf = (p: CapPlace) => p.key ?? p.where;
 
 type Typed = { value: number; unit?: string; currency?: string | null };
-/** A reading said the same way: value, precision, currency, percent and per share. */
-const saidKey = (r: Reading) => `${r.value.toPrecision(12)}|${r.precision.toPrecision(12)}|${r.currency}|${r.percent}|${r.perShare}`;
+/**
+ * A reading said the same way: value, precision, currency, percent, per share and scale. The scale
+ * counts, as a one digit figure counts only with one: "3e6 shares" before never hides "3 million
+ * shares" after, which a reader's exact check compares.
+ */
+const saidKey = (r: Reading) => `${r.value.toPrecision(12)}|${r.precision.toPrecision(12)}|${r.currency}|${r.percent}|${r.perShare}|${r.scale ?? 1}`;
 /** A number typed the same way: value, unit and currency. */
 const typedKey = (v: Typed) => `${v.value.toPrecision(12)}|${v.unit ?? null}|${v.currency ?? null}`;
 

@@ -381,6 +381,17 @@ describe("matching figures against the cap figures", () => {
     expect(capPlaceMatches([block(19_850_000)], [{ where: "b", text: "Post money $19.85M" }], FORMS)).toEqual([]);
   });
 
+  it("never lets a reader's could hide an exact match: the same value said with no scale there before is new beside one said with a scale", () => {
+    // Round 12: a one digit figure counts only with a scale, so "3e6" before keeps nothing and "3 million" after must be read and compared.
+    const values = [{ meaning: "capFullyDiluted" as const, connector: "Carta", connectionId: "dcn_cap", money: false, currency: null, value: 3_000_000 }];
+    for (const [old, now] of [["Fully diluted: 3e6 shares", "Fully diluted: 3 million shares"], ["Fully diluted: 3e6 shares", "完全希薄化後3百万株"]]) {
+      const places: CapPlace[] = [{ where: "answer", text: now! }];
+      const before: CapPlace[] = [{ where: "answer", text: old! }];
+      expect(capPlaceMatches(places, before, values).map((x) => x.meaning), now).toEqual(["capFullyDiluted"]);
+      expect(capPlacesThatCouldMatch(places, before, { reader: true }), now).toHaveLength(1);
+    }
+  });
+
   it("never lets a rounder guess there before, such as an investor's question, unlock the exact figure", () => {
     // What a caller passing an investor's "around $20M?" as before would let in, and what it gets with the brand's own words only.
     const answer: CapPlace[] = [{ where: "answer", text: "Close: $19,850,000." }];

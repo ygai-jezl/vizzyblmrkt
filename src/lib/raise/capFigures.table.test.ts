@@ -1352,8 +1352,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["KRW:12000000000", "\uae30\uc5c5\uac00\uce58 120 \uc5b5 \uc6d0"], // Known limit: a space before a Korean scale.
   ["HUF:1500000", "1,5 milli\u00f3 forint"], // Known limit: Hungarian, not a brand language.
   ["C124", "twelve crore forty lakh"], // Known limit: crore and lakh in words.
-  ["NOK:145000000", "Verdsettelse: 0,145 milliarder kroner"],
-  ["BRL:52000000", "Valuation: R$ 0,052 bilh\u00e3o"],
   ["PLN:42300000", "Wycena (mln z\u0142): 42,3"],
   ["SEK:198500000", "V\u00e4rdering (Mkr): 198,5"],
   ["NOK:145000000", "Verdi (mill. kr): 145"],

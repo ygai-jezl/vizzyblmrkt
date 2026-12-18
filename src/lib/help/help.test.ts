@@ -378,6 +378,7 @@ function isAppMessage(message: string): boolean {
   if ([CHECK_WORDS.privacyMissing, CHECK_WORDS.privacyDefault].some((t) => checkLine(t, { place: place("sending").label }) === message)) return true;
   // An idea page's picture checks, filled with a made-up block and made-up sizes, as the checks fill them.
   if (message === checkLine(CHECK_WORDS.pictureDescription, { field: "The Image band's picture" }) || message === checkLine(CHECK_WORDS.pictureWeight, { page: "96", pictures: "1,380" }) || message === checkLine(CHECK_WORDS.weightWithPictures, { page: "96", pictures: "420" })) return true;
+  if (message === checkLine(CHECK_WORDS.pictureGone, { field: "The Image band's picture" })) return true;
   // A page picture's delete refused while another idea's page holds it, named with a made-up idea.
   if (message === PAGE_PICTURE_WORDS.inUseOn("Fernhill Sensor")) return true;
   // Who opened a Papermark link: the lines built from made-up counts, a made-up person and a made-up item.

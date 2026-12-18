@@ -315,13 +315,36 @@ describe("the picture picker", () => {
     expect(calls.filter((c) => c.url === PICTURES_API && c.method === "GET")).toHaveLength(2);
   });
 
-  it("deletes nothing when the draft won't save first", async () => {
-    routes();
-    await act(async () => root.render(createElement(PicturePicker, { blockName: "Hero", current: null, held: [], onUse: () => {}, onTakeOff: null, onClose: () => {}, beforeDelete: async () => false })));
+  it("saves the draft before a delete, and deletes however the save ends: the server checks its saved draft", async () => {
+    routes({ [`DELETE ${PICTURES_API}/${FERN.id}`]: () => new Response(JSON.stringify({ ok: true }), { status: 200 }) });
+    const saveFirst = vi.fn(async () => "invalid");
+    await act(async () => root.render(createElement(PicturePicker, { blockName: "Hero", current: null, held: [], onUse: () => {}, onTakeOff: null, onClose: () => {}, saveFirst })));
     await settle();
     await click($(`[data-yge-delete="${FERN.id}"]`));
-    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
-    expect(said()).toBe(W.pickerFailed);
+    expect(saveFirst).toHaveBeenCalledOnce();
+    expect(calls.some((c) => c.method === "DELETE")).toBe(true);
+    expect(said()).toBe(W.pickerDeleted);
+  });
+
+  it("says some pictures may be missing until the list loads, with Try again, and loads it after an upload", async () => {
+    let up = false;
+    routes({ [`GET ${PICTURES_API}`]: () => (up ? new Response(JSON.stringify({ pictures: [UPLOADED, FERN] }), { status: 200 }) : new Response(JSON.stringify({ error: "list_failed" }), { status: 502 })) });
+    canDraw(400_000);
+    await open();
+    expect($("[data-yge-list-failed]")?.textContent).toContain(W.pickerListFailed);
+    // Try again that fails again keeps saying so.
+    await click(button(W.pickerRetry));
+    expect($("[data-yge-list-failed]")).not.toBeNull();
+    // An upload: the new picture is picked, and the list loads again with the rest.
+    up = true;
+    await act(async () => {
+      const input = $<HTMLInputElement>("[data-yge-upload]")!;
+      Object.defineProperty(input, "files", { value: [new File([new Uint8Array(10)], "fern.jpg", { type: "image/jpeg" })], configurable: true });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await settle();
+    expect($("[data-yge-list-failed]")).toBeNull();
+    expect($<HTMLInputElement>(`input[type=radio][value="${UPLOADED.id}"]`)!.checked).toBe(true);
     expect($(`input[type=radio][value="${FERN.id}"]`)).not.toBeNull();
   });
 

@@ -18,7 +18,7 @@ vi.mock("firebase-admin/app", () => ({
 }));
 vi.mock("firebase-admin/storage", () => ({ getStorage: () => ({ bucket: gcs.bucket }) }));
 
-const { readBrandAsset, deleteBrandAssetBytes, storeBrandAsset } = await import("./brandAssetStore");
+const { readBrandAsset, deleteBrandAssetBytes, removeBrandAssetBytes, storeBrandAsset } = await import("./brandAssetStore");
 
 const BUCKET = "example-email-assets";
 const FILE = "0f8fad5b-d9cb-469f-a165-70867728950e.png";
@@ -95,6 +95,27 @@ describe("deleteBrandAssetBytes", () => {
       await deleteBrandAssetBytes("ten_A", "header", filename);
     }
     expect(gcs.file).not.toHaveBeenCalled();
+    expect(gcs.remove).not.toHaveBeenCalled();
+  });
+});
+
+describe("removeBrandAssetBytes", () => {
+  it("deletes brand/{tenant}/pages/{file}, a file already gone counting as gone", async () => {
+    expect(await removeBrandAssetBytes("ten_A", "page", FILE)).toBe(true);
+    expect(gcs.file).toHaveBeenLastCalledWith(`brand/ten_A/pages/${FILE}`);
+    expect(gcs.remove).toHaveBeenCalledWith({ ignoreNotFound: true });
+  });
+
+  it("says false when the delete fails, so the caller keeps its record", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    gcs.remove.mockRejectedValueOnce(new Error("unavailable"));
+    expect(await removeBrandAssetBytes("ten_A", "page", FILE)).toBe(false);
+  });
+
+  it("says true, touching nothing, for a name nothing could be stored or served under, or with no bucket", async () => {
+    for (const filename of BAD_FILENAMES) expect(await removeBrandAssetBytes("ten_A", "page", filename)).toBe(true);
+    vi.stubEnv("EMAIL_ASSET_BUCKET", "");
+    expect(await removeBrandAssetBytes("ten_A", "page", FILE)).toBe(true);
     expect(gcs.remove).not.toHaveBeenCalled();
   });
 });

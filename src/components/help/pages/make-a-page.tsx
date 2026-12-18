@@ -453,6 +453,7 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
                 [CHECK_WORDS.leaderboardOff, <>Advice. The block stays off the page until the leaderboard is on.</>],
                 [checkLine(CHECK_WORDS.pictureDescription, { field: "The Image band's picture" }), <>Advice. Press {W.changePicture} and fill in {W.fields.pictureDescription}.</>],
                 [checkLine(CHECK_WORDS.pictureWeight, { page: "96", pictures: "1,380" }), <>Advice. Upload a smaller copy of the picture, or use fewer pictures.</>],
+                [checkLine(CHECK_WORDS.pictureGone, { field: "The Image band's picture" }), <>Advice. Someone deleted it from {W.pickerPageTab}, or an Undo or Restore brought it back. Press {W.choosePicture} to pick another, or {W.pickerTakeOff}.</>],
                 [checkLine(CHECK_WORDS.weightWithPictures, { page: "96", pictures: "420" }), <>Advice. The words and blocks are heavy on their own, pictures aside. Shorten the longest answers or quotes.</>],
               ] as Array<[string, ReactNode]>)
             : []),
@@ -555,7 +556,8 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
                 [PAGE_PICTURE_WORDS.failed, <>Try again in a minute.</>],
                 [PAGE_PICTURE_WORDS.inUse, <>Take it off every block that has it. If the live page shows it, publish without it too. Then delete it.</>],
                 [PAGE_PICTURE_WORDS.inUseOn("Fernhill Sensor"), <>Every idea&apos;s page shares the brand&apos;s pictures. Open that idea&apos;s page, take the picture off, and publish without it if the live page shows it. Then delete it.</>],
-                [PAGE_PICTURE_WORDS.deleteFailed, <>Nothing was deleted. Try again in a minute.</>],
+                [PAGE_PICTURE_WORDS.deleteFailed, <>The picture may already have stopped showing. Try again in a minute to finish deleting it, and don&apos;t put it on a page meanwhile.</>],
+                [W.pickerListFailed, <>Press {W.pickerRetry}, or show {W.pickerPageTab} again. An upload or copy tries again too.</>],
                 [PAGE_PICTURE_WORDS.imageGone, <>Someone may have deleted it from Images, or the read failed. Try again, copy another, or upload the picture yourself.</>],
                 [W.pickerWait, <>The picker is still uploading, copying or deleting a picture. Pick the file again once that&apos;s done.</>],
                 [W.pictureGone, <>Press {W.choosePicture} to pick another, or {W.pickerTakeOff} there to leave the block without one.</>],

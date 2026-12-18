@@ -288,6 +288,7 @@ export const CHECK_WORDS = {
   weightWithPictures: "This page is about {page} KB, plus {pictures} KB of pictures, heavier than we'd like. Shorten the longest answers or quotes.",
   pictureWeight: "This page is about {page} KB, plus {pictures} KB of pictures. Use fewer pictures, or smaller ones.",
   pictureDescription: "{field} has no description. Say what it shows, for people who can't see it.",
+  pictureGone: "{field} was deleted, so visitors see none. Choose another picture, or take it off.",
 } as const;
 
 type CheckNames = { place?: string; field?: string; what?: string; page?: string; pictures?: string };
@@ -422,6 +423,8 @@ export const SITE_EDITOR_WORDS = {
   pickerUploaded: "Uploaded, and picked. Press Use this picture to put it on the page.",
   pickerAdded: "Added to page pictures. Your pick stays as it was; pick the new one in the list when you want it.",
   pickerDeleted: "Picture deleted.",
+  pickerListFailed: "Your page pictures didn't load, so some may be missing here.",
+  pickerRetry: "Try again",
   // View a version (SITES_FULL_EDITOR_ENABLED).
   view: "View",
   viewLabel: (n: number) => `View version ${n}`,

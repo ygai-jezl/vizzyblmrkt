@@ -117,7 +117,7 @@ export function PicturePicker({
   onTakeOff,
   onClose,
   onDeleted,
-  beforeDelete,
+  saveFirst,
 }: {
   /** The block's name, as the editor shows it. */
   blockName: string;
@@ -130,8 +130,11 @@ export function PicturePicker({
   onClose: () => void;
   /** A picture deleted, so the page stops drawing it. */
   onDeleted?: (id: string) => void;
-  /** Save the draft before a delete, so one just taken off is off on the server too; false if it didn't save. */
-  beforeDelete?: () => Promise<boolean>;
+  /**
+   * Save the draft before a delete, so a picture just taken off is off on the server too. The
+   * delete goes ahead however saving ends: the server refuses a picture its saved draft holds.
+   */
+  saveFirst?: () => Promise<unknown>;
 }) {
   const id = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -151,9 +154,11 @@ export function PicturePicker({
   // What the status line says. Each line is its own, so the same line twice is said twice. A
   // failed list says which, so only a load of that list that works takes it away.
   const [say, setSay] = useState<{ n: number; text: string; failed?: Tab }>({ n: 0, text: "" });
-  // Page pictures loads when the picker opens; a load that failed tries again when the tab is shown.
+  // Page pictures loads when the picker opens. Until a load works, the tab says some may be missing,
+  // and tries again on Try again, when it's shown again, and after an upload or copy.
   const [listTry, setListTry] = useState(0);
   const [listFailed, setListFailed] = useState(false);
+  const retryList = () => setListTry((n) => n + 1);
   const setMessage = (text: string) => setSay((was) => ({ n: was.n + 1, text }));
   const [loadingImages, setLoadingImages] = useState(false);
   const loadingRef = useRef(false);
@@ -186,6 +191,7 @@ export function PicturePicker({
       .then((out) => {
         if (!live) return;
         setPictures(out.pictures);
+        setListFailed(false);
         setSay((was) => (was.failed === "page" ? { n: was.n + 1, text: "" } : was));
       })
       .catch(() => {
@@ -232,10 +238,7 @@ export function PicturePicker({
   function show(next: Tab) {
     setTab(next);
     if (next === "images" && images === null) void loadImages(null);
-    if (next === "page" && listFailed) {
-      setListFailed(false);
-      setListTry((n) => n + 1);
-    }
+    if (next === "page" && listFailed) retryList();
   }
 
   /** Arrow keys move between the two tabs, as a tab list does. */
@@ -254,6 +257,8 @@ export function PicturePicker({
    */
   function added(picture: PagePictureChoice, before: { chosen: string | null; description: string }): boolean {
     setPictures((list) => [picture, ...(list ?? []).filter((p) => p.id !== picture.id)]);
+    // The list never loaded: load it now, so the rest of the brand's pictures show with this one.
+    if (listFailed) retryList();
     if (chosenRef.current !== before.chosen) return false;
     setChosen(picture.id);
     setDescription(descriptionRef.current === before.description ? "" : descriptionRef.current);
@@ -329,11 +334,7 @@ export function PicturePicker({
     }
     setBusy(true);
     setMessage(W.pickerWorking);
-    if (beforeDelete && !(await beforeDelete())) {
-      setBusy(false);
-      setMessage(W.pickerFailed);
-      return;
-    }
+    await saveFirst?.().catch(() => undefined);
     const res = await fetch(`${PICTURES_API}/${encodeURIComponent(picture.id)}`, { method: "DELETE" }).catch(() => null);
     setBusy(false);
     if (!res?.ok) {
@@ -393,7 +394,13 @@ export function PicturePicker({
             {/* Never turned off while busy, so the keyboard stays here; a pick meanwhile is ignored. */}
             <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" aria-disabled={busy || undefined} onChange={(e) => void upload(e)} data-yge-upload="" />
           </label>
-          {pictures !== null && pictures.length === 0 ? <p className="text-sm text-neutral-500">{W.pickerNone}</p> : null}
+          {listFailed ? (
+            <div className="flex flex-wrap items-center gap-2 text-sm" data-yge-list-failed="">
+              <span>{W.pickerListFailed}</span>
+              <Button onClick={retryList}>{W.pickerRetry}</Button>
+            </div>
+          ) : null}
+          {pictures !== null && pictures.length === 0 && !listFailed ? <p className="text-sm text-neutral-500">{W.pickerNone}</p> : null}
           {pictures && pictures.length > 0 ? (
             <fieldset className="space-y-1">
               <legend className="sr-only">{W.pickerPageTab}</legend>

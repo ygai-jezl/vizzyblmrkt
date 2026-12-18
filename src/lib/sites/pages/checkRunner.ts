@@ -11,7 +11,7 @@ import type { Tenant } from "@/lib/types/tenant";
 import { blockPageCss } from "../blocks/layouts";
 import type { PageDraft } from "../blocks/schema";
 import { pageChecks } from "./checks";
-import { pagePictures } from "./pictures";
+import { lookUpPagePictures } from "./pictures";
 
 /** About what today's form parts, the footer's fixed links and the page's frame add, in bytes. */
 export const FIXED_PARTS_BYTES = 14_000;
@@ -31,9 +31,9 @@ export async function runPageChecks(ctx: TenantContext, draft: PageDraft, campai
   const theme = await loadThemeInput(ctx, { loadTenant: async () => tenant, logos: async () => [], fonts: async () => [] });
   const tokens = pageTokens(theme, draft.look);
   const copyShows = isConsentWordingEnabled();
-  const [formHas, pictures] = await Promise.all([
+  const [formHas, looked] = await Promise.all([
     copyShows ? shownWords(ctx, campaign, tenant).then((w) => w !== null, () => false) : Promise.resolve(false),
-    pagePictures(ctx, [draft], deps).catch(() => ({})),
+    lookUpPagePictures(ctx, [draft], deps).catch(() => ({ pictures: {}, gone: [] as string[] })),
   ]);
   return pageChecks({
     draft,
@@ -43,6 +43,7 @@ export async function runPageChecks(ctx: TenantContext, draft: PageDraft, campai
     weightBytes: tokens ? estimateWeight(draft, blockPageCss(tokens, draft.blocks.map((b) => b.kind))) : 0,
     privacyPlace: place("sending").label,
     leaderboard: campaign.usesLeaderboard && campaign.leaderboardLength > 0,
-    pictures,
+    pictures: looked.pictures,
+    gonePictures: looked.gone,
   });
 }

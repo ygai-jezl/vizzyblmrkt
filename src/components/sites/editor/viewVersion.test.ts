@@ -205,6 +205,16 @@ describe("View a version", () => {
     expect([...host.querySelectorAll('[data-yge-viewing="2"] button')].map((b) => b.textContent)).toEqual([W.backToDraft]);
   });
 
+  it("says from the Versions list too that a picture in the version is gone, before restoring", async () => {
+    routes();
+    await render();
+    const restore = [...host.querySelectorAll("li button")].find((b) => b.textContent === SITE_PAGE_WORDS.restore) as HTMLButtonElement;
+    await click(restore);
+    expect(calls.some((c) => c.url === `${API}/versions/1`)).toBe(true);
+    const dialog = $('[data-yge-restore="1"]')!;
+    expect(dialog.querySelector("[data-yge-restore-gone]")?.textContent).toBe(W.restoreGone(1));
+  });
+
   it("lets a member look, with Back but no Restore", async () => {
     routes();
     await render({ canEdit: false, startEditing: false });

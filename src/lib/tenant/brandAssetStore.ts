@@ -126,7 +126,8 @@ export async function removeBrandAssetBytes(tenantId: string, category: BrandAss
       .file(keyFor(tenantId, category, filename))
       .delete({ ignoreNotFound: true });
     return true;
-  } catch {
+  } catch (err) {
+    console.error(`[brand-assets] ${category} delete failed`, err);
     return false;
   }
 }

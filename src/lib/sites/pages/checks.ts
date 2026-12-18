@@ -43,6 +43,8 @@ export interface CheckInput {
   leaderboard: boolean;
   /** The brand's page pictures the draft holds, by id; none before pictures. */
   pictures?: PagePictures;
+  /** Pictures the draft holds that were surely deleted (a read that failed isn't one). */
+  gonePictures?: readonly string[];
 }
 
 export { PAGE_PICTURES_BUDGET };
@@ -159,6 +161,13 @@ export function pageChecks(input: CheckInput): PageCheck[] {
   // Each picture the page shows: an empty description, or one with a dash or a phrase that reads as
   // AI. It's the person's own words, so the advice is about the picture and never offered to Fix
   // with Vizzy, which writes a block's words but never a description.
+  // A picture deleted since it was put on a shown block: the page draws none there.
+  const gone = new Set(input.gonePictures ?? []);
+  for (const block of input.draft.blocks) {
+    if ((block.kind !== "hero" && block.kind !== "image_band") || !block.picture || !gone.has(block.picture.id)) continue;
+    if (block.kind === "image_band" && block.hidden) continue;
+    on("picture_gone", block.id, false, checkLine(CHECK_WORDS.pictureGone, { field: `The ${BLOCK_NAMES[block.kind]}'s picture` }));
+  }
   const pictures = shownPictures(input.draft, input.pictures);
   for (const p of pictures) {
     if (!p.description) on("picture_description", p.blockId, false, checkLine(CHECK_WORDS.pictureDescription, { field: p.field }));

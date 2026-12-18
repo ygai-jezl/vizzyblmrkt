@@ -42,7 +42,7 @@ import { sitePageError } from "./SitePageCard";
 import { RestoreDialog, versionShortDay, VersionsTab } from "./VersionsTab";
 
 // A restore opened while looking at a version (from: "view") is drawn under that version.
-type Dialog = { kind: "publish" } | { kind: "restore"; version: number; from?: "view" } | null;
+type Dialog = { kind: "publish" } | { kind: "restore"; version: number; from?: "view"; gone?: number } | null;
 
 /** Whether two drafts hold the same look and words: both come from the same schema, in its order. */
 export function sameDraftWords(a: PageDraft, b: PageDraft): boolean {
@@ -511,6 +511,21 @@ export function SitePageView({
   const restore = (version: number) =>
     void send("restore", { version, expectVersion: view.liveVersion ?? 0, expectUpdatedAt: autosave.state.updatedAt }, (n) => sitePageLine(SITE_PAGE_WORDS.restored, { n }));
 
+  /**
+   * Restore from the Versions list. In the full editor it first finds how many of the version's
+   * pictures were deleted since, so the dialog says so as View's does; if that read fails, the
+   * dialog opens without it, and the checks say so after.
+   */
+  async function askRestore(n: number) {
+    if (!full) {
+      setDialog({ kind: "restore", version: n });
+      return;
+    }
+    const res = await fetch(`${api}/versions/${n}`, { cache: "no-store" }).catch(() => null);
+    const out = (res?.ok ? await res.json().catch(() => null) : null) as { version?: SitePageVersionView } | null;
+    setDialog({ kind: "restore", version: n, gone: out?.version?.gonePictures ?? 0 });
+  }
+
   /** View: fetch one version and draw it in place of the draft. */
   async function openVersion(n: number) {
     setOpening(n);
@@ -859,7 +874,7 @@ export function SitePageView({
                   blockName={SITE_EDITOR_WORDS.blocks[pickerFor.kind]}
                   current={pickerFor.picture ?? null}
                   held={pictureIdsOf(draft)}
-                  beforeDelete={async () => (await autosave.whenSaved()) === "saved"}
+                  saveFirst={autosave.whenSaved}
                   onDeleted={(deleted) => {
                     setPictures(({ [deleted]: _deleted, ...rest }) => rest);
                     setGone((g) => new Set([...g, deleted]));
@@ -897,7 +912,8 @@ export function SitePageView({
         busy={busy}
         allSaved={allSaved}
         restoring={dialog?.kind === "restore" && dialog.from !== "view" ? dialog.version : null}
-        onRestore={(version) => setDialog({ kind: "restore", version })}
+        restoringGone={dialog?.kind === "restore" && dialog.from !== "view" ? dialog.gone : undefined}
+        onRestore={(version) => void askRestore(version)}
         onConfirm={restore}
         onCancel={() => setDialog(null)}
         onView={full ? (version) => void openVersion(version) : undefined}

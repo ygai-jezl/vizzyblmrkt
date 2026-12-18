@@ -197,6 +197,8 @@ describe("runPageChecks", () => {
     const blank = PageDraftSchema.parse({ ...page, blocks: page.blocks.map((b) => (b.kind === "hero" || b.kind === "image_band") && b.picture ? { ...b, picture: { ...b.picture, description: "" } } : b) });
     const checks = await runPageChecks(ctx, blank, { ...campaign, usesLeaderboard: true, leaderboardLength: 5 } as Campaign, brand, { db: fake as unknown as FirestoreLike });
     expect(checks.filter((c) => c.code === "picture_description").map((c) => c.message)).toEqual(["The Hero's picture has no description. Say what it shows, for people who can't see it."]);
+    // Another brand's picture is gone as far as this brand's page is concerned.
+    expect(checks.filter((c) => c.code === "picture_gone").map((c) => c.message)).toEqual(["The Image band's picture was deleted, so visitors see none. Choose another picture, or take it off."]);
   });
 
   it("advises when this copy shows no consent words", async () => {
@@ -255,6 +257,17 @@ describe("pictures", () => {
     const heading = pageChecks(input({ draft: draft({ heading: "Plants - that talk", picture: { id: A, description: "A fern" } }), pictures: { [A]: pic(1000) } }));
     expect(heading.map((c) => c.code)).toEqual(["house_words"]);
     expect(blockToFix(heading[0]!, draft({ heading: "Plants - that talk" }))?.kind).toBe("hero");
+  });
+
+  it("advises on a picture deleted since it was put on a shown block, and nothing on a hidden band's", () => {
+    const checks = pageChecks(input({ draft: withPictures(A, { id: B, description: "A shelf" }), pictures: {}, gonePictures: [A, B] }));
+    expect(checks.map((c) => [c.code, c.blockId, c.stops, c.message])).toEqual([
+      ["picture_gone", "hero", false, "The Hero's picture was deleted, so visitors see none. Choose another picture, or take it off."],
+      ["picture_gone", "image_band", false, "The Image band's picture was deleted, so visitors see none. Choose another picture, or take it off."],
+    ]);
+    expect(pageChecks(input({ draft: withPictures(null, { id: B, description: "A shelf", hidden: true }), pictures: {}, gonePictures: [B] }))).toEqual([]);
+    // A picture that only failed to read is never called deleted.
+    expect(pageChecks(input({ draft: withPictures(A, null), pictures: {}, gonePictures: [] }))).toEqual([]);
   });
 
   it("aims the browser's shrinking under the weight advice", () => {

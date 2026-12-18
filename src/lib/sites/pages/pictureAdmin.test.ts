@@ -110,7 +110,7 @@ describe("the gate", () => {
     expect((await handleUploadPagePicture(upload(jpeg(10, 10)), deps)).status).toBe(403);
     expect((await handleDeletePagePicture(req("DELETE"), OURS, deps)).status).toBe(403);
     expect(store.storeBrandAsset).not.toHaveBeenCalled();
-    expect(store.deleteBrandAssetBytes).not.toHaveBeenCalled();
+    expect(store.removeBrandAssetBytes).not.toHaveBeenCalled();
   });
 
   it("refuses a request from another site", async () => {

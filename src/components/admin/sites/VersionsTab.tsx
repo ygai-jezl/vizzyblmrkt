@@ -55,6 +55,7 @@ export function VersionsTab({
   busy,
   allSaved,
   restoring,
+  restoringGone,
   onRestore,
   onConfirm,
   onCancel,
@@ -70,6 +71,8 @@ export function VersionsTab({
   allSaved: boolean;
   /** The version the restore dialog is open for, or null. */
   restoring: number | null;
+  /** How many of its pictures were deleted since, when known, so the dialog says so. */
+  restoringGone?: number;
   onRestore: (version: number) => void;
   onConfirm: (version: number) => void;
   onCancel: () => void;
@@ -116,7 +119,7 @@ export function VersionsTab({
           ))}
         </ul>
       )}
-      {restoring !== null ? <RestoreDialog version={restoring} busy={busy} allSaved={allSaved} onConfirm={onConfirm} onCancel={onCancel} /> : null}
+      {restoring !== null ? <RestoreDialog version={restoring} gone={restoringGone} busy={busy} allSaved={allSaved} onConfirm={onConfirm} onCancel={onCancel} /> : null}
     </Section>
   );
 }

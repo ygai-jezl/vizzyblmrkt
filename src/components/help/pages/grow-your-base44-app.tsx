@@ -102,7 +102,8 @@ export default function GrowYourBase44AppHelp({ ideaWords = isIdeaWordsEnabled()
         arrives. If the step says <strong>{CW.publish.wrongTitle}</strong>, a call used a different secret, most often because Base44
         has an old or mistyped one: copy it again, replace{" "}
         <C>{BASE44_SECRET}</C> in Base44&apos;s <strong>Secrets</strong>, publish, then sign in again. The key id and YouGrow&apos;s
-        address are already in the prompt, and under <strong>{CW.details}</strong>. What the AI reads is in{" "}
+        address are already in the prompt, and under <strong>{CW.details}</strong>: your app sends the key id with its secret on
+        every call, so YouGrow knows which product the call is for. What the AI reads is in{" "}
         <Open href="/developers/base44">Apps built with Base44</Open>.
       </P>
 

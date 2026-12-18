@@ -126,6 +126,7 @@ export function Base44Connection({
       <details className="border-t border-neutral-200 pt-3 text-xs text-neutral-600 dark:border-neutral-800 dark:text-neutral-400">
         <summary className="cursor-pointer">{BASE44_WORDS.connect.details}</summary>
         <div className="mt-2 space-y-2">
+          <p>{BASE44_WORDS.connect.detailsWhy}</p>
           <CopyField label={BASE44_WORDS.connect.keyId} value={connection.keyId} />
         </div>
       </details>

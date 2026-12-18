@@ -130,10 +130,12 @@ export function introNamesFrom(records: readonly IntroRecord[]): IntroNames {
     const introducer = introducerName(r.routeIn.replace(LINK, " ").replace(/\S+@\S+/g, " "), r.firm);
     const theirs = fieldNames({ name: r.name, firm: r.firm, introducer }, isEverydayName);
     scrubbers.push({ scrub, check: identityScrubber({ name: theirs.checkName, email: r.email }), parts: partsOf(r.name, r.email) });
-    // The introducer as a person, from the words Route in writes as a name.
-    if (theirs.introducer) {
-      const theirScrub = identityScrubber({ name: theirs.introducer });
-      scrubbers.push({ scrub: theirScrub, check: theirScrub, parts: partsOf(theirs.introducer, null) });
+    // The introducer as a person, from the words Route in writes as a name: as written, and with a
+    // surname cut at an elision by its stem ("Ana D'Sa", "Ana Sa"), each read in order.
+    for (const name of [theirs.introducer, theirs.introducerStems]) {
+      if (!name) continue;
+      const theirScrub = identityScrubber({ name });
+      scrubbers.push({ scrub: theirScrub, check: theirScrub, parts: partsOf(name, null) });
     }
     sets.push(theirs.names);
     own.set(r.id, theirs.own);

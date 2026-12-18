@@ -358,7 +358,7 @@ export function joinNameSets(...sets: NameSet[]): NameSet {
 export function fieldNames(
   person: { name: string; firm: string; introducer: string },
   isEnglishEveryday: (f: string) => boolean,
-): { names: NameSet; takeOut: Set<string>; takeOutCap: Set<string>; own: Set<string>; introducer: string; checkName: string } {
+): { names: NameSet; takeOut: Set<string>; takeOutCap: Set<string>; own: Set<string>; introducer: string; introducerStems: string; checkName: string } {
   const isEveryday = (f: string) => isEnglishEveryday(f) || OTHER_EVERYDAY.has(f);
   const isFieldEveryday = (f: string) => isEnglishEveryday(f) || OTHER_EVERYDAY_FIELD.has(f);
   const names = emptyNameSet();
@@ -456,23 +456,27 @@ export function fieldNames(
   }
   // The introducer as a person: Route in's words written as a name that aren't how-words or channels
   // ("Tom" from "Tom introduced us over email last week", nothing from "LinkedIn message").
-  // A word cut at an elision goes whole where the whole is written as a name, as before ("D'Hoop",
-  // not "dall'Università", whose "dall" would read as a part of the name), and by its stem too
-  // unless that is a plain word ("Amato").
-  const asPerson = introducer
-    .filter((w) => (capitalised(w.base) || caseless(w.base)) && !COMMON.has(nameFold(w)))
-    .flatMap((w) => {
-      if (w.at === w.from) return [w.base];
-      const whole = `${person.introducer.slice(w.from, w.at)}${w.base}`;
-      return [...(capitalised(whole) ? [whole] : []), ...(COMMON.has(w.f) ? [] : [w.base])];
-    });
+  // Their name goes to the scrubber in order, as before, so it reads run together too ("anadsa"): a
+  // word cut at an elision whole where the whole is written as a name ("Ana D'Sa"; not
+  // "dall'Università", whose "dall" would read as a part of the name). A second copy puts the stem
+  // in its place unless that is a plain word ("Ana Sa"), so no copy holds a word twice.
+  const kept = introducer.filter((w) => (capitalised(w.base) || caseless(w.base)) && !COMMON.has(nameFold(w)));
+  const wholeOf = (w: Word) => `${person.introducer.slice(w.from, w.at)}${w.base}`;
+  const asWritten = kept.flatMap((w) =>
+    w.at === w.from ? [w.base] : capitalised(wholeOf(w)) ? [wholeOf(w)] : COMMON.has(w.f) ? [] : [w.base],
+  );
+  const asStems = kept.flatMap((w) =>
+    w.at === w.from ? [w.base] : !COMMON.has(w.f) ? [w.base] : capitalised(wholeOf(w)) ? [wholeOf(w)] : [],
+  );
+  const written = asWritten.join(" ");
+  const stems = asStems.join(" ");
   // Their name for the check on what the model writes, without particles, so "de la" alone names nobody.
   // A surname cut at an elision goes whole, as before ("D'Amico", not "Amico").
   const checkName = wordsOf(person.name)
     .filter((w) => !lowerCase(w.base) && !NAME_WORDS.has(w.f))
     .map((w) => `${person.name.slice(w.from, w.at)}${w.base}`)
     .join(" ");
-  return { names, takeOut, takeOutCap, own, introducer: asPerson.join(" "), checkName };
+  return { names, takeOut, takeOutCap, own, introducer: written, introducerStems: stems === written ? "" : stems, checkName };
 }
 
 /**

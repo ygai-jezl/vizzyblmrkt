@@ -1397,3 +1397,26 @@ describe("Route in written as prose, with a particle or small words, and an addr
     expect(scrub(namedIn(names, [toSide(body)]), 0, body)).not.toMatch(/mark/i);
   });
 });
+
+describe("an introducer whose surname is cut at an apostrophe, written run together", () => {
+  // Made-up investors Nell Testbrook and Uri Testvale, introduced by the made-up Ana D'Sa and Ivo Un'Ape.
+  const records = [
+    { id: "ct_0", name: "Nell Testbrook", email: null, firm: "Pine Seed Fund", routeIn: "Intro via Ana D'Sa" },
+    { id: "ct_1", name: "Uri Testvale", email: null, firm: "Brook Capital", routeIn: "Intro via Ivo Un'Ape" },
+  ];
+  const names = introNamesFrom(records);
+  const toSide = (body: string) => ({ channel: "linkedin" as const, subject: "", body, offered: { subject: "", body: "Hi there, we build clinic scheduling. Open to a call?" } });
+
+  it("takes the name out run together, either way round and by its stem", () => {
+    const body = "Hi Nell, anadsa suggested I write; she is dsaana or anasa on chat. We build clinic scheduling. Open to a call?";
+    const named = namedIn(names, [toSide(body)]);
+    expect(scrubIntroText(body, names.people.get("ct_0")!, names, named, names.own.get("ct_0"))).not.toMatch(/anadsa|dsaana|anasa/i);
+  });
+
+  it("refuses a rule or example naming them run together", () => {
+    const named = namedIn(names, [toSide("Hi Uri, we build clinic scheduling. Open to a call?")]);
+    expect(namesSomeone("Mention anadsa first.", names, named)).toBe(true);
+    expect(namesSomeone("Hi [name], ivounape suggested I write.", names, named, { example: true })).toBe(true);
+    expect(namesSomeone("Keep the note short.", names, named)).toBe(false);
+  });
+});

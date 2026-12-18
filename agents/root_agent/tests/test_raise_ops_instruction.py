@@ -39,13 +39,81 @@ def test_cap_table_rule_reaches_every_raise_write_on_every_turn():
     assert "\N{EM DASH}" not in RAISE_CAP_TABLE_INSTRUCTION and "\N{EN DASH}" not in RAISE_CAP_TABLE_INSTRUCTION and " - " not in RAISE_CAP_TABLE_INSTRUCTION
 
 
-def test_every_raise_write_tells_vizzy_to_relay_the_cap_table_notice():
+# Raise Ops tools that send a POST whose server route runs no cap table check, each with why. Any
+# other tool that sends one must tell Vizzy to relay the notice, so a new write is covered or named.
+NOT_CAP_CHECKED = {
+    "investor_fields_propose": "a suggestion to an investor's fields, which a person approves",
+    "investor_fit_read": "a read that posts its filter",
+    "shortlist_propose": "a suggested list of firms, which a person approves",
+    "room_propose": "a suggested data room status, which a person approves",
+    "answer_raise_application": "an application's answers, which the cap table check doesn't read",
+}
+
+
+def _sends(module, _known: "dict | None" = None) -> set[str]:
+    """The module's functions that send anything but a GET (the clients' `_request` with another
+    method, or their `_post`), themselves or through another function, the module's or one it calls."""
+    import ast
+    import inspect
+
+    known = {} if _known is None else _known
+    if module.__name__ in known:
+        return known[module.__name__]
+    known[module.__name__] = sends = set()
+    calls: dict[str, set[str]] = {}
+    for fn in ast.parse(inspect.getsource(module)).body:
+        if not isinstance(fn, ast.FunctionDef):
+            continue
+        calls[fn.name] = set()
+        for node in ast.walk(fn):
+            if not isinstance(node, ast.Call):
+                continue
+            f = node.func
+            other = getattr(module, f.value.id, None) if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) else None
+            if inspect.ismodule(other) and other.__name__.startswith("root_agent_pkg") and f.attr in _sends(other, known):
+                sends.add(fn.name)
+            name = f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else ""
+            calls[fn.name].add(name)
+            method = node.args[0] if node.args else None
+            if name in ("_post", "_put", "_patch", "_delete") or (name == "_request" and not (isinstance(method, ast.Constant) and method.value == "GET")):
+                sends.add(fn.name)
+    while True:
+        more = {name for name, called in calls.items() if name not in sends and called & sends}
+        if not more:
+            return sends
+        sends |= more
+
+
+def _raise_tools_that_send() -> dict:
+    """Each public Raise Ops tool that calls a client function that sends, found from the source."""
+    import ast
+    import inspect
+
     from root_agent_pkg.sub_agents.raise_ops.tools import raise_tools as t
 
-    writes = (t.draft_raise_doc, t.revise_raise_doc, t.copy_raise_doc_for_fund, t.add_raise_faq_questions, t.answer_raise_faq, t.draft_raise_update, t.revise_raise_update)
-    for tool in writes:
+    sends = {}
+    for fn in ast.parse(inspect.getsource(t)).body:
+        if not isinstance(fn, ast.FunctionDef) or fn.name.startswith("_") or "tool_context" not in {a.arg for a in fn.args.args + fn.args.kwonlyargs}:
+            continue
+        for node in ast.walk(fn):
+            f = node.func if isinstance(node, ast.Call) else None
+            module = getattr(t, f.value.id, None) if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) else None
+            if inspect.ismodule(module) and f.attr in _sends(module):
+                sends[fn.name] = getattr(t, fn.name)
+    return sends
+
+
+def test_every_raise_write_tells_vizzy_to_relay_the_cap_table_notice():
+    tools = _raise_tools_that_send()
+    # The finder sees the writes the cap table check reads, and the list above names only tools that send.
+    for name in ("draft_raise_doc", "revise_raise_doc", "copy_raise_doc_for_fund", "add_raise_faq_questions", "answer_raise_faq", "draft_raise_update", "revise_raise_update"):
+        assert name in tools, name
+    assert set(NOT_CAP_CHECKED) <= set(tools), set(NOT_CAP_CHECKED) - set(tools)
+    for name, tool in tools.items():
+        if name in NOT_CAP_CHECKED:
+            continue
         doc = _flat(tool.__doc__ or "")
-        assert "with `capnotice`, the cap table couldn't be read, so this went through unchecked: tell the person in its words, every time." in doc, tool.__name__
+        assert "with `capnotice`, the cap table couldn't be read, so this went through unchecked: tell the person in its words, every time." in doc, name
 
 
 def test_another_language_comes_first():

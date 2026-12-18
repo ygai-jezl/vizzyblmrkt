@@ -546,15 +546,15 @@ const SIGN = "[^\\P{Sc}\u00a2]";
 // ("MEUR 19,85"), only at the start of a word, so "fraud 12" names no AUD, and kr or fr never after a dot either, so "naver.co.kr 24/7"
 // names no krona ("c.USD 19.85M" is US dollars); or any currency sign.
 const PRE = `(?<pre>(?<!${LETTER})(?:us\\$|ca\\$|au\\$|nz\\$|hk\\$|[casr]\\$|rs\\.?(?=${H}?\\d)|(?<!\\.)kr\\.?(?=${H}?\\d)|rmb(?=${H}?\\d)|euros?(?=${H}?\\d)|rupees?(?=${H}?\\d)|(?:${FUSED_WORDS})(?=${H}?\\d)|(?<!\\.)s?fr\\.?(?=${H}?\\d)|r(?=${H}?\\d))|${SIGN}|(?<!${LETTER})(?:${CODES})(?=${H}|\\d)|\\((?:${CODES})\\)(?=${H}?\\d))?${H}?`;
-// Lakh groups (15,00,000, kept only with ₹ or INR), comma groups, apostrophe groups (12'000'000), space
+// Lakh groups (15,00,000, kept only with ₹ or INR, and whole before a comma: "₹15,00,000, from"), comma groups, apostrophe groups (12'000'000), space
 // groups of exactly three digits after the first, as many as there are ("10 240 000 2 classes" is
 // 10,240,000 and 2; two groups then four digits are a phone number, "415 555 0132", see digitsFound), two or more
-// dot groups (10.234.567), digits and a fraction sign ("1\u00bd"), or plain digits with one decimal mark ("0,01985", never 0,019 and 85). After
+// dot groups (10.234.567), digits and a fraction sign or a fraction sign alone ("1\u00bd", "\u00be million"), or plain digits with one decimal mark ("0,01985", never 0,019 and 85). After
 // a currency sign, a decimal with no leading zero too ($.21). Never the middle of a number: no digit,
 // dot or comma before it (a dot only after Rs that starts a word, as in Rs.1,98,50,000, never Mrs. or
 // hrs.), and no apostrophe group mark after a digit; a quote before a number ('19.85M USD') is fine.
 // After a plus sign, only a phone number's shapes are never read (see digitsFound).
-const NUM = `(?<![\\d,])(?<!(?<!(?<!${LETTER})rs)\\.)(?<!\\d['\\u2019])(?<num>\\d{1,2}(?:,\\d{2})+,\\d{3}(?![\\d,])(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d{3}){2,}(?:,\\d+)?|\\d{1,3}(?:,\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:['\\u2019]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d+[\\u00bc-\\u00be\\u2150-\\u215e]|\\d+(?:[.,]\\d+)?|(?<=${SIGN})\\.\\d+)`;
+const NUM = `(?<![\\d,])(?<!(?<!(?<!${LETTER})rs)\\.)(?<!\\d['\\u2019])(?<num>\\d{1,2}(?:,\\d{2})+,\\d{3}(?!\\d|,\\d)(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d{3}){2,}(?:,\\d+)?|\\d{1,3}(?:,\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:['\\u2019]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d{1,3}(?:[ \\u00a0\\u202f]\\d{3})+(?!\\d)(?:\\.\\d+)?|\\d*[\\u00bc-\\u00be\\u2150-\\u215e]|\\d+(?:[.,]\\d+)?|(?<=${SIGN})\\.\\d+)`;
 const LAKHS = /^\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d+)?$/;
 /** One dot group: a decimal or a group of thousands ("410.000"). */
 const DOT_GROUP = /^\d{1,3}\.\d{3}$/;
@@ -1176,10 +1176,11 @@ const JOIN = /^[ \t]{0,8}$/;
 
 /**
  * Between the two bounds of a range: a hyphen or an en dash with no spaces ("10-12", "1.5\u20132M"), a
- * tilde or a wave dash, or "to" in a brand language, with spaces ("1,5 bis 2", "1.5\u301c2", "1.5\u304b\u30892").
+ * tilde or a wave dash, or "to" or "or" in a brand language, with spaces ("1,5 bis 2", "1.5 or 2",
+ * "1,5 lub 2", "1.5\u301c2", "1.5\u304b\u30892"). Dutch "of" is left out, as English "10 of 12 million" is no range.
  * A spaced dash, or an em dash, sets two things apart ("Chapter 10 \u2014 15 million reasons", "Step 12 - 20M rows").
  */
-const RANGE_TO = /^(?:[-\u2013]|[^\S\r\n]*(?:[~\u301c]|\u304b\u3089)[^\S\r\n]*|[^\S\r\n]+(?:to|bis|\u00e0|a|al|at\u00e9|tot|till|til|do)[^\S\r\n]+)$/iu;
+const RANGE_TO = /^(?:[-\u2013]|[^\S\r\n]*(?:[~\u301c]|\u304b\u3089)[^\S\r\n]*|[^\S\r\n]*(?:\u307e\u305f\u306f|\ub610\ub294)[^\S\r\n]*|[^\S\r\n]+(?:to|bis|\u00e0|a|al|at\u00e9|tot|till|til|do|or|oder|ou|o|eller|tai|lub)[^\S\r\n]+)$/iu;
 /** Or "and", when "between" is right before the lower bound ("between 1.5 and 2 million", "zwischen 1,5 und 2 Millionen"). */
 const RANGE_AND = /^[^\S\r\n]+(?:and|und|et|y|e|en|och|og|ja|i)[^\S\r\n]+$/iu;
 const BETWEEN = /(?:between|zwischen|entre|tra|fra|tussen|mellan|mellem|mi\u0119dzy)[^\S\r\n]+$/iu;

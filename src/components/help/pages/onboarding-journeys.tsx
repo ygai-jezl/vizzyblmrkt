@@ -4,6 +4,7 @@ import { isEditModeEmailsEnabled, isEditModeVizzyEnabled } from "@/lib/content/e
 import { isConsentCheckEnabled, isConsentRecordEnabled } from "@/lib/consent/flags";
 import { WHY_SENTENCE } from "@/lib/consent/words";
 import type { HelpBodyProps } from "@/lib/help/pages";
+import { isWhatsNewBlockEnabled } from "@/lib/lifecycle/flags";
 
 /**
  * With every send asking the consent record (`consentCheck` and `consentRecord`, CONSENT_CHECK_ENABLED,
@@ -81,6 +82,14 @@ export default function OnboardingJourneysHelp({ consentRecord = isConsentRecord
           and ask, or ask with nothing selected for edits across the email. Vizzy keeps every merge value and{" "}
           <code>{"{{block}}"}</code> line as it is, and nothing is saved until you press <strong>Done</strong>, then{" "}
           <strong>Save draft</strong> (<Open href="/help/write-and-schedule#write">how Vizzy edits work</Open>).
+        </P>
+      ) : null}
+      {isWhatsNewBlockEnabled() ? (
+        <P>
+          To tell people what changed in your product lately, put <code>{"{{block.whats_new}}"}</code> on a line of its own. It
+          shows your product&apos;s newest What&apos;s new section approved in the last 14 days, the same for everyone. With none,
+          it shows nothing and the email still goes, so keep the words around it true either way. Sections come from{" "}
+          <Open href="/help/whats-new-from-pull-requests">What&apos;s new from pull requests</Open>.
         </P>
       ) : null}
 

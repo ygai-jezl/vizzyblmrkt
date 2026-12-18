@@ -3,7 +3,7 @@ import type { AiUsage } from "@/lib/agents/gemini";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { analysePulls, isBacked, saysOff, verdictsFromAnswer } from "./analyse";
-import { candidateBlock, candidatesFrom, MAX_CANDIDATES, type Candidate } from "./candidates";
+import { candidateBlock, candidatesFrom, MAX_CANDIDATES, SORT_BATCH, type Candidate } from "./candidates";
 import { presortFiles, presortPull } from "./presort";
 import { WHATS_NEW_EXAMPLES } from "./testing/examples";
 import { knownNames, latestMap, vocabularyOf, vocabularyText } from "./vocabulary";
@@ -208,6 +208,27 @@ describe("analysePulls", () => {
       expect(Object.values(a.verdicts).every((v) => v.kind === "unclear" && v.reason === "ai_unavailable")).toBe(true);
       expect(Object.keys(a.verdicts)).toHaveLength(cands.length);
     }
+  });
+
+  it("sorts a busy week SORT_BATCH to a call, side by side, and keeps what each call sorted", async () => {
+    const base = cands[0]!;
+    const many: Candidate[] = Array.from({ length: SORT_BATCH * 2 + 20 }, (_, i) => ({ ...base, ref: `P${i + 1}`, number: 1000 + i }));
+    const generate = vi.fn(async (prompt: string) => {
+      const refs = [...prompt.matchAll(/^(P\d+) \(acme-example\/app\)$/gm)].map((m) => m[1]!);
+      // The second call fails: only its pull requests are left unclear.
+      if (refs.includes(`P${SORT_BATCH + 1}`)) return null;
+      return JSON.stringify({ pulls: refs.map((ref) => ({ ref, kind: "feature", off: false, why: "New.", backing: "CSV export" })), groups: [{ refs: refs.slice(0, 2) }] });
+    });
+    const a = await analysePulls(many, VOCAB, { usage, generate });
+    expect(generate).toHaveBeenCalledTimes(3);
+    const sizes = generate.mock.calls.map(([prompt]) => ((prompt as string).match(/^P\d+ \(acme-example\/app\)$/gm) ?? []).length);
+    expect(sizes).toEqual([SORT_BATCH, SORT_BATCH, 20]);
+    expect(Object.keys(a.verdicts)).toHaveLength(many.length);
+    expect(a.verdicts.P1).toMatchObject({ kind: "feature", evidence: "CSV export" });
+    expect(a.verdicts[`P${SORT_BATCH + 1}`]).toMatchObject({ kind: "unclear", reason: "ai_unavailable" });
+    expect(a.verdicts[`P${SORT_BATCH * 2 + 1}`]).toMatchObject({ kind: "feature" });
+    expect(a.groups).toEqual([["P1", "P2"], [`P${SORT_BATCH * 2 + 1}`, `P${SORT_BATCH * 2 + 2}`]]);
+    expect(a.sorted).toBe(false);
   });
 
   it("calls nothing when there is nothing to sort", async () => {

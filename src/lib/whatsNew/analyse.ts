@@ -2,7 +2,7 @@ import { z } from "zod";
 import { generateJsonWithSchema, parseFirstJson, type AiUsage } from "@/lib/agents/gemini";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { WHATS_NEW_KINDS, type WhatsNewKind } from "@/lib/types/whatsNew";
-import { candidateBlock, wordsOf, type Candidate, type Generate } from "./candidates";
+import { candidateBlock, SORT_BATCH, wordsOf, type Candidate, type Generate } from "./candidates";
 import { evidenceOf } from "./clean";
 import { vocabularyText, type ProductVocabulary } from "./vocabulary";
 
@@ -18,8 +18,10 @@ import { vocabularyText, type ProductVocabulary } from "./vocabulary";
  * - a pull request the answer leaves out is unclear;
  * - a pull request that says it ships turned off is marked off, by the model or by plain words.
  *
- * Without the model, or on any failure, every pull request is unclear and the card says it
- * couldn't be sorted, so a person ticks in what to write about.
+ * At most SORT_BATCH pull requests go in one call; a busy week takes a few calls, side by side, and
+ * a group only joins pull requests sorted in the same call. Without the model, or on any failure,
+ * every pull request of that call is unclear and the card says they couldn't all be sorted, so a
+ * person ticks in what to write about.
  */
 
 export const ANALYSE_PROMPT = { id: "whats_new.analyse", version: 1 } as const;
@@ -150,9 +152,23 @@ export interface AnalyseDeps {
   generate?: Generate;
 }
 
-/** Sort the pull requests with the model. Never throws: on any failure every one is unclear. */
+/**
+ * Sort the pull requests with the model, SORT_BATCH to a call, the calls side by side. Never
+ * throws: on any failure every pull request of that call is unclear, and `sorted` is false.
+ */
 export async function analysePulls(candidates: readonly Candidate[], vocabulary: ProductVocabulary, deps: AnalyseDeps): Promise<Analysis> {
   if (!candidates.length) return { verdicts: {}, groups: [], sorted: true };
+  const batches: Candidate[][] = [];
+  for (let i = 0; i < candidates.length; i += SORT_BATCH) batches.push(candidates.slice(i, i + SORT_BATCH));
+  const parts = await Promise.all(batches.map((b) => analyseBatch(b, vocabulary, deps)));
+  return {
+    verdicts: Object.assign({}, ...parts.map((a) => a.verdicts)) as Record<string, PullVerdict>,
+    groups: parts.flatMap((a) => a.groups),
+    sorted: parts.every((a) => a.sorted),
+  };
+}
+
+async function analyseBatch(candidates: readonly Candidate[], vocabulary: ProductVocabulary, deps: AnalyseDeps): Promise<Analysis> {
   const prompt = renderPrompt(ANALYSE_PROMPT.id, {
     product_name: vocabulary.productName.replace(/"/g, "'") || "the product",
     vocabulary: vocabularyText(vocabulary),

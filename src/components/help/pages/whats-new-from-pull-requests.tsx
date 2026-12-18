@@ -13,6 +13,8 @@ import { WHATS_NEW_WORDS as W } from "@/lib/whatsNew/words";
 /** A draft's price in AI credits and the drafts a product may make a day (credits.ts, types/whatsNew.ts; help.test.ts checks both). */
 export const WHATS_NEW_HELP_CREDITS = 5;
 export const WHATS_NEW_HELP_A_DAY = 10;
+/** Pull requests AI sorts in one draft: MAX_CANDIDATES in src/lib/whatsNew/candidates.ts. */
+export const WHATS_NEW_HELP_SORTED = 150;
 
 export default function WhatsNewFromPullRequestsHelp() {
   return (
@@ -100,6 +102,11 @@ export default function WhatsNewFromPullRequestsHelp() {
       <P>
         A pull request that says it ships turned off stays unticked, marked &quot;{W.off}&quot; A shop selling plants would see the same
         thing: a merged change called &quot;Add gift wrapping at checkout&quot; becomes a line, and &quot;Update dependencies&quot; is left out.
+      </P>
+      <P>
+        When AI finds pull requests that make one change together and one of them says it ships turned off, the whole change
+        waits, marked &quot;{W.reasons.group_off}&quot; AI sorts up to {WHATS_NEW_HELP_SORTED} pull requests in one draft. Any
+        more are marked &quot;{W.reasons.not_analysed}&quot; for you to sort.
       </P>
 
       <H2 id="draft">Draft and approve it each week</H2>

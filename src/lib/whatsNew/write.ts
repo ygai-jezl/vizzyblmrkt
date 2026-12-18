@@ -12,7 +12,8 @@ import { vocabularyText, type ProductVocabulary } from "./vocabulary";
 /**
  * What's new's writer (Work task 39). What gets written is chosen by code, never by the model:
  * features and improvements that don't say they ship turned off, plus anything a person ticked in,
- * minus anything they ticked out. Pull requests grouped by the sorter become one change. Then one
+ * minus anything they ticked out. Pull requests grouped by the sorter become one change, and when
+ * one of a group says it ships turned off the whole group waits, unless a person ticks it in. Then one
  * model call (whats_new.write, in the brand's language) writes a line for each change, and code:
  *
  * - keeps only the refs of the change a line was given, each ref on one line; a line left with no
@@ -51,8 +52,24 @@ export function writtenByDefault(v: { kind: WhatsNewKind; off: boolean }): boole
 }
 
 /**
+ * The refs a group holds back: the rest of a group in which one pull request says it ships turned
+ * off and no person ticked that one in. A small change to a feature that is still off would
+ * otherwise read as news. A person can still tick any of them in. Pure.
+ */
+export function heldByOffGroup(analysis: Pick<Analysis, "verdicts" | "groups">, ticks: { in?: readonly string[] } = {}): Set<string> {
+  const tickedIn = new Set(ticks.in ?? []);
+  const held = new Set<string>();
+  for (const g of analysis.groups) {
+    if (!g.some((r) => analysis.verdicts[r]?.off && !tickedIn.has(r))) continue;
+    for (const r of g) if (!analysis.verdicts[r]?.off) held.add(r);
+  }
+  return held;
+}
+
+/**
  * The changes to write, from the sorter's verdicts and a person's ticks, new things first. A group
- * is one change made of its refs that are in, with the newest kind among them. Pure.
+ * is one change made of its refs that are in, with the newest kind among them; a group with one
+ * that is off waits (heldByOffGroup). Pure.
  */
 export function changesToWrite(
   candidates: readonly Candidate[],
@@ -61,9 +78,11 @@ export function changesToWrite(
 ): Change[] {
   const tickedIn = new Set(ticks.in ?? []);
   const tickedOut = new Set(ticks.out ?? []);
+  const held = heldByOffGroup(analysis, ticks);
   const isIn = (ref: string) => {
     if (tickedOut.has(ref)) return false;
     if (tickedIn.has(ref)) return true;
+    if (held.has(ref)) return false;
     const v = analysis.verdicts[ref];
     return !!v && writtenByDefault(v);
   };

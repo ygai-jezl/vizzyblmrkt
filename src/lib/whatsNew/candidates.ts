@@ -9,8 +9,12 @@ import { releaseNoteOf } from "./releaseNote";
  * request it was sent. The model calls spend under the purpose whats_new, metered in draft.ts. Pure.
  */
 
-/** Pull requests sent to the model in one draft, at most; any more are left for a person to sort. */
-export const MAX_CANDIDATES = 50;
+/** Pull requests in one sorting call: a busy week takes more than one call, run side by side. */
+export const SORT_BATCH = 50;
+/** Sorting calls in one draft, at most. */
+export const SORT_BATCHES = 3;
+/** Pull requests the model sorts in one draft, at most; any more are left for a person to sort. */
+export const MAX_CANDIDATES = SORT_BATCH * SORT_BATCHES;
 /** File paths shown for one pull request, at most. */
 export const PATHS_SHOWN = 30;
 /** Characters of a description in the writer's and the checker's prompts (the sorter gets MAX_MODEL_CHARS). */

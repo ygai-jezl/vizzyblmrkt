@@ -27,7 +27,7 @@ import { readProductPulls, type ProductRead, type ReadDeps, type ReadPull, type 
 import { sectionMarkdown } from "./section";
 import { createDraft, draftsToday, lastApprovedEnd, listDrafts } from "./store";
 import { knownNames, latestMap, vocabularyOf } from "./vocabulary";
-import { changesToWrite, WRITE_PROMPT, writeLines } from "./write";
+import { changesToWrite, heldByOffGroup, WRITE_PROMPT, writeLines, writtenByDefault } from "./write";
 
 /**
  * One What's new draft for one product (Work task 39), the whole run:
@@ -36,7 +36,8 @@ import { changesToWrite, WRITE_PROMPT, writeLines } from "./write";
  *    plan (403 plan), at most WHATS_NEW_DRAFTS_A_DAY a product a day (429), and a short burst limit.
  * 2. Read its pull requests merged since the last approved draft (read.ts), with file names only
  *    for the ones the pre-sort leaves.
- * 3. Pre-sort by fixed rules, then sort the rest with the model (analyse.ts).
+ * 3. Pre-sort by fixed rules, then sort the rest with the model (analyse.ts), up to
+ *    MAX_CANDIDATES in calls of SORT_BATCH side by side.
  * 4. Write the features and improvements, and anything a person ticked in (write.ts), and check
  *    each line's meaning (meaning.ts).
  * 5. Save the draft: the pull requests with their verdicts and at most 240 characters of evidence,
@@ -116,6 +117,7 @@ export async function draftWhatsNew(ctx: TenantContext, input: DraftInput, deps:
 
   // 3. Pre-sort, then the model for the rest. Pre-sorted ones go last, so a person can still tick one in.
   // MAX_CANDIDATES caps only what the sorter reads: a pre-sorted one keeps its verdict however many merged.
+  // The sorter takes them SORT_BATCH to a call (analyse.ts).
   const coded = new Map(read.pulls.map((p) => [keyOf(p), presort(p)]));
   const unsorted = read.pulls.filter((p) => !coded.get(keyOf(p)));
   const presorted = read.pulls.filter((p) => coded.get(keyOf(p)));
@@ -132,7 +134,9 @@ export async function draftWhatsNew(ctx: TenantContext, input: DraftInput, deps:
   const ticks = input.ticks ?? {};
   const refOfKey = new Map(cands.map((c) => [keyOf(c), c.ref]));
   const tickRefs = (t: "in" | "out") => Object.entries(ticks).filter(([, v]) => v === t).map(([k]) => refOfKey.get(k)).filter((r): r is string => !!r);
-  const changes = changesToWrite(cands, { verdicts: Object.fromEntries([...verdicts].map(([ref, v]) => [ref, v.verdict])), groups: analysis.groups }, { in: tickRefs("in"), out: tickRefs("out") });
+  const sorted = { verdicts: Object.fromEntries([...verdicts].map(([ref, v]) => [ref, v.verdict])), groups: analysis.groups };
+  const changes = changesToWrite(cands, sorted, { in: tickRefs("in"), out: tickRefs("out") });
+  const held = heldByOffGroup(sorted, { in: tickRefs("in") });
   const heading = whatsNewHeading(settings);
   const written = await writeLines(changes, cands, { vocabulary, heading }, { usage, generate: deps.generate });
   const checked = written?.lines.length
@@ -143,7 +147,7 @@ export async function draftWhatsNew(ctx: TenantContext, input: DraftInput, deps:
   const keyOfRef = new Map(cands.map((c) => [c.ref, keyOf(c)]));
   const writtenRefs = new Set(changes.flatMap((c) => c.refs));
   const pulls: WhatsNewDraftPull[] = [
-    ...cands.map((c) => draftPull(c, verdicts.get(c.ref)!, writtenRefs.has(c.ref), ticks[keyOf(c)] ?? null)),
+    ...cands.map((c) => draftPull(c, verdicts.get(c.ref)!, writtenRefs.has(c.ref), ticks[keyOf(c)] ?? null, held.has(c.ref))),
     ...overflow.map((p) => overflowPull(p, ticks[keyOf(p)] ?? null)),
   ];
   const lines: WhatsNewDraftLine[] = checked.map((l) => ({
@@ -213,7 +217,8 @@ export function mergeVerdicts(cands: readonly Candidate[], analysis: Analysis, c
   return out;
 }
 
-function draftPull(c: Candidate, s: Sorted, written: boolean, ticked: "in" | "out" | null): WhatsNewDraftPull {
+/** `held`: its group has one that ships turned off, so it waits (heldByOffGroup), and the card says so. */
+function draftPull(c: Candidate, s: Sorted, written: boolean, ticked: "in" | "out" | null, held = false): WhatsNewDraftPull {
   return {
     key: keyOf(c),
     repo: c.repo,
@@ -224,7 +229,7 @@ function draftPull(c: Candidate, s: Sorted, written: boolean, ticked: "in" | "ou
     kind: s.verdict.kind,
     off: s.verdict.off,
     sortedBy: s.by,
-    reason: s.reason,
+    reason: held && !written && writtenByDefault(s.verdict) ? "group_off" : s.reason,
     why: s.verdict.why,
     evidence: s.verdict.evidence,
     written,

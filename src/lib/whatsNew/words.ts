@@ -119,7 +119,8 @@ export const WHATS_NEW_WORDS = {
     unbacked: "The AI couldn't point to words that back its answer",
     no_answer: "The AI gave no answer for it",
     ai_unavailable: "The AI couldn't sort it",
-    not_analysed: "Past the 50 we sort at once",
+    not_analysed: "Past the 150 we sort in one draft",
+    group_off: "Part of a change that says it ships turned off. Tick it in once it's on.",
   } as Record<string, string>,
   problems: {
     new_number: "Has a number its pull request doesn't",

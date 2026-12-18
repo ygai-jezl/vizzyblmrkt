@@ -3,7 +3,7 @@ import type { AiUsage } from "@/lib/agents/gemini";
 import type { PullVerdict } from "./analyse";
 import type { Candidate } from "./candidates";
 import { vocabularyOf } from "./vocabulary";
-import { changesToWrite, linesFromAnswer, writeLines, writtenByDefault, type Change } from "./write";
+import { changesToWrite, heldByOffGroup, linesFromAnswer, writeLines, writtenByDefault, type Change } from "./write";
 
 const usage: AiUsage = { check: async () => null, recordModel: async () => undefined, recordSearches: async () => undefined, recordImages: async () => undefined };
 const cand = (ref: string, title: string, over: Partial<Candidate> = {}): Candidate => ({
@@ -54,6 +54,22 @@ describe("what gets written", () => {
       { refs: ["P1"], kind: "fix" },
     ]);
     expect(changesToWrite(CANDS, ANALYSIS, { out: ["P2", "P3", "P5"] })).toEqual([]);
+  });
+
+  it("holds back a whole group when one of it ships turned off, until a person ticks it in", () => {
+    // P7 says it ships turned off; P2 is a small change to the same feature, grouped with it.
+    const grouped = { ...ANALYSIS, groups: [["P4", "P5"], ["P2", "P7"]] };
+    expect(heldByOffGroup(grouped)).toEqual(new Set(["P2"]));
+    expect(changesToWrite(CANDS, grouped)).toEqual([
+      { refs: ["P5"], kind: "feature" },
+      { refs: ["P3"], kind: "improvement" },
+    ]);
+    // Ticking the off one in lets the whole group through.
+    expect(heldByOffGroup(grouped, { in: ["P7"] })).toEqual(new Set());
+    expect(changesToWrite(CANDS, grouped, { in: ["P7"] })[0]).toEqual({ refs: ["P2", "P7"], kind: "feature" });
+    // Ticking a held one in writes it alone; the off one still waits.
+    expect(changesToWrite(CANDS, grouped, { in: ["P2"] })).toContainEqual({ refs: ["P2"], kind: "feature" });
+    expect(changesToWrite(CANDS, grouped, { in: ["P2"] }).flatMap((c) => c.refs)).not.toContain("P7");
   });
 });
 

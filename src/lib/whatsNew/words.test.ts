@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import { MAX_CANDIDATES } from "./candidates";
 import { whatsNewError, WHATS_NEW_WORDS } from "./words";
 
 /** Every string in the words, with the functions called on sample numbers and names. */
@@ -18,6 +19,10 @@ describe("WHATS_NEW_WORDS", () => {
       expect(dashesIn(w), w).toEqual([]);
       expect(aiTellsIn(w), w).toEqual([]);
     }
+  });
+
+  it("names the number the sorter takes in one draft", () => {
+    expect(WHATS_NEW_WORDS.reasons.not_analysed).toContain(String(MAX_CANDIDATES));
   });
 
   it("says each error in plain words, and something plain for an unknown code", () => {

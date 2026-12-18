@@ -251,10 +251,17 @@ export function scrubIntroText(
   // at [name] is leading"), each only where the text holds one of their words or held an "@".
   let scrubbed = scrub(bare);
   const hay = `${foldText(bare)}\n${bare.normalize("NFC").toLowerCase()}`;
-  for (const other of names.scrubbers ?? []) {
-    if (other.scrub === scrub) continue;
+  const others = (names.scrubbers ?? []).filter((other) => other.scrub !== scrub);
+  for (const other of others) {
     if (text.includes("@") || other.parts.some((part) => hay.includes(part))) scrubbed = other.scrub(scrubbed);
   }
+  // The name parts the scrubbers take out of the text as written go too: a part kept only beside
+  // another ("mark li") still goes when a written out address took the other with it ("mark li at
+  // brook dot vc").
+  const asWritten = new Set<string>();
+  const written = `${foldText(text)}\n${text.normalize("NFC").toLowerCase()}`;
+  scrub(text, asWritten);
+  for (const other of others) if (text.includes("@") || other.parts.some((part) => written.includes(part))) other.scrub(text, asWritten);
   const facts = scrubbed.replace(PHONE, "[phone]").replace(FIGURE, "[figure]");
   // Everyday names ("Max", "Will") are out wherever written with a capital; in lower case they are the
   // word. One that is a plain word only in another language ("Uma", "Mai") is out in any case, so the
@@ -262,7 +269,7 @@ export function scrubIntroText(
   const everyday = [...named.mid].filter((f) => everydayName(f));
   const hidden: NameSet = {
     ...emptyNameSet(),
-    any: new Set([...names.takeOut, ...own, ...writtenNames(named), ...otherEveryday(named)]),
+    any: new Set([...names.takeOut, ...own, ...writtenNames(named), ...otherEveryday(named), ...[...asWritten].map(foldWord)]),
     cap: new Set([...names.takeOutCap, ...everyday]),
   };
   return markNamed(markNamed(facts, hidden), named);

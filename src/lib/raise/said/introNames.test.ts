@@ -1365,3 +1365,35 @@ describe("a name cut at an apostrophe whose stem is an everyday name, and French
     expect(namesSomeone("Bonjour [name], nous remplissons les créneaux vides et j'ai trois cliniques pilotes. Un appel ?", names, named, { example: true })).toBe(false);
   });
 });
+
+describe("Route in written as prose, with a particle or small words, and an address written out beside a name", () => {
+  // Made-up investors: Ada Testwell, Ben Testcroft, Cleo Testa, Dina Testova and Mark Li. Their
+  // Route in is prose; Ugo Dall'Oglio is a made-up person a subject names.
+  const records = [
+    { id: "ct_0", name: "Ada Testwell", email: null, firm: "Meadow Seed Fund", routeIn: "Presentata dall'Università di Bologna" },
+    { id: "ct_1", name: "Ben Testcroft", email: null, firm: "Brook Capital", routeIn: "Me la presentó una amiga en común" },
+    { id: "ct_2", name: "Cleo Testa", email: null, firm: "Fondo Halcyon", routeIn: "C'est Marie qui nous a présentés" },
+    { id: "ct_3", name: "Dina Testova", email: null, firm: "Kestrel Partners", routeIn: "Inbound via our sales team" },
+    { id: "ct_4", name: "Mark Li", email: null, firm: "Larch Ventures", routeIn: "" },
+  ];
+  const names = introNamesFrom(records);
+  const toSide = (body: string) => ({ channel: "linkedin" as const, subject: "", body, offered: { subject: "", body: "Hi there, we build clinic scheduling. Open to a call?" } });
+  const scrub = (named: ReturnType<typeof namedIn>, i: number, text: string) => scrubIntroText(text, names.people.get(`ct_${i}`)!, names, named, names.own.get(`ct_${i}`));
+
+  it("takes a third person's surname out after a particle that Route in writes in lower case", () => {
+    const side = { channel: "email" as const, subject: "Presentazione da Dall'Oglio", body: "Ciao Ada,\nriempiamo gli slot vuoti delle cliniche. Ti va una chiamata giovedì?\nGrazie,\nJez", offered: { subject: "Intro", body: "Ciao Ada, una chiamata?" } };
+    const named = namedIn(names, [side]);
+    expect(scrub(named, 0, side.subject)).not.toMatch(/oglio/i);
+  });
+
+  it("keeps plain examples with a small word that Route in's prose holds", () => {
+    const named = namedIn(names, [toSide("Hola Ben, llenamos huecos en clínicas. ¿Hablamos?")]);
+    for (const example of ["Hola [name],\nUna pregunta rápida: ¿hablamos el jueves?", "Bonjour [name],\nEst-ce que jeudi vous irait ?", "Hi [name],\nSales cycles at clinics are short. Open to a call?"])
+      expect(namesSomeone(example, names, named, { example: true }), example).toBe(false);
+  });
+
+  it("takes out a first name kept only beside the surname when an address written out follows it", () => {
+    const body = "hi ada, you can reach mark li at brook dot vc for the deck. open to a call?";
+    expect(scrub(namedIn(names, [toSide(body)]), 0, body)).not.toMatch(/mark/i);
+  });
+});

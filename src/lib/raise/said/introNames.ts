@@ -191,14 +191,17 @@ const NAME_WORDS = new Set(
  * zinnen"): read like English everyday names, so a rule in lower case keeps them. The person's own
  * scrubber, and for a short one `takeOut`, still take them out of what the model sees.
  */
-const OTHER_EVERYDAY = new Set(
-  ("clara claro claire chiara massimo franco franca wil post petit leal blanco blanca bianco bianca rosa rosso rossi santos cruz paz luz sol mar flor leon prado campos vega rio monte amor pilar esperanza gloria felix blanc roux grand fort marchand bakker visser klein groot jong boer koning costa rocha lima pinto branco flores fiore sereno felice giusto " +
-    // Small words of those languages that are also names (Uma, Son, Mai, Lei, Elke, Toon); not names
-    // an English intro is full of (Tom, Dan, Ella), which a short name's own tier keeps (fieldNames).
-    "uma una son ola dia che elle vi mai lei dai tan nao meer lange elke toon ton min gentile cortes nada sales said " +
-    // Greetings and plain rule words that are also names (Cara, Caro, Kort, Snel, Bueno, Clair, Ora).
-    "cara caro kort snel bueno buena clair pronto chiaro curto corto presto ora").split(" "),
-);
+const OTHER_NAMES = "clara claro claire chiara massimo franco franca wil post petit leal blanco blanca bianco bianca rosa rosso rossi santos cruz paz luz sol mar flor leon prado campos vega rio monte amor pilar esperanza gloria felix blanc roux grand fort marchand bakker visser klein groot jong boer koning costa rocha lima pinto branco flores fiore sereno felice giusto".split(" ");
+/**
+ * Small words, greetings and plain rule words of those languages that are also names (Uma, Son, Mai,
+ * Elke, Toon, Cara, Ora): everyday for a person's name, but not names an English intro is full of
+ * (Tom, Dan, Ella), which a short name's own tier keeps. In a firm's name or Route in they are words
+ * of a name, as before ("Inbound via our sales team", "Me la presentó una amiga").
+ */
+const OTHER_SMALL = "uma una son ola dia che elle vi mai lei dai tan nao meer lange elke toon ton min gentile cortes nada sales said cara caro kort snel bueno buena clair pronto chiaro curto corto presto ora".split(" ");
+const OTHER_EVERYDAY = new Set([...OTHER_NAMES, ...OTHER_SMALL]);
+/** The everyday names of those languages a firm's or introducer's word may be, as before. */
+const OTHER_EVERYDAY_FIELD = new Set(OTHER_NAMES);
 
 /** Whether a folded name is a plain word in one of the other languages rules are written in (OTHER_EVERYDAY). */
 export const isOtherEveryday = (f: string): boolean => OTHER_EVERYDAY.has(f);
@@ -357,6 +360,7 @@ export function fieldNames(
   isEnglishEveryday: (f: string) => boolean,
 ): { names: NameSet; takeOut: Set<string>; takeOutCap: Set<string>; own: Set<string>; introducer: string; checkName: string } {
   const isEveryday = (f: string) => isEnglishEveryday(f) || OTHER_EVERYDAY.has(f);
+  const isFieldEveryday = (f: string) => isEnglishEveryday(f) || OTHER_EVERYDAY_FIELD.has(f);
   const names = emptyNameSet();
   const takeOut = new Set<string>();
   const takeOutCap = new Set<string>();
@@ -407,8 +411,10 @@ export function fieldNames(
   }
   // Route in's plain words that say where, not who ("from LinkedIn"), never count: a rule says them often.
   // A word with an elision counts by both its folds ("l'atelier" and "atelier"), as an intro may
-  // elide it the other way ("L'atelier" kept whole, "l'atelier" or "L'Atelier" cut).
-  const both = (ws: Word[]) => ws.flatMap((w) => (w.alt ? [w, { ...w, base: w.alt, f: w.alt, alt: undefined }] : [w]));
+  // elide it the other way ("L'atelier" kept whole, "l'atelier" or "L'Atelier" cut); not by a fold
+  // that is a plain word ("est" in "C'est", "un" in "D'un ami").
+  const both = (ws: Word[]) =>
+    ws.flatMap((w) => (w.alt && !COMMON.has(w.alt) && !isFieldEveryday(w.alt) ? [w, { ...w, base: w.alt, f: w.alt, alt: undefined }] : [w]));
   const introducer = both(wordsOf(person.introducer)).filter((w) => !FIRM_GENERIC.has(w.f) && !CHANNELS.has(w.f));
   const firm = both(wordsOf(person.firm)).filter((w) => !FIRM_GENERIC.has(w.f));
   const words = [...firm.map((w) => ({ w, person: false })), ...introducer.map((w) => ({ w, person: capitalised(w.base) || caseless(w.base) }))];
@@ -424,7 +430,7 @@ export function fieldNames(
     if (COMMON.has(f)) {
       names.mid.add(f);
       takeOutCap.add(f);
-    } else if (isEveryday(f)) {
+    } else if (isFieldEveryday(f)) {
       names.mid.add(f);
       takeOutCap.add(f);
     } else {
@@ -450,10 +456,16 @@ export function fieldNames(
   }
   // The introducer as a person: Route in's words written as a name that aren't how-words or channels
   // ("Tom" from "Tom introduced us over email last week", nothing from "LinkedIn message").
-  // A word cut at an elision goes whole, as before ("D'Hoop"), and by its stem too unless that is a plain word ("Amato").
+  // A word cut at an elision goes whole where the whole is written as a name, as before ("D'Hoop",
+  // not "dall'Università", whose "dall" would read as a part of the name), and by its stem too
+  // unless that is a plain word ("Amato").
   const asPerson = introducer
     .filter((w) => (capitalised(w.base) || caseless(w.base)) && !COMMON.has(nameFold(w)))
-    .flatMap((w) => (w.at > w.from ? [`${person.introducer.slice(w.from, w.at)}${w.base}`, ...(COMMON.has(w.f) ? [] : [w.base])] : [w.base]));
+    .flatMap((w) => {
+      if (w.at === w.from) return [w.base];
+      const whole = `${person.introducer.slice(w.from, w.at)}${w.base}`;
+      return [...(capitalised(whole) ? [whole] : []), ...(COMMON.has(w.f) ? [] : [w.base])];
+    });
   // Their name for the check on what the model writes, without particles, so "de la" alone names nobody.
   // A surname cut at an elision goes whole, as before ("D'Amico", not "Amico").
   const checkName = wordsOf(person.name)

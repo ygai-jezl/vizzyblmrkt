@@ -1283,3 +1283,29 @@ describe("two word names with a greeting in them, and investor surnames cut at a
     expect(scrub(named, 1, bodies[2]!)).not.toMatch(/amico/i);
   });
 });
+
+describe("a surname cut at an apostrophe in an email's subject", () => {
+  // Made-up investors: Ada Testwell and Ben Testcroft. Jean L'Heureux and Marco D'Amico are made-up
+  // people the intros' subjects name.
+  const records = [
+    { id: "ct_0", name: "Ada Testwell", email: null, firm: "Meadow Seed Fund", routeIn: "" },
+    { id: "ct_1", name: "Ben Testcroft", email: null, firm: "Brook Capital", routeIn: "" },
+  ];
+  const names = introNamesFrom(records);
+  const email = (subject: string, body: string) => ({ channel: "email" as const, subject, body, offered: { subject: "Intro", body: "Hi there, we build clinic scheduling. Open to a call?" } });
+  const scrub = (named: ReturnType<typeof namedIn>, text: string) => scrubIntroText(text, names.people.get("ct_0")!, names, named, names.own.get("ct_0"));
+
+  it("takes the surname out of the subject though its stem is a plain word in the body, and refuses a rule naming it", () => {
+    const sides = [
+      email("Introduction par L'Heureux", "Bonjour Ada,\nNous remplissons les créneaux vides des kinés. Je serais heureux d'en parler. Êtes-vous disponible jeudi ?\nMerci,\nJez"),
+      email("Presentazione da D'Amico", "Ciao Ben,\nTi scrivo da amico. Riempiamo gli slot vuoti delle cliniche. Una chiamata la prossima settimana?\nGrazie,\nJez"),
+    ];
+    const named = namedIn(names, sides);
+    expect(scrub(named, "Introduction par L'Heureux")).not.toMatch(/heureux/i);
+    expect(scrub(named, "Presentazione da D'Amico")).not.toMatch(/amico/i);
+    for (const rule of ["Mention L'Heureux in the subject.", "Put D'Amico in the subject line."]) expect(namesSomeone(rule, names, named), rule).toBe(true);
+    expect(namesSomeone("Introduction par L'Heureux\nBonjour [name],", names, named, { example: true })).toBe(true);
+    // The stem is still a plain word.
+    expect(namesSomeone("Dites que vous seriez heureux d'en parler.", names, named)).toBe(false);
+  });
+});

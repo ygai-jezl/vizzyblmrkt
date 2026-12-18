@@ -650,6 +650,10 @@ export function namedWords(sides: readonly IntroSide[]): Set<string> {
   const lower = new Set<string>();
   const sure = new Set<string>();
   const unsure = new Set<string>();
+  // An unsure word cut at an elision ("L'Heureux" in a subject, read as "heureux") is judged by its
+  // whole fold, as before, and counts as that: its stem in lower case is a plain word ("je serais
+  // heureux"), not proof of one, and the whole fold still matches either way it is written.
+  const doubt = (w: Word) => unsure.add(w.at > w.from && w.alt ? w.alt : w.f);
   const read = (text: string, subject: boolean, cased: boolean) => {
     for (const raw of text.split("\n")) {
       const line = namesOf(raw);
@@ -678,13 +682,14 @@ export function namedWords(sides: readonly IntroSide[]): Set<string> {
         // A word joined by a dot, which the reader once skipped, is a name only if it is never
         // written in lower case, as at a sentence's start ("day.Priya", but not "Physio.Club").
         if (within(w, false)) {
-          unsure.add(w.f);
+          doubt(w);
           return;
         }
         const prev = words[i - 1];
         const titled = Boolean(prev && TITLES.has(prev.f) && /^\.?[ \t]+$/.test(line.slice(prev.at + prev.raw.length, w.from)));
         if (nameLine || titled) sure.add(w.f);
-        else (subject || startHere(w.at) ? unsure : sure).add(w.f);
+        else if (subject || startHere(w.at)) doubt(w);
+        else sure.add(w.f);
       });
       if (subject) continue;
       for (const run of runsOf(line, words.filter((w) => !within(w, false)))) {

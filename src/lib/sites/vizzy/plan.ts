@@ -38,6 +38,8 @@ export interface PlanBlock {
   name: string;
   says: string;
   shown: boolean;
+  /** It is hidden on the page now (not by Hide counts), so it stays hidden when Vizzy writes. */
+  kept: boolean;
 }
 
 export interface PlanLook {
@@ -299,12 +301,23 @@ export function planPage(sources: PageSources, page: SitePage | null, theme: The
     footer: { says: PLAN_WORDS.footer, shown: true },
   };
   // On a page the person arranged, Vizzy fills only those of its six still on it, in their order
-  // (fillDraft), so the plan lists just those. A page of the six, or none yet, lists all six.
+  // (fillDraft), so the plan lists just those. A page of the six, or none yet, lists all six. Any
+  // hidden on the page stays hidden. Count's flag also follows the idea's Hide counts setting, so
+  // while that is on the setting is the reason, not the page.
   const kinds = page?.draft ? page.draft.blocks.map((b) => b.kind).filter(isVizzyBlockKind) : VIZZY_BLOCK_KINDS;
+  const hid = new Set(
+    page?.draft ? page.draft.blocks.filter((b) => "hidden" in b && b.hidden && !(b.kind === "count" && sources.idea.hideCounts)).map((b) => b.kind) : [],
+  );
   return {
     campaignId: sources.campaign.id,
     idea: sources.idea.name,
-    blocks: kinds.map((kind) => ({ kind, name: SITE_EDITOR_WORDS.blocks[kind], ...says[kind] })),
+    blocks: kinds.map((kind) => ({
+      kind,
+      name: SITE_EDITOR_WORDS.blocks[kind],
+      ...(hid.has(kind)
+        ? { says: says[kind].shown ? PLAN_WORDS.keptHidden : PLAN_WORDS.keptHiddenEmpty, shown: false, kept: true }
+        : { ...says[kind], kept: false }),
+    })),
     looks: dealLooks(theme, brandLookKey(sources.tenant), businessKind(sources.brand), readable),
     quotes,
     questions,

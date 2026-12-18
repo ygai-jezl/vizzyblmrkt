@@ -3,7 +3,7 @@ import type { Campaign } from "@/lib/types/campaign";
 import type { Tenant } from "@/lib/types/tenant";
 import { firstDraft } from "../blocks/firstDraft";
 import { blockOf, findBlock, PageDraftSchema, type PageDraft } from "../blocks/schema";
-import { addBlock, moveBlock, removeBlock } from "../blocks/order";
+import { addBlock, moveBlock, removeBlock, setHidden } from "../blocks/order";
 import { fullPage } from "../blocks/testing/fullPage";
 import { applyFloor, fillDraft, foundWordForWord, holdsContact, knownNumbers, numbersIn, phoneIn, quotesSomeone, stripLinks, undash, unsourcedNumbers, type ModelPage, type Rewrite } from "./floor";
 import { findQuotes } from "./plan";
@@ -414,6 +414,28 @@ describe("fillDraft", () => {
     const { picture: _gone, ...plain } = heroOf(person);
     const noPicture = { ...person, blocks: person.blocks.map((b) => (b.kind === "hero" ? plain : b)) };
     expect("picture" in heroOf(fillDraft(w, PageDraftSchema.parse(noPicture)))).toBe(false);
+  });
+
+  it("keeps any of the six the person hid hidden, with Vizzy's words in it", () => {
+    const paper = fullPage("paper");
+    const idOf = (kind: string) => paper.blocks.find((b) => b.kind === kind)!.id;
+    const person = setHidden(setHidden(paper, idOf("faq"), true), idOf("proof"), true);
+    const w = written();
+    expect(w.blocks.filter((b) => "hidden" in b && b.hidden)).toEqual([]);
+    const out = fillDraft(w, person);
+    const hidden = (d: PageDraft) => d.blocks.filter((b) => "hidden" in b && b.hidden).map((b) => b.kind);
+    expect(hidden(out)).toEqual(["proof", "faq"]);
+    const faq = out.blocks.find((b) => b.kind === "faq")!;
+    expect(faq).toEqual({ ...w.blocks.find((b) => b.kind === "faq")!, id: idOf("faq"), hidden: true });
+    // Shown again by the person, Vizzy's next write leaves it shown.
+    expect(hidden(fillDraft(w, setHidden(person, idOf("faq"), false)))).toEqual(["proof"]);
+  });
+
+  it("still hides Count when the idea hides counts, though the person left it shown", () => {
+    const w = written();
+    const hiddenCount = PageDraftSchema.parse({ ...w, blocks: w.blocks.map((b) => (b.kind === "count" ? { ...b, hidden: true } : b)) });
+    const out = fillDraft(hiddenCount, fullPage("paper"));
+    expect(out.blocks.find((b) => b.kind === "count")).toMatchObject({ hidden: true });
   });
 
   it("leaves off any of the six the person took off", () => {

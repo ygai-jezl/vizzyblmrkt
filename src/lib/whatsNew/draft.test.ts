@@ -1,0 +1,271 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import type { TenantContext } from "@/lib/tenant/types";
+import type { Tenant } from "@/lib/types/tenant";
+
+const counted = vi.hoisted(() => ({ actions: [] as Array<[string, number]> }));
+vi.mock("@/lib/plans/meter", async (orig) => ({
+  ...(await orig<typeof import("@/lib/plans/meter")>()),
+  countAction: vi.fn(async (_ctx: unknown, action: string, n: number) => {
+    counted.actions.push([action, n]);
+  }),
+}));
+
+import { draftWhatsNew, type DraftDeps } from "./draft";
+import type { ProductRead } from "./read";
+import { listDrafts } from "./store";
+import { WHATS_NEW_EXAMPLES } from "./testing/examples";
+
+const A: TenantContext = { tenantId: "ten_A", region: "eu", source: "idtoken", email: "admin@example.com", role: "admin", userId: "usr_a" };
+const NOW = new Date("2026-12-18T09:00:00Z");
+const SETTINGS = { enabled: true, repos: [{ id: 11, fullPath: "acme-example/app" }], branch: null, skipLabels: [], heading: null };
+
+function seed(over: Record<string, unknown> = {}) {
+  const db = new FakeFirestore();
+  db.seed("product_connections", "pcn_1", {
+    tenantId: "ten_A",
+    name: "Acme Reports",
+    kind: "custom",
+    status: "active",
+    linkDomains: ["example.com"],
+    catalog: { events: [], traits: [], facts: [], entityKinds: [], onboardingSteps: [], glossary: [] },
+    whatsNew: SETTINGS,
+    ...over,
+  });
+  return db;
+}
+
+const readOk = (pulls = WHATS_NEW_EXAMPLES.map((e) => e.pull)): ProductRead => ({
+  ok: true,
+  window: { from: "2026-12-11T09:00:00.000Z", to: NOW.toISOString() },
+  pulls,
+  repos: [{ repo: "acme-example/app", found: pulls.length, cut: null }],
+  filesLeft: 0,
+  slowDownUntil: null,
+});
+
+/** A model that answers each prompt by what it asks: sort, write or check. */
+function model(opts: { sort?: boolean; write?: boolean } = {}) {
+  const prompts: string[] = [];
+  const generate = vi.fn(async (prompt: string) => {
+    prompts.push(prompt);
+    if (prompt.includes("You sort the pull requests")) {
+      if (opts.sort === false) return null;
+      const refs = [...prompt.matchAll(/^(P\d+) \(acme-example\/app\)\nTitle: (.*)$/gm)].map((m) => ({ ref: m[1]!, title: m[2]! }));
+      return JSON.stringify({
+        pulls: refs.map(({ ref, title }) =>
+          title.startsWith("feat(reports): CSV export")
+            ? { ref, kind: "feature", off: false, why: "A new download.", backing: "CSV export" }
+            : title.startsWith("perf: cache")
+              ? { ref, kind: "improvement", off: false, why: "Faster.", backing: "cache dashboard totals" }
+              : { ref, kind: "unclear", off: false, why: "", backing: "" },
+        ),
+        groups: [],
+      });
+    }
+    if (prompt.includes("Write the")) {
+      if (opts.write === false) return null;
+      const refs = [...prompt.matchAll(/^C\d+ \((?:feature|improvement|fix|internal|unclear)\), refs: (.*)$/gm)].map((m) => m[1]!.split(", "));
+      return JSON.stringify({ lines: refs.map((r, i) => ({ refs: r, title: i === 0 ? "Download reports as CSV" : "A faster dashboard", text: i === 0 ? "You can now download any report as a CSV file." : "The dashboard opens much faster." })) });
+    }
+    const ids = [...prompt.matchAll(/^(L\d+)\nTitle:/gm)].map((m) => m[1]!);
+    return JSON.stringify({ checks: ids.map((line) => ({ line, verdict: "same", problem: "", fixed: { title: "", text: "" } })) });
+  });
+  return { generate, prompts };
+}
+
+function deps(db: FakeFirestore, over: Partial<DraftDeps> = {}): DraftDeps {
+  return {
+    db,
+    now: () => NOW,
+    loadTenant: async () => ({ id: "ten_A" }) as unknown as Tenant,
+    canUse: async () => true,
+    limited: async () => false,
+    readPulls: vi.fn(async () => readOk()),
+    ...over,
+  };
+}
+
+beforeEach(() => {
+  vi.stubEnv("NEWSLETTER_WHATS_NEW_ENABLED", "true");
+  counted.actions = [];
+});
+afterEach(() => vi.unstubAllEnvs());
+
+describe("drafting What's new: the gates", () => {
+  it("refuses with the switch off, before reading anything", async () => {
+    vi.stubEnv("NEWSLETTER_WHATS_NEW_ENABLED", "false");
+    const d = deps(seed());
+    expect(await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, d)).toEqual({ ok: false, status: 503, error: "unavailable" });
+    expect(d.readPulls).not.toHaveBeenCalled();
+  });
+
+  it("refuses a product that's gone, revoked or the sandbox, or whose setting is off", async () => {
+    expect(await draftWhatsNew(A, { connectionId: "pcn_9", by: "usr_a" }, deps(seed()))).toMatchObject({ status: 404, error: "not_found" });
+    expect(await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(seed({ status: "revoked" })))).toMatchObject({ status: 404 });
+    expect(await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(seed({ kind: "sandbox" })))).toMatchObject({ status: 404 });
+    expect(await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(seed({ whatsNew: { ...SETTINGS, enabled: false } })))).toMatchObject({ status: 409, error: "off" });
+    expect(await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(seed({ whatsNew: undefined })))).toMatchObject({ status: 409, error: "off" });
+  });
+
+  it("refuses a brand whose plan doesn't include it, and a burst", async () => {
+    expect(await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(seed(), { canUse: async () => false }))).toEqual({ ok: false, status: 403, error: "plan" });
+    expect(await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(seed(), { limited: async () => true }))).toEqual({ ok: false, status: 429, error: "busy" });
+  });
+
+  it("refuses an eleventh draft for a product in a day", async () => {
+    const db = seed();
+    for (let i = 0; i < 10; i++) db.seed("whats_new_drafts", `wnd_${i}`, { tenantId: "ten_A", connectionId: "pcn_1", status: "draft", createdAt: new Date(NOW.getTime() - i * 60_000).toISOString(), window: { from: "", to: "" } });
+    expect(await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(db))).toEqual({ ok: false, status: 429, error: "too_many_today" });
+  });
+
+  it("says why it couldn't read, and when nothing was merged", async () => {
+    for (const [why, status] of [["no_app", 409], ["permission", 409], ["slow_down", 429], ["error", 502]] as const) {
+      const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(seed(), { readPulls: async () => ({ ok: false, why }) }));
+      expect(r).toEqual({ ok: false, status, error: why });
+    }
+    const empty = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(seed(), { readPulls: async () => readOk([]) }));
+    expect(empty).toMatchObject({ ok: false, status: 409, error: "nothing_merged", window: { to: NOW.toISOString() } });
+  });
+});
+
+describe("drafting What's new: the run", () => {
+  it("caps only what the sorter reads: past 150, the pre-sorted keep their verdict and only the rest wait for a person", async () => {
+    const base = WHATS_NEW_EXAMPLES[0]!.pull;
+    const many = Array.from({ length: 152 }, (_, i) => ({ ...base, number: 500 + i, title: `feat(reports): change ${i}`, url: `https://github.com/acme-example/app/pull/${500 + i}`, mergedAt: new Date(NOW.getTime() - (i + 1) * 60_000).toISOString() }));
+    const ci = [0, 1].map((i) => ({ ...base, number: 900 + i, title: `ci: speed up the build ${i}`, labels: [], url: `https://github.com/acme-example/app/pull/${900 + i}`, mergedAt: new Date(NOW.getTime() - (i + 1) * 30_000).toISOString() }));
+    const { generate, prompts } = model();
+    const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(seed(), { generate, readPulls: async () => readOk([...ci, ...many]) }));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const byNumber = new Map(r.draft.pulls.map((p) => [p.number, p]));
+    for (const n of [900, 901]) expect(byNumber.get(n)).toMatchObject({ kind: "internal", sortedBy: "code", reason: "chore_title" });
+    const waiting = r.draft.pulls.filter((p) => p.reason === "not_analysed");
+    expect(waiting.map((p) => p.number)).toEqual([650, 651]);
+    expect(r.draft.left.notAnalysed).toBe(2);
+    expect(r.draft.pulls).toHaveLength(154);
+    // Three sorting calls of 50, none with the pre-sorted ones, and one draft counted.
+    const sortPrompts = prompts.filter((t) => t.includes("You sort the pull requests"));
+    expect(sortPrompts.map((t) => (t.match(/^P\d+ \(acme-example\/app\)$/gm) ?? []).length)).toEqual([50, 50, 50]);
+    for (const t of sortPrompts) expect(t).not.toContain("ci: speed up the build");
+    expect(counted.actions).toEqual([["whats_new_draft", 1]]);
+  });
+
+  it("leaves out a change whose group has a pull request that ships turned off, and says why on the card", async () => {
+    const base = WHATS_NEW_EXAMPLES[0]!.pull;
+    const at = (i: number) => new Date(NOW.getTime() - (i + 1) * 60_000).toISOString();
+    const pulls = [
+      { ...base, number: 701, title: "feat(gifts): gift wrapping at checkout", body: "Ships turned off behind the gifts switch.", url: "https://github.com/acme-example/app/pull/701", mergedAt: at(0) },
+      { ...base, number: 702, title: "feat(gifts): gift wrapping icon", body: "A new icon for gift wrapping.", url: "https://github.com/acme-example/app/pull/702", mergedAt: at(1) },
+      { ...base, number: 703, title: "feat(reports): CSV export", url: "https://github.com/acme-example/app/pull/703", mergedAt: at(2) },
+    ];
+    const generate = vi.fn(async (prompt: string) => {
+      if (prompt.includes("You sort the pull requests")) {
+        return JSON.stringify({
+          pulls: [
+            { ref: "P1", kind: "feature", off: true, why: "Gift wrapping.", backing: "gift wrapping at checkout" },
+            { ref: "P2", kind: "improvement", off: false, why: "A new icon.", backing: "gift wrapping icon" },
+            { ref: "P3", kind: "feature", off: false, why: "A new download.", backing: "CSV export" },
+          ],
+          groups: [{ refs: ["P1", "P2"] }],
+        });
+      }
+      if (prompt.includes("Write the")) {
+        const refs = [...prompt.matchAll(/^C\d+ \((?:feature|improvement|fix|internal|unclear)\), refs: (.*)$/gm)].map((m) => m[1]!.split(", "));
+        return JSON.stringify({ lines: refs.map((r) => ({ refs: r, title: "Download reports as CSV", text: "You can now download any report as a CSV file." })) });
+      }
+      const ids = [...prompt.matchAll(/^(L\d+)\nTitle:/gm)].map((m) => m[1]!);
+      return JSON.stringify({ checks: ids.map((line) => ({ line, verdict: "same", problem: "", fixed: { title: "", text: "" } })) });
+    });
+    const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(seed(), { generate, readPulls: async () => readOk(pulls) }));
+    if (!r.ok) throw new Error("expected a draft");
+    const byNumber = new Map(r.draft.pulls.map((p) => [p.number, p]));
+    expect(byNumber.get(701)).toMatchObject({ off: true, written: false });
+    expect(byNumber.get(702)).toMatchObject({ kind: "improvement", off: false, written: false, reason: "group_off" });
+    expect(byNumber.get(703)).toMatchObject({ written: true, reason: null });
+    expect(r.draft.lines.map((l) => l.pulls)).toEqual([["acme-example/app#703"]]);
+    // A person ticks the off one in: the whole group is written, and nothing says group_off.
+    const again = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a", ticks: { "acme-example/app#701": "in" } }, deps(seed(), { generate, readPulls: async () => readOk(pulls) }));
+    if (!again.ok) throw new Error("expected a draft");
+    expect(again.draft.pulls.filter((p) => p.written).map((p) => p.number).sort()).toEqual([701, 702, 703]);
+    expect(again.draft.pulls.some((p) => p.reason === "group_off")).toBe(false);
+  });
+
+  it("pre-sorts, sorts, writes and checks, then saves the section and counts one draft", async () => {
+    const db = seed();
+    const { generate, prompts } = model();
+    const readPulls = vi.fn(async () => readOk());
+    const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(db, { generate, readPulls }));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const d = r.draft;
+    // The read starts from no approved draft, and wants file names only for what the pre-sort leaves.
+    const [readInput] = readPulls.mock.calls[0] as unknown as [{ since: string | null; needsFiles: (p: unknown) => boolean }];
+    expect(readInput.since).toBeNull();
+    expect(readInput.needsFiles(WHATS_NEW_EXAMPLES[4]!.pull)).toBe(false);
+    expect(readInput.needsFiles(WHATS_NEW_EXAMPLES[0]!.pull)).toBe(true);
+    // Code sorted the CI and dependency pull requests; the model never saw them.
+    const byKey = new Map(d.pulls.map((p) => [p.number, p]));
+    expect(byKey.get(WHATS_NEW_EXAMPLES[3]!.pull.number)).toMatchObject({ kind: "internal", sortedBy: "code", reason: "only_tests_ci_docs", written: false });
+    expect(byKey.get(WHATS_NEW_EXAMPLES[4]!.pull.number)).toMatchObject({ kind: "internal", sortedBy: "code", reason: "skip_label" });
+    expect(prompts[0]).not.toContain("bump next");
+    expect(byKey.get(WHATS_NEW_EXAMPLES[0]!.pull.number)).toMatchObject({ kind: "feature", sortedBy: "ai", evidence: "CSV export", written: true, key: "acme-example/app#101" });
+    // Lines name pull requests by key, passed the check, and make the section.
+    expect(d.lines.map((l) => [l.pulls, l.check])).toEqual([
+      [["acme-example/app#101"], "passed"],
+      [[`acme-example/app#${WHATS_NEW_EXAMPLES[6]!.pull.number}`], "passed"],
+    ]);
+    expect(d.ai).toEqual(d.lines);
+    expect(d.markdown).toBe("## What's new\n\n- **Download reports as CSV**: You can now download any report as a CSV file.\n- **A faster dashboard**: The dashboard opens much faster.");
+    expect(d.made?.promptIds).toEqual(["whats_new.analyse", "whats_new.write", "whats_new.check"]);
+    expect(counted.actions).toEqual([["whats_new_draft", 1]]);
+    // No description, file name or address is kept.
+    const stored = JSON.stringify((await listDrafts(A, "pcn_1", { db }))[0]);
+    expect(stored).not.toMatch(/Co-authored-by|sam@example\.com|route\.ts|DownloadButton/);
+  });
+
+  it("follows a person's ticks and kinds, by pull request key", async () => {
+    const fix = `acme-example/app#${WHATS_NEW_EXAMPLES[7]!.pull.number}`;
+    const bump = `acme-example/app#${WHATS_NEW_EXAMPLES[4]!.pull.number}`;
+    const { generate } = model();
+    const r = await draftWhatsNew(
+      A,
+      { connectionId: "pcn_1", by: "usr_a", ticks: { [fix]: "in", "acme-example/app#101": "out" }, kinds: { [bump]: "improvement" } },
+      deps(seed(), { generate }),
+    );
+    if (!r.ok) throw new Error("expected a draft");
+    const written = r.draft.pulls.filter((p) => p.written).map((p) => p.key);
+    expect(written).toEqual(expect.arrayContaining([fix, bump]));
+    expect(written).not.toContain("acme-example/app#101");
+    expect(r.draft.pulls.find((p) => p.key === bump)).toMatchObject({ kind: "improvement", sortedBy: "person" });
+    expect(r.draft.pulls.find((p) => p.key === fix)?.ticked).toBe("in");
+  });
+
+  it("saves a draft that says the model couldn't sort, and counts nothing", async () => {
+    const { generate } = model({ sort: false });
+    const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(seed(), { generate }));
+    if (!r.ok) throw new Error("expected a draft");
+    expect(r.draft.left.notSorted).toBe(true);
+    expect(r.draft.lines).toEqual([]);
+    expect(r.draft.markdown).toBe("");
+    expect(r.draft.made).toBeNull();
+    expect(counted.actions).toEqual([]);
+  });
+
+  it("says the lines couldn't be written when the writer fails", async () => {
+    const { generate } = model({ write: false });
+    const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(seed(), { generate }));
+    if (!r.ok) throw new Error("expected a draft");
+    expect(r.draft.left).toMatchObject({ notSorted: false, notWritten: true });
+    expect(r.draft.made?.promptIds).toEqual(["whats_new.analyse"]);
+    expect(counted.actions).toEqual([["whats_new_draft", 1]]);
+  });
+
+  it("starts the next read where the last approved draft ended", async () => {
+    const db = seed();
+    db.seed("whats_new_drafts", "wnd_old", { tenantId: "ten_A", connectionId: "pcn_1", status: "approved", createdAt: "2026-12-10T09:00:00.000Z", window: { from: "2026-12-03T09:00:00.000Z", to: "2026-12-10T09:00:00.000Z" } });
+    const readPulls = vi.fn(async () => readOk());
+    await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(db, { generate: model().generate, readPulls }));
+    expect((readPulls.mock.calls[0] as unknown as [{ since: string }])[0].since).toBe("2026-12-10T09:00:00.000Z");
+  });
+});

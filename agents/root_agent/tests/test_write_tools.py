@@ -63,6 +63,7 @@ WRITERS = {
     "learn_product_from_repo": "It does NOT change the catalog: a person reviews the results",
     "save_person_plan": "It sends nothing and changes no journey.",
     "person_fields_propose": "Never use it to record consent.",
+    "draft_whats_new": "It saves a draft only: it never approves, edits, declines or adds it to a newsletter",
     # Content Ops
     "draft_content_plan": "Nothing is approved, scheduled or published.",
     "rewrite_content_nodes": "Pieces a person approved or scheduled can't be changed",

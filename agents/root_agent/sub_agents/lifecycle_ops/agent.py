@@ -12,7 +12,9 @@ draft, and save drafts through the canvas endpoint, including a journey's own lo
 can also read ONE person's situation — the person whose page the operator is on —
 with no name, address or product id in it, and that person's own fields of the
 safe types, suggesting changes that someone on the team confirms. Where the investor and funding
-board is switched on, it reads that board as counts only (by stage and reason, never a name).
+board is switched on, it reads that board as counts only (by stage and reason, never a name). Where What's new is
+switched on, it reads a product's What's new draft and drafts one from its merged pull requests;
+a person approves it.
 Publishing, delivery mode and AI-line approvals stay human-only, so no tool confirmation is needed here.
 """
 
@@ -38,6 +40,7 @@ from .tools.lifecycle_tools import (
     save_person_plan,
 )
 from .tools.raise_pipeline import get_raise_pipeline
+from .tools.whats_new import draft_whats_new, get_whats_new
 from ...callbacks.context_envelope import apply_context_envelope, strip_context_envelope
 from ...harness.turn_stamp import collect_inputs, note_model_call, stamp_model_response
 from ...model_config import DEFAULT_MODEL
@@ -56,7 +59,8 @@ lifecycle_ops_agent = LlmAgent(
         "including suggesting changes for the team to confirm, for reading the brand's "
         "companies' fields (one company, or the companies that match, such as which firms "
         "invest at Seed in Fintech), and for counts on the "
-        "brand's investor or funding board (by stage, why people passed, how many are overdue)."
+        "brand's investor or funding board (by stage, why people passed, how many are overdue), "
+        "and for a product's What's new: the newsletter section drafted from its merged pull requests."
     ),
     instruction=build_lifecycle_ops_instruction,
     # This turn's [ctx:] envelope into state, and the app's prefix off every message
@@ -90,6 +94,10 @@ lifecycle_ops_agent = LlmAgent(
         # The brand's investor or funding board on People, as counts by stage and reason: never a
         # name, read only.
         get_raise_pipeline,
+        # A product's What's new (NEWSLETTER_WHATS_NEW_ENABLED): read its latest draft, and draft
+        # one from its merged pull requests for a person to approve on the Weekly page.
+        get_whats_new,
+        draft_whats_new,
         # One journey's own look (header and button colours), in its draft.
         get_journey_email_style,
         set_journey_email_style,

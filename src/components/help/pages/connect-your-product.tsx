@@ -12,6 +12,8 @@ import { BLOCK_NAME, PERIOD_WORDS } from "@/lib/raise/docs/words";
 import { isConsentWordingEnabled } from "@/lib/consent/flags";
 import { isBase44ConnectEnabled } from "@/lib/connect/flags";
 import { BASE44_WORDS } from "@/lib/connect/base44Words";
+import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
+import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
 
 /**
  * With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a newsletter list is a waitlist; stage 4 stays Launch product.
@@ -145,6 +147,17 @@ export default function ConnectYourProductHelp({
           changed, who saved it and when. Someone no longer on your team shows as <strong>Former team member</strong>.{" "}
           <strong>Restore</strong> brings an earlier version back as a new one, so nothing is lost.
         </P>
+      ) : null}
+
+      {isWhatsNewEnabled() ? (
+        <>
+          <H2 id="whats-new">What&apos;s new from pull requests</H2>
+          <P>
+            On the product&apos;s <strong>Settings</strong> tab, <strong>{WHATS_NEW_WORDS.toggle}</strong> drafts the What&apos;s new part of
+            your newsletter from the pull requests you merge, through the YouGrow GitHub App. It reads titles, labels, descriptions
+            and file names, never code. See <Open href="/help/whats-new-from-pull-requests">What&apos;s new from pull requests</Open>.
+          </P>
+        </>
       ) : null}
 
       <H2 id="developer">What to send your developer</H2>

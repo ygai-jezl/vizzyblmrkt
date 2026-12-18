@@ -57,6 +57,7 @@ const WRITTEN_IN_BRAND_LANGUAGE: Record<string, string> = {
   "content.ebook_chat": "app/api/admin/workspace/[workspaceId]/content-plans/[planId]/ebook/chat/route.ts",
   "lifecycle.insight_line": "lib/lifecycle/prepare.ts",
   "next_action.compose": "lib/nextAction/compose.ts",
+  "whats_new.write": "lib/whatsNew/write.ts",
 };
 
 const IMAGE_BRIEF = "briefs the image model, which paints no words";
@@ -72,6 +73,8 @@ const LEFT_AS_THEY_ARE: Record<string, string> = {
   "content.ebook_image_brief": IMAGE_BRIEF,
   "content.format_scene_brief": IMAGE_BRIEF,
   "content.analyze": READS,
+  "whats_new.analyse": READS,
+  "whats_new.check": JUDGES,
   "content.segment": READS,
   "content.brand_notes_extract": "keeps the brand's notes in the words they were written in",
   "brand.extract_kit": READS,

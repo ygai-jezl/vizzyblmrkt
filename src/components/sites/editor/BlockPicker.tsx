@@ -17,6 +17,12 @@ const PICK = "rounded-md border px-3 py-1.5 text-left text-sm disabled:cursor-no
 const PICK_ON = "border-blue-600 bg-blue-50 dark:border-blue-400 dark:bg-blue-950";
 const PICK_OFF = "border-neutral-200 bg-white hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-950 dark:hover:bg-neutral-900";
 
+/** A Proof with no quotes or a FAQ with no questions, not hidden: the page leaves it out until it has some. */
+export function isEmptyBlock(block: Block): boolean {
+  if ("hidden" in block && block.hidden) return false;
+  return (block.kind === "proof" && block.quotes.length === 0) || (block.kind === "faq" && block.items.length === 0);
+}
+
 /**
  * The Blocks list beside the page while selecting is on: every block in page order, the selected
  * one pressed. Picking one here selects it as clicking it on the page does, so everything works by
@@ -39,6 +45,7 @@ export function BlockPicker({
   onMove,
   onShow,
   onRemove,
+  onFill,
 }: {
   draft: PageDraft;
   selectedId: string | null;
@@ -50,6 +57,8 @@ export function BlockPicker({
   onShow?: (blockId: string) => void;
   /** The full editor: Remove on a block the page doesn't draw because it is empty. */
   onRemove?: (blockId: string) => void;
+  /** The full editor: Add a quote or Add a question on an empty Proof or FAQ, to fill it in Every field. */
+  onFill?: (blockId: string) => void;
 }) {
   const listRef = useRef<HTMLOListElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -125,6 +134,8 @@ export function BlockPicker({
     const drawn = shownWhileEditing(block);
     const on = block.id === selectedId;
     const state = full ? blockState(block) : null;
+    // An empty Proof or FAQ isn't drawn: say why, not "Shown" beside "Not on the page".
+    const empty = isEmptyBlock(block);
     return (
       <button
         type="button"
@@ -135,9 +146,13 @@ export function BlockPicker({
         className={full ? `min-w-0 flex-1 ${PICK} ${on ? PICK_ON : PICK_OFF}${drag?.blockId === block.id ? " ring-2 ring-blue-600" : ""}` : `w-full ${PICK} ${on ? PICK_ON : PICK_OFF}`}
       >
         <span className="font-medium">{W.blocks[block.kind]}</span>
-        {state ? <span className="block text-xs text-neutral-600 dark:text-neutral-400">{[W.blockStates[state], blockSummary(block)].filter(Boolean).join(" · ")}</span> : null}
+        {state && !empty ? <span className="block text-xs text-neutral-600 dark:text-neutral-400">{[W.blockStates[state], blockSummary(block)].filter(Boolean).join(" · ")}</span> : null}
         {on ? <span className="block text-xs text-blue-700 dark:text-blue-300">{W.selectedBadge}</span> : null}
-        {!drawn && state !== "hidden" ? <span className="block text-xs text-neutral-600 dark:text-neutral-400">{W.notShown}</span> : null}
+        {empty ? (
+          <span className="block text-xs text-neutral-600 dark:text-neutral-400">{W.emptyBlock}</span>
+        ) : !drawn && state !== "hidden" ? (
+          <span className="block text-xs text-neutral-600 dark:text-neutral-400">{W.notShown}</span>
+        ) : null}
       </button>
     );
   }
@@ -175,6 +190,16 @@ export function BlockPicker({
                   className="shrink-0 rounded-md border border-neutral-200 bg-white px-2 text-xs font-medium hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-950 dark:hover:bg-neutral-900"
                 >
                   {W.showBlock}
+                </button>
+              ) : null}
+              {onFill && isEmptyBlock(block) ? (
+                <button
+                  type="button"
+                  data-yge-fill={block.id}
+                  onClick={() => onFill(block.id)}
+                  className="shrink-0 rounded-md border border-neutral-200 bg-white px-2 text-xs font-medium hover:bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-950 dark:hover:bg-neutral-900"
+                >
+                  {block.kind === "proof" ? W.addQuote : W.addQuestion}
                 </button>
               ) : null}
               {onRemove && blockState(block) === "shown" && !isAlwaysOn(block.kind) && !shownWhileEditing(block) ? (

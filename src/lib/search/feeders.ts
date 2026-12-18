@@ -67,6 +67,8 @@ import { listStub } from "@/lib/lists/search";
 import { isSitesBlocksEnabled } from "@/lib/sites/flags";
 import { pageStub } from "@/lib/sites/pages/search";
 import { getSitePageVersion } from "@/lib/sites/pages/service";
+import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
+import { whatsNewStub } from "@/lib/whatsNew/search";
 
 /**
  * What a brand wrote, read through the tenant layer, as search sources. Each kind has a pure
@@ -614,6 +616,15 @@ export async function readBrandStubs(ctx: TenantContext, opts: StubsOptions = {}
       ? (await repo.sitePages.find({ limit: 500 })).map((p) => pageStub(p, (id, n) => getSitePageVersion(ctx, id, n))).filter((x): x is SearchStub => x !== null)
       : [],
   );
+  // Products' approved What's new sections (NEWSLETTER_WHATS_NEW_ENABLED): their lines only. Off, none
+  // are listed, so the sweep removes them.
+  await read(["whats_new"], async () => {
+    if (!isWhatsNewEnabled()) return [];
+    const approved = await repo.whatsNewDrafts.find({ where: [["status", "==", "approved"]], limit: 500 });
+    if (!approved.length) return [];
+    const names = new Map((await repo.productConnections.find({ limit: 50 })).map((c) => [c.id, c.name]));
+    return approved.map((d) => whatsNewStub(d, names.get(d.connectionId) ?? "")).filter((x): x is SearchStub => x !== null);
+  });
   // Sign-up voice chats' summaries (ADR-0032), a people kind, on the brand's turn only: a read of
   // every summed up chat each check would cost one read a chat every 10 minutes. Off, none are
   // listed, so the check on that turn removes them.

@@ -34,6 +34,7 @@ CAPS = {
     ],
     "lifecycle_ops_agent": [
         ("2026-12-08", 17, "Lifecycle Ops' count when the ratchet started (piece 6)."),
+        ("2026-12-18", 19, "What's new from pull requests (NEWSLETTER_WHATS_NEW_ENABLED, Work task 39): get_whats_new reads a product's latest draft, draft_whats_new spends credits on a new one; one tool with a mode would hide which one costs credits."),
     ],
     "content_ops_agent": [
         ("2026-12-08", 4, "Content Ops' count when the ratchet started (piece 6)."),

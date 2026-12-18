@@ -85,7 +85,7 @@ export default async function LaunchWidgetPage({
           campaignId={campaign.id}
           one={ideaWord(isIdeaWordsEnabled()).one}
           canEdit={ctx.role === "admin"}
-          page={sitePage.page ? { liveVersion: sitePage.page.liveVersion, draftChanged: sitePage.page.draftChanged } : null}
+          page={sitePage.page ? { liveVersion: sitePage.page.liveVersion, draftChanged: sitePage.page.draftChanged, updatedAt: sitePage.page.updatedAt } : null}
           address={pageAddress(embedOrigin, ctx.tenantId, campaign.id)}
           notice={sitePage.takenDown ? SITE_PAGE_WORDS.takenDown : null}
           askVizzy={sitePage.askVizzy ? { idea: campaign.waitlistName } : null}

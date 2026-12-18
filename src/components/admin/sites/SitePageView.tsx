@@ -37,6 +37,7 @@ import { editorHears } from "../chat/cardData";
 import { useShell } from "../nav/ShellProvider";
 import { Badge, Banner, Button } from "../connect/ui";
 import { ChecksList } from "./ChecksList";
+import { DraftSaved } from "./DraftSaved";
 import { PublishDialog } from "./PublishDialog";
 import { sitePageError } from "./SitePageCard";
 import { RestoreDialog, versionShortDay, VersionsTab } from "./VersionsTab";
@@ -378,6 +379,14 @@ export function SitePageView({
   function removeFromList(blockId: string) {
     const block = draft.blocks.find((b) => b.id === blockId);
     if (block) removeFromBar(block);
+  }
+
+  /** Add a quote or Add a question on an empty Proof or FAQ in the list: the keyboard goes to that button in Every field. */
+  function fillFromList(blockId: string) {
+    const add = rootRef.current?.querySelector<HTMLElement>(`[data-yge-new-item="${blockId}"]`);
+    if (!add) return;
+    add.focus();
+    add.scrollIntoView?.({ block: "center" });
   }
 
   /**
@@ -761,6 +770,7 @@ export function SitePageView({
           <div className="flex flex-wrap gap-2 pt-1">
             <Badge tone={view.liveVersion ? "green" : "neutral"}>{view.liveVersion ? sitePageLine(SITE_PAGE_WORDS.live, { n: view.liveVersion }) : SITE_PAGE_WORDS.notLive}</Badge>
             {view.liveVersion && view.draftChanged ? <Badge tone="amber">{SITE_PAGE_WORDS.draftChanged}</Badge> : null}
+            <DraftSaved updatedAt={view.updatedAt} />
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -891,7 +901,7 @@ export function SitePageView({
             </div>
             <div className="space-y-4 lg:max-h-[80vh] lg:overflow-auto lg:pr-1">
               {selecting ? (
-                <BlockPicker draft={draft} selectedId={sel?.blockId ?? null} onSelect={pick} onEscape={letGo} onMove={full ? moveFromList : undefined} onShow={full ? showFromList : undefined} onRemove={full ? removeFromList : undefined} />
+                <BlockPicker draft={draft} selectedId={sel?.blockId ?? null} onSelect={pick} onEscape={letGo} onMove={full ? moveFromList : undefined} onShow={full ? showFromList : undefined} onRemove={full ? removeFromList : undefined} onFill={full ? fillFromList : undefined} />
               ) : null}
               {selecting && full ? <AddBlockDrawer draft={draft} leaderboard={parts.leaderboard !== null} onAdd={addFromDrawer} /> : null}
               <span className="sr-only" aria-live="polite">

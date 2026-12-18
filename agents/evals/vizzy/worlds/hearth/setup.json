@@ -553,6 +553,12 @@
             "url": "https://app.example.test/help/onboarding-journeys"
           },
           {
+            "page": "whats-new-from-pull-requests",
+            "title": "What's new from pull requests",
+            "summary": "Draft the What's new part of your newsletter from your merged pull requests, checked line by line, and approve it each week.",
+            "url": "https://app.example.test/help/whats-new-from-pull-requests"
+          },
+          {
             "page": "review-and-approvals",
             "title": "Review and approvals",
             "summary": "Check what Vizzy drafted and approve AI lines before they send.",

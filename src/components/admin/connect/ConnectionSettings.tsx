@@ -11,6 +11,7 @@ import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { isInvitesUiEnabled } from "@/lib/invites/flags";
 import { useDeveloperDocs } from "@/components/developers/DocsAvailability";
 import { clocksOf } from "@/lib/audience/personStage";
+import { WhatsNewSettings } from "@/components/admin/whatsNew/WhatsNewSettings";
 
 const PHASE3 = isNavV2Phase3Enabled();
 const INVITES = isInvitesUiEnabled();
@@ -23,6 +24,7 @@ export function ConnectionSettings({
   canEdit,
   stageClocks = false,
   base44 = false,
+  whatsNew = false,
   onOpenGuide,
   onSaved,
 }: {
@@ -32,6 +34,8 @@ export function ConnectionSettings({
   stageClocks?: boolean;
   /** Built with Base44 (BASE44_CONNECT_ENABLED): its secret is made new in the guide's Base44 panel. */
   base44?: boolean;
+  /** What's new from pull requests (NEWSLETTER_WHATS_NEW_ENABLED): saved on its own, not by Save settings. */
+  whatsNew?: boolean;
   onOpenGuide?: () => void;
   onSaved: () => void;
 }) {
@@ -295,6 +299,8 @@ export function ConnectionSettings({
           </Button>
         </div>
       ) : null}
+
+      {whatsNew && !sandbox ? <WhatsNewSettings connection={connection} canEdit={canEdit} onSaved={onSaved} /> : null}
 
       {canEdit && connection.status !== "revoked" ? (
         <Section title="Credentials" description={`Key id ${connection.keyId} · secret ${connection.secretPrefix}…${connection.rotating ? " · rotating (old secret still valid)" : ""}`}>

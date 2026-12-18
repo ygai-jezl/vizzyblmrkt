@@ -221,6 +221,22 @@ describe("the full editor by keyboard", () => {
     expect(document.activeElement).toBe($(`[data-yge-show="${faq}"]`));
   });
 
+  it("takes the keyboard from an empty Proof's Add a quote in the list to its Add a quote in Every field", async () => {
+    const proof = idOf("proof");
+    expect($(`[data-yge-pick="${proof}"]`)!.textContent).toContain(W.emptyBlock);
+    // FAQ has a question, so only Proof offers it.
+    expect($(`[data-yge-fill="${idOf("faq")}"]`)).toBeNull();
+    await click($(`[data-yge-fill="${proof}"]`));
+    const add = $(`[data-yge-new-item="${proof}"]`)!;
+    expect(add.textContent).toBe(W.addQuote);
+    expect(document.activeElement).toBe(add);
+    expect(rows()).toContain(proof);
+  });
+
+  it("says when the draft last saved, beside the version badge", () => {
+    expect($("[data-yge-saved]")!.textContent).toMatch(/^Draft saved /);
+  });
+
   it("removes an empty Proof, which the page doesn't draw, from its row in the list", async () => {
     const proof = idOf("proof");
     expect($(`[data-yge-pick="${proof}"]`)!.hasAttribute("disabled")).toBe(true);

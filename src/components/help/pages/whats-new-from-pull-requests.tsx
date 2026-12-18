@@ -1,0 +1,197 @@
+import { H1, H2, Lead, P, Pairs, UL } from "@/components/developers/Doc";
+import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
+import { WHATS_NEW_WORDS as W } from "@/lib/whatsNew/words";
+
+/**
+ * /help/whats-new-from-pull-requests (NEWSLETTER_WHATS_NEW_ENABLED, Work task 39): turn What's new
+ * on in a product's Settings, what is read and what never is, the card on the Weekly page, how each
+ * line is checked, Vizzy, and the messages. Every label and message is quoted from
+ * src/lib/whatsNew/words.ts, so the page and the screens can't drift. Client safe: the How to drawer
+ * loads it in the browser, so it imports only words.
+ */
+
+/** A draft's price in AI credits and the drafts a product may make a day (credits.ts, types/whatsNew.ts; help.test.ts checks both). */
+export const WHATS_NEW_HELP_CREDITS = 5;
+export const WHATS_NEW_HELP_A_DAY = 10;
+/** Pull requests AI sorts in one draft: MAX_CANDIDATES in src/lib/whatsNew/candidates.ts. */
+export const WHATS_NEW_HELP_SORTED = 150;
+
+export default function WhatsNewFromPullRequestsHelp() {
+  return (
+    <article>
+      <H1>What&apos;s new from pull requests</H1>
+      <Lead>
+        Draft the What&apos;s new part of your newsletter from the pull requests your team merged. YouGrow sorts out what people
+        would notice, writes it in plain words without changing what it means, and you approve every line.
+      </Lead>
+      <Meta items={["About 10 minutes to set up", "Admins set it up and approve; your whole team reads it", "Each week"]} />
+
+      <BeforeAndUnlocks
+        before={
+          <>
+            <li>
+              A connected product (<Open href="/help/connect-your-product">Connect your product</Open>)
+            </li>
+            <li>
+              The YouGrow GitHub App connected in <Open href="/admin/account/connections">Account › Connections</Open>, with your
+              product&apos;s repositories
+            </li>
+          </>
+        }
+        unlocks={
+          <>
+            <li>A What&apos;s new section drafted from each week&apos;s merged pull requests</li>
+            <li>Each line checked against the pull requests it comes from</li>
+            <li>The section in your weekly newsletter with one press</li>
+          </>
+        }
+      />
+
+      <H2 id="turn-on">Turn it on for a product</H2>
+      <Steps>
+        <li>
+          Open <Open href="/admin/products">Products</Open>, pick your product and open its <strong>Settings</strong> tab. The{" "}
+          <strong>{W.title}</strong> section is below <strong>Save settings</strong>.
+        </li>
+        <li>
+          Turn on <strong>{W.toggle}</strong>.
+        </li>
+        <li>
+          Under <strong>{W.repos}</strong>, tick up to 3. The ones Learn from repo read are ticked for you.
+        </li>
+        <li>
+          Leave <strong>{W.branch}</strong> empty to read each repository&apos;s default branch. Add any <strong>{W.skipLabels}</strong>, such
+          as internal, and change the <strong>{W.heading}</strong> if your newsletter calls it something else.
+        </li>
+        <li>
+          Press <strong>{W.save}</strong>, then <strong>{W.check}</strong>. It reads GitHub now, without AI, and says how many pull
+          requests were merged, such as &quot;{W.counts(14, 5)}&quot;
+        </li>
+      </Steps>
+      <P>{W.releaseNoteTip}</P>
+      <P>
+        The same switch shows when you set up a newsletter. It is always the product&apos;s own setting: &quot;{W.shared("Acme Reports")}&quot;
+      </P>
+
+      <H2 id="what-we-read">What we read, and what we never read</H2>
+      <P>
+        YouGrow reads the pull requests merged since your last approved section: their titles, labels, descriptions and file
+        names. It never reads your code, and it keeps only each one&apos;s title, labels, link and a short quote that backs what it
+        was sorted as.
+      </P>
+      <P>First, fixed rules leave some out, with no AI. You can tick any of them back in:</P>
+      <UL>
+        <li>{W.reasons.skip_label}</li>
+        <li>{W.reasons.release_note_none}</li>
+        <li>{W.reasons.bump}</li>
+        <li>{W.reasons.revert}</li>
+        <li>{W.reasons.chore_title}</li>
+        <li>{W.reasons.only_tests_ci_docs}</li>
+      </UL>
+      <P>Then AI sorts the rest, and must point to the words in each pull request that back its answer:</P>
+      <Pairs
+        head={["Sorted as", "What it means"]}
+        rows={[
+          [W.kinds.feature, "Something people can do that they couldn't before. Written about."],
+          [W.kinds.improvement, "Something that works better or faster. Written about."],
+          [W.kinds.fix, "Something that works again. Left out unless you tick it in."],
+          [W.kinds.internal, "Nothing people would notice. Left out."],
+          [W.kinds.unclear, "The words don't say. Left out unless you tick it in."],
+        ]}
+      />
+      <P>
+        A pull request that says it ships turned off stays unticked, marked &quot;{W.off}&quot; A shop selling plants would see the same
+        thing: a merged change called &quot;Add gift wrapping at checkout&quot; becomes a line, and &quot;Update dependencies&quot; is left out.
+      </P>
+      <P>
+        When AI finds pull requests that make one change together and one of them says it ships turned off, the whole change
+        waits, marked &quot;{W.reasons.group_off}&quot; AI sorts up to {WHATS_NEW_HELP_SORTED} pull requests in one draft. Any
+        more are marked &quot;{W.reasons.not_analysed}&quot; for you to sort.
+      </P>
+
+      <H2 id="draft">Draft and approve it each week</H2>
+      <Steps>
+        <li>
+          On your programme&apos;s <strong>Overview</strong>, press <strong>Send this week&apos;s newsletter</strong>. Each product with
+          What&apos;s new on has a card at the top.
+        </li>
+        <li>
+          Press <strong>{W.draft}</strong>. It takes up to two minutes.
+        </li>
+        <li>
+          Read the lines. Under each one is its check and the pull requests it comes from.
+        </li>
+        <li>
+          Open the list of pull requests to see what each was sorted as and why. Tick one in or out, or change what it is, then
+          press <strong>{W.draftAgain}</strong>. Your ticks are kept.
+        </li>
+        <li>
+          Press <strong>{W.edit}</strong> to change or remove a line, then <strong>{W.saveEdits}</strong>.
+        </li>
+        <li>
+          Press <strong>{W.approve}</strong>, or <strong>{W.decline}</strong> to drop it.
+        </li>
+        <li>
+          Pick a ready newsletter and press <strong>{W.addToNewsletter}</strong>, or press <strong>{W.copy}</strong> to paste it
+          anywhere. The next draft starts where this one ended.
+        </li>
+      </Steps>
+      <P>
+        A draft the AI wrote uses {WHATS_NEW_HELP_CREDITS} AI credits. A product can make {WHATS_NEW_HELP_A_DAY} drafts a day.
+      </P>
+
+      <H2 id="checks">How each line is checked</H2>
+      <P>
+        A second AI step reads each line against its pull requests, and fixed rules look for a number, a name or a plan the pull
+        requests don&apos;t have. Under each line you see one of these:
+      </P>
+      <UL>
+        <li>{W.checks.passed}</li>
+        <li>{W.checks.rewritten}: the first words show under it.</li>
+        <li>{W.checks.flagged}: what to look for follows, such as &quot;{W.problems.new_number}&quot;</li>
+        <li>{W.checks.unchecked}</li>
+        <li>{W.editedByPerson}</li>
+      </UL>
+
+      <H2 id="vizzy">Ask Vizzy</H2>
+      <P>
+        Ask &quot;What did we ship this week?&quot; and Vizzy reads the latest draft. An admin can ask it to draft this week&apos;s What&apos;s new.
+        Vizzy saves a draft only: approving, editing and adding it to a newsletter stay with you, on the Weekly page.
+      </P>
+
+      <H2 id="check">Check it worked</H2>
+      <Checks>
+        <li>
+          <strong>{W.check}</strong> says how many pull requests were merged.
+        </li>
+        <li>The card on the Weekly page shows a line for each new or better thing, each with its check.</li>
+        <li>After you add it, the newsletter has a {W.title} section, and adding it again replaces it.</li>
+      </Checks>
+
+      <H2 id="messages">Messages you might see</H2>
+      <Messages
+        rows={[
+          [W.errors.github_app_needed, "Connect the YouGrow GitHub App, then pick your repositories."],
+          [W.errors.classic, "Connect the YouGrow GitHub App. Your older connection keeps working for Learn from repo."],
+          [W.errors.repo_not_on_install, "On GitHub, add the repository to the App's list, then come back."],
+          [W.errors.permission, "Someone who owns the App's install on GitHub accepts the new permissions."],
+          [W.errors.not_installed, "Install the App again, then pick your repositories."],
+          [W.errors.slow_down, "Wait, then press again."],
+          [W.errors.off, "Turn it on in the product's Settings."],
+          [W.errors.no_repos, "Tick at least one repository and save."],
+          [W.errors.nothing_merged, "Nothing to write about yet. Come back after your next merge."],
+          [W.errors.too_many_today, "Edit the draft you have, or come back tomorrow."],
+          [W.errors.plan, "See Plan and usage for the plans that include it."],
+          [W.notSorted, "Tick the ones to write about, then press Draft again."],
+          [W.notWritten, "Press Draft again in a minute."],
+          [W.errors.not_approved, "Approve the draft first."],
+          [W.errors.newsletter_scheduled, "Pick a newsletter that isn't scheduled yet."],
+          [W.errors.autopilot_working, "Wait for the autopilot to finish, then add it."],
+          [W.errors.too_long, "Shorten the newsletter or the section, then add it again."],
+        ]}
+      />
+
+      <NextPage slug="whats-new-from-pull-requests" />
+    </article>
+  );
+}

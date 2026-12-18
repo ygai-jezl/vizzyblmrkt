@@ -312,11 +312,13 @@ export const SITE_PAGE_WORDS = {
   live: "Live version {n}",
   notLive: "Not published yet",
   draftChanged: "Draft changes",
+  draftSaved: "Draft saved",
+  draftSavedAt: "Draft saved {when}",
   edit: "Edit page",
   view: "View it",
   address: "Address",
   viewTitle: "Your page",
-  viewIntro: "This is the draft. Visitors see the live version at the {one}'s address until you publish again.",
+  viewIntro: "This is the draft, and it saves by itself. Visitors see the live version at the {one}'s address until you publish again.",
   checks: "Checks",
   checksNone: "Nothing to fix.",
   stops: "Stops Publish",
@@ -442,6 +444,7 @@ export const SITE_EDITOR_WORDS = {
   blocksNote: "Select a block here, or click it on the page. Escape lets it go.",
   selectedBadge: "Selected",
   notShown: "Not on the page",
+  emptyBlock: "Empty, so not on the page yet",
   selectedLine: (block: string) => `${block} selected`,
   /** The full editor's Blocks list and the selected block's bar (SITES_FULL_EDITOR_ENABLED). */
   blocksNoteFull: "Select a block here or on the page, then use Move up and Move down on its bar, or drag it by its handle. Escape lets it go.",
@@ -548,9 +551,9 @@ export const SITE_PAGE_ERRORS = {
   failed: "That didn't work. Try again in a minute.",
 } as const;
 
-/** A page line with its names filled in: {n}, {one} and {address}. A function fills each, so a name holding $& stays as typed. */
-export function sitePageLine(text: string, names: { n?: number; one?: string; address?: string }): string {
-  return text.replace(/\{(n|one|address)\}/g, (all, k: "n" | "one" | "address") => (names[k] === undefined ? all : String(names[k])));
+/** A page line with its names filled in: {n}, {one}, {address} and {when}. A function fills each, so a name holding $& stays as typed. */
+export function sitePageLine(text: string, names: { n?: number; one?: string; address?: string; when?: string }): string {
+  return text.replace(/\{(n|one|address|when)\}/g, (all, k: "n" | "one" | "address" | "when") => (names[k] === undefined ? all : String(names[k])));
 }
 
 /** Page reports, for the people who run this copy (SITES_PUBLISH_ENABLED, LOOPS_OPERATOR_EMAILS). */

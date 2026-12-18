@@ -114,6 +114,33 @@ describe("the hold's match", () => {
   // Round 8 M2, M3 and the mt_de_von_off gap: every word in every brand language, one by one. A year
   // after each date, month or season word isn't held; four digits after each count word, or a range to
   // a count, are a count and held, read or not.
+  // Round 8 test gap (mt_de_von_off): each language's date words written out here, so one taken off
+  // the list fails, and each still makes four digits after it a year.
+  const DATE_WORDS_WRITTEN: Readonly<Record<string, readonly string[]>> = {
+  en: ["in", "since", "by", "from", "until", "till", "through", "founded", "established", "incorporated"],
+  de: ["in", "im", "im Jahr", "Jahr", "seit", "bis", "ab", "von", "gegr\u00fcndet", "Anfang", "Mitte", "Ende"],
+  fr: ["en", "depuis", "d\u00e8s", "jusqu'en", "jusqu\u2019en", "\u00e0 partir de", "l'an", "l\u2019an", "fond\u00e9e en", "fond\u00e9 en", "d\u00e9but", "fin"],
+  nl: ["in", "sinds", "tot", "vanaf", "begin", "eind", "medio", "jaar"],
+  es: ["en", "desde", "hasta", "a partir de", "el a\u00f1o", "a\u00f1o", "principios de", "finales de", "mediados de"],
+  it: ["nel", "dal", "fino al", "entro il", "a partire dal", "anno", "inizio", "a fine"],
+  pt: ["em", "desde", "at\u00e9", "a partir de", "ano", "ano de", "in\u00edcio de", "final de"],
+  sv: ["i", "sedan", "till", "fr\u00e5n", "\u00e5r", "grundades", "grundat", "grundad", "startade", "starten av", "slutet av", "b\u00f6rjan av"],
+  nb: ["i", "siden", "til", "fra", "\u00e5r", "grunnlagt", "starten av", "slutten av", "begynnelsen av"],
+  da: ["i", "siden", "til", "fra", "\u00e5r", "grundlagt", "starten af", "slutningen af", "begyndelsen af"],
+  fi: ["vuonna", "vuodesta", "vuoteen", "vuoden", "perustettu", "alkaen"],
+  pl: ["w", "od", "do", "w roku", "roku", "za\u0142o\u017cona w", "pocz\u0105tku", "ko\u0144ca"],
+  };
+  it("keeps each date word written out here, in each brand language, and reads four digits after it as a year", () => {
+    expect(Object.keys(DATE_WORDS_WRITTEN).sort()).toEqual(Object.keys(LANGUAGES).filter((l) => YEAR_WORDS[l]!.before.length).sort());
+    for (const [lang, written] of Object.entries(DATE_WORDS_WRITTEN)) {
+      expect(YEAR_WORDS[lang]!.before, lang).toEqual(expect.arrayContaining([...written]));
+      for (const w of written) {
+        expect(couldHoldCapFigure(`${w} 2019`), `${lang}: ${w} 2019`).toBe(false);
+        expect(capHoldsIn(`${w} 2019`, [2019]), `${lang}: ${w} 2019`).toBe(false);
+      }
+    }
+  });
+
   it("checks each year, season, count and range word in each brand language", () => {
     const bare = (w: string) => w.replace(/\*$/, "");
     for (const lang of Object.keys(LANGUAGES)) {

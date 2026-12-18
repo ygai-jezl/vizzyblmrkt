@@ -7,7 +7,8 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: 
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: unknown }) => createElement("a", { href, ...rest }, children as never),
 }));
-const { ApplicationEditor, CAP_ASK_AGAIN_MS, capAsker, capBlockOf, loadCapTable, needsCapAsk } = await import("./ApplicationEditor");
+const { ApplicationEditor, CAP_ASK_AGAIN_MS, capAsker, capBlockOf, loadCapTable, needsCapAsk, savedNote } = await import("./ApplicationEditor");
+const { afterCreate } = await import("./ApplicationsList");
 
 // How an application's page asks for the cap table (RAISE_CAP_TABLE_ENABLED): once for each version
 // that needs it, once more after a failure, and never using an answer for a version it moved on
@@ -113,5 +114,20 @@ describe("asking for an application's cap table", () => {
     await loadCapTable("rap_abcdefghijkl", read as never, pause);
     expect(read).toHaveBeenCalledTimes(1);
     expect(read.mock.calls[0]![0]).toBe("/api/admin/raise/applications/rap_abcdefghijkl/cap-table");
+  });
+});
+
+// The owner's rule: when a save couldn't check the numbers against the cap table, the person is told.
+describe("a save or a new application that couldn't read the cap table whole says so", () => {
+  const NOTICE = "We couldn't read all of your cap table in Ledgerly for this save, so the numbers in these answers couldn't all be checked.";
+  it("says Saved, then the save's notice when it has one", () => {
+    expect(savedNote()).toBe("Saved");
+    expect(savedNote(NOTICE)).toBe(`Saved. ${NOTICE}`);
+  });
+
+  it("opens a new application at once, unless it has a notice to read first, then stays and links to it", () => {
+    expect(afterCreate({ url: "/admin/raise/applications/rap_a" })).toEqual({ open: "/admin/raise/applications/rap_a" });
+    expect(afterCreate({ url: "/admin/raise/applications/rap_a", capNotice: NOTICE })).toEqual({ tell: { url: "/admin/raise/applications/rap_a", notice: NOTICE } });
+    expect(afterCreate({})).toBeNull();
   });
 });

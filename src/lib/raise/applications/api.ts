@@ -6,7 +6,7 @@ import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasConte
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
-import { CAP_TABLE_SAVE_WAIT_MS, applicationCapOffer, capCheckOf, capHoldOf, type CapOffer, type CapOfferDeps } from "@/lib/raise/capTable/applications";
+import { CAP_TABLE_SAVE_WAIT_MS, applicationCapOffer, capCheckOf, capHoldOf, capSaveNotice, type CapOffer, type CapOfferDeps } from "@/lib/raise/capTable/applications";
 import { isApplicationsCapTableEnabled } from "@/lib/raise/capTable/flags";
 import { vizzyActor } from "@/lib/raise/capTable/read";
 import { isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
@@ -169,12 +169,14 @@ export async function applicationCreate(ctx: TenantContext, raw: unknown, deps: 
   if (!(await hasKit(ctx, deps))) return NOT_INCLUDED;
   if (await limited(ctx, deps)) return { status: 429, body: { error: "rate_limited" } };
   // A name with a figure that could be the cap table's is held as an answer is: the cap table is read
-  // for it, waiting a short while only, and only then.
-  const capHold = isApplicationsCapTableEnabled() && capHoldOf(null).keeps(body.data.name) ? capHoldOf(await applicationCapOffer(ctx, humanActor(ctx), deps, CAP_TABLE_SAVE_WAIT_MS)) : undefined;
-  const r = await createApplication(ctx, { name: body.data.name, questions: questionsFromPaste(body.data.paste ?? ""), by: ctx.userId ?? "unknown", capHold }, store(deps));
+  // for it, waiting a short while only, and only then. When it couldn't be read whole, the name is
+  // held and the person is told (capNotice).
+  const cap = isApplicationsCapTableEnabled() && capHoldOf(null).keeps(body.data.name) ? await applicationCapOffer(ctx, humanActor(ctx), deps, CAP_TABLE_SAVE_WAIT_MS) : undefined;
+  const r = await createApplication(ctx, { name: body.data.name, questions: questionsFromPaste(body.data.paste ?? ""), by: ctx.userId ?? "unknown", capHold: cap === undefined ? undefined : capHoldOf(cap) }, store(deps));
   if (!r.ok) return { status: r.status, body: { error: r.error } };
   await indexApplicationAfterSave(ctx, r.value);
-  return { status: 201, body: { id: r.value.id, url: applicationHref(r.value.id) } };
+  const capNotice = cap === undefined ? null : capSaveNotice(cap, "name");
+  return { status: 201, body: { id: r.value.id, url: applicationHref(r.value.id), ...(capNotice ? { capNotice } : {}) } };
 }
 
 const QuestionBody = z
@@ -215,7 +217,9 @@ export async function applicationSave(ctx: TenantContext, id: string, raw: unkno
   const r = await saveApplication(ctx, id, { baseVersion, name, questions, by: ctx.userId ?? "unknown", capHold: capHoldOf(cap) }, store(deps));
   if (!r.ok) return { status: r.status, body: { error: r.error, ...(r.version !== undefined ? { version: r.version } : {}) } };
   if (r.value.saved) await indexApplicationAfterSave(ctx, r.value.application, r.value.heldIndexed);
-  return { status: 200, body: { application: viewOf(r.value.application, ctx, figures, cap), saved: r.value.saved } };
+  // A save that couldn't read the cap table whole says so with Saved, whatever its answers hold.
+  const capNotice = capSaveNotice(cap);
+  return { status: 200, body: { application: viewOf(r.value.application, ctx, figures, cap), saved: r.value.saved, ...(capNotice ? { capNotice } : {}) } };
 }
 
 /** Delete an application and its answers. Admins only. */

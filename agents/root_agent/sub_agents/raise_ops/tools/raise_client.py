@@ -852,5 +852,7 @@ def answer_application(state: "dict | None", application_id: str, version: int, 
             # Questions left because someone on the team wrote them: ask the founder before sending them again.
             "skipped": [s for s in body.get("skipped") or [] if isinstance(s, dict)],
             "message": body.get("summary") or "Saved the answers. The team checks each one and copies it into the form.",
+            # The cap table couldn't be read whole for this save: say these words to the person, every time.
+            **_cap_notice(body),
         }
     return error_result(status_code, body, _APPLICATIONS_ERRORS)

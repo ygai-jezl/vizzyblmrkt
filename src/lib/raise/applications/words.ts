@@ -48,6 +48,8 @@ export const APPLICATION_WORDS = {
   answerPlaceholder: "Write an answer, or ask Vizzy to draft one.",
   save: "Save",
   saved: "Saved",
+  /** After New application, when the person must read a notice before the page opens (capNotice). */
+  openIt: "Open the application",
   copy: "Copy",
   copied: "Copied",
   copyAll: "Copy all answers",

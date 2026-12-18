@@ -139,6 +139,17 @@ export function capHoldOf(cap: CapOffer): CapHold {
   return { decide: (answer) => couldHoldCapFigure(answer), matches: () => false, whole: false, keeps };
 }
 
+/**
+ * What a save tells the person when it couldn't read the cap table whole, for any reason (unread,
+ * late, read in part): the numbers in its answers couldn't all be checked, and an answer with one
+ * stays out of brand search. `name` for a new application's name. Null when it read the cap table
+ * whole, or the brand has none, so nothing went unchecked. Pure.
+ */
+export function capSaveNotice(cap: CapOffer, what: "answers" | "name" = "answers"): string | null {
+  if (!cap || (cap.state === "read" && cap.whole)) return null;
+  return what === "name" ? CAP_TABLE_COPY.nameNotice(cap.connector) : CAP_TABLE_COPY.saveNotice(cap.connector);
+}
+
 /** Waited too long: the cap table wasn't checked, and asking again may find it read. */
 const LATE: CapOffer = { state: "unread", connector: "", line: CAP_TABLE_COPY.late, again: true };
 

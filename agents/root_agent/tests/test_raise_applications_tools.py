@@ -178,6 +178,20 @@ def test_a_save_that_left_a_persons_answer_says_which_and_to_ask_first(monkeypat
     assert "person_answered" not in rc._APPLICATIONS_ERRORS
 
 
+def test_a_save_that_couldnt_read_the_cap_table_whole_carries_the_apps_words_for_vizzy_to_say(monkeypatch):
+    notice = "We couldn't read all of your cap table in Ledgerly for this save, so the numbers in these answers couldn't all be checked. An answer with a number stays out of brand search until you change it while Ledgerly can be read. Check any figures before you share them."
+    body = {"ok": True, "id": APP, "card": {"stats": [{"label": "version", "value": 3}], "unchecked": notice}, "summary": f"Saved 1 answer as version 3. Nothing to check. {notice}", "warnings": [notice], "capNotice": notice}
+    _capture(monkeypatch, body=body)
+    out = rt.answer_raise_application(APP, 2, [{"question_id": Q1, "answer": "We raised $1,500,000."}], _ctx(ON))
+    assert out["status"] == "success" and out["capNotice"] == notice
+    assert notice in out["message"] and notice in out["warnings"]
+    # The app's words fit the client's cut whole, so Vizzy never says half a sentence.
+    assert len(notice) < 300
+    # Read whole: no notice.
+    _capture(monkeypatch, body={k: v for k, v in body.items() if k != "capNotice"})
+    assert "capNotice" not in rt.answer_raise_application(APP, 2, [{"question_id": Q1, "answer": "We help."}], _ctx(ON))
+
+
 def test_refusals_say_what_to_do_next(monkeypatch):
     _capture(monkeypatch, status=409, body={"error": "stale_version", "issues": ["version now: 5"]})
     out = rt.answer_raise_application(APP, 1, [{"question_id": Q1, "answer": "x"}], _ctx(ON))

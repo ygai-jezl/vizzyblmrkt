@@ -74,6 +74,15 @@ export const CAP_TABLE_COPY = {
   openAgainIn: (minutes: number) => (minutes <= 1 ? "Open this again in a minute." : `Open this again in about ${minutes} minutes.`),
   /** A save that stopped waiting for the read: the answers were checked without it. */
   late: "The cap table took too long to read, so these answers were checked without it.",
+  /**
+   * A save of an application that couldn't read the cap table whole, for whatever reason: shown with
+   * Saved on the page, and in Vizzy's result (capNotice) for Vizzy to say.
+   */
+  saveNotice: (tool: string) =>
+    `We couldn't read all of ${tool ? `your cap table in ${tool}` : "your cap table"} for this save, so the numbers in these answers couldn't all be checked. An answer with a number stays out of brand search until you change it while ${tool || "your cap table tool"} can be read. Check any figures before you share them.`,
+  /** The same for a new application whose name has a number that could be one of the cap table's figures. */
+  nameNotice: (tool: string) =>
+    `We couldn't read all of ${tool ? `your cap table in ${tool}` : "your cap table"} just now, so this application's name stays out of brand search while it has a number that could be one of its figures. Change the name while ${tool || "your cap table tool"} can be read to have it checked again.`,
   /** A read that gave some lists but not all, for a reason that passes: what is listed was read, the rest couldn't be just now. */
   partial: (tool: string) => `Some of ${tool || "your cap table"} couldn't be read just now, so a figure that isn't listed here couldn't be checked against it.`,
   /** The same, for a reason that lasts until someone acts on it (`why`, its own words): every save until then is checked with what is listed. */

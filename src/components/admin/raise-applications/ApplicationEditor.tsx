@@ -44,6 +44,9 @@ export function capBlockOf(c: ApplicationCapTable["capTable"] | undefined): { fi
 }
 
 /** Whether the page should ask for the cap table: not read yet, or not read in time with a chance that asking again helps. */
+/** What the page says after a save: Saved, then, when the save couldn't read the cap table whole, what that means (capNotice). Pure. */
+export const savedNote = (capNotice?: string): string => (capNotice ? `${W.saved}. ${capNotice}` : W.saved);
+
 export const needsCapAsk = (v: { capTable?: ApplicationCapTable["capTable"] }) => v.capTable?.state === "later" || (v.capTable?.state === "unread" && v.capTable.again);
 
 /**
@@ -174,11 +177,11 @@ export function ApplicationEditor({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ baseVersion: view.version, name: draft.name, questions: draft.questions, ...(extra.paste ? { paste: extra.paste } : {}) }),
       });
-      const data = (await res.json().catch(() => ({}))) as { application?: ApplicationView; error?: string };
+      const data = (await res.json().catch(() => ({}))) as { application?: ApplicationView; error?: string; capNotice?: string };
       if (res.ok && data.application) {
         show(data.application);
         setPaste("");
-        setNote(W.saved);
+        setNote(savedNote(data.capNotice));
       } else setError(applicationMessage(data.error));
     } catch {
       setError(applicationMessage("network"));

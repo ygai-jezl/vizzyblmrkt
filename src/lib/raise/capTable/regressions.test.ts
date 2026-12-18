@@ -806,6 +806,11 @@ const COPIES6: Array<[string, string[], string?]> = [
   ["7,450 shares", ["7,450"]],
   ["rounds: 4.", ["4"]],
   ["4 rounds and 2 SAFEs", ["4", "2"]],
+  // Round 7 correctness test gap (m_copy_inner_off): the part of a number in two parts is never a copy on its own, though it
+  // is printed whole ("1 million 420,000" is 1,420,000 to the reader); the same figure on its own is.
+  ["Pool: 1 million 420,000 options", []],
+  ["Pool: two million 420,000 options", []],
+  ["Pool: 1 million and 420,000 options", ["420,000"]],
 ];
 
 const offers = new Map<string, CapOffer>();

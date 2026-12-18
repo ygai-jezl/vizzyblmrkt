@@ -1,7 +1,6 @@
 import { forTenant, TenantIsolationError, type TenantCollection, type WhereClause } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import {
-  RAISE_APPLICATION_LIMITS as L,
   capFlagsOf,
   capHeldIndexed,
   capHeldWordsOf,
@@ -12,6 +11,8 @@ import {
   newQuestionId,
   oneLine,
   parseRaiseApplication,
+  RAISE_APPLICATION_LIMITS as L,
+  warmedHold,
   type AnswerLimit,
   type ApplicationQuestion,
   type CapHold,
@@ -143,12 +144,25 @@ export interface ApplicationSaved {
   heldIndexed: boolean;
 }
 
+/**
+ * A save's hold, warmed before its transaction with every answer and name it may weigh: the stored
+ * application's, read once outside the transaction, and the save's own (`texts`). Undefined with no hold.
+ */
+async function warmHoldFor(ctx: TenantContext, id: string, hold: CapHold | undefined, texts: readonly string[], deps: AppStoreDeps): Promise<CapHold | undefined> {
+  if (!hold) return undefined;
+  const now = await readApplication(ctx, id, deps).catch(() => null);
+  const stored = now ? [...now.questions.map((q) => q.answer ?? ""), now.name, oneLine(now.name, L.name)] : [];
+  return warmedHold(hold, [...stored, ...texts]);
+}
+
 /** Save a person's change in one transaction. A stale version is a 409 with the version now. */
 export async function saveApplication(ctx: TenantContext, id: string, change: ApplicationChange, deps: AppStoreDeps = {}): Promise<AppResult<ApplicationSaved>> {
   if (!isRaiseApplicationId(id)) return fail(404, "not_found");
   if (change.name !== undefined && !oneLine(change.name, L.name)) return fail(400, "name_needed");
   let outcome = fail(404, "not_found") as AppResult<ApplicationSaved>;
   const at = nowOf(deps);
+  // The hold's work before the transaction (S8-6): inside it, only lookups.
+  const capHold = await warmHoldFor(ctx, id, change.capHold, [...(change.questions ?? []).map((q) => cleanAnswer(q.answer ?? "")), ...(change.name !== undefined ? [oneLine(change.name, L.name)] : [])], deps);
   await repoOf(ctx, deps).claim(id, (raw) => {
     const a = parseRaiseApplication(raw);
     if (!a) {
@@ -160,9 +174,9 @@ export async function saveApplication(ctx: TenantContext, id: string, change: Ap
       return null;
     }
     const name = change.name !== undefined ? oneLine(change.name, L.name) : a.name;
-    const questions = change.questions ? editedQuestions(a.questions, change.questions, change.by, at, change.capHold, a.capNameHeld ? a.name : undefined) : a.questions;
+    const questions = change.questions ? editedQuestions(a.questions, change.questions, change.by, at, capHold, a.capNameHeld ? a.name : undefined) : a.questions;
     // The name is held by the answers' rule, a held answer's words in it too; a lifted hold is written as false, so the stored flag goes.
-    const nameHeld = capNameHeldOf(a, name, change.capHold, capHeldWordsOf(a.questions));
+    const nameHeld = capNameHeldOf(a, name, capHold, capHeldWordsOf(a.questions));
     if (name === a.name && sameQuestions(questions, a.questions) && nameHeld === (a.capNameHeld === true)) {
       outcome = { ok: true, value: { application: a, saved: false, heldIndexed: false } };
       return null;
@@ -220,6 +234,8 @@ export async function saveVizzyAnswers(ctx: TenantContext, id: string, input: Vi
   if (!isRaiseApplicationId(id)) return fail(404, "not_found");
   let outcome = fail(404, "not_found") as AppResult<VizzyAnswersSaved>;
   const at = nowOf(deps);
+  // The hold's work before the transaction (S8-6): inside it, only lookups.
+  const capHold = await warmHoldFor(ctx, id, input.capHold, input.answers.map((x) => cleanAnswer(x.answer)), deps);
   await repoOf(ctx, deps).claim(id, (raw) => {
     const a = parseRaiseApplication(raw);
     if (!a) {
@@ -252,16 +268,16 @@ export async function saveVizzyAnswers(ctx: TenantContext, id: string, input: Vi
       const answer = next.get(q.id);
       if (answer === undefined || (answer === q.answer && q.by === "vizzy")) {
         // Words this save leaves as they are: its read may add a hold, as a person's save does, and never lifts one.
-        if (q.capHeld || !q.answer || !capFlagsOf(q, q.answer, input.capHold, heldWords).capHeld) return q;
+        if (q.capHeld || !q.answer || !capFlagsOf(q, q.answer, capHold, heldWords).capHeld) return q;
         held += 1;
         return { ...q, capHeld: true as const };
       }
       saved += 1;
       // The same words keep their hold (capFlagsOf), whoever saves them.
       const { capHeld: _was, ...rest } = q;
-      return { ...rest, answer, by: "vizzy", at, ...capFlagsOf(q, answer, input.capHold, heldWords) };
+      return { ...rest, answer, by: "vizzy", at, ...capFlagsOf(q, answer, capHold, heldWords) };
     });
-    const nameHeld = a.capNameHeld !== true && capNameHeldOf(a, a.name, input.capHold);
+    const nameHeld = a.capNameHeld !== true && capNameHeldOf(a, a.name, capHold);
     if (!saved && !held && !nameHeld) {
       outcome = { ok: true, value: { application: a, saved: 0, held: 0, nameHeld: false, heldIndexed: false, skipped } };
       return null;

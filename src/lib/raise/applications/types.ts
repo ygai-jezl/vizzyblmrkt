@@ -79,6 +79,32 @@ export interface CapHold {
   keeps: (answer: string) => boolean;
 }
 
+/** A function of some words that weighs each text once, then looks it up. */
+const once = <T>(f: (s: string) => T): ((s: string) => T) => {
+  const seen = new Map<string, T>();
+  return (s) => {
+    if (!seen.has(s)) seen.set(s, f(s));
+    return seen.get(s) as T;
+  };
+};
+
+/**
+ * The same hold, each text weighed once, warmed with a save's words (`texts`) before its transaction
+ * opens, so the work inside it is lookups only. Round 8 S8-6: rechecking 30 answers of 5,000
+ * characters took about 2 seconds of CPU inside the transaction. A text the warm missed is weighed
+ * when asked, so the result is the same either way.
+ */
+export function warmedHold(hold: CapHold, texts: Iterable<string>): CapHold {
+  const warm: CapHold = { whole: hold.whole, decide: once(hold.decide), matches: once(hold.matches), keeps: once(hold.keeps) };
+  for (const t of texts) {
+    if (!t) continue;
+    warm.matches(t);
+    warm.keeps(t);
+    warm.decide(t);
+  }
+  return warm;
+}
+
 /**
  * The words of every held answer in an application before a save: the hold goes with an answer's
  * words, not its question, so words moved to another question, or to one deleted and added again,

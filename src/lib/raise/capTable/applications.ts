@@ -144,17 +144,23 @@ const matchedIn = (cap: Extract<CapOffer, { state: "read" }>, answer: string) =>
  * figure that could be one (`keeps`), as it does with the switch off or a read in part. Pure.
  */
 export function capHoldOf(cap: CapOffer): CapHold {
-  const keeps = couldHoldCapFigure;
+  // Each text weighed once, so deciding an answer and asking whether it matches never read it twice.
+  const keeps = once(couldHoldCapFigure);
   if (!cap) return { decide: () => false, matches: () => false, whole: false, keeps };
   if (cap.state === "read") {
-    return {
-      decide: (answer) => matchedIn(cap, answer) || (!cap.whole && couldHoldCapFigure(answer)),
-      matches: (answer) => matchedIn(cap, answer),
-      whole: cap.whole,
-      keeps,
-    };
+    const matches = once((answer: string) => matchedIn(cap, answer));
+    return { decide: (answer) => matches(answer) || (!cap.whole && keeps(answer)), matches, whole: cap.whole, keeps };
   }
-  return { decide: (answer) => couldHoldCapFigure(answer), matches: () => false, whole: false, keeps };
+  return { decide: keeps, matches: () => false, whole: false, keeps };
+}
+
+/** A function of some words that weighs each text once, then looks it up. */
+function once<T>(f: (s: string) => T): (s: string) => T {
+  const seen = new Map<string, T>();
+  return (s) => {
+    if (!seen.has(s)) seen.set(s, f(s));
+    return seen.get(s) as T;
+  };
 }
 
 /**

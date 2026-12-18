@@ -20,8 +20,8 @@ import { answerWarnings } from "./checks";
 import { APPLICATIONS_CAP_TABLE_NOTE, APPLICATIONS_NOTE, applicationCapTableRead, applicationCreate, applicationRead, applicationSave, applicationsAgentRead, applicationsForVizzy, capTableForVizzy } from "./api";
 import { HELD_NAME_TITLE, applicationSource, applicationVersion } from "./search";
 import { indexSource, removeFromIndex } from "@/lib/search/indexer";
-import { editedQuestions, readApplication } from "./store";
-import { capFlagsOf, capHeldWordsOf, capNameHeldOf, type ApplicationCapTable, type ApplicationQuestion, type ApplicationView } from "./types";
+import { editedQuestions, readApplication, saveApplication, saveVizzyAnswers } from "./store";
+import { capFlagsOf, capHeldWordsOf, capNameHeldOf, warmedHold, type ApplicationCapTable, type ApplicationQuestion, type ApplicationView, type CapHold } from "./types";
 
 vi.mock("@/lib/search/indexer", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/search/indexer")>()),
@@ -932,6 +932,55 @@ describe("the cap table in application drafts", () => {
       expect(words).not.toContain("just now");
       expect(words).toContain(APPLICATION_WORDS.capTable);
     }
+  });
+
+  // Round 8 S8-6: a save weighs its answers and name before its transaction opens, so the transaction
+  // holds no CPU work, for a person's save and Vizzy's; and the hold weighs each text once.
+  it("weighs every answer and the name before the save's transaction, never inside it", async () => {
+    const id = await make();
+    await saveAnswers(id, MONEY, "We have 4,310 users.");
+    let inTx = false;
+    const calls: Array<[string, boolean]> = [];
+    const base = capHoldOf(READ);
+    const spy = (name: string, f: (s: string) => boolean) => (text: string) => {
+      calls.push([`${name}: ${text.slice(0, 24)}`, inTx]);
+      return f(text);
+    };
+    const hold: CapHold = { whole: base.whole, decide: spy("decide", base.decide), matches: spy("matches", base.matches), keeps: spy("keeps", base.keeps) };
+    const watched = new Proxy(db, {
+      get(target, key, receiver) {
+        const value = Reflect.get(target, key, receiver) as unknown;
+        if (typeof value !== "function") return value;
+        if (key !== "runTransaction") return value.bind(target);
+        return (fn: (txn: unknown) => Promise<unknown>) =>
+          value.call(target, async (txn: unknown) => {
+            inTx = true;
+            try {
+              return await fn(txn);
+            } finally {
+              inTx = false;
+            }
+          });
+      },
+    }) as typeof db;
+    const app = (await readApplication(ACME, id, { db }))!;
+    const questions = app.questions.map((q, i) => ({ id: q.id, q: q.q, answer: i === 0 ? "We help 40 clinics." : (q.answer ?? "") }));
+    const r = await saveApplication(ACME, id, { baseVersion: app.version, name: "Spring accelerator 2", questions, by: "usr_admin", capHold: hold }, { db: watched });
+    expect(r.ok && r.value.saved).toBe(true);
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.filter(([, tx]) => tx)).toEqual([]);
+    calls.length = 0;
+    const v = (await readApplication(ACME, id, { db }))!;
+    const r2 = await saveVizzyAnswers(ACME, id, { baseVersion: v.version, answers: [{ questionId: v.questions[0]!.id, answer: "We help 50 clinics." }], replace: true, capHold: hold }, { db: watched });
+    expect(r2.ok && r2.value.saved).toBe(1);
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.filter(([, tx]) => tx)).toEqual([]);
+    // Each text once, however often it is asked.
+    calls.length = 0;
+    const warm = warmedHold(hold, ["We raised $1,500,000.", "We raised $1,500,000."]);
+    warm.decide("We raised $1,500,000.");
+    warm.matches("We raised $1,500,000.");
+    expect(calls.map(([c]) => c.split(":")[0]).sort()).toEqual(["decide", "keeps", "matches"]);
   });
 
   // Round 7 correctness test gap (a_late_notice_off): a cap table read that throws is late, unread with a notice, never nothing.

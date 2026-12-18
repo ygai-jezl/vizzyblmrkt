@@ -211,6 +211,8 @@ def test_a_read_that_couldnt_check_the_answers_carries_the_apps_words_for_vizzy_
     assert "capNotice" not in rt.get_raise_application(_ctx(ON), APP)
     assert "When reading an application carries `capNotice`, as saving it can, tell the person in those words, every time" in " ".join(RAISE_APPLICATIONS_INSTRUCTION.split())
     assert "`capNotice`" in (rt.get_raise_application.__doc__ or "")
+    # Round 8 M5: a notice that points to a lasting reason comes with that reason, and Vizzy says it too.
+    assert "the result gives that reason too (the save's last warning, or the line beside the application's figures), which says what to do and who can: say it as well." in " ".join(RAISE_APPLICATIONS_INSTRUCTION.split())
 
 
 def test_refusals_say_what_to_do_next(monkeypatch):

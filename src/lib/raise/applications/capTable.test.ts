@@ -5,7 +5,8 @@ import type { UseAsk, UseRead, UseResult } from "@/lib/connectors/byUse";
 import type { ConnectorActor } from "@/lib/connectors/grants";
 import { MEANINGS } from "@/lib/metrics/meanings";
 import { authorRaiseApplication } from "@/lib/canvas/kinds/raiseApplication";
-import { CAP_TABLE_SAVE_WAIT_MS, capHoldOf, capOfferOf, type CapOffer } from "@/lib/raise/capTable/applications";
+import { CAP_TABLE_SAVE_WAIT_MS, capHoldOf, capLastingLine, capOfferOf, capSaveNotice, type CapOffer } from "@/lib/raise/capTable/applications";
+import { APPLICATION_WORDS } from "./words";
 import type { CapValue } from "@/lib/raise/capTable/match";
 import { CAP_TABLE_COPY } from "@/lib/raise/capTable/words";
 import type { CapConnection } from "@/lib/raise/capTable/read";
@@ -224,6 +225,11 @@ describe("the cap table in application drafts", () => {
     expect(told.ok && [told.capNotice, told.summary.endsWith(words), told.warnings.includes(words), told.card.unchecked]).toEqual([words, true, true, words]);
     const whole = await vizzySave({});
     expect(whole.ok && [whole.capNotice, whole.card.unchecked, whole.warnings.includes(words)]).toEqual([undefined, undefined, false]);
+    // Round 8 M5: a cause that lasts gives its own words, and the line that says what to do follows them.
+    const line = CAP_TABLE_COPY.shape("Ledgerly");
+    const lasting = await vizzySave({ capTable: async () => ({ ...PARTIAL, line, lasting: true }) });
+    const lastingWords = CAP_TABLE_COPY.saveLastingNotice("Ledgerly");
+    expect(lasting.ok && [lasting.capNotice, lasting.card.unchecked, lasting.summary.endsWith(`${lastingWords} ${line}`), lasting.warnings.slice(-2)]).toEqual([lastingWords, lastingWords, true, [lastingWords, line]]);
     // A new application whose name has a number: held and told when the cap table couldn't be read whole.
     const named = await applicationCreate(ACME, { name: "Seed at $1,500,000", paste: PASTE }, deps({ capTable: async () => UNREAD }));
     expect(notice(named)).toBe("We couldn't read all of your cap table in Ledgerly, so this application's name stays out of brand search while it has a number that could be one of its figures. Change the name while Ledgerly can be read to have it checked again.");
@@ -897,6 +903,30 @@ describe("the cap table in application drafts", () => {
     // A lookup that fails is never "none".
     const failed = (await applicationsAgentRead(ACME_MEMBER, id, deps({ capConnected: undefined, capTableDeps: { connections: async () => { throw new Error("offline"); } } }))).body as { capNotice?: string };
     expect(failed.capNotice).toBe(CAP_TABLE_COPY.memberReadNotice);
+  });
+
+  // Round 8 M5: a cause that lasts until someone acts on it gets words that point to the list's line,
+  // which says what to do, never "just now"; Vizzy's save says the line too.
+  it("says what lasts on a save and a read, and Vizzy's save carries the line that says what to do", async () => {
+    const id = await make();
+    const line = CAP_TABLE_COPY.shape("Ledgerly");
+    offer = { ...PARTIAL, line, lasting: true };
+    const r = await saveAnswers(id, MONEY, "We have 4,310 users.");
+    expect((r.body as { capNotice?: string }).capNotice).toBe(CAP_TABLE_COPY.saveLastingNotice("Ledgerly"));
+    expect(((await applicationsAgentRead(ACME, id, deps())).body as { capNotice?: string }).capNotice).toBe(CAP_TABLE_COPY.readLastingNotice("Ledgerly"));
+    expect(capSaveNotice(offer, "name")).toBe(CAP_TABLE_COPY.nameLastingNotice("Ledgerly"));
+    expect(capLastingLine(offer)).toBe(line);
+    // A cause that passes keeps its words, and adds no line.
+    offer = PARTIAL;
+    expect(capSaveNotice(offer)).toBe(CAP_TABLE_COPY.saveNotice("Ledgerly"));
+    expect(capLastingLine(offer)).toBeNull();
+    expect(capLastingLine(UNREAD)).toBeNull();
+    // An unread cap table whose cause lasts, such as a sign in that ended, is lasting too.
+    expect(capSaveNotice({ ...UNREAD, again: false, lasting: true })).toBe(CAP_TABLE_COPY.saveLastingNotice("Ledgerly"));
+    for (const words of [CAP_TABLE_COPY.saveLastingNotice("Ledgerly"), CAP_TABLE_COPY.readLastingNotice("Ledgerly"), CAP_TABLE_COPY.nameLastingNotice("Ledgerly")]) {
+      expect(words).not.toContain("just now");
+      expect(words).toContain(APPLICATION_WORDS.capTable);
+    }
   });
 
   // Round 7 correctness test gap (a_late_notice_off): a cap table read that throws is late, unread with a notice, never nothing.

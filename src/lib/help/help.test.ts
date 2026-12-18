@@ -436,7 +436,7 @@ function isAppMessage(message: string): boolean {
   if (message === capWhyWords("slowed", "Carta", "company", { minutes: 12 })) return true;
   if (message === capUnpickedWords("Carta", "company")) return true;
   // A save's notice when the cap table couldn't be read whole, built with no tool named, as for a save that stopped waiting.
-  if (message === CAP_TABLE_COPY.saveNotice("") || message === CAP_TABLE_COPY.nameNotice("")) return true;
+  if ([CAP_TABLE_COPY.saveNotice(""), CAP_TABLE_COPY.nameNotice(""), CAP_TABLE_COPY.saveLastingNotice(""), CAP_TABLE_COPY.nameLastingNotice("")].includes(message)) return true;
   if (message === `${ROOM_VIEWS_WORDS.person("Ada Example", "2 days ago", "4 min")} · ${ROOM_VIEWS_WORDS.more(2)}`) return true;
   if (message === ROOM_VIEWS_WORDS.personOpened(ROOM_VIEWS_WORDS.personItem("Pitch deck", "2 days ago", "4 min"))) return true;
   // The cap table check's words name the tool that gives the cap table; the help page quotes them for Carta.
@@ -3363,7 +3363,11 @@ describe("The cap table in the Raise kit (RAISE_CAP_TABLE_ENABLED)", () => {
     expect(text).toContain(CAP_TABLE_COPY.nameNotice(""));
     // Round 7: saving again lifts nothing, and a cap table never read whole keeps answers with a number out of search.
     expect(text).toContain("Saving again changes nothing: change an answer's words while your cap table tool can be read to have it checked again.");
-    expect(text).toContain("it is never read whole until that changes in the tool, so until then an answer with a number stays out of brand search.");
+    // Round 8 M5 and M6: a cause that lasts has its own notice, which points to the reason, and the help says who changes each.
+    expect(text).toContain(CAP_TABLE_COPY.saveLastingNotice(""));
+    expect(text).toContain(CAP_TABLE_COPY.nameLastingNotice(""));
+    expect(text).toContain("Until it changes, your cap table is never read whole, so an answer with a number stays out of brand search.");
+    expect(text).toContain("figures in a form YouGrow can't read or more rows than it reads at once, which whoever runs your copy of YouGrow can look into.");
     expect(text).not.toContain("save again once");
     // Round 7 security pagefail: the page is never silent when neither ask for the cap table gets an answer.
     expect(text).toContain("When neither ask gets an answer, the page says the numbers couldn't be checked and offers Try again, and a flagged figure says it couldn't be checked.");
@@ -3377,7 +3381,7 @@ describe("The cap table in the Raise kit (RAISE_CAP_TABLE_ENABLED)", () => {
     expect(text).toContain('A figure copied from the list is never flagged as made up, whatever its size or currency, such as "4" share classes or "CHF 1,500,000", when it is copied whole: $2M, 2 Cr, 2 francs, 2% or 2 times is still flagged when the list shows 2 SAFEs.');
     expect(text).toContain("money with its currency shown");
     expect(text).toContain("When your tool lists two or more rounds with cash, each in one entry and every one naming its cash in the same currency, it also gives raised to date, the sum of those rounds.");
-    expect(text).toContain("When it is something only a person can change, such as your tool's login not seeing part of it, your tool giving some amounts with no currency, some figures in a form YouGrow can't read or more rows than YouGrow reads at once, or a round's cash in more than one entry, it says what, and every save is checked this way until it changes.");
+    expect(text).toContain("When it lasts until something changes, it says what and who can change it: your tool's login not seeing part of it, or your tool giving some amounts with no currency or a round's cash in more than one entry, is changed in the tool; some figures in a form YouGrow can't read, or more rows than YouGrow reads at once, by whoever runs your copy of YouGrow.");
     expect(md("data-room", { raiseCapTable: true })).toContain("When your tool gives some figures in a form YouGrow can't read, or more rows than YouGrow reads at once, the line says what YouGrow left out, and a round whose cash is in more than one entry says that it shows only the first.");
     // The page asks again only when the read failed or took too long, as the code does.
     expect(text).toContain("when the read failed or took too long, the page asks once more");

@@ -94,6 +94,18 @@ export const CAP_TABLE_COPY = {
   /** The same for a new application whose name has a number that could be one of the cap table's figures. */
   nameNotice: fitted((tool) =>
     `We couldn't read all of ${tool ? `your cap table in ${tool}` : "your cap table"}, so this application's name stays out of brand search while it has a number that could be one of its figures. Change the name while ${tool || "your cap table tool"} can be read to have it checked again.`),
+  /**
+   * The same three for a cause that lasts until someone acts on it (a sign in that ended, a company or
+   * a list the login can't see, members and Vizzy not both ticked, amounts with no currency, a round's
+   * cash in more than one entry, figures in a form YouGrow can't read, more rows than it reads at once):
+   * the list's own line says what to do and who can, so these point to it rather than "just now".
+   */
+  saveLastingNotice: fitted((tool) =>
+    `Some of ${tool ? `your cap table in ${tool}` : "your cap table"} can't be read until the reason under From your cap table changes, so some numbers weren't checked and an answer or a name with a number stays out of brand search. Check any figures before you share them.`),
+  nameLastingNotice: fitted((tool) =>
+    `Some of ${tool ? `your cap table in ${tool}` : "your cap table"} can't be read until the reason under From your cap table changes, so this application's name stays out of brand search while it has a number that could be one of its figures.`),
+  readLastingNotice: fitted((tool) =>
+    `Some of ${tool ? `your cap table in ${tool}` : "your cap table"} can't be read until the reason under From your cap table changes, so some numbers in these answers weren't checked against it. Check any figures before you share them.`),
   /** Vizzy's read of an application that couldn't read the cap table whole: in its result (capNotice), for Vizzy to say. */
   readNotice: fitted((tool) =>
     `We couldn't read all of ${tool ? `your cap table in ${tool}` : "your cap table"} just now, so some numbers in these answers weren't checked against it. Check any figures before you share them.`),
@@ -112,9 +124,9 @@ export const CAP_TABLE_COPY = {
   split: (tool: string) =>
     `${tool || "Your cap table tool"} lists some rounds' cash raised in more than one entry, and YouGrow reads only the first, so a figure that isn't listed here can't be checked against it.`,
   /** A list in a shape the connector doesn't read, whole or for one of its numbers (unreadShape, unreadMeasures): what isn't read isn't listed. */
-  shape: (tool: string) => `${tool || "Your cap table tool"} gave some figures in a form YouGrow can't read, so a figure that isn't listed here can't be checked against it.`,
+  shape: (tool: string) => `${tool || "Your cap table tool"} gave some figures in a form YouGrow can't read, so a figure that isn't listed here can't be checked against it. Whoever runs your copy of YouGrow can look into it.`,
   /** A list with more rows than one read takes: the rest aren't listed. */
-  cut: (tool: string) => `${tool || "Your cap table tool"} gave more rows than YouGrow reads at once, so a figure that isn't listed here can't be checked against it.`,
+  cut: (tool: string) => `${tool || "Your cap table tool"} gave more rows than YouGrow reads at once, so a figure that isn't listed here can't be checked against it. Whoever runs your copy of YouGrow can look into it.`,
   /** The Room tab's ask for the cap table got no answer (a 500 or the network): said under the Cap table item, never silence. */
   roomLost: "Your cap table couldn't be read just now. Open the Room tab again later.",
   /** The same three in the Room, after the item's figures: what YouGrow left out, never silently. */

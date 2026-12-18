@@ -141,11 +141,11 @@ export default function ApplicationDraftsHelp({
             <li>
               The application opens at once, and YouGrow asks your cap table tool for the figures just after. When you save, it waits up to
               a few seconds for them. If your tool can&apos;t be read whole, the answers are checked with what was read, and a flagged
-              figure says it couldn&apos;t be checked. The list says why. When it is something only a person can change, such as your
-              tool&apos;s login not seeing part of it, your tool giving some amounts with no currency, some figures in a form YouGrow
-              can&apos;t read or more rows than YouGrow reads at once, or a round&apos;s cash in more than one entry, it says what, and
-              every save is
-              checked this way until it changes. When it is just now, such as too many reads, it says so, and when the read failed or
+              figure says it couldn&apos;t be checked. The list says why. When it lasts until something changes, it says what and who
+              can change it: your tool&apos;s login not seeing part of it, or your tool giving some amounts with no currency or a
+              round&apos;s cash in more than one entry, is changed in the tool; some figures in a form YouGrow can&apos;t read, or more
+              rows than YouGrow reads at once, by whoever runs your copy of YouGrow. Every save is checked this way until it changes,
+              and says so in its own words. When it is just now, such as too many reads, it says so, and when the read failed or
               took too long, the page asks once more. When neither ask gets an answer, the page says the numbers couldn&apos;t be
               checked and offers {APPLICATION_WORDS.capTryAgain}, and a flagged figure says it couldn&apos;t be checked. Decks,
               investor updates and Ask the room never show cap table figures.
@@ -225,9 +225,14 @@ export default function ApplicationDraftsHelp({
             ? ([
                 [
                   CAP_TABLE_COPY.saveNotice(""),
-                  "Your answers are saved. Check each figure in them before you share them. Saving again changes nothing: change an answer's words while your cap table tool can be read to have it checked again. When the list says your tool gives some amounts with no currency or a round's cash in more than one entry, it is never read whole until that changes in the tool, so until then an answer with a number stays out of brand search.",
+                  "Your answers are saved. Check each figure in them before you share them. Saving again changes nothing: change an answer's words while your cap table tool can be read to have it checked again.",
                 ],
                 [CAP_TABLE_COPY.nameNotice(""), "Open the application from the link. Change its name while your cap table tool can be read to have it checked again."],
+                [
+                  CAP_TABLE_COPY.saveLastingNotice(""),
+                  `Your answers are saved. Read the reason under ${APPLICATION_WORDS.capTable}: it says what to change and who can. Until it changes, your cap table is never read whole, so an answer with a number stays out of brand search. That covers amounts with no currency and a round's cash in more than one entry, changed in your tool, and figures in a form YouGrow can't read or more rows than it reads at once, which whoever runs your copy of YouGrow can look into. Check each figure before you share it.`,
+                ],
+                [CAP_TABLE_COPY.nameLastingNotice(""), `Open the application from the link and read the reason under ${APPLICATION_WORDS.capTable}. Once that changes, change the name to have it checked again.`],
                 [APPLICATION_WORDS.capLost, `The page couldn't reach your cap table just now. Your answers are as they were. Press ${APPLICATION_WORDS.capTryAgain}, and check each figure before you share it.`],
               ] as Array<[string, string]>)
             : []),

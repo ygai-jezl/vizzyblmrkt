@@ -43,8 +43,8 @@ export const CAP_TABLE_SAVE_WAIT_MS = 8_000;
  * off, or no cap table connection.
  */
 export type CapOffer =
-  | { state: "read"; connector: string; figures: string[]; values: CapValue[]; shown: string[]; holds: number[]; counts?: number[]; whole: boolean; line?: string }
-  | { state: "unread"; connector: string; line: string; again: boolean }
+  | { state: "read"; connector: string; figures: string[]; values: CapValue[]; shown: string[]; holds: number[]; counts?: number[]; whole: boolean; line?: string; lasting?: true }
+  | { state: "unread"; connector: string; line: string; again: boolean; lasting?: true }
   | null;
 
 export interface CapOfferDeps {
@@ -69,16 +69,16 @@ const PASSING: ReadonlySet<CapTableWhy> = new Set(["slowed", "busy", "failed"]);
  * round with its cash in more than one entry; then figures in a form the connector can't read; then
  * more rows than one read takes; else some of it couldn't be read just now.
  */
-function partialLine(t: Extract<CapTable, { state: "read" }>): string {
+function partialLine(t: Extract<CapTable, { state: "read" }>): { line: string; lasting: boolean } {
   const whys = Object.values(t.refused);
   const lasting = CAP_TABLE_WHY_FIRST.find((w) => !PASSING.has(w) && whys.includes(w));
-  if (lasting) return CAP_TABLE_COPY.partialUntil(t.connector, capWhyWords(lasting, t.connector));
-  if (t.unpriced) return CAP_TABLE_COPY.unpriced(t.connector);
-  if (t.split) return CAP_TABLE_COPY.split(t.connector);
+  if (lasting) return { line: CAP_TABLE_COPY.partialUntil(t.connector, capWhyWords(lasting, t.connector)), lasting: true };
+  if (t.unpriced) return { line: CAP_TABLE_COPY.unpriced(t.connector), lasting: true };
+  if (t.split) return { line: CAP_TABLE_COPY.split(t.connector), lasting: true };
   const missing = Object.values(t.missing ?? {});
-  if (missing.includes("shape")) return CAP_TABLE_COPY.shape(t.connector);
-  if (missing.includes("cut")) return CAP_TABLE_COPY.cut(t.connector);
-  return CAP_TABLE_COPY.partial(t.connector);
+  if (missing.includes("shape")) return { line: CAP_TABLE_COPY.shape(t.connector), lasting: true };
+  if (missing.includes("cut")) return { line: CAP_TABLE_COPY.cut(t.connector), lasting: true };
+  return { line: CAP_TABLE_COPY.partial(t.connector), lasting: false };
 }
 
 /** A cap table read as an offer to an application. Pure. */
@@ -94,15 +94,28 @@ export function capOfferOf(t: CapTable): CapOffer {
       holds: [...new Set([...t.numbers, ...offered.map((o) => o.value)])],
       ...(t.counts?.length ? { counts: t.counts } : {}),
       whole: t.whole,
-      ...(t.whole ? {} : { line: partialLine(t) }),
+      ...(t.whole ? {} : partOf(partialLine(t))),
     };
   }
   // Nothing to offer: the switch is off, or the brand has no cap table connection.
   if (t.state === "off" || t.state === "none") return null;
   // A connection whose company isn't chosen yet can't be read: it says so, and saves hold as unread.
-  if (t.state === "unpicked") return { state: "unread", connector: t.connector, line: capUnpickedWords(t.connector, t.noun), again: false };
+  if (t.state === "unpicked") return { state: "unread", connector: t.connector, line: capUnpickedWords(t.connector, t.noun), again: false, lasting: true };
   const said = capTableStateWords(t);
-  return said ? { state: "unread", connector: t.state === "unread" ? t.connector : "", line: said.line, again: said.again } : null;
+  const lasting = t.state === "unread" && !PASSING.has(t.why);
+  return said ? { state: "unread", connector: t.state === "unread" ? t.connector : "", line: said.line, again: said.again, ...(lasting ? { lasting } : {}) } : null;
+}
+
+/** A read in part's line, and whether its cause lasts until someone acts on it. */
+const partOf = (p: { line: string; lasting: boolean }): { line: string; lasting?: true } => (p.lasting ? { line: p.line, lasting: true } : { line: p.line });
+
+/**
+ * The line that says why the cap table couldn't be read whole and what to do, when the cause lasts
+ * until someone acts on it: Vizzy says it with the notice. Null when it passes by itself. Pure.
+ */
+export function capLastingLine(cap: CapOffer): string | null {
+  if (!cap || (cap.state === "read" && cap.whole) || !cap.lasting) return null;
+  return cap.line ?? null;
 }
 
 /**
@@ -152,6 +165,7 @@ export function capHoldOf(cap: CapOffer): CapHold {
  */
 export function capSaveNotice(cap: CapOffer, what: "answers" | "name" = "answers"): string | null {
   if (!cap || (cap.state === "read" && cap.whole)) return null;
+  if (cap.lasting) return what === "name" ? CAP_TABLE_COPY.nameLastingNotice(cap.connector) : CAP_TABLE_COPY.saveLastingNotice(cap.connector);
   return what === "name" ? CAP_TABLE_COPY.nameNotice(cap.connector) : CAP_TABLE_COPY.saveNotice(cap.connector);
 }
 
@@ -163,7 +177,7 @@ export function capSaveNotice(cap: CapOffer, what: "answers" | "name" = "answers
 export function capReadNotice(cap: CapOffer | "member"): string | null {
   if (cap === "member") return CAP_TABLE_COPY.memberReadNotice;
   if (!cap || (cap.state === "read" && cap.whole)) return null;
-  return CAP_TABLE_COPY.readNotice(cap.connector);
+  return cap.lasting ? CAP_TABLE_COPY.readLastingNotice(cap.connector) : CAP_TABLE_COPY.readNotice(cap.connector);
 }
 
 /**

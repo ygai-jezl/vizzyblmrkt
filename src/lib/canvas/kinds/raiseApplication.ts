@@ -2,7 +2,7 @@ import { z } from "zod";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { APPLICATIONS_LIMIT, viewOf } from "@/lib/raise/applications/api";
 import { brandFigures, type FigureDeps } from "@/lib/raise/applications/checks";
-import { CAP_TABLE_SAVE_WAIT_MS, applicationCapOffer, capHoldOf, capSaveNotice, type CapOfferDeps } from "@/lib/raise/capTable/applications";
+import { CAP_TABLE_SAVE_WAIT_MS, applicationCapOffer, capHoldOf, capLastingLine, capSaveNotice, type CapOfferDeps } from "@/lib/raise/capTable/applications";
 import { vizzyActor } from "@/lib/raise/capTable/read";
 import { isVizzyRaiseApplicationsEnabled } from "@/lib/raise/applications/flags";
 import { applicationHref } from "@/lib/raise/applications/paths";
@@ -109,16 +109,19 @@ export async function authorRaiseApplication({ ctx, input }: CanvasAuthorArgs, d
   const warnings = view.questions.flatMap((q, i) => (saidFor.has(q.id) ? q.warnings.map((w) => `Question ${i + 1}: ${w.text}`) : []));
   const summary = savedSummary(saved, app.version, skipped, warnings.length, held, nameHeld);
   // A save that couldn't read the cap table whole tells the person, as every raise write does
-  // (capNotice): in the summary, the warnings and on the card, for Vizzy to say in those words.
+  // (capNotice): in the summary, the warnings and on the card, for Vizzy to say in those words. A cause
+  // that lasts adds the list's line, which says what to do, to the summary and the warnings.
   const capNotice = capSaveNotice(cap);
+  const capLine = capLastingLine(cap);
+  const told = [capNotice, capLine].filter((x): x is string => !!x);
   const card = applicationCard(view, { saved, skipped });
   return {
     ok: true,
     id: app.id,
     status: "draft",
     url: applicationHref(app.id),
-    summary: capNotice ? `${summary} ${capNotice}` : summary,
-    warnings: capNotice ? [...warnings, capNotice] : warnings,
+    summary: [summary, ...told].join(" "),
+    warnings: [...warnings, ...told],
     card: capNotice ? { ...card, unchecked: capNotice } : card,
     saved: "none",
     ...(skipped.length ? { skipped } : {}),

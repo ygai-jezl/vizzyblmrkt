@@ -14,6 +14,9 @@ const NOTICES: Array<[string, (tool: string) => string]> = [
   ["an application's save", CAP_TABLE_COPY.saveNotice],
   ["a new application's name", CAP_TABLE_COPY.nameNotice],
   ["an application Vizzy reads", CAP_TABLE_COPY.readNotice],
+  ["an application's save, for a cause that lasts", CAP_TABLE_COPY.saveLastingNotice],
+  ["a new application's name, for a cause that lasts", CAP_TABLE_COPY.nameLastingNotice],
+  ["an application Vizzy reads, for a cause that lasts", CAP_TABLE_COPY.readLastingNotice],
   ["an application a member reads through Vizzy", () => CAP_TABLE_COPY.memberReadNotice],
   ["a deck or an update", capNotCheckedWords],
 ];
@@ -38,6 +41,10 @@ describe("every notice fits the chat card whole", () => {
     );
     expect(CAP_TABLE_COPY.saveNotice("N".repeat(60))).toBe(CAP_TABLE_COPY.saveNotice(""));
     expect(CAP_TABLE_COPY.nameNotice("Ledgerly")).toContain("in Ledgerly");
+    expect(CAP_TABLE_COPY.saveLastingNotice("Ledgerly")).toBe(
+      "Some of your cap table in Ledgerly can't be read until the reason under From your cap table changes, so some numbers weren't checked and an answer or a name with a number stays out of brand search. Check any figures before you share them.",
+    );
+    for (const say of [CAP_TABLE_COPY.saveLastingNotice, CAP_TABLE_COPY.nameLastingNotice, CAP_TABLE_COPY.readLastingNotice]) expect(say("Ledgerly")).toContain("in Ledgerly");
     expect(CAP_TABLE_COPY.memberReadNotice).toBe(
       "The numbers in these answers weren't checked against your cap table in this chat. Opening the application in YouGrow checks them. Check any figures before you share them.",
     );

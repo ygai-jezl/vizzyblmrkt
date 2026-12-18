@@ -5,7 +5,7 @@ import { humanActor } from "@/lib/connectors/grants";
 import { noRowsNote } from "@/lib/connectors/mcp/hooks";
 import { MEANINGS, type MeaningKey } from "@/lib/metrics/meanings";
 import { answerWarnings } from "@/lib/raise/applications/checks";
-import { capCheckOf, capHoldOf, capOfferOf, capSaveNotice, type CapOffer } from "./applications";
+import { capCheckOf, capHoldOf, capLastingLine, capOfferOf, capSaveNotice, type CapOffer } from "./applications";
 import { capHoldsIn, capShownSpansIn, couldHoldCapFigure, type CapValue } from "./match";
 import { readCapTable } from "./read";
 import { CAP_TABLE_COPY, capMoney } from "./words";
@@ -897,7 +897,9 @@ describe("a read in part says why", () => {
     it(cap, () => {
       const offer = offers.get(cap)!;
       expect(offer.state === "read" && offer.line).toBe(line);
-      expect(capSaveNotice(offer)).toBe(CAP_TABLE_COPY.saveNotice("Ledgerly"));
+      // Round 8 M5: each lasts until someone acts on it, so the notice points to the line, never "just now".
+      expect(capSaveNotice(offer)).toBe(CAP_TABLE_COPY.saveLastingNotice("Ledgerly"));
+      expect(capLastingLine(offer)).toBe(line);
     });
   }
 });

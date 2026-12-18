@@ -402,7 +402,7 @@ _CAP_SHA = "38c57f33019fbfab99f2084df5af766dc76ebeb5a1a07a011db0061eafd1df82"
 # Round 7 security loosen7: Application drafts and Raise Ops are pinned the same way, so a sentence
 # added to either, such as one that lets an answer's figures into a post, a slide or an update, fails
 # here and is made with this test, read again against Cap table figures and its one exception.
-_APPLICATIONS_SHA = "29f3ac943366d5a60e784d8bf9319d08f19f3baeff3a72c7492acf4bbb740907"
+_APPLICATIONS_SHA = "a70fab80e2682901e963cdef4a077d9e6086995d601a1568de14a886c812e1cd"
 _RAISE_OPS_SHA = "6e1bd1db9098745a8a5ef5126bff20f9abc407f53d3c3c0e8ff974e1016ed755"
 _ROOT_SHA = "b57bebc2b60ab556f3fcc4dc1a77d09f7c54557c0fd49769a8dd128304781515"
 _CAP_TABLE_WORDS = r"cap table|carta|post money|pre money|valuation|fully diluted|option pool|share class"

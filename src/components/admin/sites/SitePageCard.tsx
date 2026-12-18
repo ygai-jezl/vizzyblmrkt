@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Badge, Banner, Button, CopyField, Section } from "../connect/ui";
+import { DraftSaved } from "./DraftSaved";
 import { SITE_PAGE_ERRORS, SITE_PAGE_WORDS, sitePageLine } from "@/lib/sites/words";
 import { WAY_IN_WORDS } from "@/lib/sites/vizzy/words";
 import { useShell } from "../nav/ShellProvider";
@@ -31,7 +32,7 @@ export function SitePageCard({
   campaignId: string;
   one: string;
   canEdit: boolean;
-  page: { liveVersion: number | null; draftChanged: boolean } | null;
+  page: { liveVersion: number | null; draftChanged: boolean; updatedAt: string } | null;
   address: string;
   /** Shown instead of the buttons, such as a take down. */
   notice?: string | null;
@@ -92,6 +93,7 @@ export function SitePageCard({
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <Badge tone={page.liveVersion ? "green" : "neutral"}>{page.liveVersion ? sitePageLine(SITE_PAGE_WORDS.live, { n: page.liveVersion }) : SITE_PAGE_WORDS.notLive}</Badge>
             {page.liveVersion && page.draftChanged ? <Badge tone="amber">{SITE_PAGE_WORDS.draftChanged}</Badge> : null}
+            <DraftSaved updatedAt={page.updatedAt} />
           </div>
         ) : !canEdit ? (
           <p className="text-sm text-neutral-500">{SITE_PAGE_WORDS.memberNote}</p>

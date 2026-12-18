@@ -78,7 +78,8 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
       <P>
         Once the {w.one} has a page, the card shows <strong>{sitePageLine(SITE_PAGE_WORDS.live, { n: 1 })}</strong> or{" "}
         <strong>{SITE_PAGE_WORDS.notLive}</strong>, <strong>{SITE_PAGE_WORDS.draftChanged}</strong> when the draft differs from the live
-        version, and the page&apos;s <strong>{SITE_PAGE_WORDS.address}</strong>. <strong>{SITE_PAGE_WORDS.edit}</strong> opens the draft in the editor;{" "}
+        version, when the draft last saved (<strong>{sitePageLine(SITE_PAGE_WORDS.draftSavedAt, { when: "16:42" })}</strong>, in your own
+        time), and the page&apos;s <strong>{SITE_PAGE_WORDS.address}</strong>. The draft saves by itself. <strong>{SITE_PAGE_WORDS.edit}</strong> opens the draft in the editor;{" "}
         <strong>{SITE_PAGE_WORDS.view}</strong> opens the live page. A link only list keeps its address private, so it gets no page.
       </P>
 
@@ -161,8 +162,9 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
             <li>
               <strong>{W.hide}</strong> keeps a block&apos;s words; <strong>{W.showBlock}</strong> beside it in{" "}
               <strong>{W.blocksTitle}</strong> brings it back. <strong>{W.remove}</strong> takes it off the page and back to{" "}
-              <strong>{W.addTitle}</strong>. An empty Proof or FAQ isn&apos;t on the page, so its <strong>{W.remove}</strong> is in{" "}
-              <strong>{W.blocksTitle}</strong>.
+              <strong>{W.addTitle}</strong>. An empty Proof or FAQ isn&apos;t on the page: in <strong>{W.blocksTitle}</strong> it says{" "}
+              <strong>{W.emptyBlock}</strong>, with <strong>{W.addQuote}</strong> or <strong>{W.addQuestion}</strong>, which takes you to its
+              fields in <strong>{W.fieldsTitle}</strong>, and its <strong>{W.remove}</strong>.
             </li>
             <li>
               <strong>{W.undo}</strong> takes back each move, add, hide or remove, one at a time.

@@ -130,9 +130,10 @@ describe("the Blocks list", () => {
     expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
     expect(html).toContain(`aria-pressed="true"`);
     expect(html).toContain(SITE_EDITOR_WORDS.selectedBadge);
-    // Proof and FAQ are empty in a first draft: not on the page, so they can't be selected.
+    // Proof and FAQ are empty in a first draft: not on the page, so they can't be selected, and say why.
     expect(html.match(/disabled=""/g)).toHaveLength(2);
-    expect(html.match(new RegExp(SITE_EDITOR_WORDS.notShown, "g"))).toHaveLength(2);
+    expect(html.match(new RegExp(SITE_EDITOR_WORDS.emptyBlock, "g"))).toHaveLength(2);
+    expect(html).not.toContain(SITE_EDITOR_WORDS.notShown);
     expect(html).toContain(SITE_EDITOR_WORDS.blocksNote);
     // Each button can be found again, to put the keyboard back on it when its block is let go.
     expect(html).toContain(`data-yge-pick="${idOf(d, "hero")}"`);

@@ -916,7 +916,7 @@ type Found = {
  * 10.24"), and a short one ("(M)") only with a currency, as "Length (m): 12" is in metres. "pound",
  * "pounds", "peso" and "pesos" alone are left out, as "Weight (pounds): 120" and "Peso: 1,2 kg" are
  * weights (peso is weight in Spanish, Italian and Portuguese); "pesos" is money only right after a
- * scale word and "de" or "di" (LABEL_PESOS).
+ * scale word and "de", "di" or "of" (LABEL_PESOS).
  */
 const LABEL_SCALE = [...dotPatterns([...tableWords("thousand"), ...tableWords("million"), ...tableWords("billion")]), "thousands?", "millions?", "billions?", "\u5343\u4e07|\u5343\u842c|\u767e\u4e07|\u767e\u842c|\ucc9c\ub9cc|\ubc31\ub9cc|\u5104|\u4ebf|\uc5b5|\u4e07|\u842c|\ub9cc|\u5343|\ucc9c"].join("|");
 const LABEL_MONEY = [
@@ -924,14 +924,14 @@ const LABEL_MONEY = [
   "dollars?", "euros?", "euroa", "kr\\.?", "z\u0142", "\u5186", "\u5143", "\uc6d0", "\ub2ec\ub7ec", "\u30c9\u30eb", "\u7f8e\u5143", "\u30e6\u30fc\u30ed", "\uc720\ub85c",
 ].join("|");
 /**
- * "pesos" in a label right after a scale word and "de" or "di", as Spanish tables head a column
+ * "pesos" in a label right after a scale word and "de", "di" or "of", as Spanish tables head a column
  * "(millones de pesos)", "(miles de pesos)", "(miles de millones de pesos)" or "(mil millones de
- * pesos)", and Portuguese and Italian ones "(milh\u00f5es de pesos)", "(milhares de pesos)" or "(milioni di
- * pesos)". "miles", "milhares" and "migliaia" are thousands here only, as "Distance (miles): 12" is
+ * pesos)", Portuguese and Italian ones "(milh\u00f5es de pesos)", "(milhares de pesos)" or "(milioni di
+ * pesos)", and English ones "(in millions of pesos)" or "(in thousands of pesos)". "miles", "milhares" and "migliaia" are thousands here only, as "Distance (miles): 12" is
  * in miles, and "miles de millones" a billion.
  */
 const PESOS_SCALES: Record<string, string> = { miles: "thousand", milhares: "thousand", migliaia: "thousand", milesdemillones: "milmillones" };
-const LABEL_PESOS = `(?<scaleP>miles${H}+de${H}+millones|miles|milhares|migliaia|${LABEL_SCALE})${H}+(?:de|di)${H}+(?<pesos>pesos)`;
+const LABEL_PESOS = `(?<scaleP>miles${H}+de${H}+millones|miles|milhares|migliaia|${LABEL_SCALE})${H}+(?:de|di|of)${H}+(?<pesos>pesos)`;
 const LABEL = new RegExp(
   `(?:(?<open>[(\\[]${H}?)|(?<![\\p{L}\\d$]))(?:in${H}+)?(?:(?<fused>${FUSED_WORDS})|${LABEL_PESOS}|(?:(?<scaleA>${LABEL_SCALE})${H}?(?:(?:de|di|of)${H}+|d['\\u2019])?)?(?:(?<code>${CODES})|(?<sign>(?:us|ca|au|nz|hk|[casr])\\$|${SIGN})|(?<word>${LABEL_MONEY}))?)(?<k>000s?)?(?:${H}?[,/]?${H}?(?<scaleB>${LABEL_SCALE}))?${H}?[)\\]]?${H}?:${H}*$`,
   "iud",

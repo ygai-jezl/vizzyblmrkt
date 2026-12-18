@@ -7,6 +7,7 @@ import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { PersonMessage } from "@/lib/types/personMessage";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
 import {
+  ADDRESSES,
   emptyNameSet,
   fieldNames,
   foldText,
@@ -220,8 +221,6 @@ function otherEveryday(named: NameSet): string[] {
   return [...named.mid].filter((f) => isOtherEveryday(f) && !isEverydayName(f));
 }
 
-/** A scrubber for no one: it takes out every address, typed or written out, as every scrubber does. */
-const ADDRESSES = identityScrubber({});
 const PHONE = /(?:\+\d[\d\s().-]{7,}\d)|\b\d{3}[\s.-]\d{3,4}[\s.-]\d{3,4}\b/g;
 const FIGURE = /[£$€]?\d(?:[\d,]*\d)?(?:\.\d+)?(?:%|\s?(?:k|m|bn|x|thousand|million|billion|percent)\b)?/gi;
 

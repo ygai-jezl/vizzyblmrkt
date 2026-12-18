@@ -1,3 +1,5 @@
+import { identityScrubber } from "@/lib/audience/identityScrubber";
+
 /**
  * The words in a brand's intros that may name someone (Work task 32, piece 2), so intro learning
  * can take them out before a model sees the intros and refuse a learned rule or example that still
@@ -116,6 +118,7 @@ const COMMON = new Set(
     "follow reply replies thread nudge chase new old big small real true key main top latest recent early late " +
     // Days, months, languages and the raise's own words.
     "monday tuesday wednesday thursday friday saturday sunday january february july september october november december " +
+    "year christmas xmas merry holidays holiday navidad natale natal feliz buon feestdagen prettige " +
     "english british american linkedin email re fwd fw ps series seed pre round raise raising deck founder founders investor investors one two three " +
     // Titles, which go before a name and are not one.
     "mr mrs ms miss mx dr prof sir madam herr frau senor senora sr sra srta monsieur madame mme mlle signor signora senhor senhora meneer mevrouw dhr mevr " +
@@ -209,7 +212,7 @@ const TITLES = new Set("mr mrs ms miss mx dr prof sir madam herr frau senor seno
  * spelling", "CEO"): never matched as one on their own.
  */
 const ACRONYMS = new Set(
-  "us uk eu usa ai ia ps ok hr pr it tv vc cv id ux ui qa ml vr ar am pm hq cc bcc dm ip pc pa ea os tam sam som sdk sla sso url ppc cpc cpm ctr kyc aml esg okr ceo cto cfo coo cmo cpo cso vp svp evp gm arr mrr api roi kpi faq nda cta saas gdpr seo mvp gtm smb sme crm erp ipo lp gp sdr ae nps dau mau ltv cac aov gmv yoy mom qoq ytd eta asap fyi tbd pdf".split(
+  "us uk eu usa ai ps ok hr pr it tv vc cv id ux ui qa ml vr ar am pm hq cc bcc dm ip pc pa ea os tam sam som sdk sla sso url ppc cpc cpm ctr kyc aml esg okr ceo cto cfo coo cmo cpo cso vp svp evp gm arr mrr api roi kpi faq nda cta saas gdpr seo mvp gtm smb sme crm erp ipo lp gp sdr ae nps dau mau ltv cac aov gmv yoy mom qoq ytd eta asap fyi tbd pdf".split(
     " ",
   ),
 );
@@ -420,15 +423,24 @@ export function fieldNames(
   return { names, takeOut, takeOutCap, own, introducer: asPerson.map((w) => w.base).join(" "), checkName };
 }
 
-/** Links, as the loops' text check reads them (src/lib/loops/textCheck.ts): scrubIntroText takes them out, so none reaches the model. */
-export const LINK =
-  /\b(?:https?:\/\/|www\.)\S+|\b[\w-]+(?:\.[\w-]+)*\.(?:com|net|org|io|ai|app|dev|shop|store|info|biz|xyz|online|site|co|ly|me|uk|de|fr|eu|nl|ca|au|vc|fund|capital|gg|tech)\b(?:\/\S*)?|\b[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\/\S*/gi;
-/** Handles ("@sam_k", "@Søren"): scrubIntroText takes them out. */
-export const HANDLE = /(?<![\p{L}\p{N}_.])@[\p{L}\p{N}_][\p{L}\p{N}_.-]{1,30}/gu;
+/**
+ * Links, as the loops' text check reads them (src/lib/loops/textCheck.ts), in any script and from
+ * the token's first letter ("renée.okafor.vc", not "rené" and a link): scrubIntroText takes them
+ * out whole, so none reaches the model and no piece of a name is left beside one.
+ */
+const LINK_PART = String.raw`[\p{L}\p{N}\p{M}_-]`;
+export const LINK = new RegExp(
+  String.raw`(?<![\p{L}\p{N}\p{M}_])(?:https?:\/\/|www\.)\S+` +
+    String.raw`|(?<!${LINK_PART})${LINK_PART}+(?:\.${LINK_PART}+)*\.(?:com|net|org|io|ai|app|dev|shop|store|info|biz|xyz|online|site|co|ly|me|uk|de|fr|eu|nl|ca|au|vc|fund|capital|gg|tech)(?![\p{L}\p{N}\p{M}_])(?:\/\S*)?` +
+    String.raw`|(?<!${LINK_PART})${LINK_PART}+(?:\.${LINK_PART}+)*\.[a-z]{2,}\/\S*`,
+  "giu",
+);
+/** Handles ("@sam_k", "@Søren"), however long: scrubIntroText takes them out whole. */
+export const HANDLE = /(?<![\p{L}\p{N}_.])@[\p{L}\p{N}_][\p{L}\p{N}\p{M}_.-]+/gu;
 /** An address spelled out in words ("priya at kestrel dot vc"): scrubIntroText takes it out as an address. */
 export const SPELLED_EMAIL = /[\p{L}\p{N}._%+-]+[ \t]+at[ \t]+[\p{L}\p{N}-]+(?:[ \t]+dot[ \t]+[\p{L}\p{N}-]+)+/giu;
-/** An email address written plainly: every scrubber takes one out (identityScrubber reads more ways of writing one). */
-const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}/gu;
+/** A scrubber for no one: it takes out every address, typed or written out ("priya [at] kestrel [dot] vc"), as every scrubber does. */
+export const ADDRESSES = identityScrubber({});
 
 /**
  * A text without what the model never sees, before its words are read: addresses, links and
@@ -436,8 +448,7 @@ const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}
  * or an "@" that are none of them ("day.Priya", "thanks@Priya") reach the model, so they are read.
  */
 const unseen = (text: string): string =>
-  text
-    .replace(EMAIL, " ")
+  ADDRESSES(text)
     // A spelled out address keeps its words written as names, so a rule naming them is still refused
     // ("Priya at Kestrel dot vc"); its lower case words say nothing about case.
     .replace(SPELLED_EMAIL, (m) => m.replace(/[\p{L}\p{N}._%+-]+/gu, (w) => (/^\p{Lu}/u.test(w) ? w : " ".repeat(w.length))))
@@ -471,6 +482,10 @@ const GREETING = new Set(
  * word that is a greeting ("Morgen", "Cheers"), which the model sees in lower case.
  */
 const GREETING_NAMES = new Set([...GREETING].filter((f) => OTHER_EVERYDAY.has(f)));
+/** Greetings and sign offs in Title Case, for a run of capitals that is one ("Reserve Kind Regards", "Distinti Saluti", "Hartelijke Groeten"). */
+const CLOSINGS = new Set(
+  [...GREETING, ..."regards best warmest warmly kindest sincerely yours respectfully gracias grazie saluti saludo saludos groeten cordialement salutations atentamente atenciosamente cordiali cordialmente abrazos abracos".split(" ")].map(foldWord),
+);
 /** A sign off, for a name after its comma or line break ("Best,\ntom"): the greetings and a few more. */
 const SIGN_OFF = new Set([...GREETING, ...["best", "regards", "warmest", "warmly", "kindest", "sincerely", "yours"].map(foldWord)]);
 
@@ -720,7 +735,7 @@ export function holdsNameRun(text: string, opts: { subject?: boolean } = {}): bo
       // So is any first word before a greeting and only plain words ("Usa Hola en LinkedIn", "Évitez Cher");
       // not before plain words alone, which may be a surname or a firm's ending ("Chen Long", "Kestrel Seed").
       const rest = run.slice(1);
-      const plainRest = rest.some((w) => GREETING.has(w.f)) && rest.every((w) => COMMON.has(w.f) || GREETING.has(w.f));
+      const plainRest = rest.some((w) => CLOSINGS.has(w.f)) && rest.every((w) => COMMON.has(w.f) || CLOSINGS.has(w.f));
       const named = atStart(line, run[0]!.at) && (COMMON.has(run[0]!.f) || plainRest) ? run.slice(1) : run;
       if (named.length >= 2 && named.some((w) => !COMMON.has(w.f) && !GREETING.has(w.f))) return true;
     }

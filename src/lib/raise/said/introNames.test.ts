@@ -777,8 +777,49 @@ describe("addresses, handles and links around a known name, names before an Engl
     expect(namesSomeone("Usa Hola en LinkedIn.", names, named)).toBe(false);
   });
 
-  it("reads a word beside an em dash as a word, and French initials after an elided article as initials", () => {
+  it("reads a word beside an em dash as a word, and a firm's initials after an elided article as its initials", () => {
     expect(seen(2, sent[2]!)).toContain("Physio clinics lose");
-    for (const rule of ["Physio clinics are the audience: say so early.", "Mentionnez l'IA dans l'objet."]) expect(namesSomeone(rule, names, named), rule).toBe(false);
+    expect(namesSomeone("Physio clinics are the audience: say so early.", names, named)).toBe(false);
+    // "IA" is Iris Angels here: better a rule refused than a firm shown ("IA Ventures").
+    expect(seen(2, "Hi Ben, IA's thesis on clinics is why I'm writing.")).toBe("Hi [name], [name]'s thesis on clinics is why I'm writing.");
+    expect(namesSomeone("Mentionnez l'IA dans l'objet.", names, named)).toBe(true);
+  });
+});
+
+describe("firms named by initials, links and handles in any script and length, addresses in other shapes, and Title Case sign offs", () => {
+  // Made-up investors: Ada Testwell (at IA Ventures) and Renée Okafor. Priya is a made-up person the intros mention.
+  const records = [
+    { id: "ct_0", name: "Ada Testwell", email: null, firm: "IA Ventures", routeIn: "" },
+    { id: "ct_1", name: "Renée Okafor", email: null, firm: "", routeIn: "" },
+  ];
+  const names = introNamesFrom(records);
+  const toSide = (body: string) => ({ channel: "linkedin" as const, subject: "", body, offered: { subject: "", body: "Hi there, we build clinic scheduling. Open to a call?" } });
+  const sent = [
+    "Hi Ada, IA's thesis on clinic software is why I'm writing. Priya suggested I write. You can reach her on priya [at] kestrel [dot] vc too.",
+    "Hi Renée, I read renée.okafor.vc last night, and I follow @meadow_seed_fund_partner_priyaokonkwo for notes. Worth a call?",
+  ];
+  const named = namedIn(names, sent.map(toSide));
+  const seen = (i: number, text: string) => scrubIntroText(text, names.people.get(`ct_${i}`)!, names, named, names.own.get(`ct_${i}`));
+
+  it("takes out a firm whose name is initials that are also an everyday word in another language", () => {
+    expect(seen(0, sent[0]!)).toContain("[name]'s thesis");
+    expect(namesSomeone("Cite IA's thesis in the opener.", names, named)).toBe(true);
+  });
+
+  it("takes out a link and a handle whole, whatever script and length", () => {
+    expect(seen(1, sent[1]!)).toBe("Hi [name], I read [link] last night, and I follow [handle] for notes. Worth a call?");
+  });
+
+  it("doesn't read an address written with [at] and [dot] as proof a name is a plain word", () => {
+    const shown = seen(0, sent[0]!);
+    expect(shown).toContain("[name] suggested I write. You can reach her on [email] too.");
+    expect(namesSomeone("Say early that Priya suggested the intro.", names, named)).toBe(true);
+  });
+
+  it("keeps Title Case sign offs and seasonal greetings after a first word", () => {
+    for (const rule of ["Reserve Kind Regards for formal notes.", "Evita Muchas Gracias al final.", "Termina Con Un Saludo.", "Open with Happy New Year in January."])
+      expect(namesSomeone(rule, names, named), rule).toBe(false);
+    for (const example of ["Distinti Saluti,\n[name]", "Merry Christmas, [name]. Worth a call in January?", "Feliz Navidad, [name]. ¿Hablamos en enero?"])
+      expect(namesSomeone(example, names, named, { example: true }), example).toBe(false);
   });
 });

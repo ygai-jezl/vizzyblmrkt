@@ -1336,3 +1336,32 @@ describe("a surname cut at an apostrophe whose stem is a plain word", () => {
     expect(namesSomeone("D'Heer suggested the intro: say so.", names, named)).toBe(true);
   });
 });
+
+describe("a name cut at an apostrophe whose stem is an everyday name, and French words written J'Ai", () => {
+  // Made-up investors: Ada Testwell and Ben Testcroft. Malik D'Ray is a made-up person the intros mention.
+  const records = [
+    { id: "ct_0", name: "Ada Testwell", email: null, firm: "Meadow Seed Fund", routeIn: "" },
+    { id: "ct_1", name: "Ben Testcroft", email: null, firm: "Brook Capital", routeIn: "" },
+  ];
+  const names = introNamesFrom(records);
+  const toSide = (body: string) => ({ channel: "linkedin" as const, subject: "", body, offered: { subject: "", body: "Hi there, we build clinic scheduling. Open to a call?" } });
+  const scrub = (named: ReturnType<typeof namedIn>, i: number, text: string) => scrubIntroText(text, names.people.get(`ct_${i}`)!, names, named, names.own.get(`ct_${i}`));
+
+  it("takes the name out in lower case too and refuses a rule or example naming it", () => {
+    const bodies = ["Hi Ada, I met Malik D'Ray at the demo day and he suggested I write. Worth a call?", "Hi Ben, thanks to d'ray for suggesting I write. Worth a call?"];
+    const named = namedIn(names, bodies.map(toSide));
+    expect(scrub(named, 1, bodies[1]!)).not.toMatch(/ray/i);
+    expect(namesSomeone("D'ray suggested the intro: say so.", names, named)).toBe(true);
+    expect(namesSomeone("Hi [name], thanks to d'ray for suggesting I write.", names, named, { example: true })).toBe(true);
+  });
+
+  it("keeps plain French rules and examples when a pair writes J'Ai or N'Hésitez with a capital", () => {
+    const sides = [
+      { channel: "email" as const, subject: "Une Question Rapide, N'Hésitez Pas", body: "Bonjour Ada,\nNous remplissons les créneaux vides des kinés. Un appel jeudi ?\nJez", offered: { subject: "Intro", body: "Bonjour Ada, un appel ?" } },
+      toSide("Bonjour Ben,\nNous remplissons les créneaux vides et J'Ai trois cliniques pilotes. Un appel jeudi ?\nJez"),
+    ];
+    const named = namedIn(names, sides);
+    for (const rule of ["Terminez par N'hésitez pas à revenir vers moi.", "J'ai trois cliniques pilotes : dites-le tôt."]) expect(namesSomeone(rule, names, named), rule).toBe(false);
+    expect(namesSomeone("Bonjour [name], nous remplissons les créneaux vides et j'ai trois cliniques pilotes. Un appel ?", names, named, { example: true })).toBe(false);
+  });
+});

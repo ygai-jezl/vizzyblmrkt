@@ -277,10 +277,10 @@ const ENGLISH_ENDING = /^(?:s|t|d|m|ll|re|ve)$/iu;
 
 /**
  * A word's fold for asking whether it is a plain word or a name: for a word cut at an elision whose
- * stem is a plain word, its whole token ("d'hoop" for "D'Hoop", "d'est" for "D'Est"), as before, so
- * the surname isn't read as the plain word "hoop".
+ * stem or whole token is a plain word, its whole token ("d'hoop" for "D'Hoop", "j'ai" for "J'Ai"),
+ * as before, so a surname isn't read as the plain word "hoop", nor "J'Ai" as a name "Ai".
  */
-const nameFold = (w: Word): string => (w.at > w.from && w.alt && COMMON.has(w.f) ? w.alt : w.f);
+const nameFold = (w: Word): string => (w.at > w.from && w.alt && (COMMON.has(w.f) || COMMON.has(w.alt)) ? w.alt : w.f);
 
 /** Whether a folded word is a plain word: one a sentence or a rule may hold in any case without naming anyone. */
 export const isPlainWord = (f: string): boolean => COMMON.has(f);
@@ -664,6 +664,12 @@ export function namedWords(sides: readonly IntroSide[]): Set<string> {
   // whole fold, as before, and counts as that: its stem in lower case is a plain word ("je serais
   // heureux"), not proof of one, and the whole fold still matches either way it is written.
   const doubt = (w: Word) => unsure.add(w.at > w.from && w.alt ? w.alt : w.f);
+  // A name cut at an elision counts by its whole fold too, as before ("d'ray" beside "ray" for
+  // "D'Ray"), so a stem that is an everyday name ("ray", "mark") doesn't leave it out in lower case.
+  const name = (w: Word) => {
+    sure.add(nameFold(w));
+    if (w.at > w.from && w.alt) sure.add(w.alt);
+  };
   const read = (text: string, subject: boolean, cased: boolean) => {
     for (const raw of text.split("\n")) {
       const line = namesOf(raw);
@@ -697,15 +703,15 @@ export function namedWords(sides: readonly IntroSide[]): Set<string> {
         }
         const prev = words[i - 1];
         const titled = Boolean(prev && TITLES.has(prev.f) && /^\.?[ \t]+$/.test(line.slice(prev.at + prev.raw.length, w.from)));
-        if (nameLine || titled) sure.add(nameFold(w));
+        if (nameLine || titled) name(w);
         else if (subject || startHere(w.at)) doubt(w);
-        else sure.add(nameFold(w));
+        else name(w);
       });
       if (subject) continue;
       for (const run of runsOf(line, words.filter((w) => !within(w, false)))) {
         const plain = run.filter((w) => !COMMON.has(nameFold(w)));
         // Two names together, or a name beside one at the start of a sentence: each is a name.
-        if (plain.length >= 2 || plain.some((w) => sure.has(nameFold(w)))) for (const w of plain) sure.add(nameFold(w));
+        if (plain.length >= 2 || plain.some((w) => sure.has(nameFold(w)))) for (const w of plain) name(w);
         // Plain words together in the middle of a sentence ("from First Round"): a name as a phrase.
         // Not on a short line of capitals, which is a sign off ("All The Best"); a firm's name is
         // short, so not a longer run either.

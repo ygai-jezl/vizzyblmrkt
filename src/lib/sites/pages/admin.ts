@@ -97,7 +97,7 @@ function pageDeps(ctx: TenantContext, deps: PageAdminDeps): PageDeps {
     controlDb: deps.controlDb,
     nowMs: deps.nowMs,
     tenant: deps.tenant,
-    check: deps.check ?? ((draft, campaign, tenant) => runPageChecks(ctx, draft, campaign, tenant)),
+    check: deps.check ?? ((draft, campaign, tenant) => runPageChecks(ctx, draft, campaign, tenant, { db: deps.db })),
   };
 }
 

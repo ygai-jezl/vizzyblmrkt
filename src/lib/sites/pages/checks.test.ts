@@ -6,7 +6,9 @@ import type { Tenant } from "@/lib/types/tenant";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { blockPageCss, PAGE_WEIGHT_BUDGET } from "../blocks/layouts";
 import { BLOCK_KINDS, PageDraftSchema, type PageDraft } from "../blocks/schema";
-import { fullPage } from "../blocks/testing/fullPage";
+import { FULL_PAGE_PICTURE_IDS, fullPage } from "../blocks/testing/fullPage";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import type { FirestoreLike } from "@/lib/tenant/types";
 import { PAGE_LOOK_KEYS } from "@/lib/looks/keys";
 import { CHECK_WORDS } from "../words";
 import { pageChecks, stopsPublish, type CheckInput } from "./checks";
@@ -174,8 +176,24 @@ describe("runPageChecks", () => {
     const brand = { tenantName: "Fernhill", emailSenderConfig: { privacyPolicyUrl: "https://fernhill.example/privacy" } } as unknown as Tenant;
     const page = fullPage("clean");
     const leaderboard = (on: boolean) => ({ ...campaign, usesLeaderboard: on, leaderboardLength: on ? 5 : 0 }) as Campaign;
-    expect(codes(await runPageChecks(ctx, page, leaderboard(false), brand))).toContain("leaderboard:advice");
-    expect(codes(await runPageChecks(ctx, page, leaderboard(true), brand))).not.toContain("leaderboard:advice");
+    // The page holds pictures: they're read from this database, never the app's.
+    const db = new FakeFirestore() as unknown as FirestoreLike;
+    expect(codes(await runPageChecks(ctx, page, leaderboard(false), brand, { db }))).toContain("leaderboard:advice");
+    expect(codes(await runPageChecks(ctx, page, leaderboard(true), brand, { db }))).not.toContain("leaderboard:advice");
+  });
+
+  it("reads the brand's own page pictures the draft holds, and advises on one with no description", async () => {
+    vi.stubEnv("CONSENT_WORDING_ENABLED", "");
+    const brand = { tenantName: "Fernhill", emailSenderConfig: { privacyPolicyUrl: "https://fernhill.example/privacy" } } as unknown as Tenant;
+    const fake = new FakeFirestore();
+    const row = (tenantId: string) => ({ tenantId, category: "page", filename: "fern.jpg", mimeType: "image/jpeg", title: "Fern", byteSize: 240_000, width: 1600, height: 900, createdAt: "2026-12-10T00:00:00.000Z" });
+    fake.seed("brand_assets", FULL_PAGE_PICTURE_IDS.hero, row("ten_fern"));
+    // Another brand's picture under the band's id is never read.
+    fake.seed("brand_assets", FULL_PAGE_PICTURE_IDS.band, row("ten_other"));
+    const page = fullPage("clean");
+    const blank = PageDraftSchema.parse({ ...page, blocks: page.blocks.map((b) => (b.kind === "hero" || b.kind === "image_band") && b.picture ? { ...b, picture: { ...b.picture, description: "" } } : b) });
+    const checks = await runPageChecks(ctx, blank, { ...campaign, usesLeaderboard: true, leaderboardLength: 5 } as Campaign, brand, { db: fake as unknown as FirestoreLike });
+    expect(checks.filter((c) => c.code === "picture_description").map((c) => c.message)).toEqual(["The Hero's picture has no description. Say what it shows, for people who can't see it."]);
   });
 
   it("advises when this copy shows no consent words", async () => {

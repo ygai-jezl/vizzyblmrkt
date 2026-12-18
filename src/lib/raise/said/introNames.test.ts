@@ -1309,3 +1309,30 @@ describe("a surname cut at an apostrophe in an email's subject", () => {
     expect(namesSomeone("Dites que vous seriez heureux d'en parler.", names, named)).toBe(false);
   });
 });
+
+describe("a surname cut at an apostrophe whose stem is a plain word", () => {
+  // Made-up investors: Ada Testwell and Ben Testcroft. Pieter D'Hoop and Marc D'Est are made-up
+  // people the intros mention; Kai Testman's Route in names Joris D'Heer.
+  const records = [
+    { id: "ct_0", name: "Ada Testwell", email: null, firm: "Meadow Seed Fund", routeIn: "" },
+    { id: "ct_1", name: "Ben Testcroft", email: null, firm: "Brook Capital", routeIn: "" },
+    { id: "ct_2", name: "Kai Testman", email: null, firm: "Fondo Halcyon", routeIn: "Joris D'Heer introduced us" },
+  ];
+  const names = introNamesFrom(records);
+  const toSide = (body: string) => ({ channel: "linkedin" as const, subject: "", body, offered: { subject: "", body: "Hi there, we build clinic scheduling. Open to a call?" } });
+  const scrub = (named: ReturnType<typeof namedIn>, i: number, text: string) => scrubIntroText(text, names.people.get(`ct_${i}`)!, names, named, names.own.get(`ct_${i}`));
+
+  it("reads it as a name, takes it out and refuses a rule naming it", () => {
+    const bodies = ["Hi Ada,\nI met Pieter D'Hoop at the demo day and he suggested I write. Worth a call?\nJez", "Bonjour Ben,\nJ'ai rencontré Marc D'Est à la demo day. Un appel ?\nJez"];
+    const named = namedIn(names, bodies.map(toSide));
+    expect(scrub(named, 0, bodies[0]!)).not.toMatch(/hoop/i);
+    expect(scrub(named, 1, bodies[1]!)).not.toMatch(/d'est/i);
+    for (const rule of ["Mention D'Hoop first.", "Say that D'Hoop suggested the intro.", "Mention D'Est first.", "Will D'Hoop suggested the intro: say so."]) expect(namesSomeone(rule, names, named), rule).toBe(true);
+    expect(namesSomeone("Hi [name],\nD'Hoop suggested I write.", names, named, { example: true })).toBe(true);
+  });
+
+  it("refuses a rule starting with an introducer's such surname", () => {
+    const named = namedIn(names, [toSide("Hi Kai, we fill empty slots for physio clinics. Worth a call?")]);
+    expect(namesSomeone("D'Heer suggested the intro: say so.", names, named)).toBe(true);
+  });
+});

@@ -238,14 +238,20 @@ function baseOf(token: string): string | null {
 
 type Word = { at: number; raw: string; base: string; f: string };
 
-/** The words of a text with where they start, each read through baseOf; small words' contractions and single letters left out. */
-function wordsOf(text: string): Word[] {
+/**
+ * The words of a text with where they start, each read through baseOf; small words' contractions and
+ * single letters left out. With `elide` false each word is read whole, as the reader once read
+ * them, for a text's case and its plain words ("d'avril" is no sighting of "avril").
+ */
+function wordsOf(text: string, elide = true): Word[] {
   const out: Word[] = [];
   for (const m of text.matchAll(WORD)) {
     // French and Italian elision: the word after "d'", "l'", "qu'" or "dell'" is a word of its own ("d'Alven", "dell'Atomico").
-    // Not before an English ending, where the "prefix" is the word ("Nell's", "Dell's", "all'll").
+    // Not before an English ending, where the "prefix" is the word ("Nell's", "Dell's", "all'll"), nor
+    // in a capitalised word whose rest is in lower case, which is a name of its own ("D'souza", "N'diaye").
     const elided = ELISION.exec(m[0])?.[0].length ?? 0;
-    const cut = elided && !ENGLISH_ENDING.test(m[0].slice(elided)) ? elided : 0;
+    const whole = /^\p{Lu}/u.test(m[0]) && !/^\p{Lu}/u.test(m[0].slice(elided));
+    const cut = elide && elided && !ENGLISH_ENDING.test(m[0].slice(elided)) && !whole ? elided : 0;
     const raw = m[0].slice(cut);
     const base = baseOf(raw);
     if (base && base.length >= 2) out.push({ at: m.index + cut, raw, base, f: foldWord(base) });
@@ -452,8 +458,8 @@ export const ADDRESSES = identityScrubber({});
 const namesOf = (line: string): string =>
   line
     .replace(EMAIL_LIKE, (m) => (/\S@\S/u.test(m) ? " ".repeat(m.length) : m))
-    .replace(LINK, " ")
-    .replace(HANDLE, " ");
+    .replace(LINK, (m) => " ".repeat(m.length))
+    .replace(HANDLE, (m) => " ".repeat(m.length));
 
 /**
  * Links, addresses, handles and words joined by dots, as the reader takes them out whole before it
@@ -537,7 +543,7 @@ function writesCapitals(text: string): boolean {
   let upper = 0;
   let lowerStarts = 0;
   for (const line of text.replace(NOT_WORDS, " ").split("\n")) {
-    const words = wordsOf(line);
+    const words = wordsOf(line, false);
     // A greeting, a sign off and a name's line are often kept from the draft: they tell nothing.
     if (words.length <= 3) continue;
     for (const w of words) {
@@ -608,31 +614,43 @@ export function namedWords(sides: readonly IntroSide[]): Set<string> {
       // A text written in lower case throughout ("hey tom, priya and i…") says nothing about a word's
       // case, nor does a word in an address, a link or a handle, or one joined to another as in a
       // file name ("priya.okonkwo").
-      if (cased) for (const [token] of plainOf(raw).matchAll(TOKEN)) if (!JOINED.test(token)) for (const w of wordsOf(token)) if (lowerCase(w.base)) lower.add(w.f);
-      const files = [...line.matchAll(DOTTED)].filter((m) => FILE_ENDING.test(m[0])).map((m) => [m.index, m.index + m[0].length] as const);
+      if (cased) for (const [token] of plainOf(raw).matchAll(TOKEN)) if (!JOINED.test(token)) for (const w of wordsOf(token, false)) if (lowerCase(w.base)) lower.add(w.f);
+      const dotted = [...line.matchAll(DOTTED)].map((m) => ({ from: m.index, to: m.index + m[0].length, file: FILE_ENDING.test(m[0]) }));
+      const within = (w: Word, file: boolean) => dotted.some((d) => d.file === file && w.at >= d.from && w.at < d.to);
       // A file name's words are never read, as names or as plain words, as before ("Traction_Report.pdf").
-      const words = wordsOf(line).filter((w) => !files.some(([from, to]) => w.at >= from && w.at < to));
+      const words = wordsOf(line).filter((w) => !within(w, true));
       // A line of one to three capitalised words, such as a sign off's name, read without its links,
       // addresses, handles and dotted words, as before ("Will — clinicly.es", "Will email:will@…",
       // "Churn: 2.1%/mo"); a symbol counts ("-Will", "Priya :)").
       const own = wordsOf(raw.replace(NOT_WORDS, " "));
+      // A sentence starts at a word only where the line read as before agrees: an address or a handle
+      // took the full stop after it with it ("jez@clinicly.example.test. Priya will join"). A word
+      // that reading took out is judged on this line alone.
+      const before = raw.replace(NOT_WORDS, (m) => " ".repeat(m.length));
+      const startHere = (at: number) => atStart(line, at) && (before[at] !== line[at] || atStart(before, at));
       const nameLine = !subject && own.length > 0 && own.length <= 3 && own.every((w) => capitalised(w.base));
       words.forEach((w, i) => {
         if (!capitalised(w.base) || COMMON.has(w.f)) return;
+        // A word joined by a dot, which the reader once skipped, is a name only if it is never
+        // written in lower case, as at a sentence's start ("day.Priya", but not "Physio.Club").
+        if (within(w, false)) {
+          unsure.add(w.f);
+          return;
+        }
         const prev = words[i - 1];
         const titled = Boolean(prev && TITLES.has(prev.f) && /^\.?[ \t]+$/.test(line.slice(prev.at + prev.raw.length, w.at)));
         if (nameLine || titled) sure.add(w.f);
-        else (subject || atStart(line, w.at) ? unsure : sure).add(w.f);
+        else (subject || startHere(w.at) ? unsure : sure).add(w.f);
       });
       if (subject) continue;
-      for (const run of runsOf(line, words)) {
+      for (const run of runsOf(line, words.filter((w) => !within(w, false)))) {
         const plain = run.filter((w) => !COMMON.has(w.f));
         // Two names together, or a name beside one at the start of a sentence: each is a name.
         if (plain.length >= 2 || plain.some((w) => sure.has(w.f))) for (const w of plain) sure.add(w.f);
         // Plain words together in the middle of a sentence ("from First Round"): a name as a phrase.
         // Not on a short line of capitals, which is a sign off ("All The Best"); a firm's name is
         // short, so not a longer run either.
-        const mid = atStart(line, run[0]!.at) ? run.slice(1) : run;
+        const mid = startHere(run[0]!.at) ? run.slice(1) : run;
         if (!nameLine && mid.length >= 2 && mid.length <= PHRASE_MAX && mid.every((w) => COMMON.has(w.f))) sure.add(mid.map((w) => w.f).join(" "));
       }
     }

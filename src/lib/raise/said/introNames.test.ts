@@ -1119,3 +1119,56 @@ describe("text glued to a handle or an address, dotted words in lower case notes
     for (const rule of ["Clinic owners are the buyer: say so.", "Minute one: the problem."]) expect(namesSomeone(rule, names, named), rule).toBe(false);
   });
 });
+
+describe("surnames after an apostrophe, names after an address that ends a sentence, French elision in plain words, and dotted brands", () => {
+  // Made-up investors: Ada Testwell, Ben Testcroft and Ravi D'sa. Priya, Femi, Avril and Ravi D'souza
+  // are made-up people the intros mention.
+  const records = [
+    { id: "ct_0", name: "Ada Testwell", email: null, firm: "Meadow Seed Fund", routeIn: "" },
+    { id: "ct_1", name: "Ben Testcroft", email: null, firm: "", routeIn: "" },
+    { id: "ct_2", name: "Ravi D'sa", email: null, firm: "", routeIn: "" },
+  ];
+  const names = introNamesFrom(records);
+  const toSide = (body: string) => ({ channel: "linkedin" as const, subject: "", body, offered: { subject: "", body: "Hi there, we build clinic scheduling. Open to a call?" } });
+  const scrub = (named: ReturnType<typeof namedIn>, i: number, text: string) => scrubIntroText(text, names.people.get(`ct_${i}`)!, names, named, names.own.get(`ct_${i}`));
+
+  it("reads a capitalised surname after an apostrophe as a name", () => {
+    const bodies = ["Hi Ben, our ops lead Ravi D'souza will join the call. Worth a call?\nBest,\nPriya D'souza", "Hi Ada, Mr D'sa says you back clinics. Worth a call?"];
+    const named = namedIn(names, bodies.map(toSide));
+    expect(scrub(named, 1, bodies[0]!)).toBe("Hi [name], our ops lead [name] [name] will join the call. Worth a call?\nBest,\n[name] [name]");
+    expect(scrub(named, 0, bodies[1]!)).toBe("Hi [name], Mr [name] says you back clinics. Worth a call?");
+    for (const rule of ["Say that D'souza will join the call.", "Sign off with D'souza.", "Say that D'sa sent you."]) expect(namesSomeone(rule, names, named), rule).toBe(true);
+  });
+
+  it("reads a name after an address or a handle that ends a sentence as mid sentence", () => {
+    const cases: [string, string, string][] = [
+      ["Hi Ada, questions to jez@clinicly.example.test. Priya will join the call. Worth a call?", "priya", "Priya"],
+      ["Hi Ada, follow us at @clinicly! Femi runs our pilots. Worth a call?", "femi", "Femi"],
+    ];
+    for (const [body, lower, name] of cases) {
+      const other = `Hi Ben, we fill empty slots and ${lower} on our team runs ops. Worth a call?`;
+      const named = namedIn(names, [toSide(body), toSide(other)]);
+      expect(scrub(named, 1, other), body).toBe("Hi [name], we fill empty slots and [name] on our team runs ops. Worth a call?");
+      expect(namesSomeone(`Say that ${name} will join the call.`, names, named), body).toBe(true);
+    }
+  });
+
+  it("never reads the word after a French elision as a plain word, nor skips an elided sentence start when judging a note's case", () => {
+    const avril = ["Bonjour Ada, nous lançons fin d'avril. Avril se joindra à l'appel. Un appel la semaine prochaine ?", "Bonjour Ben, nous remplissons les créneaux vides des kinés. Un appel ?"];
+    const one = namedIn(names, avril.map(toSide));
+    expect(scrub(one, 0, avril[0]!)).toContain("[name] se joindra");
+    expect(namesSomeone("Dites qu'Avril se joindra à l'appel.", names, one)).toBe(true);
+    const priya = [
+      "Bonjour Ada, nous remplissons les créneaux vides des kinés. Priya se joindra à l'appel. Seriez-vous disponible jeudi ?",
+      "Bonjour Ben,\nNous remplissons les créneaux vides des kinés. c'est simple, et priya peut vous montrer la démo. l'idée vient de nos clients. Un appel jeudi ?",
+    ];
+    const two = namedIn(names, priya.map(toSide));
+    expect(scrub(two, 0, priya[0]!)).toContain("[name] se joindra");
+    expect(namesSomeone("Dites que Priya se joindra à l'appel.", names, two)).toBe(true);
+  });
+
+  it("keeps a plain rule with a word a brand writes with a dot", () => {
+    const bodies = ["Hi Ada, we built Physio.Club to fill empty slots for physio clinics. Worth a call?", "Hi Ben, physio clinics lose a day a week to no shows. Worth a call?"];
+    expect(namesSomeone("Physio clinics are the audience: say so early.", names, namedIn(names, bodies.map(toSide)))).toBe(false);
+  });
+});

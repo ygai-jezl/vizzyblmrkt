@@ -1497,3 +1497,32 @@ describe("a name around an address or handle in brackets", () => {
     expect(n.has("okafor")).toBe(true);
   });
 });
+
+describe("a name around a token the reader took out only in part", () => {
+  // Made-up investors Lisa Brenner and Ben Testcroft; Will Hill and Rose Price are made-up introducers in no record.
+  const records = [
+    { id: "ct_0", name: "Lisa Brenner", email: "lisa@example.test", firm: "Meadow Seed Fund", routeIn: "" },
+    { id: "ct_1", name: "Ben Testcroft", email: "ben@example.test", firm: "Brook Capital", routeIn: "" },
+  ];
+  const names = introNamesFrom(records);
+  const side = (who: string, body: string) => ({ channel: "linkedin" as const, subject: "", body, offered: { subject: "", body: `Hi ${who}, I'm the founder of Clinicly. Open to a call?` } });
+  const other = side("Ben", "Hi Ben, we will share the numbers. Our price is fixed. Open to a call Thursday?");
+  const shown = (body: string) => {
+    const named = namedIn(names, [side("Lisa", body), other]);
+    return { text: scrubIntroText(body, names.people.get("ct_0")!, names, named, names.own.get("ct_0")), named };
+  };
+
+  it("reads a first name and surname with mailto: or cc: before the address between them", () => {
+    for (const middle of ["(mailto:will@hill.example.test)", "(cc:will@hill.example.test)", "(will@hill)", "thanks@Kestrel"]) {
+      const { text, named } = shown(`Hi Lisa, thanks for your time. Will ${middle} Hill suggested I write. Open to a call Thursday?`);
+      expect(text, middle).not.toMatch(/Will/);
+      expect(namesSomeone("Say Will suggested the intro.", names, named), middle).toBe(true);
+    }
+  });
+
+  it("reads a name after a title with cc: before the address between", () => {
+    const { text, named } = shown("Hi Lisa, thanks for your time. Dr. (cc:rose@price.example.test) Price suggested I write. Open to a call Thursday?");
+    expect(text).not.toMatch(/Price/);
+    expect(namesSomeone("Say Price suggested the intro.", names, named)).toBe(true);
+  });
+});

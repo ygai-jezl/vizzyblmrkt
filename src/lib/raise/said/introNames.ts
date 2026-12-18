@@ -732,6 +732,15 @@ export function namedWords(sides: readonly IntroSide[]): Set<string> {
       const narrow = closedUp(before);
       const startHere = (at: number) => wide.starts(at) && (before[at] !== line[at] || narrow.starts(at));
       const nameLine = !subject && own.length > 0 && own.length <= 3 && own.every((w) => capitalised(w.base));
+      // The words the line read as before reads too. A title and a run are judged among them as well,
+      // so a word left over from a token that reading took out whole ("mailto" or "cc" before an
+      // address, "mark" of "mark@kestrel") doesn't come between them, as it never did.
+      const kept = (w: Word) => before[w.at] === line[w.at];
+      const keptBefore: Array<Word | undefined> = [];
+      words.reduce<Word | undefined>((last, w, i) => {
+        keptBefore[i] = last;
+        return kept(w) ? w : last;
+      }, undefined);
       words.forEach((w, i) => {
         if (!capitalised(w.base) || COMMON.has(nameFold(w))) return;
         // A word joined by a dot, which the reader once skipped, is a name only if it is never
@@ -744,22 +753,25 @@ export function namedWords(sides: readonly IntroSide[]): Set<string> {
         // them, across a space: an address or a handle went whole with its brackets or quotes
         // ("Dr. (okafor@…) Okafor", "Mark (@markhill) Hill"), while words glued in one token stay
         // apart ("Zoë@Clinicly"). That reading takes out all this one does, and more.
-        const prev = words[i - 1];
-        const titled = Boolean(prev && TITLES.has(prev.f) && joins(line, before, prev, w, /^\.?[ \t]+$/));
+        const titled = [words[i - 1], keptBefore[i]].some((prev) => prev && TITLES.has(prev.f) && joins(line, before, prev, w, /^\.?[ \t]+$/));
         if (nameLine || titled) name(w);
         else if (subject || startHere(w.at)) doubt(w);
         else name(w);
       });
       if (subject) continue;
-      for (const run of runsOf(line, words.filter((w) => !within(w, false)), { before })) {
+      const runWords = words.filter((w) => !within(w, false));
+      for (const run of [...runsOf(line, runWords, { before }), ...runsOf(line, runWords.filter(kept), { before })]) {
         const plain = run.filter((w) => !COMMON.has(nameFold(w)));
         // Two names together, or a name beside one at the start of a sentence: each is a name.
         if (plain.length >= 2 || plain.some((w) => sure.has(nameFold(w)))) for (const w of plain) name(w);
         // Plain words together in the middle of a sentence ("from First Round"): a name as a phrase.
         // Not on a short line of capitals, which is a sign off ("All The Best"); a firm's name is
-        // short, so not a longer run either.
-        const mid = startHere(run[0]!.at) ? run.slice(1) : run;
-        if (!nameLine && mid.length >= 2 && mid.length <= PHRASE_MAX && mid.every((w) => COMMON.has(nameFold(w)))) sure.add(mid.map((w) => w.f).join(" "));
+        // short, so not a longer run either. Where its first word starts a sentence as the line was
+        // read before, the phrase as read then too ("@ada_t, Our First Round partner").
+        const first = run[0]!;
+        const mids = [startHere(first.at) ? run.slice(1) : run, ...(kept(first) && narrow.starts(first.at) ? [run.slice(1)] : [])];
+        for (const mid of mids)
+          if (!nameLine && mid.length >= 2 && mid.length <= PHRASE_MAX && mid.every((w) => COMMON.has(nameFold(w)))) sure.add(mid.map((w) => w.f).join(" "));
       }
     }
   };

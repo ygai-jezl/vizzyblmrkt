@@ -129,6 +129,22 @@ describe("brand search when a save holds words it had indexed", () => {
     });
   }
 
+  // Round 9 R9-6 (recreated9): a question removed and added again gets a new id; its words, edited and held, go first too.
+  it("drops the old entry first on a save that adds a question again under a new id and holds its words", async () => {
+    const id = await make();
+    await indexed(1);
+    await personSaves(id, MONEY);
+    expect(await indexed(2)).toContain("$1,500,000");
+    offer = READ;
+    embedding.fails = true;
+    const app = (await readApplication(ACME, id, { db }))!;
+    await applicationSave(ACME, id, { baseVersion: app.version, questions: [{ q: app.questions[0]!.q, answer: `${MONEY} Thanks.` }] }, deps());
+    const now = (await readApplication(ACME, id, { db }))!.questions[0]!;
+    expect(now.id).not.toBe(app.questions[0]!.id);
+    expect(now.capHeld).toBe(true);
+    expect(await indexed(3)).not.toContain("1,500,000");
+  });
+
   it("keeps the entry while the save holds nothing it had indexed", async () => {
     const id = await make();
     await indexed(1);
@@ -236,7 +252,7 @@ describe("brand search when a save holds words it had indexed", () => {
     expect(await write(app(2, MONEY, true), app(2, MONEY, true))).toEqual(ALL);
   });
 
-  it("says a save held indexed words when a question held after had words not held before, or the same words moved", () => {
+  it("says a save held indexed words when it holds anything new and the copy before had an answer in search", () => {
     const open = { id: "q1", answer: MONEY };
     const held = { id: "q1", answer: MONEY, capHeld: true as const };
     expect(capHeldIndexed([open], [held])).toBe(true);
@@ -245,8 +261,12 @@ describe("brand search when a save holds words it had indexed", () => {
     expect(capHeldIndexed([held], [held])).toBe(false);
     // Round 8 M1: edited and held, the question's old words may be in search: drop them first.
     expect(capHeldIndexed([open], [{ id: "q1", answer: `${MONEY} Thank you.`, capHeld: true }])).toBe(true);
-    // Another question's new words, held, had no entry with words.
-    expect(capHeldIndexed([open], [open, { id: "q2", answer: `${MONEY} Thank you.`, capHeld: true }])).toBe(false);
+    // Round 9: another question's new words, held, while the copy before had words in search: drop them first.
+    expect(capHeldIndexed([open], [open, { id: "q2", answer: `${MONEY} Thank you.`, capHeld: true }])).toBe(true);
+    // Round 9: a question removed and added again with a new id, lightly edited and now held.
+    expect(capHeldIndexed([open], [{ id: "q9", answer: `${MONEY} Thanks.`, capHeld: true }])).toBe(true);
+    // Every answer before was held, so search had none of their words.
+    expect(capHeldIndexed([held], [held, { id: "q2", answer: `${MONEY} Thank you.`, capHeld: true }])).toBe(false);
     // A question with no words before had none in search.
     expect(capHeldIndexed([{ id: "q1", answer: "" }], [{ id: "q1", answer: MONEY, capHeld: true }])).toBe(false);
     expect(capHeldIndexed([open], [open])).toBe(false);

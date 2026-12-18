@@ -119,17 +119,16 @@ export const capHeldWordsOf = (questions: readonly Pick<ApplicationQuestion, "an
   new Set([...questions.flatMap((q) => (q.capHeld === true && q.answer ? [q.answer] : [])), ...(heldName ? [heldName] : [])]);
 
 /**
- * Whether a save held an answer whose last entry in brand search may have had words: a question held
- * after the save that had words, not held, before it, whether its words changed or not, or words an
- * answer had, not held, before the save that an answer has, held, after it (moved to another
- * question). Brand search then drops the application's old entry before it embeds the question only
+ * Whether a save held new words while brand search may have an entry with an answer's words: some
+ * answer is held after the save with words that weren't held before it (new, changed, moved, or under
+ * a question deleted and added again), and some answer had words, not held, before it. Brand search
+ * then drops the application's old entry before it embeds the question only
  * (indexApplicationAfterSave), so an embedding that fails never leaves the old words behind. Pure.
  */
 export function capHeldIndexed(before: readonly QuestionHold[], after: readonly QuestionHold[]): boolean {
-  const open = before.filter((q) => q.capHeld !== true && !!q.answer);
-  const words = new Set(open.map((q) => q.answer));
-  const ids = new Set(open.flatMap((q) => (q.id ? [q.id] : [])));
-  return after.some((q) => q.capHeld === true && !!q.answer && (words.has(q.answer) || (!!q.id && ids.has(q.id))));
+  if (!before.some((q) => q.capHeld !== true && !!q.answer)) return false;
+  const heldBefore = new Set(before.flatMap((q) => (q.capHeld === true && q.answer ? [q.answer] : [])));
+  return after.some((q) => q.capHeld === true && !!q.answer && !heldBefore.has(q.answer));
 }
 type QuestionHold = Pick<ApplicationQuestion, "answer" | "capHeld"> & { id?: string };
 

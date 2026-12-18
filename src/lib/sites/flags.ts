@@ -123,6 +123,17 @@ export function isSitesFullEditorEnabled(): boolean {
 }
 
 /**
+ * One design for the form (Work task 25, page and widget piece 2): once an idea's page is live, its
+ * Full, Mini and Docked embeds and their Check your status take the colours the Waitlist block has
+ * on the page, unless the idea uses its own colours, and Embed & Design says where the colours come
+ * from and offers own colours (needs SITES_BLOCKS_ENABLED, since only then does the idea's address
+ * draw its page). Off: embeds use the Branding colours, as before.
+ */
+export function isSitesFormFollowsPageEnabled(): boolean {
+  return process.env.SITES_FORM_FOLLOWS_PAGE_ENABLED === "true" && isSitesBlocksEnabled();
+}
+
+/**
  * A page address proven by a tag (Work task 34, Base44): on the Page & widget tab a brand adds an
  * address it can't add DNS records to, such as an app on a builder's own domain, and proves it
  * with a meta tag on that address's home page. Pages there then take sign-ups and visits like a

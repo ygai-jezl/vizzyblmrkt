@@ -889,7 +889,7 @@ const ROWS: Row[] = [
   ["CAP", "US$\u200f19,850,000", ["capPostMoney"], ["US$\u200f19,850,000"], true],
   ["CAP", "19,85 mln dolar\u00f3w", ["capPostMoney"], ["19,85 mln dolar\u00f3w"], true],
   ["TWD:120000000", "NT$120M", [], [], true],
-  ["MXN:120000000", "MX$120M", [], [], true],
+  ["MXN:120000000", "MX$120M", ["capPostMoney"], ["$120M"], true],
   ["CAP", "19.85MUSD", ["capPostMoney"], ["19.85MUSD"], true],
   ["BRL:12000000", "12 million reais", ["capPostMoney"], ["12 million reais"], true],
   ["JPY:1200000000", "1.2 billion yen", ["capPostMoney"], ["1.2 billion yen"], true],
@@ -1568,7 +1568,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["CAP", "Tenemos 12 MDD en el cat\u00e1logo."], // Known limit: MDD as a private label.
   ["P1M", "100\ub9cc \uba85\ubaa9"], // Known limit: 명목 (nominal) read as 명, a count of people.
   ["CAP", "Tu sei milioni di volte"], // Known limit: a multiple word after di.
-  ["MXN:24600000", "Valuaci\u00f3n post-money: $24,600,000.00"],
   ["MXN:52000000", "Post-money (in millions of pesos): 52"],
   ["MXN:52000000", "Post-money (in thousands of pesos): 52,000"],
   ["USD:2000000", "Send the grain to mill. USD prices fell."],

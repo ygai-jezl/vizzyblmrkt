@@ -18,7 +18,7 @@ import { MEANINGS, type MeaningKey } from "@/lib/metrics/meanings";
  *   significant digit counts only with a currency or a scale word, and then only exactly: "$2M",
  *   "2 million" and "₹2 crore" match a cap figure of exactly that value, and a bare "2" never counts
  *   (the owner's rule, round 11b).
- * - Money matches only with a currency shown, its own ("$" for any dollar, the yen sign for yen or yuan,
+ * - Money matches only with a currency shown, its own ("$" for any dollar or a peso written with it, the yen sign for yen or yuan,
  *   "cents" for any, "US cents" for US dollars). A count matches only with none. A price per share
  *   matches only exactly, with a currency, in cents, or said "per share". A percent never matches.
  * - Forms read here only (madeUpFigures in src/lib/raise/said/intro.ts keeps its own rule):
@@ -79,7 +79,7 @@ export interface CapFigure {
   connector: string;
 }
 
-/** A currency shown: an ISO code, "$" for any dollar, ANY for cents, or null for none. */
+/** A currency shown: an ISO code, "$" for any dollar or a peso written with it, ANY for cents, or null for none. */
 const ANY = "*";
 /**
  * One way to read a figure: its value, the precision it shows, its currency, and whether it is a
@@ -147,7 +147,7 @@ export type FigureWords = {
   billion: readonly string[];
   /**
    * The words for a currency written after a number, by the currency each says: an ISO code, or "$"
-   * for any dollar, "kr" for any krona or krone, "fr" for any franc and "peso" for any peso.
+   * for any dollar (or a peso written with "$"), "kr" for any krona or krone, "fr" for any franc and "peso" for any peso.
    */
   money: Readonly<Record<string, readonly string[]>>;
   /** The language's number words, read before its scale words (see NumberWords). English has WORDS instead. */
@@ -505,7 +505,7 @@ const FUSED_WORDS = Object.keys(FUSED).sort((a, b) => b.length - a.length).join(
 const FUSED_AFTER: Record<string, readonly [scale: number, currency: string]> = { me: [1e6, "EUR"], "t\u20ac": [1e3, "EUR"], miokr: [1e6, "kr"], mnkr: [1e6, "kr"], mdd: [1e6, "USD"] };
 const fusedOf = (unit: string) => FUSED[unit] ?? FUSED_AFTER[unit];
 
-/** Signs and words for a currency, in lower case with no dots and a space for a hyphen ("U.S.-Dollar" is "us dollar"). "$" is any dollar, "¥" yen or yuan. */
+/** Signs and words for a currency, in lower case with no dots and a space for a hyphen ("U.S.-Dollar" is "us dollar"). "$" is any dollar or a peso written with it, "¥" yen or yuan. */
 const SIGNS: Record<string, string> = { ...Object.fromEntries(TABLE_MONEY.map(([w, c]) => [signKey(w), c])), ...Object.fromEntries(Object.entries(FUSED).map(([w, [, c]]) => [w, c])), $: "$", us$: "USD", $us: "USD", "us dollar": "USD", "us dollars": "USD", c$: "CAD", ca$: "CAD", a$: "AUD", au$: "AUD", nz$: "NZD", s$: "SGD", hk$: "HKD", r$: "BRL", rmb: "CNY", rs: "INR", "£": "GBP", "€": "EUR", "₹": "INR", "¥": "¥", dollar: "$", dollars: "$", pound: "GBP", pounds: "GBP", euro: "EUR", euros: "EUR",
   // Dollars in Spanish, Portuguese, Italian, Romanian, Polish, Turkish, Indonesian and Vietnamese, and the signs written after a number in Chinese, Japanese and Korean.
   dólar: "$", dólares: "$", dolar: "$", dolares: "$", dolari: "$", dolary: "$", dolara: "$", dolarów: "$", dollari: "$", "đô la": "$", "đôla": "$",
@@ -561,9 +561,13 @@ function currencyOf(raw: string | undefined): string | null {
   return ISO.has(code) && (ANY_CASE.has(code) || said === code) ? code : null;
 }
 
-/** What a sign that could be several currencies may be narrowed to by a code after the number: "$12M CAD", the yen sign and JPY, or "kr" and NOK. */
+/**
+ * What a sign that could be several currencies may be narrowed to by a code after the number: "$12M
+ * CAD", the yen sign and JPY, or "kr" and NOK. "$" is the sign of the Mexican, Argentine, Chilean,
+ * Colombian, Uruguayan, Dominican and Cuban pesos too, as Intl writes MXN in es-MX ("$24,600,000.00").
+ */
 const NARROWS: Record<string, ReadonlySet<string>> = {
-  $: new Set(["USD", "CAD", "AUD", "NZD", "SGD", "HKD"]),
+  $: new Set(["USD", "CAD", "AUD", "NZD", "SGD", "HKD", "MXN", "ARS", "CLP", "COP", "UYU", "DOP", "CUP"]),
   "\u00a5": new Set(["JPY", "CNY"]),
   kr: new Set(["SEK", "NOK", "DKK", "ISK"]),
   fr: new Set(["CHF", "XOF", "XAF", "XPF", "CDF", "RWF", "BIF", "DJF", "GNF", "KMF"]),
@@ -1843,7 +1847,7 @@ const fewDigitsCount = (f: Reading) => f.currency !== null || (f.scale ?? 1) > 1
 const digitsCount = (f: Reading) => shownDigits(f) >= MIN_DIGITS || fewDigitsCount(f);
 
 /**
- * Whether a currency shown is the cap figure's: a "$" any dollar, a yen sign yen or yuan, cents any.
+ * Whether a currency shown is the cap figure's: a "$" any dollar or a peso written with it, a yen sign yen or yuan, cents any.
  * A cap figure the tool gave with no currency it named ("*", kept only for this check) is any
  * currency shown.
  */
@@ -2038,7 +2042,7 @@ export function capFiguresIn(text: string, values: readonly CapValue[]): CapFigu
 /**
  * One way a figure may be read, for a caller that reads figures itself (Carta in the Room): its
  * value; the step of its last digit shown (`precision`); its currency, an ISO code, or "$" for any
- * dollar, "\u00a5" for yen or yuan, "kr" for any krona or krone, "fr" for any franc, "riyal" for any
+ * dollar or a peso written with "$", "\u00a5" for yen or yuan, "kr" for any krona or krone, "fr" for any franc, "riyal" for any
  * riyal or rial, "dirham" for AED or MAD, "peso" for any peso, "*" for any currency (a sign with no one currency,
  * cents, "grand" with none shown), or null for none; whether it is a percent or a price per share;
  * and how many digits are written after a decimal mark (`decimals`: 1 for "19.8", 0 for

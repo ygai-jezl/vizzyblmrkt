@@ -30,17 +30,6 @@ const LOCALES: Readonly<Record<string, readonly string[]>> = {
   "ko-KR": ["KRW", "USD"],
 };
 
-/**
- * Formats that slip today, as "locale currency meaning style": each fix takes its entries off, and
- * the test fails when one listed matches or one not listed slips.
- */
-const SLIPS: ReadonlySet<string> = new Set([
-  "es-MX MXN capPostMoney currency0",
-  "es-MX MXN capPostMoney currency2",
-  "es-MX MXN capConvertiblesInvested currency0",
-  "es-MX MXN capConvertiblesInvested currency2",
-]);
-
 function read(stream: string, rows: Array<{ keys?: Record<string, string | null>; m: Record<string, number | null> }>): UseRead {
   return { connectionId: "dcn_cap", connectorId: "carta", connector: "Carta", stream, from: "live", period: null, rows: rows.map((r) => ({ keys: r.keys ?? {}, m: r.m })), more: false, notes: [], meanings: {} };
 }
@@ -76,8 +65,6 @@ describe("money and counts as Intl writes them in every brand language", () => {
       }
     }
     expect(seen.length).toBe(328);
-    expect(slipped.filter((s) => !SLIPS.has(s.slice(0, s.indexOf(' "'))))).toEqual([]);
-    // A format that matches comes off SLIPS, and every entry there names one this test writes.
-    expect([...SLIPS].filter((k) => !slipped.some((s) => s.startsWith(`${k} "`)))).toEqual([]);
+    expect(slipped).toEqual([]);
   });
 });

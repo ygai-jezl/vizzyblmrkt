@@ -149,6 +149,7 @@ export function Base44Steps({
         <details className="border-t border-neutral-200 pt-3 text-xs text-neutral-600 dark:border-neutral-800 dark:text-neutral-400">
           <summary className="cursor-pointer">{W.details}</summary>
           <div className="mt-2 space-y-2">
+            <p>{W.detailsWhy}</p>
             <CopyField label={W.keyId} value={keyId} />
             <CopyField label={W.address} value={origin} />
           </div>
@@ -157,7 +158,7 @@ export function Base44Steps({
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         {guideUrl ? (
-          <a className="text-xs text-neutral-500 underline hover:text-neutral-800" href={guideUrl} target="_blank" rel="noreferrer">
+          <a className="text-xs text-neutral-500 underline hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-200" href={guideUrl} target="_blank" rel="noreferrer">
             {BASE44_WORDS.guideLink}
           </a>
         ) : (

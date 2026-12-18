@@ -57,6 +57,8 @@ export const BASE44_WORDS = {
     },
     doneRows: { prompt: "Copy the prompt", secret: "Give Base44 the secret" },
     details: "Details for developers: key id and address",
+    detailsWhy:
+      "Your app sends the key id with its secret on every call, so YouGrow knows which product the call is for. The prompt already has the key id and address: you need these only if you set up the app by hand.",
     keyId: "Key id",
     address: "Address",
     next: {

@@ -84,10 +84,17 @@ export interface IntroNames {
   own: Map<string, Set<string>>;
   /**
    * Every person's and introducer's scrubber, with the folded words it looks for: `scrub` runs over
-   * every intro; `check`, the same person without their name's particles, is asked about every rule.
+   * every intro; `check`, the same person without their name's particles, is asked about every rule
+   * (none for a copy that only hides more).
    */
-  scrubbers: Array<{ scrub: IdentityScrubber; check: IdentityScrubber; parts: string[] }>;
+  scrubbers: Array<{ scrub: IdentityScrubber; check?: IdentityScrubber; parts: string[] }>;
 }
+
+/**
+ * Links in Route in as they were always taken out before its introducer is read, in ASCII, so a
+ * name glued to one in an accented letter is read as before ("Zoë" in "Intro from Zoë.vc").
+ */
+const ROUTE_LINK = /\b(?:https?:\/\/|www\.)\S+|\b[\w-]+(?:\.[\w-]+)*\.(?:com|net|org|io|ai|app|dev|shop|store|info|biz|xyz|online|site|co|ly|me|uk|de|fr|eu|nl|ca|au|vc|fund|capital|gg|tech)\b(?:\/\S*)?|\b[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\/\S*/gi;
 
 /** One person's record as intro learning reads it: their name and address, their Firm, and their Route in as written. */
 export interface IntroRecord {
@@ -127,15 +134,16 @@ export function introNamesFrom(records: readonly IntroRecord[]): IntroNames {
     const scrub = identityScrubber({ name: r.name, email: r.email });
     people.set(r.id, scrub);
     // Links and addresses in Route in are taken out of the pairs as links; their parts ("https", "com") are nobody's name.
-    const introducer = introducerName(r.routeIn.replace(LINK, " ").replace(/\S+@\S+/g, " "), r.firm);
+    const introducer = introducerName(r.routeIn.replace(ROUTE_LINK, " ").replace(/\S+@\S+/g, " "), r.firm);
     const theirs = fieldNames({ name: r.name, firm: r.firm, introducer }, isEverydayName);
     scrubbers.push({ scrub, check: identityScrubber({ name: theirs.checkName, email: r.email }), parts: partsOf(r.name, r.email) });
-    // The introducer as a person, from the words Route in writes as a name: as written, and with a
-    // surname cut at an elision by its stem ("Ana D'Sa", "Ana Sa"), each read in order.
-    for (const name of [theirs.introducer, theirs.introducerStems]) {
+    // The introducer as a person, from the words Route in writes as a name: as written, which checks
+    // rules too, and with a surname cut at an elision by its stem ("Ana D'Sa", "Ana Sa"), each read in
+    // order. The second only hides more: the model never sees its words, so it checks nothing.
+    for (const [name, checks] of [[theirs.introducer, true], [theirs.introducerStems, false]] as const) {
       if (!name) continue;
       const theirScrub = identityScrubber({ name });
-      scrubbers.push({ scrub: theirScrub, check: theirScrub, parts: partsOf(name, null) });
+      scrubbers.push({ scrub: theirScrub, ...(checks ? { check: theirScrub } : {}), parts: partsOf(name, null) });
     }
     sets.push(theirs.names);
     own.set(r.id, theirs.own);
@@ -206,7 +214,7 @@ export function namesSomeone(text: string, names: IntroNames, named: NameSet, op
     ? joinNameSets(named, { ...emptyNameSet(), cap: names.takeOutCap, any: new Set(writtenNames(named)) })
     : named;
   if (holdsNameRun(text, { subject: opts.example }) || holdsNamed(text, checked, { rule: !opts.example })) return true;
-  for (const { check } of names.scrubbers) if (check.names(text)) return true;
+  for (const { check } of names.scrubbers) if (check?.names(text)) return true;
   return false;
 }
 

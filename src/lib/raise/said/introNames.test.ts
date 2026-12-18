@@ -1444,3 +1444,31 @@ describe("an introducer's name as before, beside a word with an elision in Route
     expect(namesSomeone("Hi [name], anadangel suggested I write.", names, named, { example: true })).toBe(true);
   });
 });
+
+describe("a name glued to a word like a domain ending, in an accented letter", () => {
+  // Made-up investors Nell Testbrook and Uri Testvale; Zoë and José are made-up introducers.
+  const records = [
+    { id: "ct_0", name: "Nell Testbrook", email: null, firm: "Pine Seed Fund", routeIn: "Intro from Zoë.vc" },
+    { id: "ct_1", name: "Uri Testvale", email: null, firm: "Brook Capital", routeIn: "Presentato dall'Amico Comune Marco" },
+  ];
+  const names = introNamesFrom(records);
+  const toSide = (body: string) => ({ channel: "linkedin" as const, subject: "", body, offered: { subject: "", body: "Hola, ¿hablamos?" } });
+
+  it("reads the introducer out of Route in as before", () => {
+    const body = "Hi Nell, zoë said you back clinic tools. Open to a call?";
+    const named = namedIn(names, [toSide(body)]);
+    expect(scrubIntroText(body, names.people.get("ct_0")!, names, named, names.own.get("ct_0"))).not.toMatch(/zo[eë]/i);
+  });
+
+  it("reads a name glued to a link in an intro, so its lower case copy goes too", () => {
+    const body = "Hola Uri, me presentó José.Me encantaría hablar contigo. José dice que inviertes en clínicas. Gracias a josé por todo.";
+    const named = namedIn(names, [toSide(body)]);
+    expect(scrubIntroText(body, names.people.get("ct_1")!, names, named, names.own.get("ct_1"))).not.toMatch(/jos[eé]/i);
+    expect(namesSomeone("Hola [name], José dice que inviertes en clínicas. ¿Hablamos?", names, named, { example: true })).toBe(true);
+  });
+
+  it("keeps a plain rule that holds two words of Route in after an elision", () => {
+    const named = namedIn(names, [toSide("Ciao Uri, riempiamo gli slot vuoti. Ti va una call?")]);
+    expect(namesSomeone("Cita l'amico comune all'inizio.", names, named)).toBe(false);
+  });
+});

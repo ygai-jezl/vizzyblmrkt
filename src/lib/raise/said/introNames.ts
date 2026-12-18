@@ -508,13 +508,22 @@ export const ADDRESSES = identityScrubber({});
  * took them out. An address in any other shape is read as written, as it always was, so a name in
  * it is a name ("Priya @ clinicly.io", "Priya (at) kestrel (dot) vc", "Priya%40kestrel.vc"). Words
  * joined by a dot or an "@" that are none of these ("day.Priya", "thanks@Priya") reach the model,
- * so they are read.
+ * so they are read. A link goes only where the reader always took it out (NOT_WORDS), so a name
+ * glued to one in an accented letter is read as before ("José" in "me presentó José.Me").
  */
-const namesOf = (line: string): string =>
-  line
-    .replace(EMAIL_LIKE, (m) => (/\S@\S/u.test(m) ? " ".repeat(m.length) : m))
-    .replace(LINK, (m) => " ".repeat(m.length))
-    .replace(HANDLE, (m) => " ".repeat(m.length));
+const namesOf = (line: string): string => {
+  const noAddress = line.replace(EMAIL_LIKE, (m) => (/\S@\S/u.test(m) ? " ".repeat(m.length) : m));
+  const before = new Uint8Array(line.length);
+  for (const m of line.matchAll(NOT_WORDS)) before.fill(1, m.index, m.index + m[0].length);
+  let out = "";
+  let from = 0;
+  for (const m of noAddress.matchAll(LINK)) {
+    out += noAddress.slice(from, m.index);
+    for (let i = m.index; i < m.index + m[0].length; i++) out += before[i] ? " " : noAddress[i];
+    from = m.index + m[0].length;
+  }
+  return (out + noAddress.slice(from)).replace(HANDLE, (m) => " ".repeat(m.length));
+};
 
 /**
  * Links, addresses, handles and words joined by dots, as the reader takes them out whole before it

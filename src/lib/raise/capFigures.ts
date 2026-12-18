@@ -1380,6 +1380,10 @@ function numberOfParts(given: NumberPart[], nl: NumberLang): { value: number; hu
  * lower case that a currency or a share word follows ("to mio. kr", "to millioner norske kroner", "to
  * millioner aksjer", "to mia. kroner"), or with a currency right before it ("NOK to millioner"), never
  * in "thanks to Mio", "goes to mill." or "to Mia EUR team". A currency is one figureOf reads (POST).
+ * After "mill", the one such scale word that is an English word too, a full stop, a space and a
+ * capital letter end the sentence, so nothing after them counts ("Send the grain to mill. USD prices
+ * fell."), but a code that ends the clause there still does ("Verdi: to mill. NOK."); after "mio."
+ * or "mia." a code is read as ever ("Vi rejste to mio. DKK i konvertible l\u00e5n.").
  */
 const TWO_SHARES = /^(?:aksje|aktie|andel|anpart|opsjon|option|warrant)/iu;
 const TWO_MONEY_AFTER = new RegExp(`^\\.?${POST}`, "iu");
@@ -1387,10 +1391,12 @@ function twoSaidBefore(text: string, two: { at: number }, scale: { at: number; e
   if (text.slice(scale.at, scale.end) !== scale.low) return false;
   const before = /(?:^|[^\p{L}.])(\p{Sc}|[\p{L}.]+)[^\S\r\n]+$/u.exec(text.slice(Math.max(0, two.at - LONGEST_WORD), two.at))?.[1];
   if (before && currencyOf(before) !== null) return true;
-  const money = TWO_MONEY_AFTER.exec(text.slice(scale.end, scale.end + LONGEST_WORD))?.groups?.post;
-  if (money && currencyOf(money) !== null) return true;
-  const next = /^\.?[^\S\r\n]*([\p{L}.]+)/u.exec(text.slice(scale.end, scale.end + LONGEST_WORD))?.[1];
-  return !!next && TWO_SHARES.test(next);
+  const after = text.slice(scale.end, scale.end + LONGEST_WORD);
+  const sentenceEnds = scale.low === "mill" && /^\.[^\S\r\n]+\p{Lu}/u.test(after);
+  const money = TWO_MONEY_AFTER.exec(after);
+  if (money?.groups?.post && currencyOf(money.groups.post) !== null && (!sentenceEnds || /^[^\S\r\n]*(?:[.,;:!?)\]]|$)/mu.test(after.slice(money[0].length)))) return true;
+  const next = /^\.?[^\S\r\n]*([\p{L}.]+)/u.exec(after)?.[1];
+  return !sentenceEnds && !!next && TWO_SHARES.test(next);
 }
 
 /** A number said in words before a scale word, where its words are in the normalised text, and its value; `scaleAt` where a thousand in the same word starts. */

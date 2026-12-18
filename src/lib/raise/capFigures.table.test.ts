@@ -1517,6 +1517,8 @@ const ROWS: Row[] = [
   ["MXN:52000000", "Post-money (in millions of pesos): 52", ["capPostMoney"], ["pesos): 52"], true],
   ["MXN:52000000", "Post-money (in thousands of pesos): 52,000", ["capPostMoney"], ["pesos): 52,000"], true],
   ["USD:2000000", "Send the grain to mill. USD prices fell.", [], [], false],
+  ["DKK:2000000", "Vi rejste to mio. DKK i konvertible l\u00e5n.", ["capPostMoney"], ["to mio. DKK"], true],
+  ["NOK:2000000", "Verdi: to mill. NOK.", ["capPostMoney"], ["to mill. NOK"], true],
   ["EUR:24600000", "Valorisation post-money : 24 600 000 \u20ac", ["capPostMoney"], ["24 600 000 \u20ac"], true],
   ["EUR:24600000", "Post-Money-Bewertung: 24.600.000,00 \u20ac", ["capPostMoney"], ["24.600.000,00 \u20ac"], true],
   ["PLN:42300000", "Wycena post-money: 42 300 000 z\u0142.", ["capPostMoney"], ["42 300 000 z\u0142"], true],
@@ -1568,7 +1570,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["CAP", "Tenemos 12 MDD en el cat\u00e1logo."], // Known limit: MDD as a private label.
   ["P1M", "100\ub9cc \uba85\ubaa9"], // Known limit: 명목 (nominal) read as 명, a count of people.
   ["CAP", "Tu sei milioni di volte"], // Known limit: a multiple word after di.
-  ["USD:2000000", "Send the grain to mill. USD prices fell."],
 ];
 
 describe("the regression table: every input a reviewer has proved", () => {

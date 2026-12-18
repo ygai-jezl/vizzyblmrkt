@@ -120,6 +120,12 @@ const VALUES: Record<string, CapValue[]> = {
   FE1: [v("capFmvPerShare", 1, "EUR")],
   PL42: [v("capFmvPerShare", 4.2, "PLN")],
   P1M: [v("capPoolReserved", 1_000_000, null)],
+  /** Round 14 review: SAFEs of EUR 2,000,000, EUR 500,000, BRL 500,000 and PLN 3,000,000; a pool of 1,260,000 beside EUR post money. */
+  R14E2M: [v("capConvertiblesInvested", 2_000_000, "EUR")],
+  R14E5: [v("capConvertiblesInvested", 500_000, "EUR")],
+  R14B5: [v("capConvertiblesInvested", 500_000, "BRL")],
+  R14P3M: [v("capConvertiblesInvested", 3_000_000, "PLN")],
+  R14POOL: [v("capPostMoney", 24_600_000, "EUR"), v("capPoolReserved", 1_260_000, null)],
 };
 /** Round 10 review: a PHP 45 409A in force, USD 19,850,000 post money and 19,850,000 fully diluted, as Carta gives them. */
 FIXED.M7C = [
@@ -1494,6 +1500,28 @@ const ROWS: Row[] = [
   ["CAP", "Tenemos 12 MDD en el cat\u00e1logo.", [], [], false],
   ["P1M", "100\ub9cc \uba85\ubaa9", ["capPoolReserved"], ["100\ub9cc"], true],
   ["CAP", "Tu sei milioni di volte", [], [], false],
+  // Round 14 matcher review: space groups and one dot group with a decimal comma (I-A, I-B), "$US" after a number and "$" for pesos as Intl writes them, pesos after a scale word and "of", and a sentence end after "to mill.", with the controls that already pass.
+  ["EUR:24600000", "Valorisation post-money : 24 600 000,00 \u20ac", ["capPostMoney"], ["24 600 000,00 \u20ac"], true],
+  ["EUR:24600000", "Valorisation post-money : 24\u202f600\u202f000,00\u00a0\u20ac", ["capPostMoney"], ["24\u202f600\u202f000,00\u00a0\u20ac"], true],
+  ["R14E2M", "Montant des BSA AIR : 2 000 000,00 \u20ac", ["capConvertiblesInvested"], ["2 000 000,00 \u20ac"], true],
+  ["PLN:42300000", "Wycena post-money: 42 300 000,00 z\u0142.", ["capPostMoney"], ["42 300 000,00 z\u0142"], true],
+  ["R14P3M", "Po\u017cyczki konwertowalne: 3\u00a0000\u00a0000,00\u00a0z\u0142.", ["capConvertiblesInvested"], ["3\u00a0000\u00a0000,00\u00a0z\u0142"], true],
+  ["SEK:198500000", "V\u00e4rdering efter rundan: 198\u00a0500\u00a0000,00\u00a0kr", ["capPostMoney"], ["198\u00a0500\u00a0000,00\u00a0kr"], true],
+  ["R14POOL", "1 260 000,00 \u20ac", [], [], true],
+  ["R14E5", "Wandeldarlehen: 500.000,00 \u20ac", ["capConvertiblesInvested"], ["500.000,00 \u20ac"], true],
+  ["R14E5", "Wandeldarlehen: 500.000,00\u00a0\u20ac", ["capConvertiblesInvested"], ["500.000,00\u00a0\u20ac"], true],
+  ["R14E5", "Notas convertibles: 500.000,00 \u20ac", ["capConvertiblesInvested"], ["500.000,00 \u20ac"], true],
+  ["R14B5", "M\u00fatuos convers\u00edveis: R$\u00a0500.000,00", ["capConvertiblesInvested"], ["R$\u00a0500.000,00"], true],
+  ["USD:24600000", "Valorisation post-money : 24 600 000 $US", ["capPostMoney"], ["24 600 000 $US"], true],
+  ["MXN:24600000", "Valuaci\u00f3n post-money: $24,600,000.00", ["capPostMoney"], ["$24,600,000.00"], true],
+  ["MXN:52000000", "Post-money (in millions of pesos): 52", ["capPostMoney"], ["pesos): 52"], true],
+  ["MXN:52000000", "Post-money (in thousands of pesos): 52,000", ["capPostMoney"], ["pesos): 52,000"], true],
+  ["USD:2000000", "Send the grain to mill. USD prices fell.", [], [], false],
+  ["EUR:24600000", "Valorisation post-money : 24 600 000 \u20ac", ["capPostMoney"], ["24 600 000 \u20ac"], true],
+  ["EUR:24600000", "Post-Money-Bewertung: 24.600.000,00 \u20ac", ["capPostMoney"], ["24.600.000,00 \u20ac"], true],
+  ["PLN:42300000", "Wycena post-money: 42 300 000 z\u0142.", ["capPostMoney"], ["42 300 000 z\u0142"], true],
+  ["R14E5", "Wandeldarlehen: 500.000 \u20ac", ["capConvertiblesInvested"], ["500.000 \u20ac"], true],
+  ["R14B5", "M\u00fatuos convers\u00edveis: R$ 500.000", ["capConvertiblesInvested"], ["R$ 500.000"], true],
 ];
 
 /**
@@ -1540,6 +1568,22 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["CAP", "Tenemos 12 MDD en el cat\u00e1logo."], // Known limit: MDD as a private label.
   ["P1M", "100\ub9cc \uba85\ubaa9"], // Known limit: 명목 (nominal) read as 명, a count of people.
   ["CAP", "Tu sei milioni di volte"], // Known limit: a multiple word after di.
+  ["EUR:24600000", "Valorisation post-money : 24 600 000,00 \u20ac"],
+  ["EUR:24600000", "Valorisation post-money : 24\u202f600\u202f000,00\u00a0\u20ac"],
+  ["R14E2M", "Montant des BSA AIR : 2 000 000,00 \u20ac"],
+  ["PLN:42300000", "Wycena post-money: 42 300 000,00 z\u0142."],
+  ["R14P3M", "Po\u017cyczki konwertowalne: 3\u00a0000\u00a0000,00\u00a0z\u0142."],
+  ["SEK:198500000", "V\u00e4rdering efter rundan: 198\u00a0500\u00a0000,00\u00a0kr"],
+  ["R14POOL", "1 260 000,00 \u20ac"],
+  ["R14E5", "Wandeldarlehen: 500.000,00 \u20ac"],
+  ["R14E5", "Wandeldarlehen: 500.000,00\u00a0\u20ac"],
+  ["R14E5", "Notas convertibles: 500.000,00 \u20ac"],
+  ["R14B5", "M\u00fatuos convers\u00edveis: R$\u00a0500.000,00"],
+  ["USD:24600000", "Valorisation post-money : 24 600 000 $US"],
+  ["MXN:24600000", "Valuaci\u00f3n post-money: $24,600,000.00"],
+  ["MXN:52000000", "Post-money (in millions of pesos): 52"],
+  ["MXN:52000000", "Post-money (in thousands of pesos): 52,000"],
+  ["USD:2000000", "Send the grain to mill. USD prices fell."],
 ];
 
 describe("the regression table: every input a reviewer has proved", () => {

@@ -186,3 +186,60 @@ describe("stripImageMetadata", () => {
     expect(stripImageMetadata(new Uint8Array())).toBeNull();
   });
 });
+
+describe("WebP, for an idea page's pictures", () => {
+  const le16 = (n: number) => [n & 0xff, (n >> 8) & 0xff];
+  const le24 = (n: number) => [n & 0xff, (n >> 8) & 0xff, (n >> 16) & 0xff];
+  const le32 = (n: number) => [n & 0xff, (n >> 8) & 0xff, (n >> 16) & 0xff, (n >>> 24) & 0xff];
+  /** A chunk: type, size, payload, and a padding byte when the size is odd. */
+  const chunk = (type: string, payload: number[]) => [...ascii(type), ...le32(payload.length), ...payload, ...(payload.length & 1 ? [0] : [])];
+  const riff = (...chunks: number[][]) => {
+    const body = chunks.flat();
+    return bytes(ascii("RIFF"), le32(4 + body.length), ascii("WEBP"), body);
+  };
+  const vp8l = (w: number, h: number) => chunk("VP8L", [0x2f, ...le32((w - 1) | ((h - 1) << 14)), 1, 2, 3]);
+  const vp8 = (w: number, h: number) => chunk("VP8 ", [0x30, 0x01, 0x00, 0x9d, 0x01, 0x2a, ...le16(w), ...le16(h), 9, 9]);
+  const vp8x = (flags: number, w: number, h: number) => chunk("VP8X", [flags, 0, 0, 0, ...le24(w - 1), ...le24(h - 1)]);
+  const GPS = ascii("GPS 51.5N 0.1W");
+  const XMP = ascii("<x:xmpmeta author='Someone'/>");
+  const ICC = [1, 2, 3, 4, 5];
+  const has = (hay: Uint8Array, needle: number[]) => Buffer.from(hay).includes(Buffer.from(needle));
+
+  it("reads the size of a lossless, a lossy and an extended WebP", () => {
+    expect(readImageSize(riff(vp8l(2000, 800)))).toEqual({ width: 2000, height: 800 });
+    expect(readImageSize(riff(vp8(1024, 768)))).toEqual({ width: 1024, height: 768 });
+    expect(readImageSize(riff(vp8x(0x10, 4096, 3), chunk("ALPH", [0]), vp8(4096, 3)))).toEqual({ width: 4096, height: 3 });
+    expect(readImageSize(riff(chunk("VP8 ", [0x30, 0x01, 0x00, 0, 0, 0, ...le16(10), ...le16(10)])))).toBeNull();
+    expect(readImageSize(riff(chunk("VP8L", [0x00, 0, 0, 0, 0])))).toBeNull();
+  });
+
+  it("keeps the picture, its alpha and colour profile, and drops EXIF, XMP and anything else", () => {
+    const file = riff(vp8x(0x20 | 0x10 | 0x08 | 0x04, 640, 480), chunk("ICCP", ICC), chunk("ALPH", [7]), vp8(640, 480), chunk("EXIF", GPS), chunk("XMP ", XMP), chunk("ZZZZ", [1, 2]));
+    const out = stripImageMetadata(file)!;
+    expect(out).not.toBeNull();
+    expect(has(out, GPS)).toBe(false);
+    expect(has(out, XMP)).toBe(false);
+    expect(has(out, ascii("ZZZZ"))).toBe(false);
+    expect(out).toEqual(riff(vp8x(0x20 | 0x10, 640, 480), chunk("ICCP", ICC), chunk("ALPH", [7]), vp8(640, 480)));
+    expect(readImageSize(out)).toEqual({ width: 640, height: 480 });
+    // A simple file is kept as it is; whatever follows the RIFF's end goes.
+    expect(stripImageMetadata(riff(vp8l(3, 5)))).toEqual(riff(vp8l(3, 5)));
+    expect(stripImageMetadata(bytes([...riff(vp8l(3, 5))], GPS))).toEqual(riff(vp8l(3, 5)));
+  });
+
+  it("refuses an animated WebP, a file with no picture or two, and a file cut short", () => {
+    expect(stripImageMetadata(riff(vp8x(0x02, 10, 10), chunk("ANIM", [0, 0, 0, 0, 0, 0]), chunk("ANMF", [1])))).toBeNull();
+    expect(stripImageMetadata(riff(vp8x(0x02, 10, 10), vp8(10, 10)))).toBeNull();
+    expect(stripImageMetadata(riff(vp8x(0, 10, 10), chunk("ANMF", [1]), vp8(10, 10)))).toBeNull();
+    expect(stripImageMetadata(riff(vp8x(0, 10, 10), chunk("ICCP", ICC)))).toBeNull();
+    expect(stripImageMetadata(riff(vp8(10, 10), vp8(10, 10)))).toBeNull();
+    expect(stripImageMetadata(riff(chunk("EXIF", GPS), vp8(10, 10)))).toBeNull();
+    const whole = riff(vp8x(0, 10, 10), vp8(10, 10));
+    expect(stripImageMetadata(whole.subarray(0, whole.length - 3))).toBeNull();
+    const longer = Uint8Array.from(whole);
+    longer.set(le32(whole.length + 10), 4);
+    expect(stripImageMetadata(longer)).toBeNull();
+    expect(stripImageMetadata(bytes(ascii("RIFF"), le32(4), ascii("WEBP")))).toBeNull();
+    expect(stripImageMetadata(bytes(ascii("RIFF"), le32(7), ascii("WEBP"), [1, 2, 3]))).toBeNull();
+  });
+});

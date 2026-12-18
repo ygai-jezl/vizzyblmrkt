@@ -3,7 +3,8 @@
  * email header-image upload uses it to refuse an oversized file (or a small file declaring a
  * huge size) and to record the size the band's `height` attribute is built from, so that
  * never depends on a browser's measurement. It also stores the file without its metadata
- * (stripImageMetadata), since the banner is served publicly to every recipient.
+ * (stripImageMetadata), since the banner is served publicly to every recipient. An idea page's
+ * pictures, which may also be WebP, are read and stripped the same way.
  */
 
 export interface ImageSize {
@@ -13,12 +14,15 @@ export interface ImageSize {
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
 
-/** PNG (the IHDR chunk) or JPEG (the first SOFn segment). Null when unreadable or zero. */
+/** PNG (the IHDR chunk), JPEG (the first SOFn segment) or WebP (its first chunk). Null when unreadable or zero. */
 export function readImageSize(bytes: Uint8Array): ImageSize | null {
-  return pngSize(bytes) ?? jpegSize(bytes);
+  return pngSize(bytes) ?? jpegSize(bytes) ?? webpSize(bytes);
 }
 
 const u16 = (b: Uint8Array, i: number) => (b[i]! << 8) | b[i + 1]!;
+const le16 = (b: Uint8Array, i: number) => b[i]! | (b[i + 1]! << 8);
+const le24 = (b: Uint8Array, i: number) => b[i]! | (b[i + 1]! << 8) | (b[i + 2]! << 16);
+const le32 = (b: Uint8Array, i: number) => (b[i]! | (b[i + 1]! << 8) | (b[i + 2]! << 16) | (b[i + 3]! << 24)) >>> 0;
 const u32 = (b: Uint8Array, i: number) => ((b[i]! << 24) | (b[i + 1]! << 16) | (b[i + 2]! << 8) | b[i + 3]!) >>> 0;
 
 function sized(width: number, height: number): ImageSize | null {
@@ -73,13 +77,109 @@ function jpegSize(b: Uint8Array): ImageSize | null {
  * cHRM, sRGB, iCCP, sBIT), so eXIf, tEXt/zTXt/iTXt (author, software, XMP), tIME and the rest
  * go; a JPEG loses COM and every APPn but a JFIF APP0 (its thumbnail dropped), the ICC profile
  * (APP2) and Adobe's colour transform (APP14), so EXIF (GPS, camera, orientation) and XMP go.
- * Whatever follows the end (IEND, EOI) goes too. The pixels are copied as they are. Null when
- * the file isn't a whole, readable PNG or JPEG.
+ * Whatever follows the end (IEND, EOI) goes too. A WebP keeps its picture (VP8 or VP8L), its
+ * alpha (ALPH), its colour profile (ICCP) and its extended header (VP8X, with the EXIF and XMP
+ * flags cleared), so EXIF, XMP and anything else go; an animated WebP is refused. The pixels are
+ * copied as they are. Null when the file isn't a whole, readable PNG, JPEG or still WebP.
  */
 export function stripImageMetadata(bytes: Uint8Array): Uint8Array | null {
   if (bytes.length >= 8 && PNG_SIGNATURE.every((v, i) => bytes[i] === v)) return stripPng(bytes);
   if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xd8) return stripJpeg(bytes);
+  if (isWebp(bytes)) return stripWebp(bytes);
   return null;
+}
+
+/** "RIFF", the size of what follows, "WEBP": how every WebP file starts. */
+function isWebp(b: Uint8Array): boolean {
+  return b.length >= 12 && ascii(b, 0, "RIFF") && ascii(b, 8, "WEBP");
+}
+
+interface WebpChunk {
+  type: string;
+  /** Where the chunk starts (its type) and ends (after its padding byte, when its size is odd). */
+  start: number;
+  end: number;
+  payload: Uint8Array;
+}
+
+/**
+ * The chunks after the header (type, size, payload, a padding byte when the size is odd), up to the
+ * end the RIFF size gives. Null when that end is past the file, a chunk runs past it, bytes are
+ * left over, or there are none. Whatever follows the RIFF end is not part of the file.
+ */
+function webpChunks(b: Uint8Array): WebpChunk[] | null {
+  if (!isWebp(b)) return null;
+  const riffEnd = 8 + le32(b, 4);
+  if (riffEnd < 12 || riffEnd > b.length) return null;
+  const chunks: WebpChunk[] = [];
+  let i = 12;
+  while (i + 8 <= riffEnd) {
+    const size = le32(b, i + 4);
+    const end = i + 8 + size + (size & 1);
+    if (end > riffEnd) return null;
+    chunks.push({ type: String.fromCharCode(b[i]!, b[i + 1]!, b[i + 2]!, b[i + 3]!), start: i, end, payload: b.subarray(i + 8, i + 8 + size) });
+    i = end;
+  }
+  return i === riffEnd && chunks.length > 0 ? chunks : null;
+}
+
+/**
+ * The canvas size from the first chunk: VP8X holds width and height less one (24 bits each, at 4
+ * and 7); a lossy VP8 frame holds them after its start code (14 bits each, at 6 and 8); a lossless
+ * VP8L holds them less one after its signature byte (14 bits each).
+ */
+function webpSize(b: Uint8Array): ImageSize | null {
+  const first = webpChunks(b)?.[0];
+  if (!first) return null;
+  const p = first.payload;
+  if (first.type === "VP8X") return p.length >= 10 ? sized(le24(p, 4) + 1, le24(p, 7) + 1) : null;
+  if (first.type === "VP8 ") {
+    if (p.length < 10 || p[3] !== 0x9d || p[4] !== 0x01 || p[5] !== 0x2a) return null;
+    return sized(le16(p, 6) & 0x3fff, le16(p, 8) & 0x3fff);
+  }
+  if (first.type === "VP8L") {
+    if (p.length < 5 || p[0] !== 0x2f) return null;
+    const bits = le32(p, 1);
+    return sized((bits & 0x3fff) + 1, ((bits >>> 14) & 0x3fff) + 1);
+  }
+  return null;
+}
+
+/** The WebP chunks that draw a still picture as it looks. */
+const WEBP_KEEP = new Set(["VP8X", "VP8 ", "VP8L", "ALPH", "ICCP"]);
+/** VP8X's flags: the file has EXIF, the file has XMP, the file is animated. */
+const VP8X_EXIF = 0x08;
+const VP8X_XMP = 0x04;
+const VP8X_ANIMATION = 0x02;
+
+/**
+ * Chunk by chunk: the first must be VP8X, VP8 or VP8L, and there must be one VP8 or VP8L; an
+ * animated file (the VP8X flag, ANIM or ANMF) is refused, since its frames aren't kept. The kept
+ * chunks go into a new RIFF whose size is theirs.
+ */
+function stripWebp(b: Uint8Array): Uint8Array | null {
+  const chunks = webpChunks(b);
+  if (!chunks || !["VP8X", "VP8 ", "VP8L"].includes(chunks[0]!.type)) return null;
+  if (chunks.filter((c) => c.type === "VP8 " || c.type === "VP8L").length !== 1) return null;
+  if (chunks.some((c) => c.type === "ANIM" || c.type === "ANMF")) return null;
+  const parts: Uint8Array[] = [];
+  for (const c of chunks) {
+    if (!WEBP_KEEP.has(c.type)) continue;
+    if (c.type === "VP8X") {
+      if (c.payload.length < 10 || c.payload[0]! & VP8X_ANIMATION) return null;
+      const header = b.slice(c.start, c.end);
+      header[8] = header[8]! & ~(VP8X_EXIF | VP8X_XMP);
+      parts.push(header);
+    } else parts.push(b.subarray(c.start, c.end));
+  }
+  const body = joined(parts);
+  const out = new Uint8Array(12 + body.length);
+  out.set([0x52, 0x49, 0x46, 0x46]); // "RIFF"
+  const size = 4 + body.length;
+  out.set([size & 0xff, (size >>> 8) & 0xff, (size >>> 16) & 0xff, (size >>> 24) & 0xff], 4);
+  out.set([0x57, 0x45, 0x42, 0x50], 8); // "WEBP"
+  out.set(body, 12);
+  return out;
 }
 
 function joined(parts: readonly Uint8Array[]): Uint8Array {

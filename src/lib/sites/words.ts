@@ -472,6 +472,18 @@ export const SITE_EDITOR_WORDS = {
   },
 } as const;
 
+/** Page pictures (SITES_FULL_EDITOR_ENABLED): what the picture routes answer when they refuse. */
+export const PAGE_PICTURE_WORDS = {
+  tooLarge: "The picture is over 4 MB. Try a smaller one.",
+  badType: "Upload a PNG, JPG or WebP picture.",
+  cantRead: "We couldn't read this picture, or it moves. Save it as a still PNG, JPG or WebP.",
+  badSize: "A picture can be at most 4096 pixels wide and 4096 tall.",
+  limit: "You can keep up to 20 page pictures. Delete one to add another.",
+  inUse: "This picture is on a page. Take it off the page first.",
+  imageGone: "That image isn't there any more. Reload Images to see what's left.",
+  failed: "Couldn't save the picture. Try again.",
+} as const;
+
 /** What a refused change on an idea's page says, by the API's reason. */
 export const SITE_PAGE_ERRORS = {
   publish_conflict: "Someone published a newer version. Reload to see it.",

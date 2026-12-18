@@ -25,3 +25,14 @@ export function shownPicture(picture: Picture | null | undefined, pictures: Page
   const found = pictures?.[picture.id];
   return found ? { ...found, alt: picture.description } : null;
 }
+
+/** One of the brand's page pictures, as the picture picker lists it. */
+export interface PagePictureChoice extends PagePicture {
+  id: string;
+  title: string;
+  byteSize: number;
+  createdAt: string;
+}
+
+/** The most a page picture may be: what an upload or a copy from Images is held to. */
+export const PAGE_PICTURE_LIMITS = { bytes: 4 * 1024 * 1024, width: 4096, height: 4096, count: 20 } as const;

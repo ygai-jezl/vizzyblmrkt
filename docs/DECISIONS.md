@@ -1627,7 +1627,10 @@ this decision's reads and nothing more.
    through its own tool.
 5. **AI, counted.** Three prompts (`whats_new.analyse`, `whats_new.write`, `whats_new.check`)
    under the `whats_new` purpose; a draft the model answered for costs 5 credits; 10 drafts a
-   product a day. Learning: `whats_new` is a gap (look again 2027-06-15), `whats_new_presort` none.
+   product a day. The sorter takes up to 150 pull requests a draft, 50 to a call side by side; the
+   rest wait for a person. Only features and improvements are written, and a change whose pull
+   requests include one that ships turned off waits until a person ticks it in. Learning:
+   `whats_new` is a gap (look again 2027-06-15), `whats_new_presort` none.
 
 Rollback: turning the switch off stops every read, draft, screen and Vizzy tool; drafts and the
 product setting stay, unused.

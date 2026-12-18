@@ -55,9 +55,10 @@ import { boardStageHint, COMPANY_REMOVE, PASTE_MESSAGES, ROW_REASONS } from "@/l
 import { REVIEW_ORDER, REVIEW_SECTIONS } from "@/lib/review/summary";
 import { LOOP_RULES } from "@/lib/loops/registry";
 import { RETRO_HELP_HREF } from "@/lib/loops/retro/words";
-import { WHATS_NEW_HELP_A_DAY, WHATS_NEW_HELP_CREDITS } from "@/components/help/pages/whats-new-from-pull-requests";
+import { WHATS_NEW_HELP_A_DAY, WHATS_NEW_HELP_CREDITS, WHATS_NEW_HELP_SORTED } from "@/components/help/pages/whats-new-from-pull-requests";
 import { CURRENT_CREDIT_TABLE } from "@/lib/plans/credits";
 import { WHATS_NEW_DRAFTS_A_DAY, WHATS_NEW_KINDS } from "@/lib/types/whatsNew";
+import { MAX_CANDIDATES } from "@/lib/whatsNew/candidates";
 import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
 import { NO_FEED_MESSAGE, NO_SOURCE_NAMED, NONE_READ_YET, NOT_SORTED, SIGNAL_NEEDS, THEIR_OWN_RESEARCH, namesLine, readsMonthText } from "@/lib/publishers/words";
 import { NO_SUGGESTIONS, WATCH_AS_PUBLISHER } from "@/lib/publishers/suggestWords";
@@ -2168,6 +2169,8 @@ describe("What's new from pull requests (NEWSLETTER_WHATS_NEW_ENABLED)", () => {
     expect(WHATS_NEW_HELP_CREDITS).toBe(CURRENT_CREDIT_TABLE.whats_new_draft);
     expect(WHATS_NEW_HELP_A_DAY).toBe(WHATS_NEW_DRAFTS_A_DAY);
     expect(text).toContain(`${WHATS_NEW_HELP_CREDITS} AI credits`);
+    expect(WHATS_NEW_HELP_SORTED).toBe(MAX_CANDIDATES);
+    expect(text).toContain(`up to ${MAX_CANDIDATES} pull requests in one draft`);
   });
 
   it("quotes the messages a person can see, and keeps to house style", () => {
@@ -2181,6 +2184,8 @@ describe("What's new from pull requests (NEWSLETTER_WHATS_NEW_ENABLED)", () => {
       WHATS_NEW_WORDS.errors.too_long,
       WHATS_NEW_WORDS.notSorted,
       WHATS_NEW_WORDS.notWritten,
+      WHATS_NEW_WORDS.reasons.group_off,
+      WHATS_NEW_WORDS.reasons.not_analysed,
     ]) {
       expect(text).toContain(`"${m}"`);
     }

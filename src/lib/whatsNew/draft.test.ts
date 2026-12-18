@@ -130,6 +130,67 @@ describe("drafting What's new: the gates", () => {
 });
 
 describe("drafting What's new: the run", () => {
+  it("caps only what the sorter reads: past 150, the pre-sorted keep their verdict and only the rest wait for a person", async () => {
+    const base = WHATS_NEW_EXAMPLES[0]!.pull;
+    const many = Array.from({ length: 152 }, (_, i) => ({ ...base, number: 500 + i, title: `feat(reports): change ${i}`, url: `https://github.com/acme-example/app/pull/${500 + i}`, mergedAt: new Date(NOW.getTime() - (i + 1) * 60_000).toISOString() }));
+    const ci = [0, 1].map((i) => ({ ...base, number: 900 + i, title: `ci: speed up the build ${i}`, labels: [], url: `https://github.com/acme-example/app/pull/${900 + i}`, mergedAt: new Date(NOW.getTime() - (i + 1) * 30_000).toISOString() }));
+    const { generate, prompts } = model();
+    const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(seed(), { generate, readPulls: async () => readOk([...ci, ...many]) }));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const byNumber = new Map(r.draft.pulls.map((p) => [p.number, p]));
+    for (const n of [900, 901]) expect(byNumber.get(n)).toMatchObject({ kind: "internal", sortedBy: "code", reason: "chore_title" });
+    const waiting = r.draft.pulls.filter((p) => p.reason === "not_analysed");
+    expect(waiting.map((p) => p.number)).toEqual([650, 651]);
+    expect(r.draft.left.notAnalysed).toBe(2);
+    expect(r.draft.pulls).toHaveLength(154);
+    // Three sorting calls of 50, none with the pre-sorted ones, and one draft counted.
+    const sortPrompts = prompts.filter((t) => t.includes("You sort the pull requests"));
+    expect(sortPrompts.map((t) => (t.match(/^P\d+ \(acme-example\/app\)$/gm) ?? []).length)).toEqual([50, 50, 50]);
+    for (const t of sortPrompts) expect(t).not.toContain("ci: speed up the build");
+    expect(counted.actions).toEqual([["whats_new_draft", 1]]);
+  });
+
+  it("leaves out a change whose group has a pull request that ships turned off, and says why on the card", async () => {
+    const base = WHATS_NEW_EXAMPLES[0]!.pull;
+    const at = (i: number) => new Date(NOW.getTime() - (i + 1) * 60_000).toISOString();
+    const pulls = [
+      { ...base, number: 701, title: "feat(gifts): gift wrapping at checkout", body: "Ships turned off behind the gifts switch.", url: "https://github.com/acme-example/app/pull/701", mergedAt: at(0) },
+      { ...base, number: 702, title: "feat(gifts): gift wrapping icon", body: "A new icon for gift wrapping.", url: "https://github.com/acme-example/app/pull/702", mergedAt: at(1) },
+      { ...base, number: 703, title: "feat(reports): CSV export", url: "https://github.com/acme-example/app/pull/703", mergedAt: at(2) },
+    ];
+    const generate = vi.fn(async (prompt: string) => {
+      if (prompt.includes("You sort the pull requests")) {
+        return JSON.stringify({
+          pulls: [
+            { ref: "P1", kind: "feature", off: true, why: "Gift wrapping.", backing: "gift wrapping at checkout" },
+            { ref: "P2", kind: "improvement", off: false, why: "A new icon.", backing: "gift wrapping icon" },
+            { ref: "P3", kind: "feature", off: false, why: "A new download.", backing: "CSV export" },
+          ],
+          groups: [{ refs: ["P1", "P2"] }],
+        });
+      }
+      if (prompt.includes("Write the")) {
+        const refs = [...prompt.matchAll(/^C\d+ \((?:feature|improvement|fix|internal|unclear)\), refs: (.*)$/gm)].map((m) => m[1]!.split(", "));
+        return JSON.stringify({ lines: refs.map((r) => ({ refs: r, title: "Download reports as CSV", text: "You can now download any report as a CSV file." })) });
+      }
+      const ids = [...prompt.matchAll(/^(L\d+)\nTitle:/gm)].map((m) => m[1]!);
+      return JSON.stringify({ checks: ids.map((line) => ({ line, verdict: "same", problem: "", fixed: { title: "", text: "" } })) });
+    });
+    const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(seed(), { generate, readPulls: async () => readOk(pulls) }));
+    if (!r.ok) throw new Error("expected a draft");
+    const byNumber = new Map(r.draft.pulls.map((p) => [p.number, p]));
+    expect(byNumber.get(701)).toMatchObject({ off: true, written: false });
+    expect(byNumber.get(702)).toMatchObject({ kind: "improvement", off: false, written: false, reason: "group_off" });
+    expect(byNumber.get(703)).toMatchObject({ written: true, reason: null });
+    expect(r.draft.lines.map((l) => l.pulls)).toEqual([["acme-example/app#703"]]);
+    // A person ticks the off one in: the whole group is written, and nothing says group_off.
+    const again = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a", ticks: { "acme-example/app#701": "in" } }, deps(seed(), { generate, readPulls: async () => readOk(pulls) }));
+    if (!again.ok) throw new Error("expected a draft");
+    expect(again.draft.pulls.filter((p) => p.written).map((p) => p.number).sort()).toEqual([701, 702, 703]);
+    expect(again.draft.pulls.some((p) => p.reason === "group_off")).toBe(false);
+  });
+
   it("pre-sorts, sorts, writes and checks, then saves the section and counts one draft", async () => {
     const db = seed();
     const { generate, prompts } = model();

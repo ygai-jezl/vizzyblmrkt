@@ -25,7 +25,7 @@ WHATS_NEW_PATH = "/api/agent/whats-new"
 DRAFT_PATH = "/api/agent/whats-new/draft"
 _TIMEOUT_SECONDS = 30
 # A draft reads GitHub and runs three model steps: give it longer than a read.
-_DRAFT_TIMEOUT_SECONDS = 150
+_DRAFT_TIMEOUT_SECONDS = 200
 
 _ERRORS = {
     "unavailable": "What's new isn't switched on in this environment.",

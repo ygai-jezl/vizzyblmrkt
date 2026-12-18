@@ -2,7 +2,7 @@ import { z } from "zod";
 import { generateJsonWithSchema, parseFirstJson, type AiUsage } from "@/lib/agents/gemini";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { WHATS_NEW_KINDS, type WhatsNewKind } from "@/lib/types/whatsNew";
-import { candidateBlock, wordsOf, type Candidate, type Generate } from "./candidates";
+import { candidateBlock, SORT_BATCH, wordsOf, type Candidate, type Generate } from "./candidates";
 import { evidenceOf } from "./clean";
 import { vocabularyText, type ProductVocabulary } from "./vocabulary";
 
@@ -18,12 +18,21 @@ import { vocabularyText, type ProductVocabulary } from "./vocabulary";
  * - a pull request the answer leaves out is unclear;
  * - a pull request that says it ships turned off is marked off, by the model or by plain words.
  *
- * Without the model, or on any failure, every pull request is unclear and the card says it
- * couldn't be sorted, so a person ticks in what to write about.
+ * At most SORT_BATCH pull requests go in one call; a busy week takes a few calls, side by side, and
+ * a group only joins pull requests sorted in the same call. Without the model, or on any failure,
+ * every pull request of that call is unclear and the card says they couldn't all be sorted, so a
+ * person ticks in what to write about.
  */
 
 export const ANALYSE_PROMPT = { id: "whats_new.analyse", version: 1 } as const;
 export const ANALYSE_TIMEOUT_MS = 45_000;
+/**
+ * Thinking the sorter may do before it answers, in tokens. Uncapped, one call of 50 real pull
+ * requests took 111 seconds (13 to 78 for 25); capped at 1024 it took 20, with the same kind for
+ * all 50. At 0 it changed 3 of 50. The meaning check stays uncapped: capped, it let through a
+ * claim its pull request never made.
+ */
+export const ANALYSE_THINKING = 1024;
 
 /** Why a verdict is what it is, when code decided it. */
 export type VerdictReason = "unbacked" | "no_answer" | "ai_unavailable";
@@ -150,9 +159,23 @@ export interface AnalyseDeps {
   generate?: Generate;
 }
 
-/** Sort the pull requests with the model. Never throws: on any failure every one is unclear. */
+/**
+ * Sort the pull requests with the model, SORT_BATCH to a call, the calls side by side. Never
+ * throws: on any failure every pull request of that call is unclear, and `sorted` is false.
+ */
 export async function analysePulls(candidates: readonly Candidate[], vocabulary: ProductVocabulary, deps: AnalyseDeps): Promise<Analysis> {
   if (!candidates.length) return { verdicts: {}, groups: [], sorted: true };
+  const batches: Candidate[][] = [];
+  for (let i = 0; i < candidates.length; i += SORT_BATCH) batches.push(candidates.slice(i, i + SORT_BATCH));
+  const parts = await Promise.all(batches.map((b) => analyseBatch(b, vocabulary, deps)));
+  return {
+    verdicts: Object.assign({}, ...parts.map((a) => a.verdicts)) as Record<string, PullVerdict>,
+    groups: parts.flatMap((a) => a.groups),
+    sorted: parts.every((a) => a.sorted),
+  };
+}
+
+async function analyseBatch(candidates: readonly Candidate[], vocabulary: ProductVocabulary, deps: AnalyseDeps): Promise<Analysis> {
   const prompt = renderPrompt(ANALYSE_PROMPT.id, {
     product_name: vocabulary.productName.replace(/"/g, "'") || "the product",
     vocabulary: vocabularyText(vocabulary),
@@ -161,6 +184,7 @@ export async function analysePulls(candidates: readonly Candidate[], vocabulary:
   const raw = await (deps.generate ?? generateJsonWithSchema)(prompt, {
     schema: analyseResponseSchema(),
     timeoutMs: ANALYSE_TIMEOUT_MS,
+    thinkingBudget: ANALYSE_THINKING,
     temperature: 0.1,
     usage: deps.usage,
   }).catch(() => null);

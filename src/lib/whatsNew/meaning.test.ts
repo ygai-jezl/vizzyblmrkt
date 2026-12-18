@@ -86,6 +86,8 @@ describe("checkMeaning", () => {
     expect(out).toEqual([expect.objectContaining({ id: "L1", check: "passed", problems: [] })]);
     expect(prompts[0]).toContain("L1\nTitle: Download reports as CSV\nText: You can now download any report as a CSV file.\nSource:\nP1 (acme-example/app)");
     expect(generate).toHaveBeenCalledTimes(1);
+    // Never a thinking cap: capped, the check let through a claim its pull request never made.
+    expect((generate.mock.calls[0] as unknown as [string, Record<string, unknown>])[1]).not.toHaveProperty("thinkingBudget");
   });
 
   it("uses the checker's rewrite for a line that adds, once it passes both checks again", async () => {

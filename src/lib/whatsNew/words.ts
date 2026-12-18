@@ -73,7 +73,7 @@ export const WHATS_NEW_WORDS = {
   copied: "Copied",
   addToNewsletter: "Add to a newsletter",
   added: "Added to the newsletter.",
-  drafting: "Drafting…",
+  drafting: "Drafting, up to two minutes…",
   loading: "Loading…",
   none: "No drafts yet. Draft What's new to read the pull requests merged since the last approved one.",
   window: (from: string, to: string, status: string) => `Pull requests merged ${from} to ${to}. ${status}.`,
@@ -119,7 +119,8 @@ export const WHATS_NEW_WORDS = {
     unbacked: "The AI couldn't point to words that back its answer",
     no_answer: "The AI gave no answer for it",
     ai_unavailable: "The AI couldn't sort it",
-    not_analysed: "Past the 50 we sort at once",
+    not_analysed: "Past the 150 we sort in one draft",
+    group_off: "Part of a change that says it ships turned off. Tick it in once it's on.",
   } as Record<string, string>,
   problems: {
     new_number: "Has a number its pull request doesn't",

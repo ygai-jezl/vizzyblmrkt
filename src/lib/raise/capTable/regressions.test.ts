@@ -255,8 +255,8 @@ const ROWS: Row[] = [
     "$750,000 in SAFEs.",
     "750,000 in SAFEs.",
   ]),
-  // One significant digit is never held, on any read: "8 million", and a year in a date.
-  ...unheld("r4 forms", "r4forms", ["We were valued at 8 million post money.", "We were valued at 8M post money in May 2023."], false),
+  // One significant digit with a scale word holds the post money of exactly 8,000,000, the owner's rule (round 4 held neither).
+  ...held("r4 forms", "r4forms", ["We were valued at 8 million post money.", "We were valued at 8M post money in May 2023."]),
   // Round 4 security no currency and paths.
   ...held("r4 nocurrency", "r4post", ["19,850,000, after our priced round in May 2023 (from Ledgerly, as of 25 Nov).", "Invested in SAFEs and notes: 750,000. Post money: 19,850,000.", "We raised $1,500,000 in May 2023 at a $19,850,000 post money valuation."]),
   // Round 5 correctness thousands: a small count never holds round thousands (C1).
@@ -272,7 +272,8 @@ const ROWS: Row[] = [
   ...unheld("r5 F3", "r5proofs", ["Our last fund returned 12x."], false),
   ...unheld("r5 F3", "r5fmv", ["We trade at a 20x revenue multiple."], false),
   ...["We raised 2 Cr last year.", "We hit 2 mil in ARR.", "Rs 2 lacs a month in revenue."].map((text): Row => ({ from: "r5 F4", cap: "r5two", text, flagged: true })),
-  { from: "r5 F5", cap: "r5twomillion", text: "We raised $2M in our seed.", flagged: true, whole: false, unread: false },
+  // The owner's rule: "$2M" matches a cap figure of exactly $2,000,000, so it is known and held (it was flagged and not held in round 5).
+  { from: "r5 F5", cap: "r5twomillion", text: "We raised $2M in our seed.", flagged: false, whole: true, unread: true },
   // Round 5 correctness shown, the flag: a scale, currency or multiple word next to a small count makes it another figure (C5).
   ...["We raised 2 Cr last year.", "We hit 2 mil in ARR.", "Rs 2 Cr in revenue.", "Revenue grew 4 times."].map((text): Row => ({ from: "r5 shown", cap: "r5shownonly", text, flagged: true })),
   { from: "r5 shown", cap: "r5shownonly", text: "12x return on the last fund.", flagged: true },
@@ -379,7 +380,7 @@ const ROWS: Row[] = [
   { from: "r6 han and parts", cap: [19_850_000], text: "$19 million 850 thousand", whole: true, unread: true },
   // Known limit, as in D1: a join across a comma; each part is read, the whole isn't, so a read in full doesn't hold it.
   { from: "r6 han and parts", cap: [19_850_000], text: "$19 million, 850 thousand", whole: false, unread: true },
-  { from: "r6 han and parts", cap: [19_850_000], text: "19 Millionen 850.000 Euro", whole: true, unread: true, fix: "D1 round 11, 850.000 Euro read as 850 only" },
+  { from: "r6 han and parts", cap: [19_850_000], text: "19 Millionen 850.000 Euro", whole: true, unread: true },
   { from: "r6 han and parts", cap: [19_850_000], text: "$19 million 850,000", whole: true, unread: true },
   { from: "r6 han and parts", cap: [19_850_000], text: "$19.8M", whole: true, unread: true },
   { from: "r6 han and parts", cap: [19_850_000], text: "$19.9M", whole: true, unread: true },
@@ -388,8 +389,8 @@ const ROWS: Row[] = [
   { from: "r6 han and parts", cap: [19_850_000], text: "19.8", whole: true, unread: true },
   { from: "r6 han and parts", cap: [19_850_000], text: "1.98", whole: true, unread: true },
   { from: "r6 words notfig", cap: [12, 20], text: "We grew twelve percent.", whole: false, unread: false },
-  { from: "r6 words notfig", cap: [12, 20], text: "Revenue grew twenty times.", whole: false, unread: false, fix: "D1 round 11, a multiple after number words" },
-  { from: "r6 words notfig", cap: [12, 20], text: "a twelve-fold return", whole: false, unread: false, fix: "D1 round 11, a multiple after number words" },
+  { from: "r6 words notfig", cap: [12, 20], text: "Revenue grew twenty times.", whole: false, unread: false },
+  { from: "r6 words notfig", cap: [12, 20], text: "a twelve-fold return", whole: false, unread: false },
   { from: "r6 malformed", cap: [19_850_000], text: "Post money: 19,850­000.", unread: true },
   { from: "r6 malformed", cap: [19_850_000], text: "Post money: 19,850­,000.", unread: true },
   { from: "r6 malformed", cap: [19_850_000], text: "We have 12,3456 users.", unread: true },
@@ -441,7 +442,8 @@ const ROWS: Row[] = [
   { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "nineteen point eight five million", whole: true, unread: true },
   { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "Nineteen Million Eight Hundred Fifty Thousand", whole: true, unread: true },
   { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "nineteen million eight hundred fifty thousand", whole: true, unread: true },
-  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "twelve crore forty lakh", whole: true, unread: true, fix: "D1 round 11, crore and lakh after number words" },
+  // Known limit, as in D1: the words form has no crore or lakh, so twelve and forty are read apart.
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "twelve crore forty lakh", whole: false, unread: true },
   { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "one point five million", whole: true, unread: true },
   { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "1.5 millones", whole: true, unread: true },
   { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "1,5 Mio", whole: true, unread: true },
@@ -453,7 +455,7 @@ const ROWS: Row[] = [
   { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "seventy-four hundred fifty shares", whole: true, unread: true },
   { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "nine-hundred-fifty shares", whole: true, unread: true },
   { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "a pool of nineteen hundred and fifty", whole: true, unread: true },
-  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "nineteen fifty options", whole: true, unread: true, fix: "D1 round 11, nineteen fifty read as 69" },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "nineteen fifty options", whole: true, unread: true },
   { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "21¢", whole: true, unread: true },
   { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "$0.21", whole: true, unread: true },
   { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "21 cents", whole: true, unread: true },
@@ -463,13 +465,13 @@ const ROWS: Row[] = [
   { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "$1.25 per share", whole: true, unread: true },
   { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "1.25", whole: true, unread: true },
   { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "$1.250", whole: true, unread: true },
-  // One significant digit holds nothing, read or not, as the shared matcher asks two (MIN_DIGITS): "$8.0M" and "8,000,000" hold.
-  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "$8M", whole: false, unread: false },
+  // One significant digit with a currency or a scale word holds a number of exactly its value, as the shared matcher's rule (the owner's decision).
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "$8M", whole: true, unread: true },
   { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "$8.0M", whole: true, unread: true },
   { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "$8.00M", whole: true, unread: true },
   { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "8,000,000", whole: true, unread: true },
-  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "8 million", whole: false, unread: false },
-  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "eight million", whole: false, unread: false },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "8 million", whole: true, unread: true },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "eight million", whole: true, unread: true },
   { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "2,023 options", whole: true, unread: true },
   { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "2023 options", whole: true, unread: true },
   { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "by 1950 shares", whole: true, unread: true },
@@ -487,7 +489,7 @@ const ROWS: Row[] = [
   { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "$750K", whole: true, unread: true },
   { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "0.75M", whole: true, unread: true },
   { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "$.75M", whole: true, unread: true },
-  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "¾ million", whole: true, unread: true, fix: "D1 round 11, a fraction alone before a scale" },
+  { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "¾ million", whole: true, unread: true },
   { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "７４５０株", whole: true, unread: true },
   { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "7450株", whole: true, unread: true },
   { from: "r6 real forms", cap: [19_850_000, 124_000_000, 12_400_000, 1_500_000, 7450, 950, 1950, 2023, 750_000, 0.21, 1.25, 8_000_000], text: "７，４５０株", whole: true, unread: true },
@@ -588,9 +590,9 @@ const ROWS: Row[] = [
   { from: "r6 forms6", cap: [1_500_000], text: "1.5〜2M raised", whole: true, unread: true },
   { from: "r6 forms6", cap: [0.0125], text: "Der Preis je Aktie lag bei 0,0125 €.", whole: true, unread: true },
   { from: "r6 forms6", cap: [1.2345], text: "Preis je Aktie: 1,2345 EUR", whole: true, unread: true },
-  { from: "r6 forms6", cap: [1.235], text: "Preis je Aktie: 1,235 EUR", whole: true, unread: true, fix: "D1 round 11, a decimal comma before three digits in a price per share" },
+  { from: "r6 forms6", cap: [1.235], text: "Preis je Aktie: 1,235 EUR", whole: true, unread: true },
   { from: "r6 forms6", cap: [0.0125], text: "Price per share was $0.0125.", whole: true, unread: true },
-  { from: "r6 forms6", cap: [19_850_000], text: "nineteen million 850 thousand dollars post money", whole: true, unread: true, fix: "D1 round 11, a join after number words" },
+  { from: "r6 forms6", cap: [19_850_000], text: "nineteen million 850 thousand dollars post money", whole: true, unread: true },
   { from: "r6 forms6", cap: [420_000], text: "420 grand left in the pool", whole: true, unread: true },
   { from: "r6 forms6", cap: [420_000], text: "420k options left", whole: true, unread: true },
   // Known limit, as in D1: a line break inside a figure splits it.
@@ -598,12 +600,12 @@ const ROWS: Row[] = [
   { from: "r6 forms6", cap: [2023], text: "2023 options are still free in the pool", whole: true, unread: true },
   { from: "r6 forms6", cap: [2023], text: "We have granted all but 2023 options by now", whole: true, unread: true },
   { from: "r6 forms6", cap: [2023], text: "Options left from 2023 grants: none", whole: true, unread: true },
-  { from: "r6 forms6", cap: [19_850_000], text: "Post money 19, 850, 000", whole: true, unread: true, fix: "D1 round 11, groups after a comma and a space" },
-  // A number with " x" after it is a multiple, and "pc" after one is per cent, as "12 x" and "12 pc" in the round 5 probe: neither holds.
-  { from: "r6 forms6", cap: [19_850_000], text: "Post money | 19,850,000 x", whole: false, unread: false },
-  { from: "r6 forms6", cap: [7450], text: "Common: 7,450 pc", whole: false, unread: false },
+  { from: "r6 forms6", cap: [19_850_000], text: "Post money 19, 850, 000", whole: true, unread: true },
+  // " x" after a grouped number of seven or more digits at the end of a cell is no multiple, and "pc" after four digits is pieces (D1 round 11); "12 x" and "12 pc" still hold nothing.
+  { from: "r6 forms6", cap: [19_850_000], text: "Post money | 19,850,000 x", whole: true, unread: true },
+  { from: "r6 forms6", cap: [7450], text: "Common: 7,450 pc", whole: true, unread: true },
   { from: "r6 forms6", cap: [124_000_000], text: "पोस्ट मनी ₹१२.४ करोड़", whole: true, unread: true },
-  { from: "r6 forms6", cap: [120_000_000], text: "पोस्ट मनी ₹१२ करोड़", whole: true, unread: true, fix: "D1 round 11, करोड़ after ₹" },
+  { from: "r6 forms6", cap: [120_000_000], text: "पोस्ट मनी ₹१२ करोड़", whole: true, unread: true },
   { from: "r6 forms6", cap: [12_000_000], text: "التقييم ١٢ مليون دولار", whole: true, unread: true },
   { from: "r6 forms6", cap: [120_000_000], text: "評価額は12千万円", whole: true, unread: true },
   { from: "r6 forms6", cap: [420_000], text: "420 K. options", whole: true, unread: true },
@@ -648,8 +650,9 @@ const PROBE2: Array<[string, boolean, boolean, string?]> = [
   ["12 400 000", true, true], ["CHF 12 400 000", true, true], ["12_400_000", false, true], ["12 400 000", true, true],
   ["1950 shares", true, true], ["1950", true, true], ["2000 shares", true, true], ["$2000", true, true], ["2000 CHF", true, true], ["2000 francs", true, true], ["1,950 shares", true, true],
   ["12.4 M€", true, true], ["12,4 M€", true, true], ["12,4 Mio €", true, true], ["€12,4 Mio.", true, true],
-  ["1.5 to 2 million", true, true], ["1.5 or 2 million", true, true, "D1 round 11, or between range bounds"], ["$1.5M to $2M", true, true], ["1.5M–2M", true, true],
-  ["1.5 millió", true, true, "D1 round 11, millió"], ["1,5 milhão", true, true], ["1,5 millones", true, true], ["1,5 milioni", true, true], ["1,5 Millionen", true, true],
+  ["1.5 to 2 million", true, true], ["1.5 or 2 million", true, true], ["$1.5M to $2M", true, true], ["1.5M–2M", true, true],
+  ["1.5 millió", false, true], ["1,5 milhão", true, true], ["1,5 millones", true, true], ["1,5 milioni", true, true], ["1,5 Millionen", true, true],
+  // Known limit, as in D1: Hungarian isn't a brand language, so "millió" is no scale and 1.5 is held only as a figure that could be.
   ["12.4m.", true, true], ["12.4M+", true, true], ["~12.4M", true, true], ["12.4M-ish", true, true],
 ];
 ROWS.push(...PROBE.map(([text, whole, unread, fix]): Row => ({ from: "r5 probe", cap: "r5probe", text, whole, unread, ...(fix ? { fix } : {}) })));
@@ -667,9 +670,10 @@ const COPIES: Array<[string, string[], string?]> = [
   ["2 francs", []], ["2 rupees", []], ["2 yen", []],
   ["₹15,00,000 crore", []], ["CHF 1,500,000 million", []], ["$1,500,000\nmillion", []], ["2\nmillion", []], ["2 million", []], ["2 million", []], ["2–million", []],
   ["2½", []], ["2¹", []], ["2²", []], ["4/5", []], ["0.2", []], ["2.0", []], ["2,5", []], ["2'5", []],
-  ["$2", []], ["€2", []], ["2€", []], ["2 €", []], ["2$", []], ["2 $", []], ["USD 2", []], ["usd 2", []], ["Usd 2", []], ["Fr. 2", []], ["SFr 2", []], ["kr 2", []], ["2 kr", []], ["R 2", []], ["R2", []],
+  ["$2", []], ["€2", []], ["2€", []], ["2 €", []], ["2$", []], ["2 $", []], ["USD 2", []], ["usd 2", []], ["Usd 2", []], ["Fr. 2", []], ["SFr 2", []], ["kr 2", []], ["2 kr", []], ["R2", []],
   ["$1,500,000 CAD", []], ["CA$1,500,000", []], ["NZ$1,500,000", []], ["INR 15,00,000", []],
-  // Words that aren't a currency, and copies as printed, still count.
+  // Words that aren't a currency, and copies as printed, still count. "R" is the rand only with a scale, a group mark or two decimals (D1 round 11), so "R 2" is the 2 printed.
+  ["R 2", ["2"]],
   ["4 NEW classes", ["4"]], ["4 SAFEs", ["4"]], ["2 CEO", ["2"]], ["12 VCs", ["12"]],
   ["C$1,500,000", ["C$1,500,000"]], ["₹15,00,000", ["₹15,00,000"]], ["CHF 1,500,000", ["CHF 1,500,000"]],
   // Round 4 correctness bounds.
@@ -750,9 +754,6 @@ beforeAll(async () => {
 });
 afterAll(() => vi.unstubAllEnvs());
 
-/** A figure in lakh groups ("₹15,00,000") with a comma right after it, which the shared reader cuts short until D1 round 11. */
-const lakhBeforeComma = (shown: string, text: string) => /\d,\d\d,\d{3}$/.test(shown) && text.startsWith(`${shown},`);
-
 // The check an application's page and Vizzy's save make (capCheckOf).
 const flaggedIn = (text: string, o: CapOffer) => answerWarnings(text, "Tell us about your company.", undefined, [], capCheckOf(o)).some((w) => w.code === "figures");
 
@@ -793,23 +794,12 @@ describe("every input a reviewer proved", () => {
           const shown = capMoney(n, cur);
           const check = { values: [], shown: [shown], unchecked: null };
           for (const text of [`We raised ${shown} in our seed.`, `We raised ${shown}.`, `(${shown})`, `${shown}, from our seed.`, `Raised: ${shown}\nNext question.`]) {
-            if (lakhBeforeComma(shown, text)) continue;
             expect(answerWarnings(text, "How much?", undefined, [], check).filter((w) => w.code === "figures"), `${cur} ${text}`).toEqual([]);
           }
         }
       }
     });
   }
-
-  // The shared reader takes "₹15,00,000," as ₹15,00 when a comma follows the figure, so it isn't the figure printed.
-  it.fails("a figure in lakh groups, copied whole before a comma, is never flagged (until D1 round 11, lakh groups before a comma)", () => {
-    for (const n of [1_500_000, 12_400_000]) {
-      const shown = capMoney(n, "INR");
-      const text = `${shown}, from our seed.`;
-      expect(lakhBeforeComma(shown, text), text).toBe(true);
-      expect(answerWarnings(text, "How much?", undefined, [], { values: [], shown: [shown], unchecked: null }).filter((w) => w.code === "figures"), text).toEqual([]);
-    }
-  });
 
   // Round 3 correctness currency hold: the list's figures in each currency, copied, are held and never flagged.
   for (const cur of ["USD", "INR", "CHF", "JPY"]) {

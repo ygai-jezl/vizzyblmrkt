@@ -101,7 +101,14 @@ describe("the hold's match", () => {
     for (const f of ["Post money: 19,850000.", "Post money: 19.850,000.", "We have 12,3456 users.", "Post money: 19,850\u00ad000.", "١٩٬٨٥٠٬٠٠٠"]) expect(couldHoldCapFigure(f), f).toBe(true);
     // A leading zero shows nothing: "03" is one digit.
     expect(couldHoldCapFigure("Due 03/2026.")).toBe(false);
-    for (const f of ["We are 3 founders.", "Founded in 2019.", "We grew 40% a month.", "A 12-percent stake.", "Up 12 pc.", "3x in a year.", "We raised $2M.", "We serve cafés."]) expect(couldHoldCapFigure(f), f).toBe(false);
+    for (const f of ["We are 3 founders.", "Founded in 2019.", "We grew 40% a month.", "A 12-percent stake.", "Up 12 pc.", "3x in a year.", "We serve cafés."]) expect(couldHoldCapFigure(f), f).toBe(false);
+    // One significant digit counts with a currency or a scale word, as the shared matcher's rule, since it could be a cap figure of exactly that value.
+    for (const f of ["We raised $2M.", "Valued at 8 million.", "Strike price €2."]) expect(couldHoldCapFigure(f), f).toBe(true);
+    expect(capHoldsIn("We raised $2M.", [2_000_000])).toBe(true);
+    // Only at exactly its value, and never bare: "8 M" with no currency is 8, not a scale.
+    expect(capHoldsIn("We raised $2M.", [1_950_000, 2_100_000])).toBe(false);
+    expect(capHoldsIn("We have 2 offices.", [2])).toBe(false);
+    expect(capHoldsIn("Sizes 8 M and 12 L.", [8_000_000])).toBe(false);
   });
 });
 

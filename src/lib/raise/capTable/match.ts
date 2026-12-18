@@ -56,8 +56,6 @@ const listed = (kind: keyof typeof NOT_A_FIGURE) => Object.values(NOT_A_FIGURE[k
 const PART_BEFORE = /(?:[\p{Sc}\p{L}\p{N}]|\p{N}[.,'’/]|\p{Sc}[\s  ])$/u;
 /** Directly after a figure, part of it: a letter, a digit, more groups, decimals or a fraction, a percent sign or a currency sign. */
 const PART_AFTER = /^(?:[\p{L}\p{N}%\p{Sc}]|[.,'’/]\p{N})/u;
-/** A franc or a rand before a figure the shared reader doesn't take as money yet: "Fr. 2", "SFr 2", "R 2" (d2-asks-for-d1-round11.md). */
-const MONEY_BEFORE = /(?<![\p{L}])(?:[Ss][Ff][Rr]\.?|[Ff][Rr]\.|R)[\s  ]*$/u;
 /**
  * A percentage, a multiple or an ordinal from the shared lists on either side, after any spaces, a
  * hyphen or a dash ("4 th", "%12"): the shared reader takes an ordinal only right after a number.
@@ -118,7 +116,7 @@ export function capShownSpansIn(words: string, shown: readonly string[]): Array<
     if (!printed.has(text)) continue;
     const before = words.slice(0, f.at);
     const after = words.slice(f.end);
-    if (PART_BEFORE.test(before) || MONEY_BEFORE.test(before) || PART_AFTER.test(after)) continue;
+    if (PART_BEFORE.test(before) || PART_AFTER.test(after)) continue;
     if (LISTED_AFTER.test(after) || LISTED_BEFORE.test(before) || MINUS_BEFORE.test(before) || UNIT_AFTER.test(after)) continue;
     if (scaledBy(text, COUNT_FORM.test(text), after)) continue;
     out.push({ at: f.at, end: f.end });
@@ -176,6 +174,12 @@ interface Weighed {
    * be two thousand).
    */
   digits: number;
+  /**
+   * One significant digit with a currency or a scale word ("$8M", "2 million", "€2"): it counts, as
+   * the shared matcher's rule has it, but holds only a number of exactly its value. A bare one ("8",
+   * "8 M" with no currency) never counts.
+   */
+  exact: boolean;
 }
 
 function weighed(r: CapReading): Weighed {
@@ -183,19 +187,23 @@ function weighed(r: CapReading): Weighed {
   const decimal = r.decimals > 0;
   const sig = decimal ? steps.replace(/0+$/, "") : steps;
   const unscaled = near(r.precision, 10 ** -r.decimals);
-  return { value: r.value, precision: r.precision, sig, decimal, digits: decimal && unscaled ? sig.length : steps.length };
+  const digits = decimal && unscaled ? sig.length : steps.length;
+  return { value: r.value, precision: r.precision, sig, decimal, digits, exact: digits < MIN_DIGITS && digits > 0 && (r.currency !== null || !unscaled) };
 }
+
+/** A reading the hold weighs: two significant digits shown, or one with a currency or a scale word. */
+const counts = (w: Weighed) => w.digits >= MIN_DIGITS || w.exact;
 
 /**
  * Every reading the hold weighs in some words already read (normaliseFigureText), from the shared
  * reader: every figure but a year in a date, every reading but a percentage, a figure above zero,
- * with two significant digits shown.
+ * with two significant digits shown, or one with a currency or a scale word.
  */
 function heldReadings(text: string, figures: ReturnType<typeof capFigureReadingsIn>): Weighed[] {
   return figures
     .filter((f) => !yearIn(text.slice(f.at, f.end), text.slice(0, f.at), text.slice(f.end)))
     .flatMap((f) => f.readings.filter((r) => !r.percent && r.value > 0).map(weighed))
-    .filter((w) => w.digits >= MIN_DIGITS);
+    .filter(counts);
 }
 
 /** A run of digits with any marks between them, however they group, and a space before three: "19,850000", "19.850,000", "12,3456". */
@@ -249,9 +257,11 @@ function moneyReadings(text: string, figures: ReturnType<typeof capFigureReading
 /**
  * Whether a figure holds one number: by its leading digits, for a decimal with three or more ("19.85",
  * "12.4"), rounded or cut short ("$19.9M" and "$19.8M" for 19,850,000, "$1.235M" for 1,235,999);
- * else at the precision it shows.
+ * one significant digit only at exactly its value ("$8M" for 8,000,000, never 8,100,000); else at
+ * the precision it shows.
  */
 function holdsNumber(f: Weighed, n: number): boolean {
+  if (f.exact) return near(n, f.value);
   if (f.decimal && f.sig.length >= LEADING_DIGITS) {
     const step = 10 ** (Math.floor(Math.log10(n)) - f.sig.length + 1);
     if (Math.round(n / step) === Number(f.sig)) return true;
@@ -269,9 +279,10 @@ function holdsNumber(f: Weighed, n: number): boolean {
  * ("19.85" against 19,850,000, "₹12.4 Cr" against 124,000,000); any other at the precision it shows,
  * at face value or with its scale ("$12M", "124 lacs", "1,985万", "$19 million 850 thousand"), in
  * figures or words; a number with no currency is read as money too (moneyReadings), since the hold
- * takes any currency or none. Two significant digits at least, never a percentage, a multiple, an
- * ordinal or a year in a date, and a comma before exactly three digits is a thousands mark, so "4,000" never holds
- * against 4. Whether a figure is flagged as made up keeps the shared matcher's rules (capSpansIn). Pure.
+ * takes any currency or none. Two significant digits at least, or one with a currency or a scale word
+ * at exactly its value ("$8M" against 8,000,000, the shared matcher's rule), never a percentage, a
+ * multiple, an ordinal or a year in a date, and a comma before exactly three digits is a thousands
+ * mark, so "4,000" never holds against 4. Whether a figure is flagged as made up keeps the shared matcher's rules (capSpansIn). Pure.
  */
 export function capHoldsIn(words: string, numbers: readonly number[]): boolean {
   const caps = numbers.filter((n) => Number.isFinite(n) && n > 0);
@@ -308,7 +319,8 @@ function anyRunIn(text: string, figures: ReturnType<typeof capFigureReadingsIn>)
 /**
  * Whether some words hold a figure that could be a cap table figure, with none read to tell: kept
  * out of brand search while the cap table can't be read whole. Any reading the hold weighs (two
- * significant digits, at any size, in figures or words, with any currency or none), and any run of
+ * significant digits, at any size, in figures or words, with any currency or none, or one with a
+ * currency or a scale word, such as "$8M"), and any run of
  * two or more digits however it is grouped, never a percentage, a multiple, an ordinal or a year in a
  * date. So a read that fails never holds less than one that answers: the two read the same figures.
  */

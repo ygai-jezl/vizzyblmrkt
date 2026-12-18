@@ -8,10 +8,10 @@ import type { Campaign } from "@/lib/types/campaign";
 import type { PageCheck, SitePage } from "@/lib/types/sitePage";
 import type { Tenant } from "@/lib/types/tenant";
 import type { PagePictures } from "../blocks/pictures";
-import { pictureIdsOf, type PageDraft } from "../blocks/schema";
+import type { PageDraft } from "../blocks/schema";
 import { isSitesEditorEnabled, isSitesFullEditorEnabled, isSitesPublishEnabled } from "../flags";
 import { runPageChecks } from "./checkRunner";
-import { pagePictures } from "./pictures";
+import { lookUpPagePictures, pagePictures } from "./pictures";
 import { getSitePage, getSitePageVersion, listSitePageVersions, makeSitePage, publishSitePage, restoreSitePage, saveSitePageDraft, type PageDeps, type VersionLine } from "./service";
 
 /**
@@ -117,7 +117,7 @@ export interface SitePageVersionView {
   draftedByVizzy: boolean;
   draft: PageDraft;
   pictures: PagePictures;
-  /** How many of its pictures were deleted since: a restore draws the page without them. */
+  /** How many of its pictures were surely deleted since (a read that failed isn't counted): a restore draws the page without them. */
   gonePictures: number;
 }
 
@@ -130,7 +130,7 @@ export async function handleGetSitePageVersion(req: Request, campaignId: string,
   if (!g.ok) return g.response;
   const version = /^[1-9][0-9]{0,8}$/.test(number) ? await getSitePageVersion(g.ctx, campaignId, Number(number), deps) : null;
   if (!version) return json(404, { error: "version_not_found" });
-  const pictures = await pagePictures(g.ctx, [version.draft], deps).catch((): PagePictures => ({}));
+  const { pictures, gone } = await lookUpPagePictures(g.ctx, [version.draft], deps).catch(() => ({ pictures: {} as PagePictures, gone: [] as string[] }));
   const view: SitePageVersionView = {
     number: version.number,
     publishedAt: version.publishedAt,
@@ -138,7 +138,7 @@ export async function handleGetSitePageVersion(req: Request, campaignId: string,
     draftedByVizzy: version.draftedBy === "vizzy",
     draft: version.draft,
     pictures,
-    gonePictures: pictureIdsOf(version.draft).filter((id) => !pictures[id]).length,
+    gonePictures: gone.length,
   };
   return json(200, { version: view });
 }

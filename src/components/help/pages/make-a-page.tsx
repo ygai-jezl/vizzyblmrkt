@@ -191,7 +191,7 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
           </Steps>
           <UL>
             <li>
-              Before a picture leaves your device, your browser makes it smaller: at most 2,000 pixels wide, and about 1 MB when it can
+              Before a picture leaves your device, your browser makes it smaller: at most 2,000 pixels wide, and under 900 KB when it can
               be. A photo is saved again, so it turns the right way up. Pictures with see-through parts keep them.
             </li>
             <li>
@@ -552,7 +552,8 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
                 [PAGE_PICTURE_WORDS.limit, <>Delete a picture you no longer use in {W.pickerPageTab}.</>],
                 [PAGE_PICTURE_WORDS.failed, <>Try again in a minute.</>],
                 [PAGE_PICTURE_WORDS.inUse, <>Take it off every block that has it. If the live page shows it, publish without it too. Then delete it.</>],
-                [PAGE_PICTURE_WORDS.imageGone, <>Someone deleted it from Images, so it leaves the list. Close the picker and open it again to see the rest as they are now.</>],
+                [PAGE_PICTURE_WORDS.imageGone, <>Someone deleted it from Images. Copy another, or upload the picture yourself.</>],
+                [W.pictureGone, <>Press {W.choosePicture} to pick another, or {W.pickerTakeOff} there to leave the block without one.</>],
                 [W.pickerFailed, <>Check your connection, then try again.</>],
                 [W.viewFailed, <>Check your connection, then press {W.view} again.</>],
                 [W.restoreGone(1), <>Restore goes ahead without it. Afterwards, choose another picture for that block if you want one.</>],

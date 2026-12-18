@@ -65,3 +65,17 @@ describe("pagePictures", () => {
     expect(Object.keys(pictures)).toEqual([OURS]);
   });
 });
+
+describe("lookUpPagePictures", () => {
+  it("counts an id as gone only when it was read and isn't one of the brand's page pictures, never when the read failed", async () => {
+    const { lookUpPagePictures } = await import("./pictures");
+    const db = world();
+    const d = (id: string) => draftWith(id, null);
+    const out = await lookUpPagePictures(ctx, [d(OURS), d(GONE), d(THEIRS), d(ICON)], { db });
+    expect(Object.keys(out.pictures)).toEqual([OURS]);
+    expect(out.gone.sort()).toEqual([GONE, THEIRS, ICON].sort());
+    // A read that fails is neither drawn nor counted as gone.
+    const failing = { collection: () => ({ doc: () => ({ get: async () => { throw new Error("unavailable"); } }) }) } as unknown as FirestoreLike;
+    expect(await lookUpPagePictures(ctx, [d(OURS)], { db: failing })).toEqual({ pictures: {}, gone: [] });
+  });
+});

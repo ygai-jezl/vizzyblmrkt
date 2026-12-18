@@ -93,7 +93,14 @@ export function VersionsTab({
               </span>
               <span className="flex items-center gap-2">
                 {onView ? (
-                  <Button disabled={opening !== null} aria-label={SITE_EDITOR_WORDS.viewLabel(v.number)} onClick={() => onView(v.number)} data-yge-view={v.number}>
+                  // Never turned off while a version opens, so the keyboard stays on it if opening fails.
+                  <Button
+                    aria-disabled={opening !== null || undefined}
+                    className={opening !== null ? "opacity-50" : ""}
+                    aria-label={SITE_EDITOR_WORDS.viewLabel(v.number)}
+                    onClick={() => opening === null && onView(v.number)}
+                    data-yge-view={v.number}
+                  >
                     {SITE_EDITOR_WORDS.view}
                   </Button>
                 ) : null}

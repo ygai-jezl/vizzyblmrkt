@@ -100,7 +100,7 @@ const FIELD_NAMES: Record<string, string> = {
 function fieldsOf(block: Block): Array<[string, string]> {
   switch (block.kind) {
     case "hero":
-      return [["eyebrow", block.eyebrow], ["heading", block.heading], ["lede", block.lede], ["button", block.button], ["description", block.picture?.description ?? ""]];
+      return [["eyebrow", block.eyebrow], ["heading", block.heading], ["lede", block.lede], ["button", block.button]];
     case "waitlist":
       return [["heading", block.heading], ["line", block.line]];
     case "count":
@@ -121,7 +121,7 @@ function fieldsOf(block: Block): Array<[string, string]> {
     case "status_check":
       return [["heading", block.heading], ["line", block.line]];
     case "image_band":
-      return [["caption", block.caption], ["description", block.picture?.description ?? ""]];
+      return [["caption", block.caption]];
   }
 }
 
@@ -156,6 +156,13 @@ export function pageChecks(input: CheckInput): PageCheck[] {
     if (found) on("house_words", block.id, false, checkLine(words, { field: `${FIELD_NAMES[found[0]] ?? "A field"} in ${BLOCK_NAMES[block.kind]}` }));
   }
 
+  // A picture's description is the person's own: its advice is about the picture, never offered to
+  // Fix with Vizzy, which writes a block's words but never a description.
+  for (const block of input.draft.blocks) {
+    if ((block.kind !== "hero" && block.kind !== "image_band") || !block.picture?.description) continue;
+    const text = block.picture.description;
+    if (dashesIn(text).length > 0 || aiTellsIn(text).length > 0) on("picture_description", block.id, false, checkLine(CHECK_WORDS.houseWords, { field: `${FIELD_NAMES.description} in ${BLOCK_NAMES[block.kind]}` }));
+  }
   const pictures = shownPictures(input.draft, input.pictures);
   for (const p of pictures) if (!p.description) on("picture_description", p.blockId, false, checkLine(CHECK_WORDS.pictureDescription, { field: p.field }));
   const pictureBytes = [...new Map(pictures.map((p) => [p.id, p.byteSize])).values()].reduce((sum, n) => sum + n, 0);

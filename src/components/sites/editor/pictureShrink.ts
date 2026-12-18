@@ -3,7 +3,7 @@ import { PAGE_PICTURE_LIMITS } from "@/lib/sites/blocks/pictures";
 /**
  * How the browser makes a page picture ready before upload (SITES_FULL_EDITOR_ENABLED), as the
  * email header picker does for a banner: drawn at most 2,000 pixels wide, and encoded until it is
- * at most 1 MB if it can be. A JPEG is always drawn again, so the browser turns a phone photo the
+ * at most 900 KB if it can be, so one picture alone stays under the checks' weight advice. A JPEG is always drawn again, so the browser turns a phone photo the
  * right way up and its details go; a PNG or WebP with see-through parts stays a PNG and only gets
  * narrower. Pure: the picker runs the canvas and the tests run these on made-up sizes.
  */
@@ -12,8 +12,8 @@ export type PictureType = "image/png" | "image/jpeg" | "image/webp";
 
 /** The widest a picture is drawn before upload. */
 export const PICTURE_MAX_WIDTH = 2000;
-/** What the ladder aims for; past it, the smallest result within the upload limit is sent. */
-export const PICTURE_TARGET_BYTES = 1024 * 1024;
+/** What the ladder aims for, under the checks' weight advice; past it, the smallest result within the upload limit is sent. */
+export const PICTURE_TARGET_BYTES = 900_000;
 
 export function isPictureType(mime: string): mime is PictureType {
   return mime === "image/png" || mime === "image/jpeg" || mime === "image/webp";

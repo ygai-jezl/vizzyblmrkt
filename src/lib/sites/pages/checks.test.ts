@@ -13,6 +13,9 @@ import { PAGE_LOOK_KEYS } from "@/lib/looks/keys";
 import { CHECK_WORDS } from "../words";
 import { pageChecks, stopsPublish, type CheckInput } from "./checks";
 import { estimateWeight, runPageChecks } from "./checkRunner";
+import { blockToFix } from "@/components/sites/editor/askFlow";
+import { PICTURE_TARGET_BYTES } from "@/components/sites/editor/pictureShrink";
+import { PAGE_PICTURES_BUDGET } from "../blocks/pictures";
 
 // What stops Publish and what is advice: the same floor for every brand.
 
@@ -235,6 +238,24 @@ describe("pictures", () => {
     expect(pageChecks(input({ draft: withPictures(A, { id: A, description: "A fern" }), pictures: { [A]: pic(600_000) } }))).toEqual([]);
     expect(pageChecks(input({ draft: withPictures(A, null), pictures: { [A]: pic(1_000_000) } }))).toEqual([]);
     expect(codes(pageChecks(input({ draft: withPictures(A, null), pictures: { [A]: pic(1_000_001) } })))).toEqual(["picture_weight:advice"]);
+  });
+
+  it("advises on a dash in a picture's description as picture advice, never offered to Fix with Vizzy", () => {
+    const d = withPictures(A, { id: B, description: "A shelf - with ferns" }, "A fern - on a sill");
+    const checks = pageChecks(input({ draft: d, pictures: { [A]: pic(1000), [B]: pic(1000) } }));
+    expect(checks.map((c) => [c.code, c.blockId, c.message])).toEqual([
+      ["picture_description", "hero", "A picture's description in Hero has a dash as punctuation or a phrase that reads as written by AI. Reword it."],
+      ["picture_description", "image_band", "A picture's description in Image band has a dash as punctuation or a phrase that reads as written by AI. Reword it."],
+    ]);
+    for (const c of checks) expect(blockToFix(c, d)).toBeNull();
+    // The Hero's own words still go to Fix with Vizzy.
+    const heading = pageChecks(input({ draft: draft({ heading: "Plants - that talk", picture: { id: A, description: "A fern" } }), pictures: { [A]: pic(1000) } }));
+    expect(heading.map((c) => c.code)).toEqual(["house_words"]);
+    expect(blockToFix(heading[0]!, draft({ heading: "Plants - that talk" }))?.kind).toBe("hero");
+  });
+
+  it("aims the browser's shrinking under the weight advice, so one picture alone never sets it off", () => {
+    expect(PICTURE_TARGET_BYTES).toBeLessThan(PAGE_PICTURES_BUDGET);
   });
 
   it("keeps the weight advice's words for a page without pictures", () => {

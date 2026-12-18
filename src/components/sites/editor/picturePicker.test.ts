@@ -250,10 +250,26 @@ describe("the picture picker", () => {
     const del = $(`[data-yge-delete="${FERN.id}"]`)!;
     expect(del.getAttribute("aria-label")).toBe(W.pickerDelete(FERN.title));
     expect(del.textContent).toBe(W.pickerDeleteShort);
+    del.focus();
     await click(del);
+    // The keyboard stays on Delete: it never turns off under it while the delete is on its way.
+    expect(document.activeElement).toBe(del);
     expect(calls.at(-1)).toMatchObject({ method: "DELETE", url: `${PICTURES_API}/${FERN.id}` });
     expect(said()).toBe(PAGE_PICTURE_WORDS.inUse);
     expect($(`input[type=radio][value="${FERN.id}"]`)).not.toBeNull();
+  });
+
+  it("says a list that couldn't load didn't work, never that there are no pictures", async () => {
+    routes({ [`GET ${PICTURES_API}`]: () => new Response("{}", { status: 503 }), [`GET ${IMAGES_API}`]: () => new Response("{}", { status: 503 }) });
+    await open();
+    expect(said()).toBe(W.pickerFailed);
+    expect(host.textContent).not.toContain(W.pickerNone);
+    await click(button(W.pickerImagesTab));
+    expect(host.textContent).not.toContain(W.pickerImagesNone);
+    // Opening the tab again tries again.
+    await click(button(W.pickerPageTab));
+    await click(button(W.pickerImagesTab));
+    expect(calls.filter((c) => c.url === IMAGES_API)).toHaveLength(2);
   });
 
   it("takes a deleted picture out of the list", async () => {
@@ -395,10 +411,25 @@ describe("the picture picker in the full editor", () => {
     await click($('[data-yge-choose="hero"]'));
     await click($(`[data-yge-delete="${FERN.id}"]`));
     await click(button(W.pickerCancel));
-    // Undo brings the deleted picture's id back, and the page draws no picture for it.
+    // Undo brings the deleted picture's id back: the page draws none, and the panel says why.
     await click(button(W.undo));
     expect($("img.ygp-hero-picture")).toBeNull();
-    expect($('[data-yge-choose="hero"]')!.textContent).toBe(W.changePicture);
+    expect($('[data-yge-choose="hero"]')!.textContent).toBe(W.choosePicture);
+    expect($('[data-yge-fields="hero"] [data-yge-picture-gone]')!.textContent).toBe(W.pictureGone);
+  });
+
+  it("has one field for the description while the picker is open: the picker's", async () => {
+    const labelled = () => [...host.querySelectorAll("label")].filter((l) => l.textContent?.startsWith(W.fields.pictureDescription));
+    await click($('[data-yge-choose="hero"]'));
+    await click($<HTMLInputElement>(`input[type=radio][value="${FERN.id}"]`));
+    await click($("[data-yge-use]"));
+    expect(labelled()).toHaveLength(1);
+    await click($('[data-yge-choose="hero"]'));
+    expect(labelled()).toHaveLength(1);
+    expect(labelled()[0]!.closest("[data-yge-picker]")).not.toBeNull();
+    await click(button(W.pickerCancel));
+    expect(labelled()).toHaveLength(1);
+    expect(labelled()[0]!.closest("[data-yge-fields]")).not.toBeNull();
   });
 
   it("closes on Cancel without changing the page", async () => {

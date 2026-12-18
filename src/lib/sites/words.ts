@@ -407,7 +407,7 @@ export const SITE_EDITOR_WORDS = {
   pickerImagesNone: "No images in Images yet.",
   pickerCopy: (title: string) => `Copy ${title} to page pictures`,
   pickerCopyShort: "Copy",
-  pickerCopied: "Copied to page pictures. Pick it, then press Use this picture.",
+  pickerCopied: "Copied to page pictures, and picked. Press Use this picture to put it on the page.",
   pickerMore: "Show more images",
   pickerDelete: (title: string) => `Delete ${title}`,
   pickerDeleteShort: "Delete",
@@ -427,6 +427,7 @@ export const SITE_EDITOR_WORDS = {
   restoreGone: (count: number) =>
     count === 1 ? "A picture in this version was deleted since, so the page goes live without it." : `${count} pictures in this version were deleted since, so the page goes live without them.`,
   /** Under a picture's description field. */
+  pictureGone: "This picture was deleted, so the page shows none. Choose another, or take it off.",
   pictureDescriptionNote: "Say what the picture shows, for people who can't see it. Leave it empty only when the picture is decoration.",
   blocksTitle: "Blocks",
   blocksNote: "Select a block here, or click it on the page. Escape lets it go.",
@@ -519,7 +520,7 @@ export const PAGE_PICTURE_WORDS = {
   badSize: "A picture can be at most 4096 pixels wide and 4096 tall.",
   limit: "You can keep up to 20 page pictures. Delete one to add another.",
   inUse: "This picture is on a page. Take it off the page first.",
-  imageGone: "That image isn't there any more. Reload Images to see what's left.",
+  imageGone: "That image isn't there any more, so it has left the list. Pick another.",
   failed: "Couldn't save the picture. Try again.",
 } as const;
 

@@ -410,13 +410,15 @@ export function SitePageView({
   // The canvas column's width, so a desktop page is laid out wide and zoomed to fit.
   const canvasRef = useRef<HTMLDivElement>(null);
   const [column, setColumn] = useState(0);
+  // The canvas is drawn while editing, and comes back after a version is shown: it's watched again then.
+  const canvasShown = editing && viewing === null;
   useEffect(() => {
     const el = canvasRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
     const seen = new ResizeObserver((entries) => setColumn(Math.floor(entries[0]?.contentRect.width ?? 0)));
     seen.observe(el);
     return () => seen.disconnect();
-  }, [editing]);
+  }, [canvasShown]);
 
   const on: PanelActions = {
     field: (blockId, path, text) => change(setField(draft, blockId, path, text), `${blockId}.${path}`),
@@ -429,6 +431,8 @@ export function SitePageView({
     removeEntry: (blockId, i) => change(removeEntry(draft, blockId, i)),
     moveEntryUp: (blockId, i) => change(moveEntryUp(draft, blockId, i)),
     choosePicture: full ? (blockId) => setPicking(blockId) : undefined,
+    picking,
+    pictureGone: (id) => !pictures[id],
   };
 
   /** Close the picture picker, and put the keyboard back on the block's Choose a picture. */

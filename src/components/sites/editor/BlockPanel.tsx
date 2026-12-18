@@ -33,16 +33,38 @@ export interface PanelActions {
   moveEntryUp: (blockId: string, index: number) => void;
   /** Open the picture picker for the Hero or an Image band (the full editor); none without it. */
   choosePicture?: (blockId: string) => void;
+  /** The block the picture picker is open for: the picker holds its description meanwhile. */
+  picking?: string | null;
+  /** Whether a picture the draft holds was deleted since, so the page draws none for it. */
+  pictureGone?: (pictureId: string) => boolean;
 }
 
-/** The Hero's and the Image band's Choose a picture, which opens the picture picker. */
-function ChoosePicture({ block, on }: { block: Extract<Block, { kind: "hero" | "image_band" }>; on: PanelActions }) {
-  if (!on.choosePicture) return null;
+/**
+ * The Hero's and the Image band's picture: Choose a picture, which opens the picker, then what the
+ * picture shows, or that it was deleted since. While the picker is open for the block, the picker
+ * holds the description, so there is one field of that name.
+ */
+function PictureFields({ block, p, on }: { block: Extract<Block, { kind: "hero" | "image_band" }>; p: { blockId: string; problems: DraftProblem[]; on: PanelActions }; on: PanelActions }) {
+  const picture = block.picture ?? null;
+  const gone = picture !== null && (on.pictureGone?.(picture.id) ?? false);
   const choose = on.choosePicture;
   return (
-    <Button onClick={() => choose(block.id)} data-yge-choose={block.id}>
-      {block.picture ? W.changePicture : W.choosePicture}
-    </Button>
+    <>
+      {choose ? (
+        <Button onClick={() => choose(block.id)} data-yge-choose={block.id}>
+          {picture && !gone ? W.changePicture : W.choosePicture}
+        </Button>
+      ) : null}
+      {picture && gone ? (
+        <p className="text-xs text-neutral-500" data-yge-picture-gone="">
+          {W.pictureGone}
+        </p>
+      ) : picture && on.picking !== block.id ? (
+        <TextField {...p} path="picture.description" label={F.pictureDescription} value={picture.description} max={BLOCK_LIMITS.pictureDescription} hint={W.pictureDescriptionNote} />
+      ) : !picture && block.kind === "image_band" ? (
+        <p className="text-xs text-neutral-500">{W.noPicture}</p>
+      ) : null}
+    </>
   );
 }
 
@@ -211,10 +233,7 @@ function BlockFields({ block, problems, on, focusAfter }: { block: Block; proble
           <TextField {...p} path="heading" label={F.heading} value={block.heading} max={BLOCK_LIMITS.heading} />
           <TextField {...p} path="lede" label={F.lede} value={block.lede} max={BLOCK_LIMITS.lede} multiline />
           <TextField {...p} path="button" label={F.button} value={block.button} max={BLOCK_LIMITS.button} />
-          <ChoosePicture block={block} on={on} />
-          {block.picture ? (
-            <TextField {...p} path="picture.description" label={F.pictureDescription} value={block.picture.description} max={BLOCK_LIMITS.pictureDescription} hint={W.pictureDescriptionNote} />
-          ) : null}
+          <PictureFields block={block} p={p} on={on} />
         </>
       );
     case "waitlist":
@@ -297,12 +316,7 @@ function BlockFields({ block, problems, on, focusAfter }: { block: Block; proble
     case "image_band":
       return (
         <>
-          <ChoosePicture block={block} on={on} />
-          {block.picture ? (
-            <TextField {...p} path="picture.description" label={F.pictureDescription} value={block.picture.description} max={BLOCK_LIMITS.pictureDescription} hint={W.pictureDescriptionNote} />
-          ) : (
-            <p className="text-xs text-neutral-500">{W.noPicture}</p>
-          )}
+          <PictureFields block={block} p={p} on={on} />
           <TextField {...p} path="caption" label={F.caption} value={block.caption} max={BLOCK_LIMITS.caption} />
         </>
       );

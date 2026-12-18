@@ -156,9 +156,8 @@ export function PicturePicker({
       .then((res) => (res.ok ? (res.json() as Promise<{ pictures: PagePictureChoice[] }>) : Promise.reject(new Error("list"))))
       .then((out) => live && setPictures(out.pictures))
       .catch(() => {
-        if (!live) return;
-        setPictures([]);
-        setMessage(W.pickerFailed);
+        // Left unloaded, so it never reads as "no page pictures yet".
+        if (live) setMessage(W.pickerFailed);
       });
     return () => {
       live = false;
@@ -175,7 +174,7 @@ export function PicturePicker({
     loadingRef.current = false;
     setLoadingImages(false);
     if (!out?.images) {
-      setImages((list) => list ?? []);
+      // A first page that fails stays unloaded, so opening the tab again tries again.
       setMessage(W.pickerFailed);
       return;
     }
@@ -221,7 +220,7 @@ export function PicturePicker({
   async function upload(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = "";
-    if (!file) return;
+    if (!file || busy) return;
     setBusy(true);
     setMessage(W.pickerWorking);
     const out = await send(file);
@@ -236,6 +235,7 @@ export function PicturePicker({
 
   /** Copy one of the brand's Images: read privately, then made ready and uploaded as any picture is. */
   async function copy(image: ImageChoice) {
+    if (busy) return;
     setBusy(true);
     setMessage(W.pickerWorking);
     const res = await fetch(image.src, { cache: "no-store" }).catch(() => null);
@@ -261,6 +261,7 @@ export function PicturePicker({
 
   async function remove(picture: PagePictureChoice) {
     // The draft may hold it before it has saved, which the server can't see yet.
+    if (busy) return;
     if (held.includes(picture.id)) {
       setMessage(PAGE_PICTURE_WORDS.inUse);
       return;
@@ -322,7 +323,8 @@ export function PicturePicker({
           <p className="text-xs text-neutral-500">{W.pickerDetails}</p>
           <label className={`inline-flex cursor-pointer items-center rounded-md border border-neutral-300 px-3 py-1.5 text-sm font-medium focus-within:outline focus-within:outline-2 dark:border-neutral-700${busy ? " opacity-50" : ""}`}>
             {W.pickerUpload}
-            <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={busy} onChange={(e) => void upload(e)} data-yge-upload="" />
+            {/* Never turned off while busy, so the keyboard stays here; a pick meanwhile is ignored. */}
+            <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" aria-disabled={busy || undefined} onChange={(e) => void upload(e)} data-yge-upload="" />
           </label>
           {pictures !== null && pictures.length === 0 ? <p className="text-sm text-neutral-500">{W.pickerNone}</p> : null}
           {pictures && pictures.length > 0 ? (
@@ -336,7 +338,7 @@ export function PicturePicker({
                     <img src={p.src} alt="" width={64} height={Math.max(1, Math.round((64 * p.height) / Math.max(1, p.width)))} className="h-12 w-16 rounded object-cover" />
                     <span className="truncate">{p.title}</span>
                   </label>
-                  <Button tone="danger" disabled={busy} aria-label={W.pickerDelete(p.title)} onClick={() => void remove(p)} data-yge-delete={p.id}>
+                  <Button tone="danger" aria-disabled={busy || undefined} className={busy ? "opacity-50" : ""} aria-label={W.pickerDelete(p.title)} onClick={() => void remove(p)} data-yge-delete={p.id}>
                     {W.pickerDeleteShort}
                   </Button>
                 </div>
@@ -355,13 +357,13 @@ export function PicturePicker({
               {/* eslint-disable-next-line @next/next/no-img-element -- one of the brand's private Images, through the signed in proxy. */}
               <img src={img.src} alt="" width={64} height={48} className="h-12 w-16 rounded object-cover" />
               <span className="min-w-0 flex-1 truncate">{img.title}</span>
-              <Button disabled={busy} aria-label={W.pickerCopy(img.title)} onClick={() => void copy(img)} data-yge-copy={img.id}>
+              <Button aria-disabled={busy || undefined} className={busy ? "opacity-50" : ""} aria-label={W.pickerCopy(img.title)} onClick={() => void copy(img)} data-yge-copy={img.id}>
                 {W.pickerCopyShort}
               </Button>
             </div>
           ))}
           {cursor ? (
-            <Button disabled={busy || loadingImages} onClick={() => void loadImages(cursor)}>
+            <Button aria-disabled={busy || loadingImages || undefined} className={busy || loadingImages ? "opacity-50" : ""} onClick={() => !busy && void loadImages(cursor)}>
               {W.pickerMore}
             </Button>
           ) : null}

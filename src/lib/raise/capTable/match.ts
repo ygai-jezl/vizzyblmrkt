@@ -155,12 +155,16 @@ const CUT_SLACK = 1e-9;
  * 2019"); `months`, a month before it, with a day, a comma or "de" between in some ("May 3, 2023", "3
  * mars 2023", "marzo de 2023"), a trailing "*" for any ending ("maaliskuussa 2023"); `seasons`, a
  * season, a cohort or a class before it, written as a month is ("Spring 2026", "Class of 2025",
- * "Fr\u00fchjahr 2026"); `after`, a word right after it ("2019 gegr\u00fcndet", "2019\u5e74", "Summer 2025
- * batch"); `counts`, what a cap table or an application counts, right after it or after a range to
- * another number, which makes it a count whatever comes before ("bis 2000 Optionen", "von 1950 auf
- * 2400 Optionen"); and `to`, the words of such a range. A space in a word may be any space. D1's own
- * word tables name no shares or options by language (its per share words name a price), so these are
- * D2's own.
+ * "Fr\u00fchjahr 2026", "l'\u00e9t\u00e9 2025", never with "de" after it); `after`, a word right after it ("2019
+ * gegr\u00fcndet", "2019\u5e74", "Summer 2025 batch"); `counts`, what a cap table or an application counts,
+ * right after it or after a range to another number, which makes it a count whatever comes before
+ * ("bis 2000 Optionen", "von 1950 auf 2400 Optionen"), written as it follows a number: plural forms
+ * only where the language has them ("Mitglieder", never "Mitglied", so "Seit 2019 Mitglied des
+ * Vorstands" is a year), and no ending left open, so no English word that starts like one counts
+ * ("clinical", "actionable"); `to`, the words of such a range; and `through`, the words that join two
+ * years ("von 2019 bis 2021"), so a range's end is a year only after one of them ("von 1950 auf 2000"
+ * is a count). A space in a word may be any space. D1's own word tables name no shares or options by
+ * language (its per share words name a price), so these are D2's own.
  */
 interface YearWords {
   before: readonly string[];
@@ -169,6 +173,7 @@ interface YearWords {
   after: readonly string[];
   counts: readonly string[];
   to: readonly string[];
+  through: readonly string[];
 }
 export const YEAR_WORDS: Readonly<Record<string, YearWords>> = {
   en: {
@@ -176,88 +181,99 @@ export const YEAR_WORDS: Readonly<Record<string, YearWords>> = {
     months: ["january", "jan", "february", "feb", "march", "mar", "april", "apr", "may", "june", "jun", "july", "jul", "august", "aug", "september", "sept", "sep", "october", "oct", "november", "nov", "december", "dec"],
     after: ["batch", "cohort"],
     seasons: ["spring", "summer", "fall", "autumn", "winter", "class of", "cohort", "batch"],
-    counts: ["share", "shares", "option", "options", "unit", "units", "user", "users", "customer", "customers", "client", "clients", "member", "members", "employee", "employees", "hire", "hires", "founder", "founders", "investor", "investors", "subscriber", "subscribers", "patient", "patients", "student", "students", "account", "accounts", "order", "orders", "store", "stores", "site", "sites", "location", "locations", "clinic", "clinics", "download", "downloads", "install", "installs", "seat", "seats", "licence", "licences", "license", "licenses", "warrant", "warrants", "note", "notes", "safe", "safes", "grant", "grants", "holder", "holders", "shareholder", "shareholders", "stockholder", "stockholders", "round", "rounds", "people", "staff"],
+    counts: ["shares", "options", "units", "users", "customers", "clients", "members", "employees", "hires", "founders", "investors", "subscribers", "patients", "students", "accounts", "orders", "stores", "sites", "locations", "clinics", "downloads", "installs", "seats", "licences", "licenses", "warrants", "notes", "safes", "grants", "holders", "shareholders", "stockholders", "rounds", "people", "staff"],
     to: ["to", "and"],
+    through: ["to", "and", "through"],
   },
   de: {
     before: ["in", "im", "im Jahr", "Jahr", "seit", "bis", "ab", "von", "gegr\u00fcndet", "Anfang", "Mitte", "Ende"],
     months: ["Januar", "J\u00e4nner", "Jan", "Februar", "Feb", "M\u00e4rz", "M\u00e4r", "April", "Apr", "Mai", "Juni", "Jun", "Juli", "Jul", "August", "Aug", "September", "Sept", "Sep", "Oktober", "Okt", "November", "Nov", "Dezember", "Dez"],
     after: ["gegr\u00fcndet", "Kohorte", "Jahrgang"],
     seasons: ["Fr\u00fchjahr", "Fr\u00fchling", "Sommer", "Herbst", "Winter", "Sommersemester", "Wintersemester", "Jahrgang", "Kohorte"],
-    counts: ["Aktie*", "Option*", "Anteil*", "Mitarbeiter*", "Mitarbeitende*", "Besch\u00e4ftigte*", "Kunde", "Kunden", "Nutzer*", "Benutzer*", "Mitglied*", "Abonnent*", "Patient*", "Student*", "Studierende*", "Konto", "Konten", "Bestellung*", "Filiale*", "Standort*", "Klinik*", "Praxen", "Download*", "Lizenz*", "Gesellschafter*", "Aktion\u00e4r*", "Investor*", "Gr\u00fcnder*", "Personen", "Leute", "St\u00fcck"],
+    counts: ["Aktien", "Optionen", "Anteile", "Mitarbeiter", "Mitarbeiterinnen", "Mitarbeitende", "Mitarbeitenden", "Besch\u00e4ftigte", "Besch\u00e4ftigten", "Kunden", "Kundinnen", "Nutzer", "Nutzerinnen", "Nutzern", "Benutzer", "Mitglieder", "Mitgliedern", "Abonnenten", "Patienten", "Patientinnen", "Studenten", "Studierende", "Konten", "Bestellungen", "Filialen", "Standorte", "Standorten", "Kliniken", "Praxen", "Downloads", "Lizenzen", "Aktion\u00e4re", "Aktion\u00e4rinnen", "Investoren", "Investorinnen", "Personen", "Leute", "St\u00fcck"],
     to: ["bis", "auf", "und"],
+    through: ["bis", "und"],
   },
   fr: {
     before: ["en", "depuis", "d\u00e8s", "jusqu'en", "jusqu\u2019en", "\u00e0 partir de", "l'an", "l\u2019an", "fond\u00e9e en", "fond\u00e9 en", "d\u00e9but", "fin"],
     months: ["janvier", "janv", "f\u00e9vrier", "f\u00e9vr", "mars", "avril", "avr", "mai", "juin", "juillet", "juil", "ao\u00fbt", "septembre", "sept", "octobre", "oct", "novembre", "nov", "d\u00e9cembre", "d\u00e9c"],
     after: [],
-    seasons: ["printemps", "\u00e9t\u00e9", "automne", "hiver", "promotion", "promo", "cohorte"],
-    counts: ["action*", "option*", "parts", "salari\u00e9*", "employ\u00e9*", "collaborat*", "client*", "utilisat*", "membre*", "abonn\u00e9*", "patient*", "\u00e9tudiant*", "compte*", "commande*", "magasin*", "site*", "clinique*", "t\u00e9l\u00e9chargement*", "licence*", "associ\u00e9*", "actionnaire*", "investisseur*", "fondat*", "personnes"],
+    seasons: ["printemps", "l'\u00e9t\u00e9", "l\u2019\u00e9t\u00e9", "d'\u00e9t\u00e9", "d\u2019\u00e9t\u00e9", "en \u00e9t\u00e9", "automne", "hiver", "promotion", "promo", "cohorte"],
+    counts: ["actions", "options", "titres", "BSPCE", "BSA", "salari\u00e9s", "salari\u00e9es", "employ\u00e9s", "employ\u00e9es", "collaborateurs", "collaboratrices", "clients", "clientes", "utilisateurs", "utilisatrices", "membres", "abonn\u00e9s", "abonn\u00e9es", "patients", "patientes", "\u00e9tudiants", "\u00e9tudiantes", "comptes", "commandes", "magasins", "sites", "cliniques", "t\u00e9l\u00e9chargements", "licences", "associ\u00e9s", "associ\u00e9es", "actionnaires", "investisseurs", "investisseuses", "fondateurs", "fondatrices", "personnes"],
     to: ["\u00e0", "et"],
+    through: ["\u00e0", "et"],
   },
   nl: {
     before: ["in", "sinds", "tot", "vanaf", "begin", "eind", "medio", "jaar"],
     months: ["januari", "jan", "februari", "feb", "maart", "mrt", "april", "apr", "mei", "juni", "jun", "juli", "jul", "augustus", "aug", "september", "sept", "sep", "oktober", "okt", "november", "nov", "december", "dec"],
     after: ["opgericht"],
     seasons: ["voorjaar", "lente", "zomer", "najaar", "herfst", "winter", "cohort", "lichting"],
-    counts: ["aandel*", "optie*", "medewerker*", "werknemer*", "klant*", "gebruiker*", "lid", "leden", "abonnee*", "pati\u00ebnt*", "student*", "account*", "bestelling*", "winkel*", "vestiging*", "kliniek*", "download*", "licentie*", "aandeelhouder*", "investeerder*", "oprichter*", "mensen", "personen"],
+    counts: ["aandelen", "opties", "medewerkers", "werknemers", "klanten", "gebruikers", "leden", "abonnees", "pati\u00ebnten", "studenten", "accounts", "bestellingen", "winkels", "vestigingen", "klinieken", "downloads", "licenties", "aandeelhouders", "investeerders", "oprichters", "mensen", "personen"],
     to: ["tot", "en"],
+    through: ["tot", "en"],
   },
   es: {
     before: ["en", "desde", "hasta", "a partir de", "el a\u00f1o", "a\u00f1o", "principios de", "finales de", "mediados de"],
     months: ["enero", "ene", "febrero", "feb", "marzo", "mar", "abril", "abr", "mayo", "junio", "jun", "julio", "jul", "agosto", "ago", "septiembre", "setiembre", "sept", "sep", "octubre", "oct", "noviembre", "nov", "diciembre", "dic"],
     after: [],
     seasons: ["primavera", "verano", "oto\u00f1o", "invierno", "cohorte", "promoci\u00f3n", "generaci\u00f3n"],
-    counts: ["acciones", "acci\u00f3n", "opci*", "participaci*", "emplead*", "trabajador*", "client*", "usuari*", "miembro*", "socio*", "suscriptor*", "paciente*", "estudiante*", "cuenta*", "pedido*", "tienda*", "sede*", "cl\u00ednica*", "descarga*", "licencia*", "accionista*", "inversor*", "fundador*", "personas"],
+    counts: ["acciones", "opciones", "participaciones", "empleados", "empleadas", "trabajadores", "trabajadoras", "clientes", "usuarios", "usuarias", "miembros", "socios", "socias", "suscriptores", "pacientes", "estudiantes", "cuentas", "pedidos", "tiendas", "sedes", "cl\u00ednicas", "descargas", "licencias", "accionistas", "inversores", "inversoras", "fundadores", "fundadoras", "personas"],
     to: ["a", "al", "y", "hasta"],
+    through: ["hasta", "y"],
   },
   it: {
     before: ["nel", "dal", "fino al", "entro il", "a partire dal", "anno", "inizio", "a fine"],
     months: ["gennaio", "gen", "febbraio", "feb", "marzo", "mar", "aprile", "apr", "maggio", "mag", "giugno", "giu", "luglio", "lug", "agosto", "ago", "settembre", "set", "ottobre", "ott", "novembre", "nov", "dicembre", "dic"],
     after: [],
     seasons: ["primavera", "estate", "autunno", "inverno", "coorte", "classe", "edizione"],
-    counts: ["azion*", "opzion*", "quote", "dipendent*", "collaborator*", "client*", "utent*", "membr*", "soci", "abbonat*", "pazient*", "student*", "conti", "conto", "ordini", "negozi", "sedi", "clinic*", "download", "licenz*", "azionist*", "investitor*", "fondator*", "persone"],
+    counts: ["azioni", "opzioni", "quote", "dipendenti", "collaboratori", "collaboratrici", "clienti", "utenti", "membri", "soci", "abbonati", "abbonate", "pazienti", "studenti", "studentesse", "conti", "ordini", "negozi", "sedi", "cliniche", "download", "licenze", "azionisti", "investitori", "investitrici", "fondatori", "fondatrici", "persone"],
     to: ["a", "al", "e"],
+    through: ["al", "e"],
   },
   pt: {
     before: ["em", "desde", "at\u00e9", "a partir de", "ano", "ano de", "in\u00edcio de", "final de"],
     months: ["janeiro", "jan", "fevereiro", "fev", "mar\u00e7o", "mar", "abril", "abr", "maio", "mai", "junho", "jun", "julho", "jul", "agosto", "ago", "setembro", "set", "outubro", "out", "novembro", "nov", "dezembro", "dez"],
     after: [],
     seasons: ["primavera", "ver\u00e3o", "outono", "inverno", "coorte", "turma", "edi\u00e7\u00e3o"],
-    counts: ["a\u00e7\u00f5es", "a\u00e7\u00e3o", "op\u00e7*", "quota*", "funcion\u00e1ri*", "colaborador*", "client*", "usu\u00e1ri*", "utilizador*", "membro*", "s\u00f3ci*", "assinante*", "paciente*", "estudante*", "aluno*", "conta*", "pedido*", "loja*", "cl\u00ednica*", "download*", "licen\u00e7a*", "acionista*", "investidor*", "fundador*", "pessoas"],
+    counts: ["a\u00e7\u00f5es", "op\u00e7\u00f5es", "funcion\u00e1rios", "funcion\u00e1rias", "colaboradores", "colaboradoras", "clientes", "usu\u00e1rios", "usu\u00e1rias", "utilizadores", "membros", "s\u00f3cios", "s\u00f3cias", "assinantes", "pacientes", "estudantes", "alunos", "alunas", "contas", "pedidos", "lojas", "cl\u00ednicas", "downloads", "licen\u00e7as", "acionistas", "investidores", "investidoras", "fundadores", "fundadoras", "pessoas"],
     to: ["a", "at\u00e9", "e"],
+    through: ["at\u00e9", "e"],
   },
   sv: {
     before: ["i", "sedan", "till", "fr\u00e5n", "\u00e5r", "grundades", "grundat", "grundad", "startade", "starten av", "slutet av", "b\u00f6rjan av"],
     months: ["januari", "jan", "februari", "feb", "mars", "mar", "april", "apr", "maj", "juni", "jun", "juli", "jul", "augusti", "aug", "september", "sept", "sep", "oktober", "okt", "november", "nov", "december", "dec"],
     after: [],
     seasons: ["v\u00e5ren", "sommaren", "h\u00f6sten", "vintern", "sommar", "h\u00f6st", "vinter", "kohort", "kull"],
-    counts: ["aktie*", "option*", "anst\u00e4lld*", "medarbetare*", "kund", "kunder", "kunden", "kunderna", "anv\u00e4ndare*", "medlem*", "prenumerant*", "patient*", "student*", "konto*", "order", "ordrar", "best\u00e4llning*", "butik*", "klinik*", "nedladdning*", "licens*", "aktie\u00e4gare*", "investerare*", "grundare*", "personer", "st"],
+    counts: ["aktier", "aktierna", "optioner", "optionerna", "anst\u00e4llda", "medarbetare", "kunder", "kunderna", "anv\u00e4ndare", "medlemmar", "medlemmarna", "prenumeranter", "patienter", "studenter", "konton", "ordrar", "best\u00e4llningar", "butiker", "kliniker", "nedladdningar", "licenser", "personer", "st"],
     to: ["till", "och"],
+    through: ["till", "och"],
   },
   nb: {
     before: ["i", "siden", "til", "fra", "\u00e5r", "grunnlagt", "starten av", "slutten av", "begynnelsen av"],
     months: ["januar", "jan", "februar", "feb", "mars", "mar", "april", "apr", "mai", "juni", "jun", "juli", "jul", "august", "aug", "september", "sept", "sep", "oktober", "okt", "november", "nov", "desember", "des"],
     after: [],
     seasons: ["v\u00e5ren", "sommeren", "h\u00f8sten", "vinteren", "sommer", "h\u00f8st", "vinter", "kohort", "kull"],
-    counts: ["aksje*", "opsjon*", "ansatt*", "medarbeider*", "kunde", "kunder", "kunden", "kundene", "bruker*", "medlem*", "abonnent*", "pasient*", "student*", "konto*", "ordre*", "butikk*", "klinikk*", "nedlasting*", "lisens*", "aksjon\u00e6r*", "investor*", "gr\u00fcnder*", "personer", "stk"],
+    counts: ["aksjer", "aksjene", "opsjoner", "opsjonene", "ansatte", "medarbeidere", "kunder", "kundene", "brukere", "medlemmer", "medlemmene", "abonnenter", "pasienter", "studenter", "kontoer", "ordrer", "butikker", "klinikker", "nedlastinger", "lisenser", "aksjon\u00e6rer", "investorer", "gr\u00fcndere", "personer", "stk"],
     to: ["til", "og"],
+    through: ["til", "og"],
   },
   da: {
     before: ["i", "siden", "til", "fra", "\u00e5r", "grundlagt", "starten af", "slutningen af", "begyndelsen af"],
     months: ["januar", "jan", "februar", "feb", "marts", "mar", "april", "apr", "maj", "juni", "jun", "juli", "jul", "august", "aug", "september", "sept", "sep", "oktober", "okt", "november", "nov", "december", "dec"],
     after: [],
     seasons: ["for\u00e5ret", "sommeren", "efter\u00e5ret", "vinteren", "for\u00e5r", "sommer", "efter\u00e5r", "vinter", "kohorte", "\u00e5rgang"],
-    counts: ["aktie*", "option*", "ansat*", "medarbejder*", "kunde", "kunder", "kunden", "kunderne", "bruger*", "medlem*", "abonnent*", "patient*", "studerende", "konto*", "ordre*", "butik*", "klinik*", "download*", "licens*", "aktion\u00e6r*", "investor*", "stifter*", "personer", "stk"],
+    counts: ["aktier", "aktierne", "optioner", "optionerne", "ansatte", "medarbejdere", "kunder", "kunderne", "brugere", "medlemmer", "medlemmerne", "abonnenter", "patienter", "studerende", "konti", "kontoer", "ordrer", "butikker", "klinikker", "downloads", "licenser", "aktion\u00e6rer", "investorer", "stiftere", "personer", "stk"],
     to: ["til", "og"],
+    through: ["til", "og"],
   },
   fi: {
     before: ["vuonna", "vuodesta", "vuoteen", "vuoden", "perustettu", "alkaen"],
     months: ["tammikuu*", "helmikuu*", "maaliskuu*", "huhtikuu*", "toukokuu*", "kes\u00e4kuu*", "hein\u00e4kuu*", "elokuu*", "syyskuu*", "lokakuu*", "marraskuu*", "joulukuu*"],
     after: ["alkaen", "l\u00e4htien", "asti"],
     seasons: ["kev\u00e4*", "kes\u00e4*", "syksy*", "talv*", "kohortti*", "vuosikurssi*"],
-    counts: ["osake*", "osakke*", "optio*", "ty\u00f6ntekij\u00e4*", "asiakas*", "asiakka*", "k\u00e4ytt\u00e4j\u00e4*", "j\u00e4sen*", "tilaaja*", "potila*", "opiskelija*", "tilaus*", "tilauks*", "myym\u00e4l\u00e4*", "klinik*", "latau*", "lisenssi*", "osakkeenomistaja*", "sijoittaja*", "perustaja*", "henkil\u00f6*", "hl\u00f6"],
+    counts: ["osaketta", "osakkeet", "osakkeita", "optiota", "optiot", "optioita", "ty\u00f6ntekij\u00e4\u00e4", "ty\u00f6ntekij\u00e4t", "ty\u00f6ntekij\u00f6it\u00e4", "asiakasta", "asiakkaat", "asiakkaita", "k\u00e4ytt\u00e4j\u00e4\u00e4", "k\u00e4ytt\u00e4j\u00e4t", "k\u00e4ytt\u00e4ji\u00e4", "j\u00e4sent\u00e4", "j\u00e4senet", "j\u00e4seni\u00e4", "tilaajaa", "tilaajat", "tilaajia", "potilasta", "potilaat", "potilaita", "opiskelijaa", "opiskelijat", "opiskelijoita", "tilausta", "tilaukset", "tilauksia", "myym\u00e4l\u00e4\u00e4", "myym\u00e4l\u00e4t", "myym\u00e4l\u00f6it\u00e4", "klinikkaa", "klinikat", "klinikoita", "latausta", "lataukset", "latauksia", "lisenssi\u00e4", "lisenssit", "lisenssej\u00e4", "osakkeenomistajaa", "osakkeenomistajat", "osakkeenomistajia", "sijoittajaa", "sijoittajat", "sijoittajia", "henkil\u00f6\u00e4", "henkil\u00f6t", "henkil\u00f6it\u00e4", "hl\u00f6"],
     to: ["ja"],
+    through: ["ja"],
   },
   pl: {
     before: ["w", "od", "do", "w roku", "roku", "za\u0142o\u017cona w", "pocz\u0105tku", "ko\u0144ca"],
@@ -268,20 +284,32 @@ export const YEAR_WORDS: Readonly<Record<string, YearWords>> = {
     ],
     after: ["roku", "r."],
     seasons: ["wiosna", "wiosn\u0105", "wiosny", "lato", "latem", "lecie", "jesie\u0144", "jesieni\u0105", "jesieni", "zima", "zim\u0105", "zimy", "rocznik", "kohorta", "edycja"],
-    counts: ["akcj*", "opcj*", "udzia\u0142*", "pracownik*", "pracownik\u00f3w", "klient*", "u\u017cytkownik*", "cz\u0142onk*", "cz\u0142onek", "subskrybent*", "pacjent*", "student*", "studenci", "konto", "konta", "kont", "zam\u00f3wie*", "sklep*", "klinik*", "pobra\u0144", "pobrania", "licencj*", "akcjonariusz*", "udzia\u0142owc*", "inwestor*", "za\u0142o\u017cyciel*", "os\u00f3b", "osoby", "os."],
+    counts: ["akcji", "akcje", "opcji", "opcje", "udzia\u0142\u00f3w", "udzia\u0142y", "pracownik\u00f3w", "pracownicy", "klient\u00f3w", "klienci", "u\u017cytkownik\u00f3w", "u\u017cytkownicy", "cz\u0142onk\u00f3w", "cz\u0142onkowie", "subskrybent\u00f3w", "pacjent\u00f3w", "pacjenci", "student\u00f3w", "studenci", "kont", "konta", "zam\u00f3wie\u0144", "zam\u00f3wienia", "sklep\u00f3w", "sklepy", "klinik", "kliniki", "pobra\u0144", "pobrania", "licencji", "licencje", "akcjonariuszy", "akcjonariusze", "udzia\u0142owc\u00f3w", "udzia\u0142owcy", "inwestor\u00f3w", "inwestorzy", "za\u0142o\u017cycieli", "os\u00f3b", "osoby", "os."],
     to: ["do", "i"],
+    through: ["do", "i"],
   },
-  ja: { before: [], months: [], after: ["\u5e74"], seasons: [], counts: ["\u682a", "\u4eba", "\u540d", "\u793e", "\u4ef6", "\u500b"], to: [] },
-  ko: { before: [], months: [], after: ["\ub144"], seasons: [], counts: ["\uc8fc", "\uba85", "\uac74", "\uac1c", "\uacf3"], to: [] },
+  ja: { before: [], months: [], after: ["\u5e74"], seasons: [], counts: ["\u682a", "\u4eba", "\u540d", "\u793e", "\u4ef6", "\u500b"], to: [], through: [] },
+  ko: { before: [], months: [], after: ["\ub144"], seasons: [], counts: ["\uc8fc", "\uba85", "\uac74", "\uac1c", "\uacf3"], to: [], through: [] },
 };
 /** Words from YEAR_WORDS as one pattern, longest first: a space may be any space, and a trailing "*" any ending. */
 const yearWords = (words: readonly string[]) =>
   [...new Set(words)].sort((a, b) => b.length - a.length).map((w) => (w.endsWith("*") ? `${escapeRe(w.slice(0, -1))}\\p{L}*` : escapeRe(w).replace(/ /g, "\\s+"))).join("|");
 const YEAR_LISTS = Object.values(YEAR_WORDS);
 /** What makes four digits from 1900 to 2099 a year: a word, a month or a season before it in any brand language (YEAR_WORDS), a day, a quarter or a half, FY. */
-const DATE_WORDS = `(?:(?<![\\p{L}])(?:${yearWords(YEAR_LISTS.flatMap((l) => l.before))})\\s+|(?<![\\p{L}])(?:${yearWords(YEAR_LISTS.flatMap((l) => [...l.months, ...l.seasons]))})\\.?\\s+(?:(?:de|del|di)\\s+)?(?:\\d{1,2}(?:st|nd|rd|th)?,?\\s+)?|(?<![\\p{L}])[qh][1-4]\\s*'?|(?<![\\p{L}])fy\\s*'?|(?<!\\d)\\d{1,2}[/.-])`;
-/** A year in a date: that context before it, or the year before it in a range in any brand language ("from 2019 to 2021", "von 2019 bis 2021"). */
-const DATE_BEFORE = new RegExp(`(?:${DATE_WORDS}|${DATE_WORDS}(?:19|20)\\d\\d\\s*(?:-|\\u2013|(?:${yearWords(YEAR_LISTS.flatMap((l) => l.to))})(?!${LETTER}))\\s*)$`, "iu");
+const DATE_WORDS = `(?:(?<![\\p{L}])(?:${yearWords(YEAR_LISTS.flatMap((l) => l.before))})\\s+|(?<![\\p{L}])(?:${yearWords(YEAR_LISTS.flatMap((l) => l.months))})\\.?\\s+(?:(?:de|del|di)\\s+)?(?:\\d{1,2}(?:st|nd|rd|th)?,?\\s+)?|(?<![\\p{L}])(?:${yearWords(YEAR_LISTS.flatMap((l) => l.seasons))})\\s+|(?<![\\p{L}])[qh][1-4]\\s*'?|(?<![\\p{L}])fy\\s*'?|(?<!\\d)\\d{1,2}[/.-])`;
+/**
+ * A year in a date: that context before it, or the year before it in a range of years in any brand
+ * language, joined by a dash or a word that joins two years ("from 2019 to 2021", "von 2019 bis
+ * 2021"), never by one that only joins two numbers ("von 1950 auf 2000" is a count).
+ */
+const DATE_BEFORE = new RegExp(`(?:${DATE_WORDS}|${DATE_WORDS}(?:19|20)\\d\\d\\s*(?:-|\\u2013|(?:${yearWords(YEAR_LISTS.flatMap((l) => l.through))})(?!${LETTER}))\\s*)$`, "iu");
+/** The French summer as a season only when written as one: "l'\u00e9t\u00e9", "d'\u00e9t\u00e9", "en \u00e9t\u00e9" (YEAR_WORDS), or "\u00c9t\u00e9" with its capital, never "a \u00e9t\u00e9" (has been). */
+const SUMMER_CAPITAL = /(?<![\p{L}])\u00c9t\u00e9\s+$/u;
+/**
+ * A year's last two digits as a date label, never a figure: after a batch letter or FY ("W24", "S25",
+ * "F24", "X25", "FY26"), or an apostrophe ("'25", "Q3 '25", "H1 '25").
+ */
+const SHORT_YEAR_BEFORE = /(?:(?<![\p{L}\p{N}])[WSFX]|(?<![\p{L}\p{N}])[Ff][Yy]\s?|(?<![\p{L}\p{N}])(?:[QqHh][1-4]\s*)?['\u2019])$/u;
 /** A year by what follows it in a brand language (YEAR_WORDS): "2019 gegründet", "w 2019 roku", "2019年". */
 const DATE_AFTER = new RegExp(`^\\s*(?:${yearWords(YEAR_LISTS.flatMap((l) => l.after))})(?!${LETTER})`, "iu");
 /**
@@ -297,13 +325,15 @@ const COUNT_AFTER = new RegExp(
 const YEAR_TAIL = /((?:19|20)\d\d)[/\u2013-]$/;
 /**
  * Four digits from 1900 to 2099 in a date ("in 2023", "May 2023", "Q3 2023", "by 2023.", "Spring
- * 2026"), and no count after them; or the next year's last two digits after one ("Winter 2025/26").
+ * 2026"), and no count after them; the next year's last two digits after one ("Winter 2025/26"); or
+ * two digits as a date label ("YC W24", "FY26", "Q3 '25").
  */
 function yearIn(digits: string, before: string, after: string): boolean {
+  if (/^\d\d$/.test(digits) && SHORT_YEAR_BEFORE.test(before)) return true;
   const tail = /^\d\d$/.test(digits) ? YEAR_TAIL.exec(before) : null;
   const year = tail?.[1];
   if (tail && year) return (Number(year) + 1) % 100 === Number(digits) && yearIn(year, before.slice(0, tail.index), before.slice(tail.index + 4) + digits + after);
-  return /^(?:19|20)\d\d$/.test(digits) && (DATE_BEFORE.test(before) || DATE_AFTER.test(after)) && !COUNT_AFTER.test(after);
+  return /^(?:19|20)\d\d$/.test(digits) && (DATE_BEFORE.test(before) || SUMMER_CAPITAL.test(before) || DATE_AFTER.test(after)) && !COUNT_AFTER.test(after);
 }
 
 /** A reading as the hold weighs it: its significant digits, how many it shows, and whether a decimal mark was written. */

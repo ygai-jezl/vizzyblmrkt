@@ -168,8 +168,17 @@ describe("the hold's match", () => {
       for (const t of words.to) {
         const f = `${date} 1950 ${t} 2400 ${bare(words.counts[0]!)}`;
         expect(capHoldsIn(f, [1950]), `${lang}: ${f}`).toBe(true);
-        expect(couldHoldCapFigure(`${date} 1950 ${t} 2023`), `${lang}: ${date} 1950 ${t} 2023`).toBe(false);
       }
+      // Round 9 C2: a range's end is a year only after a word that joins two years; after one that only joins two numbers it is a count.
+      for (const t of words.through) expect(couldHoldCapFigure(`${date} 1950 ${t} 2023`), `${lang}: ${date} 1950 ${t} 2023`).toBe(false);
+      // Every language's year words are read together, so Spanish "al" joins two years as the Italian one does.
+      for (const t of words.to.filter((x) => !Object.values(YEAR_WORDS).some((l) => l.through.includes(x)))) {
+        const f = `${date} 1950 ${t} 2000`;
+        expect(capHoldsIn(f, [2000]), `${lang}: ${f}`).toBe(true);
+        expect(couldHoldCapFigure(f), `${lang}: ${f}`).toBe(true);
+      }
+      // Round 9 C1: a count word is written as it follows a number, with no ending left open.
+      for (const w of words.counts) expect(w.endsWith("*"), `${lang}: ${w}`).toBe(false);
     }
     // The reviews' sentences: counts after a date word that is also a preposition, and seasons and cohorts.
     for (const f of ["Poolen \u00f6kade till 2000 optioner.", "Mamy jeszcze do 2000 opcji w puli.", "bis 2000 Optionen", "hasta 2000 opciones", "Puljen gikk fra 2000 til 2400 opsjoner."]) {
@@ -182,6 +191,71 @@ describe("the hold's match", () => {
     }
     // Only the next year's two digits make a tail: "2025/40" holds its 40.
     expect(couldHoldCapFigure("Winter 2025/40")).toBe(true);
+  });
+
+  // Round 9 C1: a role after a year in a bio, or an English word that starts like another language's
+  // count word, is a year in a date, never a count; M2's sentences still hold.
+  it("reads a year before a role or an English word as a year, and a count word after it as a count", () => {
+    for (const f of [
+      "Seit 2019 Mitglied des Vorstands.",
+      "Seit 2016 Gr\u00fcnderin und Gesch\u00e4ftsf\u00fchrerin.",
+      "Seit 2020 Investor bei mehreren Startups.",
+      "Seit 2018 Gesellschafter der Acme GmbH.",
+      "Od 2019 cz\u0142onek zarz\u0105du.",
+      "Od 2015 inwestor i za\u0142o\u017cyciel.",
+      "Zij is sinds 2019 lid van de raad van bestuur.",
+      "Hon \u00e4r sedan 2019 medlem i styrelsen.",
+      "Han er siden 2019 medlem av styret.",
+      "Hun er siden 2019 medlem af bestyrelsen.",
+      "Desde 2019 cuenta con el apoyo de inversores.",
+      "Desde 2019 conta com o apoio de investidores anjo.",
+      "Depuis 2019 membre du conseil d'administration.",
+      "Dal 2019 socio fondatore.",
+      "In 2021 clinical trials began at two hospitals.",
+      "In 2023 contactless payments overtook cash.",
+      "In 2024 quota attainment reached its best level.",
+      "In 2022 parts shortages slowed production.",
+      "Since 2019 collaborating with the NHS on triage.",
+      "In 2020 accounting moved to a new system.",
+      "By 2025 actionable insights",
+      "In 2020 user growth tripled.",
+    ]) {
+      expect(couldHoldCapFigure(f), f).toBe(false);
+      expect(capHoldsIn(f, [2015, 2016, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025]), f).toBe(false);
+    }
+    for (const f of ["Poolen \u00f6kade till 2000 optioner.", "Mamy jeszcze do 2000 opcji w puli.", "bis 2000 Optionen", "hasta 2000 opciones", "Seit 2019 2000 Mitglieder.", "We grew by 2000 members."]) {
+      expect(couldHoldCapFigure(f), f).toBe(true);
+      expect(capHoldsIn(f, [2000]), f).toBe(true);
+    }
+  });
+
+  // Round 9 C2: "auf" and "a" join two numbers, not two years.
+  it("holds the end of a range after a word that only joins two numbers", () => {
+    for (const f of ["Der Optionspool wurde von 1950 auf 2000 erh\u00f6ht.", "Ampliamos el pool desde 1950 a 2000 este a\u00f1o."]) {
+      expect(capHoldsIn(f, [2000]), f).toBe(true);
+      expect(couldHoldCapFigure(f), f).toBe(true);
+    }
+    for (const f of ["We grew from 2019 to 2021.", "Von 2019 bis 2021 wuchsen wir.", "Desde 2019 hasta 2021 crecimos.", "From 2019 through 2021."]) expect(couldHoldCapFigure(f), f).toBe(false);
+  });
+
+  // Round 9 R9-2: "a \u00e9t\u00e9" is has been, never the summer; the summer is a season only written as one.
+  it("reads \u00e9t\u00e9 as the summer only when written as one, and French counts of titres, BSPCE and BSA", () => {
+    for (const f of ["Le pool de BSPCE a \u00e9t\u00e9 de 2000.", "Le nombre d'actions a \u00e9t\u00e9 de 2000 au total.", "Le capital social a \u00e9t\u00e9 de 1950, en actions ordinaires.", "Ils ont \u00e9t\u00e9 2000 \u00e0 souscrire.", "La valorisation a \u00e9t\u00e9 de 1950 k\u20ac."]) {
+      expect(capHoldsIn(f, [2000, 1950, 1_950_000]), f).toBe(true);
+      expect(couldHoldCapFigure(f), f).toBe(true);
+    }
+    for (const f of ["l'\u00e9t\u00e9 2025", "l\u2019\u00e9t\u00e9 2025", "d'\u00e9t\u00e9 2025", "en \u00e9t\u00e9 2025", "\u00c9t\u00e9 2025", "printemps 2026", "Printemps de 2026"]) expect(couldHoldCapFigure(f), f).toBe(f === "Printemps de 2026");
+    for (const f of ["depuis 2019 2000 titres", "depuis 2000 BSPCE", "depuis 2000 BSA"]) expect(capHoldsIn(f, [2000]), f).toBe(true);
+  });
+
+  // Round 9 C4: a year's last two digits as a date label; nit 1: a bare batch or cohort year.
+  it("reads two digits after a batch letter, FY or an apostrophe as a year, and a year before batch or cohort", () => {
+    for (const f of ["We joined YC W24.", "Y Combinator S25 batch", "YC F24", "YC X25", "Our plan for FY26 is break even.", "Our plan for FY 26.", "FY2026", "Launched in Q3 '25.", "H1 \u201925", "Techstars London '24", "Class of '25", "2025 batch", "2024 cohort"]) {
+      expect(couldHoldCapFigure(f), f).toBe(false);
+      expect(capHoldsIn(f, [24, 25, 26, 2024, 2025, 2026]), f).toBe(false);
+    }
+    // A count or a figure beside a letter is still held: "24 hires", "B24" names no batch.
+    for (const f of ["We made 24 hires.", "Model B24 sold 24 units.", "We have 25 SAFEs."]) expect(couldHoldCapFigure(f), f).toBe(true);
   });
 
   it("holds a decimal of three or more digits by its leading digits, rounded or cut short, within floating point", () => {

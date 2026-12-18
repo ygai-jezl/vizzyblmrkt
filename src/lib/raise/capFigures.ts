@@ -13,9 +13,11 @@ import { MEANINGS, type MeaningKey } from "@/lib/metrics/meanings";
  *   round or an old valuation (capValuesOf; `all` gives every row, for a caller that shows them).
  *   Never money raised (capCashRaised, left out on purpose, as decks show it), nor the count of
  *   SAFEs, nor a count under 10,000.
- * - A figure must show at least two significant digits: "$20M", "$19.9M", "1.2 million" and "10m"
- *   can match; "$1M" and "2 million" never do. It matches when the cap figure, rounded to the
- *   precision it shows, is it: $19,850,000 is "$20M" and "$19.9M", never "$19M".
+ * - A figure showing two or more significant digits matches when the cap figure, rounded to the
+ *   precision it shows, is it: $19,850,000 is "$20M" and "$19.9M", never "$19M". One showing one
+ *   significant digit counts only with a currency or a scale word, and then only exactly: "$2M",
+ *   "2 million" and "₹2 crore" match a cap figure of exactly that value, and a bare "2" never counts
+ *   (the owner's rule, round 11b).
  * - Money matches only with a currency shown, its own ("$" for any dollar, the yen sign for yen or yuan,
  *   "cents" for any, "US cents" for US dollars). A count matches only with none. A price per share
  *   matches only exactly, with a currency, in cents, or said "per share". A percent never matches.
@@ -42,7 +44,7 @@ import { MEANINGS, type MeaningKey } from "@/lib/metrics/meanings";
 export const CAP_MEANINGS_MATCHED = ["capFullyDiluted", "capAuthorizedShares", "capPoolReserved", "capPoolAvailable", "capFmvPerShare", "capPostMoney", "capConvertiblesInvested", "capNotesOutstanding"] as const satisfies readonly MeaningKey[];
 /** Counts below this would match ordinary numbers. */
 const SMALL_COUNT = 10_000;
-/** The fewest significant digits a figure shows to match. */
+/** The fewest significant digits a figure shows to match by rounding; fewer count only exactly, with a currency or a scale word (see fewDigitsCount). */
 const MIN_DIGITS = 2;
 /** Figures read today as one total across rows (each share class, each plan; the convertibles summary). */
 const TOTALS: ReadonlySet<string> = new Set(["capAuthorizedShares", "capPoolReserved", "capPoolAvailable", "capConvertiblesInvested", "capNotesOutstanding"]);
@@ -1351,6 +1353,10 @@ function joinOf(text: string, a: Figure, fd: Found, b: Figure, postShared: boole
 
 /** How many significant digits a reading shows: "$20M" two, "$1M" one, "$19,850,000" eight. */
 const shownDigits = (f: Pick<Reading, "value" | "precision">) => String(Math.round(f.value / f.precision)).replace(/^0+/, "").length;
+/** Whether a reading showing fewer than MIN_DIGITS counts at all: only with a currency or a scale word ("$2M", "2 million", "\u20b92 crore"; never a bare "2"). */
+const fewDigitsCount = (f: Reading) => f.currency !== null || (f.scale ?? 1) > 1;
+/** Whether a reading counts: enough significant digits, or fewer with a currency or a scale word. */
+const digitsCount = (f: Reading) => shownDigits(f) >= MIN_DIGITS || fewDigitsCount(f);
 
 /**
  * Whether a currency shown is the cap figure's: a "$" any dollar, a yen sign yen or yuan, cents any.
@@ -1361,10 +1367,11 @@ const sameCurrency = (shown: string | null, cap: string | null) => shown !== nul
 const near = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
 
 function textMatches(f: Reading, c: CapValue): boolean {
-  if (f.percent || f.value <= 0 || shownDigits(f) < MIN_DIGITS) return false;
+  if (f.percent || f.value <= 0 || !digitsCount(f)) return false;
   if (c.meaning === "capFmvPerShare") return (sameCurrency(f.currency, c.currency) || (f.currency === null && f.perShare)) && near(f.value, c.value);
   if (c.money ? !sameCurrency(f.currency, c.currency) : f.currency !== null || f.perShare) return false;
-  return near(Math.round(c.value / f.precision) * f.precision, f.value);
+  // One significant digit matches only exactly: "$2M" is $2,000,000, never $1,950,000.
+  return shownDigits(f) < MIN_DIGITS ? near(f.value, c.value) : near(Math.round(c.value / f.precision) * f.precision, f.value);
 }
 /** Whether a figure matches a cap figure: any of its readings does. */
 const figureMatches = (f: Figure, c: CapValue) => f.readings.some((r) => textMatches(r, c));
@@ -1385,7 +1392,7 @@ function valueMatches(v: { value: number; unit?: string; currency?: string | nul
  * word too ("PHP 45") counts only when `weakOk` says so: always for a person who can read the cap
  * table, and for one who can't only with a word for a price per share near it.
  */
-const couldMatch = (f: Reading, weakOk: () => boolean) => !f.percent && f.value > 0 && shownDigits(f) >= MIN_DIGITS && ((f.currency !== null && (!f.weak || weakOk())) || f.perShare || f.value >= SMALL_COUNT);
+const couldMatch = (f: Reading, weakOk: () => boolean) => !f.percent && f.value > 0 && digitsCount(f) && ((f.currency !== null && (!f.weak || weakOk())) || f.perShare || f.value >= SMALL_COUNT);
 
 /**
  * Words that say a price per share, in each language a brand writes in (src/lib/signals/markets.ts
@@ -1489,8 +1496,8 @@ function newIn(places: readonly CapPlace[], before: readonly CapPlace[]) {
 
 /**
  * Whether any place holds a figure new to it that could match a cap figure, with none read: money
- * with a currency or a count of 10,000 or more, showing at least two significant digits when it is
- * in words (a number typed matches by equality). When none does, there is nothing to read the cap
+ * with a currency or a count of 10,000 or more, showing at least two significant digits, or one with
+ * a currency or a scale word (a number typed matches by equality). When none does, there is nothing to read the cap
  * table for. Money from a code that is a word too ("PHP 45") counts for a person who can read the
  * cap table (`reader`), so the exact check decides for them, and for one who can't only with a per
  * share word near it (PER_SHARE_WORDS).
@@ -1543,7 +1550,7 @@ export interface CapReading {
 /**
  * Every figure in some words, read only, in order of where each starts, with every way each may be
  * read: the same figures the matcher reads, with their places as written, single digits and zero
- * included (the matcher's two significant digits apply to matching only). A number in two parts
+ * included (the matcher's rule on significant digits applies to matching only). A number in two parts
  * gives each part and one more figure for the whole, whose span covers both, so spans may overlap.
  */
 export function capFigureReadingsIn(text: string): ReadonlyArray<{ at: number; end: number; readings: readonly CapReading[] }> {

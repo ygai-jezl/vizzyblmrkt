@@ -104,14 +104,16 @@ describe("for a person who can't read the cap table", () => {
       before: [{ where: "wins.5", text: "We closed at $20M." }],
     };
     // Whether a number matches or not, the words are the same, so nothing read is given away: nothing is read.
+    // "$1M" shows one significant digit with a currency, so it counts (the owner's rule, round 11b).
     expect(await capTableIssues(ACME_MEMBER, write, d)).toEqual([
       { where: "wins.2", code: "cap_readers_only", words: READERS_ONLY },
+      { where: "wins.3", code: "cap_readers_only", words: READERS_ONLY },
       { where: "wins.4", code: "cap_readers_only", words: READERS_ONLY },
     ]);
     expect(reader).not.toHaveBeenCalled();
     expect(READERS_ONLY).toBe("Vizzy can't write numbers like this here for you, as only someone who can read the Carta connection can check them against the cap table. Take the number out, or ask an admin.");
     // A write with no number that could match goes through, without asking who may read.
-    expect(await capTableIssues(ACME_MEMBER, { places: [text("We passed $1M ARR")] }, d)).toEqual([]);
+    expect(await capTableIssues(ACME_MEMBER, { places: [text("We have 2 offices, 12% churn")] }, d)).toEqual([]);
     expect(d.access).toHaveBeenCalledTimes(1);
   });
 
@@ -188,7 +190,7 @@ describe("the check's budget", () => {
   it("reads only when a place holds a new figure that could match", async () => {
     const { d, reader } = deps();
     await capTableIssues(ACME, { places: [{ where: "slides.1.headline", text: "Our traction" }, { where: "slides.1.blocks.1", values: [{ value: 5, unit: "count" }] }] }, d);
-    await capTableIssues(ACME, { places: [text("We passed $1M ARR, 2 million bookings and 1,200 clinics.")] }, d);
+    await capTableIssues(ACME, { places: [text("We have 2 offices, 12% churn and 1,200 clinics.")] }, d);
     await capTableIssues(ACME, { places: [text("   ")] }, d);
     expect(reader).not.toHaveBeenCalled();
     await capTableIssues(ACME, { places: [text("$12.5M")] }, d);

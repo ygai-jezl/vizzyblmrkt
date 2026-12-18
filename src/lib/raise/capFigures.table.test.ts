@@ -1241,8 +1241,8 @@ const ROWS: Row[] = [
   ["USD:2000000", "Valoraci\u00f3n: 2 millones de d\u00f3lares", ["capPostMoney"], ["2 millones de d\u00f3lares"], true],
   ["INR:20000000", "Post money \u20b92 crore", ["capPostMoney"], ["\u20b92 crore"], true],
   ["USD:2000000", "We closed at two million dollars post", ["capPostMoney"], ["two million dollars"], true],
-  ["FD2M", "We have 2 million shares fully diluted", ["capFullyDiluted"], ["2 million"], true],
-  ["FD1024", "We have 2 million shares fully diluted", [], [], true],
+  ["FD2M", "We have 2 million shares fully diluted", ["capFullyDiluted"], ["2 million"], false, true],
+  ["FD1024", "We have 2 million shares fully diluted", [], [], false, true],
   ["USD:2000000", "$2M ARR", ["capPostMoney"], ["$2M"], true],
   ["CAP", "$2M ARR", [], [], true],
   ["SEED", "We have 2 offices", [], [], false],
@@ -1250,7 +1250,19 @@ const ROWS: Row[] = [
   ["F2", "Strike price $2", ["capFmvPerShare"], ["$2"], true],
   ["F240", "Strike price $2", [], [], true],
   ["F2", "Strike price: 2 per share", [], [], false],
-  ["SEED", "We hit 1 million downloads", [], [], true],
+  ["SEED", "We hit 1 million downloads", [], [], false, true],
+  // Round 11b, for a member who can't read the cap table: one significant digit could match only as money with both a currency and a scale word, or with a per share word; readers keep the owner's rule.
+  ["SEED", "Over 1 million downloads", [], [], false, true],
+  ["SEED", "1\u4e07\u4eba\u306e\u30e6\u30fc\u30b6\u30fc", [], [], false, true],
+  ["SEED", "Thanks a million", [], [], false, true],
+  ["SEED", "Half a million reasons", [], [], false, true],
+  ["SEED", "From $9 a month per seat", [], [], false, true],
+  ["SEED", "We charge $0.05 per message", [], [], false, true],
+  ["EUR:2000000", "Post money \u20ac2 million", ["capPostMoney"], ["\u20ac2 million"], true, true],
+  ["USD:2000000", "Post money 2 Mio. USD", ["capPostMoney"], ["2 Mio. USD"], true, true],
+  ["F2", "Exercise price: $2 a share", ["capFmvPerShare"], ["$2 a share"], true, true],
+  ["F2", "Option strike: $2", ["capFmvPerShare"], ["$2"], true, true],
+  ["FD2M", "Fully diluted: 2 million shares", ["capFullyDiluted"], ["2 million"], false, true],
 ];
 
 /**
@@ -1268,6 +1280,16 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["KRW:12000000000", "\uae30\uc5c5\uac00\uce58 120 \uc5b5 \uc6d0"], // Known limit: a space before a Korean scale.
   ["HUF:1500000", "1,5 milli\u00f3 forint"], // Known limit: Hungarian, not a brand language.
   ["C124", "twelve crore forty lakh"], // Known limit: crore and lakh in words.
+  ["FD2M", "We have 2 million shares fully diluted"],
+  ["FD1024", "We have 2 million shares fully diluted"],
+  ["SEED", "We hit 1 million downloads"],
+  ["SEED", "Over 1 million downloads"],
+  ["SEED", "1\u4e07\u4eba\u306e\u30e6\u30fc\u30b6\u30fc"],
+  ["SEED", "Thanks a million"],
+  ["SEED", "Half a million reasons"],
+  ["SEED", "From $9 a month per seat"],
+  ["SEED", "We charge $0.05 per message"],
+  ["FD2M", "Fully diluted: 2 million shares"],
 ];
 
 describe("the regression table: every input a reviewer has proved", () => {

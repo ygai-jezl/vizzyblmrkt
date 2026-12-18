@@ -22,8 +22,8 @@ import { MEANINGS, type MeaningKey } from "@/lib/metrics/meanings";
  * - Forms read here only (madeUpFigures in src/lib/raise/said/intro.ts keeps its own rule):
  *   - digits with comma, space, apostrophe or dot groups and decimals, and lakh groups
  *     ("15,00,000") only with the rupee sign or INR;
- *   - k, m, Mio., million(s), bn, b, billion(s), lakh(s) and crore(s), joined by a space or a
- *     hyphen; mm, mn and mln, and k, m or b after a space, only with a currency;
+ *   - k, m, Mio., mln, million(s), bn, b, billion(s), lakh(s) and crore(s), joined by a space or a
+ *     hyphen; mm and mn, and k, m or b after a space, only with a currency;
  *   - scientific notation, cents, and numbers in words ("twenty million", "nineteen point eight
  *     five million", "one and a half million", "a hundred and twenty thousand");
  *   - a currency before or after, in brackets or not, or after a hyphen ("12-million-dollar"): a
@@ -173,8 +173,9 @@ const fi = (w: keyof typeof FI, before = "") => FI[w].split(" ").map((x) => befo
  * singular after a number and agrees in every other case, always in the singular (FI). Left out:
  * short forms that are other words after a number ("12 t" and Swedish "12 tn" are tonnes), "real"
  * and "won", which are English words ("reais" and "Brazilian real" are read), and Chinese,
- * Japanese and Korean scales other than as HAN reads them. mm, mn, mln, mill, md, mds, mdr and mia
- * count only with a currency, and "mil" is read both ways (see digitsFound).
+ * Japanese and Korean scales other than as HAN reads them. mm, mn, mill, md, mds, mdr and mia
+ * count only with a currency, and "mil" is read both ways (see digitsFound). mln, Mln. and mln.,
+ * the standard short form in Polish, Dutch, Italian and others, is a million for a count too.
  */
 export const FIGURE_WORDS: Readonly<Record<string, FigureWords>> = {
   en: {
@@ -444,10 +445,10 @@ const SCALES: Record<string, number> = {
   万: 1e4, 萬: 1e4, 만: 1e4, 億: 1e8, 亿: 1e8, 억: 1e8, 千万: 1e7, 千萬: 1e7, 천만: 1e7, 百万: 1e6, 百萬: 1e6, 백만: 1e6, 千: 1e3, 천: 1e3,
 };
 /** Units that read as a scale only with a currency shown: "3mm aligners" and "10 m" are lengths, "10 mi" miles and "10 bin" bins. */
-const NEEDS_CURRENCY = new Set(["mm", "mn", "mln", "mill", "mi", "bi", "bin", "bil", "bln", "md", "mds", "mdr", "mia"]);
+const NEEDS_CURRENCY = new Set(["mm", "mn", "mill", "mi", "bi", "bin", "bil", "bln", "md", "mds", "mdr", "mia"]);
 /** Units that read as a scale only with rupees shown: "15 L" is litres otherwise. */
 const RUPEES_ONLY = new Set(["cr", "crs", "lac", "lacs", "l", "\u0915\u0930\u094b\u0921\u093c", "\u0932\u093e\u0916"]);
-const SHORT_UNITS = new Set(["k", "m", "b", "mm", "mn", "mln"]);
+const SHORT_UNITS = new Set(["k", "m", "b", "mm", "mn"]);
 /** Units that read as a scale only in Brazilian reals or with US$ ("R$ 12 mi", "US$ 1,2 bi", "12 mi BRL"). */
 const BRAZILIAN = new Set(["mi", "bi"]);
 
@@ -898,7 +899,7 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
         // Lakh groups are read only as rupees.
         if (LAKHS.test(num) && currency !== "INR") return { readings: [], end: expEnd };
         let unit = unitRaw;
-        // A short unit after a space or a hyphen, or mm, mn, mln, mil, mill, mi, bi and bin, is a scale only with a currency (mi and bi only in reals or US$),
+        // A short unit after a space or a hyphen, or mm, mn, mil, mill, mi, bi and bin, is a scale only with a currency (mi and bi only in reals or US$),
         // Cr, L or lacs only with rupees, and a count after a rupee code takes no Indian scale.
         if (unit && ((!currency && (NEEDS_CURRENCY.has(unit) || (SHORT_UNITS.has(unit) && gap))) || (RUPEES_ONLY.has(unit) && currency !== "INR") || (!currency && how.rupeeSaid && INDIAN.has(unit)))) unit = "";
         // An m with a square or a cube right after it and no currency is an area or a volume ("10m²", "120m²", "10m³"); a footnote after money stays ("$12M²").

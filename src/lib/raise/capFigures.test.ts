@@ -586,7 +586,7 @@ describe("a thousand and a million in every language a brand writes in", () => {
 });
 
 /** Short forms that are a scale only with a currency ("12 k" after a space, "12 mm", "12 Md"), as digitsFound reads them. */
-const WITH_CURRENCY = new Set(["k", "m", "b", "mm", "mn", "mln", "mill", "md", "mds", "mdr", "mia", "mi", "bi", "bil", "bln"]);
+const WITH_CURRENCY = new Set(["k", "m", "b", "mm", "mn", "mill", "md", "mds", "mdr", "mia", "mi", "bi", "bil", "bln"]);
 const near = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b));
 const readsAs = (text: string, value: number, currency: string | null) => capFigureReadingsIn(text).some((f) => f.readings.some((r) => near(r.value, value) && r.currency === currency));
 

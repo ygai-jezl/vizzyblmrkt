@@ -1232,8 +1232,6 @@ const ROWS: Row[] = [
  * the Known limits in the pull request that adds the matcher, each with its reason.
  */
 const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
-  ["CAP", "10.0 Mln. users"],
-  ["FD1024", "10.24 mln shares"],
   ["CAP", "$19 million, 850 thousand"], // Known limit: a join across a comma.
   ["CAP", "$19 million and 850 thousand"], // Known limit: a join across "and".
   ["CAP", "nineteen million, eight hundred and fifty thousand dollars"], // Known limit: a join across a comma.
@@ -1243,12 +1241,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["KRW:12000000000", "\uae30\uc5c5\uac00\uce58 120 \uc5b5 \uc6d0"], // Known limit: a space before a Korean scale.
   ["HUF:1500000", "1,5 milli\u00f3 forint"], // Known limit: Hungarian, not a brand language.
   ["C124", "twelve crore forty lakh"], // Known limit: crore and lakh in words.
-  ["SEED", "W pe\u0142ni rozwodnione: 10,24 mln akcji"],
-  ["SEED", "Volledig verwaterd: 10,24 mln aandelen"],
-  ["SEED", "Totale diluito: 10,24 Mln. di azioni"],
-  ["SEED", "Pula opcji: 1,5 mln. akcji"],
-  ["SEED", "Optiepool: 1,5 MLN aandelen"],
-  ["SEED", "Fully diluted: 10.24 mln shares"],
   ["SEED", "Unit 12, 410 Old Street"],
   ["SEED", "Drottninggatan 12, 111 51 Stockholm"],
 ];

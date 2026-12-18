@@ -1389,6 +1389,35 @@ const ROWS: Row[] = [
   ["USD:24600000", "Valuaci\u00f3n: 24.6 MDD", ["capPostMoney"], ["24.6 MDD"], true],
   ["USD:24600000", "Valuaci\u00f3n de 24.6 mdd", ["capPostMoney"], ["24.6 mdd"], true],
   ["USD:12000000", "\u8a55\u4fa1\u984d\u306f12\u30df\u30ea\u30aa\u30f3\u30c9\u30eb", ["capPostMoney"], ["12\u30df\u30ea\u30aa\u30f3\u30c9\u30eb"], true],
+  ["EUR:22000000", "Waardering: twee\u00ebntwintig miljoen euro", ["capPostMoney"], ["twee\u00ebntwintig miljoen euro"], true],
+  ["EUR:22000000", "Valutazione: ventidue milioni di euro", ["capPostMoney"], ["ventidue milioni di euro"], true],
+  ["SEK:22000000", "V\u00e4rdering: tjugotv\u00e5 miljoner kronor", ["capPostMoney"], ["tjugotv\u00e5 miljoner kronor"], true],
+  ["SEK:6000000", "V\u00e4rdering: sex miljoner kronor", ["capPostMoney"], ["sex miljoner kronor"], true],
+  ["DKK:22000000", "V\u00e6rdians\u00e6ttelse: toogtyve millioner kroner", ["capPostMoney"], ["toogtyve millioner kroner"], true],
+  ["NOK:28000000", "Verdsettelse: tjue\u00e5tte millioner kroner", ["capPostMoney"], ["tjue\u00e5tte millioner kroner"], true],
+  ["BRL:22000000", "Avalia\u00e7\u00e3o: vinte e dois milh\u00f5es de reais", ["capPostMoney"], ["vinte e dois milh\u00f5es de reais"], true],
+  ["PLN:22000000", "Wycena: dwadzie\u015bcia dwa miliony z\u0142otych", ["capPostMoney"], ["dwadzie\u015bcia dwa miliony z\u0142otych"], true],
+  ["PLN:800000000", "Wycena: osiemset milion\u00f3w z\u0142otych", ["capPostMoney"], ["osiemset milion\u00f3w z\u0142otych"], true],
+  ["EUR:22000000", "Arvostus: kaksikymment\u00e4kaksi miljoonaa euroa", ["capPostMoney"], ["kaksikymment\u00e4kaksi miljoonaa euroa"], true],
+  ["EUR:18000000", "Arvostettiin kahdeksallatoista miljoonalla eurolla.", ["capPostMoney"], ["kahdeksallatoista miljoonalla eurolla"], true],
+  ["EUR:8000000", "Kahdeksan miljoonan euron arvostus", ["capPostMoney"], ["Kahdeksan miljoonan euron"], true],
+  ["EUR:97000000", "Valorisation : quatre-vingt-dix-sept millions d\u2019euros", ["capPostMoney"], ["quatre-vingt-dix-sept millions d\u2019euros"], true],
+  ["EUR:71000000", "Valorisation : soixante et onze millions d\u2019euros", ["capPostMoney"], ["soixante et onze millions d\u2019euros"], true],
+  ["EUR:80000000", "Valorisation : quatre-vingts millions d\u2019euros", ["capPostMoney"], ["quatre-vingts millions d\u2019euros"], true],
+  ["USD:250000000", "Valoraci\u00f3n: doscientos cincuenta millones de d\u00f3lares", ["capPostMoney"], ["doscientos cincuenta millones de d\u00f3lares"], true],
+  ["USD:1000000", "Post money: eine Million Dollar", ["capPostMoney"], ["eine Million Dollar"], true],
+  ["EUR:8000000", "Bewertung zwischen acht und zehn Millionen Euro", ["capPostMoney"], ["acht"], true],
+  ["USD:30000000", "entre treinta y cuarenta millones de d\u00f3lares", ["capPostMoney"], ["treinta"], true],
+  ["E750", "SAFEs: siebenhundertf\u00fcnfzigtausend Euro", ["capConvertiblesInvested"], ["siebenhundertf\u00fcnfzigtausend Euro"], true],
+  ["E750", "SAFE: settecentocinquantamila euro", ["capConvertiblesInvested"], ["settecentocinquantamila euro"], true],
+  ["Q750", "Wir haben siebenhundertf\u00fcnfzigtausend Optionen reserviert.", ["capPoolReserved"], ["siebenhundertf\u00fcnfzigtausend"], true],
+  ["USD:199600000", "Valoraci\u00f3n: doscientos millones de d\u00f3lares", [], [], true],
+  ["USD:199600000", "Valuation: two hundred million dollars", [], [], true],
+  ["CAP", "We grew to million-dollar ARR.", [], [], false],
+  ["CAP", "\u00dcber acht Millionen Nutzer", [], [], false, true],
+  ["CAP", "Das Team hat zw\u00f6lf Mitarbeiter und acht Standorte.", [], [], false],
+  ["CAP", "Wir wachsen zwischen zwei und zwanzig Millionen Nutzer im Jahr.", [], [], true],
+  ["SEED", "Elf Freunde m\u00fcsst ihr sein.", [], [], false],
 ];
 
 /**
@@ -1409,25 +1438,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["F085", "Strike of 85c"], // Known limit: cents written as c.
   ["S1250", "L\u00f6senpriset \u00e4r 12:50 kr per aktie."], // Known limit: Swedish kronor written with a colon.
   ["SEED", "Liga: 12 200 000 18 equipos"], // Known limit: space groups followed by a short group, read as a phone number.
-  ["EUR:8000000", "Post money: acht Millionen Euro"],
-  ["EUR:12000000", "Wir haben zw\u00f6lf Millionen Euro eingesammelt."],
-  ["EUR:200000000", "Bewertung: zweihundert Millionen Euro"],
-  ["USD:8000000", "Valoraci\u00f3n: ocho millones de d\u00f3lares"],
-  ["USD:32000000", "Valoraci\u00f3n: treinta y dos millones de d\u00f3lares"],
-  ["USD:22000000", "Valoraci\u00f3n: veintid\u00f3s millones de d\u00f3lares"],
-  ["EUR:8000000", "Valorisation : huit millions d\u2019euros"],
-  ["EUR:22000000", "Valorisation : vingt-deux millions d\u2019euros"],
-  ["EUR:8000000", "Waardering: acht miljoen euro"],
-  ["EUR:8000000", "Valutazione: otto milioni di euro"],
-  ["BRL:8000000", "Avalia\u00e7\u00e3o: oito milh\u00f5es de reais"],
-  ["SEK:8000000", "V\u00e4rdering: \u00e5tta miljoner kronor"],
-  ["NOK:8000000", "Verdsettelse: \u00e5tte millioner kroner"],
-  ["DKK:8000000", "V\u00e6rdians\u00e6ttelse: otte millioner kroner"],
-  ["EUR:8000000", "Arvostus: kahdeksan miljoonaa euroa"],
-  ["EUR:8000000", "Arvostettiin kahdeksalla miljoonalla eurolla."],
-  ["PLN:8000000", "Wycena: osiem milion\u00f3w z\u0142otych"],
-  ["PLN:8000000", "Pozyskali\u015bmy ponad o\u015bmiu milion\u00f3w z\u0142otych."],
-  ["EUR:23000000", "Bewertung: dreiundzwanzig Millionen Euro"], // Known limit: German number words in one compound.
 ];
 
 describe("the regression table: every input a reviewer has proved", () => {

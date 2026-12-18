@@ -150,6 +150,28 @@ export type FigureWords = {
    * for any dollar, "kr" for any krona or krone, "fr" for any franc and "peso" for any peso.
    */
   money: Readonly<Record<string, readonly string[]>>;
+  /** The language's number words, read before its scale words (see NumberWords). English has WORDS instead. */
+  numbers?: NumberWords;
+};
+
+/**
+ * A brand language's words for a number, read only right before one of the language's scale words
+ * ("acht Millionen Euro", "ośmiu milionów złotych", "huit millions d'euros"), never alone ("zwölf
+ * Euro" stays words). From the language's grammar: zero to twenty, each ten and a hundred in their
+ * standard forms and in every form they take before a scale word, and the hundreds where the language
+ * says them in one word. Parts join as the language writes them: in one word ("zweihundert",
+ * "dreiundzwanzig", "tjugotvå", "ventidue", "kaksikymmentäkaksi"), with a hyphen ("vingt-deux") or
+ * with spaces ("treinta y dos", "dwadzieścia dwa"). A form with a hyphen is read from its parts.
+ */
+export type NumberWords = {
+  /** Each number's forms by its value, with a space between forms. */
+  words: Readonly<Record<number, string>>;
+  /** The words that join a ten and a one, or the hundreds and the rest ("treinta y dos", "vingt et un", "cento e vinte"), with a space between them. */
+  and?: string;
+  /** Whether a one comes before its ten, joined inside one word ("dreiundzwanzig", "drieëntwintig", "toogtyve"); apart they are two numbers ("zwischen zwei und zwanzig"). */
+  onesFirst?: boolean;
+  /** The tens a teen follows to make the number between them (French "soixante-douze" 72, "quatre-vingt-onze" 91). */
+  teensAfter?: readonly number[];
 };
 
 /** Finnish words in their singular cases, nominative to abessive: a number's case goes on the words after it, always in the singular ("19,85 miljoonaa dollaria", "miljoonan euron", "miljoonalla eurolla"). */
@@ -162,6 +184,42 @@ const FI = {
   kruunu: "kruunu kruunun kruunua kruunussa kruunusta kruunuun kruunulla kruunulta kruunulle kruununa kruunuksi kruunutta",
 } satisfies Record<string, string>;
 const fi = (w: keyof typeof FI, before = "") => FI[w].split(" ").map((x) => before + x);
+
+/**
+ * Finnish numbers in the same twelve cases, nominative to abessive. A number agrees with the scale
+ * word after it ("kahdeksan miljoonaa", "kahdeksalla miljoonalla"); a teen adds "toista" to its one
+ * in any case ("kahdeksantoista", "kahdeksallatoista"), a ten puts ten in the same case after its one,
+ * the partitive in the nominative ("kaksikymmentä", "kahdellakymmenellä"), and a hundred is its one
+ * and "sata" ("kaksisataa"), read from the two words.
+ */
+const FI_NUMBERS: readonly string[] = [
+  "nolla nollan nollaa nollassa nollasta nollaan nollalla nollalta nollalle nollana nollaksi nollatta",
+  "yksi yhden yhtä yhdessä yhdestä yhteen yhdellä yhdeltä yhdelle yhtenä yhdeksi yhdettä",
+  "kaksi kahden kahta kahdessa kahdesta kahteen kahdella kahdelta kahdelle kahtena kahdeksi kahdetta",
+  "kolme kolmen kolmea kolmessa kolmesta kolmeen kolmella kolmelta kolmelle kolmena kolmeksi kolmetta",
+  "neljä neljän neljää neljässä neljästä neljään neljällä neljältä neljälle neljänä neljäksi neljättä",
+  "viisi viiden viittä viidessä viidestä viiteen viidellä viideltä viidelle viitenä viideksi viidettä",
+  "kuusi kuuden kuutta kuudessa kuudesta kuuteen kuudella kuudelta kuudelle kuutena kuudeksi kuudetta",
+  "seitsemän seitsemän seitsemää seitsemässä seitsemästä seitsemään seitsemällä seitsemältä seitsemälle seitsemänä seitsemäksi seitsemättä",
+  "kahdeksan kahdeksan kahdeksaa kahdeksassa kahdeksasta kahdeksaan kahdeksalla kahdeksalta kahdeksalle kahdeksana kahdeksaksi kahdeksatta",
+  "yhdeksän yhdeksän yhdeksää yhdeksässä yhdeksästä yhdeksään yhdeksällä yhdeksältä yhdeksälle yhdeksänä yhdeksäksi yhdeksättä",
+  "kymmenen kymmenen kymmentä kymmenessä kymmenestä kymmeneen kymmenellä kymmeneltä kymmenelle kymmenenä kymmeneksi kymmenettä",
+];
+const FI_SATA = "sata sadan sataa sadassa sadasta sataan sadalla sadalta sadalle satana sadaksi sadatta";
+function finnishNumbers(): Record<number, string> {
+  const cases = FI_NUMBERS.map((x) => x.split(" "));
+  const tenAfterOne = cases[10]!.map((x, c) => (c === 0 ? cases[10]![2]! : x));
+  const out: Record<number, string> = Object.fromEntries(cases.map((forms, v) => [v, forms.join(" ")]));
+  for (let one = 1; one <= 9; one++) {
+    out[10 + one] = cases[one]!.map((x) => `${x}toista`).join(" ");
+    if (one >= 2) out[one * 10] = cases[one]!.map((x, c) => x + tenAfterOne[c]).join(" ");
+  }
+  out[100] = FI_SATA;
+  return out;
+}
+/** Italian tens drop their last vowel before uno and otto ("ventuno", "trentotto"). */
+const IT_TENS: Record<number, string> = { 20: "venti", 30: "trenta", 40: "quaranta", 50: "cinquanta", 60: "sessanta", 70: "settanta", 80: "ottanta", 90: "novanta" };
+const italianElided = () => Object.fromEntries(Object.entries(IT_TENS).flatMap(([t, w]) => [[Number(t) + 1, `${w.slice(0, -1)}uno`], [Number(t) + 8, `${w.slice(0, -1)}otto`]]));
 
 /**
  * Each brand language's words for a figure (src/lib/signals/markets.ts LANGUAGES): a thousand, a
@@ -179,7 +237,9 @@ const fi = (w: keyof typeof FI, before = "") => FI[w].split(" ").map((x) => befo
  * with no dot count only with a currency, and "mil" is read both ways (see digitsFound). mln, Mln.
  * and mln., the standard short form in Polish, Dutch, Italian and others, and "mill." with its dot,
  * the short form in Norwegian and Spanish, are a million for a count too. Polish "dol." is dollars,
- * as the press writes it ("24,6 mln dol.").
+ * as the press writes it ("24,6 mln dol."). Each language but English, Japanese and Korean has its
+ * number words too (NumberWords); English reads them with WORDS, and Japanese and Korean number words
+ * ("八億円") are a known limit.
  */
 export const FIGURE_WORDS: Readonly<Record<string, FigureWords>> = {
   en: {
@@ -210,6 +270,15 @@ export const FIGURE_WORDS: Readonly<Record<string, FigureWords>> = {
       CHF: ["Franken", "Schweizer Franken"],
       GBP: ["Pfund Sterling", "britische Pfund", "britischen Pfund"],
     },
+    numbers: {
+      words: {
+        0: "null", 1: "ein eine einen einem einer eines eins", 2: "zwei zwo", 3: "drei", 4: "vier", 5: "fünf", 6: "sechs", 7: "sieben", 8: "acht", 9: "neun", 10: "zehn",
+        11: "elf", 12: "zwölf", 13: "dreizehn", 14: "vierzehn", 15: "fünfzehn", 16: "sechzehn", 17: "siebzehn", 18: "achtzehn", 19: "neunzehn", 20: "zwanzig",
+        30: "dreißig dreissig", 40: "vierzig", 50: "fünfzig", 60: "sechzig", 70: "siebzig", 80: "achtzig", 90: "neunzig", 100: "hundert",
+      },
+      and: "und",
+      onesFirst: true,
+    },
   },
   fr: {
     thousand: ["mille", "millier", "milliers", "k"],
@@ -224,12 +293,30 @@ export const FIGURE_WORDS: Readonly<Record<string, FigureWords>> = {
       CHF: ["franc suisse", "francs suisses"],
       GBP: ["livre sterling", "livres sterling"],
     },
+    numbers: {
+      words: {
+        0: "zéro", 1: "un une", 2: "deux", 3: "trois", 4: "quatre", 5: "cinq", 6: "six", 7: "sept", 8: "huit", 9: "neuf", 10: "dix",
+        11: "onze", 12: "douze", 13: "treize", 14: "quatorze", 15: "quinze", 16: "seize", 17: "dix-sept", 18: "dix-huit", 19: "dix-neuf", 20: "vingt vingts",
+        30: "trente", 40: "quarante", 50: "cinquante", 60: "soixante", 70: "soixante-dix septante", 80: "quatre-vingt quatre-vingts huitante octante", 90: "quatre-vingt-dix nonante", 100: "cent cents",
+      },
+      and: "et",
+      teensAfter: [60, 80],
+    },
   },
   nl: {
     thousand: ["duizend"],
     million: ["miljoen", "miljoenen", "mln."],
     billion: ["miljard", "miljarden", "mld.", "mrd."],
     money: { $: ["dollar", "dollars"], USD: ["Amerikaanse dollar", "Amerikaanse dollars"], EUR: ["euro", "euro's"] },
+    numbers: {
+      words: {
+        0: "nul", 1: "een één", 2: "twee", 3: "drie", 4: "vier", 5: "vijf", 6: "zes", 7: "zeven", 8: "acht", 9: "negen", 10: "tien",
+        11: "elf", 12: "twaalf", 13: "dertien", 14: "veertien", 15: "vijftien", 16: "zestien", 17: "zeventien", 18: "achttien", 19: "negentien", 20: "twintig",
+        30: "dertig", 40: "veertig", 50: "vijftig", 60: "zestig", 70: "zeventig", 80: "tachtig", 90: "negentig", 100: "honderd",
+      },
+      and: "en ën",
+      onesFirst: true,
+    },
   },
   es: {
     thousand: ["mil"],
@@ -242,6 +329,16 @@ export const FIGURE_WORDS: Readonly<Record<string, FigureWords>> = {
       peso: ["peso", "pesos"],
       MXN: ["peso mexicano", "pesos mexicanos"],
       GBP: ["libra esterlina", "libras esterlinas"],
+    },
+    numbers: {
+      words: {
+        0: "cero", 1: "uno un una", 2: "dos", 3: "tres", 4: "cuatro", 5: "cinco", 6: "seis", 7: "siete", 8: "ocho", 9: "nueve", 10: "diez",
+        11: "once", 12: "doce", 13: "trece", 14: "catorce", 15: "quince", 16: "dieciséis dieciseis", 17: "diecisiete", 18: "dieciocho", 19: "diecinueve", 20: "veinte",
+        21: "veintiuno veintiún veintiun veintiuna", 22: "veintidós veintidos", 23: "veintitrés veintitres", 24: "veinticuatro", 25: "veinticinco", 26: "veintiséis veintiseis", 27: "veintisiete", 28: "veintiocho", 29: "veintinueve",
+        30: "treinta", 40: "cuarenta", 50: "cincuenta", 60: "sesenta", 70: "setenta", 80: "ochenta", 90: "noventa", 100: "cien ciento",
+        200: "doscientos doscientas", 300: "trescientos trescientas", 400: "cuatrocientos cuatrocientas", 500: "quinientos quinientas", 600: "seiscientos seiscientas", 700: "setecientos setecientas", 800: "ochocientos ochocientas", 900: "novecientos novecientas",
+      },
+      and: "y",
     },
   },
   it: {
@@ -256,6 +353,13 @@ export const FIGURE_WORDS: Readonly<Record<string, FigureWords>> = {
       CHF: ["franco svizzero", "franchi svizzeri"],
       GBP: ["sterlina", "sterline"],
     },
+    numbers: {
+      words: {
+        0: "zero", 1: "uno un una", 2: "due", 3: "tre tré", 4: "quattro", 5: "cinque", 6: "sei", 7: "sette", 8: "otto", 9: "nove", 10: "dieci",
+        11: "undici", 12: "dodici", 13: "tredici", 14: "quattordici", 15: "quindici", 16: "sedici", 17: "diciassette", 18: "diciotto", 19: "diciannove",
+        ...IT_TENS, ...italianElided(), 100: "cento",
+      },
+    },
   },
   pt: {
     thousand: ["mil", "milhar", "milhares"],
@@ -267,24 +371,59 @@ export const FIGURE_WORDS: Readonly<Record<string, FigureWords>> = {
       EUR: ["euro", "euros"],
       BRL: ["reais", "real brasileiro", "reais brasileiros"],
     },
+    numbers: {
+      words: {
+        0: "zero", 1: "um uma", 2: "dois duas", 3: "três tres", 4: "quatro", 5: "cinco", 6: "seis", 7: "sete", 8: "oito", 9: "nove", 10: "dez",
+        11: "onze", 12: "doze", 13: "treze", 14: "catorze quatorze", 15: "quinze", 16: "dezesseis dezasseis", 17: "dezessete dezassete", 18: "dezoito", 19: "dezenove dezanove", 20: "vinte",
+        30: "trinta", 40: "quarenta", 50: "cinquenta", 60: "sessenta", 70: "setenta", 80: "oitenta", 90: "noventa", 100: "cem cento",
+        200: "duzentos duzentas", 300: "trezentos trezentas", 400: "quatrocentos quatrocentas", 500: "quinhentos quinhentas", 600: "seiscentos seiscentas", 700: "setecentos setecentas", 800: "oitocentos oitocentas", 900: "novecentos novecentas",
+      },
+      and: "e",
+    },
   },
   sv: {
     thousand: ["tusen"],
     million: ["miljon", "miljoner", "milj.", "mn."],
     billion: ["miljard", "miljarder", "md", "mdr"],
     money: { $: ["dollar", "dollarn"], USD: ["amerikansk dollar", "amerikanska dollar"], EUR: ["euro", "euron"], SEK: ["krona", "kronor", "kronan", "svensk krona", "svenska kronor"], kr: ["kr", "kr."] },
+    numbers: {
+      words: {
+        0: "noll", 1: "en ett", 2: "två", 3: "tre", 4: "fyra", 5: "fem", 6: "sex", 7: "sju", 8: "åtta", 9: "nio", 10: "tio",
+        11: "elva", 12: "tolv", 13: "tretton", 14: "fjorton", 15: "femton", 16: "sexton", 17: "sjutton", 18: "arton", 19: "nitton", 20: "tjugo",
+        30: "trettio", 40: "fyrtio", 50: "femtio", 60: "sextio", 70: "sjuttio", 80: "åttio", 90: "nittio", 100: "hundra",
+      },
+      and: "och",
+    },
   },
   nb: {
     thousand: ["tusen"],
     million: ["million", "millioner", "mill."],
     billion: ["milliard", "milliarder", "mrd."],
     money: { $: ["dollar", "dollaren"], USD: ["amerikansk dollar", "amerikanske dollar"], EUR: ["euro", "euroen"], kr: ["krone", "kroner", "kr", "kr."], NOK: ["norsk krone", "norske kroner"] },
+    numbers: {
+      words: {
+        0: "null", 1: "en ett én ei", 2: "to", 3: "tre", 4: "fire", 5: "fem", 6: "seks", 7: "sju syv", 8: "åtte", 9: "ni", 10: "ti",
+        11: "elleve", 12: "tolv", 13: "tretten", 14: "fjorten", 15: "femten", 16: "seksten", 17: "sytten", 18: "atten", 19: "nitten", 20: "tjue tyve",
+        30: "tretti tredve", 40: "førti", 50: "femti", 60: "seksti", 70: "sytti", 80: "åtti", 90: "nitti", 100: "hundre",
+      },
+      and: "og",
+      onesFirst: true,
+    },
   },
   da: {
     thousand: ["tusind", "tusinde"],
     million: ["million", "millioner", "mio."],
     billion: ["milliard", "milliarder", "mia."],
     money: { $: ["dollar", "dollaren"], USD: ["amerikansk dollar", "amerikanske dollar"], EUR: ["euro", "euroen"], kr: ["krone", "kroner", "kr", "kr."], DKK: ["dansk krone", "danske kroner"] },
+    numbers: {
+      words: {
+        0: "nul", 1: "en et én ét", 2: "to", 3: "tre", 4: "fire", 5: "fem", 6: "seks", 7: "syv", 8: "otte", 9: "ni", 10: "ti",
+        11: "elleve", 12: "tolv", 13: "tretten", 14: "fjorten", 15: "femten", 16: "seksten", 17: "sytten", 18: "atten", 19: "nitten", 20: "tyve",
+        30: "tredive", 40: "fyrre fyrretyve", 50: "halvtreds halvtredsindstyve", 60: "tres tresindstyve", 70: "halvfjerds halvfjerdsindstyve", 80: "firs firsindstyve", 90: "halvfems halvfemsindstyve", 100: "hundrede",
+      },
+      and: "og",
+      onesFirst: true,
+    },
   },
   fi: {
     thousand: [...fi("tuhat"), "tuh."],
@@ -299,6 +438,7 @@ export const FIGURE_WORDS: Readonly<Record<string, FigureWords>> = {
       NOK: fi("kruunu", "Norjan "),
       DKK: fi("kruunu", "Tanskan "),
     },
+    numbers: { words: finnishNumbers() },
   },
   pl: {
     thousand: ["tysiąc", "tysiąca", "tysiącowi", "tysiącem", "tysiącu", "tysiące", "tysięcy", "tysiącom", "tysiącami", "tysiącach", "tys."],
@@ -312,6 +452,17 @@ export const FIGURE_WORDS: Readonly<Record<string, FigureWords>> = {
         "zł", "złoty", "złotego", "złotemu", "złotym", "złote", "złotych", "złotymi", "złoty polski", "złotego polskiego", "złote polskie", "złotych polskich",
         "złotówka", "złotówki", "złotówce", "złotówkę", "złotówką", "złotówek", "złotówkom", "złotówkami", "złotówkach",
       ],
+    },
+    numbers: {
+      words: {
+        0: "zero zera zeru zerem zerze", 1: "jeden jedna jedno jednego jednej jednemu jednym jedną", 2: "dwa dwie dwóch dwu dwom dwóm dwoma dwiema", 3: "trzy trzech trzem trzema", 4: "cztery czterech czterem czterema",
+        5: "pięć pięciu pięcioma", 6: "sześć sześciu sześcioma", 7: "siedem siedmiu siedmioma", 8: "osiem ośmiu ośmioma", 9: "dziewięć dziewięciu dziewięcioma", 10: "dziesięć dziesięciu dziesięcioma",
+        11: "jedenaście jedenastu jedenastoma", 12: "dwanaście dwunastu dwunastoma", 13: "trzynaście trzynastu trzynastoma", 14: "czternaście czternastu czternastoma", 15: "piętnaście piętnastu piętnastoma",
+        16: "szesnaście szesnastu szesnastoma", 17: "siedemnaście siedemnastu siedemnastoma", 18: "osiemnaście osiemnastu osiemnastoma", 19: "dziewiętnaście dziewiętnastu dziewiętnastoma", 20: "dwadzieścia dwudziestu dwudziestoma",
+        30: "trzydzieści trzydziestu trzydziestoma", 40: "czterdzieści czterdziestu czterdziestoma", 50: "pięćdziesiąt pięćdziesięciu pięćdziesięcioma", 60: "sześćdziesiąt sześćdziesięciu sześćdziesięcioma",
+        70: "siedemdziesiąt siedemdziesięciu siedemdziesięcioma", 80: "osiemdziesiąt osiemdziesięciu osiemdziesięcioma", 90: "dziewięćdziesiąt dziewięćdziesięciu dziewięćdziesięcioma", 100: "sto stu stoma",
+        200: "dwieście dwustu dwustoma", 300: "trzysta trzystu trzystoma", 400: "czterysta czterystu czterystoma", 500: "pięćset pięciuset", 600: "sześćset sześciuset", 700: "siedemset siedmiuset", 800: "osiemset ośmiuset", 900: "dziewięćset dziewięciuset",
+      },
     },
   },
   ja: {
@@ -1095,6 +1246,227 @@ function wordFigure(raw: string): { value: number; precision: number; decimals: 
   return value > 0 ? { value, precision, decimals: said, big: !current && !decimals && lastBig ? lastBig : undefined } : null;
 }
 
+/** One brand language's number words as the reader looks them up (see NumberWords). */
+type NumberLang = {
+  /** Each word, or part of one, in lower case: its value, or "and" for a word that joins two parts. */
+  parts: Map<string, number | "and">;
+  longest: number;
+  /** Parts that make one number when written together ("dix-sept" 17, "quatre-vingt-dix" 90), longest first. */
+  runs: { parts: number[]; value: number }[];
+  /** The language's scale words in lower case with no dots, three letters or more ("millionen", "mio", "milionów"), with and without accents. */
+  scales: Set<string>;
+  /** Its words for a thousand that a number may end in, in one word ("zweitausend", "duemila", "kaksituhatta"). */
+  thousands: string[];
+  words: NumberWords;
+};
+const withoutMarks = (w: string) => w.normalize("NFD").replace(/\p{M}/gu, "").normalize("NFC");
+const scaleKeys = (list: readonly string[]) => list.map((w) => w.replace(/\./g, "").toLowerCase()).filter((w) => /^\p{L}{3,}$/u.test(w));
+const NUMBER_LANGS: readonly NumberLang[] = Object.values(FIGURE_WORDS).flatMap((fw) => {
+  const words = fw.numbers;
+  if (!words) return [];
+  const parts = new Map<string, number | "and">();
+  const hyphened: [string, number][] = [];
+  for (const [v, forms] of Object.entries(words.words)) {
+    for (const form of forms.split(" ").map((x) => x.toLowerCase())) {
+      if (form.includes("-")) hyphened.push([form, Number(v)]);
+      else parts.set(form, Number(v));
+    }
+  }
+  for (const a of (words.and ?? "").split(" ").filter(Boolean)) parts.set(a, "and");
+  const runs = hyphened.map(([form, value]) => ({ parts: form.split("-").map((p) => parts.get(p)), value })).filter((r): r is { parts: number[]; value: number } => r.parts.every((p) => typeof p === "number"));
+  runs.sort((a, b) => b.parts.length - a.parts.length);
+  const scales = scaleKeys([...fw.thousand, ...fw.million, ...fw.billion]);
+  const thousands = fw.thousand.filter((w) => !w.includes(".")).map((w) => w.toLowerCase()).filter((w) => /^\p{L}{4,}$/u.test(w));
+  return [{ parts, longest: Math.max(...[...parts.keys()].map((k) => k.length)), runs, scales: new Set([...scales, ...scales.map(withoutMarks)]), thousands, words }];
+});
+/** Any word ending in a thousand a number may be fused with. */
+const ENDS_IN_THOUSAND = new RegExp(`(?:${[...new Set(NUMBER_LANGS.flatMap((l) => l.thousands))].join("|")})$`, "u");
+/** Words between the two bounds of a range said in words ("acht bis zehn", "entre treinta y cuarenta"), as RANGE_TO and BETWEEN have them. */
+const RANGE_WORDS = new Set(["bis", "und", "oder", "à", "et", "ou", "tot", "en", "a", "al", "y", "o", "e", "até", "till", "och", "eller", "til", "og", "ja", "tai", "do", "i", "lub"]);
+/** A word of letters, and what may sit between two words of one number or between it and its scale: spaces on one line, or a hyphen ("vingt-deux", "acht-Millionen-Euro-Runde"). */
+const LETTERS = /[\p{L}\p{M}]+/gu;
+const WORD_GAP = /^(?:[^\S\r\n]|-)+$/;
+/** The most words one number takes ("deux cent quatre-vingt-dix-sept" is six), and the longest word read. */
+const MOST_WORDS = 8;
+const LONGEST_WORD = 48;
+
+/** The fewest parts that make a whole word ("zweihundertdreiundzwanzig": zwei, hundert, drei, und, zwanzig), or null. Linear in the word's length. */
+function partsOf(word: string, nl: NumberLang): (number | "and")[] | null {
+  if (word.length > LONGEST_WORD) return null;
+  const count: (number | undefined)[] = [0];
+  const back: [number, number | "and"][] = [];
+  for (let k = 0; k < word.length; k++) {
+    if (count[k] === undefined) continue;
+    for (let len = 1; len <= nl.longest && k + len <= word.length; len++) {
+      const p = nl.parts.get(word.slice(k, k + len));
+      if (p === undefined || (count[k + len] !== undefined && count[k + len]! <= count[k]! + 1)) continue;
+      count[k + len] = count[k]! + 1;
+      back[k + len] = [k, p];
+    }
+  }
+  if (count[word.length] === undefined) return null;
+  const out: (number | "and")[] = [];
+  for (let k = word.length; k > 0; k = back[k]![0]) out.unshift(back[k]![1]);
+  return out;
+}
+
+type NumberPart = { v: number } | { and: true; inWord: boolean };
+/**
+ * The number some parts make, or null when they make none: the hundreds ("doscientos", "zwei
+ * hundert"), then "and" if the language joins them ("cento e vinte"), then a ten and its one
+ * ("treinta y dos", "vingt-deux", "dwadzieścia dwa"), a one and its ten in one word where the language
+ * puts the one first ("dreiundzwanzig"), a French ten and a teen ("soixante-douze"), or a number
+ * under a hundred. `hundred` says it ends in a hundred ("zweihundert"), shown to the hundred as
+ * WORDS shows "two hundred".
+ */
+function numberOfParts(given: NumberPart[], nl: NumberLang): { value: number; hundred: boolean } | null {
+  const parts: NumberPart[] = [];
+  for (let i = 0; i < given.length; ) {
+    const run = nl.runs.find((r) => r.parts.every((p, k) => { const x = given[i + k]; return !!x && "v" in x && x.v === p; }));
+    if (run) parts.push({ v: run.value });
+    else parts.push(given[i]!);
+    i += run ? run.parts.length : 1;
+  }
+  const num = (k: number) => { const x = parts[k]; return x && "v" in x ? x.v : null; };
+  const join = (k: number) => { const x = parts[k]; return x && "and" in x ? x : null; };
+  let i = 0;
+  let total = 0;
+  const first = num(0);
+  if (first !== null && first >= 100 && first < 1000 && first % 100 === 0) [total, i] = [first, 1];
+  else if (first !== null && first >= 1 && first <= 9 && num(1) === 100) [total, i] = [first * 100, 2];
+  let hundred = total > 0;
+  if (hundred && join(i) && i + 1 < parts.length) i++;
+  if (i < parts.length) {
+    const v = num(i++);
+    if (v === null || v >= 100) return null;
+    let rest = v;
+    if (v >= 20 && v % 10 === 0) {
+      const joined = !!join(i);
+      if (joined) i++;
+      const one = num(i);
+      if (one !== null && one >= 1 && one <= 9) [rest, i] = [v + one, i + 1];
+      else if (one !== null && one >= 10 && one <= 19 && nl.words.teensAfter?.includes(v)) [rest, i] = [v + one, i + 1];
+      else if (joined) return null;
+    } else if (v >= 1 && v <= 9 && nl.words.onesFirst && join(i)?.inWord) {
+      const ten = num(i + 1);
+      if (ten === null || ten < 20 || ten > 90 || ten % 10) return null;
+      [rest, i] = [v + ten, i + 2];
+    }
+    total += rest;
+    hundred = false;
+  }
+  return i === parts.length && total > 0 ? { value: total, hundred } : null;
+}
+
+/** A number said in words before a scale word, where its words are in the normalised text, and its value; `scaleAt` where a thousand in the same word starts. */
+type NumberSaid = { at: number; end: number; value: number; hundred: boolean; scaleAt?: number };
+
+/**
+ * Every number said in a brand language's words right before one of its scale words, or with a
+ * thousand in one word: "acht Millionen Euro", "ośmiu milionów złotych", "treinta y dos millones",
+ * "zweihunderttausend Euro", and the lower bound of a range ("acht bis zehn Millionen"). Never a
+ * number word alone ("zwölf Euro"), and "million" only after one ("un million", "eine Million"), so
+ * English "to million" is never Danish two. Linear in the text's length: a number takes at most
+ * MOST_WORDS words.
+ */
+function numbersSaidIn(text: string): NumberSaid[] {
+  const words: { at: number; end: number; low: string }[] = [];
+  for (const m of text.matchAll(LETTERS)) words.push({ at: m.index!, end: m.index! + m[0].length, low: m[0].toLowerCase() });
+  const out: NumberSaid[] = [];
+  const taken = new Set<number>();
+  const gapAfter = (k: number) => k >= 0 && k + 1 < words.length && WORD_GAP.test(text.slice(words[k]!.end, words[k + 1]!.at));
+  const notAfterDigit = (k: number) => !/\d/.test(text[words[k]!.at - 1] ?? "");
+  // The longest number in one language ending at word `last`: as many words back as are number words, then the longest of their ends that reads.
+  const numberEndingAt = (last: number, nl: NumberLang) => {
+    const said: NumberPart[][] = [];
+    let first = last + 1;
+    for (let k = last; k >= 0 && last - k < MOST_WORDS && !taken.has(k) && (k === last || gapAfter(k)); k--) {
+      const parts = partsOf(words[k]!.low, nl);
+      if (!parts) break;
+      said.unshift(parts.map((p) => (p === "and" ? { and: true as const, inWord: parts.length > 1 } : { v: p })));
+      first = k;
+    }
+    for (let s = first; s <= last; s++) {
+      const from = said.slice(s - first);
+      if ("and" in from[0]![0]! || !notAfterDigit(s)) continue;
+      const n = numberOfParts(from.flat(), nl);
+      if (n) return { from: s, ...n };
+    }
+    return null;
+  };
+  const take = (from: number, to: number, n: { value: number; hundred: boolean }) => {
+    out.push({ at: words[from]!.at, end: words[to]!.end, value: n.value, hundred: n.hundred });
+    for (let k = from; k <= to; k++) taken.add(k);
+  };
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i]!;
+    for (const nl of NUMBER_LANGS) {
+      if (nl.scales.has(w.low) && gapAfter(i - 1)) {
+        const n = numberEndingAt(i - 1, nl);
+        if (n && (w.low !== "million" || n.value === 1)) {
+          take(n.from, i - 1, n);
+          const between = n.from - 1;
+          if (RANGE_WORDS.has(words[between]?.low ?? "") && gapAfter(between) && gapAfter(between - 1)) {
+            const lower = numberEndingAt(between - 1, nl);
+            if (lower) take(lower.from, between - 1, lower);
+          }
+          break;
+        }
+      }
+      const thousand = !taken.has(i) && w.low.length === w.end - w.at && ENDS_IN_THOUSAND.test(w.low) ? nl.thousands.find((t) => w.low.length > t.length && w.low.endsWith(t)) : undefined;
+      const parts = thousand && notAfterDigit(i) ? partsOf(w.low.slice(0, -thousand.length), nl) : null;
+      const n = parts && parts[0] !== "and" ? numberOfParts(parts.map((p) => (p === "and" ? { and: true as const, inWord: true } : { v: p })), nl) : null;
+      if (thousand && n) {
+        out.push({ at: w.at, end: w.end - thousand.length, value: n.value, hundred: n.hundred, scaleAt: w.end - thousand.length });
+        taken.add(i);
+        break;
+      }
+    }
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+
+/**
+ * The text with each number said in words written in digits, each digit placed where its words are
+ * ("acht Millionen Euro" read as "8 Millionen Euro"), a space before a thousand in the same word
+ * ("zweihunderttausend" as "200 tausend"), and where each number ending in a hundred now is.
+ */
+function withNumbersSaid(text: string, from: readonly number[], to: readonly number[], wide: readonly boolean[], said: readonly NumberSaid[]) {
+  const parts: string[] = [];
+  const at2: number[] = [];
+  const to2: number[] = [];
+  const wide2: boolean[] = [];
+  const hundreds: { at: number; end: number; value: number }[] = [];
+  const copy = (a: number, b: number) => {
+    parts.push(text.slice(a, b));
+    for (let k = a; k < b; k++) [at2[at2.length], to2[to2.length], wide2[wide2.length]] = [from[k]!, to[k]!, wide[k]!];
+  };
+  let pos = 0;
+  for (const s of said) {
+    copy(pos, s.at);
+    const digits = String(s.value);
+    const start = at2.length;
+    parts.push(digits);
+    for (let k = 0; k < digits.length; k++) [at2[at2.length], to2[to2.length], wide2[wide2.length]] = [from[s.at]!, to[s.end - 1]!, false];
+    if (s.hundred) hundreds.push({ at: start, end: at2.length, value: s.value });
+    if (s.scaleAt !== undefined) {
+      parts.push(" ");
+      [at2[at2.length], to2[to2.length], wide2[wide2.length]] = [from[s.scaleAt]!, from[s.scaleAt]!, false];
+    }
+    pos = s.end;
+  }
+  copy(pos, text.length);
+  return { text: parts.join(""), from: at2, to: to2, wide: wide2, hundreds };
+}
+
+/** A figure whose number was said ending in a hundred shows it to the hundred ("zweihundert Millionen", as "two hundred million"). */
+function shownToTheHundred(f: Figure, hundreds: readonly { at: number; end: number; value: number }[]): Figure {
+  const said = hundreds.filter((h) => h.at >= f.at && h.end <= f.end);
+  if (said.length !== 1) return f;
+  const value = said[0]!.value;
+  return { ...f, readings: f.readings.map((r) => (near(r.value, value * (r.scale ?? 1)) ? { ...r, precision: r.precision * 100 } : r)) };
+}
+
 /**
  * Characters that show nothing, dropped wherever they are: every format character (zero width spaces
  * and joiners, the word joiner, a soft hyphen, the byte order mark, the marks that set a direction
@@ -1180,13 +1552,17 @@ export function normaliseFigureText(text: string): string {
   return /^[\x00-\x7f]*$/.test(text) ? text : normalisedWithPlaces(text).text;
 }
 
-/** Every figure in some words, where it is in them: read from the normalised text, with places in the words as written. */
+/** Every figure in some words, where it is in them: read from the normalised text with numbers said in a brand language's words in digits (numbersSaidIn), with places in the words as written. */
 function figuresIn(raw: string): Figure[] {
-  if (/^[\x00-\x7f]*$/.test(raw)) return figuresInPlain(raw);
-  const { text, from, to, wide } = normalisedWithPlaces(raw);
+  const plain = /^[\x00-\x7f]*$/.test(raw);
+  const normal = plain ? null : normalisedWithPlaces(raw);
+  const said = numbersSaidIn(normal ? normal.text : raw);
+  if (plain && !said.length) return figuresInPlain(raw);
+  const places = normal ?? { text: raw, from: Array.from(raw, (_, i) => i), to: Array.from(raw, (_, i) => i + 1), wide: Array.from(raw, () => false) };
+  const { text, from, to, wide, hundreds } = said.length ? withNumbersSaid(places.text, places.from, places.to, places.wide, said) : { ...places, hundreds: [] };
   const back = (i: number) => (i < from.length ? from[i]! : raw.length);
   const backEnd = (i: number) => (i <= 0 ? 0 : to[i - 1]!);
-  return figuresInPlain(text, (i) => !!wide[i]).map((f) => ({ ...f, at: back(f.at), end: backEnd(f.end) }));
+  return figuresInPlain(text, (i) => !!wide[i]).map((f) => (hundreds.length ? shownToTheHundred(f, hundreds) : f)).map((f) => ({ ...f, at: back(f.at), end: backEnd(f.end) }));
 }
 
 /** Every number in words, where it is, with how to read it, from text whose numbers in digits are blanked. */

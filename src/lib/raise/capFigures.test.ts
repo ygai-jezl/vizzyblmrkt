@@ -384,7 +384,7 @@ describe("matching figures against the cap figures", () => {
   it("never lets a reader's could hide an exact match: the same value said with no scale there before is new beside one said with a scale", () => {
     // Round 12: a one digit figure counts only with a scale, so "3e6" before keeps nothing and "3 million" after must be read and compared.
     const values = [{ meaning: "capFullyDiluted" as const, connector: "Carta", connectionId: "dcn_cap", money: false, currency: null, value: 3_000_000 }];
-    for (const [old, now] of [["Fully diluted: 3e6 shares", "Fully diluted: 3 million shares"], ["Fully diluted: 3e6 shares", "完全希薄化後3百万株"]]) {
+    for (const [old, now] of [["Fully diluted: 3e6 shares", "Fully diluted: 3 million shares"], ["Fully diluted: 3e6 shares", "\u5b8c\u5168\u5e0c\u8584\u5316\u5f8c3\u767e\u4e07\u682a"]]) {
       const places: CapPlace[] = [{ where: "answer", text: now! }];
       const before: CapPlace[] = [{ where: "answer", text: old! }];
       expect(capPlaceMatches(places, before, values).map((x) => x.meaning), now).toEqual(["capFullyDiluted"]);
@@ -645,6 +645,75 @@ describe("each brand language's words for a figure (FIGURE_WORDS)", () => {
       ["500 kEUR", 500_000, "EUR"],
       ["12 Mkr", 12_000_000, "kr"],
     ] as const) expect(readsAs(text, value, currency), text).toBe(true);
+  });
+});
+
+/** Languages whose number words are read elsewhere: English by WORDS; Japanese and Korean number words are a known limit. */
+const NUMBERS_ELSEWHERE = new Set(["en", "ja", "ko"]);
+const TENS = [20, 30, 40, 50, 60, 70, 80, 90];
+const readingsOf = (text: string) => capFigureReadingsIn(text).flatMap((f) => f.readings);
+
+describe("each brand language's number words (round 12 X7)", () => {
+  it("has zero to twenty, each ten and a hundred for each language in LANGUAGES, so a language added there fails until it has them", () => {
+    for (const lang of Object.keys(LANGUAGES)) {
+      if (NUMBERS_ELSEWHERE.has(lang)) continue;
+      const words = FIGURE_WORDS[lang]?.numbers?.words ?? {};
+      for (const v of [...Array.from({ length: 21 }, (_, i) => i), ...TENS, 100]) expect(words[v]?.trim(), `${lang} ${v}`).toBeTruthy();
+    }
+  });
+  it("reads every form of every number before the language's scale words, with its currency, and never zero", () => {
+    for (const [lang, fw] of Object.entries(FIGURE_WORDS)) {
+      const million = fw.million.find((w) => w.toLowerCase() !== "million")!;
+      const thousand = fw.thousand.find((w) => !w.includes("."))!;
+      const euro = fw.money.EUR![0]!;
+      for (const [v, forms] of Object.entries(fw.numbers?.words ?? {})) {
+        for (const form of forms.split(" ")) {
+          const value = Number(v);
+          expect(readsAs(`${form} ${million} ${euro}`, value * 1e6, "EUR"), `${lang} ${form} ${million}`).toBe(value > 0);
+          expect(readsAs(`${form} ${thousand} ${euro}`, value * 1e3, "EUR"), `${lang} ${form} ${thousand}`).toBe(value > 0);
+        }
+      }
+    }
+  });
+  it("reads numbers in parts as each language writes them: in one word, with a hyphen, or with spaces and its word for and", () => {
+    for (const [text, value, currency] of [
+      ["zweihundertdreiundzwanzig Millionen Euro", 223e6, "EUR"],
+      ["Bewertung: dreiundzwanzig Millionen Euro", 23e6, "EUR"],
+      ["tweehonderd twee\u00ebntwintig miljoen euro", 222e6, "EUR"],
+      ["tv\u00e5hundrafemtio miljoner kronor", 250e6, "SEK"],
+      ["tjue\u00e5tte millioner kroner", 28e6, "kr"],
+      ["\u00e5tteogtyve millioner kroner", 28e6, "kr"],
+      ["to hundrede og halvtreds millioner kroner", 250e6, "kr"],
+      ["kaksisataakaksikymment\u00e4kaksi miljoonaa euroa", 222e6, "EUR"],
+      ["kahdellakymmenell\u00e4 miljoonalla eurolla", 20e6, "EUR"],
+      ["duecentoventitr\u00e9 milioni di euro", 223e6, "EUR"],
+      ["ventotto milioni di euro", 28e6, "EUR"],
+      ["cento e vinte milh\u00f5es de reais", 120e6, "BRL"],
+      ["ciento veintid\u00f3s millones de euros", 122e6, "EUR"],
+      ["deux cent quatre-vingt-dix-neuf millions d'euros", 299e6, "EUR"],
+      ["soixante-douze millions d'euros", 72e6, "EUR"],
+      ["vingt et un millions d'euros", 21e6, "EUR"],
+      ["dwie\u015bcie dwadzie\u015bcia dwa miliony z\u0142otych", 222e6, "PLN"],
+      ["dwunastoma milionami z\u0142otych", 12e6, "PLN"],
+      ["zweitausend Euro", 2e3, "EUR"],
+      ["kaksituhatta euroa", 2e3, "EUR"],
+      ["Post money: acht Mio. Euro", 8e6, "EUR"],
+      ["ocho mil millones de d\u00f3lares", 8e9, "$"],
+    ] as const) expect(readsAs(text, value, currency), text).toBe(true);
+  });
+  it("never reads a number word alone, before another language's scale word, before million after anything but one, or two numbers apart as one", () => {
+    for (const t of ["Das kostet zw\u00f6lf Euro.", "We grew to million-dollar ARR.", "fire million", "ocho millions", "zw\u00f6lf Mitarbeiter und acht Standorte"]) expect(capFigureReadingsIn(t), t).toEqual([]);
+    expect(readsAs("zwischen zwei und zwanzig Millionen Nutzer", 22e6, null)).toBe(false);
+    expect(readsAs("zwischen zwei und zwanzig Millionen Nutzer", 2e6, null)).toBe(true);
+    expect(readsAs("entre treinta y cuarenta millones de d\u00f3lares", 70e6, "$")).toBe(false);
+    expect(readsAs("entre treinta y cuarenta millones de d\u00f3lares", 30e6, "$")).toBe(true);
+    expect(readsAs("3acht Millionen Euro", 8e6, "EUR")).toBe(false);
+  });
+  it("shows a number that ends in a hundred to the hundred, as WORDS shows two hundred, and keeps the places of the words", () => {
+    expect(readingsOf("doscientos millones de d\u00f3lares")).toEqual(readingsOf("two hundred million dollars"));
+    expect(readingsOf("doscientos cincuenta millones de d\u00f3lares")).toEqual([expect.objectContaining({ value: 250e6, precision: 1e6 })]);
+    const text = "Valuation: zweihunderttausend Euro, then acht Millionen Euro.";
+    expect(capFigureReadingsIn(text).map((f) => text.slice(f.at, f.end))).toEqual(["zweihunderttausend Euro", "acht Millionen Euro"]);
   });
 });
 

@@ -7,9 +7,11 @@ import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { Campaign } from "@/lib/types/campaign";
 import type { PageCheck, SitePage } from "@/lib/types/sitePage";
 import type { Tenant } from "@/lib/types/tenant";
+import type { PagePictures } from "../blocks/pictures";
 import type { PageDraft } from "../blocks/schema";
 import { isSitesEditorEnabled, isSitesPublishEnabled } from "../flags";
 import { runPageChecks } from "./checkRunner";
+import { pagePictures } from "./pictures";
 import { getSitePage, listSitePageVersions, makeSitePage, publishSitePage, restoreSitePage, saveSitePageDraft, type PageDeps, type VersionLine } from "./service";
 
 /**
@@ -62,11 +64,16 @@ export interface SitePageView {
   exploring: boolean;
   /** Taken down after a report by the people who run this copy: Publish and Restore are refused. */
   takenDown: boolean;
+  /** The brand's page pictures the draft holds, by id, so the editor draws them (always sent; none before slice 7). */
+  pictures?: PagePictures;
 }
 
 /** The page as the screens show it. */
 export async function sitePageView(ctx: TenantContext, campaign: Campaign, page: SitePage, deps: Pick<PageAdminDeps, "db" | "controlDb"> = {}): Promise<SitePageView> {
-  const takedown = await getPageTakedown(ctx.tenantId, campaign.id, deps.controlDb).catch(() => null);
+  const [takedown, pictures] = await Promise.all([
+    getPageTakedown(ctx.tenantId, campaign.id, deps.controlDb).catch(() => null),
+    pagePictures(ctx, [page.draft], deps).catch(() => ({})),
+  ]);
   return {
     campaignId: campaign.id,
     look: page.draft.look,
@@ -79,6 +86,7 @@ export async function sitePageView(ctx: TenantContext, campaign: Campaign, page:
     versions: await listSitePageVersions(ctx, campaign.id, deps),
     exploring: campaign.idea?.status === "exploring",
     takenDown: takedown !== null,
+    pictures,
   };
 }
 

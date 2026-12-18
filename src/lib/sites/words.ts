@@ -385,6 +385,10 @@ export const SITE_EDITOR_WORDS = {
   countProblem: "Keep {count} where the number goes.",
   countHint: "{count} becomes how many have joined. The line shows once someone has.",
   formNote: "The form works on the live page and in Preview.",
+  /** An Image band with no picture yet, in the editor. Visitors don't see the block until it has one. */
+  noPicture: "No picture yet. Visitors see this block once it has one.",
+  /** Under a picture's description field. */
+  pictureDescriptionNote: "Say what the picture shows, for people who can't see it. Leave it empty only when the picture is decoration.",
   blocksTitle: "Blocks",
   blocksNote: "Select a block here, or click it on the page. Escape lets it go.",
   selectedBadge: "Selected",
@@ -425,6 +429,7 @@ export const SITE_EDITOR_WORDS = {
     benefits: "Two to four reasons to join.",
     leaderboard: "Who has brought in the most people, by first name.",
     status_check: "Lets people who joined check their place.",
+    image_band: "One wide picture with a caption.",
   },
   blocks: {
     hero: "Hero",
@@ -438,6 +443,7 @@ export const SITE_EDITOR_WORDS = {
     benefits: "Benefits",
     leaderboard: "Leaderboard",
     status_check: "Status check",
+    image_band: "Image band",
   },
   fields: {
     eyebrow: "Short line above the heading",
@@ -461,6 +467,8 @@ export const SITE_EDITOR_WORDS = {
     benefitTitle: "Benefit {n} title",
     benefitLine: "Benefit {n} line",
     sectionLine: "Line under the heading",
+    caption: "Caption",
+    pictureDescription: "What the picture shows",
   },
 } as const;
 

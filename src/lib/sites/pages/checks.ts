@@ -53,6 +53,7 @@ const BLOCK_NAMES: Record<Block["kind"], string> = {
   benefits: "Benefits",
   leaderboard: "Leaderboard",
   status_check: "Status check",
+  image_band: "Image band",
 };
 
 /** Each field's name, for the house words check. */
@@ -69,12 +70,14 @@ const FIELD_NAMES: Record<string, string> = {
   answer: "An answer",
   body: "The paragraph",
   title: "A title",
+  caption: "The caption",
+  description: "A picture's description",
 };
 
 function fieldsOf(block: Block): Array<[string, string]> {
   switch (block.kind) {
     case "hero":
-      return [["eyebrow", block.eyebrow], ["heading", block.heading], ["lede", block.lede], ["button", block.button]];
+      return [["eyebrow", block.eyebrow], ["heading", block.heading], ["lede", block.lede], ["button", block.button], ["description", block.picture?.description ?? ""]];
     case "waitlist":
       return [["heading", block.heading], ["line", block.line]];
     case "count":
@@ -94,6 +97,8 @@ function fieldsOf(block: Block): Array<[string, string]> {
     case "leaderboard":
     case "status_check":
       return [["heading", block.heading], ["line", block.line]];
+    case "image_band":
+      return [["caption", block.caption], ["description", block.picture?.description ?? ""]];
   }
 }
 

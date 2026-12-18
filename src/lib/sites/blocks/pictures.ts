@@ -1,0 +1,27 @@
+import type { Picture } from "./schema";
+
+/**
+ * A page picture as a page draws it: its address on YouGrow's public picture route and its pixel
+ * size, so the browser keeps its place before it loads. Looked up on the server from the ids a draft
+ * holds, in the page's own brand only. Nothing here reads the server, so the editor imports it.
+ */
+export interface PagePicture {
+  src: string;
+  width: number;
+  height: number;
+}
+
+/** The pictures a page can draw, by id. An id that isn't here isn't drawn. */
+export type PagePictures = Record<string, PagePicture>;
+
+/** A picture ready to draw: where it is, its size and its description, or null when the page can't draw it. */
+export interface ShownPicture extends PagePicture {
+  alt: string;
+}
+
+/** The picture a block holds, as the page draws it, or null when it has none or the brand no longer has it. */
+export function shownPicture(picture: Picture | null | undefined, pictures: PagePictures | undefined): ShownPicture | null {
+  if (!picture) return null;
+  const found = pictures?.[picture.id];
+  return found ? { ...found, alt: picture.description } : null;
+}

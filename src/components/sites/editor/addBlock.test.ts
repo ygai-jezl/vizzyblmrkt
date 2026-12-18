@@ -41,8 +41,8 @@ const assertHouseStyle = (line: string) => expect([...dashesIn(line), ...aiTells
 
 describe("Add a block", () => {
   it("offers every block the page can have and doesn't, in the build's order", () => {
-    expect(addableKinds(first())).toEqual(["problem", "how_it_works", "benefits", "leaderboard", "status_check"]);
-    expect(addableKinds(removeBlock(first(), idOf(first(), "faq")))).toEqual(["problem", "how_it_works", "benefits", "faq", "leaderboard", "status_check"]);
+    expect(addableKinds(first())).toEqual(["problem", "how_it_works", "benefits", "image_band", "leaderboard", "status_check"]);
+    expect(addableKinds(removeBlock(first(), idOf(first(), "faq")))).toEqual(["problem", "how_it_works", "benefits", "image_band", "faq", "leaderboard", "status_check"]);
     expect(addableKinds(fullPage("paper"))).toEqual([]);
     const html = renderToStaticMarkup(createElement(AddBlockDrawer, { draft: fullPage("paper"), leaderboard: true, onAdd: noop }));
     expect(html).toContain(W.addAllOn);

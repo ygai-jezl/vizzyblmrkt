@@ -23,6 +23,7 @@ import { barParts, escapeSelection, liveSelection, selectBlock, selectedBlock, s
 import { adoptFromServer, canRedo, canUndo, recordChange, redo, startHistory, undo, undoKey, type History } from "@/components/sites/editor/undo";
 import { useDraftAutosave } from "@/components/sites/editor/useDraftAutosave";
 import type { PageLookKey } from "@/lib/looks/keys";
+import type { PagePictures } from "@/lib/sites/blocks/pictures";
 import { startingBlock } from "@/lib/sites/blocks/starting";
 import { addBlock, freeBlockId, moveBlock, moveBy, removeBlock, setHidden as setBlockHidden } from "@/lib/sites/blocks/order";
 import type { Block, HideableKind, PageDraft } from "@/lib/sites/blocks/schema";
@@ -98,6 +99,12 @@ export function SitePageView({
 }) {
   const router = useRouter();
   const [view, setView] = useState(initial);
+  // Every page picture the page view has sent, so an Undo back to an earlier draft, or a restored
+  // one, still draws its pictures.
+  const [pictures, setPictures] = useState<PagePictures>(() => initial.pictures ?? {});
+  useEffect(() => {
+    if (view.pictures) setPictures((p) => ({ ...p, ...view.pictures }));
+  }, [view.pictures]);
   const [history, setHistory] = useState<History<PageDraft>>(() => startHistory(initial.draft));
   const [editing, setEditing] = useState(canEdit && startEditing);
   const [device, setDevice] = useState<Device>("desktop");
@@ -576,6 +583,7 @@ export function SitePageView({
       form={outOfReach(parts.form)}
       status={parts.status && lockForms ? { link: outOfReach(parts.status.link), open: outOfReach(parts.status.open) } : parts.status}
       leaderboard={parts.leaderboard}
+      pictures={pictures}
       footer={parts.footer}
       edit={canChange ? edit : undefined}
       frame={frameBlock}

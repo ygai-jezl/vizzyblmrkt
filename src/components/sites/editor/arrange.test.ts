@@ -53,7 +53,7 @@ function press(d: PageDraft, blockId: string, to: number): PageDraft {
 describe("where a block stands, and what it holds", () => {
   it("says the Hero is always first, the Waitlist always on, the Footer always last, and the rest shown or hidden", () => {
     const d = fullPage("paper");
-    expect(d.blocks.map(blockState)).toEqual(["first", "always", "shown", "shown", "shown", "shown", "shown", "shown", "shown", "shown", "last"]);
+    expect(d.blocks.map(blockState)).toEqual(["first", "always", "shown", "shown", "shown", "shown", "shown", "shown", "shown", "shown", "shown", "last"]);
     const hidden = setHidden(d, "problem", true);
     expect(blockState(hidden.blocks.find((b) => b.kind === "problem")!)).toBe("hidden");
   });
@@ -111,7 +111,7 @@ describe("moving a block", () => {
 
   it("says where the block went, below which block", () => {
     const d = moveBy(fullPage("paper"), "how_it_works", -1);
-    expect(movedLine(d, "how_it_works")).toBe("How it works moved to place 3 of 11, below Waitlist.");
+    expect(movedLine(d, "how_it_works")).toBe("How it works moved to place 3 of 12, below Waitlist.");
     expect(movedLine(d, "hero")).toBeNull();
     expect(movedLine(d, "nothing")).toBeNull();
   });
@@ -150,7 +150,7 @@ describe("Undo and Redo of arranging, said aloud", () => {
     // Further than one place, there is only one.
     const top = moveBlock(d, faq, 1);
     expect(stepLine(top, d, "undo")?.block.id).toBe(faq);
-    expect(stepLine(d, top, "redo")?.say).toBe("Redone. FAQ moved to place 2 of 11, below Hero.");
+    expect(stepLine(d, top, "redo")?.say).toBe("Redone. FAQ moved to place 2 of 12, below Hero.");
   });
 
   it("says nothing for a change of words or look", () => {

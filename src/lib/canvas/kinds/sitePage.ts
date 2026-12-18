@@ -96,6 +96,8 @@ function blockSays(block: Block): string {
     case "leaderboard":
     case "status_check":
       return block.heading || block.line;
+    case "image_band":
+      return block.caption || OUTLINE_WORDS.picture;
   }
 }
 

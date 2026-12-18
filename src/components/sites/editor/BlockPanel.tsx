@@ -198,6 +198,9 @@ function BlockFields({ block, problems, on, focusAfter }: { block: Block; proble
           <TextField {...p} path="heading" label={F.heading} value={block.heading} max={BLOCK_LIMITS.heading} />
           <TextField {...p} path="lede" label={F.lede} value={block.lede} max={BLOCK_LIMITS.lede} multiline />
           <TextField {...p} path="button" label={F.button} value={block.button} max={BLOCK_LIMITS.button} />
+          {block.picture ? (
+            <TextField {...p} path="picture.description" label={F.pictureDescription} value={block.picture.description} max={BLOCK_LIMITS.pictureDescription} hint={W.pictureDescriptionNote} />
+          ) : null}
         </>
       );
     case "waitlist":
@@ -275,6 +278,17 @@ function BlockFields({ block, problems, on, focusAfter }: { block: Block; proble
           <TextField {...p} path="heading" label={F.sectionHeading} value={block.heading} max={BLOCK_LIMITS.shortHeading} />
           <TextField {...p} path="line" label={F.sectionLine} value={block.line} max={BLOCK_LIMITS.shortLine} multiline />
           <p className="text-xs text-neutral-500">{block.kind === "leaderboard" ? W.leaderboardNote : W.statusNote}</p>
+        </>
+      );
+    case "image_band":
+      return (
+        <>
+          {block.picture ? (
+            <TextField {...p} path="picture.description" label={F.pictureDescription} value={block.picture.description} max={BLOCK_LIMITS.pictureDescription} hint={W.pictureDescriptionNote} />
+          ) : (
+            <p className="text-xs text-neutral-500">{W.noPicture}</p>
+          )}
+          <TextField {...p} path="caption" label={F.caption} value={block.caption} max={BLOCK_LIMITS.caption} />
         </>
       );
     case "footer":

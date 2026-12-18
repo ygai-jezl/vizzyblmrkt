@@ -361,3 +361,52 @@ describe("the footer", () => {
     expect(draw(fullDraft("clean"), undefined, { footer: { privacyUrl: null, privacyLabel: "Privacy policy", reportHref: null, madeWithHref: "https://app.yougrow.test/" } })).toContain('<a href="https://app.yougrow.test/">Made with YouGrow</a>');
   });
 });
+
+describe("pictures", () => {
+  const ID = "0b4e8a52-3f0e-4b8e-9d55-1c2f3a4b5c6d";
+  const pictures = { [ID]: { src: `/api/brand-asset/page/ten_fern/${ID}.jpg`, width: 1600, height: 900 } };
+  const withPictures = (hero: { id: string; description: string } | null, band: Record<string, unknown> | null) => {
+    const d = fullDraft("clean");
+    const blocks: unknown[] = d.blocks.map((b) => (b.kind === "hero" && hero ? { ...b, picture: hero } : b));
+    if (band) blocks.splice(blocks.length - 1, 0, { id: "image_band", kind: "image_band", hidden: false, caption: "", ...band });
+    return PageDraftSchema.parse({ ...d, blocks });
+  };
+
+  it("draws the Hero's picture from the brand's own pictures, sized and described, loaded at once", () => {
+    const html = draw(withPictures({ id: ID, description: "A fern on a sill" }, null), undefined, { pictures });
+    expect(html).toContain(`<img class="ygp-hero-picture" src="/api/brand-asset/page/ten_fern/${ID}.jpg" width="1600" height="900" alt="A fern on a sill" decoding="async"/>`);
+    expect(html).toContain(".ygp-hero-picture{");
+  });
+
+  it("draws the Image band's picture lazily, with its caption, and alt empty when it has no description", () => {
+    const html = draw(withPictures(null, { picture: { id: ID, description: "" }, caption: "Every pot, watched" }), undefined, { pictures });
+    expect(html).toContain(`<figure class="ygp-band"><img class="ygp-band-picture" src="/api/brand-asset/page/ten_fern/${ID}.jpg" width="1600" height="900" alt="" loading="lazy" decoding="async"/><figcaption class="ygp-caption">Every pot, watched</figcaption></figure>`);
+    expect(html).toContain(".ygp-band{");
+    expect(html).not.toContain(".ygp-hero-picture{");
+  });
+
+  it("draws nothing for a picture the page can't find: deleted since, or another brand's", () => {
+    const draft = withPictures({ id: ID, description: "A fern" }, { picture: { id: ID, description: "A fern" }, caption: "Every pot" });
+    for (const over of [{}, { pictures: {} }]) {
+      const html = draw(draft, undefined, over);
+      expect(html).not.toContain("<img class=\"ygp-hero-picture\"");
+      expect(html).not.toContain('class="ygp-band"');
+      expect(html).not.toContain("Every pot");
+      expect(html).not.toContain(".ygp-hero-picture{");
+    }
+  });
+
+  it("says an Image band has no picture yet while editing, and draws no picture for it", () => {
+    const html = draw(withPictures(null, { picture: null, caption: "" }), undefined, { pictures, edit: (f) => createElement("span", { "data-field": f.path }, f.value) });
+    expect(html).toContain('<p class="ygp-band-empty">No picture yet. Visitors see this block once it has one.</p>');
+    expect(html).toContain('<figcaption class="ygp-caption"><span data-field="caption"></span></figcaption>');
+    expect(html).not.toContain("<img class=\"ygp-band-picture\"");
+  });
+
+  it("leaves a page without pictures drawn and styled as before", () => {
+    const before = draw(fullDraft("clean"));
+    expect(draw(fullDraft("clean"), undefined, { pictures })).toBe(before);
+    expect(before).not.toContain("ygp-band");
+    expect(before).not.toContain("ygp-hero-picture");
+  });
+});

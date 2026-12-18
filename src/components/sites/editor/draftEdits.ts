@@ -45,7 +45,8 @@ function setIn(value: unknown, path: string[], text: string): unknown {
 
 /** Set one field's words: `path` is the field inside its block, such as `heading` or `quotes.1.name`. */
 export function setField(draft: PageDraft, blockId: string, path: string, text: string): PageDraft {
-  if (path === "id" || path === "kind") return draft;
+  // A picture's id is chosen in the picture picker, never typed.
+  if (path === "id" || path === "kind" || path === "picture.id") return draft;
   return withBlock(draft, blockId, (b) => setIn(b, path.split("."), text) as Block);
 }
 

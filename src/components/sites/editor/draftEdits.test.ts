@@ -84,3 +84,22 @@ describe("draftProblems", () => {
     ]);
   });
 });
+
+describe("a picture's id", () => {
+  it("is never set by typing: only its description is", async () => {
+    const { PageDraftSchema } = await import("@/lib/sites/blocks/schema");
+    const ID = "0b4e8a52-3f0e-4b8e-9d55-1c2f3a4b5c6d";
+    const draft = PageDraftSchema.parse({
+      look: "clean",
+      blocks: [
+        { id: "hero", kind: "hero", eyebrow: "", heading: "Plants", lede: "", button: "Join", picture: { id: ID, description: "" } },
+        { id: "waitlist", kind: "waitlist", heading: "Join", line: "" },
+        { id: "footer", kind: "footer", line: "", contact: "" },
+      ],
+    });
+    const other = "7d6c5b4a-3f2e-4d1c-8b0a-9e8f7d6c5b4a";
+    expect(setField(draft, "hero", "picture.id", other)).toBe(draft);
+    const described = setField(draft, "hero", "picture.description", "A fern on a sill");
+    expect(described.blocks[0]).toMatchObject({ picture: { id: ID, description: "A fern on a sill" } });
+  });
+});

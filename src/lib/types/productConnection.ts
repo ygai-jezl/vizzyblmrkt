@@ -331,6 +331,12 @@ export const ProductConnectionSchema = z.object({
     .optional(),
   /** The app builder it is built with (BASE44_CONNECT_ENABLED); absent or null = not known. */
   builtWith: BuiltWithSchema.nullable().optional(),
+  /**
+   * What's new from pull requests (NEWSLETTER_WHATS_NEW_ENABLED): this product's own setting, off
+   * by default. Read it with whatsNewOf (src/lib/types/whatsNew.ts), which treats a value it can't
+   * read as off.
+   */
+  whatsNew: z.unknown().optional(),
   createdBy: z.string().nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),

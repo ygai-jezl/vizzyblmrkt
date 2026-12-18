@@ -30,6 +30,8 @@ export interface PublicConnection {
   catalog: ConnectionCatalog;
   /** Built with Base44 (BASE44_CONNECT_ENABLED); absent when not known. */
   builtWith?: BuiltWith | null;
+  /** What's new from pull requests (NEWSLETTER_WHATS_NEW_ENABLED); read it with whatsNewOf. */
+  whatsNew?: unknown;
   /** The catalog's version: a save names the one it was edited from. */
   catalogRev: number;
   consentPolicy: ConsentPolicy;

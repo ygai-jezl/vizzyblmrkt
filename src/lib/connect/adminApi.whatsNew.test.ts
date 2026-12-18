@@ -1,0 +1,134 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import type { TenantContext } from "@/lib/tenant/types";
+import { whatsNewOf } from "@/lib/types/whatsNew";
+import { __resetConnectionCaches } from "./connectionAuth";
+import { createProductConnection, getConnectionDetail, patchConnection } from "./adminApi";
+
+const ctxA: TenantContext = { tenantId: "ten_A", region: "eu", source: "idtoken", role: "admin", email: "admin@example.com", userId: "usr_1" };
+const origin = "https://yougrow.test";
+
+beforeAll(() => {
+  process.env.CONNECT_SECRET_ENC_KEY = "unit-test-connect-root-key-rotate-me";
+});
+beforeEach(() => {
+  __resetConnectionCaches();
+  vi.stubEnv("NEWSLETTER_WHATS_NEW_ENABLED", "true");
+});
+afterEach(() => vi.unstubAllEnvs());
+
+function seedBrand(db: FakeFirestore, github: Record<string, unknown> | null) {
+  db.seed("tenants", "ten_A", {
+    tenantName: "Acme",
+    rootDomain: "acme.test",
+    status: "active",
+    region: "eu",
+    allowedOrigins: [],
+    billingTier: "pro",
+    ownerId: "usr_1",
+    createdAt: "2026-09-01T00:00:00Z",
+    updatedAt: "2026-09-01T00:00:00Z",
+    ...(github ? { gitConnections: { github } } : {}),
+  });
+}
+
+const app = {
+  provider: "github",
+  kind: "app",
+  installationId: 42,
+  connectedAt: "2026-12-01T00:00:00Z",
+  seenRepos: { repos: [{ id: 7, fullPath: "acme/app" }, { id: 8, fullPath: "acme/site" }], takenAt: "2026-12-01T00:00:00Z" },
+};
+
+async function product(db: FakeFirestore, kind: "custom" | "sandbox" = "custom") {
+  const r = await createProductConnection(ctxA, { name: "Acme app", kind }, { origin, db });
+  expect(r.status).toBe(201);
+  return (r.body as { connection: { id: string } }).connection.id;
+}
+
+describe("a product's What's new setting", () => {
+  it("is saved merged over what is kept, with each repository's id from the brand's App install", async () => {
+    const db = new FakeFirestore();
+    seedBrand(db, app);
+    const id = await product(db);
+
+    const first = await patchConnection(ctxA, id, { whatsNew: { enabled: true, repos: ["Acme/App"], skipLabels: ["internal", "Internal"] } }, db);
+    expect(first.status).toBe(200);
+    const second = await patchConnection(ctxA, id, { whatsNew: { heading: "Product updates" } }, db);
+    expect(second.status).toBe(200);
+
+    const kept = whatsNewOf((second.body as { connection: { whatsNew?: unknown } }).connection);
+    expect(kept).toMatchObject({
+      enabled: true,
+      repos: [{ id: 7, fullPath: "acme/app" }],
+      branch: null,
+      skipLabels: ["internal"],
+      heading: "Product updates",
+      updatedBy: "usr_1",
+    });
+  });
+
+  it("refuses a repository that isn't on the brand's App install", async () => {
+    const db = new FakeFirestore();
+    seedBrand(db, app);
+    const id = await product(db);
+    const r = await patchConnection(ctxA, id, { whatsNew: { enabled: true, repos: ["someone/else"] } }, db);
+    expect(r).toEqual({ status: 400, body: { error: "repo_not_on_install", detail: "someone/else" } });
+  });
+
+  it("asks for the GitHub App when the brand has only the old GitHub connection, or none", async () => {
+    for (const github of [{ provider: "github", kind: "oauth", connectedAt: "2026-09-01T00:00:00Z" }, null]) {
+      const db = new FakeFirestore();
+      seedBrand(db, github);
+      const id = await product(db);
+      const r = await patchConnection(ctxA, id, { whatsNew: { repos: ["acme/app"] } }, db);
+      expect(r).toEqual({ status: 400, body: { error: "github_app_needed" } });
+    }
+  });
+
+  it("may be turned on before a repository is picked", async () => {
+    const db = new FakeFirestore();
+    seedBrand(db, null);
+    const id = await product(db);
+    const r = await patchConnection(ctxA, id, { whatsNew: { enabled: true } }, db);
+    expect(r.status).toBe(200);
+    expect(whatsNewOf((r.body as { connection: { whatsNew?: unknown } }).connection)).toMatchObject({ enabled: true, repos: [] });
+  });
+
+  it("refuses a branch name that isn't plain", async () => {
+    const db = new FakeFirestore();
+    seedBrand(db, app);
+    const id = await product(db);
+    for (const branch of ["main branch", "../main", "a..b"]) {
+      expect((await patchConnection(ctxA, id, { whatsNew: { branch } }, db)).body).toEqual({ error: "invalid_branch" });
+    }
+    expect((await patchConnection(ctxA, id, { whatsNew: { branch: "release/2027" } }, db)).status).toBe(200);
+  });
+
+  it("is refused with the switch off, and on a sandbox", async () => {
+    const db = new FakeFirestore();
+    seedBrand(db, app);
+    const id = await product(db);
+    const sandbox = await product(db, "sandbox");
+    expect((await patchConnection(ctxA, sandbox, { whatsNew: { enabled: true } }, db)).body).toEqual({ error: "whats_new_unavailable" });
+    vi.stubEnv("NEWSLETTER_WHATS_NEW_ENABLED", "false");
+    expect((await patchConnection(ctxA, id, { whatsNew: { enabled: true } }, db)).body).toEqual({ error: "whats_new_unavailable" });
+  });
+
+  it("refuses fields it doesn't know", async () => {
+    const db = new FakeFirestore();
+    seedBrand(db, app);
+    const id = await product(db);
+    const r = await patchConnection(ctxA, id, { whatsNew: { enabled: true, sendEveryMonday: true } }, db);
+    expect(r.status).toBe(400);
+    expect((r.body as { error: string }).error).toBe("invalid_input");
+  });
+
+  it("tells the product page whether the switch is on", async () => {
+    const db = new FakeFirestore();
+    const id = await product(db);
+    expect(((await getConnectionDetail(ctxA, id, db)).body as { features: { whatsNew: boolean } }).features.whatsNew).toBe(true);
+    vi.stubEnv("NEWSLETTER_WHATS_NEW_ENABLED", "false");
+    expect(((await getConnectionDetail(ctxA, id, db)).body as { features: { whatsNew: boolean } }).features.whatsNew).toBe(false);
+  });
+});

@@ -390,6 +390,19 @@ async function capConnections(ctx: TenantContext, deps: CapTableDeps): Promise<M
   return out;
 }
 
+/**
+ * Whether the brand has a cap table connection, from its connections only: no tool is read and no
+ * read is spent. Not knowing is never "none".
+ */
+export async function capTableConnected(ctx: TenantContext, deps: CapTableDeps = {}): Promise<boolean> {
+  if (!isRaiseCapTableEnabled()) return false;
+  try {
+    return (await capConnections(ctx, deps)).size > 0;
+  } catch {
+    return true;
+  }
+}
+
 /** Reads under way, by brand and reader: shared until they finish, never kept after. */
 const underWay = new Map<string, Promise<CapTable>>();
 const readerOf = (a: ConnectorActor) => (a.kind === "human" ? `human:${a.uid}` : a.kind === "agent" ? `agent:${a.agent}:${a.forRole ?? ""}` : `job:${a.job}`);

@@ -170,7 +170,8 @@ export default function ApplicationDraftsHelp({
               or words, or one digit with a currency or a scale word, such as $8M, other than a year in a date, such as in 2023 (2023 users is a number), a percentage, a multiple or an ordinal. Only a brand with no cap table connected is never held. Every save like that says so beside
               Saved, and Vizzy says so in the chat, so you know to check the figures; a new application whose name has such a number says so
               before it opens. Vizzy says so too when it reads an application it couldn&apos;t check against your cap table, and when a
-              member asks it about one, since only an admin&apos;s read checks the numbers.
+              member asks it about one while a cap table is connected, since a member&apos;s chat doesn&apos;t check the numbers: opening the
+              application does.
             </li>
             <li>
               A held answer stays held until its words change: saving it again unchanged, even once your cap table can be read whole,

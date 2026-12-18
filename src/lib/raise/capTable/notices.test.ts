@@ -38,5 +38,8 @@ describe("every notice fits the chat card whole", () => {
     );
     expect(CAP_TABLE_COPY.saveNotice("N".repeat(60))).toBe(CAP_TABLE_COPY.saveNotice(""));
     expect(CAP_TABLE_COPY.nameNotice("Ledgerly")).toContain("in Ledgerly");
+    expect(CAP_TABLE_COPY.memberReadNotice).toBe(
+      "The numbers in these answers weren't checked against your cap table in this chat. Opening the application in YouGrow checks them. Check any figures before you share them.",
+    );
   });
 });

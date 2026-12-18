@@ -6,7 +6,7 @@ import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasConte
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
-import { CAP_TABLE_SAVE_WAIT_MS, applicationCapOffer, capCheckOf, capHoldOf, capReadNotice, capSaveNotice, type CapOffer, type CapOfferDeps } from "@/lib/raise/capTable/applications";
+import { CAP_TABLE_SAVE_WAIT_MS, applicationCapOffer, applicationHasCapTable, capCheckOf, capHoldOf, capReadNotice, capSaveNotice, type CapOffer, type CapOfferDeps } from "@/lib/raise/capTable/applications";
 import { isApplicationsCapTableEnabled } from "@/lib/raise/capTable/flags";
 import { vizzyActor } from "@/lib/raise/capTable/read";
 import { isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
@@ -295,13 +295,19 @@ export async function applicationsAgentRead(ctx: TenantContext, id: string | nul
   const a = await readApplication(ctx, id, store(deps));
   if (!a) return { status: 404, body: { error: "application_not_found" } };
   const needsCap = canAnswer && a.questions.length > 0;
-  const [figures, cap] = await Promise.all([brandFigures(ctx, deps), needsCap ? applicationCapOffer(ctx, vizzyActor(ctx), deps) : Promise.resolve(null)]);
-  // A member's read spends no cap table read, but a figure it flags still says it couldn't be checked.
-  const unchecked = !needsCap && isApplicationsCapTableEnabled();
+  const answered = a.questions.some((q) => !!q.answer?.trim());
+  // A member's read spends no cap table read. When the brand has a cap table connection (looked up
+  // without reading it), a figure it flags says it couldn't be checked, and the read says so.
+  const [figures, cap, connected] = await Promise.all([
+    brandFigures(ctx, deps),
+    needsCap ? applicationCapOffer(ctx, vizzyActor(ctx), deps) : Promise.resolve(null),
+    !needsCap && answered ? applicationHasCapTable(ctx, deps) : Promise.resolve(false),
+  ]);
+  const unchecked = !needsCap && connected;
   const view = viewOf(a, ctx, figures, unchecked ? "unchecked" : cap);
   // Round 7: a read that couldn't check the answers' numbers against the cap table says so, for Vizzy
-  // to tell the person, as a save does; a member's read of answers only when there are some.
-  const capNotice = unchecked ? (a.questions.some((q) => !!q.answer?.trim()) ? capReadNotice("member") : null) : capReadNotice(cap);
+  // to tell the person, as a save does, and only when some answer has words to check.
+  const capNotice = !answered ? null : unchecked ? capReadNotice("member") : capReadNotice(cap);
   return {
     status: 200,
     body: {

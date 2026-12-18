@@ -5,7 +5,7 @@ import { isApplicationsCapTableEnabled } from "./flags";
 import type { CapCheck } from "@/lib/raise/applications/checks";
 import type { CapHold } from "@/lib/raise/applications/types";
 import { capCountForms, capHoldsIn, couldHoldCapFigure } from "./match";
-import { CAP_TABLE_WHY_FIRST, readCapTable, type CapTable, type CapTableDeps, type CapTableWhy } from "./read";
+import { CAP_TABLE_WHY_FIRST, capTableConnected, readCapTable, type CapTable, type CapTableDeps, type CapTableWhy } from "./read";
 import { CAP_TABLE_COPY, capTableOffered, capTableStateWords, capUnpickedWords, capWhyWords } from "./words";
 
 /**
@@ -54,6 +54,8 @@ export interface CapOfferDeps {
   capTable?: (ctx: TenantContext, actor: ConnectorActor) => Promise<CapOffer>;
   /** The cap table read's own settings (tests pass a fake read). */
   capTableDeps?: CapTableDeps;
+  /** Whether the brand has a cap table connection (tests pass their own). */
+  capConnected?: (ctx: TenantContext) => Promise<boolean>;
   /** How long a save waits, in place of CAP_TABLE_SAVE_WAIT_MS (tests pass a shorter one). */
   capTableWaitMs?: number;
 }
@@ -162,6 +164,15 @@ export function capReadNotice(cap: CapOffer | "member"): string | null {
   if (cap === "member") return CAP_TABLE_COPY.memberReadNotice;
   if (!cap || (cap.state === "read" && cap.whole)) return null;
   return CAP_TABLE_COPY.readNotice(cap.connector);
+}
+
+/**
+ * Whether the brand has a cap table connection, for a read that checks nothing against it (a member's
+ * through Vizzy): looked up without reading the tool or spending a read. With the switch off, none.
+ */
+export async function applicationHasCapTable(ctx: TenantContext, deps: CapOfferDeps = {}): Promise<boolean> {
+  if (!isApplicationsCapTableEnabled()) return false;
+  return deps.capConnected ? deps.capConnected(ctx) : capTableConnected(ctx, { db: deps.db, ...deps.capTableDeps });
 }
 
 /** Waited too long: the cap table wasn't checked, and asking again may find it read. */

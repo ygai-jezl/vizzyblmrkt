@@ -64,7 +64,8 @@ let offer: CapOffer;
 const capTable = vi.fn(async (_ctx: TenantContext, _actor: ConnectorActor): Promise<CapOffer> => offer);
 const yes = async () => true;
 const no = async () => false;
-const deps = (extra: Record<string, unknown> = {}) => ({ db, now: () => NOW, granted: yes, limited: no, figures: async () => FIGURES, capTable, ...extra });
+// A brand has a cap table connection exactly when the fake read gives an offer (null is none).
+const deps = (extra: Record<string, unknown> = {}) => ({ db, now: () => NOW, granted: yes, limited: no, figures: async () => FIGURES, capTable, capConnected: async () => offer !== null, ...extra });
 
 async function make(paste = PASTE, ctx: TenantContext = ACME): Promise<string> {
   const r = await applicationCreate(ctx, { name: "Spring accelerator", paste }, deps());
@@ -869,6 +870,33 @@ describe("the cap table in application drafts", () => {
     // A member's read of an application with no answer has no numbers to speak of.
     const empty = await make();
     expect(((await applicationsAgentRead(ACME_MEMBER, empty, deps())).body as { capNotice?: string }).capNotice).toBeUndefined();
+    // Round 8 N1: nor has an admin's, even when the cap table can't be read.
+    offer = UNREAD;
+    expect(((await applicationsAgentRead(ACME, empty, deps())).body as { capNotice?: string }).capNotice).toBeUndefined();
+  });
+
+  // Round 8 S8-1: a brand with no cap table connection has nothing unchecked, so a member's read says
+  // nothing of it, and its flags carry no "couldn't be checked" line. Looking that up reads no tool.
+  it("says nothing of a cap table on a member's read when the brand has none connected", async () => {
+    const id = await make();
+    offer = null;
+    await saveAnswers(id, MONEY, "We serve 340 clinics.");
+    capTable.mockClear();
+    const body = (await applicationsAgentRead(ACME_MEMBER, id, deps())).body as { capNotice?: string; application: ApplicationView };
+    expect(body.capNotice).toBeUndefined();
+    const flags = body.application.questions.flatMap((q) => q.warnings ?? []).filter((w) => w.code === "figures");
+    expect(flags.length).toBeGreaterThan(0);
+    for (const f of flags) expect(f.text).not.toContain("couldn't be checked");
+    expect(capTable).not.toHaveBeenCalled();
+    // With one connected, the same read says so on both, still without reading it.
+    offer = READ;
+    const again = (await applicationsAgentRead(ACME_MEMBER, id, deps())).body as { capNotice?: string; application: ApplicationView };
+    expect(again.capNotice).toBe(CAP_TABLE_COPY.memberReadNotice);
+    expect(again.application.questions.flatMap((q) => q.warnings ?? []).filter((w) => w.code === "figures").some((w) => w.text.includes("couldn't be checked"))).toBe(true);
+    expect(capTable).not.toHaveBeenCalled();
+    // A lookup that fails is never "none".
+    const failed = (await applicationsAgentRead(ACME_MEMBER, id, deps({ capConnected: undefined, capTableDeps: { connections: async () => { throw new Error("offline"); } } }))).body as { capNotice?: string };
+    expect(failed.capNotice).toBe(CAP_TABLE_COPY.memberReadNotice);
   });
 
   // Round 7 correctness test gap (a_late_notice_off): a cap table read that throws is late, unread with a notice, never nothing.

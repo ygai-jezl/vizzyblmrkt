@@ -25,6 +25,13 @@ import { stampedRefs } from "@/lib/work/delivery/stamp";
  *   title and head branch only to classify it), readCheckNames and readStatusContexts (only the
  *   names of checks that failed). Each body is read to LIST_PAGE_BYTES at most, and an answer with
  *   fewer requests left than the caller's reserve ends its read, so the delivery line keeps its share.
+ * - What's new from pull requests (Work task 39, ADR-0038 addendum of 2026-12-18) reads a product's
+ *   own repositories with the same token, never code: listMergedPullNotes (a merged pull request's
+ *   number, title, labels, base, merge time and description, the description cut to
+ *   MAX_PULL_BODY) and readPullFilePaths (the paths of the files a pull request changed, through
+ *   GitHub's GraphQL API, which is asked for `path` alone, so no diff or file content is ever sent).
+ *   Never an author, reviewer, comment or diff. The draft uses them once and keeps at most 240
+ *   cleaned characters of evidence for each pull request.
  */
 
 type Fetch = typeof fetch;
@@ -609,15 +616,19 @@ export type StatusContextsRead =
 
 type CappedRaw = { kind: "ok"; res: Response; body: unknown } | { kind: "too_big"; res: Response } | DeliveryReadFailure;
 
-/** One GET whose body is read as text up to `maxBytes`; past that the body is cancelled and dropped. No ETag. */
-async function getCapped(path: string, what: string, opts: ListReadOpts): Promise<CappedRaw> {
+/**
+ * One GET (or, with `post`, one POST of that JSON) whose body is read as text up to `maxBytes`; past
+ * that the body is cancelled and dropped. No ETag.
+ */
+async function getCapped(path: string, what: string, opts: ListReadOpts, post?: string): Promise<CappedRaw> {
   const now = opts.now ?? Date.now;
   const left = opts.deadline === undefined ? 10_000 : Math.min(10_000, opts.deadline - now());
   if (left <= 0) return { kind: "error", code: `github_${what}_failed:deadline` };
   let res: Response;
   try {
     res = await (opts.fetch ?? fetch)(`${API}${path}`, {
-      headers: { ...HEADERS, Authorization: `Bearer ${opts.token}` },
+      ...(post === undefined ? {} : { method: "POST", body: post }),
+      headers: { ...HEADERS, Authorization: `Bearer ${opts.token}`, ...(post === undefined ? {} : { "Content-Type": "application/json" }) },
       signal: AbortSignal.timeout(left),
     });
   } catch (e) {
@@ -789,4 +800,196 @@ export async function readStatusContexts(owner: string, repo: string, sha: strin
   const uses = typeof b.total_count === "number" && b.total_count > 0;
   const failed = uses ? namesOf(statuses.filter((s) => s?.state === "failure" || s?.state === "error").map((s) => s!.context)) : [];
   return { kind: "ok", uses, failed, belowReserve: belowReserve(r.res, opts.reserve), slowDownUntil: lowRateUntil(r.res, (opts.now ?? Date.now)()) };
+}
+
+// ---------------------------------------------------------------------------
+// What's new from pull requests (Work task 39): a product's merged pull requests and the paths of
+// the files each changed, with the same delivery token (never contents, ADR-0038 addendum).
+// ---------------------------------------------------------------------------
+
+/** A pull request's description is cut to this many characters. */
+export const MAX_PULL_BODY = 8_000;
+/** Labels kept for one pull request, and the characters each keeps. */
+export const MAX_PULL_LABELS = 20;
+const MAX_LABEL = 50;
+/** A changed file's path is kept to this many characters. */
+export const MAX_FILE_PATH = 300;
+/** Pull requests one file paths read asks about, at most. */
+export const FILE_PATHS_AT_ONCE = 30;
+/** Paths read for one pull request, at most (GitHub's first 100). */
+export const FILE_PATHS_EACH = 100;
+
+/**
+ * What What's new takes from one merged pull request. Never its author, reviewers, comments, commits
+ * or diff. The description is cut to MAX_PULL_BODY and only the draft reads it.
+ */
+export interface MergedPullNote {
+  number: number;
+  /** One line, at most MAX_TITLE characters. */
+  title: string;
+  /** The description as plain text, line breaks kept, cut to MAX_PULL_BODY. Empty when there is none. */
+  body: string;
+  labels: string[];
+  /** The branch it merged into. */
+  base: string;
+  mergedAt: string;
+}
+
+export type MergedPullNotesRead =
+  | {
+      kind: "ok";
+      pulls: MergedPullNote[];
+      pages: number;
+      cut: ListCut | null;
+      belowReserve: boolean;
+      slowDownUntil: string | null;
+    }
+  | DeliveryReadFailure;
+
+/** A description as plain text: control and direction characters out, line breaks kept, cut to MAX_PULL_BODY. */
+export function pullBodyText(v: unknown): string {
+  if (typeof v !== "string") return "";
+  const clean = v
+    .replace(/\r\n?/g, "\n")
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, " ")
+    .trim();
+  if (clean.length <= MAX_PULL_BODY) return clean;
+  let out = "";
+  for (const point of clean) {
+    if (out.length + point.length > MAX_PULL_BODY) break;
+    out += point;
+  }
+  return out.trimEnd();
+}
+
+/** One merged pull request into `base` (or the repository's default branch when base is null), or null. */
+function mergedPullNoteOf(v: unknown, base: string | null): MergedPullNote | null {
+  const b = (v ?? {}) as {
+    number?: unknown;
+    title?: unknown;
+    body?: unknown;
+    merged_at?: unknown;
+    labels?: unknown;
+    base?: { ref?: unknown; repo?: { default_branch?: unknown } | null } | null;
+  };
+  if (typeof b.number !== "number" || !Number.isInteger(b.number) || b.number <= 0) return null;
+  const mergedAt = isoOf(b.merged_at);
+  if (!mergedAt) return null;
+  const ref = typeof b.base?.ref === "string" && b.base.ref.length <= MAX_BASE ? b.base.ref : null;
+  const wanted = base ?? (typeof b.base?.repo?.default_branch === "string" ? b.base.repo.default_branch : null);
+  if (!ref || !wanted || ref !== wanted) return null;
+  const labels: string[] = [];
+  for (const l of Array.isArray(b.labels) ? b.labels : []) {
+    const name = oneLineTitle((l as { name?: unknown } | null)?.name, MAX_LABEL);
+    if (name && !labels.includes(name)) labels.push(name);
+    if (labels.length >= MAX_PULL_LABELS) break;
+  }
+  return { number: b.number, title: oneLineTitle(b.title), body: pullBodyText(b.body), labels, base: ref, mergedAt };
+}
+
+/**
+ * The repository's pull requests merged into `base` (null: its default branch) since `since`, from
+ * its closed pull requests most recently updated first (100 a page), until the last on a page was
+ * updated before `since`, a page comes back short, or `maxPages` are read. Pages, sizes, the reserve,
+ * slow downs and the deadline end it as listClosedPulls does. Only MergedPullNote's fields leave.
+ */
+export async function listMergedPullNotes(
+  owner: string,
+  repo: string,
+  since: string,
+  opts: ListReadOpts & { maxPages: number; base: string | null },
+): Promise<MergedPullNotesRead> {
+  const path = repoPath(owner, repo);
+  const sinceMs = Date.parse(since);
+  if (!path || !Number.isFinite(sinceMs) || !Number.isInteger(opts.maxPages) || opts.maxPages < 1) return { kind: "error", code: "github_merged_refused" };
+  const baseQuery = opts.base ? `&base=${encodeURIComponent(opts.base)}` : "";
+  const pulls: MergedPullNote[] = [];
+  let cut: ListCut | null = null;
+  let last: Response | null = null;
+  let pages = 0;
+  let low = false;
+  for (let page = 1; page <= opts.maxPages; page += 1) {
+    const r = await getCapped(`${path}/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=${page}${baseQuery}`, "merged", opts);
+    if (r.kind === "not_found" || r.kind === "slow_down" || r.kind === "error") {
+      if (page === 1) return r;
+      cut = cutOf(r);
+      break;
+    }
+    last = r.res;
+    if (r.kind === "too_big") {
+      cut = "size";
+      break;
+    }
+    pages += 1;
+    const items = Array.isArray(r.body) ? r.body : [];
+    for (const item of items) {
+      const p = mergedPullNoteOf(item, opts.base);
+      if (p && Date.parse(p.mergedAt) >= sinceMs) pulls.push(p);
+    }
+    const oldest = items.length ? isoOf((items[items.length - 1] as { updated_at?: unknown } | null)?.updated_at) : null;
+    const done = items.length < 100 || (oldest !== null && Date.parse(oldest) < sinceMs);
+    if (belowReserve(r.res, opts.reserve)) {
+      low = true;
+      if (!done) cut = "reserve";
+      break;
+    }
+    if (done) break;
+    if (page === opts.maxPages) cut = "pages";
+  }
+  pulls.sort((a, b) => (a.mergedAt < b.mergedAt ? 1 : a.mergedAt > b.mergedAt ? -1 : b.number - a.number));
+  return { kind: "ok", pulls, pages, cut, belowReserve: low, slowDownUntil: last ? lowRateUntil(last, (opts.now ?? Date.now)()) : null };
+}
+
+/** The paths of the files one pull request changed, and how many it changed in all. */
+export interface PullFilePaths {
+  paths: string[];
+  /** Files GitHub counts for it: more than `paths` holds when it changed over FILE_PATHS_EACH. */
+  total: number;
+}
+
+export type PullFilePathsRead =
+  | { kind: "ok"; files: Map<number, PullFilePaths>; belowReserve: boolean; slowDownUntil: string | null }
+  | DeliveryReadFailure;
+
+/** The GraphQL query: for each pull request, its files' `path` and their count. Nothing else is asked for. */
+export function filePathsQuery(numbers: number[]): string {
+  const parts = numbers.map((n) => `p${n}: pullRequest(number: ${n}) { files(first: ${FILE_PATHS_EACH}) { totalCount nodes { path } } }`);
+  return `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${parts.join(" ")} } }`;
+}
+
+/**
+ * The paths of the files each of up to FILE_PATHS_AT_ONCE pull requests changed, in one call to
+ * GitHub's GraphQL API that asks for `path` alone (its REST list sends each file's diff, so it isn't
+ * used). A pull request GitHub doesn't find is left out. Paths are one line, at most MAX_FILE_PATH.
+ */
+export async function readPullFilePaths(owner: string, repo: string, numbers: number[], opts: ListReadOpts): Promise<PullFilePathsRead> {
+  const unique = [...new Set(numbers)];
+  if (!repoPath(owner, repo) || !unique.length || unique.length > FILE_PATHS_AT_ONCE || !unique.every((n) => Number.isInteger(n) && n > 0)) {
+    return { kind: "error", code: "github_files_refused" };
+  }
+  const post = JSON.stringify({ query: filePathsQuery(unique), variables: { owner, name: repo } });
+  const r = await getCapped("/graphql", "files", opts, post);
+  if (r.kind === "too_big") return { kind: "error", code: "github_files_failed:size" };
+  if (r.kind !== "ok") return r;
+  const b = (r.body ?? {}) as { data?: { repository?: Record<string, unknown> | null } | null; errors?: Array<{ type?: unknown } | null> };
+  const errors = Array.isArray(b.errors) ? b.errors : [];
+  const now = (opts.now ?? Date.now)();
+  if (errors.some((e) => e?.type === "RATE_LIMITED")) {
+    return { kind: "slow_down", until: lowRateUntil(r.res, now) ?? new Date(now + 15 * 60_000).toISOString(), code: "github_files_failed:rate" };
+  }
+  const repository = b.data?.repository;
+  if (!repository) return errors.length ? { kind: "error", code: "github_files_failed:graphql" } : { kind: "not_found", code: "github_files_failed:404" };
+  const files = new Map<number, PullFilePaths>();
+  for (const n of unique) {
+    const node = repository[`p${n}`] as { files?: { totalCount?: unknown; nodes?: unknown } | null } | null | undefined;
+    if (!node?.files) continue;
+    const paths: string[] = [];
+    for (const f of Array.isArray(node.files.nodes) ? node.files.nodes : []) {
+      const path = oneLineTitle((f as { path?: unknown } | null)?.path, MAX_FILE_PATH);
+      if (path) paths.push(path);
+    }
+    const total = typeof node.files.totalCount === "number" && node.files.totalCount >= paths.length ? node.files.totalCount : paths.length;
+    files.set(n, { paths, total });
+  }
+  return { kind: "ok", files, belowReserve: belowReserve(r.res, opts.reserve), slowDownUntil: lowRateUntil(r.res, now) };
 }

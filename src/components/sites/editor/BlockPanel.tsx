@@ -262,7 +262,9 @@ function BlockFields({ block, problems, on, focusAfter }: { block: Block; proble
               </div>
             );
           })}
-          {block.quotes.length < BLOCK_LIMITS.quotes ? <Button onClick={on.addQuote}>{W.addQuote}</Button> : <p className="text-xs text-neutral-500">{W.quotesFull}</p>}
+          {block.quotes.length < BLOCK_LIMITS.quotes ? <Button onClick={on.addQuote} data-yge-new-item={block.id}>
+              {W.addQuote}
+            </Button> : <p className="text-xs text-neutral-500">{W.quotesFull}</p>}
         </>
       );
     case "faq":
@@ -280,7 +282,9 @@ function BlockFields({ block, problems, on, focusAfter }: { block: Block; proble
               </div>
             );
           })}
-          {block.items.length < BLOCK_LIMITS.questions ? <Button onClick={on.addQuestion}>{W.addQuestion}</Button> : <p className="text-xs text-neutral-500">{W.questionsFull}</p>}
+          {block.items.length < BLOCK_LIMITS.questions ? <Button onClick={on.addQuestion} data-yge-new-item={block.id}>
+              {W.addQuestion}
+            </Button> : <p className="text-xs text-neutral-500">{W.questionsFull}</p>}
         </>
       );
     case "problem":

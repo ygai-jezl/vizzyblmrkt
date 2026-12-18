@@ -216,6 +216,23 @@ describe("the Blocks list in the full editor", () => {
     expect(html.match(new RegExp(W.notShown, "g"))).toBeNull();
   });
 
+  it("says an empty Proof or FAQ is empty, with a way to fill it, not Shown beside Not on the page", () => {
+    const d = firstDraft({ waitlistName: "Rare plant box", productName: "", hideCounts: false, configurationStyleJson: {} } as never, null, "en");
+    const fill = vi.fn();
+    const html = renderToStaticMarkup(createElement(BlockPicker, { draft: d, selectedId: null, onSelect: noop, onEscape: noop, onMove: noop, onFill: fill }));
+    expect(html.match(new RegExp(W.emptyBlock, "g"))).toHaveLength(2);
+    expect(html).not.toContain(`${W.blockStates.shown} · 0 quotes`);
+    expect(html).not.toContain(W.notShown);
+    expect(html).toContain(`data-yge-fill="${idOf(d, "proof")}"`);
+    expect(html).toContain(`>${W.addQuote}</button>`);
+    expect(html).toContain(`data-yge-fill="${idOf(d, "faq")}"`);
+    expect(html).toContain(`>${W.addQuestion}</button>`);
+    // Without the full editor the rows say why too, with nothing to press.
+    const plain = renderToStaticMarkup(createElement(BlockPicker, { draft: d, selectedId: null, onSelect: noop, onEscape: noop }));
+    expect(plain.match(new RegExp(W.emptyBlock, "g"))).toHaveLength(2);
+    expect(plain).not.toContain("data-yge-fill");
+  });
+
   it("is the list it was without the full editor", () => {
     const d = fullPage("paper");
     const html = list(d);

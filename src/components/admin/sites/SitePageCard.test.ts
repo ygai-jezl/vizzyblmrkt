@@ -18,6 +18,12 @@ const html = (props: Record<string, unknown>) =>
   renderToStaticMarkup(createElement(SitePageCard, { campaignId: "box", one: "idea", canEdit: true, page: null, address: "https://pages.example.test/box", ...props } as never));
 
 describe("SitePageCard", () => {
+  it("says the draft is saved, beside the version badge", () => {
+    const out = html({ page: { liveVersion: 1, draftChanged: false, updatedAt: "2026-12-18T16:42:10Z" } });
+    expect(out).toContain("Live version 1");
+    expect(out).toContain(">Draft saved<");
+  });
+
   it("offers Ask Vizzy to write it beside Make a page when the server says so", () => {
     const out = html({ askVizzy: { idea: "Rare plant box" } });
     expect(out).toContain("Make a page");

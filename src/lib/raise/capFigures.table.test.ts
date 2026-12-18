@@ -1437,6 +1437,7 @@ const ROWS: Row[] = [
   ["CAP", "Nuevo modelo, peso: 1,2 kg por unidad.", [], [], false],
   ["MXN:24600000", "Valuaci\u00f3n: 24,6 millones de pesos", ["capPostMoney"], ["24,6 millones de pesos"], true],
   ["MXN:24600000", "Valuaci\u00f3n (MXN, millones): 24,6", ["capPostMoney"], ["MXN, millones): 24,6"], true],
+  ["MXN:24600000", "Valuaci\u00f3n (millones de pesos): 24,6", ["capPostMoney"], ["pesos): 24,6"], true],
   ["P2M", "Huge thanks to Mio, our new designer.", [], [], false],
   ["P2M", "The wheat goes to mill.", [], [], false],
   ["CAP", "Send the deck to Mia EUR team", [], [], false],
@@ -1464,10 +1465,7 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["F085", "Strike of 85c"], // Known limit: cents written as c.
   ["S1250", "L\u00f6senpriset \u00e4r 12:50 kr per aktie."], // Known limit: Swedish kronor written with a colon.
   ["SEED", "Liga: 12 200 000 18 equipos"], // Known limit: space groups followed by a short group, read as a phone number.
-  ["CAP", "Peso: 1,2 kg"],
-  ["CAP", "Peso: 12 kg."],
-  ["CAP", "Il nuovo modello (peso: 1,2 kg) arriva a marzo."],
-  ["CAP", "Nuevo modelo, peso: 1,2 kg por unidad."],
+  ["MXN:24600000", "Valuaci\u00f3n (millones de pesos): 24,6"], // Known limit: pesos alone in a label, as pounds alone (I-2).
   ["P2M", "Huge thanks to Mio, our new designer."],
   ["P2M", "The wheat goes to mill."],
   ["CAP", "Send the deck to Mia EUR team"],

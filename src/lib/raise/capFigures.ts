@@ -908,12 +908,13 @@ type Found = {
  * of USD)", "(mln z\u0142)", "(mill. kr)", "(milj. euroa)", "(millions de dollars)", "(\u767e\u4e07\u5186)",
  * "(\uc5b5 \uc6d0)"), a scale and a currency in one ("(TEUR)", "(Mkr)"), or thousands after a sign or
  * a code ("($000)", "($000s)", "(\u00a3000)"); a scale alone only in brackets ("Shares (millions):
- * 10.24"), and a short one ("(M)") only with a currency, as "Length (m): 12" is in metres. "pound"
- * and "pounds" alone are left out, as "Weight (pounds): 120" is a weight.
+ * 10.24"), and a short one ("(M)") only with a currency, as "Length (m): 12" is in metres. "pound",
+ * "pounds", "peso" and "pesos" alone are left out, as "Weight (pounds): 120" and "Peso: 1,2 kg" are
+ * weights (peso is weight in Spanish, Italian and Portuguese).
  */
 const LABEL_SCALE = [...dotPatterns([...tableWords("thousand"), ...tableWords("million"), ...tableWords("billion")]), "thousands?", "millions?", "billions?", "\u5343\u4e07|\u5343\u842c|\u767e\u4e07|\u767e\u842c|\ucc9c\ub9cc|\ubc31\ub9cc|\u5104|\u4ebf|\uc5b5|\u4e07|\u842c|\ub9cc|\u5343|\ucc9c"].join("|");
 const LABEL_MONEY = [
-  ...dotPatterns(TABLE_MONEY.map(([w]) => w).filter((w) => !/^pounds?$/i.test(w) && !CJK_WORD.test(w))),
+  ...dotPatterns(TABLE_MONEY.map(([w]) => w).filter((w) => !/^(?:pounds?|pesos?)$/i.test(w) && !CJK_WORD.test(w))),
   "dollars?", "euros?", "euroa", "kr\\.?", "z\u0142", "\u5186", "\u5143", "\uc6d0", "\ub2ec\ub7ec", "\u30c9\u30eb", "\u7f8e\u5143", "\u30e6\u30fc\u30ed", "\uc720\ub85c",
 ].join("|");
 const LABEL = new RegExp(

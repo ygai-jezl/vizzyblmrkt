@@ -54,8 +54,8 @@ const listed = (kind: keyof typeof NOT_A_FIGURE) => Object.values(NOT_A_FIGURE[k
 
 /** Directly before a figure, part of it: a currency sign, a letter, a digit, a digit and a grouping, decimal or fraction mark, or a sign and a space. */
 const PART_BEFORE = /(?:[\p{Sc}\p{L}\p{N}]|\p{N}[.,'’/]|\p{Sc}[\s  ])$/u;
-/** Directly after a figure, part of it: a letter, a digit, more groups, decimals or a fraction, a percent sign or a currency sign. */
-const PART_AFTER = /^(?:[\p{L}\p{N}%\p{Sc}]|[.,'’/]\p{N})/u;
+/** Directly after a figure, part of it: a letter, a digit, more groups, decimals or a fraction, a range's other end ("4-5", or with an en dash), a percent sign or a currency sign. */
+const PART_AFTER = /^(?:[\p{L}\p{N}%\p{Sc}]|[.,'’/\-\u2013]\p{N})/u;
 /**
  * A percentage, a multiple or an ordinal from the shared lists on either side, after any spaces, a
  * hyphen or a dash ("4 th", "%12"): the shared reader takes an ordinal only right after a number.

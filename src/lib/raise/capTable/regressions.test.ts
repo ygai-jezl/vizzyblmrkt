@@ -811,6 +811,10 @@ const COPIES6: Array<[string, string[], string?]> = [
   ["Pool: 1 million 420,000 options", []],
   ["Pool: two million 420,000 options", []],
   ["Pool: 1 million and 420,000 options", ["420,000"]],
+  // Round 7 correctness nit: one end of a range is no copy of a count ("4-5 rounds"); a spaced hyphen is no range, as the reader reads it.
+  ["4-5 rounds", []],
+  ["4\u20135 rounds", []],
+  ["4 - 5 rounds", ["4"]],
 ];
 
 const offers = new Map<string, CapOffer>();

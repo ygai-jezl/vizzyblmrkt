@@ -1464,12 +1464,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["F085", "Strike of 85c"], // Known limit: cents written as c.
   ["S1250", "L\u00f6senpriset \u00e4r 12:50 kr per aktie."], // Known limit: Swedish kronor written with a colon.
   ["SEED", "Liga: 12 200 000 18 equipos"], // Known limit: space groups followed by a short group, read as a phone number.
-  ["PL184", "Przychody wynios\u0142y 1,84 mln z\u0142otych."],
-  ["PL184", "Przychody: 1,8 mln z\u0142otych w 2025 roku."],
-  ["PL184", "Przychody wynios\u0142y 1 840 000 z\u0142otych."],
-  ["P2M", "Przychody: 2 mln z\u0142otych."],
-  ["K325", "Liikevaihto oli 3,25 miljoonaa kruunua."],
-  ["FD8M", "O\u015bmiu milion\u00f3w z\u0142otych"],
   ["CAP", "Peso: 1,2 kg"],
   ["CAP", "Peso: 12 kg."],
   ["CAP", "Il nuovo modello (peso: 1,2 kg) arriva a marzo."],

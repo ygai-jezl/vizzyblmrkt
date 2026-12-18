@@ -777,6 +777,18 @@ describe("one dot group", () => {
   });
 });
 
+describe("currency words that are ordinary words too (round 13 I-1)", () => {
+  it("read as a plain number only beside weak money, never beside money a scale, a group or two decimals say", () => {
+    const read = (t: string) => readingsOf(t).map((r) => [r.value, r.currency]);
+    expect(read("O\u015bmiu milion\u00f3w z\u0142otych")).toEqual([[8e6, "PLN"]]);
+    expect(read("1 840 000 z\u0142otych")).toEqual([[1_840_000, "PLN"]]);
+    expect(read("3,25 miljoonaa kruunua")).toEqual([[3_250_000, "kr"]]);
+    expect(read("12 z\u0142otymi medalami")).toEqual([[12, "PLN"], [12, null]]);
+    expect(read("120 kruunua")).toEqual([[120, "kr"], [120, null]]);
+    expect(read("925 sterling silver")).toEqual([[925, null]]);
+  });
+});
+
 describe("phone numbers are never figures", () => {
   it("has phone nouns and call verbs for each language in LANGUAGES, so a language added there fails until it has them", () => {
     for (const lang of Object.keys(LANGUAGES)) {

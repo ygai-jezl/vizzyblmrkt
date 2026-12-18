@@ -534,8 +534,9 @@ const ISO: ReadonlySet<string> = new Set([...ANY_CASE, ...(typeof Intl.supported
  */
 const WORDLIKE: ReadonlySet<string> = new Set(["ALL", "AMD", "BAM", "BOB", "COP", "CUP", "GEL", "IRR", "MAD", "MOP", "PEN", "PHP", "RUB", "SAR", "SDG", "SOS", "TMT", "TOP", "TRY"]);
 /**
- * Currency words that are ordinary words after a number too, read both ways like WORDLIKE codes: as
- * money only with a scale word, a group of thousands or two decimals (weak), and as a plain number.
+ * Currency words that are ordinary words after a number too: as money, weak unless a scale word, a
+ * group of thousands or two decimals says it is money, and as a plain number only beside weak money
+ * (figureOf), so "12 z\u0142otymi medalami" reads both ways and "1,84 mln z\u0142otych" as money only.
  * Polish "zloty" in the forms that are also the adjective golden ("12 z\u0142otymi medalami", "12
  * z\u0142otych medali"), and Finnish "kruunu" alone, also a crown ("120 kruunua" may be dental crowns).
  * "z\u0142" and "Ruotsin kruunua" are money only. "sterling" is money only with pounds, a pound sign or
@@ -1617,6 +1618,7 @@ function figureOf(fd: Found, preShared: boolean, postShared: boolean, given?: st
   const rupee = given === undefined && !!fd.pre && b0 === "INR" && /^rs\.?$/i.test(fd.pre.text.trim());
   const rand = given === undefined && !!fd.pre && b0 === "ZAR" && fd.pre.text.trim() === "R";
   const preWord = given === undefined && wordCode(fd.pre, b0);
+  const weakOnly = !!a0 && !postShared && !wordCode(fd.post, a0) && weakWord(fd.post);
   const postWord = wordCode(fd.post, a0) || (!!a0 && weakWord(fd.post));
   const befores = b0 && given === undefined && (preShared || preWord || rupee || rand) ? [b0, null] : [b0];
   const afters = a0 && (postShared || postWord) ? [a0, null] : [a0];
@@ -1624,13 +1626,17 @@ function figureOf(fd: Found, preShared: boolean, postShared: boolean, given?: st
   let at = fd.numAt;
   let end = fd.numEnd;
   for (const b of befores) {
+    let weakMoney: Reading[] = [];
     for (const a of afters) {
       const shown = currencyBetween(b, a, preWord);
       const usesPre = !!b && (shown === b || !!(shown && NARROWS[b]?.has(shown)));
       const usesPost = !!a && shown === a;
       const weakCode = given === undefined && (usesPre || usesPost) && (!usesPre || preWord || rupee || rand) && (!usesPost || postWord);
       const got = fd.read(shown, { weakCode, rupeeSaid: b0 === "INR" });
-      const kept = rand && usesPre ? got.readings.filter((r) => !r.weak) : got.readings;
+      let kept = rand && usesPre ? got.readings.filter((r) => !r.weak) : got.readings;
+      if (a !== null) weakMoney = kept.filter((r) => r.weak);
+      // A weak currency word gives a plain number only where its money is weak ("12 z\u0142otymi medalami"), never beside money a scale, a group or two decimals say ("1,84 mln z\u0142otych").
+      if (a === null && weakOnly && shown === null) kept = kept.filter((r) => weakMoney.some((m) => m.value === r.value && m.precision === r.precision));
       if (!kept.length) continue;
       readings.push(...kept);
       if (usesPre && given === undefined && fd.pre) at = Math.min(at, fd.pre.at);

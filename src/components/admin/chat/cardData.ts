@@ -176,6 +176,17 @@ function asChoice(value: unknown): CardChoice | undefined {
   return { idea, looks, replaces: c.replaces === true, ...(note ? { note } : {}) };
 }
 
+/**
+ * A reply's cards with one more: a card for the same draft replaces the one before it, keeping the
+ * words that its numbers went unchecked against the cap table when either card had them, so a later
+ * save in the same reply never drops that notice.
+ */
+export function withCard(cards: readonly CanvasCardData[], card: CanvasCardData): CanvasCardData[] {
+  const before = cards.find((a) => a.id === card.id);
+  const unchecked = card.unchecked ?? before?.unchecked;
+  return [...cards.filter((a) => a.id !== card.id), unchecked ? { ...card, unchecked } : card];
+}
+
 export function asCard(result: Record<string, unknown> | undefined): CanvasCardData | null {
   const card = result?.card as Partial<CanvasCardData> | undefined;
   if (!card || typeof card !== "object" || typeof card.url !== "string" || typeof card.id !== "string") return null;

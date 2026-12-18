@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { asCard, asLookPreview, cardListeners, choiceAsk, choiceButton, editorHears, pageHearsCard, statLine, type CardChoice } from "./cardData";
+import { asCard, asLookPreview, cardListeners, choiceAsk, choiceButton, editorHears, pageHearsCard, statLine, withCard, type CanvasCardData, type CardChoice } from "./cardData";
 import { BLOCK_KINDS } from "@/lib/sites/blocks/schema";
 
 const card = (over: Record<string, unknown> = {}) => ({
@@ -12,6 +12,18 @@ const card = (over: Record<string, unknown> = {}) => ({
     warnings: 0,
     ...over,
   },
+});
+
+describe("withCard", () => {
+  const deck = (over: Partial<CanvasCardData> = {}): CanvasCardData => ({ kind: "raise_deck", id: "deck_1", title: "Acme pre-seed", url: "/admin/raise/decks/deck_1", stats: [], warnings: 0, ...over });
+  const words = "We couldn't check the numbers against your cap table in Carta just now, so this went through unchecked. Check any figures before you share it.";
+  it("replaces a card for the same draft, keeping the unchecked words when either card had them", () => {
+    const other = deck({ id: "deck_2", url: "/admin/raise/decks/deck_2" });
+    expect(withCard([deck({ unchecked: words }), other], deck({ title: "Acme pre-seed v2" }))).toEqual([other, deck({ title: "Acme pre-seed v2", unchecked: words })]);
+    expect(withCard([deck()], deck({ unchecked: words }))).toEqual([deck({ unchecked: words })]);
+    expect(withCard([deck()], deck({ title: "v2" }))).toEqual([deck({ title: "v2" })]);
+    expect(withCard([], deck())).toEqual([deck()]);
+  });
 });
 
 describe("asCard", () => {

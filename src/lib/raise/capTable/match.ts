@@ -146,19 +146,98 @@ const LEADING_DIGITS = 3;
 /** How far below a whole step a quotient may fall in floating point and still be that step, when a figure's digits are cut short. */
 const CUT_SLACK = 1e-9;
 
-/** The months, as a date names them before a year: "May 2023", "Sept. 3, 2023". */
-const MONTHS = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
-/** What makes four digits from 1900 to 2099 a year: in, since, by, from, until, a month, a day, a quarter or a half, FY. */
-const DATE_WORDS = `(?:(?<![\\p{L}])(?:in|since|by|from|until|till|through)\\s+|(?<![\\p{L}])(?:${MONTHS})\\.?\\s+(?:\\d{1,2}(?:st|nd|rd|th)?,?\\s+)?|(?<![\\p{L}])[qh][1-4]\\s*'?|(?<![\\p{L}])fy\\s*'?|(?<!\\d)\\d{1,2}[/.-])`;
+/**
+ * What makes four digits from 1900 to 2099 a year, in each language a brand writes in (LANGUAGES):
+ * `before`, a word right before it ("in 2023", "seit 2019", "vuonna 2019", "grundades 2019");
+ * `months`, a month before it, with a day, a comma or "de" between in some ("May 3, 2023", "3 mars
+ * 2023", "marzo de 2023"), a trailing "*" for any ending ("maaliskuussa 2023"); `after`, a word right
+ * after it ("2019 gegründet", "2019年", "2019년"). A space in a word may be any space.
+ */
+export const YEAR_WORDS: Readonly<Record<string, { before: readonly string[]; months: readonly string[]; after: readonly string[] }>> = {
+  en: {
+    before: ["in", "since", "by", "from", "until", "till", "through", "founded", "established", "incorporated"],
+    months: ["january", "jan", "february", "feb", "march", "mar", "april", "apr", "may", "june", "jun", "july", "jul", "august", "aug", "september", "sept", "sep", "october", "oct", "november", "nov", "december", "dec"],
+    after: [],
+  },
+  de: {
+    before: ["in", "im", "im Jahr", "Jahr", "seit", "bis", "ab", "von", "gegr\u00fcndet", "Anfang", "Mitte", "Ende"],
+    months: ["Januar", "J\u00e4nner", "Jan", "Februar", "Feb", "M\u00e4rz", "M\u00e4r", "April", "Apr", "Mai", "Juni", "Jun", "Juli", "Jul", "August", "Aug", "September", "Sept", "Sep", "Oktober", "Okt", "November", "Nov", "Dezember", "Dez"],
+    after: ["gegr\u00fcndet"],
+  },
+  fr: {
+    before: ["en", "depuis", "d\u00e8s", "jusqu'en", "jusqu\u2019en", "\u00e0 partir de", "l'an", "l\u2019an", "fond\u00e9e en", "fond\u00e9 en", "d\u00e9but", "fin"],
+    months: ["janvier", "janv", "f\u00e9vrier", "f\u00e9vr", "mars", "avril", "avr", "mai", "juin", "juillet", "juil", "ao\u00fbt", "septembre", "sept", "octobre", "oct", "novembre", "nov", "d\u00e9cembre", "d\u00e9c"],
+    after: [],
+  },
+  nl: {
+    before: ["in", "sinds", "tot", "vanaf", "begin", "eind", "medio", "jaar"],
+    months: ["januari", "jan", "februari", "feb", "maart", "mrt", "april", "apr", "mei", "juni", "jun", "juli", "jul", "augustus", "aug", "september", "sept", "sep", "oktober", "okt", "november", "nov", "december", "dec"],
+    after: ["opgericht"],
+  },
+  es: {
+    before: ["en", "desde", "hasta", "a partir de", "el a\u00f1o", "a\u00f1o", "principios de", "finales de", "mediados de"],
+    months: ["enero", "ene", "febrero", "feb", "marzo", "mar", "abril", "abr", "mayo", "junio", "jun", "julio", "jul", "agosto", "ago", "septiembre", "setiembre", "sept", "sep", "octubre", "oct", "noviembre", "nov", "diciembre", "dic"],
+    after: [],
+  },
+  it: {
+    before: ["nel", "dal", "fino al", "entro il", "a partire dal", "anno", "inizio", "a fine"],
+    months: ["gennaio", "gen", "febbraio", "feb", "marzo", "mar", "aprile", "apr", "maggio", "mag", "giugno", "giu", "luglio", "lug", "agosto", "ago", "settembre", "set", "ottobre", "ott", "novembre", "nov", "dicembre", "dic"],
+    after: [],
+  },
+  pt: {
+    before: ["em", "desde", "at\u00e9", "a partir de", "ano", "ano de", "in\u00edcio de", "final de"],
+    months: ["janeiro", "jan", "fevereiro", "fev", "mar\u00e7o", "mar", "abril", "abr", "maio", "mai", "junho", "jun", "julho", "jul", "agosto", "ago", "setembro", "set", "outubro", "out", "novembro", "nov", "dezembro", "dez"],
+    after: [],
+  },
+  sv: {
+    before: ["i", "sedan", "till", "fr\u00e5n", "\u00e5r", "grundades", "grundat", "grundad", "startade", "starten av", "slutet av", "b\u00f6rjan av"],
+    months: ["januari", "jan", "februari", "feb", "mars", "mar", "april", "apr", "maj", "juni", "jun", "juli", "jul", "augusti", "aug", "september", "sept", "sep", "oktober", "okt", "november", "nov", "december", "dec"],
+    after: [],
+  },
+  nb: {
+    before: ["i", "siden", "til", "fra", "\u00e5r", "grunnlagt", "starten av", "slutten av", "begynnelsen av"],
+    months: ["januar", "jan", "februar", "feb", "mars", "mar", "april", "apr", "mai", "juni", "jun", "juli", "jul", "august", "aug", "september", "sept", "sep", "oktober", "okt", "november", "nov", "desember", "des"],
+    after: [],
+  },
+  da: {
+    before: ["i", "siden", "til", "fra", "\u00e5r", "grundlagt", "starten af", "slutningen af", "begyndelsen af"],
+    months: ["januar", "jan", "februar", "feb", "marts", "mar", "april", "apr", "maj", "juni", "jun", "juli", "jul", "august", "aug", "september", "sept", "sep", "oktober", "okt", "november", "nov", "december", "dec"],
+    after: [],
+  },
+  fi: {
+    before: ["vuonna", "vuodesta", "vuoteen", "vuoden", "perustettu", "alkaen"],
+    months: ["tammikuu*", "helmikuu*", "maaliskuu*", "huhtikuu*", "toukokuu*", "kes\u00e4kuu*", "hein\u00e4kuu*", "elokuu*", "syyskuu*", "lokakuu*", "marraskuu*", "joulukuu*"],
+    after: ["alkaen", "l\u00e4htien", "asti"],
+  },
+  pl: {
+    before: ["w", "od", "do", "w roku", "roku", "za\u0142o\u017cona w", "pocz\u0105tku", "ko\u0144ca"],
+    months: [
+      "stycze\u0144", "stycznia", "luty", "lutego", "marzec", "marca", "kwiecie\u0144", "kwietnia", "maj", "maja", "czerwiec", "czerwca", "lipiec", "lipca",
+      "sierpie\u0144", "sierpnia", "wrzesie\u0144", "wrze\u015bnia", "pa\u017adziernik", "pa\u017adziernika", "listopad", "listopada", "grudzie\u0144", "grudnia",
+      "styczniu", "lutym", "marcu", "kwietniu", "maju", "czerwcu", "lipcu", "sierpniu", "wrze\u015bniu", "pa\u017adzierniku", "listopadzie", "grudniu",
+    ],
+    after: ["roku", "r."],
+  },
+  ja: { before: [], months: [], after: ["\u5e74"] },
+  ko: { before: [], months: [], after: ["\ub144"] },
+};
+/** Words from YEAR_WORDS as one pattern, longest first: a space may be any space, and a trailing "*" any ending. */
+const yearWords = (words: readonly string[]) =>
+  [...new Set(words)].sort((a, b) => b.length - a.length).map((w) => (w.endsWith("*") ? `${escapeRe(w.slice(0, -1))}\\p{L}*` : escapeRe(w).replace(/ /g, "\\s+"))).join("|");
+const YEAR_LISTS = Object.values(YEAR_WORDS);
+/** What makes four digits from 1900 to 2099 a year: a word or a month before it in any brand language (YEAR_WORDS), a day, a quarter or a half, FY. */
+const DATE_WORDS = `(?:(?<![\\p{L}])(?:${yearWords(YEAR_LISTS.flatMap((l) => l.before))})\\s+|(?<![\\p{L}])(?:${yearWords(YEAR_LISTS.flatMap((l) => l.months))})\\.?\\s+(?:(?:de|del|di)\\s+)?(?:\\d{1,2}(?:st|nd|rd|th)?,?\\s+)?|(?<![\\p{L}])[qh][1-4]\\s*'?|(?<![\\p{L}])fy\\s*'?|(?<!\\d)\\d{1,2}[/.-])`;
 /** A year in a date: that context before it, or the year before it in a range ("from 2019 to 2021"). */
 const DATE_BEFORE = new RegExp(`(?:${DATE_WORDS}|${DATE_WORDS}(?:19|20)\\d\\d\\s*(?:-|\\u2013|to|and)\\s*)$`, "iu");
+/** A year by what follows it in a brand language (YEAR_WORDS): "2019 gegründet", "w 2019 roku", "2019年". */
+const DATE_AFTER = new RegExp(`^\\s*(?:${yearWords(YEAR_LISTS.flatMap((l) => l.after))})(?!${LETTER})`, "iu");
 /**
  * What a cap table or an application counts, right after a number: then it is a count, never a year,
  * whatever comes before ("grew by 2023 users", "from 1950 to 2023 options").
  */
 const COUNT_AFTER = /^[\s  ]+(?:(?:share|option|unit|user|customer|client|member|employee|hire|founder|investor|subscriber|patient|student|account|order|store|site|location|clinic|download|install|seat|licen[cs]e|warrant|note|safe|grant|holder|shareholder|stockholder|round)s?|people|staff)(?![\p{L}])/iu;
 /** Four digits from 1900 to 2099 in a date ("in 2023", "May 2023", "Q3 2023", "by 2023."), and no count noun after them. */
-const yearIn = (digits: string, before: string, after: string) => /^(?:19|20)\d\d$/.test(digits) && DATE_BEFORE.test(before) && !COUNT_AFTER.test(after);
+const yearIn = (digits: string, before: string, after: string) => /^(?:19|20)\d\d$/.test(digits) && (DATE_BEFORE.test(before) || DATE_AFTER.test(after)) && !COUNT_AFTER.test(after);
 
 /** A reading as the hold weighs it: its significant digits, how many it shows, and whether a decimal mark was written. */
 interface Weighed {

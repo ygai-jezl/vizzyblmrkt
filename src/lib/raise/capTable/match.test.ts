@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { answerWarnings, blanked } from "@/lib/raise/applications/checks";
-import { capHoldsIn, capShownSpansIn, capSpansIn, couldHoldCapFigure, type CapValue } from "./match";
+import { LANGUAGES } from "@/lib/signals/markets";
+import { YEAR_WORDS, capHoldsIn, capShownSpansIn, capSpansIn, couldHoldCapFigure, type CapValue } from "./match";
 
 // The cap table's matches in application answers. The hold's own (capHoldsIn) is deliberately
 // lenient, since a hold costs an answer only its place in brand search: a number the cap table gave,
@@ -70,6 +71,43 @@ describe("the hold's match", () => {
     for (const f of ["We grew by 2027 users.", "The pool grew by 2027 options.", "The pool went from 1950 to 2027 options."]) {
       expect(couldHoldCapFigure(f), f).toBe(true);
       expect(capHoldsIn(f, [2_027]), f).toBe(true);
+    }
+  });
+
+  // Round 7 correctness: a year in a date in every language a brand writes in, by a word before it, a
+  // month, or a word after it, is never held, read whole or not; the same four digits as a count are.
+  const DATED: Record<string, readonly string[]> = {
+    en: ["We were founded in 2019.", "We closed in March 2023."],
+    de: ["Wir wurden 2019 gegr\u00fcndet.", "Seit 2019 wachsen wir.", "Abschluss im M\u00e4rz 2023."],
+    fr: ["Fond\u00e9e en 2019.", "Depuis 2019, nous grandissons.", "Cl\u00f4ture le 3 mars 2023."],
+    nl: ["Opgericht in 2019.", "Sinds 2019 groeien we.", "Afgesloten in maart 2023."],
+    es: ["Fundada en 2019.", "Desde 2019 crecemos.", "Cerramos en marzo de 2023."],
+    it: ["Fondata nel 2019.", "Dal 2019 cresciamo.", "Chiuso a marzo 2023."],
+    pt: ["Fundada em 2019.", "Desde 2019 crescemos.", "Fechamos em mar\u00e7o de 2023."],
+    sv: ["Vi grundades 2019.", "Sedan 2019 v\u00e4xer vi.", "St\u00e4ngd i mars 2023."],
+    nb: ["Grunnlagt i 2019.", "Siden 2019 har vi vokst.", "Avsluttet i mars 2023."],
+    da: ["Grundlagt i 2019.", "Siden 2019 er vi vokset.", "Lukket i marts 2023."],
+    fi: ["Perustettu vuonna 2019.", "Vuodesta 2019 alkaen olemme kasvaneet.", "Suljettu maaliskuussa 2023."],
+    pl: ["Za\u0142o\u017cona w 2019 roku.", "Od 2019 rośniemy.", "Zamkni\u0119ta w marcu 2023."],
+    ja: ["2019\u5e74\u306b\u8a2d\u7acb", "2023\u5e743\u6708\u306b\u8abf\u9054"],
+    ko: ["2019\ub144\uc5d0 \uc124\ub9bd", "2023\ub144 3\uc6d4\uc5d0 \ud22c\uc790 \uc720\uce58"],
+  };
+  it("reads a year in a date in every brand language, so a language added to LANGUAGES fails until it has its words", () => {
+    for (const lang of Object.keys(LANGUAGES)) {
+      const words = YEAR_WORDS[lang];
+      expect(words, lang).toBeDefined();
+      expect(words!.before.length + words!.months.length + words!.after.length, lang).toBeGreaterThan(0);
+      if (lang !== "ja" && lang !== "ko") expect(new Set(words!.months.map((m) => m.toLowerCase())).size, `${lang} months`).toBeGreaterThanOrEqual(12);
+      expect(DATED[lang]?.length, lang).toBeGreaterThan(0);
+      for (const f of DATED[lang]!) {
+        expect(couldHoldCapFigure(f), `${lang}: ${f}`).toBe(false);
+        expect(capHoldsIn(f, [2019, 2023]), `${lang}: ${f}`).toBe(false);
+      }
+    }
+    // The same four digits as a count, with no date word, still hold.
+    for (const f of ["Wir haben 2019 Kunden.", "Nous avons 2019 clients.", "Mamy 2019 klient\u00f3w.", "2019 aktier \u00e4r kvar."]) {
+      expect(couldHoldCapFigure(f), f).toBe(true);
+      expect(capHoldsIn(f, [2_019]), f).toBe(true);
     }
   });
 

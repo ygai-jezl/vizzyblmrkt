@@ -287,6 +287,10 @@ export const LOOPS = {
   next_action: own("next_action_card", "A step your team dismissed stays off the card for 30 days, and the next card for the brand reads what was done, answered, dismissed with its reason or left untouched."),
   raise_write: gap("Vizzy keeps its own draft of each slide beside the version a person saves, but the next deck learns nothing from those changes yet.", LATER),
   raise_intro: learns("RAISE_INTRO_LEARNING_ENABLED", "edits", INTRO_SCOPES),
+  whats_new: gap(
+    "Each What's new draft keeps the AI's sorting and lines beside the pull requests your team ticked in or out and the lines they changed, but the next draft learns nothing from those changes yet.",
+    "2027-06-15",
+  ),
   voice_insights: none("It sums up what one person said in a voice chat, in their own words, and learning from it would carry one person's words into another person's summary."),
   paste_fields: none("It only asks: a column it thinks matches one of your fields is shown as a question, and the admin picks the field or a new one before anything is added."),
   publisher_site: none("It copies a publisher's feed file through Google when its site turns our reader away, the same addresses in and nothing chosen."),

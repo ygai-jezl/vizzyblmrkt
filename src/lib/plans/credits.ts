@@ -57,6 +57,7 @@ export const CREDIT_ACTION_IDS = [
   "repo_learn",
   "room_answer",
   "page_block_change",
+  "whats_new_draft",
 ] as const;
 export type CreditActionId = (typeof CREDIT_ACTION_IDS)[number];
 
@@ -116,6 +117,8 @@ const ACTION_INFO: readonly ActionInfo[] = [
   // An intro in Vizzy's words counts once, like a deck draft (src/lib/raise/said/intro.ts).
   { id: "deck_draft", label: "Deck drafted by Vizzy", purposes: ["raise_write", "raise_intro"], headline: false },
   { id: "update_draft", label: "Update drafted by Vizzy", purposes: ["raise_write"], headline: false },
+  // One What's new draft from a product's pull requests: sorting, writing and checking the meaning, counted once it saves.
+  { id: "whats_new_draft", label: "What's new drafted by Vizzy", purposes: ["whats_new"], headline: false },
   { id: "carousel_slide", label: "Carousel slide", purposes: ["carousel"], headline: false },
   { id: "brand_map_large", label: "Brand map research, larger run", purposes: ["brand_map_research"], headline: false },
   { id: "google_lookup", label: "Get from Google", purposes: ["get_from_google"], headline: false },
@@ -183,6 +186,7 @@ const TABLE_2026_11: CreditTable = {
   repo_learn: 200,
   room_answer: 2,
   page_block_change: 2,
+  whats_new_draft: 5,
 };
 
 /**

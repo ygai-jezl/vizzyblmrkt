@@ -79,3 +79,12 @@ export function whatsNewHeading(settings: Pick<WhatsNewSettings, "heading"> | nu
 }
 
 export const isBranchName = (v: string): boolean => BRANCH_RE.test(v);
+
+/**
+ * What a merged pull request is for the people who use the product: something new (feature), something
+ * better (improvement), something that works again (fix), nothing they'd notice (internal), or the
+ * words don't say (unclear). Only features and improvements are written about unless a person ticks
+ * one in.
+ */
+export const WHATS_NEW_KINDS = ["feature", "improvement", "fix", "internal", "unclear"] as const;
+export type WhatsNewKind = (typeof WHATS_NEW_KINDS)[number];

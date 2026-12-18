@@ -238,6 +238,21 @@ describe("the picture picker", () => {
     expect(onUse).toHaveBeenCalledWith({ id: UPLOADED.id, description: "" }, UPLOADED);
   });
 
+  it("leaves the keyboard where it went while a copy was on its way", async () => {
+    let answer: (r: Response) => void = () => {};
+    routes({ [`POST ${PICTURES_API}`]: () => new Promise<Response>((r) => (answer = r)) });
+    canDraw(300_000);
+    await open();
+    await click(button(W.pickerImagesTab));
+    await click($('[data-yge-copy="img1"]'));
+    const description = $<HTMLInputElement>("[data-yge-picker] input:not([type])")!;
+    description.focus();
+    answer(new Response(JSON.stringify({ picture: UPLOADED }), { status: 201 }));
+    await settle();
+    expect(said()).toBe(W.pickerCopied);
+    expect(document.activeElement).toBe(description);
+  });
+
   it("won't delete a picture the draft holds before it has saved, and tells the page when one is deleted", async () => {
     routes({ [`DELETE ${PICTURES_API}/${FERN.id}`]: () => new Response(JSON.stringify({ ok: true }), { status: 200 }) });
     await open(null, [FERN.id]);
@@ -265,16 +280,36 @@ describe("the picture picker", () => {
   });
 
   it("says a list that couldn't load didn't work, never that there are no pictures", async () => {
-    routes({ [`GET ${PICTURES_API}`]: () => new Response("{}", { status: 503 }), [`GET ${IMAGES_API}`]: () => new Response("{}", { status: 503 }) });
+    let imagesUp = false;
+    routes({
+      [`GET ${PICTURES_API}`]: () => new Response(JSON.stringify({ error: "list_failed" }), { status: 502 }),
+      [`GET ${IMAGES_API}`]: () => (imagesUp ? new Response(JSON.stringify({ images: [], nextCursor: null }), { status: 200 }) : new Response("{}", { status: 503 })),
+    });
     await open();
     expect(said()).toBe(W.pickerFailed);
     expect(host.textContent).not.toContain(W.pickerNone);
     await click(button(W.pickerImagesTab));
     expect(host.textContent).not.toContain(W.pickerImagesNone);
-    // Opening the tab again tries again.
+    // Opening the tab again tries again, and once it works the failure goes.
+    imagesUp = true;
     await click(button(W.pickerPageTab));
     await click(button(W.pickerImagesTab));
     expect(calls.filter((c) => c.url === IMAGES_API)).toHaveLength(2);
+    expect(host.textContent).toContain(W.pickerImagesNone);
+    expect(said()).toBe("");
+  });
+
+  it("says the same line again when it happens again", async () => {
+    routes();
+    await open(null, [FERN.id]);
+    await click($(`[data-yge-delete="${FERN.id}"]`));
+    const first = $("[data-yge-picker-say] span");
+    expect(first?.textContent).toBe(PAGE_PICTURE_WORDS.inUse);
+    await click($(`[data-yge-delete="${FERN.id}"]`));
+    const second = $("[data-yge-picker-say] span");
+    expect(second?.textContent).toBe(PAGE_PICTURE_WORDS.inUse);
+    // A new line, so a screen reader says it again.
+    expect(second).not.toBe(first);
   });
 
   it("keeps a picture picked while a delete was on its way, and its description", async () => {
@@ -298,6 +333,7 @@ describe("the picture picker", () => {
     del.focus();
     await click(del);
     expect($(`input[type=radio][value="${FERN.id}"]`)).toBeNull();
+    expect(said()).toBe(W.pickerDeleted);
     // Delete went with its picture: the keyboard lands on the heading, so Escape still closes.
     expect(document.activeElement?.textContent).toBe(W.pickerTitle("Hero"));
     await key(document.activeElement, "Escape");
@@ -329,6 +365,38 @@ describe("the picture picker", () => {
       expect($<HTMLInputElement>(`input[type=radio][value="${UPLOADED.id}"]`)!.checked).toBe(true);
       // Said aloud, so someone who can't see the list knows it's done and picked.
       expect(said()).toBe(W.pickerUploaded);
+    });
+
+    it("keeps words typed while the upload was on its way, for the new picture", async () => {
+      let answer: (r: Response) => void = () => {};
+      routes({ [`POST ${PICTURES_API}`]: () => new Promise<Response>((r) => (answer = r)) });
+      canDraw(400_000);
+      await open();
+      await pick(new File([new Uint8Array(10)], "fern.jpg", { type: "image/jpeg" }));
+      await settle();
+      await type($<HTMLInputElement>("[data-yge-picker] input:not([type])"), "A fern on a sill");
+      answer(new Response(JSON.stringify({ picture: UPLOADED }), { status: 201 }));
+      await settle();
+      expect($<HTMLInputElement>(`input[type=radio][value="${UPLOADED.id}"]`)!.checked).toBe(true);
+      expect($<HTMLInputElement>("[data-yge-picker] input:not([type])")!.value).toBe("A fern on a sill");
+      expect(said()).toBe(W.pickerUploaded);
+    });
+
+    it("leaves a picture picked while the upload was on its way picked", async () => {
+      let answer: (r: Response) => void = () => {};
+      routes({ [`POST ${PICTURES_API}`]: () => new Promise<Response>((r) => (answer = r)) });
+      canDraw(400_000);
+      await open();
+      await pick(new File([new Uint8Array(10)], "fern.jpg", { type: "image/jpeg" }));
+      await settle();
+      await click($<HTMLInputElement>(`input[type=radio][value="${FERN.id}"]`));
+      await type($<HTMLInputElement>("[data-yge-picker] input:not([type])"), "A fern");
+      answer(new Response(JSON.stringify({ picture: UPLOADED }), { status: 201 }));
+      await settle();
+      expect($<HTMLInputElement>(`input[type=radio][value="${UPLOADED.id}"]`)!.checked).toBe(false);
+      expect($<HTMLInputElement>(`input[type=radio][value="${FERN.id}"]`)!.checked).toBe(true);
+      expect($<HTMLInputElement>("[data-yge-picker] input:not([type])")!.value).toBe("A fern");
+      expect(said()).toBe(W.pickerAdded);
     });
 
     it("says to wait when a file is picked while another is on its way, and sends only the first", async () => {

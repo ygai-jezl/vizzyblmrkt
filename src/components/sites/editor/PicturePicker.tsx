@@ -141,22 +141,26 @@ export function PicturePicker({
   const chosenRef = useRef(chosen);
   chosenRef.current = chosen;
   const [description, setDescription] = useState(current?.description ?? "");
+  // The words typed now, for an upload or copy that comes back after more were typed meanwhile.
+  const descriptionRef = useRef(description);
+  descriptionRef.current = description;
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
+  // What the status line says. Each line is its own, so the same line twice is said twice.
+  const [say, setSay] = useState({ n: 0, text: "" });
+  const setMessage = (text: string) => setSay((was) => ({ n: was.n + 1, text }));
   const [loadingImages, setLoadingImages] = useState(false);
   const loadingRef = useRef(false);
   // A button that takes itself away (Delete, or Show more on the last page) would drop the
   // keyboard out of the picker, and with it Escape and the picker's own Ctrl Z. After it goes,
   // the keyboard lands here instead: the element this names, or the heading.
-  const refocus = useRef<{ copy: string } | true | null>(null);
+  const refocus = useRef<(() => HTMLElement | null | undefined) | null>(null);
   useEffect(() => {
     const want = refocus.current;
     if (want === null) return;
     refocus.current = null;
     const at = document.activeElement;
     if (at && at !== document.body) return;
-    const target = want === true ? null : Array.from(document.querySelectorAll<HTMLElement>("[data-yge-copy]")).find((el) => el.dataset.ygeCopy === want.copy);
-    (target ?? headingRef.current)?.focus();
+    (want() ?? headingRef.current)?.focus();
   });
 
   /** Pick a picture: its description is the block's own for its own picture, and starts empty for another. */
@@ -173,7 +177,7 @@ export function PicturePicker({
       .then((out) => live && setPictures(out.pictures))
       .catch(() => {
         // Left unloaded, so it never reads as "no page pictures yet".
-        if (live) setMessage(W.pickerFailed);
+        if (live) setSay((was) => ({ n: was.n + 1, text: W.pickerFailed }));
       });
     return () => {
       live = false;
@@ -203,8 +207,11 @@ export function PicturePicker({
     });
     const nextCursor = out.nextCursor ?? null;
     // Show more on the last page goes away: the keyboard moves to the first image it brought.
-    if (after && !nextCursor) refocus.current = fresh[0] ? { copy: fresh[0].id } : true;
+    const first = fresh[0]?.id;
+    if (after && !nextCursor) refocus.current = () => Array.from(document.querySelectorAll<HTMLElement>("[data-yge-copy]")).find((el) => el.dataset.ygeCopy === first);
     setCursor(nextCursor);
+    // A load that worked after one that didn't: the old failure goes.
+    setSay((was) => (was.text === W.pickerFailed ? { n: was.n + 1, text: "" } : was));
   }
 
   function show(next: Tab) {
@@ -221,11 +228,19 @@ export function PicturePicker({
     document.getElementById(`${id}-${next}-tab`)?.focus();
   }
 
-  /** A picture added (uploaded or copied): first in the list, and picked. */
-  function added(picture: PagePictureChoice) {
+  /**
+   * A picture added (uploaded or copied): first in the list, and picked, unless another was picked
+   * while it was on its way. Words typed meanwhile are kept for it; otherwise its description
+   * starts empty. Whether it was picked.
+   */
+  function added(picture: PagePictureChoice, before: { chosen: string | null; description: string }): boolean {
     setPictures((list) => [picture, ...(list ?? []).filter((p) => p.id !== picture.id)]);
-    pick(picture.id);
+    if (chosenRef.current !== before.chosen) return false;
+    setChosen(picture.id);
+    setDescription(descriptionRef.current === before.description ? "" : descriptionRef.current);
+    return true;
   }
+  const now = () => ({ chosen: chosenRef.current, description: descriptionRef.current });
 
   /** Make a picture ready in the browser and upload it: the new page picture, or what to say instead. */
   async function send(file: File): Promise<PagePictureChoice | string> {
@@ -246,6 +261,7 @@ export function PicturePicker({
       setMessage(W.pickerWait);
       return;
     }
+    const before = now();
     setBusy(true);
     setMessage(W.pickerWorking);
     const out = await send(file);
@@ -254,13 +270,13 @@ export function PicturePicker({
       setMessage(out);
       return;
     }
-    added(out);
-    setMessage(W.pickerUploaded);
+    setMessage(added(out, before) ? W.pickerUploaded : W.pickerAdded);
   }
 
   /** Copy one of the brand's Images: read privately, then made ready and uploaded as any picture is. */
   async function copy(image: ImageChoice) {
     if (busy) return;
+    const before = now();
     setBusy(true);
     setMessage(W.pickerWorking);
     const res = await fetch(image.src, { cache: "no-store" }).catch(() => null);
@@ -277,10 +293,12 @@ export function PicturePicker({
       setMessage(out);
       return;
     }
-    added(out);
+    const picked = added(out, before);
     setTab("page");
-    setMessage(W.pickerCopied);
-    document.getElementById(`${id}-page-tab`)?.focus();
+    setMessage(picked ? W.pickerCopied : W.pickerAdded);
+    // Back on Page pictures. The keyboard follows only if it was on the Images tab's Copy, which
+    // has gone; it stays in the description, or on the page, if it went there meanwhile.
+    refocus.current = () => document.getElementById(`${id}-page-tab`);
   }
 
   async function remove(picture: PagePictureChoice) {
@@ -298,11 +316,11 @@ export function PicturePicker({
       setMessage(await refusal(res));
       return;
     }
-    refocus.current = true;
+    refocus.current = () => null;
     setPictures((list) => (list ?? []).filter((p) => p.id !== picture.id));
     if (chosenRef.current === picture.id) pick(null);
     onDeleted?.(picture.id);
-    setMessage("");
+    setMessage(W.pickerDeleted);
   }
 
   const choice = pictures?.find((p) => p.id === chosen) ?? null;
@@ -396,7 +414,7 @@ export function PicturePicker({
       )}
 
       <p className="min-h-[1.25rem] text-sm" role="status" aria-live="polite" data-yge-picker-say="">
-        {message}
+        <span key={say.n}>{say.text}</span>
       </p>
 
       <div className="space-y-1">

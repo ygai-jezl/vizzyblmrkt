@@ -420,6 +420,8 @@ export const SITE_EDITOR_WORDS = {
   pickerUntitled: "Untitled image",
   pickerWait: "Wait for the picker to finish what it's doing, then pick the file again.",
   pickerUploaded: "Uploaded, and picked. Press Use this picture to put it on the page.",
+  pickerAdded: "Added to page pictures. Your pick stays as it was; pick the new one in the list when you want it.",
+  pickerDeleted: "Picture deleted.",
   // View a version (SITES_FULL_EDITOR_ENABLED).
   view: "View",
   viewLabel: (n: number) => `View version ${n}`,

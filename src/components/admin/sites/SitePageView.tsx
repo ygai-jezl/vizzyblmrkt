@@ -134,11 +134,17 @@ export function SitePageView({
   const [problem, setProblem] = useState<string | null>(null);
   // A failed publish, restore or View is said aloud; when the control that asked has gone (a
   // dialog closed), the keyboard lands on the problem too, not on the page's start.
+  // Said once: by the keyboard landing on it, or else through the alert line below.
   const problemRef = useRef<HTMLDivElement>(null);
+  const [problemSay, setProblemSay] = useState({ say: "", n: 0 });
   useEffect(() => {
-    if (!problem) return;
+    if (!problem) {
+      setProblemSay((was) => (was.say ? { say: "", n: was.n + 1 } : was));
+      return;
+    }
     const at = document.activeElement;
     if (!at || at === document.body) problemRef.current?.focus();
+    else setProblemSay((was) => ({ say: problem, n: was.n + 1 }));
   }, [problem]);
   const [notice, setNotice] = useState<string | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -747,10 +753,13 @@ export function SitePageView({
       {editing && status === "invalid" ? <Banner tone="err">{SITE_EDITOR_WORDS.invalid}</Banner> : null}
       {notice ? <Banner tone="ok">{notice}</Banner> : null}
       {problem ? (
-        <div ref={problemRef} role="alert" tabIndex={-1} className="outline-none">
+        <div ref={problemRef} tabIndex={-1} className="outline-none" data-yge-problem="">
           <Banner tone="err">{problem}</Banner>
         </div>
       ) : null}
+      <span className="sr-only" role="alert" data-yge-problem-say="">
+        <span key={problemSay.n}>{problemSay.say}</span>
+      </span>
 
       {dialog?.kind === "publish" ? (
         <PublishDialog

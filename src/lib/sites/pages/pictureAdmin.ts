@@ -73,13 +73,14 @@ async function listPictures(ctx: TenantContext, deps: PictureAdminDeps): Promise
 export async function handleListPagePictures(req: Request, deps: PictureAdminDeps = {}): Promise<Response> {
   const g = await gate(req, false);
   if (!g.ok) return g.response;
-  let rows: BrandAsset[] = [];
   try {
-    rows = await listPictures(g.ctx, deps);
+    const rows = await listPictures(g.ctx, deps);
+    return json(200, { pictures: rows.map(pictureChoice) });
   } catch (err) {
+    // Never an empty list: that would read as "no page pictures yet" to a brand that has some.
     console.error("[sites] page pictures list failed (index building?)", err);
+    return json(502, { error: "list_failed" });
   }
-  return json(200, { pictures: rows.map(pictureChoice) });
 }
 
 /** The name a picture is listed by: the file's name without its path or extension. */

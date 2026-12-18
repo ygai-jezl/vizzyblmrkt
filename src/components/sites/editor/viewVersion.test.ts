@@ -216,10 +216,14 @@ describe("View a version", () => {
   it("says so when the version can't be opened, and keeps the draft", async () => {
     routes(null);
     await render();
-    await click($('[data-yge-view="1"]'));
+    const view = $('[data-yge-view="1"]')!;
+    view.focus();
+    await click(view);
     expect($("[data-yge-viewing]")).toBeNull();
-    // Said aloud, as an alert.
+    // Said aloud once, as an alert, with the keyboard left on View to try again.
     expect($("[role=alert]")?.textContent).toBe(W.viewFailed);
+    expect($("[data-yge-problem]")?.textContent).toBe(W.viewFailed);
+    expect(document.activeElement).toBe(view);
     expect($('[data-yge-fields="hero"]')).not.toBeNull();
   });
 
@@ -233,9 +237,11 @@ describe("View a version", () => {
     const confirm = $<HTMLButtonElement>('[data-yge-viewing="1"] [data-yge-restore="1"] button')!;
     confirm.focus();
     await click(confirm);
-    const alert = $("[role=alert]")!;
-    expect(alert.textContent).toBe(sitePageError("failed", "idea"));
-    expect(document.activeElement).toBe(alert);
+    const problem = $("[data-yge-problem]")!;
+    expect(problem.textContent).toBe(sitePageError("failed", "idea"));
+    expect(document.activeElement).toBe(problem);
+    // Said once, by the keyboard landing on it: not by the alert line as well.
+    expect($("[role=alert]")?.textContent).toBe("");
     // Still looking at the version.
     expect($('[data-yge-viewing="1"]')).not.toBeNull();
   });

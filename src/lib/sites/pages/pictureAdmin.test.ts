@@ -132,6 +132,16 @@ describe("listing", () => {
     expect(out.pictures).toHaveLength(PAGE_PICTURE_LIMITS.count + 3);
     expect(PAGE_PICTURES_LISTED).toBeGreaterThan(PAGE_PICTURE_LIMITS.count);
   });
+
+  it("fails when the pictures can't be read, never answering an empty list", async () => {
+    const { db, deps } = world();
+    vi.spyOn(db, "collection").mockImplementation(() => {
+      throw new Error("unavailable");
+    });
+    const res = await handleListPagePictures(req("GET"), deps);
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: "list_failed" });
+  });
 });
 
 describe("uploading", () => {

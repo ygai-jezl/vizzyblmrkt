@@ -155,7 +155,8 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
             <li>
               <strong>{W.addTitle}</strong> lists the blocks the page doesn&apos;t have. A new one goes below the selected block, or above
               the Footer, with starting words in the page&apos;s language. It uses no AI and no credits, and the keyboard goes to its
-              first field with those words selected: type to replace them, or press an arrow key to keep them.
+              first field with those words selected: type to replace them, or press an arrow key to keep them. Count&apos;s line holds{" "}
+              {"{count}"}, so there the keyboard goes after its words instead.
             </li>
             <li>
               <strong>{W.hide}</strong> keeps a block&apos;s words; <strong>{W.showBlock}</strong> beside it in{" "}

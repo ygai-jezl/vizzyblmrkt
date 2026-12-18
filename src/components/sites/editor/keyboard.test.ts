@@ -10,7 +10,7 @@ import type { Block, PageDraft } from "@/lib/sites/blocks/schema";
 import { SITE_EDITOR_WORDS as W } from "@/lib/sites/words";
 import { SitePageView } from "@/components/admin/sites/SitePageView";
 import { addQuestion, setField } from "./draftEdits";
-import { selectWords } from "./EditableText";
+import { readyToType } from "./EditableText";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 
@@ -125,7 +125,27 @@ describe("the full editor by keyboard", () => {
     const field = document.activeElement as HTMLElement;
     expect(field.closest("[data-yge-block]")?.getAttribute("data-yge-block")).toBe("problem");
     expect(field.textContent).toBe("");
-    expect(window.getSelection()!.toString()).toBe("");
+    const sel = window.getSelection()!;
+    expect(sel.rangeCount === 0 || sel.getRangeAt(0).collapsed).toBe(true);
+  });
+
+  it("keeps {count} in a new Count block's line, with the keyboard after its words", async () => {
+    const count = idOf("count");
+    await click($(`[data-yge-pick="${count}"]`));
+    await click($(`[data-yge-block="${count}"] [data-yge-tool="remove"]`));
+    await click($('[data-yge-add="count"]'));
+    const field = document.activeElement as HTMLElement;
+    expect(field.closest("[data-yge-block]")?.getAttribute("data-yge-block")).toBe("count");
+    expect(field.textContent).toBe("{count} people have joined");
+    const range = window.getSelection()!.getRangeAt(0);
+    expect(range.collapsed).toBe(true);
+    expect(range.toString()).toBe("");
+    expect(field.contains(range.startContainer)).toBe(true);
+    // At the end of the words: nothing of the field comes after the caret.
+    const after = document.createRange();
+    after.selectNodeContents(field);
+    after.setStart(range.startContainer, range.startOffset);
+    expect(after.toString()).toBe("");
   });
 
   it("hides a block from its bar, keeping the keyboard on Show, and shows it again", async () => {
@@ -269,24 +289,31 @@ describe("the full editor by keyboard", () => {
   });
 });
 
-describe("selectWords", () => {
-  it("selects all of an input's words, and of a field's, and nothing in an empty field", () => {
+describe("readyToType", () => {
+  it("selects all of an input's words, and of a field's, nothing in an empty field, and keeps {count}", () => {
     const input = document.createElement("input");
     input.value = "How it works";
     document.body.appendChild(input);
     input.focus();
-    selectWords(input);
+    readyToType(input);
     expect([input.selectionStart, input.selectionEnd]).toEqual([0, 12]);
+    input.value = "{count} people have joined";
+    readyToType(input);
+    expect([input.selectionStart, input.selectionEnd]).toEqual([26, 26]);
     input.remove();
 
     const field = document.createElement("span");
     field.textContent = "Why join";
     document.body.appendChild(field);
-    selectWords(field);
+    readyToType(field);
     expect(window.getSelection()!.toString()).toBe("Why join");
+    field.textContent = "{count} people have joined";
+    readyToType(field);
+    expect(window.getSelection()!.toString()).toBe("");
+    expect(window.getSelection()!.getRangeAt(0).collapsed).toBe(true);
     field.textContent = "";
     window.getSelection()!.removeAllRanges();
-    selectWords(field);
+    readyToType(field);
     expect(window.getSelection()!.rangeCount).toBe(0);
     field.remove();
   });

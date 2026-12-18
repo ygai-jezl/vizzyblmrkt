@@ -364,7 +364,7 @@ describe("the footer", () => {
 
 describe("pictures", () => {
   const ID = "0b4e8a52-3f0e-4b8e-9d55-1c2f3a4b5c6d";
-  const pictures = { [ID]: { src: `/api/brand-asset/page/ten_fern/${ID}.jpg`, width: 1600, height: 900 } };
+  const pictures = { [ID]: { src: `/api/brand-asset/page/ten_fern/${ID}.jpg`, width: 1600, height: 900, byteSize: 200_000 } };
   const withPictures = (hero: { id: string; description: string } | null, band: Record<string, unknown> | null) => {
     const d = fullDraft("clean");
     const blocks: unknown[] = d.blocks.map((b) => (b.kind === "hero" && hero ? { ...b, picture: hero } : b));

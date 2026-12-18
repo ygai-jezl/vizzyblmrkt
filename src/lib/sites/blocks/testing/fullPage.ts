@@ -4,8 +4,8 @@ import { BLOCK_LIMITS, PageDraftSchema, type PageDraft } from "../schema";
 /** The made-up page's two pictures, as the brand's page pictures would answer for them. */
 export const FULL_PAGE_PICTURE_IDS = { hero: "0b4e8a52-3f0e-4b8e-9d55-1c2f3a4b5c6d", band: "7d6c5b4a-3f2e-4d1c-8b0a-9e8f7d6c5b4a" } as const;
 export const FULL_PAGE_PICTURES: PagePictures = {
-  [FULL_PAGE_PICTURE_IDS.hero]: { src: `/api/brand-asset/page/ten_fern/${FULL_PAGE_PICTURE_IDS.hero}.jpg`, width: 1600, height: 900 },
-  [FULL_PAGE_PICTURE_IDS.band]: { src: `/api/brand-asset/page/ten_fern/${FULL_PAGE_PICTURE_IDS.band}.webp`, width: 2000, height: 800 },
+  [FULL_PAGE_PICTURE_IDS.hero]: { src: `/api/brand-asset/page/ten_fern/${FULL_PAGE_PICTURE_IDS.hero}.jpg`, width: 1600, height: 900, byteSize: 240_000 },
+  [FULL_PAGE_PICTURE_IDS.band]: { src: `/api/brand-asset/page/ten_fern/${FULL_PAGE_PICTURE_IDS.band}.webp`, width: 2000, height: 800, byteSize: 140_000 },
 };
 
 /**

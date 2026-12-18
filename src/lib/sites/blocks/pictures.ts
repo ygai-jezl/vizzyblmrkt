@@ -9,6 +9,8 @@ export interface PagePicture {
   src: string;
   width: number;
   height: number;
+  /** What it weighs, in bytes, for the page weight check. */
+  byteSize: number;
 }
 
 /** The pictures a page can draw, by id. An id that isn't here isn't drawn. */
@@ -30,7 +32,6 @@ export function shownPicture(picture: Picture | null | undefined, pictures: Page
 export interface PagePictureChoice extends PagePicture {
   id: string;
   title: string;
-  byteSize: number;
   createdAt: string;
 }
 

@@ -17,7 +17,7 @@ export async function pagePictures(ctx: TenantContext, drafts: readonly PageDraf
   const out: PagePictures = {};
   for (const row of rows) {
     if (!row || row.category !== "page" || !row.width || !row.height) continue;
-    out[row.id] = { src: brandAssetPublicUrl(ctx.tenantId, "page", row.filename), width: row.width, height: row.height };
+    out[row.id] = { src: brandAssetPublicUrl(ctx.tenantId, "page", row.filename), width: row.width, height: row.height, byteSize: row.byteSize };
   }
   return out;
 }

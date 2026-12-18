@@ -3,6 +3,7 @@ import { TEXT_CONTRAST, type PageTokens } from "@/lib/looks/tokens";
 import { contrastBetween } from "@/lib/raise/docs/theme";
 import type { PageCheck } from "@/lib/types/sitePage";
 import { PAGE_WEIGHT_BUDGET, textPairs } from "../blocks/layouts";
+import { shownPicture, type PagePictures } from "../blocks/pictures";
 import { blockOf, findBlock, isSafeLink, type Block, type PageDraft } from "../blocks/schema";
 import { CHECK_WORDS, checkLine } from "../words";
 
@@ -21,6 +22,8 @@ import { CHECK_WORDS, checkLine } from "../words";
  * | page weight               | advice                                                       |
  * | links well formed         | yes                                                          |
  * | a Leaderboard to show     | advice, when the page has one and the idea has no leaderboard |
+ * | a picture's description   | advice, for each picture shown with none                     |
+ * | pictures' weight          | advice, past PAGE_PICTURES_BUDGET                            |
  *
  * The page's one main heading is the Hero's: no other block draws a level one heading, which the
  * blocks' tests hold for every block in every look.
@@ -38,6 +41,27 @@ export interface CheckInput {
   privacyPlace: string;
   /** Whether the idea has a leaderboard for a Leaderboard block to show. */
   leaderboard: boolean;
+  /** The brand's page pictures the draft holds, by id; none before pictures. */
+  pictures?: PagePictures;
+}
+
+/** The most a page's pictures may weigh together, in bytes, before the check advises. Change it here. */
+export const PAGE_PICTURES_BUDGET = 1_000_000;
+
+/** Bytes as whole KB, as the checks say them. */
+const kb = (bytes: number) => Math.max(1, Math.round(bytes / 1000)).toLocaleString("en-GB");
+
+/** The pictures visitors see: the Hero's, and a shown Image band's, each once, where the page finds them. */
+function shownPictures(draft: PageDraft, pictures: PagePictures | undefined): Array<{ blockId: string; field: string; description: string; id: string; byteSize: number }> {
+  const out: Array<{ blockId: string; field: string; description: string; id: string; byteSize: number }> = [];
+  for (const block of draft.blocks) {
+    if (block.kind !== "hero" && block.kind !== "image_band") continue;
+    if (block.kind === "image_band" && block.hidden) continue;
+    const found = shownPicture(block.picture, pictures);
+    if (!found || !block.picture) continue;
+    out.push({ blockId: block.id, field: `The ${BLOCK_NAMES[block.kind]}'s picture`, description: block.picture.description, id: block.picture.id, byteSize: found.byteSize });
+  }
+  return out;
 }
 
 /** Each block's name as the editor shows it. */
@@ -133,7 +157,13 @@ export function pageChecks(input: CheckInput): PageCheck[] {
     if (found) on("house_words", block.id, false, checkLine(words, { field: `${FIELD_NAMES[found[0]] ?? "A field"} in ${BLOCK_NAMES[block.kind]}` }));
   }
 
-  if (input.weightBytes > PAGE_WEIGHT_BUDGET) on("weight", null, false, CHECK_WORDS.weight);
+  const pictures = shownPictures(input.draft, input.pictures);
+  for (const p of pictures) if (!p.description) on("picture_description", p.blockId, false, checkLine(CHECK_WORDS.pictureDescription, { field: p.field }));
+  const pictureBytes = [...new Map(pictures.map((p) => [p.id, p.byteSize])).values()].reduce((sum, n) => sum + n, 0);
+  const sizes = { page: kb(input.weightBytes), pictures: kb(pictureBytes) };
+
+  if (input.weightBytes > PAGE_WEIGHT_BUDGET) on("weight", null, false, pictureBytes > 0 ? checkLine(CHECK_WORDS.weightWithPictures, sizes) : CHECK_WORDS.weight);
+  if (pictureBytes > PAGE_PICTURES_BUDGET) on("picture_weight", null, false, checkLine(CHECK_WORDS.pictureWeight, sizes));
 
   // A hidden Leaderboard draws nothing either way, so only a shown one needs the idea's leaderboard.
   const board = findBlock(input.draft, "leaderboard");

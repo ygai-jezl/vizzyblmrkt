@@ -284,11 +284,17 @@ export const CHECK_WORDS = {
   weight: "This page is heavier than we'd like. Shorten the longest answers or quotes.",
   link: "The footer's contact isn't an https address or an email address. Fix it before you publish.",
   leaderboardOff: "The Leaderboard is on the page, but its leaderboard is off. In Settings, under Gamification, turn on Show the referral leaderboard and give it a Leaderboard length, or remove the block.",
+  /** Pictures (SITES_FULL_EDITOR_ENABLED): `{page}` and `{pictures}` are in KB. */
+  weightWithPictures: "This page is about {page} KB, plus {pictures} KB of pictures, heavier than we'd like. Shorten the longest answers or quotes.",
+  pictureWeight: "This page is about {page} KB, plus {pictures} KB of pictures. Use fewer pictures, or smaller ones.",
+  pictureDescription: "{field} has no description. Say what it shows, for people who can't see it.",
 } as const;
 
+type CheckNames = { place?: string; field?: string; what?: string; page?: string; pictures?: string };
+
 /** A check's words with its names filled in. A function fills each, so a name holding $& stays as typed. */
-export function checkLine(text: string, names: { place?: string; field?: string; what?: string }): string {
-  return text.replace(/\{(place|field|what)\}/g, (all, k: "place" | "field" | "what") => names[k] ?? all);
+export function checkLine(text: string, names: CheckNames): string {
+  return text.replace(/\{(place|field|what|page|pictures)\}/g, (all, k: keyof CheckNames) => names[k] ?? all);
 }
 
 /**

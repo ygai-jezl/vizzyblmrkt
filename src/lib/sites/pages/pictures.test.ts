@@ -47,7 +47,7 @@ function draftWith(hero: string | null, band: string | null): PageDraft {
 describe("pagePictures", () => {
   it("answers the brand's own page pictures with their public address and size", async () => {
     const pictures = await pagePictures(ctx, [draftWith(OURS, null)], { db: world() });
-    expect(pictures).toEqual({ [OURS]: { src: "/api/brand-asset/page/ten_A/page-file.png", width: 1600, height: 900 } });
+    expect(pictures).toEqual({ [OURS]: { src: "/api/brand-asset/page/ten_A/page-file.png", width: 1600, height: 900, byteSize: 1000 } });
   });
 
   it("leaves out another brand's picture, a library icon, a picture deleted since, and one without its size", async () => {

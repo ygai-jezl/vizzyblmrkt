@@ -184,3 +184,43 @@ describe("runPageChecks", () => {
     expect(codes(checks)).toEqual(["consent:advice"]);
   });
 });
+
+describe("pictures", () => {
+  const A = "0b4e8a52-3f0e-4b8e-9d55-1c2f3a4b5c6d";
+  const B = "7d6c5b4a-3f2e-4d1c-8b0a-9e8f7d6c5b4a";
+  const pic = (byteSize: number) => ({ src: "/api/brand-asset/page/ten_A/x.jpg", width: 1600, height: 900, byteSize });
+  const withPictures = (hero: string | null, band: { id: string; description: string; hidden?: boolean } | null, heroDescription = "A fern") => {
+    const d = draft(hero ? { picture: { id: hero, description: heroDescription } } : {});
+    const blocks: unknown[] = [...d.blocks];
+    if (band) blocks.splice(blocks.length - 1, 0, { id: "image_band", kind: "image_band", hidden: band.hidden ?? false, picture: { id: band.id, description: band.description }, caption: "" });
+    return PageDraftSchema.parse({ ...d, blocks });
+  };
+
+  it("advises on each picture shown without a description, naming it", () => {
+    const checks = pageChecks(input({ draft: withPictures(A, { id: B, description: "" }, ""), pictures: { [A]: pic(1000), [B]: pic(1000) } }));
+    expect(checks.map((c) => [c.code, c.blockId, c.stops, c.message])).toEqual([
+      ["picture_description", "hero", false, "The Hero's picture has no description. Say what it shows, for people who can't see it."],
+      ["picture_description", "image_band", false, "The Image band's picture has no description. Say what it shows, for people who can't see it."],
+    ]);
+  });
+
+  it("says nothing of a picture visitors don't see: a hidden band, or one the brand deleted since", () => {
+    expect(pageChecks(input({ draft: withPictures(null, { id: B, description: "", hidden: true }), pictures: { [B]: pic(2_000_000) } }))).toEqual([]);
+    expect(pageChecks(input({ draft: withPictures(A, { id: B, description: "" }, ""), pictures: {} }))).toEqual([]);
+  });
+
+  it("advises past 1,000 KB of pictures, counting a picture shown twice once, with the page's and the pictures' weight", () => {
+    const heavy = pageChecks(input({ draft: withPictures(A, { id: B, description: "A shelf" }), weightBytes: 96_000, pictures: { [A]: pic(700_000), [B]: pic(680_000) } }));
+    expect(heavy.map((c) => c.code)).toEqual(["weight", "picture_weight"]);
+    expect(heavy[0]!.message).toBe("This page is about 96 KB, plus 1,380 KB of pictures, heavier than we'd like. Shorten the longest answers or quotes.");
+    expect(heavy[1]!.message).toBe("This page is about 96 KB, plus 1,380 KB of pictures. Use fewer pictures, or smaller ones.");
+    expect(pageChecks(input({ draft: withPictures(A, { id: A, description: "A fern" }), pictures: { [A]: pic(600_000) } }))).toEqual([]);
+    expect(pageChecks(input({ draft: withPictures(A, null), pictures: { [A]: pic(1_000_000) } }))).toEqual([]);
+    expect(codes(pageChecks(input({ draft: withPictures(A, null), pictures: { [A]: pic(1_000_001) } })))).toEqual(["picture_weight:advice"]);
+  });
+
+  it("keeps the weight advice's words for a page without pictures", () => {
+    expect(pageChecks(input({ weightBytes: PAGE_WEIGHT_BUDGET + 1 }))[0]!.message).toBe(CHECK_WORDS.weight);
+    for (const key of ["weightWithPictures", "pictureWeight", "pictureDescription"] as const) expect([...dashesIn(CHECK_WORDS[key]), ...aiTellsIn(CHECK_WORDS[key])], key).toEqual([]);
+  });
+});

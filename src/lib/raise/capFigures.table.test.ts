@@ -1352,15 +1352,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["KRW:12000000000", "\uae30\uc5c5\uac00\uce58 120 \uc5b5 \uc6d0"], // Known limit: a space before a Korean scale.
   ["HUF:1500000", "1,5 milli\u00f3 forint"], // Known limit: Hungarian, not a brand language.
   ["C124", "twelve crore forty lakh"], // Known limit: crore and lakh in words.
-  ["CAP", "\uc644\uc804\ud76c\uc11d \uae30\uc900 1\ucc9c\ub9cc \uc8fc\uc785\ub2c8\ub2e4."],
-  ["CAP", "\u5b8c\u5168\u5e0c\u8584\u5316\u5f8c\u306e\u682a\u5f0f\u6570\u306f1\u5343\u4e07\u682a\u3067\u3059\u3002"],
-  ["P20M", "\uc2a4\ud1a1\uc635\uc158 \ud480\uc740 2\ucc9c\ub9cc \uc8fc\uc785\ub2c8\ub2e4."],
-  ["P20M", "\u30b9\u30c8\u30c3\u30af\u30aa\u30d7\u30b7\u30e7\u30f3\u30d7\u30fc\u30eb\u306f2\u5343\u4e07\u682a\u3067\u3059\u3002"],
-  ["USD:2000000", "\ud3ec\uc2a4\ud2b8\uba38\ub2c8 2\ubc31\ub9cc \ub2ec\ub7ec"],
-  ["CAP", "\u8cc7\u672c\u91d15\u5343\u4e07\u5186"],
-  ["CAP", "1\ucc9c\ub9cc \ub2ec\ub7ec \ud22c\uc790 \uc720\uce58"],
-  ["CAP", "\uc2dc\ub4dc \ud22c\uc790 5\ucc9c\ub9cc \uc6d0 \uc720\uce58"],
-  ["KRW:24500000000", "\uae30\uc5c5\uac00\uce58 245\uc5b5~260\uc5b5 \uc6d0"],
   ["CAP", "Price: $9 per seat per month."],
   ["CAP", "We raised the price from $7 to $9 per seat in October."],
   ["CAP", "The price of a coffee here is $4 now."],

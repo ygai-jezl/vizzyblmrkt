@@ -860,7 +860,9 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
       const h = hanNumber(g.han);
       if (!h) continue;
       const decimals = [...g.han.matchAll(/\.(\d+)/g)].at(-1)?.[1]!.length ?? 0;
-      const reading = (currency: string | null): Reading => ({ value: h.value, precision: h.precision, currency, percent: false, perShare: !!share, decimals });
+      // A scale in it gives its last digits their scale, as a scale word does ("1천만" and "2千万" a scale of ten million, "2.5億" a hundred million); "1万2000" ends in plain digits and has none.
+      const scale = Math.round(h.precision * 10 ** decimals);
+      const reading = (currency: string | null): Reading => ({ value: h.value, precision: h.precision, currency, percent: false, perShare: !!share, decimals, ...(scale > 1 ? { scale } : {}) });
       out.push({ numAt, numEnd: numOnlyEnd, unitEnd: numOnlyEnd, pre, post, share, read: (shown) => ({ readings: [reading(shown)], end: numOnlyEnd }) });
       continue;
     }
@@ -1223,10 +1225,18 @@ const BETWEEN = /(?:between|zwischen|entre|tra|fra|tussen|mellan|mellem|mi\u0119
  * bound, so "2024-12M" reads nothing more.
  */
 function rangeReadings(text: string, lower: Figure, lowerFd: Found, upper: Figure): Reading[] {
-  if (lowerFd.post || lower.readings.some((r) => r.scale || r.percent)) return [];
+  if (lowerFd.post || lower.readings.some((r) => r.percent)) return [];
   const between = text.slice(lower.end, upper.at);
   if (!RANGE_TO.test(between) && !(RANGE_AND.test(between) && BETWEEN.test(text.slice(Math.max(0, lower.at - 16), lower.at)))) return [];
   const out: Reading[] = [];
+  // A lower bound with a scale of its own takes only the upper bound's currency ("245억~260억 원", "1,5 mln do 2 mln zł").
+  if (lower.readings.some((r) => r.scale)) {
+    for (const up of upper.readings) {
+      if (!up.currency || up.percent) continue;
+      for (const lo of lower.readings) if (lo.scale && !lo.currency && lo.value <= up.value) out.push({ ...lo, currency: up.currency, perShare: lo.perShare || up.perShare, ...(up.weak ? { weak: true } : {}) });
+    }
+    return out;
+  }
   for (const up of upper.readings) {
     if (!up.scale || up.percent) continue;
     for (const lo of lower.readings) {

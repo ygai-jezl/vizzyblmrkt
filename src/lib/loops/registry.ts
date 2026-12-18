@@ -83,6 +83,7 @@ export const RULE_DECISIONS = {
   page_first_draft: { label: "An idea page's first draft", file: "src/lib/sites/blocks/firstDraft.ts" },
   page_checks: { label: "What stops an idea page going live", file: "src/lib/sites/pages/checks.ts" },
   page_draft_floor: { label: "What Vizzy may put on an idea page", file: "src/lib/sites/vizzy/floor.ts" },
+  whats_new_presort: { label: "Pull requests What's new leaves out first", file: "src/lib/whatsNew/presort.ts" },
 } as const satisfies Record<string, { label: string; file: string }>;
 
 export type RuleDecision = keyof typeof RULE_DECISIONS;
@@ -422,6 +423,9 @@ export const LOOPS = {
   ),
   page_draft_floor: none(
     "Vizzy keeps quotes word for word from your knowledge, numbers only from your sources and links only from your settings, the same for every brand, so a page never says something your brand didn't, and that must never bend to sign-ups.",
+  ),
+  whats_new_presort: none(
+    "Which pull requests are left out before any AI follows fixed rules and your product's own labels, and a person sees and can change every one before anything is approved, so there is no taste in it to learn.",
   ),
 
   // ----- Model calls with no meter (UNMETERED_CALLS above) -----

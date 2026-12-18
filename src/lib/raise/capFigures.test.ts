@@ -711,6 +711,12 @@ describe("phone numbers are never figures", () => {
     expect(all("Fully diluted 10 240 000 12 200 000 authorized")).toEqual(["capFullyDiluted", "capAuthorizedShares"]);
     for (const v of [10_000_000, 2_200_000, 1_500_000]) expect(readsAs("Class A 10 000 000 2 200 000 1 500 000", v, null), String(v)).toBe(true);
     expect(all("Mobile: 1 500 000 options")).toEqual(["capPoolReserved"]);
+    // A run never starts inside a word, so a quarter or a year before a figure leaves it a figure.
+    for (const [t, v] of [["Q3 77 million users", 77_000_000], ["FY24 12 million options", 12_000_000], ["H1 12 million", 12_000_000]] as const) {
+      expect(readsAs(t, v, null), t).toBe(true);
+      expect(capCouldMatch([{ where: "answer", text: t }]), t).toBe(true);
+    }
+    expect(capCouldMatch([{ where: "answer", text: "\u96fb\u8a7103 1234 5678" }])).toBe(false);
   });
 });
 

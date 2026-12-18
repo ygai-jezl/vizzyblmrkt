@@ -778,8 +778,8 @@ const phonePattern = (words: readonly string[], ends: boolean) =>
     .join("|");
 const PHONE_NOUN = new RegExp(`(?:${phonePattern(Object.values(PHONE_WORDS).flatMap((l) => l.nouns), false)})\\.?(?:${H}*(?:no|nr|number|nummer|numero|n\u00famero|n\u00b0|#)\\.?)?${H}*:?${H}*[(+]?$`, "iu");
 const PHONE_VERB = new RegExp(phonePattern(Object.values(PHONE_WORDS).flatMap((l) => l.verbs), true), "iu");
-/** Digit groups split by a space or a hyphen, two or more. */
-const RUN = /(?<![\d.,'\u2019])(\+?)(\d+(?:[ \u00a0\u202f-]\d+)+)(?!\d|[.,]\d)/g;
+/** Digit groups split by a space or a hyphen, two or more, never starting inside a word ("Q3 77 million", "FY24 12 million"). */
+const RUN = /(?<![\p{sc=Latin}\d.,'\u2019])(\+?)(\d+(?:[ \u00a0\u202f-]\d+)+)(?!\d|[.,]\d)/gu;
 const lineBefore = (text: string, at: number, reach: number) => {
   const before = text.slice(Math.max(0, at - reach), at);
   return before.slice(before.search(/[^\n\r\u2028\u2029]*$/));

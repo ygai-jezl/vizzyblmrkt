@@ -126,6 +126,7 @@ const VALUES: Record<string, CapValue[]> = {
   R14B5: [v("capConvertiblesInvested", 500_000, "BRL")],
   R14P3M: [v("capConvertiblesInvested", 3_000_000, "PLN")],
   R14POOL: [v("capPostMoney", 24_600_000, "EUR"), v("capPoolReserved", 1_260_000, null)],
+  R14FMX: [v("capFmvPerShare", 1.75, "MXN")],
 };
 /** Round 10 review: a PHP 45 409A in force, USD 19,850,000 post money and 19,850,000 fully diluted, as Carta gives them. */
 FIXED.M7C = [
@@ -1524,6 +1525,18 @@ const ROWS: Row[] = [
   ["PLN:42300000", "Wycena post-money: 42 300 000 z\u0142.", ["capPostMoney"], ["42 300 000 z\u0142"], true],
   ["R14E5", "Wandeldarlehen: 500.000 \u20ac", ["capConvertiblesInvested"], ["500.000 \u20ac"], true],
   ["R14B5", "M\u00fatuos convers\u00edveis: R$ 500.000", ["capConvertiblesInvested"], ["R$ 500.000"], true],
+  // Round 14 Known limits, each on FAILS with its ideal answer: to with a word before the share word, pesos labels with no scale or no de, English to mill, Pesos: as a bare count, the Swiss dash before a currency, and to mill. before a sentence that goes on.
+  ["FD2M", "to millioner nye aksjer", ["capFullyDiluted"], ["to millioner"], false, true],
+  ["FD2M", "to millioner A-aksjer", ["capFullyDiluted"], ["to millioner"], false, true],
+  ["FD2M", "to mio. stk. aktier", ["capFullyDiluted"], ["to mio."], false, true],
+  ["FD2M", "to millioner tegningsoptioner", ["capFullyDiluted"], ["to millioner"], false, true],
+  ["R14FMX", "Precio por acci\u00f3n (pesos): 1,75", ["capFmvPerShare"], ["pesos): 1,75"], true],
+  ["MXN:52000000", "(mil pesos): 52.000", ["capPostMoney"], ["pesos): 52.000"], true],
+  ["USD:2000000", "in USD to mill", [], [], false],
+  ["GBP:2000000", "to mill pounds", [], [], false],
+  ["PL184", "Pesos: 1.840.000", [], [], true],
+  ["CHF:24600000", "Post-Money: 24'600'000.\u2013 CHF", ["capPostMoney"], ["24'600'000.\u2013 CHF"], true],
+  ["NOK:2000000", "Vi hentet to mill. NOK i konvertible l\u00e5n.", ["capPostMoney"], ["to mill. NOK"], true],
 ];
 
 /**
@@ -1570,6 +1583,17 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["CAP", "Tenemos 12 MDD en el cat\u00e1logo."], // Known limit: MDD as a private label.
   ["P1M", "100\ub9cc \uba85\ubaa9"], // Known limit: 명목 (nominal) read as 명, a count of people.
   ["CAP", "Tu sei milioni di volte"], // Known limit: a multiple word after di.
+  ["FD2M", "to millioner nye aksjer"], // Known limit: Danish and Norwegian to with a word between the scale and the share word (m1).
+  ["FD2M", "to millioner A-aksjer"], // Known limit: Danish and Norwegian to with a word between the scale and the share word (m1).
+  ["FD2M", "to mio. stk. aktier"], // Known limit: Danish and Norwegian to with a word between the scale and the share word (m1).
+  ["FD2M", "to millioner tegningsoptioner"], // Known limit: Danish and Norwegian to before a share word it doesn't know (m1).
+  ["R14FMX", "Precio por acci\u00f3n (pesos): 1,75"], // Known limit: pesos alone in a label, with no scale word before it (m2).
+  ["MXN:52000000", "(mil pesos): 52.000"], // Known limit: pesos after mil with no de in a label (m2).
+  ["USD:2000000", "in USD to mill"], // Known limit: English to mill with a currency before it (m3).
+  ["GBP:2000000", "to mill pounds"], // Known limit: English to mill before pounds (m3).
+  ["PL184", "Pesos: 1.840.000"], // Known limit: Pesos alone as a label leaves a bare count, so it matches a count of exactly that size (m4).
+  ["CHF:24600000", "Post-Money: 24'600'000.\u2013 CHF"], // Known limit: a currency after the Swiss dash for no cents.
+  ["NOK:2000000", "Vi hentet to mill. NOK i konvertible l\u00e5n."], // Known limit: a code after to mill. and a full stop, with the sentence going on, read as a new sentence (m3).
 ];
 
 describe("the regression table: every input a reviewer has proved", () => {

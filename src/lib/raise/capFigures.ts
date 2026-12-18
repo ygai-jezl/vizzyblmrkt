@@ -1229,11 +1229,12 @@ function rangeReadings(text: string, lower: Figure, lowerFd: Found, upper: Figur
 /** Every figure in some plain words, where it is: digits as read above, and numbers in words, a number in two parts as one. */
 function figuresInPlain(text: string, wide: (i: number) => boolean = () => false): Figure[] {
   const digits = digitsFound(text, wide);
-  // The numbers in digits and their scales are blanked, never their codes, so a number in words reads a code beside one.
+  // The numbers in digits and their scales are blanked, never their codes, so a number in words reads a code beside one. The blank is
+  // no space, so number words never read a code past a number in digits ("nineteen million 850 thousand dollars": the dollars are 850 thousand's).
   let rest = "";
   let from = 0;
   for (const d of digits) {
-    rest += text.slice(from, d.numAt) + " ".repeat(Math.max(0, d.unitEnd - d.numAt));
+    rest += text.slice(from, d.numAt) + "\u0001".repeat(Math.max(0, d.unitEnd - d.numAt));
     from = Math.max(from, d.unitEnd);
   }
   rest += text.slice(from);

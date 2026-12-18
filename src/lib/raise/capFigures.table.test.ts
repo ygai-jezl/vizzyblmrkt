@@ -1229,7 +1229,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["C7450", "Common: 7,450 pc"],
   ["F1235", "Preis je Aktie: 1,235 EUR"],
   ["HUF:1500000", "1,5 milli\u00f3 forint"], // Known limit: Hungarian, not a brand language.
-  ["CAP", "nineteen million 850 thousand dollars"],
   ["C124", "twelve crore forty lakh"], // Known limit: crore and lakh in words.
   ["EURFD", "Post money 19, 850, 000"],
   ["CAP", "Post money $19, 850, 000"],

@@ -57,6 +57,7 @@ export default async function LaunchJourneyPage({
         campaignId={campaignId}
         initial={journey}
         questions={campaign?.questions ?? []}
+        idea={campaign?.idea ?? null}
         readOnly={editor === "read_only"}
       />
     </div>

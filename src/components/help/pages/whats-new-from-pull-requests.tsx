@@ -1,11 +1,13 @@
 import { H1, H2, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { WHATS_NEW_WORDS as W } from "@/lib/whatsNew/words";
+import { JUST_A_LIST } from "@/lib/ideas/words";
 
 /**
  * /help/whats-new-from-pull-requests (NEWSLETTER_WHATS_NEW_ENABLED, Work task 39): turn What's new
- * on in a product's Settings, what is read and what never is, the card on the Weekly page, how each
- * line is checked, Vizzy, and the messages. Every label and message is quoted from
+ * on in a product's Settings, what is read and what never is, the card on the Weekly page, a
+ * newsletter's own product (Create, a waitlist's journey and Settings), how each line is checked,
+ * Vizzy, and the messages. Every label and message is quoted from
  * src/lib/whatsNew/words.ts, so the page and the screens can't drift. Client safe: the How to drawer
  * loads it in the browser, so it imports only words.
  */
@@ -15,6 +17,8 @@ export const WHATS_NEW_HELP_CREDITS = 5;
 export const WHATS_NEW_HELP_A_DAY = 10;
 /** Pull requests AI sorts in one draft: MAX_CANDIDATES in src/lib/whatsNew/candidates.ts. */
 export const WHATS_NEW_HELP_SORTED = 150;
+/** How recent an approved section must be to go into a new newsletter: SECTION_FRESH_DAYS in src/lib/whatsNew/newsletter.ts. */
+export const WHATS_NEW_HELP_FRESH_DAYS = 14;
 
 export default function WhatsNewFromPullRequestsHelp() {
   return (
@@ -70,7 +74,8 @@ export default function WhatsNewFromPullRequestsHelp() {
       </Steps>
       <P>{W.releaseNoteTip}</P>
       <P>
-        The same switch shows when you set up a newsletter. It is always the product&apos;s own setting: &quot;{W.shared("Acme Reports")}&quot;
+        The same switch shows when you set up a newsletter, on a waitlist&apos;s journey and in its Settings. It is always the
+        product&apos;s own setting: &quot;{W.shared("Acme Reports")}&quot;
       </P>
 
       <H2 id="what-we-read">What we read, and what we never read</H2>
@@ -140,6 +145,44 @@ export default function WhatsNewFromPullRequestsHelp() {
         A draft the AI wrote uses {WHATS_NEW_HELP_CREDITS} AI credits. A product can make {WHATS_NEW_HELP_A_DAY} drafts a day.
       </P>
 
+      <H2 id="newsletter">In your newsletter</H2>
+      <P>Pick a newsletter&apos;s product once, and each new one starts with that product&apos;s approved section.</P>
+      <Steps>
+        <li>
+          In <Open href="/help/write-and-schedule#write">Write a draft</Open>, choose <strong>Newsletter</strong> as the{" "}
+          <strong>Hub channel</strong>.
+        </li>
+        <li>
+          Under <strong>{W.fromProduct}</strong>, pick the product. With one product, it is picked for you. Choose{" "}
+          <strong>{W.noProduct}</strong> to leave it out.
+        </li>
+        <li>
+          Check its <strong>{W.toggle}</strong> switch is on, then press <strong>Build workflow</strong>.
+        </li>
+      </Steps>
+      <P>
+        Under the switch it says &quot;{W.intoNewsletter}&quot; It takes the newest section approved in the last{" "}
+        {WHATS_NEW_HELP_FRESH_DAYS} days. With none, the newsletter is written as before, and you can add one later with{" "}
+        <strong>{W.addToNewsletter}</strong>.
+      </P>
+      <P>
+        A waitlist&apos;s welcome journey can hand people to the weekly newsletter. That newsletter takes What&apos;s new from the
+        product the waitlist was handed off to (<Open href="/help/launch-and-waitlist#hand-off">Hand it off to your product</Open>).
+        You see the product and its switch in two places:
+      </P>
+      <UL>
+        <li>
+          On the journey&apos;s <strong>End</strong> step, under <strong>Then add them to the weekly newsletter</strong>
+        </li>
+        <li>
+          On the waitlist&apos;s <strong>Settings</strong> tab, under <strong>Communication</strong>
+        </li>
+      </UL>
+      <P>
+        Not handed off yet? An admin can pick the product in either place once its status is Launched, or once it is marked{" "}
+        {JUST_A_LIST}.
+      </P>
+
       <H2 id="checks">How each line is checked</H2>
       <P>
         A second AI step reads each line against its pull requests, and fixed rules look for a number, a name or a plan the pull
@@ -188,6 +231,8 @@ export default function WhatsNewFromPullRequestsHelp() {
           [W.errors.newsletter_scheduled, "Pick a newsletter that isn't scheduled yet."],
           [W.errors.autopilot_working, "Wait for the autopilot to finish, then add it."],
           [W.errors.too_long, "Shorten the newsletter or the section, then add it again."],
+          [W.handOffFirst, `Set its status to Launched and hand it off, or mark it ${JUST_A_LIST}.`],
+          [W.productGone, "Pick another product, or connect it again in Products."],
         ]}
       />
 

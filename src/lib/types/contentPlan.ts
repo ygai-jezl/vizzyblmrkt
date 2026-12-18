@@ -902,6 +902,9 @@ export const ContentNodeSchema = z.object({
    *  words' stamp away. Server-owned like `made`. */
   imageMade: MadeSchema.optional().catch(undefined),
   warnings: z.array(z.string()).default([]),
+  /** A newsletter hub: the What's new draft whose approved section went into its words when they
+   *  were written (Work task 39), or null when none did. */
+  whatsNewDraftId: z.string().max(64).nullable().optional(),
   // ── Email-sequence fields (only on `email`/`wait`/`condition` nodes; null/[]
   //    elsewhere so hub-and-spoke plans are unaffected). ──
   /** Email node — the subject line (email nodes only). */
@@ -1032,6 +1035,12 @@ export const ContentPlanSchema = z.object({
   /** Blog only — the hub's brief (buyer questions, allowed links and sources). Null for
    *  every other plan, and for blog plans made before the CITABLE structure. */
   blog: BlogBriefSchema.nullable().optional(),
+  /**
+   * Newsletter only: the product whose approved What's new section goes into the hub, word for
+   * word, after its opening (NEWSLETTER_WHATS_NEW_ENABLED, Work task 39). Chosen in Create; absent
+   * or null, none goes in.
+   */
+  whatsNewFrom: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).nullable().optional().catch(undefined),
   /** Who made the plan: a person, or Vizzy from chat (nav v2 phase 4). Absent = a person. */
   authoredBy: z.enum(["human", "agent"]).optional(),
   /** Bumped on each Vizzy save; the canvas remounts on a change so it shows Vizzy's version. */

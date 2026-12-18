@@ -18,6 +18,8 @@ import type { AgentName } from "@/lib/types/agentAction";
 import type { Made } from "@/lib/types/loopStamp";
 import { countAction } from "@/lib/plans/meter";
 import type { CreditActionId } from "@/lib/plans/credits";
+import { approvedSectionFor, bodyWithSection } from "@/lib/whatsNew/newsletter";
+import { CONTENT_PLAN_LIMITS } from "@/lib/types/contentPlan";
 
 /** The paid action a written piece counts as (AI credits), by the purpose it was written under. */
 const WRITTEN_ACTION: Partial<Record<string, CreditActionId>> = {
@@ -102,6 +104,12 @@ export async function fillPlanNode(
     ? stampWithPack((await learnedFor(ctx, patch.madeBy.purpose, { promptId: patch.madeBy.promptId, ...(deps.by ? { by: deps.by } : {}) })).stamp, patch.madeBy.pack)
     : { unstamped: "nothing_made" };
   const aiDraft = aiDraftFor(node, patch, new Date().toISOString());
+  // A newsletter hub takes its product's approved What's new section (NEWSLETTER_WHATS_NEW_ENABLED,
+  // Work task 39), word for word after the opening the writer made: the writer never sees it.
+  const newsletterHub = node.type === "hub" && node.channel === "newsletter";
+  const section = newsletterHub && patch.status === "generated" && patch.body.trim() ? await approvedSectionFor(ctx, plan.whatsNewFrom, { db: deps.db }) : null;
+  const withSection = section ? bodyWithSection(patch.body, section.markdown, CONTENT_PLAN_LIMITS.MAX_BODY_CHARS) : null;
+  const tracksSection = newsletterHub && (!!plan.whatsNewFrom || !!node.whatsNewDraftId);
   // A rewrite of an article that has copy keeps that copy as a version first (article refresh),
   // so Regenerate can be undone. Nothing is kept for a first draft.
   if (blogHub) await saveVersion(ctx, { plan, node, reason: "regenerate" }, { db: deps.db }).catch(() => null);
@@ -116,7 +124,7 @@ export async function fillPlanNode(
       plan.id,
       nodeId,
       {
-        body: patch.body,
+        body: withSection ?? patch.body,
         placeholderValues: patch.placeholderValues,
         status: patch.status,
         warnings: patch.warnings,
@@ -131,6 +139,7 @@ export async function fillPlanNode(
         ...(patch.blog !== undefined ? { blog: patch.blog } : {}),
         // Vizzy's draft of a LinkedIn or X post, kept beside the text a person will edit.
         ...(aiDraft ? { aiDraft } : {}),
+        ...(tracksSection ? { whatsNewDraftId: withSection && section ? section.draftId : null } : {}),
         made,
       },
       deps.db,

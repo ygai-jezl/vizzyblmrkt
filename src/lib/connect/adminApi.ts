@@ -81,10 +81,15 @@ function wasDate(conn: ProductConnection, factId: string): boolean {
 
 // ---- Connections -------------------------------------------------------------------
 
+/**
+ * Every product, newest first. `whatsNew` says whether What's new is on in this deployment
+ * (NEWSLETTER_WHATS_NEW_ENABLED), and `canEdit` whether this person may change a product's
+ * setting, so the newsletter screens show its toggle without a page passing either down.
+ */
 export async function listConnections(ctx: TenantContext, db?: FirestoreLike): Promise<ApiResult> {
   const all = await forTenant(ctx, db).productConnections.find();
   all.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
-  return ok({ connections: all.map((c) => publicConnection(c)) });
+  return ok({ connections: all.map((c) => publicConnection(c)), features: { whatsNew: isWhatsNewEnabled() }, canEdit: ctx.role === "admin" });
 }
 
 const CreateInput = z.object({

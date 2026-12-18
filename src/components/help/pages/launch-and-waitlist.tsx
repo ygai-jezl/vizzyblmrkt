@@ -15,6 +15,7 @@ import { isConsentCheckEnabled, isConsentRecordEnabled, isConsentWordingEnabled 
 import { REACH_REASON, REACH_WORDS, WORDING_WORDS } from "@/lib/consent/words";
 import { isVoiceInsightsEnabled, isVoiceInsightsThemesEnabled } from "@/lib/voiceInsights/flags";
 import { READ_WITH_AI, SUM_UP_LABEL, THEMES_WORDS, VOICE_INSIGHTS_LABEL } from "@/lib/voiceInsights/words";
+import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 
 /**
  * With ideas on (LAUNCH_IDEAS_ENABLED) the page explains a launch's idea, and handing it off; comparing
@@ -42,6 +43,8 @@ export default function LaunchAndWaitlistHelp({
   // Voice chat insights (VOICE_INSIGHTS_ENABLED, ADR-0032), a server switch like abWinner.
   const voiceInsights = isVoiceInsightsEnabled();
   const voiceThemes = isVoiceInsightsThemesEnabled();
+  // What's new from pull requests (NEWSLETTER_WHATS_NEW_ENABLED, Work task 39), a server switch like abWinner.
+  const whatsNew = isWhatsNewEnabled();
   return (
     <article>
       <H1>{w.One} and waitlist</H1>
@@ -376,6 +379,13 @@ export default function LaunchAndWaitlistHelp({
             To change it, pick another product while the status is Launched and press <strong>Hand off</strong> again. Each
             change is kept. The line stays if the status moves on later.
           </P>
+          {whatsNew ? (
+            <P>
+              Its weekly newsletter takes What&apos;s new from that product. You see the product and its switch on the welcome
+              journey&apos;s <strong>End</strong> step and on the <strong>Settings</strong> tab, under <strong>Communication</strong>.
+              See <Open href="/help/whats-new-from-pull-requests#newsletter">What&apos;s new from pull requests</Open>.
+            </P>
+          ) : null}
         </>
       ) : null}
 

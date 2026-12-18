@@ -233,6 +233,19 @@ describe("journey detail: what the previews need to match the send", () => {
     const detail = (await getJourneyDetail(ctx, journey.id, db)).body as Detail;
     expect(detail).toMatchObject({ footerBrand: "The Fernlight team", features: { emailStyle: true }, emailStyle: { headerColor: "#0b1f3a" } });
   });
+
+  it("a launch's welcome journey carries the launch's idea, so its newsletter step can name the product", async () => {
+    const db = new FakeFirestore();
+    seedLaunch(db, { idea: { status: "launched", productConnectionId: "pcn_app" } });
+    const { journey } = await publishWaitlist(db);
+    const detail = (await getJourneyDetail(ctx, journey.id, db)).body as { launch: { idea: unknown } };
+    expect(detail.launch.idea).toMatchObject({ status: "launched", productConnectionId: "pcn_app" });
+
+    const bare = new FakeFirestore();
+    seedLaunch(bare);
+    const { journey: plain } = await publishWaitlist(bare);
+    expect(((await getJourneyDetail(ctx, plain.id, bare)).body as { launch: { idea: unknown } }).launch.idea).toBeNull();
+  });
 });
 
 describe("journey detail: the journey's own Email style section", () => {

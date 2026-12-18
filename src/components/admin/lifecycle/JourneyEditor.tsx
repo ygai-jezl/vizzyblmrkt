@@ -470,6 +470,7 @@ export function JourneyEditor({ journeyId, canEdit }: { journeyId: string; canEd
           issues={issues}
           readOnly={readOnly}
           waitlist={waitlist}
+          launch={waitlist && launch ? { id: launch.id, idea: launch.idea ?? null } : null}
           links={
             chain
               ? {

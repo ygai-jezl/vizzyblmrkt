@@ -22,6 +22,7 @@ import { ideaWord } from "@/lib/nav/terms";
 import { isConsentWordingEnabled } from "@/lib/consent/flags";
 import { confirmWhy } from "@/lib/consent/confirmByRegion";
 import { ConsentWordingIdeaCard } from "@/components/admin/ConsentWordingIdeaCard";
+import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 
 export const dynamic = "force-dynamic";
 
@@ -69,6 +70,7 @@ export default async function LaunchSettingsPage({
         pageLanguages={isPageLanguagesEnabled() ? { canAct: ctx.role === "admin" } : undefined}
         voiceInsights={isVoiceInsightsEnabled()}
         confirmWhy={confirmWhy(ctx)}
+        idea={isWhatsNewEnabled() ? (campaign.idea ?? null) : undefined}
       />
       {isConsentWordingEnabled() && !campaign.linkOnly ? <ConsentWordingIdeaCard campaignId={campaign.id} /> : null}
       {ctx.role === "admin" ? (

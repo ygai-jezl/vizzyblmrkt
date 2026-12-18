@@ -6,6 +6,7 @@ import { isChannel } from "@/lib/content/channels";
 import { isContentMatrixTopic } from "@/lib/content/contentMatrix";
 import { isBlogBrandMapEnabled } from "@/lib/content/blog/flags";
 import { isBrandMapSituationsEnabled } from "@/lib/brandMap/flags";
+import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 
 /**
  * A new content plan's intake — shared by the Create wizard's route and Vizzy's
@@ -46,6 +47,8 @@ export const IntakeSchema = z.object({
     /** A blog article's other languages, chosen in Create (PAGE_LANGUAGES_ENABLED); absent: decided on approval. */
     languages: z.array(z.string().max(10)).max(24).optional(),
   }),
+  /** Newsletter hub only: the product whose approved What's new section goes in (NEWSLETTER_WHATS_NEW_ENABLED). */
+  whatsNewFrom: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).nullable().optional(),
   /** Blog hub only — what the operator already knows: the question the article answers,
    *  and whatever buyers ask. Research fills in the rest of the brief. */
   blog: z
@@ -110,6 +113,9 @@ export function planFromIntake(input: Intake): NewPlanFields {
           ...(suggested.length ? { suggested } : {}),
         })
       : null;
+  // The product a newsletter takes What's new from: a newsletter hub only, with the switch on.
+  const whatsNewFrom =
+    isWhatsNewEnabled() && input.topology.hubChannel === "newsletter" && input.strategy.objective !== "email_sequence" ? (input.whatsNewFrom ?? null) : null;
   return {
     name: input.name,
     status: "draft",
@@ -132,5 +138,6 @@ export function planFromIntake(input: Intake): NewPlanFields {
     graph: { nodes: [], edges: [] },
     // Only a blog hub has a brief; an empty one is left off (research starts it).
     ...(blogBrief ? { blog: blogBrief } : {}),
+    ...(whatsNewFrom ? { whatsNewFrom } : {}),
   };
 }

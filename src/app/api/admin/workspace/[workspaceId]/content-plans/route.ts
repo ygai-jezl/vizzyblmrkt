@@ -11,6 +11,7 @@ import { briefWithPick } from "@/lib/brandStrategy/basedOn";
 import { usedPick } from "@/lib/nextUp/pick";
 import { briefWithRun } from "@/lib/autopilot/runs";
 import { isTheirFiguresEnabled } from "@/lib/content/blog/flags";
+import { isWhatsNewProduct } from "@/lib/whatsNew/newsletter";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,6 +34,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ workspa
     );
   }
   const fields = planFromIntake(parsed.data);
+  // The product a newsletter takes What's new from is one of this brand's (NEWSLETTER_WHATS_NEW_ENABLED).
+  if (fields.whatsNewFrom && !(await isWhatsNewProduct(ctx, fields.whatsNewFrom))) {
+    return NextResponse.json({ error: "product_not_found" }, { status: 400 });
+  }
   // A subject and question named by id are checked against the saved map before they're kept.
   if (fields.blog) fields.blog = await reconcileWithSavedMap(ctx, fields.blog);
   // Written from one of Next up's picks: the brief says what the pick came from, read from the stored pick.

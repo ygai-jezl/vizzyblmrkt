@@ -14,6 +14,8 @@ import type { ContentObjective, ContentPlan, SequenceType } from "@/lib/types/co
 import type { WriteNext } from "@/lib/content/blog/articleMap";
 import { MapSubjectSearch, type SubjectPick } from "@/components/admin/brand-kit/MapSubjectSearch";
 import { GetFromGoogle } from "@/components/admin/signals/GetFromGoogle";
+import { NewsletterWhatsNewPick } from "@/components/admin/whatsNew/NewsletterWhatsNew";
+import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
 
 /**
  * Create intake wizard — 4 short steps (Strategy / Scope / Knowledge / Topology) +
@@ -139,6 +141,9 @@ export function CreateWizard({
   const [proof, setProof] = useState("");
   const [hubChannel, setHubChannel] = useState<"newsletter" | "blog">(prefill || prefillNumbers ? "blog" : "newsletter");
   const [spokeChannels, setSpokeChannels] = useState<string[]>(["linkedin", "x"]);
+  // The product a newsletter takes What's new from (NEWSLETTER_WHATS_NEW_ENABLED): undefined until
+  // chosen, so the only product can be picked for you. The picker shows nothing while it's off.
+  const [whatsNewFrom, setWhatsNewFrom] = useState<string | null | undefined>(undefined);
   const [isEbook, setIsEbook] = useState(false);
   const [industryLens, setIndustryLens] = useState("");
   const [blogQuestion, setBlogQuestion] = useState(prefill?.question ?? (prefillNumbers?.kind === "search" ? prefillNumbers.text : ""));
@@ -300,6 +305,8 @@ export function CreateWizard({
               : useEbook
                 ? { hubChannel: "ebook", spokeChannels }
                 : { hubChannel, spokeChannels, ...(hubChannel === "blog" && shownLanguages ? { languages: shownLanguages } : {}) },
+            // A newsletter hub's What's new product; the server keeps it only with the switch on.
+            ...(!isSequence && !useEbook && hubChannel === "newsletter" && whatsNewFrom ? { whatsNewFrom } : {}),
             // Blog hub only — what the operator already knows; research fills in the rest.
             ...(citableBlog
               ? {
@@ -326,7 +333,13 @@ export function CreateWizard({
         error?: string;
       };
       if (!createRes.ok || !created.plan) {
-        setErr(created.error === "invalid_input" ? "Check the form fields." : "Couldn't create the workflow.");
+        setErr(
+          created.error === "invalid_input"
+            ? "Check the form fields."
+            : created.error === "product_not_found"
+              ? WHATS_NEW_WORDS.productGone
+              : "Couldn't create the workflow.",
+        );
         return;
       }
       // eBook plans are authored in the studio BEFORE the Architect runs — skip the
@@ -641,6 +654,7 @@ export function CreateWizard({
                   <Radio checked={hubChannel === "blog"} onChange={() => setHubChannel("blog")} label="Blog (SEO/GEO)" />
                 </div>
               </Field>
+              {hubChannel === "newsletter" ? <NewsletterWhatsNewPick value={whatsNewFrom} onChange={setWhatsNewFrom} /> : null}
               {citableBlog ? (
                 <>
                   {askSituation ? (

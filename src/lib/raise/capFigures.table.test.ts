@@ -85,6 +85,13 @@ const VALUES: Record<string, CapValue[]> = {
   /** Round 11 X6: a 750,000 pool and USD 750,000 post money, and 124,000,000 fully diluted. */
   Q750: [v("capPoolReserved", 750_000, null), v("capPostMoney", 750_000, "USD")],
   C124: [v("capFullyDiluted", 124_000_000, null)],
+  /** Round 11b, one significant digit: USD 2,000,000 or 1,950,000 in SAFEs, 2,000,000 fully diluted, a USD 2 or 2.40 409A, 2 authorized shares. */
+  S2M: [v("capConvertiblesInvested", 2_000_000, "USD")],
+  S195: [v("capConvertiblesInvested", 1_950_000, "USD")],
+  FD2M: [v("capFullyDiluted", 2_000_000, null)],
+  F2: [v("capFmvPerShare", 2, "USD")],
+  F240: [v("capFmvPerShare", 2.4, "USD")],
+  N2: [v("capAuthorizedShares", 2, null)],
 };
 /** Round 10 review: a PHP 45 409A in force, USD 19,850,000 post money and 19,850,000 fully diluted, as Carta gives them. */
 FIXED.M7C = [
@@ -1224,6 +1231,26 @@ const ROWS: Row[] = [
   ["SEED", "Drottninggatan 12, 111 51 Stockholm", [], [], false, false],
   ["SEED", "Pool reserved 1, 500, 000", ["capPoolReserved"], ["1, 500, 000"], true],
   ["CAP", "Fully diluted 10, 000, 000", ["capFullyDiluted"], ["10, 000, 000"], true],
+  // Round 11b, the owner's rule for one significant digit: it counts with a currency or a scale word, and then only exactly.
+  ["S2M", "We raised $2M in SAFEs.", ["capConvertiblesInvested"], ["$2M"], true],
+  ["S195", "We raised $2M in SAFEs.", [], [], true],
+  ["USD:8000000", "Our post money was $8M", ["capPostMoney"], ["$8M"], true],
+  ["USD:8100000", "Our post money was $8M", [], [], true],
+  ["EUR:8000000", "Post money \u20ac8M", ["capPostMoney"], ["\u20ac8M"], true],
+  ["USD:8000000", "Bewertung: 8 Mio. USD", ["capPostMoney"], ["8 Mio. USD"], true],
+  ["USD:2000000", "Valoraci\u00f3n: 2 millones de d\u00f3lares", ["capPostMoney"], ["2 millones de d\u00f3lares"], true],
+  ["INR:20000000", "Post money \u20b92 crore", ["capPostMoney"], ["\u20b92 crore"], true],
+  ["USD:2000000", "We closed at two million dollars post", ["capPostMoney"], ["two million dollars"], true],
+  ["FD2M", "We have 2 million shares fully diluted", ["capFullyDiluted"], ["2 million"], true],
+  ["FD1024", "We have 2 million shares fully diluted", [], [], true],
+  ["USD:2000000", "$2M ARR", ["capPostMoney"], ["$2M"], true],
+  ["CAP", "$2M ARR", [], [], true],
+  ["SEED", "We have 2 offices", [], [], false],
+  ["N2", "We have 2 offices", [], [], false],
+  ["F2", "Strike price $2", ["capFmvPerShare"], ["$2"], true],
+  ["F240", "Strike price $2", [], [], true],
+  ["F2", "Strike price: 2 per share", [], [], false],
+  ["SEED", "We hit 1 million downloads", [], [], true],
 ];
 
 /**
@@ -1241,6 +1268,22 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["KRW:12000000000", "\uae30\uc5c5\uac00\uce58 120 \uc5b5 \uc6d0"], // Known limit: a space before a Korean scale.
   ["HUF:1500000", "1,5 milli\u00f3 forint"], // Known limit: Hungarian, not a brand language.
   ["C124", "twelve crore forty lakh"], // Known limit: crore and lakh in words.
+  ["S2M", "We raised $2M in SAFEs."],
+  ["S195", "We raised $2M in SAFEs."],
+  ["USD:8000000", "Our post money was $8M"],
+  ["USD:8100000", "Our post money was $8M"],
+  ["EUR:8000000", "Post money \u20ac8M"],
+  ["USD:8000000", "Bewertung: 8 Mio. USD"],
+  ["USD:2000000", "Valoraci\u00f3n: 2 millones de d\u00f3lares"],
+  ["INR:20000000", "Post money \u20b92 crore"],
+  ["USD:2000000", "We closed at two million dollars post"],
+  ["FD2M", "We have 2 million shares fully diluted"],
+  ["FD1024", "We have 2 million shares fully diluted"],
+  ["USD:2000000", "$2M ARR"],
+  ["CAP", "$2M ARR"],
+  ["F2", "Strike price $2"],
+  ["F240", "Strike price $2"],
+  ["SEED", "We hit 1 million downloads"],
 ];
 
 describe("the regression table: every input a reviewer has proved", () => {

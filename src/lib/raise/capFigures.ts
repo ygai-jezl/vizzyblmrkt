@@ -795,6 +795,8 @@ function shortGroupsAlone(groups: readonly string[]): number {
     let j = i + 1;
     if (groups[i]!.length <= 3) while (j < groups.length && groups[j]!.length === 3) j++;
     if (j === i + 1 && groups[i]!.length <= 2) alone++;
+    // A number of a million or more in thousands groups ("1 10 000 000 3") is a figure, never part of a phone number.
+    if (j - i >= 3) return 0;
     i = j;
   }
   return alone;
@@ -802,8 +804,9 @@ function shortGroupsAlone(groups: readonly string[]): number {
 /**
  * Where the phone numbers are, as runs of digit groups split by a space or a hyphen that are never
  * figures: a run right after a plus sign ("+34 91 123 45 67"); one that starts with a 0 ("044 123 45
- * 67", "08-123 456 78"); space groups with two or more short groups on their own ("91 123 45 67",
- * where "10 240 000 2 classes" and "10 240 000 12 200 000" are figures); and any run right after a
+ * 67", "08-123 456 78"); space groups with two or more short groups on their own and no number of a
+ * million or more ("91 123 45 67", where "10 240 000 2 classes", "10 240 000 12 200 000" and "1 10
+ * 000 000 3" are figures); and any run right after a
  * phone noun ("Tel. 612 345 678"), or after a call verb on its line when it isn't one clean number
  * of thousands groups ("Call 12 345 67"). Ascending.
  */
@@ -862,8 +865,10 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
     // ("+14155550123", "+1 415 555 0123"); a grouped or scaled figure is read ("+19,850,000 USD", "+500K USD").
     if (text[numAt - 1] === "+" && (/^\d{7,}$/.test(g.num!) || /[ \u00a0\u202f]/.test(g.num!))) continue;
     // Inside a phone number's run of groups, or plain digits that are one (see phoneSpans and phoneDigits).
+    // A number with its own scale or currency ("12 10M", "1 21 cents") is a figure all the same.
     while (phone < phones.length && phones[phone]![1] <= numAt) phone++;
-    if ((phone < phones.length && phones[phone]![0] <= numAt) || phoneDigits(text, numAt, g.num!)) continue;
+    const ownWord = !!(g.unit || g.cjk || g.cent || post || (g.pre && !notRand && !euroYear));
+    if ((!ownWord && phone < phones.length && phones[phone]![0] <= numAt) || phoneDigits(text, numAt, g.num!)) continue;
     // Two space groups then a space and four digits are a phone number ("415 555 0132"), not 415,555.
     if (SPACE_PAIR.test(g.num!) && /^[ \u00a0\u202f]\d{4}/.test(text.slice(numOnlyEnd, numOnlyEnd + 5))) continue;
     const n = numberOf(g.num!);

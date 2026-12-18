@@ -717,6 +717,10 @@ describe("phone numbers are never figures", () => {
       expect(capCouldMatch([{ where: "answer", text: t }]), t).toBe(true);
     }
     expect(capCouldMatch([{ where: "answer", text: "\u96fb\u8a7103 1234 5678" }])).toBe(false);
+    // A short number before a figure with its own scale or currency, or before a million in groups, leaves it a figure.
+    for (const [t, v, c] of [["Slide 12 10M shares", 10_000_000, null], ["1 10 million users", 10_000_000, null], ["Fig. 1 21 cents", 0.21, "*"], ["Class 1 10 000 000 3 votes", 10_000_000, null]] as const) {
+      expect(readsAs(t, v, c), t).toBe(true);
+    }
   });
 });
 

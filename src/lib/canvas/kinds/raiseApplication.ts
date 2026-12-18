@@ -102,7 +102,7 @@ export async function authorRaiseApplication({ ctx, input }: CanvasAuthorArgs, d
   const app = r.value.application;
   const { saved, held, nameHeld, heldIndexed, skipped } = r.value;
   const view = viewOf(app, ctx, figures, cap);
-  if (saved || held || nameHeld) await indexApplicationAfterSave(ctx, app, heldIndexed);
+  if (saved || held || nameHeld) await indexApplicationAfterSave(ctx, app, heldIndexed, { db: deps.db });
   const leftIds = new Set(skipped.map((x) => x.id));
   const saidFor = new Set(req.answers.map((x) => x.questionId).filter((qid) => !leftIds.has(qid)));
   // What to check in the answers this call saved (not the ones it left), for Vizzy to relay: "Question 3: ...".

@@ -5,8 +5,11 @@ import { authorRaiseApplication } from "@/lib/canvas/kinds/raiseApplication";
 import type { CapOffer } from "@/lib/raise/capTable/applications";
 import { MemorySearchIndex } from "@/lib/search/memoryStore";
 import { applicationCreate, applicationSave } from "./api";
+import { sweepBrand } from "@/lib/search/sweep";
+import type { SearchStore } from "@/lib/search/types";
+import { applicationStub, applicationVersion, latestWins } from "./search";
 import { readApplication } from "./store";
-import { capHeldIndexed } from "./types";
+import { capHeldIndexed, type RaiseApplication } from "./types";
 
 // Brand search with a held answer, through the real indexer into an in-memory index: when a save
 // holds words that were indexed, the old entry goes before the question only is embedded, so an
@@ -14,11 +17,15 @@ import { capHeldIndexed } from "./types";
 
 const searchIndex = vi.hoisted(() => ({ index: null as null | MemorySearchIndex }));
 vi.mock("@/lib/tenant/searchIndex", () => ({ searchStoreFor: (ctx: { tenantId: string }) => searchIndex.index!.storeFor(ctx) }));
-const embedding = vi.hoisted(() => ({ fails: false, calls: 0 }));
+const embedding = vi.hoisted(() => ({ fails: false, calls: 0, gate: null as null | Promise<void> }));
 vi.mock("@/lib/agents/embeddings", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/agents/embeddings")>()),
   embedForSearch: async (items: Array<{ content: string }>) => {
     embedding.calls += 1;
+    // A gate holds the next embedding back until it opens, as a slow one would.
+    const gate = embedding.gate;
+    embedding.gate = null;
+    if (gate) await gate;
     if (embedding.fails) throw new Error("embedding failed");
     return items.map(() => [1, 0, 0]);
   },
@@ -77,6 +84,7 @@ beforeEach(() => {
   searchIndex.index = new MemorySearchIndex();
   embedding.fails = false;
   embedding.calls = 0;
+  embedding.gate = null;
   offer = null;
   for (const k of ["RAISE_KIT_ENABLED", "VIZZY_RAISE_ENABLED", "RAISE_APPLICATIONS_ENABLED", "CONNECTORS_ENABLED", "CONNECTOR_CARTA_ENABLED", "CONNECTOR_MCP_ENABLED", "CONNECTOR_MCP_OAUTH_ENABLED", "RAISE_CAP_TABLE_ENABLED", "SEARCH_INDEX_ENABLED"]) {
     vi.stubEnv(k, "true");
@@ -120,6 +128,99 @@ describe("brand search when a save holds words it had indexed", () => {
     await personSaves(id, "We serve 40 clinics.");
     expect((await readApplication(ACME, id, { db }))!.questions[0]!.capHeld).toBeUndefined();
     expect(await indexed(2)).toBe("How much have you raised to date?");
+  });
+
+  // Round 7 correctness search timing: latest wins. An earlier save's write that finishes after a later
+  // save held its words is skipped, so the held words never come back into brand search.
+  it("skips an earlier save's write that lands after a later save held its words", async () => {
+    const id = await make();
+    await indexed(1);
+    let open = () => {};
+    embedding.gate = new Promise<void>((r) => (open = r));
+    // Saved with no cap table: not held, and its embedding is slow.
+    await personSaves(id, MONEY);
+    await vi.waitFor(() => expect(embedding.calls).toBe(2));
+    // The same words, read whole: held, the old entry dropped, and the question indexed.
+    offer = READ;
+    await personSaves(id, MONEY);
+    expect(await indexed(3)).toBe("How much have you raised to date?");
+    // The slow write lands last, for an older version: skipped.
+    open();
+    for (let i = 0; i < 40; i++) await new Promise((r) => setTimeout(r, 0));
+    expect([...(searchIndex.index!.chunks.get(ACME.tenantId)?.values() ?? [])].map((c) => c.text).join("\n")).toBe("How much have you raised to date?");
+    const manifest = [...(searchIndex.index!.manifests.get(ACME.tenantId)?.values() ?? [])][0];
+    expect(manifest?.version).toBe(applicationVersion((await readApplication(ACME, id, { db }))!));
+  });
+
+  // Round 7 security failed removal: a removal that fails is tried once more; when it fails again and the
+  // embedding fails too, the entry keeps the old version, so the scheduled check indexes it again.
+  it("tries a failed removal again, and leaves a double failure to the scheduled check", async () => {
+    const id = await make();
+    await personSaves(id, MONEY);
+    expect(await indexed(2)).toContain("$1,500,000");
+    const real = searchIndex.index!.storeFor.bind(searchIndex.index!);
+    let removals = 0;
+    const spy = vi.spyOn(searchIndex.index!, "storeFor").mockImplementation((c) => ({
+      ...real(c),
+      removeSource: async () => {
+        removals += 1;
+        throw new Error("index down");
+      },
+    }));
+    offer = READ;
+    embedding.fails = true;
+    await personSaves(id, MONEY);
+    const saved = (await readApplication(ACME, id, { db }))!;
+    expect(saved.questions[0]!.capHeld).toBe(true);
+    expect(removals).toBe(2);
+    // Both failed: the words are still there, under the version before, which never matches this one.
+    expect(await indexed(3)).toContain("$1,500,000");
+    const manifest = [...(searchIndex.index!.manifests.get(ACME.tenantId)?.values() ?? [])][0]!;
+    expect(manifest.version).not.toBe(applicationStub(saved).version);
+    // The scheduled check sees the versions differ and indexes the question only.
+    spy.mockRestore();
+    embedding.fails = false;
+    const read = async () => ({ stubs: [applicationStub(saved)], complete: new Set(["raise_application"]), failed: new Set() });
+    await sweepBrand(ACME, { kinds: new Set(["raise_application"] as const) }, { read: read as never });
+    expect(await indexed(4)).toBe("How much have you raised to date?");
+  });
+
+  it("writes only for the latest version, never one that shows a held answer or name, and never when it can't tell", async () => {
+    const writes: string[] = [];
+    const store = {
+      putSource: async () => void writes.push("putSource"),
+      putManifest: async () => void writes.push("putManifest"),
+      stampManifest: async () => void writes.push("stampManifest"),
+      removeSource: async () => void writes.push("removeSource"),
+    } as unknown as SearchStore;
+    const app = (version: number, answer: string, capHeld?: true, name = "Spring accelerator", capNameHeld?: true) =>
+      ({ id: "rap_abcdefghijkl", name, version, questions: [{ id: "aq_aaaaaaaa", q: "How much?", answer, ...(capHeld ? { capHeld } : {}) }], ...(capNameHeld ? { capNameHeld } : {}) }) as unknown as RaiseApplication;
+    const write = async (built: RaiseApplication, now: RaiseApplication | null | Error) => {
+      writes.length = 0;
+      const s = latestWins(store, built, async () => {
+        if (now instanceof Error) throw now;
+        return now;
+      });
+      await s.putSource({} as never, [], 0);
+      await s.putManifest({} as never);
+      await s.stampManifest("k", { version: "v" });
+      await s.removeSource("k");
+      return [...writes];
+    };
+    const ALL = ["putSource", "putManifest", "stampManifest", "removeSource"];
+    // The latest version, nothing held: written.
+    expect(await write(app(2, MONEY), app(2, MONEY))).toEqual(ALL);
+    // A newer save is stored: skipped (a removal still goes through).
+    expect(await write(app(2, MONEY), app(3, MONEY))).toEqual(["removeSource"]);
+    // The stored application holds these words, here or moved to another question: skipped.
+    expect(await write(app(2, MONEY), app(2, MONEY, true))).toEqual(["removeSource"]);
+    // The stored name is held and this write would show it: skipped.
+    expect(await write(app(2, "We help.", undefined, "Seed $1,500,000"), app(2, "We help.", undefined, "Seed $1,500,000", true))).toEqual(["removeSource"]);
+    // Gone, or it can't be read: skipped, and the scheduled check indexes it.
+    expect(await write(app(2, MONEY), null)).toEqual(["removeSource"]);
+    expect(await write(app(2, MONEY), new Error("down"))).toEqual(["removeSource"]);
+    // A held answer's own words are never in its write: the question only, so it writes.
+    expect(await write(app(2, MONEY, true), app(2, MONEY, true))).toEqual(ALL);
   });
 
   it("says a save held indexed words only when words that weren't held before are held after", () => {

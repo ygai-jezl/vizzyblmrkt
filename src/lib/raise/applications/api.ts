@@ -174,7 +174,7 @@ export async function applicationCreate(ctx: TenantContext, raw: unknown, deps: 
   const cap = isApplicationsCapTableEnabled() && capHoldOf(null).keeps(body.data.name) ? await applicationCapOffer(ctx, humanActor(ctx), deps, CAP_TABLE_SAVE_WAIT_MS) : undefined;
   const r = await createApplication(ctx, { name: body.data.name, questions: questionsFromPaste(body.data.paste ?? ""), by: ctx.userId ?? "unknown", capHold: cap === undefined ? undefined : capHoldOf(cap) }, store(deps));
   if (!r.ok) return { status: r.status, body: { error: r.error } };
-  await indexApplicationAfterSave(ctx, r.value);
+  await indexApplicationAfterSave(ctx, r.value, false, { db: deps.db });
   const capNotice = cap === undefined ? null : capSaveNotice(cap, "name");
   return { status: 201, body: { id: r.value.id, url: applicationHref(r.value.id), ...(capNotice ? { capNotice } : {}) } };
 }
@@ -216,7 +216,7 @@ export async function applicationSave(ctx: TenantContext, id: string, raw: unkno
   const [figures, cap] = await Promise.all([brandFigures(ctx, deps), applicationCapOffer(ctx, humanActor(ctx), deps, CAP_TABLE_SAVE_WAIT_MS)]);
   const r = await saveApplication(ctx, id, { baseVersion, name, questions, by: ctx.userId ?? "unknown", capHold: capHoldOf(cap) }, store(deps));
   if (!r.ok) return { status: r.status, body: { error: r.error, ...(r.version !== undefined ? { version: r.version } : {}) } };
-  if (r.value.saved) await indexApplicationAfterSave(ctx, r.value.application, r.value.heldIndexed);
+  if (r.value.saved) await indexApplicationAfterSave(ctx, r.value.application, r.value.heldIndexed, { db: deps.db });
   // A save that couldn't read the cap table whole says so with Saved, whatever its answers hold.
   const capNotice = capSaveNotice(cap);
   return { status: 200, body: { application: viewOf(r.value.application, ctx, figures, cap), saved: r.value.saved, ...(capNotice ? { capNotice } : {}) } };

@@ -130,6 +130,25 @@ describe("drafting What's new: the gates", () => {
 });
 
 describe("drafting What's new: the run", () => {
+  it("caps only what the sorter reads: past 50, the pre-sorted keep their verdict and only the rest wait for a person", async () => {
+    const base = WHATS_NEW_EXAMPLES[0]!.pull;
+    const many = Array.from({ length: 52 }, (_, i) => ({ ...base, number: 500 + i, title: `feat(reports): change ${i}`, url: `https://github.com/acme-example/app/pull/${500 + i}`, mergedAt: new Date(NOW.getTime() - (i + 1) * 60_000).toISOString() }));
+    const ci = [0, 1].map((i) => ({ ...base, number: 600 + i, title: `ci: speed up the build ${i}`, labels: [], url: `https://github.com/acme-example/app/pull/${600 + i}`, mergedAt: new Date(NOW.getTime() - (i + 1) * 30_000).toISOString() }));
+    const { generate, prompts } = model();
+    const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(seed(), { generate, readPulls: async () => readOk([...ci, ...many]) }));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const byNumber = new Map(r.draft.pulls.map((p) => [p.number, p]));
+    for (const n of [600, 601]) expect(byNumber.get(n)).toMatchObject({ kind: "internal", sortedBy: "code", reason: "chore_title" });
+    const waiting = r.draft.pulls.filter((p) => p.reason === "not_analysed");
+    expect(waiting.map((p) => p.number)).toEqual([550, 551]);
+    expect(r.draft.left.notAnalysed).toBe(2);
+    expect(r.draft.pulls).toHaveLength(54);
+    const sortPrompt = prompts.find((t) => t.includes("You sort the pull requests"))!;
+    expect(sortPrompt).not.toContain("ci: speed up the build");
+    expect((sortPrompt.match(/^P\d+ \(acme-example\/app\)$/gm) ?? []).length).toBe(50);
+  });
+
   it("pre-sorts, sorts, writes and checks, then saves the section and counts one draft", async () => {
     const db = seed();
     const { generate, prompts } = model();

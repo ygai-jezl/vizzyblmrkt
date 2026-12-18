@@ -115,10 +115,12 @@ export async function draftWhatsNew(ctx: TenantContext, input: DraftInput, deps:
   if (!read.pulls.length) return { ok: false, status: 409, error: "nothing_merged", window: read.window };
 
   // 3. Pre-sort, then the model for the rest. Pre-sorted ones go last, so a person can still tick one in.
+  // MAX_CANDIDATES caps only what the sorter reads: a pre-sorted one keeps its verdict however many merged.
   const coded = new Map(read.pulls.map((p) => [keyOf(p), presort(p)]));
-  const ordered = [...read.pulls.filter((p) => !coded.get(keyOf(p))), ...read.pulls.filter((p) => coded.get(keyOf(p)))];
-  const cands = candidatesFrom(ordered, conn.linkDomains ?? []);
-  const overflow = ordered.slice(MAX_CANDIDATES);
+  const unsorted = read.pulls.filter((p) => !coded.get(keyOf(p)));
+  const presorted = read.pulls.filter((p) => coded.get(keyOf(p)));
+  const cands = candidatesFrom([...unsorted.slice(0, MAX_CANDIDATES), ...presorted], conn.linkDomains ?? [], MAX_CANDIDATES + presorted.length);
+  const overflow = unsorted.slice(MAX_CANDIDATES);
   const forModel = cands.filter((c) => !coded.get(keyOf(c)));
   const usage = aiUsage(ctx, "whats_new", { db: deps.db, tenant });
   const map = await latestMap(ctx, conn.id, { db: deps.db });

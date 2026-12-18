@@ -40,9 +40,12 @@ export type Generate = typeof generateJsonWithSchema;
 const label = (l: string) => l.replace(/[<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 50);
 const path = (p: string) => p.replace(/[<>]/g, "").trim();
 
-/** The pull requests as the model sees them, at most MAX_CANDIDATES, with refs in read order. */
-export function candidatesFrom(pulls: readonly ReadPull[], linkDomains: string[]): Candidate[] {
-  return pulls.slice(0, MAX_CANDIDATES).map((p, i) => {
+/**
+ * The pull requests as the model sees them, at most `limit` (MAX_CANDIDATES unless the caller adds
+ * the ones the pre-sort already sorted, which never reach the sorter), with refs in read order.
+ */
+export function candidatesFrom(pulls: readonly ReadPull[], linkDomains: string[], limit: number = MAX_CANDIDATES): Candidate[] {
+  return pulls.slice(0, limit).map((p, i) => {
     const note = releaseNoteOf(p.body);
     return {
       ref: `P${i + 1}`,

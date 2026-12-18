@@ -12,7 +12,7 @@ const { createRaiseDoc, readRaiseDoc } = await import("./store");
 const { renderText } = await import("./text");
 const { OP_ISSUES } = await import("./words");
 const { ACME, NOW, block, preSeedSlides, weeksOf } = await import("./testing/fixtures");
-const { CAP_MATCH_WORDS, CAP_READ, capTable } = await import("@/lib/raise/testing/capTable");
+const { CAP_MATCH_WORDS, CAP_NOTICE, CAP_READ, CAP_TOOL_FAILED, capTable } = await import("@/lib/raise/testing/capTable");
 const { typedBlock } = await import("./metrics");
 const { createDataConnection } = await import("@/lib/tenant");
 const { healthyAt } = await import("@/lib/connectors/health");
@@ -249,6 +249,21 @@ describe("changes the model writes", () => {
     // The founder's own figure on slide 5 never stops a change that keeps it.
     generate.mockResolvedValueOnce(JSON.stringify({ slides: [{ task: "T1", notes: "Say why owners care now, then pause." }] }));
     expect(await revise(doc, [{ change: "notes", slide: 5, ask: "Shorter" }], {}, d)).toMatchObject({ ok: true, value: { saved: true } });
+  });
+
+  it("saves a change when Carta itself couldn't be read in part, and says its numbers went unchecked", async () => {
+    const doc = await deck();
+    // Carta failed the stream with the fully diluted shares, so a count of them goes through unchecked.
+    generate.mockResolvedValueOnce(JSON.stringify({ slides: [{ task: "T1", headline: "We have 10,000,000 shares fully diluted", notes: "Shops keep joining." }] }));
+    const r = await revise(doc, [{ change: "rewrite", slide: 4, ask: "Lead with the shares" }], {}, deps({ capTable: capTable({ read: async () => CAP_TOOL_FAILED }) }));
+    expect(r).toMatchObject({ ok: true, value: { saved: true, capNotice: CAP_NOTICE } });
+    expect(r.ok && r.value.warnings).toContain(CAP_NOTICE);
+    // Read whole, a change with a number that doesn't match carries no notice.
+    generate.mockResolvedValueOnce(JSON.stringify({ slides: [{ task: "T1", headline: "We grew to 1,200 shops", notes: "Shops keep joining." }] }));
+    const whole = await revise(r.ok ? r.value.doc : doc, [{ change: "rewrite", slide: 4, ask: "Lead with the shops" }], {}, deps({ capTable: capTable() }));
+    expect(whole).toMatchObject({ ok: true, value: { saved: true } });
+    expect(whole.ok && whole.value.capNotice).toBeUndefined();
+    expect(whole.ok && whole.value.warnings).not.toContain(CAP_NOTICE);
   });
 
   it("lets a new cover that falls back to its outline take the deck's own title, figure and all", async () => {

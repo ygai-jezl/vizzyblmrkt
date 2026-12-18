@@ -29,6 +29,8 @@ export interface CanvasCardData {
   note?: string;
   /** The link's label; "Open canvas" without it. */
   cta?: string;
+  /** The cap table tool couldn't be read, so the draft's numbers went unchecked: the words that say so, shown on the card. */
+  unchecked?: string;
   /** A page plan or drafted page: each block's name, what it says or will say, and whether it shows. */
   outline?: CardOutlineRow[];
   /** A page plan: the looks to pick from, whose buttons send chat words. */
@@ -75,6 +77,8 @@ export interface CardChoice {
 }
 
 const NOTE_MAX = 160;
+/** The cap table notice's length at most (capNotCheckedWords with a long tool name). */
+const UNCHECKED_MAX = 240;
 const CTA_MAX = 40;
 // One row per block: a page arranged in the full editor has up to one of each kind.
 const OUTLINE_ROWS = BLOCK_KINDS.length;
@@ -179,6 +183,7 @@ export function asCard(result: Record<string, unknown> | undefined): CanvasCardD
   if (!card.url.startsWith("/admin/")) return null;
   const note = clip(card.note, NOTE_MAX);
   const cta = clip(card.cta, CTA_MAX);
+  const unchecked = clip(card.unchecked, UNCHECKED_MAX);
   const outline = asOutline((card as Record<string, unknown>).outline);
   const choice = asChoice((card as Record<string, unknown>).choice);
   return {
@@ -191,6 +196,7 @@ export function asCard(result: Record<string, unknown> | undefined): CanvasCardD
     warnings: typeof card.warnings === "number" ? card.warnings : 0,
     ...(note ? { note } : {}),
     ...(cta ? { cta } : {}),
+    ...(unchecked ? { unchecked } : {}),
     ...(outline ? { outline } : {}),
     ...(choice ? { choice } : {}),
   };

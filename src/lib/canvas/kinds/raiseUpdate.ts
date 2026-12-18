@@ -5,7 +5,7 @@ import { canUseRaiseKit, overLimit } from "@/lib/raise/docs/adminApi";
 import { UPDATE_DRAFT_LIMIT, UPDATE_SAVE_LIMIT } from "@/lib/raise/updates/adminApi";
 import { figuresIn, termsIn, updateChecks } from "@/lib/raise/updates/checks";
 import { draftUpdate, updatePlaces, type DraftLeftOut, type UpdateDraftDeps } from "@/lib/raise/updates/draft";
-import { capTableIssueLines, capTableIssues, type CapMatchDeps } from "@/lib/raise/capTableMatch";
+import { capTableCheck, capTableIssueLines, type CapMatchDeps } from "@/lib/raise/capTableMatch";
 import { isVizzyRaiseUpdatesEnabled } from "@/lib/raise/updates/flags";
 import { updateHref } from "@/lib/raise/updates/paths";
 import { listAllUpdates, readUpdate, saveUpdate, type UpdateStoreDeps } from "@/lib/raise/updates/store";
@@ -63,8 +63,10 @@ export function updateCard(u: RaiseUpdate): CanvasCard {
   };
 }
 
-function saved(u: RaiseUpdate, summary: string, what: CanvasSaved): CanvasAuthorOutcome {
-  return { ok: true, id: u.id, status: u.status, url: updateHref(u.id), summary, warnings: [], card: updateCard(u), saved: what };
+function saved(u: RaiseUpdate, summary: string, what: CanvasSaved, capNotice?: string | null): CanvasAuthorOutcome {
+  // The cap table tool couldn't be read: the summary, the warnings and the card each say the numbers went unchecked.
+  const told = capNotice ? { summary: summary.includes(capNotice) ? summary : `${summary} ${capNotice}`, warnings: [capNotice], card: { ...updateCard(u), unchecked: capNotice }, capNotice } : null;
+  return { ok: true, id: u.id, status: u.status, url: updateHref(u.id), summary, warnings: [], card: updateCard(u), saved: what, ...told };
 }
 
 const linesLeft = (n: number): string => (n === 1 ? "One line was left out." : `${n} lines were left out.`);
@@ -99,7 +101,7 @@ export async function authorRaiseUpdate({ ctx, input, brief }: CanvasAuthorArgs,
         ? `Started the ${longMonth(u.month)} update with ${u.numbers.length} numbers. Every line Vizzy wrote was left out, so add the words on its page.`
         : `Started the ${longMonth(u.month)} update with ${u.numbers.length} numbers; add the words on its page.`;
     // The words count under raise_write where draftUpdate saves them, so the canvas counts none of its own.
-    return saved(u, [words, ...leftOutWords(l), "It's a draft: an admin checks it and sends it from its page."].join(" "), "none");
+    return saved(u, [words, ...leftOutWords(l), "It's a draft: an admin checks it and sends it from its page."].join(" "), "none", l.capNotice);
   }
 
   if (req.baseVersion === undefined) return refused(400, "invalid_input", ["baseVersion: read the update first"]);
@@ -115,12 +117,12 @@ export async function authorRaiseUpdate({ ctx, input, brief }: CanvasAuthorArgs,
   const figures = figuresIn(text).filter((l) => !figuresIn(u).includes(l));
   if (figures.length) return refused(422, "figures", figures.slice(0, 3));
   // Nor one of the brand's own cap table figures, even in words ("twenty million"), unless it was there before (capTableMatch.ts).
-  const cap = await capTableIssues(ctx, { places: updatePlaces(text), before: updatePlaces(u) }, { db: deps.db, ...deps.capTable });
-  if (cap.length) return refused(422, cap[0]!.code, capTableIssueLines(cap).slice(0, 3));
+  const check = await capTableCheck(ctx, { places: updatePlaces(text), before: updatePlaces(u) }, { db: deps.db, ...deps.capTable });
+  if (check.issues.length) return refused(422, check.issues[0]!.code, capTableIssueLines(check.issues).slice(0, 3));
   const r = await saveUpdate(ctx, u.id, { baseVersion: req.baseVersion, text, by: "vizzy" }, deps);
   if (!r.ok) return refused(r.status, r.error);
   if (!r.value.saved) return saved(r.value.update, "Nothing changed.", "none");
-  return saved(r.value.update, `Saved version ${r.value.update.version}. It's a draft: an admin sends it from its page.`, "rewritten");
+  return saved(r.value.update, `Saved version ${r.value.update.version}. It's a draft: an admin sends it from its page.`, "rewritten", check.notice);
 }
 
 export const raiseUpdateCanvasKind: CanvasKind<"raise_update"> = {

@@ -6,7 +6,7 @@ import { createUpdate, markSent, readUpdate, saveUpdate } from "@/lib/raise/upda
 import type { Tenant } from "@/lib/types/tenant";
 import { authorRaiseUpdate, type RaiseUpdateDeps } from "./raiseUpdate";
 import { capReadersOnlyWords } from "@/lib/raise/capTableMatch";
-import { CAP_ADMINS_ONLY, CAP_MATCH_WORDS, CAP_READ, capTable } from "@/lib/raise/testing/capTable";
+import { CAP_ADMINS_ONLY, CAP_MATCH_WORDS, CAP_NOTICE, CAP_READ, capTable } from "@/lib/raise/testing/capTable";
 
 // Vizzy and investor updates (VIZZY_RAISE_ENABLED with RAISE_UPDATES_ENABLED): drafts and word
 // changes only, never a send; terms refused; another brand's update simply not found.
@@ -93,6 +93,34 @@ describe("the raise_update canvas", () => {
     // And Vizzy's reply says how many lines went and why, never the figure.
     expect(drafted.summary).toContain("One line was left out. It had a number that matches a figure in your cap table");
     expect(drafted.summary).not.toMatch(/twenty|19|85/);
+  });
+
+  it("says its numbers went unchecked when Carta couldn't be read in part, on a draft and a revise, and nothing when read whole", async () => {
+    // Carta failed the stream with the post money, so money in words goes through unchecked.
+    const postFailed = capTable({ read: async () => ({ reads: [CAP_READ.reads[1]!], failed: [{ connectionId: "dcn_cap", connectorId: "carta", code: "provider_error", stream: "round_values" }] }) });
+    const line = "Revenue passed thirty million dollars.";
+    generate.mockResolvedValueOnce(JSON.stringify({ title: "Acme, November 2026", intro: "Sharing shipped.", wins: ["Shipped sharing.", line], hard: [], help: [] }));
+    const drafted = await authorRaiseUpdate(args({ mode: "draft" }, ACME, "notes"), deps({ draft: { ...deps().draft, capTable: postFailed } }));
+    if (!drafted.ok) throw new Error(drafted.error);
+    expect((await readUpdate(ACME, drafted.id, { db }))!.wins).toEqual(["Shipped sharing.", line]);
+    expect(drafted).toMatchObject({ capNotice: CAP_NOTICE, warnings: [CAP_NOTICE], card: { unchecked: CAP_NOTICE } });
+    expect(drafted.summary.endsWith(CAP_NOTICE)).toBe(true);
+    const u = await draft();
+    const revised = await authorRaiseUpdate(args({ mode: "revise", baseVersion: 1, scope: { updateId: u.id }, hard: [line] }), deps({ capTable: postFailed }));
+    if (!revised.ok) throw new Error(revised.error);
+    expect(revised).toMatchObject({ saved: "rewritten", capNotice: CAP_NOTICE, warnings: [CAP_NOTICE], card: { unchecked: CAP_NOTICE } });
+    expect(revised.summary.endsWith(CAP_NOTICE)).toBe(true);
+    // Read whole: saved, and no notice.
+    generate.mockResolvedValueOnce(JSON.stringify({ title: "Acme, November 2026", intro: "Sharing shipped.", wins: ["Shipped sharing.", line], hard: [], help: [] }));
+    const whole = await authorRaiseUpdate(args({ mode: "draft" }, ACME, "notes"), deps({ draft: { ...deps().draft, capTable: capTable() } }));
+    const wholeRevise = await authorRaiseUpdate(args({ mode: "revise", baseVersion: 1, scope: { updateId: (await draft()).id }, hard: [line] }), deps({ capTable: capTable() }));
+    for (const r of [whole, wholeRevise]) {
+      if (!r.ok) throw new Error(r.error);
+      expect(r.capNotice).toBeUndefined();
+      expect(r.warnings).toEqual([]);
+      expect(r.card.unchecked).toBeUndefined();
+      expect(r.summary).not.toContain("unchecked");
+    }
   });
 
   it("says so when every line the model wrote was left out, rather than reading as a failure", async () => {

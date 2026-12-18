@@ -3,7 +3,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { createRaiseDoc, listRaiseDocs } from "@/lib/raise/docs/store";
 import { ACME, ACME_MEMBER, FERNHILL, NOW, block, preSeedSlides } from "@/lib/raise/docs/testing/fixtures";
 import { addFaqQuestions, answerFaqQuestion, cleanQuestion, faqDocId, readFaq, withAsked } from "./faq";
-import { CAP_MATCH_WORDS, capTable } from "@/lib/raise/testing/capTable";
+import { CAP_MATCH_WORDS, CAP_NOTICE, CAP_READ, capTable } from "@/lib/raise/testing/capTable";
 import { faqAdminChange, faqAgentChange, faqAgentRead, faqRead } from "./faqApi";
 import { reasonsOn } from "./testing/env";
 import { SAID_MESSAGES } from "./words";
@@ -96,6 +96,24 @@ describe("Vizzy's FAQ answers", () => {
     expect((await faqAgentChange(ACME, { op: "answer", id, answer: "Not yet. Our post money was twenty million dollars." }, { db, granted: yes, capTable: capTable() })).status).toBe(200);
     // A person's own answer is theirs: no checks.
     expect((await faqAdminChange(ACME, { op: "answer", id, answer: "About 4,000 by spring." }, { db })).status).toBe(200);
+  });
+
+  it("say Vizzy's answer or question went unchecked when Carta couldn't be read in part, and nothing when read whole", async () => {
+    const id = await asked();
+    // Carta failed the stream with the post money, so money in words goes through unchecked.
+    const postFailed = capTable({ read: async () => ({ reads: [CAP_READ.reads[1]!], failed: [{ connectionId: "dcn_cap", connectorId: "carta", code: "provider_error", stream: "round_values" }] }) });
+    const answered = await faqAgentChange(ACME, { op: "answer", id, answer: "Our post money was thirty million dollars." }, { db, granted: yes, capTable: postFailed });
+    expect(answered).toMatchObject({ status: 200, body: { capNotice: CAP_NOTICE } });
+    const added = await faqAgentChange(ACME, { op: "add", questions: ["Was the post money thirty million dollars?"] }, { db, granted: yes, capTable: postFailed });
+    expect(added).toMatchObject({ status: 200, body: { capNotice: CAP_NOTICE } });
+    // Read whole: saved, and no notice.
+    for (const r of [
+      await faqAgentChange(ACME, { op: "answer", id, answer: "Our post money was forty million dollars." }, { db, granted: yes, capTable: capTable() }),
+      await faqAgentChange(ACME, { op: "add", questions: ["Was the post money forty million dollars?"] }, { db, granted: yes, capTable: capTable() }),
+    ]) {
+      expect(r.status).toBe(200);
+      expect(r.body).not.toHaveProperty("capNotice");
+    }
   });
 
   it("are for brands with the Raise kit only", async () => {

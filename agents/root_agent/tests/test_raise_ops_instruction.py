@@ -32,11 +32,20 @@ def test_cap_table_rule_reaches_every_raise_write_on_every_turn():
     for state in states:
         assert RAISE_CAP_TABLE_INSTRUCTION in build_raise_ops_instruction(_ctx(state))
     text = _flat(RAISE_CAP_TABLE_INSTRUCTION)
-    for place in ("a deck (never with `typed_number`)", "an investor update", "an faq answer or question", "a draft answer to an investor", "even when the operator says it", "money raised is fine, unless it is the same as the money in safes or notes.", "refuses a match", "[add: ...] gap"):
+    for place in ("a deck (never with `typed_number`)", "an investor update", "an faq answer or question", "a draft answer to an investor", "even when the operator says it", "money raised is fine, unless it is the same as the money in safes or notes.", "refuses a match", "[add: ...] gap", "when a result carries `capnotice`", "tell the person in those words, every time"):
         assert place in text, place
     # No digits (the test set's allow list) and no dashes as punctuation (house style).
     assert re.search(r"\d", RAISE_CAP_TABLE_INSTRUCTION) is None
     assert "\N{EM DASH}" not in RAISE_CAP_TABLE_INSTRUCTION and "\N{EN DASH}" not in RAISE_CAP_TABLE_INSTRUCTION and " - " not in RAISE_CAP_TABLE_INSTRUCTION
+
+
+def test_every_raise_write_tells_vizzy_to_relay_the_cap_table_notice():
+    from root_agent_pkg.sub_agents.raise_ops.tools import raise_tools as t
+
+    writes = (t.draft_raise_doc, t.revise_raise_doc, t.copy_raise_doc_for_fund, t.add_raise_faq_questions, t.answer_raise_faq, t.draft_raise_update, t.revise_raise_update)
+    for tool in writes:
+        doc = _flat(tool.__doc__ or "")
+        assert "with `capnotice`, the cap table couldn't be read, so this went through unchecked: tell the person in its words, every time." in doc, tool.__name__
 
 
 def test_another_language_comes_first():

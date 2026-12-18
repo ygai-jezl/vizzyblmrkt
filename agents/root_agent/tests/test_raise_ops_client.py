@@ -446,3 +446,34 @@ def test_an_update_refused_by_the_cap_table_check_never_says_to_type_the_figure_
         assert out["code"] == code and out["message"].startswith(rc._UPDATE_ERRORS[code])
         assert "type it as a number" not in out["message"]
     assert "stay out of updates" in rc._UPDATE_ERRORS["cap_table"]
+
+
+# ----- The cap table check's notice: the write went through unchecked, so Vizzy tells the person ----
+
+CAP_NOTICE = "We couldn't check the numbers against your cap table in Carta just now, so this went through unchecked. Check any figures before you share it."
+
+
+def test_a_write_that_went_through_unchecked_carries_the_apps_words_for_vizzy_to_relay(monkeypatch):
+    monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example.test")
+    card = {"kind": "raise_deck", "id": "rd_aaaaaaaaaaaa", "stats": [{"label": "version", "value": 2}], "unchecked": CAP_NOTICE}
+    deck = {"ok": True, "id": "rd_aaaaaaaaaaaa", "url": "/admin/raise/rd_aaaaaaaaaaaa", "card": card, "warnings": [CAP_NOTICE], "summary": f"Copied. {CAP_NOTICE}", "capNotice": CAP_NOTICE}
+    update = {**deck, "id": "upd_aaaaaaaaaaaa", "card": {**card, "kind": "raise_update"}}
+    cases = [
+        (deck, lambda: rc.copy_for_fund({"ctxToken": "tok"}, "Example Fund", doc_id="rd_aaaaaaaaaaaa")),
+        (update, lambda: rc.revise_update({"ctxToken": "tok"}, 2, intro="We closed our round.")),
+        ({"draft": {"id": "fq_abcdefgh", "answer": "An answer."}, "questions": [], "capNotice": CAP_NOTICE}, lambda: rc.answer_faq({"ctxToken": "tok"}, "fq_abcdefgh", "An answer.")),
+        ({"questions": [], "added": 1, "capNotice": CAP_NOTICE}, lambda: rc.add_faq({"ctxToken": "tok"}, ["Was the round led by a fund?"])),
+        ({"draft": {"id": "rqn_abcdefgh12345678", "answer": "We sell to clinics."}, "gaps": 0, "note": "Drafted.", "capNotice": CAP_NOTICE}, lambda: rc.draft_room_answer({"ctxToken": "tok", "raiseRoomQuestions": "1"}, "rqn_abcdefgh12345678", "We sell to clinics.")),
+    ]
+    for body, call in cases:
+        monkeypatch.setattr(rc, "_request", lambda *a, _b=body, **k: (200, json.dumps(_b)))
+        out = call()
+        assert out.get("capNotice") == CAP_NOTICE, body
+        # Read whole: no notice.
+        plain = {k: v for k, v in body.items() if k != "capNotice"}
+        monkeypatch.setattr(rc, "_request", lambda *a, _b=plain, **k: (200, json.dumps(_b)))
+        assert "capNotice" not in call(), plain
+    # Only a string, cut to a sane length.
+    assert rc._cap_notice({"capNotice": 42}) == {} and rc._cap_notice({"capNotice": "  "}) == {}
+    assert len(rc._cap_notice({"capNotice": "n" * 900})["capNotice"]) == 300
+

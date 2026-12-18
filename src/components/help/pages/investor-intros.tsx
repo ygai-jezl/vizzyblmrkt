@@ -221,7 +221,9 @@ export default function InvestorIntrosHelp({
         Choose <strong>{THREE_ALIKE_WORDS.make(3)}</strong> and Vizzy saves the next version of the main deck as a draft, or{" "}
         <strong>{THREE_ALIKE_WORDS.notNow}</strong>. Fund copies you already sent stay as they were; for the next funds, make a fresh copy with{" "}
         <strong>{INTRO_WORDS.makeForFund}</strong> on their Intro. &quot;No reason given&quot; never counts, and only reasons a deck can answer raise one. A deck gets at most one card a
-        week, and a card goes after 14 days.
+        week, and a card goes after 14 days. If your cap table tool, such as Carta, couldn&apos;t be read just then, the version is
+        saved and the card says its numbers went unchecked, with <strong>{THREE_ALIKE_WORDS.open}</strong>: check its figures before
+        you send it.
       </P>
 
       <H2 id="looks">Looks</H2>

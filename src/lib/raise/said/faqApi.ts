@@ -9,7 +9,7 @@ import type { FirestoreLike } from "@/lib/tenant/types";
 import { FAQ_LIMITS as L, FAQ_QUESTION_ID, addFaqQuestions, answerFaqQuestion, readFaq, removeFaqQuestion, type FaqQuestion } from "./faq";
 import { isVizzyRaiseReasonsEnabled } from "./flags";
 import { madeUpFigures } from "./intro";
-import { capTableIssueLines, capTableIssues, type CapMatchDeps } from "@/lib/raise/capTableMatch";
+import { capTableCheck, capTableIssueLines, type CapMatchDeps } from "@/lib/raise/capTableMatch";
 import type { LoopStamp } from "@/lib/types/loopStamp";
 
 /**
@@ -119,10 +119,11 @@ export async function faqAgentChange(ctx: TenantContext, raw: unknown, deps: Faq
   if (body.data.op === "add") {
     // A question Vizzy adds never carries one of the brand's own cap table figures (capTableMatch.ts). The
     // FAQ's questions are what investors asked, never the brand's words, so none counts as there before.
-    const cap = await capTableIssues(ctx, { places: body.data.questions.map((q, i) => ({ where: `questions.${i + 1}`, text: q })) }, { db: deps.db, ...deps.capTable });
-    if (cap.length) return { status: 400, body: { error: cap[0]!.code, issues: capTableIssueLines(cap) } };
+    const check = await capTableCheck(ctx, { places: body.data.questions.map((q, i) => ({ where: `questions.${i + 1}`, text: q })) }, { db: deps.db, ...deps.capTable });
+    if (check.issues.length) return { status: 400, body: { error: check.issues[0]!.code, issues: capTableIssueLines(check.issues) } };
     const r = await addFaqQuestions(ctx, body.data.questions, { db: deps.db, now });
-    return { status: 200, body: { questions: out(r.questions, ctx), added: r.added, askedAgain: r.counted, ...(r.full ? { full: r.full } : {}), note: FAQ_NOTE } };
+    // The cap table tool couldn't be read: the questions are saved, and capNotice tells the person their numbers went unchecked.
+    return { status: 200, body: { questions: out(r.questions, ctx), added: r.added, askedAgain: r.counted, ...(r.full ? { full: r.full } : {}), note: FAQ_NOTE, ...(check.notice ? { capNotice: check.notice } : {}) } };
   }
   const { id, answer } = body.data;
   const question = (await readFaq(ctx, deps.db)).find((q) => q.id === id);
@@ -131,9 +132,9 @@ export async function faqAgentChange(ctx: TenantContext, raw: unknown, deps: Faq
   if (problem) return { status: 400, body: { error: problem } };
   // Nor one of the brand's own cap table figures, unless the answer before had it (capTableMatch.ts): the
   // question is an investor's, so a figure it holds never lets one through.
-  const cap = await capTableIssues(ctx, { places: [{ where: "answer", text: answer }], before: [{ where: "answer", text: question.answer ?? "" }] }, { db: deps.db, ...deps.capTable });
-  if (cap.length) return { status: 400, body: { error: cap[0]!.code, issues: capTableIssueLines(cap) } };
+  const check = await capTableCheck(ctx, { places: [{ where: "answer", text: answer }], before: [{ where: "answer", text: question.answer ?? "" }] }, { db: deps.db, ...deps.capTable });
+  if (check.issues.length) return { status: 400, body: { error: check.issues[0]!.code, issues: capTableIssueLines(check.issues) } };
   const r = await answerFaqQuestion(ctx, { id, answer, by: "vizzy", made: deps.made ?? null }, { db: deps.db, now });
   if (!r) return { status: 404, body: { error: "question_not_found" } };
-  return { status: 200, body: { questions: out(r, ctx), note: FAQ_NOTE } };
+  return { status: 200, body: { questions: out(r, ctx), note: FAQ_NOTE, ...(check.notice ? { capNotice: check.notice } : {}) } };
 }

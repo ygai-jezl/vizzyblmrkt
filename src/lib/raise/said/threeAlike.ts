@@ -306,5 +306,6 @@ export async function decideThreeAlike(ctx: TenantContext, id: string, raw: unkn
   await (deps.count ?? ((c, action) => countAction(c, action, 1, { db: deps.db, now: deps.now }).then(() => undefined)))(ctx, "deck_draft").catch(() => undefined);
   const t = await transitionAgentAction(ctx, a.id, { to: "acted", by, at, expectRev: body.data.rev, result: { docId: doc.id, version: r.value.doc.version } }, { db: deps.db });
   if (!t.ok) return STALE;
-  return done({ status: 200, body: { ok: true, version: r.value.doc.version, href: raiseDocHref(doc.id) } });
+  // The cap table tool couldn't be read: the fix is saved, and the card says its numbers went unchecked before the deck opens.
+  return done({ status: 200, body: { ok: true, version: r.value.doc.version, href: raiseDocHref(doc.id), ...(r.value.capNotice ? { capNotice: r.value.capNotice } : {}) } });
 }

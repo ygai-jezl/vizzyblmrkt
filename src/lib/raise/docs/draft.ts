@@ -19,7 +19,7 @@ import { fillBlock, metricReader, type BlockRequest, type MetricDeps, type Metri
 import { AMOUNT_NEED, DEFAULT_LAYOUT, MISSING_SECTION, SECTION_BRIEF, guidanceFor, kindLabel, outlineFor, outlineIdFor, type Outline } from "./outlines";
 import { raiseContext, type RaisePack, type RaisePackDeps } from "./pack";
 import { createRaiseDoc, type RaiseResult, type StoreDeps } from "./store";
-import { capTableIssueLines, capTableIssues, type CapMatchDeps } from "@/lib/raise/capTableMatch";
+import { capTableCheck, capTableIssueLines, type CapMatchDeps } from "@/lib/raise/capTableMatch";
 import { capLeftOutWords, capPartsWithBlocks, deckPlaces, withoutCapParts } from "./capPlaces";
 import { defaultLookOf } from "./looks";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
@@ -92,6 +92,8 @@ export interface Drafted {
   warnings: string[];
   /** RAISE_NUMBERS_ENABLED: what the deck's readers look for, as read for the draft (Vizzy's summary names what is missing). */
   menu?: RaisePack["menu"];
+  /** The cap table tool couldn't be read, so the draft went through unchecked in part: the words that tell the person (also in `warnings`). */
+  capNotice?: string;
 }
 
 /** Text on one line, cut to `n` characters; "" for anything that isn't text. */
@@ -802,8 +804,13 @@ export async function draftDeck(ctx: TenantContext, input: DraftInput, deps: Dra
   // A draft the chat asked for is read as it would be saved: each part holding one of the brand's
   // own cap table figures is left out, whatever the brief or the model said, and the warnings say
   // which (capTableMatch.ts). When the check couldn't run, nothing is saved: try again in a minute.
+  // When the tool itself couldn't be read, the draft is saved and its warnings say the numbers went unchecked.
+  let capNotice: string | null = null;
   if (input.by === "vizzy") {
-    const cap = await capTableIssues(ctx, { places: deckPlaces(slides, title) }, { db: deps.db, ...deps.capTable });
+    const check = await capTableCheck(ctx, { places: deckPlaces(slides, title) }, { db: deps.db, ...deps.capTable });
+    const cap = check.issues;
+    capNotice = check.notice;
+    if (capNotice) warnings.push(capNotice);
     if (cap.some((i) => i.where === null)) return { ok: false, status: 422, error: "cap_unchecked", issues: capTableIssueLines(cap.filter((i) => i.where === null)).slice(0, 1) };
     if (cap.length) {
       // A part showing a matched block's figure through its token goes with the block.
@@ -840,5 +847,5 @@ export async function draftDeck(ctx: TenantContext, input: DraftInput, deps: Dra
   if (made) await countMade(ctx, "raise_write", made, { type: "raise_doc", db: deps.db, now });
   // AI credits: a deck saved with the model's words counts once; an outline alone costs nothing.
   if (answer) await countAction(ctx, "deck_draft", 1, { db: deps.db, now: () => now });
-  return { ok: true, value: { doc: saved.value, drafted: Boolean(answer), warnings: [...new Set(warnings)], ...(pack.menu ? { menu: pack.menu } : {}) } };
+  return { ok: true, value: { doc: saved.value, drafted: Boolean(answer), warnings: [...new Set(warnings)], ...(pack.menu ? { menu: pack.menu } : {}), ...(capNotice ? { capNotice } : {}) } };
 }

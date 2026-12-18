@@ -239,6 +239,12 @@ def _version_of(card: object) -> "int | None":
     return None
 
 
+def _cap_notice(body: dict) -> dict:
+    """The app's words when the cap table tool couldn't be read and the write went through unchecked: Vizzy tells the person."""
+    notice = body.get("capNotice")
+    return {"capNotice": notice[:300]} if isinstance(notice, str) and notice.strip() else {}
+
+
 def parse_author_response(status_code: int, body_text: str) -> dict:
     """The canvas endpoint's answer as a tool result: the card rides along for the chat to show."""
     body = _json(body_text)
@@ -252,6 +258,7 @@ def parse_author_response(status_code: int, body_text: str) -> dict:
             "card": card,
             "warnings": body.get("warnings", []),
             "message": body.get("summary") or "Saved the deck as a draft.",
+            **_cap_notice(body),
         }
     return error_result(status_code, body)
 
@@ -696,6 +703,7 @@ def parse_update_response(status_code: int, body_text: str) -> dict:
             "url": body.get("url"),
             "card": card,
             "message": body.get("summary") or "Saved the update as a draft.",
+            **_cap_notice(body),
         }
     return error_result(status_code, body, _UPDATE_ERRORS)
 

@@ -349,15 +349,18 @@ export default function RaiseKitHelp({
               With a cap table tool connected, such as Carta, YouGrow compares the new numbers in each change Vizzy makes with
               today&apos;s cap table and refuses one that matches: your fully diluted shares, the option pool, the 409A in force, the
               latest round&apos;s post money, and money in SAFEs and notes, even said in words or in the chat. Past rounds and each share
-              class are fine, and so is money raised, unless it is the same as the money in SAFEs or notes. A number in words matches only when it shows at least two digits, and money only
-              with its currency, so $20M can match a $19.85M post money but $2M or 20 million can&apos;t. A number in a block
-              matches only the figure it equals, with its unit and currency.
+              class are fine, and so is money raised, unless it is the same as the money in SAFEs or notes. Money matches only with its
+              currency, so $20M can match a $19.85M post money but 20 million can&apos;t. A number showing one digit, such as $2M or 2
+              million, matches only with its currency or a word such as million, and only the exact figure, so $2M matches a $2M post
+              money but not $1.95M, and 2 offices never matches. A number in a block matches only the figure it equals, with its unit
+              and currency.
             </li>
             <li>
               The check reads the tool only when a change holds a new number that could match, and keeps its figures in this
               server&apos;s memory for about a minute, never stored. A deck Vizzy drafts leaves out the part that matched and says
-              which. If the tool itself has a problem answering, such as an error, an outage or too many requests, the change goes
-              through unchecked, and so it does while the connection is paused for those problems. If anything else stops the
+              which. If the tool itself has a problem answering, such as an error, an outage or too many requests, or the connection
+              is paused for those problems, the change goes through unchecked and Vizzy tells you so: check its figures yourself
+              before you share it. If anything else stops the
               check, such as YouGrow being busy, a sign in that needs renewing, a cap table bigger than your copy of YouGrow reads, a
               connection an admin paused, or a pause other problems caused, the change waits and says what to do. Type those
               figures on the slide yourself.
@@ -368,6 +371,26 @@ export default function RaiseKitHelp({
               it out or ask an admin.
             </li>
           </UL>
+          <Messages
+            rows={[
+              [
+                "That number matches a figure in your cap table from Carta. Cap table figures stay out of decks, updates, FAQ answers and room answers. Take that number out.",
+                "Nothing was saved. Take that number out of what you asked for, then ask again.",
+              ],
+              [
+                "Vizzy can't write this number here for you. Numbers like it are checked against your cap table in Carta first, and only someone who can read that connection can have them checked. Take the number out, or ask an admin.",
+                "Nothing was saved. Take the number out, or ask an admin to make the change.",
+              ],
+              [
+                "We couldn't check the numbers against your cap table just now. Try again in a minute.",
+                "Nothing was saved. Ask again in a minute. If it keeps happening, ask whoever runs your copy of YouGrow.",
+              ],
+              [
+                "We couldn't check the numbers against your cap table in Carta just now, so this went through unchecked. Check any figures before you share it.",
+                "It was saved. Check each figure in it against your cap table yourself before you share it. The check runs again on your next change.",
+              ],
+            ]}
+          />
           <P>{NUMBER_DIALOG.typedLine}</P>
         </>
       ) : null}

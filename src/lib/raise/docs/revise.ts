@@ -19,7 +19,7 @@ import { DEFAULT_LAYOUT, outlineFor } from "./outlines";
 import { raiseContext, type RaisePackDeps } from "./pack";
 import { REVISE_PROMPT, REVISE_PROMPT_TAG, REVISE_TIMEOUT_MS, answerOf, revisePrompt, reviseSchema, rewritten, settledNeeds, withNotes, type Task, type TextCtx } from "./rewrite";
 import { saveRaiseVersion, type RaiseResult, type StoreDeps } from "./store";
-import { capTableIssueLines, capTableIssues, type CapMatchDeps } from "@/lib/raise/capTableMatch";
+import { capTableCheck, capTableIssueLines, type CapMatchDeps } from "@/lib/raise/capTableMatch";
 import { deckPlaces } from "./capPlaces";
 import { isLookKey, lookChoices, lookKeyOf, lookOf } from "./looks";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
@@ -521,6 +521,8 @@ export interface Revised {
   warnings: string[];
   /** The numbers a refresh moved. */
   changed: NumberChange[];
+  /** The cap table tool couldn't be read, so the change went through unchecked in part: the words that tell the person (also in `warnings`). */
+  capNotice?: string;
 }
 
 const fail = (status: number, error: string, extra: { issues?: string[]; version?: number } = {}): RaiseResult<never> => ({ ok: false, status, error, ...extra });
@@ -865,7 +867,7 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
   // The version note is a place too, as members read it: what the deck already showed is its before.
   // The deck's own title copied onto a new slide's outline was there before too.
   const before = [...deckPlaces(read), { where: "title", key: "title", text: doc.title }];
-  const cap = await capTableIssues(
+  const check = await capTableCheck(
     ctx,
     {
       places: [...deckPlaces(slides), ...(note ? [{ where: "note", text: note }] : [])],
@@ -873,6 +875,7 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
     },
     { db: deps.db, ...deps.capTable },
   );
+  const cap = check.issues;
   if (cap.length) return fail(422, cap[0]!.code, { issues: capTableIssueLines(cap) });
   // What made the words (LOOPS_ENABLED, learning loops step 5): raise_write by Vizzy, read where
   // the version is saved. Only a version with the model's words counts made, once as it is saved:
@@ -882,5 +885,8 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
   if (!saved.ok) return saved;
   if (made && saved.value.saved) await countMade(ctx, "raise_write", made, { type: "raise_doc", db: deps.db, now });
   if (saved.value.saved) for (const w of wanted) logToolWanted(w.evidence, w.tool, deps.log);
-  return { ok: true, value: { doc: saved.value.doc, saved: saved.value.saved, warnings: [...new Set(warnings)], changed } };
+  // The cap table tool couldn't be read: a version saved says its numbers went unchecked (nothing saved has nothing to tell).
+  const capNotice = saved.value.saved ? check.notice : null;
+  if (capNotice) warnings.push(capNotice);
+  return { ok: true, value: { doc: saved.value.doc, saved: saved.value.saved, warnings: [...new Set(warnings)], changed, ...(capNotice ? { capNotice } : {}) } };
 }

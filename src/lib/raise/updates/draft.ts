@@ -12,7 +12,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { figuresIn, termsIn } from "./checks";
 import { capCouldMatch } from "@/lib/raise/capFigures";
-import { capTableIssues, type CapMatchDeps, type CapPlace } from "@/lib/raise/capTableMatch";
+import { capTableCheck, type CapMatchDeps, type CapPlace } from "@/lib/raise/capTableMatch";
 import { brandOf } from "./send";
 import { changeWords, draftNumbers, withWas } from "./numbers";
 import { createUpdate, lastSentOf, listAllUpdates, type UpdateResult, type UpdateStoreDeps } from "./store";
@@ -57,6 +57,8 @@ export interface DraftLeftOut {
   capWhy: string | null;
   /** Every line was left out, so the draft has numbers and a subject only. */
   all: boolean;
+  /** The cap table tool couldn't be read, so the words went through unchecked in part: the words that tell the person. */
+  capNotice?: string;
 }
 
 type Words = { text: UpdateText; dropped: number; empty: boolean };
@@ -67,10 +69,10 @@ type Words = { text: UpdateText; dropped: number; empty: boolean };
  * with a number that could match goes, with nothing compared. When the check couldn't run, every such
  * line goes too.
  */
-async function withoutCapFigures(ctx: TenantContext, words: Words, fallbackTitle: string, deps: UpdateDraftDeps): Promise<Words & { cap: number; capTitle: boolean; capWhy: string | null }> {
+async function withoutCapFigures(ctx: TenantContext, words: Words, fallbackTitle: string, deps: UpdateDraftDeps): Promise<Words & { cap: number; capTitle: boolean; capWhy: string | null; capNotice: string | null }> {
   const places = updatePlaces(words.text);
-  const issues = await capTableIssues(ctx, { places }, { db: deps.db, ...deps.capTable });
-  if (!issues.length) return { ...words, cap: 0, capTitle: false, capWhy: null };
+  const { issues, notice } = await capTableCheck(ctx, { places }, { db: deps.db, ...deps.capTable });
+  if (!issues.length) return { ...words, cap: 0, capTitle: false, capWhy: null, capNotice: notice };
   const whole = issues.find((i) => i.where === null);
   const hit = new Set(whole ? places.filter((p) => capCouldMatch([p], [], { reader: true })).map((p) => p.where) : issues.map((i) => i.where));
   const t = words.text;
@@ -83,7 +85,7 @@ async function withoutCapFigures(ctx: TenantContext, words: Words, fallbackTitle
   };
   const why = issues.find((i) => i.code !== "cap_table");
   // The title is replaced, never left out, so it isn't counted as a line.
-  return { text, dropped: words.dropped, empty: !text.intro && !UPDATE_SECTIONS.some((k) => text[k].length), cap: hit.size - (hit.has("title") ? 1 : 0), capTitle: hit.has("title"), capWhy: why?.words ?? null };
+  return { text, dropped: words.dropped, empty: !text.intro && !UPDATE_SECTIONS.some((k) => text[k].length), cap: hit.size - (hit.has("title") ? 1 : 0), capTitle: hit.has("title"), capWhy: why?.words ?? null, capNotice: notice };
 }
 
 export interface UpdateDraftInput {
@@ -194,7 +196,7 @@ export async function draftUpdate(ctx: TenantContext, input: UpdateDraftInput, d
     // Words the chat asked for never carry one of the brand's own cap table figures.
     if (w && !w.empty && input.by === "vizzy") {
       const c = await withoutCapFigures(ctx, w, fallbackTitle, deps);
-      Object.assign(leftOut, { cap: c.cap, capTitle: c.capTitle, capWhy: c.capWhy });
+      Object.assign(leftOut, { cap: c.cap, capTitle: c.capTitle, capWhy: c.capWhy }, c.capNotice ? { capNotice: c.capNotice } : {});
       w = c;
     }
     // Every line left out is said so, so it never reads as the model failing.

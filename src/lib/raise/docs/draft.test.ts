@@ -16,7 +16,7 @@ const { seedStripe, stripeCatalog, stripeLive } = await import("@/lib/connectors
 const { outlineFor } = await import("./outlines");
 const { raiseContext } = await import("./pack");
 const { listRaiseDocs, readRaiseDoc } = await import("./store");
-const { capTable } = await import("@/lib/raise/testing/capTable");
+const { CAP_NOTICE, CAP_TOOL_FAILED, capTable } = await import("@/lib/raise/testing/capTable");
 const { CAP_UNCHECKED_WORDS } = await import("@/lib/raise/capTableMatch");
 const { capLeftOutWords } = await import("./capPlaces");
 const { renderText } = await import("./text");
@@ -137,6 +137,22 @@ describe("drafting a deck", () => {
       `YouGrow called the deck ${title} in place of its title, as a number there matches a figure in your cap table.`,
       `Slide 1: YouGrow put ${title} in place of the headline, as a number there matches a figure in your cap table.`,
     ]);
+  });
+
+  it("saves a draft for Vizzy when Carta itself couldn't be read in part, and says its numbers went unchecked", async () => {
+    generate.mockImplementation(async () => JSON.stringify(answer({ 9: { points: ["Raising at a $20M post money valuation"], notes: "We have 10,000,000 shares fully diluted." } })));
+    // Carta failed the stream with the fully diluted shares: the post money read still leaves its point out.
+    const r = await draftDeck(ACME, { audience: "investor", by: "vizzy" }, deps({ capTable: capTable({ read: async () => CAP_TOOL_FAILED }) }));
+    if (!r.ok) throw new Error(r.error);
+    expect(r.value.doc.current.slides[9]!.points).toEqual([]);
+    expect(r.value.doc.current.slides[9]!.notes).toBe("We have 10,000,000 shares fully diluted.");
+    expect(r.value.capNotice).toBe(CAP_NOTICE);
+    expect(r.value.warnings).toEqual(expect.arrayContaining([CAP_NOTICE, "Slide 10: YouGrow left out a point, as a number there matches a figure in your cap table."]));
+    // Read whole: no notice.
+    const whole = await draftDeck(ACME, { audience: "investor", by: "vizzy" }, deps({ capTable: capTable() }));
+    if (!whole.ok) throw new Error(whole.error);
+    expect(whole.value.capNotice).toBeUndefined();
+    expect(whole.value.warnings).not.toContain(CAP_NOTICE);
   });
 
   it("saves no draft for Vizzy when the cap table couldn't be checked, and says to try again", async () => {

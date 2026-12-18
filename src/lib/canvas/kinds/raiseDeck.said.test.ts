@@ -5,7 +5,7 @@ import { ACME, ACME_MEMBER, NOW, preSeedSlides } from "@/lib/raise/docs/testing/
 import { reasonsOn } from "@/lib/raise/said/testing/env";
 import type { TenantContext } from "@/lib/tenant/types";
 import { authorRaiseDeck, type RaiseDeckDeps } from "./raiseDeck";
-import { CAP_MATCH_WORDS, capTable } from "@/lib/raise/testing/capTable";
+import { CAP_MATCH_WORDS, CAP_NOTICE, CAP_TOOL_FAILED, capTable } from "@/lib/raise/testing/capTable";
 
 // Vizzy's deck for one fund and a deck's look (RAISE_REASONS_ENABLED with VIZZY_RAISE_ENABLED).
 const store = vi.hoisted(() => ({ db: null as unknown }));
@@ -48,6 +48,21 @@ describe("raise_deck copy and look", () => {
     expect(await author({ mode: "copy", scope: { docId: doc.id } })).toMatchObject({ ok: false, status: 400 });
     vi.stubEnv("RAISE_REASONS_ENABLED", "false");
     expect(await author({ mode: "copy", fund: "Meadow", scope: { docId: doc.id } })).toMatchObject({ ok: false, status: 503 });
+  });
+
+  it("says a copy's fund name went unchecked when Carta couldn't be read in part, and nothing when read whole", async () => {
+    const doc = await main();
+    // Carta failed the stream with the fully diluted shares, so a count in the fund's name goes through unchecked.
+    const input = { kind: "raise_deck", action: "save_draft", mode: "copy", fund: "Fund 10,000,000 shares", scope: { docId: doc.id } };
+    const out = await authorRaiseDeck({ ctx: ACME, input, brief: "", made: { unstamped: "loops_off" } }, { ...deps(), capTable: capTable({ read: async () => CAP_TOOL_FAILED }) });
+    if (!out.ok) throw new Error(out.error);
+    expect(out).toMatchObject({ capNotice: CAP_NOTICE, warnings: [CAP_NOTICE], card: { unchecked: CAP_NOTICE } });
+    expect(out.summary.endsWith(CAP_NOTICE)).toBe(true);
+    const whole = await authorRaiseDeck({ ctx: ACME, input, brief: "", made: { unstamped: "loops_off" } }, { ...deps(), capTable: capTable({ read: async () => ({ reads: [CAP_TOOL_FAILED.reads[0]!], failed: [] }) }) });
+    if (!whole.ok) throw new Error(whole.error);
+    expect(whole.capNotice).toBeUndefined();
+    expect(whole.warnings).toEqual([]);
+    expect(whole.card.unchecked).toBeUndefined();
   });
 
   it("tells Vizzy which version of the main deck the copy came from", async () => {

@@ -23,6 +23,13 @@ describe("asCard", () => {
     expect(long?.cta).toHaveLength(40);
   });
 
+  it("keeps the words that say a draft's numbers went unchecked against the cap table, clipped, and drops anything else there", () => {
+    const words = "We couldn't check the numbers against your cap table in Carta just now, so this went through unchecked. Check any figures before you share it.";
+    expect(asCard(card({ unchecked: `  ${words} ` }))).toMatchObject({ unchecked: words });
+    expect(asCard(card({ unchecked: "u".repeat(500) }))?.unchecked).toHaveLength(240);
+    for (const unchecked of [undefined, "   ", { html: "<b>x</b>" }, 42]) expect(asCard(card({ unchecked }))).not.toHaveProperty("unchecked");
+  });
+
   it("drops a note or label that isn't a string (or is blank), so the card's defaults show", () => {
     const r = asCard(card({ note: { html: "<b>x</b>" }, cta: 42 }));
     expect(r).not.toBeNull();

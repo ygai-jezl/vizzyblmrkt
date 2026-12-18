@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HELP_BODIES } from "@/components/help/bodies";
-import { CAP_MATCH_WORDS, capTable } from "@/lib/raise/testing/capTable";
+import { CAP_MATCH_WORDS, CAP_NOTICE, CAP_READ, capTable } from "@/lib/raise/testing/capTable";
 import { exportWholePerson } from "@/lib/audience/personExport";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { docToMarkdown } from "@/lib/developers/markdown";
@@ -508,6 +508,17 @@ describe("Vizzy", () => {
     const [entry] = await readFaq(ACME, db);
     await answerFaqQuestion(ACME, { id: entry!.id, answer: "61 clinics pay today.", by: "usr_admin" }, { db, now: NOW });
     expect((await draft("No, 61 clinics pay today.")).status).toBe(200);
+  });
+
+  it("says a draft went unchecked when Carta couldn't be read in part, and nothing when read whole", async () => {
+    const q = await asked("Jo", "How did the last round go?");
+    // Carta failed the stream with the post money, so money in words goes through unchecked.
+    const postFailed = capTable({ read: async () => ({ reads: [CAP_READ.reads[1]!], failed: [{ connectionId: "dcn_cap", connectorId: "carta", code: "provider_error", stream: "round_values" }] }) });
+    const told = await roomQuestionsAgentChange(ACME, { op: "draft", id: q.id, answer: "Well, at thirty million dollars post money." }, deps({ capTable: postFailed }));
+    expect(told).toMatchObject({ status: 200, body: { capNotice: CAP_NOTICE } });
+    const whole = await roomQuestionsAgentChange(ACME, { op: "draft", id: q.id, answer: "Well, at forty million dollars post money." }, deps({ capTable: capTable() }));
+    expect(whole.status).toBe(200);
+    expect(whole.body).not.toHaveProperty("capNotice");
   });
 });
 

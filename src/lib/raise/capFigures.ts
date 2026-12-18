@@ -1390,9 +1390,17 @@ function valueMatches(v: { value: number; unit?: string; currency?: string | nul
 /**
  * Whether a reading could match a cap figure before anything is read. Money from a code that is a
  * word too ("PHP 45") counts only when `weakOk` says so: always for a person who can read the cap
- * table, and for one who can't only with a word for a price per share near it.
+ * table, and for one who can't only with a word for a price per share near it. A reading showing one
+ * significant digit counts only when `fewOk` says so: always for a person who can read the cap table
+ * (the exact check decides, at the cost of a read), and for one who can't only as money with both a
+ * currency and a scale word ("$8M", "\u20ac2 million", "2 Mio. USD") or with a per share word, so
+ * "Over 1 million downloads", "Thanks a million" and "$0.05 per message" never refuse their write.
  */
-const couldMatch = (f: Reading, weakOk: () => boolean) => !f.percent && f.value > 0 && digitsCount(f) && ((f.currency !== null && (!f.weak || weakOk())) || f.perShare || f.value >= SMALL_COUNT);
+const couldMatch = (f: Reading, weakOk: () => boolean, fewOk: () => boolean) =>
+  !f.percent && f.value > 0 && digitsCount(f) && (shownDigits(f) >= MIN_DIGITS || fewOk()) && ((f.currency !== null && (!f.weak || weakOk())) || f.perShare || f.value >= SMALL_COUNT);
+
+/** For a person who can't read the cap table, a reading showing one digit could match only as money with a scale word, or priced per share. */
+const fewCouldMatch = (f: Reading, perShareWord: () => boolean) => (f.currency !== null && (f.scale ?? 1) > 1) || f.perShare || perShareWord();
 
 /**
  * Words that say a price per share, in each language a brand writes in (src/lib/signals/markets.ts
@@ -1500,7 +1508,8 @@ function newIn(places: readonly CapPlace[], before: readonly CapPlace[]) {
  * a currency or a scale word (a number typed matches by equality). When none does, there is nothing to read the cap
  * table for. Money from a code that is a word too ("PHP 45") counts for a person who can read the
  * cap table (`reader`), so the exact check decides for them, and for one who can't only with a per
- * share word near it (PER_SHARE_WORDS).
+ * share word near it (PER_SHARE_WORDS). So does one significant digit: for a reader with a currency
+ * or a scale word, and for anyone else only as money with both, or with a per share word.
  */
 export function capCouldMatch(places: readonly CapPlace[], before: readonly CapPlace[] = [], opts: CouldOptions = {}): boolean {
   return capPlacesThatCouldMatch(places, before, opts).length > 0;
@@ -1512,7 +1521,13 @@ export type CouldOptions = { reader?: boolean };
 /** The places that hold a figure new to them that could match a cap figure, with none read (as capCouldMatch), in order. */
 export function capPlacesThatCouldMatch(places: readonly CapPlace[], before: readonly CapPlace[] = [], opts: CouldOptions = {}): CapPlace[] {
   return newIn(places, before)
-    .filter((p) => p.newFigures.some(({ f, readings }) => readings.some((r) => couldMatch(r, () => !!opts.reader || perShareNear(p.place.text ?? "", f)))) || p.newTyped.some(couldMatchTyped))
+    .filter(
+      (p) =>
+        p.newFigures.some(({ f, readings }) => {
+          const perShareWord = () => perShareNear(p.place.text ?? "", f);
+          return readings.some((r) => couldMatch(r, () => !!opts.reader || perShareWord(), () => !!opts.reader || fewCouldMatch(r, perShareWord)));
+        }) || p.newTyped.some(couldMatchTyped),
+    )
     .map((p) => p.place);
 }
 

@@ -391,8 +391,15 @@ describe("matching figures against the cap figures", () => {
   it("says whether a write could match at all before anything is read", () => {
     expect(capCouldMatch([{ where: "answer", text: "We have 2 offices, 12% churn." }])).toBe(false);
     // One significant digit counts with a currency or a scale word (the owner's rule, round 11b), and then matches only exactly.
+    // For a member who can't read the cap table it could match only as money with both, or with a per share word.
     expect(capCouldMatch([{ where: "answer", text: "We passed $1M ARR" }])).toBe(true);
-    expect(capCouldMatch([{ where: "answer", text: "2 million bookings" }])).toBe(true);
+    expect(capCouldMatch([{ where: "answer", text: "2 million bookings" }])).toBe(false);
+    expect(capCouldMatch([{ where: "answer", text: "2 million bookings" }], [], { reader: true })).toBe(true);
+    for (const t of ["Thanks a million", "From $9 a month per seat", "We charge $0.05 per message", "1\u4e07\u4eba\u306e\u30e6\u30fc\u30b6\u30fc"]) {
+      expect(capCouldMatch([{ where: "answer", text: t }]), t).toBe(false);
+      expect(capCouldMatch([{ where: "answer", text: t }], [], { reader: true }), t).toBe(true);
+    }
+    for (const t of ["Post money \u20ac2 million", "Post money 2 Mio. USD", "Post money \u20b92 crore", "Exercise price: $2 a share", "Option strike: $2"]) expect(capCouldMatch([{ where: "answer", text: t }]), t).toBe(true);
     expect(capCouldMatch([{ where: "slides.1.headline", text: "Traction" }, { where: "slides.1.blocks.1", values: [{ value: 5, unit: "count" }] }])).toBe(false);
     expect(capCouldMatch([{ where: "answer", text: "1,200 clinics" }])).toBe(false);
     expect(capCouldMatch([{ where: "answer", text: "$12M" }], [{ where: "answer", text: "$12M" }])).toBe(false);

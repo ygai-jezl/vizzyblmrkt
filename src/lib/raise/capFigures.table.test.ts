@@ -1280,16 +1280,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["KRW:12000000000", "\uae30\uc5c5\uac00\uce58 120 \uc5b5 \uc6d0"], // Known limit: a space before a Korean scale.
   ["HUF:1500000", "1,5 milli\u00f3 forint"], // Known limit: Hungarian, not a brand language.
   ["C124", "twelve crore forty lakh"], // Known limit: crore and lakh in words.
-  ["FD2M", "We have 2 million shares fully diluted"],
-  ["FD1024", "We have 2 million shares fully diluted"],
-  ["SEED", "We hit 1 million downloads"],
-  ["SEED", "Over 1 million downloads"],
-  ["SEED", "1\u4e07\u4eba\u306e\u30e6\u30fc\u30b6\u30fc"],
-  ["SEED", "Thanks a million"],
-  ["SEED", "Half a million reasons"],
-  ["SEED", "From $9 a month per seat"],
-  ["SEED", "We charge $0.05 per message"],
-  ["FD2M", "Fully diluted: 2 million shares"],
 ];
 
 describe("the regression table: every input a reviewer has proved", () => {

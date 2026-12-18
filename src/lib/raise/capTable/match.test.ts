@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { answerWarnings, blanked } from "@/lib/raise/applications/checks";
 import { LANGUAGES } from "@/lib/signals/markets";
-import { YEAR_WORDS, capHoldsIn, capShownSpansIn, capSpansIn, couldHoldCapFigure, type CapValue } from "./match";
+import { YEAR_WORDS, capHoldsIn, capSafeCountIn, capShownSpansIn, capSpansIn, couldHoldCapFigure, type CapValue } from "./match";
 
 // The cap table's matches in application answers. The hold's own (capHoldsIn) is deliberately
 // lenient, since a hold costs an answer only its place in brand search: a number the cap table gave,
@@ -191,6 +191,12 @@ describe("the hold's match", () => {
     }
     // Only the next year's two digits make a tail: "2025/40" holds its 40.
     expect(couldHoldCapFigure("Winter 2025/40")).toBe(true);
+  });
+
+  // Round 9 R9-1: a number of two or more digits right before a SAFE word.
+  it("finds a count of SAFEs before a SAFE word, in figures of two or more digits", () => {
+    for (const f of ["We closed 14 SAFEs from angels.", "14 SAFE notes", "1,200 SAFEs", "1 200 SAFEs", "\uff11\uff14 SAFEs", "12 BSA AIR", "12 BSA-AIR", "12 safes", "14 SAFE\u2019s"]) expect(capSafeCountIn(f), f).toBe(true);
+    for (const f of ["We closed 3 SAFEs.", "SAFEs: 14", "We have 14 employees.", "14 SAFEST bets", "a SAFE of $14"]) expect(capSafeCountIn(f), f).toBe(false);
   });
 
   // Round 9 C1: a role after a year in a bio, or an English word that starts like another language's

@@ -180,6 +180,12 @@ export type CapTable =
        * (unreadShape) or for one of the cap table's measures (unreadMeasures). Never whole.
        */
       missing?: Partial<Record<CapTablePart, "cut" | "shape">>;
+      /**
+       * True when the count of SAFEs couldn't be read: the tool left it out, or gave it in a form the
+       * connector doesn't read. The read stays whole (a company with notes or ASAs has none), and the
+       * hold keeps a number right before a SAFE word out of brand search (capSafeCountIn).
+       */
+      safesUnread?: true;
     }
   /**
    * Nothing read. `noun` is the tool's word for what its sign in picks (company), for the words;
@@ -517,6 +523,8 @@ async function readCapTableNow(ctx: TenantContext, actor: ConnectorActor, deps: 
     if (!part || (!shape && !got.more)) continue;
     missing[part] = shape ? "shape" : (missing[part] ?? "cut");
   }
+  // The count of SAFEs, left out or unreadable: D1 marks both alike, so the hold weighs SAFE counts itself.
+  const safesUnread = mine.some((got) => (got.unreadMeasures ?? []).includes("capSafeCount"));
   const cut = mine.some((got) => got.more);
   const unpriced = mine.some(capUnpriced);
   const shapeless = Object.values(missing).includes("shape");
@@ -533,5 +541,5 @@ async function readCapTableNow(ctx: TenantContext, actor: ConnectorActor, deps: 
   const numbers = [...new Set([...r.reads.filter((got) => got.connectionId === answered).flatMap((got) => got.rows.flatMap((row) => Object.entries(row.m).flatMap(([k, n]) => (quoted(k) && typeof n === "number" && Number.isFinite(n) ? [n] : [])))), ...values.map((v) => v.value)])];
   const isCount = (k: string) => quoted(k) && (MEANINGS as Record<string, { unit?: string } | undefined>)[k]?.unit === "count";
   const counts = [...new Set(r.reads.filter((got) => got.connectionId === answered).flatMap((got) => got.rows.flatMap((row) => Object.entries(row.m).flatMap(([k, n]) => (isCount(k) && typeof n === "number" && Number.isInteger(n) && n > 0 ? [n] : [])))))];
-  return { state: "read", connector, connectionId: answered, asOf: totalsDay ?? today, figures, refused, values, numbers, ...(counts.length ? { counts } : {}), whole, ...(unpriced ? { unpriced } : {}), ...(split ? { split } : {}), ...(Object.keys(missing).length ? { missing } : {}) };
+  return { state: "read", connector, connectionId: answered, asOf: totalsDay ?? today, figures, refused, values, numbers, ...(counts.length ? { counts } : {}), whole, ...(unpriced ? { unpriced } : {}), ...(split ? { split } : {}), ...(Object.keys(missing).length ? { missing } : {}), ...(safesUnread ? { safesUnread: true as const } : {}) };
 }

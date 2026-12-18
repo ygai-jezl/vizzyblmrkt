@@ -382,6 +382,23 @@ function heldReadings(text: string, figures: ReturnType<typeof capFigureReadings
     .filter(counts);
 }
 
+/**
+ * The words for a SAFE in the languages a brand writes: "SAFE" and "SAFEs" everywhere, and the French
+ * "BSA AIR". A cap table's count of SAFEs is the number right before one.
+ */
+const SAFE_WORDS = ["SAFEs", "SAFE\u2019s", "SAFE's", "SAFE", "BSA AIR", "BSA-AIR"];
+const SAFE_COUNT = new RegExp(`(?<![\\p{N}.,'\u2019])(\\d(?:[\\d.,'\u2019]|[\\s\u00a0\u202f](?=\\d{3}(?!\\d)))*)${H}*(?:${SAFE_WORDS.map(escapeRe).join("|")})(?!${LETTER})`, "giu");
+/**
+ * Whether some words have a number of two or more digits right before a SAFE word ("We closed 14
+ * SAFEs", "12 BSA AIR"): held while the cap table's count of SAFEs couldn't be read, whatever else
+ * was read (capHoldOf). Pure.
+ */
+export function capSafeCountIn(words: string): boolean {
+  const text = normaliseFigureText(words);
+  for (const m of text.matchAll(SAFE_COUNT)) if (twoDigits(m[1]!)) return true;
+  return false;
+}
+
 /** A run of digits with any marks between them, however they group, and a space before three: "19,850000", "19.850,000", "12,3456". */
 const ANY_RUN = /(?<![\p{N}])\d+(?:(?:[,.'’]|[\s  ](?=\d{3}(?!\d)))\d+)*/gu;
 /** Two or more significant digits in a run, leading zeros left out: "03" shows one. */

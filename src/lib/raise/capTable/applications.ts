@@ -4,7 +4,7 @@ import type { TenantContext } from "@/lib/tenant";
 import { isApplicationsCapTableEnabled } from "./flags";
 import type { CapCheck } from "@/lib/raise/applications/checks";
 import type { CapHold } from "@/lib/raise/applications/types";
-import { capCountForms, capHoldsIn, couldHoldCapFigure } from "./match";
+import { capCountForms, capHoldsIn, capSafeCountIn, couldHoldCapFigure } from "./match";
 import { CAP_TABLE_WHY_FIRST, capTableConnected, readCapTable, type CapTable, type CapTableDeps, type CapTableWhy } from "./read";
 import { CAP_TABLE_COPY, capTableOffered, capTableStateWords, capUnpickedWords, capWhyWords } from "./words";
 
@@ -43,7 +43,7 @@ export const CAP_TABLE_SAVE_WAIT_MS = 8_000;
  * off, or no cap table connection.
  */
 export type CapOffer =
-  | { state: "read"; connector: string; figures: string[]; values: CapValue[]; shown: string[]; holds: number[]; counts?: number[]; whole: boolean; line?: string; lasting?: true }
+  | { state: "read"; connector: string; figures: string[]; values: CapValue[]; shown: string[]; holds: number[]; counts?: number[]; whole: boolean; line?: string; lasting?: true; safesUnread?: true }
   | { state: "unread"; connector: string; line: string; again: boolean; lasting?: true }
   | null;
 
@@ -94,6 +94,7 @@ export function capOfferOf(t: CapTable): CapOffer {
       holds: [...new Set([...t.numbers, ...offered.map((o) => o.value)])],
       ...(t.counts?.length ? { counts: t.counts } : {}),
       whole: t.whole,
+      ...(t.safesUnread ? { safesUnread: true as const } : {}),
       ...(t.whole ? {} : partOf(partialLine(t))),
     };
   }
@@ -131,7 +132,8 @@ export const capCheckOf = (cap: CapOffer): CapCheck =>
       : null;
 
 /** Whether some words hold one of the offer's figures, by the hold's lenient match. */
-const matchedIn = (cap: Extract<CapOffer, { state: "read" }>, answer: string) => capHoldsIn(answer, cap.holds);
+/** A figure of the cap table in some words, and while its count of SAFEs couldn't be read, any number of two or more digits before a SAFE word. */
+const matchedIn = (cap: Extract<CapOffer, { state: "read" }>, answer: string) => capHoldsIn(answer, cap.holds) || (cap.safesUnread === true && capSafeCountIn(answer));
 
 /**
  * The save's hold, from its offer (one rule): a new or changed answer that holds one of the cap

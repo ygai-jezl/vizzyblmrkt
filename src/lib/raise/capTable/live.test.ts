@@ -336,6 +336,47 @@ describe("the cap table read against the tool", () => {
     }
   });
 
+  // Round 9 R9-1: a SAFE count in a form the connector can't read is no number, as one left out is.
+  // The read stays whole and says nothing (a company with notes has none), so the hold weighs the
+  // count itself: a number of two or more digits before a SAFE word is held until it can be read.
+  describe("a SAFE count the connector can't read", () => {
+    const base = { currency: "USD", total_dollar_amount: "600000.00", maturity: { total_outstanding_debt: "0" } };
+    for (const [label, safes, unread] of [
+      ["a number (control)", 14, false],
+      ["an object", { count: 14, amount: "600000.00" }, true],
+      ["text with words", "14 SAFEs", true],
+    ] as const) {
+      it(`${label}: ${unread ? "holds a number before a SAFE word, read whole" : "holds only the count it read"}`, async () => {
+        notes = { ...base, by_type: { SAFE: safes } };
+        const t = await readCapTable(A, admin, deps());
+        if (t.state !== "read") throw new Error(JSON.stringify(t));
+        expect(t.whole).toBe(true);
+        expect(t.safesUnread === true).toBe(unread);
+        const offer = capOfferOf(t);
+        if (offer?.state !== "read") throw new Error(JSON.stringify(offer));
+        expect(capSaveNotice(offer)).toBeNull();
+        const hold = capHoldOf(offer);
+        expect(hold.decide("We closed 14 SAFEs from angels.")).toBe(true);
+        expect(hold.decide("We closed 23 SAFEs from angels.")).toBe(unread);
+        expect(hold.decide("We closed 12 BSA AIR with angels.")).toBe(unread);
+        // A single digit, or a number not before a SAFE word, isn't held by this rule.
+        expect(hold.decide("We closed 3 SAFEs.")).toBe(false);
+        expect(hold.decide("We have 45 employees.")).toBe(false);
+      });
+    }
+    it("notes only: still whole, and a SAFE count in an answer is held as the tool gave none", async () => {
+      notes = { ...base, by_type: { CONVERTIBLE_NOTE: 2 } };
+      const t = await readCapTable(A, admin, deps());
+      if (t.state !== "read") throw new Error(JSON.stringify(t));
+      expect(t.whole).toBe(true);
+      const offer = capOfferOf(t);
+      if (offer?.state !== "read") throw new Error(JSON.stringify(offer));
+      expect(capSaveNotice(offer)).toBeNull();
+      expect(capHoldOf(offer).decide("We have 45 employees.")).toBe(false);
+      expect(capHoldOf(offer).decide("We closed 23 SAFEs.")).toBe(true);
+    });
+  });
+
   it("logs each read on the connection as whoever asked, a person or Vizzy, with no figure", async () => {
     expect((await readCapTable(A, admin, deps())).state).toBe("read");
     expect((await readCapTable(MEMBER, humanActor(MEMBER), deps())).state).toBe("read");

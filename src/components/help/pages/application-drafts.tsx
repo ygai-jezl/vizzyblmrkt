@@ -162,12 +162,14 @@ export default function ApplicationDraftsHelp({
               which holds only a number of exactly that value, 8,000,000. A single digit on its own or a zero, such as 4 share classes,
               never holds an answer, nor does 4,000 against 4 rounds, a percentage or a multiple. A number in kanji, one split across
               lines, and one in two parts with a comma between, such as $19 million, 850 thousand, are read in parts or not at all.
+              While your tool&apos;s count of SAFEs can&apos;t be read, such as when it gives it in a form YouGrow doesn&apos;t read, a
+              number of two or more digits right before the word SAFE, such as 14 SAFEs, stays out of brand search too.
             </li>
             <li>
               While your cap table connection can&apos;t be read whole for any reason, such as part of it refused, too many reads, no
               company chosen or members and Vizzy not both ticked, an answer saved with a figure that could be one of its figures, such as
               $2.5M, 950 or 25,000, stays out of brand search too: any number with at least two digits, however it is grouped, in figures
-              or words, or one digit with a currency or a scale word, such as $8M, other than a year in a date, such as in 2023 (2023 users is a number), a percentage, a multiple or an ordinal. Only a brand with no cap table connected is never held. Every save like that says so beside
+              or words, or one digit with a currency or a scale word, such as $8M, other than a year in a date, such as in 2023, Spring 2026, YC W24 or FY26 (2023 users is a number), a percentage, a multiple or an ordinal. Only a brand with no cap table connected is never held. Every save like that says so beside
               Saved, and Vizzy says so in the chat, so you know to check the figures; a new application whose name has such a number says so
               before it opens. Vizzy says so too when it reads an application it couldn&apos;t check against your cap table, and when a
               member asks it about one while a cap table is connected, since a member&apos;s chat doesn&apos;t check the numbers: opening the

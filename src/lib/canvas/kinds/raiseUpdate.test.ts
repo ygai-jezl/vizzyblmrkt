@@ -5,7 +5,7 @@ import { agentRaiseUpdates } from "@/lib/raise/updates/agentApi";
 import { createUpdate, markSent, readUpdate, saveUpdate } from "@/lib/raise/updates/store";
 import type { Tenant } from "@/lib/types/tenant";
 import { authorRaiseUpdate, type RaiseUpdateDeps } from "./raiseUpdate";
-import { capReadersOnlyWords } from "@/lib/raise/capTableMatch";
+import { capReadersOnlyWords, capWordsWithoutTakeOut } from "@/lib/raise/capTableMatch";
 import { CAP_ADMINS_ONLY, CAP_MATCH_WORDS, CAP_NOTICE, CAP_READ, capTable } from "@/lib/raise/testing/capTable";
 
 // Vizzy and investor updates (VIZZY_RAISE_ENABLED with RAISE_UPDATES_ENABLED): drafts and word
@@ -153,7 +153,9 @@ describe("the raise_update canvas", () => {
     expect(drafted.ok).toBe(true);
     if (!drafted.ok) return;
     expect((await readUpdate(ACME, drafted.id, { db }))!.wins).toEqual(["Shipped sharing."]);
-    expect(drafted.summary).toContain(`2 lines were left out. ${capReadersOnlyWords("Carta")}`);
+    // The lines are already out, so the words keep only the step that is the member's (round 12 m-5).
+    expect(drafted.summary).toContain(`2 lines were left out. ${capWordsWithoutTakeOut(capReadersOnlyWords("Carta"))}`);
+    expect(drafted.summary).not.toContain("Take the number out");
     const revised = await authorRaiseUpdate(args({ mode: "revise", baseVersion: 1, scope: { updateId: drafted.id }, hard: ["Revenue is twenty million dollars."] }, ACME_MEMBER), deps({ capTable: hidden }));
     expect(revised).toMatchObject({ status: 422, error: "cap_readers_only", issues: [`hard.1: ${capReadersOnlyWords("Carta")}`] });
     expect(read).not.toHaveBeenCalled();

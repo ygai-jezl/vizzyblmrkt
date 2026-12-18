@@ -17,7 +17,7 @@ const { outlineFor } = await import("./outlines");
 const { raiseContext } = await import("./pack");
 const { listRaiseDocs, readRaiseDoc } = await import("./store");
 const { CAP_NOTICE, CAP_TOOL_FAILED, capTable } = await import("@/lib/raise/testing/capTable");
-const { CAP_UNCHECKED_WORDS } = await import("@/lib/raise/capTableMatch");
+const { CAP_CLOSED_WORDS, CAP_UNCHECKED_WORDS, capWordsWithoutTakeOut } = await import("@/lib/raise/capTableMatch");
 const { capLeftOutWords } = await import("./capPlaces");
 const { renderText } = await import("./text");
 const { ACME, FERNHILL, NOW, weeksOf } = await import("./testing/fixtures");
@@ -159,6 +159,9 @@ describe("drafting a deck", () => {
     generate.mockImplementation(async () => JSON.stringify(answer({ 9: { points: ["Raising at a $20M post money valuation"] } })));
     const busy = capTable({ read: async () => ({ reads: [], failed: [{ connectionId: "dcn_cap", connectorId: "carta", code: "busy" }] }) });
     expect(await draftDeck(ACME, { audience: "investor", by: "vizzy" }, deps({ capTable: busy }))).toMatchObject({ ok: false, status: 422, error: "cap_unchecked", issues: [CAP_UNCHECKED_WORDS] });
+    // Nothing was saved, so there is no number to take out: only the admin's step is offered (round 12 m-5).
+    const paused = capTable({ read: async () => ({ reads: [], failed: [{ connectionId: "dcn_cap", connectorId: "carta", code: "paused", pausedBy: "person" }] }) });
+    expect(await draftDeck(ACME, { audience: "investor", by: "vizzy" }, deps({ capTable: paused }))).toMatchObject({ ok: false, status: 422, error: "cap_unchecked", issues: [capWordsWithoutTakeOut(CAP_CLOSED_WORDS.paused("Carta"))] });
     expect(await listRaiseDocs(ACME, { db })).toEqual([]);
   });
 

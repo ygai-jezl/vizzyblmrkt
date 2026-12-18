@@ -8,7 +8,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { freshCollect } from "@/lib/types/dataConnection";
 import { readByUse, whoReadsUse } from "@/lib/connectors/byUse";
 import { CAP_MEANINGS_MATCHED } from "./capFigures";
-import { CAP_TABLE_USE, CAP_UNCHECKED_WORDS, capNotCheckedWords, capReadersOnlyWords, capTableCheck, capTableIssueLines, capTableIssues, capTableWords, type CapMatchDeps, type CapPlace } from "./capTableMatch";
+import { CAP_CLOSED_WORDS, CAP_TABLE_USE, CAP_UNCHECKED_WORDS, capNotCheckedWords, capReadersOnlyWords, capTableCheck, capTableIssueLines, capTableIssues, capTableWords, capWordsWithoutTakeOut, type CapMatchDeps, type CapPlace } from "./capTableMatch";
 
 // A made up company's cap table, as readByUse gives it.
 function read(stream: string, rows: Array<{ keys?: Record<string, string | null>; m: Partial<Record<MeaningKey, number | null>> }>): UseRead {
@@ -34,6 +34,21 @@ function deps(result: UseResult | (() => Promise<UseResult>) = CAP, over: Partia
   const d: CapMatchDeps = { offered: () => true, read: reader, access, log: vi.fn(), ...over };
   return { d, reader, access };
 }
+
+describe("each refusal's next step, on the screen it shows on (round 12 m-5)", () => {
+  it("offers taking the number out beside each closed refusal's own step, and drops it where the person can't take it out", () => {
+    for (const [name, words] of Object.entries(CAP_CLOSED_WORDS)) {
+      const said = words("Carta");
+      expect(said.endsWith(", or take the number out."), name).toBe(true);
+      const without = capWordsWithoutTakeOut(said);
+      expect(without, name).toBe(said.replace(", or take the number out.", "."));
+      expect(without.toLowerCase(), name).not.toContain("take the number out");
+    }
+    expect(capWordsWithoutTakeOut(capReadersOnlyWords("Carta"))).toBe("Vizzy can't write this number here for you. Numbers like it are checked against your cap table in Carta first, and only someone who can read that connection can have them checked. Ask an admin.");
+    // Try again in a minute is always the person's own step.
+    expect(capWordsWithoutTakeOut(CAP_UNCHECKED_WORDS)).toBe(CAP_UNCHECKED_WORDS);
+  });
+});
 
 describe("the cap table check on a write, for a person who can read the cap table", () => {
   it("names each place that holds a new cap figure, in the same words whichever figure it is, and never the figure", async () => {

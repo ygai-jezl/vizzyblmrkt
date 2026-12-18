@@ -131,6 +131,22 @@ const capTableOffered = (): boolean => listConnectors().some((m) => m.uses.inclu
 
 const nameOf = (connectorId: string | undefined): string => MANIFESTS.find((m) => m.id === connectorId)?.name ?? "your cap table tool";
 
+/** The other way on: what a person can do when the check can't run, beside the step each closed refusal names. */
+const TAKE_OUT = ", or take the number out.";
+/**
+ * The words for each failure that stops the write, naming the tool, each saying who can fix it and
+ * how, or that the person can take the number out (the help page quotes each for Carta).
+ */
+export const CAP_CLOSED_WORDS = {
+  paused: (connector: string) => `We can't check the numbers against your cap table while ${connector} is paused. An admin can resume it on Connected${TAKE_OUT}`,
+  signIn: (connector: string) => `We can't check the numbers against your cap table, as the sign in for ${connector} needs renewing. An admin can connect it again on Connected${TAKE_OUT}`,
+  company: (connector: string) =>
+    `We can't check the numbers against your cap table, as ${connector} couldn't confirm the company picked: it found none, found more than one, or answered for another. An admin can pick the company again on Connected or sign in again${TAKE_OUT}`,
+  tooBig: (connector: string) => `We can't check the numbers against your cap table, as the ${connector} cap table is bigger than this copy of YouGrow reads. Ask whoever runs your copy to raise the limit${TAKE_OUT}`,
+  organisation: (connector: string) => `We can't check the numbers against your cap table, as your organisation's ${connector} connection needs attention. An owner of your organisation can fix it${TAKE_OUT}`,
+  cantRead: (connector: string) => `We can't check the numbers against your cap table, as this copy of YouGrow can't read ${connector} just now. Ask whoever runs your copy${TAKE_OUT}`,
+} as const;
+
 /** Why a failure stops the write, in words that say what to do, or null when it is the tool's own and the write goes unchecked. */
 function closedWords(f: UseResult["failed"][number]): string | null {
   const connector = nameOf(f.connectorId);
@@ -139,16 +155,16 @@ function closedWords(f: UseResult["failed"][number]): string | null {
     // A pause the tool's own failures set is the tool's only when what set it is the tool's own; a
     // pause our own failure set (query_refused five times) waits with that failure's words.
     if (f.pausedBy === "failures" && f.pausedFor && f.pausedFor !== "paused") return TOOLS_OWN.has(f.pausedFor) ? null : closedWords({ ...f, code: f.pausedFor, pausedBy: undefined, pausedFor: undefined });
-    return `We can't check the numbers against your cap table while ${connector} is paused. An admin can resume it on Connected, or take the number out.`;
+    return CAP_CLOSED_WORDS.paused(connector);
   }
   if (TOOLS_OWN.has(f.code)) return null;
   if (PASSING.has(f.code)) return CAP_UNCHECKED_WORDS;
-  if (SIGN_IN.has(f.code)) return `We can't check the numbers against your cap table, as the sign in for ${connector} needs renewing. An admin can connect it again on Connected, or take the number out.`;
+  if (SIGN_IN.has(f.code)) return CAP_CLOSED_WORDS.signIn(connector);
   // The company read isn't the one picked: answered for another, not found, or more than one found for its id (Carta's ambiguous).
-  if (f.code === "account_refused") return `We can't check the numbers against your cap table, as ${connector} couldn't confirm the company picked: it found none, found more than one, or answered for another. An admin can pick the company again on Connected or sign in again, or take the number out.`;
-  if (f.code === "body_too_large") return `We can't check the numbers against your cap table, as the ${connector} cap table is bigger than this copy of YouGrow reads. Ask whoever runs your copy to raise the limit, or take the number out.`;
-  if (f.code === "source_broken" || f.code === "source_paused") return `We can't check the numbers against your cap table, as your organisation's ${connector} connection needs attention. An owner of your organisation can fix it, or take the number out.`;
-  return `We can't check the numbers against your cap table, as this copy of YouGrow can't read ${connector} just now. Ask whoever runs your copy, or take the number out.`;
+  if (f.code === "account_refused") return CAP_CLOSED_WORDS.company(connector);
+  if (f.code === "body_too_large") return CAP_CLOSED_WORDS.tooBig(connector);
+  if (f.code === "source_broken" || f.code === "source_paused") return CAP_CLOSED_WORDS.organisation(connector);
+  return CAP_CLOSED_WORDS.cantRead(connector);
 }
 
 /** The brand's cap figures: from memory for a minute, else from the read under way, else read. Closed when our own limit or read stopped it. */
@@ -232,9 +248,22 @@ export function capNotCheckedWords(connector: string): string {
   return `We couldn't check the numbers against your cap table in ${connector} just now, so this went through unchecked. Check any figures before you share it.`;
 }
 
+const TAKE_OUT_OR_ASK = " Take the number out, or ask an admin.";
 /** The words for a place a person who can't read the cap table asked for a number in: nothing was compared. */
 export function capReadersOnlyWords(connector: string): string {
-  return `Vizzy can't write this number here for you. Numbers like it are checked against your cap table in ${connector} first, and only someone who can read that connection can have them checked. Take the number out, or ask an admin.`;
+  return `Vizzy can't write this number here for you. Numbers like it are checked against your cap table in ${connector} first, and only someone who can read that connection can have them checked.${TAKE_OUT_OR_ASK}`;
+}
+
+/**
+ * A refusal's words where the person can't take the number out themselves: a deck Vizzy drafts,
+ * where nothing is saved to change, and an update whose lines with the number were already left out.
+ * The step that is theirs stays (an admin resumes the tool, try again in a minute, ask an admin);
+ * taking the number out goes.
+ */
+export function capWordsWithoutTakeOut(words: string): string {
+  if (words.endsWith(TAKE_OUT)) return `${words.slice(0, -TAKE_OUT.length)}.`;
+  if (words.endsWith(TAKE_OUT_OR_ASK)) return `${words.slice(0, -TAKE_OUT_OR_ASK.length)} Ask an admin.`;
+  return words;
 }
 
 /**

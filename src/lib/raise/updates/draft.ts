@@ -12,7 +12,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { figuresIn, termsIn } from "./checks";
 import { capCouldMatch } from "@/lib/raise/capFigures";
-import { capTableCheck, type CapMatchDeps, type CapPlace } from "@/lib/raise/capTableMatch";
+import { capTableCheck, capWordsWithoutTakeOut, type CapMatchDeps, type CapPlace } from "@/lib/raise/capTableMatch";
 import { brandOf } from "./send";
 import { changeWords, draftNumbers, withWas } from "./numbers";
 import { createUpdate, lastSentOf, listAllUpdates, type UpdateResult, type UpdateStoreDeps } from "./store";
@@ -85,7 +85,7 @@ async function withoutCapFigures(ctx: TenantContext, words: Words, fallbackTitle
   };
   const why = issues.find((i) => i.code !== "cap_table");
   // The title is replaced, never left out, so it isn't counted as a line.
-  return { text, dropped: words.dropped, empty: !text.intro && !UPDATE_SECTIONS.some((k) => text[k].length), cap: hit.size - (hit.has("title") ? 1 : 0), capTitle: hit.has("title"), capWhy: why?.words ?? null, capNotice: notice };
+  return { text, dropped: words.dropped, empty: !text.intro && !UPDATE_SECTIONS.some((k) => text[k].length), cap: hit.size - (hit.has("title") ? 1 : 0), capTitle: hit.has("title"), capWhy: why ? capWordsWithoutTakeOut(why.words) : null, capNotice: notice };
 }
 
 export interface UpdateDraftInput {

@@ -19,7 +19,7 @@ import { fillBlock, metricReader, type BlockRequest, type MetricDeps, type Metri
 import { AMOUNT_NEED, DEFAULT_LAYOUT, MISSING_SECTION, SECTION_BRIEF, guidanceFor, kindLabel, outlineFor, outlineIdFor, type Outline } from "./outlines";
 import { raiseContext, type RaisePack, type RaisePackDeps } from "./pack";
 import { createRaiseDoc, type RaiseResult, type StoreDeps } from "./store";
-import { capTableCheck, capTableIssueLines, type CapMatchDeps } from "@/lib/raise/capTableMatch";
+import { capTableCheck, capTableIssueLines, capWordsWithoutTakeOut, type CapMatchDeps } from "@/lib/raise/capTableMatch";
 import { capLeftOutWords, capPartsWithBlocks, deckPlaces, withoutCapParts } from "./capPlaces";
 import { defaultLookOf } from "./looks";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
@@ -811,14 +811,17 @@ export async function draftDeck(ctx: TenantContext, input: DraftInput, deps: Dra
     const cap = check.issues;
     capNotice = check.notice;
     if (capNotice) warnings.push(capNotice);
-    if (cap.some((i) => i.where === null)) return { ok: false, status: 422, error: "cap_unchecked", issues: capTableIssueLines(cap.filter((i) => i.where === null)).slice(0, 1) };
+    // Nothing is saved, so there is no number to take out: the words keep only the step that is the person's.
+    if (cap.some((i) => i.where === null)) return { ok: false, status: 422, error: "cap_unchecked", issues: capTableIssueLines(cap.filter((i) => i.where === null).map((i) => ({ ...i, words: capWordsWithoutTakeOut(i.words) }))).slice(0, 1) };
     if (cap.length) {
       // A part showing a matched block's figure through its token goes with the block.
       const wheres = capPartsWithBlocks(slides, new Set(cap.map((i) => i.where!)));
       if (wheres.has("title")) title = pack.brandName || kindLabel(input.audience, stage);
       slides = withoutCapParts(slides, wheres, title);
       const now = { title, slides };
-      warnings.push(...[...wheres].map((w) => capLeftOutWords(w, now)));
+      // For someone who can't read the cap table nothing was compared, and the words say so.
+      const readersOnly = cap.every((i) => i.code === "cap_readers_only");
+      warnings.push(...[...wheres].map((w) => capLeftOutWords(w, now, readersOnly)));
     }
   }
   // What made the words (LOOPS_ENABLED, learning loops step 5): raise_write, by Vizzy when the

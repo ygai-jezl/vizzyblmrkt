@@ -84,6 +84,8 @@ describe("a deck's cap places", () => {
     expect(c!.headline).toBe("Acme");
     expect(c!.ai!.headline).toBe("Acme");
     expect(capLeftOutWords("slides.3.headline", { slides: [a!, b!, c!] })).toBe("Slide 3: YouGrow put Acme in place of the headline, as a number there matches a figure in your cap table.");
+    // For someone who can't read the cap table nothing was compared, so no match is claimed, and the step is theirs.
+    expect(capLeftOutWords("slides.3.points.1", {}, true)).toBe("Slide 3: YouGrow left out a point, as only someone who can read your cap table can have a number there checked. Ask an admin to add it.");
     expect(capLeftOutWords("title", { title: "Investor deck" })).toBe("YouGrow called the deck Investor deck in place of its title, as a number there matches a figure in your cap table.");
     expect(capLeftOutWords("title")).toBe("YouGrow left out the title, as a number there matches a figure in your cap table.");
   });

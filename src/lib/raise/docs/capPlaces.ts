@@ -38,11 +38,12 @@ const PART_WORDS: Record<string, string> = { headline: "the headline", points: "
 
 /**
  * The warning for a part of a draft left out as it held a cap figure, naming the part, never the
- * figure: with the draft as it is now, what took the title's or a headline's place.
+ * figure: with the draft as it is now, what took the title's or a headline's place. `readersOnly`
+ * for a person who can't read the cap table, for whom nothing was compared.
  */
-export function capLeftOutWords(where: string, now: { title?: string; slides?: ReadonlyArray<Pick<Slide, "headline">> } = {}): string {
+export function capLeftOutWords(where: string, now: { title?: string; slides?: ReadonlyArray<Pick<Slide, "headline">> } = {}, readersOnly = false): string {
   const [, n, part] = /^slides\.(\d+)\.([a-z]+)/.exec(where) ?? [];
-  const why = "as a number there matches a figure in your cap table.";
+  const why = readersOnly ? "as only someone who can read your cap table can have a number there checked. Ask an admin to add it." : "as a number there matches a figure in your cap table.";
   if (!n || !part) return now.title ? `YouGrow called the deck ${now.title} in place of its title, ${why}` : `YouGrow left out the title, ${why}`;
   const headline = part === "headline" ? now.slides?.[Number(n) - 1]?.headline : undefined;
   if (headline) return `Slide ${n}: YouGrow put ${headline} in place of the headline, ${why}`;

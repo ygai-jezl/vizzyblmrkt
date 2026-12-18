@@ -56,6 +56,9 @@ export const APPLICATION_WORDS = {
   removeQuestion: "Remove question",
   /** The connected cap table's figures, once for the whole application (RAISE_CAP_TABLE_ENABLED). */
   capTable: "From your cap table",
+  /** Neither ask for the cap table got an answer: the answers stay checked without it, and the page says so. */
+  capLost: "We couldn't check the numbers against your cap table just now. Check any figures before you share them.",
+  capTryAgain: "Try again",
   deleteApplication: "Delete application",
   deleteConfirm: "Delete this application and its answers? This can't be undone.",
   deleteYes: "Yes, delete it",

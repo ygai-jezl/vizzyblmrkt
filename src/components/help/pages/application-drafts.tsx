@@ -146,7 +146,9 @@ export default function ApplicationDraftsHelp({
               can&apos;t read or more rows than YouGrow reads at once, or a round&apos;s cash in more than one entry, it says what, and
               every save is
               checked this way until it changes. When it is just now, such as too many reads, it says so, and when the read failed or
-              took too long, the page asks once more. Decks, investor updates and Ask the room never show cap table figures.
+              took too long, the page asks once more. When neither ask gets an answer, the page says the numbers couldn&apos;t be
+              checked and offers {APPLICATION_WORDS.capTryAgain}, and a flagged figure says it couldn&apos;t be checked. Decks,
+              investor updates and Ask the room never show cap table figures.
             </li>
             <li>
               Reading the figures keeps none of them. A figure you or Vizzy put in an answer is saved with the answer, like anything you
@@ -223,6 +225,7 @@ export default function ApplicationDraftsHelp({
                   "Your answers are saved. Check each figure in them before you share them. Saving again changes nothing: change an answer's words while your cap table tool can be read to have it checked again. When the list says your tool gives some amounts with no currency or a round's cash in more than one entry, it is never read whole until that changes in the tool, so until then an answer with a number stays out of brand search.",
                 ],
                 [CAP_TABLE_COPY.nameNotice(""), "Open the application from the link. Change its name while your cap table tool can be read to have it checked again."],
+                [APPLICATION_WORDS.capLost, `The page couldn't reach your cap table just now. Your answers are as they were. Press ${APPLICATION_WORDS.capTryAgain}, and check each figure before you share it.`],
               ] as Array<[string, string]>)
             : []),
         ]}

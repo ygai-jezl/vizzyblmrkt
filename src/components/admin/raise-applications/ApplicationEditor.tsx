@@ -15,7 +15,7 @@ import {
   type ApplicationCapTable,
   type ApplicationView,
 } from "@/lib/raise/applications/types";
-import { APPLICATION_WORDS as W, applicationMessage, limitWords, shortDay } from "@/lib/raise/applications/words";
+import { APPLICATION_WORDS as W, WARNING_WORDS, applicationMessage, limitWords, shortDay } from "@/lib/raise/applications/words";
 
 /**
  * One application (RAISE_APPLICATIONS_ENABLED): its questions, an answer to each with who wrote it,
@@ -67,14 +67,30 @@ export function capAsker() {
     },
     /** Whether an answer for this ticket is still the one the page wants. */
     current: (t: number) => t === ticket,
+    /** Try again: the version the page shows may be asked for once more. */
+    forget() {
+      asked = null;
+    },
   };
+}
+
+/** Neither ask got an answer, for a 500 or the network: the page says the numbers couldn't be checked, and offers to try again. */
+export const CAP_LOST = "lost" as const;
+
+/**
+ * The answers' checks when neither ask for the cap table got an answer: a figure flagged as made up
+ * says it couldn't be checked against the cap table, as on a save that couldn't read it. Pure.
+ */
+export function lostWarnings<T extends { code: string; text: string }>(warnings: readonly T[]): T[] {
+  const unchecked = WARNING_WORDS.capUnchecked("");
+  return warnings.map((w) => (w.code === "figures" && !w.text.endsWith(unchecked) ? { ...w, text: `${w.text}${unchecked}` } : w));
 }
 
 /**
  * The cap table for an application, asked once more after a failure, or an answer that says asking
- * again may help. The last answer, or null when none came.
+ * again may help. The last answer, or CAP_LOST when none came, so the page never stays silent.
  */
-export async function loadCapTable(id: string, get: typeof fetch = fetch, pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))): Promise<ApplicationCapTable | null> {
+export async function loadCapTable(id: string, get: typeof fetch = fetch, pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))): Promise<ApplicationCapTable | typeof CAP_LOST> {
   let last: ApplicationCapTable | null = null;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     if (attempt) await pause(CAP_ASK_AGAIN_MS);
@@ -84,10 +100,22 @@ export async function loadCapTable(id: string, get: typeof fetch = fetch, pause 
       last = (await res.json()) as ApplicationCapTable;
       if (!needsCapAsk(last)) return last;
     } catch {
-      // Asked once more, then the answers stay checked as they were.
+      // Asked once more, then the answers stay checked as they were, and the page says so.
     }
   }
-  return last;
+  return last ?? CAP_LOST;
+}
+
+/** What the page says when neither ask for the cap table got an answer, with a way to ask again. */
+export function CapLostLine({ onTryAgain }: { onTryAgain: () => void }) {
+  return (
+    <p role="status" className="text-xs text-neutral-600 dark:text-neutral-400">
+      {W.capLost}{" "}
+      <button type="button" className="text-blue-700 underline dark:text-blue-300" onClick={onTryAgain}>
+        {W.capTryAgain}
+      </button>
+    </p>
+  );
 }
 
 type Row = { id?: string; q: string; limit: AnswerLimit | null; answer: string };
@@ -129,17 +157,32 @@ export function ApplicationEditor({
 
   // The cap table's figures, and each answer checked against them for the version they were checked against.
   const [cap, setCap] = useState<ApplicationCapTable | null>(null);
+  // The version neither ask got an answer for, if any; Try again asks once more.
+  const [lost, setLost] = useState<number | null>(null);
+  const [tries, setTries] = useState(0);
   const asker = useRef(capAsker()).current;
   useEffect(() => {
     if (!capTable) return;
     const ticket = asker.ask(view);
     if (ticket === null) return;
+    const version = view.version;
     void loadCapTable(view.id).then((got) => {
       // Dropped when the page has asked again since, for a newer version; else used only while the
       // page shows the version the answers were checked against (capFor).
-      if (got && asker.current(ticket)) setCap(got);
+      if (!asker.current(ticket)) return;
+      if (got === CAP_LOST) setLost(version);
+      else {
+        setLost(null);
+        setCap(got);
+      }
     });
-  }, [asker, capTable, view]);
+  }, [asker, capTable, view, tries]);
+  const tryAgain = () => {
+    asker.forget();
+    setLost(null);
+    setTries((n) => n + 1);
+  };
+  const capLost = capTable && lost === view.version && needsCapAsk(view);
   const capFor = (id: string | undefined) => (id && cap && cap.version === view.version ? cap.questions.find((q) => q.id === id) : undefined);
   // The figures don't depend on the version: a save that read the cap table brings its own.
   const capShown = needsCapAsk(view) && cap ? cap.capTable : view.capTable;
@@ -287,12 +330,14 @@ export function ApplicationEditor({
       ) : capBlock?.line ? (
         <p className="text-xs text-neutral-600 dark:text-neutral-400">{capBlock.line}</p>
       ) : null}
+      {capLost ? <CapLostLine onTryAgain={tryAgain} /> : null}
 
       <ol className="space-y-4">
         {draft.questions.map((row, i) => {
           const savedRow = row.id ? saved.get(row.id) : undefined;
           const capRow = capFor(row.id);
-          const kept = savedRow && capRow ? { ...savedRow, warnings: capRow.warnings } : savedRow;
+          const checked = savedRow && capRow ? { ...savedRow, warnings: capRow.warnings } : savedRow;
+          const kept = checked && capLost ? { ...checked, warnings: lostWarnings(checked.warnings) } : checked;
           const unchanged = !!kept && kept.answer === row.answer;
           const length = answerLength(row.answer, row.limit?.unit ?? "chars");
           const over = overLimit(row.answer, row.limit ?? undefined);

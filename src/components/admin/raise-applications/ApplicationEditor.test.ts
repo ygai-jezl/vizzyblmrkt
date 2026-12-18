@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -7,7 +8,8 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: 
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: unknown }) => createElement("a", { href, ...rest }, children as never),
 }));
-const { ApplicationEditor, CAP_ASK_AGAIN_MS, capAsker, capBlockOf, loadCapTable, needsCapAsk, savedNote } = await import("./ApplicationEditor");
+const { ApplicationEditor, CAP_ASK_AGAIN_MS, CAP_LOST, CapLostLine, capAsker, capBlockOf, loadCapTable, lostWarnings, needsCapAsk, savedNote } = await import("./ApplicationEditor");
+const { APPLICATION_WORDS, WARNING_WORDS } = await import("@/lib/raise/applications/words");
 const { afterCreate } = await import("./ApplicationsList");
 
 // How an application's page asks for the cap table (RAISE_CAP_TABLE_ENABLED): once for each version
@@ -107,13 +109,58 @@ describe("asking for an application's cap table", () => {
     const thrown = vi.fn(async () => {
       throw new Error("offline");
     });
-    expect(await loadCapTable("rap_abcdefghijkl", thrown as never, pause)).toBeNull();
+    expect(await loadCapTable("rap_abcdefghijkl", thrown as never, pause)).toBe(CAP_LOST);
     expect(thrown).toHaveBeenCalledTimes(2);
+    // Round 7 security pagefail: two answers that aren't ok, such as a 500, are no answer either.
+    const failedTwice = vi.fn(async () => reply({ error: "internal" }, false));
+    expect(await loadCapTable("rap_abcdefghijkl", failedTwice as never, pause)).toBe(CAP_LOST);
+    expect(failedTwice).toHaveBeenCalledTimes(2);
 
     const read = vi.fn(async (_url: string) => reply(answer(1, READ)));
     await loadCapTable("rap_abcdefghijkl", read as never, pause);
     expect(read).toHaveBeenCalledTimes(1);
     expect(read.mock.calls[0]![0]).toBe("/api/admin/raise/applications/rap_abcdefghijkl/cap-table");
+  });
+});
+
+// Round 7 security pagefail: when neither ask got an answer, the page says the numbers couldn't be
+// checked, a flagged figure says so too, and Try again asks once more for the version it shows.
+describe("a page whose asks for the cap table both fail says so", () => {
+  it("says the numbers couldn't be checked, with a way to try again", () => {
+    const html = renderToStaticMarkup(createElement(CapLostLine, { onTryAgain: () => {} }));
+    expect(APPLICATION_WORDS.capLost).toBe("We couldn't check the numbers against your cap table just now. Check any figures before you share them.");
+    expect(html).toContain("We couldn&#x27;t check the numbers against your cap table just now. Check any figures before you share them.");
+    expect(html).toMatch(/<button type="button"[^>]*>Try again<\/button>/);
+    expect(html).toContain('role="status"');
+  });
+
+  it("marks a flagged figure as unchecked, once, and leaves the other checks alone", () => {
+    const flag = { code: "figures", text: "Check these figures: $19,850,000." };
+    const long = { code: "length", text: "Over the limit." };
+    const marked = lostWarnings([flag, long]);
+    expect(marked).toEqual([{ code: "figures", text: `Check these figures: $19,850,000.${WARNING_WORDS.capUnchecked("")}` }, long]);
+    expect(marked[0]!.text).toContain("couldn't be checked");
+    expect(lostWarnings(marked)).toEqual(marked);
+  });
+
+  it("asks again for the same version only after Try again", () => {
+    const asker = capAsker();
+    const v = view(1, LATER);
+    expect(asker.ask(v)).not.toBeNull();
+    expect(asker.ask(v)).toBeNull();
+    asker.forget();
+    const again = asker.ask(v);
+    expect(again).not.toBeNull();
+    expect(asker.current(again!)).toBe(true);
+  });
+
+  // The page's own wiring, which a render on the server can't run: these lines are what the tests above rely on.
+  it("is wired into the page", () => {
+    const page = readFileSync("src/components/admin/raise-applications/ApplicationEditor.tsx", "utf8");
+    expect(page).toContain("if (got === CAP_LOST) setLost(version);");
+    expect(page).toContain("const capLost = capTable && lost === view.version && needsCapAsk(view);");
+    expect(page).toContain("{capLost ? <CapLostLine onTryAgain={tryAgain} /> : null}");
+    expect(page).toContain("const kept = checked && capLost ? { ...checked, warnings: lostWarnings(checked.warnings) } : checked;");
   });
 });
 
@@ -129,5 +176,12 @@ describe("a save or a new application that couldn't read the cap table whole say
     expect(afterCreate({ url: "/admin/raise/applications/rap_a" })).toEqual({ open: "/admin/raise/applications/rap_a" });
     expect(afterCreate({ url: "/admin/raise/applications/rap_a", capNotice: NOTICE })).toEqual({ tell: { url: "/admin/raise/applications/rap_a", notice: NOTICE } });
     expect(afterCreate({})).toBeNull();
+  });
+
+  // Round 7 correctness test gaps (e_savednote_callsite, l_aftercreate_callsite): the page and the list
+  // really use these, which a render on the server can't run.
+  it("is what the page says after a save, and what the list does after New application", () => {
+    expect(readFileSync("src/components/admin/raise-applications/ApplicationEditor.tsx", "utf8")).toContain("setNote(savedNote(data.capNotice));");
+    expect(readFileSync("src/components/admin/raise-applications/ApplicationsList.tsx", "utf8")).toContain("const next = res.ok ? afterCreate(data) : null;");
   });
 });

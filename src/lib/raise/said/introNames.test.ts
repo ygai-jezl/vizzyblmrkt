@@ -637,3 +637,53 @@ describe("names joined to a word by a dot or an @, and investors whose name is a
     for (const example of ["Hi [name], Priya suggested I write.", "Hi [name], Tom suggested I write."]) expect(namesSomeone(example, names, named, { example: true }), example).toBe(true);
   });
 });
+
+describe("names in handles and file names, firm words that are greetings, and small words after a greeting in a rule", () => {
+  // Made-up investors: Ada Kemp (at Morgen Ventures), Ben Ruiz (through Soon Testlee), Dan Okafor, Mai
+  // Tanaka, Minh Son, Uma Raghavan, Marco Gentile, Dai Nakamura and Ola Nordmann.
+  const people = [
+    { name: "Ada Kemp", firm: "Morgen Ventures", route: "" },
+    { name: "Ben Ruiz", firm: "", route: "Intro via Soon Testlee" },
+    { name: "Dan Okafor", firm: "", route: "" },
+    { name: "Mai Tanaka", firm: "", route: "" },
+    { name: "Minh Son", firm: "", route: "" },
+    { name: "Uma Raghavan", firm: "", route: "" },
+    { name: "Marco Gentile", firm: "", route: "" },
+    { name: "Dai Nakamura", firm: "", route: "" },
+    { name: "Ola Nordmann", firm: "", route: "" },
+  ];
+  const names = introNamesFrom(people.map((p, i) => ({ id: `ct_${i}`, name: p.name, email: null, firm: p.firm, routeIn: p.route })));
+  const toSide = (body: string) => ({ channel: "linkedin" as const, subject: "", body, offered: { subject: "", body: "Hi there, we build clinic scheduling. Open to a call?" } });
+  const sent = [
+    "Hi Ada, we help physio clinics fill empty slots. Priya suggested I write. Her Signal is priya.okonkwo, or priya@kestrel, and her notes are in priya-notes.pdf. Worth a call?",
+    "Hi Ben, we fill empty slots for physio clinics. Priya thought you'd like it. Coffee next week?",
+    "hi ada, loved morgen's note on clinics. worth a call next week?",
+    "Hoi Dan, we vullen lege plekken bij fysio's. Niet meer dan een kwartier. Koffie?",
+  ];
+  const named = namedIn(names, sent.map(toSide));
+  const seen = (i: number, text: string) => scrubIntroText(text, names.people.get(`ct_${i}`)!, names, named, names.own.get(`ct_${i}`));
+
+  it("doesn't take a name in a handle or a file name as proof the name is a plain word", () => {
+    expect(seen(1, sent[1]!)).not.toContain("Priya");
+    const first = seen(0, sent[0]!);
+    expect(first).not.toMatch(/priya/i);
+    expect(namesSomeone("Say Priya suggested the intro in the first line.", names, named)).toBe(true);
+  });
+
+  it("still refuses a firm's or introducer's word that is also a greeting, as the model sees it in lower case", () => {
+    expect(seen(0, sent[2]!)).toContain("morgen's note");
+    for (const line of ["Mention Morgen's note on clinics in the first line.", "Thank Soon for the intro in the first line."]) expect(namesSomeone(line, names, named), line).toBe(true);
+    expect(namesSomeone("Comece com Olá e o primeiro nome.", names, named)).toBe(false);
+  });
+
+  it("keeps a rule with a small word after a greeting's comma, and refuses a name standing alone after a sign off", () => {
+    for (const rule of ["Begin met Hoi, dan de voornaam.", "Inizia con Ciao, mai con Gentile.", "Commencez par Bonjour, son prénom, puis la demande.", "Comece com Oi, uma linha só."])
+      expect(namesSomeone(rule, names, named), rule).toBe(false);
+    expect(namesSomeone("Sign off with Best, dan.", names, named)).toBe(true);
+    expect(namesSomeone("Best,\ndan", names, named, { example: true })).toBe(true);
+  });
+
+  it("keeps a greeting in capitals, a small Italian word that is a name, and a Dutch rule the pairs start a sentence with", () => {
+    for (const rule of ["Comece com Bom Dia e o nome.", "Dai del lei all'investitore.", "Niet meer dan drie zinnen."]) expect(namesSomeone(rule, names, named), rule).toBe(false);
+  });
+});

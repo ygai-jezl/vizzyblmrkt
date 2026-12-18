@@ -196,7 +196,7 @@ export function namesSomeone(text: string, names: IntroNames, named: NameSet, op
   const checked = opts.example
     ? joinNameSets(named, { ...emptyNameSet(), cap: new Set([...names.takeOutCap, ...otherEveryday(named)]), any: new Set(writtenNames(named)) })
     : named;
-  if (holdsNameRun(text, { subject: opts.example }) || holdsNamed(text, checked)) return true;
+  if (holdsNameRun(text, { subject: opts.example }) || holdsNamed(text, checked, { rule: !opts.example })) return true;
   for (const { check } of names.scrubbers) if (check.names(text)) return true;
   return false;
 }

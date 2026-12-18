@@ -135,7 +135,7 @@ const COMMON = new Set(
     "oi bom boa tarde noite prezado prezada prezados senhor eu voce voces ele os um uns umas e mas sem no na nas do da dos das muito " +
     "obrigado obrigada abraco abracos atenciosamente gostaria tudo " +
     "ciao buongiorno buonasera salve gentili egregio io noi voi lui gli uno grazie cordiali saluti spero vorrei ti ci lhe " +
-    "hoi beste geachte heer ik wij jij je het een en of maar met voor op hoop groeten vriendelijke bedankt " +
+    "hoi beste geachte heer ik wij jij je het een en of maar met voor op hoop groeten vriendelijke bedankt niet geen nooit " +
     "hej hejsan hei kære jag och men med tack takk halsningar vanliga venlig hilsen mvh " +
     "hiya howdy warmest kindest buona giornata ate breve groetjes amicalement muchas muchos favour favor choose ditch opt"
   )
@@ -193,7 +193,7 @@ const OTHER_EVERYDAY = new Set(
   ("clara claro claire chiara massimo franco franca wil post petit leal blanco blanca bianco bianca rosa rosso rossi santos cruz paz luz sol mar flor leon prado campos vega rio monte amor pilar esperanza gloria felix blanc roux grand fort marchand bakker visser klein groot jong boer koning costa rocha lima pinto branco flores fiore sereno felice giusto " +
     // Small words of those languages that are also names (Uma, Son, Mai, Lei, Elke, Toon); not names
     // an English intro is full of (Tom, Dan, Ella), which a short name's own tier keeps (fieldNames).
-    "uma una son ola dia che elle vi mai lei tan nao meer lange elke toon ton min gentile cortes nada sales said").split(" "),
+    "uma una son ola dia che elle vi mai lei dai tan nao meer lange elke toon ton min gentile cortes nada sales said").split(" "),
 );
 
 /** Whether a folded name is a plain word in one of the other languages rules are written in (OTHER_EVERYDAY). */
@@ -443,6 +443,13 @@ const GREETING = new Set(
     .split(" ")
     .map(foldWord),
 );
+/**
+ * Greetings that are also names only in another language ("Olá" and Ola, "Dia", "Gentile"): out of
+ * what the model sees in any case wherever they name someone (`otherEveryday` in introPairs.ts), so
+ * one mid sentence in a rule is the greeting ("Comece com Olá"). Not a firm's or introducer's plain
+ * word that is a greeting ("Morgen", "Cheers"), which the model sees in lower case.
+ */
+const GREETING_NAMES = new Set([...GREETING].filter((f) => OTHER_EVERYDAY.has(f)));
 /** A sign off, for a name after its comma or line break ("Best,\ntom"): the greetings and a few more. */
 const SIGN_OFF = new Set([...GREETING, ...["best", "regards", "warmest", "warmly", "kindest", "sincerely", "yours"].map(foldWord)]);
 
@@ -512,6 +519,11 @@ function runsOf(text: string, words: readonly Word[], opts: { caps?: boolean } =
   return runs;
 }
 
+/** Whether a word is joined to a letter or digit by a dot, "@", underscore, slash or hyphen ("priya.okonkwo", "priya@kestrel", "priya-notes"). */
+function joined(line: string, w: Word): boolean {
+  return /[\p{L}\p{N}][._@/-]$/u.test(line.slice(Math.max(0, w.at - 2), w.at)) || /^[._@/-][\p{L}\p{N}]/u.test(line.slice(w.at + w.raw.length, w.at + w.raw.length + 2));
+}
+
 /**
  * The words in these intros written as names, folded, with phrases of plain words that are a name
  * together ("first round"): a NameSet's `cap` tier. See the file's comment for the rules.
@@ -523,8 +535,9 @@ export function namedWords(sides: readonly IntroSide[]): Set<string> {
   const read = (text: string, subject: boolean, cased: boolean) => {
     for (const line of unseen(text).split("\n")) {
       const words = wordsOf(line);
-      // A text written in lower case throughout ("hey tom, priya and i…") says nothing about a word's case.
-      if (cased) for (const w of words) if (lowerCase(w.base)) lower.add(w.f);
+      // A text written in lower case throughout ("hey tom, priya and i…") says nothing about a word's
+      // case, nor does a word joined to another as in a handle or a file name ("priya.okonkwo").
+      if (cased) for (const w of words) if (lowerCase(w.base) && !joined(line, w)) lower.add(w.f);
       // A line of one to three capitalised words, such as a sign off's name.
       const nameLine = !subject && words.length > 0 && words.length <= 3 && words.every((w) => capitalised(w.base));
       words.forEach((w, i) => {
@@ -560,7 +573,7 @@ export function namedWords(sides: readonly IntroSide[]): Set<string> {
 const asName = (base: string) => capitalised(base) || caseless(base);
 
 /** Which words of a text (by index) are words of `set`, each by its tier. */
-function namedAt(text: string, set: NameSet): { words: Word[]; hits: Set<number> } {
+function namedAt(text: string, set: NameSet, opts: { rule?: boolean } = {}): { words: Word[]; hits: Set<number> } {
   const words = wordsOf(text);
   const hits = new Set<number>();
   words.forEach((w, i) => {
@@ -568,7 +581,9 @@ function namedAt(text: string, set: NameSet): { words: Word[]; hits: Set<number>
     const between = prev ? text.slice(prev.at + prev.raw.length, w.at) : "";
     const afterGreeting = Boolean(prev && GREETING.has(prev.f) && /^[ \t]+$/.test(between));
     // After a sign off's comma or line break ("Cheers,\ntom"): only a name that isn't a plain word ("Hi, hope you're well" stays).
-    const afterSignOff = Boolean(prev && SIGN_OFF.has(prev.f) && !COMMON.has(w.f) && /^[ \t]*,?[ \t]*(?:\r?\n[ \t]*)?$/.test(between) && /[,\n]/.test(between));
+    // In a rule, only a name that stands alone after it ("Sign off with Best, grace."), so "Begin met Hoi, dan de voornaam." stays.
+    const alone = !opts.rule || /^[ \t]*(?:[.,!?;:)]|\r?\n|$)/.test(text.slice(w.at + w.raw.length));
+    const afterSignOff = Boolean(prev && SIGN_OFF.has(prev.f) && !COMMON.has(w.f) && alone && /^[ \t]*,?[ \t]*(?:\r?\n[ \t]*)?$/.test(between) && /[,\n]/.test(between));
     // Addressed: opening a line or a sentence, with a comma, dash, colon or "!" straight after it ("mark, quick one").
     const addressed = startsSentence(text, w.at) && ADDRESSED.test(text.slice(w.at + w.raw.length, w.at + w.raw.length + 8));
     const acronym = ACRONYMS.has(w.f) && w.base === w.base.toUpperCase();
@@ -578,7 +593,7 @@ function namedAt(text: string, set: NameSet): { words: Word[]; hits: Set<number>
       (set.greeted.has(w.f) && (greeted || addressed)) ||
       (set.cap.has(w.f) && (asName(w.base) || (allCaps(w.base) && !acronym) || greeted)) ||
       // A greeting that is also a name ("Comece com Olá", Ola Nordmann) is the greeting here: the model never sees the name.
-      (set.mid.has(w.f) && capitalised(w.base) && !startsSentence(text, w.at) && !GREETING.has(w.f)) ||
+      (set.mid.has(w.f) && capitalised(w.base) && !startsSentence(text, w.at) && !GREETING_NAMES.has(w.f)) ||
       (set.upper.has(w.f) && allCaps(w.base))
     )
       hits.add(i);
@@ -639,8 +654,8 @@ export function markNamed(text: string, set: NameSet): string {
 }
 
 /** Whether a learned rule or example holds a word of `set`, by its tier ("Mention Tom first" does, "keep the point short" doesn't). */
-export function holdsNamed(text: string, set: NameSet): boolean {
-  if (namedAt(text, set).hits.size > 0) return true;
+export function holdsNamed(text: string, set: NameSet, opts: { rule?: boolean } = {}): boolean {
+  if (namedAt(text, set, opts).hits.size > 0) return true;
   const composed = text.normalize("NFC").toLowerCase();
   return unspacedOf(set).some((n) => composed.includes(n));
 }
@@ -666,9 +681,10 @@ export function holdsNameRun(text: string, opts: { subject?: boolean } = {}): bo
     const subject = opts.subject && n === 0 && !/[.!?]\s*$/.test(line);
     if (subject && words.length >= 4 && words.filter((w) => capitalised(w.base)).length >= words.length * 0.75) continue;
     for (const run of runsOf(line, words)) {
-      // A plain word starting the sentence is the sentence's, not the name's ("Use Oxford commas").
+      // A plain word starting the sentence is the sentence's, not the name's ("Use Oxford commas"); a
+      // greeting is a plain word here ("Comece com Bom Dia"), and a name beside one still counts.
       const named = atStart(line, run[0]!.at) && COMMON.has(run[0]!.f) ? run.slice(1) : run;
-      if (named.length >= 2 && named.some((w) => !COMMON.has(w.f))) return true;
+      if (named.length >= 2 && named.some((w) => !COMMON.has(w.f) && !GREETING.has(w.f))) return true;
     }
   }
   return false;

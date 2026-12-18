@@ -713,9 +713,10 @@ describe("the cap table in application drafts", () => {
     expect([held(PARTIAL, "Our post money was $8,000,000."), matched(PARTIAL, "Our post money was $8,000,000.")]).toEqual([true, false]);
     expect(held(PARTIAL, "We have 3 founders.")).toBe(false);
     // Unread: held when a figure could be one of the cap table's (two significant digits, at any size,
-    // with any currency or none), never for one digit, a percentage, a multiple, a year or none.
+    // with any currency or none, or one with a currency or a scale word, the shared matcher's rule),
+    // never for a bare digit, a percentage, a multiple, a year or none.
     expect([held(UNREAD, "We raised $2.5M."), matched(UNREAD, "We raised $2.5M.")]).toEqual([true, false]);
-    expect(held(UNREAD, "We raised $2M.")).toBe(false);
+    expect(held(UNREAD, "We raised $2M.")).toBe(true);
     expect(held(UNREAD, "We have 25,000 users.")).toBe(true);
     expect(held(UNREAD, "We have 7,500 users.")).toBe(true);
     expect(held(UNREAD, "The pool has 950 left.")).toBe(true);

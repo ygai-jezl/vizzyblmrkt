@@ -3341,7 +3341,7 @@ describe("The cap table in the Raise kit (RAISE_CAP_TABLE_ENABLED)", () => {
     expect(text).toContain("stays out of brand search, so it never turns up in search or in Vizzy's other work; its question still does");
     // The one hold rule, in the code's terms: any reason the connection couldn't be read whole holds, and only no connection doesn't.
     expect(text).toContain("While your cap table connection can't be read whole for any reason");
-    expect(text).toContain("an answer saved with a figure that could be one of its figures, such as $2.5M, 950 or 25,000, stays out of brand search too: any number with at least two digits, however it is grouped, in figures or words, other than a year in a date, such as in 2023 (2023 users is a number), a percentage, a multiple or an ordinal.");
+    expect(text).toContain("an answer saved with a figure that could be one of its figures, such as $2.5M, 950 or 25,000, stays out of brand search too: any number with at least two digits, however it is grouped, in figures or words, or one digit with a currency or a scale word, such as $8M, other than a year in a date, such as in 2023 (2023 users is a number), a percentage, a multiple or an ordinal.");
     expect(text).toContain("Only a brand with no cap table connected is never held.");
     expect(text).toContain("A held answer stays held until its words change: saving it again unchanged, even once your cap table can be read whole, never lets it back into brand search. When you or Vizzy change its words, it is checked again");
     expect(text).toContain("A save that reads your cap table whole decides by the new words alone, so it lets the answer go when they have none of your cap table's figures.");
@@ -3353,7 +3353,7 @@ describe("The cap table in the Raise kit (RAISE_CAP_TABLE_ENABLED)", () => {
     expect(text).toContain("A number in an answer holds it when your cap table gives that number, with any currency written or none, in any script's digits.");
     expect(text).toContain("One with a decimal point and three or more digits holds by its first digits, rounded or cut short, whatever follows, such as 19.85, 19.9, 19.8 or 19,85 Millionen for a post money of 19,850,000.");
     expect(text).toContain("Any other holds to the digits shown, with its scale word, such as 19,850,000, $20M, 124 lacs or 1,985万, and a count of any size, in figures or words, such as 950 shares.");
-    expect(text).toContain("It needs at least two significant digits, so a single digit or a zero, such as 4 share classes or $8M, never holds an answer, nor does 4,000 against 4 rounds, a percentage or a multiple.");
+    expect(text).toContain("It needs at least two significant digits, or one with a currency or a scale word, such as $8M, which holds only a number of exactly that value, 8,000,000. A single digit on its own or a zero, such as 4 share classes, never holds an answer, nor does 4,000 against 4 rounds, a percentage or a multiple.");
     // The shared reader's Known limits, as the hold meets them.
     expect(text).toContain("A number in kanji, one split across lines, and one in two parts with a comma between, such as $19 million, 850 thousand, are read in parts or not at all.");
     // Copied from the list: never flagged, whatever its size or currency.

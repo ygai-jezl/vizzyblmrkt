@@ -141,9 +141,15 @@ export async function handleGetSitePageVersion(req: Request, campaignId: string,
     draftedByVizzy: version.draftedBy === "vizzy",
     draft: version.draft,
     pictures,
-    gonePictures: gone.length,
+    // Only pictures visitors would see: a hidden Image band's isn't missed.
+    gonePictures: gone.filter((id) => shownPictureIds(version.draft).has(id)).length,
   };
   return json(200, { version: view });
+}
+
+/** The pictures a draft shows visitors: the Hero's, and a shown Image band's. */
+function shownPictureIds(draft: PageDraft): Set<string> {
+  return new Set(draft.blocks.flatMap((b) => ((b.kind === "hero" || (b.kind === "image_band" && !b.hidden)) && b.picture ? [b.picture.id] : [])));
 }
 
 /** POST: Make a page from the idea's own words. Admins only. */

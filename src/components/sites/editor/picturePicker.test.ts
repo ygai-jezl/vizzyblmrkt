@@ -315,6 +315,52 @@ describe("the picture picker", () => {
     expect(calls.filter((c) => c.url === PICTURES_API && c.method === "GET")).toHaveLength(2);
   });
 
+  it("keeps the keyboard in the picker when Try again works, and clears the failure", async () => {
+    let up = false;
+    routes({ [`GET ${PICTURES_API}`]: () => (up ? new Response(JSON.stringify({ pictures: [FERN] }), { status: 200 }) : new Response(JSON.stringify({ error: "list_failed" }), { status: 502 })) });
+    await open();
+    up = true;
+    const retry = button(W.pickerRetry)!;
+    retry.focus();
+    await click(retry);
+    expect(calls.filter((c) => c.url === PICTURES_API && c.method === "GET")).toHaveLength(2);
+    expect($("[data-yge-list-failed]")).toBeNull();
+    expect(said()).toBe("");
+    expect(document.activeElement?.textContent).toBe(W.pickerTitle("Hero"));
+  });
+
+  it("keeps an upload's line when the list it reloads fails again", async () => {
+    routes({ [`GET ${PICTURES_API}`]: () => new Response(JSON.stringify({ error: "list_failed" }), { status: 502 }) });
+    canDraw(400_000);
+    await open();
+    await act(async () => {
+      const input = $<HTMLInputElement>("[data-yge-upload]")!;
+      Object.defineProperty(input, "files", { value: [new File([new Uint8Array(10)], "fern.jpg", { type: "image/jpeg" })], configurable: true });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await settle();
+    expect(calls.filter((c) => c.url === PICTURES_API && c.method === "GET")).toHaveLength(2);
+    expect(said()).toBe(W.pickerUploaded);
+    expect($("[data-yge-list-failed]")).not.toBeNull();
+  });
+
+  it("takes a picture someone else deleted already out of the list, saying it's deleted", async () => {
+    routes({ [`DELETE ${PICTURES_API}/${FERN.id}`]: () => new Response(JSON.stringify({ error: "not_found" }), { status: 404 }) });
+    await open();
+    await click($(`[data-yge-delete="${FERN.id}"]`));
+    expect($(`input[type=radio][value="${FERN.id}"]`)).toBeNull();
+    expect(said()).toBe(W.pickerDeleted);
+    expect(onDeleted).toHaveBeenCalledWith(FERN.id);
+  });
+
+  it("says to fix the draft when it couldn't save and the server still holds the picture", async () => {
+    routes({ [`DELETE ${PICTURES_API}/${FERN.id}`]: () => new Response(JSON.stringify({ error: "picture_in_use", message: PAGE_PICTURE_WORDS.inUse }), { status: 409 }) });
+    await act(async () => root.render(createElement(PicturePicker, { blockName: "Hero", current: null, held: [], onUse: () => {}, onTakeOff: null, onClose: () => {}, saveFirst: async () => "invalid" })));
+    await settle();
+    await click($(`[data-yge-delete="${FERN.id}"]`));
+    expect(said()).toBe(W.pickerSaveFirst);
+  });
+
   it("saves the draft before a delete, and deletes however the save ends: the server checks its saved draft", async () => {
     routes({ [`DELETE ${PICTURES_API}/${FERN.id}`]: () => new Response(JSON.stringify({ ok: true }), { status: 200 }) });
     const saveFirst = vi.fn(async () => "invalid");
@@ -537,6 +583,26 @@ describe("the picture picker in the full editor", () => {
     // Editing is back, and so is Choose a picture.
     await click($('[data-yge-choose="hero"]'));
     expect($("[data-yge-picker]")).not.toBeNull();
+  });
+
+  it("learns from a save's checks that the Hero's picture was deleted, and stops drawing it", async () => {
+    await show("held", { draft: withPicture, pictures: { [FERN.id]: { src: FERN.src, width: FERN.width, height: FERN.height, byteSize: FERN.byteSize } } as unknown as Record<string, never> });
+    expect($("img.ygp-hero-picture")).not.toBeNull();
+    const list = vi.mocked(fetch).getMockImplementation()!;
+    const goneCheck = { code: "picture_gone", blockId: "hero", stops: false, message: "The Hero's picture was deleted, so visitors see none. Choose another picture, or take it off." };
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => (init?.method === "PUT" ? new Response(JSON.stringify({ saved: { updatedAt: "2026-12-02T00:00:00.000Z", checks: [goneCheck], draftChanged: true } }), { status: 200 }) : list(url, init))));
+    const field = $("[contenteditable]")!;
+    await act(async () => {
+      field.textContent = "A new heading";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 1500));
+    });
+    await settle();
+    expect($("img.ygp-hero-picture")).toBeNull();
+    expect($('[data-yge-fields="hero"] [data-yge-picture-gone]')?.textContent).toBe(W.pictureGone);
+    expect($('[data-yge-choose="hero"]')?.textContent).toBe(W.choosePicture);
   });
 
   it("closes on a save conflict, with the keyboard on Reload", async () => {

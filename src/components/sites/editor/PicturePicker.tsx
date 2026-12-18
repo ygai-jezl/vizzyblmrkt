@@ -158,7 +158,13 @@ export function PicturePicker({
   // and tries again on Try again, when it's shown again, and after an upload or copy.
   const [listTry, setListTry] = useState(0);
   const [listFailed, setListFailed] = useState(false);
-  const retryList = () => setListTry((n) => n + 1);
+  // Whether a load that fails again says so on the status line: not after an upload or copy, whose
+  // own line stays, as the tab still says some may be missing.
+  const listSay = useRef(true);
+  const retryList = (sayIt = true) => {
+    listSay.current = sayIt;
+    setListTry((n) => n + 1);
+  };
   const setMessage = (text: string) => setSay((was) => ({ n: was.n + 1, text }));
   const [loadingImages, setLoadingImages] = useState(false);
   const loadingRef = useRef(false);
@@ -193,12 +199,14 @@ export function PicturePicker({
         setPictures(out.pictures);
         setListFailed(false);
         setSay((was) => (was.failed === "page" ? { n: was.n + 1, text: "" } : was));
+        // Try again goes with the failure: the keyboard lands on the heading, not the page.
+        refocus.current = () => null;
       })
       .catch(() => {
         // Left unloaded, so it never reads as "no page pictures yet".
         if (!live) return;
         setListFailed(true);
-        setSay((was) => ({ n: was.n + 1, text: W.pickerFailed, failed: "page" }));
+        if (listSay.current) setSay((was) => ({ n: was.n + 1, text: W.pickerFailed, failed: "page" }));
       });
     return () => {
       live = false;
@@ -258,7 +266,7 @@ export function PicturePicker({
   function added(picture: PagePictureChoice, before: { chosen: string | null; description: string }): boolean {
     setPictures((list) => [picture, ...(list ?? []).filter((p) => p.id !== picture.id)]);
     // The list never loaded: load it now, so the rest of the brand's pictures show with this one.
-    if (listFailed) retryList();
+    if (listFailed) retryList(false);
     if (chosenRef.current !== before.chosen) return false;
     setChosen(picture.id);
     setDescription(descriptionRef.current === before.description ? "" : descriptionRef.current);
@@ -334,11 +342,13 @@ export function PicturePicker({
     }
     setBusy(true);
     setMessage(W.pickerWorking);
-    await saveFirst?.().catch(() => undefined);
+    const saved = await saveFirst?.().catch(() => undefined);
     const res = await fetch(`${PICTURES_API}/${encodeURIComponent(picture.id)}`, { method: "DELETE" }).catch(() => null);
     setBusy(false);
-    if (!res?.ok) {
-      setMessage(await refusal(res));
+    // Deleted already (by someone else, say): it leaves the list as a delete does.
+    if (!res?.ok && res?.status !== 404) {
+      // The draft couldn't save, so the server still holds the picture taken off: say why.
+      setMessage(res?.status === 409 && saved === "invalid" ? W.pickerSaveFirst : await refusal(res));
       return;
     }
     refocus.current = () => null;
@@ -397,7 +407,7 @@ export function PicturePicker({
           {listFailed ? (
             <div className="flex flex-wrap items-center gap-2 text-sm" data-yge-list-failed="">
               <span>{W.pickerListFailed}</span>
-              <Button onClick={retryList}>{W.pickerRetry}</Button>
+              <Button onClick={() => retryList()}>{W.pickerRetry}</Button>
             </div>
           ) : null}
           {pictures !== null && pictures.length === 0 && !listFailed ? <p className="text-sm text-neutral-500">{W.pickerNone}</p> : null}

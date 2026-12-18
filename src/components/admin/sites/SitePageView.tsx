@@ -185,7 +185,18 @@ export function SitePageView({
   const autosave = useDraftAutosave({
     api,
     updatedAt: initial.updatedAt,
-    onSaved: (saved) => setView((v) => ({ ...v, checks: saved.checks, draftChanged: saved.draftChanged, updatedAt: saved.updatedAt })),
+    onSaved: (saved) => {
+      setView((v) => ({ ...v, checks: saved.checks, draftChanged: saved.draftChanged, updatedAt: saved.updatedAt }));
+      // A picture the checks found deleted (by another admin, say): the panel says so and the
+      // canvas stops drawing a copy the browser kept.
+      const deleted = saved.checks.flatMap((c) => {
+        const block = c.code === "picture_gone" ? draftRef.current.blocks.find((b) => b.id === c.blockId) : undefined;
+        return block && (block.kind === "hero" || block.kind === "image_band") && block.picture ? [block.picture.id] : [];
+      });
+      if (deleted.length === 0) return;
+      setGone((g) => new Set([...g, ...deleted]));
+      setPictures((p) => Object.fromEntries(Object.entries(p).filter(([id]) => !deleted.includes(id))));
+    },
   });
   const draft = history.present;
   const draftRef = useRef(draft);
@@ -517,17 +528,23 @@ export function SitePageView({
    * dialog opens without it, and the checks say so after.
    */
   async function askRestore(n: number) {
+    const mine = ++askingRef.current;
     if (!full) {
       setDialog({ kind: "restore", version: n });
       return;
     }
     const res = await fetch(`${api}/versions/${n}`, { cache: "no-store" }).catch(() => null);
     const out = (res?.ok ? await res.json().catch(() => null) : null) as { version?: SitePageVersionView } | null;
+    // Something else was asked meanwhile (View, Publish, another Restore): that one stands.
+    if (mine !== askingRef.current) return;
     setDialog({ kind: "restore", version: n, gone: out?.version?.gonePictures ?? 0 });
   }
+  // Counts what was last asked of the dialogs, so a Restore read that lands late opens nothing.
+  const askingRef = useRef(0);
 
   /** View: fetch one version and draw it in place of the draft. */
   async function openVersion(n: number) {
+    askingRef.current++;
     setOpening(n);
     setProblem(null);
     const res = await fetch(`${api}/versions/${n}`, { cache: "no-store" }).catch(() => null);
@@ -747,7 +764,11 @@ export function SitePageView({
             {SITE_PAGE_WORDS.preview}
           </a>
           {canEdit ? (
-            <Button tone="primary" disabled={locked || stops || !allSaved || viewing !== null} title={allSaved ? undefined : SITE_EDITOR_WORDS.publishWaits} onClick={() => setDialog({ kind: "publish" })}>
+            <Button tone="primary" disabled={locked || stops || !allSaved || viewing !== null} title={allSaved ? undefined : SITE_EDITOR_WORDS.publishWaits} onClick={() => {
+                askingRef.current++;
+                setDialog({ kind: "publish" });
+              }}
+            >
               {SITE_PAGE_WORDS.publish}
             </Button>
           ) : null}

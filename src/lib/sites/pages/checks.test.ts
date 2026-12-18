@@ -266,7 +266,7 @@ describe("pictures", () => {
       ["picture_gone", "image_band", false, "The Image band's picture was deleted, so visitors see none. Choose another picture, or take it off."],
     ]);
     expect(pageChecks(input({ draft: withPictures(null, { id: B, description: "A shelf", hidden: true }), pictures: {}, gonePictures: [B] }))).toEqual([]);
-    // A picture that only failed to read is never called deleted.
+    // Only pictures the lookup names as gone are called deleted (pictures.test.ts covers a failed read).
     expect(pageChecks(input({ draft: withPictures(A, null), pictures: {}, gonePictures: [] }))).toEqual([]);
   });
 

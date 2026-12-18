@@ -215,6 +215,32 @@ describe("View a version", () => {
     expect(dialog.querySelector("[data-yge-restore-gone]")?.textContent).toBe(W.restoreGone(1));
   });
 
+  it("opens no restore dialog when View was pressed while the Versions list's Restore was reading", async () => {
+    routes();
+    const answer = vi.mocked(fetch).getMockImplementation()!;
+    let land: () => void = () => {};
+    let first = true;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push({ url, method: init?.method ?? "GET", body: init?.body });
+        if (url === `${API}/versions/1` && first) {
+          first = false;
+          await new Promise<void>((r) => (land = r));
+        }
+        return answer(url, init);
+      }),
+    );
+    await render();
+    const restore = [...host.querySelectorAll("li button")].find((b) => b.textContent === SITE_PAGE_WORDS.restore) as HTMLButtonElement;
+    await act(async () => restore.click());
+    await click($('[data-yge-view="2"]'));
+    land();
+    await settle();
+    expect($('[data-yge-viewing="2"]')).not.toBeNull();
+    expect($("[data-yge-restore]")).toBeNull();
+  });
+
   it("lets a member look, with Back but no Restore", async () => {
     routes();
     await render({ canEdit: false, startEditing: false });

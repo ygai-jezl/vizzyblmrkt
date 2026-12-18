@@ -227,15 +227,22 @@ describe("saving the draft", () => {
 describe("looking at a version", () => {
   const view = (n: string, deps: ReturnType<typeof world>["deps"]) => handleGetSitePageVersion(req("GET"), "sensor", n, deps);
   /** Version 1 holds the full page: the Hero's picture is still there, the Image band's was deleted. */
-  async function published() {
+  async function published(page: PageDraft = fullPage("paper")) {
     vi.stubEnv("SITES_FULL_EDITOR_ENABLED", "true");
     const w = world();
     w.db.seed("brand_assets", FULL_PAGE_PICTURE_IDS.hero, { tenantId: "ten_A", category: "page", filename: "fern.jpg", mimeType: "image/jpeg", title: "Fern", byteSize: 240_000, width: 1600, height: 900, createdAt: "2026-12-10T00:00:00.000Z" });
     const made = (await (await handleMakeSitePage(req("POST"), "sensor", w.deps)).json()) as { page: { updatedAt: string } };
-    await handleSaveSitePageDraft(req("PUT", { draft: fullPage("paper"), expectUpdatedAt: made.page.updatedAt }), "sensor", w.deps);
+    await handleSaveSitePageDraft(req("PUT", { draft: page, expectUpdatedAt: made.page.updatedAt }), "sensor", w.deps);
     await handlePublishSitePage(req("POST", { expectVersion: 0 }), "sensor", w.deps);
     return w;
   }
+
+  it("counts a hidden Image band's deleted picture as nothing missed", async () => {
+    const page = fullPage("paper");
+    const { deps } = await published({ ...page, blocks: page.blocks.map((b) => (b.kind === "image_band" ? { ...b, hidden: true } : b)) } as PageDraft);
+    const out = ((await (await view("1", deps)).json()) as { version: SitePageVersionView }).version;
+    expect(out.gonePictures).toBe(0);
+  });
 
   it("answers one version's words, the pictures still there, and how many are gone", async () => {
     const { deps } = await published();

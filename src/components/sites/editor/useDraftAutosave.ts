@@ -31,7 +31,7 @@ export function issuesToProblems(draft: PageDraft, issues: unknown): DraftProble
  * A field that won't save is caught here first, with the server's own schema. Closing the page
  * while a change could be lost asks first.
  */
-export function useDraftAutosave({ api, updatedAt, onSaved }: { api: string; updatedAt: string; onSaved: (reply: SavedDraftReply) => void }) {
+export function useDraftAutosave({ api, updatedAt, onSaved }: { api: string; updatedAt: string; onSaved: (reply: SavedDraftReply, sent: PageDraft) => void }) {
   const [state, setState] = useState<SaveState>(() => startSave(updatedAt));
   const [problems, setProblems] = useState<DraftProblem[]>([]);
   const draftRef = useRef<PageDraft | null>(null);
@@ -85,7 +85,7 @@ export function useDraftAutosave({ api, updatedAt, onSaved }: { api: string; upd
         const out = (await res?.json().catch(() => null)) as { saved?: SavedDraftReply; error?: string; issues?: unknown } | null;
         if (res?.ok && out?.saved) {
           dispatch({ type: "saved", updatedAt: out.saved.updatedAt });
-          onSavedRef.current(out.saved);
+          onSavedRef.current(out.saved, draft);
         } else if (res?.status === 409 && out?.error === "draft_changed") {
           dispatch({ type: "conflict" });
           return;

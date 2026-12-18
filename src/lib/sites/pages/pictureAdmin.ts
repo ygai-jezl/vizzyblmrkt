@@ -168,7 +168,13 @@ export async function handleDeletePagePicture(req: Request, id: string, deps: Pi
   const g = await gate(req, true);
   if (!g.ok) return g.response;
   const repo = forTenant(g.ctx, deps.db);
-  const row = await repo.brandAssets.getById(id).catch(() => null);
+  const read = await repo.brandAssets.getById(id).then(
+    (row) => ({ row }),
+    () => null,
+  );
+  // A read that failed is never answered as "not there": the picture may well be.
+  if (!read) return refuse(502, "delete_failed", W.deleteFailed);
+  const row = read.row;
   if (!row || row.category !== "page") return refuse(404, "not_found");
   const usedBy = await pictureInUse(g.ctx, id, deps);
   if (usedBy !== null) {

@@ -185,12 +185,13 @@ export function SitePageView({
   const autosave = useDraftAutosave({
     api,
     updatedAt: initial.updatedAt,
-    onSaved: (saved) => {
+    onSaved: (saved, sent) => {
       setView((v) => ({ ...v, checks: saved.checks, draftChanged: saved.draftChanged, updatedAt: saved.updatedAt }));
       // A picture the checks found deleted (by another admin, say): the panel says so and the
       // canvas stops drawing a copy the browser kept.
       const deleted = saved.checks.flatMap((c) => {
-        const block = c.code === "picture_gone" ? draftRef.current.blocks.find((b) => b.id === c.blockId) : undefined;
+        // Read against the draft that was saved: an Undo meanwhile may have put another picture there.
+        const block = c.code === "picture_gone" ? sent.blocks.find((b) => b.id === c.blockId) : undefined;
         return block && (block.kind === "hero" || block.kind === "image_band") && block.picture ? [block.picture.id] : [];
       });
       if (deleted.length === 0) return;
@@ -544,12 +545,14 @@ export function SitePageView({
 
   /** View: fetch one version and draw it in place of the draft. */
   async function openVersion(n: number) {
-    askingRef.current++;
+    const mine = ++askingRef.current;
     setOpening(n);
     setProblem(null);
     const res = await fetch(`${api}/versions/${n}`, { cache: "no-store" }).catch(() => null);
     const out = (res?.ok ? await res.json().catch(() => null) : null) as { version?: SitePageVersionView } | null;
     setOpening(null);
+    // Something else was asked meanwhile (Publish, a Restore, another View): that one stands.
+    if (mine !== askingRef.current) return;
     if (!out?.version) {
       setProblem(SITE_EDITOR_WORDS.viewFailed);
       return;
@@ -820,7 +823,11 @@ export function SitePageView({
               {SITE_EDITOR_WORDS.viewingLine(viewing.number, versionShortDay(viewing.publishedAt), canEdit && viewing.number !== view.liveVersion)}
             </p>
             {canEdit && viewing.number !== view.liveVersion ? (
-              <Button tone="primary" disabled={locked || !allSaved} onClick={() => setDialog({ kind: "restore", version: viewing.number, from: "view" })}>
+              <Button tone="primary" disabled={locked || !allSaved} onClick={() => {
+                  askingRef.current++;
+                  setDialog({ kind: "restore", version: viewing.number, from: "view" });
+                }}
+              >
                 {SITE_PAGE_WORDS.restore}
               </Button>
             ) : null}

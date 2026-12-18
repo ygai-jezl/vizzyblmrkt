@@ -559,6 +559,7 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
                 [PAGE_PICTURE_WORDS.deleteFailed, <>The picture may already have stopped showing. Try again in a minute to finish deleting it, and don&apos;t put it on a page meanwhile.</>],
                 [W.pickerListFailed, <>Press {W.pickerRetry}, or show {W.pickerPageTab} again. An upload or copy tries again too.</>],
                 [W.pickerSaveFirst, <>A field the panel marks keeps the draft from saving. Fix it, wait for the draft to save, then press {W.pickerDeleteShort} again.</>],
+                [W.pickerNotFound, <>Close the picker and open it again: the list then shows the pictures of the brand you&apos;re in now.</>],
                 [PAGE_PICTURE_WORDS.imageGone, <>Someone may have deleted it from Images, or the read failed. Try again, copy another, or upload the picture yourself.</>],
                 [W.pickerWait, <>The picker is still uploading, copying or deleting a picture. Pick the file again once that&apos;s done.</>],
                 [W.pictureGone, <>Press {W.choosePicture} to pick another, or {W.pickerTakeOff} there to leave the block without one.</>],

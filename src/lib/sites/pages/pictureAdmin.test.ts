@@ -237,6 +237,17 @@ describe("deleting", () => {
     }
   });
 
+  it("fails, deleting nothing, when it can't read the picture, never answering not found", async () => {
+    const { db, deps } = world();
+    vi.spyOn(db, "collection").mockImplementation(() => {
+      throw new Error("unavailable");
+    });
+    const res = await handleDeletePagePicture(req("DELETE"), OURS, deps);
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: "delete_failed", message: "Couldn't delete the picture. Try again." });
+    expect(store.removeBrandAssetBytes).not.toHaveBeenCalled();
+  });
+
   it("answers 404 for another brand's picture and for a library icon, deleting nothing", async () => {
     const { db, deps } = world();
     for (const id of [THEIRS, ICON, "nothing"]) expect((await handleDeletePagePicture(req("DELETE"), id, deps)).status, id).toBe(404);

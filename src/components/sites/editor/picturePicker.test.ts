@@ -344,13 +344,31 @@ describe("the picture picker", () => {
     expect($("[data-yge-list-failed]")).not.toBeNull();
   });
 
-  it("takes a picture someone else deleted already out of the list, saying it's deleted", async () => {
+  it("never calls a picture deleted on a not found, which may only mean another brand was chosen", async () => {
     routes({ [`DELETE ${PICTURES_API}/${FERN.id}`]: () => new Response(JSON.stringify({ error: "not_found" }), { status: 404 }) });
     await open();
     await click($(`[data-yge-delete="${FERN.id}"]`));
-    expect($(`input[type=radio][value="${FERN.id}"]`)).toBeNull();
-    expect(said()).toBe(W.pickerDeleted);
-    expect(onDeleted).toHaveBeenCalledWith(FERN.id);
+    expect($(`input[type=radio][value="${FERN.id}"]`)).not.toBeNull();
+    expect(said()).toBe(W.pickerNotFound);
+    expect(onDeleted).not.toHaveBeenCalled();
+  });
+
+  it("keeps a picture uploaded while a slow list was on its way, when the list lands without it", async () => {
+    let land: (r: Response) => void = () => {};
+    routes({ [`GET ${PICTURES_API}`]: () => new Promise<Response>((r) => (land = r)) });
+    canDraw(400_000);
+    await open();
+    await act(async () => {
+      const input = $<HTMLInputElement>("[data-yge-upload]")!;
+      Object.defineProperty(input, "files", { value: [new File([new Uint8Array(10)], "fern.jpg", { type: "image/jpeg" })], configurable: true });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await settle();
+    land(new Response(JSON.stringify({ pictures: [FERN] }), { status: 200 }));
+    await settle();
+    expect($<HTMLInputElement>(`input[type=radio][value="${UPLOADED.id}"]`)!.checked).toBe(true);
+    expect($(`input[type=radio][value="${FERN.id}"]`)).not.toBeNull();
+    expect(($("[data-yge-use]") as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("says to fix the draft when it couldn't save and the server still holds the picture", async () => {
@@ -358,7 +376,8 @@ describe("the picture picker", () => {
     await act(async () => root.render(createElement(PicturePicker, { blockName: "Hero", current: null, held: [], onUse: () => {}, onTakeOff: null, onClose: () => {}, saveFirst: async () => "invalid" })));
     await settle();
     await click($(`[data-yge-delete="${FERN.id}"]`));
-    expect(said()).toBe(W.pickerSaveFirst);
+    // The server's own reason, and that the draft hasn't saved, as either may be why.
+    expect(said()).toBe(`${PAGE_PICTURE_WORDS.inUse} ${W.pickerSaveFirst}`);
   });
 
   it("saves the draft before a delete, and deletes however the save ends: the server checks its saved draft", async () => {

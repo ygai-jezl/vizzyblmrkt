@@ -1053,7 +1053,7 @@ const ROWS: Row[] = [
   ["SEED", "10,240,000 bps", [], [], false],
   ["SEED", "10,240,000 bp", [], [], false],
   ["SEED", "10,240,000 basis points", [], [], false],
-  ["SEED", "10,240,000 x", [], [], false],
+  ["SEED", "10,240,000 x", ["capFullyDiluted"], ["10,240,000"], true],
   ["SEED", "Grew 10,240,000 x faster", [], [], false],
   ["SEED", "10,240,000 x $0.21", ["capFullyDiluted", "capFmvPerShare"], ["10,240,000", "$0.21"], true],
   ["CHF:12000000", "12,000,000 francs", ["capPostMoney"], ["12,000,000 francs"], true],
@@ -1226,7 +1226,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["CAP", "19 850\n000 USD"], // Known limit: a line break inside a figure.
   ["JPY:12000000000", "\u8a55\u4fa1\u984d 120 \u5104\u5186"], // Known limit: a space before a Japanese scale.
   ["KRW:12000000000", "\uae30\uc5c5\uac00\uce58 120 \uc5b5 \uc6d0"], // Known limit: a space before a Korean scale.
-  ["N1950", "nineteen fifty options"],
   ["C7450", "Common: 7,450 pc"],
   ["F1235", "Preis je Aktie: 1,235 EUR"],
   ["HUF:1500000", "1,5 milli\u00f3 forint"], // Known limit: Hungarian, not a brand language.
@@ -1234,9 +1233,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["C124", "twelve crore forty lakh"], // Known limit: crore and lakh in words.
   ["EURFD", "Post money 19, 850, 000"],
   ["CAP", "Post money $19, 850, 000"],
-  ["N12", "Revenue grew twenty-five times."],
-  ["N12", "a twelve-fold return"],
-  ["EURFD", "Fully diluted | 19,850,000 x"],
 ];
 
 describe("the regression table: every input a reviewer has proved", () => {

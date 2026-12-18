@@ -625,6 +625,24 @@ describe("each brand language's words for a figure (FIGURE_WORDS)", () => {
   });
 });
 
+describe("number words, pieces and multiples (round 11 X6)", () => {
+  it("says a pair of numbers in hundreds, never as a sum: nineteen fifty is 1950, never 69", () => {
+    for (const [t, v] of [["nineteen fifty options", 1950], ["twenty twenty", 2020], ["nineteen fifty-five", 1955], ["one twenty", 120], ["twenty-one", 21], ["one hundred and twenty three", 123], ["a hundred twenty five thousand", 125_000]] as const) {
+      expect(readsAs(t, v, null), t).toBe(true);
+    }
+    expect(readsAs("nineteen fifty options", 69, null)).toBe(false);
+  });
+  it("reads pc after a count of four or more digits, or a grouped one, as pieces, and after a smaller one as per cent", () => {
+    expect(capFigureReadingsIn("Common: 7,450 pc").flatMap((f) => f.readings)).toContainEqual(expect.objectContaining({ value: 7450, percent: false }));
+    expect(capFigureReadingsIn("12 pc").flatMap((f) => f.readings)).toEqual([expect.objectContaining({ value: 12, percent: true })]);
+  });
+  it("never reads a multiple after number words, and keeps a big grouped number before x at the end of a cell", () => {
+    for (const t of ["Revenue grew twenty-five times.", "a twelve-fold return"]) expect(capFigureReadingsIn(t), t).toEqual([]);
+    expect(capFiguresIn("Fully diluted | 10,240,000 x", TODAY).map((f) => f.meaning)).toEqual(["capFullyDiluted"]);
+    expect(capFiguresIn("Grew 10,240,000 x faster", TODAY)).toEqual([]);
+  });
+});
+
 describe("ranges", () => {
   it("read a lower bound with the upper bound's scale only across a bare dash, a tilde or a spaced range word", () => {
     for (const t of ["We reach 10-12 million patients", "10\u201312 million", "1.5\u301c2M", "1.5\u304b\u30892M", "1,5 bis 2 Millionen", "1.5 to 2 million"]) {
@@ -715,6 +733,8 @@ describe("never a figure: a percent, a multiple or an ordinal", () => {
     const texts: string[] = [];
     for (const [kind, langs] of Object.entries(NOT_A_FIGURE)) {
       for (const w of Object.values(langs).flat()) {
+        // "pc" after a grouped count is pieces (round 11 X6), tested with number words, pieces and multiples.
+        if (w === "pc") continue;
         texts.push(`10,240,000${w}`);
         if (kind === "percent" || (kind === "multiple" && /^\p{L}{3,}$/u.test(w))) texts.push(`10,240,000 ${w}`);
         if (kind === "multiple" && /^\p{L}{3,}$/u.test(w)) texts.push(`10,240,000-${w}`);

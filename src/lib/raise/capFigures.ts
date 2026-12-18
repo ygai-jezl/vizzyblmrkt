@@ -528,13 +528,16 @@ const FIGURE_NEXT = new RegExp(`^${H}+(?:[a-z]{0,2}\\$|[^\\P{Sc}\u00a2]|[a-z]{3}
  * "12-fach", "10M-fold", "12\u00d7", "12\u00ba", "1,000万倍". "mal" says a multiple only after a bare
  * number with no currency or scale ("USD 12,000,000 mal invertidos" is money), and "times", or "x"
  * after a space ("12 x"), only when no figure follows it ("10,240,000 times $0.21" and "10,240,000 x
- * $0.21" are two figures).
+ * $0.21" are two figures). "x" after a space and before the end of a clause or a table cell never
+ * makes a grouped number of seven or more digits (`big`) a multiple: "19,850,000 x" ends a cell,
+ * where "Grew 10,240,000 x faster" is a multiple.
  */
-function notAFigureAfter(text: string, at: number, bare: boolean): boolean {
+function notAFigureAfter(text: string, at: number, bare: boolean, big = false): boolean {
   const m = NOT_AFTER.exec(text.slice(at, at + 32));
   if (!m) return false;
   const word = m.groups?.word?.toLowerCase();
   if (word === "mal") return bare;
+  if (m.groups?.sign && big && /^[^\S\r\n]*(?:[.,;:!?)\]|\t\r\n\u2028\u2029]|$)/.test(text.slice(at + m[0].length, at + m[0].length + 8))) return false;
   if (word === "times" || m.groups?.sign) return !FIGURE_NEXT.test(text.slice(at + m[0].length, at + m[0].length + 24));
   return true;
 }
@@ -865,8 +868,9 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
     if (!n) continue;
     const expEnd = ix.exp ? ix.exp[1] : numOnlyEnd;
     const unitSpan = ix.unit ?? ix.cjk ?? ix.cent;
+    const intDigits = g.num!.split(/[.,](?=\d{1,2}$)|\.(?=\d+$)/)[0]!.replace(/\D/g, "").length;
     // A multiple or an ordinal right after it or its scale ("12-fach", "10M-fold", "12\u00d7", "12\u00ba"): never a figure.
-    if (notAFigureAfter(text, unitSpan ? unitSpan[1] : expEnd, !pre && !unitSpan)) continue;
+    if (notAFigureAfter(text, unitSpan ? unitSpan[1] : expEnd, !pre && !unitSpan, !unitSpan && n.grouped && intDigits >= 7)) continue;
     // A label's scale counts for a number with no scale of its own, as if written after a space.
     const unitRaw = (g.unit ?? g.cjk ?? g.cent ?? "").toLowerCase().replace(/[\s.]/g, "") || (label?.unit ?? preFused);
     // A short unit written full width ("１０ｍ") is a length or a size, as after a space.
@@ -880,7 +884,7 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
       pre,
       post,
       share,
-      intDigits: num.split(/[.,](?=\d{1,2}$)|\.(?=\d+$)/)[0]!.replace(/\D/g, "").length,
+      intDigits,
       read: (shown, how) => {
         let currency = shown;
         // Lakh groups are read only as rupees.
@@ -899,6 +903,8 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
         if (FUSED[unit]) currency = currencyBetween(currency, FUSED[unit]![1]);
         // "12 grand." is money in some currency.
         if (unit === "grand") currency = currency ?? ANY;
+        // "pc" after a count of four or more digits, or one with a group mark, is pieces ("Common: 7,450 pc"); after a smaller one it is per cent ("12 pc").
+        if (unit === "pc" && (intDigits >= 4 || n.grouped)) unit = "";
         const percent = PERCENT.has(unit);
         const readings: Reading[] = [];
         // "$12 mil" is twelve million in English and twelve thousand in Spanish and Portuguese ("R$ 12 mil"): read both.
@@ -957,6 +963,8 @@ function wordFigure(raw: string): { value: number; precision: number; decimals: 
   let said = 0;
   // The last scale word, for "a million and a half": half of it, not half of one.
   let lastBig = 0;
+  // Whether two numbers were said as hundreds ("nineteen fifty").
+  let pairs = false;
   const fraction = () => (decimals ? Number(`0.${decimals}`) : 0);
   for (let i = 0; i < words.length; i++) {
     const w = words[i]!;
@@ -988,7 +996,15 @@ function wordFigure(raw: string): { value: number; precision: number; decimals: 
     } else if (decimals !== null) {
       break;
     } else if (w in SMALL) {
-      current += SMALL[w]!;
+      // Twenty and one add ("twenty-one"), as does anything after a hundred or a scale; any other pair is said in hundreds:
+      // "nineteen fifty" is 1950 and "one twenty" 120, never 69 or 21. A third part after that ends the number.
+      const v = SMALL[w]!;
+      const under = current % 100;
+      if (under === 0 || (under >= 20 && under % 10 === 0 && v < 10)) current += v;
+      else if (current < 100 && !pairs) {
+        current = current * 100 + v;
+        pairs = true;
+      } else break;
       step = 1;
     }
   }
@@ -1104,6 +1120,8 @@ function wordsFound(text: string): Found[] {
     const ix = (m as RegExpMatchArray & { indices: { groups: Record<string, [number, number] | undefined> } }).indices.groups;
     const f = wordFigure(g.num ?? "");
     if (!f) continue;
+    // A multiple right after number words, as after digits ("grew twenty-five times.", "a twelve-fold return").
+    if (!g.pct && !g.cur && notAFigureAfter(text, ix.num![1], !g.pre)) continue;
     // "twenty-one cents" is 0.21 in some currency, shown to the cent; "US cents" in US dollars.
     const cents = /^(?:u\.?\s?s\.?[\s-]?)?cents?$/i.exec(g.cur ?? "");
     const numAt = ix.num![0];

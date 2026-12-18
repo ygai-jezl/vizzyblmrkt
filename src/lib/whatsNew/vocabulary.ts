@@ -1,4 +1,4 @@
-import { forTenant } from "@/lib/tenant";
+import { latestUsableMap } from "@/lib/connect/repoAnalysis";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { ProductConnection } from "@/lib/types/productConnection";
 import type { RepoAnalysis } from "@/lib/types/repoAnalysis";
@@ -69,12 +69,10 @@ export function knownNames(v: ProductVocabulary): string[] {
   return [v.productName, ...v.steps, ...v.glossary.map((g) => g.term)].filter(Boolean);
 }
 
-/** The latest finished Learn from repo map for a product, or null. */
+/**
+ * The latest finished Learn from repo map for a product, or null: only one learned from code
+ * (latestUsableMap), so text from a map Base44's AI proposed never reaches a draft.
+ */
 export async function latestMap(ctx: TenantContext, connectionId: string, deps: { db?: FirestoreLike } = {}): Promise<RepoAnalysis | null> {
-  const runs = await forTenant(ctx, deps.db)
-    .repoAnalyses.find({ where: [["connectionId", "==", connectionId]], limit: 21 })
-    .catch(() => [] as RepoAnalysis[]);
-  const done = runs.filter((r) => (r.status === "done" || r.status === "incomplete") && r.map);
-  done.sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
-  return done[0] ?? null;
+  return latestUsableMap(ctx, connectionId, deps.db).catch(() => null);
 }

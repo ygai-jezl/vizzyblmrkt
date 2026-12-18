@@ -112,7 +112,7 @@ describe("the product's own words", () => {
     expect(knownNames(VOCAB)).toEqual(["Acme Reports", "Run your first report", "Invite a teammate", "Workspace"]);
   });
 
-  it("reads the newest finished map for the product, and none of another product's", async () => {
+  it("reads the newest finished map for the product, never a Base44 proposal, and none of another product's", async () => {
     const db = new FakeFirestore();
     const ctx: TenantContext = { tenantId: "ten_A", region: "eu", source: "idtoken", email: "admin@example.com", role: "admin", userId: "usr_a" };
     const map = (summary: string) => ({ version: 1, summary, onboardingSteps: [], events: [], traits: [], facts: [], glossary: [], hooks: [], entityKinds: [], warnings: [] });
@@ -121,6 +121,8 @@ describe("the product's own words", () => {
     db.seed("repo_analyses", "ra_3", { tenantId: "ten_A", connectionId: "pcn_1", status: "running", createdAt: "2026-12-12T00:00:00Z", map: null, repos: [] });
     db.seed("repo_analyses", "ra_4", { tenantId: "ten_A", connectionId: "pcn_2", status: "done", createdAt: "2026-12-15T00:00:00Z", map: map("other"), repos: [] });
     db.seed("repo_analyses", "ra_5", { tenantId: "ten_B", connectionId: "pcn_1", status: "done", createdAt: "2026-12-16T00:00:00Z", map: map("another brand"), repos: [] });
+    // A map Base44's AI proposed is only for the person reviewing it on Learn from repo.
+    db.seed("repo_analyses", "ra_6", { tenantId: "ten_A", connectionId: "pcn_1", source: "base44", status: "done", createdAt: "2026-12-17T00:00:00Z", map: map("proposed"), repos: [] });
     expect((await latestMap(ctx, "pcn_1", { db }))?.map?.summary).toBe("new");
     expect(await latestMap(ctx, "pcn_9", { db })).toBeNull();
   });

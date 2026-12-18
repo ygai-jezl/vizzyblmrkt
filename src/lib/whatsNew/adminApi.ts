@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { forTenant, getTenantById } from "@/lib/tenant";
+import { latestUsableMap } from "@/lib/connect/repoAnalysis";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { getContentPlan, updateContentPlanNode } from "@/lib/tenant/workspaceContent";
 import { CONTENT_PLAN_LIMITS } from "@/lib/types/contentPlan";
@@ -111,12 +112,12 @@ export async function getRepos(ctx: TenantContext, connectionId: string, deps: A
   const tenant = await (deps.loadTenant ?? ((id: string) => getTenantById(id, deps.db)))(ctx.tenantId).catch(() => null);
   const app = appRepos(tenant);
   if (!app) return { status: 200, body: { connection: tenant?.gitConnections?.github ? "classic" : "none", repos: [], suggested: [] } };
-  const runs = await forTenant(ctx, deps.db).repoAnalyses.find({ where: [["connectionId", "==", connectionId]], limit: 21 }).catch(() => []);
-  runs.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  // The repositories the latest map learned from code read (never a proposal from Base44's AI).
+  const lastRead = await latestUsableMap(ctx, connectionId, deps.db).catch(() => null);
   const onInstall = new Set(app.repos.map((r) => r.fullPath.toLowerCase()));
   const suggested = [
     ...new Set(
-      (runs[0]?.repos ?? [])
+      (lastRead?.repos ?? [])
         .filter((r) => r.provider === "github")
         .map((r) => /github\.com\/([^/\s]+\/[^/\s#?]+?)(?:\.git)?(?:[/#?]|$)/i.exec(r.url)?.[1] ?? "")
         .filter((p) => p && onInstall.has(p.toLowerCase())),

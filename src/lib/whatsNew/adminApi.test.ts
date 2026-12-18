@@ -128,6 +128,7 @@ describe("the repositories a product may read", () => {
       connectionId: "pcn_1",
       status: "done",
       createdAt: T,
+      map: { version: 1, summary: "A reporting app.", onboardingSteps: [], events: [], traits: [], facts: [], glossary: [], hooks: [], entityKinds: [], warnings: [] },
       repos: [
         { provider: "github", url: "https://github.com/acme-example/app.git", ref: null, label: "app" },
         { provider: "github", url: "https://github.com/acme-example/private-thing", ref: null, label: "x" },

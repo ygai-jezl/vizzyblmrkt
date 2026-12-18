@@ -13,6 +13,8 @@ const TOOLS = [...new Set([...allConnectors().map((m) => m.name), "Ledgerly", ""
 const NOTICES: Array<[string, (tool: string) => string]> = [
   ["an application's save", CAP_TABLE_COPY.saveNotice],
   ["a new application's name", CAP_TABLE_COPY.nameNotice],
+  ["an application Vizzy reads", CAP_TABLE_COPY.readNotice],
+  ["an application a member reads through Vizzy", () => CAP_TABLE_COPY.memberReadNotice],
   ["a deck or an update", capNotCheckedWords],
 ];
 

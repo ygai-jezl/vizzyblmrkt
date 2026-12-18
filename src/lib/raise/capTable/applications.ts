@@ -153,6 +153,17 @@ export function capSaveNotice(cap: CapOffer, what: "answers" | "name" = "answers
   return what === "name" ? CAP_TABLE_COPY.nameNotice(cap.connector) : CAP_TABLE_COPY.saveNotice(cap.connector);
 }
 
+/**
+ * What Vizzy's read of an application tells the person when the cap table wasn't read whole (any
+ * reason), or wasn't read at all for a member's read (`member`), so the answers' numbers went
+ * unchecked: null when it was read whole, or the brand has none. Pure.
+ */
+export function capReadNotice(cap: CapOffer | "member"): string | null {
+  if (cap === "member") return CAP_TABLE_COPY.memberReadNotice;
+  if (!cap || (cap.state === "read" && cap.whole)) return null;
+  return CAP_TABLE_COPY.readNotice(cap.connector);
+}
+
 /** Waited too long: the cap table wasn't checked, and asking again may find it read. */
 const LATE: CapOffer = { state: "unread", connector: "", line: CAP_TABLE_COPY.late, again: true };
 

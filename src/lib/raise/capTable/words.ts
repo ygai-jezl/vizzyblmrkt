@@ -94,6 +94,12 @@ export const CAP_TABLE_COPY = {
   /** The same for a new application whose name has a number that could be one of the cap table's figures. */
   nameNotice: fitted((tool) =>
     `We couldn't read all of ${tool ? `your cap table in ${tool}` : "your cap table"}, so this application's name stays out of brand search while it has a number that could be one of its figures. Change the name while ${tool || "your cap table tool"} can be read to have it checked again.`),
+  /** Vizzy's read of an application that couldn't read the cap table whole: in its result (capNotice), for Vizzy to say. */
+  readNotice: fitted((tool) =>
+    `We couldn't read all of ${tool ? `your cap table in ${tool}` : "your cap table"} just now, so some numbers in these answers weren't checked against it. Check any figures before you share them.`),
+  /** A member's read through Vizzy, which never reads the cap table: what it means for the answers' numbers. */
+  memberReadNotice:
+    "If a number in these answers is from your cap table, it wasn't checked against it: only an admin's read checks them. Check any figures before you share them.",
   /** A read that gave some lists but not all, for a reason that passes: what is listed was read, the rest couldn't be just now. */
   partial: (tool: string) => `Some of ${tool || "your cap table"} couldn't be read just now, so a figure that isn't listed here couldn't be checked against it.`,
   /** The same, for a reason that lasts until someone acts on it (`why`, its own words): every save until then is checked with what is listed. */

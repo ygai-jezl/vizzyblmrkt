@@ -3368,6 +3368,8 @@ describe("The cap table in the Raise kit (RAISE_CAP_TABLE_ENABLED)", () => {
     // Round 7 security pagefail: the page is never silent when neither ask for the cap table gets an answer.
     expect(text).toContain("When neither ask gets an answer, the page says the numbers couldn't be checked and offers Try again, and a flagged figure says it couldn't be checked.");
     expect(text).toContain(APPLICATION_WORDS.capLost);
+    // Round 7 security vizzyread: Vizzy's reads say so too.
+    expect(text).toContain("Vizzy says so too when it reads an application it couldn't check against your cap table, and when a member asks it about one, since only an admin's read checks the numbers.");
     expect(md("application-drafts", { raiseCapTable: false, applicationsVizzy: true })).not.toContain(CAP_TABLE_COPY.saveNotice(""));
     // The shared reader's Known limits, as the hold meets them.
     expect(text).toContain("A number in kanji, one split across lines, and one in two parts with a comma between, such as $19 million, 850 thousand, are read in parts or not at all.");

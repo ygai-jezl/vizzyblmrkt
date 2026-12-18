@@ -90,7 +90,7 @@ def test_cap_table_figures_stay_in_the_answers_that_are_offered_them():
 # Both tools' docstrings, pinned by a hash of their words (spaces aside): they say where a cap table
 # figure may go, so any edit, such as a sentence that lets one into a post, fails here and is made
 # with this test, read again against the cap table rules (test_raise_ops_instruction.py).
-_READ_DOC_SHA = "e3d2284a71fd52b6c03917579ec1bbf808950fa847cb83f997e6749d779d91c3"
+_READ_DOC_SHA = "b20e880f793e3895d38e2080eacf3bdf8c77e9d7fe75d3fce913c3ec2084c965"
 _SAVE_DOC_SHA = "15b73f9208df84b853d40611e2325dcd7bdcc5854543cb5f2006e9cfb4e30b75"
 
 
@@ -105,6 +105,8 @@ def test_both_tools_name_the_applications_cap_table_list_in_their_figure_rule():
     assert "`figures` lists the brand's figures an answer may use besides the deck's own" in read
     assert "and `application.capTable.figures`, when the application has a capTable list, the brand's cap table figures for the whole application: use one of those only where your instruction says you may, and never otherwise." in read
     assert "Every figure must be in `figures`, the brand's deck or, when the application has a capTable list and only where your instruction says you may use one, `application.capTable.figures`;" in save
+    # Round 7: the read says to relay its cap table notice.
+    assert "When the result carries `capNotice`, some of the answers' numbers couldn't be checked against the cap table: tell the person in those words." in read
     for text in (read, save):
         assert "\u2014" not in text and "\u2013" not in text and " - " not in text
 
@@ -190,6 +192,25 @@ def test_a_save_that_couldnt_read_the_cap_table_whole_carries_the_apps_words_for
     # Read whole: no notice.
     _capture(monkeypatch, body={k: v for k, v in body.items() if k != "capNotice"})
     assert "capNotice" not in rt.answer_raise_application(APP, 2, [{"question_id": Q1, "answer": "We help."}], _ctx(ON))
+
+
+def test_a_read_that_couldnt_check_the_answers_carries_the_apps_words_for_vizzy_to_say(monkeypatch):
+    # Round 7 security vizzyread: a read, like a save, passes the app's words on, cut to the client's length, and Vizzy is told to say them.
+    from root_agent_pkg.sub_agents.raise_ops.prompts.instruction import RAISE_APPLICATIONS_INSTRUCTION
+
+    notice = "We couldn't read all of your cap table in Ledgerly just now, so some numbers in these answers weren't checked against it. Check any figures before you share them."
+    body = {"application": {"id": APP, "version": 3, "questions": []}, "figures": [], "canAnswer": True, "capNotice": notice}
+    _capture(monkeypatch, body=body)
+    out = rt.get_raise_application(_ctx(ON), APP)
+    assert out["status"] == "success" and out["capNotice"] == notice and out["application"]["version"] == 3
+    _capture(monkeypatch, body={**body, "capNotice": "x" * 400})
+    assert rt.get_raise_application(_ctx(ON), APP)["capNotice"] == "x" * 300
+    _capture(monkeypatch, body={k: v for k, v in body.items() if k != "capNotice"})
+    assert "capNotice" not in rt.get_raise_application(_ctx(ON), APP)
+    _capture(monkeypatch, body={**body, "capNotice": "  "})
+    assert "capNotice" not in rt.get_raise_application(_ctx(ON), APP)
+    assert "When reading an application carries `capNotice`, as saving it can, tell the person in those words, every time" in " ".join(RAISE_APPLICATIONS_INSTRUCTION.split())
+    assert "`capNotice`" in (rt.get_raise_application.__doc__ or "")
 
 
 def test_refusals_say_what_to_do_next(monkeypatch):

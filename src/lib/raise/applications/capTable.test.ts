@@ -7,6 +7,7 @@ import { MEANINGS } from "@/lib/metrics/meanings";
 import { authorRaiseApplication } from "@/lib/canvas/kinds/raiseApplication";
 import { CAP_TABLE_SAVE_WAIT_MS, capHoldOf, capOfferOf, type CapOffer } from "@/lib/raise/capTable/applications";
 import type { CapValue } from "@/lib/raise/capTable/match";
+import { CAP_TABLE_COPY } from "@/lib/raise/capTable/words";
 import type { CapConnection } from "@/lib/raise/capTable/read";
 import { createDataConnection } from "@/lib/tenant";
 import { freshCollect } from "@/lib/types/dataConnection";
@@ -803,6 +804,44 @@ describe("the cap table in application drafts", () => {
     capTable.mockClear();
     expect(((await applicationsAgentRead(ACME, id, deps())).body as { application: ApplicationView }).application.capTable).toBeUndefined();
     expect(capTable).not.toHaveBeenCalled();
+  });
+
+  // Round 7 security vizzyread: a read that couldn't check the answers' numbers says so, for Vizzy to tell the person, as a save does.
+  it("tells Vizzy on a read that couldn't check the answers against the cap table, whatever the reason, and a member's read", async () => {
+    const id = await make();
+    await saveAnswers(id, MONEY, "We have 4,310 users.");
+    const notice = async (ctx: TenantContext = ACME, extra: Record<string, unknown> = {}) => ((await applicationsAgentRead(ctx, id, deps(extra))).body as { capNotice?: string }).capNotice;
+    // Read whole: nothing to say.
+    expect(await notice()).toBeUndefined();
+    // Unread, read in part, busy, or a read that throws or waits too long: the words name the tool when it is known.
+    for (const [o, tool] of [[UNREAD, "Ledgerly"], [PARTIAL, "Ledgerly"], [{ state: "unread", connector: "", line: CAP_TABLE_COPY.busy, again: false }, ""]] as Array<[CapOffer, string]>) {
+      offer = o;
+      expect(await notice()).toBe(CAP_TABLE_COPY.readNotice(tool));
+    }
+    expect(CAP_TABLE_COPY.readNotice("Ledgerly")).toBe("We couldn't read all of your cap table in Ledgerly just now, so some numbers in these answers weren't checked against it. Check any figures before you share them.");
+    expect(await notice(ACME, { capTable: async () => { throw new Error("offline"); } })).toBe(CAP_TABLE_COPY.readNotice(""));
+    // A member's read never reads the cap table, so its answers' numbers weren't checked either.
+    offer = READ;
+    expect(await notice(ACME_MEMBER)).toBe(CAP_TABLE_COPY.memberReadNotice);
+    // No cap table connection, or the switch off: nothing was left unchecked, nothing is said.
+    offer = null;
+    expect(await notice()).toBeUndefined();
+    vi.stubEnv("RAISE_CAP_TABLE_ENABLED", "false");
+    expect(await notice()).toBeUndefined();
+    expect(await notice(ACME_MEMBER)).toBeUndefined();
+    vi.stubEnv("RAISE_CAP_TABLE_ENABLED", "true");
+    // A member's read of an application with no answer has no numbers to speak of.
+    const empty = await make();
+    expect(((await applicationsAgentRead(ACME_MEMBER, empty, deps())).body as { capNotice?: string }).capNotice).toBeUndefined();
+  });
+
+  // Round 7 correctness test gap (a_late_notice_off): a cap table read that throws is late, unread with a notice, never nothing.
+  it("treats a cap table read that throws as late: held, and the save says so", async () => {
+    const id = await make();
+    const r = await saveAnswers(id, MONEY, "We have 4,310 users.", { capTable: async () => { throw new Error("offline"); } });
+    expect((r.body as { capNotice?: string }).capNotice).toBe(CAP_TABLE_COPY.saveNotice(""));
+    expect(saved(r).capTable).toEqual({ state: "unread", line: CAP_TABLE_COPY.late, again: true });
+    expect((await held(id))[1]).toBe(true);
   });
 
   it("checks and holds Vizzy's saved answers with the figures too, and waits a short while only", async () => {

@@ -6,7 +6,7 @@ import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasConte
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
-import { CAP_TABLE_SAVE_WAIT_MS, applicationCapOffer, capCheckOf, capHoldOf, capSaveNotice, type CapOffer, type CapOfferDeps } from "@/lib/raise/capTable/applications";
+import { CAP_TABLE_SAVE_WAIT_MS, applicationCapOffer, capCheckOf, capHoldOf, capReadNotice, capSaveNotice, type CapOffer, type CapOfferDeps } from "@/lib/raise/capTable/applications";
 import { isApplicationsCapTableEnabled } from "@/lib/raise/capTable/flags";
 import { vizzyActor } from "@/lib/raise/capTable/read";
 import { isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
@@ -297,7 +297,11 @@ export async function applicationsAgentRead(ctx: TenantContext, id: string | nul
   const needsCap = canAnswer && a.questions.length > 0;
   const [figures, cap] = await Promise.all([brandFigures(ctx, deps), needsCap ? applicationCapOffer(ctx, vizzyActor(ctx), deps) : Promise.resolve(null)]);
   // A member's read spends no cap table read, but a figure it flags still says it couldn't be checked.
-  const view = viewOf(a, ctx, figures, !needsCap && isApplicationsCapTableEnabled() ? "unchecked" : cap);
+  const unchecked = !needsCap && isApplicationsCapTableEnabled();
+  const view = viewOf(a, ctx, figures, unchecked ? "unchecked" : cap);
+  // Round 7: a read that couldn't check the answers' numbers against the cap table says so, for Vizzy
+  // to tell the person, as a save does; a member's read of answers only when there are some.
+  const capNotice = unchecked ? (a.questions.some((q) => !!q.answer?.trim()) ? capReadNotice("member") : null) : capReadNotice(cap);
   return {
     status: 200,
     body: {
@@ -306,6 +310,7 @@ export async function applicationsAgentRead(ctx: TenantContext, id: string | nul
       canAnswer,
       url: applicationHref(a.id),
       note: applicationsNote(),
+      ...(capNotice ? { capNotice } : {}),
     },
   };
 }

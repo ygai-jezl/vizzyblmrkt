@@ -797,7 +797,8 @@ def get_application(state: "dict | None", application_id: str = "") -> dict:
     status_code, body_text = _request("GET", base + APPLICATIONS_PATH + query, token)
     body = _json(body_text)
     if 200 <= status_code < 300:
-        return {"status": "success", **body}
+        # A read that couldn't check the answers' numbers against the cap table carries the app's words for Vizzy to say.
+        return {"status": "success", **{k: v for k, v in body.items() if k != "capNotice"}, **_cap_notice(body)}
     return error_result(status_code, body, _APPLICATIONS_ERRORS)
 
 

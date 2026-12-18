@@ -516,6 +516,7 @@ export function SitePageView({
   );
 
   function done() {
+    askingRef.current++;
     autosave.flush();
     setEditing(false);
   }
@@ -565,6 +566,8 @@ export function SitePageView({
   }
   /** Back to your draft: the draft as it was, and the keyboard back on View. */
   function closeVersion() {
+    // A View still on its way is let go with the version: Back means the draft.
+    askingRef.current++;
     setDialog((d) => (d?.kind === "restore" && d.from === "view" ? null : d));
     setViewing(null);
   }

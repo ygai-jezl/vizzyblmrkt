@@ -361,7 +361,7 @@ export function PicturePicker({
     if (!res?.ok) {
       // A draft that couldn't save may still hold, on the server, a picture taken off: say so too.
       const why = await refusal(res);
-      setMessage(res?.status === 409 && saved === "invalid" ? `${why} ${W.pickerSaveFirst}` : why);
+      setMessage(res?.status === 409 && saveFirst && saved !== "saved" ? `${why} ${W.pickerSaveFirst}` : why);
       return;
     }
     refocus.current = () => null;

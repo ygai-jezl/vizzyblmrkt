@@ -425,8 +425,8 @@ export const SITE_EDITOR_WORDS = {
   pickerDeleted: "Picture deleted.",
   pickerListFailed: "Your page pictures didn't load, so some may be missing here.",
   pickerRetry: "Try again",
-  pickerSaveFirst: "If you took it off this page, the draft hasn't saved yet: fix the field marked in the panel, then try again.",
-  pickerNotFound: "We couldn't find that picture. It may be deleted already, or this brand was changed in another tab. Close the picker and open it again.",
+  pickerSaveFirst: "If you took it off this page, the draft hasn't saved yet: once it has, try again.",
+  pickerNotFound: "We couldn't find that picture. It may be deleted already, or the brand was changed in another tab. Reload the page, then try again.",
   // View a version (SITES_FULL_EDITOR_ENABLED).
   view: "View",
   viewLabel: (n: number) => `View version ${n}`,

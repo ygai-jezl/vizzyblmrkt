@@ -241,6 +241,26 @@ describe("View a version", () => {
     expect($("[data-yge-restore]")).toBeNull();
   });
 
+  it("lets go of a View still on its way when Publish is pressed", async () => {
+    routes();
+    const answer = vi.mocked(fetch).getMockImplementation()!;
+    const lands: Array<() => void> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.includes("/versions/")) await new Promise<void>((r) => lands.push(r));
+        return answer(url, init);
+      }),
+    );
+    await render();
+    await act(async () => $<HTMLButtonElement>('[data-yge-view="1"]')!.click());
+    await click(button(SITE_PAGE_WORDS.publish));
+    lands.shift()!();
+    await settle();
+    expect($("[data-yge-viewing]")).toBeNull();
+    expect(host.textContent).toContain(sitePageLine(SITE_PAGE_WORDS.publishTitle, { n: 3 }));
+  });
+
   it("lets a member look, with Back but no Restore", async () => {
     routes();
     await render({ canEdit: false, startEditing: false });

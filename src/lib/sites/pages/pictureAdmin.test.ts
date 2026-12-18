@@ -248,6 +248,19 @@ describe("deleting", () => {
     expect(store.removeBrandAssetBytes).not.toHaveBeenCalled();
   });
 
+  it("fails, deleting nothing, when it can't check whether a page uses the picture", async () => {
+    const { db, deps } = world();
+    const real = db.collection.bind(db);
+    vi.spyOn(db, "collection").mockImplementation(((name: string) => {
+      if (name === "site_pages") throw new Error("unavailable");
+      return real(name);
+    }) as typeof db.collection);
+    const res = await handleDeletePagePicture(req("DELETE"), OURS, deps);
+    expect(res.status).toBe(502);
+    expect(store.removeBrandAssetBytes).not.toHaveBeenCalled();
+    expect(db.raw("brand_assets", OURS)).toBeDefined();
+  });
+
   it("answers 404 for another brand's picture and for a library icon, deleting nothing", async () => {
     const { db, deps } = world();
     for (const id of [THEIRS, ICON, "nothing"]) expect((await handleDeletePagePicture(req("DELETE"), id, deps)).status, id).toBe(404);

@@ -176,7 +176,9 @@ export async function handleDeletePagePicture(req: Request, id: string, deps: Pi
   if (!read) return refuse(502, "delete_failed", W.deleteFailed);
   const row = read.row;
   if (!row || row.category !== "page") return refuse(404, "not_found");
-  const usedBy = await pictureInUse(g.ctx, id, deps);
+  const usedBy = await pictureInUse(g.ctx, id, deps).catch(() => undefined);
+  // A check that couldn't run deletes nothing.
+  if (usedBy === undefined) return refuse(502, "delete_failed", W.deleteFailed);
   if (usedBy !== null) {
     const idea = await repo.campaigns.getById(usedBy).catch(() => null);
     return refuse(409, "picture_in_use", idea?.waitlistName ? W.inUseOn(idea.waitlistName) : W.inUse);

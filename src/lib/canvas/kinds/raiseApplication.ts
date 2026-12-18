@@ -7,7 +7,7 @@ import { vizzyActor } from "@/lib/raise/capTable/read";
 import { isVizzyRaiseApplicationsEnabled } from "@/lib/raise/applications/flags";
 import { applicationHref } from "@/lib/raise/applications/paths";
 import { indexApplicationAfterSave } from "@/lib/raise/applications/search";
-import { saveVizzyAnswers, type AppStoreDeps, type SkippedQuestion } from "@/lib/raise/applications/store";
+import { readApplication, saveVizzyAnswers, type AppStoreDeps, type SkippedQuestion } from "@/lib/raise/applications/store";
 import { APPLICATION_QUESTION_ID, RAISE_APPLICATION_ID, RAISE_APPLICATION_LIMITS as L, type ApplicationView } from "@/lib/raise/applications/types";
 import { APPLICATION_CARD_WORDS as W, questionNumbers } from "@/lib/raise/applications/words";
 import { isRateLimited, type TenantContext } from "@/lib/tenant";
@@ -94,6 +94,10 @@ export async function authorRaiseApplication({ ctx, input }: CanvasAuthorArgs, d
   if (await (deps.limited ?? ((c) => isRateLimited(`tenant:${c.tenantId}`, APPLICATIONS_LIMIT, { db: deps.db })))(ctx)) return refused(429, "rate_limited");
   const req = parsed.data;
   const id = req.scope.applicationId;
+  // The version first, as on the page, so a stale or missing application spends no cap table read (S8-7).
+  const current = await readApplication(ctx, id, { db: deps.db });
+  if (!current) return refused(404, "not_found");
+  if (current.version !== req.baseVersion) return refused(409, "stale_version", [`version now: ${current.version}`]);
   // The cap table first, as on the page: an answer with one of its figures is held out of brand
   // search, and such a figure is never flagged.
   const [figures, cap] = await Promise.all([brandFigures(ctx, deps), applicationCapOffer(ctx, vizzyActor(ctx), deps, CAP_TABLE_SAVE_WAIT_MS)]);

@@ -934,6 +934,26 @@ describe("the cap table in application drafts", () => {
     }
   });
 
+  // Round 8 S8-7: a save of a stale or missing application is refused before the cap table is read,
+  // so it spends none of the brand's reads, on the page and through Vizzy.
+  it("checks the version before it reads the cap table, on a person's save and Vizzy's", async () => {
+    const id = await make();
+    const app = (await readApplication(ACME, id, { db }))!;
+    capTable.mockClear();
+    const stale = await applicationSave(ACME, id, { baseVersion: app.version + 1, questions: [] }, deps());
+    expect(stale).toEqual({ status: 409, body: { error: "stale_version", version: app.version } });
+    expect((await applicationSave(ACME, "rap_missing0000000000", { baseVersion: 1, questions: [] }, deps())).status).toBe(404);
+    const vizzy = await authorRaiseApplication(
+      { ctx: ACME, input: { kind: "raise_application", scope: { applicationId: id }, mode: "answer", baseVersion: app.version + 1, answers: [{ questionId: app.questions[0]!.id, answer: "We help." }] }, brief: "", made: { unstamped: "loops_off" } as never },
+      deps(),
+    );
+    expect(vizzy).toMatchObject({ ok: false, status: 409, error: "stale_version" });
+    expect(capTable).not.toHaveBeenCalled();
+    // The version as it is: read once, as before.
+    await applicationSave(ACME, id, { baseVersion: app.version, questions: app.questions.map((q) => ({ id: q.id, q: q.q, answer: "" })) }, deps());
+    expect(capTable).toHaveBeenCalledTimes(1);
+  });
+
   // Round 8 S8-6: a save weighs its answers and name before its transaction opens, so the transaction
   // holds no CPU work, for a person's save and Vizzy's; and the hold weighs each text once.
   it("weighs every answer and the name before the save's transaction, never inside it", async () => {

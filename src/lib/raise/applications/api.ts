@@ -206,9 +206,13 @@ export async function applicationSave(ctx: TenantContext, id: string, raw: unkno
   if (!(await hasKit(ctx, deps))) return NOT_INCLUDED;
   if (await limited(ctx, deps)) return { status: 429, body: { error: "rate_limited" } };
   const { baseVersion, name, paste } = body.data;
+  // The version first, so a save of a stale or missing application spends no cap table read (S8-7).
+  const current = await readApplication(ctx, id, store(deps));
+  if (!current) return { status: 404, body: { error: "not_found" } };
+  if (current.version !== baseVersion) return { status: 409, body: { error: "stale_version", version: current.version } };
   let questions = body.data.questions;
   if (paste?.trim()) {
-    const was = questions ?? (await readApplication(ctx, id, store(deps)))?.questions.map((q) => ({ id: q.id, q: q.q, answer: q.answer ?? "" })) ?? [];
+    const was = questions ?? current.questions.map((q) => ({ id: q.id, q: q.q, answer: q.answer ?? "" }));
     questions = [...was, ...questionsFromPaste(paste).map((x) => ({ q: x.q, limit: x.limit ?? null, answer: "" }))].slice(0, L.questions);
   }
   // The cap table first, waiting a short while only, so the save can hold an answer with one of its

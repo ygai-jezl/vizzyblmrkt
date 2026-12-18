@@ -200,7 +200,7 @@ describe("site_page canvas kind", () => {
     expect(counted).toEqual([]);
   });
 
-  it("keeps a block the person hid hidden, in the plan and in the draft Vizzy writes", async () => {
+  it("keeps a block hidden on the page hidden, in the plan and in the draft Vizzy writes", async () => {
     expect(await call(A, { mode: "write", look: "paper", scope: { campaignId: "box" } })).toMatchObject({ ok: true, saved: "created" });
     const page = (await getSitePage(A, "box", { db }))!;
     const faq = page.draft.blocks.find((b) => b.kind === "faq")!;
@@ -208,7 +208,7 @@ describe("site_page canvas kind", () => {
     expect(hid.ok).toBe(true);
 
     const plan = await call(A, { mode: "plan", scope: { campaignId: "box" } });
-    expect(plan.ok && plan.summary).toContain("FAQ kept hidden, as you hid it");
+    expect(plan.ok && plan.summary).toContain("FAQ stays hidden, as it is on your page now");
     expect(plan.ok && plan.card.outline?.find((o) => o.name === "FAQ")).toMatchObject({ shown: false });
 
     expect(await call(A, { mode: "write", look: "paper", replace: true, scope: { campaignId: "box" } })).toMatchObject({ ok: true, saved: "rewritten" });

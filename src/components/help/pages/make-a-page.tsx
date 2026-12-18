@@ -305,8 +305,9 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
               <strong>{CARD_WORDS.replace}</strong>. Writing replaces that draft; a live page stays as it is.
             </li>
             <li>
-              A block you hid stays hidden when Vizzy writes. The plan says it is kept hidden, and Vizzy still writes its words, so
-              they&apos;re ready if you show it again.
+              A block hidden on your page stays hidden when Vizzy writes. The plan says it stays hidden. Where Vizzy has words for
+              it, it still writes them, so they&apos;re ready when you show it. Count also follows the idea&apos;s setting for
+              showing counts.
             </li>
             <li>
               When you have the editor open as Vizzy changes the draft, the editor shows the change if you had nothing waiting to

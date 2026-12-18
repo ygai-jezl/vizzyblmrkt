@@ -251,7 +251,7 @@ describe("planPage", () => {
     expect(planPage(sources(), null, theme, allRead).blocks.map((b) => b.kind)).toEqual(["hero", "waitlist", "count", "proof", "faq", "footer"]);
   });
 
-  it("says a block the person hid stays hidden, even with words to draw on", () => {
+  it("says a block hidden on the page stays hidden, even with words to draw on", () => {
     const block = (kind: string, extra: Record<string, unknown> = {}) => ({ id: `b_${kind}`, kind, ...extra });
     const draft = { look: "clean", blocks: [block("hero"), block("waitlist"), block("count", { hidden: true }), block("proof", { hidden: false }), block("faq", { hidden: true }), block("footer")] };
     const plan = planPage(sources(), { draftChanged: false, liveVersion: 1, draft } as unknown as SitePage, theme, allRead);
@@ -265,7 +265,29 @@ describe("planPage", () => {
     ]);
     expect(plan.blocks[4]!.says).toBe(PLAN_WORDS.keptHidden);
     expect(plan.blocks[3]!.says).toBe(PLAN_WORDS.proof(2, "Tester calls, March"));
-    // A new page has nothing the person hid.
+    // A new page has nothing hidden on it.
     expect(planPage(sources(), null, theme, allRead).blocks.every((b) => !b.kept)).toBe(true);
+  });
+
+  it("promises no words for a kept block with nothing to draw on", () => {
+    const block = (kind: string, extra: Record<string, unknown> = {}) => ({ id: `b_${kind}`, kind, ...extra });
+    const draft = { look: "clean", blocks: [block("hero"), block("waitlist"), block("proof", { hidden: true }), block("faq", { hidden: true }), block("footer")] };
+    const s = sources({ knowledge: [], idea: { ...sources().idea, hypothesis: "" } });
+    const plan = planPage(s, { draftChanged: false, liveVersion: 1, draft } as unknown as SitePage, theme, allRead);
+    expect(plan.blocks.filter((b) => b.kept).map((b) => [b.kind, b.says])).toEqual([
+      ["proof", PLAN_WORDS.keptHiddenEmpty],
+      ["faq", PLAN_WORDS.keptHiddenEmpty],
+    ]);
+  });
+
+  it("gives the idea's setting as Count's reason while it hides counts, not the page", () => {
+    const block = (kind: string, extra: Record<string, unknown> = {}) => ({ id: `b_${kind}`, kind, ...extra });
+    const draft = { look: "clean", blocks: [block("hero"), block("waitlist"), block("count", { hidden: true }), block("footer")] };
+    const page = { draftChanged: false, liveVersion: 1, draft } as unknown as SitePage;
+    const hiding = planPage(sources({ idea: { ...sources().idea, hideCounts: true } }), page, theme, allRead).blocks.find((b) => b.kind === "count");
+    expect(hiding).toMatchObject({ shown: false, kept: false, says: PLAN_WORDS.countHidden });
+    // With counts shown, a hidden Count is hidden on the page, so it stays hidden.
+    const showing = planPage(sources(), page, theme, allRead).blocks.find((b) => b.kind === "count");
+    expect(showing).toMatchObject({ shown: false, kept: true, says: PLAN_WORDS.keptHidden });
   });
 });

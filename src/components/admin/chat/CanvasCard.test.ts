@@ -93,6 +93,7 @@ describe("the page card's words", () => {
       SAY_WORDS.planned("Rare plant box", ["Paper"], ["Proof"], ["FAQ"]),
       SAY_WORDS.planned("Rare plant box", ["Paper"], [], ["Count", "FAQ"]),
       PLAN_WORDS.keptHidden,
+      PLAN_WORDS.keptHiddenEmpty,
       SAY_WORDS.drafted("Rare plant box", "Paper", 1),
       SAY_WORDS.changed("Hero", "Rare plant box", 0),
       SAY_WORDS.unchanged("Hero"),

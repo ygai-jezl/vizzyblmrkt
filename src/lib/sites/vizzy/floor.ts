@@ -515,7 +515,7 @@ export function fillDraft(written: PageDraft, person: PageDraft | null | undefin
     blocks: person.blocks.map((b) => {
       const mine = isVizzyBlockKind(b.kind) ? byKind.get(b.kind) : undefined;
       if (!mine) return b;
-      // A block the person hid stays hidden: Vizzy never shows what they took off the page.
+      // A block hidden on the page stays hidden: Vizzy never shows what is off the page now.
       const kept = "hidden" in b && b.hidden ? { hidden: true } : {};
       if (b.kind !== "hero" || mine.kind !== "hero") return { ...mine, id: b.id, ...kept };
       // Vizzy writes the Hero's words; its picture is the person's choice, and stays as it was.

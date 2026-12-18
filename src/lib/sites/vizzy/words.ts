@@ -15,7 +15,8 @@ export const PLAN_WORDS = {
   faq: (n: number) => `${n === 1 ? "1 question" : `${n} questions`} from your brand map that your knowledge or the idea answers`,
   faqHidden: "hidden: none of your brand map's questions are answered in your knowledge yet",
   footer: "your name, privacy policy and contact",
-  keptHidden: "kept hidden, as you hid it. Vizzy writes its words for when you show it",
+  keptHidden: "stays hidden, as it is on your page now. Vizzy writes its words for when you show it",
+  keptHiddenEmpty: "stays hidden, as it is on your page now",
 } as const;
 
 /** Why a look is dealt. */
@@ -66,7 +67,7 @@ export const OUTLINE_WORDS = {
 export const SAY_WORDS = {
   planned: (idea: string, looks: string[], hidden: string[], kept: string[]) => {
     const parts = [
-      ...(kept.length ? [`${kept.join(" and ")} kept hidden, as you hid ${kept.length === 1 ? "it" : "them"}`] : []),
+      ...(kept.length ? [`${kept.join(" and ")} ${kept.length === 1 ? "stays hidden, as it is" : "stay hidden, as they are"} on your page now`] : []),
       ...(hidden.length ? [`${hidden.join(" and ")} hidden, as there is nothing to draw on yet`] : []),
     ];
     return `Plan ready for ${idea}'s page: ${parts.length ? parts.join("; ") : "all six blocks shown"}. Looks: ${looks.join(", ")}. Pick a look and press Write the draft. Nothing is written or charged until then.`;

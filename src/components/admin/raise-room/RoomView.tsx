@@ -103,16 +103,23 @@ export function capItemShown(items: readonly Pick<RoomItemView, "id">[]): string
 
 /**
  * The cap table's lines by item, asked for after the tab opens. None when the cap table is off for
- * the brand (404, or 403 for a plan without the Raise kit); when the ask gets no answer it can read
- * (a 500, the network), a line under the first cap item the room shows says so, never silence.
+ * the brand (404, or 403 for a plan without the Raise kit). A line about the whole read, such as too
+ * many reads, a sign in that ended or a connection not given to members and Vizzy, sits under the
+ * first cap item the room shows (`under`), and so does the line when the ask gets no answer it can
+ * read (a 500, the network): never silence, whichever items are hidden.
  */
 export async function loadCapLines(get: typeof fetch = fetch, under = "s_cap_table"): Promise<Record<string, string>> {
   const lost = { [under]: CAP_TABLE_COPY.roomLost };
   try {
     const res = await get(ROOM_CAP_TABLE_API, { headers: { accept: "application/json" } });
     if (!res.ok) return res.status === 403 || res.status === 404 ? {} : lost;
-    const data = (await res.json()) as { lines?: CapTableItemLines };
-    return data.lines ? capLinesByItem(data.lines) : {};
+    const data = (await res.json()) as { state?: string; lines?: CapTableItemLines };
+    if (!data.lines) return {};
+    const lines = capLinesByItem(data.lines);
+    const whole = lines.s_cap_table;
+    if (data.state === "read" || !whole || under === "s_cap_table") return lines;
+    const { s_cap_table: _moved, ...rest } = lines;
+    return { ...rest, [under]: whole };
   } catch {
     return lost;
   }

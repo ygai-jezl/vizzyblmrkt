@@ -67,6 +67,18 @@ describe("the Room tab's cap table read", () => {
     expect(capItemShown(roomView(kitDoc("funding")).items)).toBeNull();
   });
 
+  // Round 9 R9-4: a line about the whole read goes under the first cap item shown, as a failed ask's does.
+  it("puts a line about the whole read under the cap item it is given, and figures where they belong", async () => {
+    const answer = (body: unknown) => (async () => new Response(JSON.stringify(body), { status: 200 })) as unknown as typeof fetch;
+    const busy = "Your cap table has been read many times recently, so it wasn't read again just now. Open this again later.";
+    for (const state of ["busy", "unread", "unpicked", "none"]) {
+      expect(await loadCapLines(answer({ state, lines: { cap_table: busy } }), "s_option_pool"), state).toEqual({ s_option_pool: busy });
+      expect(await loadCapLines(answer({ state, lines: { cap_table: busy } })), state).toEqual({ s_cap_table: busy });
+    }
+    const read = { state: "read", lines: { cap_table: "From Ledgerly: 10,000,000 fully diluted.", option_pool: "From Ledgerly: 1,000,000 reserved." } };
+    expect(await loadCapLines(answer(read), "s_option_pool")).toEqual({ s_cap_table: "From Ledgerly: 10,000,000 fully diluted.", s_option_pool: "From Ledgerly: 1,000,000 reserved." });
+  });
+
   it("says a failed read under the cap item it is given, never in silence", async () => {
     const failed = (async () => new Response(JSON.stringify({ error: "internal" }), { status: 500 })) as unknown as typeof fetch;
     expect(await loadCapLines(failed, "s_option_pool")).toEqual({ s_option_pool: LOST });

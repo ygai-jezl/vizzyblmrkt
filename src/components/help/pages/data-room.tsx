@@ -297,6 +297,10 @@ export default function DataRoomHelp({
               investor updates never show cap table figures either.
             </li>
             <li>Marking an item Ready still needs your own link to the file, such as the export from your cap table tool.</li>
+            <li>
+              When your cap table can&apos;t be read at all, such as after too many reads or a sign in that ended, one line says why
+              under the first of the three items the room shows. Hiding that item reads the cap table again.
+            </li>
             {applicationsCapTable ? (
               <li>
                 Each application draft is offered these figures once, as one list for the whole application, and an answer that holds

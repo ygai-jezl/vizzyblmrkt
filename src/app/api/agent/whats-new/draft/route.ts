@@ -3,6 +3,8 @@ import { agentDraftWhatsNew, whatsNewAgentGate } from "@/lib/whatsNew/agentApi";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+/** A draft reads GitHub (15s at most), then sorts, writes and checks with the model: about two minutes at worst. */
+export const maxDuration = 180;
 
 /**
  * For Vizzy's draft_whats_new (NEWSLETTER_WHATS_NEW_ENABLED): a new What's new draft from a

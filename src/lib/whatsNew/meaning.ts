@@ -25,7 +25,8 @@ import { tidyLine, type WrittenLine } from "./write";
  */
 
 export const CHECK_PROMPT = { id: "whats_new.check", version: 1 } as const;
-export const CHECK_TIMEOUT_MS = 40_000;
+/** A trial on 72 real pull requests took 47s for six lines' first judge (about 20,000 characters), so 40s was too short. */
+export const CHECK_TIMEOUT_MS = 75_000;
 
 export type CheckResult = "passed" | "rewritten" | "flagged" | "unchecked";
 export type CheckProblem = "new_number" | "new_name" | "new_plan_word" | "drops_limit" | "ai_tell" | "adds" | "drops";

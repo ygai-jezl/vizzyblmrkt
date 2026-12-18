@@ -73,7 +73,7 @@ export const WHATS_NEW_WORDS = {
   copied: "Copied",
   addToNewsletter: "Add to a newsletter",
   added: "Added to the newsletter.",
-  drafting: "Drafting…",
+  drafting: "Drafting, up to two minutes…",
   loading: "Loading…",
   none: "No drafts yet. Draft What's new to read the pull requests merged since the last approved one.",
   window: (from: string, to: string, status: string) => `Pull requests merged ${from} to ${to}. ${status}.`,

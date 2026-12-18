@@ -109,7 +109,7 @@ export default function WhatsNewFromPullRequestsHelp() {
           What&apos;s new on has a card at the top.
         </li>
         <li>
-          Press <strong>{W.draft}</strong>. It takes up to a minute.
+          Press <strong>{W.draft}</strong>. It takes up to two minutes.
         </li>
         <li>
           Read the lines. Under each one is its check and the pull requests it comes from.

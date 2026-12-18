@@ -3,6 +3,8 @@ import { getWhatsNew, postDraft, whatsNewGate } from "@/lib/whatsNew/adminApi";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+/** A draft reads GitHub (15s at most), then sorts, writes and checks with the model: about two minutes at worst. */
+export const maxDuration = 180;
 
 type Params = { params: Promise<{ connectionId: string }> };
 

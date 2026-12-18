@@ -88,3 +88,103 @@ export const isBranchName = (v: string): boolean => BRANCH_RE.test(v);
  */
 export const WHATS_NEW_KINDS = ["feature", "improvement", "fix", "internal", "unclear"] as const;
 export type WhatsNewKind = (typeof WHATS_NEW_KINDS)[number];
+
+/** How many drafts a product keeps: the newest, about six months of weekly ones. */
+export const MAX_WHATS_NEW_DRAFTS = 26;
+/** Drafts a product may make in a day. */
+export const WHATS_NEW_DRAFTS_A_DAY = 10;
+
+/** Who sorted a pull request: the pre-sort's fixed rules, the model, or a person. */
+export type WhatsNewSortedBy = "code" | "ai" | "person";
+
+/**
+ * One pull request on a draft. Its full description and file names are never kept: only its title,
+ * labels, link, what it was sorted as and why, and at most 240 cleaned characters that back it.
+ */
+export interface WhatsNewDraftPull {
+  /** `owner/name#number`: what a person's tick names, the same across drafts. */
+  key: string;
+  repo: string;
+  number: number;
+  title: string;
+  url: string;
+  labels: string[];
+  kind: WhatsNewKind;
+  /** It says it ships turned off. */
+  off: boolean;
+  sortedBy: WhatsNewSortedBy;
+  /** A code for why code sorted it (the pre-sort's, or the analysis's), else null. */
+  reason: string | null;
+  why: string;
+  evidence: string;
+  /** In the section: by default (a feature or improvement that isn't off) or by a person's tick. */
+  written: boolean;
+  /** A person's tick: in, out, or null for the default. */
+  ticked: "in" | "out" | null;
+}
+
+export type WhatsNewCheck = "passed" | "rewritten" | "flagged" | "unchecked";
+
+export interface WhatsNewDraftLine {
+  id: string;
+  /** The keys of the pull requests it comes from. */
+  pulls: string[];
+  title: string;
+  text: string;
+  check: WhatsNewCheck;
+  problems: string[];
+  note: string;
+  /** The first words, when the meaning check's rewrite replaced them. */
+  original?: { title: string; text: string } | null;
+  /** A person changed it after the AI wrote it. */
+  edited?: boolean;
+}
+
+export type WhatsNewDraftStatus = "draft" | "approved" | "declined";
+
+/** What a draft's read left out, so the card can say so. */
+export interface WhatsNewDraftLeft {
+  /** Repositories read in part or not at all, with why. */
+  repos: Array<{ repo: string; cut: string }>;
+  /** Pull requests sorted without their file names. */
+  filesLeft: number;
+  /** Pull requests past the model's limit, left for a person to sort. */
+  notAnalysed: number;
+  /** The model couldn't sort them. */
+  notSorted: boolean;
+  /** The model couldn't write the lines. */
+  notWritten: boolean;
+  /** Lines dropped for naming no pull request. */
+  uncited: number;
+}
+
+/** One What's new draft for one product (regional `whats_new_drafts`). */
+export interface WhatsNewDraft {
+  id: string;
+  tenantId: string;
+  connectionId: string;
+  status: WhatsNewDraftStatus;
+  window: { from: string; to: string };
+  repos: string[];
+  pulls: WhatsNewDraftPull[];
+  /** Keys of pull requests that make one change together. */
+  groups: string[][];
+  /** The lines as the AI left them, kept for learning from a person's changes later. */
+  ai: WhatsNewDraftLine[];
+  lines: WhatsNewDraftLine[];
+  heading: string;
+  /** The section as Markdown: what Copy, Add to a newsletter and the journey block use. */
+  markdown: string;
+  left: WhatsNewDraftLeft;
+  /** The prompts and model that made it, or null when no model wrote anything. */
+  made: { promptIds: string[]; model: string } | null;
+  createdAt: string;
+  /** A user id, or "vizzy". */
+  createdBy: string;
+  updatedAt: string;
+  updatedBy: string;
+  approvedAt?: string | null;
+  approvedBy?: string | null;
+  declinedAt?: string | null;
+  declinedBy?: string | null;
+}

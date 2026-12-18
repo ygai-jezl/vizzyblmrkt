@@ -32,6 +32,7 @@ import type { BrandFont } from "@/lib/types/brandFont";
 import type { BrandAsset } from "@/lib/types/brandAsset";
 import type { ProductConnection } from "@/lib/types/productConnection";
 import type { RepoAnalysis } from "@/lib/types/repoAnalysis";
+import type { WhatsNewDraft } from "@/lib/types/whatsNew";
 import type { CatalogRevision } from "@/lib/types/catalogRevision";
 import type { ProductUser } from "@/lib/types/productUser";
 import type { ProductEvent, ConnectionDiagnostics } from "@/lib/types/productEvent";
@@ -616,6 +617,8 @@ export interface TenantRepositories {
   productConnections: TenantCollection<ProductConnection>;
   /** Lifecycle: "Learn from your repo" runs — a product map proposed from the customer's code (read-only). */
   repoAnalyses: TenantCollection<RepoAnalysis>;
+  /** What's new (NEWSLETTER_WHATS_NEW_ENABLED): a product's drafted sections from its merged pull requests, newest 26 kept. */
+  whatsNewDrafts: TenantCollection<WhatsNewDraft>;
   /** Lifecycle: the last few saved versions of each connection's catalog, for undo. */
   catalogRevisions: TenantCollection<CatalogRevision>;
   /** Lifecycle: the connected products' end users, built from ingested events. */
@@ -890,6 +893,7 @@ export function forTenant(
       t,
     ),
     repoAnalyses: new TenantCollection<RepoAnalysis>(regionalDb, "repo_analyses", t),
+    whatsNewDrafts: new TenantCollection<WhatsNewDraft>(regionalDb, "whats_new_drafts", t),
     catalogRevisions: new TenantCollection<CatalogRevision>(regionalDb, "catalog_revisions", t),
     productUsers: new TenantCollection<ProductUser>(regionalDb, "product_users", t),
     productEvents: new TenantCollection<ProductEvent>(regionalDb, "product_events", t),

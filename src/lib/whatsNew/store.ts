@@ -1,0 +1,107 @@
+import { randomUUID } from "node:crypto";
+import { forTenant } from "@/lib/tenant";
+import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import { MAX_WHATS_NEW_DRAFTS, type WhatsNewDraft, type WhatsNewDraftLine, type WhatsNewDraftPull } from "@/lib/types/whatsNew";
+
+/**
+ * What's new drafts (Work task 39), one product's at a time, through forTenant only. Drafts are
+ * found by product with one equality query and sorted here, so no index is needed; a product keeps
+ * its newest MAX_WHATS_NEW_DRAFTS. A draft changes only while it is a draft, and is approved or
+ * declined once, in a transaction (claim).
+ */
+
+export interface StoreDeps {
+  db?: FirestoreLike;
+  now?: () => Date;
+}
+
+export type StoreResult<T> = { ok: true; value: T } | { ok: false; status: number; error: string };
+
+/** A product's drafts, newest first. Reads a few more than the cap, so a draft over it is seen and removed. */
+export async function listDrafts(ctx: TenantContext, connectionId: string, deps: StoreDeps = {}): Promise<WhatsNewDraft[]> {
+  const rows = await forTenant(ctx, deps.db).whatsNewDrafts.find({ where: [["connectionId", "==", connectionId]], limit: MAX_WHATS_NEW_DRAFTS + 10 });
+  return rows.sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : a.id < b.id ? 1 : -1));
+}
+
+/** The end of the newest approved draft's window: where the next read starts. */
+export function lastApprovedEnd(drafts: readonly WhatsNewDraft[]): string | null {
+  return drafts.find((d) => d.status === "approved")?.window.to ?? null;
+}
+
+/** Drafts made in the 24 hours before `nowMs`. */
+export function draftsToday(drafts: readonly WhatsNewDraft[], nowMs: number): number {
+  const since = new Date(nowMs - 86_400_000).toISOString();
+  return drafts.filter((d) => d.createdAt >= since).length;
+}
+
+export type NewDraft = Omit<WhatsNewDraft, "id" | "tenantId" | "createdAt" | "updatedAt" | "updatedBy" | "status">;
+
+/** Save a new draft, then remove the product's drafts past the cap, oldest first. */
+export async function createDraft(ctx: TenantContext, input: NewDraft, deps: StoreDeps = {}): Promise<WhatsNewDraft> {
+  const repo = forTenant(ctx, deps.db).whatsNewDrafts;
+  const at = (deps.now?.() ?? new Date()).toISOString();
+  const id = `wnd_${randomUUID().replace(/-/g, "").slice(0, 20)}`;
+  const saved = await repo.create(id, { ...input, status: "draft", createdAt: at, updatedAt: at, updatedBy: input.createdBy });
+  const all = await listDrafts(ctx, input.connectionId, deps).catch(() => [] as WhatsNewDraft[]);
+  for (const old of all.slice(MAX_WHATS_NEW_DRAFTS)) {
+    if (old.id !== id) await repo.delete(old.id).catch(() => undefined);
+  }
+  return saved;
+}
+
+/** A product's draft by id, or null when it is another product's, another brand's or gone. */
+export async function getDraft(ctx: TenantContext, connectionId: string, id: string, deps: StoreDeps = {}): Promise<WhatsNewDraft | null> {
+  const d = await forTenant(ctx, deps.db).whatsNewDrafts.getById(id);
+  return d && d.connectionId === connectionId ? d : null;
+}
+
+export interface DraftEdit {
+  pulls?: WhatsNewDraftPull[];
+  lines?: WhatsNewDraftLine[];
+  heading?: string;
+  markdown?: string;
+}
+
+/** Change a draft while it is still a draft. */
+export async function updateDraft(ctx: TenantContext, connectionId: string, id: string, edit: DraftEdit, by: string, deps: StoreDeps = {}): Promise<StoreResult<WhatsNewDraft>> {
+  return change(ctx, connectionId, id, deps, (d) => (d.status === "draft" ? { ...edit, updatedAt: at(deps), updatedBy: by } : null));
+}
+
+/** Approve a draft, once: its section can then go into a newsletter or a journey email. */
+export async function approveDraft(ctx: TenantContext, connectionId: string, id: string, by: string, deps: StoreDeps = {}): Promise<StoreResult<WhatsNewDraft>> {
+  return change(ctx, connectionId, id, deps, (d) => {
+    if (d.status !== "draft" || !d.markdown.trim()) return null;
+    const now = at(deps);
+    return { status: "approved", approvedAt: now, approvedBy: by, updatedAt: now, updatedBy: by };
+  });
+}
+
+/** Decline a draft, once. */
+export async function declineDraft(ctx: TenantContext, connectionId: string, id: string, by: string, deps: StoreDeps = {}): Promise<StoreResult<WhatsNewDraft>> {
+  return change(ctx, connectionId, id, deps, (d) => {
+    if (d.status !== "draft") return null;
+    const now = at(deps);
+    return { status: "declined", declinedAt: now, declinedBy: by, updatedAt: now, updatedBy: by };
+  });
+}
+
+const at = (deps: StoreDeps) => (deps.now?.() ?? new Date()).toISOString();
+
+async function change(
+  ctx: TenantContext,
+  connectionId: string,
+  id: string,
+  deps: StoreDeps,
+  plan: (d: WhatsNewDraft) => Partial<WhatsNewDraft> | null,
+): Promise<StoreResult<WhatsNewDraft>> {
+  const repo = forTenant(ctx, deps.db).whatsNewDrafts;
+  let why: "not_found" | "not_a_draft" | "empty" = "not_found";
+  const done = await repo.claim(id, (d) => {
+    if (d.connectionId !== connectionId) return null;
+    const patch = plan(d);
+    if (!patch) why = d.status !== "draft" ? "not_a_draft" : "empty";
+    return patch;
+  });
+  if (done) return { ok: true, value: done };
+  return { ok: false, status: why === "not_found" ? 404 : 409, error: why };
+}

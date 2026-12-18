@@ -442,19 +442,24 @@ export const SPELLED_EMAIL = /[\p{L}\p{N}._%+-]+[ \t]+at[ \t]+[\p{L}\p{N}-]+(?:[
 export const ADDRESSES = identityScrubber({});
 
 /** An address with only its words written as names left ("Priya (at) kestrel (dot) vc" as "Priya"). */
-const capitalsOf = (address: string): string =>
-  address.replace(/[\p{L}\p{N}._%+-]+|[^\p{L}\p{N}._%+-]/gu, (w) => (/^\p{Lu}/u.test(w) ? w : " ".repeat(w.length)));
+const capitalsOf = (address: string): string => address.replace(/[\p{L}\p{M}]+|[^\p{L}\p{M}]/gu, (w) => (/^\p{Lu}/u.test(w) ? w : " ".repeat(w.length)));
 
 /**
  * A text without what the model never sees, before its words are read: addresses, links and
  * handles, so a link's lower case "acme" says nothing about "Acme". Only those: words joined by a dot
  * or an "@" that are none of them ("day.Priya", "thanks@Priya") reach the model, so they are read.
- * An address in any shape, typed, bracketed or spelled out, keeps its words written as names, so a
- * rule naming them is still refused ("Priya (at) kestrel (dot) vc"); its lower case words say
- * nothing about case.
+ * An address typed with an "@" goes whole, as it always did ("Contact@Clinicly.es"). One in any
+ * other shape, bracketed, encoded, full width or spelled out, keeps its words written as names, as
+ * when it was read as words, so a rule naming them is still refused ("Priya (at) kestrel (dot) vc",
+ * "Priya%40kestrel.vc"); its lower case words say nothing about case.
  */
 const unseen = (text: string): string =>
-  ADDRESSES(text.replace(EMAIL_LIKE, capitalsOf).replace(SPELLED_EMAIL, capitalsOf))
+  ADDRESSES(
+    text
+      .replace(/[＠﹫]/gu, " ")
+      .replace(EMAIL_LIKE, (m) => (m.includes("@") ? " ".repeat(m.length) : capitalsOf(m)))
+      .replace(SPELLED_EMAIL, capitalsOf),
+  )
     .replace(/\[email\]/g, " ")
     .replace(LINK, " ")
     .replace(HANDLE, " ");
@@ -582,16 +587,14 @@ function tokenOf(line: string, w: Word): string {
 }
 
 /**
- * Whether a word sits in a token shaped like a link or an address: an "@" between letters or
- * digits, or a dot before a lower case letter ("clinicly.es"). Not a name joined by a dot
- * ("Zoë.Smith") or a figure ("2.1%/mo").
+ * Letters, digits, underscores and hyphens joined by dots, as the reader took them out before it
+ * read words joined by a dot ("clinicly.es", "2.1", "Traction_Report.pdf", "CLINICLY.ES"). Its
+ * letters are a-z only, so it stops at an accent ("Zoë.Smith" is not one).
  */
-function inLink(line: string, w: Word): boolean {
-  return /[\p{L}\p{N}]@[\p{L}\p{N}]|\p{L}\.\p{Ll}/u.test(tokenOf(line, w));
-}
-
-/** A file name's ending: its words are a file's, not a name's ("Traction_Report.pdf"). */
-const FILE_ENDING = /\.(?:pdf|docx?|xlsx?|csv|pptx?|key|numbers|pages|txt|md|rtf|odt|ods|odp|png|jpe?g|gif|webp|heic|svg|mp4|mov|zip)$/iu;
+const DOTTED = /\b[\w-]+(?:\.[\w-]+)+\b(?:\/\S*)?/g;
+const FILE_TYPES = "pdf|docx?|xlsx?|csv|pptx?|key|numbers|pages|txt|md|rtf|odt|ods|odp|png|jpe?g|gif|webp|heic|svg|mp4|mov|zip";
+/** A file name's ending, in lower case or in capitals ("Traction_Report.pdf", "DECK.PDF"; not "Zoë.Numbers"). */
+const FILE_ENDING = new RegExp(String.raw`\.(?:${FILE_TYPES})$|\.(?:${FILE_TYPES.toUpperCase()})$`);
 
 /**
  * The words in these intros written as names, folded, with phrases of plain words that are a name
@@ -603,18 +606,18 @@ export function namedWords(sides: readonly IntroSide[]): Set<string> {
   const unsure = new Set<string>();
   const read = (text: string, subject: boolean, cased: boolean) => {
     for (const line of unseen(text).split("\n")) {
-      // A file name's words are never read, as names or as plain words ("Traction_Report.pdf").
-      const words = wordsOf(line).filter((w) => !FILE_ENDING.test(tokenOf(line, w)));
+      const dotted = [...line.matchAll(DOTTED)].map((m) => ({ from: m.index, to: m.index + m[0].length, file: FILE_ENDING.test(m[0]) }));
+      const within = (w: Word, file: boolean) => dotted.some((d) => (!file || d.file) && w.at >= d.from && w.at < d.to);
+      // A file name's words are never read, as names or as plain words, as before ("Traction_Report.pdf").
+      const words = wordsOf(line).filter((w) => !within(w, true));
       // A text written in lower case throughout ("hey tom, priya and i…") says nothing about a word's
       // case, nor does a word joined to another as in a handle or a file name ("priya.okonkwo").
       if (cased) for (const w of words) if (lowerCase(w.base) && !joined(line, w)) lower.add(w.f);
       // A line of one to three capitalised words, such as a sign off's name.
-      // A word in a link or address beside it doesn't count ("Will — clinicly.es"); a symbol or a
-      // figure does ("-Will", "Churn: 2.1%/mo"), as before. A word before a colon is a label
-      // ("Website: clínicly.es").
-      const own = words.filter((w) => !inLink(line, w));
-      const label = own.some((w) => /^[ \t]*:/u.test(line.slice(w.at + w.raw.length)));
-      const nameLine = !subject && !label && own.length > 0 && own.length <= 3 && own.every((w) => capitalised(w.base));
+      // Words joined by dots beside it don't count ("Will — clinicly.es", "Churn: 2.1%/mo"); a symbol
+      // does ("-Will", "Priya :)"), as before.
+      const own = words.filter((w) => !within(w, false));
+      const nameLine = !subject && own.length > 0 && own.length <= 3 && own.every((w) => capitalised(w.base));
       words.forEach((w, i) => {
         if (!capitalised(w.base) || COMMON.has(w.f)) return;
         const prev = words[i - 1];

@@ -957,3 +957,74 @@ describe("names in bracketed addresses, names joined by a dot beside an accent, 
     for (const line of ["Churn figures go last.", "Retention before growth.", "Website link goes last."]) expect(namesSomeone(line, names, named), line).toBe(false);
   });
 });
+
+describe("sign offs with a smiley or a label, names beside a file name, links in capitals, and addresses in other shapes", () => {
+  // Made-up investors: Ada Testwell and Ben Testcroft. Priya, Will and Zoë are made-up people the intros mention.
+  const records = [
+    { id: "ct_0", name: "Ada Testwell", email: null, firm: "Meadow Seed Fund", routeIn: "" },
+    { id: "ct_1", name: "Ben Testcroft", email: null, firm: "", routeIn: "" },
+  ];
+  const names = introNamesFrom(records);
+  const toSide = (body: string) => ({ channel: "linkedin" as const, subject: "", body, offered: { subject: "", body: "Hi there, we build clinic scheduling. Open to a call?" } });
+  const ask = "Hi Ben, we fill empty slots for physio clinics. Ask priya for the deck. Coffee next week?";
+  const check = (body: string, rule: string, lower = ask) => {
+    const named = namedIn(names, [toSide(body), toSide(lower)]);
+    const seen = (i: number, text: string) => scrubIntroText(text, names.people.get(`ct_${i}`)!, names, named, names.own.get(`ct_${i}`));
+    return { refused: namesSomeone(rule, names, named), seen: seen(0, body), lower: seen(1, lower) };
+  };
+
+  it("reads a sign off's name beside a smiley, or after a label, as a name", () => {
+    for (const end of ["Priya :)", "Priya :D", "From: Priya", "Intro: Priya"]) {
+      const body = `Hi Ada, we fill empty slots for physio clinics. Worth a call next week?\n${end}`;
+      const { refused, seen, lower } = check(body, "Sign off as Priya.");
+      expect(seen, end).not.toContain("Priya");
+      expect(lower, end).toContain("Ask [name] for the deck.");
+      expect(refused, end).toBe(true);
+    }
+    const will = "Hi Ada, we will fill your empty slots. Worth a call next week?\nWill :)";
+    const one = namedIn(names, [toSide(will)]);
+    expect(scrubIntroText(will, names.people.get("ct_0")!, names, one, names.own.get("ct_0"))).toMatch(/\n\[name\] :\)$/);
+    expect(namesSomeone("Sign off as Will.", names, one)).toBe(true);
+  });
+
+  it("reads a name beside a file name, or before a word after a dot, as a name", () => {
+    const cases: [string, string][] = [
+      ["Hi Ada, I attached Zoë_Okafor_CV.pdf for context.", "zoë"],
+      ["Hi Ada, see Priya’s_notes.pdf for context.", "priya"],
+      ["Hi Ada, the deck from Priya/Traction.pdf is attached.", "priya"],
+      ["Hi Ada, I spoke to Zoë.Numbers are strong.", "zoë"],
+    ];
+    for (const [body, who] of cases) {
+      const lower = `Hi Ben, we fill empty slots for physio clinics. Ask ${who} for the deck. Coffee next week?`;
+      const name = who === "zoë" ? "Zoë" : "Priya";
+      const { refused, seen } = check(body, `Mention ${name} first.`, lower);
+      expect(seen, body).not.toContain(name);
+      expect(refused, body).toBe(true);
+    }
+  });
+
+  it("reads a sign off's name beside a link in capitals as a name", () => {
+    for (const end of ["Priya — CLINICLY.ES", "Priya | clinicly.ES"]) {
+      const body = `Hi Ada, we fill empty slots for physio clinics. Worth a call next week?\n${end}`;
+      const { refused, lower } = check(body, "Mention Priya first.");
+      expect(lower, end).toContain("Ask [name] for the deck.");
+      expect(refused, end).toBe(true);
+    }
+  });
+
+  it("reads a name in an address typed with an encoded or full width @ as a name, and never one typed with an @", () => {
+    for (const address of ["Priya%40kestrel.vc", "Priya＠kestrel.vc"]) {
+      const body = `Hi Ada, my advisor is reachable at ${address} for the deck. Worth a call?`;
+      const { refused, lower } = check(body, "Mention Priya first.");
+      expect(lower, address).toContain("Ask [name] for the deck.");
+      expect(refused, address).toBe(true);
+    }
+    const typed = [
+      "Hi Ada, we fill empty slots for physio clinics. Worth a call?\nJez | Contact@Clinicly.es",
+      "Hi Ben, write to Traction@clinicly.es for the data room, and our traction is in the deck. Coffee next week?",
+    ];
+    const named = namedIn(names, typed.map(toSide));
+    for (const line of ["Contact details go last.", "Traction before team."]) expect(namesSomeone(line, names, named), line).toBe(false);
+    expect(namesSomeone("Sign off as Jez.", names, named)).toBe(true);
+  });
+});

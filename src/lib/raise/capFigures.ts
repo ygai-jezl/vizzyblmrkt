@@ -175,9 +175,11 @@ const fi = (w: keyof typeof FI, before = "") => FI[w].split(" ").map((x) => befo
  * singular after a number and agrees in every other case, always in the singular (FI). Left out:
  * short forms that are other words after a number ("12 t" and Swedish "12 tn" are tonnes), "real"
  * and "won", which are English words ("reais" and "Brazilian real" are read), and Chinese,
- * Japanese and Korean scales other than as HAN reads them. mm, mn, mill, md, mds, mdr and mia
- * count only with a currency, and "mil" is read both ways (see digitsFound). mln, Mln. and mln.,
- * the standard short form in Polish, Dutch, Italian and others, is a million for a count too.
+ * Japanese and Korean scales other than as HAN reads them. mm, mn, md, mds, mdr, mia and "mill"
+ * with no dot count only with a currency, and "mil" is read both ways (see digitsFound). mln, Mln.
+ * and mln., the standard short form in Polish, Dutch, Italian and others, and "mill." with its dot,
+ * the short form in Norwegian and Spanish, are a million for a count too. Polish "dol." is dollars,
+ * as the press writes it ("24,6 mln dol.").
  */
 export const FIGURE_WORDS: Readonly<Record<string, FigureWords>> = {
   en: {
@@ -303,7 +305,7 @@ export const FIGURE_WORDS: Readonly<Record<string, FigureWords>> = {
     million: ["milion", "miliona", "milionowi", "milionem", "milionie", "miliony", "milionów", "milionom", "milionami", "milionach", "mln."],
     billion: ["miliard", "miliarda", "miliardowi", "miliardem", "miliardzie", "miliardy", "miliardów", "miliardom", "miliardami", "miliardach", "mld."],
     money: {
-      $: ["dolar", "dolara", "dolarowi", "dolarem", "dolarze", "dolary", "dolarów", "dolarom", "dolarami", "dolarach"],
+      $: ["dolar", "dolara", "dolarowi", "dolarem", "dolarze", "dolary", "dolarów", "dolarom", "dolarami", "dolarach", "dol."],
       USD: ["dolar amerykański", "dolara amerykańskiego", "dolary amerykańskie", "dolarów amerykańskich"],
       EUR: ["euro"],
       PLN: [
@@ -594,6 +596,8 @@ const UNIT_WORDS = [
   "млрд\\.?", "миллиард(?:а|ов)?", "мільярд(?:а|ів)?",
   "آلاف", "ألف", "الف", "ملايين", "مليون", "مليارات", "مليار", "بليون",
   "crs?\\.?", "lacs?", "mio\\.?", "mln\\.?", "mill\\.?", "mil\\.?", "mi", "bil\\.?", "bln\\.?", "bi", "mm", "mn\\.?", "bn\\.?", "k", "m", "b", "l",
+  // Pence, spelled out, or "p" right after the number (see digitsFound).
+  "pence", "p",
 ].join("|");
 /** Chinese, Japanese and Korean scales, longest first: the big ones, then 千 and 천, which are checked against what follows them. */
 const CJK_BIG = ["千万", "千萬", "百万", "百萬", "천만", "백만", "万", "萬", "億", "亿", "만", "억"].join("|");
@@ -744,7 +748,7 @@ const LABEL = new RegExp(
   `(?<![\\p{L}\\d$])(?<open>[(\\[]${H}?)?(?:(?<scaleA>${LABEL_SCALE})${H}?(?:(?:de|di)${H}|d['\\u2019])?)?(?:(?<code>${CODES})|(?<sign>(?:us|ca|au|nz|hk|[casr])\\$|${SIGN}))?(?:${H}?,?${H}?(?<scaleB>${LABEL_SCALE}))?${H}?[)\\]]?${H}?:${H}*$`,
   "iud",
 );
-function labelOf(text: string, numAt: number): { pre?: Code; unit: string } | null {
+function labelOf(text: string, numAt: number): { pre?: Code; unit: string; dotted?: boolean } | null {
   const from = Math.max(0, numAt - 40);
   const line = text.slice(from, numAt);
   const m = LABEL.exec(line.slice(line.search(/[^\r\n\u2028\u2029]*$/)));
@@ -758,7 +762,7 @@ function labelOf(text: string, numAt: number): { pre?: Code; unit: string } | nu
   const span = ix.code ?? ix.sign;
   const pre = said && span && currencyOf(said) ? { text: said, at: base + span[0], end: base + span[1] } : undefined;
   if (!pre && !(scale && g.open)) return null;
-  return { pre, unit: scaleKey(scale ?? "") };
+  return { pre, unit: scaleKey(scale ?? ""), ...(scale?.trimEnd().endsWith(".") ? { dotted: true } : {}) };
 }
 
 /**
@@ -896,6 +900,7 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
     if (notAFigureAfter(text, unitSpan ? unitSpan[1] : expEnd, !pre && !unitSpan, !unitSpan && n.grouped && intDigits >= 7)) continue;
     // A label's scale counts for a number with no scale of its own, as if written after a space.
     const unitRaw = (g.unit ?? g.cjk ?? g.cent ?? "").toLowerCase().replace(/[\s.]/g, "") || (label?.unit ?? preFused);
+    const dotted = g.unit ? g.unit.trimEnd().endsWith(".") : !!label?.dotted;
     // A short unit written full width ("１０ｍ") is a length or a size, as after a space.
     const gap = !!g.gap || (!!ix.unit && wide(ix.unit[0])) || !unitSpan;
     const num = g.num!;
@@ -916,7 +921,11 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
         let unit = unitRaw;
         // A short unit after a space or a hyphen, or mm, mn, mil, mill, mi, bi and bin, is a scale only with a currency (mi and bi only in reals or US$),
         // Cr, L or lacs only with rupees, and a count after a rupee code takes no Indian scale.
-        if (unit && ((!currency && (NEEDS_CURRENCY.has(unit) || (SHORT_UNITS.has(unit) && gap))) || (RUPEES_ONLY.has(unit) && currency !== "INR") || (!currency && how.rupeeSaid && INDIAN.has(unit)))) unit = "";
+        // "mill." with its dot is a million for a count too, as mln is ("8,46 mill. aksjer"); "mill" with none needs a currency.
+        const needsCurrency = NEEDS_CURRENCY.has(unit) && !(unit === "mill" && dotted);
+        if (unit && ((!currency && (needsCurrency || (SHORT_UNITS.has(unit) && gap))) || (RUPEES_ONLY.has(unit) && currency !== "INR") || (!currency && how.rupeeSaid && INDIAN.has(unit)))) unit = "";
+        // "42p" is pence only right after the number, with a per share word near ("Strike price: 42p", "42p per share"), as "1080p", "4K 60p" and "page 42p" are not; "42 pence" always is.
+        if (unit === "p" && (gap || !unitSpan || !perShareNear(text, { at: numAt, end: unitSpan[1] }))) unit = "";
         // An m with a square or a cube right after it and no currency is an area or a volume ("10m²", "120m²", "10m³"); a footnote after money stays ("$12M²").
         if (unit === "m" && !currency && unitSpan && /^[\u00b2\u00b3]/.test(text.charAt(unitSpan[1]))) unit = "";
         if (BRAZILIAN.has(unit) && currency !== "BRL" && !(currency === "USD" && /^us\$$/i.test(pre?.text.trim() ?? ""))) unit = "";
@@ -925,6 +934,7 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
         // "grand" is a thousand in money only with a currency or at the end of a clause ("We raised 12 grand.", "$12 grand in SAFEs"); before a word it is a word ("12 grand openings", "24 Grand Prix weekends").
         if (unit === "grand" && !currency && !(unitSpan && CLAUSE_END.test(text.slice(unitSpan[1], unitSpan[1] + 8)))) unit = "";
         const end = unit && unitSpan ? unitSpan[1] : expEnd;
+        const pence = unit === "p" || unit === "pence";
         // "12 Mkr" says kronor and "198,5 MSEK" Swedish kronor: a currency before it that it narrows gives way, another wins.
         if (FUSED[unit]) currency = currencyBetween(currency, FUSED[unit]![1]);
         // "12 grand." is money in some currency.
@@ -938,9 +948,15 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
             scale = 0.01;
             currency = currency ?? (unit.startsWith("us") ? "USD" : ANY);
           }
+          // Pence are hundredths of a pound: "42p" and "42 pence" are GBP 0.42.
+          if (pence) {
+            scale = 0.01;
+            currency = currency ?? "GBP";
+          }
           const big = scale >= 1e3 && !post && !share && !percent ? scale : undefined;
           // Money only from a code that is a word too is weak, unless a scale, a group of thousands or cents say it is money.
-          const weak = how.weakCode && currency !== null && !(scale >= 1e3 || n.grouped || n.decimals === 2);
+          // So are pence, as "12 pence" is no cap figure without a per share word ("Strike: 42 pence per share").
+          const weak = pence || (how.weakCode && currency !== null && !(scale >= 1e3 || n.grouped || n.decimals === 2));
           readings.push({ value: n.value * tens * scale, precision: 10 ** -n.decimals * tens * scale, currency, percent, perShare: !!share, decimals: n.written, ...(weak ? { weak } : {}), ...(big ? { big } : {}), ...(scale > 1 ? { scale } : {}) });
           // One dot group is a decimal or a group of thousands ("410.000 Optionen", "750.000 €"): read both. The second is weak like a bare number, as nothing says which it is.
           // More dotted parts after it make an address or a version ("192.168.1.1", "1.234.5"), never thousands,

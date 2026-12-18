@@ -1352,12 +1352,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["KRW:12000000000", "\uae30\uc5c5\uac00\uce58 120 \uc5b5 \uc6d0"], // Known limit: a space before a Korean scale.
   ["HUF:1500000", "1,5 milli\u00f3 forint"], // Known limit: Hungarian, not a brand language.
   ["C124", "twelve crore forty lakh"], // Known limit: crore and lakh in words.
-  ["USD:24600000", "Wycena po rundzie: 24,6 mln dol."],
-  ["FD846", "Fullt utvannet: 8,46 mill. aksjer"],
-  ["FD846", "Totalmente diluido: 8,46 mill. de acciones"],
-  ["G042", "Our EMI options have an exercise price of 42p per share."],
-  ["G042", "Strike price: 42p"],
-  ["G042", "Strike: 42 pence per share"],
   ["NOK:145000000", "Verdsettelse: 0,145 milliarder kroner"],
   ["BRL:52000000", "Valuation: R$ 0,052 bilh\u00e3o"],
   ["PLN:42300000", "Wycena (mln z\u0142): 42,3"],

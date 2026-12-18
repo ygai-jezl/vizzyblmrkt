@@ -816,10 +816,38 @@ describe("firms named by initials, links and handles in any script and length, a
     expect(namesSomeone("Say early that Priya suggested the intro.", names, named)).toBe(true);
   });
 
-  it("keeps Title Case sign offs and seasonal greetings after a first word", () => {
-    for (const rule of ["Reserve Kind Regards for formal notes.", "Evita Muchas Gracias al final.", "Termina Con Un Saludo.", "Open with Happy New Year in January."])
-      expect(namesSomeone(rule, names, named), rule).toBe(false);
-    for (const example of ["Distinti Saluti,\n[name]", "Merry Christmas, [name]. Worth a call in January?", "Feliz Navidad, [name]. ¿Hablamos en enero?"])
-      expect(namesSomeone(example, names, named, { example: true }), example).toBe(false);
+  it("keeps Title Case sign offs after a first word, but not a name with a sign off word for a surname", () => {
+    for (const rule of ["Reserve Kind Regards for formal notes.", "Evita Muchas Gracias al final.", "Termina Con Un Saludo."]) expect(namesSomeone(rule, names, named), rule).toBe(false);
+    expect(namesSomeone("Distinti Saluti,\n[name]", names, named, { example: true })).toBe(false);
+    // Best is a surname too ("Mark Best"); seasonal words are names too ("Marco Natale"), so a Title Case greeting with one is refused.
+    for (const line of ["Mark Best is a warm route: name him.", "Feliz Navidad, [name]. ¿Hablamos en enero?"]) expect(namesSomeone(line, names, named, { example: true }), line).toBe(true);
+  });
+});
+
+describe("names that are seasonal words, and a sign off's name beside an address or a link", () => {
+  // Made-up investors: Ada Testwell (at Holiday Ventures, through Marco Natale) and Ben Testcroft.
+  // Ana Feliz is a made-up person the intros mention; Will signs off.
+  const records = [
+    { id: "ct_0", name: "Ada Testwell", email: null, firm: "Holiday Ventures", routeIn: "Intro via Marco Natale" },
+    { id: "ct_1", name: "Ben Testcroft", email: null, firm: "", routeIn: "" },
+  ];
+  const names = introNamesFrom(records);
+  const toSide = (body: string) => ({ channel: "linkedin" as const, subject: "", body, offered: { subject: "", body: "Hi there, we build clinic scheduling. Open to a call?" } });
+  const sent = [
+    "Hi Ada, I met Ana Feliz at the clinic summit, and marco natale says hi. I loved the holiday team's note. Worth a call?",
+    "Hi Ben, we help physio clinics fill empty slots and we will show you the numbers. Worth a call?\nWill | will@clinicly.example.test",
+    "Hi Ben, we help physio clinics fill empty slots and we will show you the numbers. Worth a call?\nWill — clinicly.es",
+  ];
+  const named = namedIn(names, sent.map(toSide));
+  const seen = (i: number, text: string) => scrubIntroText(text, names.people.get(`ct_${i}`)!, names, named, names.own.get(`ct_${i}`));
+
+  it("takes out a name, introducer or firm that is a seasonal word", () => {
+    expect(seen(0, sent[0]!)).toBe("Hi [name], I met [name] [name] at the clinic summit, and [name] [name] says hi. I loved the [name] team's note. Worth a call?");
+    for (const line of ["Mention that Feliz suggested the intro.", "Natale intros land well: name him first."]) expect(namesSomeone(line, names, named), line).toBe(true);
+  });
+
+  it("reads a sign off's name beside an address or a link as a name", () => {
+    expect(seen(1, sent[1]!)).toMatch(/\n\[name\] \| \[email\]$/);
+    expect(seen(1, sent[2]!)).toMatch(/\n\[name\] — /);
   });
 });

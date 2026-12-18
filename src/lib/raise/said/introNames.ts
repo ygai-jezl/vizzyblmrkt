@@ -118,7 +118,6 @@ const COMMON = new Set(
     "follow reply replies thread nudge chase new old big small real true key main top latest recent early late " +
     // Days, months, languages and the raise's own words.
     "monday tuesday wednesday thursday friday saturday sunday january february july september october november december " +
-    "year christmas xmas merry holidays holiday navidad natale natal feliz buon feestdagen prettige " +
     "english british american linkedin email re fwd fw ps series seed pre round raise raising deck founder founders investor investors one two three " +
     // Titles, which go before a name and are not one.
     "mr mrs ms miss mx dr prof sir madam herr frau senor senora sr sra srta monsieur madame mme mlle signor signora senhor senhora meneer mevrouw dhr mevr " +
@@ -449,6 +448,7 @@ export const ADDRESSES = identityScrubber({});
  */
 const unseen = (text: string): string =>
   ADDRESSES(text)
+    .replace(/\[email\]/g, " ")
     // A spelled out address keeps its words written as names, so a rule naming them is still refused
     // ("Priya at Kestrel dot vc"); its lower case words say nothing about case.
     .replace(SPELLED_EMAIL, (m) => m.replace(/[\p{L}\p{N}._%+-]+/gu, (w) => (/^\p{Lu}/u.test(w) ? w : " ".repeat(w.length))))
@@ -482,9 +482,9 @@ const GREETING = new Set(
  * word that is a greeting ("Morgen", "Cheers"), which the model sees in lower case.
  */
 const GREETING_NAMES = new Set([...GREETING].filter((f) => OTHER_EVERYDAY.has(f)));
-/** Greetings and sign offs in Title Case, for a run of capitals that is one ("Reserve Kind Regards", "Distinti Saluti", "Hartelijke Groeten"). */
+/** Greetings and sign offs in Title Case, for a run of capitals that is one ("Reserve Kind Regards", "Distinti Saluti", "Hartelijke Groeten"); not "best", a surname too. */
 const CLOSINGS = new Set(
-  [...GREETING, ..."regards best warmest warmly kindest sincerely yours respectfully gracias grazie saluti saludo saludos groeten cordialement salutations atentamente atenciosamente cordiali cordialmente abrazos abracos".split(" ")].map(foldWord),
+  [...GREETING, ..."regards warmest warmly kindest sincerely yours respectfully gracias grazie saluti saludo saludos groeten cordialement salutations atentamente atenciosamente cordiali cordialmente abrazos abracos".split(" ")].map(foldWord),
 );
 /** A sign off, for a name after its comma or line break ("Best,\ntom"): the greetings and a few more. */
 const SIGN_OFF = new Set([...GREETING, ...["best", "regards", "warmest", "warmly", "kindest", "sincerely", "yours"].map(foldWord)]);
@@ -588,7 +588,9 @@ export function namedWords(sides: readonly IntroSide[]): Set<string> {
       // case, nor does a word joined to another as in a handle or a file name ("priya.okonkwo").
       if (cased) for (const w of words) if (lowerCase(w.base) && !joined(line, w)) lower.add(w.f);
       // A line of one to three capitalised words, such as a sign off's name.
-      const nameLine = !subject && words.length > 0 && words.length <= 3 && words.every((w) => capitalised(w.base));
+      // A word in a link or file name beside it doesn't count ("Will — clinicly.es").
+      const own = words.filter((w) => !joined(line, w));
+      const nameLine = !subject && own.length > 0 && own.length <= 3 && own.every((w) => capitalised(w.base));
       words.forEach((w, i) => {
         if (!capitalised(w.base) || COMMON.has(w.f)) return;
         const prev = words[i - 1];

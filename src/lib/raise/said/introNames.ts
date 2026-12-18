@@ -364,6 +364,16 @@ export function fieldNames(
   }
   for (const [i, w] of wordsOf(person.name).entries()) {
     const f = w.f;
+    // A surname cut at an elision ("D'Amico" read as "amico") counts by its whole fold in any case, as
+    // before, and its stem, often a plain word ("amico", "heureux"), only written with a capital mid
+    // sentence; the model never sees the stem (`takeOut`), so "Usa un tono da amico." and an example
+    // with "je serais heureux" stay.
+    if (w.at > w.from && w.alt) {
+      names.any.add(w.alt);
+      names.mid.add(f);
+      takeOut.add(f);
+      continue;
+    }
     // Only a first name is greeted or addressed by; a surname that is a word ("Short", "Price") counts only mid sentence.
     const greets = (g: string) => {
       if (i === 0) names.greeted.add(g);
@@ -435,9 +445,10 @@ export function fieldNames(
   // ("Tom" from "Tom introduced us over email last week", nothing from "LinkedIn message").
   const asPerson = introducer.filter((w) => (capitalised(w.base) || caseless(w.base)) && !COMMON.has(w.f));
   // Their name for the check on what the model writes, without particles, so "de la" alone names nobody.
+  // A surname cut at an elision goes whole, as before ("D'Amico", not "Amico").
   const checkName = wordsOf(person.name)
     .filter((w) => !lowerCase(w.base) && !NAME_WORDS.has(w.f))
-    .map((w) => w.base)
+    .map((w) => `${person.name.slice(w.from, w.at)}${w.base}`)
     .join(" ");
   return { names, takeOut, takeOutCap, own, introducer: asPerson.map((w) => w.base).join(" "), checkName };
 }
@@ -810,14 +821,15 @@ export function holdsNameRun(text: string, opts: { subject?: boolean } = {}): bo
     const subject = opts.subject && n === 0 && !/[.!?]\s*$/.test(line);
     if (subject && words.length >= 4 && words.filter((w) => capitalised(w.base)).length >= words.length * 0.75) continue;
     for (const run of runsOf(line, words)) {
-      // A plain word starting the sentence is the sentence's, not the name's ("Use Oxford commas"); a
-      // greeting is a plain word here ("Comece com Bom Dia"), and a name beside one still counts.
-      // So is any first word before a greeting and only plain words ("Usa Hola en LinkedIn", "Évitez Cher");
+      // A plain word starting the sentence is the sentence's, not the name's ("Use Oxford commas"). A
+      // greeting elsewhere in a run counts, as before, as it may be a name ("Kara Long"), so "Comece
+      // com Bom Dia" is refused. So is any first word before a greeting and only plain words ("Usa Hola en LinkedIn", "Évitez Cher");
       // not before plain words alone, which may be a surname or a firm's ending ("Chen Long", "Kestrel Seed").
       const rest = run.slice(1);
-      const plainRest = rest.some((w) => CLOSINGS.has(w.f)) && rest.every((w) => COMMON.has(w.f) || CLOSINGS.has(w.f));
+      // A greeting that is no plain word may be a surname ("Marco Gentile", "Ana Caro"), so it keeps the first word.
+      const plainRest = rest.some((w) => CLOSINGS.has(w.f)) && rest.every((w) => COMMON.has(w.f) || (CLOSINGS.has(w.f) && !GREETING.has(w.f)));
       const named = atStart(line, run[0]!.at) && (COMMON.has(run[0]!.f) || plainRest) ? run.slice(1) : run;
-      if (named.length >= 2 && named.some((w) => !COMMON.has(w.f) && !GREETING.has(w.f))) return true;
+      if (named.length >= 2 && named.some((w) => !COMMON.has(w.f))) return true;
     }
   }
   return false;

@@ -684,8 +684,10 @@ describe("names in handles and file names, firm words that are greetings, and sm
     expect(namesSomeone("Best,\ndan", names, named, { example: true })).toBe(true);
   });
 
-  it("keeps a greeting in capitals, a small Italian word that is a name, and a Dutch rule the pairs start a sentence with", () => {
-    for (const rule of ["Comece com Bom Dia e o nome.", "Dai del lei all'investitore.", "Niet meer dan drie zinnen."]) expect(namesSomeone(rule, names, named), rule).toBe(false);
+  it("keeps a small Italian word that is a name and a Dutch rule the pairs start a sentence with, and refuses a greeting in capitals that may be a surname", () => {
+    for (const rule of ["Dai del lei all'investitore.", "Niet meer dan drie zinnen."]) expect(namesSomeone(rule, names, named), rule).toBe(false);
+    // "Dia" is a name too, so two words in capitals with it may be a person ("Kara Long"), as before.
+    expect(namesSomeone("Comece com Bom Dia e o nome.", names, named)).toBe(true);
   });
 });
 
@@ -736,8 +738,10 @@ describe("quoted sign offs, names beside digits and symbols, French and Italian 
   });
 
   it("keeps rules and examples with greetings in other languages, and surnames that are plain words", () => {
-    for (const rule of ["Usa Hola en LinkedIn.", "Évitez Cher en ouverture.", "Gebruik Hoi op LinkedIn.", "Usa Caro con chi conosci già.", "Apri con Caro, poi il nome.", "Houd het kort.", "Kom snel ter zake.", "Es bueno cerrar con una pregunta."])
+    for (const rule of ["Usa Hola en LinkedIn.", "Évitez Cher en ouverture.", "Gebruik Hoi op LinkedIn.", "Apri con Caro, poi il nome.", "Houd het kort.", "Kom snel ter zake.", "Es bueno cerrar con una pregunta."])
       expect(namesSomeone(rule, names, named), rule).toBe(false);
+    // "Caro" is a surname too ("Ana Caro"), so a capitalised word before it may be a first name, as before.
+    expect(namesSomeone("Usa Caro con chi conosci già.", names, named)).toBe(true);
     for (const example of ["Caro [name], ti va una chiamata?", "Olá [name], ajudamos clínicas a preencher horários vazios. Uma chamada?"]) expect(namesSomeone(example, names, named, { example: true }), example).toBe(false);
   });
 });
@@ -1248,5 +1252,34 @@ describe("a surname after an apostrophe written one way in one intro and another
     expect(scrub(named, 1, bodies[1]!)).not.toMatch(/d'sa/i);
     expect(namesSomeone("Thank D'Sa for the intro.", names, named)).toBe(true);
     expect(namesSomeone("Hi [name], d'sa suggested I write.", names, named, { example: true })).toBe(true);
+  });
+});
+
+describe("two word names with a greeting in them, and investor surnames cut at an apostrophe", () => {
+  // Made-up investors: Ada Testwell, Ben Testcroft, Lisa D'Amico and Marc L'Heureux. Kara Long and
+  // Marco Gentile are made-up people the intros mention in lower case only.
+  const records = [
+    { id: "ct_0", name: "Ada Testwell", email: null, firm: "Meadow Seed Fund", routeIn: "" },
+    { id: "ct_1", name: "Ben Testcroft", email: null, firm: "Brook Capital", routeIn: "" },
+    { id: "ct_2", name: "Lisa D'Amico", email: null, firm: "Fondo Halcyon", routeIn: "" },
+    { id: "ct_3", name: "Marc L'Heureux", email: null, firm: "Kestrel Partners", routeIn: "" },
+  ];
+  const names = introNamesFrom(records);
+  const toSide = (body: string) => ({ channel: "linkedin" as const, subject: "", body, offered: { subject: "", body: "Hi there, we build clinic scheduling. Open to a call?" } });
+  const scrub = (named: ReturnType<typeof namedIn>, i: number, text: string) => scrubIntroText(text, names.people.get(`ct_${i}`)!, names, named, names.own.get(`ct_${i}`));
+
+  it("refuses a two word name that starts or ends with a greeting", () => {
+    const bodies = ["hi ada, kara long and marco gentile said you back clinic tools. worth a call?\njez", "Hi Ben,\nWe fill empty slots for physio clinics. Worth a call?\nThanks,\nJez"];
+    const named = namedIn(names, bodies.map(toSide));
+    for (const rule of ["Say that Kara Long suggested the intro.", "Marco Gentile suggested the intro: say so."]) expect(namesSomeone(rule, names, named), rule).toBe(true);
+    expect(namesSomeone("Hi [name], Marco Gentile said you back clinic tools. Worth a call?", names, named, { example: true })).toBe(true);
+  });
+
+  it("keeps a plain word that is an investor's surname after an apostrophe, and still takes the surname out", () => {
+    const bodies = ["Ciao Lisa, aiutiamo le cliniche a riempire gli slot vuoti. Una chiamata?", "Bonjour Marc, nous remplissons les créneaux vides des kinés. Un appel ?", "Hi Ben, D'Amico said you back clinic tools. Worth a call?"];
+    const named = namedIn(names, bodies.map(toSide));
+    for (const rule of ["Usa un tono da amico.", "Terminez en disant que vous seriez heureux d'en parler."]) expect(namesSomeone(rule, names, named), rule).toBe(false);
+    for (const rule of ["Thank D'Amico for the intro.", "Say that Amico suggested the call.", "Remerciez L'Heureux."]) expect(namesSomeone(rule, names, named), rule).toBe(true);
+    expect(scrub(named, 1, bodies[2]!)).not.toMatch(/amico/i);
   });
 });

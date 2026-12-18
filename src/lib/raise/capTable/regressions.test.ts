@@ -655,6 +655,27 @@ const PROBE2: Array<[string, boolean, boolean, string?]> = [
   // Known limit, as in D1: Hungarian isn't a brand language, so "millió" is no scale and 1.5 is held only as a figure that could be.
   ["12.4m.", true, true], ["12.4M+", true, true], ["~12.4M", true, true], ["12.4M-ish", true, true],
 ];
+// D1 round 11 and 11b rows that touch the hold, read through the shared reader as it now reads them.
+ROWS.push(
+  ...([
+    ["Im Pool sind 410.000 Optionen frei.", [410_000], true, true],
+    ["Fully diluted: 10.24 mln shares", [10_240_000], true, true],
+    ["10,24 mln akcji", [10_240_000], true, true],
+    ["Valued at 19,85 MSEK", [19_850_000], true, true],
+    ["Bewertung (Mio. USD): 19,85", [19_850_000], true, true],
+    ["We raised 12 grand.", [12_000], true, true],
+    // Lenient on purpose: "grand" before a word is no scale to the reader, but the hold asks again as money, where it is.
+    ["We opened 12 grand openings.", [12_000], true, true],
+    ["Pool reserved 1, 500, 000", [1_500_000], true, true],
+    ["Unit 12, 410 Old Street", [12_410], false, true],
+    ["Fully diluted | 10,240,000 x", [10_240_000], true, true],
+    ["Grew 10,240,000 x faster", [10_240_000], false, false],
+    ["Call +1 415 555 0100", [4_155_550_100, 415, 555], false, false],
+    ["Exercise price: $2 a share", [2], true, true],
+    ["Strike price: 2 per share", [2], false, false],
+    ["Chapter 10 \u2014 15 million users", [10_000_000], false, true],
+  ] as Array<[string, number[], boolean, boolean]>).map(([text, cap, whole, unread]): Row => ({ from: "D1 round 11", cap, text, whole, unread })),
+);
 ROWS.push(...PROBE.map(([text, whole, unread, fix]): Row => ({ from: "r5 probe", cap: "r5probe", text, whole, unread, ...(fix ? { fix } : {}) })));
 ROWS.push(...PROBE2.map(([text, whole, unread, fix]): Row => ({ from: "r5 probe2", cap: "r5probe2", text, whole, unread, ...(fix ? { fix } : {}) })));
 

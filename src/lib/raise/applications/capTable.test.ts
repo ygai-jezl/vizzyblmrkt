@@ -1015,6 +1015,50 @@ describe("the cap table in application drafts", () => {
 
   // Round 8 S8-6: a save weighs its answers and name before its transaction opens, so the transaction
   // holds no CPU work, for a person's save and Vizzy's; and the hold weighs each text once.
+  // Round 9 R9-3: with no cap table offered (the switch off, or no connection), a save weighs nothing
+  // ahead and reads the application only as the caller did.
+  it("weighs nothing ahead of a save with no cap table offered, and reads the application once", async () => {
+    const id = await make();
+    await saveAnswers(id, MONEY, "We have 4,310 users.");
+    const calls: string[] = [];
+    const base = capHoldOf(null);
+    expect(base.idle).toBe(true);
+    const spy = (name: string, f: (s: string) => boolean) => (text: string) => {
+      calls.push(name);
+      return f(text);
+    };
+    const hold: CapHold = { ...base, decide: spy("decide", base.decide), matches: spy("matches", base.matches), keeps: spy("keeps", base.keeps) };
+    let reads = 0;
+    const counted = new Proxy(db, {
+      get(target, key, receiver) {
+        const value = Reflect.get(target, key, receiver) as unknown;
+        if (typeof value !== "function") return value;
+        if (key !== "collection") return value.bind(target);
+        return (...a: unknown[]) => {
+          reads += 1;
+          return (value as (...x: unknown[]) => unknown).apply(target, a);
+        };
+      },
+    }) as typeof db;
+    const app = (await readApplication(ACME, id, { db }))!;
+    const questions = app.questions.map((q, i) => ({ id: q.id, q: q.q, answer: i === 0 ? "We help 40 clinics." : (q.answer ?? "") }));
+    const r = await saveApplication(ACME, id, { baseVersion: app.version, name: "Spring accelerator 2", questions, by: "usr_admin", capHold: hold, current: app }, { db: counted });
+    expect(r.ok && r.value.saved).toBe(true);
+    // Nothing weighed ahead: only a held answer's words ask whether they could still hold a figure.
+    const held = app.questions.filter((q) => q.capHeld).length;
+    expect(calls.filter((c) => c === "keeps").length).toBeLessThanOrEqual(held);
+    // With a cap table offered, the caller's copy stands in for a second read of the application.
+    const read = capHoldOf(READ);
+    const v = (await readApplication(ACME, id, { db }))!;
+    reads = 0;
+    await saveVizzyAnswers(ACME, id, { baseVersion: v.version, answers: [{ questionId: v.questions[0]!.id, answer: "We help 50 clinics." }], replace: true, capHold: read, current: v }, { db: counted });
+    const withCopy = reads;
+    const w = (await readApplication(ACME, id, { db }))!;
+    reads = 0;
+    await saveVizzyAnswers(ACME, id, { baseVersion: w.version, answers: [{ questionId: w.questions[0]!.id, answer: "We help 60 clinics." }], replace: true, capHold: read }, { db: counted });
+    expect(withCopy).toBeLessThan(reads);
+  });
+
   it("weighs every answer and the name before the save's transaction, never inside it", async () => {
     const id = await make();
     await saveAnswers(id, MONEY, "We have 4,310 users.");

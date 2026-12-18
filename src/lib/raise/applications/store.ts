@@ -108,6 +108,8 @@ export interface ApplicationChange {
   by: string;
   /** The save's hold out of brand search (capHoldOf); left out, no new or changed answer is held. */
   capHold?: CapHold;
+  /** The application as the caller read it just before (its version check), so the hold's work ahead of the save reads it no second time. */
+  current?: RaiseApplication;
 }
 
 /**
@@ -148,9 +150,10 @@ export interface ApplicationSaved {
  * A save's hold, warmed before its transaction with every answer and name it may weigh: the stored
  * application's, read once outside the transaction, and the save's own (`texts`). Undefined with no hold.
  */
-async function warmHoldFor(ctx: TenantContext, id: string, hold: CapHold | undefined, texts: readonly string[], deps: AppStoreDeps): Promise<CapHold | undefined> {
-  if (!hold) return undefined;
-  const now = await readApplication(ctx, id, deps).catch(() => null);
+async function warmHoldFor(ctx: TenantContext, id: string, hold: CapHold | undefined, texts: readonly string[], deps: AppStoreDeps, current?: RaiseApplication): Promise<CapHold | undefined> {
+  // No cap table offered: nothing to weigh ahead, and the transaction asks only what a held answer's changed words need.
+  if (!hold || hold.idle) return hold;
+  const now = current?.id === id ? current : await readApplication(ctx, id, deps).catch(() => null);
   const stored = now ? [...now.questions.map((q) => q.answer ?? ""), now.name, oneLine(now.name, L.name)] : [];
   return warmedHold(hold, [...stored, ...texts]);
 }
@@ -162,7 +165,7 @@ export async function saveApplication(ctx: TenantContext, id: string, change: Ap
   let outcome = fail(404, "not_found") as AppResult<ApplicationSaved>;
   const at = nowOf(deps);
   // The hold's work before the transaction (S8-6): inside it, only lookups.
-  const capHold = await warmHoldFor(ctx, id, change.capHold, [...(change.questions ?? []).map((q) => cleanAnswer(q.answer ?? "")), ...(change.name !== undefined ? [oneLine(change.name, L.name)] : [])], deps);
+  const capHold = await warmHoldFor(ctx, id, change.capHold, [...(change.questions ?? []).map((q) => cleanAnswer(q.answer ?? "")), ...(change.name !== undefined ? [oneLine(change.name, L.name)] : [])], deps, change.current);
   await repoOf(ctx, deps).claim(id, (raw) => {
     const a = parseRaiseApplication(raw);
     if (!a) {
@@ -203,6 +206,8 @@ export interface VizzyAnswers {
   replace?: boolean;
   /** The save's hold out of brand search (capHoldOf); left out, no new or changed answer is held. */
   capHold?: CapHold;
+  /** The application as the caller read it just before (its version check), so the hold's work ahead of the save reads it no second time. */
+  current?: RaiseApplication;
 }
 
 /** A question Vizzy's save left as it was because a person wrote its answer: its id and its number on the page. */
@@ -235,7 +240,7 @@ export async function saveVizzyAnswers(ctx: TenantContext, id: string, input: Vi
   let outcome = fail(404, "not_found") as AppResult<VizzyAnswersSaved>;
   const at = nowOf(deps);
   // The hold's work before the transaction (S8-6): inside it, only lookups.
-  const capHold = await warmHoldFor(ctx, id, input.capHold, input.answers.map((x) => cleanAnswer(x.answer)), deps);
+  const capHold = await warmHoldFor(ctx, id, input.capHold, input.answers.map((x) => cleanAnswer(x.answer)), deps, input.current);
   await repoOf(ctx, deps).claim(id, (raw) => {
     const a = parseRaiseApplication(raw);
     if (!a) {

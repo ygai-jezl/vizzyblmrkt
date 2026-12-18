@@ -148,7 +148,7 @@ const matchedIn = (cap: Extract<CapOffer, { state: "read" }>, answer: string) =>
 export function capHoldOf(cap: CapOffer): CapHold {
   // Each text weighed once, so deciding an answer and asking whether it matches never read it twice.
   const keeps = once(couldHoldCapFigure);
-  if (!cap) return { decide: () => false, matches: () => false, whole: false, keeps };
+  if (!cap) return { decide: () => false, matches: () => false, whole: false, keeps, idle: true };
   if (cap.state === "read") {
     const matches = once((answer: string) => matchedIn(cap, answer));
     return { decide: (answer) => matches(answer) || (!cap.whole && keeps(answer)), matches, whole: cap.whole, keeps };

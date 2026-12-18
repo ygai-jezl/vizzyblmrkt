@@ -218,7 +218,7 @@ export async function applicationSave(ctx: TenantContext, id: string, raw: unkno
   // The cap table first, waiting a short while only, so the save can hold an answer with one of its
   // figures out of brand search, and always finishes with its version kept.
   const [figures, cap] = await Promise.all([brandFigures(ctx, deps), applicationCapOffer(ctx, humanActor(ctx), deps, CAP_TABLE_SAVE_WAIT_MS)]);
-  const r = await saveApplication(ctx, id, { baseVersion, name, questions, by: ctx.userId ?? "unknown", capHold: capHoldOf(cap) }, store(deps));
+  const r = await saveApplication(ctx, id, { baseVersion, name, questions, by: ctx.userId ?? "unknown", capHold: capHoldOf(cap), current }, store(deps));
   if (!r.ok) return { status: r.status, body: { error: r.error, ...(r.version !== undefined ? { version: r.version } : {}) } };
   if (r.value.saved) await indexApplicationAfterSave(ctx, r.value.application, r.value.heldIndexed, { db: deps.db });
   // A save that couldn't read the cap table whole says so with Saved, whatever its answers hold.

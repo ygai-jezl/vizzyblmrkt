@@ -77,6 +77,11 @@ export interface CapHold {
   matches: (answer: string) => boolean;
   whole: boolean;
   keeps: (answer: string) => boolean;
+  /**
+   * True when no cap table is offered (the switch off, or no connection): nothing is weighed ahead
+   * of a save, only what a held answer's changed words ask when they are saved (warmedHold).
+   */
+  idle?: true;
 }
 
 /** A function of some words that weighs each text once, then looks it up. */

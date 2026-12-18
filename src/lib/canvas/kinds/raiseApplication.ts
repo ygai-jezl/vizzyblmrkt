@@ -101,7 +101,7 @@ export async function authorRaiseApplication({ ctx, input }: CanvasAuthorArgs, d
   // The cap table first, as on the page: an answer with one of its figures is held out of brand
   // search, and such a figure is never flagged.
   const [figures, cap] = await Promise.all([brandFigures(ctx, deps), applicationCapOffer(ctx, vizzyActor(ctx), deps, CAP_TABLE_SAVE_WAIT_MS)]);
-  const r = await saveVizzyAnswers(ctx, id, { baseVersion: req.baseVersion, answers: req.answers, replace: req.replace, capHold: capHoldOf(cap) }, deps);
+  const r = await saveVizzyAnswers(ctx, id, { baseVersion: req.baseVersion, answers: req.answers, replace: req.replace, capHold: capHoldOf(cap), current }, deps);
   if (!r.ok) return refused(r.status, r.error, r.questions ?? (r.version !== undefined ? [`version now: ${r.version}`] : undefined));
   const app = r.value.application;
   const { saved, held, nameHeld, heldIndexed, skipped } = r.value;

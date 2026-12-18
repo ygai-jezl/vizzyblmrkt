@@ -53,7 +53,7 @@ export const WHATS_NEW_WORDS = {
   pickProduct: "Pick a product",
   noProduct: "None",
   intoNewsletter: "Once a section for this product is approved on the Weekly page, it goes into the newsletter word for word, after its opening.",
-  handOffFirst: "What's new comes from the product this is handed off to. Hand it off once it launches, or mark it Just a list, then pick one here.",
+  handOffFirst: "What's new comes from the product this is handed off to. Hand it off once its status is Launched, or mark it Just a list, then pick one here.",
   productGone: "That product isn't connected any more. Pick another one.",
   repos: "Repositories to read",
   reposHint: "Up to 3, from the ones the YouGrow GitHub App can read.",

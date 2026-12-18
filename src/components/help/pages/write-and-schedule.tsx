@@ -13,6 +13,7 @@ import { isAiDraftKeptEnabled, isAiOriginalsEnabled, isApprovedExamplesEnabled }
 import { isLearnFromPostEditsEnabled, isPostResultsEnabled } from "@/lib/distribute/flags";
 import { isNewsletterMarkdownEmailUiEnabled } from "@/lib/email/flags";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
+import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
 import { isSignalsDataForSeoEnabled } from "@/lib/signals/flags";
 import { isAutopilotEnabled } from "@/lib/autopilot/flags";
 import { isBlogDatesUiEnabled, isBlogFreshnessUiEnabled, isBlogLiveWatchEnabled, isBlogRefreshUiEnabled, isRefreshTheirPointsEnabled } from "@/lib/brandMap/flags";
@@ -125,6 +126,13 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
           Press <strong>Generate spokes &amp; promos</strong>. Read each one and approve the ones you&apos;ll use.
         </li>
       </Steps>
+      {isWhatsNewEnabled() ? (
+        <P>
+          For a <strong>Newsletter</strong> hub, pick a product under <strong>{WHATS_NEW_WORDS.fromProduct}</strong> to start it
+          with that product&apos;s approved What&apos;s new section. See{" "}
+          <Open href="/help/whats-new-from-pull-requests#newsletter">What&apos;s new from pull requests</Open>.
+        </P>
+      ) : null}
       <P>
         For a <strong>Blog (SEO/GEO)</strong> hub, <strong>Generate hub</strong> first researches what buyers ask on the web
         and in your cite sources, then writes the article and checks its facts. It leaves out any figure from two or more

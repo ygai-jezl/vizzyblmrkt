@@ -8,7 +8,7 @@ import { INTRO_CARD_TITLE, INTRO_FORGOTTEN_REFUSED, INTRO_KEEP, INTRO_MEMBER_LIN
 import { LOOP_RULES } from "@/lib/loops/registry";
 import { isSitesLooksEnabled } from "@/lib/sites/flags";
 import { LOOK_RESULTS_WORDS } from "@/lib/raise/said/words";
-import { FAQ_WORDS, INTRO_WORDS, SAID_MESSAGES, THREE_ALIKE_WORDS } from "@/lib/raise/said/words";
+import { FAQ_WORDS, INTRO_WORDS, SAID_MESSAGES, saidMessage, THREE_ALIKE_WORDS } from "@/lib/raise/said/words";
 import { boardJoinsLine, PASTE_BOARD_WORDS, PASTE_MESSAGES, PASTE_WORDS } from "@/lib/crm/paste/words";
 
 /**
@@ -225,6 +225,13 @@ export default function InvestorIntrosHelp({
         saved and the card says its numbers went unchecked, with <strong>{THREE_ALIKE_WORDS.open}</strong>: check its figures before
         you send it.
       </P>
+      <Messages
+        rows={[
+          [saidMessage("cap_table", "card"), "Nothing was saved. Try again, or choose Not now and change the deck yourself, with no figure from your cap table on it."],
+          [saidMessage("cap_unchecked", "card"), "Nothing was saved. Try again later, once your cap table tool answers, or choose Not now and change the deck yourself."],
+          [saidMessage("cap_readers_only", "card"), "Nothing was saved. Ask an admin to make the fix from Review, or choose Not now and change the deck yourself."],
+        ]}
+      />
 
       <H2 id="looks">Looks</H2>
       <P>

@@ -196,6 +196,22 @@ export default function InvestorUpdatesHelp({ ideaWords, consentRecord = isConse
           [UPDATE_ERRORS.draft_limit!, "Send or delete a draft you no longer need, then draft again."],
           [UPDATE_ERRORS.updates_list_locked!, "Change the list's name or colours as you like; these settings stay as they are."],
           [UPDATE_ERRORS.changed_since_viewed!, "Your edits stay on the page. Choose Reload to see the update as it is now, then send."],
+          [
+            "One line was left out. It had a number that matches a figure in your cap table, and cap table figures stay out of updates.",
+            "The draft was saved without that line. Write it again on the update's page if you need it, with no figure from your cap table in it.",
+          ],
+          [
+            "The title was replaced with the brand's name and month. It had a number that matches a figure in your cap table, and cap table figures stay out of updates.",
+            `Change the ${UPDATE_WORDS.subject} on the update's page if you like, with no figure from your cap table in it.`,
+          ],
+          [
+            "The title was replaced with the brand's name and month, for the same reason.",
+            `Change the ${UPDATE_WORDS.subject} on the update's page if you like, with no figure from your cap table in it.`,
+          ],
+          [
+            "One line was left out. Vizzy can't write this number here for you. Numbers like it are checked against your cap table in Carta first, and only someone who can read that connection can have them checked. Ask an admin.",
+            "The draft was saved without that line. Ask an admin to add it, or write it again on the update's page without the number.",
+          ],
         ]}
       />
 

@@ -101,7 +101,9 @@ import { hookAlertTitle, TRANSCRIPT_COPY, TRANSCRIPT_MESSAGES, transcriptOffLine
 import { SESSION_AGENT_LINES, SESSION_COPY, SESSION_STATUS_WORDS, transcriptOpenersLine } from "@/lib/work/sessions/view";
 import { copyForAgentLine } from "@/lib/work/taskAgents";
 import { claimsIn } from "@/lib/raise/docs/claims";
-import { capNotCheckedWords, capReadersOnlyWords, capTableWords } from "@/lib/raise/capTableMatch";
+import { CAP_CLOSED_WORDS, capNotCheckedWords, capReadersOnlyWords, capTableWords, capWordsWithoutTakeOut } from "@/lib/raise/capTableMatch";
+import { capLeftOutWords } from "@/lib/raise/docs/capPlaces";
+import { leftOutWords } from "@/lib/canvas/kinds/raiseUpdate";
 import { block, slide } from "@/lib/raise/docs/testing/fixtures";
 import { CHANGE_WARNINGS, SLIDES_WORDS } from "@/lib/raise/docs/words";
 
@@ -414,6 +416,15 @@ function isAppMessage(message: string): boolean {
   if (message === ROOM_VIEWS_WORDS.personOpened(ROOM_VIEWS_WORDS.personItem("Pitch deck", "2 days ago", "4 min"))) return true;
   // The cap table check's words name the tool that gives the cap table; the help page quotes them for Carta.
   if ([capTableWords("Carta"), capReadersOnlyWords("Carta"), capNotCheckedWords("Carta")].includes(message)) return true;
+  // The closed refusals for Carta, and their words on a deck Vizzy drafts, where there is no number to take out.
+  const closed = Object.values(CAP_CLOSED_WORDS).map((w) => w("Carta"));
+  if ([...closed, ...closed.map(capWordsWithoutTakeOut)].includes(message)) return true;
+  // A deck draft's left out parts, with a made-up title and headline.
+  const slides = [{ headline: "Why now" }, { headline: "Product" }, { headline: "Traction" }];
+  if ([capLeftOutWords("title", { title: "Acme seed round" }), capLeftOutWords("slides.3.headline", { slides }), capLeftOutWords("slides.3.points.0"), capLeftOutWords("slides.3.points.0", {}, true)].includes(message)) return true;
+  // An update draft's left out lines with a cap reason: a line, the title alone, the title with a line, and for a member who can't read the cap table.
+  const cut = { figures: 0, cap: 1, capTitle: false, capWhy: null, all: false };
+  if ([cut, { ...cut, cap: 0, capTitle: true }, { ...cut, capTitle: true }, { ...cut, capWhy: capWordsWithoutTakeOut(capReadersOnlyWords("Carta")) }].some((l) => leftOutWords(l).includes(message))) return true;
   // A sign in to a tool's own MCP server says its account in the tool's word; the help page quotes the general word.
   if ([signInAccountTakenMessage("account"), signInAccountGoneMessage("account"), signedInAccountNeededMessage("account")].includes(message)) return true;
   return allConnectors().some(

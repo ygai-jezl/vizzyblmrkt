@@ -390,6 +390,50 @@ export default function RaiseKitHelp({
                 "We couldn't check the numbers against your cap table in Carta just now, so this went through unchecked. Check any figures before you share it.",
                 "It was saved. Check each figure in it against your cap table yourself before you share it. The check runs again on your next change.",
               ],
+              [
+                "We can't check the numbers against your cap table while Carta is paused. An admin can resume it on Connected, or take the number out.",
+                "Nothing was saved. An admin resumes Carta on Connected, then ask again, or take the number out and ask again.",
+              ],
+              [
+                "We can't check the numbers against your cap table, as the sign in for Carta needs renewing. An admin can connect it again on Connected, or take the number out.",
+                "Nothing was saved. An admin connects Carta again on Connected, then ask again, or take the number out and ask again.",
+              ],
+              [
+                "We can't check the numbers against your cap table, as Carta couldn't confirm the company picked: it found none, found more than one, or answered for another. An admin can pick the company again on Connected or sign in again, or take the number out.",
+                "Nothing was saved. An admin picks the company again on Connected, or signs in to Carta again with the account that holds it, then ask again.",
+              ],
+              [
+                "We can't check the numbers against your cap table, as the Carta cap table is bigger than this copy of YouGrow reads. Ask whoever runs your copy to raise the limit, or take the number out.",
+                "Nothing was saved. Take the number out and ask again, or ask whoever runs your copy of YouGrow.",
+              ],
+              [
+                "We can't check the numbers against your cap table, as your organisation's Carta connection needs attention. An owner of your organisation can fix it, or take the number out.",
+                "Nothing was saved. Ask an owner of your organisation to fix the Carta connection, or take the number out and ask again.",
+              ],
+              [
+                "We can't check the numbers against your cap table, as this copy of YouGrow can't read Carta just now. Ask whoever runs your copy, or take the number out.",
+                "Nothing was saved. Take the number out and ask again, or ask whoever runs your copy of YouGrow.",
+              ],
+              [
+                "We can't check the numbers against your cap table while Carta is paused. An admin can resume it on Connected.",
+                "Vizzy drafted no deck, so there is no number to take out. An admin resumes Carta on Connected, then ask Vizzy again. The other refusals above end the same way on a deck Vizzy drafts.",
+              ],
+              [
+                "YouGrow called the deck Acme seed round in place of its title, as a number there matches a figure in your cap table.",
+                "The draft was saved without that number. Change the title if you like, with no figure from your cap table in it.",
+              ],
+              [
+                "Slide 3: YouGrow put Traction in place of the headline, as a number there matches a figure in your cap table.",
+                "The draft was saved without that number. Change the headline if you like, with no figure from your cap table in it.",
+              ],
+              [
+                "Slide 3: YouGrow left out a point, as a number there matches a figure in your cap table.",
+                "The draft was saved without that point. Write it again if you need it, with no figure from your cap table in it.",
+              ],
+              [
+                "Slide 3: YouGrow left out a point, as only someone who can read your cap table can have a number there checked. Ask an admin to add it.",
+                "The draft was saved without that point. Ask an admin to add it, or write it again without the number.",
+              ],
             ]}
           />
           <P>{NUMBER_DIALOG.typedLine}</P>

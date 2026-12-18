@@ -43,10 +43,10 @@ export function capBlockOf(c: ApplicationCapTable["capTable"] | undefined): { fi
   return null;
 }
 
-/** Whether the page should ask for the cap table: not read yet, or not read in time with a chance that asking again helps. */
 /** What the page says after a save: Saved, then, when the save couldn't read the cap table whole, what that means (capNotice). Pure. */
 export const savedNote = (capNotice?: string): string => (capNotice ? `${W.saved}. ${capNotice}` : W.saved);
 
+/** Whether the page should ask for the cap table: not read yet, or not read in time with a chance that asking again helps. */
 export const needsCapAsk = (v: { capTable?: ApplicationCapTable["capTable"] }) => v.capTable?.state === "later" || (v.capTable?.state === "unread" && v.capTable.again);
 
 /**
@@ -71,6 +71,19 @@ export function capAsker() {
     forget() {
       asked = null;
     },
+  };
+}
+
+/**
+ * Try again after neither ask got an answer: the version the page shows is asked for once more (its
+ * ask forgotten), and the line that said so goes until that answer comes. Pure but for the page's
+ * own setters.
+ */
+export function capTryAgain(asker: { forget(): void }, page: { setLost(v: null): void; setTries(next: (n: number) => number): void }) {
+  return () => {
+    asker.forget();
+    page.setLost(null);
+    page.setTries((n) => n + 1);
   };
 }
 
@@ -177,11 +190,7 @@ export function ApplicationEditor({
       }
     });
   }, [asker, capTable, view, tries]);
-  const tryAgain = () => {
-    asker.forget();
-    setLost(null);
-    setTries((n) => n + 1);
-  };
+  const tryAgain = capTryAgain(asker, { setLost, setTries });
   const capLost = capTable && lost === view.version && needsCapAsk(view);
   const capFor = (id: string | undefined) => (id && cap && cap.version === view.version ? cap.questions.find((q) => q.id === id) : undefined);
   // The figures don't depend on the version: a save that read the cap table brings its own.

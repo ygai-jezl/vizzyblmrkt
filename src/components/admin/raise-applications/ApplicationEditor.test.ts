@@ -8,7 +8,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: 
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: unknown }) => createElement("a", { href, ...rest }, children as never),
 }));
-const { ApplicationEditor, CAP_ASK_AGAIN_MS, CAP_LOST, CapLostLine, capAsker, capBlockOf, loadCapTable, lostWarnings, needsCapAsk, savedNote } = await import("./ApplicationEditor");
+const { ApplicationEditor, CAP_ASK_AGAIN_MS, CAP_LOST, CapLostLine, capAsker, capTryAgain, capBlockOf, loadCapTable, lostWarnings, needsCapAsk, savedNote } = await import("./ApplicationEditor");
 const { APPLICATION_WORDS, WARNING_WORDS } = await import("@/lib/raise/applications/words");
 const { afterCreate } = await import("./ApplicationsList");
 
@@ -154,12 +154,34 @@ describe("a page whose asks for the cap table both fail says so", () => {
     expect(asker.current(again!)).toBe(true);
   });
 
+  it("asks again on Try again, and takes the lost line away until that answer", () => {
+    const asker = capAsker();
+    const v = view(1, LATER);
+    expect(asker.ask(v)).not.toBeNull();
+    expect(asker.ask(v)).toBeNull();
+    let lost: number | null = 1;
+    let tries = 0;
+    const tryAgain = capTryAgain(asker, { setLost: (x) => (lost = x), setTries: (next) => (tries = next(tries)) });
+    tryAgain();
+    expect(lost).toBeNull();
+    expect(tries).toBe(1);
+    const again = asker.ask(v);
+    expect(again).not.toBeNull();
+    expect(asker.current(again!)).toBe(true);
+    // Once per press: the same version isn't asked for again until the next one.
+    expect(asker.ask(v)).toBeNull();
+    tryAgain();
+    expect(tries).toBe(2);
+    expect(asker.ask(v)).not.toBeNull();
+  });
+
   // The page's own wiring, which a render on the server can't run: these lines are what the tests above rely on.
   it("is wired into the page", () => {
     const page = readFileSync("src/components/admin/raise-applications/ApplicationEditor.tsx", "utf8");
     expect(page).toContain("if (got === CAP_LOST) setLost(version);");
     expect(page).toContain("const capLost = capTable && lost === view.version && needsCapAsk(view);");
     expect(page).toContain("{capLost ? <CapLostLine onTryAgain={tryAgain} /> : null}");
+    expect(page).toContain("const tryAgain = capTryAgain(asker, { setLost, setTries });");
     expect(page).toContain("const kept = checked && capLost ? { ...checked, warnings: lostWarnings(checked.warnings) } : checked;");
   });
 });

@@ -209,7 +209,7 @@ const TITLES = new Set("mr mrs ms miss mx dr prof sir madam herr frau senor seno
  * spelling", "CEO"): never matched as one on their own.
  */
 const ACRONYMS = new Set(
-  "us uk eu usa ai ps ok hr pr it tv vc cv id ux ui qa ml vr ar am pm hq cc bcc dm ip pc pa ea os tam sam som sdk sla sso url ppc cpc cpm ctr kyc aml esg okr ceo cto cfo coo cmo cpo cso vp svp evp gm arr mrr api roi kpi faq nda cta saas gdpr seo mvp gtm smb sme crm erp ipo lp gp sdr ae nps dau mau ltv cac aov gmv yoy mom qoq ytd eta asap fyi tbd pdf".split(
+  "us uk eu usa ai ia ps ok hr pr it tv vc cv id ux ui qa ml vr ar am pm hq cc bcc dm ip pc pa ea os tam sam som sdk sla sso url ppc cpc cpm ctr kyc aml esg okr ceo cto cfo coo cmo cpo cso vp svp evp gm arr mrr api roi kpi faq nda cta saas gdpr seo mvp gtm smb sme crm erp ipo lp gp sdr ae nps dau mau ltv cac aov gmv yoy mom qoq ytd eta asap fyi tbd pdf".split(
     " ",
   ),
 );
@@ -241,7 +241,9 @@ function wordsOf(text: string): Word[] {
   const out: Word[] = [];
   for (const m of text.matchAll(WORD)) {
     // French and Italian elision: the word after "d'", "l'", "qu'" or "dell'" is a word of its own ("d'Alven", "dell'Atomico").
-    const cut = ELISION.exec(m[0])?.[0].length ?? 0;
+    // Not before an English ending, where the "prefix" is the word ("Nell's", "Dell's", "all'll").
+    const elided = ELISION.exec(m[0])?.[0].length ?? 0;
+    const cut = elided && !ENGLISH_ENDING.test(m[0].slice(elided)) ? elided : 0;
     const raw = m[0].slice(cut);
     const base = baseOf(raw);
     if (base && base.length >= 2) out.push({ at: m.index + cut, raw, base, f: foldWord(base) });
@@ -251,6 +253,8 @@ function wordsOf(text: string): Word[] {
 
 /** An elided small word before an apostrophe, in French and Italian: "l'", "d'", "qu'", "jusqu'", "dell'", "all'", "un'". */
 const ELISION = /^(?:[cdjlmnst]|qu|jusqu|lorsqu|puisqu|quoiqu|dell|dall|nell|sull|all|coll|quell|un|gl)['’](?=\p{L})/iu;
+/** What follows an apostrophe in English: a possessive or a contraction, never a word of its own. */
+const ENGLISH_ENDING = /^(?:s|t|d|m|ll|re|ve)$/iu;
 
 /** Whether a folded word is a plain word: one a sentence or a rule may hold in any case without naming anyone. */
 export const isPlainWord = (f: string): boolean => COMMON.has(f);
@@ -431,7 +435,14 @@ const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}
  * handles, so a link's lower case "acme" says nothing about "Acme". Only those: words joined by a dot
  * or an "@" that are none of them ("day.Priya", "thanks@Priya") reach the model, so they are read.
  */
-const unseen = (text: string): string => text.replace(EMAIL, " ").replace(SPELLED_EMAIL, " ").replace(LINK, " ").replace(HANDLE, " ");
+const unseen = (text: string): string =>
+  text
+    .replace(EMAIL, " ")
+    // A spelled out address keeps its words written as names, so a rule naming them is still refused
+    // ("Priya at Kestrel dot vc"); its lower case words say nothing about case.
+    .replace(SPELLED_EMAIL, (m) => m.replace(/[\p{L}\p{N}._%+-]+/gu, (w) => (/^\p{Lu}/u.test(w) ? w : " ".repeat(w.length))))
+    .replace(LINK, " ")
+    .replace(HANDLE, " ");
 
 /** One side of an intro: an email's subject and body, or a note's body. */
 export interface IntroSide {
@@ -536,9 +547,10 @@ function runsOf(text: string, words: readonly Word[], opts: { caps?: boolean } =
  */
 function joined(line: string, w: Word): boolean {
   let from = w.at;
-  while (from > 0 && !/\s/u.test(line[from - 1]!)) from -= 1;
+  // A token ends at a space or at an em or en dash ("clinics—physio and dental—fill").
+  while (from > 0 && !/[\s—–]/u.test(line[from - 1]!)) from -= 1;
   let to = w.at + w.raw.length;
-  while (to < line.length && !/\s/u.test(line[to]!)) to += 1;
+  while (to < line.length && !/[\s—–]/u.test(line[to]!)) to += 1;
   const token = line
     .slice(from, to)
     .replace(/^[("'“‘«[¿¡]+/u, "")
@@ -705,8 +717,10 @@ export function holdsNameRun(text: string, opts: { subject?: boolean } = {}): bo
     for (const run of runsOf(line, words)) {
       // A plain word starting the sentence is the sentence's, not the name's ("Use Oxford commas"); a
       // greeting is a plain word here ("Comece com Bom Dia"), and a name beside one still counts.
-      // So is any first word before only greetings and plain words ("Usa Hola en LinkedIn", "Évitez Cher").
-      const plainRest = run.slice(1).every((w) => COMMON.has(w.f) || GREETING.has(w.f));
+      // So is any first word before a greeting and only plain words ("Usa Hola en LinkedIn", "Évitez Cher");
+      // not before plain words alone, which may be a surname or a firm's ending ("Chen Long", "Kestrel Seed").
+      const rest = run.slice(1);
+      const plainRest = rest.some((w) => GREETING.has(w.f)) && rest.every((w) => COMMON.has(w.f) || GREETING.has(w.f));
       const named = atStart(line, run[0]!.at) && (COMMON.has(run[0]!.f) || plainRest) ? run.slice(1) : run;
       if (named.length >= 2 && named.some((w) => !COMMON.has(w.f) && !GREETING.has(w.f))) return true;
     }

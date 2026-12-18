@@ -740,3 +740,45 @@ describe("quoted sign offs, names beside digits and symbols, French and Italian 
     for (const example of ["Caro [name], ti va una chiamata?", "Olá [name], ajudamos clínicas a preencher horários vazios. Uma chamada?"]) expect(namesSomeone(example, names, named, { example: true }), example).toBe(false);
   });
 });
+
+describe("addresses, handles and links around a known name, names before an English ending, plain word surnames, and dashes", () => {
+  // Made-up investors: Priya Okafor (priya@kestrel.example.test), Eleanor Testwell, Ben Testcroft (at
+  // Iris Angels). Halcyon, Dell, Chen Long and Kestrel Seed are made up too.
+  const records = [
+    { id: "ct_0", name: "Priya Okafor", email: "priya@kestrel.example.test", firm: "", routeIn: "" },
+    { id: "ct_1", name: "Eleanor Testwell", email: null, firm: "", routeIn: "" },
+    { id: "ct_2", name: "Ben Testcroft", email: null, firm: "Iris Angels", routeIn: "" },
+  ];
+  const names = introNamesFrom(records);
+  const toSide = (body: string) => ({ channel: "linkedin" as const, subject: "", body, offered: { subject: "", body: "Hi there, we build clinic scheduling. Open to a call?" } });
+  const sent = [
+    "Hi Priya, we help physio clinics fill empty slots. My cofounder will write to Priya at Kestrel dot vc, or priya at kestrel dot vc. I follow @Priya_Halcyon, and her page is priyaokafor.com/Halcyon-notes. Worth a call?",
+    "Hi Eleanor, Nell's note on clinics was great, and I loved Dell's thesis. Worth a call?",
+    "Hi Ben, my friend chen long suggested I write. The kestrel seed team liked it. We help clinics—physio and dental—fill empty slots. Physio clinics lose a day a week.",
+  ];
+  const named = namedIn(names, sent.map(toSide));
+  const seen = (i: number, text: string) => scrubIntroText(text, names.people.get(`ct_${i}`)!, names, named, names.own.get(`ct_${i}`));
+
+  it("takes a spelled out address, a handle and a link out whole, even when they hold a known name", () => {
+    const shown = seen(0, sent[0]!);
+    // A link's path runs to the next space, its full stop included.
+    expect(shown).toContain("write to [email], or [email]. I follow [handle], and her page is [link] Worth a call?");
+    expect(shown).not.toMatch(/kestrel|halcyon/i);
+    expect(namesSomeone("Mention Kestrel's thesis in the first line.", names, named)).toBe(true);
+  });
+
+  it("keeps a name before an English ending whole", () => {
+    expect(seen(1, sent[1]!)).toBe("Hi [name], [name]'s note on clinics was great, and I loved [name]'s thesis. Worth a call?");
+    for (const line of ["Mention Nell's note on clinics.", "Cite Dell's thesis in the opener."]) expect(namesSomeone(line, names, named), line).toBe(true);
+  });
+
+  it("refuses two capitalised words at a sentence's start when the second is a plain word", () => {
+    for (const line of ["Chen Long is the one to thank: say so first.", "Kestrel Seed liked it: say so."]) expect(namesSomeone(line, names, named), line).toBe(true);
+    expect(namesSomeone("Usa Hola en LinkedIn.", names, named)).toBe(false);
+  });
+
+  it("reads a word beside an em dash as a word, and French initials after an elided article as initials", () => {
+    expect(seen(2, sent[2]!)).toContain("Physio clinics lose");
+    for (const rule of ["Physio clinics are the audience: say so early.", "Mentionnez l'IA dans l'objet."]) expect(namesSomeone(rule, names, named), rule).toBe(false);
+  });
+});

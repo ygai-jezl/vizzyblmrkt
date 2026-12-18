@@ -220,6 +220,8 @@ function otherEveryday(named: NameSet): string[] {
   return [...named.mid].filter((f) => isOtherEveryday(f) && !isEverydayName(f));
 }
 
+/** A scrubber for no one: it takes out every address, typed or written out, as every scrubber does. */
+const ADDRESSES = identityScrubber({});
 const PHONE = /(?:\+\d[\d\s().-]{7,}\d)|\b\d{3}[\s.-]\d{3,4}[\s.-]\d{3,4}\b/g;
 const FIGURE = /[£$€]?\d(?:[\d,]*\d)?(?:\.\d+)?(?:%|\s?(?:k|m|bn|x|thousand|million|billion|percent)\b)?/gi;
 
@@ -238,16 +240,18 @@ export function scrubIntroText(
   named: NameSet,
   own: ReadonlySet<string> = new Set(),
 ): string {
-  // The pair's own person first, then everyone else in the pairs and their introducers ("mark hill
+  // Addresses, links and handles first, whole, so a name taken out of one can't leave the rest of it
+  // behind ("[name] at Kestrel dot vc", "@[name]_Halcyon").
+  const bare = ADDRESSES(text).replace(SPELLED_EMAIL, "[email]").replace(LINK, "[link]").replace(HANDLE, "[handle]");
+  // Then the pair's own person, then everyone else in the pairs and their introducers ("mark hill
   // at [name] is leading"), each only where the text holds one of their words or an address.
-  let scrubbed = scrub(text);
-  const hay = `${foldText(text)}\n${text.normalize("NFC").toLowerCase()}`;
+  let scrubbed = scrub(bare);
+  const hay = `${foldText(bare)}\n${bare.normalize("NFC").toLowerCase()}`;
   for (const other of names.scrubbers ?? []) {
     if (other.scrub === scrub) continue;
-    if (text.includes("@") || other.parts.some((part) => hay.includes(part))) scrubbed = other.scrub(scrubbed);
+    if (bare.includes("@") || other.parts.some((part) => hay.includes(part))) scrubbed = other.scrub(scrubbed);
   }
-  // Links first, so a word taken out of the middle of one can't leave the rest of it behind.
-  const facts = scrubbed.replace(SPELLED_EMAIL, "[email]").replace(LINK, "[link]").replace(HANDLE, "[handle]").replace(PHONE, "[phone]").replace(FIGURE, "[figure]");
+  const facts = scrubbed.replace(PHONE, "[phone]").replace(FIGURE, "[figure]");
   // Everyday names ("Max", "Will") are out wherever written with a capital; in lower case they are the
   // word. One that is a plain word only in another language ("Uma", "Mai") is out in any case, so the
   // check may read it in lower case as the word ("termine com uma pergunta").

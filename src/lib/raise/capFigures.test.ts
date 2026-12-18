@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { UseRead } from "@/lib/connectors/byUse";
 import type { MeaningKey } from "@/lib/metrics/meanings";
 import { LANGUAGES } from "@/lib/signals/markets";
-import { CAP_MEANINGS_MATCHED, capCouldMatch, capFigureReadingsIn, capFiguresIn, capPlaceMatches, capPlacesThatCouldMatch, capValueMatch, capValuesOf, FIGURE_WORDS, normaliseFigureText, NOT_A_FIGURE, NOT_A_FIGURE_BEFORE, PER_SHARE_WORDS, type CapPlace } from "./capFigures";
+import { CAP_MEANINGS_MATCHED, capCouldMatch, capFigureReadingsIn, capFiguresIn, capPlaceMatches, capPlacesThatCouldMatch, capValueMatch, capValuesOf, FIGURE_WORDS, normaliseFigureText, NOT_A_FIGURE, NOT_A_FIGURE_BEFORE, PER_SHARE_WORDS, PHONE_WORDS, type CapPlace } from "./capFigures";
 
 // A made up company's cap table, as readByUse gives it.
 function read(stream: string, rows: Array<{ keys?: Record<string, string | null>; m: Partial<Record<MeaningKey, number | null>> }>): UseRead {
@@ -611,6 +611,40 @@ describe("each brand language's words for a figure (FIGURE_WORDS)", () => {
       ["500 kEUR", 500_000, "EUR"],
       ["12 Mkr", 12_000_000, "kr"],
     ] as const) expect(readsAs(text, value, currency), text).toBe(true);
+  });
+});
+
+describe("phone numbers are never figures", () => {
+  it("has phone nouns and call verbs for each language in LANGUAGES, so a language added there fails until it has them", () => {
+    for (const lang of Object.keys(LANGUAGES)) {
+      expect(PHONE_WORDS[lang]?.nouns.length, `${lang} nouns`).toBeGreaterThan(0);
+      expect(PHONE_WORDS[lang]?.verbs.length, `${lang} verbs`).toBeGreaterThan(0);
+    }
+  });
+  it("never reads a run of groups or long digits right after a phone noun, or a run that isn't one clean number after a call verb", () => {
+    const could = (t: string) => capCouldMatch([{ where: "answer", text: t }]);
+    expect(could("612 345 678")).toBe(true);
+    expect(could("0612345678")).toBe(false);
+    expect(could("612345678")).toBe(true);
+    expect(could("12 345 67")).toBe(true);
+    for (const [lang, { nouns, verbs }] of Object.entries(PHONE_WORDS)) {
+      for (const w of nouns) for (const t of [`${w}: 612 345 678`, `${w}. 612345678`, `${w} 612-345-678`]) expect(could(t), `${lang} ${t}`).toBe(false);
+      for (const w of verbs) {
+        expect(could(`${w} 12 345 67`), `${lang} ${w}`).toBe(false);
+        expect(could(`${w} 6123456789`), `${lang} ${w}`).toBe(false);
+      }
+    }
+  });
+  it("knows a phone number by its shape: after a plus sign, starting with a 0, or with two short groups on their own", () => {
+    for (const t of ["Questions? Call me on +34 91 123 45 67.", "Ll\u00e1menos al 91 123 45 67.", "Tel. +41 44 123 45 67", "Tel. 044 123 45 67", "tel. +48 22 123 45 67", "Ring oss p\u00e5 08-123 456 78.", "Tel.: +49 30 123 456 78", "Kontakt: hej@acme.example, +46 8 123 456 78", "91 123 45 67", "044 123 45 67"]) {
+      expect(capCouldMatch([{ where: "answer", text: t }]), t).toBe(false);
+    }
+    // Space groups that are numbers stay figures, a short group alone or a short group that starts thousands groups.
+    const all = (t: string) => capFiguresIn(t, TODAY).map((f) => f.meaning);
+    expect(all("10 240 000 2 classes")).toEqual(["capFullyDiluted"]);
+    expect(all("Fully diluted 10 240 000 12 200 000 authorized")).toEqual(["capFullyDiluted", "capAuthorizedShares"]);
+    for (const v of [10_000_000, 2_200_000, 1_500_000]) expect(readsAs("Class A 10 000 000 2 200 000 1 500 000", v, null), String(v)).toBe(true);
+    expect(all("Mobile: 1 500 000 options")).toEqual(["capPoolReserved"]);
   });
 });
 

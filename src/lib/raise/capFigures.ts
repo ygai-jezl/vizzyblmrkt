@@ -739,9 +739,89 @@ function labelOf(text: string, numAt: number): { pre?: Code; unit: string } | nu
   return { pre, unit: scaleKey(scale ?? "") };
 }
 
+/**
+ * Words before a phone number, in each language a brand writes in (src/lib/signals/markets.ts
+ * LANGUAGES): `nouns` ("Tel.", "Telefon", "puhelin", "\u96fb\u8a71") right before it, with only a dot, a
+ * colon, "no." or "nr" between, and `verbs` ("call", "ring", "ll\u00e1menos", "soita") up to 24
+ * characters before it on its line. Nouns are the ones that never name anything else before a
+ * number, so "Mobile: 1 200 000 users" stays a figure.
+ */
+export const PHONE_WORDS: Readonly<Record<string, { nouns: readonly string[]; verbs: readonly string[] }>> = {
+  en: { nouns: ["phone", "telephone", "tel", "fax", "phone number"], verbs: ["call", "ring", "dial"] },
+  de: { nouns: ["Telefon", "Tel", "Telefonnummer", "Fax"], verbs: ["anrufen", "rufen", "ruf"] },
+  fr: { nouns: ["t\u00e9l\u00e9phone", "t\u00e9l", "tel", "fax"], verbs: ["appelez", "appeler", "appelle", "appelez-nous", "joindre"] },
+  nl: { nouns: ["telefoon", "tel", "telefoonnummer", "fax"], verbs: ["bel", "bellen"] },
+  es: { nouns: ["tel\u00e9fono", "tel", "tlf", "tfno", "fax"], verbs: ["llame", "ll\u00e1menos", "ll\u00e1manos", "llamar", "llama"] },
+  it: { nouns: ["telefono", "tel", "fax"], verbs: ["chiama", "chiamaci", "chiamare", "chiamateci"] },
+  pt: { nouns: ["telefone", "tel", "telem\u00f3vel", "fax"], verbs: ["ligue", "ligar", "liga", "ligue-nos"] },
+  sv: { nouns: ["telefon", "tel", "telefonnummer", "fax"], verbs: ["ring", "ringa"] },
+  nb: { nouns: ["telefon", "tlf", "tel", "telefonnummer", "faks"], verbs: ["ring", "ringe"] },
+  da: { nouns: ["telefon", "tlf", "tel", "telefonnummer", "fax"], verbs: ["ring", "ringe"] },
+  fi: { nouns: ["puhelin", "puh", "puhelinnumero", "faksi"], verbs: ["soita", "soittakaa", "soittaa"] },
+  pl: { nouns: ["telefon", "tel", "tel. kom", "faks"], verbs: ["zadzwo\u0144", "zadzwoni\u0107", "dzwo\u0144"] },
+  ja: { nouns: ["\u96fb\u8a71", "\u96fb\u8a71\u756a\u53f7", "TEL", "FAX"], verbs: ["\u304a\u96fb\u8a71\u304f\u3060\u3055\u3044"] },
+  ko: { nouns: ["\uc804\ud654", "\uc804\ud654\ubc88\ud638", "\uc5f0\ub77d\ucc98", "\ud329\uc2a4"], verbs: ["\uc804\ud654\uc8fc\uc138\uc694", "\uc804\ud654\ud558\uc138\uc694"] },
+};
+/** A phone word as a pattern: a word of letters starts a word, and a verb ends one too. */
+const phonePattern = (words: readonly string[], ends: boolean) =>
+  [...new Set(words)]
+    .sort((a, b) => b.length - a.length)
+    .map((w) => (/^\p{sc=Latin}/u.test(w) ? `(?<!${LETTER})` : "") + escapeRe(w).replace(/ /g, `${H}?`) + (ends && /\p{sc=Latin}$/u.test(w) ? `(?!${LETTER})` : ""))
+    .join("|");
+const PHONE_NOUN = new RegExp(`(?:${phonePattern(Object.values(PHONE_WORDS).flatMap((l) => l.nouns), false)})\\.?(?:${H}*(?:no|nr|number|nummer|numero|n\u00famero|n\u00b0|#)\\.?)?${H}*:?${H}*[(+]?$`, "iu");
+const PHONE_VERB = new RegExp(phonePattern(Object.values(PHONE_WORDS).flatMap((l) => l.verbs), true), "iu");
+/** Digit groups split by a space or a hyphen, two or more. */
+const RUN = /(?<![\d.,'\u2019])(\+?)(\d+(?:[ \u00a0\u202f-]\d+)+)(?!\d|[.,]\d)/g;
+const lineBefore = (text: string, at: number, reach: number) => {
+  const before = text.slice(Math.max(0, at - reach), at);
+  return before.slice(before.search(/[^\n\r\u2028\u2029]*$/));
+};
+/**
+ * How many groups of one or two digits a run of space groups has on their own, after reading it as
+ * numbers of thousands groups: "91 123 45 67" has two ("45", "67"), and "10 000 000 2 200 000 1 500
+ * 000" none, as a short group that starts thousands groups is a number.
+ */
+function shortGroupsAlone(groups: readonly string[]): number {
+  let alone = 0;
+  for (let i = 0; i < groups.length; ) {
+    let j = i + 1;
+    if (groups[i]!.length <= 3) while (j < groups.length && groups[j]!.length === 3) j++;
+    if (j === i + 1 && groups[i]!.length <= 2) alone++;
+    i = j;
+  }
+  return alone;
+}
+/**
+ * Where the phone numbers are, as runs of digit groups split by a space or a hyphen that are never
+ * figures: a run right after a plus sign ("+34 91 123 45 67"); one that starts with a 0 ("044 123 45
+ * 67", "08-123 456 78"); space groups with two or more short groups on their own ("91 123 45 67",
+ * where "10 240 000 2 classes" and "10 240 000 12 200 000" are figures); and any run right after a
+ * phone noun ("Tel. 612 345 678"), or after a call verb on its line when it isn't one clean number
+ * of thousands groups ("Call 12 345 67"). Ascending.
+ */
+function phoneSpans(text: string): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  for (const m of text.matchAll(RUN)) {
+    const at = m.index! + m[1]!.length;
+    const run = m[2]!;
+    const groups = run.split(/[ \u00a0\u202f-]/);
+    const spaced = !run.includes("-");
+    const clean = spaced && groups[0]!.length <= 3 && groups.slice(1).every((x) => x.length === 3);
+    if (m[1] === "+" || groups[0]!.startsWith("0") || (spaced && shortGroupsAlone(groups) >= 2) || PHONE_NOUN.test(lineBefore(text, at, 40)) || (!clean && PHONE_VERB.test(lineBefore(text, at, 24)))) out.push([at, at + run.length]);
+  }
+  return out;
+}
+/** Whether plain digits are a phone number: seven or more that start with a 0, six or more right after a phone noun, or seven or more after a call verb on their line. */
+function phoneDigits(text: string, at: number, digits: string): boolean {
+  if (!/^\d{6,}$/.test(digits)) return false;
+  return (digits.length >= 7 && digits.startsWith("0")) || PHONE_NOUN.test(lineBefore(text, at, 40)) || (digits.length >= 7 && PHONE_VERB.test(lineBefore(text, at, 24)));
+}
+
 /** Every number in digits, where it is, with how to read it. `wide(i)` says whether the character at i was written full width. */
 function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
   const out: Found[] = [];
+  const phones = phoneSpans(text);
+  let phone = 0;
   for (const m of text.matchAll(DIGITS)) {
     const g = m.groups ?? {};
     const ix = (m as RegExpMatchArray & { indices: { groups: Record<string, [number, number] | undefined> } }).indices.groups;
@@ -770,6 +850,9 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
     // After a plus sign, seven or more digits with no groups, or space groups, are a phone number
     // ("+14155550123", "+1 415 555 0123"); a grouped or scaled figure is read ("+19,850,000 USD", "+500K USD").
     if (text[numAt - 1] === "+" && (/^\d{7,}$/.test(g.num!) || /[ \u00a0\u202f]/.test(g.num!))) continue;
+    // Inside a phone number's run of groups, or plain digits that are one (see phoneSpans and phoneDigits).
+    while (phone < phones.length && phones[phone]![1] <= numAt) phone++;
+    if ((phone < phones.length && phones[phone]![0] <= numAt) || phoneDigits(text, numAt, g.num!)) continue;
     // Two space groups then a space and four digits are a phone number ("415 555 0132"), not 415,555.
     if (SPACE_PAIR.test(g.num!) && /^[ \u00a0\u202f]\d{4}/.test(text.slice(numOnlyEnd, numOnlyEnd + 5))) continue;
     const n = numberOf(g.num!);

@@ -1182,14 +1182,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["CAP", "nineteen million, eight hundred and fifty thousand dollars"], // Known limit: a join across a comma.
   ["JPY:124000000", "\u4e00\u5104\u4e8c\u5343\u56db\u767e\u4e07\u5186"], // Known limit: numbers in kanji.
   ["CAP", "19 850\n000 USD"], // Known limit: a line break inside a figure.
-  ["SEED", "Questions? Call me on +34 91 123 45 67."],
-  ["SEED", "Ll\u00e1menos al 91 123 45 67."],
-  ["SEED", "Tel. +41 44 123 45 67"],
-  ["SEED", "Tel. 044 123 45 67"],
-  ["SEED", "tel. +48 22 123 45 67"],
-  ["SEED", "Ring oss p\u00e5 08-123 456 78."],
-  ["SEED", "Tel.: +49 30 123 456 78"],
-  ["SEED", "Kontakt: hej@acme.example, +46 8 123 456 78, Drottninggatan 12"],
   ["SEED", "We held 12 grand openings in Q3."],
   ["SEED", "Formula 1 runs 24 Grand Prix weekends a year and we work with 3 teams."],
   ["SEED", "We sponsored 12 Grand Slam events."],

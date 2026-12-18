@@ -8,7 +8,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { freshCollect } from "@/lib/types/dataConnection";
 import { readByUse, whoReadsUse } from "@/lib/connectors/byUse";
 import { CAP_MEANINGS_MATCHED } from "./capFigures";
-import { CAP_TABLE_USE, CAP_UNCHECKED_WORDS, capReadersOnlyWords, capTableIssueLines, capTableIssues, capTableWords, type CapMatchDeps, type CapPlace } from "./capTableMatch";
+import { CAP_TABLE_USE, CAP_UNCHECKED_WORDS, capNotCheckedWords, capReadersOnlyWords, capTableCheck, capTableIssueLines, capTableIssues, capTableWords, type CapMatchDeps, type CapPlace } from "./capTableMatch";
 
 // A made up company's cap table, as readByUse gives it.
 function read(stream: string, rows: Array<{ keys?: Record<string, string | null>; m: Partial<Record<MeaningKey, number | null>> }>): UseRead {
@@ -53,7 +53,7 @@ describe("the cap table check on a write, for a person who can read the cap tabl
       { where: "slides.4.blocks.1", code: "cap_table", words: WORDS },
       { where: "slides.4.blocks.2", code: "cap_table", words: WORDS },
     ]);
-    expect(WORDS).toBe("That number matches a figure in your cap table from Carta. Cap table figures stay out of decks, updates, FAQ answers and room answers.");
+    expect(WORDS).toBe("That number matches a figure in your cap table from Carta. Cap table figures stay out of decks, updates, FAQ answers and room answers. Take that number out.");
     expect(capTableIssueLines(issues.slice(0, 1))).toEqual([`slides.3.headline: ${WORDS}`]);
     expect(JSON.stringify(issues.map((i) => i.words))).not.toMatch(/\d|post money|diluted|SAFE|notes outstanding/i);
     // An admin may always read it, so who may is never asked.
@@ -111,7 +111,7 @@ describe("for a person who can't read the cap table", () => {
       { where: "wins.4", code: "cap_readers_only", words: READERS_ONLY },
     ]);
     expect(reader).not.toHaveBeenCalled();
-    expect(READERS_ONLY).toBe("Vizzy can't write numbers like this here for you, as only someone who can read the Carta connection can check them against the cap table. Take the number out, or ask an admin.");
+    expect(READERS_ONLY).toBe("Vizzy can't write this number here for you. Numbers like it are checked against your cap table in Carta first, and only someone who can read that connection can have them checked. Take the number out, or ask an admin.");
     // A write with no number that could match goes through, without asking who may read.
     expect(await capTableIssues(ACME_MEMBER, { places: [text("We have 2 offices, 12% churn")] }, d)).toEqual([]);
     expect(d.access).toHaveBeenCalledTimes(1);
@@ -256,7 +256,7 @@ describe("the check's budget", () => {
     for (let i = 0; i < 15; i++) expect(await capTableIssues(ACME, { places: [{ where: "answer", text: `Our post money is $19.9M (${i})` }] }, d)).toEqual([{ where: null, code: "cap_unchecked", words: CAP_UNCHECKED_WORDS }]);
     // Nothing partial is kept, so each write asks again.
     expect(reader).toHaveBeenCalledTimes(15);
-    expect(CAP_UNCHECKED_WORDS).toBe("Cap table figures couldn't be checked just now. Try again in a minute.");
+    expect(CAP_UNCHECKED_WORDS).toBe("We couldn't check the numbers against your cap table just now. Try again in a minute.");
   });
 
   it("refuses when our own read fails, and lets the write through, with a log line of host and code, when the tool itself fails", async () => {
@@ -295,6 +295,43 @@ describe("the check's budget", () => {
     expect(mixed.d.log).toHaveBeenCalledTimes(2);
   });
 
+  it("tells the person whenever the write goes through with some of the cap table unread, and never when it read whole", async () => {
+    const NOTICE = capNotCheckedWords("Carta");
+    expect(NOTICE).toBe("We couldn't check the numbers against your cap table in Carta just now, so this went through unchecked. Check any figures before you share it.");
+    expect(/[\u2013\u2014]|\S - \S/.test(NOTICE)).toBe(false);
+    const base = { connectionId: "dcn_cap", connectorId: "carta" };
+    // Each of Carta's own failures, the whole connection or one stream, and a pause they set.
+    for (const code of ["provider_error", "bad_response", "redirect_refused", "timeout", "network", "rate_limited", "role_refused", "item_not_found", "plan_refused", "account_unconfirmed"]) {
+      expect(await capTableCheck(ACME, { places: [text("$19.9M")] }, deps({ reads: [], failed: [{ ...base, code }] }).d), code).toEqual({ issues: [], notice: NOTICE });
+      expect(await capTableCheck(ACME, { places: [text("We raised $3M.")] }, deps({ reads: CAP.reads, failed: [{ ...base, code, stream: "option_pool" }] }).d), code).toEqual({ issues: [], notice: NOTICE });
+    }
+    expect(await capTableCheck(ACME, { places: [text("$19.9M")] }, deps({ reads: [], failed: [{ ...base, code: "paused", pausedBy: "failures", pausedFor: "rate_limited" }] }).d)).toEqual({ issues: [], notice: NOTICE });
+    // A stream answered in a shape this copy doesn't read, or a matched figure in it unread.
+    const shape = deps({ reads: [...CAP.reads.filter((x) => x.stream !== "round_values"), { ...read("round_values", []), unreadShape: true }], failed: [] });
+    expect(await capTableCheck(ACME, { places: [text("Valued at $19.9M")] }, shape.d)).toEqual({ issues: [], notice: NOTICE });
+    // Kept for the minute, so the next write from memory is told too.
+    expect(await capTableCheck(ACME, { places: [text("Valued at $19.9M")] }, shape.d)).toEqual({ issues: [], notice: NOTICE });
+    expect(shape.reader).toHaveBeenCalledTimes(1);
+    const refused = deps({ reads: CAP.reads, failed: [{ ...base, code: "role_refused", stream: "option_pool" }] });
+    await capTableCheck(ACME, { places: [text("We raised $3M.")] }, refused.d);
+    expect(await capTableCheck(ACME, { places: [text("We raised $3M.")] }, refused.d)).toEqual({ issues: [], notice: NOTICE });
+    expect(refused.reader).toHaveBeenCalledTimes(1);
+    // A place that matches what was read is still named, and the notice comes too, for a write that leaves that place out and saves the rest.
+    expect(await capTableCheck(ACME, { places: [text("Fully diluted, 10,240,000 shares.")] }, shape.d)).toEqual({ issues: [{ where: "answer", code: "cap_table", words: WORDS }], notice: NOTICE });
+    // A member who may read it is told the same.
+    const member = deps({ reads: [], failed: [{ ...base, code: "provider_error" }] }, { access: async () => ({ connectors: ["Carta"], members: true }) });
+    expect(await capTableCheck(ACME_MEMBER, { places: [text("$19.9M")] }, member.d)).toEqual({ issues: [], notice: NOTICE });
+    // Nothing to tell: a whole read, nothing that could match, no cap table connected, or nothing read for someone who can't read it.
+    expect(await capTableCheck(ACME, { places: [text("We raised $3M.")] }, deps().d)).toEqual({ issues: [], notice: null });
+    expect(await capTableCheck(ACME, { places: [text("$19.9M")] }, deps().d)).toEqual({ issues: [{ where: "answer", code: "cap_table", words: WORDS }], notice: null });
+    expect(await capTableCheck(ACME, { places: [text("We have 2 offices.")] }, deps({ reads: [], failed: [{ ...base, code: "provider_error" }] }).d)).toEqual({ issues: [], notice: null });
+    expect(await capTableCheck(ACME, { places: [text("$19.9M")] }, deps({ reads: [], failed: [] }).d)).toEqual({ issues: [], notice: null });
+    expect(await capTableCheck(ACME_MEMBER, { places: [text("$19.9M")] }, deps({ reads: [], failed: [{ ...base, code: "provider_error" }] }).d)).toEqual({ issues: [{ where: "answer", code: "cap_readers_only", words: READERS_ONLY }], notice: null });
+    // A write that waits says why, never that it went through.
+    expect(await capTableCheck(ACME, { places: [text("$19.9M")] }, deps({ reads: CAP.reads, failed: [{ ...base, code: "network", ours: true }] }).d)).toEqual({ issues: [{ where: null, code: "cap_unchecked", words: CAP_UNCHECKED_WORDS }], notice: null });
+    expect((await capTableCheck(ACME, { places: [text("$19.9M")] }, deps({ reads: CAP.reads, failed: [{ ...base, code: "token_refused" }] }).d)).notice).toBeNull();
+  });
+
   it("waits, saying what to do, on every failure that isn't Carta's own: ours, our settings, a sign in, a person's pause, or a code it doesn't know", async () => {
     const failing = (f: UseResult["failed"][number]) => deps({ reads: CAP.reads, failed: [f] });
     const unchecked = (words: string) => [{ where: null, code: "cap_unchecked", words }];
@@ -302,10 +339,10 @@ describe("the check's budget", () => {
     const ours = failing({ ...base, code: "network", ours: true });
     expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, ours.d)).toEqual(unchecked(CAP_UNCHECKED_WORDS));
     expect(ours.d.log).toHaveBeenCalledWith("[raise] cap table check couldn't read, so the write waits", { host: "mcp.app.carta.com", code: "network" });
-    const signIn = "Cap table figures can't be checked, as the sign in for Carta needs renewing. An admin can connect it again on Connected, or take the number out.";
-    const copy = "Cap table figures can't be checked, as this copy of YouGrow can't read Carta just now. Ask whoever runs your copy, or take the number out.";
-    const company = "Cap table figures can't be checked, as Carta couldn't confirm the company picked: it found none, found more than one, or answered for another. An admin can pick the company again on Connected or sign in again, or take the number out.";
-    const tooBig = "Cap table figures can't be checked, as the Carta cap table is bigger than this copy of YouGrow reads. Ask whoever runs your copy to raise the limit, or take the number out.";
+    const signIn = "We can't check the numbers against your cap table, as the sign in for Carta needs renewing. An admin can connect it again on Connected, or take the number out.";
+    const copy = "We can't check the numbers against your cap table, as this copy of YouGrow can't read Carta just now. Ask whoever runs your copy, or take the number out.";
+    const company = "We can't check the numbers against your cap table, as Carta couldn't confirm the company picked: it found none, found more than one, or answered for another. An admin can pick the company again on Connected or sign in again, or take the number out.";
+    const tooBig = "We can't check the numbers against your cap table, as the Carta cap table is bigger than this copy of YouGrow reads. Ask whoever runs your copy to raise the limit, or take the number out.";
     const words: Array<[string, string]> = [
       ["busy", CAP_UNCHECKED_WORDS],
       ["disconnected", CAP_UNCHECKED_WORDS],
@@ -328,7 +365,7 @@ describe("the check's budget", () => {
       ["query_refused", copy],
       ["tool_missing", copy],
       ["a_code_not_yet_written", copy],
-      ["source_broken", "Cap table figures can't be checked, as your organisation's Carta connection needs attention. An owner of your organisation can fix it, or take the number out."],
+      ["source_broken", "We can't check the numbers against your cap table, as your organisation's Carta connection needs attention. An owner of your organisation can fix it, or take the number out."],
       // This copy's own cap on what it reads, not Carta's failure: whoever runs the copy raises it.
       ["body_too_large", tooBig],
     ];
@@ -340,10 +377,10 @@ describe("the check's budget", () => {
     // On one stream as on the whole connection: query_refused may be our own plan refusing the question.
     expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, failing({ ...base, code: "query_refused", stream: "round_values" }).d)).toEqual(unchecked(copy));
     expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, failing({ ...base, code: "paused", pausedBy: "person" }).d)).toEqual(
-      unchecked("Cap table figures can't be checked while Carta is paused. An admin can resume it on Connected, or take the number out."),
+      unchecked("We can't check the numbers against your cap table while Carta is paused. An admin can resume it on Connected, or take the number out."),
     );
     expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, failing({ ...base, code: "paused" }).d)).toEqual(
-      unchecked("Cap table figures can't be checked while Carta is paused. An admin can resume it on Connected, or take the number out."),
+      unchecked("We can't check the numbers against your cap table while Carta is paused. An admin can resume it on Connected, or take the number out."),
     );
     // Carta's own failures alone go through: its errors, outages and throttling, a pause its own failures set.
     const tool = (f: UseResult["failed"][number]) => deps({ reads: [], failed: [f] }).d;
@@ -358,7 +395,7 @@ describe("the check's budget", () => {
     expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, failing({ ...base, code: "paused", pausedBy: "failures", pausedFor: "host_not_allowed" }).d)).toEqual(unchecked(copy));
     expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, failing({ ...base, code: "paused", pausedBy: "failures", pausedFor: "address_private" }).d)).toEqual(unchecked(copy));
     expect(await capTableIssues(ACME, { places: [text("$19.9M")] }, failing({ ...base, code: "paused", pausedBy: "failures" }).d)).toEqual(
-      unchecked("Cap table figures can't be checked while Carta is paused. An admin can resume it on Connected, or take the number out."),
+      unchecked("We can't check the numbers against your cap table while Carta is paused. An admin can resume it on Connected, or take the number out."),
     );
   });
 

@@ -26,4 +26,13 @@ export const capTable = (over: Partial<CapMatchDeps> = {}): CapMatchDeps => ({
 export const CAP_ADMINS_ONLY: Pick<CapMatchDeps, "access"> = { access: async () => ({ connectors: ["Carta"], members: false }) };
 
 /** The words for any matched figure: the same whichever it is, so nothing read is given away. */
-export const CAP_MATCH_WORDS = "That number matches a figure in your cap table from Carta. Cap table figures stay out of decks, updates, FAQ answers and room answers.";
+export const CAP_MATCH_WORDS = "That number matches a figure in your cap table from Carta. Cap table figures stay out of decks, updates, FAQ answers and room answers. Take that number out.";
+
+/** The cap table read with Carta itself failing one stream (its own error): the write goes through unchecked on it, and says so. */
+export const CAP_TOOL_FAILED: UseResult = {
+  reads: [CAP_READ.reads[0]!],
+  failed: [{ connectionId: "dcn_cap", connectorId: "carta", code: "provider_error", stream: "cap_totals" }],
+};
+
+/** The words a write carries when it went through with Carta's part unchecked. */
+export const CAP_NOTICE = "We couldn't check the numbers against your cap table in Carta just now, so this went through unchecked. Check any figures before you share it.";

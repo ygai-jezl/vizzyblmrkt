@@ -1215,7 +1215,7 @@ describe("a cap table bigger than this copy reads", () => {
     const capTable = { offered: () => true, read: (ctx: TenantContext) => readByUse(ctx, "equity.cap_table", ask, { ...deps(s), job: "cap_table_check" }), log };
     const issues = await capTableIssues(A, { places: [{ where: "answer", text: "Yes, our post money was $12M." }] }, capTable);
     expect(issues).toEqual([
-      { where: null, code: "cap_unchecked", words: "Cap table figures can't be checked, as the Carta cap table is bigger than this copy of YouGrow reads. Ask whoever runs your copy to raise the limit, or take the number out." },
+      { where: null, code: "cap_unchecked", words: "We can't check the numbers against your cap table, as the Carta cap table is bigger than this copy of YouGrow reads. Ask whoever runs your copy to raise the limit, or take the number out." },
     ]);
     expect(log).toHaveBeenCalledWith("[raise] cap table check couldn't read, so the write waits", { host: "mcp.app.carta.com", code: "body_too_large" });
   });

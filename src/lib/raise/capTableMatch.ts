@@ -47,7 +47,7 @@ const KEEP_MS = 60_000;
 const KEEP_BRANDS = 1_000;
 
 /** The words for a check that couldn't run, as YouGrow's own limit or read stopped it: one that passes in a minute. */
-export const CAP_UNCHECKED_WORDS = "Cap table figures couldn't be checked just now. Try again in a minute.";
+export const CAP_UNCHECKED_WORDS = "We couldn't check the numbers against your cap table just now. Try again in a minute.";
 
 /** Who may read the brand's cap table: the tools that give one (none: nothing to check), and whether members may read each. */
 export interface CapAccess {
@@ -82,10 +82,10 @@ export interface CapTableIssue {
   words: string;
 }
 
-/** The figures read, or why the write waits, in words for the person. */
-type Got = { values: CapValue[] } | { closed: string };
+/** The figures read (with the tool named when some of its figures went unread), or why the write waits, in words for the person. */
+type Got = { values: CapValue[]; unchecked?: string } | { closed: string };
 /** A brand's figures in memory: when read, and the streams the tool itself refused that read, if any. */
-type Kept = { at: number; values: CapValue[]; refused: string[] };
+type Kept = { at: number; values: CapValue[]; refused: string[]; unchecked?: string };
 const memo = new WeakMap<object, Map<string, Kept>>();
 /** The read under way for each brand, so writes at once on a cold memory share one read. */
 const reading = new WeakMap<object, Map<string, Promise<Got>>>();
@@ -137,16 +137,16 @@ function closedWords(f: UseResult["failed"][number]): string | null {
     // A pause the tool's own failures set is the tool's only when what set it is the tool's own; a
     // pause our own failure set (query_refused five times) waits with that failure's words.
     if (f.pausedBy === "failures" && f.pausedFor && f.pausedFor !== "paused") return TOOLS_OWN.has(f.pausedFor) ? null : closedWords({ ...f, code: f.pausedFor, pausedBy: undefined, pausedFor: undefined });
-    return `Cap table figures can't be checked while ${connector} is paused. An admin can resume it on Connected, or take the number out.`;
+    return `We can't check the numbers against your cap table while ${connector} is paused. An admin can resume it on Connected, or take the number out.`;
   }
   if (TOOLS_OWN.has(f.code)) return null;
   if (PASSING.has(f.code)) return CAP_UNCHECKED_WORDS;
-  if (SIGN_IN.has(f.code)) return `Cap table figures can't be checked, as the sign in for ${connector} needs renewing. An admin can connect it again on Connected, or take the number out.`;
+  if (SIGN_IN.has(f.code)) return `We can't check the numbers against your cap table, as the sign in for ${connector} needs renewing. An admin can connect it again on Connected, or take the number out.`;
   // The company read isn't the one picked: answered for another, not found, or more than one found for its id (Carta's ambiguous).
-  if (f.code === "account_refused") return `Cap table figures can't be checked, as ${connector} couldn't confirm the company picked: it found none, found more than one, or answered for another. An admin can pick the company again on Connected or sign in again, or take the number out.`;
-  if (f.code === "body_too_large") return `Cap table figures can't be checked, as the ${connector} cap table is bigger than this copy of YouGrow reads. Ask whoever runs your copy to raise the limit, or take the number out.`;
-  if (f.code === "source_broken" || f.code === "source_paused") return `Cap table figures can't be checked, as your organisation's ${connector} connection needs attention. An owner of your organisation can fix it, or take the number out.`;
-  return `Cap table figures can't be checked, as this copy of YouGrow can't read ${connector} just now. Ask whoever runs your copy, or take the number out.`;
+  if (f.code === "account_refused") return `We can't check the numbers against your cap table, as ${connector} couldn't confirm the company picked: it found none, found more than one, or answered for another. An admin can pick the company again on Connected or sign in again, or take the number out.`;
+  if (f.code === "body_too_large") return `We can't check the numbers against your cap table, as the ${connector} cap table is bigger than this copy of YouGrow reads. Ask whoever runs your copy to raise the limit, or take the number out.`;
+  if (f.code === "source_broken" || f.code === "source_paused") return `We can't check the numbers against your cap table, as your organisation's ${connector} connection needs attention. An owner of your organisation can fix it, or take the number out.`;
+  return `We can't check the numbers against your cap table, as this copy of YouGrow can't read ${connector} just now. Ask whoever runs your copy, or take the number out.`;
 }
 
 /** The brand's cap figures: from memory for a minute, else from the read under way, else read. Closed when our own limit or read stopped it. */
@@ -156,7 +156,7 @@ async function capValues(ctx: TenantContext, deps: CapMatchDeps): Promise<Got> {
   const byBrand = memo.get(key) ?? new Map<string, Kept>();
   memo.set(key, byBrand);
   const had = byBrand.get(ctx.tenantId);
-  if (had && now - had.at < KEEP_MS) return { values: had.values };
+  if (had && now - had.at < KEEP_MS) return { values: had.values, ...(had.unchecked ? { unchecked: had.unchecked } : {}) };
   const under = reading.get(key) ?? new Map<string, Promise<Got>>();
   reading.set(key, under);
   const shared = under.get(ctx.tenantId);
@@ -199,24 +199,35 @@ async function readCapValues(ctx: TenantContext, deps: CapMatchDeps, byBrand: Ma
   const why = closed.find((w) => w !== null);
   if (why) return { closed: why };
   const values = capValuesOf(r.reads);
+  // Every failure left is the tool's own, so the write goes through with that part unchecked: say which tool, so the person is told.
+  const unchecked = failed.length ? nameOf(failed[0]!.connectorId) : undefined;
   // A whole read is kept, and one whose only failures are streams the tool itself refused, noting
   // which: reading again would only be refused again. Any other failure of the tool's is asked again
   // on the next write, and ours never reaches here.
   if (failed.every((f) => f.stream && TOOL_REFUSED.has(f.code))) {
     for (const [brand, kept] of byBrand) if (now - kept.at >= KEEP_MS || byBrand.size >= KEEP_BRANDS) byBrand.delete(brand);
-    byBrand.set(ctx.tenantId, { at: now, values, refused: failed.map((f) => f.stream!) });
+    byBrand.set(ctx.tenantId, { at: now, values, refused: failed.map((f) => f.stream!), ...(unchecked ? { unchecked } : {}) });
   }
-  return { values };
+  return { values, ...(unchecked ? { unchecked } : {}) };
 }
 
 /** The words for a matched figure, the same whichever figure it was. No dashes, never the figure. */
 export function capTableWords(connector: string): string {
-  return `That number matches a figure in your cap table from ${connector}. Cap table figures stay out of decks, updates, FAQ answers and room answers.`;
+  return `That number matches a figure in your cap table from ${connector}. Cap table figures stay out of decks, updates, FAQ answers and room answers. Take that number out.`;
+}
+
+/**
+ * The words a write carries when it went through with some of the cap table unread, as the tool
+ * itself couldn't be read (its errors, its outage, a stream it refused or answered in a shape this
+ * copy doesn't read): the person is told, wherever the write's result shows, and Vizzy relays it. No dashes.
+ */
+export function capNotCheckedWords(connector: string): string {
+  return `We couldn't check the numbers against your cap table in ${connector} just now, so this went through unchecked. Check any figures before you share it.`;
 }
 
 /** The words for a place a person who can't read the cap table asked for a number in: nothing was compared. */
 export function capReadersOnlyWords(connector: string): string {
-  return `Vizzy can't write numbers like this here for you, as only someone who can read the ${connector} connection can check them against the cap table. Take the number out, or ask an admin.`;
+  return `Vizzy can't write this number here for you. Numbers like it are checked against your cap table in ${connector} first, and only someone who can read that connection can have them checked. Take the number out, or ask an admin.`;
 }
 
 /**
@@ -228,24 +239,46 @@ export function capReadersOnlyWords(connector: string): string {
  * no place when the check couldn't run.
  */
 export async function capTableIssues(ctx: TenantContext, write: { places: readonly CapPlace[]; before?: readonly CapPlace[] }, deps: CapMatchDeps = {}): Promise<CapTableIssue[]> {
+  return (await capTableCheck(ctx, write, deps)).issues;
+}
+
+/** The check's answer: where the write can't take a number, and, when it goes through with part of the cap table unread, the words that tell the person. */
+export interface CapTableCheck {
+  issues: CapTableIssue[];
+  /**
+   * capNotCheckedWords when some of the tool's figures went unread (its own failure), else null. A
+   * caller that refuses on an issue saves nothing, so has nothing to tell; one that leaves out the
+   * places that matched and saves the rest shows it with the write's result.
+   */
+  notice: string | null;
+}
+
+/**
+ * capTableIssues, and the notice for a write that goes through unchecked in part: a write holding a
+ * number that could match, read when the tool itself failed on some or all of the cap table. Every
+ * caller shows the notice with the write's result, and Vizzy relays it.
+ */
+export async function capTableCheck(ctx: TenantContext, write: { places: readonly CapPlace[]; before?: readonly CapPlace[] }, deps: CapMatchDeps = {}): Promise<CapTableCheck> {
   const before = write.before ?? [];
+  const none: CapTableCheck = { issues: [], notice: null };
   // For someone who can read the cap table every reading could match, so the exact check decides.
-  if (!capPlacesThatCouldMatch(write.places, before, { reader: true }).length || !(deps.offered ?? capTableOffered)()) return [];
+  if (!capPlacesThatCouldMatch(write.places, before, { reader: true }).length || !(deps.offered ?? capTableOffered)()) return none;
   if (ctx.role !== "admin") {
     let access: CapAccess;
     try {
       access = await (deps.access ?? ((c: TenantContext) => whoReadsUse(c, CAP_TABLE_USE, { db: deps.db })))(ctx);
     } catch {
-      return [{ where: null, code: "cap_unchecked", words: CAP_UNCHECKED_WORDS }];
+      return { issues: [{ where: null, code: "cap_unchecked", words: CAP_UNCHECKED_WORDS }], notice: null };
     }
-    if (!access.connectors.length) return [];
+    if (!access.connectors.length) return none;
     // Someone who can't read the cap table never reaches it: the place is refused with nothing compared.
     // Money from a code that is a word too counts for them only with a per share word near it ("Strike price: PHP 45").
-    if (!access.members) return capPlacesThatCouldMatch(write.places, before).map((p) => ({ where: p.where, code: "cap_readers_only", words: capReadersOnlyWords(access.connectors[0]!) }));
+    if (!access.members) return { issues: capPlacesThatCouldMatch(write.places, before).map((p) => ({ where: p.where, code: "cap_readers_only", words: capReadersOnlyWords(access.connectors[0]!) })), notice: null };
   }
   const got = await capValues(ctx, deps);
-  if ("closed" in got) return [{ where: null, code: "cap_unchecked", words: got.closed }];
-  return capPlaceMatches(write.places, before, got.values).map((m) => ({ where: m.where, code: "cap_table", words: capTableWords(m.connector) }));
+  if ("closed" in got) return { issues: [{ where: null, code: "cap_unchecked", words: got.closed }], notice: null };
+  const issues: CapTableIssue[] = capPlaceMatches(write.places, before, got.values).map((m) => ({ where: m.where, code: "cap_table", words: capTableWords(m.connector) }));
+  return { issues, notice: got.unchecked ? capNotCheckedWords(got.unchecked) : null };
 }
 
 /** Issues as lines for a refusal: "slides.3.headline: That number matches ...", or the words alone for the whole write. */

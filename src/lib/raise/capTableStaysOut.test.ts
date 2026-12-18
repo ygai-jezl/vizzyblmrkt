@@ -229,7 +229,7 @@ describe("a cap table's figures stay out of decks, investor updates and Ask the 
   it("gives a cap figure to no deck, update, FAQ or room code: the match is its one reader, and it hands back places and kinds only", async () => {
     const match = await import("./capTableMatch");
     // Nothing that reads or returns a figure is exported: words and the use only.
-    expect(Object.keys(match).sort()).toEqual(["CAP_TABLE_USE", "CAP_UNCHECKED_WORDS", "capReadersOnlyWords", "capTableIssueLines", "capTableIssues", "capTableWords"]);
+    expect(Object.keys(match).sort()).toEqual(["CAP_TABLE_USE", "CAP_UNCHECKED_WORDS", "capNotCheckedWords", "capReadersOnlyWords", "capTableCheck", "capTableIssueLines", "capTableIssues", "capTableWords"]);
     const read = async () => ({
       reads: [{ connectionId: "dcn_cap", connectorId: "carta", connector: "Carta", stream: "round_values", from: "live" as const, period: null, rows: [{ keys: { currency: "USD" }, m: { capPostMoney: 19_850_000 } }], more: false, notes: [], meanings: {} }],
       failed: [],
@@ -238,6 +238,10 @@ describe("a cap table's figures stay out of decks, investor updates and Ask the 
     // Only the place, a code and the same words whichever figure matched: not the figure, nor which one it was.
     expect(issues.map((i) => Object.keys(i).sort())).toEqual([["code", "where", "words"]]);
     expect(JSON.stringify(issues)).not.toMatch(/19|85|post money|capPostMoney/i);
+    // The check with its notice hands back the same places, and a notice that names only the tool.
+    const check = await match.capTableCheck({ tenantId: "ten_cap", region: "us", role: "admin", userId: "usr_cap" } as Parameters<typeof match.capTableCheck>[0], { places: [{ where: "answer", text: "Valued at $19.85M" }] }, { read, offered: () => true });
+    expect(Object.keys(check).sort()).toEqual(["issues", "notice"]);
+    expect(JSON.stringify(check)).not.toMatch(/19|85|post money|capPostMoney/i);
     // The pure matching it uses imports no reader.
     expect(closureOf(["src/lib/raise/capFigures.ts"], readRepo).reads).toEqual({});
     // And every file that reaches a cap table reader is the match itself.

@@ -500,8 +500,10 @@ export async function applyFloor(input: FloorInput, rewrite: Rewrite | null): Pr
 /**
  * Vizzy's six blocks put into the person's page (SITES_FULL_EDITOR_ENABLED lets them arrange it):
  * each of the six Vizzy wrote takes the place, and the id, of the person's block of that kind;
- * their order stays, every block Vizzy doesn't write stays as it is, and any of the six they took
- * off stays off. The Hero keeps the person's picture, which Vizzy never chooses. A page with none
+ * their order stays, every block Vizzy doesn't write stays as it is, any of the six they took off
+ * stays off, and any they hid stays hidden, with Vizzy's words in it for when they show it. Vizzy
+ * still hides Count when the idea hides counts. The Hero keeps the person's picture, which Vizzy
+ * never chooses. A page with none
  * yet gets the six as Vizzy wrote them. On a page of the six in
  * their first order this is the written draft with the page's ids, as before. Pure.
  */
@@ -513,7 +515,9 @@ export function fillDraft(written: PageDraft, person: PageDraft | null | undefin
     blocks: person.blocks.map((b) => {
       const mine = isVizzyBlockKind(b.kind) ? byKind.get(b.kind) : undefined;
       if (!mine) return b;
-      if (b.kind !== "hero" || mine.kind !== "hero") return { ...mine, id: b.id };
+      // A block hidden on the page stays hidden: Vizzy never shows what is off the page now.
+      const kept = "hidden" in b && b.hidden ? { hidden: true } : {};
+      if (b.kind !== "hero" || mine.kind !== "hero") return { ...mine, id: b.id, ...kept };
       // Vizzy writes the Hero's words; its picture is the person's choice, and stays as it was.
       const { picture: _never, ...words } = mine;
       return b.picture ? { ...words, id: b.id, picture: b.picture } : { ...words, id: b.id };

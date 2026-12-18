@@ -2,7 +2,7 @@ import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
-import { ASK_WORDS, CARD_WORDS, OUTLINE_WORDS, SAY_WORDS } from "@/lib/sites/vizzy/words";
+import { ASK_WORDS, CARD_WORDS, OUTLINE_WORDS, PLAN_WORDS, SAY_WORDS } from "@/lib/sites/vizzy/words";
 import type { CanvasCardData } from "./cardData";
 
 const shell = vi.hoisted(() => ({ value: { ask: vi.fn(), chat: { isLoading: false } } as { ask: (t: string) => void; chat: { isLoading: boolean } } | null }));
@@ -89,7 +89,11 @@ describe("the page card's words", () => {
       ...Object.values(CARD_WORDS).map((w) => (typeof w === "function" ? (w as (...a: unknown[]) => string)("Rare plant box", "Paper") : w)),
       ...Object.values(ASK_WORDS).map((w) => (typeof w === "function" ? (w as (...a: unknown[]) => string)("Rare plant box", "Paper") : w)),
       ...Object.values(OUTLINE_WORDS).map((w) => (typeof w === "function" ? (w as (n: number) => string)(2) : w)),
-      SAY_WORDS.planned("Rare plant box", ["Paper", "Bold", "Clean"], ["Proof"]),
+      SAY_WORDS.planned("Rare plant box", ["Paper", "Bold", "Clean"], ["Proof"], []),
+      SAY_WORDS.planned("Rare plant box", ["Paper"], ["Proof"], ["FAQ"]),
+      SAY_WORDS.planned("Rare plant box", ["Paper"], [], ["Count", "FAQ"]),
+      PLAN_WORDS.keptHidden,
+      PLAN_WORDS.keptHiddenEmpty,
       SAY_WORDS.drafted("Rare plant box", "Paper", 1),
       SAY_WORDS.changed("Hero", "Rare plant box", 0),
       SAY_WORDS.unchanged("Hero"),

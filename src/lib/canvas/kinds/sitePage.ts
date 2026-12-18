@@ -197,9 +197,10 @@ export async function authorSitePage({ ctx, input }: CanvasAuthorArgs, deps: Sit
     const theme = await (deps.theme ?? ((c, t) => loadThemeInput(c, { loadTenant: async () => t })))(ctx, sources.tenant);
     const plan = planPage(sources, page, theme, deps.readable);
     const note = clipNote(req.ask);
-    const hidden = plan.blocks.filter((b) => !b.shown && b.kind !== "count").map((b) => b.name);
+    const hidden = plan.blocks.filter((b) => !b.shown && !b.kept && b.kind !== "count").map((b) => b.name);
+    const kept = plan.blocks.filter((b) => b.kept).map((b) => b.name);
     const summary = plan.looks.length
-      ? [SAY_WORDS.planned(plan.idea, plan.looks.map((l) => l.label), hidden), ...(plan.replaces ? [SAY_WORDS.plannedReplaces] : []), ...(note ? [SAY_WORDS.note(note)] : [])].join(" ")
+      ? [SAY_WORDS.planned(plan.idea, plan.looks.map((l) => l.label), hidden, kept), ...(plan.replaces ? [SAY_WORDS.plannedReplaces] : []), ...(note ? [SAY_WORDS.note(note)] : [])].join(" ")
       : SAY_WORDS.noLooks;
     return { ok: true, id: campaignId, status: "plan", url: pageViewUrl(campaignId), summary, warnings: [], card: planCard(plan, note, (key) => lookPreview(theme, key)), saved: "none" };
   }

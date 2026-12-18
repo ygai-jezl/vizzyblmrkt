@@ -636,6 +636,18 @@ describe("number words, pieces and multiples (round 11 X6)", () => {
     expect(capFigureReadingsIn("Common: 7,450 pc").flatMap((f) => f.readings)).toContainEqual(expect.objectContaining({ value: 7450, percent: false }));
     expect(capFigureReadingsIn("12 pc").flatMap((f) => f.readings)).toEqual([expect.objectContaining({ value: 12, percent: true })]);
   });
+  it("reads a price with a decimal comma both ways when a per share word is near, and only then", () => {
+    expect(readsAs("Preis je Aktie: 1,235 EUR", 1.235, "EUR")).toBe(true);
+    expect(readsAs("Preis je Aktie: 1,235 EUR", 1235, "EUR")).toBe(true);
+    expect(readsAs("Umsatz: 1,235 EUR", 1.235, "EUR")).toBe(false);
+    expect(readsAs("Price per share: 1,235 USD", 1.235, "USD")).toBe(false);
+  });
+  it("reads groups after a comma and a space as one more figure over the parts, which stay", () => {
+    const figures = capFigureReadingsIn("Post money $19, 850, 000");
+    expect(figures.map((f) => [f.at, f.end])).toEqual([[11, 14], [11, 24], [16, 19], [21, 24]]);
+    expect(readsAs("Post money $19, 850, 000", 19_850_000, "$")).toBe(true);
+    expect(readsAs("Rounds: 12, 34, 560", 1_234_560, null)).toBe(false);
+  });
   it("never reads a multiple after number words, and keeps a big grouped number before x at the end of a cell", () => {
     for (const t of ["Revenue grew twenty-five times.", "a twelve-fold return"]) expect(capFigureReadingsIn(t), t).toEqual([]);
     expect(capFiguresIn("Fully diluted | 10,240,000 x", TODAY).map((f) => f.meaning)).toEqual(["capFullyDiluted"]);

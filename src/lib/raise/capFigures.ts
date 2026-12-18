@@ -712,6 +712,8 @@ type Found = {
   share?: { end: number };
   /** How many digits the number shows before any decimal mark, for a number in digits ("850,000" six). */
   intDigits?: number;
+  /** The number in digits as written ("1,235"). */
+  raw?: string;
   read: (currency: string | null, how: { weakCode: boolean; rupeeSaid: boolean }) => { readings: Reading[]; end: number };
 };
 
@@ -885,6 +887,7 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
       post,
       share,
       intDigits,
+      raw: g.num!,
       read: (shown, how) => {
         let currency = shown;
         // Lakh groups are read only as rupees.
@@ -1252,6 +1255,11 @@ function figuresInPlain(text: string, wide: (i: number) => boolean = () => false
   for (const [i, fd] of found.entries()) {
     const fig = figureOf(fd, i > 0 && shared[i - 1]!, shared[i]!);
     if (!fig) continue;
+    // A price in a currency written with a decimal comma, with a per share word near: "Preis je Aktie: 1,235 EUR" is 1.235 too.
+    if (fd.raw && /^\d{1,3},\d{3}$/.test(fd.raw) && perShareNear(text, fig)) {
+      const comma = fig.readings.filter((r) => r.currency && DECIMAL_COMMA.has(r.currency) && !r.scale && !r.percent);
+      if (comma.length) fig.readings = unique([...fig.readings, ...comma.map(({ big: _big, ...r }) => ({ ...r, value: r.value / 1e3, precision: r.precision / 1e3, decimals: 3 }))]);
+    }
     // Every part is a figure of its own, with its own span.
     out.push(fig);
     if (part) {
@@ -1268,8 +1276,36 @@ function figuresInPlain(text: string, wide: (i: number) => boolean = () => false
     last = { fig, open: !fd.post && !fd.share, joined: false };
   }
   if (last?.joined) out.push(last.fig);
+  if (/\d, \d/.test(text)) out.push(...commaSpaced(text, wide));
   // In order of where each starts, a whole number in parts after its first part.
   return out.sort((a, b) => a.at - b.at || a.end - b.end);
+}
+
+/** Currencies written with a decimal comma, and the families that are. */
+const DECIMAL_COMMA: ReadonlySet<string> = new Set(["EUR", "CHF", "SEK", "NOK", "DKK", "ISK", "PLN", "CZK", "HUF", "RON", "BGN", "BRL", "ARS", "CLP", "COP", "UYU", "PYG", "IDR", "RUB", "UAH", "TRY", "VND", "kr", "fr", "peso"]);
+/** Groups after a comma and a space, each exactly three digits ("19, 850, 000"). */
+const COMMA_SPACED = /(?<![\d.,])\d{1,3}(?:, \d{3})+(?!\d|[.,]\d)/g;
+/**
+ * Each number written in groups after a comma and a space ("Post money 19, 850, 000", "$19, 850,
+ * 000"), read as the number it would be without the spaces, as one more figure over its parts, which
+ * stay figures of their own.
+ */
+function commaSpaced(text: string, wide: (i: number) => boolean): Figure[] {
+  const out: Figure[] = [];
+  for (const m of text.matchAll(COMMA_SPACED)) {
+    const at = m.index!;
+    const end = at + m[0].length;
+    const from = Math.max(0, at - 16);
+    const before = text.slice(from, at);
+    const joined = m[0].replace(/, /g, ",");
+    const cut = m[0].length - joined.length;
+    const back = (i: number) => from + (i <= before.length ? i : i + cut);
+    const window = before + joined + text.slice(end, end + 40);
+    const fd = digitsFound(window, (i) => wide(back(i))).find((d) => d.numAt === before.length && d.numEnd === before.length + joined.length);
+    const fig = fd && figureOf(fd, false, false);
+    if (fig) out.push({ at: back(fig.at), end: back(fig.end), readings: fig.readings });
+  }
+  return out;
 }
 
 /**

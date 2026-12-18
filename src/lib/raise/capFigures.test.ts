@@ -677,6 +677,11 @@ describe("one dot group", () => {
     // Two or more dot groups are one grouped number only.
     expect(readsAs("10.240.000", 10_240_000, null)).toBe(true);
     expect(readsAs("10.240.000", 10.24, null)).toBe(false);
+    // More dotted parts after it are an address or a version, never thousands.
+    for (const t of ["IP 192.168.1.1 port 8080", "Version 1.234.5"]) expect(capCouldMatch([{ where: "answer", text: t }]), t).toBe(false);
+    // Before a Chinese, Japanese or Korean scale the dot is a decimal point.
+    expect(readsAs("USD 1.985\u4e07", 19_850, "USD")).toBe(true);
+    expect(readsAs("USD 1.985\u4e07", 19_850_000, "USD")).toBe(false);
   });
 });
 

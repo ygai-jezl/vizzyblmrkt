@@ -927,7 +927,9 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
           const weak = how.weakCode && currency !== null && !(scale >= 1e3 || n.grouped || n.decimals === 2);
           readings.push({ value: n.value * tens * scale, precision: 10 ** -n.decimals * tens * scale, currency, percent, perShare: !!share, decimals: n.written, ...(weak ? { weak } : {}), ...(big ? { big } : {}), ...(scale > 1 ? { scale } : {}) });
           // One dot group is a decimal or a group of thousands ("410.000 Optionen", "750.000 €"): read both. The second is weak like a bare number, as nothing says which it is.
-          if (DOT_GROUP.test(num)) {
+          // More dotted parts after it make an address or a version ("192.168.1.1", "1.234.5"), never thousands,
+          // and before a Chinese, Japanese or Korean scale the dot is a decimal point ("1.985万" is 19,850).
+          if (DOT_GROUP.test(num) && !g.cjk && !/^[.,]\d/.test(text.slice(numOnlyEnd, numOnlyEnd + 2))) {
             const weakToo = how.weakCode && currency !== null && !(scale >= 1e3);
             readings.push({ value: n.value * 1e3 * tens * scale, precision: tens * scale, currency, percent, perShare: !!share, decimals: 0, thousands: true, ...(weakToo ? { weak: weakToo } : {}), ...(scale > 1 ? { scale } : {}) });
           }

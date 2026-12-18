@@ -691,7 +691,7 @@ describe("a price per share in every language a brand writes in", () => {
         expect(capCouldMatch([{ where: "answer", text: `SAR 19.9 ${w}` }]), `${lang} ${w}`).toBe(true);
       }
     }
-    for (const t of ["PHP 8.1", "COP 28", "UN SDG 10", "Strike\nPHP 45", "Surprise PHP 45"]) {
+    for (const t of ["PHP 8.1", "COP 28", "UN SDG 10", "Strike\nPHP 45", "Surprise PHP 45", "SDG 10 is a shared goal.", "J'ai pris le TOP 10 des clients.", "Striker PHP 45"]) {
       expect(capCouldMatch([{ where: "answer", text: t }]), t).toBe(false);
       // For someone who can read the cap table every reading could match, so the exact check decides.
       expect(capCouldMatch([{ where: "answer", text: t }], [], { reader: true }), t).toBe(true);

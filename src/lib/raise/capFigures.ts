@@ -1323,26 +1323,34 @@ const couldMatch = (f: Reading, weakOk: () => boolean) => !f.percent && f.value 
  */
 export const PER_SHARE_WORDS: Readonly<Record<string, readonly string[]>> = {
   any: ["409A", "FMV", "PPS", "/share"],
-  en: ["strike", "exercise", "price", "per share", "a share", "each share", "share price"],
-  de: ["Strike", "Aus\u00fcbungspreis", "Basispreis", "Preis", "pro Aktie", "je Aktie", "pro Anteil", "je Anteil", "Aktienkurs"],
-  fr: ["prix", "exercice", "par action", "strike"],
-  nl: ["uitoefenprijs", "prijs", "per aandeel", "strike"],
-  es: ["precio", "ejercicio", "por acci\u00f3n", "strike"],
-  it: ["prezzo", "esercizio", "per azione", "strike"],
-  pt: ["pre\u00e7o", "exerc\u00edcio", "por a\u00e7\u00e3o", "strike"],
-  sv: ["l\u00f6senpris", "teckningskurs", "pris", "per aktie", "strike"],
-  nb: ["innl\u00f8sningskurs", "tegningskurs", "pris", "per aksje", "strike"],
-  da: ["udnyttelseskurs", "tegningskurs", "pris", "pr. aktie", "per aktie", "strike"],
-  fi: ["merkint\u00e4hinta", "toteutushinta", "hinta", "per osake", "osakkeelta", "osakekohtainen", "strike"],
-  pl: ["cena", "wykonania", "za akcj\u0119", "na akcj\u0119", "strike"],
-  ja: ["\u884c\u4f7f\u4fa1\u683c", "\u4fa1\u683c", "\u682a\u4fa1", "1\u682a", "\u4e00\u682a"],
-  ko: ["\ud589\uc0ac\uac00", "\uac00\uaca9", "\uc8fc\uac00", "\uc8fc\ub2f9"],
+  en: ["strike", "exercise", "price", "per share", "a share", "each share", "share price", "fair market value", "exercise price", "strike price"],
+  de: ["Strike", "Aus\u00fcbungspreis", "Basispreis", "Preis", "pro Aktie", "je Aktie", "pro Anteil", "je Anteil", "Aktienkurs", "Verkehrswert", "beizulegender Zeitwert", "Strike-Preis"],
+  fr: ["prix", "exercice", "par action", "strike", "juste valeur marchande", "juste valeur", "prix d'exercice"],
+  nl: ["uitoefenprijs", "prijs", "per aandeel", "strike", "re\u00eble marktwaarde", "re\u00eble waarde"],
+  es: ["precio", "ejercicio", "por acci\u00f3n", "strike", "valor razonable de mercado", "valor justo de mercado", "valor razonable", "precio de ejercicio"],
+  it: ["prezzo", "esercizio", "per azione", "strike", "valore equo di mercato", "valore equo", "prezzo di esercizio"],
+  pt: ["pre\u00e7o", "exerc\u00edcio", "por a\u00e7\u00e3o", "strike", "valor justo de mercado", "valor justo", "pre\u00e7o de exerc\u00edcio"],
+  sv: ["l\u00f6senpris", "teckningskurs", "per aktie", "aktiekurs", "strike", "verkligt marknadsv\u00e4rde", "verkligt v\u00e4rde"],
+  nb: ["innl\u00f8sningskurs", "innl\u00f8sningspris", "tegningskurs", "per aksje", "aksjekurs", "strike", "virkelig markedsverdi", "virkelig verdi"],
+  da: ["udnyttelseskurs", "udnyttelsespris", "tegningskurs", "pr. aktie", "per aktie", "aktiekurs", "strike", "dagsv\u00e6rdi"],
+  fi: ["merkint\u00e4hinta", "toteutushinta", "hinta", "per osake", "osakkeelta", "osakekohtainen", "strike", "k\u00e4yp\u00e4 markkina-arvo", "k\u00e4yp\u00e4 arvo"],
+  pl: ["cena akcji", "cena emisyjna", "cena wykonania", "wykonania", "za akcj\u0119", "na akcj\u0119", "strike", "godziwa warto\u015b\u0107 rynkowa", "warto\u015b\u0107 godziwa"],
+  ja: ["\u884c\u4f7f\u4fa1\u683c", "\u4fa1\u683c", "\u682a\u4fa1", "1\u682a", "\u4e00\u682a", "\u516c\u6b63\u5e02\u5834\u4fa1\u5024", "\u516c\u6b63\u4fa1\u5024"],
+  ko: ["\ud589\uc0ac\uac00", "\ud589\uc0ac\uac00\uaca9", "\uac00\uaca9", "\uc8fc\uac00", "\uc8fc\ub2f9", "\uacf5\uc815\uc2dc\uc7a5\uac00\uce58", "\uacf5\uc815\uac00\uce58"],
 };
-/** Any per share word, at the start of a word unless it is Chinese, Japanese or Korean. */
+/**
+ * Any per share word, as a whole word unless it is Chinese, Japanese or Korean: "SDG 10 is a shared
+ * goal" says no "a share". A bare word for a price is listed only where it is no common word in
+ * another brand language, so Swedish, Norwegian and Danish "pris" (French "j'ai pris") and Polish
+ * "cena" (Spanish and Italian for dinner) count only in longer forms.
+ */
 const PER_SHARE = new RegExp(
   [...new Set(Object.values(PER_SHARE_WORDS).flat())]
     .sort((a, b) => b.length - a.length)
-    .map((w) => (/^[\p{L}\d]/u.test(w) && !/^[\p{sc=Han}\p{sc=Hangul}\d]/u.test(w) ? `(?<!${LETTER})` : "") + escapeRe(w).replace(/ /g, `${H}?`))
+    .map((w) => {
+      const latin = /^[\p{L}\d]/u.test(w) && !/^[\p{sc=Han}\p{sc=Hangul}\d]/u.test(w);
+      return (latin ? `(?<!${LETTER})` : "") + escapeRe(w).replace(/ /g, `${H}?`).replace(/'/g, "['\\u2019]") + (/\p{sc=Latin}$/u.test(w) ? `(?!${LETTER})` : "");
+    })
     .join("|"),
   "iu",
 );

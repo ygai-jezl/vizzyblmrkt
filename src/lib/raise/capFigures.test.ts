@@ -541,6 +541,10 @@ describe("time", () => {
     const groups = `1${" 000".repeat(30_000)} 1`;
     expect(groups.length).toBeGreaterThan(120_000);
     expect(ms(() => capCouldMatch([{ where: "answer", text: groups }]))).toBeLessThan(500);
+    // A label's colon is looked for in the 8 characters before a number only (round 11 m-1: 240 KB of numbers and no colon).
+    const noColon = "a 12 ".repeat(48_000);
+    expect(noColon.length).toBe(240_000);
+    expect(ms(() => capCouldMatch([{ where: "answer", text: noColon }]))).toBeLessThan(500);
   });
 });
 

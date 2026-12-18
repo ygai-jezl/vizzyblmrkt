@@ -1466,9 +1466,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["S1250", "L\u00f6senpriset \u00e4r 12:50 kr per aktie."], // Known limit: Swedish kronor written with a colon.
   ["SEED", "Liga: 12 200 000 18 equipos"], // Known limit: space groups followed by a short group, read as a phone number.
   ["MXN:24600000", "Valuaci\u00f3n (millones de pesos): 24,6"], // Known limit: pesos alone in a label, as pounds alone (I-2).
-  ["P2M", "Huge thanks to Mio, our new designer."],
-  ["P2M", "The wheat goes to mill."],
-  ["CAP", "Send the deck to Mia EUR team"],
 ];
 
 describe("the regression table: every input a reviewer has proved", () => {

@@ -708,6 +708,9 @@ describe("each brand language's number words (round 12 X7)", () => {
     expect(readsAs("entre treinta y cuarenta millones de d\u00f3lares", 70e6, "$")).toBe(false);
     expect(readsAs("entre treinta y cuarenta millones de d\u00f3lares", 30e6, "$")).toBe(true);
     expect(readsAs("3acht Millionen Euro", 8e6, "EUR")).toBe(false);
+    // English "to" is Danish and Norwegian two only before a scale word in lower case that a currency or a share word follows (round 13).
+    for (const t of ["Huge thanks to Mio, our new designer.", "The wheat goes to mill.", "Send the deck to Mia EUR team"]) expect(capFigureReadingsIn(t), t).toEqual([]);
+    for (const [t, value, currency] of [["to millioner kroner", 2e6, "kr"], ["to mio. kr.", 2e6, "kr"], ["to mia. kroner", 2e9, "kr"], ["to millioner aksjer", 2e6, null]] as const) expect(readsAs(t, value, currency), t).toBe(true);
   });
   it("shows a number that ends in a hundred to the hundred, as WORDS shows two hundred, and keeps the places of the words", () => {
     expect(readingsOf("doscientos millones de d\u00f3lares")).toEqual(readingsOf("two hundred million dollars"));

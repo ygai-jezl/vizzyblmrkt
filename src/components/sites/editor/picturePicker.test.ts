@@ -277,6 +277,20 @@ describe("the picture picker", () => {
     expect(calls.filter((c) => c.url === IMAGES_API)).toHaveLength(2);
   });
 
+  it("keeps a picture picked while a delete was on its way, and its description", async () => {
+    let answer: (r: Response) => void = () => {};
+    routes({ [`GET ${PICTURES_API}`]: () => new Response(JSON.stringify({ pictures: [FERN, LEAF] }), { status: 200 }), [`DELETE ${PICTURES_API}/${FERN.id}`]: () => new Promise<Response>((r) => (answer = r)) });
+    await open({ id: FERN.id, description: "" });
+    await click($(`[data-yge-delete="${FERN.id}"]`));
+    await click($<HTMLInputElement>(`input[type=radio][value="${LEAF.id}"]`));
+    await type($<HTMLInputElement>("[data-yge-picker] input:not([type])"), "A leaf");
+    answer(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    await settle();
+    expect($(`input[type=radio][value="${FERN.id}"]`)).toBeNull();
+    expect($<HTMLInputElement>(`input[type=radio][value="${LEAF.id}"]`)!.checked).toBe(true);
+    expect($<HTMLInputElement>("[data-yge-picker] input:not([type])")!.value).toBe("A leaf");
+  });
+
   it("takes a deleted picture out of the list, with the keyboard kept in the picker", async () => {
     routes({ [`DELETE ${PICTURES_API}/${FERN.id}`]: () => new Response(JSON.stringify({ ok: true }), { status: 200 }) });
     await open({ id: FERN.id, description: "" });
@@ -313,7 +327,8 @@ describe("the picture picker", () => {
       expect(file.type).toBe("image/jpeg");
       expect(file.size).toBe(400_000);
       expect($<HTMLInputElement>(`input[type=radio][value="${UPLOADED.id}"]`)!.checked).toBe(true);
-      expect(said()).toBe("");
+      // Said aloud, so someone who can't see the list knows it's done and picked.
+      expect(said()).toBe(W.pickerUploaded);
     });
 
     it("says to wait when a file is picked while another is on its way, and sends only the first", async () => {
@@ -405,6 +420,36 @@ describe("the picture picker in the full editor", () => {
     // Editing is back, and so is Choose a picture.
     await click($('[data-yge-choose="hero"]'));
     expect($("[data-yge-picker]")).not.toBeNull();
+  });
+
+  it("closes on a save conflict, with the keyboard on Reload", async () => {
+    const list = vi.mocked(fetch).getMockImplementation()!;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => (init?.method === "PUT" ? new Response(JSON.stringify({ error: "draft_changed" }), { status: 409 }) : list(url, init))));
+    const field = $("[contenteditable]")!;
+    await act(async () => {
+      field.textContent = "A new heading";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click($('[data-yge-choose="hero"]'));
+    $<HTMLInputElement>("[data-yge-picker] input:not([type])")!.focus();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 1500));
+    });
+    await settle();
+    expect($("[data-yge-picker]")).toBeNull();
+    expect(document.activeElement).toBe($("[data-yge-reload]"));
+  });
+
+  it("closes when its block is hidden, with the keyboard on the block's Show on the page", async () => {
+    const blocks = [...draft.blocks];
+    blocks.splice(blocks.length - 1, 0, { id: "image_band", kind: "image_band", hidden: false, picture: null, caption: "" } as PageDraft["blocks"][number]);
+    await show("band", { draft: { ...draft, blocks } as PageDraft });
+    await click($('[data-yge-choose="image_band"]'));
+    expect($("[data-yge-picker]")).not.toBeNull();
+    $<HTMLInputElement>("[data-yge-picker] input:not([type])")!.focus();
+    await click($('[data-yge-fields="image_band"] input[type=checkbox]'));
+    expect($("[data-yge-picker]")).toBeNull();
+    expect(document.activeElement).toBe($('[data-yge-fields="image_band"] input[type=checkbox]'));
   });
 
   it("puts the chosen picture in the Hero at once, as one Undo step, with the keyboard back on Change the picture", async () => {

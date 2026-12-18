@@ -137,6 +137,9 @@ export function PicturePicker({
   const [images, setImages] = useState<ImageChoice[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string | null>(current?.id ?? null);
+  // The picture picked now, for a delete that comes back after another was picked meanwhile.
+  const chosenRef = useRef(chosen);
+  chosenRef.current = chosen;
   const [description, setDescription] = useState(current?.description ?? "");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -252,7 +255,7 @@ export function PicturePicker({
       return;
     }
     added(out);
-    setMessage("");
+    setMessage(W.pickerUploaded);
   }
 
   /** Copy one of the brand's Images: read privately, then made ready and uploaded as any picture is. */
@@ -297,7 +300,7 @@ export function PicturePicker({
     }
     refocus.current = true;
     setPictures((list) => (list ?? []).filter((p) => p.id !== picture.id));
-    if (chosen === picture.id) pick(null);
+    if (chosenRef.current === picture.id) pick(null);
     onDeleted?.(picture.id);
     setMessage("");
   }

@@ -418,7 +418,8 @@ export const SITE_EDITOR_WORDS = {
   pickerTooBig: "This picture is still over 4 MB after making it smaller. Try a smaller one.",
   pickerFailed: "That didn't work. Try again in a minute.",
   pickerUntitled: "Untitled image",
-  pickerWait: "Wait for the picture already on its way, then try again.",
+  pickerWait: "Wait for the picker to finish what it's doing, then pick the file again.",
+  pickerUploaded: "Uploaded, and picked. Press Use this picture to put it on the page.",
   // View a version (SITES_FULL_EDITOR_ENABLED).
   view: "View",
   viewLabel: (n: number) => `View version ${n}`,

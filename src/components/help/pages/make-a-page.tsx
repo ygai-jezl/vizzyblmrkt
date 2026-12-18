@@ -219,9 +219,10 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
               <strong>{W.undo}</strong> takes back a picture as it takes back any change.
             </li>
             <li>
-              <strong>{W.pickerDeleteShort}</strong> in {W.pickerPageTab} deletes a picture for good. A picture in a draft can&apos;t be
+              <strong>{W.pickerDeleteShort}</strong> in {W.pickerPageTab} deletes a picture from YouGrow. A picture in a draft can&apos;t be
               deleted until it&apos;s taken off, and one on a live page until you publish without it. An older version that had it shows
-              without it.
+              without it. Browsers and caches that already saved a copy can keep showing it at its old address for up to a day, so
+              check a picture before you publish it.
             </li>
             <li>
               The checks count pictures apart from the page, and give advice once a page&apos;s pictures come to more than{" "}
@@ -554,7 +555,7 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
                 [PAGE_PICTURE_WORDS.failed, <>Try again in a minute.</>],
                 [PAGE_PICTURE_WORDS.inUse, <>Take it off every block that has it. If the live page shows it, publish without it too. Then delete it.</>],
                 [PAGE_PICTURE_WORDS.imageGone, <>Someone may have deleted it from Images, or the read failed. Try again, copy another, or upload the picture yourself.</>],
-                [W.pickerWait, <>Another picture is still being made smaller and uploaded. Pick the file again once it shows in the list.</>],
+                [W.pickerWait, <>The picker is still uploading, copying or deleting a picture. Pick the file again once that&apos;s done.</>],
                 [W.pictureGone, <>Press {W.choosePicture} to pick another, or {W.pickerTakeOff} there to leave the block without one.</>],
                 [W.pickerFailed, <>Check your connection, then try again.</>],
                 [W.viewFailed, <>Check your connection, then press {W.view} again.</>],

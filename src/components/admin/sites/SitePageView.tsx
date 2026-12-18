@@ -455,16 +455,20 @@ export function SitePageView({
     backToChoose.current = picking;
     setPicking(null);
   }
-  // When editing pauses (a publish on its way, a version shown, a conflict), the picker closes
-  // rather than wait hidden.
-  useEffect(() => {
-    if (!canChange) setPicking(null);
-  }, [canChange]);
+  // Once the picker has gone, the keyboard goes back to the block's Choose a picture, unless it is
+  // already somewhere else (on the bar that hid the block, say). If Choose is gone or turned off,
+  // it goes to the block's Show on the page, then to Reload after a conflict.
   useEffect(() => {
     const id = backToChoose.current;
     if (!id || picking) return;
     backToChoose.current = null;
-    rootRef.current?.querySelector<HTMLElement>(`[data-yge-choose="${id}"]`)?.focus();
+    const at = document.activeElement;
+    if (at && at !== document.body) return;
+    const root = rootRef.current;
+    const target = [`[data-yge-choose="${id}"]`, `[data-yge-fields="${id}"] input`, "[data-yge-reload]"]
+      .map((s) => root?.querySelector<HTMLElement>(s) ?? null)
+      .find((el) => el !== null && !el.matches(":disabled"));
+    target?.focus();
   });
 
   /** A picture chosen in the picker: drawn at once, and an Undo step of its own. */
@@ -475,6 +479,12 @@ export function SitePageView({
   }
   const pickingBlock = picking ? draft.blocks.find((b) => b.id === picking) : undefined;
   const pickerFor = pickingBlock && (pickingBlock.kind === "hero" || pickingBlock.kind === "image_band") ? pickingBlock : null;
+  // When editing pauses (a publish on its way, a conflict) or the block is hidden, the picker
+  // closes rather than wait hidden, and the keyboard goes back as it does on Cancel.
+  const pickerShut = picking !== null && (!canChange || !pickerFor || ("hidden" in pickerFor && pickerFor.hidden));
+  useEffect(() => {
+    if (pickerShut) closePicker();
+  });
 
   const edit: BlockEdit = (f) => (
     <EditableText
@@ -728,7 +738,9 @@ export function SitePageView({
       {conflict ? (
         <div className="flex flex-wrap items-center gap-3">
           <Banner tone="err">{SITE_EDITOR_WORDS.conflict}</Banner>
-          <Button onClick={() => window.location.reload()}>{SITE_EDITOR_WORDS.reload}</Button>
+          <Button onClick={() => window.location.reload()} data-yge-reload="">
+            {SITE_EDITOR_WORDS.reload}
+          </Button>
         </div>
       ) : null}
       {editing && status === "failed" ? <Banner tone="err">{SITE_EDITOR_WORDS.failed}</Banner> : null}

@@ -228,6 +228,8 @@ function otherEveryday(named: NameSet): string[] {
   return [...named.mid].filter((f) => isOtherEveryday(f) && !isEverydayName(f));
 }
 
+/** What an address needs, typed or written out (EMAIL_LIKE, SPELLED_EMAIL): an "@", "%40", "&#", or "at" in brackets or between spaces. */
+const MAY_HOLD_ADDRESS = /@|%40|&#|[([]\s*at\s*[)\]]|[ \t]at[ \t]/i;
 const PHONE = /(?:\+\d[\d\s().-]{7,}\d)|\b\d{3}[\s.-]\d{3,4}[\s.-]\d{3,4}\b/g;
 const FIGURE = /[£$€]?\d(?:[\d,]*\d)?(?:\.\d+)?(?:%|\s?(?:k|m|bn|x|thousand|million|billion|percent)\b)?/gi;
 
@@ -248,21 +250,25 @@ export function scrubIntroText(
 ): string {
   // Addresses, links and handles first, whole, so a name taken out of one can't leave the rest of it
   // behind ("[name] at Kestrel dot vc", "@[name]_Halcyon").
-  const bare = ADDRESSES(text).replace(SPELLED_EMAIL, "[email]").replace(LINK, "[link]").replace(HANDLE, "[handle]");
+  // The address patterns are slow on one long word, so a text that can't hold an address skips them;
+  // ADDRESSES would give it back in NFC.
+  const addressed = MAY_HOLD_ADDRESS.test(text.normalize("NFKC")) ? ADDRESSES(text).replace(SPELLED_EMAIL, "[email]") : text.normalize("NFC");
+  const bare = addressed.replace(LINK, "[link]").replace(HANDLE, "[handle]");
   // Then the pair's own person, then everyone else in the pairs and their introducers ("mark hill
   // at [name] is leading"), each only where the text holds one of their words or held an "@".
-  let scrubbed = scrub(bare);
+  // The name parts the scrubbers take out of the text as written go too (`asWritten`): a part kept
+  // only beside another ("mark li") still goes when a written out address took the other with it
+  // ("mark li at brook dot vc"). Where nothing was taken out first, the person's scrubber reads the
+  // text as written already, so it reads it once.
+  const asWritten = new Set<string>();
+  let scrubbed = scrub(bare, bare === text ? asWritten : undefined);
   const hay = `${foldText(bare)}\n${bare.normalize("NFC").toLowerCase()}`;
   const others = (names.scrubbers ?? []).filter((other) => other.scrub !== scrub);
   for (const other of others) {
     if (text.includes("@") || other.parts.some((part) => hay.includes(part))) scrubbed = other.scrub(scrubbed);
   }
-  // The name parts the scrubbers take out of the text as written go too: a part kept only beside
-  // another ("mark li") still goes when a written out address took the other with it ("mark li at
-  // brook dot vc").
-  const asWritten = new Set<string>();
   const written = `${foldText(text)}\n${text.normalize("NFC").toLowerCase()}`;
-  scrub(text, asWritten);
+  if (bare !== text) scrub(text, asWritten);
   for (const other of others) if (text.includes("@") || other.parts.some((part) => written.includes(part))) other.scrub(text, asWritten);
   const facts = scrubbed.replace(PHONE, "[phone]").replace(FIGURE, "[figure]");
   // Everyday names ("Max", "Will") are out wherever written with a capital; in lower case they are the

@@ -218,6 +218,25 @@ function lineFrom(text: string, at: number): string {
   return end < 0 ? rest : rest.slice(0, end);
 }
 
+const WORD = /^\p{L}{3,}$/u;
+/**
+ * The reader's own percentage, multiple and ordinal words after a number, as it reads them: a percent
+ * or a multiple word after any spaces or a hyphen ("12 Prozent", "12-fach"), signs and an ordinal's
+ * letters right after it ("12×", "12th"), and "x" after a space ("12 x"). So "420 000 st", a Swedish
+ * count, is no ordinal.
+ */
+const NOT_A_FIGURE_AFTER = new RegExp(
+  `^(?:${H}*-?${H}*(?:${anyOf([...listed("percent"), ...listed("multiple").filter((w) => WORD.test(w))])})|(?:${anyOf([...listed("multiple").filter((w) => !WORD.test(w)), ...listed("ordinal")])})|${H}+[x\u00d7])(?!${LETTER}|\\d)`,
+  "iu",
+);
+/**
+ * Whether a run the shared reader reads alone, but not in its words, is no figure because one of the
+ * reader's own words for a percentage, a multiple or an ordinal sits next to it ("12 x", "12th",
+ * "%12"). Any other run it leaves out in its words, such as one after a plus sign it takes for a phone
+ * number ("+420 000 options"), may still be a figure, so the hold weighs it.
+ */
+const listedBeside = (text: string, at: number, end: number) => NOT_A_FIGURE_AFTER.test(text.slice(end, end + 32)) || LISTED_BEFORE.test(text.slice(Math.max(0, at - 16), at));
+
 const moneyAsked = new Map<string, readonly CapReading[]>();
 /**
  * A number with no currency, asked of the shared reader as money too: it reads some scales and
@@ -237,9 +256,9 @@ function asMoney(rest: string): readonly CapReading[] {
 
 /**
  * The readings as money of every run of two or more digits that the shared reader read with no
- * currency, or not at all though it isn't a figure alone either ("1,24,00,000" with no ₹), other
- * than a year in a date. A run it read with a currency or as a percentage, or reads alone but not in
- * the words (a multiple or an ordinal), is never asked again.
+ * currency, or not at all ("1,24,00,000" with no ₹, "+420 000 options"), other than a year in a date.
+ * A run it read with a currency or as a percentage, or reads alone but not in the words with one of
+ * its percentage, multiple or ordinal words beside it (listedBeside), is never asked again.
  */
 function moneyReadings(text: string, figures: ReturnType<typeof capFigureReadingsIn>): CapReading[] {
   const out: CapReading[] = [];
@@ -248,7 +267,7 @@ function moneyReadings(text: string, figures: ReturnType<typeof capFigureReading
     const end = at + m[0].length;
     if (!twoDigits(m[0]) || yearIn(m[0], text.slice(0, at), text.slice(end))) continue;
     const over = figures.filter((f) => f.at < end && f.end > at);
-    if (over.length ? over.some((f) => f.readings.some((r) => r.currency !== null || r.percent)) : capFigureReadingsIn(m[0]).length > 0) continue;
+    if (over.length ? over.some((f) => f.readings.some((r) => r.currency !== null || r.percent)) : capFigureReadingsIn(m[0]).length > 0 && listedBeside(text, at, end)) continue;
     out.push(...asMoney(lineFrom(text, at)));
   }
   return out;
@@ -297,9 +316,10 @@ export function capHoldsIn(words: string, numbers: readonly number[]): boolean {
 /**
  * Whether some words already read have a run of two or more significant digits, however its marks
  * group it, that could be a figure: one the shared reader reads in them, unless every reading is a
- * percentage, or one it reads in no figure only because the run alone isn't one either (a number
- * written in a way no reader takes, such as "19,850000"). A run it reads alone as a figure but not
- * in the words is a multiple or an ordinal ("12 x", "12th"); a year in a date never holds.
+ * percentage, or one it reads in no figure (a number written in a way no reader takes, such as
+ * "19,850000", or one after a plus sign it takes for a phone number, "+420 000"), unless it reads
+ * the run alone and one of its percentage, multiple or ordinal words sits beside it ("12 x", "12th",
+ * listedBeside). A year in a date never holds.
  */
 function anyRunIn(text: string, figures: ReturnType<typeof capFigureReadingsIn>): boolean {
   for (const m of text.matchAll(ANY_RUN)) {
@@ -311,7 +331,7 @@ function anyRunIn(text: string, figures: ReturnType<typeof capFigureReadingsIn>)
       if (over.some((f) => f.readings.some((r) => !r.percent))) return true;
       continue;
     }
-    if (!capFigureReadingsIn(m[0]).length) return true;
+    if (!capFigureReadingsIn(m[0]).length || !listedBeside(text, at, end)) return true;
   }
   return false;
 }

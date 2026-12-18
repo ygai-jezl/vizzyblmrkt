@@ -685,11 +685,36 @@ ROWS.push(
     ["Unit 12, 410 Old Street", [12_410], false, true],
     ["Fully diluted | 10,240,000 x", [10_240_000], true, true],
     ["Grew 10,240,000 x faster", [10_240_000], false, false],
-    ["Call +1 415 555 0100", [4_155_550_100, 415, 555], false, false],
+    // A phone number is never one of the cap table's figures, but while the cap table can't be read any run of two digits holds
+    // unless the reader's own percentage, multiple or ordinal words sit beside it (round 7 security plusrun).
+    ["Call +1 415 555 0100", [4_155_550_100, 415, 555], false, true],
     ["Exercise price: $2 a share", [2], true, true],
     ["Strike price: 2 per share", [2], false, false],
     ["Chapter 10 \u2014 15 million users", [10_000_000], false, true],
   ] as Array<[string, number[], boolean, boolean]>).map(([text, cap, whole, unread]): Row => ({ from: "D1 round 11", cap, text, whole, unread })),
+);
+// Round 7 security plusrun, plus7 and plus7b: a plus sign before a space-grouped figure, the thousands mark in Swedish, French,
+// Norwegian, Danish, Finnish and Polish, makes the reader take the run for a phone number. The hold weighs it all the same, read
+// and unread; only the reader's own percentage, multiple or ordinal words beside a run let it go.
+ROWS.push(
+  ...([
+    ["Optionspoolen ökade med +420 000 optioner.", [420_000], true, true],
+    ["Le pool a augmenté de +420 000 options.", [420_000], true, true],
+    ["Puljen økte med +420 000 opsjoner.", [420_000], true, true],
+    ["Pula opcji wzrosła o +420 000.", [420_000], true, true],
+    ["+750 000 € levés en BSA AIR.", [750_000], true, true],
+    ["Vi tog in +750 000 kr i SAFE.", [750_000], true, true],
+    ["Post money: +19 850 000 USD", [19_850_000], true, true],
+    ["Pool + 420 000 optioner", [420_000], true, true],
+    ["Pool (+420 000)", [420_000], true, true],
+    ["Pool +420 000 st", [420_000], true, true],
+    ["+€750 000 raised", [750_000], true, true],
+    ["+12 500 nya aktier", [12_500], true, true],
+    ["Neue Aktien +12 500", [12_500], true, true],
+    ["Tel. 420 000", [420_000], true, true],
+    ["We grew +12 x last year.", [12], false, false],
+    ["We came +12th.", [12], false, false],
+  ] as Array<[string, number[], boolean, boolean]>).map(([text, cap, whole, unread]): Row => ({ from: "r7 plusrun", cap, text, whole, unread })),
 );
 ROWS.push(...PROBE.map(([text, whole, unread, fix]): Row => ({ from: "r5 probe", cap: "r5probe", text, whole, unread, ...(fix ? { fix } : {}) })));
 ROWS.push(...PROBE2.map(([text, whole, unread, fix]): Row => ({ from: "r5 probe2", cap: "r5probe2", text, whole, unread, ...(fix ? { fix } : {}) })));

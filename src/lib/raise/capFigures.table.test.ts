@@ -108,6 +108,18 @@ const VALUES: Record<string, CapValue[]> = {
   K325: [v("capPostMoney", 198_500_000, "SEK"), v("capFullyDiluted", 3_250_000, null)],
   P2M: [v("capPoolReserved", 2_000_000, null)],
   FD8M: [v("capFullyDiluted", 8_000_000, null)],
+  /** Round 13 Known limits: what each rarer form would match. */
+  B25K: [v("capConvertiblesInvested", 25_000, "BRL")],
+  FD305K: [v("capFullyDiluted", 305_000, null)],
+  FD120M: [v("capFullyDiluted", 120_000_000, null)],
+  FD21M: [v("capFullyDiluted", 21_000_000, null)],
+  FD180M: [v("capFullyDiluted", 180_000_000, null)],
+  FD1240: [v("capFullyDiluted", 12_400_000, null)],
+  E25: [v("capPostMoney", 2_500_000, "EUR")],
+  F1: [v("capFmvPerShare", 1, "USD")],
+  FE1: [v("capFmvPerShare", 1, "EUR")],
+  PL42: [v("capFmvPerShare", 4.2, "PLN")],
+  P1M: [v("capPoolReserved", 1_000_000, null)],
 };
 /** Round 10 review: a PHP 45 409A in force, USD 19,850,000 post money and 19,850,000 fully diluted, as Carta gives them. */
 FIXED.M7C = [
@@ -1445,6 +1457,33 @@ const ROWS: Row[] = [
   ["DKK:2000000", "V\u00e6rdi: to mio. kr.", ["capPostMoney"], ["to mio. kr."], true],
   ["DKK:2000000000", "V\u00e6rdi: to mia. kroner", ["capPostMoney"], ["to mia. kroner"], true],
   ["FD2M", "Fullt utvannet: to millioner aksjer", ["capFullyDiluted"], ["to millioner"], false, true],
+  // Round 13 Known limits, each on FAILS with its ideal answer: number words, mill., label words, thousands headers, halves, sterling alone, narrowed per share words, a short plus number, a decimal in words, MDD, 명목 and volte after di.
+  ["B25K", "vinte e cinco mil reais", ["capConvertiblesInvested"], ["vinte e cinco mil reais"], true],
+  ["FD305K", "tre hundre og fem tusen aksjer", ["capFullyDiluted"], ["tre hundre og fem tusen"], true],
+  ["FD120M", "et hundrede og tyve millioner aktier", ["capFullyDiluted"], ["et hundrede og tyve millioner"], true],
+  ["FD21M", "ventun milioni di azioni", ["capFullyDiluted"], ["ventun milioni"], true],
+  ["FD180M", "centottanta milioni di azioni", ["capFullyDiluted"], ["centottanta milioni"], true],
+  ["CAP", "a restored 1840 mill.", [], [], false],
+  ["CAP", "Franken: 12", [], [], false],
+  ["CAP", "Medale z\u0142ote: 12", [], [], false],
+  ["DKK:87500000", "V\u00e6rdi (t.kr.): 87.500", ["capPostMoney"], ["kr.): 87.500"], true],
+  ["DKK:87500000", "V\u00e6rdi (tkr.): 87.500", ["capPostMoney"], ["tkr.): 87.500"], true],
+  ["DKK:87500000", "V\u00e6rdi (t.DKK): 87.500", ["capPostMoney"], ["DKK): 87.500"], true],
+  ["DKK:87500000", "V\u00e6rdi (DKK 1.000): 87.500", ["capPostMoney"], ["DKK 1.000): 87.500"], true],
+  ["EUR:24600000", "Waardering (x \u20ac 1.000): 24.600", ["capPostMoney"], ["\u20ac 1.000): 24.600"], true],
+  ["FD1240", "\u767a\u884c\u6e08\u682a\u5f0f\u7dcf\u6570\uff08\u5343\u682a\uff09\uff1a12,400", ["capFullyDiluted"], ["\u5343\u682a\uff09\uff1a12,400"], true],
+  ["R5", "eineinhalb Millionen Euro", ["capConvertiblesInvested"], ["eineinhalb Millionen Euro"], true],
+  ["R5", "un million et demi d'euros", ["capConvertiblesInvested"], ["un million et demi d'euros"], true],
+  ["GBP:9750000", "9.75 million sterling", ["capPostMoney"], ["9.75 million sterling"], true],
+  ["F1", "Option price: $1", ["capFmvPerShare"], ["$1"], true],
+  ["FE1", "Osakkeen hinta: 1 \u20ac", ["capFmvPerShare"], ["1 \u20ac"], true],
+  ["PL42", "Cena: 4,2 z\u0142otego", ["capFmvPerShare"], ["4,2 z\u0142otego"], true],
+  ["FE1", "Basispreis: 1 \u20ac", ["capFmvPerShare"], ["1 \u20ac"], true],
+  ["CAP", "+352 123 456", [], [], false],
+  ["E25", "zwei Komma f\u00fcnf Millionen Euro", ["capPostMoney"], ["zwei Komma f\u00fcnf Millionen Euro"], true],
+  ["CAP", "Tenemos 12 MDD en el cat\u00e1logo.", [], [], false],
+  ["P1M", "100\ub9cc \uba85\ubaa9", ["capPoolReserved"], ["100\ub9cc"], true],
+  ["CAP", "Tu sei milioni di volte", [], [], false],
 ];
 
 /**
@@ -1466,6 +1505,32 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["S1250", "L\u00f6senpriset \u00e4r 12:50 kr per aktie."], // Known limit: Swedish kronor written with a colon.
   ["SEED", "Liga: 12 200 000 18 equipos"], // Known limit: space groups followed by a short group, read as a phone number.
   ["MXN:24600000", "Valuaci\u00f3n (millones de pesos): 24,6"], // Known limit: pesos alone in a label, as pounds alone (I-2).
+  ["B25K", "vinte e cinco mil reais"], // Known limit: number words go to the first language that parses (cinco mil).
+  ["FD305K", "tre hundre og fem tusen aksjer"], // Known limit: number words go to the first language that parses (fem tusen).
+  ["FD120M", "et hundrede og tyve millioner aktier"], // Known limit: number words go to the first language that parses (tyve millioner).
+  ["FD21M", "ventun milioni di azioni"], // Known limit: Italian ventun is no number word.
+  ["FD180M", "centottanta milioni di azioni"], // Known limit: Italian centottanta is no number word.
+  ["CAP", "a restored 1840 mill."], // Known limit: mill. with its dot is a million in every language.
+  ["CAP", "Franken: 12"], // Known limit: label words are never weak.
+  ["CAP", "Medale z\u0142ote: 12"], // Known limit: label words are never weak.
+  ["DKK:87500000", "V\u00e6rdi (t.kr.): 87.500"], // Known limit: Danish thousands headers.
+  ["DKK:87500000", "V\u00e6rdi (tkr.): 87.500"], // Known limit: Danish thousands headers.
+  ["DKK:87500000", "V\u00e6rdi (t.DKK): 87.500"], // Known limit: Danish thousands headers.
+  ["DKK:87500000", "V\u00e6rdi (DKK 1.000): 87.500"], // Known limit: Danish thousands headers.
+  ["EUR:24600000", "Waardering (x \u20ac 1.000): 24.600"], // Known limit: the Dutch thousands header.
+  ["FD1240", "\u767a\u884c\u6e08\u682a\u5f0f\u7dcf\u6570\uff08\u5343\u682a\uff09\uff1a12,400"], // Known limit: the Japanese thousand shares header.
+  ["R5", "eineinhalb Millionen Euro"], // Known limit: halves in words.
+  ["R5", "un million et demi d'euros"], // Known limit: halves in words.
+  ["GBP:9750000", "9.75 million sterling"], // Known limit: sterling alone is no longer money (round 12 I-3).
+  ["F1", "Option price: $1"], // Known limit: narrowed per share words, for a member's one digit money.
+  ["FE1", "Osakkeen hinta: 1 \u20ac"], // Known limit: narrowed per share words, for a member's one digit money.
+  ["PL42", "Cena: 4,2 z\u0142otego"], // Known limit: narrowed per share words, for a member's weak money.
+  ["FE1", "Basispreis: 1 \u20ac"], // Known limit: narrowed per share words, for a member's one digit money.
+  ["CAP", "+352 123 456"], // Known limit: a short phone number after a plus sign reads as a figure.
+  ["E25", "zwei Komma f\u00fcnf Millionen Euro"], // Known limit: a decimal said in words.
+  ["CAP", "Tenemos 12 MDD en el cat\u00e1logo."], // Known limit: MDD as a private label.
+  ["P1M", "100\ub9cc \uba85\ubaa9"], // Known limit: 명목 (nominal) read as 명, a count of people.
+  ["CAP", "Tu sei milioni di volte"], // Known limit: a multiple word after di.
 ];
 
 describe("the regression table: every input a reviewer has proved", () => {

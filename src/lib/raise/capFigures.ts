@@ -414,7 +414,7 @@ const SCALES: Record<string, number> = {
   ...TABLE_SCALES,
   ...Object.fromEntries(Object.entries(FUSED).map(([w, [scale]]) => [w, scale])),
   k: 1e3, thousand: 1e3, m: 1e6, mm: 1e6, mn: 1e6, mln: 1e6, mio: 1e6, million: 1e6, millions: 1e6, b: 1e9, bn: 1e9, billion: 1e9, billions: 1e9, lakh: 1e5, lakhs: 1e5, crore: 1e7, crores: 1e7,
-  // A hundred and a dozen, and a grand: a thousand, in money ("$12 grand", or any currency when none is shown).
+  // A hundred and a dozen, and a grand: a thousand, in money ("$12 grand", or any currency when none is shown at the end of a clause, see digitsFound).
   hundred: 1e2, dozen: 12, grand: 1e3,
   // A billion as "bil" and "bln", only with a currency, as Swedish "12 bil" is 12 cars.
   bil: 1e9, bln: 1e9,
@@ -817,6 +817,9 @@ function phoneDigits(text: string, at: number, digits: string): boolean {
   return (digits.length >= 7 && digits.startsWith("0")) || PHONE_NOUN.test(lineBefore(text, at, 40)) || (digits.length >= 7 && PHONE_VERB.test(lineBefore(text, at, 24)));
 }
 
+/** The end of a clause: punctuation, a line break or the end of the text, after spaces. */
+const CLAUSE_END = /^[^\S\r\n]*(?:[.,;:!?)\]\r\n\u2028\u2029]|$)/;
+
 /** Every number in digits, where it is, with how to read it. `wide(i)` says whether the character at i was written full width. */
 function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
   const out: Found[] = [];
@@ -886,10 +889,12 @@ function digitsFound(text: string, wide: (i: number) => boolean): Found[] {
         // An m with a square or a cube right after it and no currency is an area or a volume ("10m²", "120m²", "10m³"); a footnote after money stays ("$12M²").
         if (unit === "m" && !currency && unitSpan && /^[\u00b2\u00b3]/.test(text.charAt(unitSpan[1]))) unit = "";
         if (BRAZILIAN.has(unit) && currency !== "BRL" && !(currency === "USD" && /^us\$$/i.test(pre?.text.trim() ?? ""))) unit = "";
+        // "grand" is a thousand in money only with a currency or at the end of a clause ("We raised 12 grand.", "$12 grand in SAFEs"); before a word it is a word ("12 grand openings", "24 Grand Prix weekends").
+        if (unit === "grand" && !currency && !(unitSpan && CLAUSE_END.test(text.slice(unitSpan[1], unitSpan[1] + 8)))) unit = "";
         const end = unit && unitSpan ? unitSpan[1] : expEnd;
         // "12 Mkr" says kronor and "198,5 MSEK" Swedish kronor: a currency before it that it narrows gives way, another wins.
         if (FUSED[unit]) currency = currencyBetween(currency, FUSED[unit]![1]);
-        // "12 grand" is money in some currency.
+        // "12 grand." is money in some currency.
         if (unit === "grand") currency = currency ?? ANY;
         const percent = PERCENT.has(unit);
         const readings: Reading[] = [];

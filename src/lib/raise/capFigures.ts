@@ -316,7 +316,7 @@ export const FIGURE_WORDS: Readonly<Record<string, FigureWords>> = {
   },
   ja: {
     thousand: ["千"],
-    million: ["百万"],
+    million: ["百万", "\u30df\u30ea\u30aa\u30f3"],
     billion: ["十億"],
     money: { $: ["ドル"], USD: ["米ドル", "USドル"], EUR: ["ユーロ"], JPY: ["円", "日本円"] },
   },
@@ -348,9 +348,10 @@ const FUSED_WORDS = Object.keys(FUSED).sort((a, b) => b.length - a.length).join(
  * More of them read only after a number, as before one they are other words: French "24,6 Me" (only
  * so, with its capital and a decimal or group mark, as "10 Me" is often something else), "24 600 t\u20ac"
  * and German "24.600 T\u20ac", and kroner as Danish, Swedish and Norwegian shorten them ("87,5 mio.kr.",
- * "198,5 mnkr"; "87.500 t.kr." is tkr). Keyed as SCALES are.
+ * "198,5 mnkr"; "87.500 t.kr." is tkr), and Spanish "MDD", millones de d\u00f3lares as the Mexican
+ * financial press writes it ("24.6 MDD"). Keyed as SCALES are.
  */
-const FUSED_AFTER: Record<string, readonly [scale: number, currency: string]> = { me: [1e6, "EUR"], "t\u20ac": [1e3, "EUR"], miokr: [1e6, "kr"], mnkr: [1e6, "kr"] };
+const FUSED_AFTER: Record<string, readonly [scale: number, currency: string]> = { me: [1e6, "EUR"], "t\u20ac": [1e3, "EUR"], miokr: [1e6, "kr"], mnkr: [1e6, "kr"], mdd: [1e6, "USD"] };
 const fusedOf = (unit: string) => FUSED[unit] ?? FUSED_AFTER[unit];
 
 /** Signs and words for a currency, in lower case with no dots and a space for a hyphen ("U.S.-Dollar" is "us dollar"). "$" is any dollar, "¥" yen or yuan. */
@@ -595,7 +596,7 @@ const dotPatterns = (words: readonly string[]) => patternOf(words).map((p) => p.
 // Every brand language's scale words (FIGURE_WORDS), longest first, then a scale and a currency in one ("MSEK"), then the rest.
 const UNIT_WORDS = [
   // Scales and currencies in one read only after a number (FUSED_AFTER), first, so "mio.kr." is never "mio" alone.
-  "t\\.kr\\.?", "mio\\.?kr\\.?", "mnkr", "t\u20ac", "me",
+  "t\\.kr\\.?", "mio\\.?kr\\.?", "mnkr", "mdd", "t\u20ac", "me",
   ...dotPatterns([...tableWords("thousand"), ...tableWords("million"), ...tableWords("billion")]),
   FUSED_WORDS,
   "\u0915\u0930\u094b\u0921\u093c", "\u0932\u093e\u0916",

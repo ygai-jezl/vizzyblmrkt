@@ -1428,9 +1428,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["PLN:8000000", "Wycena: osiem milion\u00f3w z\u0142otych"],
   ["PLN:8000000", "Pozyskali\u015bmy ponad o\u015bmiu milion\u00f3w z\u0142otych."],
   ["EUR:23000000", "Bewertung: dreiundzwanzig Millionen Euro"], // Known limit: German number words in one compound.
-  ["USD:24600000", "Valuaci\u00f3n: 24.6 MDD"],
-  ["USD:24600000", "Valuaci\u00f3n de 24.6 mdd"],
-  ["USD:12000000", "\u8a55\u4fa1\u984d\u306f12\u30df\u30ea\u30aa\u30f3\u30c9\u30eb"],
 ];
 
 describe("the regression table: every input a reviewer has proved", () => {

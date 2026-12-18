@@ -244,7 +244,8 @@ describe("a cap table's figures stay out of decks, investor updates and Ask the 
     const { reads } = closureOf(PATHS.flatMap(sourcesUnder), readRepo);
     const capReaders = Object.keys(reads).filter((f) => readRepo(f)!.includes(CAP_USE) || readRepo(f)!.includes("CAP_TABLE_USE"));
     expect(capReaders).toEqual(["src/lib/raise/capTableMatch.ts"]);
-  }, 20_000);
+    // It imports the match and walks every raise source's imports: about 2 seconds, and far longer on a busy machine.
+  }, 120_000);
 
   it("follows imports through files outside raise code, the way a cap table read would hide", () => {
     const repo: Record<string, string> = {

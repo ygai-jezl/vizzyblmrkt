@@ -58,6 +58,14 @@ describe("pageFormLook", () => {
     expect(await pageFormLook(A, { id: "no_page" }, brand, read(db))).toBeNull();
   });
 
+  it("is nothing while the idea is exploring, since its address shows today's page then", async () => {
+    const db = world();
+    await makeSitePage(A, "sensor", deps(db));
+    await publishSitePage(A, "sensor", deps(db));
+    expect(await pageFormLook(A, { id: "sensor", idea: { status: "exploring" } } as Parameters<typeof pageFormLook>[1], brand, read(db))).toBeNull();
+    expect((await pageFormLook(A, { id: "sensor", idea: { status: "validated" } } as Parameters<typeof pageFormLook>[1], brand, read(db)))?.label).toBe("Dark");
+  });
+
   it("is nothing for a link only list, which has no page", async () => {
     const db = world();
     await makeSitePage(A, "sensor", deps(db));

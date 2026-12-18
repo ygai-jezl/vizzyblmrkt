@@ -5,6 +5,42 @@ import type { WhatsNewCheck, WhatsNewDraftStatus, WhatsNewKind, WhatsNewSortedBy
  * and the help page say the same thing. Client safe. Follows src/lib/content/writingRules.ts.
  */
 
+/** Known keys read as words; a code from a route may be any string, so a lookup by it may miss. */
+type Words<T> = Readonly<Record<keyof T, string>> & Readonly<Record<string, string | undefined>>;
+
+/** What each error code from the What's new routes (and a read of GitHub) means, in plain words. */
+const ERRORS = {
+  github_app_needed: "What's new reads pull requests through the YouGrow GitHub App. Connect it in Account › Connections first.",
+  no_app: "What's new reads pull requests through the YouGrow GitHub App. Connect it in Account › Connections first.",
+  classic: "This brand is connected to GitHub the older way. Connect the YouGrow GitHub App in Account › Connections to use What's new.",
+  repo_not_on_install: "The GitHub App can't read that repository. Add it to the App's repositories on GitHub, then try again.",
+  invalid_branch: "That isn't a branch name. Use letters, numbers, dots, dashes and slashes.",
+  whats_new_unavailable: "What's new isn't available for this product.",
+  whats_new_disabled: "What's new isn't turned on for this copy of YouGrow.",
+  permission: "GitHub hasn't let the App read pull requests yet. Accept its new permissions on the App's page on GitHub, then try again.",
+  not_installed: "The YouGrow GitHub App isn't installed any more. Install it again in Account › Connections.",
+  app_missing: "This copy of YouGrow has no GitHub App set up. Ask whoever runs it.",
+  slow_down: "GitHub asked us to slow down. Try again in an hour.",
+  error: "We couldn't read GitHub just now. Try again in a few minutes.",
+  off: "What's new is off for this product. Turn it on in the product's Settings.",
+  no_repos: "Pick at least one repository in the product's Settings.",
+  plan: "What's new drafts aren't in your plan.",
+  too_many_today: "That's 10 drafts for this product today. Try again tomorrow.",
+  busy: "A draft is already on its way. Wait a minute and try again.",
+  nothing_merged: "No pull requests were merged since the last approved draft.",
+  not_a_draft: "This draft was already approved or declined.",
+  empty: "There's nothing in this draft to approve yet.",
+  not_approved: "Approve the draft before you add it to a newsletter.",
+  not_a_newsletter: "That isn't a newsletter.",
+  autopilot_working: "The autopilot is writing that newsletter. Try again when it's done.",
+  newsletter_scheduled: "That newsletter is already scheduled. Pick another one.",
+  newsletter_not_ready: "That newsletter has no words yet. Write it first.",
+  newsletter_not_found: "We couldn't find that newsletter.",
+  too_long: "That newsletter would be too long with this section. Shorten one of them first.",
+  not_found: "We couldn't find that.",
+  invalid_input: "Something in that wasn't right. Check it and try again.",
+};
+
 export const WHATS_NEW_WORDS = {
   title: "What's new",
   description:
@@ -65,37 +101,7 @@ export const WHATS_NEW_WORDS = {
   filesLeft: (n: number) => `${n} pull ${n === 1 ? "request was" : "requests were"} sorted without their file names.`,
   counts: (merged: number, leftOut: number) =>
     `${merged} pull ${merged === 1 ? "request" : "requests"} merged, ${leftOut} left out by your rules before any AI.`,
-  errors: {
-    github_app_needed: "What's new reads pull requests through the YouGrow GitHub App. Connect it in Account › Connections first.",
-    no_app: "What's new reads pull requests through the YouGrow GitHub App. Connect it in Account › Connections first.",
-    classic: "This brand is connected to GitHub the older way. Connect the YouGrow GitHub App in Account › Connections to use What's new.",
-    repo_not_on_install: "The GitHub App can't read that repository. Add it to the App's repositories on GitHub, then try again.",
-    invalid_branch: "That isn't a branch name. Use letters, numbers, dots, dashes and slashes.",
-    whats_new_unavailable: "What's new isn't available for this product.",
-    whats_new_disabled: "What's new isn't turned on for this copy of YouGrow.",
-    permission: "GitHub hasn't let the App read pull requests yet. Accept its new permissions on the App's page on GitHub, then try again.",
-    not_installed: "The YouGrow GitHub App isn't installed any more. Install it again in Account › Connections.",
-    app_missing: "This copy of YouGrow has no GitHub App set up. Ask whoever runs it.",
-    slow_down: "GitHub asked us to slow down. Try again in an hour.",
-    error: "We couldn't read GitHub just now. Try again in a few minutes.",
-    off: "What's new is off for this product. Turn it on in the product's Settings.",
-    no_repos: "Pick at least one repository in the product's Settings.",
-    plan: "What's new drafts aren't in your plan.",
-    too_many_today: "That's 10 drafts for this product today. Try again tomorrow.",
-    busy: "A draft is already on its way. Wait a minute and try again.",
-    nothing_merged: "No pull requests were merged since the last approved draft.",
-    not_a_draft: "This draft was already approved or declined.",
-    empty: "There's nothing in this draft to approve yet.",
-    not_approved: "Approve the draft before you add it to a newsletter.",
-    not_a_newsletter: "That isn't a newsletter.",
-    autopilot_working: "The autopilot is writing that newsletter. Try again when it's done.",
-    newsletter_scheduled: "That newsletter is already scheduled. Pick another one.",
-    newsletter_not_ready: "That newsletter has no words yet. Write it first.",
-    newsletter_not_found: "We couldn't find that newsletter.",
-    too_long: "That newsletter would be too long with this section. Shorten one of them first.",
-    not_found: "We couldn't find that.",
-    invalid_input: "Something in that wasn't right. Check it and try again.",
-  } as Record<string, string>,
+  errors: ERRORS as Words<typeof ERRORS>,
   kinds: { feature: "New", improvement: "Better", fix: "Fixed", internal: "Not for users", unclear: "Not sure" } satisfies Record<WhatsNewKind, string>,
   checks: {
     passed: "Checked against its pull request",

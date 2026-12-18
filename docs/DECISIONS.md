@@ -1603,6 +1603,41 @@ Where: `src/lib/integrations/githubApp.ts` (`appDeliveryReads`, `installationPer
 `src/components/admin/work/DeliveryLine.tsx` and `ConnectionsPanel.tsx`; help `/help/work#delivery`
 and `/help/connected-accounts#github`, `/developers/connect-your-code` and `docs/self-host.md`.
 
+### Addendum, 2026-12-18: What's new reads the same pull requests (Work task 39)
+
+What's new from pull requests drafts the What's new part of a product's newsletter from the pull
+requests its team merged, behind `NEWSLETTER_WHATS_NEW_ENABLED` (release, off). It reads through
+this decision's reads and nothing more.
+
+1. **Same install, same reads.** The brand's own App install and the delivery line's token for
+   each repository: pull requests and metadata, read only. No new permission and no contents read.
+   The old GitHub connection is never used.
+2. **What it reads.** For each pull request merged into the product's branch since its last
+   approved section (7 days the first time, 31 at most): number, title, labels, base, merge time and
+   its description as plain text. For the ones fixed rules don't sort, the paths of the files it
+   changed, from one GraphQL call that asks for `path` alone (the REST file list sends each file's
+   diff, so it isn't used). Never code, never a diff.
+3. **Shared limit.** It shares the install's hourly limit with the delivery line: it stops below
+   1,000 requests left, at a slow down or after 15 seconds, and says what it left out. At most 3
+   pages of 100 closed pull requests a repository, and file paths for 40 pull requests.
+4. **What it keeps.** Drafts per product in `whats_new_drafts` (regional, at most 26 a product):
+   each pull request's title, labels, link, what it was sorted as and why, and at most 240 cleaned
+   characters that back it. The description and the file paths are never stored. Drafts are not
+   on Review's agent record: the Weekly page is where a person approves them, and Vizzy reads them
+   through its own tool.
+5. **AI, counted.** Three prompts (`whats_new.analyse`, `whats_new.write`, `whats_new.check`)
+   under the `whats_new` purpose; a draft the model answered for costs 5 credits; 10 drafts a
+   product a day. Learning: `whats_new` is a gap (look again 2027-06-15), `whats_new_presort` none.
+
+Rollback: turning the switch off stops every read, draft, screen and Vizzy tool; drafts and the
+product setting stay, unused.
+
+Where: `src/lib/whatsNew/` (`read.ts`, `presort.ts`, `analyse.ts`, `write.ts`, `meaning.ts`,
+`draft.ts`, `store.ts`, `adminApi.ts`, `agentApi.ts`, `words.ts`); `listMergedPullNotes` and
+`readPullFilePaths` in `src/lib/integrations/githubDelivery.ts`; the routes under
+`src/app/api/admin/connections/[connectionId]/whats-new/` and `src/app/api/agent/whats-new/`;
+`src/components/admin/whatsNew/`; help `/help/whats-new-from-pull-requests`.
+
 ---
 
 ## ADR-0037 · Vizzy's version: a stamp on every model reply, weekly counts by version, and traces as a safe deploy setting (2026-12-03)

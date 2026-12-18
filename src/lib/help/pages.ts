@@ -23,6 +23,7 @@ import { isRoomChatEnabled } from "@/lib/raise/room/chat/flags";
 import { isPasteEnabled } from "@/lib/crm/paste/flags";
 import { isListsEnabled } from "@/lib/lists/flags";
 import { isBase44ConnectEnabled } from "@/lib/connect/flags";
+import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 
 /**
  * The /help pages, in reading order: one list for the help navigation, the
@@ -45,7 +46,7 @@ export interface HelpPage {
    * A page about a switched-off feature: listed and served only while its switch is on.
    * The switches are read on the server, so client lists (⌘K) leave these pages out.
    */
-  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "sites_editor" | "editor_door" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists" | "base44";
+  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "sites_editor" | "editor_door" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists" | "base44" | "whats_new";
 }
 
 /**
@@ -444,6 +445,13 @@ export const HELP_PAGES: HelpPage[] = [
   ),
   page("invite-your-waitlist", "Invite your waitlist", "product", "Bring the people on your waitlist into your product, in waves."),
   page("onboarding-journeys", "Onboarding journeys", "retain", "Build an onboarding journey, test it on real people, then switch it to live."),
+  page(
+    "whats-new-from-pull-requests",
+    "What's new from pull requests",
+    "retain",
+    "Draft the What's new part of your newsletter from your merged pull requests, checked line by line, and approve it each week.",
+    "whats_new",
+  ),
   page("review-and-approvals", "Review and approvals", "retain", "Check what Vizzy drafted and approve AI lines before they send."),
   page("people", "One person's view", "retain", "See one product user's steps, emails and journeys in one place."),
   page(
@@ -497,6 +505,7 @@ export function isHelpPageShown(p: Pick<HelpPage, "onlyWhen">): boolean {
   if (p.onlyWhen === "paste") return isPasteEnabled();
   if (p.onlyWhen === "lists") return isListsEnabled();
   if (p.onlyWhen === "base44") return isBase44ConnectEnabled();
+  if (p.onlyWhen === "whats_new") return isWhatsNewEnabled();
   return true;
 }
 

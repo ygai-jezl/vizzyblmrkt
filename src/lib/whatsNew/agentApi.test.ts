@@ -57,7 +57,7 @@ function seed(products: Record<string, Record<string, unknown>> = { pcn_1: produ
   db.seed("product_connections", "pcn_off", product("pcn_off", { whatsNew: { ...ON, enabled: false } }));
   db.seed("product_connections", "pcn_sandbox", product("pcn_sandbox", { kind: "sandbox" }));
   db.seed("product_connections", "pcn_gone", product("pcn_gone", { status: "revoked" }));
-  db.seed("whats_new_drafts", "wnd_1", draftRow());
+  db.seed("whats_new_drafts", "wnd_1", draftRow() as unknown as Record<string, unknown>);
   return db;
 }
 

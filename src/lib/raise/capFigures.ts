@@ -193,7 +193,7 @@ export const FIGURE_WORDS: Readonly<Record<string, FigureWords>> = {
       SGD: ["Singapore dollar", "Singapore dollars"],
       HKD: ["Hong Kong dollar", "Hong Kong dollars"],
       EUR: ["euro", "euros"],
-      GBP: ["pound", "pounds", "pound sterling", "pounds sterling", "sterling", "British pound", "British pounds"],
+      GBP: ["pound", "pounds", "pound sterling", "pounds sterling", "British pound", "British pounds"],
       INR: ["rupee", "rupees", "Indian rupee", "Indian rupees"],
     },
   },
@@ -371,6 +371,15 @@ const ISO: ReadonlySet<string> = new Set([...ANY_CASE, ...(typeof Intl.supported
  * money in that currency and as a plain number.
  */
 const WORDLIKE: ReadonlySet<string> = new Set(["ALL", "AMD", "BAM", "BOB", "COP", "CUP", "GEL", "IRR", "MAD", "MOP", "PEN", "PHP", "RUB", "SAR", "SDG", "SOS", "TMT", "TOP", "TRY"]);
+/**
+ * Currency words that are ordinary words after a number too, read both ways like WORDLIKE codes: as
+ * money only with a scale word, a group of thousands or two decimals (weak), and as a plain number.
+ * Polish "zloty" in the forms that are also the adjective golden ("12 z\u0142otymi medalami", "12
+ * z\u0142otych medali"), and Finnish "kruunu" alone, also a crown ("120 kruunua" may be dental crowns).
+ * "z\u0142" and "Ruotsin kruunua" are money only. "sterling" is money only with pounds, a pound sign or
+ * GBP ("12 pounds sterling", "\u00a312M sterling"), never alone ("925 sterling silver").
+ */
+const WEAK_WORDS: ReadonlySet<string> = new Set(["z\u0142oty", "z\u0142otego", "z\u0142otemu", "z\u0142otym", "z\u0142ote", "z\u0142otych", "z\u0142otymi", ...FI.kruunu.split(" ")]);
 /** Every code, for the patterns: matched in any case, then kept only as currencyOf says. */
 const CODES = [...ISO].map((c) => c.toLowerCase()).join("|");
 
@@ -412,6 +421,8 @@ function currencyBetween(before: string | null, after: string | null, wordBefore
 }
 /** A code written as itself that is a word too ("PHP", "TRY"), never a sign or a word for the same currency ("₱", "₺", "rubles", "\u0440\u0443\u0431\u043b\u0435\u0439"). */
 const wordCode = (c: Code | undefined, code: string | null) => !!c && !!code && WORDLIKE.has(code) && c.text.replace(/[()]/g, "").trim().toUpperCase() === code;
+/** A currency word after a number that is an ordinary word too (WEAK_WORDS). */
+const weakWord = (c: Code | undefined) => !!c && WEAK_WORDS.has(c.text.replace(/[()]/g, "").trim().toLowerCase());
 
 /** Scales, by the unit as written in lower case with no spaces or dots, in the languages YouGrow writes that use digits with a scale word or sign. */
 const SCALES: Record<string, number> = {
@@ -1179,7 +1190,7 @@ function figureOf(fd: Found, preShared: boolean, postShared: boolean, given?: st
   const rupee = given === undefined && !!fd.pre && b0 === "INR" && /^rs\.?$/i.test(fd.pre.text.trim());
   const rand = given === undefined && !!fd.pre && b0 === "ZAR" && fd.pre.text.trim() === "R";
   const preWord = given === undefined && wordCode(fd.pre, b0);
-  const postWord = wordCode(fd.post, a0);
+  const postWord = wordCode(fd.post, a0) || (!!a0 && weakWord(fd.post));
   const befores = b0 && given === undefined && (preShared || preWord || rupee || rand) ? [b0, null] : [b0];
   const afters = a0 && (postShared || postWord) ? [a0, null] : [a0];
   const readings: Reading[] = [];

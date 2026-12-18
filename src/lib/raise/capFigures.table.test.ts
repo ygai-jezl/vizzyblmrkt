@@ -1352,12 +1352,6 @@ const FAILS: ReadonlyArray<readonly [caps: string, text: string]> = [
   ["KRW:12000000000", "\uae30\uc5c5\uac00\uce58 120 \uc5b5 \uc6d0"], // Known limit: a space before a Korean scale.
   ["HUF:1500000", "1,5 milli\u00f3 forint"], // Known limit: Hungarian, not a brand language.
   ["C124", "twelve crore forty lakh"], // Known limit: crore and lakh in words.
-  ["CAP", "Our 925 sterling silver line grew 40% this quarter."],
-  ["CAP", "We sold 12 sterling silver rings."],
-  ["CAP", "Nagrodzeni 12 z\u0142otymi medalami."],
-  ["CAP", "Zdobyli\u015bmy 12 z\u0142otych medali."],
-  ["CAP", "Teimme 120 kruunua lokakuussa."],
-  ["GBP:12000000", "Post money: \u00a312M sterling"],
   ["USD:24600000", "Wycena po rundzie: 24,6 mln dol."],
   ["FD846", "Fullt utvannet: 8,46 mill. aksjer"],
   ["FD846", "Totalmente diluido: 8,46 mill. de acciones"],

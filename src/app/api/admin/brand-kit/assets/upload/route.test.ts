@@ -35,6 +35,16 @@ beforeEach(() => {
   session.getAdminContext.mockResolvedValue({ tenantId: "ten_A", region: "us", userId: "u", role: "admin" });
 });
 
+describe("POST brand asset upload: not a page picture", () => {
+  it("refuses the page kind, which only the page picture routes add", async () => {
+    const res = await POST(req("page", PNG, "image/png"));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "invalid_category" });
+    expect(store.storeBrandAsset).not.toHaveBeenCalled();
+    expect(assets.recordBrandAsset).not.toHaveBeenCalled();
+  });
+});
+
 describe("POST brand asset upload: screenshots", () => {
   it("takes a PNG, recording its pixel size", async () => {
     const res = await POST(req("screenshot", PNG, "image/png"));

@@ -33,20 +33,29 @@ describe("the full editor help switch", () => {
   });
 
   it("Make a page has the blocks, arranging and Tablet, with their messages, as the drawer is told", async () => {
-    const { HELP_BODIES, SITE_EDITOR_WORDS: W, CHECK_WORDS } = await load(false);
+    const { HELP_BODIES, SITE_EDITOR_WORDS: W, CHECK_WORDS, PAGE_PICTURE_WORDS } = await load(false);
     const on = html(HELP_BODIES["make-a-page"] as never, { sitesFullEditor: true });
     expect(on).toContain('id="blocks"');
     expect(on).toContain('id="arrange"');
-    for (const kind of ["problem", "how_it_works", "benefits", "leaderboard", "status_check"] as const) expect(on).toContain(esc(W.blockLines[kind]));
+    for (const kind of ["problem", "how_it_works", "benefits", "image_band", "leaderboard", "status_check"] as const) expect(on).toContain(esc(W.blockLines[kind]));
     for (const word of [W.addTitle, W.moveUp, W.moveDown, W.hide, W.remove, W.showBlock, W.tablet]) expect(on).toContain(`<strong>${word}</strong>`);
     expect(on).toContain(esc(W.moved("How it works", 4, 8, "Waitlist")));
     expect(on).toContain(esc(CHECK_WORDS.leaderboardOff));
     expect(on).toContain(esc(W.leaderboardNone));
+    // Page pictures and View a version, with the public line quoted before anyone copies.
+    expect(on).toContain('id="pictures"');
+    for (const word of [W.choosePicture, W.pickerUpload, W.pickerUse, W.pickerTakeOff, W.view, W.backToDraft]) expect(on).toContain(`<strong>${word}</strong>`);
+    expect(on).toContain(esc(W.pickerPublic));
+    expect(on).toContain(esc(W.viewingLine(2, "10 Dec", true)));
+    for (const message of [PAGE_PICTURE_WORDS.inUse, PAGE_PICTURE_WORDS.limit, PAGE_PICTURE_WORDS.imageGone, W.restoreGone(1), W.viewFailed]) expect(on).toContain(esc(message));
     const off = html(HELP_BODIES["make-a-page"] as never, { sitesFullEditor: false });
     expect(off).not.toContain('id="blocks"');
     expect(off).not.toContain('id="arrange"');
     expect(off).not.toContain(W.tablet);
     expect(off).not.toContain(esc(CHECK_WORDS.leaderboardOff));
+    expect(off).not.toContain('id="pictures"');
+    expect(off).not.toContain(esc(PAGE_PICTURE_WORDS.inUse));
+    expect(off).not.toContain(`<strong>${W.backToDraft}</strong>`);
   });
 
   it("with Vizzy too, says Vizzy writes the six blocks and keeps the person's arrangement", async () => {

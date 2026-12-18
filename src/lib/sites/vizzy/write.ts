@@ -136,7 +136,7 @@ export async function writeIdeaPage(ctx: TenantContext, input: WriteInput, deps:
     rewriteWith(sources, usage, generate),
   );
   const draft = fillDraft(floor.draft, page?.draft);
-  const check = deps.check ?? ((d: PageDraft, c: Campaign, t: Tenant | null) => runPageChecks(ctx, d, c, t));
+  const check = deps.check ?? ((d: PageDraft, c: Campaign, t: Tenant | null) => runPageChecks(ctx, d, c, t, { db: deps.db }));
   const pageDeps = { db: deps.db, tenant: sources.tenant, check, ...(deps.nowMs !== undefined ? { nowMs: deps.nowMs } : {}) };
 
   let saved: SitePage | null;

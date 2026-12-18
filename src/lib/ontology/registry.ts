@@ -1437,7 +1437,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "brand_kit",
     name: "Brand kit",
     description:
-      "How the brand looks and sounds: voice, colours, email style, image style and its look for pages and decks on the brand record, plus its logos, fonts, icons, graphics and guideline files. The look is one of six, picked on Brand › Look, and is served as CSS variables and a design tokens file. The image style keeps the look learned from thumbs and ratings for each style, used only while image style versions are off, and Vizzy's suggested style waits beside it.",
+      "How the brand looks and sounds: voice, colours, email style, image style and its look for pages and decks on the brand record, plus its logos, fonts, icons, graphics and guideline files, and the pictures its idea pages show (SITES_FULL_EDITOR_ENABLED), which are public and never sent to the image model. The look is one of six, picked on Brand › Look, and is served as CSS variables and a design tokens file. The image style keeps the look learned from thumbs and ratings for each style, used only while image style versions are off, and Vizzy's suggested style waits beside it.",
     place: "content",
     status: "built",
     madeBy: ["brand_voice", "brand_kit", "images", "canvas.email_style", "canvas.image_style"],
@@ -1449,7 +1449,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       regional("brand_assets"),
       gcs("brand/{tenantId}/logos/{file}", "src/lib/tenant/brandLogo.ts", "logo files"),
       gcs("brand/{tenantId}/fonts/{file}", "src/lib/tenant/brandFontStore.ts", "font files"),
-      gcs("brand/{tenantId}/{category}/{file}", "src/lib/tenant/brandAssetStore.ts", "icons and graphics"),
+      gcs("brand/{tenantId}/{category}/{file}", "src/lib/tenant/brandAssetStore.ts", "icons, graphics, screenshots, email header images and idea page pictures"),
       gcs("brand/{tenantId}/{file}", "src/lib/tenant/brandAsset.ts", "brand guideline files, read only on the server"),
       control(
         "tenants",

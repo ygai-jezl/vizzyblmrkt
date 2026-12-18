@@ -26,8 +26,19 @@ export type BrandAssetCategory = z.infer<typeof BrandAssetCategorySchema>;
  * are never listed in Icons/Graphics and are never fed to the image model. The generic
  * library routes keep parsing BrandAssetCategorySchema, so they refuse `header`.
  */
-export const BrandAssetKindSchema = z.enum(["icon", "graphic", "screenshot", "header"]);
+export const BrandAssetKindSchema = z.enum(["icon", "graphic", "screenshot", "header", "page"]);
 export type BrandAssetKind = z.infer<typeof BrandAssetKindSchema>;
+
+/**
+ * `page`: a picture for an idea page (the Hero's picture and the Image band), uploaded or copied
+ * from Images on the page editor's picture picker. Like `header`, it isn't a library: only the
+ * page picture routes list, add and delete it (admins only, and never while a page uses it), it
+ * is stored without its metadata and with its pixel size, it is served publicly by
+ * /api/brand-asset/page/…, and it is never fed to the image model.
+ */
+export function isLibraryAsset(kind: BrandAssetKind): kind is BrandAssetCategory {
+  return BrandAssetCategorySchema.safeParse(kind).success;
+}
 
 export const BrandAssetSchema = z.object({
   id: z.string(),
@@ -39,7 +50,7 @@ export const BrandAssetSchema = z.object({
   /** User-facing display name (defaults to the uploaded filename). */
   title: z.string().max(200),
   byteSize: z.number().int().nonnegative(),
-  /** The file's pixel size, read from its own header at upload. Header and screenshot rows only. */
+  /** The file's pixel size, read from its own header at upload. Header, screenshot and page rows only. */
   width: z.number().int().min(1).optional(),
   height: z.number().int().min(1).optional(),
   createdAt: z.string(),

@@ -21,7 +21,8 @@ import type { BrandAssetKind } from "@/lib/types/brandAsset";
  * doc; the full key is reconstructed from the tenantId + category. Raster-only (PNG/JPG/WebP) so
  * the bytes are directly ingestible by the image model. Type trusted from the magic-byte sniff.
  * Email header images live here too (`brand/{tenantId}/headers/{file}`); their upload route
- * narrows them to PNG/JPEG before storing.
+ * narrows them to PNG/JPEG before storing. So do idea page pictures (`brand/{tenantId}/pages/{file}`),
+ * stored without their metadata by the page picture routes.
  *
  * NOT the same as `src/lib/tenant/brandAsset.ts` (the brand-guideline PDF store).
  */
@@ -42,7 +43,7 @@ export const MAX_ASSET_BYTES = MAX_SCREENSHOT_BYTES;
 /** A stored asset filename: `<uuid>.<ext>` — reuse the anchored screenshot regex (no `/`/`..`). */
 export const ASSET_FILENAME = SCREENSHOT_FILENAME;
 
-/** The GCS sub-prefix per category (`icons/`, `graphics/`, `headers/`) — pluralised for readability. */
+/** The GCS sub-prefix per category (`icons/`, `graphics/`, `headers/`, `pages/`), pluralised for readability. */
 function segmentFor(category: BrandAssetKind): string {
   return `${category}s`;
 }
@@ -107,6 +108,27 @@ export async function readBrandAsset(
   } catch (err) {
     console.warn("[brandAsset] read failed:", err);
     return null;
+  }
+}
+
+/**
+ * Delete an asset's bytes and say whether they're gone, for a delete that must not leave a public
+ * copy behind. A file already gone counts as gone, and so does a name nothing could be stored or
+ * served under; only a delete that fails is false.
+ */
+export async function removeBrandAssetBytes(tenantId: string, category: BrandAssetKind, filename: string): Promise<boolean> {
+  if (!ASSET_FILENAME.test(filename)) return true;
+  const bucketName = process.env.EMAIL_ASSET_BUCKET;
+  if (!bucketName) return true;
+  try {
+    await getStorage(adminApp())
+      .bucket(bucketName)
+      .file(keyFor(tenantId, category, filename))
+      .delete({ ignoreNotFound: true });
+    return true;
+  } catch (err) {
+    console.error(`[brand-assets] ${category} delete failed`, err);
+    return false;
   }
 }
 

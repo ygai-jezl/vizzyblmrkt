@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Campaign } from "@/lib/types/campaign";
 import type { Tenant } from "@/lib/types/tenant";
 import { firstDraft } from "../blocks/firstDraft";
-import { blockOf, findBlock } from "../blocks/schema";
+import { blockOf, findBlock, PageDraftSchema, type PageDraft } from "../blocks/schema";
 import { addBlock, moveBlock, removeBlock } from "../blocks/order";
 import { fullPage } from "../blocks/testing/fullPage";
 import { applyFloor, fillDraft, foundWordForWord, holdsContact, knownNumbers, numbersIn, phoneIn, quotesSomeone, stripLinks, undash, unsourcedNumbers, type ModelPage, type Rewrite } from "./floor";
@@ -373,10 +373,11 @@ describe("applyFloor", () => {
 });
 
 describe("fillDraft", () => {
-  // Vizzy's six, as written for a new page, and a page the person arranged.
+  // Vizzy's six, as written for a new page (a Hero with no picture: Vizzy never chooses one), and a page the person arranged.
   const written = () => {
     const d = fullPage("bold");
-    return { look: "showcase" as const, blocks: d.blocks.filter((b) => ["hero", "waitlist", "count", "proof", "faq", "footer"].includes(b.kind)).map((b) => ({ ...b, id: `w-${b.kind}` })) };
+    const six = d.blocks.filter((b) => ["hero", "waitlist", "count", "proof", "faq", "footer"].includes(b.kind));
+    return PageDraftSchema.parse({ look: "showcase", blocks: six.map((b) => ({ ...b, id: `w-${b.kind}`, ...(b.kind === "hero" ? { picture: undefined } : {}) })) });
   };
   const kinds = (d: { blocks: Array<{ kind: string }> }) => d.blocks.map((b) => b.kind);
 
@@ -394,9 +395,25 @@ describe("fillDraft", () => {
     expect(out.look).toBe("showcase");
     for (const b of out.blocks) {
       const mine = written().blocks.find((w) => w.kind === b.kind);
-      if (mine) expect(b).toEqual({ ...mine, id: b.id });
-      else expect(b).toEqual(person.blocks.find((p) => p.kind === b.kind));
+      const theirs = person.blocks.find((p) => p.kind === b.kind)!;
+      if (!mine) expect(b).toEqual(theirs);
+      else if (theirs.kind === "hero") expect(b).toEqual({ ...mine, id: b.id, picture: theirs.picture });
+      else expect(b).toEqual({ ...mine, id: b.id });
     }
+  });
+
+  it("keeps the person's Hero picture, which Vizzy never writes, and adds none they didn't choose", () => {
+    const person = fullPage("paper");
+    const heroOf = (d: PageDraft) => d.blocks.find((b) => b.kind === "hero") as Extract<PageDraft["blocks"][number], { kind: "hero" }>;
+    const w = written();
+    const bare = { ...w, blocks: w.blocks.map((b) => (b.kind === "hero" ? { ...b, picture: undefined, heading: "Vizzy's heading" } : b)) };
+    const out = heroOf(fillDraft(PageDraftSchema.parse(bare), person));
+    expect(out.heading).toBe("Vizzy's heading");
+    expect(out.picture).toEqual(heroOf(person).picture);
+    // A person's Hero with no picture gets none, even if a written one had one.
+    const { picture: _gone, ...plain } = heroOf(person);
+    const noPicture = { ...person, blocks: person.blocks.map((b) => (b.kind === "hero" ? plain : b)) };
+    expect("picture" in heroOf(fillDraft(w, PageDraftSchema.parse(noPicture)))).toBe(false);
   });
 
   it("leaves off any of the six the person took off", () => {

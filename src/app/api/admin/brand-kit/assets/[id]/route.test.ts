@@ -64,6 +64,20 @@ describe("PATCH /api/admin/brand-kit/assets/[id]", () => {
   });
 });
 
+describe("an idea page picture is not the library's", () => {
+  it("404s a page picture to PATCH and DELETE, changing and deleting nothing", async () => {
+    assets.getBrandAsset.mockResolvedValue(row("page"));
+    const renamed = await PATCH(req("PATCH", { title: "Renamed" }), params);
+    expect(renamed.status).toBe(404);
+    const deleted = await DELETE(req("DELETE"), params);
+    expect(deleted.status).toBe(404);
+    expect(await deleted.json()).toEqual({ error: "not_found" });
+    expect(assets.updateBrandAsset).not.toHaveBeenCalled();
+    expect(assets.deleteBrandAsset).not.toHaveBeenCalled();
+    expect(store.deleteBrandAssetBytes).not.toHaveBeenCalled();
+  });
+});
+
 describe("DELETE /api/admin/brand-kit/assets/[id]", () => {
   it("deletes a graphic's row and bytes, as before", async () => {
     assets.getBrandAsset.mockResolvedValue(row("graphic"));

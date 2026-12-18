@@ -3,14 +3,15 @@ import { getAdminContext } from "@/lib/auth/session";
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { getBrandAsset, updateBrandAsset, deleteBrandAsset } from "@/lib/admin/brandAssets";
 import { deleteBrandAssetBytes } from "@/lib/tenant/brandAssetStore";
+import { isLibraryAsset } from "@/lib/types/brandAsset";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * Rename a brand asset — `{ title }`. Same-origin, tenant-scoped. Icons and
- * graphics only: an email header image (`category: "header"`) belongs to Email style, so it
- * answers 404 here, as it does to DELETE.
+ * Rename a brand asset — `{ title }`. Same-origin, tenant-scoped. The Brand libraries only: an
+ * email header image (`category: "header"`) belongs to Email style and an idea page picture
+ * (`page`) to the page editor, so each answers 404 here, as it does to DELETE.
  */
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const blocked = sameOriginGuard(req);
@@ -30,7 +31,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     );
   }
   const existing = await getBrandAsset(ctx, id);
-  if (!existing || existing.category === "header") {
+  if (!existing || !isLibraryAsset(existing.category)) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
   const asset = await updateBrandAsset(ctx, id, { title });
@@ -41,7 +42,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 /**
  * Delete a brand asset — both the Firestore row and the GCS bytes. Not an email header image
  * (404): those are deleted only through Email style's admin route, which first takes the image
- * off the saved style, so a member can't remove the banner emails use from here.
+ * off the saved style, so a member can't remove the banner emails use from here. Not an idea
+ * page picture either (404): its own route is for admins and refuses while a page uses it.
  */
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const blocked = sameOriginGuard(req);
@@ -50,7 +52,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
   if (!ctx) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const { id } = await params;
   const asset = await getBrandAsset(ctx, id);
-  if (!asset || asset.category === "header") {
+  if (!asset || !isLibraryAsset(asset.category)) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
 

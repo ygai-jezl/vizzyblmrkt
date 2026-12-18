@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { asCard, asLookPreview, cardListeners, choiceAsk, choiceButton, editorHears, pageHearsCard, statLine, type CardChoice } from "./cardData";
+import { BLOCK_KINDS } from "@/lib/sites/blocks/schema";
 
 const card = (over: Record<string, unknown> = {}) => ({
   card: {
@@ -159,12 +160,13 @@ describe("a page plan card", () => {
       }),
     )!;
     expect(r.outline?.[0]).toEqual({ name: "Hero", says: "", shown: true });
-    expect(r.outline!.length).toBeLessThanOrEqual(11);
-    // An arranged page has up to eleven blocks, so the card keeps every one, down to the Footer.
-    const eleven = Array.from({ length: 12 }, (_, i) => ({ name: i === 10 ? "Footer" : `B${i}`, says: "x", shown: i !== 8 }));
-    const all = asCard(plan({ outline: eleven }))!.outline!;
-    expect(all).toHaveLength(11);
-    expect(all[10]).toEqual({ name: "Footer", says: "x", shown: true });
+    expect(r.outline!.length).toBeLessThanOrEqual(BLOCK_KINDS.length);
+    // An arranged page has at most one block of each kind, so the card keeps every one, down to the Footer.
+    const last = BLOCK_KINDS.length - 1;
+    const every = Array.from({ length: BLOCK_KINDS.length + 1 }, (_, i) => ({ name: i === last ? "Footer" : `B${i}`, says: "x", shown: i !== 8 }));
+    const all = asCard(plan({ outline: every }))!.outline!;
+    expect(all).toHaveLength(BLOCK_KINDS.length);
+    expect(all[last]).toEqual({ name: "Footer", says: "x", shown: true });
     expect(all[8]!.shown).toBe(false);
     // Only the first three looks are read, and of those only the well formed one is kept.
     expect(r.choice?.looks.map((l) => l.key)).toEqual(["dark"]);

@@ -3,6 +3,7 @@ import { TEXT_CONTRAST, type PageTokens } from "@/lib/looks/tokens";
 import { contrastBetween } from "@/lib/raise/docs/theme";
 import type { PageCheck } from "@/lib/types/sitePage";
 import { PAGE_WEIGHT_BUDGET, textPairs } from "../blocks/layouts";
+import { PAGE_PICTURES_BUDGET, shownPicture, type PagePictures } from "../blocks/pictures";
 import { blockOf, findBlock, isSafeLink, type Block, type PageDraft } from "../blocks/schema";
 import { CHECK_WORDS, checkLine } from "../words";
 
@@ -21,6 +22,8 @@ import { CHECK_WORDS, checkLine } from "../words";
  * | page weight               | advice                                                       |
  * | links well formed         | yes                                                          |
  * | a Leaderboard to show     | advice, when the page has one and the idea has no leaderboard |
+ * | a picture's description   | advice, for each picture shown with none                     |
+ * | pictures' weight          | advice, past PAGE_PICTURES_BUDGET                            |
  *
  * The page's one main heading is the Hero's: no other block draws a level one heading, which the
  * blocks' tests hold for every block in every look.
@@ -38,6 +41,28 @@ export interface CheckInput {
   privacyPlace: string;
   /** Whether the idea has a leaderboard for a Leaderboard block to show. */
   leaderboard: boolean;
+  /** The brand's page pictures the draft holds, by id; none before pictures. */
+  pictures?: PagePictures;
+  /** Pictures the draft holds that were surely deleted (a read that failed isn't one). */
+  gonePictures?: readonly string[];
+}
+
+export { PAGE_PICTURES_BUDGET };
+
+/** Bytes as whole KB, as the checks say them. */
+const kb = (bytes: number) => Math.max(1, Math.round(bytes / 1000)).toLocaleString("en-GB");
+
+/** The pictures visitors see: the Hero's, and a shown Image band's, each once, where the page finds them. */
+function shownPictures(draft: PageDraft, pictures: PagePictures | undefined): Array<{ blockId: string; blockName: string; field: string; description: string; id: string; byteSize: number }> {
+  const out: Array<{ blockId: string; blockName: string; field: string; description: string; id: string; byteSize: number }> = [];
+  for (const block of draft.blocks) {
+    if (block.kind !== "hero" && block.kind !== "image_band") continue;
+    if (block.kind === "image_band" && block.hidden) continue;
+    const found = shownPicture(block.picture, pictures);
+    if (!found || !block.picture) continue;
+    out.push({ blockId: block.id, blockName: BLOCK_NAMES[block.kind], field: `The ${BLOCK_NAMES[block.kind]}'s picture`, description: block.picture.description, id: block.picture.id, byteSize: found.byteSize });
+  }
+  return out;
 }
 
 /** Each block's name as the editor shows it. */
@@ -53,6 +78,7 @@ const BLOCK_NAMES: Record<Block["kind"], string> = {
   benefits: "Benefits",
   leaderboard: "Leaderboard",
   status_check: "Status check",
+  image_band: "Image band",
 };
 
 /** Each field's name, for the house words check. */
@@ -69,6 +95,8 @@ const FIELD_NAMES: Record<string, string> = {
   answer: "An answer",
   body: "The paragraph",
   title: "A title",
+  caption: "The caption",
+  description: "A picture's description",
 };
 
 function fieldsOf(block: Block): Array<[string, string]> {
@@ -94,6 +122,8 @@ function fieldsOf(block: Block): Array<[string, string]> {
     case "leaderboard":
     case "status_check":
       return [["heading", block.heading], ["line", block.line]];
+    case "image_band":
+      return [["caption", block.caption]];
   }
 }
 
@@ -128,7 +158,26 @@ export function pageChecks(input: CheckInput): PageCheck[] {
     if (found) on("house_words", block.id, false, checkLine(words, { field: `${FIELD_NAMES[found[0]] ?? "A field"} in ${BLOCK_NAMES[block.kind]}` }));
   }
 
-  if (input.weightBytes > PAGE_WEIGHT_BUDGET) on("weight", null, false, CHECK_WORDS.weight);
+  // A picture deleted since it was put on a shown block: the page draws none there.
+  const gone = new Set(input.gonePictures ?? []);
+  for (const block of input.draft.blocks) {
+    if ((block.kind !== "hero" && block.kind !== "image_band") || !block.picture || !gone.has(block.picture.id)) continue;
+    if (block.kind === "image_band" && block.hidden) continue;
+    on("picture_gone", block.id, false, checkLine(CHECK_WORDS.pictureGone, { field: `The ${BLOCK_NAMES[block.kind]}'s picture` }));
+  }
+  // Each picture the page shows: an empty description, or one with a dash or a phrase that reads as
+  // AI. It's the person's own words, so the advice is about the picture and never offered to Fix
+  // with Vizzy, which writes a block's words but never a description.
+  const pictures = shownPictures(input.draft, input.pictures);
+  for (const p of pictures) {
+    if (!p.description) on("picture_description", p.blockId, false, checkLine(CHECK_WORDS.pictureDescription, { field: p.field }));
+    else if (dashesIn(p.description).length > 0 || aiTellsIn(p.description).length > 0) on("picture_description", p.blockId, false, checkLine(CHECK_WORDS.houseWords, { field: `${FIELD_NAMES.description} in ${p.blockName}` }));
+  }
+  const pictureBytes = [...new Map(pictures.map((p) => [p.id, p.byteSize])).values()].reduce((sum, n) => sum + n, 0);
+  const sizes = { page: kb(input.weightBytes), pictures: kb(pictureBytes) };
+
+  if (input.weightBytes > PAGE_WEIGHT_BUDGET) on("weight", null, false, pictureBytes > 0 ? checkLine(CHECK_WORDS.weightWithPictures, sizes) : CHECK_WORDS.weight);
+  if (pictureBytes > PAGE_PICTURES_BUDGET) on("picture_weight", null, false, checkLine(CHECK_WORDS.pictureWeight, sizes));
 
   // A hidden Leaderboard draws nothing either way, so only a shown one needs the idea's leaderboard.
   const board = findBlock(input.draft, "leaderboard");

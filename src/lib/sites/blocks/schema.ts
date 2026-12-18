@@ -11,10 +11,14 @@ import { PAGE_LOOK_KEYS } from "@/lib/looks/keys";
  * Waitlist, and each kind at most once. Slice 5 drew six blocks in a fixed order; with the full
  * editor (SITES_FULL_EDITOR_ENABLED, slice 7) people move, add, hide and remove blocks, and every
  * draft saved before still reads the same.
+ *
+ * A picture (the Hero's, and the Image band's) is held as the id of one of the brand's page
+ * pictures, never as an address: the page looks the id up in that brand's own pictures when it is
+ * drawn, so nothing typed can point a page at another address or at another brand's picture.
  */
 
 /** Every kind of block this code knows: the Hero first and the Footer last, the others in the order Add a block lists them. */
-export const BLOCK_KINDS = ["hero", "waitlist", "problem", "how_it_works", "benefits", "count", "proof", "faq", "leaderboard", "status_check", "footer"] as const;
+export const BLOCK_KINDS = ["hero", "waitlist", "problem", "how_it_works", "benefits", "image_band", "count", "proof", "faq", "leaderboard", "status_check", "footer"] as const;
 export type BlockKind = (typeof BLOCK_KINDS)[number];
 
 /**
@@ -77,6 +81,9 @@ export const BLOCK_LIMITS = {
   /** Leaderboard and Status check. */
   shortHeading: 80,
   shortLine: 200,
+  /** A picture's description, and the Image band's caption. */
+  pictureDescription: 200,
+  caption: 160,
 } as const;
 
 /** The Count block's line carries the number here. */
@@ -136,6 +143,16 @@ const contact = line(BLOCK_LIMITS.contact).refine((v) => v === "" || isSafeLink(
 
 const blockId = z.string().regex(/^[a-z0-9_-]{1,40}$/);
 
+/**
+ * A picture on the page: the id of one of the brand's page pictures, and what it shows for people
+ * who can't see it (empty when it is only decoration, which the checks advise on).
+ */
+export const PictureSchema = z.object({
+  id: z.string().regex(/^[0-9a-f-]{36}$/),
+  description: line(BLOCK_LIMITS.pictureDescription),
+});
+export type Picture = z.infer<typeof PictureSchema>;
+
 export const HeroBlockSchema = z.object({
   id: blockId,
   kind: z.literal("hero"),
@@ -147,6 +164,8 @@ export const HeroBlockSchema = z.object({
   lede: text(BLOCK_LIMITS.lede),
   /** The button's words; it takes people to the form. */
   button: line(BLOCK_LIMITS.button),
+  /** A picture under the button (SITES_FULL_EDITOR_ENABLED), or none. */
+  picture: PictureSchema.optional(),
 });
 
 export const WaitlistBlockSchema = z.object({
@@ -256,12 +275,23 @@ export const StatusCheckBlockSchema = z.object({
   line: text(BLOCK_LIMITS.shortLine),
 });
 
+/** One wide picture with a caption. Visitors see it once it has a picture. */
+export const ImageBandBlockSchema = z.object({
+  id: blockId,
+  kind: z.literal("image_band"),
+  hidden: z.boolean(),
+  /** None until one is chosen. */
+  picture: PictureSchema.nullable(),
+  caption: line(BLOCK_LIMITS.caption),
+});
+
 export const BlockSchema = z.discriminatedUnion("kind", [
   HeroBlockSchema,
   WaitlistBlockSchema,
   ProblemBlockSchema,
   HowItWorksBlockSchema,
   BenefitsBlockSchema,
+  ImageBandBlockSchema,
   CountBlockSchema,
   ProofBlockSchema,
   FaqBlockSchema,
@@ -281,6 +311,7 @@ export type HowItWorksBlock = z.infer<typeof HowItWorksBlockSchema>;
 export type BenefitsBlock = z.infer<typeof BenefitsBlockSchema>;
 export type LeaderboardBlock = z.infer<typeof LeaderboardBlockSchema>;
 export type StatusCheckBlock = z.infer<typeof StatusCheckBlockSchema>;
+export type ImageBandBlock = z.infer<typeof ImageBandBlockSchema>;
 /** A block Vizzy writes and changes. */
 export type VizzyBlock = Extract<Block, { kind: VizzyBlockKind }>;
 
@@ -330,7 +361,9 @@ export function shownWhileEditing(block: Block): boolean {
 
 /**
  * Whether a block is drawn: a hideable block hidden by the brand isn't, nor Proof or FAQ left empty,
- * Problem without its heading, or How it works or Benefits without a titled step or item.
+ * Problem without its heading, How it works or Benefits without a titled step or item, or an Image
+ * band without a picture. (A picture the brand has since deleted isn't drawn either: the page
+ * finds that out when it looks the id up.)
  */
 export function isBlockShown(block: Block): boolean {
   if ("hidden" in block && block.hidden) return false;
@@ -339,5 +372,15 @@ export function isBlockShown(block: Block): boolean {
   if (block.kind === "problem") return block.heading !== "";
   if (block.kind === "how_it_works") return block.steps.some((s) => s.title !== "");
   if (block.kind === "benefits") return block.items.some((i) => i.title !== "");
+  if (block.kind === "image_band") return block.picture !== null;
   return true;
+}
+
+/** The ids of the page pictures a draft holds: the Hero's and the Image band's, each once. */
+export function pictureIdsOf(draft: PageDraft): string[] {
+  const ids = new Set<string>();
+  for (const block of draft.blocks) {
+    if ((block.kind === "hero" || block.kind === "image_band") && block.picture) ids.add(block.picture.id);
+  }
+  return [...ids];
 }

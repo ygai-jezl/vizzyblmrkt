@@ -32,12 +32,15 @@ export async function GET(
   }
   const asset = await readBrandAsset(tenantId, parsedCategory.data, filename);
   if (!asset) return new Response("Not found", { status: 404 });
+  // A page picture can be deleted for privacy (a face, a customer's details), so copies saved by
+  // browsers and caches last a day, not a year. Its name never changes, so a day costs little.
+  const cache = parsedCategory.data === "page" ? "public, max-age=86400" : "public, max-age=31536000, immutable";
   return new Response(new Uint8Array(asset.bytes), {
     status: 200,
     headers: {
       "Content-Type": asset.contentType,
       "Content-Length": String(asset.bytes.length),
-      "Cache-Control": "public, max-age=31536000, immutable",
+      "Cache-Control": cache,
       "X-Content-Type-Options": "nosniff",
     },
   });

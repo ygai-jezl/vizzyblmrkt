@@ -1,4 +1,4 @@
-import type { WhatsNewCheck, WhatsNewKind } from "@/lib/types/whatsNew";
+import type { WhatsNewCheck, WhatsNewDraftStatus, WhatsNewKind, WhatsNewSortedBy } from "@/lib/types/whatsNew";
 
 /**
  * Every word What's new shows people (Work task 39), in one place, so the screens, Vizzy's tools
@@ -37,6 +37,27 @@ export const WHATS_NEW_WORDS = {
   copied: "Copied",
   addToNewsletter: "Add to a newsletter",
   added: "Added to the newsletter.",
+  drafting: "Drafting…",
+  loading: "Loading…",
+  none: "No drafts yet. Draft What's new to read the pull requests merged since the last approved one.",
+  window: (from: string, to: string, status: string) => `Pull requests merged ${from} to ${to}. ${status}.`,
+  status: { draft: "Draft", approved: "Approved", declined: "Declined" } satisfies Record<WhatsNewDraftStatus, string>,
+  edit: "Edit lines",
+  saveEdits: "Save lines",
+  cancel: "Cancel",
+  removeLine: "Remove this line",
+  noLines: "Nothing to write about yet. Tick the pull requests to write about, then draft again.",
+  editedByPerson: "Changed by a person after the check",
+  firstWords: "First words:",
+  from: "From",
+  pullsHeading: (all: number, written: number) => `${all} pull ${all === 1 ? "request" : "requests"}, ${written} written about`,
+  tickHint: "Tick a pull request in or out, or change what it is, then draft again.",
+  draftAgainToUse: "Draft again to use your changes.",
+  tickLabel: (title: string) => `Write about ${title}`,
+  sortedBy: { code: "sorted by your rules", ai: "sorted by AI", person: "sorted by a person" } satisfies Record<WhatsNewSortedBy, string>,
+  repoCut: (repo: string, why: string) => `${repo}: ${why}`,
+  pickNewsletter: "Pick a newsletter",
+  noNewsletter: "No ready newsletter in this workspace to add it to. Copy it instead.",
   off: "Says it ships turned off. Tick it in once it's on.",
   notSorted: "We couldn't sort these with AI. Tick the ones to write about, then draft again.",
   notWritten: "We couldn't write the lines just now. Draft again in a minute.",

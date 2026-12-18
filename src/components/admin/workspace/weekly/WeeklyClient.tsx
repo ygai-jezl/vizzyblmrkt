@@ -6,6 +6,7 @@ import type { ReadyHub } from "@/lib/distribute/weeklyHubs";
 import { broadcastErrorText } from "@/lib/email/broadcastErrors";
 import { ideaWord } from "@/lib/nav/terms";
 import { useWords } from "../../nav/WordsProvider";
+import { WhatsNewCard } from "@/components/admin/whatsNew/WhatsNewCard";
 
 /**
  * Weekly newsletter tab. Lists every ready hub newsletter across the workspace.
@@ -19,10 +20,13 @@ export function WeeklyClient({
   workspaceId,
   hubs,
   campaigns,
+  whatsNew = null,
 }: {
   workspaceId: string;
   hubs: ReadyHub[];
   campaigns: Campaign[];
+  /** Products with What's new on, while NEWSLETTER_WHATS_NEW_ENABLED is on; null hides it. */
+  whatsNew?: { canEdit: boolean; products: Array<{ id: string; name: string }> } | null;
 }) {
   const [selected, setSelected] = useState<ReadyHub | null>(null);
   const w = ideaWord(useWords().ideas);
@@ -38,6 +42,21 @@ export function WeeklyClient({
           Come back each week to send the next one.
         </p>
       </div>
+
+      {whatsNew?.products.length ? (
+        <div className="space-y-3">
+          {whatsNew.products.map((p) => (
+            <WhatsNewCard
+              key={p.id}
+              connectionId={p.id}
+              productName={p.name}
+              workspaceId={workspaceId}
+              canEdit={whatsNew.canEdit}
+              hubs={hubs.map((h) => ({ planId: h.planId, planName: h.planName, subject: h.subject, scheduled: Boolean(h.scheduledAt) }))}
+            />
+          ))}
+        </div>
+      ) : null}
 
       {hubs.length === 0 ? (
         <div className="rounded-md border border-dashed border-neutral-300 p-6 text-sm text-neutral-500 dark:border-neutral-700">

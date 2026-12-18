@@ -26,6 +26,13 @@ import { vocabularyText, type ProductVocabulary } from "./vocabulary";
 
 export const ANALYSE_PROMPT = { id: "whats_new.analyse", version: 1 } as const;
 export const ANALYSE_TIMEOUT_MS = 45_000;
+/**
+ * Thinking the sorter may do before it answers, in tokens. Uncapped, one call of 50 real pull
+ * requests took 111 seconds (13 to 78 for 25); capped at 1024 it took 20, with the same kind for
+ * all 50. At 0 it changed 3 of 50. The meaning check stays uncapped: capped, it let through a
+ * claim its pull request never made.
+ */
+export const ANALYSE_THINKING = 1024;
 
 /** Why a verdict is what it is, when code decided it. */
 export type VerdictReason = "unbacked" | "no_answer" | "ai_unavailable";
@@ -177,6 +184,7 @@ async function analyseBatch(candidates: readonly Candidate[], vocabulary: Produc
   const raw = await (deps.generate ?? generateJsonWithSchema)(prompt, {
     schema: analyseResponseSchema(),
     timeoutMs: ANALYSE_TIMEOUT_MS,
+    thinkingBudget: ANALYSE_THINKING,
     temperature: 0.1,
     usage: deps.usage,
   }).catch(() => null);

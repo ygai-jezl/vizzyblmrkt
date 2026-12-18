@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { AiUsage } from "@/lib/agents/gemini";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
-import { analysePulls, isBacked, saysOff, verdictsFromAnswer } from "./analyse";
+import { ANALYSE_THINKING, analysePulls, isBacked, saysOff, verdictsFromAnswer } from "./analyse";
 import { candidateBlock, candidatesFrom, MAX_CANDIDATES, SORT_BATCH, type Candidate } from "./candidates";
 import { presortFiles, presortPull } from "./presort";
 import { WHATS_NEW_EXAMPLES } from "./testing/examples";
@@ -194,7 +194,8 @@ describe("analysePulls", () => {
     const generate = vi.fn(async () => JSON.stringify(idealAnswer()));
     const a = await analysePulls(cands, VOCAB, { usage, generate });
     expect(a.sorted).toBe(true);
-    const [prompt, opts] = generate.mock.calls[0] as unknown as [string, { usage: AiUsage; temperature: number }];
+    const [prompt, opts] = generate.mock.calls[0] as unknown as [string, { usage: AiUsage; temperature: number; thinkingBudget: number }];
+    expect(opts.thinkingBudget).toBe(ANALYSE_THINKING);
     expect(prompt).toContain('merged into "Acme Reports"');
     expect(prompt).toContain("<pulls>\nP1 (acme-example/app)");
     expect(prompt).toContain("Its onboarding steps: Run your first report; Invite a teammate");

@@ -4,7 +4,7 @@ import type { ConnectorActor } from "@/lib/connectors/grants";
 import { getConnector, listConnectors } from "@/lib/connectors/registry";
 import { readLiveManyFor, type ServiceDeps } from "@/lib/connectors/service";
 import { MEANINGS, type MeaningKey } from "@/lib/metrics/meanings";
-import { capAnswerValues, type CapValue } from "./match";
+import { CAP_MATCHED, capAnswerValues, type CapValue } from "./match";
 import { forTenant, isRateLimited, type RateLimitConfig, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { isRaiseCapTableEnabled } from "./flags";
@@ -67,6 +67,14 @@ export const CAP_TABLE_PARTS = {
 } as const satisfies Record<string, readonly MeaningKey[]>;
 export type CapTablePart = keyof typeof CAP_TABLE_PARTS;
 const PARTS = Object.keys(CAP_TABLE_PARTS) as CapTablePart[];
+
+/**
+ * The measures whose numbers a check compares: D1's matched meanings, and each round's cash, which D2
+ * adds, with its count of entries, which says whether all of it was read. A list that gives one of
+ * these in a form the connector can't read is read in part; any other measure it leaves out (such as
+ * a count of SAFEs, which the tool gives only for a company that has them) leaves the read whole.
+ */
+const CAP_SHAPE_MEASURES: ReadonlySet<string> = new Set<string>([...CAP_MATCHED, ...CAP_TABLE_PARTS.rounds]);
 
 /** Every number one read asks for, by meaning, across the tool's lists. */
 export const CAP_TABLE_MEASURES: readonly MeaningKey[] = PARTS.flatMap((p) => CAP_TABLE_PARTS[p]);
@@ -486,8 +494,9 @@ async function readCapTableNow(ctx: TenantContext, actor: ConnectorActor, deps: 
   const mine = r.reads.filter((got) => got.connectionId === answered);
   // A list answered in part, with nothing failed to say so: cut short (D1's `more`, which its
   // cut_short code marks too), or in a shape the connector doesn't read, as a whole (unreadShape) or
-  // for a measure the cap table uses (unreadMeasures). A failed list is in `failed`, whatever its code.
-  const used = new Set<string>(CAP_TABLE_MEASURES);
+  // for a measure a check compares (unreadMeasures, CAP_SHAPE_MEASURES). A failed list is in `failed`,
+  // whatever its code. A SAFE count the tool leaves out is a company with none, and the read is whole.
+  const used = CAP_SHAPE_MEASURES;
   const missing: Partial<Record<CapTablePart, "cut" | "shape">> = {};
   for (const got of mine) {
     const part = partOf(Object.keys(got.meanings));

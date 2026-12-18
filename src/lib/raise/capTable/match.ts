@@ -2,6 +2,9 @@ import type { UseRead } from "@/lib/connectors/byUse";
 import { MEANINGS, type MeaningKey } from "@/lib/metrics/meanings";
 import { CAP_MEANINGS_MATCHED, NOT_A_FIGURE, NOT_A_FIGURE_BEFORE, capFigureReadingsIn, capFiguresIn, capValuesOf, normaliseFigureText, type CapReading, type CapValue } from "@/lib/raise/capFigures";
 
+/** The meanings D1's matcher compares (a check compares these, and each round's cash, which D2 adds). */
+export const CAP_MATCHED: readonly string[] = CAP_MEANINGS_MATCHED;
+
 /**
  * The one place the cap table in application drafts uses the shared cap figure reader and matcher
  * (src/lib/raise/capFigures.ts: currency, precision, scales, number words), so a change to its

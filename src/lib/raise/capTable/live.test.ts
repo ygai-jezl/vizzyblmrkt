@@ -99,7 +99,7 @@ const ANSWERS: Record<string, (a: Args) => unknown> = {
     results: [{ effective_date: "2026-06-01", price: { amount: "1.20", currency: "USD" }, source: "409A", price_type: "FMV", status: "ACTIVE" }],
     next: null,
   }),
-  cap_table__get__convertible_notes: () => ({ meta, summary: { currency: "USD", total_dollar_amount: "600000.00", maturity: { total_outstanding_debt: "0" }, by_type: { SAFE: 2 } } }),
+  cap_table__get__convertible_notes: () => ({ meta, summary: notes ?? { currency: "USD", total_dollar_amount: "600000.00", maturity: { total_outstanding_debt: "0" }, by_type: { SAFE: 2 } } }),
 };
 /** Every figure the made-up company has, as the tool writes it: none may be stored by a read. */
 const FIGURES = ["10000000", "12000000", "2500000", "1000000", "420000", "600000", "2000000", "12000000"];
@@ -114,6 +114,8 @@ let noCurrencyRound = false;
  * or neither key at all (the whole list unread, unreadShape; the note block has no numbers either).
  */
 let drift: "none" | "post_money_text" | "cash_object" | "shape" = "none";
+/** The convertibles summary in place of two SAFEs (test switch): notes, ASAs, none, or no maturity block. */
+let notes: Record<string, unknown> | null = null;
 const tools: Record<string, (args: Args) => FakeToolAnswer> = {
   who_am_i: () => ({ site: "101", name: "Northwind Ltd" }),
   read_tool: (a) =>
@@ -152,6 +154,7 @@ beforeEach(async () => {
   throttleRounds = false;
   noCurrencyRound = false;
   drift = "none";
+  notes = null;
   server = fakeMcpServer({ tools, sessionId: "made-up-session" });
   for (const k of ["RAISE_KIT_ENABLED", "CONNECTORS_ENABLED", "CONNECTOR_MCP_ENABLED", "CONNECTOR_MCP_OAUTH_ENABLED", "CONNECTOR_CARTA_ENABLED", "CONNECTOR_LEDGERLY_ENABLED", "RAISE_CAP_TABLE_ENABLED"]) vi.stubEnv(k, "true");
   vi.stubEnv("CONNECTORS_VAULT_KEY", "cap-table-test-vault-root-0123456789abcdef");
@@ -297,6 +300,38 @@ describe("the cap table read against the tool", () => {
         expect(applicationSource(after).parts![0]!.text).toBe("How much have you raised to date?");
         expect((body as { capNotice?: string }).capNotice).toBe(capSaveNotice(offer));
         expect(body.application.questions[0]!.warnings.find((w) => w.code === "figures")?.text).toContain("couldn't be checked against Ledgerly.");
+      });
+    }
+  });
+
+  // Round 8 I1: the tool lists only the kinds of convertible a company has, so a company with notes or
+  // ASAs and no SAFEs gives no SAFE count. That is no SAFEs, not a shape YouGrow can't read: the read is
+  // whole. A summary with no maturity block leaves notes outstanding unread, which the hold compares,
+  // so that read stays in part and says so (D1 flags it too).
+  describe("a company whose convertibles aren't SAFEs", () => {
+    for (const [label, summary, whole] of [
+      ["SAFEs only", { currency: "USD", total_dollar_amount: "600000.00", maturity: { total_outstanding_debt: "0" }, by_type: { SAFE: 2 } }, true],
+      ["notes only", { currency: "USD", total_dollar_amount: "600000.00", maturity: { total_outstanding_debt: "250000" }, by_type: { CONVERTIBLE_NOTE: 2 } }, true],
+      ["ASAs only", { currency: "GBP", total_dollar_amount: "250000.00", maturity: { total_outstanding_debt: "0" }, by_type: { ASA: 3 } }, true],
+      ["no maturity block", { currency: "USD", total_dollar_amount: "600000.00", by_type: { SAFE: 2 } }, false],
+    ] as const) {
+      it(`${label}: ${whole ? "is read whole, with no notice" : "is read in part, and a save says so"}`, async () => {
+        notes = summary;
+        const t = await readCapTable(A, admin, deps());
+        if (t.state !== "read") throw new Error(JSON.stringify(t));
+        expect(t.whole).toBe(whole);
+        const offer = capOfferOf(t);
+        if (offer?.state !== "read") throw new Error(JSON.stringify(offer));
+        if (whole) {
+          expect(t.missing).toBeUndefined();
+          expect(capSaveNotice(offer)).toBeNull();
+          expect(capHoldOf(offer).decide("We have 45 employees.")).toBe(false);
+          return;
+        }
+        expect(t.missing?.convertibles).toBe("shape");
+        expect(offer.line).toBe(CAP_TABLE_COPY.shape("Ledgerly"));
+        expect(capSaveNotice(offer)).toBeTruthy();
+        expect(capHoldOf(offer).decide("We have 45 employees.")).toBe(true);
       });
     }
   });

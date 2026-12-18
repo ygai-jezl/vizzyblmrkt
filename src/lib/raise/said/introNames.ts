@@ -238,8 +238,9 @@ function baseOf(token: string): string | null {
 
 /**
  * A word: where it starts (`at`), where its token starts before any elision (`from`: "D'" in
- * "D'Souza"), and for a word kept whole at an elision, the fold of the part after it (`alt`:
- * "atelier" for "L'atelier"), so a record and an intro that elide differently still match.
+ * "D'Souza"), and for a word with an elision its other fold (`alt`): the part after it for a word
+ * kept whole ("atelier" for "L'atelier"), the whole token for a word cut there ("d'souza" for
+ * "D'Souza"), so a record and an intro that elide differently still match.
  */
 type Word = { at: number; from: number; raw: string; base: string; f: string; alt?: string };
 
@@ -260,7 +261,9 @@ function wordsOf(text: string, elide = true): Word[] {
     const cut = elides && !whole ? elided : 0;
     const raw = m[0].slice(cut);
     const base = baseOf(raw);
-    const rest = elides && whole ? baseOf(m[0].slice(elided)) : null;
+    // The other fold: after the elision for a word kept whole, the whole token for a word cut at one
+    // ("d'souza" for "d'souza" or "D'Souza"), so either matches a set that holds the other.
+    const rest = elides ? baseOf(whole ? m[0].slice(elided) : m[0]) : null;
     const alt = rest && rest.length >= 2 ? foldWord(rest) : undefined;
     if (base && base.length >= 2) out.push({ at: m.index + cut, from: m.index, raw, base, f: foldWord(base), ...(alt ? { alt } : {}) });
   }
@@ -386,8 +389,8 @@ export function fieldNames(
     } else names.any.add(f);
   }
   // Route in's plain words that say where, not who ("from LinkedIn"), never count: a rule says them often.
-  // A word kept whole at an elision ("L'atelier") also counts by the part after it ("atelier"), as an
-  // intro may elide it the other way ("l'atelier", "L'Atelier").
+  // A word with an elision counts by both its folds ("l'atelier" and "atelier"), as an intro may
+  // elide it the other way ("L'atelier" kept whole, "l'atelier" or "L'Atelier" cut).
   const both = (ws: Word[]) => ws.flatMap((w) => (w.alt ? [w, { ...w, base: w.alt, f: w.alt, alt: undefined }] : [w]));
   const introducer = both(wordsOf(person.introducer)).filter((w) => !FIRM_GENERIC.has(w.f) && !CHANNELS.has(w.f));
   const firm = both(wordsOf(person.firm)).filter((w) => !FIRM_GENERIC.has(w.f));

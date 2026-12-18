@@ -1222,3 +1222,31 @@ describe("names after a long link, first names before an elided surname, firms t
     expect(scrub(named, 0, bodies[1]!)).toBe("她的主页[link] 有介绍");
   });
 });
+
+describe("a surname after an apostrophe written one way in one intro and another way in the next", () => {
+  // Made-up investors: Ana D'sa and Ben Testcroft. Rohan D'souza is a made-up person the intros mention.
+  const records = [
+    { id: "ct_0", name: "Ana D'sa", email: null, firm: "Meadow Seed Fund", routeIn: "" },
+    { id: "ct_1", name: "Ben Testcroft", email: null, firm: "Brook Capital", routeIn: "" },
+  ];
+  const names = introNamesFrom(records);
+  const toSide = (body: string) => ({ channel: "linkedin" as const, subject: "", body, offered: { subject: "", body: "Hi there, we build clinic scheduling. Open to a call?" } });
+  const scrub = (named: ReturnType<typeof namedIn>, i: number, text: string) => scrubIntroText(text, names.people.get(`ct_${i}`)!, names, named, names.own.get(`ct_${i}`));
+
+  it("takes out a third person's surname written in lower case after one written as a name", () => {
+    const bodies = ["Hi Ben,\nOur advisor Rohan D'souza suggested I write. Worth a call?", "hey ben, quick one. rohan d'souza said you back clinic tools. worth a call?"];
+    const named = namedIn(names, bodies.map(toSide));
+    expect(scrub(named, 1, bodies[1]!)).not.toMatch(/souza/i);
+    expect(namesSomeone("Say that D'Souza suggested the intro.", names, named)).toBe(true);
+    expect(namesSomeone("Hi [name], d'souza suggested I write.", names, named, { example: true })).toBe(true);
+  });
+
+  it("takes out an investor's own surname however the intro writes it", () => {
+    const bodies = ["hi ms d'sa, thanks for the reply. we fill empty slots for physio clinics. worth a call?", "Hi Ben, we fill empty slots. ana d'sa at Meadow said you back clinic tools. Worth a call?"];
+    const named = namedIn(names, bodies.map(toSide));
+    expect(scrub(named, 0, bodies[0]!)).not.toMatch(/d'sa/i);
+    expect(scrub(named, 1, bodies[1]!)).not.toMatch(/d'sa/i);
+    expect(namesSomeone("Thank D'Sa for the intro.", names, named)).toBe(true);
+    expect(namesSomeone("Hi [name], d'sa suggested I write.", names, named, { example: true })).toBe(true);
+  });
+});

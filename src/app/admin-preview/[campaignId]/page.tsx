@@ -12,6 +12,10 @@ import {
   parseThemeOverrides,
 } from "@/lib/widget/types";
 import { parsePreviewSurface } from "@/lib/widget/preview";
+import { FORM_LOOK_CLASS, formColourRules, usesOwnColours } from "@/lib/sites/formLook";
+import { pageFormLook } from "@/lib/sites/pageFormLook";
+import { isSitesFormFollowsPageEnabled } from "@/lib/sites/flags";
+import type { Tenant } from "@/lib/types/tenant";
 import {
   parseTextSize,
   waitlistNameSizeClass,
@@ -76,9 +80,18 @@ export default async function LaunchPreviewPage({
   const theme = parseThemeOverrides(get);
 
   const style = campaign.configurationStyleJson;
-  const buttonColor = theme.buttonColor ?? style.widgetButtonColor ?? "#111827";
-  const fontColor = theme.fontColor ?? style.widgetFontColor;
-  const background = theme.backgroundColor;
+  // The brand is read once, and only when the look or the voice notice below needs it.
+  let tenantRead: Promise<Tenant | null> | null = null;
+  const brand = () => (tenantRead ??= getTenantById(ctx.tenantId).catch(() => null));
+  // As the public embed draws it (SITES_FORM_FOLLOWS_PAGE_ENABLED): once the idea's page is live,
+  // the widgets take its look unless the idea uses its own colours; own=1 or own=0 carries the
+  // builder's unsaved choice. Hosted keeps its colours: a live page replaces that page anyway.
+  const ownParam = get("own");
+  const ownColours = ownParam === "1" ? true : ownParam === "0" ? false : usesOwnColours(style);
+  const look = isHosted || ownColours || !isSitesFormFollowsPageEnabled() ? null : (await pageFormLook(ctx, campaign, await brand()))?.look ?? null;
+  const buttonColor = look?.button ?? theme.buttonColor ?? style.widgetButtonColor ?? "#111827";
+  const fontColor = look?.ink ?? theme.fontColor ?? style.widgetFontColor;
+  const background = look?.ground ?? theme.backgroundColor;
   const successMessage = get("success") ?? style.statusDescription ?? "You're on the list!";
   const joinButtonLabel = get("joinLabel") ?? style.joinButtonLabel ?? "Join the waitlist";
   const joinButtonShape =
@@ -109,7 +122,7 @@ export default async function LaunchPreviewPage({
       )
     : "";
   // As a visitor sees it: the notice line while the launch reads its chats with AI (ADR-0032).
-  const aiNotice = campaign.aiConversation?.enabled ? await widgetVoiceNotice(ctx, campaign, await getTenantById(ctx.tenantId).catch(() => null)) : undefined;
+  const aiNotice = campaign.aiConversation?.enabled ? await widgetVoiceNotice(ctx, campaign, await brand()) : undefined;
   const aiConversation = campaign.aiConversation?.enabled
     ? { enabled: true, introLine: campaign.aiConversation.introLine, ...(aiNotice ? { notice: aiNotice } : {}) }
     : undefined;
@@ -123,13 +136,15 @@ export default async function LaunchPreviewPage({
   return (
     <>
       <style>{"html,body{background:transparent!important}body{margin:0}"}</style>
+      {look ? <style>{formColourRules(`.${FORM_LOOK_CLASS}`)}</style> : null}
       <div
         className={
           isHosted
             ? "mx-auto flex max-w-lg flex-col gap-8 px-6 py-10"
-            : "mx-auto flex max-w-md flex-col gap-5 px-4 py-4"
+            : `mx-auto flex max-w-md flex-col gap-5 px-4 py-4${look ? ` ${FORM_LOOK_CLASS}` : ""}`
         }
         style={{
+          ...(look ? look.style : {}),
           ...(background ? { background } : {}),
           ...(fontColor ? { color: fontColor } : {}),
         }}

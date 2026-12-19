@@ -2,6 +2,8 @@ import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning, WhoGetsWhichEmails } from "@/components/help/blocks";
 import { isEditModeEmailsEnabled } from "@/lib/content/editor/flags";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
+import { isSitesFormFollowsPageEnabled } from "@/lib/sites/flags";
+import { FORM_LOOK_WORDS } from "@/lib/sites/words";
 import { isIdeasEnabled, isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isNavV2Enabled } from "@/lib/nav/flags";
 import { ideaWord } from "@/lib/nav/terms";
@@ -302,6 +304,15 @@ export default function LaunchAndWaitlistHelp({
           pick the share buttons people see after joining, and press <strong>Save</strong>.
         </li>
       </Steps>
+      {isSitesFormFollowsPageEnabled() ? (
+        <P>
+          Once your {w.one} has a live page, the embedded form and Check your status take your page&apos;s look, so the
+          form looks the same on your page and on your site. <strong>Branding</strong> names the look. To use your own
+          colours in embeds instead, tick <strong>{FORM_LOOK_WORDS.ownLabel}</strong> and press{" "}
+          <strong>Save branding</strong>. A form whose colours you changed before keeps them until you untick it, and
+          embed code that sets colours of its own keeps those.
+        </P>
+      ) : null}
       <P>
         Your referral reward is <strong>Spots skipped per referral</strong>, under <strong>Gamification</strong> on the
         Settings tab. Keep it above 0 so people move up when friends join.

@@ -5,6 +5,7 @@ import { actorOf, SUBJECT_ID, systemFieldId } from "@/lib/ontology/events";
 import { fieldChangedEvent } from "@/lib/ontology/eventBuilders";
 import { IDEA_LIMITS, IdeaStatusSchema, type Campaign, type Idea, type IdeaStatus } from "@/lib/types/campaign";
 import type { EventWrite } from "@/lib/types/ontologyEvent";
+import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 
 /**
  * Change a launch's idea (LAUNCH_IDEAS_ENABLED): its hypothesis, status, outcome, hand-off and
@@ -12,6 +13,10 @@ import type { EventWrite } from "@/lib/types/ontologyEvent";
  * commit with their record.field_changed events (`sys.idea.status` and `sys.idea.product` on
  * `idea:<campaignId>`). Hypothesis and outcome edits are not events: free text with no reader of
  * its history yet.
+ *
+ * A product is named on a launched idea (its hand-off), and, with What's new on
+ * (NEWSLETTER_WHATS_NEW_ENABLED, Work task 39), on a launch that is Just a list: the product its
+ * newsletter takes What's new from. An idea still being tested names none.
  *
  * Closing the waitlist (only with the idea parked or killed) runs after the commit, so a close
  * that fails never undoes the status: the result says whether it closed. Ticking or unticking Just a
@@ -26,7 +31,7 @@ export const IdeaChangeSchema = z
     hypothesis: z.string().trim().max(IDEA_LIMITS.hypothesis).nullable().optional(),
     outcome: z.string().trim().max(IDEA_LIMITS.outcome).nullable().optional(),
     status: IdeaStatusSchema.optional(),
-    /** The connected product it became; only while the idea is, or becomes, launched. */
+    /** The connected product it became; only while the idea is, or becomes, launched, or (What's new on) a Just a list launch's product. */
     productConnectionId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).optional(),
     justAList: z.boolean().optional(),
     /** Also close the waitlist; only while the idea is, or becomes, parked or killed. */
@@ -74,11 +79,15 @@ const REJECTIONS: Record<string, { status: 400 | 404; error: SetIdeaError }> = {
   not_parked_or_killed: { status: 400, error: "not_parked_or_killed" },
 };
 
-/** The idea a change leads to, the events it writes, or why it can't happen. Pure: a transaction may run it twice. */
+/**
+ * The idea a change leads to, the events it writes, or why it can't happen. Pure: a transaction may
+ * run it twice. `listsNameProduct`: a Just a list launch may name its product (What's new on).
+ */
 export function planIdea(
   current: Campaign,
   change: IdeaChange,
   who: { userId: string | null; actor: ReturnType<typeof actorOf>; nowIso: string },
+  opts: { listsNameProduct?: boolean } = {},
 ): { idea: Idea; events: EventWrite[]; changed: boolean } | { reject: keyof typeof REJECTIONS } {
   const was: Idea = current.idea ?? {};
   const next: Idea = { ...was };
@@ -97,7 +106,7 @@ export function planIdea(
     events.push(event(STATUS_FIELD, was.status ?? null, change.status));
   }
   if (change.productConnectionId !== undefined) {
-    if (next.status !== "launched") return { reject: "not_launched" };
+    if (next.status !== "launched" && !(opts.listsNameProduct && next.justAList)) return { reject: "not_launched" };
     if (change.productConnectionId !== was.productConnectionId) {
       next.productConnectionId = change.productConnectionId;
       next.handedOffAt = who.nowIso;
@@ -131,7 +140,7 @@ export async function setIdea(ctx: TenantContext, campaignId: string, change: Id
       campaignId,
       (current) => {
         if (!current) return { reject: "not_found" };
-        const planned = planIdea(current, change, who);
+        const planned = planIdea(current, change, who, { listsNameProduct: isWhatsNewEnabled() });
         if ("reject" in planned) return { reject: planned.reject };
         if (!planned.changed) return null;
         // Just a list moved: its people are owed a sync, from the first page again.

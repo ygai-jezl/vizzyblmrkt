@@ -143,6 +143,18 @@ describe("Lifecycle Ops' context, as read today", () => {
   });
 });
 
+describe("Lifecycle Ops' context: the What's new block (Work task 39)", () => {
+  it("says an email can carry it only while both switches are on", async () => {
+    const { db } = await world();
+    const has = async () => "whatsNewBlock" in ((await agentLifecycleContext(agent, db)).body as Record<string, unknown>);
+    expect(await has()).toBe(false);
+    vi.stubEnv("LIFECYCLE_WHATS_NEW_BLOCK_ENABLED", "true");
+    expect(await has()).toBe(false);
+    vi.stubEnv("NEWSLETTER_WHATS_NEW_ENABLED", "true");
+    expect(((await agentLifecycleContext(agent, db)).body as Record<string, unknown>).whatsNewBlock).toEqual({ enabled: true });
+  });
+});
+
 describe("Lifecycle Ops' journey read, as today", () => {
   it("pins the whole answer: the journey, its draft as stored, its issues and its product", async () => {
     const { db, journey } = await world();

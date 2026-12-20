@@ -187,6 +187,12 @@ describe("buildPreviewUrl", () => {
     expect(sized).toContain("nameSize=lg");
     expect(sized).toContain("countSize=sm");
   });
+
+  it("carries own colours only where the builder offers the choice (SITES_FORM_FOLLOWS_PAGE_ENABLED)", () => {
+    expect(buildPreviewUrl(base)).not.toContain("own=");
+    expect(buildPreviewUrl({ ...base, draft: { embedOwnColours: true } })).toContain("own=1");
+    expect(buildPreviewUrl({ ...base, draft: { embedOwnColours: false } })).toContain("own=0");
+  });
 });
 
 describe("parseTextSize", () => {

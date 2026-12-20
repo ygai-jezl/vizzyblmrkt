@@ -84,6 +84,10 @@ export const ConfigurationStyleSchema = z.object({
   // lib/admin/campaignSettings.ts). Distinct from the legacy `twitterMessage`.
   shareMessage: z.string().optional(),
   enabledSharePlatforms: z.array(z.string()).optional(),
+  // Whether the embeds keep the colours above once the idea's page is live
+  // (SITES_FORM_FOLLOWS_PAGE_ENABLED): unset means yes for an idea whose colours
+  // a person changed, else they take the page's look (lib/sites/formLook).
+  embedOwnColours: z.boolean().optional(),
 });
 export type ConfigurationStyle = z.infer<typeof ConfigurationStyleSchema>;
 

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { StoredEvent } from "@/lib/types/ontologyEvent";
@@ -27,6 +27,8 @@ function world(idea?: Record<string, unknown>, extra: Record<string, unknown> = 
 const ideaOf = (db: FakeFirestore) => db.raw("campaigns", "team-spaces")?.idea as Record<string, unknown> | undefined;
 const events = (db: FakeFirestore) => db.dump("ontology_events") as unknown as StoredEvent[];
 const noClose = vi.fn(async () => undefined);
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe("setIdea", () => {
   it("keeps who set the status and when, with a record.field_changed event in the same commit", async () => {
@@ -132,6 +134,20 @@ describe("setIdea", () => {
     }
     expect(events(db)).toHaveLength(0);
     expect(events(launched)).toHaveLength(0);
+  });
+
+  it("names a Just a list launch's product only with What's new on, and never an idea still being tested", async () => {
+    const list = world({ justAList: true });
+    expect(await setIdea(admin, "team-spaces", { productConnectionId: "pcn_app" }, { db: list })).toEqual({ ok: false, status: 400, error: "not_launched" });
+    vi.stubEnv("NEWSLETTER_WHATS_NEW_ENABLED", "true");
+    const r = await setIdea(admin, "team-spaces", { productConnectionId: "pcn_app" }, { db: list, nowIso: T1 });
+    expect(r).toMatchObject({ ok: true, idea: { justAList: true, productConnectionId: "pcn_app" } });
+    expect(events(list).map((e) => e.fieldId)).toEqual(["sys.idea.product"]);
+    expect(await setIdea(admin, "team-spaces", { productConnectionId: "pcn_gone" }, { db: list })).toEqual({ ok: false, status: 400, error: "product_not_found" });
+    const testing = world({ status: "testing" });
+    expect(await setIdea(admin, "team-spaces", { productConnectionId: "pcn_app" }, { db: testing })).toEqual({ ok: false, status: 400, error: "not_launched" });
+    const plain = world();
+    expect(await setIdea(admin, "team-spaces", { productConnectionId: "pcn_app" }, { db: plain })).toEqual({ ok: false, status: 400, error: "not_launched" });
   });
 
   it("marks a launch Just a list, and back", async () => {

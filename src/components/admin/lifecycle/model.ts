@@ -1,4 +1,5 @@
 import type { ConnectionCatalog } from "@/lib/types/productConnection";
+import type { Idea } from "@/lib/types/campaign";
 import type {
   ContentPool,
   LifecycleCondition,
@@ -69,8 +70,8 @@ export interface JourneyDetail {
   journey: LifecycleJourney;
   /** Product users, or a launch's waitlist (engine move). */
   audience: "product" | "waitlist";
-  /** Waitlist journeys: their launch. */
-  launch: { id: string; name: string; archived: boolean } | null;
+  /** Waitlist journeys: their launch, with its idea (which product its newsletter takes What's new from). */
+  launch: { id: string; name: string; archived: boolean; idea?: Idea | null } | null;
   /** Waitlist journeys: people waiting while it's paused (or the launch archived). */
   held?: number;
   connection: {
@@ -111,6 +112,8 @@ export interface JourneyDetail {
     sendTracking?: boolean;
     /** Each person in a product journey opens their own page (AUDIENCE_PERSON_VIEW); only sent while on. */
     personView?: boolean;
+    /** Product journey emails offer {{block.whats_new}} (LIFECYCLE_WHATS_NEW_BLOCK_ENABLED); only sent while on. */
+    whatsNewBlock?: boolean;
     /** Each email's language tabs (ASSET_TRANSLATIONS_ENABLED, 2+ languages, the brand's feature); only sent while on. */
     translations?: boolean;
     /** The journey's own Email style in Settings and the preview; only sent while on. */

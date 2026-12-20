@@ -32,13 +32,19 @@ import { getWidgetMessages } from "@/lib/i18n/messages";
 import { SiteFormPanel } from "./SiteFormPanel";
 import { PageKeyPanel } from "./PageKeyPanel";
 import { BuildInAntigravity, type EditorDoor } from "./BuildInAntigravity";
-import { EDITOR_DOOR_WORDS, PANEL_WORDS } from "@/lib/sites/words";
+import { EDITOR_DOOR_WORDS, FORM_LOOK_WORDS, PANEL_WORDS, formLookLine } from "@/lib/sites/words";
+import { usesOwnColours } from "@/lib/sites/formLook";
 
 interface CampaignOption {
   id: string;
   waitlistName: string;
   /** The campaign's current editable settings — drives the Design + Social tabs. */
   settings: CampaignSettings;
+  /**
+   * The look of the idea's live page (SITES_FORM_FOLLOWS_PAGE_ENABLED, read on the server): the
+   * embeds take it unless own colours is on. Absent = no live page, or the switch is off.
+   */
+  formLook?: { label: string; button: string };
 }
 
 type Tab = "design" | "social";
@@ -81,6 +87,8 @@ interface BrandingDraft {
   signupCountSize: TextSize;
   removeWidgetHeaders: boolean;
   socialLinks: LinkRow[];
+  /** Own colours in embeds once the idea's page is live (SITES_FORM_FOLLOWS_PAGE_ENABLED). */
+  embedOwnColours: boolean;
 }
 
 function extractBranding(s: CampaignSettings | undefined): BrandingDraft {
@@ -95,6 +103,7 @@ function extractBranding(s: CampaignSettings | undefined): BrandingDraft {
     waitlistNameSize: c?.waitlistNameSize ?? "md",
     signupCountSize: c?.signupCountSize ?? "md",
     removeWidgetHeaders: s?.removeWidgetHeaders ?? false,
+    embedOwnColours: usesOwnColours(c ?? {}),
     socialLinks: Object.entries(c?.socialLinks ?? {}).map(([key, value]) => ({
       id: uid(),
       key,
@@ -159,6 +168,7 @@ export function WidgetBuilder({
     () => Object.fromEntries(campaigns.map((c) => [c.id, c.settings])),
   );
   const settings = settingsById[campaignId];
+  const formLook = campaigns.find((c) => c.id === campaignId)?.formLook;
 
   // Design (branding) + Social form state, seeded from the selected campaign and
   // re-seeded only when the campaign actually changes (NOT when settingsById
@@ -208,6 +218,7 @@ export function WidgetBuilder({
           widgetBackgroundColor: branding.widgetBackgroundColor || undefined,
           widgetButtonColor: branding.widgetButtonColor || undefined,
           widgetFontColor: branding.widgetFontColor || undefined,
+          ...(formLook ? { embedOwnColours: branding.embedOwnColours } : {}),
           statusDescription: branding.statusDescription || undefined,
           joinButtonLabel: branding.joinButtonLabel || undefined,
           joinButtonShape: branding.joinButtonShape,
@@ -216,7 +227,7 @@ export function WidgetBuilder({
           removeWidgetHeaders: branding.removeWidgetHeaders,
         },
       }),
-    [origin, campaignId, surface, mode, branding],
+    [origin, campaignId, surface, mode, branding, formLook],
   );
 
   // The snippet is for the embed widgets only; Hosted isn't embeddable.
@@ -334,6 +345,8 @@ export function WidgetBuilder({
       waitlistNameSize: branding.waitlistNameSize,
       signupCountSize: branding.signupCountSize,
       socialLinks: Object.keys(links).length > 0 ? links : undefined,
+      // Saved only where the choice is offered, so an idea with no live page keeps what it had.
+      ...(formLook ? { embedOwnColours: branding.embedOwnColours } : {}),
     };
     const payload: CampaignSettings = {
       ...settings,
@@ -412,6 +425,7 @@ export function WidgetBuilder({
           languages={languages}
           pageLang={pageLang}
           setPageLang={setPageLang}
+          formLook={formLook}
         />
       ) : (
         <SocialTab
@@ -433,7 +447,7 @@ export function WidgetBuilder({
           }}
           platforms={platforms}
           togglePlatform={togglePlatform}
-          buttonColor={branding.widgetButtonColor || "#111827"}
+          buttonColor={formLook && !branding.embedOwnColours ? formLook.button : branding.widgetButtonColor || "#111827"}
           dirty={socialDirty}
           saveStatus={socialStatus}
           saveError={socialError}
@@ -467,6 +481,7 @@ function DesignTab({
   languages,
   pageLang,
   setPageLang,
+  formLook,
 }: {
   surface: PreviewSurface;
   setSurface: (s: PreviewSurface) => void;
@@ -491,8 +506,11 @@ function DesignTab({
   languages?: Array<{ code: string; name: string }>;
   pageLang: string;
   setPageLang: (code: string) => void;
+  formLook?: { label: string };
 }) {
   const w = ideaWord(useWords().ideas);
+  // The colour pickers show unless the embeds take the live page's look.
+  const ownColours = !formLook || branding.embedOwnColours;
   const [copied, setCopied] = useState<"snippet" | "link" | null>(null);
   // Build in Antigravity (SITES_EDITOR_DOOR_ENABLED): open at once when a fresh sign in came back to it.
   const [editorOpen, setEditorOpen] = useState(anyPage?.editor?.open === true);
@@ -634,21 +652,45 @@ function DesignTab({
         {/* Branding controls */}
         <section className="space-y-4">
           <h2 className="text-sm font-semibold">Branding</h2>
-          <ColorField
-            label="Background colour"
-            value={branding.widgetBackgroundColor}
-            onChange={(v) => updateBranding({ widgetBackgroundColor: v })}
-          />
-          <ColorField
-            label="Button colour"
-            value={branding.widgetButtonColor}
-            onChange={(v) => updateBranding({ widgetButtonColor: v })}
-          />
-          <ColorField
-            label="Font colour"
-            value={branding.widgetFontColor}
-            onChange={(v) => updateBranding({ widgetFontColor: v })}
-          />
+          {formLook ? (
+            <div data-yge-form-look="" className="space-y-2 rounded-md border border-neutral-200 p-3 text-sm dark:border-neutral-800">
+              <p>{formLookLine(branding.embedOwnColours ? FORM_LOOK_WORDS.own : FORM_LOOK_WORDS.follows, formLook.label)}</p>
+              <label className="flex items-start gap-2">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-4 w-4 shrink-0"
+                  checked={branding.embedOwnColours}
+                  onChange={(e) => updateBranding({ embedOwnColours: e.target.checked })}
+                />
+                <span>
+                  <span className="font-medium">{FORM_LOOK_WORDS.ownLabel}</span>
+                  <span className="block text-xs text-neutral-500">{FORM_LOOK_WORDS.ownHint}</span>
+                </span>
+              </label>
+              <p className="text-xs text-neutral-500">{FORM_LOOK_WORDS.shared}</p>
+            </div>
+          ) : null}
+          {ownColours ? (
+            <>
+              <ColorField
+                label="Background colour"
+                value={branding.widgetBackgroundColor}
+                onChange={(v) => updateBranding({ widgetBackgroundColor: v })}
+              />
+              <ColorField
+                label="Button colour"
+                value={branding.widgetButtonColor}
+                onChange={(v) => updateBranding({ widgetButtonColor: v })}
+              />
+              <ColorField
+                label="Font colour"
+                value={branding.widgetFontColor}
+                onChange={(v) => updateBranding({ widgetFontColor: v })}
+              />
+            </>
+          ) : (
+            <p className="text-xs text-neutral-500">{FORM_LOOK_WORDS.hidden}</p>
+          )}
           <Field
             label="Success message"
             value={branding.statusDescription}

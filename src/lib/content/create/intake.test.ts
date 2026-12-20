@@ -20,6 +20,17 @@ describe("content plan intake", () => {
     expect(plan).toMatchObject({ status: "draft", graph: { nodes: [], edges: [] } });
   });
 
+  it("keeps the product a newsletter takes What's new from, only for a newsletter hub and with the switch on", () => {
+    expect(planFromIntake(intake({ whatsNewFrom: "pcn_app" }))).not.toHaveProperty("whatsNewFrom");
+    vi.stubEnv("NEWSLETTER_WHATS_NEW_ENABLED", "true");
+    expect(planFromIntake(intake({ whatsNewFrom: "pcn_app" })).whatsNewFrom).toBe("pcn_app");
+    expect(planFromIntake(intake({ whatsNewFrom: null }))).not.toHaveProperty("whatsNewFrom");
+    expect(planFromIntake(intake({ whatsNewFrom: "pcn_app", topology: { hubChannel: "blog", spokeChannels: [] } }))).not.toHaveProperty("whatsNewFrom");
+    expect(planFromIntake(intake({ whatsNewFrom: "pcn_app", strategy: { objective: "email_sequence" } }))).not.toHaveProperty("whatsNewFrom");
+    expect(IntakeSchema.safeParse({ ...intake(), whatsNewFrom: "../other" }).success).toBe(false);
+    vi.unstubAllEnvs();
+  });
+
   it("defaults an email sequence to a welcome sequence, and drops the type otherwise", () => {
     expect(planFromIntake(intake({ strategy: { objective: "email_sequence" } })).strategy.sequenceType).toBe("welcome");
     expect(planFromIntake(intake({ strategy: { objective: "newsletter_signups", sequenceType: "win_back" } })).strategy.sequenceType).toBeNull();

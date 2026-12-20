@@ -12,6 +12,8 @@ import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { ideaWord } from "@/lib/nav/terms";
 import { useWords } from "./nav/WordsProvider";
 import { READ_WITH_AI } from "@/lib/voiceInsights/words";
+import type { Idea } from "@/lib/types/campaign";
+import { LaunchWhatsNew } from "./whatsNew/NewsletterWhatsNew";
 
 const CONTACT_OPTIONS: { value: CampaignSettings["requiredContactDetail"]; label: string }[] = [
   { value: "EMAIL", label: "Email only" },
@@ -78,6 +80,7 @@ export function CampaignSettingsForm({
   pageLanguages,
   voiceInsights = false,
   confirmWhy = null,
+  idea,
 }: {
   campaignId: string;
   initial: CampaignSettings;
@@ -96,6 +99,11 @@ export function CampaignSettingsForm({
    * is in the EU), said under the toggle while it is on. Null: nothing is said, as before.
    */
   confirmWhy?: string | null;
+  /**
+   * The launch's idea: given, Communication shows the product its newsletter takes What's new from,
+   * with that product's toggle (NEWSLETTER_WHATS_NEW_ENABLED, Work task 39). It saves on its own.
+   */
+  idea?: Idea | null;
 }) {
   const router = useRouter();
   // A launch is called an idea while the words are on.
@@ -580,6 +588,8 @@ export function CampaignSettingsForm({
             </>
           ) : null}
         </div>
+
+        {idea !== undefined ? <LaunchWhatsNew campaignId={campaignId} idea={idea} framed /> : null}
       </Section>
 
       <Section title="Questions" description="Survey questions shown on the signup form.">

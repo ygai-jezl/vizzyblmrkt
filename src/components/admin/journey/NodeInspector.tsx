@@ -12,7 +12,8 @@ import type {
   AbTest,
   AbVariant,
 } from "@/lib/types/journey";
-import type { Question } from "@/lib/types/campaign";
+import type { Idea, Question } from "@/lib/types/campaign";
+import { LaunchWhatsNew } from "@/components/admin/whatsNew/NewsletterWhatsNew";
 import {
   CONDITION_FIELDS,
   CONDITION_FIELD_BY_KEY,
@@ -29,6 +30,7 @@ export function NodeInspector({
   node,
   campaignId,
   questions = [],
+  idea = null,
   onUpdate,
   onDelete,
   onClose,
@@ -38,6 +40,7 @@ export function NodeInspector({
   node: Node;
   campaignId: string;
   questions?: Question[];
+  idea?: Idea | null;
   onUpdate: (id: string, data: Record<string, unknown>) => void;
   onDelete: (id: string) => void;
   onClose: () => void;
@@ -164,6 +167,10 @@ export function NodeInspector({
           onCreateSequence={onCreateSequence}
           onCreateWorkspace={onCreateWorkspace}
         />
+      ) : null}
+
+      {node.type === "exit" && data.exitTargetKind === "weekly" ? (
+        <LaunchWhatsNew campaignId={campaignId} idea={idea} />
       ) : null}
     </div>
   );

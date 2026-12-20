@@ -720,3 +720,51 @@ describe("entities (the brand, workspace or project an email is about)", () => {
     expect(renderLifecycleEmail({ item: item({ body: "<p>x</p>\n{{block.entities}}" }), values: values() }).missing).toEqual([]);
   });
 });
+
+describe("the What's new block (Work task 39, piece 3)", () => {
+  const SECTION = "## What's new\n\n- **Gift wrapping at checkout**: Add a note and wrapping to any order.\n- **Faster search**: Results show as you type.";
+  const withBlock = (format: "branded" | "letter" = "branded") =>
+    item({ body: "Hello {{user.first_name|there}},\n\n{{block.whats_new}}\n\nSee you soon.", format });
+
+  it("renders nothing without a section, and the email still goes: nothing is missing", () => {
+    for (const whatsNew of [undefined, null, { markdown: "  " }]) {
+      const r = renderLifecycleEmail({ item: withBlock(), values: values(whatsNew === undefined ? {} : { whatsNew }) });
+      expect(r.missing).toEqual([]);
+      expect(r.html).toContain("Hello Alex,");
+      expect(r.html).toContain("See you soon.");
+      expect(r.html).not.toContain("block.whats_new");
+      expect(r.html).not.toContain("What&#39;s new");
+    }
+  });
+
+  it("renders the approved section word for word, as a heading and a list, in branded and letter emails", () => {
+    for (const format of ["branded", "letter"] as const) {
+      const r = renderLifecycleEmail({ item: withBlock(format), values: values({ whatsNew: { markdown: SECTION } }) });
+      expect(r.missing).toEqual([]);
+      expect(r.html).toMatch(/<h2[^>]*>What(&#39;|')s new<\/h2>/);
+      expect(r.html).toContain("<strong>Gift wrapping at checkout</strong>");
+      expect(r.html).toContain("Add a note and wrapping to any order.");
+      expect(r.html).toContain("Results show as you type.");
+      expect(r.text).toContain("Gift wrapping at checkout");
+      expect(r.html).not.toContain("<p><div");
+    }
+  });
+
+  it("escapes the section's words, keeps only safe links, and never fills a token inside it", () => {
+    const r = renderLifecycleEmail({
+      item: withBlock(),
+      values: values({ whatsNew: { markdown: "## What's new\n\n- <script>x</script> {{user.email}} [Open](javascript:alert(1))" } }),
+    });
+    expect(r.html).not.toContain("<script>");
+    expect(r.html).not.toContain("alex@acme.test");
+    expect(r.html).not.toContain("javascript:");
+  });
+
+  it("knows whether an email has the block, in its body or its saved layout", async () => {
+    const { usesWhatsNewBlock } = await import("./render");
+    expect(usesWhatsNewBlock({ body: "Hi\n{{ block.whats_new }}", layout: null })).toBe(true);
+    expect(usesWhatsNewBlock({ body: "Hi\n{{block.insight}}", layout: null })).toBe(false);
+    const layout = EmailLayoutSchema.parse({ blocks: [{ id: "b1", kind: "text", html: "<p>{{block.whats_new}}</p>" }] });
+    expect(usesWhatsNewBlock({ body: "", layout })).toBe(true);
+  });
+});

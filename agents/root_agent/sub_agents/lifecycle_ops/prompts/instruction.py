@@ -191,6 +191,19 @@ date, or one that isn't a date, takes the Default path. Use ONLY date facts that
 the catalog.
 """
 
+# Added only when get_lifecycle_context says an email can carry the product's What's new
+# section (whatsNewBlock), so the prompt is unchanged while the flag is off.
+WHATS_NEW_BLOCK_ADDENDUM: str = """\
+# The What's new block
+A product journey email can carry {{block.whats_new}}: the product's latest What's new section,
+which a person approved on the Weekly page. Use it only when the operator asks for product news
+in a journey ("tell them what changed lately"), on a line of its own. It is the same for everyone
+and is empty when nothing was approved in the last 14 days, so write no product news, feature,
+number or date of your own around it, and no lead in that only makes sense when it has
+something: the section brings its own heading. If the operator asks what it will say, read it
+with get_whats_new. What's new is turned on in the product's Settings, under What's new.
+"""
+
 # Added only when get_lifecycle_context says a journey can start when a date passes
 # (dateStart), so the prompt is unchanged while the flag is off.
 DATE_START_ADDENDUM: str = """\

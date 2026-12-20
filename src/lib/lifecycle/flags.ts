@@ -99,3 +99,13 @@ export function isLifecycleDateStartEnabled(): boolean {
 export function isLifecycleSendTrackingEnabled(): boolean {
   return process.env.LIFECYCLE_SEND_TRACKING === "true";
 }
+
+/**
+ * Server flag (Work task 39, piece 3): product journey emails' `{{block.whats_new}}` shows the
+ * journey's product's What's new section approved in the last 14 days, and the editor and the
+ * journey writer offer the block. Needs What's new itself (NEWSLETTER_WHATS_NEW_ENABLED). Off: the
+ * renderer still knows the block and renders it empty, so an email that has it still sends.
+ */
+export function isWhatsNewBlockEnabled(): boolean {
+  return process.env.LIFECYCLE_WHATS_NEW_BLOCK_ENABLED === "true" && process.env.NEWSLETTER_WHATS_NEW_ENABLED === "true";
+}

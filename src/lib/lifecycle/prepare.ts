@@ -15,7 +15,9 @@ import { resolveBrandVoiceText } from "@/lib/content/create/brandContext";
 import { resolveFooterBrand } from "@/lib/email/sender";
 import { resolveJourneyEmailStyle } from "@/lib/email/resolveEmailStyle";
 import { decideNext } from "./planner";
-import { renderLifecycleEmail } from "./render";
+import { renderLifecycleEmail, usesWhatsNewBlock } from "./render";
+import { isWhatsNewBlockEnabled } from "./flags";
+import { approvedSectionFor } from "@/lib/whatsNew/newsletter";
 import { buildRecipientContext, buildRenderValues, nextStepOf, pickInsight, safeChecklist } from "./recipientContext";
 import { recipientClock, walkEnvFor, walkStateOf } from "./walk";
 import { AI_LINE_MARKER, allowedTermsFor, draftDocId, scheduleDraft } from "./drafts";
@@ -304,6 +306,11 @@ export async function prepareDraft(ctx: TenantContext, draftId: string, deps: Pr
   // a staff edit re-renders without another model call. Links are inert here.
   let previewHtml: string | null = null;
   if (emailVersion) {
+    // The What's new block (LIFECYCLE_WHATS_NEW_BLOCK_ENABLED) shows the section the send will use.
+    const section =
+      isWhatsNewBlockEnabled() && usesWhatsNewBlock(emailVersion.item)
+        ? await approvedSectionFor(ctx, connection.id, { db: deps.db, now: () => new Date(sendAtMs) })
+        : null;
     const rendered = renderLifecycleEmail({
       item: { ...emailVersion.item, subject: subjectVariant ?? emailVersion.item.subject },
       values: buildRenderValues({
@@ -320,6 +327,7 @@ export async function prepareDraft(ctx: TenantContext, draftId: string, deps: Pr
           privacyUrl: "#",
           postalAddress: tenant?.emailSenderConfig?.postalAddress ?? null,
         },
+        whatsNew: section ? { markdown: section.markdown } : null,
       }),
       style: resolveJourneyEmailStyle(tenant, journey.emailStyle), // as the send will
       language: emailVersion.language,

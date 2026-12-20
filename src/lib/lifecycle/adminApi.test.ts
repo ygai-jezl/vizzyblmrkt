@@ -71,6 +71,17 @@ describe("lifecycle admin API", () => {
     expect(JSON.stringify(r.body)).not.toContain("secretEnc");
   });
 
+  it("offers the What's new block to a product journey's editor only while both switches are on", async () => {
+    const { db, journey } = await setup();
+    const features = async () => ((await getJourneyDetail(ctx, journey.id, db)).body as { features: Record<string, boolean> }).features;
+    expect((await features()).whatsNewBlock).toBeUndefined();
+    vi.stubEnv("LIFECYCLE_WHATS_NEW_BLOCK_ENABLED", "true");
+    expect((await features()).whatsNewBlock).toBeUndefined();
+    vi.stubEnv("NEWSLETTER_WHATS_NEW_ENABLED", "true");
+    expect((await features()).whatsNewBlock).toBe(true);
+    vi.unstubAllEnvs();
+  });
+
   it("enrols a known user by hand, once", async () => {
     const { db, journey, user } = await setup();
     const r = await enrolByHand(ctx, journey.id, { userId: "alex" }, db, T0);
@@ -232,6 +243,19 @@ describe("journey detail: what the previews need to match the send", () => {
     await setTenantEmailStyle(TENANT_ID, STYLE, db);
     const detail = (await getJourneyDetail(ctx, journey.id, db)).body as Detail;
     expect(detail).toMatchObject({ footerBrand: "The Fernlight team", features: { emailStyle: true }, emailStyle: { headerColor: "#0b1f3a" } });
+  });
+
+  it("a launch's welcome journey carries the launch's idea, so its newsletter step can name the product", async () => {
+    const db = new FakeFirestore();
+    seedLaunch(db, { idea: { status: "launched", productConnectionId: "pcn_app" } });
+    const { journey } = await publishWaitlist(db);
+    const detail = (await getJourneyDetail(ctx, journey.id, db)).body as { launch: { idea: unknown } };
+    expect(detail.launch.idea).toMatchObject({ status: "launched", productConnectionId: "pcn_app" });
+
+    const bare = new FakeFirestore();
+    seedLaunch(bare);
+    const { journey: plain } = await publishWaitlist(bare);
+    expect(((await getJourneyDetail(ctx, plain.id, bare)).body as { launch: { idea: unknown } }).launch.idea).toBeNull();
   });
 });
 

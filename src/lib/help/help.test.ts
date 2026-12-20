@@ -55,7 +55,8 @@ import { boardStageHint, COMPANY_REMOVE, PASTE_MESSAGES, ROW_REASONS } from "@/l
 import { REVIEW_ORDER, REVIEW_SECTIONS } from "@/lib/review/summary";
 import { LOOP_RULES } from "@/lib/loops/registry";
 import { RETRO_HELP_HREF } from "@/lib/loops/retro/words";
-import { WHATS_NEW_HELP_A_DAY, WHATS_NEW_HELP_CREDITS, WHATS_NEW_HELP_SORTED } from "@/components/help/pages/whats-new-from-pull-requests";
+import { WHATS_NEW_HELP_A_DAY, WHATS_NEW_HELP_CREDITS, WHATS_NEW_HELP_FRESH_DAYS, WHATS_NEW_HELP_SORTED } from "@/components/help/pages/whats-new-from-pull-requests";
+import { SECTION_FRESH_DAYS } from "@/lib/whatsNew/newsletter";
 import { CURRENT_CREDIT_TABLE } from "@/lib/plans/credits";
 import { WHATS_NEW_DRAFTS_A_DAY, WHATS_NEW_KINDS } from "@/lib/types/whatsNew";
 import { MAX_CANDIDATES } from "@/lib/whatsNew/candidates";
@@ -2141,7 +2142,7 @@ describe("What's new from pull requests (NEWSLETTER_WHATS_NEW_ENABLED)", () => {
     const i = HELP_PAGES.findIndex((p) => p.slug === SLUG);
     expect(HELP_PAGES[i - 1]?.slug).toBe("onboarding-journeys");
     expect(HELP_PAGES[i]).toMatchObject({ label: "What's new from pull requests", group: "retain", onlyWhen: "whats_new" });
-    expect([...anchorsOf(SLUG)]).toEqual(["turn-on", "what-we-read", "draft", "checks", "vizzy", "check", "messages"]);
+    expect([...anchorsOf(SLUG)]).toEqual(["turn-on", "what-we-read", "draft", "newsletter", "checks", "vizzy", "check", "messages"]);
     expect(anchorsOf("connect-your-product").has("whats-new")).toBe(true);
     for (const page of ["connect-your-product", "write-and-schedule"]) {
       expect(docToMarkdown(HELP_BODIES[page]!(), "https://app.example.com"), page).toContain(`(https://app.example.com/help/${SLUG}.md)`);
@@ -2153,6 +2154,7 @@ describe("What's new from pull requests (NEWSLETTER_WHATS_NEW_ENABLED)", () => {
     expect(shownHelpPages().some((p) => p.slug === SLUG)).toBe(false);
     expect(helpLlmsTxt("https://app.example.com")).not.toContain(`/help/${SLUG}.md`);
     expect(docToMarkdown(HELP_BODIES["write-and-schedule"]!(), "https://app.example.com")).not.toContain(`/help/${SLUG}`);
+    expect(docToMarkdown(HELP_BODIES["launch-and-waitlist"]!(), "https://app.example.com")).not.toContain(`/help/${SLUG}`);
     vi.stubEnv("NEWSLETTER_WHATS_NEW_ENABLED", "true");
     expect(shownHelpPages().some((p) => p.slug === SLUG)).toBe(true);
   });
@@ -2173,6 +2175,21 @@ describe("What's new from pull requests (NEWSLETTER_WHATS_NEW_ENABLED)", () => {
     expect(text).toContain(`up to ${MAX_CANDIDATES} pull requests in one draft`);
   });
 
+  it("says where a newsletter's product is picked, in the screens' words, and how recent its section must be", () => {
+    const text = md();
+    for (const w of [WHATS_NEW_WORDS.fromProduct, WHATS_NEW_WORDS.noProduct, WHATS_NEW_WORDS.addToNewsletter, "Then add them to the weekly newsletter", "Communication"]) {
+      expect(text).toContain(`**${w}**`);
+    }
+    for (const m of [WHATS_NEW_WORDS.intoNewsletter, WHATS_NEW_WORDS.handOffFirst, WHATS_NEW_WORDS.productGone]) expect(text).toContain(`"${m}"`);
+    expect(WHATS_NEW_HELP_FRESH_DAYS).toBe(SECTION_FRESH_DAYS);
+    expect(text).toContain(`approved in the last ${SECTION_FRESH_DAYS} days`);
+    const write = docToMarkdown(HELP_BODIES["write-and-schedule"]!(), "https://app.example.com");
+    expect(write).toContain(`pick a product under **${WHATS_NEW_WORDS.fromProduct}**`);
+    const launch = docToMarkdown(HELP_BODIES["launch-and-waitlist"]!(), "https://app.example.com");
+    expect(launch).toContain("Its weekly newsletter takes What's new from that product.");
+    expect(launch).toContain(`(https://app.example.com/help/${SLUG}.md)`);
+  });
+
   it("quotes the messages a person can see, and keeps to house style", () => {
     const text = md();
     for (const m of [
@@ -2189,6 +2206,25 @@ describe("What's new from pull requests (NEWSLETTER_WHATS_NEW_ENABLED)", () => {
     ]) {
       expect(text).toContain(`"${m}"`);
     }
+    for (const line of text.split("\n")) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+  });
+});
+
+describe("the What's new block in journey emails (LIFECYCLE_WHATS_NEW_BLOCK_ENABLED)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const journeys = () => docToMarkdown(HELP_BODIES["onboarding-journeys"]!(), "https://app.example.com");
+
+  it("says how to add the block only while it is on, with the 14 days the send uses", () => {
+    vi.stubEnv("LIFECYCLE_WHATS_NEW_BLOCK_ENABLED", "");
+    expect(journeys()).not.toContain("{{block.whats_new}}");
+    vi.stubEnv("LIFECYCLE_WHATS_NEW_BLOCK_ENABLED", "true");
+    const text = journeys();
+    expect(text).toContain("`{{block.whats_new}}`");
+    expect(text).toContain(`approved in the last ${SECTION_FRESH_DAYS} days`);
+    expect(text).toContain("(https://app.example.com/help/whats-new-from-pull-requests.md)");
     for (const line of text.split("\n")) {
       expect(dashesIn(line), line).toEqual([]);
       expect(aiTellsIn(line), line).toEqual([]);

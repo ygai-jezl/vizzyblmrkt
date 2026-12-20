@@ -126,6 +126,15 @@ describe("connections admin API", () => {
     expect(listed[0]).not.toHaveProperty("prevSecretEnc");
   });
 
+  it("says whether What's new is on, and whether this person may change a product's setting", async () => {
+    const db = new FakeFirestore();
+    await create(db, "custom");
+    expect((await listConnections(ctxA, db)).body).toMatchObject({ features: { whatsNew: false }, canEdit: true });
+    vi.stubEnv("NEWSLETTER_WHATS_NEW_ENABLED", "true");
+    expect((await listConnections({ ...ctxA, role: "member" }, db)).body).toMatchObject({ features: { whatsNew: true }, canEdit: false });
+    vi.unstubAllEnvs();
+  });
+
   it("validates endpoint URLs and normalises link domains", async () => {
     const db = new FakeFirestore();
     const { connection } = await create(db, "custom");

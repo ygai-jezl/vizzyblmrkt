@@ -110,6 +110,8 @@ export function buildRenderValues(a: {
   /** The approved AI line that follows the insight (AI version only). */
   aiLine?: string | null;
   footer: RenderValues["footer"];
+  /** The product's approved What's new section (LIFECYCLE_WHATS_NEW_BLOCK_ENABLED); absent: the block is empty. */
+  whatsNew?: RenderValues["whatsNew"];
 }): RenderValues {
   const steps = safeChecklist(a.rc, a.connection.linkDomains);
   const next = nextStepOf(a.context, steps, a.connection.linkDomains);
@@ -127,5 +129,6 @@ export function buildRenderValues(a: {
     checklist: steps.map((s) => ({ label: s.label, done: s.done, url: s.url })),
     insight: a.insight ? { sentence: a.insight.sentence, aiLine: a.aiLine ?? null } : null,
     footer: a.footer,
+    ...(a.whatsNew ? { whatsNew: a.whatsNew } : {}),
   };
 }

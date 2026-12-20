@@ -110,6 +110,14 @@ afterEach(() => {
 });
 
 describe("/api/agent/connectors", () => {
+  // The connections were made at T0, and how a day's numbers are read depends on how long ago it
+  // was: the routes read the clock itself, so they read T0's, and the tests don't age as the
+  // calendar moves on.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(T0));
+  });
+  afterEach(() => void vi.useRealTimers());
   it("is unavailable while either switch is off, before reading the token", async () => {
     vi.stubEnv("CONNECTORS_CHAT_ENABLED", "");
     expect((await get()).status).toBe(503);

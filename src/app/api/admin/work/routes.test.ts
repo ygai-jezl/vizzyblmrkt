@@ -231,6 +231,13 @@ describe("import", () => {
 });
 
 describe("Vizzy's task suggestions, from Review", () => {
+  // A suggestion lasts SUGGESTION_DAYS from the world's clock that made it, and the routes read the
+  // clock itself: they read the world's, so these tests don't expire as the calendar moves on.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(w.deps.now!());
+  });
+  afterEach(() => void vi.useRealTimers());
   // As in production, the United States data is in (default).
   const deps = () => ({ ...w.deps, regionDb: (r: "us" | "eu" | "asia") => (r === "us" ? w.control : w.dbOf(r)) });
   async function suggest(over: Record<string, unknown> = {}) {

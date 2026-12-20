@@ -71,6 +71,17 @@ describe("lifecycle admin API", () => {
     expect(JSON.stringify(r.body)).not.toContain("secretEnc");
   });
 
+  it("offers the What's new block to a product journey's editor only while both switches are on", async () => {
+    const { db, journey } = await setup();
+    const features = async () => ((await getJourneyDetail(ctx, journey.id, db)).body as { features: Record<string, boolean> }).features;
+    expect((await features()).whatsNewBlock).toBeUndefined();
+    vi.stubEnv("LIFECYCLE_WHATS_NEW_BLOCK_ENABLED", "true");
+    expect((await features()).whatsNewBlock).toBeUndefined();
+    vi.stubEnv("NEWSLETTER_WHATS_NEW_ENABLED", "true");
+    expect((await features()).whatsNewBlock).toBe(true);
+    vi.unstubAllEnvs();
+  });
+
   it("enrols a known user by hand, once", async () => {
     const { db, journey, user } = await setup();
     const r = await enrolByHand(ctx, journey.id, { userId: "alex" }, db, T0);

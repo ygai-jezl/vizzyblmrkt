@@ -10,7 +10,8 @@ import type { DeliveryMode } from "@/lib/types/lifecycle";
 import { enrolUser, enrolmentDocId, counterDocId } from "./enrol";
 import { personIdForAddress, personIdForProductUser } from "@/lib/ontology/personRef";
 import { recordConsent } from "@/lib/tenant";
-import { processEnrolment, runEnrolmentNow } from "./runner";
+import { processEnrolment, RunCache, runEnrolmentNow } from "./runner";
+import { WHATS_NEW_ON, whatsNewDraftRow } from "@/lib/whatsNew/testing/drafts";
 import { publishLifecycleJourney, saveLifecycleDraft, setLifecycleJourneyStatus } from "./service";
 import {
   CONNECTION_ID,
@@ -841,5 +842,66 @@ describe("the consent check (piece F2)", () => {
       expect(await w.get()).toMatchObject({ status: "exited", stopReason: `consent: ${why}` });
       expect(w.sent).toHaveLength(0);
     }
+  });
+});
+
+describe("the What's new block (LIFECYCLE_WHATS_NEW_BLOCK_ENABLED, Work task 39)", () => {
+  const DAY = 24 * HOUR;
+  afterEach(() => vi.unstubAllEnvs());
+
+  /** A world whose welcome email has the block, the product's What's new on, and a section approved `daysAgo` before the send. */
+  async function withSection(daysAgo: number) {
+    const w = await world();
+    const draft = structuredClone(w.journey.draft);
+    const welcome = draft.pools.find((p) => p.id === "welcome")!;
+    welcome.items = [{ ...welcome.items[0]!, body: `${welcome.items[0]!.body}\n{{block.whats_new}}` }];
+    expect((await saveLifecycleDraft(ctx, w.journey.id, draft, { db: w.db })).ok).toBe(true);
+    const published = await publishLifecycleJourney(ctx, w.journey.id, { db: w.db });
+    if (!published.ok) throw new Error(published.error);
+    await forTenant(system, w.db).lifecycleEnrolments.update(enrolmentDocId(w.journey.id, w.users[0]!.id), { versionId: published.value.version.id });
+    w.db.seed("product_connections", CONNECTION_ID, { ...w.db.raw("product_connections", CONNECTION_ID)!, whatsNew: WHATS_NEW_ON });
+    w.db.seed(
+      "whats_new_drafts",
+      "wnd_life",
+      whatsNewDraftRow({ id: "wnd_life", tenantId: TENANT_ID, connectionId: CONNECTION_ID, status: "approved", approvedAt: iso(T0 - daysAgo * DAY), approvedBy: "usr_a" }) as unknown as Record<string, unknown>,
+    );
+    return w;
+  }
+  const on = () => {
+    vi.stubEnv("NEWSLETTER_WHATS_NEW_ENABLED", "true");
+    vi.stubEnv("LIFECYCLE_WHATS_NEW_BLOCK_ENABLED", "true");
+  };
+
+  it("puts the product's approved section in the email, word for word", async () => {
+    on();
+    const w = await withSection(3);
+    await throughWelcome(w);
+    expect(w.sent[0]!.html).toContain("<strong>CSV export</strong>");
+    expect(w.sent[0]!.html).toContain("Download any report as a CSV file.");
+  });
+
+  it("sends the email without it while the switch is off, the section is older than 14 days, or the product's setting is off", async () => {
+    const off = await withSection(3);
+    await throughWelcome(off);
+    expect(off.sent[0]!.html).not.toContain("CSV export");
+
+    on();
+    const old = await withSection(20);
+    await throughWelcome(old);
+    expect(old.sent[0]!.html).not.toContain("CSV export");
+
+    const settingOff = await withSection(3);
+    settingOff.db.seed("product_connections", CONNECTION_ID, { ...settingOff.db.raw("product_connections", CONNECTION_ID)!, whatsNew: { ...WHATS_NEW_ON, enabled: false } });
+    await throughWelcome(settingOff);
+    expect(settingOff.sent[0]!.html).not.toContain("CSV export");
+  });
+
+  it("reads a product's section once a run, however many emails have the block", async () => {
+    on();
+    const w = await withSection(3);
+    const cache = new RunCache(system, w.db);
+    const first = cache.whatsNew(CONNECTION_ID, T0);
+    expect(cache.whatsNew(CONNECTION_ID, T0)).toBe(first);
+    expect((await first)?.draftId).toBe("wnd_life");
   });
 });

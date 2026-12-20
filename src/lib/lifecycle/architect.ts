@@ -7,6 +7,7 @@ import { generateTextWithDeadline, type AiUsage } from "@/lib/agents/gemini";
 import { draftEmailCopy } from "@/lib/content/create/emailCopy";
 import { buildProductOnboardingDraft } from "./templates/productOnboarding";
 import { buildFollowOnDraft, startingAfter } from "./templates/followOn";
+import { isWhatsNewBlockEnabled } from "./flags";
 
 /**
  * The lifecycle ARCHITECT — builds a journey from a template + options, then
@@ -95,9 +96,15 @@ const BLOCK_HELP: Record<string, string> = {
   "block.checklist": "{{block.checklist}} — their onboarding checklist (✓ done / ☐ to do)",
   "block.next_step": "{{block.next_step}} — a button to their next step",
   "block.insight": "{{block.insight}} — the product's insight about their own data (it contains the numbers)",
+  "block.whats_new": "{{block.whats_new}}: the product's latest What's new section, which a person approved. It may be empty, so write no product news of your own around it",
 };
 
 const ALLOWED_TOKEN = /^(user\.first_name(\|[^}]*)?|product\.name|next_step\.(label|url)|onboarding\.(steps_done|steps_total|steps_remaining)|block\.(checklist|next_step|insight))$/;
+
+/** A token the platform fills: the What's new block too while LIFECYCLE_WHATS_NEW_BLOCK_ENABLED is on. */
+function isAllowedToken(inner: string): boolean {
+  return ALLOWED_TOKEN.test(inner) || (inner === "block.whats_new" && isWhatsNewBlockEnabled());
+}
 
 function blocksIn(body: string): string[] {
   return [...new Set([...body.matchAll(/\{\{\s*(block\.[a-z_]+)\s*\}\}/g)].map((m) => m[1]!))];
@@ -105,7 +112,7 @@ function blocksIn(body: string): string[] {
 
 /** Drop any token the platform wouldn't fill; add back any block the email needs. */
 export function tidyCopy(body: string, required: string[]): string {
-  let out = body.replace(/\{\{\s*([^}]*?)\s*\}\}/g, (m, inner: string) => (ALLOWED_TOKEN.test(inner) ? m : ""));
+  let out = body.replace(/\{\{\s*([^}]*?)\s*\}\}/g, (m, inner: string) => (isAllowedToken(inner) ? m : ""));
   for (const b of required) {
     if (!out.includes(`{{${b}}}`)) out += `\n<p>{{${b}}}</p>`;
   }

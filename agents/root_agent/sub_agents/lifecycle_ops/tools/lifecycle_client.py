@@ -194,6 +194,10 @@ def get_context(state: "dict | None") -> dict:
         state["dateFactsEnabled"] = isinstance(date_facts, dict) and bool(date_facts.get("enabled"))
         date_start = body.get("dateStart")
         state["dateStartEnabled"] = isinstance(date_start, dict) and bool(date_start.get("enabled"))
+        # And whether an email can carry the product's What's new section (sent only with the
+        # What's new block on).
+        whats_new_block = body.get("whatsNewBlock")
+        state["whatsNewBlockEnabled"] = isinstance(whats_new_block, dict) and bool(whats_new_block.get("enabled"))
         # And whether one person's situation can be read (sent only with that on), so its
         # rules come and go with the flag.
         person_brief = body.get("personBrief")

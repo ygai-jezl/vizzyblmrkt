@@ -509,6 +509,7 @@ export function JourneyEditor({ journeyId, canEdit }: { journeyId: string; canEd
           onFocusPool={setFocusPool}
           onChange={(pools) => edit({ pools })}
           translations={translations.view ? { journeyId, view: translations.view, canAct: !readOnly, onChanged: translations.reload } : null}
+          whatsNewBlock={detail.features.whatsNewBlock === true}
         />
       ) : null}
       {tab === "settings" ? (

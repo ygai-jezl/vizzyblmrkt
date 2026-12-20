@@ -5,7 +5,7 @@ import type { ProductUser } from "@/lib/types/productUser";
 import { verifyCanvasContext, isCanvasAuthConfigured, tenantContextFromCanvasToken } from "@/lib/canvas/auth";
 import { continuesFromId, type LifecycleJourney } from "@/lib/types/lifecycle";
 import { validateLifecycleDraft } from "./graph";
-import { isLifecycleChatAuthoringEnabled, isLifecycleDateStartEnabled, isLifecycleEnabled, isLifecycleJourneyLinksEnabled } from "./flags";
+import { isLifecycleChatAuthoringEnabled, isLifecycleDateStartEnabled, isLifecycleEnabled, isLifecycleJourneyLinksEnabled, isWhatsNewBlockEnabled } from "./flags";
 import { isDateFactsEnabled } from "@/lib/connect/v2/flags";
 import { upstreamCheck } from "./chain";
 import { journeyTimeline, timelineText } from "./timeline";
@@ -144,6 +144,8 @@ export async function agentLifecycleContext(ctx: TenantContext, db?: FirestoreLi
       // A journey can start when a date fact is a number of days ago (settings.trigger.date).
       // Only sent while that start is on.
       ...(isLifecycleDateStartEnabled() ? { dateStart: { enabled: true } } : {}),
+      // Product journey emails can carry {{block.whats_new}}. Only sent while that block is on.
+      ...(isWhatsNewBlockEnabled() ? { whatsNewBlock: { enabled: true } } : {}),
       verifiedSendingDomains: (tenant?.emailSenderConfig?.domains ?? []).filter((d) => d.status === "verified").map((d) => d.domain),
       senderName: tenant?.emailSenderConfig?.senderName ?? null,
       workspaces: workspaces.map((w) => ({ id: w.id, name: (w as { name?: string }).name ?? w.id })),

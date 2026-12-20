@@ -40,7 +40,8 @@ import { translationIdOf } from "@/lib/types/translation";
 import { decideNext, type Decision, type WalkResult, type WalkState } from "./planner";
 import { nextNodeId } from "./graph";
 import { nextWindowAt } from "./sendWindow";
-import { renderLifecycleEmail, type RenderedEmail } from "./render";
+import { renderLifecycleEmail, usesWhatsNewBlock, type RenderedEmail } from "./render";
+import { approvedSectionFor, type ApprovedSection } from "@/lib/whatsNew/newsletter";
 import { buildRecipientContext, buildRenderValues, nextStepOf, pickInsight, safeChecklist } from "./recipientContext";
 import { allowsMarketing, isTestRecipient, lifecycleSender, lowestMode } from "./policy";
 import {
@@ -51,6 +52,7 @@ import {
   isLifecycleJourneyLinksEnabled,
   isLifecycleSendTrackingEnabled,
   lifecycleModeCeiling,
+  isWhatsNewBlockEnabled,
 } from "./flags";
 import { continueToNextJourneys, followersOf, type Follower } from "./chain";
 import { personIdForProductUser } from "@/lib/ontology/personRef";
@@ -139,6 +141,7 @@ export class RunCache {
   private readonly connections = new Map<string, Promise<ProductConnection | null>>();
   private readonly followers = new Map<string, Promise<Follower[]>>();
   private readonly translations = new Map<string, Promise<Translation | null>>();
+  private readonly whatsNewSections = new Map<string, Promise<ApprovedSection | null>>();
   readonly healthNoted = new Set<string>();
   /** Learning loops step 5 (4.1): the run's stamps, read once per kind, and its counts, written once when the run ends. */
   readonly stamps: LoopsRunCache;
@@ -183,6 +186,13 @@ export class RunCache {
   /** One journey email in one language (ASSET_TRANSLATIONS_ENABLED), read once per tick. */
   translation(id: string) {
     return this.memo(this.translations, id, () => forTenant(this.ctx, this.db).translations.getById(id));
+  }
+  /**
+   * A product's What's new section approved in the last 14 days (LIFECYCLE_WHATS_NEW_BLOCK_ENABLED),
+   * read once per tick for every email that has the block. Null: none, or the product's setting off.
+   */
+  whatsNew(connectionId: string, nowMs: number) {
+    return this.memo(this.whatsNewSections, connectionId, () => approvedSectionFor(this.ctx, connectionId, { db: this.db, now: () => new Date(nowMs) }));
   }
 }
 
@@ -624,6 +634,11 @@ async function deliver(
     emailVersionFor({ item, base, lang, load: (l) => s.cache.translation(translationIdOf(journey.id, d.pool.id, item.id, l)) });
   const baseVersion: EmailVersion<typeof item> = { item, language: null };
   let readerVersion = await versionIn(versionLanguage(user.locale, base, languages));
+  // The What's new block (LIFECYCLE_WHATS_NEW_BLOCK_ENABLED): the product's approved section, read
+  // only for an email that has the block. None: the block renders nothing and the email still sends.
+  const section =
+    isWhatsNewBlockEnabled() && (usesWhatsNewBlock(item) || usesWhatsNewBlock(readerVersion.item)) ? await s.cache.whatsNew(connection.id, s.nowMs) : null;
+  const whatsNew = section ? { markdown: section.markdown } : null;
   const renderWith = (
     insight: ProductContext["insights"][number] | null,
     aiLine: string | null,
@@ -632,7 +647,7 @@ async function deliver(
   ): RenderedEmail =>
     renderLifecycleEmail({
       item: subject ? { ...v.item, subject } : v.item,
-      values: buildRenderValues({ user, connection, rc, context, insight, aiLine, footer }),
+      values: buildRenderValues({ user, connection, rc, context, insight, aiLine, footer, whatsNew }),
       shadowFor: mode === "shadow" ? user.email : null,
       style,
       language: v.language,

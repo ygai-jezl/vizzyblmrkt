@@ -2213,6 +2213,25 @@ describe("What's new from pull requests (NEWSLETTER_WHATS_NEW_ENABLED)", () => {
   });
 });
 
+describe("the What's new block in journey emails (LIFECYCLE_WHATS_NEW_BLOCK_ENABLED)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const journeys = () => docToMarkdown(HELP_BODIES["onboarding-journeys"]!(), "https://app.example.com");
+
+  it("says how to add the block only while it is on, with the 14 days the send uses", () => {
+    vi.stubEnv("LIFECYCLE_WHATS_NEW_BLOCK_ENABLED", "");
+    expect(journeys()).not.toContain("{{block.whats_new}}");
+    vi.stubEnv("LIFECYCLE_WHATS_NEW_BLOCK_ENABLED", "true");
+    const text = journeys();
+    expect(text).toContain("`{{block.whats_new}}`");
+    expect(text).toContain(`approved in the last ${SECTION_FRESH_DAYS} days`);
+    expect(text).toContain("(https://app.example.com/help/whats-new-from-pull-requests.md)");
+    for (const line of text.split("\n")) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+  });
+});
+
 describe("Investors and funding (RAISE_PIPELINE_ENABLED)", () => {
   afterEach(() => vi.unstubAllEnvs());
   const SLUG = "investors-and-funding";

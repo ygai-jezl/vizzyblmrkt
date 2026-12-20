@@ -43,6 +43,7 @@ import {
   isLifecycleOptInAfterSignupEnabled,
   lifecycleModeCeiling,
   isLifecycleSendTrackingEnabled,
+  isWhatsNewBlockEnabled,
 } from "./flags";
 import { isPersonViewEnabled } from "@/lib/audience/flags";
 import { isOntologyPersonIdsEnabled } from "@/lib/ontology/flags";
@@ -269,6 +270,7 @@ export async function getJourneyDetail(ctx: TenantContext, id: string, db?: Fire
       ...(links ? { journeyLinks: true } : {}),
       ...(isLifecycleDateStartEnabled() ? { dateStart: true } : {}),
       ...(isLifecycleSendTrackingEnabled() ? { sendTracking: true } : {}),
+      ...(isWhatsNewBlockEnabled() ? { whatsNewBlock: true } : {}),
       ...(isPersonViewEnabled() ? { personView: true } : {}),
       ...(translationsFeature(tenant) ? { translations: true } : {}),
       ...own.features,

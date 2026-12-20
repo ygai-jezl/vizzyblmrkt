@@ -15,6 +15,7 @@ import {
 import { accentFor, readableOn, type ResolvedEmailStyle } from "@/lib/email/emailStyle";
 import { fontFor } from "@/lib/email/emailFonts";
 import { themeTokens } from "@/lib/email/emailThemes";
+import { renderNewsletterHtml } from "@/lib/email/newsletterMarkdown";
 import type { FooterMergeValues } from "@/lib/email/mergeVars";
 import type { PoolItem } from "@/lib/types/lifecycle";
 import type { TraitValue } from "@/lib/types/productUser";
@@ -26,7 +27,8 @@ import type { TraitValue } from "@/lib/types/productUser";
  * `{{next_step.label}}`, `{{next_step.url}}`, `{{product.name}}`,
  * `{{onboarding.steps_remaining}}`, … each with an optional fallback:
  * `{{user.first_name|there}}`. Blocks: `{{block.checklist}}`,
- * `{{block.next_step}}`, `{{block.insight}}` and `{{block.entities}}` render
+ * `{{block.next_step}}`, `{{block.insight}}`, `{{block.entities}}` and
+ * `{{block.whats_new}}` (the product's approved What's new section) render
  * live HTML. With API v2 entities: `{{entity.name}}`, `{{entity.kind}}` (the one
  * an email is about) and `{{entities.count}}`.
  *
@@ -34,7 +36,9 @@ import type { TraitValue } from "@/lib/types/productUser";
  * so a product-supplied value containing "{{…}}" stays literal. A token with no
  * value and no fallback renders empty and is reported in `missing` — the runner
  * never sends an item with missing tokens (it moves on to the next eligible one).
- * An absent block (no insight, no next step) simply renders nothing.
+ * An absent block (no insight, no next step, no What's new section) simply
+ * renders nothing: the What's new block is always known, so an email that has
+ * it sends whether or not its switch is on.
  *
  * Link hygiene: every href in the output must pass isSafeHref, or it becomes "#".
  * Links that came from the product's context are filtered to https on the
@@ -64,6 +68,11 @@ export interface RenderValues {
     rows: Array<{ name: string; done: number; total: number; facts: Array<{ label: string; value: string }> }>;
     more: number;
   } | null;
+  /**
+   * `{{block.whats_new}}` (LIFECYCLE_WHATS_NEW_BLOCK_ENABLED, Work task 39): the journey's product's
+   * What's new section a person approved, as its Markdown, word for word. Absent: the block is empty.
+   */
+  whatsNew?: { markdown: string } | null;
 }
 
 export interface RenderedEmail {
@@ -193,6 +202,26 @@ function insightBlock(insight: RenderValues["insight"], letter: boolean, emailSt
   return `<div style="margin:8px 0 16px;padding:12px 14px;border-left:3px solid ${rule};background:#f6f6f6;font-family:${fontFor(emailStyle, "body")};font-size:15px;line-height:1.6;color:#111">${text}</div>`;
 }
 
+/**
+ * The product's approved What's new section, from its Markdown, read as a newsletter's is (its
+ * text escaped, its links kept only when safe). Nothing without one.
+ */
+function whatsNewBlock(w: RenderValues["whatsNew"], letter: boolean, emailStyle: ResolvedEmailStyle | null): string {
+  const markdown = w?.markdown?.trim();
+  if (!markdown) return "";
+  const html = renderNewsletterHtml(markdown);
+  if (!html.trim()) return "";
+  if (letter) return `<div style="margin:0 0 16px">${html}</div>`;
+  return `<div style="margin:8px 0 16px;font-family:${fontFor(emailStyle, "body")};font-size:15px;line-height:1.6;color:#111">${html}</div>`;
+}
+
+const WHATS_NEW_TOKEN = /\{\{\s*block\.whats_new\s*\}\}/;
+
+/** Whether an email has `{{block.whats_new}}`, in its body or its saved layout: only then is the section read. */
+export function usesWhatsNewBlock(item: Pick<PoolItem, "body" | "layout">): boolean {
+  return WHATS_NEW_TOKEN.test(item.body ?? "") || (item.layout ? WHATS_NEW_TOKEN.test(JSON.stringify(item.layout)) : false);
+}
+
 interface RenderState {
   missing: Set<string>;
   insightUsed: boolean;
@@ -216,6 +245,7 @@ function renderTokens(
       if (key === "block.checklist") return checklistBlock(v.checklist, st.emailStyle);
       if (key === "block.next_step") return nextStepBlock(v.nextStep, letter, st.emailStyle);
       if (key === "block.entities") return entitiesBlock(v.entities, letter, st.emailStyle, st.language);
+      if (key === "block.whats_new") return whatsNewBlock(v.whatsNew, letter, st.emailStyle);
       if (key === "block.insight") {
         if (v.insight) st.insightUsed = true;
         return insightBlock(v.insight, letter, st.emailStyle);

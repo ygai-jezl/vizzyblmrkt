@@ -333,6 +333,29 @@ describe("the hold's match", () => {
     ]) expect(capSafeCountIn(f), f).toBe(true);
   });
 
+  // Round 12 R12-5: after a named qualifier, the word safe in lower case counts only at the end of the
+  // words, before punctuation, or before notes, agreements or instruments; safes, the plural, as before.
+  it("reads lower case safe after a named qualifier as a SAFE only where a SAFE ends", () => {
+    for (const f of [
+      "12 YC safe spaces",
+      "We have 12 capped safe withdrawals a month.",
+      "Our 10 post-money safe bets paid off.",
+      "We keep 12 uncapped safe margins.",
+      "Our 2023 post-money safe converted.",
+    ]) expect(capSafeCountIn(f), f).toBe(false);
+    for (const f of [
+      "We closed 14 post-money safes from angels.",
+      "14 safe notes",
+      "14 post-money safe notes",
+      "14 YC safe agreements",
+      "We hold 14 post-money safe.",
+      "14 MFN safe, all from angels",
+      "14 post-money safe",
+      "14 Post-Money Safes",
+      "14 uncapped safes outstanding",
+    ]) expect(capSafeCountIn(f), f).toBe(true);
+  });
+
   // Known limits, pinned: a count from 1900 to 2099 with no thousands mark reads as a year before a SAFE
   // word, and a count in words isn't read.
   it("pins the Known limits: a bare count like a year, and a count in words", () => {

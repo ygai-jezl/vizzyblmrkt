@@ -399,9 +399,13 @@ const SAFE_QUALIFIER = `(?:${SAFE_NAMED}|[Oo]utstanding|[Aa]ngel|[Cc]rowd|\\p{L}
 /**
  * The word safe in lower case, as YC's own papers write it, only where it can be nothing else: right after
  * a named qualifier ("14 post-money safes"), or right before notes, agreements or instruments ("14 safe
- * notes"). On its own it is the ordinary word ("12 safe houses").
+ * notes"). On its own it is the ordinary word ("12 safe houses"). After a named qualifier, safes and
+ * safe's are the noun whatever follows ("14 post-money safes from angels"), and safe only at the end of
+ * the words or a line, before punctuation other than a hyphen, or before notes, agreements or
+ * instruments: before any other word it is the ordinary word ("12 YC safe spaces", "10 post-money safe
+ * bets").
  */
-const SAFE_LOWER = `[Ss]afe(?:s|['\u2019]s)?(?![\\p{L}\\p{N}\\-\u2010\u2011])`;
+const SAFE_LOWER = `(?:[Ss]afes|[Ss]afe['\u2019]s|[Ss]afe(?=${H}*(?:$|[\\r\\n\\u2028\\u2029]|(?![-\u2010\u2011])\\p{P}|(?:[Nn]otes?|[Aa]greements?|[Ii]nstruments?)(?![\\p{L}\\p{N}]))))(?![\\p{L}\\p{N}\\-\u2010\u2011])`;
 const SAFE_LOWER_NOTE = `[Ss]afe${H}+(?:[Nn]otes?|[Aa]greements?|[Ii]nstruments?)(?![\\p{L}\\p{N}])`;
 /**
  * A count of SAFEs: a number right before a SAFE word, or with one or two qualifiers between ("14

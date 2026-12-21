@@ -16,7 +16,6 @@ export const INTRO_MEMBER_LINE = "Your edits teach it. Only admins can undo, edi
 export const INTRO_PAUSED = "Intro learning is paused: the rules in use stay in use, and nothing new is learned until you resume.";
 export const INTRO_FORGOTTEN = "Forgotten. The intros that taught these rules won't be used again.";
 export const INTRO_SAVED = "Saved. Vizzy follows these rules from the next intro, and learns nothing new on this channel while they are set by your team.";
-export const INTRO_EXAMPLE_HELP = "Examples, one per line, at most 2. Write [name] where a name goes.";
 export const INTRO_KEEP = "Keep these rules";
 export const INTRO_GO_BACK_UNDONE = "Undone. The newer rules are back in use.";
 export const INTRO_OPEN_LEARNED = "Open what Vizzy learned";
@@ -24,7 +23,7 @@ export const INTRO_MOVED = "These rules changed since the card was made. Open wh
 export const INTRO_WORDS_REMOVED = "The rules before these were forgotten, so there is nothing to go back to.";
 export const INTRO_FORGOTTEN_REFUSED = "These rules were forgotten, so there is nothing to undo.";
 export const INTRO_RULES_REFUSED = "These rules can't be saved: one has a link, email address, handle or phone number. Take it out and save again.";
-export const INTRO_RULES_SHAPE = "These rules can't be saved: keep to 6 rules of 200 characters at most, and 2 examples.";
+export const INTRO_RULES_SHAPE = "These rules can't be saved: keep to 6 rules of 200 characters at most.";
 export const INTRO_RULE_HELP = "One rule per line, at most 6. Leave out names, links, email addresses, handles and phone numbers: rules with one can't be saved.";
 
 /** A channel with nothing learned yet: how many changed intros it has, and the floor it needs (LOOP_RULES.editsFloor). */

@@ -12,6 +12,7 @@ import { usedPick } from "@/lib/nextUp/pick";
 import { briefWithRun } from "@/lib/autopilot/runs";
 import { isTheirFiguresEnabled } from "@/lib/content/blog/flags";
 import { isWhatsNewProduct } from "@/lib/whatsNew/newsletter";
+import { brandHasWhatsNew } from "@/lib/whatsNew/access";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,6 +35,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ workspa
     );
   }
   const fields = planFromIntake(parsed.data);
+  // A brand without whats_new keeps none, as with the switch off (brandHasWhatsNew).
+  if (fields.whatsNewFrom && !(await brandHasWhatsNew(ctx))) delete fields.whatsNewFrom;
   // The product a newsletter takes What's new from is one of this brand's (NEWSLETTER_WHATS_NEW_ENABLED).
   if (fields.whatsNewFrom && !(await isWhatsNewProduct(ctx, fields.whatsNewFrom))) {
     return NextResponse.json({ error: "product_not_found" }, { status: 400 });

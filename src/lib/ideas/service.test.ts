@@ -150,6 +150,17 @@ describe("setIdea", () => {
     expect(await setIdea(admin, "team-spaces", { productConnectionId: "pcn_app" }, { db: plain })).toEqual({ ok: false, status: 400, error: "not_launched" });
   });
 
+  it("names a Just a list launch's product only for a brand that gets What's new", async () => {
+    vi.stubEnv("NEWSLETTER_WHATS_NEW_ENABLED", "true");
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "whats_new");
+    const list = world({ justAList: true });
+    list.seed("tenants", "ten_A", { tenantName: "Acme", rootDomain: "acme.test", status: "active", region: "eu", allowedOrigins: [], billingTier: "pro", ownerId: "usr_1", createdAt: "2026-09-01T00:00:00Z", updatedAt: "2026-09-01T00:00:00Z", grantedFeatures: [] });
+    expect(await setIdea(admin, "team-spaces", { productConnectionId: "pcn_app" }, { db: list })).toEqual({ ok: false, status: 400, error: "not_launched" });
+    list.seed("tenants", "ten_A", { tenantName: "Acme", rootDomain: "acme.test", status: "active", region: "eu", allowedOrigins: [], billingTier: "pro", ownerId: "usr_1", createdAt: "2026-09-01T00:00:00Z", updatedAt: "2026-09-01T00:00:00Z", grantedFeatures: ["whats_new"] });
+    const r = await setIdea(admin, "team-spaces", { productConnectionId: "pcn_app" }, { db: list, nowIso: T1 });
+    expect(r).toMatchObject({ ok: true, idea: { justAList: true, productConnectionId: "pcn_app" } });
+  });
+
   it("marks a launch Just a list, and back", async () => {
     const db = world();
     await setIdea(admin, "team-spaces", { justAList: true }, { db });

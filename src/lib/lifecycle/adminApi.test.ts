@@ -82,6 +82,18 @@ describe("lifecycle admin API", () => {
     vi.unstubAllEnvs();
   });
 
+  it("keeps the What's new block from the editor of a brand without whats_new", async () => {
+    const { db, journey } = await setup();
+    vi.stubEnv("LIFECYCLE_WHATS_NEW_BLOCK_ENABLED", "true");
+    vi.stubEnv("NEWSLETTER_WHATS_NEW_ENABLED", "true");
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "whats_new");
+    const features = async () => ((await getJourneyDetail(ctx, journey.id, db)).body as { features: Record<string, boolean> }).features;
+    expect((await features()).whatsNewBlock).toBeUndefined();
+    db.seed("tenants", TENANT_ID, { ...(db.raw("tenants", TENANT_ID) ?? {}), grantedFeatures: ["whats_new"] });
+    expect((await features()).whatsNewBlock).toBe(true);
+    vi.unstubAllEnvs();
+  });
+
   it("enrols a known user by hand, once", async () => {
     const { db, journey, user } = await setup();
     const r = await enrolByHand(ctx, journey.id, { userId: "alex" }, db, T0);

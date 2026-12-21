@@ -228,6 +228,7 @@ describe("the hold's match", () => {
       "14 post money SAFEs",
       "14 Uncapped SAFEs",
       "14 founder-friendly SAFEs",
+      "14 pre money SAFEs",
       "SAFEs: 14",
       "SAFEs: 14, all post money.",
       "Number of SAFEs: 1,400",
@@ -243,7 +244,7 @@ describe("the hold's match", () => {
   // label; a longer number after a label, or two digits after a letter that is no batch letter, still holds.
   it("reads a label glued to a year's two digits as a date, and holds what only looks like one", () => {
     for (const f of ["Launched in Q3'25.", "Raised in H1'25.", "FY'26 plan", "Launched in Q3\u201925."]) expect(couldHoldCapFigure(f), f).toBe(false);
-    for (const f of ["Q3'25 2,000,000 options granted", "We raised '1500000' in the seed.", "W2000 options granted", "Model B24 is our best seller."]) expect(couldHoldCapFigure(f), f).toBe(true);
+    for (const f of ["Q3'25 2,000,000 options granted", "We raised '1500000' in the seed.", "W2000 options granted", "Model B24 is our best seller.", "Model B3'25 sold out.", "Unit 3'25"]) expect(couldHoldCapFigure(f), f).toBe(true);
     expect(capHoldsIn("We raised '1500000' in the seed.", [1_500_000])).toBe(true);
     expect(capHoldsIn("W2000 options granted", [2_000])).toBe(true);
   });

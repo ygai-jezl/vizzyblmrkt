@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { ArrowUpRight, LayoutTemplate, Workflow } from "lucide-react";
@@ -11,7 +11,7 @@ import { ASK_WORDS, CARD_WORDS } from "@/lib/sites/vizzy/words";
 import { backFrom, canvasHref, looksHref } from "@/lib/sites/canvas";
 import { SITE_CANVAS_WORDS } from "@/lib/sites/words";
 import { useShell } from "../nav/ShellProvider";
-import { setPickedLook, usePickedLook } from "../sites/pickedLook";
+import { planPick, setPickedLook, shownLook, usePickedLook } from "../sites/pickedLook";
 import { choiceAsk, choiceButton, statLine, type CanvasCardData, type CardChoice, type CardLookPreview, type CardOutlineRow } from "./cardData";
 import { prefillChat } from "./prefill";
 
@@ -134,14 +134,18 @@ function tokensOf(key: string, p: CardLookPreview): PageTokens {
 function PagePlanCard({ card, choice }: { card: CanvasCardData; choice: CardChoice }) {
   const shell = useShell();
   const canvas = shell?.sitesCanvas === true;
+  // Each card's own radio group: two plans for one idea in a chat never uncheck each other's look.
+  const group = `page-plan-look-${useId()}`;
   const [own, setOwn] = useState(choice.looks[0]!.key);
-  // With the canvas on, the look picked on the canvas comparing this plan's looks is picked here too.
-  const shared = usePickedLook(card.id);
+  // With the canvas on, the pick is the plan's, shared with the canvas comparing its looks, which
+  // shows the same look by the same rule.
   const keys = choice.looks.map((l) => l.key);
-  const picked = canvas && shared && keys.includes(shared) ? shared : own;
+  const plan = planPick(card.id, keys);
+  const shared = usePickedLook(plan);
+  const picked = canvas ? (shownLook(keys, shared) ?? own) : own;
   const setPicked = (key: string) => {
-    setOwn(key);
-    if (canvas) setPickedLook(card.id, key);
+    if (canvas) setPickedLook(plan, key);
+    else setOwn(key);
   };
   // Pressed, then Vizzy's turn running (waiting or still streaming its words): the card waits. When
   // the turn ends it opens again, so a refusal (too many asks, a write that failed) never leaves it
@@ -181,7 +185,7 @@ function PagePlanCard({ card, choice }: { card: CanvasCardData; choice: CardChoi
                 key={look.key}
                 className={`flex cursor-pointer flex-col gap-1 rounded-lg border p-1.5 focus-within:ring-2 focus-within:ring-blue-600 ${chosen ? "border-blue-600 ring-1 ring-blue-600" : "border-neutral-200 dark:border-neutral-800"}`}
               >
-                <input type="radio" name={`page-plan-look-${card.id}`} value={look.key} checked={chosen} onChange={() => setPicked(look.key)} className="sr-only" />
+                <input type="radio" name={group} value={look.key} checked={chosen} onChange={() => setPicked(look.key)} className="sr-only" />
                 {look.preview ? <LookSample choice={{ key: look.key as PageLookKey, preview: tokensOf(look.key, look.preview) }} /> : null}
                 <span className="text-xs font-medium">{look.label}</span>
                 {look.reason ? <span className="text-[11px] text-neutral-500">{look.reason}</span> : null}

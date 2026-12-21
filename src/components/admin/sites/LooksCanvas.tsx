@@ -19,14 +19,14 @@ import { canvasLine, SITE_CANVAS_WORDS as W } from "@/lib/sites/words";
 import { editorHears } from "../chat/cardData";
 import { useShell } from "../nav/ShellProvider";
 import { QUIET_BUTTON, usePaneWidth, ZoomGroup } from "./canvasParts";
-import { setPickedLook, shownLook, usePickedLook } from "./pickedLook";
+import { planPick, setPickedLook, shownLook, usePickedLook } from "./pickedLook";
 
 /**
  * The canvas comparing the looks Vizzy's page plan dealt (SITES_CANVAS_ENABLED with
  * VIZZY_SITES_ENABLED), before Vizzy writes: one look at a time at full size, with the page's words
  * as they are now (its first draft's words before Make a page). Sizes and zoom as on the page
  * canvas. Picking a look here picks it on Vizzy's card too, and Write the draft stays on the card,
- * in the chat. Nothing here saves. Once Vizzy has saved the draft, the page canvas takes over,
+ * in the chat; while Vizzy's turn runs the looks wait, as the card's do. Nothing here saves. Once Vizzy has saved the draft, the page canvas takes over,
  * keeping the way back. ✕ or Escape goes back to where it was opened.
  */
 export function LooksCanvas({
@@ -56,8 +56,11 @@ export function LooksCanvas({
 }) {
   const router = useRouter();
   const shell = useShell();
-  const picked = usePickedLook(campaignId);
+  const plan = planPick(campaignId, looks);
+  const picked = usePickedLook(plan);
   const look = shownLook(looks, picked) ?? looks[0]!;
+  // Vizzy's turn running (a Write on its way): a pick now would change the card after it sent.
+  const busy = (shell?.chat.isLoading ?? false) || (shell?.chat.isStreaming ?? false);
   const [device, setDevice] = useState<Device>("desktop");
   const [zoom, setZoom] = useState<CanvasZoom>("fit");
   const { ref: stageRef, width: pane } = usePaneWidth<HTMLDivElement>();
@@ -112,8 +115,9 @@ export function LooksCanvas({
               type="button"
               role="radio"
               aria-checked={key === look}
-              onClick={() => setPickedLook(campaignId, key)}
-              className={`border-r border-neutral-300 px-3 py-1.5 text-sm last:border-r-0 dark:border-neutral-700 ${key === look ? "bg-neutral-900 text-white dark:bg-white dark:text-neutral-900" : "hover:bg-neutral-50 dark:hover:bg-neutral-900"}`}
+              disabled={busy}
+              onClick={() => setPickedLook(plan, key)}
+              className={`border-r border-neutral-300 px-3 py-1.5 text-sm last:border-r-0 disabled:opacity-60 dark:border-neutral-700 ${key === look ? "bg-neutral-900 text-white dark:bg-white dark:text-neutral-900" : "hover:bg-neutral-50 dark:hover:bg-neutral-900"}`}
               data-yge-canvas-look-pick={key}
             >
               {PAGE_LOOK_WORDS[key].label}

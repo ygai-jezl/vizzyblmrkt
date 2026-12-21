@@ -34,13 +34,15 @@ vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => 
 
 const { LooksCanvas } = await import("./LooksCanvas");
 const { CanvasCard } = await import("../chat/CanvasCard");
-const { forgetPickedLooks, pickedLookOf, setPickedLook } = await import("./pickedLook");
+const { forgetPickedLooks, pickedLookOf, planPick, setPickedLook } = await import("./pickedLook");
 
 const kit = KITS[0]![1];
 const tokens = Object.fromEntries(PAGE_LOOK_KEYS.map((k) => [k, pageTokens(kit, k)!])) as Record<PageLookKey, PageTokens>;
 const idea = { waitlistName: "Plants that tell you when they're thirsty", productName: "Fernhill Sensor", hideCounts: false, configurationStyleJson: {} };
 const draft = firstDraft(idea, { tenantName: "Fernhill Plants", look: { key: "paper" } }, "en");
 const BACK = "/admin/launches/c1/widget";
+const LOOKS: PageLookKey[] = ["friendly", "bold", "paper"];
+const PLAN = planPick("c1", LOOKS);
 const plan: CanvasCardData = {
   kind: "site_page",
   id: "c1",
@@ -63,9 +65,11 @@ const click = async (el: HTMLElement | null) => {
   await settle();
 };
 const shown = () => $(".ygp")?.getAttribute("data-look");
-const cardPick = () => host.querySelector<HTMLInputElement>('input[name="page-plan-look-c1"]:checked')?.value;
+const cardPick = () => host.querySelector<HTMLInputElement>("[data-first] input:checked")?.value;
 
-async function render(over: { looks?: PageLookKey[]; withCard?: boolean; from?: string | null } = {}) {
+const later: CanvasCardData = { ...plan, choice: { ...plan.choice!, looks: [{ key: "clean", label: "Clean", reason: "" }, { key: "bold", label: "Bold", reason: "" }, { key: "dark", label: "Dark", reason: "" }] } };
+
+async function render(over: { looks?: PageLookKey[]; withCard?: boolean; laterCard?: boolean; from?: string | null } = {}) {
   const canvas = createElement(LooksCanvas, {
     campaignId: "c1",
     idea: "Fernhill Sensor",
@@ -88,7 +92,11 @@ async function render(over: { looks?: PageLookKey[]; withCard?: boolean; from?: 
     from: over.from === undefined ? BACK : over.from,
   });
   await act(async () => {
-    root.render(over.withCard ? createElement("div", null, canvas, createElement(CanvasCard, { card: plan })) : canvas);
+    const cards = [
+      ...(over.withCard ? [createElement("div", { key: "plan", "data-first": "" }, createElement(CanvasCard, { card: plan }))] : []),
+      ...(over.laterCard ? [createElement("div", { key: "later", "data-later": "" }, createElement(CanvasCard, { card: later }))] : []),
+    ];
+    root.render(cards.length ? createElement("div", null, canvas, ...cards) : canvas);
   });
   await settle();
 }
@@ -97,6 +105,8 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   forgetPickedLooks();
   shell.vizzyOpen = true;
+  shell.chat.isLoading = false;
+  shell.sitesCanvas = true;
   heard = null;
   host = document.createElement("div");
   document.body.appendChild(host);
@@ -130,16 +140,16 @@ describe("LooksCanvas", () => {
     await click($('[data-yge-canvas-look-pick="bold"]'));
     expect(shown()).toBe("bold");
     expect($('[data-yge-canvas-look-pick="bold"]')?.getAttribute("aria-checked")).toBe("true");
-    expect(pickedLookOf("c1")).toBe("bold");
+    expect(pickedLookOf(PLAN)).toBe("bold");
   });
 
   it("shows a look picked on the plan, and the first for a pick it didn't deal", async () => {
     await render();
-    await act(async () => setPickedLook("c1", "paper"));
+    await act(async () => setPickedLook(PLAN, "paper"));
     expect(shown()).toBe("paper");
-    await act(async () => setPickedLook("c1", "dark"));
+    await act(async () => setPickedLook(PLAN, "dark"));
     expect(shown()).toBe("friendly");
-    await act(async () => setPickedLook("other", "bold"));
+    await act(async () => setPickedLook(planPick("c2", LOOKS), "bold"));
     expect(shown()).toBe("friendly");
   });
 
@@ -148,13 +158,45 @@ describe("LooksCanvas", () => {
     expect(cardPick()).toBe("friendly");
     await click($('[data-yge-canvas-look-pick="paper"]'));
     expect(cardPick()).toBe("paper");
-    const bold = host.querySelector<HTMLInputElement>('input[name="page-plan-look-c1"][value="bold"]')!;
+    const bold = host.querySelector<HTMLInputElement>('[data-first] input[value="bold"]')!;
     await act(async () => bold.click());
     await settle();
     expect(shown()).toBe("bold");
     const write = [...host.querySelectorAll("button")].find((b) => b.textContent === CARD_WORDS.write)!;
     await click(write);
     expect(shell.ask).toHaveBeenCalledWith("Write the draft for Fernhill Sensor in the Bold look");
+  });
+
+  it("keeps a later plan's pick apart, so each card agrees with its own canvas", async () => {
+    await render({ withCard: true, laterCard: true });
+    await click($('[data-yge-canvas-look-pick="bold"]'));
+    // A later plan for the same idea dealt other looks, and Clean is picked on its card.
+    const clean = host.querySelector<HTMLInputElement>('[data-later] input[value="clean"]')!;
+    await act(async () => clean.click());
+    await settle();
+    expect(host.querySelector<HTMLInputElement>("[data-later] input:checked")?.value).toBe("clean");
+    expect(cardPick()).toBe("bold");
+    expect(shown()).toBe("bold");
+  });
+
+  it("keeps two plans' picks apart with the canvas off too, each card its own radio group", async () => {
+    shell.sitesCanvas = false;
+    await render({ withCard: true, laterCard: true });
+    await act(async () => host.querySelector<HTMLInputElement>('[data-first] input[value="bold"]')!.click());
+    await act(async () => host.querySelector<HTMLInputElement>('[data-later] input[value="clean"]')!.click());
+    await settle();
+    expect(cardPick()).toBe("bold");
+    expect(host.querySelector<HTMLInputElement>("[data-later] input:checked")?.value).toBe("clean");
+  });
+
+  it("holds its looks while Vizzy's turn runs, as the card holds its own", async () => {
+    shell.chat.isLoading = true;
+    await render({ withCard: true });
+    const bold = $<HTMLButtonElement>('[data-yge-canvas-look-pick="bold"]')!;
+    expect(bold.disabled).toBe(true);
+    shell.chat.isLoading = false;
+    await render({ withCard: true });
+    expect(bold.disabled).toBe(false);
   });
 
   it("has Open in canvas on the plan card, keeping the canvas's way back", async () => {

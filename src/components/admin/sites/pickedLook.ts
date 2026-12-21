@@ -5,20 +5,27 @@ import { useSyncExternalStore } from "react";
 /**
  * The look picked for an idea's page plan, shared by Vizzy's plan card and the canvas comparing the
  * plan's looks (SITES_CANVAS_ENABLED), so a look picked on either is the one Write the draft sends.
- * Kept in the browser only, for this visit: nothing is saved until Vizzy writes.
+ * One pick per plan, by the idea and the looks it dealt, so a later plan with other looks keeps its
+ * own. Both show the look with shownLook, so they agree. Kept in the browser only, for this visit:
+ * nothing is saved until Vizzy writes.
  */
 
 const picked = new Map<string, string>();
 const listeners = new Set<() => void>();
 
-export function setPickedLook(campaignId: string, key: string): void {
-  if (picked.get(campaignId) === key) return;
-  picked.set(campaignId, key);
+/** A plan's pick, by its idea and the looks it dealt, in order. */
+export function planPick(campaignId: string, looks: readonly string[]): string {
+  return JSON.stringify([campaignId, ...looks]);
+}
+
+export function setPickedLook(plan: string, look: string): void {
+  if (picked.get(plan) === look) return;
+  picked.set(plan, look);
   for (const hear of [...listeners]) hear();
 }
 
-export function pickedLookOf(campaignId: string): string | null {
-  return picked.get(campaignId) ?? null;
+export function pickedLookOf(plan: string): string | null {
+  return picked.get(plan) ?? null;
 }
 
 function subscribe(hear: () => void): () => void {
@@ -28,11 +35,11 @@ function subscribe(hear: () => void): () => void {
   };
 }
 
-/** The look picked for this idea's plan, or null before one is picked. */
-export function usePickedLook(campaignId: string): string | null {
+/** The look picked for this plan (planPick), or null before one is picked. */
+export function usePickedLook(plan: string): string | null {
   return useSyncExternalStore(
     subscribe,
-    () => pickedLookOf(campaignId),
+    () => pickedLookOf(plan),
     () => null,
   );
 }

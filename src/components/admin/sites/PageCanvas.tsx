@@ -101,6 +101,18 @@ export function PageCanvas({
   const askBoxOf = (blockId: string) => askBoxes[blockId] ?? { text: "", busy: false };
   const setAskBox = (blockId: string, part: Partial<{ text: string; busy: boolean }>) =>
     setAskBoxes((boxes) => ({ ...boxes, [blockId]: { ...(boxes[blockId] ?? { text: "", busy: false }), ...part } }));
+  // A block that left the page (Vizzy's change took it off): its selection, its ask box and its
+  // problem line go with it, so a block added back with the same id starts afresh.
+  const onPage = useRef(new Set(initial.draft.blocks.map((b) => b.id)));
+  useEffect(() => {
+    const now = new Set(draft.blocks.map((b) => b.id));
+    const gone = [...onPage.current].filter((id) => !now.has(id));
+    onPage.current = now;
+    if (gone.length === 0) return;
+    setAskBoxes((boxes) => Object.fromEntries(Object.entries(boxes).filter(([id]) => !gone.includes(id))));
+    setSelection((s) => (s && gone.includes(s.blockId) ? null : s));
+    setAskProblem((p) => (p && gone.includes(p.blockId) ? null : p));
+  }, [draft]);
   const [fixing, setFixing] = useState<ReadonlySet<string>>(() => new Set());
 
   const api = `/api/admin/campaigns/${encodeURIComponent(view.campaignId)}/site-page`;
@@ -435,8 +447,16 @@ export function PageCanvas({
       </div>
 
       {/* Room above the page, outside its zoom, for the first block's name and bar, which stay full size. */}
-      {/* Focusable, so a click on the page leaves the keyboard here and the arrow keys and Page Down scroll it. */}
-      <div ref={stageRef} tabIndex={-1} onClickCapture={stayHere} className="min-h-0 flex-1 overflow-auto bg-neutral-100 pt-6 outline-none dark:bg-neutral-900" data-yge-canvas-stage="">
+      {/* Reached by Tab, and kept after a click on the page, so the arrow keys and Page Down scroll it. */}
+      <div
+        ref={stageRef}
+        tabIndex={0}
+        role="region"
+        aria-label={canvasLine(W.title, { idea })}
+        onClickCapture={stayHere}
+        className="min-h-0 flex-1 overflow-auto bg-neutral-100 pt-6 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 dark:bg-neutral-900"
+        data-yge-canvas-stage=""
+      >
         <style>{FORM_BUTTON_CSS + (selecting ? FRAME_CSS + canvasBarCss(frame.zoom) : "")}</style>
         <div className="mx-auto mb-6 mt-2 bg-white shadow-sm" style={{ width: frame.width, zoom: frame.zoom }} data-yge-canvas-page="">
           {/* The same element either way, so a pause in selecting (a publish on its way) draws as little again as it can. */}

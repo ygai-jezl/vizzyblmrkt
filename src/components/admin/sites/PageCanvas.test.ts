@@ -12,7 +12,7 @@ import type { PageDraft } from "@/lib/sites/blocks/schema";
 import type { SitePageView as View } from "@/lib/sites/pages/admin";
 import { EDITOR_WORDS } from "@/lib/sites/vizzy/words";
 import { canvasLine, SITE_CANVAS_WORDS as C, SITE_PAGE_WORDS } from "@/lib/sites/words";
-import { setField } from "@/components/sites/editor/draftEdits";
+import { addQuote, setField } from "@/components/sites/editor/draftEdits";
 import type { CanvasCardData } from "../chat/cardData";
 
 // The page canvas (SITES_CANVAS_ENABLED) in a real DOM: the page drawn with its sizes and zoom, the
@@ -263,11 +263,36 @@ describe("the page canvas", () => {
     expect(box()?.value).toBe("make it shorter");
   });
 
-  it("leaves the keyboard on the page's pane after a click, so it scrolls", async () => {
-    await render();
+  it("lets the keyboard reach the page's pane, named, so it scrolls, members' read only page too", async () => {
+    await render({ canEdit: false });
     const stage = $("[data-yge-canvas-stage]")!;
-    expect(stage.getAttribute("tabindex")).toBe("-1");
+    expect(stage.getAttribute("tabindex")).toBe("0");
+    expect(stage.getAttribute("aria-label")).toBe(canvasLine(C.title, { idea: "Fernhill Sensor" }));
     expect(stage.closest("[data-yge-canvas]")).toBe($("[data-yge-canvas]"));
+  });
+
+  it("lets a block go, box and all, once Vizzy's change takes it off the page", async () => {
+    const shown = setField(addQuote(draft), "proof", "quotes.0.quote", "It saved my fern.");
+    const proof = shown.blocks.find((b) => b.kind === "proof")!;
+    await render({ draft: shown });
+    await click($(`[data-yge-block="${proof.id}"]`));
+    await click([...host.querySelectorAll<HTMLElement>(`[data-yge-block="${proof.id}"] .yge-bar button`)].find((b) => b.hasAttribute("aria-expanded")) ?? null);
+    const box = () => $<HTMLInputElement>(`[data-yge-block="${proof.id}"] .yge-ask input`);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box(), "shorter");
+      box()!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const without = { ...shown, blocks: shown.blocks.filter((b) => b.id !== proof.id) } as PageDraft;
+    served = { ...initial, draft: without, updatedAt: "2026-12-12T11:00:00.000Z" };
+    await act(async () => heard!({ kind: "site_page", id: "c1", title: "", url: "", stats: [], warnings: 0 } as CanvasCardData));
+    await settle();
+    expect($(`[data-yge-block="${proof.id}"]`)).toBeNull();
+    served = { ...initial, draft: shown, updatedAt: "2026-12-12T12:00:00.000Z" };
+    await act(async () => heard!({ kind: "site_page", id: "c1", title: "", url: "", stats: [], warnings: 0 } as CanvasCardData));
+    await settle();
+    expect($(`[data-yge-block="${proof.id}"]`)?.hasAttribute("data-yge-selected")).toBe(false);
+    expect(box()).toBeNull();
+    expect($("[data-yge-canvas-line]")?.textContent).toBe(C.pick);
   });
 
   it("says to change a block Vizzy doesn't write in Edit by hand", async () => {

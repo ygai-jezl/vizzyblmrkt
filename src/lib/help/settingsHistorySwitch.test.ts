@@ -17,7 +17,8 @@ async function load(on: boolean) {
   return { ...places, ...pages, ...agent, md };
 }
 
-describe("the settings history help switch", () => {
+// Each case loads the help bodies afresh, which can take several seconds on a busy machine.
+describe("the settings history help switch", { timeout: 30_000 }, () => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });

@@ -24,7 +24,8 @@ async function load(on: boolean, emailProvider = true) {
 
 const ORIGIN = "https://app.example.com";
 
-describe("the sign in and passwords help switch", () => {
+// Each case loads the help bodies afresh, which can take several seconds on a busy machine.
+describe("the sign in and passwords help switch", { timeout: 30_000 }, () => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });
@@ -58,7 +59,8 @@ describe("the sign in and passwords help switch", () => {
   });
 });
 
-describe("the sign in and passwords page", () => {
+// Each case loads the help bodies afresh, which can take several seconds on a busy machine.
+describe("the sign in and passwords page", { timeout: 30_000 }, () => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });

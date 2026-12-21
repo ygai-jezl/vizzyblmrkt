@@ -29,7 +29,8 @@ async function load(kit: boolean, numbers: boolean) {
 
 const ORIGIN = "https://app.example.com";
 
-describe("the real numbers help switch", () => {
+// Each case loads the help bodies afresh, which can take several seconds on a busy machine.
+describe("the real numbers help switch", { timeout: 30_000 }, () => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });

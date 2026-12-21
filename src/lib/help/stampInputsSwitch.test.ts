@@ -45,7 +45,8 @@ const keptSection = (text: string) => {
   return from < 0 || to < 0 ? "" : text.slice(from, to);
 };
 
-describe("What went in on What YouGrow learned (STAMP_INPUTS_ENABLED)", () => {
+// Each case loads the help bodies afresh, which can take several seconds on a busy machine.
+describe("What went in on What YouGrow learned (STAMP_INPUTS_ENABLED)", { timeout: 30_000 }, () => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });

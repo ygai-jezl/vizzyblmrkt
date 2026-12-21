@@ -249,6 +249,32 @@ describe("the hold's match", () => {
     expect(capHoldsIn("W2000 options granted", [2_000])).toBe(true);
   });
 
+  // Round 11 R11-3: the word safe in lower case, as YC's own papers write it ("post-money safe"), after a
+  // named qualifier or before notes, agreements or instruments; the ordinary word safe stays free.
+  it("finds a count of safes in lower case after a named qualifier or before notes", () => {
+    for (const f of [
+      "We closed 14 post-money safes from angels.",
+      "14 safe notes",
+      "14 uncapped safes",
+      "14 MFN safes",
+      "14 YC safes",
+      "14 pre money safes",
+      "14 Post-Money Safes",
+      "We signed 12 safe agreements.",
+      "12 safe instruments",
+    ]) expect(capSafeCountIn(f), f).toBe(true);
+    for (const f of [
+      "We run 12 safe houses for women.",
+      "We completed 1,000 safe rides last month.",
+      "There are 10 safe harbours on the route.",
+      "12 safes",
+      "14 fire-proof safes",
+      "We signed 10 safe harbor agreements.",
+      "14 post-money safety checks",
+      "Our 2023 post-money safe converted.",
+    ]) expect(capSafeCountIn(f), f).toBe(false);
+  });
+
   // Round 9 C1: a role after a year in a bio, or an English word that starts like another language's
   // count word, is a year in a date, never a count; M2's sentences still hold.
   it("reads a year before a role or an English word as a year, and a count word after it as a count", () => {

@@ -392,10 +392,25 @@ function heldReadings(text: string, figures: ReturnType<typeof capFigureReadings
 
 /** A number as it may be written before a SAFE word: digits with any marks, and a space before three. */
 const SAFE_NUMBER = `(\\d(?:[\\d.,'\u2019]|[\\s\u00a0\u202f](?=\\d{3}(?!\\d)))*)`;
-/** What may sit between a count and its SAFE word: post money, pre money, uncapped, capped, MFN, YC, or one hyphenated word. */
-const SAFE_QUALIFIER = `(?:[Pp]ost(?:[-\u2010\u2011]|${H}+)[Mm]oney|[Pp]re(?:[-\u2010\u2011]|${H}+)[Mm]oney|[Uu]ncapped|[Cc]apped|MFN|YC|\\p{L}+[-\u2010\u2011]\\p{L}+)`;
-/** A count of SAFEs: a number right before a SAFE word, or with one or two qualifiers between ("14 post-money SAFEs"). */
-const SAFE_COUNT = new RegExp(`(?<![\\p{N}.,'\u2019])${SAFE_NUMBER}${H}*(?:${SAFE_QUALIFIER}${H}+){0,2}${SAFE_WORD}`, "gu");
+/** The qualifiers YC's own papers and a cap table name before a SAFE: post money, pre money, uncapped, capped, MFN, YC. */
+const SAFE_NAMED = `(?:[Pp]ost(?:[-\u2010\u2011]|${H}+)[Mm]oney|[Pp]re(?:[-\u2010\u2011]|${H}+)[Mm]oney|[Uu]ncapped|[Cc]apped|MFN|YC)`;
+/** What may sit between a count and its SAFE word: a named qualifier or one hyphenated word. */
+const SAFE_QUALIFIER = `(?:${SAFE_NAMED}|\\p{L}+[-\u2010\u2011]\\p{L}+)`;
+/**
+ * The word safe in lower case, as YC's own papers write it, only where it can be nothing else: right after
+ * a named qualifier ("14 post-money safes"), or right before notes, agreements or instruments ("14 safe
+ * notes"). On its own it is the ordinary word ("12 safe houses").
+ */
+const SAFE_LOWER = `[Ss]afe(?:s|['\u2019]s)?(?![\\p{L}\\p{N}\\-\u2010\u2011])`;
+const SAFE_LOWER_NOTE = `[Ss]afe${H}+(?:[Nn]otes?|[Aa]greements?|[Ii]nstruments?)(?![\\p{L}\\p{N}])`;
+/**
+ * A count of SAFEs: a number right before a SAFE word, or with one or two qualifiers between ("14
+ * post-money SAFEs"), or before the word safe in lower case where it can only be one.
+ */
+const SAFE_COUNT = new RegExp(
+  `(?<![\\p{N}.,'\u2019])${SAFE_NUMBER}${H}*(?:(?:${SAFE_QUALIFIER}${H}+){0,2}(?:${SAFE_WORD}|${SAFE_LOWER_NOTE})|(?:${SAFE_QUALIFIER}${H}+)?${SAFE_NAMED}${H}+${SAFE_LOWER})`,
+  "gu",
+);
 /** A count of SAFEs after a label ("SAFEs: 14", "Number of SAFEs: 1,400"). */
 const SAFE_LABEL = new RegExp(`${SAFE_WORD}${H}*[:\uff1a]${H}*${SAFE_NUMBER}`, "gu");
 /**

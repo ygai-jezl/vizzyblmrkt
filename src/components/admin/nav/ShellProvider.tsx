@@ -81,6 +81,8 @@ interface Shell {
   sitesFullEditor: boolean;
   /** The page canvas (isSitesCanvasEnabled(), from the server): Vizzy's page cards open it, and the How to drawer says so. */
   sitesCanvas: boolean;
+  /** The Ask Vizzy panel can be made wider: drag, split screen, full screen (isVizzyPanelSizesEnabled(), from the server). */
+  vizzySizes: boolean;
   /** Views on People are on (isViewsEnabled(), from the server), for the How to drawer. */
   views: boolean;
   /** Every catalog save is kept as history (isCatalogHistoryEnabled(), from the server), for the How to drawer. */
@@ -232,6 +234,7 @@ export function ShellProvider({
   vizzySites = false,
   sitesFullEditor = false,
   sitesCanvas = false,
+  vizzySizes = false,
   roomDrive = false,
   roomViews = false,
   roomViewsPerson = false,
@@ -339,6 +342,8 @@ export function ShellProvider({
   sitesFullEditor?: boolean;
   /** The page canvas (isSitesCanvasEnabled(), from the server): Vizzy's page cards open it. */
   sitesCanvas?: boolean;
+  /** The Ask Vizzy panel can be made wider (isVizzyPanelSizesEnabled(), from the server). */
+  vizzySizes?: boolean;
   /** Pick from Drive in the data room (isRoomDriveEnabled(), from the server): the data room's and Connected data's help say so. */
   roomDrive?: boolean;
   /** Who opened the data room's Papermark links (isRoomViewsEnabled(), from the server): the data room's and Send the room's help say so. */
@@ -544,6 +549,7 @@ export function ShellProvider({
       vizzySites,
       sitesFullEditor,
       sitesCanvas,
+      vizzySizes,
       views,
       catalogHistory,
       connectorsChat,
@@ -592,7 +598,7 @@ export function ShellProvider({
       // With Vizzy and the data room on, the Room tab hears its suggestions on any page.
       onCanvasSaved: journeyInContext || personInContext || raiseInContext || roomVizzy || vizzySites ? saved.add : null,
     }),
-    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, vizzySites, sitesFullEditor, sitesCanvas, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, personFirm, deckLooks, lookResults, roomChat, roomQuestions, roomVizzy, roomDrive, roomViews, roomViewsPerson, raiseCapTable, applicationsCapTable, knowledgeDrive, applicationsVizzy, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, planActions, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, agentRecordDecks, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, slidesExport, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, stampInputs, loopsRetro, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery, sitesKeys, consentCheck, consentWording],
+    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, vizzySites, sitesFullEditor, sitesCanvas, vizzySizes, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, personFirm, deckLooks, lookResults, roomChat, roomQuestions, roomVizzy, roomDrive, roomViews, roomViewsPerson, raiseCapTable, applicationsCapTable, knowledgeDrive, applicationsVizzy, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, planActions, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, agentRecordDecks, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, slidesExport, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, stampInputs, loopsRetro, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery, sitesKeys, consentCheck, consentWording],
   );
   return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
 }

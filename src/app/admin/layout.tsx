@@ -23,7 +23,7 @@ import { HowToDrawer } from "@/components/help/HowToDrawer";
 import { isSetupGuideEnabled } from "@/lib/help/flags";
 import { DeveloperDocsProvider } from "@/components/developers/DocsAvailability";
 import { isDevelopersDocsEnabled } from "@/lib/developers/flags";
-import { isNavV2Enabled, isNavV2Phase2Enabled, isNavV2Phase3Enabled, isThemeSwitchEnabled } from "@/lib/nav/flags";
+import { isNavV2Enabled, isNavV2Phase2Enabled, isNavV2Phase3Enabled, isThemeSwitchEnabled, isVizzyPanelSizesEnabled } from "@/lib/nav/flags";
 import { isListsEnabled, isListsVizzyEnabled } from "@/lib/lists/flags";
 import { isOneViewEnabled, isPeopleNameEnabled, isPersonBriefEnabled } from "@/lib/audience/flags";
 import { isConsentCheckEnabled, isConsentRecordEnabled, isConsentWordingEnabled } from "@/lib/consent/flags";
@@ -262,6 +262,7 @@ export default async function AdminLayout({
               vizzySites={isVizzySitesEnabled()}
               sitesFullEditor={isSitesFullEditorEnabled()}
               sitesCanvas={isSitesCanvasEnabled()}
+              vizzySizes={isVizzyPanelSizesEnabled()}
               roomDrive={isRoomDriveEnabled()}
               roomViews={isRoomViewsEnabled()}
               roomViewsPerson={isRaiseRoomLinksEnabled() && isRoomViewsPeopleEnabled()}

@@ -27,7 +27,7 @@ import { CREDIT_ACTIONS } from "@/lib/plans/credits";
  * Status check's rules, Tablet, page pictures (made smaller and stripped of their details, public,
  * described, copied from Images), the Image band, View a version, and their messages.
  * With SITES_CANVAS_ENABLED (`sitesCanvas`, Work task 25), the page canvas: where it opens, sizes,
- * zoom, the look, asking Vizzy about a block, Edit by hand and the way back.
+ * zoom, the look, asking Vizzy about a block, comparing a plan's looks, Edit by hand and the way back.
  */
 export default function MakeAPageHelp({
   ideaWords = isIdeaWordsEnabled(),
@@ -389,6 +389,13 @@ export default function MakeAPageHelp({
               <li>
                 Click a block and ask Vizzy about it on its bar. Vizzy&apos;s changes show on the canvas as they land, with the line{" "}
                 <strong>{C.adopted}</strong>
+              </li>
+            ) : null}
+            {vizzySites ? (
+              <li>
+                On Vizzy&apos;s plan, <strong>{C.openLooks}</strong> shows each look it offers at full size, with your page&apos;s words
+                before Vizzy writes. A look you pick there is picked on the plan too. Press <strong>{CARD_WORDS.write}</strong> on the
+                plan, and once Vizzy has written, the canvas shows the draft.
               </li>
             ) : null}
             <li>

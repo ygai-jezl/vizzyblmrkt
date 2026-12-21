@@ -9,7 +9,6 @@ import {
   INTRO_CARD_FOOT,
   INTRO_CARD_LEAD,
   INTRO_CARD_TITLE,
-  INTRO_EXAMPLE_HELP,
   INTRO_FORGOTTEN,
   INTRO_KEEP,
   INTRO_MEMBER_LINE,
@@ -73,7 +72,6 @@ export function IntroLearnedCard({ initial }: { initial: IntroLearnedView }) {
   const [done, setDone] = useState<{ scope: string; text: string } | null>(null);
   const [panel, setPanel] = useState<Panel>(null);
   const [rules, setRules] = useState("");
-  const [examples, setExamples] = useState("");
   const menu = useMenu();
   const admin = view.role === "admin";
 
@@ -98,7 +96,6 @@ export function IntroLearnedCard({ initial }: { initial: IntroLearnedView }) {
 
   function openEdit(c: IntroChannelView) {
     setRules(c.rules.join("\n"));
-    setExamples(c.examples.join("\n"));
     setPanel({ scope: c.scope, kind: "edit" });
   }
 
@@ -161,11 +158,6 @@ export function IntroLearnedCard({ initial }: { initial: IntroLearnedView }) {
               ))}
             </ol>
           ) : null}
-          {c.examples.map((e) => (
-            <p key={e} className="border-l-2 border-neutral-200 pl-2 text-xs text-neutral-600 dark:border-neutral-700 dark:text-neutral-400">
-              {e}
-            </p>
-          ))}
           {c.checkLine ? <p className="text-xs text-neutral-500">{c.checkLine}</p> : null}
           {c.pendingLine ? <p className="text-xs text-neutral-500">{c.pendingLine}</p> : null}
 
@@ -231,16 +223,12 @@ export function IntroLearnedCard({ initial }: { initial: IntroLearnedView }) {
               className="space-y-2"
               onSubmit={(e) => {
                 e.preventDefault();
-                void act(`edit:${c.scope}`, { op: "edit", scope: c.scope, rules: linesOf(rules), examples: linesOf(examples) }, () => ({ scope: c.scope, text: INTRO_SAVED }));
+                void act(`edit:${c.scope}`, { op: "edit", scope: c.scope, rules: linesOf(rules) }, () => ({ scope: c.scope, text: INTRO_SAVED }));
               }}
             >
               <label className="block space-y-1 text-xs text-neutral-600 dark:text-neutral-400">
                 <span>{INTRO_RULE_HELP}</span>
                 <textarea value={rules} onChange={(e) => setRules(e.target.value)} rows={6} className="w-full rounded-md border border-neutral-300 bg-white p-2 text-sm text-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-100" />
-              </label>
-              <label className="block space-y-1 text-xs text-neutral-600 dark:text-neutral-400">
-                <span>{INTRO_EXAMPLE_HELP}</span>
-                <textarea value={examples} onChange={(e) => setExamples(e.target.value)} rows={3} className="w-full rounded-md border border-neutral-300 bg-white p-2 text-sm text-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-100" />
               </label>
               <div className="flex gap-2">
                 <button type="submit" disabled={busy !== null || linesOf(rules).length === 0} className={PRIMARY}>

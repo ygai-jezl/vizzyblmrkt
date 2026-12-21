@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { ContentPlanSchema } from "@/lib/types/contentPlan";
@@ -13,7 +13,7 @@ vi.mock("./draft", () => ({
   }),
 }));
 
-import { addToNewsletter, applyPatch, approve, choicesOf, getRepos, getWhatsNew, patchDraft, postDraft } from "./adminApi";
+import { addToNewsletter, applyPatch, approve, choicesOf, decline, getRepos, getWhatsNew, patchDraft, postDraft } from "./adminApi";
 import type { ProductRead } from "./read";
 import { WHATS_NEW_EXAMPLES } from "./testing/examples";
 
@@ -71,6 +71,27 @@ function seed() {
 
 beforeEach(() => {
   drafted.inputs = [];
+});
+
+describe("a brand without whats_new", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("is refused every read and change here, as its draft is, and a granted brand isn't", async () => {
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "whats_new");
+    const db = new FakeFirestore();
+    const without = { db, loadTenant: async () => ({ grantedFeatures: [] }) as unknown as Tenant };
+    const calls = [
+      getWhatsNew(A, "pcn_1", { preview: false }, without),
+      getRepos(A, "pcn_1", without),
+      patchDraft(A, "pcn_1", "wnd_1", { lines: [] }, without),
+      approve(A, "pcn_1", "wnd_1", without),
+      decline(A, "pcn_1", "wnd_1", without),
+      addToNewsletter(A, "pcn_1", "wnd_1", { planId: "plan_1", nodeId: "node_1" }, without),
+    ];
+    for (const r of await Promise.all(calls)) expect(r).toEqual({ status: 403, body: { error: "plan" } });
+    const granted = { db, loadTenant: async () => ({ grantedFeatures: ["whats_new"] }) as unknown as Tenant };
+    expect((await getWhatsNew(A, "pcn_1", { preview: false }, granted)).status).toBe(404);
+  });
 });
 
 describe("reading a product's What's new", () => {

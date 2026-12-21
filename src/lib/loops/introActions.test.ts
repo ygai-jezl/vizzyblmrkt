@@ -100,6 +100,21 @@ describe("Undo", () => {
     expect((await readBrandPointers(acme, db)).scopes[S]).toMatchObject({ v: 3, setBy: "learned", adoptedAt: NOW.toISOString() });
   });
 
+  it("brings back rules only from a version written before rules only, never its example", async () => {
+    const example = "Hi [name], we help clinics fill cancelled slots. Open to a call?";
+    await appendPatternVersion(
+      acme,
+      { channel: S, version: 1, directive: null, perform: [], avoid: [], judgeRationale: "", evidence: [], createdBy: "auto", createdAt: V1_AT, loop: "intro", setBy: "learned", items: [...items(V1), { id: "e1", type: "example", text: example, trust: "own_content", from: "edits" }] },
+      db,
+    );
+    await version(2, V2, { createdAt: V2_AT });
+    await point({ [S]: { v: 2, setBy: "learned", adoptedAt: V2_AT } });
+    expect(await undoIntroRules(acme, S, { db, now: NOW })).toMatchObject({ ok: true, v: 3 });
+    const row = await getPatternVersion(acme, S, 3, db);
+    expect(row?.items?.map((i) => [i.type, i.text])).toEqual(V1.map((t) => ["rule", t]));
+    expect(JSON.stringify(row)).not.toContain("clinics fill cancelled slots");
+  });
+
   it("undoes a first version to no rules, and refuses with nothing to undo or on a Forget", async () => {
     expect(await undoIntroRules(acme, S, { db, now: NOW })).toEqual({ ok: false, error: "nothing_to_undo" });
     await version(1, V1);
@@ -114,7 +129,7 @@ describe("Undo", () => {
 
 describe("Edit", () => {
   it("checks the rules as the learner does, with words a person can act on", () => {
-    expect(checkIntroRules({ rules: ["  Keep it\\nshort.  ", ""], examples: ["Hi [name], open to a call?"] })).toEqual({ ok: true, rules: ["Keep it\\nshort."], examples: ["Hi [name], open to a call?"] });
+    expect(checkIntroRules({ rules: ["  Keep it\\nshort.  ", ""] })).toEqual({ ok: true, rules: ["Keep it\\nshort."] });
     expect(checkIntroRules({ rules: ["Link the deck: https://acme.example.test/deck"] })).toEqual({ ok: false, message: INTRO_RULES_REFUSED });
     expect(checkIntroRules({ rules: ["Write to ada@northfield.example.test first."] })).toEqual({ ok: false, message: INTRO_RULES_REFUSED });
     expect(checkIntroRules({ rules: Array.from({ length: LOOP_RULES.ruleItems + 1 }, (_, i) => `Rule ${i}.`) })).toEqual({ ok: false, message: INTRO_RULES_SHAPE });
@@ -122,17 +137,17 @@ describe("Edit", () => {
     expect(checkIntroRules({ rules: [] })).toEqual({ ok: false, message: INTRO_RULES_SHAPE });
     // The shape words say the registry's own numbers.
     expect(INTRO_RULES_SHAPE).toContain(`${LOOP_RULES.ruleItems} rules of ${LOOP_RULES.ruleChars} characters`);
-    expect(INTRO_RULES_SHAPE).toContain(`${LOOP_RULES.examples} examples`);
+    // Rules only: the words never offer examples.
+    expect(INTRO_RULES_SHAPE).not.toMatch(/example/i);
   });
 
   it("writes rules set by a person, which the learner leaves alone", async () => {
     await twoVersions();
-    expect(await editIntroRules(acme, S, { rules: ["Lead with the introducer."], examples: ["Hi [name], [name] suggested I write."] }, { db, now: NOW })).toEqual({ ok: true, v: 3 });
+    expect(await editIntroRules(acme, S, { rules: ["Lead with the introducer."] }, { db, now: NOW })).toEqual({ ok: true, v: 3 });
     const row = await getPatternVersion(acme, S, 3, db);
     expect(row).toMatchObject({ createdBy: "person", setBy: "person", change: { op: "edit" } });
     expect(row?.items).toEqual([
       { id: "r1", type: "rule", text: "Lead with the introducer.", trust: "person", from: "person" },
-      { id: "e1", type: "example", text: "Hi [name], [name] suggested I write.", trust: "person", from: "person" },
     ]);
     expect((await readBrandPointers(acme, db)).scopes[S]).toMatchObject({ v: 3, setBy: "person" });
     expect(await editIntroRules(acme, S, { rules: ["Call 020 7946 0000 first."] }, { db, now: NOW })).toEqual({ ok: false, error: "text_refused", message: INTRO_RULES_REFUSED });

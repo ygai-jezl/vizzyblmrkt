@@ -77,6 +77,10 @@ export default function WhatsNewFromPullRequestsHelp() {
         The same switch shows when you set up a newsletter, on a waitlist&apos;s journey and in its Settings. It is always the
         product&apos;s own setting: &quot;{W.shared("Acme Reports")}&quot;
       </P>
+      <P>
+        No {W.title} section in your product&apos;s Settings? Your brand doesn&apos;t have What&apos;s new yet. Every place
+        it shows, from the Weekly page to your newsletters and Vizzy, stays hidden until it does.
+      </P>
 
       <H2 id="what-we-read">What we read, and what we never read</H2>
       <P>

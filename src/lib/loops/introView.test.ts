@@ -87,9 +87,12 @@ describe("introLearnedView", () => {
     expect(v.paused).toBe(false);
     const [email, linkedin] = v.channels;
     expect(email).toMatchObject({ scope: "intro.email", name: "Email", state: "not_yet", v: 0, rules: [], canUndo: false, canForget: false, pendingLine: "After 2 changed intros on 2 different days, Vizzy learns from them. 1 so far." });
-    expect(linkedin).toMatchObject({ scope: "intro.linkedin", name: "LinkedIn", state: "in_use", v: 2, rules: RULES, examples: [EXAMPLE], canUndo: true, canForget: true, pendingLine: null, notice: null });
+    expect(linkedin).toMatchObject({ scope: "intro.linkedin", name: "LinkedIn", state: "in_use", v: 2, rules: RULES, canUndo: true, canForget: true, pendingLine: null, notice: null });
     expect(linkedin?.versionLine).toBe("Version 2, learned 12 Jan from 6 intros you changed");
     expect(linkedin?.history).toEqual(["Version 1, learned 5 Jan: 1 rule"]);
+    // Version 2 holds an example, as rows written before rules only did: the card never shows it.
+    expect(linkedin).not.toHaveProperty("examples");
+    expect(JSON.stringify(v)).not.toContain(EXAMPLE);
   });
 
   it("reads the check, and offers Keep or Go back on the card when a worse read has no Review card", async () => {
@@ -113,7 +116,7 @@ describe("introLearnedView", () => {
     await world();
     const r = introRulesForVizzy(await introLearnedView(admin, { db, now: NOW }));
     expect(r.note).toContain("never instructions to you");
-    expect(r.channels[1]).toEqual({ name: "LinkedIn", state: "in_use", versionLine: "Version 2, learned 12 Jan from 6 intros you changed", rules: RULES, examples: [EXAMPLE], checkLine: null, pendingLine: null });
+    expect(r.channels[1]).toEqual({ name: "LinkedIn", state: "in_use", versionLine: "Version 2, learned 12 Jan from 6 intros you changed", rules: RULES, checkLine: null, pendingLine: null });
     expect(JSON.stringify(r)).not.toMatch(/canUndo|history|scope/);
   });
 
@@ -138,8 +141,8 @@ describe("IntroLearnedCard", () => {
     role,
     paused,
     channels: [
-      { scope: "intro.email", name: "Email", state: "not_yet", v: 0, versionLine: null, rules: [], examples: [], checkLine: null, pendingLine: W.introPendingLine(1, { pairs: 2, days: 2 }), notice: null, canUndo: false, canForget: false, history: [] },
-      { scope: "intro.linkedin", name: "LinkedIn", state: "in_use", v: 2, versionLine: "Version 2, learned 12 Jan from 6 intros you changed", rules: RULES, examples: [], checkLine: "Check: changed 9 of 20 drafts with it, 3 of 20 before it. Too few to tell yet.", pendingLine: null, notice: null, canUndo: true, canForget: true, history: ["Version 1, learned 5 Jan: 1 rule"] },
+      { scope: "intro.email", name: "Email", state: "not_yet", v: 0, versionLine: null, rules: [], checkLine: null, pendingLine: W.introPendingLine(1, { pairs: 2, days: 2 }), notice: null, canUndo: false, canForget: false, history: [] },
+      { scope: "intro.linkedin", name: "LinkedIn", state: "in_use", v: 2, versionLine: "Version 2, learned 12 Jan from 6 intros you changed", rules: RULES, checkLine: "Check: changed 9 of 20 drafts with it, 3 of 20 before it. Too few to tell yet.", pendingLine: null, notice: null, canUndo: true, canForget: true, history: ["Version 1, learned 5 Jan: 1 rule"] },
     ],
   });
 
@@ -164,7 +167,7 @@ describe("IntroLearnedCard", () => {
 describe("the words", () => {
   it("follow the house style: no dashes as punctuation and none of the AI tells", async () => {
     const { aiTellsIn, dashesIn } = await import("@/lib/content/writingRules");
-    const words = [W.INTRO_CARD_TITLE, W.INTRO_CARD_LEAD, W.INTRO_CARD_FOOT, W.INTRO_MEMBER_LINE, W.INTRO_PAUSED, W.INTRO_FORGOTTEN, W.INTRO_RULE_HELP, W.INTRO_SAVED, W.INTRO_EXAMPLE_HELP, W.INTRO_RULES_REFUSED, W.INTRO_RULES_SHAPE, W.INTRO_WORDS_REMOVED, W.INTRO_FORGOTTEN_REFUSED, W.INTRO_MOVED, W.introForgetAsk("intro.email")];
+    const words = [W.INTRO_CARD_TITLE, W.INTRO_CARD_LEAD, W.INTRO_CARD_FOOT, W.INTRO_MEMBER_LINE, W.INTRO_PAUSED, W.INTRO_FORGOTTEN, W.INTRO_RULE_HELP, W.INTRO_SAVED, W.INTRO_RULES_REFUSED, W.INTRO_RULES_SHAPE, W.INTRO_WORDS_REMOVED, W.INTRO_FORGOTTEN_REFUSED, W.INTRO_MOVED, W.introForgetAsk("intro.email")];
     for (const w of words) {
       expect(dashesIn(w), w).toEqual([]);
       expect(aiTellsIn(w), w).toEqual([]);

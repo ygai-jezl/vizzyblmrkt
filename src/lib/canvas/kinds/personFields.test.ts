@@ -41,6 +41,10 @@ const author = (input: Record<string, unknown>, ctx: TenantContext = admin, nowM
 const suggest = (changes: Record<string, unknown>, extra: Record<string, unknown> = {}) => author({ kind: "person_fields", action: "save_draft", scope: { personId: PRIYA }, changes, ...extra });
 
 beforeEach(async () => {
+  // Suggestions made at T0 run out 30 days later, and the open ones are read against the clock:
+  // it reads T0's, so the tests don't age as the calendar moves on.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(T0));
   __resetRateLimitState();
   for (const k of ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "AUDIENCE_FIELDS_ENABLED", "AUDIENCE_VIZZY_FIELDS_ENABLED"]) vi.stubEnv(k, "true");
   db = new FakeFirestore();
@@ -60,7 +64,10 @@ beforeEach(async () => {
     fields: { [SEATS]: 12, [PLAN]: "opt_cccccc01" },
   });
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
 
 describe("the person_fields kind", () => {
   it("is registered", () => {

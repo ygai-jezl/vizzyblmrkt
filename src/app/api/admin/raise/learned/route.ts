@@ -37,7 +37,7 @@ const Lines = z.array(z.string().max(1000)).max(20);
 
 const Body = z.discriminatedUnion("op", [
   z.object({ op: z.literal("undo"), scope: Scope }).strict(),
-  z.object({ op: z.literal("edit"), scope: Scope, rules: Lines, examples: Lines.optional() }).strict(),
+  z.object({ op: z.literal("edit"), scope: Scope, rules: Lines }).strict(),
   z.object({ op: z.literal("forget"), scope: Scope }).strict(),
   z.object({ op: z.literal("pause") }).strict(),
   z.object({ op: z.literal("resume") }).strict(),
@@ -91,7 +91,7 @@ export async function POST(req: Request) {
     case "undo":
       return answer(await undoIntroRules(ctx, body.scope), ctx.tenantId);
     case "edit":
-      return answer(await editIntroRules(ctx, body.scope, { rules: body.rules, examples: body.examples }), ctx.tenantId);
+      return answer(await editIntroRules(ctx, body.scope, { rules: body.rules }), ctx.tenantId);
     case "forget":
       return answer(await forgetIntroRules(ctx, body.scope), ctx.tenantId);
     case "pause":

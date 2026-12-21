@@ -85,6 +85,13 @@ describe("Vizzy's What's new gate", () => {
     expect(ok.ok && ok.ctx).toMatchObject({ tenantId: "ten_A", userId: "usr_m", role: "member", source: "agent" });
   });
 
+  it("answers as if the switch were off for a brand without whats_new, so Vizzy treats it as off", async () => {
+    const canUse = vi.fn(async () => false);
+    const r = await whatsNewAgentGate(req(signCanvasContext(A)), { limited: async () => false, canUse });
+    expect(r).toEqual({ ok: false, result: { status: 503, body: { error: "unavailable" } } });
+    expect(canUse).toHaveBeenCalledWith(expect.objectContaining({ tenantId: "ten_A" }));
+  });
+
   it("answers 429 past the limit", async () => {
     const r = await whatsNewAgentGate(req(signCanvasContext(A)), { limited: async () => true });
     expect(r).toEqual({ ok: false, result: { status: 429, body: { error: "rate_limited" } } });

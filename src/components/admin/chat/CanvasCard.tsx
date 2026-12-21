@@ -1,16 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { ArrowUpRight, LayoutTemplate, Workflow } from "lucide-react";
 import { LookSample } from "@/components/admin/brand-kit/LookCard";
 import type { PageLookKey } from "@/lib/looks/keys";
 import type { PageTokens } from "@/lib/looks/tokens";
 import { ASK_WORDS, CARD_WORDS } from "@/lib/sites/vizzy/words";
-import { canvasHref } from "@/lib/sites/canvas";
+import { backFrom, canvasHref, looksHref } from "@/lib/sites/canvas";
 import { SITE_CANVAS_WORDS } from "@/lib/sites/words";
 import { useShell } from "../nav/ShellProvider";
+import { planPick, setPickedLook, shownLook, usePickedLook } from "../sites/pickedLook";
 import { choiceAsk, choiceButton, statLine, type CanvasCardData, type CardChoice, type CardLookPreview, type CardOutlineRow } from "./cardData";
 import { prefillChat } from "./prefill";
 
@@ -26,7 +27,8 @@ import { prefillChat } from "./prefill";
  * (ADR-0022): the six blocks, three looks drawn small in the brand's colours, Write the draft
  * (sends "Write the draft for <idea> in the <look> look") and Change the plan (puts "Change the
  * plan: " in the box). A drafted page's card lists its blocks under the usual line, and with the
- * page canvas on (SITES_CANVAS_ENABLED) its button opens the canvas.
+ * page canvas on (SITES_CANVAS_ENABLED) its button opens the canvas. With the canvas on, a plan
+ * also has Open in canvas, comparing its looks at full size, and a look picked there is picked here.
  */
 export function CanvasCard({ card }: { card: CanvasCardData }) {
   if (card.choice) return <PagePlanCard card={card} choice={card.choice} />;
@@ -93,6 +95,22 @@ export function cardOpens(card: Pick<CanvasCardData, "kind" | "id" | "url" | "ct
   return { href: card.url, label: card.cta ?? "Open canvas" };
 }
 
+/** A plan's Open in canvas: the canvas comparing its looks, coming back to where the chat is. */
+function LooksLink({ campaignId, looks }: { campaignId: string; looks: string[] }) {
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const href = looksHref(campaignId, looks, backFrom(pathname, params?.get("from") ?? null));
+  return (
+    <Link
+      href={href}
+      className="inline-flex items-center gap-1 rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
+      data-yge-plan-canvas=""
+    >
+      {SITE_CANVAS_WORDS.openLooks} <ArrowUpRight size={14} />
+    </Link>
+  );
+}
+
 /** Each block's name and what it says; a hidden block is greyed. */
 function Outline({ rows }: { rows: CardOutlineRow[] }) {
   return (
@@ -115,7 +133,20 @@ function tokensOf(key: string, p: CardLookPreview): PageTokens {
 /** A page plan: what each block will say, the looks to pick from, and the two buttons. Nothing is written until Write is pressed. */
 function PagePlanCard({ card, choice }: { card: CanvasCardData; choice: CardChoice }) {
   const shell = useShell();
-  const [picked, setPicked] = useState(choice.looks[0]!.key);
+  const canvas = shell?.sitesCanvas === true;
+  // Each card's own radio group: two plans for one idea in a chat never uncheck each other's look.
+  const group = `page-plan-look-${useId()}`;
+  const [own, setOwn] = useState(choice.looks[0]!.key);
+  // With the canvas on, the pick is the plan's, shared with the canvas comparing its looks, which
+  // shows the same look by the same rule.
+  const keys = choice.looks.map((l) => l.key);
+  const plan = planPick(card.id, keys);
+  const shared = usePickedLook(plan);
+  const picked = canvas ? (shownLook(keys, shared) ?? own) : own;
+  const setPicked = (key: string) => {
+    if (canvas) setPickedLook(plan, key);
+    else setOwn(key);
+  };
   // Pressed, then Vizzy's turn running (waiting or still streaming its words): the card waits. When
   // the turn ends it opens again, so a refusal (too many asks, a write that failed) never leaves it
   // stuck on Asked Vizzy, and it never opens while a write is still on its way.
@@ -154,7 +185,7 @@ function PagePlanCard({ card, choice }: { card: CanvasCardData; choice: CardChoi
                 key={look.key}
                 className={`flex cursor-pointer flex-col gap-1 rounded-lg border p-1.5 focus-within:ring-2 focus-within:ring-blue-600 ${chosen ? "border-blue-600 ring-1 ring-blue-600" : "border-neutral-200 dark:border-neutral-800"}`}
               >
-                <input type="radio" name={`page-plan-look-${card.id}`} value={look.key} checked={chosen} onChange={() => setPicked(look.key)} className="sr-only" />
+                <input type="radio" name={group} value={look.key} checked={chosen} onChange={() => setPicked(look.key)} className="sr-only" />
                 {look.preview ? <LookSample choice={{ key: look.key as PageLookKey, preview: tokensOf(look.key, look.preview) }} /> : null}
                 <span className="text-xs font-medium">{look.label}</span>
                 {look.reason ? <span className="text-[11px] text-neutral-500">{look.reason}</span> : null}
@@ -183,6 +214,7 @@ function PagePlanCard({ card, choice }: { card: CanvasCardData; choice: CardChoi
             >
               {CARD_WORDS.changePlan}
             </button>
+            {canvas ? <LooksLink campaignId={card.id} looks={keys} /> : null}
           </>
         ) : null}
       </div>

@@ -69,8 +69,8 @@ describe("POST /api/admin/raise/learned", () => {
     expect(actions.setIntroLearningPaused).not.toHaveBeenCalled();
   });
 
-  it("400s a body it doesn't know: an image scope, a tenant id, an unknown op", async () => {
-    for (const body of [{ op: "undo", scope: "image_style.brand" }, { op: "undo", scope: S, tenantId: "ten_other" }, { op: "rename" }, { op: "edit", scope: S, rules: "Keep it short." }, null]) {
+  it("400s a body it doesn't know: an image scope, a tenant id, an unknown op, examples (rules only)", async () => {
+    for (const body of [{ op: "undo", scope: "image_style.brand" }, { op: "undo", scope: S, tenantId: "ten_other" }, { op: "rename" }, { op: "edit", scope: S, rules: "Keep it short." }, { op: "edit", scope: S, rules: ["Keep it short."], examples: ["Hi [name], open to a call?"] }, null]) {
       expect((await post(body)).status, JSON.stringify(body)).toBe(400);
     }
   });
@@ -78,8 +78,8 @@ describe("POST /api/admin/raise/learned", () => {
   it("runs each action for the signed in brand, and reads Review's count afresh", async () => {
     expect(await (await post({ op: "undo", scope: S })).json()).toEqual({ ok: true, v: 3, restored: 1 });
     expect(actions.undoIntroRules).toHaveBeenCalledWith(admin, S);
-    await post({ op: "edit", scope: S, rules: ["Lead with the introducer."], examples: [] });
-    expect(actions.editIntroRules).toHaveBeenCalledWith(admin, S, { rules: ["Lead with the introducer."], examples: [] });
+    await post({ op: "edit", scope: S, rules: ["Lead with the introducer."] });
+    expect(actions.editIntroRules).toHaveBeenCalledWith(admin, S, { rules: ["Lead with the introducer."] });
     await post({ op: "forget", scope: S });
     await post({ op: "pause" });
     await post({ op: "resume" });

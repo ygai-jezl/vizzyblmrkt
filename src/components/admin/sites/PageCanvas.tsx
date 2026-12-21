@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { Minus, Plus, X } from "lucide-react";
+import { X } from "lucide-react";
 import { BlockPage } from "@/components/sites/blocks/BlockPage";
 import { INERT } from "@/components/sites/blocks/inert";
 import type { DraftPageParts } from "@/components/sites/blocks/types";
@@ -11,7 +11,7 @@ import { AskBlock } from "@/components/sites/editor/AskBlock";
 import { askAfterSave, blockToFix, type AskOutcome } from "@/components/sites/editor/askFlow";
 import { isAllSaved } from "@/components/sites/editor/autosave";
 import { BlockFrame, FRAME_CSS } from "@/components/sites/editor/BlockFrame";
-import { canvasBarCss, canvasFrame, zoomIn, zoomOut, zoomPercent, ZOOM_STEPS, type CanvasZoom } from "@/components/sites/editor/canvasFrame";
+import { canvasBarCss, canvasFrame, type CanvasZoom } from "@/components/sites/editor/canvasFrame";
 import { DeviceToggle, type Device } from "@/components/sites/editor/DeviceToggle";
 import { FORM_BUTTON_CSS } from "@/components/sites/editor/EditableText";
 import { setLook } from "@/components/sites/editor/draftEdits";
@@ -29,6 +29,7 @@ import type { PageCheck } from "@/lib/types/sitePage";
 import { editorHears } from "../chat/cardData";
 import { useShell } from "../nav/ShellProvider";
 import { Badge, Banner, Button } from "../connect/ui";
+import { QUIET_BUTTON as quiet, usePaneWidth, ZoomGroup } from "./canvasParts";
 import { CheckRow } from "./ChecksList";
 import { DraftSaved } from "./DraftSaved";
 import { PublishDialog } from "./PublishDialog";
@@ -36,9 +37,6 @@ import { sitePageError } from "./SitePageCard";
 
 /** How long after opening the canvas reads the draft once more, for a save still landing from the page it came from. */
 export const REREAD_MS = 1500;
-
-const quiet =
-  "inline-flex items-center gap-1 rounded-md border border-neutral-300 px-3 py-1.5 text-sm font-medium hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-900";
 
 /**
  * An idea's page canvas (SITES_CANVAS_ENABLED): the draft at full size in the main pane, beside the
@@ -291,15 +289,7 @@ export function PageCanvas({
   }
 
   // The pane's width, so Fit zooms the page to it.
-  const stageRef = useRef<HTMLDivElement>(null);
-  const [pane, setPane] = useState(0);
-  useEffect(() => {
-    const el = stageRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const seen = new ResizeObserver((entries) => setPane(Math.floor(entries[0]?.contentRect.width ?? 0)));
-    seen.observe(el);
-    return () => seen.disconnect();
-  }, []);
+  const { ref: stageRef, width: pane } = usePaneWidth<HTMLDivElement>();
   const frame = canvasFrame(device, pane, zoom);
 
   // A preview: a link on the page goes nowhere from here.
@@ -472,20 +462,7 @@ export function PageCanvas({
               ? W.pick
               : W.previewNote}
         </span>
-        <div role="group" aria-label={W.zoom} className="inline-flex items-center gap-1">
-          <button type="button" className={quiet} aria-label={W.zoomOut} onClick={() => setZoom(zoomOut(frame.zoom))} disabled={frame.zoom <= ZOOM_STEPS[0]} data-yge-zoom="out">
-            <Minus size={14} aria-hidden="true" />
-          </button>
-          <span className="w-12 text-center tabular-nums" data-yge-zoom-at="">
-            {canvasLine(W.zoomAt, { n: zoomPercent(frame.zoom) })}
-          </span>
-          <button type="button" className={quiet} aria-label={W.zoomIn} onClick={() => setZoom(zoomIn(frame.zoom))} disabled={frame.zoom >= ZOOM_STEPS[ZOOM_STEPS.length - 1]!} data-yge-zoom="in">
-            <Plus size={14} aria-hidden="true" />
-          </button>
-          <button type="button" className={quiet} aria-pressed={zoom === "fit"} onClick={() => setZoom("fit")} data-yge-zoom="fit">
-            {W.fit}
-          </button>
-        </div>
+        <ZoomGroup zoom={zoom} at={frame.zoom} onZoom={setZoom} />
       </div>
     </div>
   );

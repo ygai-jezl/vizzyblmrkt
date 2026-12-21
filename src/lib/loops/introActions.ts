@@ -10,7 +10,7 @@ import { EVIDENCE_IDS_MAX, type LearnedItem, type LearnedPatternVersion } from "
 import { VersionTotalsSchema, type BrandPointers } from "@/lib/types/loopDay";
 import { goBackOf, openGoBackCards, supersedeGoBackCards } from "./cards";
 import { countCard, countLearnedSignal } from "./count";
-import { clipExample, INTRO_KIND, INTRO_LOOP, introRulesOf, introWordsRemoved, isIntroScope } from "./introRules";
+import { INTRO_KIND, INTRO_LOOP, introRulesOf, introWordsRemoved, isIntroScope } from "./introRules";
 import { LOOP_RULES, type IntroScope } from "./registry";
 import { INTRO_RULES_REFUSED, INTRO_RULES_SHAPE } from "./introWords";
 import { textRefusalOf } from "./textCheck";
@@ -110,7 +110,8 @@ async function restore(ctx: TenantContext, scope: IntroScope, input: { from: num
     const [curRow, target] = await Promise.all([readPatternVersionTx(txn, ctx, scope, input.from, deps.db), input.to > 0 ? readPatternVersionTx(txn, ctx, scope, input.to, deps.db) : Promise.resolve(null)]);
     if (curRow?.createdBy === "forget") return fail("forgotten");
     if (input.to > 0 && (!target || introWordsRemoved(target))) return fail("words_removed");
-    const items = wordsOf(target);
+    // Rules only: an example an older version holds (from before rules only) is never copied forward.
+    const items = wordsOf(target).filter((i) => i.type === "rule");
     const has = introRulesOf(target).rules.length > 0;
     const v = input.from + 1;
     const setBy = has ? (target?.setBy ?? "learned") : "learned";
@@ -155,21 +156,19 @@ export async function undoIntroRules(ctx: TenantContext, scope: unknown, deps: I
   return r;
 }
 
-/** A person's rules and examples, one line each, checked as the learner's are; or why not. */
-export function checkIntroRules(input: { rules: unknown; examples?: unknown }): { ok: true; rules: string[]; examples: string[] } | { ok: false; message: string } {
+/** A person's rules, one line each, checked as the learner's are; or why not. Rules only, as the learner keeps. */
+export function checkIntroRules(input: { rules: unknown }): { ok: true; rules: string[] } | { ok: false; message: string } {
   const lines = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").map((x) => x.replace(/\s+/g, " ").trim()).filter(Boolean) : null);
   const rules = lines(input.rules);
-  const examples = input.examples === undefined ? [] : lines(input.examples);
-  if (!rules || !examples || rules.length === 0) return { ok: false, message: INTRO_RULES_SHAPE };
-  if (rules.length > LOOP_RULES.ruleItems || examples.length > LOOP_RULES.examples) return { ok: false, message: INTRO_RULES_SHAPE };
+  if (!rules || rules.length === 0) return { ok: false, message: INTRO_RULES_SHAPE };
+  if (rules.length > LOOP_RULES.ruleItems) return { ok: false, message: INTRO_RULES_SHAPE };
   if (rules.some((r) => r.length > LOOP_RULES.ruleChars)) return { ok: false, message: INTRO_RULES_SHAPE };
-  const clipped = examples.map(clipExample);
-  for (const t of [...rules, ...clipped]) if (textRefusalOf(t)) return { ok: false, message: INTRO_RULES_REFUSED };
-  return { ok: true, rules, examples: clipped };
+  for (const t of rules) if (textRefusalOf(t)) return { ok: false, message: INTRO_RULES_REFUSED };
+  return { ok: true, rules };
 }
 
 /** Edit: rules set by a person, always used, never held back, and left alone by the learner. */
-export async function editIntroRules(ctx: TenantContext, scope: unknown, input: { rules: unknown; examples?: unknown }, deps: IntroActionDeps = {}): Promise<IntroActionResult> {
+export async function editIntroRules(ctx: TenantContext, scope: unknown, input: { rules: unknown }, deps: IntroActionDeps = {}): Promise<IntroActionResult> {
   const blocked = guard(scope);
   if (blocked) return blocked;
   const s = scope as IntroScope;
@@ -181,10 +180,7 @@ export async function editIntroRules(ctx: TenantContext, scope: unknown, input: 
     const cur = pointers.scopes[s];
     const curRow = cur && cur.v > 0 ? await readPatternVersionTx(txn, ctx, s, cur.v, deps.db) : null;
     const v = (cur?.v ?? 0) + 1;
-    const items: LearnedItem[] = [
-      ...words.rules.map((text, i) => ({ id: `r${i + 1}`, type: "rule" as const, text, trust: "person" as const, from: "person" as const })),
-      ...words.examples.map((text, i) => ({ id: `e${i + 1}`, type: "example" as const, text, trust: "person" as const, from: "person" as const })),
-    ];
+    const items: LearnedItem[] = words.rules.map((text, i) => ({ id: `r${i + 1}`, type: "rule" as const, text, trust: "person" as const, from: "person" as const }));
     appendPatternVersionTx(
       txn,
       ctx,

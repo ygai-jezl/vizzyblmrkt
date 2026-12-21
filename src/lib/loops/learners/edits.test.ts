@@ -130,8 +130,9 @@ describe("the edits learner", () => {
       ["r1", "rule", "edits"],
       ["r2", "rule", "edits"],
       ["r3", "rule", "edits"],
-      ["e1", "example", "edits"],
     ]);
+    // Rules only: the model's answer held an example, and none was kept.
+    expect(JSON.stringify(row)).not.toContain("fills cancelled clinic slots");
     expect((await readBrandPointers(w.ctx, db)).scopes["intro.linkedin"]).toMatchObject({ v: 1, setBy: "learned", adoptedAt: NOW.toISOString() });
   });
 
@@ -190,7 +191,7 @@ describe("the edits learner", () => {
     expect(db.collectionCalls("learned_pattern_versions") - reads.versions).toBe(0);
   });
 
-  it("leaves out a rule or example that names someone or holds a link, and keeps the rest", async () => {
+  it("leaves out a rule that names someone or holds a link, keeps the rest, and never an example", async () => {
     await message({ at: iso(3) });
     await message({ personId: ben, at: iso(1) });
     const answer = JSON.stringify({ rules: ["Use British English spelling.", "Keep it to three short sentences.", "Mention Ada first."], examples: ["See https://acme.example.test for more."] });
@@ -216,7 +217,7 @@ describe("the edits learner", () => {
     expect(d.prompts).toEqual([]);
   });
 
-  it("takes out a name written as one word, and leaves out a rule or example that holds one", async () => {
+  it("takes out a name written as one word, and leaves out a rule that holds one", async () => {
     // Made-up people and firms: Tom, Priya, Balderwick and Monzola are nobody.
     const named = "Hi Ada, Tom suggested I write. I loved Balderwick's note on Monzola. Open to a short call next week?\nBest,\nPriya";
     await message({ at: iso(3), body: named });
@@ -234,7 +235,7 @@ describe("the edits learner", () => {
     expect((await runEditsLearner(w.ctx, run(), d)).outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "learned", v: 1 });
     for (const name of ["Tom", "Balderwick", "Monzola", "Priya"]) expect(d.prompts[0], name).not.toContain(name);
     const row = await getPatternVersion(w.ctx, "intro.linkedin", 1, db);
-    expect(row?.items?.map((i) => i.text)).toEqual(["Keep it to three short sentences.", "Hi [name], [name] suggested I write. Open to a short call next week?"]);
+    expect(row?.items?.map((i) => i.text)).toEqual(["Keep it to three short sentences."]);
   });
 
   it("keeps a plain rule that shares a word with a firm, Route in or an investor's name, and takes the firm out in any case", async () => {
@@ -294,7 +295,7 @@ describe("the edits learner", () => {
     expect(row?.items?.map((i) => i.text)).toEqual(["Open in lower case with hey and the first name.", "Ask for a short call."]);
   });
 
-  it("takes out a name joined to the word before it by a dot, and leaves out a rule or example that holds it", async () => {
+  it("takes out a name joined to the word before it by a dot, and leaves out a rule that holds it", async () => {
     // Made-up people: Priya and Okonkwo are nobody.
     await message({ at: iso(3), body: "Hi Ada, great to meet you at the demo day.Priya suggested I write. Open to a short call next week?" });
     await message({ personId: ben, at: iso(1), body: "Hi Ben, thanks for your time last week.Priya mentioned your fund, and Dr.Okonkwo too. Open to a short call next week?" });
@@ -311,7 +312,7 @@ describe("the edits learner", () => {
     expect((await runEditsLearner(w.ctx, run(), d)).outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "learned", v: 1 });
     for (const name of ["Priya", "Okonkwo"]) expect(d.prompts[0], name).not.toContain(name);
     const row = await getPatternVersion(w.ctx, "intro.linkedin", 1, db);
-    expect(row?.items?.map((i) => i.text)).toEqual(["Keep it short.", "Hi [name], open to a short call next week?"]);
+    expect(row?.items?.map((i) => i.text)).toEqual(["Keep it short."]);
   });
 
   it("keeps rules in Portuguese when an investor's name is a Portuguese word", async () => {
@@ -387,11 +388,10 @@ describe("the one writer for intro rules", () => {
     const plain = await message({ at: iso(1), drafted: false });
     const email = await message({ at: iso(1), channel: "email" });
     const opts = { basedOn: 0, now: NOW, db };
-    const ok = { op: "add" as const, rules: ["Keep it short."], examples: [] };
+    const ok = { op: "add" as const, rules: ["Keep it short."] };
     expect(await proposeLearnedRules(w.ctx, "intro.linkedin", { ...ok, rules: ["Mention Ada's fund first."] }, [a, b], opts)).toEqual({ ok: false, reason: "trust", code: "name" });
     expect(await proposeLearnedRules(w.ctx, "intro.linkedin", { ...ok, rules: ["Say Northfield Test Ventures backs care software."] }, [a, b], opts)).toEqual({ ok: false, reason: "trust", code: "name" });
     expect(await proposeLearnedRules(w.ctx, "intro.linkedin", { ...ok, rules: ["Say that Sam Lee suggested it."] }, [a, b], opts)).toEqual({ ok: false, reason: "trust", code: "name" });
-    expect(await proposeLearnedRules(w.ctx, "intro.linkedin", { ...ok, examples: ["Hi [name], Sam Lee suggested I get in touch."] }, [a, b], opts)).toEqual({ ok: false, reason: "trust", code: "name" });
     // A word the evidence writes as a name, on its own: the brand's own words here, Acme.
     expect(await proposeLearnedRules(w.ctx, "intro.linkedin", { ...ok, rules: ["Say what Acme does first."] }, [a, b], opts)).toEqual({ ok: false, reason: "trust", code: "name" });
     expect(await proposeLearnedRules(w.ctx, "intro.linkedin", { ...ok, rules: ["Link to https://acme.example.test"] }, [a, b], opts)).toMatchObject({ ok: false, reason: "trust", code: "link" });
@@ -404,24 +404,24 @@ describe("the one writer for intro rules", () => {
     expect(await proposeLearnedRules(w.ctx, "intro.linkedin", ok, [a, b], opts)).toEqual({ ok: false, reason: "error", code: "moved" });
   });
 
-  it("reads an email example with its lines, so a Title Case subject and the greeting under it aren't one name, and keeps it as one line", async () => {
+  it("stores rules only, even when a caller passes examples", async () => {
     const a = await message({ at: iso(3), channel: "email" });
     const b = await message({ personId: ben, at: iso(1), channel: "email" });
-    const example = "Physio Clinics Waste Empty Slots\nHi [name], we help clinics fill empty slots. Open to a call?";
-    expect(await proposeLearnedRules(w.ctx, "intro.email", { op: "add", rules: ["Keep it short."], examples: [example] }, [a, b], { basedOn: 0, now: NOW, db })).toMatchObject({ ok: true, v: 1 });
+    const change = { op: "add" as const, rules: ["Keep it short."], examples: ["Hi [name], we help clinics fill empty slots. Open to a call?"] };
+    expect(await proposeLearnedRules(w.ctx, "intro.email", change, [a, b], { basedOn: 0, now: NOW, db })).toMatchObject({ ok: true, v: 1 });
     const row = await getPatternVersion(w.ctx, "intro.email", 1, db);
-    expect(row?.items?.find((i) => i.type === "example")?.text).toBe("Physio Clinics Waste Empty Slots Hi [name], we help clinics fill empty slots. Open to a call?");
+    expect(row?.items?.map((i) => [i.id, i.type, i.text])).toEqual([["r1", "rule", "Keep it short."]]);
   });
 
   it("refuses with intro learning off", async () => {
     vi.unstubAllEnvs();
-    expect(await proposeLearnedRules(w.ctx, "intro.linkedin", { op: "add", rules: ["Keep it short."], examples: [] }, ["pm_x"], { basedOn: 0, db })).toEqual({ ok: false, reason: "switch" });
+    expect(await proposeLearnedRules(w.ctx, "intro.linkedin", { op: "add", rules: ["Keep it short."] }, ["pm_x"], { basedOn: 0, db })).toEqual({ ok: false, reason: "switch" });
   });
 });
 
 describe("the learner's pure parts", () => {
-  it("reads the model's rules and examples, within the limits", () => {
-    expect(rulesFrom(JSON.stringify({ rules: Array.from({ length: 9 }, (_, i) => ` Rule  ${i} `), examples: ["a", "b", "c"] }))).toEqual({ rules: ["Rule 0", "Rule 1", "Rule 2", "Rule 3", "Rule 4", "Rule 5"], examples: ["a", "b"] });
+  it("reads the model's rules within the limits, and drops any examples", () => {
+    expect(rulesFrom(JSON.stringify({ rules: Array.from({ length: 9 }, (_, i) => ` Rule  ${i} `), examples: ["a", "b", "c"] }))).toEqual({ rules: ["Rule 0", "Rule 1", "Rule 2", "Rule 3", "Rule 4", "Rule 5"] });
     expect(rulesFrom(JSON.stringify({ rules: [] }))).toBeNull();
     expect(rulesFrom(null)).toBeNull();
   });

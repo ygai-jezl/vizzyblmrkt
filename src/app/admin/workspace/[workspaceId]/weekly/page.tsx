@@ -5,7 +5,7 @@ import { listContentPlans } from "@/lib/tenant/workspaceContent";
 import { listReadyHubs } from "@/lib/distribute/weeklyHubs";
 import { WeeklyClient } from "@/components/admin/workspace/weekly/WeeklyClient";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
-import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
+import { brandHasWhatsNew } from "@/lib/whatsNew/access";
 import { isWhatsNewOn } from "@/lib/types/whatsNew";
 
 export const dynamic = "force-dynamic";
@@ -44,8 +44,8 @@ export default async function WeeklyPage({
     .map((c) => ({ id: c.id, name: c.waitlistName || c.id }));
 
   // Products with What's new on (NEWSLETTER_WHATS_NEW_ENABLED, Work task 39): a card each, above
-  // the ready newsletters its section can go into.
-  const whatsNew = isWhatsNewEnabled()
+  // the ready newsletters its section can go into. None for a brand without whats_new.
+  const whatsNew = (await brandHasWhatsNew(ctx))
     ? {
         canEdit: ctx.role === "admin",
         products: (await forTenant(ctx).productConnections.find({ limit: 100 }).catch(() => []))

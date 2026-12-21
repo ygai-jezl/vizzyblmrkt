@@ -18,12 +18,13 @@ import { SidebarV2 } from "@/components/admin/nav/SidebarV2";
 import { ShellProvider } from "@/components/admin/nav/ShellProvider";
 import { ToastProvider } from "@/components/admin/toast/Toast";
 import { VizzyPanel } from "@/components/admin/nav/VizzyPanel";
+import { ShellPageColumn } from "@/components/admin/nav/ShellPageColumn";
 import { CommandPalette } from "@/components/admin/nav/CommandPalette";
 import { HowToDrawer } from "@/components/help/HowToDrawer";
 import { isSetupGuideEnabled } from "@/lib/help/flags";
 import { DeveloperDocsProvider } from "@/components/developers/DocsAvailability";
 import { isDevelopersDocsEnabled } from "@/lib/developers/flags";
-import { isNavV2Enabled, isNavV2Phase2Enabled, isNavV2Phase3Enabled, isThemeSwitchEnabled } from "@/lib/nav/flags";
+import { isNavV2Enabled, isNavV2Phase2Enabled, isNavV2Phase3Enabled, isThemeSwitchEnabled, isVizzyPanelSizesEnabled } from "@/lib/nav/flags";
 import { isListsEnabled, isListsVizzyEnabled } from "@/lib/lists/flags";
 import { isOneViewEnabled, isPeopleNameEnabled, isPersonBriefEnabled } from "@/lib/audience/flags";
 import { isConsentCheckEnabled, isConsentRecordEnabled, isConsentWordingEnabled } from "@/lib/consent/flags";
@@ -194,7 +195,7 @@ export default async function AdminLayout({
           work={work}
           reveal={reveal}
         />
-        <div className="flex min-w-0 flex-1 flex-col">
+        <ShellPageColumn>
           <AdminHeader
             names={crumbNames}
             people={people}
@@ -207,7 +208,7 @@ export default async function AdminLayout({
               <WordsProvider ideas={ideaWords}>{children}</WordsProvider>
             </DeveloperDocsProvider>
           </main>
-        </div>
+        </ShellPageColumn>
         {phase2 ? <VizzyPanel /> : null}
         {isSetupGuideEnabled() ? <HowToDrawer /> : null}
         {phase2 ? (
@@ -262,6 +263,7 @@ export default async function AdminLayout({
               vizzySites={isVizzySitesEnabled()}
               sitesFullEditor={isSitesFullEditorEnabled()}
               sitesCanvas={isSitesCanvasEnabled()}
+              vizzySizes={isVizzyPanelSizesEnabled()}
               roomDrive={isRoomDriveEnabled()}
               roomViews={isRoomViewsEnabled()}
               roomViewsPerson={isRaiseRoomLinksEnabled() && isRoomViewsPeopleEnabled()}

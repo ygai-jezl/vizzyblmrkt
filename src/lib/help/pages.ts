@@ -101,6 +101,8 @@ export interface HelpBodyProps {
   sitesFullEditor?: boolean;
   /** An idea's page opens on the page canvas, beside the Vizzy panel (isSitesCanvasEnabled()). */
   sitesCanvas?: boolean;
+  /** The Ask Vizzy panel can be made wider: drag its edge, split screen, full screen (isVizzyPanelSizesEnabled()). */
+  vizzySizes?: boolean;
   /** A person's page has a timeline (isTimelineEnabled()). */
   timeline?: boolean;
   /** Vizzy reads people's fields and suggests changes (isVizzyFieldsEnabled()). */

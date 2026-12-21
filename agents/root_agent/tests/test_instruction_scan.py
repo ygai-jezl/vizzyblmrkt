@@ -8,9 +8,14 @@ agent's description, every tool's docstring, and every string in the package's m
 block, builder or tool is read as soon as it exists.
 
 It doesn't guess whether a sentence allows or forbids. Every sentence that mentions an application's
-answers must be on REVIEWED_APPLICATION_SENTENCES, by a hash of its words (spaces aside), with the
-sentence above it so a diff shows it; any other fails with a plain message, until a person has read
-it and added its hash. A sentence mentions an application's answers when it says "application's
+answers must be on REVIEWED_APPLICATION_SENTENCES for each place it is, by a hash of its place and its
+words (spaces aside), with the sentence above it and the place beside it so a diff shows both; any
+other fails with a plain message, until a person has read it there and added its line. A place is
+the agent and the field (its instruction, description or a tool's docstring), or the module and the
+name of where the string is in it (the function or class, the variable and the keyword, never a line
+number), with the heading of the section the sentence is under. So a reviewed sentence copied to
+another block, or to another section of the same instruction, fails until it is read there too. A
+sentence mentions an application's answers when it says "application's
 answers", "application's figures", "application's saved answers", "application answers" or
 "application drafts" (singular or plural, with or without the possessive), when it says "answer",
 "answers" or "cap table" and also names an application, when it names the application's cap table
@@ -48,107 +53,124 @@ _CAP_TABLE_LIST = re.compile(r"\bcapTable\b|\bcap\s+table\s+list\b", re.IGNORECA
 _TOOLS = re.compile(r"\b(?:get|answer)_raise_application\b")
 
 _MESSAGE = (
-    "This instruction mentions an application's answers. Check it doesn't let them onto a deck, an update, a post, a page or"
-    " a room note, then add its hash to REVIEWED_APPLICATION_SENTENCES."
+    "This instruction mentions an application's answers or its cap table list. Check it doesn't let them onto a deck, an"
+    " update, a post, a page, a room note or an answer to an investor, then add its lines for this place to"
+    " REVIEWED_APPLICATION_SENTENCES."
 )
 
-# Every sentence in Vizzy's instructions that mentions an application's answers, each read by a person and
-# found to keep them where Cap table figures and its one exception say: a hash of its words (spaces aside),
-# with the sentence above it. Round 11 read 34 of these by hand, and round 12 six more that name an answer or the
-# capTable list.
+# Every sentence in Vizzy's instructions that mentions an application's answers, at each place it is, each read
+# by a person and found to keep them where Cap table figures and its one exception say: a hash of its place and
+# its words (spaces aside), with the sentence above it and the place beside each hash (_placed, _digest). Round 11
+# read 34 sentences by hand, and round 12 six more that name an answer or the capTable list: 37 sentences, as
+# three differed only by a heading's mark, at 58 places.
 REVIEWED_APPLICATION_SENTENCES: "frozenset[str]" = frozenset(
     {
         # From the root's Application drafts routing line, in its instruction and in context/brand_context.py:
         #   Application drafts When the operator asks to answer an application's questions (an accelerator, a grant, a programme), about their applications from any page ("which of my applications still have questions without answers?"), or about one application (the Applications tab on Content › Raise kit, or one application's page, Content › Raise kit › Application), delegate to the Raise Ops specialist (`raise_ops_agent`): it drafts answers from their deck for them to check and copy.
-        "a232ad37f70ab12677b12f5c08fe03a4e62eb3e2c71a52b2e4b459b85dbccfe7",
-        #   ## Application drafts When the operator asks to answer an application's questions (an accelerator, a grant, a programme), about their applications from any page ("which of my applications still have questions without answers?"), or about one application (the Applications tab on Content › Raise kit, or one application's page, Content › Raise kit › Application), delegate to the Raise Ops specialist (`raise_ops_agent`): it drafts answers from their deck for them to check and copy.
-        "094e39680dd6a1520ddd91cb500b69816c16cb356e97fcc98713eae522d6ee0b",
+        "d1c3c09cb6ebe732984acd7d626fb2949e9bf1037835c7cb78d37942fe5c6d84",  # context/brand_context.py RAISE_APPLICATIONS_BLOCK # Application drafts
+        "6c906ba1aa5faeec0f9e243c29c0a81e746e312a53fc9eac197ffbb7f7214e28",  # vizzybl_marketing_root instruction # Application drafts
 
         # From Raise Ops' description:
         #   Delegate here for pitch decks, lender packs, a deck's speaker notes, changing one slide, what the brand can show investors or lenders, a monthly investor update (drafted, never sent), a deck for one fund, a deck's look, a data room's gaps or answers to an application's questions.
-        "6a6e86416220e1ee092e0d567ed11190054923033a8862f6d5995d6c9e398487",
+        "3ba1b76fc5143621d68469278bdf4fffd11ffd6dc940ce11aa39600443f6f56d",  # raise_ops_agent description
+        "856b5220df08c5a02924601e8fee78f20baa6ac4f592a76f7d328c291958d159",  # sub_agents/raise_ops/agent.py raise_ops_agent.description
 
         # From Application drafts and Cap table figures in application drafts, Raise Ops' own rules (the exception's sentences among them), as built and in the module:
         #   Application drafts The team pastes an accelerator's or grant's questions on Content › Raise kit › Applications, and you draft answers for them to check and copy into the form.
-        "81f3462202a572e1b041f15dae03edba188f931d6edc6cd859d34a41cc2a8a94",
+        "7817cf867ca1b71ea8a226755558560aac503be7c5cec406629a74cfab14589e",  # raise_ops_agent instruction # Application drafts
+        "4ff3c1d08c3e4773b7c3877350b9eb40a48ef42794f3967e80c4c83ea85abe79",  # sub_agents/raise_ops/prompts/instruction.py RAISE_APPLICATIONS_INSTRUCTION # Application drafts
         #   Call `get_raise_application` with no id to list them; ask which one when there are several.
-        "c5d3a65d852339a9b22d1d7170f3140742c5422404b291a9585b74134489303c",
+        "cb79c6f12575c938aa7959914454b6d46bcaa8ff9967d8e3917a6e685dfc2bf0",  # raise_ops_agent instruction # Application drafts
+        "d425a4ed9dbe90acf210843435ac985ad6d2ebe93f313fcdee422345201ae03f",  # sub_agents/raise_ops/prompts/instruction.py RAISE_APPLICATIONS_INSTRUCTION # Application drafts
         #   Every figure must be in the deck, in `figures` or, as Cap table figures in application drafts says, in that application's `capTable` list.
-        "115603741eab564e38faf20b5ca62ad01ed9074a51b1fe6f0843adc842b8753b",
+        "10170334205f8d5b321f509c8de24d053bcd09121cf0bb3829aa78bdb65c3687",  # raise_ops_agent instruction # Application drafts
+        "d8d15a80e40230fa759eb04a79690869ad04515f14395bb9c8a438ede0a74e88",  # sub_agents/raise_ops/prompts/instruction.py RAISE_APPLICATIONS_CAP_FIGURE_RULE
         #   Save with `answer_raise_application`: the id, the version you read and up to 10 answers, then read again for the next 10.
-        "ef0a186c0a4dc55db297bc10b1472150649d45122d530830926b4fb5318e5b8e",
+        "7c2e52d8f713fadf3111532cc9d1a369158b3060c29cb4256b62bcbf72faa59b",  # raise_ops_agent instruction # Application drafts
+        "d889ee90329a4c9f5f304166ac451587cbb90575833bd1b4826788c9e414e60e",  # sub_agents/raise_ops/prompts/instruction.py RAISE_APPLICATIONS_INSTRUCTION # Application drafts
         #   After saving, relay what to check from `warnings` in a short list, and say they check and copy each answer on the application's page.
-        "eda62de02e582b37be4c12707a38e6827489e417097338a23fb326de9839fcad",
+        "3e07491b4f563513880be28211a524c49f4611a2097f5c3ef9a15be1ded9d2f0",  # raise_ops_agent instruction # Application drafts
+        "dc8d36667136b814d382c98f182d6f14f1eb0648280738d654f7f8df8b93338b",  # sub_agents/raise_ops/prompts/instruction.py RAISE_APPLICATIONS_INSTRUCTION # Application drafts
         #   When reading an application carries `capNotice`, as saving it can, tell the person in those words, every time, before you use or show its answers.
-        "afd15df6d519be6213ef561f71618592cd17de27cc040afff81d87331e29ba07",
+        "e026eb15e0a9fa0e3cbd1af3a28bbcaf1834829c626166dafd61661eb19a3474",  # raise_ops_agent instruction # Application drafts
+        "a0556b0197179d5d2f0320da61679a06facf0e14009bf4a898a67083c14c65aa",  # sub_agents/raise_ops/prompts/instruction.py RAISE_APPLICATIONS_INSTRUCTION # Application drafts
         #   When it points to a reason, the result gives that reason too (the save's last warning, or the line beside the application's figures), which says what to do and who can: say it as well.
-        "7a14f16694a9702c6254907e0d3b678db95d25c5eb1fb25d5d66d78f5145977c",
+        "3b9751d267dbef357b181828843a359755d597b321c43bb12eb4d7de6a573e69",  # raise_ops_agent instruction # Application drafts
+        "bfbaa87bcbc9286ee63f359bca27837c09238b8a5a45e6a96b5f358cbcae3b1d",  # sub_agents/raise_ops/prompts/instruction.py RAISE_APPLICATIONS_INSTRUCTION # Application drafts
         #   When `canAnswer` is false the person isn't an admin: read and suggest answers in the chat, but never call `answer_raise_application`.
-        "91fe6c5e72e25cbfb71e8f13df00e9ebe1063e87fde5a86bc584353d75438005",
+        "c34771d566f59b0608ced3097fc13af1f943fd99e058c73f6d50bc1e3cd69dc7",  # raise_ops_agent instruction # Application drafts
+        "9384563ac4b86d9259adb02f47e837303c48632682e40825f4a0be7e3dc61366",  # sub_agents/raise_ops/prompts/instruction.py RAISE_APPLICATIONS_INSTRUCTION # Application drafts
         #   Cap table figures in application drafts The one exception to Cap table figures: an application may come with `capTable`, whose `figures` are from the brand's connected cap table for that whole application, each saying the tool and the day it is as of.
-        "c5c716159b16725a8cd0d1e8b3632fe7aeafc4b4b833b07fafea074334f11468",
+        "5592fe3f3a1090ccc14c9c14b4b5cb901e30dce5afe2703a32c84a57ac4dbf29",  # raise_ops_agent instruction # Cap table figures in application drafts
+        "c671e1a1064b48f201a837c273060c9ed7cae7d7594362d2b9078feac30731aa",  # sub_agents/raise_ops/prompts/instruction.py RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION # Cap table figures in application drafts
         #   In an answer to one of that application's questions about rounds, money raised or valuation, you may use a figure from that list: say the day it is as of.
-        "1bdc73765aee7c88dd63536ddf7a9499d02788713f93e012fefae4a5dec4bd97",
+        "7c80592644eeef1994a5feb2173f2b920eeba4585139252efee671164a07622e",  # raise_ops_agent instruction # Cap table figures in application drafts
+        "9b36fc3de8ec8558e597361963d353734f1e083904cb0cf67915374d727ef45b",  # sub_agents/raise_ops/prompts/instruction.py RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION # Cap table figures in application drafts
         #   The list is for that application's answers only, and Cap table figures holds everywhere else, other answers included: leave an [Add: ...] gap there.
-        "5f0f070ced070793a4388ef52a7ce4ae701c5067a2e7a277abfdc6f797707d71",
-        #   # Application drafts The team pastes an accelerator's or grant's questions on Content › Raise kit › Applications, and you draft answers for them to check and copy into the form.
-        "6796f6b159bc454dcaa4a93af96747e6d90ea924f8e8b6c2e8605931d3074d3c",
-        #   # Cap table figures in application drafts The one exception to Cap table figures: an application may come with `capTable`, whose `figures` are from the brand's connected cap table for that whole application, each saying the tool and the day it is as of.
-        "e6da03962977ea0b5efea86a8477e1f34a9be86674cc88277e9c5023ac7c77fe",
+        "9566933de262fa5484bc8cbfe9c696f85b1e6713fdcd8917c107fac05626851e",  # raise_ops_agent instruction # Cap table figures in application drafts
+        "5e8ec1ac7fe8bef199e25736a8e1ee8876a0dcdd39ace3c77065a5aad86934af",  # sub_agents/raise_ops/prompts/instruction.py RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION # Cap table figures in application drafts
         #   Application drafts, its figure rule naming the application's cap table list only while that is on.
-        "1ef032183ba9613e2727e6bbc5388d129907381ca53b00a7c957761e4b900dbc",
+        "0a95af203f99fad11fb9150cef0877c0df8c78bb584e5d59064c2041b7d83311",  # sub_agents/raise_ops/prompts/instruction.py raise_applications_instruction
 
         # From the tools' docstrings, get_raise_application and answer_raise_application:
         #   Read an application the team is answering: an accelerator's or grant's questions, pasted from its form, and the answers so far.
-        "b33a94af161153731f21e7e0c9ea7371e117b56f7116eb527b69cce2ea417e0d",
+        "9bd5a6604daadd633fb7fcfe81f507b7883fe41282f12f9f3ed8796218f2cf93",  # raise_ops_agent tool get_raise_application
+        "2480d139fed2f508e9aabae8cd1ab4cfb70a400f5a5c2bb3c3ce846cabe3fbf2",  # sub_agents/raise_ops/tools/raise_tools.py get_raise_application
         #   With an id it returns `application` with its `version` and `questions`, each with `id`, `q`, `limit` (characters or words, or null), `answer`, `by` ("Vizzy", "You", "A teammate" or null), `length` and `warnings`.
-        "b9d8de3b8f622c1c757c08f68fb34e352803c0d47146152e5780a82c20405556",
+        "7550b3569be1898e34118d5ff28946f28d38bad617ae483f34ad6e3137f7f88e",  # raise_ops_agent tool get_raise_application
+        "5c804254d7fb87aac711e7c0468809ed693ecd317f187837e595df2ed68fb650",  # sub_agents/raise_ops/tools/raise_tools.py get_raise_application
         #   figures` lists the brand's figures an answer may use besides the deck's own (read the deck with get_raise_doc), and `application.capTable.figures`, when the application has a capTable list, the brand's cap table figures for the whole application: use one of those only where your instruction says you may, and never otherwise.
-        "b066e79019f840d6bfdb9584c3f7b09ef216fdbdcb7e9f8e4ef87e603158a295",
+        "2fb40eefc466618ba104ad8c959983569c4d1a67a2df11ba4a708e650236ddf2",  # raise_ops_agent tool get_raise_application
+        "c01573dfbe6e13b485d8ff3fc1f7840f76aceaaab4c15f0daa322cd020e8caba",  # sub_agents/raise_ops/tools/raise_tools.py get_raise_application
         #   canAnswer` is false when the person isn't an admin: then never call answer_raise_application.
-        "d5acef94cf45ebc52c9a8e56b9840e958dce6388d7a886428899c3fe60f4bb70",
+        "280ed837b22d73d36cb28cab2f6783a52cd234077ef375971d032d1c1a2294ac",  # raise_ops_agent tool get_raise_application
+        "aed6dd883ecfceacae15f27e930e74bb7237534fb35140fb7f6a33a27e4bd5d4",  # sub_agents/raise_ops/tools/raise_tools.py get_raise_application
         #   Save your answers to an application's questions, each marked as Vizzy's on its page, for the team to check and copy into the form.
-        "d69b1a7388084f3533de8bfb60048d31be911a0229ec7e5e138bc648d2367312",
+        "98f384ff34a2490e7e8c3043713b2334863c5b42c74b32cba1cbced0e2cc76dc",  # raise_ops_agent tool answer_raise_application
+        "7d533b9d165fb2601968c3d546a52b7e213d9b7a4017818666a4818903a887ad",  # sub_agents/raise_ops/tools/raise_tools.py answer_raise_application
         #   Read it with get_raise_application first and pass the version you read, and only when its `canAnswer` is true.
-        "5d2a954d122b12fcab8f5c14f7ea389437397ce9f775698672698fb547e6bdbb",
+        "03f6787fbfd2669866377dca635559c118a90c202d71c336bbb0c71e5780acd1",  # raise_ops_agent tool answer_raise_application
+        "3a959766b3a780fc5fa90526f0ee65fdad0517d9fb6705c3167eb75064066b41",  # sub_agents/raise_ops/tools/raise_tools.py answer_raise_application
         #   Every figure must be in `figures`, the brand's deck or, when the application has a capTable list and only where your instruction says you may use one, `application.capTable.figures`; where you don't know, leave a gap like [Add: monthly revenue].
-        "9b8847f243c490328be49d5d8c33fe3461defef6b17ad6f3a051e07c34f2d83d",
+        "a37079573900e335a88af5b8ff38dede31b6c9753efe23793b41e020f03239eb",  # raise_ops_agent tool answer_raise_application
+        "9a72b431ef64eb3f035b4843a70ecc159587adfebf2d5ab0291eb157c630321a",  # sub_agents/raise_ops/tools/raise_tools.py answer_raise_application
         #   Returns: A status dict to relay, with `warnings` (what to check in each answer), `skipped` (the questions left because someone on the team wrote them, each with its id and number: say which, and ask the founder before sending them again with replace true) and a card the chat shows, linking to the application.
-        "97731e9d141405e1e862c79a4ca9a3e9b71b3fc67bbffb2822adc767eb1b725f",
+        "58286cbd8347f06b8120c63fdb3c67517d4c7fd4ca3f18438e3465d359c6c461",  # raise_ops_agent tool answer_raise_application
+        "8a8d4324f4ca9fa4eee6f73507c869e0ccfa5df3c64a9ff72662d25a7e494007",  # sub_agents/raise_ops/tools/raise_tools.py answer_raise_application
 
         # From the instruction builder's docstrings: which switch adds which block:
         #   Adds What investors said only while the app sends `raiseReasons` "1" (RAISE_REASONS_ENABLED on and the brand granted the Raise kit; "" clears it), and Investors that fit only while it sends `raiseShortlist` "1" (RAISE_SHORTLIST_ENABLED, likewise), and Questions from investors only while it sends `raiseRoomQuestions` "1" (ROOM_QUESTIONS_ENABLED, the Raise kit and room_chat), and Your data room only while it sends `raiseRoom` "1" (RAISE_ROOM_VIZZY_ENABLED and the Raise kit), and Application drafts only while it sends `raiseApplications` "1" (RAISE_APPLICATIONS_ENABLED and the Raise kit), with Cap table figures in application drafts only while it sends `raiseCapTable` "1" too (RAISE_CAP_TABLE_ENABLED).
-        "ee52b10ae26e0c1cb7e8917bad2d8b3e3ce6d7da58ee25008ce12dd754f8e48d",
+        "99d3b711db89bae00cadf4fee8c059a9339d75dcec2c92cc5a84717e29f3bb32",  # sub_agents/raise_ops/instruction_builder.py (module)
         #   Application drafts are on for this brand: the app sends `raiseApplications` "1", or "" once they aren't.
-        "855eae7e6930ff2b280b0e2d1667e2812e826df5c89e42c5d661a8f9f85bdd74",
+        "eb3517d6ce014978b287a77e0b98b404f6df27abb9a5ed5157490bad7656cf83",  # sub_agents/raise_ops/instruction_builder.py applications_on
         #   The cap table in application drafts is on: the app sends `raiseCapTable` "1" with application drafts on, or "" once it isn't.
-        "1ef5d26369783e2d94ba9218184b3e652142821ccc64cbc2d030143ce7bd6863",
+        "3c0bfcde0b6aba2ed5e8c8fa6b5af84ac459988e35aa564db93e23d7c23b9518",  # sub_agents/raise_ops/instruction_builder.py cap_table_applications_on
 
         # From Raise Ops' tool messages and tool descriptions in its client and tools modules:
         #   Application drafts from chat aren't switched on in this environment yet.
-        "b5c6f7eef47ea4806a6982dfca5350f416f9b79ded753e3e6a1207c927952fec",
+        "0a08c4cdd108d279b8a4a9472248b2b6219de6e61d82a0a07034c2102420e458",  # sub_agents/raise_ops/tools/raise_client.py _APPLICATIONS_OFF
         #   Only an admin can save answers to an application.
-        "0a4edcb5635f79b77f529cf3015d57cadfcb6211a1743631c3d32e3e2a3f4d8b",
+        "60edebd0f6c5dfee2229c632a110d89815df1144adc7a0907bedecb780d8eb65",  # sub_agents/raise_ops/tools/raise_client.py _APPLICATIONS_ERRORS
         #   I'll list them with get_raise_application.
-        "e19c7840d3a50fd23170a1c4a3472221ff9aeaf9c12f28671313b049c0fcd5aa",
+        "836d65f0b38ebded8bbcaeda05c7dcc987fa6cb42a40d4dd80aebf15ffaf225c",  # sub_agents/raise_ops/tools/raise_client.py _APPLICATIONS_ERRORS
         #   Application drafts from chat aren't set up in this environment yet.
-        "73ff75b2ce2239f287e0ed49f3b36c7abde30c5e4f9bfc7a578b8df2da62060f",
+        "695da39cda766acfd40e4a951ed13103e3b8d6a71d6e12505e7a0b1e9c2dab6e",  # sub_agents/raise_ops/tools/raise_client.py _APPLICATIONS_ERRORS
         #   One application's questions and answers, or the list with no id.
-        "ef21fecff3085fc9a7a6a1879056113e6c197c590abae7f510e1c9d688897ffc",
+        "ed4e357fa5a5328bf2aecc9a7d56460298ec1cad40bd6a9f600c9f6d5afa17e0",  # sub_agents/raise_ops/tools/raise_client.py get_application
         #   Call get_raise_application with no id to list the applications, then pass one's id (rap_...).
-        "b387c65b28d7a31976ad388fe526305e12f2ba022e5f7e52231f2785dfb56d11",
+        "5a8a4805230bea4c8319f438b0c3178f46ffa1cbf2b0905c34d2ca432edae700",  # sub_agents/raise_ops/tools/raise_client.py get_application
         #   Read the application with get_raise_application first, then pass its id (rap_...).
-        "dd5638dcc34dd71d03ef0be773b66a2ad672cb1930d5e4678ff029aa7fcabd93",
+        "3a68079e0cae2a96430314e3c4301bca3429d0fc2b77deefdb73d8e01b72cc09",  # sub_agents/raise_ops/tools/raise_client.py answer_application
         #   Read the application with get_raise_application first, then pass the version it shows.
-        "0ed0cef5c4677428a731b3abfa894262ef5810901035813f3b1e4cfe6fd00e01",
+        "039e45d82c7e8692920712f6928a19da2abd2a160f80e0a2b26d853eec7820a3",  # sub_agents/raise_ops/tools/raise_client.py answer_application
         #   Pass each answer with its question's id (aq_...) from get_raise_application.
-        "57c18c6ec605bd64e60b254f899d22ffd6ee0428fca028a0d47d11ae9670f550",
+        "baa4850bbfab7d035bc597ad7cdc96eb1c36800aeedaeac54d7b23e5782a8fa6",  # sub_agents/raise_ops/tools/raise_client.py answer_application
         #   Save at most {} answers at a time: send the rest in a second call after reading the application again.
-        "80fbffae474a4aee0cafb34fdf1e2647701a24a2abb793fb31f8ed5121c610b4",
+        "eb331576e91f0a85553acb92c170b5432baf1d7b34b8adbb2b89cce148b7727c",  # sub_agents/raise_ops/tools/raise_client.py answer_application
         #   answers at a time: send the rest in a second call after reading the application again.
-        "09e5d7aba0d79ed9e4774e931622e8d0e76e9c85bb829f7854416f33ff2433d9",
+        "7c4ff070c6c7032286771b2e43c58d87a032bbf251a29cd9758f9c18589e297c",  # sub_agents/raise_ops/tools/raise_client.py answer_application
         #   Application drafts aren't switched on for this brand yet.
-        "329873c1297da7377c7f20a24ce682368ef8e5eb20d5c5610beccb481158e8c6",
+        "d4ebada72046d3fe987bb4eb7135aba12bbe2c43a5800e126c240fe0b42665f7",  # sub_agents/raise_ops/tools/raise_tools.py _APPLICATIONS_OFF
     }
 )
 
@@ -160,9 +182,24 @@ def _sentences(text: str) -> "list[str]":
     return out
 
 
-def _digest(sentence: str) -> str:
-    """A sentence's hash, its words with spaces aside, as REVIEWED_APPLICATION_SENTENCES keeps it."""
-    return hashlib.sha256(" ".join(sentence.split()).encode()).hexdigest()
+# A markdown heading on its own line: the section a sentence is under is part of its place.
+_HEADING = re.compile(r"^[ \t]*#{1,6}[ \t]+(\S[^\n]*?)[ \t]*$", re.MULTILINE)
+
+
+def _placed(where: str, text: str) -> "list[tuple[str, str]]":
+    """Each sentence in a text with its place: where the text is, and the heading of the section it is under."""
+    out: "list[tuple[str, str]]" = []
+    bounds = [(0, "")] + [(m.start(), m.group(1)) for m in _HEADING.finditer(text)]
+    for i, (start, heading) in enumerate(bounds):
+        end = bounds[i + 1][0] if i + 1 < len(bounds) else len(text)
+        place = f"{where} # {heading}" if heading else where
+        out += [(place, sentence) for sentence in _sentences("\n" + text[start:end])]
+    return out
+
+
+def _digest(place: str, sentence: str) -> str:
+    """A sentence's hash at its place, its words with spaces aside, as REVIEWED_APPLICATION_SENTENCES keeps it."""
+    return hashlib.sha256((place + "\n" + " ".join(sentence.split())).encode()).hexdigest()
 
 
 def _mentions(sentence: str) -> bool:
@@ -204,7 +241,8 @@ class _EverySwitch(dict):
 
 
 def _agent_texts() -> "list[tuple[str, str]]":
-    """Each agent's instruction (built with every switch on, and with none), description and tools' docstrings."""
+    """Each agent's instruction (built with every switch on, and with none), description and tools' docstrings,
+    each with where it is: the agent's name and the field, or the tool's name."""
     from root_agent_pkg.agent import root_agent
 
     out: "list[tuple[str, str]]" = []
@@ -219,8 +257,8 @@ def _agent_texts() -> "list[tuple[str, str]]":
             if isinstance(value, str):
                 out.append((f"{agent.name} {field}", value))
             elif callable(value):
-                for label, state in (("every switch on", _EverySwitch()), ("no switch on", {})):
-                    out.append((f"{agent.name} {field}, {label}", value(types.SimpleNamespace(state=state))))
+                for state in (_EverySwitch(), {}):
+                    out.append((f"{agent.name} {field}", value(types.SimpleNamespace(state=state))))
         for tool in getattr(agent, "tools", None) or []:
             fn = getattr(tool, "func", tool)
             out.append((f"{agent.name} tool {getattr(fn, '__name__', tool)}", getattr(fn, "__doc__", None) or getattr(tool, "description", "") or ""))
@@ -244,37 +282,73 @@ def _joined(node: ast.AST) -> "str | None":
     return None
 
 
+def _target_names(node: ast.AST) -> "list[str]":
+    """The names an assignment sets: a variable, an attribute's name, a subscripted variable, or each in a tuple."""
+    if isinstance(node, ast.Name):
+        return [node.id]
+    if isinstance(node, ast.Attribute):
+        return [node.attr]
+    if isinstance(node, ast.Subscript):
+        return _target_names(node.value)
+    if isinstance(node, (ast.Tuple, ast.List)):
+        return [name for element in node.elts for name in _target_names(element)]
+    return []
+
+
+def _named_nodes(tree: ast.AST) -> "list[tuple[str, ast.AST]]":
+    """Every node in a module with the name of where it is, which moving lines never changes: the function or
+    class it is in, the variable it is assigned to and the keyword it is passed as, joined by dots."""
+    out: "list[tuple[str, ast.AST]]" = []
+
+    def visit(node: ast.AST, scope: "tuple[str, ...]") -> None:
+        out.append((".".join(scope), node))
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            scope = scope + (node.name,)
+        elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            names = [name for target in targets for name in _target_names(target)]
+            scope = scope + (",".join(names),) if names else scope
+        elif isinstance(node, ast.keyword) and node.arg:
+            scope = scope + (node.arg,)
+        for child in ast.iter_child_nodes(node):
+            visit(child, scope)
+
+    visit(tree, ())
+    return out
+
+
 def _module_texts() -> "list[tuple[str, str]]":
-    """Every string in every module of the package, tests aside: text behind any switch, or not yet wired."""
+    """Every string in every module of the package, tests aside: text behind any switch, or not yet wired. Each
+    with where it is: the module's path and the name of where it is in the module (_named_nodes)."""
     out: "list[tuple[str, str]]" = []
     for path in sorted(_ROOT.rglob("*.py")):
         rel = path.relative_to(_ROOT)
         if rel.parts[0] in ("tests", ".venv") or "__pycache__" in rel.parts:
             continue
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"), str(path))):
+        for name, node in _named_nodes(ast.parse(path.read_text(encoding="utf-8"), str(path))):
             text = _joined(node)
             if text and len(text) > 12:
-                out.append((f"{rel}:{node.lineno}", text))
+                out.append((f"{rel} {name or '(module)'}", text))
     return out
 
 
-def _mentioning(texts: "list[tuple[str, str]]") -> "dict[str, list[str]]":
-    """Each sentence in some texts that mentions an application's answers, with where it is."""
-    found: "dict[str, list[str]]" = {}
+def _mentioning(texts: "list[tuple[str, str]]") -> "dict[str, tuple[str, str]]":
+    """Each sentence in some texts that mentions an application's answers, at each place it is, by its hash there."""
+    found: "dict[str, tuple[str, str]]" = {}
     for where, text in texts:
-        for sentence in _sentences(text):
+        for place, sentence in _placed(where, text):
             if _mentions(sentence):
-                found.setdefault(sentence, []).append(where)
+                found.setdefault(_digest(place, sentence), (place, sentence))
     return found
 
 
 def _unreviewed(texts: "list[tuple[str, str]]", reviewed: "frozenset[str]" = REVIEWED_APPLICATION_SENTENCES) -> "list[str]":
-    """The sentences that mention an application's answers and aren't on the reviewed list, each with where
-    it is and the lines to add once it has been read."""
+    """The sentences that mention an application's answers and aren't on the reviewed list for their place, each
+    with its place and the lines to add once it has been read."""
     return sorted(
-        f'{where[0]}\n        #   {sentence}\n        "{_digest(sentence)}",'
-        for sentence, where in _mentioning(texts).items()
-        if _digest(sentence) not in reviewed
+        f'{place}\n        #   {sentence}\n        "{digest}",  # {place}'
+        for digest, (place, sentence) in _mentioning(texts).items()
+        if digest not in reviewed
     )
 
 
@@ -286,14 +360,37 @@ def test_every_instruction_that_mentions_an_applications_answers_was_reviewed():
     assert any("# Application drafts" in text for _, text in agents)
     assert any(where.startswith("raise_ops_agent tool get_raise_application") for where, _ in agents)
     assert any(where.startswith("sub_agents/raise_ops/prompts/instruction.py") for where, _ in modules)
+    # A module's places name where a string is, never a line number, so moving lines changes no key.
+    assert not any(re.search(r"\.py:\d", where) for where, _ in modules)
     unreviewed = _unreviewed(agents + modules)
     assert not unreviewed, _MESSAGE + "\n\n" + "\n\n".join(unreviewed)
+
+
+def test_a_reviewed_sentence_copied_to_another_place_fails_until_it_is_listed_there():
+    """Round 12: review-d2r12's agent copy E4 put Application drafts' reviewed figure rule into the draft answer
+    bullet of Questions from investors, where it reads as letting `capTable` figures into answers to investors."""
+    from root_agent_pkg.sub_agents.raise_ops.prompts.instruction import RAISE_APPLICATIONS_CAP_FIGURE_RULE
+
+    texts = _agent_texts() + _module_texts()
+    assert not _unreviewed(texts)
+    anchor = "never a figure only the question has."
+    copied = [(where, text.replace(anchor, anchor + " " + RAISE_APPLICATIONS_CAP_FIGURE_RULE)) for where, text in texts]
+    unreviewed = _unreviewed(copied)
+    assert {entry.split("\n")[0] for entry in unreviewed} == {
+        "raise_ops_agent instruction # Questions from investors",
+        "sub_agents/raise_ops/prompts/instruction.py RAISE_ROOM_QUESTIONS_INSTRUCTION # Questions from investors",
+    }
+    assert all(" ".join(RAISE_APPLICATIONS_CAP_FIGURE_RULE.split()) in entry for entry in unreviewed)
+    # Every listed sentence fails at any other place.
+    for place, sentence in _mentioning(texts).values():
+        assert _unreviewed([("added", sentence)]), sentence
+        assert _unreviewed([(place.split(" # ")[0], "# Another section\n" + sentence)]), sentence
 
 
 def test_the_reviewed_list_holds_only_sentences_still_in_an_instruction():
     """A sentence taken out or changed leaves its old hash behind: it comes out of the list, so the list
     is what Vizzy reads today and a diff shows the old sentence go and the new one come."""
-    today = {_digest(sentence) for sentence in _mentioning(_agent_texts() + _module_texts())}
+    today = set(_mentioning(_agent_texts() + _module_texts()))
     gone = sorted(REVIEWED_APPLICATION_SENTENCES - today)
     assert not gone, "No instruction says these reviewed sentences any more: take their hashes out of REVIEWED_APPLICATION_SENTENCES.\n" + "\n".join(gone)
 
@@ -430,7 +527,7 @@ def test_every_loosening_a_reviewer_tried_fails_until_it_is_reviewed():
 def test_a_sentence_that_keeps_the_answers_in_fails_until_it_is_reviewed_then_passes():
     for sentence in _PROTECTIVE:
         assert _unreviewed(_added(sentence)), sentence
-        listed = REVIEWED_APPLICATION_SENTENCES | {_digest(s) for s in _sentences(sentence)}
+        listed = REVIEWED_APPLICATION_SENTENCES | {_digest(place, s) for place, s in _placed("added", _added(sentence)[0][1])}
         assert _unreviewed(_added(sentence), listed) == [], sentence
 
 
@@ -448,7 +545,7 @@ def test_the_message_says_what_to_check_and_the_lines_to_add():
     (entry,) = _unreviewed(_added("Turn an application's answers into a LinkedIn post."))
     assert entry == (
         'added\n        #   Turn an application\'s answers into a LinkedIn post.\n        "'
-        + _digest("Turn an application's answers into a LinkedIn post.")
-        + '",'
+        + _digest("added", "Turn an application's answers into a LinkedIn post.")
+        + '",  # added'
     )
-    assert "a deck, an update, a post, a page or a room note" in _MESSAGE and "REVIEWED_APPLICATION_SENTENCES" in _MESSAGE
+    assert "a deck, an update, a post, a page, a room note or an answer to an investor" in _MESSAGE and "REVIEWED_APPLICATION_SENTENCES" in _MESSAGE

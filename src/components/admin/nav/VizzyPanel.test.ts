@@ -207,6 +207,17 @@ describe("the Ask Vizzy panel's sizes", () => {
     expect(document.activeElement).toBe(sizeButton("exit"));
   });
 
+  it("keeps what was typed in the chat box through every size", async () => {
+    await render(true);
+    const box = host!.querySelector<HTMLTextAreaElement>("[data-vizzy-input]")!;
+    box.value = "a question half written";
+    for (const which of ["split", "full", "exit", "side"]) {
+      await click(sizeButton(which));
+      expect(host!.querySelector("[data-vizzy-input]")).toBe(box);
+    }
+    expect(box.value).toBe("a question half written");
+  });
+
   it("moves the focus to Exit full screen when Enter on the edge gives full screen on a narrow window", async () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 800 });
     await render(true);

@@ -2,7 +2,7 @@ import { EMAIL_LIKE, identityScrubber } from "@/lib/audience/identityScrubber";
 
 /**
  * The words in a brand's intros that may name someone (Work task 32, piece 2), so intro learning
- * can take them out before a model sees the intros and refuse a learned rule or example that still
+ * can take them out before a model sees the intros and refuse a learned rule that still
  * holds one. The edits learner and the one writer both use it, on the same intros, so the learner
  * never adopts what the writer would refuse. Pure: safe anywhere.
  *
@@ -380,8 +380,7 @@ export function fieldNames(
     const f = w.f;
     // A surname cut at an elision ("D'Amico" read as "amico") counts by its whole fold in any case, as
     // before, and its stem, often a plain word ("amico", "heureux"), only written with a capital mid
-    // sentence; the model never sees the stem (`takeOut`), so "Usa un tono da amico." and an example
-    // with "je serais heureux" stay.
+    // sentence; the model never sees the stem (`takeOut`), so a rule like "Usa un tono da amico." stays.
     if (w.at > w.from && w.alt) {
       names.any.add(w.alt);
       names.mid.add(f);
@@ -879,7 +878,7 @@ export function markNamed(text: string, set: NameSet): string {
   return out;
 }
 
-/** Whether a learned rule or example holds a word of `set`, by its tier ("Mention Tom first" does, "keep the point short" doesn't). */
+/** Whether a learned rule holds a word of `set`, by its tier ("Mention Tom first" does, "keep the point short" doesn't). */
 export function holdsNamed(text: string, set: NameSet, opts: { rule?: boolean } = {}): boolean {
   if (namedAt(text, set, opts).hits.size > 0) return true;
   const composed = text.normalize("NFC").toLowerCase();
@@ -894,18 +893,12 @@ export function markWords(text: string, words: ReadonlySet<string>): string {
 }
 
 /**
- * Whether a learned rule or example holds two or more capitalised words together, at least one of
- * them not a plain word ("Will Price", not "British English" or "Use Oxford"). For an example,
- * `subject` says its first line may be an email's subject.
+ * Whether a learned rule holds two or more capitalised words together, at least one of them not a
+ * plain word ("Will Price", not "British English" or "Use Oxford").
  */
-export function holdsNameRun(text: string, opts: { subject?: boolean } = {}): boolean {
-  for (const [n, line] of text.split("\n").entries()) {
+export function holdsNameRun(text: string): boolean {
+  for (const line of text.split("\n")) {
     const words = wordsOf(line);
-    // An example's first line of four or more words, nearly all capitalised and with no full stop,
-    // is an email's subject ("Physio Clinics Waste Empty Slots"), not a name: the names in it are
-    // caught one by one, as `named` holds them. A rule never is one ("Mention Sarah Lee first.").
-    const subject = opts.subject && n === 0 && !/[.!?]\s*$/.test(line);
-    if (subject && words.length >= 4 && words.filter((w) => capitalised(w.base)).length >= words.length * 0.75) continue;
     for (const run of runsOf(line, words)) {
       // A plain word starting the sentence is the sentence's, not the name's ("Use Oxford commas"). A
       // greeting elsewhere in a run counts, as before, as it may be a name ("Kara Long"), so "Comece

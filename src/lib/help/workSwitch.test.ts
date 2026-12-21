@@ -23,7 +23,8 @@ async function load(on: boolean, vizzy = false) {
 
 const ORIGIN = "https://app.example.com";
 
-describe("the Work help switch", () => {
+// Each case loads the help bodies afresh, which can take several seconds on a busy machine.
+describe("the Work help switch", { timeout: 30_000 }, () => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });

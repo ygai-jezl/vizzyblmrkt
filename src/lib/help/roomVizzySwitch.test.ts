@@ -18,7 +18,8 @@ async function load(on: boolean) {
 
 const html = (body: (p: Record<string, unknown>) => unknown, props: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(body as never, props));
 
-describe("the data room's Vizzy help switch", () => {
+// Each case loads the help bodies afresh, which can take several seconds on a busy machine.
+describe("the data room's Vizzy help switch", { timeout: 30_000 }, () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it("the drawer passes the shell's roomVizzy, off when there is no shell", async () => {

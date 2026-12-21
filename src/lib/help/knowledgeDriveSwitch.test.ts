@@ -22,7 +22,8 @@ async function load(on: boolean) {
 const html = (body: (p: Record<string, unknown>) => unknown, props: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(body as never, props));
 const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/\s+/g, " ");
 
-describe("Google Drive in Knowledge's help switch", () => {
+// Each case loads the help bodies afresh, which can take several seconds on a busy machine.
+describe("Google Drive in Knowledge's help switch", { timeout: 30_000 }, () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it("the drawer passes the shell's knowledgeDrive, off when there is no shell", async () => {

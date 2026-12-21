@@ -1,6 +1,8 @@
 import { H1, H2, H3, Lead, P, UL } from "@/components/developers/Doc";
 import { Messages, NextPage, Open, Warning } from "@/components/help/blocks";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
+import { isVizzyPanelSizesEnabled } from "@/lib/nav/flags";
+import { VIZZY_PANEL_WORDS as VP } from "@/lib/nav/vizzyPanelWords";
 import { isOnboardingEnabled, isOnboardingVoiceEnabled } from "@/lib/onboarding/flags";
 import { isNextActionCardEnabled } from "@/lib/nextAction/flags";
 import { NEXT_ACTION_WORDS } from "@/lib/nextAction/words";
@@ -19,13 +21,15 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * sidebar's Coming up works for a brand that answered on the welcome. With Vizzy's card on Home
  * (`nextActionCard`), #next-action says how Your next action works: the steps and their why, the
  * buttons, a quick question's answer waiting in About your business, Dismiss, Show another, when a
- * new card comes, and the messages it shows.
+ * new card comes, and the messages it shows. With the panel's sizes on (`vizzySizes`, Work task 38),
+ * Ask Vizzy says how to make the panel wider: its edge, Split screen, then Full screen.
  */
 export default function GetSetUpHelp({
   ideaWords = isIdeaWordsEnabled(),
   onboarding = isOnboardingEnabled(),
   onboardingVoice = isOnboardingVoiceEnabled(),
   nextActionCard = isNextActionCardEnabled(),
+  vizzySizes = isVizzyPanelSizesEnabled(),
 }: HelpBodyProps = {}) {
   return (
     <article>
@@ -310,6 +314,15 @@ export default function GetSetUpHelp({
         Vizzy is the assistant inside YouGrow. Ask it &quot;What should I set up first?&quot; and it reads where you are. It
         drafts things for you, and nothing goes live until you publish it.
       </P>
+      {vizzySizes ? (
+        <P>
+          Press <strong>Ask Vizzy</strong> (⌘J) to open Vizzy beside any page. Need more room? Drag the panel&apos;s left edge
+          to make it wider, or press <strong>{VP.split}</strong> in its header to give the page and Vizzy half each. In split
+          screen, <strong>{VP.full}</strong> gives Vizzy all the space beside the sidebar, and <strong>{VP.exitFull}</strong>{" "}
+          brings the page back as you left it. From the keyboard, Tab to the edge: the arrow keys change its width and Enter
+          switches split screen. This browser remembers your width and split screen for next time.
+        </P>
+      ) : null}
       <H3>Something not working?</H3>
       <P>
         Start with <Open href="/help/troubleshooting">Why isn&apos;t this working?</Open>

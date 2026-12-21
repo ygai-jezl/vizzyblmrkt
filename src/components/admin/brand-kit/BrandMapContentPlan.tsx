@@ -10,16 +10,21 @@ import {
   ENTRY_STATUS,
   GO_TO_NEXT_UP,
   IN_NEXT_UP,
+  NEXT_UP_CHANGED_EVENT,
   NOT_ARTICLES_LABEL,
   PLAN_APPROVED_CHOOSING_NOTE,
   PLAN_APPROVED_EVENT,
   PLAN_APPROVED_NOTE,
   PLAN_APPROVED_QUIET_NOTE,
+  PLAN_ENTRY_CHANGED_EVENT,
+  STATUS_TONE,
   THIS_WEEK,
   actFailedText,
   hubLine,
   madeNote,
+  newerPlan,
   planErrorText,
+  type StatusTone,
 } from "./contentPlanMessages";
 import { EntryAction } from "./PlanEntryActions";
 
@@ -138,6 +143,14 @@ function PillarSlots({ pillarId, canEdit, busy, onEdit }: { pillarId: string; ca
   );
 }
 
+/** The dot beside an entry's status: words, not a border, so it doesn't read as a button. */
+const STATUS_DOT: Record<StatusTone, string> = {
+  todo: "bg-amber-500",
+  doing: "bg-blue-500",
+  done: "bg-emerald-500",
+  out: "bg-neutral-400",
+};
+
 /** Next up is above the tabs: scroll it into view. */
 const showNextUp = () => document.getElementById("next-up")?.scrollIntoView({ behavior: "smooth", block: "start" });
 
@@ -157,6 +170,21 @@ export function BrandMapContentPlan({ canEdit, programmes = null }: { canEdit: b
   useEffect(() => {
     void load();
   }, [load]);
+
+  // From plan to article: when Next up chooses, skips or acts, read the plan again so In Next up and
+  // each status match it without a reload. A failed read leaves the plan and its note as they are.
+  const acts = Boolean(view?.actions);
+  useEffect(() => {
+    if (!acts) return;
+    const reread = () => {
+      void api<Reply>(PLAN).then((r) => {
+        const read = r.ok ? r.data.plan : null;
+        if (read) setView((shown) => newerPlan(shown, read));
+      });
+    };
+    window.addEventListener(NEXT_UP_CHANGED_EVENT, reread);
+    return () => window.removeEventListener(NEXT_UP_CHANGED_EVENT, reread);
+  }, [acts]);
 
   /** Run a request; on success show the plan it sends back, else say why and read it again. */
   async function run(path: string, init: RequestInit, done?: (data: Reply) => string): Promise<boolean> {
@@ -193,7 +221,10 @@ export function BrandMapContentPlan({ canEdit, programmes = null }: { canEdit: b
     const r = await api<{ ok?: boolean; link?: string; error?: string }>(`${PLAN}/entry`, { method: "POST", body: JSON.stringify({ slotId, action }) });
     if (!r.ok) return actFailedText(r.data);
     if (action === "refresh" && r.data.link) window.location.href = r.data.link;
-    else await load();
+    else {
+      await load();
+      window.dispatchEvent(new Event(PLAN_ENTRY_CHANGED_EVENT));
+    }
     return null;
   }
 
@@ -224,7 +255,12 @@ export function BrandMapContentPlan({ canEdit, programmes = null }: { canEdit: b
           {e.live.length && e.action !== "write" ? <span className={HINT}> ({e.live.length} live)</span> : null}
         </span>
         <span className={HINT}>{e.action === "write" ? `${PAGE_KIND_LABEL[e.kind]} · ${e.stage}` : e.action}</span>
-        {e.now ? <span className="rounded border border-neutral-300 px-1.5 text-[11px] dark:border-neutral-700">{ENTRY_STATUS[e.now.status]}</span> : null}
+        {e.now ? (
+          <span className="inline-flex items-center gap-1 text-xs text-neutral-600 dark:text-neutral-400">
+            <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${STATUS_DOT[STATUS_TONE[e.now.status]]}`} />
+            {ENTRY_STATUS[e.now.status]}
+          </span>
+        ) : null}
         {e.inNextUp ? (
           <button type="button" className="text-[11px] text-blue-700 underline dark:text-blue-300" onClick={showNextUp}>
             {IN_NEXT_UP}

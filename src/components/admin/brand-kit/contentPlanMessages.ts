@@ -59,6 +59,15 @@ export function hubLine(p: Pick<ViewPillar, "hub">): string {
 export const PLAN_APPROVED_EVENT = "yougrow:content-plan-approved";
 /** The window event that opens a Brand map tab from outside the tabs (Next up's See the plan). */
 export const SHOW_TAB_EVENT = "yougrow:brand-map-tab";
+/** The window event Next up sends when its picks change (chosen, skipped or acted on), so the plan reads itself again. */
+export const NEXT_UP_CHANGED_EVENT = "yougrow:next-up-changed";
+/** The window event the plan sends when an entry is combined from it, so Next up reads its picks again. */
+export const PLAN_ENTRY_CHANGED_EVENT = "yougrow:content-plan-entry-changed";
+
+/** A plan read in the background replaces the one shown only when it is no older: a save may have landed first. */
+export function newerPlan<T extends { rev: number }>(shown: T | null, read: T): T {
+  return !shown || read.rev >= shown.rev ? read : shown;
+}
 
 export const PLAN_APPROVED_CHOOSING_NOTE = "Approved. Next up is choosing this week's picks from it now.";
 export const GO_TO_NEXT_UP = "Go to Next up";
@@ -88,6 +97,21 @@ export const ENTRY_STATUS: Record<EntryNow["status"], string> = {
   combined: "Combined",
   skipped: "Skipped for now",
   gone: "No longer on your map",
+};
+
+/** How each status is marked beside its words: still to do, under way, done, or out of the plan for now. */
+export type StatusTone = "todo" | "doing" | "done" | "out";
+export const STATUS_TONE: Record<EntryNow["status"], StatusTone> = {
+  to_write: "todo",
+  due_refresh: "todo",
+  combine: "todo",
+  writing: "doing",
+  refresh_running: "doing",
+  refresh_ready: "doing",
+  live: "done",
+  combined: "done",
+  skipped: "out",
+  gone: "out",
 };
 
 /** The line at the top of each Next up pick. */

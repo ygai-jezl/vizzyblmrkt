@@ -9,7 +9,16 @@ import { THEM_ON_QUESTION } from "@/lib/nextUp/chipText";
 import { FoundTrays, type RunView } from "./FoundTrays";
 import { PAGE_KIND_LABEL } from "@/lib/types/contentStrategy";
 import { CombineSteps, StartRefreshButton, WriteItButton, type Act } from "@/components/admin/brand-kit/PlanEntryActions";
-import { NEXT_UP_FROM_PLAN, PICK_KIND_SAID, PLAN_APPROVED_EVENT, SEE_THE_PLAN, SHOW_TAB_EVENT, actFailedText } from "@/components/admin/brand-kit/contentPlanMessages";
+import {
+  NEXT_UP_CHANGED_EVENT,
+  NEXT_UP_FROM_PLAN,
+  PICK_KIND_SAID,
+  PLAN_APPROVED_EVENT,
+  PLAN_ENTRY_CHANGED_EVENT,
+  SEE_THE_PLAN,
+  SHOW_TAB_EVENT,
+  actFailedText,
+} from "@/components/admin/brand-kit/contentPlanMessages";
 import { AutopilotSettingsCard } from "./AutopilotSettingsCard";
 
 /**
@@ -359,6 +368,27 @@ function NextUpCard({
     };
   }, []);
 
+  /** Show Next up's new picks. From plan to article: the plan reads itself again, so its In Next up marks match. */
+  const picked = (next: NextUpDoc | null) => {
+    setCurrent(next);
+    if (planActions) window.dispatchEvent(new Event(NEXT_UP_CHANGED_EVENT));
+  };
+
+  // From plan to article: an entry combined on the plan leaves Next up's picks too, so read them again.
+  useEffect(() => {
+    if (!planActions) return;
+    const reread = () => {
+      void fetch("/api/admin/brand-kit/autopilot/next-up")
+        .then((r) => (r.ok ? (r.json() as Promise<{ nextUp: NextUpDoc | null }>) : null))
+        .then((d) => {
+          if (d) setCurrent(d.nextUp);
+        })
+        .catch(() => undefined);
+    };
+    window.addEventListener(PLAN_ENTRY_CHANGED_EVENT, reread);
+    return () => window.removeEventListener(PLAN_ENTRY_CHANGED_EVENT, reread);
+  }, [planActions]);
+
   const choose = async () => {
     setBusy(true);
     setMessage("Choosing. It reads your brand map, what you made, competitors and Google: about half a minute.");
@@ -366,7 +396,7 @@ function NextUpCard({
     const body = res ? ((await res.json().catch(() => ({}))) as { nextUp?: NextUpDoc; error?: string }) : {};
     setBusy(false);
     if (res?.ok && body.nextUp) {
-      setCurrent(body.nextUp);
+      picked(body.nextUp);
       setMessage(null);
       return;
     }
@@ -405,7 +435,7 @@ function NextUpCard({
     }).catch(() => null);
     const body = res ? ((await res.json().catch(() => ({}))) as { nextUp?: NextUpDoc | null; link?: string; error?: string }) : {};
     if (!res?.ok) return actFailedText(body);
-    if (body.nextUp !== undefined) setCurrent(body.nextUp);
+    if (body.nextUp !== undefined) picked(body.nextUp);
     if (action === "refresh" && body.link) window.location.href = body.link;
     return null;
   };
@@ -416,7 +446,7 @@ function NextUpCard({
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ questionId: pick.questionId, ...(reason.trim() ? { reason: reason.trim() } : {}) }),
     }).catch(() => null);
-    if (res?.ok) setCurrent(((await res.json()) as { nextUp: NextUpDoc | null }).nextUp);
+    if (res?.ok) picked(((await res.json()) as { nextUp: NextUpDoc | null }).nextUp);
   };
 
   /** A close pick: add it to the live article (then open it), or write it anyway (it stays, without the mark). */
@@ -428,7 +458,7 @@ function NextUpCard({
     }).catch(() => null);
     const body = res ? ((await res.json().catch(() => ({}))) as { nextUp?: NextUpDoc | null; link?: string; error?: string }) : {};
     if (res?.ok) {
-      if (body.nextUp !== undefined) setCurrent(body.nextUp);
+      if (body.nextUp !== undefined) picked(body.nextUp);
       if (action === "add" && body.link) window.location.href = body.link;
       return null;
     }

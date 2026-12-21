@@ -29,6 +29,8 @@ const member = { ...admin, userId: "usr_member", role: "member" };
 const otherBrand = { ...admin, tenantId: "ten_B", userId: "usr_other" };
 const ZONE = "0123456789abcdef0123456789abcdef";
 const TOKEN = "made-up-cloudflare-token-0000000000";
+/** The day after the 20 Nov the live read asks for: how a day is read depends on how long ago it was. */
+const T0 = "2026-11-21T10:00:00.000Z";
 
 const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const PROBE_OK = { data: { viewer: { zones: [{ httpRequests1dGroups: [] }] } }, errors: null };
@@ -73,6 +75,7 @@ beforeEach(() => {
   session.getAdminContext.mockResolvedValue(admin);
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -147,6 +150,10 @@ describe("the connector routes", () => {
   });
 
   it("let a member read live only with the members grant", async () => {
+    // Cloudflare's visits by people reach back about 31 days, so the route reads T0's clock and
+    // the test doesn't age as the calendar moves on.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(T0));
     const id = await connected();
     session.getAdminContext.mockResolvedValue(member);
     expect((await calls(id).live()).status).toBe(403);

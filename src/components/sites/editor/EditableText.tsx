@@ -157,6 +157,13 @@ export function EditableText({
   );
 }
 
+/**
+ * The form's and Check your status's buttons in the page's look as it is now: the server drew them
+ * in the look the draft had when the page opened, so a look changed since repaints them here.
+ */
+export const FORM_BUTTON_CSS = `.ygp-waitlist button[type=submit]{background:var(--yg-accent)!important}
+.ygp-status button[type=submit]{background:var(--yg-accent)!important}`;
+
 /** The editor's own styles for its fields, scoped to the page it draws. */
 export const EDITOR_CSS = `
 .yge-field{position:relative;display:inline}
@@ -170,6 +177,5 @@ export const EDITOR_CSS = `
 .ygp .ygp-faq-q{margin:0;font-weight:600}
 .ygp .ygp-faq-item p{margin:8px 0 0}
 .ygp .ygp-faq-item p.ygp-faq-q{margin:0}
-.ygp-waitlist button[type=submit]{background:var(--yg-accent)!important}
-.ygp-status button[type=submit]{background:var(--yg-accent)!important}
+${FORM_BUTTON_CSS}
 `;

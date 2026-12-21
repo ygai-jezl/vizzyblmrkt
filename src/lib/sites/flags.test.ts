@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   isSitesBlocksEnabled,
+  isSitesCanvasEnabled,
   isSitesComponentsEnabled,
   isSitesEditorDoorEnabled,
   isSitesEditorEnabled,
@@ -199,6 +200,22 @@ describe("the full page editor", () => {
     for (const v of NOT_ON) {
       vi.stubEnv("SITES_FULL_EDITOR_ENABLED", v);
       expect(isSitesFullEditorEnabled(), JSON.stringify(v)).toBe(false);
+    }
+  });
+});
+
+describe("the page canvas", () => {
+  it("needs the editor on, and is on only at exactly \"true\"", () => {
+    vi.stubEnv("SITES_CANVAS_ENABLED", "true");
+    expect(isSitesCanvasEnabled()).toBe(false);
+    for (const k of ["SITES_PAGES_ENABLED", "SITES_LOOKS_ENABLED", "SITES_BLOCKS_ENABLED", "SITES_PUBLISH_ENABLED", "SITES_EDITOR_ENABLED"]) vi.stubEnv(k, "true");
+    expect(isSitesCanvasEnabled()).toBe(true);
+    vi.stubEnv("SITES_EDITOR_ENABLED", "");
+    expect(isSitesCanvasEnabled()).toBe(false);
+    vi.stubEnv("SITES_EDITOR_ENABLED", "true");
+    for (const v of NOT_ON) {
+      vi.stubEnv("SITES_CANVAS_ENABLED", v);
+      expect(isSitesCanvasEnabled(), JSON.stringify(v)).toBe(false);
     }
   });
 });

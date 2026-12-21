@@ -50,6 +50,7 @@ export function drawerBodyProps(shell: ReturnType<typeof useShell>): Required<He
     applicationsVizzy: shell?.applicationsVizzy ?? false,
     vizzySites: shell?.vizzySites ?? false,
     sitesFullEditor: shell?.sitesFullEditor ?? false,
+    sitesCanvas: shell?.sitesCanvas ?? false,
     timeline: shell?.timeline ?? false,
     vizzyFields: shell?.vizzyFields ?? false,
     vizzyTextFields: shell?.vizzyTextFields ?? false,

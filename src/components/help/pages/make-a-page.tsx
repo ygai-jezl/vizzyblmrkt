@@ -6,9 +6,9 @@ import type { HelpBodyProps } from "@/lib/help/pages";
 import { ideaWord } from "@/lib/nav/terms";
 import { place } from "@/lib/nav/places";
 import { PAGE_LOOK_WORDS } from "@/lib/looks/words";
-import { CHECK_WORDS, checkLine, PAGE_CARD_WORDS, PAGE_PICTURE_WORDS, SITE_EDITOR_WORDS, SITE_PAGE_ERRORS, SITE_PAGE_WORDS, sitePageLine } from "@/lib/sites/words";
+import { canvasLine, CHECK_WORDS, checkLine, PAGE_CARD_WORDS, PAGE_PICTURE_WORDS, SITE_CANVAS_WORDS, SITE_EDITOR_WORDS, SITE_PAGE_ERRORS, SITE_PAGE_WORDS, sitePageLine } from "@/lib/sites/words";
 import { PAGE_PICTURE_LIMITS, PAGE_PICTURES_BUDGET } from "@/lib/sites/blocks/pictures";
-import { isSitesFullEditorEnabled, isVizzySitesEnabled } from "@/lib/sites/flags";
+import { isSitesCanvasEnabled, isSitesFullEditorEnabled, isVizzySitesEnabled } from "@/lib/sites/flags";
 import { HIDEABLE_BLOCKS, type HideableKind } from "@/lib/sites/blocks/schema";
 import { CARD_WORDS, EDITOR_WORDS, LOOK_REASONS, WAY_IN_WORDS } from "@/lib/sites/vizzy/words";
 import { CREDIT_ACTIONS } from "@/lib/plans/credits";
@@ -26,10 +26,18 @@ import { CREDIT_ACTIONS } from "@/lib/plans/credits";
  * arranging the page (add, move, hide, remove, by mouse and by keyboard), the Leaderboard's and
  * Status check's rules, Tablet, page pictures (made smaller and stripped of their details, public,
  * described, copied from Images), the Image band, View a version, and their messages.
+ * With SITES_CANVAS_ENABLED (`sitesCanvas`, Work task 25), the page canvas: where it opens, sizes,
+ * zoom, the look, asking Vizzy about a block, Edit by hand and the way back.
  */
-export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzySites = isVizzySitesEnabled(), sitesFullEditor = isSitesFullEditorEnabled() }: HelpBodyProps = {}) {
+export default function MakeAPageHelp({
+  ideaWords = isIdeaWordsEnabled(),
+  vizzySites = isVizzySitesEnabled(),
+  sitesFullEditor = isSitesFullEditorEnabled(),
+  sitesCanvas = isSitesCanvasEnabled(),
+}: HelpBodyProps = {}) {
   const full = sitesFullEditor;
   const W = SITE_EDITOR_WORDS;
+  const C = SITE_CANVAS_WORDS;
   const w = ideaWord(ideaWords);
   const sending = place("sending");
   const credits = (id: string) => CREDIT_ACTIONS.find((a) => a.id === id)?.credits ?? 0;
@@ -355,6 +363,49 @@ export default function MakeAPageHelp({ ideaWords = isIdeaWordsEnabled(), vizzyS
             free. Only admins can ask Vizzy to write or change a page. Vizzy writes a limited number of drafts an hour for each brand,
             so if it says to wait, ask again a little later.
           </P>
+        </>
+      ) : null}
+
+      {sitesCanvas ? (
+        <>
+          <H2 id="canvas">See it on the canvas</H2>
+          <P>
+            The canvas shows the draft at full size in the main pane, with the Vizzy panel beside it. Press{" "}
+            <strong>{C.open}</strong> on the Your page card of the {w.own} <strong>Page &amp; widget</strong> tab, or beside{" "}
+            <strong>{SITE_PAGE_WORDS.edit}</strong> on the page
+            {vizzySites ? <>, or on the card Vizzy shows once it has written or changed the page</> : null}.
+          </P>
+          <UL>
+            <li>
+              <strong>{W.desktop}</strong>, <strong>{W.tablet}</strong> and <strong>{W.phone}</strong> draw the page at that size.{" "}
+              <strong>{C.zoomOut}</strong> and <strong>{C.zoomIn}</strong> under the page change the zoom, and <strong>{C.fit}</strong>{" "}
+              fits the page to the pane again.
+            </li>
+            <li>
+              <strong>{C.look}</strong> changes the page&apos;s look, as <strong>{W.look}</strong> does in the editor. It saves by itself,
+              and the saved line beside it says when.
+            </li>
+            {vizzySites ? (
+              <li>
+                Click a block and ask Vizzy about it on its bar. Vizzy&apos;s changes show on the canvas as they land, with the line{" "}
+                <strong>{C.adopted}</strong>
+              </li>
+            ) : null}
+            <li>
+              <strong>{C.editByHand}</strong> opens the editor, to change words yourself. <strong>{SITE_PAGE_WORDS.preview}</strong> and{" "}
+              <strong>{SITE_PAGE_WORDS.publish}</strong> work as they do on the page.
+            </li>
+            <li>The canvas is a preview, so its form and links don&apos;t work there. To try the form, use Preview.</li>
+            <li>Press ✕ or Escape to go back to where you opened it.</li>
+          </UL>
+          {vizzySites ? (
+            <Messages
+              rows={[
+                [canvasLine(C.byHand, { block: "How it works" }), <>Vizzy writes only some blocks. Change this one with {C.editByHand}.</>],
+                [C.waiting, <>Vizzy changed the draft while your look change was still saving. Reload to see both.</>],
+              ]}
+            />
+          ) : null}
         </>
       ) : null}
 

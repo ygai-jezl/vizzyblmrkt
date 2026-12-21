@@ -30,6 +30,8 @@ const RULES: Array<[RegExp, string]> = [
   [/^\/admin\/launches\/[^/]+\/(journey|emails|broadcasts)/, "/help/launch-and-waitlist#welcome"],
   // An idea's page exists only while SITES_EDITOR_ENABLED is on, which is when /help/make-a-page is served.
   [/^\/admin\/launches\/[^/]+\/page/, "/help/make-a-page"],
+  // The page canvas (SITES_CANVAS_ENABLED, which needs the editor): Make a page has its section.
+  [/^\/admin\/launches\/[^/]+\/canvas/, "/help/make-a-page"],
   [/^\/admin\/launches\/[^/]+\/widget/, "/help/launch-and-waitlist#share"],
   [/^\/admin\/launches/, "/help/launch-and-waitlist"],
   // Content › Raise kit exists only while RAISE_KIT_ENABLED is on, which is when its help page is served.

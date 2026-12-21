@@ -5,7 +5,8 @@ import { originFromHeaders } from "@/lib/http/origin";
 import { platformOrigin } from "@/lib/platform/origin";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { ideaWord } from "@/lib/nav/terms";
-import { isSitesEditorEnabled, isSitesFullEditorEnabled } from "@/lib/sites/flags";
+import { isSitesCanvasEnabled, isSitesEditorEnabled, isSitesFullEditorEnabled } from "@/lib/sites/flags";
+import { canvasHref } from "@/lib/sites/canvas";
 import { pageAddress, previewAddress, sitePageView } from "@/lib/sites/pages/admin";
 import { runPageChecks } from "@/lib/sites/pages/checkRunner";
 import { canAskVizzyForPages } from "@/lib/sites/vizzy/access";
@@ -23,7 +24,8 @@ export const dynamic = "force-dynamic";
  * Publish, Preview and Versions. `?edit=1` opens straight into the editor for an admin. Where Vizzy
  * can change this brand's pages (VIZZY_SITES_ENABLED and site_build), a block can be selected and
  * asked about. In the full editor (SITES_FULL_EDITOR_ENABLED) blocks are selected and moved with or
- * without Vizzy. Before Make a page there is nothing here, so it goes back to the widget tab.
+ * without Vizzy. With the page canvas (SITES_CANVAS_ENABLED) Open canvas sits beside Edit page.
+ * Before Make a page there is nothing here, so it goes back to the widget tab.
  */
 export default async function LaunchSitePage({ params, searchParams }: { params: Promise<{ campaignId: string }>; searchParams: Promise<{ edit?: string | string[] }> }) {
   if (!isSitesEditorEnabled()) notFound();
@@ -55,6 +57,7 @@ export default async function LaunchSitePage({ params, searchParams }: { params:
       previewUrl={previewAddress(here, ctx.tenantId, campaign.id)}
       vizzy={askVizzy ? { idea: campaign.waitlistName, credits: CURRENT_CREDIT_TABLE.page_block_change } : null}
       full={isSitesFullEditorEnabled()}
+      canvas={isSitesCanvasEnabled() ? canvasHref(campaign.id) : null}
     />
   );
 }

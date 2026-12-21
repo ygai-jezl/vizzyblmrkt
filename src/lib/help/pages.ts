@@ -95,6 +95,8 @@ export interface HelpBodyProps {
   vizzySites?: boolean;
   /** An idea's page is arranged in the full editor: every block, add, move, hide, remove, Tablet (isSitesFullEditorEnabled()). */
   sitesFullEditor?: boolean;
+  /** An idea's page opens on the page canvas, beside the Vizzy panel (isSitesCanvasEnabled()). */
+  sitesCanvas?: boolean;
   /** A person's page has a timeline (isTimelineEnabled()). */
   timeline?: boolean;
   /** Vizzy reads people's fields and suggests changes (isVizzyFieldsEnabled()). */

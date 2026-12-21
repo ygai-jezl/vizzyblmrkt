@@ -568,6 +568,7 @@ describe("links into the help", () => {
     expect(helpFor("/admin/account")).toBe("/help/email-sending");
     expect(helpFor("/admin/account/connections")).toBe("/help/connected-accounts");
     expect(helpFor("/admin/launches/c1/invites")).toBe("/help/invite-your-waitlist");
+    expect(helpFor("/admin/launches/c1/canvas")).toBe("/help/make-a-page");
     expect(helpFor("/admin/workspace/w1/curate/grounding")).toBe("/help/programmes-and-knowledge#knowledge");
     expect(helpFor("/admin/workspace/w1/curate/idea-board")).toBe("/help/write-and-schedule#scrapbook");
     expect(helpFor("/admin/workspace/w1/curate")).toBe("/help/write-and-schedule#scrapbook");

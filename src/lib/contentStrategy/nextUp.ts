@@ -5,7 +5,7 @@ import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { CloseTo, RepeatPair } from "@/lib/types/autopilot";
 import { BrandMapPageSchema, type BrandMapPage } from "@/lib/types/brandMapPage";
 import { NOT_ARTICLE_KINDS, type ContentPlan, type ContentSlot, type PickSlot, type RoadmapEntry } from "@/lib/types/contentStrategy";
-import { isContentStrategyNextUpEnabled } from "./flags";
+import { isContentPlanActionsEnabled, isContentStrategyNextUpEnabled } from "./flags";
 import { questionsNow, questionTexts, type QuestionDeps } from "./questions";
 import { combineId, isSlotSkipped } from "./roadmap";
 import { readContentStrategy } from "./store";
@@ -39,7 +39,8 @@ export function pickSlotOf(plan: ContentPlan, slot: ContentSlot, entry: RoadmapE
   return { id: slot.id, title: slot.title, pillar: plan.pillars.find((p) => p.id === slot.pillarId)?.name ?? null, kind: slot.kind, stage: slot.stage, action: entry.action, week: entry.week };
 }
 
-async function pageRows(ctx: TenantContext, ids: string[], deps: RoadmapDeps): Promise<Map<string, BrandMapPage>> {
+/** The brand map page rows named, parsed; a row that is gone or unreadable is left out. */
+export async function pageRows(ctx: TenantContext, ids: string[], deps: RoadmapDeps): Promise<Map<string, BrandMapPage>> {
   const repo = forTenant(ctx, deps.db).brandMapPages;
   const out = new Map<string, BrandMapPage>();
   await Promise.all(
@@ -52,7 +53,7 @@ async function pageRows(ctx: TenantContext, ids: string[], deps: RoadmapDeps): P
   return out;
 }
 
-const titleOf = (p: BrandMapPage) => (p.title || p.primaryQuestion || p.url || "Untitled").slice(0, 200);
+export const titleOf = (p: BrandMapPage) => (p.title || p.primaryQuestion || p.url || "Untitled").slice(0, 200);
 
 /**
  * The question ids of every slot a person skipped a pick of lately, or that an active run holds
@@ -76,6 +77,7 @@ export async function roadmapCandidates(
   deps: RoadmapDeps = {},
 ): Promise<Candidate[]> {
   const max = opts.max ?? MAX_ROADMAP;
+  const oneArticle = isContentPlanActionsEnabled();
   const slots = new Map(plan.slots.map((s) => [s.id, s] as const));
   const entries = plan.roadmap.filter((e) => slots.has(e.slotId) && !NOT_ARTICLE_KINDS.has(slots.get(e.slotId)!.kind)).slice(0, ENTRIES_READ);
   const mine = entries.map((e) => slots.get(e.slotId)!);
@@ -96,6 +98,9 @@ export async function roadmapCandidates(
     const s = slots.get(e.slotId)!;
     // One article per slot: a skip of any of its picks, or a run holding one of its questions, holds the slot.
     if (isSlotSkipped(s, opts.exclude)) continue;
+    // One article per slot (CONTENT_PLAN_ACTIONS_ENABLED): once one of a write's questions is planned
+    // or drafted, its article is under way and briefed with the rest, so none is offered on its own.
+    if (e.action === "write" && oneArticle && s.questionIds.some((id) => ["planned", "drafted"].includes(questions.get(id)?.state ?? ""))) continue;
     const slot = pickSlotOf(plan, s, e);
     const firstOpen = s.questionIds.map((id) => questions.get(id)).find((q) => q && q.state === "open" && !opts.exclude.has(q.id));
     const asCandidate = (q: NonNullable<typeof firstOpen>, closeTo?: CloseTo): Candidate => ({

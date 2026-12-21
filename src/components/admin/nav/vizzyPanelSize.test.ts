@@ -11,6 +11,7 @@ import {
   PAGE_MIN,
   PANEL_MIN,
   PANEL_WIDTH,
+  panelCanShow,
   parseSize,
   pastFull,
   readSize,
@@ -33,6 +34,16 @@ function memoryStore(start: Record<string, string> = {}) {
     setItem: (k: string, v: string) => void items.set(k, v),
   };
 }
+
+describe("where the panel shows", () => {
+  it("never on Home or the welcome, anywhere else", () => {
+    expect(panelCanShow("/admin")).toBe(false);
+    expect(panelCanShow("/admin/welcome")).toBe(false);
+    expect(panelCanShow("/admin/welcome/voice")).toBe(false);
+    expect(panelCanShow("/admin/work")).toBe(true);
+    expect(panelCanShow("/admin/launches/c1/canvas")).toBe(true);
+  });
+});
 
 describe("the Vizzy panel's width", () => {
   it("starts at today's 380px", () => {

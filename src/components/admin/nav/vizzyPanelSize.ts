@@ -33,6 +33,14 @@ const WIDTH_CEILING = 4000;
 
 export const DEFAULT_SIZE: VizzySize = { mode: "side", width: PANEL_WIDTH };
 
+/**
+ * Where the panel can show at all: never on Home, where Vizzy is the page itself, nor on the
+ * welcome's full screen pages, where ⌘J would open it out of sight.
+ */
+export function panelCanShow(pathname: string): boolean {
+  return pathname !== "/admin" && !pathname.startsWith("/admin/welcome");
+}
+
 const known = (room: number) => Number.isFinite(room) && room > 0;
 
 /** The widest side panel in `room`, the space beside the sidebar: the page keeps PAGE_MIN. */

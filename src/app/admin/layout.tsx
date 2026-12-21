@@ -18,6 +18,7 @@ import { SidebarV2 } from "@/components/admin/nav/SidebarV2";
 import { ShellProvider } from "@/components/admin/nav/ShellProvider";
 import { ToastProvider } from "@/components/admin/toast/Toast";
 import { VizzyPanel } from "@/components/admin/nav/VizzyPanel";
+import { ShellPageColumn } from "@/components/admin/nav/ShellPageColumn";
 import { CommandPalette } from "@/components/admin/nav/CommandPalette";
 import { HowToDrawer } from "@/components/help/HowToDrawer";
 import { isSetupGuideEnabled } from "@/lib/help/flags";
@@ -194,7 +195,7 @@ export default async function AdminLayout({
           work={work}
           reveal={reveal}
         />
-        <div className="flex min-w-0 flex-1 flex-col">
+        <ShellPageColumn>
           <AdminHeader
             names={crumbNames}
             people={people}
@@ -207,7 +208,7 @@ export default async function AdminLayout({
               <WordsProvider ideas={ideaWords}>{children}</WordsProvider>
             </DeveloperDocsProvider>
           </main>
-        </div>
+        </ShellPageColumn>
         {phase2 ? <VizzyPanel /> : null}
         {isSetupGuideEnabled() ? <HowToDrawer /> : null}
         {phase2 ? (

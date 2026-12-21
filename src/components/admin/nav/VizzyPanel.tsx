@@ -10,7 +10,8 @@ import { vizzySuggestions } from "@/lib/nav/vizzy";
 import { personInView } from "@/lib/audience/paths";
 import { ChatPill } from "../chat/ChatPill";
 import { MessageThread } from "../chat/MessageThread";
-import { isHome, useShell } from "./ShellProvider";
+import { useShell } from "./ShellProvider";
+import { panelCanShow } from "./vizzyPanelSize";
 
 const ITEMS = buildNav({
   lifecycle: isLifecycleUiEnabled(),
@@ -30,8 +31,8 @@ export function VizzyPanel() {
   const pathname = usePathname() ?? "/admin";
   const panelRef = useRef<HTMLElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
-  // Nor under the welcome's full screen pages, where ⌘J would open it out of sight.
-  const open = !!shell?.vizzyOpen && !isHome(pathname) && !pathname.startsWith("/admin/welcome");
+  // Not on Home, nor under the welcome's full screen pages, where ⌘J would open it out of sight.
+  const open = !!shell?.vizzyOpen && panelCanShow(pathname);
   const exchange = shell?.chat.exchange;
 
   useEffect(() => {

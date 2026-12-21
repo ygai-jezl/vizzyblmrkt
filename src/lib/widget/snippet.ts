@@ -109,7 +109,7 @@ export function buildEmbedSnippet({
   if (mode === "CHECK") attrs.push(`${EMBED_ATTR.mode}="CHECK"`);
   if (lang) attrs.push(`${EMBED_ATTR.lang}="${escapeAttr(lang)}"`);
   return [
-    "<!-- Vizzybl waitlist widget -->",
+    "<!-- Waitlist form -->",
     `<div ${attrs.join(" ")}></div>`,
     `<script src="${escapeAttr(base + EMBED_SCRIPT_PATH)}" async></script>`,
   ].join("\n");

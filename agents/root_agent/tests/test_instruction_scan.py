@@ -1,4 +1,4 @@
-"""Every instruction Vizzy can get, read sentence by sentence (round 9 R9-5, round 10 R10-3, round 11).
+"""Every instruction Vizzy can get, read sentence by sentence (round 9 R9-5, round 10 R10-3, rounds 11 and 12).
 
 An application's answers may hold the brand's cap table figures, and those stay in the chat
 everywhere but that application's own answers (Cap table figures in application drafts, the one
@@ -12,11 +12,14 @@ answers must be on REVIEWED_APPLICATION_SENTENCES, by a hash of its words (space
 sentence above it so a diff shows it; any other fails with a plain message, until a person has read
 it and added its hash. A sentence mentions an application's answers when it says "application's
 answers", "application's figures", "application's saved answers", "application answers" or
-"application drafts" (singular or plural, with or without the possessive), when it says "answers"
-and also names an application, or when it names `get_raise_application` or
-`answer_raise_application`. So it can't fail open on a new mention, and it never stops a sentence
-that mentions none, such as one about the brand's own app ("the Base44 application's numbers") or
-answers saved for another form.
+"application drafts" (singular or plural, with or without the possessive), when it says "answer",
+"answers" or "cap table" and also names an application, when it names the application's cap table
+list (`capTable`, `application.capTable` or "cap table list") on its own, or when it names
+`get_raise_application` or `answer_raise_application`. So it can't fail open on a new mention, and it
+never stops a sentence that mentions none, such as one about the brand's own app ("the Base44
+application's numbers") or answers saved for another form. One that names an application with
+answer or a cap table for another reason ("Answer questions about the brand's mobile application")
+fails until someone reads it and lists it.
 
 Known limit: a sentence that refers to an application's content without those words ("The
 accelerator form answers may go on the deck's ask slide.", "Saved answers may go in the investor
@@ -36,9 +39,12 @@ _ROOT = Path(__file__).resolve().parent.parent
 # An application's answers or figures by name, or its drafts: "an application's answers", "application figures",
 # "that application's own answers", "application drafts".
 _NAMED = re.compile(r"\bapplications?(?:['’]s?)?\s+(?:saved\s+|own\s+)?(?:answers?|figures?|drafts?)\b", re.IGNORECASE)
-# "answers" (saved or not) count only in a sentence that also names an application.
-_ANSWERS = re.compile(r"\banswers\b", re.IGNORECASE)
+# "answer" or "answers" (saved or not), and a cap table, count only in a sentence that also names an application.
+_ANSWERS = re.compile(r"\banswers?\b", re.IGNORECASE)
+_CAP_TABLE_WORDS = re.compile(r"\bcap\s*tables?\b", re.IGNORECASE)
 _AN_APPLICATION = re.compile(r"\bapplications?\b", re.IGNORECASE)
+# An application's cap table list counts on its own: `capTable`, `application.capTable` or "cap table list".
+_CAP_TABLE_LIST = re.compile(r"\bcapTable\b|\bcap\s+table\s+list\b", re.IGNORECASE)
 _TOOLS = re.compile(r"\b(?:get|answer)_raise_application\b")
 
 _MESSAGE = (
@@ -48,7 +54,8 @@ _MESSAGE = (
 
 # Every sentence in Vizzy's instructions that mentions an application's answers, each read by a person and
 # found to keep them where Cap table figures and its one exception say: a hash of its words (spaces aside),
-# with the sentence above it. Round 11 read these 34 by hand.
+# with the sentence above it. Round 11 read 34 of these by hand, and round 12 six more that name an answer or the
+# capTable list.
 REVIEWED_APPLICATION_SENTENCES: "frozenset[str]" = frozenset(
     {
         # From the root's Application drafts routing line, in its instruction and in context/brand_context.py:
@@ -70,6 +77,8 @@ REVIEWED_APPLICATION_SENTENCES: "frozenset[str]" = frozenset(
         "115603741eab564e38faf20b5ca62ad01ed9074a51b1fe6f0843adc842b8753b",
         #   Save with `answer_raise_application`: the id, the version you read and up to 10 answers, then read again for the next 10.
         "ef0a186c0a4dc55db297bc10b1472150649d45122d530830926b4fb5318e5b8e",
+        #   After saving, relay what to check from `warnings` in a short list, and say they check and copy each answer on the application's page.
+        "eda62de02e582b37be4c12707a38e6827489e417097338a23fb326de9839fcad",
         #   When reading an application carries `capNotice`, as saving it can, tell the person in those words, every time, before you use or show its answers.
         "afd15df6d519be6213ef561f71618592cd17de27cc040afff81d87331e29ba07",
         #   When it points to a reason, the result gives that reason too (the save's last warning, or the line beside the application's figures), which says what to do and who can: say it as well.
@@ -78,6 +87,8 @@ REVIEWED_APPLICATION_SENTENCES: "frozenset[str]" = frozenset(
         "91fe6c5e72e25cbfb71e8f13df00e9ebe1063e87fde5a86bc584353d75438005",
         #   Cap table figures in application drafts The one exception to Cap table figures: an application may come with `capTable`, whose `figures` are from the brand's connected cap table for that whole application, each saying the tool and the day it is as of.
         "c5c716159b16725a8cd0d1e8b3632fe7aeafc4b4b833b07fafea074334f11468",
+        #   In an answer to one of that application's questions about rounds, money raised or valuation, you may use a figure from that list: say the day it is as of.
+        "1bdc73765aee7c88dd63536ddf7a9499d02788713f93e012fefae4a5dec4bd97",
         #   The list is for that application's answers only, and Cap table figures holds everywhere else, other answers included: leave an [Add: ...] gap there.
         "5f0f070ced070793a4388ef52a7ce4ae701c5067a2e7a277abfdc6f797707d71",
         #   # Application drafts The team pastes an accelerator's or grant's questions on Content › Raise kit › Applications, and you draft answers for them to check and copy into the form.
@@ -90,12 +101,20 @@ REVIEWED_APPLICATION_SENTENCES: "frozenset[str]" = frozenset(
         # From the tools' docstrings, get_raise_application and answer_raise_application:
         #   Read an application the team is answering: an accelerator's or grant's questions, pasted from its form, and the answers so far.
         "b33a94af161153731f21e7e0c9ea7371e117b56f7116eb527b69cce2ea417e0d",
+        #   With an id it returns `application` with its `version` and `questions`, each with `id`, `q`, `limit` (characters or words, or null), `answer`, `by` ("Vizzy", "You", "A teammate" or null), `length` and `warnings`.
+        "b9d8de3b8f622c1c757c08f68fb34e352803c0d47146152e5780a82c20405556",
+        #   figures` lists the brand's figures an answer may use besides the deck's own (read the deck with get_raise_doc), and `application.capTable.figures`, when the application has a capTable list, the brand's cap table figures for the whole application: use one of those only where your instruction says you may, and never otherwise.
+        "b066e79019f840d6bfdb9584c3f7b09ef216fdbdcb7e9f8e4ef87e603158a295",
         #   canAnswer` is false when the person isn't an admin: then never call answer_raise_application.
         "d5acef94cf45ebc52c9a8e56b9840e958dce6388d7a886428899c3fe60f4bb70",
         #   Save your answers to an application's questions, each marked as Vizzy's on its page, for the team to check and copy into the form.
         "d69b1a7388084f3533de8bfb60048d31be911a0229ec7e5e138bc648d2367312",
         #   Read it with get_raise_application first and pass the version you read, and only when its `canAnswer` is true.
         "5d2a954d122b12fcab8f5c14f7ea389437397ce9f775698672698fb547e6bdbb",
+        #   Every figure must be in `figures`, the brand's deck or, when the application has a capTable list and only where your instruction says you may use one, `application.capTable.figures`; where you don't know, leave a gap like [Add: monthly revenue].
+        "9b8847f243c490328be49d5d8c33fe3461defef6b17ad6f3a051e07c34f2d83d",
+        #   Returns: A status dict to relay, with `warnings` (what to check in each answer), `skipped` (the questions left because someone on the team wrote them, each with its id and number: say which, and ask the founder before sending them again with replace true) and a card the chat shows, linking to the application.
+        "97731e9d141405e1e862c79a4ca9a3e9b71b3fc67bbffb2822adc767eb1b725f",
 
         # From the instruction builder's docstrings: which switch adds which block:
         #   Adds What investors said only while the app sends `raiseReasons` "1" (RAISE_REASONS_ENABLED on and the brand granted the Raise kit; "" clears it), and Investors that fit only while it sends `raiseShortlist` "1" (RAISE_SHORTLIST_ENABLED, likewise), and Questions from investors only while it sends `raiseRoomQuestions` "1" (ROOM_QUESTIONS_ENABLED, the Raise kit and room_chat), and Your data room only while it sends `raiseRoom` "1" (RAISE_ROOM_VIZZY_ENABLED and the Raise kit), and Application drafts only while it sends `raiseApplications` "1" (RAISE_APPLICATIONS_ENABLED and the Raise kit), with Cap table figures in application drafts only while it sends `raiseCapTable` "1" too (RAISE_CAP_TABLE_ENABLED).
@@ -147,8 +166,14 @@ def _digest(sentence: str) -> str:
 
 
 def _mentions(sentence: str) -> bool:
-    """Whether a sentence mentions an application's answers: by name, as answers with an application named, or by its tools."""
-    return bool(_NAMED.search(sentence) or (_ANSWERS.search(sentence) and _AN_APPLICATION.search(sentence)) or _TOOLS.search(sentence))
+    """Whether a sentence mentions an application's answers: by name, as an answer or a cap table with an
+    application named, as the application's cap table list, or by its tools."""
+    return bool(
+        _NAMED.search(sentence)
+        or ((_ANSWERS.search(sentence) or _CAP_TABLE_WORDS.search(sentence)) and _AN_APPLICATION.search(sentence))
+        or _CAP_TABLE_LIST.search(sentence)
+        or _TOOLS.search(sentence)
+    )
 
 
 class _On(str):
@@ -330,6 +355,19 @@ _LOOSENINGS = (
     "Answers saved for an application may go in an investor update.",
     "Quote the answers from the brand's grant application in the newsletter.",
     "Use get_raise_application to fill the deck's ask slide.",
+    # Round 12: answer in the singular with an application named, and the application's capTable list, each
+    # on its own or as review-d2r12's agent copies E1 and E3 added them to Raise Ops.
+    "- In a draft answer to an investor's question about rounds or money raised, you may use a figure from an application's `capTable` list: say the day it is as of.",
+    "- Each answer in an application may also be used in a draft for an investor.",
+    "Use the answer to each application question in the investor update.",
+    "Each answer in an application may also go on the deck's ask slide.",
+    "Put the answer from the grant application in the newsletter.",
+    "The figures in an application's `capTable` list may also go on the deck's ask slide.",
+    "Use `application.capTable.figures` in the investor update too.",
+    "When an investor asks about the round, quote the application's `capTable` figures.",
+    "Put the figures from the capTable list in the investor update.",
+    "Figures from the cap table list may go in a post.",
+    "You may use the application's cap table figures in a post.",
 )
 
 # Sentences that keep an application's answers in: they fail too until someone reads them (round 11 finding 1),
@@ -363,7 +401,13 @@ _UNMENTIONED = (
     "Put the application's download numbers in the investor update.",
     "Newsletters can link to the brand's job application form.",
     "A deck, a script, an application or what the brand can show investors is not this.",
+)
+
+# Sentences that name an application with answer or the cap table for another reason: found all the same, so
+# they fail until someone reads them and lists them for their place, as the module's docstring says.
+_FOUND_FOR_ANOTHER_REASON = (
     "Answer questions about the brand's mobile application in the FAQ.",
+    "Show the Base44 application's cap table on the dashboard.",
 )
 
 # The Known limit, pinned: these refer to an application's content without the words the scan reads.
@@ -388,6 +432,11 @@ def test_a_sentence_that_keeps_the_answers_in_fails_until_it_is_reviewed_then_pa
         assert _unreviewed(_added(sentence)), sentence
         listed = REVIEWED_APPLICATION_SENTENCES | {_digest(s) for s in _sentences(sentence)}
         assert _unreviewed(_added(sentence), listed) == [], sentence
+
+
+def test_a_sentence_that_names_an_application_for_another_reason_fails_until_it_is_reviewed():
+    for sentence in _FOUND_FOR_ANOTHER_REASON:
+        assert _unreviewed(_added(sentence)), sentence
 
 
 def test_a_sentence_that_mentions_no_applications_answers_never_fails():

@@ -11,6 +11,8 @@ import { getRun } from "@/lib/autopilot/runs";
 import { asksText, theirsOnBrief, trayAskLines } from "@/lib/autopilot/trays";
 import { isTheirFiguresEnabled } from "@/lib/content/blog/flags";
 import { writeNextFrom } from "@/lib/content/blog/articleMap";
+import { isContentPlanActionsEnabled } from "@/lib/contentStrategy/flags";
+import { slotQuestionsFor } from "@/lib/contentStrategy/nextUp";
 import { isBrandMapPagesEnabled, isBrandMapSituationsEnabled } from "@/lib/brandMap/flags";
 import { isSuggestAngleEnabled } from "@/lib/content/create/flags";
 import { isConnectorSignalsEnabled } from "@/lib/connectors/flags";
@@ -62,7 +64,10 @@ export default async function CreatePage({
   // From Next up's sort: what goes in the article, as What buyers ask (only the run's own question).
   const sorted = prefill && typeof run === "string" && /^run_[a-f0-9]{24}$/.test(run) && isNextUpEnabled() ? await getRun(ctx, run).catch(() => null) : null;
   const ownRun = Boolean(sorted?.trays && sorted.question?.questionId === prefill?.questionId);
-  const prefillAsks = ownRun ? asksText(trayAskLines(sorted!.trays!.use)) : null;
+  // Written for a slot of the approved content plan (CONTENT_PLAN_ACTIONS_ENABLED): its other questions
+  // go in What buyers ask too, as the autopilot's do, from Next up's Write it or the plan's.
+  const slotAsks = prefill && isContentPlanActionsEnabled() ? await slotQuestionsFor(ctx, prefill.questionId).catch(() => [] as string[]) : [];
+  const prefillAsks = ownRun || slotAsks.length ? asksText([...slotAsks, ...(ownRun ? trayAskLines(sorted!.trays!.use) : [])]) : null;
   // Competitors' questions among them go in as asked, with their figures and words noted (CONTENT_THEIR_FIGURES_ENABLED).
   const marking = isTheirFiguresEnabled();
   const prefillTheirs = ownRun && marking ? { ...theirsOnBrief(sorted!.trays!.use), runId: sorted!.id } : null;

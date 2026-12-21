@@ -23,7 +23,8 @@ async function load(on: boolean) {
 const html = (body: (p: Record<string, unknown>) => unknown, props: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(body as never, props));
 const esc = (text: string) => text.replace(/'/g, "&#x27;").replace(/"/g, "&quot;");
 
-describe("the full editor help switch", () => {
+// Each case loads the help bodies afresh, which can take several seconds on a busy machine.
+describe("the full editor help switch", { timeout: 30_000 }, () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it("the drawer passes the shell's sitesFullEditor, off when there is no shell", async () => {

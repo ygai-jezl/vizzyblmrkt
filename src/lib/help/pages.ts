@@ -123,6 +123,8 @@ export interface HelpBodyProps {
   aiAnswers?: boolean;
   /** The brand map is kept at any size (isBrandMapScaleEnabled()): proposed questions wait on its Subjects tab. */
   brandMapScale?: boolean;
+  /** The Content plan has its own tab, with a status and a button on each entry (isContentPlanActionsEnabled()). */
+  planActions?: boolean;
   /** The brand map family is in brand search for every brand (isSearchFamilyIndexEnabled(), ADR-0025). */
   searchFamily?: boolean;
   /** A launch is an idea with a status, a hypothesis, an outcome and a hand-off (isIdeasEnabled()). */

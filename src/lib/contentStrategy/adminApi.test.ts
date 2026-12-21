@@ -75,6 +75,21 @@ describe("the Content plan section", () => {
     expect(v.sources).toEqual(["Your brand map's questions", "Live articles that repeat each other"]);
   });
 
+  it("says where each coming entry stands once the plan is approved, with plan actions on, and nothing new while off", async () => {
+    const { db, rev } = await seeded();
+    expect((await planView(A, { db, now: () => NOW })).next[0]).not.toHaveProperty("now");
+    await approveFromRequest(A, { baseRev: rev }, { db });
+    vi.stubEnv("CONTENT_PLAN_ACTIONS_ENABLED", "true");
+    const on = await planView(A, { db, now: () => NOW });
+    expect(on).toMatchObject({ actions: true, thisWeek: "2026-W48" });
+    expect(on.next[0]).toMatchObject({ slotId: "slt_aaaaaa01", now: { status: "combine" }, inNextUp: false });
+    vi.stubEnv("CONTENT_PLAN_ACTIONS_ENABLED", "false");
+    const off = await planView(A, { db, now: () => NOW });
+    expect(off.actions).toBe(false);
+    expect(off.next[0]).not.toHaveProperty("now");
+    expect(off.next[0]).not.toHaveProperty("inNextUp");
+  });
+
   it("shows only this week's entries on, three weeks at most", () => {
     const p = ContentPlanSchema.parse({ ...plan, roadmap: ["2026-W46", "2026-W48", "2026-W49", "2026-W50", "2026-W51"].map((week, i) => ({ week, slotId: `slt_bbbbbb0${i}`, action: "write" })) });
     expect(nextEntries(p, "2026-W48").map((e) => e.week)).toEqual(["2026-W48", "2026-W49", "2026-W50"]);

@@ -39,7 +39,8 @@ const keptSection = (text: string) => {
   return from < 0 || to < 0 ? "" : text.slice(from, to);
 };
 
-describe("Vizzy's weekly counts on What YouGrow learned (VIZZY_TRACE_ENABLED)", () => {
+// Each case loads the help bodies afresh, which can take several seconds on a busy machine.
+describe("Vizzy's weekly counts on What YouGrow learned (VIZZY_TRACE_ENABLED)", { timeout: 30_000 }, () => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });

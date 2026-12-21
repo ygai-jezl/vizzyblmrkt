@@ -3,6 +3,7 @@ import { textKey } from "@/lib/content/blog/brief";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { LEARNED_LIMITS, type LearnedEntry, type LearnedKind } from "@/lib/types/autopilot";
+import { COMBINED_REASON } from "@/lib/types/contentStrategy";
 import { isAutopilotLearningEnabled } from "./flags";
 
 /**
@@ -82,7 +83,9 @@ export async function clearLearned(ctx: TenantContext, deps: LearnedDeps = {}): 
 
 const LINE: Record<LearnedKind, (e: LearnedEntry) => string> = {
   skipped_pick: (e) =>
-    `${e.questionId?.startsWith("refresh:") ? "Skipped refreshing the live article" : e.questionId?.startsWith("combine:") ? "Skipped combining the live articles that answer" : "Skipped as a next article"}: "${e.text}"${e.reason ? `, because ${e.reason}` : ""}`,
+    e.questionId?.startsWith("combine:") && e.reason === COMBINED_REASON
+      ? `Combined the live articles that answer: "${e.text}"`
+      : `${e.questionId?.startsWith("refresh:") ? "Skipped refreshing the live article" : e.questionId?.startsWith("combine:") ? "Skipped combining the live articles that answer" : "Skipped as a next article"}: "${e.text}"${e.reason ? `, because ${e.reason}` : ""}`,
   moved: (e) => `Moved: "${e.text}"${e.reason ? ` (${e.reason})` : ""}`,
   left_out: (e) => `Left out as not for this brand: "${e.text}"${e.reason ? `, ${e.reason}` : ""}`,
   added_back: (e) => `Added back after being left out: "${e.text}"${e.reason ? ` (${e.reason})` : ""}`,

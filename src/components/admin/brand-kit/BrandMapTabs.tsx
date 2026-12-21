@@ -1,6 +1,7 @@
 "use client";
 
-import { createContext, useContext, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { SHOW_TAB_EVENT } from "./contentPlanMessages";
 import { BrandMapLeaveGuard } from "./brandMapLeave";
 
 interface TabDef {
@@ -75,6 +76,16 @@ export function BrandMapTabs({
     };
   }, [viewIds, id]);
 
+  // A view opened from outside the tabs (Next up's See the plan), with no page load.
+  useEffect(() => {
+    const open = (e: Event) => {
+      const want = (e as CustomEvent<unknown>).detail;
+      if (typeof want === "string") api.show(want);
+    };
+    window.addEventListener(SHOW_TAB_EVENT, open);
+    return () => window.removeEventListener(SHOW_TAB_EVENT, open);
+  }, [api]);
+
   const onKey = (e: KeyboardEvent<HTMLButtonElement>) => {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
     e.preventDefault();
@@ -87,7 +98,7 @@ export function BrandMapTabs({
   return (
     <BrandMapTabsContext.Provider value={api}>
       <BrandMapLeaveGuard>
-        <div className="space-y-4">
+        <div className="space-y-4" data-brand-map-tabs={viewIds}>
           {tabs ? (
             <div role="tablist" aria-label="Brand map views" className="flex flex-wrap gap-1 border-b border-neutral-200 dark:border-neutral-800">
               {views.map((t) => (

@@ -2,12 +2,10 @@ import { z } from "zod";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import type { TenantContext } from "@/lib/tenant/types";
 import { isAutopilotEnabled, isNextUpEnabled, isNextUpRepeatsEnabled } from "./flags";
-import { isBlogRefreshEnabled } from "@/lib/brandMap/flags";
-import { mayStartReview } from "@/lib/content/blog/refreshGate";
+import { isContentPlanActionsEnabled } from "@/lib/contentStrategy/flags";
+import { markCombined } from "@/lib/contentStrategy/adminApi";
+import { startRefreshFor } from "@/lib/contentStrategy/entryActions";
 import { startReview } from "@/lib/content/blog/refreshReview";
-import { refreshHref } from "@/lib/content/blog/freshnessHref";
-import { getContentPlan } from "@/lib/tenant/workspaceContent";
-import { AUTOPILOT_RUNNING, autopilotHolds } from "./planLock";
 import { MAX_PER_WEEK, nextUpDocId, type NextUpPick } from "@/lib/types/autopilot";
 import { addLearned, clearLearned, learnedLine, listLearned, removeLearned, type LearnedDeps } from "./learned";
 import { isRateLimited } from "@/lib/tenant/rateLimit";
@@ -129,11 +127,12 @@ export async function skipPick(ctx: TenantContext, raw: unknown, deps: NextUpAdm
 }
 
 const Close = z.object({
+  /** A question's id; with CONTENT_PLAN_ACTIONS_ENABLED also a refresh pick's or a combine pick's. */
   questionId: z
     .string()
     .trim()
-    .regex(/^q_[A-Za-z0-9]{6,40}$/),
-  action: z.enum(["add", "write_anyway"]),
+    .regex(/^(q_[A-Za-z0-9]{6,40}|refresh:[A-Za-z0-9_-]{6,80}|combine:q_[A-Za-z0-9]{6,40})$/),
+  action: z.enum(["add", "write_anyway", "refresh", "combined"]),
 });
 
 const withoutClose = ({ closeTo: _drop, ...rest }: NextUpPick): NextUpPick => rest;
@@ -152,9 +151,10 @@ export interface ClosePickDeps extends NextUpAdminDeps {
 export async function closePick(ctx: TenantContext, raw: unknown, deps: ClosePickDeps = {}): Promise<ApiResult> {
   const blocked = await nextUpGate(ctx, deps);
   if (blocked) return blocked;
-  if (!isNextUpRepeatsEnabled()) return { status: 503, body: { error: "unavailable" } };
   const parsed = Close.safeParse(raw);
-  if (!parsed.success) return { status: 400, body: { error: "invalid_input" } };
+  if (parsed.success && (parsed.data.action === "refresh" || parsed.data.action === "combined")) return actOnPick(ctx, parsed.data.questionId, parsed.data.action, deps);
+  if (!isNextUpRepeatsEnabled()) return { status: 503, body: { error: "unavailable" } };
+  if (!parsed.success || !parsed.data.questionId.startsWith("q_")) return { status: 400, body: { error: "invalid_input" } };
   const { questionId, action } = parsed.data;
   const doc = await readNextUp(ctx, deps);
   const pick = doc?.picks.find((p) => p.questionId === questionId && p.closeTo);
@@ -170,17 +170,31 @@ export async function closePick(ctx: TenantContext, raw: unknown, deps: ClosePic
 
   const to = pick.closeTo;
   if (!to.planId || !to.workspaceId) return { status: 409, body: { error: "not_written_here" } };
-  if (!isBlogRefreshEnabled()) return { status: 503, body: { error: "refresh_unavailable" } };
-  const may = await mayStartReview(ctx, { db: deps.db, ...(deps.loadTenant ? { loadTenant: deps.loadTenant } : {}) });
-  if (!may.ok) return { status: may.status, body: { error: may.error } };
-  const plan = await getContentPlan(ctx, to.workspaceId, to.planId, deps.db);
-  if (!plan) return { status: 404, body: { error: "article_gone" } };
-  if (autopilotHolds(plan)) return { status: 409, body: AUTOPILOT_RUNNING };
-  const started = await (deps.review ?? startReview)(ctx, { plan, by: "person", question: { id: questionId, text: pick.question } }, { db: deps.db });
+  const started = await startRefreshFor(ctx, { planId: to.planId, workspaceId: to.workspaceId, question: { id: questionId, text: pick.question } }, deps);
   if (!started.ok) return { status: started.status, body: { error: started.error } };
   await addLearned(ctx, { kind: "added_to_article", text: pick.question, reason: to.title, questionId, from: "person" }, deps);
   const next = await dropPick(ctx, questionId, "kept", deps);
-  return { status: 200, body: { link: refreshHref({ planId: plan.id, workspaceId: plan.workspaceId }), started: started.started, nextUp: next ?? (await readNextUp(ctx, deps)) } };
+  return { status: 200, body: { link: started.link, started: started.started, nextUp: next ?? (await readNextUp(ctx, deps)) } };
+}
+
+/**
+ * From plan to article (CONTENT_PLAN_ACTIONS_ENABLED), on Next up's own picks. `refresh`: a refresh
+ * pick's review starts and the pick is done; the person goes to the article. `combined`: a combine
+ * pick is marked done, for good, as the plan's Done does. The pick is read from the stored Next up.
+ */
+async function actOnPick(ctx: TenantContext, questionId: string, action: "refresh" | "combined", deps: ClosePickDeps): Promise<ApiResult> {
+  if (!isContentPlanActionsEnabled()) return { status: 503, body: { error: "unavailable" } };
+  const pick = (await readNextUp(ctx, deps))?.picks.find((p) => p.questionId === questionId);
+  if (action === "combined") {
+    if (pick?.kind !== "combine" || !questionId.startsWith("combine:")) return { status: 404, body: { error: "not_found" } };
+    await markCombined(ctx, { questionIds: [questionId.slice("combine:".length)], title: pick.question }, deps);
+    return { status: 200, body: { nextUp: await readNextUp(ctx, deps) } };
+  }
+  if (pick?.kind !== "refresh" || !pick.planId || !pick.workspaceId) return { status: 404, body: { error: "not_found" } };
+  const started = await startRefreshFor(ctx, { planId: pick.planId, workspaceId: pick.workspaceId }, deps);
+  if (!started.ok) return { status: started.status, body: { error: started.error } };
+  const next = await dropPick(ctx, questionId, "kept", deps);
+  return { status: 200, body: { link: started.link, started: started.started, nextUp: next ?? (await readNextUp(ctx, deps)) } };
 }
 
 // ---- Find and sort ---------------------------------------------------------------------------------

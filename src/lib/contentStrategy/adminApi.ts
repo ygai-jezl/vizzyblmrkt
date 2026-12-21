@@ -1,15 +1,18 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { addLearned } from "@/lib/autopilot/learned";
+import { dropPick, readNextUp } from "@/lib/nextUp/pick";
 import { brandMapAdmin, brandMapReader } from "@/lib/brandMap/adminApi";
 import { isoWeekOf } from "@/lib/connectors/period";
 import { forTenant, isRateLimited } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import {
+  COMBINED_REASON,
   NOT_ARTICLE_KINDS,
   PLAN_SOURCE_LABEL,
   PillarId,
   PlanEditSchema,
+  SlotId,
   type ContentPlan,
   type ContentSlot,
   type ContentStage,
@@ -17,8 +20,10 @@ import {
   type PageKind,
   type RoadmapAction,
 } from "@/lib/types/contentStrategy";
-import { isContentStrategyEnabled, isContentStrategyNextUpEnabled } from "./flags";
+import { isContentPlanActionsEnabled, isContentStrategyEnabled, isContentStrategyNextUpEnabled } from "./flags";
+import { entriesNow, refOf, startRefreshFor, type EntryNow, type StartDeps } from "./entryActions";
 import { makeContentPlan, questionFactsFor, type MakeDeps } from "./make";
+import { pageRows } from "./nextUp";
 import { questionTexts } from "./questions";
 import { combineId, isOpenSlot, refreshIdsOf, weeksOf } from "./roadmap";
 import { mixOf, slotWhy } from "./scores";
@@ -62,6 +67,10 @@ export interface ViewEntry {
   pillar: string | null;
   why: string[];
   live: ViewPage[];
+  /** Where it stands now, and so its button (CONTENT_PLAN_ACTIONS_ENABLED, an approved plan). */
+  now?: EntryNow;
+  /** One of Next up's current picks fills this slot. */
+  inNextUp?: boolean;
 }
 
 export interface ViewPillar {
@@ -96,6 +105,10 @@ export interface ContentPlanView {
   approved: { at: string; by: string | null } | null;
   /** Next up takes 3 of 4 picks from the approved plan here (CONTENT_STRATEGY_NEXT_UP_ENABLED). */
   feedsNextUp: boolean;
+  /** Each coming entry shows where it stands and one button (CONTENT_PLAN_ACTIONS_ENABLED). */
+  actions: boolean;
+  /** This week, as the roadmap names weeks. */
+  thisWeek: string;
   madeAt: string | null;
   firstWeek: string | null;
   weeks: string[];
@@ -165,7 +178,16 @@ export async function planView(ctx: TenantContext, deps: ViewDeps = {}): Promise
   const doc = await readContentStrategyDoc(ctx, deps).catch(() => null);
   const plan = doc?.draft ?? doc?.approved ?? null;
   const state = stateOf(doc);
-  const base = { rev: doc?.rev ?? 0, state, approved: doc?.approved ? { at: doc.approved.at, by: doc.approved.by } : null, feedsNextUp: isContentStrategyNextUpEnabled() };
+  const now = (deps.now ?? (() => new Date()))();
+  const actions = isContentPlanActionsEnabled();
+  const base = {
+    rev: doc?.rev ?? 0,
+    state,
+    approved: doc?.approved ? { at: doc.approved.at, by: doc.approved.by } : null,
+    feedsNextUp: isContentStrategyNextUpEnabled(),
+    actions,
+    thisWeek: thisWeekOf(now),
+  };
   if (!plan) {
     return {
       ...base,
@@ -181,7 +203,6 @@ export async function planView(ctx: TenantContext, deps: ViewDeps = {}): Promise
       sources: [],
     };
   }
-  const now = (deps.now ?? (() => new Date()))();
   const pillars = pillarSummary(plan);
   const pillarName = new Map(plan.pillars.map((p) => [p.id, p.name] as const));
   const pillarLive = new Map(pillars.map((p) => [p.id, p.live] as const));
@@ -189,6 +210,8 @@ export async function planView(ctx: TenantContext, deps: ViewDeps = {}): Promise
   const entries = nextEntries(plan, thisWeekOf(now));
   const pages = await livePages(ctx, entries.flatMap((e) => slotById.get(e.slotId)?.coveredBy ?? []), deps);
   const weekOf = new Map(plan.roadmap.map((e) => [e.slotId, e.week] as const));
+  // Where each coming entry stands, once a plan is approved (a draft beside it keeps the approved slots' ids).
+  const standing = actions && doc?.approved ? await entriesNow(ctx, plan, entries, deps).catch(() => null) : null;
   return {
     ...base,
     madeAt: plan.at,
@@ -202,7 +225,21 @@ export async function planView(ctx: TenantContext, deps: ViewDeps = {}): Promise
       const s = slotById.get(e.slotId);
       if (!s) return [];
       const pillar = s.pillarId ? { name: pillarName.get(s.pillarId) ?? "", live: pillarLive.get(s.pillarId) ?? 0 } : null;
-      return [{ week: e.week, slotId: s.id, action: e.action, title: s.title, kind: s.kind, stage: s.stage, pillar: pillar?.name ?? null, why: slotWhy(s, pillar, plan.rules.funnel), live: s.coveredBy.flatMap((p) => (pages.has(p) ? [pages.get(p)!] : [])) }];
+      const now = standing?.now.get(s.id);
+      return [
+        {
+          week: e.week,
+          slotId: s.id,
+          action: e.action,
+          title: s.title,
+          kind: s.kind,
+          stage: s.stage,
+          pillar: pillar?.name ?? null,
+          why: slotWhy(s, pillar, plan.rules.funnel),
+          live: s.coveredBy.flatMap((p) => (pages.has(p) ? [pages.get(p)!] : [])),
+          ...(now ? { now, inNextUp: standing!.inNextUp.has(s.id) } : {}),
+        },
+      ];
     }),
     slots: plan.slots.map((s) => ({ id: s.id, title: s.title, pillarId: s.pillarId, kind: s.kind, stage: s.stage, questions: s.questionIds.length, live: s.coveredBy.length, hub: s.hub, score: s.scores.total, week: weekOf.get(s.id) ?? null })),
     funnel: {
@@ -318,4 +355,53 @@ export async function deleteFromRequest(ctx: TenantContext, deps: ViewDeps = {})
 /** The brand's own limit for Make the plan. */
 export async function overLimit(ctx: TenantContext, deps: { db?: FirestoreLike } = {}): Promise<boolean> {
   return isRateLimited(`tenant:${ctx.tenantId}`, MAKE_LIMIT, { db: deps.db });
+}
+
+// ---- From plan to article: the entry route (CONTENT_PLAN_ACTIONS_ENABLED) --------------------------
+
+/**
+ * A combine marked done: kept on the Learned list under the combine's own id with reason
+ * "Combined", so Next up and the plan pass over it for good, and off Next up when it is a pick there.
+ */
+export async function markCombined(ctx: TenantContext, slot: Pick<ContentSlot, "questionIds" | "title">, deps: { db?: FirestoreLike } = {}): Promise<void> {
+  const id = combineId(slot);
+  await addLearned(ctx, { kind: "skipped_pick", text: slot.title, reason: COMBINED_REASON, questionId: id, from: "person" }, { db: deps.db });
+  const doc = await readNextUp(ctx, deps).catch(() => null);
+  if (doc?.picks.some((p) => p.questionId === id)) await dropPick(ctx, id, "kept", { db: deps.db }).catch(() => null);
+}
+
+const EntryBody = z
+  .object({
+    slotId: SlotId,
+    action: z.enum(["refresh", "combined"]),
+  })
+  .strict();
+
+/**
+ * POST: Start refresh, or Done for a combine, on an entry of the approved plan. The slot and its
+ * article are read on the server from the brand's own plan, never taken from the request.
+ */
+export async function entryFromRequest(ctx: TenantContext, body: unknown, deps: StartDeps = {}): Promise<Response> {
+  if (!isContentPlanActionsEnabled()) return NextResponse.json({ error: "content_plan_actions_disabled" }, { status: 503 });
+  const parsed = EntryBody.safeParse(body);
+  if (!parsed.success) return NextResponse.json({ error: "invalid_input" }, { status: 400 });
+  const doc = await readContentStrategyDoc(ctx, deps).catch(() => null);
+  const plan = doc?.approved ?? null;
+  const slot = plan?.slots.find((s) => s.id === parsed.data.slotId);
+  const entry = plan?.roadmap.find((e) => e.slotId === parsed.data.slotId);
+  if (!plan || !slot || !entry) return NextResponse.json({ error: "not_found" }, { status: 404 });
+
+  if (parsed.data.action === "combined") {
+    if (entry.action !== "combine") return NextResponse.json({ error: "not_a_combine" }, { status: 409 });
+    await markCombined(ctx, slot, deps);
+    return NextResponse.json({ ok: true });
+  }
+  if (entry.action !== "refresh") return NextResponse.json({ error: "not_a_refresh" }, { status: 409 });
+  const pages = await pageRows(ctx, slot.coveredBy, deps);
+  const page = slot.coveredBy.map((id) => pages.get(id)).find((p) => p?.state === "live");
+  const article = refOf(page);
+  if (!article) return NextResponse.json({ error: "not_written_here" }, { status: 409 });
+  const r = await startRefreshFor(ctx, article, deps);
+  if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
+  return NextResponse.json({ ok: true, link: r.link, started: r.started });
 }

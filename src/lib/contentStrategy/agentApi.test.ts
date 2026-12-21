@@ -3,7 +3,7 @@ import { MEANINGS } from "@/lib/metrics/meanings";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { ContentPlanSchema } from "@/lib/types/contentStrategy";
-import { agentContentStrategy } from "./agentApi";
+import { agentContentStrategy, NOTE, STATUS_NOTE } from "./agentApi";
 import { approvePlan, saveMadePlan } from "./store";
 
 const A: TenantContext = { tenantId: "ten_A", region: "us", source: "agent" };
@@ -65,5 +65,29 @@ describe("Vizzy's get_content_strategy", () => {
     expect(Object.keys(body.meanings).sort()).toEqual([...numbers].sort());
     for (const k of numbers) expect(MEANINGS).toHaveProperty(k);
     expect((await agentContentStrategy(B, { db })).body).toMatchObject({ approved: null, draftWaiting: false });
+  });
+
+  it("with plan actions on, gives each coming entry's status and names the plan's own tab", async () => {
+    const db = new FakeFirestore();
+    expect((await agentContentStrategy(A, { db })).body).toMatchObject({ link: "/admin/brand-kit/map", note: expect.stringContaining("on Brand › Brand map › Strategy.") });
+    vi.stubEnv("CONTENT_PLAN_ACTIONS_ENABLED", "true");
+    expect((await agentContentStrategy(A, { db })).body).toMatchObject({ link: "/admin/brand-kit/map?tab=plan", note: expect.stringContaining("on Brand › Brand map › Content plan.") });
+    db.seed("brand_map_pages", "p_plan1", { tenantId: "ten_A", kind: "article", title: "Audits, one", url: "https://a.example.com/1", state: "live" } as never);
+    db.seed("brand_map_pages", "p_plan2", { tenantId: "ten_A", kind: "article", title: "Audits, two", url: "https://a.example.com/2", state: "live" } as never);
+    const made = await saveMadePlan(A, PLAN, { db });
+    await approvePlan(A, { baseRev: made.ok ? made.value.rev : 0 }, { db });
+    const body = (await agentContentStrategy(A, { db, now: () => NOW })).body as { note: string; link: string; nextWeeks: Array<Record<string, unknown>> };
+    expect(body.nextWeeks.map((e) => [e.week, e.status, e.inNextUp])).toEqual([
+      // No brand map here, so the write's questions aren't read: no status rather than a wrong one.
+      ["2026-W48", undefined, undefined],
+      ["2026-W49", "two live articles to combine", false],
+    ]);
+    expect(body.link).toBe("/admin/brand-kit/map?tab=plan");
+    expect(body.note).toContain("approves it on Brand › Brand map › Content plan.");
+    expect(body.note).toContain(STATUS_NOTE);
+    vi.stubEnv("CONTENT_PLAN_ACTIONS_ENABLED", "false");
+    const off = (await agentContentStrategy(A, { db, now: () => NOW })).body as { note: string; nextWeeks: Array<Record<string, unknown>> };
+    expect(off.note).toBe(NOTE);
+    expect(off.nextWeeks[0]).not.toHaveProperty("status");
   });
 });

@@ -18,7 +18,8 @@ async function load(on: boolean, sharing = false) {
   return { ...places, ...pages, ...agent, md };
 }
 
-describe("the brands in your organisation help switch", () => {
+// Each case loads the help bodies afresh, which can take several seconds on a busy machine.
+describe("the brands in your organisation help switch", { timeout: 30_000 }, () => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });

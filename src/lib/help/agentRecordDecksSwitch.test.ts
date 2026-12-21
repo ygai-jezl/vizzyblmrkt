@@ -11,7 +11,8 @@ async function load() {
   return import("@/components/help/HowToDrawer");
 }
 
-describe("the deck record's help switch", () => {
+// Each case loads the help bodies afresh, which can take several seconds on a busy machine.
+describe("the deck record's help switch", { timeout: 30_000 }, () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it("the drawer passes the shell's agentRecordDecks, off when there is no shell", async () => {

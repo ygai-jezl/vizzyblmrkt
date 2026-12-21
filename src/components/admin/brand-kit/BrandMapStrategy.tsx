@@ -25,6 +25,7 @@ import { useMapMove } from "./brandMapMove";
 import { useBrandMapTabs } from "./BrandMapTabs";
 import { APPROVED_NOTE, GAP_LABEL, PROPOSED_NOTE, TRUNCATED_NOTE, droppedNote, finderNote, foundNote, monitoredNote, notCompetitorNote, starsNotUpdatedNote, strategyErrorText } from "./strategyMessages";
 import { BrandMapContentPlan } from "./BrandMapContentPlan";
+import { OPEN_PLAN_TAB, PLAN_TAB_POINTER } from "./contentPlanMessages";
 import { BrandMapHowItWent } from "./BrandMapHowItWent";
 import { SuggestNotNow } from "@/components/admin/review/SuggestNotNow";
 import { SUGGEST_WORDS } from "@/lib/brandStrategy/suggestRules";
@@ -90,11 +91,14 @@ function Section({ title, aside, children }: { title: string; aside?: ReactNode;
 export function BrandMapStrategy({
   canEdit,
   contentPlan = false,
+  planTab = false,
   canAsk = false,
   howItWent = false,
 }: {
   canEdit: boolean;
   contentPlan?: boolean;
+  /** The Content plan has its own tab (CONTENT_PLAN_ACTIONS_ENABLED): a line leads there instead. */
+  planTab?: boolean;
   /** "Find what they ask" can run on a buying situation (its switch, and a model). */
   canAsk?: boolean;
   /** How it went each month (STRATEGY_RESULTS_ENABLED). */
@@ -624,6 +628,14 @@ export function BrandMapStrategy({
       ) : null}
 
       {contentPlan ? <BrandMapContentPlan canEdit={canEdit} /> : null}
+      {planTab && tabsApi?.has("plan") ? (
+        <p className="text-xs text-neutral-600 dark:text-neutral-300">
+          {PLAN_TAB_POINTER}{" "}
+          <button type="button" className="font-medium underline" onClick={() => tabsApi.show("plan")}>
+            {OPEN_PLAN_TAB}
+          </button>
+        </p>
+      ) : null}
     </div>
   );
 }

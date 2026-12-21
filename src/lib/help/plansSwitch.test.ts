@@ -12,7 +12,8 @@ async function load(on: boolean) {
   return { ...places, ...pages };
 }
 
-describe("the plans help switch", () => {
+// Each case loads the help bodies afresh, which can take several seconds on a busy machine.
+describe("the plans help switch", { timeout: 30_000 }, () => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });

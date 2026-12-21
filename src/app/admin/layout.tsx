@@ -39,6 +39,7 @@ import { isCatalogHistoryEnabled } from "@/lib/connect/v2/flags";
 import { isAiAnswersPlanningEnabled, isConnectorsChatEnabled, isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSearchTextEnabled, isConnectorsSharingEnabled } from "@/lib/connectors/flags";
 import { isOrganisationJoinEnabled } from "@/lib/plans/flags";
 import { isBrandMapScaleEnabled } from "@/lib/brandMap/flags";
+import { isContentPlanActionsEnabled } from "@/lib/contentStrategy/flags";
 import { isSearchFamilyIndexEnabled } from "@/lib/search/flags";
 import { isIdeaWordsEnabled, isIdeasEnabled } from "@/lib/ideas/flags";
 import { WordsProvider } from "@/components/admin/nav/WordsProvider";
@@ -273,6 +274,7 @@ export default async function AdminLayout({
               connectorSignals={isConnectorSignalsEnabled()}
               aiAnswers={isAiAnswersPlanningEnabled()}
               brandMapScale={isBrandMapScaleEnabled()}
+              planActions={isContentPlanActionsEnabled()}
               searchFamily={isSearchFamilyIndexEnabled()}
               ideas={isIdeasEnabled()}
               ideaWords={ideaWords}

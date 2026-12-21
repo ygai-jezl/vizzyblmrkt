@@ -539,6 +539,40 @@ export const PAGE_PICTURE_WORDS = {
 } as const;
 
 /**
+ * The page canvas (SITES_CANVAS_ENABLED): an idea's page at full size beside the Vizzy panel. {idea}
+ * is the idea's name, {block} a block's name and {n} the zoom in percent.
+ */
+export const SITE_CANVAS_WORDS = {
+  open: "Open canvas",
+  title: "{idea} · page",
+  close: "Close canvas",
+  closeHint: "Close canvas (Esc)",
+  look: "Look",
+  editByHand: "Edit by hand",
+  zoom: "Zoom",
+  zoomOut: "Zoom out",
+  zoomIn: "Zoom in",
+  fit: "Fit",
+  zoomAt: "{n}%",
+  pick: "Click a block to ask Vizzy about it.",
+  selected: "{block} selected · ask Vizzy about it",
+  byHand: "Vizzy can't change the {block} block. Change it in Edit by hand.",
+  previewNote: "A preview: its forms and links don't work here.",
+  askVizzy: "Ask Vizzy",
+  adopted: "Vizzy changed the draft. The canvas shows it now, and visitors see it once you publish.",
+  waiting: "Vizzy changed the draft. Reload to see its change.",
+  checks: (n: number) => (n === 1 ? "1 check to read" : `${n} checks to read`),
+} as const;
+
+/** A canvas line with its names filled in, each as typed (a $ in an idea's name stays a $). */
+export function canvasLine(text: string, names: { idea?: string; block?: string; n?: number }): string {
+  return text
+    .replace("{idea}", () => names.idea ?? "")
+    .replace("{block}", () => names.block ?? "")
+    .replace("{n}", () => (names.n === undefined ? "" : String(names.n)));
+}
+
+/**
  * Embed & Design's words on where the form's colours come from once the idea's page is live
  * (SITES_FORM_FOLLOWS_PAGE_ENABLED). {look} is the page's look by name.
  */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { MAX_TAG_ADDRESSES, TAG_DROP_REASONS, TAG_RESULTS } from "@/lib/types/pageTag";
-import { EDITOR_DOOR_WORDS, editorDoorLine, editorKeyName, PAGE_ADDRESS_ERRORS, PAGE_ADDRESS_WORDS, PAGE_CARD_WORDS, PAGE_REFUSALS, PAGE_STATUS_WORDS, PANEL_WORDS, SITE_PAGE_ERRORS, SITE_PAGE_WORDS, SOURCE_WORDS, sitePageLine, TEST_CONFIRMED_WORDS, YOUR_PAGES_ERRORS, YOUR_PAGES_WORDS, pageSnippet, panelWords } from "./words";
+import { canvasLine, SITE_CANVAS_WORDS, EDITOR_DOOR_WORDS, editorDoorLine, editorKeyName, PAGE_ADDRESS_ERRORS, PAGE_ADDRESS_WORDS, PAGE_CARD_WORDS, PAGE_REFUSALS, PAGE_STATUS_WORDS, PANEL_WORDS, SITE_PAGE_ERRORS, SITE_PAGE_WORDS, SOURCE_WORDS, sitePageLine, TEST_CONFIRMED_WORDS, YOUR_PAGES_ERRORS, YOUR_PAGES_WORDS, pageSnippet, panelWords } from "./words";
 
 // Every word a page or the brand reads keeps to the house writing rules.
 
@@ -45,6 +45,27 @@ describe("the waitlist on any page's words", () => {
       expect(text.length, where).toBeLessThanOrEqual(200);
       expect(text.endsWith("."), where).toBe(true);
     }
+  });
+});
+
+describe("the page canvas's words", () => {
+  it("use no dashes as punctuation and none of the AI tells", () => {
+    const words = Object.entries(SITE_CANVAS_WORDS).flatMap(([k, v]): Array<[string, string]> =>
+      typeof v === "function" ? [[`canvas ${k} 1`, v(1)], [`canvas ${k} 3`, v(3)]] : [[`canvas ${k}`, v]],
+    );
+    for (const [where, text] of words) {
+      expect(dashesIn(text), where).toEqual([]);
+      expect(aiTellsIn(text), where).toEqual([]);
+    }
+  });
+
+  it("fill in the idea, the block and the zoom", () => {
+    expect(canvasLine(SITE_CANVAS_WORDS.title, { idea: "Rare plant box" })).toBe("Rare plant box · page");
+    expect(canvasLine(SITE_CANVAS_WORDS.selected, { block: "Hero" })).toBe("Hero selected · ask Vizzy about it");
+    expect(canvasLine(SITE_CANVAS_WORDS.zoomAt, { n: 75 })).toBe("75%");
+    expect(canvasLine(SITE_CANVAS_WORDS.title, { idea: "Box $& co" })).toBe("Box $& co · page");
+    expect(SITE_CANVAS_WORDS.checks(1)).toBe("1 check to read");
+    expect(SITE_CANVAS_WORDS.checks(2)).toBe("2 checks to read");
   });
 });
 

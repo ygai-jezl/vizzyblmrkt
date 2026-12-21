@@ -217,6 +217,8 @@ const LAUNCH_TABS: Record<string, string> = {
   settings: "Settings",
   // An idea's page from blocks (SITES_EDITOR_ENABLED), opened from the widget tab.
   page: "Your page",
+  // The page canvas (SITES_CANVAS_ENABLED): the page full size beside the Vizzy panel.
+  canvas: "Page canvas",
 };
 
 const WORKSPACE_TABS: Record<string, string> = {

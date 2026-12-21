@@ -19,7 +19,7 @@ const review = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/content/blog/refreshReview", () => review);
 const propose = vi.hoisted(() => ({
-  applyReview: vi.fn(async (): Promise<unknown> => ({ ok: true, node: { id: "hub" }, applied: 2, skipped: 0, real: true, checked: true, review: null })),
+  applyReview: vi.fn(async (): Promise<unknown> => ({ ok: true, node: { id: "hub" }, applied: 2, skipped: 0, real: true, review: null })),
   dismissReview: vi.fn(async (): Promise<unknown> => ({ ok: true, review: { state: "dismissed" } })),
 }));
 vi.mock("@/lib/content/blog/refreshPropose", () => propose);

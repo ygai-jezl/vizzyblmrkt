@@ -24,6 +24,7 @@ import { syncSeenHolds } from "@/lib/content/blog/seen";
 import { indexPlanAfterSave, removePlanAfterDelete } from "@/lib/search/writeThrough";
 import { wakeLiveWatch } from "@/lib/content/blog/liveWatchWake";
 import { closePlanDraft } from "@/lib/agentRecord/drafts";
+import { keepAppliedCopy } from "@/lib/content/blog/refreshKeep";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -97,6 +98,11 @@ export async function PUT(req: Request, { params }: RouteParams) {
   // articles on its question cover (COMPETITOR_COVERAGE_ENABLED) are the server's: the stored ones stay,
   // whatever a save sends.
   if (rest.blog) rest.blog = keptTheirFigures(keptBasedOn(rest.blog, plan.blog), plan.blog);
+  // A page that didn't hear back from a refresh Apply sends the copy Apply replaced: the applied copy
+  // stays, and the answer names the article so the page takes it (BLOG_REFRESH_ENABLED).
+  let kept: string[] = [];
+  if (rest.graph) ({ graph: rest.graph, kept } = await keepAppliedCopy(ctx, plan, rest.graph));
+  if (kept.length) console.info(`[refresh] a save behind Apply kept the applied copy plan=${planId}`);
   await updateContentPlan(ctx, workspaceId, planId, { ...rest, ...(address !== undefined ? { hubUrl: address } : {}) });
   const updated = await getContentPlan(ctx, workspaceId, planId);
   await syncPlanPageSoftly(ctx, { workspaceId, planId, plan: updated });
@@ -121,7 +127,7 @@ export async function PUT(req: Request, { params }: RouteParams) {
   // A plan an agent drafted: kept when this save approves a piece, dismissed when it archives the plan (agent record).
   if (updated) await closePlanDraft(ctx, workspaceId, plan, updated);
   indexPlanAfterSave(ctx, updated);
-  return NextResponse.json({ plan: updated });
+  return NextResponse.json({ plan: updated, ...(kept.length ? { kept } : {}) });
 }
 
 /** Delete a plan. */

@@ -16,7 +16,6 @@ import type { ArticleReviewDoc, ProposalKind, ReviewEvidence, ReviewProposal } f
 import { BlogSourceSchema, type BlogArticleFreshness, type BlogBrief, type BlogSource, type ContentNode } from "@/lib/types/contentPlan";
 import { articleFigures, figureSet, wordsOf } from "./figures";
 import { articleFreshness, nextEvents } from "./freshness";
-import { checkPlanBlogFacts } from "./hubActions";
 import { inlineLinks } from "./markdown";
 import { leaveDueList, markChecked } from "./refreshAdmin";
 import { reviewId } from "./refreshHold";
@@ -32,8 +31,9 @@ import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
  * call proposes at most 8 changes, each tied to evidence the review found; code checks every one
  * and drops what fails. Dead and moved links are proposed by code alone. Apply changes the copy in
  * code (no model rewrites the rest), keeps the copy it replaces as a version, adds new sources to
- * the brief, runs the fact check again and sends the article back for approval. Only a change to
- * the words is a real update that moves Updated: Google's rule against freshening dates.
+ * the brief and sends the article back for approval. The open article runs the fact check right
+ * after, as its own request, so Apply answers in seconds. Only a change to the words is a real
+ * update that moves Updated: Google's rule against freshening dates.
  */
 
 export const PROPOSE = {
@@ -345,12 +345,10 @@ export function applyChanges(body: string, proposals: ReviewProposal[]): { body:
 export interface ApplyDeps {
   db?: FirestoreLike;
   now?: () => Date;
-  /** The fact check (tests stub it). */
-  factCheck?: typeof checkPlanBlogFacts;
 }
 
 export type ApplyResult =
-  | { ok: true; node: ContentNode; applied: number; skipped: number; real: boolean; checked: boolean; review: ArticleReviewDoc | null; brief: BlogBrief | null }
+  | { ok: true; node: ContentNode; applied: number; skipped: number; real: boolean; review: ArticleReviewDoc | null; brief: BlogBrief | null }
   | { ok: false; status: number; error: string };
 
 /** The brief's sources with the ones applied changes cite added, and the links taken out dropped. */
@@ -429,14 +427,13 @@ export async function applyReview(
     )
     .catch(() => null);
 
-  // The fact check reads the saved copy: the new sources keep their links through it.
-  const fresh = await getContentPlan(ctx, plan.workspaceId, plan.id, deps.db);
-  const checked = fresh ? await (deps.factCheck ?? checkPlanBlogFacts)(ctx, { workspace: args.workspace, plan: fresh, nodeId: node.id }).catch(() => null) : null;
-  const finalNode = checked && checked.ok ? checked.node : updated;
-  // The fact check syncs the brand map row; when it didn't run, the new question still has to count there.
-  if (questions && !(checked && checked.ok)) await syncPlanPageSoftly(ctx, { workspaceId: plan.workspaceId, planId: plan.id }, { db: deps.db });
+  // No fact check here: it can take over a minute, and a page left waiting that long could save its
+  // old copy over the applied one. The open article runs it next, as its own request; it reads the
+  // saved copy, so the new sources keep their links through it. The new question counts on the
+  // brand map now, whether or not the check runs.
+  if (questions) await syncPlanPageSoftly(ctx, { workspaceId: plan.workspaceId, planId: plan.id }, { db: deps.db });
   await recordDecision(ctx, review, { outcome: "applied", accepted: applied.length, real, byUid: ctx.userId ?? null }, deps);
-  return { ok: true, node: finalNode, applied: applied.length, skipped: skipped.length, real, checked: Boolean(checked?.ok), review: after, brief };
+  return { ok: true, node: updated, applied: applied.length, skipped: skipped.length, real, review: after, brief };
 }
 
 /** The article's freshness after Apply: a real change starts the clock from now as an update; links alone, as a check. */

@@ -216,6 +216,9 @@ export type Funnel = z.infer<typeof FunnelSchema>;
 
 /** The default funnel mix: half to learn, almost a third to consider, a fifth to choose. */
 export const DEFAULT_FUNNEL: Funnel = { learn: 50, consider: 30, choose: 20 };
+/** The reason a combine marked done is kept under on the Learned list: it holds the slot for good (CONTENT_PLAN_ACTIONS_ENABLED). */
+export const COMBINED_REASON = "Combined";
+
 /** 3 of 4 Next up picks come from the roadmap; 1 is free for new questions and news (decision 5). */
 export const ROADMAP_SHARE = 0.75;
 

@@ -2711,9 +2711,9 @@ Return ONLY minified JSON:
   },
   "raise.deck_draft": {
     id: "raise.deck_draft",
-    version: 3,
+    version: 4,
     description:
-      "The Raise kit (RAISE_KIT_ENABLED): the first draft of a deck for investors or a pack for lenders, one slide per outline line, from the deck context pack (src/lib/raise/docs/pack.ts). Structured output with section and layout as enums; the model never writes a figure, it asks for number blocks by their N ref and the server fills them with their source and date. Version 3: each number's line says what it counts, its size and its trend, and the words may say only that. Code checks the answer and caps every field, and New deck saves the outline alone when it fails.",
+      "The Raise kit (RAISE_KIT_ENABLED): the first draft of a deck for investors or a pack for lenders, one slide per outline line, from the deck context pack (src/lib/raise/docs/pack.ts). Structured output with section and layout as enums; the model never writes a figure, it asks for number blocks by their N ref and the server fills them with their source and date. Version 3: each number's line says what it counts, its size and its trend, and the words may say only that. Version 4: the company's cap table figures stay out, and code leaves out any part that holds one. Code checks the answer and caps every field, and New deck saves the outline alone when it fails.",
     template: `You are Vizzy, the AI co-founder inside YouGrow. Draft a slide deck for "[[brand_name]]" to show [[audience_words]]
 
 The outline. Write exactly one slide for each line, in this order, with the section named:
@@ -2753,6 +2753,7 @@ Rules:
 - "sources": the ids of the pack lines each slide drew on, such as "P3".
 - The P, A and N ids are only for "sources", "author" and "ref": never write one in a headline, point, compare cell, person line or note.
 - The ask names no valuation, cap, discount or terms.
+- Never write the company's own cap table figures (its share counts, valuation, post money, option pool, share price, SAFEs or notes), in digits or words: code leaves out any part that holds one.
 - A lender pack uses no equity words.
 - "notes" are the speaker's talk track: 2 to 4 spoken sentences, 40 to 90 words, in the brand voice, adding what the slide leaves out. No figures of your own there either.
 - Plain words any business owner would use, in plain English, whatever language the pack is in: decks are in English for now.

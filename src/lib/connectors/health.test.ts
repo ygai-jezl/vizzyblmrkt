@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
-import { CONNECTOR_ERRORS, connectorMessage, tokenRefusedMessage } from "./messages";
-import { FAILURES_BEFORE_PAUSE, healthAfterFailure, healthAfterSuccess, healthyAt, isCallPaused, shownState } from "./health";
+import { CONNECTOR_ERRORS, connectorMessage, roleRefusedMessage, signInAgainMessage, tokenRefusedMessage } from "./messages";
+import { FAILURES_BEFORE_PAUSE, acrossOutcome, healthAfterFailure, healthAfterSuccess, healthyAt, isCallPaused, shownState } from "./health";
 
 const NOW = new Date("2026-11-21T10:00:00.000Z");
 const ok = healthyAt(new Date("2026-11-21T09:00:00.000Z"));
@@ -56,6 +56,18 @@ describe("connection health", () => {
     expect(connectorMessage("share_access_lost")).toBe(CONNECTOR_ERRORS.share_access_lost);
   });
 
+  it("counts a listed host that leads to a private network as the network did: check, then paused after enough in a row", () => {
+    let h = ok;
+    for (let i = 1; i < FAILURES_BEFORE_PAUSE; i++) {
+      const r = healthAfterFailure(h, "address_private", NOW)!;
+      expect(r).toMatchObject({ pausedNow: false, health: { state: "check", failures: i, lastErrorCode: "address_private" } });
+      expect(healthAfterFailure(h, "network", NOW)).toEqual({ ...r, health: { ...r.health, lastErrorCode: "network" } });
+      h = r.health;
+    }
+    expect(healthAfterFailure(h, "address_private", NOW)).toMatchObject({ pausedNow: true, health: { state: "paused", pausedUntil: "2026-11-21T11:00:00.000Z" } });
+    expect(connectorMessage("address_private")).toBe("This connector's address leads to a private network, so YouGrow won't call it. Ask whoever runs your copy of YouGrow.");
+  });
+
   it("leaves health alone for YouGrow's own refusals", () => {
     for (const code of ["busy", "paused", "host_not_allowed", "vault_unconfigured", "disconnected"] as const) expect(healthAfterFailure(ok, code, NOW)).toBeNull();
   });
@@ -91,5 +103,49 @@ describe("connection health", () => {
       expect(dashesIn(text), text).toEqual([]);
       expect(aiTellsIn(text), text).toEqual([]);
     }
+  });
+
+  it("names the tool whose connected login can't see a read, and leaves the connection's health alone", () => {
+    expect(connectorMessage("role_refused", { name: "Ledgerly", chat: true })).toBe("The Ledgerly login connected here can't see this. A Ledgerly admin can give it more access.");
+    expect(roleRefusedMessage("Acme Ledger")).toBe("The Acme Ledger login connected here can't see this. An Acme Ledger admin can give it more access.");
+    expect(roleRefusedMessage("Ledgerly")).toBe("The Ledgerly login connected here can't see this. A Ledgerly admin can give it more access.");
+    expect(connectorMessage("role_refused")).toBe(CONNECTOR_ERRORS.role_refused);
+    expect(healthAfterFailure(ok, "role_refused", NOW)).toBeNull();
+    for (const text of [roleRefusedMessage("Ledgerly"), signInAgainMessage("Ledgerly")]) {
+      expect(dashesIn(text), text).toEqual([]);
+      expect(aiTellsIn(text), text).toEqual([]);
+    }
+  });
+
+  it("says an MCP sign in that ended, or whose token was turned down, needs signing in again, never the key words", () => {
+    const signedIn = { name: "Ledgerly", chat: true, signedInAccount: "company" };
+    expect(connectorMessage("signin_again", signedIn)).toBe("Ledgerly needs whoever connected it to sign in again.");
+    expect(connectorMessage("token_refused", signedIn)).toBe("Ledgerly needs whoever connected it to sign in again.");
+    // A pasted key keeps its own words, and no tool named keeps the general ones.
+    expect(connectorMessage("token_refused", { name: "Ledgerly", chat: true })).toBe(tokenRefusedMessage("Ledgerly", "connected", true));
+    expect(connectorMessage("signin_again")).toBe(CONNECTOR_ERRORS.signin_again);
+  });
+});
+
+describe("one outcome for a read of several streams", () => {
+  const fail = (code: "rate_limited" | "query_refused" | "provider_error" | "account_refused" | "busy") => ({ ok: false as const, code, retryAfterSec: code === "rate_limited" ? 120 : null });
+  const read = { ok: true as const, read: true };
+  const empty = { ok: true as const, read: false };
+
+  it("pauses on a rate limit on any stream, even with others read, keeping its Retry-After", () => {
+    expect(acrossOutcome([read, fail("rate_limited"), read])).toEqual(fail("rate_limited"));
+    expect(acrossOutcome([read, fail("query_refused"), fail("rate_limited")])).toEqual(fail("rate_limited"));
+  });
+
+  it("counts a failure about the connection first, and one stream failing while others read never", () => {
+    expect(acrossOutcome([fail("rate_limited"), fail("account_refused")])).toEqual(fail("account_refused"));
+    expect(acrossOutcome([read, fail("query_refused")])).toEqual({ ok: true });
+    expect(acrossOutcome([fail("provider_error"), fail("query_refused")])).toEqual(fail("provider_error"));
+  });
+
+  it("never takes a dated stream whose window held nothing as a stream read", () => {
+    expect(acrossOutcome([empty, fail("provider_error")])).toEqual(fail("provider_error"));
+    expect(acrossOutcome([empty, empty])).toEqual({ ok: true });
+    expect(acrossOutcome([read, fail("busy")])).toEqual({ ok: true });
   });
 });

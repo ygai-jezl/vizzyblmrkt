@@ -17,6 +17,8 @@ export function productName(name: string): string {
 export const CONNECTOR_ERRORS = {
   token_refused: "The provider turned the token down. Make a new one with the same read permissions and connect again.",
   account_refused: "The token can't read that account. Check the ID you pasted, and that the token includes it.",
+  // An answer that should name the account it is for (accountEcho) and doesn't: never shown as if it were.
+  account_unconfirmed: "The provider didn't say which account this answer is for, so it isn't shown.",
   rate_limited: "The provider asked YouGrow to slow down, so calls are paused for a while. They start again by themselves.",
   provider_error: "The provider had a problem answering. YouGrow tries again on the next check.",
   timeout: "The provider took too long to answer. Try again in a minute.",
@@ -26,9 +28,13 @@ export const CONNECTOR_ERRORS = {
   bad_response: "The provider's answer wasn't what YouGrow expected, so nothing was read.",
   query_refused: "The provider refused the question, often because the days are further back than your plan with them keeps.",
   item_not_found: "The provider has nothing under the item asked for, so nothing was read. It may have been deleted, or be a kind the provider gives no numbers for.",
+  // The provider's own roles: the login connected can read the account, but its access there can't see this one read.
+  role_refused: "The login connected here can't see this in the tool, so nothing was read. An admin there can give it more access.",
   plan_refused: "Your plan with the provider has no API, so nothing was read. Check which of its plans includes it, then connect again.",
   tool_missing: "The provider's server no longer offers something this connector reads, so nothing was read. Ask whoever runs your copy of YouGrow to update it.",
   host_not_allowed: "YouGrow stopped a call to an address this connector doesn't list.",
+  // A listed host that resolves to a private address: refused by our own check, and counted as a failure like the network.
+  address_private: "This connector's address leads to a private network, so YouGrow won't call it. Ask whoever runs your copy of YouGrow.",
   busy: "This connection was asked a lot in the last few minutes. Try again shortly.",
   paused: "This connection is paused. An admin can resume it.",
   vault_unconfigured: "This copy of YouGrow has no key to seal tokens yet (CONNECTORS_VAULT_KEY). Ask whoever runs it to set one.",
@@ -105,6 +111,38 @@ export function tokenRefusedMessage(name: string, when: "connected" | "connectin
   return `${name} turned the token down. ${chat ? "Vizzy can't read it" : "Nobody can read it"} until you reconnect.`;
 }
 
+/** account_unconfirmed for a connector that names its accounts: "Carta didn't say which company this is for, so it isn't shown." */
+export function accountUnconfirmedMessage(name: string, noun: string): string {
+  return `${name} didn't say which ${noun} this is for, so it isn't shown.`;
+}
+
+/**
+ * A read the provider refused for the access of the login connected (an MCP tool refusing for the
+ * role, toolErrors role): which tool, and who there can change it. It names the connected login,
+ * not the reader: a member, or Vizzy reading for one, holds no role in the tool. The connection
+ * stays well.
+ */
+export function roleRefusedMessage(name: string): string {
+  return `The ${name} login connected here can't see this. ${/^[AEIOU]/i.test(name) ? "An" : "A"} ${name} admin can give it more access.`;
+}
+
+/**
+ * Listing or picking what an MCP sign in (ADR-0046) reads, by anyone but the person who signed in:
+ * the list is everything that person's login in the tool can see, which a co-admin or Vizzy may not.
+ */
+export function signerPicksMessage(name: string, noun: string): string {
+  return `Only the person who signed in to ${name} can choose the ${noun}.`;
+}
+
+/**
+ * A sign in to a vendor's MCP server (ADR-0046) that the vendor ended, or whose token it turned
+ * down after a fresh one: whoever connected it signs in there again, since only they hold that
+ * login. Never the words for a pasted token.
+ */
+export function signInAgainMessage(name: string): string {
+  return `${name} needs whoever connected it to sign in again.`;
+}
+
 /**
  * Connecting a key whose check a vendor's MCP server answered with an error: the check takes
  * nothing typed, so the key most likely lacks a permission the steps list. Nothing was saved.
@@ -138,6 +176,11 @@ export const MCP_SIGN_IN_BUSY = "Too many sign ins were started for this brand r
 /** A sign in to an MCP server whose account another connection of this brand reads already, in the tool's word for it. */
 export function signInAccountTakenMessage(noun: string): string {
   return `Another connection reads this ${noun} already, so nothing was saved. Check or disconnect it on Connected.`;
+}
+
+/** A second sign in to a connector a brand may connect only once (onePerBrand), by the tool's name. */
+export function onePerBrandMessage(name: string): string {
+  return `This brand has a ${name} connection already, and it can have only one, so nothing was saved. To sign in with another login, press Reconnect on that connection on Connected.`;
 }
 
 /** A sign in again to an MCP server that can't see the account its connection reads any more, in the tool's word for it. */
@@ -176,7 +219,8 @@ export function sourceBrokenMessage(tool: string, brand: string, organisation: s
 /**
  * The words for a code, or a plain fallback for one this build doesn't know. With `about`, the
  * connection's tool and whether Vizzy reads connected data, a turned down token names its tool,
- * and lost access is dated by `since`, when the failures began.
+ * as does a role that can't see a read, an MCP sign in that ended or was turned down says to sign
+ * in to its tool again, and lost access is dated by `since`, when the failures began.
  */
 /** account_refused on a files connection (Google Drive and Slides): its sign in is now another Google account. */
 /** Who can use a files connection (Google Drive) is fixed: admins only, and never Vizzy. */
@@ -212,7 +256,10 @@ export function connectorMessage(
   code: string | null | undefined,
   about?: { name: string; chat: boolean; since?: string | null; files?: boolean; plan?: string | null; signedInAccount?: string | null; signedInPicks?: boolean },
 ): string {
+  if ((code === "token_refused" || code === "signin_again") && about?.signedInAccount) return signInAgainMessage(about.name);
   if (code === "token_refused" && about) return tokenRefusedMessage(about.name, "connected", about.chat);
+  if (code === "role_refused" && about) return roleRefusedMessage(about.name);
+  if (code === "account_unconfirmed" && about?.signedInAccount) return accountUnconfirmedMessage(about.name, about.signedInAccount);
   if (code === "account_refused" && about?.signedInAccount) return signedInAccountGoneMessage(about.name, about.signedInAccount, about.signedInPicks !== false);
   if (code === "account_needed" && about?.signedInAccount) return signedInAccountNeededMessage(about.signedInAccount);
   if (code === "plan_refused" && about) return planRefusedMessage(about.name, about.plan);
@@ -262,6 +309,7 @@ export const SIGNIN_REASONS = {
   provider_scope_not_granted: "The provider gave YouGrow less access than it asked for, so nothing was saved. Sign in again and allow everything listed.",
   provider_no_refresh: "The provider didn't give YouGrow a lasting sign in, so nothing was saved. Start again.",
   account_taken: signInAccountTakenMessage("account"),
+  one_per_brand: onePerBrandMessage("this tool"),
   oauth_unconfigured: CONNECTOR_ERRORS.oauth_unconfigured,
   account_gone: signInAccountGoneMessage("account"),
 } as const;

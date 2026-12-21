@@ -100,7 +100,7 @@ on most of all.
 
 ## ADR-0046 · Signing in to a vendor's MCP server with OAuth: discovery, our own client, refresh and revoke (2026-12-15)
 
-**Status:** accepted, behind `CONNECTOR_MCP_OAUTH_ENABLED` (off). No connector uses it yet.
+**Status:** accepted, behind `CONNECTOR_MCP_OAUTH_ENABLED` (off). Carta is the first connector to use it, behind its own `CONNECTOR_CARTA_ENABLED` (off).
 
 **Context.** ADR-0019 connects a vendor's own MCP server with a pasted key. Some vendors only offer a
 sign in. The MCP specification says how: the server's protected resource metadata (RFC 9728) names

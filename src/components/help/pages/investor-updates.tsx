@@ -88,7 +88,9 @@ export default function InvestorUpdatesHelp({ ideaWords, consentRecord = isConse
       </Steps>
       <P>
         Vizzy writes from your lines and the last update sent. It never writes a figure of its own, and never writes about a round,
-        a valuation, shares or terms. A draft by Vizzy counts one Update drafted by Vizzy on your plan.
+        a valuation, shares or terms. With a cap table tool connected, such as Carta, it leaves out a line that holds one of your
+        cap table figures, even in words, and tells you how many lines it left out and why. A draft by Vizzy counts one Update
+        drafted by Vizzy on your plan.
       </P>
 
       <H2 id="numbers">Numbers</H2>
@@ -194,6 +196,50 @@ export default function InvestorUpdatesHelp({ ideaWords, consentRecord = isConse
           [UPDATE_ERRORS.draft_limit!, "Send or delete a draft you no longer need, then draft again."],
           [UPDATE_ERRORS.updates_list_locked!, "Change the list's name or colours as you like; these settings stay as they are."],
           [UPDATE_ERRORS.changed_since_viewed!, "Your edits stay on the page. Choose Reload to see the update as it is now, then send."],
+          [
+            "One line was left out. It had a number that matches a figure in your cap table, and cap table figures stay out of updates.",
+            "The draft was saved without that line. Write it again on the update's page if you need it, with no figure from your cap table in it.",
+          ],
+          [
+            "The title was replaced with the brand's name and month. It had a number that matches a figure in your cap table, and cap table figures stay out of updates.",
+            `Change the ${UPDATE_WORDS.subject} on the update's page if you like, with no figure from your cap table in it.`,
+          ],
+          [
+            "The title was replaced with the brand's name and month, for the same reason.",
+            `Change the ${UPDATE_WORDS.subject} on the update's page if you like, with no figure from your cap table in it.`,
+          ],
+          [
+            "One line was left out. Vizzy can't write this number here for you. Numbers like it are checked against your cap table in Carta first, and only someone who can read that connection can have them checked. Ask an admin.",
+            "The draft was saved without that line. Ask an admin to add it, or write it again on the update's page without the number.",
+          ],
+          [
+            "One line was left out. We couldn't check the numbers against your cap table just now. Try again in a minute.",
+            "The draft was saved without that line. Write it again on the update's page if you need it, with no figure from your cap table in it. If it keeps happening, ask whoever runs your copy of YouGrow.",
+          ],
+          [
+            "One line was left out. We can't check the numbers against your cap table while Carta is paused. An admin can resume it on Connected.",
+            "The draft was saved without that line. An admin resumes Carta on Connected. Write the line again on the update's page if you need it, with no figure from your cap table in it.",
+          ],
+          [
+            "One line was left out. We can't check the numbers against your cap table, as the sign in for Carta needs renewing. An admin can connect it again on Connected.",
+            "The draft was saved without that line. An admin connects Carta again on Connected. Write the line again on the update's page if you need it, with no figure from your cap table in it.",
+          ],
+          [
+            "One line was left out. We can't check the numbers against your cap table, as Carta couldn't confirm the company picked: it found none, found more than one, or answered for another. An admin can pick the company again on Connected or sign in again.",
+            "The draft was saved without that line. An admin picks the company again on Connected, or signs in to Carta again with the account that holds it. Write the line again on the update's page if you need it, with no figure from your cap table in it.",
+          ],
+          [
+            "One line was left out. We can't check the numbers against your cap table, as the Carta cap table is bigger than this copy of YouGrow reads. Ask whoever runs your copy to raise the limit.",
+            "The draft was saved without that line. Ask whoever runs your copy of YouGrow to raise the limit. Write the line again on the update's page if you need it, with no figure from your cap table in it.",
+          ],
+          [
+            "One line was left out. We can't check the numbers against your cap table, as your organisation's Carta connection needs attention. An owner of your organisation can fix it.",
+            "The draft was saved without that line. Ask an owner of your organisation to fix the Carta connection. Write the line again on the update's page if you need it, with no figure from your cap table in it.",
+          ],
+          [
+            "One line was left out. We can't check the numbers against your cap table, as this copy of YouGrow can't read Carta just now. Ask whoever runs your copy.",
+            "The draft was saved without that line. Ask whoever runs your copy of YouGrow. Write the line again on the update's page if you need it, with no figure from your cap table in it.",
+          ],
         ]}
       />
 

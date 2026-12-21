@@ -2,11 +2,14 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { ArrowUpRight, LayoutTemplate, Workflow } from "lucide-react";
 import { LookSample } from "@/components/admin/brand-kit/LookCard";
 import type { PageLookKey } from "@/lib/looks/keys";
 import type { PageTokens } from "@/lib/looks/tokens";
 import { ASK_WORDS, CARD_WORDS } from "@/lib/sites/vizzy/words";
+import { canvasHref } from "@/lib/sites/canvas";
+import { SITE_CANVAS_WORDS } from "@/lib/sites/words";
 import { useShell } from "../nav/ShellProvider";
 import { choiceAsk, choiceButton, statLine, type CanvasCardData, type CardChoice, type CardLookPreview, type CardOutlineRow } from "./cardData";
 import { prefillChat } from "./prefill";
@@ -22,7 +25,8 @@ import { prefillChat } from "./prefill";
  * A page plan (site_page, VIZZY_SITES_ENABLED) is a plain chat card whose buttons send chat words
  * (ADR-0022): the six blocks, three looks drawn small in the brand's colours, Write the draft
  * (sends "Write the draft for <idea> in the <look> look") and Change the plan (puts "Change the
- * plan: " in the box). A drafted page's card lists its blocks under the usual line.
+ * plan: " in the box). A drafted page's card lists its blocks under the usual line, and with the
+ * page canvas on (SITES_CANVAS_ENABLED) its button opens the canvas.
  */
 export function CanvasCard({ card }: { card: CanvasCardData }) {
   if (card.choice) return <PagePlanCard card={card} choice={card.choice} />;
@@ -45,6 +49,11 @@ export function CanvasCard({ card }: { card: CanvasCardData }) {
               ) : null}
             </div>
             <div className="text-xs text-neutral-400">{card.note ?? "Draft: nothing sends until you publish."}</div>
+            {card.unchecked ? (
+              <div role="status" className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+                {card.unchecked}
+              </div>
+            ) : null}
           </div>
         </div>
         <OpenLink card={card} />
@@ -55,14 +64,33 @@ export function CanvasCard({ card }: { card: CanvasCardData }) {
 }
 
 function OpenLink({ card }: { card: CanvasCardData }) {
+  const shell = useShell();
+  const pathname = usePathname();
+  const open = cardOpens(card, { canvas: shell?.sitesCanvas === true, pathname });
+  if (!open) return null;
   return (
     <Link
-      href={card.url}
+      href={open.href}
       className="inline-flex items-center gap-1 rounded-md bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-neutral-700 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
+      data-yge-card-open=""
     >
-      {card.cta ?? "Open canvas"} <ArrowUpRight size={14} />
+      {open.label} <ArrowUpRight size={14} />
     </Link>
   );
+}
+
+/**
+ * Where a card's button goes, and what it says. With the page canvas on (SITES_CANVAS_ENABLED) a
+ * drafted page's card opens its canvas, coming back to the page the chat was on; on that canvas
+ * already, the card has no button, since the canvas shows the change. Otherwise the card's own link.
+ */
+export function cardOpens(card: Pick<CanvasCardData, "kind" | "id" | "url" | "cta" | "choice">, now: { canvas: boolean; pathname: string | null }): { href: string; label: string } | null {
+  if (now.canvas && card.kind === "site_page" && !card.choice) {
+    const href = canvasHref(card.id);
+    if (now.pathname === href) return null;
+    return { href: canvasHref(card.id, now.pathname), label: SITE_CANVAS_WORDS.open };
+  }
+  return { href: card.url, label: card.cta ?? "Open canvas" };
 }
 
 /** Each block's name and what it says; a hidden block is greyed. */

@@ -39,6 +39,9 @@ const { GET: clientDocumentRoute } = await import("@/app/api/connectors/oauth/cl
 const { clientMetadataDocument, resolveClient } = await import("./clients");
 const clientDocument = (connectorId = "acme-signin") => clientDocumentRoute(new Request(`${ORIGIN}/api/connectors/oauth/client/${connectorId}`), { params: Promise.resolve({ connectorId }) });
 const { readyMethods } = await import("../registry");
+const { agentConnections } = await import("../agentApi");
+const { setGrants } = await import("../service");
+const { PLANNING } = await import("../testing/signals");
 const { collectConnection } = await import("../collect/run");
 const { purgeConnections, purgeLines } = await import("../purge");
 
@@ -676,6 +679,12 @@ describe("the words for an account a sign in picks", () => {
     const message = signedInAccountGoneMessage("Solo Sign In", "account", false);
     expect(message).toBe("This sign in can't see the account this connection reads any more. Sign in to Solo Sign In again with the login that can.");
     expect(r).toMatchObject({ ok: true, value: { check: { ok: false, code: "account_refused", message } } });
+    // Vizzy's words match Connected's: no other account to choose, since this tool names its own.
+    vi.stubEnv("CONNECTORS_CHAT_ENABLED", "true");
+    await setGrants(A, adminA, id, { grants: PLANNING }, deps(s));
+    const list = await agentConnections(A, { kind: "agent", agent: "vizzy", forRole: "admin" }, deps(s));
+    const conn = (list.body as { connections: Array<{ id: string; problem: string | null }> }).connections.find((c) => c.id === id)!;
+    expect(conn.problem).toBe(message);
   });
 
   it("say the company has gone in plain words, on Check now and on a sign in again", async () => {
@@ -1009,6 +1018,16 @@ describe("the token endpoint's refusals", () => {
     const r = await refreshTokens(grant, null, "made-up-refresh-9", { transport: s.transport, log: (l: string) => lines.push(l) });
     expect(r).toMatchObject({ ok: false, code: "provider_error" });
     expect(lines).toEqual(["[connectors] oauth auth.example.test refresh provider_error 400 invalid_request"]);
+  });
+
+  it("reads a token answer too big to take as one it can't use, never as a data read too big", async () => {
+    const lines: string[] = [];
+    const big = JSON.stringify({ access_token: "made-up-access", token_type: "Bearer", pad: "x".repeat(300 * 1024) });
+    const transport = async () => new Response(big, { status: 200, headers: { "content-type": "application/json" } });
+    const grant = { tokenEndpoint: `${OAUTH_ISSUER}/token`, clientId: "dcr-client-1", auth: "none" as const, resource: "https://mcp.example.test/v1/mcp" };
+    const r = await refreshTokens(grant, null, "made-up-refresh-9", { transport, log: (l: string) => lines.push(l) });
+    expect(r).toMatchObject({ ok: false, code: "bad_response" });
+    expect(lines).toEqual(["[connectors] oauth auth.example.test body_too_large 200"]);
   });
 
   it("keeps a refresh answered with a bare 401 soft: the connection isn't marked Sign in again", async () => {

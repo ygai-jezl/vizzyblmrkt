@@ -3,14 +3,15 @@ import { meaningsOf, type Meaning, type MeaningKey } from "@/lib/metrics/meaning
 import type { DataConnection } from "@/lib/types/dataConnection";
 import type { RolledSpan } from "@/lib/types/metricSnapshot";
 import { isConnectorsCollectEnabled } from "./flags";
-import { feedsPlanning, type ConnectorJob } from "./grants";
+import { isCallPaused } from "./health";
+import { can, feedsPlanning, jobReads, type ConnectorJob } from "./grants";
 import { rolledId } from "./keys";
 import type { LiveAnswer } from "./live";
 import { COLLECT_BY, LIVE_BY_JOINS, LIVE_LIMITS, rowsCapOf, type ConnectorManifest, type ConnectorUse, type LiveBy, type ProducedStream } from "./manifest";
 import { needsId, needsPage } from "./mcp/result";
 import type { LivePeriod } from "./period";
-import { getConnector } from "./registry";
-import { readLiveFor, type ServiceDeps, type ServiceResult } from "./service";
+import { getConnector, listConnectors } from "./registry";
+import { MAX_STREAMS_A_READ, readLiveFor, readLiveManyFor, type ServiceDeps, type ServiceResult } from "./service";
 import { readSnapshot } from "./snapshots";
 import { readableOnly } from "./sources";
 
@@ -27,7 +28,9 @@ import { readableOnly } from "./sources";
  *   (partLive, through readableOnly).
  * - Collected numbers are read where the stream keeps them for the period (the rolled 28 and 90
  *   day docs, while CONNECTORS_COLLECT_ENABLED is on); everything else is read live, as one of the
- *   brand's scheduled jobs, which may read only a connection that feeds planning.
+ *   brand's scheduled jobs, which may read only a connection that feeds planning. The cap table
+ *   check (job cap_table_check) is the one exception: it reads every connection that gives the
+ *   cap table, as it gives back no figure (grants.ts jobReads).
  * - Connections are read at once, in parallel. A read that fails leaves that connection out, with
  *   its code, and never stops the others.
  * - A feature that has already chosen its connection (coverage picks one a kind) names it in
@@ -65,6 +68,13 @@ export interface UseAsk {
   id?: string;
   /** True for a feature that shows the brand's own people: only then is a stream about people read. */
   personal?: boolean;
+  /**
+   * The numbers may come from several streams of one connection: for each number, the first stream
+   * that gives it, grouped as asked, is read, and all of one connection's streams are read together
+   * (readLiveManyFor: one MCP session and one outcome on the connection's health), each its own read
+   * in `reads`. Without it, only a stream that gives every number asked for is read.
+   */
+  across?: boolean;
 }
 
 export interface UseRow {
@@ -91,12 +101,26 @@ export interface UseRead {
   meanings: Partial<Record<MeaningKey, Meaning>>;
   /** For a stream about people: how many weren't in this brand, so their rows are left out. */
   unmatchedPeople?: number;
+  /** True when a row's amount of money was left out for want of a currency (its note says so): the read isn't whole. Live reads only. */
+  unpriced?: true;
+  /** True when the tool answered in a shape this connector doesn't read, so no number in it was read (see LiveHookResult): the read isn't whole. Live reads only. */
+  unreadShape?: true;
+  /** The measures no row reads, each judged on its own, when the shape as a whole is read (see LiveHookResult). Live reads only. */
+  unreadMeasures?: string[];
 }
 
 export interface UseResult {
   reads: UseRead[];
-  /** Connections that feed planning with this use whose read failed this time, with the code. */
-  failed: Array<{ connectionId: string; code: string }>;
+  /**
+   * Connections that feed planning with this use whose read failed this time, with their tool and
+   * the code. With `across`, a stream that failed while the connection's others were read names its
+   * stream. `ours` marks a failure that was YouGrow's own, never the tool's: an error thrown in our
+   * own read (Firestore, the health write, opening the token), still with the code `network` it
+   * always had. A paused connection says whether a person paused it or the tool's own failures did:
+   * the failures only when the connection as listed already showed that pause and no person's, with
+   * `pausedFor`, the last code that counted toward it (rate_limited, provider_error, query_refused).
+   */
+  failed: Array<{ connectionId: string; connectorId?: string; code: string; stream?: string; pausedBy?: "person" | "failures"; pausedFor?: string; ours?: true }>;
 }
 
 export interface UseDeps extends ServiceDeps {
@@ -106,6 +130,8 @@ export interface UseDeps extends ServiceDeps {
   manifestOf?: (connectorId: string) => ConnectorManifest | null;
   /** The live read: readLiveFor (tests pass their own). */
   live?: (ctx: TenantContext, actor: { kind: "job"; job: ConnectorJob }, id: string, query: unknown, deps: ServiceDeps) => Promise<ServiceResult<LiveAnswer>>;
+  /** The live read of several streams of one connection, for `across`: readLiveManyFor (tests pass their own). */
+  liveMany?: (ctx: TenantContext, actor: { kind: "job"; job: ConnectorJob }, id: string, queries: readonly unknown[], deps: ServiceDeps) => Promise<ServiceResult<Array<ServiceResult<LiveAnswer>>>>;
   /** Kept docs only, never a live read: for a screen that must not call a provider when it opens. */
   keptOnly?: boolean;
 }
@@ -113,9 +139,66 @@ export interface UseDeps extends ServiceDeps {
 /** The most connections a brand's read looks at. */
 const MAX_CONNECTIONS = 50;
 
-/** Whether a connected connection gives this use: it has an account, feeds planning and its tool's manifest declares the use. Pure. */
-export function givesUse(c: Pick<DataConnection, "account" | "grants" | "connectorId">, use: ConnectorUse, manifestOf: (connectorId: string) => ConnectorManifest | null = getConnector): boolean {
-  return Boolean(c.account) && feedsPlanning(c.grants) && (manifestOf(c.connectorId)?.uses ?? []).includes(use);
+/**
+ * The brand's connected connections to look at for a use, at most MAX_CONNECTIONS. For the cap
+ * table, only those of a connector this copy offers that gives it (equality filters only, so no
+ * composite index), so a brand with many other connections never leaves its cap table out; none
+ * offered, nothing is read. Tests that pass their own manifests read the first ones, as before.
+ */
+async function connectedFor(ctx: TenantContext, use: ConnectorUse, deps: Pick<UseDeps, "db" | "manifestOf">, select?: string[]): Promise<DataConnection[]> {
+  const where: Array<[string, "==" | "in", unknown]> = [["status", "==", "connected"]];
+  if (use === "equity.cap_table" && !deps.manifestOf) {
+    const ids = listConnectors()
+      .filter((m) => m.uses.includes(use))
+      .map((m) => m.id);
+    if (!ids.length) return [];
+    where.push(["connectorId", "in", ids.slice(0, 30)]);
+  }
+  return forTenant(ctx, deps.db).dataConnections.find({ where, limit: MAX_CONNECTIONS, ...(select ? { select } : {}) });
+}
+
+/**
+ * Whether a connected connection gives this use: it has an account, its tool's manifest declares
+ * the use, and it feeds planning, or, for the cap table check reading the cap table, whatever its
+ * grants (grants.ts jobReads). Pure.
+ */
+export function givesUse(c: Pick<DataConnection, "account" | "grants" | "connectorId">, use: ConnectorUse, manifestOf: (connectorId: string) => ConnectorManifest | null = getConnector, job?: ConnectorJob): boolean {
+  const uses = manifestOf(c.connectorId)?.uses ?? [];
+  if (!c.account || !uses.includes(use)) return false;
+  return job === "cap_table_check" ? use === "equity.cap_table" && jobReads(job, c.grants, uses) : feedsPlanning(c.grants);
+}
+
+/**
+ * A connector a brand connects only once (onePerBrand) is read from its oldest connected connection
+ * alone, however many an old race left: the others are skipped, never merged. Pure.
+ */
+export function oldestOfOnePerBrand<C extends Pick<DataConnection, "id" | "connectorId" | "createdAt">>(conns: readonly C[], manifestOf: (connectorId: string) => ConnectorManifest | null = getConnector): C[] {
+  const first = new Map<string, C>();
+  for (const c of conns) {
+    if (!manifestOf(c.connectorId)?.onePerBrand) continue;
+    const had = first.get(c.connectorId);
+    if (!had || c.createdAt < had.createdAt || (c.createdAt === had.createdAt && c.id < had.id)) first.set(c.connectorId, c);
+  }
+  return conns.filter((c) => !manifestOf(c.connectorId)?.onePerBrand || first.get(c.connectorId) === c);
+}
+
+/**
+ * Who may read live the brand's connections that give this use: the tools that give it (by name,
+ * none when no connected connection does), and whether members may read every one (each has the
+ * members grant), so a member could read it themselves. For a feature that does more only for a
+ * person who could. One read of the fields that decide it, through forTenant.
+ */
+export async function whoReadsUse(ctx: TenantContext, use: ConnectorUse, deps: Pick<UseDeps, "db" | "manifestOf"> = {}): Promise<{ connectors: string[]; members: boolean }> {
+  const manifestOf = deps.manifestOf ?? getConnector;
+  const rows = await connectedFor(ctx, use, deps, ["tenantId", "connectorId", "account", "grants", "createdAt"]);
+  const giving = oldestOfOnePerBrand(
+    rows.filter((c) => Boolean(c.account) && (manifestOf(c.connectorId)?.uses ?? []).includes(use)),
+    manifestOf,
+  );
+  return {
+    connectors: [...new Set(giving.map((c) => manifestOf(c.connectorId)?.name ?? c.connectorId))],
+    members: giving.length > 0 && giving.every((c) => can({ kind: "human", uid: "", role: "member" }, "read_live", c.grants)),
+  };
 }
 
 /**
@@ -127,10 +210,12 @@ export async function connectionIdsForUse(ctx: TenantContext, use: ConnectorUse,
   const rows = await forTenant(ctx, deps.db).dataConnections.find({
     where: [["status", "==", "connected"]],
     limit: MAX_CONNECTIONS,
-    select: ["tenantId", "connectorId", "account", "grants"],
+    select: ["tenantId", "connectorId", "account", "grants", "createdAt"],
   });
-  return rows
-    .filter((c) => givesUse(c, use, deps.manifestOf ?? getConnector))
+  return oldestOfOnePerBrand(
+    rows.filter((c) => givesUse(c, use, deps.manifestOf ?? getConnector)),
+    deps.manifestOf,
+  )
     .map((c) => c.id)
     .sort();
 }
@@ -153,6 +238,21 @@ export function streamForUse(m: Pick<ConnectorManifest, "produces">, ask: Pick<U
         needsId(p.mcp) === (ask.id !== undefined),
     ) ?? null
   );
+}
+
+/**
+ * The streams of a manifest that give the numbers asked for across them (UseAsk.across): for each
+ * number in order, the first stream that gives it, under the same rules as streamForUse. A stream
+ * is read once however many of the numbers it gives.
+ */
+export function streamsForUse(m: Pick<ConnectorManifest, "produces">, ask: Pick<UseAsk, "measures" | "by" | "shape" | "id" | "personal">): ProducedStream[] {
+  const out: ProducedStream[] = [];
+  for (const k of ask.measures) {
+    if (out.some((p) => p.measures.includes(k))) continue;
+    const giving = streamForUse(m, { ...ask, measures: [k] });
+    if (giving && !out.includes(giving)) out.push(giving);
+  }
+  return out.slice(0, MAX_STREAMS_A_READ);
 }
 
 /** A key's name in a feature's eyes: the shared key it joins on, else its own. */
@@ -187,43 +287,94 @@ async function collectedRows(ctx: TenantContext, conn: DataConnection, stream: P
 /** The brand's rows of one kind of data, from every connection that declares it and feeds planning. */
 export async function readByUse(ctx: TenantContext, use: ConnectorUse, ask: UseAsk, deps: UseDeps): Promise<UseResult> {
   const manifestOf = deps.manifestOf ?? getConnector;
-  const all = await forTenant(ctx, deps.db).dataConnections.find({ where: [["status", "==", "connected"]], limit: MAX_CONNECTIONS });
+  const all = await connectedFor(ctx, use, deps);
   const only = ask.connectionIds ? new Set(ask.connectionIds) : null;
-  const declared = all.filter((c) => (!only || only.has(c.id)) && givesUse(c, use, manifestOf));
+  const declared = oldestOfOnePerBrand(all.filter((c) => givesUse(c, use, manifestOf, deps.job)), manifestOf).filter((c) => !only || only.has(c.id));
   const conns = await readableOnly(ctx, declared, deps);
   const live = deps.live ?? readLiveFor;
-  /** One connection's read: its rows, its failure, or nothing when no stream gives what is asked (or, kept only, nothing is kept). */
-  const readOne = async (conn: DataConnection): Promise<{ read: UseRead } | { failed: { connectionId: string; code: string } } | null> => {
-    const m = manifestOf(conn.connectorId)!;
-    const stream = streamForUse(m, ask);
-    if (!stream) return null;
-    const base = { connectionId: conn.id, connectorId: m.id, connector: m.name, stream: stream.stream, meanings: meaningsOf(stream.measures.filter((k) => ask.measures.includes(k as MeaningKey))) };
-    const kept = await collectedRows(ctx, conn, stream, ask, deps).catch(() => null);
-    if (kept) return { read: { ...base, ...kept } };
-    if (deps.keptOnly) return null;
-    const days = typeof ask.period === "string" ? { period: ask.period } : { from: ask.period.from, to: ask.period.to };
-    const query = { stream: stream.stream, ...days, by: ask.by, limit: Math.min(ask.limit ?? LIVE_LIMITS.maxRows, rowsCapOf(stream)), ...(ask.id !== undefined ? { id: ask.id } : {}) };
-    const r = await live(ctx, { kind: "job", job: deps.job }, conn.id, query, deps).catch(
-      (): ServiceResult<LiveAnswer> => ({ ok: false, status: 502, error: "network" }),
-    );
-    if (!r.ok) return { failed: { connectionId: conn.id, code: r.error } };
-    const a = r.value;
-    const rows = a.rows.map((row) => {
+  const liveMany = deps.liveMany ?? readLiveManyFor;
+  type Item = { read: UseRead } | { failed: UseResult["failed"][number] };
+  const baseOf = (conn: DataConnection, m: ConnectorManifest, stream: ProducedStream) => ({
+    connectionId: conn.id,
+    connectorId: m.id,
+    connector: m.name,
+    stream: stream.stream,
+    meanings: meaningsOf(stream.measures.filter((k) => ask.measures.includes(k as MeaningKey))),
+  });
+  const days = typeof ask.period === "string" ? { period: ask.period } : { from: ask.period.from, to: ask.period.to };
+  // The cap check's lists are read whole whatever the limit asked (HookInput.whole, set by the service for its job).
+  const queryOf = (stream: ProducedStream) => ({ stream: stream.stream, ...days, by: ask.by, limit: Math.min(ask.limit ?? LIVE_LIMITS.maxRows, rowsCapOf(stream)), ...(ask.id !== undefined ? { id: ask.id } : {}) });
+  /** A live answer as a feature reads it: keys by the shared key each joins on, numbers by meaning. */
+  const liveRead = (conn: DataConnection, m: ConnectorManifest, stream: ProducedStream, a: LiveAnswer): UseRead => ({
+    ...baseOf(conn, m, stream),
+    from: "live",
+    period: { from: a.period.from, to: a.period.to, timeZone: a.period.timeZone },
+    rows: a.rows.map((row) => {
       const keys: UseRow["keys"] = {};
       for (const k of stream.keys) keys[keyName(stream, k)] = typeof row[k] === "string" ? (row[k] as string) : null;
       return { keys, m: numbersOf(stream, row) };
+    }),
+    more: a.more,
+    notes: a.notes,
+    ...(a.unmatchedPeople !== undefined ? { unmatchedPeople: a.unmatchedPeople } : {}),
+    ...(a.unpriced ? { unpriced: true as const } : {}),
+    ...(a.unreadShape ? { unreadShape: true as const } : {}),
+    ...(a.unreadMeasures?.length ? { unreadMeasures: a.unreadMeasures } : {}),
+  });
+  // An error thrown in our own read (Firestore, the health write, opening the token) is ours, never the
+  // tool's: still `network` to every reader, and marked ours for one that must tell them apart.
+  const ours = (): ServiceResult<never> & { ours: true } => ({ ok: false, status: 502, error: "network", ours: true });
+  const failedOf = (conn: DataConnection, r: { error: string; ours?: true }, stream?: string): UseResult["failed"][number] => ({
+    connectionId: conn.id,
+    connectorId: conn.connectorId,
+    code: r.error,
+    ...(stream ? { stream } : {}),
+    // Who paused it, from the connection as listed: the tool's own failures only when that pause was
+    // already in force and no person's was. A pause the list didn't show yet came after it, and is
+    // taken as a person's, so a reader that waits on one never lets it through.
+    ...(r.error === "paused"
+      ? !conn.pausedAt && isCallPaused(conn, deps.now ?? new Date())
+        ? { pausedBy: "failures" as const, ...(conn.health.lastErrorCode ? { pausedFor: conn.health.lastErrorCode } : {}) }
+        : { pausedBy: "person" as const }
+      : {}),
+    ...(r.ours ? { ours: true as const } : {}),
+  });
+  /** One connection's reads: its rows, its failures, or nothing when no stream gives what is asked (or, kept only, nothing is kept). */
+  const readOne = async (conn: DataConnection): Promise<Item[]> => {
+    const m = manifestOf(conn.connectorId)!;
+    const streams = ask.across ? streamsForUse(m, ask) : [streamForUse(m, ask)].filter((p): p is ProducedStream => p !== null);
+    const items: Item[] = [];
+    const toRead: ProducedStream[] = [];
+    for (const stream of streams) {
+      const kept = await collectedRows(ctx, conn, stream, ask, deps).catch(() => null);
+      if (kept) items.push({ read: { ...baseOf(conn, m, stream), ...kept } });
+      else if (!deps.keptOnly) toRead.push(stream);
+    }
+    if (!toRead.length) return items;
+    if (!ask.across) {
+      const stream = toRead[0]!;
+      const r = await live(ctx, { kind: "job", job: deps.job }, conn.id, queryOf(stream), deps).catch(ours);
+      return [...items, r.ok ? { read: liveRead(conn, m, stream, r.value) } : { failed: failedOf(conn, r) }];
+    }
+    // Every stream of the connection in one read: one session with its provider, one outcome on its health.
+    const r = await liveMany(ctx, { kind: "job", job: deps.job }, conn.id, toRead.map(queryOf), deps).catch(ours);
+    if (!r.ok) return [...items, { failed: failedOf(conn, r) }];
+    toRead.forEach((stream, i) => {
+      const one = r.value[i] ?? ours();
+      items.push(one.ok ? { read: liveRead(conn, m, stream, one.value) } : { failed: failedOf(conn, one, stream.stream) });
     });
-    return {
-      read: { ...base, from: "live", period: { from: a.period.from, to: a.period.to, timeZone: a.period.timeZone }, rows, more: a.more, notes: a.notes, ...(a.unmatchedPeople !== undefined ? { unmatchedPeople: a.unmatchedPeople } : {}) },
-    };
+    return items;
   };
   // Every connection at once: each read is its own provider's, and one slow one never holds up the rest.
   const settled = await Promise.allSettled(conns.map(readOne));
   const out: UseResult = { reads: [], failed: [] };
   settled.forEach((s, i) => {
-    if (s.status === "rejected") out.failed.push({ connectionId: conns[i]!.id, code: "failed" });
-    else if (s.value && "read" in s.value) out.reads.push(s.value.read);
-    else if (s.value) out.failed.push(s.value.failed);
+    if (s.status === "rejected") out.failed.push({ connectionId: conns[i]!.id, connectorId: conns[i]!.connectorId, code: "failed" });
+    else
+      for (const item of s.value) {
+        if ("read" in item) out.reads.push(item.read);
+        else out.failed.push(item.failed);
+      }
   });
   return out;
 }

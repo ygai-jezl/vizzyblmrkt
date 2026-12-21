@@ -4,6 +4,7 @@ import type { VersionListing } from "@/lib/content/blog/versions";
 import type { AiOriginalView } from "@/lib/content/create/aiOriginalView";
 import type { ArticleReviewDoc } from "@/lib/types/articleRefresh";
 import type { RefreshAction, RefreshAnswer } from "./blog/RefreshReviewCard";
+import { KEPT_APPLIED_SAID } from "@/lib/content/blog/refreshWords";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WEB_SEARCH_LIMIT_MESSAGE } from "@/lib/plans/resources";
 import { useRouter } from "next/navigation";
@@ -93,6 +94,12 @@ const GEN_ORDER: Record<ContentNodeType, number> = {
 // Node types that carry an atomizing brief we can auto-write from upstream context (the
 // hub is the root; structural + email nodes are out of scope). Mirrors the API guard.
 const BRIEFABLE_TYPES = new Set<ContentNodeType>(["spoke", "promo_pre", "promo_post"]);
+/**
+ * How long the page waits for a refresh Apply. Apply only saves (the fact check runs after it), so
+ * it answers in seconds; past this the page takes the article from the server instead, so a save
+ * never waits on it for good.
+ */
+const APPLY_WAIT_MS = 45_000;
 
 function roleFor(type: ContentNodeType, channel: string): string {
   if (type === "hub") return "Hub";
@@ -273,6 +280,8 @@ export function ContentCanvas({
   nodesRef.current = nodes;
   const edgesRef = useRef(edges);
   edgesRef.current = edges;
+  // A refresh Apply in flight (BLOG_REFRESH_ENABLED): a save waits for it, so none sends the copy it replaces.
+  const applyingRef = useRef<Promise<unknown> | null>(null);
   // Serializes the connect→save→brief→patch pipelines (one at a time).
   const briefChainRef = useRef<Promise<void>>(Promise.resolve());
 
@@ -796,14 +805,41 @@ export function ContentCanvas({
     }
   }
 
-  /** Start, move, stop, apply or dismiss a review. Apply saves the canvas first, so it changes the copy on screen. */
+  /**
+   * Start, move, stop, apply or dismiss a review. Apply saves the canvas first, so it changes the
+   * copy on screen. While it runs, a save waits for it. When it answers, the fact check runs on the
+   * applied copy, as Check facts does. When it doesn't, the canvas takes the copy from the server
+   * if Apply changed it there, so no later save puts the old copy back.
+   */
   async function actOnReview(id: string, body: RefreshAction): Promise<RefreshAnswer> {
-    if (body.action === "apply" && !(await save().catch(() => false))) return { error: "save_failed" };
+    if (body.action !== "apply") return postReview(id, body);
+    if (!(await save().catch(() => false))) return { error: "save_failed" };
+    const savedBody = (nodesRef.current.find((n) => n.id === id)?.data as ContentNodeData | undefined)?.cn.body ?? null;
+    const run = (async (): Promise<RefreshAnswer> => {
+      const a = await postReview(id, body, APPLY_WAIT_MS);
+      if (!a.error || !(await takeServerCopy(id, savedBody))) return a;
+      // Apply changed the copy, though its answer was lost: say what it did.
+      const review = await readReviewOf(id);
+      const done = review?.state === "applied" ? review.proposals.filter((p) => body.ids.includes(p.id)) : [];
+      return done.length ? { review, applied: done.length, real: done.some((p) => p.real) } : a;
+    })();
+    applyingRef.current = run;
+    try {
+      const a = await run;
+      if (!a.error && citableBlog) void checkAfterApply(id);
+      return a;
+    } finally {
+      if (applyingRef.current === run) applyingRef.current = null;
+    }
+  }
+
+  async function postReview(id: string, body: RefreshAction, waitMs?: number): Promise<RefreshAnswer> {
     try {
       const res = await fetch(`/api/admin/workspace/${workspaceId}/content-plans/${planId}/nodes/${id}/blog/refresh`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
+        ...(waitMs ? { signal: AbortSignal.timeout(waitMs) } : {}),
       });
       const data = (await res.json().catch(() => ({}))) as RefreshAnswer & { node?: ContentNode | null; brief?: BlogBrief | null };
       if (!res.ok) return { error: data.error ?? "failed" };
@@ -814,6 +850,29 @@ export function ContentCanvas({
     } catch {
       return { error: "failed" };
     }
+  }
+
+  /** After an Apply with no answer: when the copy on the server isn't the one saved before it, the canvas takes it and its brief. */
+  async function takeServerCopy(id: string, savedBody: string | null): Promise<boolean> {
+    try {
+      const res = await fetch(`/api/admin/workspace/${workspaceId}/content-plans/${planId}`, { cache: "no-store" });
+      const data = (await res.json().catch(() => ({}))) as { plan?: ContentPlan };
+      const node = res.ok ? data.plan?.graph.nodes.find((n) => n.id === id) : undefined;
+      if (!node || node.body === savedBody) return false;
+      patchNode(id, { cn: node });
+      if (citableBlog && data.plan?.blog) setBlogBrief(data.plan.blog);
+      return true;
+    } catch {
+      // Not read: the server keeps the applied copy over a save that sends the old one (keepAppliedCopy).
+      return false;
+    }
+  }
+
+  /** The fact check after Apply: the applied copy is already saved, so it runs without saving first. */
+  async function checkAfterApply(id: string): Promise<void> {
+    patchNode(id, { busy: true });
+    await factCheckBlog(id);
+    patchNode(id, { busy: false });
   }
 
   /** Check, mark or clear that the article is live; the server saves it on the hub's meta. */
@@ -1103,6 +1162,8 @@ export function ContentCanvas({
   // and can't clobber a concurrently-written brief/body. `nodesOverride` still lets the
   // layout editor persist a just-computed list.
   async function save(nodesOverride?: Node[], edgesOverride?: Edge[]): Promise<boolean> {
+    // A refresh Apply in flight changes the copy on the server: wait for it, so this save sends the applied copy.
+    while (applyingRef.current) await applyingRef.current.catch(() => undefined);
     await answers.flush().catch(() => undefined);
     const src = nodesOverride ?? nodesRef.current;
     const edgeSrc = edgesOverride ?? edgesRef.current;
@@ -1126,7 +1187,15 @@ export function ContentCanvas({
         ...(citableBlog ? { blog: blogBriefRef.current } : {}),
       }),
     });
-    return res.ok;
+    if (!res.ok) return false;
+    // The server kept a refresh Apply's copy over the older one this page sent (keepAppliedCopy): take it.
+    const data = (await res.json().catch(() => null)) as { plan?: ContentPlan; kept?: string[] } | null;
+    for (const id of data?.kept ?? []) {
+      const node = data?.plan?.graph.nodes.find((n) => n.id === id);
+      if (node) patchNode(id, { cn: node });
+    }
+    if (data?.kept?.length) setBlogNote(KEPT_APPLIED_SAID, "check");
+    return true;
   }
 
   async function onSave() {

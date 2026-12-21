@@ -84,5 +84,6 @@ export async function POST(req: Request) {
     summary: outcome.summary,
     card: outcome.card,
     ...(outcome.skipped?.length ? { skipped: outcome.skipped } : {}),
+    ...(outcome.capNotice ? { capNotice: outcome.capNotice } : {}),
   });
 }

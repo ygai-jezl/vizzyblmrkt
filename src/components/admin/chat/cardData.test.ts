@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { asCard, asLookPreview, cardListeners, choiceAsk, choiceButton, editorHears, pageHearsCard, statLine, type CardChoice } from "./cardData";
+import { asCard, asLookPreview, cardListeners, choiceAsk, choiceButton, editorHears, pageHearsCard, statLine, withCard, type CanvasCardData, type CardChoice } from "./cardData";
 import { BLOCK_KINDS } from "@/lib/sites/blocks/schema";
 
 const card = (over: Record<string, unknown> = {}) => ({
@@ -14,6 +14,18 @@ const card = (over: Record<string, unknown> = {}) => ({
   },
 });
 
+describe("withCard", () => {
+  const deck = (over: Partial<CanvasCardData> = {}): CanvasCardData => ({ kind: "raise_deck", id: "deck_1", title: "Acme pre-seed", url: "/admin/raise/decks/deck_1", stats: [], warnings: 0, ...over });
+  const words = "We couldn't check the numbers against your cap table in Carta just now, so this went through unchecked. Check any figures before you share it.";
+  it("replaces a card for the same draft, keeping the unchecked words when either card had them", () => {
+    const other = deck({ id: "deck_2", url: "/admin/raise/decks/deck_2" });
+    expect(withCard([deck({ unchecked: words }), other], deck({ title: "Acme pre-seed v2" }))).toEqual([other, deck({ title: "Acme pre-seed v2", unchecked: words })]);
+    expect(withCard([deck()], deck({ unchecked: words }))).toEqual([deck({ unchecked: words })]);
+    expect(withCard([deck()], deck({ title: "v2" }))).toEqual([deck({ title: "v2" })]);
+    expect(withCard([], deck())).toEqual([deck()]);
+  });
+});
+
 describe("asCard", () => {
   it("keeps a kind's note and link label, trimmed and clipped", () => {
     const r = asCard(card({ note: "  Suggestion — nothing changes until an admin applies it. ", cta: "Review and apply" }));
@@ -21,6 +33,13 @@ describe("asCard", () => {
     const long = asCard(card({ note: "n".repeat(500), cta: "c".repeat(500) }));
     expect(long?.note).toHaveLength(160);
     expect(long?.cta).toHaveLength(40);
+  });
+
+  it("keeps the words that say a draft's numbers went unchecked against the cap table, clipped, and drops anything else there", () => {
+    const words = "We couldn't check the numbers against your cap table in Carta just now, so this went through unchecked. Check any figures before you share it.";
+    expect(asCard(card({ unchecked: `  ${words} ` }))).toMatchObject({ unchecked: words });
+    expect(asCard(card({ unchecked: "u".repeat(500) }))?.unchecked).toHaveLength(240);
+    for (const unchecked of [undefined, "   ", { html: "<b>x</b>" }, 42]) expect(asCard(card({ unchecked }))).not.toHaveProperty("unchecked");
   });
 
   it("drops a note or label that isn't a string (or is blank), so the card's defaults show", () => {

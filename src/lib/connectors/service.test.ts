@@ -3,7 +3,10 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { shapeRecordingFirestore } from "@/lib/tenant/testing/queryShape";
 import type { TenantContext } from "@/lib/tenant";
 import type { ConnectorActor } from "./grants";
-import { check, checkToken, connect, disconnect, getForActor, listAccounts, listForActor, readLiveFor, setGrants, setPaused } from "./service";
+import { check, checkToken, connect, disconnect, getForActor, listAccounts, listForActor, readLiveFor, setGrants, setPaused, streamOutcomes } from "./service";
+import { acrossOutcome } from "./health";
+import { parseManifest as parseForOutcomes } from "./manifest";
+import { testMcpManifest } from "./testing/mcpServer";
 
 // Cloudflare is never called: every provider call goes through a stub transport.
 const A: TenantContext = { tenantId: "ten_a", region: "us", source: "idtoken", userId: "usr_admin", role: "admin" };
@@ -277,5 +280,20 @@ describe("query shape", () => {
     expect(ops.length).toBeGreaterThan(0);
     // Equality, in document id order at most (open suggestions are paged by id): no composite index.
     for (const op of ops) expect(op, op).toMatch(/^(where \w+ ==|orderBy __name__|startAfter)$/);
+  });
+});
+
+describe("one outcome for a read of several streams", () => {
+  // The made-up MCP connector: "daily" is dated (it fills from and to), "pages" is not.
+  const m = parseForOutcomes(testMcpManifest);
+  const got = (rows: number) => ({ ok: true as const, answer: { rows: Array(rows).fill({}) } });
+  const failed = { ok: false as const, code: "provider_error" as const, retryAfterSec: null };
+
+  it("takes a dated stream whose window held nothing as no stream read, so a failure beside it counts", () => {
+    expect(streamOutcomes<typeof failed>(m, [{ stream: "daily" }, { stream: "pages" }], [got(0), failed])).toEqual([{ ok: true, read: false }, failed]);
+    expect(acrossOutcome(streamOutcomes<typeof failed>(m, [{ stream: "daily" }, { stream: "pages" }], [got(0), failed]))).toEqual(failed);
+    // With rows, or as a stream with no dates, it is read, and the read went well.
+    expect(streamOutcomes<typeof failed>(m, [{ stream: "daily" }, { stream: "pages" }], [got(2), got(0)])).toEqual([{ ok: true, read: true }, { ok: true, read: true }]);
+    expect(acrossOutcome(streamOutcomes<typeof failed>(m, [{ stream: "pages" }, { stream: "daily" }], [got(0), failed]))).toEqual({ ok: true });
   });
 });

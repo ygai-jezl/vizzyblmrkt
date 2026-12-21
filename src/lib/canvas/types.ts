@@ -79,6 +79,8 @@ export interface CanvasCard {
   note?: string;
   /** The link's label, instead of "Open canvas". */
   cta?: string;
+  /** The cap table tool couldn't be read, so the draft went through with its numbers unchecked: the words that say so (capNotCheckedWords). */
+  unchecked?: string;
   /** A page plan or a drafted page (site_page): each block's name, what it says or will say, and whether it shows. */
   outline?: CanvasOutlineRow[];
   /** A page plan (site_page): the looks to pick from, whose buttons send chat words; nothing is written until one is pressed. */
@@ -134,6 +136,8 @@ export type CanvasAuthorOutcome =
       /** Soft issues: the draft still saved, for the human to finish. */
       warnings: string[];
       card: CanvasCard;
+      /** The cap table tool couldn't be read, so the draft went through with its numbers unchecked: the words that tell the person (also in `warnings` and on the card). */
+      capNotice?: string;
       /**
        * What the call saved (learning loops step 5, decision 20: made counts once per saved
        * record): `created`, a new draft or suggestion; `rewritten`, Vizzy's new words on a draft

@@ -134,6 +134,17 @@ export function isSitesFormFollowsPageEnabled(): boolean {
 }
 
 /**
+ * The page canvas (Work task 25, page and widget piece 4): an idea's page at full size in the main
+ * pane, beside the Vizzy panel, from Open canvas on the page and on Vizzy's page cards. It zooms,
+ * switches sizes and looks, says when the draft saved, publishes, points Vizzy at a block, and shows
+ * Vizzy's changes as they land; Edit by hand opens the editor (needs SITES_EDITOR_ENABLED). Off:
+ * nothing opens it, and its address is not found.
+ */
+export function isSitesCanvasEnabled(): boolean {
+  return process.env.SITES_CANVAS_ENABLED === "true" && isSitesEditorEnabled();
+}
+
+/**
  * A page address proven by a tag (Work task 34, Base44): on the Page & widget tab a brand adds an
  * address it can't add DNS records to, such as an app on a builder's own domain, and proves it
  * with a meta tag on that address's home page. Pages there then take sign-ups and visits like a

@@ -79,8 +79,9 @@ describe("connector manifests", () => {
       const stream = collectedStream(parsed);
       // Stripe is read live only: its money never adds up in kept totals, and paying customers is a level.
       // Papermark's totals cover a link's whole life, read for one link at a time, so nothing is kept.
+      // Carta's cap table is money and totals as they stand now, read live, so nothing is kept.
       // Google Drive and Slides gives files, so it has nothing to collect.
-      if (parsed.id === "stripe" || parsed.id === "papermark" || givesFiles(parsed)) {
+      if (parsed.id === "stripe" || parsed.id === "papermark" || parsed.id === "carta" || givesFiles(parsed)) {
         expect(stream).toBeNull();
         expect(parsed.hooks.collect).toBeUndefined();
         continue;
@@ -180,7 +181,7 @@ describe("connector manifests", () => {
     expect(issues({ ...base(), icon: { ...icon, svg: "<svg onload=alert(1)>" } }).length).toBeGreaterThan(0);
   });
 
-  it("gives every built-in connector its marks, owned by Google, Cloudflare, Vizzybl, Stripe or Papermark, and keeps the letters as the fallback", () => {
+  it("gives every built-in connector its marks, owned by Google, Cloudflare, Vizzybl, Stripe, Papermark or Carta, and keeps the letters as the fallback", () => {
     const icons = MANIFESTS.map((m) => parseManifest(m)).map((m) => [m.id, m.icon?.owner, m.icon?.light]);
     expect(icons).toEqual([
       ["search-console", "Google LLC", "/marks/connectors/search-console/icon.png"],
@@ -189,6 +190,7 @@ describe("connector manifests", () => {
       ["vizzybl", "Vizzybl", "/marks/connectors/vizzybl/icon.png"],
       ["stripe", "Stripe, Inc.", "/marks/connectors/stripe/icon.svg"],
       ["papermark", "Papermark", "/marks/connectors/papermark/icon.svg"],
+      ["carta", "Carta", "/marks/connectors/carta/icon.svg"],
       ["google-drive", "Google LLC", "/marks/connectors/google-drive/icon.png"],
     ]);
     expect(parseManifest(cloudflareManifest).initials).toBe("CF");
@@ -532,6 +534,16 @@ describe("records, events and reads for one id", () => {
     const collecting = clone(testMcpManifest) as unknown as { connect: Array<Record<string, unknown>> };
     collecting.connect[0]!.toolErrors = { code: "error.code", missing: ["not_found"] };
     expect(issues(collecting as never).join()).toContain("a connector that collects names no missing item codes");
+    // A verify stream is one of the connector's own, read for the account with nothing else to fill.
+    const dated = (testMcpManifest as unknown as { produces: Array<{ stream: string }> }).produces[0]!.stream;
+    for (const stream of ["nowhere", dated]) {
+      const proving = clone(testMcpManifest) as unknown as { connect: Array<{ verify: Record<string, unknown> }> };
+      proving.connect[0]!.verify.stream = stream;
+      expect(issues(proving as never).join(), stream).toContain("verify.stream names one of the connector's streams whose call takes no days, page or id");
+    }
+    // Nor role codes: a role refusal leaves health alone, so the day would be retried forever.
+    collecting.connect[0]!.toolErrors = { code: "error.code", role: ["role_required"] };
+    expect(issues(collecting as never).join()).toContain("a connector that collects names no role codes");
     // A personal stream of any shape matches its people through a key that joins on person.
     const unmatched = rooms();
     unmatched.produces[0]!.personal = true;
@@ -570,6 +582,9 @@ describe("records, events and reads for one id", () => {
     const oneRowPaged = rooms();
     (oneRowPaged.produces[1] as { mcp: Record<string, unknown> }).mcp.more = "more";
     expect(issues(oneRowPaged).join()).toContain("a stream read as one row has no pages");
+    const oneRowWithout = rooms();
+    (oneRowWithout.produces[1] as { mcp: Record<string, unknown> }).mcp.without = "parent_id";
+    expect(issues(oneRowWithout).join()).toContain("a stream read as one row leaves no row out (without)");
     const badFrom = rooms();
     (views(badFrom).mcp.detail as Record<string, unknown>).from = "nowhere";
     expect(issues(badFrom).join()).toContain("detail.from must be one of the stream's keys");

@@ -21,6 +21,7 @@ import { isConnectorSignalsEnabled } from "@/lib/connectors/flags";
 import { isCompetitorCoverageEnabled } from "@/lib/competitors/flags";
 import { isPublisherRefreshEnabled, isPublisherSourcesEnabled } from "@/lib/publishers/flags";
 import { NEWER_SOURCE_EXAMPLE, newerSourceDetail } from "@/lib/content/blog/newerSourceReason";
+import { KEPT_APPLIED_SAID } from "@/lib/content/blog/refreshWords";
 import { PRESS_LEFT_OUT_TITLE, PRESS_SOURCES_TITLE, PRESS_TITLE, READ_FIGURE_FOUND, leftOutLine, leftOutMoreLine, pressBadge } from "@/lib/publishers/pressWords";
 import { MAX_PRESS_LEFT_OUT, MAX_PRESS_PER_PAGE, MAX_PRESS_SOURCES } from "@/lib/types/contentPlan";
 import type { HelpBodyProps } from "@/lib/help/pages";
@@ -456,9 +457,15 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
           ) : null}
           <P>
             Tick the changes you want and press <strong>Apply</strong>. YouGrow keeps the copy as it was as a version, makes the
-            changes, runs the fact check again, and sends the article back to you to approve. A change to the words is a real
+            changes, and sends the article back to you to approve. The fact check then runs on the new copy, as{" "}
+            <strong>Check facts</strong> does, and its note shows under the article. A change to the words is a real
             update: Updated becomes today and Published stays. Link fixes alone leave Updated as it is, as Google asks. Copy the
             article again and republish it: until your page shows the new date, the Freshness card says so.
+          </P>
+          <P>
+            The applied copy is never saved over by a page that didn&apos;t see it: one that lost its connection while you
+            applied, or the same article open in another tab. Its next save keeps the applied copy, and the page says{" "}
+            &quot;{KEPT_APPLIED_SAID}&quot;
           </P>
           <P>
             None of them right? Press <strong>Dismiss them all</strong>. None of them is proposed again for this article, and its

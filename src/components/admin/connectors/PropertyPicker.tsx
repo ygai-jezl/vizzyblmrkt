@@ -30,7 +30,7 @@ export interface PickerProps {
   accountNoun?: string | null;
 }
 
-type Loaded = { accounts: ConnectorAccount[]; more: boolean; current: string };
+type Loaded = { accounts: ConnectorAccount[]; more: boolean; cappedAt?: number; current: string };
 
 /**
  * After Sign in with Google or Check access: choose the site or property this connection reads.
@@ -183,7 +183,7 @@ export function PickerForm({
               </label>
             );
           })}
-          {loaded.more ? <p className={HINT}>{`Only the first ${loaded.accounts.length} are listed.`}</p> : null}
+          {loaded.more ? <p className={HINT}>{loaded.cappedAt && mcp ? mcp.capped(loaded.cappedAt) : `Only the first ${loaded.accounts.length} are listed.`}</p> : null}
         </fieldset>
       )}
       {error ? (

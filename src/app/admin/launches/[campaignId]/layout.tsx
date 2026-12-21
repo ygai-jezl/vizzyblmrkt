@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { requireAdminContext } from "@/lib/auth/session";
 import { forTenant } from "@/lib/tenant";
+import { LaunchChrome } from "@/components/admin/LaunchChrome";
 import { LaunchTabs } from "@/components/admin/LaunchTabs";
 import { InviteButton } from "@/components/admin/invites/InviteButton";
 import { isInvitesEnabled, isInvitesUiEnabled } from "@/lib/invites/flags";
@@ -15,7 +16,8 @@ export const dynamic = "force-dynamic";
  * Launch (campaign) workspace shell. Resolves the campaign once and renders the
  * launch header + sub-tabs; each tab surfaces an existing waitlist tool scoped
  * to this launch. The campaign existence is enforced here, so the tab pages can
- * assume it exists. With the words on (isIdeaWordsEnabled()) the header says Idea.
+ * assume it exists. With the words on (isIdeaWordsEnabled()) the header says Idea. The page canvas
+ * (SITES_CANVAS_ENABLED) is drawn without them.
  */
 export default async function LaunchLayout({
   children,
@@ -47,8 +49,9 @@ export default async function LaunchLayout({
     </div>
   );
 
-  return (
-    <div className="space-y-6">
+  // The page canvas takes the whole main pane: LaunchChrome leaves the header and tabs out there.
+  const chrome = (
+    <>
       {invites ? (
         <div className="flex flex-wrap items-start justify-between gap-3">
           {header}
@@ -58,7 +61,7 @@ export default async function LaunchLayout({
         header
       )}
       <LaunchTabs campaignId={campaign.id} />
-      <div>{children}</div>
-    </div>
+    </>
   );
+  return <LaunchChrome chrome={chrome}>{children}</LaunchChrome>;
 }

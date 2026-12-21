@@ -118,16 +118,34 @@ export function toolRefusal(manifest: Partial<Pick<ConnectorManifest, "connect">
   if (!rules) return "query_refused";
   const reason = reasonIn(rules, content);
   if (typeof reason !== "string") return "query_refused";
-  return codeOf(rules, reason) ?? "query_refused";
+  return codeOf(rules, reason, fieldIn(rules, content)) ?? "query_refused";
 }
 
 const rulesOf = (manifest: Partial<Pick<ConnectorManifest, "connect">>) => (manifest.connect ? mcpMethod({ connect: manifest.connect })?.toolErrors : undefined);
 
-/** The reason a tool's text names where the manifest says, from its first text block's JSON. */
+/**
+ * The reason a tool's text names where the manifest says, from its structured content or its first
+ * text block's JSON: at the first of the manifest's paths that holds text.
+ */
 function reasonIn(rules: NonNullable<ReturnType<typeof rulesOf>>, content: readonly unknown[], structured?: unknown): unknown {
-  if (structured !== undefined && typeof valueAt(structured, rules.code) === "string") return valueAt(structured, rules.code);
+  return textAt(rules.code, content, structured);
+}
+
+/** The argument a refusal says it is about, where the manifest says (accountField), or undefined. */
+function fieldIn(rules: NonNullable<ReturnType<typeof rulesOf>>, content: readonly unknown[], structured?: unknown): string | undefined {
+  if (!rules.accountField) return undefined;
+  const v = textAt(rules.accountField.at, content, structured);
+  return typeof v === "string" ? v : undefined;
+}
+
+/** The first text at one of the paths, in the structured content, else in the first text block's JSON. */
+function textAt(where: string | readonly string[], content: readonly unknown[], structured?: unknown): unknown {
+  const paths = typeof where === "string" ? [where] : where;
+  const at = (data: unknown) => paths.map((p) => valueAt(data, p)).find((v) => typeof v === "string");
+  const fromStructured = structured !== undefined ? at(structured) : undefined;
+  if (fromStructured !== undefined) return fromStructured;
   const block = content.find((c): c is { type: "text"; text: string } => !!c && typeof c === "object" && (c as { type?: unknown }).type === "text" && typeof (c as { text?: unknown }).text === "string");
-  return block ? valueAt(jsonIn(block.text), rules.code) : undefined;
+  return block ? at(jsonIn(block.text)) : undefined;
 }
 
 /**
@@ -138,16 +156,25 @@ export function silentRefusal(manifest: Partial<Pick<ConnectorManifest, "connect
   const rules = rulesOf(manifest);
   if (!rules) return null;
   const reason = reasonIn(rules, content, structured);
-  return typeof reason === "string" ? codeOf(rules, reason) : null;
+  return typeof reason === "string" ? codeOf(rules, reason, fieldIn(rules, content, structured)) : null;
 }
 
-/** The code for a reason the manifest lists, or null. */
-function codeOf(rules: NonNullable<ReturnType<typeof rulesOf>>, reason: string): ConnectorErrorCode | null {
+/**
+ * The code for a reason the manifest lists, or null. A refusal about the argument that carries the
+ * account (accountField) is about the account only for the reasons it lists (not found, say), never
+ * for one about the argument's shape, and never ahead of the plan, the key, the pace, the role or
+ * the provider's own fault.
+ */
+function codeOf(rules: NonNullable<ReturnType<typeof rulesOf>>, reason: string, field?: string): ConnectorErrorCode | null {
   if (rules.plan?.includes(reason)) return "plan_refused";
   if (rules.token?.includes(reason)) return "token_refused";
   if (rules.rate?.includes(reason)) return "rate_limited";
-  if (rules.missing?.includes(reason)) return "item_not_found";
+  if (rules.role?.includes(reason)) return "role_refused";
   if (rules.server?.includes(reason)) return "provider_error";
+  // About the argument that carries the account, and a reason that says it isn't found or can't be had there (never an argument's shape).
+  if (field !== undefined && rules.accountField?.names.includes(field) && rules.accountField.codes.includes(reason)) return "account_refused";
+  if (rules.account?.includes(reason)) return "account_refused";
+  if (rules.missing?.includes(reason)) return "item_not_found";
   return null;
 }
 

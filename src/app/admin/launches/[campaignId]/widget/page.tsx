@@ -7,7 +7,7 @@ import { platformOrigin } from "@/lib/platform/origin";
 import { toCampaignSettings } from "@/lib/admin/campaignSettings";
 import { WidgetBuilder } from "@/components/admin/WidgetBuilder";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
-import { isSitesEditorDoorEnabled, isSitesEditorEnabled, isSitesFormFollowsPageEnabled, isSitesPagesEnabled, isSitesPanelEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
+import { isSitesCanvasEnabled, isSitesEditorDoorEnabled, isSitesEditorEnabled, isSitesFormFollowsPageEnabled, isSitesPagesEnabled, isSitesPanelEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
 import { SitePageCard } from "@/components/admin/sites/SitePageCard";
 import { Section } from "@/components/admin/connect/ui";
 import { getSitePage } from "@/lib/sites/pages/service";
@@ -117,6 +117,7 @@ export default async function LaunchWidgetPage({
           address={pageAddress(embedOrigin, ctx.tenantId, campaign.id)}
           notice={sitePage.takenDown ? SITE_PAGE_WORDS.takenDown : null}
           askVizzy={sitePage.askVizzy ? { idea: campaign.waitlistName } : null}
+          canvas={isSitesCanvasEnabled()}
         />
       ) : null}
       {tidy ? (

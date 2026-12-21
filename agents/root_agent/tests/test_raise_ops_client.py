@@ -396,3 +396,84 @@ def test_faq_errors_name_the_faq(monkeypatch):
     for status, body, message in cases:
         monkeypatch.setattr(c, "_request", lambda *a, _s=status, _b=body, **k: (_s, json.dumps(_b)))
         assert c.answer_faq(state, "fq_abcdefgh", "An answer.")["message"] == message, body
+
+
+# ----- The cap table check's own refusals (src/lib/raise/capTableMatch.ts) ------------------------
+
+CAP_ISSUE = "slides.3.headline: That number matches a figure in your cap table from Carta."
+
+
+def _cap_answers(monkeypatch, status, code, issue=CAP_ISSUE):
+    monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example.test")
+    monkeypatch.setattr(rc, "_request", lambda *a, **k: (status, json.dumps({"error": code, "issues": [issue]})))
+
+
+def test_a_deck_refused_by_the_cap_table_check_says_why_in_true_words(monkeypatch):
+    for code, start in (
+        ("cap_table", "I didn't save that: a number in it matches a figure in the brand's cap table, and cap table figures stay out of decks. Take that number out"),
+        ("cap_unchecked", "I didn't save that: its numbers couldn't be checked against the brand's cap table"),
+        ("cap_readers_only", "I didn't save that: only someone who can read the brand's cap table can have me write numbers like this here. Take the number out, or ask an admin"),
+    ):
+        _cap_answers(monkeypatch, 422, code)
+        out = rc.copy_for_fund({"ctxToken": "tok"}, "Example Fund", doc_id="rd_aaaaaaaaaaaa")
+        assert out["status"] == "error" and out["code"] == code
+        assert out["message"] == f"{start}: {CAP_ISSUE}"
+        assert "missing something" not in out["message"] and "wasn't valid" not in out["message"]
+
+
+def test_an_faq_answer_refused_by_the_cap_table_check_never_blames_the_decks(monkeypatch):
+    for code in ("cap_table", "cap_unchecked", "cap_readers_only"):
+        _cap_answers(monkeypatch, 400, code, "answer: That number matches a figure in your cap table from Carta.")
+        out = rc.answer_faq({"ctxToken": "tok"}, "fq_abcdefgh", "An answer.")
+        assert out["code"] == code and out["message"].startswith(rc._FAQ_ERRORS[code])
+        assert "cap table" in out["message"] and "decks don't show" not in out["message"]
+    assert "stay out of the FAQ" in rc._FAQ_ERRORS["cap_table"]
+
+
+def test_a_room_answer_refused_by_the_cap_table_check_never_blames_the_decks(monkeypatch):
+    for code in ("cap_table", "cap_unchecked", "cap_readers_only"):
+        _cap_answers(monkeypatch, 400, code, "answer: That number matches a figure in your cap table from Carta.")
+        out = rc.draft_room_answer({"ctxToken": "tok", "raiseRoomQuestions": "1"}, "rqn_abcdefgh12345678", "We sell to clinics.")
+        assert out["code"] == code and out["message"].startswith(rc._ROOM_ERRORS[code])
+        assert "decks don't show" not in out["message"]
+    assert rc._ROOM_ERRORS["cap_table"].startswith("I didn't save that answer: a number in it matches")
+
+
+def test_an_update_refused_by_the_cap_table_check_never_says_to_type_the_figure_in(monkeypatch):
+    for code in ("cap_table", "cap_unchecked", "cap_readers_only"):
+        _cap_answers(monkeypatch, 422, code, "hard.1: That number matches a figure in your cap table from Carta.")
+        out = rc.revise_update({"ctxToken": "tok"}, 2, intro="We closed our round.")
+        assert out["code"] == code and out["message"].startswith(rc._UPDATE_ERRORS[code])
+        assert "type it as a number" not in out["message"]
+    assert "stay out of updates" in rc._UPDATE_ERRORS["cap_table"]
+
+
+# ----- The cap table check's notice: the write went through unchecked, so Vizzy tells the person ----
+
+CAP_NOTICE = "We couldn't check the numbers against your cap table in Carta just now, so this went through unchecked. Check any figures before you share it."
+
+
+def test_a_write_that_went_through_unchecked_carries_the_apps_words_for_vizzy_to_relay(monkeypatch):
+    monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example.test")
+    card = {"kind": "raise_deck", "id": "rd_aaaaaaaaaaaa", "stats": [{"label": "version", "value": 2}], "unchecked": CAP_NOTICE}
+    deck = {"ok": True, "id": "rd_aaaaaaaaaaaa", "url": "/admin/raise/rd_aaaaaaaaaaaa", "card": card, "warnings": [CAP_NOTICE], "summary": f"Copied. {CAP_NOTICE}", "capNotice": CAP_NOTICE}
+    update = {**deck, "id": "upd_aaaaaaaaaaaa", "card": {**card, "kind": "raise_update"}}
+    cases = [
+        (deck, lambda: rc.copy_for_fund({"ctxToken": "tok"}, "Example Fund", doc_id="rd_aaaaaaaaaaaa")),
+        (update, lambda: rc.revise_update({"ctxToken": "tok"}, 2, intro="We closed our round.")),
+        ({"draft": {"id": "fq_abcdefgh", "answer": "An answer."}, "questions": [], "capNotice": CAP_NOTICE}, lambda: rc.answer_faq({"ctxToken": "tok"}, "fq_abcdefgh", "An answer.")),
+        ({"questions": [], "added": 1, "capNotice": CAP_NOTICE}, lambda: rc.add_faq({"ctxToken": "tok"}, ["Was the round led by a fund?"])),
+        ({"draft": {"id": "rqn_abcdefgh12345678", "answer": "We sell to clinics."}, "gaps": 0, "note": "Drafted.", "capNotice": CAP_NOTICE}, lambda: rc.draft_room_answer({"ctxToken": "tok", "raiseRoomQuestions": "1"}, "rqn_abcdefgh12345678", "We sell to clinics.")),
+    ]
+    for body, call in cases:
+        monkeypatch.setattr(rc, "_request", lambda *a, _b=body, **k: (200, json.dumps(_b)))
+        out = call()
+        assert out.get("capNotice") == CAP_NOTICE, body
+        # Read whole: no notice.
+        plain = {k: v for k, v in body.items() if k != "capNotice"}
+        monkeypatch.setattr(rc, "_request", lambda *a, _b=plain, **k: (200, json.dumps(_b)))
+        assert "capNotice" not in call(), plain
+    # Only a string, cut to a sane length.
+    assert rc._cap_notice({"capNotice": 42}) == {} and rc._cap_notice({"capNotice": "  "}) == {}
+    assert len(rc._cap_notice({"capNotice": "n" * 900})["capNotice"]) == 300
+

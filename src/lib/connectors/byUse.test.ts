@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
-import { createDataConnection, type TenantContext } from "@/lib/tenant";
+import { changeDataConnection, createDataConnection, type TenantContext } from "@/lib/tenant";
 import { freshCollect, type ConnectionGrant } from "@/lib/types/dataConnection";
-import { connectionIdsForUse, readByUse, streamForUse, type UseDeps } from "./byUse";
+import { connectionIdsForUse, whoReadsUse, oldestOfOnePerBrand, readByUse, streamForUse, type UseDeps } from "./byUse";
 import { healthyAt } from "./health";
 import { rolledId } from "./keys";
 import type { LiveAnswer } from "./live";
@@ -109,6 +109,34 @@ describe("readByUse", () => {
     expect((await readByUse(B, "signals.ai_answers", { measures: ["cfVisits"], by: "topic", period: "last_28_days" }, d)).reads.map((x) => x.connectionId)).toEqual(["dcn_bbbbbbbbbbbbbbbbbbbb"]);
   });
 
+  it("reads a connector a brand connects once from its oldest connection alone, however many an old race left", async () => {
+    const once: ConnectorManifest = { ...answers, onePerBrand: true };
+    const onceOf = (id: string) => (id === once.id ? once : manifestOf(id));
+    const row = (id: string, createdAt: string, connectorId = once.id) => ({ id, connectorId, createdAt });
+    expect(oldestOfOnePerBrand([row("b", "2026-11-02"), row("c", "2026-11-01"), row("a", "2026-11-01"), row("z", "2026-11-03", other.id)], onceOf).map((c) => c.id)).toEqual(["a", "z"]);
+    await seed(A, "dcn_bbbbbbbbbbbbbbbbbbbb");
+    await seed(A, "dcn_aaaaaaaaaaaaaaaaaaaa");
+    const { deps: d } = deps({ manifestOf: onceOf });
+    const r = await readByUse(A, "signals.ai_answers", { measures: ["cfVisits"], by: "topic", period: "last_28_days" }, d);
+    expect(r.reads.map((x) => x.connectionId)).toEqual(["dcn_aaaaaaaaaaaaaaaaaaaa"]);
+    expect(await connectionIdsForUse(A, "signals.ai_answers", { db, manifestOf: onceOf })).toEqual(["dcn_aaaaaaaaaaaaaaaaaaaa"]);
+    // Asked for the other by id, it is still skipped.
+    expect((await readByUse(A, "signals.ai_answers", { measures: ["cfVisits"], by: "topic", period: "last_28_days", connectionIds: ["dcn_bbbbbbbbbbbbbbbbbbbb"] }, d)).reads).toEqual([]);
+  });
+
+  it("names the tools that give a use, and says members may read it only when every connected connection that gives it lets them", async () => {
+    expect(await whoReadsUse(A, "signals.ai_answers", { db, manifestOf })).toEqual({ connectors: [], members: false });
+    await seed(A, "dcn_bbbbbbbbbbbbbbbbbbbb", { grants: [{ to: "members", can: "read" }] });
+    await seed(A, "dcn_cccccccccccccccccccc", { connectorId: other.id });
+    await seed(A, "dcn_dddddddddddddddddddd", { status: "disconnected" });
+    await seed(B, "dcn_ffffffffffffffffffff", { grants: [] });
+    expect(await whoReadsUse(A, "signals.ai_answers", { db, manifestOf })).toEqual({ connectors: [answers.name], members: true });
+    expect(await whoReadsUse(B, "signals.ai_answers", { db, manifestOf })).toEqual({ connectors: [answers.name], members: false });
+    // One more that only Vizzy may read, and members may no longer read the use.
+    await seed(A, "dcn_aaaaaaaaaaaaaaaaaaaa", { grants: [{ to: "agent:vizzy", can: "read" }] });
+    expect(await whoReadsUse(A, "signals.ai_answers", { db, manifestOf })).toEqual({ connectors: [answers.name], members: false });
+  });
+
   it("names the same connections by id alone, sorted, from one read of a few fields, and only the brand's own", async () => {
     await seed(A, "dcn_zzzzzzzzzzzzzzzzzzzz");
     await seed(A, "dcn_aaaaaaaaaaaaaaaaaaaa");
@@ -166,7 +194,7 @@ describe("readByUse", () => {
       id === "dcn_aaaaaaaaaaaaaaaaaaaa" ? { ok: false as const, status: 409 as const, error: "token_refused" } : { ok: true as const, status: 200 as const, value: liveAnswer("now", []) },
     );
     const r = await readByUse(A, "signals.ai_answers", { measures: ["cfVisits"], by: "topic", period: "last_28_days" }, { ...deps().deps, live });
-    expect(r.failed).toEqual([{ connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", code: "token_refused" }]);
+    expect(r.failed).toEqual([{ connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", connectorId: expect.any(String), code: "token_refused" }]);
     expect(r.reads.map((x) => x.connectionId)).toEqual(["dcn_bbbbbbbbbbbbbbbbbbbb"]);
   });
 
@@ -214,6 +242,42 @@ describe("readByUse", () => {
     expect(live).toHaveBeenCalledTimes(1);
     // A period no rolled doc keeps is read live.
     expect((await readByUse(A, "signals.ai_answers", { ...ask, period: "last_7_days" }, d)).reads[0]!.from).toBe("live");
+  });
+});
+
+describe("numbers across several streams of one connection", () => {
+  // The made-up connector with its topic stream also read by day, so two streams answer one ask.
+  const both: ConnectorManifest = { ...answers, produces: answers.produces.map((p) => (p.stream === "now" ? { ...p, liveBy: ["topic", "day"] } : p)) };
+  const ask = { measures: ["cfRequests", "cfVisits"] as const, by: "day" as const, period: "last_7_days" as const, across: true };
+  const ok = (stream: string) => ({ ok: true as const, status: 200 as const, value: liveAnswer(stream, [{ day: "2026-11-20", cfRequests: 4, cfVisits: 2 }]) });
+
+  it("reads each number's first stream, all of a connection's in one read, each its own answer", async () => {
+    await seed(A, "dcn_aaaaaaaaaaaaaaaaaaaa");
+    const liveMany = vi.fn(async (_ctx: TenantContext, _actor: unknown, _id: string, queries: readonly unknown[]) => ({
+      ok: true as const,
+      status: 200 as const,
+      value: queries.map((q) => ((q as { stream: string }).stream === "now" ? { ok: false as const, status: 409 as const, error: "role_refused" } : ok((q as { stream: string }).stream))),
+    }));
+    const { live, deps: d } = deps({ manifestOf: (id) => (id === both.id ? both : null), liveMany });
+    const r = await readByUse(A, "signals.ai_answers", ask, d);
+    expect(live).not.toHaveBeenCalled();
+    expect(liveMany).toHaveBeenCalledTimes(1);
+    expect(liveMany.mock.calls[0]![3]).toEqual([
+      { stream: "daily", period: "last_7_days", by: "day", limit: 100 },
+      { stream: "now", period: "last_7_days", by: "day", limit: 100 },
+    ]);
+    // Only the numbers each stream gives are read from it.
+    expect(r.reads).toEqual([expect.objectContaining({ stream: "daily", rows: [{ keys: { day: "2026-11-20" }, m: { cfRequests: 4 } }] })]);
+    expect(r.failed).toEqual([{ connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", connectorId: expect.any(String), code: "role_refused", stream: "now" }]);
+  });
+
+  it("names the connection alone when the whole read is refused, and never reads a stream twice for two of its numbers", async () => {
+    await seed(A, "dcn_aaaaaaaaaaaaaaaaaaaa");
+    const liveMany = vi.fn(async () => ({ ok: false as const, status: 409 as const, error: "signin_again" }));
+    const { deps: d } = deps({ manifestOf: (id) => (id === both.id ? both : null), liveMany });
+    expect(await readByUse(A, "signals.ai_answers", ask, d)).toEqual({ reads: [], failed: [{ connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", connectorId: expect.any(String), code: "signin_again" }] });
+    await readByUse(A, "signals.ai_answers", { ...ask, measures: ["cfVisits", "cfVisits"] }, d);
+    expect((liveMany.mock.calls.at(-1) as unknown[])[3]).toEqual([{ stream: "now", period: "last_7_days", by: "day", limit: 100 }]);
   });
 });
 
@@ -320,7 +384,7 @@ describe("readByUse reads connections at once", () => {
     expect(r.reads.map((x) => x.rows[0]!.keys.topic).sort()).toEqual(["dcn_aaaaaaaaaaaaaaaaaaaa", "dcn_bbbbbbbbbbbbbbbbbbbb"]);
   });
 
-  it("counts a read that throws as failed, and keeps the others", async () => {
+  it("counts a read that throws as failed, marked ours and never the tool's, and keeps the others", async () => {
     await seed(A, "dcn_aaaaaaaaaaaaaaaaaaaa");
     await seed(A, "dcn_bbbbbbbbbbbbbbbbbbbb", { account: "other.example" });
     const live = vi.fn(async (_c: TenantContext, _a: unknown, id: string) => {
@@ -328,7 +392,32 @@ describe("readByUse reads connections at once", () => {
       return { ok: true as const, status: 200 as const, value: liveAnswer("now", []) };
     });
     const r = await readByUse(A, "signals.ai_answers", { measures: ["cfVisits"], by: "topic", period: "last_28_days" }, { ...deps().deps, live });
-    expect(r.failed).toEqual([{ connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", code: "network" }]);
+    // Still `network` to every reader, as before; marked ours for a reader that must tell it apart.
+    expect(r.failed).toEqual([{ connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", connectorId: expect.any(String), code: "network", ours: true }]);
     expect(r.reads.map((x) => x.connectionId)).toEqual(["dcn_bbbbbbbbbbbbbbbbbbbb"]);
+    // The same for a read of several streams that throws inside (a Firestore error of ours).
+    const liveMany = vi.fn(async () => {
+      throw new Error("10 ABORTED: Too much contention on these documents");
+    });
+    const across = await readByUse(A, "signals.ai_answers", { measures: ["cfVisits"], by: "topic", period: "last_28_days", across: true }, { ...deps().deps, liveMany });
+    expect(across.failed.map((f) => [f.code, f.ours])).toEqual([["network", true], ["network", true]]);
+    // A network failure the tool's own call returned is not ours.
+    const lost = vi.fn(async () => ({ ok: false as const, status: 502 as const, error: "network" }));
+    expect((await readByUse(A, "signals.ai_answers", { measures: ["cfVisits"], by: "topic", period: "last_28_days" }, { ...deps().deps, live: lost })).failed.map((f) => f.ours)).toEqual([undefined, undefined]);
+  });
+
+  it("says whether a paused connection was paused by a person or by its tool's own failures", async () => {
+    await seed(A, "dcn_aaaaaaaaaaaaaaaaaaaa");
+    const paused = vi.fn(async () => ({ ok: false as const, status: 409 as const, error: "paused" }));
+    // A pause the list didn't show yet came after it: taken as a person's, so a reader that waits on one waits.
+    const unseen = await readByUse(A, "signals.ai_answers", { measures: ["cfVisits"], by: "topic", period: "last_28_days" }, { ...deps().deps, live: paused });
+    expect(unseen.failed).toEqual([{ connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", connectorId: expect.any(String), code: "paused", pausedBy: "person" }]);
+    const at = "2026-11-20T10:00:00.000Z";
+    await changeDataConnection(A, "dcn_aaaaaaaaaaaaaaaaaaaa", (cur) => ({ patch: { health: { ...cur.health, state: "paused", lastErrorCode: "provider_error", pausedUntil: "2099-01-01T00:00:00.000Z" } }, activity: [{ kind: "paused", by: "system", at, code: "provider_error" }] }), db);
+    const r = await readByUse(A, "signals.ai_answers", { measures: ["cfVisits"], by: "topic", period: "last_28_days" }, { ...deps().deps, live: paused });
+    expect(r.failed).toEqual([{ connectionId: "dcn_aaaaaaaaaaaaaaaaaaaa", connectorId: expect.any(String), code: "paused", pausedBy: "failures", pausedFor: "provider_error" }]);
+    await changeDataConnection(A, "dcn_aaaaaaaaaaaaaaaaaaaa", () => ({ patch: { pausedAt: at, pausedBy: "usr_admin" }, activity: [{ kind: "paused", by: "usr_admin", at }] }), db);
+    const byPerson = await readByUse(A, "signals.ai_answers", { measures: ["cfVisits"], by: "topic", period: "last_28_days" }, { ...deps().deps, live: paused });
+    expect(byPerson.failed[0]).toMatchObject({ code: "paused", pausedBy: "person" });
   });
 });

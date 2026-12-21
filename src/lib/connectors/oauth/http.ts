@@ -89,7 +89,12 @@ export async function oauthRequest(raw: string, req: OAuthRequest, deps: OAuthDe
   let parsed: unknown = null;
   try {
     const { bytes, truncated } = await readBytesUpTo(res, OAUTH_MAX_BYTES);
-    if (truncated) return fail("body_too_large", res.status);
+    // A sign in server's answer this big is one YouGrow can't use, like one it can't parse: bad_response,
+    // never body_too_large, whose words are about a data read ("ask for fewer days", "the cap table is too big").
+    if (truncated) {
+      log(`[connectors] oauth ${host} body_too_large ${res.status}`);
+      return { ok: false, code: "bad_response" };
+    }
     parsed = bytes.length ? JSON.parse(bytes.toString("utf8")) : null;
   } catch {
     parsed = null;

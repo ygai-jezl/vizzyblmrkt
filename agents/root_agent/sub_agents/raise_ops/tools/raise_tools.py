@@ -44,6 +44,8 @@ def draft_raise_doc(audience: str, tool_context: ToolContext, stage: str = "", t
     Returns:
         {"status": "success", "docId", "version", "url", "card", "warnings", "message"} to relay,
         or an error with a plain message.
+        With `capNotice`, the cap table couldn't be read, so this went through unchecked:
+        tell the person in its words, every time.
     """
     return client.draft(_state(tool_context), audience, stage, title, brief)
 
@@ -191,6 +193,8 @@ def revise_raise_doc(
 
     Returns:
         The same as draft_raise_doc, with the new version.
+        With `capNotice`, the cap table couldn't be read, so this went through unchecked:
+        tell the person in its words, every time.
     """
     op = client.build_op(
         change, slide, after, to, ask, section, layout, meaning, weeks, launch, name, value, unit, currency, per, source_note, quote,
@@ -212,6 +216,8 @@ def copy_raise_doc_for_fund(fund: str, tool_context: ToolContext, doc_id: str = 
 
     Returns:
         The new deck's card and link, as draft_raise_doc returns them.
+        With `capNotice`, the cap table couldn't be read, so this went through unchecked:
+        tell the person in its words, every time.
     """
     return client.copy_for_fund(_state(tool_context), fund, doc_id, company_id)
 
@@ -234,6 +240,8 @@ def add_raise_faq_questions(questions: list[str], tool_context: ToolContext) -> 
 
     Returns:
         status "success" with the FAQ's `questions`, how many were `added` and `askedAgain`.
+        With `capNotice`, the cap table couldn't be read, so this went through unchecked:
+        tell the person in its words, every time.
     """
     return client.add_faq(_state(tool_context), questions)
 
@@ -253,6 +261,8 @@ def answer_raise_faq(question_id: str, answer: str, tool_context: ToolContext) -
 
     Returns:
         status "success" with the FAQ's `questions`, or for a room question its `draft`.
+        With `capNotice`, the cap table couldn't be read, so this went through unchecked:
+        tell the person in its words, every time.
     """
     state = _state(tool_context)
     if client.is_room_question_id(question_id):
@@ -278,6 +288,8 @@ def draft_raise_update(tool_context: ToolContext, brief: str = "") -> dict:
     Returns:
         {"status": "success", "updateId", "version", "url", "card", "message"} to relay, or an
         error with a plain message.
+        With `capNotice`, the cap table couldn't be read, so this went through unchecked:
+        tell the person in its words, every time.
     """
     return client.draft_update(_state(tool_context), brief)
 
@@ -317,6 +329,8 @@ def revise_raise_update(
         wins: What went well, as the whole list.
         hard: What's hard, as the whole list.
         help_lines: How readers could help, as the whole list.
+        With `capNotice`, the cap table couldn't be read, so this went through unchecked:
+        tell the person in its words, every time.
     """
     return client.revise_update(_state(tool_context), version, update_id, title or None, intro, wins, hard, help_lines)
 

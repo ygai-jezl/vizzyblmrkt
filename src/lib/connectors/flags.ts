@@ -85,6 +85,16 @@ export function isPapermarkConnectorEnabled(): boolean {
 }
 
 /**
+ * Carta, read from Carta's own MCP server by signing in at Carta (ADR-0046): the cap table totals of
+ * the company a brand picks, as they stand now, never a holder by name (equity.cap_table). Needs
+ * CONNECTORS_ENABLED here, and CONNECTOR_MCP_ENABLED with CONNECTOR_MCP_OAUTH_ENABLED for its way to
+ * connect, so it is listed only with all three.
+ */
+export function isCartaConnectorEnabled(): boolean {
+  return isConnectorsEnabled() && process.env.CONNECTOR_CARTA_ENABLED === "true";
+}
+
+/**
  * Month by month reads (Raise next, piece 3a): a live read grouped by whole months, up to 13 of
  * them, for a stream whose provider counts by month (Stripe's monthly recurring revenue, paying
  * subscribers and payments, for a lender's 12 months). Needs CONNECTORS_ENABLED. Off, no stream read

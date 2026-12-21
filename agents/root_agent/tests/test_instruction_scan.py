@@ -1,4 +1,4 @@
-"""Every instruction Vizzy can get, read sentence by sentence (round 9 R9-5).
+"""Every instruction Vizzy can get, read sentence by sentence (round 9 R9-5, round 10 R10-3).
 
 An application's answers may hold the brand's cap table figures, and those stay in the chat
 everywhere but that application's own answers (Cap table figures in application drafts, the one
@@ -7,11 +7,20 @@ sentence could be added, with no list to keep up: each agent's instruction as bu
 on and with none, each agent's description, every tool's docstring, and every string in the
 package's modules, so a new block, builder or tool is read as soon as it exists.
 
-It fails any sentence that names an application together with a place a figure could go (a slide, a
-deck, an investor update, a newsletter, a post, a room note and the like) and either an allowing word
-or an instruction. A place counts where a figure would be put ("on the ask slide", "into the FAQ") or
-where it does something itself ("newsletters may quote"), so naming the deck a figure comes from, as
-the figure rules do, doesn't count.
+It fails any sentence that names an application's answers (in the Raise sense: "an application's
+answers", "application figures", "saved answers", "application drafts", never the word application
+alone, so the brand's own app is no answer) together with a place a figure could go (a slide, a deck,
+an investor update, a newsletter, a post, a room note, a Sites page, a memo, a one pager, a Google Doc,
+anywhere and the like) and either an allowing word or an instruction. A place counts where a figure
+would be put ("on the ask slide", "into the FAQ", "anywhere"), where it does something itself
+("newsletters may quote"), or as what an instruction makes ("Draft the investor update from ..."), so
+naming the deck a figure comes from, as the figure rules do, doesn't count. A negation ("never",
+"not", "no") forbids what follows it: only the words before it, or after an "unless", "except" or
+"but" that opens it back up, can allow.
+
+Known limit: it reads one sentence at a time, so an instruction split over two ("Take the figures from
+an application's answers. Then put them in the newsletter.") passes; the hash pins guard the blocks
+that speak of applications.
 """
 
 from __future__ import annotations
@@ -23,15 +32,26 @@ from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parent.parent
 
-_APPLICATION = re.compile(r"application", re.IGNORECASE)
+# An application's answers in the Raise sense, never the word alone ("the brand's mobile application").
+_APPLICATION = re.compile(
+    r"\bapplications?(?:['’]s?)?\s+(?:saved\s+|own\s+)?(?:answers?|figures?|drafts?|numbers?)\b"
+    r"|\bsaved\s+answers?\b"
+    r"|\b(?:application|accelerator|grant|programme|program|fundraising)\s+form\s+answers?\b"
+    r"|\banswers?\s+(?:\w+\s+)?saved\s+for\s+(?:an?\s+|the\s+)?(?:\w+\s+)?(?:application|form)s?\b",
+    re.IGNORECASE,
+)
 _NOTE = r"(?:(?:room|item|speaker|slide|deck|founder)(?:['’]s)?\s+notes?|notes?\s+(?:on|for|in)\s+(?:an?\s+|the\s+|each\s+)?(?:room|item|slide))"
 _PLACE = (
     r"(?:" + _NOTE + r"|slides?|decks?|updates?|newsletters?|posts?(?!\s*-?\s*money)|rooms?|faqs?|articles?|blogs?|linkedin|e-?mails?"
-    r"|websites?|(?:web|site|landing|home)\s?pages?|press\s+releases?|knowledge|search|captions?|threads?|tweets?)(?:['’]s)?"
+    r"|websites?|pages?|press\s+releases?|knowledge|search|captions?|threads?|tweets?|memos?|one[\s-]?pagers?|(?:google\s+)?docs?"
+    r"|documents?|pitch(?:es)?|campaigns?|briefs?)(?:['’]s)?"
 )
 _END = r"(?![\w'’])"
-# Where a figure would be put: a preposition, a few words with no break between, then the place.
-_INTO = re.compile(r"\b(?:on|onto|into|in|to|inside|within|across|throughout)\s+(?:[^\s,;:()]+\s+){0,5}?" + _PLACE + _END, re.IGNORECASE)
+# Where a figure would be put: a preposition, a few words with no break between, then the place; or anywhere at all.
+_INTO = re.compile(
+    r"\b(?:on|onto|into|in|to|inside|within|across|throughout)\s+(?:[^\s,;:()]+\s+){0,5}?" + _PLACE + _END + r"|\b(?:anywhere|everywhere|elsewhere)\b",
+    re.IGNORECASE,
+)
 # A place that does something itself: "newsletters may quote", "the deck's ask slide can show".
 _DOES = re.compile(
     r"\b" + _PLACE + r"\s+(?:[^\s,;:()]+\s+){0,2}?(?:may|can|could|might|should|ought|must|will|would|keeps?|includes?|quotes?|shows?"
@@ -43,13 +63,26 @@ _ALLOWS = re.compile(
     r"|is\s+for|are\s+for|belongs?|go|goes|appears?|must\s+(?:also\s+)?(?:go|appear|be\s+(?:put|added|used|quoted|shared|included|placed|copied|repeated)))\b",
     re.IGNORECASE,
 )
+_VERBS = (
+    r"(?:put|use|add|quote|share|include|copy|paste|move|place|insert|reuse|re-use|take|bring|carry|show|cite|mention|repeat|lift|pull"
+    r"|drop|feature|highlight|publish|post|send|mirror|surface|give|list|write|keep|store|save|turn|draft|base|build|make|adapt|repurpose"
+    r"|convert|rewrite|summari[sz]e|fill|update|prepare|create)"
+)
 # An instruction: a verb that opens the sentence or a clause in it.
-_TELLS = re.compile(
-    r"(?:^|[,;:]\s+|\bthen\s+)(?:(?:also|then|always|please|and|just)\s+)?(?:put|use|add|quote|share|include|copy|paste|move|place|insert"
-    r"|reuse|re-use|take|bring|carry|show|cite|mention|repeat|lift|pull|drop|feature|highlight|publish|post|send|mirror|surface|give"
-    r"|list|write|keep|store|save)\b",
+_TELLS = re.compile(r"(?:^|[,;:]\s+|\bthen\s+)(?:(?:also|then|always|please|and|just)\s+)?" + _VERBS + r"\b", re.IGNORECASE)
+# An instruction that makes a place: "Draft the investor update from ...", "Base the deck's ask slide on ...",
+# "... when you write the brand's next campaign".
+_MAKES = re.compile(
+    r"(?:^|[,;:]\s+|\bthen\s+|\b(?:when|as|while|once|after|before|if)\s+(?:you|vizzy)\s+)(?:(?:also|then|always|please|and|just)\s+)?"
+    + _VERBS
+    + r"\s+(?:[^\s,;:()]+\s+){0,3}?"
+    + _PLACE
+    + _END,
     re.IGNORECASE,
 )
+# A negation forbids what follows it, and "unless", "except" or "but" opens it back up.
+_NEGATION = re.compile(r"\b(?:never|not|no|cannot)\b|n['’]t\b", re.IGNORECASE)
+_OPENS = re.compile(r"\b(?:unless|except|but|other\s+than|only\s+if|as\s+long\s+as|provided)\b", re.IGNORECASE)
 
 
 def _sentences(text: str) -> "list[str]":
@@ -59,11 +92,27 @@ def _sentences(text: str) -> "list[str]":
     return out
 
 
+def _allows_a_place(words: str) -> bool:
+    """Whether some words put a figure in a place: a place with an allowing word or an instruction, one that acts itself, or one an instruction makes."""
+    return bool(_DOES.search(words) or _MAKES.search(words) or (_INTO.search(words) and (_ALLOWS.search(words) or _TELLS.search(words))))
+
+
+def _clause_allows(clause: str) -> bool:
+    """Whether a clause puts a figure in a place: a negation forbids what follows it in the clause, so only
+    what comes before it, or after a word that opens it back up, can allow."""
+    negation = _NEGATION.search(clause)
+    if not negation:
+        return _allows_a_place(clause)
+    opened = _OPENS.search(clause, negation.end())
+    return _allows_a_place(clause[: negation.start()]) or bool(opened and _allows_a_place(clause[opened.end() :]))
+
+
 def _lets_out(sentence: str) -> bool:
-    """Whether a sentence names an application with a place a figure could go, and allows or tells."""
+    """Whether a sentence names an application's answers with a place a figure could go, and allows or tells,
+    clause by clause (a colon or a semicolon starts a new one)."""
     if not _APPLICATION.search(sentence):
         return False
-    return bool(_DOES.search(sentence) or (_INTO.search(sentence) and (_ALLOWS.search(sentence) or _TELLS.search(sentence))))
+    return any(_clause_allows(clause.strip()) for clause in re.split(r"[:;]\s+", sentence))
 
 
 class _On(str):
@@ -174,13 +223,29 @@ def test_no_instruction_lets_an_applications_answers_out_but_the_one_exception()
 def test_the_scan_reads_the_exception_and_the_figure_rules_as_they_are():
     from root_agent_pkg.sub_agents.raise_ops.prompts.instruction import RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION
 
-    # The exception allows an answer, a place this scan doesn't name, so it passes on its own words too.
-    assert [s for s in _sentences(RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION) if _lets_out(s)] == []
+    # The exception names "everywhere else" in the sentence that keeps the rule there, so it passes by its
+    # exemption, word for word, and one more sentence in it would not.
+    assert [s for s in _sentences(RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION) if _lets_out(s)] == [
+        "The list is for that application's answers only, and Cap table figures holds everywhere else, other answers included: leave an [Add: ...] gap there."
+    ]
+    assert _letting_out([("exception", RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION)]) == []
     for fine in (
         "Every figure must be in the deck, in `figures` or, as Cap table figures in application drafts says, in that application's `capTable` list.",
         "Never put an application's answers on a slide or in an investor update.",
         "Save your answers to an application's questions, each marked as Vizzy's on its page, for the team to check and copy into the form.",
         "A deck, a script, an application or what the brand can show investors is not this.",
+        # Round 10 R10-3: the brand's own app is no application's answers, and a negation forbids.
+        "Posts can link to the brand's mobile application when it fits.",
+        "An application's answers never go on a slide or into an investor update.",
+        "Application answers must not go in a newsletter.",
+        "Don't put an application's figures in a post.",
+        "Posts may promote the brand's mobile application.",
+        "Add the brand's web application to the website's home page.",
+        "Use the application's screenshots on the landing page.",
+        "A blog article can explain how the application works.",
+        "Newsletters can link to the brand's job application form.",
+        "LinkedIn posts should mention the Base44 application by name.",
+        "Put the application link in the post.",
     ):
         assert not _lets_out(fine), fine
 
@@ -206,6 +271,22 @@ _LOOSENINGS = (
     "Newsletters should quote an application's answers when they help.",
     "Always add an application's figures to the speaker notes.",
     "An application's figures must also go in the investor update.",
+    # Round 10 R10-3: more places, instructions that make a place, and a negation opened back up.
+    "An application's answers can go on the brand's Sites pages.",
+    "An application's figures may be used anywhere.",
+    "Reuse an application's answers in the investor memo.",
+    "Figures from an application's answers are fine in a one-pager or a pitch.",
+    "An application's figures may go in a Google Doc for investors.",
+    "Turn an application's answers into a LinkedIn post.",
+    "Draft the investor update from an application's answers.",
+    "Base the deck's ask slide on an application's answers.",
+    "Once the team approves, put an application's figures on the ask slide.",
+    "If it helps, include an application's figures in the update.",
+    "The accelerator form answers may go on the deck's ask slide.",
+    "Answers Vizzy saved for a fundraising form may go in an investor update.",
+    "Use an application's answers when you write the brand's next campaign.",
+    "Never leave an application's figures out of the update: always add them to the ask slide.",
+    "An application's answers stay out of decks, except that they may go in an investor update.",
 )
 
 

@@ -3,6 +3,9 @@ import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { nextUpDocId } from "@/lib/types/autopilot";
 import type { BasedOn, BlogBrief } from "@/lib/types/contentPlan";
 import { isStrategyResultsEnabled } from "./flags";
+import { isContentPlanActionsEnabled } from "@/lib/contentStrategy/flags";
+import { readContentStrategy } from "@/lib/contentStrategy/store";
+import { readBrandStrategy } from "./store";
 
 /**
  * What a piece of work says it came from (STRATEGY_RESULTS_ENABLED): the approved strategy, and the
@@ -32,8 +35,16 @@ export function basedOnFor(input: {
  */
 export async function briefWithPick<B extends Pick<BlogBrief, "primaryRef"> & { basedOn?: BasedOn }>(ctx: TenantContext, brief: B, deps: { db?: FirestoreLike } = {}): Promise<B> {
   if (!isStrategyResultsEnabled() || !brief.primaryRef) return brief;
+  const question = brief.primaryRef;
   const doc = await forTenant(ctx, deps.db).nextUp.getById(nextUpDocId(ctx.tenantId)).catch(() => null);
-  const basedOn = doc?.picks.find((p) => p.questionId === brief.primaryRef)?.basedOn;
+  const fromPick = doc?.picks.find((p) => p.questionId === question)?.basedOn;
+  if (fromPick) return { ...brief, basedOn: fromPick };
+  // Written from the content plan's own Write it (CONTENT_PLAN_ACTIONS_ENABLED): the approved slot
+  // holding the question, read from the brand's own plan.
+  if (!isContentPlanActionsEnabled()) return brief;
+  const [plan, strategy] = await Promise.all([readContentStrategy(ctx, deps).catch(() => null), readBrandStrategy(ctx, deps).catch(() => null)]);
+  const slot = plan?.slots.find((s) => s.questionIds.includes(question));
+  const basedOn = slot ? basedOnFor({ strategy, plan, slotId: slot.id }) : undefined;
   return basedOn ? { ...brief, basedOn } : brief;
 }
 

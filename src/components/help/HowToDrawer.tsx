@@ -64,6 +64,7 @@ export function drawerBodyProps(shell: ReturnType<typeof useShell>): Required<He
     connectorSignals: shell?.connectorSignals ?? false,
     aiAnswers: shell?.aiAnswers ?? false,
     brandMapScale: shell?.brandMapScale ?? false,
+    planActions: shell?.planActions ?? false,
     searchFamily: shell?.searchFamily ?? false,
     sharing: shell?.sharing ?? false,
     join: shell?.join ?? false,

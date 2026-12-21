@@ -1,12 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { refreshHref } from "@/lib/content/blog/freshnessHref";
 import { WriteNext } from "@/components/admin/brand-kit/BrandMapCoverage";
 import { addedNote, type AddTopicsResult } from "@/lib/competitors/addTopics";
 import type { NextUpChip, NextUpDoc, NextUpDone, NextUpPick } from "@/lib/types/autopilot";
 import { THEM_ON_QUESTION } from "@/lib/nextUp/chipText";
 import { FoundTrays, type RunView } from "./FoundTrays";
+import { PAGE_KIND_LABEL } from "@/lib/types/contentStrategy";
+import { CombineSteps, StartRefreshButton, WriteItButton, type Act } from "@/components/admin/brand-kit/PlanEntryActions";
+import { NEXT_UP_FROM_PLAN, PICK_KIND_SAID, PLAN_APPROVED_EVENT, SEE_THE_PLAN, SHOW_TAB_EVENT, actFailedText } from "@/components/admin/brand-kit/contentPlanMessages";
 import { AutopilotSettingsCard } from "./AutopilotSettingsCard";
 
 /**
@@ -131,6 +134,9 @@ function Pick({
   asOf,
   onSkip,
   onClose,
+  planActions = false,
+  onRefresh,
+  onCombined,
   children,
 }: {
   pick: NextUpPick;
@@ -143,6 +149,10 @@ function Pick({
   onSkip: (reason: string) => Promise<void>;
   /** A close pick: add it to the live article, or write it anyway. Resolves to a line saying what went wrong, or null. */
   onClose?: (action: "add" | "write_anyway") => Promise<string | null>;
+  /** From plan to article (CONTENT_PLAN_ACTIONS_ENABLED): each pick says its kind and leads with its one button. */
+  planActions?: boolean;
+  onRefresh?: Act;
+  onCombined?: Act;
   children?: ReactNode;
 }) {
   const [skipping, setSkipping] = useState(false);
@@ -160,13 +170,20 @@ function Pick({
   return (
     <li className={`space-y-2 rounded-md border p-3 ${top ? "border-blue-400 dark:border-blue-500" : "border-neutral-200 dark:border-neutral-800"}`}>
       <div>
-        {pick.kind === "refresh" ? <p className="text-[11px] font-medium uppercase tracking-wide text-blue-700 dark:text-blue-300">Refresh a live article</p> : null}
-        {pick.kind === "combine" ? <p className="text-[11px] font-medium uppercase tracking-wide text-blue-700 dark:text-blue-300">Combine two live articles</p> : null}
+        {planActions ? (
+          <p className="text-[11px] font-medium uppercase tracking-wide text-blue-700 dark:text-blue-300">
+            {PICK_KIND_SAID[pick.kind === "refresh" ? "refresh" : pick.kind === "combine" ? "combine" : close ? "close" : "write"]}
+          </p>
+        ) : null}
+        {!planActions && pick.kind === "refresh" ? <p className="text-[11px] font-medium uppercase tracking-wide text-blue-700 dark:text-blue-300">Refresh a live article</p> : null}
+        {!planActions && pick.kind === "combine" ? <p className="text-[11px] font-medium uppercase tracking-wide text-blue-700 dark:text-blue-300">Combine two live articles</p> : null}
         <p className="text-sm font-medium">&ldquo;{pick.question}&rdquo;</p>
         {pick.kind === "refresh" || pick.kind === "combine" ? null : <p className={HINT}>Subject: {pick.subjectName}</p>}
         {pick.slot ? (
           <p className={HINT}>
-            From your content plan: {pick.slot.pillar ?? "no pillar"} · {pick.slot.kind} · {pick.slot.stage}
+            {planActions
+              ? `From your content plan · Wk ${pick.slot.week.slice(-2)} · ${pick.slot.pillar ?? "no pillar"} · ${PAGE_KIND_LABEL[pick.slot.kind] ?? pick.slot.kind} · ${pick.slot.stage}`
+              : `From your content plan: ${pick.slot.pillar ?? "no pillar"} · ${pick.slot.kind} · ${pick.slot.stage}`}
           </p>
         ) : null}
       </div>
@@ -203,7 +220,11 @@ function Pick({
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        {children}
+        {planActions && !close && pick.kind === "combine" && pick.combine && onCombined ? <CombineSteps pages={pick.combine.pages} onDone={onCombined} /> : null}
+        {planActions && !close && pick.kind === "refresh" && pick.planId && pick.workspaceId && onRefresh ? <StartRefreshButton onStart={onRefresh} /> : null}
+        {planActions && !close && pick.kind !== "refresh" && pick.kind !== "combine" ? <WriteItButton questionId={pick.questionId} programmes={programmes} /> : null}
+        {/* Find what they ask: first while off; after the one button while on (after the close buttons on a close pick). */}
+        {planActions && close ? null : children}
         {close ? (
           <>
             {reviewsOpen && close.planId && onClose ? (
@@ -225,9 +246,10 @@ function Pick({
           <a href={refreshHref({ planId: pick.planId, workspaceId: pick.workspaceId })} className={BUTTON}>
             Open article
           </a>
-        ) : programmes?.length ? (
+        ) : planActions ? null : programmes?.length ? (
           <WriteNext questionId={pick.questionId} programmes={programmes} label="Write it" />
         ) : null}
+        {planActions && close ? children : null}
         {skipping ? (
           <span className="flex flex-wrap items-center gap-1.5">
             <input
@@ -299,12 +321,23 @@ function NotOnMap({ topics, isAdmin }: { topics: NextUpDoc["notOnMap"]; isAdmin:
   );
 }
 
+/** Next up's See the plan: the Content plan tab, opened in place when the tabs are on the page. */
+function seeThePlan(e: { preventDefault: () => void }) {
+  const tabs = document.querySelector<HTMLElement>("[data-brand-map-tabs]");
+  if (!tabs?.dataset.brandMapTabs?.split(" ").includes("plan")) return;
+  e.preventDefault();
+  window.dispatchEvent(new CustomEvent(SHOW_TAB_EVENT, { detail: "plan" }));
+}
+
 function NextUpCard({
   isAdmin,
   programmes,
+  planActions = false,
 }: {
   isAdmin: boolean;
   programmes: Array<{ id: string; name: string }> | null;
+  /** From plan to article (CONTENT_PLAN_ACTIONS_ENABLED). */
+  planActions?: boolean;
 }) {
   const [current, setCurrent] = useState<NextUpDoc | null | undefined>(undefined);
   const [ready, setReady] = useState<Array<RunView & { question: { questionId: string; text: string; subjectId: string; subjectName: string } }>>([]);
@@ -346,6 +379,35 @@ function NextUpCard({
             ? "Save your brand map first: Next up chooses from its questions."
             : "Next up couldn't choose just now. Try again in a minute.",
     );
+  };
+
+  // From plan to article: a plan approved on the Content plan tab is chosen from at once.
+  const chooseRef = useRef(choose);
+  useEffect(() => {
+    chooseRef.current = choose;
+  });
+  useEffect(() => {
+    if (!planActions) return;
+    const chosen = () => {
+      document.getElementById("next-up")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      void chooseRef.current();
+    };
+    window.addEventListener(PLAN_APPROVED_EVENT, chosen);
+    return () => window.removeEventListener(PLAN_APPROVED_EVENT, chosen);
+  }, [planActions]);
+
+  /** A refresh pick's review starts (then its article opens), or a combine pick is marked done. */
+  const pickAct = async (pick: NextUpPick, action: "refresh" | "combined"): Promise<string | null> => {
+    const res = await fetch("/api/admin/brand-kit/autopilot/next-up/close", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ questionId: pick.questionId, action }),
+    }).catch(() => null);
+    const body = res ? ((await res.json().catch(() => ({}))) as { nextUp?: NextUpDoc | null; link?: string; error?: string }) : {};
+    if (!res?.ok) return actFailedText(body);
+    if (body.nextUp !== undefined) setCurrent(body.nextUp);
+    if (action === "refresh" && body.link) window.location.href = body.link;
+    return null;
   };
 
   const skip = async (pick: NextUpPick, reason: string) => {
@@ -391,6 +453,14 @@ function NextUpCard({
           </button>
         </span>
       </div>
+      {planActions && current?.picks.some((p) => p.slot) ? (
+        <p className={`mb-2 ${HINT}`}>
+          {NEXT_UP_FROM_PLAN}{" "}
+          <a href="/admin/brand-kit/map?tab=plan" className="underline" onClick={seeThePlan}>
+            {SEE_THE_PLAN}
+          </a>
+        </p>
+      ) : null}
       {message ? (
         <p className={`mb-2 ${HINT}`} aria-live="polite">
           {message}
@@ -432,8 +502,12 @@ function NextUpCard({
                   asOf={current.checkedAt ? shortDay(current.at) : undefined}
                   onSkip={(r) => skip(p, r)}
                   onClose={(a) => closeAct(p, a)}
+                  planActions={planActions}
+                  onRefresh={() => pickAct(p, "refresh")}
+                  onCombined={() => pickAct(p, "combined")}
                 >
-                  <FoundTrays pick={p} isAdmin={isAdmin} programmes={programmes} />
+                  {/* Find what they ask works on a question; a refresh or combine pick has none to look up. */}
+                  {planActions && !p.questionId.startsWith("q_") ? null : <FoundTrays pick={p} isAdmin={isAdmin} programmes={programmes} />}
                 </Pick>
               ))}
             </ol>
@@ -529,6 +603,7 @@ export function AutopilotPanel({
   programmes,
   children,
   autopilot = false,
+  planActions = false,
 }: {
   isAdmin: boolean;
   programmes: Array<{ id: string; name: string }> | null;
@@ -536,10 +611,12 @@ export function AutopilotPanel({
   children?: ReactNode;
   /** Show the Autopilot settings (CREATE_ARTICLE_AUTOPILOT_ENABLED). */
   autopilot?: boolean;
+  /** From plan to article (CONTENT_PLAN_ACTIONS_ENABLED): kinds, one button each, and choosing on approve. */
+  planActions?: boolean;
 }) {
   return (
     <div className="space-y-3">
-      <NextUpCard isAdmin={isAdmin} programmes={programmes} />
+      <NextUpCard isAdmin={isAdmin} programmes={programmes} planActions={planActions} />
       {autopilot ? <AutopilotSettingsCard isAdmin={isAdmin} /> : null}
       {children}
       <LearnedList isAdmin={isAdmin} />

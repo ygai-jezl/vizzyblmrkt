@@ -25,6 +25,15 @@ export function isContentStrategyNextUpEnabled(): boolean {
   return isContentStrategyEnabled() && process.env.CONTENT_STRATEGY_NEXT_UP_ENABLED === "true";
 }
 
+/**
+ * From plan to article: the Content plan on its own Brand map tab, each coming entry with its status
+ * and one button (Write it, Start refresh, Combine), Next up choosing again when a plan is approved,
+ * and the same buttons on Next up's picks. Nothing new is stored. Needs the plan.
+ */
+export function isContentPlanActionsEnabled(): boolean {
+  return isContentStrategyEnabled() && process.env.CONTENT_PLAN_ACTIONS_ENABLED === "true";
+}
+
 /** Vizzy's get_content_strategy: reads the approved plan (never changes it). Needs the plan. */
 export function isContentStrategyChatEnabled(): boolean {
   return isContentStrategyEnabled() && process.env.CONTENT_STRATEGY_CHAT_ENABLED === "true";

@@ -30,6 +30,7 @@ import type { BrandSignal } from "@/lib/types/brandSignal";
 import type { BlogIntent } from "@/lib/types/contentPlan";
 import type { FreshnessDueItem } from "@/lib/types/freshness";
 import {
+  COMBINED_REASON,
   CONTENT_STRATEGY_LIMITS as L,
   ContentPlanSchema,
   DEFAULT_FUNNEL,
@@ -371,7 +372,8 @@ export async function makeContentPlan(ctx: TenantContext, deps: MakeDeps = {}): 
   if (settings.success && tenant?.autopilot) sources.add("autopilot");
   const refreshShare = Math.round((Math.min(3, tenant?.refreshShare ?? DEFAULT_REFRESH_SHARE) / 3) * 100) / 100;
   const since = now.getTime() - SKIP_DAYS * 86_400_000;
-  const skipped = new Set(learned.filter((e) => e.kind === "skipped_pick" && e.questionId && Date.parse(e.at) >= since).map((e) => e.questionId!));
+  // A combine marked done holds its slot for good (CONTENT_PLAN_ACTIONS_ENABLED wrote it).
+  const skipped = new Set(learned.filter((e) => e.kind === "skipped_pick" && e.questionId && (Date.parse(e.at) >= since || e.reason === COMBINED_REASON)).map((e) => e.questionId!));
   const { roadmap, blocks } = makeRoadmap({ slots: placed, pillars: pillared.pillars, weeks: weeksFrom(now), perWeek, funnel, refreshShare, duePageIds: due, repeatSlotIds, skipped });
 
   const stageMix = mixOf(map.questions.map((q) => INTENT_STAGE[q.intent] ?? "learn"));

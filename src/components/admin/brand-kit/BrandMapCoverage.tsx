@@ -149,6 +149,8 @@ export function NeedsALook({ coverage }: { coverage: Coverage }) {
 }
 
 const ACTION = "rounded border border-neutral-300 px-2 py-0.5 text-[11px] text-neutral-700 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-800";
+/** The main button on a card (Next up's pick, the content plan's entry). */
+const PRIMARY_ACTION = "rounded-md bg-neutral-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-200";
 
 /** "Write this next": a new blog article that answers an open question, in a programme. */
 export function WriteNext({
@@ -156,25 +158,29 @@ export function WriteNext({
   programmes,
   situationId,
   label = "Write this next",
+  primary = false,
 }: {
   questionId: string;
   programmes: Array<{ id: string; name: string }>;
   situationId?: string;
   /** The button's words: "Suggest an angle" opens the same page, which suggests one. */
   label?: string;
+  /** Drawn as the card's main button. */
+  primary?: boolean;
 }) {
   const guard = useLeaveGuard();
+  const look = primary ? PRIMARY_ACTION : ACTION;
   if (!programmes.length) return null;
   if (programmes.length === 1) {
     return (
-      <Link href={writeNextHref(programmes[0]!.id, questionId, situationId)} onClick={guard} className={ACTION}>
+      <Link href={writeNextHref(programmes[0]!.id, questionId, situationId)} onClick={guard} className={look}>
         {label}
       </Link>
     );
   }
   return (
     <details className="relative inline-block">
-      <summary className={`cursor-pointer list-none ${ACTION}`}>{label}</summary>
+      <summary className={`cursor-pointer list-none ${look}`}>{label}</summary>
       <div className="absolute left-0 z-10 mt-1 min-w-[12rem] rounded-md border border-neutral-200 bg-white p-1 shadow-md dark:border-neutral-800 dark:bg-neutral-900">
         <div className="px-2 py-1 text-[11px] text-neutral-500">In which {programmeWord().one}?</div>
         {programmes.map((p) => (

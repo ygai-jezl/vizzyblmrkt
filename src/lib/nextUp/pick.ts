@@ -41,7 +41,7 @@ import { readBrandStrategy, type Strategy } from "@/lib/brandStrategy/store";
 import { basedOnFor } from "@/lib/brandStrategy/basedOn";
 import { isStrategyResultsEnabled } from "@/lib/brandStrategy/flags";
 import { freePicksOf, mixRoadmap, planForNextUp, roadmapCandidates, skippedSlotQuestions } from "@/lib/contentStrategy/nextUp";
-import { PAGE_KIND_LABEL, ROADMAP_SHARE, type ContentPlan, type PickSlot } from "@/lib/types/contentStrategy";
+import { COMBINED_REASON, PAGE_KIND_LABEL, ROADMAP_SHARE, type ContentPlan, type PickSlot } from "@/lib/types/contentStrategy";
 import { withWritingLanguage, writingLanguageOf } from "@/lib/i18n/writingLanguage";
 
 /**
@@ -445,7 +445,8 @@ export async function pickNextUp(
   // Leave out what an active run has, and what people skipped lately.
   const skippedSince = now.getTime() - SKIP_DAYS * 86_400_000;
   const skipped = (await listLearned(ctx, { db: deps.db }).catch(() => []))
-    .filter((e) => e.kind === "skipped_pick" && e.questionId && Date.parse(e.at) >= skippedSince)
+    // A combine marked done holds its slot for good (CONTENT_PLAN_ACTIONS_ENABLED wrote it).
+    .filter((e) => e.kind === "skipped_pick" && e.questionId && (Date.parse(e.at) >= skippedSince || e.reason === COMBINED_REASON))
     .map((e) => e.questionId!);
   const active = await (deps.activeQuestionIds ?? (async () => [] as string[]))(ctx).catch(() => [] as string[]);
   const excluded = new Set([...skipped, ...active]);

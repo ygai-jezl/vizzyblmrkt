@@ -1,5 +1,6 @@
 import { errorText } from "@/components/admin/connect/api";
 import type { ViewPillar } from "@/lib/contentStrategy/adminApi";
+import type { EntryNow } from "@/lib/contentStrategy/entryActions";
 
 /**
  * What the Content plan section says (Brand › Brand map › Strategy). Client safe. The help page
@@ -51,3 +52,76 @@ export function hubLine(p: Pick<ViewPillar, "hub">): string {
   if (p.hub.kind === "home") return "hub: your page";
   return p.hub.live ? `hub: ${p.hub.title}` : `hub to write first: ${p.hub.title}`;
 }
+
+// ---- From plan to article (CONTENT_PLAN_ACTIONS_ENABLED) ------------------------------------------
+
+/** The window event the plan sends once approved, so Next up chooses again from it. */
+export const PLAN_APPROVED_EVENT = "yougrow:content-plan-approved";
+/** The window event that opens a Brand map tab from outside the tabs (Next up's See the plan). */
+export const SHOW_TAB_EVENT = "yougrow:brand-map-tab";
+
+export const PLAN_APPROVED_CHOOSING_NOTE = "Approved. Next up is choosing this week's picks from it now.";
+export const GO_TO_NEXT_UP = "Go to Next up";
+export const PLAN_TAB_LABEL = "Content plan";
+export const PLAN_TAB_POINTER = "Your content plan has its own tab now.";
+export const OPEN_PLAN_TAB = "Open Content plan";
+export const THIS_WEEK = "This week";
+export const NEXT_UP_FROM_PLAN = "3 of every 4 picks come from your content plan.";
+export const SEE_THE_PLAN = "See the plan";
+export const IN_NEXT_UP = "In Next up";
+export const NO_PROGRAMME_SAID = "To write it, first make a programme for your articles.";
+export const OPEN_CONTENT = "Open Content";
+export const WRITE_IT = "Write it";
+export const START_REFRESH = "Start refresh";
+export const LOOK_AT_CHANGES = "Look at changes";
+export const OPEN_ON_SITE = "Open on your site";
+
+/** Where a coming entry stands, as the plan says it. */
+export const ENTRY_STATUS: Record<EntryNow["status"], string> = {
+  to_write: "To write",
+  writing: "Writing",
+  live: "Live",
+  due_refresh: "Due a refresh",
+  refresh_running: "Refresh running",
+  refresh_ready: "Refresh ready",
+  combine: "Two live articles",
+  combined: "Combined",
+  skipped: "Skipped for now",
+  gone: "No longer on your map",
+};
+
+/** The line at the top of each Next up pick. */
+export const PICK_KIND_SAID = {
+  write: "Write a new article",
+  close: "Close to a live article",
+  refresh: "Refresh a live article",
+  combine: "Combine two live articles",
+} as const;
+
+/** Combine, step by step: the same in the plan and on Next up. */
+export const COMBINE_WORDS = {
+  open: "Combine",
+  keep: "Keep which one?",
+  fold: "Fold the other in:",
+  redirect: "On your site, take the other down and redirect its address to the one you keep.",
+  done: "Done, they're combined",
+  cancel: "Cancel",
+} as const;
+export const openKept = (title: string) => `Open \u201c${title}\u201d`;
+export const readOther = (title: string) => `Read \u201c${title}\u201d`;
+
+/** Why Start refresh or Done didn't go through. */
+export const ACT_FAILED: Record<string, string> = {
+  not_included: "Refresh reviews aren't included in this brand's plan.",
+  monthly_limit: "This brand has used its refresh reviews for this month.",
+  autopilot_running: "The autopilot is working on this article. Try again once it's done.",
+  article_gone: "That article isn't in YouGrow any more.",
+  not_written_here: "That article wasn't written in YouGrow: open it on your site.",
+  refresh_unavailable: "Refresh reviews aren't switched on in this environment.",
+  rate_limited: "That's a lot at once. Try again in a minute.",
+};
+export const ACT_DIDNT_START = "That didn't start. Try again in a moment.";
+export const actFailedText = (data: unknown) => {
+  const code = (data as { error?: string } | null)?.error;
+  return (code && ACT_FAILED[code]) || ACT_DIDNT_START;
+};

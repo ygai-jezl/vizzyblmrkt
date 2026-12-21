@@ -8,6 +8,8 @@ import { getRun } from "@/lib/autopilot/runs";
 import type { AutopilotRun, NextUpPick } from "@/lib/types/autopilot";
 import { BlogBriefSchema } from "@/lib/types/contentPlan";
 import { basedOnFor, briefWithPick, keptBasedOn } from "./basedOn";
+import { ContentPlanSchema } from "@/lib/types/contentStrategy";
+import { approvePlan, saveMadePlan } from "@/lib/contentStrategy/store";
 
 // Linking the work to the strategy (STRATEGY_RESULTS_ENABLED). Made-up brands and questions.
 const A: TenantContext = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "usr_a", role: "admin" };
@@ -102,6 +104,25 @@ describe("an article written from a Next up pick (Write it)", () => {
     expect(await briefWithPick({ ...A, tenantId: "ten_B" }, { primaryRef: "q_aaaaaaa1" }, { db })).toEqual({ primaryRef: "q_aaaaaaa1" });
     vi.stubEnv("STRATEGY_RESULTS_ENABLED", "false");
     expect(await briefWithPick(A, { primaryRef: "q_aaaaaaa1" }, { db })).toEqual({ primaryRef: "q_aaaaaaa1" });
+  });
+
+  it("written from the content plan's own Write it, takes the approved slot holding the question, with plan actions on", async () => {
+    const db = new FakeFirestore();
+    for (const k of ["CONTENT_STRATEGY_ENABLED", "CONTENT_PLAN_ACTIONS_ENABLED"]) vi.stubEnv(k, "true");
+    const scores = { fit: 0, demand: 0, gap: 0, depth: 0, balance: 0, total: 10 };
+    const plan = ContentPlanSchema.parse({
+      slots: [{ id: "slt_cccccc01", title: "Desk stretches", questionIds: ["q_ccccccc1", "q_ccccccc2"], subjectIds: ["sub_aaaaaaaa"], scores }],
+      roadmap: [{ week: "2026-W48", slotId: "slt_cccccc01", action: "write" }],
+      at: "2026-11-20T09:00:00.000Z",
+    });
+    const made = await saveMadePlan(A, plan, { db });
+    await approvePlan(A, { baseRev: made.ok ? made.value.rev : 0 }, { db });
+    expect(await briefWithPick(A, { primaryRef: "q_ccccccc2" }, { db })).toEqual({ primaryRef: "q_ccccccc2", basedOn: { strategyAt: null, planAt: expect.any(String), situationId: null, slotId: "slt_cccccc01" } });
+    // A question on no slot, another brand, or the switch off: nothing added.
+    expect(await briefWithPick(A, { primaryRef: "q_zzzzzzz9" }, { db })).toEqual({ primaryRef: "q_zzzzzzz9" });
+    expect(await briefWithPick({ ...A, tenantId: "ten_B" }, { primaryRef: "q_ccccccc2" }, { db })).toEqual({ primaryRef: "q_ccccccc2" });
+    vi.stubEnv("CONTENT_PLAN_ACTIONS_ENABLED", "false");
+    expect(await briefWithPick(A, { primaryRef: "q_ccccccc2" }, { db })).toEqual({ primaryRef: "q_ccccccc2" });
   });
 
   it("never takes a basedOn the page sends: a saved brief keeps the stored one, or none", () => {

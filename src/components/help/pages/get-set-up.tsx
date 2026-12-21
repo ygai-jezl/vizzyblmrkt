@@ -319,7 +319,7 @@ export default function GetSetUpHelp({
           Press <strong>Ask Vizzy</strong> (⌘J) to open Vizzy beside any page. Need more room? Drag the panel&apos;s left edge
           to make it wider, or press <strong>{VP.split}</strong> in its header to give the page and Vizzy half each. In split
           screen, <strong>{VP.full}</strong> gives Vizzy all the space beside the sidebar, and <strong>{VP.exitFull}</strong>{" "}
-          brings the page back as you left it. From the keyboard, Tab to the edge: the arrow keys change its width and Enter
+          brings the page back, with anything you typed still there. From the keyboard, Tab to the edge: the arrow keys change its width and Enter
           switches split screen. This browser remembers your width and split screen for next time.
         </P>
       ) : null}

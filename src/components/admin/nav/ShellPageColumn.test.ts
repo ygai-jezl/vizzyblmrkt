@@ -46,6 +46,44 @@ describe("the page column beside Vizzy", () => {
     }
   });
 
+  it("keeps what was typed and the page's scroll from shown to full screen and back", async () => {
+    const scrollTo = vi.fn();
+    window.scrollTo = scrollTo as never;
+    const scrolled = (y: number) => {
+      Object.defineProperty(window, "scrollY", { configurable: true, value: y });
+      window.dispatchEvent(new Event("scroll"));
+    };
+    shell = { vizzySizes: true, vizzyOpen: true, vizzySize: { mode: "split", width: 380 } };
+    const el = await column();
+    const input = el.querySelector<HTMLInputElement>("#page input")!;
+    input.value = "typed since";
+    scrolled(640);
+    const draw = () => act(async () => root!.render(createElement(ShellPageColumn, null, createElement("main", { id: "page" }, createElement("input", { defaultValue: "half typed" })))));
+    shell = { ...shell, vizzySize: { mode: "full", width: 380 } };
+    await draw();
+    expect(el.className.split(" ")).toContain("hidden");
+    // Hidden, the page leaves nothing to scroll: that isn't kept.
+    scrolled(0);
+    shell = { ...shell, vizzySize: { mode: "split", width: 380 } };
+    await draw();
+    expect(el.className.split(" ")).not.toContain("hidden");
+    expect(el.querySelector("#page input")).toBe(input);
+    expect(input.value).toBe("typed since");
+    expect(scrollTo).toHaveBeenCalledWith(0, 640);
+  });
+
+  it("leaves a new page at its top after full screen", async () => {
+    const scrollTo = vi.fn();
+    window.scrollTo = scrollTo as never;
+    Object.defineProperty(window, "scrollY", { configurable: true, value: 300 });
+    shell = { vizzySizes: true, vizzyOpen: true, vizzySize: { mode: "full", width: 380 } };
+    await column();
+    path = "/admin/crm";
+    shell = { ...shell, vizzySize: { mode: "split", width: 380 } };
+    await act(async () => root!.render(createElement(ShellPageColumn, null, createElement("main", { id: "page" }))));
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+
   it("hides while Vizzy is open in full screen, keeping the page mounted", async () => {
     shell = { vizzySizes: true, vizzyOpen: true, vizzySize: { mode: "full", width: 380 } };
     const el = await column();

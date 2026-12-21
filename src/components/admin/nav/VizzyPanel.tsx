@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, type CSSProperties } from "react";
 import { usePathname } from "next/navigation";
 import { Sparkles, X } from "lucide-react";
 import { isLifecycleUiEnabled } from "@/lib/lifecycle/flags";
@@ -11,7 +11,7 @@ import { personInView } from "@/lib/audience/paths";
 import { ChatPill } from "../chat/ChatPill";
 import { MessageThread } from "../chat/MessageThread";
 import { useShell } from "./ShellProvider";
-import { clampWidth, panelCanShow, type VizzyMode } from "./vizzyPanelSize";
+import { clampWidth, panelCanShow, type VizzyMode, type VizzySize } from "./vizzyPanelSize";
 import { PanelEdge, SizeButtons, usePanelRoom } from "./VizzyPanelSizes";
 
 const ITEMS = buildNav({
@@ -51,7 +51,27 @@ export function VizzyPanel() {
   const sizes = !!shell?.vizzySizes;
   const size = shell?.vizzySize;
   const mode: VizzyMode = sizes && size ? size.mode : "side";
-  const room = usePanelRoom(panelRef, open && sizes && mode !== "full");
+  const room = usePanelRoom(open && sizes && mode !== "full");
+
+  // A size button swaps itself for the next ones, and the edge goes in full screen: when the
+  // change came from inside the panel and took the focus with it, the focus goes to the size
+  // button now shown, so the keyboard isn't left on the page.
+  const setVizzySize = shell?.setVizzySize;
+  const sizedFromPanel = useRef(false);
+  const onSize = useCallback(
+    (next: VizzySize) => {
+      sizedFromPanel.current = !!panelRef.current?.contains(document.activeElement);
+      setVizzySize?.(next);
+    },
+    [setVizzySize],
+  );
+  useEffect(() => {
+    if (!sizedFromPanel.current) return;
+    sizedFromPanel.current = false;
+    const panel = panelRef.current;
+    if (!panel || panel.contains(document.activeElement)) return;
+    panel.querySelector<HTMLElement>("[data-yg-vizzy-size]")?.focus();
+  }, [mode]);
 
   useEffect(() => {
     if (open) panelRef.current?.querySelector<HTMLTextAreaElement>("[data-vizzy-input]")?.focus();
@@ -99,7 +119,7 @@ export function VizzyPanel() {
       style={sizes && size && mode === "side" ? ({ "--yg-vizzy-w": `${clampWidth(size.width, room)}px` } as CSSProperties) : undefined}
       data-yg-vizzy-mode={sizes ? mode : undefined}
     >
-      {sizes && size && mode !== "full" ? <PanelEdge panelRef={panelRef} size={size} room={room} onSize={shell.setVizzySize} /> : null}
+      {sizes && size && mode !== "full" ? <PanelEdge panelRef={panelRef} size={size} room={room} onSize={onSize} /> : null}
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-shell-line px-4">
         <Sparkles size={16} aria-hidden className="shrink-0 text-shell-accent" />
         <span className="text-sm font-semibold">Vizzy</span>
@@ -111,7 +131,7 @@ export function VizzyPanel() {
         </span>
         {sizes && size ? (
           <div className="ml-auto flex shrink-0 items-center gap-1">
-            <SizeButtons size={size} onSize={shell.setVizzySize} />
+            <SizeButtons size={size} onSize={onSize} />
             {close}
           </div>
         ) : (

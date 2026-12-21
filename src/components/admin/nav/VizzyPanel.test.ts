@@ -72,14 +72,19 @@ describe("the Ask Vizzy panel's sizes", () => {
     path = "/admin/work";
     saved = [];
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 1440 });
+    // The room is measured from the window's right edge.
+    Object.defineProperty(document.documentElement, "clientWidth", { configurable: true, value: 1440 });
     // jsdom draws nothing, so it can't scroll the thread to its end.
     Element.prototype.scrollIntoView = vi.fn();
     // The page column starts at the sidebar's right; the panel ends at the window's right.
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
       if (this.hasAttribute("data-yg-page-column")) return { left: 256, right: 1060, width: 804, top: 0, bottom: 900, height: 900, x: 256, y: 0, toJSON: () => ({}) } as DOMRect;
       if (this.tagName === "ASIDE") {
-        const w = parseInt(this.style.width || this.style.getPropertyValue("--yg-vizzy-w") || "380", 10);
-        return { left: 1440 - w, right: 1440, width: w, top: 0, bottom: 900, height: 900, x: 1440 - w, y: 0, toJSON: () => ({}) } as DOMRect;
+        const split = this.getAttribute("data-yg-vizzy-mode") === "split" && !this.style.width;
+        const w = split ? 592 : parseInt(this.style.width || this.style.getPropertyValue("--yg-vizzy-w") || "380", 10);
+        // A panel wider than the room overflows past the window's right edge, as in a browser.
+        const left = Math.max(256, 1440 - w);
+        return { left, right: left + w, width: w, top: 0, bottom: 900, height: 900, x: left, y: 0, toJSON: () => ({}) } as DOMRect;
       }
       return { left: 0, right: 0, width: 0, top: 0, bottom: 0, height: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
     });
@@ -159,12 +164,56 @@ describe("the Ask Vizzy panel's sizes", () => {
     expect(panel().getAttribute("data-yg-vizzy-mode")).toBe("side");
   });
 
-  it("toggles split screen on a double click of the edge", async () => {
-    await render(true);
-    await act(async () => void edge()!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+  it("toggles split screen on a double click of the edge, the clicks before it changing nothing", async () => {
+    const doubleClick = async () => {
+      for (let i = 0; i < 2; i++) {
+        await pointer(edge()!, "pointerdown", 1060);
+        await pointer(window, "pointerup", 1060);
+      }
+      await act(async () => void edge()!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    };
+    await render(true, { mode: "side", width: 500 });
+    await doubleClick();
     expect(panel().getAttribute("data-yg-vizzy-mode")).toBe("split");
-    await act(async () => void edge()!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
+    await doubleClick();
     expect(panel().getAttribute("data-yg-vizzy-mode")).toBe("side");
+    expect(saved).toEqual([
+      { mode: "split", width: 500 },
+      { mode: "side", width: 500 },
+    ]);
+  });
+
+  it("saves nothing for a click on the edge, or a wobble under 3px", async () => {
+    await render(true, { mode: "split", width: 500 });
+    await pointer(edge()!, "pointerdown", 848);
+    await pointer(window, "pointermove", 850);
+    await pointer(window, "pointerup", 850);
+    expect(saved).toEqual([]);
+    expect(panel().getAttribute("data-yg-vizzy-mode")).toBe("split");
+    expect(panel().style.width).toBe("");
+  });
+
+  it("opens a width kept from a bigger screen at the widest this window allows", async () => {
+    await render(true, { mode: "side", width: 1900 });
+    expect(panel().style.getPropertyValue("--yg-vizzy-w")).toBe(`${1184 - 400}px`);
+  });
+
+  it("keeps the focus on the size buttons as they change", async () => {
+    await render(true);
+    sizeButton("split")!.focus();
+    await click(sizeButton("split"));
+    expect(document.activeElement).toBe(sizeButton("full"));
+    await click(sizeButton("full"));
+    expect(document.activeElement).toBe(sizeButton("exit"));
+  });
+
+  it("moves the focus to Exit full screen when Enter on the edge gives full screen on a narrow window", async () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 800 });
+    await render(true);
+    edge()!.focus();
+    await key(edge()!, "Enter");
+    expect(panel().getAttribute("data-yg-vizzy-mode")).toBe("full");
+    expect(document.activeElement).toBe(sizeButton("exit"));
   });
 
   it("keeps the width a drag lets go at, without saving on every move", async () => {
@@ -206,6 +255,7 @@ describe("the Ask Vizzy panel's sizes", () => {
 
   it("can be dragged out of split screen to a side panel width", async () => {
     await render(true, { mode: "split", width: 380 });
+    expect(Math.round(panel().getBoundingClientRect().width)).toBe(592);
     await pointer(edge()!, "pointerdown", 848);
     await pointer(window, "pointermove", 1000);
     // flex: none, which jsdom writes out in full.

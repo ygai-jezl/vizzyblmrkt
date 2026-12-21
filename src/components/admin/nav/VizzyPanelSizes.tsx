@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { Columns2, Maximize2, Minimize2, PanelRight } from "lucide-react";
 import { VIZZY_PANEL_WORDS as W } from "@/lib/nav/vizzyPanelWords";
 import { clampWidth, dragEnd, nudge, PANEL_MIN, pastFull, splitFor, toggledFrom, widest, type VizzyMode, type VizzySize } from "./vizzyPanelSize";
@@ -11,19 +11,32 @@ import { clampWidth, dragEnd, nudge, PANEL_MIN, pastFull, splitFor, toggledFrom,
  * screen, then Full screen. The rules are in vizzyPanelSize.ts.
  */
 
-/** The space beside the sidebar, from the page column's left to the panel's right; 0 until it can be measured. */
-export function roomBeside(panel: HTMLElement | null): number {
+/** On the server there is nothing to measure, and useLayoutEffect would only warn. */
+const useMeasureEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
+/** A drag starts once the pointer has moved this far, so a click or a double click is never a drag. */
+const DRAG_START = 3;
+
+/**
+ * The space beside the sidebar: from the page column's left to the window's right edge; 0 until
+ * it can be measured. Measured from the window, not the panel, so a panel too wide for the window
+ * (a width kept from a bigger screen) can't measure itself.
+ */
+export function roomBeside(): number {
   const column = document.querySelector<HTMLElement>("[data-yg-page-column]");
-  if (!panel || !column || column.classList.contains("hidden")) return 0;
-  return Math.max(0, Math.round(panel.getBoundingClientRect().right - column.getBoundingClientRect().left));
+  if (!column || column.classList.contains("hidden")) return 0;
+  return Math.max(0, Math.round(document.documentElement.clientWidth - column.getBoundingClientRect().left));
 }
 
-/** That room, measured again when the window or the page column changes size. 0 while not `active`. */
-export function usePanelRoom(panelRef: RefObject<HTMLElement>, active: boolean): number {
+/**
+ * That room, measured before the panel is first painted and again when the window or the page
+ * column changes size (the sidebar folding, say). 0 while not `active`.
+ */
+export function usePanelRoom(active: boolean): number {
   const [room, setRoom] = useState(0);
-  useEffect(() => {
+  useMeasureEffect(() => {
     if (!active) return;
-    const measure = () => setRoom(roomBeside(panelRef.current));
+    const measure = () => setRoom(roomBeside());
     measure();
     window.addEventListener("resize", measure);
     const column = document.querySelector("[data-yg-page-column]");
@@ -33,22 +46,34 @@ export function usePanelRoom(panelRef: RefObject<HTMLElement>, active: boolean):
       window.removeEventListener("resize", measure);
       seen?.disconnect();
     };
-  }, [panelRef, active]);
-  return room;
+  }, [active]);
+  return active ? room : 0;
 }
 
 const windowWidth = () => (typeof window === "undefined" ? 0 : window.innerWidth);
 
 /**
- * The panel's left edge. While dragging, the width goes straight onto the panel, not through
+ * The panel's left edge. A drag starts once the pointer moves, so a click or a double click
+ * changes nothing by itself. While dragging, the width goes straight onto the panel, not through
  * state, so a long conversation isn't drawn again on every move; letting go keeps it (or gives
  * full screen past the widest side panel), Escape puts it back.
  */
 export function PanelEdge({ panelRef, size, room, onSize }: { panelRef: RefObject<HTMLElement>; size: VizzySize; room: number; onSize: (next: VizzySize) => void }) {
-  const [drag, setDrag] = useState<{ pointerId: number; right: number } | null>(null);
+  const [drag, setDrag] = useState<{ pointerId: number; right: number; startX: number } | null>(null);
   const [past, setPast] = useState(false);
   const want = useRef(0);
+  const moved = useRef(false);
   const width = clampWidth(size.width, room);
+
+  // Taken away mid drag (full screen from elsewhere): leave no width of the drag's on the panel.
+  useEffect(() => {
+    const panel = panelRef.current;
+    return () => {
+      if (!moved.current || !panel) return;
+      panel.style.width = "";
+      panel.style.flex = "";
+    };
+  }, [panelRef]);
 
   function start(e: ReactPointerEvent<HTMLDivElement>) {
     const panel = panelRef.current;
@@ -57,7 +82,8 @@ export function PanelEdge({ panelRef, size, room, onSize }: { panelRef: RefObjec
     e.currentTarget.setPointerCapture?.(e.pointerId);
     const rect = panel.getBoundingClientRect();
     want.current = rect.width;
-    setDrag({ pointerId: e.pointerId, right: rect.right });
+    moved.current = false;
+    setDrag({ pointerId: e.pointerId, right: rect.right, startX: e.clientX });
   }
 
   useEffect(() => {
@@ -68,6 +94,7 @@ export function PanelEdge({ panelRef, size, room, onSize }: { panelRef: RefObjec
     body.cursor = "col-resize";
     body.userSelect = "none";
     const restore = () => {
+      moved.current = false;
       if (panel) {
         panel.style.width = "";
         panel.style.flex = "";
@@ -76,6 +103,8 @@ export function PanelEdge({ panelRef, size, room, onSize }: { panelRef: RefObjec
     const mine = (e: PointerEvent) => e.pointerId === drag.pointerId;
     const follow = (e: PointerEvent) => {
       if (!mine(e) || !panel) return;
+      if (!moved.current && Math.abs(e.clientX - drag.startX) < DRAG_START) return;
+      moved.current = true;
       want.current = drag.right - e.clientX;
       panel.style.flex = "none";
       panel.style.width = `${clampWidth(want.current, room)}px`;
@@ -83,10 +112,11 @@ export function PanelEdge({ panelRef, size, room, onSize }: { panelRef: RefObjec
     };
     const end = (keep: boolean) => (e: PointerEvent) => {
       if (!mine(e)) return;
+      const dragged = moved.current;
       restore();
       setDrag(null);
       setPast(false);
-      if (keep) onSize(dragEnd(want.current, room, size.width));
+      if (keep && dragged) onSize(dragEnd(want.current, room, size.width));
     };
     const up = end(true);
     const cancel = end(false);

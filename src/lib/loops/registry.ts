@@ -218,7 +218,7 @@ export type ImageStyleScope = (typeof IMAGE_STYLE_SCOPES)[number];
 /**
  * Where intros learn (Work task 32, piece 2): one scope per channel, since a LinkedIn connection
  * note of 300 characters and an email are written differently. Each is a learned_pattern_versions
- * channel holding up to LOOP_RULES.ruleItems rules and LOOP_RULES.examples examples.
+ * channel holding up to LOOP_RULES.ruleItems rules, and rules only: no message is kept as an example.
  */
 export const INTRO_SCOPES = ["intro.email", "intro.linkedin"] as const;
 export type IntroScope = (typeof INTRO_SCOPES)[number];
@@ -465,10 +465,6 @@ export const LOOP_RULES = {
   ruleItems: 6,
   /** Those rule items fit in 300 tokens, which bounds what learning adds to each call's cost. */
   ruleTokens: 300,
-  /** At most 2 examples reach a prompt, so examples guide the writing without crowding out the brief. */
-  examples: 2,
-  /** Each example is cut to 120 words, enough to show a voice without copying a whole piece. */
-  exampleWords: 120,
   /** The edits learner waits for 2 edit pairs on 2 different days, so one rushed afternoon teaches nothing. */
   editsFloor: { pairs: 2, days: 2 },
   /** After its first rules, a channel learns again only once 3 more changed drafts arrive, so each change rests on fresh edits. */

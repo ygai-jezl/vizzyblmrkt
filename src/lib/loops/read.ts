@@ -21,7 +21,7 @@ import { madeIdOf, promptStamp } from "./stamp";
  * once, puts the block in its prompt, settles the stamp where the image is made
  * (settleStamp in ./stamp.ts) and passes it to the record it writes. It never counts anything.
  *
- * - Intros (raise_intro) with RAISE_INTRO_LEARNING_ENABLED on: their channel's rules and examples
+ * - Intros (raise_intro) with RAISE_INTRO_LEARNING_ENABLED on: their channel's rules (rules only)
  *   in `block.intro`, read from `lb:` and the version row (introRead below).
  * - Any other kind that isn't an image kind: an empty block and no read. With LOOPS_ENABLED off,
  *   `{ unstamped: "loops_off" }` (decision 22); on (step 5, 4.1), a stamp at version 0, arm none,
@@ -65,7 +65,7 @@ export function isHeldBack(scope: string, outputId: string): boolean {
 /** What a path puts in its prompt. */
 export interface LearnedBlock {
   /**
-   * An intro's rules and examples for its channel (RAISE_INTRO_LEARNING_ENABLED), for
+   * An intro's rules for its channel (RAISE_INTRO_LEARNING_ENABLED), for
    * introPromptBlock (./introRules.ts): the rules within LOOP_RULES.ruleTokens, in order. Absent
    * for every other kind, and on an intro with nothing learned or held back.
    */
@@ -128,9 +128,9 @@ function stampOf(
     scope,
     v,
     arm,
-    items: more.intro ? [...more.intro.rules, ...more.intro.examples].map((i) => i.id) : more.item ? [more.item] : [],
+    items: more.intro ? more.intro.rules.map((i) => i.id) : more.item ? [more.item] : [],
     tokens: more.intro
-      ? { rules: Math.min(99_999, more.intro.rules.reduce((n, r) => n + tokensOf(r.text), 0)), examples: Math.min(99_999, more.intro.examples.reduce((n, e) => n + tokensOf(e.text), 0)) }
+      ? { rules: Math.min(99_999, more.intro.rules.reduce((n, r) => n + tokensOf(r.text), 0)), examples: 0 }
       : { rules: typeof more.look === "string" ? lookTokensOf(more.look) : 0, examples: 0 },
     ...(more.sources ? { sources: more.sources } : {}),
   }) as LoopStamp;
@@ -177,7 +177,7 @@ function baseOf(kind: LoopKind, opts: Pick<LearnedForOptions, "promptId" | "by" 
 
 /**
  * An intro's read (RAISE_INTRO_LEARNING_ENABLED, Work task 32 piece 2): the version its channel
- * uses (`lb:`), then that version's rules and examples. About 1 draft in 20 per channel is held
+ * uses (`lb:`), then that version's rules. About 1 draft in 20 per channel is held
  * back by a hash of the draft's id, never from rules a person kept or set, nor for a brand that
  * opted out. A pause changes nothing here: the rules in use stay in use. A failed read writes the
  * draft with nothing learned, arm none, so an intro never waits on learning.
@@ -201,7 +201,7 @@ async function introRead(ctx: TenantContext, base: StampBase, scope: string, opt
   if (opts.outputId && canHoldBack(pointer, pointers) && isHeldBack(scope, opts.outputId)) {
     return { block: { look: null, holdback: true }, stamp: stampOf(base, scope, pointer.v, "holdback") };
   }
-  const intro: IntroRules = { rules, examples: learned.examples };
+  const intro: IntroRules = { rules };
   return { block: { look: null, holdback: false, intro }, stamp: stampOf(base, scope, pointer.v, "learned", { intro }) };
 }
 

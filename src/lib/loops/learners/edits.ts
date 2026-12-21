@@ -18,7 +18,8 @@ import { DEADLINE_MARGIN_MS, takeCall, type LearnRun, type Synthesize } from "./
 
 /**
  * The edits learner (Work task 32, piece 2; ADR-0021 step 7): each intro channel learns up to 6
- * rules and 2 examples from how the brand's team changed Vizzy's intro drafts before I sent it.
+ * rules from how the brand's team changed Vizzy's intro drafts before I sent it. Rules only: it
+ * never keeps a message, or a part of one, as an example.
  * The loops lane runs it for a brand on its usual visit (src/lib/loops/tick.ts). It adopts through
  * the one writer (proposeLearnedRules in ../write.ts), with a notice and Undo on the screens.
  *
@@ -92,24 +93,14 @@ export interface EditsLearnerDeps {
   log?: (entry: LearnLogEntry) => Promise<void> | void;
 }
 
-/** The rules' JSON from the model, cleaned, or null. */
-export function rulesFrom(text: string | null): { rules: string[]; examples: string[] } | null {
+/** The rules' JSON from the model, cleaned, or null. Anything else in it, such as examples, is dropped. */
+export function rulesFrom(text: string | null): { rules: string[] } | null {
   if (!text) return null;
-  const parsed = parseFirstJson(text) as { rules?: unknown; examples?: unknown } | null;
+  const parsed = parseFirstJson(text) as { rules?: unknown } | null;
   if (!parsed || !Array.isArray(parsed.rules)) return null;
   const words = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
-  // An example keeps its lines, so an email's subject isn't read with the greeting under it as one name.
-  const lines = (v: unknown) =>
-    typeof v === "string"
-      ? v
-          .split("\n")
-          .map((l) => l.replace(/\s+/g, " ").trim())
-          .filter(Boolean)
-          .join("\n")
-      : "";
   const rules = parsed.rules.map(words).filter(Boolean).slice(0, LOOP_RULES.ruleItems);
-  const examples = (Array.isArray(parsed.examples) ? parsed.examples : []).map(lines).filter(Boolean).slice(0, LOOP_RULES.examples);
-  return rules.length ? { rules, examples } : null;
+  return rules.length ? { rules } : null;
 }
 
 /** The pairs as the prompt shows them, newest first, each already scrubbed. */
@@ -253,7 +244,7 @@ export async function runEditsLearner(ctx: TenantContext, run: LearnRun, deps: E
         deps.synthesize ??
         ((p, o) =>
           generateJsonWithSchema(p, {
-            schema: { type: "object", properties: { rules: { type: "array", items: { type: "string" } }, examples: { type: "array", items: { type: "string" } } }, required: ["rules"] },
+            schema: { type: "object", properties: { rules: { type: "array", items: { type: "string" } } }, required: ["rules"] },
             timeoutMs: o.timeoutMs,
             temperature: 0.2,
             usage: o.usage,
@@ -264,11 +255,11 @@ export async function runEditsLearner(ctx: TenantContext, run: LearnRun, deps: E
         continue;
       }
       const answer = rulesFrom(text);
-      // A rule or example the writer would refuse (a name, link, address, handle or phone number)
-      // is left out here, so one bad line doesn't cost the rest; the writer still checks them all.
-      const fine = (t: string, example: boolean) => !textRefusalOf(t) && !namesSomeone(t, names, named, { example });
+      // A rule the writer would refuse (a name, link, address, handle or phone number) is left out
+      // here, so one bad line doesn't cost the rest; the writer still checks them all.
+      const fine = (t: string) => !textRefusalOf(t) && !namesSomeone(t, names, named);
       // A rule too long for the writer is left out too, so one long rule doesn't cost the rest.
-      const got = answer ? { rules: answer.rules.filter((r) => r.length <= LOOP_RULES.ruleChars && fine(r, false)), examples: answer.examples.filter((e) => fine(e, true)) } : null;
+      const got = answer ? { rules: answer.rules.filter((r) => r.length <= LOOP_RULES.ruleChars && fine(r)) } : null;
       if (!got) {
         await refused("error", "answer");
         continue;

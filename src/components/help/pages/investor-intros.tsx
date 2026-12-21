@@ -171,13 +171,13 @@ export default function InvestorIntrosHelp({
           <UL>
             <li>
               A channel learns once it has {LOOP_RULES.editsFloor.pairs} changed intros from {LOOP_RULES.editsFloor.days} different
-              days, and again when {LOOP_RULES.newEdits} more arrive, at most once a week. It keeps up to {LOOP_RULES.ruleItems} rules
-              and {LOOP_RULES.examples} short examples.
+              days, and again when {LOOP_RULES.newEdits} more arrive, at most once a week. It keeps up to {LOOP_RULES.ruleItems} rules,
+              and only rules: it never keeps a message your team sent, or a part of one.
             </li>
             <li>
               Before anything is learned, YouGrow takes out each investor&apos;s name and email address, their firm, the person named
-              in Route in, links, handles, phone numbers, figures, and words written as names. A rule or example that still holds
-              one is left out. It is a careful check, not a promise: read the rules on the card, and use Edit or Forget if one
+              in Route in, links, handles, phone numbers, figures, and words written as names. A rule that still holds one is left
+              out. It is a careful check, not a promise: read the rules on the card, and use Edit or Forget if one
               carries a detail it shouldn&apos;t. In German, where every noun has a capital, the nouns are taken out too, so
               few rules are learned from intros written in German. A change of a word or two still counts as changed, but
               teaches nothing.

@@ -394,8 +394,8 @@ function heldReadings(text: string, figures: ReturnType<typeof capFigureReadings
 const SAFE_NUMBER = `(\\d(?:[\\d.,'\u2019]|[\\s\u00a0\u202f](?=\\d{3}(?!\\d)))*)`;
 /** The qualifiers YC's own papers and a cap table name before a SAFE: post money, pre money, uncapped, capped, MFN, YC. */
 const SAFE_NAMED = `(?:[Pp]ost(?:[-\u2010\u2011]|${H}+)[Mm]oney|[Pp]re(?:[-\u2010\u2011]|${H}+)[Mm]oney|[Uu]ncapped|[Cc]apped|MFN|YC)`;
-/** What may sit between a count and its SAFE word: a named qualifier or one hyphenated word. */
-const SAFE_QUALIFIER = `(?:${SAFE_NAMED}|\\p{L}+[-\u2010\u2011]\\p{L}+)`;
+/** What may sit between a count and its SAFE word: a named qualifier, outstanding, angel, Crowd, or one hyphenated word. */
+const SAFE_QUALIFIER = `(?:${SAFE_NAMED}|[Oo]utstanding|[Aa]ngel|[Cc]rowd|\\p{L}+[-\u2010\u2011]\\p{L}+)`;
 /**
  * The word safe in lower case, as YC's own papers write it, only where it can be nothing else: right after
  * a named qualifier ("14 post-money safes"), or right before notes, agreements or instruments ("14 safe
@@ -411,8 +411,8 @@ const SAFE_COUNT = new RegExp(
   `(?<![\\p{N}.,'\u2019])${SAFE_NUMBER}${H}*(?:(?:${SAFE_QUALIFIER}${H}+){0,2}(?:${SAFE_WORD}|${SAFE_LOWER_NOTE})|(?:${SAFE_QUALIFIER}${H}+)?${SAFE_NAMED}${H}+${SAFE_LOWER})`,
   "gu",
 );
-/** A count of SAFEs after a label ("SAFEs: 14", "Number of SAFEs: 1,400"). */
-const SAFE_LABEL = new RegExp(`${SAFE_WORD}${H}*[:\uff1a]${H}*${SAFE_NUMBER}`, "gu");
+/** A count of SAFEs after a label: a colon, a bracket or a dash, after outstanding or notes too ("SAFEs: 14", "SAFEs outstanding: 14", "SAFEs (14)"). */
+const SAFE_LABEL = new RegExp(`${SAFE_WORD}(?:${H}+(?:[Oo]utstanding|[Nn]otes?))?${H}*(?:[:\uff1a(]|[-\u2010\u2011\u2012\u2013\u2014\u2212])${H}*${SAFE_NUMBER}`, "gu");
 /**
  * Whether some words have a count of SAFEs of two or more digits ("We closed 14 SAFEs", "14 post-money
  * SAFEs", "12 BSA AIR", "SAFEs: 14"), never a year before a SAFE word ("Our 2023 SAFE"): held while the

@@ -275,6 +275,22 @@ describe("the hold's match", () => {
     ]) expect(capSafeCountIn(f), f).toBe(false);
   });
 
+  // Round 11 R11-4: outstanding, angel and Crowd as qualifiers, and a label with outstanding or notes, a
+  // bracket or a dash before the number.
+  it("finds a count of SAFEs after outstanding, angel or Crowd, and after more labels", () => {
+    for (const f of [
+      "We have 14 outstanding SAFEs.",
+      "14 Crowd SAFEs on Republic",
+      "We issued 1,200 Crowd SAFEs.",
+      "14 angel SAFEs",
+      "SAFEs outstanding: 14",
+      "SAFEs (14)",
+      "SAFEs - 14",
+      "SAFE notes: 14",
+    ]) expect(capSafeCountIn(f), f).toBe(true);
+    for (const f of ["SAFEs (3)", "SAFEs - 3", "We have 14 outstanding invoices.", "14 angel investors and SAFEs", "Crowd of 14 at the SAFE talk"]) expect(capSafeCountIn(f), f).toBe(false);
+  });
+
   // Round 9 C1: a role after a year in a bio, or an English word that starts like another language's
   // count word, is a year in a date, never a count; M2's sentences still hold.
   it("reads a year before a role or an English word as a year, and a count word after it as a count", () => {

@@ -248,6 +248,28 @@ describe("the page canvas", () => {
     expect(shell.ask).toHaveBeenCalledWith(EDITOR_WORDS.askWords("Hero", "Fernhill Sensor", "say who it's for"));
   });
 
+  it("keeps what an ask box holds while a publish is on its way", async () => {
+    await render();
+    await click($('[data-yge-block="hero"] h1'));
+    await click([...host.querySelectorAll<HTMLElement>('[data-yge-block="hero"] .yge-bar button')].find((b) => b.hasAttribute("aria-expanded")) ?? null);
+    const box = () => $<HTMLInputElement>('[data-yge-block="hero"] .yge-ask input');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box(), "make it shorter");
+      box()!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click(button(SITE_PAGE_WORDS.publish));
+    await click([...host.querySelectorAll<HTMLElement>('[role="dialog"] button')].find((b) => b.textContent === SITE_PAGE_WORDS.publish) ?? null);
+    expect(calls.some((c) => c.method === "POST" && c.url === `${API}/publish`)).toBe(true);
+    expect(box()?.value).toBe("make it shorter");
+  });
+
+  it("leaves the keyboard on the page's pane after a click, so it scrolls", async () => {
+    await render();
+    const stage = $("[data-yge-canvas-stage]")!;
+    expect(stage.getAttribute("tabindex")).toBe("-1");
+    expect(stage.closest("[data-yge-canvas]")).toBe($("[data-yge-canvas]"));
+  });
+
   it("says to change a block Vizzy doesn't write in Edit by hand", async () => {
     const added = addBlock(draft, startingBlock("how_it_works", (key) => (key === "page.howItWorks.heading" ? "How it works" : ""), "how_it_works"), "hero");
     const withSteps = setField(added, "how_it_works", "steps.0.title", "Plug it in");

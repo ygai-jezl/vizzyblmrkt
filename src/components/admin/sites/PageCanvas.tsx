@@ -95,6 +95,12 @@ export function PageCanvas({
   const [problem, setProblem] = useState<string | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [askProblem, setAskProblem] = useState<{ blockId: string; text: string } | null>(null);
+  // What each block's ask box holds, and whether its ask waits on a save: kept here, so a box drawn
+  // again (the frames come off while a publish is on its way) keeps its words.
+  const [askBoxes, setAskBoxes] = useState<Record<string, { text: string; busy: boolean }>>({});
+  const askBoxOf = (blockId: string) => askBoxes[blockId] ?? { text: "", busy: false };
+  const setAskBox = (blockId: string, part: Partial<{ text: string; busy: boolean }>) =>
+    setAskBoxes((boxes) => ({ ...boxes, [blockId]: { ...(boxes[blockId] ?? { text: "", busy: false }), ...part } }));
   const [fixing, setFixing] = useState<ReadonlySet<string>>(() => new Set());
 
   const api = `/api/admin/campaigns/${encodeURIComponent(view.campaignId)}/site-page`;
@@ -220,7 +226,9 @@ export function PageCanvas({
 
   async function askFromBar(block: Block, text: string): Promise<AskOutcome> {
     setAskProblem(null);
+    setAskBox(block.id, { busy: true });
     const outcome = await askAbout(block, text);
+    setAskBox(block.id, outcome === "asked" ? { busy: false, text: "" } : { busy: false });
     if (outcome === "asked") setSelection((s) => setAskingFor(s, block.id, false));
     else if (outcome !== "empty" && outcome !== "cancelled") setAskProblem({ blockId: block.id, text: EDITOR_WORDS.notSaved[outcome] });
     return outcome;
@@ -304,6 +312,7 @@ export function PageCanvas({
                 setSelection((s) => setAskingFor(s, block.id, open));
               }}
               onAsk={(text) => askFromBar(block, text)}
+              kept={{ ...askBoxOf(block.id), setText: (text) => setAskBox(block.id, { text }) }}
             />
           ) : undefined;
         return (
@@ -426,10 +435,11 @@ export function PageCanvas({
       </div>
 
       {/* Room above the page, outside its zoom, for the first block's name and bar, which stay full size. */}
-      <div ref={stageRef} onClickCapture={stayHere} className="min-h-0 flex-1 overflow-auto bg-neutral-100 pt-6 dark:bg-neutral-900" data-yge-canvas-stage="">
+      {/* Focusable, so a click on the page leaves the keyboard here and the arrow keys and Page Down scroll it. */}
+      <div ref={stageRef} tabIndex={-1} onClickCapture={stayHere} className="min-h-0 flex-1 overflow-auto bg-neutral-100 pt-6 outline-none dark:bg-neutral-900" data-yge-canvas-stage="">
         <style>{FORM_BUTTON_CSS + (selecting ? FRAME_CSS + canvasBarCss(frame.zoom) : "")}</style>
         <div className="mx-auto mb-6 mt-2 bg-white shadow-sm" style={{ width: frame.width, zoom: frame.zoom }} data-yge-canvas-page="">
-          {/* The same element either way, so a pause in selecting (a publish on its way) keeps an ask box's words. */}
+          {/* The same element either way, so a pause in selecting (a publish on its way) draws as little again as it can. */}
           <div {...(selecting ? {} : INERT)}>{page}</div>
         </div>
       </div>

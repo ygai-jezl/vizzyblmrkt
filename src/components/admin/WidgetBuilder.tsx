@@ -757,7 +757,12 @@ function DesignTab({
               </button>
             ))}
           </div>
-          {mode === "SUCCESS" ? (
+          {mode === "SUCCESS" && tidy ? (
+            <p className="text-xs text-neutral-500">
+              The screen people see right after joining, with a sample place and referrals. Share buttons come from
+              the Social tab. The code to copy stays the sign-up form.
+            </p>
+          ) : mode === "SUCCESS" ? (
             <p className="text-xs text-neutral-500">
               The payoff screen visitors see right after joining — shown with
               sample position and referral data. Share buttons come from the

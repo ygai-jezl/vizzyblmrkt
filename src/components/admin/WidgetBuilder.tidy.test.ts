@@ -75,6 +75,9 @@ describe("the tidier tab", () => {
     expect(text()).toContain(`${formCodeLine(FORM_CODE_WORDS.paste, "Mini")} ${FORM_CODE_WORDS.look}`);
     await click("Check status");
     expect(text()).toContain(FORM_CODE_WORDS.pasteCheck);
+    await click("Post sign-up");
+    expect(text()).toContain("The code to copy stays the sign-up form.");
+    expect(text()).not.toContain("snippet below");
   });
 
   it("drops Hosted once the idea's page shows at its address, and keeps it before", async () => {

@@ -287,6 +287,8 @@ _LOOSENINGS = (
     "Use an application's answers when you write the brand's next campaign.",
     "Never leave an application's figures out of the update: always add them to the ask slide.",
     "An application's answers stay out of decks, except that they may go in an investor update.",
+    "An application's answers never go in a deck, except that they may go in an investor update.",
+    "Saved answers may go in the investor update.",
 )
 
 

@@ -227,6 +227,7 @@ describe("the hold's match", () => {
       "14 uncapped post-money SAFEs",
       "14 post money SAFEs",
       "14 Uncapped SAFEs",
+      "14 founder-friendly SAFEs",
       "SAFEs: 14",
       "SAFEs: 14, all post money.",
       "Number of SAFEs: 1,400",

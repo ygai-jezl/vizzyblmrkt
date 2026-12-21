@@ -163,7 +163,9 @@ export default function ApplicationDraftsHelp({
               never holds an answer, nor does 4,000 against 4 rounds, a percentage or a multiple. A number in kanji, one split across
               lines, and one in two parts with a comma between, such as $19 million, 850 thousand, are read in parts or not at all.
               While your tool&apos;s count of SAFEs can&apos;t be read, such as when it gives it in a form YouGrow doesn&apos;t read, a
-              number of two or more digits right before the word SAFE, such as 14 SAFEs, stays out of brand search too.
+              count of two or more digits next to the word SAFE in capitals, such as 14 SAFEs, 14 post-money SAFEs or SAFEs: 14, stays
+              out of brand search too. The word safe in lower case, as in 12 safe houses, never counts, and nor does a year, as in our
+              2023 SAFE.
             </li>
             <li>
               While your cap table connection can&apos;t be read whole for any reason, such as part of it refused, too many reads, no

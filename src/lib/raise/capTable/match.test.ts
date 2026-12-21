@@ -195,8 +195,56 @@ describe("the hold's match", () => {
 
   // Round 9 R9-1: a number of two or more digits right before a SAFE word.
   it("finds a count of SAFEs before a SAFE word, in figures of two or more digits", () => {
-    for (const f of ["We closed 14 SAFEs from angels.", "14 SAFE notes", "1,200 SAFEs", "1 200 SAFEs", "\uff11\uff14 SAFEs", "12 BSA AIR", "12 BSA-AIR", "12 safes", "14 SAFE\u2019s"]) expect(capSafeCountIn(f), f).toBe(true);
-    for (const f of ["We closed 3 SAFEs.", "SAFEs: 14", "We have 14 employees.", "14 SAFEST bets", "a SAFE of $14"]) expect(capSafeCountIn(f), f).toBe(false);
+    for (const f of ["We closed 14 SAFEs from angels.", "14 SAFE notes", "1,200 SAFEs", "1 200 SAFEs", "\uff11\uff14 SAFEs", "12 BSA AIR", "12 BSA-AIR", "14 SAFE\u2019s"]) expect(capSafeCountIn(f), f).toBe(true);
+    for (const f of ["We closed 3 SAFEs.", "We have 14 employees.", "14 SAFEST bets", "a SAFE of $14"]) expect(capSafeCountIn(f), f).toBe(false);
+  });
+
+  // Round 10 R10-1: SAFE in capitals only, so the ordinary word "safe" after a number is no SAFE, and
+  // neither is SAFE before a hyphen.
+  it("reads a SAFE word in capitals only, never the word safe", () => {
+    for (const f of [
+      "We run 12 safe houses for women.",
+      "We completed 1,000 safe rides last month.",
+      "There are 10 safe harbours on the route.",
+      "Over 50 safe deliveries a day",
+      "We have 15 safe and secure vaults.",
+      "24 SAFE-certified installers",
+      "12 safes",
+      "14 Safes",
+    ]) expect(capSafeCountIn(f), f).toBe(false);
+  });
+
+  // Round 10 R10-2 and R10-5: a qualifier or two between the number and the SAFE word, and a label
+  // before the number, still count; a year before a SAFE word is a date.
+  it("finds a count of SAFEs after a qualifier or a label, and never a year before a SAFE", () => {
+    for (const f of [
+      "We closed 14 post-money SAFEs from angels.",
+      "14 uncapped SAFEs",
+      "14 MFN SAFEs",
+      "14 YC SAFEs",
+      "14 pre-money SAFEs",
+      "14 capped SAFEs",
+      "14 uncapped post-money SAFEs",
+      "14 post money SAFEs",
+      "14 Uncapped SAFEs",
+      "SAFEs: 14",
+      "SAFEs: 14, all post money.",
+      "Number of SAFEs: 1,400",
+    ]) expect(capSafeCountIn(f), f).toBe(true);
+    for (const f of ["Our 2023 SAFE converted at the seed.", "In 2024 SAFEs were our only instrument.", "14 friendly angels and SAFEs", "SAFEs: 3"]) expect(capSafeCountIn(f), f).toBe(false);
+    for (const f of ["Our 2023 SAFE converted at the seed.", "In 2024 SAFEs were our only instrument."]) {
+      expect(couldHoldCapFigure(f), f).toBe(false);
+      expect(capHoldsIn(f, [2023, 2024]), f).toBe(false);
+    }
+  });
+
+  // Round 10 R10-4 and R10-6: a quarter, a half or FY glued to a year's two digits by an apostrophe is a
+  // label; a longer number after a label, or two digits after a letter that is no batch letter, still holds.
+  it("reads a label glued to a year's two digits as a date, and holds what only looks like one", () => {
+    for (const f of ["Launched in Q3'25.", "Raised in H1'25.", "FY'26 plan", "Launched in Q3\u201925."]) expect(couldHoldCapFigure(f), f).toBe(false);
+    for (const f of ["Q3'25 2,000,000 options granted", "We raised '1500000' in the seed.", "W2000 options granted", "Model B24 is our best seller."]) expect(couldHoldCapFigure(f), f).toBe(true);
+    expect(capHoldsIn("We raised '1500000' in the seed.", [1_500_000])).toBe(true);
+    expect(capHoldsIn("W2000 options granted", [2_000])).toBe(true);
   });
 
   // Round 9 C1: a role after a year in a bio, or an English word that starts like another language's

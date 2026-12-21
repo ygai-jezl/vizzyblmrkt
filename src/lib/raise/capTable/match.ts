@@ -181,7 +181,7 @@ export const YEAR_WORDS: Readonly<Record<string, YearWords>> = {
     months: ["january", "jan", "february", "feb", "march", "mar", "april", "apr", "may", "june", "jun", "july", "jul", "august", "aug", "september", "sept", "sep", "october", "oct", "november", "nov", "december", "dec"],
     after: ["batch", "cohort"],
     seasons: ["spring", "summer", "fall", "autumn", "winter", "class of", "cohort", "batch"],
-    counts: ["shares", "options", "units", "users", "customers", "clients", "members", "employees", "hires", "founders", "investors", "subscribers", "patients", "students", "accounts", "orders", "stores", "sites", "locations", "clinics", "downloads", "installs", "seats", "licences", "licenses", "warrants", "notes", "safes", "grants", "holders", "shareholders", "stockholders", "rounds", "people", "staff"],
+    counts: ["shares", "options", "units", "users", "customers", "clients", "members", "employees", "hires", "founders", "investors", "subscribers", "patients", "students", "accounts", "orders", "stores", "sites", "locations", "clinics", "downloads", "installs", "seats", "licences", "licenses", "warrants", "notes", "grants", "holders", "shareholders", "stockholders", "rounds", "people", "staff"],
     to: ["to", "and"],
     through: ["to", "and", "through"],
   },
@@ -307,9 +307,9 @@ const DATE_BEFORE = new RegExp(`(?:${DATE_WORDS}|${DATE_WORDS}(?:19|20)\\d\\d\\s
 const SUMMER_CAPITAL = /(?<![\p{L}])\u00c9t\u00e9\s+$/u;
 /**
  * A year's last two digits as a date label, never a figure: after a batch letter or FY ("W24", "S25",
- * "F24", "X25", "FY26"), or an apostrophe ("'25", "Q3 '25", "H1 '25").
+ * "F24", "X25", "FY26", "FY'26"), or an apostrophe ("'25", "Q3 '25", "H1 '25", "Q3'25").
  */
-const SHORT_YEAR_BEFORE = /(?:(?<![\p{L}\p{N}])[WSFX]|(?<![\p{L}\p{N}])[Ff][Yy]\s?|(?<![\p{L}\p{N}])(?:[QqHh][1-4]\s*)?['\u2019])$/u;
+const SHORT_YEAR_BEFORE = /(?:(?<![\p{L}\p{N}])[WSFX]|(?<![\p{L}\p{N}])[Ff][Yy]\s?['\u2019]?|(?<![\p{L}\p{N}])(?:[QqHh][1-4]\s*)?['\u2019])$/u;
 /** A year by what follows it in a brand language (YEAR_WORDS): "2019 gegründet", "w 2019 roku", "2019年". */
 const DATE_AFTER = new RegExp(`^\\s*(?:${yearWords(YEAR_LISTS.flatMap((l) => l.after))})(?!${LETTER})`, "iu");
 /**
@@ -321,19 +321,27 @@ const COUNT_AFTER = new RegExp(
   `^(?:${H}*(?:[-\\u2013~]|(?:${yearWords(YEAR_LISTS.flatMap((l) => l.to))})(?!${LETTER}))${H}*\\d[\\d.,'\u2019]*(?:${H}\\d{3})*)?${H}*(?:${yearWords(YEAR_LISTS.flatMap((l) => l.counts))})(?!${LETTER})`,
   "iu",
 );
+/**
+ * The words for a SAFE in the languages a brand writes, in capitals only, so the word "safe" never is
+ * one ("12 safe houses"): "SAFE", "SAFEs" and "SAFE's" everywhere, and the French "BSA AIR". A hyphen
+ * after SAFE makes another word ("SAFE-certified").
+ */
+const SAFE_WORD = `(?:SAFE(?:s|['\u2019]s)?|BSA[-\u2010\u2011 ]AIR)(?![\\p{L}\\p{N}\\-\u2010\u2011])`;
+/** A year right before a SAFE word is a date ("Our 2023 SAFE converted"), never a count of SAFEs. */
+const SAFE_AFTER = new RegExp(`^${H}*${SAFE_WORD}`, "u");
 /** The four digits before a year's last two after a slash or a dash ("2025/26", "FY2025-26"). */
 const YEAR_TAIL = /((?:19|20)\d\d)[/\u2013-]$/;
 /**
  * Four digits from 1900 to 2099 in a date ("in 2023", "May 2023", "Q3 2023", "by 2023.", "Spring
  * 2026"), and no count after them; the next year's last two digits after one ("Winter 2025/26"); or
- * two digits as a date label ("YC W24", "FY26", "Q3 '25").
+ * two digits as a date label ("YC W24", "FY26", "Q3 '25"); or four before a SAFE word.
  */
 function yearIn(digits: string, before: string, after: string): boolean {
   if (/^\d\d$/.test(digits) && SHORT_YEAR_BEFORE.test(before)) return true;
   const tail = /^\d\d$/.test(digits) ? YEAR_TAIL.exec(before) : null;
   const year = tail?.[1];
   if (tail && year) return (Number(year) + 1) % 100 === Number(digits) && yearIn(year, before.slice(0, tail.index), before.slice(tail.index + 4) + digits + after);
-  return /^(?:19|20)\d\d$/.test(digits) && (DATE_BEFORE.test(before) || SUMMER_CAPITAL.test(before) || DATE_AFTER.test(after)) && !COUNT_AFTER.test(after);
+  return /^(?:19|20)\d\d$/.test(digits) && (DATE_BEFORE.test(before) || SUMMER_CAPITAL.test(before) || DATE_AFTER.test(after) || SAFE_AFTER.test(after)) && !COUNT_AFTER.test(after);
 }
 
 /** A reading as the hold weighs it: its significant digits, how many it shows, and whether a decimal mark was written. */
@@ -382,25 +390,30 @@ function heldReadings(text: string, figures: ReturnType<typeof capFigureReadings
     .filter(counts);
 }
 
+/** A number as it may be written before a SAFE word: digits with any marks, and a space before three. */
+const SAFE_NUMBER = `(\\d(?:[\\d.,'\u2019]|[\\s\u00a0\u202f](?=\\d{3}(?!\\d)))*)`;
+/** What may sit between a count and its SAFE word: post money, pre money, uncapped, capped, MFN, YC, or one hyphenated word. */
+const SAFE_QUALIFIER = `(?:[Pp]ost(?:[-\u2010\u2011]|${H}+)[Mm]oney|[Pp]re(?:[-\u2010\u2011]|${H}+)[Mm]oney|[Uu]ncapped|[Cc]apped|MFN|YC|\\p{L}+[-\u2010\u2011]\\p{L}+)`;
+/** A count of SAFEs: a number right before a SAFE word, or with one or two qualifiers between ("14 post-money SAFEs"). */
+const SAFE_COUNT = new RegExp(`(?<![\\p{N}.,'\u2019])${SAFE_NUMBER}${H}*(?:${SAFE_QUALIFIER}${H}+){0,2}${SAFE_WORD}`, "gu");
+/** A count of SAFEs after a label ("SAFEs: 14", "Number of SAFEs: 1,400"). */
+const SAFE_LABEL = new RegExp(`${SAFE_WORD}${H}*[:\uff1a]${H}*${SAFE_NUMBER}`, "gu");
 /**
- * The words for a SAFE in the languages a brand writes: "SAFE" and "SAFEs" everywhere, and the French
- * "BSA AIR". A cap table's count of SAFEs is the number right before one.
- */
-const SAFE_WORDS = ["SAFEs", "SAFE\u2019s", "SAFE's", "SAFE", "BSA AIR", "BSA-AIR"];
-const SAFE_COUNT = new RegExp(`(?<![\\p{N}.,'\u2019])(\\d(?:[\\d.,'\u2019]|[\\s\u00a0\u202f](?=\\d{3}(?!\\d)))*)${H}*(?:${SAFE_WORDS.map(escapeRe).join("|")})(?!${LETTER})`, "giu");
-/**
- * Whether some words have a number of two or more digits right before a SAFE word ("We closed 14
- * SAFEs", "12 BSA AIR"): held while the cap table's count of SAFEs couldn't be read, whatever else
- * was read (capHoldOf). Pure.
+ * Whether some words have a count of SAFEs of two or more digits ("We closed 14 SAFEs", "14 post-money
+ * SAFEs", "12 BSA AIR", "SAFEs: 14"), never a year before a SAFE word ("Our 2023 SAFE"): held while the
+ * cap table's count of SAFEs couldn't be read, whatever else was read (capHoldOf). Pure.
  */
 export function capSafeCountIn(words: string): boolean {
   const text = normaliseFigureText(words);
-  for (const m of text.matchAll(SAFE_COUNT)) if (twoDigits(m[1]!)) return true;
+  for (const m of text.matchAll(SAFE_COUNT)) if (twoDigits(m[1]!) && !/^(?:19|20)\d\d$/.test(m[1]!)) return true;
+  for (const m of text.matchAll(SAFE_LABEL)) if (twoDigits(m[1]!)) return true;
   return false;
 }
 
 /** A run of digits with any marks between them, however they group, and a space before three: "19,850000", "19.850,000", "12,3456". */
 const ANY_RUN = /(?<![\p{N}])\d+(?:(?:[,.'’]|[\s  ](?=\d{3}(?!\d)))\d+)*/gu;
+/** A quarter or a half glued to a year's two digits by an apostrophe is one label ("Q3'25", "H1'25"), never a run. */
+const labelRun = (run: string, before: string) => /^[1-4]['\u2019]\d\d$/.test(run) && /(?<![\p{L}\p{N}])[QqHh]$/u.test(before);
 /** Two or more significant digits in a run, leading zeros left out: "03" shows one. */
 const twoDigits = (run: string) => run.replace(/\D/g, "").replace(/^0+/, "").length >= MIN_DIGITS;
 
@@ -459,7 +472,7 @@ function moneyReadings(text: string, figures: ReturnType<typeof capFigureReading
   for (const m of text.matchAll(ANY_RUN)) {
     const at = m.index!;
     const end = at + m[0].length;
-    if (!twoDigits(m[0]) || yearIn(m[0], text.slice(0, at), text.slice(end))) continue;
+    if (!twoDigits(m[0]) || yearIn(m[0], text.slice(0, at), text.slice(end)) || labelRun(m[0], text.slice(0, at))) continue;
     const over = figures.filter((f) => f.at < end && f.end > at);
     if (over.length ? over.some((f) => f.readings.some((r) => r.currency !== null || r.percent)) : capFigureReadingsIn(m[0]).length > 0 && listedBeside(text, at, end)) continue;
     out.push(...asMoney(lineFrom(text, at)));
@@ -519,7 +532,7 @@ function anyRunIn(text: string, figures: ReturnType<typeof capFigureReadingsIn>)
   for (const m of text.matchAll(ANY_RUN)) {
     const at = m.index!;
     const end = at + m[0].length;
-    if (!twoDigits(m[0]) || yearIn(m[0], text.slice(0, at), text.slice(end))) continue;
+    if (!twoDigits(m[0]) || yearIn(m[0], text.slice(0, at), text.slice(end)) || labelRun(m[0], text.slice(0, at))) continue;
     const over = figures.filter((f) => f.at < end && f.end > at);
     if (over.length) {
       if (over.some((f) => f.readings.some((r) => !r.percent))) return true;

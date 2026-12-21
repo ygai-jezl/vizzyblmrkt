@@ -93,6 +93,8 @@ interface Shell {
   aiAnswers: boolean;
   /** The brand map is kept at any size (isBrandMapScaleEnabled(), from the server), for the How to drawer. */
   brandMapScale: boolean;
+  /** The Content plan has its own tab with a button on each entry (isContentPlanActionsEnabled(), from the server), for the How to drawer. */
+  planActions: boolean;
   /** The brand map family is in brand search (isSearchFamilyIndexEnabled(), from the server), for the How to drawer. */
   searchFamily: boolean;
   /** Launches are ideas (isIdeasEnabled(), from the server), for the How to drawer. */
@@ -239,6 +241,7 @@ export function ShellProvider({
   connectorSignals = false,
   aiAnswers = false,
   brandMapScale = false,
+  planActions = false,
   searchFamily = false,
   ideas = false,
   ideaWords = false,
@@ -356,6 +359,8 @@ export function ShellProvider({
   aiAnswers?: boolean;
   /** The brand map is kept at any size (isBrandMapScaleEnabled(), from the server): the How to drawer says where proposals wait. */
   brandMapScale?: boolean;
+  /** The Content plan has its own tab with a button on each entry (isContentPlanActionsEnabled(), from the server): the How to drawer says so. */
+  planActions?: boolean;
   /** The brand map family is in brand search (isSearchFamilyIndexEnabled(), from the server): the How to drawer says what search covers. */
   searchFamily?: boolean;
   /** Launches are ideas (isIdeasEnabled(), from the server): the How to drawer shows their help sections. */
@@ -535,6 +540,7 @@ export function ShellProvider({
       connectorSignals,
       aiAnswers,
       brandMapScale,
+      planActions,
       searchFamily,
       ideas,
       ideaWords,
@@ -574,7 +580,7 @@ export function ShellProvider({
       // With Vizzy and the data room on, the Room tab hears its suggestions on any page.
       onCanvasSaved: journeyInContext || personInContext || raiseInContext || roomVizzy || vizzySites ? saved.add : null,
     }),
-    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, vizzySites, sitesFullEditor, sitesCanvas, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, personFirm, deckLooks, lookResults, roomChat, roomQuestions, roomVizzy, roomDrive, roomViews, roomViewsPerson, knowledgeDrive, applicationsVizzy, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, agentRecordDecks, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, slidesExport, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, stampInputs, loopsRetro, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery, sitesKeys, consentCheck, consentWording],
+    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, vizzySites, sitesFullEditor, sitesCanvas, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, personFirm, deckLooks, lookResults, roomChat, roomQuestions, roomVizzy, roomDrive, roomViews, roomViewsPerson, knowledgeDrive, applicationsVizzy, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, planActions, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, agentRecordDecks, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, slidesExport, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, stampInputs, loopsRetro, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery, sitesKeys, consentCheck, consentWording],
   );
   return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
 }

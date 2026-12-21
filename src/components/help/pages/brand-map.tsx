@@ -1,4 +1,4 @@
-import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
+import { H1, H2, H3, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { isBlogFreshnessUiEnabled, isBlogLiveWatchEnabled, isBlogRefreshUiEnabled, isBrandMapScaleEnabled, isBrandMapSituationAskUiEnabled } from "@/lib/brandMap/flags";
 import { isAiAnswersPlanningEnabled, isConnectorSignalsEnabled } from "@/lib/connectors/flags";
@@ -14,8 +14,30 @@ import { REST_TEXT } from "@/lib/brandStrategy/monthRules";
 import { OUTCOME_WORDS } from "@/lib/metrics/outcomes";
 import { SUGGEST_WORDS } from "@/lib/brandStrategy/suggestRules";
 import { NOT_NOW_LABEL, NOT_NOW_REASONS } from "@/lib/types/brandStrategy";
-import { isContentStrategyUiEnabled } from "@/lib/contentStrategy/flags";
-import { NOT_ARTICLES_LABEL, PLAN_ERRORS } from "@/components/admin/brand-kit/contentPlanMessages";
+import { isContentPlanActionsEnabled, isContentStrategyUiEnabled } from "@/lib/contentStrategy/flags";
+import {
+  ACT_FAILED,
+  COMBINE_WORDS,
+  ENTRY_STATUS,
+  GO_TO_NEXT_UP,
+  IN_NEXT_UP,
+  LOOK_AT_CHANGES,
+  NEXT_UP_FROM_PLAN,
+  NO_PROGRAMME_SAID,
+  NOT_ARTICLES_LABEL,
+  OPEN_CONTENT,
+  OPEN_ON_SITE,
+  OPEN_PLAN_TAB,
+  PICK_KIND_SAID,
+  PLAN_APPROVED_CHOOSING_NOTE,
+  PLAN_ERRORS,
+  PLAN_TAB_LABEL,
+  PLAN_TAB_POINTER,
+  SEE_THE_PLAN,
+  START_REFRESH,
+  THIS_WEEK,
+  WRITE_IT,
+} from "@/components/admin/brand-kit/contentPlanMessages";
 
 /** How it went's lines for a kind not measured, as the Strategy tab says them. */
 const KEY_ACTIONS_LINE = OUTCOME_WORDS.missing({ kind: "key_actions", state: "not_connected", could: [{ connectorId: "google-analytics", name: "Google Analytics 4", href: "", siteOnly: false }] });
@@ -24,7 +46,7 @@ const SHARE_LINE = OUTCOME_WORDS.missing({ kind: "search", state: "not_shared", 
 /** Not now's reasons, as the picker says them: "Not a priority, Already doing it, The numbers are wrong or Other". */
 const NOT_NOW_WORDS = `${NOT_NOW_REASONS.slice(0, -1).map((r) => NOT_NOW_LABEL[r]).join(", ")} or ${NOT_NOW_LABEL[NOT_NOW_REASONS.at(-1)!]}`;
 
-export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnabled(), brandMapScale = isBrandMapScaleEnabled(), aiAnswers = isAiAnswersPlanningEnabled() }: HelpBodyProps = {}) {
+export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnabled(), brandMapScale = isBrandMapScaleEnabled(), aiAnswers = isAiAnswersPlanningEnabled(), planActions = isContentPlanActionsEnabled() }: HelpBodyProps = {}) {
   // Linked from Review and Connected data whenever signals are on; at any size the questions wait here.
   // The How to drawer passes the server's switches: it can't read them itself.
   const fromSearches = connectorSignals;
@@ -337,9 +359,25 @@ export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnab
         <>
           <H2 id="content-plan">Plan the quarter&apos;s content</H2>
           <P>
-            Under the strategy, the <strong>Content plan</strong> turns your brand map into a plan for the next 12 weeks. It
-            merges questions that ask the same thing into one article each, called a slot, so you never write two articles for
-            one question. Members can read it; admins make, change and approve it.
+            {planActions ? (
+              <>
+                The <strong>{PLAN_TAB_LABEL}</strong> tab, next to Strategy, turns your brand map into a plan for the next 12
+                weeks.
+              </>
+            ) : (
+              <>
+                Under the strategy, the <strong>Content plan</strong> turns your brand map into a plan for the next 12 weeks.
+              </>
+            )}{" "}
+            It merges questions that ask the same thing into one article each, called a slot, so you never write two articles
+            for one question. Members can read it; admins make, change and approve it.
+            {planActions ? (
+              <>
+                {" "}
+                Where the plan used to be, the Strategy tab says &quot;{PLAN_TAB_POINTER}&quot; with{" "}
+                <strong>{OPEN_PLAN_TAB}</strong>.
+              </>
+            ) : null}
           </P>
           <Steps>
             <li>
@@ -361,8 +399,61 @@ export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnab
             </li>
             <li>
               Press <strong>Approve plan</strong>. The plan approved before it is kept, in short, with the 4 before that.
+              {planActions ? (
+                <>
+                  {" "}
+                  When Next up takes picks from the plan, it says &quot;{PLAN_APPROVED_CHOOSING_NOTE}&quot; and Next up
+                  chooses again straight away. Press <strong>{GO_TO_NEXT_UP}</strong> to see the new picks.
+                </>
+              ) : null}
             </li>
           </Steps>
+          {planActions ? (
+            <>
+              <H3>From the plan to an article</H3>
+              <P>
+                Once the plan is approved, the coming weeks are grouped by week, starting with{" "}
+                <strong>{THIS_WEEK}</strong>. Each entry says where it stands and has one button.{" "}
+                <strong>{IN_NEXT_UP}</strong> marks an entry that is also one of Next up&apos;s picks: press it to go there.
+                What you do in either place shows in both.
+              </P>
+              <UL>
+                <li>
+                  <strong>{ENTRY_STATUS.to_write}</strong>: <strong>{WRITE_IT}</strong> starts the article in your
+                  programme&apos;s <strong>Drafts</strong>, with all the slot&apos;s questions in What buyers ask. It then says{" "}
+                  <strong>{ENTRY_STATUS.writing}</strong>, with <strong>Open</strong>, and <strong>{ENTRY_STATUS.live}</strong>{" "}
+                  once it is up. Next up won&apos;t offer the slot&apos;s other questions as new articles while one is being
+                  written.
+                </li>
+                <li>
+                  <strong>{ENTRY_STATUS.due_refresh}</strong>: <strong>{START_REFRESH}</strong> starts a refresh review of the
+                  live article and opens it on its Freshness card. It then says <strong>{ENTRY_STATUS.refresh_running}</strong>,
+                  and <strong>{ENTRY_STATUS.refresh_ready}</strong> with <strong>{LOOK_AT_CHANGES}</strong> once the review
+                  waits for you. An article that wasn&apos;t written in YouGrow has <strong>{OPEN_ON_SITE}</strong> instead.
+                </li>
+                <li>
+                  <strong>{ENTRY_STATUS.combine}</strong>: <strong>{COMBINE_WORDS.open}</strong> walks you through keeping one
+                  and folding the other in.
+                </li>
+              </UL>
+              <Steps>
+                <li>
+                  {COMBINE_WORDS.keep} Choose the article you keep. Each has a link, so you can read both first.
+                </li>
+                <li>
+                  {COMBINE_WORDS.fold} open the one you keep in YouGrow and add what the other says that it lacks.
+                </li>
+                <li>{COMBINE_WORDS.redirect}</li>
+                <li>
+                  Press <strong>{COMBINE_WORDS.done}</strong>. It leaves the plan and Next up, and doesn&apos;t come back.
+                </li>
+              </Steps>
+              <P>
+                With no programme yet, <strong>{WRITE_IT}</strong> isn&apos;t there. It says &quot;{NO_PROGRAMME_SAID}&quot;
+                with <strong>{OPEN_CONTENT}</strong>.
+              </P>
+            </>
+          ) : null}
           <P>
             The roadmap writes each pillar&apos;s hub first, gives each month one or two focus pillars, and keeps a funnel
             mix: half the new articles help buyers learn, almost a third help them consider, and a fifth help them choose.{" "}
@@ -421,6 +512,27 @@ export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnab
               <Open href="/help/connected-data#vizzybl">Connected data</Open> to connect one.
             </P>
           ) : null}
+          {planActions && isContentStrategyUiEnabled() ? (
+            <>
+              <P>
+                With a content plan approved, Next up says &quot;{NEXT_UP_FROM_PLAN}&quot; with{" "}
+                <strong>{SEE_THE_PLAN}</strong>. Each pick starts with what it asks of you:{" "}
+                {Object.values(PICK_KIND_SAID).slice(0, -1).join(", ")} or {Object.values(PICK_KIND_SAID).at(-1)}. Its main
+                button comes first:
+              </P>
+              <UL>
+                <li>
+                  <strong>{WRITE_IT}</strong> on a new article, with the slot&apos;s other questions in What buyers ask.
+                </li>
+                <li>
+                  <strong>{START_REFRESH}</strong> on a refresh: it starts the review and opens the article.
+                </li>
+                <li>
+                  <strong>{COMBINE_WORDS.open}</strong> on two live articles, with the same steps as the plan.
+                </li>
+              </UL>
+            </>
+          ) : null}
           <Steps>
             <li>
               <strong>Find what they ask</strong> looks the question up on Google and reads the questions your
@@ -436,7 +548,17 @@ export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnab
             <P>
               Next up can also offer a live article that is{" "}
               <Open href="/help/write-and-schedule#freshness">due a refresh</Open>, as <strong>Refresh a live article</strong>{" "}
-              with its reasons. <strong>Open article</strong> takes you to it. By default one of the three picks at most is a
+              with its reasons.{" "}
+              {planActions ? (
+                <>
+                  <strong>{START_REFRESH}</strong> starts a refresh review and opens the article.
+                </>
+              ) : (
+                <>
+                  <strong>Open article</strong> takes you to it.
+                </>
+              )}{" "}
+              By default one of the three picks at most is a
               refresh; an admin changes that under <strong>Refresh clock</strong>.{" "}
               {isBlogRefreshUiEnabled() ? (
                 <>
@@ -619,6 +741,14 @@ export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnab
                 [STRATEGY_ERRORS.too_few_focus!, "Star more situations under Who it's for, then press Approve strategy again."],
                 [STRATEGY_ERRORS.no_suggestion!, "Look at the list again: it may be watched now. Press Find competitors to search again."],
                 [STRATEGY_ERRORS.competitors_unreadable!, "Wait a moment, then press Approve strategy again."],
+              ] as Array<[string, string]>)
+            : []),
+          ...(isBrandStrategyUiEnabled() && isContentStrategyUiEnabled() && planActions
+            ? ([
+                [ACT_FAILED.monthly_limit!, "Wait for the 1st, or open the article and change it by hand."],
+                [ACT_FAILED.autopilot_running!, "Wait for the autopilot's review, then look at its changes."],
+                [ACT_FAILED.not_written_here!, "Open it on your site and change it there."],
+                [ACT_FAILED.not_included!, "Ask whoever runs your copy of YouGrow about refresh reviews, or change the article by hand."],
               ] as Array<[string, string]>)
             : []),
           ...(isBrandStrategyUiEnabled() && isContentStrategyUiEnabled()

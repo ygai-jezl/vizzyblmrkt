@@ -12,6 +12,21 @@ import { computeGrowth, type GrowthSignals } from "@/lib/nav/growth";
 import { launchChecklist } from "@/lib/nav/launchChecklist";
 import { docToMarkdown } from "@/lib/developers/markdown";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import {
+  ACT_FAILED,
+  COMBINE_WORDS,
+  ENTRY_STATUS,
+  NEXT_UP_FROM_PLAN,
+  NO_PROGRAMME_SAID,
+  OPEN_PLAN_TAB,
+  PICK_KIND_SAID,
+  PLAN_APPROVED_CHOOSING_NOTE,
+  PLAN_TAB_LABEL,
+  PLAN_TAB_POINTER,
+  SEE_THE_PLAN,
+  START_REFRESH,
+  WRITE_IT,
+} from "@/components/admin/brand-kit/contentPlanMessages";
 import { STATE_LABELS } from "@/components/admin/connectors/words";
 import { SOURCE_COPY } from "@/components/admin/chat/SourceLine";
 import { BETA_HELP, COLLECT_HELP, HEALTH_HELP, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP } from "@/lib/connectors/helpText";
@@ -1680,6 +1695,32 @@ describe("What your numbers suggest (CONNECTOR_SIGNALS_ENABLED)", () => {
     } finally {
       process.env.NEXT_PUBLIC_CONTENT_STRATEGY_ENABLED = was;
     }
+  });
+
+  it("explains the Content plan tab and its buttons while plan actions are on, and the old place while off", () => {
+    const map = (planActions: boolean) => docToMarkdown(HELP_BODIES["brand-map"]!({ planActions }), "https://app.example.com");
+    const on = map(true);
+    expect(on).toContain(`The **${PLAN_TAB_LABEL}** tab, next to Strategy`);
+    expect(on).toContain(`"${PLAN_TAB_POINTER}" with **${OPEN_PLAN_TAB}**`);
+    expect(on).toContain(`"${PLAN_APPROVED_CHOOSING_NOTE}"`);
+    expect(on).toContain(`**${ENTRY_STATUS.to_write}**: **${WRITE_IT}** starts the article`);
+    expect(on).toContain(`**${START_REFRESH}** starts a refresh review of the live article`);
+    expect(on).toContain(COMBINE_WORDS.redirect);
+    expect(on).toContain(`Press **${COMBINE_WORDS.done}**`);
+    expect(on).toContain(`"${NO_PROGRAMME_SAID}"`);
+    expect(on).toContain(`"${NEXT_UP_FROM_PLAN}" with **${SEE_THE_PLAN}**`);
+    expect(on).toContain(`${PICK_KIND_SAID.write}, ${PICK_KIND_SAID.close}, ${PICK_KIND_SAID.refresh} or ${PICK_KIND_SAID.combine}. Its main`);
+    for (const code of ["monthly_limit", "autopilot_running", "not_written_here", "not_included"]) {
+      expect(isAppMessage(ACT_FAILED[code]!), code).toBe(true);
+      expect(on, code).toContain(ACT_FAILED[code]!);
+    }
+    expect(dashesIn(on)).toEqual([]);
+    expect(aiTellsIn(on)).toEqual([]);
+    const off = map(false);
+    expect(off).toContain("Under the strategy, the **Content plan**");
+    expect(off).not.toContain(PLAN_TAB_POINTER);
+    expect(off).not.toContain(NEXT_UP_FROM_PLAN);
+    expect(off).not.toContain(ACT_FAILED.monthly_limit!);
   });
 
   it("keeps the section other pages link to with the brand map's scale switch off, sending rising searches to Review", () => {

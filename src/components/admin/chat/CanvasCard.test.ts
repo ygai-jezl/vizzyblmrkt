@@ -7,9 +7,9 @@ import { SITE_CANVAS_WORDS } from "@/lib/sites/words";
 import type { CanvasCardData } from "./cardData";
 
 const shell = vi.hoisted(() => ({ value: { ask: vi.fn(), chat: { isLoading: false } } as { ask: (t: string) => void; chat: { isLoading: boolean }; sitesCanvas?: boolean } | null }));
-const where = vi.hoisted(() => ({ pathname: "/admin/work" as string | null }));
+const where = vi.hoisted(() => ({ pathname: "/admin/work" as string | null, search: "" }));
 vi.mock("../nav/ShellProvider", () => ({ useShell: () => shell.value }));
-vi.mock("next/navigation", () => ({ usePathname: () => where.pathname }));
+vi.mock("next/navigation", () => ({ usePathname: () => where.pathname, useSearchParams: () => new URLSearchParams(where.search) }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: ReactNode }) => createElement("a", { href, ...rest }, children),
 }));
@@ -49,6 +49,21 @@ describe("CanvasCard", () => {
 
   it("says Replace the draft when writing replaces one", () => {
     expect(html({ ...plan, note: CARD_WORDS.replaceNote, choice: { ...plan.choice!, replaces: true } })).toContain(">Replace the draft<");
+  });
+
+  it("has Open in canvas on a plan with the page canvas on, comparing its looks, and none without", () => {
+    shell.value = { ask: vi.fn(), chat: { isLoading: false }, sitesCanvas: true };
+    const on = html(plan);
+    where.pathname = "/admin/launches/box/canvas";
+    where.search = "from=/admin/launches/box/widget";
+    const onCanvas = html(plan);
+    where.pathname = "/admin/work";
+    where.search = "";
+    shell.value = { ask: vi.fn(), chat: { isLoading: false } };
+    expect(on).toContain(`href="/admin/launches/box/canvas?from=%2Fadmin%2Fwork&amp;looks=paper,bold"`);
+    expect(on).toContain(SITE_CANVAS_WORDS.openLooks);
+    expect(onCanvas).toContain(`href="/admin/launches/box/canvas?from=%2Fadmin%2Flaunches%2Fbox%2Fwidget&amp;looks=paper,bold"`);
+    expect(html(plan)).not.toContain(SITE_CANVAS_WORDS.openLooks);
   });
 
   it("leaves the buttons out where there is no chat to send to", () => {

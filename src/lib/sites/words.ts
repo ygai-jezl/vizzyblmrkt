@@ -562,6 +562,11 @@ export const SITE_CANVAS_WORDS = {
   adopted: "Vizzy changed the draft. The canvas shows it now, and visitors see it once you publish.",
   waiting: "Vizzy changed the draft. Reload to see its change.",
   checks: (n: number) => (n === 1 ? "1 check to read" : `${n} checks to read`),
+  // Comparing the looks a page plan dealt (VIZZY_SITES_ENABLED), before Vizzy writes.
+  openLooks: "Open in canvas",
+  looksTitle: "{idea} · looks",
+  looks: "Looks",
+  looksNote: "Each look with your page's words before Vizzy writes. Pick one, then write the draft from Vizzy's card.",
 } as const;
 
 /** A canvas line with its names filled in, each as typed (a $ in an idea's name stays a $). */

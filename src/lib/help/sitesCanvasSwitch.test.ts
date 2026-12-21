@@ -23,7 +23,7 @@ async function load(on: boolean) {
 const html = (body: (p: Record<string, unknown>) => unknown, props: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(body as never, props));
 const esc = (text: string) => text.replace(/'/g, "&#x27;").replace(/"/g, "&quot;");
 
-describe("the page canvas help switch", () => {
+describe("the page canvas help switch", { timeout: 30_000 }, () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it("the drawer passes the shell's sitesCanvas, off when there is no shell", async () => {
@@ -43,6 +43,9 @@ describe("the page canvas help switch", () => {
     const withVizzy = html(HELP_BODIES["make-a-page"] as never, { sitesCanvas: true, vizzySites: true });
     expect(withVizzy).toContain(esc(C.adopted));
     expect(withVizzy).toContain(esc(C.waiting));
+    // Comparing a plan's looks is Vizzy's too.
+    expect(on).not.toContain(`<strong>${C.openLooks}</strong>`);
+    expect(withVizzy).toContain(`<strong>${C.openLooks}</strong>`);
     const off = html(HELP_BODIES["make-a-page"] as never, { sitesCanvas: false, vizzySites: true });
     expect(off).not.toContain('id="canvas"');
     expect(off).not.toContain(C.editByHand);

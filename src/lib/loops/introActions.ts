@@ -110,7 +110,8 @@ async function restore(ctx: TenantContext, scope: IntroScope, input: { from: num
     const [curRow, target] = await Promise.all([readPatternVersionTx(txn, ctx, scope, input.from, deps.db), input.to > 0 ? readPatternVersionTx(txn, ctx, scope, input.to, deps.db) : Promise.resolve(null)]);
     if (curRow?.createdBy === "forget") return fail("forgotten");
     if (input.to > 0 && (!target || introWordsRemoved(target))) return fail("words_removed");
-    const items = wordsOf(target);
+    // Rules only: an example an older version holds (from before rules only) is never copied forward.
+    const items = wordsOf(target).filter((i) => i.type === "rule");
     const has = introRulesOf(target).rules.length > 0;
     const v = input.from + 1;
     const setBy = has ? (target?.setBy ?? "learned") : "learned";

@@ -100,6 +100,21 @@ describe("Undo", () => {
     expect((await readBrandPointers(acme, db)).scopes[S]).toMatchObject({ v: 3, setBy: "learned", adoptedAt: NOW.toISOString() });
   });
 
+  it("brings back rules only from a version written before rules only, never its example", async () => {
+    const example = "Hi [name], we help clinics fill cancelled slots. Open to a call?";
+    await appendPatternVersion(
+      acme,
+      { channel: S, version: 1, directive: null, perform: [], avoid: [], judgeRationale: "", evidence: [], createdBy: "auto", createdAt: V1_AT, loop: "intro", setBy: "learned", items: [...items(V1), { id: "e1", type: "example", text: example, trust: "own_content", from: "edits" }] },
+      db,
+    );
+    await version(2, V2, { createdAt: V2_AT });
+    await point({ [S]: { v: 2, setBy: "learned", adoptedAt: V2_AT } });
+    expect(await undoIntroRules(acme, S, { db, now: NOW })).toMatchObject({ ok: true, v: 3 });
+    const row = await getPatternVersion(acme, S, 3, db);
+    expect(row?.items?.map((i) => [i.type, i.text])).toEqual(V1.map((t) => ["rule", t]));
+    expect(JSON.stringify(row)).not.toContain("clinics fill cancelled slots");
+  });
+
   it("undoes a first version to no rules, and refuses with nothing to undo or on a Forget", async () => {
     expect(await undoIntroRules(acme, S, { db, now: NOW })).toEqual({ ok: false, error: "nothing_to_undo" });
     await version(1, V1);

@@ -551,6 +551,26 @@ export const FORM_LOOK_WORDS = {
   shared: "The success message and the join button words are your page's too.",
 } as const;
 
+/**
+ * The tidier Page & widget tab (SITES_FORM_FOLLOWS_PAGE_ENABLED): Your page, then Your form on other
+ * sites with its code first. {form} is Full, Mini or Docked.
+ */
+export const FORM_CODE_WORDS = {
+  title: "Your form on other sites",
+  intro: "Pick how the form shows, copy its code and paste it into your site. Its colours and words come after.",
+  code: "Code to copy",
+  copy: "Copy code",
+  copied: "Copied",
+  paste: "Paste it into your site where the form should go. It shows the {form} form.",
+  pasteCheck: "Paste it into your site where people should check their place. It shows Check your status.",
+  look: "It takes your page's look.",
+} as const;
+
+/** A form code line with the form's kind by name. */
+export function formCodeLine(text: string, form: string): string {
+  return text.replace("{form}", form);
+}
+
 /** A form look line with the page's look by name. */
 export function formLookLine(text: string, look: string): string {
   return text.replace("{look}", look);

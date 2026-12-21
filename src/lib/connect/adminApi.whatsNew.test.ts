@@ -3,7 +3,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { whatsNewOf } from "@/lib/types/whatsNew";
 import { __resetConnectionCaches } from "./connectionAuth";
-import { createProductConnection, getConnectionDetail, patchConnection } from "./adminApi";
+import { createProductConnection, getConnectionDetail, listConnections, patchConnection } from "./adminApi";
 
 const ctxA: TenantContext = { tenantId: "ten_A", region: "eu", source: "idtoken", role: "admin", email: "admin@example.com", userId: "usr_1" };
 const origin = "https://yougrow.test";
@@ -45,6 +45,24 @@ async function product(db: FakeFirestore, kind: "custom" | "sandbox" = "custom")
   expect(r.status).toBe(201);
   return (r.body as { connection: { id: string } }).connection.id;
 }
+
+describe("a brand without whats_new", () => {
+  it("sees no What's new on its products and can't save the setting, until it is granted", async () => {
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "whats_new");
+    const db = new FakeFirestore();
+    seedBrand(db, app);
+    const id = await product(db);
+    const save = () => patchConnection(ctxA, id, { whatsNew: { enabled: true, repos: ["acme/app"] } }, db);
+    expect((await listConnections(ctxA, db)).body).toMatchObject({ features: { whatsNew: false } });
+    expect((await getConnectionDetail(ctxA, id, db)).body).toMatchObject({ features: { whatsNew: false } });
+    expect(await save()).toMatchObject({ status: 400, body: { error: "whats_new_unavailable" } });
+
+    db.seed("tenants", "ten_A", { ...db.raw("tenants", "ten_A")!, grantedFeatures: ["whats_new"] });
+    expect((await listConnections(ctxA, db)).body).toMatchObject({ features: { whatsNew: true } });
+    expect((await getConnectionDetail(ctxA, id, db)).body).toMatchObject({ features: { whatsNew: true } });
+    expect((await save()).status).toBe(200);
+  });
+});
 
 describe("a product's What's new setting", () => {
   it("is saved merged over what is kept, with each repository's id from the brand's App install", async () => {

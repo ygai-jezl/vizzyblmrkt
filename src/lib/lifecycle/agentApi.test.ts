@@ -153,6 +153,17 @@ describe("Lifecycle Ops' context: the What's new block (Work task 39)", () => {
     vi.stubEnv("NEWSLETTER_WHATS_NEW_ENABLED", "true");
     expect(((await agentLifecycleContext(agent, db)).body as Record<string, unknown>).whatsNewBlock).toEqual({ enabled: true });
   });
+
+  it("never tells Vizzy about it for a brand without whats_new", async () => {
+    const { db } = await world();
+    vi.stubEnv("LIFECYCLE_WHATS_NEW_BLOCK_ENABLED", "true");
+    vi.stubEnv("NEWSLETTER_WHATS_NEW_ENABLED", "true");
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "whats_new");
+    const has = async () => "whatsNewBlock" in ((await agentLifecycleContext(agent, db)).body as Record<string, unknown>);
+    expect(await has()).toBe(false);
+    db.seed("tenants", TENANT_ID, { ...(db.raw("tenants", TENANT_ID) ?? {}), grantedFeatures: ["whats_new"] });
+    expect(await has()).toBe(true);
+  });
 });
 
 describe("Lifecycle Ops' journey read, as today", () => {

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { forTenant, getTenantById } from "@/lib/tenant";
 import { latestUsableMap } from "@/lib/connect/repoAnalysis";
+import { brandCanUse } from "@/lib/plans/brandAccess";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { getContentPlan, updateContentPlanNode } from "@/lib/tenant/workspaceContent";
 import { CONTENT_PLAN_LIMITS } from "@/lib/types/contentPlan";
@@ -37,6 +38,16 @@ export function whatsNewGate(): ApiResult | null {
   return isWhatsNewEnabled() ? null : err(503, "whats_new_disabled");
 }
 
+/**
+ * The brand's own access to `whats_new` (brandAccess.ts), read by every call here after the
+ * switch: a brand without it is refused as its draft is, so What's new is closed to it, not only
+ * hidden. (postDraft leaves it to draftWhatsNew, which checks the same.)
+ */
+async function notThisBrand(ctx: TenantContext, deps: ApiDeps): Promise<ApiResult | null> {
+  const load = deps.loadTenant ?? ((id: string) => getTenantById(id, deps.db));
+  return (await brandCanUse(ctx, "whats_new", load)) ? null : err(403, "plan");
+}
+
 async function productOf(ctx: TenantContext, connectionId: string, db?: FirestoreLike) {
   const conn = await forTenant(ctx, db).productConnections.getById(connectionId);
   return conn && conn.status !== "revoked" && conn.kind === "custom" ? conn : null;
@@ -50,6 +61,8 @@ const KeySchema = z.string().regex(/^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100
  * fresh read finds now, sorted by the fixed rules only (no AI, no file names).
  */
 export async function getWhatsNew(ctx: TenantContext, connectionId: string, opts: { preview: boolean }, deps: ApiDeps = {}): Promise<ApiResult> {
+  const refused = await notThisBrand(ctx, deps);
+  if (refused) return refused;
   const conn = await productOf(ctx, connectionId, deps.db);
   if (!conn) return err(404, "not_found");
   const settings = whatsNewOf(conn);
@@ -107,6 +120,8 @@ export async function postDraft(ctx: TenantContext, connectionId: string, raw: u
 
 /** The brand's GitHub App repositories a product may read, with the ones Learn from repo read first. */
 export async function getRepos(ctx: TenantContext, connectionId: string, deps: ApiDeps = {}): Promise<ApiResult> {
+  const refused = await notThisBrand(ctx, deps);
+  if (refused) return refused;
   const conn = await productOf(ctx, connectionId, deps.db);
   if (!conn) return err(404, "not_found");
   const tenant = await (deps.loadTenant ?? ((id: string) => getTenantById(id, deps.db)))(ctx.tenantId).catch(() => null);
@@ -168,6 +183,8 @@ export function applyPatch(draft: WhatsNewDraft, patch: z.infer<typeof PatchSche
 
 /** Change a draft: ticks, kinds, lines, heading or the section's Markdown. */
 export async function patchDraft(ctx: TenantContext, connectionId: string, draftId: string, raw: unknown, deps: ApiDeps = {}): Promise<ApiResult> {
+  const refused = await notThisBrand(ctx, deps);
+  if (refused) return refused;
   const parsed = PatchSchema.safeParse(raw);
   if (!parsed.success) return err(400, "invalid_input");
   const draft = await getDraft(ctx, connectionId, draftId, deps);
@@ -177,11 +194,15 @@ export async function patchDraft(ctx: TenantContext, connectionId: string, draft
 }
 
 export async function approve(ctx: TenantContext, connectionId: string, draftId: string, deps: ApiDeps = {}): Promise<ApiResult> {
+  const refused = await notThisBrand(ctx, deps);
+  if (refused) return refused;
   const r = await approveDraft(ctx, connectionId, draftId, ctx.userId ?? "member", deps);
   return r.ok ? { status: 200, body: { draft: r.value } } : err(r.status, r.error);
 }
 
 export async function decline(ctx: TenantContext, connectionId: string, draftId: string, deps: ApiDeps = {}): Promise<ApiResult> {
+  const refused = await notThisBrand(ctx, deps);
+  if (refused) return refused;
   const r = await declineDraft(ctx, connectionId, draftId, ctx.userId ?? "member", deps);
   return r.ok ? { status: 200, body: { draft: r.value } } : err(r.status, r.error);
 }
@@ -194,6 +215,8 @@ const AddSchema = z.object({ workspaceId: z.string().min(1).max(100), planId: z.
  * when the body would pass the hub's limit. The hub keeps what made it.
  */
 export async function addToNewsletter(ctx: TenantContext, connectionId: string, draftId: string, raw: unknown, deps: ApiDeps = {}): Promise<ApiResult> {
+  const refused = await notThisBrand(ctx, deps);
+  if (refused) return refused;
   const parsed = AddSchema.safeParse(raw);
   if (!parsed.success) return err(400, "invalid_input");
   const draft = await getDraft(ctx, connectionId, draftId, deps);

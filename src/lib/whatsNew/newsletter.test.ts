@@ -30,6 +30,15 @@ describe("approvedSectionFor", () => {
     });
   });
 
+  it("is none for a brand without whats_new, even one approved while it had it", async () => {
+    vi.stubEnv("GRANTED_ONLY_FEATURES", "whats_new");
+    const db = seed();
+    db.seed("tenants", "ten_A", { tenantName: "Acme", rootDomain: "acme.test", status: "active", region: "eu", allowedOrigins: [], billingTier: "pro", ownerId: "usr_1", createdAt: "2026-09-01T00:00:00Z", updatedAt: "2026-09-01T00:00:00Z", grantedFeatures: [] });
+    expect(await approvedSectionFor(A, "pcn_app", { db, now: () => NOW })).toBeNull();
+    db.seed("tenants", "ten_A", { tenantName: "Acme", rootDomain: "acme.test", status: "active", region: "eu", allowedOrigins: [], billingTier: "pro", ownerId: "usr_1", createdAt: "2026-09-01T00:00:00Z", updatedAt: "2026-09-01T00:00:00Z", grantedFeatures: ["whats_new"] });
+    expect((await approvedSectionFor(A, "pcn_app", { db, now: () => NOW }))?.draftId).toBe("wnd_new");
+  });
+
   it("is none past 14 days, with the switch or the product's setting off, for a product that's gone, or another brand's", async () => {
     const db = seed();
     expect(await approvedSectionFor(A, "pcn_app", { db, now: () => new Date(NOW.getTime() + (SECTION_FRESH_DAYS - 1) * 86_400_000) })).toBeNull();

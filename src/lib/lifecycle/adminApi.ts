@@ -43,8 +43,8 @@ import {
   isLifecycleOptInAfterSignupEnabled,
   lifecycleModeCeiling,
   isLifecycleSendTrackingEnabled,
-  isWhatsNewBlockEnabled,
 } from "./flags";
+import { brandHasWhatsNewBlock } from "@/lib/whatsNew/access";
 import { isPersonViewEnabled } from "@/lib/audience/flags";
 import { isOntologyPersonIdsEnabled } from "@/lib/ontology/flags";
 import { checkDatesNow, enrolOnDateByHand } from "./dateStart";
@@ -213,6 +213,7 @@ export async function getJourneyDetail(ctx: TenantContext, id: string, db?: Fire
   ]);
   const sender = lifecycleSender(tenant, journey.draft.settings.sender);
   const own = journeyStyleDetail(tenant);
+  const whatsNewBlock = await brandHasWhatsNewBlock(ctx, async () => tenant);
   const others = siblings.filter((o) => o.id !== id && o.status !== "archived" && o.audience?.kind !== "waitlist");
   return ok({
     journey,
@@ -270,7 +271,7 @@ export async function getJourneyDetail(ctx: TenantContext, id: string, db?: Fire
       ...(links ? { journeyLinks: true } : {}),
       ...(isLifecycleDateStartEnabled() ? { dateStart: true } : {}),
       ...(isLifecycleSendTrackingEnabled() ? { sendTracking: true } : {}),
-      ...(isWhatsNewBlockEnabled() ? { whatsNewBlock: true } : {}),
+      ...(whatsNewBlock ? { whatsNewBlock: true } : {}),
       ...(isPersonViewEnabled() ? { personView: true } : {}),
       ...(translationsFeature(tenant) ? { translations: true } : {}),
       ...own.features,

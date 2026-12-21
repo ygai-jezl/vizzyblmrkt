@@ -43,7 +43,7 @@ import { ENTITY_ID_RE } from "./v2/contract";
 import { isOwnOrVerifiedAddress } from "@/lib/lifecycle/policy";
 import { isOneViewEnabled, isPersonViewEnabled } from "@/lib/audience/flags";
 import { personAfterProductRevoked } from "@/lib/audience/personHooks";
-import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
+import { brandHasWhatsNew } from "@/lib/whatsNew/access";
 import { resolveWhatsNewSave } from "@/lib/whatsNew/settings";
 import { WhatsNewInputSchema, whatsNewOf } from "@/lib/types/whatsNew";
 
@@ -82,14 +82,16 @@ function wasDate(conn: ProductConnection, factId: string): boolean {
 // ---- Connections -------------------------------------------------------------------
 
 /**
- * Every product, newest first. `whatsNew` says whether What's new is on in this deployment
- * (NEWSLETTER_WHATS_NEW_ENABLED), and `canEdit` whether this person may change a product's
- * setting, so the newsletter screens show its toggle without a page passing either down.
+ * Every product, newest first. `whatsNew` says whether this brand gets What's new (the switch
+ * NEWSLETTER_WHATS_NEW_ENABLED and its access to `whats_new`, brandHasWhatsNew), and `canEdit`
+ * whether this person may change a product's setting, so the newsletter screens show its toggle
+ * without a page passing either down.
  */
 export async function listConnections(ctx: TenantContext, db?: FirestoreLike): Promise<ApiResult> {
   const all = await forTenant(ctx, db).productConnections.find();
   all.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
-  return ok({ connections: all.map((c) => publicConnection(c)), features: { whatsNew: isWhatsNewEnabled() }, canEdit: ctx.role === "admin" });
+  const whatsNew = await brandHasWhatsNew(ctx, (id) => getTenantById(id, db));
+  return ok({ connections: all.map((c) => publicConnection(c)), features: { whatsNew }, canEdit: ctx.role === "admin" });
 }
 
 const CreateInput = z.object({
@@ -150,6 +152,7 @@ export async function getConnectionDetail(ctx: TenantContext, id: string, db?: F
   const conn = await loadConnection(ctx, id, db);
   if (!conn) return fail(404, "not_found");
   const diagnostics = await forTenant(ctx, db).connectionDiagnostics.getById(id);
+  const whatsNew = await brandHasWhatsNew(ctx, (tid) => getTenantById(tid, db));
   return ok({
     connection: publicConnection(conn),
     diagnostics,
@@ -160,7 +163,7 @@ export async function getConnectionDetail(ctx: TenantContext, id: string, db?: F
       personView: isPersonViewEnabled(),
       stageClocks: isOneViewEnabled(),
       base44: isBase44ConnectEnabled(),
-      whatsNew: isWhatsNewEnabled(),
+      whatsNew,
     },
   });
 }
@@ -235,8 +238,9 @@ export async function patchConnection(
   // What's new reads only through the brand's GitHub App install: each repository must be on it.
   let whatsNew: ProductConnection["whatsNew"];
   if (p.whatsNew !== undefined) {
-    if (!isWhatsNewEnabled() || conn.kind !== "custom") return fail(400, "whats_new_unavailable");
+    if (conn.kind !== "custom") return fail(400, "whats_new_unavailable");
     const tenant = await getTenantById(ctx.tenantId, db).catch(() => null);
+    if (!(await brandHasWhatsNew(ctx, async () => tenant))) return fail(400, "whats_new_unavailable");
     const saved = resolveWhatsNewSave(p.whatsNew, whatsNewOf(conn), tenant, { userId: ctx.userId ?? null, now: new Date().toISOString() });
     if (!saved.ok) return fail(400, saved.error, saved.detail);
     whatsNew = saved.value;

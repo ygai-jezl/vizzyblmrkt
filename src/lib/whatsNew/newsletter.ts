@@ -1,7 +1,7 @@
-import { forTenant } from "@/lib/tenant";
+import { forTenant, getTenantById } from "@/lib/tenant";
+import { brandHasWhatsNew } from "./access";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { isWhatsNewOn } from "@/lib/types/whatsNew";
-import { isWhatsNewEnabled } from "./flags";
 import { insertSection } from "./section";
 import { listDrafts } from "./store";
 
@@ -26,10 +26,14 @@ export interface SectionDeps {
   now?: () => Date;
 }
 
-/** The product's newest section approved in the last SECTION_FRESH_DAYS, or null. Never throws. */
+/**
+ * The product's newest section approved in the last SECTION_FRESH_DAYS, or null: none for a brand
+ * without whats_new (brandHasWhatsNew), even one approved while it had it. Never throws.
+ */
 export async function approvedSectionFor(ctx: TenantContext, connectionId: string | null | undefined, deps: SectionDeps = {}): Promise<ApprovedSection | null> {
-  if (!connectionId || !isWhatsNewEnabled()) return null;
+  if (!connectionId) return null;
   try {
+    if (!(await brandHasWhatsNew(ctx, (id) => getTenantById(id, deps.db)))) return null;
     const conn = await forTenant(ctx, deps.db).productConnections.getById(connectionId);
     if (!conn || conn.kind !== "custom" || conn.status === "revoked" || !isWhatsNewOn(conn)) return null;
     const since = new Date((deps.now?.() ?? new Date()).getTime() - SECTION_FRESH_DAYS * 86_400_000).toISOString();

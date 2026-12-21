@@ -9,6 +9,8 @@ const products = vi.hoisted(() => ({
   pcn_gone: { id: "pcn_gone", tenantId: "ten_A", kind: "custom", status: "revoked" },
   pcn_sb: { id: "pcn_sb", tenantId: "ten_A", kind: "sandbox", status: "active" },
 }) as Record<string, unknown>);
+const access = vi.hoisted(() => ({ brandHasWhatsNew: vi.fn(async () => true) }));
+vi.mock("@/lib/whatsNew/access", () => access);
 vi.mock("@/lib/tenant", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/tenant")>()),
   forTenant: () => ({
@@ -55,6 +57,13 @@ describe("POST content-plans with What's new", () => {
       expect(await r.json()).toEqual({ error: "product_not_found" });
     }
     expect(content.createContentPlan).not.toHaveBeenCalled();
+  });
+
+  it("keeps none for a brand without whats_new, as with the switch off", async () => {
+    access.brandHasWhatsNew.mockResolvedValueOnce(false);
+    expect((await post(intake("pcn_app"))).status).toBe(200);
+    expect(saved()).not.toHaveProperty("whatsNewFrom");
+    expect(access.brandHasWhatsNew).toHaveBeenCalledWith(admin);
   });
 
   it("keeps none with the switch off, and checks nothing", async () => {

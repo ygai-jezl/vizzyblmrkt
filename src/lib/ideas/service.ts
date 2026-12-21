@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { forTenant, setLaunchArchived, TenantIsolationError, writeRecordWithEvents, type TenantContext } from "@/lib/tenant";
+import { forTenant, getTenantById, setLaunchArchived, TenantIsolationError, writeRecordWithEvents, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { actorOf, SUBJECT_ID, systemFieldId } from "@/lib/ontology/events";
 import { fieldChangedEvent } from "@/lib/ontology/eventBuilders";
 import { IDEA_LIMITS, IdeaStatusSchema, type Campaign, type Idea, type IdeaStatus } from "@/lib/types/campaign";
 import type { EventWrite } from "@/lib/types/ontologyEvent";
-import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
+import { brandHasWhatsNew } from "@/lib/whatsNew/access";
 
 /**
  * Change a launch's idea (LAUNCH_IDEAS_ENABLED): its hypothesis, status, outcome, hand-off and
@@ -124,9 +124,12 @@ export function planIdea(
 export async function setIdea(ctx: TenantContext, campaignId: string, change: IdeaChange, deps: SetIdeaDeps = {}): Promise<SetIdeaResult> {
   // The id names the idea's events, so it must fit their subject id.
   if (!SUBJECT_ID.test(campaignId)) return { ok: false, status: 400, error: "invalid_id" };
+  // A Just a list launch may name its product only where this brand gets What's new.
+  let listsNameProduct = false;
   if (change.productConnectionId !== undefined) {
     const product = await forTenant(ctx, deps.db).productConnections.getById(change.productConnectionId);
     if (!product || product.status === "revoked") return { ok: false, status: 400, error: "product_not_found" };
+    listsNameProduct = await brandHasWhatsNew(ctx, (id) => getTenantById(id, deps.db));
   }
   const nowIso = deps.nowIso ?? new Date().toISOString();
   const actor = actorOf(ctx);
@@ -140,7 +143,7 @@ export async function setIdea(ctx: TenantContext, campaignId: string, change: Id
       campaignId,
       (current) => {
         if (!current) return { reject: "not_found" };
-        const planned = planIdea(current, change, who, { listsNameProduct: isWhatsNewEnabled() });
+        const planned = planIdea(current, change, who, { listsNameProduct });
         if ("reject" in planned) return { reject: planned.reject };
         if (!planned.changed) return null;
         // Just a list moved: its people are owed a sync, from the first page again.

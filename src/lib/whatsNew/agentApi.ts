@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
+import { brandCanUse } from "@/lib/plans/brandAccess";
 import { forTenant, isRateLimited, type RateLimitConfig } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import { isWhatsNewOn, type WhatsNewDraft } from "@/lib/types/whatsNew";
@@ -30,13 +31,16 @@ export const WHATS_NEW_PICK_NOTE = "Several products have What's new on. Ask whi
 
 export async function whatsNewAgentGate(
   req: Request,
-  deps: { limited?: (ctx: TenantContext) => Promise<boolean> } = {},
+  deps: { limited?: (ctx: TenantContext) => Promise<boolean>; canUse?: (ctx: TenantContext) => Promise<boolean> } = {},
 ): Promise<{ ok: true; ctx: TenantContext } | { ok: false; result: AgentResult }> {
   if (!isWhatsNewEnabled()) return { ok: false, result: { status: 503, body: { error: "unavailable" } } };
   if (!isCanvasAuthConfigured()) return { ok: false, result: { status: 503, body: { error: "canvas_auth_unconfigured" } } };
   const verified = verifyCanvasContext(req.headers.get("x-canvas-context") ?? "");
   if (!verified.ok) return { ok: false, result: { status: 401, body: { error: "unauthorized", reason: verified.error } } };
   const ctx = tenantContextFromCanvasToken(verified.claims);
+  // A brand without whats_new gets the same answer as with the switch off: Vizzy treats it as off.
+  const canUse = deps.canUse ?? ((c: TenantContext) => brandCanUse(c, "whats_new"));
+  if (!(await canUse(ctx))) return { ok: false, result: { status: 503, body: { error: "unavailable" } } };
   const limited = deps.limited ?? ((c: TenantContext) => isRateLimited(`tenant:${c.tenantId}`, WHATS_NEW_AGENT_LIMIT));
   if (await limited(ctx)) return { ok: false, result: { status: 429, body: { error: "rate_limited" } } };
   return { ok: true, ctx };

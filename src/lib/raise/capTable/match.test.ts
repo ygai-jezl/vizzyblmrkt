@@ -356,6 +356,46 @@ describe("the hold's match", () => {
     ]) expect(capSafeCountIn(f), f).toBe(true);
   });
 
+  // Round 12 R12-4: existing, unconverted, signed, standard and issued as qualifiers; issued and count as
+  // label words, and notes outstanding; a label after a named qualifier and safes in lower case; a number in
+  // brackets right before SAFE; and a table cell. No other word between a count and SAFE.
+  it("finds a count of SAFEs after more qualifiers, labels, a bracket and a table cell", () => {
+    for (const f of [
+      "Our 14 existing SAFEs convert at the seed.",
+      "14 unconverted SAFEs",
+      "14 signed SAFEs",
+      "14 standard SAFEs",
+      "We have 14 issued SAFEs.",
+      "14 existing post-money SAFEs",
+      "SAFEs issued: 14",
+      "SAFE count: 14",
+      "SAFE notes outstanding: 14",
+      "SAFE count (14)",
+      "fourteen (14) SAFEs",
+      "fourteen (14) post-money SAFEs",
+      "(14) SAFEs",
+      "Post-money safes: 14",
+      "post-money safes outstanding: 14",
+      "Post-money safes (14)",
+      "| SAFEs | 14 |",
+      "| SAFE count | 14 |",
+      "| SAFEs | 1,400",
+      "| SAFEs | 14 |\n| Notes | 3 |",
+    ]) expect(capSafeCountIn(f), f).toBe(true);
+    for (const f of [
+      "12 month SAFE",
+      "20 percent SAFE discount",
+      "SAFE count: 3",
+      "fourteen (3) SAFEs",
+      "(2023) SAFEs",
+      "| SAFEs | 3 |",
+      "| SAFE | 2023 |",
+      "| SAFEs | 14 months |",
+      "14 existing safe houses",
+      "Our standard SAFE (2018) converted.",
+    ]) expect(capSafeCountIn(f), f).toBe(false);
+  });
+
   // Known limits, pinned: a count from 1900 to 2099 with no thousands mark reads as a year before a SAFE
   // word, and a count in words isn't read.
   it("pins the Known limits: a bare count like a year, and a count in words", () => {

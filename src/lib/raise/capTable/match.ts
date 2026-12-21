@@ -394,8 +394,12 @@ function heldReadings(text: string, figures: ReturnType<typeof capFigureReadings
 const SAFE_NUMBER = `(\\d(?:[\\d.,'\u2019]|[\\s\u00a0\u202f](?=\\d{3}(?!\\d)))*)`;
 /** The qualifiers YC's own papers and a cap table name before a SAFE: post money, pre money, uncapped, capped, MFN, YC. */
 const SAFE_NAMED = `(?:[Pp]ost(?:[-\u2010\u2011]|${H}+)[Mm]oney|[Pp]re(?:[-\u2010\u2011]|${H}+)[Mm]oney|[Uu]ncapped|[Cc]apped|MFN|YC)`;
-/** What may sit between a count and its SAFE word: a named qualifier, outstanding, angel, Crowd, or one hyphenated word. */
-const SAFE_QUALIFIER = `(?:${SAFE_NAMED}|[Oo]utstanding|[Aa]ngel|[Cc]rowd|\\p{L}+[-\u2010\u2011]\\p{L}+)`;
+/**
+ * What may sit between a count and its SAFE word: a named qualifier, outstanding, existing, unconverted,
+ * signed, standard, issued, angel, Crowd, or one hyphenated word. Never any other word, so "12 month
+ * SAFE" and "20 percent SAFE discount" are free.
+ */
+const SAFE_QUALIFIER = `(?:${SAFE_NAMED}|[Oo]utstanding|[Ee]xisting|[Uu]nconverted|[Ss]igned|[Ss]tandard|[Ii]ssued|[Aa]ngel|[Cc]rowd|\\p{L}+[-\u2010\u2011]\\p{L}+)`;
 /**
  * The word safe in lower case, as YC's own papers write it, only where it can be nothing else: right after
  * a named qualifier ("14 post-money safes"), or right before notes, agreements or instruments ("14 safe
@@ -409,21 +413,30 @@ const SAFE_LOWER = `(?:[Ss]afes|[Ss]afe['\u2019]s|[Ss]afe(?=${H}*(?:$|[\\r\\n\\u
 const SAFE_LOWER_NOTE = `[Ss]afe${H}+(?:[Nn]otes?|[Aa]greements?|[Ii]nstruments?)(?![\\p{L}\\p{N}])`;
 /**
  * A count of SAFEs: a number right before a SAFE word, or with one or two qualifiers between ("14
- * post-money SAFEs"), or before the word safe in lower case where it can only be one.
+ * post-money SAFEs"), or before the word safe in lower case where it can only be one; the number may be
+ * in brackets ("fourteen (14) SAFEs").
  */
 const SAFE_COUNT = new RegExp(
-  `(?<![\\p{N}.,'\u2019])${SAFE_NUMBER}${H}*(?:(?:${SAFE_QUALIFIER}${H}+){0,2}(?:${SAFE_WORD}|${SAFE_LOWER_NOTE})|(?:${SAFE_QUALIFIER}${H}+)?${SAFE_NAMED}${H}+${SAFE_LOWER})`,
+  `(?<![\\p{N}.,'\u2019])(?:\\(${H}*${SAFE_NUMBER}${H}*\\)|${SAFE_NUMBER})${H}*(?:(?:${SAFE_QUALIFIER}${H}+){0,2}(?:${SAFE_WORD}|${SAFE_LOWER_NOTE})|(?:${SAFE_QUALIFIER}${H}+)?${SAFE_NAMED}${H}+${SAFE_LOWER})`,
   "gu",
 );
 /**
- * A count of SAFEs after a label, after outstanding or notes too: a colon ("SAFEs: 14", "SAFEs
- * outstanding: 14"), a bracket that closes right after the number ("SAFEs (14)", never "SAFE (20%
- * discount)" or "SAFE (12 month maturity)"), or a dash before a number that ends the clause, at the end
- * of the words or a line, or before a full stop, a comma, a semicolon or a closing bracket (a dash then
- * 14 after "SAFEs", never a dash then "24 months of runway" after "a SAFE").
+ * A label's SAFE word, or the word safe in lower case after a named qualifier ("Post-money safes"), then
+ * notes, and outstanding, issued or count, or none ("SAFE notes outstanding", "SAFEs issued", "SAFE count").
+ */
+const SAFE_LABEL_LEAD = `(?:${SAFE_WORD}|${SAFE_NAMED}${H}+${SAFE_LOWER})(?:${H}+[Nn]otes?)?(?:${H}+(?:[Oo]utstanding|[Ii]ssued|[Cc]ount))?${H}*`;
+/** The end of a label's number: the end of the words or a line, or what follows it here. */
+const SAFE_LABEL_END = (after: string) => `(?=${H}*(?:${after}|[\\r\\n\\u2028\\u2029]|$))`;
+/**
+ * A count of SAFEs after a label: a colon ("SAFEs: 14", "SAFEs outstanding: 14", "SAFE count: 14"), a
+ * bracket that closes right after the number ("SAFEs (14)", never "SAFE (20% discount)" or "SAFE (12
+ * month maturity)"), a dash before a number that ends the clause, at the end of the words or a line, or
+ * before a full stop, a comma, a semicolon or a closing bracket (a dash then 14 after "SAFEs", never a
+ * dash then "24 months of runway" after "a SAFE"), or a table cell, a number alone in the next cell ("|
+ * SAFEs | 14 |").
  */
 const SAFE_LABEL = new RegExp(
-  `${SAFE_WORD}(?:${H}+(?:[Oo]utstanding|[Nn]otes?))?${H}*(?:[:\uff1a]${H}*${SAFE_NUMBER}|\\(${H}*${SAFE_NUMBER}${H}*\\)|[-\u2010\u2011\u2012\u2013\u2014\u2212]${H}*${SAFE_NUMBER}(?=${H}*(?:[.,;)\\r\\n\\u2028\\u2029]|$)))`,
+  `${SAFE_LABEL_LEAD}(?:[:\uff1a]${H}*${SAFE_NUMBER}|\\(${H}*${SAFE_NUMBER}${H}*\\)|[-\u2010\u2011\u2012\u2013\u2014\u2212]${H}*${SAFE_NUMBER}${SAFE_LABEL_END("[.,;)]")}|\\|${H}*${SAFE_NUMBER}${SAFE_LABEL_END("\\|")})`,
   "gu",
 );
 /**
@@ -435,15 +448,15 @@ const SAFE_LABEL = new RegExp(
 export function capSafeCountIn(words: string): boolean {
   const text = normaliseFigureText(words);
   for (const m of text.matchAll(SAFE_COUNT)) {
-    const run = m[1]!;
+    const run = (m[1] ?? m[2])!;
     const before = text.slice(0, m.index);
     if (!twoDigits(run) || /^(?:19|20)\d\d$/.test(run)) continue;
     if ((/^\d\d$/.test(run) && SHORT_YEAR_BEFORE.test(before)) || labelRun(run, before)) continue;
     return true;
   }
   for (const m of text.matchAll(SAFE_LABEL)) {
-    // A year in a bracket or after a dash is a date ("Our first SAFE (2023)"); after a colon it is the count.
-    const run = (m[1] ?? m[2] ?? m[3])!;
+    // A year in a bracket, after a dash or in a table cell is a date ("Our first SAFE (2023)"); after a colon it is the count.
+    const run = (m[1] ?? m[2] ?? m[3] ?? m[4])!;
     if (twoDigits(run) && (m[1] !== undefined || !/^(?:19|20)\d\d$/.test(run))) return true;
   }
   return false;

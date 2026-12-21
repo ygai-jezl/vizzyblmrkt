@@ -9,11 +9,12 @@ import { WidgetBuilder } from "@/components/admin/WidgetBuilder";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { isSitesEditorDoorEnabled, isSitesEditorEnabled, isSitesFormFollowsPageEnabled, isSitesPagesEnabled, isSitesPanelEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
 import { SitePageCard } from "@/components/admin/sites/SitePageCard";
+import { Section } from "@/components/admin/connect/ui";
 import { getSitePage } from "@/lib/sites/pages/service";
 import { pageFormLook } from "@/lib/sites/pageFormLook";
 import { canAskVizzyForPages } from "@/lib/sites/vizzy/access";
 import { pageAddress } from "@/lib/sites/pages/admin";
-import { SITE_PAGE_WORDS } from "@/lib/sites/words";
+import { FORM_CODE_WORDS, SITE_PAGE_WORDS } from "@/lib/sites/words";
 import { connectUrlsFor } from "@/lib/work/keys/screen";
 import type { EditorDoor } from "@/components/admin/BuildInAntigravity";
 import { place } from "@/lib/nav/places";
@@ -73,16 +74,40 @@ export default async function LaunchWidgetPage({
       : null;
   // The live page's look, which the embeds take unless own colours is on (SITES_FORM_FOLLOWS_PAGE_ENABLED).
   const formLook = isSitesFormFollowsPageEnabled() ? await pageFormLook(ctx, campaign, await getTenantById(ctx.tenantId).catch(() => null)) : null;
+  // The tidier tab (same switch): Your page, then Your form on other sites with its code first.
+  const tidy = isSitesFormFollowsPageEnabled() && sitePage !== null;
+  const builder = (
+    <WidgetBuilder
+      origin={origin}
+      embedOrigin={embedOrigin}
+      tenantId={ctx.tenantId}
+      campaigns={[
+        {
+          id: campaign.id,
+          waitlistName: campaign.waitlistName,
+          settings: toCampaignSettings(campaign),
+          ...(formLook ? { formLook: { label: formLook.label, button: formLook.look.button } } : {}),
+        },
+      ]}
+      initialCampaignId={campaign.id}
+      siteForm={isSiteSignupsEnabled() ? { canEdit: ctx.role === "admin" } : undefined}
+      anyPage={anyPageOn ? { canEdit: ctx.role === "admin", domains: place("sending"), pages: isSitesPagesEnabled(), tagAddresses: isSitesTagVerifyEnabled(), ...(editor ? { editor } : {}) } : undefined}
+      languages={isPageLanguagesEnabled() ? await widgetLanguages(ctx.tenantId, campaign) : undefined}
+      tidy={tidy}
+    />
+  );
 
   return (
     <div className="space-y-4">
-      <div>
-        <h2 className="text-sm font-semibold">Embed &amp; Design</h2>
-        <p className="mt-1 text-sm text-neutral-500">
-          Style this {ideaWord(isIdeaWordsEnabled()).own} waitlist and embed it on any site. Tweak the
-          branding, preview each surface, then copy the snippet.
-        </p>
-      </div>
+      {tidy ? null : (
+        <div>
+          <h2 className="text-sm font-semibold">Embed &amp; Design</h2>
+          <p className="mt-1 text-sm text-neutral-500">
+            Style this {ideaWord(isIdeaWordsEnabled()).own} waitlist and embed it on any site. Tweak the
+            branding, preview each surface, then copy the snippet.
+          </p>
+        </div>
+      )}
       {sitePage ? (
         <SitePageCard
           campaignId={campaign.id}
@@ -94,23 +119,13 @@ export default async function LaunchWidgetPage({
           askVizzy={sitePage.askVizzy ? { idea: campaign.waitlistName } : null}
         />
       ) : null}
-      <WidgetBuilder
-        origin={origin}
-        embedOrigin={embedOrigin}
-        tenantId={ctx.tenantId}
-        campaigns={[
-          {
-            id: campaign.id,
-            waitlistName: campaign.waitlistName,
-            settings: toCampaignSettings(campaign),
-            ...(formLook ? { formLook: { label: formLook.label, button: formLook.look.button } } : {}),
-          },
-        ]}
-        initialCampaignId={campaign.id}
-        siteForm={isSiteSignupsEnabled() ? { canEdit: ctx.role === "admin" } : undefined}
-        anyPage={anyPageOn ? { canEdit: ctx.role === "admin", domains: place("sending"), pages: isSitesPagesEnabled(), tagAddresses: isSitesTagVerifyEnabled(), ...(editor ? { editor } : {}) } : undefined}
-        languages={isPageLanguagesEnabled() ? await widgetLanguages(ctx.tenantId, campaign) : undefined}
-      />
+      {tidy ? (
+        <Section title={FORM_CODE_WORDS.title} description={FORM_CODE_WORDS.intro}>
+          {builder}
+        </Section>
+      ) : (
+        builder
+      )}
     </div>
   );
 }

@@ -2,8 +2,8 @@ import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning, WhoGetsWhichEmails } from "@/components/help/blocks";
 import { isEditModeEmailsEnabled } from "@/lib/content/editor/flags";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
-import { isSitesFormFollowsPageEnabled } from "@/lib/sites/flags";
-import { FORM_LOOK_WORDS } from "@/lib/sites/words";
+import { isSitesEditorEnabled, isSitesFormFollowsPageEnabled } from "@/lib/sites/flags";
+import { FORM_CODE_WORDS, FORM_LOOK_WORDS } from "@/lib/sites/words";
 import { isIdeasEnabled, isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isNavV2Enabled } from "@/lib/nav/flags";
 import { ideaWord } from "@/lib/nav/terms";
@@ -45,6 +45,8 @@ export default function LaunchAndWaitlistHelp({
   const voiceThemes = isVoiceInsightsThemesEnabled();
   // What's new from pull requests (NEWSLETTER_WHATS_NEW_ENABLED, Work task 39), a server switch like abWinner.
   const whatsNew = isWhatsNewEnabled();
+  // The tidier Page & widget tab (SITES_FORM_FOLLOWS_PAGE_ENABLED, with the page card), a server switch like abWinner.
+  const tidyTab = isSitesFormFollowsPageEnabled() && isSitesEditorEnabled();
   return (
     <article>
       <H1>{w.One} and waitlist</H1>
@@ -288,13 +290,30 @@ export default function LaunchAndWaitlistHelp({
         <li>
           Open your {w.one}, then the <strong>Page &amp; widget</strong> tab.
         </li>
-        <li>
-          To share the hosted page, choose <strong>Hosted</strong> and press <strong>Copy link</strong>. Post it anywhere.
-        </li>
-        <li>
-          To put the form on your own site, choose <strong>Full</strong>, <strong>Mini</strong> or <strong>Docked</strong>.
-          Press <strong>Copy</strong> next to <strong>Embed snippet</strong> and paste it into your page.
-        </li>
+        {tidyTab ? (
+          <>
+            <li>
+              Once your {w.one}&apos;s page is live, press <strong>Copy</strong> next to its address under{" "}
+              <strong>Your page</strong>. Post it anywhere. Before that, choose <strong>Hosted</strong> under{" "}
+              <strong>{FORM_CODE_WORDS.title}</strong> and press <strong>Copy link</strong>.
+            </li>
+            <li>
+              To put the form on your own site, go to <strong>{FORM_CODE_WORDS.title}</strong> and choose{" "}
+              <strong>Full</strong>, <strong>Mini</strong> or <strong>Docked</strong>. Press{" "}
+              <strong>{FORM_CODE_WORDS.copy}</strong> and paste it into your site where the form should go.
+            </li>
+          </>
+        ) : (
+          <>
+            <li>
+              To share the hosted page, choose <strong>Hosted</strong> and press <strong>Copy link</strong>. Post it anywhere.
+            </li>
+            <li>
+              To put the form on your own site, choose <strong>Full</strong>, <strong>Mini</strong> or <strong>Docked</strong>.
+              Press <strong>Copy</strong> next to <strong>Embed snippet</strong> and paste it into your page.
+            </li>
+          </>
+        )}
         <li>
           Embedded it? On the {w.own} <strong>Settings</strong> tab, paste that page&apos;s full address into{" "}
           <strong>Waitlist URL</strong>, so referral links point to your site. Press <strong>Save changes</strong>.

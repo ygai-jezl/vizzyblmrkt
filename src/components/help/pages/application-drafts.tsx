@@ -164,9 +164,9 @@ export default function ApplicationDraftsHelp({
               lines, and one in two parts with a comma between, such as $19 million, 850 thousand, are read in parts or not at all.
               While your tool&apos;s count of SAFEs can&apos;t be read, such as when it gives it in a form YouGrow doesn&apos;t read, a
               number of two or more digits next to the word SAFE stays out of brand search too, a count or money, such as 14 SAFEs, 14
-              outstanding SAFEs, SAFEs: 14, SAFEs (14) or a $500,000 SAFE. SAFE counts in capitals, and in lower case after post-money,
-              pre-money, uncapped, capped, MFN or YC or before notes, agreements or instruments, such as 14 post-money safes or 14 safe
-              notes. The word safe on its own in lower case, as in 12 safe houses, never counts, and nor does a year or a batch label
+              outstanding SAFEs, 14 existing SAFEs, fourteen (14) SAFEs, SAFEs: 14, SAFE count: 14, SAFEs (14), SAFEs and 14 in a table
+              row, or a $500,000 SAFE. The word SAFE counts in capitals, and in lower case after post-money, pre-money, uncapped, capped,
+              MFN or YC or before notes, agreements or instruments, such as 14 post-money safes or 14 safe notes. The word safe on its own in lower case, as in 12 safe houses, never counts, and nor does a year or a batch label
               before SAFE, as in our 2023 SAFE, our W24 YC SAFE or our FY24 post-money SAFE.
             </li>
             <li>

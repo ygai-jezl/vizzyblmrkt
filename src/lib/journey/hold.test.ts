@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Publishing drains the queue inline; these tests stop before any send.
 vi.mock("@/lib/email/delivery", async (importOriginal) => {
@@ -110,6 +110,14 @@ describe("releasing held steps (engine move D1)", () => {
 });
 
 describe("publishing a journey (engine move D1)", () => {
+  // Publishing reads the clock itself, and a step held past 90 days leaves: it reads NOW's clock,
+  // so the steps held 2 days before NOW stay waiting as the calendar moves on.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(NOW));
+  });
+  afterEach(() => void vi.useRealTimers());
+
   it("refuses an archived launch: restore it first", async () => {
     const db = world("paused", true);
     expect(await setJourneyState(ctx, "camp1", "activate", db)).toEqual({ ok: false, error: "launch_archived" });

@@ -298,6 +298,41 @@ describe("the hold's match", () => {
     for (const f of ["We closed a $500,000 post-money SAFE with one angel.", "We closed a $500,000 SAFE with one angel.", "Model B24 SAFEs", "W24 batch: 14 YC SAFEs"]) expect(capSafeCountIn(f), f).toBe(true);
   });
 
+  // Round 12 R12-1: a bracket counts only when it closes right after the number, a dash only when the
+  // number ends the clause, and neither takes a year, so the ordinary words after SAFE stay free.
+  it("takes a bracket or a dash label only around a count that ends there, never a year", () => {
+    for (const f of [
+      "We raised $500K on a post-money SAFE (20% discount, $8M cap).",
+      "We used YC's post-money SAFE (2018) for every angel.",
+      "Our first SAFE (2023) converted at the seed.",
+      "We closed our pre-seed on a SAFE — 24 months of runway.",
+      "SAFE (12 month maturity)",
+      "We raised on SAFEs - 18 months of runway left.",
+      "Our SAFE – 2024 – converted at the seed.",
+      "SAFEs - 2023",
+      "SAFE (10 investors)",
+    ]) expect(capSafeCountIn(f), f).toBe(false);
+    for (const f of [
+      "SAFEs (14)",
+      "SAFEs ( 14 )",
+      "SAFEs - 14",
+      "SAFEs – 14",
+      "SAFEs — 14",
+      "SAFEs – 14.",
+      "SAFEs — 14, all post money.",
+      "SAFEs - 14; notes - 3",
+      "SAFEs - 14\nNotes - 3",
+      "(SAFEs - 14)",
+      "SAFEs outstanding (14)",
+      "SAFEs: 14",
+      "SAFEs outstanding: 14",
+      "SAFE notes: 14",
+      "SAFEs: 14, all post money.",
+      "Number of SAFEs: 1,400",
+      "SAFEs (2,023)",
+    ]) expect(capSafeCountIn(f), f).toBe(true);
+  });
+
   // Known limits, pinned: a count from 1900 to 2099 with no thousands mark reads as a year before a SAFE
   // word, and a count in words isn't read.
   it("pins the Known limits: a bare count like a year, and a count in words", () => {

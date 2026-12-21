@@ -411,8 +411,17 @@ const SAFE_COUNT = new RegExp(
   `(?<![\\p{N}.,'\u2019])${SAFE_NUMBER}${H}*(?:(?:${SAFE_QUALIFIER}${H}+){0,2}(?:${SAFE_WORD}|${SAFE_LOWER_NOTE})|(?:${SAFE_QUALIFIER}${H}+)?${SAFE_NAMED}${H}+${SAFE_LOWER})`,
   "gu",
 );
-/** A count of SAFEs after a label: a colon, a bracket or a dash, after outstanding or notes too ("SAFEs: 14", "SAFEs outstanding: 14", "SAFEs (14)"). */
-const SAFE_LABEL = new RegExp(`${SAFE_WORD}(?:${H}+(?:[Oo]utstanding|[Nn]otes?))?${H}*(?:[:\uff1a(]|[-\u2010\u2011\u2012\u2013\u2014\u2212])${H}*${SAFE_NUMBER}`, "gu");
+/**
+ * A count of SAFEs after a label, after outstanding or notes too: a colon ("SAFEs: 14", "SAFEs
+ * outstanding: 14"), a bracket that closes right after the number ("SAFEs (14)", never "SAFE (20%
+ * discount)" or "SAFE (12 month maturity)"), or a dash before a number that ends the clause, at the end
+ * of the words or a line, or before a full stop, a comma, a semicolon or a closing bracket (a dash then
+ * 14 after "SAFEs", never a dash then "24 months of runway" after "a SAFE").
+ */
+const SAFE_LABEL = new RegExp(
+  `${SAFE_WORD}(?:${H}+(?:[Oo]utstanding|[Nn]otes?))?${H}*(?:[:\uff1a]${H}*${SAFE_NUMBER}|\\(${H}*${SAFE_NUMBER}${H}*\\)|[-\u2010\u2011\u2012\u2013\u2014\u2212]${H}*${SAFE_NUMBER}(?=${H}*(?:[.,;)\\r\\n\\u2028\\u2029]|$)))`,
+  "gu",
+);
 /**
  * Whether some words have a number of two or more digits next to a SAFE word, a count or money ("We
  * closed 14 SAFEs", "14 post-money safes", "12 BSA AIR", "SAFEs: 14", "a $500,000 SAFE"), never a year
@@ -428,7 +437,11 @@ export function capSafeCountIn(words: string): boolean {
     if ((/^\d\d$/.test(run) && SHORT_YEAR_BEFORE.test(before)) || labelRun(run, before)) continue;
     return true;
   }
-  for (const m of text.matchAll(SAFE_LABEL)) if (twoDigits(m[1]!)) return true;
+  for (const m of text.matchAll(SAFE_LABEL)) {
+    // A year in a bracket or after a dash is a date ("Our first SAFE (2023)"); after a colon it is the count.
+    const run = (m[1] ?? m[2] ?? m[3])!;
+    if (twoDigits(run) && (m[1] !== undefined || !/^(?:19|20)\d\d$/.test(run))) return true;
+  }
   return false;
 }
 

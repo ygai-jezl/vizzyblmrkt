@@ -392,6 +392,12 @@ function heldReadings(text: string, figures: ReturnType<typeof capFigureReadings
 
 /** A number as it may be written before a SAFE word: digits with any marks, and a space before three. */
 const SAFE_NUMBER = `(\\d(?:[\\d.,'\u2019]|[\\s\u00a0\u202f](?=\\d{3}(?!\\d)))*)`;
+/**
+ * Where a count may start: never right after a digit or a mark, and never at a group of three after a
+ * digit and a space, which the number before it already takes ("1 000 000"). So each number is tried
+ * once, from its first digit, and a long run of groups takes time in step with its length.
+ */
+const SAFE_START = `(?<![\\p{N}.,'\u2019])(?!(?<=\\d[\\s\u00a0\u202f])\\d{3}(?!\\d))`;
 /** The qualifiers YC's own papers and a cap table name before a SAFE: post money, pre money, uncapped, capped, MFN, YC. */
 const SAFE_NAMED = `(?:[Pp]ost(?:[-\u2010\u2011]|${H}+)[Mm]oney|[Pp]re(?:[-\u2010\u2011]|${H}+)[Mm]oney|[Uu]ncapped|[Cc]apped|MFN|YC)`;
 /**
@@ -417,7 +423,7 @@ const SAFE_LOWER_NOTE = `[Ss]afe${H}+(?:[Nn]otes?|[Aa]greements?|[Ii]nstruments?
  * in brackets ("fourteen (14) SAFEs").
  */
 const SAFE_COUNT = new RegExp(
-  `(?<![\\p{N}.,'\u2019])(?:\\(${H}*${SAFE_NUMBER}${H}*\\)|${SAFE_NUMBER})${H}*(?:(?:${SAFE_QUALIFIER}${H}+){0,2}(?:${SAFE_WORD}|${SAFE_LOWER_NOTE})|(?:${SAFE_QUALIFIER}${H}+)?${SAFE_NAMED}${H}+${SAFE_LOWER})`,
+  `${SAFE_START}(?:\\(${H}*${SAFE_NUMBER}${H}*\\)|${SAFE_NUMBER})${H}*(?:(?:${SAFE_QUALIFIER}${H}+){0,2}(?:${SAFE_WORD}|${SAFE_LOWER_NOTE})|(?:${SAFE_QUALIFIER}${H}+)?${SAFE_NAMED}${H}+${SAFE_LOWER})`,
   "gu",
 );
 /**

@@ -396,6 +396,25 @@ describe("the hold's match", () => {
     ]) expect(capSafeCountIn(f), f).toBe(false);
   });
 
+  // Round 12 R12-7: a long run of digits grouped with spaces is tried once, from its first digit, so the
+  // time it takes grows in step with its length (80 KB took seconds before), in the count and label forms.
+  it("reads a long run of space grouped digits next to SAFE in time with its length", () => {
+    const run = "1" + " 000".repeat(20_000);
+    for (const [shape, text, held] of [
+      ["count", run + " x", false],
+      ["count before SAFEs", run + " SAFEs", true],
+      ["colon", "SAFEs: " + run, true],
+      ["dash", "SAFEs - " + run + " x", false],
+      ["table", "| SAFEs | " + run + " x", false],
+      ["bracket", "(" + run + " x", false],
+      ["answers at the cap", ("1" + " 000".repeat(1_374)).slice(0, 5_500).repeat(30), false],
+    ] as const) {
+      const at = performance.now();
+      expect(capSafeCountIn(text), shape).toBe(held);
+      expect(performance.now() - at, shape).toBeLessThan(1_000);
+    }
+  });
+
   // Known limits, pinned: a count from 1900 to 2099 with no thousands mark reads as a year before a SAFE
   // word, and a count in words isn't read.
   it("pins the Known limits: a bare count like a year, and a count in words", () => {

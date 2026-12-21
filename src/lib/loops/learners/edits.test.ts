@@ -294,6 +294,46 @@ describe("the edits learner", () => {
     expect(row?.items?.map((i) => i.text)).toEqual(["Open in lower case with hey and the first name.", "Ask for a short call."]);
   });
 
+  it("takes out a name joined to the word before it by a dot, and leaves out a rule or example that holds it", async () => {
+    // Made-up people: Priya and Okonkwo are nobody.
+    await message({ at: iso(3), body: "Hi Ada, great to meet you at the demo day.Priya suggested I write. Open to a short call next week?" });
+    await message({ personId: ben, at: iso(1), body: "Hi Ben, thanks for your time last week.Priya mentioned your fund, and Dr.Okonkwo too. Open to a short call next week?" });
+    const answer = JSON.stringify({
+      rules: ["Say Priya suggested the intro in the first line.", "Mention Okonkwo early.", "Keep it short."],
+      examples: ["Hi [name], Priya suggested I write. Worth a call?", "Hi [name], open to a short call next week?"],
+    });
+    const d = deps({
+      synthesize: async (p) => {
+        d.prompts.push(p);
+        return answer;
+      },
+    });
+    expect((await runEditsLearner(w.ctx, run(), d)).outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "learned", v: 1 });
+    for (const name of ["Priya", "Okonkwo"]) expect(d.prompts[0], name).not.toContain(name);
+    const row = await getPatternVersion(w.ctx, "intro.linkedin", 1, db);
+    expect(row?.items?.map((i) => i.text)).toEqual(["Keep it short.", "Hi [name], open to a short call next week?"]);
+  });
+
+  it("keeps rules in Portuguese when an investor's name is a Portuguese word", async () => {
+    // Made-up investors: Uma Raghavan and Tom Hartley.
+    const uma = await w.add({ email: "uma@tejo.example.test", first: "Uma", last: "Raghavan", stage: "contacted", firm: "Tejo Test Ventures" });
+    const tom = await w.add({ email: "tom@douro.example.test", first: "Tom", last: "Hartley", stage: "contacted", firm: "Douro Test Capital" });
+    await message({ personId: uma, at: iso(3), body: "Oi Uma, uma pergunta rápida: preenchemos horários vagos em clínicas. Podemos falar?" });
+    await message({ personId: tom, at: iso(1), body: "Oi Tom, num tom direto: preenchemos horários vagos em clínicas. Podemos falar?" });
+    const rules = ["Comece com Oi, não com Olá.", "Use um tom direto e caloroso.", "Termine com uma pergunta curta.", "Uma ideia por frase."];
+    const d = deps({
+      synthesize: async (p) => {
+        d.prompts.push(p);
+        return JSON.stringify({ rules });
+      },
+    });
+    expect((await runEditsLearner(w.ctx, run(), d)).outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "learned", v: 1 });
+    // The model never sees either name, in any case.
+    expect(d.prompts[0]).not.toMatch(/\b(?:uma|tom)\b/i);
+    const row = await getPatternVersion(w.ctx, "intro.linkedin", 1, db);
+    expect(row?.items?.map((i) => i.text)).toEqual(rules);
+  });
+
   it("sends the same pairs to the model once after a refusal, and again only once a new changed intro arrives", async () => {
     await message({ at: iso(3) });
     await message({ personId: ben, at: iso(2) });

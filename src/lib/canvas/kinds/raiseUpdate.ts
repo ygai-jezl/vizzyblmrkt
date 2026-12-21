@@ -4,7 +4,8 @@ import type { RateLimitConfig } from "@/lib/tenant/rateLimit";
 import { canUseRaiseKit, overLimit } from "@/lib/raise/docs/adminApi";
 import { UPDATE_DRAFT_LIMIT, UPDATE_SAVE_LIMIT } from "@/lib/raise/updates/adminApi";
 import { figuresIn, termsIn, updateChecks } from "@/lib/raise/updates/checks";
-import { draftUpdate, type UpdateDraftDeps } from "@/lib/raise/updates/draft";
+import { draftUpdate, updatePlaces, type DraftLeftOut, type UpdateDraftDeps } from "@/lib/raise/updates/draft";
+import { capTableCheck, capTableIssueLines, type CapMatchDeps } from "@/lib/raise/capTableMatch";
 import { isVizzyRaiseUpdatesEnabled } from "@/lib/raise/updates/flags";
 import { updateHref } from "@/lib/raise/updates/paths";
 import { listAllUpdates, readUpdate, saveUpdate, type UpdateStoreDeps } from "@/lib/raise/updates/store";
@@ -36,6 +37,8 @@ export interface RaiseUpdateDeps extends UpdateStoreDeps {
   draft?: Omit<UpdateDraftDeps, keyof UpdateStoreDeps>;
   granted?: (ctx: TenantContext) => Promise<boolean>;
   limited?: (ctx: TenantContext, limit: RateLimitConfig) => Promise<boolean>;
+  /** The cap table match's read (tests pass their own). */
+  capTable?: CapMatchDeps;
 }
 
 const refused = (status: number, error: string, issues?: unknown[]): CanvasAuthorOutcome => ({ ok: false, status, error, ...(issues?.length ? { issues } : {}) });
@@ -60,8 +63,21 @@ export function updateCard(u: RaiseUpdate): CanvasCard {
   };
 }
 
-function saved(u: RaiseUpdate, summary: string, what: CanvasSaved): CanvasAuthorOutcome {
-  return { ok: true, id: u.id, status: u.status, url: updateHref(u.id), summary, warnings: [], card: updateCard(u), saved: what };
+function saved(u: RaiseUpdate, summary: string, what: CanvasSaved, capNotice?: string | null): CanvasAuthorOutcome {
+  // The cap table tool couldn't be read: the summary, the warnings and the card each say the numbers went unchecked.
+  const told = capNotice ? { summary: summary.includes(capNotice) ? summary : `${summary} ${capNotice}`, warnings: [capNotice], card: { ...updateCard(u), unchecked: capNotice }, capNotice } : null;
+  return { ok: true, id: u.id, status: u.status, url: updateHref(u.id), summary, warnings: [], card: updateCard(u), saved: what, ...told };
+}
+
+const linesLeft = (n: number): string => (n === 1 ? "One line was left out." : `${n} lines were left out.`);
+
+/** What a draft left out and why, for Vizzy's reply: counts and reasons, never a figure. */
+export function leftOutWords(l: DraftLeftOut): string[] {
+  return [
+    ...(l.figures ? [`${linesLeft(l.figures)} ${l.figures === 1 ? "It" : "Each"} wrote a figure of its own or offered terms: numbers go in the update's number blocks.`] : []),
+    ...(l.cap ? [`${linesLeft(l.cap)} ${l.capWhy ?? `${l.cap === 1 ? "It" : "Each"} had a number that matches a figure in your cap table, and cap table figures stay out of updates.`}`] : []),
+    ...(l.capTitle ? [l.cap ? "The title was replaced with the brand's name and month, for the same reason." : `The title was replaced with the brand's name and month. ${l.capWhy ?? "It had a number that matches a figure in your cap table, and cap table figures stay out of updates."}`] : []),
+  ];
 }
 
 export async function authorRaiseUpdate({ ctx, input, brief }: CanvasAuthorArgs, deps: RaiseUpdateDeps = {}): Promise<CanvasAuthorOutcome> {
@@ -78,9 +94,14 @@ export async function authorRaiseUpdate({ ctx, input, brief }: CanvasAuthorArgs,
     const r = await draftUpdate(ctx, { brief: brief.slice(0, L.brief), ai: true, by: "vizzy" }, { db: deps.db, now: deps.now, ...deps.draft });
     if (!r.ok) return refused(r.status, r.error);
     const u = r.value.update;
-    const words = r.value.drafted ? `Drafted the ${longMonth(u.month)} update with ${u.numbers.length} numbers YouGrow filled.` : `Started the ${longMonth(u.month)} update with ${u.numbers.length} numbers; add the words on its page.`;
+    const l = r.value.leftOut;
+    const words = r.value.drafted
+      ? `Drafted the ${longMonth(u.month)} update with ${u.numbers.length} numbers YouGrow filled.`
+      : l.all
+        ? `Started the ${longMonth(u.month)} update with ${u.numbers.length} numbers. Every line Vizzy wrote was left out, so add the words on its page.`
+        : `Started the ${longMonth(u.month)} update with ${u.numbers.length} numbers; add the words on its page.`;
     // The words count under raise_write where draftUpdate saves them, so the canvas counts none of its own.
-    return saved(u, `${words} It's a draft: an admin checks it and sends it from its page.`, "none");
+    return saved(u, [words, ...leftOutWords(l), "It's a draft: an admin checks it and sends it from its page."].join(" "), "none", l.capNotice);
   }
 
   if (req.baseVersion === undefined) return refused(400, "invalid_input", ["baseVersion: read the update first"]);
@@ -95,10 +116,13 @@ export async function authorRaiseUpdate({ ctx, input, brief }: CanvasAuthorArgs,
   // Vizzy never writes a figure into an update's words: numbers are blocks with their source and date.
   const figures = figuresIn(text).filter((l) => !figuresIn(u).includes(l));
   if (figures.length) return refused(422, "figures", figures.slice(0, 3));
+  // Nor one of the brand's own cap table figures, even in words ("twenty million"), unless it was there before (capTableMatch.ts).
+  const check = await capTableCheck(ctx, { places: updatePlaces(text), before: updatePlaces(u) }, { db: deps.db, ...deps.capTable });
+  if (check.issues.length) return refused(422, check.issues[0]!.code, capTableIssueLines(check.issues).slice(0, 3));
   const r = await saveUpdate(ctx, u.id, { baseVersion: req.baseVersion, text, by: "vizzy" }, deps);
   if (!r.ok) return refused(r.status, r.error);
   if (!r.value.saved) return saved(r.value.update, "Nothing changed.", "none");
-  return saved(r.value.update, `Saved version ${r.value.update.version}. It's a draft: an admin sends it from its page.`, "rewritten");
+  return saved(r.value.update, `Saved version ${r.value.update.version}. It's a draft: an admin sends it from its page.`, "rewritten", check.notice);
 }
 
 export const raiseUpdateCanvasKind: CanvasKind<"raise_update"> = {

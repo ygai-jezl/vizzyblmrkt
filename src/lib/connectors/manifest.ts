@@ -110,9 +110,12 @@ export const LIVE_FILTERS = ["page", "id"] as const;
  * crawler visits, AI answers (how a brand shows up in the answers of AI engines) and revenue
  * (money a payments tool took, by day: monthly recurring revenue, paying customers and revenue,
  * which the Raise kit's decks read) and room views (who opened the decks and data rooms a founder
- * shared, and how often: share links with their totals, and each view by a person in the brand).
+ * shared, and how often: share links with their totals, and each view by a person in the brand),
+ * and the cap table (equity.cap_table: a company's equity totals as they stand now, such as fully
+ * diluted shares, the option pool and each round's cash raised, never a holder by name; nothing
+ * reads it by use yet).
  */
-export const USES = ["vizzy.read", "signals.search", "signals.traffic", "signals.bots", "signals.ai_answers", "signals.revenue", "room.views", "files.pick", "files.save"] as const;
+export const USES = ["vizzy.read", "signals.search", "signals.traffic", "signals.bots", "signals.ai_answers", "signals.revenue", "room.views", "equity.cap_table", "files.pick", "files.save"] as const;
 export type ConnectorUse = (typeof USES)[number];
 /**
  * The uses of a files connector, and only of one: files.pick (a person picks their own files in the
@@ -129,18 +132,23 @@ const isFilesUse = (u: ConnectorUse) => (FILES_USES as readonly string[]).includ
  */
 export const LIVE_LIMITS = { maxDays: 93, maxMonths: 13, maxRows: 100, maxListRows: 500, maxBytes: 512 * 1024 } as const;
 
-/**
- * The most rows one read of a stream gives: a list in pages (an MCP cursor) as many as its pages
- * hold at maxRows a page, up to maxListRows; any other stream maxRows.
- */
 /** True when a read of a stream covers days: one read by its own hooks, or an MCP stream whose call takes them. */
 export const takesDaysOf = (stream: { mcp?: { fill?: Record<string, string> } }) =>
   !stream.mcp || Object.values(stream.mcp.fill ?? {}).some((f) => f === "from" || f === "to" || f === "fromTime" || f === "toTime");
 
-export function rowsCapOf(stream: { mcp?: { cursor?: { maxPages: number } } } | undefined): number {
+/**
+ * The most rows one read of a stream gives: a list in pages (an MCP cursor) as many as its pages
+ * hold at maxRows a page, up to maxListRows; any other stream maxRows. A list read whole, for the
+ * cap check alone (HookInput.whole), takes up to MCP_MAX_PAGES pages and CHECK_ROWS rows.
+ */
+export function rowsCapOf(stream: { mcp?: { cursor?: { maxPages: number } } } | undefined, whole = false): number {
   const pages = stream?.mcp?.cursor?.maxPages;
-  return pages ? Math.min(LIVE_LIMITS.maxListRows, pages * LIVE_LIMITS.maxRows) : LIVE_LIMITS.maxRows;
+  if (!pages) return LIVE_LIMITS.maxRows;
+  return whole ? Math.min(CHECK_ROWS, MCP_MAX_PAGES * LIVE_LIMITS.maxRows) : Math.min(LIVE_LIMITS.maxListRows, pages * LIVE_LIMITS.maxRows);
 }
+
+/** The most pages one read of a list follows: its own cap, or MCP_MAX_PAGES when it is read whole for the cap check. */
+export const pagesCapOf = (cursor: { maxPages: number }, whole = false): number => (whole ? MCP_MAX_PAGES : cursor.maxPages);
 
 /** Plain words a person reads: one line, no markup. The house style test checks the words. */
 const Copy = (max = 300) =>
@@ -384,7 +392,12 @@ const McpKeyAuthSchema = z.object({ kind: z.literal("bearer"), field: TokenField
  *   else a client metadata document, else registration on the spot.
  * - `accounts`: for a sign in that can read several accounts (companies, workspaces), the tool that
  *   lists them, where its rows are, each one's id and name, and what the vendor calls one (`noun`,
- *   lower case, such as company; account when left out), for the screens' words. With one, it is picked by itself;
+ *   lower case, such as company; account when left out), for the screens' words. `idPrefix`, when
+ *   the tool lists other kinds of account too and marks the ones a connector reads by a prefix on
+ *   the id: only ids with it are listed, each without it, as the vendor's tools take them. `cap`,
+ *   when the tool lists at most that many accounts unasked (one page, the rest only by a search):
+ *   a list that long may leave some out, so the picker says so, and a saved account missing from
+ *   it isn't taken as gone (the verify stream, when there is one, reads it directly). With one, it is picked by itself;
  *   with several, an admin picks one after signing in. The pick is pinned to the connection and
  *   filled into every call as `account`: every stream's mcp block must fill `account`, and such a
  *   connector has no detail calls (they send only the row's key).
@@ -398,7 +411,16 @@ const McpOAuthSchema = z
     issuer: HttpsUrl,
     client: z.object({ idEnv: EnvName, secretEnv: EnvName.optional(), issuer: HttpsUrl }).strict().optional(),
     accounts: z
-      .object({ tool: ToolName, args: McpArgs.optional(), rows: JsonPath, id: JsonPath, label: JsonPath.optional(), noun: z.string().regex(/^[a-z]{2,20}(?: [a-z]{2,20})?$/, "one or two lower case words").optional() })
+      .object({
+        tool: ToolName,
+        args: McpArgs.optional(),
+        rows: JsonPath,
+        id: JsonPath,
+        idPrefix: z.string().regex(/^[A-Za-z0-9_.:-]{1,40}$/, "a short prefix such as account_id:").optional(),
+        label: JsonPath.optional(),
+        noun: z.string().regex(/^[a-z]{2,20}(?: [a-z]{2,20})?$/, "one or two lower case words").optional(),
+        cap: z.number().int().min(1).max(10_000).optional(),
+      })
       .strict()
       .optional(),
     remove: Copy(200),
@@ -427,23 +449,49 @@ const McpMethodSchema = z
      * the connector's id, so a brand holds one such connection, and a key for another team can't be
      * told apart from the first.
      */
-    verify: z.object({ tool: ToolName, args: McpArgs.optional(), account: JsonPath.optional(), label: JsonPath.optional(), currency: JsonPath.optional() }).strict(),
+    verify: z.object({ tool: ToolName, args: McpArgs.optional(), account: JsonPath.optional(), label: JsonPath.optional(), currency: JsonPath.optional(), stream: z.string().optional() }).strict(),
     /**
-     * Where a refusing tool's text names its reason (a JSON path, such as error.code), and which
+     * Where each read's result names the account it answered for, for a provider that finds an
+     * account by its name as well as its id (so an id sent as text could match another account's
+     * name). A read whose result names another account is refused (account_refused); a result that
+     * names none, or not as text or a number, is refused too (account_unconfirmed), so a wrong path
+     * fails closed on the first read rather than passing unchecked.
+     */
+    accountEcho: JsonPath.optional(),
+    /**
+     * Where a refusing tool's text names its reason (a JSON path, such as error.code, or up to three
+     * tried in order when the provider's docs don't settle which, the first that holds text winning), and which
      * reasons are a plan without the API (plan_refused), a key turned down or missing a read
      * permission (token_refused), a call too many (rate_limited), an item asked for that isn't
-     * there (item_not_found, which leaves the connection's health alone) or the provider's own
-     * fault (provider_error). Any other reason, or a text that isn't JSON, is query_refused. The
-     * provider's words are never kept.
+     * there (item_not_found, which leaves the connection's health alone), a role at the provider
+     * that can't see this read though the login reads the account (role_refused, which leaves
+     * health alone too) or the provider's own fault (provider_error). `account` lists reasons that
+     * mean the account itself can't be read (account_refused: the provider found none, or more
+     * than one, for the account sent), and `accountField` where a refusal names the argument it is
+     * about (up to three paths), the arguments that carry the account and the reasons (`codes`,
+     * such as not found) that make a refusal about one of them account_refused too: a reason about
+     * the argument's shape stays the question refused. Any other reason, or a text that isn't
+     * JSON, is query_refused. The provider's words are never kept.
+     *
+     * The verify block's `stream`, when set, is one of the connector's own streams read once on
+     * Check now and on a pick, for the account: a login that can't read it (a role that can't see
+     * it, or an account the provider doesn't find) is account_refused, so Check now catches a sign
+     * in that reads nothing. A stream whose call takes no days, page or id.
      */
     toolErrors: z
       .object({
-        code: JsonPath,
+        code: z.union([JsonPath, z.array(JsonPath).min(1).max(3)]),
         plan: z.array(z.string().min(1).max(60)).max(5).optional(),
         token: z.array(z.string().min(1).max(60)).max(5).optional(),
         rate: z.array(z.string().min(1).max(60)).max(5).optional(),
         missing: z.array(z.string().min(1).max(60)).max(5).optional(),
+        role: z.array(z.string().min(1).max(60)).max(5).optional(),
         server: z.array(z.string().min(1).max(60)).max(5).optional(),
+        account: z.array(z.string().min(1).max(60)).max(5).optional(),
+        accountField: z
+          .object({ at: z.union([JsonPath, z.array(JsonPath).min(1).max(3)]), names: z.array(ArgName).min(1).max(5), codes: z.array(z.string().min(1).max(60)).min(1).max(5) })
+          .strict()
+          .optional(),
       })
       .strict()
       .optional(),
@@ -457,6 +505,12 @@ const McpMethodSchema = z
 
 /** The most pages one read follows through a tool's cursor, and the most detail calls it makes. */
 export const MCP_MAX_PAGES = 10;
+/**
+ * The most rows a list gives the cap check, read whole (HookInput.whole): a normal company's share
+ * classes, plans, valuations and rounds in full. Every page still counts in the connection's call
+ * budget (safeFetch), and a list that goes on past it is told, never read as whole.
+ */
+export const CHECK_ROWS = 1_000;
 export const MCP_MAX_DETAILS = 20;
 
 /**
@@ -466,6 +520,9 @@ export const MCP_MAX_DETAILS = 20;
  * keys and numbers is in a row. No code per connector: the engine reads any stream from this.
  *
  * - oneRow: the rows path names one object (a link's totals), read as a single row.
+ * - without: a row with a value at this path (anything but missing, null or empty text) is left
+ *   out, so a list's sub items whose numbers a top row already counts (a sub plan whose shares
+ *   come out of its parent's) aren't counted twice. The stream then holds top rows only.
  * - cursor: a list in pages. The engine sends the page's cursor in `arg`, reads the next one at
  *   `next` (none, null or empty is the last page), and follows at most `maxPages` pages or until it
  *   has the rows asked for. A list still going after its last page says the read stopped early.
@@ -496,6 +553,7 @@ export const McpStreamSchema = z
     /** The tool's own decimal places for a currency where they differ from ISO 4217 (Stripe writes ISK and UGX with 2, MGA with none). */
     currencyDigits: z.record(z.string().regex(/^[A-Z]{3}$/), z.number().int().min(0).max(4)).optional(),
     oneRow: z.literal(true).optional(),
+    without: JsonPath.optional(),
     cursor: z.object({ arg: ArgName, next: JsonPath, maxPages: z.number().int().min(2).max(MCP_MAX_PAGES) }).strict().optional(),
     detail: z
       .object({
@@ -518,6 +576,7 @@ export const McpStreamSchema = z
     const fills = Object.values(s.fill ?? {});
     if (new Set(fills).size !== fills.length) ctx.addIssue({ code: "custom", message: "a fill is used twice" });
     if (s.oneRow && (s.cursor || s.more)) ctx.addIssue({ code: "custom", message: "a stream read as one row has no pages (cursor or more)" });
+    if (s.oneRow && s.without) ctx.addIssue({ code: "custom", message: "a stream read as one row leaves no row out (without)" });
     if (s.cursor && s.more) ctx.addIssue({ code: "custom", message: "a list in pages says it has more by its cursor, not more" });
     if (s.cursor) {
       const name = s.cursor.arg;
@@ -787,6 +846,12 @@ export const ConnectorManifestSchema = z
     publisher: z.literal("yougrow"),
     /** The switch that lists it (src/lib/connectors/flags.ts reads it); never a platform switch. */
     switch: ConnectorSwitch,
+    /**
+     * True when a brand may hold only one connection of this connector: a second sign in is refused
+     * with plain words, so the reads of a use never mix two accounts (two companies' cap tables, say).
+     * Signing in again on the connection a brand has stays open.
+     */
+    onePerBrand: z.literal(true).optional(),
     connect: z.array(ConnectMethodSchema).min(1).max(3),
     api: z
       .object({
@@ -872,8 +937,18 @@ export const ConnectorManifestSchema = z
       for (const p of m.produces) if (!p.mcp) ctx.addIssue({ code: "custom", message: `${p.stream} needs an mcp block: the tool it calls and where its rows are` });
       // Sharing one key across an organisation's brands (Connectors 3) isn't built for MCP servers.
       if (m.api.limits.source) ctx.addIssue({ code: "custom", message: "an MCP connector is never shared (limits.source)" });
+      // The verify stream is read once for the account, with nothing else to fill: no days, page or id.
+      if (mcp.verify.stream) {
+        const proving = m.produces.find((p) => p.stream === mcp.verify.stream);
+        const fills = Object.values(proving?.mcp?.fill ?? {});
+        if (!proving?.mcp || takesDaysOf(proving) || fills.some((f) => f === "page" || f === "pageUrl" || f === "id")) {
+          ctx.addIssue({ code: "custom", message: "verify.stream names one of the connector's streams whose call takes no days, page or id" });
+        }
+      }
       // Collecting retries a day until it is read; an item that isn't there would never say so.
       if (mcp.toolErrors?.missing?.length && m.produces.some((p) => p.collect)) ctx.addIssue({ code: "custom", message: "a connector that collects names no missing item codes (toolErrors.missing)" });
+      // Nor a role that can't see a read: it leaves health alone, so a day would be retried forever, without a strike.
+      if (mcp.toolErrors?.role?.length && m.produces.some((p) => p.collect)) ctx.addIssue({ code: "custom", message: "a connector that collects names no role codes (toolErrors.role)" });
       if (mcp.toolErrors?.plan?.length && !m.planNeeded) ctx.addIssue({ code: "custom", message: "a connector whose tools can refuse for the plan says which plan includes the API (planNeeded)" });
     } else {
       for (const hook of [m.verify.hook, ...(m.hooks.live ? [m.hooks.live] : []), ...(m.hooks.accounts ? [m.hooks.accounts] : []), ...(m.hooks.collect ? [m.hooks.collect] : [])]) {

@@ -1,11 +1,12 @@
 import { newestDue, nextAt, planDays } from "../collect/schedule";
-import type { AccountsHook, CollectHook, CollectResult, ConnectorAccount, HookFailure, HookInput, LiveHook, LiveRow, PeopleIn, VerifyHook } from "../handlers/types";
-import { LIVE_LIMITS, mcpAccountNoun, mcpMethod, mcpOAuthOf, rowsCapOf, streamOf, type ConnectorManifest, type McpOAuth, type McpStream, type ProducedStream } from "../manifest";
+import type { AccountsHook, CollectHook, CollectResult, ConnectorAccount, HookFailure, HookInput, LiveHook, LiveHookResult, LiveManyHook, LiveRow, PeopleIn, VerifyHook } from "../handlers/types";
+import type { ReadPeriod } from "../period";
+import { LIVE_LIMITS, mcpAccountNoun, mcpMethod, mcpOAuthOf, pagesCapOf, rowsCapOf, streamOf, type ConnectorManifest, type McpOAuth, type McpStream, type ProducedStream } from "../manifest";
 import type { ConnectorErrorCode } from "../messages";
 import { MEANINGS } from "@/lib/metrics/meanings";
 import { addDays, cappedNote, dayEndInstant, dayStartInstant, daysIn, monthEnd, monthStart, nothingYetNote, resolveWindow, wholeMonths, wholeMonthsNote } from "../period";
 import { withMcpSession, type McpTarget } from "./client";
-import { callArgs, currencyCode, keyText, needsId, needsPage, numberAt, pageUrlOf, placeArg, resultData, rowsLackCurrency, streamRows, valueAt, type FillValues, type RowRules } from "./result";
+import { addTallies, callArgs, currencyCode, keyText, needsId, needsPage, numberAt, pageUrlOf, placeArg, resultData, rowsLackCurrency, streamRows, unreadMeasuresOf, valueAt, type FillValues, type RowRules } from "./result";
 import type { McpSession } from "./client";
 
 /**
@@ -87,9 +88,12 @@ const MAX_ACCOUNTS = 200;
 /**
  * Every account a sign in can read, from its accounts tool: each by its exact id (one line) and its
  * name, and which ids the tool gave as numbers, so calls fill those as numbers. The whole list, so
- * a pick or a check finds any of them; only the picker shows the first MAX_ACCOUNTS.
+ * a pick or a check finds any of them; only the picker shows the first MAX_ACCOUNTS. With the
+ * manifest's idPrefix, only ids that start with it are accounts, each kept without it. `capped`
+ * when the tool's own list reached the manifest's cap, before any was left out, so some may be
+ * missing from it.
  */
-async function accountsIn(session: McpSession, spec: NonNullable<McpOAuth["accounts"]>): Promise<{ ok: true; accounts: ConnectorAccount[]; numbers: ReadonlySet<string> } | HookFailure> {
+async function accountsIn(session: McpSession, spec: NonNullable<McpOAuth["accounts"]>): Promise<{ ok: true; accounts: ConnectorAccount[]; numbers: ReadonlySet<string>; capped: boolean } | HookFailure> {
   const r = await session.callTool(spec.tool, spec.args ? (callArgs({ args: spec.args }, {}) ?? {}) : {});
   if (!r.ok) return r;
   const rows = valueAt(resultData(r.result), spec.rows);
@@ -99,14 +103,16 @@ async function accountsIn(session: McpSession, spec: NonNullable<McpOAuth["accou
   const numbers = new Set<string>();
   for (const row of rows) {
     const raw = valueAt(row, spec.id);
-    const id = keyText(raw);
+    const listed = keyText(raw);
+    if (spec.idPrefix && !listed?.startsWith(spec.idPrefix)) continue;
+    const id = spec.idPrefix ? listed!.slice(spec.idPrefix.length).trim() : listed;
     if (!id || id.length > 200 || seen.has(id)) continue;
     seen.add(id);
     if (typeof raw === "number" && Number.isSafeInteger(raw)) numbers.add(id);
     const label = spec.label ? keyText(valueAt(row, spec.label)) : null;
     accounts.push({ id, label: (label ?? id).slice(0, 60), detail: null });
   }
-  return { ok: true, accounts, numbers };
+  return { ok: true, accounts, numbers, capped: spec.cap !== undefined && rows.length >= spec.cap };
 }
 
 export const mcpAccounts: AccountsHook = async (input, deps) => {
@@ -116,7 +122,9 @@ export const mcpAccounts: AccountsHook = async (input, deps) => {
   if (!spec || !target) return failed("query_refused");
   return withMcpSession(target, deps, async (session) => {
     const r = await accountsIn(session, spec);
-    return r.ok ? { ok: true as const, accounts: r.accounts.slice(0, MAX_ACCOUNTS), more: r.accounts.length > MAX_ACCOUNTS } : r;
+    // More than the picker shows, or a tool list that stopped at its cap: some may not be listed.
+    if (!r.ok) return r;
+    return { ok: true as const, accounts: r.accounts.slice(0, MAX_ACCOUNTS), more: r.capped || r.accounts.length > MAX_ACCOUNTS, ...(r.capped && spec.cap ? { cappedAt: spec.cap } : {}) };
   });
 };
 
@@ -141,12 +149,24 @@ export const mcpVerify: VerifyHook = async (input, deps) => {
       if (!accounts.ok) return accounts;
       if (input.account) {
         const found = accounts.accounts.find((a) => a.id === input.account);
-        return found ? { ok: true as const, account: found.id, label: found.label, ...(accounts.numbers.has(found.id) ? { accountIsNumber: true as const } : {}) } : failed("account_refused");
+        // Not listed: gone, unless the list stopped at its cap, when the verify stream decides.
+        if (!found && !(accounts.capped && method.verify.stream)) return failed("account_refused");
+        // Listed, the tool's own number or text, as the list gives it (never the account saved before a pick); read directly, as the connection keeps it.
+        const isNumber = found ? accounts.numbers.has(found.id) : input.connection.oauth?.accountIsNumber === true;
+        const asListed: HookInput = { ...input, connection: { ...input.connection, oauth: isNumber ? { accountIsNumber: true } : {} } };
+        const proved = await proveRead(session, asListed, method.verify.stream);
+        if (!proved.ok) return proved;
+        return { ok: true as const, account: input.account, label: found?.label ?? input.account, ...(isNumber ? { accountIsNumber: true as const } : {}) };
       }
       const only = accounts.accounts.length === 1 ? accounts.accounts[0]! : null;
-      return only
-        ? { ok: true as const, account: only.id, label: only.label, ...(accounts.numbers.has(only.id) ? { accountIsNumber: true as const } : {}) }
-        : { ok: true as const, account: "" };
+      if (!only) return { ok: true as const, account: "" };
+      // The only one is taken by itself, so it is proved first, as a pick is.
+      const onlyIsNumber = accounts.numbers.has(only.id);
+      const asOnly: HookInput = { ...input, account: only.id, connection: { ...input.connection, oauth: onlyIsNumber ? { accountIsNumber: true } : {} } };
+      const provedOnly = await proveRead(session, asOnly, method.verify.stream);
+      if (provedOnly.ok) return { ok: true as const, account: only.id, label: only.label, ...(onlyIsNumber ? { accountIsNumber: true as const } : {}) };
+      // A login that can't read it waits for a pick, as one that sees several does, and the pick says why.
+      return provedOnly.code === "account_refused" ? { ok: true as const, account: "" } : provedOnly;
     }
     const account = method.verify.account ? accountOf(valueAt(data, method.verify.account)) : input.manifest.id;
     if (!account) return failed("bad_response");
@@ -157,6 +177,39 @@ export const mcpVerify: VerifyHook = async (input, deps) => {
   });
 };
 
+/**
+ * The verify stream's call for the account, its first page only, in the verify's session: a login
+ * whose role can't read it, or whose account the provider doesn't find, is account_refused, so
+ * Check now and a pick catch a sign in that would read nothing. Ok with no stream named.
+ */
+async function proveRead(session: McpSession, input: HookInput, streamId: string | undefined): Promise<{ ok: true } | HookFailure> {
+  const block = streamId ? streamOf(input.manifest, streamId)?.mcp : undefined;
+  if (!block) return { ok: true };
+  // The stream takes no days (the schema says so), so the day given is never sent.
+  const day = new Date().toISOString().slice(0, 10);
+  const args = callArgs(block, fillsFor(input, day, day, LIVE_LIMITS.maxRows, undefined));
+  if (!args) return failed("query_refused");
+  const r = await session.callTool(block.tool, args);
+  if (!r.ok) return r.code === "role_refused" || r.code === "item_not_found" ? failed("account_refused") : r;
+  const echo = echoProblem(input, resultData(r.result));
+  return echo ? failed(echo) : { ok: true };
+}
+
+/**
+ * Why a read's result can't be shown for the account asked for, where the manifest says each result
+ * names it (accountEcho): another account named (a provider that finds an account by name as well
+ * as id may answer for another) is account_refused; none named, or not as text or a number, is
+ * account_unconfirmed, so a wrong path shows on the first read rather than passing unchecked. Null
+ * when it names the account, or with no accountEcho or no account yet.
+ */
+function echoProblem(input: Pick<HookInput, "manifest" | "account">, data: unknown): ConnectorErrorCode | null {
+  const path = mcpMethod(input.manifest)?.accountEcho;
+  if (!path || !input.account) return null;
+  const echoed = keyText(valueAt(data, path));
+  if (echoed === null) return "account_unconfirmed";
+  return echoed.toLowerCase() === input.account.toLowerCase() ? null : "account_refused";
+}
+
 /** The stream's key that joins on day, when it has one. */
 const dayKeyOf = (stream: ProducedStream) => Object.entries(stream.joins).find(([, shared]) => shared === "day")?.[0] ?? null;
 
@@ -165,7 +218,7 @@ const dayKeyOf = (stream: ProducedStream) => Object.entries(stream.joins).find((
  * writes numbers, and, for a stream with money, where each row's currency is (the account's own
  * for a row that names none).
  */
-function rulesOf(stream: ProducedStream, account: string, accountCurrency: string | null = null): RowRules {
+function rulesOf(stream: ProducedStream, account: string, accountCurrency: string | null = null, keepUnpriced = false): RowRules {
   const joined = (key: string) => new Set(Object.entries(stream.joins).filter(([, shared]) => shared === key).map(([k]) => k));
   const block = stream.mcp;
   const money = new Set(stream.measures.filter((k) => MEANINGS[k as keyof typeof MEANINGS]?.unit === "money"));
@@ -176,7 +229,9 @@ function rulesOf(stream: ProducedStream, account: string, accountCurrency: strin
     account,
     timeZone: stream.timeZone ?? "UTC",
     ...(block?.numbersAsText ? { numbersAsText: true } : {}),
-    ...(block?.currency ? { money: { currencyKey: block.currency, measures: money, minorUnits: block.minorUnits === true, ...(block.currencyDigits ? { digits: block.currencyDigits } : {}), accountCurrency } } : {}),
+    ...(block?.currency
+      ? { money: { currencyKey: block.currency, measures: money, minorUnits: block.minorUnits === true, ...(block.currencyDigits ? { digits: block.currencyDigits } : {}), accountCurrency, ...(keepUnpriced ? { keepUnpriced } : {}) } }
+      : {}),
   };
 }
 
@@ -219,16 +274,26 @@ function nextCursor(data: unknown, path: string): string | null {
  * until it ends, `limit` rows are in, or its page cap. Each page's data, and whether the list still
  * went on after the last page read (stopped early) or after the rows asked for (more).
  */
-async function callPages(session: McpSession, block: McpStream, args: Record<string, unknown>, limit: number): Promise<{ ok: true; pages: unknown[]; stoppedEarly: boolean; more: boolean } | HookFailure> {
+async function callPages(
+  session: McpSession,
+  block: McpStream,
+  args: Record<string, unknown>,
+  limit: number,
+  otherAccount: (data: unknown) => ConnectorErrorCode | null = () => null,
+  whole = false,
+): Promise<{ ok: true; pages: unknown[]; stoppedEarly: boolean; more: boolean } | HookFailure> {
   const first = await session.callTool(block.tool, args);
   if (!first.ok) return first;
   const pages = [resultData(first.result)];
+  // A page that answers for another account than the one asked for, or doesn't say, gives nothing (accountEcho).
+  const echo = otherAccount(pages[0]);
+  if (echo) return failed(echo);
   const paging = block.cursor;
   if (!paging) return { ok: true, pages, stoppedEarly: false, more: false };
   let rows = countRows(pages[0], block);
   let cursor = nextCursor(pages[0], paging.next);
   const seen = new Set<string>();
-  while (cursor && rows < limit && pages.length < paging.maxPages) {
+  while (cursor && rows < limit && pages.length < pagesCapOf(paging, whole)) {
     // A cursor too long to send whole: stop, saying the list may go on.
     if (cursor.length > MAX_CURSOR) return { ok: true, pages, stoppedEarly: false, more: true };
     seen.add(cursor);
@@ -237,6 +302,8 @@ async function callPages(session: McpSession, block: McpStream, args: Record<str
     const r = await session.callTool(block.tool, next);
     if (!r.ok) return r;
     const data = resultData(r.result);
+    const pageEcho = otherAccount(data);
+    if (pageEcho) return failed(pageEcho);
     const after = nextCursor(data, paging.next);
     // A cursor named again means the server isn't paging (it may be answering the first page again):
     // that page is left out, and the list may go on.
@@ -325,17 +392,42 @@ async function accountCurrencyOf(session: McpSession, manifest: ConnectorManifes
   return r.ok ? currencyCode(valueAt(resultData(r.result), method.verify.currency)) : null;
 }
 
+/** Days oldest first, a row with no day after every dated one (sort is stable, so those keep the tool's order). */
+function byDayThenNone(a: unknown, b: unknown): number {
+  const da = typeof a === "string" ? a : null;
+  const db = typeof b === "string" ? b : null;
+  if (da === null || db === null) return da === db ? 0 : da === null ? 1 : -1;
+  return da.localeCompare(db);
+}
+
 /** Takes the days of a call, as days or as their first and last moments: whether a stream's numbers are for the days read or as they stand. */
 const takesDays = (block: McpStream) => Object.values(block.fill ?? {}).some((f) => f === "from" || f === "to" || f === "fromTime" || f === "toTime");
 
-export const mcpLive: LiveHook = async (input, deps) => {
+/** A live read worked out before any call: where it reads, what it sends, or its answer already (nothing to read yet). */
+type LivePlan =
+  | { done: LiveHookResult }
+  | {
+      done?: undefined;
+      stream: ProducedStream;
+      block: McpStream;
+      args: Record<string, unknown>;
+      limit: number;
+      dated: boolean;
+      byMonth: boolean;
+      lastComplete: string;
+      window: { from: string; to: string; capped?: boolean };
+      monthsChanged: boolean;
+      period: ReadPeriod;
+    };
+
+/** One live read's window, arguments and early answers, as mcpLive works them out. Pure. */
+function planLive(input: LiveInput): LivePlan {
   const { query, manifest } = input;
   const stream = streamOf(manifest, query.stream);
   const block = stream?.mcp;
-  const target = targetOf(input);
-  if (!stream || !block || !target || !stream.liveBy.includes(query.by)) return failed("query_refused");
-  if (needsPage(block) && !query.page) return failed("query_refused");
-  if (needsId(block) && !query.id) return failed("query_refused");
+  if (!stream || !block || !targetOf(input) || !stream.liveBy.includes(query.by)) return { done: failed("query_refused") };
+  if (needsPage(block) && !query.page) return { done: failed("query_refused") };
+  if (needsId(block) && !query.id) return { done: failed("query_refused") };
   const lastComplete = addDays(input.today, -Math.max(1, stream.lagDays));
   const asked = resolveWindow(query, lastComplete);
   const byMonth = query.by === "month";
@@ -346,47 +438,122 @@ export const mcpLive: LiveHook = async (input, deps) => {
   if (window.empty && dated) {
     const from = byMonth ? monthStart(asked.from) : window.from;
     const to = byMonth ? monthEnd(asked.to) : window.to;
-    return { ok: true, rows: [], notes: [nothingYetNote(manifest.name, from, to, lastComplete)], period: { from, to, timeZone: stream.timeZone ?? "UTC", finalThrough: null }, more: false };
+    return { done: { ok: true, rows: [], notes: [nothingYetNote(manifest.name, from, to, lastComplete)], period: { from, to, timeZone: stream.timeZone ?? "UTC", finalThrough: null }, more: false } };
   }
   const period = { from: window.from, to: window.to, timeZone: stream.timeZone ?? "UTC", finalThrough: window.empty ? null : window.to };
-  const limit = Math.min(query.limit, rowsCapOf(stream));
+  // The cap check reads a list whole, whatever rows it asked for (HookInput.whole).
+  const limit = input.whole ? rowsCapOf(stream, true) : Math.min(query.limit, rowsCapOf(stream));
   const args = callArgs(block, fillsFor(input, window.from, window.to, limit, query.page, stream.timeZone ?? "UTC", query.id));
-  if (!args) return failed("query_refused");
+  if (!args) return { done: failed("query_refused") };
+  return { stream, block, args, limit, dated, byMonth, lastComplete, window, monthsChanged: !!months?.changed, period };
+}
 
-  // One session: the stream's call (page by page for a list with a cursor), the account's currency
-  // only when a row names none, then any detail calls.
-  const rules = (currency: string | null) => ({ ...rulesOf(stream, input.account, currency), ...(stream.at ? { atKey: stream.at } : {}) });
-  const r = await withMcpSession(target, deps, async (session) => {
-    const called = await callPages(session, block, args, limit);
-    if (!called.ok) return called;
-    const accountCurrency = called.pages.some((data) => rowsLackCurrency(data, block)) ? await accountCurrencyOf(session, manifest) : null;
-    const read = called.pages.map((data) => streamRows(data, block, rules(accountCurrency)));
-    // Rows that aren't where the manifest says, on any page, give none.
-    if (read.some((page) => page === null)) return { ok: true as const, mapped: null, details: [] as string[], stoppedEarly: false };
-    const mapped = { rows: read.flatMap((page) => page!.rows), more: called.more || read.some((page) => page!.more) };
-    // Newest first for events, before the details pick each person's latest.
-    if (stream.at) mapped.rows.sort((a, b) => String(b[stream.at!] ?? "").localeCompare(String(a[stream.at!] ?? "")));
-    const details = await addDetails(session, mapped.rows.slice(0, limit), stream, manifest.name, input.people);
-    return { ok: true as const, mapped, details, stoppedEarly: called.stoppedEarly };
-  });
+type InSession = { ok: true; mapped: { rows: LiveRow[]; more: boolean; unpriced: boolean; unread: boolean; unreadMeasures: string[] } | null; details: string[]; stoppedEarly: boolean } | HookFailure;
+
+/**
+ * One planned read in an open session: the stream's call (page by page for a list with a cursor),
+ * the account's currency only when a row names none, then any detail calls.
+ */
+async function readInSession(session: McpSession, input: LiveInput, plan: Exclude<LivePlan, { done: LiveHookResult }>): Promise<InSession> {
+  const { stream, block, args, limit } = plan;
+  const rules = (currency: string | null) => ({ ...rulesOf(stream, input.account, currency, input.keepUnpriced === true), ...(stream.at ? { atKey: stream.at } : {}) });
+  const called = await callPages(session, block, args, limit, (data) => echoProblem(input, data), input.whole === true);
+  if (!called.ok) return called;
+  const accountCurrency = called.pages.some((data) => rowsLackCurrency(data, block)) ? await accountCurrencyOf(session, input.manifest) : null;
+  const read = called.pages.map((data) => streamRows(data, block, rules(accountCurrency)));
+  // Rows that aren't where the manifest says, on any page, give none.
+  if (read.some((page) => page === null)) return { ok: true, mapped: null, details: [], stoppedEarly: false };
+  // Unread when some page has rows none of which holds a number at its path, and no page has one that does.
+  const unread = read.some((page) => page!.unread) && read.every((page) => page!.unread || !page!.rows.length);
+  // Each measure judged on its own across every page: one no row reads is flagged, though the others are read.
+  const unreadMeasures = unread ? [] : unreadMeasuresOf(read.reduce((all, page) => addTallies(all, page!.tally), {}));
+  const mapped = { rows: read.flatMap((page) => page!.rows), more: called.more || read.some((page) => page!.more), unpriced: read.some((page) => page!.unpriced), unread, unreadMeasures };
+  // Newest first for events, before the details pick each person's latest.
+  if (stream.at) mapped.rows.sort((a, b) => String(b[stream.at!] ?? "").localeCompare(String(a[stream.at!] ?? "")));
+  const details = await addDetails(session, mapped.rows.slice(0, limit), stream, input.manifest.name, input.people);
+  return { ok: true, mapped, details, stoppedEarly: called.stoppedEarly };
+}
+
+/** A planned read's answer from what the session read: its notes, and its rows in their order. Pure. */
+function finishLive(input: LiveInput, plan: Exclude<LivePlan, { done: LiveHookResult }>, r: InSession): LiveHookResult {
   if (!r.ok) return r;
+  const { manifest, query } = input;
+  const { stream, block, dated, byMonth, lastComplete, window, period } = plan;
   const mapped = r.mapped;
   const notes: string[] = [];
-  if (months?.changed) notes.push(wholeMonthsNote(manifest.name, window.from, window.to));
+  if (plan.monthsChanged) notes.push(wholeMonthsNote(manifest.name, window.from, window.to));
   else if (dated && window.capped) notes.push(cappedNote(manifest.name, lastComplete));
   if (!dated) notes.push(stream.shape === "numbers" ? asTheyStandNote(manifest.name) : listedNowNote(manifest.name));
-  if (!mapped) return { ok: true, rows: [], notes: [...notes, noRowsNote(manifest.name)], period, more: false };
-  if (r.stoppedEarly && block.cursor) notes.push(stoppedEarlyNote(manifest.name, block.cursor.maxPages));
+  if (!mapped) return { ok: true, rows: [], notes: [...notes, noRowsNote(manifest.name)], period, more: false, unreadShape: true };
+  if (r.stoppedEarly && block.cursor) notes.push(stoppedEarlyNote(manifest.name, pagesCapOf(block.cursor, input.whole === true)));
   notes.push(...r.details);
-  if (block.currency && mapped.rows.some((row) => row[block.currency!] === null)) notes.push(noCurrencyNote(manifest.name, mcpOAuthOf(manifest) ? { noun: mcpAccountNoun(manifest) ?? "account" } : undefined));
+  // Only when an amount was dropped for want of its currency: a row with no amount (an empty list, a null) needs no note.
+  if (block.currency && mapped.unpriced) notes.push(noCurrencyNote(manifest.name, mcpOAuthOf(manifest) ? { noun: mcpAccountNoun(manifest) ?? "account" } : undefined));
   const dayKey = dayKeyOf(stream);
   // Days or months oldest first, and only those read (a month's row is keyed by its first day);
-  // anything else in the tool's own order (events newest first).
+  // anything else in the tool's own order (events newest first). A stream whose call takes no days
+  // gives its numbers as they stand now, so none is cut to the days asked: each row keeps its own
+  // day, oldest first, and a row with none comes after, in the tool's order.
   const rows: LiveRow[] =
     (query.by === "day" || byMonth) && dayKey
-      ? mapped.rows.filter((row) => typeof row[dayKey] === "string" && row[dayKey]! >= window.from && row[dayKey]! <= window.to).sort((a, b) => String(a[dayKey]).localeCompare(String(b[dayKey])))
+      ? dated
+        ? mapped.rows.filter((row) => typeof row[dayKey] === "string" && row[dayKey]! >= window.from && row[dayKey]! <= window.to).sort((a, b) => String(a[dayKey]).localeCompare(String(b[dayKey])))
+        : [...mapped.rows].sort((a, b) => byDayThenNone(a[dayKey], b[dayKey]))
       : mapped.rows;
-  return { ok: true, rows, notes, period, more: mapped.more };
+  // Rows with none of the stream's numbers where the manifest says are flagged, and so is each measure no row reads, the rows and notes kept as they are.
+  return {
+    ok: true,
+    rows,
+    notes,
+    period,
+    more: mapped.more,
+    ...(block.currency && mapped.unpriced ? { unpriced: true as const } : {}),
+    ...(mapped.unread ? { unreadShape: true as const } : {}),
+    ...(mapped.unreadMeasures.length ? { unreadMeasures: mapped.unreadMeasures } : {}),
+  };
+}
+
+type LiveInput = Parameters<LiveHook>[0];
+
+export const mcpLive: LiveHook = async (input, deps) => {
+  const plan = planLive(input);
+  if (plan.done) return plan.done;
+  const r = await withMcpSession(targetOf(input)!, deps, (session) => readInSession(session, input, plan));
+  return finishLive(input, plan, r);
+};
+
+/**
+ * Failures that belong to one stream's read: the others in the session still go on. Any other
+ * failure (the key, the pace, the account, the provider or the network) is the whole session's,
+ * so the streams after it aren't asked and give the same failure.
+ */
+const ONE_STREAM: ReadonlySet<ConnectorErrorCode> = new Set(["role_refused", "item_not_found", "query_refused", "bad_response", "tool_missing", "account_unconfirmed"]);
+
+/**
+ * Several streams of one connection read in one session (one initialize, one close), in the
+ * order asked: a feature that needs numbers from several streams spends one session's requests on
+ * them, not one session each. Each read gives its own answer. Every input names the same
+ * connection, account and key.
+ */
+export const mcpLiveMany: LiveManyHook = async (inputs, deps) => {
+  const plans = inputs.map(planLive);
+  const out: LiveHookResult[] = plans.map((p) => p.done ?? failed("query_refused"));
+  const pending = plans.flatMap((p, i) => (p.done ? [] : [i]));
+  if (!pending.length) return out;
+  const target = targetOf(inputs[pending[0]!]!)!;
+  const r = await withMcpSession(target, deps, async (session) => {
+    let stop: HookFailure | null = null;
+    for (const i of pending) {
+      const plan = plans[i] as Exclude<LivePlan, { done: LiveHookResult }>;
+      const read: InSession = stop ?? (await readInSession(session, inputs[i]!, plan));
+      if (!read.ok && !ONE_STREAM.has(read.code)) stop = read;
+      out[i] = finishLive(inputs[i]!, plan, read);
+    }
+    return { ok: true as const };
+  });
+  // The session didn't open: every read waiting on it gives that failure.
+  if (!r.ok) for (const i of pending) out[i] = r;
+  return out;
 };
 
 export const mcpCollect: CollectHook = async (input, deps) => {
@@ -412,6 +579,8 @@ export const mcpCollect: CollectHook = async (input, deps) => {
 
   const r = await withMcpSession(target, deps, (session) => session.callTool(block.tool, args));
   if (!r.ok) return { ...base, failure: r };
+  const echo = echoProblem(input, resultData(r.result));
+  if (echo) return { ...base, failure: failed(echo) };
   const mapped = streamRows(resultData(r.result), block, rulesOf(stream, input.account));
   // Rows that aren't where the manifest says are never kept as days with no numbers.
   if (!mapped) return { ...base, failure: failed("bad_response") };

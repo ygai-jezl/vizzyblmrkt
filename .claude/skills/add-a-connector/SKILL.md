@@ -62,7 +62,16 @@ auth: {
   `hooks.accounts: "mcp.accounts"`. The brand picks one, and `noun` is what the screens call it
   (`account` when left out). Every stream's `mcp.fill` then fills `account`, a stream can't
   have `detail`, and `verify` can't name a `currency`: those calls can't name the account picked.
-  `verify` can't name an `account` either: the account comes from the accounts tool.
+  `verify` can't name an `account` either: the account comes from the accounts tool. When the tool
+  lists other kinds of account too, and marks the ones the connector reads by a prefix on the id,
+  `idPrefix` keeps only those, each without the prefix, as the vendor's tools take them. `cap`
+  is the most the tool lists unasked (the rest only by a search): the picker then says some may be
+  missing, and a saved account missing from that list isn't taken as gone.
+- Only the person who signed in lists or picks the accounts: the list is everything their login sees.
+- `accountEcho` names where each read's result says which account it answered for, for a vendor
+  that finds an account by name as well as id: a read for another is refused (account_refused).
+- `verify.stream` names one of the connector's own streams (no days, page or id) read once on
+  Check now and on a pick, so a login that can't read it is caught there.
 - `remove`: one sentence on where the brand removes YouGrow at the vendor, shown on Disconnect.
 - A connector that signs in to its MCP server lists that method alone: never beside `oauth_pkce`
   (Sign in with Google), since the start route chooses the sign in by connector.
@@ -115,6 +124,8 @@ produces: [{
 - A list in pages names its `cursor` (the argument it sends, the path to the next one, at most 10
   pages); it then lists up to 500 rows a read. `oneRow` reads an object as one row. `detail` makes
   one more call per row for numbers the list lacks, at most 20 a read, the newest per `latestPer`.
+  `without` leaves out rows with a value at a path, so sub items a top row already counts (a sub
+  plan whose shares come from its parent) aren't added twice.
 - Besides numbers, a stream can be `records` (the tool's own things, no numbers) or `events` (rows
   that name one person by email and say when, in `at`). A stream with a key that joins on `person`
   is `personal`, with a `personal` shares line: it is offered only while
@@ -122,7 +133,14 @@ produces: [{
   the server (`src/lib/connectors/people.ts`), so no email leaves. Vizzy's generic reads take
   numbers only.
 - `toolErrors` says where a refusing tool names its reason, and which reasons mean a plan without
-  the API (with `planNeeded`), a refused key, slow down, or an item that isn't there.
+  the API (with `planNeeded`), a refused key, slow down, an item that isn't there, or a role at the
+  vendor that can't see one read (`role`, which leaves the connection well, and which a connector
+  that collects can't list). `account` lists reasons that mean the account itself can't be read,
+  and `accountField` where a refusal names its argument, which arguments carry the account and
+  which reasons there (not found, say) are about the account, never the argument's shape: both are
+  account_refused, which needs attention. With `accountEcho`, an answer that names no account is
+  account_unconfirmed and isn't shown. When the vendor's docs don't settle where the
+  reason is, `code` lists up to three paths, tried in order.
 - An MCP stream is collected by day only, one row of totals a day, and at most one stream is
   collected. A day the tool doesn't list is kept with no numbers, never as zero.
 - The schema refuses an MCP connector with hooks of its own, a server off its hosts, a stream with
@@ -142,8 +160,10 @@ one (`get_connected_numbers`).
 `uses` names the kinds of data it gives, from `USES` in `src/lib/connectors/manifest.ts`
 (`vizzy.read`, `signals.search`, `signals.traffic`, `signals.bots`, `signals.ai_answers`). A
 feature asks `readByUse(ctx, use, { measures, by, period })` and gets rows by shared key and
-meaning, from connections that feed planning only. Add a use when a new kind of data needs one;
-never import a manifest into a feature.
+meaning, from connections that feed planning only. A feature that needs numbers several streams
+give adds `across: true`: each number's first stream is read, all of one connection's in one read
+(one MCP session, one outcome on its health), so count a whole read's requests against
+`api.limits`. Add a use when a new kind of data needs one; never import a manifest into a feature.
 
 ## 6. What it shares, in plain words
 

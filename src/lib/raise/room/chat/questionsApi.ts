@@ -5,6 +5,7 @@ import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasConte
 import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
 import { answerProblemFrom } from "@/lib/raise/said/faqApi";
+import { capTableCheck, capTableIssueLines, type CapMatchDeps } from "@/lib/raise/capTableMatch";
 import { gapsIn } from "./answerForm";
 import { readFaq, sameQuestion, type FaqQuestion } from "@/lib/raise/said/faq";
 import { readFieldList } from "@/lib/audience/fieldList";
@@ -46,6 +47,8 @@ export interface QuestionsApiDeps extends ChatAccessDeps {
   loadTenant?: (id: string) => Promise<Tenant | null>;
   rateLimited?: (subject: string) => Promise<boolean>;
   forget?: (tenantId: string) => void;
+  /** The cap table match's read (tests pass their own). */
+  capTable?: CapMatchDeps;
 }
 
 const json = (status: number, body: unknown) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
@@ -349,6 +352,10 @@ export async function roomQuestionsAgentChange(ctx: TenantContext, raw: unknown,
   const faqAnswers = (await readFaq(ctx, deps.db).catch(() => [])).filter(approvedAnswer).map((f) => f.answer!);
   const problem = await answerProblemFrom(ctx, body.data.answer, faqAnswers, { db: deps.db });
   if (problem) return { status: 400, body: { error: problem } };
+  // Nor one of the brand's own cap table figures, unless the draft before had it (capTableMatch.ts). The
+  // investor's question is theirs, never the brand's, so a figure it holds never lets one through.
+  const check = await capTableCheck(ctx, { places: [{ where: "answer", text: body.data.answer }], before: [{ where: "answer", text: row.draft?.text ?? "" }] }, { db: deps.db, ...deps.capTable });
+  if (check.issues.length) return { status: 400, body: { error: check.issues[0]!.code, issues: capTableIssueLines(check.issues) } };
   const r = await draftRoomAnswer(ctx, row.id, body.data.answer, { db: deps.db, ...(deps.now ? { now: deps.now } : {}), made: deps.made ?? null });
   if (!r.ok) return refused(r.error);
   forget(ctx, deps);
@@ -358,6 +365,8 @@ export async function roomQuestionsAgentChange(ctx: TenantContext, raw: unknown,
     body: {
       draft: { id: r.row.id, answer: r.row.draft?.text ?? null },
       gaps,
+      // The cap table tool couldn't be read: the draft is kept, and capNotice tells the person its numbers went unchecked.
+      ...(check.notice ? { capNotice: check.notice } : {}),
       note:
         "Drafted on the question. A person checks it in Answer it on the investor's page; only then does it reach their page, and the FAQ only in words they confirm. " +
         (gaps ? `It has ${gaps} [Add: ...] gap${gaps === 1 ? "" : "s"} the founder must fill before it can be sent: tell them what each needs.` : "Any fact the decks or FAQ answers don't show must be an [Add: ...] gap, never your own."),

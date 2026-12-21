@@ -509,7 +509,7 @@ A brand's link to an outside source of numbers, such as a Cloudflare zone, a Sea
   - Gap: a files connection's own id is derived from its brand and the Google account it signed in with, so someone who already knows both (the brand's id and that person's Google id, which Drive shows on any file they share) can recognise whose account it is; the id stays on the record after Disconnect and the purge
 - Export: none. A sealed secret and its settings, never exported.
 - Search: none. Credentials and settings, never searched.
-- Numbers: `cfRequests`, `cfPageViews`, `cfVisits`, `cfUniqueVisitors`, `searchClicks`, `searchImpressions`, `searchCtr`, `searchPosition`, `merged`, `ga4Sessions`, `ga4ActiveUsers`, `ga4Views`, `ga4KeyEvents`, `aiShareOfVoice`, `aiMentions`, `aiRank`, `aiSentiment`, `promptEngines`, `promptBrandMentions`, `promptCompetitors`, `promptCitations`, `aiCitations`, `aiCitationShare`, through `read_connected_live`
+- Numbers: `cfRequests`, `cfPageViews`, `cfVisits`, `cfUniqueVisitors`, `searchClicks`, `searchImpressions`, `searchCtr`, `searchPosition`, `merged`, `ga4Sessions`, `ga4ActiveUsers`, `ga4Views`, `ga4KeyEvents`, `aiShareOfVoice`, `aiMentions`, `aiRank`, `aiSentiment`, `promptEngines`, `promptBrandMentions`, `promptCompetitors`, `promptCitations`, `aiCitations`, `aiCitationShare`, `capFullyDiluted`, `capAuthorizedShares`, `capPoolReserved`, `capPoolAvailable`, `capFmvPerShare`, `capCashRaised`, `capCashRaisedEntries`, `capPostMoney`, `capConvertiblesInvested`, `capNotesOutstanding`, `capSafeCount`, through `read_connected_live`
 
 ### Organisation connection (`organisation_connection`)
 

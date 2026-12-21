@@ -209,6 +209,21 @@ describe("collecting one connection", () => {
     expect(isDue(conn, NOW)).toBe(false);
   });
 
+  it("counts a listed host that leads to a private network toward Stopped and health, exactly as the network", async () => {
+    for (const [cause, code] of [[new Error("ssrf_blocked:10.0.0.7"), "address_private"], [new Error("connect ECONNREFUSED 203.0.113.9:443"), "network"]] as const) {
+      db = new FakeFirestore();
+      await seedCloudflare();
+      const lost = async (): Promise<Response> => {
+        throw new TypeError("fetch failed", { cause });
+      };
+      const r = await run(lost);
+      expect(r).toMatchObject({ status: "failed", code });
+      const conn = await load(CF);
+      expect(conn.health).toMatchObject({ state: "check", failures: 1, lastErrorCode: code });
+      expect(conn.collect?.failedSince).toBe(NOW.toISOString());
+    }
+  });
+
   it("collects Search Console's final days, probing again in 2 hours when no new day shows", async () => {
     await seedSearchConsole({ collect: { ...DataConnectionSchema.shape.collect.unwrap().parse({}), lastDay: "2026-11-20", backfilledTo: "2026-08-23", finalThrough: "2026-11-20", filled: true } });
     const same = routedTransport((c) => ((c.body.dimensions as string[])[0] === "date" ? answer(scDays([{ day: "2026-11-20", clicks: 3, impressions: 90 }])) : answer(scRows([]))));

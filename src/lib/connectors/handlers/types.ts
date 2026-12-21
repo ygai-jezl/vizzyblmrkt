@@ -21,6 +21,17 @@ export interface HookInput {
   token: string;
   /** Which people a personal stream names are the brand's own, so calls spent on a person go only to them (the service gives it). */
   people?: PeopleIn;
+  /**
+   * Keep an amount of money whose currency can't be read, in any currency ("*"), instead of leaving
+   * it out: only for the cap check, which matches it in any currency (the service sets it).
+   */
+  keepUnpriced?: boolean;
+  /**
+   * Read a list whole: up to MCP_MAX_PAGES pages and CHECK_ROWS rows, whatever the stream's own page
+   * cap and the rows asked: only for the cap check, so a normal company's lists are checked in full
+   * (the service sets it). A list that still goes on comes back with `more`.
+   */
+  whole?: boolean;
 }
 
 /** Of the values a personal stream names (emails), those that are one of the brand's people. */
@@ -71,10 +82,19 @@ export type LiveRow = Record<string, string | number | null>;
  * - notes: plain words, each dated where it is about days;
  * - period: the days actually read, in the provider's time zone;
  * - totals: the provider's own totals for the period, by measure, where it gives them;
- * - more: the provider has rows this answer leaves out.
+ * - more: the provider has rows this answer leaves out;
+ * - unreadShape: the provider answered, but not in the shape the manifest reads: the rows aren't
+ *   where it says (rows is empty and its note says so), or there are rows but none holds any of the
+ *   stream's numbers where it says (rows as read, every number null). A flag, so no reader has to
+ *   match the note's words. An empty list is never flagged. A null, or a null or empty object on the
+ *   way to a number, is the provider saying it has nothing, never a shape it doesn't read;
+ * - unreadMeasures: when the shape as a whole is read, the measures no row reads, each judged on
+ *   its own: absent on every row, holding something that isn't a number or nothing on any row, or
+ *   money whose every amount was left out for want of a currency (their numbers are null). Absent
+ *   when there are none, and never for an empty list.
  */
 export type LiveHookResult =
-  | { ok: true; rows: LiveRow[]; notes: string[]; period: ReadPeriod; totals?: Record<string, number | null>; more?: boolean }
+  | { ok: true; rows: LiveRow[]; notes: string[]; period: ReadPeriod; totals?: Record<string, number | null>; more?: boolean; unpriced?: true; unreadShape?: true; unreadMeasures?: string[] }
   | HookFailure;
 
 /** One thing a signed in connection can read, for the picker: a site, a property. */
@@ -88,12 +108,20 @@ export interface ConnectorAccount {
 }
 
 /** more: the provider listed more than the picker shows. */
-export type AccountsResult = { ok: true; accounts: ConnectorAccount[]; more: boolean } | HookFailure;
+/** cappedAt: the tool's own list stopped at this many accounts (counting kinds the picker leaves out), so some may be missing. */
+export type AccountsResult = { ok: true; accounts: ConnectorAccount[]; more: boolean; cappedAt?: number } | HookFailure;
 
 export type VerifyHook = (input: HookInput, deps: ConnectorFetchDeps) => Promise<VerifyResult>;
 export type AccountsHook = (input: HookInput, deps: ConnectorFetchDeps) => Promise<AccountsResult>;
 /** `today` is the day it is now in the stream's time zone (UTC for a stream without one). */
 export type LiveHook = (input: HookInput & { query: LiveQuery; today: string }, deps: ConnectorFetchDeps) => Promise<LiveHookResult>;
+
+/**
+ * Several live reads of one connection at once, each its own answer in the order asked: for a
+ * hook that can read them all over one connection to the provider (one MCP session), so a feature
+ * asking for several streams spends one session's requests.
+ */
+export type LiveManyHook = (inputs: Array<HookInput & { query: LiveQuery; today: string }>, deps: ConnectorFetchDeps) => Promise<LiveHookResult[]>;
 
 // --- Collecting (Connectors 2, ADR-0012) ----------------------------------------------------------
 

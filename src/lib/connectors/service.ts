@@ -11,16 +11,16 @@ import { can, feedsPlanning, grantsCode, normaliseGrants, type ConnectorActor } 
 import { searchConsoleManifest } from "./manifests/searchConsole";
 import { stopPlanningFrom } from "./signals/reconcile";
 import { dropAiAnswersPicks } from "./signals/aiAnswersPicks";
-import { COLLECT_FAILED_DAYS, healthAfterFailure, healthAfterSuccess, healthyAt, isCallPaused, shownState } from "./health";
+import { acrossOutcome, COLLECT_FAILED_DAYS, healthAfterFailure, healthAfterSuccess, healthyAt, isCallPaused, shownState } from "./health";
 import { ACCOUNT_HOOKS, VERIFY_HOOKS } from "./handlers";
-import type { ConnectorAccount, HookFailure } from "./handlers/types";
-import { checkLiveRequest, lagWords, readLive, type LiveAnswer } from "./live";
+import type { ConnectorAccount, HookFailure, LiveQuery } from "./handlers/types";
+import { checkLiveRequest, lagWords, readLive, readLiveMany, type LiveAnswer } from "./live";
 import { collectedStream, givesFiles, keepsWords, mcpAccountNoun, mcpMethod, mcpOAuthOf, pastedFieldsOf, shareMethod, rowsCapOf, streamOf, takesDaysOf, tokenMethod, type ConnectMethodName, type ConnectorIcon, type ConnectorManifest } from "./manifest";
 import { brandPeople, matchPeople } from "./people";
 import { addDays, daysIn, laterDay, todayIn } from "./period";
 import { PICKER_NOT_FILES, PICKER_NOT_YOURS, PICKER_UNCONFIGURED, pickerSettings, SAVE_NOT_FILES, SAVE_NOT_YOURS, type PickerAccess } from "./picker";
 import { oldestAlive } from "./snapshots";
-import { PEOPLE_UNAVAILABLE, connectorMessage, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, planRefusedMessage, productName, sourceBrokenMessage, tokenRefusedMessage, type ConnectorErrorCode, KEPT_AT_GOOGLE_MESSAGE, mcpKeptMessage, mcpKeptUncheckedMessage } from "./messages";
+import { PEOPLE_UNAVAILABLE, connectorMessage, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, planRefusedMessage, productName, signerPicksMessage, sourceBrokenMessage, tokenRefusedMessage, type ConnectorErrorCode, KEPT_AT_GOOGLE_MESSAGE, mcpKeptMessage, mcpKeptUncheckedMessage } from "./messages";
 import { getConnector, knownConnector, listConnectors, offeredNow, readyMethods, withOfferedUses } from "./registry";
 import type { ConnectorFetchDeps } from "./safeFetch";
 import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isGoogleRevokeEnabled, isMcpOAuthEnabled } from "./flags";
@@ -74,6 +74,15 @@ export function filesConnectionId(tenantId: string, connectorId: string, account
   return idOf(createHash("sha256").update(`yougrow:files-connection:v1\n${tenantId}\n${connectorId}\n${account}`).digest());
 }
 
+/**
+ * The id of a connection a brand connects only once (a manifest's onePerBrand, such as Carta), fixed
+ * by its brand and connector, so two sign ins that finish together claim one document and only the
+ * first saves. A hash, in the same form as a random id.
+ */
+export function onePerBrandConnectionId(tenantId: string, connectorId: string): string {
+  return idOf(createHash("sha256").update(`yougrow:one-per-brand-connection:v1\n${tenantId}\n${connectorId}`).digest());
+}
+
 function refuse(status: 400 | 403 | 404 | 409 | 429 | 502 | 503, error: string, message?: string): ServiceResult<never> {
   return { ok: false, status, error, ...(message ? { message } : {}) };
 }
@@ -81,6 +90,7 @@ function refuse(status: 400 | 403 | 404 | 409 | 429 | 502 | 503, error: string, 
 const CONFLICTS: ReadonlySet<ConnectorErrorCode> = new Set([
   "paused",
   "plan_refused",
+  "role_refused",
   "secret_unopenable",
   "disconnected",
   "signin_refused",
@@ -919,11 +929,13 @@ async function shareToken(conn: DataConnection, manifest: ConnectorManifest, dep
  */
 async function usable(ctx: TenantContext, actor: ConnectorActor, id: string, action: "check" | "read_live", deps: ServiceDeps): Promise<Usable> {
   const conn = await load(ctx, id, deps);
-  if (!conn || !can(actor, "see", conn.grants)) return { ok: false, result: refuse(404, "not_found") };
-  if (!can(actor, action, conn.grants)) return { ok: false, result: refuse(403, action === "read_live" ? "no_read_grant" : "forbidden") };
+  const manifest = conn ? getConnector(conn.connectorId) : null;
+  // A job's read looks at what the tool gives too: the cap table check reads only a cap table.
+  const uses = manifest?.uses ?? [];
+  if (!conn || !can(actor, "see", conn.grants, uses)) return { ok: false, result: refuse(404, "not_found") };
+  if (!can(actor, action, conn.grants, uses)) return { ok: false, result: refuse(403, action === "read_live" ? "no_read_grant" : "forbidden") };
   // A files connection says so in its own words: it has files to pick, not numbers to read.
   if (conn.status !== "connected") return { ok: false, result: providerRefusal("disconnected", aboutOf(conn.connectorId)) };
-  const manifest = getConnector(conn.connectorId);
   if (!manifest) return { ok: false, result: refuse(404, "connector_off") };
   // A files connection has no stream to read live: refused before its token is opened.
   if (action === "read_live" && givesFiles(manifest)) return { ok: false, result: refuse(400, "unknown_stream") };
@@ -1092,6 +1104,8 @@ export async function readLiveFor(
   deps: ServiceDeps = {},
   record: ActivityKind | null = null,
 ): Promise<ServiceResult<LiveAnswer>> {
+  // The cap table check reads all of a cap table's streams at once, through readLiveManyFor alone.
+  if (actor.kind === "job" && actor.job === "cap_table_check") return refuse(403, "no_read_grant");
   const u = await usable(ctx, actor, id, "read_live", deps);
   if (!u.ok) return u.result;
   const now = nowOf(deps);
@@ -1119,12 +1133,108 @@ export async function readLiveFor(
   return matched ? { ok: true, status: 200, value: matched } : refuse(503, "people_unavailable", PEOPLE_UNAVAILABLE);
 }
 
+/** The most streams one read of several asks for. */
+export const MAX_STREAMS_A_READ = 10;
+
+/**
+ * Each stream's part in a read of several (acrossOutcome): read when it gave rows, or it is no
+ * dated stream; a dated stream whose window held nothing is no stream read, so a failure beside it
+ * still counts. A refusal stays as it is. Pure.
+ */
+export function streamOutcomes<F extends { ok: false }>(
+  manifest: ConnectorManifest,
+  queries: ReadonlyArray<{ stream: string }>,
+  results: ReadonlyArray<{ ok: true; answer: { rows: readonly unknown[] } } | F>,
+): Array<{ ok: true; read: boolean } | F> {
+  return results.map((r, i) => (r.ok ? { ok: true as const, read: r.answer.rows.length > 0 || !takesDaysOf(streamOf(manifest, queries[i]!.stream) ?? {}) } : r));
+}
+
+/**
+ * Several streams of one connection read live together, for the same people readLiveFor serves:
+ * one access check, one token (refreshed once when refused), one connection to the provider where
+ * its hook can (one MCP session: one initialize and one close for every stream), and one outcome on
+ * the connection's health for the whole read, never one per stream, so a short outage counts once
+ * toward the pause. The first failure that counts against health is the one recorded; else the read
+ * is recorded well when any stream was read. Each stream's answer, or its refusal, in the order asked.
+ */
+export async function readLiveManyFor(
+  ctx: TenantContext,
+  actor: ConnectorActor,
+  id: string,
+  rawQueries: readonly unknown[],
+  deps: ServiceDeps = {},
+  record: ActivityKind | null = null,
+): Promise<ServiceResult<Array<ServiceResult<LiveAnswer>>>> {
+  if (!rawQueries.length || rawQueries.length > MAX_STREAMS_A_READ) return refuse(400, "invalid_input");
+  const u = await usable(ctx, actor, id, "read_live", deps);
+  if (!u.ok) return u.result;
+  const now = nowOf(deps);
+  const queries: LiveQuery[] = [];
+  for (const raw of rawQueries) {
+    const checked = checkLiveRequest(u.manifest, raw, now);
+    if (!checked.ok) return refuse(400, checked.error);
+    queries.push(checked.query);
+  }
+  const people = brandPeople(ctx, deps.db);
+  // The cap check keeps an amount whose currency can't be read, to match it in any currency: left out, a figure would go through unchecked.
+  // It reads each list whole, up to MCP_MAX_PAGES pages and CHECK_ROWS rows, so a normal company's figures are all checked.
+  const forCheck = actor.kind === "job" && actor.job === "cap_table_check";
+  const tried = await retryRefusedToken(ctx, u, byOf(actor), deps, async (token) => {
+    const results = await readLiveMany({ manifest: u.manifest, connection: u.conn, account: u.conn.account, token, queries, people: people.inBrand, ...(forCheck ? { keepUnpriced: true, whole: true } : {}) }, deps);
+    // A token turned down is the whole session's: refreshed once, and every stream read again.
+    const refused = results.find((r): r is HookFailure => !r.ok && r.code === "token_refused");
+    return refused ?? { ok: true as const, results };
+  });
+  const recorded = alreadyRecorded(tried);
+  const whole = forMethod(u.conn, tried);
+  if (!whole.ok) {
+    if (whole.code === "busy") return providerRefusal("busy");
+    const code = await partFailure(u.conn, whole.code, byOf(actor), deps);
+    if (!recorded) await changeDataConnection(ctx, id, (cur) => outcomePlan(cur, { ...whole, code }, actor, now, record), deps.db);
+    return connectionRefusal(u.conn, code);
+  }
+  const results = whole.results.map((r) => forMethod(u.conn, r));
+  const failures = results.filter((r): r is HookFailure => !r.ok && r.code !== "busy");
+  if (!failures.length && results.every((r) => !r.ok)) return providerRefusal("busy");
+  // One outcome for the read (acrossOutcome): a dated stream whose window held nothing is no stream read.
+  const chosen: { ok: true } | HookFailure = acrossOutcome(streamOutcomes<HookFailure>(u.manifest, queries, results));
+  const outcome = chosen.ok ? chosen : { ...chosen, code: await partFailure(u.conn, chosen.code, byOf(actor), deps) };
+  await changeDataConnection(ctx, id, (cur) => outcomePlan(cur, outcome, actor, now, record), deps.db);
+  const out: Array<ServiceResult<LiveAnswer>> = [];
+  for (const [i, r] of results.entries()) {
+    if (!r.ok) {
+      out.push(r.code === "busy" ? providerRefusal("busy") : connectionRefusal(u.conn, r.code));
+      continue;
+    }
+    const stream = streamOf(u.manifest, queries[i]!.stream);
+    // People who couldn't be looked up fail that stream: no one is shown, or counted as outside the brand, by mistake.
+    const matched = stream ? await matchPeople(ctx, stream, r.answer, deps.db, people).catch(() => null) : r.answer;
+    out.push(matched ? { ok: true, status: 200, value: matched } : refuse(503, "people_unavailable", PEOPLE_UNAVAILABLE));
+  }
+  return { ok: true, status: 200, value: out };
+}
+
 // --- Picking what a signed in connection reads -------------------------------------------------
+
+/**
+ * An MCP sign in's accounts are everything the signer's login in the tool can see, so only the
+ * person who signed in lists or picks them, as only the signer opens a files connection's Picker:
+ * a co-admin or Vizzy never browses another person's companies. Null when this actor may go on, or
+ * the connection isn't one this rule covers (Google's own sign in keeps its rule, ADR-0046).
+ */
+function signerOnly(conn: DataConnection | null, actor: ConnectorActor): ServiceResult<never> | null {
+  if (!conn || conn.method !== "mcp_oauth" || !can(actor, "see", conn.grants) || !can(actor, "check", conn.grants)) return null;
+  if (actor.kind === "human" && !!actor.uid && conn.ownerUid === actor.uid) return null;
+  const m = knownConnector(conn.connectorId);
+  return refuse(403, "not_signer", signerPicksMessage(m?.name ?? conn.connectorId, (m && mcpAccountNoun(m)) ?? "account"));
+}
 
 export interface AccountsList {
   accounts: ConnectorAccount[];
   /** The provider listed more than the picker shows. */
   more: boolean;
+  /** The tool's own list stopped at this many accounts, of every kind, so some may be missing. */
+  cappedAt?: number;
   /** What the connection reads now, or "" when nothing is picked yet. */
   current: string;
 }
@@ -1137,6 +1247,8 @@ export async function listAccounts(ctx: TenantContext, actor: ConnectorActor, id
   // A part's list is its organisation's: a brand admin never sees what else the sign in can read.
   const part = await load(ctx, id, deps);
   if (part?.source && can(actor, "see", part.grants)) return managedByOrganisation();
+  const notSigner = signerOnly(part, actor);
+  if (notSigner) return notSigner;
   const u = await usable(ctx, actor, id, "check", deps);
   if (!u.ok) return u.result;
   const hook = u.manifest.hooks.accounts ? ACCOUNT_HOOKS[u.manifest.hooks.accounts] : undefined;
@@ -1150,7 +1262,7 @@ export async function listAccounts(ctx: TenantContext, actor: ConnectorActor, id
     return connectionRefusal(u.conn, r.code);
   }
   await changeDataConnection(ctx, id, (cur) => outcomePlan(cur, { ok: true }, actor, now, null), deps.db);
-  return { ok: true, status: 200, value: { accounts: r.accounts, more: r.more, current: u.conn.account } };
+  return { ok: true, status: 200, value: { accounts: r.accounts, more: r.more, ...(r.cappedAt ? { cappedAt: r.cappedAt } : {}), current: u.conn.account } };
 }
 
 export const PickAccountBodySchema = z.object({ account: z.string().trim().min(1).max(2000) }).strict();
@@ -1169,6 +1281,8 @@ export async function pickAccount(ctx: TenantContext, actor: ConnectorActor, id:
   // A part changes only through its organisation (the part change in src/lib/tenant).
   if (conn.source) return managedByOrganisation();
   if (conn.method === "token_fields") return refuse(400, "method_not_supported");
+  const notSigner = signerOnly(conn, actor);
+  if (notSigner) return notSigner;
   const u = await usable(ctx, actor, id, "check", deps);
   if (!u.ok) return u.result;
   // An MCP sign in picks only when its connector lists several accounts; one that names its own has nothing to pick.

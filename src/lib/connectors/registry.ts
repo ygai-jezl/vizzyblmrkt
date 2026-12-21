@@ -8,6 +8,7 @@ import {
   isMcpConnectorsEnabled,
   isMcpOAuthEnabled,
   isPapermarkConnectorEnabled,
+  isCartaConnectorEnabled,
   isSearchConsoleConnectorEnabled,
   isStripeConnectorEnabled,
   isVizzyblConnectorEnabled,
@@ -60,6 +61,7 @@ export const CONNECTOR_SWITCHES: Readonly<Record<string, () => boolean>> = {
   CONNECTOR_STRIPE_ENABLED: isStripeConnectorEnabled,
   CONNECTOR_GOOGLE_DRIVE_ENABLED: isGoogleDriveConnectorEnabled,
   CONNECTOR_PAPERMARK_ENABLED: isPapermarkConnectorEnabled,
+  CONNECTOR_CARTA_ENABLED: isCartaConnectorEnabled,
 };
 
 /** The switches a sign-in method may name for itself, read through src/lib/connectors/flags.ts. */

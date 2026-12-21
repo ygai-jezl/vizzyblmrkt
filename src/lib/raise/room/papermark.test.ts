@@ -923,6 +923,12 @@ describe("a check that can't finish", () => {
     const slow = await again();
     expect(slow).toMatchObject({ status: 503, body: { error: "views_slow" } });
     expect(triedOf(slow)).toBe("failed");
+    answers.totals = { reads: [], failed: [{ connectionId: "dcn_pppppppppppppppppppp", code: "address_private" }] };
+    const privateAddress = await again();
+    expect(privateAddress).toMatchObject({ status: 503, body: { error: "views_slow" } });
+    expect(triedOf(privateAddress)).toBe("failed");
+    expect(viewsRefusal({ state: "failed", code: "network" })).toEqual({ status: 503, body: { error: "views_slow" } });
+    expect(viewsRefusal({ state: "failed", code: "address_private" })).toEqual({ status: 503, body: { error: "views_slow" } });
     expect(viewsRefusal({ state: "failed", code: "busy" })).toEqual({ status: 503, body: { error: "views_later" } });
     expect(viewsRefusal({ state: "failed", code: "paused" })).toEqual({ status: 409, body: { error: "views_paused" } });
     expect(viewsRefusal({ state: "failed", code: "people_unavailable" })).toEqual({ status: 503, body: { error: "views_people" } });

@@ -154,6 +154,12 @@ describe("figure checks on the new signs", () => {
     for (const [t, facts, dev] of DEV) expect(madeUpFigures(t, facts), t).toEqual(dev);
   });
 
+  it("keeps the intro's own figure rule: sizes in mm and a set in pc are no figures, and a date's year is read as dev reads it", () => {
+    // The cap table match reads its extra forms (mm, mn, mln with a currency, scientific notation) in capFigures.ts only.
+    expect(madeUpFigures("3mm aligners in a 12pc set, and 10mm implants.", [])).toEqual([]);
+    expect(madeUpFigures("On June 1, 2000 clinics joined.", [])).toEqual(["2000"]);
+  });
+
   it("on, a figure in one currency never passes for the same digits in another", () => {
     on();
     for (const t of ["Our MRR is C$14,200.", "Our MRR is A$14,200.", "Our MRR is ₹14,200.", "Our MRR is CAD 14,200.", "Our MRR is $14,200."]) {

@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { createRaiseDoc, listRaiseDocs } from "@/lib/raise/docs/store";
 import { ACME, ACME_MEMBER, FERNHILL, NOW, block, preSeedSlides } from "@/lib/raise/docs/testing/fixtures";
-import { cleanQuestion, faqDocId, readFaq, withAsked } from "./faq";
+import { addFaqQuestions, answerFaqQuestion, cleanQuestion, faqDocId, readFaq, withAsked } from "./faq";
+import { CAP_MATCH_WORDS, CAP_NOTICE, CAP_READ, capTable } from "@/lib/raise/testing/capTable";
 import { faqAdminChange, faqAgentChange, faqAgentRead, faqRead } from "./faqApi";
 import { reasonsOn } from "./testing/env";
 import { SAID_MESSAGES } from "./words";
@@ -78,8 +79,41 @@ describe("Vizzy's FAQ answers", () => {
     expect((await faqAgentChange(ACME, { op: "answer", id, answer: "Not 100 yet \u2014 close." }, { db, granted: yes })).body).toMatchObject({ error: "dashes" });
     expect((await faqAgentChange(ACME, { op: "answer", id, answer: "We unlock scheduling for clinics." }, { db, granted: yes })).body).toMatchObject({ error: "ai_tells" });
     expect((await faqAgentChange(ACME, { op: "answer", id, answer: "Not 100 yet: 188 clinics used it in the last 14 days." }, { db, granted: yes })).status).toBe(200);
+    // One of the brand's own cap table figures, even in words, never goes in Vizzy's answer or question.
+    expect((await faqAgentChange(ACME, { op: "answer", id, answer: "We were valued at twenty million dollars." }, { db, granted: yes, capTable: capTable() })).body).toEqual({ error: "cap_table", issues: [`answer: ${CAP_MATCH_WORDS}`] });
+    expect((await faqAgentChange(ACME, { op: "add", questions: ["Is the post money twenty million dollars?"] }, { db, granted: yes, capTable: capTable() })).body).toEqual({ error: "cap_table", issues: [`questions.1: ${CAP_MATCH_WORDS}`] });
+    // A question is an investor's words, never the brand's: one the FAQ holds lets no figure through,
+    // neither in a question asked again in other words nor in an answer to it.
+    await addFaqQuestions(ACME, ["Is the post money twenty million dollars?"], { db, now: NOW });
+    expect((await faqAgentChange(ACME, { op: "add", questions: ["Was the post money twenty million dollars?"] }, { db, granted: yes, capTable: capTable() })).body).toEqual({ error: "cap_table", issues: [`questions.1: ${CAP_MATCH_WORDS}`] });
+    const named = (await readFaq(ACME, db)).find((q) => q.q === "Is the post money twenty million dollars?")!;
+    expect((await faqAgentChange(ACME, { op: "answer", id: named.id, answer: "Yes, twenty million dollars." }, { db, granted: yes, capTable: capTable() })).body).toEqual({ error: "cap_table", issues: [`answer: ${CAP_MATCH_WORDS}`] });
+    // The brand's own answer before is: a rewrite that keeps its figure goes through.
+    await answerFaqQuestion(ACME, { id: named.id, answer: "Yes, twenty million dollars.", by: "usr_admin", made: null }, { db, now: NOW });
+    expect((await faqAgentChange(ACME, { op: "answer", id: named.id, answer: "Yes, it was twenty million dollars." }, { db, granted: yes, capTable: capTable() })).status).toBe(200);
+    // A person's answer that named it before, too.
+    expect((await faqAdminChange(ACME, { op: "answer", id, answer: "Our post money was twenty million dollars." }, { db })).status).toBe(200);
+    expect((await faqAgentChange(ACME, { op: "answer", id, answer: "Not yet. Our post money was twenty million dollars." }, { db, granted: yes, capTable: capTable() })).status).toBe(200);
     // A person's own answer is theirs: no checks.
     expect((await faqAdminChange(ACME, { op: "answer", id, answer: "About 4,000 by spring." }, { db })).status).toBe(200);
+  });
+
+  it("say Vizzy's answer or question went unchecked when Carta couldn't be read in part, and nothing when read whole", async () => {
+    const id = await asked();
+    // Carta failed the stream with the post money, so money in words goes through unchecked.
+    const postFailed = capTable({ read: async () => ({ reads: [CAP_READ.reads[1]!], failed: [{ connectionId: "dcn_cap", connectorId: "carta", code: "provider_error", stream: "round_values" }] }) });
+    const answered = await faqAgentChange(ACME, { op: "answer", id, answer: "Our post money was thirty million dollars." }, { db, granted: yes, capTable: postFailed });
+    expect(answered).toMatchObject({ status: 200, body: { capNotice: CAP_NOTICE } });
+    const added = await faqAgentChange(ACME, { op: "add", questions: ["Was the post money thirty million dollars?"] }, { db, granted: yes, capTable: postFailed });
+    expect(added).toMatchObject({ status: 200, body: { capNotice: CAP_NOTICE } });
+    // Read whole: saved, and no notice.
+    for (const r of [
+      await faqAgentChange(ACME, { op: "answer", id, answer: "Our post money was forty million dollars." }, { db, granted: yes, capTable: capTable() }),
+      await faqAgentChange(ACME, { op: "add", questions: ["Was the post money forty million dollars?"] }, { db, granted: yes, capTable: capTable() }),
+    ]) {
+      expect(r.status).toBe(200);
+      expect(r.body).not.toHaveProperty("capNotice");
+    }
   });
 
   it("are for brands with the Raise kit only", async () => {

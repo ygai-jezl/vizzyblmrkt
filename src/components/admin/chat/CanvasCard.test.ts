@@ -120,6 +120,15 @@ describe("cardOpens", () => {
 });
 
 describe("the page card's words", () => {
+  it("shows the words that say a draft's numbers went unchecked against the cap table, as a status, and nothing without them", () => {
+    const words = "We couldn't check the numbers against your cap table in Carta just now, so this went through unchecked. Check any figures before you share it.";
+    const deck: CanvasCardData = { kind: "raise_deck", id: "rd_aaaaaaaaaaaa", title: "Acme seed deck", url: "/admin/raise/rd_aaaaaaaaaaaa", stats: [], warnings: 1, note: "A draft. Nothing is sent or shared." };
+    expect(html({ ...deck, unchecked: words })).toContain(`<div role="status" class="mt-1 text-xs text-amber-700 dark:text-amber-400">${words}</div>`);
+    expect(html(deck)).not.toContain('role="status"');
+    expect(dashesIn(words)).toEqual([]);
+    expect(aiTellsIn(words)).toEqual([]);
+  });
+
   it("keep to the house rules", () => {
     const words = [
       ...Object.values(CARD_WORDS).map((w) => (typeof w === "function" ? (w as (...a: unknown[]) => string)("Rare plant box", "Paper") : w)),

@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import re
 import types
 
 from root_agent_pkg.context import business_profile as bpc
 from root_agent_pkg.prompts.system_instruction import ROOT_SYSTEM_INSTRUCTION
 from root_agent_pkg.sub_agents.raise_ops.instruction_builder import build_raise_ops_instruction, deck_in_view
-from root_agent_pkg.sub_agents.raise_ops.prompts.instruction import RAISE_OPS_INSTRUCTION
+from root_agent_pkg.sub_agents.raise_ops.prompts.instruction import RAISE_CAP_TABLE_INSTRUCTION, RAISE_OPS_INSTRUCTION
+
+# The instruction with nothing switched on: the base, then the cap table block, always.
+BASE = RAISE_OPS_INSTRUCTION + "\n\n" + RAISE_CAP_TABLE_INSTRUCTION
 
 
 def _ctx(state):
@@ -19,12 +23,102 @@ def _flat(text: str) -> str:
 
 
 def test_base_instruction_for_english():
-    assert build_raise_ops_instruction(_ctx({})) == RAISE_OPS_INSTRUCTION
+    assert build_raise_ops_instruction(_ctx({})) == BASE
+
+
+def test_cap_table_rule_reaches_every_raise_write_on_every_turn():
+    # Every raise write tool is on Raise Ops, so the rule is in its own instruction, whatever is on.
+    states = [{}, {"raiseReasons": "1", "raiseShortlist": "1", "raiseRoomQuestions": "1", "raiseRoom": "1", "raiseApplications": "1", "raiseDocId": "rd_abcdefghijkl"}]
+    for state in states:
+        assert RAISE_CAP_TABLE_INSTRUCTION in build_raise_ops_instruction(_ctx(state))
+    text = _flat(RAISE_CAP_TABLE_INSTRUCTION)
+    for place in ("a deck (never with `typed_number`)", "an investor update", "an faq answer or question", "a draft answer to an investor", "even when the operator says it", "money raised is fine, unless it is the same as the money in safes or notes.", "refuses a match", "[add: ...] gap", "when a result carries `capnotice`", "tell the person in those words, every time"):
+        assert place in text, place
+    # No digits (the test set's allow list) and no dashes as punctuation (house style).
+    assert re.search(r"\d", RAISE_CAP_TABLE_INSTRUCTION) is None
+    assert "\N{EM DASH}" not in RAISE_CAP_TABLE_INSTRUCTION and "\N{EN DASH}" not in RAISE_CAP_TABLE_INSTRUCTION and " - " not in RAISE_CAP_TABLE_INSTRUCTION
+
+
+# Raise Ops tools that send a POST whose server route runs no cap table check, each with why. Any
+# other tool that sends one must tell Vizzy to relay the notice, so a new write is covered or named.
+NOT_CAP_CHECKED = {
+    "investor_fields_propose": "a suggestion to an investor's fields, which a person approves",
+    "investor_fit_read": "a read that posts its filter",
+    "shortlist_propose": "a suggested list of firms, which a person approves",
+    "room_propose": "a suggested data room status, which a person approves",
+    "answer_raise_application": "an application's answers, which the cap table check doesn't read",
+}
+
+
+def _sends(module, _known: "dict | None" = None) -> set[str]:
+    """The module's functions that send anything but a GET (the clients' `_request` with another
+    method, or their `_post`), themselves or through another function, the module's or one it calls."""
+    import ast
+    import inspect
+
+    known = {} if _known is None else _known
+    if module.__name__ in known:
+        return known[module.__name__]
+    known[module.__name__] = sends = set()
+    calls: dict[str, set[str]] = {}
+    for fn in ast.parse(inspect.getsource(module)).body:
+        if not isinstance(fn, ast.FunctionDef):
+            continue
+        calls[fn.name] = set()
+        for node in ast.walk(fn):
+            if not isinstance(node, ast.Call):
+                continue
+            f = node.func
+            other = getattr(module, f.value.id, None) if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) else None
+            if inspect.ismodule(other) and other.__name__.startswith("root_agent_pkg") and f.attr in _sends(other, known):
+                sends.add(fn.name)
+            name = f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else ""
+            calls[fn.name].add(name)
+            method = node.args[0] if node.args else None
+            if name in ("_post", "_put", "_patch", "_delete") or (name == "_request" and not (isinstance(method, ast.Constant) and method.value == "GET")):
+                sends.add(fn.name)
+    while True:
+        more = {name for name, called in calls.items() if name not in sends and called & sends}
+        if not more:
+            return sends
+        sends |= more
+
+
+def _raise_tools_that_send() -> dict:
+    """Each public Raise Ops tool that calls a client function that sends, found from the source."""
+    import ast
+    import inspect
+
+    from root_agent_pkg.sub_agents.raise_ops.tools import raise_tools as t
+
+    sends = {}
+    for fn in ast.parse(inspect.getsource(t)).body:
+        if not isinstance(fn, ast.FunctionDef) or fn.name.startswith("_") or "tool_context" not in {a.arg for a in fn.args.args + fn.args.kwonlyargs}:
+            continue
+        for node in ast.walk(fn):
+            f = node.func if isinstance(node, ast.Call) else None
+            module = getattr(t, f.value.id, None) if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) else None
+            if inspect.ismodule(module) and f.attr in _sends(module):
+                sends[fn.name] = getattr(t, fn.name)
+    return sends
+
+
+def test_every_raise_write_tells_vizzy_to_relay_the_cap_table_notice():
+    tools = _raise_tools_that_send()
+    # The finder sees the writes the cap table check reads, and the list above names only tools that send.
+    for name in ("draft_raise_doc", "revise_raise_doc", "copy_raise_doc_for_fund", "add_raise_faq_questions", "answer_raise_faq", "draft_raise_update", "revise_raise_update"):
+        assert name in tools, name
+    assert set(NOT_CAP_CHECKED) <= set(tools), set(NOT_CAP_CHECKED) - set(tools)
+    for name, tool in tools.items():
+        if name in NOT_CAP_CHECKED:
+            continue
+        doc = _flat(tool.__doc__ or "")
+        assert "with `capnotice`, the cap table couldn't be read, so this went through unchecked: tell the person in its words, every time." in doc, name
 
 
 def test_another_language_comes_first():
     out = build_raise_ops_instruction(_ctx({"locale": "fr"}))
-    assert out != RAISE_OPS_INSTRUCTION and out.endswith(RAISE_OPS_INSTRUCTION)
+    assert out != BASE and out.endswith(BASE)
 
 
 def test_names_the_deck_in_view_only_while_there_is_one():
@@ -33,7 +127,7 @@ def test_names_the_deck_in_view_only_while_there_is_one():
     assert '"This deck" and "this slide" mean that one: read it with get_raise_doc first.' in out
     # "" once they leave the deck, and nothing the envelope shouldn't carry.
     for value in ("", "rd_x}", None, 12):
-        assert build_raise_ops_instruction(_ctx({"raiseDocId": value})) == RAISE_OPS_INSTRUCTION
+        assert build_raise_ops_instruction(_ctx({"raiseDocId": value})) == BASE
     assert deck_in_view(None) == ""
 
 
@@ -102,14 +196,14 @@ def test_a_saved_draft_is_linked_by_its_card_never_by_a_path_in_the_words():
 def test_appends_what_the_brand_told_vizzy_when_the_root_has_it_cached():
     bpc.cache_clear()
     state = {"tenantId": "ten_A", "userId": "usr_1", "profileRev": "3"}
-    assert build_raise_ops_instruction(_ctx(state)) == RAISE_OPS_INSTRUCTION
+    assert build_raise_ops_instruction(_ctx(state)) == BASE
     bpc.cache_put("ten_A", "usr_1", "3", "## About this business\n<yg_business_profile>\nWhat you run: A shop or products\n</yg_business_profile>")
     try:
         out = build_raise_ops_instruction(_ctx({**state, "raiseDocId": "rd_abcdefghij12"}))
         assert out.startswith(RAISE_OPS_INSTRUCTION)
         assert out.index("deck rd_abcdefghij12") < out.index("<yg_business_profile>")
         assert out.endswith("</yg_business_profile>")
-        assert build_raise_ops_instruction(_ctx({**state, "userId": "usr_2"})) == RAISE_OPS_INSTRUCTION
+        assert build_raise_ops_instruction(_ctx({**state, "userId": "usr_2"})) == BASE
     finally:
         bpc.cache_clear()
 
@@ -129,7 +223,7 @@ def test_decks_stay_in_english_and_history_comes_from_versions():
     assert "a deck's `title`, a number's `name` and `source_note`, and a change `note`, in English." in text
     # The brand's language still sets the replies, ahead of the base instruction.
     out = build_raise_ops_instruction(_ctx({"locale": "fr"}))
-    assert out.endswith(RAISE_OPS_INSTRUCTION)
+    assert out.endswith(BASE)
 
 
 def test_what_we_can_show_before_a_draft():

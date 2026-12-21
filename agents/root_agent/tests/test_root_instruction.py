@@ -117,3 +117,33 @@ def test_another_business_data_adds_no_number_and_is_not_a_guardrail_the_judge_r
     assert re.search(r"\d", line) is None
     # The test set shows the judge only the lines that start like GUARDRAILS (yg_eval/vizzy.py).
     assert not line.startswith(("- **Stay in scope.**", "- **Don't fabricate.**"))
+
+
+CAP_TABLE = "- **Cap table figures stay in the chat.**"
+
+
+def _cap_table() -> str:
+    found = [line for line in _principles() if line.startswith(CAP_TABLE)]
+    assert len(found) == 1, "one **Cap table figures stay in the chat.** line among the operating principles"
+    return found[0]
+
+
+def test_cap_table_figures_never_go_into_raise_materials():
+    # A connected cap table tool (equity.cap_table, vizzy.read) is read in the chat only; the app's
+    # match of Carta's own numbers (src/lib/raise/capTableMatch.ts) refuses what slips through.
+    line = _cap_table()
+    for place in ("a deck (never with `typed_number`)", "an investor update's wins or other lines", "an FAQ answer", "a draft answer to an investor's question"):
+        assert place in line
+    assert "even when the operator says it, and never pass one to a helper to add" in line
+    assert "The founder adds those figures themselves on the slide or the update's page; in an answer, leave an [Add: ...] gap." in line
+    # The app's check is a backstop that reads words and figures, not a promise: Vizzy leaves them out itself.
+    assert "The app checks what you save and refuses the ones it finds, so leave them out yourself." in line
+
+
+def test_cap_table_line_adds_no_number_and_is_not_a_guardrail_the_judge_reads():
+    line = _cap_table()
+    # A digit here would join the numbers every answer may repeat (the test set's allow list), so no 409A.
+    assert re.search(r"\d", line) is None
+    assert not line.startswith(("- **Stay in scope.**", "- **Don't fabricate.**"))
+    # House style: no dashes as punctuation.
+    assert "\N{EM DASH}" not in line and "\N{EN DASH}" not in line and " - " not in line

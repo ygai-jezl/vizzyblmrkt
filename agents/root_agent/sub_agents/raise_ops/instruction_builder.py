@@ -21,6 +21,7 @@ from ...context.business_profile import profile_block_for
 from ...context.language import language_directive
 from .prompts.instruction import (
     RAISE_APPLICATIONS_INSTRUCTION,
+    RAISE_CAP_TABLE_INSTRUCTION,
     RAISE_OPS_INSTRUCTION,
     RAISE_REASONS_INSTRUCTION,
     RAISE_ROOM_INSTRUCTION,
@@ -74,6 +75,8 @@ def build_raise_ops_instruction(ctx: "ReadonlyContext") -> str:
     if directive:
         parts.append(directive)
     parts.append(RAISE_OPS_INSTRUCTION)
+    # Cap table figures stay in the chat, on every turn (its own block in prompts/instruction.py).
+    parts.append(RAISE_CAP_TABLE_INSTRUCTION)
     if reasons_on(state):
         parts.append(RAISE_REASONS_INSTRUCTION)
     if shortlist_on(state):

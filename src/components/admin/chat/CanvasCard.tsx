@@ -49,6 +49,11 @@ export function CanvasCard({ card }: { card: CanvasCardData }) {
               ) : null}
             </div>
             <div className="text-xs text-neutral-400">{card.note ?? "Draft: nothing sends until you publish."}</div>
+            {card.unchecked ? (
+              <div role="status" className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+                {card.unchecked}
+              </div>
+            ) : null}
           </div>
         </div>
         <OpenLink card={card} />

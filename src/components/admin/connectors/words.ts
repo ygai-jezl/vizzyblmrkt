@@ -448,6 +448,8 @@ export function accountPickerWords(noun: string, name: string) {
     change: `Read this ${noun}`,
     none: `This sign in can't see ${withArticle(noun)} here. Sign in again with the login that can.`,
     gone: `This connection isn't waiting for ${withArticle(noun)}. Start again from Browse.`,
+    /** The tool's own list stopped at its cap, counting accounts of every kind. */
+    capped: (cap: number) => `${name} lists only its first ${cap} accounts here, so ${withArticle(noun)} further down its list may be missing.`,
   };
 }
 
@@ -919,8 +921,11 @@ const SHORT: Readonly<Record<string, string>> = {
   provider_error: "the provider had a problem",
   timeout: "the provider took too long",
   network: "the provider couldn't be reached",
+  address_private: "its address leads to a private network",
   secret_unopenable: "its saved token can't be opened",
   query_refused: "the provider refused the question",
+  role_refused: "the login connected can't see it",
+  account_unconfirmed: "it didn't say which account",
   source_broken: "the sign-in at its organisation needs attention",
   source_paused: "its organisation paused it",
   part_ended: "its organisation doesn't give it now",

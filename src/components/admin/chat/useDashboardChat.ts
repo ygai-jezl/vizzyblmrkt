@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { parseSSE } from "./streamTypes";
 import { type ChatMode, DEFAULT_CHAT_MODE } from "./chatModes";
-import { asCard, type CanvasCardData } from "./cardData";
+import { asCard, withCard, type CanvasCardData } from "./cardData";
 import { connectorSourceOf, withSource } from "./sourceData";
 
 export type { CanvasCardData } from "./cardData";
@@ -187,10 +187,7 @@ export function useDashboardChat(options: DashboardChatOptions = {}): UseDashboa
                     const updated = [...prev];
                     const last = updated.findLastIndex((m) => m.role === "agent");
                     const target = last >= 0 ? updated[last] : undefined;
-                    if (target) {
-                      const others = (target.artifacts ?? []).filter((a) => a.id !== card.id);
-                      updated[last] = { ...target, artifacts: [...others, card] };
-                    }
+                    if (target) updated[last] = { ...target, artifacts: withCard(target.artifacts ?? [], card) };
                     return updated;
                   });
                   optionsRef.current.onCanvasSaved?.(card);

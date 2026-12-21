@@ -414,13 +414,20 @@ const SAFE_COUNT = new RegExp(
 /** A count of SAFEs after a label: a colon, a bracket or a dash, after outstanding or notes too ("SAFEs: 14", "SAFEs outstanding: 14", "SAFEs (14)"). */
 const SAFE_LABEL = new RegExp(`${SAFE_WORD}(?:${H}+(?:[Oo]utstanding|[Nn]otes?))?${H}*(?:[:\uff1a(]|[-\u2010\u2011\u2012\u2013\u2014\u2212])${H}*${SAFE_NUMBER}`, "gu");
 /**
- * Whether some words have a count of SAFEs of two or more digits ("We closed 14 SAFEs", "14 post-money
- * SAFEs", "12 BSA AIR", "SAFEs: 14"), never a year before a SAFE word ("Our 2023 SAFE"): held while the
- * cap table's count of SAFEs couldn't be read, whatever else was read (capHoldOf). Pure.
+ * Whether some words have a number of two or more digits next to a SAFE word, a count or money ("We
+ * closed 14 SAFEs", "14 post-money safes", "12 BSA AIR", "SAFEs: 14", "a $500,000 SAFE"), never a year
+ * or a date label before one ("Our 2023 SAFE", "Our W24 YC SAFE", "Our FY24 post-money SAFE"): held
+ * while the cap table's count of SAFEs couldn't be read, whatever else was read (capHoldOf). Pure.
  */
 export function capSafeCountIn(words: string): boolean {
   const text = normaliseFigureText(words);
-  for (const m of text.matchAll(SAFE_COUNT)) if (twoDigits(m[1]!) && !/^(?:19|20)\d\d$/.test(m[1]!)) return true;
+  for (const m of text.matchAll(SAFE_COUNT)) {
+    const run = m[1]!;
+    const before = text.slice(0, m.index);
+    if (!twoDigits(run) || /^(?:19|20)\d\d$/.test(run)) continue;
+    if ((/^\d\d$/.test(run) && SHORT_YEAR_BEFORE.test(before)) || labelRun(run, before)) continue;
+    return true;
+  }
   for (const m of text.matchAll(SAFE_LABEL)) if (twoDigits(m[1]!)) return true;
   return false;
 }

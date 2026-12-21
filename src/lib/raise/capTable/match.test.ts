@@ -291,6 +291,20 @@ describe("the hold's match", () => {
     for (const f of ["SAFEs (3)", "SAFEs - 3", "We have 14 outstanding invoices.", "14 angel investors and SAFEs", "Crowd of 14 at the SAFE talk"]) expect(capSafeCountIn(f), f).toBe(false);
   });
 
+  // Round 11 R11-5: a batch letter, FY or a quarter label before a qualifier and a SAFE word is a date,
+  // as it is before a SAFE word alone; a number after any other letter, or money, still counts.
+  it("reads a batch, FY or quarter label before a qualifier and a SAFE as a date", () => {
+    for (const f of ["Our W24 YC SAFE converted.", "Our S24 MFN SAFE converted at the seed.", "Our FY24 post-money SAFE converted.", "We took the YC S24 SAFE.", "Our Q3'25 SAFE converted."]) expect(capSafeCountIn(f), f).toBe(false);
+    for (const f of ["We closed a $500,000 post-money SAFE with one angel.", "We closed a $500,000 SAFE with one angel.", "Model B24 SAFEs", "W24 batch: 14 YC SAFEs"]) expect(capSafeCountIn(f), f).toBe(true);
+  });
+
+  // Known limits, pinned: a count from 1900 to 2099 with no thousands mark reads as a year before a SAFE
+  // word, and a count in words isn't read.
+  it("pins the Known limits: a bare count like a year, and a count in words", () => {
+    for (const f of ["We have 2023 SAFEs.", "fourteen SAFEs", "Fourteen SAFEs from angels"]) expect(capSafeCountIn(f), f).toBe(false);
+    expect(capSafeCountIn("We have 2,023 SAFEs.")).toBe(true);
+  });
+
   // Round 9 C1: a role after a year in a bio, or an English word that starts like another language's
   // count word, is a year in a date, never a count; M2's sentences still hold.
   it("reads a year before a role or an English word as a year, and a count word after it as a count", () => {

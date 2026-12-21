@@ -2,15 +2,16 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { ArrowUpRight, LayoutTemplate, Workflow } from "lucide-react";
 import { LookSample } from "@/components/admin/brand-kit/LookCard";
 import type { PageLookKey } from "@/lib/looks/keys";
 import type { PageTokens } from "@/lib/looks/tokens";
 import { ASK_WORDS, CARD_WORDS } from "@/lib/sites/vizzy/words";
-import { canvasHref } from "@/lib/sites/canvas";
+import { backFrom, canvasHref, looksHref } from "@/lib/sites/canvas";
 import { SITE_CANVAS_WORDS } from "@/lib/sites/words";
 import { useShell } from "../nav/ShellProvider";
+import { setPickedLook, usePickedLook } from "../sites/pickedLook";
 import { choiceAsk, choiceButton, statLine, type CanvasCardData, type CardChoice, type CardLookPreview, type CardOutlineRow } from "./cardData";
 import { prefillChat } from "./prefill";
 
@@ -26,7 +27,8 @@ import { prefillChat } from "./prefill";
  * (ADR-0022): the six blocks, three looks drawn small in the brand's colours, Write the draft
  * (sends "Write the draft for <idea> in the <look> look") and Change the plan (puts "Change the
  * plan: " in the box). A drafted page's card lists its blocks under the usual line, and with the
- * page canvas on (SITES_CANVAS_ENABLED) its button opens the canvas.
+ * page canvas on (SITES_CANVAS_ENABLED) its button opens the canvas. With the canvas on, a plan
+ * also has Open in canvas, comparing its looks at full size, and a look picked there is picked here.
  */
 export function CanvasCard({ card }: { card: CanvasCardData }) {
   if (card.choice) return <PagePlanCard card={card} choice={card.choice} />;
@@ -93,6 +95,22 @@ export function cardOpens(card: Pick<CanvasCardData, "kind" | "id" | "url" | "ct
   return { href: card.url, label: card.cta ?? "Open canvas" };
 }
 
+/** A plan's Open in canvas: the canvas comparing its looks, coming back to where the chat is. */
+function LooksLink({ campaignId, looks }: { campaignId: string; looks: string[] }) {
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const href = looksHref(campaignId, looks, backFrom(pathname, params?.get("from") ?? null));
+  return (
+    <Link
+      href={href}
+      className="inline-flex items-center gap-1 rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
+      data-yge-plan-canvas=""
+    >
+      {SITE_CANVAS_WORDS.openLooks} <ArrowUpRight size={14} />
+    </Link>
+  );
+}
+
 /** Each block's name and what it says; a hidden block is greyed. */
 function Outline({ rows }: { rows: CardOutlineRow[] }) {
   return (
@@ -115,7 +133,16 @@ function tokensOf(key: string, p: CardLookPreview): PageTokens {
 /** A page plan: what each block will say, the looks to pick from, and the two buttons. Nothing is written until Write is pressed. */
 function PagePlanCard({ card, choice }: { card: CanvasCardData; choice: CardChoice }) {
   const shell = useShell();
-  const [picked, setPicked] = useState(choice.looks[0]!.key);
+  const canvas = shell?.sitesCanvas === true;
+  const [own, setOwn] = useState(choice.looks[0]!.key);
+  // With the canvas on, the look picked on the canvas comparing this plan's looks is picked here too.
+  const shared = usePickedLook(card.id);
+  const keys = choice.looks.map((l) => l.key);
+  const picked = canvas && shared && keys.includes(shared) ? shared : own;
+  const setPicked = (key: string) => {
+    setOwn(key);
+    if (canvas) setPickedLook(card.id, key);
+  };
   // Pressed, then Vizzy's turn running (waiting or still streaming its words): the card waits. When
   // the turn ends it opens again, so a refusal (too many asks, a write that failed) never leaves it
   // stuck on Asked Vizzy, and it never opens while a write is still on its way.
@@ -183,6 +210,7 @@ function PagePlanCard({ card, choice }: { card: CanvasCardData; choice: CardChoi
             >
               {CARD_WORDS.changePlan}
             </button>
+            {canvas ? <LooksLink campaignId={card.id} looks={keys} /> : null}
           </>
         ) : null}
       </div>

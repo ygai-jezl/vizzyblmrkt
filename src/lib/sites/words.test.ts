@@ -64,6 +64,7 @@ describe("the page canvas's words", () => {
     expect(canvasLine(SITE_CANVAS_WORDS.selected, { block: "Hero" })).toBe("Hero selected · ask Vizzy about it");
     expect(canvasLine(SITE_CANVAS_WORDS.zoomAt, { n: 75 })).toBe("75%");
     expect(canvasLine(SITE_CANVAS_WORDS.title, { idea: "Box $& co" })).toBe("Box $& co · page");
+    expect(canvasLine(SITE_CANVAS_WORDS.looksTitle, { idea: "Rare plant box" })).toBe("Rare plant box · looks");
     expect(SITE_CANVAS_WORDS.checks(1)).toBe("1 check to read");
     expect(SITE_CANVAS_WORDS.checks(2)).toBe("2 checks to read");
   });

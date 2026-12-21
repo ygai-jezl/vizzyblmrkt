@@ -2,9 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { ArticleReviewDoc, ReviewEvidence, ReviewProposal } from "@/lib/types/articleRefresh";
-import { evidenceLine, KIND_SAID, STEP_SAID } from "@/lib/content/blog/refreshWords";
+import { evidenceLine, KEPT_APPLIED_SAID, KIND_SAID, STEP_SAID } from "@/lib/content/blog/refreshWords";
 
-export { evidenceLine, KIND_SAID, STEP_SAID };
+export { evidenceLine, KEPT_APPLIED_SAID, KIND_SAID, STEP_SAID };
 
 /**
  * A live article's refresh review (BLOG_REFRESH_ENABLED), in the hub panel under Freshness:

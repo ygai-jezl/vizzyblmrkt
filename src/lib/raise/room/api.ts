@@ -372,9 +372,13 @@ async function checkAgain(ctx: TenantContext, itemId: string, deps: RoomDeps): P
   return roomRead(ctx, deps);
 }
 
-/** Answers that say to slow down, and answers too slow or lost on the way, for Check again. */
+/**
+ * Answers that say to slow down, and answers too slow or lost on the way, for Check again. An address
+ * our own check refuses (address_private) was a network failure before it had its own code, so it keeps
+ * that answer here.
+ */
 const VIEWS_LATER: ReadonlySet<string> = new Set(["rate_limited", "busy"]);
-const VIEWS_SLOW: ReadonlySet<string> = new Set(["timeout", "network"]);
+const VIEWS_SLOW: ReadonlySet<string> = new Set(["timeout", "network", "address_private"]);
 
 /** What a Papermark check that couldn't finish says on Check again: what happened, never a provider's own words. */
 export function viewsRefusal(f: Pick<RoomViewsFailure, "state" | "code">): ApiResult {

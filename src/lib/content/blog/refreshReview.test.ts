@@ -8,7 +8,8 @@ import { advanceReview, readReview, REVIEW_NOTES, runRefreshReviews, startReview
 import { reviewHolds } from "./refreshHold";
 import { applyReview, checkProposal, dismissReview, fingerprintOf, insertSection, PRESS_SOURCES_ASK } from "./refreshPropose";
 import { evidenceLine } from "./refreshWords";
-import { listVersions } from "./versions";
+import { listVersions, saveVersion } from "./versions";
+import { KEEP_APPLIED_MS, keepAppliedCopy } from "./refreshKeep";
 import { reviewsThisMonth } from "./refreshRecords";
 import { sampleHub, samplePlan } from "./testing/samplePlan";
 
@@ -320,13 +321,14 @@ describe("Apply", () => {
     await startReview(ctx, { plan, by: "person" }, deps(db));
     return runAll(deps(db));
   }
-  const factCheck = vi.fn(async () => ({ ok: true, node: { id: "hub" }, corrected: 0 }) as never);
 
   it("makes the ticked changes in code, keeps a version, moves Updated and sends the article back for approval", async () => {
     const db = new FakeFirestore();
     const r = await ready(db);
-    const out = await applyReview(ctx, { workspace: { id: "ws1", name: "Acme" }, planId: "plan_1", ids: ["p1", "p2"] }, { db, now: () => NOW, factCheck });
-    expect(out).toMatchObject({ ok: true, applied: 2, skipped: 0, real: true, checked: true });
+    const out = await applyReview(ctx, { workspace: { id: "ws1", name: "Acme" }, planId: "plan_1", ids: ["p1", "p2"] }, { db, now: () => NOW });
+    expect(out).toMatchObject({ ok: true, applied: 2, skipped: 0, real: true });
+    // It answers with the saved copy: the open article runs the fact check next, as its own request.
+    expect(out.ok && out.node.body).toContain("See the guide.");
     // The brief it saved comes back, so the canvas's next save keeps the new source.
     expect(out.ok && out.brief?.sources.map((s) => s.url)).toEqual(["https://new.example.org/2026", "https://old.example.org/survey"]);
     const node = stored(db);
@@ -340,20 +342,19 @@ describe("Apply", () => {
     // The copy it replaced is a version; the new source is on the brief, so the fact check keeps its link.
     expect((await listVersions(ctx, "plan_1", { db })).map((v) => v.reason)).toEqual(["apply"]);
     expect((db.raw(PLANS, "plan_1") as ContentPlan).blog?.sources.map((s) => s.url)).toEqual(["https://new.example.org/2026", "https://old.example.org/survey"]);
-    expect(factCheck).toHaveBeenCalledTimes(1);
     // The one left is dismissed for good, and the record says what was decided.
     const after = await readReview(ctx, "plan_1", { db });
     expect(after).toMatchObject({ state: "applied" });
     expect(after!.dismissed).toEqual([r!.proposals[2]!.fingerprint]);
     expect((db.raw("refresh_records", `rr_${r!.reviewId}`) as unknown as RefreshRecord).decision).toMatchObject({ outcome: "applied", accepted: 2, real: true, byUid: "u1" });
     // Applying twice does nothing.
-    expect(await applyReview(ctx, { workspace: { id: "ws1", name: "Acme" }, planId: "plan_1", ids: ["p1"] }, { db, now: () => NOW, factCheck })).toMatchObject({ ok: false, error: "not_ready" });
+    expect(await applyReview(ctx, { workspace: { id: "ws1", name: "Acme" }, planId: "plan_1", ids: ["p1"] }, { db, now: () => NOW })).toMatchObject({ ok: false, error: "not_ready" });
   });
 
   it("counts link fixes alone as a check: Updated stays", async () => {
     const db = new FakeFirestore();
     await ready(db);
-    const out = await applyReview(ctx, { workspace: { id: "ws1", name: "Acme" }, planId: "plan_1", ids: ["p1"] }, { db, now: () => NOW, factCheck });
+    const out = await applyReview(ctx, { workspace: { id: "ws1", name: "Acme" }, planId: "plan_1", ids: ["p1"] }, { db, now: () => NOW });
     expect(out).toMatchObject({ ok: true, real: false });
     expect(stored(db).blog?.dates?.updated).toBeUndefined();
     expect(stored(db).blog?.freshness?.events.map((e) => e.kind)).toEqual(["checked"]);
@@ -365,9 +366,39 @@ describe("Apply", () => {
     const plan = db.raw(PLANS, "plan_1") as ContentPlan;
     plan.graph.nodes[0]!.body = BODY.replace(OLD_LINE, "Edited by hand.");
     db.seed(PLANS, "plan_1", plan);
-    expect(await applyReview(OTHER, { workspace: { id: "ws1", name: "Acme" }, planId: "plan_1", ids: ["p1"] }, { db, now: () => NOW, factCheck })).toMatchObject({ ok: false, status: 404 });
-    const out = await applyReview(ctx, { workspace: { id: "ws1", name: "Acme" }, planId: "plan_1", ids: ["p1", "p2"] }, { db, now: () => NOW, factCheck });
+    expect(await applyReview(OTHER, { workspace: { id: "ws1", name: "Acme" }, planId: "plan_1", ids: ["p1"] }, { db, now: () => NOW })).toMatchObject({ ok: false, status: 404 });
+    const out = await applyReview(ctx, { workspace: { id: "ws1", name: "Acme" }, planId: "plan_1", ids: ["p1", "p2"] }, { db, now: () => NOW });
     expect(out).toMatchObject({ ok: true, applied: 1, skipped: 1 });
+  });
+
+  it("a save from a page behind Apply keeps the applied copy; a person's own edit, a later version and another brand don't", async () => {
+    const db = new FakeFirestore();
+    await ready(db);
+    const stale = (db.raw(PLANS, "plan_1") as ContentPlan).graph;
+    expect(await applyReview(ctx, { workspace: { id: "ws1", name: "Acme" }, planId: "plan_1", ids: ["p1", "p2"] }, { db, now: () => NOW })).toMatchObject({ ok: true });
+    const after = db.raw(PLANS, "plan_1") as ContentPlan;
+    const applied = after.graph.nodes[0]!;
+    const soon = { db, now: () => new Date(NOW.getTime() + 60_000) };
+    // The page still holds the copy Apply replaced, and a person pressed Approve on it.
+    const sent = { ...stale, nodes: stale.nodes.map((n) => (n.id === applied.id ? { ...n, status: "approved" as const } : n)) };
+    const out = await keepAppliedCopy(ctx, after, sent, soon);
+    expect(out.kept).toEqual([applied.id]);
+    expect(out.graph.nodes[0]).toMatchObject({ body: applied.body, status: "generated" });
+    expect(out.graph.nodes[0]!.made).toEqual(applied.made);
+    // Another brand's save never reads this brand's review.
+    expect((await keepAppliedCopy(OTHER, after, sent, soon)).kept).toEqual([]);
+    // A person's own edit goes through as sent.
+    const edited = { ...sent, nodes: sent.nodes.map((n) => ({ ...n, body: `${n.body}\n\nOne more line.` })) };
+    expect(await keepAppliedCopy(ctx, after, edited, soon)).toEqual({ graph: edited, kept: [] });
+    // Half an hour on, the save is a person's to make.
+    expect((await keepAppliedCopy(ctx, after, sent, { db, now: () => new Date(NOW.getTime() + KEEP_APPLIED_MS + 1) })).kept).toEqual([]);
+    // Switched off, a save is as before.
+    vi.stubEnv("BLOG_REFRESH_ENABLED", "false");
+    expect((await keepAppliedCopy(ctx, after, sent, soon)).kept).toEqual([]);
+    vi.stubEnv("BLOG_REFRESH_ENABLED", "true");
+    // Once something else replaced the applied copy (Regenerate, Restore), the old copy is a person's choice.
+    await saveVersion(ctx, { plan: after, node: applied, reason: "regenerate" }, soon);
+    expect((await keepAppliedCopy(ctx, after, sent, soon)).kept).toEqual([]);
   });
 
   it("Dismiss the rest: none comes back, and it counts as a check", async () => {
@@ -386,7 +417,6 @@ describe("Apply", () => {
 
 describe("a review started for a brand map question (Next up's Add to that article)", () => {
   const ASKED = { id: "q_askedqst1", text: "Can I see which prompts cite my competitors?" };
-  const factCheck = vi.fn(async () => ({ ok: false, status: 502, error: "check_unavailable" }) as never);
 
   it("leads with the question, and applying a change for it marks it answered in the brief", async () => {
     const db = new FakeFirestore();
@@ -403,7 +433,7 @@ describe("a review started for a brand map question (Next up's Add to that artic
     expect(r!.evidence.find((e) => e.kind === "open_question")).toMatchObject({ text: ASKED.text, detail: "On your brand map: you chose to add it to this article" });
     const p = r!.proposals.find((x) => x.kind === "new_question");
     expect(p).toBeTruthy();
-    const out = await applyReview(ctx, { workspace: { id: "ws1", name: "Acme" }, planId: "plan_1", ids: [p!.id] }, { db, now: () => NOW, factCheck });
+    const out = await applyReview(ctx, { workspace: { id: "ws1", name: "Acme" }, planId: "plan_1", ids: [p!.id] }, { db, now: () => NOW });
     expect(out.ok).toBe(true);
     expect((db.raw(PLANS, "plan_1") as ContentPlan).blog?.questions).toEqual(expect.arrayContaining([expect.objectContaining({ question: ASKED.text, ref: ASKED.id })]));
   });
@@ -588,8 +618,7 @@ describe("newer sources the press led to, in a review (PUBLISHER_REFRESH_ENABLED
     const p = r!.proposals.filter((x) => x.kind === "newer_figure");
     expect(p).toHaveLength(1);
     expect(p[0]).toMatchObject({ new: newer, source: { url: press().url, title: "Buyer study 2026", publisher: "Example Research", year: 2026, fact: RAISED_FACT } });
-    const factCheck = vi.fn(async () => ({ ok: true, node: { id: "hub" }, corrected: 0 }) as never);
-    const out = await applyReview(ctx, { workspace: { id: "ws1", name: "Acme" }, planId: "plan_1", ids: [p[0]!.id] }, { db, now: () => NOW, factCheck });
+    const out = await applyReview(ctx, { workspace: { id: "ws1", name: "Acme" }, planId: "plan_1", ids: [p[0]!.id] }, { db, now: () => NOW });
     expect(out.ok).toBe(true);
     const brief = (db.raw(PLANS, "plan_1") as ContentPlan).blog!;
     expect(brief.sources[0]).toEqual({ url: press().url, title: "Buyer study 2026", publisher: "Example Research", year: 2026, fact: RAISED_FACT, status: "verified", origin: "web" });

@@ -12,6 +12,7 @@ const { createRaiseDoc, readRaiseDoc } = await import("./store");
 const { renderText } = await import("./text");
 const { OP_ISSUES } = await import("./words");
 const { ACME, NOW, block, preSeedSlides, weeksOf } = await import("./testing/fixtures");
+const { CAP_MATCH_WORDS, CAP_NOTICE, CAP_READ, CAP_TOOL_FAILED, capTable } = await import("@/lib/raise/testing/capTable");
 const { typedBlock } = await import("./metrics");
 const { createDataConnection } = await import("@/lib/tenant");
 const { healthyAt } = await import("@/lib/connectors/health");
@@ -230,6 +231,70 @@ describe("changes the model writes", () => {
     expect(traction.ai).toMatchObject({ prompt: "raise.deck_revise@3", notes: "Shops keep joining." });
     expect(whyNow).toMatchObject({ headline: doc.current.slides[4]!.headline, notes: "Say why owners care now, then pause." });
     expect(r.value.warnings).toContain("Slide 4 named a number it didn't ask for, so it was left out.");
+  });
+
+  it("refuses one of the brand's own cap table figures, whichever change put it there, and keeps one that was there before", async () => {
+    const doc = await deck((slides) => {
+      slides[4] = { ...slides[4]!, points: ["Post money $20M, typed by the founder"] };
+      return slides;
+    });
+    const d = deps({ capTable: capTable() });
+    generate.mockResolvedValueOnce(JSON.stringify({ slides: [{ task: "T1", headline: "Valued at $19.9M after the round", notes: "Shops keep joining." }] }));
+    expect(await revise(doc, [{ change: "rewrite", slide: 4, ask: "Lead with the weekly growth" }], {}, d)).toMatchObject({ ok: false, error: "cap_table", issues: [`slides.4.headline: ${CAP_MATCH_WORDS}`] });
+    // A typed number matches by equality alone: a round $20,000,000 post money, with a quote whose words hold no currency, so only the number can match.
+    const round = deps({ capTable: capTable({ read: async () => ({ reads: [{ ...CAP_READ.reads[0]!, rows: [{ keys: { currency: "USD" }, m: { capPostMoney: 20_000_000 } }] }], failed: [] }) }) });
+    const typed = await revise(doc, [{ change: "typed_number", slide: 2, name: "Post money", value: 20000000, unit: "money", currency: "USD", quote: "our post money was 20,000,000" }], {}, round);
+    expect(typed).toMatchObject({ ok: false, error: "cap_table", issues: [`slides.2.blocks.1: ${CAP_MATCH_WORDS}`] });
+    expect((await readRaiseDoc(ACME, doc.id, { db }))!.version).toBe(doc.version);
+    // The founder's own figure on slide 5 never stops a change that keeps it.
+    generate.mockResolvedValueOnce(JSON.stringify({ slides: [{ task: "T1", notes: "Say why owners care now, then pause." }] }));
+    expect(await revise(doc, [{ change: "notes", slide: 5, ask: "Shorter" }], {}, d)).toMatchObject({ ok: true, value: { saved: true } });
+  });
+
+  it("saves a change when Carta itself couldn't be read in part, and says its numbers went unchecked", async () => {
+    const doc = await deck();
+    // Carta failed the stream with the fully diluted shares, so a count of them goes through unchecked.
+    generate.mockResolvedValueOnce(JSON.stringify({ slides: [{ task: "T1", headline: "We have 10,000,000 shares fully diluted", notes: "Shops keep joining." }] }));
+    const r = await revise(doc, [{ change: "rewrite", slide: 4, ask: "Lead with the shares" }], {}, deps({ capTable: capTable({ read: async () => CAP_TOOL_FAILED }) }));
+    expect(r).toMatchObject({ ok: true, value: { saved: true, capNotice: CAP_NOTICE } });
+    expect(r.ok && r.value.warnings).toContain(CAP_NOTICE);
+    // Read whole, a change with a number that doesn't match carries no notice.
+    generate.mockResolvedValueOnce(JSON.stringify({ slides: [{ task: "T1", headline: "We grew to 1,200 shops", notes: "Shops keep joining." }] }));
+    const whole = await revise(r.ok ? r.value.doc : doc, [{ change: "rewrite", slide: 4, ask: "Lead with the shops" }], {}, deps({ capTable: capTable() }));
+    expect(whole).toMatchObject({ ok: true, value: { saved: true } });
+    expect(whole.ok && whole.value.capNotice).toBeUndefined();
+    expect(whole.ok && whole.value.warnings).not.toContain(CAP_NOTICE);
+  });
+
+  it("lets a new cover that falls back to its outline take the deck's own title, figure and all", async () => {
+    const doc = { ...(await deck()), title: "Acme at a $19.9M post" };
+    generate.mockResolvedValue(null);
+    const added = await revise(doc, [{ change: "add", after: 10, section: "cover" }], {}, deps({ capTable: capTable() }));
+    if (!added.ok) throw new Error(added.error);
+    expect(added.value.doc.current.slides.at(-1)).toMatchObject({ section: "cover", headline: "Acme at a $19.9M post" });
+    // A headline the model writes with the figure is still new there.
+    generate.mockResolvedValue(JSON.stringify({ slides: [{ task: "T1", headline: "Acme at a $19.9M post", points: [], notes: "Open with the round." }] }));
+    const written = await revise(added.value.doc, [{ change: "add", after: 11, section: "cover" }], {}, deps({ capTable: capTable() }));
+    expect(written).toMatchObject({ ok: false, status: 422, error: "cap_table", issues: [`slides.12.headline: ${CAP_MATCH_WORDS}`] });
+  });
+
+  it("checks what members read beside the slides: the version note and a slide's needs", async () => {
+    const doc = await deck((slides) => {
+      slides[4] = { ...slides[4]!, points: ["Post money $20M, typed by the founder"] };
+      return slides;
+    });
+    const d = deps({ capTable: capTable() });
+    // The version note Vizzy writes.
+    const layout: Op = { change: "layout", slide: 4, layout: "big_number" };
+    expect(await revise(doc, [layout], { note: "Ready for the $19,850,000 post money round" }, d)).toMatchObject({ ok: false, status: 422, error: "cap_table", issues: [`note: ${CAP_MATCH_WORDS}`] });
+    // A need the model writes, refused by its place as a point would be.
+    generate.mockResolvedValueOnce(JSON.stringify({ slides: [{ task: "T1", headline: "Acme counts stock for small shops", points: [], notes: "Say why owners care.", needs: ["Confirm the $19,850,000 post money"] }] }));
+    const need = await revise(doc, [{ change: "rewrite", slide: 2, ask: "Tighten it" }], {}, d);
+    expect(need).toMatchObject({ ok: false, status: 422, error: "cap_table" });
+    expect(!need.ok && need.issues).toEqual([expect.stringMatching(new RegExp(`^slides\\.2\\.needs\\.\\d: ${CAP_MATCH_WORDS}$`))]);
+    expect((await readRaiseDoc(ACME, doc.id, { db }))!.version).toBe(doc.version);
+    // What the deck already showed may be said again in the note.
+    expect(await revise(doc, [layout], { note: "Kept the $20M post money on slide 5" }, d)).toMatchObject({ ok: true, value: { saved: true } });
   });
 
   it("writes a new slide after the one named, numbers filled by the server", async () => {
@@ -942,6 +1007,18 @@ describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
     expect(none.value.doc.current.slides[3]!.blocks.at(-1)!.period).toBeUndefined();
     const off = { ...months, series: [...months.series!.slice(0, 2), { label: "Oct 2026", value: 5900 }] } as Op;
     expect(await revise(await deck(), [off], {}, on())).toMatchObject({ ok: false, status: 422, error: "quote_mismatch", issues: ["ops.0.series: the number 5900 in the months isn't in what the person said"] });
+  });
+
+  it("checks the tool a person names on a Need, as members read it", async () => {
+    const doc = await deck((s) => s.map((x, i) => (i === 3 ? { ...x, needs: [{ id: "nd_mrrmrr01", text: "monthly recurring revenue", evidence: "recurring_revenue" }] } : x)));
+    const d = { ...on(), capTable: capTable() };
+    expect(await revise(doc, [{ change: "tool_wanted", slide: 4, evidence: "recurring_revenue", tool: "Carta, post money $19,850,000" }], {}, d)).toMatchObject({
+      ok: false,
+      status: 422,
+      error: "cap_table",
+      issues: [`slides.4.needs.1: ${CAP_MATCH_WORDS}`],
+    });
+    expect(await revise(doc, [{ change: "tool_wanted", slide: 4, evidence: "recurring_revenue", tool: "Paddle" }], {}, d)).toMatchObject({ ok: true });
   });
 
   it("records the tool a person names on the slide's Need for it, logs its slug, and refuses a key", async () => {

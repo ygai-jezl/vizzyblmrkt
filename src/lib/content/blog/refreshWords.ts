@@ -59,3 +59,5 @@ export function evidenceLine(e: ReviewEvidence): string {
   }
 }
 
+/** A save from a page that was behind an Apply: the server kept the applied copy, and the page now shows it (keepAppliedCopy). */
+export const KEPT_APPLIED_SAID = "This page was behind: it now shows the refresh changes you applied. Restore in Versions brings back the copy from before.";

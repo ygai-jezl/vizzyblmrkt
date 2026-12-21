@@ -14,7 +14,7 @@ const DOT = String.raw`(?:\.|\s*[([]\s*dot\s*[)\]]\s*)`;
  * Anything shaped like an email address, in any script, with its "@" typed, spaced, encoded or
  * written out ("jane @ x.test", "jane%40x.test", "jane&#64;x.test", "jane(at)x.test").
  */
-const EMAIL_LIKE = new RegExp(String.raw`[\p{L}\p{N}._%+-]+${AT}[\p{L}\p{N}-]+(?:${DOT}[\p{L}\p{N}-]+)*${DOT}\p{L}{2,}`, "giu");
+export const EMAIL_LIKE = new RegExp(String.raw`[\p{L}\p{N}._%+-]+${AT}[\p{L}\p{N}-]+(?:${DOT}[\p{L}\p{N}-]+)*${DOT}\p{L}{2,}`, "giu");
 
 /**
  * A string as the scrubber reads it: NFC, as before, unless its compatibility form (NFKC) shows an

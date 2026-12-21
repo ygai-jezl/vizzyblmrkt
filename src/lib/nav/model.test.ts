@@ -105,6 +105,7 @@ describe("breadcrumbsFor", () => {
     expect(labels("/admin/launches/c1")).toEqual(["Launches", "Fernlight Beta", "Overview"]);
     expect(labels("/admin/launches/c1/widget")).toEqual(["Launches", "Fernlight Beta", "Embed & Design"]);
     expect(labels("/admin/launches/c1/page")).toEqual(["Launches", "Fernlight Beta", "Your page"]);
+    expect(labels("/admin/launches/c1/canvas")).toEqual(["Launches", "Fernlight Beta", "Page canvas"]);
     expect(labels("/admin/launches/unknown/signups")).toEqual(["Launches", "Launch", "Signups"]);
     expect(labels("/admin/launches/new")).toEqual(["Launches", "New launch"]);
   });

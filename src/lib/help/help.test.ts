@@ -17,7 +17,22 @@ import { SOURCE_COPY } from "@/components/admin/chat/SourceLine";
 import { BETA_HELP, COLLECT_HELP, HEALTH_HELP, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP } from "@/lib/connectors/helpText";
 import { SUGGESTION_BUSY } from "@/lib/connectors/signals/review";
 import { allConnectors } from "@/lib/connectors/catalog";
-import { CONNECTOR_ERRORS, keyCheckRefusedMessage, otherAccountKeyMessage, planRefusedMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
+import { mcpAccountNoun } from "@/lib/connectors/manifest";
+import {
+  CONNECTOR_ERRORS,
+  keyCheckRefusedMessage,
+  otherAccountKeyMessage,
+  planRefusedMessage,
+  roleRefusedMessage,
+  signedInAccountNeededMessage,
+  signInAccountGoneMessage,
+  signInAccountTakenMessage,
+  signInAgainMessage,
+  signerPicksMessage,
+  accountUnconfirmedMessage,
+  onePerBrandMessage,
+  tokenRefusedMessage,
+} from "@/lib/connectors/messages";
 import { ROOM_DRIVE_WORDS, ROOM_VIEWS_WORDS } from "@/lib/raise/room/words";
 import { CHECK_WORDS, checkLine, PAGE_PICTURE_WORDS } from "@/lib/sites/words";
 import { place } from "@/lib/nav/places";
@@ -86,6 +101,9 @@ import { hookAlertTitle, TRANSCRIPT_COPY, TRANSCRIPT_MESSAGES, transcriptOffLine
 import { SESSION_AGENT_LINES, SESSION_COPY, SESSION_STATUS_WORDS, transcriptOpenersLine } from "@/lib/work/sessions/view";
 import { copyForAgentLine } from "@/lib/work/taskAgents";
 import { claimsIn } from "@/lib/raise/docs/claims";
+import { CAP_CLOSED_WORDS, CAP_UNCHECKED_WORDS, capNotCheckedWords, capReadersOnlyWords, capTableWords, capWordsWithoutTakeOut } from "@/lib/raise/capTableMatch";
+import { capLeftOutWords } from "@/lib/raise/docs/capPlaces";
+import { leftOutWords } from "@/lib/canvas/kinds/raiseUpdate";
 import { block, slide } from "@/lib/raise/docs/testing/fixtures";
 import { CHANGE_WARNINGS, SLIDES_WORDS } from "@/lib/raise/docs/words";
 
@@ -256,6 +274,9 @@ vi.hoisted(() => {
   // section, its lines and messages, Connected data's Papermark section, and the line on Send the room that links to it.
   process.env.CONNECTOR_PAPERMARK_ENABLED ??= "true";
   process.env.CONNECTOR_MCP_ENABLED ??= "true";
+  // Carta (CONNECTOR_CARTA_ENABLED, with MCP sign ins): Connected data's Carta section and the messages it quotes.
+  process.env.CONNECTOR_CARTA_ENABLED ??= "true";
+  process.env.CONNECTOR_MCP_OAUTH_ENABLED ??= "true";
   process.env.RAISE_ROOM_VIEWS_ENABLED ??= "true";
   // Application drafts (RAISE_APPLICATIONS_ENABLED), with its help page and the messages it quotes.
   process.env.RAISE_APPLICATIONS_ENABLED ??= "true";
@@ -393,8 +414,31 @@ function isAppMessage(message: string): boolean {
   if ([ROOM_VIEWS_WORDS.opened(7, 3), ROOM_VIEWS_WORDS.more(1), ROOM_VIEWS_WORDS.more(2), ROOM_VIEWS_WORDS.outside(1), ROOM_VIEWS_WORDS.checked("just now")].includes(message)) return true;
   if (message === `${ROOM_VIEWS_WORDS.person("Ada Example", "2 days ago", "4 min")} · ${ROOM_VIEWS_WORDS.more(2)}`) return true;
   if (message === ROOM_VIEWS_WORDS.personOpened(ROOM_VIEWS_WORDS.personItem("Pitch deck", "2 days ago", "4 min"))) return true;
-  return allConnectors().some((m) =>
-    [true, false].some((chat) => tokenRefusedMessage(m.name, "connected", chat) === message || tokenRefusedMessage(m.name, "connecting", chat) === message) || otherAccountKeyMessage(m.name) === message || keyCheckRefusedMessage(m.name) === message || planRefusedMessage(m.name, m.planNeeded) === message,
+  // The cap table check's words name the tool that gives the cap table; the help page quotes them for Carta.
+  if ([capTableWords("Carta"), capReadersOnlyWords("Carta"), capNotCheckedWords("Carta")].includes(message)) return true;
+  // The closed refusals for Carta, and their words on a deck Vizzy drafts, where there is no number to take out.
+  const closed = Object.values(CAP_CLOSED_WORDS).map((w) => w("Carta"));
+  if ([...closed, ...closed.map(capWordsWithoutTakeOut)].includes(message)) return true;
+  // A deck draft's left out parts, with a made-up title and headline.
+  const slides = [{ headline: "Why now" }, { headline: "Product" }, { headline: "Traction" }];
+  if ([capLeftOutWords("title", { title: "Acme seed round" }), capLeftOutWords("slides.3.headline", { slides }), capLeftOutWords("slides.3.points.0"), capLeftOutWords("slides.3.points.0", {}, true)].includes(message)) return true;
+  // An update draft's left out lines with a cap reason: a line, the title alone, the title with a line, for a member who can't read the cap table, and a line left out for each closed reason.
+  const cut = { figures: 0, cap: 1, capTitle: false, capWhy: null, all: false };
+  const closedCuts = [CAP_UNCHECKED_WORDS, ...closed].map((w) => ({ ...cut, capWhy: capWordsWithoutTakeOut(w) }));
+  if ([cut, { ...cut, cap: 0, capTitle: true }, { ...cut, capTitle: true }, { ...cut, capWhy: capWordsWithoutTakeOut(capReadersOnlyWords("Carta")) }, ...closedCuts].some((l) => leftOutWords(l).includes(message))) return true;
+  // A sign in to a tool's own MCP server says its account in the tool's word; the help page quotes the general word.
+  if ([signInAccountTakenMessage("account"), signInAccountGoneMessage("account"), signedInAccountNeededMessage("account")].includes(message)) return true;
+  return allConnectors().some(
+    (m) =>
+      [true, false].some((chat) => tokenRefusedMessage(m.name, "connected", chat) === message || tokenRefusedMessage(m.name, "connecting", chat) === message) ||
+      otherAccountKeyMessage(m.name) === message ||
+      keyCheckRefusedMessage(m.name) === message ||
+      planRefusedMessage(m.name, m.planNeeded) === message ||
+      roleRefusedMessage(m.name) === message ||
+      signInAgainMessage(m.name) === message ||
+      signerPicksMessage(m.name, mcpAccountNoun(m) ?? "account") === message ||
+      accountUnconfirmedMessage(m.name, mcpAccountNoun(m) ?? "account") === message ||
+      (!!m.onePerBrand && onePerBrandMessage(m.name) === message),
   );
 }
 
@@ -568,6 +612,7 @@ describe("links into the help", () => {
     expect(helpFor("/admin/account")).toBe("/help/email-sending");
     expect(helpFor("/admin/account/connections")).toBe("/help/connected-accounts");
     expect(helpFor("/admin/launches/c1/invites")).toBe("/help/invite-your-waitlist");
+    expect(helpFor("/admin/launches/c1/canvas")).toBe("/help/make-a-page");
     expect(helpFor("/admin/workspace/w1/curate/grounding")).toBe("/help/programmes-and-knowledge#knowledge");
     expect(helpFor("/admin/workspace/w1/curate/idea-board")).toBe("/help/write-and-schedule#scrapbook");
     expect(helpFor("/admin/workspace/w1/curate")).toBe("/help/write-and-schedule#scrapbook");
@@ -1176,10 +1221,11 @@ describe("Connected data", () => {
     expect(text).toContain("myaccount.google.com/permissions");
   });
 
-  it("says what the Beta tag means, and that the Papermark connector is in beta under its summary, and no other is", () => {
+  it("says what the Beta tag means, and that the Papermark and Carta connectors are in beta under their summaries, and no other is", () => {
     const text = md(true);
     expect(text).toContain("The Papermark connector is in beta. It was built from Papermark's own documentation and not yet tried with a real account. If something looks wrong, tell whoever runs your copy of YouGrow.");
-    expect(text.split("connector is in beta.").length).toBe(2);
+    expect(text).toContain("The Carta connector is in beta. It was built from Carta's own documentation and plugin, and not yet tried with a real account. If something looks wrong, tell whoever runs your copy of YouGrow.");
+    expect(text.split("connector is in beta.").length).toBe(3);
     // Under the Status table, after the connector sections it points up to.
     expect(text.indexOf(BETA_HELP)).toBeGreaterThan(text.indexOf("The Papermark connector is in beta."));
     expect(text.indexOf(BETA_HELP)).toBeGreaterThan(text.indexOf("Turned off here"));

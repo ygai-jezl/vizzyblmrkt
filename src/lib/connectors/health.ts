@@ -62,6 +62,11 @@ export function healthyAt(now: Date): ConnectionHealth {
   return { state: "ok", lastOkAt: at, lastCheckedAt: at, lastErrorCode: null, failures: 0, pausedUntil: null };
 }
 
+/** True for a code that says the connection itself needs attention (a sign in, a key or the account), not one call. */
+export function breaksConnection(code: ConnectorErrorCode): boolean {
+  return BROKEN.has(code);
+}
+
 /** True while no call may go out: an admin paused it, or a pause after failures hasn't ended. */
 export function isCallPaused(conn: Pick<DataConnection, "pausedAt" | "health">, now: Date): boolean {
   if (conn.pausedAt) return true;
@@ -78,12 +83,33 @@ export function healthAfterSuccess(_h: ConnectionHealth, now: Date): ConnectionH
   return healthyAt(now);
 }
 
-/** About one item asked for, not the connection: a deleted link leaves the connection's health alone. */
-const ABOUT_ONE_ITEM: ReadonlySet<ConnectorErrorCode> = new Set(["item_not_found"]);
+/**
+ * About one item asked for, not the connection: a deleted link, or a read the role signed in
+ * can't see though it reads the account, leaves the connection's health alone.
+ */
+const ABOUT_ONE_ITEM: ReadonlySet<ConnectorErrorCode> = new Set(["item_not_found", "role_refused"]);
 
 /** True when a code is about the provider or the connection, not one of YouGrow's own refusals or one item asked for. */
 export function countsAsFailure(code: ConnectorErrorCode): boolean {
   return !OURS.has(code) && !ABOUT_ONE_ITEM.has(code);
+}
+
+/**
+ * One outcome on a connection's health for a read of several of its streams. A failure about the
+ * connection itself (its sign in or its account) counts even when other streams were read; a rate
+ * limit on any stream pauses the connection until its Retry-After, as a single read's does; a
+ * stream that keeps failing while others read (its question refused, say) is that stream's answer,
+ * never a strike; and every stream failing counts. `read` is false for a dated stream whose window
+ * held nothing, as no answer came for it. A busy stream (YouGrow's own limit) is no outcome. Pure.
+ */
+export function acrossOutcome<F extends { ok: false; code: ConnectorErrorCode | "busy" }>(results: ReadonlyArray<{ ok: true; read: boolean } | F>): { ok: true } | F {
+  const failures = results.filter((r): r is F => !r.ok && r.code !== "busy");
+  const code = (r: F) => r.code as ConnectorErrorCode;
+  const breaking = failures.find((r) => breaksConnection(code(r)));
+  const limited = failures.find((r) => r.code === "rate_limited");
+  const counting = failures.find((r) => countsAsFailure(code(r)));
+  const read = results.some((r) => r.ok && r.read);
+  return breaking ?? limited ?? (read || !failures.length ? { ok: true } : (counting ?? failures[0]!));
 }
 
 /**

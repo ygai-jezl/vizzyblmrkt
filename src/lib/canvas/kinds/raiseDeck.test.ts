@@ -8,6 +8,7 @@ import { authorRaiseDeck, statusLine, type RaiseDeckDeps } from "./raiseDeck";
 import { resolveEvidence } from "@/lib/raise/docs/evidence";
 import type { AvailableMeasure } from "@/lib/metrics/measureReader";
 import { getCanvasKind } from "../registry";
+import { CAP_NOTICE, CAP_TOOL_FAILED, capTable } from "@/lib/raise/testing/capTable";
 
 let db: FakeFirestore;
 let generate: ReturnType<typeof vi.fn>;
@@ -229,6 +230,44 @@ describe("revising a deck from chat", () => {
     const again = await author({ mode: "revise", scope: { docId: doc.id }, ops: [{ change: "refresh_numbers" }] });
     expect(again).toMatchObject({ ok: true, summary: "Every number is up to date, so no new version was saved." });
     expect((await readRaiseDoc(ACME, doc.id, { db }))?.version).toBe(3);
+  });
+});
+
+describe("a deck saved with Carta partly unread", () => {
+  const failing = () => capTable({ read: async () => CAP_TOOL_FAILED });
+  const told = (r: Awaited<ReturnType<typeof author>>) => {
+    if (!r.ok) throw new Error(r.error);
+    expect(r.capNotice).toBe(CAP_NOTICE);
+    expect(r.summary.endsWith(CAP_NOTICE)).toBe(true);
+    expect(r.warnings).toContain(CAP_NOTICE);
+    expect(r.card.unchecked).toBe(CAP_NOTICE);
+  };
+
+  it("says its numbers went unchecked on a draft and a revise, in the summary, the warnings and the card", async () => {
+    // Carta failed the stream with the fully diluted shares, so a count of them goes through unchecked.
+    generate.mockResolvedValue(JSON.stringify({ ...answer(), slides: answer().slides.map((s, i) => (i === 9 ? { ...s, notes: "We have 10,000,000 shares fully diluted." } : s)) }));
+    const d = { ...deps(), draft: { ...deps().draft, capTable: failing() }, revise: { ...deps().revise, capTable: failing() } };
+    const drafted = await authorRaiseDeck({ ctx: ACME, input: { kind: "raise_deck", action: "save_draft", mode: "draft", audience: "investor", stage: "pre_seed" }, brief: "", made: LOOPS_OFF }, d);
+    told(drafted);
+    const doc = await deck();
+    const revised = await authorRaiseDeck({ ctx: ACME, input: { kind: "raise_deck", action: "save_draft", mode: "revise", scope: { docId: doc.id }, baseVersion: 1, note: "We have 10,000,000 shares fully diluted.", ops: [{ change: "move", slide: 5, to: 2 }] }, brief: "", made: LOOPS_OFF }, d);
+    told(revised);
+  });
+
+  it("says nothing of the kind when Carta was read whole", async () => {
+    generate.mockResolvedValue(JSON.stringify({ ...answer(), slides: answer().slides.map((s, i) => (i === 9 ? { ...s, notes: "We have 10,000,000 shares fully diluted." } : s)) }));
+    const whole = capTable({ read: async () => ({ reads: [CAP_TOOL_FAILED.reads[0]!], failed: [] }) });
+    const d = { ...deps(), draft: { ...deps().draft, capTable: whole }, revise: { ...deps().revise, capTable: whole } };
+    const drafted = await authorRaiseDeck({ ctx: ACME, input: { kind: "raise_deck", action: "save_draft", mode: "draft", audience: "investor", stage: "pre_seed" }, brief: "", made: LOOPS_OFF }, d);
+    const doc = await deck();
+    const revised = await authorRaiseDeck({ ctx: ACME, input: { kind: "raise_deck", action: "save_draft", mode: "revise", scope: { docId: doc.id }, baseVersion: 1, note: "We have 10,000,000 shares fully diluted.", ops: [{ change: "move", slide: 5, to: 2 }] }, brief: "", made: LOOPS_OFF }, d);
+    for (const r of [drafted, revised]) {
+      if (!r.ok) throw new Error(r.error);
+      expect(r.capNotice).toBeUndefined();
+      expect(r.card.unchecked).toBeUndefined();
+      expect(r.warnings).not.toContain(CAP_NOTICE);
+      expect(r.summary).not.toContain("unchecked");
+    }
   });
 });
 

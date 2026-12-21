@@ -10,6 +10,7 @@ import { kindLabel } from "@/lib/raise/docs/outlines";
 import { raiseDocHref } from "@/lib/raise/docs/paths";
 import { onlyRefresh, parseOps, reviseDeck, type ReviseDeps } from "@/lib/raise/docs/revise";
 import { copyRaiseDoc, countRaiseDocs, listRaiseDocs, readRaiseDoc, type StoreDeps } from "@/lib/raise/docs/store";
+import { capTableCheck, capTableIssueLines, type CapMatchDeps } from "@/lib/raise/capTableMatch";
 import { defaultLookOf } from "@/lib/raise/docs/looks";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import { getTenantById } from "@/lib/tenant";
@@ -54,6 +55,8 @@ export interface RaiseDeckDeps extends StoreDeps {
   revise?: Omit<ReviseDeps, keyof StoreDeps>;
   granted?: (ctx: TenantContext) => Promise<boolean>;
   limited?: (ctx: TenantContext, limit: RateLimitConfig) => Promise<boolean>;
+  /** The cap table match's read for a copy's title (tests pass their own). */
+  capTable?: CapMatchDeps;
 }
 
 const refused = (status: number, error: string, issues?: unknown[]): CanvasAuthorOutcome => ({ ok: false, status, error, ...(issues?.length ? { issues } : {}) });
@@ -107,8 +110,10 @@ export function statusLine(doc: RaiseDoc, menu?: Drafted["menu"], now: Date = ne
  * raise_write where they are saved (draftDeck, reviseDeck). So a draft is `none`, and a revise that
  * saved a new version is `rewritten`: Vizzy's new words on a deck, never a deck counted twice.
  */
-function saved(doc: RaiseDoc, summary: string, warnings: string[], what: CanvasSaved): CanvasAuthorOutcome {
-  return { ok: true, id: doc.id, status: "draft", url: raiseDocHref(doc.id), summary, warnings, card: deckCard(doc), saved: what };
+function saved(doc: RaiseDoc, summary: string, warnings: string[], what: CanvasSaved, capNotice?: string | null): CanvasAuthorOutcome {
+  // The cap table tool couldn't be read: the summary, the warnings and the card each say the numbers went unchecked.
+  const told = capNotice ? { summary: summary.includes(capNotice) ? summary : `${summary} ${capNotice}`, warnings: warnings.includes(capNotice) ? warnings : [...warnings, capNotice], card: { ...deckCard(doc), unchecked: capNotice }, capNotice } : null;
+  return { ok: true, id: doc.id, status: "draft", url: raiseDocHref(doc.id), summary, warnings, card: deckCard(doc), saved: what, ...told };
 }
 
 export async function authorRaiseDeck({ ctx, input, brief }: CanvasAuthorArgs, deps: RaiseDeckDeps = {}): Promise<CanvasAuthorOutcome> {
@@ -135,12 +140,16 @@ export async function authorRaiseDeck({ ctx, input, brief }: CanvasAuthorArgs, d
     if ((await countRaiseDocs(ctx, deps)) >= L.decks) return refused(409, "deck_limit");
     const tenant = await getTenantById(ctx.tenantId).catch(() => null);
     const sourceId = req.scope!.docId!;
+    // The copy's title takes the fund's name: one of the brand's own cap table figures in it is refused (capTableMatch.ts).
+    const source = await readRaiseDoc(ctx, sourceId, deps);
+    const check = await capTableCheck(ctx, { places: [{ where: "fund", text: req.fund! }], before: source ? [{ where: "fund", text: source.title }] : [] }, { db: deps.db, ...deps.capTable });
+    if (check.issues.length) return refused(422, check.issues[0]!.code, capTableIssueLines(check.issues));
     const r = await copyRaiseDoc(ctx, sourceId, { fund: req.fund!, companyId: req.companyId, look: defaultLookOf(tenant), by: "vizzy" }, deps);
     if (!r.ok) return refused(r.status, r.error === "not_found" ? "doc_not_found" : r.error);
     // Agent record (AGENT_RECORD_DECKS_ENABLED): the deck copied was kept, and the copy is Vizzy's draft.
     await closeDeckDraft(ctx, sourceId, { kind: "copied", version: () => readRaiseDoc(ctx, sourceId, deps).then((d) => d?.current ?? null) }, { db: deps.db });
     await recordDeckDraft(ctx, r.value, { db: deps.db });
-    return saved(r.value, [CHAT_WORDS.copied(req.fund!, r.value.copyOf?.n ?? r.value.version), statusLine(r.value)].join(" "), [], "none");
+    return saved(r.value, [CHAT_WORDS.copied(req.fund!, r.value.copyOf?.n ?? r.value.version), statusLine(r.value)].join(" "), [], "none", check.notice);
   }
 
   if (req.mode === "draft") {
@@ -150,11 +159,11 @@ export async function authorRaiseDeck({ ctx, input, brief }: CanvasAuthorArgs, d
       { audience: req.audience!, stage: req.audience === "investor" ? req.stage : undefined, title: req.title, brief: clip(brief, 1500), by: "vizzy" },
       { db: deps.db, now: deps.now, ...deps.draft },
     );
-    if (!r.ok) return refused(r.status, r.error);
-    const { doc, drafted, warnings, menu } = r.value;
+    if (!r.ok) return refused(r.status, r.error, r.issues);
+    const { doc, drafted, warnings, menu, capNotice } = r.value;
     await recordDeckDraft(ctx, doc, { db: deps.db });
     const first = CHAT_WORDS.drafted(doc.current.slides.length, kindLabel(doc.audience, doc.stage));
-    return saved(doc, [first, ...(drafted ? [] : [CHAT_WORDS.outlineOnly]), statusLine(doc, menu, deps.now?.() ?? new Date())].join(" "), warnings, "none");
+    return saved(doc, [first, ...(drafted ? [] : [CHAT_WORDS.outlineOnly]), statusLine(doc, menu, deps.now?.() ?? new Date())].join(" "), warnings, "none", capNotice);
   }
 
   const ops = parseOps(req.ops!);
@@ -171,7 +180,7 @@ export async function authorRaiseDeck({ ctx, input, brief }: CanvasAuthorArgs, d
   // Agent record (AGENT_RECORD_DECKS_ENABLED): only a version whose words changed is Vizzy's draft.
   await recordDeckChange(ctx, doc.current, next, { db: deps.db });
   const note = next.changes[0]?.note ?? "";
-  return saved(next, [CHAT_WORDS.saved(next.version, note), statusLine(next)].join(" "), r.value.warnings, "rewritten");
+  return saved(next, [CHAT_WORDS.saved(next.version, note), statusLine(next)].join(" "), r.value.warnings, "rewritten", r.value.capNotice);
 }
 
 export const raiseDeckCanvasKind: CanvasKind<"raise_deck"> = {

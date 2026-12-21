@@ -7,6 +7,9 @@ import { boardWorld } from "@/lib/raise/pipeline/testing/world";
 import type { AgentActionId } from "@/lib/types/agentAction";
 import { deckSentValue } from "./deckSent";
 import { THREE_ALIKE_ACTION, decideThreeAlike, fixOps, rootOf, threeAlikeGroups, threeAlikeReviewItems } from "./threeAlike";
+import type { CapMatchDeps } from "@/lib/raise/capTableMatch";
+import { CAP_ADMINS_ONLY, CAP_NOTICE, CAP_READ, CAP_TOOL_FAILED, capTable } from "@/lib/raise/testing/capTable";
+import { saidMessage } from "./words";
 import { reasonsOn } from "./testing/env";
 
 /** Three alike (decision 7): three passes, one fixable reason, one deck version, one card. */
@@ -150,6 +153,49 @@ describe("deciding a card", () => {
     const open = await listOpenAgentActions(w.ctx, { action: "raise_deck.draft", db });
     expect(open).toHaveLength(1);
     expect(open[0]).toMatchObject({ draft: { kind: "raise_deck", ref: docId }, proposal: { version: 2 } });
+  });
+
+  it("keeps the card open, in its own words, when the fix would put a cap table figure on the deck or it couldn't be checked", async () => {
+    const { w, docId } = await world();
+    const [item] = await threeAlikeReviewItems(w.ctx, db, { now: () => NOW });
+    const capped = { ...fixSlide("T1"), headline: "Valued at nineteen point nine million dollars", points: ["Valued at nineteen point nine million dollars"] };
+    const generate = vi.fn(async () => JSON.stringify({ slides: [capped, fixSlide("T2")] }));
+    const deps = (capTable: CapMatchDeps) => ({ db, granted: async () => true, limited: async () => false, forget: () => undefined, count: async () => undefined, revise: { generate, ...REVISE_DEPS, capTable } as never });
+    const r = await decideThreeAlike(w.ctx, item!.threeAlike!.id, { op: "make", rev: item!.threeAlike!.rev }, deps(capTable()));
+    expect(r).toEqual({ status: 422, body: { error: "cap_table" } });
+    expect(saidMessage("cap_table", "card")).toBe("Vizzy's fix had a number that matches a figure in your cap table, so it wasn't saved. Try again, or choose Not now and change the deck yourself.");
+    const busy = capTable({ read: async () => ({ reads: [], failed: [{ connectionId: "dcn_cap", connectorId: "carta", code: "busy" }] }) });
+    expect(await decideThreeAlike(w.ctx, item!.threeAlike!.id, { op: "make", rev: item!.threeAlike!.rev }, deps(busy))).toEqual({ status: 422, body: { error: "cap_unchecked" } });
+    expect(saidMessage("cap_unchecked", "card")).toBe("Vizzy's fix couldn't be checked against your cap table, so it wasn't saved. Try again later, or choose Not now and change the deck yourself.");
+    // A member who can't read the cap table: nothing is read, and the card says who can check.
+    const read = vi.fn(async () => CAP_READ);
+    expect(await decideThreeAlike({ ...w.ctx, role: "member" }, item!.threeAlike!.id, { op: "make", rev: item!.threeAlike!.rev }, deps(capTable({ ...CAP_ADMINS_ONLY, read })))).toEqual({ status: 422, body: { error: "cap_readers_only" } });
+    expect(read).not.toHaveBeenCalled();
+    expect(saidMessage("cap_readers_only", "card")).toBe("Vizzy's fix had a number only someone who can read your cap table can check, so it wasn't saved. Ask an admin, or choose Not now and change the deck yourself.");
+    expect((await readRaiseDoc(w.ctx, docId, { db }))!.version).toBe(1);
+    expect((await getAgentAction(w.ctx, item!.threeAlike!.id as AgentActionId, { db }))!.state).toBe("proposed");
+  });
+
+  it("saves the fix and says its numbers went unchecked when Carta couldn't be read in part", async () => {
+    const { w } = await world();
+    const [item] = await threeAlikeReviewItems(w.ctx, db, { now: () => NOW });
+    // Carta failed the stream with the fully diluted shares, so a count of them goes through unchecked.
+    const counted = { ...fixSlide("T1"), points: ["We have 10,000,000 shares fully diluted"] };
+    const generate = vi.fn(async () => JSON.stringify({ slides: [counted, fixSlide("T2")] }));
+    const deps = (capTable: CapMatchDeps) => ({ db, granted: async () => true, limited: async () => false, forget: () => undefined, count: async () => undefined, revise: { generate, ...REVISE_DEPS, capTable } as never });
+    const told = await decideThreeAlike(w.ctx, item!.threeAlike!.id, { op: "make", rev: item!.threeAlike!.rev }, deps(capTable({ read: async () => CAP_TOOL_FAILED })));
+    expect(told).toMatchObject({ status: 200, body: { version: 2, capNotice: CAP_NOTICE } });
+  });
+
+  it("says nothing of the kind when Carta was read whole", async () => {
+    const { w } = await world();
+    const [item] = await threeAlikeReviewItems(w.ctx, db, { now: () => NOW });
+    const counted = { ...fixSlide("T1"), points: ["We have 10,000,000 shares fully diluted"] };
+    const generate = vi.fn(async () => JSON.stringify({ slides: [counted, fixSlide("T2")] }));
+    const capTableDeps = capTable({ read: async () => ({ reads: [CAP_TOOL_FAILED.reads[0]!], failed: [] }) });
+    const whole = await decideThreeAlike(w.ctx, item!.threeAlike!.id, { op: "make", rev: item!.threeAlike!.rev }, { db, granted: async () => true, limited: async () => false, forget: () => undefined, count: async () => undefined, revise: { generate, ...REVISE_DEPS, capTable: capTableDeps } as never });
+    expect(whole).toMatchObject({ status: 200, body: { version: 2 } });
+    expect(whole.body).not.toHaveProperty("capNotice");
   });
 
   it("keeps the card open when the answer saves nothing", async () => {

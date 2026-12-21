@@ -32,7 +32,7 @@ import { getWidgetMessages } from "@/lib/i18n/messages";
 import { SiteFormPanel } from "./SiteFormPanel";
 import { PageKeyPanel } from "./PageKeyPanel";
 import { BuildInAntigravity, type EditorDoor } from "./BuildInAntigravity";
-import { EDITOR_DOOR_WORDS, FORM_LOOK_WORDS, PANEL_WORDS, formLookLine } from "@/lib/sites/words";
+import { EDITOR_DOOR_WORDS, FORM_CODE_WORDS, FORM_LOOK_WORDS, PANEL_WORDS, formCodeLine, formLookLine } from "@/lib/sites/words";
 import { usesOwnColours } from "@/lib/sites/formLook";
 
 interface CampaignOption {
@@ -132,6 +132,7 @@ export function WidgetBuilder({
   siteForm,
   anyPage,
   languages,
+  tidy,
 }: {
   /** The admin's own request origin — used for the (authenticated) preview iframe. */
   origin: string;
@@ -153,6 +154,12 @@ export function WidgetBuilder({
   anyPage?: { canEdit: boolean; domains: { label: string; href: string }; pages?: boolean; tagAddresses?: boolean; editor?: EditorDoor & { open?: boolean } };
   /** The launch's languages (PAGE_LANGUAGES_ENABLED): the snippet can say which its page is in. */
   languages?: Array<{ code: string; name: string }>;
+  /**
+   * The tidier tab (SITES_FORM_FOLLOWS_PAGE_ENABLED, read on the server, on an idea's own tab): no
+   * Campaign picker for its one idea, no Hosted once its page shows at the address, and the code to
+   * copy first. Absent = the builder as before.
+   */
+  tidy?: boolean;
 }) {
   const router = useRouter();
   const [ownForm, setOwnForm] = useState(false);
@@ -169,6 +176,10 @@ export function WidgetBuilder({
   );
   const settings = settingsById[campaignId];
   const formLook = campaigns.find((c) => c.id === campaignId)?.formLook;
+  // Once the idea's address shows its page, Hosted would preview a page nobody sees, so the tidier tab
+  // drops it, and a surface left on Hosted (the page went live meanwhile) shows Full.
+  const hideHosted = Boolean(tidy && formLook);
+  const shownSurface: PreviewSurface = hideHosted && surface === "hosted" ? "WIDGET_1" : surface;
 
   // Design (branding) + Social form state, seeded from the selected campaign and
   // re-seeded only when the campaign actually changes (NOT when settingsById
@@ -212,7 +223,7 @@ export function WidgetBuilder({
       buildPreviewUrl({
         origin,
         campaignId,
-        surface,
+        surface: shownSurface,
         mode,
         draft: {
           widgetBackgroundColor: branding.widgetBackgroundColor || undefined,
@@ -227,11 +238,11 @@ export function WidgetBuilder({
           removeWidgetHeaders: branding.removeWidgetHeaders,
         },
       }),
-    [origin, campaignId, surface, mode, branding, formLook],
+    [origin, campaignId, shownSurface, mode, branding, formLook],
   );
 
   // The snippet is for the embed widgets only; Hosted isn't embeddable.
-  const widgetType: WidgetType = surface === "hosted" ? "WIDGET_1" : surface;
+  const widgetType: WidgetType = shownSurface === "hosted" ? "WIDGET_1" : shownSurface;
   // The snippet embeds the sign-up widget; the post-signup screen is just that
   // widget's success state, so "Post sign-up" reuses the SIGNUP snippet.
   const snippetMode: WidgetMode = mode === "CHECK" ? "CHECK" : "SIGNUP";
@@ -368,20 +379,24 @@ export function WidgetBuilder({
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <label className="text-sm text-neutral-500">
-          Campaign{" "}
-          <select
-            value={campaignId}
-            onChange={(e) => setCampaignId(e.target.value)}
-            className="ml-1 rounded-md border border-neutral-300 px-2 py-1 text-sm dark:border-neutral-700 dark:bg-neutral-900"
-          >
-            {campaigns.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.waitlistName}
-              </option>
-            ))}
-          </select>
-        </label>
+        {tidy && campaigns.length === 1 ? (
+          <span />
+        ) : (
+          <label className="text-sm text-neutral-500">
+            Campaign{" "}
+            <select
+              value={campaignId}
+              onChange={(e) => setCampaignId(e.target.value)}
+              className="ml-1 rounded-md border border-neutral-300 px-2 py-1 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+            >
+              {campaigns.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.waitlistName}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
 
         <div className="flex gap-2">
           {(["design", "social"] as const).map((t) => (
@@ -403,7 +418,7 @@ export function WidgetBuilder({
 
       {tab === "design" ? (
         <DesignTab
-          surface={surface}
+          surface={shownSurface}
           setSurface={setSurface}
           ownForm={ownForm && Boolean(siteForm)}
           setOwnForm={setOwnForm}
@@ -426,6 +441,8 @@ export function WidgetBuilder({
           pageLang={pageLang}
           setPageLang={setPageLang}
           formLook={formLook}
+          tidy={tidy}
+          hideHosted={hideHosted}
         />
       ) : (
         <SocialTab
@@ -482,6 +499,8 @@ function DesignTab({
   pageLang,
   setPageLang,
   formLook,
+  tidy,
+  hideHosted,
 }: {
   surface: PreviewSurface;
   setSurface: (s: PreviewSurface) => void;
@@ -507,6 +526,8 @@ function DesignTab({
   pageLang: string;
   setPageLang: (code: string) => void;
   formLook?: { label: string };
+  tidy?: boolean;
+  hideHosted?: boolean;
 }) {
   const w = ideaWord(useWords().ideas);
   // The colour pickers show unless the embeds take the live page's look.
@@ -538,7 +559,7 @@ function DesignTab({
     }`;
   const pills = (
     <div className="flex flex-wrap gap-2">
-      {SURFACES.map((s) => (
+      {SURFACES.filter((s) => !(hideHosted && s.id === "hosted")).map((s) => (
         <button
           key={s.id}
           type="button"
@@ -583,6 +604,104 @@ function DesignTab({
       ) : null}
       {anyPage?.editor && editorOpen ? <BuildInAntigravity open={editorOpen} onClose={() => setEditorOpen(false)} door={anyPage.editor} ideaWord={w.one} /> : null}
     </div>
+  );
+
+  // The code to copy, or Hosted's link: first on the tidier tab, at the bottom as before otherwise.
+  const languagePicker = languages && languages.length > 1 ? (
+    <label className="flex items-center gap-2 text-xs text-neutral-600 dark:text-neutral-400">
+      The page it goes on is in
+      <select value={pageLang} onChange={(e) => setPageLang(e.target.value)} className="rounded-md border border-neutral-300 px-2 py-1 text-xs dark:border-neutral-700 dark:bg-neutral-900">
+        <option value="">the visitor&apos;s language</option>
+        {languages.map((l) => (
+          <option key={l.code} value={l.code}>
+            {l.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  ) : null;
+  const pasteLine = [
+    mode === "CHECK" ? FORM_CODE_WORDS.pasteCheck : formCodeLine(FORM_CODE_WORDS.paste, isHosted ? "" : WIDGET_TYPE_META[surface].label),
+    formLook && !branding.embedOwnColours ? FORM_CODE_WORDS.look : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const codeSection = isHosted ? (
+    <section className="space-y-2">
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-semibold">Hosted page</h2>
+        <div className="flex gap-2">
+          <a
+            href={hostedUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="rounded-md border border-neutral-300 px-3 py-1 text-xs dark:border-neutral-700"
+          >
+            Open ↗
+          </a>
+          <button
+            type="button"
+            onClick={() => copy(hostedUrl, "link")}
+            className="rounded-md border border-neutral-300 px-3 py-1 text-xs dark:border-neutral-700"
+          >
+            {copied === "link" ? "Copied" : "Copy link"}
+          </button>
+        </div>
+      </div>
+      <pre className="overflow-x-auto rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-xs dark:border-neutral-800 dark:bg-neutral-900/40">
+        <code>{hostedUrl}</code>
+      </pre>
+      <p className="text-xs text-neutral-500">
+        Your standalone waitlist page. Share the link directly, or set it as your
+        {` ${w.own} `}Waitlist URL in Settings.
+      </p>
+    </section>
+  ) : tidy ? (
+    <section data-yge-form-code="" className="space-y-2">
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-semibold">{FORM_CODE_WORDS.code}</h2>
+        <button
+          type="button"
+          onClick={() => copy(snippet, "snippet")}
+          className="rounded-md bg-neutral-900 px-3 py-1.5 text-xs font-semibold text-white dark:bg-white dark:text-neutral-900"
+        >
+          {copied === "snippet" ? FORM_CODE_WORDS.copied : FORM_CODE_WORDS.copy}
+        </button>
+      </div>
+      {languagePicker}
+      <pre className="overflow-x-auto rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-xs dark:border-neutral-800 dark:bg-neutral-900/40">
+        <code>{snippet}</code>
+      </pre>
+      <p className="text-xs text-neutral-500">{pasteLine}</p>
+      <p className="text-xs text-neutral-500">
+        Add <code className="rounded bg-neutral-100 px-1 dark:bg-neutral-800">data-vizzybl-ref</code> to pass a referral token through.
+      </p>
+    </section>
+  ) : (
+    <section className="space-y-2">
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-semibold">Embed snippet</h2>
+        <button
+          type="button"
+          onClick={() => copy(snippet, "snippet")}
+          className="rounded-md border border-neutral-300 px-3 py-1 text-xs dark:border-neutral-700"
+        >
+          {copied === "snippet" ? "Copied" : "Copy"}
+        </button>
+      </div>
+      {languagePicker}
+      <pre className="overflow-x-auto rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-xs dark:border-neutral-800 dark:bg-neutral-900/40">
+        <code>{snippet}</code>
+      </pre>
+      <p className="text-xs text-neutral-500">
+        Paste this where you want the widget to appear. The loader turns the div
+        into a self-resizing iframe. Add{" "}
+        <code className="rounded bg-neutral-100 px-1 dark:bg-neutral-800">
+          data-vizzybl-ref
+        </code>{" "}
+        to pass a referral token through.
+      </p>
+    </section>
   );
 
   if (onAnyPage && anyPage) {
@@ -638,7 +757,12 @@ function DesignTab({
               </button>
             ))}
           </div>
-          {mode === "SUCCESS" ? (
+          {mode === "SUCCESS" && tidy ? (
+            <p className="text-xs text-neutral-500">
+              The screen people see right after joining, with a sample place and referrals. Share buttons come from
+              the Social tab. The code to copy stays the sign-up form.
+            </p>
+          ) : mode === "SUCCESS" ? (
             <p className="text-xs text-neutral-500">
               The payoff screen visitors see right after joining — shown with
               sample position and referral data. Share buttons come from the
@@ -647,6 +771,8 @@ function DesignTab({
           ) : null}
         </div>
       ) : null}
+
+      {tidy ? codeSection : null}
 
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Branding controls */}
@@ -828,74 +954,7 @@ function DesignTab({
         </section>
       </div>
 
-      {isHosted ? (
-        <section className="space-y-2">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold">Hosted page</h2>
-            <div className="flex gap-2">
-              <a
-                href={hostedUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="rounded-md border border-neutral-300 px-3 py-1 text-xs dark:border-neutral-700"
-              >
-                Open ↗
-              </a>
-              <button
-                type="button"
-                onClick={() => copy(hostedUrl, "link")}
-                className="rounded-md border border-neutral-300 px-3 py-1 text-xs dark:border-neutral-700"
-              >
-                {copied === "link" ? "Copied" : "Copy link"}
-              </button>
-            </div>
-          </div>
-          <pre className="overflow-x-auto rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-xs dark:border-neutral-800 dark:bg-neutral-900/40">
-            <code>{hostedUrl}</code>
-          </pre>
-          <p className="text-xs text-neutral-500">
-            Your standalone waitlist page. Share the link directly, or set it as your
-            {` ${w.own} `}Waitlist URL in Settings.
-          </p>
-        </section>
-      ) : (
-        <section className="space-y-2">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold">Embed snippet</h2>
-            <button
-              type="button"
-              onClick={() => copy(snippet, "snippet")}
-              className="rounded-md border border-neutral-300 px-3 py-1 text-xs dark:border-neutral-700"
-            >
-              {copied === "snippet" ? "Copied" : "Copy"}
-            </button>
-          </div>
-          {languages && languages.length > 1 ? (
-            <label className="flex items-center gap-2 text-xs text-neutral-600 dark:text-neutral-400">
-              The page it goes on is in
-              <select value={pageLang} onChange={(e) => setPageLang(e.target.value)} className="rounded-md border border-neutral-300 px-2 py-1 text-xs dark:border-neutral-700 dark:bg-neutral-900">
-                <option value="">the visitor&apos;s language</option>
-                {languages.map((l) => (
-                  <option key={l.code} value={l.code}>
-                    {l.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : null}
-          <pre className="overflow-x-auto rounded-lg border border-neutral-200 bg-neutral-50 p-3 text-xs dark:border-neutral-800 dark:bg-neutral-900/40">
-            <code>{snippet}</code>
-          </pre>
-          <p className="text-xs text-neutral-500">
-            Paste this where you want the widget to appear. The loader turns the div
-            into a self-resizing iframe. Add{" "}
-            <code className="rounded bg-neutral-100 px-1 dark:bg-neutral-800">
-              data-vizzybl-ref
-            </code>{" "}
-            to pass a referral token through.
-          </p>
-        </section>
-      )}
+      {tidy ? null : codeSection}
     </div>
   );
 }

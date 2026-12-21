@@ -101,9 +101,21 @@ export async function agentConnections(ctx: TenantContext, actor: ConnectorActor
       // A files connection's label is the signer's Google address: Vizzy never gets it.
       ...(files ? {} : { label: c.label }),
       health: state,
-      // Vizzy reads this, so it reads connected data: a turned down token names its tool and Vizzy.
+      // Vizzy reads this, so it reads connected data: a turned down token names its tool and Vizzy,
+      // and an MCP sign in (ADR-0046) that ended says to sign in there again, as Connected does.
       problem:
-        c.health.lastErrorCode && state !== "ok" ? connectorMessage(c.health.lastErrorCode, { name: m?.name ?? c.connectorId, chat: true, since: c.health.since ?? null, files, plan: m?.planNeeded ?? null }) : null,
+        c.health.lastErrorCode && state !== "ok"
+          ? connectorMessage(c.health.lastErrorCode, {
+              name: m?.name ?? c.connectorId,
+              chat: true,
+              since: c.health.since ?? null,
+              files,
+              plan: m?.planNeeded ?? null,
+              signedInAccount: m && mcpOAuthOf(m) ? (mcpAccountNoun(m) ?? "account") : null,
+              // As Connected says it: only a connector whose accounts tool lists accounts offers a choice.
+              signedInPicks: !!m && mcpOAuthOf(m) !== null && mcpAccountNoun(m) !== null,
+            })
+          : null,
       canRead: why === null,
       cannotReadBecause: why,
       ...(files ? { gives: "files" as const } : {}),

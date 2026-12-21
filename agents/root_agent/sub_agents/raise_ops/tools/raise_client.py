@@ -82,6 +82,17 @@ def _json(body_text: str) -> dict:
 
 
 _SWITCHED_OFF = "Decks from chat aren't switched on in this environment yet."
+
+
+def _cap_words(saved: str, where: str) -> dict:
+    """The cap table check's own codes (src/lib/raise/capTableMatch.ts), in true words: the issues say where and what to do."""
+    return {
+        "cap_table": f"I didn't save {saved}: a number in it matches a figure in the brand's cap table, and cap table figures stay out of {where}. Take that number out",
+        "cap_unchecked": f"I didn't save {saved}: its numbers couldn't be checked against the brand's cap table",
+        "cap_readers_only": f"I didn't save {saved}: only someone who can read the brand's cap table can have me write numbers like this here. Take the number out, or ask an admin",
+    }
+
+
 _ERRORS = {
     "unavailable": _SWITCHED_OFF,
     "http_404": _SWITCHED_OFF,
@@ -101,6 +112,7 @@ _ERRORS = {
     "currency_needed": "Which currency is that amount in? Ask the person, then pass it",
     "currency_not_offered": "This deck can't show that currency. Ask the person for the amount in one it can, then pass it",
     "unreadable": "I couldn't read the brand's numbers just now. Please try again.",
+    **_cap_words("that", "decks"),
 }
 
 # The FAQ's own words (What investors said).
@@ -118,6 +130,7 @@ _FAQ_ERRORS = {
     "invalid_input": "The request was missing something",
     "canvas_auth_unconfigured": "The FAQ from chat isn't set up in this environment yet.",
     "unauthorized": "My session to the app expired. Please send your message again.",
+    **_cap_words("that", "the FAQ"),
 }
 
 # Ask the room's questions (ROOM_QUESTIONS_ENABLED) have their own words.
@@ -140,6 +153,7 @@ _ROOM_ERRORS = {
     "invalid_input": "The request was missing something",
     "canvas_auth_unconfigured": "Ask the room from chat isn't set up in this environment yet.",
     "unauthorized": "My session to the app expired. Please send your message again.",
+    **_cap_words("that answer", "room answers"),
 }
 
 # The data room (RAISE_ROOM_VIZZY_ENABLED) has its own words.
@@ -196,6 +210,7 @@ _UPDATE_ERRORS = {
     "invalid_input": "The request was missing something",
     "canvas_auth_unconfigured": "Investor updates from chat aren't set up in this environment yet.",
     "unauthorized": "My session to the app expired. Please send your message again.",
+    **_cap_words("that", "updates"),
 }
 
 
@@ -224,6 +239,12 @@ def _version_of(card: object) -> "int | None":
     return None
 
 
+def _cap_notice(body: dict) -> dict:
+    """The app's words when the cap table tool couldn't be read and the write went through unchecked: Vizzy tells the person."""
+    notice = body.get("capNotice")
+    return {"capNotice": notice[:300]} if isinstance(notice, str) and notice.strip() else {}
+
+
 def parse_author_response(status_code: int, body_text: str) -> dict:
     """The canvas endpoint's answer as a tool result: the card rides along for the chat to show."""
     body = _json(body_text)
@@ -237,6 +258,7 @@ def parse_author_response(status_code: int, body_text: str) -> dict:
             "card": card,
             "warnings": body.get("warnings", []),
             "message": body.get("summary") or "Saved the deck as a draft.",
+            **_cap_notice(body),
         }
     return error_result(status_code, body)
 
@@ -681,6 +703,7 @@ def parse_update_response(status_code: int, body_text: str) -> dict:
             "url": body.get("url"),
             "card": card,
             "message": body.get("summary") or "Saved the update as a draft.",
+            **_cap_notice(body),
         }
     return error_result(status_code, body, _UPDATE_ERRORS)
 

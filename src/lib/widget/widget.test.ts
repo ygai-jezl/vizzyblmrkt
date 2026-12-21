@@ -116,6 +116,12 @@ describe("buildEmbedSnippet", () => {
     expect(snippet).toContain('data-vizzybl-type="WIDGET_3"');
     expect(snippet).toContain('<script src="https://app.vizzybl.ai/embed.js" async>');
   });
+  it("opens with a plain comment that names no brand, keeping the attributes pages already use", () => {
+    const snippet = buildEmbedSnippet({ origin: "https://x", campaignId: "c" });
+    expect(snippet.split("\n")[0]).toBe("<!-- Waitlist form -->");
+    expect(snippet.split("\n")[0]).not.toMatch(/vizzybl/i);
+    expect(snippet).toContain('data-vizzybl-campaign="c"');
+  });
   it("adds the tenant attribute only when a tenant id is provided", () => {
     expect(
       buildEmbedSnippet({ origin: "https://x", campaignId: "c" }),

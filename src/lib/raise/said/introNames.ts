@@ -1,3 +1,5 @@
+import { EMAIL_LIKE, identityScrubber } from "@/lib/audience/identityScrubber";
+
 /**
  * The words in a brand's intros that may name someone (Work task 32, piece 2), so intro learning
  * can take them out before a model sees the intros and refuse a learned rule or example that still
@@ -134,14 +136,17 @@ const COMMON = new Set(
     "danke vielen dank freundlichen mfg lg hoffe schon noch auch nicht " +
     "oi bom boa tarde noite prezado prezada prezados senhor eu voce voces ele os um uns umas e mas sem no na nas do da dos das muito " +
     "obrigado obrigada abraco abracos atenciosamente gostaria tudo " +
-    "ciao buongiorno buonasera salve gentili egregio io noi voi lui gli uno grazie cordiali saluti spero vorrei " +
-    "hoi beste geachte heer ik wij jij je het een en of maar met voor op hoop groeten vriendelijke bedankt " +
+    "ciao buongiorno buonasera salve gentili egregio io noi voi lui gli uno grazie cordiali saluti spero vorrei lhe " +
+    "hoi beste geachte heer ik wij jij je het een en of maar met voor op hoop groeten vriendelijke bedankt niet geen nooit " +
     "hej hejsan hei kære jag och men med tack takk halsningar vanliga venlig hilsen mvh " +
     "hiya howdy warmest kindest buona giornata ate breve groetjes amicalement muchas muchos favour favor choose ditch opt"
   )
     .split(" ")
     .map(foldWord),
 );
+
+/** Plain words added to COMMON since an introducer's name was first read: their name still keeps them, as it always did. */
+const PLAIN_SINCE = new Set(["lhe", "niet", "geen", "nooit"]);
 
 /** The short names people are often called by, for a first name in a record ("thomas" gives "tom" and "tommy"). */
 const SHORT_NAMES = new Map(
@@ -184,15 +189,25 @@ const NAME_WORDS = new Set(
 );
 
 /**
- * First names and surnames that are plain words in the other languages rules are written in ("una
- * pregunta clara", "al massimo", "their latest post"): read like English everyday names, so a rule in
- * lower case keeps them. The person's own scrubber still takes them out of what the model sees.
+ * First names and surnames that are plain words in English or the other languages rules are written
+ * in ("una pregunta clara", "al massimo", "their latest post", "um tom direto", "niet meer dan drie
+ * zinnen"): read like English everyday names, so a rule in lower case keeps them. The person's own
+ * scrubber, and for a short one `takeOut`, still take them out of what the model sees.
  */
-const OTHER_EVERYDAY = new Set(
-  "clara claro claire chiara massimo franco franca wil post petit leal blanco blanca bianco bianca rosa rosso rossi santos cruz paz luz sol mar flor leon prado campos vega rio monte amor pilar esperanza gloria felix blanc roux grand fort marchand bakker visser klein groot jong boer koning costa rocha lima pinto branco flores fiore sereno felice giusto".split(
-    " ",
-  ),
-);
+const OTHER_NAMES = "clara claro claire chiara massimo franco franca wil post petit leal blanco blanca bianco bianca rosa rosso rossi santos cruz paz luz sol mar flor leon prado campos vega rio monte amor pilar esperanza gloria felix blanc roux grand fort marchand bakker visser klein groot jong boer koning costa rocha lima pinto branco flores fiore sereno felice giusto".split(" ");
+/**
+ * Small words, greetings and plain rule words of those languages that are also names (Uma, Son, Mai,
+ * Elke, Toon, Cara, Ora): everyday for a person's name, but not names an English intro is full of
+ * (Tom, Dan, Ella), which a short name's own tier keeps. In a firm's name or Route in they are words
+ * of a name, as before ("Inbound via our sales team", "Me la presentó una amiga").
+ */
+const OTHER_SMALL = "uma una son ola dia che elle vi mai lei dai tan nao meer lange elke toon ton min gentile cortes nada sales said cara caro kort snel bueno buena clair pronto chiaro curto corto presto ora".split(" ");
+const OTHER_EVERYDAY = new Set([...OTHER_NAMES, ...OTHER_SMALL]);
+/** The everyday names of those languages a firm's or introducer's word may be, as before. */
+const OTHER_EVERYDAY_FIELD = new Set(OTHER_NAMES);
+
+/** Whether a folded name is a plain word in one of the other languages rules are written in (OTHER_EVERYDAY). */
+export const isOtherEveryday = (f: string): boolean => OTHER_EVERYDAY.has(f);
 
 /** Titles: the word after one is a name ("Frau Müller", "Dr. Patel"), even where a capital tells nothing. */
 const TITLES = new Set("mr mrs ms miss mx dr prof sir madam herr frau senor senora sr sra srta monsieur madame mme mlle signor signora senhor senhora meneer mevrouw dhr mevr".split(" "));
@@ -227,17 +242,51 @@ function baseOf(token: string): string | null {
   return token;
 }
 
-type Word = { at: number; raw: string; base: string; f: string };
+/**
+ * A word: where it starts (`at`), where its token starts before any elision (`from`: "D'" in
+ * "D'Souza"), and for a word with an elision its other fold (`alt`): the part after it for a word
+ * kept whole ("atelier" for "L'atelier"), the whole token for a word cut there ("d'souza" for
+ * "D'Souza"), so a record and an intro that elide differently still match.
+ */
+type Word = { at: number; from: number; raw: string; base: string; f: string; alt?: string };
 
-/** The words of a text with where they start, each read through baseOf; small words' contractions and single letters left out. */
-function wordsOf(text: string): Word[] {
+/**
+ * The words of a text with where they start, each read through baseOf; small words' contractions and
+ * single letters left out. With `elide` false each word is read whole, as the reader once read
+ * them, for a text's case and its plain words ("d'avril" is no sighting of "avril").
+ */
+function wordsOf(text: string, elide = true): Word[] {
   const out: Word[] = [];
   for (const m of text.matchAll(WORD)) {
-    const base = baseOf(m[0]);
-    if (base && base.length >= 2) out.push({ at: m.index, raw: m[0], base, f: foldWord(base) });
+    // French and Italian elision: the word after "d'", "l'", "qu'" or "dell'" is a word of its own ("d'Alven", "dell'Atomico").
+    // Not before an English ending, where the "prefix" is the word ("Nell's", "Dell's", "all'll"), nor
+    // in a capitalised word whose rest is in lower case, which is a name of its own ("D'souza", "N'diaye").
+    const elided = ELISION.exec(m[0])?.[0].length ?? 0;
+    const whole = /^\p{Lu}/u.test(m[0]) && !/^\p{Lu}/u.test(m[0].slice(elided));
+    const elides = elide && elided > 0 && !ENGLISH_ENDING.test(m[0].slice(elided));
+    const cut = elides && !whole ? elided : 0;
+    const raw = m[0].slice(cut);
+    const base = baseOf(raw);
+    // The other fold: after the elision for a word kept whole, the whole token for a word cut at one
+    // ("d'souza" for "d'souza" or "D'Souza"), so either matches a set that holds the other.
+    const rest = elides ? baseOf(whole ? m[0].slice(elided) : m[0]) : null;
+    const alt = rest && rest.length >= 2 ? foldWord(rest) : undefined;
+    if (base && base.length >= 2) out.push({ at: m.index + cut, from: m.index, raw, base, f: foldWord(base), ...(alt ? { alt } : {}) });
   }
   return out;
 }
+
+/** An elided small word before an apostrophe, in French and Italian: "l'", "d'", "qu'", "jusqu'", "dell'", "all'", "un'". */
+const ELISION = /^(?:[cdjlmnst]|qu|jusqu|lorsqu|puisqu|quoiqu|dell|dall|nell|sull|all|coll|quell|un|gl)['’](?=\p{L})/iu;
+/** What follows an apostrophe in English: a possessive or a contraction, never a word of its own. */
+const ENGLISH_ENDING = /^(?:s|t|d|m|ll|re|ve)$/iu;
+
+/**
+ * A word's fold for asking whether it is a plain word or a name: for a word cut at an elision whose
+ * stem or whole token is a plain word, its whole token ("d'hoop" for "D'Hoop", "j'ai" for "J'Ai"),
+ * as before, so a surname isn't read as the plain word "hoop", nor "J'Ai" as a name "Ai".
+ */
+const nameFold = (w: Word): string => (w.at > w.from && w.alt && (COMMON.has(w.f) || COMMON.has(w.alt)) ? w.alt : w.f);
 
 /** Whether a folded word is a plain word: one a sentence or a rule may hold in any case without naming anyone. */
 export const isPlainWord = (f: string): boolean => COMMON.has(f);
@@ -312,8 +361,9 @@ export function joinNameSets(...sets: NameSet[]): NameSet {
 export function fieldNames(
   person: { name: string; firm: string; introducer: string },
   isEnglishEveryday: (f: string) => boolean,
-): { names: NameSet; takeOut: Set<string>; takeOutCap: Set<string>; own: Set<string>; introducer: string; checkName: string } {
+): { names: NameSet; takeOut: Set<string>; takeOutCap: Set<string>; own: Set<string>; introducer: string; introducerStems: string; checkName: string } {
   const isEveryday = (f: string) => isEnglishEveryday(f) || OTHER_EVERYDAY.has(f);
+  const isFieldEveryday = (f: string) => isEnglishEveryday(f) || OTHER_EVERYDAY_FIELD.has(f);
   const names = emptyNameSet();
   const takeOut = new Set<string>();
   const takeOutCap = new Set<string>();
@@ -328,6 +378,16 @@ export function fieldNames(
   }
   for (const [i, w] of wordsOf(person.name).entries()) {
     const f = w.f;
+    // A surname cut at an elision ("D'Amico" read as "amico") counts by its whole fold in any case, as
+    // before, and its stem, often a plain word ("amico", "heureux"), only written with a capital mid
+    // sentence; the model never sees the stem (`takeOut`), so "Usa un tono da amico." and an example
+    // with "je serais heureux" stay.
+    if (w.at > w.from && w.alt) {
+      names.any.add(w.alt);
+      names.mid.add(f);
+      takeOut.add(f);
+      continue;
+    }
     // Only a first name is greeted or addressed by; a surname that is a word ("Short", "Price") counts only mid sentence.
     const greets = (g: string) => {
       if (i === 0) names.greeted.add(g);
@@ -342,14 +402,27 @@ export function fieldNames(
     } else if (isEveryday(f)) {
       greets(f);
       names.mid.add(f);
+      // A short one ("Uma", "Tom") the person's scrubber leaves in lower case is out of every intro in any case.
+      if (f.length <= 3 && !isEnglishEveryday(f)) takeOut.add(f);
+    } else if (f.length <= 3) {
+      // A short part ("Kai", "Ivo") counts written as a name, after a greeting or when addressed, so a
+      // word it spells in another language stays in a rule; the model never sees it in any case.
+      names.cap.add(f);
+      greets(f);
+      takeOut.add(f);
     } else names.any.add(f);
   }
   // Route in's plain words that say where, not who ("from LinkedIn"), never count: a rule says them often.
-  const introducer = wordsOf(person.introducer).filter((w) => !FIRM_GENERIC.has(w.f) && !CHANNELS.has(w.f));
-  const firm = wordsOf(person.firm).filter((w) => !FIRM_GENERIC.has(w.f));
+  // A word with an elision counts by both its folds ("l'atelier" and "atelier"), as an intro may
+  // elide it the other way ("L'atelier" kept whole, "l'atelier" or "L'Atelier" cut); not by a fold
+  // that is a plain word ("est" in "C'est", "un" in "D'un ami").
+  const both = (ws: Word[]) =>
+    ws.flatMap((w) => (w.alt && !COMMON.has(w.alt) && !isFieldEveryday(w.alt) ? [w, { ...w, base: w.alt, f: w.alt, alt: undefined }] : [w]));
+  const introducer = both(wordsOf(person.introducer)).filter((w) => !FIRM_GENERIC.has(w.f) && !CHANNELS.has(w.f));
+  const firm = both(wordsOf(person.firm)).filter((w) => !FIRM_GENERIC.has(w.f));
   const words = [...firm.map((w) => ({ w, person: false })), ...introducer.map((w) => ({ w, person: capitalised(w.base) || caseless(w.base) }))];
   for (const { w, person: named } of words) {
-    const f = w.f;
+    const f = nameFold(w);
     // A firm or introducer written in capitals ("NFX", "JB") is matched in capitals too.
     if (allCaps(w.base) && !ACRONYMS.has(f)) {
       names.upper.add(f);
@@ -360,7 +433,7 @@ export function fieldNames(
     if (COMMON.has(f)) {
       names.mid.add(f);
       takeOutCap.add(f);
-    } else if (isEveryday(f)) {
+    } else if (isFieldEveryday(f)) {
       names.mid.add(f);
       takeOutCap.add(f);
     } else {
@@ -386,17 +459,89 @@ export function fieldNames(
   }
   // The introducer as a person: Route in's words written as a name that aren't how-words or channels
   // ("Tom" from "Tom introduced us over email last week", nothing from "LinkedIn message").
-  const asPerson = introducer.filter((w) => (capitalised(w.base) || caseless(w.base)) && !COMMON.has(w.f));
+  // Their name goes to the scrubber in order exactly as before: each token whole, and only the tokens
+  // read as a name before, so it reads run together as before ("anadsa" for "Ana D'Sa", "tomwu" for
+  // "Tom Wu, met at l'Atelier"). A second copy, which only ever hides more, puts each word cut at an
+  // elision by its stem unless that is a plain word ("Ana Sa", "Tom Wu Atelier").
+  const asWritten = wordsOf(person.introducer, false)
+    .filter((w) => !FIRM_GENERIC.has(w.f) && !CHANNELS.has(w.f) && (capitalised(w.base) || caseless(w.base)))
+    .filter((w) => !COMMON.has(w.f) || PLAIN_SINCE.has(w.f))
+    .map((w) => w.base);
+  const kept = introducer.filter((w) => (capitalised(w.base) || caseless(w.base)) && !COMMON.has(nameFold(w)));
+  const wholeOf = (w: Word) => `${person.introducer.slice(w.from, w.at)}${w.base}`;
+  const asStems = kept.flatMap((w) =>
+    w.at === w.from ? [w.base] : !COMMON.has(w.f) ? [w.base] : capitalised(wholeOf(w)) ? [wholeOf(w)] : [],
+  );
+  const written = asWritten.join(" ");
+  const stems = asStems.join(" ");
   // Their name for the check on what the model writes, without particles, so "de la" alone names nobody.
+  // A surname cut at an elision goes whole, as before ("D'Amico", not "Amico").
   const checkName = wordsOf(person.name)
     .filter((w) => !lowerCase(w.base) && !NAME_WORDS.has(w.f))
-    .map((w) => w.base)
+    .map((w) => `${person.name.slice(w.from, w.at)}${w.base}`)
     .join(" ");
-  return { names, takeOut, takeOutCap, own, introducer: asPerson.map((w) => w.base).join(" "), checkName };
+  return { names, takeOut, takeOutCap, own, introducer: written, introducerStems: stems === written ? "" : stems, checkName };
 }
 
-/** Links, addresses and handles, taken out before words are read: a link's lower case "acme" says nothing about "Acme". */
+/**
+ * Links, as the loops' text check reads them (src/lib/loops/textCheck.ts), in any script and from
+ * the token's first letter ("renée.okafor.vc", not "rené" and a link): scrubIntroText takes them
+ * out whole, so none reaches the model and no piece of a name is left beside one.
+ */
+const LINK_PART = String.raw`[\p{L}\p{N}\p{M}_-]`;
+export const LINK = new RegExp(
+  String.raw`(?<![\p{Lu}\p{Ll}\p{Lt}\p{N}\p{M}_])(?:https?:\/\/|www\.)\S+` +
+    String.raw`|(?<!${LINK_PART})${LINK_PART}+(?:\.${LINK_PART}+)*\.(?:com|net|org|io|ai|app|dev|shop|store|info|biz|xyz|online|site|co|ly|me|uk|de|fr|eu|nl|ca|au|vc|fund|capital|gg|tech)(?![\p{L}\p{N}\p{M}_])(?:\/\S*)?` +
+    String.raw`|(?<!${LINK_PART})${LINK_PART}+(?:\.${LINK_PART}+)*\.[a-z]{2,}\/\S*`,
+  "giu",
+);
+/** Handles ("@sam_k", "@Søren"), however long: scrubIntroText takes them out whole. */
+export const HANDLE = /(?<![\p{Lu}\p{Ll}\p{Lt}\p{M}\p{N}_.])@[\p{L}\p{N}_][\p{L}\p{N}\p{M}_.-]+/gu;
+/** An address spelled out in words ("priya at kestrel dot vc"): scrubIntroText takes it out as an address. */
+export const SPELLED_EMAIL = /[\p{L}\p{N}._%+-]+[ \t]+at[ \t]+[\p{L}\p{N}-]+(?:[ \t]+dot[ \t]+[\p{L}\p{N}-]+)+/giu;
+/** A scrubber for no one: it takes out every address, typed or written out ("priya [at] kestrel [dot] vc"), as every scrubber does. */
+export const ADDRESSES = identityScrubber({});
+
+/**
+ * A line as names are read from it: without an address whose "@" sits between two words
+ * ("Contact@Clinicly.es", "will@clinicly.example.test"), links and handles, as the reader always
+ * took them out. An address in any other shape is read as written, as it always was, so a name in
+ * it is a name ("Priya @ clinicly.io", "Priya (at) kestrel (dot) vc", "Priya%40kestrel.vc"). Words
+ * joined by a dot or an "@" that are none of these ("day.Priya", "thanks@Priya") reach the model,
+ * so they are read. A link goes only where the reader always took it out (NOT_WORDS), so a name
+ * glued to one in an accented letter is read as before ("José" in "me presentó José.Me").
+ */
+const namesOf = (line: string): string => {
+  const noAddress = line.replace(EMAIL_LIKE, (m) => (/\S@\S/u.test(m) ? " ".repeat(m.length) : m));
+  const before = new Uint8Array(line.length);
+  for (const m of line.matchAll(NOT_WORDS)) before.fill(1, m.index, m.index + m[0].length);
+  let out = "";
+  let from = 0;
+  for (const m of noAddress.matchAll(LINK)) {
+    out += noAddress.slice(from, m.index);
+    for (let i = m.index; i < m.index + m[0].length; i++) out += before[i] ? " " : noAddress[i];
+    from = m.index + m[0].length;
+  }
+  return (out + noAddress.slice(from)).replace(HANDLE, (m) => " ".repeat(m.length));
+};
+
+/**
+ * Links, addresses, handles and words joined by dots, as the reader takes them out whole before it
+ * reads a line's shape: whether a line is a sign off's name, whether a text is written in capitals,
+ * and which words in it are plain. The words of these tokens are still read as names (namesOf).
+ */
 const NOT_WORDS = /\b(?:https?:\/\/|www\.)\S+|\S+@\S+|(?<![\w.])@\S+|\b[\w-]+(?:\.[\w-]+)+\b(?:\/\S*)?/gi;
+
+/**
+ * A line as plain words are read from it: without the tokens above, nor anything else shaped like
+ * an address, a link or a handle, so their lower case words say nothing about case ("priya [at]
+ * kestrel [dot] vc", "@clinicly/priya", a link's "acme").
+ */
+const plainOf = (line: string): string =>
+  ADDRESSES(line.replace(NOT_WORDS, " ").replace(SPELLED_EMAIL, " "))
+    .replace(/\[email\]/g, " ")
+    .replace(LINK, " ")
+    .replace(HANDLE, " ");
 
 /** One side of an intro: an email's subject and body, or a note's body. */
 export interface IntroSide {
@@ -417,6 +562,17 @@ const GREETING = new Set(
   "hi hello hey hiya heya yo dear morning afternoon evening thanks thank cheers soon hola buenos buenas dias tardes estimado estimada querido querida bonjour bonsoir salut coucou cher chere merci hallo liebe lieber geehrte geehrter tag morgen moin servus danke hoi beste geachte ciao buongiorno buonasera salve gentile caro cara ola oi dia prezado prezada obrigado obrigada hej hejsan hei kære kare kara tack takk"
     .split(" ")
     .map(foldWord),
+);
+/**
+ * Greetings that are also names only in another language ("Olá" and Ola, "Dia", "Gentile"): out of
+ * what the model sees in any case wherever they name someone (`otherEveryday` in introPairs.ts), so
+ * one mid sentence in a rule is the greeting ("Comece com Olá"). Not a firm's or introducer's plain
+ * word that is a greeting ("Morgen", "Cheers"), which the model sees in lower case.
+ */
+const GREETING_NAMES = new Set([...GREETING].filter((f) => OTHER_EVERYDAY.has(f)));
+/** Greetings and sign offs in Title Case, for a run of capitals that is one ("Reserve Kind Regards", "Distinti Saluti", "Hartelijke Groeten"); not "best", a surname too. */
+const CLOSINGS = new Set(
+  [...GREETING, ..."regards warmest warmly kindest sincerely yours respectfully gracias grazie saluti saludo saludos groeten cordialement salutations atentamente atenciosamente cordiali cordialmente abrazos abracos".split(" ")].map(foldWord),
 );
 /** A sign off, for a name after its comma or line break ("Best,\ntom"): the greetings and a few more. */
 const SIGN_OFF = new Set([...GREETING, ...["best", "regards", "warmest", "warmly", "kindest", "sincerely", "yours"].map(foldWord)]);
@@ -440,6 +596,23 @@ function atStart(line: string, at: number): boolean {
   return at <= 160 && GREETING_COMMA.test(foldWord(before.replace(TRIM_START, "")));
 }
 
+/**
+ * atStart on a line whose blanks (a link or an address taken out, keeping the line's length) are
+ * closed up to one space first, so a long link before a word doesn't fill the stretch atStart looks
+ * at ("… [link] Will and I wrote it").
+ */
+function closedUp(line: string): { starts: (at: number) => boolean } {
+  const at = new Int32Array(line.length + 1);
+  let text = "";
+  for (let i = 0; i < line.length; i++) {
+    at[i] = text.length;
+    if (/[ \t]/.test(line[i]!) && /[ \t]$/.test(text)) continue;
+    text += line[i];
+  }
+  at[line.length] = text.length;
+  return { starts: (i: number) => atStart(text, at[i]!) };
+}
+
 /** atStart for a word anywhere in a text of several lines. */
 function startsSentence(text: string, at: number): boolean {
   const from = text.lastIndexOf("\n", at - 1) + 1;
@@ -451,7 +624,7 @@ function writesCapitals(text: string): boolean {
   let upper = 0;
   let lowerStarts = 0;
   for (const line of text.replace(NOT_WORDS, " ").split("\n")) {
-    const words = wordsOf(line);
+    const words = wordsOf(line, false);
     // A greeting, a sign off and a name's line are often kept from the draft: they tell nothing.
     if (words.length <= 3) continue;
     for (const w of words) {
@@ -469,14 +642,24 @@ function writesCapitals(text: string): boolean {
 /** The most words a phrase that names a firm holds ("Kleiner Perkins Caufield Byers"): longer runs are checked only this far. */
 const PHRASE_MAX = 6;
 
+/**
+ * Whether two words are joined by `gap` (spaces, or a title's full stop and spaces): in `text`, or in
+ * `before`, the same line read as before, where the gap in `text` holds a space, so an address or a
+ * handle between two tokens joins them as it always did, and words glued in one token stay apart.
+ */
+function joins(text: string, before: string | undefined, prev: Word, w: Word, gap: RegExp): boolean {
+  const between = text.slice(prev.at + prev.raw.length, w.from);
+  return gap.test(between) || (before !== undefined && /[ \t]/.test(between) && gap.test(before.slice(prev.at + prev.raw.length, w.from)));
+}
+
 /** Runs of two or more capitalised words (or, with `caps`, words in capitals) with only spaces or tabs between them, on one line. */
-function runsOf(text: string, words: readonly Word[], opts: { caps?: boolean } = {}): Word[][] {
+function runsOf(text: string, words: readonly Word[], opts: { caps?: boolean; before?: string } = {}): Word[][] {
   const runs: Word[][] = [];
   let run: Word[] = [];
   const counts = (w: Word) => capitalised(w.base) || Boolean(opts.caps && allCaps(w.base));
   for (const w of words) {
     const prev = run[run.length - 1];
-    const joined = prev && prev.base === prev.raw && /^[ \t]+$/.test(text.slice(prev.at + prev.raw.length, w.at));
+    const joined = prev && prev.base === prev.raw && joins(text, opts.before, prev, w, /^[ \t]+$/);
     if (counts(w) && (run.length === 0 || joined)) run.push(w);
     else {
       if (run.length >= 2) runs.push(run);
@@ -488,6 +671,27 @@ function runsOf(text: string, words: readonly Word[], opts: { caps?: boolean } =
 }
 
 /**
+ * A token whose words are joined as in a handle, a file name or a number rather than written in a
+ * sentence ("priya.okonkwo", "priya-notes.pdf", "priya92", "#priya", "priya+deals", "signal:priya"):
+ * a dot, "@", "#", "+", "_" or colon between letters or digits, a digit touching a letter, or a "#"
+ * or "@" first. Not an emoji, a slash, an asterisk, a quote, a comma or a figure across a hyphen
+ * ("chat🙂", "physio/dental", "*clinics*", "12-clinic").
+ */
+const JOINED = /[\p{L}\p{M}\p{N}][.@#+_:][\p{L}\p{N}]|\p{L}\p{M}*\p{N}|\p{N}\p{L}|(?:^|[("'“‘«[¿¡])[#@]/u;
+/** A token ends at a space or at an em or en dash ("clinics—physio and dental—fill"). */
+const TOKEN = /[^\s—–]+/gu;
+
+/**
+ * Letters, digits, underscores and hyphens joined by dots, as the reader took them out before it
+ * read words joined by a dot ("clinicly.es", "2.1", "Traction_Report.pdf", "CLINICLY.ES"). Its
+ * letters are a-z only, so it stops at an accent ("Zoë.Smith" is not one).
+ */
+const DOTTED = /\b[\w-]+(?:\.[\w-]+)+\b(?:\/\S*)?/g;
+const FILE_TYPES = "pdf|docx?|xlsx?|csv|pptx?|key|numbers|pages|txt|md|rtf|odt|ods|odp|png|jpe?g|gif|webp|heic|svg|mp4|mov|zip";
+/** A file name's ending, in lower case or in capitals ("Traction_Report.pdf", "DECK.PDF"; not "Zoë.Numbers"). */
+const FILE_ENDING = new RegExp(String.raw`\.(?:${FILE_TYPES})$|\.(?:${FILE_TYPES.toUpperCase()})$`);
+
+/**
  * The words in these intros written as names, folded, with phrases of plain words that are a name
  * together ("first round"): a NameSet's `cap` tier. See the file's comment for the rules.
  */
@@ -495,31 +699,90 @@ export function namedWords(sides: readonly IntroSide[]): Set<string> {
   const lower = new Set<string>();
   const sure = new Set<string>();
   const unsure = new Set<string>();
+  // An unsure word cut at an elision ("L'Heureux" in a subject, read as "heureux") is judged by its
+  // whole fold, as before, and counts as that: its stem in lower case is a plain word ("je serais
+  // heureux"), not proof of one, and the whole fold still matches either way it is written.
+  const doubt = (w: Word) => unsure.add(w.at > w.from && w.alt ? w.alt : w.f);
+  // A name cut at an elision counts by its whole fold too, as before ("d'ray" beside "ray" for
+  // "D'Ray"), so a stem that is an everyday name ("ray", "mark") doesn't leave it out in lower case.
+  const name = (w: Word) => {
+    sure.add(nameFold(w));
+    if (w.at > w.from && w.alt) sure.add(w.alt);
+  };
   const read = (text: string, subject: boolean, cased: boolean) => {
-    for (const line of text.replace(NOT_WORDS, " ").split("\n")) {
-      const words = wordsOf(line);
-      // A text written in lower case throughout ("hey tom, priya and i…") says nothing about a word's case.
-      if (cased) for (const w of words) if (lowerCase(w.base)) lower.add(w.f);
-      // A line of one to three capitalised words, such as a sign off's name.
-      const nameLine = !subject && words.length > 0 && words.length <= 3 && words.every((w) => capitalised(w.base));
+    for (const raw of text.split("\n")) {
+      const line = namesOf(raw);
+      // A text written in lower case throughout ("hey tom, priya and i…") says nothing about a word's
+      // case, nor does a word in an address, a link or a handle, or one joined to another as in a
+      // file name ("priya.okonkwo").
+      if (cased) for (const [token] of plainOf(raw).matchAll(TOKEN)) if (!JOINED.test(token)) for (const w of wordsOf(token, false)) if (lowerCase(w.base)) lower.add(w.f);
+      const dotted = [...line.matchAll(DOTTED)].map((m) => ({ from: m.index, to: m.index + m[0].length, file: FILE_ENDING.test(m[0]) }));
+      const within = (w: Word, file: boolean) => dotted.some((d) => d.file === file && w.at >= d.from && w.at < d.to);
+      // A file name's words are never read, as names or as plain words, as before ("Traction_Report.pdf").
+      const words = wordsOf(line).filter((w) => !within(w, true));
+      // A line of one to three capitalised words, such as a sign off's name, read without its links,
+      // addresses, handles and dotted words, as before ("Will — clinicly.es", "Will email:will@…",
+      // "Churn: 2.1%/mo"); a symbol counts ("-Will", "Priya :)").
+      const own = wordsOf(raw.replace(NOT_WORDS, " "));
+      // A sentence starts at a word only where the line read as before agrees: an address or a handle
+      // took the full stop after it with it ("jez@clinicly.example.test. Priya will join"). A word
+      // that reading took out is judged on this line alone.
+      const before = raw.replace(NOT_WORDS, (m) => " ".repeat(m.length));
+      const wide = closedUp(line);
+      const narrow = closedUp(before);
+      const startHere = (at: number) => wide.starts(at) && (before[at] !== line[at] || narrow.starts(at));
+      const nameLine = !subject && own.length > 0 && own.length <= 3 && own.every((w) => capitalised(w.base));
+      // The words the line read as before reads too. A title and a run are judged among them as well,
+      // so a word left over from a token that reading took out whole ("mailto" or "cc" before an
+      // address, "mark" of "mark@kestrel") doesn't come between them, as it never did.
+      const kept = (w: Word) => before[w.at] === line[w.at];
+      const keptBefore: Array<Word | undefined> = [];
+      words.reduce<Word | undefined>((last, w, i) => {
+        keptBefore[i] = last;
+        return kept(w) ? w : last;
+      }, undefined);
       words.forEach((w, i) => {
-        if (!capitalised(w.base) || COMMON.has(w.f)) return;
-        const prev = words[i - 1];
-        const titled = Boolean(prev && TITLES.has(prev.f) && /^\.?[ \t]+$/.test(line.slice(prev.at + prev.raw.length, w.at)));
-        if (nameLine || titled) sure.add(w.f);
-        else (subject || atStart(line, w.at) ? unsure : sure).add(w.f);
+        if (!capitalised(w.base) || COMMON.has(nameFold(w))) return;
+        // A word joined by a dot, which the reader once skipped, is a name only if it is never
+        // written in lower case, as at a sentence's start ("day.Priya", but not "Physio.Club").
+        if (within(w, false)) {
+          doubt(w);
+          return;
+        }
+        // A title before a name, and a run of names, are joined where the line read as before joins
+        // them, across a space: an address or a handle went whole with its brackets or quotes
+        // ("Dr. (okafor@…) Okafor", "Mark (@markhill) Hill"), while words glued in one token stay
+        // apart ("Zoë@Clinicly"). That reading takes out all this one does, and more.
+        const titled = [words[i - 1], keptBefore[i]].some((prev) => prev && TITLES.has(prev.f) && joins(line, before, prev, w, /^\.?[ \t]+$/));
+        if (nameLine || titled) name(w);
+        else if (subject || startHere(w.at)) doubt(w);
+        else name(w);
       });
       if (subject) continue;
-      for (const run of runsOf(line, words)) {
-        const plain = run.filter((w) => !COMMON.has(w.f));
+      const runWords = words.filter((w) => !within(w, false));
+      for (const run of [...runsOf(line, runWords, { before }), ...runsOf(line, runWords.filter(kept), { before })]) {
+        const plain = run.filter((w) => !COMMON.has(nameFold(w)));
         // Two names together, or a name beside one at the start of a sentence: each is a name.
-        if (plain.length >= 2 || plain.some((w) => sure.has(w.f))) for (const w of plain) sure.add(w.f);
+        if (plain.length >= 2 || plain.some((w) => sure.has(nameFold(w)))) for (const w of plain) name(w);
         // Plain words together in the middle of a sentence ("from First Round"): a name as a phrase.
         // Not on a short line of capitals, which is a sign off ("All The Best"); a firm's name is
-        // short, so not a longer run either.
-        const mid = atStart(line, run[0]!.at) ? run.slice(1) : run;
-        if (!nameLine && mid.length >= 2 && mid.length <= PHRASE_MAX && mid.every((w) => COMMON.has(w.f))) sure.add(mid.map((w) => w.f).join(" "));
+        // short, so not a longer run either. Where its first word starts a sentence as the line was
+        // read before, the phrase as read then too ("@ada_t, Our First Round partner").
+        const first = run[0]!;
+        const mids = [startHere(first.at) ? run.slice(1) : run, ...(kept(first) && narrow.starts(first.at) ? [run.slice(1)] : [])];
+        for (const mid of mids)
+          if (!nameLine && mid.length >= 2 && mid.length <= PHRASE_MAX && mid.every((w) => COMMON.has(nameFold(w)))) sure.add(mid.map((w) => w.f).join(" "));
       }
+      // And the phrases the line gives read wholly as before: whole tokens, its links, addresses and
+      // handles taken out and nothing more, so a word this reading cuts or takes out ("d'Europe", the
+      // "(dot) com" of a typed address) doesn't join a phrase to the word beside it.
+      const asBefore = raw.replace(NOT_WORDS, " ");
+      const wordsBefore = wordsOf(asBefore, false);
+      if (wordsBefore.length > 3 || !wordsBefore.every((w) => capitalised(w.base)))
+        for (const run of runsOf(asBefore, wordsBefore)) {
+          const mid = atStart(asBefore, run[0]!.at) ? run.slice(1) : run;
+          if (mid.length >= 2 && mid.length <= PHRASE_MAX && mid.every((w) => COMMON.has(w.f))) sure.add(mid.map((w) => w.f).join(" "));
+        }
     }
   };
   for (const side of sides) {
@@ -535,25 +798,29 @@ export function namedWords(sides: readonly IntroSide[]): Set<string> {
 const asName = (base: string) => capitalised(base) || caseless(base);
 
 /** Which words of a text (by index) are words of `set`, each by its tier. */
-function namedAt(text: string, set: NameSet): { words: Word[]; hits: Set<number> } {
+function namedAt(text: string, set: NameSet, opts: { rule?: boolean } = {}): { words: Word[]; hits: Set<number> } {
   const words = wordsOf(text);
   const hits = new Set<number>();
   words.forEach((w, i) => {
     const prev = words[i - 1];
-    const between = prev ? text.slice(prev.at + prev.raw.length, w.at) : "";
+    const between = prev ? text.slice(prev.at + prev.raw.length, w.from) : "";
     const afterGreeting = Boolean(prev && GREETING.has(prev.f) && /^[ \t]+$/.test(between));
     // After a sign off's comma or line break ("Cheers,\ntom"): only a name that isn't a plain word ("Hi, hope you're well" stays).
-    const afterSignOff = Boolean(prev && SIGN_OFF.has(prev.f) && !COMMON.has(w.f) && /^[ \t]*,?[ \t]*(?:\r?\n[ \t]*)?$/.test(between) && /[,\n]/.test(between));
+    // In a rule, only a name that stands alone after it ("Sign off with Best, grace."), so "Begin met Hoi, dan de voornaam." stays.
+    const alone = !opts.rule || /^[ \t]*(?:[.,!?;:)\]"'’”»*]|\r?\n|$)/.test(text.slice(w.at + w.raw.length));
+    const afterSignOff = Boolean(prev && SIGN_OFF.has(prev.f) && !COMMON.has(nameFold(w)) && alone && /^[ \t]*,?[ \t]*(?:\r?\n[ \t]*)?$/.test(between) && /[,\n]/.test(between));
     // Addressed: opening a line or a sentence, with a comma, dash, colon or "!" straight after it ("mark, quick one").
     const addressed = startsSentence(text, w.at) && ADDRESSED.test(text.slice(w.at + w.raw.length, w.at + w.raw.length + 8));
     const acronym = ACRONYMS.has(w.f) && w.base === w.base.toUpperCase();
     const greeted = afterGreeting || afterSignOff;
+    const holds = (tier: ReadonlySet<string>) => tier.has(w.f) || (w.alt !== undefined && tier.has(w.alt));
     if (
-      (set.any.has(w.f) && !acronym) ||
-      (set.greeted.has(w.f) && (greeted || addressed)) ||
-      (set.cap.has(w.f) && (asName(w.base) || (allCaps(w.base) && !acronym) || greeted)) ||
-      (set.mid.has(w.f) && capitalised(w.base) && !startsSentence(text, w.at)) ||
-      (set.upper.has(w.f) && allCaps(w.base))
+      (holds(set.any) && !acronym) ||
+      (holds(set.greeted) && (greeted || addressed)) ||
+      (holds(set.cap) && (asName(w.base) || (allCaps(w.base) && !acronym) || greeted)) ||
+      // A greeting that is also a name ("Comece com Olá", Ola Nordmann) is the greeting here: the model never sees the name.
+      (holds(set.mid) && capitalised(w.base) && !startsSentence(text, w.at) && !GREETING_NAMES.has(w.f)) ||
+      (holds(set.upper) && allCaps(w.base))
     )
       hits.add(i);
   });
@@ -565,7 +832,7 @@ function namedAt(text: string, set: NameSet): { words: Word[]; hits: Set<number>
       let joined = words[a]!.f;
       for (let b = a + 1; b < Math.min(words.length, a + longestAny); b++) {
         const prev = words[b - 1]!;
-        if (prev.base !== prev.raw || !/^[ \t]+$/.test(text.slice(prev.at + prev.raw.length, words[b]!.at))) break;
+        if (prev.base !== prev.raw || !/^[ \t]+$/.test(text.slice(prev.at + prev.raw.length, words[b]!.from))) break;
         joined += ` ${words[b]!.f}`;
         if (set.any.has(joined)) for (let k = a; k <= b; k++) hits.add(k);
       }
@@ -613,8 +880,8 @@ export function markNamed(text: string, set: NameSet): string {
 }
 
 /** Whether a learned rule or example holds a word of `set`, by its tier ("Mention Tom first" does, "keep the point short" doesn't). */
-export function holdsNamed(text: string, set: NameSet): boolean {
-  if (namedAt(text, set).hits.size > 0) return true;
+export function holdsNamed(text: string, set: NameSet, opts: { rule?: boolean } = {}): boolean {
+  if (namedAt(text, set, opts).hits.size > 0) return true;
   const composed = text.normalize("NFC").toLowerCase();
   return unspacedOf(set).some((n) => composed.includes(n));
 }
@@ -640,9 +907,15 @@ export function holdsNameRun(text: string, opts: { subject?: boolean } = {}): bo
     const subject = opts.subject && n === 0 && !/[.!?]\s*$/.test(line);
     if (subject && words.length >= 4 && words.filter((w) => capitalised(w.base)).length >= words.length * 0.75) continue;
     for (const run of runsOf(line, words)) {
-      // A plain word starting the sentence is the sentence's, not the name's ("Use Oxford commas").
-      const named = atStart(line, run[0]!.at) && COMMON.has(run[0]!.f) ? run.slice(1) : run;
-      if (named.length >= 2 && named.some((w) => !COMMON.has(w.f))) return true;
+      // A plain word starting the sentence is the sentence's, not the name's ("Use Oxford commas"). A
+      // greeting elsewhere in a run counts, as before, as it may be a name ("Kara Long"), so "Comece
+      // com Bom Dia" is refused. So is any first word before a greeting and only plain words ("Usa Hola en LinkedIn", "Évitez Cher");
+      // not before plain words alone, which may be a surname or a firm's ending ("Chen Long", "Kestrel Seed").
+      const rest = run.slice(1);
+      // A greeting that is no plain word may be a surname ("Marco Gentile", "Ana Caro"), so it keeps the first word.
+      const plainRest = rest.some((w) => CLOSINGS.has(w.f)) && rest.every((w) => COMMON.has(nameFold(w)) || (CLOSINGS.has(w.f) && !GREETING.has(w.f)));
+      const named = atStart(line, run[0]!.at) && (COMMON.has(nameFold(run[0]!)) || plainRest) ? run.slice(1) : run;
+      if (named.length >= 2 && named.some((w) => !COMMON.has(nameFold(w)))) return true;
     }
   }
   return false;

@@ -345,7 +345,97 @@ export default function RaiseKitHelp({
               In the chat, ask Vizzy &quot;What can I show investors for a seed round?&quot;. Vizzy says what is ready, links to what
               to connect, and asks for anything nothing reads, such as your MRR, its month, currency and where it&apos;s from.
             </li>
+            <li>
+              With a cap table tool connected, such as Carta, YouGrow compares the new numbers in each change Vizzy makes with
+              today&apos;s cap table and refuses one that matches: your fully diluted shares, the option pool, the 409A in force, the
+              latest round&apos;s post money, and money in SAFEs and notes, even said in words or in the chat. Past rounds and each share
+              class are fine, and so is money raised, unless it is the same as the money in SAFEs or notes. Money matches only with its
+              currency, so $20M can match a $19.85M post money but 20 million can&apos;t. A number showing one digit, such as $2M or 2
+              million, matches only with its currency or a word such as million, and only the exact figure, so $2M matches a $2M post
+              money but not $1.95M, and 2 offices never matches. A number in a block matches only the figure it equals, with its unit
+              and currency.
+            </li>
+            <li>
+              The check reads the tool only when a change holds a new number that could match, and keeps its figures in this
+              server&apos;s memory for about a minute, never stored. A deck Vizzy drafts leaves out the part that matched and says
+              which. If the tool itself has a problem answering, such as an error, an outage, too many requests or a list that never
+              ends (more than 10 pages or 1,000 rows), or the connection is paused for those problems, the change goes through
+              unchecked and Vizzy tells you so: check its figures yourself before you share it. If anything else stops the check,
+              such as YouGrow being busy, a sign in that needs renewing, a cap table too big for your copy of YouGrow to read, a
+              connection an admin paused, or a pause other problems caused, the change waits and says what to do. Type those
+              figures on the slide yourself.
+            </li>
+            <li>
+              An admin, or a member the tool&apos;s connection lets read it, is told where a number matched. For anyone else the
+              tool is never read: Vizzy leaves out or refuses each new number that could match, says where, and asks them to take
+              it out or ask an admin. For them a number showing one digit counts only as money with a word such as million, such as
+              $2M, or as a price per share, so 1 million downloads or $9 a month never stops their change.
+            </li>
           </UL>
+          <Messages
+            rows={[
+              [
+                "That number matches a figure in your cap table from Carta. Cap table figures stay out of decks, updates, FAQ answers and room answers. Take that number out.",
+                "Nothing was saved. Take that number out of what you asked for, then ask again.",
+              ],
+              [
+                "Vizzy can't write this number here for you. Numbers like it are checked against your cap table in Carta first, and only someone who can read that connection can have them checked. Take the number out, or ask an admin.",
+                "Nothing was saved. Take the number out, or ask an admin to make the change.",
+              ],
+              [
+                "We couldn't check the numbers against your cap table just now. Try again in a minute.",
+                "Nothing was saved. Ask again in a minute. If it keeps happening, ask whoever runs your copy of YouGrow.",
+              ],
+              [
+                "We couldn't check the numbers against your cap table in Carta just now, so this went through unchecked. Check any figures before you share it.",
+                "It was saved. Look in it for any figure from your cap table, such as post money, share counts, SAFE or note totals or the 409A price, and take it out before you share it. The check runs again on your next change.",
+              ],
+              [
+                "We can't check the numbers against your cap table while Carta is paused. An admin can resume it on Connected, or take the number out.",
+                "Nothing was saved. An admin resumes Carta on Connected, then ask again, or take the number out and ask again.",
+              ],
+              [
+                "We can't check the numbers against your cap table, as the sign in for Carta needs renewing. An admin can connect it again on Connected, or take the number out.",
+                "Nothing was saved. An admin connects Carta again on Connected, then ask again, or take the number out and ask again.",
+              ],
+              [
+                "We can't check the numbers against your cap table, as Carta couldn't confirm the company picked: it found none, found more than one, or answered for another. An admin can pick the company again on Connected or sign in again, or take the number out.",
+                "Nothing was saved. An admin picks the company again on Connected, or signs in to Carta again with the account that holds it, then ask again.",
+              ],
+              [
+                "We can't check the numbers against your cap table, as the Carta cap table is bigger than this copy of YouGrow reads. Ask whoever runs your copy to raise the limit, or take the number out.",
+                "Nothing was saved. Take the number out and ask again, or ask whoever runs your copy of YouGrow.",
+              ],
+              [
+                "We can't check the numbers against your cap table, as your organisation's Carta connection needs attention. An owner of your organisation can fix it, or take the number out.",
+                "Nothing was saved. Ask an owner of your organisation to fix the Carta connection, or take the number out and ask again.",
+              ],
+              [
+                "We can't check the numbers against your cap table, as this copy of YouGrow can't read Carta just now. Ask whoever runs your copy, or take the number out.",
+                "Nothing was saved. Take the number out and ask again, or ask whoever runs your copy of YouGrow.",
+              ],
+              [
+                "We can't check the numbers against your cap table while Carta is paused. An admin can resume it on Connected.",
+                "Vizzy drafted no deck, so there is no number to take out. An admin resumes Carta on Connected, then ask Vizzy again. The other refusals above end the same way on a deck Vizzy drafts.",
+              ],
+              [
+                "YouGrow called the deck Acme seed round in place of its title, as a number there matches a figure in your cap table.",
+                "The draft was saved without that number. Change the title if you like, with no figure from your cap table in it.",
+              ],
+              [
+                "Slide 3: YouGrow put Traction in place of the headline, as a number there matches a figure in your cap table.",
+                "The draft was saved without that number. Change the headline if you like, with no figure from your cap table in it.",
+              ],
+              [
+                "Slide 3: YouGrow left out a point, as a number there matches a figure in your cap table.",
+                "The draft was saved without that point. Write it again if you need it, with no figure from your cap table in it.",
+              ],
+              [
+                "Slide 3: YouGrow left out a point, as only someone who can read your cap table can have a number there checked. Ask an admin to add it.",
+                "The draft was saved without that point. Ask an admin to add it, or write it again without the number.",
+              ],
+            ]}
+          />
           <P>{NUMBER_DIALOG.typedLine}</P>
         </>
       ) : null}

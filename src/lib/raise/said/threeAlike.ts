@@ -296,6 +296,7 @@ export async function decideThreeAlike(ctx: TenantContext, id: string, raw: unkn
   if (await overLimit(ctx, REVISE_LIMIT, deps)) return { status: 429, body: { error: "rate_limited" } };
   const reason = reasonOf(p.reason)!;
   const r = await reviseDeck(ctx, doc, { ops: fix.ops, baseVersion: doc.version, note: `Fix for three passes: ${reason.label}.` }, { db: deps.db, now: deps.now, ...deps.revise });
+  // A fix that would put a cap table figure on the deck isn't saved, in the card's own words (capTableMatch.ts).
   if (!r.ok) return { status: r.status, body: { error: r.error } };
   // An answer that named none of the changes saves nothing: the card stays open to try again.
   if (!r.value.saved) return { status: 502, body: { error: "revise_failed" } };
@@ -305,5 +306,6 @@ export async function decideThreeAlike(ctx: TenantContext, id: string, raw: unkn
   await (deps.count ?? ((c, action) => countAction(c, action, 1, { db: deps.db, now: deps.now }).then(() => undefined)))(ctx, "deck_draft").catch(() => undefined);
   const t = await transitionAgentAction(ctx, a.id, { to: "acted", by, at, expectRev: body.data.rev, result: { docId: doc.id, version: r.value.doc.version } }, { db: deps.db });
   if (!t.ok) return STALE;
-  return done({ status: 200, body: { ok: true, version: r.value.doc.version, href: raiseDocHref(doc.id) } });
+  // The cap table tool couldn't be read: the fix is saved, and the card says its numbers went unchecked before the deck opens.
+  return done({ status: 200, body: { ok: true, version: r.value.doc.version, href: raiseDocHref(doc.id), ...(r.value.capNotice ? { capNotice: r.value.capNotice } : {}) } });
 }

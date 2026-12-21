@@ -15,7 +15,10 @@ const { CHANGE_WARNINGS } = await import("./words");
 const { seedStripe, stripeCatalog, stripeLive } = await import("@/lib/connectors/testing/stripeMonths");
 const { outlineFor } = await import("./outlines");
 const { raiseContext } = await import("./pack");
-const { readRaiseDoc } = await import("./store");
+const { listRaiseDocs, readRaiseDoc } = await import("./store");
+const { CAP_NOTICE, CAP_TOOL_FAILED, capTable } = await import("@/lib/raise/testing/capTable");
+const { CAP_CLOSED_WORDS, CAP_UNCHECKED_WORDS, capWordsWithoutTakeOut } = await import("@/lib/raise/capTableMatch");
+const { capLeftOutWords } = await import("./capPlaces");
 const { renderText } = await import("./text");
 const { ACME, FERNHILL, NOW, weeksOf } = await import("./testing/fixtures");
 type DeckSlide = import("./types").Slide;
@@ -79,12 +82,87 @@ describe("drafting a deck", () => {
     expect(drafted).toBe(true);
     expect(doc.current.slides.map((s) => s.section)).toEqual(sections);
     expect(doc.versions[0]).toMatchObject({ n: 1, by: "vizzy", note: "First draft by Vizzy." });
-    expect(doc.made).toMatchObject({ promptId: "raise.deck_draft", version: 3 });
-    expect(doc.current.slides[1]!.ai).toEqual({ headline: doc.current.slides[1]!.headline, points: ["Built with shop owners"], notes: doc.current.slides[1]!.notes, at: NOW.toISOString(), prompt: "raise.deck_draft@3" });
+    expect(doc.made).toMatchObject({ promptId: "raise.deck_draft", version: 4 });
+    expect(doc.current.slides[1]!.ai).toEqual({ headline: doc.current.slides[1]!.headline, points: ["Built with shop owners"], notes: doc.current.slides[1]!.notes, at: NOW.toISOString(), prompt: "raise.deck_draft@4" });
     // Pack ids only: P99 isn't a line.
     expect(doc.current.slides[1]!.sources).toEqual(["P1"]);
     expect(await readRaiseDoc(ACME, doc.id, { db })).toEqual(doc);
     expect(meter.purposes).toEqual(["raise_write"]);
+  });
+
+  it("leaves out each part of a draft for Vizzy that holds one of the brand's own cap table figures, says which, and leaves the page's draft to the person", async () => {
+    generate.mockImplementation(async () =>
+      JSON.stringify(
+        answer({ 9: { points: ["Raising at a $20M post money valuation"], notes: "We closed at nineteen point nine million dollars post money, and we are proud of the team.", needs: ["Confirm the $19,850,000 post money", "the use of funds"] } }),
+      ),
+    );
+    const r = await draftDeck(ACME, { audience: "investor", by: "vizzy" }, deps({ capTable: capTable() }));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const s = r.value.doc.current.slides[9]!;
+    // The point and the notes go; the headline, with no figure, stays.
+    expect(s.points).toEqual([]);
+    expect(s.notes).toBe("");
+    // A need the model wrote with a figure goes as a point does; the other need stays.
+    expect(s.needs.map((n) => n.text)).toContain("the use of funds");
+    expect(JSON.stringify(s.needs)).not.toContain("19,850,000");
+    expect(s.headline).toBe("Acme helps small shops with ask every week");
+    // The AI original keeps no figure either.
+    expect(s.ai).toMatchObject({ points: [], notes: "", headline: s.headline });
+    expect(JSON.stringify(r.value.doc)).not.toMatch(/\$20M|nineteen point nine|19,850,000/);
+    expect(r.value.warnings).toEqual(
+      expect.arrayContaining([
+        "Slide 10: YouGrow left out a point, as a number there matches a figure in your cap table.",
+        "Slide 10: YouGrow left out the speaker notes, as a number there matches a figure in your cap table.",
+        "Slide 10: YouGrow left out a need, as a number there matches a figure in your cap table.",
+      ]),
+    );
+    expect(capLeftOutWords("title", { title: "Acme" })).toBe("YouGrow called the deck Acme in place of its title, as a number there matches a figure in your cap table.");
+    // A person's own draft from the page is theirs.
+    const own = await draftDeck(ACME, { audience: "investor", by: "usr_admin" }, deps({ capTable: capTable() }));
+    expect(own.ok && own.value.doc.current.slides[9]!.points[0]).toBe("Raising at a $20M post money valuation");
+  });
+
+  it("puts another title on a draft whose title and cover hold a cap figure, and the cover takes it, saying both", async () => {
+    generate.mockImplementation(async () => JSON.stringify({ ...answer({ 0: { headline: "Acme at a $19.9M post" } }), title: "Acme at a $19.9M post" }));
+    const r = await draftDeck(ACME, { audience: "investor", by: "vizzy" }, deps({ capTable: capTable() }));
+    if (!r.ok) throw new Error(r.error);
+    const { title } = r.value.doc;
+    const cover = r.value.doc.current.slides[0]!;
+    expect(title).not.toMatch(/19/);
+    expect(cover.headline).toBe(title);
+    expect(cover.ai?.headline).toBe(title);
+    expect(JSON.stringify(r.value.doc)).not.toContain("19.9");
+    expect(r.value.warnings.filter((w) => w.includes("cap table"))).toEqual([
+      `YouGrow called the deck ${title} in place of its title, as a number there matches a figure in your cap table.`,
+      `Slide 1: YouGrow put ${title} in place of the headline, as a number there matches a figure in your cap table.`,
+    ]);
+  });
+
+  it("saves a draft for Vizzy when Carta itself couldn't be read in part, and says its numbers went unchecked", async () => {
+    generate.mockImplementation(async () => JSON.stringify(answer({ 9: { points: ["Raising at a $20M post money valuation"], notes: "We have 10,000,000 shares fully diluted." } })));
+    // Carta failed the stream with the fully diluted shares: the post money read still leaves its point out.
+    const r = await draftDeck(ACME, { audience: "investor", by: "vizzy" }, deps({ capTable: capTable({ read: async () => CAP_TOOL_FAILED }) }));
+    if (!r.ok) throw new Error(r.error);
+    expect(r.value.doc.current.slides[9]!.points).toEqual([]);
+    expect(r.value.doc.current.slides[9]!.notes).toBe("We have 10,000,000 shares fully diluted.");
+    expect(r.value.capNotice).toBe(CAP_NOTICE);
+    expect(r.value.warnings).toEqual(expect.arrayContaining([CAP_NOTICE, "Slide 10: YouGrow left out a point, as a number there matches a figure in your cap table."]));
+    // Read whole: no notice.
+    const whole = await draftDeck(ACME, { audience: "investor", by: "vizzy" }, deps({ capTable: capTable() }));
+    if (!whole.ok) throw new Error(whole.error);
+    expect(whole.value.capNotice).toBeUndefined();
+    expect(whole.value.warnings).not.toContain(CAP_NOTICE);
+  });
+
+  it("saves no draft for Vizzy when the cap table couldn't be checked, and says to try again", async () => {
+    generate.mockImplementation(async () => JSON.stringify(answer({ 9: { points: ["Raising at a $20M post money valuation"] } })));
+    const busy = capTable({ read: async () => ({ reads: [], failed: [{ connectionId: "dcn_cap", connectorId: "carta", code: "busy" }] }) });
+    expect(await draftDeck(ACME, { audience: "investor", by: "vizzy" }, deps({ capTable: busy }))).toMatchObject({ ok: false, status: 422, error: "cap_unchecked", issues: [CAP_UNCHECKED_WORDS] });
+    // Nothing was saved, so there is no number to take out: only the admin's step is offered (round 12 m-5).
+    const paused = capTable({ read: async () => ({ reads: [], failed: [{ connectionId: "dcn_cap", connectorId: "carta", code: "paused", pausedBy: "person" }] }) });
+    expect(await draftDeck(ACME, { audience: "investor", by: "vizzy" }, deps({ capTable: paused }))).toMatchObject({ ok: false, status: 422, error: "cap_unchecked", issues: [capWordsWithoutTakeOut(CAP_CLOSED_WORDS.paused("Carta"))] });
+    expect(await listRaiseDocs(ACME, { db })).toEqual([]);
   });
 
   it("counts a deck saved with the model's words once, and an outline alone never (AI credits)", async () => {
@@ -482,7 +560,7 @@ describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
     expect(generate).toHaveBeenCalledTimes(2);
     const kept = failed.value.doc.current.slides[3]!;
     expect(renderText(kept.headline, kept.blocks)).toBe("50 teams signed up, strong demand");
-    expect(kept.ai?.prompt).toBe("raise.deck_draft@3");
+    expect(kept.ai?.prompt).toBe("raise.deck_draft@4");
 
     vi.stubEnv("RAISE_NUMBERS_ENABLED", "false");
     generate.mockReset();

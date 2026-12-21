@@ -1,10 +1,10 @@
 import { z } from "zod";
 import { meaningsOf, type Meaning, type MeaningKey } from "@/lib/metrics/meanings";
-import { LIVE_BY, LIVE_LIMITS, rowsCapOf, streamOf, type ConnectorManifest, type LiveBy } from "./manifest";
-import { LIVE_HOOKS } from "./handlers";
+import { LIVE_BY, LIVE_LIMITS, rowsCapOf, streamOf, type ConnectorManifest, type LiveBy, type ProducedStream } from "./manifest";
+import { LIVE_HOOKS, LIVE_MANY_HOOKS } from "./handlers";
 import { isConnectorMonthsEnabled } from "./flags";
 import { needsId, needsPage } from "./mcp/result";
-import type { HookFailure, HookInput, LiveQuery, LiveRow } from "./handlers/types";
+import type { HookFailure, HookInput, LiveHookResult, LiveQuery, LiveRow } from "./handlers/types";
 import type { ConnectorFetchDeps } from "./safeFetch";
 import { cleanPagePath } from "./paths";
 import { lagWords } from "./lag";
@@ -138,6 +138,18 @@ export interface LiveAnswer {
    * rows are left out and their emails never kept or shown (service.ts, matchPeople).
    */
   unmatchedPeople?: number;
+  /**
+   * True when a row gave an amount of money with no currency it could be read in, so the amount was
+   * left out (its note says so in words): the answer isn't whole. Absent otherwise.
+   */
+  unpriced?: true;
+  /**
+   * True when the provider answered in a shape this connector doesn't read, so no number in it was
+   * read (see LiveHookResult): the answer isn't whole. Absent otherwise.
+   */
+  unreadShape?: true;
+  /** The measures no row reads, each judged on its own, when the shape as a whole is read (see LiveHookResult): the answer isn't whole for them. Absent when there are none. */
+  unreadMeasures?: string[];
 }
 
 const numberOrNull = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -164,13 +176,39 @@ export async function readLive(
   if (!stream || !hook) return { ok: false, code: "query_refused", retryAfterSec: null };
   const now = deps.now ?? new Date();
   const r = await hook({ ...input, today: todayIn(now, stream.timeZone ?? "UTC") }, deps);
-  if (!r.ok) return r;
+  return answerOf(manifest, stream, query, r, now, input.whole === true);
+}
 
+/**
+ * Several live reads of one connection, each its own answer in the order asked. A connector whose
+ * live hook can read them over one connection to the provider (LIVE_MANY_HOOKS: one MCP session)
+ * does; any other reads each through its own hook, at once. A query for a stream the connector
+ * doesn't have is refused on its own.
+ */
+export async function readLiveMany(
+  input: HookInput & { queries: readonly LiveQuery[] },
+  deps: ConnectorFetchDeps = {},
+): Promise<Array<{ ok: true; answer: LiveAnswer } | HookFailure>> {
+  const { manifest, queries, ...rest } = input;
+  const many = manifest.hooks.live ? LIVE_MANY_HOOKS[manifest.hooks.live] : undefined;
+  if (!many) return Promise.all(queries.map((query) => readLive({ manifest, ...rest, query }, deps)));
+  const now = deps.now ?? new Date();
+  const refused: HookFailure = { ok: false, code: "query_refused", retryAfterSec: null };
+  const asked = queries.map((query) => ({ query, stream: streamOf(manifest, query.stream) }));
+  const known = asked.filter((a) => a.stream);
+  const read = known.length ? await many(known.map((a) => ({ manifest, ...rest, query: a.query, today: todayIn(now, a.stream!.timeZone ?? "UTC") })), deps) : [];
+  let next = 0;
+  return asked.map((a) => (a.stream ? answerOf(manifest, a.stream, a.query, read[next++] ?? refused, now, rest.whole === true) : refused));
+}
+
+/** A hook's answer as a live answer: only the stream's keys and measures, at most `limit` rows (a list read whole, its whole cap: HookInput.whole). */
+function answerOf(manifest: ConnectorManifest, stream: ProducedStream, query: LiveQuery, r: LiveHookResult, now: Date, whole = false): { ok: true; answer: LiveAnswer } | HookFailure {
+  if (!r.ok) return r;
   const measures = new Set<string>(stream.measures);
   const counts = new Set<string>(READ_COUNTS);
   const keys = new Set<string>(stream.keys);
   const pageKeys = new Set(Object.entries(stream.joins).filter(([, shared]) => shared === "page").map(([k]) => k));
-  const limit = Math.min(query.limit, rowsCapOf(stream));
+  const limit = whole ? rowsCapOf(stream, true) : Math.min(query.limit, rowsCapOf(stream));
   const cut = r.rows.length > limit;
   // By day or month the latest are kept; otherwise the hook's first (most important) rows.
   const kept = cut ? (query.by === "day" || query.by === "month" ? r.rows.slice(-limit) : r.rows.slice(0, limit)) : r.rows;
@@ -208,6 +246,9 @@ export async function readLive(
       meanings: meaningsOf([...stream.measures, ...READ_COUNTS].filter((k) => present.has(k))),
       notes: [...new Set(r.notes)],
       asOf: now.toISOString(),
+      ...(r.unpriced ? { unpriced: true as const } : {}),
+      ...(r.unreadShape ? { unreadShape: true as const } : {}),
+      ...(r.unreadMeasures?.length ? { unreadMeasures: [...r.unreadMeasures] } : {}),
     },
   };
 }

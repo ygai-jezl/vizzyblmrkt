@@ -7,6 +7,7 @@ Every file under `public/marks/` is a logo, icon or button that belongs to anoth
 - Vizzybl and its name belong to Vizzybl.
 - Stripe and the Stripe logo belong to Stripe, Inc.
 - Papermark and its mark belong to Papermark.
+- Carta and its mark belong to Carta.
 
 The Accounts tab (Settings › Connections › Accounts) also draws the GitHub, GitLab, LinkedIn and X marks, from the Simple Icons paths in `src/components/site/BrandIcons.tsx`. They belong to GitHub, Inc., GitLab Inc., LinkedIn Corporation and X Corp.
 
@@ -32,7 +33,7 @@ Every connector shows its owner's own mark, and `src/lib/connectors/marks.test.t
 
 ## Files
 
-Downloaded from the owners' own servers, on 22 Nov 2026 but for the Vizzybl icon, on 27 Nov 2026, the Stripe icon, on 3 Dec 2026, the Google Drive icon, on 13 Dec 2026, and the Papermark icon, on 15 Dec 2026. `src/lib/connectors/marks.test.ts` checks every file here is listed, unchanged (by its SHA-256), safe to serve, and downloaded from an https address of its owner's.
+Downloaded from the owners' own servers, on 22 Nov 2026 but for the Vizzybl icon, on 27 Nov 2026, the Stripe icon, on 3 Dec 2026, the Google Drive icon, on 13 Dec 2026, the Papermark icon, on 15 Dec 2026, and the Carta icon, on 16 Dec 2026. `src/lib/connectors/marks.test.ts` checks every file here is listed, unchanged (by its SHA-256), safe to serve, and downloaded from an https address of its owner's.
 
 | File | What | Owner | Source | SHA-256 |
 | --- | --- | --- | --- | --- |
@@ -45,6 +46,7 @@ Downloaded from the owners' own servers, on 22 Nov 2026 but for the Vizzybl icon
 | `connectors/vizzybl/icon.png` | Vizzybl's eye mark, the icon its own site names in its pages, 1024 by 1024 scaled to 128 by 128, colours unchanged | Vizzybl | https://storage.googleapis.com/vizstor-public/web-assets/Vizzybl.ai-logo-black.png | `5750e4317fedcd2688d4cd474a5655af78d2c3bc4b4f9a68c624210569f9d17a` |
 | `connectors/stripe/icon.svg` | Stripe's icon, the one its own site names in its pages (`<link rel="icon">`), unchanged | Stripe, Inc. | https://images.stripeassets.com/fzn2n1nzq965/1hgcBNd12BfT9VLgbId7By/01d91920114b124fb4cf6d448f9f06eb/favicon.svg | `7253e3eb4657773723a696a1f4ad9c8f62794191b9f09c1359db74a51d2d3ae5` |
 | `connectors/papermark/icon.svg` | Papermark's icon, the one its own site names in its pages (`<link rel="icon">`), unchanged | Papermark | https://www.papermark.com/favicon.svg | `cd6ab768ee1f1dffea040c5cff4360000d7bc78aabd2dfdf8830473d61422b69` |
+| `connectors/carta/icon.svg` | Carta's icon, served at carta.com/favicon.svg, with a viewBox added so it scales, otherwise unchanged | Carta | https://carta.com/favicon.svg | `972c3c217019f3230de09bd674595fa48f2962b23464c9503dc4b10eeab25e6b` |
 | `google/signin-light.png` | Sign in with Google button, light theme, pill, 3x ("Android + Web/PNG @3x/Light" in the zip) | Google LLC | https://developers.google.com/static/identity/images/signin-assets.zip | `1785e04475553fcec1b63524af33ebfde36ff422008c371589a014c03bf224a4` |
 | `google/signin-dark.png` | Sign in with Google button, dark theme, pill, 3x ("Android + Web/PNG @3x/Dark" in the zip) | Google LLC | https://developers.google.com/static/identity/images/signin-assets.zip | `c2170246da7db96313062aba5e8e39b15431b2e2fd202c563a81c498f8b2b1f8` |
 

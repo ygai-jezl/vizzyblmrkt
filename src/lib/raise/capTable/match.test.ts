@@ -396,6 +396,44 @@ describe("the hold's match", () => {
     ]) expect(capSafeCountIn(f), f).toBe(false);
   });
 
+  // Round 12, the colon too: every label form, with any label word, takes a whole number that no percentage or
+  // time follows and that is no year, so terms written after a label stay free; a money figure after a colon counts.
+  it("takes a label's number only when it is no percentage, time or year, in every label form", () => {
+    for (const f of [
+      "Post-money SAFE: 20% discount, $8M cap.",
+      "SAFE: 2018 YC form",
+      "SAFE terms: 24 months to conversion",
+      "SAFEs: 12-month maturity",
+      "| SAFE | 20% discount |",
+      "SAFE: 12.5% discount",
+      "SAFEs – 12.5% discount",
+      "SAFE: 20 percent discount",
+      "SAFE: 20 per cent discount",
+      "SAFE: 30 days to sign",
+      "SAFE notes: 24 months",
+      "SAFEs outstanding: 18 months on average",
+      "SAFEs issued: 2019",
+      "SAFE count: 2 years",
+      "Post-money safes: 20% discount",
+      "SAFEs: 12‑month maturity",
+      "SAFEs: 10 weeks",
+    ]) expect(capSafeCountIn(f), f).toBe(false);
+    for (const f of [
+      "SAFEs: 14",
+      "SAFE count: 14",
+      "SAFEs issued: 1,200",
+      "SAFEs: 14 (all post-money)",
+      "| SAFEs | 14 |",
+      "SAFE notes outstanding: 14",
+      "SAFE: $500,000",
+      "SAFE: €500.000",
+      "SAFE: USD 500,000",
+      "SAFEs: 14, all post money.",
+      "Post-money safes: 14",
+      "SAFEs: 2,019",
+    ]) expect(capSafeCountIn(f), f).toBe(true);
+  });
+
   // Round 12 R12-7: a long run of digits grouped with spaces is tried once, from its first digit, so the
   // time it takes grows in step with its length (80 KB took seconds before), in the count and label forms.
   it("reads a long run of space grouped digits next to SAFE in time with its length", () => {

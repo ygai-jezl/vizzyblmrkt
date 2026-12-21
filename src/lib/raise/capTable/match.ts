@@ -433,18 +433,43 @@ const SAFE_COUNT = new RegExp(
 const SAFE_LABEL_LEAD = `(?:${SAFE_WORD}|${SAFE_NAMED}${H}+${SAFE_LOWER})(?:${H}+[Nn]otes?)?(?:${H}+(?:[Oo]utstanding|[Ii]ssued|[Cc]ount))?${H}*`;
 /** The end of a label's number: the end of the words or a line, or what follows it here. */
 const SAFE_LABEL_END = (after: string) => `(?=${H}*(?:${after}|[\\r\\n\\u2028\\u2029]|$))`;
+/** A currency before a label's number after a colon: a symbol, with letters before it or not ("$", "US$"), or a code ("USD "). */
+const SAFE_LABEL_MONEY = `(?:[A-Z]{0,3}\\p{Sc}|[A-Z]{3}${H}?)`;
 /**
- * A count of SAFEs after a label: a colon ("SAFEs: 14", "SAFEs outstanding: 14", "SAFE count: 14"), a
- * bracket that closes right after the number ("SAFEs (14)", never "SAFE (20% discount)" or "SAFE (12
- * month maturity)"), a dash before a number that ends the clause, at the end of the words or a line, or
- * before a full stop, a comma, a semicolon or a closing bracket (a dash then 14 after "SAFEs", never a
- * dash then "24 months of runway" after "a SAFE"), or a table cell, a number alone in the next cell ("|
- * SAFEs | 14 |").
+ * A count of SAFEs after a label: a colon, with a currency or not ("SAFEs: 14", "SAFEs outstanding: 14",
+ * "SAFE count: 14", "SAFE: $500,000"), a bracket that closes right after the number ("SAFEs (14)", never
+ * "SAFE (20% discount)" or "SAFE (12 month maturity)"), a dash before a number that ends the clause, at
+ * the end of the words or a line, or before a full stop, a comma, a semicolon or a closing bracket (a dash
+ * then 14 after "SAFEs", never a dash then "24 months of runway" after "a SAFE"), or a table cell, a
+ * number alone in the next cell ("| SAFEs | 14 |"). Every form then takes the number only as labelCount
+ * says. Indices ("d") give where the number starts.
  */
 const SAFE_LABEL = new RegExp(
-  `${SAFE_LABEL_LEAD}(?:[:\uff1a]${H}*${SAFE_NUMBER}|\\(${H}*${SAFE_NUMBER}${H}*\\)|[-\u2010\u2011\u2012\u2013\u2014\u2212]${H}*${SAFE_NUMBER}${SAFE_LABEL_END("[.,;)]")}|\\|${H}*${SAFE_NUMBER}${SAFE_LABEL_END("\\|")})`,
-  "gu",
+  `${SAFE_LABEL_LEAD}(?:[:\uff1a]${H}*${SAFE_LABEL_MONEY}?${SAFE_NUMBER}|\\(${H}*${SAFE_NUMBER}${H}*\\)|[-\u2010\u2011\u2012\u2013\u2014\u2212]${H}*${SAFE_NUMBER}${SAFE_LABEL_END("[.,;)]")}|\\|${H}*${SAFE_NUMBER}${SAFE_LABEL_END("\\|")})`,
+  "gud",
 );
+/** The whole number that starts at a point, as SAFE_NUMBER reads it with nothing after to give back. */
+const SAFE_NUMBER_AT = new RegExp(SAFE_NUMBER, "uy");
+/** Terms after a number, never a count: a percentage or a time, with a hyphen or not ("20% discount", "20 per cent", "24 months", "12-month"). */
+const SAFE_TERM_AFTER = new RegExp(
+  `^${H}*[-\u2010\u2011]?${H}*(?:[%\uff05]|(?:[Pp]ercent|[Pp]er${H}*[Cc]ent|[Dd]ays?|[Ww]eeks?|[Mm]onths?|[Yy]ears?)(?![\\p{L}\\p{N}]))`,
+  "u",
+);
+/** Marks and spaces after a number's last digit. */
+const TRAILING_MARKS = /[^\d]+$/u;
+/**
+ * Whether a label's number, starting at a point, is a count of SAFEs, in every label form and after every
+ * label word: two or more significant digits, the whole number but for marks after its last digit (never
+ * "12" of "12.5%", which a dash's clause end could give back), no year from 1900 to 2099 written without a
+ * thousands mark ("SAFE: 2018 YC form", "Our first SAFE (2023)"), and no percentage or time after it
+ * ("SAFE: 20% discount", "SAFEs: 12-month maturity").
+ */
+function labelCount(text: string, at: number, run: string): boolean {
+  SAFE_NUMBER_AT.lastIndex = at;
+  const whole = (SAFE_NUMBER_AT.exec(text)?.[1] ?? "").replace(TRAILING_MARKS, "");
+  if (whole !== run.replace(TRAILING_MARKS, "")) return false;
+  return twoDigits(whole) && !/^(?:19|20)\d\d$/.test(whole) && !SAFE_TERM_AFTER.test(text.slice(at + whole.length, at + whole.length + 32));
+}
 /**
  * Whether some words have a number of two or more digits next to a SAFE word, a count or money ("We
  * closed 14 SAFEs", "14 post-money safes", "12 BSA AIR", "SAFEs: 14", "a $500,000 SAFE"), never a year
@@ -461,9 +486,8 @@ export function capSafeCountIn(words: string): boolean {
     return true;
   }
   for (const m of text.matchAll(SAFE_LABEL)) {
-    // A year in a bracket, after a dash or in a table cell is a date ("Our first SAFE (2023)"); after a colon it is the count.
-    const run = (m[1] ?? m[2] ?? m[3] ?? m[4])!;
-    if (twoDigits(run) && (m[1] !== undefined || !/^(?:19|20)\d\d$/.test(run))) return true;
+    const group = [1, 2, 3, 4].find((i) => m[i] !== undefined)!;
+    if (labelCount(text, m.indices![group]![0], m[group]!)) return true;
   }
   return false;
 }

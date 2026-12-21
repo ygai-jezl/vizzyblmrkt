@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BlockPage } from "@/components/sites/blocks/BlockPage";
@@ -31,7 +32,7 @@ import { addBlock, freeBlockId, moveBlock, moveBy, removeBlock, setHidden as set
 import { pictureIdsOf, type Block, type HideableKind, type PageDraft } from "@/lib/sites/blocks/schema";
 import type { SitePageVersionView, SitePageView as View } from "@/lib/sites/pages/admin";
 import type { PageCheck } from "@/lib/types/sitePage";
-import { SITE_EDITOR_WORDS, SITE_PAGE_WORDS, sitePageLine } from "@/lib/sites/words";
+import { SITE_CANVAS_WORDS, SITE_EDITOR_WORDS, SITE_PAGE_WORDS, sitePageLine } from "@/lib/sites/words";
 import { EDITOR_WORDS } from "@/lib/sites/vizzy/words";
 import { editorHears } from "../chat/cardData";
 import { useShell } from "../nav/ShellProvider";
@@ -83,6 +84,7 @@ export function SitePageView({
   startEditing = false,
   vizzy = null,
   full = false,
+  canvas = null,
 }: {
   initial: View;
   /** What the draft is drawn with, worked out on the server. */
@@ -101,6 +103,8 @@ export function SitePageView({
   vizzy?: { idea: string; credits: number } | null;
   /** The full editor (SITES_FULL_EDITOR_ENABLED): move blocks, by the bar or by dragging. */
   full?: boolean;
+  /** The page canvas's address (SITES_CANVAS_ENABLED), for Open canvas beside Edit page; null without it. */
+  canvas?: string | null;
 }) {
   const router = useRouter();
   const [view, setView] = useState(initial);
@@ -774,6 +778,11 @@ export function SitePageView({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {canvas && !editing ? (
+            <Link href={canvas} className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900" data-yge-open-canvas="">
+              {SITE_CANVAS_WORDS.open}
+            </Link>
+          ) : null}
           {canEdit && !editing ? (
             <Button onClick={() => setEditing(true)} disabled={conflict}>
               {SITE_PAGE_WORDS.edit}

@@ -3,15 +3,18 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { ASK_WORDS, CARD_WORDS, OUTLINE_WORDS, PLAN_WORDS, SAY_WORDS } from "@/lib/sites/vizzy/words";
+import { SITE_CANVAS_WORDS } from "@/lib/sites/words";
 import type { CanvasCardData } from "./cardData";
 
-const shell = vi.hoisted(() => ({ value: { ask: vi.fn(), chat: { isLoading: false } } as { ask: (t: string) => void; chat: { isLoading: boolean } } | null }));
+const shell = vi.hoisted(() => ({ value: { ask: vi.fn(), chat: { isLoading: false } } as { ask: (t: string) => void; chat: { isLoading: boolean }; sitesCanvas?: boolean } | null }));
+const where = vi.hoisted(() => ({ pathname: "/admin/work" as string | null }));
 vi.mock("../nav/ShellProvider", () => ({ useShell: () => shell.value }));
+vi.mock("next/navigation", () => ({ usePathname: () => where.pathname }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: ReactNode }) => createElement("a", { href, ...rest }, children),
 }));
 
-const { CanvasCard } = await import("./CanvasCard");
+const { CanvasCard, cardOpens } = await import("./CanvasCard");
 
 const html = (card: CanvasCardData) => renderToStaticMarkup(createElement(CanvasCard, { card })).replace(/&#x27;/g, "'");
 
@@ -74,12 +77,45 @@ describe("CanvasCard", () => {
     expect(out).toContain("Open the page");
   });
 
+  it("opens a drafted page's canvas with the page canvas on, coming back to where the chat was", () => {
+    const drafted: CanvasCardData = { kind: "site_page", id: "box", title: "Page drafted: Rare plant box", url: "/admin/launches/box/page", stats: [], warnings: 0, cta: CARD_WORDS.open };
+    shell.value = { ask: vi.fn(), chat: { isLoading: false }, sitesCanvas: true };
+    try {
+      const out = html(drafted);
+      expect(out).toContain('href="/admin/launches/box/canvas?from=%2Fadmin%2Fwork"');
+      expect(out).toContain(SITE_CANVAS_WORDS.open);
+      // On that canvas already: no button, since the canvas shows the change.
+      where.pathname = "/admin/launches/box/canvas";
+      expect(html(drafted)).not.toContain("data-yge-card-open");
+    } finally {
+      shell.value = { ask: vi.fn(), chat: { isLoading: false } };
+      where.pathname = "/admin/work";
+    }
+    expect(html(drafted)).toContain('href="/admin/launches/box/page"');
+  });
+
   it("keeps other cards as they were", () => {
     const out = html({ kind: "lifecycle", id: "j1", title: "Welcome", url: "/admin/lifecycle/j1", stats: [{ label: "emails", value: 3 }], warnings: 1 });
     expect(out).toContain("3 emails");
     expect(out).toContain("1 thing to fix");
     expect(out).toContain("Open canvas");
     expect(out).not.toContain("<dl");
+  });
+});
+
+describe("cardOpens", () => {
+  const card = { kind: "site_page", id: "box", url: "/admin/launches/box/page", cta: CARD_WORDS.open } as const;
+  it("is the card's own link and words without the canvas, and for a plan or another kind", () => {
+    expect(cardOpens(card, { canvas: false, pathname: "/admin" })).toEqual({ href: "/admin/launches/box/page", label: CARD_WORDS.open });
+    expect(cardOpens({ ...card, choice: { idea: "x", replaces: false, looks: [] } }, { canvas: true, pathname: "/admin" })?.href).toBe("/admin/launches/box/page");
+    expect(cardOpens({ kind: "lifecycle", id: "j1", url: "/admin/lifecycle/j1" }, { canvas: true, pathname: "/admin" })).toEqual({ href: "/admin/lifecycle/j1", label: "Open canvas" });
+  });
+
+  it("opens the canvas with the page canvas on, back to an admin page only", () => {
+    expect(cardOpens(card, { canvas: true, pathname: "/admin/launches/box/widget" })).toEqual({ href: "/admin/launches/box/canvas?from=%2Fadmin%2Flaunches%2Fbox%2Fwidget", label: SITE_CANVAS_WORDS.open });
+    expect(cardOpens(card, { canvas: true, pathname: null })?.href).toBe("/admin/launches/box/canvas");
+    expect(cardOpens(card, { canvas: true, pathname: "/admin/launches/box/canvas" })).toBeNull();
+    expect(cardOpens(card, { canvas: true, pathname: "/admin/launches/other/canvas" })?.href).toBe("/admin/launches/box/canvas");
   });
 });
 

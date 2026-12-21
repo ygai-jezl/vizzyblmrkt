@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Badge, Banner, Button, CopyField, Section } from "../connect/ui";
 import { DraftSaved } from "./DraftSaved";
-import { SITE_PAGE_ERRORS, SITE_PAGE_WORDS, sitePageLine } from "@/lib/sites/words";
+import { SITE_CANVAS_WORDS, SITE_PAGE_ERRORS, SITE_PAGE_WORDS, sitePageLine } from "@/lib/sites/words";
+import { canvasHref } from "@/lib/sites/canvas";
 import { WAY_IN_WORDS } from "@/lib/sites/vizzy/words";
 import { useShell } from "../nav/ShellProvider";
 
@@ -17,8 +18,8 @@ export function sitePageError(code: unknown, one: string): string {
 
 /**
  * The page card at the top of an idea's Page & widget tab (SITES_EDITOR_ENABLED): Make a page, free
- * and with no AI, or once there is one, its live version, whether the draft has changes, Edit page,
- * View it and the address. Members see it; admins make the page.
+ * and with no AI, or once there is one, its live version, whether the draft has changes, Open canvas
+ * (SITES_CANVAS_ENABLED), Edit page, View it and the address. Members see it; admins make the page.
  */
 export function SitePageCard({
   campaignId,
@@ -28,6 +29,7 @@ export function SitePageCard({
   address,
   notice,
   askVizzy = null,
+  canvas = false,
 }: {
   campaignId: string;
   one: string;
@@ -38,6 +40,8 @@ export function SitePageCard({
   notice?: string | null;
   /** Ask Vizzy to write it (VIZZY_SITES_ENABLED, site_build, admins): the idea's name, for the words it asks with. */
   askVizzy?: { idea: string } | null;
+  /** The page canvas is on (SITES_CANVAS_ENABLED): Open canvas comes first once there is a page. */
+  canvas?: boolean;
 }) {
   const router = useRouter();
   const shell = useShell();
@@ -65,6 +69,11 @@ export function SitePageCard({
       actions={
         page ? (
           <div className="flex flex-wrap items-center gap-2">
+            {canvas ? (
+              <Link href={canvasHref(campaignId, `/admin/launches/${encodeURIComponent(campaignId)}/widget`)} className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-neutral-700 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200" data-yge-open-canvas="">
+                {SITE_CANVAS_WORDS.open}
+              </Link>
+            ) : null}
             <Link href={canEdit ? `${editHref}?edit=1` : editHref} className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900">
               {SITE_PAGE_WORDS.edit}
             </Link>

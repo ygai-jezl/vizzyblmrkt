@@ -35,7 +35,7 @@ const router = { push: vi.fn(), refresh: vi.fn() };
 vi.mock("@/components/admin/nav/ShellProvider", () => ({ useShell: () => shell }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
-const { PageCanvas } = await import("./PageCanvas");
+const { PageCanvas, REREAD_MS } = await import("./PageCanvas");
 
 const kit = KITS[0]![1];
 const tokens = Object.fromEntries(PAGE_LOOK_KEYS.map((k) => [k, pageTokens(kit, k)!])) as Record<PageLookKey, PageTokens>;
@@ -61,9 +61,11 @@ const click = async (el: HTMLElement | null) => {
   await act(async () => el!.click());
   await settle();
 };
-const escape = async (on: EventTarget = document.body) => {
-  await act(async () => void on.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+const escape = async (on: EventTarget | null = host.querySelector("[data-yge-canvas]")) => {
+  const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+  await act(async () => void on!.dispatchEvent(event));
   await settle();
+  return event;
 };
 
 function routes() {
@@ -192,13 +194,42 @@ describe("the page canvas", () => {
     expect(router.push).toHaveBeenCalledWith(BACK);
   });
 
-  it("leaves Escape alone outside the canvas, such as in the Vizzy panel", async () => {
+  it("leaves Escape alone outside the canvas: in the Vizzy panel, or after a click on plain words there", async () => {
     await render();
     const panel = document.createElement("input");
     document.body.appendChild(panel);
     await escape(panel);
+    await escape(document.body);
     expect(router.push).not.toHaveBeenCalled();
     panel.remove();
+  });
+
+  it("takes the keyboard when it opens with nothing else holding it", async () => {
+    await render();
+    expect(document.activeElement).toBe($("[data-yge-canvas]"));
+  });
+
+  it("marks Escape in a selected block handled, so it only lets the block go", async () => {
+    await render();
+    await click($('[data-yge-block="hero"]'));
+    const event = await escape($('[data-yge-block="hero"] h1'));
+    expect(event.defaultPrevented).toBe(true);
+    expect($('[data-yge-block="hero"]')?.hasAttribute("data-yge-selected")).toBe(false);
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("repaints the form's button in the look as it is now", async () => {
+    await render({ canEdit: false });
+    expect($("[data-yge-canvas-stage] style")?.textContent).toContain(".ygp-waitlist button[type=submit]{background:var(--yg-accent)!important}");
+  });
+
+  it("reads the draft once more a moment after opening, and takes a newer one quietly", async () => {
+    await render();
+    served = { ...initial, draft: setField(draft, "hero", "heading", "The editor's last words"), updatedAt: "2026-12-12T09:30:00.000Z" };
+    await act(async () => new Promise((r) => setTimeout(r, REREAD_MS + 50)));
+    await settle();
+    expect(host.textContent).toContain("The editor's last words");
+    expect(host.textContent).not.toContain(C.adopted);
   });
 
   it("selects a block on a click and asks Vizzy about it from its bar, naming the block", async () => {

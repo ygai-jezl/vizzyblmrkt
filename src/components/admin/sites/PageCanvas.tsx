@@ -13,6 +13,7 @@ import { isAllSaved } from "@/components/sites/editor/autosave";
 import { BlockFrame, FRAME_CSS } from "@/components/sites/editor/BlockFrame";
 import { canvasBarCss, canvasFrame, zoomIn, zoomOut, zoomPercent, ZOOM_STEPS, type CanvasZoom } from "@/components/sites/editor/canvasFrame";
 import { DeviceToggle, type Device } from "@/components/sites/editor/DeviceToggle";
+import { FORM_BUTTON_CSS } from "@/components/sites/editor/EditableText";
 import { setLook } from "@/components/sites/editor/draftEdits";
 import { barParts, escapeSelection, liveSelection, selectBlock, selectedBlock, setAskingFor, type Selection } from "@/components/sites/editor/selection";
 import { useDraftAutosave } from "@/components/sites/editor/useDraftAutosave";
@@ -32,6 +33,9 @@ import { CheckRow } from "./ChecksList";
 import { DraftSaved } from "./DraftSaved";
 import { PublishDialog } from "./PublishDialog";
 import { sitePageError } from "./SitePageCard";
+
+/** How long after opening the canvas reads the draft once more, for a save still landing from the page it came from. */
+export const REREAD_MS = 1500;
 
 const quiet =
   "inline-flex items-center gap-1 rounded-md border border-neutral-300 px-3 py-1.5 text-sm font-medium hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-900";
@@ -112,22 +116,28 @@ export function PageCanvas({
   saveStateRef.current = autosave.state;
   const holdRef = useRef(false);
   holdRef.current = publishing || busy;
-  const adoptRef = useRef<() => Promise<void>>(async () => undefined);
-  adoptRef.current = async () => {
+  const adoptRef = useRef<(quiet?: boolean) => Promise<void>>(async () => undefined);
+  adoptRef.current = async (quiet = false) => {
     const base = saveStateRef.current.updatedAt;
     const res = await fetch(api, { cache: "no-store" }).catch(() => null);
     const out = (await res?.json().catch(() => null)) as { page?: View | null } | null;
     if (!res?.ok || !out?.page) return;
     if (out.page.updatedAt === saveStateRef.current.updatedAt) return;
     if (holdRef.current || !isAllSaved(saveStateRef.current) || saveStateRef.current.updatedAt !== base) {
-      setNotice(W.waiting);
+      if (!quiet) setNotice(W.waiting);
       return;
     }
     setView(out.page);
     setDraft(out.page.draft);
     autosave.reset(out.page.updatedAt, out.page.draft);
-    setNotice(W.adopted);
+    if (!quiet) setNotice(W.adopted);
   };
+  // Opened straight from the editor (Vizzy's card), the editor's last save can land just after this
+  // page read the draft: read it once more a moment later, and take it quietly while nothing waits.
+  useEffect(() => {
+    const later = setTimeout(() => void adoptRef.current(true), REREAD_MS);
+    return () => clearTimeout(later);
+  }, []);
   const subscribe = shell?.onCanvasSaved ?? null;
   useEffect(() => {
     if (!subscribe) return;
@@ -166,16 +176,19 @@ export function PageCanvas({
   const letGo = () => setSelection((s) => escapeSelection(s));
 
   // Escape closes the canvas: an open Publish first, then a selected block is let go, then back to
-  // where it was opened. Only from the canvas itself, so the Vizzy panel and ⌘K keep their own.
+  // where it was opened. Only from the canvas itself, so the Vizzy panel and ⌘K keep their own. The
+  // canvas takes the keyboard when it opens with nothing else holding it, and a click anywhere on it
+  // gives it back.
   const rootRef = useRef<HTMLDivElement>(null);
   const publishingRef = useRef(publishing);
   publishingRef.current = publishing;
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
+      // Only with the keyboard on the canvas: Escape typed with it on the page's start (after a click
+      // on plain words in the Vizzy panel or the How to drawer) is theirs.
       const target = e.target instanceof Node ? e.target : null;
-      const here = target === null || target === document.body || target === document.documentElement || !!rootRef.current?.contains(target);
-      if (!here) return;
+      if (!target || !rootRef.current?.contains(target)) return;
       if (publishingRef.current) {
         setPublishing(false);
         return;
@@ -189,6 +202,10 @@ export function PageCanvas({
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [back]);
+  useEffect(() => {
+    const at = document.activeElement;
+    if (!at || at === document.body) rootRef.current?.focus({ preventScroll: true });
+  }, []);
 
   /** Ask Vizzy about one block, once the look has saved, so Vizzy reads what the person sees. */
   function askAbout(block: Block, text: string) {
@@ -319,7 +336,7 @@ export function PageCanvas({
   const editHref = `${ideaPageHref(view.campaignId)}?edit=1`;
 
   return (
-    <div ref={rootRef} data-yge-canvas="" className="-mx-6 -my-6 flex h-[calc(100dvh-3rem)] min-h-[480px] flex-col">
+    <div ref={rootRef} tabIndex={-1} data-yge-canvas="" className="-mx-6 -my-6 flex h-[calc(100dvh-3rem)] min-h-[480px] flex-col outline-none">
       <div className="flex flex-wrap items-center gap-2 border-b border-neutral-200 bg-white px-4 py-2 dark:border-neutral-800 dark:bg-neutral-950">
         <Link href={back} onClick={onLeave(back)} aria-label={W.close} title={W.closeHint} className="rounded-md p-1.5 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:hover:bg-neutral-900 dark:hover:text-white" data-yge-canvas-close="">
           <X size={18} aria-hidden="true" />
@@ -408,10 +425,12 @@ export function PageCanvas({
         ) : null}
       </div>
 
-      <div ref={stageRef} onClickCapture={stayHere} className="min-h-0 flex-1 overflow-auto bg-neutral-100 dark:bg-neutral-900" data-yge-canvas-stage="">
-        {selecting ? <style>{FRAME_CSS + canvasBarCss(frame.zoom)}</style> : null}
-        <div className={`mx-auto my-6 bg-white shadow-sm${selecting ? " pt-6" : ""}`} style={{ width: frame.width, zoom: frame.zoom }} data-yge-canvas-page="">
-          {selecting ? page : <div {...INERT}>{page}</div>}
+      {/* Room above the page, outside its zoom, for the first block's name and bar, which stay full size. */}
+      <div ref={stageRef} onClickCapture={stayHere} className="min-h-0 flex-1 overflow-auto bg-neutral-100 pt-6 dark:bg-neutral-900" data-yge-canvas-stage="">
+        <style>{FORM_BUTTON_CSS + (selecting ? FRAME_CSS + canvasBarCss(frame.zoom) : "")}</style>
+        <div className="mx-auto mb-6 mt-2 bg-white shadow-sm" style={{ width: frame.width, zoom: frame.zoom }} data-yge-canvas-page="">
+          {/* The same element either way, so a pause in selecting (a publish on its way) keeps an ask box's words. */}
+          <div {...(selecting ? {} : INERT)}>{page}</div>
         </div>
       </div>
 

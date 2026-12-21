@@ -52,7 +52,10 @@ export function BlockFrame({
 }) {
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== "Escape" || !selected) return;
+    // Marked as handled too: the page canvas listens on the document, where React's own listener
+    // sits, so stopping it from going further isn't enough for the canvas to leave it alone.
     e.stopPropagation();
+    e.preventDefault();
     onEscape();
   };
   return (

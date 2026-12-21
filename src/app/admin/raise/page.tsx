@@ -18,6 +18,7 @@ import { ownFilesConnections } from "@/lib/connectors/files";
 import { roomRead, type RoomRead } from "@/lib/raise/room/api";
 import { roomView } from "@/lib/raise/room/types";
 import { RoomView } from "@/components/admin/raise-room/RoomView";
+import { isRoomCapTableEnabled } from "@/lib/raise/capTable/flags";
 import { lookResultsFor } from "@/lib/raise/said/lookResults";
 import { LookResultsCard } from "@/components/admin/raise-deck/LookResultsCard";
 import { IntroLearnedCard } from "@/components/admin/raise-deck/IntroLearnedCard";
@@ -98,6 +99,7 @@ export default async function RaiseKitPage({ searchParams }: Props) {
           now={new Date().toISOString()}
           views={isRoomViewsEnabled()}
           viewsPeople={isRoomViewsPeopleEnabled()}
+          capTable={isRoomCapTableEnabled()}
         />
         {chat ? <RoomChatPanel initial={chat} isAdmin={ctx.role === "admin"} brand={tenant?.tenantName ?? ""} /> : null}
       </div>

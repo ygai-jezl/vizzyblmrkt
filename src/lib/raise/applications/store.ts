@@ -1,15 +1,21 @@
 import { forTenant, TenantIsolationError, type TenantCollection, type WhereClause } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import {
-  RAISE_APPLICATION_LIMITS as L,
+  capFlagsOf,
+  capHeldIndexed,
+  capHeldWordsOf,
+  capNameHeldOf,
   cleanAnswer,
   isRaiseApplicationId,
   newApplicationId,
   newQuestionId,
   oneLine,
   parseRaiseApplication,
+  RAISE_APPLICATION_LIMITS as L,
+  warmedHold,
   type AnswerLimit,
   type ApplicationQuestion,
+  type CapHold,
   type RaiseApplication,
 } from "./types";
 
@@ -56,6 +62,8 @@ export interface NewApplication {
   questions: Array<{ q: string; limit?: AnswerLimit }>;
   /** The person's user id. */
   by: string;
+  /** The hold for the name (capHoldOf); left out, the name isn't held. */
+  capHold?: CapHold;
 }
 
 /** A new application. Refused at 20. */
@@ -68,7 +76,8 @@ export async function createApplication(ctx: TenantContext, input: NewApplicatio
   const questions = input.questions.slice(0, L.questions).map((x) => ({ id: newQuestionId(), q: oneLine(x.q, L.question), ...(x.limit ? { limit: x.limit } : {}) }));
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const id = newApplicationId();
-    const doc = parseRaiseApplication({ id, tenantId: ctx.tenantId, kind: "application", name, questions, version: 1, createdAt: at, createdBy: input.by, updatedAt: at, updatedBy: input.by });
+    const held = capNameHeldOf(undefined, name, input.capHold);
+    const doc = parseRaiseApplication({ id, tenantId: ctx.tenantId, kind: "application", name, questions, version: 1, createdAt: at, createdBy: input.by, updatedAt: at, updatedBy: input.by, ...(held ? { capNameHeld: true } : {}) });
     if (!doc) return fail(400, "invalid_input");
     try {
       const { id: _i, tenantId: _t, ...data } = doc;
@@ -97,11 +106,20 @@ export interface ApplicationChange {
   questions?: QuestionEdit[];
   /** The person's user id. */
   by: string;
+  /** The save's hold out of brand search (capHoldOf); left out, no new or changed answer is held. */
+  capHold?: CapHold;
+  /** The application as the caller read it just before (its version check), so the hold's work ahead of the save reads it no second time. */
+  current?: RaiseApplication;
 }
 
-/** The questions after a person's save: an answer they changed is theirs from now; one they left keeps who wrote it. Pure. */
-export function editedQuestions(was: readonly ApplicationQuestion[], edits: readonly QuestionEdit[], by: string, at: string): ApplicationQuestion[] {
+/**
+ * The questions after a person's save: an answer they changed is theirs from now; one they left
+ * keeps who wrote it, and whether it is held out of brand search (capFlagsOf). Pure.
+ */
+export function editedQuestions(was: readonly ApplicationQuestion[], edits: readonly QuestionEdit[], by: string, at: string, capHold?: CapHold, heldName?: string): ApplicationQuestion[] {
   const kept = new Map(was.map((q) => [q.id, q]));
+  // Words held before the save, an answer's or the name's (`heldName`), stay held wherever they go.
+  const heldWords = capHeldWordsOf(was, heldName);
   const seen = new Set<string>();
   const out: ApplicationQuestion[] = [];
   for (const e of edits.slice(0, L.questions)) {
@@ -114,19 +132,40 @@ export function editedQuestions(was: readonly ApplicationQuestion[], edits: read
     const limit = e.limit === undefined ? before?.limit : (e.limit ?? undefined);
     const sameAnswer = !!before && (before.answer ?? "") === answer;
     const who = !answer ? {} : sameAnswer ? { by: before!.by, at: before!.at } : { by, at };
-    out.push({ id, q, ...(limit ? { limit } : {}), ...(answer ? { answer } : {}), ...(who.by ? { by: who.by } : {}), ...(who.at ? { at: who.at } : {}) });
+    out.push({ id, q, ...(limit ? { limit } : {}), ...(answer ? { answer } : {}), ...(who.by ? { by: who.by } : {}), ...(who.at ? { at: who.at } : {}), ...capFlagsOf(before, answer, capHold, heldWords) });
   }
   return out;
 }
 
 const sameQuestions = (a: readonly ApplicationQuestion[], b: readonly ApplicationQuestion[]) => JSON.stringify(a) === JSON.stringify(b);
 
+/** A person's save: the application, whether it wrote a new version, and whether it held words brand search may have indexed (capHeldIndexed). */
+export interface ApplicationSaved {
+  application: RaiseApplication;
+  saved: boolean;
+  heldIndexed: boolean;
+}
+
+/**
+ * A save's hold, warmed before its transaction with every answer and name it may weigh: the stored
+ * application's, read once outside the transaction, and the save's own (`texts`). Undefined with no hold.
+ */
+async function warmHoldFor(ctx: TenantContext, id: string, hold: CapHold | undefined, texts: readonly string[], deps: AppStoreDeps, current?: RaiseApplication): Promise<CapHold | undefined> {
+  // No cap table offered: nothing to weigh ahead, and the transaction asks only what a held answer's changed words need.
+  if (!hold || hold.idle) return hold;
+  const now = current?.id === id ? current : await readApplication(ctx, id, deps).catch(() => null);
+  const stored = now ? [...now.questions.map((q) => q.answer ?? ""), now.name, oneLine(now.name, L.name)] : [];
+  return warmedHold(hold, [...stored, ...texts]);
+}
+
 /** Save a person's change in one transaction. A stale version is a 409 with the version now. */
-export async function saveApplication(ctx: TenantContext, id: string, change: ApplicationChange, deps: AppStoreDeps = {}): Promise<AppResult<{ application: RaiseApplication; saved: boolean }>> {
+export async function saveApplication(ctx: TenantContext, id: string, change: ApplicationChange, deps: AppStoreDeps = {}): Promise<AppResult<ApplicationSaved>> {
   if (!isRaiseApplicationId(id)) return fail(404, "not_found");
   if (change.name !== undefined && !oneLine(change.name, L.name)) return fail(400, "name_needed");
-  let outcome = fail(404, "not_found") as AppResult<{ application: RaiseApplication; saved: boolean }>;
+  let outcome = fail(404, "not_found") as AppResult<ApplicationSaved>;
   const at = nowOf(deps);
+  // The hold's work before the transaction (S8-6): inside it, only lookups.
+  const capHold = await warmHoldFor(ctx, id, change.capHold, [...(change.questions ?? []).map((q) => cleanAnswer(q.answer ?? "")), ...(change.name !== undefined ? [oneLine(change.name, L.name)] : [])], deps, change.current);
   await repoOf(ctx, deps).claim(id, (raw) => {
     const a = parseRaiseApplication(raw);
     if (!a) {
@@ -138,17 +177,22 @@ export async function saveApplication(ctx: TenantContext, id: string, change: Ap
       return null;
     }
     const name = change.name !== undefined ? oneLine(change.name, L.name) : a.name;
-    const questions = change.questions ? editedQuestions(a.questions, change.questions, change.by, at) : a.questions;
-    if (name === a.name && sameQuestions(questions, a.questions)) {
-      outcome = { ok: true, value: { application: a, saved: false } };
+    const questions = change.questions ? editedQuestions(a.questions, change.questions, change.by, at, capHold, a.capNameHeld ? a.name : undefined) : a.questions;
+    // The name is held by the answers' rule, a held answer's words in it too; a lifted hold is written as false, so the stored flag goes.
+    const nameHeld = capNameHeldOf(a, name, capHold, capHeldWordsOf(a.questions));
+    if (name === a.name && sameQuestions(questions, a.questions) && nameHeld === (a.capNameHeld === true)) {
+      outcome = { ok: true, value: { application: a, saved: false, heldIndexed: false } };
       return null;
     }
-    const next = parseRaiseApplication({ ...a, name, questions, version: a.version + 1, updatedAt: at, updatedBy: change.by });
+    const nameFlag = nameHeld || a.capNameHeld !== undefined ? { capNameHeld: nameHeld } : {};
+    const next = parseRaiseApplication({ ...a, name, questions, ...nameFlag, version: a.version + 1, updatedAt: at, updatedBy: change.by });
     if (!next) {
       outcome = fail(400, "invalid_input");
       return null;
     }
-    outcome = { ok: true, value: { application: next, saved: true } };
+    // A name held now that wasn't: the old entry was titled with the old name, whatever the new one is.
+    const nameIndexed = nameHeld && a.capNameHeld !== true;
+    outcome = { ok: true, value: { application: next, saved: true, heldIndexed: capHeldIndexed(a.questions, next.questions) || nameIndexed } };
     const { id: _i, tenantId: _t, createdAt: _c, createdBy: _cb, ...patch } = next;
     return patch;
   });
@@ -160,6 +204,10 @@ export interface VizzyAnswers {
   answers: Array<{ questionId: string; answer: string }>;
   /** True only when the founder asked Vizzy to rewrite an answer a person wrote. */
   replace?: boolean;
+  /** The save's hold out of brand search (capHoldOf); left out, no new or changed answer is held. */
+  capHold?: CapHold;
+  /** The application as the caller read it just before (its version check), so the hold's work ahead of the save reads it no second time. */
+  current?: RaiseApplication;
 }
 
 /** A question Vizzy's save left as it was because a person wrote its answer: its id and its number on the page. */
@@ -171,6 +219,12 @@ export interface SkippedQuestion {
 export interface VizzyAnswersSaved {
   application: RaiseApplication;
   saved: number;
+  /** Answers this save left as they were and now holds out of brand search, for the index to drop. */
+  held: number;
+  /** Whether the save held the name, unchanged, out of brand search: a save that reads a figure in it holds it, as it does an answer. */
+  nameHeld: boolean;
+  /** Whether the save held words brand search may have indexed (capHeldIndexed, or the name). */
+  heldIndexed: boolean;
   /** The questions left because a person wrote them, in page order; empty with `replace`. */
   skipped: SkippedQuestion[];
 }
@@ -185,6 +239,8 @@ export async function saveVizzyAnswers(ctx: TenantContext, id: string, input: Vi
   if (!isRaiseApplicationId(id)) return fail(404, "not_found");
   let outcome = fail(404, "not_found") as AppResult<VizzyAnswersSaved>;
   const at = nowOf(deps);
+  // The hold's work before the transaction (S8-6): inside it, only lookups.
+  const capHold = await warmHoldFor(ctx, id, input.capHold, input.answers.map((x) => cleanAnswer(x.answer)), deps, input.current);
   await repoOf(ctx, deps).claim(id, (raw) => {
     const a = parseRaiseApplication(raw);
     if (!a) {
@@ -211,23 +267,33 @@ export async function saveVizzyAnswers(ctx: TenantContext, id: string, input: Vi
       if (answer && !left.has(x.questionId)) next.set(x.questionId, answer);
     }
     let saved = 0;
+    let held = 0;
+    const heldWords = capHeldWordsOf(a.questions, a.capNameHeld ? a.name : undefined);
     const questions = a.questions.map((q) => {
       const answer = next.get(q.id);
-      if (answer === undefined || (answer === q.answer && q.by === "vizzy")) return q;
+      if (answer === undefined || (answer === q.answer && q.by === "vizzy")) {
+        // Words this save leaves as they are: its read may add a hold, as a person's save does, and never lifts one.
+        if (q.capHeld || !q.answer || !capFlagsOf(q, q.answer, capHold, heldWords).capHeld) return q;
+        held += 1;
+        return { ...q, capHeld: true as const };
+      }
       saved += 1;
-      return { ...q, answer, by: "vizzy", at };
+      // The same words keep their hold (capFlagsOf), whoever saves them.
+      const { capHeld: _was, ...rest } = q;
+      return { ...rest, answer, by: "vizzy", at, ...capFlagsOf(q, answer, capHold, heldWords) };
     });
-    if (!saved) {
-      outcome = { ok: true, value: { application: a, saved: 0, skipped } };
+    const nameHeld = a.capNameHeld !== true && capNameHeldOf(a, a.name, capHold);
+    if (!saved && !held && !nameHeld) {
+      outcome = { ok: true, value: { application: a, saved: 0, held: 0, nameHeld: false, heldIndexed: false, skipped } };
       return null;
     }
-    const doc = parseRaiseApplication({ ...a, questions, version: a.version + 1, updatedAt: at, updatedBy: "vizzy" });
+    const doc = parseRaiseApplication({ ...a, questions, ...(nameHeld ? { capNameHeld: true } : {}), version: a.version + 1, updatedAt: at, updatedBy: "vizzy" });
     if (!doc) {
       outcome = fail(400, "invalid_input");
       return null;
     }
-    outcome = { ok: true, value: { application: doc, saved, skipped } };
-    return { questions: doc.questions, version: doc.version, updatedAt: at, updatedBy: "vizzy" };
+    outcome = { ok: true, value: { application: doc, saved, held, nameHeld, heldIndexed: capHeldIndexed(a.questions, doc.questions) || nameHeld, skipped } };
+    return { questions: doc.questions, ...(nameHeld ? { capNameHeld: true } : {}), version: doc.version, updatedAt: at, updatedBy: "vizzy" };
   });
   return outcome;
 }

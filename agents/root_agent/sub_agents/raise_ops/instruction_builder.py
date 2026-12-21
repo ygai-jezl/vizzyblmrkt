@@ -7,7 +7,8 @@ on and the brand granted the Raise kit; "" clears it), and Investors that fit on
 `raiseShortlist` "1" (RAISE_SHORTLIST_ENABLED, likewise), and Questions from investors only while it
 sends `raiseRoomQuestions` "1" (ROOM_QUESTIONS_ENABLED, the Raise kit and room_chat), and Your data
 room only while it sends `raiseRoom` "1" (RAISE_ROOM_VIZZY_ENABLED and the Raise kit), and Application
-drafts only while it sends `raiseApplications` "1" (RAISE_APPLICATIONS_ENABLED and the Raise kit). Appends what the brand told Vizzy about its
+drafts only while it sends `raiseApplications` "1" (RAISE_APPLICATIONS_ENABLED and the Raise kit), with Cap table
+figures in application drafts only while it sends `raiseCapTable` "1" too (RAISE_CAP_TABLE_ENABLED). Appends what the brand told Vizzy about its
 business when the root has it cached (context/business_profile.py). Pure / ADK-free (ReadonlyContext stays under TYPE_CHECKING), so it's
 unit-testable without ADK.
 """
@@ -20,13 +21,14 @@ from typing import TYPE_CHECKING
 from ...context.business_profile import profile_block_for
 from ...context.language import language_directive
 from .prompts.instruction import (
-    RAISE_APPLICATIONS_INSTRUCTION,
+    RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION,
     RAISE_CAP_TABLE_INSTRUCTION,
     RAISE_OPS_INSTRUCTION,
     RAISE_REASONS_INSTRUCTION,
     RAISE_ROOM_INSTRUCTION,
     RAISE_ROOM_QUESTIONS_INSTRUCTION,
     RAISE_SHORTLIST_INSTRUCTION,
+    raise_applications_instruction,
 )
 
 if TYPE_CHECKING:
@@ -66,6 +68,11 @@ def applications_on(state: "dict | None") -> bool:
     return (state or {}).get("raiseApplications") == "1"
 
 
+def cap_table_applications_on(state: "dict | None") -> bool:
+    """The cap table in application drafts is on: the app sends `raiseCapTable` "1" with application drafts on, or "" once it isn't."""
+    return applications_on(state) and (state or {}).get("raiseCapTable") == "1"
+
+
 def build_raise_ops_instruction(ctx: "ReadonlyContext") -> str:
     """ADK invokes this each turn."""
     state = getattr(ctx, "state", None) if ctx else None
@@ -86,7 +93,10 @@ def build_raise_ops_instruction(ctx: "ReadonlyContext") -> str:
     if room_on(state):
         parts.append(RAISE_ROOM_INSTRUCTION)
     if applications_on(state):
-        parts.append(RAISE_APPLICATIONS_INSTRUCTION)
+        parts.append(raise_applications_instruction(cap_table_applications_on(state)))
+    # The one exception to Cap table figures, only while the cap table in application drafts is on.
+    if cap_table_applications_on(state):
+        parts.append(RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION)
     doc_id = deck_in_view(state)
     if doc_id:
         parts.append(

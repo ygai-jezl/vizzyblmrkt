@@ -57,8 +57,103 @@ export const ApplicationQuestionSchema = z.object({
   by: z.string().max(128).optional(),
   /** When the answer was written. */
   at: z.string().max(40).optional(),
+  /**
+   * True when the answer held one of the brand's cap table figures when it was saved, or the cap
+   * table couldn't be read whole to tell (RAISE_CAP_TABLE_ENABLED): brand search then holds the
+   * question only, until the answer's words change. Never the figure.
+   */
+  capHeld: z.boolean().optional(),
 });
 export type ApplicationQuestion = z.infer<typeof ApplicationQuestionSchema>;
+
+/**
+ * A save's hold out of brand search (capHoldOf in src/lib/raise/capTable/applications.ts): whether a
+ * new or changed answer is held (`decide`), whether an answer holds a figure this save read
+ * (`matches`), whether this save read the cap table whole (`whole`), and whether a held answer whose
+ * words changed still holds a figure that could be a cap table figure (`keeps`), whatever this save read.
+ */
+export interface CapHold {
+  decide: (answer: string) => boolean;
+  matches: (answer: string) => boolean;
+  whole: boolean;
+  keeps: (answer: string) => boolean;
+  /**
+   * True when no cap table is offered (the switch off, or no connection): nothing is weighed ahead
+   * of a save, only what a held answer's changed words ask when they are saved (warmedHold).
+   */
+  idle?: true;
+}
+
+/** A function of some words that weighs each text once, then looks it up. */
+const once = <T>(f: (s: string) => T): ((s: string) => T) => {
+  const seen = new Map<string, T>();
+  return (s) => {
+    if (!seen.has(s)) seen.set(s, f(s));
+    return seen.get(s) as T;
+  };
+};
+
+/**
+ * The same hold, each text weighed once, warmed with a save's words (`texts`) before its transaction
+ * opens, so the work inside it is lookups only. Round 8 S8-6: rechecking 30 answers of 5,000
+ * characters took about 2 seconds of CPU inside the transaction. A text the warm missed is weighed
+ * when asked, so the result is the same either way.
+ */
+export function warmedHold(hold: CapHold, texts: Iterable<string>): CapHold {
+  const warm: CapHold = { whole: hold.whole, decide: once(hold.decide), matches: once(hold.matches), keeps: once(hold.keeps) };
+  for (const t of texts) {
+    if (!t) continue;
+    warm.matches(t);
+    warm.keeps(t);
+    warm.decide(t);
+  }
+  return warm;
+}
+
+/**
+ * The words of every held answer in an application before a save: the hold goes with an answer's
+ * words, not its question, so words moved to another question, or to one deleted and added again,
+ * keep it (capFlagsOf). Pure.
+ */
+export const capHeldWordsOf = (questions: readonly Pick<ApplicationQuestion, "answer" | "capHeld">[], heldName?: string): ReadonlySet<string> =>
+  new Set([...questions.flatMap((q) => (q.capHeld === true && q.answer ? [q.answer] : [])), ...(heldName ? [heldName] : [])]);
+
+/**
+ * Whether a save held new words while brand search may have an entry with an answer's words: some
+ * answer is held after the save with words that weren't held before it (new, changed, moved, or under
+ * a question deleted and added again), and some answer had words, not held, before it. Brand search
+ * then drops the application's old entry before it embeds the question only
+ * (indexApplicationAfterSave), so an embedding that fails never leaves the old words behind. Pure.
+ */
+export function capHeldIndexed(before: readonly QuestionHold[], after: readonly QuestionHold[]): boolean {
+  if (!before.some((q) => q.capHeld !== true && !!q.answer)) return false;
+  const heldBefore = new Set(before.flatMap((q) => (q.capHeld === true && q.answer ? [q.answer] : [])));
+  return after.some((q) => q.capHeld === true && !!q.answer && !heldBefore.has(q.answer));
+}
+type QuestionHold = Pick<ApplicationQuestion, "answer" | "capHeld"> & { id?: string };
+
+/**
+ * An answer's hold flag after a save (one rule for every path). An unchanged answer keeps its hold,
+ * and is held too when it holds a figure this save read. A change to the answer's words decides it
+ * again: on a save that read the cap table whole, the new words decide alone, so a hold they don't
+ * earn is lifted; on any other save (the cap table read in part or not at all, the connection gone or
+ * the switch off), a held answer also stays held while its new words still hold a figure that could
+ * be one, and words equal to any answer held before the save (`heldWords`, capHeldWordsOf), under any
+ * question, stay held. With no hold to ask, a held answer stays held. Pure.
+ */
+export function capFlagsOf(
+  before: Pick<ApplicationQuestion, "answer" | "capHeld"> | undefined,
+  answer: string,
+  hold: CapHold | undefined,
+  heldWords?: ReadonlySet<string>,
+): Pick<ApplicationQuestion, "capHeld"> {
+  if (!answer) return {};
+  const same = !!before && (before.answer ?? "") === answer;
+  const kept = before?.capHeld === true && !hold?.whole && (hold ? hold.keeps(answer) : true);
+  const carried = !hold?.whole && !!heldWords?.has(answer);
+  const held = carried || (same ? before!.capHeld === true || !!hold?.matches(answer) : !!hold?.decide(answer) || kept);
+  return held ? { capHeld: true } : {};
+}
 
 export const RaiseApplicationSchema = z.object({
   id: z.string().regex(RAISE_APPLICATION_ID),
@@ -71,8 +166,22 @@ export const RaiseApplicationSchema = z.object({
   createdBy: z.string().max(128),
   updatedAt: z.string(),
   updatedBy: z.string().max(128),
+  /**
+   * True when the name holds a cap table figure, decided by the same rule as an answer (capFlagsOf)
+   * when it is set and on each save (RAISE_CAP_TABLE_ENABLED): brand search then titles the
+   * application "Application", never the name.
+   */
+  capNameHeld: z.boolean().optional(),
 });
 export type RaiseApplication = z.infer<typeof RaiseApplicationSchema>;
+
+/**
+ * The name's hold after a save, by the answers' rule (capFlagsOf): the name as it was and whether it
+ * was held, and the name now. A name that is a held answer's words (`heldWords`), as a name keeps
+ * them (one line, cut to its length), stays held on a save with no whole read too. Pure.
+ */
+export const capNameHeldOf = (before: Pick<RaiseApplication, "name" | "capNameHeld"> | undefined, name: string, hold: CapHold | undefined, heldWords?: ReadonlySet<string>): boolean =>
+  capFlagsOf(before ? { answer: before.name, capHeld: before.capNameHeld } : undefined, name, hold, heldWords && new Set([...heldWords].map((w) => oneLine(w, L.name)))).capHeld === true;
 
 export function parseRaiseApplication(raw: unknown): RaiseApplication | null {
   const r = RaiseApplicationSchema.safeParse(raw);
@@ -178,6 +287,14 @@ export interface QuestionView {
   warnings: AnswerWarning[];
 }
 
+/**
+ * The connected cap table for a whole application (RAISE_CAP_TABLE_ENABLED): `later`, not read yet,
+ * so the page asks for it (ApplicationCapTable); `read`, its figures, each labelled with the tool
+ * and the day it is as of; `unread`, why there are none, and whether asking again may help.
+ */
+/** The cap table as an application shows it: `line` on a read says some of it couldn't be read. */
+export type ApplicationCapState = { state: "later" } | { state: "read"; figures: string[]; line?: string } | { state: "unread"; line: string; again: boolean };
+
 export interface ApplicationView {
   id: string;
   name: string;
@@ -185,6 +302,16 @@ export interface ApplicationView {
   updatedAt: string;
   questions: QuestionView[];
   answered: number;
+  /** The connected cap table, offered once for the whole application. Absent when there is nothing to offer. */
+  capTable?: ApplicationCapState;
+}
+
+/** The cap table for an application, which its page asks for after it opens, with each answer checked against it. */
+export interface ApplicationCapTable {
+  /** The version the answers were checked against: the page uses those checks only while it shows that version. */
+  version: number;
+  capTable: ApplicationCapState | { state: "none" };
+  questions: Array<Pick<QuestionView, "id" | "warnings">>;
 }
 
 export interface ApplicationSummary {

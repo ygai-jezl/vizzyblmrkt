@@ -13,6 +13,15 @@ import { APPLICATION_WORDS as W, applicationMessage, shortDay } from "@/lib/rais
  * form's questions pasted one per line. Members read them. `vizzy`: Vizzy can answer them from the
  * chat (VIZZY_RAISE_ENABLED too), which the lead line says.
  */
+/**
+ * What New application does with the answer: open the new application, or, when the cap table
+ * couldn't be read whole for its name (capNotice), stay and say so with a link to it. Pure.
+ */
+export function afterCreate(data: { url?: string; capNotice?: string }): { open: string } | { tell: { url: string; notice: string } } | null {
+  if (!data.url) return null;
+  return data.capNotice ? { tell: { url: data.url, notice: data.capNotice } } : { open: data.url };
+}
+
 export function ApplicationsList({ initial, granted, isAdmin, limit, vizzy = false }: { initial: ApplicationSummary[]; granted: boolean; isAdmin: boolean; limit: number; vizzy?: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -20,6 +29,8 @@ export function ApplicationsList({ initial, granted, isAdmin, limit, vizzy = fal
   const [paste, setPaste] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Made, with something the person must read before the page opens: the cap table couldn't be read whole for its name.
+  const [made, setMade] = useState<{ url: string; notice: string } | null>(null);
   const canMake = isAdmin && granted && initial.length < limit;
 
   async function create() {
@@ -31,9 +42,16 @@ export function ApplicationsList({ initial, granted, isAdmin, limit, vizzy = fal
     setError(null);
     try {
       const res = await fetch(APPLICATIONS_API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: name.trim(), paste }) });
-      const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
-      if (res.ok && data.url) {
-        router.push(data.url);
+      const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string; capNotice?: string };
+      const next = res.ok ? afterCreate(data) : null;
+      if (next && "tell" in next) {
+        setMade(next.tell);
+        setOpen(false);
+        setBusy(false);
+        return;
+      }
+      if (next) {
+        router.push(next.open);
         return;
       }
       setError(applicationMessage(data.error));
@@ -90,6 +108,15 @@ export function ApplicationsList({ initial, granted, isAdmin, limit, vizzy = fal
             </button>
           </div>
         </div>
+      ) : null}
+
+      {made ? (
+        <p role="status" className="text-sm text-neutral-700 dark:text-neutral-300">
+          {made.notice}{" "}
+          <Link href={made.url} className="font-medium text-blue-700 hover:underline dark:text-blue-300">
+            {W.openIt}
+          </Link>
+        </p>
       ) : null}
 
       {initial.length ? (

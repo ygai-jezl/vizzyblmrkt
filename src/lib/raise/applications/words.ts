@@ -48,10 +48,17 @@ export const APPLICATION_WORDS = {
   answerPlaceholder: "Write an answer, or ask Vizzy to draft one.",
   save: "Save",
   saved: "Saved",
+  /** After New application, when the person must read a notice before the page opens (capNotice). */
+  openIt: "Open the application",
   copy: "Copy",
   copied: "Copied",
   copyAll: "Copy all answers",
   removeQuestion: "Remove question",
+  /** The connected cap table's figures, once for the whole application (RAISE_CAP_TABLE_ENABLED). */
+  capTable: "From your cap table",
+  /** Neither ask for the cap table got an answer: the answers stay checked without it, and the page says so. */
+  capLost: "We couldn't check the numbers against your cap table just now. Check any figures before you share them.",
+  capTryAgain: "Try again",
   deleteApplication: "Delete application",
   deleteConfirm: "Delete this application and its answers? This can't be undone.",
   deleteYes: "Yes, delete it",
@@ -70,6 +77,8 @@ export const WARNING_WORDS = {
   gap: "A gap to fill before you send.",
   dashes: "Has a dash used as punctuation. Use a full stop or a comma instead.",
   ai_tells: (phrases: readonly string[]) => `Has a phrase that reads as written by AI: ${phrases.slice(0, 3).map((p) => `"${p}"`).join(", ")}.`,
+  /** Added to the figures warning when the brand's cap table couldn't be read for this check. */
+  capUnchecked: (tool: string) => ` If this is from your cap table, it couldn't be checked${tool ? ` against ${tool}` : ""}.`,
 } as const;
 
 /** "question 2", "questions 2 and 5", "questions 2, 3 and 5". */

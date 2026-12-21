@@ -17,8 +17,10 @@ import { BLOCK_MEANINGS } from "@/lib/raise/docs/types";
  * The files that read connected data of their own are an explicit list, over everything raise code
  * imports, however deep (its import closure within src/, through the connector modules that read
  * nothing, up to the ones that read).
- * The one raise reader of a cap table is the match (capTableMatch.ts), which gives back where a
- * figure matched and never the figure, so what Vizzy writes from the chat can be checked against it.
+ * The one raise reader of a cap table for that code is the match (capTableMatch.ts), which gives
+ * back where a figure matched and never the figure, so what Vizzy writes from the chat can be checked
+ * against it. The team's own reader (capTable/read.ts, RAISE_CAP_TABLE_ENABLED) gives figures to the
+ * Room tab's lines and application drafts only, and every file in src that reaches it is listed.
  */
 
 const ROOT = process.cwd();
@@ -75,6 +77,10 @@ const READS_ALLOWED: Record<string, string[]> = {
   "src/lib/brandContext/pack.ts": ["src/lib/connectors/signals/planning"],
   // The one raise reader of a cap table: it returns issues only, never figures.
   "src/lib/raise/capTableMatch.ts": ["src/lib/connectors/byUse"],
+  // The team's cap table reader (RAISE_CAP_TABLE_ENABLED): figures for the Room tab's lines and
+  // application drafts only, under the planning grant rule (job raise_room), each read run as
+  // whoever asked (service's readLiveManyFor). Every file that reaches it is in CAP_READER_REACH.
+  "src/lib/raise/capTable/read.ts": ["src/lib/connectors/byUse", "src/lib/connectors/service"],
   // The connector list (reached through manifests and catalog): only whether this copy has Google
   // sign in and share access set up (isGoogleSignInConfigured, isShareAccessConfigured), never a read.
   "src/lib/connectors/registry.ts": ["src/lib/connectors/google", "src/lib/connectors/shareAccess"],
@@ -93,7 +99,43 @@ const NAMES_ALLOWED: Record<string, string> = {
   "src/lib/raise/capTableMatch.ts": "reads the cap table to match, and gives back no figure",
   // The pure matching it uses: which cap meanings are matched, given figures a caller read. No reader.
   "src/lib/raise/capFigures.ts": "names the cap meanings it matches, and reads nothing",
+  // The team's cap table reader: the use it reads and the meanings of the figures it gives.
+  "src/lib/raise/capTable/read.ts": "asks for the cap table by its use and its meanings, for the team only",
 };
+
+/** The team's cap table reader, by its path without an extension. */
+const CAP_READER = "src/lib/raise/capTable/read";
+
+/**
+ * Every source file that reaches the team's cap table reader through its imports, directly or
+ * through other files, and why. A new caller anywhere in src fails here until it is listed, so a
+ * deck, an update, the room an investor opens or Ask the room can't start reading it by an indirect
+ * path.
+ */
+const CAP_READER_REACH: Record<string, string> = {
+  "src/lib/raise/capTable/read.ts": "the reader",
+  "src/lib/raise/capTable/room.ts": "the Room tab's lines, for the team",
+  "src/app/api/admin/raise/room/cap-table/route.ts": "the route the Room tab asks for its lines after it opens",
+  "src/lib/raise/capTable/applications.ts": "the figures offered to an application draft",
+  "src/lib/raise/applications/api.ts": "application reads and saves, and Vizzy's application read",
+  "src/app/api/admin/raise/applications/route.ts": "the applications list and New application, through api.ts (they never read the cap table)",
+  "src/app/api/admin/raise/applications/[applicationId]/route.ts": "an application's page read and save",
+  "src/app/api/admin/raise/applications/[applicationId]/cap-table/route.ts": "the route an application's page asks for its figures after it opens",
+  "src/app/api/agent/raise/applications/route.ts": "Vizzy's application read (get_raise_application)",
+  "src/app/admin/raise/applications/[applicationId]/page.tsx": "an application's page, which never waits for the cap table",
+  "src/app/admin/raise/page.tsx": "the Raise kit's Applications tab, through api.ts (it never reads the cap table)",
+  "src/lib/canvas/kinds/raiseApplication.ts": "Vizzy's saved application answers, checked against the figures",
+  "src/lib/canvas/registry.ts": "every canvas kind, raise_application among them",
+  "src/app/api/agent/canvas/route.ts": "Vizzy's canvases, through the registry: only raise_application reads",
+  "src/app/api/admin/agent/chat/route.ts": "Vizzy's chat, through the canvas registry: only raise_application reads",
+};
+
+/**
+ * Decks, investor updates, the FAQ, the room and Ask the room, and their routes and pages: none of it
+ * may reach the team's reader. The Room tab's own cap table route is the team's, beside the room's.
+ */
+const KEPT_AWAY =
+  /^src\/(?:lib\/raise\/(?:docs|updates|said|room|pipeline|shortlist)\/|app\/room\/|app\/api\/raise\/|app\/api\/(?:admin|agent)\/raise\/(?:(?:docs|updates|said|faq|room-questions|pipeline|shortlist)\/|room\/(?!cap-table\/))|app\/admin\/raise\/(?:\[docId\]|updates)\/)/;
 
 function sourcesUnder(path: string): string[] {
   if (!statSync(join(ROOT, path)).isDirectory()) return [path];
@@ -107,11 +149,45 @@ function sourcesUnder(path: string): string[] {
 }
 
 /**
+ * Some source with its comments blanked out and its strings kept, so a quote or `;` in a comment
+ * between an import's braces can't hide the import. A string ends at its quote, or at the line's end
+ * for ' and ".
+ */
+function withoutComments(text: string): string {
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i]!;
+    const next = text[i + 1];
+    if (c === "/" && next === "/") {
+      const end = text.indexOf("\n", i);
+      i = end < 0 ? text.length : end;
+    } else if (c === "/" && next === "*") {
+      const end = text.indexOf("*/", i + 2);
+      const stop = end < 0 ? text.length : end + 2;
+      out += text.slice(i, stop).replace(/[^\n]/g, " ");
+      i = stop;
+    } else if (c === '"' || c === "'" || c === "`") {
+      let j = i + 1;
+      while (j < text.length && text[j] !== c && (c === "`" || text[j] !== "\n")) j += text[j] === "\\" ? 2 : 1;
+      out += text.slice(i, j + 1);
+      i = j + 1;
+    } else {
+      out += c;
+      i += 1;
+    }
+  }
+  return out;
+}
+
+/**
  * Each module a file imports for its values (never `import type`), by its path from the repo without
  * an extension: @/ and relative paths alike, re-exports, `import()` and `import x = require()`.
+ * Comments are blanked first.
  */
-function valueImports(file: string, text: string): string[] {
+function valueImports(file: string, source: string): string[] {
   const out = new Set<string>();
+  const text = withoutComments(source);
   const specs = [
     ...[...text.matchAll(/^\s*(?:import|export)\s+(?!type\s)(?:[^"';]*?\s+from\s+)?["']([^"']+)["']/gm)].map((m) => m[1]!),
     ...[...text.matchAll(/\bimport\(\s*["']([^"']+)["']\s*\)/g)].map((m) => m[1]!),
@@ -244,12 +320,48 @@ describe("a cap table's figures stay out of decks, investor updates and Ask the 
     expect(JSON.stringify(check)).not.toMatch(/19|85|post money|capPostMoney/i);
     // The pure matching it uses imports no reader.
     expect(closureOf(["src/lib/raise/capFigures.ts"], readRepo).reads).toEqual({});
-    // And every file that reaches a cap table reader is the match itself.
+    // And every file that reaches a cap table reader is the match itself, or the team's own reader,
+    // which the next test holds to the Room tab and application drafts.
     const { reads } = closureOf(PATHS.flatMap(sourcesUnder), readRepo);
     const capReaders = Object.keys(reads).filter((f) => readRepo(f)!.includes(CAP_USE) || readRepo(f)!.includes("CAP_TABLE_USE"));
-    expect(capReaders).toEqual(["src/lib/raise/capTableMatch.ts"]);
+    expect(capReaders.sort()).toEqual(["src/lib/raise/capTable/read.ts", "src/lib/raise/capTableMatch.ts"]);
     // It imports the match and walks every raise source's imports: about 2 seconds, and far longer on a busy machine.
   }, 120_000);
+
+  it("lets only the team's Room tab and application drafts reach the team's reader: every file in src that imports it, directly or not, is listed", () => {
+    const has = (f: string) => existsSync(join(ROOT, f));
+    const all = sourcesUnder("src");
+    const imports = new Map(all.map((f) => [f, valueImports(f, readRepo(f)!).map((m) => fileOf(m, has)).filter((x): x is string => x !== null)] as const));
+    const reached = new Set([fileOf(CAP_READER, has)!]);
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const [f, deps] of imports) {
+        if (reached.has(f) || !deps.some((d) => reached.has(d))) continue;
+        reached.add(f);
+        grew = true;
+      }
+    }
+    expect([...reached].sort()).toEqual(Object.keys(CAP_READER_REACH).sort());
+    for (const f of reached) expect(KEPT_AWAY.test(f), f).toBe(false);
+    // The deck, update and room routes and pages are real paths, so the rule above can catch them.
+    for (const dir of [
+      "src/lib/raise/docs",
+      "src/lib/raise/updates",
+      "src/lib/raise/room",
+      "src/app/room",
+      "src/app/api/admin/raise/docs",
+      "src/app/api/admin/raise/room",
+      "src/app/api/agent/raise/room",
+      "src/app/api/agent/raise/updates",
+      "src/app/api/agent/raise/faq",
+      "src/app/admin/raise/[docId]",
+      "src/app/admin/raise/updates",
+    ]) {
+      expect(has(dir), dir).toBe(true);
+      expect(KEPT_AWAY.test(`${dir}/x.ts`), dir).toBe(true);
+    }
+    expect(KEPT_AWAY.test("src/app/api/admin/raise/room/cap-table/route.ts")).toBe(false);
+  });
 
   it("follows imports through files outside raise code, the way a cap table read would hide", () => {
     const repo: Record<string, string> = {
@@ -288,5 +400,9 @@ describe("a cap table's figures stay out of decks, investor updates and Ask the 
     expect(imports(`import live = require("@/lib/connectors/live");`)).toEqual(["src/lib/connectors/live"]);
     expect(imports(`import type { ServiceDeps } from "@/lib/connectors/service";`)).toEqual([]);
     expect(imports(`import { isConnectorsEnabled } from "@/lib/connectors/flags";`)).toEqual([]);
+    // A quote or ; in a comment between the braces hides nothing, and an import in a comment is none.
+    expect(imports(`import {\n  readSnapshot, // the team's; really\n} from "@/lib/connectors/snapshots";`)).toEqual(["src/lib/connectors/snapshots"]);
+    expect(imports(`import { /* it's "here"; */ readLive } from "@/lib/connectors/live";`)).toEqual(["src/lib/connectors/live"]);
+    expect(imports(`// import { readLive } from "@/lib/connectors/live";\nconst url = "https://example.com/x";`)).toEqual([]);
   });
 });

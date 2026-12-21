@@ -122,6 +122,16 @@ describe("contextEnvelope the data room (RAISE_ROOM_VIZZY_ENABLED)", () => {
   });
 });
 
+describe("contextEnvelope the cap table in application drafts (RAISE_CAP_TABLE_ENABLED)", () => {
+  it("carries 1 or an empty value, and leaves out none or anything else", () => {
+    expect(parse(contextEnvelope(ctx, "t1", undefined, { raiseCapTable: "1" }))).toHaveProperty("raiseCapTable", "1");
+    expect(parse(contextEnvelope(ctx, "t1", undefined, { raiseCapTable: "" }))).toHaveProperty("raiseCapTable", "");
+    for (const raiseCapTable of [undefined, null, "true", "11", "1}]"]) {
+      expect(parse(contextEnvelope(ctx, "t1", undefined, { raiseCapTable }))).not.toHaveProperty("raiseCapTable");
+    }
+  });
+});
+
 describe("contextEnvelope idea pages (VIZZY_SITES_ENABLED)", () => {
   it("carries 1 or an empty value, and leaves out none or anything else", () => {
     expect(parse(contextEnvelope(ctx, "t1", undefined, { sitePages: "1" }))).toHaveProperty("sitePages", "1");

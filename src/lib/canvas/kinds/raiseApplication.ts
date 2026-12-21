@@ -2,10 +2,12 @@ import { z } from "zod";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { APPLICATIONS_LIMIT, viewOf } from "@/lib/raise/applications/api";
 import { brandFigures, type FigureDeps } from "@/lib/raise/applications/checks";
+import { CAP_TABLE_SAVE_WAIT_MS, applicationCapOffer, capHoldOf, capLastingLine, capSaveNotice, type CapOfferDeps } from "@/lib/raise/capTable/applications";
+import { vizzyActor } from "@/lib/raise/capTable/read";
 import { isVizzyRaiseApplicationsEnabled } from "@/lib/raise/applications/flags";
 import { applicationHref } from "@/lib/raise/applications/paths";
 import { indexApplicationAfterSave } from "@/lib/raise/applications/search";
-import { saveVizzyAnswers, type AppStoreDeps, type SkippedQuestion } from "@/lib/raise/applications/store";
+import { readApplication, saveVizzyAnswers, type AppStoreDeps, type SkippedQuestion } from "@/lib/raise/applications/store";
 import { APPLICATION_QUESTION_ID, RAISE_APPLICATION_ID, RAISE_APPLICATION_LIMITS as L, type ApplicationView } from "@/lib/raise/applications/types";
 import { APPLICATION_CARD_WORDS as W, questionNumbers } from "@/lib/raise/applications/words";
 import { isRateLimited, type TenantContext } from "@/lib/tenant";
@@ -36,7 +38,7 @@ const Input = z.object({
   replace: z.boolean().optional(),
 });
 
-export interface RaiseApplicationDeps extends AppStoreDeps, FigureDeps {
+export interface RaiseApplicationDeps extends AppStoreDeps, FigureDeps, Pick<CapOfferDeps, "capTable" | "capTableDeps"> {
   granted?: (ctx: TenantContext) => Promise<boolean>;
   limited?: (ctx: TenantContext) => Promise<boolean>;
 }
@@ -63,12 +65,20 @@ export function applicationCard(v: ApplicationView, save?: { saved: number; skip
   };
 }
 
-/** What Vizzy relays after a save: how many it saved, which it left and why, and what to check. */
-export function savedSummary(saved: number, version: number, skipped: readonly SkippedQuestion[], warnings: number): string {
+/**
+ * What Vizzy relays after a save: how many it saved, which it left and why, and what to check. A save
+ * that changed no words but held answers or the name out of brand search (`held`, `nameHeld`) still
+ * wrote a version, so it says which, and Vizzy's next save starts from it.
+ */
+export function savedSummary(saved: number, version: number, skipped: readonly SkippedQuestion[], warnings: number, held = 0, nameHeld = false): string {
   const it = skipped.length === 1 ? "it" : "them";
   const left = skipped.length
     ? ` Left ${questionNumbers(skipped.map((x) => x.n))} as ${skipped.length === 1 ? "it is" : "they are"}: someone on the team wrote ${it}. Ask the founder before sending ${it} again with replace true.`
     : "";
+  if (!saved && (held || nameHeld)) {
+    const kept = [held ? `${held} answer${held === 1 ? "" : "s"}` : null, nameHeld ? "the application's name" : null].filter(Boolean).join(" and ");
+    return `Saved no new words. Kept ${kept} out of brand search with no words changed, as version ${version}.${left}`;
+  }
   if (!saved) return skipped.length ? `Saved no answers.${left}` : "Nothing changed: those answers were already saved.";
   const check = warnings ? `${warnings} thing${warnings === 1 ? "" : "s"} to check.` : "Nothing to check.";
   return `Saved ${saved} answer${saved === 1 ? "" : "s"} as version ${version}.${left} ${check} The team checks each answer and copies it into the form: YouGrow never submits anything.`;
@@ -84,27 +94,42 @@ export async function authorRaiseApplication({ ctx, input }: CanvasAuthorArgs, d
   if (await (deps.limited ?? ((c) => isRateLimited(`tenant:${c.tenantId}`, APPLICATIONS_LIMIT, { db: deps.db })))(ctx)) return refused(429, "rate_limited");
   const req = parsed.data;
   const id = req.scope.applicationId;
-  const r = await saveVizzyAnswers(ctx, id, { baseVersion: req.baseVersion, answers: req.answers, replace: req.replace }, deps);
+  // The version first, as on the page, so a stale or missing application spends no cap table read (S8-7).
+  const current = await readApplication(ctx, id, { db: deps.db });
+  if (!current) return refused(404, "not_found");
+  if (current.version !== req.baseVersion) return refused(409, "stale_version", [`version now: ${current.version}`]);
+  // The cap table first, as on the page: an answer with one of its figures is held out of brand
+  // search, and such a figure is never flagged.
+  const [figures, cap] = await Promise.all([brandFigures(ctx, deps), applicationCapOffer(ctx, vizzyActor(ctx), deps, CAP_TABLE_SAVE_WAIT_MS)]);
+  const r = await saveVizzyAnswers(ctx, id, { baseVersion: req.baseVersion, answers: req.answers, replace: req.replace, capHold: capHoldOf(cap), current }, deps);
   if (!r.ok) return refused(r.status, r.error, r.questions ?? (r.version !== undefined ? [`version now: ${r.version}`] : undefined));
   const app = r.value.application;
-  const { saved, skipped } = r.value;
-  const view = viewOf(app, ctx, await brandFigures(ctx, deps));
-  if (saved) indexApplicationAfterSave(ctx, app);
+  const { saved, held, nameHeld, heldIndexed, skipped } = r.value;
+  const view = viewOf(app, ctx, figures, cap);
+  if (saved || held || nameHeld) await indexApplicationAfterSave(ctx, app, heldIndexed, { db: deps.db });
   const leftIds = new Set(skipped.map((x) => x.id));
   const saidFor = new Set(req.answers.map((x) => x.questionId).filter((qid) => !leftIds.has(qid)));
   // What to check in the answers this call saved (not the ones it left), for Vizzy to relay: "Question 3: ...".
   const warnings = view.questions.flatMap((q, i) => (saidFor.has(q.id) ? q.warnings.map((w) => `Question ${i + 1}: ${w.text}`) : []));
-  const summary = savedSummary(saved, app.version, skipped, warnings.length);
+  const summary = savedSummary(saved, app.version, skipped, warnings.length, held, nameHeld);
+  // A save that couldn't read the cap table whole tells the person, as every raise write does
+  // (capNotice): in the summary, the warnings and on the card, for Vizzy to say in those words. A cause
+  // that lasts adds the list's line, which says what to do, to the summary and the warnings.
+  const capNotice = capSaveNotice(cap);
+  const capLine = capLastingLine(cap);
+  const told = [capNotice, capLine].filter((x): x is string => !!x);
+  const card = applicationCard(view, { saved, skipped });
   return {
     ok: true,
     id: app.id,
     status: "draft",
     url: applicationHref(app.id),
-    summary,
-    warnings,
-    card: applicationCard(view, { saved, skipped }),
+    summary: [summary, ...told].join(" "),
+    warnings: [...warnings, ...told],
+    card: capNotice ? { ...card, unchecked: capNotice } : card,
     saved: "none",
     ...(skipped.length ? { skipped } : {}),
+    ...(capNotice ? { capNotice } : {}),
   };
 }
 

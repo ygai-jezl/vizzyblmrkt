@@ -3,6 +3,7 @@ import { forgetPlanTranslations, queuePlanArticles } from "@/lib/i18n/articleTra
 import { keepApprovedSeen } from "@/lib/content/blog/hubActions";
 import { recordApprovals } from "@/lib/content/create/aiOriginals";
 import { pairApprovedLayouts } from "@/lib/aiDrafts/places/layout";
+import { pairApprovedResearch } from "@/lib/aiDrafts/places/research";
 import { forgetPlanExamples, forgetRemovedExamples, keepApprovedExamples } from "@/lib/content/create/approvedExamples";
 import { AUTOPILOT_RUNNING, autopilotHolds } from "@/lib/autopilot/planLock";
 import { closeDraftRows, draftDoneWith } from "@/lib/autopilot/answers";
@@ -119,6 +120,8 @@ export async function PUT(req: Request, { params }: RouteParams) {
   await recordApprovals(ctx, { before: plan, after: updated });
   // Each email approved in this save pairs the layout the AI made for it (AI_DRAFTS_KEPT_ENABLED).
   await pairApprovedLayouts(ctx, { before: plan, after: updated });
+  // An article approved in this save pairs the sources research found with the brief and article as approved (AI_DRAFTS_KEPT_ENABLED).
+  await pairApprovedResearch(ctx, { before: plan, after: updated });
   // An approved article whose words changed queues its versions in other languages (PAGE_LANGUAGES_ENABLED).
   await queuePlanArticles(ctx, { workspaceId, plan: updated });
   // Each workflow email and hub piece approved in this save becomes an example its writer follows (CONTENT_APPROVED_EXAMPLES_ENABLED).

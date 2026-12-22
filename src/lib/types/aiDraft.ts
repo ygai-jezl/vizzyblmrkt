@@ -12,7 +12,7 @@ import type { OriginalBy } from "./aiOriginal";
  */
 
 /** The kinds that keep an AI draft. Each is a line in src/lib/loops/registry.ts. */
-export const AI_DRAFT_KINDS = ["journeys", "canvas.lifecycle", "canvas.journey", "email_layout", "ebook", "architect"] as const;
+export const AI_DRAFT_KINDS = ["journeys", "canvas.lifecycle", "canvas.journey", "email_layout", "ebook", "architect", "blog_research", "autopilot_research"] as const;
 export type AiDraftKind = (typeof AI_DRAFT_KINDS)[number];
 
 /**
@@ -37,10 +37,18 @@ export interface AiDraftVersion {
 }
 
 /** What made the thing final. */
-export type DraftTrigger = "publish" | "turn_on" | "approve" | "confirm" | "schedule";
+export type DraftTrigger = "publish" | "turn_on" | "approve" | "confirm" | "schedule" | "found_live";
 
 /** What happened to one part of the AI's version, or a part the team added. */
 export type PartState = "kept" | "changed" | "moved" | "removed" | "added";
+
+/**
+ * What became of a source research offered, by its link: in the approved article (kept), in the
+ * AI's article but taken out (cut), taken off the brief (removed), on the brief but never cited
+ * (never_used), or a link a person added that research didn't offer (added). With no AI article
+ * to read (AI originals off), cut and never used can't be told apart: not_in_article.
+ */
+export type SourceMark = "kept" | "cut" | "removed" | "never_used" | "added" | "not_in_article";
 
 export interface PartChange {
   key: string;
@@ -48,6 +56,8 @@ export interface PartChange {
   state: PartState;
   /** Words changed in a part kept in place or moved with new words. */
   wordsChanged?: number;
+  /** Research's own test of what became of a source (SourceMark). */
+  mark?: SourceMark;
 }
 
 /** How the team's version differs from the AI's. */
@@ -74,6 +84,8 @@ export interface DraftMeasures {
   keptAsMade: boolean;
   /** Edits the eBook studio's chat made to it before it was final, where the place counts them. */
   chatEdits?: number;
+  /** How many sources got each mark, for research. */
+  marks?: Partial<Record<SourceMark, number>>;
 }
 
 /** One final moment: the AI's version, the team's, and how they differ. */
@@ -125,3 +137,5 @@ export const layoutDraftId = (planId: string, nodeId: string): string => `ad_el_
 export const chapterDraftId = (planId: string, chapterId: string): string => `ad_ch_${planId}_${chapterId}`;
 /** The pieces and links the AI laid out for a content plan, by the plan. */
 export const workflowDraftId = (planId: string): string => `ad_wf_${planId}`;
+/** The sources research found for a blog plan, by the plan: the latest run's. */
+export const researchDraftId = (planId: string): string => `ad_rs_${planId}`;

@@ -3,7 +3,7 @@ import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { countDraftOutcome } from "@/lib/loops/count";
 import type { Made } from "@/lib/types/loopStamp";
 import type { OriginalBy } from "@/lib/types/aiOriginal";
-import { DRAFT_PAIRS_KEPT, type AiDraftDoc, type AiDraftKind, type AiDraftPair, type AiDraftVersion, type DraftPart, type DraftTrigger } from "@/lib/types/aiDraft";
+import { DRAFT_PAIRS_KEPT, type AiDraftDoc, type AiDraftKind, type AiDraftPair, type AiDraftVersion, type DraftPart, type DraftTrigger, type PartChange, type SourceMark } from "@/lib/types/aiDraft";
 import { isAiDraftsKeptEnabled } from "./flags";
 import { draftMeasures } from "./measure";
 
@@ -62,6 +62,8 @@ export const COUNTED_HERE: Record<AiDraftKind, boolean> = {
   email_layout: true,
   ebook: true,
   architect: true,
+  blog_research: true,
+  autopilot_research: true,
 };
 
 /** A draft's parts, or a way to read them only once the switch is on and the record is there. */
@@ -142,6 +144,11 @@ export interface PairArgs {
    * paired with this final: it waits for its own.
    */
   keptBefore?: string;
+  /**
+   * A place's own test of what became of each part, such as research's marks for its sources. A
+   * part marked "cut" is an edit even when the brief kept it.
+   */
+  mark?: (changes: PartChange[]) => PartChange[];
 }
 
 /**
@@ -177,8 +184,14 @@ export async function pairDraft(ctx: TenantContext, args: PairArgs, deps: DraftD
         if (current.pairs.some((p) => p.original.at === current.original.at)) return null;
         if (args.keptBefore && current.original.at > args.keptBefore) return null;
         const measured = draftMeasures(current.original.parts, parts, { originalAt: current.original.at, finalAt: at, regenerations: current.regenerations });
-        const measures = current.chatEdits !== undefined ? { ...measured.measures, chatEdits: current.chatEdits } : measured.measures;
-        const pair: AiDraftPair = { original: current.original, final: { parts, at, userId: ctx.userId ?? null }, trigger: args.trigger, changes: measured.changes, measures };
+        const changes = args.mark ? args.mark(measured.changes) : measured.changes;
+        let measures = current.chatEdits !== undefined ? { ...measured.measures, chatEdits: current.chatEdits } : measured.measures;
+        if (args.mark) {
+          const marks: Partial<Record<SourceMark, number>> = {};
+          for (const c of changes) if (c.mark) marks[c.mark] = (marks[c.mark] ?? 0) + 1;
+          measures = { ...measures, marks, keptAsMade: measures.keptAsMade && !marks.cut };
+        }
+        const pair: AiDraftPair = { original: current.original, final: { parts, at, userId: ctx.userId ?? null }, trigger: args.trigger, changes, measures };
         made = { pair, kind: current.kind };
         return { pairs: fitPairs(current.original, [pair, ...current.pairs]), regenerations: 0, ...(current.chatEdits !== undefined ? { chatEdits: 0 } : {}), updatedAt: at };
       },

@@ -11,6 +11,7 @@ import { syncPlanPageSoftly } from "./pageActions";
 import { recordApproval } from "@/lib/content/create/aiOriginals";
 import { keepApprovedExample } from "@/lib/content/create/approvedExamples";
 import { queuePlanArticles } from "@/lib/i18n/articleTranslations";
+import { pairResearch } from "@/lib/aiDrafts/places/research";
 
 /**
  * Found live (BLOG_LIVE_WATCH_ENABLED): an article up on the brand's site was accepted by the
@@ -97,6 +98,8 @@ export async function writeLiveMark(
   const after = await getContentPlan(ctx, workspaceId, plan.id, deps.db).catch(() => null);
   await syncPlanPageSoftly(ctx, { workspaceId, planId: plan.id, ...(after ? { plan: after } : {}) }, { db: deps.db });
   if (after) {
+    // Approved by being found live: its research is paired with the brief and the article that went live (AI_DRAFTS_KEPT_ENABLED).
+    if (after.blog) await pairResearch(ctx, { planId: plan.id, brief: after.blog, hub: node, trigger: "found_live", keptBefore: after.updatedAt }, { db: deps.db });
     // Approved by being found live: its versions in other languages are made (PAGE_LANGUAGES_ENABLED).
     await queuePlanArticles(ctx, { workspaceId, plan: after }, deps.db);
     await keepApprovedSeen(ctx, { workspaceId, before: plan, after }, { db: deps.db });

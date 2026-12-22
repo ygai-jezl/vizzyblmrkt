@@ -96,7 +96,7 @@ describe("a person's own fields", () => {
   });
 });
 
-describe("a learned rule or example that names someone", () => {
+describe("a learned rule that names someone", () => {
   // Jane Okafor at Lead Edge Capital, who came through "Intro via June at Brightpath"; Lance Call at
   // firstminute; Ben Do at Craft Ventures, through "Mutual connection: Sam"; Mark Hale at Story Ventures.
   const people = [
@@ -217,8 +217,6 @@ describe("investors addressed in lower case, firms in links, and names in other 
       "Comece com o resultado de um cliente.",
     ])
       expect(namesSomeone(rule, names, n), rule).toBe(false);
-    // An example's Title Case subject is read word by word.
-    expect(namesSomeone("Physio Clinics Waste Empty Slots\nHi [name], we help clinics fill empty slots. Open to a call?", names, n, { example: true })).toBe(false);
   });
 
   it("takes a link out whole whatever Route in holds, and never reads its parts as names", () => {
@@ -276,11 +274,8 @@ describe("firms in capitals, names in other languages, what the model sees, and 
     expect(seen(1, "great to meet you will, loved your post")).toBe("great to meet you [name], loved your post");
     expect(seen(7, "Index backed two clinic tools. Les suggested I write. Index the ask to one question.")).toBe("[name] backed two clinic tools. [name] suggested I write. [name] the ask to one question.");
     expect(seen(8, "Story's bet on clinic software caught my eye. Our story is simple.")).toBe("[name]'s bet on clinic software caught my eye. Our story is simple.");
-    // A rule the model may still write with those words is kept: it never saw them as names. An
-    // example that has one with a capital is left out all the same.
+    // A rule the model may still write with those words is kept: it never saw them as names.
     expect(namesSomeone("Index the ask to one clear question.", names, n)).toBe(false);
-    expect(namesSomeone("Index backed two clinic tools I admire. Open to a call?", names, n, { example: true })).toBe(true);
-    expect(namesSomeone("Our story is simple. Open to a call?", names, n, { example: true })).toBe(false);
   });
 
   it("refuses names written in capitals, a firm's whole name too", () => {
@@ -318,9 +313,8 @@ describe("firms in capitals, names in other languages, what the model sees, and 
       expect(namesSomeone(rule, names, withPairs), rule).toBe(false);
   });
 
-  it("reads a Title Case line as a subject only in an example's first line, never in a rule", () => {
+  it("refuses a rule with a Title Case name in it", () => {
     for (const rule of ["Mention Sarah Lee first.", "Thank Sarah Lee early.", "Name Kestrel Health early."]) expect(namesSomeone(rule, names, n), rule).toBe(true);
-    expect(namesSomeone("Physio Clinics Waste Empty Slots\nHi [name], open to a call?", names, n, { example: true })).toBe(false);
   });
 
   it("reads long lines of capitals quickly", () => {
@@ -387,14 +381,7 @@ describe("names the pairs write, scripts without spaces, particles and everyday 
     const ben = fieldNames({ name: "Benjamin Fairway", firm: "", introducer: "" }, isEverydayName);
     const withBen: IntroNames = { ...names, people: new Map([...names.people, ["ct_ben", identityScrubber({ name: "Benjamin Fairway", email: null })]]), fields: joinNameSets(n, ben.names), own: new Map([...names.own, ["ct_ben", ben.own]]) };
     expect(scrubIntroText("ben, quick one: open to a call?", withBen.people.get("ct_ben")!, withBen, withBen.fields, withBen.own.get("ct_ben"))).toBe("[name], quick one: open to a call?");
-    expect(namesSomeone("ben, quick one: open to a call?", withBen, withBen.fields, { example: true })).toBe(true);
     expect(namesSomeone("Keep the benefit up front.", withBen, withBen.fields)).toBe(false);
-  });
-
-  it("leaves an example out that holds a name the pairs write, in any case", () => {
-    const named = joinNameSets(n, capOnly(namedWords([{ body: "Hi Ada, my cofounder Priya Raman and I build clinic scheduling." }])));
-    expect(namesSomeone("hey [name], priya suggested i reach out.", names, named, { example: true })).toBe(true);
-    expect(namesSomeone("Write in lower case.", names, named)).toBe(false);
   });
 
   it("counts an everyday name the pairs write as one only mid sentence in a rule, and hides it with a capital from the model", () => {
@@ -438,8 +425,6 @@ describe("short names, intros written in lower case, other investors, and name p
 
   it("takes an investor's short name out of their own intro, and a name an intro in lower case also writes", () => {
     expect(seen(0, sent[0]!)).toBe("hey [name], quick one: [name] and i fill empty slots for physios. open to a call?");
-    expect(namesSomeone("hey tom, quick one: open to a call?", names, named, { example: true })).toBe(true);
-    expect(namesSomeone("hey [name], quick one: priya and i fill empty slots.", names, named, { example: true })).toBe(true);
   });
 
   it("takes another investor in the pairs out of every intro", () => {
@@ -462,9 +447,6 @@ describe("short names, intros written in lower case, other investors, and name p
     for (const line of ["Thank Per for the intro.", "Mention Van Dijk first."]) expect(namesSomeone(line, names, named), line).toBe(true);
   });
 
-  it("keeps an example whose short subject is plain words", () => {
-    expect(namesSomeone("Fundraising Update\nHi [name], a quick update on our raise.", names, named, { example: true })).toBe(false);
-  });
 });
 
 describe("introducers and firms in lower case, intros that keep the draft's greeting, surnames that are words, sign offs", () => {
@@ -500,18 +482,15 @@ describe("introducers and firms in lower case, intros that keep the draft's gree
   it("reads an intro in lower case as one even when it keeps the draft's greeting and sign off", () => {
     expect(seen(1, sent[1]!)).not.toContain("priya");
     expect(seen(0, sent[0]!)).not.toContain("Priya");
-    expect(namesSomeone("Hi [name], we fill empty slots for physios. Priya suggested I write to you first. Worth a chat?", names, named, { example: true })).toBe(true);
   });
 
   it("keeps rules that start with a surname that is a word, or have one after a colon", () => {
     for (const rule of ["Tone: short, warm and direct.", "Style: short, plain sentences.", "Short, direct sentences work best.", "Long, formal openers get cut.", "Price: leave the round size out."])
       expect(namesSomeone(rule, names, named), rule).toBe(false);
-    expect(namesSomeone("grace, quick one: open to a call?", names, named, { example: true })).toBe(true);
   });
 
   it("counts a name after a sign off only with a comma or line break between", () => {
     for (const rule of ["Find the best way to say the ask in one line.", "Tuesday is the best day to send."]) expect(namesSomeone(rule, names, named), rule).toBe(false);
-    expect(namesSomeone("Best,\ngrace", names, named, { example: true })).toBe(true);
   });
 
   it("runs another person's scrubber only where the intro holds one of their words", () => {
@@ -631,12 +610,6 @@ describe("names joined to a word by a dot or an @, and investors whose name is a
       expect(namesSomeone(rule, names, named), rule).toBe(false);
   });
 
-  it("keeps examples that hold such a name as a word in lower case, and refuses a name the pairs write", () => {
-    // "Ti" at a sentence's start in the pairs may be a name (Ti is a given name), so an example with "ti" is not in this list.
-    for (const example of ["Hola [name], una pregunta clara: ¿hablamos el martes?", "Ciao [name], al massimo due righe: una call?", "Oi [name], uma pergunta: podemos falar?"])
-      expect(namesSomeone(example, names, named, { example: true }), example).toBe(false);
-    for (const example of ["Hi [name], Priya suggested I write.", "Hi [name], Tom suggested I write."]) expect(namesSomeone(example, names, named, { example: true }), example).toBe(true);
-  });
 });
 
 describe("names in handles and file names, firm words that are greetings, and small words after a greeting in a rule", () => {
@@ -681,7 +654,6 @@ describe("names in handles and file names, firm words that are greetings, and sm
     for (const rule of ["Begin met Hoi, dan de voornaam.", "Inizia con Ciao, mai con Gentile.", "Commencez par Bonjour, son prénom, puis la demande.", "Comece com Oi, uma linha só."])
       expect(namesSomeone(rule, names, named), rule).toBe(false);
     expect(namesSomeone("Sign off with Best, dan.", names, named)).toBe(true);
-    expect(namesSomeone("Best,\ndan", names, named, { example: true })).toBe(true);
   });
 
   it("keeps a small Italian word that is a name and a Dutch rule the pairs start a sentence with, and refuses a greeting in capitals that may be a surname", () => {
@@ -737,12 +709,11 @@ describe("quoted sign offs, names beside digits and symbols, French and Italian 
     expect(namesSomeone("Patient no-shows are the hook: lead with them.", names, named)).toBe(false);
   });
 
-  it("keeps rules and examples with greetings in other languages, and surnames that are plain words", () => {
+  it("keeps rules with greetings in other languages, and surnames that are plain words", () => {
     for (const rule of ["Usa Hola en LinkedIn.", "Évitez Cher en ouverture.", "Gebruik Hoi op LinkedIn.", "Apri con Caro, poi il nome.", "Houd het kort.", "Kom snel ter zake.", "Es bueno cerrar con una pregunta."])
       expect(namesSomeone(rule, names, named), rule).toBe(false);
     // "Caro" is a surname too ("Ana Caro"), so a capitalised word before it may be a first name, as before.
     expect(namesSomeone("Usa Caro con chi conosci già.", names, named)).toBe(true);
-    for (const example of ["Caro [name], ti va una chiamata?", "Olá [name], ajudamos clínicas a preencher horários vazios. Uma chamada?"]) expect(namesSomeone(example, names, named, { example: true }), example).toBe(false);
   });
 });
 
@@ -823,9 +794,8 @@ describe("firms named by initials, links and handles in any script and length, a
 
   it("keeps Title Case sign offs after a first word, but not a name with a sign off word for a surname", () => {
     for (const rule of ["Reserve Kind Regards for formal notes.", "Evita Muchas Gracias al final.", "Termina Con Un Saludo."]) expect(namesSomeone(rule, names, named), rule).toBe(false);
-    expect(namesSomeone("Distinti Saluti,\n[name]", names, named, { example: true })).toBe(false);
-    // Best is a surname too ("Mark Best"); seasonal words are names too ("Marco Natale"), so a Title Case greeting with one is refused.
-    for (const line of ["Mark Best is a warm route: name him.", "Feliz Navidad, [name]. ¿Hablamos en enero?"]) expect(namesSomeone(line, names, named, { example: true }), line).toBe(true);
+    // Best is a surname too ("Mark Best"), so a rule naming one is refused.
+    expect(namesSomeone("Mark Best is a warm route: name him.", names, named)).toBe(true);
   });
 });
 
@@ -1068,7 +1038,6 @@ describe("addresses with a spaced @, plain words beside an emoji or a slash, and
     const named = namedIn(names, bodies.map(toSide));
     expect(scrub(named, 0, bodies[0]!)).toContain("physio/dental both. Would love to chat🙂");
     for (const rule of ["Chat is better than call: use it.", "Physio before dental."]) expect(namesSomeone(rule, names, named), rule).toBe(false);
-    expect(namesSomeone("Hi [name], we fill empty slots for physio clinics. Would love to chat next week?", names, named, { example: true })).toBe(false);
   });
 
   it("keeps a rule with the mailbox word of a bracketed address", () => {
@@ -1242,7 +1211,6 @@ describe("a surname after an apostrophe written one way in one intro and another
     const named = namedIn(names, bodies.map(toSide));
     expect(scrub(named, 1, bodies[1]!)).not.toMatch(/souza/i);
     expect(namesSomeone("Say that D'Souza suggested the intro.", names, named)).toBe(true);
-    expect(namesSomeone("Hi [name], d'souza suggested I write.", names, named, { example: true })).toBe(true);
   });
 
   it("takes out an investor's own surname however the intro writes it", () => {
@@ -1251,7 +1219,6 @@ describe("a surname after an apostrophe written one way in one intro and another
     expect(scrub(named, 0, bodies[0]!)).not.toMatch(/d'sa/i);
     expect(scrub(named, 1, bodies[1]!)).not.toMatch(/d'sa/i);
     expect(namesSomeone("Thank D'Sa for the intro.", names, named)).toBe(true);
-    expect(namesSomeone("Hi [name], d'sa suggested I write.", names, named, { example: true })).toBe(true);
   });
 });
 
@@ -1272,7 +1239,6 @@ describe("two word names with a greeting in them, and investor surnames cut at a
     const bodies = ["hi ada, kara long and marco gentile said you back clinic tools. worth a call?\njez", "Hi Ben,\nWe fill empty slots for physio clinics. Worth a call?\nThanks,\nJez"];
     const named = namedIn(names, bodies.map(toSide));
     for (const rule of ["Say that Kara Long suggested the intro.", "Marco Gentile suggested the intro: say so."]) expect(namesSomeone(rule, names, named), rule).toBe(true);
-    expect(namesSomeone("Hi [name], Marco Gentile said you back clinic tools. Worth a call?", names, named, { example: true })).toBe(true);
   });
 
   it("keeps a plain word that is an investor's surname after an apostrophe, and still takes the surname out", () => {
@@ -1304,7 +1270,6 @@ describe("a surname cut at an apostrophe in an email's subject", () => {
     expect(scrub(named, "Introduction par L'Heureux")).not.toMatch(/heureux/i);
     expect(scrub(named, "Presentazione da D'Amico")).not.toMatch(/amico/i);
     for (const rule of ["Mention L'Heureux in the subject.", "Put D'Amico in the subject line."]) expect(namesSomeone(rule, names, named), rule).toBe(true);
-    expect(namesSomeone("Introduction par L'Heureux\nBonjour [name],", names, named, { example: true })).toBe(true);
     // The stem is still a plain word.
     expect(namesSomeone("Dites que vous seriez heureux d'en parler.", names, named)).toBe(false);
   });
@@ -1328,7 +1293,6 @@ describe("a surname cut at an apostrophe whose stem is a plain word", () => {
     expect(scrub(named, 0, bodies[0]!)).not.toMatch(/hoop/i);
     expect(scrub(named, 1, bodies[1]!)).not.toMatch(/d'est/i);
     for (const rule of ["Mention D'Hoop first.", "Say that D'Hoop suggested the intro.", "Mention D'Est first.", "Will D'Hoop suggested the intro: say so."]) expect(namesSomeone(rule, names, named), rule).toBe(true);
-    expect(namesSomeone("Hi [name],\nD'Hoop suggested I write.", names, named, { example: true })).toBe(true);
   });
 
   it("refuses a rule starting with an introducer's such surname", () => {
@@ -1347,22 +1311,20 @@ describe("a name cut at an apostrophe whose stem is an everyday name, and French
   const toSide = (body: string) => ({ channel: "linkedin" as const, subject: "", body, offered: { subject: "", body: "Hi there, we build clinic scheduling. Open to a call?" } });
   const scrub = (named: ReturnType<typeof namedIn>, i: number, text: string) => scrubIntroText(text, names.people.get(`ct_${i}`)!, names, named, names.own.get(`ct_${i}`));
 
-  it("takes the name out in lower case too and refuses a rule or example naming it", () => {
+  it("takes the name out in lower case too and refuses a rule naming it", () => {
     const bodies = ["Hi Ada, I met Malik D'Ray at the demo day and he suggested I write. Worth a call?", "Hi Ben, thanks to d'ray for suggesting I write. Worth a call?"];
     const named = namedIn(names, bodies.map(toSide));
     expect(scrub(named, 1, bodies[1]!)).not.toMatch(/ray/i);
     expect(namesSomeone("D'ray suggested the intro: say so.", names, named)).toBe(true);
-    expect(namesSomeone("Hi [name], thanks to d'ray for suggesting I write.", names, named, { example: true })).toBe(true);
   });
 
-  it("keeps plain French rules and examples when a pair writes J'Ai or N'Hésitez with a capital", () => {
+  it("keeps plain French rules when a pair writes J'Ai or N'Hésitez with a capital", () => {
     const sides = [
       { channel: "email" as const, subject: "Une Question Rapide, N'Hésitez Pas", body: "Bonjour Ada,\nNous remplissons les créneaux vides des kinés. Un appel jeudi ?\nJez", offered: { subject: "Intro", body: "Bonjour Ada, un appel ?" } },
       toSide("Bonjour Ben,\nNous remplissons les créneaux vides et J'Ai trois cliniques pilotes. Un appel jeudi ?\nJez"),
     ];
     const named = namedIn(names, sides);
     for (const rule of ["Terminez par N'hésitez pas à revenir vers moi.", "J'ai trois cliniques pilotes : dites-le tôt."]) expect(namesSomeone(rule, names, named), rule).toBe(false);
-    expect(namesSomeone("Bonjour [name], nous remplissons les créneaux vides et j'ai trois cliniques pilotes. Un appel ?", names, named, { example: true })).toBe(false);
   });
 });
 
@@ -1386,12 +1348,6 @@ describe("Route in written as prose, with a particle or small words, and an addr
     expect(scrub(named, 0, side.subject)).not.toMatch(/oglio/i);
   });
 
-  it("keeps plain examples with a small word that Route in's prose holds", () => {
-    const named = namedIn(names, [toSide("Hola Ben, llenamos huecos en clínicas. ¿Hablamos?")]);
-    for (const example of ["Hola [name],\nUna pregunta rápida: ¿hablamos el jueves?", "Bonjour [name],\nEst-ce que jeudi vous irait ?", "Hi [name],\nSales cycles at clinics are short. Open to a call?"])
-      expect(namesSomeone(example, names, named, { example: true }), example).toBe(false);
-  });
-
   it("takes out a first name kept only beside the surname when an address written out follows it", () => {
     const body = "hi ada, you can reach mark li at brook dot vc for the deck. open to a call?";
     expect(scrub(namedIn(names, [toSide(body)]), 0, body)).not.toMatch(/mark/i);
@@ -1413,10 +1369,9 @@ describe("an introducer whose surname is cut at an apostrophe, written run toget
     expect(scrubIntroText(body, names.people.get("ct_0")!, names, named, names.own.get("ct_0"))).not.toMatch(/anadsa|dsaana|anasa/i);
   });
 
-  it("refuses a rule or example naming them run together", () => {
+  it("refuses a rule naming them run together", () => {
     const named = namedIn(names, [toSide("Hi Uri, we build clinic scheduling. Open to a call?")]);
     expect(namesSomeone("Mention anadsa first.", names, named)).toBe(true);
-    expect(namesSomeone("Hi [name], ivounape suggested I write.", names, named, { example: true })).toBe(true);
     expect(namesSomeone("Keep the note short.", names, named)).toBe(false);
   });
 });
@@ -1441,7 +1396,6 @@ describe("an introducer's name as before, beside a word with an elision in Route
     const body = "Hi Uri, find Ana as anadangel on Telegram. Open to a call?";
     const named = namedIn(names, [toSide(body)]);
     expect(scrubIntroText(body, names.people.get("ct_1")!, names, named, names.own.get("ct_1"))).not.toMatch(/anadangel/i);
-    expect(namesSomeone("Hi [name], anadangel suggested I write.", names, named, { example: true })).toBe(true);
   });
 });
 
@@ -1464,7 +1418,6 @@ describe("a name glued to a word like a domain ending, in an accented letter", (
     const body = "Hola Uri, me presentó José.Me encantaría hablar contigo. José dice que inviertes en clínicas. Gracias a josé por todo.";
     const named = namedIn(names, [toSide(body)]);
     expect(scrubIntroText(body, names.people.get("ct_1")!, names, named, names.own.get("ct_1"))).not.toMatch(/jos[eé]/i);
-    expect(namesSomeone("Hola [name], José dice que inviertes en clínicas. ¿Hablamos?", names, named, { example: true })).toBe(true);
   });
 
   it("keeps a plain rule that holds two words of Route in after an elision", () => {

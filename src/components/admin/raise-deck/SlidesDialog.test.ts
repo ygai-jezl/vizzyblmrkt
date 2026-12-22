@@ -27,6 +27,13 @@ describe("Save to Google Slides: what the dialog says", () => {
     expect(r.lines).toHaveLength(2);
   });
 
+  it("names a deck in another language's file with no English word, joined with its language's own comma", () => {
+    expect(slidesDialogLines({ ...base, language: "fr" }).lines[1]).toBe('Each save makes a new file in your Drive named "Acme pre-seed, v5". YouGrow never changes it afterwards.');
+    expect(SLIDES_WORDS.fileName("Acme", 5, "ar")).toBe("Acme، v5");
+    expect(SLIDES_WORDS.fileName("Acme", 5, "ja")).toBe("Acme、v5");
+    for (const en of [undefined, "en"]) expect(SLIDES_WORDS.fileName("Acme pre-seed", 5, en)).toBe("Acme pre-seed, version 5");
+  });
+
   it("names the Google account a save goes to, under the line on each save, only when its address is known", () => {
     const r = slidesDialogLines({ ...base, account: "alex@example.com", needs: 1 });
     expect(r.lines[1]).toBe('Each save makes a new file in your Drive named "Acme pre-seed, version 5". YouGrow never changes it afterwards.');

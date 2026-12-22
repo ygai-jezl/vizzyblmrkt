@@ -599,8 +599,9 @@ export default function RaiseKitHelp({
           </Steps>
           <UL>
             <li>
-              Each save makes a new file named after the deck and its version, such as Acme pre-seed, version 5. YouGrow never
-              changes or deletes it afterwards.
+              Each save makes a new file named after the deck and its version, such as Acme pre-seed, version 5.
+              {deckLanguages ? ` A deck in another language has no English word in the name, such as ${SLIDES_WORDS.fileName("Acme", 5, "fr")}.` : null} YouGrow
+              never changes or deletes it afterwards.
             </li>
             <li>
               <strong>{SLIDES_WORDS.title}</strong> names the Google account whose Drive it goes in, such as:{" "}

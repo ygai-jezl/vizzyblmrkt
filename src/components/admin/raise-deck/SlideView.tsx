@@ -6,7 +6,7 @@ import type { DeckTheme } from "@/lib/raise/docs/theme";
 import { deckDir, deckLanguage, isEnglishDeck } from "@/lib/raise/docs/language";
 import { footerWords } from "@/lib/raise/docs/text";
 import type { DeckAudience, DeckStage, DeckWords, LayoutKey, Slide, SlideNeed } from "@/lib/raise/docs/types";
-import { EVIDENCE_WORDS, STUDIO_WORDS, needCallout, needCalloutOnly } from "@/lib/raise/docs/words";
+import { EVIDENCE_WORDS, NEEDS_LEAD, STUDIO_WORDS, needCallout, needCalloutOnly } from "@/lib/raise/docs/words";
 import { Ask } from "./layouts/Ask";
 import { BigNumber } from "./layouts/BigNumber";
 import { Chart } from "./layouts/Chart";
@@ -73,7 +73,32 @@ export function rowForNeed(need: SlideNeed, slide: Slide, evidence: readonly Evi
 export function needWords(need: SlideNeed, row: EvidenceViewRow | null, audience: DeckAudience, stage: DeckStage, askVizzy: boolean): string {
   if (!row) return (askVizzy ? needCallout : needCalloutOnly)(need.text);
   const why = row.state === "type_only" && row.says ? row.says : row.priority === "expected" ? EVIDENCE_WORDS.expectsIt(audience, stage) : "";
-  return [`Needs: ${need.text}.`, why, row.member ?? ""].filter(Boolean).join(" ");
+  return [`${NEEDS_LEAD}${need.text}.`, why, row.member ?? ""].filter(Boolean).join(" ");
+}
+
+/**
+ * The same words in three parts: the lead, the Need's own words, and the rest. In a deck in another
+ * language the studio sets the middle apart (bdi), because Vizzy may write a Need in the deck's
+ * language and the callout around it is English: Arabic words then keep their own order inside the
+ * English sentence. Words that don't start with the lead stay whole.
+ */
+export function needParts(need: SlideNeed, row: EvidenceViewRow | null, audience: DeckAudience, stage: DeckStage, askVizzy: boolean): readonly [string, string, string] {
+  const words = needWords(need, row, audience, stage, askVizzy);
+  const head = `${NEEDS_LEAD}${need.text}`;
+  return words.startsWith(head) ? [NEEDS_LEAD, need.text, words.slice(head.length)] : ["", words, ""];
+}
+
+/** A Needs callout's words in a deck in another language, with the Need's own words set apart. */
+function NeedText({ parts }: { parts: readonly [string, string, string] }) {
+  const [lead, what, rest] = parts;
+  if (!lead) return <>{what}</>;
+  return (
+    <>
+      {lead}
+      <bdi>{what}</bdi>
+      {rest}
+    </>
+  );
 }
 
 /**
@@ -128,7 +153,9 @@ export function SlideView({ slide, theme: deckTheme, n, total, title, audience, 
                 data-need={need.id}
                 style={{ display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 16, padding: "12px 18px", borderRadius: 10, background: "#FEF3C7", border: "2px solid #F59E0B" }}
               >
-                <span style={{ ...bodyStyle(theme, 20), color: "#78350F" }}>{needWords(need, row, audience, stage, askVizzy)}</span>
+                <span style={{ ...bodyStyle(theme, 20), color: "#78350F" }}>
+                  {other ? <NeedText parts={needParts(need, row, audience, stage, askVizzy)} /> : needWords(need, row, audience, stage, askVizzy)}
+                </span>
                 <span style={{ display: "flex", flexDirection: "row", gap: 8, flexShrink: 0 }}>
                   {actions.map((a) =>
                     a.href ? (

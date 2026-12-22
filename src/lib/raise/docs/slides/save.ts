@@ -140,7 +140,7 @@ export async function saveSlidesFromRequest(ctx: TenantContext, req: Request, do
   let built: BuiltDeck | null = null;
   const result = await sendDeck(
     {
-      title: SLIDES_WORDS.fileName(doc.title, version.n),
+      title: SLIDES_WORDS.fileName(doc.title, version.n, doc.language),
       build: (page) =>
         (built = buildDeck({
           deckTitle: doc.title,
@@ -165,7 +165,7 @@ export async function saveSlidesFromRequest(ctx: TenantContext, req: Request, do
     if (result.why === "sign_in") await (deps.signInEnded ?? ((c: TenantContext, id: string) => recordSaveSignInEnded(c, actor, id, { db: deps.db, ...deps.service })))(ctx, target.connectionId).catch(() => undefined);
     if (result.made) return json({ error: "not_filled", message: SLIDES_WORDS.notFilled, url: result.url }, 502);
     const f = FAILED[result.why];
-    const message = result.why === "maybe_made" ? SLIDES_WORDS.maybeMade(SLIDES_WORDS.fileName(doc.title, version.n)) : f.message;
+    const message = result.why === "maybe_made" ? SLIDES_WORDS.maybeMade(SLIDES_WORDS.fileName(doc.title, version.n, doc.language)) : f.message;
     return json({ error: f.error, message }, f.status);
   }
   const charted = (built as BuiltDeck | null)?.charted ?? 0;

@@ -658,6 +658,7 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
           audience={view.audience}
           title={view.title}
           version={view.version}
+          language={view.language}
           needs={needsCount(view.slides)}
           onCancel={() => setPanel(null)}
           onSave={(connectionId) => void saveSlides(connectionId)}

@@ -46,7 +46,11 @@ export async function pairApprovedLayouts(ctx: TenantContext, args: { before: Co
     for (const node of newlyApproved(args.before, args.after)) {
       if (node.type !== "email" || !node.layout) continue;
       const layout = node.layout;
-      const pair = await pairDraft(ctx, { id: layoutDraftId(args.before.id, node.id), parts: () => layoutParts(layout), trigger: "approve", needsOverlap: true }, deps);
+      const pair = await pairDraft(
+        ctx,
+        { id: layoutDraftId(args.before.id, node.id), parts: () => layoutParts(layout), trigger: "approve", needsOverlap: true, ...(args.after?.updatedAt ? { keptBefore: args.after.updatedAt } : {}) },
+        deps,
+      );
       if (pair) n += 1;
     }
   } catch (err) {

@@ -24,12 +24,36 @@ const nowIso = (deps: DraftDeps) => (deps.now ?? (() => new Date()))().toISOStri
 /** Who started the drafting: a person, the autopilot or Vizzy (as AI originals say it). */
 const byOf = (ctx: Pick<TenantContext, "source">): OriginalBy => (ctx.source === "system" ? "autopilot" : ctx.source === "agent" ? "vizzy" : "person");
 
+/**
+ * A record stays well under Firestore's 1 MiB document limit: its AI version at most a quarter of
+ * this, and older pairs dropped, then the newest pair's parts left out, to fit. A record that grew
+ * past the limit would fail every later write, so its pairs and counts would stop for good.
+ */
+export const RECORD_BYTES = 800_000;
+const bytes = (v: unknown): number => Buffer.byteLength(JSON.stringify(v), "utf8");
+
+/** The pairs to store beside this AI version: newest first, as many as fit. */
+export function fitPairs(original: AiDraftVersion, pairs: AiDraftPair[]): AiDraftPair[] {
+  const kept = pairs.slice(0, DRAFT_PAIRS_KEPT);
+  while (kept.length > 1 && bytes({ original, pairs: kept }) > RECORD_BYTES) kept.pop();
+  if (kept.length && bytes({ original, pairs: kept }) > RECORD_BYTES) {
+    const p = kept[0]!;
+    kept[0] = { ...p, original: { ...p.original, parts: [] }, final: { ...p.final, parts: [] }, partsLeftOut: true };
+  }
+  return kept;
+}
+
 const warn = (what: string, kind: string, err: unknown) => console.warn(`[ai-drafts] ${what} failed kind=${kind}:`, err instanceof Error ? err.message.slice(0, 200) : "error");
 
 /**
  * Whether a pair counts kept or edited here. Vizzy's journeys and launch emails are counted by the
  * agent record when they go live (src/lib/agentRecord/sources.ts), so counting them here too would
  * count one draft twice.
+ *
+ * A record is one per thing, whoever drafts it: a journey Generate drafted and Vizzy then drafted
+ * again (or the other way round) holds the newest AI version, of the newest kind, and one more
+ * regeneration. The pair answers that version; the version before it stays unanswered, as any
+ * version made again does.
  */
 export const COUNTED_HERE: Record<AiDraftKind, boolean> = {
   journeys: true,
@@ -70,6 +94,10 @@ export async function keepDraft(ctx: TenantContext, args: KeepArgs, deps: DraftD
     if (!parts.length) return false;
     const at = nowIso(deps);
     const original: AiDraftVersion = { parts, at, by: byOf(ctx), userId: ctx.userId ?? null, made: args.made };
+    if (bytes(original) > RECORD_BYTES / 4) {
+      console.warn(`[ai-drafts] a draft too long to keep was left out kind=${args.kind}`);
+      return false;
+    }
     const ids: Partial<Record<(typeof IDS)[number], string>> = {};
     for (const k of IDS) if (args[k]) ids[k] = args[k];
     await forTenant(ctx, deps.db).aiDrafts.upsert(
@@ -78,7 +106,15 @@ export async function keepDraft(ctx: TenantContext, args: KeepArgs, deps: DraftD
       (current) => {
         const paired = current.pairs.some((p) => p.original.at === current.original.at);
         // A new version of the AI's starts with no chat edits of its own.
-        return { kind: args.kind, ...ids, original, regenerations: paired ? 0 : current.regenerations + 1, ...(current.chatEdits ? { chatEdits: 0 } : {}), updatedAt: at };
+        return {
+          kind: args.kind,
+          ...ids,
+          original,
+          regenerations: paired ? 0 : current.regenerations + 1,
+          ...(current.chatEdits ? { chatEdits: 0 } : {}),
+          pairs: fitPairs(original, current.pairs),
+          updatedAt: at,
+        };
       },
     );
     return true;
@@ -99,6 +135,12 @@ export interface PairArgs {
    * so it stays unanswered rather than reading as all removed.
    */
   needsOverlap?: boolean;
+  /**
+   * When the team's version was saved final (an ISO time). An AI version kept after it, such as a
+   * Generate that finished while the publish was saving, isn't what the team used, so it isn't
+   * paired with this final: it waits for its own.
+   */
+  keptBefore?: string;
 }
 
 /**
@@ -116,6 +158,7 @@ export async function pairDraft(ctx: TenantContext, args: PairArgs, deps: DraftD
     if (!doc) return null;
     kind = doc.kind;
     if (doc.pairs.some((p) => p.original.at === doc.original.at)) return null;
+    if (args.keptBefore && doc.original.at > args.keptBefore) return null;
     const parts = read(args.parts);
     if (args.needsOverlap) {
       const theirs = new Set(parts.map((p) => p.key));
@@ -131,11 +174,12 @@ export async function pairDraft(ctx: TenantContext, args: PairArgs, deps: DraftD
       (current: AiDraftDoc) => {
         made = null;
         if (current.pairs.some((p) => p.original.at === current.original.at)) return null;
+        if (args.keptBefore && current.original.at > args.keptBefore) return null;
         const measured = draftMeasures(current.original.parts, parts, { originalAt: current.original.at, finalAt: at, regenerations: current.regenerations });
         const measures = current.chatEdits !== undefined ? { ...measured.measures, chatEdits: current.chatEdits } : measured.measures;
         const pair: AiDraftPair = { original: current.original, final: { parts, at, userId: ctx.userId ?? null }, trigger: args.trigger, changes: measured.changes, measures };
         made = { pair, kind: current.kind };
-        return { pairs: [pair, ...current.pairs].slice(0, DRAFT_PAIRS_KEPT), regenerations: 0, ...(current.chatEdits !== undefined ? { chatEdits: 0 } : {}), updatedAt: at };
+        return { pairs: fitPairs(current.original, [pair, ...current.pairs]), regenerations: 0, ...(current.chatEdits !== undefined ? { chatEdits: 0 } : {}), updatedAt: at };
       },
     );
     const kept = made as { pair: AiDraftPair; kind: AiDraftKind } | null;

@@ -83,6 +83,8 @@ export interface AiDraftPair {
   trigger: DraftTrigger;
   changes: PartChange[];
   measures: DraftMeasures;
+  /** Both versions' parts were left out to keep the record under its size; what changed and the measures stay. */
+  partsLeftOut?: true;
 }
 
 /** At most this many pairs are kept per record, newest first. */

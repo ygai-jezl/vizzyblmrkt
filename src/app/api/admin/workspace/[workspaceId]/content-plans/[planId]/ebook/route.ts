@@ -39,9 +39,10 @@ export async function PATCH(req: Request, { params }: RouteParams) {
     })),
   };
 
+  const asOf = new Date().toISOString();
   const saved = await updateContentPlanEbook(ctx, workspaceId, planId, ebook);
   if (!saved) return NextResponse.json({ error: "save_failed" }, { status: 500 });
   // Each chapter confirmed in this save pairs what the AI wrote, and a chapter taken out loses its record (AI_DRAFTS_KEPT_ENABLED).
-  await settleChapters(ctx, { planId, before: plan.ebookDraft, after: saved });
+  await settleChapters(ctx, { planId, before: plan.ebookDraft, after: saved, keptBefore: asOf });
   return NextResponse.json({ ebook: saved });
 }

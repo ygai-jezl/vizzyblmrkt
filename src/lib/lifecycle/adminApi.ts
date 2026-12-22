@@ -341,7 +341,7 @@ export async function publishJourney(ctx: TenantContext, id: string, input?: unk
   // switch's own publishes don't come through here, so they record nothing.
   if (r.ok) await closeDraft(ctx, { kind: "lifecycle_journey", ref: id }, { to: "acted", by: memberOf(ctx), fingerprint: lifecycleDraftPrint(r.value.journey.draft) }, { db });
   // The AI's draft, whoever made it (Generate, Vizzy, or a launch's emails), paired with what was published (Work task 56).
-  if (r.ok) await pairDraft(ctx, { id: lifecycleDraftId(id), parts: () => lifecycleDraftParts(r.value.journey.draft), trigger: "publish" }, { db });
+  if (r.ok) await pairDraft(ctx, { id: lifecycleDraftId(id), parts: () => lifecycleDraftParts(r.value.journey.draft), trigger: "publish", keptBefore: r.value.version.publishedAt }, { db });
   return fromService(r, (v) => ({
     journey: v.journey,
     version: { version: v.version.version, publishedAt: v.version.publishedAt },

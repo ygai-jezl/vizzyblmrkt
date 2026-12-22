@@ -216,15 +216,27 @@ describe("refreshing", () => {
     await pairOf(await refresh(second.refresh_token));
   });
 
-  it("gives two racing calls a pair each within 30 seconds", async () => {
+  it("gives two racing calls a pair each within 30 seconds, and the app goes on with either", async () => {
     const first = await pairOf(await trade(await codeFor()));
     const a = await pairOf(await refresh(first.refresh_token));
     later(SIGN_IN_LIMITS.raceMs - 1);
     const b = await pairOf(await refresh(first.refresh_token));
     expect(a.refresh_token).not.toBe(b.refresh_token);
     later(1_000);
+    const next = await pairOf(await refresh(b.refresh_token));
+    later(60_000);
+    await pairOf(await refresh(next.refresh_token));
+  });
+
+  it("ends the connection when both pairs a race gave are refreshed: the second is a copy", async () => {
+    const first = await pairOf(await trade(await codeFor()));
+    const a = await pairOf(await refresh(first.refresh_token));
+    const b = await pairOf(await refresh(first.refresh_token));
+    later(60_000);
     await pairOf(await refresh(a.refresh_token));
-    await pairOf(await refresh(b.refresh_token));
+    expect(await errorOf(await refresh(b.refresh_token))).toBe("invalid_grant");
+    expect(lines.some((l) => l.event === "oauth_refresh_reused")).toBe(true);
+    expect(w.control.dump(OAUTH_TOKENS)).toHaveLength(0);
   });
 
   it("gives one race only: a third use within 30 seconds ends the connection", async () => {

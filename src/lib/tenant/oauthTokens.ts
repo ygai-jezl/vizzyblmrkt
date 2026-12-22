@@ -1,7 +1,7 @@
 import { getDb, isAlreadyExists } from "./firestore";
 import { TenantIsolationError, TenantValidationError } from "./errors";
 import type { FirestoreLike } from "./types";
-import { OAuthTokenSchema, SIGN_IN_SERVERS, type OAuthToken, type SignInServer } from "@/lib/oauth/types";
+import { OAuthTokenSchema, SIGN_IN_LIMITS, SIGN_IN_SERVERS, type OAuthToken, type SignInServer } from "@/lib/oauth/types";
 
 /**
  * The tokens Sign in with YouGrow's connections hold (website builder 9): `oauth_tokens/{fingerprint}`
@@ -11,7 +11,9 @@ import { OAuthTokenSchema, SIGN_IN_SERVERS, type OAuthToken, type SignInServer }
  *   connection: one field, so no composite index.
  * - A refresh token gives the next pair once: `spendRefreshToken` marks it used in a transaction and
  *   says whether a second use is a race (within the window, once, while it is unexpired) or a reuse
- *   (after it, or any use past the one race).
+ *   (after it, or any use past the one race). It also marks the token's parent: once one child of a
+ *   parent was used, using the other is a reuse too, so a copy taken in a race can't live on. A used
+ *   token is kept as long as its children may live, so that check always has it.
  * - Each row goes by the TTL policy on `ttlAt`, a Date at its expiry.
  */
 
@@ -67,17 +69,25 @@ export async function spendRefreshToken(id: string, now: Date, raceMs: number, d
     const r = snap.exists ? OAuthTokenSchema.safeParse(snap.data()) : null;
     if (!r || !r.success || r.data.kind !== "refresh") return { state: "missing" };
     const token = r.data;
+    const parentRef = token.parent ? store.collection(OAUTH_TOKENS).doc(token.parent) : null;
+    const parentSnap = parentRef ? await txn.get(parentRef) : null;
+    const pr = parentSnap?.exists ? OAuthTokenSchema.safeParse(parentSnap.data()) : null;
+    const parent = pr && pr.success ? pr.data : null;
     const expired = Date.parse(token.expiresAt) <= now.getTime();
     if (token.usedAt !== null) {
-      // One race only, so a copy replayed inside the window can't keep a chain of its own.
-      if (now.getTime() - Date.parse(token.usedAt) > raceMs || token.racedAt || expired) return { state: "reused", token };
+      // One race only, and none once a child was used, so a copy replayed inside the window can't keep a chain of its own.
+      if (now.getTime() - Date.parse(token.usedAt) > raceMs || token.racedAt || token.childUsedAt || expired) return { state: "reused", token };
       const racedAt = now.toISOString();
-      txn.update(ref, { racedAt });
+      txn.update(ref, { racedAt, ttlAt: new Date(now.getTime() + SIGN_IN_LIMITS.refreshIdleMs) });
       return { state: "race", token: { ...token, racedAt } };
     }
     if (expired) return { state: "expired" };
+    // Its parent's other child was used already: this is the copy a race gave.
+    if (parent?.childUsedAt) return { state: "reused", token };
     const usedAt = now.toISOString();
-    txn.update(ref, { usedAt });
+    // Kept while its children may live: they last at most the idle time from now.
+    txn.update(ref, { usedAt, ttlAt: new Date(Math.max(Date.parse(token.expiresAt), now.getTime() + SIGN_IN_LIMITS.refreshIdleMs)) });
+    if (parentRef && parent) txn.update(parentRef, { childUsedAt: usedAt });
     return { state: "fresh", token: { ...token, usedAt } };
   });
 }

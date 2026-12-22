@@ -17,8 +17,9 @@ import { ACCESS_TOKEN_PREFIX, CODE_PREFIX, REFRESH_TOKEN_PREFIX, SIGN_IN_LIMITS,
  * (`ygr_`), and trades a refresh token for a new pair. Only fingerprints are kept.
  *
  * - A refresh token works once. Used a second time within 30 seconds, it is two calls racing, and
- *   each gets a pair. Used again after that, or a third time, it is treated as stolen: the whole
- *   connection ends, every token with it.
+ *   each gets a pair; the app keeps one. Used again after that, or a third time, or once the other
+ *   pair's refresh token was used too, it is treated as stolen: the whole connection ends, every
+ *   token with it.
  * - A code works once. Used again while it is still in its 10 minutes, by its app with its PKCE
  *   secret, it may have been redeemed by a thief first, so the tokens its connection holds for that
  *   server end (RFC 6749 section 4.1.2). Someone who only saw the code (in browser history, or on
@@ -115,8 +116,8 @@ export function verifierMatches(verifier: string, challenge: string): boolean {
   return made.length === want.length && timingSafeEqual(made, want);
 }
 
-/** A new pair for a connection on one server; neither outlives the connection. */
-async function issuePair(key: WorkKey, clientId: string, server: SignInServer, now: Date, deps: TokenDeps): Promise<Record<string, unknown>> {
+/** A new pair for a connection on one server; neither outlives the connection. `parent` is the refresh token it replaces. */
+async function issuePair(key: WorkKey, clientId: string, server: SignInServer, now: Date, deps: TokenDeps, parent: string | null = null): Promise<Record<string, unknown>> {
   const until = Date.parse(key.expiresAt);
   const accessUntil = Math.min(now.getTime() + SIGN_IN_LIMITS.accessMs, until);
   const refreshUntil = Math.min(now.getTime() + SIGN_IN_LIMITS.refreshIdleMs, until);
@@ -126,7 +127,7 @@ async function issuePair(key: WorkKey, clientId: string, server: SignInServer, n
   await saveOAuthTokens(
     [
       { id: fingerprint(access), token: { ...base, kind: "access", expiresAt: new Date(accessUntil).toISOString() } },
-      { id: fingerprint(refresh), token: { ...base, kind: "refresh", expiresAt: new Date(refreshUntil).toISOString() } },
+      { id: fingerprint(refresh), token: { ...base, kind: "refresh", expiresAt: new Date(refreshUntil).toISOString(), parent } },
     ],
     deps.db,
   );
@@ -217,7 +218,7 @@ export async function tokenAnswer(req: Request, deps: TokenDeps = {}): Promise<R
     if (!isSignInServerOn(t.server)) return oauthError("invalid_target", "That server isn't on for this copy of YouGrow.");
     const key = await liveConnection(t.grantId, clientId, t.server, now, deps);
     if (!key) return oauthError("invalid_grant", "The connection has ended. Sign in again.");
-    const pair = await issuePair(key, clientId, t.server, now, deps);
+    const pair = await issuePair(key, clientId, t.server, now, deps, fingerprint(refresh));
     log({ severity: "INFO", message: "[oauth] tokens", event: "oauth_tokens", keyId: key.id, server: t.server, grant: use.state === "race" ? "refresh_race" : "refresh_token" });
     return answer(200, pair);
   }

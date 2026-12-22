@@ -148,6 +148,26 @@ describe("tokens", () => {
     expect(await spendRefreshToken(R1, at(1001 + SIGN_IN_LIMITS.raceMs), SIGN_IN_LIMITS.raceMs, db)).toMatchObject({ state: "reused", token: { grantId: GRANT } });
   });
 
+  it("lets one child of a raced token be used, and calls the other a reuse; keeps a used token while its children may live", async () => {
+    const db = new FakeFirestore();
+    const P = fingerprint("ygr_parent");
+    const A = fingerprint("ygr_child_a");
+    const B = fingerprint("ygr_child_b");
+    await saveOAuthTokens([{ id: P, token: aToken() }, { id: A, token: aToken({ parent: P }) }, { id: B, token: aToken({ parent: P }) }], db);
+    expect(await spendRefreshToken(A, at(1000), SIGN_IN_LIMITS.raceMs, db)).toMatchObject({ state: "fresh" });
+    expect(db.raw(OAUTH_TOKENS, P)!.childUsedAt).toBe(at(1000).toISOString());
+    expect(db.raw(OAUTH_TOKENS, A)!.ttlAt).toEqual(at(1000 + SIGN_IN_LIMITS.refreshIdleMs));
+    expect(await spendRefreshToken(B, at(2000), SIGN_IN_LIMITS.raceMs, db)).toMatchObject({ state: "reused" });
+    expect(db.raw(OAUTH_TOKENS, B)!.usedAt).toBeNull();
+    // And a token whose child was used can't race any more.
+    const Q = fingerprint("ygr_q");
+    const C = fingerprint("ygr_c");
+    await saveOAuthTokens([{ id: Q, token: aToken() }, { id: C, token: aToken({ parent: Q }) }], db);
+    expect(await spendRefreshToken(Q, at(1000), SIGN_IN_LIMITS.raceMs, db)).toMatchObject({ state: "fresh" });
+    expect(await spendRefreshToken(C, at(1001), SIGN_IN_LIMITS.raceMs, db)).toMatchObject({ state: "fresh" });
+    expect(await spendRefreshToken(Q, at(1002), SIGN_IN_LIMITS.raceMs, db)).toMatchObject({ state: "reused" });
+  });
+
   it("gives one race only, and none once the token has expired", async () => {
     const db = new FakeFirestore();
     await saveOAuthTokens([{ id: R1, token: aToken() }], db);

@@ -327,6 +327,11 @@ export const CHECK_WORDS = {
   chart_no_source: "This chart has no source line. Say where the numbers came from.",
   too_many_in_section: (n: number, section: string) => `${n} slides on ${section}. Keep it to 3 at most.`,
   house_style: (found: string) => `Dashes or stock phrases: "${found}". Say it plainly.`,
+  /** A deck in another language (RAISE_DECK_LANGUAGES_ENABLED): the checks that read English didn't run. */
+  englishOnly: "Some checks only read English, so they didn't run on this deck: words that claim more than their number, and terms on the ask slide. Read those slides for both before you send it.",
+  englishOnlyLender: "One check only reads English, so it didn't run on this pack: words that claim more than their number. Read the slides with numbers for that before you send it.",
+  /** A language whose number words the figure reader can't read yet (language.ts NOTES_NUMBERS_UNREAD). */
+  notesNumbersUnread: (language: string) => `Vizzy can't read ${language} number words yet, so it didn't compare the figures in your notes with your slides. Check each one against its source before you send it.`,
   /** Words that say more than the number behind them (claims.ts), one message a rule. */
   claim_beyond_number: {
     noun: (said: string, counts: string, noun: string) => `This slide says ${said}, but the number counts ${counts}. Say ${noun}.`,
@@ -639,6 +644,8 @@ export const CHAT_WORDS = {
   /** RAISE_NUMBERS_ENABLED: an item the readers expect that the draft couldn't show, what to do, and its link. */
   missingItem: (label: string, says: string, link?: string) => `Missing: ${label}.${says ? ` ${says}` : ""}${link ? ` (${link})` : ""}`,
   upToDate: "Every number is up to date, so no new version was saved.",
+  /** RAISE_DECK_LANGUAGES_ENABLED: a language the brand doesn't offer, with the ones it does. */
+  languagesOffered: (names: readonly string[]) => `decks here can be in ${orList(names)}. An admin adds another language in Settings › General › Languages`,
   cta: "Open deck",
   /** RAISE_REASONS_ENABLED: a fund's deck made from chat. */
   copied: (fund: string, n: number) => `Made a deck for ${fund} from the main deck, version ${n}, in the brand's default look. Read the fund with fund_read, then tune the cover, the ask and the slides about their stage and sectors with revise_raise_doc, putting the fund's fields you use in each ask and nothing else about the fund.`,

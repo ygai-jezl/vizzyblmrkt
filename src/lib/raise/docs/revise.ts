@@ -9,7 +9,8 @@ import type { Tenant } from "@/lib/types/tenant";
 import { liveProducts } from "@/lib/metrics/measureReader";
 import { isConnectorMonthsEnabled } from "@/lib/connectors/flags";
 import { MEASURE_KEYS, measureOf, readsOf, typedOnlyMeasure, windowsAt } from "@/lib/metrics/measures";
-import { buildSlide, clip, outlineSlide } from "./draft";
+import { buildSlide, clip, named, namesOfWords, outlineSlide } from "./draft";
+import { deckLanguage, isEnglishDeck } from "./language";
 import { EVIDENCE_ITEMS, EVIDENCE_KEYS } from "./evidence";
 import { allowedCurrencies, deckCurrencies } from "./currencies";
 import { isRaiseNumbersEnabled } from "./flags";
@@ -540,6 +541,9 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
   const reader: MetricReader = metricReader(ctx, { db: deps.db, ...deps.metrics, now: () => now });
   const numbersOn = isRaiseNumbersEnabled();
   const read = doc.current.slides;
+  // The deck's own language, picked when it was made (language.ts): its new numbers, words and fills follow it.
+  const lang = deckLanguage(doc.language);
+  const langCtx = isEnglishDeck(lang) ? {} : { language: lang, names: namesOfWords(doc.languageWords) };
   const work: Slide[] = [...read];
   const issues: string[] = [];
   const warnings: string[] = [];
@@ -682,6 +686,7 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
             },
             { typedBy: ctx.userId ?? "vizzy", saidInChat: true, quote: op.quote },
             now,
+            lang,
           );
           const blocks = [...s.blocks, b];
           update(id, (x) => ({ ...x, blocks, needs: settledNeeds(x.section, blocks, x.needs, doc.outline.id) }));
@@ -753,7 +758,7 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
           }
           req = { meaning: op.meaning, grain, ...(op.weeks ? { weeks: op.weeks } : {}), ...(months ? { months } : {}), ...(days ? { days } : {}), ...(productId ? { productId } : {}) };
         }
-        const f = await fillBlock(reader, req, { held: deckCurrencies(read) });
+        const f = await fillBlock(reader, named(req, langCtx), { held: deckCurrencies(read), language: langCtx.language });
         if (f.block.value === null) {
           warnings.push(CHANGE_WARNINGS.noData(op.slide, BLOCK_SHORT[op.meaning]));
           if (f.need) update(id, (x) => ({ ...x, needs: withNeed(x.needs, f.need!) }));
@@ -810,11 +815,11 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
     const fresh = await raiseContext(ctx, { audience: doc.audience, stage: doc.stage, typed: typedAbouts(work) }, { db: deps.db, loadTenant: async () => tenant, ...deps.pack, reader });
     const merged = mergeLines(doc.sources, fresh.lines);
     if (merged.sources.length > doc.sources.length) sources = merged.sources;
-    const c: TextCtx = { outline: outlineFor(doc.audience, doc.stage), pack: { ...fresh, lines: merged.lines }, reader, now, stage: doc.stage, held: deckCurrencies(read) };
+    const c: TextCtx = { outline: outlineFor(doc.audience, doc.stage), pack: { ...fresh, lines: merged.lines }, reader, now, stage: doc.stage, held: deckCurrencies(read), ...langCtx };
 
     const generate = deps.generate ?? generateJsonWithSchema;
-    const raw = await generate(revisePrompt(doc, work, tasks, c.pack, now), {
-      schema: reviseSchema(),
+    const raw = await generate(revisePrompt(doc, work, tasks, c.pack, now, lang), {
+      schema: reviseSchema(lang),
       timeoutMs: REVISE_TIMEOUT_MS,
       temperature: 0.4,
       thinkingBudget: THINKING,
@@ -852,7 +857,7 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
   let changed: NumberChange[] = [];
   let slides = work;
   if (refresh) {
-    const r = await refreshBlocks(reader, work);
+    const r = await refreshBlocks(reader, work, lang);
     slides = r.slides;
     changed = r.changed;
     warnings.push(...r.warnings);

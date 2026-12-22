@@ -82,8 +82,8 @@ describe("drafting a deck", () => {
     expect(drafted).toBe(true);
     expect(doc.current.slides.map((s) => s.section)).toEqual(sections);
     expect(doc.versions[0]).toMatchObject({ n: 1, by: "vizzy", note: "First draft by Vizzy." });
-    expect(doc.made).toMatchObject({ promptId: "raise.deck_draft", version: 4 });
-    expect(doc.current.slides[1]!.ai).toEqual({ headline: doc.current.slides[1]!.headline, points: ["Built with shop owners"], notes: doc.current.slides[1]!.notes, at: NOW.toISOString(), prompt: "raise.deck_draft@4" });
+    expect(doc.made).toMatchObject({ promptId: "raise.deck_draft", version: 5 });
+    expect(doc.current.slides[1]!.ai).toEqual({ headline: doc.current.slides[1]!.headline, points: ["Built with shop owners"], notes: doc.current.slides[1]!.notes, at: NOW.toISOString(), prompt: "raise.deck_draft@5" });
     // Pack ids only: P99 isn't a line.
     expect(doc.current.slides[1]!.sources).toEqual(["P1"]);
     expect(await readRaiseDoc(ACME, doc.id, { db })).toEqual(doc);
@@ -532,7 +532,7 @@ describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
     expect(fixPrompt).toContain("This slide says strong. Give the number plainly instead.");
     const traction = r.value.doc.current.slides[3]!;
     expect(traction.headline).toBe("Sign-ups to our launches so far");
-    expect(traction.ai?.prompt).toBe("raise.deck_revise@3");
+    expect(traction.ai?.prompt).toBe("raise.deck_revise@4");
     expect(traction.blocks.map((b) => b.meaning)).toEqual(["waitlistSignups", "waitlistSignups"]);
     expect(r.value.warnings).toContain("Vizzy changed the words on slide 4 to match its number.");
     expect(r.value.doc.made).toMatchObject({ promptId: "raise.deck_draft" });
@@ -560,7 +560,7 @@ describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
     expect(generate).toHaveBeenCalledTimes(2);
     const kept = failed.value.doc.current.slides[3]!;
     expect(renderText(kept.headline, kept.blocks)).toBe("50 teams signed up, strong demand");
-    expect(kept.ai?.prompt).toBe("raise.deck_draft@4");
+    expect(kept.ai?.prompt).toBe("raise.deck_draft@5");
 
     vi.stubEnv("RAISE_NUMBERS_ENABLED", "false");
     generate.mockReset();

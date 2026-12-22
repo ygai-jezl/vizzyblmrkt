@@ -43,10 +43,12 @@ export function deckLanguageChoices(tenant: LanguageConfig): LanguageChoice[] | 
  * language sent (else the brand's default) when the brand offers it; anything else is refused with
  * the list, so a deck is never made in a language the brand didn't choose.
  */
-export function pickDeckLanguage(tenant: LanguageConfig, raw: string | null | undefined): { ok: true; language: string } | { ok: false; offered: string[] } {
+export function pickDeckLanguage(tenant: LanguageConfig, raw: unknown): { ok: true; language: string } | { ok: false; offered: string[] } {
+  // Off, whatever was sent is ignored, even something that isn't a language at all.
   if (!isRaiseDeckLanguagesEnabled()) return { ok: true, language: DEFAULT_LOCALE };
   const offered = deckLanguagesFor(tenant);
-  if (raw === undefined || raw === null || raw === "") return { ok: true, language: offered[0]! };
-  const code = normalizeLocale(raw);
+  const asked = typeof raw === "string" ? raw.trim().slice(0, 32) : raw;
+  if (asked === undefined || asked === null || asked === "") return { ok: true, language: offered[0]! };
+  const code = typeof asked === "string" ? normalizeLocale(asked) : null;
   return code && offered.includes(code) ? { ok: true, language: code } : { ok: false, offered };
 }

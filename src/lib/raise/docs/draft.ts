@@ -364,7 +364,7 @@ export function languageRule(lang: string, audience: DeckAudience): string {
   return [
     `Plain words any business owner would use, all in ${name}: the title and every headline, point, compare cell, person line, note and need, whatever language the pack is in.`,
     `The noun a number's line gives is in English: write it in ${name}, right after its token.`,
-    `"names": one for each N ref you were given, as {"ref":"N1","name":"..."}, its name being what the number is in ${name}, as a slide would label it, at most 6 words and never a figure.`,
+    `"names": one for each N ref you were given, as {"ref":"N1","name":"..."}, its name being what the number counts in ${name}, as a slide would label it, with no period or "a week" (the slide adds its period), at most 6 words and never a figure.`,
     ...(audience === "lender" ? [`"heads": two short headings in ${name} for the ask slide, "useOfFunds" for what the money is for and "repayment" for how it repays.`] : []),
   ].join("\n- ");
 }

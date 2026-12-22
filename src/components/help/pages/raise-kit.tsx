@@ -24,6 +24,7 @@ import {
   NEW_DECK_WORDS,
   NUMBER_DIALOG,
   PDF_WORDS,
+  orList,
   PERIOD_WORDS,
   RAISE_MESSAGES,
   SLIDE_RULES,
@@ -749,7 +750,7 @@ export default function RaiseKitHelp({
           </UL>
           {slidesExport ? (
             <P>
-              In Google Slides, a deck in {andList(names(Object.keys(SCRIPT_FONT)))} uses a Noto font that has its letters, and the
+              In Google Slides, a deck in {orList(names(Object.keys(SCRIPT_FONT)))} uses a Noto font that has its letters, and the
               page says so after the save, such as: {SLIDES_WORDS.scriptFont("Japanese", SCRIPT_FONT.ja!)} Chart pictures keep the
               deck&apos;s labels when the font can draw them; otherwise they show figures with 0 to 9 and months such as 2026-08.
             </P>

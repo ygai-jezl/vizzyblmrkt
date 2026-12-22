@@ -182,6 +182,17 @@ describe("a deck in the brand's language (RAISE_DECK_LANGUAGES_ENABLED)", () => 
   });
 });
 
+describe("Vizzy's card and summary for a deck in another language", () => {
+  it("count the checks the way the deck's language writes, as the Checks tab does", async () => {
+    const slides = preSeedSlides().map((s, i) => (i === 0 ? s : { ...s, headline: "店主は毎週まる一日を在庫の数えに使っています", points: [], notes: "" }));
+    const r = await createRaiseDoc(ACME, { audience: "investor", stage: "pre_seed", title: "Acme シード前", slides, sources: [], outline: "investor_pre_seed", by: "vizzy", note: "First draft by Vizzy.", language: "ja" }, { db, now: () => NOW });
+    if (!r.ok) throw new Error(r.error);
+    const asJapanese = statusLine(r.value);
+    const asEnglish = statusLine({ ...r.value, language: undefined });
+    expect(asJapanese).not.toBe(asEnglish);
+  });
+});
+
 describe("revising a deck from chat", () => {
   it("changes the deck in view by slide number, one new version per call, and says what changed", async () => {
     const doc = await deck();

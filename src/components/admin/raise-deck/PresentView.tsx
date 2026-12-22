@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { HINT_MS, deckTarget, presentAction, slideTargets, stepTo, timerLines } from "@/lib/raise/docs/present";
 import type { DeckTheme } from "@/lib/raise/docs/theme";
 import { renderText } from "@/lib/raise/docs/text";
-import { deckDir, deckLanguage } from "@/lib/raise/docs/language";
+import { deckDir, deckLanguage, isEnglishDeck } from "@/lib/raise/docs/language";
 import type { DeckAudience, DeckStage, DeckWords, Slide } from "@/lib/raise/docs/types";
 import { PRESENT_WORDS } from "@/lib/raise/docs/words";
 import { DeckFonts } from "./DeckFonts";
@@ -132,7 +132,7 @@ export function PresentView({ slides, theme, title, audience, stage, version, pe
       </div>
       {notes ? (
         <div className="max-h-[30vh] overflow-y-auto border-t border-white/15 px-6 py-3">
-          <p lang={said ? deckLanguage(language) : "en"} dir={said ? deckDir(language) : "ltr"} className="whitespace-pre-wrap text-base leading-relaxed">{said || PRESENT_WORDS.noNotes}</p>
+          <p {...(isEnglishDeck(language) ? {} : said ? { lang: deckLanguage(language), dir: deckDir(language) } : { lang: "en", dir: "ltr" })} className="whitespace-pre-wrap text-base leading-relaxed">{said || PRESENT_WORDS.noNotes}</p>
         </div>
       ) : null}
       <div className="flex flex-wrap items-center gap-2 border-t border-white/15 px-4 py-2 text-sm">

@@ -95,6 +95,8 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
   const slide = slides[index] ?? slides[0]!;
 
   const checks = useMemo(() => deckChecks({ audience: view.audience, slides, language: view.language }), [view.audience, view.language, slides]);
+  // A deck in another language names its title's language and direction; an English deck's title is as before.
+  const titleLanguage = view.language === "en" ? {} : { lang: view.language, dir: view.dir };
   const talk = useMemo(() => {
     const per = slides.map((s) => wordsOf(s, view.language));
     const words = per.reduce((n, w) => n + w, 0);
@@ -338,14 +340,13 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
           <input
             aria-label={STUDIO_WORDS.deckName}
             value={title}
-            lang={view.language}
-            dir={view.dir}
+            {...titleLanguage}
             maxLength={L.title}
             onChange={(e) => setTitle(e.target.value)}
             className="min-w-[12rem] flex-1 rounded-md border border-transparent px-2 py-1 text-lg font-semibold hover:border-neutral-300 focus:border-neutral-400 dark:bg-transparent dark:hover:border-neutral-700"
           />
         ) : (
-          <h1 lang={view.language} dir={view.dir} className="min-w-[12rem] flex-1 text-lg font-semibold">{title}</h1>
+          <h1 {...titleLanguage} className="min-w-[12rem] flex-1 text-lg font-semibold">{title}</h1>
         )}
         <span className="rounded-full border border-neutral-300 px-2 py-0.5 text-xs dark:border-neutral-700">{view.kindLabel}</span>
         {view.languageName ? (

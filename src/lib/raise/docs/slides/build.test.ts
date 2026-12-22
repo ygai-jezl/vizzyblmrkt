@@ -255,6 +255,19 @@ describe("building a Google Slides copy", () => {
       expect(linesFor("店舗の在庫を数える", 20, 1000, 0.55)).toBe(1);
     });
 
+    it("measures Cyrillic capitals as wide as Latin ones, so a capital headline's box is tall enough", () => {
+      const bold = boldThemeFor(input);
+      const long = Array.from({ length: 4 }, () => "владельцы магазинов теряют целый рабочий день каждую неделю").join(" ");
+      const ru = build([slide({ layout: "three_points", headline: long, points: ["Один"] })], { theme: bold, language: "ru" });
+      const upper = long.toLocaleUpperCase("ru");
+      expect(texts(ru.requests)).toContain(upper);
+      // The same words in Latin letters, letter for letter.
+      const same = long.split(" ").map((w) => "x".repeat(w.length)).join(" ");
+      const latin = build([slide({ layout: "three_points", headline: same, points: ["One"] })], { theme: bold });
+      const h = (out: typeof ru, text: string) => textBox(out.requests, text).shape!.elementProperties.size.height.magnitude;
+      expect(h(ru, upper)).toBe(h(latin, same.toUpperCase()));
+    });
+
     it("writes capitals by the deck's language on Bold, and the footer with no English words", () => {
       const bold = boldThemeFor(input);
       const tr = build([slide({ layout: "three_points", headline: "istanbul dükkanları", points: ["Bir"] })], { theme: bold, language: "tr" });

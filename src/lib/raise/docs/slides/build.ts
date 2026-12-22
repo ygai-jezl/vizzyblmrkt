@@ -23,7 +23,8 @@ import { SLIDES_WORDS } from "../words";
  *
  * A deck in another language (RAISE_DECK_LANGUAGES_ENABLED) fills its captions, labels, lender
  * headings and footer in it, and puts capitals in its own case rules. A right to left deck's text
- * runs right to left inside each box; the layout stays as it is (the corner and footer too).
+ * runs right to left inside each box; the layout stays as it is (the corner and footer too), where
+ * the studio, Present and the PDF run parts side by side from the right (SlideView.tsx).
  *
  * Object ids are "yg" with the slide's number and the element's, 5 to 50 characters as Slides asks.
  */
@@ -172,7 +173,8 @@ export function linesFor(text: string, size: number, width: number, em: number):
 }
 
 function textEl(t: Omit<TextEl, "kind" | "box">, x: number, y: number, w: number): TextEl {
-  const em = t.text === t.text.toUpperCase() && /[A-Z]/.test(t.text) ? CHAR_EM.upper : t.weight >= 600 ? CHAR_EM.bold : CHAR_EM.regular;
+  // Capitals in any cased script (Latin, Cyrillic, Greek) take the wider measure.
+  const em = t.text === t.text.toUpperCase() && /\p{Lu}/u.test(t.text) ? CHAR_EM.upper : t.weight >= 600 ? CHAR_EM.bold : CHAR_EM.regular;
   const lines = linesFor(t.text, t.size, w, em);
   return { kind: "text", ...t, box: { x, y, w, h: lines * t.size * t.lineHeight } };
 }

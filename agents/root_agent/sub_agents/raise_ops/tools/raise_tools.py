@@ -172,7 +172,8 @@ def revise_raise_doc(
         launch: "number" for a launch's number: the launch's name as get_raise_doc lists it.
         product: "number" for a product's number: the product's name as get_raise_doc lists it.
         name: "typed_number": what the number is, such as "Monthly sales". "number": only in a deck
-            that isn't in English, the number's name in the deck's language.
+            that isn't in English, what the number counts in the deck's language, with no period
+            (the slide adds it).
         value: "typed_number" only: the number exactly as the person said it.
         unit: "typed_number" only: "count", "money", "percent" or "share".
         currency: "typed_number" money only: GBP, USD or EUR, or a code in get_raise_doc's

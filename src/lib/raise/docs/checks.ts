@@ -79,10 +79,29 @@ export function figuresInLanguage(text: string, lang: string): WrittenFigure[] {
   for (const f of capFigureReadingsIn(plain)) {
     const written = plain.slice(f.at, f.end).trim();
     const year = f.readings.length === 1 && isYearReading(f.readings[0]!, written, lang);
-    if (!written || year || out.some((x) => x.text === written)) continue;
+    if (!written || year || insideAWord(plain, f.at, f.end) || out.some((x) => x.text === written)) continue;
     out.push({ text: written, values: f.readings.map((r) => r.value) });
   }
   return out;
+}
+
+/** Letters of the scripts that write words with spaces between them, where a digit inside a word is part of a name. */
+const SPACED_LETTER = /[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}_]/u;
+
+/**
+ * A figure that is part of a word or a ratio, not a figure: "B2B", "Q3", "COVID19", "24/7", as
+ * English's NUMBER_RE leaves them. Only spaced scripts count as a word around it: Japanese and
+ * Chinese write a figure straight after a word ("毎週6時間").
+ */
+function insideAWord(text: string, at: number, end: number): boolean {
+  let s = at;
+  let e = end;
+  while (s < e && /\s/u.test(text[s]!)) s += 1;
+  while (e > s && /\s/u.test(text[e - 1]!)) e -= 1;
+  const before = text[s - 1] ?? "";
+  const after = text[e] ?? "";
+  if (SPACED_LETTER.test(before) || SPACED_LETTER.test(after)) return true;
+  return (before === "/" && /\p{N}/u.test(text[s - 2] ?? "")) || (after === "/" && /\p{N}/u.test(text[e + 1] ?? ""));
 }
 
 /** A year, not a figure: four digits on their own, from 1900 to 2100, or a Thai year (2443 to 2643). */

@@ -130,6 +130,15 @@ describe("checks in a deck's language", () => {
     expect(deckChecks({ audience: "investor", slides: off, language: "de" }).filter((c) => c.code === "number_in_notes").map((c) => c.message)).toEqual([CHECK_WORDS.number_in_notes("2,5 Mio. €")]);
   });
 
+  it("doesn't take a figure inside a word or a ratio for a number, in a spaced script", () => {
+    expect(figuresInLanguage("Une plateforme B2B pour le Q3, ouverte 24/7", "fr")).toEqual([]);
+    expect(figuresInLanguage("Für COVID19 und K8s", "de")).toEqual([]);
+    expect(codes(deckIn(1, { headline: "Une plateforme B2B pour les petites boutiques" }), "fr")).not.toContain("number_no_source");
+    expect(figuresInLanguage("Nous avons 320 boutiques", "fr").map((f) => f.text)).toEqual(["320"]);
+    expect(figuresInLanguage("毎週6時間", "ja").map((f) => f.text)).toEqual(["6"]);
+    expect(figuresInLanguage("1 500 000 £GB levés", "fr").map((f) => f.values)).not.toEqual([]);
+  });
+
   it("sees a figure typed into a slide in any language, but not a year", () => {
     const d = deckIn(1, { headline: "店主は毎週6時間を在庫に使っています" });
     expect(codes(d, "ja")).toContain("number_no_source");

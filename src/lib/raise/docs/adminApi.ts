@@ -375,7 +375,7 @@ const NewDeckBody = z.object({
   title: z.string().trim().max(L.title).optional(),
   brief: z.string().trim().max(1500).optional(),
   /** RAISE_DECK_LANGUAGES_ENABLED: one of the brand's languages, or English; ignored while off. */
-  language: z.string().trim().max(16).optional(),
+  language: z.unknown().optional(),
 });
 
 /** New deck: the plan, the draft limit, the 20 deck limit, then one draft. */

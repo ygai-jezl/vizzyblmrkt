@@ -63,6 +63,7 @@ describe("the languages a deck can be in", () => {
   it("make every deck English while off, whatever is asked", () => {
     expect(pickDeckLanguage(FRENCH, "ja")).toEqual({ ok: true, language: "en" });
     expect(pickDeckLanguage(FRENCH, "zz")).toEqual({ ok: true, language: "en" });
+    for (const odd of [42, { code: "fr" }, "x".repeat(200)]) expect(pickDeckLanguage(FRENCH, odd)).toEqual({ ok: true, language: "en" });
   });
 
   it("start on the brand's default, take one it offers, and refuse any other with the list", () => {
@@ -70,6 +71,8 @@ describe("the languages a deck can be in", () => {
     expect(pickDeckLanguage(FRENCH, undefined)).toEqual({ ok: true, language: "fr" });
     expect(pickDeckLanguage(FRENCH, "")).toEqual({ ok: true, language: "fr" });
     expect(pickDeckLanguage(FRENCH, "ja")).toEqual({ ok: true, language: "ja" });
+    expect(pickDeckLanguage(FRENCH, " en-US ")).toEqual({ ok: true, language: "en" });
+    for (const odd of [42, { code: "fr" }, "x".repeat(200)]) expect(pickDeckLanguage(FRENCH, odd)).toMatchObject({ ok: false });
     expect(pickDeckLanguage(FRENCH, "EN")).toEqual({ ok: true, language: "en" });
     expect(pickDeckLanguage(FRENCH, "de")).toEqual({ ok: false, offered: ["fr", "ja", "ar", "en"] });
     expect(pickDeckLanguage(FRENCH, "klingon")).toEqual({ ok: false, offered: ["fr", "ja", "ar", "en"] });

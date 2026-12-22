@@ -18,7 +18,7 @@ export function deckLanguage(raw: string | null | undefined): string {
 /** True for an English deck, or one with no language: the code paths that read English run. */
 export const isEnglishDeck = (lang: string | null | undefined) => deckLanguage(lang) === DEFAULT_LOCALE;
 
-/** Which way the deck's words run: right to left for Arabic. Layouts are not mirrored. */
+/** Which way the deck's words run: right to left for Arabic. On screen, parts side by side follow it; the Slides copy keeps its layout. */
 export const deckDir = (lang: string | null | undefined): "ltr" | "rtl" => localeInfo(deckLanguage(lang)).dir;
 
 /** The language's English name, as Settings › Languages lists it ("French"), for the admin screens. */
@@ -54,7 +54,7 @@ export function wordsInLanguage(text: string, lang: string): number {
  */
 export const NOTES_NUMBERS_UNREAD: ReadonlySet<string> = new Set(["hi", "mr", "bn", "ta", "te", "th"]);
 
-/** Languages where a spaced dash is grammar ("Москва — столица"), so the dash check leaves it. */
+/** Languages where a spaced dash is grammar (between subject and predicate, as in Russian), so the dash check leaves it. */
 export const DASH_IS_GRAMMAR: ReadonlySet<string> = new Set(["ru", "uk"]);
 
 /** Checks that read English words, so they run on English decks only. */

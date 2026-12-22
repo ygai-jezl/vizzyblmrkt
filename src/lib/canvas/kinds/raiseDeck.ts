@@ -46,7 +46,7 @@ const RaiseDeckInput = z.object({
   stage: z.enum(INVESTOR_STAGES).optional(),
   title: z.string().trim().max(L.title).optional(),
   /** draft (RAISE_DECK_LANGUAGES_ENABLED): one of the brand's languages or English; left out, the brand's default. Ignored while off. */
-  language: z.string().trim().max(16).optional(),
+  language: z.unknown().optional(),
   /** revise: the version Vizzy read. Needed for any change that names a slide by its place in it. */
   baseVersion: z.number().int().min(1).optional(),
   note: z.string().trim().max(L.note).optional(),
@@ -79,7 +79,7 @@ export function deckCard(doc: RaiseDoc): CanvasCard {
       { label: "version", value: doc.version, labelFirst: true },
       { label: "needs", value: slides.filter((s) => s.needs.length > 0).length },
     ],
-    warnings: deckChecks({ audience: doc.audience, slides }).length,
+    warnings: deckChecks({ audience: doc.audience, slides, language: doc.language }).length,
     note: CARD_NOTE,
     cta: CHAT_WORDS.cta,
   };
@@ -94,7 +94,7 @@ export function statusLine(doc: RaiseDoc, menu?: Drafted["menu"], now: Date = ne
   const slides = doc.current.slides;
   const waiting = slides.filter((s) => s.needs.length > 0).length;
   const what = [...new Set(slides.flatMap((s) => s.needs.map((n) => n.text)))].slice(0, 6).join(", ");
-  const checks = deckChecks({ audience: doc.audience, slides }).length;
+  const checks = deckChecks({ audience: doc.audience, slides, language: doc.language }).length;
   const asks: string[] = [];
   if (menu) {
     const view = evidenceView(menu.evidence, menu.measures, { now, canEdit });

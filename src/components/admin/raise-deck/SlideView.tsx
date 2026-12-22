@@ -81,7 +81,9 @@ export function needWords(need: SlideNeed, row: EvidenceViewRow | null, audience
  * the last slide only a small footer with the version and its date. Needs callouts show in the
  * studio only, never in Present, the PDF or a thumbnail. No hooks, so it renders anywhere (the
  * print root, tests). The slide carries its language and direction, so Arabic runs right to left
- * inside each box; the layout itself isn't mirrored. A Needs callout is the studio's, in English.
+ * inside each box, and parts side by side (columns, a chart beside its figure) run from the right
+ * too, as the browser lays out a right to left row. The Google Slides copy keeps the layout (build.ts),
+ * as the Raise kit help page says. A Needs callout is the studio's, in English.
  */
 export function SlideView({ slide, theme: deckTheme, n, total, title, audience, stage, mode, version, now = new Date(), monthRows = false, onDismissNeed, askVizzy = false, evidence, onNeedAction, language, languageWords }: SlideViewProps) {
   const Layout = LAYOUT[slide.layout] ?? Statement;

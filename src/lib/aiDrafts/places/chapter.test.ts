@@ -30,7 +30,7 @@ async function write(db: FakeFirestore, id: string) {
   const made = (await learnedFor(person, "ebook")).stamp as LoopStamp;
   return keepDraft(person, { id: chapterDraftId(PLAN, id), kind: "ebook", parts: chapterParts(chapter(id, "generated", AI_BODY)), made, workspaceId: "ws_1", planId: PLAN, chapterId: id }, deps(db));
 }
-const edited = (id: string): EbookOp => ({ op: "replace_chapter_body", chapterId: id, html: TEAM_BODY }) as EbookOp;
+const edited = (id: string): EbookOp => ({ op: "replace_chapter_body", chapterId: id, bodyHtml: TEAM_BODY });
 
 beforeEach(() => {
   clock = 0;

@@ -25,13 +25,17 @@ const answering = (body: unknown, init: ResponseInit = {}) =>
   vi.fn(async () => new Response(typeof body === "string" ? body : JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" }, ...init }));
 
 const db = () => new FakeFirestore() as unknown as FirestoreLike;
+/** Everyone's fresh reads under their cap. */
+const OPEN = { pageReadsFull: async () => false };
 
 describe("an app id that is its own page's address", () => {
   it("is https with a path, and nothing the draft rules out", () => {
     expect(isClientDocumentId(ID)).toBe(true);
-    expect(isClientDocumentId("https://editor.example.test:8443/oauth/client.json")).toBe(true);
+    expect(isClientDocumentId("https://editor.example.test:443/oauth/client.json")).toBe(true);
     for (const bad of [
       "http://editor.example.test/oauth/client.json",
+      "https://editor.example.test:8443/oauth/client.json",
+      "https://editor.example.test:6379/oauth/client.json",
       "https://editor.example.test",
       "https://editor.example.test/",
       "https://editor.example.test?x=1",
@@ -107,6 +111,8 @@ describe("reading an app's own page", () => {
       answering(page(), { status: 302, headers: { location: "https://elsewhere.example.test/" } }),
       answering(JSON.stringify({ ...page(), pad: "x".repeat(SIGN_IN_LIMITS.appPageBytes) })),
       answering("<html>not json</html>"),
+      answering(page(), { headers: { "content-type": "text/plain" } }),
+      answering(page(), { headers: {} }),
       vi.fn(async () => {
         throw new Error("ssrf_blocked:10.0.0.1");
       }),
@@ -116,6 +122,12 @@ describe("reading an app's own page", () => {
     ];
     for (const fetchPage of cases) {
       expect(await readClientDocument(ID, { fetchPage })).toEqual({ ok: false, why: "app_page_unreadable" });
+    }
+  });
+
+  it("takes JSON sent as application/json or a +json type, with parameters", async () => {
+    for (const type of ["application/json; charset=utf-8", "Application/JSON", "application/oauth-client+json"]) {
+      expect((await readClientDocument(ID, { fetchPage: answering(page(), { headers: { "content-type": type } }) })).ok, type).toBe(true);
     }
   });
 
@@ -130,22 +142,34 @@ describe("finding the app an id names", () => {
   it("reads an app's page once and keeps it a day", async () => {
     const store = db();
     const fetchPage = answering(page());
-    const first = await findClient(ID, { db: store, fetchPage, now: () => T0 });
+    const first = await findClient(ID, { ...OPEN, db: store, fetchPage, now: () => T0 });
     expect(first.ok).toBe(true);
     expect((await getOAuthClient(ID, store))?.kind).toBe("document");
-    await findClient(ID, { db: store, fetchPage, now: later(SIGN_IN_LIMITS.appPageKeepMs - 1) });
+    await findClient(ID, { ...OPEN, db: store, fetchPage, now: later(SIGN_IN_LIMITS.appPageKeepMs - 1) });
     expect(fetchPage).toHaveBeenCalledTimes(1);
     const changed = answering(page({ client_name: "Renamed Editor" }));
-    const after = await findClient(ID, { db: store, fetchPage: changed, now: later(SIGN_IN_LIMITS.appPageKeepMs) });
+    const after = await findClient(ID, { ...OPEN, db: store, fetchPage: changed, now: later(SIGN_IN_LIMITS.appPageKeepMs) });
     expect(changed).toHaveBeenCalledTimes(1);
     expect(after.ok && after.client.name).toBe("Renamed Editor");
   });
 
   it("refuses when the page can't be read again, even with an older copy kept", async () => {
     const store = db();
-    await findClient(ID, { db: store, fetchPage: answering(page()), now: () => T0 });
-    const r = await findClient(ID, { db: store, fetchPage: answering(page(), { status: 500 }), now: later(SIGN_IN_LIMITS.appPageKeepMs + 1) });
+    await findClient(ID, { ...OPEN, db: store, fetchPage: answering(page()), now: () => T0 });
+    const r = await findClient(ID, { ...OPEN, db: store, fetchPage: answering(page(), { status: 500 }), now: later(SIGN_IN_LIMITS.appPageKeepMs + 1) });
     expect(r).toEqual({ ok: false, why: "app_page_unreadable" });
+  });
+
+  it("past everyone's cap of fresh reads, uses a kept copy of any age, else waits, and reads nothing", async () => {
+    const store = db();
+    await findClient(ID, { ...OPEN, db: store, fetchPage: answering(page()), now: () => T0 });
+    const fetchPage = answering(page({ client_name: "Renamed Editor" }));
+    const full = { pageReadsFull: async () => true };
+    const kept = await findClient(ID, { ...full, db: store, fetchPage, now: later(SIGN_IN_LIMITS.appPageKeepMs * 30) });
+    expect(kept.ok && kept.client.name).toBe("Example Editor");
+    const other = "https://other.example.test/oauth/client.json";
+    expect(await findClient(other, { ...full, db: store, fetchPage, now: () => T0 })).toEqual({ ok: false, why: "app_pages_busy" });
+    expect(fetchPage).not.toHaveBeenCalled();
   });
 
   it("finds an app that registered itself by its id, and nothing else", async () => {
@@ -155,7 +179,7 @@ describe("finding the app an id names", () => {
       store,
     );
     const fetchPage = answering(page());
-    expect((await findClient("ygc_abcdefghijklmnopqrst", { db: store, fetchPage })).ok).toBe(true);
+    expect((await findClient("ygc_abcdefghijklmnopqrst", { ...OPEN, db: store, fetchPage })).ok).toBe(true);
     expect(await findClient("ygc_bbbbbbbbbbbbbbbbbbbb", { db: store, fetchPage })).toEqual({ ok: false, why: "unknown_app" });
     expect(await findClient("some-app", { db: store, fetchPage })).toEqual({ ok: false, why: "unknown_app" });
     expect(await findClient(undefined, { db: store, fetchPage })).toEqual({ ok: false, why: "unknown_app" });

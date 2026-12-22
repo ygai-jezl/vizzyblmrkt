@@ -21,6 +21,9 @@ export const SIGN_IN_LIMITS = {
   appPageBytes: 5_000,
   appPageMs: 5_000,
   appPageKeepMs: 24 * 60 * 60_000,
+  /** Apps' pages read fresh, by everyone, a minute and an hour: past them a kept copy of any age is used, else none. */
+  appPageReadsMinute: 60,
+  appPageReadsHour: 600,
   /** An app that registered itself and that nobody signed in with. */
   unusedAppMs: 24 * 60 * 60_000,
   /** Live connections, apart from the key caps. */

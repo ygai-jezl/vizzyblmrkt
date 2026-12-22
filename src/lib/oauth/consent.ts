@@ -52,6 +52,7 @@ export interface ConsentDeps {
   db?: FirestoreLike;
   now?: () => Date;
   fetchPage?: AppPageFetcher;
+  pageReadsFull?: () => Promise<boolean>;
   log?: (line: Record<string, unknown>) => void;
   /** Work's scope for the brand (tests pass their own). */
   scopeFor?: (ctx: TenantContext) => ReturnType<typeof workScopeFor>;

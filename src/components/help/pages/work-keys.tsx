@@ -779,6 +779,7 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
                 [PAGE_REFUSALS.unknown_app, PAGE_REFUSAL_NEXT],
                 [PAGE_REFUSALS.app_page_unreadable, PAGE_REFUSAL_NEXT],
                 [PAGE_REFUSALS.app_page_wrong, PAGE_REFUSAL_NEXT],
+                [PAGE_REFUSALS.app_pages_busy, "Wait a few minutes, then connect the app again."],
                 [PAGE_REFUSALS.bad_return, PAGE_REFUSAL_NEXT],
                 [PAGE_REFUSALS.bad_request, "Go back to your app and connect it again. The line under it is for the app's maker: send it to them if it keeps happening."],
                 [ALLOW_REFUSALS.request_gone, "Go back to your app and connect it again."],

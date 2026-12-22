@@ -44,7 +44,8 @@ const query = (over: AuthorizeQuery = {}): AuthorizeQuery => ({
   ...over,
 });
 
-const check = (q: AuthorizeQuery) => checkAuthorizeRequest(q, { origins: ORIGINS, issuer: ISSUER }, { db: w.control, now: () => new Date(T0), fetchPage: async () => new Response("", { status: 404 }) });
+const check = (q: AuthorizeQuery) =>
+  checkAuthorizeRequest(q, { origins: ORIGINS, issuer: ISSUER }, { db: w.control, now: () => new Date(T0), fetchPage: async () => new Response("", { status: 404 }), pageReadsFull: async () => false });
 
 function on(): void {
   vi.stubEnv("WORK_ENABLED", "true");
@@ -77,6 +78,12 @@ describe("checking a sign in request", () => {
       expect(r.ok, String(client_id)).toBe(false);
       expect(r).not.toHaveProperty("back");
     }
+  });
+
+  it("never takes an app page on this copy's own address, whatever it says", async () => {
+    const own = `${ISSUER}/api/v2/anything.json`;
+    await saveClientDocument(documentApp({ clientId: own, host: new URL(ISSUER).hostname }), w.control);
+    expect(await check(query({ client_id: own }))).toEqual({ ok: false, page: "unknown_app" });
   });
 
   it("shows the error page and sends nothing back for a return address the app didn't register", async () => {

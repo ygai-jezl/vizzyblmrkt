@@ -202,7 +202,7 @@ describe("Allow", () => {
   it("refuses when the app's page can't be read any more, or the server was turned off", async () => {
     const request = await open();
     w.control.seed("oauth_clients", fingerprint(APP_ID), { ...app, createdAt: "2026-11-18T09:00:00.000Z", ttlAt: new Date(T0) });
-    expect(await consent(allow(request), session(PEOPLE.nina), ISSUER, { ...deps(), fetchPage: async () => new Response("", { status: 500 }) })).toMatchObject({ ok: false, error: "request_gone" });
+    expect(await consent(allow(request), session(PEOPLE.nina), ISSUER, { ...deps(), fetchPage: async () => new Response("", { status: 500 }), pageReadsFull: async () => false })).toMatchObject({ ok: false, error: "request_gone" });
     await saveClientDocument(app, w.control);
     const other = await open();
     vi.stubEnv("SITES_MCP_ENABLED", "false");

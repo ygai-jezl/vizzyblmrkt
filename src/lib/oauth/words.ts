@@ -7,7 +7,7 @@ import type { SignInServer } from "./types";
  */
 
 /** Why a sign in link shows the error page and sends nothing back to the app. */
-export type PageRefusal = "unknown_app" | "app_page_unreadable" | "app_page_wrong" | "bad_return" | "bad_state" | "bad_request" | "too_many" | "unavailable";
+export type PageRefusal = "unknown_app" | "app_page_unreadable" | "app_page_wrong" | "app_pages_busy" | "bad_return" | "bad_state" | "bad_request" | "too_many" | "unavailable";
 
 export const PAGE_REFUSAL_TITLE = "This sign in link can't be used";
 
@@ -15,6 +15,7 @@ export const PAGE_REFUSALS: Record<PageRefusal, string> = {
   unknown_app: "YouGrow doesn't know the app that sent you here, so it sent nothing back.",
   app_page_unreadable: "YouGrow couldn't read the page where the app says who it is, so it sent nothing back.",
   app_page_wrong: "The page where the app says who it is doesn't match how it asked to sign in, so YouGrow sent nothing back.",
+  app_pages_busy: "YouGrow is reading too many apps' pages just now, so it sent nothing back. Try again in a few minutes.",
   bad_return: "The app asked YouGrow to send you back to an address it didn't register, so YouGrow sent nothing back.",
   bad_state: "The app's sign in link is longer than YouGrow takes, so it sent nothing back.",
   bad_request: "The app's sign in link asks for something YouGrow doesn't do, so it sent nothing back.",

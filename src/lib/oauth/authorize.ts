@@ -4,7 +4,7 @@ import { findSignInConnection } from "@/lib/tenant/workKeys";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { brandMayWriteBack } from "@/lib/work/keys/service";
 import { keyPermissions, WORK_KEY_LIMITS } from "@/lib/work/keys/types";
-import { findClient, type AppPageFetcher } from "./clientMetadata";
+import { findClient, isClientDocumentId, type AppPageFetcher } from "./clientMetadata";
 import { isLoopbackHost, redirectHost, redirectMatches } from "./redirects";
 import { isSignInServerOn, serverOfResource, serversOfScope } from "./resources";
 import { REQUEST_PREFIX, SIGN_IN_LIMITS, SIGN_IN_SERVERS, fingerprint, newSecret, type OAuthClient, type SignInServer } from "./types";
@@ -45,6 +45,20 @@ export interface AuthorizeDeps {
   db?: FirestoreLike;
   now?: () => Date;
   fetchPage?: AppPageFetcher;
+  pageReadsFull?: () => Promise<boolean>;
+}
+
+/** Whether an app id is a page on one of this copy's own addresses: never an app's, whatever it says. */
+function onThisCopy(clientId: string, origins: readonly string[]): boolean {
+  if (!isClientDocumentId(clientId)) return false;
+  const host = new URL(clientId).hostname.toLowerCase();
+  return origins.some((o) => {
+    try {
+      return new URL(o).hostname.toLowerCase() === host;
+    } catch {
+      return false;
+    }
+  });
 }
 
 const CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
@@ -71,7 +85,7 @@ export function backTo(redirectUri: string, params: Record<string, string>, stat
  */
 export async function checkAuthorizeRequest(q: AuthorizeQuery, o: { origins: readonly string[]; issuer: string }, deps: AuthorizeDeps = {}): Promise<AuthorizeCheck> {
   const clientId = once(q, "client_id");
-  if (clientId.repeated || !clientId.value) return { ok: false, page: "unknown_app" };
+  if (clientId.repeated || !clientId.value || onThisCopy(clientId.value, o.origins)) return { ok: false, page: "unknown_app" };
   const found = await findClient(clientId.value, deps);
   if (!found.ok) return { ok: false, page: found.why };
   const client = found.client;

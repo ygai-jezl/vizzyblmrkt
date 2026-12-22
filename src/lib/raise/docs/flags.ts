@@ -57,6 +57,16 @@ export function isRaiseSlidesExportEnabled(): boolean {
  * (language.ts). Off, a language sent with a request is ignored, every new deck is English, and
  * every prompt is byte for byte as before; a deck saved in another language still draws in it.
  */
+/**
+ * What Vizzy's chat envelope says about decks in the brand's language (`raiseDeckLanguages`): "1"
+ * while on; "" while Vizzy's deck tools are on and this isn't, so a chat that had it loses it;
+ * nothing while those tools are off.
+ */
+export function deckLanguagesForVizzy(): string | undefined {
+  if (!isVizzyRaiseEnabled()) return undefined;
+  return isRaiseDeckLanguagesEnabled() ? "1" : "";
+}
+
 export function isRaiseDeckLanguagesEnabled(): boolean {
   return isRaiseKitEnabled() && isContentLanguageEnabled() && process.env.RAISE_DECK_LANGUAGES_ENABLED === "true";
 }

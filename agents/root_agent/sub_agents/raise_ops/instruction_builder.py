@@ -8,7 +8,9 @@ on and the brand granted the Raise kit; "" clears it), and Investors that fit on
 sends `raiseRoomQuestions` "1" (ROOM_QUESTIONS_ENABLED, the Raise kit and room_chat), and Your data
 room only while it sends `raiseRoom` "1" (RAISE_ROOM_VIZZY_ENABLED and the Raise kit), and Application
 drafts only while it sends `raiseApplications` "1" (RAISE_APPLICATIONS_ENABLED and the Raise kit), with Cap table
-figures in application drafts only while it sends `raiseCapTable` "1" too (RAISE_CAP_TABLE_ENABLED). Appends what the brand told Vizzy about its
+figures in application drafts only while it sends `raiseCapTable` "1" too (RAISE_CAP_TABLE_ENABLED). Decks are in their own language,
+with the Language section that says so, only while it sends `raiseDeckLanguages` "1" (RAISE_DECK_LANGUAGES_ENABLED); otherwise the
+instruction says decks are in English, word for word as before. Appends what the brand told Vizzy about its
 business when the root has it cached (context/business_profile.py). Pure / ADK-free (ReadonlyContext stays under TYPE_CHECKING), so it's
 unit-testable without ADK.
 """
@@ -24,6 +26,7 @@ from .prompts.instruction import (
     RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION,
     RAISE_CAP_TABLE_INSTRUCTION,
     RAISE_OPS_INSTRUCTION,
+    RAISE_OPS_INSTRUCTION_DECK_LANGUAGES,
     RAISE_REASONS_INSTRUCTION,
     RAISE_ROOM_INSTRUCTION,
     RAISE_ROOM_QUESTIONS_INSTRUCTION,
@@ -73,6 +76,11 @@ def cap_table_applications_on(state: "dict | None") -> bool:
     return applications_on(state) and (state or {}).get("raiseCapTable") == "1"
 
 
+def deck_languages_on(state: "dict | None") -> bool:
+    """Decks are in their own language: the app sends `raiseDeckLanguages` "1", or "" once they aren't."""
+    return (state or {}).get("raiseDeckLanguages") == "1"
+
+
 def build_raise_ops_instruction(ctx: "ReadonlyContext") -> str:
     """ADK invokes this each turn."""
     state = getattr(ctx, "state", None) if ctx else None
@@ -81,7 +89,7 @@ def build_raise_ops_instruction(ctx: "ReadonlyContext") -> str:
     directive = language_directive(locale)
     if directive:
         parts.append(directive)
-    parts.append(RAISE_OPS_INSTRUCTION)
+    parts.append(RAISE_OPS_INSTRUCTION_DECK_LANGUAGES if deck_languages_on(state) else RAISE_OPS_INSTRUCTION)
     # Cap table figures stay in the chat, on every turn (its own block in prompts/instruction.py).
     parts.append(RAISE_CAP_TABLE_INSTRUCTION)
     if reasons_on(state):

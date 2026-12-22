@@ -47,6 +47,23 @@ def test_draft_posts_a_draft_with_only_what_was_given_and_the_token(monkeypatch)
     assert out == {"status": "success", "docId": "rd_abcdefghij12", "version": 3, "url": "/admin/raise/rd_abcdefghij12", "card": CARD, "warnings": [], "message": "Saved version 3."}
 
 
+def test_draft_sends_a_language_code_only(monkeypatch):
+    # RAISE_DECK_LANGUAGES_ENABLED: the app checks the brand offers it and ignores it while off.
+    calls = _capture(monkeypatch)
+    rc.draft({"ctxToken": "tok"}, "investor", "seed", "", "", " FR ")
+    assert calls[0]["payload"]["language"] == "fr"
+    for said in ("", "French", "fra", "f", "fr-FR", "1a"):
+        calls.clear()
+        rc.draft({"ctxToken": "tok"}, "investor", "seed", "", "", said)
+        assert "language" not in calls[0]["payload"], said
+
+
+def test_a_number_carries_its_name_for_a_deck_in_another_language():
+    # The app uses it only in a deck that isn't in English.
+    assert rc.build_op("number", slide=4, meaning="waitlistSignups", weeks=12, name=" Inscriptions ") == {"change": "number", "slide": 4, "meaning": "waitlistSignups", "weeks": 12, "name": "Inscriptions"}
+    assert "name" not in rc.build_op("number", slide=4, meaning="waitlistSignups", weeks=12)
+
+
 def test_a_lender_pack_never_carries_a_stage(monkeypatch):
     calls = _capture(monkeypatch)
     rc.draft({"ctxToken": "tok"}, "lender", "seed", "Fernhill stock loan")

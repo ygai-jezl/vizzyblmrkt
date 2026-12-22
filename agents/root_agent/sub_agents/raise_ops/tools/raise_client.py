@@ -272,7 +272,11 @@ def _doc_id(state: "dict | None", doc_id: str) -> str:
     return (doc_id or "").strip() or str((state or {}).get("raiseDocId") or "")
 
 
-def draft(state: "dict | None", audience: str, stage: str = "", title: str = "", brief: str = "") -> dict:
+# A deck's language as the app takes it: two lower case letters ("fr", "ja", "en").
+_LANGUAGE_CODE = re.compile(r"^[a-z]{2}$")
+
+
+def draft(state: "dict | None", audience: str, stage: str = "", title: str = "", brief: str = "", language: str = "") -> dict:
     who = _norm(audience)
     if who not in AUDIENCES:
         return {"status": "needs_audience", "message": "Is this a deck for investors, or a pack for a lender such as a bank?"}
@@ -288,6 +292,10 @@ def draft(state: "dict | None", audience: str, stage: str = "", title: str = "",
         payload["title"] = title.strip()[:80]
     if (brief or "").strip():
         payload["brief"] = brief.strip()[:1500]
+    # RAISE_DECK_LANGUAGES_ENABLED: a language code; the app checks it is one the brand offers, and ignores it while off.
+    code = (language or "").strip().lower()
+    if _LANGUAGE_CODE.match(code):
+        payload["language"] = code
     status_code, body_text = _request("POST", base + CANVAS_PATH, token, payload)
     return parse_author_response(status_code, body_text)
 
@@ -406,6 +414,8 @@ def build_op(
             op["days"] = int(days)
         text("launch", launch, 80)
         text("product", product, 80)
+        # A deck that isn't in English: the number's name in its language (the app ignores it in English).
+        text("name", name, 80)
     elif kind == "typed_number":
         op["slide"] = int(slide)
         text("name", name, 60)

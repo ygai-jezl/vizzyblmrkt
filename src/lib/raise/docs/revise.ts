@@ -82,6 +82,8 @@ export const ReviseOpSchema = z.discriminatedUnion("change", [
     days: Days.optional(),
     launch: z.string().trim().max(80).optional(),
     product: z.string().trim().max(80).optional(),
+    /** A deck in another language (RAISE_DECK_LANGUAGES_ENABLED): the number's name in it. Ignored in English. */
+    name: z.string().trim().min(1).max(80).optional(),
   }),
   z.object({
     change: z.literal("typed_number"),
@@ -758,7 +760,7 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
           }
           req = { meaning: op.meaning, grain, ...(op.weeks ? { weeks: op.weeks } : {}), ...(months ? { months } : {}), ...(days ? { days } : {}), ...(productId ? { productId } : {}) };
         }
-        const f = await fillBlock(reader, named(req, langCtx), { held: deckCurrencies(read), language: langCtx.language });
+        const f = await fillBlock(reader, op.name && !isEnglishDeck(lang) ? { ...named(req, langCtx), name: op.name } : named(req, langCtx), { held: deckCurrencies(read), language: langCtx.language });
         if (f.block.value === null) {
           warnings.push(CHANGE_WARNINGS.noData(op.slide, BLOCK_SHORT[op.meaning]));
           if (f.need) update(id, (x) => ({ ...x, needs: withNeed(x.needs, f.need!) }));

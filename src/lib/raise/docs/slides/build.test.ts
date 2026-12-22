@@ -233,6 +233,38 @@ describe("building a Google Slides copy", () => {
     expect(speakerNotes(slide({ notes: "Just this." }))).toBe("Just this.");
   });
 
+  describe("a deck in another language (RAISE_DECK_LANGUAGES_ENABLED)", () => {
+    const paraOf = (reqs: SlidesRequest[], id: string) => of(reqs, "updateParagraphStyle").filter((r) => r.objectId === id) as Array<{ style: { direction?: string }; fields: string }>;
+
+    it("runs an Arabic deck's own text right to left, and never an English one's", () => {
+      const s = slide({ layout: "statement", headline: "أصحاب المتاجر يخسرون يوما كل أسبوع", points: ["ما زال أغلبهم يعدون على الورق"] });
+      const ar = build([s], { language: "ar" });
+      for (const text of ["أصحاب المتاجر يخسرون يوما كل أسبوع", "ما زال أغلبهم يعدون على الورق"]) {
+        const para = paraOf(ar.requests, textBox(ar.requests, text).id);
+        expect(para.length, text).toBeGreaterThan(0);
+        expect(para.every((p) => p.style.direction === "RIGHT_TO_LEFT" && p.fields.includes("direction")), text).toBe(true);
+      }
+      const en = build([slide({ layout: "statement" })]);
+      expect(of(en.requests, "updateParagraphStyle").some((r) => (r.style as { direction?: string }).direction)).toBe(false);
+      expect(of(build([s], { language: "fr" }).requests, "updateParagraphStyle").some((r) => (r.style as { direction?: string }).direction)).toBe(false);
+    });
+
+    it("gives Japanese and Chinese characters a whole em each, so their boxes are tall enough", () => {
+      expect(linesFor("あ".repeat(40), 20, 200, 0.55)).toBe(5);
+      expect(linesFor("a".repeat(40), 20, 200, 0.55)).toBe(3);
+      expect(linesFor("店舗の在庫を数える", 20, 1000, 0.55)).toBe(1);
+    });
+
+    it("writes capitals by the deck's language on Bold, and the footer with no English words", () => {
+      const bold = boldThemeFor(input);
+      const tr = build([slide({ layout: "three_points", headline: "istanbul dükkanları", points: ["Bir"] })], { theme: bold, language: "tr" });
+      expect(texts(tr.requests)).toContain("İSTANBUL DÜKKANLARI");
+      const fr = build([slide(), slide()], { language: "fr" });
+      expect(texts(fr.requests)).toContain("v5, 26 nov.");
+      expect(texts(fr.requests).some((t) => t.startsWith("Version"))).toBe(false);
+    });
+  });
+
   it("keeps its words in house style", () => {
     const words = [
       SLIDES_WORDS.button,

@@ -8,7 +8,7 @@ vi.mock("@/lib/plans/meter", async (importOriginal) => {
 });
 
 const { deckChecks } = await import("./checks");
-const { NUMBER_TELL, draftDeck, draftPrompt, numberTell, requestFor, responseSchema } = await import("./draft");
+const { ENGLISH_RULE, NUMBER_TELL, draftDeck, draftPrompt, numberTell, requestFor, responseSchema } = await import("./draft");
 const { reviseDeck } = await import("./revise");
 const { fillBlock, metricReader } = await import("./metrics");
 const { CHANGE_WARNINGS } = await import("./words");
@@ -1188,3 +1188,84 @@ describe("a tool's month rows (CONNECTOR_MONTHS_ENABLED)", () => {
     });
   });
 });
+
+describe("a deck in the brand's language (RAISE_DECK_LANGUAGES_ENABLED)", () => {
+  const on = () => {
+    vi.stubEnv("RAISE_KIT_ENABLED", "true");
+    vi.stubEnv("CONTENT_LANGUAGE_ENABLED", "true");
+    vi.stubEnv("RAISE_DECK_LANGUAGES_ENABLED", "true");
+  };
+  afterEach(() => vi.unstubAllEnvs());
+  const french = (extra: Record<string, unknown> = {}) =>
+    JSON.stringify({
+      ...answer({ 3: { headline: "{{b1}} inscriptions en {{b1:period}}", blocks: [{ key: "b1", ref: "N1", grain: "total", weeks: 12 }] } }),
+      title: "Acme, levée de fonds",
+      names: [{ ref: "N1", name: "Inscriptions à vos lancements" }],
+      ...extra,
+    });
+
+  it("writes an English deck byte for byte while off, whatever language is asked, and saves no language", async () => {
+    const r = await draftDeck(ACME, { audience: "investor", by: "usr_admin", language: "fr" }, deps());
+    if (!r.ok) throw new Error(r.error);
+    const [prompt, opts] = generate.mock.calls[0]! as [string, { schema: unknown }];
+    generate.mockClear();
+    await draftDeck(ACME, { audience: "investor", by: "usr_admin" }, deps());
+    expect(generate.mock.calls[0]![0]).toBe(prompt);
+    expect(prompt).toContain(ENGLISH_RULE);
+    expect(opts.schema).toEqual(responseSchema());
+    expect(r.value.doc.language).toBeUndefined();
+    expect(r.value.doc.languageWords).toBeUndefined();
+  });
+
+  it("drafts in French: the prompt says so, each number takes its French name, and the deck keeps its language", async () => {
+    on();
+    generate.mockResolvedValue(french());
+    const r = await draftDeck(ACME, { audience: "investor", by: "usr_admin", language: "fr" }, deps());
+    if (!r.ok) throw new Error(r.error);
+    const [prompt, opts] = generate.mock.calls[0]! as [string, { schema: { properties: Record<string, unknown> } }];
+    expect(prompt).not.toContain(ENGLISH_RULE);
+    expect(prompt).toContain("all in French");
+    expect(prompt).toContain('"names"');
+    expect(opts.schema.properties).toHaveProperty("names");
+    expect(opts.schema.properties).not.toHaveProperty("heads");
+    const { doc } = r.value;
+    expect(doc.language).toBe("fr");
+    expect(doc.title).toBe("Acme, levée de fonds");
+    const total = doc.current.slides[3]!.blocks.find((b) => b.grain === "total")!;
+    expect(total).toMatchObject({ meaning: "waitlistSignups", name: "Inscriptions à vos lancements", value: 50, display: "50" });
+    expect(renderText(doc.current.slides[3]!.headline, doc.current.slides[3]!.blocks).replace(/[\u00A0\u202F]/g, " ")).toBe("50 inscriptions en 12 semaines, 26 nov.");
+    expect(doc.languageWords?.numbers).toEqual([{ key: "waitlistSignups", name: "Inscriptions à vos lancements" }]);
+    // The summary the list reads carries it too.
+    expect((await listRaiseDocs(ACME, { db }))[0]).toMatchObject({ id: doc.id, language: "fr" });
+  });
+
+  it("never fills a number's name in English: one the model didn't name is left empty", async () => {
+    on();
+    generate.mockResolvedValue(french({ names: [] }));
+    const r = await draftDeck(ACME, { audience: "investor", by: "usr_admin", language: "fr" }, deps());
+    if (!r.ok) throw new Error(r.error);
+    const names = r.value.doc.current.slides[3]!.blocks.map((b) => b.name);
+    expect(names.every((n) => n === "")).toBe(true);
+  });
+
+  it("asks a lender pack for its two headings in the language, and keeps them", async () => {
+    on();
+    const slides = ["cover", "sales", "use_of_funds", "repayment", "team"].map((section) => ({ section, layout: section === "team" ? "team" : "statement", headline: `Fernhill ${section}`, points: [], notes: "", blocks: [], needs: [], sources: [] }));
+    generate.mockResolvedValue(JSON.stringify({ title: "Fernhill, prêt", slides, names: [], heads: { useOfFunds: "À quoi sert l'argent", repayment: "Comment il est remboursé" } }));
+    const r = await draftDeck(FERNHILL, { audience: "lender", by: "usr_fern", language: "fr" }, deps({ metrics: { weekly: async () => weeksOf(Array(12).fill(0)) } }));
+    if (!r.ok) throw new Error(r.error);
+    const [, opts] = generate.mock.calls[0]! as [string, { schema: { properties: Record<string, unknown> } }];
+    expect(opts.schema.properties).toHaveProperty("heads");
+    expect(r.value.doc.languageWords).toMatchObject({ useOfFunds: "À quoi sert l'argent", repayment: "Comment il est remboursé" });
+  });
+
+  it("runs no fix pass on a deck in another language, since its claims read English words", async () => {
+    on();
+    vi.stubEnv("RAISE_NUMBERS_ENABLED", "true");
+    generate.mockResolvedValue(french());
+    const r = await draftDeck(ACME, { audience: "investor", by: "usr_admin", language: "de" }, deps());
+    expect(r.ok).toBe(true);
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+});
+

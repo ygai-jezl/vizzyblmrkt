@@ -267,3 +267,25 @@ describe("copies saved as Google Slides", () => {
     expect(grew).toBeLessThan(700);
   });
 });
+
+describe("a deck's language (RAISE_DECK_LANGUAGES_ENABLED)", () => {
+  it("keeps the language and its words on a fund copy, and keeps the title as it is", async () => {
+    const languageWords = { useOfFunds: "Utilisation des fonds", numbers: [{ key: "waitlistSignups", name: "Inscriptions" }] };
+    const doc = await made({ title: "Acme, pré-amorçage", language: "fr", languageWords });
+    expect(doc.language).toBe("fr");
+    const fund = await copyRaiseDoc(ACME, doc.id, { fund: "Northwind Ventures", look: "clean", by: "usr_admin" }, { db });
+    if (!fund.ok) throw new Error(fund.error);
+    expect(fund.value).toMatchObject({ language: "fr", languageWords, title: "Acme, pré-amorçage", fund: { name: "Northwind Ventures" } });
+    const stored = (await readRaiseDoc(ACME, fund.value.id, { db }))!;
+    expect(stored.language).toBe("fr");
+  });
+
+  it("names an English copy for its fund, and saves no language on it", async () => {
+    const doc = await made();
+    const fund = await copyRaiseDoc(ACME, doc.id, { fund: "Northwind Ventures", look: "clean", by: "usr_admin" }, { db });
+    if (!fund.ok) throw new Error(fund.error);
+    expect(fund.value.title).toContain("Northwind Ventures");
+    expect(fund.value.language).toBeUndefined();
+    expect(fund.value.languageWords).toBeUndefined();
+  });
+});

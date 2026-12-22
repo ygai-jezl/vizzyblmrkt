@@ -152,6 +152,36 @@ describe("the raise_deck kind", () => {
   });
 });
 
+describe("a deck in the brand's language (RAISE_DECK_LANGUAGES_ENABLED)", () => {
+  const withLanguages = (): RaiseDeckDeps => {
+    const d = deps();
+    return { ...d, draft: { ...d.draft!, loadTenant: async () => ({ defaultLocale: "fr", supportedLocales: ["fr", "ja"] }) as never } };
+  };
+  const draftWith = (input: Record<string, unknown>) =>
+    authorRaiseDeck({ ctx: ACME, input: { kind: "raise_deck", action: "save_draft", mode: "draft", audience: "investor", ...input }, brief: "", made: LOOPS_OFF }, withLanguages());
+
+  it("refuses a language the brand doesn't offer with the ones it does, before Vizzy drafts", async () => {
+    vi.stubEnv("CONTENT_LANGUAGE_ENABLED", "true");
+    vi.stubEnv("RAISE_DECK_LANGUAGES_ENABLED", "true");
+    const out = await draftWith({ language: "de" });
+    expect(out).toMatchObject({ ok: false, status: 400, error: "language_not_offered" });
+    expect((out as { issues: string[] }).issues).toEqual([expect.stringContaining("language: decks here can be in French, Japanese or English.")]);
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  it("drafts in the brand's default with none named, and in English while the switch is off", async () => {
+    vi.stubEnv("CONTENT_LANGUAGE_ENABLED", "true");
+    vi.stubEnv("RAISE_DECK_LANGUAGES_ENABLED", "true");
+    const fr = await draftWith({});
+    if (!fr.ok) throw new Error(fr.error);
+    expect(db.dump("raise_docs").map((r) => r.language)).toEqual(["fr"]);
+    vi.stubEnv("RAISE_DECK_LANGUAGES_ENABLED", "false");
+    await draftWith({ language: "de" });
+    const all = db.dump("raise_docs").map((r) => r.language ?? "en").sort();
+    expect(all).toEqual(["en", "fr"]);
+  });
+});
+
 describe("revising a deck from chat", () => {
   it("changes the deck in view by slide number, one new version per call, and says what changed", async () => {
     const doc = await deck();

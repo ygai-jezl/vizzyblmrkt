@@ -150,9 +150,10 @@ const VERSUS = /(\bvs\.?\s|\bversus\b|\bcompared?\b|\bdifference between\b|\bor\
  * due a refresh or the slot has questions it doesn't answer yet: refresh it. Otherwise from its
  * words and intents: a tool page, a video, news, a list ("best X"), a comparison, or a guide. Pure.
  */
-export function kindOf(input: { texts: readonly string[]; intents: readonly BlogIntent[]; live: number; due: boolean; open: number }): PageKind {
-  if (input.live >= 2) return "combine";
-  if (input.live === 1 && (input.due || input.open > 0)) return "refresh";
+export function kindOf(input: { texts: readonly string[]; intents: readonly BlogIntent[]; live: number; repeat: boolean; due: boolean; open: number }): PageKind {
+  // Two live articles answering different questions of one slot are no combine: the slot is covered.
+  if (input.live >= 2 && input.repeat) return "combine";
+  if (input.live >= 1 && (input.due || input.open > 0)) return "refresh";
   const words = input.texts.join(" \n ");
   if (TOOL.test(words)) return "tool";
   if (VIDEO.test(words)) return "video";
@@ -196,11 +197,20 @@ function ordered(qs: ReadonlyArray<{ q: SlotQuestion; i: number }>): SlotQuestio
   return [...qs].sort((a, b) => Number(b.q.focus) - Number(a.q.focus) || (b.q.impressions ?? 0) - (a.q.impressions ?? 0) || a.i - b.i).map((x) => x.q);
 }
 
-/** One slot from its questions, the first one first. Pure, apart from its new id. */
-export function slotFrom(qs: SlotQuestion[], due: ReadonlySet<string> = new Set()): MadeSlot {
+/** Which of a slot's live articles repeat each other (see repeatingPages in ./roadmap); fewer than two: none. */
+export type RepeatOf = (pageIds: readonly string[], qs: readonly SlotQuestion[]) => readonly string[];
+
+/** With nothing more known, live articles repeat when they answer one same question of the slot. Pure. */
+export const sameQuestionLive: RepeatOf = (ids, qs) => qs.map((q) => q.live.filter((p) => ids.includes(p))).find((l) => l.length >= 2) ?? [];
+
+/** One slot from its questions, the first one first; a combine's repeating articles lead its live ones. Pure, apart from its new id. */
+export function slotFrom(qs: SlotQuestion[], due: ReadonlySet<string> = new Set(), repeatOf: RepeatOf = sameQuestionLive): MadeSlot {
   const liveCount = new Map<string, number>();
   for (const q of qs) for (const p of q.live) liveCount.set(p, (liveCount.get(p) ?? 0) + 1);
-  const coveredBy = [...liveCount.entries()].sort((a, b) => b[1] - a[1]).map(([p]) => p).slice(0, L.coveredBy);
+  const all = [...liveCount.entries()].sort((a, b) => b[1] - a[1]).map(([p]) => p);
+  const repeating = all.length >= 2 ? repeatOf(all, qs) : [];
+  const repeat = repeating.length >= 2;
+  const coveredBy = (repeat ? [...repeating, ...all.filter((p) => !repeating.includes(p))] : all).slice(0, L.coveredBy);
   const open = qs.filter((q) => q.state === "open").length;
   const impressions = qs.some((q) => q.impressions !== null) ? qs.reduce((n, q) => n + (q.impressions ?? 0), 0) : null;
   return {
@@ -209,7 +219,7 @@ export function slotFrom(qs: SlotQuestion[], due: ReadonlySet<string> = new Set(
     questionIds: qs.map((q) => q.id),
     subjectIds: [...new Set(qs.map((q) => q.subjectId))].slice(0, L.questionsPerSlot),
     stage: stageOf(qs.map((q) => q.intent)),
-    kind: kindOf({ texts: qs.map((q) => q.text), intents: qs.map((q) => q.intent), live: coveredBy.length, due: coveredBy.some((p) => due.has(p)), open }),
+    kind: kindOf({ texts: qs.map((q) => q.text), intents: qs.map((q) => q.intent), live: coveredBy.length, repeat, due: coveredBy.some((p) => due.has(p)), open }),
     coveredBy,
     inProgress: !coveredBy.length && qs.some((q) => q.state === "planned" || q.state === "drafted"),
     facts: { focus: qs.filter((q) => q.focus).length, impressions, paa: null, theirs: 0, serp: null },
@@ -225,14 +235,14 @@ export function slotFrom(qs: SlotQuestion[], due: ReadonlySet<string> = new Set(
 export function makeSlots(
   questions: SlotQuestion[],
   vectors: ReadonlyArray<readonly number[] | null> | null,
-  opts: { duePageIds?: ReadonlySet<string>; max?: number } = {},
+  opts: { duePageIds?: ReadonlySet<string>; max?: number; repeatOf?: RepeatOf } = {},
 ): { slots: MadeSlot[]; leftOut: number } {
   const groups = groupByMeaning(
     questions.map((q) => questionKey(q.text)),
     vectors,
   );
   const due = opts.duePageIds ?? new Set<string>();
-  const made = groups.map((idx, order) => ({ slot: slotFrom(ordered(idx.map((i) => ({ q: questions[i]!, i }))), due), order }));
+  const made = groups.map((idx, order) => ({ slot: slotFrom(ordered(idx.map((i) => ({ q: questions[i]!, i }))), due, opts.repeatOf), order }));
   const max = opts.max ?? L.slots;
   const kept = [...made]
     .sort((a, b) => b.slot.facts.focus - a.slot.facts.focus || b.slot.questionIds.length - a.slot.questionIds.length || b.slot.coveredBy.length - a.slot.coveredBy.length || a.order - b.order)
@@ -266,6 +276,7 @@ export function splitBySerp(
   byId: ReadonlyMap<string, SlotQuestion>,
   due: ReadonlySet<string> = new Set(),
   max: number = L.slots,
+  repeatOf?: RepeatOf,
 ): { slots: MadeSlot[]; leftOut: number } {
   const out: MadeSlot[] = [];
   for (const slot of slots) {
@@ -287,10 +298,10 @@ export function splitBySerp(
       out.push(same ? { ...slot, facts: { ...slot.facts, serp: "same" } } : slot);
       continue;
     }
-    const kept = slotFrom(qs(slot.questionIds.filter((q) => !apart.includes(q))), due);
+    const kept = slotFrom(qs(slot.questionIds.filter((q) => !apart.includes(q))), due, repeatOf);
     out.push({ ...kept, id: slot.id, title: slot.title, facts: { ...kept.facts, serp: same ? "same" : "split" } });
     for (const q of qs(apart)) {
-      const own = slotFrom([q], due);
+      const own = slotFrom([q], due, repeatOf);
       out.push({ ...own, facts: { ...own.facts, serp: "split" } });
     }
   }

@@ -446,7 +446,7 @@ describe("the caps", () => {
   it("stop a brand at 10 suggestions and 10 drafted decisions from coding agents waiting", async () => {
     const call = await keyCall(w, PEOPLE.nina);
     for (let i = 0; i < 10; i++) ok(await run(call, "suggest_task", { title: `Follow up ${i}` }));
-    expect(await run(call, "suggest_task", { title: "Follow up 10" })).toMatchObject({ ok: false, error: "suggestions_waiting", message: "10 suggestions from coding agents are waiting in Review. Ask your person to look at them first." });
+    expect(await run(call, "suggest_task", { title: "Follow up 10" })).toMatchObject({ ok: false, error: "suggestions_waiting", message: "10 task suggestions from coding agents are waiting in Review, under From your coding agents. Ask your person to add or dismiss some, then suggest again." });
     for (let i = 0; i < 10; i++) ok(await run(call, "draft_decision", { ref: t.ref, question: `Which one, ${i}?`, options: ["This", "That"] }));
     expect(await run(call, "draft_decision", { ref: t.ref, question: "Which one, again?", options: ["This", "That"] })).toMatchObject({ ok: false, error: "drafts_waiting" });
     // Vizzy's own suggestions don't count against the agents' 10.

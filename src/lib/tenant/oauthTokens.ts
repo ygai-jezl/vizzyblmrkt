@@ -126,7 +126,7 @@ export async function deleteOAuthTokensOfGrant(grantId: string, db?: FirestoreLi
     if (server !== undefined) q = q.where("server", "==", server);
     const snap = await q.limit(PAGE).get();
     if (!snap.docs.length) return gone;
-    for (const d of snap.docs) await store.collection(OAUTH_TOKENS).doc(d.id).delete();
+    await Promise.all(snap.docs.map((d) => store.collection(OAUTH_TOKENS).doc(d.id).delete()));
     gone += snap.docs.length;
     if (snap.docs.length < PAGE) return gone;
   }

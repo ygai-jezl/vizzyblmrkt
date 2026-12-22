@@ -253,6 +253,27 @@ export async function findSignInConnection(userId: string, client: string, brand
  * time. Only a connection changes, never a key; a revoked one is left as it was. Null when there is
  * no such connection.
  */
+/**
+ * End a connection's tokens for one server, or both, while the connection lives on: the count of
+ * endings goes up in a transaction, and every token made under the old count is refused from now
+ * on. Deleting those tokens afterwards is only tidying. Null when there is no such connection.
+ */
+export async function endSignInTokens(id: string, server: "sites" | "work" | null, db?: FirestoreLike): Promise<WorkKey | null> {
+  checkId(id);
+  const store = controlDb(db);
+  const ref = store.collection(WORK_KEYS).doc(id);
+  return store.runTransaction(async (txn): Promise<WorkKey | null> => {
+    const snap = await txn.get(ref);
+    const key = snap.exists ? parsed(id, snap.data()) : null;
+    if (!key || !key.signIn) return null;
+    const endings = { ...(key.signIn.endings ?? {}) };
+    for (const s of server ? [server] : (["sites", "work"] as const)) endings[s] = (endings[s] ?? 0) + 1;
+    const signIn = { ...key.signIn, endings };
+    txn.update(ref, { signIn });
+    return { ...key, signIn };
+  });
+}
+
 export async function widenSignInConnection(id: string, reach: Pick<WorkKey, "permissions" | "access">, db?: FirestoreLike): Promise<WorkKey | null> {
   checkId(id);
   const ref = controlDb(db).collection(WORK_KEYS).doc(id);

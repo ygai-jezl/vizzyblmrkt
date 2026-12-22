@@ -244,6 +244,12 @@ export const WorkKeySchema = z.object({
       host: z.string().min(1).max(253).nullable(),
       /** Where YouGrow sends its person back: a host, or "localhost" for this computer. */
       back: z.string().min(1).max(253),
+      /**
+       * How many times each server's tokens were ended while the connection lived on (the app
+       * handed one back, or a code came back). A token made under a lower count is refused, so an
+       * end holds even for a token made while the old ones were being deleted.
+       */
+      endings: z.object({ sites: z.number().int().min(0).max(1_000_000).optional(), work: z.number().int().min(0).max(1_000_000).optional() }).optional(),
     })
     .optional(),
 });
@@ -252,6 +258,11 @@ export type WorkKey = z.infer<typeof WorkKeySchema>;
 /** Whether a record is a connection an app made by signing in, rather than a key. */
 export function isSignInConnection(key: Pick<WorkKey, "signIn">): boolean {
   return key.signIn !== undefined;
+}
+
+/** How many times a connection's tokens for a server were ended; 0 for none, or for a key. */
+export function signInEnding(key: Pick<WorkKey, "signIn">, server: "sites" | "work"): number {
+  return key.signIn?.endings?.[server] ?? 0;
 }
 /** A key as it is made: the session ticks may be left out, and read as off. */
 export type WorkKeyInput = z.input<typeof WorkKeySchema>;

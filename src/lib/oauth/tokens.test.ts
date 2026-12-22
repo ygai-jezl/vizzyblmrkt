@@ -2,14 +2,14 @@ import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getWorkKey, listWorkKeysByUser } from "@/lib/tenant";
 import { saveClientDocument } from "@/lib/tenant/oauthClients";
-import { getOAuthToken, OAUTH_TOKENS } from "@/lib/tenant/oauthTokens";
+import { getOAuthToken, OAUTH_TOKENS, saveOAuthTokens } from "@/lib/tenant/oauthTokens";
 import { makeWorld, PEOPLE, T0, type World } from "@/lib/work/testing/world";
 import { LUMEN_US, NINA } from "@/lib/work/testing/fixtures";
 import { __resetWorkKeyCaches, authenticateWorkKey } from "@/lib/work/keys/auth";
 import { openAllow } from "./authorize";
 import { consent, ConsentBodySchema } from "./consent";
 import { revokeAnswer, tokenAnswer, verifierMatches, type TokenDeps } from "./tokens";
-import { fingerprint, newSecret, REFRESH_TOKEN_PREFIX, SIGN_IN_LIMITS, type OAuthClient, type SignInServer } from "./types";
+import { ACCESS_TOKEN_PREFIX, fingerprint, newSecret, REFRESH_TOKEN_PREFIX, SIGN_IN_LIMITS, type OAuthClient, type SignInServer } from "./types";
 
 // Sign in with YouGrow's tokens (website builder 9), on a made up world: Nina in Lumen Notes signs
 // in from an example editor. The PKCE secret and every token are made here, never written out.
@@ -119,6 +119,8 @@ describe("trading a code", () => {
     const first = await pairOf(await trade(code));
     expect(await errorOf(await trade(code))).toBe("invalid_grant");
     expect(lines.find((l) => l.event === "oauth_code_reused")).toMatchObject({ server: "sites", ended: 2 });
+    const [key] = await listWorkKeysByUser(NINA, w.control);
+    expect((await getWorkKey(key!.id, w.control))?.signIn?.endings).toEqual({ sites: 1 });
     expect(await errorOf(await refresh(first.refresh_token))).toBe("invalid_grant");
     await pairOf(await refresh(work.refresh_token));
   });
@@ -357,6 +359,28 @@ describe("handing a token back", () => {
     expect(await call(two.access_token)).toMatchObject({ ok: true });
     await revokeAnswer(post("revoke", { token: two.refresh_token, client_id: APP_ID }), deps());
     expect(await call(two.access_token)).toMatchObject({ ok: false });
+  });
+
+  it("holds an end against a pair made under the old count while the tokens were going, and lets a new sign in work", async () => {
+    const call = (token: string) =>
+      authenticateWorkKey(`Bearer ${token}`, { controlDb: w.control, now: () => clock, account: async () => ({ disabled: false, tenantId: null, role: null }) }, { signIn: "sites" });
+    const one = await pairOf(await trade(await codeFor()));
+    const [key] = await listWorkKeysByUser(NINA, w.control);
+    await revokeAnswer(post("revoke", { token: one.refresh_token, client_id: APP_ID }), deps());
+    expect((await getWorkKey(key!.id, w.control))?.signIn?.endings).toEqual({ sites: 1 });
+    // A refresh that read the connection before the end saves its pair after the deletes.
+    const access = newSecret(ACCESS_TOKEN_PREFIX);
+    const refreshToken = newSecret(REFRESH_TOKEN_PREFIX);
+    const base = { grantId: key!.id, clientId: APP_ID, server: "sites" as const, createdAt: clock.toISOString(), usedAt: null, ending: 0 };
+    const until = new Date(clock.getTime() + 3600_000).toISOString();
+    await saveOAuthTokens([{ id: fingerprint(access), token: { ...base, kind: "access", expiresAt: until } }, { id: fingerprint(refreshToken), token: { ...base, kind: "refresh", expiresAt: until } }], w.control);
+    expect(await call(access)).toMatchObject({ ok: false, error: "sign_in_ended" });
+    expect(await errorOf(await refresh(refreshToken))).toBe("invalid_grant");
+    // Signing in again makes tokens under the new count, which work and go on working.
+    const two = await pairOf(await trade(await codeFor()));
+    expect(await getOAuthToken(fingerprint(two.access_token), w.control)).toMatchObject({ ending: 1 });
+    expect(await call(two.access_token)).toMatchObject({ ok: true });
+    await pairOf(await refresh(two.refresh_token));
   });
 
   it("answers 200 for a token it doesn't know or another app's, changing nothing", async () => {

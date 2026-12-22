@@ -2,11 +2,12 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { clientIp } from "@/lib/http/clientIp";
 import { readRequestTextCapped } from "@/lib/http/readBody";
 import { getWorkKey, isRateLimited, revokeWorkKey as revokeStoredWorkKey } from "@/lib/tenant";
+import { endSignInTokens } from "@/lib/tenant/workKeys";
 import { takeOAuthCode } from "@/lib/tenant/oauthCodes";
 import { deleteOAuthToken, deleteOAuthTokensOfGrant, getOAuthToken, saveOAuthTokens, spendRefreshToken } from "@/lib/tenant/oauthTokens";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import { forgetSignInToken, forgetSignInTokens, forgetWorkKey } from "@/lib/work/keys/auth";
-import { isLiveWorkKey, keyOpens, type WorkKey } from "@/lib/work/keys/types";
+import { isLiveWorkKey, keyOpens, signInEnding, type WorkKey } from "@/lib/work/keys/types";
 import { copyOrigins } from "./metadata";
 import { isSignInServerOn, serverOfResource, serversOfScope } from "./resources";
 import { ACCESS_TOKEN_PREFIX, CODE_PREFIX, REFRESH_TOKEN_PREFIX, SIGN_IN_LIMITS, fingerprint, isSecretShape, newSecret, type SignInServer } from "./types";
@@ -123,7 +124,7 @@ async function issuePair(key: WorkKey, clientId: string, server: SignInServer, n
   const refreshUntil = Math.min(now.getTime() + SIGN_IN_LIMITS.refreshIdleMs, until);
   const access = newSecret(ACCESS_TOKEN_PREFIX);
   const refresh = newSecret(REFRESH_TOKEN_PREFIX);
-  const base = { grantId: key.id, clientId, server, createdAt: now.toISOString(), usedAt: null };
+  const base = { grantId: key.id, clientId, server, createdAt: now.toISOString(), usedAt: null, ending: signInEnding(key, server) };
   await saveOAuthTokens(
     [
       { id: fingerprint(access), token: { ...base, kind: "access", expiresAt: new Date(accessUntil).toISOString() } },
@@ -134,20 +135,37 @@ async function issuePair(key: WorkKey, clientId: string, server: SignInServer, n
   return { access_token: access, token_type: "Bearer", expires_in: Math.max(1, Math.floor((accessUntil - now.getTime()) / 1000)), refresh_token: refresh, scope: server };
 }
 
-/** The connection a token or code names, when it is live, this app's, and open on the server. */
-async function liveConnection(grantId: string, clientId: string, server: SignInServer, now: Date, deps: TokenDeps): Promise<WorkKey | null> {
+/**
+ * The connection a token or code names, when it is live, this app's, and open on the server. A
+ * refresh token made before the server's tokens were last ended (`token.ending` below the count)
+ * finds none.
+ */
+async function liveConnection(grantId: string, clientId: string, server: SignInServer, now: Date, deps: TokenDeps, token?: { ending?: number }): Promise<WorkKey | null> {
   const key = await getWorkKey(grantId, deps.db);
   if (!key || !key.signIn || key.signIn.client !== clientId || !isLiveWorkKey(key, now) || !keyOpens(key, server)) return null;
+  if (token && (token.ending ?? 0) < signInEnding(key, server)) return null;
   return key;
 }
 
-/** End a connection whose refresh token came back after it was used: every token, then the record. */
+/**
+ * End a connection's tokens for a server while it lives on: first the count, so every older token
+ * is refused even if one is made while they go, then the tokens themselves.
+ */
+async function endServerTokens(grantId: string, server: SignInServer, deps: TokenDeps): Promise<number> {
+  await endSignInTokens(grantId, server, deps.db);
+  forgetWorkKey(grantId);
+  const gone = await deleteOAuthTokensOfGrant(grantId, deps.db, server);
+  forgetSignInTokens(grantId, server);
+  return gone;
+}
+
+/** End a connection whose refresh token came back after it was used: the record first, then every token. */
 async function endStolen(grantId: string, now: Date, deps: TokenDeps): Promise<void> {
   const key = await getWorkKey(grantId, deps.db);
-  await deleteOAuthTokensOfGrant(grantId, deps.db);
-  forgetSignInTokens(grantId);
   if (key) await revokeStoredWorkKey(key.id, { by: key.userId, why: "lost", at: now.toISOString() }, deps.db);
   forgetWorkKey(grantId);
+  await deleteOAuthTokensOfGrant(grantId, deps.db);
+  forgetSignInTokens(grantId);
 }
 
 type CodeRefusal = "app" | "verifier" | "target" | "scope" | "off";
@@ -211,8 +229,7 @@ export async function tokenAnswer(req: Request, deps: TokenDeps = {}): Promise<R
       if (taken.why === "used") {
         const c = taken.code;
         const proven = c.grantId !== null && c.clientId === clientId && Date.parse(c.expiresAt) > now.getTime() && verifierMatches(verifier, c.challenge);
-        const ended = proven ? await deleteOAuthTokensOfGrant(c.grantId!, deps.db, c.server) : 0;
-        if (proven) forgetSignInTokens(c.grantId!, c.server);
+        const ended = proven ? await endServerTokens(c.grantId!, c.server, deps) : 0;
         log({ severity: "WARNING", message: "[oauth] code used again", event: "oauth_code_reused", keyId: c.grantId, server: c.server, ended });
       }
       return oauthError("invalid_grant", "The code was used, or is older than 10 minutes.");
@@ -247,7 +264,7 @@ export async function tokenAnswer(req: Request, deps: TokenDeps = {}): Promise<R
       return oauthError("invalid_grant", "The refresh token was used before, so the connection has ended. Sign in again.");
     }
     const t = use.token;
-    const key = await liveConnection(t.grantId, clientId, t.server, now, deps);
+    const key = await liveConnection(t.grantId, clientId, t.server, now, deps, t);
     if (!key) return oauthError("invalid_grant", "The connection has ended. Sign in again.");
     const pair = await issuePair(key, clientId, t.server, now, deps, fingerprint(refresh));
     log({ severity: "INFO", message: "[oauth] tokens", event: "oauth_tokens", keyId: key.id, server: t.server, grant: use.state === "race" ? "refresh_race" : "refresh_token" });
@@ -280,8 +297,7 @@ export async function revokeAnswer(req: Request, deps: TokenDeps = {}): Promise<
   } else if (isSecretShape(token, REFRESH_TOKEN_PREFIX)) {
     const t = await getOAuthToken(fingerprint(token), deps.db);
     if (t && t.kind === "refresh" && mine(t)) {
-      await deleteOAuthTokensOfGrant(t.grantId, deps.db, t.server);
-      forgetSignInTokens(t.grantId, t.server);
+      await endServerTokens(t.grantId, t.server, deps);
       (deps.log ?? ((line) => console.info(JSON.stringify(line))))({ severity: "INFO", message: "[oauth] revoked", event: "oauth_revoked", keyId: t.grantId, server: t.server });
     }
   }

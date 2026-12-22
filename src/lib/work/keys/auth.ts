@@ -7,7 +7,7 @@ import type { Tenant } from "@/lib/types/tenant";
 import type { TenantRole } from "@/lib/types/tenantUser";
 import { isMcpSignInEnabled } from "../flags";
 import { bearerOf, checkWorkKeySecret, parseWorkKey } from "./token";
-import { keyOpens, type WorkKey } from "./types";
+import { keyOpens, signInEnding, type WorkKey } from "./types";
 import { WORK_KEY_MESSAGES, type WorkKeyRefusal } from "./words";
 
 /**
@@ -185,6 +185,8 @@ async function authenticateSignIn(bearer: string, server: SignInServer, now: Dat
   if (!key || !key.signIn || key.signIn.client !== token.clientId || key.revokedAt !== null || key.hash === "" || Date.parse(key.expiresAt) <= nowMs || !keyOpens(key, server)) {
     return refused("sign_in_ended");
   }
+  // Made before this server's tokens were last ended: refused, even if it outran the deletes.
+  if ((token.ending ?? 0) < signInEnding(key, server)) return refused("sign_in_ended");
   return actingAs(key, now, deps, "sign_in");
 }
 

@@ -140,5 +140,7 @@ export const OAuthTokenSchema = z.object({
   racedAt: Canonical.nullable().optional(),
   parent: z.string().regex(/^[0-9a-f]{64}$/).nullable().optional(),
   childUsedAt: Canonical.nullable().optional(),
+  /** The connection's count of endings for this server when the token was made (missing reads as 0). */
+  ending: z.number().int().min(0).max(1_000_000).optional(),
 });
 export type OAuthToken = z.infer<typeof OAuthTokenSchema>;

@@ -14,6 +14,7 @@ import {
   revokeWorkKey,
   touchWorkKey,
   widenSignInConnection,
+  endSignInTokens,
 } from "./workKeys";
 import { newWorkKey, revokedMarkOf, workKeyHash, workKeyHint } from "@/lib/work/keys/token";
 import type { WorkKey } from "@/lib/work/keys/types";
@@ -324,5 +325,20 @@ describe("a connection an app made by signing in (website builder 9)", () => {
     expect((await getWorkKey(k.id, db))?.permissions).toBeUndefined();
     await revokeWorkKey(c.id, { by: "uid_nina", why: "not_needed", at: NOW.toISOString() }, db);
     expect(await widenSignInConnection(c.id, { permissions: ["work"], access: "read_write" }, db)).toBeNull();
+  });
+
+  it("counts each end of a server's tokens, or of both, keeps the rest of the connection, and never touches a key", async () => {
+    const db = new FakeFirestore();
+    const c = connection();
+    const k = aKey();
+    await createWorkKey(c, db);
+    await createWorkKey(k, db);
+    expect((await endSignInTokens(c.id, "sites", db))?.signIn?.endings).toEqual({ sites: 1 });
+    expect((await endSignInTokens(c.id, null, db))?.signIn?.endings).toEqual({ sites: 2, work: 1 });
+    const kept = await getWorkKey(c.id, db);
+    expect(kept?.signIn).toEqual({ ...c.signIn, endings: { sites: 2, work: 1 } });
+    expect(await widenSignInConnection(c.id, { permissions: ["sites", "work"], access: "read" }, db)).toMatchObject({ signIn: { endings: { sites: 2, work: 1 } } });
+    expect(await endSignInTokens(k.id, "sites", db)).toBeNull();
+    expect((await getWorkKey(k.id, db))?.signIn).toBeUndefined();
   });
 });

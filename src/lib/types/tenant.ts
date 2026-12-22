@@ -925,6 +925,10 @@ export const TenantSchema = z.object({
   /** The sidebar's sections once the welcome first finished with answers (ONBOARDING_ENABLED,
    *  src/lib/onboarding/sidebarFit.ts): only ever added to. Unset or damaged: today's sidebar. */
   sidebarReveal: SidebarRevealSchema.optional().catch(undefined),
+  /** The brand's one newsletter: the id of the programme that is it (NEWSLETTER_ONE_PER_BRAND_ENABLED,
+   *  src/lib/tenant/newsletter.ts). Set only while unset or pointing at a programme that is gone,
+   *  in a transaction, so a brand never has two. Unset or damaged: none yet. */
+  newsletterId: z.string().min(1).max(128).optional().catch(undefined),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

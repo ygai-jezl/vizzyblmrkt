@@ -29,6 +29,9 @@ const documentApp = (over: Partial<OAuthClient> = {}): OAuthClient => ({
   ...over,
 });
 
+/** An app on this computer: the only kind of address an error goes back to. */
+const LOCAL = "http://localhost:51234/callback";
+
 const query = (over: AuthorizeQuery = {}): AuthorizeQuery => ({
   response_type: "code",
   client_id: APP_ID,
@@ -95,37 +98,47 @@ describe("checking a sign in request", () => {
     expect((await check(query({ state: "x".repeat(SIGN_IN_LIMITS.stateChars) }))).ok).toBe(true);
   });
 
-  it("sends other errors back to the app's address, with its state untouched and the issuer", async () => {
-    const p = backParams(await check(query({ response_type: "token", state: "a b&c=d" })));
+  it("sends other errors back to an app on this computer, with its state untouched and the issuer", async () => {
+    const p = backParams(await check(query({ redirect_uri: LOCAL, response_type: "token", state: "a b&c=d" })));
     expect(p.get("error")).toBe("unsupported_response_type");
     expect(p.get("state")).toBe("a b&c=d");
     expect(p.get("iss")).toBe(ISSUER);
-    expect(backParams(await check(query({ state: undefined, response_type: "token" }))).has("state")).toBe(false);
+    expect(backParams(await check(query({ redirect_uri: LOCAL, state: undefined, response_type: "token" }))).has("state")).toBe(false);
+  });
+
+  it("shows other errors on the page for any other address, so YouGrow is never an open redirect", async () => {
+    for (const over of [{ response_type: undefined }, { response_type: "token" }, { code_challenge_method: "plain" }, { resource: "https://evil.example.test/api/mcp/sites" }, { scope: "sites work", resource: undefined }]) {
+      const r = await check(query(over));
+      expect(r, JSON.stringify(over)).toMatchObject({ ok: false, page: "bad_request" });
+      expect(r).not.toHaveProperty("back");
+    }
+    expect(await check(query({ code_challenge: undefined }))).toEqual({ ok: false, page: "bad_request", detail: APP_ERRORS.pkce });
   });
 
   it("needs PKCE with S256, never plain or none", async () => {
     for (const over of [{ code_challenge_method: "plain" }, { code_challenge_method: undefined }, { code_challenge: undefined }, { code_challenge: "short" }, { code_challenge: `${CHALLENGE}x` }]) {
-      const p = backParams(await check(query(over)));
+      const p = backParams(await check(query({ redirect_uri: LOCAL, ...over })));
       expect(p.get("error"), JSON.stringify(over)).toBe("invalid_request");
       expect(p.get("error_description")).toBe(APP_ERRORS.pkce);
     }
   });
 
   it("is for one of this copy's servers, by its address or its one scope", async () => {
+    const local = (over: AuthorizeQuery) => query({ redirect_uri: LOCAL, ...over });
     expect(await check(query({ resource: `${ISSUER}/api/mcp/work`, scope: "work offline_access" }))).toMatchObject({ ok: true, request: { server: "work" } });
     expect(await check(query({ resource: undefined, scope: "work" }))).toMatchObject({ ok: true, request: { server: "work" } });
     expect(await check(query({ scope: undefined }))).toMatchObject({ ok: true, request: { server: "sites" } });
-    expect(backParams(await check(query({ resource: "https://evil.example.test/api/mcp/sites" }))).get("error")).toBe("invalid_target");
-    expect(backParams(await check(query({ resource: `${ISSUER}/api/v2/work` }))).get("error")).toBe("invalid_target");
-    expect(backParams(await check(query({ resource: [`${ISSUER}/api/mcp/sites`, `${ISSUER}/api/mcp/work`] }))).get("error")).toBe("invalid_target");
-    expect(backParams(await check(query({ resource: `${ISSUER}/api/mcp/sites`, scope: "work" }))).get("error")).toBe("invalid_scope");
-    expect(backParams(await check(query({ resource: undefined, scope: "sites work" }))).get("error")).toBe("invalid_scope");
-    expect(backParams(await check(query({ resource: undefined, scope: undefined }))).get("error")).toBe("invalid_scope");
+    expect(backParams(await check(local({ resource: "https://evil.example.test/api/mcp/sites" }))).get("error")).toBe("invalid_target");
+    expect(backParams(await check(local({ resource: `${ISSUER}/api/v2/work` }))).get("error")).toBe("invalid_target");
+    expect(backParams(await check(local({ resource: [`${ISSUER}/api/mcp/sites`, `${ISSUER}/api/mcp/work`] }))).get("error")).toBe("invalid_target");
+    expect(backParams(await check(local({ resource: `${ISSUER}/api/mcp/sites`, scope: "work" }))).get("error")).toBe("invalid_scope");
+    expect(backParams(await check(local({ resource: undefined, scope: "sites work" }))).get("error")).toBe("invalid_scope");
+    expect(backParams(await check(local({ resource: undefined, scope: undefined }))).get("error")).toBe("invalid_scope");
   });
 
   it("refuses a server that's off for this copy", async () => {
     vi.stubEnv("SITES_MCP_ENABLED", "false");
-    const p = backParams(await check(query()));
+    const p = backParams(await check(query({ redirect_uri: LOCAL })));
     expect(p.get("error")).toBe("invalid_target");
     expect(p.get("error_description")).toBe(APP_ERRORS.server_off);
   });

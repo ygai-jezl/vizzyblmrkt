@@ -48,7 +48,7 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
     return <RefusedScreen why="unavailable" />;
   }
   if (!check.ok) {
-    if ("page" in check) return <RefusedScreen why={check.page} />;
+    if ("page" in check) return <RefusedScreen why={check.page} detail={check.detail} />;
     redirect(check.back);
   }
 

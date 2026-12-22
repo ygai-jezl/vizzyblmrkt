@@ -12,6 +12,7 @@ import {
   PAGE_REFUSAL_SAFE,
   PAGE_REFUSAL_TITLE,
   PAGE_REFUSALS,
+  pageRefusalForMaker,
   SERVER_NAME,
   SIGN_IN_CAN,
   STALE_WORDS,
@@ -213,10 +214,11 @@ export function SignInAgainScreen({ here }: { here: string }) {
 }
 
 /** A link YouGrow refuses: nothing goes back to the app. */
-export function RefusedScreen({ why }: { why: PageRefusal }) {
+export function RefusedScreen({ why, detail }: { why: PageRefusal; detail?: string }) {
   return (
     <AuthCard title={PAGE_REFUSAL_TITLE} lead={PAGE_REFUSALS[why]}>
       <p className={BOX}>{PAGE_REFUSAL_NEXT}</p>
+      {detail ? <p className="text-xs text-neutral-500 dark:text-neutral-400">{pageRefusalForMaker(detail)}</p> : null}
       <p className="text-center text-sm text-neutral-500 dark:text-neutral-400">{PAGE_REFUSAL_SAFE}</p>
     </AuthCard>
   );

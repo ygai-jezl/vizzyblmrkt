@@ -5,7 +5,7 @@ import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { brandMayWriteBack } from "@/lib/work/keys/service";
 import { keyPermissions, WORK_KEY_LIMITS } from "@/lib/work/keys/types";
 import { findClient, type AppPageFetcher } from "./clientMetadata";
-import { redirectMatches } from "./redirects";
+import { isLoopbackHost, redirectHost, redirectMatches } from "./redirects";
 import { isSignInServerOn, serverOfResource, serversOfScope } from "./resources";
 import { REQUEST_PREFIX, SIGN_IN_LIMITS, SIGN_IN_SERVERS, fingerprint, newSecret, type OAuthClient, type SignInServer } from "./types";
 import { APP_ERRORS, type PageRefusal } from "./words";
@@ -14,7 +14,11 @@ import { APP_ERRORS, type PageRefusal } from "./words";
  * Sign in with YouGrow's page, /oauth/authorize (website builder 9). It checks the request before
  * anything else: the app first, then its return address. Until both are good, nothing is sent back
  * to any address and the page shows why. After that, a request YouGrow won't do goes back to the
- * app's address with the error, the app's state untouched, and the issuer (RFC 9207).
+ * app's address with the error, the app's state untouched, and the issuer (RFC 9207), but only when
+ * that address is on this computer, where the app that opened the page waits for it. Any other
+ * address gets the error on the page instead: anyone can register an app, so sending a person on to
+ * its address before they have seen anything would make YouGrow an open redirect (RFC 9700 section
+ * 4.11.2).
  *
  * PKCE with S256 is required, a plain or missing challenge refused. Each request is for one server,
  * named by its address on this copy (the resource, RFC 8707) or by its one scope.
@@ -31,7 +35,11 @@ export interface CheckedRequest {
   state: string | null;
 }
 
-export type AuthorizeCheck = { ok: true; request: CheckedRequest } | { ok: false; page: PageRefusal } | { ok: false; back: string };
+export type AuthorizeCheck =
+  | { ok: true; request: CheckedRequest }
+  /** The error page; `detail` is what the app's maker is told, for a request YouGrow won't do. */
+  | { ok: false; page: PageRefusal; detail?: string }
+  | { ok: false; back: string };
 
 export interface AuthorizeDeps {
   db?: FirestoreLike;
@@ -78,7 +86,9 @@ export async function checkAuthorizeRequest(q: AuthorizeQuery, o: { origins: rea
   const state = stateParam.value;
   if (state !== null && state.length > SIGN_IN_LIMITS.stateChars) return { ok: false, page: "bad_state" };
 
-  const back = (error: string, description: string): AuthorizeCheck => ({ ok: false, back: backTo(redirectUri, { error, error_description: description }, state, o.issuer) });
+  const local = isLoopbackHost(redirectHost(redirectUri));
+  const back = (error: string, description: string): AuthorizeCheck =>
+    local ? { ok: false, back: backTo(redirectUri, { error, error_description: description }, state, o.issuer) } : { ok: false, page: "bad_request", detail: description };
 
   const responseType = once(q, "response_type");
   if (responseType.repeated || responseType.value !== "code") return back("unsupported_response_type", APP_ERRORS.response_type);

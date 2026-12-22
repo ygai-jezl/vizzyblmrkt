@@ -60,7 +60,15 @@ describe("/oauth/authorize", () => {
     expect(adminContextForBrand).not.toHaveBeenCalled();
   });
 
-  it("sends an app's error back to its address, before any sign in", async () => {
+  it("shows an app's error on the page, with the line for its maker", async () => {
+    checkAuthorizeRequest.mockResolvedValue({ ok: false, page: "bad_request", detail: "Send a code_challenge with code_challenge_method S256." });
+    const el = (await page()) as { type: unknown; props: { why: string; detail?: string } };
+    expect(el.type).toBe(RefusedScreen);
+    expect(el.props).toEqual({ why: "bad_request", detail: "Send a code_challenge with code_challenge_method S256." });
+    expect(adminContextForBrand).not.toHaveBeenCalled();
+  });
+
+  it("sends an app's error back to its address on this computer, before any sign in", async () => {
     checkAuthorizeRequest.mockResolvedValue({ ok: false, back: "http://localhost:5000/cb?error=invalid_request&iss=x" });
     await expect(page()).rejects.toThrow("REDIRECT http://localhost:5000/cb?error=invalid_request&iss=x");
     expect(adminContextForBrand).not.toHaveBeenCalled();

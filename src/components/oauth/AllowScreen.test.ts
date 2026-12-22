@@ -93,6 +93,13 @@ describe("the other states", () => {
     expect(h).toContain(PAGE_REFUSALS.bad_return);
   });
 
+  it("shows an app's error with the line for its maker", () => {
+    const h = markup(createElement(RefusedScreen, { why: "bad_request", detail: "Ask for one server: the scope sites or work." }));
+    expect(h).toContain(PAGE_REFUSALS.bad_request);
+    expect(h).toMatch(/For the app(&#x27;|&#39;|')s maker: Ask for one server: the scope sites or work./);
+    expect(markup(createElement(RefusedScreen, { why: "bad_return" }))).not.toContain("For the app");
+  });
+
   it("offers only Cancel to someone with no brand to connect", () => {
     const h = html({ brands: [] });
     expect(h).toContain(ALLOW_WORDS.noBrand);

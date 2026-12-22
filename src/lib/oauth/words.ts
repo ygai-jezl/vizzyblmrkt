@@ -7,7 +7,7 @@ import type { SignInServer } from "./types";
  */
 
 /** Why a sign in link shows the error page and sends nothing back to the app. */
-export type PageRefusal = "unknown_app" | "app_page_unreadable" | "app_page_wrong" | "bad_return" | "bad_state" | "too_many" | "unavailable";
+export type PageRefusal = "unknown_app" | "app_page_unreadable" | "app_page_wrong" | "bad_return" | "bad_state" | "bad_request" | "too_many" | "unavailable";
 
 export const PAGE_REFUSAL_TITLE = "This sign in link can't be used";
 
@@ -17,14 +17,17 @@ export const PAGE_REFUSALS: Record<PageRefusal, string> = {
   app_page_wrong: "The page where the app says who it is doesn't match how it asked to sign in, so YouGrow sent nothing back.",
   bad_return: "The app asked YouGrow to send you back to an address it didn't register, so YouGrow sent nothing back.",
   bad_state: "The app's sign in link is longer than YouGrow takes, so it sent nothing back.",
+  bad_request: "The app's sign in link asks for something YouGrow doesn't do, so it sent nothing back.",
   too_many: "Too many sign in pages were opened from here. Wait a minute and try again.",
   unavailable: "YouGrow couldn't check this sign in just now. Try again in a minute.",
 };
 
 export const PAGE_REFUSAL_NEXT = "Go back to your app and connect it again. If it keeps happening, the app's maker needs to know.";
 export const PAGE_REFUSAL_SAFE = "Nothing was connected, and no one can use this link.";
+/** The app's error, for its maker, under a bad_request page. */
+export const pageRefusalForMaker = (detail: string) => `For the app's maker: ${detail}`;
 
-/** What an app is told when it asked for something YouGrow won't do; sent back to it, never shown here. */
+/** What an app is told when it asked for something YouGrow won't do: sent back to an app on this computer, else shown on the page for its maker. */
 export const APP_ERRORS = {
   response_type: "YouGrow signs in with response_type code only.",
   pkce: "Send a code_challenge with code_challenge_method S256.",

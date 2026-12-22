@@ -2570,7 +2570,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       control(
         "oauth_clients",
         "src/lib/tenant/oauthClients.ts",
-        "an app that registered itself to sign in, or an app's own page as read (Sign in with YouGrow, MCP_SIGN_IN_ENABLED): its id, name, return addresses and checked host, keyed by the SHA-256 of its id, read by id; no secret and no brand data; removed by a time to live on ttlAt a day after it was made or read, or a year after its last use",
+        "an app that registered itself to sign in, or an app's own page as read (Sign in with YouGrow, MCP_SIGN_IN_ENABLED): its id, name, return addresses and checked host, keyed by the SHA-256 of its id, read by id; no secret and no brand data; removed by a time to live on ttlAt a day after it was made, 30 days after it was read, or a year after its last use",
       ),
       control(
         "oauth_codes",

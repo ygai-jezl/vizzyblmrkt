@@ -75,12 +75,12 @@ describe("apps", () => {
     expect(db.raw(OAUTH_CLIENTS, fingerprint(c.clientId))!.ttlAt).toEqual(at(60_000 + SIGN_IN_LIMITS.connectionMs));
   });
 
-  it("writes an app's own page over its older read, and keeps it a day from the read", async () => {
+  it("writes an app's own page over its older read, and stores it 30 days from the read", async () => {
     const db = new FakeFirestore();
     await saveClientDocument(document(), db);
     await saveClientDocument(document({ name: "Example Editor 2", createdAt: at(1000).toISOString() }), db);
     expect((await getOAuthClient(document().clientId, db))?.name).toBe("Example Editor 2");
-    expect(db.raw(OAUTH_CLIENTS, fingerprint(document().clientId))!.ttlAt).toEqual(at(1000 + SIGN_IN_LIMITS.appPageKeepMs));
+    expect(db.raw(OAUTH_CLIENTS, fingerprint(document().clientId))!.ttlAt).toEqual(at(1000 + SIGN_IN_LIMITS.appPageStoreMs));
   });
 
   it("refuses the wrong kind or shape, and reads nothing for an unknown or oversized id", async () => {

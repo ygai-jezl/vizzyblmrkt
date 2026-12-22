@@ -11,8 +11,9 @@ import { OAuthClientSchema, SIGN_IN_LIMITS, fingerprint, type OAuthClient } from
  * - An app that registered itself (`registered`) is made with an atomic create, so its id is never
  *   reused. Nobody signs in with it: it goes a day after it was made. Once used, a year after its
  *   last use, so an app that keeps its id can sign in again.
- * - An app's own page (`document`) is kept as read, written over at each fresh read, and goes a
- *   day after it was read: the next sign in reads it again.
+ * - An app's own page (`document`) is kept as read and written over at each fresh read. A sign in
+ *   a day after the read reads it again; the copy itself goes 30 days after it, so it can still
+ *   stand in while everyone's fresh reads are past their cap (src/lib/oauth/clientMetadata.ts).
  * - Read by id only. `ttlAt` is a Date for the TTL policy (infra/lifecycle/setup.sh ttl).
  *
  * Holds no secret: apps sign in with no secret, and their tokens are kept in oauth_tokens.
@@ -54,7 +55,7 @@ export async function createRegisteredClient(client: OAuthClient, db?: Firestore
 export async function saveClientDocument(client: OAuthClient, db?: FirestoreLike): Promise<OAuthClient> {
   const c = checked(client);
   if (c.kind !== "document") throw new TenantValidationError("bad_oauth_client:kind");
-  const ttlAt = new Date(Date.parse(c.createdAt) + SIGN_IN_LIMITS.appPageKeepMs);
+  const ttlAt = new Date(Date.parse(c.createdAt) + SIGN_IN_LIMITS.appPageStoreMs);
   await controlDb(db).collection(OAUTH_CLIENTS).doc(fingerprint(c.clientId)).set({ ...c, ttlAt });
   return c;
 }
@@ -69,7 +70,7 @@ export async function getOAuthClient(clientId: string, db?: FirestoreLike): Prom
 
 /**
  * Note that someone signed in with an app that registered itself, so it is kept a year from now.
- * An app's own page keeps its day: it is read again anyway. Gone apps change nothing.
+ * An app's own page keeps its 30 days from its read. Gone apps change nothing.
  */
 export async function noteClientUsed(clientId: string, at: Date, db?: FirestoreLike): Promise<void> {
   const ref = controlDb(db).collection(OAUTH_CLIENTS).doc(fingerprint(clientId));

@@ -61,6 +61,7 @@ export const COUNTED_HERE: Record<AiDraftKind, boolean> = {
   "canvas.journey": false,
   email_layout: true,
   ebook: true,
+  architect: true,
 };
 
 /** A draft's parts, or a way to read them only once the switch is on and the record is there. */
@@ -151,9 +152,9 @@ export interface PairArgs {
  */
 export async function pairDraft(ctx: TenantContext, args: PairArgs, deps: DraftDeps = {}): Promise<AiDraftPair | null> {
   if (!isAiDraftsKeptEnabled()) return null;
-  const repo = forTenant(ctx, deps.db).aiDrafts;
   let kind = "unknown";
   try {
+    const repo = forTenant(ctx, deps.db).aiDrafts;
     const doc = await repo.getById(args.id);
     if (!doc) return null;
     kind = doc.kind;
@@ -202,8 +203,8 @@ export async function pairDraft(ctx: TenantContext, args: PairArgs, deps: DraftD
  */
 export async function noteChatEdit(ctx: TenantContext, id: string, deps: DraftDeps = {}): Promise<boolean> {
   if (!isAiDraftsKeptEnabled()) return false;
-  const repo = forTenant(ctx, deps.db).aiDrafts;
   try {
+    const repo = forTenant(ctx, deps.db).aiDrafts;
     const doc = await repo.getById(id);
     if (!doc || doc.pairs.some((p) => p.original.at === doc.original.at)) return false;
     let noted = false;
@@ -226,8 +227,8 @@ export async function noteChatEdit(ctx: TenantContext, id: string, deps: DraftDe
 
 /** Delete one record, as its thing is taken out (an eBook chapter removed). Whatever the switch says, so none outlives its thing. Never throws. */
 export async function forgetDraft(ctx: TenantContext, id: string, deps: DraftDeps = {}): Promise<void> {
-  const repo = forTenant(ctx, deps.db).aiDrafts;
   try {
+    const repo = forTenant(ctx, deps.db).aiDrafts;
     if (await repo.getById(id)) await repo.delete(id);
   } catch (err) {
     warn("forgetting a draft", "unknown", err);

@@ -12,7 +12,7 @@ import type { OriginalBy } from "./aiOriginal";
  */
 
 /** The kinds that keep an AI draft. Each is a line in src/lib/loops/registry.ts. */
-export const AI_DRAFT_KINDS = ["journeys", "canvas.lifecycle", "canvas.journey", "email_layout", "ebook"] as const;
+export const AI_DRAFT_KINDS = ["journeys", "canvas.lifecycle", "canvas.journey", "email_layout", "ebook", "architect"] as const;
 export type AiDraftKind = (typeof AI_DRAFT_KINDS)[number];
 
 /**
@@ -37,7 +37,7 @@ export interface AiDraftVersion {
 }
 
 /** What made the thing final. */
-export type DraftTrigger = "publish" | "turn_on" | "approve" | "confirm";
+export type DraftTrigger = "publish" | "turn_on" | "approve" | "confirm" | "schedule";
 
 /** What happened to one part of the AI's version, or a part the team added. */
 export type PartState = "kept" | "changed" | "moved" | "removed" | "added";
@@ -123,3 +123,5 @@ export const launchDraftId = (journeyId: string): string => `ad_launch_${journey
 export const layoutDraftId = (planId: string, nodeId: string): string => `ad_el_${planId}_${nodeId}`;
 /** A chapter of a plan's eBook, by its plan and chapter. */
 export const chapterDraftId = (planId: string, chapterId: string): string => `ad_ch_${planId}_${chapterId}`;
+/** The pieces and links the AI laid out for a content plan, by the plan. */
+export const workflowDraftId = (planId: string): string => `ad_wf_${planId}`;

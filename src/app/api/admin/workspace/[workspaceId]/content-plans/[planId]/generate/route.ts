@@ -4,6 +4,7 @@ import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { forTenant } from "@/lib/tenant";
 import { getContentPlan, updateContentPlan } from "@/lib/tenant/workspaceContent";
 import { runArchitect } from "@/lib/content/create/architectRun";
+import { keepWorkflow } from "@/lib/aiDrafts/places/workflow";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -32,6 +33,8 @@ export async function POST(req: Request, { params }: RouteParams) {
   const graph = built.graph;
 
   await updateContentPlan(ctx, workspaceId, planId, { graph, status: "generating" });
+  // The pieces and links as the AI laid them out, kept until the first piece is scheduled (AI_DRAFTS_KEPT_ENABLED; soft).
+  await keepWorkflow(ctx, { workspaceId, planId, graph, made: built.made });
   const updated = await getContentPlan(ctx, workspaceId, planId);
   return NextResponse.json({ plan: updated });
 }

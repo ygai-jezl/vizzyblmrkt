@@ -7,6 +7,7 @@ import { countAction, usageMeter } from "@/lib/plans/meter";
 import { reconcileWithSavedMap } from "@/lib/content/blog/mapActions";
 import { checkPlanBlogFacts, matchPlanSeen, researchPlanBlog } from "@/lib/content/blog/hubActions";
 import { runArchitect } from "@/lib/content/create/architectRun";
+import { keepWorkflow } from "@/lib/aiDrafts/places/workflow";
 import { fillPlanNode } from "@/lib/content/create/fillPlan";
 import { IntakeSchema, planFromIntake } from "@/lib/content/create/intake";
 import { dropPick, pickNextUp, readNextUp } from "@/lib/nextUp/pick";
@@ -243,6 +244,8 @@ export const createStep: StepFn = async (ctx, run, opts, deps: DraftDeps) => {
   if (arch) {
     if (!arch.ok) return { error: "architect_failed", planId, workspaceId: workspace.id };
     await updateContentPlan(ctx, workspace.id, plan.id, { graph: arch.graph, status: "generating" }, deps.db);
+    // The pieces and links as the AI laid them out, kept until the first piece is scheduled (AI_DRAFTS_KEPT_ENABLED; soft).
+    await keepWorkflow(ctx, { workspaceId: workspace.id, planId: plan.id, graph: arch.graph, made: arch.made }, { db: deps.db });
   }
   const after = await getContentPlan(ctx, workspace.id, plan.id, deps.db);
   if (!after?.blog?.researchedAt) return { error: "research_failed", planId, workspaceId: workspace.id };

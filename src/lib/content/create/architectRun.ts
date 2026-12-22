@@ -11,6 +11,7 @@ import { contentMatrixLabel } from "@/lib/content/contentMatrix";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
 import { aiUsage } from "@/lib/plans/meter";
+import type { Made } from "@/lib/types/loopStamp";
 
 /**
  * The Architect: a plan's graph skeleton (one grounded Gemini call). Shared by the
@@ -19,7 +20,8 @@ import { aiUsage } from "@/lib/plans/meter";
  * activeBrandVoiceText, so the brand voice wins over a programme's own voice.
  */
 
-export type ArchitectResult = { ok: true; graph: ContentGraph } | { ok: false; status: number; error: string };
+/** A laid out graph, with the stamp its made count used where the model laid it out (an eBook's is the book's, so none). */
+export type ArchitectResult = { ok: true; graph: ContentGraph; made?: Made } | { ok: false; status: number; error: string };
 
 export async function runArchitect(
   ctx: TenantContext,
@@ -66,8 +68,9 @@ export async function runArchitect(
   }
   // A graph the model laid out is counted made as it is handed back for its caller to save (LOOPS_ENABLED, learning loops step 5).
   const made = async (graph: ContentGraph): Promise<ArchitectResult> => {
-    await countMade(ctx, "architect", (await learnedFor(ctx, "architect")).stamp, { type: "content_plan" });
-    return { ok: true, graph };
+    const stamp = (await learnedFor(ctx, "architect")).stamp;
+    await countMade(ctx, "architect", stamp, { type: "content_plan" });
+    return { ok: true, graph, made: stamp };
   };
   if (plan.strategy.objective === "email_sequence" && plan.strategy.sequenceType) {
     return made(

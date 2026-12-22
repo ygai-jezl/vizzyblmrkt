@@ -19,6 +19,7 @@ import {
 import { isContentChatAuthoringEnabled } from "@/lib/content/chatAuthoring";
 import { IntakeSchema, planFromIntake } from "@/lib/content/create/intake";
 import { runArchitect } from "@/lib/content/create/architectRun";
+import { keepWorkflow } from "@/lib/aiDrafts/places/workflow";
 import { fillPlanNodes } from "@/lib/content/create/fillPlan";
 import type { generateNode } from "@/lib/content/create/generateNode";
 import { checkPlanBlogFacts, isCitableBlogPlan, researchPlanBlog } from "@/lib/content/blog/hubActions";
@@ -232,6 +233,8 @@ export async function authorContentPlanDraft(
     return { ok: false, status: built.status, error: built.error };
   }
   await updateContentPlan(ctx, ws.id, created.id, { graph: built.graph, status: "generating" }, deps.db);
+  // The pieces and links as the AI laid them out, kept until the first piece is scheduled (AI_DRAFTS_KEPT_ENABLED; soft).
+  await keepWorkflow(ctx, { workspaceId: ws.id, planId: created.id, graph: built.graph, made: built.made }, { db: deps.db });
 
   // Write what can be written without a person: the hub (its spokes wait for its
   // approval), or every email of a sequence.

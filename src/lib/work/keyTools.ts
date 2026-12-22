@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { changeWorkTask, findWorkTaskByRef, getWorkTask, isRateLimited, listTaskDecisions, listTaskLog, listWorkLog, listWorkPlans, organisationIdFor, type RateLimitConfig } from "@/lib/tenant";
-import { countOpenAgentActions, listOpenAgentActions } from "@/lib/ontology/agentActions";
+import { listOpenAgentActions } from "@/lib/ontology/agentActions";
 import { forgetReviewCount } from "@/lib/review/summary";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isWorkDeliveryEnabled, isWorkTranscriptsEnabled } from "./flags";
@@ -26,11 +26,11 @@ import { askPlanApproval, readPlan, SavePlanInputSchema, savePlan } from "./plan
 import type { WorkResult } from "./result";
 import { dayIn } from "./schedule";
 import { brandForTask, brandIn, mapLimit, nowOf, seesTask, workNameOf, zoneForTask, type WorkDeps, type WorkScope } from "./scope";
+import { waitingAgentDrafts, waitingAgentSuggestions } from "./waiting";
 import { AGENT_SUGGESTION_WAITING, agentSuggestionWaitsFor, changeWords, ENTRY_STATE_LABEL, WORK_COPY, whenWords, type KeyWho } from "./screenWords";
 import { checkLineOf, countShownChecks, gateFor, listTasks, planStates, readyTasks, taskPage, writeOf, type WorkTaskView } from "./service";
 import { readStage, stageLabel, COMPANY_STAGES } from "./stages";
 import { openRoundOf, proposeWorkSuggestion } from "./suggestions";
-import { WORK_SUGGEST_ACTION } from "./suggestion";
 import {
   ENTRY_STATES,
   isClosedStatus,
@@ -638,7 +638,8 @@ const SuggestInputSchema = z
 async function suggestTask(call: KeyToolCall, input: z.output<typeof SuggestInputSchema>): Promise<KeyToolAnswer> {
   const { scope, deps } = call;
   const db = deps.regionDb?.(scope.session.region);
-  if ((await countOpenAgentActions(scope.ctx, { action: WORK_SUGGEST_ACTION, agent: "coding_agent", db })) >= AGENT_WAITING_MAX) return refuse("suggestions_waiting", 409);
+  // The limit counts the list Review shows, so clearing what a person sees always makes room (Work task 41).
+  if ((await waitingAgentSuggestions(scope.ctx, { now: nowOf(deps).toISOString(), db })).length >= AGENT_WAITING_MAX) return refuse("suggestions_waiting", 409);
   const b: SuggestInput = {
     title: input.title,
     ...(input.description ? { description: input.description } : {}),
@@ -813,7 +814,7 @@ async function draftDecision(call: KeyToolCall, input: z.output<typeof DraftInpu
   const ref = refOf(input.ref);
   if (ref === null) return refuse("ref_bad");
   const db = deps.regionDb?.(scope.session.region);
-  if ((await countOpenAgentActions(scope.ctx, { action: WORK_DECISION_DRAFT_ACTION, agent: "coding_agent", db })) >= AGENT_WAITING_MAX) return refuse("drafts_waiting", 409);
+  if ((await waitingAgentDrafts(scope.ctx, { now: nowOf(deps).toISOString(), db })).length >= AGENT_WAITING_MAX) return refuse("drafts_waiting", 409);
   const full = await reserve(call, "drafts", "drafts_full_key");
   if (full) return full;
   const r = await draftWorkDecision(scope, { ref, question: input.question, options: input.options, ...(input.pick ? { recommended: input.pick } : {}), ...(input.reason ? { reason: input.reason } : {}) }, deps);

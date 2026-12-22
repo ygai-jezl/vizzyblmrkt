@@ -2591,10 +2591,10 @@ export const ONTOLOGY: readonly OntologyType[] = [
     erase: {
       paths: [
         { fn: "revokeWorkKey", file: WORK_KEYS, trigger: "member", when: "its person, its brand's admins or the organisation's owners revoke it: the hash is cleared and the record kept" },
-        { fn: "deleteOAuthTokensOfGrant", file: "src/lib/tenant/oauthTokens.ts", trigger: "member", when: "Disconnect on a connection, or a refresh token used again after the race window, deletes every token it holds" },
+        { fn: "deleteOAuthTokensOfGrant", file: "src/lib/tenant/oauthTokens.ts", trigger: "member", when: "Disconnect on a connection, or a refresh token used again after the race window, deletes every token it holds; a code used again by its app, or the app handing back its refresh token, deletes that server's" },
         retention("takeOAuthCode", "src/lib/tenant/oauthCodes.ts", "a waiting Allow or a code is taken once, and removed by the TTL on ttlAt 10 minutes after it was made"),
         retention("saveOAuthTokens", "src/lib/tenant/oauthTokens.ts", "a token is removed by the TTL on ttlAt at its expiry: an hour for a token to call with, 30 days for a refresh token"),
-        retention("createRegisteredClient", "src/lib/tenant/oauthClients.ts", "an app nobody signed in with goes by the TTL on ttlAt a day after it registered, an app's own page a day after it was read"),
+        retention("createRegisteredClient", "src/lib/tenant/oauthClients.ts", "an app nobody signed in with goes by the TTL on ttlAt a day after it registered, an app's own page 30 days after it was read"),
       ],
       gaps: [
         "no path deletes a brand, so its keys' records are kept; they stop when the brand is suspended or gone",

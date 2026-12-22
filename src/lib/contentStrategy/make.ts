@@ -43,7 +43,7 @@ import {
 } from "@/lib/types/contentStrategy";
 import type { Tenant } from "@/lib/types/tenant";
 import { choosePillars, hubsOf, type PillarSubject, type PlanCallDeps } from "./pillars";
-import { makeRoadmap, repeatingPages, weeksFrom } from "./roadmap";
+import { makeRoadmap, ownQuestions, repeatingPages, weeksFrom } from "./roadmap";
 import { mixOf, scoreSlots } from "./scores";
 import { INTENT_STAGE, makeSlots, pageIdOfPlan, questionCoverage, splitBySerp, topUrls, type CoverageSubject, type MadeSlot, type RepeatOf, type SlotQuestion } from "./slots";
 import { questionsNow, type QuestionNow } from "./questions";
@@ -270,9 +270,12 @@ export async function makeContentPlan(ctx: TenantContext, deps: MakeDeps = {}): 
   const byId = new Map(questions.map((q) => [q.id, q] as const));
   const vectors = await vectorsOf(ctx, questions.map((q) => q.text), deps);
   if (vectors) sources.add("meaning");
-  // A combine only where live articles repeat each other: the same main question, or a pair Next up found.
+  // A combine only where live articles repeat one of the slot's own questions: the same main
+  // question, or a pair Next up found.
   const liveRows = new Map(rows.filter((r) => r.state === "live").map((r) => [r.id, r] as const));
-  const repeatOf: RepeatOf = (ids) => repeatingPages(ids.flatMap((id) => (liveRows.has(id) ? [liveRows.get(id)!] : [])), repeatPairs);
+  const liveOf = (ids: readonly string[]) => ids.flatMap((id) => (liveRows.has(id) ? [liveRows.get(id)!] : []));
+  const textOf = (id: string) => byId.get(id)?.text;
+  const repeatOf: RepeatOf = (ids, qs) => repeatingPages(liveOf(ids), repeatPairs, ownQuestions(qs.map((q) => q.id), textOf));
   const made = makeSlots(questions, vectors, { duePageIds: dueSet, repeatOf });
   let slots: MadeSlot[] = made.slots;
   let leftOut = made.leftOut;
@@ -323,13 +326,16 @@ export async function makeContentPlan(ctx: TenantContext, deps: MakeDeps = {}): 
   }
 
   // Next up's live repeats: two live articles answering one question are a combine, on the slot that
-  // holds that question, else on one that holds both articles; never on a slot that only holds one.
+  // holds that question, else on one that holds both articles and both their main questions; never
+  // on a slot about another question.
   const repeatSlotIds = new Set<string>();
   for (const pair of repeatPairs) {
     const ids = pair.pages.flatMap((p) => (p.planId ? [pageIdOfPlan(p.planId)] : []));
     if (ids.length < 2) continue;
     const key = textKey(pair.question);
-    const s = (key ? slots.find((x) => x.questionIds.some((id) => textKey(byId.get(id)?.text ?? "") === key)) : undefined) ?? slots.find((x) => ids.every((p) => x.coveredBy.includes(p)));
+    const s =
+      (key ? slots.find((x) => x.questionIds.some((id) => textKey(byId.get(id)?.text ?? "") === key)) : undefined) ??
+      slots.find((x) => ids.every((p) => x.coveredBy.includes(p)) && repeatingPages(liveOf(ids), [pair], ownQuestions(x.questionIds, textOf)).length >= 2);
     if (!s) continue;
     s.coveredBy = [...new Set([...ids, ...s.coveredBy])].slice(0, L.coveredBy);
     s.kind = "combine";

@@ -7,7 +7,7 @@ import { BrandMapPageSchema, type BrandMapPage } from "@/lib/types/brandMapPage"
 import { NOT_ARTICLE_KINDS, type ContentPlan, type ContentSlot, type PickSlot, type RoadmapEntry } from "@/lib/types/contentStrategy";
 import { isContentPlanActionsEnabled, isContentStrategyNextUpEnabled } from "./flags";
 import { questionsNow, questionTexts, type QuestionDeps } from "./questions";
-import { combineId, isSlotSkipped, repeatingPages, type RepeatPairOfPlans } from "./roadmap";
+import { combineId, isSlotSkipped, ownPages, ownQuestions, repeatingPages, type RepeatPairOfPlans } from "./roadmap";
 import { readContentStrategy } from "./store";
 
 /**
@@ -103,9 +103,13 @@ export async function roadmapCandidates(
     if (e.action === "write" && oneArticle && s.questionIds.some((id) => ["planned", "drafted"].includes(questions.get(id)?.state ?? ""))) continue;
     // A combine only while its live articles repeat each other; a plan made before that rule reads
     // the rest as a refresh, the slot being covered by articles that answer different questions.
+    // Only a repeat of the slot's own question counts, so a pair stored on a slot about another
+    // question is not combined there; that slot's refresh is for its own article.
     const live = s.coveredBy.map((id) => pages.get(id)).filter((p): p is BrandMapPage => Boolean(p && p.state === "live"));
-    const repeating = e.action === "combine" ? new Set(repeatingPages(live, opts.pairs ?? [])) : new Set<string>();
+    const here = e.action === "combine" ? ownQuestions(s.questionIds, (id) => questions.get(id)?.text) : undefined;
+    const repeating = e.action === "combine" ? new Set(repeatingPages(live, opts.pairs ?? [], here)) : new Set<string>();
     const action = e.action === "combine" && live.length >= 2 && repeating.size < 2 ? "refresh" : e.action;
+    const covered = action === e.action ? s.coveredBy : ownPages(s.coveredBy.flatMap((id) => (pages.has(id) ? [pages.get(id)!] : [])), here).map((p) => p.id);
     const slot = pickSlotOf(plan, s, { ...e, action });
     const firstOpen = s.questionIds.map((id) => questions.get(id)).find((q) => q && q.state === "open" && !opts.exclude.has(q.id));
     const asCandidate = (q: NonNullable<typeof firstOpen>, closeTo?: CloseTo): Candidate => ({
@@ -127,12 +131,12 @@ export async function roadmapCandidates(
       continue;
     }
     if (action === "refresh") {
-      const due = s.coveredBy.map((id) => refreshOf.get(id)).find(Boolean);
+      const due = covered.map((id) => refreshOf.get(id)).find(Boolean);
       if (due) {
         add({ ...due, slot });
         continue;
       }
-      const page = s.coveredBy.map((id) => pages.get(id)).find((p) => p?.state === "live");
+      const page = covered.map((id) => pages.get(id)).find((p) => p?.state === "live");
       if (firstOpen && page) {
         add(asCandidate(firstOpen, { planId: page.planId, workspaceId: page.workspaceId, title: titleOf(page), url: page.url, liveAt: page.liveAt, sim: CLOSE_SIM }));
         continue;

@@ -137,6 +137,25 @@ describe("where each plan entry stands", () => {
     expect(paired.actions.has("slt_aaaaaa01")).toBe(false);
   });
 
+  it("reads a combine stored on a slot about another question as that slot's own refresh, and keeps the real one", async () => {
+    // A plan made before the rule: Next up's pair (both written for q_aaaaaa01) also landed on the
+    // stretches slot, which holds one of them as a live article.
+    const db = await seeded();
+    db.seed("brand_map_pages", "p_plan_3", page("p_plan_3", { primaryRef: "q_aaaaaa04", title: "Best stretches for runner's knee" }) as never);
+    await seedNextUp(db, [], A, { repeatsLive: [{ question: "How long does runner's knee take to heal?", pages: [{ title: "a", url: null, planId: "plan1", workspaceId: "ws1" }, { title: "b", url: null, planId: "plan2", workspaceId: "ws1" }], sim: 0.96 }] });
+    const stored = { ...PLAN.slots[2]!, kind: "combine" as const, coveredBy: ["p_plan1", "p_plan2", "p_plan_3"] };
+    const plan = ContentPlanSchema.parse({ ...PLAN, slots: [PLAN.slots[0]!, PLAN.slots[1]!, stored], roadmap: [PLAN.roadmap[0]!, PLAN.roadmap[1]!, { week: "2027-W01", slotId: "slt_aaaaaa03", action: "combine" }] });
+    const r = await entriesNow(A, plan, plan.roadmap, { db, now: () => NOW });
+    expect(r.now.get("slt_aaaaaa01")).toMatchObject({ status: "combine", pages: [{ planId: "plan1" }, { planId: "plan2" }] });
+    expect(r.actions.has("slt_aaaaaa01")).toBe(false);
+    expect(r.now.get("slt_aaaaaa03")).toEqual({ status: "live", url: "https://physio.example/p_plan_3" });
+    expect(r.actions.get("slt_aaaaaa03")).toBe("refresh");
+    // An open question left there: a refresh of the slot's own article, not of the pair.
+    const wider = ContentPlanSchema.parse({ ...plan, slots: [plan.slots[0]!, { ...plan.slots[1]!, questionIds: ["q_aaaaaa03"] }, { ...stored, questionIds: ["q_aaaaaa04", "q_aaaaaa05"] }] });
+    const w = await entriesNow(A, wider, wider.roadmap, { db, now: () => NOW });
+    expect(w.now.get("slt_aaaaaa03")).toEqual({ status: "due_refresh", article: { planId: "plan_3", workspaceId: "ws1" }, url: "https://physio.example/p_plan_3" });
+  });
+
   it("lists only the live articles that repeat each other on a combine", async () => {
     const db = await seeded();
     db.seed("brand_map_pages", "p_plan_9", page("p_plan_9", { primaryRef: "q_aaaaaa04", title: "Stretches again" }) as never);

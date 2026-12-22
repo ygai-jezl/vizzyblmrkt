@@ -27,6 +27,7 @@ import {
   defaultPermissions,
   isExpiringWorkKey,
   isLiveWorkKey,
+  isSignInConnection,
   isSessionApp,
   keyPermissions,
   permissionsAllowed,
@@ -396,9 +397,9 @@ export async function makeWorkKey(scope: WorkScope, input: MakeWorkKeyBody, deps
 
   const orgBrands = await organisationBrandIds(scope, deps);
   const writeBack = input.app !== "script" && input.access === "read_write" && (await brandMayWriteBack(scope.session.id, deps));
-  const mine = (await listWorkKeysByUser(scope.userId, deps.controlDb)).filter((k) => orgBrands.includes(k.brandId) && isLiveWorkKey(k, now));
+  const mine = (await listWorkKeysByUser(scope.userId, deps.controlDb)).filter((k) => !isSignInConnection(k) && orgBrands.includes(k.brandId) && isLiveWorkKey(k, now));
   if (mine.length >= WORK_KEY_LIMITS.livePerPerson) return refuse("keys_full_person");
-  const all = (await listWorkKeysByBrands(orgBrands, deps.controlDb)).filter((k) => isLiveWorkKey(k, now));
+  const all = (await listWorkKeysByBrands(orgBrands, deps.controlDb)).filter((k) => !isSignInConnection(k) && isLiveWorkKey(k, now));
   if (all.length >= WORK_KEY_LIMITS.livePerOrganisation) return refuse("keys_full_organisation");
 
   const made = (deps.makeKey ?? newWorkKey)();

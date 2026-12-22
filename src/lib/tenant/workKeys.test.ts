@@ -5,6 +5,7 @@ import { TenantIsolationError, TenantValidationError } from "./errors";
 import {
   WORK_KEYS,
   createWorkKey,
+  findSignInConnection,
   getWorkKey,
   listWorkKeysByBrand,
   listWorkKeysByBrands,
@@ -12,6 +13,7 @@ import {
   reserveWorkKeyDay,
   revokeWorkKey,
   touchWorkKey,
+  widenSignInConnection,
 } from "./workKeys";
 import { newWorkKey, revokedMarkOf, workKeyHash, workKeyHint } from "@/lib/work/keys/token";
 import type { WorkKey } from "@/lib/work/keys/types";
@@ -264,5 +266,63 @@ describe("a key's day caps", () => {
     await revokeWorkKey(key.id, { by: "uid_nina", why: "lost", at: T0 }, db);
     expect(await reserveWorkKeyDay(key.id, "logs", 100, "2026-11-20", db)).toEqual({ ok: false, why: "missing" });
     expect(await reserveWorkKeyDay(keyId(), "logs", 100, "2026-11-20", db)).toEqual({ ok: false, why: "missing" });
+  });
+});
+
+describe("a connection an app made by signing in (website builder 9)", () => {
+  const NOW = new Date("2026-12-22T10:00:00.000Z");
+  const connection = (over: Partial<WorkKey> = {}): WorkKey =>
+    aKey({
+      name: "Claude Code",
+      hash: "ab".repeat(32),
+      hint: "none",
+      sessions: false,
+      permissions: ["sites"],
+      signIn: { client: "https://claude.example.test/oauth/client.json", host: "claude.example.test", back: "localhost" },
+      ...over,
+    });
+
+  it("keeps its app, checked host and return host, and a key without one reads as before", async () => {
+    const db = new FakeFirestore();
+    const c = connection();
+    await createWorkKey(c, db);
+    expect(await getWorkKey(c.id, db)).toEqual(c);
+    const k = aKey();
+    await createWorkKey(k, db);
+    expect((await getWorkKey(k.id, db))?.signIn).toBeUndefined();
+    expect(Object.keys(db.raw(WORK_KEYS, k.id) ?? {})).not.toContain("signIn");
+  });
+
+  it("is found for its person, app and brand only, while live", async () => {
+    const db = new FakeFirestore();
+    const c = connection();
+    await createWorkKey(c, db);
+    await createWorkKey(connection({ brandId: "ten_hearth" }), db);
+    await createWorkKey(aKey(), db);
+    expect((await findSignInConnection("uid_nina", c.signIn!.client, "ten_lumen", NOW, db))?.id).toBe(c.id);
+    expect(await findSignInConnection("uid_omar", c.signIn!.client, "ten_lumen", NOW, db)).toBeNull();
+    expect(await findSignInConnection("uid_nina", "https://other.example.test/app.json", "ten_lumen", NOW, db)).toBeNull();
+    await revokeWorkKey(c.id, { by: "uid_nina", why: "not_needed", at: NOW.toISOString() }, db);
+    expect(await findSignInConnection("uid_nina", c.signIn!.client, "ten_lumen", NOW, db)).toBeNull();
+  });
+
+  it("takes day caps like a key, since its hash is random rather than empty", async () => {
+    const db = new FakeFirestore();
+    const c = connection();
+    await createWorkKey(c, db);
+    expect(await reserveWorkKeyDay(c.id, "logs", 5, "2026-12-22", db)).toEqual({ ok: true, used: 1 });
+  });
+
+  it("widens to another server, and never changes a key or a revoked connection", async () => {
+    const db = new FakeFirestore();
+    const c = connection();
+    const k = aKey();
+    await createWorkKey(c, db);
+    await createWorkKey(k, db);
+    expect(await widenSignInConnection(c.id, { permissions: ["sites", "work"], access: "read" }, db)).toMatchObject({ permissions: ["sites", "work"], access: "read" });
+    expect(await widenSignInConnection(k.id, { permissions: ["sites", "work"], access: "read" }, db)).toBeNull();
+    expect((await getWorkKey(k.id, db))?.permissions).toBeUndefined();
+    await revokeWorkKey(c.id, { by: "uid_nina", why: "not_needed", at: NOW.toISOString() }, db);
+    expect(await widenSignInConnection(c.id, { permissions: ["work"], access: "read_write" }, db)).toBeNull();
   });
 });

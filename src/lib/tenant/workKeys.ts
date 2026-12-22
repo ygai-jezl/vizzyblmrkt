@@ -227,3 +227,37 @@ export async function noteWorkKeyHook(id: string, hook: WorkKey["hook"], db?: Fi
   if (!snap.exists) return;
   await ref.update({ hook: parsedHook.data ?? null });
 }
+
+/**
+ * A person's live connection for one app in one brand (Sign in with YouGrow, website builder 9),
+ * or null: an app that connects its second server joins the connection it already has. Read by
+ * equality on `userId`, then picked in memory, so no index.
+ */
+export async function findSignInConnection(userId: string, client: string, brandId: string, now: Date, db?: FirestoreLike): Promise<WorkKey | null> {
+  const mine = await listWorkKeysByUser(userId, db);
+  return (
+    mine.find(
+      (k) => k.signIn?.client === client && k.brandId === brandId && k.revokedAt === null && k.hash !== "" && Date.parse(k.expiresAt) > now.getTime(),
+    ) ?? null
+  );
+}
+
+/**
+ * Widen a live connection to another server, and set its access to what its person chose this
+ * time. Only a connection changes, never a key; a revoked one is left as it was. Null when there is
+ * no such connection.
+ */
+export async function widenSignInConnection(id: string, reach: Pick<WorkKey, "permissions" | "access">, db?: FirestoreLike): Promise<WorkKey | null> {
+  checkId(id);
+  const ref = controlDb(db).collection(WORK_KEYS).doc(id);
+  const store = controlDb(db);
+  return store.runTransaction(async (txn): Promise<WorkKey | null> => {
+    const snap = await txn.get(ref);
+    const key = snap.exists ? parsed(id, snap.data()) : null;
+    if (!key || !key.signIn || key.revokedAt !== null || key.hash === "") return null;
+    const next = WorkKeySchema.safeParse({ ...key, permissions: reach.permissions, access: reach.access });
+    if (!next.success) throw new TenantValidationError("bad_work_key:reach");
+    txn.update(ref, { permissions: next.data.permissions, access: next.data.access });
+    return next.data;
+  });
+}

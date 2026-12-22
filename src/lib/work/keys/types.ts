@@ -230,8 +230,29 @@ export const WorkKeySchema = z.object({
     .object({ alert: z.enum(["old_scan", "caught"]), at: Canonical, scan: z.number().int().min(0).nullable() })
     .nullable()
     .optional(),
+  /**
+   * A connection an app made by signing in (Sign in with YouGrow, website builder 9,
+   * MCP_SIGN_IN_ENABLED), not a key: it has no secret anyone holds (its hash is random, so no key
+   * can match it, and it reads as live until revoked) and takes calls only with the tokens in
+   * oauth_tokens. Missing on every key.
+   */
+  signIn: z
+    .object({
+      /** The app's id: the https address of its own page, or the id it registered itself with. */
+      client: z.string().min(1).max(600),
+      /** The checked host of the app's own page; null for an app that registered itself. */
+      host: z.string().min(1).max(253).nullable(),
+      /** Where YouGrow sends its person back: a host, or "localhost" for this computer. */
+      back: z.string().min(1).max(253),
+    })
+    .optional(),
 });
 export type WorkKey = z.infer<typeof WorkKeySchema>;
+
+/** Whether a record is a connection an app made by signing in, rather than a key. */
+export function isSignInConnection(key: Pick<WorkKey, "signIn">): boolean {
+  return key.signIn !== undefined;
+}
 /** A key as it is made: the session ticks may be left out, and read as off. */
 export type WorkKeyInput = z.input<typeof WorkKeySchema>;
 

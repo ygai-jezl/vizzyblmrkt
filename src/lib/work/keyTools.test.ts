@@ -446,12 +446,37 @@ describe("the caps", () => {
   it("stop a brand at 10 suggestions and 10 drafted decisions from coding agents waiting", async () => {
     const call = await keyCall(w, PEOPLE.nina);
     for (let i = 0; i < 10; i++) ok(await run(call, "suggest_task", { title: `Follow up ${i}` }));
-    expect(await run(call, "suggest_task", { title: "Follow up 10" })).toMatchObject({ ok: false, error: "suggestions_waiting", message: "10 suggestions from coding agents are waiting in Review. Ask your person to look at them first." });
+    expect(await run(call, "suggest_task", { title: "Follow up 10" })).toMatchObject({ ok: false, error: "suggestions_waiting", message: "10 task suggestions from coding agents are waiting in Review, under From your coding agents. Ask your person to add or dismiss some, then suggest again." });
     for (let i = 0; i < 10; i++) ok(await run(call, "draft_decision", { ref: t.ref, question: `Which one, ${i}?`, options: ["This", "That"] }));
     expect(await run(call, "draft_decision", { ref: t.ref, question: "Which one, again?", options: ["This", "That"] })).toMatchObject({ ok: false, error: "drafts_waiting" });
     // Vizzy's own suggestions don't count against the agents' 10.
     const nina = await w.scope(PEOPLE.nina);
     value(await proposeWorkSuggestion(nina, { task: { title: "Vizzy's idea", description: "", stage: null, brandId: LUMEN_US, typedLinks: [], measure: null, proposed: null, from: "from your chat with Vizzy", why: "" } }, w.deps));
+  });
+
+  it("count only what Review can show: suggestions and drafts past their expiry never block, swept or not (Work task 41)", async () => {
+    const call = await keyCall(w, PEOPLE.nina);
+    for (let i = 0; i < 10; i++) ok(await run(call, "suggest_task", { title: `Old follow up ${i}` }));
+    for (let i = 0; i < 10; i++) ok(await run(call, "draft_decision", { ref: t.ref, question: `Old question ${i}?`, options: ["This", "That"] }));
+    expect(await run(call, "suggest_task", { title: "Too soon" })).toMatchObject({ ok: false, error: "suggestions_waiting" });
+    // 31 days on every one is past its expiry, and no sweep has declined them yet.
+    w.at("2026-12-27T09:00:00.000Z");
+    expect(await listOpenAgentActionsFrom(PEOPLE.nina, { action: WORK_SUGGEST_ACTION, agent: "coding_agent", now: T0, db: w.us })).toHaveLength(10);
+    const later = await keyCall(w, PEOPLE.nina);
+    ok(await run(later, "suggest_task", { title: "A new follow up" }));
+    ok(await run(later, "draft_decision", { ref: t.ref, question: "A new question?", options: ["This", "That"] }));
+  });
+
+  it("count only readable suggestions: one whose key can't be read never blocks (Work task 41)", async () => {
+    const call = await keyCall(w, PEOPLE.nina);
+    for (let i = 0; i < 10; i++) ok(await run(call, "suggest_task", { title: `Follow up ${i}` }));
+    const rows = await listOpenAgentActionsFrom(PEOPLE.nina, { action: WORK_SUGGEST_ACTION, agent: "coding_agent", now: T0, db: w.us });
+    for (const a of rows.slice(0, 3)) {
+      const raw = w.us.raw("agent_actions", a.id) as { proposal: Record<string, unknown> };
+      const { key: _gone, ...rest } = raw.proposal;
+      w.us.seed("agent_actions", a.id, { ...raw, proposal: rest });
+    }
+    ok(await run(call, "suggest_task", { title: "Follow up 10" }));
   });
 
   it("stop a key at 20 suggestions, 20 drafts and 40 plan versions a day", async () => {

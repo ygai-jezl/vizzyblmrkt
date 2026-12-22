@@ -194,6 +194,9 @@ export function planChosenLine(ref: number, step: PlanStep, version: string, opt
 }
 
 /** A drafted decision's line: "#76 Export notes as Markdown · from Claude Code, with your key". */
+/** A drafted decision's task when it isn't open any more and can't be read: "#12 a task that isn't open any more · from Claude Code". */
+export const DRAFT_TASK_NOT_OPEN = "a task that isn't open any more";
+
 export function agentDraftDetail(o: { ref: number; title: string; who: string }): string {
   return `#${o.ref} ${o.title} · from ${o.who}`;
 }

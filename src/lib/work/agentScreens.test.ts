@@ -103,6 +103,16 @@ describe("the task page", () => {
     expect(row.kind === "task" && row.screen.agents.drafts).toEqual([]);
   });
 
+  it("lists a draft on it behind 20 on other tasks, and none past its expiry (Work task 41)", async () => {
+    const other = value(await addTask(await w.scope(PEOPLE.nina), { title: "Import from other note apps", brandId: LUMEN_US, stage: "build" }, w.deps)).task.task;
+    for (let i = 1; i <= 20; i++) value(await draftWorkDecision(nina.scope, { ref: other.ref, question: `Import question ${i}?`, options: ["Yes", "No"] }, w.deps));
+    const d = value(await draftWorkDecision(nina.scope, { ref: t.ref, question: "Which format do tables use?", options: ["GitHub tables", "Plain text"] }, w.deps));
+    expect((await screen()).agents.drafts.map((x) => x.id)).toEqual([d.action.id]);
+    // 8 days on, past a draft's 7 days, with no sweep run.
+    w.at("2026-12-04T09:00:00.000Z");
+    expect((await screen()).agents.drafts).toEqual([]);
+  });
+
   it("shows the task's coding sessions, with the key's name and who may remove them", async () => {
     const started = await sessionEvent(nina, { v: 1, event: "start", agentSessionId: agentId(1), source: "startup", where: "local", branch: `feat/work-${t.ref}-export-notes`, repo: { provider: "github", name: "Lumen-Example/notes-app" } });
     expect(started.ok).toBe(true);

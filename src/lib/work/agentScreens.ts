@@ -1,9 +1,7 @@
 import { getWorkPlan, listTaskDecisions, workPlanId } from "@/lib/tenant";
-import { listOpenAgentActionsFrom } from "@/lib/ontology/agentActions";
 import { FORMER_TEAM_MEMBER } from "@/lib/team/former";
 import { namesFor } from "./agentApi";
 import { decisionOrder } from "./buildGate";
-import { decisionDraftOf, WORK_DECISION_DRAFT_ACTION } from "./draft";
 import { isWorkKeysEnabled, isWorkSessionStatusEnabled, isWorkSessionTitlesEnabled, isWorkTranscriptsEnabled } from "./flags";
 import { agentKeyIds, keyWhoOf } from "./keys/names";
 import { buildsSoftware } from "./keys/software";
@@ -11,6 +9,7 @@ import { WORK_KEY_APP_LABEL } from "./keys/types";
 import type { LogDayView } from "./log";
 import { planPageHref, priorChoiceLine } from "./planView";
 import { brandIn, mapLimit, nowOf, type WorkDeps, type WorkScope } from "./scope";
+import { waitingAgentDrafts } from "./waiting";
 import { planKeyOf, whoInline } from "./screenWords";
 import { gateFor, type WorkTaskPage } from "./service";
 import { sessionCan, sessionsInFlight, sessionsOfTask, unlinkedSessions } from "./sessions/service";
@@ -80,14 +79,14 @@ function draftApp(a: { proposal: unknown }): string {
 
 /**
  * Decisions coding agents drafted on this task that wait for a person, in the session brand's
- * Review (where a key made in it keeps them): at most 10 wait a brand, so one small read holds
- * them all. `skip` is the draft the page opened from Review's card, which shows on its own.
+ * Review (where a key made in it keeps them), from the list the limit of 10 a brand counts.
+ * `skip` is the draft the page opened from Review's card, which shows on its own.
  */
 async function agentDrafts(scope: WorkScope, task: WorkTask, skip: string | null, deps: WorkDeps): Promise<AgentDraft[]> {
-  const open = await listOpenAgentActionsFrom(scope.ctx, { action: WORK_DECISION_DRAFT_ACTION, agent: "coding_agent", limit: 20, now: nowOf(deps).toISOString(), db: deps.regionDb?.(scope.session.region) }).catch(() => []);
-  return open.flatMap((a) => {
-    const d = decisionDraftOf(a);
-    if (!d || d.taskId !== task.id || a.id === skip) return [];
+  // The same list Review shows and the limit counts (Work task 41).
+  const open = await waitingAgentDrafts(scope.ctx, { now: nowOf(deps).toISOString(), db: deps.regionDb?.(scope.session.region) }).catch(() => []);
+  return open.flatMap(({ a, d }) => {
+    if (d.taskId !== task.id || a.id === skip) return [];
     return [{ id: a.id, rev: a.rev, question: d.question, options: d.options, recommended: d.recommended, by: draftApp(a) }];
   });
 }

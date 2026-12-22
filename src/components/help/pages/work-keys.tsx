@@ -6,9 +6,11 @@ import { isSitesMcpEnabled, isSitesMoreEditorsEnabled } from "@/lib/sites/flags"
 import { isBase44McpEnabled } from "@/lib/connect/flags";
 import { BASE44_WORDS } from "@/lib/connect/base44Words";
 import type { HelpBodyProps } from "@/lib/help/pages";
+import { DRAFT_DAYS } from "@/lib/work/draft";
 import { PLAN_PAGE_COPY } from "@/lib/work/planView";
 import { PLAN_CARD_MAX, WORK_REVIEW_COPY } from "@/lib/work/reviewCards";
 import { agentSuggestionOtherRegion, WORK_COPY } from "@/lib/work/screenWords";
+import { SUGGESTION_DAYS } from "@/lib/work/suggestion";
 import { copyForAgentLine } from "@/lib/work/taskAgents";
 import { PLAN_STEP_LABEL, WORK_LIMITS } from "@/lib/work/types";
 import { WORK_MESSAGES } from "@/lib/work/words";
@@ -25,7 +27,7 @@ import {
   WORK_KEY_REVOKE_WHY,
   WORK_KEY_SCAN_PATTERN,
 } from "@/lib/work/keys/types";
-import { KEY_CALL_MESSAGES, keyExpiresNotice, keySeesLine, keyStoppedLine, keyWaitsLine, WORK_KEY_LINES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
+import { agentWaitingExpiryLine, KEY_CALL_MESSAGES, keyExpiresNotice, keySeesLine, keyStoppedLine, keyWaitsLine, WORK_KEY_LINES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
 import { STOPPED_LINES } from "@/lib/work/sessions/context";
 import { STREAM_NOTES } from "@/lib/work/sessions/link";
 import { WORK_SESSION_LIMITS } from "@/lib/work/sessions/types";
@@ -411,8 +413,9 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
           and <strong>{WORK_REVIEW_COPY.dismiss}</strong>. An agent never sets Must have: you tick it when you add the task.
         </li>
         <li>
-          At most {L.waiting} suggestions and {L.waiting} drafted decisions from coding agents wait in a brand at once. Past
-          that, the agent hears &quot;{KEY_CALL_MESSAGES.suggestions_waiting}&quot;
+          At most {L.waiting} suggestions and {L.waiting} drafted decisions from coding agents wait in a brand at once, and
+          Review shows every one of them. Past that, the agent hears &quot;{KEY_CALL_MESSAGES.suggestions_waiting}&quot;{" "}
+          {agentWaitingExpiryLine(SUGGESTION_DAYS, DRAFT_DAYS)}
         </li>
         <li>
           A suggestion for a task kept in another region than the key&apos;s brand is refused, with what to do: &quot;

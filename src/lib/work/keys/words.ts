@@ -55,6 +55,11 @@ export function keyWaitsLine(brandName: string): string {
   return `Its suggestions and drafted decisions wait in Review when you're in ${brandName}.`;
 }
 
+/** When a coding agent's suggestion or drafted decision stops waiting: it leaves Review and the limit together (Work task 41). */
+export function agentWaitingExpiryLine(suggestionDays: number, draftDays: number): string {
+  return `A suggestion leaves Review and stops counting after ${suggestionDays} days, and a drafted decision after ${draftDays}.`;
+}
+
 /** For a brand's admin in a multi brand organisation: whose the other brands' keys are. */
 export function otherBrandsKeysLine(otherBrands: readonly string[], organisationName: string): string {
   return `Keys made in ${listWords(otherBrands)} are for ${otherBrands.length === 1 ? "its" : "their"} admins and for ${organisationName}'s owners.`;
@@ -101,8 +106,8 @@ export const KEY_CALL_MESSAGES = {
   suggestions_full_key: "This key has made 20 suggestions today, the most Work takes from one key in a day.",
   drafts_full_key: "This key has drafted 20 decisions today, the most Work takes from one key in a day.",
   plans_full_key: "This key has saved 40 plan versions today, the most Work takes from one key in a day.",
-  suggestions_waiting: "10 suggestions from coding agents are waiting in Review. Ask your person to look at them first.",
-  drafts_waiting: "10 decisions drafted by coding agents are waiting for a person. Ask your person to answer them first.",
+  suggestions_waiting: "10 task suggestions from coding agents are waiting in Review, under From your coding agents. Ask your person to add or dismiss some, then suggest again.",
+  drafts_waiting: "10 decisions drafted by coding agents are waiting in Review, under From your coding agents. Ask your person to choose or dismiss some first.",
   must_have_agent: "A coding agent never sets Must have on a suggestion. A person ticks it when they add the task.",
   plan_drafted_agent: "A coding agent never drafts Approve the plan: approving a plan stays with people. Call ask_plan_approval, and your person answers it.",
   part_missing: "That part isn't there. Ask for a part the answer names.",

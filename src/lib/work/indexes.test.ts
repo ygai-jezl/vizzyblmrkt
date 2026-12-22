@@ -7,10 +7,11 @@ import { shapeRecordingFirestore } from "@/lib/tenant/testing/queryShape";
 import { refusingAggregates } from "@/lib/tenant/testing/refusingAggregates";
 import { countWorkLog, listDueWorkDeliveries, listWorkPlans } from "@/lib/tenant/work";
 import { countWorkSessionsOfKey, countWorkSessionsStarted, listUnlinkedWorkSessions, listWorkSessionNotes, listWorkSessionsOfKey, listWorkSessionsOfTask, sumWorkTranscriptBytes } from "@/lib/tenant/workSessions";
-import { countOpenAgentActions, listOpenAgentActionsFrom } from "@/lib/ontology/agentActions";
+import { listOpenAgentActionsFrom } from "@/lib/ontology/agentActions";
 import { hasLiveWorkKeyIn } from "@/lib/tenant/workKeys";
 import { countProductEventsExact, productEventCount } from "./counted";
 import { LUMEN_US, ORG } from "./testing/fixtures";
+import { waitingAgentDrafts, waitingAgentSuggestions } from "./waiting";
 
 /**
  * The composite indexes Work's queries need (ADR-0020), by shape, in firestore.indexes.json (one
@@ -191,10 +192,13 @@ describe("K's counts and plan reads", () => {
     expect(equalityOnly(ops)).toBe(true);
   });
 
-  it("count a brand's open asks from coding agents with equality alone", async () => {
+  it("read what coding agents have waiting, for the limit, with equality alone (Work task 41)", async () => {
     const ops: string[] = [];
-    await countOpenAgentActions({ tenantId: LUMEN_US, region: "us", source: "system" }, { action: "work_task.suggest", agent: "coding_agent", db: shapeRecordingFirestore(new FakeFirestore(), ops) });
-    expect(ops.filter((o) => o.startsWith("where")).sort()).toEqual(["where action ==", "where agent ==", "where state ==", "where tenantId =="]);
+    const db = shapeRecordingFirestore(new FakeFirestore(), ops);
+    const ctx = { tenantId: LUMEN_US, region: "us" as const, source: "system" as const };
+    await waitingAgentSuggestions(ctx, { now: "2026-11-26T09:00:00.000Z", db });
+    await waitingAgentDrafts(ctx, { now: "2026-11-26T09:00:00.000Z", db });
+    expect([...new Set(ops.filter((o) => o.startsWith("where")))].sort()).toEqual(["where action ==", "where agent ==", "where state ==", "where tenantId =="]);
     expect(equalityOnly(ops)).toBe(true);
   });
 

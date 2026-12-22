@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
 import { findWorkLogRow, findWorkTask, isRateLimited, listTaskDecisions, listTaskLog, listWorkKeysByUser, listWorkPlans, type TenantContext } from "@/lib/tenant";
-import { listOpenAgentActionsFrom, listRecentAgentActionsKept } from "@/lib/ontology/agentActions";
+import { listRecentAgentActionsKept } from "@/lib/ontology/agentActions";
 import { teamMemberNames } from "@/lib/team/names";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { countMade } from "@/lib/loops/count";
@@ -23,6 +23,7 @@ import { seesRetroRow } from "./retro";
 import type { WorkResult } from "./result";
 import { dayIn } from "./schedule";
 import { mapLimit, nowOf, seesTask, workNameOf, workScopeFor, zoneForTask, type WorkDeps, type WorkScope } from "./scope";
+import { waitingAgentSuggestions } from "./waiting";
 import { checkLineOf, countShownChecks, gateFor, listTasks, planStates, taskPage } from "./service";
 import { AGENT_SUGGESTION_WAITING, agentSuggestionWaitsFor, codingAgentWords, ENTRY_STATE_LABEL, regionsFullText, WORK_COPY, whenWords, whoWords, type KeyWho } from "./screenWords";
 import { readStage, stageLabel } from "./stages";
@@ -279,7 +280,7 @@ export function queryOf(params: URLSearchParams): GetWorkQuery {
 /** How many of Vizzy's suggestions get_work lists dismissed lately, and waiting. */
 const DISMISSED_READ = 30;
 const WAITING_READ = 20;
-/** Coding agents' suggestions waiting in a brand, at most: their cap (plan decision 14) is 10. */
+/** Coding agents' waiting suggestions this view shows at most; the limit (plan decision 14) keeps a brand near 10. */
 const AGENTS_WAITING_READ = 20;
 
 const notCodingAgent = (a: AgentAction) => a.agent !== "coding_agent";
@@ -304,7 +305,8 @@ async function suggestionsFor(scope: WorkScope, deps: WorkDeps, o: { agents: boo
       Promise.all([
         listRecentAgentActionsKept(ctx, { action: WORK_SUGGEST_ACTION, state: "declined", limit: DISMISSED_READ, keep: notCodingAgent, db }).then((r) => r.rows),
         listRecentAgentActionsKept(ctx, { action: WORK_SUGGEST_ACTION, state: "proposed", limit: WAITING_READ, keep: notCodingAgent, db }).then((r) => r.rows.filter((a) => a.expiresAt > nowIso)),
-        o.agents ? listOpenAgentActionsFrom(ctx, { action: WORK_SUGGEST_ACTION, agent: "coding_agent", limit: AGENTS_WAITING_READ, now: nowIso, db }) : Promise.resolve([] as AgentAction[]),
+        // The same list Review shows and the limit counts (Work task 41).
+        o.agents ? waitingAgentSuggestions(ctx, { now: nowIso, db }).then((r) => r.map((x) => x.a)) : Promise.resolve([] as AgentAction[]),
       ]);
     if (own) return read();
     return read().catch(() => [[], [], []] as AgentAction[][]);

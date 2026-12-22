@@ -1,6 +1,6 @@
-import { forTenant, getWorkPlan, listTaskDecisions, listWorkKeysByUser } from "@/lib/tenant";
+import { forTenant, getWorkPlan, getWorkTask, listTaskDecisions, listWorkKeysByUser } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
-import { agentActionReviewItem, agentActionReviewItemId, listOpenAgentActions, listOpenAgentActionsFrom } from "@/lib/ontology/agentActions";
+import { agentActionReviewItem, agentActionReviewItemId, listOpenAgentActions } from "@/lib/ontology/agentActions";
 import type { ReviewItem } from "@/lib/review/summary";
 import type { AgentAction } from "@/lib/types/agentAction";
 import { isLoopsRetroOn } from "@/lib/loops/flags";
@@ -9,7 +9,7 @@ import { cardNotice } from "@/lib/loops/retro/words";
 import { LOOPS_SECTION_HREF } from "./retroView";
 import { namesFor } from "./agentApi";
 import { planLinkStates, versionWords, type PlanLinkState } from "./buildGate";
-import { decisionDraftHref, decisionDraftOf, WORK_DECISION_DRAFT_ACTION, type DecisionDraft } from "./draft";
+import { decisionDraftHref, type DecisionDraft } from "./draft";
 import { isWorkKeysEnabled } from "./flags";
 import { keyWhoOf } from "./keys/names";
 import { isExpiringWorkKey, isLiveWorkKey, recordsSessions, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, type WorkKey } from "./keys/types";
@@ -19,6 +19,7 @@ import { planPageHref } from "./planView";
 import {
   agentDraftDetail,
   agentPickLine,
+  DRAFT_TASK_NOT_OPEN,
   keyExpiringTitle,
   measureCheckDetail,
   planAskDetail,
@@ -28,13 +29,13 @@ import {
   WORK_REVIEW_COPY,
 } from "./reviewCards";
 import { partOf } from "./schedule";
-import { brandForTask, brandIn, mapLimit, nowOf, workScopeFor, zoneForTask, type WorkBrand, type WorkDeps, type WorkScope } from "./scope";
+import { brandForTask, brandIn, mapLimit, nowOf, seesTask, workScopeFor, zoneForTask, type WorkBrand, type WorkDeps, type WorkScope } from "./scope";
+import { waitingAgentDrafts, waitingAgentSuggestions, type WaitingDraft, type WaitingSuggestion } from "./waiting";
 import { countsProductEvent, eventLabelsFor, type EventLabel } from "./counted";
 import { codingAgentWords, partLine, whoWords, WORK_COPY, type KeyWho } from "./screenWords";
 import { checkLineOf, countDueCheck, dueChecks, readyTasks, type WorkTaskView } from "./service";
 import { stageLabel } from "./stages";
 import {
-  actionKeyOf,
   editThenAddHref,
   fromWords,
   ideaKeysOf,
@@ -85,8 +86,6 @@ export const MAX_WORK_ITEMS = 10;
 const COUNT_ON_READ = 10;
 /** Vizzy's open suggestions: read 60 with Work keys on, coding agents' left out, and show at most 50. */
 const VIZZY_READ = { keysOn: 60, keysOff: 50, shown: 50 } as const;
-/** The most open coding agents' suggestions or drafts one read takes: 10 wait at most a brand, and ones past their expiry count until the sweep declines them. */
-const AGENT_OPEN_READ = 20;
 /** The most asked plans whose task's decisions one read reads, newest asked first. */
 const ASK_READS = 20;
 
@@ -367,9 +366,11 @@ async function planAskItems(scope: WorkScope, open: readonly WorkTask[], deps: W
 }
 
 /**
- * Coding agents' open drafted decisions and suggestions in the session brand, for the key's person
- * and the owners, each read apart from Vizzy's (equality on the action, its state and the agent).
- * A draft shows only while its task is one the person sees and the read found.
+ * Coding agents' drafted decisions and suggestions waiting in the session brand, for the key's
+ * person and the owners: every row on the list the limit counts (src/lib/work/waiting.ts), so a
+ * person can always clear what holds agents back (Work task 41). The limit keeps it near 10 of each.
+ * A draft whose task isn't among the open tasks still shows, named by its task's number, so it can
+ * be answered or dismissed.
  */
 async function agentActionItems(
   ctx: TenantContext,
@@ -380,37 +381,46 @@ async function agentActionItems(
   const now = nowOf(deps).toISOString();
   const db = deps.regionDb?.(ctx.region);
   const [draftRows, suggestionRows] = await Promise.all([
-    soft("agent drafts", listOpenAgentActionsFrom(ctx, { action: WORK_DECISION_DRAFT_ACTION, agent: "coding_agent", limit: AGENT_OPEN_READ, now, db }), [] as AgentAction[]),
-    soft("agent suggestions", listOpenAgentActionsFrom(ctx, { action: WORK_SUGGEST_ACTION, agent: "coding_agent", limit: AGENT_OPEN_READ, now, db }), [] as AgentAction[]),
+    soft("agent drafts", waitingAgentDrafts(ctx, { now, db }), [] as WaitingDraft[]),
+    soft("agent suggestions", waitingAgentSuggestions(ctx, { now, db }), [] as WaitingSuggestion[]),
   ]);
-  const drafts = draftRows.flatMap((a) => {
-    const key = actionKeyOf(a);
-    const d = decisionDraftOf(a);
-    const task = d ? o.tasks.get(d.taskId) : undefined;
-    return key && d && task && task.ref === d.ref && seesAgentItem(scope, key.userId) ? [{ a, d, key, task }] : [];
-  });
-  const suggestions = suggestionRows.flatMap((a) => {
-    const key = actionKeyOf(a);
-    const s = suggestionOf(a);
-    return key && s && seesSuggestion(scope, s) && seesAgentItem(scope, key.userId) ? [{ a, s, key }] : [];
-  });
-  const keys: Record<string, KeyWho> = Object.fromEntries([...drafts, ...suggestions].map((x) => [x.key.id, { app: x.key.app, userId: x.key.userId }]));
+  const mineDrafts = draftRows.filter((x) => seesAgentItem(scope, x.key.userId));
+  const titles = await draftTaskTitles(ctx, scope, mineDrafts, o.tasks, deps);
+  const suggestions = suggestionRows.filter((x) => seesAgentItem(scope, x.key.userId));
+  const keys: Record<string, KeyWho> = Object.fromEntries([...mineDrafts, ...suggestions].map((x) => [x.key.id, { app: x.key.app, userId: x.key.userId }]));
   const names = Object.keys(keys).length ? await namesFor(scope, Object.values(keys).map((k) => k.userId), deps) : {};
   const ideaNames = suggestions.some((x) => ideaKeysOf(x.s.typedLinks).length) ? await ideaNamesOf(scope, suggestions.map((x) => x.s), deps) : new Map<string, string>();
   const agentOf = (key: KeyWho & { id: string }) => ({ words: codingAgentWords(key.id, scope.userId, names, keys), app: WORK_KEY_APP_LABEL[key.app] });
   return {
-    drafts: drafts
-      .slice(0, MAX_WORK_ITEMS)
+    drafts: mineDrafts
       .map((x) => {
         const agent = agentOf(x.key);
-        return workAgentDraftItem(x.a, x.d, { taskTitle: x.task.title, who: agent.words, app: agent.app });
+        return workAgentDraftItem(x.a, x.d, { taskTitle: titles.get(x.a.id) ?? DRAFT_TASK_NOT_OPEN, who: agent.words, app: agent.app });
       })
       .filter((i): i is ReviewItem => i !== null),
     suggestions: suggestions
-      .slice(0, MAX_WORK_ITEMS)
       .map((x) => workSuggestionItem(x.a, x.s, { multiBrand: o.multiBrand, brandName: brandIn(scope, x.s.brandId)?.name ?? null, ideaNames, agent: agentOf(x.key) }))
       .filter((i): i is ReviewItem => i !== null),
   };
+}
+
+/**
+ * Each draft's task title, by the draft's id: from the open tasks Review already read, else one
+ * read of a task that isn't open any more (done, dropped or moved), when the person sees it.
+ */
+async function draftTaskTitles(ctx: TenantContext, scope: WorkScope, drafts: readonly WaitingDraft[], open: ReadonlyMap<string, WorkTask>, deps: WorkDeps): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const missing: WaitingDraft[] = [];
+  for (const x of drafts) {
+    const t = open.get(x.d.taskId);
+    if (t && t.ref === x.d.ref) out.set(x.a.id, t.title);
+    else missing.push(x);
+  }
+  await mapLimit(missing, 4, async (x) => {
+    const t = await getWorkTask(scope.organisationId, x.d.taskId, ctx.region, deps).catch(() => null);
+    if (t && t.ref === x.d.ref && seesTask(scope, t)) out.set(x.a.id, t.title);
+  });
+  return out;
 }
 
 /**

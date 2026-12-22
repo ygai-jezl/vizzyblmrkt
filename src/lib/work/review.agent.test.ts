@@ -1,15 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WORK_LOG, WORK_TASKS } from "@/lib/tenant";
+import { AGENT_ACTIONS } from "@/lib/tenant/agentActions";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { ReviewItem } from "@/lib/review/summary";
 import { dismissDecisionDraft, draftWorkDecision, saveDecisionDraft } from "./drafts";
 import { DecisionBodySchema } from "./inputs";
+import { DRAFT_TASK_NOT_OPEN } from "./reviewCards";
 import type { WorkKey } from "./keys/types";
 import { askPlanApproval, savePlan } from "./plans";
 import type { WorkResult } from "./result";
 import { seesAgentItem, workReviewItems } from "./review";
 import type { WorkReviewPayload } from "./reviewCards";
-import { addTask, recordDecision } from "./service";
+import { addTask, editTask, removeTask, recordDecision } from "./service";
 import type { SuggestedTask } from "./suggestion";
 import { addSuggestion, proposeWorkSuggestion, suggestionForForm } from "./suggestions";
 import { LUMEN_EU, LUMEN_US, NINA, SAM } from "./testing/fixtures";
@@ -296,5 +298,52 @@ describe("the brand a coding agent's draft waits in", () => {
     expect(vizzy.action.review).toBeNull();
     expect((await items(PEOPLE.ninaEu)).map((i) => i.title)).toEqual(["Euros only?"]);
     expect((await items(PEOPLE.nina)).map((i) => i.title)).toEqual([]);
+  });
+});
+
+describe("what the limit counts, Review shows (Work task 41)", () => {
+  /** Strip the key from one stored row, as a row written before keys were kept would read. */
+  function withoutKey(id: string) {
+    const row = w.us.raw(AGENT_ACTIONS, id) as { proposal: Record<string, unknown> };
+    const { key: _gone, ...rest } = row.proposal;
+    w.us.seed(AGENT_ACTIONS, id, { ...row, proposal: rest });
+  }
+
+  it("shows every waiting suggestion and draft, past 10 of each", async () => {
+    const laptop = await keyOf(PEOPLE.nina);
+    for (let i = 1; i <= 12; i++) value(await proposeWorkSuggestion(await agent(PEOPLE.nina, laptop), { task: suggestion({ title: `Agent follow up number ${i}` }) }, w.deps));
+    for (let i = 1; i <= 12; i++) value(await draftWorkDecision(await agent(PEOPLE.nina, laptop), { ref: t.ref, question: `Question number ${i}?`, options: ["Yes", "No"] }, w.deps));
+    const mine = await items(PEOPLE.nina);
+    expect(mine.filter((i) => i.work?.kind === "suggestion")).toHaveLength(12);
+    expect(mine.filter((i) => i.work?.kind === "agent_draft")).toHaveLength(12);
+  });
+
+  it("never shows a suggestion or draft past its expiry, or one whose key can't be read", async () => {
+    const laptop = await keyOf(PEOPLE.nina);
+    value(await draftWorkDecision(await agent(PEOPLE.nina, laptop), { ref: t.ref, question: "Ship it on Friday?", options: ["Yes", "No"] }, w.deps));
+    value(await proposeWorkSuggestion(await agent(PEOPLE.nina, laptop), { task: suggestion() }, w.deps));
+    const broken = value(await proposeWorkSuggestion(await agent(PEOPLE.nina, laptop), { task: suggestion({ title: "Tidy the export folder" }) }, w.deps));
+    withoutKey(broken.action!.id);
+    expect((await items(PEOPLE.nina)).map((i) => i.title).sort()).toEqual(["Fix the flaky export test", "Ship it on Friday?"]);
+    // 8 days on, the draft (7 days) has expired and the suggestion (30 days) still waits; none were swept.
+    w.at("2026-12-04T09:00:00.000Z");
+    expect((await items(PEOPLE.nina)).map((i) => i.title)).toEqual(["Fix the flaky export test"]);
+    w.at("2026-12-27T09:00:00.000Z");
+    expect(await items(PEOPLE.nina)).toEqual([]);
+  });
+
+  it("shows a draft on a task that isn't open any more by its number, with its title when the person sees it", async () => {
+    const laptop = await keyOf(PEOPLE.nina);
+    const closed = await add("Export notes as Markdown");
+    const gone = await add("Import from other note apps");
+    value(await draftWorkDecision(await agent(PEOPLE.nina, laptop), { ref: closed.ref, question: "Keep the old export?", options: ["Yes", "No"] }, w.deps));
+    value(await draftWorkDecision(await agent(PEOPLE.nina, laptop), { ref: gone.ref, question: "Import tags too?", options: ["Yes", "No"] }, w.deps));
+    value(await editTask(await w.scope(PEOPLE.nina), closed.ref, { status: "done" }, w.deps));
+    value(await removeTask(await w.scope(PEOPLE.nina), gone.ref, w.deps));
+    const drafts = ((await items(PEOPLE.nina)) as Of<"agent_draft">[]).filter((i) => i.work.kind === "agent_draft");
+    expect(Object.fromEntries(drafts.map((i) => [i.title, i.detail]))).toEqual({
+      "Keep the old export?": `#${closed.ref} Export notes as Markdown · from Claude Code, with your key`,
+      "Import tags too?": `#${gone.ref} ${DRAFT_TASK_NOT_OPEN} · from Claude Code, with your key`,
+    });
   });
 });

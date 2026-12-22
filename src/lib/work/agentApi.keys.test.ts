@@ -161,6 +161,15 @@ describe("get_work with Work keys on", () => {
     expect([...numberKeys(nina)]).toEqual([]);
   });
 
+  it("lists what the limit counts: a coding agent's suggestion past its expiry is gone, swept or not (Work task 41)", async () => {
+    const call = await keyCall(w, PEOPLE.nina);
+    await runKeyTool(call, "suggest_task", { title: "Fix the flaky export test" });
+    expect((await body({})).codingAgentsWaiting).toHaveLength(1);
+    // 31 days on, past the suggestion's 30 days, with no sweep run.
+    w.at("2026-12-27T10:00:00.000Z");
+    expect((await body({})).codingAgentsWaiting).toEqual([]);
+  });
+
   it("never says Vizzy may suggest a coding agent's dismissed suggestion again", async () => {
     const call = await keyCall(w, PEOPLE.nina);
     await runKeyTool(call, "suggest_task", { title: "Fix the flaky export test" });

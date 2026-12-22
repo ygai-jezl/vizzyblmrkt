@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { MAX_TAG_ADDRESSES, TAG_DROP_REASONS, TAG_RESULTS } from "@/lib/types/pageTag";
-import { canvasLine, SITE_CANVAS_WORDS, EDITOR_DOOR_WORDS, editorDoorLine, editorKeyName, PAGE_ADDRESS_ERRORS, PAGE_ADDRESS_WORDS, PAGE_CARD_WORDS, PAGE_REFUSALS, PAGE_STATUS_WORDS, PANEL_WORDS, SITE_PAGE_ERRORS, SITE_PAGE_WORDS, SOURCE_WORDS, sitePageLine, TEST_CONFIRMED_WORDS, YOUR_PAGES_ERRORS, YOUR_PAGES_WORDS, pageSnippet, panelWords } from "./words";
+import { canvasLine, SITE_CANVAS_WORDS, EDITOR_APPS, EDITOR_DOOR_WORDS, editorDoorLine, editorDoorPath, editorKeyName, editorLine, isEditorApp, MORE_EDITORS_WORDS, PAGE_ADDRESS_ERRORS, PAGE_ADDRESS_WORDS, PAGE_CARD_WORDS, PAGE_REFUSALS, PAGE_STATUS_WORDS, PANEL_WORDS, SITE_PAGE_ERRORS, SITE_PAGE_WORDS, SOURCE_WORDS, sitePageLine, TEST_CONFIRMED_WORDS, YOUR_PAGES_ERRORS, YOUR_PAGES_WORDS, pageSnippet, panelWords } from "./words";
 
 // Every word a page or the brand reads keeps to the house writing rules.
 
 function allWords(): Array<[string, string]> {
-  return [...Object.entries(PAGE_REFUSALS).map(([k, v]): [string, string] => [`refusal ${k}`, v]), ...Object.entries(PANEL_WORDS).map(([k, v]): [string, string] => [`panel ${k}`, v]), ...Object.entries(TEST_CONFIRMED_WORDS).map(([k, v]): [string, string] => [`test confirmed ${k}`, v]), ...Object.entries(PAGE_CARD_WORDS).map(([k, v]): [string, string] => [`page card ${k}`, v]), ...Object.entries(SOURCE_WORDS).map(([k, v]): [string, string] => [`source ${k}`, v]), ...Object.entries(YOUR_PAGES_WORDS).map(([k, v]): [string, string] => [`your pages ${k}`, v]), ...Object.entries(YOUR_PAGES_ERRORS).map(([k, v]): [string, string] => [`your pages error ${k}`, v]), ...Object.entries(SITE_PAGE_WORDS).map(([k, v]): [string, string] => [`site page ${k}`, v]), ...Object.entries(SITE_PAGE_ERRORS).map(([k, v]): [string, string] => [`site page error ${k}`, v]), ...Object.entries(PAGE_STATUS_WORDS).flatMap(([k, v]): Array<[string, string]> => [[`status ${k} label`, v.label], [`status ${k}`, v.text]]), ...Object.entries(EDITOR_DOOR_WORDS).flatMap(([k, v]): Array<[string, string]> => (typeof v === "string" ? [[`editor door ${k}`, v]] : v.map((x, i): [string, string] => [`editor door ${k} ${i}`, x])))];
+  return [...Object.entries(PAGE_REFUSALS).map(([k, v]): [string, string] => [`refusal ${k}`, v]), ...Object.entries(PANEL_WORDS).map(([k, v]): [string, string] => [`panel ${k}`, v]), ...Object.entries(TEST_CONFIRMED_WORDS).map(([k, v]): [string, string] => [`test confirmed ${k}`, v]), ...Object.entries(PAGE_CARD_WORDS).map(([k, v]): [string, string] => [`page card ${k}`, v]), ...Object.entries(SOURCE_WORDS).map(([k, v]): [string, string] => [`source ${k}`, v]), ...Object.entries(YOUR_PAGES_WORDS).map(([k, v]): [string, string] => [`your pages ${k}`, v]), ...Object.entries(YOUR_PAGES_ERRORS).map(([k, v]): [string, string] => [`your pages error ${k}`, v]), ...Object.entries(SITE_PAGE_WORDS).map(([k, v]): [string, string] => [`site page ${k}`, v]), ...Object.entries(SITE_PAGE_ERRORS).map(([k, v]): [string, string] => [`site page error ${k}`, v]), ...Object.entries(PAGE_STATUS_WORDS).flatMap(([k, v]): Array<[string, string]> => [[`status ${k} label`, v.label], [`status ${k}`, v.text]]), ...Object.entries(EDITOR_DOOR_WORDS).flatMap(([k, v]): Array<[string, string]> => (typeof v === "string" ? [[`editor door ${k}`, v]] : v.map((x, i): [string, string] => [`editor door ${k} ${i}`, x]))), ...Object.entries(MORE_EDITORS_WORDS).flatMap(([k, v]): Array<[string, string]> => (typeof v === "string" ? [[`more editors ${k}`, v]] : Object.entries(v).map(([e, x]): [string, string] => [`more editors ${k} ${e}`, x])))];
 }
 
 /** Every string in a nested words object, with where it sits. */
@@ -97,6 +97,16 @@ describe("the Build in Antigravity sheet", () => {
     const long = editorKeyName("A very long launch name that goes on and on past the limit");
     expect(long.length).toBeLessThanOrEqual(60);
     expect(long.endsWith("…")).toBe(true);
+  });
+
+  it("names the key for each editor in Build in your editor (website builder 8)", () => {
+    expect(EDITOR_APPS.map((e) => editorKeyName("Rare plant box", e))).toEqual(["Antigravity: Rare plant box", "Claude Code: Rare plant box", "Grok Build (Cursor): Rare plant box", "VS Code: Rare plant box"]);
+    for (const e of EDITOR_APPS) expect(editorKeyName("A very long launch name that goes on and on past the limit", e).length).toBeLessThanOrEqual(60);
+    expect(editorLine(MORE_EDITORS_WORDS.setupTitle, "cursor")).toBe("Set up Grok Build (Cursor)");
+    expect(editorLine(MORE_EDITORS_WORDS.keyRecord, "claude_code")).toBe("each Claude Code chat shows on Work's Today and on its task, with no transcript");
+    expect(editorDoorPath("spring box", "vscode")).toBe("/admin/launches/spring%20box/widget?build=vscode");
+    expect(EDITOR_APPS.every(isEditorApp)).toBe(true);
+    for (const other of ["script", "base44", "mcp_other", "", null, ["vscode"]]) expect(isEditorApp(other), String(other)).toBe(false);
   });
 
   it("fills the idea word, the brand and the name as typed, even with $ signs in them", () => {

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { workKeyAppLabel } from "@/lib/work/keys/types";
 
 /**
  * The words of the waitlist on any page: what a refused page is told, and (with the Page & widget
@@ -253,7 +254,55 @@ export const EDITOR_DOOR_WORDS = {
   help: "How it works: build your page in Antigravity",
 } as const;
 
-/** The key's name: the editor and the launch, cut to a key name's 60 characters. */
+/**
+ * The editors Build in your editor sets up (Work task 26, website builder 8, while
+ * SITES_MORE_EDITORS_ENABLED is on), by the app their key is made for. `cursor` is Grok Build.
+ */
+export const EDITOR_APPS = ["antigravity", "claude_code", "cursor", "vscode"] as const;
+export type EditorApp = (typeof EDITOR_APPS)[number];
+
+export function isEditorApp(value: unknown): value is EditorApp {
+  return typeof value === "string" && (EDITOR_APPS as readonly string[]).includes(value);
+}
+
+/**
+ * Build in your editor's own words; the rest of the sheet keeps EDITOR_DOOR_WORDS. `{editor}` is
+ * the picked editor's name.
+ */
+export const MORE_EDITORS_WORDS = {
+  button: "Build in your editor",
+  title: "Build in your editor",
+  editorTitle: "Your editor",
+  editorNote: "Only step 2 changes with your editor. Pick it before you make the key: the key is named for it.",
+  about: {
+    antigravity: "Records chats in Work",
+    claude_code: "Terminal, desktop app or VS Code",
+    cursor: "The plugin and both servers",
+    vscode: "With GitHub Copilot",
+  } satisfies Record<EditorApp, string>,
+  keyWork: "tasks, plans and the Log, for when you also plan your work in {editor}",
+  keyRecord: "each {editor} chat shows on Work's Today and on its task, with no transcript",
+  named: "Named {key} on Work keys.",
+  setupTitle: "Set up {editor}",
+  help: "How it works: build your page in your editor",
+} as const;
+
+/** An editor's name on the sheet: Cursor by its new name, Grok Build (Cursor). */
+export function editorName(editor: EditorApp): string {
+  return workKeyAppLabel(editor, true);
+}
+
+/** A Build in your editor line with the editor's name in it. */
+export function editorLine(text: string, editor: EditorApp): string {
+  return text.replace(/\{editor\}/g, () => editorName(editor));
+}
+
+/** The address of a launch's Page & widget tab with the sheet open for an editor, where a fresh sign in comes back to. */
+export const EDITOR_DOOR_PARAM = "build";
+export function editorDoorPath(launchId: string, editor: EditorApp): string {
+  return `/admin/launches/${encodeURIComponent(launchId)}/widget?${EDITOR_DOOR_PARAM}=${editor}`;
+}
+
 /**
  * A line of the Build in Antigravity sheet with its names filled in: {one} (idea or launch), {brand}
  * and {name}. A function fills each, so a name holding $& or $' stays as it was typed.
@@ -262,8 +311,9 @@ export function editorDoorLine(text: string, names: { one: string; brand: string
   return text.replace(/\{(one|brand|name)\}/g, (_all, k: "one" | "brand" | "name") => names[k]);
 }
 
-export function editorKeyName(launchName: string): string {
-  const name = `Antigravity: ${launchName.replace(/\s+/g, " ").trim()}`;
+/** The key's name: the editor and the launch, cut to a key name's 60 characters. */
+export function editorKeyName(launchName: string, editor: EditorApp = "antigravity"): string {
+  const name = `${editorName(editor)}: ${launchName.replace(/\s+/g, " ").trim()}`;
   return name.length <= 60 ? name : `${name.slice(0, 59).trimEnd()}…`;
 }
 

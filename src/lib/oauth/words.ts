@@ -1,0 +1,97 @@
+import { KEY_CAN_WORDS } from "@/lib/work/keys/screenWords";
+import type { SignInServer } from "./types";
+
+/**
+ * The words of Sign in with YouGrow's page and Allow (website builder 9), in one place for the
+ * screens, the routes and help.test.ts. House style: plain words, no dashes as punctuation.
+ */
+
+/** Why a sign in link shows the error page and sends nothing back to the app. */
+export type PageRefusal = "unknown_app" | "app_page_unreadable" | "app_page_wrong" | "bad_return" | "bad_state" | "too_many" | "unavailable";
+
+export const PAGE_REFUSAL_TITLE = "This sign in link can't be used";
+
+export const PAGE_REFUSALS: Record<PageRefusal, string> = {
+  unknown_app: "YouGrow doesn't know the app that sent you here, so it sent nothing back.",
+  app_page_unreadable: "YouGrow couldn't read the page where the app says who it is, so it sent nothing back.",
+  app_page_wrong: "The page where the app says who it is doesn't match how it asked to sign in, so YouGrow sent nothing back.",
+  bad_return: "The app asked YouGrow to send you back to an address it didn't register, so YouGrow sent nothing back.",
+  bad_state: "The app's sign in link is longer than YouGrow takes, so it sent nothing back.",
+  too_many: "Too many sign in pages were opened from here. Wait a minute and try again.",
+  unavailable: "YouGrow couldn't check this sign in just now. Try again in a minute.",
+};
+
+export const PAGE_REFUSAL_NEXT = "Go back to your app and connect it again. If it keeps happening, the app's maker needs to know.";
+export const PAGE_REFUSAL_SAFE = "Nothing was connected, and no one can use this link.";
+
+/** What an app is told when it asked for something YouGrow won't do; sent back to it, never shown here. */
+export const APP_ERRORS = {
+  response_type: "YouGrow signs in with response_type code only.",
+  pkce: "Send a code_challenge with code_challenge_method S256.",
+  target: "Name one of this copy's servers, /api/mcp/sites or /api/mcp/work, as the resource.",
+  scope: "Ask for one server: the scope sites or work.",
+  server_off: "That server isn't on for this copy of YouGrow.",
+  denied: "The person pressed Cancel.",
+} as const;
+
+export const ALLOW_WORDS = {
+  title: (app: string) => `Connect ${app} to YouGrow`,
+  checked: (host: string) => `from ${host}`,
+  unverified: "Unverified",
+  unverifiedWhy: "YouGrow can't check who made this app: it named itself. Allow it only if you added it yourself just now.",
+  unnamed: "An app with no name",
+  local: "Runs on your computer: YouGrow sends you back to it.",
+  sendsBack: (host: string) => `YouGrow sends you back to ${host}`,
+  signedInAs: (who: string) => `Signed in as ${who}`,
+  notYou: "Not you?",
+  whichBrand: "Which brand",
+  brand: (name: string) => `Brand: ${name}`,
+  readOnlyBrand: "Read only on this brand's plan",
+  connected: (servers: string) => `Already connected to ${servers} here. Allow adds this one to the same connection.`,
+  itCan: "It can",
+  access: "Access",
+  readWrite: "Read and make changes",
+  readOnly: "Read only",
+  actsAsYou: "It acts as you, with your role in the brand. Disconnect it any time on Work keys.",
+  cancel: "Cancel",
+  allow: "Allow",
+  working: "Connecting…",
+  noBrand: "You aren't in a brand YouGrow can connect yet. Ask an admin to add you, then try again.",
+} as const;
+
+export const STALE_WORDS = {
+  title: "Sign in again to connect an app",
+  why: "A connected app keeps working until you disconnect it, so YouGrow asks for a fresh sign in first, as it does when you make a key.",
+  button: "Sign in again",
+  after: "You'll come back here to pick a brand and allow it.",
+} as const;
+
+/** Why Allow didn't work, as the screen says it. */
+export type AllowRefusal = "request_gone" | "sign_in_again" | "not_your_brand" | "connections_full_person" | "connections_full_organisation" | "too_many" | "invalid_input" | "no_organisation";
+
+export const ALLOW_REFUSALS: Record<AllowRefusal, string> = {
+  request_gone: "This sign in page was used or is older than 10 minutes. Go back to your app and connect it again.",
+  sign_in_again: "Your sign in has ended. Go back to your app and connect it again.",
+  not_your_brand: "You can't connect an app to that brand. Pick one of yours.",
+  connections_full_person: "You have 20 connected apps in this organisation. Disconnect one on Work keys, then try again.",
+  connections_full_organisation: "This organisation has 200 connected apps. An admin can disconnect some on Work keys.",
+  too_many: "Too many tries. Wait a minute and try again.",
+  invalid_input: "Something on this page didn't come through. Reload it and try again.",
+  no_organisation: "Work isn't set up for this brand yet, so YouGrow can't connect an app to it.",
+};
+
+/** What a connection can do on each server: Work's words as on the keys page, without recording chats. */
+export const SIGN_IN_CAN: Record<SignInServer, { read: readonly string[]; write: readonly string[]; never: string }> = {
+  sites: {
+    read: ["Read the brand, its look, its ideas and their waitlists, and search what it wrote.", "Read how an idea's pages are doing, as totals only."],
+    write: ["Connect a live page that carries an idea's waitlist."],
+    never: "It never sees who signed up, and can't publish or send anything.",
+  },
+  work: {
+    read: [KEY_CAN_WORDS.read],
+    write: KEY_CAN_WORDS.write.filter((line) => !line.startsWith("From Claude Code")),
+    never: "It can't approve, close or delete anything: those stay with people.",
+  },
+};
+
+export const SERVER_NAME: Record<SignInServer, string> = { sites: "Sites", work: "Work" };

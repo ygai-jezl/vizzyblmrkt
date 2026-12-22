@@ -46,6 +46,8 @@ export const SIGN_IN_LIMITS = {
   tokenMinute: 60,
   /** Allow clicks a minute for one person. */
   allowMinute: 30,
+  /** Sign in pages a minute from one address. */
+  authorizeMinute: 30,
   /** Return addresses one app may register. */
   redirectUris: 10,
   /** The longest return address, app id or app name kept. */

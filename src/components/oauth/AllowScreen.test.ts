@@ -1,0 +1,154 @@
+// @vitest-environment jsdom
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import * as words from "@/lib/oauth/words";
+import { ALLOW_REFUSALS, ALLOW_WORDS, PAGE_REFUSAL_TITLE, PAGE_REFUSALS, SIGN_IN_CAN, STALE_WORDS } from "@/lib/oauth/words";
+
+// Sign in with YouGrow's page in its four states (website builder 9). Made up brands, people and
+// apps; every address is example data.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
+vi.mock("firebase/auth", () => ({ signOut: vi.fn() }));
+vi.mock("@/lib/auth/firebaseClient", () => ({ getClientAuth: vi.fn() }));
+const { AllowScreen, RefusedScreen, SignInAgainScreen } = await import("./AllowScreen");
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const REQUEST = `ygq_${"a".repeat(43)}`;
+const props = (over: Record<string, unknown> = {}) => ({
+  app: { name: "Example Editor", host: "editor.example.test" },
+  back: { host: "localhost", local: true },
+  server: "sites" as const,
+  brands: [
+    { id: "ten_fernhill", name: "Fernhill Plants", readOnly: false, connected: [] },
+    { id: "ten_wholesale", name: "Fernhill Wholesale", readOnly: true, connected: [] },
+  ],
+  request: REQUEST,
+  signedInAs: "sam@example.com",
+  here: "/oauth/authorize?client_id=x",
+  ...over,
+});
+/** The markup with apostrophes as written, so the words can be checked as they are. */
+const markup = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(el).replace(/&#x27;/g, "'");
+const html = (over: Record<string, unknown> = {}) => markup(createElement(AllowScreen, props(over)));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  document.body.innerHTML = "";
+});
+
+describe("Allow for an app YouGrow can check", () => {
+  it("names the app with its checked host, where it sends you back, who is signed in and what it can do", () => {
+    const h = html();
+    expect(h).toContain(ALLOW_WORDS.title("Example Editor"));
+    expect(h).toContain(`✓ ${ALLOW_WORDS.checked("editor.example.test")}`);
+    expect(h).toContain(ALLOW_WORDS.local);
+    expect(h).toContain("Signed in as sam@example.com");
+    expect(h).toContain(ALLOW_WORDS.whichBrand);
+    expect(h).toContain(ALLOW_WORDS.readOnlyBrand);
+    for (const line of [...SIGN_IN_CAN.sites.read, ...SIGN_IN_CAN.sites.write]) expect(h).toContain(line);
+    expect(h).toContain(SIGN_IN_CAN.sites.never);
+    expect(h).not.toContain(ALLOW_WORDS.unverified);
+  });
+
+  it("names a return address that isn't this computer", () => {
+    expect(html({ back: { host: "editor.example.test", local: false } })).toContain(ALLOW_WORDS.sendsBack("editor.example.test"));
+  });
+
+  it("names the brand alone when there is one, and says what the app already connects to there", () => {
+    const h = html({ server: "work", brands: [{ id: "ten_fernhill", name: "Fernhill Plants", readOnly: false, connected: ["sites"] }] });
+    expect(h).toContain(ALLOW_WORDS.brand("Fernhill Plants"));
+    expect(h).not.toContain(ALLOW_WORDS.whichBrand);
+    expect(h).toContain(ALLOW_WORDS.connected("Sites"));
+  });
+});
+
+describe("Allow for an app that registered itself", () => {
+  it("marks it Unverified, quotes its own name and says why", () => {
+    const h = html({ app: { name: "Page helper", host: null }, back: { host: "tools.example.test", local: false } });
+    expect(h).toContain(ALLOW_WORDS.title("“Page helper”"));
+    expect(h).toContain(ALLOW_WORDS.unverified);
+    expect(h).toContain(ALLOW_WORDS.unverifiedWhy);
+    expect(h).toContain(ALLOW_WORDS.sendsBack("tools.example.test"));
+  });
+
+  it("names an app with no name by words, never blank", () => {
+    expect(html({ app: { name: "", host: null } })).toContain(ALLOW_WORDS.title(ALLOW_WORDS.unnamed));
+  });
+});
+
+describe("the other states", () => {
+  it("asks for a fresh sign in", () => {
+    const h = markup(createElement(SignInAgainScreen, { here: "/oauth/authorize?x=1" }));
+    expect(h).toContain(STALE_WORDS.title);
+    expect(h).toContain(STALE_WORDS.button);
+    expect(h).toContain(STALE_WORDS.after);
+  });
+
+  it("refuses a link and says nothing was sent back", () => {
+    const h = markup(createElement(RefusedScreen, { why: "bad_return" }));
+    expect(h).toContain(PAGE_REFUSAL_TITLE);
+    expect(h).toContain(PAGE_REFUSALS.bad_return);
+  });
+
+  it("offers only Cancel to someone with no brand to connect", () => {
+    const h = html({ brands: [] });
+    expect(h).toContain(ALLOW_WORDS.noBrand);
+    expect(h).not.toContain(`>${ALLOW_WORDS.allow}<`);
+  });
+});
+
+describe("Allow and Cancel", () => {
+  async function mount(over: Record<string, unknown> = {}) {
+    const host = document.createElement("div");
+    document.body.append(host);
+    await act(async () => createRoot(host).render(createElement(AllowScreen, props(over))));
+    const button = (label: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === label)!;
+    return { host, button };
+  }
+
+  it("posts the request, brand and access, then goes to the address the answer names", async () => {
+    const fetchMock = vi.fn(async () => Response.json({ redirect: "http://localhost:5000/cb?code=ygo_x" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign });
+    const { button } = await mount();
+    await act(async () => button(ALLOW_WORDS.allow).click());
+    expect(fetchMock).toHaveBeenCalledWith("/oauth/consent", expect.objectContaining({ method: "POST" }));
+    const sent = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    expect(sent).toEqual({ request: REQUEST, brandId: "ten_fernhill", access: "read_write" });
+    expect(assign).toHaveBeenCalledWith("http://localhost:5000/cb?code=ygo_x");
+  });
+
+  it("sends Read only for a brand whose plan can't write back", async () => {
+    const fetchMock = vi.fn(async () => Response.json({ redirect: "http://localhost:5000/cb" }));
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("location", { ...window.location, assign: vi.fn() });
+    const { host, button } = await mount();
+    const wholesale = host.querySelector<HTMLInputElement>('input[value="ten_wholesale"]')!;
+    await act(async () => wholesale.click());
+    await act(async () => button(ALLOW_WORDS.allow).click());
+    const sent = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    expect(sent).toMatchObject({ brandId: "ten_wholesale", access: "read" });
+  });
+
+  it("sends Cancel, and says why when the request is gone", async () => {
+    const fetchMock = vi.fn(async () => Response.json({ error: "request_gone" }, { status: 400 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { host, button } = await mount();
+    await act(async () => button(ALLOW_WORDS.cancel).click());
+    expect(JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)).toEqual({ request: REQUEST, deny: true });
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe(ALLOW_REFUSALS.request_gone);
+  });
+});
+
+describe("the words", () => {
+  it("keep to house style: no dashes as punctuation and none of the AI tells", () => {
+    const made = [ALLOW_WORDS.title("Example Editor"), ALLOW_WORDS.connected("Sites and Work"), ALLOW_WORDS.sendsBack("tools.example.test"), ALLOW_WORDS.signedInAs("sam@example.com")];
+    const all = JSON.stringify([...Object.values(words).filter((v) => typeof v !== "function"), ...made]);
+    expect(dashesIn(all)).toEqual([]);
+    expect(aiTellsIn(all)).toEqual([]);
+  });
+});

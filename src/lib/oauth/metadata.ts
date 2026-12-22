@@ -32,7 +32,7 @@ function cleanOrigin(raw: string): string {
 }
 
 /** The address a request came to, scheme and host only; "" when its headers don't make one. */
-export function requestOrigin(req: Request): string {
+export function requestOrigin(req: Pick<Request, "headers">): string {
   return cleanOrigin(originFromHeaders(req.headers));
 }
 
@@ -40,12 +40,12 @@ export function requestOrigin(req: Request): string {
  * Who signs people in: this copy's own address (NEXT_PUBLIC_PLATFORM_ORIGIN), or where the request
  * came to on a copy that doesn't set one. Every answer names it (RFC 9207).
  */
-export function issuerOf(req: Request): string {
+export function issuerOf(req: Pick<Request, "headers">): string {
   return cleanOrigin(platformOrigin()) || requestOrigin(req);
 }
 
 /** This copy's addresses an app may name a server by: its own, and the one the request came to. */
-export function copyOrigins(req: Request): string[] {
+export function copyOrigins(req: Pick<Request, "headers">): string[] {
   return [...new Set([issuerOf(req), requestOrigin(req)].filter(Boolean))];
 }
 

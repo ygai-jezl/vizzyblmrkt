@@ -369,6 +369,47 @@ export async function sessionSignedInAt(): Promise<{ userId: string; at: Date } 
 }
 
 /**
+ * For Sign in with YouGrow's page and its Allow (website builder 9), from ONE verification of the
+ * session: the person's home context, when they last signed in (`auth_time`, as sessionSignedInAt
+ * reads it), and the context in `brandId` when they may open that brand, checked as a brand switch
+ * is (resolveActiveTenant: their home brand, or a membership of a brand that isn't suspended).
+ * `ctx` is null for no brand, a brand they can't open, or a registry error: never their home brand
+ * in place of the one asked for. Null with no session, or one that doesn't verify. Never reads or
+ * sets the active brand cookie: picking a brand for an app doesn't switch the person's own.
+ */
+export async function adminContextForBrand(
+  brandId: string | null,
+): Promise<{ home: TenantContext; ctx: TenantContext | null; signedInAt: Date } | null> {
+  const jar = await cookies();
+  const session = jar.get(SESSION_COOKIE)?.value;
+  if (!session) return null;
+  let home: TenantContext;
+  let signedInAt: Date;
+  try {
+    const decoded = await adminAuth().verifySessionCookie(session, true);
+    if (typeof decoded.auth_time !== "number" || !Number.isFinite(decoded.auth_time)) return null;
+    signedInAt = new Date(decoded.auth_time * 1000);
+    home = tenantContextFromClaims({
+      uid: decoded.uid,
+      tenant_id: decoded.tenant_id as string | undefined,
+      region: decoded.region as Region | undefined,
+      role: decoded.role as TenantRole | undefined,
+      email: decoded.email,
+      emailVerified: decoded.email_verified,
+    });
+  } catch {
+    return null; // expired/invalid/revoked, or missing tenant_id/region claims
+  }
+  if (!brandId) return { home, ctx: null, signedInAt };
+  try {
+    const ctx = await resolveActiveTenant(home, brandId);
+    return { home, ctx: ctx.tenantId === brandId ? ctx : null, signedInAt };
+  } catch {
+    return { home, ctx: null, signedInAt };
+  }
+}
+
+/**
  * The EFFECTIVE context plus the home tenant id, from a SINGLE session
  * verification. The admin layout needs both: the effective (post-override)
  * context to scope the page, and the home tenant id so the brand switcher always

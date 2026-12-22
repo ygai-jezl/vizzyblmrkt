@@ -6,6 +6,7 @@ import { brandMapAdmin, brandMapReader } from "@/lib/brandMap/adminApi";
 import { isoWeekOf } from "@/lib/connectors/period";
 import { forTenant, isRateLimited } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import type { PassedOverReason } from "@/lib/types/autopilot";
 import {
   COMBINED_REASON,
   NOT_ARTICLE_KINDS,
@@ -71,6 +72,8 @@ export interface ViewEntry {
   now?: EntryNow;
   /** One of Next up's current picks fills this slot. */
   inNextUp?: boolean;
+  /** Why Next up passed over this entry on its way to the ones it took, when it did. */
+  passedOver?: PassedOverReason;
 }
 
 export interface ViewPillar {
@@ -230,14 +233,16 @@ export async function planView(ctx: TenantContext, deps: ViewDeps = {}): Promise
         {
           week: e.week,
           slotId: s.id,
-          action: e.action,
+          action: standing?.actions.get(s.id) ?? e.action,
           title: s.title,
           kind: s.kind,
           stage: s.stage,
           pillar: pillar?.name ?? null,
           why: slotWhy(s, pillar, plan.rules.funnel),
-          live: s.coveredBy.flatMap((p) => (pages.has(p) ? [pages.get(p)!] : [])),
+          // A combine lists just the articles that repeat each other.
+          live: now?.status === "combine" ? now.pages.map((c) => ({ title: c.title, url: c.url })) : s.coveredBy.flatMap((p) => (pages.has(p) ? [pages.get(p)!] : [])),
           ...(now ? { now, inNextUp: standing!.inNextUp.has(s.id) } : {}),
+          ...(now && !standing!.inNextUp.has(s.id) && standing!.passedOver.has(s.id) ? { passedOver: standing!.passedOver.get(s.id)! } : {}),
         },
       ];
     }),
@@ -396,7 +401,9 @@ export async function entryFromRequest(ctx: TenantContext, body: unknown, deps: 
     await markCombined(ctx, slot, deps);
     return NextResponse.json({ ok: true });
   }
-  if (entry.action !== "refresh") return NextResponse.json({ error: "not_a_refresh" }, { status: 409 });
+  // A combine whose live articles don't repeat each other reads as a refresh (a plan made before the combine rule).
+  const reads = entry.action === "combine" ? ((await entriesNow(ctx, plan, [entry], deps).catch(() => null))?.actions.get(slot.id) ?? entry.action) : entry.action;
+  if (reads !== "refresh") return NextResponse.json({ error: "not_a_refresh" }, { status: 409 });
   const pages = await pageRows(ctx, slot.coveredBy, deps);
   const page = slot.coveredBy.map((id) => pages.get(id)).find((p) => p?.state === "live");
   const article = refOf(page);

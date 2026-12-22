@@ -80,15 +80,18 @@ describe("slots: stage and kind of page", () => {
   });
 
   it("names the kind of page from what is live and the words", () => {
-    const k = (texts: string[], over: Partial<Parameters<typeof kindOf>[0]> = {}) => kindOf({ texts, intents: [], live: 0, due: false, open: 1, ...over });
-    expect(k(["What is tracking?"], { live: 2 })).toBe("combine");
+    const k = (texts: string[], over: Partial<Parameters<typeof kindOf>[0]> = {}) => kindOf({ texts, intents: [], live: 0, repeat: false, due: false, open: 1, ...over });
+    expect(k(["What is tracking?"], { live: 2, repeat: true })).toBe("combine");
+    // Two live articles that answer different questions: covered, with an open question to add to one.
+    expect(k(["What is tracking?"], { live: 2 })).toBe("refresh");
+    expect(k(["What is tracking?"], { live: 2, open: 0 })).toBe("guide");
     expect(k(["What is tracking?"], { live: 1, due: true, open: 0 })).toBe("refresh");
     expect(k(["What is tracking?"], { live: 1, open: 1 })).toBe("refresh");
     expect(k(["What is tracking?"], { live: 1, open: 0 })).toBe("guide");
     expect(k(["Is there a free llms.txt checker?"])).toBe("tool");
     expect(k(["A video on AI visibility"])).toBe("video");
     expect(k(["The best GEO tools in 2026"])).toBe("list");
-    expect(kindOf({ texts: ["Which tools do agencies use?"], intents: ["alternatives"], live: 0, due: false, open: 1 })).toBe("list");
+    expect(kindOf({ texts: ["Which tools do agencies use?"], intents: ["alternatives"], live: 0, repeat: false, due: false, open: 1 })).toBe("list");
     expect(k(["Profound vs Otterly"])).toBe("comparison");
     expect(k(["llms.txt: what it is and how to check yours"])).toBe("guide");
   });
@@ -122,13 +125,23 @@ describe("slots: covered by a live article", () => {
     expect(cov.get("q_aaaaaa04")).toEqual({ state: "open", live: [] });
   });
 
-  it("a slot two live articles answer is a combine; one with a draft is in progress", () => {
+  it("two live articles answering different questions of a slot are no combine; one with a draft is in progress", () => {
     const cov = questionCoverage(subjects, rows);
     const qs = subjects[0]!.questions.map((x) => q(x.id, x.text, { state: cov.get(x.id)!.state, live: cov.get(x.id)!.live }));
     const { slots } = makeSlots(qs, [vec("tracking"), vec("tracking", 0.1), vec("audit"), vec("llms")]);
-    expect(slots[0]).toMatchObject({ questionIds: ["q_aaaaaa01", "q_aaaaaa02"], coveredBy: ["p_plan1", "p_plan2"], kind: "combine" });
+    expect(slots[0]).toMatchObject({ questionIds: ["q_aaaaaa01", "q_aaaaaa02"], coveredBy: ["p_plan1", "p_plan2"], kind: "guide" });
     expect(slots[1]).toMatchObject({ coveredBy: [], inProgress: true });
     expect(slots[2]).toMatchObject({ coveredBy: [], inProgress: false });
+  });
+
+  it("two live articles answering one same question are a combine, those two first", () => {
+    const qs = [q("q_aaaaaa01", "What is tracking?", { state: "answered", live: ["p_plan9", "p_plan1", "p_plan2"] }), q("q_aaaaaa02", "Tracking for teams", { state: "answered", live: ["p_plan9"] })];
+    const { slots } = makeSlots(qs, [vec("tracking"), vec("tracking", 0.1)], { repeatOf: (ids) => ids.filter((p) => p !== "p_plan9") });
+    expect(slots[0]).toMatchObject({ coveredBy: ["p_plan1", "p_plan2", "p_plan9"], kind: "combine" });
+    // With nothing more known, articles that share one of the slot's questions repeat.
+    expect(makeSlots(qs, [vec("tracking"), vec("tracking", 0.1)]).slots[0]!.kind).toBe("combine");
+    // The rule given says they don't: covered, nothing open, so no combine.
+    expect(makeSlots(qs, [vec("tracking"), vec("tracking", 0.1)], { repeatOf: () => [] }).slots[0]!.kind).not.toBe("combine");
   });
 
   it("a slot one live article answers is a refresh when that article is due", () => {

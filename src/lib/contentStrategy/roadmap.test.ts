@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_FUNNEL, type ContentSlot, type ContentPillar } from "@/lib/types/contentStrategy";
-import { makeRoadmap, stagesByNeed, weeksFrom, type RoadmapInput } from "./roadmap";
+import { entryActionOf, makeRoadmap, repeatingPages, stagesByNeed, weeksFrom, type RepeatPage, type RoadmapInput } from "./roadmap";
 import { scoreSlots, slotWhy } from "./scores";
 
 type Slot = RoadmapInput["slots"][number];
@@ -162,5 +162,38 @@ describe("the scores", () => {
       "you have fewer learn articles than your funnel mix asks for",
       "Google shows the same results for its questions",
     ]);
+  });
+});
+
+describe("a combine is real only when live articles repeat each other", () => {
+  const page = (id: string, primaryRef: string | null, primaryQuestion = ""): RepeatPage => ({ id, primaryRef, primaryQuestion, planId: id.slice(2) });
+
+  it("pairs articles written for the same map question, or with the same main question's words", () => {
+    expect(repeatingPages([page("p_a", "q_1"), page("p_b", "q_1")])).toEqual(["p_a", "p_b"]);
+    expect(repeatingPages([page("p_a", null, "What is GEO?"), page("p_b", null, "what is GEO")])).toEqual(["p_a", "p_b"]);
+  });
+
+  it("never pairs two articles that answer different questions of one slot", () => {
+    expect(repeatingPages([page("p_a", "q_1", "How do you measure visibility in ChatGPT?"), page("p_b", "q_2", "How often should a solo founder check?")])).toEqual([]);
+    expect(repeatingPages([page("p_a", "q_1")])).toEqual([]);
+  });
+
+  it("pairs what Next up's repeat check found by meaning, by their plans", () => {
+    const pairs = [{ pages: [{ planId: "a" }, { planId: "c" }] }];
+    expect(repeatingPages([page("p_a", "q_1"), page("p_b", "q_2"), page("p_c", "q_3")], pairs)).toEqual(["p_a", "p_c"]);
+    // A pair whose other article isn't among these live ones pairs nothing.
+    expect(repeatingPages([page("p_a", "q_1"), page("p_b", "q_2")], pairs)).toEqual([]);
+  });
+
+  it("gives just the articles that repeat when a third live one answers something else", () => {
+    expect(repeatingPages([page("p_x", "q_9"), page("p_a", "q_1"), page("p_b", "q_1")])).toEqual(["p_a", "p_b"]);
+  });
+
+  it("puts a combine on the roadmap only for a combine slot; other covered slots refresh or rest", () => {
+    expect(entryActionOf({ coveredBy: ["p_a", "p_b"], kind: "combine" })).toBe("combine");
+    expect(entryActionOf({ coveredBy: ["p_a", "p_b"], kind: "refresh" })).toBe("refresh");
+    expect(entryActionOf({ coveredBy: ["p_a", "p_b"], kind: "guide" })).toBeNull();
+    expect(entryActionOf({ coveredBy: ["p_a"], kind: "refresh" })).toBe("refresh");
+    expect(entryActionOf({ coveredBy: [], kind: "guide" })).toBe("write");
   });
 });

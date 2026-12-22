@@ -70,7 +70,8 @@ async function seeded() {
   const db = new FakeFirestore();
   await saveBrandMap(A, { baseRev: 0, decided: DECIDED }, { db, nowMs: NOW.getTime() });
   db.seed("brand_map_pages", "p_plan1", page("p_plan1", { primaryRef: "q_aaaaaa01", title: "Runner's knee recovery" }) as never);
-  db.seed("brand_map_pages", "p_plan2", page("p_plan2", { primaryRef: "q_aaaaaa02", title: "Healing times for knee pain" }) as never);
+  // Both written for the same question: a real repeat.
+  db.seed("brand_map_pages", "p_plan2", page("p_plan2", { primaryRef: "q_aaaaaa01", title: "Healing times for knee pain" }) as never);
   db.seed("brand_map_pages", "p_plan_3", page("p_plan_3", { primaryQuestion: "Stretches", title: "Best stretches for runner's knee" }) as never);
   return db;
 }
@@ -80,8 +81,8 @@ async function approved(db: FakeFirestore, plan: ContentPlan = PLAN) {
 }
 
 const pick = (over: Partial<NextUpPick>): NextUpPick => ({ questionId: "q_aaaaaa03", question: "Is running bad for my knees after 50?", subjectId: "sub_aaaaaa01", subjectName: "Runner's knee", because: "Why now.", chips: [], from: "gemini", ...over });
-async function seedNextUp(db: FakeFirestore, picks: NextUpPick[], ctx: TenantContext = A) {
-  await forTenant(ctx, db).nextUp.create(`nu_${ctx.tenantId}`, { picks, notOnMap: [], missing: [], candidates: 5, at: NOW.toISOString(), by: "person" } as never);
+async function seedNextUp(db: FakeFirestore, picks: NextUpPick[], ctx: TenantContext = A, more: Record<string, unknown> = {}) {
+  await forTenant(ctx, db).nextUp.create(`nu_${ctx.tenantId}`, { picks, notOnMap: [], missing: [], candidates: 5, at: NOW.toISOString(), by: "person", ...more } as never);
 }
 const combinePick = pick({ questionId: "combine:q_aaaaaa01", question: "Runner's knee recovery", kind: "combine", slot: { id: "slt_aaaaaa01", title: "Runner's knee recovery", pillar: "Older runners", kind: "guide", stage: "learn", action: "combine", week: "2026-W52" } });
 const refreshPick = pick({ questionId: "refresh:plan_3", question: "Best stretches for runner's knee", kind: "refresh", planId: "plan_3", workspaceId: "ws1" });
@@ -115,6 +116,33 @@ describe("where each plan entry stands", () => {
     expect(r.now.get("slt_aaaaaa02")).toEqual({ status: "to_write", questionId: "q_aaaaaa03" });
     expect(r.now.get("slt_aaaaaa03")).toEqual({ status: "due_refresh", article: { planId: "plan_3", workspaceId: "ws1" }, url: "https://physio.example/p_plan_3" });
     expect([...r.inNextUp]).toEqual(["slt_aaaaaa02"]);
+    expect([...r.actions]).toEqual([]);
+  });
+
+  it("reads a combine whose live articles answer different questions as the refresh it is, or as live with nothing open", async () => {
+    const db = await seeded();
+    db.seed("brand_map_pages", "p_plan2", page("p_plan2", { primaryRef: "q_aaaaaa02", title: "Healing times for knee pain" }) as never);
+    const r = await entriesNow(A, PLAN, PLAN.roadmap, { db, now: () => NOW });
+    expect(r.now.get("slt_aaaaaa01")).toEqual({ status: "live", url: "https://physio.example/p_plan1" });
+    expect(r.actions.get("slt_aaaaaa01")).toBe("refresh");
+    // An open question left in the slot: a refresh of its first live article.
+    const wider = ContentPlanSchema.parse({ ...PLAN, slots: [{ ...PLAN.slots[0]!, questionIds: ["q_aaaaaa01", "q_aaaaaa02", "q_aaaaaa05"] }, { ...PLAN.slots[1]!, questionIds: ["q_aaaaaa03"] }, PLAN.slots[2]!] });
+    const w = await entriesNow(A, wider, wider.roadmap, { db, now: () => NOW });
+    expect(w.now.get("slt_aaaaaa01")).toEqual({ status: "due_refresh", article: { planId: "plan1", workspaceId: "ws1" }, url: "https://physio.example/p_plan1" });
+    expect(w.actions.get("slt_aaaaaa01")).toBe("refresh");
+    // Next up's repeat check paired them by meaning: a real combine again.
+    await seedNextUp(db, [], A, { repeatsLive: [{ question: "How long does runner's knee take to heal?", pages: [{ title: "a", url: null, planId: "plan1", workspaceId: "ws1" }, { title: "b", url: null, planId: "plan2", workspaceId: "ws1" }], sim: 0.96 }] });
+    const paired = await entriesNow(A, wider, wider.roadmap, { db, now: () => NOW });
+    expect(paired.now.get("slt_aaaaaa01")?.status).toBe("combine");
+    expect(paired.actions.has("slt_aaaaaa01")).toBe(false);
+  });
+
+  it("lists only the live articles that repeat each other on a combine", async () => {
+    const db = await seeded();
+    db.seed("brand_map_pages", "p_plan_9", page("p_plan_9", { primaryRef: "q_aaaaaa04", title: "Stretches again" }) as never);
+    const plan = ContentPlanSchema.parse({ ...PLAN, slots: [{ ...PLAN.slots[0]!, coveredBy: ["p_plan_9", "p_plan1", "p_plan2"] }, PLAN.slots[1]!, PLAN.slots[2]!] });
+    const r = await entriesNow(A, plan, plan.roadmap, { db, now: () => NOW });
+    expect(r.now.get("slt_aaaaaa01")).toMatchObject({ status: "combine", pages: [{ planId: "plan1" }, { planId: "plan2" }] });
   });
 
   it("says Writing while any of a write's questions is planned or drafted, then Live once one is answered", async () => {
@@ -254,6 +282,14 @@ describe("the plan's entry route", () => {
     db.seed("brand_map_pages", "p_plan_3", page("p_plan_3", { planId: null, workspaceId: null, kind: "site" }) as never);
     expect(await json(await entryFromRequest(A, { slotId: "slt_aaaaaa03", action: "refresh" }, deps(db)))).toMatchObject({ status: 409, body: { error: "not_written_here" } });
     expect(await listLearned(A, { db })).toEqual([]);
+  });
+
+  it("starts a refresh on a combine whose live articles turn out to answer different questions", async () => {
+    const db = await seeded();
+    db.seed("brand_map_pages", "p_plan2", page("p_plan2", { primaryRef: "q_aaaaaa02", title: "Healing times for knee pain" }) as never);
+    await approved(db);
+    // Past the combine check: it reaches the article, which isn't seeded here.
+    expect(await json(await entryFromRequest(A, { slotId: "slt_aaaaaa01", action: "refresh" }, deps(db)))).toMatchObject({ status: 404, body: { error: "article_gone" } });
   });
 
   it("never reaches another brand's plan", async () => {

@@ -28,6 +28,7 @@ import {
   OPEN_CONTENT,
   OPEN_ON_SITE,
   OPEN_PLAN_TAB,
+  PASSED_OVER,
   PICK_KIND_SAID,
   PLAN_APPROVED_CHOOSING_NOTE,
   PLAN_ERRORS,
@@ -417,6 +418,15 @@ export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnab
                 <strong>{IN_NEXT_UP}</strong> marks an entry that is also one of Next up&apos;s picks: press it to go there.
                 What you do in either place shows in both.
               </P>
+              <P>
+                Next up takes the plan in its order: the first open entries, with at most one combine and your share of
+                refreshes. An entry it passes over on the way says why under it:
+              </P>
+              <UL>
+                {Object.values(PASSED_OVER).map((line) => (
+                  <li key={line}>&quot;{line}&quot;</li>
+                ))}
+              </UL>
               <UL>
                 <li>
                   <strong>{ENTRY_STATUS.to_write}</strong>: <strong>{WRITE_IT}</strong> starts the article in your
@@ -460,7 +470,9 @@ export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnab
             <strong>Funnel</strong> sets that against your questions today. It runs at your autopilot&apos;s articles a week,
             and keeps part of each month for live articles: a <strong>Refresh</strong> for one due a refresh or missing some
             of its slot&apos;s questions, and a <strong>Combine</strong> where two live articles answer one question, so you
-            keep one and fold the other in.
+            keep one and fold the other in. Two articles count as answering one question when they were written for the same
+            main question, or Next up found them saying the same thing. Live articles that answer different questions of one
+            slot are no combine: the slot gets a <strong>Refresh</strong> while one of its questions is still open.
           </P>
           <P>
             <strong>{NOT_ARTICLES_LABEL}</strong> lists slots that need a tool page, such as a free checker, or a video.

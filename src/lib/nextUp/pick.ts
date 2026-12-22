@@ -22,7 +22,7 @@ import { marketLabel } from "@/lib/signals/markets";
 import { queryKey, readySignals } from "@/lib/signals/store";
 import { forTenant, getTenantById } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
-import { nextUpDocId, type NextUpChip, type NextUpDoc, type NextUpPick } from "@/lib/types/autopilot";
+import { nextUpDocId, type NextUpChip, type NextUpDoc, type NextUpPick, type PassedOverReason, type RepeatPair } from "@/lib/types/autopilot";
 import type { BrandSignal } from "@/lib/types/brandSignal";
 import type { Tenant } from "@/lib/types/tenant";
 import { NOT_SHARED_NEXT_UP, readSearchPlanning, SEARCH_CONSOLE_CHIP, searchConsoleLines, type SearchConsoleLine, type SearchPlanning } from "@/lib/connectors/signals/planning";
@@ -40,7 +40,8 @@ import { findRepeats, linkAnswered, NO_REPEATS, type Repeats } from "./repeats";
 import { readBrandStrategy, type Strategy } from "@/lib/brandStrategy/store";
 import { basedOnFor } from "@/lib/brandStrategy/basedOn";
 import { isStrategyResultsEnabled } from "@/lib/brandStrategy/flags";
-import { freePicksOf, mixRoadmap, planForNextUp, roadmapCandidates, skippedSlotQuestions } from "@/lib/contentStrategy/nextUp";
+import { isContentPlanActionsEnabled } from "@/lib/contentStrategy/flags";
+import { freePicksOf, mixRoadmap, passedOverOf, planForNextUp, planInOrder, roadmapCandidates, skippedSlotQuestions } from "@/lib/contentStrategy/nextUp";
 import { COMBINED_REASON, PAGE_KIND_LABEL, ROADMAP_SHARE, type ContentPlan, type PickSlot } from "@/lib/types/contentStrategy";
 import { withWritingLanguage, writingLanguageOf } from "@/lib/i18n/writingLanguage";
 
@@ -85,7 +86,7 @@ export interface PickDeps {
   /** The approved content plan (CONTENT_STRATEGY_NEXT_UP_ENABLED): 3 of 4 candidates come from its roadmap. */
   contentPlan?: (ctx: TenantContext) => Promise<ContentPlan | null>;
   /** The roadmap's next open entries as candidates (tests inject them). */
-  roadmap?: (ctx: TenantContext, plan: ContentPlan, opts: { exclude: ReadonlySet<string>; refreshes: Candidate[] }) => Promise<Candidate[]>;
+  roadmap?: (ctx: TenantContext, plan: ContentPlan, opts: { exclude: ReadonlySet<string>; refreshes: Candidate[]; pairs?: readonly RepeatPair[] }) => Promise<Candidate[]>;
   /** Their articles answering each pick's own question (COMPETITOR_COVERAGE_ENABLED; tests inject it). */
   theirOnQuestions?: typeof theirArticlesOnQuestions;
 }
@@ -320,6 +321,48 @@ function codePick(w: Weighed): NextUpPick {
   };
 }
 
+/** A plan pick code adds when the model left it out (CONTENT_PLAN_ACTIONS_ENABLED): what the plan says, said plainly. */
+export function planPick(w: Weighed): NextUpPick {
+  const c = w.candidate;
+  const week = c.slot ? `Wk ${c.slot.week.split("-W")[1] ?? c.slot.week}` : "";
+  const pillar = c.slot?.pillar ? `, in the pillar "${cut(oneLine(c.slot.pillar), 80)}"` : "";
+  const planLine = w.lines.find((l) => l.chip.label === CONTENT_PLAN_CHIP);
+  return {
+    questionId: c.questionId,
+    question: c.question,
+    subjectId: c.subjectId,
+    subjectName: c.subjectName,
+    because: `Your content plan has this for ${week}${pillar}.`,
+    chips: planLine ? [planLine.chip] : w.lines[0] ? [w.lines[0].chip] : [],
+    from: "code",
+    ...(c.refresh ? { kind: "refresh" as const, planId: c.refresh.planId, workspaceId: c.refresh.workspaceId } : {}),
+    ...(c.closeTo ? { closeTo: c.closeTo } : {}),
+    ...(c.combine ? { kind: "combine" as const, combine: c.combine } : {}),
+    ...(c.slot ? { slot: c.slot } : {}),
+  };
+}
+
+/**
+ * The plan's picks first, in plan order (CONTENT_PLAN_ACTIONS_ENABLED): each with the model's
+ * reason where it gave one that holds, else said plainly by code; then the model's other picks,
+ * keeping the brand's refresh share and one combine. Pure.
+ */
+export function keepPlanPicks(picks: readonly NextUpPick[], required: readonly Candidate[], weighed: readonly Weighed[], refreshShare: number): NextUpPick[] {
+  const byId = new Map(picks.map((p) => [p.questionId, p] as const));
+  const out = required.flatMap((c) => {
+    const w = weighed.find((x) => x.candidate.questionId === c.questionId);
+    return byId.get(c.questionId) ?? (w ? [planPick(w)] : []);
+  });
+  for (const p of picks) {
+    if (out.length >= PICKS) break;
+    if (out.some((x) => x.questionId === p.questionId)) continue;
+    if (p.kind === "refresh" && out.filter((x) => x.kind === "refresh").length >= refreshShare) continue;
+    if (p.kind === "combine" && out.some((x) => x.kind === "combine")) continue;
+    out.push(p);
+  }
+  return out.slice(0, PICKS);
+}
+
 /**
  * A pick with its focus and what it came from (STRATEGY_RESULTS_ENABLED). A roadmap candidate's
  * focus situation is read from the same question in the free list, which carries it. Pure.
@@ -464,8 +507,10 @@ export async function pickNextUp(
   if (!read || read.state !== "ok") return { ok: false, error: "no_map" };
   // The approved content plan (CONTENT_STRATEGY_NEXT_UP_ENABLED): its roadmap's next open entries.
   const plan = await (deps.contentPlan ?? ((c) => planForNextUp(c, { db: deps.db })))(ctx).catch(() => null);
+  // A combine on the plan holds only while its live articles repeat each other: same main question, or a pair the last repeat check found.
+  const pairs = plan ? ((await readNextUp(ctx, { db: deps.db }).catch(() => null))?.repeatsLive ?? []) : [];
   const fromRoadmap = plan
-    ? await (deps.roadmap ?? ((c, p, o) => roadmapCandidates(c, p, o, { db: deps.db })))(ctx, plan, { exclude: excluded, refreshes }).catch(() => [] as Candidate[])
+    ? await (deps.roadmap ?? ((c, p, o) => roadmapCandidates(c, p, o, { db: deps.db })))(ctx, plan, { exclude: excluded, refreshes, pairs }).catch(() => [] as Candidate[])
     : [];
   const roadmapQuestions = fromRoadmap.filter((c) => !c.refresh && !c.combine);
   const listedIds = new Set(listed.map((q) => q.questionId));
@@ -486,12 +531,16 @@ export async function pickNextUp(
     .map((q) => (repeats.close.has(q.questionId) ? { ...q, closeTo: repeats.close.get(q.questionId)! } : q));
   const roadmap = fromRoadmap.filter((c) => c.refresh || c.combine || !dropped.has(c.questionId)).map((c) => (c.refresh || c.combine ? c : withClose(c)));
   const share = plan?.rules.roadmapShare ?? ROADMAP_SHARE;
+  // The plan's order kept (CONTENT_PLAN_ACTIONS_ENABLED): code takes its first open entries, the
+  // model gives their reasons and chooses the free pick, and what was passed over says why.
+  const ordered = isContentPlanActionsEnabled() && roadmap.length ? planInOrder(roadmap, { take: PICKS - freePicksOf(PICKS, share), refreshShare }) : null;
+  const offered = ordered ? ordered.take : roadmap;
   // 3 of every 4 candidates from the roadmap, 1 free from today's ordering (decision 5).
   const inRoadmap = new Set(roadmap.map((c) => c.questionId));
-  const candidates = roadmap.length
-    ? mixRoadmap(roadmap, [...questions, ...refreshes].filter((c) => !inRoadmap.has(c.questionId)), share, MAX_CANDIDATES + MAX_REFRESH)
+  const candidates = offered.length
+    ? mixRoadmap(offered, [...questions, ...refreshes].filter((c) => !inRoadmap.has(c.questionId)), share, MAX_CANDIDATES + MAX_REFRESH)
     : [...questions, ...refreshes];
-  const freeMax = roadmap.length ? freePicksOf(PICKS, share) : PICKS;
+  const freeMax = ordered ? PICKS - ordered.take.length : roadmap.length ? freePicksOf(PICKS, share) : PICKS;
   if (!candidates.length) return { ok: false, error: "no_questions" };
   const searchable = candidates.filter((c) => !c.refresh && !c.combine);
 
@@ -563,9 +612,11 @@ export async function pickNextUp(
       close: candidates.some((q) => q.closeTo)
         ? " A candidate whose lines say it is CLOSE to a live article of the brand's is better added to that article than written again: choose one only when its lines show it is worth it, and then say in its reason that it adds to that article, never that it is a new article."
         : "",
-      plan: roadmap.length
-        ? ` Candidates marked PLAN come from the content plan the brand approved, in the order it planned them: choose at least ${PICKS - freeMax} of your three from them, earlier ones first unless their lines show a reason not to, and say in each one's reason which pillar it fills.`
-        : "",
+      plan: ordered?.take.length
+        ? ` Candidates marked PLAN are the next entries of the content plan the brand approved, in its order: choose every one of them, and say in each one's reason which pillar it fills.`
+        : roadmap.length
+          ? ` Candidates marked PLAN come from the content plan the brand approved, in the order it planned them: choose at least ${PICKS - freeMax} of your three from them, earlier ones first unless their lines show a reason not to, and say in each one's reason which pillar it fills.`
+          : "",
       combine: candidates.some((c) => c.combine)
         ? " A candidate marked COMBINE is two live articles of the brand's that answer one question: choosing it means a person keeps one and folds the other in, never a new article. Choose at most one."
         : "",
@@ -587,6 +638,7 @@ export async function pickNextUp(
     }).catch(() => null);
     picks = readPicks(raw, weighed, names, refreshShare, freeMax);
   }
+  if (ordered) picks = keepPlanPicks(picks, ordered.take, weighed, refreshShare);
   // Too few that hold: fill in the candidates' order, said plainly (never a refresh or a combine),
   // the roadmap's first while only `freeMax` picks may be free.
   for (const strict of [true, false]) {
@@ -626,6 +678,14 @@ export async function pickNextUp(
     return made ? { ...rest, made } : rest;
   });
 
+  // What the plan's order passed over on the way to the entries taken, and why.
+  const reasons = new Map<string, PassedOverReason>([
+    ...repeats.inProgress.map((id) => [id, "being_written"] as const),
+    ...repeats.linked.map((l) => [l.questionId, "answered_live"] as const),
+    ...(ordered?.passed ?? new Map()),
+  ]);
+  const passedOver = passedOverOf(fromRoadmap, new Set((ordered?.take ?? []).map((c) => c.questionId)), reasons);
+
   const closePicks = picks.some((p) => p.closeTo);
   const reviewsOpen = closePicks
     ? await (deps.reviewsOpen ?? (async (c) => isBlogRefreshEnabled() && (await mayStartReview(c, { db: deps.db, ...(deps.loadTenant ? { loadTenant: deps.loadTenant } : {}) })).ok))(ctx).catch(() => false)
@@ -640,6 +700,7 @@ export async function pickNextUp(
     ...(repeatsOn
       ? { leftOut: repeats.inProgress.length, linkedByMeaning: repeats.linked.length, repeatsLive: repeats.repeatsLive, reviewsOpen }
       : {}),
+    ...(isContentPlanActionsEnabled() && plan ? { passedOver } : {}),
     // Next up keeps up: chosen again, so no new picks are due and the numbers are today's. The save
     // writes only these fields, so Done lately stays.
     ...(keepUp ? { refillAt: null, checkedAt: now.toISOString() } : {}),

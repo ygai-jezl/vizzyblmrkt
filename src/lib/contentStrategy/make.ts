@@ -10,6 +10,7 @@ import { readBrandMap } from "@/lib/brandMap/store";
 import { QUESTION_TITLE } from "@/lib/brandNotes/store";
 import { readBrandStrategy, type Strategy } from "@/lib/brandStrategy/store";
 import { competitorCoverage, type CoverageView } from "@/lib/competitors/coverage";
+import { textKey } from "@/lib/content/blog/brief";
 import { matchQuestion, meaningWords } from "@/lib/content/blog/coverage";
 import { readDueArticles } from "@/lib/content/blog/freshnessPages";
 import { readSearchPlanning, type SearchPlanning } from "@/lib/connectors/signals/planning";
@@ -42,9 +43,9 @@ import {
 } from "@/lib/types/contentStrategy";
 import type { Tenant } from "@/lib/types/tenant";
 import { choosePillars, hubsOf, type PillarSubject, type PlanCallDeps } from "./pillars";
-import { makeRoadmap, weeksFrom } from "./roadmap";
+import { makeRoadmap, repeatingPages, weeksFrom } from "./roadmap";
 import { mixOf, scoreSlots } from "./scores";
-import { INTENT_STAGE, makeSlots, pageIdOfPlan, questionCoverage, splitBySerp, topUrls, type CoverageSubject, type MadeSlot, type SlotQuestion } from "./slots";
+import { INTENT_STAGE, makeSlots, pageIdOfPlan, questionCoverage, splitBySerp, topUrls, type CoverageSubject, type MadeSlot, type RepeatOf, type SlotQuestion } from "./slots";
 import { questionsNow, type QuestionNow } from "./questions";
 import { saveMadePlan } from "./store";
 
@@ -269,7 +270,10 @@ export async function makeContentPlan(ctx: TenantContext, deps: MakeDeps = {}): 
   const byId = new Map(questions.map((q) => [q.id, q] as const));
   const vectors = await vectorsOf(ctx, questions.map((q) => q.text), deps);
   if (vectors) sources.add("meaning");
-  const made = makeSlots(questions, vectors, { duePageIds: dueSet });
+  // A combine only where live articles repeat each other: the same main question, or a pair Next up found.
+  const liveRows = new Map(rows.filter((r) => r.state === "live").map((r) => [r.id, r] as const));
+  const repeatOf: RepeatOf = (ids) => repeatingPages(ids.flatMap((id) => (liveRows.has(id) ? [liveRows.get(id)!] : [])), repeatPairs);
+  const made = makeSlots(questions, vectors, { duePageIds: dueSet, repeatOf });
   let slots: MadeSlot[] = made.slots;
   let leftOut = made.leftOut;
 
@@ -296,7 +300,7 @@ export async function makeContentPlan(ctx: TenantContext, deps: MakeDeps = {}): 
         }
       }
     }
-    const { slots: checked, leftOut: cut } = splitBySerp(slots, tops, byId, dueSet);
+    const { slots: checked, leftOut: cut } = splitBySerp(slots, tops, byId, dueSet, undefined, repeatOf);
     leftOut += cut;
     if (checked.some((s) => s.facts.serp)) sources.add("google_results");
     slots = checked.map((s) => {
@@ -318,13 +322,16 @@ export async function makeContentPlan(ctx: TenantContext, deps: MakeDeps = {}): 
     });
   }
 
-  // Next up's live repeats: two live articles answering one slot are a combine.
+  // Next up's live repeats: two live articles answering one question are a combine, on the slot that
+  // holds that question, else on one that holds both articles; never on a slot that only holds one.
   const repeatSlotIds = new Set<string>();
   for (const pair of repeatPairs) {
     const ids = pair.pages.flatMap((p) => (p.planId ? [pageIdOfPlan(p.planId)] : []));
-    const s = slots.find((x) => x.coveredBy.some((p) => ids.includes(p)));
-    if (!s || ids.length < 2) continue;
-    s.coveredBy = [...new Set([...s.coveredBy, ...ids])].slice(0, L.coveredBy);
+    if (ids.length < 2) continue;
+    const key = textKey(pair.question);
+    const s = (key ? slots.find((x) => x.questionIds.some((id) => textKey(byId.get(id)?.text ?? "") === key)) : undefined) ?? slots.find((x) => ids.every((p) => x.coveredBy.includes(p)));
+    if (!s) continue;
+    s.coveredBy = [...new Set([...ids, ...s.coveredBy])].slice(0, L.coveredBy);
     s.kind = "combine";
     repeatSlotIds.add(s.id);
     sources.add("repeats");

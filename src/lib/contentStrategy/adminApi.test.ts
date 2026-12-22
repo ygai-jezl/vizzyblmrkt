@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listLearned } from "@/lib/autopilot/learned";
 import { saveBrandMap } from "@/lib/brandMap/store";
+import { forTenant } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { BrandMapDecidedSchema } from "@/lib/types/brandMap";
@@ -83,6 +84,10 @@ describe("the Content plan section", () => {
     const on = await planView(A, { db, now: () => NOW });
     expect(on).toMatchObject({ actions: true, thisWeek: "2026-W48" });
     expect(on.next[0]).toMatchObject({ slotId: "slt_aaaaaa01", now: { status: "combine" }, inNextUp: false });
+    expect(on.next[0]).not.toHaveProperty("passedOver");
+    // Next up passed it over on its way to later entries: the plan says why.
+    await forTenant(A, db).nextUp.create("nu_ten_A", { picks: [], notOnMap: [], missing: [], candidates: 0, at: NOW.toISOString(), by: "person", passedOver: [{ slotId: "slt_aaaaaa01", reason: "one_combine" }] } as never);
+    expect((await planView(A, { db, now: () => NOW })).next[0]).toMatchObject({ slotId: "slt_aaaaaa01", passedOver: "one_combine" });
     vi.stubEnv("CONTENT_PLAN_ACTIONS_ENABLED", "false");
     const off = await planView(A, { db, now: () => NOW });
     expect(off.actions).toBe(false);

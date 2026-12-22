@@ -18,8 +18,7 @@ import { authenticateWorkKey, noteWorkKeyUse } from "./auth";
 import { brandMayWriteBack } from "./service";
 import { isSessionApp, keyOpens, recordsSessions, WORK_KEY_CALL_LIMITS, type WorkKey, type WorkKeyPermission } from "./types";
 import { isSitesMcpEnabled } from "@/lib/sites/flags";
-import { issuerOf, requestOrigin, signInChallenge } from "@/lib/oauth/metadata";
-import { isSignInServerOn } from "@/lib/oauth/resources";
+import { issuerOf, offersSignIn, requestOrigin, signInChallenge } from "@/lib/oauth/metadata";
 import type { SignInServer } from "@/lib/oauth/types";
 import { KEY_CALL_MESSAGES, type KeyCallRefusal } from "./words";
 
@@ -118,7 +117,7 @@ export function keyAccessOf(key: WorkKey, brand: Tenant, deps: WorkKeyHttpDeps):
  * 9728) and its scope, and says the token sent was refused when one was; otherwise today's realm.
  */
 export function unauthorizedHeader(req: Request, server: SignInServer | undefined): string {
-  const origin = server && isSignInServerOn(server) ? requestOrigin(req) || issuerOf(req) : "";
+  const origin = server && offersSignIn(req, server) ? requestOrigin(req) || issuerOf(req) : "";
   if (!server || !origin) return 'Bearer realm="YouGrow Work"';
   return signInChallenge(server, "YouGrow Work", origin, req.headers.get("authorization") ? "invalid_token" : undefined);
 }
@@ -217,7 +216,7 @@ function failed(tool: string, err: unknown): KeyToolRefusal {
  * that tells an app where to sign in, as some apps probe with a GET first. Null otherwise.
  */
 export function signInProbe(req: Request, server: SignInServer): Response | null {
-  if (req.method === "POST" || req.headers.get("authorization") || !isSignInServerOn(server)) return null;
+  if (req.method === "POST" || req.headers.get("authorization") || !offersSignIn(req, server)) return null;
   return said("signed_out", 401, { "www-authenticate": unauthorizedHeader(req, server) });
 }
 

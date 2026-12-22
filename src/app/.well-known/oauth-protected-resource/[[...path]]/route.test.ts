@@ -39,11 +39,12 @@ describe("GET /.well-known/oauth-protected-resource", () => {
     expect(await (await call(undefined)).json()).toMatchObject({ resource: "https://app.example.test/api/mcp/sites" });
   });
 
-  it("names the address the app called and this copy's own address as who signs people in", async () => {
+  it("on a copy with its own address, answers there only, naming it as the server and who signs people in", async () => {
     on();
     vi.stubEnv("NEXT_PUBLIC_PLATFORM_ORIGIN", "https://app.example.test");
-    const doc = await (await call(["api", "mcp", "work"], "hosted.example.test")).json();
-    expect(doc).toMatchObject({ resource: "https://hosted.example.test/api/mcp/work", authorization_servers: ["https://app.example.test"] });
+    const doc = await (await call(["api", "mcp", "work"], "app.example.test")).json();
+    expect(doc).toMatchObject({ resource: "https://app.example.test/api/mcp/work", authorization_servers: ["https://app.example.test"] });
+    expect((await call(["api", "mcp", "work"], "hosted.example.test")).status).toBe(404);
   });
 
   it("answers 404 for other paths, and for Sites while the Sites tools are off", async () => {

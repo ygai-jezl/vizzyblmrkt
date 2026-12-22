@@ -1,6 +1,6 @@
 import { originFromHeaders } from "@/lib/http/origin";
 import { platformOrigin } from "@/lib/platform/origin";
-import { ROOT_SERVER, SIGN_IN_RESOURCES, resourceUrl, serverOfPath } from "./resources";
+import { ROOT_SERVER, SIGN_IN_RESOURCES, isSignInServerOn, resourceUrl, serverOfPath } from "./resources";
 import { SIGN_IN_SERVERS, type SignInServer } from "./types";
 
 /**
@@ -13,6 +13,10 @@ import { SIGN_IN_SERVERS, type SignInServer } from "./types";
  *   address as the issuer.
  *
  * And the 401's header that says where they are.
+ *
+ * A copy that sets its own address (NEXT_PUBLIC_PLATFORM_ORIGIN) offers sign in there only: a token
+ * names one of this copy's addresses as its server, and the sign in page can't tell whether another
+ * host is this copy, so on any other host the servers ask for a key as before.
  */
 
 export const PROTECTED_RESOURCE_PATH = "/.well-known/oauth-protected-resource";
@@ -22,10 +26,12 @@ export const AUTHORIZATION_SERVER_PATH = "/.well-known/oauth-authorization-serve
 const PLAIN_HOST = /^(?:[a-z0-9.-]+|\[[0-9a-f:.]+\])$/;
 
 function cleanOrigin(raw: string): string {
+  // A # or ? anywhere means the headers carried more than a scheme and a host.
+  if (/[#?]/.test(raw)) return "";
   try {
     const url = new URL(raw);
     if (url.protocol !== "https:" && url.protocol !== "http:") return "";
-    return PLAIN_HOST.test(url.hostname) && !url.username && !url.password && url.pathname === "/" && !url.search ? url.origin : "";
+    return PLAIN_HOST.test(url.hostname) && !url.username && !url.password && url.pathname === "/" && !url.search && !url.hash ? url.origin : "";
   } catch {
     return "";
   }
@@ -42,6 +48,20 @@ export function requestOrigin(req: Pick<Request, "headers">): string {
  */
 export function issuerOf(req: Pick<Request, "headers">): string {
   return cleanOrigin(platformOrigin()) || requestOrigin(req);
+}
+
+/**
+ * Whether this request came to where sign in is offered: anywhere on a copy with no address of its
+ * own, else that address only.
+ */
+export function signInHere(req: Pick<Request, "headers">): boolean {
+  const own = cleanOrigin(platformOrigin());
+  return own === "" || own === requestOrigin(req);
+}
+
+/** Whether a server offers sign in to this request: its switches on, and the request where sign in is. */
+export function offersSignIn(req: Pick<Request, "headers">, server: SignInServer): boolean {
+  return isSignInServerOn(server) && signInHere(req);
 }
 
 /** This copy's addresses an app may name a server by: its own, and the one the request came to. */

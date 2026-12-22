@@ -876,6 +876,7 @@ function SignedInApps() {
           days at most. The app then asks you to sign in again.
         </li>
         <li>If you press {ALLOW_WORDS.cancel}, nothing is connected and the app is told so.</li>
+        <li>Apps sign in at your copy of YouGrow&apos;s main address. Added at any other address of it, the servers ask for a key instead.</li>
       </UL>
       <P>
         If a sign in link can&apos;t be used, the page says <strong>{PAGE_REFUSAL_TITLE}</strong> and sends nothing back to the

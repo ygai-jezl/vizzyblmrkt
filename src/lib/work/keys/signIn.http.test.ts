@@ -101,6 +101,17 @@ describe("the 401 that says where to sign in", () => {
     }
   });
 
+  it("on a copy with its own address, offers sign in there only, and asks for a key elsewhere", async () => {
+    vi.stubEnv("NEXT_PUBLIC_PLATFORM_ORIGIN", "https://somewhere-else.example.test");
+    const elsewhere = await work(door("work", null));
+    expect(elsewhere.status).toBe(401);
+    expect(elsewhere.headers.get("www-authenticate")).toBe('Bearer realm="YouGrow Work"');
+    expect((await work(door("work", null, null, "GET"))).status).toBe(405);
+    vi.stubEnv("NEXT_PUBLIC_PLATFORM_ORIGIN", `https://${HOST}`);
+    expect((await work(door("work", null))).headers.get("www-authenticate")).toBe(`Bearer realm="YouGrow Work", ${DOC("work")}, scope="work"`);
+    expect((await work(door("work", null, null, "GET"))).status).toBe(401);
+  });
+
   it("says a token sent was refused, and names nothing when none was", async () => {
     const none = await work(door("work", null));
     expect(none.headers.get("www-authenticate")).toBe(`Bearer realm="YouGrow Work", ${DOC("work")}, scope="work"`);

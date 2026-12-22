@@ -5,6 +5,7 @@ import {
   issuerOf,
   protectedResourceDocument,
   requestOrigin,
+  signInHere,
   resourceDocumentUrl,
   serverOfDocumentPath,
   signInChallenge,
@@ -63,6 +64,17 @@ describe("the two servers", () => {
   });
 });
 
+describe("where sign in is offered", () => {
+  it("anywhere on a copy with no address of its own, else that address only", () => {
+    const hosted = req({ "x-forwarded-host": "hosted.example.test", "x-forwarded-proto": "https" });
+    const own = req({ "x-forwarded-host": "app.example.test", "x-forwarded-proto": "https" });
+    expect(signInHere(hosted)).toBe(true);
+    vi.stubEnv("NEXT_PUBLIC_PLATFORM_ORIGIN", "https://app.example.test/");
+    expect(signInHere(own)).toBe(true);
+    expect(signInHere(hosted)).toBe(false);
+  });
+});
+
 describe("this copy's addresses", () => {
   it("names this copy's own address as the issuer, or where the request came", () => {
     const r = req({ "x-forwarded-host": "hosted.example.test", "x-forwarded-proto": "https" });
@@ -76,6 +88,9 @@ describe("this copy's addresses", () => {
   it("reads this computer as plain http, and gives nothing for a host that isn't one", () => {
     expect(requestOrigin(req({ host: "localhost:3002" }))).toBe("http://localhost:3002");
     expect(requestOrigin(req({ host: 'bad"host' }))).toBe("");
+    expect(requestOrigin(req({ host: "app.example.test", "x-forwarded-proto": "https://evil.example.test#" }))).toBe("");
+    expect(requestOrigin(req({ host: "evil.example.test#", "x-forwarded-proto": "https" }))).toBe("");
+    expect(requestOrigin(req({ host: "evil.example.test?", "x-forwarded-proto": "https" }))).toBe("");
     expect(copyOrigins(req({ host: 'bad"host' }))).toEqual([]);
   });
 });

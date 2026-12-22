@@ -1565,6 +1565,9 @@ describe("Search", () => {
     expect(on).toContain("The Google Slides copy keeps the layout as it is");
     expect(on).toContain(DECK_MESSAGES.languageNotOffered);
     expect(on).not.toContain("Vizzy writes decks in English for now");
+    expect(on).toContain(`A deck in another language has no English word in the name, such as ${SLIDES_WORDS.fileName("Acme", 5, "fr")}.`);
+    expect(SLIDES_WORDS.fileName("Acme", 5, "fr")).toBe("Acme, v5");
+    expect(kit(false)).not.toContain("no English word in the name");
     expect(kit(true, false)).not.toContain("Noto");
     expect(kit(true, false)).not.toContain("Google Slides copy keeps the layout");
     const off = kit(false);

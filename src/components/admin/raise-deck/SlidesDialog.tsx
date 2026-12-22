@@ -18,6 +18,8 @@ export interface SlidesDialogState {
   audience: DeckAudience;
   title: string;
   version: number;
+  /** The deck's language (RAISE_DECK_LANGUAGES_ENABLED), for the file's name; left out, English. */
+  language?: string;
   /** Slides that still have Needs. */
   needs: number;
   /** The Google account a save goes to, when its address is known. */
@@ -39,7 +41,7 @@ export function slidesDialogLines(s: SlidesDialogState): { lines: string[]; canS
   return {
     lines: [
       ...(showsUkReminder(s.audience) ? [UK_PROMOTION_REMINDER] : []),
-      SLIDES_WORDS.eachSave(s.title, s.version),
+      SLIDES_WORDS.eachSave(s.title, s.version, s.language),
       ...(s.account ? [SLIDES_WORDS.goesIn(s.account)] : []),
       ...(s.needs > 0 ? [SLIDES_WORDS.needs(s.needs)] : []),
     ],

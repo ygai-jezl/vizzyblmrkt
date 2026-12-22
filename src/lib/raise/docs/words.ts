@@ -1,4 +1,5 @@
 import type { MeasureKey } from "@/lib/metrics/measures";
+import { isEnglishDeck, joinInLanguage } from "./language";
 import type { LayoutKey, OutlineId, SectionKey, SourceLabel } from "./types";
 
 /**
@@ -134,11 +135,14 @@ export const MONEY_WORDS = {
 /** An outline slide's need when nothing else is missing there. */
 export const OUTLINE_NEED = "the point of this slide";
 
+/** How every Needs callout starts, before the Need's own words. */
+export const NEEDS_LEAD = "Needs: ";
+
 /** The Needs callout on a slide in the editor, while Vizzy can work on decks here. */
-export const needCallout = (what: string) => `Needs: ${what}. Add it here or tell Vizzy.`;
+export const needCallout = (what: string) => `${NEEDS_LEAD}${what}. Add it here or tell Vizzy.`;
 
 /** The Needs callout when Vizzy can't work on decks here. */
-export const needCalloutOnly = (what: string) => `Needs: ${what}. Add it here.`;
+export const needCalloutOnly = (what: string) => `${NEEDS_LEAD}${what}. Add it here.`;
 
 // ----- Numbers ---------------------------------------------------------------------------------
 
@@ -414,9 +418,14 @@ export const PDF_WORDS = {
 export const SLIDES_WORDS = {
   button: "Save to Google Slides",
   title: "Before you save",
-  /** The file's name in Drive. */
-  fileName: (title: string, n: number) => `${title}, version ${n}`,
-  eachSave: (title: string, n: number) => `Each save makes a new file in your Drive named "${title}, version ${n}". YouGrow never changes it afterwards.`,
+  /**
+   * The file's name in Drive: "Acme seed, version 3". A deck in another language (its language,
+   * RAISE_DECK_LANGUAGES_ENABLED) has no English word in it, as its last slide's footer: "Acme, v3",
+   * joined with its language's own comma.
+   */
+  fileName: (title: string, n: number, language?: string) => (isEnglishDeck(language) ? `${title}, version ${n}` : joinInLanguage([title, `v${n}`], language!)),
+  eachSave: (title: string, n: number, language?: string) =>
+    `Each save makes a new file in your Drive named "${SLIDES_WORDS.fileName(title, n, language)}". YouGrow never changes it afterwards.`,
   /** Under eachSave: whose Drive, by the connection's Google account. */
   goesIn: (account: string) => `It goes in the Drive of ${account}.`,
   needs: (n: number) => `${n} ${n === 1 ? "slide still has" : "slides still have"} Needs. They go in each slide's speaker notes, not on the slide.`,

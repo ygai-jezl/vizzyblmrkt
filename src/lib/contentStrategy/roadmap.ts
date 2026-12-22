@@ -82,19 +82,55 @@ export function isSlotSkipped(s: Pick<ContentSlot, "questionIds" | "coveredBy">,
 /** A live article as the combine rule reads it. */
 export type RepeatPage = Pick<BrandMapPage, "id" | "primaryRef" | "primaryQuestion" | "planId">;
 
-/** A pair of live articles Next up's repeat check found by meaning, by their plans. */
+/** A pair of live articles Next up's repeat check found by meaning, by their plans, and the question it was checking. */
 export interface RepeatPairOfPlans {
+  question?: string;
   pages: ReadonlyArray<{ planId: string | null }>;
+}
+
+/** A slot's own questions, as the combine rule reads them: their map ids and their words. */
+export interface OwnQuestions {
+  ids: ReadonlySet<string>;
+  words: ReadonlySet<string>;
+}
+
+/**
+ * A slot's own questions, from its question ids and the words read for them; undefined when none
+ * of their words was read, so the combine rule can't tell whose slot it is and reads it as before
+ * (a moment's failed read never turns a real combine into something else). Pure.
+ */
+export function ownQuestions(questionIds: readonly string[], textOf: (id: string) => string | undefined): OwnQuestions | undefined {
+  const words = new Set(questionIds.map((id) => textKey(textOf(id) ?? "")).filter(Boolean));
+  return words.size ? { ids: new Set(questionIds), words } : undefined;
+}
+
+/** Whether a live article's main question (the map question it was written for, else its words) is one of the slot's own. Pure. */
+export function isOwnPage(p: Pick<RepeatPage, "primaryRef" | "primaryQuestion">, here: OwnQuestions): boolean {
+  return (p.primaryRef ? here.ids.has(p.primaryRef) : false) || here.words.has(textKey(p.primaryQuestion ?? ""));
+}
+
+/**
+ * The articles a slot's refresh is for: those whose main question is one of the slot's own, else
+ * all of them (none is, or the slot's questions weren't read). A plan made before the combine rule
+ * stored a repeat pair on a slot that holds another question, and its refresh is for the slot's
+ * own article, not the pair. Pure.
+ */
+export function ownPages<T extends Pick<RepeatPage, "primaryRef" | "primaryQuestion">>(pages: readonly T[], here: OwnQuestions | undefined): T[] {
+  const own = here ? pages.filter((p) => isOwnPage(p, here)) : [];
+  return own.length ? own : [...pages];
 }
 
 /**
  * The live articles that repeat each other, so combining them is real: two or more with the same
  * main question (the map question each was written for, else its words, as the Content map's
  * overlaps read it), or a pair Next up's repeat check found by meaning. Two live articles that
- * answer different questions of one slot don't repeat. The biggest group, in `live`'s order;
- * empty when none repeat. Pure.
+ * answer different questions of one slot don't repeat. With `here`, a slot's own questions, only a
+ * repeat of one of them counts: the same main question when it is the slot's, a pair when the
+ * question it was checking is the slot's or both articles' main questions are, so a pair counts
+ * on its own slot and on no other. The biggest group, in `live`'s order; empty when none repeat.
+ * Pure.
  */
-export function repeatingPages(live: readonly RepeatPage[], pairs: readonly RepeatPairOfPlans[] = []): string[] {
+export function repeatingPages(live: readonly RepeatPage[], pairs: readonly RepeatPairOfPlans[] = [], here?: OwnQuestions): string[] {
   const parent = new Map(live.map((p) => [p.id, p.id] as const));
   const root = (id: string): string => {
     let r = id;
@@ -108,17 +144,21 @@ export function repeatingPages(live: readonly RepeatPage[], pairs: readonly Repe
   const byKey = new Map<string, string>();
   for (const p of live) {
     const words = textKey(p.primaryQuestion ?? "");
-    for (const key of [p.primaryRef ? `ref:${p.primaryRef}` : "", words ? `words:${words}` : ""]) {
+    const ref = p.primaryRef && (!here || here.ids.has(p.primaryRef)) ? `ref:${p.primaryRef}` : "";
+    const said = words && (!here || here.words.has(words)) ? `words:${words}` : "";
+    for (const key of [ref, said]) {
       if (!key) continue;
       const first = byKey.get(key);
       if (first) join(first, p.id);
       else byKey.set(key, p.id);
     }
   }
-  const byPlan = new Map(live.flatMap((p) => (p.planId ? [[p.planId, p.id] as const] : [])));
+  const byPlan = new Map(live.flatMap((p) => (p.planId ? [[p.planId, p] as const] : [])));
   for (const pair of pairs) {
-    const ids = pair.pages.flatMap((x) => (x.planId && byPlan.has(x.planId) ? [byPlan.get(x.planId)!] : []));
-    for (const id of ids.slice(1)) join(ids[0]!, id);
+    const mine = pair.pages.flatMap((x) => (x.planId && byPlan.has(x.planId) ? [byPlan.get(x.planId)!] : []));
+    if (mine.length < 2) continue;
+    if (here && !here.words.has(textKey(pair.question ?? "")) && !mine.every((p) => isOwnPage(p, here))) continue;
+    for (const p of mine.slice(1)) join(mine[0]!.id, p.id);
   }
   const groups = new Map<string, string[]>();
   for (const p of live) groups.set(root(p.id), [...(groups.get(root(p.id)) ?? []), p.id]);

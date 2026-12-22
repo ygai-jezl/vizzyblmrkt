@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_FUNNEL, type ContentSlot, type ContentPillar } from "@/lib/types/contentStrategy";
-import { entryActionOf, makeRoadmap, repeatingPages, stagesByNeed, weeksFrom, type RepeatPage, type RoadmapInput } from "./roadmap";
+import { entryActionOf, makeRoadmap, ownPages, ownQuestions, repeatingPages, stagesByNeed, weeksFrom, type RepeatPage, type RoadmapInput } from "./roadmap";
 import { scoreSlots, slotWhy } from "./scores";
 
 type Slot = RoadmapInput["slots"][number];
@@ -187,6 +187,42 @@ describe("a combine is real only when live articles repeat each other", () => {
 
   it("gives just the articles that repeat when a third live one answers something else", () => {
     expect(repeatingPages([page("p_x", "q_9"), page("p_a", "q_1"), page("p_b", "q_1")])).toEqual(["p_a", "p_b"]);
+  });
+
+  it("counts a repeat only on the slot that holds its question", () => {
+    const texts = new Map([
+      ["q_1", "What is AI search visibility tracking?"],
+      ["q_2", "How does AI visibility tracking differ from rank tracking?"],
+      ["q_ctr", "average CTR drop when an AI Overview appears above rank 1"],
+    ]);
+    const own = ownQuestions(["q_1", "q_2"], (id) => texts.get(id));
+    const ctr = ownQuestions(["q_ctr"], (id) => texts.get(id));
+    const twins = [page("p_a", "q_1"), page("p_b", "q_2"), page("p_x", "q_ctr")];
+    // A pair by meaning: on the slot holding the question it was checking, not on the CTR slot.
+    const pairs = [{ question: "What is AI search visibility tracking?", pages: [{ planId: "a" }, { planId: "b" }] }];
+    expect(repeatingPages(twins, pairs, own)).toEqual(["p_a", "p_b"]);
+    expect(repeatingPages(twins, pairs, ctr)).toEqual([]);
+    // With no question it was checking, a pair counts where both articles' main questions are.
+    expect(repeatingPages(twins, [{ pages: pairs[0]!.pages }], own)).toEqual(["p_a", "p_b"]);
+    expect(repeatingPages(twins, [{ pages: pairs[0]!.pages }], ctr)).toEqual([]);
+    // The same main question repeats only on that question's slot.
+    expect(repeatingPages([page("p_a", "q_1"), page("p_c", "q_1")], [], own)).toEqual(["p_a", "p_c"]);
+    expect(repeatingPages([page("p_a", "q_1"), page("p_c", "q_1")], [], ctr)).toEqual([]);
+    expect(repeatingPages([page("p_a", null, "what is AI search visibility tracking"), page("p_c", null, "What is AI search visibility tracking?")], [], ctr)).toEqual([]);
+  });
+
+  it("reads a slot as before when none of its questions' words came back", () => {
+    expect(ownQuestions(["q_1"], () => undefined)).toBeUndefined();
+    const pairs = [{ question: "Something else entirely", pages: [{ planId: "a" }, { planId: "b" }] }];
+    expect(repeatingPages([page("p_a", "q_7"), page("p_b", "q_8")], pairs, undefined)).toEqual(["p_a", "p_b"]);
+  });
+
+  it("refreshes a slot's own article, else any of them", () => {
+    const here = ownQuestions(["q_ctr"], () => "average CTR drop when an AI Overview appears above rank 1");
+    const pages = [page("p_a", "q_1"), page("p_b", "q_2"), page("p_x", "q_ctr")];
+    expect(ownPages(pages, here).map((p) => p.id)).toEqual(["p_x"]);
+    expect(ownPages(pages.slice(0, 2), here).map((p) => p.id)).toEqual(["p_a", "p_b"]);
+    expect(ownPages(pages, undefined).map((p) => p.id)).toEqual(["p_a", "p_b", "p_x"]);
   });
 
   it("puts a combine on the roadmap only for a combine slot; other covered slots refresh or rest", () => {

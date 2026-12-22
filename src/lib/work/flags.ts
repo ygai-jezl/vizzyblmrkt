@@ -51,6 +51,18 @@ export function isWorkKeysEnabled(): boolean {
 }
 
 /**
+ * Sign in with YouGrow (website builder 9): AI apps connect to Work's and the Sites MCP servers by
+ * signing in through the browser instead of a key. The public sign in documents, the /oauth pages
+ * and routes, sign in tokens on both servers and Connected apps on Work keys. Needs WORK_KEYS_ENABLED
+ * (the Sites server also needs SITES_MCP_ENABLED, src/lib/oauth/resources.ts). Server only. Off, the
+ * documents and /oauth answer 404 and both servers answer exactly as before; connections already
+ * made are kept but take no calls.
+ */
+export function isMcpSignInEnabled(): boolean {
+  return isWorkKeysEnabled() && process.env.MCP_SIGN_IN_ENABLED === "true";
+}
+
+/**
  * Transcripts of coding sessions (K's Work slice, decisions S10 to S15): the hook's parts, kept in
  * the region's own bucket after two scans, read_transcript, and the session page's transcript.
  * Needs WORK_KEYS_ENABLED, and a region keeps transcripts only once its bucket is set

@@ -16,6 +16,7 @@ import { canAskVizzyForPages } from "@/lib/sites/vizzy/access";
 import { pageAddress } from "@/lib/sites/pages/admin";
 import { EDITOR_DOOR_PARAM, editorDoorPath, FORM_CODE_WORDS, isEditorApp, SITE_PAGE_WORDS } from "@/lib/sites/words";
 import { connectUrlsFor } from "@/lib/work/keys/screen";
+import { isSignInServerOn } from "@/lib/oauth/resources";
 import type { EditorDoor } from "@/components/admin/BuildInAntigravity";
 import { place } from "@/lib/nav/places";
 import { isPageLanguagesEnabled } from "@/lib/i18n/flags";
@@ -64,6 +65,8 @@ export default async function LaunchWidgetPage({
           afterSignIn: editorDoorPath(campaign.id, "antigravity"),
           open: asked === "antigravity" || picked !== undefined,
           ...(picked ? { editor: picked } : {}),
+          // Sign in with YouGrow (MCP_SIGN_IN_ENABLED, website builder 9): How it connects, lines with no key.
+          ...(isSignInServerOn("sites") ? { signIn: true } : {}),
         }
       : undefined;
   // Make a page from blocks (SITES_EDITOR_ENABLED). A link only list keeps its address private, so it has none.

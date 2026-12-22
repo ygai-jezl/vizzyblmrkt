@@ -435,9 +435,9 @@ function editorServers(origin: string, opens: readonly WorkKeyPermission[]): Arr
   return ANTIGRAVITY_SERVERS.filter((s) => opens.includes(s.name === "yougrow-sites" ? "sites" : "work")).map((s) => ({ name: s.name, url: `${base}${s.path}` }));
 }
 
-/** A JSON file of servers, one line a row, with the placeholder where the person pastes the key. */
-function serversFile(servers: Array<{ name: string; url: string }>, type?: "http"): string[] {
-  const mcpServers = Object.fromEntries(servers.map((s) => [s.name, { ...(type ? { type } : {}), url: s.url, headers: { Authorization: `Bearer ${KEY_PLACEHOLDER}` } }]));
+/** A JSON file of servers, one line a row, with the placeholder where the person pastes the key; with no key, only each address. */
+function serversFile(servers: Array<{ name: string; url: string }>, type?: "http", key = true): string[] {
+  const mcpServers = Object.fromEntries(servers.map((s) => [s.name, { ...(type ? { type } : {}), url: s.url, ...(key ? { headers: { Authorization: `Bearer ${KEY_PLACEHOLDER}` } } : {}) }]));
   return JSON.stringify({ mcpServers }, null, 2).split("\n");
 }
 
@@ -631,6 +631,73 @@ export function connectLines(app: WorkKeyApp, urls: ConnectUrls, o: { records?: 
         note: `${ANTIGRAVITY_NOTE} ${ANTIGRAVITY_HOOK_NOTE}`,
       };
     }
+  }
+}
+
+// --- Sign in with YouGrow (website builder 9, MCP_SIGN_IN_ENABLED) ----------------------------------
+
+/** The editors whose lines can connect by signing in, with no key. */
+export const SIGN_IN_EDITORS = ["antigravity", "claude_code", "cursor", "vscode"] as const;
+export type SignInEditor = (typeof SIGN_IN_EDITORS)[number];
+
+export function isSignInEditor(app: WorkKeyApp): app is SignInEditor {
+  return (SIGN_IN_EDITORS as readonly string[]).includes(app);
+}
+
+/** What the lines with no key say, in each editor. */
+export const SIGN_IN_LINE_WORDS = {
+  intro: "Run these in your own terminal. There's no key in them: you sign in to YouGrow in the next step.",
+  fileIntro: (editor: string, where: string) => `Then add the servers to the ${editor} file in your home folder, never to a project's ${where}. There's no key in them: you sign in to YouGrow in the next step.`,
+  claude: "If you connected Claude Code with a key before, these lines replace it: a key left in its settings would stop it signing in. The plugin and the servers work in Claude Code's terminal, its desktop app and its VS Code extension.",
+  antigravity: "If you connected Antigravity with a key before, these lines replace its YouGrow servers. They need a macOS or Linux terminal, or Git Bash on Windows.",
+  file: "If the file already has yougrow-sites or yougrow-work with a key, replace them with these: a key left there would stop it signing in.",
+} as const;
+
+/**
+ * The lines that connect an editor by signing in (website builder 9): the YouGrow plugin where the
+ * key's lines install it, then each server by its address alone, with no key, header or variable.
+ * Each server added with a key before is taken off first, so these replace it; a key left in an
+ * editor's settings turns its sign in off. Addresses are https except a copy on this computer.
+ */
+export function signInConnectLines(app: SignInEditor, urls: ConnectUrls, opens: readonly WorkKeyPermission[] = ["sites"]): ConnectLines {
+  const repo = urls.pluginRepo;
+  const label = workKeyAppLabel(app, Boolean(repo));
+  const origin = urls.mcp.replace(/\/api\/mcp\/work$/, "");
+  const servers = editorServers(origin, opens);
+  switch (app) {
+    case "claude_code": {
+      const lines = [
+        ...(repo ? claudePluginLines(repo) : []),
+        ...servers.flatMap((s) => [`claude mcp remove --scope user ${s.name} 2>/dev/null`, `claude mcp add --transport http --scope user ${s.name} ${s.url}`]),
+      ];
+      return { app, label, intro: SIGN_IN_LINE_WORDS.intro, lines, hookLine: null, file: null, note: `${repo ? `${CLAUDE_PLUGIN_NOTE} ` : ""}${SIGN_IN_LINE_WORDS.claude}` };
+    }
+    case "antigravity": {
+      const lines = [...(urls.plugin ? [pluginInstallLine(urls.plugin)] : []), ...servers.flatMap((s) => [`agy mcp remove ${s.name} 2>/dev/null`, `agy mcp add ${s.name} ${s.url}`])];
+      return { app, label, intro: SIGN_IN_LINE_WORDS.intro, lines, hookLine: null, file: null, note: SIGN_IN_LINE_WORDS.antigravity };
+    }
+    case "cursor":
+      return {
+        app,
+        label,
+        intro: SIGN_IN_LINE_WORDS.fileIntro(label, ".cursor/mcp.json"),
+        lines: serversFile(servers, undefined, false),
+        hookLine: null,
+        file: "~/.cursor/mcp.json",
+        note: SIGN_IN_LINE_WORDS.file,
+        ...(repo ? { plugin: { intro: GROK_PLUGIN_INTRO, lines: grokPluginLines(repo), link: null, note: GROK_PLUGIN_NOTE } } : {}),
+      };
+    case "vscode":
+      return {
+        app,
+        label,
+        intro: SIGN_IN_LINE_WORDS.fileIntro("Copilot", ".vscode/mcp.json"),
+        lines: serversFile(servers, "http", false),
+        hookLine: null,
+        file: VSCODE_MCP_FILE,
+        note: SIGN_IN_LINE_WORDS.file,
+        ...(repo ? { plugin: { intro: VSCODE_PLUGIN_INTRO.replace("{repo}", repo.url), lines: [], link: { href: vscodePluginLink(repo), label: VSCODE_PLUGIN_LINK }, note: VSCODE_PLUGIN_NOTE } } : {}),
+      };
   }
 }
 

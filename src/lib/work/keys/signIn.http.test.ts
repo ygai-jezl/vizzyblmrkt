@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { RateLimitConfig } from "@/lib/tenant";
+import { ACCESS_TOKEN_PREFIX, newSecret } from "@/lib/oauth/types";
 import { handleSitesMcp, type SitesMcpDeps } from "@/lib/sites/mcp/server";
 import { sitesDone, sitesTool, type SitesTool } from "@/lib/sites/mcp/tools";
 import { LUMEN_EU, LUMEN_US, NINA, SAM } from "../testing/fixtures";
@@ -103,10 +104,15 @@ describe("the 401 that says where to sign in", () => {
   it("says a token sent was refused, and names nothing when none was", async () => {
     const none = await work(door("work", null));
     expect(none.headers.get("www-authenticate")).toBe(`Bearer realm="YouGrow Work", ${DOC("work")}, scope="work"`);
-    const ended = await work(door("work", "Bearer yga_0000000000000000000000000000000000000000000"));
+    const ended = await work(door("work", `Bearer ${newSecret(ACCESS_TOKEN_PREFIX)}`));
     expect(ended.status).toBe(401);
     expect(ended.headers.get("www-authenticate")).toBe(`Bearer realm="YouGrow Work", error="invalid_token", ${DOC("work")}, scope="work"`);
     expect(await json(ended)).toMatchObject({ error: "sign_in_ended" });
+    // A made up token with a wrong checksum is refused as a key Work didn't make, with no read.
+    const madeUp = await work(door("work", `Bearer yga_${"0".repeat(49)}`));
+    expect(madeUp.status).toBe(401);
+    expect(madeUp.headers.get("www-authenticate")).toBe(`Bearer realm="YouGrow Work", error="invalid_token", ${DOC("work")}, scope="work"`);
+    expect(await json(madeUp)).not.toMatchObject({ error: "sign_in_ended" });
   });
 
   it("names Work's document on Work and Sites' on Sites, and Work's still while Sites is off", async () => {

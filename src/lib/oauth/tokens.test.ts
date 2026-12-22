@@ -9,7 +9,7 @@ import { __resetWorkKeyCaches } from "@/lib/work/keys/auth";
 import { openAllow } from "./authorize";
 import { consent, ConsentBodySchema } from "./consent";
 import { revokeAnswer, tokenAnswer, verifierMatches, type TokenDeps } from "./tokens";
-import { fingerprint, SIGN_IN_LIMITS, type OAuthClient, type SignInServer } from "./types";
+import { fingerprint, newSecret, REFRESH_TOKEN_PREFIX, SIGN_IN_LIMITS, type OAuthClient, type SignInServer } from "./types";
 
 // Sign in with YouGrow's tokens (website builder 9), on a made up world: Nina in Lumen Notes signs
 // in from an example editor. The PKCE secret and every token are made here, never written out.
@@ -92,8 +92,8 @@ describe("trading a code", () => {
     expect(res.headers.get("cache-control")).toBe("no-store");
     const pair = await pairOf(res);
     expect(pair).toMatchObject({ token_type: "Bearer", expires_in: 3600, scope: "sites" });
-    expect(pair.access_token).toMatch(/^yga_[A-Za-z0-9_-]{43}$/);
-    expect(pair.refresh_token).toMatch(/^ygr_[A-Za-z0-9_-]{43}$/);
+    expect(pair.access_token).toMatch(/^yga_[A-Za-z0-9_-]{43}[0-9A-Za-z]{6}$/);
+    expect(pair.refresh_token).toMatch(/^ygr_[A-Za-z0-9_-]{43}[0-9A-Za-z]{6}$/);
     const [key] = await listWorkKeysByUser(NINA, w.control);
     expect(await getOAuthToken(fingerprint(pair.access_token), w.control)).toMatchObject({ kind: "access", grantId: key!.id, clientId: APP_ID, server: "sites", expiresAt: new Date(clock.getTime() + 3600_000).toISOString() });
     expect(await getOAuthToken(fingerprint(pair.refresh_token), w.control)).toMatchObject({ kind: "refresh", expiresAt: new Date(clock.getTime() + SIGN_IN_LIMITS.refreshIdleMs).toISOString() });
@@ -157,17 +157,39 @@ describe("trading a code", () => {
     expect(await errorOf(await tokenAnswer(new Request(`${ISSUER}/oauth/token`, { method: "POST", body: "grant_type=x&grant_type=y&client_id=a" }), deps()))).toBe("invalid_request");
   });
 
-  it("limits token requests for each app", async () => {
+  it("limits token requests for each app, each address and everyone, before any read", async () => {
+    const refresh = newSecret(REFRESH_TOKEN_PREFIX);
+    for (const [which, want] of [
+      ["app", [`oauth_token:${SIGN_IN_LIMITS.tokenMinute}`]],
+      ["ip", [`oauth_token:${SIGN_IN_LIMITS.tokenMinute}`, `oauth_token_ip:${SIGN_IN_LIMITS.tokenAddressMinute}`]],
+      ["all", [`oauth_token:${SIGN_IN_LIMITS.tokenMinute}`, `oauth_token_ip:${SIGN_IN_LIMITS.tokenAddressMinute}`, `oauth_token_all:${SIGN_IN_LIMITS.tokenAllMinute}`]],
+    ] as const) {
+      const seen: string[] = [];
+      const res = await tokenAnswer(post("token", { grant_type: "refresh_token", refresh_token: refresh, client_id: APP_ID }), {
+        ...deps(),
+        limited: async (subject, prefix, perMinute) => {
+          seen.push(`${prefix}:${perMinute}`);
+          return which === "app" ? subject === fingerprint(APP_ID) : which === "ip" ? prefix === "oauth_token_ip" : subject === "everyone";
+        },
+      });
+      expect(res.status, which).toBe(429);
+      expect(seen, which).toEqual(want);
+    }
+  });
+
+  it("refuses a made up code or refresh token before counting a limit or reading", async () => {
     const seen: string[] = [];
-    const res = await tokenAnswer(post("token", { grant_type: "refresh_token", refresh_token: `ygr_${"a".repeat(43)}`, client_id: APP_ID }), {
-      ...deps(),
-      limited: async (subject, prefix, perMinute) => {
-        seen.push(`${prefix}:${perMinute}`);
-        return subject === fingerprint(APP_ID);
-      },
-    });
-    expect(res.status).toBe(429);
-    expect(seen).toEqual([`oauth_token:${SIGN_IN_LIMITS.tokenMinute}`]);
+    const limited = async (_s: string, prefix: string) => (seen.push(prefix), false);
+    const good = newSecret(REFRESH_TOKEN_PREFIX);
+    const wrongCheck = `${good.slice(0, -1)}${good.endsWith("A") ? "B" : "A"}`;
+    for (const body of [
+      { grant_type: "refresh_token", refresh_token: `ygr_${"a".repeat(49)}` } as Record<string, string>,
+      { grant_type: "refresh_token", refresh_token: wrongCheck },
+      { grant_type: "authorization_code", code: `ygo_${"a".repeat(49)}`, code_verifier: "v".repeat(43) },
+    ]) {
+      expect(await errorOf(await tokenAnswer(post("token", { ...body, client_id: APP_ID }), { ...deps(), limited })), JSON.stringify(body)).toBe("invalid_grant");
+    }
+    expect(seen).toEqual([]);
   });
 });
 

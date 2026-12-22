@@ -24,6 +24,10 @@ import { ACCESS_TOKEN_PREFIX, CODE_PREFIX, REFRESH_TOKEN_PREFIX, SIGN_IN_LIMITS,
  *
  * /oauth/revoke takes a token back (RFC 7009): a token to call with ends alone; a refresh token
  * ends with every token the connection holds for its server. It always answers 200.
+ *
+ * A code or token with a wrong shape or checksum is refused before anything else, so made up ones
+ * cost nothing. The rest pass three limits before any read: for the app, for the address and for
+ * everyone, since the first two can be made up.
  */
 
 export interface TokenDeps {
@@ -49,6 +53,20 @@ function oauthError(error: string, description: string, status = 400): Response 
 
 function sharedLimit(subject: string, prefix: string, perMinute: number): Promise<boolean> {
   return isRateLimited(subject, { prefix, burstLimit: perMinute, hourlyLimit: perMinute * 30 });
+}
+
+function tooMany(): Response {
+  return answer(429, { error: "too_many_requests", error_description: "Too many token requests. Try again in a minute." }, { "retry-after": "60" });
+}
+
+/** Whether a token request is over a limit: the app's, the address's, then everyone's. */
+async function overTokenLimits(req: Request, clientId: string, deps: TokenDeps): Promise<boolean> {
+  const limited = deps.limited ?? sharedLimit;
+  return (
+    (await limited(fingerprint(clientId), "oauth_token", SIGN_IN_LIMITS.tokenMinute)) ||
+    (await limited(clientIp(req.headers), "oauth_token_ip", SIGN_IN_LIMITS.tokenAddressMinute)) ||
+    (await limited("everyone", "oauth_token_all", SIGN_IN_LIMITS.tokenAllMinute))
+  );
 }
 
 /** A form or JSON body, as one value per name; null when it is too big or doesn't read. */
@@ -147,9 +165,6 @@ export async function tokenAnswer(req: Request, deps: TokenDeps = {}): Promise<R
   if (p.repeated) return oauthError("invalid_request", "Send each parameter once.");
   const clientId = clientIdOf(req, p);
   if (!clientId || clientId.length > SIGN_IN_LIMITS.uriChars) return oauthError("invalid_client", "Send the app's client_id.", 401);
-  if (await (deps.limited ?? sharedLimit)(fingerprint(clientId), "oauth_token", SIGN_IN_LIMITS.tokenMinute)) {
-    return answer(429, { error: "too_many_requests", error_description: "Too many token requests. Try again in a minute." }, { "retry-after": "60" });
-  }
   const origins = copyOrigins(req);
   const grant = p.get("grant_type");
 
@@ -158,6 +173,7 @@ export async function tokenAnswer(req: Request, deps: TokenDeps = {}): Promise<R
     const verifier = p.get("code_verifier");
     if (!isSecretShape(code, CODE_PREFIX)) return oauthError("invalid_grant", "The code isn't one YouGrow gave.");
     if (!verifier || !VERIFIER.test(verifier)) return oauthError("invalid_request", "Send the code_verifier.");
+    if (await overTokenLimits(req, clientId, deps)) return tooMany();
     const taken = await takeOAuthCode(fingerprint(code), "code", now, deps.db);
     if (!taken.ok) {
       if (taken.why === "used") log({ severity: "WARNING", message: "[oauth] code used again", event: "oauth_code_reused", keyId: taken.code.grantId });
@@ -180,6 +196,7 @@ export async function tokenAnswer(req: Request, deps: TokenDeps = {}): Promise<R
   if (grant === "refresh_token") {
     const refresh = p.get("refresh_token");
     if (!isSecretShape(refresh, REFRESH_TOKEN_PREFIX)) return oauthError("invalid_grant", "The refresh token isn't one YouGrow gave.");
+    if (await overTokenLimits(req, clientId, deps)) return tooMany();
     const use = await spendRefreshToken(fingerprint(refresh), now, SIGN_IN_LIMITS.raceMs, deps.db);
     if (!("token" in use)) return oauthError("invalid_grant", "The refresh token has ended. Sign in again.");
     if (use.state === "reused") {
@@ -206,10 +223,13 @@ export async function tokenAnswer(req: Request, deps: TokenDeps = {}): Promise<R
 export async function revokeAnswer(req: Request, deps: TokenDeps = {}): Promise<Response> {
   const p = await readParams(req);
   if (!p || p.repeated) return oauthError("invalid_request", "Send a form or JSON body with the token.");
-  if (await (deps.limited ?? sharedLimit)(clientIp(req.headers), "oauth_revoke", SIGN_IN_LIMITS.tokenMinute)) {
+  const token = p.get("token");
+  // A token of no shape YouGrow gives is answered at once, with no limit counted and no read.
+  if (!isSecretShape(token, ACCESS_TOKEN_PREFIX) && !isSecretShape(token, REFRESH_TOKEN_PREFIX)) return answer(200, {});
+  const limited = deps.limited ?? sharedLimit;
+  if ((await limited(clientIp(req.headers), "oauth_revoke", SIGN_IN_LIMITS.tokenMinute)) || (await limited("everyone", "oauth_revoke_all", SIGN_IN_LIMITS.tokenAllMinute))) {
     return answer(429, { error: "too_many_requests", error_description: "Too many requests. Try again in a minute." }, { "retry-after": "60" });
   }
-  const token = p.get("token");
   const clientId = clientIdOf(req, p);
   const mine = (t: { clientId: string }) => clientId === null || t.clientId === clientId;
   if (isSecretShape(token, ACCESS_TOKEN_PREFIX)) {

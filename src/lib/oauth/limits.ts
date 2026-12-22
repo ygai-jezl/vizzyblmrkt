@@ -29,8 +29,10 @@ export const SIGN_IN_LIMITS = {
   /** Self registrations an hour from one address, and from everyone: an address can be made up. */
   registerHour: 20,
   registerAllHour: 500,
-  /** Token requests a minute for one app. */
+  /** Token requests a minute for one app, from one address, and from everyone: an app id and an address can be made up. */
   tokenMinute: 60,
+  tokenAddressMinute: 120,
+  tokenAllMinute: 1200,
   /** Allow clicks a minute for one person. */
   allowMinute: 30,
   /** Sign in pages a minute from one address. */

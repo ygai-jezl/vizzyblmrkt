@@ -195,7 +195,7 @@ describe("the Allow screen's brands and request", () => {
     const r = await check(query());
     if (!r.ok) throw new Error("refused");
     const page = await openAllow(r.request, PEOPLE.nina, { db: w.control, now: () => new Date(T0) });
-    expect(page.request).toMatch(/^ygq_[A-Za-z0-9_-]{43}$/);
+    expect(page.request).toMatch(/^ygq_[A-Za-z0-9_-]{43}[0-9A-Za-z]{6}$/);
     const kept = await getOAuthCode(fingerprint(page.request), w.control);
     expect(kept).toMatchObject({ kind: "request", userId: NINA, server: "sites", state: "s-123", grantId: null, expiresAt: new Date(Date.parse(T0) + SIGN_IN_LIMITS.requestMs).toISOString() });
     expect(JSON.stringify(w.control.dump("oauth_codes"))).not.toContain(page.request);

@@ -9,7 +9,7 @@ import { __resetWorkKeyCaches } from "@/lib/work/keys/auth";
 import type { TenantContext } from "@/lib/tenant/types";
 import { openAllow, type CheckedRequest } from "./authorize";
 import { consent, ConsentBodySchema, connectionName, type ConsentSession } from "./consent";
-import { fingerprint, SIGN_IN_LIMITS, type OAuthClient, type SignInServer } from "./types";
+import { CODE_PREFIX, fingerprint, newSecret, REQUEST_PREFIX, SIGN_IN_LIMITS, type OAuthClient, type SignInServer } from "./types";
 
 // Allow and Cancel (website builder 9) on a made up world: Lumen, owned by Nina, with Lumen Notes
 // (Sam a member) and Lumen Europe. Every app and address is example data.
@@ -74,12 +74,13 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe("what Allow takes", () => {
   it("is the page's request with a brand and access, or a Cancel", () => {
-    const request = `ygq_${"a".repeat(43)}`;
+    const request = newSecret(REQUEST_PREFIX);
     expect(ConsentBodySchema.safeParse({ request, brandId: LUMEN_US, access: "read" }).success).toBe(true);
     expect(ConsentBodySchema.safeParse({ request, deny: true }).success).toBe(true);
     expect(ConsentBodySchema.safeParse({ request }).success).toBe(false);
     expect(ConsentBodySchema.safeParse({ request, brandId: LUMEN_US }).success).toBe(false);
-    expect(ConsentBodySchema.safeParse({ request: `ygo_${"a".repeat(43)}`, deny: true }).success).toBe(false);
+    expect(ConsentBodySchema.safeParse({ request: newSecret(CODE_PREFIX), deny: true }).success).toBe(false);
+    expect(ConsentBodySchema.safeParse({ request: `ygq_${"a".repeat(49)}`, deny: true }).success).toBe(false);
     expect(ConsentBodySchema.safeParse({ request, deny: true, userId: NINA }).success).toBe(false);
     expect(ConsentBodySchema.safeParse({ request, deny: false }).success).toBe(false);
   });
@@ -101,7 +102,7 @@ describe("Allow", () => {
     const request = await open();
     const p = answer(await consent(allow(request), session(PEOPLE.nina), ISSUER, deps()));
     const code = p.get("code")!;
-    expect(code).toMatch(/^ygo_[A-Za-z0-9_-]{43}$/);
+    expect(code).toMatch(/^ygo_[A-Za-z0-9_-]{43}[0-9A-Za-z]{6}$/);
     expect(p.get("state")).toBe("st-1");
     expect(p.get("iss")).toBe(ISSUER);
 

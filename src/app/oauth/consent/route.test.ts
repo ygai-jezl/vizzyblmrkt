@@ -10,8 +10,9 @@ vi.mock("@/lib/oauth/consent", async (importOriginal) => ({ ...(await importOrig
 vi.mock("@/lib/tenant", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/tenant")>()), isRateLimited }));
 
 const { POST } = await import("./route");
+const { newSecret, REQUEST_PREFIX } = await import("@/lib/oauth/types");
 
-const REQUEST = `ygq_${"a".repeat(43)}`;
+const REQUEST = newSecret(REQUEST_PREFIX);
 const home = { tenantId: "ten_lumen", region: "us", userId: "uid_nina", role: "admin", source: "idtoken" };
 
 function post(body: unknown, headers: Record<string, string> = { origin: "https://app.example.test", host: "app.example.test" }): Request {

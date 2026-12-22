@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { isCanonicalInstant } from "@/lib/ontology/events";
+import { workKeyChecksum } from "@/lib/work/keys/token";
 import { SIGN_IN_LIMITS } from "./limits";
 
 /**
@@ -33,19 +34,28 @@ export const REQUEST_PREFIX = "ygq_";
 /** An app that registered itself. */
 export const CLIENT_ID_PREFIX = "ygc_";
 /** For repo hosts' secret scanning and Work's transcript scan, beside the key's own pattern. */
-export const SIGN_IN_TOKEN_SCAN_PATTERN = "yg[ar]_[A-Za-z0-9_-]{43}";
-const TOKEN_SHAPE = /^yg[aroq]_[A-Za-z0-9_-]{43}$/;
+export const SIGN_IN_TOKEN_SCAN_PATTERN = "yg[ar]_[A-Za-z0-9_-]{43}[0-9A-Za-z]{6}";
+/**
+ * Every secret: its prefix, 43 base64url (256 random bits), then 6 base62, the CRC32 checksum of
+ * everything before it, as a Work key carries (src/lib/work/keys/token.ts). A string with a wrong
+ * checksum is refused before any read, so made up tokens cost no lookups.
+ */
+const TOKEN_SHAPE = /^yg[aroq]_[A-Za-z0-9_-]{43}[0-9A-Za-z]{6}$/;
+const CHECK_CHARS = 6;
 const CLIENT_ID_SHAPE = /^ygc_[a-z2-7]{20}$/;
 const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
 
-/** A new secret with its prefix: 32 random bytes, base64url. */
+/** A new secret with its prefix: 32 random bytes, base64url, and its checksum. */
 export function newSecret(prefix: typeof ACCESS_TOKEN_PREFIX | typeof REFRESH_TOKEN_PREFIX | typeof CODE_PREFIX | typeof REQUEST_PREFIX): string {
-  return `${prefix}${randomBytes(32).toString("base64url")}`;
+  const body = `${prefix}${randomBytes(32).toString("base64url")}`;
+  return `${body}${workKeyChecksum(body)}`;
 }
 
-/** Whether a string has the shape of one of sign in's secrets, with this prefix. */
+/** Whether a string has the shape of one of sign in's secrets, with this prefix and a right checksum. */
 export function isSecretShape(value: unknown, prefix: string): value is string {
-  return typeof value === "string" && value.startsWith(prefix) && TOKEN_SHAPE.test(value);
+  if (typeof value !== "string" || !value.startsWith(prefix) || !TOKEN_SHAPE.test(value)) return false;
+  const body = value.slice(0, -CHECK_CHARS);
+  return workKeyChecksum(body) === value.slice(-CHECK_CHARS);
 }
 
 /** A new id for an app that registers itself: `ygc_` and 20 base32. */

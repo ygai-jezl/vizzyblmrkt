@@ -86,7 +86,7 @@ export const ORIGINALS_OFF_WHY = "Approving it counts only where its AI original
  * (src/lib/aiDrafts/keep.ts, COUNTED_HERE). Off, they stay unanswered for the reason UNANSWERED
  * gives. src/lib/loops/unanswered.test.ts checks each is in UNANSWERED and counted at its pair.
  */
-export const DRAFTS_KEPT: readonly LoopKind[] = ["journeys"];
+export const DRAFTS_KEPT: readonly LoopKind[] = ["journeys", "email_layout"];
 
 /**
  * Why no path counts an answer to this kind's made things yet (UNANSWERED, RECORD_OFF_WHY for a

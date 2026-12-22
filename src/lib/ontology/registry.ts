@@ -2017,24 +2017,28 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "ai_draft",
     name: "AI draft",
-    description: "What the AI drafted beside what the team finally used (AI_DRAFTS_KEPT_ENABLED): a product journey Generate or Vizzy drafted and a launch's emails Vizzy wrote, kept as parts (each email's subject, preview and body, each wait and condition) with the stamp its made count used; and for its last 3 final moments (publish, turn on), the team's parts and what changed: parts kept, changed, moved, removed and added, words changed, and minutes to final. What the learning loops will learn from a team's edits with. One record per drafted thing.",
+    description: "What the AI drafted beside what the team finally used (AI_DRAFTS_KEPT_ENABLED): a product journey Generate or Vizzy drafted, a launch's emails Vizzy wrote and an email's layout on a content plan, kept as parts (each email's subject, preview and body, each wait and condition, each layout block) with the stamp its made count used; and for its last 3 final moments (publish, turn on, approve), the team's parts and what changed: parts kept, changed, moved, removed and added, words changed, and minutes to final. What the learning loops will learn from a team's edits with. One record per drafted thing.",
     place: "content",
     status: "built",
-    madeBy: ["journeys", "canvas.lifecycle", "canvas.journey"],
+    madeBy: ["journeys", "canvas.lifecycle", "canvas.journey", "email_layout"],
     home: "brand",
     personal: "none",
     stores: [regional("ai_drafts")],
     links: [
       { to: "lifecycle_journey", via: "journeyId", many: false },
       { to: "idea", via: "campaignId, for a launch's emails", many: false },
+      { to: "content_plan", via: "planId, for a plan's drafts", many: false },
     ],
     events: [],
     erase: {
-      paths: [{ ...LAUNCH_DELETE, when: "a launch's drafts go with it, on either journey engine" }],
+      paths: [
+        { ...LAUNCH_DELETE, when: "a launch's drafts go with it, on either journey engine" },
+        brandPath("deleteContentPlan", WORKSPACE_CONTENT, "a content plan's drafts go with it"),
+      ],
       gaps: ["a product journey is archived, never deleted, so its draft stays as the journey does"],
     },
     export: { none: NOT_PERSONAL },
-    search: { none: "earlier copies of a journey's words; the journey itself is searched" },
+    search: { none: "earlier copies of a journey's or a plan's words; the thing itself is searched" },
     numbers: { none: "each pair counts kept or edited for its kind, and those counts reach Vizzy through get_learning" },
   },
   {

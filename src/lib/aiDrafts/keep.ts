@@ -35,28 +35,41 @@ export const COUNTED_HERE: Record<AiDraftKind, boolean> = {
   journeys: true,
   "canvas.lifecycle": false,
   "canvas.journey": false,
+  email_layout: true,
 };
+
+/** A draft's parts, or a way to read them only once the switch is on and the record is there. */
+export type PartsOf = DraftPart[] | (() => DraftPart[]);
+const read = (parts: PartsOf): DraftPart[] => (typeof parts === "function" ? parts() : parts);
 
 export interface KeepArgs {
   id: string;
   kind: AiDraftKind;
-  parts: DraftPart[];
+  parts: PartsOf;
   /** The stamp the made count used, or why it has none; null where the place counts no made. */
   made: Made | null;
   journeyId?: string;
   campaignId?: string;
+  workspaceId?: string;
+  planId?: string;
+  nodeId?: string;
 }
+
+const IDS = ["journeyId", "campaignId", "workspaceId", "planId", "nodeId"] as const;
 
 /**
  * Keep the AI's version. Made again before the last version was paired, it replaces it and counts
  * one more regeneration; made again after, it starts afresh. Nothing with the switch off or no parts.
  */
 export async function keepDraft(ctx: TenantContext, args: KeepArgs, deps: DraftDeps = {}): Promise<boolean> {
-  if (!isAiDraftsKeptEnabled() || !args.parts.length) return false;
-  const at = nowIso(deps);
-  const original: AiDraftVersion = { parts: args.parts, at, by: byOf(ctx), userId: ctx.userId ?? null, made: args.made };
-  const ids = { ...(args.journeyId ? { journeyId: args.journeyId } : {}), ...(args.campaignId ? { campaignId: args.campaignId } : {}) };
+  if (!isAiDraftsKeptEnabled()) return false;
   try {
+    const parts = read(args.parts);
+    if (!parts.length) return false;
+    const at = nowIso(deps);
+    const original: AiDraftVersion = { parts, at, by: byOf(ctx), userId: ctx.userId ?? null, made: args.made };
+    const ids: Partial<Record<(typeof IDS)[number], string>> = {};
+    for (const k of IDS) if (args[k]) ids[k] = args[k];
     await forTenant(ctx, deps.db).aiDrafts.upsert(
       args.id,
       () => ({ kind: args.kind, ...ids, original, regenerations: 0, pairs: [], createdAt: at, updatedAt: at }),
@@ -74,8 +87,15 @@ export async function keepDraft(ctx: TenantContext, args: KeepArgs, deps: DraftD
 
 export interface PairArgs {
   id: string;
-  parts: DraftPart[];
+  /** The team's version. Read only with the switch on and a record to pair, so a final save never pays for it otherwise. */
+  parts: PartsOf;
   trigger: DraftTrigger;
+  /**
+   * Pair only when the team's version shares a part with the AI's: where the AI's version is handed
+   * to an editor that may never apply it (an email layout), none in common means it was never used,
+   * so it stays unanswered rather than reading as all removed.
+   */
+  needsOverlap?: boolean;
 }
 
 /**
@@ -92,6 +112,12 @@ export async function pairDraft(ctx: TenantContext, args: PairArgs, deps: DraftD
     const doc = await repo.getById(args.id);
     if (!doc) return null;
     kind = doc.kind;
+    if (doc.pairs.some((p) => p.original.at === doc.original.at)) return null;
+    const parts = read(args.parts);
+    if (args.needsOverlap) {
+      const theirs = new Set(parts.map((p) => p.key));
+      if (!doc.original.parts.some((p) => theirs.has(p.key))) return null;
+    }
     const at = nowIso(deps);
     let made: { pair: AiDraftPair; kind: AiDraftKind } | null = null;
     await repo.upsert(
@@ -102,8 +128,8 @@ export async function pairDraft(ctx: TenantContext, args: PairArgs, deps: DraftD
       (current: AiDraftDoc) => {
         made = null;
         if (current.pairs.some((p) => p.original.at === current.original.at)) return null;
-        const { changes, measures } = draftMeasures(current.original.parts, args.parts, { originalAt: current.original.at, finalAt: at, regenerations: current.regenerations });
-        const pair: AiDraftPair = { original: current.original, final: { parts: args.parts, at, userId: ctx.userId ?? null }, trigger: args.trigger, changes, measures };
+        const { changes, measures } = draftMeasures(current.original.parts, parts, { originalAt: current.original.at, finalAt: at, regenerations: current.regenerations });
+        const pair: AiDraftPair = { original: current.original, final: { parts, at, userId: ctx.userId ?? null }, trigger: args.trigger, changes, measures };
         made = { pair, kind: current.kind };
         return { pairs: [pair, ...current.pairs].slice(0, DRAFT_PAIRS_KEPT), regenerations: 0, updatedAt: at };
       },

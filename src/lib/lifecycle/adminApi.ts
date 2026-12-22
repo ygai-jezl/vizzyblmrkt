@@ -341,7 +341,7 @@ export async function publishJourney(ctx: TenantContext, id: string, input?: unk
   // switch's own publishes don't come through here, so they record nothing.
   if (r.ok) await closeDraft(ctx, { kind: "lifecycle_journey", ref: id }, { to: "acted", by: memberOf(ctx), fingerprint: lifecycleDraftPrint(r.value.journey.draft) }, { db });
   // The AI's draft, whoever made it (Generate, Vizzy, or a launch's emails), paired with what was published (Work task 56).
-  if (r.ok) await pairDraft(ctx, { id: lifecycleDraftId(id), parts: lifecycleDraftParts(r.value.journey.draft), trigger: "publish" }, { db });
+  if (r.ok) await pairDraft(ctx, { id: lifecycleDraftId(id), parts: () => lifecycleDraftParts(r.value.journey.draft), trigger: "publish" }, { db });
   return fromService(r, (v) => ({
     journey: v.journey,
     version: { version: v.version.version, publishedAt: v.version.publishedAt },
@@ -818,7 +818,7 @@ export async function generateJourneyDraft(
   const made = (await learnedFor(ctx, "journeys")).stamp;
   await countMade(ctx, "journeys", made, { type: "lifecycle_journey", db: deps.db });
   // Kept beside what the team publishes (AI_DRAFTS_KEPT_ENABLED, Work task 56).
-  await keepDraft(ctx, { id: lifecycleDraftId(journeyId), kind: "journeys", parts: lifecycleDraftParts(saved.value.journey.draft), made, journeyId }, { db: deps.db });
+  await keepDraft(ctx, { id: lifecycleDraftId(journeyId), kind: "journeys", parts: () => lifecycleDraftParts(saved.value.journey.draft), made, journeyId }, { db: deps.db });
   // AI credits: once saved, each email whose copy the model wrote (none when it kept the template's).
   if (built.written) await countAction(ctx, "journey_email", built.written, { db: deps.db });
   return ok({ journey: saved.value.journey, issues: saved.value.issues, notes: built.notes });

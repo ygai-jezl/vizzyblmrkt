@@ -12,7 +12,7 @@ import type { OriginalBy } from "./aiOriginal";
  */
 
 /** The kinds that keep an AI draft. Each is a line in src/lib/loops/registry.ts. */
-export const AI_DRAFT_KINDS = ["journeys", "canvas.lifecycle", "canvas.journey"] as const;
+export const AI_DRAFT_KINDS = ["journeys", "canvas.lifecycle", "canvas.journey", "email_layout"] as const;
 export type AiDraftKind = (typeof AI_DRAFT_KINDS)[number];
 
 /**
@@ -37,7 +37,7 @@ export interface AiDraftVersion {
 }
 
 /** What made the thing final. */
-export type DraftTrigger = "publish" | "turn_on";
+export type DraftTrigger = "publish" | "turn_on" | "approve";
 
 /** What happened to one part of the AI's version, or a part the team added. */
 export type PartState = "kept" | "changed" | "moved" | "removed" | "added";
@@ -94,6 +94,11 @@ export interface AiDraftDoc {
   journeyId?: string;
   /** The launch whose emails it drafted, so deleting the launch deletes the record. */
   campaignId?: string;
+  /** The content plan it drafted for, with its workspace, so deleting the plan deletes the record. */
+  workspaceId?: string;
+  planId?: string;
+  /** The plan's piece it drafted, such as an email whose layout it made. */
+  nodeId?: string;
   original: AiDraftVersion;
   /** Times the AI made it again since the last pair. */
   regenerations: number;
@@ -106,3 +111,5 @@ export interface AiDraftDoc {
 export const lifecycleDraftId = (journeyId: string): string => `ad_lj_${journeyId}`;
 /** A launch's emails on the original journey engine, by its journey's id. */
 export const launchDraftId = (journeyId: string): string => `ad_launch_${journeyId}`;
+/** An email's layout on a content plan, by its plan and piece. */
+export const layoutDraftId = (planId: string, nodeId: string): string => `ad_el_${planId}_${nodeId}`;

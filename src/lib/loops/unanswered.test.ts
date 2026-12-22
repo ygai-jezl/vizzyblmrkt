@@ -102,7 +102,7 @@ describe("the kinds no path can answer yet", () => {
     expect(unansweredWhy("journeys")).toBeNull();
     expect(unusedForWeek([generated, undefined, undefined]).get("journeys")).toBe(5);
     // The kinds still waiting for their drafts to be kept stay unanswered.
-    for (const kind of ["email_layout", "ebook", "architect", "blog_research", "autopilot_research", "content_angle"] as const) expect(isUnanswered(kind), kind).toBe(true);
+    for (const kind of ["ebook", "architect", "blog_research", "autopilot_research", "content_angle"] as const) expect(isUnanswered(kind), kind).toBe(true);
   });
 
   it("list every kind the agent record answers at its transition and no other path does", () => {

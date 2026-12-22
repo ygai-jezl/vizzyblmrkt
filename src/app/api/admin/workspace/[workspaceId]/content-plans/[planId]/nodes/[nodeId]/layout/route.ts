@@ -10,6 +10,9 @@ import { generateEmailLayout } from "@/lib/content/create/generateEmailLayout";
 import { aiUsage } from "@/lib/plans/meter";
 import { resolveBrandVoiceText } from "@/lib/content/create/brandContext";
 import { findCopyBlockIndex } from "@/lib/types/emailLayout";
+import { keepDraft } from "@/lib/aiDrafts/keep";
+import { layoutParts } from "@/lib/aiDrafts/places/layout";
+import { layoutDraftId } from "@/lib/types/aiDraft";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -63,6 +66,9 @@ export async function POST(req: Request, { params }: RouteParams) {
   });
   if (!layout) return NextResponse.json({ error: "generation_failed" }, { status: 502 });
   // Handed to the browser to save later: counted made once; the layout's save checks no token yet, so none is signed (learning loops step 5, decision 20).
-  const stampToken = await handBack(ctx, "email_layout", (await learnedFor(ctx, "email_layout")).stamp);
+  const made = (await learnedFor(ctx, "email_layout")).stamp;
+  const stampToken = await handBack(ctx, "email_layout", made);
+  // The AI's blocks kept until the email is approved (AI_DRAFTS_KEPT_ENABLED; soft, never fails the reply).
+  await keepDraft(ctx, { id: layoutDraftId(planId, nodeId), kind: "email_layout", parts: () => layoutParts(layout), made, workspaceId, planId, nodeId });
   return NextResponse.json(withStampToken({ layout }, stampToken));
 }

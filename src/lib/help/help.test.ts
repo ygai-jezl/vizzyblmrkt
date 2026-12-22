@@ -150,6 +150,8 @@ vi.hoisted(() => {
   process.env.SITES_LOOKS_ENABLED = "true";
   // Website builder slice 4: keys that open Sites, and Build in Antigravity with its help page.
   process.env.SITES_MCP_ENABLED = "true";
+  // Apps that sign in with YouGrow (website builder 9): Work keys' section and the messages it quotes.
+  process.env.MCP_SIGN_IN_ENABLED = "true";
   process.env.SITES_EDITOR_DOOR_ENABLED = "true";
   // Website builder slice 5: block pages, Publish and the page view, with Make a page for your idea.
   process.env.SITES_BLOCKS_ENABLED = "true";
@@ -2570,7 +2572,8 @@ describe("Use Work from Claude Code, Cursor or a script (WORK_KEYS_ENABLED)", ()
     const ids = elements(HELP_BODIES[SLUG]!())
       .filter((e) => e.type === H2)
       .map((e) => String(e.props.id));
-    expect(ids).toEqual(["make-a-key", "connect", "keep-it-safe", "what-it-can-do", "plans", "agent-can-build", "review", "sessions", "transcripts", "revoke", "limits", "check", "messages"]);
+    // Apps that sign in shows while MCP_SIGN_IN_ENABLED is on (website builder 9), as it is here.
+    expect(ids).toEqual(["make-a-key", "connect", "keep-it-safe", "what-it-can-do", "plans", "agent-can-build", "review", "sessions", "transcripts", "revoke", "connected-apps", "limits", "check", "messages"]);
     expect(isHelpPageShown(HELP_PAGES[i]!)).toBe(true);
     vi.stubEnv("WORK_KEYS_ENABLED", "");
     expect(isHelpPageShown(HELP_PAGES[i]!)).toBe(false);

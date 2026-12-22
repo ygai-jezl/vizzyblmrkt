@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { isCanonicalInstant } from "@/lib/ontology/events";
+import { SIGN_IN_LIMITS } from "./limits";
 
 /**
  * Sign in with YouGrow (website builder 9, MCP_SIGN_IN_ENABLED): YouGrow as the OAuth server for its
@@ -16,46 +17,8 @@ import { isCanonicalInstant } from "@/lib/ontology/events";
  * tools, limits, record of who did what and Revoke all work for it unchanged.
  */
 
-/** The numbers sign in keeps to (the plan's build page, "Numbers the build fixes"). */
-export const SIGN_IN_LIMITS = {
-  /** A token to call with. */
-  accessMs: 60 * 60_000,
-  /** A connection whose refresh token goes unused this long ends. */
-  refreshIdleMs: 30 * 24 * 60 * 60_000,
-  /** A connection at most: the longest a key lasts. */
-  connectionMs: 365 * 24 * 60 * 60_000,
-  /** Two refreshes with one token this close together are a race, not a theft. */
-  raceMs: 30_000,
-  /** A one time code. Antigravity has its person paste the code back, so it isn't seconds. */
-  codeMs: 10 * 60_000,
-  /** An Allow page waiting for its click. */
-  requestMs: 10 * 60_000,
-  /** An app's own page: the most read, how long to wait, and how long it is kept. */
-  appPageBytes: 5_000,
-  appPageMs: 5_000,
-  appPageKeepMs: 24 * 60 * 60_000,
-  /** An app that registered itself and that nobody signed in with. */
-  unusedAppMs: 24 * 60 * 60_000,
-  /** Live connections, apart from the key caps. */
-  perPerson: 20,
-  perOrganisation: 200,
-  /** Self registrations an hour from one address, and from everyone: an address can be made up. */
-  registerHour: 20,
-  registerAllHour: 500,
-  /** Token requests a minute for one app. */
-  tokenMinute: 60,
-  /** Allow clicks a minute for one person. */
-  allowMinute: 30,
-  /** Sign in pages a minute from one address. */
-  authorizeMinute: 30,
-  /** Return addresses one app may register. */
-  redirectUris: 10,
-  /** The longest return address, app id or app name kept. */
-  uriChars: 600,
-  nameChars: 60,
-  /** The longest state an app may send; Google's account linking sends about 1.3 KB. */
-  stateChars: 2048,
-} as const;
+/** The numbers sign in keeps to: in their own file, plain data, so help pages in the browser can quote them. */
+export { SIGN_IN_LIMITS };
 
 /** YouGrow's two MCP servers an app can sign in to, by the scope each asks for. */
 export const SIGN_IN_SERVERS = ["sites", "work"] as const;

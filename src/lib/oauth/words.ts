@@ -19,7 +19,7 @@ export const PAGE_REFUSALS: Record<PageRefusal, string> = {
   bad_return: "The app asked YouGrow to send you back to an address it didn't register, so YouGrow sent nothing back.",
   bad_state: "The app's sign in link is longer than YouGrow takes, so it sent nothing back.",
   bad_request: "The app's sign in link asks for something YouGrow doesn't do, so it sent nothing back.",
-  too_many: "Too many sign in pages were opened from here. Wait a minute and try again.",
+  too_many: "Too many sign in pages were opened just now. Wait a minute and try again.",
   unavailable: "YouGrow couldn't check this sign in just now. Try again in a minute.",
 };
 

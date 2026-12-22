@@ -123,6 +123,15 @@ describe("trading a code", () => {
     await pairOf(await refresh(work.refresh_token));
   });
 
+  it("ends nothing when the code comes back without its app's PKCE secret", async () => {
+    const code = await codeFor("sites");
+    const first = await pairOf(await trade(code));
+    const stranger = await tokenAnswer(post("token", { grant_type: "authorization_code", code, code_verifier: "x".repeat(43), client_id: APP_ID }), deps());
+    expect(await errorOf(stranger)).toBe("invalid_grant");
+    expect(lines.find((l) => l.event === "oauth_code_reused")).toMatchObject({ ended: 0 });
+    await pairOf(await refresh(first.refresh_token));
+  });
+
   it("ends after 10 minutes", async () => {
     const code = await codeFor();
     later(SIGN_IN_LIMITS.codeMs);
@@ -160,19 +169,19 @@ describe("trading a code", () => {
     expect(await errorOf(await tokenAnswer(new Request(`${ISSUER}/oauth/token`, { method: "POST", body: "grant_type=x&grant_type=y&client_id=a" }), deps()))).toBe("invalid_request");
   });
 
-  it("limits token requests for each app, each address and everyone, before any read", async () => {
+  it("limits token requests for each address and everyone before any read, and never by the app's public id", async () => {
     const refresh = newSecret(REFRESH_TOKEN_PREFIX);
     for (const [which, want] of [
-      ["app", [`oauth_token:${SIGN_IN_LIMITS.tokenMinute}`]],
-      ["ip", [`oauth_token:${SIGN_IN_LIMITS.tokenMinute}`, `oauth_token_ip:${SIGN_IN_LIMITS.tokenAddressMinute}`]],
-      ["all", [`oauth_token:${SIGN_IN_LIMITS.tokenMinute}`, `oauth_token_ip:${SIGN_IN_LIMITS.tokenAddressMinute}`, `oauth_token_all:${SIGN_IN_LIMITS.tokenAllMinute}`]],
+      ["ip", [`oauth_token_ip:${SIGN_IN_LIMITS.tokenAddressMinute}`]],
+      ["all", [`oauth_token_ip:${SIGN_IN_LIMITS.tokenAddressMinute}`, `oauth_token_all:${SIGN_IN_LIMITS.tokenAllMinute}`]],
     ] as const) {
       const seen: string[] = [];
       const res = await tokenAnswer(post("token", { grant_type: "refresh_token", refresh_token: refresh, client_id: APP_ID }), {
         ...deps(),
         limited: async (subject, prefix, perMinute) => {
           seen.push(`${prefix}:${perMinute}`);
-          return which === "app" ? subject === fingerprint(APP_ID) : which === "ip" ? prefix === "oauth_token_ip" : subject === "everyone";
+          expect(subject).not.toBe(fingerprint(APP_ID));
+          return which === "ip" ? prefix === "oauth_token_ip" : subject === "everyone";
         },
       });
       expect(res.status, which).toBe(429);

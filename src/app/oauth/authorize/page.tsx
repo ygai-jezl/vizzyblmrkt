@@ -36,7 +36,11 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
   const h = await headers();
   const asked = { headers: h };
 
-  if (await isRateLimited(clientIp(h), { prefix: "oauth_authorize", burstLimit: SIGN_IN_LIMITS.authorizeMinute, hourlyLimit: SIGN_IN_LIMITS.authorizeMinute * 10 })) {
+  // One address, then everyone, since an address can be made up.
+  if (
+    (await isRateLimited(clientIp(h), { prefix: "oauth_authorize", burstLimit: SIGN_IN_LIMITS.authorizeMinute, hourlyLimit: SIGN_IN_LIMITS.authorizeMinute * 10 })) ||
+    (await isRateLimited("everyone", { prefix: "oauth_authorize_all", burstLimit: SIGN_IN_LIMITS.authorizeAllMinute, hourlyLimit: SIGN_IN_LIMITS.authorizeAllMinute * 10 }))
+  ) {
     return <RefusedScreen why="too_many" />;
   }
 
@@ -58,6 +62,10 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
   if (!isFreshSignIn(session.signedInAt, new Date())) return <SignInAgainScreen here={here} />;
 
   const { request } = check;
+  // Each Allow page keeps a request and reads the person's brands, so a person opens only so many.
+  if (await isRateLimited(`user:${session.home.userId}`, { prefix: "oauth_allow_page", burstLimit: SIGN_IN_LIMITS.allowPageMinute, hourlyLimit: SIGN_IN_LIMITS.allowPageMinute * 10 })) {
+    return <RefusedScreen why="too_many" />;
+  }
   let page: Awaited<ReturnType<typeof openAllow>>;
   try {
     page = await openAllow(request, session.home);

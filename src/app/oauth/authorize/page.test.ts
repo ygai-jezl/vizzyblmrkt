@@ -7,7 +7,7 @@ const redirect = vi.hoisted(() => vi.fn((to: string) => { throw new Error(`REDIR
 const adminContextForBrand = vi.hoisted(() => vi.fn());
 const checkAuthorizeRequest = vi.hoisted(() => vi.fn());
 const openAllow = vi.hoisted(() => vi.fn());
-const isRateLimited = vi.hoisted(() => vi.fn(async () => false));
+const isRateLimited = vi.hoisted(() => vi.fn(async (_subject: string, _config?: unknown) => false));
 vi.mock("next/navigation", () => ({ notFound, redirect, useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ host: "app.example.test", "x-forwarded-proto": "https" }) }));
 vi.mock("@/lib/auth/session", () => ({ adminContextForBrand }));
@@ -96,10 +96,23 @@ describe("/oauth/authorize", () => {
     expect(openAllow).toHaveBeenCalledWith(request, home);
   });
 
-  it("limits how often the page opens from one address", async () => {
+  it("limits how often the page opens from one address, and from everyone", async () => {
     isRateLimited.mockResolvedValueOnce(true);
     const el = (await page()) as { type: unknown; props: { why: string } };
     expect(el.props.why).toBe("too_many");
     expect(checkAuthorizeRequest).not.toHaveBeenCalled();
+    isRateLimited.mockImplementation(async (subject: string) => subject === "everyone");
+    expect(((await page()) as { props: { why: string } }).props.why).toBe("too_many");
+    expect(checkAuthorizeRequest).not.toHaveBeenCalled();
+    isRateLimited.mockImplementation(async () => false);
+  });
+
+  it("limits how many Allow pages one person opens", async () => {
+    isRateLimited.mockImplementation(async (subject: string) => subject.startsWith("user:"));
+    const el = (await page()) as { type: unknown; props: { why: string } };
+    expect(el.type).toBe(RefusedScreen);
+    expect(el.props.why).toBe("too_many");
+    expect(openAllow).not.toHaveBeenCalled();
+    isRateLimited.mockImplementation(async () => false);
   });
 });

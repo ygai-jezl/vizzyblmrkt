@@ -72,8 +72,8 @@ describe("Vizzy's get_content_strategy", () => {
     expect((await agentContentStrategy(A, { db })).body).toMatchObject({ link: "/admin/brand-kit/map", note: expect.stringContaining("on Brand › Brand map › Strategy.") });
     vi.stubEnv("CONTENT_PLAN_ACTIONS_ENABLED", "true");
     expect((await agentContentStrategy(A, { db })).body).toMatchObject({ link: "/admin/brand-kit/map?tab=plan", note: expect.stringContaining("on Brand › Brand map › Content plan.") });
-    db.seed("brand_map_pages", "p_plan1", { tenantId: "ten_A", kind: "article", title: "Audits, one", url: "https://a.example.com/1", state: "live" } as never);
-    db.seed("brand_map_pages", "p_plan2", { tenantId: "ten_A", kind: "article", title: "Audits, two", url: "https://a.example.com/2", state: "live" } as never);
+    db.seed("brand_map_pages", "p_plan1", { tenantId: "ten_A", kind: "article", title: "Audits, one", url: "https://a.example.com/1", state: "live", primaryRef: "q_aaaaaa04" } as never);
+    db.seed("brand_map_pages", "p_plan2", { tenantId: "ten_A", kind: "article", title: "Audits, two", url: "https://a.example.com/2", state: "live", primaryRef: "q_aaaaaa04" } as never);
     const made = await saveMadePlan(A, PLAN, { db });
     await approvePlan(A, { baseRev: made.ok ? made.value.rev : 0 }, { db });
     const body = (await agentContentStrategy(A, { db, now: () => NOW })).body as { note: string; link: string; nextWeeks: Array<Record<string, unknown>> };
@@ -83,6 +83,10 @@ describe("Vizzy's get_content_strategy", () => {
       ["2026-W49", "two live articles to combine", false],
     ]);
     expect(body.link).toBe("/admin/brand-kit/map?tab=plan");
+    // Two live articles written for different questions are no combine: Vizzy is told the refresh it reads as.
+    db.seed("brand_map_pages", "p_plan2", { tenantId: "ten_A", kind: "article", title: "Audits, two", url: "https://a.example.com/2", state: "live", primaryRef: "q_aaaaaa03" } as never);
+    const apart = (await agentContentStrategy(A, { db, now: () => NOW })).body as { nextWeeks: Array<Record<string, unknown>> };
+    expect([apart.nextWeeks[1]!.action, apart.nextWeeks[1]!.status]).toEqual(["refresh", "live"]);
     expect(body.note).toContain("approves it on Brand › Brand map › Content plan.");
     expect(body.note).toContain(STATUS_NOTE);
     vi.stubEnv("CONTENT_PLAN_ACTIONS_ENABLED", "false");

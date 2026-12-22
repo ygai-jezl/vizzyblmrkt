@@ -107,10 +107,13 @@ describe("3 of every 4 from the roadmap", () => {
   });
 });
 
+/** Next up's repeat check found the two tracking articles repeating each other, by meaning. */
+const PAIRS = [{ pages: [{ planId: "plan1" }, { planId: "plan2" }] }];
+
 describe("the roadmap's next open entries as candidates", () => {
   it("offers a combine of the two live articles, the slot's first open question, and a refresh as an addition to its live article", async () => {
     const db = await seeded();
-    const out = await roadmapCandidates(A, PLAN, { exclude: new Set(), refreshes: [] }, { db });
+    const out = await roadmapCandidates(A, PLAN, { exclude: new Set(), refreshes: [], pairs: PAIRS }, { db });
     expect(out.map((c) => c.questionId)).toEqual(["combine:q_aaaaaa01", "q_aaaaaa03", "q_aaaaaa04"]);
     expect(out[0]).toMatchObject({ subjectName: "two live articles", slot: { action: "combine", pillar: "Measure AI visibility" } });
     expect(out[0]!.combine?.pages.map((p) => p.title)).toEqual(["What Is AI Search Visibility Tracking", "AI visibility tracking, explained"]);
@@ -128,8 +131,20 @@ describe("the roadmap's next open entries as candidates", () => {
 
   it("never offers a refresh someone skipped as an addition to its live article instead", async () => {
     const db = await seeded();
-    const out = await roadmapCandidates(A, PLAN, { exclude: new Set(["refresh:plan3"]), refreshes: [] }, { db });
+    const out = await roadmapCandidates(A, PLAN, { exclude: new Set(["refresh:plan3"]), refreshes: [], pairs: PAIRS }, { db });
     expect(out.map((c) => c.questionId)).toEqual(["combine:q_aaaaaa01", "q_aaaaaa03"]);
+  });
+
+  it("reads a combine whose live articles don't repeat each other as the refresh it is", async () => {
+    const db = await seeded();
+    // Nothing pairs the two articles, written for different questions: no combine, and with both
+    // questions answered there is nothing to add to either.
+    expect((await roadmapCandidates(A, PLAN, { exclude: new Set(), refreshes: [] }, { db })).map((c) => c.questionId)).toEqual(["q_aaaaaa03", "q_aaaaaa04"]);
+    // With a question still open in the slot, it is offered as an addition to the slot's live article.
+    const wider = ContentPlanSchema.parse({ ...PLAN, slots: [{ ...PLAN.slots[0]!, questionIds: ["q_aaaaaa01", "q_aaaaaa02", "q_aaaaaa03"] }, ...PLAN.slots.slice(1)] });
+    const out = await roadmapCandidates(A, wider, { exclude: new Set(), refreshes: [] }, { db });
+    expect(out[0]).toMatchObject({ questionId: "q_aaaaaa03", slot: { id: "slt_aaaaaa01", action: "refresh" }, closeTo: { planId: "plan1" } });
+    expect(out.some((c) => c.combine)).toBe(false);
   });
 
   it("uses the freshness watch's candidate for a due article, and passes over what was skipped", async () => {

@@ -104,10 +104,11 @@ export async function agentContentStrategy(ctx: TenantContext, deps: { db?: Fire
       const s = slotById.get(e.slotId);
       if (!s) return [];
       const p = s.pillarId ? pillarOf.get(s.pillarId) : undefined;
+      const now = standing?.now.get(s.id);
       return [
         {
           week: e.week,
-          action: e.action,
+          action: standing?.actions.get(s.id) ?? e.action,
           title: s.title,
           kindOfPage: PAGE_KIND_LABEL[s.kind],
           stage: s.stage,
@@ -116,7 +117,7 @@ export async function agentContentStrategy(ctx: TenantContext, deps: { db?: Fire
           questionsInSlot: s.questionIds.length,
           scores: { fitScore: s.scores.fit, demandScore: s.scores.demand, gapScore: s.scores.gap, depthScore: s.scores.depth, balanceScore: s.scores.balance, slotScore: s.scores.total },
           why: slotWhy(s, p ? { name: p.name, live: p.live } : null, plan.rules.funnel),
-          ...(e.action !== "write" ? { liveArticles: s.coveredBy.flatMap((id) => (pages.has(id) ? [pages.get(id)!] : [])) } : {}),
+          ...(e.action !== "write" ? { liveArticles: now?.status === "combine" ? now.pages.map((c) => ({ title: c.title, url: c.url })) : s.coveredBy.flatMap((id) => (pages.has(id) ? [pages.get(id)!] : [])) } : {}),
           ...(standing?.now.has(s.id) ? { status: STATUS_WORDS[standing.now.get(s.id)!.status], inNextUp: standing.inNextUp.has(s.id) } : {}),
         },
       ];

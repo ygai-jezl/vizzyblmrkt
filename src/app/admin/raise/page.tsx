@@ -2,7 +2,8 @@ import { notFound } from "next/navigation";
 import { requireAdminContext } from "@/lib/auth/session";
 import { isPlansUiEnabled } from "@/lib/plans/flags";
 import { canUseRaiseKit, newDeckEvidence } from "@/lib/raise/docs/adminApi";
-import { isRaiseKitEnabled } from "@/lib/raise/docs/flags";
+import { isRaiseDeckLanguagesEnabled, isRaiseKitEnabled } from "@/lib/raise/docs/flags";
+import { deckLanguageChoices } from "@/lib/raise/docs/deckLanguages";
 import { listRaiseDocs } from "@/lib/raise/docs/store";
 import { RAISE_DOC_LIMITS } from "@/lib/raise/docs/types";
 import { loadOverview } from "@/lib/raise/updates/adminApi";
@@ -108,7 +109,9 @@ export default async function RaiseKitPage({ searchParams }: Props) {
   const [docs, granted] = await Promise.all([listRaiseDocs(ctx).catch(() => []), canUseRaiseKit(ctx).catch(() => false)]);
   const canMake = ctx.role === "admin" && granted && docs.length < RAISE_DOC_LIMITS.decks;
   const evidence = canMake ? await newDeckEvidence(ctx) : null;
-  const kit = <RaiseKitList docs={docs} granted={granted} isAdmin={ctx.role === "admin"} limit={RAISE_DOC_LIMITS.decks} plansUi={isPlansUiEnabled()} evidence={evidence} />;
+  // RAISE_DECK_LANGUAGES_ENABLED: New deck's Language row, from the brand's languages.
+  const languages = canMake && isRaiseDeckLanguagesEnabled() ? deckLanguageChoices(await getTenantById(ctx.tenantId).catch(() => null)) : null;
+  const kit = <RaiseKitList docs={docs} granted={granted} isAdmin={ctx.role === "admin"} limit={RAISE_DOC_LIMITS.decks} plansUi={isPlansUiEnabled()} evidence={evidence} languages={languages} />;
   // RAISE_REASONS_ENABLED: the questions investors asked, under the decks.
   const faq = isRaiseReasonsEnabled() ? ((await faqRead(ctx).catch(() => ({ body: { questions: [] } }))).body as { questions: FaqRow[] }).questions : null;
   // RAISE_LOOK_RESULTS_ENABLED: which looks land, between the decks and the FAQ (null when off, not granted or no board;

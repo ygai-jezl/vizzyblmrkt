@@ -122,7 +122,7 @@ import { CAP_CLOSED_WORDS, CAP_UNCHECKED_WORDS, capNotCheckedWords, capReadersOn
 import { capLeftOutWords } from "@/lib/raise/docs/capPlaces";
 import { leftOutWords } from "@/lib/canvas/kinds/raiseUpdate";
 import { block, slide } from "@/lib/raise/docs/testing/fixtures";
-import { CHANGE_WARNINGS, SLIDES_WORDS } from "@/lib/raise/docs/words";
+import { CHANGE_WARNINGS, CHECK_WORDS as DECK_CHECK_WORDS, LIST_WORDS as RAISE_LIST_WORDS, RAISE_MESSAGES as DECK_MESSAGES, SLIDES_WORDS } from "@/lib/raise/docs/words";
 
 
 /**
@@ -1539,6 +1539,38 @@ describe("Search", () => {
     expect(off).not.toContain(WATCH_AS_PUBLISHER);
     expect(off).not.toContain(NO_SUGGESTIONS);
     vi.unstubAllEnvs();
+  });
+
+  it("says on Languages that a deck is made in one of the brand's languages, only with RAISE_DECK_LANGUAGES_ENABLED and the Raise kit on", () => {
+    const md = (raiseKit: boolean, deckLanguages: boolean) => docToMarkdown(HELP_BODIES.languages!({ raiseKit, deckLanguages }), "https://app.example.com");
+    const on = md(true, true);
+    expect(on).toContain("A new deck or lender pack from the [Raise kit](https://app.example.com/help/raise-kit.md) starts in your default language.");
+    expect(on).toContain("Everything Vizzy writes for you, except Raise kit updates, intros and application answers for now, is in your language");
+    expect(on).not.toContain("are in English for now, whatever your language");
+    expect(md(true, false)).toContain("are in English for now, whatever your language");
+    expect(md(false, true)).not.toContain("Raise kit");
+  });
+
+  it("says on the Raise kit page how a deck in another language is made and checked, only with RAISE_DECK_LANGUAGES_ENABLED", () => {
+    const kit = (deckLanguages: boolean, slidesExport = true) => docToMarkdown(HELP_BODIES["raise-kit"]!({ deckLanguages, slidesExport }), "https://app.example.com");
+    const on = kit(true);
+    expect(on).toContain("## A deck in another language");
+    expect(on).toContain(`pick the deck's **${RAISE_LIST_WORDS.language}**`);
+    expect(on).toContain(RAISE_LIST_WORDS.languageLine);
+    expect(on).toContain(DECK_CHECK_WORDS.englishOnly);
+    expect(on).toContain(DECK_CHECK_WORDS.notesNumbersUnread("Thai"));
+    expect(on).toContain("every language except Hindi, Marathi, Bengali, Tamil, Telugu and Thai");
+    expect(on).toContain("every language except Russian and Ukrainian, where they are grammar");
+    expect(on).toContain(SLIDES_WORDS.scriptFont("Japanese", "Noto Sans JP"));
+    expect(on).toContain("The Google Slides copy keeps the layout as it is");
+    expect(on).toContain(DECK_MESSAGES.languageNotOffered);
+    expect(on).not.toContain("Vizzy writes decks in English for now");
+    expect(kit(true, false)).not.toContain("Noto");
+    expect(kit(true, false)).not.toContain("Google Slides copy keeps the layout");
+    const off = kit(false);
+    expect(off).toContain("Vizzy writes decks in English for now, even when your brand has another default language.");
+    expect(off).not.toContain("A deck in another language");
+    expect(off).not.toContain(DECK_MESSAGES.languageNotOffered);
   });
 
   it("says on Languages that decks stay in English for now, only while the Raise kit is on", () => {

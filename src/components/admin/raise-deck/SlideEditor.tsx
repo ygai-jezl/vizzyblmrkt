@@ -141,8 +141,8 @@ function CompareFields({ slide, canEdit, now, set, onRemoveBlock }: { slide: Sli
     <div className="space-y-2">
       <span className="block text-xs font-medium text-neutral-600 dark:text-neutral-400">{EDITOR_WORDS.columns}</span>
       <div className="grid gap-2 sm:grid-cols-2">
-        <input aria-label={EDITOR_WORDS.leftTitle} placeholder={EDITOR_WORDS.leftTitle} value={c.leftTitle} maxLength={L.compareTitle} onChange={(e) => put({ ...c, leftTitle: e.target.value })} className={`${FIELD} font-semibold`} />
-        <input aria-label={EDITOR_WORDS.rightTitle} placeholder={EDITOR_WORDS.rightTitle} value={c.rightTitle} maxLength={L.compareTitle} onChange={(e) => put({ ...c, rightTitle: e.target.value })} className={`${FIELD} font-semibold`} />
+        <input aria-label={EDITOR_WORDS.leftTitle} placeholder={EDITOR_WORDS.leftTitle} value={c.leftTitle} maxLength={L.compareTitle} onChange={(e) => put({ ...c, leftTitle: e.target.value })} dir="auto" className={`${FIELD} font-semibold`} />
+        <input aria-label={EDITOR_WORDS.rightTitle} placeholder={EDITOR_WORDS.rightTitle} value={c.rightTitle} maxLength={L.compareTitle} onChange={(e) => put({ ...c, rightTitle: e.target.value })} dir="auto" className={`${FIELD} font-semibold`} />
         {c.rows.map((_, i) => (
           <div key={i} className="contents">
             {cell(i, "left")}
@@ -179,7 +179,7 @@ function PeopleFields({ slide, canEdit, set }: { slide: Slide; canEdit: boolean;
     );
   }
   const field = (i: number, key: "name" | "role" | "line", label: string, max: number) => (
-    <input aria-label={`${label} ${i + 1}`} placeholder={label} value={people[i]![key]} maxLength={max} onChange={(e) => put(people.map((x, k) => (k === i ? { ...x, [key]: e.target.value } : x)))} className={FIELD} />
+    <input aria-label={`${label} ${i + 1}`} placeholder={label} value={people[i]![key]} maxLength={max} onChange={(e) => put(people.map((x, k) => (k === i ? { ...x, [key]: e.target.value } : x)))} dir="auto" className={FIELD} />
   );
   return (
     <div className="space-y-2">

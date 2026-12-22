@@ -3,7 +3,7 @@ import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from 
 import { isAssetTranslationsEnabled, isLanguageReadersEnabled, isPageLanguagesEnabled } from "@/lib/i18n/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
-import { isRaiseKitEnabled } from "@/lib/raise/docs/flags";
+import { isRaiseDeckLanguagesEnabled, isRaiseKitEnabled } from "@/lib/raise/docs/flags";
 import { ideaWord } from "@/lib/nav/terms";
 
 /**
@@ -11,7 +11,8 @@ import { ideaWord } from "@/lib/nav/terms";
  * `languageReaders` (LANGUAGE_READERS_ENABLED) it also covers readers per language, the threshold
  * and the one list launches use. With `assetTranslations` (ASSET_TRANSLATIONS_ENABLED) it covers
  * journey emails in each reader's language. With ideas in the words (`ideaWords`) a launch is called
- * an idea. With the Raise kit on (`raiseKit`) it says decks stay in English for now.
+ * an idea. With the Raise kit on (`raiseKit`) it says decks stay in English for now, or with
+ * `deckLanguages` (RAISE_DECK_LANGUAGES_ENABLED) that a deck is made in one of the brand's languages.
  */
 export default function LanguagesHelp({
   languageReaders = isLanguageReadersEnabled(),
@@ -19,7 +20,9 @@ export default function LanguagesHelp({
   pageLanguages = isPageLanguagesEnabled(),
   ideaWords = isIdeaWordsEnabled(),
   raiseKit = isRaiseKitEnabled(),
+  deckLanguages = isRaiseDeckLanguagesEnabled(),
 }: HelpBodyProps = {}) {
+  const decks = raiseKit && deckLanguages;
   const w = ideaWord(ideaWords);
   const translations = languageReaders && assetTranslations;
   const pages = translations && pageLanguages;
@@ -37,7 +40,12 @@ export default function LanguagesHelp({
         unlocks={
           <>
             <li>
-              {raiseKit ? "Everything Vizzy writes for you, except Raise kit decks and lender packs for now," : "Everything Vizzy writes for you"} is in your
+              {decks
+                ? "Everything Vizzy writes for you, except Raise kit updates, intros and application answers for now,"
+                : raiseKit
+                  ? "Everything Vizzy writes for you, except Raise kit decks and lender packs for now,"
+                  : "Everything Vizzy writes for you"}{" "}
+              is in your
               language, with no translating afterwards
             </li>
             <li>Checks on articles and emails that suit your language, with no false warnings</li>
@@ -72,7 +80,13 @@ export default function LanguagesHelp({
         Names of brands, products and people stay as they are. A short quote from a source can stay in its own language.
         Anything given its own language in its Strategy settings keeps that one.
       </P>
-      {raiseKit ? (
+      {decks ? (
+        <P>
+          A new deck or lender pack from the <Open href="/help/raise-kit#language">Raise kit</Open> starts in your default language.
+          When you make it you can pick another of your languages, or English, and it stays in that one. Investor updates, intros
+          and application answers are in English for now.
+        </P>
+      ) : raiseKit ? (
         <P>
           Decks and lender packs from the <Open href="/help/raise-kit">Raise kit</Open> are in English for now, whatever your
           language.

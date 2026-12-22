@@ -38,7 +38,7 @@ export async function chartPicture(ref: ChartRef, deps: ChartPictureDeps = {}): 
   const theme = slideTheme(lookTheme(version.look, input), slide.layout);
   const plan = await bundledFontPlan();
   const scale = 2;
-  return (deps.render ?? renderPng)(DeckChartImage({ block, colours: theme, width: ref.width, height: ref.height, scale }), {
+  return (deps.render ?? renderPng)(DeckChartImage({ block, colours: theme, width: ref.width, height: ref.height, scale, lang: doc.language }), {
     width: ref.width * scale,
     height: ref.height * scale,
     fonts: plan.fonts,

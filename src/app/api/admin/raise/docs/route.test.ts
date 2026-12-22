@@ -50,7 +50,7 @@ describe("/api/admin/raise/docs", () => {
     const list = await GET(req("GET"));
     expect(list.status).toBe(200);
     expect(list.headers.get("cache-control")).toBe("no-store");
-    expect(await list.json()).toEqual({ docs: [], granted: true, canMake: false, limit: 20 });
+    expect(await list.json()).toEqual({ docs: [], granted: true, canMake: false, limit: 20, languages: null });
     expect((await POST(req("POST", { audience: "investor" }))).status).toBe(403);
     session.getAdminContext.mockResolvedValue(admin);
     for (const body of [{ audience: "bank" }, { audience: "lender", brief: "x".repeat(1501) }, { audience: "investor", stage: "series_a" }, null]) {
@@ -100,5 +100,46 @@ describe("/api/admin/raise/docs", () => {
     const body = await res.json();
     expect(body).toMatchObject({ drafted: true, doc: { audience: "lender", stage: "loan", kindLabel: "Lender pack", title: "Fernhill Plants stock loan" } });
     expect(body.doc.slides.map((s: { section: string }) => s.section)).toEqual(sections);
+  });
+
+  describe("in the brand's language (RAISE_DECK_LANGUAGES_ENABLED)", () => {
+    beforeEach(() => {
+      vi.stubEnv("CONTENT_LANGUAGE_ENABLED", "true");
+      vi.stubEnv("RAISE_DECK_LANGUAGES_ENABLED", "true");
+      db.seed("tenants", "ten_acme", { tenantName: "Acme", rootDomain: "acme.example", ownerId: "usr_admin", status: "active", region: "us", allowedOrigins: [], defaultLocale: "fr", supportedLocales: ["fr", "ja"], createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z" });
+    });
+
+    it("lists the brand's languages for New deck, its default first and English last", async () => {
+      session.getAdminContext.mockResolvedValue(member);
+      const list = await (await GET(req("GET"))).json();
+      expect(list.languages).toEqual([
+        { code: "fr", name: "French", isDefault: true },
+        { code: "ja", name: "Japanese", isDefault: false },
+        { code: "en", name: "English", isDefault: false },
+      ]);
+    });
+
+    it("400s a language the brand doesn't offer, with the list, before Vizzy drafts", async () => {
+      const res = await POST(req("POST", { audience: "investor", language: "de" }));
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "language_not_offered", languages: ["fr", "ja", "en"] });
+      expect(model.generateJsonWithSchema).not.toHaveBeenCalled();
+    });
+
+    it("makes the deck in the brand's default with none sent, and in the one picked", async () => {
+      const first = await (await POST(req("POST", { audience: "investor" }))).json();
+      expect(first.doc).toMatchObject({ language: "fr", languageName: "French" });
+      const second = await (await POST(req("POST", { audience: "investor", language: "en" }))).json();
+      expect(second.doc).toMatchObject({ language: "en", languageName: null });
+      const list = await (await GET(req("GET"))).json();
+      expect(list.docs.map((d: { language?: string }) => d.language ?? "en").sort()).toEqual(["en", "fr"]);
+    });
+
+    it("ignores the language while the switch is off, and offers none", async () => {
+      vi.stubEnv("RAISE_DECK_LANGUAGES_ENABLED", "false");
+      const made = await (await POST(req("POST", { audience: "investor", language: "de" }))).json();
+      expect(made.doc).toMatchObject({ language: "en", languageName: null });
+      expect((await (await GET(req("GET"))).json()).languages).toBeNull();
+    });
   });
 });

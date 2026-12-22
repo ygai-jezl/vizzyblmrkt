@@ -6,7 +6,8 @@ import { MEASURES, canType, connectedSource, ownSource, type MeasureEntry, type 
 import { CLAIMS_SHOWN, SMALL_BASE } from "@/lib/raise/docs/claims";
 import { EVIDENCE_ITEMS, EVIDENCE_WANTS, evidenceLabel, type BusinessKind } from "@/lib/raise/docs/evidence";
 import type { OutlineId } from "@/lib/raise/docs/types";
-import { isRaiseNumbersEnabled, isRaiseSlidesExportEnabled } from "@/lib/raise/docs/flags";
+import { isRaiseDeckLanguagesEnabled, isRaiseNumbersEnabled, isRaiseSlidesExportEnabled } from "@/lib/raise/docs/flags";
+import { DASH_IS_GRAMMAR, NOTES_NUMBERS_UNREAD, SCRIPT_FONT, deckLanguageName } from "@/lib/raise/docs/language";
 import { isAgentRecordDecksEnabled } from "@/lib/agentRecord/flags";
 import {
   PRESENT_WORDS,
@@ -23,6 +24,7 @@ import {
   NEW_DECK_WORDS,
   NUMBER_DIALOG,
   PDF_WORDS,
+  orList,
   PERIOD_WORDS,
   RAISE_MESSAGES,
   SLIDE_RULES,
@@ -99,13 +101,18 @@ const CLAIM = CHECK_WORDS.claim_beyond_number;
  * drawer passes `ideaWords` for the Next link, and `raiseNumbers` (isRaiseNumbersEnabled(), a
  * server switch) for every number in the measure registry, the Needs for numbers investors and
  * lenders expect, and the fix pass. The claim check and its words aren't behind that switch.
+ * `deckLanguages` (isRaiseDeckLanguagesEnabled()) says a deck is written in a language picked when
+ * it is made, and which checks run in it; off, decks are in English.
  */
 export default function RaiseKitHelp({
   ideaWords,
   raiseNumbers = isRaiseNumbersEnabled(),
   agentRecordDecks = isAgentRecordDecksEnabled(),
   slidesExport = isRaiseSlidesExportEnabled(),
+  deckLanguages = isRaiseDeckLanguagesEnabled(),
 }: HelpBodyProps = {}) {
+  const names = (codes: Iterable<string>) => [...codes].map((c) => deckLanguageName(c));
+  const andList = (items: readonly string[]) => (items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`);
   return (
     <article>
       <H1>Raise kit</H1>
@@ -156,6 +163,12 @@ export default function RaiseKitHelp({
             ready and what to add. See <Open href="/help/raise-kit#evidence">What investors and lenders look for</Open>.
           </li>
         ) : null}
+        {deckLanguages ? (
+          <li>
+            When your brand writes in a language other than English, pick the deck&apos;s <strong>{LIST_WORDS.language}</strong>. It
+            starts on your brand&apos;s own language and lists your other languages and English. {LIST_WORDS.languageLine}
+          </li>
+        ) : null}
         <li>
           Choose <strong>{LIST_WORDS.make}</strong>. The deck opens when the draft is ready.
         </li>
@@ -166,11 +179,17 @@ export default function RaiseKitHelp({
         &quot;{needCalloutOnly("team bios")}&quot;, or &quot;{needCallout("team bios")}&quot; when Vizzy can work on decks in your copy of
         YouGrow. Needs show only while you edit: they never present or print.
       </P>
-      <P>Vizzy writes decks in English for now, even when your brand has another default language.</P>
+      {deckLanguages ? (
+        <P>
+          Vizzy writes the deck in the language you picked. See <Open href="/help/raise-kit#language">A deck in another language</Open>.
+        </P>
+      ) : (
+        <P>Vizzy writes decks in English for now, even when your brand has another default language.</P>
+      )}
       <P>
         When Vizzy can work on decks in your copy, you can also ask in the chat, for example &quot;Make me a 10 slide pre-seed
         deck&quot; or &quot;Make a lender pack for a stock loan&quot;. Vizzy saves a draft and gives you a card to open it. Nothing is
-        sent or shared.
+        sent or shared.{deckLanguages ? " Name one of your brand's languages, or English, and Vizzy makes it in that one; otherwise it uses your brand's own language." : null}
       </P>
 
       <H2 id="numbers">Where every number comes from</H2>
@@ -683,6 +702,66 @@ export default function RaiseKitHelp({
         <li>Save as PDF gives one page for each slide.</li>
         {slidesExport ? <li>Save to Google Slides makes a file in your Drive with one slide for each slide, and Versions lists it.</li> : null}
       </Checks>
+
+      {deckLanguages ? (
+        <>
+          <H2 id="language">A deck in another language</H2>
+          <P>
+            A deck is written in the language picked when it was made, and keeps it for every version. A copy made for a fund keeps
+            it too, with the deck&apos;s own title, since the fund is saved on the copy. To have a deck in another language, make a new
+            deck. Decks made before keep English.
+          </P>
+          <UL>
+            <li>
+              Headlines, points, speaker notes and each number&apos;s name are in the deck&apos;s language, and figures and dates are
+              written the way it writes them, such as 1.500.000 € in German. Buttons, tabs and the Checks tab&apos;s hints stay in
+              English, like the rest of YouGrow.
+            </li>
+            <li>
+              A number you insert yourself takes the name Vizzy gave that number in this deck. If it has none yet, the slide shows
+              the figure and where it came from, never an English name. A number Vizzy adds from the chat comes with its name.
+            </li>
+            <li>The deck list and the deck&apos;s page show its language beside its title. English decks show none.</li>
+            <li>
+              Arabic reads right to left in each box. In the studio, Present and the PDF, parts side by side run from the right as
+              well. {slidesExport ? "The Google Slides copy keeps the layout as it is, with each box's words right to left." : null}
+            </li>
+            <li>Investor updates, intros and application answers are in English for now.</li>
+          </UL>
+          <P>Which checks run in a deck that isn&apos;t in English:</P>
+          <UL>
+            <li>Missing sections, charts, the cap table and figures typed with no source run in every language.</li>
+            <li>
+              Words on a slide, the headline check and talk time count words the way each language writes them, so a Japanese or
+              Thai sentence counts as its words.
+            </li>
+            <li>
+              Spaced dashes are flagged in every language except {andList(names(DASH_IS_GRAMMAR))}, where they are grammar.
+            </li>
+            <li>
+              Figures in your speaker notes are compared with your slides in every language except{" "}
+              {andList(names(NOTES_NUMBERS_UNREAD))}, whose number words Vizzy can&apos;t read yet. The Checks tab says so:{" "}
+              {CHECK_WORDS.notesNumbersUnread("Thai")}
+            </li>
+            <li>
+              Words that claim more than their number, and terms on the ask slide, are checked in English only. The Checks tab says
+              so: {CHECK_WORDS.englishOnly}
+            </li>
+          </UL>
+          {slidesExport ? (
+            <P>
+              In Google Slides, a deck in {orList(names(Object.keys(SCRIPT_FONT)))} uses a Noto font that has its letters, and the
+              page says so after the save, such as: {SLIDES_WORDS.scriptFont("Japanese", SCRIPT_FONT.ja!)} Chart pictures keep the
+              deck&apos;s labels when the font can draw them; otherwise they show figures with 0 to 9 and months such as 2026-08.
+            </P>
+          ) : null}
+          <Messages
+            rows={[
+              [RAISE_MESSAGES.languageNotOffered, "An admin changed the brand's languages after the page opened. Reload the page and pick one from the list, or add the language in Settings, under Languages, first."],
+            ]}
+          />
+        </>
+      ) : null}
 
       <H2 id="messages">Messages you might see</H2>
       <Messages

@@ -145,6 +145,26 @@ describe("changes made in code", () => {
     expect(generate).not.toHaveBeenCalled();
   });
 
+  it("names a number in a deck's own language: the name Vizzy gives, else the one the draft wrote, never English", async () => {
+    vi.stubEnv("RAISE_KIT_ENABLED", "true");
+    const named = { numbers: [{ key: "signupGrowth", name: "Croissance des inscriptions" }] };
+    // Each change saves a version, so each is made on a deck of its own.
+    const added = async (languageWords: typeof named | undefined, name?: string, language = "fr") => {
+      const doc = await deck();
+      const r = await revise({ ...doc, ...(language === "en" ? {} : { language }), ...(languageWords ? { languageWords } : {}) }, [{ change: "number", slide: 6, meaning: "signupGrowth", weeks: 8, ...(name ? { name } : {}) }]);
+      if (!r.ok) throw new Error(r.error);
+      return r.value.doc.current.slides[5]!.blocks[0]!;
+    };
+    const kept = await added(named);
+    expect(kept.name).toBe("Croissance des inscriptions");
+    expect(kept.periodWords?.replace(/[\u00A0\u202F]/g, " ")).toBe("8 semaines, 26 nov.");
+    expect((await added(named, "Hausse des inscriptions")).name).toBe("Hausse des inscriptions");
+    expect((await added(undefined)).name).toBe("");
+    // An English deck takes its English name, whatever Vizzy sends.
+    expect((await added(undefined, "Hausse", "en")).name).toBe("Sign-up growth");
+    vi.unstubAllEnvs();
+  });
+
   it("adds one launch's people by the launch's name, never everyone in People", async () => {
     const doc = await deck();
     const r = await revise(doc, [{ change: "number", slide: 6, meaning: "launchSignups", launch: "acme BETA" }]);
@@ -228,7 +248,7 @@ describe("changes the model writes", () => {
     // Never filled again, though the sign-ups moved since.
     expect(traction.blocks).toEqual([block()]);
     expect(traction.sources).toEqual(["P1"]);
-    expect(traction.ai).toMatchObject({ prompt: "raise.deck_revise@3", notes: "Shops keep joining." });
+    expect(traction.ai).toMatchObject({ prompt: "raise.deck_revise@4", notes: "Shops keep joining." });
     expect(whyNow).toMatchObject({ headline: doc.current.slides[4]!.headline, notes: "Say why owners care now, then pause." });
     expect(r.value.warnings).toContain("Slide 4 named a number it didn't ask for, so it was left out.");
   });
@@ -311,7 +331,7 @@ describe("changes the model writes", () => {
     expect(added).toMatchObject({ section: "product", layout: "three_points" });
     expect(added.blocks[0]).toMatchObject({ meaning: "waitlistSignups", weeks: 4, value: 1830 });
     expect(renderText(added.headline, added.blocks)).toBe("1,830 people a week now join");
-    expect(added.ai?.prompt).toBe("raise.deck_revise@3");
+    expect(added.ai?.prompt).toBe("raise.deck_revise@4");
   });
 
   it("adds a launch's people to a rewritten slide by its N ref, as of the day they were counted", async () => {

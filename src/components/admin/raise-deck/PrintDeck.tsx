@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { DECK_PRINT_CSS, PRINT_ROOT_ID, PRINT_SLIDE_CLASS, pdfFileName } from "@/lib/raise/docs/print";
 import type { DeckTheme } from "@/lib/raise/docs/theme";
-import type { DeckAudience, DeckStage, Slide } from "@/lib/raise/docs/types";
+import type { DeckAudience, DeckStage, DeckWords, Slide } from "@/lib/raise/docs/types";
 import { DeckFonts } from "./DeckFonts";
 import { SlideView } from "./SlideView";
 
@@ -18,17 +18,21 @@ export interface PrintSlidesProps {
   now?: Date;
   /** CONNECTOR_MONTHS_ENABLED (DeckView.monthRows): a chart draws the longest run of its number. */
   monthRows?: boolean;
+  /** The deck's language (RAISE_DECK_LANGUAGES_ENABLED); left out, English. */
+  language?: string;
+  /** A deck in another language: the words its slides show outside their own text. */
+  languageWords?: DeckWords | null;
 }
 
 /** Every slide at full size, one a page, with the print stylesheet. No hooks. */
-export function PrintSlides({ slides, theme, title, audience, stage, version, now = new Date(), monthRows = false }: PrintSlidesProps) {
+export function PrintSlides({ slides, theme, title, audience, stage, version, now = new Date(), monthRows = false, language, languageWords }: PrintSlidesProps) {
   return (
     <>
       <style dangerouslySetInnerHTML={{ __html: DECK_PRINT_CSS }} />
       <DeckFonts theme={theme} />
       {slides.map((s, i) => (
         <div key={s.id} className={PRINT_SLIDE_CLASS}>
-          <SlideView slide={s} theme={theme} n={i + 1} total={slides.length} title={title} audience={audience} stage={stage} mode="print" version={version} now={now} monthRows={monthRows} />
+          <SlideView slide={s} theme={theme} n={i + 1} total={slides.length} title={title} audience={audience} stage={stage} mode="print" version={version} now={now} monthRows={monthRows} language={language} languageWords={languageWords} />
         </div>
       ))}
     </>

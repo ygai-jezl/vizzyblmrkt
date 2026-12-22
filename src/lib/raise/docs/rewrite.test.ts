@@ -97,7 +97,7 @@ describe("the fix pass", () => {
     for (const said of ["says teams", "says strong"]) expect(prompt).toContain(said);
     expect(opts.timeoutMs).toBe(30_000);
     expect(out.fixed).toEqual([4]);
-    expect(out.slides[3]).toMatchObject({ headline: "{{mb_aaaaaaaa}} sign-ups in {{mb_aaaaaaaa:period}}", blocks: [block()], ai: { prompt: "raise.deck_revise@3" } });
+    expect(out.slides[3]).toMatchObject({ headline: "{{mb_aaaaaaaa}} sign-ups in {{mb_aaaaaaaa:period}}", blocks: [block()], ai: { prompt: "raise.deck_revise@4" } });
   });
 
   it("makes no call when nothing overclaims, and keeps the slides when the call fails", async () => {

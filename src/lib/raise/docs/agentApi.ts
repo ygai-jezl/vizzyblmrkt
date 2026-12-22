@@ -6,7 +6,8 @@ import { getTenantById } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { AGENT_LIMIT, byLabel, connectorMethods, overLimit } from "./adminApi";
-import { deckChecks } from "./checks";
+import { deckChecks, uncheckedNotes } from "./checks";
+import { deckLanguage, deckLanguageName, isEnglishDeck } from "./language";
 import { reachesMonths, type EvidenceRow, type MenuLine } from "./evidence";
 import { evidenceView, uniqueRows, type EvidenceView, type EvidenceViewRow } from "./evidenceView";
 import { allowedCurrencies, deckCurrencies } from "./currencies";
@@ -213,8 +214,8 @@ function slideOut(s: Slide, n: number, slideChecks: string[], now: Date) {
 export async function deckForAgent(ctx: TenantContext, doc: RaiseDoc, deps: AgentDeps = {}, opts: { lookResults?: boolean } = {}) {
   const now = deps.now?.() ?? new Date();
   const slides = doc.current.slides;
-  const checks = deckChecks({ audience: doc.audience, slides });
-  const totals = deckTotals(slides);
+  const checks = deckChecks({ audience: doc.audience, slides, language: doc.language });
+  const totals = deckTotals(slides, doc.language);
   const currencies = allowedCurrencies(deckCurrencies(slides));
   const reader = metricReader(ctx, { db: deps.db, ...deps.metrics, now: () => now });
   // RAISE_NUMBERS_ENABLED: the menu a slide can ask for, and what this deck's readers look for.
@@ -244,6 +245,9 @@ export async function deckForAgent(ctx: TenantContext, doc: RaiseDoc, deps: Agen
       ),
       talk: { words: totals.words, talkSeconds: totals.talkSeconds },
       checks: checks.filter((c) => c.slideId === null).map((c) => c.message),
+      // A deck in another language (RAISE_DECK_LANGUAGES_ENABLED): its language, which everything Vizzy
+      // puts on it is written in, and what the checks couldn't read in it, which Vizzy tells the person.
+      ...(isEnglishDeck(doc.language) ? {} : { language: deckLanguage(doc.language), languageName: deckLanguageName(doc.language), unchecked: uncheckedNotes({ audience: doc.audience, language: doc.language }) }),
       versions: doc.changes.slice(0, VERSIONS_SHOWN).map((c) => ({ n: c.n, note: c.note, by: byLabel(c.by, ctx), at: c.at })),
       // How many older changes are left out, so Vizzy never answers as if these were all of them.
       olderVersions: Math.max(0, doc.changes.length - VERSIONS_SHOWN),

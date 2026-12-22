@@ -14,7 +14,10 @@ import { measureOf, readsOf, windowsAt, type MeasureEntry, type MeasureGrain, ty
 import { LAYOUTS, pointsCap } from "./layouts";
 import type { Band, Trend } from "./claims";
 import { EVIDENCE_ITEMS, reachesMonths, type EvidenceRow, type MenuLine } from "./evidence";
-import { isRaiseNumbersEnabled } from "./flags";
+import { isRaiseDeckLanguagesEnabled, isRaiseNumbersEnabled } from "./flags";
+import { deckLanguage, isEnglishDeck } from "./language";
+import { languageName } from "@/lib/i18n/locale";
+import { withWritingLanguage } from "@/lib/i18n/writingLanguage";
 import { fillBlock, metricReader, type BlockRequest, type MetricDeps, type MetricReader, type NumberOptions } from "./metrics";
 import { AMOUNT_NEED, DEFAULT_LAYOUT, MISSING_SECTION, SECTION_BRIEF, guidanceFor, kindLabel, outlineFor, outlineIdFor, type Outline } from "./outlines";
 import { raiseContext, type RaisePack, type RaisePackDeps } from "./pack";
@@ -32,6 +35,7 @@ import {
   type Currency,
   type DeckAudience,
   type DeckStage,
+  type DeckWords,
   type LayoutKey,
   type MetricBlock,
   type RaiseDoc,
@@ -55,7 +59,7 @@ import { CHANGE_WARNINGS, MISSING_WORDS, NOTE_WORDS, OUTLINE_NEED, SECTION_IN_SE
  * numbers is rewritten once in one batched call (the fix pass, rewrite.ts) while there is time.
  */
 
-export const DRAFT_PROMPT = { id: "raise.deck_draft", version: 4 } as const;
+export const DRAFT_PROMPT = { id: "raise.deck_draft", version: 5 } as const;
 export const DRAFT_PROMPT_TAG = `${DRAFT_PROMPT.id}@${DRAFT_PROMPT.version}`;
 export const DRAFT_TIMEOUT_MS = 75_000;
 const THINKING = 512;
@@ -72,6 +76,11 @@ export interface DraftInput {
   brief?: string | null;
   /** "vizzy" or the person's user id: who asked for the draft. */
   by: string;
+  /**
+   * The deck's language (RAISE_DECK_LANGUAGES_ENABLED), checked by the caller against the brand's
+   * languages. Left out, English; read only while the switch is on.
+   */
+  language?: string | null;
 }
 
 export interface DraftDeps extends StoreDeps {
@@ -341,7 +350,30 @@ export const NEEDS_RULE = {
   },
 } as const;
 
-export function draftPrompt(pack: RaisePack, outline: Outline, input: Pick<DraftInput, "brief">, today: Date): string {
+/** An English deck's language rule: version 4's words, so its prompt is byte for byte as it was. */
+export const ENGLISH_RULE = "Plain words any business owner would use, in plain English, whatever language the pack is in: decks are in English for now.";
+
+/**
+ * The draft's language rule: English's sentence, or for another language its lines (each after the
+ * first starts "- ", as the prompt's rules do): every word in it, a number's noun in it, a name in it
+ * for each number (`names`) and, for a lender pack, its ask slide's two headings (`heads`).
+ */
+export function languageRule(lang: string, audience: DeckAudience): string {
+  if (isEnglishDeck(lang)) return ENGLISH_RULE;
+  const name = languageName(lang);
+  return [
+    `Plain words any business owner would use, all in ${name}: the title and every headline, point, compare cell, person line, note and need, whatever language the pack is in.`,
+    `The noun a number's line gives is in English: write it in ${name}, right after its token.`,
+    `"names": one for each N ref you were given, as {"ref":"N1","name":"..."}, its name being what the number counts in ${name}, as a slide would label it, with no period or "a week" (the slide adds its period), at most 6 words and never a figure.`,
+    ...(audience === "lender" ? [`"heads": two short headings in ${name} for the ask slide, "useOfFunds" for what the money is for and "repayment" for how it repays.`] : []),
+  ].join("\n- ");
+}
+
+export function draftPrompt(pack: RaisePack, outline: Outline, input: Pick<DraftInput, "brief">, today: Date, lang: string = "en"): string {
+  return withWritingLanguage(draftPromptText(pack, outline, input, today, lang), lang);
+}
+
+function draftPromptText(pack: RaisePack, outline: Outline, input: Pick<DraftInput, "brief">, today: Date, lang: string): string {
   return renderPrompt(DRAFT_PROMPT.id, {
     brand_name: brandForPrompt(pack.brandName),
     audience_words: audienceWords(outline.audience, outline.stage),
@@ -353,11 +385,31 @@ export function draftPrompt(pack: RaisePack, outline: Outline, input: Pick<Draft
     needs_rule: pack.menu ? NEEDS_RULE.draft.menu : NEEDS_RULE.draft.s1,
     brief: fenced(clip(input.brief, 1500)) || "(none)",
     today: today.toISOString().slice(0, 10),
+    language_rule: languageRule(lang, outline.audience),
   });
 }
 
-/** The answer's shape: enums for section, layout and grain, a number asked for by its N ref, no item counts (counts are checked in code). */
-export function responseSchema(): Record<string, unknown> {
+/**
+ * The answer's shape: enums for section, layout and grain, a number asked for by its N ref, no item
+ * counts (counts are checked in code). A deck in another language (`lang`) also has `names`, and a
+ * lender pack's `heads`; an English deck's shape is as it was.
+ */
+export function responseSchema(lang: string = "en", audience: DeckAudience = "investor"): Record<string, unknown> {
+  const base = englishSchema();
+  if (isEnglishDeck(lang)) return base;
+  const text = { type: "string" };
+  const props = base.properties as Record<string, unknown>;
+  return {
+    ...base,
+    properties: {
+      ...props,
+      names: { type: "array", items: { type: "object", properties: { ref: text, name: text }, required: ["ref", "name"] } },
+      ...(audience === "lender" ? { heads: { type: "object", properties: { useOfFunds: text, repayment: text } } } : {}),
+    },
+  };
+}
+
+function englishSchema(): Record<string, unknown> {
   const text = { type: "string" };
   const list = { type: "array", items: text };
   return {
@@ -414,12 +466,30 @@ export const ModelSlideSchema = z.object({
   people: z.array(z.object({ author: Str, line: Str })).catch([]),
   notes: Str,
   blocks: z
-    .array(z.object({ key: Str, ref: Str, grain: Str, weeks: z.number().nullish().catch(null), months: z.number().nullish().catch(null), days: z.number().nullish().catch(null) }))
+    .array(
+      z.object({
+        key: Str,
+        ref: Str,
+        grain: Str,
+        weeks: z.number().nullish().catch(null),
+        months: z.number().nullish().catch(null),
+        days: z.number().nullish().catch(null),
+        /** A revise in another language: the block's name in it (rewrite.ts). */
+        name: z.string().optional().catch(undefined),
+      }),
+    )
     .catch([]),
   needs: z.array(Str).catch([]),
   sources: z.array(Str).catch([]),
 });
-const ModelAnswer = z.object({ title: Str, slides: z.array(ModelSlideSchema) });
+const ModelAnswer = z.object({
+  title: Str,
+  slides: z.array(ModelSlideSchema),
+  /** A deck in another language: each number's name in it, by N ref. */
+  names: z.array(z.object({ ref: Str, name: Str })).catch([]),
+  /** A lender pack in another language: its ask slide's two headings. */
+  heads: z.object({ useOfFunds: Str, repayment: Str }).partial().nullish().catch(null),
+});
 export type ModelSlide = z.infer<typeof ModelSlideSchema>;
 
 const MODEL_TOKEN = /\{\{\s*([^{}]*?)\s*\}\}/g;
@@ -452,7 +522,42 @@ export interface BuildCtx {
   now: Date;
   /** The currencies the deck already holds, which its new numbers may show whatever the switch says (deckCurrencies). */
   held?: ReadonlySet<Currency>;
+  /** The deck's language when it isn't English (language.ts): its numbers, dates and fallbacks follow it. */
+  language?: string;
+  /** A deck in another language: each number's name in it, by numberKey. */
+  names?: ReadonlyMap<string, string>;
 }
+
+/** A number's key for its name in a deck's language: its meaning, and its launch or product. */
+export const numberKey = (r: Pick<BlockRequest, "meaning" | "launchId" | "productId">) => [r.meaning, r.launchId ?? r.productId].filter(Boolean).join(":");
+
+/**
+ * A request with its name in the deck's language: the deck's own for that number when it has one,
+ * so one number is named one way throughout, else the name the model gave the block.
+ */
+export function named(req: BlockRequest, c: Pick<BuildCtx, "language" | "names">): BlockRequest {
+  if (isEnglishDeck(c.language)) return req;
+  const name = c.names?.get(numberKey(req));
+  return name ? { ...req, name } : req;
+}
+
+/** The names the model gave, by numberKey, for a deck in another language: each ref it was offered, once. */
+export function namesFrom(answer: ReadonlyArray<{ ref: string; name: string }>, pack: RaisePack): Map<string, string> {
+  const refs = new Map(refsOf(pack).map((r) => [r.ref, r]));
+  const out = new Map<string, string>();
+  for (const a of answer) {
+    const r = refs.get(a.ref.trim().toUpperCase());
+    const name = clip(a.name, 80).replace(/[<>{}]/g, "");
+    if (!r || !name) continue;
+    const key = numberKey({ meaning: r.meaning, launchId: r.launchId, productId: r.productId });
+    if (!out.has(key)) out.set(key, name);
+  }
+  return out;
+}
+
+/** A deck's names as kept on it (DeckWords.numbers), and back. */
+export const namesToWords = (names: ReadonlyMap<string, string>): DeckWords["numbers"] => [...names].slice(0, L.namedNumbers).map(([key, name]) => ({ key, name }));
+export const namesOfWords = (words: DeckWords | null | undefined): Map<string, string> => new Map((words?.numbers ?? []).map((n) => [n.key, n.name]));
 
 const WEEKS = new Set([4, 8, 12]);
 
@@ -497,16 +602,18 @@ export function requestsOf(m: ModelSlide, pack: RaisePack, warnings: string[], n
       warnings.push(`Slide ${n} asked for a number YouGrow doesn't hold, so it was left out.`);
       continue;
     }
+    // A block's own name (a revise in another language) goes with its request; fills read it only for such a deck.
+    const own = clip(b.name, 80).replace(/[<>{}]/g, "");
     if (pack.menu) {
-      out.push({ key: b.key, req: requestFor(r, b) });
+      out.push({ key: b.key, req: { ...requestFor(r, b), ...(own ? { name: own } : {}) } });
       continue;
     }
     const weeks = (b.weeks && WEEKS.has(b.weeks) ? b.weeks : 12) as 4 | 8 | 12;
     if (r.meaning === "launchSignups") {
-      out.push({ key: b.key, req: { meaning: r.meaning, grain: "total", launchId: r.launchId } });
+      out.push({ key: b.key, req: { meaning: r.meaning, grain: "total", launchId: r.launchId, ...(own ? { name: own } : {}) } });
       continue;
     }
-    out.push({ key: b.key, req: { meaning: r.meaning, grain: r.meaning === "waitlistSignups" && b.grain === "week" ? "week" : "total", weeks } });
+    out.push({ key: b.key, req: { meaning: r.meaning, grain: r.meaning === "waitlistSignups" && b.grain === "week" ? "week" : "total", weeks, ...(own ? { name: own } : {}) } });
   }
   return out;
 }
@@ -605,11 +712,17 @@ export function needsFor(section: SectionKey, pack: RaisePack, extra: string[], 
 }
 
 /** Server blocks filled now; one with no data becomes the words of a Needs instead, never a 0. */
-export async function filled(reqs: BlockRequest[], reader: MetricReader, warnings: string[], held?: ReadonlySet<Currency>): Promise<{ blocks: MetricBlock[]; needs: string[] }> {
+export async function filled(
+  reqs: BlockRequest[],
+  reader: MetricReader,
+  warnings: string[],
+  held?: ReadonlySet<Currency>,
+  lang?: Pick<BuildCtx, "language" | "names">,
+): Promise<{ blocks: MetricBlock[]; needs: string[] }> {
   const blocks: MetricBlock[] = [];
   const needs: string[] = [];
   for (const req of reqs) {
-    const f = await fillBlock(reader, req, { held });
+    const f = await fillBlock(reader, lang ? named(req, lang) : req, { held, language: lang?.language });
     if (f.warning) warnings.push(f.warning);
     if (f.block.value === null) {
       if (f.need) needs.push(f.need);
@@ -659,7 +772,7 @@ export async function buildSlide(m: ModelSlide, at: BuildSlide, c: BuildCtx, war
   const blocks: MetricBlock[] = [];
   const needTexts: string[] = [];
   for (const { key, req } of asked) {
-    const f = await fillBlock(c.reader, req, { held: c.held });
+    const f = await fillBlock(c.reader, named(req, c), { held: c.held, language: c.language });
     if (f.warning) warnings.push(f.warning);
     if (f.block.value === null) {
       if (f.need) needTexts.push(f.need);
@@ -676,7 +789,7 @@ export async function buildSlide(m: ModelSlide, at: BuildSlide, c: BuildCtx, war
       ? r.grain === d.grain
       : r.months === d.months && (r.grain === d.grain || (!LAYOUTS[layout].chart && r.grain === "total" && measureOf(d.meaning).kind === "flow"));
   const defaults = defaultRequests(section, c.pack, layout).filter((d) => !asked.some((a) => a.req.meaning === d.meaning && gives(a.req, d)));
-  const more = await filled(defaults, c.reader, warnings, c.held);
+  const more = await filled(defaults, c.reader, warnings, c.held, c);
   const room = Math.max(0, L.blocks - blocks.length);
   blocks.push(...more.blocks.slice(0, room));
   needTexts.push(...more.needs);
@@ -686,11 +799,13 @@ export async function buildSlide(m: ModelSlide, at: BuildSlide, c: BuildCtx, war
   const t = (s: string, max: number) => clip(renameTokens(s, ids, dropped), max);
   const headline = t(m.headline, L.headline);
   const points = m.points.map((p) => t(p, L.point)).filter(Boolean).slice(0, pointsCap(layout, section, c.outline.stage));
+  // A deck in another language never falls back to English words: a heading left out stays empty.
+  const english = isEnglishDeck(c.language);
   const compare =
     layout === "compare" && m.compare && m.compare.rows.length
       ? {
-          leftTitle: clip(m.compare.leftTitle, L.compareTitle) || "Today",
-          rightTitle: clip(m.compare.rightTitle, L.compareTitle) || "With us",
+          leftTitle: clip(m.compare.leftTitle, L.compareTitle) || (english ? "Today" : ""),
+          rightTitle: clip(m.compare.rightTitle, L.compareTitle) || (english ? "With us" : ""),
           rows: m.compare.rows
             .map((r) => ({ left: t(r.left, L.compareCell), right: t(r.right, L.compareCell) }))
             .filter((r) => r.left || r.right)
@@ -707,7 +822,7 @@ export async function buildSlide(m: ModelSlide, at: BuildSlide, c: BuildCtx, war
     id: newId("sl"),
     section,
     layout,
-    headline: headline || (section === "cover" ? c.pack.brandName || SECTION_LABEL.cover : SECTION_LABEL[section]),
+    headline: headline || (section === "cover" ? c.pack.brandName || (english ? SECTION_LABEL.cover : "") : english ? SECTION_LABEL[section] : ""),
     points,
     ...(compare ? { compare } : {}),
     ...(people ? { people } : {}),
@@ -728,14 +843,15 @@ async function slideFrom(m: ModelSlide | undefined, i: number, c: BuildCtx, warn
 
 /** A slide of the outline alone: its section, its layout, the server's numbers and what it needs. No model words. */
 export async function outlineSlide(section: SectionKey, c: BuildCtx, title: string, warnings: string[], layout: LayoutKey = DEFAULT_LAYOUT[section]): Promise<Slide> {
-  const { blocks, needs } = await filled(defaultRequests(section, c.pack, layout), c.reader, warnings, c.held);
+  const { blocks, needs } = await filled(defaultRequests(section, c.pack, layout), c.reader, warnings, c.held, c);
   const slideNeeds = needsFor(section, c.pack, needs);
   const people = section === "team" && c.pack.authors.length ? c.pack.authors.map((a) => ({ name: a.name, role: a.role, line: clip(a.bio, L.personLine), authorId: a.id })) : undefined;
   return {
     id: newId("sl"),
     section,
     layout,
-    headline: section === "cover" ? title : SECTION_LABEL[section],
+    // In another language a slide's English section name is never its headline: it stays empty, and the studio names the section.
+    headline: section === "cover" ? title : isEnglishDeck(c.language) ? SECTION_LABEL[section] : "",
     points: [],
     ...(people ? { people } : {}),
     blocks,
@@ -753,14 +869,25 @@ export async function outlineDeck(c: BuildCtx, title: string, warnings: string[]
 }
 
 /** The model's answer as slides, one per outline line in order; null when it can't be read at all. */
-export async function slidesFromAnswer(answer: unknown, c: BuildCtx): Promise<{ title: string; slides: Slide[]; warnings: string[] } | null> {
+export async function slidesFromAnswer(answer: unknown, c: BuildCtx): Promise<{ title: string; slides: Slide[]; warnings: string[]; words?: DeckWords } | null> {
   const parsed = ModelAnswer.safeParse(answer);
   if (!parsed.success || !parsed.data.slides.length) return null;
   const warnings: string[] = [];
+  // A deck in another language: the model's names go on every number it fills, and are kept on the deck.
+  let words: DeckWords | undefined;
+  if (!isEnglishDeck(c.language)) {
+    const names = namesFrom(parsed.data.names, c.pack);
+    c.names = names;
+    const heads = parsed.data.heads ?? {};
+    const head = (s: string | undefined) => clip(s, 60).replace(/[<>{}]/g, "");
+    const useOfFunds = c.outline.audience === "lender" ? head(heads.useOfFunds) : "";
+    const repayment = c.outline.audience === "lender" ? head(heads.repayment) : "";
+    words = { ...(names.size ? { numbers: namesToWords(names) } : {}), ...(useOfFunds ? { useOfFunds } : {}), ...(repayment ? { repayment } : {}) };
+  }
   if (parsed.data.slides.length > c.outline.sections.length) warnings.push("The draft had more slides than the outline, so the extra ones were left out.");
   const slides: Slide[] = [];
   for (let i = 0; i < c.outline.sections.length; i += 1) slides.push(await slideFrom(parsed.data.slides[i], i, c, warnings));
-  return { title: clip(parsed.data.title, L.title), slides, warnings: [...new Set(warnings)] };
+  return { title: clip(parsed.data.title, L.title), slides, warnings: [...new Set(warnings)], ...(words ? { words } : {}) };
 }
 
 /** Draft a new deck and save it as version 1. The caller has checked the switch, the role, brandCanUse and the limits. */
@@ -773,14 +900,16 @@ export async function draftDeck(ctx: TenantContext, input: DraftInput, deps: Dra
   const tenant = await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);
   const reader = metricReader(ctx, { db: deps.db, ...deps.metrics, now: () => now });
   const pack = await raiseContext(ctx, { audience: input.audience, stage }, { db: deps.db, loadTenant: async () => tenant, ...deps.pack, reader });
-  const c: BuildCtx = { outline, pack, reader, now };
+  // RAISE_DECK_LANGUAGES_ENABLED: the language the caller checked; off, every deck is English.
+  const lang = isRaiseDeckLanguagesEnabled() ? deckLanguage(input.language) : "en";
+  const c: BuildCtx = { outline, pack, reader, now, ...(isEnglishDeck(lang) ? {} : { language: lang }) };
   // A tool's numbers are read once, all at once, before any slide is built.
   if (pack.menu) await Promise.all(pack.menu.lines.filter((l) => l.connectionId).map((l) => readMeasure(reader.measures, { key: l.key, connectionId: l.connectionId })));
 
   const generate = deps.generate ?? generateJsonWithSchema;
   const usage = aiUsage(ctx, "raise_write", { db: deps.db, tenant });
-  const raw = await generate(draftPrompt(pack, outline, input, now), {
-    schema: responseSchema(),
+  const raw = await generate(draftPrompt(pack, outline, input, now, lang), {
+    schema: responseSchema(lang, input.audience),
     timeoutMs: DRAFT_TIMEOUT_MS,
     temperature: 0.4,
     thinkingBudget: THINKING,
@@ -789,8 +918,9 @@ export async function draftDeck(ctx: TenantContext, input: DraftInput, deps: Dra
   const answer = raw ? await slidesFromAnswer(parseFirstJson(raw), c) : null;
 
   // The fix pass (RAISE_NUMBERS_ENABLED): slides whose words claim more than their numbers are
-  // rewritten once, together, while the route has time; on any failure the draft stands.
-  if (answer && pack.menu && isRaiseNumbersEnabled() && ROUTE_MS - (clock() - started) >= FIX_MIN_LEFT_MS) {
+  // rewritten once, together, while the route has time; on any failure the draft stands. Its claims
+  // read English words, so a deck in another language has none (checks.ts).
+  if (answer && pack.menu && isRaiseNumbersEnabled() && isEnglishDeck(lang) && ROUTE_MS - (clock() - started) >= FIX_MIN_LEFT_MS) {
     const { fixClaims } = await import("./rewrite");
     const fixed = await fixClaims(answer.slides, { ...c, stage, audience: input.audience }, { generate, usage });
     answer.slides = fixed.slides;
@@ -798,6 +928,7 @@ export async function draftDeck(ctx: TenantContext, input: DraftInput, deps: Dra
   }
 
   const typedTitle = clip(input.title, L.title);
+  // A deck in another language falls back to the brand's name, never the English kind of deck, when it has one.
   let title = typedTitle || answer?.title || pack.brandName || kindLabel(input.audience, stage);
   const warnings = answer?.warnings ?? [];
   let slides = answer?.slides ?? (await outlineDeck(c, title, warnings));
@@ -842,6 +973,7 @@ export async function draftDeck(ctx: TenantContext, input: DraftInput, deps: Dra
       note: answer ? NOTE_WORDS.firstDraft : NOTE_WORDS.outline,
       // RAISE_REASONS_ENABLED: a new deck starts in the brand's default look; off, none is stored (Clean).
       ...(isRaiseReasonsEnabled() ? { look: defaultLookOf(tenant) } : {}),
+      ...(isEnglishDeck(lang) ? {} : { language: lang, ...(answer?.words ? { languageWords: answer.words } : {}) }),
     },
     deps,
   );

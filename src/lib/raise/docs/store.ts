@@ -7,7 +7,9 @@ import { isRaiseSlidesExportEnabled } from "./flags";
 import { kindLabel } from "./outlines";
 import { indexDeckAfterSave, removeDeckAfterDelete, type SearchableDeck } from "./search";
 import { talkSeconds, wordsOf } from "./text";
+import { deckLanguage, isEnglishDeck } from "./language";
 import {
+  DECK_LANGUAGE,
   RAISE_DOC_LIMITS as L,
   SUMMARY_FIELDS,
   SlideSchema,
@@ -52,8 +54,8 @@ const nowOf = (deps: StoreDeps) => (deps.now?.() ?? new Date()).toISOString();
 const fail = (status: number, error: string, version?: number): RaiseResult<never> => ({ ok: false, status, error, ...(version !== undefined ? { version } : {}) });
 
 /** The counts a list shows, worked out from the slides. */
-export function deckTotals(slides: readonly Slide[]): { slideCount: number; words: number; talkSeconds: number } {
-  const words = slides.reduce((n, s) => n + wordsOf(s), 0);
+export function deckTotals(slides: readonly Slide[], lang?: string): { slideCount: number; words: number; talkSeconds: number } {
+  const words = slides.reduce((n, s) => n + wordsOf(s, lang), 0);
   return { slideCount: slides.length, words, talkSeconds: talkSeconds(words) };
 }
 
@@ -213,7 +215,7 @@ export function withVersion(doc: RaiseDoc, v: NextVersion): RaiseDoc {
   const version: DeckVersion = { n, note: v.note.slice(0, L.note), by: v.by, at: v.at, title: v.title, slides: v.slides, ...(look ? { look } : {}) };
   const lines: DeckChange[] = [{ n, note: version.note, by: v.by, at: v.at }, ...doc.changes];
   const sources = v.sources ? v.sources.slice(0, L.sources) : doc.sources;
-  const next: RaiseDoc = { ...doc, title: v.title, version: n, current: { title: v.title, slides: v.slides }, changes: lines.slice(0, L.changes), sources, ...deckTotals(v.slides), ...(look ? { look } : {}), updatedAt: v.at, updatedBy: v.by };
+  const next: RaiseDoc = { ...doc, title: v.title, version: n, current: { title: v.title, slides: v.slides }, changes: lines.slice(0, L.changes), sources, ...deckTotals(v.slides, doc.language), ...(look ? { look } : {}), updatedAt: v.at, updatedBy: v.by };
   const { versions: _v, ...rest } = next;
   const versions = trimVersions([...doc.versions, version], rest, doc.sent ?? []);
   return trimChanges({ ...next, versions, changes: capChanges(lines, new Set(versions.map((x) => x.n))) });
@@ -235,6 +237,7 @@ const SummaryRow = z.object({
   talkSeconds: z.number().int(),
   updatedAt: z.string(),
   fund: z.object({ name: z.string() }).passthrough().optional().catch(undefined),
+  language: z.string().regex(DECK_LANGUAGE).optional().catch(undefined),
 });
 
 /** The brand's decks for a list, newest first: a projection, never the versions. */
@@ -245,7 +248,7 @@ export async function listRaiseDocs(ctx: TenantContext, deps: StoreDeps = {}): P
       const p = SummaryRow.safeParse(r);
       if (!p.success) return [];
       const d = p.data;
-      return [{ id: d.id, title: d.title, audience: d.audience, stage: d.stage, kindLabel: kindLabel(d.audience, d.stage), status: d.status, version: d.version, slideCount: d.slideCount, talkSeconds: d.talkSeconds, updatedAt: d.updatedAt, ...(d.fund ? { fund: d.fund.name } : {}) }];
+      return [{ id: d.id, title: d.title, audience: d.audience, stage: d.stage, kindLabel: kindLabel(d.audience, d.stage), status: d.status, version: d.version, slideCount: d.slideCount, talkSeconds: d.talkSeconds, updatedAt: d.updatedAt, ...(d.fund ? { fund: d.fund.name } : {}), ...(d.language ? { language: d.language } : {}) }];
     })
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id));
 }
@@ -311,6 +314,9 @@ export interface NewDeck {
   /** A fund's deck: the deck and version it was made from, and the fund. */
   copyOf?: RaiseDoc["copyOf"];
   fund?: RaiseDoc["fund"];
+  /** The deck's language when it isn't English (language.ts), and its words in that language. */
+  language?: string;
+  languageWords?: RaiseDoc["languageWords"];
 }
 
 /** Version 1 of a new deck. Refused at 20 decks. */
@@ -340,7 +346,9 @@ export async function createRaiseDoc(ctx: TenantContext, input: NewDeck, deps: S
       ...(input.look ? { look: input.look } : {}),
       ...(input.copyOf ? { copyOf: input.copyOf } : {}),
       ...(input.fund ? { fund: input.fund } : {}),
-      ...deckTotals(input.slides),
+      ...(input.language && !isEnglishDeck(input.language) ? { language: deckLanguage(input.language) } : {}),
+      ...(input.language && !isEnglishDeck(input.language) && input.languageWords && Object.keys(input.languageWords).length ? { languageWords: input.languageWords } : {}),
+      ...deckTotals(input.slides, input.language),
       createdAt: at,
       createdBy: creator,
       updatedAt: at,
@@ -467,7 +475,8 @@ export async function copyRaiseDoc(
   if (!source) return fail(404, "not_found");
   const fund = input.fund.trim().slice(0, L.fundName);
   if (!fund) return fail(400, "invalid_input");
-  const title = NOTE_WORDS.fundTitle(source.title, fund).slice(0, L.title);
+  // A deck in another language keeps its own title: "for <fund>" is English, and the fund is kept on the copy.
+  const title = isEnglishDeck(source.language) ? NOTE_WORDS.fundTitle(source.title, fund).slice(0, L.title) : source.title;
   return createRaiseDoc(
     ctx,
     {
@@ -482,6 +491,8 @@ export async function copyRaiseDoc(
       look: input.look,
       copyOf: { docId: source.id, n: source.version },
       fund: { name: fund, ...(input.companyId ? { companyId: input.companyId.slice(0, 128) } : {}) },
+      ...(source.language ? { language: source.language } : {}),
+      ...(source.languageWords ? { languageWords: source.languageWords } : {}),
     },
     deps,
   );

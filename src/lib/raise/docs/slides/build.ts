@@ -1,10 +1,11 @@
 import { chartSeries, isSeriesBlock, pointsCap, SLIDE_SIZE } from "../layouts";
 import { chartSource } from "../chartGeometry";
 import { slideTheme } from "../slideTheme";
-import { dayWords, labelWords, renderText } from "../text";
+import { deckDir, isEnglishDeck } from "../language";
+import { captionWords, footerWords, labelWords, lenderHeads, renderText } from "../text";
 import type { DeckTheme } from "../theme";
-import { RAISE_DOC_LIMITS, type DeckAudience, type DeckStage, type MetricBlock, type Slide } from "../types";
-import { SECTION_LABEL, SLIDES_WORDS, STUDIO_WORDS } from "../words";
+import { RAISE_DOC_LIMITS, type DeckAudience, type DeckStage, type DeckWords, type MetricBlock, type Slide } from "../types";
+import { SLIDES_WORDS } from "../words";
 
 /**
  * A deck version as Google Slides requests (Save to Google Slides): pure, no I/O. Each slide is
@@ -19,6 +20,11 @@ import { SECTION_LABEL, SLIDES_WORDS, STUDIO_WORDS } from "../words";
  *   notes under "Still to add", after its own notes. Bold headlines go in capitals.
  * - Pictures (a chart drawn by YouGrow, the brand's logo) are their own batch, so a copy can be
  *   saved without them: each logo then falls back to the brand's name.
+ *
+ * A deck in another language (RAISE_DECK_LANGUAGES_ENABLED) fills its captions, labels, lender
+ * headings and footer in it, and puts capitals in its own case rules. A right to left deck's text
+ * runs right to left inside each box; the layout stays as it is (the corner and footer too), where
+ * the studio, Present and the PDF run parts side by side from the right (SlideView.tsx).
  *
  * Object ids are "yg" with the slide's number and the element's, 5 to 50 characters as Slides asks.
  */
@@ -49,6 +55,10 @@ export interface BuildInput {
   /** CONNECTOR_MONTHS_ENABLED: a chart draws the longest run of its number. */
   monthRows: boolean;
   now: Date;
+  /** The deck's language; left out, English. */
+  language?: string;
+  /** A deck in another language: its lender headings in it. */
+  languageWords?: DeckWords | null;
 }
 
 export interface BuiltSlide {
@@ -95,6 +105,8 @@ interface TextEl {
   lineHeight: number;
   align?: "START" | "CENTER" | "END";
   bullets?: boolean;
+  /** A right to left deck's own text: its paragraphs run right to left. */
+  rtl?: boolean;
 }
 interface ShapeEl {
   kind: "shape";
@@ -110,6 +122,7 @@ interface TableEl {
   box: Box;
   columns: Array<{ title: string; cells: string[]; strong: boolean }>;
   rowHeights: number[];
+  rtl?: boolean;
 }
 interface ImageEl {
   kind: "image";
@@ -132,6 +145,8 @@ const INSET_X = 13;
 const INSET_Y = 7;
 /** Generous widths per character, in ems, so a box is never too short for its text. */
 const CHAR_EM = { regular: 0.55, bold: 0.6, upper: 0.72 } as const;
+/** Characters a full em wide: Chinese, Japanese and Korean, and full width forms. */
+const WIDE = /[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60\uFFE0-\uFFE6]/g;
 
 /** Lines `text` takes at `size` in `width`, by word, with a generous width for each character. */
 export function linesFor(text: string, size: number, width: number, em: number): number {
@@ -141,7 +156,9 @@ export function linesFor(text: string, size: number, width: number, em: number):
     let used = 0;
     lines += 1;
     for (const word of para.split(/\s+/).filter(Boolean)) {
-      const w = word.length * size * em;
+      // A wide character takes a whole em; text with none is measured exactly as before.
+      const wide = word.match(WIDE)?.length ?? 0;
+      const w = wide ? (word.length - wide) * size * em + wide * size : word.length * size * em;
       const add = used ? size * 0.3 + w : w;
       if (used && used + add > room) {
         lines += 1 + Math.floor(w / room);
@@ -156,7 +173,8 @@ export function linesFor(text: string, size: number, width: number, em: number):
 }
 
 function textEl(t: Omit<TextEl, "kind" | "box">, x: number, y: number, w: number): TextEl {
-  const em = t.text === t.text.toUpperCase() && /[A-Z]/.test(t.text) ? CHAR_EM.upper : t.weight >= 600 ? CHAR_EM.bold : CHAR_EM.regular;
+  // Capitals in any cased script (Latin, Cyrillic, Greek) take the wider measure.
+  const em = t.text === t.text.toUpperCase() && /\p{Lu}/u.test(t.text) ? CHAR_EM.upper : t.weight >= 600 ? CHAR_EM.bold : CHAR_EM.regular;
   const lines = linesFor(t.text, t.size, w, em);
   return { kind: "text", ...t, box: { x, y, w, h: lines * t.size * t.lineHeight } };
 }
@@ -197,14 +215,16 @@ const said = (slide: Slide, text: string) => renderText(text, slide.blocks).trim
 /** The numbers a slide shows outside the studio: one with no figure is left out. */
 const shown = (slide: Slide) => slide.blocks.filter((b) => b.value !== null);
 
-function headlineText(theme: DeckTheme, text: string): string {
-  return theme.headlineUpper ? text.toUpperCase() : text;
+function headlineText(theme: DeckTheme, text: string, lang?: string): string {
+  if (!theme.headlineUpper) return text;
+  // Capitals by the deck's own rules (Turkish i to İ); English as before.
+  return isEnglishDeck(lang) ? text.toUpperCase() : text.toLocaleUpperCase(lang);
 }
 
 /** The rule and the headline under it, as the studio's Headline draws them. */
-function headline(theme: DeckTheme, text: string, size: number, maxW = CONTENT_W): Part | null {
+function headline(theme: DeckTheme, text: string, size: number, maxW = CONTENT_W, lang?: string): Part | null {
   if (!text) return null;
-  const t = { text: headlineText(theme, text), font: "heading" as const, size, weight: theme.headingWeight, colour: theme.ink, lineHeight: 1.12 };
+  const t = { text: headlineText(theme, text, lang), font: "heading" as const, size, weight: theme.headingWeight, colour: theme.ink, lineHeight: 1.12 };
   const probe = textEl(t, LEFT, 0, maxW);
   const ruleH = theme.rule.height + 28;
   return part(
@@ -219,11 +239,11 @@ function headline(theme: DeckTheme, text: string, size: number, maxW = CONTENT_W
 const bodyText = (theme: DeckTheme, text: string, size: number, muted = false) => ({ text, font: "body" as const, size, weight: 400, colour: muted ? theme.muted : theme.ink, lineHeight: 1.35 });
 
 /** A big number: its figure, its name and where it came from, as BigBlock draws it. */
-function bigBlock(theme: DeckTheme, b: MetricBlock, x: number, w: number, size: number, now: Date): Part {
+function bigBlock(theme: DeckTheme, b: MetricBlock, x: number, w: number, size: number, now: Date, lang?: string): Part {
   const parts = [
     textPart({ text: b.display || "…", font: "heading", size, weight: theme.headingWeight, colour: theme.accentText, lineHeight: 1.05 }, x, w),
-    textPart(bodyText(theme, b.periodWords ? `${b.name}, ${b.periodWords}` : b.name, 24), x, w),
-    textPart(bodyText(theme, labelWords(b, now), 18, true), x, w),
+    textPart(bodyText(theme, captionWords(b, lang), 24), x, w),
+    textPart(bodyText(theme, labelWords(b, now, lang), 18, true), x, w),
   ];
   const h = heightOf(parts, 10);
   return part((y) => column(parts, 10, y).els, h);
@@ -244,16 +264,16 @@ function cover(slide: Slide, theme: DeckTheme, input: BuildInput): El[] {
   const logo: Part | null = input.logoUrl
     ? part((y) => [{ kind: "image", role: "logo", box: { x: LEFT, y, w: 480, h: 120 }, url: input.logoUrl!, ...(brand ? { fallback: brand.draw(y)[0] as TextEl } : {}) }], 120)
     : brand;
-  return body([logo, headline(theme, name, 76), line ? textPart(bodyText(theme, line, 32, true), LEFT, 960) : null], 36, true);
+  return body([logo, headline(theme, name, 76, CONTENT_W, input.language), line ? textPart(bodyText(theme, line, 32, true), LEFT, 960) : null], 36, true);
 }
 
-function statement(slide: Slide, theme: DeckTheme): El[] {
+function statement(slide: Slide, theme: DeckTheme, input: BuildInput): El[] {
   const point = slide.points.map((p) => said(slide, p)).find(Boolean);
-  return body([headline(theme, said(slide, slide.headline), 62, 1040), point ? textPart(bodyText(theme, point, 30, true), LEFT, 960) : null], 36, true);
+  return body([headline(theme, said(slide, slide.headline), 62, 1040, input.language), point ? textPart(bodyText(theme, point, 30, true), LEFT, 960) : null], 36, true);
 }
 
-function threePoints(slide: Slide, theme: DeckTheme, stage: DeckStage): El[] {
-  const points = slide.points.map((p) => said(slide, p)).filter(Boolean).slice(0, pointsCap(slide.layout, slide.section, stage));
+function threePoints(slide: Slide, theme: DeckTheme, input: BuildInput): El[] {
+  const points = slide.points.map((p) => said(slide, p)).filter(Boolean).slice(0, pointsCap(slide.layout, slide.section, input.stage));
   const n = points.length;
   const w = n ? split(n, CONTENT_W, 32) : 0;
   const cols = points.map((p, i) => {
@@ -274,16 +294,16 @@ function threePoints(slide: Slide, theme: DeckTheme, stage: DeckStage): El[] {
         4 + 22 + tallest,
       )
     : null;
-  return body([headline(theme, said(slide, slide.headline), 50), row], 56);
+  return body([headline(theme, said(slide, slide.headline), 50, CONTENT_W, input.language), row], 56);
 }
 
-function bigNumber(slide: Slide, theme: DeckTheme, now: Date): El[] {
+function bigNumber(slide: Slide, theme: DeckTheme, input: BuildInput): El[] {
   const blocks = shown(slide).slice(0, 3);
   const point = slide.points.map((p) => said(slide, p)).find(Boolean);
   const w = blocks.length ? split(blocks.length, CONTENT_W, 56) : 0;
-  const cells = blocks.map((b, i) => bigBlock(theme, b, LEFT + i * (w + 56), w, blocks.length > 2 ? 76 : 96, now));
+  const cells = blocks.map((b, i) => bigBlock(theme, b, LEFT + i * (w + 56), w, blocks.length > 2 ? 76 : 96, input.now, input.language));
   const row: Part | null = cells.length ? part((y) => cells.flatMap((c) => c.draw(y)), Math.max(...cells.map((c) => c.h))) : null;
-  return body([headline(theme, said(slide, slide.headline), 48), row, point ? textPart(bodyText(theme, point, 26, true), LEFT, 980) : null], 52);
+  return body([headline(theme, said(slide, slide.headline), 48, CONTENT_W, input.language), row, point ? textPart(bodyText(theme, point, 26, true), LEFT, 980) : null], 52);
 }
 
 /** The chart's picture box: the studio's chart without its 32 pixel source line. */
@@ -296,7 +316,7 @@ function chart(slide: Slide, theme: DeckTheme, input: BuildInput): El[] {
   const point = slide.points.map((p) => said(slide, p)).find(Boolean);
   const size = big ? CHART_BOX.narrow : CHART_BOX.wide;
   const bigW = CONTENT_W - size.width - 48;
-  const bigPart = big ? bigBlock(theme, big, LEFT + size.width + 48, bigW, 80, input.now) : null;
+  const bigPart = big ? bigBlock(theme, big, LEFT + size.width + 48, bigW, 80, input.now, input.language) : null;
   const chartH = series ? size.height + 32 : 0;
   const rowH = Math.max(chartH, bigPart ? bigPart.h + 40 : 0);
   const row: Part | null = rowH
@@ -307,17 +327,17 @@ function chart(slide: Slide, theme: DeckTheme, input: BuildInput): El[] {
           const top = y + rowH - chartH;
           if (url) els.push({ kind: "image", role: "chart", box: { x: LEFT, y: top, w: size.width, h: size.height }, url });
           // The source line is real text under the picture, as the studio's chart draws it.
-          els.push(textEl({ text: chartSource(series), font: "body", size: 17, weight: 400, colour: theme.muted, lineHeight: 1.35 }, LEFT, top + size.height + 4, size.width));
+          els.push(textEl({ text: chartSource(series, input.language), font: "body", size: 17, weight: 400, colour: theme.muted, lineHeight: 1.35 }, LEFT, top + size.height + 4, size.width));
         }
         // Aligned to the row's foot, as the studio's flex-end row does.
         if (bigPart) els.push(...bigPart.draw(y + rowH - 40 - bigPart.h));
         return els;
       }, rowH)
     : null;
-  return body([headline(theme, said(slide, slide.headline), 46), row, point ? textPart(bodyText(theme, point, 24, true), LEFT, 1000) : null], 36);
+  return body([headline(theme, said(slide, slide.headline), 46, CONTENT_W, input.language), row, point ? textPart(bodyText(theme, point, 24, true), LEFT, 1000) : null], 36);
 }
 
-function compare(slide: Slide, theme: DeckTheme): El[] {
+function compare(slide: Slide, theme: DeckTheme, input: BuildInput): El[] {
   const c = slide.compare;
   const rows = (c?.rows ?? []).slice(0, RAISE_DOC_LIMITS.compareRows).map((r) => ({ left: said(slide, r.left), right: said(slide, r.right) }));
   const colW = CONTENT_W / 2;
@@ -342,10 +362,10 @@ function compare(slide: Slide, theme: DeckTheme): El[] {
         heights.reduce((a, b) => a + b, 0),
       )
     : null;
-  return body([headline(theme, said(slide, slide.headline), 46), table], 44);
+  return body([headline(theme, said(slide, slide.headline), 46, CONTENT_W, input.language), table], 44);
 }
 
-function team(slide: Slide, theme: DeckTheme): El[] {
+function team(slide: Slide, theme: DeckTheme, input: BuildInput): El[] {
   const people = (slide.people ?? []).slice(0, RAISE_DOC_LIMITS.people);
   const n = people.length;
   const w = n ? split(n, CONTENT_W, 36) : 0;
@@ -366,7 +386,7 @@ function team(slide: Slide, theme: DeckTheme): El[] {
     return { parts, h: heightOf(parts, 12) };
   });
   const row: Part | null = n ? part((y) => cols.flatMap((c) => column(c.parts, 12, y).els), Math.max(...cols.map((c) => c.h))) : null;
-  return body([headline(theme, said(slide, slide.headline), 46), row], 56);
+  return body([headline(theme, said(slide, slide.headline), 46, CONTENT_W, input.language), row], 56);
 }
 
 function ask(slide: Slide, theme: DeckTheme, input: BuildInput): El[] {
@@ -375,22 +395,24 @@ function ask(slide: Slide, theme: DeckTheme, input: BuildInput): El[] {
   const buys = points.slice(0, 3);
   const close = points[3] ?? "";
   const lender = input.audience === "lender";
+  // In another language, the headings the draft wrote in it; one it left out takes no room.
+  const heads = lenderHeads(input.language, input.languageWords);
   const head = (text: string, x: number, w: number) => textPart({ text, font: "body", size: 20, weight: 700, colour: theme.accentText, lineHeight: 1.35 }, x, w);
   // The amount takes what its figure needs, up to 440 wide, as the studio's flex: none box does.
   const amountW = amount ? Math.min(440, Math.max(200, (amount.display || "…").length * 92 * CHAR_EM.bold + 8)) : 0;
-  const amountPart = amount ? bigBlock(theme, amount, LEFT, amountW, 92, input.now) : null;
+  const amountPart = amount ? bigBlock(theme, amount, LEFT, amountW, 92, input.now, input.language) : null;
   const listX = amount ? LEFT + amountW + 64 : LEFT;
   const listW = LEFT + CONTENT_W - listX;
-  const listParts = [lender && buys.length ? head(SECTION_LABEL.use_of_funds, listX, listW) : null, buys.length ? bulletsPart(theme, buys, listX, listW) : null];
+  const listParts = [lender && buys.length ? head(heads.useOfFunds, listX, listW) : null, buys.length ? bulletsPart(theme, buys, listX, listW) : null];
   const rowH = Math.max(amountPart?.h ?? 0, heightOf(listParts, 18));
   const row: Part | null = rowH ? part((y) => [...(amountPart ? amountPart.draw(y) : []), ...column(listParts, 18, y).els], rowH) : null;
   const closePart = close
     ? (() => {
-        const parts = [lender ? head(SECTION_LABEL.repayment, LEFT, CONTENT_W) : null, textPart(bodyText(theme, close, 28), LEFT, 1040)];
+        const parts = [lender ? head(heads.repayment, LEFT, CONTENT_W) : null, textPart(bodyText(theme, close, 28), LEFT, 1040)];
         return part((y) => column(parts, 10, y).els, heightOf(parts, 10));
       })()
     : null;
-  return body([headline(theme, said(slide, slide.headline), 48), row, closePart], 40);
+  return body([headline(theme, said(slide, slide.headline), 48, CONTENT_W, input.language), row, closePart], 40);
 }
 
 /** A list as one text box with real bullets. */
@@ -477,8 +499,8 @@ function textRequests(id: string, page: string, t: TextEl, fonts: BuildFonts, s:
         objectId: id,
         textRange: { type: "ALL" },
         // Slides' single spacing is about 1.2 em.
-        style: { alignment: t.align ?? "START", lineSpacing: Math.round((t.lineHeight / 1.2) * 100), ...(t.bullets ? { spaceBelow: pt(18, s) } : {}) },
-        fields: t.bullets ? "alignment,lineSpacing,spaceBelow" : "alignment,lineSpacing",
+        style: { alignment: t.align ?? "START", lineSpacing: Math.round((t.lineHeight / 1.2) * 100), ...(t.bullets ? { spaceBelow: pt(18, s) } : {}), ...(t.rtl ? { direction: "RIGHT_TO_LEFT" } : {}) },
+        fields: [t.bullets ? "alignment,lineSpacing,spaceBelow" : "alignment,lineSpacing", ...(t.rtl ? ["direction"] : [])].join(","),
       },
     },
     { updateShapeProperties: { objectId: id, shapeProperties: { contentAlignment: "TOP" }, fields: "contentAlignment" } },
@@ -532,6 +554,7 @@ function tableRequests(id: string, page: string, el: TableEl, theme: DeckTheme, 
       const style = ri === 0 ? { font: "body" as const, size: 22, weight: 700, colour: c.strong ? theme.accentText : theme.muted } : { font: "body" as const, size: 25, weight: 400, colour: theme.ink };
       out.push({ insertText: { objectId: id, cellLocation: cell, insertionIndex: 0, text } });
       out.push({ updateTextStyle: { objectId: id, cellLocation: cell, textRange: { type: "ALL" }, ...textStyle(fonts, style, s) } });
+      if (el.rtl) out.push({ updateParagraphStyle: { objectId: id, cellLocation: cell, textRange: { type: "ALL" }, style: { direction: "RIGHT_TO_LEFT" }, fields: "direction" } });
     });
   });
   el.rowHeights.forEach((h, ri) => {
@@ -561,15 +584,19 @@ function imageRequest(id: string, page: string, el: ImageEl, s: Scale): SlidesRe
 }
 
 const LAYOUT_ELS: Record<Slide["layout"], (slide: Slide, theme: DeckTheme, input: BuildInput) => El[]> = {
-  cover: cover,
-  statement: (s, t) => statement(s, t),
-  three_points: (s, t, i) => threePoints(s, t, i.stage),
-  big_number: (s, t, i) => bigNumber(s, t, i.now),
-  chart: chart,
-  compare: (s, t) => compare(s, t),
-  team: (s, t) => team(s, t),
-  ask: ask,
+  cover,
+  statement,
+  three_points: threePoints,
+  big_number: bigNumber,
+  chart,
+  compare,
+  team,
+  ask,
 };
+
+/** A right to left deck's own text, marked to run right to left (not the corner or the footer). */
+const rightToLeft = (els: El[]): El[] =>
+  els.map((el) => (el.kind === "text" || el.kind === "table" ? { ...el, rtl: true } : el.kind === "image" && el.fallback ? { ...el, fallback: { ...el.fallback, rtl: true } } : el));
 
 /** The page's scale and offset: the frame fitted to the page, centred if its shape differs. */
 function scaleFor(page: { width: number; height: number }): Scale {
@@ -588,6 +615,7 @@ export function buildDeck(input: BuildInput): BuiltDeck {
   const logoFallback: SlidesRequest[] = [];
   const slides: BuiltSlide[] = [];
   const total = input.version.slides.length;
+  const rtl = deckDir(input.language) === "rtl";
   input.version.slides.forEach((slide, i) => {
     const page = slideObjectId(i);
     const theme = slideTheme(input.theme, slide.layout);
@@ -595,9 +623,10 @@ export function buildDeck(input: BuildInput): BuiltDeck {
       { createSlide: { objectId: page, insertionIndex: i, slideLayoutReference: { predefinedLayout: "BLANK" } } },
       { updatePageProperties: { objectId: page, pageProperties: { pageBackgroundFill: solid(theme.ground) }, fields: "pageBackgroundFill.solidFill.color" } },
     );
-    const els: El[] = [...(slide.layout !== "cover" ? corner(theme, input.logoUrl) : []), ...(LAYOUT_ELS[slide.layout] ?? LAYOUT_ELS.statement)(slide, theme, input)];
+    const own = (LAYOUT_ELS[slide.layout] ?? LAYOUT_ELS.statement)(slide, theme, input);
+    const els: El[] = [...(slide.layout !== "cover" ? corner(theme, input.logoUrl) : []), ...(rtl ? rightToLeft(own) : own)];
     if (i === total - 1) {
-      els.push(textEl(bodyText(theme, STUDIO_WORDS.footer(input.version.n, dayWords(input.version.at, input.now)), 14, true), LEFT, H - 26 - 14 * 1.35, 600));
+      els.push(textEl(bodyText(theme, footerWords(input.version.n, input.version.at, input.now, input.language), 14, true), LEFT, H - 26 - 14 * 1.35, 600));
     }
     let n = 0;
     const next = () => `${page}_e${String(++n).padStart(2, "0")}`;

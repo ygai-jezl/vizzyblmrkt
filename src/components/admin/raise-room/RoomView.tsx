@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { useShell } from "@/components/admin/nav/ShellProvider";
 import { DrivePicker } from "@/components/admin/connectors/DrivePicker";
-import { ROOM_API } from "@/lib/raise/room/paths";
+import { CAP_TABLE_COPY, type CapTableItemLines } from "@/lib/raise/capTable/words";
+import { ROOM_API, ROOM_CAP_TABLE_API } from "@/lib/raise/room/paths";
 import type { WaitingRoomChange } from "@/lib/raise/room/suggestions";
 import { ROOM_GROUPS, ROOM_KITS, ROOM_STATUSES, ROOM_WHERE, opensFile, type RoomGroup, type RoomItemView, type RoomKit, type RoomStatus, type RoomView as Room, type RoomWhere } from "@/lib/raise/room/types";
 import {
@@ -84,6 +85,46 @@ const pill: Record<RoomStatus, string> = {
   not_needed: "text-neutral-500",
 };
 
+/** The cap table's lines by the starter item each sits under (s_cap_table, s_option_pool, s_earlier_rounds). */
+export function capLinesByItem(lines: CapTableItemLines): Record<string, string> {
+  return Object.fromEntries(Object.entries(lines).filter(([, v]) => !!v).map(([k, v]) => [`s_${k}`, v as string]));
+}
+
+/** The starter items the cap table's lines sit under. */
+export const CAP_ITEMS: readonly string[] = ["s_cap_table", "s_option_pool", "s_earlier_rounds"];
+
+/**
+ * The first cap item the room shows, or null. A hidden item doesn't count, and a list without any
+ * (the funding list) has none: then the cap table isn't read at all.
+ */
+export function capItemShown(items: readonly Pick<RoomItemView, "id">[]): string | null {
+  return items.find((i) => CAP_ITEMS.includes(i.id))?.id ?? null;
+}
+
+/**
+ * The cap table's lines by item, asked for after the tab opens. None when the cap table is off for
+ * the brand (404, or 403 for a plan without the Raise kit). A line about the whole read, such as too
+ * many reads, a sign in that ended or a connection not given to members and Vizzy, sits under the
+ * first cap item the room shows (`under`), and so does the line when the ask gets no answer it can
+ * read (a 500, the network): never silence, whichever items are hidden.
+ */
+export async function loadCapLines(get: typeof fetch = fetch, under = "s_cap_table"): Promise<Record<string, string>> {
+  const lost = { [under]: CAP_TABLE_COPY.roomLost };
+  try {
+    const res = await get(ROOM_CAP_TABLE_API, { headers: { accept: "application/json" } });
+    if (!res.ok) return res.status === 403 || res.status === 404 ? {} : lost;
+    const data = (await res.json()) as { state?: string; lines?: CapTableItemLines };
+    if (!data.lines) return {};
+    const lines = capLinesByItem(data.lines);
+    const whole = lines.s_cap_table;
+    if (data.state === "read" || !whole || under === "s_cap_table") return lines;
+    const { s_cap_table: _moved, ...rest } = lines;
+    return { ...rest, [under]: whole };
+  } catch {
+    return lost;
+  }
+}
+
 /** Each item's waiting suggestion, by item id. */
 export function waitingByItem(suggestions: readonly WaitingRoomChange[] | undefined): Map<string, WaitingRoomChange> {
   const out = new Map<string, WaitingRoomChange>();
@@ -126,6 +167,7 @@ export function RoomView({
   now,
   views = false,
   viewsPeople = false,
+  capTable = false,
 }: {
   initial: Room;
   granted: boolean;
@@ -142,6 +184,8 @@ export function RoomView({
   views?: boolean;
   /** Who opened a Papermark item's link names the brand's own people (isRoomViewsPeopleEnabled). */
   viewsPeople?: boolean;
+  /** The cap table's lines under the Cap table, Option pool and Earlier rounds items (isRoomCapTableEnabled), read after the tab opens. */
+  capTable?: boolean;
 }) {
   const shell = useShell();
   const [room, setRoom] = useState(initial);
@@ -171,6 +215,21 @@ export function RoomView({
       // The next change or reload shows it.
     }
   }, []);
+  // The cap table is read live from the brand's tool after the tab opens, so the room shows at once,
+  // and only while the room shows an item its lines sit under: no read for lines nobody sees.
+  const [capLines, setCapLines] = useState<Record<string, string>>({});
+  const capAt = capTable ? capItemShown(room.items) : null;
+  useEffect(() => {
+    if (!capAt) return;
+    let gone = false;
+    void loadCapLines(fetch, capAt).then((lines) => {
+      if (!gone) setCapLines(lines);
+    });
+    return () => {
+      gone = true;
+    };
+  }, [capAt]);
+
   const subscribe = shell?.onCanvasSaved ?? null;
   useEffect(() => {
     if (!subscribe || !vizzy) return;
@@ -307,6 +366,7 @@ export function RoomView({
                   {views && item.where === "papermark" && item.link ? (
                     <ViewsLines item={item} nowMs={nowMs} people={viewsPeople} busy={busy} canCheck={canEdit} onCheck={() => void change({ op: "views", id: item.id }, item.id)} />
                   ) : null}
+                  {capLines[item.id] ? <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">{capLines[item.id]}</p> : null}
                   {(() => {
                     const s = waiting.get(item.id);
                     if (!s) return null;

@@ -69,3 +69,12 @@ export function isNavPeopleEnabled(): boolean {
 export function isNavIdeasEnabled(): boolean {
   return isNavV2Phase3Enabled() && process.env.NEXT_PUBLIC_NAV_IDEAS_ENABLED === "true";
 }
+
+/**
+ * The Ask Vizzy panel can be made wider: drag its edge, split screen, then full screen (Work task
+ * 38). A server switch: the admin layout reads it and passes it to the shell, so this is never
+ * called in the browser. Off = the 380px panel as before.
+ */
+export function isVizzyPanelSizesEnabled(): boolean {
+  return process.env.VIZZY_PANEL_SIZES_ENABLED === "true";
+}

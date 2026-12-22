@@ -8,7 +8,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: 
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: unknown }) => createElement("a", { href, ...rest }, children as never),
 }));
-const { RoomView, afterAnswer, pickLabel } = await import("./RoomView");
+const { RoomView, afterAnswer, pickLabel, capLinesByItem, loadCapLines } = await import("./RoomView");
 
 // The Room tab with Pick from Drive: what an admin and a member see under an item with a picked
 // file, and the Pick from Drive buttons. Made-up brand, people and files.
@@ -149,5 +149,29 @@ describe("an answer to a change on the Room tab", () => {
     // A refusal with no room keeps what the tab shows.
     expect(afterAnswer({ ok: false, error: "room_unreadable" }, null)).toEqual({ room: null, error: { text: ROOM_MESSAGES.room_unreadable, itemId: null } });
     expect(afterAnswer({ ok: true, room }, "s_cap_table")).toEqual({ room, error: null });
+  });
+});
+
+describe("the cap table's lines on the Room tab", () => {
+  it("sit under the starter item each names", () => {
+    expect(capLinesByItem({ cap_table: "From Ledgerly: 10,000,000 fully diluted.", option_pool: "From Ledgerly: 1,000,000 reserved." })).toEqual({
+      s_cap_table: "From Ledgerly: 10,000,000 fully diluted.",
+      s_option_pool: "From Ledgerly: 1,000,000 reserved.",
+    });
+  });
+
+  it("are asked for from the cap table route after the tab opens, none while it is off, and a line when the ask fails", async () => {
+    const answer = (status: number, body: unknown) => vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify(body), { status }));
+    const ok = answer(200, { state: "read", lines: { earlier_rounds: "From Ledgerly: Priced round, 3 Mar 2026, $2,000,000 raised." } });
+    expect(await loadCapLines(ok as unknown as typeof fetch)).toEqual({ s_earlier_rounds: "From Ledgerly: Priced round, 3 Mar 2026, $2,000,000 raised." });
+    expect(ok.mock.calls[0]![0]).toBe("/api/admin/raise/room/cap-table");
+    expect(await loadCapLines(answer(403, { error: "not_included" }) as unknown as typeof fetch)).toEqual({});
+    expect(await loadCapLines(answer(404, { error: "not_found" }) as unknown as typeof fetch)).toEqual({});
+    expect(await loadCapLines(answer(200, { state: "off" }) as unknown as typeof fetch)).toEqual({});
+    // Round 7 security: the Room is never silent when the ask fails.
+    const lost = { s_cap_table: "Your cap table couldn't be read just now. Open the Room tab again later." };
+    expect(await loadCapLines((async () => Promise.reject(new Error("offline"))) as unknown as typeof fetch)).toEqual(lost);
+    expect(await loadCapLines(answer(500, { error: "internal" }) as unknown as typeof fetch)).toEqual(lost);
+    expect(await loadCapLines((async () => new Response("<html>", { status: 200 })) as unknown as typeof fetch)).toEqual(lost);
   });
 });

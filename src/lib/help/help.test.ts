@@ -33,6 +33,8 @@ import { BETA_HELP, COLLECT_HELP, HEALTH_HELP, SEARCH_CONSOLE_FRESHNESS_ERASED, 
 import { SUGGESTION_BUSY } from "@/lib/connectors/signals/review";
 import { allConnectors } from "@/lib/connectors/catalog";
 import { mcpAccountNoun } from "@/lib/connectors/manifest";
+import { CAP_TABLE_COPY, capUnpickedWords, capWhyWords } from "@/lib/raise/capTable/words";
+import { APPLICATION_WORDS } from "@/lib/raise/applications/words";
 import {
   CONNECTOR_ERRORS,
   keyCheckRefusedMessage,
@@ -295,6 +297,8 @@ vi.hoisted(() => {
   process.env.RAISE_ROOM_VIEWS_ENABLED ??= "true";
   // Application drafts (RAISE_APPLICATIONS_ENABLED), with its help page and the messages it quotes.
   process.env.RAISE_APPLICATIONS_ENABLED ??= "true";
+  // The cap table in the Raise kit (RAISE_CAP_TABLE_ENABLED, with Carta): the data room's and application drafts' sections and the messages they quote.
+  process.env.RAISE_CAP_TABLE_ENABLED ??= "true";
   // Google Drive files in Knowledge (KNOWLEDGE_GOOGLE_DRIVE_ENABLED, with Google Drive and Slides): the
   // knowledge page's Drive section, its link to Connected data's Drive section and the messages it quotes.
   process.env.CONNECTOR_GOOGLE_DRIVE_ENABLED ??= "true";
@@ -427,6 +431,12 @@ function isAppMessage(message: string): boolean {
   if (message === PAGE_PICTURE_WORDS.inUseOn("Fernhill Sensor")) return true;
   // Who opened a Papermark link: the lines built from made-up counts, a made-up person and a made-up item.
   if ([ROOM_VIEWS_WORDS.opened(7, 3), ROOM_VIEWS_WORDS.more(1), ROOM_VIEWS_WORDS.more(2), ROOM_VIEWS_WORDS.outside(1), ROOM_VIEWS_WORDS.checked("just now")].includes(message)) return true;
+  // The cap table's lines in the Raise kit, built with a made-up tool name as the app builds them from the connection's.
+  if ((["role_refused", "signin_again", "account_refused", "account_unconfirmed", "no_read_grant", "connector_off", "failed"] as const).some((why) => capWhyWords(why, "Carta", "company") === message)) return true;
+  if (message === capWhyWords("slowed", "Carta", "company", { minutes: 12 })) return true;
+  if (message === capUnpickedWords("Carta", "company")) return true;
+  // A save's notice when the cap table couldn't be read whole, built with no tool named, as for a save that stopped waiting.
+  if ([CAP_TABLE_COPY.saveNotice(""), CAP_TABLE_COPY.nameNotice(""), CAP_TABLE_COPY.saveLastingNotice(""), CAP_TABLE_COPY.nameLastingNotice("")].includes(message)) return true;
   if (message === `${ROOM_VIEWS_WORDS.person("Ada Example", "2 days ago", "4 min")} · ${ROOM_VIEWS_WORDS.more(2)}`) return true;
   if (message === ROOM_VIEWS_WORDS.personOpened(ROOM_VIEWS_WORDS.personItem("Pitch deck", "2 days ago", "4 min"))) return true;
   // The cap table check's words name the tool that gives the cap table; the help page quotes them for Carta.
@@ -3300,5 +3310,83 @@ describe("Lists and boards (LISTS_ENABLED, piece E)", () => {
   it("gets its switches from the shell in the drawer", () => {
     expect(drawerBodyProps(null as never)).toMatchObject({ lists: false, listsVizzy: false });
     expect(drawerBodyProps({ lists: true, listsVizzy: true } as never)).toMatchObject({ lists: true, listsVizzy: true });
+  });
+});
+
+describe("The cap table in the Raise kit (RAISE_CAP_TABLE_ENABLED)", () => {
+  const md = (slug: string, props: HelpBodyProps) => docToMarkdown(HELP_BODIES[slug]!(props), "https://app.example.com");
+
+  it("links the data room's section to application drafts only while they show the cap table", () => {
+    expect(md("data-room", { raiseCapTable: true, applicationsCapTable: true })).toContain("[Application drafts](https://app.example.com/help/application-drafts.md)");
+    expect(md("data-room", { raiseCapTable: true, applicationsCapTable: false })).not.toContain("/help/application-drafts");
+  });
+
+  it("lists the post money valuation among the totals, a round's first currency by name, and one offer per application", () => {
+    const text = md("data-room", { raiseCapTable: true, applicationsCapTable: true });
+    expect(text).toContain("the latest priced round's post money valuation, and SAFEs and notes. Never who holds what.");
+    expect(text).toContain("An amount your tool gives with no currency is left out, and the Room says so; when that is the latest priced round's post money, no older round's takes its place.");
+    expect(text).toContain("When nothing else from the rounds can be shown because your tool's login can't see them, the Room says that instead.");
+    expect(text).toContain('A round whose cash your tool lists in more than one entry, such as in two currencies, shows the first entry, named, such as "$500,000 raised in USD", never as the round\'s total');
+    expect(text).toContain("Each application draft is offered these figures once, as one list for the whole application");
+  });
+
+  it("says Vizzy's chat keeps what it read until the chat is deleted, and when, while chats expire", () => {
+    expect(md("application-drafts", { raiseCapTable: true, applicationsVizzy: true, vizzyChatDays: 30 })).toContain("until the chat is deleted, 30 days after it starts");
+    const kept = md("application-drafts", { raiseCapTable: true, applicationsVizzy: true, vizzyChatDays: null });
+    expect(kept).toContain("until the chat is deleted.");
+    expect(kept).not.toContain("days after it starts");
+  });
+
+  it("says the read keeps no figure, and a figure put in an answer is saved with it and stays out of brand search", () => {
+    const text = md("application-drafts", { raiseCapTable: true, applicationsVizzy: true });
+    expect(text).toContain("Reading the figures keeps none of them.");
+    expect(text).toContain("saved with the answer, like anything you type");
+    expect(text).toContain("stays out of brand search, so it never turns up in search or in Vizzy's other work; its question still does");
+    // The one hold rule, in the code's terms: any reason the connection couldn't be read whole holds, and only no connection doesn't.
+    expect(text).toContain("While your cap table connection can't be read whole for any reason");
+    expect(text).toContain("an answer saved with a figure that could be one of its figures, such as $2.5M, 950 or 25,000, stays out of brand search too: any number with at least two digits, however it is grouped, in figures or words, or one digit with a currency or a scale word, such as $8M, other than a year in a date, such as in 2023, Spring 2026, YC W24 or FY26 (2023 users is a number), a percentage, a multiple or an ordinal.");
+    expect(text).toContain("While your tool's count of SAFEs can't be read, such as when it gives it in a form YouGrow doesn't read, a number of two or more digits next to the word SAFE stays out of brand search too, a count or money, such as 14 SAFEs, 14 outstanding SAFEs, 14 existing SAFEs, fourteen (14) SAFEs, SAFEs: 14, SAFE count: 14, SAFEs (14), SAFEs and 14 in a table row, or a $500,000 SAFE. The word SAFE counts in capitals, and in lower case after post-money, pre-money, uncapped, capped, MFN or YC or before notes, agreements or instruments, such as 14 post-money safes or 14 safe notes. The word safe on its own in lower case, as in 12 safe houses, never counts, and nor does a year or a batch label before SAFE, as in our 2023 SAFE, our W24 YC SAFE or our FY24 post-money SAFE.");
+    expect(text).toContain("Only a brand with no cap table connected is never held.");
+    expect(text).toContain("A held answer stays held until its words change: saving it again unchanged, even once your cap table can be read whole, never lets it back into brand search. When you or Vizzy change its words, it is checked again");
+    expect(text).toContain("A save that reads your cap table whole decides by the new words alone, so it lets the answer go when they have none of your cap table's figures.");
+    expect(text).toContain("Any other save keeps it held while its new words still have a figure that could be one of your cap table's, even once your cap table is disconnected.");
+    expect(text).toContain("The hold goes with the words: a held answer moved to another question stays held the same way, and so do its words put in the name, or a held name's words put in an answer.");
+    expect(text).toContain("The application's name is held by the same rule, and brand search then calls it Application.");
+    expect(text).toContain("another figure your tool gives, such as an earlier round, a count of any size copied whole, such as one share class's 7,450 shares, or one written rounded,");
+    expect(text).toContain("Any save, yours or Vizzy's, that reads one of your cap table's figures in an answer that wasn't held holds it too, even an answer the save left as it was.");
+    expect(text).toContain("A number in an answer holds it when your cap table gives that number, with any currency written or none, in any script's digits.");
+    expect(text).toContain("One with a decimal point and three or more digits holds by its first digits, rounded or cut short, whatever follows, such as 19.85, 19.9, 19.8 or 19,85 Millionen for a post money of 19,850,000.");
+    expect(text).toContain("Any other holds to the digits shown, with its scale word, such as 19,850,000, $20M, 124 lacs or 1,985万, and a count of any size, in figures or words, such as 950 shares.");
+    expect(text).toContain("It needs at least two significant digits, or one with a currency or a scale word, such as $8M, which holds only a number of exactly that value, 8,000,000. A single digit on its own or a zero, such as 4 share classes, never holds an answer, nor does 4,000 against 4 rounds, a percentage or a multiple.");
+    // The owner's rule: every save that couldn't read the cap table whole says so, with the words people see.
+    expect(text).toContain("Every save like that says so beside Saved, and Vizzy says so in the chat, so you know to check the figures; a new application whose name has such a number says so before it opens.");
+    expect(text).toContain(CAP_TABLE_COPY.saveNotice(""));
+    expect(text).toContain(CAP_TABLE_COPY.nameNotice(""));
+    // Round 7: saving again lifts nothing, and a cap table never read whole keeps answers with a number out of search.
+    expect(text).toContain("Saving again changes nothing: change an answer's words while your cap table tool can be read to have it checked again.");
+    // Round 8 M5 and M6: a cause that lasts has its own notice, which points to the reason, and the help says who changes each.
+    expect(text).toContain(CAP_TABLE_COPY.saveLastingNotice(""));
+    expect(text).toContain(CAP_TABLE_COPY.nameLastingNotice(""));
+    expect(text).toContain("Until it changes, your cap table is never read whole, so an answer with a number stays out of brand search.");
+    expect(text).toContain("figures in a form YouGrow can't read or more rows than it reads at once, which whoever runs your copy of YouGrow can look into.");
+    expect(text).not.toContain("save again once");
+    // Round 7 security pagefail: the page is never silent when neither ask for the cap table gets an answer.
+    expect(text).toContain("When neither ask gets an answer, the page says the numbers couldn't be checked and offers Try again, and a flagged figure says it couldn't be checked.");
+    expect(text).toContain(APPLICATION_WORDS.capLost);
+    // Round 7 security vizzyread: Vizzy's reads say so too.
+    expect(text).toContain("Vizzy says so too when it reads an application it couldn't check against your cap table, and when a member asks it about one while a cap table is connected, since a member's chat doesn't check the numbers.");
+    expect(text).not.toContain("opening the application does");
+    expect(md("application-drafts", { raiseCapTable: false, applicationsVizzy: true })).not.toContain(CAP_TABLE_COPY.saveNotice(""));
+    // The shared reader's Known limits, as the hold meets them.
+    expect(text).toContain("A number in kanji, one split across lines, and one in two parts with a comma between, such as $19 million, 850 thousand, are read in parts or not at all.");
+    // Copied from the list: never flagged, whatever its size or currency.
+    expect(text).toContain('A figure copied from the list is never flagged as made up, whatever its size or currency, such as "4" share classes or "CHF 1,500,000", when it is copied whole: $2M, 2 Cr, 2 francs, 2% or 2 times is still flagged when the list shows 2 SAFEs.');
+    expect(text).toContain("money with its currency shown");
+    expect(text).toContain("When your tool lists two or more rounds with cash, each in one entry and every one naming its cash in the same currency, it also gives raised to date, the sum of those rounds.");
+    expect(text).toContain("When it lasts until something changes, it says what and who can change it: your tool's login not seeing part of it, or your tool giving some amounts with no currency or a round's cash in more than one entry, is changed in the tool; some figures in a form YouGrow can't read, or more rows than YouGrow reads at once, by whoever runs your copy of YouGrow.");
+    expect(md("data-room", { raiseCapTable: true })).toContain("When your tool gives some figures in a form YouGrow can't read, or more rows than YouGrow reads at once, the line says what YouGrow left out, and a round whose cash is in more than one entry says that it shows only the first.");
+    // The page asks again only when the read failed or took too long, as the code does.
+    expect(text).toContain("when the read failed or took too long, the page asks once more");
+    expect(text).not.toContain("and the page asks again");
   });
 });

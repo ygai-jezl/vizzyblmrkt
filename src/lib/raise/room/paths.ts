@@ -10,6 +10,9 @@ export const ROOM_API = "/api/admin/raise/room";
 export const ROOM_LINKS_API = "/api/admin/raise/room/links";
 export const ROOM_SENT_API = "/api/admin/raise/room/sent";
 
+/** The cap table's lines under the room's items, read live for the team (RAISE_CAP_TABLE_ENABLED). */
+export const ROOM_CAP_TABLE_API = "/api/admin/raise/room/cap-table";
+
 /** Room › Ask the room (ROOM_CHAT_ENABLED). */
 export const ROOM_CHAT_API = "/api/admin/raise/room/chat";
 

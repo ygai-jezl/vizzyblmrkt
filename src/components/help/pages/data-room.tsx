@@ -4,6 +4,9 @@ import type { HelpBodyProps } from "@/lib/help/pages";
 import { isRoomChatEnabled } from "@/lib/raise/room/chat/flags";
 import { CONNECTED_COPY } from "@/components/admin/connectors/words";
 import { isRaiseRoomLinksEnabled, isRaiseRoomVizzyEnabled, isRoomDriveEnabled, isRoomViewsEnabled, isRoomViewsPeopleEnabled } from "@/lib/raise/room/flags";
+import { isApplicationsCapTableEnabled, isRoomCapTableEnabled } from "@/lib/raise/capTable/flags";
+import { CAP_TABLE_COPY, capUnpickedWords, capWhyWords } from "@/lib/raise/capTable/words";
+import { starterItem } from "@/lib/raise/room/types";
 import { ROOM_DRIVE_WORDS, ROOM_KIT_WORDS, ROOM_MESSAGES, ROOM_STATUS_WORDS, ROOM_VIEWS_WORDS, ROOM_VIZZY_WORDS, ROOM_WHERE_WORDS, ROOM_WORDS } from "@/lib/raise/room/words";
 
 /**
@@ -14,7 +17,9 @@ import { ROOM_DRIVE_WORDS, ROOM_KIT_WORDS, ROOM_MESSAGES, ROOM_STATUS_WORDS, ROO
  * the room keeps and checks about it, and its lines and messages. With RAISE_ROOM_VIEWS_ENABLED
  * (`roomViews`, isRoomViewsEnabled), who opened an item's Papermark link and what is kept about them;
  * with data room links and names from connected tools too (`roomViewsPerson`), that an admin sees
- * on the page of a person on the Investors board the items they opened.
+ * on the page of a person on the Investors board the items they opened. With RAISE_CAP_TABLE_ENABLED
+ * (`raiseCapTable`, isRoomCapTableEnabled), the connected cap table's lines under three items, for the
+ * team only; with application drafts on too (`applicationsCapTable`), a link to their cap table section.
  */
 export default function DataRoomHelp({
   ideaWords,
@@ -23,6 +28,8 @@ export default function DataRoomHelp({
   roomDrive = isRoomDriveEnabled(),
   roomViews = isRoomViewsEnabled(),
   roomViewsPerson = isRaiseRoomLinksEnabled() && isRoomViewsPeopleEnabled(),
+  raiseCapTable = isRoomCapTableEnabled(),
+  applicationsCapTable = isApplicationsCapTableEnabled(),
 }: HelpBodyProps = {}) {
   const D = ROOM_DRIVE_WORDS;
   const VW = ROOM_VIEWS_WORDS;
@@ -103,6 +110,13 @@ export default function DataRoomHelp({
             from connected tools, which of your own people opened it. Each is kept by their place in People, never their name or
             email, and the Room tab shows the name People has. <Open href="#papermark-views">Who opened a Papermark link</Open> has the
             rest.
+          </li>
+        ) : null}
+        {raiseCapTable ? (
+          <li>
+            No cap table figure: its lines are read from your cap table tool each time the Room tab opens, and the connection keeps only
+            a line saying who read it and when.{" "}
+            <Open href="#cap-table">Your cap table under three items</Open> has the rest.
           </li>
         ) : null}
         <li>Your team sees the room. Only admins change it.</li>
@@ -252,6 +266,68 @@ export default function DataRoomHelp({
         </>
       ) : null}
 
+      {raiseCapTable ? (
+        <>
+          <H2 id="cap-table">Your cap table under three items</H2>
+          <P>
+            With your cap table tool connected, such as Carta, the Room tab shows one line from it under{" "}
+            <strong>{starterItem("s_cap_table")?.name}</strong>, <strong>{starterItem("s_option_pool")?.name}</strong> and{" "}
+            <strong>{starterItem("s_earlier_rounds")?.name}</strong>, for example &quot;From Carta: 10,000,000 fully diluted, 4 share classes. Add
+            Carta&apos;s export as the file.&quot; Only your team sees these lines.
+          </P>
+          <UL>
+            <li>
+              YouGrow reads it from a cap table connection on Settings › Connections › Connected that has both{" "}
+              <strong>{CONNECTED_COPY.members}</strong> and <strong>{CONNECTED_COPY.vizzy}</strong> ticked, each time the Room tab opens
+              with at least one of these three items shown, as the person who opened it. With all three hidden, or on a list without
+              them, nothing is read. The read keeps no figure: the connection&apos;s activity only says who read it and when.
+            </li>
+            <li>
+              Totals only: fully diluted shares, share classes, the option pool, the latest round and the cash it raised, the latest
+              priced round&apos;s post money valuation, and SAFEs and notes. Never who holds what. A round whose cash your tool lists
+              in more than one entry, such as in two currencies, shows the first entry, named, such as &quot;$500,000 raised in
+              USD&quot;, never as the round&apos;s total. An amount your tool gives with no currency is left out, and the Room says so; when that is the latest
+              priced round&apos;s post money, no older round&apos;s takes its place. When nothing else from the rounds can be shown
+              because your tool&apos;s login can&apos;t see them, the Room says that instead. When your tool gives some figures in a
+              form YouGrow can&apos;t read, or more rows than YouGrow reads at once, the line says what YouGrow left out, and a round
+              whose cash is in more than one entry says that it shows only the first.
+            </li>
+            <li>
+              Investors never see these lines: not on their room page, in Ask the room or in what Vizzy says about the room. Decks and
+              investor updates never show cap table figures either.
+            </li>
+            <li>Marking an item Ready still needs your own link to the file, such as the export from your cap table tool.</li>
+            <li>
+              When your cap table can&apos;t be read at all, such as after too many reads or a sign in that ended, one line says why
+              under the first of the three items the room shows. Hiding that item reads the cap table again.
+            </li>
+            {applicationsCapTable ? (
+              <li>
+                Each application draft is offered these figures once, as one list for the whole application, and an answer that holds
+                one isn&apos;t flagged as made up: <Open href="/help/application-drafts#cap-table">Application drafts</Open> says how.
+              </li>
+            ) : null}
+          </UL>
+          <Messages
+            rows={[
+              [CAP_TABLE_COPY.none, `Connect your cap table tool from Browse, then tick ${CONNECTED_COPY.members} and ${CONNECTED_COPY.vizzy} on its row on Connected.`],
+              [capUnpickedWords("Carta", "company"), "Carta is signed in, but nobody has chosen which company this brand reads. The person who signed in chooses it on the connection's row on Connected."],
+              [CAP_TABLE_COPY.busy, "YouGrow reads your cap table tool at most a few times a minute and a set number of times an hour for your brand. Open the Room tab again later: after a lot of reads in one hour, it can take up to an hour."],
+              [CAP_TABLE_COPY.roomLost, "The Room tab couldn't reach your cap table, or YouGrow couldn't read its answer. Open the Room tab again later; the rest of the room works as before."],
+              [capWhyWords("role_refused", "Carta"), "The Carta login that was connected can't see that part. A Carta admin can give that login more access, then open the Room tab again."],
+              [capWhyWords("signin_again", "Carta"), "Carta ended YouGrow's sign in. Only the person who connected Carta can sign in again, on the connection's row on Connected."],
+              [capWhyWords("account_refused", "Carta", "company"), "The Carta login can't read the company this brand picked any more, or Carta answered for another company. Whoever connected Carta signs in again with a login that can see it, or picks another company, on Connected."],
+              [capWhyWords("account_unconfirmed", "Carta", "company"), "Carta's answer didn't say which company it was for, so YouGrow showed nothing rather than guess. Open the Room tab again; if it stays, sign in to Carta again on Connected."],
+              [capWhyWords("paused", "Carta"), "Someone paused the connection on Connected. An admin presses Resume on its row."],
+              [capWhyWords("slowed", "Carta", "company", { minutes: 12 }), "Carta asked YouGrow to slow down, so reading it is paused for a while and starts again by itself. When YouGrow knows when, the line says so."],
+              [capWhyWords("no_read_grant", "Carta"), `The connection isn't given to members and Vizzy. An admin ticks ${CONNECTED_COPY.members} and ${CONNECTED_COPY.vizzy} on its row on Connected.`],
+              [capWhyWords("connector_off", "Carta"), "Carta is switched off on this copy of YouGrow. Ask whoever runs it to turn it on."],
+              [capWhyWords("failed", "Carta"), "Carta didn't answer this time. Open the Room tab again later."],
+            ]}
+          />
+        </>
+      ) : null}
+
       {roomVizzy ? (
         <>
           <H2 id="ask-vizzy">Ask Vizzy about your room</H2>
@@ -301,6 +377,7 @@ export default function DataRoomHelp({
         {roomVizzy ? <li>A suggestion you confirm shows on its item, and its line goes from the Room tab and from Review.</li> : null}
         {roomDrive ? <li>A file you pick from Drive shows its name and &quot;{D.checked("just now")}&quot; under its item.</li> : null}
         {roomViews ? <li>An item with a Papermark link shows how often it was opened and &quot;{VW.checked("just now")}&quot; under it.</li> : null}
+        {raiseCapTable ? <li>With your cap table connected, the Cap table item shows a line that starts &quot;From&quot; and your tool&apos;s name.</li> : null}
       </Checks>
 
       <H2 id="messages">Messages you might see</H2>

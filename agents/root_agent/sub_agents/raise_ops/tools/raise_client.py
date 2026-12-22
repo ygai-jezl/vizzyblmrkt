@@ -797,7 +797,8 @@ def get_application(state: "dict | None", application_id: str = "") -> dict:
     status_code, body_text = _request("GET", base + APPLICATIONS_PATH + query, token)
     body = _json(body_text)
     if 200 <= status_code < 300:
-        return {"status": "success", **body}
+        # A read that couldn't check the answers' numbers against the cap table carries the app's words for Vizzy to say.
+        return {"status": "success", **{k: v for k, v in body.items() if k != "capNotice"}, **_cap_notice(body)}
     return error_result(status_code, body, _APPLICATIONS_ERRORS)
 
 
@@ -852,5 +853,7 @@ def answer_application(state: "dict | None", application_id: str, version: int, 
             # Questions left because someone on the team wrote them: ask the founder before sending them again.
             "skipped": [s for s in body.get("skipped") or [] if isinstance(s, dict)],
             "message": body.get("summary") or "Saved the answers. The team checks each one and copies it into the form.",
+            # The cap table couldn't be read whole for this save: say these words to the person, every time.
+            **_cap_notice(body),
         }
     return error_result(status_code, body, _APPLICATIONS_ERRORS)

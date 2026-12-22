@@ -184,6 +184,10 @@ export const CONNECTED_APPS_COPY = {
   title: "Connected apps",
   intro: "Apps you connected by signing in, with no key. Each one acts as you in the brand you picked. Disconnect one and it stops within a minute.",
   none: "No apps connected here yet.",
+  /** The empty box while apps may sign in, over this copy's server addresses. */
+  noneAdd: "No apps connected here yet. Add one of these addresses in your app, and it asks you to sign in:",
+  howTo: "How to connect Claude, ChatGPT or another AI app",
+  howToPath: "/help/connect-an-ai-app",
   noOthers: "No one else has connected an app here yet.",
   adminsOnly: "Admins only, like everyone's keys.",
   unverified: "Unverified",

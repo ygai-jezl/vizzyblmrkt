@@ -62,6 +62,7 @@ const screen = (over: Partial<KeysScreen> = {}): KeysScreen => ({
   everyone: { title: "Everyone's keys in Lumen", rows: [row({ id: "wk_bbbbbbbbbbbbbbbbbbbb", name: "Desk", title: "Sam's “Desk”", meta: "Cursor · Read only · Lumen Notes", revokeTitle: "Revoke Sam's “Desk”?" })] },
   apps: null,
   everyoneApps: null,
+  signInAt: [],
   freshUntil: null,
   urls,
   can: [KEY_CAN_WORDS.read, ...KEY_CAN_WORDS.write],
@@ -421,6 +422,26 @@ describe("connected apps (website builder 9)", () => {
   it("says so when none are connected", () => {
     const out = html(createElement(KeysPage, { screen: screen({ apps: [] }) }));
     expect(out).toContain(CONNECTED_APPS_COPY.none);
+  });
+
+  it("gives both server addresses when none are connected, and how to connect an AI app", () => {
+    const signInAt = [
+      { label: "Sites" as const, url: "https://app.lumen.example/api/mcp/sites" },
+      { label: "Work" as const, url: "https://app.lumen.example/api/mcp/work" },
+    ];
+    const out = html(createElement(KeysPage, { screen: screen({ apps: [], everyoneApps: { title: "Everyone's connected apps in Lumen", rows: [] }, signInAt }) }));
+    expect(out).toContain(CONNECTED_APPS_COPY.noneAdd);
+    expect(out).toContain("<strong>Sites</strong>");
+    expect(out).toContain("https://app.lumen.example/api/mcp/sites</code>");
+    expect(out).toContain("https://app.lumen.example/api/mcp/work</code>");
+    expect(out).toContain(`href="/help/connect-an-ai-app"`);
+    expect(out).toContain(CONNECTED_APPS_COPY.howTo);
+    // Everyone's empty list stays a line: the addresses are for the person's own apps.
+    expect(out).toContain(CONNECTED_APPS_COPY.noOthers);
+    expect(out.match(/api\/mcp\/sites<\/code>/g)).toHaveLength(1);
+    // With an app connected, the list shows instead.
+    const one = html(createElement(KeysPage, { screen: screen({ apps: [app()], signInAt }) }));
+    expect(one).not.toContain(CONNECTED_APPS_COPY.noneAdd);
   });
 
   it("shows the address YouGrow read for an app plainly, or Unverified and Runs on your computer, with Disconnect only for those who may", () => {

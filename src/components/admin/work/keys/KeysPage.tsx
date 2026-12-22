@@ -89,7 +89,7 @@ export function KeysPage({ screen, openMake = false }: { screen: KeysScreen; ope
         <section className="space-y-2">
           <h2 className="text-sm font-semibold">{CONNECTED_APPS_COPY.title}</h2>
           <p className="text-sm text-neutral-600 dark:text-neutral-400">{CONNECTED_APPS_COPY.intro}</p>
-          <ConnectedAppList rows={screen.apps} empty={CONNECTED_APPS_COPY.none} onDisconnect={setDisconnecting} />
+          <ConnectedAppList rows={screen.apps} empty={CONNECTED_APPS_COPY.none} onDisconnect={setDisconnecting} addresses={screen.signInAt} />
         </section>
       ) : null}
 

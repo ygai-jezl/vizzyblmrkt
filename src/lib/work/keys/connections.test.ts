@@ -79,6 +79,21 @@ describe("the page lists connected apps apart from keys", () => {
     expect(member.apps?.map((a) => a.title)).toEqual(["“Claude”"]);
   });
 
+  it("gives the addresses an app adds to sign in: this copy's own where it has one, Sites only while its tools are on", async () => {
+    const s = await keysScreen(await w.scope(PEOPLE.nina), { origin: HOST }, deps);
+    expect(s.signInAt).toEqual([
+      { label: "Sites", url: `${HOST}/api/mcp/sites` },
+      { label: "Work", url: `${HOST}/api/mcp/work` },
+    ]);
+    vi.stubEnv("NEXT_PUBLIC_PLATFORM_ORIGIN", "https://grow.lumen.example");
+    expect((await keysScreen(await w.scope(PEOPLE.nina), { origin: HOST }, deps)).signInAt.map((a) => a.url)).toEqual(["https://grow.lumen.example/api/mcp/sites", "https://grow.lumen.example/api/mcp/work"]);
+    vi.stubEnv("NEXT_PUBLIC_PLATFORM_ORIGIN", "");
+    vi.stubEnv("SITES_MCP_ENABLED", "false");
+    expect((await keysScreen(await w.scope(PEOPLE.nina), { origin: HOST }, deps)).signInAt).toEqual([{ label: "Work", url: `${HOST}/api/mcp/work` }]);
+    vi.stubEnv("MCP_SIGN_IN_ENABLED", "false");
+    expect((await keysScreen(await w.scope(PEOPLE.nina), { origin: HOST }, deps)).signInAt).toEqual([]);
+  });
+
   it("hides every app while the switch is off, and still never lists one among keys", async () => {
     vi.stubEnv("MCP_SIGN_IN_ENABLED", "false");
     await storedKey(w.control, NINA, LUMEN_US, { name: "Laptop" });

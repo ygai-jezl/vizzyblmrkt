@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { listWorkKeysByUser, WORK_KEYS } from "@/lib/tenant";
+import { listWorkKeysByUser, revokeWorkKey, WORK_KEYS } from "@/lib/tenant";
 import { saveClientDocument, getOAuthClient } from "@/lib/tenant/oauthClients";
 import { getOAuthCode } from "@/lib/tenant/oauthCodes";
 import { makeWorld, PEOPLE, T0, type World } from "@/lib/work/testing/world";
@@ -152,6 +152,20 @@ describe("Allow", () => {
     expect(w.control.dump(WORK_KEYS)).toHaveLength(0);
   });
 
+  it("keeps the request after a refusal the person can fix, so the same page works on a second try", async () => {
+    const request = await open();
+    expect(await consent(allow(request, LUMEN_EU), session(PEOPLE.nina), ISSUER, deps())).toMatchObject({ ok: false, error: "not_your_brand" });
+    expect(answer(await consent(allow(request), session(PEOPLE.nina), ISSUER, deps())).get("code")).toBeTruthy();
+    expect(await consent(allow(request), session(PEOPLE.nina), ISSUER, deps())).toMatchObject({ ok: false, error: "request_gone" });
+  });
+
+  it("takes the request on Cancel, so it can't Allow afterwards", async () => {
+    const request = await open();
+    answer(await consent({ request, deny: true }, session(PEOPLE.nina), ISSUER, deps()));
+    expect(await consent(allow(request), session(PEOPLE.nina), ISSUER, deps())).toMatchObject({ ok: false, error: "request_gone" });
+    expect(w.control.dump(WORK_KEYS)).toHaveLength(0);
+  });
+
   it("lets a member connect with their own role, as a key would", async () => {
     const request = await open("sites", PEOPLE.sam);
     const p = answer(await consent(allow(request), session(PEOPLE.sam, PEOPLE.sam), ISSUER, deps()));
@@ -194,7 +208,12 @@ describe("Allow", () => {
     for (let i = 0; i < SIGN_IN_LIMITS.perPerson; i += 1) {
       await storedKey(w.control, NINA, i % 2 ? LUMEN_US : LUMEN_EU, { app: "mcp_other", hint: "none", sessions: false, permissions: ["sites"], signIn: { client: `https://app${i}.example.test/c.json`, host: `app${i}.example.test`, back: "localhost" } });
     }
-    expect(await consent(allow(await open()), session(PEOPLE.nina), ISSUER, deps())).toEqual({ ok: false, status: 409, error: "connections_full_person" });
+    const full = await open();
+    expect(await consent(allow(full), session(PEOPLE.nina), ISSUER, deps())).toEqual({ ok: false, status: 409, error: "connections_full_person" });
+    // Disconnecting one frees a place, and the same page works.
+    const [one] = (await listWorkKeysByUser(NINA, w.control)).filter((k) => k.signIn);
+    await revokeWorkKey(one!.id, { by: NINA, why: "not_needed", at: T0 }, w.control);
+    expect((await consent(allow(full), session(PEOPLE.nina), ISSUER, deps())).ok).toBe(true);
     const sams = await open("sites", PEOPLE.sam);
     expect((await consent(allow(sams), session(PEOPLE.sam, PEOPLE.sam), ISSUER, deps())).ok).toBe(true);
   });

@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { createWorkKey, getOrganisation, listWorkKeysByBrands, listWorkKeysByUser } from "@/lib/tenant";
 import { noteClientUsed } from "@/lib/tenant/oauthClients";
-import { createOAuthCode, takeOAuthCode } from "@/lib/tenant/oauthCodes";
+import { createOAuthCode, getOAuthCode, takeOAuthCode } from "@/lib/tenant/oauthCodes";
 import { findSignInConnection, widenSignInConnection } from "@/lib/tenant/workKeys";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { workScopeFor, type WorkScope } from "@/lib/work/scope";
@@ -19,9 +19,11 @@ import { ALLOW_WORDS, APP_ERRORS, type AllowRefusal } from "./words";
 
 /**
  * Allow and Cancel on Sign in with YouGrow's page, POST /oauth/consent (website builder 9). The
- * route checks the origin and reads the session; this takes the page's one time request, which
- * must be this person's and unused, then either sends the app its error (Cancel) or makes or
- * widens the person's connection for that app and brand and sends the app a one time code.
+ * route checks the origin and reads the session; this reads the page's one time request, which
+ * must be this person's, unused and in its 10 minutes, then either sends the app its error (Cancel)
+ * or makes or widens the person's connection for that app and brand and sends the app a one time
+ * code. The request is taken only once Allow is sure, so a refusal the person can fix (another
+ * brand, a connection to free) leaves it for a second try.
  *
  * A connection is a Work key record with `signIn` (src/lib/work/keys/types.ts): one app, one
  * person, one brand, opening the servers it was allowed on, with the access a key with the same
@@ -121,12 +123,17 @@ export async function consent(body: ConsentBody, session: ConsentSession, issuer
   const log = deps.log ?? ((line) => console.info(JSON.stringify(line)));
 
   // The request works once, for the person who saw the page, within its 10 minutes.
-  const taken = await takeOAuthCode(fingerprint(body.request), "request", now, deps.db);
-  if (!taken.ok || taken.code.userId !== session.home.userId) return refuse(400, "request_gone");
-  const request = taken.code;
+  const id = fingerprint(body.request);
+  const request = await getOAuthCode(id, deps.db);
+  if (!request || request.kind !== "request" || request.usedAt !== null || Date.parse(request.expiresAt) <= now.getTime() || request.userId !== session.home.userId) {
+    return refuse(400, "request_gone");
+  }
   const back = (params: Record<string, string>) => backTo(request.redirectUri, params, request.state, issuer);
+  /** Take the request now: false when another click took it first. */
+  const take = async () => (await takeOAuthCode(id, "request", now, deps.db)).ok;
 
   if (body.deny) {
+    if (!(await take())) return refuse(400, "request_gone");
     log({ severity: "INFO", message: "[oauth] cancelled", event: "oauth_cancelled", server: request.server });
     return { ok: true, redirect: back({ error: "access_denied", error_description: APP_ERRORS.denied }) };
   }
@@ -146,6 +153,11 @@ export async function consent(body: ConsentBody, session: ConsentSession, issuer
 
   let connection: WorkKey | null = null;
   const existing = await findSignInConnection(scope.userId, client.clientId, scope.session.id, now, deps.db);
+  if (!existing) {
+    const full = await connectionsFull(scope, now, deps);
+    if (full) return refuse(409, full);
+  }
+  if (!(await take())) return refuse(400, "request_gone");
   if (existing) {
     const permissions = WORK_KEY_PERMISSIONS.filter((p): p is WorkKeyPermission => keyPermissions(existing).includes(p) || p === request.server);
     connection = await widenSignInConnection(existing.id, { permissions, access }, deps.db);
@@ -153,8 +165,11 @@ export async function consent(body: ConsentBody, session: ConsentSession, issuer
     forgetWorkKey(existing.id);
   }
   if (!connection) {
-    const full = await connectionsFull(scope, now, deps);
-    if (full) return refuse(409, full);
+    // The connection found was disconnected meanwhile: a new one, still within the caps.
+    if (existing) {
+      const full = await connectionsFull(scope, now, deps);
+      if (full) return refuse(409, full);
+    }
     connection = newConnection(scope, client, request, access, now);
     await createWorkKey(connection, deps.db);
   }

@@ -172,6 +172,18 @@ export interface RepeatPair {
   sim: number;
 }
 
+/**
+ * Why Next up passed over an entry of the content plan: an article being written already covers
+ * it, a live article answers it (both by the repeat check), it already took a combine, or it
+ * already took the brand's share of refreshes.
+ */
+export const PASSED_OVER_REASONS = ["being_written", "answered_live", "one_combine", "refresh_share"] as const;
+export type PassedOverReason = (typeof PASSED_OVER_REASONS)[number];
+export interface PassedOver {
+  slotId: string;
+  reason: PassedOverReason;
+}
+
 /** The brand's one Next up doc (`next_up`). */
 export const nextUpDocId = (tenantId: string) => `nu_${tenantId}`;
 
@@ -194,6 +206,11 @@ export interface NextUpDoc {
   repeatsLive?: RepeatPair[];
   /** Stop repeats: a close pick can start a refresh review now (the brand has reviews left). */
   reviewsOpen?: boolean;
+  /**
+   * From plan to article (CONTENT_PLAN_ACTIONS_ENABLED; absent while off): the content plan's
+   * entries Next up passed over on its way to the ones it took, in plan order, and why.
+   */
+  passedOver?: PassedOver[];
   /**
    * Next up keeps up (NEXT_UP_KEEP_UP_ENABLED; absent while off): picks whose question got an
    * article, newest first; picks taken with no article yet; when the picks' numbers were last

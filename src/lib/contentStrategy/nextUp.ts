@@ -2,7 +2,7 @@ import type { Candidate } from "@/lib/nextUp/candidates";
 import { CLOSE_SIM } from "@/lib/nextUp/repeats";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
-import type { CloseTo, RepeatPair } from "@/lib/types/autopilot";
+import type { CloseTo, PassedOver, PassedOverReason, RepeatPair } from "@/lib/types/autopilot";
 import { BrandMapPageSchema, type BrandMapPage } from "@/lib/types/brandMapPage";
 import { NOT_ARTICLE_KINDS, type ContentPlan, type ContentSlot, type PickSlot, type RoadmapEntry } from "@/lib/types/contentStrategy";
 import { isContentPlanActionsEnabled, isContentStrategyNextUpEnabled } from "./flags";
@@ -160,6 +160,38 @@ export function mixRoadmap(roadmap: Candidate[], free: Candidate[], share: numbe
     out.push(c);
   }
   return out;
+}
+
+/**
+ * The plan's candidates Next up takes, in plan order (CONTENT_PLAN_ACTIONS_ENABLED): the first
+ * `take`, passing over a second combine and a refresh past the brand's share, with why. Pure.
+ */
+export function planInOrder(roadmap: readonly Candidate[], opts: { take: number; refreshShare: number }): { take: Candidate[]; passed: Map<string, Extract<PassedOverReason, "one_combine" | "refresh_share">> } {
+  const take: Candidate[] = [];
+  const passed = new Map<string, Extract<PassedOverReason, "one_combine" | "refresh_share">>();
+  for (const c of roadmap) {
+    if (take.length >= opts.take) break;
+    if (c.combine && take.some((t) => t.combine)) passed.set(c.questionId, "one_combine");
+    else if (c.refresh && take.filter((t) => t.refresh).length >= opts.refreshShare) passed.set(c.questionId, "refresh_share");
+    else take.push(c);
+  }
+  return { take, passed };
+}
+
+/** Most entries a Next up doc says it passed over. */
+export const MAX_PASSED_OVER = 12;
+
+/**
+ * The plan's entries passed over before the last one taken, in plan order, with why; an entry
+ * with no reason given (written, skipped, under way: the plan says so itself) is left out. Pure.
+ */
+export function passedOverOf(fromPlan: readonly Candidate[], takenIds: ReadonlySet<string>, reasons: ReadonlyMap<string, PassedOverReason>): PassedOver[] {
+  const last = Math.max(-1, ...fromPlan.flatMap((c, i) => (takenIds.has(c.questionId) ? [i] : [])));
+  const upTo = takenIds.size && last >= 0 ? last : fromPlan.length;
+  return fromPlan
+    .slice(0, upTo)
+    .flatMap((c) => (c.slot && !takenIds.has(c.questionId) && reasons.has(c.questionId) ? [{ slotId: c.slot.id, reason: reasons.get(c.questionId)! }] : []))
+    .slice(0, MAX_PASSED_OVER);
 }
 
 /** How many of Next up's picks may be free when the roadmap has candidates: 1 of 3 at 0.75. Pure. */

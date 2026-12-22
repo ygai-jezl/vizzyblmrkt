@@ -13,7 +13,7 @@ import type { AutopilotRun, NextUpPick } from "@/lib/types/autopilot";
 import { BrandMapDecidedSchema } from "@/lib/types/brandMap";
 import { BrandMapPageFactsSchema } from "@/lib/types/brandMapPage";
 import { ContentPlanSchema, type ContentPlan, type PickSlot } from "@/lib/types/contentStrategy";
-import { freePicksOf, mixRoadmap, planForNextUp, roadmapCandidates, skippedSlotQuestions, slotQuestionsFor } from "./nextUp";
+import { freePicksOf, mixRoadmap, passedOverOf, planForNextUp, planInOrder, roadmapCandidates, skippedSlotQuestions, slotQuestionsFor } from "./nextUp";
 import { approvePlan, saveMadePlan } from "./store";
 
 const A: TenantContext = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "u1", role: "admin" };
@@ -85,6 +85,32 @@ beforeEach(() => {
   for (const s of SWITCHES) vi.stubEnv(s, "true");
 });
 afterEach(() => vi.unstubAllEnvs());
+
+describe("the plan's order kept", () => {
+  const combine = (n: number) => cand(`combine:q_cccccc0${n}`, { slot: { ...slotOf(`slt_cccccc0${n}`), action: "combine" }, combine: { pages: [] } });
+  const refresh = (n: number) => cand(`refresh:plan${n}`, { slot: { ...slotOf(`slt_eeeeee0${n}`), action: "refresh" }, refresh: { planId: `plan${n}`, workspaceId: "ws1", reasons: [] } });
+
+  it("takes the first entries in order, passing over a second combine and a refresh past the brand's share", () => {
+    const r = planInOrder([combine(1), combine(2), refresh(1), refresh(2), roadmapCand(1), roadmapCand(2)], { take: 3, refreshShare: 1 });
+    expect(r.take.map((c) => c.questionId)).toEqual(["combine:q_cccccc01", "refresh:plan1", "q_rrrrrr01"]);
+    expect([...r.passed]).toEqual([
+      ["combine:q_cccccc02", "one_combine"],
+      ["refresh:plan2", "refresh_share"],
+    ]);
+    expect(planInOrder([refresh(1), roadmapCand(1)], { take: 2, refreshShare: 0 }).take.map((c) => c.questionId)).toEqual(["q_rrrrrr01"]);
+  });
+
+  it("says what was passed over before the last entry taken, in plan order, and only with a reason", () => {
+    const plan = [roadmapCand(1), roadmapCand(2), combine(2), roadmapCand(3), roadmapCand(4)];
+    const reasons = new Map([["q_rrrrrr01", "being_written"], ["combine:q_cccccc02", "one_combine"], ["q_rrrrrr04", "answered_live"]] as const);
+    expect(passedOverOf(plan, new Set(["q_rrrrrr02", "q_rrrrrr03"]), reasons)).toEqual([
+      { slotId: "slt_rrrrrr01", reason: "being_written" },
+      { slotId: "slt_cccccc02", reason: "one_combine" },
+    ]);
+    // Nothing taken: every entry with a reason.
+    expect(passedOverOf(plan, new Set(), reasons).map((p) => p.slotId)).toEqual(["slt_rrrrrr01", "slt_cccccc02", "slt_rrrrrr04"]);
+  });
+});
 
 describe("3 of every 4 from the roadmap", () => {
   it("mixes three roadmap candidates to one free, each once, the rest from whichever lasts", () => {
@@ -225,6 +251,59 @@ describe("Next up with an approved plan", () => {
     await approvePlan(A, { baseRev: made.ok ? made.value.rev : 0 }, { db: d.db });
     const r = await pickNextUp(A, { by: "person", deadlineMs: Date.now() + 60_000 }, d);
     expect(r.ok && r.doc.picks.map((p) => p.questionId)).toEqual(["q_ffffff01", "q_ffffff02", "q_ffffff03"]);
+  });
+
+  it("with plan actions on, takes the plan's first open entries in order and saves what it passed over, adding a plan pick the model left out", async () => {
+    vi.stubEnv("CONTENT_PLAN_ACTIONS_ENABLED", "true");
+    vi.stubEnv("NEXT_UP_REPEATS_ENABLED", "true");
+    const week = (c: Candidate, w: string) => ({ ...c, slot: { ...c.slot!, week: w } });
+    const comb = (n: number) => week(cand(`combine:q_cccccc0${n}`, { slot: { ...slotOf(`slt_cccccc0${n}`), action: "combine", kind: "combine" }, combine: { pages: [{ title: "A", url: null, planId: `plan${n}a`, workspaceId: "ws1" }, { title: "B", url: null, planId: `plan${n}b`, workspaceId: "ws1" }] } }), "2026-W52");
+    const wk52 = week(roadmapCand(1), "2026-W52");
+    const wk53 = [roadmapCand(2), roadmapCand(3)].map((c) => week(c, "2026-W53"));
+    let prompt = "";
+    const d = await setup({
+      contentPlan: async () => PLAN,
+      roadmap: async () => [comb(1), wk52, comb(2), ...wk53],
+      repeats: async () => ({ linked: [], inProgress: ["q_rrrrrr01"], close: new Map(), repeatsLive: [], byMeaning: true }),
+      generate: vi.fn(async (p: string) => {
+        prompt = p;
+        // The model chooses only free ones: one is kept, and the plan's two are added by code.
+        return JSON.stringify({ picks: [{ n: 3, because: "Nobody answers it yet.", uses: ["3.1"] }, { n: 4, because: "Also open.", uses: [] }] });
+      }),
+    });
+    const r = await pickNextUp(A, { by: "person", deadlineMs: Date.now() + 60_000 }, d);
+    if (!r.ok) throw new Error("no picks");
+    expect(prompt).toContain("choose every one of them");
+    expect(prompt).not.toContain("combine:q_cccccc02");
+    expect(prompt).not.toContain("q_rrrrrr03");
+    expect(r.doc.picks.map((p) => [p.questionId, p.from])).toEqual([
+      ["combine:q_cccccc01", "code"],
+      ["q_rrrrrr02", "code"],
+      ["q_ffffff01", "gemini"],
+    ]);
+    expect(r.doc.picks[0]).toMatchObject({ kind: "combine", because: 'Your content plan has this for Wk 52, in the pillar "Get cited".' });
+    expect(r.doc.passedOver).toEqual([
+      { slotId: "slt_rrrrrr01", reason: "being_written" },
+      { slotId: "slt_cccccc02", reason: "one_combine" },
+    ]);
+    expect((await readNextUp(A, { db: d.db }))?.passedOver).toHaveLength(2);
+  });
+
+  it("with plan actions on, keeps the model's own reason for a plan pick", async () => {
+    vi.stubEnv("CONTENT_PLAN_ACTIONS_ENABLED", "true");
+    const d = await setup({
+      contentPlan: async () => PLAN,
+      roadmap: async () => roadmap,
+      generate: vi.fn(async () => JSON.stringify({ picks: [{ n: 2, because: "It fills Get cited.", uses: ["2.2"] }, { n: 3, because: "Nobody answers it yet.", uses: [] }, { n: 1, because: "It fills Get cited first.", uses: ["1.2"] }] })),
+    });
+    const r = await pickNextUp(A, { by: "person", deadlineMs: Date.now() + 60_000 }, d);
+    if (!r.ok) throw new Error("no picks");
+    expect(r.doc.picks.map((p) => [p.questionId, p.because])).toEqual([
+      ["q_rrrrrr01", "It fills Get cited first."],
+      ["q_rrrrrr02", "It fills Get cited."],
+      ["q_ffffff01", "Nobody answers it yet."],
+    ]);
+    expect(r.doc.passedOver).toEqual([]);
   });
 
   it("offers a combine once, and never fills one in by code", async () => {

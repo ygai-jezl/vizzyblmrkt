@@ -70,6 +70,26 @@ export function joinInLanguage(parts: readonly string[], lang: string): string {
   return parts.filter(Boolean).join(sep);
 }
 
+/**
+ * Languages whose letters Inter (the chart pictures' font) and most brand fonts don't have, and the
+ * Noto family Google Slides offers for each. Latin, Cyrillic and Vietnamese aren't listed: Inter has them.
+ */
+export const SCRIPT_FONT: Readonly<Record<string, string>> = {
+  ja: "Noto Sans JP",
+  ko: "Noto Sans KR",
+  zh: "Noto Sans SC",
+  ar: "Noto Sans Arabic",
+  hi: "Noto Sans Devanagari",
+  mr: "Noto Sans Devanagari",
+  bn: "Noto Sans Bengali",
+  ta: "Noto Sans Tamil",
+  te: "Noto Sans Telugu",
+  th: "Noto Sans Thai",
+};
+
+/** The Noto family a Slides copy uses for a deck in this language, or null when the brand's fonts serve. */
+export const scriptFontFor = (lang: string | null | undefined): string | null => SCRIPT_FONT[deckLanguage(lang)] ?? null;
+
 // ----- Numbers and dates ---------------------------------------------------------------------
 
 /** A figure with no sign, grouped as the language groups figures. */

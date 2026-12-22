@@ -440,6 +440,8 @@ export const SLIDES_WORDS = {
   /** This copy can't hand Google picture links (not https, or no key to seal them). */
   logoOff: "This copy of YouGrow can't send pictures to Google, so the slides use your brand's name instead of your logo.",
   fontSwap: (from: string, to: string) => `Slides doesn't have ${from}, so the slides use ${to}.`,
+  /** RAISE_DECK_LANGUAGES_ENABLED: a deck in a language whose letters most brand fonts lack. */
+  scriptFont: (language: string, family: string) => `This deck is in ${language}, so the slides use ${family}, which has its letters.`,
   notFilled: "Google made the file but couldn't fill it. Open it in Drive to delete it, then try again.",
   /** Saved, but its line on the deck couldn't be written: the link here is the way to it. */
   notListed: "The copy is in your Drive, but YouGrow couldn't list it in this deck's Versions. Open it from here, or find it in Drive.",

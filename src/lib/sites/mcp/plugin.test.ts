@@ -9,7 +9,15 @@ import { pathsFor } from "../../../../sdk/node/src/workHook/state";
 import { sourceRepoUrl } from "@/lib/developers/flags";
 import { KEY_TOOLS } from "@/lib/work/keyTools";
 import { WORK_KEY_SCAN_PATTERN } from "@/lib/work/keys/types";
-import { ANTIGRAVITY_REMOVE_LINES, ANTIGRAVITY_SERVERS, workKeyUrls } from "@/lib/work/keys/screenWords";
+import {
+  ANTIGRAVITY_REMOVE_LINES,
+  ANTIGRAVITY_SERVERS,
+  CLAUDE_REMOVE_LINES,
+  claudePluginLines,
+  GROK_PLUGIN_FOLDER,
+  VSCODE_MCP_FILE,
+  workKeyUrls,
+} from "@/lib/work/keys/screenWords";
 import { SERVER_TOOLS, SITES_TOOLS } from "./catalog";
 import { KIT_PARTS } from "./pageKit";
 import { defaultPluginSource, pluginRepo, pluginRepoOf, pluginSource } from "./plugin";
@@ -134,6 +142,24 @@ describe("the marketplaces", () => {
     expect(grok.plugins[0]).toMatchObject({ name: "yougrow", source: "yougrow" });
     expect(join(process.cwd(), grok.metadata.pluginRoot, grok.plugins[0].source)).toBe(ROOT);
     for (const m of MARKETPLACES) expect(repoJson(m).plugins[0].description, m).toBe(json("plugin.json").description);
+  });
+});
+
+describe("the README", () => {
+  // Website builder 8: the plugin installs in Claude Code, Grok Build and VS Code too, so its README
+  // gives each editor's way in and out, in the words their lines and the help page use.
+  it("sets up and takes off each of the four editors", () => {
+    const readme = read("README.md");
+    for (const editor of ["### Antigravity", "### Claude Code", "### Grok Build", "### VS Code"]) expect(readme, editor).toContain(editor);
+    for (const m of MANIFESTS) expect(readme, m).toContain(`\`${m}\``);
+    const repo = { slug: "your-org/yougrow", url: "https://github.com/your-org/yougrow", folder: "plugins/yougrow" };
+    for (const line of claudePluginLines(repo)) expect(readme, line).toContain(line);
+    expect(readme).toContain("claude plugin marketplace update yougrow");
+    expect(readme).toContain("claude plugin update yougrow@yougrow");
+    for (const line of CLAUDE_REMOVE_LINES) expect(readme, line).toContain(line);
+    for (const path of [GROK_PLUGIN_FOLDER, "~/.cursor/mcp.json", VSCODE_MCP_FILE, "chat.plugins.enabled"]) expect(readme, path).toContain(path);
+    expect(readme.replace(/\s+/g, " ")).toContain("Grok Build and VS Code chats aren't recorded yet");
+    expect(readme).toContain("`SITES_MORE_EDITORS_ENABLED`");
   });
 });
 

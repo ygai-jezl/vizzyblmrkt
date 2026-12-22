@@ -363,6 +363,13 @@ export const GROK_PLUGIN_FOLDER = "~/.cursor/plugins/local/yougrow";
 
 export const VSCODE_PLUGIN_LINK = "Open in VS Code";
 
+/** What takes YouGrow out of Claude Code on a computer: both servers, then the plugin and its marketplace. */
+export const CLAUDE_REMOVE_LINES: readonly string[] = [
+  ...ANTIGRAVITY_SERVERS.map((s) => `claude mcp remove --scope user ${s.name}`),
+  "claude plugin uninstall yougrow@yougrow",
+  "claude plugin marketplace remove yougrow",
+];
+
 /** How the plugin goes into GitHub Copilot in VS Code. `{repo}` is the repo's address. */
 export const VSCODE_PLUGIN_INTRO =
   "First the plugin, for GitHub Copilot in VS Code. Press Open in VS Code and confirm, or run Chat: Install Plugin from Source from the Command Palette with {repo}. Plugins need the chat.plugins.enabled setting on.";

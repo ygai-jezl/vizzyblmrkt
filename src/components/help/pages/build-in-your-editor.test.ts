@@ -7,10 +7,10 @@ import { helpLlmsTxt } from "@/lib/help/agentFiles";
 import { helpPage, isHelpPageShown } from "@/lib/help/pages";
 import { SITES_TOOLS } from "@/lib/sites/mcp/catalog";
 import { EDITOR_APPS, EDITOR_DOOR_WORDS, MORE_EDITORS_WORDS } from "@/lib/sites/words";
-import { CLAUDE_PLUGIN_NOTE, GROK_PLUGIN_INTRO, VSCODE_MCP_FILE, VSCODE_PLUGIN_LINK } from "@/lib/work/keys/screenWords";
+import { CLAUDE_PLUGIN_NOTE, CLAUDE_REMOVE_LINES, GROK_PLUGIN_INTRO, VSCODE_MCP_FILE, VSCODE_PLUGIN_LINK } from "@/lib/work/keys/screenWords";
 import { GROK_BUILD_LABEL, WORK_KEY_APP_LABEL } from "@/lib/work/keys/types";
 import { KEY_CALL_MESSAGES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
-import BuildInYourEditorHelp, { CLAUDE_REMOVE_LINES, EDITOR_SETUP } from "./build-in-your-editor";
+import BuildInYourEditorHelp, { EDITOR_SETUP } from "./build-in-your-editor";
 import WorkKeysHelp from "./work-keys";
 
 const nav = vi.hoisted(() => ({ redirect: vi.fn((to: string) => { throw new Error(`redirect ${to}`); }), notFound: vi.fn(() => { throw new Error("not found"); }) }));

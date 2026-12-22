@@ -9,6 +9,7 @@ import {
   ADDRESS_PLACEHOLDER,
   ANTIGRAVITY_READY,
   ANTIGRAVITY_REMOVE_LINES,
+  CLAUDE_REMOVE_LINES,
   connectLines,
   GROK_PLUGIN_FOLDER,
   KEYS_PAGE_COPY,
@@ -49,14 +50,6 @@ export const EDITOR_SETUP = {
   cursor: connectLines("cursor", URLS, { opens: BOTH }),
   vscode: connectLines("vscode", URLS, { opens: BOTH }),
 };
-
-/** What takes YouGrow out of Claude Code on a computer: both servers, then the plugin and its marketplace. */
-export const CLAUDE_REMOVE_LINES = [
-  "claude mcp remove --scope user yougrow-sites",
-  "claude mcp remove --scope user yougrow-work",
-  "claude plugin uninstall yougrow@yougrow",
-  "claude plugin marketplace remove yougrow",
-];
 
 const REACT_EXAMPLE = `<yg-waitlist page-key="ygp_..."></yg-waitlist>`;
 

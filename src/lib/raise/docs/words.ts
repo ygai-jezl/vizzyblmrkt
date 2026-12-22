@@ -481,6 +481,10 @@ export const LIST_WORDS = {
   brief: "Anything Vizzy should know? (optional)",
   briefPlaceholder: "Such as what the money is for, or who it's for.",
   make: "Make the first draft",
+  /** RAISE_DECK_LANGUAGES_ENABLED: New deck's Language row, shown when the brand has a language other than English. */
+  language: "Language",
+  languageDefault: (name: string) => `${name} (your brand's language)`,
+  languageLine: "Vizzy writes the deck in this language, and it stays in it for every version and every copy for a fund.",
   busy: "Vizzy is drafting your deck. This takes about a minute.",
   row: { draft: (n: number) => `Draft, version ${n}`, slides: (n: number) => `${n} slides`, changed: (date: string) => `Changed ${date}` },
   empty: "No decks yet. Make a first draft and Vizzy fills it from what YouGrow knows. Anything missing shows as Needs.",
@@ -498,6 +502,7 @@ export const RAISE_MESSAGES = {
   failed: "Something went wrong. Try again.",
   tooLong: "Something on a slide is too long to save. Shorten it and try again.",
   versionNotKept: "This version isn't kept any more. Its note stays in the list.",
+  languageNotOffered: "That language isn't one of this brand's languages now. Pick another and try again.",
   deckFull: "This deck is full: the versions you sent take all its room. For the next funds, press Make one for this fund on a person's Intro, or ask Vizzy for a copy of this deck.",
 } as const;
 

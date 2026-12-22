@@ -3,8 +3,9 @@ import type { EvidenceAction, EvidenceViewRow } from "@/lib/raise/docs/evidenceV
 import { SLIDE_SIZE } from "@/lib/raise/docs/layouts";
 import { slideTheme } from "@/lib/raise/docs/slideTheme";
 import type { DeckTheme } from "@/lib/raise/docs/theme";
-import { dayWords } from "@/lib/raise/docs/text";
-import type { DeckAudience, DeckStage, LayoutKey, Slide, SlideNeed } from "@/lib/raise/docs/types";
+import { deckDir, deckLanguage, isEnglishDeck } from "@/lib/raise/docs/language";
+import { footerWords } from "@/lib/raise/docs/text";
+import type { DeckAudience, DeckStage, DeckWords, LayoutKey, Slide, SlideNeed } from "@/lib/raise/docs/types";
 import { EVIDENCE_WORDS, STUDIO_WORDS, needCallout, needCalloutOnly } from "@/lib/raise/docs/words";
 import { Ask } from "./layouts/Ask";
 import { BigNumber } from "./layouts/BigNumber";
@@ -53,6 +54,10 @@ export interface SlideViewProps {
   evidence?: readonly EvidenceViewRow[];
   /** The studio: a Need's button that acts on the deck (Where does it live?, Type it, None). Links open in a new tab. */
   onNeedAction?: (needId: string, row: EvidenceViewRow, action: EvidenceAction) => void;
+  /** The deck's language (RAISE_DECK_LANGUAGES_ENABLED); left out, English. */
+  language?: string;
+  /** A deck in another language: the words its slides show outside their own text. */
+  languageWords?: DeckWords | null;
 }
 
 /** The evidence row a Need asks for, on this slide. */
@@ -75,16 +80,21 @@ export function needWords(need: SlideNeed, row: EvidenceViewRow | null, audience
  * One slide at 1280 by 720 CSS pixels, in the deck's look: the logo in the corner, the layout, and on
  * the last slide only a small footer with the version and its date. Needs callouts show in the
  * studio only, never in Present, the PDF or a thumbnail. No hooks, so it renders anywhere (the
- * print root, tests).
+ * print root, tests). The slide carries its language and direction, so Arabic runs right to left
+ * inside each box; the layout itself isn't mirrored. A Needs callout is the studio's, in English.
  */
-export function SlideView({ slide, theme: deckTheme, n, total, title, audience, stage, mode, version, now = new Date(), monthRows = false, onDismissNeed, askVizzy = false, evidence, onNeedAction }: SlideViewProps) {
+export function SlideView({ slide, theme: deckTheme, n, total, title, audience, stage, mode, version, now = new Date(), monthRows = false, onDismissNeed, askVizzy = false, evidence, onNeedAction, language, languageWords }: SlideViewProps) {
   const Layout = LAYOUT[slide.layout] ?? Statement;
   // A look may fill some layouts with the accent (Bold); Clean draws every slide in its own theme.
   const theme = slideTheme(deckTheme, slide.layout);
   const last = n === total;
+  const lang = deckLanguage(language);
+  // English decks draw exactly as before (cleanLook.test.ts); another language names itself and its direction.
+  const other = isEnglishDeck(lang) ? null : { lang, dir: deckDir(lang) };
   return (
     <div
       data-slide={n}
+      {...other}
       style={{
         position: "relative",
         display: "flex",
@@ -97,16 +107,16 @@ export function SlideView({ slide, theme: deckTheme, n, total, title, audience, 
         background: theme.ground,
         color: theme.ink,
         fontFamily: theme.bodyFont,
-        textAlign: "left",
+        textAlign: other ? "start" : "left",
       }}
     >
       {slide.layout !== "cover" ? <Corner theme={theme} /> : null}
-      <Layout slide={slide} theme={theme} title={title} audience={audience} stage={stage} mode={mode} now={now} monthRows={monthRows} />
+      <Layout slide={slide} theme={theme} title={title} audience={audience} stage={stage} mode={mode} now={now} monthRows={monthRows} language={lang} languageWords={languageWords} />
       {last && version ? (
-        <span style={{ ...bodyStyle(theme, 14, true), position: "absolute", left: 88, bottom: 26 }}>{STUDIO_WORDS.footer(version.n, dayWords(version.at, now))}</span>
+        <span style={{ ...bodyStyle(theme, 14, true), position: "absolute", left: 88, bottom: 26 }}>{footerWords(version.n, version.at, now, lang)}</span>
       ) : null}
       {mode === "edit" && slide.needs.length ? (
-        <div style={{ position: "absolute", left: 88, right: 88, bottom: 56, display: "flex", flexDirection: "column", gap: 10 }}>
+        <div {...(other ? { lang: "en", dir: "ltr" } : {})} style={{ position: "absolute", left: 88, right: 88, bottom: 56, display: "flex", flexDirection: "column", gap: 10 }}>
           {slide.needs.map((need) => {
             const row = rowForNeed(need, slide, evidence);
             const actions = row && row.state !== "held" && row.state !== "typed" ? row.actions : [];

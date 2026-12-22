@@ -1,6 +1,6 @@
 import type { AvailableMeasure, MeasureValue } from "@/lib/metrics/measureReader";
 import { measureOf, type MeasureEntry, type MeasureKey } from "@/lib/metrics/measures";
-import { isEnglishDeck, spanInLanguage } from "./language";
+import { isEnglishDeck, joinInLanguage, spanInLanguage } from "./language";
 import { asOfWords, daysWordsFor, formatNumber, formatValue, monthWords, monthsWordsFor, periodWordsFor } from "./text";
 import type { MetricBlock } from "./types";
 import { BASE_WHO, BLOCK_NAME, EVIDENCE_WORDS, PERIOD_WORDS } from "./words";
@@ -34,7 +34,7 @@ export function measurePeriodWords(e: MeasureEntry, v: MeasureValue, now: Date, 
   const words = periodOnly(e, v, now, lang);
   const who = BASE_WHO[e.key];
   if (!(e.unit === "share" && v.value !== null && v.base !== undefined && who)) return words;
-  if (!isEnglishDeck(lang)) return [`n = ${formatNumber(v.base, undefined, lang)}`, words].filter(Boolean).join(", ");
+  if (!isEnglishDeck(lang)) return joinInLanguage([`n = ${formatNumber(v.base, undefined, lang)}`, words], lang!);
   return `${PERIOD_WORDS.ofBase(formatNumber(v.base), who)}, ${words}`;
 }
 

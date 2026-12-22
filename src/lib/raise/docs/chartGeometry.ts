@@ -1,6 +1,7 @@
 import { niceMax } from "@/lib/content/imageStyle/render/templates/dataStory";
 import { chartPeriodWords } from "./numberWords";
-import { formatNumber } from "./text";
+import { isEnglishDeck } from "./language";
+import { captionWords, formatNumber } from "./text";
 import type { MetricBlock } from "./types";
 import { LABEL_WORDS } from "./words";
 
@@ -12,8 +13,13 @@ import { LABEL_WORDS } from "./words";
  */
 
 /** The line under a chart: what it shows, its period and where it came from. */
-export function chartSource(b: Pick<MetricBlock, "name" | "periodWords" | "source"> & Partial<Pick<MetricBlock, "meaning" | "grain" | "months" | "series">>): string {
-  const period = chartPeriodWords(b);
+export function chartSource(b: Pick<MetricBlock, "name" | "periodWords" | "source"> & Partial<Pick<MetricBlock, "meaning" | "grain" | "months" | "series">>, lang?: string): string {
+  const period = chartPeriodWords(b, lang);
+  if (!isEnglishDeck(lang)) {
+    // No English words: what it shows and its period, then where it came from ("Inscriptions, 12 mois, oct. · YouGrow").
+    const from = b.source.kind === "connected" && b.source.connector ? b.source.connector : b.source.kind !== "typed" ? "YouGrow" : (b.source.from ?? "");
+    return [captionWords({ name: b.name, periodWords: period ?? "" }, lang), from].filter(Boolean).join(" · ");
+  }
   const what = period ? `${b.name}, ${period}` : b.name;
   if (b.source.kind !== "typed") return `${what}. ${LABEL_WORDS.seen}.`;
   return b.source.from ? `${what}. ${LABEL_WORDS.typed}, from ${b.source.from}.` : `${what}. ${LABEL_WORDS.typed}.`;
@@ -57,14 +63,14 @@ const CHAR_W = 10.5;
  * The chart for `block` in a width by height box. withSource false leaves no room for the source
  * line; inset moves the plot down from the top (8 by default), so a top label never touches the edge.
  */
-export function chartGeometry(block: MetricBlock, width: number, height: number, opts: { withSource?: boolean; inset?: number } = {}): ChartGeometry {
+export function chartGeometry(block: MetricBlock, width: number, height: number, opts: { withSource?: boolean; inset?: number; lang?: string } = {}): ChartGeometry {
   const withSource = opts.withSource ?? true;
   const inset = opts.inset ?? 8;
   const pts = block.series ?? [];
   const sourceH = withSource ? SOURCE_H : 0;
   const top = niceMax(Math.max(0, ...pts.map((p) => p.value)));
   const money = block.unit === "money" ? block.currency : undefined;
-  const ticks = [0, top / 2, top].map((t) => ({ t, text: formatNumber(t, money) }));
+  const ticks = [0, top / 2, top].map((t) => ({ t, text: formatNumber(t, money, opts.lang) }));
   const axisW = Math.max(AXIS_W, Math.ceil(Math.max(...ticks.map((k) => k.text.length)) * CHAR_W) + 14);
   const plotW = width - axisW - 12;
   const plotH = height - AXIS_H - sourceH - 4 - inset;
@@ -86,6 +92,6 @@ export function chartGeometry(block: MetricBlock, width: number, height: number,
     points: pts.map((p, i) => ({ x: x(i), y: y(p.value), r: i === pts.length - 1 ? 8 : 5 })),
     line: pts.length > 1 ? pts.map((p, i) => `${x(i).toFixed(1)},${y(p.value).toFixed(1)}`).join(" ") : null,
     labels: labelAt.map((i) => ({ text: pts[i]!.label, x: x(i), y: inset + plotH + 28, anchor: anchorOf(i) })),
-    source: withSource ? { text: chartSource(block), x: axisW, y: height - 8, anchor: "start" } : null,
+    source: withSource ? { text: chartSource(block, opts.lang), x: axisW, y: height - 8, anchor: "start" } : null,
   };
 }

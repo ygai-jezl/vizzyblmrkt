@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { HINT_MS, deckTarget, presentAction, slideTargets, stepTo, timerLines } from "@/lib/raise/docs/present";
 import type { DeckTheme } from "@/lib/raise/docs/theme";
 import { renderText } from "@/lib/raise/docs/text";
-import type { DeckAudience, DeckStage, Slide } from "@/lib/raise/docs/types";
+import { deckDir, deckLanguage } from "@/lib/raise/docs/language";
+import type { DeckAudience, DeckStage, DeckWords, Slide } from "@/lib/raise/docs/types";
 import { PRESENT_WORDS } from "@/lib/raise/docs/words";
 import { DeckFonts } from "./DeckFonts";
 import { FitSlide } from "./SlideFrame";
@@ -25,6 +26,10 @@ export interface PresentViewProps {
   rehearse: boolean;
   /** CONNECTOR_MONTHS_ENABLED (DeckView.monthRows): a chart draws the longest run of its number. */
   monthRows?: boolean;
+  /** The deck's language (RAISE_DECK_LANGUAGES_ENABLED); left out, English. */
+  language?: string;
+  /** A deck in another language: the words its slides show outside their own text. */
+  languageWords?: DeckWords | null;
   onClose: () => void;
 }
 
@@ -35,7 +40,7 @@ const CONTROL = "rounded-md border border-white/30 px-3 py-1.5 text-sm text-whit
  * for (N), or from the start in Rehearse. Needs callouts and check dots never show here. If the
  * browser refuses full screen, it fills the window instead.
  */
-export function PresentView({ slides, theme, title, audience, stage, version, perSlideSeconds, start, rehearse, monthRows = false, onClose }: PresentViewProps) {
+export function PresentView({ slides, theme, title, audience, stage, version, perSlideSeconds, start, rehearse, monthRows = false, language, languageWords, onClose }: PresentViewProps) {
   const root = useRef<HTMLDivElement | null>(null);
   const [index, setIndex] = useState(() => Math.max(0, Math.min(slides.length - 1, start)));
   const [notes, setNotes] = useState(rehearse);
@@ -117,7 +122,7 @@ export function PresentView({ slides, theme, title, audience, stage, version, pe
       <DeckFonts theme={theme} />
       <div className="relative min-h-0 flex-1 p-4">
         <FitSlide fitHeight>
-          <SlideView slide={slide} theme={theme} n={index + 1} total={slides.length} title={title} audience={audience} stage={stage} mode="present" version={version} now={today} monthRows={monthRows} />
+          <SlideView slide={slide} theme={theme} n={index + 1} total={slides.length} title={title} audience={audience} stage={stage} mode="present" version={version} now={today} monthRows={monthRows} language={language} languageWords={languageWords} />
         </FitSlide>
         {hint ? (
           <p role="status" className="pointer-events-none absolute inset-x-0 bottom-6 mx-auto w-fit rounded-md bg-black/70 px-4 py-2 text-sm">
@@ -127,7 +132,7 @@ export function PresentView({ slides, theme, title, audience, stage, version, pe
       </div>
       {notes ? (
         <div className="max-h-[30vh] overflow-y-auto border-t border-white/15 px-6 py-3">
-          <p className="whitespace-pre-wrap text-base leading-relaxed">{said || PRESENT_WORDS.noNotes}</p>
+          <p lang={said ? deckLanguage(language) : "en"} dir={said ? deckDir(language) : "ltr"} className="whitespace-pre-wrap text-base leading-relaxed">{said || PRESENT_WORDS.noNotes}</p>
         </div>
       ) : null}
       <div className="flex flex-wrap items-center gap-2 border-t border-white/15 px-4 py-2 text-sm">

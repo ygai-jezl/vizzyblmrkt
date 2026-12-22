@@ -94,12 +94,12 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
   const dirty = isChanged(view, { title, slides });
   const slide = slides[index] ?? slides[0]!;
 
-  const checks = useMemo(() => deckChecks({ audience: view.audience, slides }), [view.audience, slides]);
+  const checks = useMemo(() => deckChecks({ audience: view.audience, slides, language: view.language }), [view.audience, view.language, slides]);
   const talk = useMemo(() => {
-    const per = slides.map((s) => wordsOf(s));
+    const per = slides.map((s) => wordsOf(s, view.language));
     const words = per.reduce((n, w) => n + w, 0);
     return { per, words, seconds: talkSeconds(words) };
-  }, [slides]);
+  }, [slides, view.language]);
 
   const adopt = useCallback((next: DeckView) => {
     // Which looks land's lines are counted on opening the page only: keep them across saves and look changes.
@@ -338,14 +338,21 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
           <input
             aria-label={STUDIO_WORDS.deckName}
             value={title}
+            lang={view.language}
+            dir={view.dir}
             maxLength={L.title}
             onChange={(e) => setTitle(e.target.value)}
             className="min-w-[12rem] flex-1 rounded-md border border-transparent px-2 py-1 text-lg font-semibold hover:border-neutral-300 focus:border-neutral-400 dark:bg-transparent dark:hover:border-neutral-700"
           />
         ) : (
-          <h1 className="min-w-[12rem] flex-1 text-lg font-semibold">{title}</h1>
+          <h1 lang={view.language} dir={view.dir} className="min-w-[12rem] flex-1 text-lg font-semibold">{title}</h1>
         )}
         <span className="rounded-full border border-neutral-300 px-2 py-0.5 text-xs dark:border-neutral-700">{view.kindLabel}</span>
+        {view.languageName ? (
+          <span data-language={view.language} className="rounded-full border border-neutral-300 px-2 py-0.5 text-xs dark:border-neutral-700">
+            {view.languageName}
+          </span>
+        ) : null}
         <span className="text-xs text-neutral-500">{LIST_WORDS.row.draft(view.version)}</span>
         {view.fund ? (
           <span className="text-xs text-neutral-500">
@@ -475,6 +482,8 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
             canEdit={canEdit}
             now={now}
             monthRows={monthRows}
+            language={view.language}
+            languageWords={view.languageWords}
             onSelect={(i) => {
               setIndex(i);
               setField(null);
@@ -499,6 +508,8 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
               version={shownVersion}
               now={now}
               monthRows={monthRows}
+              language={view.language}
+              languageWords={view.languageWords}
               askVizzy={askHere}
               onDismissNeed={canEdit ? (id) => changeSlide(dismissNeed(slide, id)) : undefined}
               evidence={evidence?.rows}
@@ -559,6 +570,7 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
             slide={slide}
             audience={view.audience}
             checks={checks}
+            unchecked={view.unchecked}
             sources={view.sources}
             talk={{ slide: { words: talk.per[index] ?? 0, seconds: talkSeconds(talk.per[index] ?? 0) }, deck: { words: talk.words, seconds: talk.seconds } }}
             now={now}
@@ -624,6 +636,8 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
         stage={view.stage}
         now={now}
         monthRows={monthRows}
+        language={view.language}
+        languageWords={view.languageWords}
         dirty={dirty}
         copies={view.copies}
         onRestored={(doc) => {
@@ -658,7 +672,7 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
           setPrinting(true);
         }}
       />
-      {printing ? <PrintDeck slides={slides} theme={view.theme} title={title} audience={view.audience} stage={view.stage} version={shownVersion} now={now} monthRows={monthRows} onDone={endPrint} /> : null}
+      {printing ? <PrintDeck slides={slides} theme={view.theme} title={title} audience={view.audience} stage={view.stage} version={shownVersion} now={now} monthRows={monthRows} language={view.language} languageWords={view.languageWords} onDone={endPrint} /> : null}
       {present ? (
         <PresentView
           slides={slides}
@@ -671,6 +685,8 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
           start={present.start}
           rehearse={present.rehearse}
           monthRows={monthRows}
+          language={view.language}
+          languageWords={view.languageWords}
           onClose={closePresent}
         />
       ) : null}

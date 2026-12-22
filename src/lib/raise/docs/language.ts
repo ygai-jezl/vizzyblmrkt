@@ -63,6 +63,13 @@ export const ENGLISH_ONLY_CHECKS = ["claim_beyond_number", "terms_on_ask"] as co
 /** Whether the deck's notes are compared with its figures in this language. */
 export const readsNotesNumbers = (lang: string | null | undefined) => !NOTES_NUMBERS_UNREAD.has(deckLanguage(lang));
 
+/** A label's parts joined with the language's own comma: "、" in Japanese and Chinese, "، " in Arabic, ", " elsewhere. Empty parts are left out. */
+export function joinInLanguage(parts: readonly string[], lang: string): string {
+  const base = deckLanguage(lang);
+  const sep = base === "ja" || base === "zh" ? "、" : base === "ar" ? "، " : ", ";
+  return parts.filter(Boolean).join(sep);
+}
+
 // ----- Numbers and dates ---------------------------------------------------------------------
 
 /** A figure with no sign, grouped as the language groups figures. */

@@ -1,7 +1,8 @@
-import { LABEL_WORDS, PERIOD_WORDS } from "./words";
-import type { Currency, MetricBlock, Slide } from "./types";
+import { LABEL_WORDS, PERIOD_WORDS, SECTION_LABEL, STUDIO_WORDS } from "./words";
+import type { Currency, DeckWords, MetricBlock, Slide } from "./types";
 import {
   dayInLanguage,
+  joinInLanguage,
   isEnglishDeck,
   monthInLanguage,
   monthLabelInLanguage,
@@ -197,7 +198,7 @@ export function dayWords(iso: string, now: Date = new Date(), lang?: string): st
 
 /** "12 weeks to 26 Nov"; in another language, the span then the day: "12 semaines, 26 nov.". */
 export function periodWordsFor(weeks: number, endIso: string, now: Date = new Date(), lang?: string): string {
-  if (!isEnglishDeck(lang)) return `${spanInLanguage(weeks, "week", lang!)}, ${dayInLanguage(endIso, lang!, now)}`;
+  if (!isEnglishDeck(lang)) return joinInLanguage([spanInLanguage(weeks, "week", lang!), dayInLanguage(endIso, lang!, now)], lang!);
   return PERIOD_WORDS.weeks(weeks, dayWords(endIso, now));
 }
 
@@ -238,13 +239,13 @@ export function monthLabel(iso: string, now: Date = new Date(), lang?: string): 
 
 /** "3 months to Oct 2026": whole calendar months, ending with the month `lastDay` is in. */
 export function monthsWordsFor(months: number, lastDay: string, lang?: string): string {
-  if (!isEnglishDeck(lang)) return `${spanInLanguage(months, "month", lang!)}, ${monthInLanguage(lastDay, lang!)}`;
+  if (!isEnglishDeck(lang)) return joinInLanguage([spanInLanguage(months, "month", lang!), monthInLanguage(lastDay, lang!)], lang!);
   return PERIOD_WORDS.months(months, monthWords(lastDay));
 }
 
 /** "28 days to 24 Nov". */
 export function daysWordsFor(days: number, endIso: string, now: Date = new Date(), lang?: string): string {
-  if (!isEnglishDeck(lang)) return `${spanInLanguage(days, "day", lang!)}, ${dayInLanguage(endIso, lang!, now)}`;
+  if (!isEnglishDeck(lang)) return joinInLanguage([spanInLanguage(days, "day", lang!), dayInLanguage(endIso, lang!, now)], lang!);
   return PERIOD_WORDS.days(days, dayWords(endIso, now));
 }
 
@@ -269,14 +270,35 @@ export function asOfWords(iso: string, now: Date = new Date(), lang?: string): s
 export function labelWords(b: Pick<MetricBlock, "source" | "asOf">, now: Date = new Date(), lang?: string): string {
   if (!isEnglishDeck(lang)) {
     const day = dayInLanguage(b.asOf, lang!, now);
-    if (b.source.kind === "connected" && b.source.connector) return `${b.source.connector}, ${day}`;
-    if (b.source.kind !== "typed") return `YouGrow, ${day}`;
-    return b.source.from ? `${b.source.from}, ${day}` : day;
+    if (b.source.kind === "connected" && b.source.connector) return joinInLanguage([b.source.connector, day], lang!);
+    if (b.source.kind !== "typed") return joinInLanguage(["YouGrow", day], lang!);
+    return joinInLanguage([b.source.from ?? "", day], lang!);
   }
   const day = dayWords(b.asOf, now);
   if (b.source.kind === "connected" && b.source.connector) return `${LABEL_WORDS.seen}, ${LABEL_WORDS.from(b.source.connector)}, ${day}`;
   if (b.source.kind !== "typed") return `${LABEL_WORDS.seen}, ${day}`;
   return b.source.from ? `${LABEL_WORDS.typed}, from ${b.source.from}, ${day}` : `${LABEL_WORDS.typed}, ${day}`;
+}
+
+/** A big number's caption: its name and period ("Sign-ups a week, 12 weeks to 26 Nov"). Another language leaves an empty part out and joins with its own comma. */
+export function captionWords(b: Pick<MetricBlock, "name" | "periodWords">, lang?: string): string {
+  if (!isEnglishDeck(lang)) return joinInLanguage([b.name, b.periodWords ?? ""], lang!);
+  return b.periodWords ? `${b.name}, ${b.periodWords}` : b.name;
+}
+
+/** The last slide's footer: "Version 4, 26 Nov"; another language, no English: "v4, 26 nov.". */
+export function footerWords(n: number, at: string, now: Date = new Date(), lang?: string): string {
+  if (!isEnglishDeck(lang)) return joinInLanguage([`v${n}`, dayInLanguage(at, lang!, now)], lang!);
+  return STUDIO_WORDS.footer(n, dayWords(at, now));
+}
+
+/**
+ * A lender pack's two headings on the ask slide. In another language they are the ones the draft
+ * wrote in it (DeckWords), and a heading it left out is empty, so the slide doesn't show it.
+ */
+export function lenderHeads(lang?: string, words?: DeckWords | null): { useOfFunds: string; repayment: string } {
+  if (isEnglishDeck(lang)) return { useOfFunds: SECTION_LABEL.use_of_funds, repayment: SECTION_LABEL.repayment };
+  return { useOfFunds: words?.useOfFunds ?? "", repayment: words?.repayment ?? "" };
 }
 
 /** The last full calendar month before `now`, in UTC: "2026-10" on 26 Nov 2026. */

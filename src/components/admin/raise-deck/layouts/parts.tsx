@@ -2,8 +2,8 @@ import type { CSSProperties, ReactNode } from "react";
 import type { DeckTheme } from "@/lib/raise/docs/theme";
 import { isPending } from "@/lib/raise/docs/edit";
 import { chartSeries, isSeriesBlock } from "@/lib/raise/docs/layouts";
-import { labelWords, renderText } from "@/lib/raise/docs/text";
-import type { DeckAudience, DeckStage, MetricBlock, Slide } from "@/lib/raise/docs/types";
+import { captionWords, labelWords, renderText } from "@/lib/raise/docs/text";
+import type { DeckAudience, DeckStage, DeckWords, MetricBlock, Slide } from "@/lib/raise/docs/types";
 import { LABEL_WORDS } from "@/lib/raise/docs/words";
 
 /**
@@ -25,6 +25,10 @@ export interface LayoutProps {
   now: Date;
   /** CONNECTOR_MONTHS_ENABLED: a chart draws the longest run of its number. */
   monthRows: boolean;
+  /** The deck's language (RAISE_DECK_LANGUAGES_ENABLED); left out, English. */
+  language?: string;
+  /** A deck in another language: the words its slides show outside their own text (a lender pack's ask headings). */
+  languageWords?: DeckWords | null;
 }
 
 /** The slide's text with its numbers in. */
@@ -89,9 +93,9 @@ export function Points({ theme, points, size = 28 }: { theme: DeckTheme; points:
 }
 
 /** Where a number came from, with its date, or that it fills when the slide is saved. */
-export function blockLabel(b: MetricBlock, now: Date): string {
+export function blockLabel(b: MetricBlock, now: Date, lang?: string): string {
   if (isPending(b)) return LABEL_WORDS.fillsOnSave;
-  const label = labelWords(b, now);
+  const label = labelWords(b, now, lang);
   return b.source.saidInChat ? `${label}, ${LABEL_WORDS.saidInChat}` : label;
 }
 
@@ -99,12 +103,12 @@ export function blockLabel(b: MetricBlock, now: Date): string {
  * A number shown large: its figure, its name and where it came from. "said in chat" is for the
  * studio: Present and the PDF show only the label ("Typed by you, 26 Nov").
  */
-export function BigBlock({ theme, block, now, mode, size = 96 }: { theme: DeckTheme; block: MetricBlock; now: Date; mode: SlideMode; size?: number }) {
+export function BigBlock({ theme, block, now, mode, size = 96, lang }: { theme: DeckTheme; block: MetricBlock; now: Date; mode: SlideMode; size?: number; lang?: string }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
       <span style={{ ...headingStyle(theme, size), color: theme.accentText, lineHeight: 1 }}>{block.display || "…"}</span>
-      <span style={bodyStyle(theme, 24)}>{block.periodWords ? `${block.name}, ${block.periodWords}` : block.name}</span>
-      <span style={bodyStyle(theme, 18, true)}>{mode === "edit" ? blockLabel(block, now) : labelWords(block, now)}</span>
+      <span style={bodyStyle(theme, 24)}>{captionWords(block, lang)}</span>
+      <span style={bodyStyle(theme, 18, true)}>{mode === "edit" ? blockLabel(block, now, lang) : labelWords(block, now, lang)}</span>
     </div>
   );
 }

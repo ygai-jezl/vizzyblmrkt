@@ -7,6 +7,7 @@ import { talkTime } from "@/lib/raise/docs/text";
 import type { DeckAudience, PackLine, Slide } from "@/lib/raise/docs/types";
 import { CHECKS_TAB, SLIDE_RULES, SOURCE_LABEL_WORDS, STUDIO_WORDS } from "@/lib/raise/docs/words";
 import { blockLabel } from "./layouts/parts";
+import { chipName } from "./NumberChip";
 
 export type SideTab = "slide" | "sources" | "checks" | "talk";
 export const SIDE_TABS: SideTab[] = ["slide", "sources", "checks", "talk"];
@@ -15,6 +16,8 @@ export interface SideTabsProps {
   slide: Slide;
   audience: DeckAudience;
   checks: Check[];
+  /** A deck in another language: each check that couldn't read it, in plain words (DeckView.unchecked). */
+  unchecked?: readonly string[];
   sources: PackLine[];
   talk: { slide: { words: number; seconds: number }; deck: { words: number; seconds: number } };
   now: Date;
@@ -53,7 +56,7 @@ export function SideTabs({ initial = "slide", ...rest }: SideTabsProps) {
 }
 
 /** One tab's body. No hooks. */
-export function TabBody({ tab, slide, audience, checks, sources, talk, now, onRehearse, onFix }: Omit<SideTabsProps, "initial"> & { tab: SideTab }) {
+export function TabBody({ tab, slide, audience, checks, unchecked = [], sources, talk, now, onRehearse, onFix }: Omit<SideTabsProps, "initial"> & { tab: SideTab }) {
   if (tab === "slide") {
     return (
       <ul className="space-y-2 text-sm">
@@ -87,7 +90,7 @@ export function TabBody({ tab, slide, audience, checks, sources, talk, now, onRe
           <li key={b.id} className="space-y-0.5">
             <span className="block text-xs font-medium text-neutral-500">{blockLabel(b, now)}</span>
             <span>
-              {b.name}
+              {chipName(b)}
               {b.display ? `: ${b.display}` : ""}
             </span>
           </li>
@@ -127,6 +130,15 @@ export function TabBody({ tab, slide, audience, checks, sources, talk, now, onRe
               ))}
             </ul>
           </div>
+        ) : null}
+        {unchecked.length ? (
+          <ul data-unchecked className="space-y-2">
+            {unchecked.map((u) => (
+              <li key={u} className="rounded-md border border-neutral-300 bg-neutral-50 p-2 dark:border-neutral-700 dark:bg-neutral-900">
+                {u}
+              </li>
+            ))}
+          </ul>
         ) : null}
         <p className="text-xs text-neutral-500">{CHECKS_TAB.line}</p>
       </div>

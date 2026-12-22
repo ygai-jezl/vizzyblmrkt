@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { NewDeckEvidence } from "@/lib/raise/docs/adminApi";
+import type { LanguageChoice } from "@/lib/raise/docs/deckLanguages";
 import type { EvidenceViewRow } from "@/lib/raise/docs/evidenceView";
 import { raiseDocHref } from "@/lib/raise/docs/paths";
 import type { OutlineId } from "@/lib/raise/docs/types";
@@ -20,10 +21,13 @@ const OUTLINE_OF: Record<Choice, OutlineId> = { pre_seed: "investor_pre_seed", s
  * drafts version 1 and the studio opens on it. When Vizzy couldn't write the words, the outline is
  * saved and the studio says so. With RAISE_NUMBERS_ENABLED, "What we can show" sits under the
  * choices; a tool connected or shared in another tab shows here once this tab gets focus back.
+ * With RAISE_DECK_LANGUAGES_ENABLED and a brand language other than English, a Language row starts
+ * on the brand's default and lists its other languages and English.
  */
-export function NewDeckForm({ evidence = null }: { evidence?: NewDeckEvidence | null }) {
+export function NewDeckForm({ evidence = null, languages = null }: { evidence?: NewDeckEvidence | null; languages?: readonly LanguageChoice[] | null }) {
   const router = useRouter();
   const [choice, setChoice] = useState<Choice>("pre_seed");
+  const [language, setLanguage] = useState(() => languages?.find((l) => l.isDefault)?.code ?? languages?.[0]?.code ?? "");
   const [brief, setBrief] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,7 +46,7 @@ export function NewDeckForm({ evidence = null }: { evidence?: NewDeckEvidence | 
     setBusy(true);
     setError(null);
     const body = choice === "lender" ? { audience: "lender" as const } : { audience: "investor" as const, stage: choice };
-    const r = await newDeck({ ...body, ...(brief.trim() ? { brief: brief.trim() } : {}) });
+    const r = await newDeck({ ...body, ...(brief.trim() ? { brief: brief.trim() } : {}), ...(languages && language ? { language } : {}) });
     if (r.ok && r.data.doc) {
       const href = raiseDocHref(r.data.doc.id);
       router.push(r.data.drafted === false ? `${href}?outline=1` : href);
@@ -79,6 +83,27 @@ export function NewDeckForm({ evidence = null }: { evidence?: NewDeckEvidence | 
       </fieldset>
       {evidence ? <WhatWeCanShow view={evidence.byOutline[OUTLINE_OF[choice]]} noProfile={evidence.noProfile} onWhere={setWhere} /> : null}
       <WhereItLives row={where} onClose={() => setWhere(null)} />
+      {languages ? (
+        <div className="space-y-1">
+          <label htmlFor="raise-language" className="block text-sm font-medium">
+            {LIST_WORDS.language}
+          </label>
+          <select
+            id="raise-language"
+            value={language}
+            onChange={(e) => setLanguage(e.target.value)}
+            disabled={busy}
+            className="rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+          >
+            {languages.map((l) => (
+              <option key={l.code} value={l.code}>
+                {l.isDefault ? LIST_WORDS.languageDefault(l.name) : l.name}
+              </option>
+            ))}
+          </select>
+          <p className="text-xs text-neutral-500">{LIST_WORDS.languageLine}</p>
+        </div>
+      ) : null}
       <div className="space-y-1">
         <label htmlFor="raise-brief" className="block text-sm font-medium">
           {LIST_WORDS.brief}

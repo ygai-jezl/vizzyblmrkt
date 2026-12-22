@@ -397,10 +397,10 @@
             "url": "https://app.example.test/help/page-visits"
           },
           {
-            "page": "build-in-antigravity",
-            "title": "Build your page in Antigravity",
-            "summary": "Build an idea's page in Antigravity with the YouGrow plugin: one key for your brand, your look and waitlist in the page, and its results back in YouGrow.",
-            "url": "https://app.example.test/help/build-in-antigravity"
+            "page": "build-in-your-editor",
+            "title": "Build your page in your editor",
+            "summary": "Build an idea's page in Antigravity, Claude Code, Grok Build or VS Code with the YouGrow plugin: one key for your brand, your look and waitlist in the page, and its results back in YouGrow.",
+            "url": "https://app.example.test/help/build-in-your-editor"
           },
           {
             "page": "programmes-and-knowledge",

@@ -54,11 +54,16 @@ describe("the routes a Work key opens", () => {
       expect(src.match(/return handleSitesMcp\(req\);/g)).toHaveLength(3);
       // Behind it, the key's own gate with Sites as the need, and nothing read from the request but the key and the address.
       const server = readFileSync(join(process.cwd(), "src", "lib", "sites", "mcp", "server.ts"), "utf8");
-      expect(server).toContain('openKeyCall(req, deps, { readBody: true, need: "sites" })');
+      // A sign in token (website builder 9) is taken for Sites only.
+      expect(server).toContain('openKeyCall(req, deps, { readBody: true, need: "sites", signIn: "sites" })');
       for (const banned of ["@/lib/auth/session", "getAdminContext", "x-tenant", "tenantId"]) expect(server).not.toContain(banned);
     } else if (file.includes(`${sep}mcp${sep}`)) {
       expect(handlers.sort()).toEqual(["DELETE", "GET", "POST"]);
       expect(src.match(/return handleWorkMcp\(req\);/g)).toHaveLength(3);
+      // Of Work's doors only the MCP server takes a sign in token (website builder 9): the REST reads and the hook take keys only.
+      const http = readFileSync(join(process.cwd(), "src", "lib", "work", "keys", "http.ts"), "utf8");
+      expect(http.match(/signIn: true/g)).toHaveLength(1);
+      expect(http).toContain("session: sent && MCP_SESSION_ID.test(sent) ? sent : null, signIn: true });");
     } else if (file.includes(EVENTS)) {
       // The hook's door: session events and nothing else.
       expect(handlers).toEqual(["POST"]);

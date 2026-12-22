@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createWorkKey, getWorkKey, revokeWorkKey } from "@/lib/tenant";
+import { widenSignInConnection } from "@/lib/tenant/workKeys";
 import type { LiveAccount } from "@/lib/auth/liveAccount";
 import { isLoopsOperator } from "@/lib/loops/operators";
 import { workScopeFor } from "../scope";
 import { LUMEN_EU, LUMEN_US, NINA, ORG, OTHER_ORG, SAM } from "../testing/fixtures";
 import { LEO, makeWorld, T0, type World } from "../testing/world";
 import { __resetWorkKeyCaches, authenticateWorkKey, forgetWorkKey, noteWorkKeyUse, type WorkKeyAuthDeps } from "./auth";
-import { storedKey } from "../testing/keys";
+import { storedConnection, storedKey, storedToken } from "../testing/keys";
+import { REFRESH_TOKEN_PREFIX, newSecret } from "@/lib/oauth/types";
 import { newWorkKey, workKeyChecksum, workKeyHash, workKeyHint } from "./token";
 import type { WorkKey } from "./types";
 
@@ -224,5 +226,112 @@ describe("Work's view through a key", () => {
     expect(moved).toMatchObject({ organisationId: OTHER_ORG, view: "brand" });
     expect(moved.brands.map((b) => b.id)).toEqual([LUMEN_EU]);
     expect(await getWorkKey(key.id, w.control)).toEqual(key);
+  });
+});
+
+describe("a sign in token (website builder 9)", () => {
+  beforeEach(() => {
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("WORK_KEYS_ENABLED", "true");
+    vi.stubEnv("SITES_MCP_ENABLED", "true");
+    vi.stubEnv("MCP_SIGN_IN_ENABLED", "true");
+  });
+  const tokenReads = () => w.control.collectionCalls("oauth_tokens");
+  const SIGNED_OUT = { ok: false, status: 401, error: "sign_in_ended", message: "This app's sign in has ended, or it was disconnected on Work keys. Sign in again from the app." };
+
+  it("acts as the connection's person on the server the token is for, and says it came by sign in", async () => {
+    const { header, key } = await storedConnection(w.control, SAM, LUMEN_US, "sites");
+    const r = await authenticateWorkKey(header, deps, { signIn: "sites" });
+    expect(r).toMatchObject({ ok: true, via: "sign_in", key: { id: key.id } });
+    if (!r.ok) throw new Error("refused");
+    expect(r.ctx).toEqual({ tenantId: LUMEN_US, region: "us", userId: SAM, role: "member", source: "work_key" });
+    // A key still says it came by key.
+    expect(await authenticateWorkKey((await aKey(NINA, LUMEN_US)).header, deps, { signIn: "sites" })).toMatchObject({ ok: true, via: "key" });
+  });
+
+  it("refuses a token for the other server", async () => {
+    const { header } = await storedConnection(w.control, NINA, LUMEN_US, "sites");
+    expect(await authenticateWorkKey(header, deps, { signIn: "work" })).toEqual(SIGNED_OUT);
+  });
+
+  it("is a string that isn't a key, reading nothing, while the switch is off or the door takes keys only", async () => {
+    const { header } = await storedConnection(w.control, NINA, LUMEN_US, "sites");
+    const reads = tokenReads();
+    expect(await authenticateWorkKey(header, deps)).toMatchObject({ ok: false, status: 401, error: "key_invalid" });
+    vi.stubEnv("MCP_SIGN_IN_ENABLED", "false");
+    expect(await authenticateWorkKey(header, deps, { signIn: "sites" })).toMatchObject({ ok: false, status: 401, error: "key_invalid" });
+    expect(tokenReads()).toBe(reads);
+  });
+
+  it("refuses an unknown token, an expired one, a refresh token and one shaped wrong, all the same", async () => {
+    const { key } = await storedConnection(w.control, NINA, LUMEN_US, "sites");
+    const unknown = `Bearer ${newSecret("yga_")}`;
+    const expired = `Bearer ${await storedToken(w.control, key.id, "sites", { expiresAt: "2026-11-20T08:59:59.000Z" })}`;
+    const refreshKind = `Bearer ${await storedToken(w.control, key.id, "sites", { kind: "refresh" })}`;
+    for (const header of [unknown, expired, refreshKind]) expect(await authenticateWorkKey(header, deps, { signIn: "sites" })).toEqual(SIGNED_OUT);
+    // A refresh token's own shape is no token to call with, so it's a string that isn't a key.
+    expect(await authenticateWorkKey(`Bearer ${newSecret(REFRESH_TOKEN_PREFIX)}`, deps, { signIn: "sites" })).toMatchObject({ error: "key_invalid" });
+  });
+
+  it("refuses a token that names a key rather than a connection, or another app's connection", async () => {
+    const plain = await aKey(NINA, LUMEN_US, { permissions: ["work", "sites"] });
+    const onKey = `Bearer ${await storedToken(w.control, plain.key.id, "sites")}`;
+    expect(await authenticateWorkKey(onKey, deps, { signIn: "sites" })).toEqual(SIGNED_OUT);
+    const { key } = await storedConnection(w.control, NINA, LUMEN_US, "sites");
+    const otherApp = `Bearer ${await storedToken(w.control, key.id, "sites", { clientId: "https://other.example.test/client.json" })}`;
+    expect(await authenticateWorkKey(otherApp, deps, { signIn: "sites" })).toEqual(SIGNED_OUT);
+  });
+
+  it("stops within a minute of a disconnect on another instance, and at once on this one", async () => {
+    const { header, key } = await storedConnection(w.control, NINA, LUMEN_US, "sites");
+    expect(await authenticateWorkKey(header, deps, { signIn: "sites" })).toMatchObject({ ok: true });
+    await revokeWorkKey(key.id, { by: NINA, why: "not_needed", at: T0 }, w.control);
+    w.at("2026-11-20T09:00:30.000Z");
+    expect(await authenticateWorkKey(header, deps, { signIn: "sites" })).toMatchObject({ ok: true });
+    w.at("2026-11-20T09:01:01.000Z");
+    expect(await authenticateWorkKey(header, deps, { signIn: "sites" })).toEqual(SIGNED_OUT);
+
+    const next = await storedConnection(w.control, NINA, LUMEN_US, "sites");
+    expect(await authenticateWorkKey(next.header, deps, { signIn: "sites" })).toMatchObject({ ok: true });
+    await revokeWorkKey(next.key.id, { by: NINA, why: "not_needed", at: T0 }, w.control);
+    forgetWorkKey(next.key.id);
+    expect(await authenticateWorkKey(next.header, deps, { signIn: "sites" })).toEqual(SIGNED_OUT);
+  });
+
+  it("ends with its connection's year, and a token outliving it is refused", async () => {
+    const { header } = await storedConnection(w.control, NINA, LUMEN_US, "sites", { key: { expiresAt: "2026-11-20T09:30:00.000Z" } });
+    expect(await authenticateWorkKey(header, deps, { signIn: "sites" })).toMatchObject({ ok: true });
+    w.at("2026-11-20T09:30:00.000Z");
+    expect(await authenticateWorkKey(header, deps, { signIn: "sites" })).toEqual(SIGNED_OUT);
+  });
+
+  it("takes a token for a server the connection was just joined to, though the connection was cached before", async () => {
+    const { header, key } = await storedConnection(w.control, NINA, LUMEN_US, "sites");
+    expect(await authenticateWorkKey(header, deps, { signIn: "sites" })).toMatchObject({ ok: true });
+    await widenSignInConnection(key.id, { permissions: ["work", "sites"], access: "read_write" }, w.control);
+    const work = `Bearer ${await storedToken(w.control, key.id, "work")}`;
+    expect(await authenticateWorkKey(work, deps, { signIn: "work" })).toMatchObject({ ok: true, via: "sign_in" });
+    // A token for a server the connection doesn't open is refused, read fresh or not.
+    const lone = await storedConnection(w.control, NINA, LUMEN_US, "sites");
+    const stray = `Bearer ${await storedToken(w.control, lone.key.id, "work")}`;
+    expect(await authenticateWorkKey(stray, deps, { signIn: "work" })).toEqual(SIGNED_OUT);
+  });
+
+  it("checks the person and the brand live, as for a key", async () => {
+    const { header } = await storedConnection(w.control, SAM, LUMEN_US, "sites");
+    accounts[SAM] = { disabled: true, tenantId: null, role: null };
+    expect(await authenticateWorkKey(header, deps, { signIn: "sites" })).toMatchObject({ ok: false, status: 401, error: "account_disabled" });
+    __resetWorkKeyCaches();
+    accounts[SAM] = null;
+    w.control.seed("tenant_users", `${SAM}_${LUMEN_US}`, { userId: "uid_nobody", tenantId: "ten_none", role: "member", joinedAt: T0 });
+    expect(await authenticateWorkKey(header, deps, { signIn: "sites" })).toMatchObject({ ok: false, status: 403, error: "not_on_team" });
+  });
+
+  it("acts only in the brand the person allowed", async () => {
+    const eu = await storedConnection(w.control, LEO, LUMEN_EU, "sites");
+    const r = await authenticateWorkKey(eu.header, deps, { signIn: "sites" });
+    if (!r.ok) throw new Error("refused");
+    expect(r.ctx.tenantId).toBe(LUMEN_EU);
+    expect(r.brand.id).toBe(LUMEN_EU);
   });
 });

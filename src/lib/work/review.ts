@@ -12,7 +12,7 @@ import { planLinkStates, versionWords, type PlanLinkState } from "./buildGate";
 import { decisionDraftHref, type DecisionDraft } from "./draft";
 import { isWorkKeysEnabled } from "./flags";
 import { keyWhoOf } from "./keys/names";
-import { isExpiringWorkKey, isLiveWorkKey, recordsSessions, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, type WorkKey } from "./keys/types";
+import { isExpiringWorkKey, isLiveWorkKey, isSignInConnection, recordsSessions, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, type WorkKey } from "./keys/types";
 import { antigravityHookLine, hookAlertDetail, hookAlertTitle, hookUpdateLine } from "./sessions/transcriptWords";
 import { platformOrigin } from "@/lib/platform/origin";
 import { planPageHref } from "./planView";
@@ -435,8 +435,9 @@ async function ownKeyItems(scope: WorkScope, deps: WorkDeps): Promise<ReviewItem
     .sort((a, b) => b.hook!.at.localeCompare(a.hook!.at))
     .map((k) => workHookItem(k, brandIn(scope, k.brandId)!.timeZone))
     .filter((i): i is ReviewItem => i !== null);
+  // An app that signed in (website builder 9) signs in again from the app: there's no key to make.
   const expiring = keys
-    .filter((k) => isExpiringWorkKey(k, now))
+    .filter((k) => isExpiringWorkKey(k, now) && !isSignInConnection(k))
     .sort((a, b) => a.expiresAt.localeCompare(b.expiresAt))
     .map((k) => workKeyExpiringItem(k, brandIn(scope, k.brandId)!.timeZone));
   return [...hooks, ...expiring];

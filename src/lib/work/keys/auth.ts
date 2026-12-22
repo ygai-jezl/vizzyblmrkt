@@ -1,10 +1,13 @@
 import { getTenantById, getTenantMembership, getWorkKey, touchWorkKey, type TenantContext } from "@/lib/tenant";
+import { getOAuthToken } from "@/lib/tenant/oauthTokens";
 import type { FirestoreLike } from "@/lib/tenant/types";
+import { ACCESS_TOKEN_PREFIX, fingerprint, isSecretShape, type OAuthToken, type SignInServer } from "@/lib/oauth/types";
 import { liveAccountOf, type LiveAccount, type LiveAccountLookup } from "@/lib/auth/liveAccount";
 import type { Tenant } from "@/lib/types/tenant";
 import type { TenantRole } from "@/lib/types/tenantUser";
+import { isMcpSignInEnabled } from "../flags";
 import { bearerOf, checkWorkKeySecret, parseWorkKey } from "./token";
-import { type WorkKey } from "./types";
+import { keyOpens, type WorkKey } from "./types";
 import { WORK_KEY_MESSAGES, type WorkKeyRefusal } from "./words";
 
 /**
@@ -25,6 +28,14 @@ import { WORK_KEY_MESSAGES, type WorkKeyRefusal } from "./words";
  *
  * The answer is a TenantContext with `source: "work_key"`, the person's user id and role, and no
  * address: a key's context is never a loops operator's (isLoopsOperator needs a verified address).
+ *
+ * An app that signed in (website builder 9) sends a token to call with in place of a key, and only
+ * to an MCP server that asks for it (`signIn`), while MCP_SIGN_IN_ENABLED is on. The token is
+ * looked up by its fingerprint (cached as a key is), must be for that server and unexpired, then
+ * its connection, a Work key record with `signIn`, is read through the key cache and checked as a
+ * key is from step 4 on. Every token refusal is sign_in_ended, so nobody learns which tokens exist.
+ * With the switch off, or on a door that takes keys only, a token is refused as any string that
+ * isn't a key is.
  * The limits come after this (the gate, src/lib/work/keys/http.ts), so a bad secret never uses up a
  * real key's allowance. Throws when the control plane or Auth can't be read: the caller answers 503.
  */
@@ -34,6 +45,8 @@ const UNKNOWN_KEY_CACHE_MS = 10_000;
 const MAX_CACHE_ENTRIES = 5_000;
 
 const keyCache = new Map<string, { key: WorkKey | null; until: number }>();
+/** Sign in tokens to call with, by fingerprint, cached as keys are. */
+const tokenCache = new Map<string, { token: OAuthToken | null; until: number }>();
 /** Each person's account as Auth gave it, by user id, cached as long as a key. */
 const accountCache = new Map<string, { account: LiveAccount | null; until: number }>();
 
@@ -54,6 +67,7 @@ export function forgetWorkKey(keyId: string): void {
 export function __resetWorkKeyCaches(): void {
   keyCache.clear();
   accountCache.clear();
+  tokenCache.clear();
 }
 
 export interface WorkKeyAuthDeps {
@@ -66,11 +80,13 @@ export interface WorkKeyAuthDeps {
 export type WorkKeyAuthStatus = 401 | 403;
 
 export type WorkKeyAuth =
-  | { ok: true; key: WorkKey; brand: Tenant; ctx: TenantContext }
+  /** `via`: a key, or a token an app got by signing in. */
+  | { ok: true; key: WorkKey; brand: Tenant; ctx: TenantContext; via: "key" | "sign_in" }
   | { ok: false; status: WorkKeyAuthStatus; error: WorkKeyRefusal; message: string };
 
-const STATUS: Record<"key_invalid" | "key_expired" | "key_revoked" | "account_disabled" | "not_on_team" | "brand_unavailable", WorkKeyAuthStatus> = {
+const STATUS: Record<"key_invalid" | "key_expired" | "key_revoked" | "account_disabled" | "not_on_team" | "brand_unavailable" | "sign_in_ended", WorkKeyAuthStatus> = {
   key_invalid: 401,
+  sign_in_ended: 401,
   key_expired: 401,
   key_revoked: 401,
   account_disabled: 401,
@@ -117,9 +133,57 @@ async function roleOn(userId: string, brandId: string, nowMs: number, deps: Work
   return { ok: true, role: account.role ?? "member" };
 }
 
-/** An `Authorization` header to the key, its live brand and a context that acts as its person. */
-export async function authenticateWorkKey(authorization: string | null, deps: WorkKeyAuthDeps = {}): Promise<WorkKeyAuth> {
-  const parts = parseWorkKey(bearerOf(authorization));
+async function tokenById(id: string, nowMs: number, db?: FirestoreLike): Promise<OAuthToken | null> {
+  const hit = tokenCache.get(id);
+  if (hit && hit.until > nowMs) return hit.token;
+  const token = await getOAuthToken(id, db);
+  if (!tokenCache.has(id) && tokenCache.size >= MAX_CACHE_ENTRIES) {
+    const oldest = tokenCache.keys().next().value;
+    if (oldest !== undefined) tokenCache.delete(oldest);
+  }
+  tokenCache.set(id, { token, until: nowMs + (token ? KEY_CACHE_MS : UNKNOWN_KEY_CACHE_MS) });
+  return token;
+}
+
+/** Steps 5 and 6 for a key or a connection: its brand, then its person's place there, read live. */
+async function actingAs(key: WorkKey, now: Date, deps: WorkKeyAuthDeps, via: "key" | "sign_in"): Promise<WorkKeyAuth> {
+  const brand = await getTenantById(key.brandId, deps.controlDb);
+  if (!brand || brand.status === "suspended") return refused("brand_unavailable");
+  const place = await roleOn(key.userId, brand.id, now.getTime(), deps);
+  if (!place.ok) return refused(place.why);
+  return { ok: true, key, brand, ctx: { tenantId: brand.id, region: brand.region, userId: key.userId, role: place.role, source: "work_key" }, via };
+}
+
+/**
+ * A sign in token for `server`, to its connection. A connection cached before it was joined to
+ * this server is read again once, so a second server's token works on every instance at once.
+ */
+async function authenticateSignIn(bearer: string, server: SignInServer, now: Date, deps: WorkKeyAuthDeps): Promise<WorkKeyAuth> {
+  const nowMs = now.getTime();
+  const token = await tokenById(fingerprint(bearer), nowMs, deps.controlDb);
+  if (!token || token.kind !== "access" || token.server !== server || Date.parse(token.expiresAt) <= nowMs) return refused("sign_in_ended");
+  let key = await keyById(token.grantId, nowMs, deps.controlDb);
+  if (key && !keyOpens(key, server)) {
+    key = await getWorkKey(token.grantId, deps.controlDb);
+    remember(token.grantId, key, nowMs + (key ? KEY_CACHE_MS : UNKNOWN_KEY_CACHE_MS));
+  }
+  if (!key || !key.signIn || key.signIn.client !== token.clientId || key.revokedAt !== null || key.hash === "" || Date.parse(key.expiresAt) <= nowMs || !keyOpens(key, server)) {
+    return refused("sign_in_ended");
+  }
+  return actingAs(key, now, deps, "sign_in");
+}
+
+/**
+ * An `Authorization` header to the key, its live brand and a context that acts as its person. With
+ * `signIn`, an MCP server's own name, a sign in token for that server is taken too while
+ * MCP_SIGN_IN_ENABLED is on.
+ */
+export async function authenticateWorkKey(authorization: string | null, deps: WorkKeyAuthDeps = {}, o: { signIn?: SignInServer } = {}): Promise<WorkKeyAuth> {
+  const bearer = bearerOf(authorization);
+  if (o.signIn && isSecretShape(bearer, ACCESS_TOKEN_PREFIX) && isMcpSignInEnabled()) {
+    return authenticateSignIn(bearer, o.signIn, (deps.now ?? (() => new Date()))(), deps);
+  }
+  const parts = parseWorkKey(bearer);
   if (!parts) return refused("key_invalid");
   const now = (deps.now ?? (() => new Date()))();
   const key = await keyById(parts.keyId, now.getTime(), deps.controlDb);
@@ -128,12 +192,7 @@ export async function authenticateWorkKey(authorization: string | null, deps: Wo
   if (secret === "wrong") return refused("key_invalid");
   if (secret === "revoked" || key.revokedAt !== null) return refused("key_revoked");
   if (Date.parse(key.expiresAt) <= now.getTime()) return refused("key_expired");
-
-  const brand = await getTenantById(key.brandId, deps.controlDb);
-  if (!brand || brand.status === "suspended") return refused("brand_unavailable");
-  const place = await roleOn(key.userId, brand.id, now.getTime(), deps);
-  if (!place.ok) return refused(place.why);
-  return { ok: true, key, brand, ctx: { tenantId: brand.id, region: brand.region, userId: key.userId, role: place.role, source: "work_key" } };
+  return actingAs(key, now, deps, "key");
 }
 
 /**

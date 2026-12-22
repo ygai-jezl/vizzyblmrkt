@@ -18,6 +18,9 @@ import { authenticateWorkKey, noteWorkKeyUse } from "./auth";
 import { brandMayWriteBack } from "./service";
 import { isSessionApp, keyOpens, recordsSessions, WORK_KEY_CALL_LIMITS, type WorkKey, type WorkKeyPermission } from "./types";
 import { isSitesMcpEnabled } from "@/lib/sites/flags";
+import { issuerOf, requestOrigin, signInChallenge } from "@/lib/oauth/metadata";
+import { isSignInServerOn } from "@/lib/oauth/resources";
+import type { SignInServer } from "@/lib/oauth/types";
 import { KEY_CALL_MESSAGES, type KeyCallRefusal } from "./words";
 
 /**
@@ -42,8 +45,12 @@ import { KEY_CALL_MESSAGES, type KeyCallRefusal } from "./words";
  * 9. Then Work's scope with the coding agent as its actor, and the tool, which checks the plan
  *    feature on writes and its own limits (src/lib/work/keyTools.ts).
  *
+ * An app that signed in (website builder 9, MCP_SIGN_IN_ENABLED) calls the MCP doors with a token
+ * instead of a key; the REST reads and the hook take keys only. While a server takes sign in, its
+ * 401 says where its public document is (RFC 9728), so an app with no token knows to sign in.
+ *
  * Every call writes one log line, work_key_call, with the key id, the organisation, the tool, the
- * status and the time taken: no task text and no address. Answers are never cached and take no
+ * status, how it came (`via`: key or sign_in) and the time taken: no task text and no address. Answers are never cached and take no
  * CORS: they are for coding apps and scripts on a person's own computer.
  *
  * The hook's door (POST /api/v2/work/sessions/events, decision 17 v3) goes through the same gate,
@@ -82,11 +89,14 @@ const said = (error: KeyCallRefusal, status: number, headers: Record<string, str
  * carries the body it already read. REST reads and the hook keep the 403.
  */
 type Refused = { ok: false; response: Response; keyId: string | null; organisationId: string | null; closed?: { why: "no_work" | "no_sites"; body: string } };
-type Opened = { ok: true; call: KeyToolCall; body: string; organisationId: string };
+type Opened = { ok: true; call: KeyToolCall; body: string; organisationId: string; via: Via };
 type Gate = Opened | Refused;
 
+/** How a call came: with a key, or a token an app got by signing in. */
+type Via = "key" | "sign_in";
+
 /** A key's call past steps 2 to 8: the key, its brand, the tenant it acts in, and the body read. */
-export type OpenedKeyCall = { ok: true; key: WorkKey; brand: Tenant; ctx: TenantContext; body: string; organisationId: string };
+export type OpenedKeyCall = { ok: true; key: WorkKey; brand: Tenant; ctx: TenantContext; body: string; organisationId: string; via: Via };
 
 const refusedAt = (response: Response, keyId: string | null = null, organisationId: string | null = null, closed?: Refused["closed"]): Refused => ({ ok: false, response, keyId, organisationId, ...(closed ? { closed } : {}) });
 
@@ -104,10 +114,21 @@ export function keyAccessOf(key: WorkKey, brand: Tenant, deps: WorkKeyHttpDeps):
 }
 
 /**
- * Steps 2 to 8 of the gate, then what the key opens (the switch and the method are the caller's
- * first check). Shared by Work's doors and the Sites server.
+ * The 401's challenge. While `server` takes sign in, it names the server's public document (RFC
+ * 9728) and its scope, and says the token sent was refused when one was; otherwise today's realm.
  */
-export async function openKeyCall(req: Request, deps: WorkKeyHttpDeps, o: { readBody: boolean; need: WorkKeyPermission }): Promise<OpenedKeyCall | Refused> {
+export function unauthorizedHeader(req: Request, server: SignInServer | undefined): string {
+  const origin = server && isSignInServerOn(server) ? requestOrigin(req) || issuerOf(req) : "";
+  if (!server || !origin) return 'Bearer realm="YouGrow Work"';
+  return signInChallenge(server, "YouGrow Work", origin, req.headers.get("authorization") ? "invalid_token" : undefined);
+}
+
+/**
+ * Steps 2 to 8 of the gate, then what the key opens (the switch and the method are the caller's
+ * first check). Shared by Work's doors and the Sites server. `signIn` names the MCP server asking:
+ * only then is a sign in token taken in place of a key.
+ */
+export async function openKeyCall(req: Request, deps: WorkKeyHttpDeps, o: { readBody: boolean; need: WorkKeyPermission; signIn?: SignInServer }): Promise<OpenedKeyCall | Refused> {
   const blocked = sameOriginGuard(req);
   if (blocked) return refusedAt(said("bad_origin", 403));
   let body = "";
@@ -118,13 +139,13 @@ export async function openKeyCall(req: Request, deps: WorkKeyHttpDeps, o: { read
   }
   let auth: Awaited<ReturnType<typeof authenticateWorkKey>>;
   try {
-    auth = await authenticateWorkKey(req.headers.get("authorization"), { controlDb: deps.controlDb, account: deps.account, now: deps.now });
+    auth = await authenticateWorkKey(req.headers.get("authorization"), { controlDb: deps.controlDb, account: deps.account, now: deps.now }, o.signIn ? { signIn: o.signIn } : {});
   } catch (err) {
     console.error(JSON.stringify({ severity: "ERROR", message: "[work_keys] auth unavailable", error: err instanceof Error ? err.message.slice(0, 200) : "error" }));
     return refusedAt(said("unavailable", 503, { "retry-after": "5" }));
   }
-  if (!auth.ok) return refusedAt(json(auth.status, { error: auth.error, message: auth.message }, auth.status === 401 ? { "www-authenticate": 'Bearer realm="YouGrow Work"' } : {}));
-  const { key, brand, ctx } = auth;
+  if (!auth.ok) return refusedAt(json(auth.status, { error: auth.error, message: auth.message }, auth.status === 401 ? { "www-authenticate": unauthorizedHeader(req, o.signIn) } : {}));
+  const { key, brand, ctx, via } = auth;
   const organisationId = brand.organisationId ?? organisationIdFor(brand.id);
   const limit = deps.limit ?? ((s: string, c: RateLimitConfig) => isRateLimited(s, c, { db: deps.controlDb }));
   if (await limit(`key:${key.id}`, KEY_CALL_LIMIT)) return refusedAt(said("rate_limited", 429, { "retry-after": "60" }), key.id, organisationId);
@@ -133,7 +154,7 @@ export async function openKeyCall(req: Request, deps: WorkKeyHttpDeps, o: { read
     const why = o.need === "work" ? "no_work" : "no_sites";
     return refusedAt(said(why, 403), key.id, organisationId, { why, body });
   }
-  return { ok: true, key, brand, ctx, body, organisationId };
+  return { ok: true, key, brand, ctx, body, organisationId, via };
 }
 
 /**
@@ -148,11 +169,11 @@ export async function closedDoorMcp(req: Request, body: string, serverInfo: { na
   return { response: a.body === null ? new Response(null, { status: a.status, headers: a.headers }) : json(a.status, a.body, a.headers), rpcMethod: a.tool ?? a.rpcMethod ?? null };
 }
 
-/** The gate, steps 1 to 9, for Work's doors: the key must open Work. */
-async function gate(req: Request, deps: WorkKeyHttpDeps, o: { readBody: boolean; session: string | null }): Promise<Gate> {
-  const opened = await openKeyCall(req, deps, { readBody: o.readBody, need: "work" });
+/** The gate, steps 1 to 9, for Work's doors: the key must open Work. Only the MCP door takes sign in. */
+async function gate(req: Request, deps: WorkKeyHttpDeps, o: { readBody: boolean; session: string | null; signIn?: boolean }): Promise<Gate> {
+  const opened = await openKeyCall(req, deps, { readBody: o.readBody, need: "work", ...(o.signIn ? { signIn: "work" as const } : {}) });
   if (!opened.ok) return opened;
-  const { key, brand, ctx, body, organisationId } = opened;
+  const { key, brand, ctx, body, organisationId, via } = opened;
   let scoped: Awaited<ReturnType<typeof workScopeFor>>;
   try {
     scoped = await workScopeFor(ctx, deps, { actor: { kind: "coding_agent", keyId: key.id, app: key.app, session: o.session } });
@@ -165,11 +186,11 @@ async function gate(req: Request, deps: WorkKeyHttpDeps, o: { readBody: boolean;
     return refusedAt(json(403, { error: "brand_unavailable", message: "The brand this Work key was made in isn't available now, so the key has stopped." }), key.id, organisationId);
   }
   const call: KeyToolCall = { scope: scoped.scope, key, brand, deps, access: keyAccessOf(key, brand, deps) };
-  return { ok: true, call, body, organisationId: scoped.scope.organisationId };
+  return { ok: true, call, body, organisationId: scoped.scope.organisationId, via };
 }
 
-function logCall(deps: WorkKeyHttpDeps, line: { keyId: string | null; organisationId: string | null; tool: string | null; status: number; started: number }): void {
-  const out = { severity: "INFO", message: "[work_keys] call", event: "work_key_call", keyId: line.keyId, organisationId: line.organisationId, tool: line.tool, status: line.status, ms: Date.now() - line.started };
+function logCall(deps: WorkKeyHttpDeps, line: { keyId: string | null; organisationId: string | null; tool: string | null; status: number; started: number; via?: Via }): void {
+  const out = { severity: "INFO", message: "[work_keys] call", event: "work_key_call", keyId: line.keyId, organisationId: line.organisationId, tool: line.tool, status: line.status, ...(line.via ? { via: line.via } : {}), ms: Date.now() - line.started };
   (deps.log ?? ((l) => console.info(JSON.stringify(l))))(out);
 }
 
@@ -192,18 +213,30 @@ function failed(tool: string, err: unknown): KeyToolRefusal {
 }
 
 /**
+ * An MCP door's GET or DELETE with no Authorization header while the server takes sign in: the 401
+ * that tells an app where to sign in, as some apps probe with a GET first. Null otherwise.
+ */
+export function signInProbe(req: Request, server: SignInServer): Response | null {
+  if (req.method === "POST" || req.headers.get("authorization") || !isSignInServerOn(server)) return null;
+  return said("signed_out", 401, { "www-authenticate": unauthorizedHeader(req, server) });
+}
+
+/**
  * POST /api/mcp/work: the Work MCP server for a person's Work key, Streamable HTTP, stateless,
- * JSON answers only (src/lib/connectors/mcp/server.ts). GET and DELETE answer 405.
+ * JSON answers only (src/lib/connectors/mcp/server.ts). GET and DELETE answer 405, or 401 with no
+ * Authorization header while it takes sign in (signInProbe).
  */
 export async function handleWorkMcp(req: Request, deps: WorkKeyHttpDeps = {}): Promise<Response> {
   const started = Date.now();
   if (!isWorkKeysEnabled()) return said("work_off", 404);
   if (req.method !== "POST") {
+    const probe = signInProbe(req, "work");
+    if (probe) return probe;
     const a = await serveMcp({ method: req.method, header: () => null, body: "" }, { serverInfo: SERVER_INFO, instructions: "", tools: () => [], call: async () => ({ unknown: true }) });
     return json(a.status, a.body, a.headers);
   }
   const sent = req.headers.get("mcp-session-id");
-  const g = await gate(req, deps, { readBody: true, session: sent && MCP_SESSION_ID.test(sent) ? sent : null });
+  const g = await gate(req, deps, { readBody: true, session: sent && MCP_SESSION_ID.test(sent) ? sent : null, signIn: true });
   if (!g.ok) {
     if (g.closed) {
       const c = await closedDoorMcp(req, g.closed.body, SERVER_INFO, g.closed.why);
@@ -244,7 +277,7 @@ export async function handleWorkMcp(req: Request, deps: WorkKeyHttpDeps = {}): P
     },
   );
   if (used) await noteWorkKeyUse(call.key, used, deps);
-  logCall(deps, { keyId: call.key.id, organisationId: g.organisationId, tool: a.tool ?? a.rpcMethod, status: a.status, started });
+  logCall(deps, { keyId: call.key.id, organisationId: g.organisationId, tool: a.tool ?? a.rpcMethod, status: a.status, started, via: g.via });
   return a.body === null ? new Response(null, { status: a.status, headers: a.headers }) : json(a.status, a.body, a.headers);
 }
 

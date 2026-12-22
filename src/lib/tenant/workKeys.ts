@@ -114,21 +114,27 @@ export async function listWorkKeysByBrands(brandIds: readonly string[], db?: Fir
   return out.sort(newestFirst);
 }
 
+/** The most records the builds software check reads. */
+const LIVE_KEY_READ = 20;
+
 /**
  * Whether any of these brands has a key that isn't revoked and hasn't expired (K's Work slice,
- * decision 23: an organisation with one builds software). One read with limit 1: equality on
- * `revokedAt` (null) and `brandId` `in` the first 30, which Firestore serves by merging its single
- * field indexes, so no composite index; the expiry is checked on the key it finds. A key past its
- * expiry that nobody revoked can hide a live one behind it, so this can say no where a later key
- * would say yes: the lines it shows wait for the next key.
+ * decision 23: an organisation with one builds software). A connection from an app that signed in
+ * (website builder 9) isn't a key: a plant shop that connects its chat app to Sites still doesn't
+ * build software. One read of at most 20: equality on `revokedAt` (null) and `brandId` `in` the
+ * first 30, which Firestore serves by merging its single field indexes, so no composite index; the
+ * expiry is checked on the keys it finds. Keys past their expiry that nobody revoked, or
+ * connections, can hide a live key behind them, so this can say no where a later key would say yes:
+ * the lines it shows wait for the next key.
  */
 export async function hasLiveWorkKeyIn(brandIds: readonly string[], now: Date, db?: FirestoreLike): Promise<boolean> {
   const ids = [...new Set(brandIds.filter(Boolean))].slice(0, IN_CHUNK);
   if (!ids.length) return false;
-  const snap = await controlDb(db).collection(WORK_KEYS).where("brandId", "in", ids).where("revokedAt", "==", null).limit(1).get();
-  const d = snap.docs[0];
-  const key = d ? parsed(d.id, d.data()) : null;
-  return key !== null && key.revokedAt === null && key.hash !== "" && Date.parse(key.expiresAt) > now.getTime();
+  const snap = await controlDb(db).collection(WORK_KEYS).where("brandId", "in", ids).where("revokedAt", "==", null).limit(LIVE_KEY_READ).get();
+  return snap.docs.some((d) => {
+    const key = parsed(d.id, d.data());
+    return key !== null && !key.signIn && key.revokedAt === null && key.hash !== "" && Date.parse(key.expiresAt) > now.getTime();
+  });
 }
 
 export interface WorkKeyRevoke {

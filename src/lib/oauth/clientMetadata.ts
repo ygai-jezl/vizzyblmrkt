@@ -51,12 +51,23 @@ export function isClientDocumentId(value: unknown): value is string {
     return false;
   }
   if (url.protocol !== "https:" || url.port !== "" || url.username || url.password || !url.hostname) return false;
+  // A trailing dot names the same site under another spelling, so the checks on hosts could miss it.
+  if (url.hostname.endsWith(".")) return false;
   const path = value.slice(value.indexOf("//") + 2).replace(/^[^/?]*/, "").split("?")[0] ?? "";
   if (path.length <= 1) return false;
   return !path.split("/").some((seg) => {
     const plain = seg.replace(/%2e/gi, ".");
     return plain === "." || plain === "..";
   });
+}
+
+/**
+ * The rest of an app page's address after its host (path and query), as the browser sends it: any
+ * letter outside ASCII is escaped, so the Allow screen shows nothing that only looks like it.
+ */
+export function clientPagePath(clientId: string): string {
+  const url = new URL(clientId);
+  return url.pathname + url.search;
 }
 
 /**

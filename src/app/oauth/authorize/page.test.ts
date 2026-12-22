@@ -92,7 +92,7 @@ describe("/oauth/authorize", () => {
   it("opens Allow for a fresh sign in, with the app, where it sends you back and the brands", async () => {
     const el = (await page()) as { type: unknown; props: Record<string, unknown> };
     expect(el.type).toBe(AllowScreen);
-    expect(el.props).toMatchObject({ app: { name: "Example Editor", host: "editor.example.test" }, back: { host: "localhost", local: true }, server: "sites", signedInAs: "nina@lumen.example" });
+    expect(el.props).toMatchObject({ app: { name: "Example Editor", host: "editor.example.test", path: "/c.json" }, back: { host: "localhost", local: true }, server: "sites", signedInAs: "nina@lumen.example" });
     expect(openAllow).toHaveBeenCalledWith(request, home);
   });
 

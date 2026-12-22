@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { createRegisteredClient, getOAuthClient } from "@/lib/tenant/oauthClients";
 import type { FirestoreLike } from "@/lib/tenant/types";
-import { cleanAppName, findClient, isClientDocumentId, readClientDocument } from "./clientMetadata";
+import { cleanAppName, clientPagePath, findClient, isClientDocumentId, readClientDocument } from "./clientMetadata";
 import { SIGN_IN_LIMITS } from "./types";
 
 // How an app says who it is (website builder 9): its own page, read through the guard, or a
@@ -41,6 +41,7 @@ describe("an app id that is its own page's address", () => {
       "https://editor.example.test?x=1",
       "https://editor.example.test/oauth/client.json#x",
       "https://user@editor.example.test/oauth/client.json",
+      "https://editor.example.test./oauth/client.json",
       "https://editor.example.test/oauth/../client.json",
       "https://editor.example.test/oauth/./client.json",
       "https://editor.example.test/oauth/%2E%2E/client.json",
@@ -51,6 +52,13 @@ describe("an app id that is its own page's address", () => {
     ]) {
       expect(isClientDocumentId(bad), String(bad)).toBe(false);
     }
+  });
+});
+
+describe("clientPagePath", () => {
+  it("gives the path and query as the browser sends them, with letters outside ASCII escaped", () => {
+    expect(clientPagePath(ID)).toBe("/oauth/client.json");
+    expect(clientPagePath("https://editor.example.test/\u00f6/c.json?v=1")).toBe("/%C3%B6/c.json?v=1");
   });
 });
 

@@ -35,6 +35,8 @@ export interface AllowApp {
   name: string;
   /** The checked host of the app's own page; null for an app that registered itself. */
   host: string | null;
+  /** The rest of that page's address (path and query), escaped; null for an app that registered itself. */
+  path: string | null;
 }
 
 export interface AllowScreenProps {
@@ -54,9 +56,9 @@ const BOX = "rounded-lg border border-neutral-200 p-4 text-sm dark:border-neutra
 const SECONDARY_BUTTON_CLASS =
   "w-full rounded-md border border-neutral-300 px-4 py-2.5 text-sm font-medium hover:bg-neutral-50 disabled:opacity-60 dark:border-neutral-700 dark:hover:bg-neutral-900";
 
-/** The title's name for the app: its checked address when it has one, else its own name in quotes. */
+/** The title: plain for an app with a checked address (the address follows in full), else its own name in quotes. */
 function appTitle(app: AllowApp): string {
-  if (app.host) return ALLOW_WORDS.titleFrom(app.host);
+  if (app.host) return ALLOW_WORDS.titleChecked;
   return ALLOW_WORDS.title(app.name ? `“${app.name}”` : ALLOW_WORDS.unnamed);
 }
 
@@ -120,8 +122,13 @@ export function AllowScreen(props: AllowScreenProps) {
       <section className={BOX} aria-label="The app">
         {app.host ? (
           <>
-            <p className="font-medium text-emerald-700 dark:text-emerald-400">✓ {ALLOW_WORDS.checked(app.host)}</p>
+            <p className="text-xs text-neutral-500 dark:text-neutral-400">{ALLOW_WORDS.address}</p>
+            <p className="break-all font-mono">
+              <span className="font-semibold">{app.host}</span>
+              {app.path ?? ""}
+            </p>
             {app.name ? <p className="mt-2 text-neutral-600 dark:text-neutral-400">{ALLOW_WORDS.callsItself(app.name)}</p> : null}
+            <p className="mt-2 text-neutral-600 dark:text-neutral-400">{ALLOW_WORDS.addressWhy}</p>
           </>
         ) : (
           <>

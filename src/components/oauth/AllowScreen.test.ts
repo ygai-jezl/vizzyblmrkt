@@ -18,7 +18,7 @@ const { AllowScreen, RefusedScreen, SignInAgainScreen } = await import("./AllowS
 
 const REQUEST = `ygq_${"a".repeat(43)}`;
 const props = (over: Record<string, unknown> = {}) => ({
-  app: { name: "Example Editor", host: "editor.example.test" },
+  app: { name: "Example Editor", host: "editor.example.test", path: "/oauth/client.json" },
   back: { host: "localhost", local: true },
   server: "sites" as const,
   brands: [
@@ -40,12 +40,16 @@ afterEach(() => {
 });
 
 describe("Allow for an app YouGrow can check", () => {
-  it("leads with its checked address, quotes its name as its own claim, and says where it sends you back, who is signed in and what it can do", () => {
+  it("leads with its checked address in full, quotes its name as its own claim, and says where it sends you back, who is signed in and what it can do", () => {
     const h = html();
-    expect(h).toContain(ALLOW_WORDS.titleFrom("editor.example.test"));
+    expect(h).toContain(ALLOW_WORDS.titleChecked);
     expect(h).not.toContain(ALLOW_WORDS.title("Example Editor"));
-    expect(h).toContain(`✓ ${ALLOW_WORDS.checked("editor.example.test")}`);
+    expect(h).toContain(ALLOW_WORDS.address);
+    expect(h).toContain(`<span class="font-semibold">editor.example.test</span>/oauth/client.json`);
+    expect(h).not.toContain("✓ editor");
+    expect(h).not.toContain("emerald");
     expect(h).toContain(ALLOW_WORDS.callsItself("Example Editor"));
+    expect(h).toContain(ALLOW_WORDS.addressWhy);
     expect(h).toContain(ALLOW_WORDS.local);
     expect(h).toContain("Signed in as sam@example.com");
     expect(h).toContain(ALLOW_WORDS.whichBrand);
@@ -78,7 +82,7 @@ describe("Allow for an app YouGrow can check", () => {
 
 describe("Allow for an app that registered itself", () => {
   it("marks it Unverified, quotes its own name and says why", () => {
-    const h = html({ app: { name: "Page helper", host: null }, back: { host: "tools.example.test", local: false } });
+    const h = html({ app: { name: "Page helper", host: null, path: null }, back: { host: "tools.example.test", local: false } });
     expect(h).toContain(ALLOW_WORDS.title("“Page helper”"));
     expect(h).toContain(ALLOW_WORDS.unverified);
     expect(h).toContain(ALLOW_WORDS.unverifiedWhy);
@@ -86,7 +90,7 @@ describe("Allow for an app that registered itself", () => {
   });
 
   it("names an app with no name by words, never blank", () => {
-    expect(html({ app: { name: "", host: null } })).toContain(ALLOW_WORDS.title(ALLOW_WORDS.unnamed));
+    expect(html({ app: { name: "", host: null, path: null } })).toContain(ALLOW_WORDS.title(ALLOW_WORDS.unnamed));
   });
 });
 
@@ -166,7 +170,6 @@ describe("the words", () => {
   it("keep to house style: no dashes as punctuation and none of the AI tells", () => {
     const made = [
       ALLOW_WORDS.title("Example Editor"),
-      ALLOW_WORDS.titleFrom("editor.example.test"),
       ALLOW_WORDS.callsItself("Example Editor"),
       ALLOW_WORDS.connected("Sites", "Work"),
       ALLOW_WORDS.sendsBack("tools.example.test"),

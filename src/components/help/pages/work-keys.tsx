@@ -865,7 +865,7 @@ function SignedInApps() {
       </Steps>
       <UL>
         <li>
-          An app named by its own web address leads with that site, with a tick, and its name after it in quotes, since only the address is checked. One that named itself shows{" "}
+          An app named by its own web address shows that address in full under <strong>{ALLOW_WORDS.address}</strong>, its site in bold, and its name after it in quotes, since only the address is checked: &quot;{ALLOW_WORDS.addressWhy}&quot; One that named itself shows{" "}
           <strong>{ALLOW_WORDS.unverified}</strong>: &quot;{ALLOW_WORDS.unverifiedWhy}&quot;
         </li>
         <li>

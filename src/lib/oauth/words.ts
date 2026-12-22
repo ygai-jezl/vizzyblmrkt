@@ -40,9 +40,10 @@ export const APP_ERRORS = {
 
 export const ALLOW_WORDS = {
   title: (app: string) => `Connect ${app} to YouGrow`,
-  /** An app YouGrow checked by its address: the address leads, since its name is only its claim. */
-  titleFrom: (host: string) => `Connect the app from ${host}`,
-  checked: (host: string) => host,
+  /** An app YouGrow checked by its address: the address leads the screen, in full, since its name is only its claim. */
+  titleChecked: "Connect an app to YouGrow",
+  address: "Its address",
+  addressWhy: "Anyone who can put a file at this address can act as this app. Allow it only if you know the address.",
   callsItself: (name: string) => `It calls itself “${name}”. YouGrow checked its address, not its name.`,
   unverified: "Unverified",
   unverifiedWhy: "YouGrow can't check who made this app: it named itself. Allow it only if you added it yourself just now.",

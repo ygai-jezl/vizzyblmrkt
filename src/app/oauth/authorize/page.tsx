@@ -4,6 +4,7 @@ import { AllowScreen, RefusedScreen, SignInAgainScreen } from "@/components/oaut
 import { adminContextForBrand } from "@/lib/auth/session";
 import { clientIp } from "@/lib/http/clientIp";
 import { checkAuthorizeRequest, isFreshSignIn, openAllow, type AuthorizeQuery } from "@/lib/oauth/authorize";
+import { clientPagePath } from "@/lib/oauth/clientMetadata";
 import { copyOrigins, issuerOf } from "@/lib/oauth/metadata";
 import { isLoopbackHost, redirectHost } from "@/lib/oauth/redirects";
 import { SIGN_IN_LIMITS } from "@/lib/oauth/types";
@@ -76,7 +77,7 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
   const backHost = redirectHost(request.redirectUri);
   return (
     <AllowScreen
-      app={{ name: request.client.name, host: request.client.host }}
+      app={{ name: request.client.name, host: request.client.host, path: request.client.host ? clientPagePath(request.client.clientId) : null }}
       back={{ host: backHost, local: isLoopbackHost(backHost) }}
       server={request.server}
       brands={page.brands}

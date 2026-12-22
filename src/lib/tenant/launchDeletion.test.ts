@@ -152,6 +152,18 @@ describe("deleteLaunch", () => {
     expect(db.raw("waitlist_enrolments", "enr_keep")).toBeDefined();
   });
 
+  it("also purges the AI drafts of the launch's emails, on either engine, whatever any switch says, and counts them (Work task 56)", async () => {
+    const db = new FakeFirestore();
+    seedLaunch(db, "ten_A", "camp1");
+    db.seed("ai_drafts", "ad_launch_camp1-j1", { tenantId: "ten_A", campaignId: "camp1", kind: "canvas.journey" });
+    db.seed("ai_drafts", `ad_lj_${waitlistJourneyId("camp1")}`, { tenantId: "ten_A", campaignId: "camp1", kind: "canvas.journey" });
+    db.seed("ai_drafts", "ad_launch_camp2-j1", { tenantId: "ten_A", campaignId: "camp2", kind: "canvas.journey" });
+    const result = await deleteLaunch(ctxAdmin, "camp1", {}, db, new FakeAuditSink());
+    expect(result.deleted).toMatchObject({ aiDrafts: 2 });
+    expect(db.raw("ai_drafts", "ad_launch_camp1-j1")).toBeUndefined();
+    expect(db.raw("ai_drafts", "ad_launch_camp2-j1")).toBeDefined();
+  });
+
   it("purges all of the launch's collections and leaves an audit trail", async () => {
     const db = new FakeFirestore();
     seedLaunch(db, "ten_A", "camp1");

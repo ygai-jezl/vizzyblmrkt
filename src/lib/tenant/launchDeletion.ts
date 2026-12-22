@@ -175,6 +175,9 @@ export async function deleteLaunch(
       deleted.waitlistJourneys = 1;
     }
     if (waitlistEnrolments) deleted.waitlistEnrolments = waitlistEnrolments;
+    // The AI drafts of its emails, on either engine, whatever any switch says.
+    const aiDrafts = await repo.aiDrafts.deleteWhere(where);
+    if (aiDrafts) deleted.aiDrafts = aiDrafts;
     // The idea's event history and the agent actions about it, before the launch itself goes.
     const history = await eraseHistory(ctx, { recordKey: `idea:${campaignId}` }, { db });
     if (history.events) deleted.events = history.events;

@@ -1,0 +1,15 @@
+{
+  "name": "yougrow",
+  "owner": { "name": "YouGrow" },
+  "metadata": {
+    "description": "The YouGrow plugin: build a page for one of your YouGrow ideas in your own project, with its waitlist.",
+    "pluginRoot": "plugins"
+  },
+  "plugins": [
+    {
+      "name": "yougrow",
+      "source": "yougrow",
+      "description": "Build a page for one of your YouGrow ideas in your own project, with your brand's voice and look and its waitlist, then connect the live page and read how it is doing."
+    }
+  ]
+}

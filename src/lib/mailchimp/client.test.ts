@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getAudience } from "./client";
+import { getAudience, tagSizes } from "./client";
 
 // getAudience is the proof a key can read an audience: one GET on that list, Basic auth.
 const fetchMock = vi.fn();
@@ -49,4 +49,30 @@ describe("the host the key goes to", () => {
       expect(fetchMock).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("tagSizes", () => {
+  const shared = { ...cfg, source: "shared" as const };
+  const page = (segments: unknown[]) => new Response(JSON.stringify({ segments }), { status: 200 });
+
+  it("counts each named tag in one walk, 0 for a tag the audience doesn't have", async () => {
+    fetchMock.mockResolvedValueOnce(page([{ name: "weekly-cmp_1", member_count: 12 }, { name: "other", member_count: 99 }]));
+    expect(await tagSizes(shared, ["weekly-cmp_1", "weekly-cmp_2"])).toEqual({ ok: true, sizes: { "weekly-cmp_1": 12, "weekly-cmp_2": 0 } });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]![0]).toBe("https://us21.api.mailchimp.com/3.0/lists/abc123/segments?type=static&count=1000&offset=0&fields=segments.name,segments.member_count");
+  });
+
+  it("walks the next page while names are still missing", async () => {
+    const full = Array.from({ length: 1000 }, (_, i) => ({ name: `tag-${i}`, member_count: 1 }));
+    fetchMock.mockResolvedValueOnce(page(full)).mockResolvedValueOnce(page([{ name: "weekly-cmp_2", member_count: 3 }]));
+    expect(await tagSizes(shared, ["weekly-cmp_2"])).toEqual({ ok: true, sizes: { "weekly-cmp_2": 3 } });
+    expect(fetchMock.mock.calls[1]![0]).toContain("offset=1000");
+  });
+
+  it("asks nothing with no names, and says why when Mailchimp can't be read", async () => {
+    expect(await tagSizes(shared, [])).toEqual({ ok: true, sizes: {} });
+    expect(fetchMock).not.toHaveBeenCalled();
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ title: "API Key Invalid" }), { status: 401 }));
+    expect(await tagSizes(shared, ["weekly-cmp_1"])).toEqual({ ok: false, reason: "API Key Invalid" });
+  });
 });

@@ -20,6 +20,7 @@ export {
   findTagSegmentId,
   lookupTagSegment,
   ensureTagSegment,
+  tagSizes,
   changeSegmentMembers,
   segmentMembers,
   memberTags,

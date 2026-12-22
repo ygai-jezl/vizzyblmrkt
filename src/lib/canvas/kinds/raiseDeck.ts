@@ -159,7 +159,7 @@ export async function authorRaiseDeck({ ctx, input, brief }: CanvasAuthorArgs, d
   if (req.mode === "draft") {
     if ((await countRaiseDocs(ctx, deps)) >= L.decks) return refused(409, "deck_limit");
     // RAISE_DECK_LANGUAGES_ENABLED: a language the brand doesn't offer is refused with the ones it does, for Vizzy to say.
-    const pick = isRaiseDeckLanguagesEnabled() ? pickDeckLanguage(await getTenantById(ctx.tenantId).catch(() => null), req.language) : ({ ok: true, language: "en" } as const);
+    const pick = isRaiseDeckLanguagesEnabled() ? pickDeckLanguage(await (deps.draft?.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null), req.language) : ({ ok: true, language: "en" } as const);
     if (!pick.ok) return refused(400, "language_not_offered", [`language: ${CHAT_WORDS.languagesOffered(pick.offered.map((c) => deckLanguageName(c)))}`]);
     const r = await draftDeck(
       ctx,

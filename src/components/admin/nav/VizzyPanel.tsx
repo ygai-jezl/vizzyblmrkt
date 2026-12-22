@@ -169,7 +169,9 @@ export function VizzyPanel() {
       </div>
 
       <div className="shrink-0 border-t border-shell-line p-3">
-        {wide ? <div className="mx-auto w-full max-w-3xl">{footer}</div> : footer}
+        {/* One wrapper in every size, only its class changing: a different element here would
+            mount the chat box again and lose what was typed. Off, today's markup. */}
+        {sizes ? <div className={wide ? "mx-auto w-full max-w-3xl" : undefined}>{footer}</div> : footer}
       </div>
     </aside>
   );

@@ -22,6 +22,9 @@ import { createLifecycleJourney, getLifecycleJourney, saveLifecycleDraft, withJo
 import type { GraphIssue } from "@/lib/lifecycle/graph";
 import type { ProductConnection } from "@/lib/types/productConnection";
 import { recordJourneyDraft, savedFrom } from "@/lib/agentRecord/drafts";
+import { keepDraft } from "@/lib/aiDrafts/keep";
+import { lifecycleDraftParts } from "@/lib/aiDrafts/places/journey";
+import { lifecycleDraftId } from "@/lib/types/aiDraft";
 import type { CanvasAuthorArgs, CanvasAuthorOutcome, CanvasKind } from "../types";
 
 /**
@@ -229,6 +232,8 @@ export async function authorLifecycleDraft(
   const { journey, issues } = saved.value;
   // The agent record: the draft as Vizzy left it (soft, never fails the save).
   const recorded = await recordJourneyDraft(ctx, "lifecycle_journey.draft", journey, { db: deps.db, made });
+  // Vizzy's draft kept beside what the team publishes (AI_DRAFTS_KEPT_ENABLED; soft, never fails the save).
+  await keepDraft(ctx, { id: lifecycleDraftId(journey.id), kind: "canvas.lifecycle", parts: lifecycleDraftParts(journey.draft), made, journeyId: journey.id }, { db: deps.db });
   const { url, card: c } = card(journey, connection.name, draft, issues);
   const emails = c.stats[0]!.value;
   const splits = c.stats[1]!.value;

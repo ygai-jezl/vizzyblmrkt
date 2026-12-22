@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Check, Copy, Eye, EyeOff } from "lucide-react";
 import { Button, Tabs } from "@/components/admin/connect/ui";
 import { connectLines, KEYS_PAGE_COPY, maskedKey, type ConnectUrls } from "@/lib/work/keys/screenWords";
-import { WORK_KEY_APPS, type WorkKeyApp } from "@/lib/work/keys/types";
+import { WORK_KEY_APPS, type WorkKeyApp, type WorkKeyPermission } from "@/lib/work/keys/types";
 import { WORK_KEY_LINES } from "@/lib/work/keys/words";
 
 /**
@@ -35,27 +35,49 @@ function CopyButton({ value, label, copiedLabel = KEYS_PAGE_COPY.copied }: { val
   );
 }
 
-/** The lines that connect one app, with Copy; for a Claude Code or Antigravity key that records sessions, with the hook's line. */
-export function ConnectSteps({ app, urls, records = false }: { app: WorkKeyApp; urls: ConnectUrls; records?: boolean }) {
-  const c = connectLines(app, urls, { records });
-  const body = c.lines.join("\n");
+/** Lines in a dark block with Copy: terminal lines get the prompt sign on their first line only. */
+function LinesBlock({ lines, label, terminal }: { lines: string[]; label: string; terminal: boolean }) {
+  return (
+    <div className="relative">
+      <pre aria-label={label} className="overflow-x-auto rounded-md bg-neutral-900 p-3 pr-24 font-mono text-xs leading-5 text-neutral-100 dark:bg-black">
+        {lines.map((line, i) => (
+          <div key={i} className="whitespace-pre">
+            {/* Terminal lines are one ( ... ) block: the prompt sign only on its first line. */}
+            {!terminal ? line : i === 0 ? `$ ${line}` : `  ${line}`}
+          </div>
+        ))}
+      </pre>
+      <div className="absolute right-2 top-2">
+        <CopyButton value={lines.join("\n")} label={KEYS_PAGE_COPY.copy} />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The lines that connect one app, with Copy; for a Claude Code or Antigravity key that records
+ * sessions, with the hook's line. For Grok Build and VS Code with a key that opens Sites (website
+ * builder 8), how the YouGrow plugin goes in comes first.
+ */
+export function ConnectSteps({ app, urls, records = false, opens }: { app: WorkKeyApp; urls: ConnectUrls; records?: boolean; opens?: readonly WorkKeyPermission[] }) {
+  const c = connectLines(app, urls, { records, opens });
   return (
     <div className="space-y-2">
+      {c.plugin ? (
+        <div className="space-y-2">
+          <p className="text-neutral-700 dark:text-neutral-300">{c.plugin.intro}</p>
+          {c.plugin.link ? (
+            <a href={c.plugin.link.href} className="inline-flex items-center gap-1.5 rounded-md bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-neutral-700 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200">
+              {c.plugin.link.label}
+            </a>
+          ) : null}
+          {c.plugin.lines.length ? <LinesBlock lines={c.plugin.lines} label={`${c.label} plugin lines`} terminal /> : null}
+          <p className="text-xs text-neutral-500 dark:text-neutral-400">{c.plugin.note}</p>
+        </div>
+      ) : null}
       <p className="text-neutral-700 dark:text-neutral-300">{c.intro}</p>
       {c.file ? <p className="font-mono text-xs text-neutral-500 dark:text-neutral-400">{c.file}</p> : null}
-      <div className="relative">
-        <pre aria-label={c.file ? c.file : `${c.label} lines`} className="overflow-x-auto rounded-md bg-neutral-900 p-3 pr-24 font-mono text-xs leading-5 text-neutral-100 dark:bg-black">
-          {c.lines.map((line, i) => (
-            <div key={i} className="whitespace-pre">
-              {/* Terminal lines are one ( ... ) block: the prompt sign only on its first line. */}
-              {c.file || c.app === "mcp_other" || c.app === "base44" ? line : i === 0 ? `$ ${line}` : `  ${line}`}
-            </div>
-          ))}
-        </pre>
-        <div className="absolute right-2 top-2">
-          <CopyButton value={body} label={KEYS_PAGE_COPY.copy} />
-        </div>
-      </div>
+      <LinesBlock lines={c.lines} label={c.file ? c.file : `${c.label} lines`} terminal={!(c.file || c.app === "mcp_other" || c.app === "base44")} />
       <p className="text-xs text-neutral-500 dark:text-neutral-400">{c.note}</p>
     </div>
   );
@@ -67,7 +89,7 @@ export function tabsFor(app: WorkKeyApp, urls: ConnectUrls): WorkKeyApp[] {
   return WORK_KEY_APPS.filter((a) => a !== "base44" && (a !== "antigravity" || (urls.plugin && app === "antigravity")) && (a !== "vscode" || urls.pluginRepo));
 }
 
-export function KeyShownOnce({ token, app, urls, records = false }: { token: string; app: WorkKeyApp; urls: ConnectUrls; records?: boolean }) {
+export function KeyShownOnce({ token, app, urls, records = false, opens }: { token: string; app: WorkKeyApp; urls: ConnectUrls; records?: boolean; opens?: readonly WorkKeyPermission[] }) {
   const [tab, setTab] = useState<WorkKeyApp>(app);
   const [shown, setShown] = useState(false);
   return (
@@ -83,10 +105,10 @@ export function KeyShownOnce({ token, app, urls, records = false }: { token: str
         <li>{WORK_KEY_LINES.shownOnce}</li>
         <li className="font-medium">{WORK_KEY_LINES.keepItOut}</li>
       </ul>
-      {/* Antigravity's lines replace both of its YouGrow servers, so only an Antigravity key shows them: another app's key would switch its Sites tools off. A Base44 key opens no Work, so it shows only Base44's settings, and no other key shows them. */}
+      {/* Antigravity's lines replace both of its YouGrow servers, so only an Antigravity key shows them: another app's key would switch its Sites tools off. A Base44 key opens no Work, so it shows only Base44's settings, and no other key shows them. The other editors' lines add only the servers this key opens (website builder 8). */}
       <Tabs tabs={tabsFor(app, urls).map((a) => ({ id: a, label: connectLines(a, urls).label }))} value={tab} onChange={setTab} />
       <div role="tabpanel">
-        <ConnectSteps app={tab} urls={urls} records={records && tab === app} />
+        <ConnectSteps app={tab} urls={urls} records={records && tab === app} opens={opens} />
       </div>
     </div>
   );

@@ -329,6 +329,47 @@ describe("a key shown once", () => {
   });
 });
 
+describe("the other editors on Work keys (website builder 8, SITES_MORE_EDITORS_ENABLED)", () => {
+  const repo = { slug: "acme/yougrow", url: "https://github.com/acme/yougrow", folder: "plugins/yougrow" };
+  const off = { ...urls, plugin: `${repo.url}/tree/main/plugins/yougrow` };
+  const on = { ...off, pluginRepo: repo };
+  const form = { name: "", app: "claude_code" as const, access: "read_write" as const, expiresInDays: 90 as const };
+
+  it("offers VS Code and calls Cursor Grok Build (Cursor) only while the switch is on", () => {
+    const before = html(createElement(MakeKeyFields, { facts: { ...facts, sites: true }, form, onChange: () => {} }));
+    expect(before).not.toContain("VS Code");
+    expect(before).not.toContain("Grok Build");
+    expect(before).toContain(">Cursor<");
+    const after = html(createElement(MakeKeyFields, { facts: { ...facts, sites: true, moreEditors: true }, form, onChange: () => {} }));
+    expect(after).toContain("VS Code");
+    expect(after).toContain("Grok Build (Cursor)");
+  });
+
+  it("shows each editor's plugin part first for a key that opens Sites, and the same tabs as before while off", () => {
+    const { token } = newWorkKey();
+    const was = html(createElement(KeyShownOnce, { token, app: "claude_code", urls: off, opens: ["work", "sites"] }));
+    expect(was).toBe(html(createElement(KeyShownOnce, { token, app: "claude_code", urls: off })));
+    const claude = html(createElement(KeyShownOnce, { token, app: "claude_code", urls: on, opens: ["work", "sites"] }));
+    expect(claude).toContain(">$ claude plugin marketplace add acme/yougrow --sparse .claude-plugin plugins/yougrow</div>");
+    expect(claude).toContain("--scope user yougrow-sites https://app.lumen.example/api/mcp/sites");
+    for (const tab of ["Claude Code", "Grok Build (Cursor)", "VS Code", "Another MCP app", "A script"]) expect(claude).toContain(`>${tab}</button>`);
+    const grok = html(createElement(KeyShownOnce, { token, app: "cursor", urls: on, opens: ["work", "sites"] }));
+    expect(grok).toContain("Grok Build&#x27;s Marketplace");
+    expect(grok).toContain("  cp -R &quot;$d/plugins/yougrow&quot; ~/.cursor/plugins/local/yougrow");
+    expect(grok).toContain("&quot;yougrow-sites&quot;");
+    expect(grok.indexOf("~/.cursor/plugins/local/yougrow")).toBeLessThan(grok.indexOf("&quot;mcpServers&quot;"));
+    const vscode = html(createElement(KeyShownOnce, { token, app: "vscode", urls: on, opens: ["work", "sites"] }));
+    expect(vscode).toContain('href="vscode://chat-plugin/install?source=acme%2Fyougrow&amp;plugin=yougrow"');
+    expect(vscode).toContain("~/.copilot/mcp-config.json");
+    expect(vscode).toContain("&quot;type&quot;: &quot;http&quot;");
+    for (const out of [claude, grok, vscode]) expect(out).not.toContain(token.slice(4));
+    // A Work only key: no plugin part, Work's server alone.
+    const work = html(createElement(KeyShownOnce, { token, app: "vscode", urls: on, opens: ["work"] }));
+    expect(work).not.toContain("chat-plugin/install");
+    expect(work).not.toContain("yougrow-sites");
+  });
+});
+
 describe("revoking a key", () => {
   it("asks why, with the four reasons", () => {
     const out = html(createElement(RevokeWhy, { why: null, onChange: () => {} }));

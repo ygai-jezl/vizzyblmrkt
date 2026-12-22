@@ -106,6 +106,14 @@ describe("Allow pages and codes", () => {
     expect(await takeOAuthCode(ID, "code", at(2000), db)).toMatchObject({ ok: false, why: "used", code: { grantId: GRANT } });
   });
 
+  it("leaves a code untaken when the caller's check refuses it, and takes it once the check passes", async () => {
+    const db = new FakeFirestore();
+    await createOAuthCode(ID, aCode(), db);
+    expect(await takeOAuthCode(ID, "code", at(1000), db, () => "verifier")).toMatchObject({ ok: false, why: "refused", reason: "verifier" });
+    expect(db.raw(OAUTH_CODES, ID)!.usedAt).toBeNull();
+    expect(await takeOAuthCode(ID, "code", at(2000), db, () => null)).toMatchObject({ ok: true });
+  });
+
   it("gives nothing for the other kind, an expired one or an unknown id", async () => {
     const db = new FakeFirestore();
     await createOAuthCode(ID, aCode(), db);
@@ -166,6 +174,17 @@ describe("tokens", () => {
     expect(await spendRefreshToken(Q, at(1000), SIGN_IN_LIMITS.raceMs, db)).toMatchObject({ state: "fresh" });
     expect(await spendRefreshToken(C, at(1001), SIGN_IN_LIMITS.raceMs, db)).toMatchObject({ state: "fresh" });
     expect(await spendRefreshToken(Q, at(1002), SIGN_IN_LIMITS.raceMs, db)).toMatchObject({ state: "reused" });
+  });
+
+  it("leaves a refresh token unspent when the caller's check refuses it, but a reuse is a reuse whatever the check says", async () => {
+    const db = new FakeFirestore();
+    await saveOAuthTokens([{ id: R1, token: aToken() }], db);
+    expect(await spendRefreshToken(R1, at(1000), SIGN_IN_LIMITS.raceMs, db, () => "off")).toMatchObject({ state: "refused", reason: "off" });
+    expect(db.raw(OAUTH_TOKENS, R1)!.usedAt).toBeNull();
+    expect(await spendRefreshToken(R1, at(2000), SIGN_IN_LIMITS.raceMs, db, () => null)).toMatchObject({ state: "fresh" });
+    expect(await spendRefreshToken(R1, at(3000), SIGN_IN_LIMITS.raceMs, db, () => "app")).toMatchObject({ state: "refused" });
+    expect(db.raw(OAUTH_TOKENS, R1)!.racedAt ?? null).toBeNull();
+    expect(await spendRefreshToken(R1, at(2000 + SIGN_IN_LIMITS.raceMs + 1), SIGN_IN_LIMITS.raceMs, db, () => "app")).toMatchObject({ state: "reused" });
   });
 
   it("gives one race only, and none once the token has expired", async () => {

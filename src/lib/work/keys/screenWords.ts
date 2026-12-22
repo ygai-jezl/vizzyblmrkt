@@ -200,11 +200,11 @@ export function everyoneAppsTitle(name: string): string {
 }
 
 /**
- * A connected app by name: plain when a site vouches for it, in quotes when it named itself, with
- * whose it is when it isn't the reader's: "Claude Code", "“Page helper”", "Jo Park's Claude".
+ * A connected app by name, always in quotes, since an app names itself (YouGrow checks only its
+ * address), with whose it is when it isn't the reader's: "“Claude Code”", "Jo Park's “Claude”".
  */
-export function appTitle(a: { name: string; verified: boolean; mine: boolean; person: string }): string {
-  const name = a.verified ? a.name : `“${a.name}”`;
+export function appTitle(a: { name: string; mine: boolean; person: string }): string {
+  const name = `“${a.name}”`;
   if (a.mine) return name;
   return `${a.person === FORMER_TEAM_MEMBER ? "A former team member's" : possessive(a.person)} ${name}`;
 }

@@ -5,7 +5,7 @@ import { saveClientDocument } from "@/lib/tenant/oauthClients";
 import { getOAuthToken, OAUTH_TOKENS } from "@/lib/tenant/oauthTokens";
 import { makeWorld, PEOPLE, T0, type World } from "@/lib/work/testing/world";
 import { LUMEN_US, NINA } from "@/lib/work/testing/fixtures";
-import { __resetWorkKeyCaches } from "@/lib/work/keys/auth";
+import { __resetWorkKeyCaches, authenticateWorkKey } from "@/lib/work/keys/auth";
 import { openAllow } from "./authorize";
 import { consent, ConsentBodySchema } from "./consent";
 import { revokeAnswer, tokenAnswer, verifierMatches, type TokenDeps } from "./tokens";
@@ -130,6 +130,27 @@ describe("trading a code", () => {
     expect(await errorOf(stranger)).toBe("invalid_grant");
     expect(lines.find((l) => l.event === "oauth_code_reused")).toMatchObject({ ended: 0 });
     await pairOf(await refresh(first.refresh_token));
+  });
+
+  it("can't be used up by a caller who only saw it: a wrong secret, app or return address leaves it for the real app", async () => {
+    // Laptop A connected first; laptop B joins the same connection with its own code.
+    const laptopA = await pairOf(await trade(await codeFor()));
+    const code = await codeFor();
+    const tries: Array<Record<string, string>> = [{ code_verifier: "x".repeat(43) }, { client_id: "https://other.example.test/c.json" }, { redirect_uri: "http://localhost:9/callback" }];
+    for (const over of tries) {
+      expect(await errorOf(await trade(code, over))).toBe("invalid_grant");
+    }
+    await pairOf(await trade(code));
+    expect(lines.some((l) => l.event === "oauth_code_reused")).toBe(false);
+    await pairOf(await refresh(laptopA.refresh_token));
+  });
+
+  it("leaves a code tried while its server is off for when it is on again", async () => {
+    const code = await codeFor("sites");
+    vi.stubEnv("SITES_MCP_ENABLED", "false");
+    expect(await errorOf(await trade(code))).toBe("invalid_target");
+    vi.stubEnv("SITES_MCP_ENABLED", "true");
+    await pairOf(await trade(code));
   });
 
   it("ends after 10 minutes", async () => {
@@ -287,6 +308,18 @@ describe("refreshing", () => {
     expect(await errorOf(await refresh(pair.refresh_token))).toBe("invalid_grant");
   });
 
+  it("leaves a refresh token as it was when the call fails a check, so a retry later still works", async () => {
+    const first = await pairOf(await trade(await codeFor()));
+    expect(await errorOf(await refresh(first.refresh_token, { client_id: "https://other.example.test/c.json" }))).toBe("invalid_grant");
+    vi.stubEnv("SITES_MCP_ENABLED", "false");
+    expect(await errorOf(await refresh(first.refresh_token))).toBe("invalid_target");
+    vi.stubEnv("SITES_MCP_ENABLED", "true");
+    later(SIGN_IN_LIMITS.raceMs + 60_000);
+    const next = await pairOf(await refresh(first.refresh_token));
+    await pairOf(await refresh(next.refresh_token));
+    expect(lines.some((l) => l.event === "oauth_refresh_reused")).toBe(false);
+  });
+
   it("refuses another app's refresh token, and another server", async () => {
     const first = await pairOf(await trade(await codeFor()));
     expect(await errorOf(await refresh(first.refresh_token, { client_id: "https://other.example.test/c.json" }))).toBe("invalid_grant");
@@ -311,6 +344,19 @@ describe("handing a token back", () => {
     expect(await getOAuthToken(fingerprint(sites.access_token), w.control)).toBeNull();
     expect(await getOAuthToken(fingerprint(sites.refresh_token), w.control)).toBeNull();
     expect(await getOAuthToken(fingerprint(work.access_token), w.control)).not.toBeNull();
+  });
+
+  it("stops a handed back token at once on this instance, without waiting out the cache", async () => {
+    const call = (token: string) =>
+      authenticateWorkKey(`Bearer ${token}`, { controlDb: w.control, now: () => clock, account: async () => ({ disabled: false, tenantId: null, role: null }) }, { signIn: "sites" });
+    const one = await pairOf(await trade(await codeFor()));
+    expect(await call(one.access_token)).toMatchObject({ ok: true });
+    await revokeAnswer(post("revoke", { token: one.access_token, client_id: APP_ID }), deps());
+    expect(await call(one.access_token)).toMatchObject({ ok: false });
+    const two = await pairOf(await trade(await codeFor()));
+    expect(await call(two.access_token)).toMatchObject({ ok: true });
+    await revokeAnswer(post("revoke", { token: two.refresh_token, client_id: APP_ID }), deps());
+    expect(await call(two.access_token)).toMatchObject({ ok: false });
   });
 
   it("answers 200 for a token it doesn't know or another app's, changing nothing", async () => {

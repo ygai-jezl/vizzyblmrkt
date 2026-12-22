@@ -22,7 +22,8 @@ import { dayIn } from "../schedule";
 import { mapLimit, nowOf, workNameOf, type WorkDeps, type WorkScope } from "../scope";
 import { deleteOAuthTokensOfGrant } from "@/lib/tenant/oauthTokens";
 import { isMcpSignInEnabled } from "../flags";
-import { forgetWorkKey } from "./auth";
+import { clientPagePath } from "@/lib/oauth/clientMetadata";
+import { forgetSignInTokens, forgetWorkKey } from "./auth";
 import { newWorkKey, workKeyHash, workKeyHint, type NewWorkKey } from "./token";
 import {
   DEFAULT_WORK_KEY_EXPIRY,
@@ -169,7 +170,8 @@ export interface WorkKeyView {
   /** "Work and Sites", for the list. */
   opensLabel: string;
   /** For an app that signed in (website builder 9): the site that vouches for it (null when it named itself) and where it sends people back. */
-  signIn: { host: string | null; back: string } | null;
+  /** For a connection: the host of the app's page and the rest of its address (both null when it named itself), and where it sends people back. */
+  signIn: { host: string | null; path: string | null; back: string } | null;
 }
 
 export interface WorkKeysPage {
@@ -305,7 +307,7 @@ async function viewsOf(scope: WorkScope, keys: readonly WorkKey[], orgBrands: re
       transcripts: k.transcripts === true,
       opens: keyPermissions(k),
       opensLabel: keyPermissions(k).map((p) => WORK_KEY_PERMISSION_LABEL[p]).join(" and "),
-      signIn: k.signIn ? { host: k.signIn.host, back: k.signIn.back } : null,
+      signIn: k.signIn ? { host: k.signIn.host, path: pagePathOf(k.signIn), back: k.signIn.back } : null,
     };
   });
 }
@@ -479,7 +481,10 @@ export async function revokeWorkKey(scope: WorkScope, keyId: string, why: WorkKe
   if (!done) return refuse("key_missing");
   const connection = isSignInConnection(key);
   // Again on a repeat, in case a first Disconnect stopped before its tokens went.
-  if (connection) await deleteOAuthTokensOfGrant(key.id, deps.controlDb);
+  if (connection) {
+    await deleteOAuthTokensOfGrant(key.id, deps.controlDb);
+    forgetSignInTokens(key.id);
+  }
   if (done !== key) console.info(JSON.stringify({ severity: "INFO", message: "[work_keys] revoked", event: "work_key_revoked", keyId: key.id, organisationId: scope.organisationId, why, ...(connection ? { connection: true } : {}) }));
   const [view] = await viewsOf(scope, [done], orgBrands, deps);
   return ok(view!);
@@ -493,4 +498,14 @@ export async function revokeWorkKey(scope: WorkScope, keyId: string, why: WorkKe
  */
 export async function reserveKeyDay(key: Pick<WorkKey, "id">, counter: WorkKeyDayCounter, timeZone: string, deps: Pick<WorkKeyDeps, "controlDb" | "now"> = {}): Promise<WorkKeyReservation> {
   return reserveWorkKeyDay(key.id, counter, WORK_KEY_LIMITS.day[counter], dayIn(nowOf(deps), timeZone), deps.controlDb);
+}
+
+/** The rest of an app page's address after its host, as the browser sends it; null for an app that named itself. */
+function pagePathOf(signIn: { client: string; host: string | null }): string | null {
+  if (!signIn.host) return null;
+  try {
+    return clientPagePath(signIn.client);
+  } catch {
+    return null;
+  }
 }

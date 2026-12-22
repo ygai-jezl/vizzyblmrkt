@@ -63,6 +63,21 @@ export function forgetWorkKey(keyId: string): void {
   keyCache.delete(keyId);
 }
 
+/**
+ * Drop a connection's sign in tokens from this instance's cache (after they were deleted): on one
+ * server, or all when none is named. Other instances drop them within a minute.
+ */
+export function forgetSignInTokens(grantId: string, server?: SignInServer): void {
+  for (const [id, hit] of tokenCache) {
+    if (hit.token && hit.token.grantId === grantId && (!server || hit.token.server === server)) tokenCache.delete(id);
+  }
+}
+
+/** Drop one sign in token from this instance's cache (after a revoke). */
+export function forgetSignInToken(id: string): void {
+  tokenCache.delete(id);
+}
+
 /** Test helper. */
 export function __resetWorkKeyCaches(): void {
   keyCache.clear();

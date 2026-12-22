@@ -1,13 +1,13 @@
 "use client";
 
-import { BadgeCheck, PlugZap } from "lucide-react";
+import { PlugZap } from "lucide-react";
 import { Button } from "@/components/admin/connect/ui";
 import type { AppRow } from "@/lib/work/keys/screen";
 import { CONNECTED_APPS_COPY } from "@/lib/work/keys/screenWords";
 
 /**
  * Apps connected by signing in, on the keys page (website builder 9, MCP_SIGN_IN_ENABLED): each
- * app's name, the site that vouches for it or Unverified when it named itself, what it opens and
+ * app's name in quotes, the address of its page in plain text or Unverified when it named itself, what it opens and
  * its access, when it was connected and last used, with Disconnect for the people who may. Keys
  * stay in their own list: a connected app has no key to show.
  */
@@ -22,15 +22,11 @@ export function ConnectedAppList({ rows, empty, onDisconnect }: { rows: AppRow[]
             <div className="min-w-0 space-y-0.5">
               <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
                 {a.title}
-                {a.verified ? (
-                  <span className="inline-flex items-center gap-1 text-xs font-normal text-green-700 dark:text-green-400">
-                    <BadgeCheck size={12} aria-hidden />
-                    {a.verified}
-                  </span>
-                ) : (
+                {a.address ? null : (
                   <span className="rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">{CONNECTED_APPS_COPY.unverified}</span>
                 )}
               </p>
+              {a.address ? <p className="break-all font-mono text-xs text-neutral-500 dark:text-neutral-400">{a.address}</p> : null}
               <p className="text-xs text-neutral-500 dark:text-neutral-400">
                 {a.local ? `${CONNECTED_APPS_COPY.local} · ` : null}
                 {a.meta}

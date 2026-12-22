@@ -56,11 +56,17 @@ export type RefreshUse =
   | { state: "fresh"; token: OAuthToken }
   /** Used once before, within the race window: two calls refreshed at once. It is marked raced now. */
   | { state: "race"; token: OAuthToken }
+  /** Refused by the caller's check, and left as it was: `reason` is the check's answer. */
+  | { state: "refused"; reason: string; token: OAuthToken }
   /** Used before, after the window, or a third time: as a stolen token would be. */
   | { state: "reused"; token: OAuthToken };
 
-/** Use a refresh token, in one transaction. */
-export async function spendRefreshToken(id: string, now: Date, raceMs: number, db?: FirestoreLike): Promise<RefreshUse> {
+/**
+ * Use a refresh token, in one transaction. `refuse`, when given, looks at a token that would give a
+ * pair: a reason leaves it unspent, so a call that fails a check (another app, a server that is off
+ * for now) doesn't use it up. A reuse is a reuse whatever the check says.
+ */
+export async function spendRefreshToken(id: string, now: Date, raceMs: number, db?: FirestoreLike, refuse?: (token: OAuthToken) => string | null): Promise<RefreshUse> {
   if (typeof id !== "string" || !ID.test(id)) return { state: "missing" };
   const store = controlDb(db);
   const ref = store.collection(OAUTH_TOKENS).doc(id);
@@ -77,6 +83,8 @@ export async function spendRefreshToken(id: string, now: Date, raceMs: number, d
     if (token.usedAt !== null) {
       // One race only, and none once a child was used, so a copy replayed inside the window can't keep a chain of its own.
       if (now.getTime() - Date.parse(token.usedAt) > raceMs || token.racedAt || token.childUsedAt || expired) return { state: "reused", token };
+      const raceReason = refuse ? refuse(token) : null;
+      if (raceReason !== null) return { state: "refused", reason: raceReason, token };
       const racedAt = now.toISOString();
       txn.update(ref, { racedAt, ttlAt: new Date(now.getTime() + SIGN_IN_LIMITS.refreshIdleMs) });
       return { state: "race", token: { ...token, racedAt } };
@@ -84,6 +92,8 @@ export async function spendRefreshToken(id: string, now: Date, raceMs: number, d
     if (expired) return { state: "expired" };
     // Its parent's other child was used already: this is the copy a race gave.
     if (parent?.childUsedAt) return { state: "reused", token };
+    const reason = refuse ? refuse(token) : null;
+    if (reason !== null) return { state: "refused", reason, token };
     const usedAt = now.toISOString();
     // Kept while its children may live: they last at most the idle time from now.
     txn.update(ref, { usedAt, ttlAt: new Date(Math.max(Date.parse(token.expiresAt), now.getTime() + SIGN_IN_LIMITS.refreshIdleMs)) });

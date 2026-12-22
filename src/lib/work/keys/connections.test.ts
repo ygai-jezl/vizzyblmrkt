@@ -35,20 +35,20 @@ afterEach(() => {
 const tokensOf = (grantId: string) => w.control.dump(OAUTH_TOKENS).filter((t) => (t as { grantId?: string }).grantId === grantId).length;
 
 describe("the page lists connected apps apart from keys", () => {
-  it("shows your apps in words, vouched for or Unverified, and never among your keys", async () => {
+  it("shows your apps in words, by the address YouGrow read or Unverified, names in quotes, and never among your keys", async () => {
     await storedKey(w.control, NINA, LUMEN_US, { name: "Laptop" });
     await storedConnection(w.control, NINA, LUMEN_US, "sites", { key: { name: "Claude Code", permissions: ["work", "sites"], lastUsedAt: "2026-11-26T14:58:00.000Z", lastTool: "whoami", signIn: { client: "https://claude.example.test/client.json", host: "claude.example.test", back: "claude.example.test" } } });
     await storedConnection(w.control, NINA, LUMEN_US, "sites", { key: { name: "Page helper", access: "read", createdAt: "2026-11-26T09:00:00.000Z", signIn: { client: "ygc_aaaaaaaaaaaaaaaaaaaa", host: null, back: "127.0.0.1" } } });
     const s = await keysScreen(await w.scope(PEOPLE.nina), { origin: HOST }, deps);
     expect(s.yours.map((k) => k.title)).toEqual(["“Laptop”"]);
-    expect(s.apps?.map((a) => [a.title, a.verified, a.local, a.meta, a.used, a.canDisconnect])).toEqual([
+    expect(s.apps?.map((a) => [a.title, a.address, a.local, a.meta, a.used, a.canDisconnect])).toEqual([
       ["“Page helper”", null, true, "Sites · Read only · Lumen Notes", "Connected today · not used yet", true],
-      ["Claude Code", "claude.example.test", false, "Work and Sites · Read and make changes · Lumen Notes", "Connected 20 Nov · last used 2 minutes ago", true],
+      ["“Claude Code”", "claude.example.test/client.json", false, "Work and Sites · Read and make changes · Lumen Notes", "Connected 20 Nov · last used 2 minutes ago", true],
     ]);
     expect(s.apps?.[1]?.disconnect).toEqual({
-      title: "Disconnect Claude Code?",
+      title: "Disconnect “Claude Code”?",
       about: "It stops working in Lumen Notes within a minute. What it already wrote in Work stays, marked with its name.",
-      again: "To use it again, sign in from Claude Code.",
+      again: "To use it again, sign in from “Claude Code”.",
     });
     // Nothing about a token, a hash or a key's last characters reaches the page.
     expect(JSON.stringify(s.apps)).not.toMatch(/yg[aroq]_|hash|hint/);
@@ -68,15 +68,15 @@ describe("the page lists connected apps apart from keys", () => {
     const owner = await keysScreen(await w.scope(PEOPLE.nina), { origin: HOST }, deps);
     expect(owner.everyoneApps?.title).toBe("Everyone's connected apps in Lumen");
     expect(owner.everyoneApps?.rows.map((a) => [a.title, a.canDisconnect]).sort()).toEqual([
-      ["leo's Antigravity", true],
-      ["sam's Claude", true],
+      ["leo's “Antigravity”", true],
+      ["sam's “Claude”", true],
     ]);
     const admin = await keysScreen(await w.scope(PEOPLE.leo), { origin: HOST }, deps);
     expect(admin.everyoneApps?.rows ?? []).toEqual([]);
-    expect(admin.apps?.map((a) => a.title)).toEqual(["Antigravity"]);
+    expect(admin.apps?.map((a) => a.title)).toEqual(["“Antigravity”"]);
     const member = await keysScreen(await w.scope(PEOPLE.sam), { origin: HOST }, deps);
     expect(member.everyoneApps).toBeNull();
-    expect(member.apps?.map((a) => a.title)).toEqual(["Claude"]);
+    expect(member.apps?.map((a) => a.title)).toEqual(["“Claude”"]);
   });
 
   it("hides every app while the switch is off, and still never lists one among keys", async () => {

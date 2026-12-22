@@ -65,8 +65,8 @@ export interface AppRow {
   id: string;
   /** "Claude Code", "“Page helper”" when it named itself, "Jo Park's Claude" in someone else's list. */
   title: string;
-  /** The site that vouches for it ("claude.ai"); null when it named itself, shown as Unverified. */
-  verified: string | null;
+  /** The address of the app's own page that YouGrow read (host and path); null when it named itself, shown as Unverified. */
+  address: string | null;
   /** It sends people back to this computer. */
   local: boolean;
   /** "Sites and Work · Read and make changes", with the brand when the list spans brands. */
@@ -123,19 +123,25 @@ function rowOf(k: WorkKeyView, o: { now: Date; timeZone: string; brands: boolean
   };
 }
 
+/** The app page's address as the Allow screen showed it: its host, then its path as the browser sends it. */
+function appAddress(signIn: WorkKeyView["signIn"]): string | null {
+  if (!signIn?.host) return null;
+  return `${signIn.host}${signIn.path ?? ""}`;
+}
+
 function appRowOf(k: WorkKeyView, o: { now: Date; timeZone: string; brands: boolean }): AppRow {
-  const verified = k.signIn?.host ?? null;
-  const title = appTitle({ name: k.name, verified: verified !== null, mine: k.mine, person: k.person });
+  const address = appAddress(k.signIn);
+  const title = appTitle({ name: k.name, mine: k.mine, person: k.person });
   return {
     id: k.id,
     title,
-    verified,
-    local: verified === null && isLoopbackHost(k.signIn?.back ?? ""),
+    address,
+    local: address === null && isLoopbackHost(k.signIn?.back ?? ""),
     meta: [k.opensLabel, k.access === "read_write" ? CONNECTED_APPS_COPY.readWrite : CONNECTED_APPS_COPY.readOnly, ...(o.brands ? [k.brandName] : [])].join(" · "),
     used: appUsedWords(k, o.now, o.timeZone),
     stopped: k.stopped,
     canDisconnect: k.canRevoke,
-    disconnect: disconnectWords({ title, name: verified === null ? `“${k.name}”` : k.name, brandName: k.brandName }),
+    disconnect: disconnectWords({ title, name: `“${k.name}”`, brandName: k.brandName }),
   };
 }
 

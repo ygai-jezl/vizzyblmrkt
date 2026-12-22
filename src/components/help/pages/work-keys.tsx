@@ -832,7 +832,7 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
 }
 
 /** A connected app as Work keys lists it, for the example: Lumen Notes' Claude Code. */
-const DISCONNECT_EXAMPLE = disconnectWords({ title: "Claude Code", name: "Claude Code", brandName: "Lumen Notes" });
+const DISCONNECT_EXAMPLE = disconnectWords({ title: "“Claude Code”", name: "“Claude Code”", brandName: "Lumen Notes" });
 const days = (ms: number) => n(ms / 86_400_000);
 
 /** Apps that sign in with YouGrow instead of using a key (MCP_SIGN_IN_ENABLED, website builder 9). */
@@ -875,6 +875,10 @@ function SignedInApps() {
           A connection ends after {days(SIGN_IN_LIMITS.refreshIdleMs)} days unused, and after {days(SIGN_IN_LIMITS.connectionMs)}{" "}
           days at most. The app then asks you to sign in again.
         </li>
+        <li>
+          If a copy of a sign in is used after the app moved on, YouGrow takes it as stolen and ends the connection. Two windows of
+          one app sharing a sign in can do this too, if both renew it at once. Sign in again in the app to connect it again.
+        </li>
         <li>If you press {ALLOW_WORDS.cancel}, nothing is connected and the app is told so.</li>
         <li>Apps sign in at your copy of YouGrow&apos;s main address. Added at any other address of it, the servers ask for a key instead.</li>
       </UL>
@@ -888,7 +892,8 @@ function SignedInApps() {
       <Steps>
         <li>
           Open <Open href="/admin/work/keys">{KEYS_PAGE_COPY.title}</Open>. Your apps are under{" "}
-          <strong>{CONNECTED_APPS_COPY.title}</strong>, apart from your keys. A brand&apos;s admins and the organisation&apos;s
+          <strong>{CONNECTED_APPS_COPY.title}</strong>, apart from your keys, each by its name in quotes with the address YouGrow read, or{" "}
+          <strong>{CONNECTED_APPS_COPY.unverified}</strong> when it named itself. A brand&apos;s admins and the organisation&apos;s
           owners also see everyone&apos;s, under a heading such as <strong>{everyoneAppsTitle("Lumen")}</strong>.
         </li>
         <li>

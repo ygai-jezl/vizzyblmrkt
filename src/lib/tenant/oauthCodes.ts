@@ -45,10 +45,16 @@ export type TakenCode =
   | { ok: true; code: OAuthCode }
   | { ok: false; why: "missing" | "expired" }
   /** Taken before: the code it was, so a second use of a code can end what the first made. */
-  | { ok: false; why: "used"; code: OAuthCode };
+  | { ok: false; why: "used"; code: OAuthCode }
+  /** Refused by the caller's check, and left as it was: `reason` is the check's answer. */
+  | { ok: false; why: "refused"; reason: string; code: OAuthCode };
 
-/** Take a request or a code once, in a transaction. */
-export async function takeOAuthCode(id: string, kind: OAuthCode["kind"], now: Date, db?: FirestoreLike): Promise<TakenCode> {
+/**
+ * Take a request or a code once, in a transaction. `refuse`, when given, looks at an unused,
+ * unexpired one first: a reason leaves it untaken, so a caller who can't prove it is the app the
+ * code was made for can't use it up.
+ */
+export async function takeOAuthCode(id: string, kind: OAuthCode["kind"], now: Date, db?: FirestoreLike, refuse?: (code: OAuthCode) => string | null): Promise<TakenCode> {
   if (typeof id !== "string" || !ID.test(id)) return { ok: false, why: "missing" };
   const store = controlDb(db);
   const ref = store.collection(OAUTH_CODES).doc(id);
@@ -58,6 +64,8 @@ export async function takeOAuthCode(id: string, kind: OAuthCode["kind"], now: Da
     if (!r || !r.success || r.data.kind !== kind) return { ok: false, why: "missing" };
     if (r.data.usedAt !== null) return { ok: false, why: "used", code: r.data };
     if (Date.parse(r.data.expiresAt) <= now.getTime()) return { ok: false, why: "expired" };
+    const reason = refuse ? refuse(r.data) : null;
+    if (reason !== null) return { ok: false, why: "refused", reason, code: r.data };
     const usedAt = now.toISOString();
     txn.update(ref, { usedAt });
     return { ok: true, code: { ...r.data, usedAt } };

@@ -70,14 +70,14 @@ const screen = (over: Partial<KeysScreen> = {}): KeysScreen => ({
 });
 const app = (over: Partial<AppRow> = {}): AppRow => ({
   id: "wk_dddddddddddddddddddd",
-  title: "Claude Code",
-  verified: "claude.ai",
+  title: "“Claude Code”",
+  address: "claude.example.test/oauth/client.json",
   local: false,
   meta: "Sites and Work · Read and make changes",
   used: "Connected 22 Dec · last used 2 minutes ago",
   stopped: null,
   canDisconnect: true,
-  disconnect: disconnectWords({ title: "Claude Code", name: "Claude Code", brandName: "Lumen Notes" }),
+  disconnect: disconnectWords({ title: "“Claude Code”", name: "“Claude Code”", brandName: "Lumen Notes" }),
   ...over,
 });
 const html = (el: ReturnType<typeof createElement>) => renderToStaticMarkup(el);
@@ -423,15 +423,16 @@ describe("connected apps (website builder 9)", () => {
     expect(out).toContain(CONNECTED_APPS_COPY.none);
   });
 
-  it("shows the site that vouches for an app, or Unverified and Runs on your computer, with Disconnect only for those who may", () => {
+  it("shows the address YouGrow read for an app plainly, or Unverified and Runs on your computer, with Disconnect only for those who may", () => {
     const out = html(
       createElement(ConnectedAppList, {
-        rows: [app(), app({ id: "wk_ffffffffffffffffffff", title: "“Page helper”", verified: null, local: true, meta: "Sites · Read only", used: "Connected today · not used yet", canDisconnect: false })],
+        rows: [app(), app({ id: "wk_ffffffffffffffffffff", title: "“Page helper”", address: null, local: true, meta: "Sites · Read only", used: "Connected today · not used yet", canDisconnect: false })],
         empty: "",
         onDisconnect: () => {},
       }),
     );
-    expect(out).toContain("claude.ai");
+    expect(out).toContain("claude.example.test/oauth/client.json");
+    expect(out).not.toMatch(/green|emerald/);
     expect(out).toContain("Unverified");
     expect(out).toContain("Runs on your computer · Sites · Read only");
     expect(out).toContain("Connected today · not used yet");

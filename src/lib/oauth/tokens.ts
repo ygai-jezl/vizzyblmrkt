@@ -5,7 +5,7 @@ import { getWorkKey, isRateLimited, revokeWorkKey as revokeStoredWorkKey } from 
 import { takeOAuthCode } from "@/lib/tenant/oauthCodes";
 import { deleteOAuthToken, deleteOAuthTokensOfGrant, getOAuthToken, saveOAuthTokens, spendRefreshToken } from "@/lib/tenant/oauthTokens";
 import type { FirestoreLike } from "@/lib/tenant/types";
-import { forgetWorkKey } from "@/lib/work/keys/auth";
+import { forgetSignInToken, forgetSignInTokens, forgetWorkKey } from "@/lib/work/keys/auth";
 import { isLiveWorkKey, keyOpens, type WorkKey } from "@/lib/work/keys/types";
 import { copyOrigins } from "./metadata";
 import { isSignInServerOn, serverOfResource, serversOfScope } from "./resources";
@@ -145,8 +145,27 @@ async function liveConnection(grantId: string, clientId: string, server: SignInS
 async function endStolen(grantId: string, now: Date, deps: TokenDeps): Promise<void> {
   const key = await getWorkKey(grantId, deps.db);
   await deleteOAuthTokensOfGrant(grantId, deps.db);
+  forgetSignInTokens(grantId);
   if (key) await revokeStoredWorkKey(key.id, { by: key.userId, why: "lost", at: now.toISOString() }, deps.db);
   forgetWorkKey(grantId);
+}
+
+type CodeRefusal = "app" | "verifier" | "target" | "scope" | "off";
+type RefreshRefusal = "app" | "target" | "scope" | "off";
+
+/** Why a code wasn't taken, as the app hears it. */
+function codeRefused(why: CodeRefusal): Response {
+  if (why === "app") return oauthError("invalid_grant", "The code was made for another app or return address.");
+  if (why === "verifier") return oauthError("invalid_grant", "The code_verifier doesn't match the code_challenge.");
+  if (why === "off") return oauthError("invalid_target", "That server isn't on for this copy of YouGrow.");
+  return oauthError(why === "target" ? "invalid_target" : "invalid_scope", "The code was made for another server.");
+}
+
+/** Why a refresh token wasn't spent, as the app hears it. */
+function refreshRefused(why: RefreshRefusal): Response {
+  if (why === "app") return oauthError("invalid_grant", "The refresh token was made for another app.");
+  if (why === "off") return oauthError("invalid_target", "That server isn't on for this copy of YouGrow.");
+  return oauthError(why === "target" ? "invalid_target" : "invalid_scope", "The refresh token was made for another server.");
 }
 
 /** Whether the resource and scope an app sent, if any, name only this server. */
@@ -176,23 +195,30 @@ export async function tokenAnswer(req: Request, deps: TokenDeps = {}): Promise<R
     if (!isSecretShape(code, CODE_PREFIX)) return oauthError("invalid_grant", "The code isn't one YouGrow gave.");
     if (!verifier || !VERIFIER.test(verifier)) return oauthError("invalid_request", "Send the code_verifier.");
     if (await overTokenLimits(req, deps)) return tooMany();
-    const taken = await takeOAuthCode(fingerprint(code), "code", now, deps.db);
+    const redirectUri = p.get("redirect_uri");
+    // Checked before the code is taken: a caller who only saw the code can't use it up.
+    const refuse = (c: { clientId: string; redirectUri: string; grantId: string | null; challenge: string; server: SignInServer }): CodeRefusal | null => {
+      if (c.clientId !== clientId || (redirectUri !== null && redirectUri !== c.redirectUri) || !c.grantId) return "app";
+      if (!verifierMatches(verifier, c.challenge)) return "verifier";
+      const asks = asksOnlyFor(c.server, p, origins);
+      if (asks !== "ok") return asks;
+      if (!isSignInServerOn(c.server)) return "off";
+      return null;
+    };
+    const taken = await takeOAuthCode(fingerprint(code), "code", now, deps.db, refuse);
     if (!taken.ok) {
+      if (taken.why === "refused") return codeRefused(taken.reason as CodeRefusal);
       if (taken.why === "used") {
         const c = taken.code;
         const proven = c.grantId !== null && c.clientId === clientId && Date.parse(c.expiresAt) > now.getTime() && verifierMatches(verifier, c.challenge);
         const ended = proven ? await deleteOAuthTokensOfGrant(c.grantId!, deps.db, c.server) : 0;
+        if (proven) forgetSignInTokens(c.grantId!, c.server);
         log({ severity: "WARNING", message: "[oauth] code used again", event: "oauth_code_reused", keyId: c.grantId, server: c.server, ended });
       }
       return oauthError("invalid_grant", "The code was used, or is older than 10 minutes.");
     }
     const c = taken.code;
-    const redirectUri = p.get("redirect_uri");
-    if (c.clientId !== clientId || (redirectUri !== null && redirectUri !== c.redirectUri) || !c.grantId) return oauthError("invalid_grant", "The code was made for another app or return address.");
-    if (!verifierMatches(verifier, c.challenge)) return oauthError("invalid_grant", "The code_verifier doesn't match the code_challenge.");
-    const asks = asksOnlyFor(c.server, p, origins);
-    if (asks !== "ok") return oauthError(asks === "target" ? "invalid_target" : "invalid_scope", "The code was made for another server.");
-    if (!isSignInServerOn(c.server)) return oauthError("invalid_target", "That server isn't on for this copy of YouGrow.");
+    if (!c.grantId) return codeRefused("app");
     const key = await liveConnection(c.grantId, clientId, c.server, now, deps);
     if (!key) return oauthError("invalid_grant", "The connection has ended.");
     const pair = await issuePair(key, clientId, c.server, now, deps);
@@ -204,18 +230,23 @@ export async function tokenAnswer(req: Request, deps: TokenDeps = {}): Promise<R
     const refresh = p.get("refresh_token");
     if (!isSecretShape(refresh, REFRESH_TOKEN_PREFIX)) return oauthError("invalid_grant", "The refresh token isn't one YouGrow gave.");
     if (await overTokenLimits(req, deps)) return tooMany();
-    const use = await spendRefreshToken(fingerprint(refresh), now, SIGN_IN_LIMITS.raceMs, deps.db);
+    // Checked before the token is spent: a call that fails them leaves it as it was.
+    const refuse = (t: { clientId: string; server: SignInServer }): RefreshRefusal | null => {
+      if (t.clientId !== clientId) return "app";
+      const asks = asksOnlyFor(t.server, p, origins);
+      if (asks !== "ok") return asks;
+      if (!isSignInServerOn(t.server)) return "off";
+      return null;
+    };
+    const use = await spendRefreshToken(fingerprint(refresh), now, SIGN_IN_LIMITS.raceMs, deps.db, refuse);
     if (!("token" in use)) return oauthError("invalid_grant", "The refresh token has ended. Sign in again.");
+    if (use.state === "refused") return refreshRefused(use.reason as RefreshRefusal);
     if (use.state === "reused") {
       await endStolen(use.token.grantId, now, deps);
       log({ severity: "WARNING", message: "[oauth] refresh token used again", event: "oauth_refresh_reused", keyId: use.token.grantId, server: use.token.server });
       return oauthError("invalid_grant", "The refresh token was used before, so the connection has ended. Sign in again.");
     }
     const t = use.token;
-    if (t.clientId !== clientId) return oauthError("invalid_grant", "The refresh token was made for another app.");
-    const asks = asksOnlyFor(t.server, p, origins);
-    if (asks !== "ok") return oauthError(asks === "target" ? "invalid_target" : "invalid_scope", "The refresh token was made for another server.");
-    if (!isSignInServerOn(t.server)) return oauthError("invalid_target", "That server isn't on for this copy of YouGrow.");
     const key = await liveConnection(t.grantId, clientId, t.server, now, deps);
     if (!key) return oauthError("invalid_grant", "The connection has ended. Sign in again.");
     const pair = await issuePair(key, clientId, t.server, now, deps, fingerprint(refresh));
@@ -242,11 +273,15 @@ export async function revokeAnswer(req: Request, deps: TokenDeps = {}): Promise<
   if (isSecretShape(token, ACCESS_TOKEN_PREFIX)) {
     const id = fingerprint(token);
     const t = await getOAuthToken(id, deps.db);
-    if (t && t.kind === "access" && mine(t)) await deleteOAuthToken(id, deps.db);
+    if (t && t.kind === "access" && mine(t)) {
+      await deleteOAuthToken(id, deps.db);
+      forgetSignInToken(id);
+    }
   } else if (isSecretShape(token, REFRESH_TOKEN_PREFIX)) {
     const t = await getOAuthToken(fingerprint(token), deps.db);
     if (t && t.kind === "refresh" && mine(t)) {
       await deleteOAuthTokensOfGrant(t.grantId, deps.db, t.server);
+      forgetSignInTokens(t.grantId, t.server);
       (deps.log ?? ((line) => console.info(JSON.stringify(line))))({ severity: "INFO", message: "[oauth] revoked", event: "oauth_revoked", keyId: t.grantId, server: t.server });
     }
   }

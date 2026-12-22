@@ -101,8 +101,10 @@ describe("the kinds no path can answer yet", () => {
     vi.stubEnv("AI_DRAFTS_KEPT_ENABLED", "true");
     expect(unansweredWhy("journeys")).toBeNull();
     expect(unusedForWeek([generated, undefined, undefined]).get("journeys")).toBe(5);
-    // The kinds still waiting for their drafts to be kept stay unanswered.
-    for (const kind of ["content_angle"] as const) expect(isUnanswered(kind), kind).toBe(true);
+    // The wizard's angle too: kept by an id the wizard sends back, so Create can say it was this one.
+    expect(unansweredWhy("content_angle")).toBeNull();
+    vi.stubEnv("AI_DRAFTS_KEPT_ENABLED", "false");
+    expect(unansweredWhy("content_angle")).toBe(UNANSWERED.content_angle);
   });
 
   it("list every kind the agent record answers at its transition and no other path does", () => {

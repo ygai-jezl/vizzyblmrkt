@@ -12,7 +12,7 @@ import type { OriginalBy } from "./aiOriginal";
  */
 
 /** The kinds that keep an AI draft. Each is a line in src/lib/loops/registry.ts. */
-export const AI_DRAFT_KINDS = ["journeys", "canvas.lifecycle", "canvas.journey", "email_layout", "ebook", "architect", "blog_research", "autopilot_research"] as const;
+export const AI_DRAFT_KINDS = ["journeys", "canvas.lifecycle", "canvas.journey", "email_layout", "ebook", "architect", "blog_research", "autopilot_research", "content_angle"] as const;
 export type AiDraftKind = (typeof AI_DRAFT_KINDS)[number];
 
 /**
@@ -37,7 +37,7 @@ export interface AiDraftVersion {
 }
 
 /** What made the thing final. */
-export type DraftTrigger = "publish" | "turn_on" | "approve" | "confirm" | "schedule" | "found_live";
+export type DraftTrigger = "publish" | "turn_on" | "approve" | "confirm" | "schedule" | "found_live" | "create" | "suggest_another";
 
 /** What happened to one part of the AI's version, or a part the team added. */
 export type PartState = "kept" | "changed" | "moved" | "removed" | "added";
@@ -97,6 +97,8 @@ export interface AiDraftPair {
   measures: DraftMeasures;
   /** Both versions' parts were left out to keep the record under its size; what changed and the measures stay. */
   partsLeftOut?: true;
+  /** Turned down rather than used (an angle passed over with Suggest another): counted declined, not kept or edited. */
+  declined?: true;
 }
 
 /** At most this many pairs are kept per record, newest first. */

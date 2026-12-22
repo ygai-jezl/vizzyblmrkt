@@ -1,6 +1,6 @@
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
-import { countDraftOutcome } from "@/lib/loops/count";
+import { countDraftOutcome, countSignal, countsFor, isLoopKind } from "@/lib/loops/count";
 import type { Made } from "@/lib/types/loopStamp";
 import type { OriginalBy } from "@/lib/types/aiOriginal";
 import { DRAFT_PAIRS_KEPT, type AiDraftDoc, type AiDraftKind, type AiDraftPair, type AiDraftVersion, type DraftPart, type DraftTrigger, type PartChange, type SourceMark } from "@/lib/types/aiDraft";
@@ -64,6 +64,7 @@ export const COUNTED_HERE: Record<AiDraftKind, boolean> = {
   architect: true,
   blog_research: true,
   autopilot_research: true,
+  content_angle: true,
 };
 
 /** A draft's parts, or a way to read them only once the switch is on and the record is there. */
@@ -149,6 +150,8 @@ export interface PairArgs {
    * part marked "cut" is an edit even when the brief kept it.
    */
   mark?: (changes: PartChange[]) => PartChange[];
+  /** Turned down, not used: the team's version is nothing, and the pair counts declined. */
+  declined?: boolean;
 }
 
 /**
@@ -167,7 +170,7 @@ export async function pairDraft(ctx: TenantContext, args: PairArgs, deps: DraftD
     kind = doc.kind;
     if (doc.pairs.some((p) => p.original.at === doc.original.at)) return null;
     if (args.keptBefore && doc.original.at > args.keptBefore) return null;
-    const parts = read(args.parts);
+    const parts = args.declined ? [] : read(args.parts);
     if (args.needsOverlap) {
       const theirs = new Set(parts.map((p) => p.key));
       if (!doc.original.parts.some((p) => theirs.has(p.key))) return null;
@@ -191,17 +194,27 @@ export async function pairDraft(ctx: TenantContext, args: PairArgs, deps: DraftD
           for (const c of changes) if (c.mark) marks[c.mark] = (marks[c.mark] ?? 0) + 1;
           measures = { ...measures, marks, keptAsMade: measures.keptAsMade && !marks.cut };
         }
-        const pair: AiDraftPair = { original: current.original, final: { parts, at, userId: ctx.userId ?? null }, trigger: args.trigger, changes, measures };
+        const pair: AiDraftPair = {
+          original: current.original,
+          final: { parts, at, userId: ctx.userId ?? null },
+          trigger: args.trigger,
+          changes,
+          measures,
+          ...(args.declined ? { declined: true as const } : {}),
+        };
         made = { pair, kind: current.kind };
         return { pairs: fitPairs(current.original, [pair, ...current.pairs]), regenerations: 0, ...(current.chatEdits !== undefined ? { chatEdits: 0 } : {}), updatedAt: at };
       },
     );
     const kept = made as { pair: AiDraftPair; kind: AiDraftKind } | null;
     if (!kept) return null;
-    if (COUNTED_HERE[kept.kind]) {
+    const stamp = kept.pair.original.made;
+    if (COUNTED_HERE[kept.kind] && kept.pair.declined) {
+      if (stamp && !("unstamped" in stamp) && isLoopKind(stamp.kind) && countsFor(stamp.kind)) await countSignal(ctx, stamp, "declined", { db: deps.db });
+    } else if (COUNTED_HERE[kept.kind]) {
       // Moved or removed parts are edits even when no word changed.
       const m = kept.pair.measures;
-      await countDraftOutcome(ctx, kept.pair.original.made, { wordsChanged: m.keptAsMade ? 0 : Math.max(1, m.wordsChanged) }, { db: deps.db });
+      await countDraftOutcome(ctx, stamp, { wordsChanged: m.keptAsMade ? 0 : Math.max(1, m.wordsChanged) }, { db: deps.db });
     }
     return kept.pair;
   } catch (err) {

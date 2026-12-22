@@ -6,6 +6,7 @@ import { sameOriginGuard } from "@/lib/http/sameOrigin";
 import { forTenant, isRateLimited } from "@/lib/tenant";
 import { isSuggestAngleEnabled } from "@/lib/content/create/flags";
 import { SUGGEST_ANGLE_LIMIT, SuggestAngleBody, suggestAngle } from "@/lib/content/create/suggestAngle";
+import { angleDraftIdOf, declineAngle, keepAngle } from "@/lib/aiDrafts/places/angle";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,9 +29,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ workspa
   const parsed = SuggestAngleBody.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "invalid_input" }, { status: 400 });
   if (await isRateLimited(`tenant:${ctx.tenantId}`, SUGGEST_ANGLE_LIMIT)) return NextResponse.json({ error: "rate_limited" }, { status: 429 });
+  // Suggest another: the angle showing is kept as a no, whatever the next one does (AI_DRAFTS_KEPT_ENABLED; soft).
+  await declineAngle(ctx, angleDraftIdOf(parsed.data.draftId));
   const r = await suggestAngle(ctx, { id: ws.id, name: ws.name }, parsed.data);
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
   // Handed to the wizard to use: counted made once; no save checks a token for it yet, so none is signed (learning loops step 5, decision 20).
-  const stampToken = await handBack(ctx, "content_angle", (await learnedFor(ctx, "content_angle")).stamp);
-  return NextResponse.json(withStampToken({ spark: r.spark, basis: r.basis, ...(r.theirFigures ? { theirFigures: r.theirFigures } : {}) }, stampToken));
+  const made = (await learnedFor(ctx, "content_angle")).stamp;
+  const stampToken = await handBack(ctx, "content_angle", made);
+  // The angle as suggested, kept for the wizard to send back with Suggest another or Create (AI_DRAFTS_KEPT_ENABLED; soft).
+  const draftId = await keepAngle(ctx, { workspaceId: ws.id, spark: r.spark, made });
+  return NextResponse.json(
+    withStampToken({ spark: r.spark, basis: r.basis, ...(r.theirFigures ? { theirFigures: r.theirFigures } : {}), ...(draftId ? { draftId } : {}) }, stampToken),
+  );
 }

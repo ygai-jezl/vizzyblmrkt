@@ -151,6 +151,9 @@ const RULES: readonly Rule[] = [
   { kind: "private_key", re: /-----BEGIN ((?:[A-Z0-9]+ )*)PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END \1PRIVATE KEY(?: BLOCK)?-----|$)/g },
   // A Work key's shape: ygw_, its id, its secret and its checksum.
   { kind: "api_key", re: new RegExp(`${W}ygw_[a-z2-7]{20}_[A-Za-z0-9_-]{49}(?![A-Za-z0-9_-])`, "g") },
+  // A Sign in with YouGrow token (website builder 9): yga_ to call with, ygr_ to refresh, as
+  // SIGN_IN_TOKEN_SCAN_PATTERN in src/lib/oauth/types.ts says.
+  { kind: "token", re: new RegExp(`${W}yg[ar]_[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])`, "g") },
   // GitHub tokens.
   { kind: "token", re: new RegExp(`${W}(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{22,255})${E}`, "g") },
   // Google API keys and access tokens.

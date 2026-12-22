@@ -327,6 +327,11 @@ export const CHECK_WORDS = {
   chart_no_source: "This chart has no source line. Say where the numbers came from.",
   too_many_in_section: (n: number, section: string) => `${n} slides on ${section}. Keep it to 3 at most.`,
   house_style: (found: string) => `Dashes or stock phrases: "${found}". Say it plainly.`,
+  /** A deck in another language (RAISE_DECK_LANGUAGES_ENABLED): the checks that read English didn't run. */
+  englishOnly: "Some checks only read English, so they didn't run on this deck: words that claim more than their number, and terms on the ask slide. Read those slides for both before you send it.",
+  englishOnlyLender: "One check only reads English, so it didn't run on this pack: words that claim more than their number. Read the slides with numbers for that before you send it.",
+  /** A language whose number words the figure reader can't read yet (language.ts NOTES_NUMBERS_UNREAD). */
+  notesNumbersUnread: (language: string) => `Vizzy can't read ${language} number words yet, so it didn't compare the figures in your notes with your slides. Check each one against its source before you send it.`,
   /** Words that say more than the number behind them (claims.ts), one message a rule. */
   claim_beyond_number: {
     noun: (said: string, counts: string, noun: string) => `This slide says ${said}, but the number counts ${counts}. Say ${noun}.`,
@@ -435,6 +440,8 @@ export const SLIDES_WORDS = {
   /** This copy can't hand Google picture links (not https, or no key to seal them). */
   logoOff: "This copy of YouGrow can't send pictures to Google, so the slides use your brand's name instead of your logo.",
   fontSwap: (from: string, to: string) => `Slides doesn't have ${from}, so the slides use ${to}.`,
+  /** RAISE_DECK_LANGUAGES_ENABLED: a deck in a language whose letters most brand fonts lack. */
+  scriptFont: (language: string, family: string) => `This deck is in ${language}, so the slides use ${family}, which has its letters.`,
   notFilled: "Google made the file but couldn't fill it. Open it in Drive to delete it, then try again.",
   /** Saved, but its line on the deck couldn't be written: the link here is the way to it. */
   notListed: "The copy is in your Drive, but YouGrow couldn't list it in this deck's Versions. Open it from here, or find it in Drive.",
@@ -476,6 +483,10 @@ export const LIST_WORDS = {
   brief: "Anything Vizzy should know? (optional)",
   briefPlaceholder: "Such as what the money is for, or who it's for.",
   make: "Make the first draft",
+  /** RAISE_DECK_LANGUAGES_ENABLED: New deck's Language row, shown when the brand has a language other than English. */
+  language: "Language",
+  languageDefault: (name: string) => `${name} (your brand's language)`,
+  languageLine: "Vizzy writes the deck in this language, and it stays in it for every version and every copy for a fund.",
   busy: "Vizzy is drafting your deck. This takes about a minute.",
   row: { draft: (n: number) => `Draft, version ${n}`, slides: (n: number) => `${n} slides`, changed: (date: string) => `Changed ${date}` },
   empty: "No decks yet. Make a first draft and Vizzy fills it from what YouGrow knows. Anything missing shows as Needs.",
@@ -493,6 +504,7 @@ export const RAISE_MESSAGES = {
   failed: "Something went wrong. Try again.",
   tooLong: "Something on a slide is too long to save. Shorten it and try again.",
   versionNotKept: "This version isn't kept any more. Its note stays in the list.",
+  languageNotOffered: "That language isn't one of this brand's languages now. Pick another and try again.",
   deckFull: "This deck is full: the versions you sent take all its room. For the next funds, press Make one for this fund on a person's Intro, or ask Vizzy for a copy of this deck.",
 } as const;
 
@@ -639,6 +651,8 @@ export const CHAT_WORDS = {
   /** RAISE_NUMBERS_ENABLED: an item the readers expect that the draft couldn't show, what to do, and its link. */
   missingItem: (label: string, says: string, link?: string) => `Missing: ${label}.${says ? ` ${says}` : ""}${link ? ` (${link})` : ""}`,
   upToDate: "Every number is up to date, so no new version was saved.",
+  /** RAISE_DECK_LANGUAGES_ENABLED: a language the brand doesn't offer, with the ones it does. */
+  languagesOffered: (names: readonly string[]) => `decks here can be in ${orList(names)}. An admin adds another language in Settings › General › Languages`,
   cta: "Open deck",
   /** RAISE_REASONS_ENABLED: a fund's deck made from chat. */
   copied: (fund: string, n: number) => `Made a deck for ${fund} from the main deck, version ${n}, in the brand's default look. Read the fund with fund_read, then tune the cover, the ask and the slides about their stage and sectors with revise_raise_doc, putting the fund's fields you use in each ask and nothing else about the fund.`,

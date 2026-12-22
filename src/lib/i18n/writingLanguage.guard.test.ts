@@ -58,6 +58,9 @@ const WRITTEN_IN_BRAND_LANGUAGE: Record<string, string> = {
   "lifecycle.insight_line": "lib/lifecycle/prepare.ts",
   "next_action.compose": "lib/nextAction/compose.ts",
   "whats_new.write": "lib/whatsNew/write.ts",
+  // A deck is written in its own language (RAISE_DECK_LANGUAGES_ENABLED), the brand's by default.
+  "raise.deck_draft": "lib/raise/docs/draft.ts",
+  "raise.deck_revise": "lib/raise/docs/rewrite.ts",
 };
 
 const IMAGE_BRIEF = "briefs the image model, which paints no words";
@@ -116,10 +119,8 @@ const LEFT_AS_THEY_ARE: Record<string, string> = {
   "conversation.golden_data": "the waitlist voice chat, already in the visitor's launch language (languageDirective)",
   // A deck stays in English for now: its checks, talk time and the words around its numbers read English and words
   // split by spaces, and a change must keep the deck's own language. Decks follow the brand's language in a later piece.
-  "raise.deck_draft": "a deck stays in English until its checks, talk time and number words read other languages",
-  "raise.deck_revise": "keeps the language of the deck it changes, which is English for now",
-  "raise.update_draft": "an investor update stays in English, like the decks whose numbers and words it shares",
-  "raise.intro_draft": "an intro to an investor stays in English, like the deck whose numbers it quotes",
+  "raise.update_draft": "an investor update stays in English until its own checks read other languages, as a deck's do",
+  "raise.intro_draft": "an intro to an investor stays in English until its own checks read other languages, as a deck's do",
   "room_chat.answer": "quotes the brand's approved materials word for word, so it answers in their language",
   "i18n.translate_email": "translates into the language it is given, which is not the brand's default",
   "i18n.translate_launch": "translates into the language it is given, which is not the brand's default",

@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { Check } from "@/lib/raise/docs/checks";
 import { SECTIONS_FOR } from "@/lib/raise/docs/outlines";
 import type { DeckTheme } from "@/lib/raise/docs/theme";
-import { RAISE_DOC_LIMITS as L, type DeckAudience, type DeckStage, type SectionKey, type Slide } from "@/lib/raise/docs/types";
+import { RAISE_DOC_LIMITS as L, type DeckAudience, type DeckStage, type DeckWords, type SectionKey, type Slide } from "@/lib/raise/docs/types";
 import { SECTION_LABEL, STUDIO_WORDS } from "@/lib/raise/docs/words";
 import { SlideFrame } from "./SlideFrame";
 import { SlideView } from "./SlideView";
@@ -24,6 +24,10 @@ export interface SlideRailProps {
   now: Date;
   /** CONNECTOR_MONTHS_ENABLED (DeckView.monthRows): a chart draws the longest run of its number. */
   monthRows?: boolean;
+  /** The deck's language (RAISE_DECK_LANGUAGES_ENABLED); left out, English. */
+  language?: string;
+  /** A deck in another language: the words its slides show outside their own text. */
+  languageWords?: DeckWords | null;
   onSelect: (i: number) => void;
   onAdd: (section: SectionKey) => void;
   onMove: (by: -1 | 1) => void;
@@ -31,7 +35,7 @@ export interface SlideRailProps {
 }
 
 /** The slides as thumbnails, a dot on each slide with checks, and for admins Add slide, Move up, Move down and Remove slide. */
-export function SlideRail({ slides, index, checks, theme, title, audience, stage, canEdit, now, monthRows = false, onSelect, onAdd, onMove, onRemove }: SlideRailProps) {
+export function SlideRail({ slides, index, checks, theme, title, audience, stage, canEdit, now, monthRows = false, language, languageWords, onSelect, onAdd, onMove, onRemove }: SlideRailProps) {
   const [adding, setAdding] = useState(false);
   return (
     <nav aria-label="Slides" className="flex flex-col gap-3">
@@ -48,7 +52,7 @@ export function SlideRail({ slides, index, checks, theme, title, audience, stage
               >
                 <span className="block px-1 pt-1 text-xs text-neutral-500">{STUDIO_WORDS.slideN(i + 1)}</span>
                 <SlideFrame scale={THUMB} className="m-1 rounded-sm border border-neutral-200 dark:border-neutral-800">
-                  <SlideView slide={s} theme={theme} n={i + 1} total={slides.length} title={title} audience={audience} stage={stage} mode="thumb" now={now} monthRows={monthRows} />
+                  <SlideView slide={s} theme={theme} n={i + 1} total={slides.length} title={title} audience={audience} stage={stage} mode="thumb" now={now} monthRows={monthRows} language={language} languageWords={languageWords} />
                 </SlideFrame>
                 {n ? <span title={STUDIO_WORDS.checksDot(n)} aria-label={STUDIO_WORDS.checksDot(n)} className="absolute right-2 top-2 h-2.5 w-2.5 rounded-full bg-amber-500" /> : null}
               </button>

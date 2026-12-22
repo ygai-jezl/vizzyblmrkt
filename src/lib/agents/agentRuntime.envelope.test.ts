@@ -122,6 +122,16 @@ describe("contextEnvelope the data room (RAISE_ROOM_VIZZY_ENABLED)", () => {
   });
 });
 
+describe("contextEnvelope decks in the brand's language (RAISE_DECK_LANGUAGES_ENABLED)", () => {
+  it("carries 1 or an empty value, and leaves out none or anything else", () => {
+    expect(parse(contextEnvelope(ctx, "t1", undefined, { raiseDeckLanguages: "1" }))).toHaveProperty("raiseDeckLanguages", "1");
+    expect(parse(contextEnvelope(ctx, "t1", undefined, { raiseDeckLanguages: "" }))).toHaveProperty("raiseDeckLanguages", "");
+    for (const raiseDeckLanguages of [undefined, null, "true", "11", "1}]"]) {
+      expect(parse(contextEnvelope(ctx, "t1", undefined, { raiseDeckLanguages }))).not.toHaveProperty("raiseDeckLanguages");
+    }
+  });
+});
+
 describe("contextEnvelope the cap table in application drafts (RAISE_CAP_TABLE_ENABLED)", () => {
   it("carries 1 or an empty value, and leaves out none or anything else", () => {
     expect(parse(contextEnvelope(ctx, "t1", undefined, { raiseCapTable: "1" }))).toHaveProperty("raiseCapTable", "1");

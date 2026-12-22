@@ -15,6 +15,7 @@ import {
   numbersText,
   numberTell,
   packText,
+  named,
   renameTokens,
   requestsOf,
   responseSchema,
@@ -22,6 +23,9 @@ import {
   type BuildCtx,
   type ModelSlide,
 } from "./draft";
+import { isEnglishDeck } from "./language";
+import { languageName } from "@/lib/i18n/locale";
+import { withWritingLanguage } from "@/lib/i18n/writingLanguage";
 import { isConnectorMonthsEnabled } from "@/lib/connectors/flags";
 import { EVIDENCE_ITEMS, EVIDENCE_KEYS, meetsMonths, type EvidenceKey } from "./evidence";
 import { pointsCap } from "./layouts";
@@ -44,7 +48,7 @@ import { MISSING_WORDS, SECTION_LABEL } from "./words";
  * load: this one imports draft.ts, and revise.ts imports both.
  */
 
-export const REVISE_PROMPT = { id: "raise.deck_revise", version: 3 } as const;
+export const REVISE_PROMPT = { id: "raise.deck_revise", version: 4 } as const;
 export const REVISE_PROMPT_TAG = `${REVISE_PROMPT.id}@${REVISE_PROMPT.version}`;
 export const REVISE_TIMEOUT_MS = 75_000;
 /** The fix pass's model call waits at most this long, so a draft still saves in time. */
@@ -125,8 +129,28 @@ function taskText(t: Task, n: number, audience: DeckAudience): string {
   return `${t.ref}: new slide ${n}, section ${section} (${SECTION_LABEL[section]}), layout ${t.layout}: ${SECTION_BRIEF[section]}. ${guidanceFor(section, audience)}${asked}`;
 }
 
-/** The prompt for text changes to a deck of this kind (a saved deck, or a draft not yet saved). */
-export function revisePrompt(deck: DeckKind, slides: readonly Slide[], tasks: readonly Task[], pack: RaisePack, now: Date): string {
+/**
+ * The revise prompt's language rules, after its "in the deck's language" line: none for English, so
+ * an English deck's prompt is version 3's; for another language, a number's noun and a new block's
+ * name in it.
+ */
+export function reviseLanguageRules(lang: string | undefined): string {
+  if (isEnglishDeck(lang)) return "";
+  const name = languageName(lang);
+  return [
+    "",
+    `The deck is in ${name}: write every word in ${name}, whatever language the pack or the person's words are in.`,
+    `The noun a number's line gives is in English: write it in ${name}, right after its token.`,
+    `A block you add also has "name": what the number is in ${name}, as a slide would label it, at most 6 words and never a figure.`,
+  ].join("\n- ");
+}
+
+/** The prompt for text changes to a deck of this kind (a saved deck, or a draft not yet saved), in the deck's language (`lang`). */
+export function revisePrompt(deck: DeckKind, slides: readonly Slide[], tasks: readonly Task[], pack: RaisePack, now: Date, lang?: string): string {
+  return withWritingLanguage(revisePromptText(deck, slides, tasks, pack, now, lang), lang ?? "en");
+}
+
+function revisePromptText(deck: DeckKind, slides: readonly Slide[], tasks: readonly Task[], pack: RaisePack, now: Date, lang?: string): string {
   const pos = new Map(slides.map((s, i) => [s.id, i + 1]));
   const newIds = new Set(tasks.filter((t) => t.kind === "new").map((t) => t.id));
   return renderPrompt(REVISE_PROMPT.id, {
@@ -143,18 +167,26 @@ export function revisePrompt(deck: DeckKind, slides: readonly Slide[], tasks: re
     numbers: numbersText(pack, outlineFor(deck.audience, deck.stage), slides),
     needs_rule: pack.menu ? NEEDS_RULE.revise.menu : NEEDS_RULE.revise.s1,
     today: now.toISOString().slice(0, 10),
+    language_rules: reviseLanguageRules(lang),
   });
 }
 
-/** The answer's shape: the draft's slide shape, named by task instead of by section and layout. */
-export function reviseSchema(): Record<string, unknown> {
+/** The answer's shape: the draft's slide shape, named by task instead of by section and layout. A deck in another language's blocks also have a name. */
+export function reviseSchema(lang?: string): Record<string, unknown> {
   const draft = responseSchema() as { properties: { slides: { items: { properties: Record<string, unknown> } } } };
-  const { section: _s, layout: _l, ...props } = draft.properties.slides.items.properties;
+  const { section: _s, layout: _l, ...rest } = draft.properties.slides.items.properties;
+  const props = isEnglishDeck(lang) ? rest : { ...rest, blocks: withBlockName(rest.blocks) };
   return {
     type: "object",
     properties: { slides: { type: "array", items: { type: "object", properties: { task: { type: "string" }, ...props }, required: ["task", "notes"] } } },
     required: ["slides"],
   };
+}
+
+/** The draft's blocks shape with a "name" on each block. */
+function withBlockName(blocks: unknown): unknown {
+  const b = blocks as { items: { properties: Record<string, unknown> } };
+  return { ...b, items: { ...b.items, properties: { ...b.items.properties, name: { type: "string" } } } };
 }
 
 const ReviseAnswer = z.object({ slides: z.array(ModelSlideSchema.extend({ task: z.string().catch("") })) });
@@ -199,7 +231,7 @@ export async function rewritten(s: Slide, m: ModelSlide, n: number, c: TextCtx, 
   const blocks = [...s.blocks];
   const needTexts: string[] = [];
   for (const { key, req } of asked) {
-    const f = await fillBlock(c.reader, req, { held: c.held ?? currenciesIn(s.blocks) });
+    const f = await fillBlock(c.reader, named(req, c), { held: c.held ?? currenciesIn(s.blocks), language: c.language });
     if (f.warning) warnings.push(f.warning);
     if (f.block.value === null) {
       if (f.need) needTexts.push(f.need);
@@ -216,8 +248,8 @@ export async function rewritten(s: Slide, m: ModelSlide, n: number, c: TextCtx, 
   const compare =
     s.layout === "compare" && m.compare && m.compare.rows.length
       ? {
-          leftTitle: clip(m.compare.leftTitle, L.compareTitle) || s.compare?.leftTitle || "Today",
-          rightTitle: clip(m.compare.rightTitle, L.compareTitle) || s.compare?.rightTitle || "With us",
+          leftTitle: clip(m.compare.leftTitle, L.compareTitle) || s.compare?.leftTitle || (isEnglishDeck(c.language) ? "Today" : ""),
+          rightTitle: clip(m.compare.rightTitle, L.compareTitle) || s.compare?.rightTitle || (isEnglishDeck(c.language) ? "With us" : ""),
           rows: m.compare.rows
             .map((r) => ({ left: t(r.left, L.compareCell), right: t(r.right, L.compareCell) }))
             .filter((r) => r.left || r.right)

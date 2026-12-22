@@ -42,14 +42,15 @@ export function TokenText({ id, label, value, blocks, onChange, onFocus, onRemov
     return (
       <div className="space-y-1">
         {labelEl}
-        <p id={id} className="whitespace-pre-wrap text-sm">
+        <p id={id} dir="auto" className="whitespace-pre-wrap text-sm">
           {renderText(value, blocks) || " "}
         </p>
       </div>
     );
   }
   if (!hasTokens) {
-    const common = { id, value, maxLength, placeholder, onFocus, onChange: (e: { target: { value: string } }) => onChange(e.target.value), className: FIELD };
+    // dir auto: a deck in a right to left language types and reads right to left; English stays as it was.
+    const common = { id, value, maxLength, placeholder, onFocus, onChange: (e: { target: { value: string } }) => onChange(e.target.value), className: FIELD, dir: "auto" as const };
     return (
       <div className="space-y-1">
         {labelEl}
@@ -61,7 +62,7 @@ export function TokenText({ id, label, value, blocks, onChange, onFocus, onRemov
   return (
     <div className="space-y-1">
       {labelEl}
-      <div className={`${FIELD} flex flex-wrap items-center gap-y-1`} onFocus={onFocus}>
+      <div dir="auto" className={`${FIELD} flex flex-wrap items-center gap-y-1`} onFocus={onFocus}>
         {segs.map((s, i) =>
           s.kind === "block" ? (
             <NumberChip key={`b${i}`} block={byId.get(s.id)} part={s.part} now={now} canEdit onRemove={onRemoveBlock ? () => onRemoveBlock(s.id) : undefined} />
@@ -71,6 +72,7 @@ export function TokenText({ id, label, value, blocks, onChange, onFocus, onRemov
               id={i === 0 ? id : undefined}
               aria-label={i === 0 ? undefined : label}
               type="text"
+              dir="auto"
               value={s.text}
               size={Math.max(2, s.text.length + 1)}
               onChange={(e) => {

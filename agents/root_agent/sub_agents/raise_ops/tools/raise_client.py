@@ -112,6 +112,7 @@ _ERRORS = {
     "currency_needed": "Which currency is that amount in? Ask the person, then pass it",
     "currency_not_offered": "This deck can't show that currency. Ask the person for the amount in one it can, then pass it",
     "unreadable": "I couldn't read the brand's numbers just now. Please try again.",
+    "language_not_offered": "That language isn't one of this brand's languages. Tell the person which ones it offers, then ask which to use",
     **_cap_words("that", "decks"),
 }
 
@@ -272,7 +273,11 @@ def _doc_id(state: "dict | None", doc_id: str) -> str:
     return (doc_id or "").strip() or str((state or {}).get("raiseDocId") or "")
 
 
-def draft(state: "dict | None", audience: str, stage: str = "", title: str = "", brief: str = "") -> dict:
+# A deck's language, at most as long as the app takes ("fr", "ja", "en-GB"): the app reads the code.
+_LANGUAGE_MAX = 16
+
+
+def draft(state: "dict | None", audience: str, stage: str = "", title: str = "", brief: str = "", language: str = "") -> dict:
     who = _norm(audience)
     if who not in AUDIENCES:
         return {"status": "needs_audience", "message": "Is this a deck for investors, or a pack for a lender such as a bank?"}
@@ -288,6 +293,11 @@ def draft(state: "dict | None", audience: str, stage: str = "", title: str = "",
         payload["title"] = title.strip()[:80]
     if (brief or "").strip():
         payload["brief"] = brief.strip()[:1500]
+    # RAISE_DECK_LANGUAGES_ENABLED: sent as given, so the app reads the code ("en-GB" is English) and
+    # refuses one the brand doesn't offer with the list, rather than making the deck in another language.
+    code = (language or "").strip()[:_LANGUAGE_MAX]
+    if code:
+        payload["language"] = code
     status_code, body_text = _request("POST", base + CANVAS_PATH, token, payload)
     return parse_author_response(status_code, body_text)
 
@@ -406,6 +416,8 @@ def build_op(
             op["days"] = int(days)
         text("launch", launch, 80)
         text("product", product, 80)
+        # A deck that isn't in English: the number's name in its language (the app ignores it in English).
+        text("name", name, 80)
     elif kind == "typed_number":
         op["slide"] = int(slide)
         text("name", name, 60)

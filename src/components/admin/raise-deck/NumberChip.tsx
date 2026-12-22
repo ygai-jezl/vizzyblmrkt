@@ -1,15 +1,21 @@
 "use client";
 
 import { useState } from "react";
+import { MEANINGS } from "@/lib/metrics/meanings";
 import { isPending } from "@/lib/raise/docs/edit";
 import type { MetricBlock } from "@/lib/raise/docs/types";
 import { LABEL_WORDS, NUMBER_DIALOG } from "@/lib/raise/docs/words";
 import { blockLabel } from "./layouts/parts";
 
+/** A number's name in the studio: its own, or, when a deck in another language has none for it yet, what the number is in English. */
+export function chipName(b: Pick<MetricBlock, "name" | "meaning">): string {
+  return b.name || (MEANINGS as Record<string, { name: string } | undefined>)[b.meaning]?.name || "";
+}
+
 /** What a chip reads: the figure, or that it fills when the slide is saved, or its name. */
 export function chipText(b: MetricBlock): string {
   if (isPending(b)) return LABEL_WORDS.fillsOnSave;
-  return b.display || b.name;
+  return b.display || chipName(b);
 }
 
 /**
@@ -19,7 +25,7 @@ export function chipText(b: MetricBlock): string {
 export function NumberChip({ block, part = "display", now, canEdit, onRemove }: { block: MetricBlock | undefined; part?: "display" | "period"; now: Date; canEdit: boolean; onRemove?: () => void }) {
   const [open, setOpen] = useState(false);
   if (!block) return null;
-  const text = part === "period" ? block.periodWords || block.name : chipText(block);
+  const text = part === "period" ? block.periodWords || chipName(block) : chipText(block);
   return (
     <span className="relative inline-flex">
       <button
@@ -33,10 +39,10 @@ export function NumberChip({ block, part = "display", now, canEdit, onRemove }: 
       {open ? (
         <span
           role="dialog"
-          aria-label={block.name}
+          aria-label={chipName(block)}
           className="absolute left-0 top-full z-20 mt-1 block w-64 space-y-1 rounded-md border border-neutral-200 bg-white p-3 text-xs shadow-lg dark:border-neutral-800 dark:bg-neutral-950"
         >
-          <span className="block font-semibold">{block.name}</span>
+          <span className="block font-semibold">{chipName(block)}</span>
           {block.display ? <span className="block text-base font-semibold">{block.display}</span> : null}
           {block.periodWords ? <span className="block text-neutral-500">{block.periodWords}</span> : null}
           <span className="block text-neutral-500">{blockLabel(block, now)}</span>

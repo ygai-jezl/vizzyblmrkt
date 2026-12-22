@@ -1,6 +1,7 @@
 import type { ReactElement } from "react";
 import { chartGeometry, type ChartLabel } from "../chartGeometry";
 import type { DeckTheme } from "../theme";
+import { isEnglishDeck } from "../language";
 import type { MetricBlock } from "../types";
 
 /**
@@ -8,7 +9,8 @@ import type { MetricBlock } from "../types";
  * The same geometry as the studio's chart (chartGeometry), without its source line: the slide shows
  * that as real text under the picture. Satori draws no SVG text, so every label is a positioned box,
  * as the image styles' data story does. Fonts: the bundled Inter only, so a picture never waits on a
- * brand font.
+ * brand font. That Inter has Latin letters only, so a deck in another language keeps its own labels
+ * only when Inter can draw every one, and otherwise shows figures (chartGeometry's drawn).
  */
 
 export type ChartColours = Pick<DeckTheme, "ground" | "muted" | "hairline" | "accentText">;
@@ -47,12 +49,22 @@ function labelBox(key: string, label: ChartLabel, scale: number, size: number, c
 /** Room above the plot: 8 more than the studio's SVG, since next/og draws a label's text a touch higher. */
 export const PICTURE_INSET = 16;
 
+/** The characters the bundled Inter draws (Google's latin set, roughly). */
+const INTER_DRAWS = /^[\u0020-\u007E\u00A0-\u00FF\u0131\u0152\u0153\u2013\u2014\u2018\u2019\u201C\u201D\u2022\u2026\u20AC\u2122\u2212]*$/;
+
+/** The text Inter draws for a label (a narrow no-break space as a plain one), or null when it lacks a character. */
+export function interText(text: string): string | null {
+  const t = text.replace(/\u202F/g, "\u00A0");
+  return INTER_DRAWS.test(t) ? t : null;
+}
+
 /** The picture's geometry: the studio chart's, with no source line (the slide has it) and PICTURE_INSET at the top. */
-export const pictureGeometry = (block: MetricBlock, width: number, height: number) => chartGeometry(block, width, height, { withSource: false, inset: PICTURE_INSET });
+export const pictureGeometry = (block: MetricBlock, width: number, height: number, lang?: string) =>
+  chartGeometry(block, width, height, { withSource: false, inset: PICTURE_INSET, ...(isEnglishDeck(lang) ? {} : { lang, drawn: interText }) });
 
 /** The picture, `scale` times the frame's pixels (2 keeps it sharp on a large screen). */
-export function DeckChartImage({ block, colours, width, height, scale = 2 }: { block: MetricBlock; colours: ChartColours; width: number; height: number; scale?: number }): ReactElement {
-  const g = pictureGeometry(block, width, height);
+export function DeckChartImage({ block, colours, width, height, scale = 2, lang }: { block: MetricBlock; colours: ChartColours; width: number; height: number; scale?: number; lang?: string }): ReactElement {
+  const g = pictureGeometry(block, width, height, lang);
   const s = scale;
   const path = g.points.map((p, i) => `${i ? "L" : "M"}${(p.x * s).toFixed(1)} ${(p.y * s).toFixed(1)}`).join(" ");
   return (

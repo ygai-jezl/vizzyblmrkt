@@ -47,6 +47,31 @@ def test_draft_posts_a_draft_with_only_what_was_given_and_the_token(monkeypatch)
     assert out == {"status": "success", "docId": "rd_abcdefghij12", "version": 3, "url": "/admin/raise/rd_abcdefghij12", "card": CARD, "warnings": [], "message": "Saved version 3."}
 
 
+def test_draft_sends_the_language_as_given_for_the_app_to_read(monkeypatch):
+    # RAISE_DECK_LANGUAGES_ENABLED: the app reads the code, refuses one the brand doesn't offer, and ignores it while off.
+    calls = _capture(monkeypatch)
+    for said, sent in ((" fr ", "fr"), ("en-US", "en-US"), ("English", "English"), ("x" * 40, "x" * 16)):
+        calls.clear()
+        rc.draft({"ctxToken": "tok"}, "investor", "seed", "", "", said)
+        assert calls[0]["payload"]["language"] == sent, said
+    calls.clear()
+    rc.draft({"ctxToken": "tok"}, "investor", "seed", "", "", "  ")
+    assert "language" not in calls[0]["payload"]
+
+
+def test_a_language_the_brand_does_not_offer_says_which_it_does():
+    out = rc.error_result(400, {"error": "language_not_offered", "issues": ["language: decks here can be in French or English"]})
+    assert out["code"] == "language_not_offered"
+    assert out["message"].startswith("That language isn't one of this brand's languages.")
+    assert out["message"].endswith("decks here can be in French or English")
+
+
+def test_a_number_carries_its_name_for_a_deck_in_another_language():
+    # The app uses it only in a deck that isn't in English.
+    assert rc.build_op("number", slide=4, meaning="waitlistSignups", weeks=12, name=" Inscriptions ") == {"change": "number", "slide": 4, "meaning": "waitlistSignups", "weeks": 12, "name": "Inscriptions"}
+    assert "name" not in rc.build_op("number", slide=4, meaning="waitlistSignups", weeks=12)
+
+
 def test_a_lender_pack_never_carries_a_stage(monkeypatch):
     calls = _capture(monkeypatch)
     rc.draft({"ctxToken": "tok"}, "lender", "seed", "Fernhill stock loan")

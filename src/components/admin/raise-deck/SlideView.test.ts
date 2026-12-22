@@ -109,6 +109,57 @@ describe("a slide", () => {
   });
 });
 
+describe("a slide in the deck's language (RAISE_DECK_LANGUAGES_ENABLED)", () => {
+  const slides = acmeSlides();
+  const of = (layout: string) => slides.find((s) => s.layout === layout)!;
+  /** The slide's own root element: the first tag drawn. */
+  const root = (html: string) => html.slice(0, html.indexOf(">") + 1);
+
+  it("names its language and runs right to left in Arabic, while English draws as before", () => {
+    const ar = draw(of("statement"), "print", { language: "ar" });
+    expect(root(ar)).toContain('lang="ar"');
+    expect(root(ar)).toContain('dir="rtl"');
+    expect(root(ar)).toContain("text-align:start");
+    const fr = draw(of("statement"), "print", { language: "fr" });
+    expect(root(fr)).toContain('lang="fr"');
+    expect(root(fr)).toContain('dir="ltr"');
+    for (const en of [draw(of("statement")), draw(of("statement"), "print", { language: "en" })]) {
+      expect(root(en)).not.toContain("lang=");
+      expect(root(en)).not.toContain("dir=");
+      expect(root(en)).toContain("text-align:left");
+    }
+  });
+
+  it("writes the footer and a number's source with no English words", () => {
+    const s = of("ask");
+    const footer = words(draw(s, "print", { n: 10, total: 10, version: { n: 4, at: NOW.toISOString() }, language: "fr" }));
+    expect(footer).toContain("v4, 26 nov.");
+    expect(footer).not.toContain("Version");
+    const big = words(draw(of("big_number"), "print", { language: "fr" }));
+    expect(big).toContain("a trade body report, 26 nov.");
+    expect(big).not.toContain("Typed by you");
+  });
+
+  it("keeps the studio's Needs in English, left to right, on a slide that isn't", () => {
+    const html = draw(of("ask"), "edit", { language: "ar" });
+    expect(html).toContain('lang="en" dir="ltr"');
+    expect(words(html)).toContain("Needs: how much you're raising.");
+  });
+
+  it("heads a lender pack's money slide with the draft's own headings, and hides one it left out", () => {
+    const fern = fernhillView();
+    const ask = { ...fern.slides[2]!, points: ["Plantes de printemps", "Une deuxième serre", "Des étagères", "Remboursé par les ventes d'été"] };
+    const base = { audience: "lender" as const, stage: "loan" as const, theme: fern.theme, title: fern.title, language: "fr" };
+    const both = words(draw(ask, "print", { ...base, languageWords: { useOfFunds: "À quoi sert l'argent", repayment: "Comment il est remboursé" } }));
+    expect(both).toContain("À quoi sert l'argent");
+    expect(both).toContain("Comment il est remboursé");
+    expect(both).not.toContain("What the money is for");
+    const one = words(draw(ask, "print", { ...base, languageWords: { useOfFunds: "À quoi sert l'argent" } }));
+    expect(one).toContain("À quoi sert l'argent");
+    expect(one).not.toContain("How it repays");
+  });
+});
+
 describe("the pieces of a slide", () => {
   it("draws the chart of one number that covers the most months with month rows on, and the first series as before when off", () => {
     const months = (id: string, n: 3 | 6 | 12, over: Parameters<typeof block>[0] = {}) =>

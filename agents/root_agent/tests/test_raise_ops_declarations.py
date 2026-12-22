@@ -84,7 +84,7 @@ def test_declarations_build_without_tool_context(fn):
 @pytest.mark.filterwarnings("ignore::UserWarning")
 def test_each_tool_asks_for_what_it_needs():
     props, required = _params(FunctionTool(draft_raise_doc)._get_declaration())
-    assert set(props) == {"audience", "stage", "title", "brief"} and required == ["audience"]
+    assert set(props) == {"audience", "stage", "title", "brief", "language"} and required == ["audience"]
     props, required = _params(FunctionTool(get_raise_doc)._get_declaration())
     assert set(props) == {"doc_id"} and not required
     props, required = _params(FunctionTool(get_raise_evidence)._get_declaration())

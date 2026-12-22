@@ -5,7 +5,7 @@ import { Modal } from "@/components/admin/email/Modal";
 import type { DeckView } from "@/lib/raise/docs/adminApi";
 import type { DeckTheme } from "@/lib/raise/docs/theme";
 import { dayWords } from "@/lib/raise/docs/text";
-import type { DeckAudience, DeckStage } from "@/lib/raise/docs/types";
+import type { DeckAudience, DeckStage, DeckWords } from "@/lib/raise/docs/types";
 import { RAISE_MESSAGES, SLIDES_WORDS, STUDIO_WORDS } from "@/lib/raise/docs/words";
 import { messageFor, readVersion, restoreVersion, type KeptVersion } from "./api";
 import { SlideFrame } from "./SlideFrame";
@@ -30,6 +30,10 @@ export interface VersionsDrawerProps {
   now: Date;
   /** CONNECTOR_MONTHS_ENABLED (DeckView.monthRows): a chart draws the longest run of its number. */
   monthRows?: boolean;
+  /** The deck's language (RAISE_DECK_LANGUAGES_ENABLED); left out, English. */
+  language?: string;
+  /** A deck in another language: the words its slides show outside their own text. */
+  languageWords?: DeckWords | null;
   /** Changes here aren't saved: putting a version back would lose them. */
   dirty: boolean;
   /** Copies saved as Google Slides, newest first. */
@@ -41,7 +45,7 @@ export interface VersionsDrawerProps {
  * Versions: every change with its note, who made it and when. Kept versions can be viewed and, by
  * admins, put back as a new version; a version no longer kept keeps its note in the list.
  */
-export function VersionsDrawer({ open, onClose, deckId, versions, version, canEdit, theme, audience, stage, now, monthRows = false, dirty, copies = [], onRestored }: VersionsDrawerProps) {
+export function VersionsDrawer({ open, onClose, deckId, versions, version, canEdit, theme, audience, stage, now, monthRows = false, language, languageWords, dirty, copies = [], onRestored }: VersionsDrawerProps) {
   const [viewing, setViewing] = useState<KeptVersion | null>(null);
   const [busy, setBusy] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -130,7 +134,7 @@ export function VersionsDrawer({ open, onClose, deckId, versions, version, canEd
                 <div key={s.id} className="space-y-1">
                   <span className="text-xs text-neutral-500">{STUDIO_WORDS.slideN(i + 1)}</span>
                   <SlideFrame scale={0.2} className="rounded-sm border border-neutral-200 dark:border-neutral-800">
-                    <SlideView slide={s} theme={viewing.theme ?? theme} n={i + 1} total={viewing.slides.length} title={viewing.title} audience={audience} stage={stage} mode="thumb" version={{ n: viewing.n, at: viewing.at }} now={now} monthRows={monthRows} />
+                    <SlideView slide={s} theme={viewing.theme ?? theme} n={i + 1} total={viewing.slides.length} title={viewing.title} audience={audience} stage={stage} mode="thumb" version={{ n: viewing.n, at: viewing.at }} now={now} monthRows={monthRows} language={language} languageWords={languageWords} />
                   </SlideFrame>
                 </div>
               ))}

@@ -186,6 +186,8 @@ export interface HelpBodyProps {
   raiseNumbers?: boolean;
   /** Admins can save a deck version to Google Slides (isRaiseSlidesExportEnabled()). */
   slidesExport?: boolean;
+  /** A deck is written in one of the brand's languages, picked when it is made (isRaiseDeckLanguagesEnabled(), a server switch: the drawer gets it from the admin shell). */
+  deckLanguages?: boolean;
   /** Admins paste a list on People (isPasteEnabled(), a server switch: the drawer gets it from the admin shell). */
   paste?: boolean;
   /** A list can be pasted into Ask Vizzy too (isVizzyPasteEnabled(), a server switch: the drawer gets it from the admin shell). */

@@ -1,4 +1,5 @@
 import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
+import { isAiDraftsKeptEnabled } from "@/lib/aiDrafts/flags";
 import { isAiOriginalsEnabled } from "@/lib/content/create/flags";
 import type { LoopKind } from "./registry";
 
@@ -12,7 +13,8 @@ import type { LoopKind } from "./registry";
  * Image kinds aren't here: votes answer them, and their versions say what went unused. Kinds that
  * count made nowhere (a pick inside a sender, a rule) need no line. The kinds only the agent
  * record answers join them while it is off (RECORD_ONLY), and the kinds only an approval of their
- * AI original answers while AI originals are off (ORIGINALS_ONLY, unansweredWhy).
+ * AI original answers while AI originals are off (ORIGINALS_ONLY, unansweredWhy). A kind whose draft
+ * is kept beside the team's version leaves the list while that is on (DRAFTS_KEPT).
  */
 export const UNANSWERED: Partial<Record<LoopKind, string>> = {
   send_time: "Each email goes out at the time YouGrow picks, and nothing a person does answers that time.",
@@ -79,12 +81,21 @@ export const ORIGINALS_ONLY: readonly LoopKind[] = ["blog_write", "content_email
 export const ORIGINALS_OFF_WHY = "Approving it counts only where its AI original is kept, and AI originals are off on this copy.";
 
 /**
+ * The kinds in UNANSWERED that a pair answers while AI_DRAFTS_KEPT_ENABLED is on (Work task 56):
+ * their draft is kept beside the version the team used, and the pair counts it kept or edited
+ * (src/lib/aiDrafts/keep.ts, COUNTED_HERE). Off, they stay unanswered for the reason UNANSWERED
+ * gives. src/lib/loops/unanswered.test.ts checks each is in UNANSWERED and counted at its pair.
+ */
+export const DRAFTS_KEPT: readonly LoopKind[] = ["journeys"];
+
+/**
  * Why no path counts an answer to this kind's made things yet (UNANSWERED, RECORD_OFF_WHY for a
  * RECORD_ONLY kind while the agent record is off, or ORIGINALS_OFF_WHY for an ORIGINALS_ONLY kind
- * while AI originals are off), or null when one does. Reads the switches each call, so the
- * heartbeat and get_learning follow the copy as it is now.
+ * while AI originals are off), or null when one does, as a DRAFTS_KEPT kind does while drafts are
+ * kept. Reads the switches each call, so the heartbeat and get_learning follow the copy as it is now.
  */
 export function unansweredWhy(kind: string): string | null {
+  if (isAiDraftsKeptEnabled() && (DRAFTS_KEPT as readonly string[]).includes(kind)) return null;
   if (Object.prototype.hasOwnProperty.call(UNANSWERED, kind)) return UNANSWERED[kind as LoopKind] ?? null;
   if (!isAgentRecordEnabled() && (RECORD_ONLY as readonly string[]).includes(kind)) return RECORD_OFF_WHY;
   return !isAiOriginalsEnabled() && (ORIGINALS_ONLY as readonly string[]).includes(kind) ? ORIGINALS_OFF_WHY : null;

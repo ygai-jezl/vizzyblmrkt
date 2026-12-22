@@ -1,3 +1,6 @@
+import { keepDraft, pairDraft } from "@/lib/aiDrafts/keep";
+import { lifecycleDraftParts } from "@/lib/aiDrafts/places/journey";
+import { lifecycleDraftId } from "@/lib/types/aiDraft";
 import { z } from "zod";
 import { translationsFeature } from "@/lib/i18n/translationsAdmin";
 import { forTenant, getTenantById, type TenantContext } from "@/lib/tenant";
@@ -337,6 +340,8 @@ export async function publishJourney(ctx: TenantContext, id: string, input?: unk
   // A draft Vizzy made is kept by the person who published it (agent record). The engine
   // switch's own publishes don't come through here, so they record nothing.
   if (r.ok) await closeDraft(ctx, { kind: "lifecycle_journey", ref: id }, { to: "acted", by: memberOf(ctx), fingerprint: lifecycleDraftPrint(r.value.journey.draft) }, { db });
+  // The AI's draft, whoever made it (Generate, Vizzy, or a launch's emails), paired with what was published (Work task 56).
+  if (r.ok) await pairDraft(ctx, { id: lifecycleDraftId(id), parts: lifecycleDraftParts(r.value.journey.draft), trigger: "publish" }, { db });
   return fromService(r, (v) => ({
     journey: v.journey,
     version: { version: v.version.version, publishedAt: v.version.publishedAt },
@@ -810,7 +815,10 @@ export async function generateJourneyDraft(
   const saved = await saveLifecycleDraft(ctx, journeyId, built.draft, { db: deps.db, authoredBy: "human", emailStyle: "keep" });
   if (!saved.ok) return fail(saved.status, saved.error, saved.detail);
   // Counted made where it is saved (LOOPS_ENABLED, learning loops step 5).
-  await countMade(ctx, "journeys", (await learnedFor(ctx, "journeys")).stamp, { type: "lifecycle_journey", db: deps.db });
+  const made = (await learnedFor(ctx, "journeys")).stamp;
+  await countMade(ctx, "journeys", made, { type: "lifecycle_journey", db: deps.db });
+  // Kept beside what the team publishes (AI_DRAFTS_KEPT_ENABLED, Work task 56).
+  await keepDraft(ctx, { id: lifecycleDraftId(journeyId), kind: "journeys", parts: lifecycleDraftParts(saved.value.journey.draft), made, journeyId }, { db: deps.db });
   // AI credits: once saved, each email whose copy the model wrote (none when it kept the template's).
   if (built.written) await countAction(ctx, "journey_email", built.written, { db: deps.db });
   return ok({ journey: saved.value.journey, issues: saved.value.issues, notes: built.notes });

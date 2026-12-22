@@ -268,7 +268,7 @@ export const LOOPS = {
   brand_notes: none("It splits text a person pasted into separate notes, and that person keeps or drops each one straight away."),
   email_layout: gap("The blocks your team moves, adds or removes after a layout is made are not kept, so the next layout cannot follow them.", LATER),
   email_copy: own("broadcast", "Email assist reads the open and click rates of the launch's last five one off emails with a report before it writes, though invite wave copy reads none."),
-  journeys: gap("A journey draft is saved over by your team's edits, so what they changed is never kept or learned.", LATER),
+  journeys: gap("With drafts kept, Generate's draft is kept beside the journey your team publishes, with each email part kept, changed, moved, removed or added, and counted kept or edited, but nothing learns from those changes yet.", LATER),
   lifecycle_lines: gap("Each AI line is approved, swapped for the fallback or skipped, but those decisions never shape the next line.", LATER),
   translation: gap("A person's edits to a translation are kept as the version they approved, but the next translation learns nothing from them yet.", LATER),
   competitor_analysis: none("It labels and summarises a competitor's own pages as they are, so there is no taste of yours in it to learn."),
@@ -323,8 +323,8 @@ export const LOOPS = {
   ),
 
   // ----- Canvases Vizzy fills (src/lib/canvas/names.ts) -----
-  "canvas.journey": gap("Vizzy's launch email copy gets changed on the canvas before it goes live, and with the agent record on whether a person changed it is kept, but not what they changed, so nothing learns from it yet.", LATER),
-  "canvas.lifecycle": gap("With the agent record on, whether a journey Vizzy drafted gets published, and whether a person changed it first, is kept and counted, but not what they changed, so the next draft cannot get better yet.", LATER),
+  "canvas.journey": gap("Vizzy's launch email copy gets changed on the canvas before it goes live; with the agent record on whether a person changed it is counted, and with drafts kept what they changed is kept too, but nothing learns from it yet.", LATER),
+  "canvas.lifecycle": gap("With the agent record on, whether a journey Vizzy drafted gets published, and whether a person changed it first, is counted, and with drafts kept what they changed is kept beside it, but the next draft does not learn from it yet.", LATER),
   "canvas.invite_wave": none("A launch sends only a few invite waves, so neither their size nor their copy learns, and a person sets the size and presses Send."),
   "canvas.content_plan": none("The plan only gathers pieces, and each piece, such as an article or a post, says how it learns under its own kind of writing."),
   "canvas.email_style": none("A brand sets its email look once and a person saves it, so there is no stream of repeated choices to learn a taste from."),

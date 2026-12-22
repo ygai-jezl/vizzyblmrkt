@@ -1,0 +1,128 @@
+import { forTenant } from "@/lib/tenant";
+import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import { countDraftOutcome } from "@/lib/loops/count";
+import type { Made } from "@/lib/types/loopStamp";
+import type { OriginalBy } from "@/lib/types/aiOriginal";
+import { DRAFT_PAIRS_KEPT, type AiDraftDoc, type AiDraftKind, type AiDraftPair, type AiDraftVersion, type DraftPart, type DraftTrigger } from "@/lib/types/aiDraft";
+import { isAiDraftsKeptEnabled } from "./flags";
+import { draftMeasures } from "./measure";
+
+/**
+ * Each AI draft kept beside the version the team used (AI_DRAFTS_KEPT_ENABLED, Work task 56), in
+ * `ai_drafts`: kept when the AI makes it, at the code that counts it made; replaced when the AI
+ * makes it again; paired with the team's version the first time the thing is final. Every write
+ * comes after the save it follows and never throws, so a failed keep never stops a publish.
+ */
+
+export interface DraftDeps {
+  db?: FirestoreLike;
+  now?: () => Date;
+}
+
+const nowIso = (deps: DraftDeps) => (deps.now ?? (() => new Date()))().toISOString();
+
+/** Who started the drafting: a person, the autopilot or Vizzy (as AI originals say it). */
+const byOf = (ctx: Pick<TenantContext, "source">): OriginalBy => (ctx.source === "system" ? "autopilot" : ctx.source === "agent" ? "vizzy" : "person");
+
+const warn = (what: string, kind: string, err: unknown) => console.warn(`[ai-drafts] ${what} failed kind=${kind}:`, err instanceof Error ? err.message.slice(0, 200) : "error");
+
+/**
+ * Whether a pair counts kept or edited here. Vizzy's journeys and launch emails are counted by the
+ * agent record when they go live (src/lib/agentRecord/sources.ts), so counting them here too would
+ * count one draft twice.
+ */
+export const COUNTED_HERE: Record<AiDraftKind, boolean> = {
+  journeys: true,
+  "canvas.lifecycle": false,
+  "canvas.journey": false,
+};
+
+export interface KeepArgs {
+  id: string;
+  kind: AiDraftKind;
+  parts: DraftPart[];
+  /** The stamp the made count used, or why it has none; null where the place counts no made. */
+  made: Made | null;
+  journeyId?: string;
+  campaignId?: string;
+}
+
+/**
+ * Keep the AI's version. Made again before the last version was paired, it replaces it and counts
+ * one more regeneration; made again after, it starts afresh. Nothing with the switch off or no parts.
+ */
+export async function keepDraft(ctx: TenantContext, args: KeepArgs, deps: DraftDeps = {}): Promise<boolean> {
+  if (!isAiDraftsKeptEnabled() || !args.parts.length) return false;
+  const at = nowIso(deps);
+  const original: AiDraftVersion = { parts: args.parts, at, by: byOf(ctx), userId: ctx.userId ?? null, made: args.made };
+  const ids = { ...(args.journeyId ? { journeyId: args.journeyId } : {}), ...(args.campaignId ? { campaignId: args.campaignId } : {}) };
+  try {
+    await forTenant(ctx, deps.db).aiDrafts.upsert(
+      args.id,
+      () => ({ kind: args.kind, ...ids, original, regenerations: 0, pairs: [], createdAt: at, updatedAt: at }),
+      (current) => {
+        const paired = current.pairs.some((p) => p.original.at === current.original.at);
+        return { kind: args.kind, ...ids, original, regenerations: paired ? 0 : current.regenerations + 1, updatedAt: at };
+      },
+    );
+    return true;
+  } catch (err) {
+    warn("keeping a draft", args.kind, err);
+    return false;
+  }
+}
+
+export interface PairArgs {
+  id: string;
+  parts: DraftPart[];
+  trigger: DraftTrigger;
+}
+
+/**
+ * Pair the team's version with the AI's, the first time the thing is final for that version, and
+ * count it kept or edited against the AI version's stamp where COUNTED_HERE says so. Null with the
+ * switch off, no record, or the AI's version already paired: a later save of the team's own work
+ * is not paired again.
+ */
+export async function pairDraft(ctx: TenantContext, args: PairArgs, deps: DraftDeps = {}): Promise<AiDraftPair | null> {
+  if (!isAiDraftsKeptEnabled()) return null;
+  const repo = forTenant(ctx, deps.db).aiDrafts;
+  let kind = "unknown";
+  try {
+    const doc = await repo.getById(args.id);
+    if (!doc) return null;
+    kind = doc.kind;
+    const at = nowIso(deps);
+    let made: { pair: AiDraftPair; kind: AiDraftKind } | null = null;
+    await repo.upsert(
+      args.id,
+      () => {
+        throw new Error("ai draft gone");
+      },
+      (current: AiDraftDoc) => {
+        made = null;
+        if (current.pairs.some((p) => p.original.at === current.original.at)) return null;
+        const { changes, measures } = draftMeasures(current.original.parts, args.parts, { originalAt: current.original.at, finalAt: at, regenerations: current.regenerations });
+        const pair: AiDraftPair = { original: current.original, final: { parts: args.parts, at, userId: ctx.userId ?? null }, trigger: args.trigger, changes, measures };
+        made = { pair, kind: current.kind };
+        return { pairs: [pair, ...current.pairs].slice(0, DRAFT_PAIRS_KEPT), regenerations: 0, updatedAt: at };
+      },
+    );
+    const kept = made as { pair: AiDraftPair; kind: AiDraftKind } | null;
+    if (!kept) return null;
+    if (COUNTED_HERE[kept.kind]) {
+      // Moved or removed parts are edits even when no word changed.
+      const m = kept.pair.measures;
+      await countDraftOutcome(ctx, kept.pair.original.made, { wordsChanged: m.keptAsMade ? 0 : Math.max(1, m.wordsChanged) }, { db: deps.db });
+    }
+    return kept.pair;
+  } catch (err) {
+    warn("pairing a draft", kind, err);
+    return null;
+  }
+}
+
+/** One record, for tests and the learners of later tasks. */
+export async function readDraft(ctx: TenantContext, id: string, deps: DraftDeps = {}): Promise<AiDraftDoc | null> {
+  return forTenant(ctx, deps.db).aiDrafts.getById(id).catch(() => null);
+}

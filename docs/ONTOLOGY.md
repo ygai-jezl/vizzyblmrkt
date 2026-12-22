@@ -4,7 +4,7 @@ Generated from `src/lib/ontology/registry.ts` and `src/lib/loops/registry.ts`. D
 
 Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
 
-131 types: 113 built and 18 planned.
+132 types: 114 built and 18 planned.
 
 On rows, `personId` means the `ct_` id of a person record (`src/lib/ontology/person.ts`). Events share one envelope (`src/lib/ontology/events.ts`).
 
@@ -1589,6 +1589,24 @@ The exact copy a writer made for one piece of a content plan (an article, its te
 - Numbers: `draftWordsChanged`, `draftWordsChangedShare`, `draftSectionsAdded`, `draftSectionsCut`, `draftFiguresChanged`, `draftLinksChanged`, `draftRegenerations`, `draftMinutesToApprove`, through `get_content_plan`
 - Made by: `blog_write`, `content_write`, `content_hub`, `content_email`, `blog_refresh` (see Learning)
 
+### AI draft (`ai_draft`)
+
+What the AI drafted beside what the team finally used (AI_DRAFTS_KEPT_ENABLED): a product journey Generate or Vizzy drafted and a launch's emails Vizzy wrote, kept as parts (each email's subject, preview and body, each wait and condition) with the stamp its made count used; and for its last 3 final moments (publish, turn on), the team's parts and what changed: parts kept, changed, moved, removed and added, words changed, and minutes to final. What the learning loops will learn from a team's edits with. One record per drafted thing.
+
+- Status: built
+- Home: the brand's region
+- Personal: no
+- Stores:
+  - `ai_drafts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+- Links: `lifecycle_journey` through journeyId; `idea` through campaignId, for a launch's emails
+- Erase:
+  - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch (a launch's drafts go with it, on either journey engine)
+  - Gap: a product journey is archived, never deleted, so its draft stays as the journey does
+- Export: none. The brand's own work, with no one's personal data.
+- Search: none. Earlier copies of a journey's words; the journey itself is searched.
+- Numbers: none. Each pair counts kept or edited for its kind, and those counts reach Vizzy through get_learning.
+- Made by: `journeys`, `canvas.lifecycle`, `canvas.journey` (see Learning)
+
 ### Article refresh review (`article_review`)
 
 A live blog article's current or last refresh review: what it found (sources, research, the brand map, Search Console's searches for the page, and with PUBLISHER_REFRESH_ENABLED the newer sources the press led to, each the original) and the changes it proposes for a person to apply. One record per article.
@@ -2519,6 +2537,8 @@ What the registry records as missing, by type. Each is a known gap, not a promis
   - Export: the retro document's one team member id stays as an id, with no export by team member; the people who run the copy read it on Settings › Loops
 - Counts across brands (`fleet_cell`):
   - Numbers: read in words by the people who run the copy, through the weekly retro, with counts under 10 organisations left in the Loops section. get_retro gives Vizzy the retro without these counts, in the brand it writes into; a Work key never reads it. A brand's agent otherwise works through brand-locked tools and never reads across brands, and Work's Used counts are to reach get_work
+- AI draft (`ai_draft`):
+  - Erase: a product journey is archived, never deleted, so its draft stays as the journey does
 - Vizzy chat (`vizzy_chat`):
   - Erase: while VIZZY_CHAT_EXPIRY_ENABLED is off, no path deletes a member's chats with Vizzy, and Google deletes each 365 days after it starts
   - Erase: no path deletes a member's chats with Vizzy sooner, when they leave the team or ask
@@ -2807,7 +2827,7 @@ No line says this yet.
   - `src/app/api/admin/workspace/[workspaceId]/content-plans/[planId]/ebook/toc/route.ts`
 - `email_layout` (AI purpose, Email layouts), look again by 2027-05-01. The blocks your team moves, adds or removes after a layout is made are not kept, so the next layout cannot follow them.
   - `src/app/api/admin/workspace/[workspaceId]/content-plans/[planId]/nodes/[nodeId]/layout/route.ts`
-- `journeys` (AI purpose, Journeys), look again by 2027-05-01. A journey draft is saved over by your team's edits, so what they changed is never kept or learned.
+- `journeys` (AI purpose, Journeys), look again by 2027-05-01. With drafts kept, Generate's draft is kept beside the journey your team publishes, with each email part kept, changed, moved, removed or added, and counted kept or edited, but nothing learns from those changes yet.
   - `src/lib/canvas/kinds/journey.ts`
   - `src/lib/canvas/kinds/lifecycle.ts`
   - `src/lib/lifecycle/adminApi.ts`
@@ -2823,9 +2843,9 @@ No line says this yet.
   - `src/lib/raise/updates/draft.ts`
 - `publisher_titles` (AI purpose, Sorting publishers' posts by subject), look again by 2027-05-01. Each new post from a publisher is matched to up to 3 of your subjects at a fixed closeness cut off, still to be measured, and nothing a person does moves that cut off or corrects a match yet.
   - `src/lib/publishers/match.ts`
-- `canvas.journey` (canvas), look again by 2027-05-01. Vizzy's launch email copy gets changed on the canvas before it goes live, and with the agent record on whether a person changed it is kept, but not what they changed, so nothing learns from it yet.
+- `canvas.journey` (canvas), look again by 2027-05-01. Vizzy's launch email copy gets changed on the canvas before it goes live; with the agent record on whether a person changed it is counted, and with drafts kept what they changed is kept too, but nothing learns from it yet.
   - `src/lib/canvas/kinds/journey.ts`
-- `canvas.lifecycle` (canvas), look again by 2027-05-01. With the agent record on, whether a journey Vizzy drafted gets published, and whether a person changed it first, is kept and counted, but not what they changed, so the next draft cannot get better yet.
+- `canvas.lifecycle` (canvas), look again by 2027-05-01. With the agent record on, whether a journey Vizzy drafted gets published, and whether a person changed it first, is counted, and with drafts kept what they changed is kept beside it, but the next draft does not learn from it yet.
   - `src/lib/canvas/kinds/lifecycle.ts`
 - `rising_search` (connector rule), look again by 2027-05-01. A rising search your team plans or dismisses in Review stays away for 30 days, and one proposed as a question on a large brand map never comes back, but neither changes which searches count as rising.
   - `src/lib/connectors/signals/detect.ts`

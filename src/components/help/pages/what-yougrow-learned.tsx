@@ -15,6 +15,8 @@ import { LOOK_REFUSED_MESSAGE, NOTE_REFUSED_MESSAGE } from "@/lib/loops/textChec
 import { VOTE_REASONS } from "@/lib/loops/reasons";
 import { isLoopsEnabled, isLoopsRetroOn } from "@/lib/loops/flags";
 import { isIntroLearningOn } from "@/lib/raise/said/flags";
+import { isAiDraftsKeptEnabled } from "@/lib/aiDrafts/flags";
+import { DRAFT_PAIRS_KEPT } from "@/lib/types/aiDraft";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { chatDaysWords, isStampInputsEnabled, isVizzyTraceEnabled, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
@@ -41,7 +43,8 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * `stampInputs`: the drawer passes the server's), Where it is kept also says which ids each article
  * draft used are kept, and each Vizzy answer too while the weekly counts are on (a turn's inputs
  * need both switches), and that they go 400 days after last use (LOOP_RULES.inputsDays); the counts
- * only page shows Where it is kept for either line.
+ * only page shows Where it is kept for either line. With drafts kept (AI_DRAFTS_KEPT_ENABLED, Work
+ * task 56, `draftsKept`), both layouts say which drafts are kept beside the team's version and how.
  */
 
 /** Where it is kept's line while Vizzy's weekly counts are on (VIZZY_TRACE_ENABLED). */
@@ -61,8 +64,10 @@ export default function WhatYouGrowLearnedHelp({
   loopsRetro = isLoopsRetroOn(),
   stampInputs = isStampInputsEnabled(),
   introLearning = isIntroLearningOn(),
-}: HelpBodyProps & { introLearning?: boolean } = {}) {
-  if (!imageVersions && loops) return <CountsOnly vizzyTrace={vizzyTrace} loopsRetro={loopsRetro} stampInputs={stampInputs} introLearning={introLearning} />;
+  draftsKept = isAiDraftsKeptEnabled(),
+}: HelpBodyProps & { introLearning?: boolean; draftsKept?: boolean } = {}) {
+  if (!imageVersions && loops)
+    return <CountsOnly vizzyTrace={vizzyTrace} loopsRetro={loopsRetro} stampInputs={stampInputs} introLearning={introLearning} draftsKept={draftsKept} />;
   const labels = (direction: "down" | "up") => VOTE_REASONS.image[direction].map((r) => r.label);
   const down = labels("down");
   const up = labels("up");
@@ -209,6 +214,7 @@ export default function WhatYouGrowLearnedHelp({
       </P>
 
       {introLearning ? <IntrosLearned /> : null}
+      {draftsKept ? <DraftsKept /> : null}
 
       <H2 id="where-it-is-kept">Where it is kept</H2>
       <UL>
@@ -322,7 +328,37 @@ function IntrosLearned() {
   );
 }
 
-function CountsOnly({ vizzyTrace, loopsRetro, stampInputs, introLearning }: { vizzyTrace: boolean; loopsRetro: boolean; stampInputs: boolean; introLearning: boolean }) {
+/** Drafts kept (Work task 56): which AI drafts are kept beside the version the team used, and what is noted. */
+function DraftsKept() {
+  return (
+    <>
+      <H2 id="drafts-kept">Drafts your team changes</H2>
+      <P>
+        When YouGrow or Vizzy drafts a product journey, or a launch&apos;s welcome emails, YouGrow keeps that draft beside the
+        version your team publishes or turns on. It notes which subjects, previews, bodies, waits and splits were kept, changed,
+        moved, removed or added, how many words changed and how long it took, and counts the draft kept or edited.
+      </P>
+      <P>
+        The last {DRAFT_PAIRS_KEPT} drafts of each journey are kept with their final version, in your brand&apos;s region, and a launch&apos;s go
+        when the launch is deleted. Vizzy can read the kept and edited counts. Nothing learns from the changes yet.
+      </P>
+    </>
+  );
+}
+
+function CountsOnly({
+  vizzyTrace,
+  loopsRetro,
+  stampInputs,
+  introLearning,
+  draftsKept,
+}: {
+  vizzyTrace: boolean;
+  loopsRetro: boolean;
+  stampInputs: boolean;
+  introLearning: boolean;
+  draftsKept: boolean;
+}) {
   return (
     <article>
       <H1>What YouGrow learned</H1>
@@ -333,6 +369,7 @@ function CountsOnly({ vizzyTrace, loopsRetro, stampInputs, introLearning }: { vi
       <Meta items={["About 2 minutes to read", "Anyone on your team", "Admins change it"]} />
       <CountsAcrossBrands holdback={false} loopsRetro={loopsRetro} />
       {introLearning ? <IntrosLearned /> : null}
+      {draftsKept ? <DraftsKept /> : null}
       {vizzyTrace || stampInputs ? (
         <>
           <H2 id="where-it-is-kept">Where it is kept</H2>

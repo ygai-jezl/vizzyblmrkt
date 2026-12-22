@@ -31,11 +31,24 @@ export const WORK_KEY_SCAN_PATTERN = "ygw_[a-z2-7]{20}_[A-Za-z0-9_-]{43}[A-Za-z0
 export const WORK_KEY_APP_LABEL: Record<WorkKeyApp, string> = {
   claude_code: "Claude Code",
   cursor: "Cursor",
+  vscode: "VS Code",
   mcp_other: "Another MCP app",
   script: "A script",
   antigravity: "Antigravity",
   base44: "Base44",
 };
+
+/**
+ * Cursor is now Grok Build, with its files still under .cursor (found 22 Dec 2026). While
+ * SITES_MORE_EDITORS_ENABLED is on, the screens that set up an editor call it by both names; its
+ * stored id stays `cursor`.
+ */
+export const GROK_BUILD_LABEL = "Grok Build (Cursor)";
+
+/** An app's label on the screens that set up an editor: Cursor's new name while the switch is on. */
+export function workKeyAppLabel(app: WorkKeyApp, moreEditors: boolean): string {
+  return moreEditors && app === "cursor" ? GROK_BUILD_LABEL : WORK_KEY_APP_LABEL[app];
+}
 
 /**
  * What a key opens (website builder slice 4): Work (tasks, plans, logs and coding sessions, through

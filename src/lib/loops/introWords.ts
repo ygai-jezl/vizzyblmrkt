@@ -24,6 +24,8 @@ export const INTRO_WORDS_REMOVED = "The rules before these were forgotten, so th
 export const INTRO_FORGOTTEN_REFUSED = "These rules were forgotten, so there is nothing to undo.";
 export const INTRO_RULES_REFUSED = "These rules can't be saved: one has a link, email address, handle or phone number. Take it out and save again.";
 export const INTRO_RULES_SHAPE = "These rules can't be saved: keep to 6 rules of 200 characters at most.";
+/** Save from a card page opened before rules only (21 Dec), which still sends examples. */
+export const INTRO_PAGE_OLD = "This page is out of date: copy your rules, reload the page, then save them again.";
 export const INTRO_RULE_HELP = "One rule per line, at most 6. Leave out names, links, email addresses, handles and phone numbers: rules with one can't be saved.";
 
 /** A channel with nothing learned yet: how many changed intros it has, and the floor it needs (LOOP_RULES.editsFloor). */

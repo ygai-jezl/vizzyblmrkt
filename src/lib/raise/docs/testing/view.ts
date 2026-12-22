@@ -100,6 +100,11 @@ export function acmeView(over: Partial<DeckView> = {}): DeckView {
     meanings: {},
     copies: [],
     slidesSave: null,
+    language: "en",
+    languageName: null,
+    dir: "ltr",
+    languageWords: null,
+    unchecked: [],
     ...over,
   };
 }

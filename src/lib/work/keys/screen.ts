@@ -1,7 +1,7 @@
 import { sessionSignedInAt } from "@/lib/auth/session";
 import { nowOf, type WorkScope } from "../scope";
 import { listWorkKeys, type WorkKeyDeps, type WorkKeysPage, type WorkKeyState, type WorkKeyView } from "./service";
-import { pluginSource } from "@/lib/sites/mcp/plugin";
+import { pluginRepo, pluginSource } from "@/lib/sites/mcp/plugin";
 import { everyoneKeysTitle, freshUntilOf, KEY_CAN_WORDS, keyExpiryWords, keySessionsWords, keyTitle, keyTranscriptsWords, keyUsedWords, revokeTitle, workKeyUrls, type ConnectUrls, type KeyTone } from "./screenWords";
 import type { WorkKeyApp } from "./types";
 import { transcriptsRowFor, type TranscriptsRow } from "../sessions/page";
@@ -80,10 +80,14 @@ function rowOf(k: WorkKeyView, o: { now: Date; timeZone: string; brands: boolean
   };
 }
 
-/** This copy's addresses for the connect lines, with the plugin's source while keys may open Sites. */
-export function connectUrlsFor(origin: string, sites: boolean): ConnectUrls {
+/**
+ * This copy's addresses for the connect lines, with the plugin's source while keys may open Sites,
+ * and where the other editors take it from while SITES_MORE_EDITORS_ENABLED is on too.
+ */
+export function connectUrlsFor(origin: string, sites: boolean, moreEditors = false): ConnectUrls {
   const { mcp, rest } = workKeyUrls(origin);
-  return sites ? { mcp, rest, plugin: pluginSource() } : { mcp, rest };
+  if (!sites) return { mcp, rest };
+  return moreEditors ? { mcp, rest, plugin: pluginSource(), pluginRepo: pluginRepo() } : { mcp, rest, plugin: pluginSource() };
 }
 
 /** The keys page for the person, with this copy's own address for the lines they run. */
@@ -108,7 +112,7 @@ export async function keysScreen(scope: WorkScope, o: { origin: string }, deps: 
         }
       : null,
     freshUntil: freshUntil && Date.parse(freshUntil) > now.getTime() ? freshUntil : null,
-    urls: connectUrlsFor(o.origin, page.sites),
+    urls: connectUrlsFor(o.origin, page.sites, page.moreEditors),
     can: page.writeBack ? [KEY_CAN_WORDS.read, ...KEY_CAN_WORDS.write] : [KEY_CAN_WORDS.read],
     never: [...KEY_CAN_WORDS.never],
     transcripts,

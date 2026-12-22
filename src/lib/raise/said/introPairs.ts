@@ -201,19 +201,12 @@ export function namedIn(names: IntroNames, pairs: ReadonlyArray<Pick<IntroPair, 
 }
 
 /**
- * Whether a learned rule or example still names someone: two or more capitalised words together
- * that aren't all plain words, a word of `named` by its tier, or one of the people's addresses or
- * two parts of their name together. `example` says the text is an example, whose first line may be
- * an email's subject in Title Case, and in which a firm's or introducer's plain word written with a
- * capital ("Index backed two clinic tools") and a name the pairs write, in any case ("priya
- * suggested i write"), count too, as the model never saw either. The learner
- * leaves such a line out; the one writer refuses the change.
+ * Whether a learned rule still names someone: two or more capitalised words together that aren't
+ * all plain words, a word of `named` by its tier, or one of the people's addresses or two parts of
+ * their name together. The learner leaves such a rule out; the one writer refuses the change.
  */
-export function namesSomeone(text: string, names: IntroNames, named: NameSet, opts: { example?: boolean } = {}): boolean {
-  const checked = opts.example
-    ? joinNameSets(named, { ...emptyNameSet(), cap: names.takeOutCap, any: new Set(writtenNames(named)) })
-    : named;
-  if (holdsNameRun(text, { subject: opts.example }) || holdsNamed(text, checked, { rule: !opts.example })) return true;
+export function namesSomeone(text: string, names: IntroNames, named: NameSet): boolean {
+  if (holdsNameRun(text) || holdsNamed(text, named, { rule: true })) return true;
   for (const { check } of names.scrubbers) if (check?.names(text)) return true;
   return false;
 }
@@ -229,7 +222,7 @@ function writtenNames(named: NameSet): string[] {
 
 /**
  * The names in `named` that are plain words only in another language ("uma", "mai", "clara"): out of
- * what the model sees in any case, so a rule or example counts them only mid sentence, as written
+ * what the model sees in any case, so a rule counts them only mid sentence, as written
  * with a capital ("Thank Uma for the intro."), and "Una chiamata?" or "Olá [name]," stay.
  */
 function otherEveryday(named: NameSet): string[] {

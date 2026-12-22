@@ -30,7 +30,7 @@ const BASE = "/api/admin/raise/docs";
 const one = (id: string) => `${BASE}/${encodeURIComponent(id)}`;
 const post = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
 
-export const newDeck = (body: { audience: "investor" | "lender"; stage?: "pre_seed" | "seed"; brief?: string }) =>
+export const newDeck = (body: { audience: "investor" | "lender"; stage?: "pre_seed" | "seed"; brief?: string; language?: string }) =>
   call<{ doc?: DeckView; drafted?: boolean; warnings?: string[] }>(BASE, post(body));
 
 export const readDeck = (id: string) => call<{ doc?: DeckView }>(one(id));
@@ -92,6 +92,8 @@ export function messageFor(error: string | undefined): string {
   switch (error) {
     case "not_included":
       return RAISE_MESSAGES.notIncluded;
+    case "language_not_offered":
+      return RAISE_MESSAGES.languageNotOffered;
     case "forbidden":
       return RAISE_MESSAGES.memberOnly;
     case "deck_limit":

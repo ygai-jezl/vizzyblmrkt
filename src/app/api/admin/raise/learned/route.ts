@@ -10,8 +10,8 @@ import {
   type IntroActionError,
   type IntroActionResult,
 } from "@/lib/loops/introActions";
-import { introLearnedView } from "@/lib/loops/introView";
-import { INTRO_FORGOTTEN_REFUSED, INTRO_WORDS_REMOVED } from "@/lib/loops/introWords";
+import { introLearnedView, type IntroLearnedView } from "@/lib/loops/introView";
+import { INTRO_FORGOTTEN_REFUSED, INTRO_PAGE_OLD, INTRO_WORDS_REMOVED } from "@/lib/loops/introWords";
 import { INTRO_SCOPES } from "@/lib/loops/registry";
 import { saidAdmin } from "@/lib/raise/said/admin";
 import { isIntroLearningOn } from "@/lib/raise/said/flags";
@@ -45,6 +45,15 @@ const Body = z.discriminatedUnion("op", [
   z.object({ op: z.literal("go_back"), target: CardOrScope }).strict(),
 ]);
 
+/**
+ * A card page opened before rules only (21 Dec) still sends `examples` with Edit, and draws each
+ * channel's `examples` after every change. Its Save is asked to reload, plainly, and keeps nothing;
+ * the GET gives each channel an empty list, so that page doesn't break on its next draw. Take both
+ * out after 31 Jan 2027, when no such page is still open.
+ */
+const OldCardEdit = z.object({ op: z.literal("edit"), examples: z.unknown() }).passthrough();
+const withOldCardExamples = (view: IntroLearnedView) => ({ ...view, channels: view.channels.map((c) => ({ ...c, examples: [] as string[] })) });
+
 const STATUS: Record<IntroActionError, number> = {
   switch: 404,
   scope: 400,
@@ -76,14 +85,16 @@ export async function GET(req: Request) {
   const gate = await saidAdmin(req, { mutate: false });
   if (!gate.ok) return gate.response;
   if (!isIntroLearningOn()) return json(404, { error: "not_found" });
-  return json(200, await introLearnedView(gate.ctx));
+  return json(200, withOldCardExamples(await introLearnedView(gate.ctx)));
 }
 
 export async function POST(req: Request) {
   const gate = await saidAdmin(req, { mutate: true });
   if (!gate.ok) return gate.response;
   if (!isIntroLearningOn()) return json(404, { error: "not_found" });
-  const parsed = Body.safeParse(await req.json().catch(() => null));
+  const raw: unknown = await req.json().catch(() => null);
+  if (OldCardEdit.safeParse(raw).success) return json(409, { error: "page_old", message: INTRO_PAGE_OLD });
+  const parsed = Body.safeParse(raw);
   if (!parsed.success) return json(400, { error: "invalid_input" });
   const ctx = gate.ctx;
   const body = parsed.data;

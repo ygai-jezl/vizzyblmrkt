@@ -22,7 +22,8 @@ import { loadThemeInput } from "../theme";
 import { RAISE_MESSAGES, SLIDES_WORDS } from "../words";
 import { buildDeck, type BuiltDeck } from "./build";
 import { canSealChartTokens, sealChartToken } from "./chartToken";
-import { slidesFontFor } from "./fonts";
+import { deckLanguageName, scriptFontFor } from "../language";
+import { slidesFontFor, type SlidesFont } from "./fonts";
 import { sendDeck, type SaveFailure, type SlidesCall } from "./send";
 
 /**
@@ -112,8 +113,12 @@ export async function saveSlidesFromRequest(ctx: TenantContext, req: Request, do
   const { tenant: _t, ...input } = await loadThemeInput(ctx, deps.theme);
   const theme = lookTheme(version.look, input);
   const isGoogle = deps.isGoogleFont ?? isGoogleFontFamily;
-  const [heading, bodyFont] = await Promise.all([slidesFontFor(theme.headingFont, isGoogle), slidesFontFor(theme.bodyFont, isGoogle)]);
-  const notes: string[] = [];
+  // A deck in Japanese, Arabic, Hindi and the like uses the Noto family for its letters, headings and body both.
+  const scriptFont = scriptFontFor(doc.language);
+  const [heading, bodyFont]: [SlidesFont, SlidesFont] = scriptFont
+    ? [{ family: scriptFont, swappedFrom: null }, { family: scriptFont, swappedFrom: null }]
+    : await Promise.all([slidesFontFor(theme.headingFont, isGoogle), slidesFontFor(theme.bodyFont, isGoogle)]);
+  const notes: string[] = scriptFont ? [SLIDES_WORDS.scriptFont(deckLanguageName(doc.language), scriptFont)] : [];
   for (const f of [heading, bodyFont]) {
     const line = f.swappedFrom ? SLIDES_WORDS.fontSwap(f.swappedFrom, f.family) : null;
     if (line && !notes.includes(line)) notes.push(line);
@@ -149,6 +154,8 @@ export async function saveSlidesFromRequest(ctx: TenantContext, req: Request, do
           page,
           monthRows: isConnectorMonthsEnabled(),
           now,
+          language: doc.language,
+          languageWords: doc.languageWords ?? null,
         })),
     },
     (deps.slidesCall ?? ((a) => viaConnection(a, { ...deps.service })))(access.value),

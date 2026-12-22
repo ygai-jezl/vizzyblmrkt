@@ -10,6 +10,8 @@ import { RAISE_CURRENCIES } from "@/lib/raise/pipeline/presets";
  */
 
 export const RAISE_DOC_LIMITS = {
+  /** Numbers a deck in another language keeps a name for (DeckWords.numbers): the menu's 16, with room. */
+  namedNumbers: 24,
   decks: 20,
   versionsKept: 12,
   /** Versions kept in all: the newest 11 and version 1, plus every version someone was sent (decision 8), under `bytes`. */
@@ -331,6 +333,22 @@ export const DeckFileExportSchema = z
   .refine((e) => e.url === slidesFileUrl(e.fileId), { message: "the link is made from the file id" });
 export type DeckFileExport = z.infer<typeof DeckFileExportSchema>;
 
+/** A deck language's code: a supported base code ("fr"), never English (English is no language stored). */
+export const DECK_LANGUAGE = /^(?!en$)[a-z]{2}$/;
+
+/**
+ * Words a deck in another language shows outside its slides' own text, written by the draft in that
+ * language (draft.ts): a lender pack's two headings on its ask slide. Each left out is not shown;
+ * never an English word.
+ */
+export const DeckWordsSchema = z.object({
+  useOfFunds: Text(60).optional(),
+  repayment: Text(60).optional(),
+  /** Each number's name in the deck's language, by its meaning and launch or product ("launchSignups:lc_x"), so a number added later or filled again keeps it. */
+  numbers: z.array(z.object({ key: Text(100), name: Text(80) })).max(L.namedNumbers).optional(),
+});
+export type DeckWords = z.infer<typeof DeckWordsSchema>;
+
 export const RaiseDocSchema = z.object({
   id: z.string().regex(RAISE_DOC_ID),
   tenantId: z.string().min(1),
@@ -357,6 +375,14 @@ export const RaiseDocSchema = z.object({
   fund: z.object({ name: Text(L.fundName).min(1), companyId: Text(128).optional() }).optional(),
   /** The last 20 copies saved as Google Slides, newest first; never carried to a fund's deck. */
   exports: z.array(DeckFileExportSchema).max(L.exports).optional(),
+  /**
+   * The language the deck is written in (RAISE_DECK_LANGUAGES_ENABLED, language.ts): one of the
+   * brand's languages, picked when it was made and never changed; a fund's deck keeps its source's.
+   * None: English, as every deck made before.
+   */
+  language: z.string().regex(DECK_LANGUAGE).optional(),
+  /** A deck in another language: the words its slides show that no slide holds, written in that language by the draft. */
+  languageWords: DeckWordsSchema.optional(),
   /** Every version ever, newest first, at most 200. */
   changes: z.array(DeckChangeSchema).max(L.changes),
   /** The context lines the first draft read, at most 30. */
@@ -380,7 +406,7 @@ export function parseRaiseDoc(raw: unknown): RaiseDoc | null {
 }
 
 /** The fields a list reads (a projection: never `versions`). */
-export const SUMMARY_FIELDS = ["title", "audience", "stage", "kind", "status", "version", "slideCount", "talkSeconds", "updatedAt", "createdAt", "outline", "fund"] as const;
+export const SUMMARY_FIELDS = ["title", "audience", "stage", "kind", "status", "version", "slideCount", "talkSeconds", "updatedAt", "createdAt", "outline", "fund", "language"] as const;
 
 /** A deck in a list. */
 export interface RaiseDocSummary {
@@ -396,6 +422,8 @@ export interface RaiseDocSummary {
   updatedAt: string;
   /** A fund's deck (RAISE_REASONS_ENABLED): the fund it is for. */
   fund?: string;
+  /** A deck in another language (RAISE_DECK_LANGUAGES_ENABLED): its code. None: English. */
+  language?: string;
 }
 
 /** The stage a deck is for: a lender pack is always a loan, an investor deck pre-seed unless seed. */

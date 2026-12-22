@@ -54,12 +54,12 @@ import { isAgentRecordDecksEnabled, isAgentRecordEnabled } from "@/lib/agentReco
 import { isAssetTranslationsEnabled, isLanguageReadersEnabled, isPageLanguagesEnabled } from "@/lib/i18n/flags";
 import { isStampInputsEnabled, isVizzyTraceEnabled, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import { isRaiseFollowupsEnabled } from "@/lib/raise/pipeline/flags";
-import { isRaiseKitEnabled, isRaiseNumbersEnabled, isRaiseSlidesExportEnabled, isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
+import { isRaiseDeckLanguagesEnabled, isRaiseKitEnabled, isRaiseNumbersEnabled, isRaiseSlidesExportEnabled, isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
 import { isPasteColumnCheckEnabled, isPasteEnabled, isPasteKeepAllActive, isVizzyPasteEnabled } from "@/lib/crm/paste/flags";
 import { sidebarRevealFor } from "@/lib/onboarding/sidebarFit";
 import { isWorkDeliveryEnabled, isWorkEnabled, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 import { isPublishersEnabled } from "@/lib/publishers/flags";
-import { isSitesCanvasEnabled, isSitesFullEditorEnabled, isSitesMcpEnabled, isVizzySitesEnabled } from "@/lib/sites/flags";
+import { isSitesCanvasEnabled, isSitesFullEditorEnabled, isSitesMcpEnabled, isSitesMoreEditorsEnabled, isVizzySitesEnabled } from "@/lib/sites/flags";
 
 export const dynamic = "force-dynamic";
 
@@ -292,6 +292,7 @@ export default async function AdminLayout({
               workKeys={isWorkKeysEnabled()}
               workDelivery={isWorkDeliveryEnabled()}
               sitesKeys={isSitesMcpEnabled()}
+              moreEditors={isSitesMoreEditorsEnabled()}
               onboarding={isOnboardingEnabled()}
               onboardingVoice={isOnboardingVoiceEnabled()}
               settingsHistory={isSettingsHistoryEnabled()}
@@ -305,6 +306,7 @@ export default async function AdminLayout({
               raiseKit={isRaiseKitEnabled()}
               raiseNumbers={isRaiseNumbersEnabled()}
               slidesExport={isRaiseSlidesExportEnabled()}
+              deckLanguages={isRaiseDeckLanguagesEnabled()}
               paste={isPasteEnabled()}
               vizzyPaste={isVizzyPasteEnabled()}
               lists={isListsEnabled()}

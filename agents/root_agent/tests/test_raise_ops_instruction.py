@@ -10,8 +10,14 @@ import pytest
 
 from root_agent_pkg.context import business_profile as bpc
 from root_agent_pkg.prompts.system_instruction import ROOT_SYSTEM_INSTRUCTION
-from root_agent_pkg.sub_agents.raise_ops.instruction_builder import build_raise_ops_instruction, deck_in_view
-from root_agent_pkg.sub_agents.raise_ops.prompts.instruction import RAISE_CAP_TABLE_INSTRUCTION, RAISE_OPS_INSTRUCTION
+from root_agent_pkg.sub_agents.raise_ops.instruction_builder import build_raise_ops_instruction, deck_in_view, deck_languages_on
+from root_agent_pkg.sub_agents.raise_ops.prompts.instruction import (
+    RAISE_CAP_TABLE_INSTRUCTION,
+    RAISE_DECK_LANGUAGES_SECTION,
+    RAISE_LANGUAGE_ENGLISH_ONLY,
+    RAISE_OPS_INSTRUCTION,
+    RAISE_OPS_INSTRUCTION_DECK_LANGUAGES,
+)
 
 # The instruction with nothing switched on: the base, then the cap table block, always.
 BASE = RAISE_OPS_INSTRUCTION + "\n\n" + RAISE_CAP_TABLE_INSTRUCTION
@@ -227,6 +233,28 @@ def test_decks_stay_in_english_and_history_comes_from_versions():
     # The brand's language still sets the replies, ahead of the base instruction.
     out = build_raise_ops_instruction(_ctx({"locale": "fr"}))
     assert out.endswith(BASE)
+
+
+def test_decks_in_their_own_language_only_while_the_app_says_so():
+    # RAISE_DECK_LANGUAGES_ENABLED: only the Language section changes, and only on "1".
+    on = build_raise_ops_instruction(_ctx({"raiseDeckLanguages": "1"}))
+    assert deck_languages_on({"raiseDeckLanguages": "1"})
+    assert on == RAISE_OPS_INSTRUCTION_DECK_LANGUAGES + "\n\n" + RAISE_CAP_TABLE_INSTRUCTION
+    assert RAISE_DECK_LANGUAGES_SECTION in on and RAISE_LANGUAGE_ENGLISH_ONLY not in on
+    assert on.replace(RAISE_DECK_LANGUAGES_SECTION, RAISE_LANGUAGE_ENGLISH_ONLY) == BASE
+    for state in ({}, {"raiseDeckLanguages": ""}, {"raiseDeckLanguages": "0"}, {"raiseDeckLanguages": 1}, None):
+        assert not deck_languages_on(state)
+        assert build_raise_ops_instruction(_ctx(state)) == BASE
+    text = " ".join(RAISE_DECK_LANGUAGES_SECTION.split())
+    assert "get_raise_doc gives it as `language`, and a deck with no `language` is in English." in text
+    assert "Everything you put on a deck is in its language" in text
+    assert "write a change `note` in the language you reply in" in text
+    assert "pass `language` to draft_raise_doc only when the person asks for another of the brand's languages, or English" in text
+    assert "A deck keeps its language" in text
+    assert "When get_raise_doc gives `unchecked`" in text and "tell the person in those words before they send it" in text
+    # House style: no digits and no dashes as punctuation.
+    assert not re.search(r"\d", RAISE_DECK_LANGUAGES_SECTION)
+    assert not re.search("[\u2013\u2014]| - ", RAISE_DECK_LANGUAGES_SECTION)
 
 
 def test_what_we_can_show_before_a_draft():

@@ -7,7 +7,7 @@ import { BetaTag } from "@/components/admin/connectors/ConnectorTile";
 import { useSignInAgain } from "@/components/admin/LogoutButton";
 import type { KeysScreen } from "@/lib/work/keys/screen";
 import { KEYS_PAGE_COPY, MAKE_KEY_AFTER_SIGN_IN, signInFresh } from "@/lib/work/keys/screenWords";
-import { defaultPermissions, isSessionApp, permissionsAllowed, WORK_KEY_ACCESS, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, WORK_KEY_APPS, WORK_KEY_LIMITS, type WorkKeyAccess, type WorkKeyApp, type WorkKeyPermission } from "@/lib/work/keys/types";
+import { defaultPermissions, isSessionApp, permissionsAllowed, WORK_KEY_ACCESS, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, WORK_KEY_APPS, WORK_KEY_LIMITS, workKeyAppLabel, type WorkKeyAccess, type WorkKeyApp, type WorkKeyPermission } from "@/lib/work/keys/types";
 import { WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
 import { SESSION_COPY } from "@/lib/work/sessions/view";
 import { TRANSCRIPT_COPY, transcriptTurnOnForWords } from "@/lib/work/sessions/transcriptWords";
@@ -32,6 +32,8 @@ type Facts = Pick<KeysScreen["page"], "sees" | "waits" | "writeBack" | "readOnly
   sites?: boolean;
   /** YouGrow inside Base44's AI is on: the Base44 app shows, with its Products tick. */
   base44?: boolean;
+  /** SITES_MORE_EDITORS_ENABLED is on: the VS Code app shows, and Cursor goes by its new name. */
+  moreEditors?: boolean;
   /** The organisation's transcripts row: a key may keep them only while it keeps them, in a region with a bucket. */
   transcripts?: (Pick<TranscriptsRow, "keysMayKeep" | "keyHint"> & Partial<Pick<TranscriptsRow, "name" | "keyOff" | "turnOnHere">>) | null;
 };
@@ -61,9 +63,12 @@ export function permissionsFor(form: Pick<MakeKeyForm, "app" | "permissions">, s
   return defaultPermissions(form.app);
 }
 
-/** The apps a key can be made for: Antigravity only while the Sites tools are on, Base44 only while its tools are. */
-export function appsFor(sites: boolean | undefined, base44?: boolean): WorkKeyApp[] {
-  return WORK_KEY_APPS.filter((a) => (a !== "antigravity" || sites === true) && (a !== "base44" || (sites === true && base44 === true)));
+/**
+ * The apps a key can be made for: Antigravity only while the Sites tools are on, Base44 only while
+ * its tools are, VS Code only while SITES_MORE_EDITORS_ENABLED is (website builder 8).
+ */
+export function appsFor(sites: boolean | undefined, base44?: boolean, moreEditors?: boolean): WorkKeyApp[] {
+  return WORK_KEY_APPS.filter((a) => (a !== "antigravity" || sites === true) && (a !== "base44" || (sites === true && base44 === true)) && (a !== "vscode" || (sites === true && moreEditors === true)));
 }
 
 /** What each tick says. */
@@ -144,7 +149,7 @@ export function MakeKeyFields({
           className={inputClass}
         />
       </label>
-      <Choice legend={KEYS_PAGE_COPY.app} value={form.app} options={appsFor(facts.sites, facts.base44).map((a) => ({ id: a, label: a === "script" ? KEYS_PAGE_COPY.scriptApp : a === "base44" ? <>{WORK_KEY_APP_LABEL[a]} <BetaTag /></> : WORK_KEY_APP_LABEL[a] }))} onChange={(app) => onChange({ ...form, app, permissions: undefined })} />
+      <Choice legend={KEYS_PAGE_COPY.app} value={form.app} options={appsFor(facts.sites, facts.base44, facts.moreEditors).map((a) => ({ id: a, label: a === "script" ? KEYS_PAGE_COPY.scriptApp : a === "base44" ? <>{WORK_KEY_APP_LABEL[a]} <BetaTag /></> : workKeyAppLabel(a, facts.moreEditors === true) }))} onChange={(app) => onChange({ ...form, app, permissions: undefined })} />
       <Choice
         legend={KEYS_PAGE_COPY.access}
         value={access}
@@ -208,7 +213,7 @@ export function MakeKeyFields({
   );
 }
 
-type Step = { kind: "form" } | { kind: "sign_in" } | { kind: "shown"; token: string; app: WorkKeyApp; records: boolean };
+type Step = { kind: "form" } | { kind: "sign_in" } | { kind: "shown"; token: string; app: WorkKeyApp; records: boolean; opens: WorkKeyPermission[] };
 
 export function MakeKeyDialog({ open, onClose, facts: given, freshUntil, urls }: { open: boolean; onClose: (made: boolean) => void; facts: Facts; freshUntil: string | null; urls: KeysScreen["urls"] }) {
   const router = useRouter();
@@ -227,7 +232,7 @@ export function MakeKeyDialog({ open, onClose, facts: given, freshUntil, urls }:
     setBusy(true);
     setError(null);
     const { access } = accessFor(form, facts.writeBack);
-    const r = await workCall<{ key: string; record: { app: WorkKeyApp; records?: boolean } }>("/keys", "POST", {
+    const r = await workCall<{ key: string; record: { app: WorkKeyApp; records?: boolean; opens?: WorkKeyPermission[] } }>("/keys", "POST", {
       name: form.name.trim(),
       app: form.app,
       access,
@@ -238,7 +243,8 @@ export function MakeKeyDialog({ open, onClose, facts: given, freshUntil, urls }:
     });
     setBusy(false);
     // The hook's line shows only when the server kept recording on: the plan may have changed since the page loaded.
-    if (r.ok && typeof r.data.key === "string") return setStep({ kind: "shown", token: r.data.key, app: r.data.record?.app ?? form.app, records: typeof r.data.record?.records === "boolean" ? r.data.record.records : recordsFor(form, facts.writeBack) === true });
+    // The lines add the servers the key opens, as the server kept them (website builder 8).
+    if (r.ok && typeof r.data.key === "string") return setStep({ kind: "shown", token: r.data.key, app: r.data.record?.app ?? form.app, records: typeof r.data.record?.records === "boolean" ? r.data.record.records : recordsFor(form, facts.writeBack) === true, opens: Array.isArray(r.data.record?.opens) ? r.data.record.opens : (permissionsFor(form, facts.sites) ?? ["work"]) });
     if (r.data?.error === "sign_in_again") return setStep({ kind: "sign_in" });
     setError(workErrorText(r.data));
   };
@@ -294,7 +300,7 @@ export function MakeKeyDialog({ open, onClose, facts: given, freshUntil, urls }:
           </Button>
         }
       >
-        <KeyShownOnce token={step.token} app={step.app} urls={urls} records={step.records} />
+        <KeyShownOnce token={step.token} app={step.app} urls={urls} records={step.records} opens={step.opens} />
       </WorkDialog>
     );
   }

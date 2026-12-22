@@ -92,6 +92,34 @@ describe("New deck with real numbers (RAISE_NUMBERS_ENABLED)", () => {
   });
 });
 
+describe("a deck's language (RAISE_DECK_LANGUAGES_ENABLED)", () => {
+  const languages = [
+    { code: "fr", name: "French", isDefault: true },
+    { code: "ja", name: "Japanese", isDefault: false },
+    { code: "en", name: "English", isDefault: false },
+  ];
+
+  it("shows the Language row only when the page offers languages, starting on the brand's", () => {
+    expect(html()).not.toContain(LIST_WORDS.language);
+    expect(html()).not.toContain('id="raise-language"');
+    const out = html({ languages });
+    expect(out).toContain('id="raise-language"');
+    expect(out).toContain(LIST_WORDS.languageDefault("French"));
+    expect(out).toContain(">Japanese<");
+    expect(out).toContain(">English<");
+    expect(out).toContain(LIST_WORDS.languageLine);
+    expect(out).toMatch(/<option value="fr" selected="">/);
+  });
+
+  it("tags a deck in another language with its name, and an English deck with nothing", () => {
+    const out = html({ docs: [deck({ id: "rd_acme00000002", title: "Acme, pré-amorçage", language: "fr" }), deck({ language: "en" }), deck({ id: "rd_acme00000003" })] });
+    expect(out).toContain('data-language="fr"');
+    expect(out.match(/data-language=/g)).toHaveLength(1);
+    expect(out).toContain('lang="fr"');
+    expect(out).toContain(">French<");
+  });
+});
+
 describe("the Raise kit card on Content", () => {
   it("counts the decks and links to the list", () => {
     const out = renderToStaticMarkup(createElement(RaiseKitCard, { count: 2 }));

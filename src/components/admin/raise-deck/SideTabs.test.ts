@@ -1,10 +1,10 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { deckChecks } from "@/lib/raise/docs/checks";
+import { deckChecks, uncheckedNotes } from "@/lib/raise/docs/checks";
 import { NOW } from "@/lib/raise/docs/testing/fixtures";
 import { acmeView } from "@/lib/raise/docs/testing/view";
-import { CHECKS_TAB, GUIDANCE, STUDIO_WORDS } from "@/lib/raise/docs/words";
+import { CHECK_WORDS, CHECKS_TAB, GUIDANCE, STUDIO_WORDS } from "@/lib/raise/docs/words";
 import { TabBody, type SideTab } from "./SideTabs";
 
 const view = acmeView();
@@ -48,6 +48,17 @@ describe("the tabs beside the slide", () => {
     expect(withNumber).toContain(CHECKS_TAB.deck);
     expect(withNumber).toContain("No why now slide.");
     expect(body("checks", 1, { checks: [] })).toContain(CHECKS_TAB.empty);
+  });
+
+  it("Checks: names each check that couldn't read a deck in another language, and nothing for English (RAISE_DECK_LANGUAGES_ENABLED)", () => {
+    expect(body("checks")).not.toContain("data-unchecked");
+    const thai = body("checks", 1, { unchecked: uncheckedNotes({ audience: "investor", language: "th" }) });
+    expect(thai).toContain("data-unchecked");
+    expect(thai).toContain(CHECK_WORDS.englishOnly);
+    expect(thai).toContain(CHECK_WORDS.notesNumbersUnread("Thai"));
+    const french = body("checks", 1, { unchecked: uncheckedNotes({ audience: "investor", language: "fr" }) });
+    expect(french).toContain(CHECK_WORDS.englishOnly);
+    expect(french).not.toContain("number words yet");
   });
 
   it("Talk track: words and time for the slide and the deck, and Rehearse when it can open Present", () => {

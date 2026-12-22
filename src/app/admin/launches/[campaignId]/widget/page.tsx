@@ -7,14 +7,14 @@ import { platformOrigin } from "@/lib/platform/origin";
 import { toCampaignSettings } from "@/lib/admin/campaignSettings";
 import { WidgetBuilder } from "@/components/admin/WidgetBuilder";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
-import { isSitesCanvasEnabled, isSitesEditorDoorEnabled, isSitesEditorEnabled, isSitesFormFollowsPageEnabled, isSitesPagesEnabled, isSitesPanelEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
+import { isSitesCanvasEnabled, isSitesEditorDoorEnabled, isSitesEditorEnabled, isSitesFormFollowsPageEnabled, isSitesMoreEditorsEnabled, isSitesPagesEnabled, isSitesPanelEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
 import { SitePageCard } from "@/components/admin/sites/SitePageCard";
 import { Section } from "@/components/admin/connect/ui";
 import { getSitePage } from "@/lib/sites/pages/service";
 import { pageFormLook } from "@/lib/sites/pageFormLook";
 import { canAskVizzyForPages } from "@/lib/sites/vizzy/access";
 import { pageAddress } from "@/lib/sites/pages/admin";
-import { FORM_CODE_WORDS, SITE_PAGE_WORDS } from "@/lib/sites/words";
+import { EDITOR_DOOR_PARAM, editorDoorPath, FORM_CODE_WORDS, isEditorApp, SITE_PAGE_WORDS } from "@/lib/sites/words";
 import { connectUrlsFor } from "@/lib/work/keys/screen";
 import type { EditorDoor } from "@/components/admin/BuildInAntigravity";
 import { place } from "@/lib/nav/places";
@@ -35,7 +35,6 @@ import { ideaWord } from "@/lib/nav/terms";
 export const dynamic = "force-dynamic";
 
 /** Where a fresh sign in comes back to with the Build in Antigravity sheet open. */
-const EDITOR_DOOR_PARAM = "build";
 
 export default async function LaunchWidgetPage({
   params,
@@ -51,15 +50,20 @@ export default async function LaunchWidgetPage({
   const origin = originFromHeaders(await headers());
   const embedOrigin = platformOrigin() || origin;
   const anyPageOn = isSitesPanelEnabled() && !campaign.linkOnly;
-  // Build in Antigravity (SITES_EDITOR_DOOR_ENABLED, which needs the Sites tools and Work keys).
+  // Build in Antigravity (SITES_EDITOR_DOOR_ENABLED, which needs the Sites tools and Work keys), and
+  // Build in your editor while SITES_MORE_EDITORS_ENABLED is on too, with the editor the address names.
+  const moreEditors = isSitesMoreEditorsEnabled();
+  const asked = (await searchParams)?.[EDITOR_DOOR_PARAM];
+  const picked = moreEditors && isEditorApp(asked) ? asked : undefined;
   const editor: (EditorDoor & { open: boolean }) | undefined =
     anyPageOn && isSitesEditorDoorEnabled()
       ? {
-          urls: connectUrlsFor(embedOrigin, true),
+          urls: connectUrlsFor(embedOrigin, true, moreEditors),
           brandName: (await getTenantById(ctx.tenantId).catch(() => null))?.tenantName ?? "this brand",
           launch: { id: campaign.id, name: campaign.waitlistName },
-          afterSignIn: `/admin/launches/${encodeURIComponent(campaign.id)}/widget?${EDITOR_DOOR_PARAM}=antigravity`,
-          open: (await searchParams)?.[EDITOR_DOOR_PARAM] === "antigravity",
+          afterSignIn: editorDoorPath(campaign.id, "antigravity"),
+          open: asked === "antigravity" || picked !== undefined,
+          ...(picked ? { editor: picked } : {}),
         }
       : undefined;
   // Make a page from blocks (SITES_EDITOR_ENABLED). A link only list keeps its address private, so it has none.

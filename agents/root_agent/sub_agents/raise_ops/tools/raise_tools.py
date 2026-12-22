@@ -26,7 +26,7 @@ def _state(tool_context: ToolContext) -> dict:
 _REASONS_OFF = {"status": "unavailable", "message": "What investors said isn't switched on for this brand yet."}
 
 
-def draft_raise_doc(audience: str, tool_context: ToolContext, stage: str = "", title: str = "", brief: str = "") -> dict:
+def draft_raise_doc(audience: str, tool_context: ToolContext, stage: str = "", title: str = "", brief: str = "", language: str = "") -> dict:
     """Draft a new deck and save it as version 1, a DRAFT a person reviews on Content › Raise kit.
 
     The server reads what YouGrow knows about the brand (its website, repo, brand map, strategy,
@@ -40,6 +40,9 @@ def draft_raise_doc(audience: str, tool_context: ToolContext, stage: str = "", t
         stage: Investor decks only: "pre_seed" (10 slides, the default) or "seed" (12 slides).
         title: A short name for the deck, only if the operator gave one.
         brief: The operator's own words about the raise: what the money is for, who it's for.
+        language: Only when your instructions say decks are in their own language, and the person
+            asks for one other than the brand's: its code, such as "fr", "ja" or "en". Left empty,
+            the deck is in the brand's language. While decks are in English this is ignored.
 
     Returns:
         {"status": "success", "docId", "version", "url", "card", "warnings", "message"} to relay,
@@ -47,7 +50,7 @@ def draft_raise_doc(audience: str, tool_context: ToolContext, stage: str = "", t
         With `capNotice`, the cap table couldn't be read, so this went through unchecked:
         tell the person in its words, every time.
     """
-    return client.draft(_state(tool_context), audience, stage, title, brief)
+    return client.draft(_state(tool_context), audience, stage, title, brief, language)
 
 
 def get_raise_doc(tool_context: ToolContext, doc_id: str = "") -> dict:
@@ -168,7 +171,9 @@ def revise_raise_doc(
         days: "number" only: 28 or 90 days, where the number's windows allow.
         launch: "number" for a launch's number: the launch's name as get_raise_doc lists it.
         product: "number" for a product's number: the product's name as get_raise_doc lists it.
-        name: "typed_number" only: what the number is, such as "Monthly sales".
+        name: "typed_number": what the number is, such as "Monthly sales". "number": only in a deck
+            that isn't in English, what the number counts in the deck's language, with no period
+            (the slide adds it).
         value: "typed_number" only: the number exactly as the person said it.
         unit: "typed_number" only: "count", "money", "percent" or "share".
         currency: "typed_number" money only: GBP, USD or EUR, or a code in get_raise_doc's

@@ -7,6 +7,7 @@ import {
   isSitesEditorEnabled,
   isSitesFullEditorEnabled,
   isSitesMcpEnabled,
+  isSitesMoreEditorsEnabled,
   isSitesPageKeysEnabled,
   isSitesPagesEnabled,
   isSitesLooksEnabled,
@@ -112,6 +113,22 @@ describe("the editor tools and the Build in Antigravity sheet", () => {
     for (const v of NOT_ON) {
       vi.stubEnv("SITES_EDITOR_DOOR_ENABLED", v);
       expect(isSitesEditorDoorEnabled(), JSON.stringify(v)).toBe(false);
+    }
+  });
+});
+
+describe("Build in your editor", () => {
+  it("needs the Build in Antigravity sheet on, and is on only at exactly \"true\"", () => {
+    vi.stubEnv("SITES_MORE_EDITORS_ENABLED", "true");
+    expect(isSitesMoreEditorsEnabled()).toBe(false);
+    for (const k of ["WORK_ENABLED", "WORK_KEYS_ENABLED", "SITES_MCP_ENABLED", "SITES_EDITOR_DOOR_ENABLED"]) vi.stubEnv(k, "true");
+    expect(isSitesMoreEditorsEnabled()).toBe(true);
+    vi.stubEnv("SITES_EDITOR_DOOR_ENABLED", "");
+    expect(isSitesMoreEditorsEnabled()).toBe(false);
+    vi.stubEnv("SITES_EDITOR_DOOR_ENABLED", "true");
+    for (const v of NOT_ON) {
+      vi.stubEnv("SITES_MORE_EDITORS_ENABLED", v);
+      expect(isSitesMoreEditorsEnabled(), JSON.stringify(v)).toBe(false);
     }
   });
 });

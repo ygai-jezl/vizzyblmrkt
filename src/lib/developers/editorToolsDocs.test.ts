@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EditorToolsDocs from "@/app/developers/editor-tools/page";
@@ -9,6 +9,7 @@ import { KEY_CALL_MESSAGES } from "@/lib/work/keys/words";
 import { docToMarkdown } from "./markdown";
 import { DOC_PAGES, isDocPageShown } from "./docs";
 import { pageMarkdown } from "./agentDocs";
+import { docsOrigin } from "./flags";
 import { PRODUCTS_TOOL_ERRORS, SITES_GATE_ERRORS, SITES_TOOL_ERRORS } from "./editorToolsDocs";
 
 // Tools for your editor (website builder slice 4): what /developers/editor-tools says has to be
@@ -132,6 +133,34 @@ describe("Tools for your editor", () => {
     expect(on).toContain("In Claude Code, Grok Build and VS Code, the lines install the same plugin");
     expect(on).toContain("from Build in your editor, which");
     for (const line of on.split("\n")) expect(dashesIn(line), line).toEqual([]);
+  });
+
+  it("explains Sign in with YouGrow, at this copy's real addresses, only with MCP_SIGN_IN_ENABLED on (website builder 9)", async () => {
+    const { llmsTxt } = await import("./agentDocs");
+    const { resourceDocumentUrl } = await import("@/lib/oauth/metadata");
+    const off = docToMarkdown(EditorToolsDocs(), "https://app.example.com");
+    expect(off).not.toContain("## Sign in with YouGrow");
+    expect(llmsTxt("https://app.example.com")).not.toContain("oauth-authorization-server");
+    vi.stubEnv("MCP_SIGN_IN_ENABLED", "true");
+    const on = docToMarkdown(EditorToolsDocs(), "https://app.example.com");
+    const section = on.slice(on.indexOf("## Sign in with YouGrow"), on.indexOf("## The key"));
+    expect(section).toContain("## Sign in with YouGrow");
+    expect(section).not.toMatch(/Authorization|headers|YOUGROW_KEY/);
+    expect(section).toContain("`resource_metadata`");
+    expect(section).toContain(`\`${resourceDocumentUrl(docsOrigin(), "sites")}\``);
+    expect(section).toContain("/.well-known/oauth-authorization-server`");
+    for (const path of ["/oauth/authorize", "/oauth/token", "/oauth/revoke", "/oauth/register"]) {
+      expect(section, path).toContain(`\`${path}\``);
+      expect(existsSync(join(process.cwd(), "src/app", path, "route.ts")) || existsSync(join(process.cwd(), "src/app", path, "page.tsx")), path).toBe(true);
+    }
+    expect(existsSync(join(process.cwd(), "src/app/.well-known/oauth-authorization-server/route.ts"))).toBe(true);
+    expect(section).toContain("access token for 60 minutes");
+    expect(section).toContain("after 30 days unused and after 365 days at most");
+    for (const line of section.split("\n")) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+    expect(llmsTxt("https://app.example.com")).toContain("(https://app.example.com/.well-known/oauth-authorization-server)");
   });
 
   it("has a Markdown twin for agents", () => {

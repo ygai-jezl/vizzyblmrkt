@@ -1,7 +1,7 @@
 import { getDb, isAlreadyExists } from "./firestore";
 import { TenantIsolationError, TenantValidationError } from "./errors";
 import type { FirestoreLike } from "./types";
-import { OAuthTokenSchema, type OAuthToken } from "@/lib/oauth/types";
+import { OAuthTokenSchema, SIGN_IN_SERVERS, type OAuthToken, type SignInServer } from "@/lib/oauth/types";
 
 /**
  * The tokens Sign in with YouGrow's connections hold (website builder 9): `oauth_tokens/{fingerprint}`
@@ -9,7 +9,7 @@ import { OAuthTokenSchema, type OAuthToken } from "@/lib/oauth/types";
  *
  * - Read by id on every call (the servers cache it a minute), and by equality on `grantId` to end a
  *   connection: one field, so no composite index.
- * - A refresh token gives the next pair once: `useRefreshToken` marks it used in a transaction and
+ * - A refresh token gives the next pair once: `spendRefreshToken` marks it used in a transaction and
  *   says whether a second use is a race (within the window) or a reuse (after it).
  * - Each row goes by the TTL policy on `ttlAt`, a Date at its expiry.
  */
@@ -57,7 +57,7 @@ export type RefreshUse =
   | { state: "reused"; token: OAuthToken };
 
 /** Use a refresh token, in one transaction. */
-export async function useRefreshToken(id: string, now: Date, raceMs: number, db?: FirestoreLike): Promise<RefreshUse> {
+export async function spendRefreshToken(id: string, now: Date, raceMs: number, db?: FirestoreLike): Promise<RefreshUse> {
   if (typeof id !== "string" || !ID.test(id)) return { state: "missing" };
   const store = controlDb(db);
   const ref = store.collection(OAUTH_TOKENS).doc(id);
@@ -84,13 +84,19 @@ export async function deleteOAuthToken(id: string, db?: FirestoreLike): Promise<
   return true;
 }
 
-/** Remove every token a connection holds, a page at a time. Returns how many went. */
-export async function deleteOAuthTokensOfGrant(grantId: string, db?: FirestoreLike): Promise<number> {
+/**
+ * Remove every token a connection holds, a page at a time, or only those for one server (an app
+ * handing back its refresh token for that server). Returns how many went.
+ */
+export async function deleteOAuthTokensOfGrant(grantId: string, db?: FirestoreLike, server?: SignInServer): Promise<number> {
   if (typeof grantId !== "string" || !/^wk_[a-z2-7]{20}$/.test(grantId)) throw new TenantValidationError("bad_oauth_token:grant");
+  if (server !== undefined && !(SIGN_IN_SERVERS as readonly string[]).includes(server)) throw new TenantValidationError("bad_oauth_token:server");
   const store = controlDb(db);
   let gone = 0;
   for (;;) {
-    const snap = await store.collection(OAUTH_TOKENS).where("grantId", "==", grantId).limit(PAGE).get();
+    let q = store.collection(OAUTH_TOKENS).where("grantId", "==", grantId);
+    if (server !== undefined) q = q.where("server", "==", server);
+    const snap = await q.limit(PAGE).get();
     if (!snap.docs.length) return gone;
     for (const d of snap.docs) await store.collection(OAUTH_TOKENS).doc(d.id).delete();
     gone += snap.docs.length;

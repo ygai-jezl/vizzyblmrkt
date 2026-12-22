@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MADE_UP, SCAN_VECTORS } from "../../../../sdk/node/test/scan-vectors";
+import { ACCESS_TOKEN_PREFIX, newSecret, REFRESH_TOKEN_PREFIX, SIGN_IN_TOKEN_SCAN_PATTERN } from "@/lib/oauth/types";
 import { addRemoved, labelsIn, looksRandom, passesIban, passesLuhn, removedLabel, removedTotal, scanText, secretFileName, secretFileOfCall } from "./scan";
 
 // The scan (K's Work slice, decision S11), from the made up vectors the hook's copy reads too.
@@ -71,5 +72,20 @@ describe("the checks behind the patterns", () => {
     const t = Date.now();
     scanText(long);
     expect(Date.now() - t).toBeLessThan(3000);
+  });
+});
+
+describe("Sign in with YouGrow's tokens (website builder 9)", () => {
+  it("are removed as tokens, in the shape the sign in types name", () => {
+    const access = newSecret(ACCESS_TOKEN_PREFIX);
+    const refresh = newSecret(REFRESH_TOKEN_PREFIX);
+    expect(new RegExp(`^${SIGN_IN_TOKEN_SCAN_PATTERN}$`).test(access)).toBe(true);
+    const r = scanText(`call with ${access} and refresh with "${refresh}".`);
+    expect(r.text).toBe('call with [removed: token] and refresh with "[removed: token]".');
+    expect(r.removed).toEqual({ token: 2 });
+  });
+
+  it("leaves a word that only starts the same way", () => {
+    expect(scanText("see yga_notes and ygr_ for more").text).toBe("see yga_notes and ygr_ for more");
   });
 });

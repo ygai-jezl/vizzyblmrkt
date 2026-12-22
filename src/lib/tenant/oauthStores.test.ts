@@ -3,7 +3,7 @@ import { FakeFirestore } from "./testing/fakeFirestore";
 import { TenantIsolationError, TenantValidationError } from "./errors";
 import { OAUTH_CLIENTS, createRegisteredClient, getOAuthClient, noteClientUsed, saveClientDocument } from "./oauthClients";
 import { OAUTH_CODES, createOAuthCode, getOAuthCode, takeOAuthCode } from "./oauthCodes";
-import { OAUTH_TOKENS, deleteOAuthToken, deleteOAuthTokensOfGrant, getOAuthToken, saveOAuthTokens, useRefreshToken } from "./oauthTokens";
+import { OAUTH_TOKENS, deleteOAuthToken, deleteOAuthTokensOfGrant, getOAuthToken, saveOAuthTokens, spendRefreshToken } from "./oauthTokens";
 import { SIGN_IN_LIMITS, fingerprint, type OAuthClient, type OAuthCode, type OAuthToken } from "@/lib/oauth/types";
 
 // Sign in with YouGrow's stores (website builder 9) on the fake control plane. Made up apps and
@@ -143,17 +143,17 @@ describe("tokens", () => {
   it("uses a refresh token once: a second use within the window is a race, after it a reuse", async () => {
     const db = new FakeFirestore();
     await saveOAuthTokens([{ id: R1, token: aToken() }], db);
-    expect(await useRefreshToken(R1, at(1000), SIGN_IN_LIMITS.raceMs, db)).toMatchObject({ state: "fresh" });
-    expect(await useRefreshToken(R1, at(1000 + SIGN_IN_LIMITS.raceMs), SIGN_IN_LIMITS.raceMs, db)).toMatchObject({ state: "race" });
-    expect(await useRefreshToken(R1, at(1001 + SIGN_IN_LIMITS.raceMs), SIGN_IN_LIMITS.raceMs, db)).toMatchObject({ state: "reused", token: { grantId: GRANT } });
+    expect(await spendRefreshToken(R1, at(1000), SIGN_IN_LIMITS.raceMs, db)).toMatchObject({ state: "fresh" });
+    expect(await spendRefreshToken(R1, at(1000 + SIGN_IN_LIMITS.raceMs), SIGN_IN_LIMITS.raceMs, db)).toMatchObject({ state: "race" });
+    expect(await spendRefreshToken(R1, at(1001 + SIGN_IN_LIMITS.raceMs), SIGN_IN_LIMITS.raceMs, db)).toMatchObject({ state: "reused", token: { grantId: GRANT } });
   });
 
   it("refuses an expired, unknown or access token as a refresh token", async () => {
     const db = new FakeFirestore();
     await saveOAuthTokens([{ id: R1, token: aToken() }, { id: A1, token: aToken({ kind: "access" }) }], db);
-    expect(await useRefreshToken(R1, at(SIGN_IN_LIMITS.refreshIdleMs), SIGN_IN_LIMITS.raceMs, db)).toEqual({ state: "expired" });
-    expect(await useRefreshToken(A1, at(1000), SIGN_IN_LIMITS.raceMs, db)).toEqual({ state: "missing" });
-    expect(await useRefreshToken(fingerprint("ygr_none"), at(1000), SIGN_IN_LIMITS.raceMs, db)).toEqual({ state: "missing" });
+    expect(await spendRefreshToken(R1, at(SIGN_IN_LIMITS.refreshIdleMs), SIGN_IN_LIMITS.raceMs, db)).toEqual({ state: "expired" });
+    expect(await spendRefreshToken(A1, at(1000), SIGN_IN_LIMITS.raceMs, db)).toEqual({ state: "missing" });
+    expect(await spendRefreshToken(fingerprint("ygr_none"), at(1000), SIGN_IN_LIMITS.raceMs, db)).toEqual({ state: "missing" });
   });
 
   it("removes one token, or every token of one connection and no other's", async () => {
@@ -166,5 +166,16 @@ describe("tokens", () => {
     expect(await deleteOAuthTokensOfGrant(GRANT, db)).toBe(4);
     expect(await getOAuthToken(theirs.id, db)).not.toBeNull();
     await expect(deleteOAuthTokensOfGrant("not-a-key", db)).rejects.toBeInstanceOf(TenantValidationError);
+  });
+
+  it("removes only one server's tokens of a connection when asked", async () => {
+    const db = new FakeFirestore();
+    const sites = { id: fingerprint("ygr_sites"), token: aToken() };
+    const sitesAccess = { id: fingerprint("yga_sites"), token: aToken({ kind: "access" }) };
+    const work = { id: fingerprint("ygr_work"), token: aToken({ server: "work" }) };
+    await saveOAuthTokens([sites, sitesAccess, work], db);
+    expect(await deleteOAuthTokensOfGrant(GRANT, db, "sites")).toBe(2);
+    expect(await getOAuthToken(work.id, db)).not.toBeNull();
+    await expect(deleteOAuthTokensOfGrant(GRANT, db, "products" as never)).rejects.toBeInstanceOf(TenantValidationError);
   });
 });

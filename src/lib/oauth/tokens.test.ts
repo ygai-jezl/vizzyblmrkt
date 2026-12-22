@@ -376,9 +376,35 @@ describe("handing a token back", () => {
     await saveOAuthTokens([{ id: fingerprint(access), token: { ...base, kind: "access", expiresAt: until } }, { id: fingerprint(refreshToken), token: { ...base, kind: "refresh", expiresAt: until } }], w.control);
     expect(await call(access)).toMatchObject({ ok: false, error: "sign_in_ended" });
     expect(await errorOf(await refresh(refreshToken))).toBe("invalid_grant");
+    // Gone, so using it again ends nothing.
+    expect(await getOAuthToken(fingerprint(refreshToken), w.control)).toBeNull();
     // Signing in again makes tokens under the new count, which work and go on working.
     const two = await pairOf(await trade(await codeFor()));
     expect(await getOAuthToken(fingerprint(two.access_token), w.control)).toMatchObject({ ending: 1 });
+    expect(await call(two.access_token)).toMatchObject({ ok: true });
+    await pairOf(await refresh(two.refresh_token));
+  });
+
+  it("lets an ended token end nothing the person made since: handed back, or used again after 30 seconds", async () => {
+    const call = (token: string) =>
+      authenticateWorkKey(`Bearer ${token}`, { controlDb: w.control, now: () => clock, account: async () => ({ disabled: false, tenantId: null, role: null }) }, { signIn: "sites" });
+    const one = await pairOf(await trade(await codeFor()));
+    const [key] = await listWorkKeysByUser(NINA, w.control);
+    await revokeAnswer(post("revoke", { token: one.refresh_token, client_id: APP_ID }), deps());
+    // Two refresh tokens that outran the end, one of them used once already.
+    const handBack = newSecret(REFRESH_TOKEN_PREFIX);
+    const replay = newSecret(REFRESH_TOKEN_PREFIX);
+    const base = { grantId: key!.id, clientId: APP_ID, server: "sites" as const, kind: "refresh" as const, createdAt: clock.toISOString(), expiresAt: new Date(clock.getTime() + 3600_000).toISOString(), ending: 0 };
+    await saveOAuthTokens([{ id: fingerprint(handBack), token: { ...base, usedAt: null } }, { id: fingerprint(replay), token: { ...base, usedAt: clock.toISOString() } }], w.control);
+    const two = await pairOf(await trade(await codeFor()));
+    await revokeAnswer(post("revoke", { token: handBack, client_id: APP_ID }), deps());
+    expect((await getWorkKey(key!.id, w.control))?.signIn?.endings).toEqual({ sites: 1 });
+    expect(await getOAuthToken(fingerprint(handBack), w.control)).toBeNull();
+    expect(await call(two.access_token)).toMatchObject({ ok: true });
+    later(SIGN_IN_LIMITS.raceMs + 1_000);
+    expect(await errorOf(await refresh(replay))).toBe("invalid_grant");
+    expect(lines.some((l) => l.event === "oauth_refresh_reused")).toBe(false);
+    expect(await getWorkKey(key!.id, w.control)).toMatchObject({ revokedAt: null });
     expect(await call(two.access_token)).toMatchObject({ ok: true });
     await pairOf(await refresh(two.refresh_token));
   });

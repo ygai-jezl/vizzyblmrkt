@@ -249,11 +249,6 @@ export async function findSignInConnection(userId: string, client: string, brand
 }
 
 /**
- * Widen a live connection to another server, and set its access to what its person chose this
- * time. Only a connection changes, never a key; a revoked one is left as it was. Null when there is
- * no such connection.
- */
-/**
  * End a connection's tokens for one server, or both, while the connection lives on: the count of
  * endings goes up in a transaction, and every token made under the old count is refused from now
  * on. Deleting those tokens afterwards is only tidying. Null when there is no such connection.
@@ -274,6 +269,11 @@ export async function endSignInTokens(id: string, server: "sites" | "work" | nul
   });
 }
 
+/**
+ * Widen a live connection to another server, and set its access to what its person chose this
+ * time. Only a connection changes, never a key; a revoked one is left as it was. Null when there is
+ * no such connection.
+ */
 export async function widenSignInConnection(id: string, reach: Pick<WorkKey, "permissions" | "access">, db?: FirestoreLike): Promise<WorkKey | null> {
   checkId(id);
   const ref = controlDb(db).collection(WORK_KEYS).doc(id);

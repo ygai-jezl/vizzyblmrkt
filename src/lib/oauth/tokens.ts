@@ -159,6 +159,16 @@ async function endServerTokens(grantId: string, server: SignInServer, deps: Toke
   return gone;
 }
 
+/**
+ * Whether a token was made before its server's tokens were last ended: it is refused everywhere
+ * already, so it is treated as gone. Handing it back or using it again removes only that row, and
+ * ends nothing the person made since.
+ */
+async function endedAlready(t: { grantId: string; server: SignInServer; ending?: number }, deps: TokenDeps): Promise<boolean> {
+  const key = await getWorkKey(t.grantId, deps.db);
+  return key !== null && (t.ending ?? 0) < signInEnding(key, t.server);
+}
+
 /** End a connection whose refresh token came back after it was used: the record first, then every token. */
 async function endStolen(grantId: string, now: Date, deps: TokenDeps): Promise<void> {
   const key = await getWorkKey(grantId, deps.db);
@@ -259,13 +269,21 @@ export async function tokenAnswer(req: Request, deps: TokenDeps = {}): Promise<R
     if (!("token" in use)) return oauthError("invalid_grant", "The refresh token has ended. Sign in again.");
     if (use.state === "refused") return refreshRefused(use.reason as RefreshRefusal);
     if (use.state === "reused") {
+      if (await endedAlready(use.token, deps)) {
+        await deleteOAuthToken(fingerprint(refresh), deps.db);
+        return oauthError("invalid_grant", "The refresh token has ended. Sign in again.");
+      }
       await endStolen(use.token.grantId, now, deps);
       log({ severity: "WARNING", message: "[oauth] refresh token used again", event: "oauth_refresh_reused", keyId: use.token.grantId, server: use.token.server });
       return oauthError("invalid_grant", "The refresh token was used before, so the connection has ended. Sign in again.");
     }
     const t = use.token;
     const key = await liveConnection(t.grantId, clientId, t.server, now, deps, t);
-    if (!key) return oauthError("invalid_grant", "The connection has ended. Sign in again.");
+    if (!key) {
+      // Ended along with the rest of its server's tokens: gone, so it can't be used again.
+      if (await endedAlready(t, deps)) await deleteOAuthToken(fingerprint(refresh), deps.db);
+      return oauthError("invalid_grant", "The connection has ended. Sign in again.");
+    }
     const pair = await issuePair(key, clientId, t.server, now, deps, fingerprint(refresh));
     log({ severity: "INFO", message: "[oauth] tokens", event: "oauth_tokens", keyId: key.id, server: t.server, grant: use.state === "race" ? "refresh_race" : "refresh_token" });
     return answer(200, pair);
@@ -296,7 +314,9 @@ export async function revokeAnswer(req: Request, deps: TokenDeps = {}): Promise<
     }
   } else if (isSecretShape(token, REFRESH_TOKEN_PREFIX)) {
     const t = await getOAuthToken(fingerprint(token), deps.db);
-    if (t && t.kind === "refresh" && mine(t)) {
+    if (t && t.kind === "refresh" && mine(t) && (await endedAlready(t, deps))) {
+      await deleteOAuthToken(fingerprint(token), deps.db);
+    } else if (t && t.kind === "refresh" && mine(t)) {
       await endServerTokens(t.grantId, t.server, deps);
       (deps.log ?? ((line) => console.info(JSON.stringify(line))))({ severity: "INFO", message: "[oauth] revoked", event: "oauth_revoked", keyId: t.grantId, server: t.server });
     }

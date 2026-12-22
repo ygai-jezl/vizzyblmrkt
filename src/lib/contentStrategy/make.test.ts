@@ -175,6 +175,30 @@ describe("Make the plan", () => {
     expect(plan.sources).toEqual(expect.arrayContaining(["coverage", "repeats", "freshness"]));
   });
 
+  it("never combines two live articles that answer different questions of one slot", async () => {
+    const db = new FakeFirestore();
+    await seedMap(db);
+    const pages = [row("p_plan1", { primaryRef: "q_aaaaaa01" }), row("p_plan2", { primaryRef: "q_aaaaaa02", primaryQuestion: "What does AI visibility tracking mean?" })];
+    const r = await makeContentPlan(A, deps(db, { pages: async () => pages, repeats: async () => [] }));
+    if (!r.ok) throw new Error("not made");
+    const plan = r.doc.draft!;
+    expect(plan.slots[0]).toMatchObject({ coveredBy: ["p_plan1", "p_plan2"] });
+    expect(plan.slots[0]!.kind).not.toBe("combine");
+    expect(plan.roadmap.some((e) => e.action === "combine")).toBe(false);
+  });
+
+  it("puts Next up's repeat pair on the slot holding its question, never on one that only holds one of the pair", async () => {
+    const db = new FakeFirestore();
+    await seedMap(db);
+    const pages = [row("p_plan1", { primaryRef: "q_cccccc01" }), row("p_plan3", { primaryRef: "q_aaaaaa03" })];
+    const repeats = [{ question: "What is AI search visibility tracking?", pages: [{ title: "a", url: null, planId: "plan1", workspaceId: "ws1" }, { title: "b", url: null, planId: "plan3", workspaceId: "ws1" }], sim: 0.98 }];
+    const r = await makeContentPlan(A, deps(db, { pages: async () => pages, repeats: async () => repeats }));
+    if (!r.ok) throw new Error("not made");
+    const plan = r.doc.draft!;
+    expect(plan.slots.find((s) => s.questionIds.includes("q_aaaaaa01"))).toMatchObject({ coveredBy: ["p_plan1", "p_plan3"], kind: "combine" });
+    expect(plan.slots.find((s) => s.questionIds.includes("q_cccccc01"))!.kind).not.toBe("combine");
+  });
+
   it("checks merged slots against Google: uses fresh lookups, and asks for a few new ones under the cap", async () => {
     const db = new FakeFirestore();
     await seedMap(db);

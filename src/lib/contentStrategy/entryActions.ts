@@ -10,10 +10,11 @@ import { getContentPlan } from "@/lib/tenant/workspaceContent";
 import type { NextUpDoc } from "@/lib/types/autopilot";
 import type { BrandMapPage } from "@/lib/types/brandMapPage";
 import type { Tenant } from "@/lib/types/tenant";
-import { COMBINED_REASON, type ContentPlan, type ContentSlot, type RoadmapEntry } from "@/lib/types/contentStrategy";
+import type { PassedOverReason, RepeatPair } from "@/lib/types/autopilot";
+import { COMBINED_REASON, type ContentPlan, type ContentSlot, type RoadmapAction, type RoadmapEntry } from "@/lib/types/contentStrategy";
 import { pageRows, titleOf } from "./nextUp";
 import { questionsNow, type QuestionDeps, type QuestionNow } from "./questions";
-import { combineId, isSlotSkipped } from "./roadmap";
+import { combineId, isSlotSkipped, repeatingPages } from "./roadmap";
 
 /**
  * From plan to article (CONTENT_PLAN_ACTIONS_ENABLED): where each coming roadmap entry stands now,
@@ -73,31 +74,37 @@ export const refOf = (p: { planId: string | null; workspaceId: string | null } |
   p?.planId && p.workspaceId ? { planId: p.planId, workspaceId: p.workspaceId } : null;
 
 /**
- * Each entry's state now, by slot id. Reads: the entries' questions in one go, their live article
- * rows, one refresh review per live article being refreshed, the Learned list and Next up.
+ * Each entry's state now, by slot id, and the action an entry reads as when that differs from the
+ * plan's (a combine whose live articles turn out not to repeat each other reads as a refresh).
+ * Reads: the entries' questions in one go, their live article rows, one refresh review per live
+ * article being refreshed, the Learned list and Next up.
  */
 export async function entriesNow(
   ctx: TenantContext,
   plan: Pick<ContentPlan, "slots">,
   entries: readonly Pick<RoadmapEntry, "slotId" | "action">[],
   deps: EntryDeps = {},
-): Promise<{ now: Map<string, EntryNow>; inNextUp: Set<string> }> {
+): Promise<{ now: Map<string, EntryNow>; actions: Map<string, RoadmapAction>; inNextUp: Set<string>; passedOver: Map<string, PassedOverReason> }> {
   const slots = new Map(plan.slots.map((s) => [s.id, s] as const));
   const mine = entries.flatMap((e) => (slots.has(e.slotId) ? [{ entry: e, slot: slots.get(e.slotId)! }] : []));
   const [questions, pages, skips, nextUp] = await Promise.all([
-    questionsNow(ctx, mine.filter((m) => m.entry.action === "write").flatMap((m) => m.slot.questionIds), deps, { pages: true }).catch(() => new Map<string, QuestionNow>()),
+    questionsNow(ctx, mine.filter((m) => m.entry.action !== "refresh").flatMap((m) => m.slot.questionIds), deps, { pages: true }).catch(() => new Map<string, QuestionNow>()),
     pageRows(ctx, mine.filter((m) => m.entry.action !== "write").flatMap((m) => m.slot.coveredBy), deps),
     skipsNow(ctx, deps),
     readNextUp(ctx, deps).catch(() => null),
   ]);
   const now = new Map<string, EntryNow>();
+  const actions = new Map<string, RoadmapAction>();
+  const read: Read = { questions, pages, skips, pairs: nextUp?.repeatsLive ?? [] };
   await Promise.all(
     mine.map(async ({ entry, slot }) => {
-      const one = await oneNow(ctx, entry.action, slot, { questions, pages, skips }, deps);
-      if (one) now.set(slot.id, one);
+      const one = await oneNow(ctx, entry.action, slot, read, deps);
+      if (!one) return;
+      now.set(slot.id, one.now);
+      if (one.action !== entry.action) actions.set(slot.id, one.action);
     }),
   );
-  return { now, inNextUp: slotsInNextUp(nextUp) };
+  return { now, actions, inNextUp: slotsInNextUp(nextUp), passedOver: new Map((nextUp?.passedOver ?? []).map((p) => [p.slotId, p.reason] as const)) };
 }
 
 /** The slots Next up's current picks fill. Pure. */
@@ -109,44 +116,58 @@ type Read = {
   questions: Map<string, QuestionNow>;
   pages: Map<string, BrandMapPage>;
   skips: { skipped: Set<string>; combined: Set<string> };
+  /** The live articles Next up's repeat check last found repeating, by meaning. */
+  pairs: readonly RepeatPair[];
 };
 
 /**
- * One entry's state; null when its records weren't read (none of its questions or article rows came
- * back), so a moment's failed read shows no status rather than calling the entry gone.
+ * One entry's state, and the action it reads as; null when its records weren't read (none of its
+ * questions or article rows came back), so a moment's failed read shows no status rather than
+ * calling the entry gone.
  */
-async function oneNow(ctx: TenantContext, action: RoadmapEntry["action"], slot: ContentSlot, read: Read, deps: EntryDeps): Promise<EntryNow | null> {
+async function oneNow(ctx: TenantContext, planned: RoadmapAction, slot: ContentSlot, read: Read, deps: EntryDeps): Promise<{ now: EntryNow; action: RoadmapAction } | null> {
+  const as = (now: EntryNow, action: RoadmapAction = planned) => ({ now, action });
   const rows = slot.coveredBy.flatMap((id) => (read.pages.has(id) ? [read.pages.get(id)!] : []));
+  let action = planned;
   if (action === "combine") {
-    if (read.skips.combined.has(combineId(slot))) return { status: "combined" };
-    if (isSlotSkipped(slot, read.skips.skipped)) return { status: "skipped" };
+    if (read.skips.combined.has(combineId(slot))) return as({ status: "combined" });
+    if (isSlotSkipped(slot, read.skips.skipped)) return as({ status: "skipped" });
     if (!rows.length) return null;
     const live = rows.filter((p) => p.state === "live");
-    if (live.length < 2) return live[0] ? { status: "live", url: live[0].url } : { status: "gone" };
-    return { status: "combine", pages: live.slice(0, 4).map((p) => ({ title: titleOf(p), url: p.url, planId: p.planId, workspaceId: p.workspaceId, liveAt: p.liveAt })) };
+    if (live.length < 2) return as(live[0] ? { status: "live", url: live[0].url } : { status: "gone" });
+    const repeating = new Set(repeatingPages(live, read.pairs));
+    if (repeating.size >= 2) {
+      const pages = live.filter((p) => repeating.has(p.id)).slice(0, 4);
+      return as({ status: "combine", pages: pages.map((p) => ({ title: titleOf(p), url: p.url, planId: p.planId, workspaceId: p.workspaceId, liveAt: p.liveAt })) });
+    }
+    // A plan made before the combine rule: its live articles answer different questions of the
+    // slot, so the slot is covered. An open question left is added to its live article, as a
+    // refresh does; with none, there is nothing to do.
+    if (!slot.questionIds.some((id) => read.questions.get(id)?.state === "open")) return as({ status: "live", url: live[0]!.url }, "refresh");
+    action = "refresh";
   }
-  if (isSlotSkipped(slot, read.skips.skipped)) return { status: "skipped" };
+  if (isSlotSkipped(slot, read.skips.skipped)) return as({ status: "skipped" }, action);
   if (action === "refresh") {
     if (!rows.length) return null;
     const page = rows.find((p) => p.state === "live");
-    if (!page) return { status: "gone" };
+    if (!page) return as({ status: "gone" }, action);
     const article = refOf(page);
     if (article && isBlogRefreshEnabled()) {
       const review = await readReview(ctx, article.planId, { db: deps.db }).catch(() => null);
-      if (review?.workspaceId === article.workspaceId && review.active) return { status: "refresh_running", article };
-      if (review?.workspaceId === article.workspaceId && review.state === "ready") return { status: "refresh_ready", article };
+      if (review?.workspaceId === article.workspaceId && review.active) return as({ status: "refresh_running", article }, action);
+      if (review?.workspaceId === article.workspaceId && review.state === "ready") return as({ status: "refresh_ready", article }, action);
     }
-    return { status: "due_refresh", article, url: page.url };
+    return as({ status: "due_refresh", article, url: page.url }, action);
   }
   // A write: live once any of its questions is answered, being written while one is planned or drafted.
   const qs = slot.questionIds.flatMap((id) => (read.questions.has(id) ? [read.questions.get(id)!] : []));
   if (!qs.length) return null;
   const answered = qs.find((q) => q.state === "answered");
-  if (answered) return { status: "live", url: answered.page?.url ?? null };
+  if (answered) return as({ status: "live", url: answered.page?.url ?? null });
   const along = qs.find((q) => q.state === "planned" || q.state === "drafted");
-  if (along) return { status: "writing", article: refOf(along.page) };
+  if (along) return as({ status: "writing", article: refOf(along.page) });
   const open = qs.find((q) => q.state === "open");
-  return open ? { status: "to_write", questionId: open.id } : { status: "gone" };
+  return as(open ? { status: "to_write", questionId: open.id } : { status: "gone" });
 }
 
 // ---- Starting things ----------------------------------------------------------------------------

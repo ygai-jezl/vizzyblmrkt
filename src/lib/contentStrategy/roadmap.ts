@@ -1,4 +1,6 @@
 import { isoWeekOf } from "@/lib/connectors/period";
+import { textKey } from "@/lib/content/blog/brief";
+import type { BrandMapPage } from "@/lib/types/brandMapPage";
 import {
   CONTENT_STAGES,
   CONTENT_STRATEGY_LIMITS as L,
@@ -21,8 +23,8 @@ import {
  *  - In each block the focus pillars' hubs come first, then their open slots, best score first,
  *    keeping the funnel mix: each write takes the stage furthest under its share so far.
  *  - `perWeek` entries a week: the autopilot's articles a week.
- *  - The refresh share of entries fix a live article: combines first (two live articles answer
- *    one slot, Next up's repeats first), then refreshes (articles the freshness watch says are
+ *  - The refresh share of entries fix a live article: combines first (live articles of one slot
+ *    that repeat each other, Next up's repeats first), then refreshes (articles the freshness watch says are
  *    due first, then live articles that don't answer all their slot's questions yet).
  *  - One entry per slot; never a tool page or a video (done by hand for now), never a slot an
  *    article is being written for, and never one a person skipped in the last 30 days.
@@ -77,14 +79,61 @@ export function isSlotSkipped(s: Pick<ContentSlot, "questionIds" | "coveredBy">,
   return s.questionIds.some((q) => skipped.has(q)) || skipped.has(combineId(s)) || refreshIdsOf(s).some((r) => skipped.has(r));
 }
 
+/** A live article as the combine rule reads it. */
+export type RepeatPage = Pick<BrandMapPage, "id" | "primaryRef" | "primaryQuestion" | "planId">;
+
+/** A pair of live articles Next up's repeat check found by meaning, by their plans. */
+export interface RepeatPairOfPlans {
+  pages: ReadonlyArray<{ planId: string | null }>;
+}
+
 /**
- * The roadmap action a slot needs now, from the live articles that answer it: two or more, combine;
- * one, refresh (when its kind says there is something to refresh); none, write (when it is an
- * article). Null: nothing to put on the roadmap. Pure.
+ * The live articles that repeat each other, so combining them is real: two or more with the same
+ * main question (the map question each was written for, else its words, as the Content map's
+ * overlaps read it), or a pair Next up's repeat check found by meaning. Two live articles that
+ * answer different questions of one slot don't repeat. The biggest group, in `live`'s order;
+ * empty when none repeat. Pure.
+ */
+export function repeatingPages(live: readonly RepeatPage[], pairs: readonly RepeatPairOfPlans[] = []): string[] {
+  const parent = new Map(live.map((p) => [p.id, p.id] as const));
+  const root = (id: string): string => {
+    let r = id;
+    while (parent.get(r) !== r) r = parent.get(r)!;
+    return r;
+  };
+  const join = (a: string, b: string) => {
+    const [x, y] = [root(a), root(b)];
+    if (x !== y) parent.set(y, x);
+  };
+  const byKey = new Map<string, string>();
+  for (const p of live) {
+    const words = textKey(p.primaryQuestion ?? "");
+    for (const key of [p.primaryRef ? `ref:${p.primaryRef}` : "", words ? `words:${words}` : ""]) {
+      if (!key) continue;
+      const first = byKey.get(key);
+      if (first) join(first, p.id);
+      else byKey.set(key, p.id);
+    }
+  }
+  const byPlan = new Map(live.flatMap((p) => (p.planId ? [[p.planId, p.id] as const] : [])));
+  for (const pair of pairs) {
+    const ids = pair.pages.flatMap((x) => (x.planId && byPlan.has(x.planId) ? [byPlan.get(x.planId)!] : []));
+    for (const id of ids.slice(1)) join(ids[0]!, id);
+  }
+  const groups = new Map<string, string[]>();
+  for (const p of live) groups.set(root(p.id), [...(groups.get(root(p.id)) ?? []), p.id]);
+  return [...groups.values()].filter((g) => g.length >= 2).sort((a, b) => b.length - a.length)[0] ?? [];
+}
+
+/**
+ * The roadmap action a slot needs now, from the live articles that answer it: live articles that
+ * repeat each other (its kind is combine), combine; any live article, refresh when its kind says
+ * there is something to add or it is due; none, write (when it is an article). Null: nothing to put
+ * on the roadmap. Pure.
  */
 export function entryActionOf(s: Pick<ContentSlot, "coveredBy" | "kind">): RoadmapAction | null {
-  if (s.coveredBy.length >= 2) return "combine";
-  if (s.coveredBy.length === 1) return s.kind === "refresh" ? "refresh" : null;
+  if (s.coveredBy.length >= 2 && s.kind === "combine") return "combine";
+  if (s.coveredBy.length >= 1) return s.kind === "refresh" ? "refresh" : null;
   return NOT_ARTICLE_KINDS.has(s.kind) ? null : "write";
 }
 

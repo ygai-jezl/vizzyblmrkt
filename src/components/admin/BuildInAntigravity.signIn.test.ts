@@ -65,7 +65,7 @@ describe("while Sign in with YouGrow is on", () => {
     expect(text()).toContain(S.choiceTitle);
     expect(radio("how", "sign_in").checked).toBe(true);
     expect(text()).toContain(S.signInAbout);
-    expect(text()).toContain(S.withKeyAbout);
+    expect(text()).toContain(`${S.withKeyAbout} ${S.withKeyRecords}`);
     // Claude Code, as the sheet picks it, with its lines in step 1 and its sign in in step 2.
     expect(text()).toContain("Add YouGrow to Claude Code");
     expect(text()).toContain(SIGN_IN_LINE_WORDS.intro);
@@ -97,6 +97,9 @@ describe("while Sign in with YouGrow is on", () => {
     mount({ signIn: true });
     click(radio("editor", "cursor"));
     expect(text()).toContain("Add YouGrow to Grok Build (Cursor)");
+    // Grok Build's chats aren't recorded with a key either, so neither way promises it.
+    expect(text()).not.toContain(S.withKeyRecords);
+    expect(text()).not.toContain(S.cantRecord);
     expect(text()).toContain("~/.cursor/mcp.json");
     expect(text()).toContain(S.grokPort);
     expect(text()).toContain(S.steps.cursor.replace("{brand}", "Fernhill Plants"));
@@ -120,11 +123,18 @@ describe("while Sign in with YouGrow is on", () => {
     expect(text()).toContain(W.recordTick);
   });
 
-  it("gives Antigravity's lines where the sheet is Antigravity's alone", () => {
+  it("starts With a key when the address says so, as after a fresh sign in to make one", () => {
+    mount({ signIn: true, how: "key" });
+    expect(radio("how", "key").checked).toBe(true);
+    expect(button(W.makeKey)).toBeTruthy();
+  });
+
+  it("keeps Build in Antigravity, the sheet without Build in your editor, to today's steps with a key", () => {
     mount({ signIn: true, urls: { ...door.urls, pluginRepo: undefined } });
     expect(document.querySelector('input[name="editor"]')).toBeNull();
-    expect(text()).toContain("Add YouGrow to Antigravity");
-    expect(text()).toContain("agy mcp add yougrow-sites https://app.fernhill.test/api/mcp/sites");
-    expect(text()).toContain(S.steps.antigravity.replace("{brand}", "Fernhill Plants"));
+    expect(document.querySelector('input[name="how"]')).toBeNull();
+    expect(text()).not.toContain(S.choiceTitle);
+    expect(button(W.makeKey)).toBeTruthy();
+    expect(text()).not.toContain("agy mcp add");
   });
 });

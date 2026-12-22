@@ -161,6 +161,12 @@ describe("Tools for your editor", () => {
       expect(aiTellsIn(line), line).toEqual([]);
     }
     expect(llmsTxt("https://app.example.com")).toContain("(https://app.example.com/.well-known/oauth-authorization-server)");
+    expect(llmsTxt("https://app.example.com")).toContain("https://app.example.com/api/mcp/sites or https://app.example.com/api/mcp/work");
+    // With Sites' tools off, only Work signs in, and the line names Work alone.
+    vi.stubEnv("SITES_MCP_ENABLED", "false");
+    const workOnly = llmsTxt("https://app.example.com");
+    expect(workOnly).toContain("signs in to https://app.example.com/api/mcp/work with no key");
+    expect(workOnly).not.toContain("api/mcp/sites");
   });
 
   it("has a Markdown twin for agents", () => {

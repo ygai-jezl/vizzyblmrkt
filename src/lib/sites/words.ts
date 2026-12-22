@@ -297,7 +297,9 @@ export const SIGN_IN_DOOR_WORDS = {
   signIn: "Sign in with YouGrow",
   signInAbout: "No key to copy. Your editor opens YouGrow in your browser to sign in.",
   withKey: "With a key",
-  withKeyAbout: "Make a key here and paste it once. Needed to record your chats in Work.",
+  withKeyAbout: "Make a key here and paste it once.",
+  /** Added for the two editors Work records chats from. */
+  withKeyRecords: "Needed to record your chats in Work.",
   editorNote: "Steps 1 and 2 change with your editor.",
   antigravityAbout: "App, IDE or CLI",
   addTitle: "Add YouGrow to {editor}",
@@ -328,8 +330,10 @@ export function editorLine(text: string, editor: EditorApp): string {
 
 /** The address of a launch's Page & widget tab with the sheet open for an editor, where a fresh sign in comes back to. */
 export const EDITOR_DOOR_PARAM = "build";
-export function editorDoorPath(launchId: string, editor: EditorApp): string {
-  return `/admin/launches/${encodeURIComponent(launchId)}/widget?${EDITOR_DOOR_PARAM}=${editor}`;
+/** With a key on How it connects (website builder 9), for a fresh sign in made to make a key. */
+export const EDITOR_DOOR_HOW_PARAM = "how";
+export function editorDoorPath(launchId: string, editor: EditorApp, how?: "key"): string {
+  return `/admin/launches/${encodeURIComponent(launchId)}/widget?${EDITOR_DOOR_PARAM}=${editor}${how ? `&${EDITOR_DOOR_HOW_PARAM}=${how}` : ""}`;
 }
 
 /**

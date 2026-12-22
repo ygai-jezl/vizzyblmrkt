@@ -45,7 +45,7 @@ describe("Connect Claude, ChatGPT or another AI app", () => {
   });
 
   it("gives both addresses with stand ins, and Claude's and ChatGPT's steps", () => {
-    const text = md(ConnectAnAiAppHelp({ ideaWords: true, moreEditors: false }));
+    const text = md(ConnectAnAiAppHelp({ ideaWords: true, sitesKeys: true, moreEditors: false }));
     expect(text).toContain("`https://your-yougrow-address/api/mcp/sites`");
     expect(text).toContain("`https://your-yougrow-address/api/mcp/work`");
     expect(text).toContain(CONNECTED_APPS_COPY.noneAdd);
@@ -55,7 +55,7 @@ describe("Connect Claude, ChatGPT or another AI app", () => {
   });
 
   it("walks Allow in the screen's own words, and what each server lets the app do", () => {
-    const text = md(ConnectAnAiAppHelp({ ideaWords: true }));
+    const text = md(ConnectAnAiAppHelp({ ideaWords: true, sitesKeys: true }));
     for (const words of [STALE_WORDS.title, STALE_WORDS.button, ALLOW_WORDS.address, ALLOW_WORDS.whichBrand, ALLOW_WORDS.access, ALLOW_WORDS.readWrite, ALLOW_WORDS.readOnly, ALLOW_WORDS.allow, ALLOW_WORDS.unverified]) {
       expect(text, words).toContain(words.replace(/&#x27;/g, "'"));
     }
@@ -64,13 +64,23 @@ describe("Connect Claude, ChatGPT or another AI app", () => {
     expect(text).toContain(`"${PAGE_REFUSAL_TITLE}"`);
   });
 
+  it("names only Work while Sites' tools are off, as the Connected apps box does", () => {
+    const text = md(ConnectAnAiAppHelp({ ideaWords: true, sitesKeys: false, moreEditors: true }));
+    expect(text).not.toContain("/api/mcp/sites");
+    expect(text).not.toContain("Sites address");
+    expect(text).not.toContain("### Sites");
+    expect(text).toContain("Paste the Work address");
+    expect(text).toContain("`https://your-yougrow-address/api/mcp/work`");
+    expect(text).not.toContain("build-in-your-editor");
+  });
+
   it("links the editors' lines only while Build in your editor is on", () => {
-    expect(md(ConnectAnAiAppHelp({ ideaWords: true, moreEditors: true }))).toContain("(https://app.example.com/help/build-in-your-editor.md)");
+    expect(md(ConnectAnAiAppHelp({ ideaWords: true, sitesKeys: true, moreEditors: true }))).toContain("(https://app.example.com/help/build-in-your-editor.md)");
     expect(md(ConnectAnAiAppHelp({ ideaWords: true, moreEditors: false }))).not.toContain("build-in-your-editor");
   });
 
   it("keeps to house style and names no hosted copy", () => {
-    const text = md(ConnectAnAiAppHelp({ ideaWords: true, moreEditors: true }));
+    const text = md(ConnectAnAiAppHelp({ ideaWords: true, sitesKeys: true, moreEditors: true }));
     const prose = text.replace(/```[\s\S]*?```/g, " ").replace(/`[^`]*`/g, " ");
     expect(dashesIn(prose)).toEqual([]);
     expect(aiTellsIn(prose)).toEqual([]);

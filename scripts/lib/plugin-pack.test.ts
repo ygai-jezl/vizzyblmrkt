@@ -1,10 +1,10 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isLoopbackHost } from "@/lib/oauth/redirects";
 import { ANTIGRAVITY_SERVERS } from "@/lib/work/keys/screenWords";
-import { insideRepo, makePack, packOrigin, packServers, PACK_SERVERS, README_PLACEHOLDER, validatePack } from "./plugin-pack.mjs";
+import { expandHome, insideRepo, makePack, packOrigin, packServers, PACK_SERVERS, README_PLACEHOLDER, validatePack } from "./plugin-pack.mjs";
 
 // npm run plugin:pack (website builder 9): the YouGrow plugin for one copy, with both servers named
 // by address and no key. Made up copies only.
@@ -67,6 +67,23 @@ describe("the folder", () => {
     expect(makePack({ root: ROOT, origin: "https://app.fernhill.test", out: join(ROOT, "plugins", "listing") })).toMatchObject({ ok: false, why: expect.stringContaining("outside this repo") });
     expect(insideRepo(ROOT, ROOT)).toBe(true);
     expect(insideRepo(join(ROOT, "..", "elsewhere"), ROOT)).toBe(false);
+    // A folder whose name starts with two dots is still inside.
+    expect(insideRepo(join(ROOT, "..listing"), ROOT)).toBe(true);
+    expect(makePack({ root: ROOT, origin: "https://app.fernhill.test", out: join(ROOT, "..listing") })).toMatchObject({ ok: false, why: expect.stringContaining("outside this repo") });
+    // So is one reached through a link to the repo.
+    const links = tmp();
+    symlinkSync(ROOT, join(links, "repo"));
+    expect(insideRepo(join(links, "repo", "listing", "yougrow"), ROOT)).toBe(true);
+    expect(insideRepo(join(links, "elsewhere"), ROOT)).toBe(false);
+    // A file where the folder should be is refused, not crashed on.
+    const file = join(tmp(), "pack.zip");
+    writeFileSync(file, "x");
+    expect(makePack({ root: ROOT, origin: "https://app.fernhill.test", out: file })).toMatchObject({ ok: false, why: expect.stringContaining("is a file") });
+    // ~ is the home folder, as a shell reads it.
+    expect(expandHome("~/yougrow-plugin", "/home/sam")).toBe("/home/sam/yougrow-plugin");
+    expect(expandHome("/srv/pack", "/home/sam")).toBe("/srv/pack");
+    mkdirSync(join(links, "empty"));
+    expect(makePack({ root: ROOT, origin: "https://app.fernhill.test", out: join(links, "empty") })).toMatchObject({ ok: true });
     const full = tmp();
     writeFileSync(join(full, "notes.txt"), "kept");
     expect(makePack({ root: ROOT, origin: "https://app.fernhill.test", out: full })).toMatchObject({ ok: false, why: expect.stringContaining("has files in it") });

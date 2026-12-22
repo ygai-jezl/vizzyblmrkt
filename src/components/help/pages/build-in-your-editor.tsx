@@ -337,7 +337,7 @@ function SignInSections({ say }: { say: (t: string) => string }) {
       <H2 id="connect">How it connects</H2>
       <P>
         Under <strong>{S.choiceTitle}</strong>, the sheet offers two ways. <strong>{S.signIn}</strong> is picked: {S.signInAbout}{" "}
-        <strong>{S.withKey}</strong>: {S.withKeyAbout} {S.editorNote}
+        <strong>{S.withKey}</strong>: {S.withKeyAbout} It&apos;s the way Antigravity and Claude Code record your chats in Work. {S.editorNote}
       </P>
 
       <H2 id="sign-in">Sign in from your editor</H2>

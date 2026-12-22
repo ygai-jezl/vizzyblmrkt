@@ -258,7 +258,10 @@ function SignInSection({ origin, sites }: { origin: string; sites: string }) {
         presses Allow. YouGrow keeps the connection as one of the person&apos;s Work keys, so it sees what a key for that brand would, and
         Disconnect on Work keys ends it within a minute.
       </P>
-      <Code title="mcp_config.json">{config}</Code>
+      <Code title="An MCP client's settings">{config}</Code>
+      <P>
+        Antigravity&apos;s own <C>mcp_config.json</C> names the address as <C>serverUrl</C>, which is what <C>agy mcp add</C> writes.
+      </P>
       <UL>
         <li>
           A call with no key answers 401 with <C>WWW-Authenticate: Bearer</C>, naming <C>resource_metadata</C> and the one scope,{" "}

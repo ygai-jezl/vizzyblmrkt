@@ -3,8 +3,9 @@
 // header or variable, so Antigravity installs it switched on and each server signs in when first
 // used. scripts/plugin-pack.mjs runs it; the pure parts are here for scripts/lib/plugin-pack.test.ts.
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { cpSync, existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
 /** The servers, by the names the plugin's skills use, at the paths src/lib/work/keys/screenWords.ts gives. */
 export const PACK_SERVERS = [
@@ -43,10 +44,31 @@ export function packServers(origin) {
   return { mcpServers: Object.fromEntries(PACK_SERVERS.map((s) => [s.name, { serverUrl: `${origin}${s.path}` }])) };
 }
 
-/** Whether `out` sits inside `root`, where git would see what the script makes. */
+/** A path as a shell would read it: a leading ~ is the home folder, which zsh leaves as is in --out=~/x. */
+export function expandHome(p, home = homedir()) {
+  if (p === "~") return home;
+  return typeof p === "string" && p.startsWith("~/") ? join(home, p.slice(2)) : p;
+}
+
+/** A path with its symlinks followed, as far as it exists: the folder may not be made yet. */
+function realPath(p) {
+  let at = resolve(p);
+  const rest = [];
+  while (!existsSync(at)) {
+    const up = dirname(at);
+    if (up === at) break;
+    rest.unshift(basename(at));
+    at = up;
+  }
+  return join(realpathSync(at), ...rest);
+}
+
+/** Whether `out` sits inside `root`, where git would see what the script makes, symlinks followed. */
 export function insideRepo(out, root) {
-  const rel = relative(resolve(root), resolve(out));
-  return rel === "" || (!rel.startsWith("..") && !rel.startsWith(sep) && !/^[A-Za-z]:/.test(rel));
+  const rel = relative(realPath(root), realPath(out));
+  if (rel === "") return true;
+  if (rel === ".." || rel.startsWith(`..${sep}`)) return false;
+  return !rel.startsWith(sep) && !/^[A-Za-z]:/.test(rel);
 }
 
 /**
@@ -54,11 +76,13 @@ export function insideRepo(out, root) {
  * it, then copies the plugin, adds its servers and puts the address in the README. Returns the
  * files it wrote, relative to `out`.
  */
-export function makePack({ root, origin: rawOrigin, out }) {
+export function makePack({ root, origin: rawOrigin, out: rawOut }) {
   const origin = packOrigin(rawOrigin);
   if (!origin.ok) return { ok: false, why: origin.why };
-  if (!out) return { ok: false, why: "Give a folder to make it in, with --out." };
+  if (!rawOut) return { ok: false, why: "Give a folder to make it in, with --out." };
+  const out = expandHome(rawOut);
   if (insideRepo(out, root)) return { ok: false, why: "Make it outside this repo: the folder names one copy of YouGrow, and this repo never does." };
+  if (existsSync(out) && !statSync(out).isDirectory()) return { ok: false, why: `${out} is a file. Give an empty or new folder.` };
   if (existsSync(out) && readdirSync(out).length) return { ok: false, why: `${out} has files in it. Give an empty or new folder.` };
   const plugin = join(root, "plugins", "yougrow");
   cpSync(plugin, out, { recursive: true });

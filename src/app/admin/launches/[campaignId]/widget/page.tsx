@@ -14,7 +14,7 @@ import { getSitePage } from "@/lib/sites/pages/service";
 import { pageFormLook } from "@/lib/sites/pageFormLook";
 import { canAskVizzyForPages } from "@/lib/sites/vizzy/access";
 import { pageAddress } from "@/lib/sites/pages/admin";
-import { EDITOR_DOOR_PARAM, editorDoorPath, FORM_CODE_WORDS, isEditorApp, SITE_PAGE_WORDS } from "@/lib/sites/words";
+import { EDITOR_DOOR_HOW_PARAM, EDITOR_DOOR_PARAM, editorDoorPath, FORM_CODE_WORDS, isEditorApp, SITE_PAGE_WORDS } from "@/lib/sites/words";
 import { connectUrlsFor } from "@/lib/work/keys/screen";
 import { isSignInServerOn } from "@/lib/oauth/resources";
 import type { EditorDoor } from "@/components/admin/BuildInAntigravity";
@@ -55,6 +55,7 @@ export default async function LaunchWidgetPage({
   // Build in your editor while SITES_MORE_EDITORS_ENABLED is on too, with the editor the address names.
   const moreEditors = isSitesMoreEditorsEnabled();
   const asked = (await searchParams)?.[EDITOR_DOOR_PARAM];
+  const withKey = (await searchParams)?.[EDITOR_DOOR_HOW_PARAM] === "key";
   const picked = moreEditors && isEditorApp(asked) ? asked : undefined;
   const editor: (EditorDoor & { open: boolean }) | undefined =
     anyPageOn && isSitesEditorDoorEnabled()
@@ -66,7 +67,7 @@ export default async function LaunchWidgetPage({
           open: asked === "antigravity" || picked !== undefined,
           ...(picked ? { editor: picked } : {}),
           // Sign in with YouGrow (MCP_SIGN_IN_ENABLED, website builder 9): How it connects, lines with no key.
-          ...(isSignInServerOn("sites") ? { signIn: true } : {}),
+          ...(isSignInServerOn("sites") ? { signIn: true, ...(withKey ? { how: "key" as const } : {}) } : {}),
         }
       : undefined;
   // Make a page from blocks (SITES_EDITOR_ENABLED). A link only list keeps its address private, so it has none.

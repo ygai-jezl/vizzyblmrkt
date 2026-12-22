@@ -20,13 +20,17 @@ import { teamMembersNow } from "@/lib/team/names";
 import type { Region, Tenant } from "@/lib/types/tenant";
 import { dayIn } from "../schedule";
 import { mapLimit, nowOf, workNameOf, type WorkDeps, type WorkScope } from "../scope";
-import { forgetWorkKey } from "./auth";
+import { deleteOAuthTokensOfGrant } from "@/lib/tenant/oauthTokens";
+import { isMcpSignInEnabled } from "../flags";
+import { clientPagePath } from "@/lib/oauth/clientMetadata";
+import { forgetSignInTokens, forgetWorkKey } from "./auth";
 import { newWorkKey, workKeyHash, workKeyHint, type NewWorkKey } from "./token";
 import {
   DEFAULT_WORK_KEY_EXPIRY,
   defaultPermissions,
   isExpiringWorkKey,
   isLiveWorkKey,
+  isSignInConnection,
   isSessionApp,
   keyPermissions,
   permissionsAllowed,
@@ -165,6 +169,9 @@ export interface WorkKeyView {
   opens: readonly WorkKeyPermission[];
   /** "Work and Sites", for the list. */
   opensLabel: string;
+  /** For an app that signed in (website builder 9): the site that vouches for it (null when it named itself) and where it sends people back. */
+  /** For a connection: the host of the app's page and the rest of its address (both null when it named itself), and where it sends people back. */
+  signIn: { host: string | null; path: string | null; back: string } | null;
 }
 
 export interface WorkKeysPage {
@@ -182,8 +189,10 @@ export interface WorkKeysPage {
   readOnly: { page: string; dialog: string } | null;
   intro: string;
   yours: WorkKeyView[];
-  /** Other people's keys, for a brand's admins and the organisation's owners; null for everyone else. */
-  everyone: { scope: "organisation" | "brand"; keys: WorkKeyView[]; leavers: string; otherBrands: string | null } | null;
+  /** The apps the person connected by signing in, live ones only; null while MCP_SIGN_IN_ENABLED is off. */
+  apps: WorkKeyView[] | null;
+  /** Other people's keys, and their connected apps while sign in is on, for a brand's admins and the organisation's owners; null for everyone else. */
+  everyone: { scope: "organisation" | "brand"; keys: WorkKeyView[]; apps: WorkKeyView[] | null; leavers: string; otherBrands: string | null } | null;
   expiryDays: readonly number[];
   defaultExpiryDays: number;
   /** Keys may open Sites and be made for Antigravity (SITES_MCP_ENABLED). */
@@ -298,8 +307,17 @@ async function viewsOf(scope: WorkScope, keys: readonly WorkKey[], orgBrands: re
       transcripts: k.transcripts === true,
       opens: keyPermissions(k),
       opensLabel: keyPermissions(k).map((p) => WORK_KEY_PERMISSION_LABEL[p]).join(" and "),
+      signIn: k.signIn ? { host: k.signIn.host, path: pagePathOf(k.signIn), back: k.signIn.back } : null,
     };
   });
+}
+
+/**
+ * Keys and connected apps apart (website builder 9). A connection shows only while it works: once
+ * disconnected or past its year it is gone, as the app has to sign in again anyway.
+ */
+function splitConnections(keys: readonly WorkKey[], now: Date): { keys: WorkKey[]; apps: WorkKey[] } {
+  return { keys: keys.filter((k) => !isSignInConnection(k)), apps: keys.filter((k) => isSignInConnection(k) && isLiveWorkKey(k, now)) };
 }
 
 /** The keys page: the person's own keys in this organisation, then everyone else's they may see. */
@@ -313,7 +331,16 @@ export async function listWorkKeys(scope: WorkScope, deps: WorkKeyDeps = {}): Pr
     ? (await listWorkKeysByBrands(everyoneScope === "organisation" ? orgBrands : [scope.session.id], deps.controlDb)).filter((k) => k.userId !== scope.userId && shown(k, now))
     : [];
   const writeBack = await brandMayWriteBack(scope.session.id, deps);
-  const [yours, everyone] = await Promise.all([viewsOf(scope, mine, orgBrands, deps), viewsOf(scope, others, orgBrands, deps)]);
+  // Connected apps show only while apps may sign in; they never show among keys.
+  const signIn = isMcpSignInEnabled();
+  const own = splitConnections(mine, now);
+  const theirs = splitConnections(others, now);
+  const [yours, everyone, apps, everyoneApps] = await Promise.all([
+    viewsOf(scope, own.keys, orgBrands, deps),
+    viewsOf(scope, theirs.keys, orgBrands, deps),
+    signIn ? viewsOf(scope, own.apps, orgBrands, deps) : Promise.resolve(null),
+    signIn ? viewsOf(scope, theirs.apps, orgBrands, deps) : Promise.resolve(null),
+  ]);
   // A brand's admin in a multi brand organisation reads whose the other brands' keys are.
   const otherIds = everyoneScope === "brand" && scope.organisationName ? orgBrands.filter((id) => id !== scope.session.id) : [];
   const facts = otherIds.length ? await brandFacts(scope, otherIds, deps) : null;
@@ -327,10 +354,12 @@ export async function listWorkKeys(scope: WorkScope, deps: WorkKeyDeps = {}): Pr
     readOnly: writeBack ? null : { page: WORK_KEY_LINES.readOnlyPage, dialog: WORK_KEY_LINES.readOnlyPlan },
     intro: writeBack ? WORK_KEY_LINES.intro : WORK_KEY_LINES.introReadOnly,
     yours,
+    apps,
     everyone: everyoneScope
       ? {
           scope: everyoneScope,
           keys: everyone,
+          apps: everyoneApps,
           leavers: WORK_KEY_LINES.leavers,
           otherBrands: elsewhere.length && scope.organisationName ? otherBrandsKeysLine(elsewhere, scope.organisationName) : null,
         }
@@ -396,9 +425,9 @@ export async function makeWorkKey(scope: WorkScope, input: MakeWorkKeyBody, deps
 
   const orgBrands = await organisationBrandIds(scope, deps);
   const writeBack = input.app !== "script" && input.access === "read_write" && (await brandMayWriteBack(scope.session.id, deps));
-  const mine = (await listWorkKeysByUser(scope.userId, deps.controlDb)).filter((k) => orgBrands.includes(k.brandId) && isLiveWorkKey(k, now));
+  const mine = (await listWorkKeysByUser(scope.userId, deps.controlDb)).filter((k) => !isSignInConnection(k) && orgBrands.includes(k.brandId) && isLiveWorkKey(k, now));
   if (mine.length >= WORK_KEY_LIMITS.livePerPerson) return refuse("keys_full_person");
-  const all = (await listWorkKeysByBrands(orgBrands, deps.controlDb)).filter((k) => isLiveWorkKey(k, now));
+  const all = (await listWorkKeysByBrands(orgBrands, deps.controlDb)).filter((k) => !isSignInConnection(k) && isLiveWorkKey(k, now));
   if (all.length >= WORK_KEY_LIMITS.livePerOrganisation) return refuse("keys_full_organisation");
 
   const made = (deps.makeKey ?? newWorkKey)();
@@ -438,7 +467,9 @@ export async function makeWorkKey(scope: WorkScope, input: MakeWorkKeyBody, deps
 /**
  * Revoke a key the person may revoke: its hash is cleared first, then it is marked revoked, and
  * this instance forgets it at once (others within a minute). A key they can't see is not found, so
- * nobody learns another person's key exists. A key revoked before is answered as it is.
+ * nobody learns another person's key exists. A key revoked before is answered as it is. For an app
+ * that signed in (website builder 9) this is Disconnect, and its tokens are deleted too, so its
+ * refresh token can't give it a new one.
  */
 export async function revokeWorkKey(scope: WorkScope, keyId: string, why: WorkKeyRevokeWhy, deps: WorkKeyDeps = {}): Promise<WorkKeyResult<WorkKeyView>> {
   if (!WORK_KEY_ID.test(keyId)) return refuse("key_missing");
@@ -448,7 +479,13 @@ export async function revokeWorkKey(scope: WorkScope, keyId: string, why: WorkKe
   const done = key.revokedAt !== null ? key : await revokeStoredWorkKey(key.id, { by: scope.userId, why, at: nowOf(deps).toISOString() }, deps.controlDb);
   forgetWorkKey(key.id);
   if (!done) return refuse("key_missing");
-  if (done !== key) console.info(JSON.stringify({ severity: "INFO", message: "[work_keys] revoked", event: "work_key_revoked", keyId: key.id, organisationId: scope.organisationId, why }));
+  const connection = isSignInConnection(key);
+  // Again on a repeat, in case a first Disconnect stopped before its tokens went.
+  if (connection) {
+    await deleteOAuthTokensOfGrant(key.id, deps.controlDb);
+    forgetSignInTokens(key.id);
+  }
+  if (done !== key) console.info(JSON.stringify({ severity: "INFO", message: "[work_keys] revoked", event: "work_key_revoked", keyId: key.id, organisationId: scope.organisationId, why, ...(connection ? { connection: true } : {}) }));
   const [view] = await viewsOf(scope, [done], orgBrands, deps);
   return ok(view!);
 }
@@ -461,4 +498,14 @@ export async function revokeWorkKey(scope: WorkScope, keyId: string, why: WorkKe
  */
 export async function reserveKeyDay(key: Pick<WorkKey, "id">, counter: WorkKeyDayCounter, timeZone: string, deps: Pick<WorkKeyDeps, "controlDb" | "now"> = {}): Promise<WorkKeyReservation> {
   return reserveWorkKeyDay(key.id, counter, WORK_KEY_LIMITS.day[counter], dayIn(nowOf(deps), timeZone), deps.controlDb);
+}
+
+/** The rest of an app page's address after its host, as the browser sends it; null for an app that named itself. */
+function pagePathOf(signIn: { client: string; host: string | null }): string | null {
+  if (!signIn.host) return null;
+  try {
+    return clientPagePath(signIn.client);
+  } catch {
+    return null;
+  }
 }

@@ -17,9 +17,9 @@ import { decisionDraftOf, WORK_DECISION_DRAFT_ACTION } from "./draft";
 import { draftWorkDecision } from "./drafts";
 import { filtersOf, LogEntryBodySchema, LIST_STATUSES } from "./inputs";
 import { agentKeyIds, keyWhoOf } from "./keys/names";
-import { isExpiringWorkKey, keyPermissions, recordsSessions, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, WORK_KEY_CALL_LIMITS, type WorkKey, type WorkKeyDayCounter } from "./keys/types";
+import { isExpiringWorkKey, isSignInConnection, keyPermissions, recordsSessions, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, WORK_KEY_CALL_LIMITS, type WorkKey, type WorkKeyDayCounter } from "./keys/types";
 import { reserveKeyDay } from "./keys/service";
-import { KEY_CALL_MESSAGES, KEY_CAN, keyExpiresNotice, keyNote, keyOpensLine, keySeesLine, keyWaitsLine, type KeyCallRefusal } from "./keys/words";
+import { KEY_CALL_MESSAGES, KEY_CAN, keyExpiresNotice, keyNote, keyOpensLine, keySeesLine, keyWaitsLine, SIGNED_IN_LINE, signInEndsNotice, type KeyCallRefusal } from "./keys/words";
 import { addLogEntry, logDay } from "./log";
 import { partsLeftWords, partWords, textPart } from "./parts";
 import { askPlanApproval, readPlan, SavePlanInputSchema, savePlan } from "./plans";
@@ -229,7 +229,10 @@ async function whoami(call: KeyToolCall): Promise<KeyToolAnswer> {
   const n = await namerFor(call, [], [key.userId]);
   const tz = scope.session.timeZone;
   return done({
-    key: { name: key.name, app: WORK_KEY_APP_LABEL[key.app], access: WORK_KEY_ACCESS_LABEL[key.access], endsWith: key.hint, expires: dayOf(key.expiresAt, tz) },
+    // A connection an app made by signing in (website builder 9) has no key text to end with.
+    key: isSignInConnection(key)
+      ? { name: key.name, app: WORK_KEY_APP_LABEL[key.app], access: WORK_KEY_ACCESS_LABEL[key.access], signedIn: SIGNED_IN_LINE, expires: dayOf(key.expiresAt, tz) }
+      : { name: key.name, app: WORK_KEY_APP_LABEL[key.app], access: WORK_KEY_ACCESS_LABEL[key.access], endsWith: key.hint, expires: dayOf(key.expiresAt, tz) },
     // What the key opens, only while keys may open Sites; until then every key opens Work alone.
     ...(isSitesMcpEnabled() ? { opens: keyOpensLine(keyPermissions(key)) } : {}),
     person: n.names[key.userId] ?? "A former team member",
@@ -1242,7 +1245,8 @@ export async function runKeyTool(call: KeyToolCall, name: string, args: Record<s
     if (n !== null) await linkByTool(sessioned.scope, cs.session, n, t.name, call.deps);
   }
   const now = nowOf(call.deps);
-  const notice = isExpiringWorkKey(call.key, now) ? keyExpiresNotice(dayIn(call.key.expiresAt, call.scope.session.timeZone)) : null;
+  const ends = isExpiringWorkKey(call.key, now) ? dayIn(call.key.expiresAt, call.scope.session.timeZone) : null;
+  const notice = ends ? (isSignInConnection(call.key) ? signInEndsNotice(ends) : keyExpiresNotice(ends)) : null;
   const passSession = t.kind === "write" && cs.ambiguous ? { sessionNotice: SESSION_AGENT_LINES.passSession } : {};
   return { ok: true, value: { ...r.value, ...passSession, ...(notice ? { notice } : {}), note: keyNote(isWorkDeliveryEnabled()) } };
 }

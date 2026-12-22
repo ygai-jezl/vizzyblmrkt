@@ -61,10 +61,10 @@ export function ConnectSteps({ app, urls, records = false }: { app: WorkKeyApp; 
   );
 }
 
-/** The apps whose lines a new key shows. Exported for its test. */
+/** The apps whose lines a new key shows: VS Code's only while SITES_MORE_EDITORS_ENABLED is on. Exported for its test. */
 export function tabsFor(app: WorkKeyApp, urls: ConnectUrls): WorkKeyApp[] {
   if (app === "base44") return ["base44"];
-  return WORK_KEY_APPS.filter((a) => a !== "base44" && (a !== "antigravity" || (urls.plugin && app === "antigravity")));
+  return WORK_KEY_APPS.filter((a) => a !== "base44" && (a !== "antigravity" || (urls.plugin && app === "antigravity")) && (a !== "vscode" || urls.pluginRepo));
 }
 
 export function KeyShownOnce({ token, app, urls, records = false }: { token: string; app: WorkKeyApp; urls: ConnectUrls; records?: boolean }) {

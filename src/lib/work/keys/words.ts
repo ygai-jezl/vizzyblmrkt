@@ -17,6 +17,7 @@ export const WORK_KEY_MESSAGES = {
   key_missing: "There's no Work key with that id that you can see.",
   sites_off: "Sites isn't switched on in this copy of YouGrow, so keys open Work only and can't be made for Antigravity.",
   base44_off: "YouGrow inside Base44's AI isn't switched on in this copy of YouGrow, so keys can't be made for Base44.",
+  vscode_off: "Keys for VS Code aren't switched on in this copy of YouGrow. Pick Another MCP app instead.",
   opens_not_for_app: "A key for that app can't open what was ticked. Tick what this app's key may open, then try again.",
   // A key's own calls (the Work MCP server and REST reads).
   key_invalid: "That Work key isn't one Work knows. Make a new one on Work keys, then connect it again in your own terminal.",

@@ -32,6 +32,8 @@ type Facts = Pick<KeysScreen["page"], "sees" | "waits" | "writeBack" | "readOnly
   sites?: boolean;
   /** YouGrow inside Base44's AI is on: the Base44 app shows, with its Products tick. */
   base44?: boolean;
+  /** SITES_MORE_EDITORS_ENABLED is on: the VS Code app shows, and Cursor goes by its new name. */
+  moreEditors?: boolean;
   /** The organisation's transcripts row: a key may keep them only while it keeps them, in a region with a bucket. */
   transcripts?: (Pick<TranscriptsRow, "keysMayKeep" | "keyHint"> & Partial<Pick<TranscriptsRow, "name" | "keyOff" | "turnOnHere">>) | null;
 };
@@ -61,9 +63,12 @@ export function permissionsFor(form: Pick<MakeKeyForm, "app" | "permissions">, s
   return defaultPermissions(form.app);
 }
 
-/** The apps a key can be made for: Antigravity only while the Sites tools are on, Base44 only while its tools are. */
-export function appsFor(sites: boolean | undefined, base44?: boolean): WorkKeyApp[] {
-  return WORK_KEY_APPS.filter((a) => (a !== "antigravity" || sites === true) && (a !== "base44" || (sites === true && base44 === true)));
+/**
+ * The apps a key can be made for: Antigravity only while the Sites tools are on, Base44 only while
+ * its tools are, VS Code only while SITES_MORE_EDITORS_ENABLED is (website builder 8).
+ */
+export function appsFor(sites: boolean | undefined, base44?: boolean, moreEditors?: boolean): WorkKeyApp[] {
+  return WORK_KEY_APPS.filter((a) => (a !== "antigravity" || sites === true) && (a !== "base44" || (sites === true && base44 === true)) && (a !== "vscode" || (sites === true && moreEditors === true)));
 }
 
 /** What each tick says. */
@@ -144,7 +149,7 @@ export function MakeKeyFields({
           className={inputClass}
         />
       </label>
-      <Choice legend={KEYS_PAGE_COPY.app} value={form.app} options={appsFor(facts.sites, facts.base44).map((a) => ({ id: a, label: a === "script" ? KEYS_PAGE_COPY.scriptApp : a === "base44" ? <>{WORK_KEY_APP_LABEL[a]} <BetaTag /></> : WORK_KEY_APP_LABEL[a] }))} onChange={(app) => onChange({ ...form, app, permissions: undefined })} />
+      <Choice legend={KEYS_PAGE_COPY.app} value={form.app} options={appsFor(facts.sites, facts.base44, facts.moreEditors).map((a) => ({ id: a, label: a === "script" ? KEYS_PAGE_COPY.scriptApp : a === "base44" ? <>{WORK_KEY_APP_LABEL[a]} <BetaTag /></> : WORK_KEY_APP_LABEL[a] }))} onChange={(app) => onChange({ ...form, app, permissions: undefined })} />
       <Choice
         legend={KEYS_PAGE_COPY.access}
         value={access}

@@ -16,7 +16,7 @@ vi.mock("next/link", () => ({
 vi.mock("firebase/auth", () => ({ signOut: vi.fn() }));
 vi.mock("@/lib/auth/firebaseClient", () => ({ getClientAuth: vi.fn() }));
 const { KeysPage } = await import("./KeysPage");
-const { KeyShownOnce } = await import("./KeyShownOnce");
+const { KeyShownOnce, tabsFor } = await import("./KeyShownOnce");
 const { KeyList } = await import("./KeyList");
 const { MakeKeyFields, accessFor, appsFor, permissionsFor, recordsFor, transcriptsFor } = await import("./MakeKeyDialog");
 const { TranscriptsSetting } = await import("./TranscriptsSetting");
@@ -52,6 +52,7 @@ const facts = {
   defaultExpiryDays: 90,
   sites: false,
   base44: false,
+  moreEditors: false,
 };
 const screen = (over: Partial<KeysScreen> = {}): KeysScreen => ({
   page: { name: "Lumen", brand: { id: "ten_lumen", name: "Lumen Notes" }, intro: WORK_KEY_LINES.intro, everyone: { scope: "organisation", leavers: WORK_KEY_LINES.leavers, otherBrands: null }, ...facts },
@@ -167,6 +168,13 @@ describe("making a key", () => {
     expect(appsFor(true, false)).not.toContain("base44");
     expect(appsFor(false, true)).not.toContain("base44");
     expect(appsFor(true, true)).toContain("base44");
+    // VS Code (website builder 8): only while SITES_MORE_EDITORS_ENABLED is on, and its tab too.
+    expect(appsFor(true, true)).not.toContain("vscode");
+    expect(appsFor(false, false, true)).not.toContain("vscode");
+    expect(appsFor(true, false, true)).toContain("vscode");
+    const sitesUrls = { ...urls, plugin: "https://github.com/acme/yougrow/tree/main/plugins/yougrow" };
+    expect(tabsFor("claude_code", sitesUrls)).not.toContain("vscode");
+    expect(tabsFor("claude_code", { ...sitesUrls, pluginRepo: { slug: "acme/yougrow", url: "https://github.com/acme/yougrow", folder: "plugins/yougrow" } })).toContain("vscode");
     // Base44 is in beta, open to every brand: its app is tagged Beta, and no other is.
     const fields = (app: "base44" | "claude_code") => html(createElement(MakeKeyFields, { facts: { ...facts, sites: true, base44: true }, form: { name: "", app, access: "read_write", expiresInDays: 90 }, onChange: () => {} }));
     expect(fields("base44")).toMatch(/Base44\s*(<!-- -->)?\s*<span[^>]*>Beta<\/span>/);

@@ -2,7 +2,7 @@ import { dayWords } from "@/lib/connectors/period";
 import { FORMER_TEAM_MEMBER } from "@/lib/team/former";
 import { possessive } from "../screenWords";
 import { antigravityHookLine, hookUpdateLine } from "../sessions/transcriptWords";
-import { WORK_KEY_APP_LABEL, WORK_KEY_LIMITS, type WorkKeyApp } from "./types";
+import { WORK_KEY_LIMITS, workKeyAppLabel, type WorkKeyApp, type WorkKeyPermission } from "./types";
 
 /**
  * The words the Work keys page says (K's Work slice, plan section 9, screen 1): its headings, what
@@ -266,12 +266,45 @@ export const KEY_VARIABLE = "YOUGROW_WORK_KEY";
 /** Where a person pastes their key in a file the lines show: never the key itself. */
 export const KEY_PLACEHOLDER = "<your key>";
 
-/** This copy's addresses for the lines, and where its YouGrow plugin installs from (Antigravity's lines). */
+/**
+ * Where Claude Code, VS Code and Grok Build take the YouGrow plugin from (website builder 8): a
+ * GitHub repo whose root holds the marketplace files, and the plugin's folder in it.
+ * src/lib/sites/mcp/plugin.ts works it out on the server.
+ */
+export interface PluginRepo {
+  /** GitHub's owner/repo, as `claude plugin marketplace add` and VS Code's install link take it. */
+  slug: string;
+  /** The repo's https address. */
+  url: string;
+  /** The plugin's folder in the repo, such as plugins/yougrow; empty when the repo is the plugin. */
+  folder: string;
+}
+
+/** This copy's addresses for the lines, and where its YouGrow plugin installs from. */
 export interface ConnectUrls {
   mcp: string;
   rest: string;
   /** Where `agy plugin install` takes the YouGrow plugin from; missing while the Sites tools are off. */
   plugin?: string;
+  /**
+   * Where the other editors take the plugin from: there only while SITES_MORE_EDITORS_ENABLED is on,
+   * which also gives Cursor its new name and VS Code its lines. Missing, every app's lines are as
+   * they were before.
+   */
+  pluginRepo?: PluginRepo;
+}
+
+/**
+ * How the YouGrow plugin goes into an editor whose servers go in a file (Grok Build and VS Code,
+ * website builder 8), shown before the file.
+ */
+export interface PluginPart {
+  intro: string;
+  /** Lines to run in a terminal, as one block; empty when a link or a command puts it in. */
+  lines: string[];
+  /** A link that installs it, such as VS Code's. */
+  link: { href: string; label: string } | null;
+  note: string;
 }
 
 /** The one way to connect an app with a key: a line to read, what to run or paste, and a note. */
@@ -286,6 +319,8 @@ export interface ConnectLines {
   /** The file the lines go in, for an app connected by a file. */
   file: string | null;
   note: string;
+  /** How the YouGrow plugin goes in first, for Grok Build and VS Code with a key that opens Sites. */
+  plugin?: PluginPart;
 }
 
 const PASTE =
@@ -305,6 +340,71 @@ export const ANTIGRAVITY_HOOK_NOTE =
 /** What the Claude Code lines' npx line does. */
 export const HOOK_LINE_NOTE =
   "The npx line installs the hook that records each Claude Code chat on this computer as a coding session: it shows what it adds to your own ~/.claude/settings.json and asks first, and keeps the key in your system keychain.";
+
+// --- The other editors (website builder 8, SITES_MORE_EDITORS_ENABLED) ------------------------------
+
+/** What the Claude Code lines say when they also install the plugin and add the Sites server. */
+export const CLAUDE_EDITOR_NOTE =
+  "User scope keeps the key in your own Claude Code settings, which the terminal, the desktop app and the VS Code extension share. Never use --scope project: a project's .mcp.json is often committed. The claude mcp remove lines take off YouGrow servers added earlier, for an older key or another copy, so this key replaces them. Chats already open keep the old ones: start a new chat to use this key.";
+
+/** What the Claude Code lines' first two lines do. */
+export const CLAUDE_PLUGIN_NOTE =
+  "The first two lines add YouGrow's marketplace and install the YouGrow plugin, with its skills to build an idea's page, add its waitlist and read how it is doing. For a newer version later, run claude plugin marketplace update yougrow, then claude plugin update yougrow@yougrow.";
+
+/** How the plugin goes into Grok Build: its Marketplace once YouGrow is listed, these lines until then. */
+export const GROK_PLUGIN_INTRO =
+  "First the plugin. Once YouGrow is in Grok Build's Marketplace, open Customize, then Marketplace, and install YouGrow. Until then, run these in a terminal: they copy the plugin into Grok Build's own plugins folder, replacing an older copy.";
+
+export const GROK_PLUGIN_NOTE =
+  "Then restart Grok Build, or run Developer: Reload Window. If your organisation turns off local plugins, the servers below still work on their own.";
+
+/** Where the Grok Build lines put the plugin. */
+export const GROK_PLUGIN_FOLDER = "~/.cursor/plugins/local/yougrow";
+
+export const VSCODE_PLUGIN_LINK = "Open in VS Code";
+
+/** How the plugin goes into GitHub Copilot in VS Code. `{repo}` is the repo's address. */
+export const VSCODE_PLUGIN_INTRO =
+  "First the plugin, for GitHub Copilot in VS Code. Press Open in VS Code and confirm, or run Chat: Install Plugin from Source from the Command Palette with {repo}. Plugins need the chat.plugins.enabled setting on.";
+
+export const VSCODE_PLUGIN_NOTE = "If you use Claude Code inside VS Code, use the Claude Code lines instead: they set up the extension too.";
+
+/** Where VS Code's GitHub Copilot keeps a person's own servers (code.visualstudio.com, MCP configuration). */
+export const VSCODE_MCP_FILE = "~/.copilot/mcp-config.json";
+
+const FILE_NOTE = "The key stays in that one file, outside every repo. Never put it in your shell profile: every command an agent runs would then hold it.";
+
+/** The servers a key's lines add, in Antigravity's order: Sites when it opens Sites, Work when it opens Work. */
+function editorServers(origin: string, opens: readonly WorkKeyPermission[]): Array<{ name: string; url: string }> {
+  const base = antigravityOrigin(origin);
+  return ANTIGRAVITY_SERVERS.filter((s) => opens.includes(s.name === "yougrow-sites" ? "sites" : "work")).map((s) => ({ name: s.name, url: `${base}${s.path}` }));
+}
+
+/** A JSON file of servers, one line a row, with the placeholder where the person pastes the key. */
+function serversFile(servers: Array<{ name: string; url: string }>, type?: "http"): string[] {
+  const mcpServers = Object.fromEntries(servers.map((s) => [s.name, { ...(type ? { type } : {}), url: s.url, headers: { Authorization: `Bearer ${KEY_PLACEHOLDER}` } }]));
+  return JSON.stringify({ mcpServers }, null, 2).split("\n");
+}
+
+/** The Grok Build block: a sparse clone of the plugin's folder, copied into Grok Build's local plugins folder. */
+export function grokPluginLines(repo: PluginRepo): string[] {
+  const clone = repo.folder
+    ? [`git clone --quiet --depth 1 --filter=blob:none --sparse ${repo.url}.git "$d"`, `git -C "$d" sparse-checkout set ${repo.folder}`]
+    : [`git clone --quiet --depth 1 ${repo.url}.git "$d"`];
+  const copy = repo.folder ? [`cp -R "$d/${repo.folder}" ${GROK_PLUGIN_FOLDER}`] : [`cp -R "$d/." ${GROK_PLUGIN_FOLDER}`, `rm -rf ${GROK_PLUGIN_FOLDER}/.git`];
+  return ["(", "set -e", 'd="$(mktemp -d)"', ...clone, "mkdir -p ~/.cursor/plugins/local", `rm -rf ${GROK_PLUGIN_FOLDER}`, ...copy, 'rm -rf "$d"', ")"];
+}
+
+/** VS Code's install link for the plugin, from the repo's marketplace (code.visualstudio.com, agent plugins). */
+export function vscodePluginLink(repo: PluginRepo): string {
+  return `vscode://chat-plugin/install?source=${encodeURIComponent(repo.slug)}&plugin=yougrow`;
+}
+
+/** Claude Code's two lines: add the repo's marketplace, checking out only what the plugin needs, then install it. */
+export function claudePluginLines(repo: PluginRepo): string[] {
+  const sparse = repo.folder ? ` --sparse .claude-plugin ${repo.folder}` : "";
+  return [`claude plugin marketplace add ${repo.slug}${sparse}`, "claude plugin install yougrow@yougrow"];
+}
 
 /**
  * Asks for the key where the person can see it, then reads it without showing it: `read -s` alone
@@ -331,10 +431,29 @@ export function keyBlock(inner: string[]): string[] {
  * key that records them (website builder slice 4) saves the key for the plugin's hooks the same way.
  * `records` is on unless the key records none.
  */
-export function connectLines(app: WorkKeyApp, urls: ConnectUrls, o: { records?: boolean } = {}): ConnectLines {
-  const label = WORK_KEY_APP_LABEL[app];
+export function connectLines(app: WorkKeyApp, urls: ConnectUrls, o: { records?: boolean; opens?: readonly WorkKeyPermission[] } = {}): ConnectLines {
+  // Website builder 8: while SITES_MORE_EDITORS_ENABLED is on (urls.pluginRepo), a key that opens
+  // Sites also gets the YouGrow plugin and the Sites server in Claude Code, Grok Build and VS Code.
+  const repo = urls.pluginRepo;
+  const label = workKeyAppLabel(app, Boolean(repo));
+  const opens = o.opens ?? ["work"];
+  const withSites = repo && opens.includes("sites") ? repo : null;
+  const origin = urls.mcp.replace(/\/api\/mcp\/work$/, "");
   switch (app) {
     case "claude_code": {
+      if (withSites) {
+        const servers = editorServers(origin, opens).flatMap((s) => [
+          `claude mcp remove --scope user ${s.name} 2>/dev/null`,
+          `claude mcp add --transport http --scope user ${s.name} ${s.url} --header "Authorization: Bearer $${KEY_VARIABLE}"`,
+        ]);
+        const intro = `Run these in your own terminal. ${PASTE}`;
+        const note = `${CLAUDE_PLUGIN_NOTE} ${CLAUDE_EDITOR_NOTE}`;
+        const install = claudePluginLines(withSites);
+        if (o.records === false || !opens.includes("work")) return { app, label, intro, lines: [...install, ...keyBlock(servers)], hookLine: null, file: null, note };
+        // The hook checks the key with this copy, so it goes over https too, but to this computer.
+        const hookLine = hookUpdateLine(antigravityOrigin(origin));
+        return { app, label, intro, lines: [...install, ...keyBlock([`export ${KEY_VARIABLE}`, ...servers, hookLine])], hookLine, file: null, note: `${note} ${HOOK_LINE_NOTE}` };
+      }
       // `claude mcp add` refuses a name that is already there and the block runs on, so a new key or
       // another copy's lines moved the hook but left Work's tools on the old key. Take the old one off
       // first; when there is none, its "not found" line is hidden.
@@ -343,7 +462,6 @@ export function connectLines(app: WorkKeyApp, urls: ConnectUrls, o: { records?: 
       const userScope = `User scope keeps the key in your own Claude Code settings. Never use --scope project: a project's .mcp.json is often committed. ${MCP_REPLACE_NOTE}`;
       const intro = `Run these in your own terminal. ${PASTE}`;
       if (o.records === false) return { app, label, intro, lines: keyBlock([mcpRemove, mcpAdd]), hookLine: null, file: null, note: userScope };
-      const origin = urls.mcp.replace(/\/api\/mcp\/work$/, "");
       const hookLine = hookUpdateLine(origin);
       return {
         app,
@@ -359,10 +477,22 @@ export function connectLines(app: WorkKeyApp, urls: ConnectUrls, o: { records?: 
     // fallback), never in a shell profile: every command an agent runs would then hold it, and a
     // Claude Code started from that shell would inherit another app's key.
     case "cursor":
+      if (withSites) {
+        return {
+          app,
+          label,
+          intro: `Then add the servers to the Grok Build file in your home folder, never to a project's .cursor/mcp.json, and paste the key in place of ${KEY_PLACEHOLDER} in each.`,
+          lines: serversFile(editorServers(origin, opens)),
+          hookLine: null,
+          file: "~/.cursor/mcp.json",
+          note: FILE_NOTE,
+          plugin: { intro: GROK_PLUGIN_INTRO, lines: grokPluginLines(withSites), link: null, note: GROK_PLUGIN_NOTE },
+        };
+      }
       return {
         app,
         label,
-        intro: `Add this to the Cursor file in your home folder, never to a project's .cursor/mcp.json, and paste the key in place of ${KEY_PLACEHOLDER}.`,
+        intro: `Add this to the ${repo ? "Grok Build" : "Cursor"} file in your home folder, never to a project's .cursor/mcp.json, and paste the key in place of ${KEY_PLACEHOLDER}.`,
         lines: [
           "{",
           '  "mcpServers": {',
@@ -375,8 +505,23 @@ export function connectLines(app: WorkKeyApp, urls: ConnectUrls, o: { records?: 
         ],
         hookLine: null,
         file: "~/.cursor/mcp.json",
-        note: "The key stays in that one file, outside every repo. Never put it in your shell profile: every command an agent runs would then hold it.",
+        note: FILE_NOTE,
       };
+    // GitHub Copilot in VS Code (website builder 8): the plugin from the repo's marketplace, by its
+    // install link or a command, and the servers in Copilot's own file in the home folder.
+    case "vscode": {
+      const servers = editorServers(origin, withSites ? opens : ["work"]);
+      return {
+        app,
+        label,
+        intro: `${withSites ? "Then add the servers" : "Add this"} to Copilot's file in your home folder, never to a project's .vscode/mcp.json, and paste the key in place of ${KEY_PLACEHOLDER}${servers.length > 1 ? " in each" : ""}.`,
+        lines: serversFile(servers, "http"),
+        hookLine: null,
+        file: VSCODE_MCP_FILE,
+        note: FILE_NOTE,
+        ...(withSites ? { plugin: { intro: VSCODE_PLUGIN_INTRO.replace("{repo}", withSites.url), lines: [], link: { href: vscodePluginLink(withSites), label: VSCODE_PLUGIN_LINK }, note: VSCODE_PLUGIN_NOTE } } : {}),
+      };
+    }
     case "mcp_other":
       return {
         app,
@@ -400,7 +545,7 @@ export function connectLines(app: WorkKeyApp, urls: ConnectUrls, o: { records?: 
     // Base44's AI reaches the Sites server from Base44's own servers (Work task 34): the fields of a
     // custom MCP server in the workspace's settings, with the key in its header, never a terminal.
     case "base44": {
-      const sites = `${antigravityOrigin(urls.mcp.replace(/\/api\/mcp\/work$/, ""))}/api/mcp/sites`;
+      const sites = `${antigravityOrigin(origin)}/api/mcp/sites`;
       return {
         app,
         label,
@@ -415,12 +560,12 @@ export function connectLines(app: WorkKeyApp, urls: ConnectUrls, o: { records?: 
     // of its own, so it installs switched on), then both servers with the key, as Claude Code's lines
     // do, then the hook for a key that records. Nothing to fill in inside Antigravity.
     case "antigravity": {
-      const origin = antigravityOrigin(urls.mcp.replace(/\/api\/mcp\/work$/, ""));
+      const base = antigravityOrigin(origin);
       const install = urls.plugin ? [pluginInstallLine(urls.plugin)] : [];
       const intro = `Run these in a terminal on the computer where Antigravity is installed. ${PASTE} ${ANTIGRAVITY_READY}`;
-      const mcp = antigravityMcpLines(origin);
+      const mcp = antigravityMcpLines(base);
       if (o.records === false) return { app, label, intro, lines: [...install, ...keyBlock(mcp)], hookLine: null, file: null, note: ANTIGRAVITY_NOTE };
-      const hookLine = antigravityHookLine(origin);
+      const hookLine = antigravityHookLine(base);
       return {
         app,
         label,

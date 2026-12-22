@@ -214,6 +214,37 @@ describe("what a key opens (slice 4)", () => {
   });
 });
 
+describe("a VS Code key (website builder 8)", () => {
+  const sitesOn = () => {
+    for (const v of ["WORK_ENABLED", "WORK_KEYS_ENABLED", "SITES_MCP_ENABLED", "SITES_EDITOR_DOOR_ENABLED"]) vi.stubEnv(v, "true");
+  };
+
+  it("is refused while SITES_MORE_EDITORS_ENABLED is off, and stores nothing", async () => {
+    sitesOn();
+    const nina = await w.scope(PEOPLE.nina);
+    expect(await makeWorkKey(nina, body({ name: "VS Code", app: "vscode" }), deps)).toEqual({ ok: false, status: 400, error: "vscode_off", message: WORK_KEY_MESSAGES.vscode_off });
+    expect(w.control.dump(WORK_KEYS)).toHaveLength(0);
+    expect(value(await listWorkKeys(nina, deps)).moreEditors).toBe(false);
+    expect(permissionsToMake({ app: "vscode" }, true, true, false)).toEqual({ ok: false, why: "vscode_off" });
+  });
+
+  it("opens Work, Sites or both while it's on, records no coding sessions, and leaves other keys as before", async () => {
+    sitesOn();
+    vi.stubEnv("SITES_MORE_EDITORS_ENABLED", "true");
+    const nina = await w.scope(PEOPLE.nina);
+    expect(value(await listWorkKeys(nina, deps)).moreEditors).toBe(true);
+    const work = value(await makeWorkKey(nina, body({ name: "VS Code", app: "vscode", sessions: true }), deps));
+    expect(work.record).toMatchObject({ app: "vscode", appLabel: "VS Code", opens: ["work"], records: false });
+    const both = value(await makeWorkKey(nina, body({ name: "VS Code both", app: "vscode", permissions: ["work", "sites"] }), deps));
+    expect(both.record.opens).toEqual(["work", "sites"]);
+    expect(w.control.raw(WORK_KEYS, both.record.id)).toMatchObject({ app: "vscode", sessions: false, transcripts: false });
+    expect(permissionsToMake({ app: "vscode", permissions: ["sites"] }, true, false, true)).toEqual({ ok: true, permissions: ["sites"] });
+    expect(permissionsToMake({ app: "vscode", permissions: ["products"] }, true, true, true)).toEqual({ ok: false, why: "opens_not_for_app" });
+    // Another app's key is made as before.
+    expect(value(await makeWorkKey(nina, body({ name: "Cursor", app: "cursor" }), deps)).record).toMatchObject({ app: "cursor", appLabel: "Cursor", opens: ["work"] });
+  });
+});
+
 describe("a Base44 key (Work task 34)", () => {
   const allOn = () => {
     for (const v of ["WORK_ENABLED", "WORK_KEYS_ENABLED", "SITES_MCP_ENABLED", "API_V2_ENABLED", "BASE44_CONNECT_ENABLED", "BASE44_MCP_ENABLED"]) vi.stubEnv(v, "true");

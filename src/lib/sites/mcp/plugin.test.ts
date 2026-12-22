@@ -12,7 +12,7 @@ import { WORK_KEY_SCAN_PATTERN } from "@/lib/work/keys/types";
 import { ANTIGRAVITY_REMOVE_LINES, ANTIGRAVITY_SERVERS, workKeyUrls } from "@/lib/work/keys/screenWords";
 import { SERVER_TOOLS, SITES_TOOLS } from "./catalog";
 import { KIT_PARTS } from "./pageKit";
-import { defaultPluginSource, pluginSource } from "./plugin";
+import { defaultPluginSource, pluginRepo, pluginRepoOf, pluginSource } from "./plugin";
 import { PRODUCTS_INSTRUCTIONS, PRODUCTS_WORDS, SITES_INSTRUCTIONS, SITES_READ_WORDS, SITES_TOOL_NOTE, SITES_WRITE_WORDS } from "./words";
 
 // The YouGrow plugin for Antigravity (slice 4), plugins/yougrow, checked against what Antigravity's
@@ -364,5 +364,32 @@ describe("where it installs from", () => {
       vi.stubEnv("SITES_PLUGIN_SOURCE", bad);
       expect(pluginSource(), bad).toBe("https://github.com/acme/yougrow/tree/main/plugins/yougrow");
     }
+  });
+});
+
+describe("where Claude Code, VS Code and Grok Build take it from (website builder 8)", () => {
+  it("is the GitHub repo of the plugin's source, with the plugin's folder on its main branch", () => {
+    expect(pluginRepo()).toEqual({ ...pluginRepoOf(defaultPluginSource())!, folder: "plugins/yougrow" });
+    expect(pluginRepo().url).toBe(sourceRepoUrl());
+    vi.stubEnv("SOURCE_REPO_URL", "https://github.com/acme/yougrow");
+    expect(pluginRepo()).toEqual({ slug: "acme/yougrow", url: "https://github.com/acme/yougrow", folder: "plugins/yougrow" });
+    vi.stubEnv("SITES_PLUGIN_SOURCE", "https://github.com/acme/yougrow-plugin");
+    expect(pluginRepo()).toEqual({ slug: "acme/yougrow-plugin", url: "https://github.com/acme/yougrow-plugin", folder: "" });
+    vi.stubEnv("SITES_PLUGIN_SOURCE", "https://github.com/acme/tools/tree/main/editors/yougrow");
+    expect(pluginRepo()).toEqual({ slug: "acme/tools", url: "https://github.com/acme/tools", folder: "editors/yougrow" });
+    expect(pluginRepoOf("https://github.com/acme/tools.git")).toEqual({ slug: "acme/tools", url: "https://github.com/acme/tools", folder: "" });
+  });
+
+  it("falls back to the source repo for another host, another branch or a path that climbs", () => {
+    vi.stubEnv("SOURCE_REPO_URL", "https://github.com/acme/yougrow");
+    for (const other of ["https://gitlab.com/acme/yougrow", "https://github.com/acme/yougrow/tree/dev/plugins/yougrow", "https://github.com/acme/yougrow/tree/main/../../x", "https://github.com/acme", "https://github.com/acme/.x"]) {
+      expect(pluginRepoOf(other), other).toBeNull();
+      vi.stubEnv("SITES_PLUGIN_SOURCE", other);
+      expect(pluginRepo().slug, other).toBe("acme/yougrow");
+    }
+    // A source repo that isn't on GitHub gives the open source repo, which has the marketplaces.
+    vi.stubEnv("SITES_PLUGIN_SOURCE", "");
+    vi.stubEnv("SOURCE_REPO_URL", "https://gitlab.com/acme/yougrow");
+    expect(pluginRepo()).toEqual({ slug: "ygai-jezl/vizzyblmrkt", url: "https://github.com/ygai-jezl/vizzyblmrkt", folder: "plugins/yougrow" });
   });
 });

@@ -12,7 +12,7 @@ import {
   type WorkKeyReservation,
 } from "@/lib/tenant";
 import { sessionSignedInAt } from "@/lib/auth/session";
-import { isSitesMcpEnabled } from "@/lib/sites/flags";
+import { isSitesMcpEnabled, isSitesMoreEditorsEnabled } from "@/lib/sites/flags";
 import { isBase44McpEnabled } from "@/lib/connect/flags";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { FORMER_TEAM_MEMBER } from "@/lib/team/former";
@@ -190,6 +190,8 @@ export interface WorkKeysPage {
   sites: boolean;
   /** Keys may be made for Base44, and open Products (BASE44_MCP_ENABLED). */
   base44: boolean;
+  /** Keys may be made for VS Code, and the lines set up the YouGrow plugin in each editor (SITES_MORE_EDITORS_ENABLED). */
+  moreEditors: boolean;
 }
 
 // --- Live data ---------------------------------------------------------------------------------
@@ -337,6 +339,7 @@ export async function listWorkKeys(scope: WorkScope, deps: WorkKeyDeps = {}): Pr
     defaultExpiryDays: DEFAULT_WORK_KEY_EXPIRY,
     sites: isSitesMcpEnabled(),
     base44: isBase44McpEnabled(),
+    moreEditors: isSitesMoreEditorsEnabled(),
   });
 }
 
@@ -355,13 +358,16 @@ function freshSignIn(signed: { userId: string; at: Date } | null, scope: WorkSco
  * Base44 key always opens Sites, the only server its tools are on. Refused when it ticks nothing its
  * app may open ("opens_not_for_app"), when it asks for Sites, or is for Antigravity, while
  * SITES_MCP_ENABLED is off ("sites_off"), or is for Base44 or asks for Products while
- * BASE44_MCP_ENABLED is off ("base44_off").
+ * BASE44_MCP_ENABLED is off ("base44_off"), or is for VS Code while SITES_MORE_EDITORS_ENABLED is off
+ * ("vscode_off").
  */
 export function permissionsToMake(
   input: Pick<MakeWorkKeyBody, "app" | "permissions">,
   sitesOn: boolean,
   base44On = false,
-): { ok: true; permissions: WorkKeyPermission[] } | { ok: false; why: "sites_off" | "base44_off" | "opens_not_for_app" } {
+  moreEditorsOn = false,
+): { ok: true; permissions: WorkKeyPermission[] } | { ok: false; why: "sites_off" | "base44_off" | "vscode_off" | "opens_not_for_app" } {
+  if (!moreEditorsOn && input.app === "vscode") return { ok: false, why: "vscode_off" };
   const allowed = permissionsAllowed(input.app);
   let asked: WorkKeyPermission[] = input.permissions?.length ? WORK_KEY_PERMISSIONS.filter((p) => allowed.includes(p) && input.permissions!.includes(p)) : defaultPermissions(input.app);
   // Ticks none of what its app may open, such as Products on a Cursor key: said plainly, never a key that opens nothing.
@@ -381,7 +387,7 @@ export function permissionsToMake(
 export async function makeWorkKey(scope: WorkScope, input: MakeWorkKeyBody, deps: WorkKeyDeps = {}): Promise<WorkKeyResult<{ key: string; record: WorkKeyView }>> {
   const now = nowOf(deps);
   const sitesOn = isSitesMcpEnabled();
-  const opens = permissionsToMake(input, sitesOn, isBase44McpEnabled());
+  const opens = permissionsToMake(input, sitesOn, isBase44McpEnabled(), isSitesMoreEditorsEnabled());
   if (!opens.ok) return refuse(opens.why);
   const permissions = opens.permissions;
   const signed = await (deps.signedInAt ?? sessionSignedInAt)();

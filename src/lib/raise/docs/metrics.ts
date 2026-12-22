@@ -22,6 +22,7 @@ import { isRaiseMoreCurrenciesEnabled, isRaiseNumbersEnabled } from "./flags";
 import { asOfWords, dayWords, formatValue, lastFullMonth, monthLabel, monthOfLabel, periodWordsFor, typedPeriodWords } from "./text";
 import { MONTH_AMOUNTS, RAISE_DOC_LIMITS as L, isServerMeaning, newId, type Currency, type MetricBlock, type OutlineId, type Slide } from "./types";
 import { blockName, measurePeriodWords } from "./numberWords";
+import { isEnglishDeck } from "./language";
 import { BLOCK_NAME, BLOCK_SHORT, CHANGE_WARNINGS, MISSING_WORDS, MONEY_WORDS } from "./words";
 
 export { blockName, heldWords, measurePeriodWords } from "./numberWords";
@@ -55,6 +56,12 @@ export interface BlockRequest {
   launchId?: string;
   productId?: string;
   connectionId?: string;
+  /**
+   * The number's name in the deck's language, from the model or kept from the block it fills again
+   * (RAISE_DECK_LANGUAGES_ENABLED). Read only for a deck in another language: English names come
+   * from BLOCK_NAME, as always.
+   */
+  name?: string;
 }
 
 /** One of S1's three numbers, asked for as S1 asked: filled exactly as S1 filled it, switch or not. */
@@ -96,17 +103,27 @@ export interface Filled {
   monthsOff?: true;
 }
 
-/** How a fill may show money: `held`, the currencies the deck or update already holds, which it keeps with RAISE_MORE_CURRENCIES_ENABLED off. */
+/**
+ * How a fill may show money: `held`, the currencies the deck or update already holds, which it keeps
+ * with RAISE_MORE_CURRENCIES_ENABLED off. `language`, the deck's (language.ts): left out or English,
+ * the block is filled exactly as before; another language gets its figure, period and chart labels
+ * from Intl and its name from the request (empty when it has none: never an English name).
+ */
 export interface FillOptions {
   held?: Iterable<Currency>;
+  language?: string;
 }
+
+/** A block's name: BLOCK_NAME's in English, else the name the request carries in the deck's language. */
+const nameFor = (english: string, req: Pick<BlockRequest, "name">, lang: string | undefined) =>
+  (isEnglishDeck(lang) ? english : (req.name ?? "").replace(/\s+/g, " ").trim()).slice(0, 80);
 
 /** Fill one server block from the brand's own data or a tool it shares, as of the reader's moment. */
 export async function fillBlock(reader: MetricReader, req: BlockRequest, opts: FillOptions = {}): Promise<Filled> {
-  return isS1(req) ? fillS1(reader, req) : fillMeasure(reader, req, opts);
+  return isS1(req) ? fillS1(reader, req, opts.language) : fillMeasure(reader, req, opts);
 }
 
-async function fillS1(reader: MetricReader, req: BlockRequest): Promise<Filled> {
+async function fillS1(reader: MetricReader, req: BlockRequest, lang?: string): Promise<Filled> {
   const now = reader.now;
   const asOf = now.toISOString();
   const id = req.id ?? newId("mb");
@@ -115,18 +132,18 @@ async function fillS1(reader: MetricReader, req: BlockRequest): Promise<Filled> 
   if (req.meaning === "waitlistSignups" || req.meaning === "signupGrowth") {
     const weeks = req.weeks ?? 12;
     const pts = (await reader.weekly()).slice(-weeks);
-    const periodWords = periodWordsFor(weeks, asOf, now);
+    const periodWords = periodWordsFor(weeks, asOf, now, lang);
     if (req.meaning === "waitlistSignups") {
       const total = pts.length === weeks ? sum(pts) : null;
       const value = total && total > 0 ? total : null;
       const block: MetricBlock = compact({
         ...base,
         weeks,
-        name: req.grain === "week" ? BLOCK_NAME.waitlistWeekly : BLOCK_NAME.waitlistSignups,
+        name: nameFor(req.grain === "week" ? BLOCK_NAME.waitlistWeekly : BLOCK_NAME.waitlistSignups, req, lang),
         value,
         unit: "count" as const,
-        series: value !== null && req.grain === "week" ? pts.map((p) => ({ label: dayWords(p.start, now), start: p.start, value: p.signups ?? 0 })) : undefined,
-        display: value === null ? "" : formatValue({ value, unit: "count" }),
+        series: value !== null && req.grain === "week" ? pts.map((p) => ({ label: dayWords(p.start, now, lang).slice(0, 24), start: p.start, value: p.signups ?? 0 })) : undefined,
+        display: value === null ? "" : formatValue({ value, unit: "count" }, lang),
         periodWords,
         source: { kind: "insights" as const },
       });
@@ -140,10 +157,10 @@ async function fillS1(reader: MetricReader, req: BlockRequest): Promise<Filled> 
       ...base,
       grain: "total" as const,
       weeks,
-      name: BLOCK_NAME.signupGrowth,
+      name: nameFor(BLOCK_NAME.signupGrowth, req, lang),
       value,
       unit: "percent" as const,
-      display: value === null ? "" : formatValue({ value, unit: "percent" }),
+      display: value === null ? "" : formatValue({ value, unit: "percent" }, lang),
       periodWords,
       source: { kind: "insights" as const },
     });
@@ -158,11 +175,11 @@ async function fillS1(reader: MetricReader, req: BlockRequest): Promise<Filled> 
     ...base,
     grain: "total" as const,
     launchId: req.launchId ? req.launchId.slice(0, 64) : undefined,
-    name: launch ? BLOCK_NAME.launchSignups(launch.name).slice(0, 80) : BLOCK_NAME.launchSignups("a launch"),
+    name: nameFor(launch ? BLOCK_NAME.launchSignups(launch.name).slice(0, 80) : BLOCK_NAME.launchSignups("a launch"), req, lang),
     value,
     unit: "count" as const,
-    display: value === null ? "" : formatValue({ value, unit: "count" }),
-    periodWords: asOfWords(asOf, now),
+    display: value === null ? "" : formatValue({ value, unit: "count" }, lang),
+    periodWords: asOfWords(asOf, now, lang),
     source: { kind: "audience" as const },
   });
   const warning = launches === null ? "People on a launch needs the one People list, which is off here." : !launch ? "That launch wasn't found." : undefined;
@@ -180,6 +197,7 @@ function sourceOf(e: MeasureEntry, v: MeasureValue): MetricBlock["source"] {
 /** Any registry number, from the measure reader: its figure, noun, scope, period and source. */
 async function fillMeasure(reader: MetricReader, req: BlockRequest, opts: FillOptions): Promise<Filled> {
   const now = reader.now;
+  const lang = opts.language;
   const e = measureOf(req.meaning);
   const v = await readMeasure(reader.measures, {
     key: req.meaning,
@@ -200,7 +218,7 @@ async function fillMeasure(reader: MetricReader, req: BlockRequest, opts: FillOp
   const value = otherCurrency ? null : v.value;
   const series =
     value !== null && req.grain !== "total" && v.series?.length
-      ? v.series.slice(-L.series).map((p) => ({ label: (v.months !== undefined ? monthLabel(p.start, now) : dayWords(p.start, now)).slice(0, 24), start: p.start, value: p.value }))
+      ? v.series.slice(-L.series).map((p) => ({ label: (v.months !== undefined ? monthLabel(p.start, now, lang) : dayWords(p.start, now, lang)).slice(0, 24), start: p.start, value: p.value }))
       : undefined;
   const subject = v.subject;
   const block: MetricBlock = compact({
@@ -213,14 +231,15 @@ async function fillMeasure(reader: MetricReader, req: BlockRequest, opts: FillOp
     launchId: e.scope === "launch" ? (subject?.id ?? req.launchId)?.slice(0, 64) : undefined,
     productId: e.scope === "product" ? (subject?.id ?? req.productId)?.slice(0, 64) : undefined,
     connectionId: v.source.kind === "connected" ? v.source.connectionId : req.connectionId,
-    name: blockName(req.meaning, req.grain, subject?.name).slice(0, 80),
+    name: nameFor(blockName(req.meaning, req.grain, subject?.name), req, lang),
     noun: e.noun ?? undefined,
     value,
     unit,
     currency,
     series,
-    display: value === null ? "" : formatValue({ value, unit, currency }),
-    periodWords: measurePeriodWords(e, v, now).slice(0, 80),
+    // Cloudflare's visits are an estimate: English says so in its period words, another language with ≈.
+    display: value === null ? "" : `${req.meaning === "cfVisits" && !isEnglishDeck(lang) ? "≈ " : ""}${formatValue({ value, unit, currency }, lang)}`,
+    periodWords: measurePeriodWords(e, v, now, lang).slice(0, 80),
     source: sourceOf(e, v),
     asOf: now.toISOString(),
   });
@@ -248,11 +267,14 @@ const isS1Block = (b: MetricBlock) => b.meaning !== "typed" && isS1({ meaning: b
  * What a server block asked for, to fill it again. Off, a number outside S1's three is never filled
  * again: it stays frozen as it was saved.
  */
-export function requestOf(b: MetricBlock): BlockRequest | null {
+export function requestOf(b: MetricBlock, lang?: string): BlockRequest | null {
+  // A deck in another language keeps the name the model wrote; English names come from BLOCK_NAME.
+  const name = isEnglishDeck(lang) ? undefined : b.name;
   if (b.meaning === "typed") return null;
-  if (isS1Block(b)) return compact({ id: b.id, meaning: b.meaning, grain: b.grain === "week" ? "week" : "total", weeks: b.weeks, launchId: b.launchId }) as BlockRequest;
+  // The block's own name goes with it, so a deck in another language keeps the name it was given.
+  if (isS1Block(b)) return compact({ id: b.id, meaning: b.meaning, grain: b.grain === "week" ? "week" : "total", weeks: b.weeks, launchId: b.launchId, name }) as BlockRequest;
   if (!isRaiseNumbersEnabled()) return null;
-  return compact({ id: b.id, meaning: b.meaning, grain: b.grain, weeks: b.weeks, months: b.months, days: b.days, launchId: b.launchId, productId: b.productId, connectionId: b.connectionId }) as BlockRequest;
+  return compact({ id: b.id, meaning: b.meaning, grain: b.grain, weeks: b.weeks, months: b.months, days: b.days, launchId: b.launchId, productId: b.productId, connectionId: b.connectionId, name }) as BlockRequest;
 }
 
 /** Whether a stored block is the one this request asks for (so a save keeps its frozen value). */
@@ -316,10 +338,15 @@ const isNone = (input: Pick<TypedInput, "none" | "about">) => input.none === tru
 const clip = (s: string | undefined, n: number) => (s ?? "").replace(/\s+/g, " ").trim().slice(0, n);
 const bounded = (v: number) => Math.max(-L.maxValue, Math.min(L.maxValue, v));
 
+/** A typed number's name: the person's words, or "Number" in English and nothing in another language. */
+const typedName = (name: string | undefined, lang?: string) => clip(name, L.typedName) || (isEnglishDeck(lang) ? "Number" : "");
+
 export function typedBlock(
   input: TypedInput,
   by: { typedBy: string; saidInChat?: boolean; quote?: string },
   now: Date,
+  /** The deck's language (FillOptions.language). */
+  lang?: string,
 ): MetricBlock {
   const series = (input.series ?? []).slice(0, L.series).map((p) => ({ label: clip(p.label, 24), value: bounded(p.value) }));
   const none = isNone(input);
@@ -343,7 +370,7 @@ export function typedBlock(
     id: input.id ?? newId("mb"),
     meaning: "typed" as const,
     grain: series.length ? (input.grain ?? "month") : ("total" as const),
-    name: clip(input.name, L.typedName) || "Number",
+    name: typedName(input.name, lang),
     noun: about?.noun ?? undefined,
     about: about?.key,
     period,
@@ -353,8 +380,8 @@ export function typedBlock(
     currency,
     per,
     series: series.length ? series : undefined,
-    display: formatValue({ value, unit: input.unit, currency, per, ...(none ? { none: true as const } : {}) }),
-    periodWords: period ? typedPeriodWords(period, input.about === "netProfit12m") : undefined,
+    display: formatValue({ value, unit: input.unit, currency, per, ...(none ? { none: true as const } : {}) }, lang),
+    periodWords: period ? typedPeriodWords(period, input.about === "netProfit12m", lang) : undefined,
     source: compact({
       kind: "typed" as const,
       from: from || undefined,
@@ -367,12 +394,12 @@ export function typedBlock(
 }
 
 /** Whether a typed block says the same as this input (so a save keeps its stamps). */
-export function sameTyped(b: MetricBlock, input: TypedInput): boolean {
+export function sameTyped(b: MetricBlock, input: TypedInput, lang?: string): boolean {
   if (b.meaning !== "typed") return false;
   const series = (input.series ?? []).map((p) => `${clip(p.label, 24)}=${p.value}`).join("|");
   const stored = (b.series ?? []).map((p) => `${p.label}=${p.value}`).join("|");
   return (
-    b.name === (clip(input.name, L.typedName) || "Number") &&
+    b.name === typedName(input.name, lang) &&
     b.value === input.value &&
     b.unit === input.unit &&
     (b.currency ?? null) === (input.unit === "money" && !isNone(input) ? (input.currency ?? "GBP") : null) &&
@@ -459,7 +486,7 @@ export interface NumberChange {
  * own connection again; when that can't be read it keeps its figure, with a warning (that month
  * reads are off, when only they could read it).
  */
-export async function refreshBlocks(reader: MetricReader, slides: readonly Slide[]): Promise<{ slides: Slide[]; changed: NumberChange[]; warnings: string[] }> {
+export async function refreshBlocks(reader: MetricReader, slides: readonly Slide[], lang?: string): Promise<{ slides: Slide[]; changed: NumberChange[]; warnings: string[] }> {
   // A deck already in a currency keeps showing it, whatever is offered now.
   const held = deckCurrencies(slides);
   const changed: NumberChange[] = [];
@@ -468,12 +495,12 @@ export async function refreshBlocks(reader: MetricReader, slides: readonly Slide
   for (const [i, s] of slides.entries()) {
     const blocks: MetricBlock[] = [];
     for (const b of s.blocks) {
-      const req = requestOf(b);
+      const req = requestOf(b, lang);
       if (!req) {
         blocks.push(b);
         continue;
       }
-      const { block, monthsOff } = await fillBlock(reader, req, { held });
+      const { block, monthsOff } = await fillBlock(reader, req, { held, language: lang });
       if (block.value === null && b.value !== null && b.source.kind === "connected") {
         blocks.push(b);
         const day = dayWords(b.asOf, reader.now);

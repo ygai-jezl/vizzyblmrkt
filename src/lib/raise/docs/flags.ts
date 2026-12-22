@@ -6,6 +6,7 @@
  */
 
 import { isGoogleDriveConnectorEnabled } from "@/lib/connectors/flags";
+import { isContentLanguageEnabled } from "@/lib/i18n/flags";
 
 /** The store, Content › Raise kit, the studio, Present, Save as PDF, the admin API, the search feeder and the help page. */
 export function isRaiseKitEnabled(): boolean {
@@ -47,4 +48,15 @@ export function isRaiseSlidesExportEnabled(): boolean {
   return (
     isRaiseKitEnabled() && isGoogleDriveConnectorEnabled() && process.env.RAISE_SLIDES_EXPORT_ENABLED === "true"
   );
+}
+
+/**
+ * Decks in the brand's language (needs RAISE_KIT_ENABLED and CONTENT_LANGUAGE_ENABLED): New deck
+ * offers the brand's languages and English, starting on its default, and the deck keeps the one
+ * picked. It is written, its numbers and dates are shown, and its checks run in that language
+ * (language.ts). Off, a language sent with a request is ignored, every new deck is English, and
+ * every prompt is byte for byte as before; a deck saved in another language still draws in it.
+ */
+export function isRaiseDeckLanguagesEnabled(): boolean {
+  return isRaiseKitEnabled() && isContentLanguageEnabled() && process.env.RAISE_DECK_LANGUAGES_ENABLED === "true";
 }

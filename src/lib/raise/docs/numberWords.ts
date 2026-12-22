@@ -1,5 +1,6 @@
 import type { AvailableMeasure, MeasureValue } from "@/lib/metrics/measureReader";
 import { measureOf, type MeasureEntry, type MeasureKey } from "@/lib/metrics/measures";
+import { isEnglishDeck, spanInLanguage } from "./language";
 import { asOfWords, daysWordsFor, formatNumber, formatValue, monthWords, monthsWordsFor, periodWordsFor } from "./text";
 import type { MetricBlock } from "./types";
 import { BASE_WHO, BLOCK_NAME, EVIDENCE_WORDS, PERIOD_WORDS } from "./words";
@@ -24,21 +25,28 @@ export function blockName(key: MeasureKey, grain: "total" | "week" | "month", su
  * A level read by month (recurring revenue, paying customers) stands where it was at its last
  * month, so its words are that month's ("Oct 2026"), as a typed level's are; its chart says the
  * months it spans (chartPeriodWords).
+ *
+ * In a deck's language other than English (`lang`) there are no English words: a span and a day
+ * ("12 semaines, 26 nov."), a share's base as "n = 312", nothing for all time, and Cloudflare's
+ * estimate shown by its figure's ≈ (formatValue's caller adds it, metrics.ts).
  */
-export function measurePeriodWords(e: MeasureEntry, v: MeasureValue, now: Date): string {
-  const words = periodOnly(e, v, now);
+export function measurePeriodWords(e: MeasureEntry, v: MeasureValue, now: Date, lang?: string): string {
+  const words = periodOnly(e, v, now, lang);
   const who = BASE_WHO[e.key];
-  return e.unit === "share" && v.value !== null && v.base !== undefined && who ? `${PERIOD_WORDS.ofBase(formatNumber(v.base), who)}, ${words}` : words;
+  if (!(e.unit === "share" && v.value !== null && v.base !== undefined && who)) return words;
+  if (!isEnglishDeck(lang)) return [`n = ${formatNumber(v.base, undefined, lang)}`, words].filter(Boolean).join(", ");
+  return `${PERIOD_WORDS.ofBase(formatNumber(v.base), who)}, ${words}`;
 }
 
-function periodOnly(e: MeasureEntry, v: MeasureValue, now: Date): string {
+function periodOnly(e: MeasureEntry, v: MeasureValue, now: Date, lang?: string): string {
   const to = v.period?.to;
-  if (v.weeks !== undefined && to) return periodWordsFor(v.weeks, to, now);
-  if (v.months !== undefined && to) return e.kind === "level" ? monthWords(to) : monthsWordsFor(v.months, to);
-  if (v.days !== undefined && to) return e.key === "cfVisits" ? `${daysWordsFor(v.days, to, now)}, ${PERIOD_WORDS.estimate}` : daysWordsFor(v.days, to, now);
-  if (e.key === "activeProductUsers" && v.clockDays) return PERIOD_WORDS.lastDays(v.clockDays);
-  if (e.key === "productUsers") return PERIOD_WORDS.allTime;
-  return asOfWords(to ?? v.asOf, now);
+  const english = isEnglishDeck(lang);
+  if (v.weeks !== undefined && to) return periodWordsFor(v.weeks, to, now, lang);
+  if (v.months !== undefined && to) return e.kind === "level" ? monthWords(to, lang) : monthsWordsFor(v.months, to, lang);
+  if (v.days !== undefined && to) return e.key === "cfVisits" && english ? `${daysWordsFor(v.days, to, now)}, ${PERIOD_WORDS.estimate}` : daysWordsFor(v.days, to, now, lang);
+  if (e.key === "activeProductUsers" && v.clockDays) return english ? PERIOD_WORDS.lastDays(v.clockDays) : spanInLanguage(v.clockDays, "day", lang!);
+  if (e.key === "productUsers") return english ? PERIOD_WORDS.allTime : "";
+  return asOfWords(to ?? v.asOf, now, lang);
 }
 
 
@@ -46,10 +54,10 @@ function periodOnly(e: MeasureEntry, v: MeasureValue, now: Date): string {
  * A chart's period, for the line under it: for a level read by month, the months its series spans
  * ("12 months to Oct 2026"), as its own words name only its last month; any other block's own words.
  */
-export function chartPeriodWords(b: Pick<MetricBlock, "periodWords"> & Partial<Pick<MetricBlock, "meaning" | "grain" | "months" | "series">>): string | undefined {
+export function chartPeriodWords(b: Pick<MetricBlock, "periodWords"> & Partial<Pick<MetricBlock, "meaning" | "grain" | "months" | "series">>, lang?: string): string | undefined {
   const last = b.series?.at(-1)?.start;
   if (b.meaning === undefined || b.meaning === "typed" || b.grain !== "month" || b.months === undefined || !last || measureOf(b.meaning).kind !== "level") return b.periodWords;
-  return monthsWordsFor(b.months, last);
+  return monthsWordsFor(b.months, last, lang);
 }
 
 /**

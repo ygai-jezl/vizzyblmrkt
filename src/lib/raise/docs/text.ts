@@ -1,11 +1,26 @@
 import { LABEL_WORDS, PERIOD_WORDS } from "./words";
 import type { Currency, MetricBlock, Slide } from "./types";
+import {
+  dayInLanguage,
+  isEnglishDeck,
+  monthInLanguage,
+  monthLabelInLanguage,
+  moneyInLanguage,
+  numberInLanguage,
+  percentInLanguage,
+  perInLanguage,
+  spanInLanguage,
+  wordsInLanguage,
+} from "./language";
 
 /**
  * How a number sits inside a slide's words: stored text holds {{mb_xxxxxxxx}} (the block's display)
  * and {{mb_xxxxxxxx:period}} (its period words), so the figure always comes from its block and
  * never from the words around it. Rendering, word counts, talk time and number formatting. Pure and
  * client safe.
+ *
+ * Every function that writes words or counts them takes the deck's language last (`lang`). Left out
+ * or English, it gives exactly what it always gave; another language goes to language.ts.
  */
 
 const TOKEN = "\\{\\{(mb_[a-z0-9]{8})(?::(period))?\\}\\}";
@@ -60,7 +75,8 @@ export function stripTokens(text: string): string {
   return text.replace(tokenRe(), " ");
 }
 
-export function countWords(text: string): number {
+export function countWords(text: string, lang?: string): number {
+  if (!isEnglishDeck(lang)) return wordsInLanguage(text, lang!);
   return text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
 }
 
@@ -74,13 +90,13 @@ export function slideTextParts(slide: Pick<Slide, "headline" | "points" | "compa
 }
 
 /** Words in the speaker notes: the talk track. */
-export function wordsOf(slide: Pick<Slide, "notes" | "blocks">): number {
-  return countWords(renderText(slide.notes, slide.blocks));
+export function wordsOf(slide: Pick<Slide, "notes" | "blocks">, lang?: string): number {
+  return countWords(renderText(slide.notes, slide.blocks), lang);
 }
 
 /** Words on the slide itself (not its notes). */
-export function slideWordsOf(slide: Pick<Slide, "headline" | "points" | "compare" | "people" | "blocks">): number {
-  return slideTextParts(slide).reduce((n, t) => n + countWords(t), 0);
+export function slideWordsOf(slide: Pick<Slide, "headline" | "points" | "compare" | "people" | "blocks">, lang?: string): number {
+  return slideTextParts(slide).reduce((n, t) => n + countWords(t, lang), 0);
 }
 
 /** Talk words a minute, our estimate. */
@@ -112,7 +128,8 @@ const SIGN: Record<Currency, string> = { GBP: "£", USD: "$", EUR: "€", CAD: "
 const MONEY_LOCALE: Partial<Record<Currency, string>> = { INR: "en-IN" };
 
 /** A figure with no sign; given an amount's currency, grouped as that currency's figures are (a rupee chart's axis). */
-export function formatNumber(n: number, currency?: Currency): string {
+export function formatNumber(n: number, currency?: Currency, lang?: string): string {
+  if (!isEnglishDeck(lang)) return numberInLanguage(n, lang!);
   const digits = Number.isInteger(n) || Math.abs(n) >= 100 ? 0 : 2;
   return new Intl.NumberFormat((currency && MONEY_LOCALE[currency]) ?? "en-GB", { maximumFractionDigits: digits, minimumFractionDigits: 0 }).format(n);
 }
@@ -121,7 +138,8 @@ export function formatNumber(n: number, currency?: Currency): string {
  * An amount with its currency's sign: "£14,200", "C$14,200", "₹12,34,567". Decimals as formatNumber
  * gives them, never more than the currency has; for pounds, dollars and euros exactly as before.
  */
-export function formatMoney(n: number, currency: Currency = "GBP"): string {
+export function formatMoney(n: number, currency: Currency = "GBP", lang?: string): string {
+  if (!isEnglishDeck(lang)) return moneyInLanguage(n, currency, lang!);
   const locale = MONEY_LOCALE[currency] ?? "en-GB";
   const own = new Intl.NumberFormat(locale, { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
   const digits = Math.min(own, Number.isInteger(n) || Math.abs(n) >= 100 ? 0 : 2);
@@ -133,10 +151,11 @@ export function formatMoney(n: number, currency: Currency = "GBP"): string {
 /**
  * A block's figure as a slide shows it: "4,310", "£14,200 a month", "+18%" for a change and "41%"
  * for a share, which has no sign because it is a part of a whole, never a rise. "None" for a typed
- * loan repayment of none.
+ * loan repayment of none. In another language: "+18 %", "1.500.000 €", "14 200 £/mois", and 0 for none.
  */
-export function formatValue(b: Pick<MetricBlock, "value" | "unit" | "currency" | "per"> & { none?: true }): string {
+export function formatValue(b: Pick<MetricBlock, "value" | "unit" | "currency" | "per"> & { none?: true }, lang?: string): string {
   if (b.value === null) return "";
+  if (!isEnglishDeck(lang)) return valueInLanguage(b.value, b, lang!);
   // "We have no loans": a typed repayment of none.
   if (b.none) return PERIOD_WORDS.none;
   let out: string;
@@ -154,23 +173,37 @@ export function formatValue(b: Pick<MetricBlock, "value" | "unit" | "currency" |
   return out;
 }
 
+function valueInLanguage(value: number, b: Pick<MetricBlock, "unit" | "currency" | "per"> & { none?: true }, lang: string): string {
+  if (b.none) return numberInLanguage(0, lang);
+  let out: string;
+  if (b.unit === "percent") out = percentInLanguage(value, lang, true);
+  else if (b.unit === "share") out = percentInLanguage(value, lang, false);
+  else if (b.unit === "money") out = moneyInLanguage(value, b.currency ?? "GBP", lang);
+  else out = numberInLanguage(value, lang);
+  const per = b.per ? perInLanguage(b.per, lang) : "";
+  return per ? `${out}/${per}` : out;
+}
+
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** "26 Nov", or "26 Nov 2025" outside the year of `now` (UTC). */
-export function dayWords(iso: string, now: Date = new Date()): string {
+export function dayWords(iso: string, now: Date = new Date(), lang?: string): string {
+  if (!isEnglishDeck(lang)) return dayInLanguage(iso, lang!, now);
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
   const base = `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
   return d.getUTCFullYear() === now.getUTCFullYear() ? base : `${base} ${d.getUTCFullYear()}`;
 }
 
-/** "12 weeks to 26 Nov". */
-export function periodWordsFor(weeks: number, endIso: string, now: Date = new Date()): string {
+/** "12 weeks to 26 Nov"; in another language, the span then the day: "12 semaines, 26 nov.". */
+export function periodWordsFor(weeks: number, endIso: string, now: Date = new Date(), lang?: string): string {
+  if (!isEnglishDeck(lang)) return `${spanInLanguage(weeks, "week", lang!)}, ${dayInLanguage(endIso, lang!, now)}`;
   return PERIOD_WORDS.weeks(weeks, dayWords(endIso, now));
 }
 
 /** "Oct 2026", from a month ("2026-10") or any ISO day in it. */
-export function monthWords(month: string): string {
+export function monthWords(month: string, lang?: string): string {
+  if (!isEnglishDeck(lang)) return monthInLanguage(month, lang!);
   const m = /^(\d{4})-(\d{2})/.exec(month);
   const i = m ? Number(m[2]) - 1 : -1;
   return m && i >= 0 && i < 12 ? `${MONTHS[i]} ${m[1]}` : "";
@@ -197,37 +230,49 @@ export function monthOfLabel(label: string): string | null {
 const MONTH_NAMES = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 
 /** A chart's month: "Oct", or "Oct 2025" outside the year of `now` (UTC). */
-export function monthLabel(iso: string, now: Date = new Date()): string {
+export function monthLabel(iso: string, now: Date = new Date(), lang?: string): string {
+  if (!isEnglishDeck(lang)) return monthLabelInLanguage(iso, lang!, now);
   const words = monthWords(iso);
   return words.endsWith(` ${now.getUTCFullYear()}`) ? words.slice(0, 3) : words;
 }
 
 /** "3 months to Oct 2026": whole calendar months, ending with the month `lastDay` is in. */
-export function monthsWordsFor(months: number, lastDay: string): string {
+export function monthsWordsFor(months: number, lastDay: string, lang?: string): string {
+  if (!isEnglishDeck(lang)) return `${spanInLanguage(months, "month", lang!)}, ${monthInLanguage(lastDay, lang!)}`;
   return PERIOD_WORDS.months(months, monthWords(lastDay));
 }
 
 /** "28 days to 24 Nov". */
-export function daysWordsFor(days: number, endIso: string, now: Date = new Date()): string {
+export function daysWordsFor(days: number, endIso: string, now: Date = new Date(), lang?: string): string {
+  if (!isEnglishDeck(lang)) return `${spanInLanguage(days, "day", lang!)}, ${dayInLanguage(endIso, lang!, now)}`;
   return PERIOD_WORDS.days(days, dayWords(endIso, now));
 }
 
 /** A typed number's month: "Oct 2026", or "12 months to Oct 2026" for a figure over a year (profit). */
-export function typedPeriodWords(period: string, yearly: boolean): string {
+export function typedPeriodWords(period: string, yearly: boolean, lang?: string): string {
+  if (!isEnglishDeck(lang)) return yearly ? monthsWordsFor(12, period, lang) : monthInLanguage(period, lang!);
   const month = monthWords(period);
   return yearly ? PERIOD_WORDS.months(12, month) : month;
 }
 
-/** "as of 26 Nov": a count of how things stand on one day, such as the people on a launch. */
-export function asOfWords(iso: string, now: Date = new Date()): string {
+/** "as of 26 Nov": a count of how things stand on one day, such as the people on a launch. Another language: the day alone. */
+export function asOfWords(iso: string, now: Date = new Date(), lang?: string): string {
+  if (!isEnglishDeck(lang)) return dayInLanguage(iso, lang!, now);
   return `as of ${dayWords(iso, now)}`;
 }
 
 /**
  * Where a number came from, with its date: "Seen by YouGrow, 26 Nov", "Seen by YouGrow, from
- * Search Console, 26 Nov" for a tool's number, "Typed by you, from your till, 26 Nov".
+ * Search Console, 26 Nov" for a tool's number, "Typed by you, from your till, 26 Nov". Another
+ * language has no English words: "YouGrow, 26 nov.", "Search Console, 26 nov.", "votre caisse, 26 nov.".
  */
-export function labelWords(b: Pick<MetricBlock, "source" | "asOf">, now: Date = new Date()): string {
+export function labelWords(b: Pick<MetricBlock, "source" | "asOf">, now: Date = new Date(), lang?: string): string {
+  if (!isEnglishDeck(lang)) {
+    const day = dayInLanguage(b.asOf, lang!, now);
+    if (b.source.kind === "connected" && b.source.connector) return `${b.source.connector}, ${day}`;
+    if (b.source.kind !== "typed") return `YouGrow, ${day}`;
+    return b.source.from ? `${b.source.from}, ${day}` : day;
+  }
   const day = dayWords(b.asOf, now);
   if (b.source.kind === "connected" && b.source.connector) return `${LABEL_WORDS.seen}, ${LABEL_WORDS.from(b.source.connector)}, ${day}`;
   if (b.source.kind !== "typed") return `${LABEL_WORDS.seen}, ${day}`;

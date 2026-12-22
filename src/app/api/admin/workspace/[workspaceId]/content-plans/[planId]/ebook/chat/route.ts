@@ -10,6 +10,7 @@ import { aiUsage, countAction } from "@/lib/plans/meter";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import type { EbookDoc } from "@/lib/types/contentPlan";
 import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
+import { noteChapterChatEdits, settleChapters } from "@/lib/aiDrafts/places/chapter";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -120,6 +121,11 @@ export async function POST(req: Request, { params }: RouteParams) {
           if (saved) emit({ type: "ebook", ebook: saved });
           // Counted made where it is saved (LOOPS_ENABLED, learning loops step 5).
           if (saved) await countMade(ctx, "ebook", (await learnedFor(ctx, "ebook")).stamp, { type: "content_plan" });
+          // The chapters whose words it changed note one more chat edit, and a chapter it took out loses its record (AI_DRAFTS_KEPT_ENABLED).
+          if (saved) {
+            await noteChapterChatEdits(ctx, { planId, ops });
+            await settleChapters(ctx, { planId, before: plan.ebookDraft, after: saved });
+          }
           // AI credits: a change Vizzy made and that was saved counts once; a reply with no change costs nothing.
           if (saved) await countAction(ctx, "ebook_change");
           else emit({ type: "error", message: "I couldn't save that change — try again." });

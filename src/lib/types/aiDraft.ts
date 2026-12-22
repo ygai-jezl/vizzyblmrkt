@@ -12,7 +12,7 @@ import type { OriginalBy } from "./aiOriginal";
  */
 
 /** The kinds that keep an AI draft. Each is a line in src/lib/loops/registry.ts. */
-export const AI_DRAFT_KINDS = ["journeys", "canvas.lifecycle", "canvas.journey", "email_layout"] as const;
+export const AI_DRAFT_KINDS = ["journeys", "canvas.lifecycle", "canvas.journey", "email_layout", "ebook"] as const;
 export type AiDraftKind = (typeof AI_DRAFT_KINDS)[number];
 
 /**
@@ -37,7 +37,7 @@ export interface AiDraftVersion {
 }
 
 /** What made the thing final. */
-export type DraftTrigger = "publish" | "turn_on" | "approve";
+export type DraftTrigger = "publish" | "turn_on" | "approve" | "confirm";
 
 /** What happened to one part of the AI's version, or a part the team added. */
 export type PartState = "kept" | "changed" | "moved" | "removed" | "added";
@@ -72,6 +72,8 @@ export interface DraftMeasures {
   regenerations: number;
   /** Nothing changed, moved, removed or added. */
   keptAsMade: boolean;
+  /** Edits the eBook studio's chat made to it before it was final, where the place counts them. */
+  chatEdits?: number;
 }
 
 /** One final moment: the AI's version, the team's, and how they differ. */
@@ -99,6 +101,10 @@ export interface AiDraftDoc {
   planId?: string;
   /** The plan's piece it drafted, such as an email whose layout it made. */
   nodeId?: string;
+  /** The eBook chapter it wrote, on the plan's eBook. */
+  chapterId?: string;
+  /** Edits the studio's chat made to the AI's version since it was made (an eBook chapter). */
+  chatEdits?: number;
   original: AiDraftVersion;
   /** Times the AI made it again since the last pair. */
   regenerations: number;
@@ -113,3 +119,5 @@ export const lifecycleDraftId = (journeyId: string): string => `ad_lj_${journeyI
 export const launchDraftId = (journeyId: string): string => `ad_launch_${journeyId}`;
 /** An email's layout on a content plan, by its plan and piece. */
 export const layoutDraftId = (planId: string, nodeId: string): string => `ad_el_${planId}_${nodeId}`;
+/** A chapter of a plan's eBook, by its plan and chapter. */
+export const chapterDraftId = (planId: string, chapterId: string): string => `ad_ch_${planId}_${chapterId}`;

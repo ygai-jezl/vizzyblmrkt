@@ -13,6 +13,9 @@ import { learnedFor } from "@/lib/loops/read";
 import { aiUsage, countAction } from "@/lib/plans/meter";
 import { retrieveSemanticKnowledgeContext } from "@/lib/agents/knowledgeRetrieval";
 import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
+import { keepDraft } from "@/lib/aiDrafts/keep";
+import { chapterParts } from "@/lib/aiDrafts/places/chapter";
+import { chapterDraftId } from "@/lib/types/aiDraft";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -112,7 +115,12 @@ export async function POST(req: Request, { params }: RouteParams) {
         } else {
           emit({ type: "chapter", chapter: savedChapter });
           // Counted made where it is saved (LOOPS_ENABLED, learning loops step 5).
-          if (hasText) await countMade(ctx, "ebook", (await learnedFor(ctx, "ebook")).stamp, { type: "content_plan" });
+          if (hasText) {
+            const made = (await learnedFor(ctx, "ebook")).stamp;
+            await countMade(ctx, "ebook", made, { type: "content_plan" });
+            // The chapter as the AI wrote it, kept until it is confirmed (AI_DRAFTS_KEPT_ENABLED; soft).
+            await keepDraft(ctx, { id: chapterDraftId(planId, chapterId), kind: "ebook", parts: () => chapterParts(savedChapter), made, workspaceId, planId, chapterId });
+          }
           // AI credits: a chapter the model wrote and that was saved counts once.
           if (hasText) await countAction(ctx, "ebook_chapter");
         }

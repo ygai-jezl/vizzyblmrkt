@@ -36,6 +36,7 @@ export const COUNTED_HERE: Record<AiDraftKind, boolean> = {
   "canvas.lifecycle": false,
   "canvas.journey": false,
   email_layout: true,
+  ebook: true,
 };
 
 /** A draft's parts, or a way to read them only once the switch is on and the record is there. */
@@ -53,9 +54,10 @@ export interface KeepArgs {
   workspaceId?: string;
   planId?: string;
   nodeId?: string;
+  chapterId?: string;
 }
 
-const IDS = ["journeyId", "campaignId", "workspaceId", "planId", "nodeId"] as const;
+const IDS = ["journeyId", "campaignId", "workspaceId", "planId", "nodeId", "chapterId"] as const;
 
 /**
  * Keep the AI's version. Made again before the last version was paired, it replaces it and counts
@@ -75,7 +77,8 @@ export async function keepDraft(ctx: TenantContext, args: KeepArgs, deps: DraftD
       () => ({ kind: args.kind, ...ids, original, regenerations: 0, pairs: [], createdAt: at, updatedAt: at }),
       (current) => {
         const paired = current.pairs.some((p) => p.original.at === current.original.at);
-        return { kind: args.kind, ...ids, original, regenerations: paired ? 0 : current.regenerations + 1, updatedAt: at };
+        // A new version of the AI's starts with no chat edits of its own.
+        return { kind: args.kind, ...ids, original, regenerations: paired ? 0 : current.regenerations + 1, ...(current.chatEdits ? { chatEdits: 0 } : {}), updatedAt: at };
       },
     );
     return true;
@@ -128,10 +131,11 @@ export async function pairDraft(ctx: TenantContext, args: PairArgs, deps: DraftD
       (current: AiDraftDoc) => {
         made = null;
         if (current.pairs.some((p) => p.original.at === current.original.at)) return null;
-        const { changes, measures } = draftMeasures(current.original.parts, parts, { originalAt: current.original.at, finalAt: at, regenerations: current.regenerations });
-        const pair: AiDraftPair = { original: current.original, final: { parts, at, userId: ctx.userId ?? null }, trigger: args.trigger, changes, measures };
+        const measured = draftMeasures(current.original.parts, parts, { originalAt: current.original.at, finalAt: at, regenerations: current.regenerations });
+        const measures = current.chatEdits !== undefined ? { ...measured.measures, chatEdits: current.chatEdits } : measured.measures;
+        const pair: AiDraftPair = { original: current.original, final: { parts, at, userId: ctx.userId ?? null }, trigger: args.trigger, changes: measured.changes, measures };
         made = { pair, kind: current.kind };
-        return { pairs: [pair, ...current.pairs].slice(0, DRAFT_PAIRS_KEPT), regenerations: 0, updatedAt: at };
+        return { pairs: [pair, ...current.pairs].slice(0, DRAFT_PAIRS_KEPT), regenerations: 0, ...(current.chatEdits !== undefined ? { chatEdits: 0 } : {}), updatedAt: at };
       },
     );
     const kept = made as { pair: AiDraftPair; kind: AiDraftKind } | null;
@@ -145,6 +149,44 @@ export async function pairDraft(ctx: TenantContext, args: PairArgs, deps: DraftD
   } catch (err) {
     warn("pairing a draft", kind, err);
     return null;
+  }
+}
+
+/**
+ * One more chat edit to the AI's version not yet paired (the eBook studio's chat changed a chapter
+ * it wrote). Nothing with the switch off, no record, or the version already paired. Never throws.
+ */
+export async function noteChatEdit(ctx: TenantContext, id: string, deps: DraftDeps = {}): Promise<boolean> {
+  if (!isAiDraftsKeptEnabled()) return false;
+  const repo = forTenant(ctx, deps.db).aiDrafts;
+  try {
+    const doc = await repo.getById(id);
+    if (!doc || doc.pairs.some((p) => p.original.at === doc.original.at)) return false;
+    let noted = false;
+    await repo.upsert(
+      id,
+      () => {
+        throw new Error("ai draft gone");
+      },
+      (current: AiDraftDoc) => {
+        noted = !current.pairs.some((p) => p.original.at === current.original.at);
+        return noted ? { chatEdits: (current.chatEdits ?? 0) + 1, updatedAt: nowIso(deps) } : null;
+      },
+    );
+    return noted;
+  } catch (err) {
+    warn("noting a chat edit", "ebook", err);
+    return false;
+  }
+}
+
+/** Delete one record, as its thing is taken out (an eBook chapter removed). Whatever the switch says, so none outlives its thing. Never throws. */
+export async function forgetDraft(ctx: TenantContext, id: string, deps: DraftDeps = {}): Promise<void> {
+  const repo = forTenant(ctx, deps.db).aiDrafts;
+  try {
+    if (await repo.getById(id)) await repo.delete(id);
+  } catch (err) {
+    warn("forgetting a draft", "unknown", err);
   }
 }
 

@@ -39,8 +39,9 @@ export const SIGN_IN_LIMITS = {
   /** Live connections, apart from the key caps. */
   perPerson: 20,
   perOrganisation: 200,
-  /** Self registrations an hour from one address. */
+  /** Self registrations an hour from one address, and from everyone: an address can be made up. */
   registerHour: 20,
+  registerAllHour: 500,
   /** Token requests a minute for one app. */
   tokenMinute: 60,
   /** Allow clicks a minute for one person. */

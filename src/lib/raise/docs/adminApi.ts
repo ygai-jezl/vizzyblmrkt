@@ -11,13 +11,15 @@ import { brandCanUse } from "@/lib/plans/brandAccess";
 import { isRateLimited } from "@/lib/tenant";
 import type { RateLimitConfig } from "@/lib/tenant/rateLimit";
 import type { TenantContext } from "@/lib/tenant/types";
-import { deckChecks, type Check } from "./checks";
-import { draftDeck, type DraftDeps } from "./draft";
+import { deckChecks, uncheckedNotes, type Check } from "./checks";
+import { draftDeck, named, namesOfWords, type DraftDeps } from "./draft";
+import { deckLanguageChoices, pickDeckLanguage } from "./deckLanguages";
+import { deckDir, deckLanguage, deckLanguageName, isEnglishDeck } from "./language";
 import { isConnectorMonthsEnabled } from "@/lib/connectors/flags";
 import type { MenuLine } from "./evidence";
 import { evidenceView, type EvidenceView } from "./evidenceView";
 import { allowedCurrencies, deckCurrencies } from "./currencies";
-import { isRaiseKitEnabled, isRaiseNumbersEnabled, isRaiseSlidesExportEnabled, isVizzyRaiseEnabled } from "./flags";
+import { isRaiseDeckLanguagesEnabled, isRaiseKitEnabled, isRaiseNumbersEnabled, isRaiseSlidesExportEnabled, isVizzyRaiseEnabled } from "./flags";
 import { humanActor } from "@/lib/connectors/grants";
 import { saveTargetFor, type SaveTarget } from "@/lib/connectors/service";
 import {
@@ -68,6 +70,7 @@ import {
   type Currency,
   type DeckAudience,
   type DeckStage,
+  type DeckWords,
   type MetricBlock,
   type PackLine,
   type RaiseDoc,
@@ -202,6 +205,16 @@ export interface DeckView {
    * refused if it changed) and its Google account, when Google named its address.
    */
   slidesSave: { state: "ready"; connectionId: string; account: string | null } | { state: "not_signer" | "connect" } | null;
+  /** The deck's language (language.ts): its code, "en" for English and every deck made before. */
+  language: string;
+  /** Its name for the admin screens ("French"); null for English, which shows no tag. */
+  languageName: string | null;
+  /** Which way its words run: right to left for Arabic. */
+  dir: "ltr" | "rtl";
+  /** A deck in another language: the words its slides show outside their own text (a lender pack's ask headings). */
+  languageWords: DeckWords | null;
+  /** What the checks couldn't read in the deck's language, in words a person can act on (checks.ts uncheckedNotes). */
+  unchecked: string[];
 }
 
 export interface LookView {
@@ -289,7 +302,8 @@ export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps 
   const slides = doc.current.slides;
   const kept = new Set(doc.versions.map((v) => v.n));
   const canEdit = ctx.role === "admin";
-  const totals = deckTotals(slides);
+  const lang = deckLanguage(doc.language);
+  const totals = deckTotals(slides, lang);
   // Every deck draws in its own look; one with none (made before looks, or with the switch off) is Clean.
   const theme = lookTheme(doc.look, brand.input);
   const lookKey = lookKeyOf(doc.look);
@@ -303,8 +317,8 @@ export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps 
     version: doc.version,
     updatedAt: doc.updatedAt,
     slides,
-    checks: deckChecks({ audience: doc.audience, slides }),
-    talk: { words: totals.words, talkSeconds: totals.talkSeconds, perSlide: slides.map((s) => ({ slideId: s.id, words: wordsOf(s), talkSeconds: talkSeconds(wordsOf(s)) })) },
+    checks: deckChecks({ audience: doc.audience, slides, language: lang }),
+    talk: { words: totals.words, talkSeconds: totals.talkSeconds, perSlide: slides.map((s) => ({ slideId: s.id, words: wordsOf(s, lang), talkSeconds: talkSeconds(wordsOf(s, lang)) })) },
     needs: slides.filter((s) => s.needs.length > 0).length,
     versions: doc.changes.map((c) => ({ n: c.n, note: c.note, by: byLabel(c.by, ctx), at: c.at, kept: kept.has(c.n) })),
     sources: doc.sources,
@@ -335,14 +349,24 @@ export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps 
           ? { state: "ready", connectionId: target.connectionId, account: target.label }
           : { state: target.state === "not_signer" ? "not_signer" : "connect" }
         : null,
+    language: lang,
+    languageName: isEnglishDeck(lang) ? null : deckLanguageName(lang),
+    dir: deckDir(lang),
+    languageWords: isEnglishDeck(lang) ? null : (doc.languageWords ?? null),
+    unchecked: uncheckedNotes({ audience: doc.audience, language: lang }),
   };
 }
 
 // ----- List and New deck -----------------------------------------------------------------------
 
 export async function listFromRequest(ctx: TenantContext, deps: ApiDeps = {}): Promise<Response> {
-  const [docs, granted] = await Promise.all([listRaiseDocs(ctx, deps), canUseRaiseKit(ctx, deps).catch(() => false)]);
-  return json({ docs, granted, canMake: ctx.role === "admin" && granted && docs.length < L.decks, limit: L.decks });
+  const [docs, granted, languages] = await Promise.all([
+    listRaiseDocs(ctx, deps),
+    canUseRaiseKit(ctx, deps).catch(() => false),
+    // RAISE_DECK_LANGUAGES_ENABLED: New deck's Language row; null while off or when the brand has only English.
+    isRaiseDeckLanguagesEnabled() ? (deps.loadTenant ?? getTenantById)(ctx.tenantId).then(deckLanguageChoices, () => null) : null,
+  ]);
+  return json({ docs, granted, canMake: ctx.role === "admin" && granted && docs.length < L.decks, limit: L.decks, languages });
 }
 
 const NewDeckBody = z.object({
@@ -350,6 +374,8 @@ const NewDeckBody = z.object({
   stage: z.enum(["pre_seed", "seed"]).optional(),
   title: z.string().trim().max(L.title).optional(),
   brief: z.string().trim().max(1500).optional(),
+  /** RAISE_DECK_LANGUAGES_ENABLED: one of the brand's languages, or English; ignored while off. */
+  language: z.string().trim().max(16).optional(),
 });
 
 /** New deck: the plan, the draft limit, the 20 deck limit, then one draft. */
@@ -359,7 +385,10 @@ export async function createFromRequest(ctx: TenantContext, body: unknown, deps:
   if (!(await canUseRaiseKit(ctx, deps))) return json({ error: "not_included" }, 403);
   if (await overLimit(ctx, DRAFT_LIMIT, deps)) return json({ error: "rate_limited" }, 429);
   if ((await countRaiseDocs(ctx, deps)) >= L.decks) return json({ error: "deck_limit" }, 409);
-  const made = await draftDeck(ctx, { ...parsed.data, by: ctx.userId ?? "unknown" }, { db: deps.db, now: deps.now, metrics: deps.metrics, ...deps.draft });
+  const { language: asked, ...rest } = parsed.data;
+  const pick = isRaiseDeckLanguagesEnabled() ? pickDeckLanguage(await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null), asked) : ({ ok: true, language: "en" } as const);
+  if (!pick.ok) return json({ error: "language_not_offered", languages: pick.offered }, 400);
+  const made = await draftDeck(ctx, { ...rest, language: pick.language, by: ctx.userId ?? "unknown" }, { db: deps.db, now: deps.now, metrics: deps.metrics, ...deps.draft });
   if (!made.ok) return failed(made);
   return json({ doc: await deckView(ctx, made.value.doc, deps, undefined, { withMenu: true }), drafted: made.value.drafted, warnings: made.value.warnings }, 201);
 }
@@ -472,6 +501,8 @@ const SaveBody = z.object({
  */
 export async function slidesFromInput(ctx: TenantContext, doc: RaiseDoc, input: SlideInput[], reader: MetricReader, deps: Pick<ApiDeps, "log"> = {}): Promise<Slide[]> {
   const numbersOn = isRaiseNumbersEnabled();
+  const lang = deckLanguage(doc.language);
+  const langCtx = isEnglishDeck(lang) ? {} : { language: lang, names: namesOfWords(doc.languageWords) };
   const stored = new Map<string, MetricBlock>(doc.current.slides.flatMap((s) => s.blocks.map((b) => [b.id, b] as const)));
   const storedNeeds = new Map<string, SlideNeed>();
   for (const n of doc.current.slides.flatMap((s) => s.needs)) if (!storedNeeds.has(n.id)) storedNeeds.set(n.id, n);
@@ -498,13 +529,13 @@ export async function slidesFromInput(ctx: TenantContext, doc: RaiseDoc, input: 
       const old = b.id && !blockIds.has(b.id) ? stored.get(b.id) : undefined;
       if (b.meaning === "typed") {
         const typed = { ...b, grain: b.grain === "total" ? undefined : b.grain };
-        if (old && sameTyped(old, typed)) {
+        if (old && sameTyped(old, typed, lang)) {
           blockIds.add(old.id);
           blocks.push(old);
         } else {
           // Off, what a typed number is, its month and none are left out, as in S1; a stored one sent back unchanged keeps them above.
           const { about: _about, period: _period, none: _none, ...s1 } = typed;
-          blocks.push(typedBlock({ ...(numbersOn ? typed : s1), id: fresh(b.id, blockIds, "mb") }, { typedBy: ctx.userId ?? "unknown" }, reader.now));
+          blocks.push(typedBlock({ ...(numbersOn ? typed : s1), id: fresh(b.id, blockIds, "mb") }, { typedBy: ctx.userId ?? "unknown" }, reader.now, lang));
         }
         continue;
       }
@@ -516,7 +547,8 @@ export async function slidesFromInput(ctx: TenantContext, doc: RaiseDoc, input: 
         // Off, only S1's three numbers fill: any other new one is left out (a stored one stays frozen above).
         continue;
       } else {
-        blocks.push((await fillBlock(reader, { ...req, id: fresh(b.id, blockIds, "mb") }, { held: deckCurrencies(doc.current.slides) })).block);
+        // A number added by hand to a deck in another language takes the deck's name for it, when it has one.
+        blocks.push((await fillBlock(reader, named({ ...req, id: fresh(b.id, blockIds, "mb") }, langCtx), { held: deckCurrencies(doc.current.slides), language: langCtx.language })).block);
       }
     }
     const ids = new Set(blocks.map((b) => b.id));
@@ -600,7 +632,7 @@ export async function refreshFromRequest(ctx: TenantContext, docId: string, body
   if (!doc) return json({ error: "not_found" }, 404);
   if (doc.version !== parsed.data.baseVersion) return json({ error: "stale_version", version: doc.version }, 409);
   const reader = metricReader(ctx, { db: deps.db, ...deps.metrics });
-  const { slides, changed, warnings } = await refreshBlocks(reader, doc.current.slides);
+  const { slides, changed, warnings } = await refreshBlocks(reader, doc.current.slides, doc.language);
   if (!changed.length) return json({ doc: await deckView(ctx, doc, deps, reader), changed: [], warnings });
   const note = NOTE_WORDS.refreshed(changed.map((c) => `slide ${c.slideN} ${c.name} ${c.from} to ${c.to}`));
   const saved = await saveRaiseVersion(ctx, doc.id, { baseVersion: doc.version, slides, note, by: ctx.userId ?? "unknown" }, deps);
@@ -617,7 +649,7 @@ export async function versionFromRequest(ctx: TenantContext, docId: string, rawN
   if (!doc) return json({ error: "not_found" }, 404);
   const v = n === null ? undefined : doc.versions.find((x) => x.n === n);
   if (!v) return json({ error: "version_not_kept" }, 404);
-  const base = { n: v.n, note: v.note, by: byLabel(v.by, ctx), at: v.at, title: v.title, slides: v.slides, checks: deckChecks({ audience: doc.audience, slides: v.slides }) };
+  const base = { n: v.n, note: v.note, by: byLabel(v.by, ctx), at: v.at, title: v.title, slides: v.slides, checks: deckChecks({ audience: doc.audience, slides: v.slides, language: doc.language }) };
   // Always drawn in its own look, so a sent version shows as they saw it: with the switches off too, an
   // old Clean version never draws in a newer look the deck moved to (a version with none is Clean).
   const theme = lookTheme(v.look, (await themeInputOf(ctx, deps)).input);

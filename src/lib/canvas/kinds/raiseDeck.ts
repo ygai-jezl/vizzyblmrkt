@@ -5,7 +5,9 @@ import { DRAFT_LIMIT, NUMBERS_LIMIT, REVISE_LIMIT, SAVE_LIMIT, canUseRaiseKit, o
 import { deckChecks } from "@/lib/raise/docs/checks";
 import { clip, draftDeck, type DraftDeps, type Drafted } from "@/lib/raise/docs/draft";
 import { evidenceView } from "@/lib/raise/docs/evidenceView";
-import { isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
+import { isRaiseDeckLanguagesEnabled, isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
+import { pickDeckLanguage } from "@/lib/raise/docs/deckLanguages";
+import { deckLanguageName } from "@/lib/raise/docs/language";
 import { kindLabel } from "@/lib/raise/docs/outlines";
 import { raiseDocHref } from "@/lib/raise/docs/paths";
 import { onlyRefresh, parseOps, reviseDeck, type ReviseDeps } from "@/lib/raise/docs/revise";
@@ -43,6 +45,8 @@ const RaiseDeckInput = z.object({
   /** draft, investor only */
   stage: z.enum(INVESTOR_STAGES).optional(),
   title: z.string().trim().max(L.title).optional(),
+  /** draft (RAISE_DECK_LANGUAGES_ENABLED): one of the brand's languages or English; left out, the brand's default. Ignored while off. */
+  language: z.string().trim().max(16).optional(),
   /** revise: the version Vizzy read. Needed for any change that names a slide by its place in it. */
   baseVersion: z.number().int().min(1).optional(),
   note: z.string().trim().max(L.note).optional(),
@@ -154,9 +158,12 @@ export async function authorRaiseDeck({ ctx, input, brief }: CanvasAuthorArgs, d
 
   if (req.mode === "draft") {
     if ((await countRaiseDocs(ctx, deps)) >= L.decks) return refused(409, "deck_limit");
+    // RAISE_DECK_LANGUAGES_ENABLED: a language the brand doesn't offer is refused with the ones it does, for Vizzy to say.
+    const pick = isRaiseDeckLanguagesEnabled() ? pickDeckLanguage(await getTenantById(ctx.tenantId).catch(() => null), req.language) : ({ ok: true, language: "en" } as const);
+    if (!pick.ok) return refused(400, "language_not_offered", [`language: ${CHAT_WORDS.languagesOffered(pick.offered.map((c) => deckLanguageName(c)))}`]);
     const r = await draftDeck(
       ctx,
-      { audience: req.audience!, stage: req.audience === "investor" ? req.stage : undefined, title: req.title, brief: clip(brief, 1500), by: "vizzy" },
+      { audience: req.audience!, stage: req.audience === "investor" ? req.stage : undefined, title: req.title, brief: clip(brief, 1500), by: "vizzy", language: pick.language },
       { db: deps.db, now: deps.now, ...deps.draft },
     );
     if (!r.ok) return refused(r.status, r.error, r.issues);

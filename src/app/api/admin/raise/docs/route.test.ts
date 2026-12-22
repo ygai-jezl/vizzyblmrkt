@@ -50,7 +50,7 @@ describe("/api/admin/raise/docs", () => {
     const list = await GET(req("GET"));
     expect(list.status).toBe(200);
     expect(list.headers.get("cache-control")).toBe("no-store");
-    expect(await list.json()).toEqual({ docs: [], granted: true, canMake: false, limit: 20 });
+    expect(await list.json()).toEqual({ docs: [], granted: true, canMake: false, limit: 20, languages: null });
     expect((await POST(req("POST", { audience: "investor" }))).status).toBe(403);
     session.getAdminContext.mockResolvedValue(admin);
     for (const body of [{ audience: "bank" }, { audience: "lender", brief: "x".repeat(1501) }, { audience: "investor", stage: "series_a" }, null]) {

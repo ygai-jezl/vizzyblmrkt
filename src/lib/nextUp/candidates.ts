@@ -45,6 +45,11 @@ export interface Candidate {
   slot?: PickSlot;
   /** A combine from the roadmap: the live articles that answer one question. */
   combine?: { pages: RepeatPair["pages"] };
+  /**
+   * From the roadmap: an entry one of the autopilot's runs of the last 30 days holds. Never offered;
+   * kept in its place only so Next up can say it passed it over, and why.
+   */
+  held?: true;
 }
 
 export interface CandidateDeps {

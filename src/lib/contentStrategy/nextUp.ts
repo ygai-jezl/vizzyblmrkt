@@ -69,11 +69,16 @@ export function skippedSlotQuestions(plan: Pick<ContentPlan, "slots">, exclude: 
  * whose slot is written, being written, no longer on the map, or had any of its picks skipped
  * lately (`exclude`: one of its questions, its combine or a refresh of its live article) is passed
  * over. `refreshes` are the freshness watch's candidates, matched by their live article.
+ *
+ * With `skipped` (the Learned list's skips alone; `exclude` also holds the questions of the
+ * autopilot's runs of the last 30 days), an entry held only by a run comes back marked `held`, in
+ * its place, so Next up can say why it passed it over; it is never offered. A combine isn't held
+ * by a run: the run that wrote the second article is often why it is needed.
  */
 export async function roadmapCandidates(
   ctx: TenantContext,
   plan: ContentPlan,
-  opts: { exclude: ReadonlySet<string>; refreshes: Candidate[]; max?: number; pairs?: readonly RepeatPairOfPlans[] },
+  opts: { exclude: ReadonlySet<string>; skipped?: ReadonlySet<string>; refreshes: Candidate[]; max?: number; pairs?: readonly RepeatPairOfPlans[] },
   deps: RoadmapDeps = {},
 ): Promise<Candidate[]> {
   const max = opts.max ?? MAX_ROADMAP;
@@ -88,16 +93,21 @@ export async function roadmapCandidates(
   const refreshOf = new Map<string, Candidate>(opts.refreshes.flatMap((c) => (c.refresh ? [[`p_${c.refresh.planId}`, c] as const] : [])));
   const out: Candidate[] = [];
   const seen = new Set<string>();
+  let offered = 0;
   const add = (c: Candidate) => {
     if (seen.has(c.questionId) || opts.exclude.has(c.questionId)) return;
     seen.add(c.questionId);
     out.push(c);
+    offered += 1;
   };
+  const skipped = opts.skipped ?? opts.exclude;
   for (const e of entries) {
-    if (out.length >= max) break;
+    if (offered >= max) break;
     const s = slots.get(e.slotId)!;
-    // One article per slot: a skip of any of its picks, or a run holding one of its questions, holds the slot.
-    if (isSlotSkipped(s, opts.exclude)) continue;
+    // One article per slot: a skip of any of its picks holds the slot, and so does a run holding
+    // one of its questions (with `skipped` given, that entry comes back marked, below).
+    if (isSlotSkipped(s, skipped)) continue;
+    const runHeld = opts.skipped !== undefined && isSlotSkipped(s, opts.exclude);
     // One article per slot (CONTENT_PLAN_ACTIONS_ENABLED): once one of a write's questions is planned
     // or drafted, its article is under way and briefed with the rest, so none is offered on its own.
     if (e.action === "write" && oneArticle && s.questionIds.some((id) => ["planned", "drafted"].includes(questions.get(id)?.state ?? ""))) continue;
@@ -111,7 +121,15 @@ export async function roadmapCandidates(
     const action = e.action === "combine" && live.length >= 2 && repeating.size < 2 ? "refresh" : e.action;
     const covered = action === e.action ? s.coveredBy : ownPages(s.coveredBy.flatMap((id) => (pages.has(id) ? [pages.get(id)!] : [])), here).map((p) => p.id);
     const slot = pickSlotOf(plan, s, { ...e, action });
-    const firstOpen = s.questionIds.map((id) => questions.get(id)).find((q) => q && q.state === "open" && !opts.exclude.has(q.id));
+    // Held by a run: what it would offer comes back marked, never offered (a combine isn't held).
+    const held = runHeld && action !== "combine";
+    const put = (c: Candidate) => {
+      if (!held) return add(c);
+      if (seen.has(c.questionId)) return;
+      seen.add(c.questionId);
+      out.push({ ...c, held: true });
+    };
+    const firstOpen = s.questionIds.map((id) => questions.get(id)).find((q) => q && q.state === "open" && !(held ? skipped : opts.exclude).has(q.id));
     const asCandidate = (q: NonNullable<typeof firstOpen>, closeTo?: CloseTo): Candidate => ({
       questionId: q.id,
       question: q.text,
@@ -127,22 +145,22 @@ export async function roadmapCandidates(
     if (action === "combine") {
       if (live.length < 2) continue;
       const combinePages: RepeatPair["pages"] = live.filter((p) => repeating.has(p.id)).map((p) => ({ title: titleOf(p), url: p.url, planId: p.planId, workspaceId: p.workspaceId }));
-      add({ questionId: combineId(s), question: s.title, subjectId: s.subjectIds[0] ?? "", subjectName: "two live articles", answered: 0, total: 0, lastArticleAt: null, focus: false, slot, combine: { pages: combinePages } });
+      put({ questionId: combineId(s), question: s.title, subjectId: s.subjectIds[0] ?? "", subjectName: "two live articles", answered: 0, total: 0, lastArticleAt: null, focus: false, slot, combine: { pages: combinePages } });
       continue;
     }
     if (action === "refresh") {
       const due = covered.map((id) => refreshOf.get(id)).find(Boolean);
       if (due) {
-        add({ ...due, slot });
+        put({ ...due, slot });
         continue;
       }
       const page = covered.map((id) => pages.get(id)).find((p) => p?.state === "live");
       if (firstOpen && page) {
-        add(asCandidate(firstOpen, { planId: page.planId, workspaceId: page.workspaceId, title: titleOf(page), url: page.url, liveAt: page.liveAt, sim: CLOSE_SIM }));
+        put(asCandidate(firstOpen, { planId: page.planId, workspaceId: page.workspaceId, title: titleOf(page), url: page.url, liveAt: page.liveAt, sim: CLOSE_SIM }));
         continue;
       }
     }
-    if (firstOpen) add(asCandidate(firstOpen));
+    if (firstOpen) put(asCandidate(firstOpen));
   }
   return out;
 }

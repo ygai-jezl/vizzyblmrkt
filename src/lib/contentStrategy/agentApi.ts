@@ -50,6 +50,7 @@ const PASSED_OVER_WORDS: Record<PassedOverReason, string> = {
   answered_live: "a live article already answers it",
   one_combine: "Next up takes one combine at a time",
   refresh_share: "Next up already has its refresh",
+  recent_article: "an article started in the last 30 days covers one of its questions",
 };
 
 export const NOTE =

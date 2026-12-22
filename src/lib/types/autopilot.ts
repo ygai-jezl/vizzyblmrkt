@@ -174,10 +174,11 @@ export interface RepeatPair {
 
 /**
  * Why Next up passed over an entry of the content plan: an article being written already covers
- * it, a live article answers it (both by the repeat check), it already took a combine, or it
- * already took the brand's share of refreshes.
+ * it, a live article answers it (both by the repeat check), it already took a combine, it already
+ * took the brand's share of refreshes, or an article the autopilot started in the last 30 days
+ * holds one of its questions.
  */
-export const PASSED_OVER_REASONS = ["being_written", "answered_live", "one_combine", "refresh_share"] as const;
+export const PASSED_OVER_REASONS = ["being_written", "answered_live", "one_combine", "refresh_share", "recent_article"] as const;
 export type PassedOverReason = (typeof PASSED_OVER_REASONS)[number];
 export interface PassedOver {
   slotId: string;

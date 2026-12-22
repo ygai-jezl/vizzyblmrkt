@@ -130,6 +130,14 @@ describe("saving a deck to Google Slides", () => {
     expect((await deckView(ACME, doc, { db, theme: { loadTenant: async () => null, logos: async () => [], fonts: async () => [] }, saveTarget: async () => ({ state: "none" }) })).copies).toHaveLength(1);
   });
 
+  it("names a deck in another language's file with no English word, as its last slide's footer", async () => {
+    const made = await createRaiseDoc(ACME, { audience: "investor", stage: "pre_seed", title: "Acme, pré-amorçage", slides: acmeSlides(), sources: [], outline: "investor_pre_seed", by: "usr_admin", note: "Premier jet.", language: "fr" }, { db, now: () => NOW });
+    if (!made.ok) throw new Error(made.error);
+    const res = await saveSlidesFromRequest(ACME, req(), made.value.id, { version: 1, connectionId: CONN }, deps());
+    expect(res.status).toBe(200);
+    expect(calls[0]!.json).toEqual({ title: "Acme, pré-amorçage, v1" });
+  });
+
   it("refuses a brand without the Raise kit, over its limit, another brand's deck and a version that isn't the current one", async () => {
     expect((await save({ version: 1, connectionId: CONN }, deps({ granted: async () => false }))).status).toBe(403);
     const limited = await save({ version: 1, connectionId: CONN }, deps({ limited: async () => true }));

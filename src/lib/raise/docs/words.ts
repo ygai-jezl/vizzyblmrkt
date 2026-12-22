@@ -1,4 +1,5 @@
 import type { MeasureKey } from "@/lib/metrics/measures";
+import { isEnglishDeck, joinInLanguage } from "./language";
 import type { LayoutKey, OutlineId, SectionKey, SourceLabel } from "./types";
 
 /**
@@ -414,9 +415,14 @@ export const PDF_WORDS = {
 export const SLIDES_WORDS = {
   button: "Save to Google Slides",
   title: "Before you save",
-  /** The file's name in Drive. */
-  fileName: (title: string, n: number) => `${title}, version ${n}`,
-  eachSave: (title: string, n: number) => `Each save makes a new file in your Drive named "${title}, version ${n}". YouGrow never changes it afterwards.`,
+  /**
+   * The file's name in Drive: "Acme seed, version 3". A deck in another language (its language,
+   * RAISE_DECK_LANGUAGES_ENABLED) has no English word in it, as its last slide's footer: "Acme, v3",
+   * joined with its language's own comma.
+   */
+  fileName: (title: string, n: number, language?: string) => (isEnglishDeck(language) ? `${title}, version ${n}` : joinInLanguage([title, `v${n}`], language!)),
+  eachSave: (title: string, n: number, language?: string) =>
+    `Each save makes a new file in your Drive named "${SLIDES_WORDS.fileName(title, n, language)}". YouGrow never changes it afterwards.`,
   /** Under eachSave: whose Drive, by the connection's Google account. */
   goesIn: (account: string) => `It goes in the Drive of ${account}.`,
   needs: (n: number) => `${n} ${n === 1 ? "slide still has" : "slides still have"} Needs. They go in each slide's speaker notes, not on the slide.`,

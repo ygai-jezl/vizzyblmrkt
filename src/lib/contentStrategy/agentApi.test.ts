@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MEANINGS } from "@/lib/metrics/meanings";
+import { forTenant } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { ContentPlanSchema } from "@/lib/types/contentStrategy";
@@ -83,6 +84,9 @@ describe("Vizzy's get_content_strategy", () => {
       ["2026-W49", "two live articles to combine", false],
     ]);
     expect(body.link).toBe("/admin/brand-kit/map?tab=plan");
+    await forTenant(A, db).nextUp.create("nu_ten_A", { picks: [], notOnMap: [], missing: [], candidates: 0, at: NOW.toISOString(), by: "person", passedOver: [{ slotId: "slt_aaaaaa03", reason: "one_combine" }] } as never);
+    const passed = (await agentContentStrategy(A, { db, now: () => NOW })).body as { nextWeeks: Array<Record<string, unknown>> };
+    expect(passed.nextWeeks[1]!.notInNextUp).toBe("Next up takes one combine at a time");
     // Two live articles written for different questions are no combine: Vizzy is told the refresh it reads as.
     db.seed("brand_map_pages", "p_plan2", { tenantId: "ten_A", kind: "article", title: "Audits, two", url: "https://a.example.com/2", state: "live", primaryRef: "q_aaaaaa03" } as never);
     const apart = (await agentContentStrategy(A, { db, now: () => NOW })).body as { nextWeeks: Array<Record<string, unknown>> };

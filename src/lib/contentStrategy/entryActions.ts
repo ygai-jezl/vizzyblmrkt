@@ -10,7 +10,7 @@ import { getContentPlan } from "@/lib/tenant/workspaceContent";
 import type { NextUpDoc } from "@/lib/types/autopilot";
 import type { BrandMapPage } from "@/lib/types/brandMapPage";
 import type { Tenant } from "@/lib/types/tenant";
-import type { RepeatPair } from "@/lib/types/autopilot";
+import type { PassedOverReason, RepeatPair } from "@/lib/types/autopilot";
 import { COMBINED_REASON, type ContentPlan, type ContentSlot, type RoadmapAction, type RoadmapEntry } from "@/lib/types/contentStrategy";
 import { pageRows, titleOf } from "./nextUp";
 import { questionsNow, type QuestionDeps, type QuestionNow } from "./questions";
@@ -84,7 +84,7 @@ export async function entriesNow(
   plan: Pick<ContentPlan, "slots">,
   entries: readonly Pick<RoadmapEntry, "slotId" | "action">[],
   deps: EntryDeps = {},
-): Promise<{ now: Map<string, EntryNow>; actions: Map<string, RoadmapAction>; inNextUp: Set<string> }> {
+): Promise<{ now: Map<string, EntryNow>; actions: Map<string, RoadmapAction>; inNextUp: Set<string>; passedOver: Map<string, PassedOverReason> }> {
   const slots = new Map(plan.slots.map((s) => [s.id, s] as const));
   const mine = entries.flatMap((e) => (slots.has(e.slotId) ? [{ entry: e, slot: slots.get(e.slotId)! }] : []));
   const [questions, pages, skips, nextUp] = await Promise.all([
@@ -104,7 +104,7 @@ export async function entriesNow(
       if (one.action !== entry.action) actions.set(slot.id, one.action);
     }),
   );
-  return { now, actions, inNextUp: slotsInNextUp(nextUp) };
+  return { now, actions, inNextUp: slotsInNextUp(nextUp), passedOver: new Map((nextUp?.passedOver ?? []).map((p) => [p.slotId, p.reason] as const)) };
 }
 
 /** The slots Next up's current picks fill. Pure. */

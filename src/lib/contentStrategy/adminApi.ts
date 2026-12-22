@@ -6,6 +6,7 @@ import { brandMapAdmin, brandMapReader } from "@/lib/brandMap/adminApi";
 import { isoWeekOf } from "@/lib/connectors/period";
 import { forTenant, isRateLimited } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import type { PassedOverReason } from "@/lib/types/autopilot";
 import {
   COMBINED_REASON,
   NOT_ARTICLE_KINDS,
@@ -71,6 +72,8 @@ export interface ViewEntry {
   now?: EntryNow;
   /** One of Next up's current picks fills this slot. */
   inNextUp?: boolean;
+  /** Why Next up passed over this entry on its way to the ones it took, when it did. */
+  passedOver?: PassedOverReason;
 }
 
 export interface ViewPillar {
@@ -239,6 +242,7 @@ export async function planView(ctx: TenantContext, deps: ViewDeps = {}): Promise
           // A combine lists just the articles that repeat each other.
           live: now?.status === "combine" ? now.pages.map((c) => ({ title: c.title, url: c.url })) : s.coveredBy.flatMap((p) => (pages.has(p) ? [pages.get(p)!] : [])),
           ...(now ? { now, inNextUp: standing!.inNextUp.has(s.id) } : {}),
+          ...(now && !standing!.inNextUp.has(s.id) && standing!.passedOver.has(s.id) ? { passedOver: standing!.passedOver.get(s.id)! } : {}),
         },
       ];
     }),

@@ -1,6 +1,7 @@
 import { errorText } from "@/components/admin/connect/api";
 import type { ViewPillar } from "@/lib/contentStrategy/adminApi";
 import type { EntryNow } from "@/lib/contentStrategy/entryActions";
+import type { PassedOverReason } from "@/lib/types/autopilot";
 
 /**
  * What the Content plan section says (Brand › Brand map › Strategy). Client safe. The help page
@@ -78,6 +79,14 @@ export const THIS_WEEK = "This week";
 export const NEXT_UP_FROM_PLAN = "3 of every 4 picks come from your content plan.";
 export const SEE_THE_PLAN = "See the plan";
 export const IN_NEXT_UP = "In Next up";
+
+/** Why Next up passed over an entry on its way to the ones it took (it takes the plan in order). */
+export const PASSED_OVER: Record<PassedOverReason, string> = {
+  being_written: "Not in Next up: an article being written already covers this.",
+  answered_live: "Not in Next up: a live article already answers this.",
+  one_combine: "Not in Next up: Next up takes one combine at a time.",
+  refresh_share: "Not in Next up: Next up already has its refresh.",
+};
 export const NO_PROGRAMME_SAID = "To write it, first make a programme for your articles.";
 export const OPEN_CONTENT = "Open Content";
 export const WRITE_IT = "Write it";

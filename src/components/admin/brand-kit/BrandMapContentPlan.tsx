@@ -10,6 +10,7 @@ import {
   ENTRY_STATUS,
   GO_TO_NEXT_UP,
   IN_NEXT_UP,
+  PASSED_OVER,
   NEXT_UP_CHANGED_EVENT,
   NOT_ARTICLES_LABEL,
   PLAN_APPROVED_CHOOSING_NOTE,
@@ -267,6 +268,7 @@ export function BrandMapContentPlan({ canEdit, programmes = null }: { canEdit: b
           </button>
         ) : null}
       </div>
+      {e.passedOver && !e.inNextUp ? <p className={HINT}>{PASSED_OVER[e.passedOver]}</p> : null}
       {e.why.length ? <p className={`${acting ? "" : "pl-14 "}${HINT}`}>{e.why.slice(0, 3).join(" · ")}</p> : null}
       {e.live.length && e.action !== "write" && e.now?.status !== "combine" ? (
         <p className={`${acting ? "" : "pl-14 "}${HINT}`}>

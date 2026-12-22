@@ -2,6 +2,7 @@ import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasConte
 import { meaningsOf, numberKeys } from "@/lib/metrics/meanings";
 import { isRateLimited, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
+import type { PassedOverReason } from "@/lib/types/autopilot";
 import { CONTENT_STAGES, NOT_ARTICLE_KINDS, PAGE_KIND_LABEL } from "@/lib/types/contentStrategy";
 import { livePages, nextEntries, pillarSummary, thisWeekOf } from "./adminApi";
 import { isContentPlanActionsEnabled, isContentStrategyChatEnabled } from "./flags";
@@ -41,6 +42,14 @@ const STATUS_WORDS: Record<EntryNow["status"], string> = {
   combined: "combined",
   skipped: "skipped for now",
   gone: "no longer on the brand map",
+};
+
+/** Why Next up passed over an entry on its way to the ones it took, as Vizzy is told it. */
+const PASSED_OVER_WORDS: Record<PassedOverReason, string> = {
+  being_written: "an article being written already covers it",
+  answered_live: "a live article already answers it",
+  one_combine: "Next up takes one combine at a time",
+  refresh_share: "Next up already has its refresh",
 };
 
 export const NOTE =
@@ -119,6 +128,7 @@ export async function agentContentStrategy(ctx: TenantContext, deps: { db?: Fire
           why: slotWhy(s, p ? { name: p.name, live: p.live } : null, plan.rules.funnel),
           ...(e.action !== "write" ? { liveArticles: now?.status === "combine" ? now.pages.map((c) => ({ title: c.title, url: c.url })) : s.coveredBy.flatMap((id) => (pages.has(id) ? [pages.get(id)!] : [])) } : {}),
           ...(standing?.now.has(s.id) ? { status: STATUS_WORDS[standing.now.get(s.id)!.status], inNextUp: standing.inNextUp.has(s.id) } : {}),
+          ...(standing?.now.has(s.id) && !standing.inNextUp.has(s.id) && standing.passedOver.has(s.id) ? { notInNextUp: PASSED_OVER_WORDS[standing.passedOver.get(s.id)!] } : {}),
         },
       ];
     }),

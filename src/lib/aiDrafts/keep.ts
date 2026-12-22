@@ -99,7 +99,10 @@ export async function keepDraft(ctx: TenantContext, args: KeepArgs, deps: DraftD
     const at = nowIso(deps);
     const original: AiDraftVersion = { parts, at, by: byOf(ctx), userId: ctx.userId ?? null, made: args.made };
     if (bytes(original) > RECORD_BYTES / 4) {
+      // The record's older version is no longer what the team sees, so it must not pair with the
+      // next final: the record goes, and this draft stays unanswered.
       console.warn(`[ai-drafts] a draft too long to keep was left out kind=${args.kind}`);
+      await forgetDraft(ctx, args.id, deps);
       return false;
     }
     const ids: Partial<Record<(typeof IDS)[number], string>> = {};

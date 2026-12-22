@@ -2035,7 +2035,10 @@ export const ONTOLOGY: readonly OntologyType[] = [
         { ...LAUNCH_DELETE, when: "a launch's drafts go with it, on either journey engine" },
         brandPath("deleteContentPlan", WORKSPACE_CONTENT, "a content plan's drafts go with it"),
       ],
-      gaps: ["a product journey is archived, never deleted, so its draft stays as the journey does"],
+      gaps: [
+        "a product journey is archived, never deleted, so its draft stays as the journey does",
+        "a suggested angle is kept before any plan exists, so it has no plan to go with and goes only with the brand",
+      ],
     },
     export: { none: NOT_PERSONAL },
     search: { none: "earlier copies of a journey's or a plan's words; the thing itself is searched" },

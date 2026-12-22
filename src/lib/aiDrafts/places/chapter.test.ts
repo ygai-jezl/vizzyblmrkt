@@ -72,6 +72,18 @@ describe("an eBook chapter the AI wrote", () => {
     expect(counts).toEqual({ edited: 1 });
   });
 
+  it("is never paired by a studio chat turn, which only forgets the chapters it took out", async () => {
+    const db = new FakeFirestore();
+    await write(db, "c1");
+    await write(db, "c2");
+    // A confirm saved while the chat turn ran: the turn's own before is older than it.
+    const before = book([chapter("c1", "generated", AI_BODY), chapter("c2", "generated", AI_BODY)]);
+    const after = book([chapter("c1", "confirmed", TEAM_BODY)]);
+    expect(await settleChapters(person, { planId: PLAN, before, after, onlyForget: true }, deps(db))).toEqual({ paired: 0, forgotten: 1 });
+    expect((await readDraft(person, chapterDraftId(PLAN, "c1"), { db }))!.pairs).toEqual([]);
+    expect(db.raw("ai_drafts", chapterDraftId(PLAN, "c2"))).toBeUndefined();
+  });
+
   it("loses its record when the chapter is taken out, even with the switch off", async () => {
     const db = new FakeFirestore();
     await write(db, "c1");

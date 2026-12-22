@@ -37,7 +37,7 @@ export async function noteChapterChatEdits(ctx: TenantContext, args: { planId: s
  */
 export async function settleChapters(
   ctx: TenantContext,
-  args: { planId: string; before: EbookDoc | null | undefined; after: EbookDoc | null; keptBefore?: string },
+  args: { planId: string; before: EbookDoc | null | undefined; after: EbookDoc | null; keptBefore?: string; onlyForget?: boolean },
   deps: DraftDeps = {},
 ): Promise<{ paired: number; forgotten: number }> {
   let paired = 0;
@@ -51,7 +51,7 @@ export async function settleChapters(
       await forgetDraft(ctx, chapterDraftId(args.planId, id), deps);
       forgotten += 1;
     }
-    if (!isAiDraftsKeptEnabled()) return { paired, forgotten };
+    if (!isAiDraftsKeptEnabled() || args.onlyForget) return { paired, forgotten };
     for (const c of args.after.chapters) {
       if (c.status !== "confirmed" || was.get(c.id) === "confirmed") continue;
       const pair = await pairDraft(ctx, { id: chapterDraftId(args.planId, c.id), parts: () => chapterParts(c), trigger: "confirm", ...(args.keptBefore ? { keptBefore: args.keptBefore } : {}) }, deps);

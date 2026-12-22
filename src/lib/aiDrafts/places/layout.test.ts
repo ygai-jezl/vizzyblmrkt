@@ -18,6 +18,8 @@ const TENANT = "ten_A";
 const WS = "ws_1";
 const PLAN = "plan_1";
 const T = "2026-12-22T10:00:00.000Z";
+/** When the plan was saved approved: after the layout was kept, as in the app. */
+const SAVED = "2026-12-22T11:00:00.000Z";
 const person: TenantContext = { tenantId: TENANT, region: "us", source: "idtoken", userId: "uid_1" };
 /** The stamp the layout route counts made with, read with the learning loops on. */
 const stampOf = async () => (await learnedFor(person, "email_layout")).stamp as LoopStamp;
@@ -36,7 +38,7 @@ const AI: EmailLayout = {
 /** The team moved the button above the copy and took the divider out. */
 const TEAMS: EmailLayout = { blocks: [AI.blocks[0]!, AI.blocks[2]!, AI.blocks[1]!, AI.blocks[4]!] } as EmailLayout;
 
-function plan(status: string, layout: EmailLayout | null): ContentPlan {
+function plan(status: string, layout: EmailLayout | null, updatedAt = SAVED): ContentPlan {
   return ContentPlanSchema.parse({
     id: PLAN,
     tenantId: TENANT,
@@ -48,7 +50,7 @@ function plan(status: string, layout: EmailLayout | null): ContentPlan {
     topology: {},
     graph: { nodes: [{ id: "em", type: "email", channel: "newsletter", role: "Email", position: { x: 0, y: 0 }, status, subject: "Bread", body: "Come early.", layout }], edges: [] },
     createdAt: T,
-    updatedAt: T,
+    updatedAt,
   });
 }
 const keep = async (db: FakeFirestore) =>
@@ -62,10 +64,10 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("layoutParts", () => {
-  it("reads each block by its id, with its words and links, never its colours", () => {
+  it("reads each block by its id, with its words and links, never its colours, and the copy block by its place only", () => {
     expect(layoutParts(AI)).toEqual([
       { key: "block:b_head", kind: "heading", text: "Fresh bread at seven" },
-      { key: "block:b_copy", kind: "text", text: "Come early for the sourdough." },
+      { key: "block:b_copy", kind: "text", text: "" },
       { key: "block:b_btn", kind: "button", text: "See the menu https://hearth.example.com/menu" },
       { key: "block:b_line", kind: "divider", text: "" },
       { key: "block:b_foot", kind: "footer", text: "You signed up at the counter." },
@@ -88,6 +90,23 @@ describe("an email layout the AI made", () => {
     expect(await pairApprovedLayouts(person, { before: plan("generated", TEAMS), after: plan("approved", TEAMS) }, deps(db))).toBe(0);
     const counts = (sumWeek(db, TENANT, loopWeekOf(new Date())) as { c: Record<string, Record<string, { v0: { none: Record<string, number> } }>> }).c.email_layout!.email_layout!.v0.none;
     expect(counts).toEqual({ edited: 1 });
+  });
+
+  it("counts it kept when only the email's own copy was rewritten, by Regenerate or by hand", async () => {
+    const db = new FakeFirestore();
+    await keep(db);
+    const rewritten = { blocks: AI.blocks.map((b) => (b.id === "b_copy" ? { ...b, html: "<p>Doors open at seven, come for the sourdough.</p>" } : b)) } as EmailLayout;
+    expect(await pairApprovedLayouts(person, { before: plan("generated", rewritten), after: plan("approved", rewritten) }, deps(db))).toBe(1);
+    const counts = (sumWeek(db, TENANT, loopWeekOf(new Date())) as { c: Record<string, Record<string, { v0: { none: Record<string, number> } }>> }).c.email_layout!.email_layout!.v0.none;
+    expect(counts).toEqual({ kept: 1 });
+  });
+
+  it("waits when the layout was made again after the approval was saved", async () => {
+    const db = new FakeFirestore();
+    await keep(db);
+    const early = "2026-12-22T09:00:00.000Z";
+    expect(await pairApprovedLayouts(person, { before: plan("generated", AI, early), after: plan("approved", AI, early) }, deps(db))).toBe(0);
+    expect((await readDraft(person, layoutDraftId(PLAN, "em"), { db }))!.pairs).toEqual([]);
   });
 
   it("stays unanswered when the email was approved without any of its blocks, or with no layout", async () => {

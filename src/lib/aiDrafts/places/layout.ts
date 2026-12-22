@@ -7,10 +7,15 @@ import { layoutDraftId, type DraftPart } from "@/lib/types/aiDraft";
 import { isAiDraftsKeptEnabled } from "../flags";
 import { pairDraft, type DraftDeps } from "../keep";
 
-/** A block's words and links: what a person reads or clicks, never its colours or sizes. */
+/**
+ * A block's words and links: what a person reads or clicks, never its colours or sizes. The copy
+ * block (role "copy") holds the email's own body, which Regenerate or a person rewrites under the
+ * email's kind, so only where it sits counts here, never its words.
+ */
 function blockText(b: EmailBlock): string {
   switch (b.kind) {
     case "text":
+      return b.role === "copy" ? "" : toPlainText(b.html, "html");
     case "heading":
       return toPlainText(b.html, "html");
     case "image":
@@ -28,7 +33,8 @@ function blockText(b: EmailBlock): string {
 
 /**
  * An email layout as parts (Work task 56): each block by its id, in order, with its words and
- * links, so a block moved reads as moved and a divider taken out as removed. Pure.
+ * links (the copy block's place only), so a block moved reads as moved and a divider taken out as
+ * removed. Pure.
  */
 export function layoutParts(layout: Pick<EmailLayout, "blocks">): DraftPart[] {
   return layout.blocks.map((b) => ({ key: `block:${b.id}`, kind: b.kind, text: blockText(b) }));

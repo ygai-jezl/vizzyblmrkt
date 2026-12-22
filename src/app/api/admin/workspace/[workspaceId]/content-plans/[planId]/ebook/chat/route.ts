@@ -124,7 +124,9 @@ export async function POST(req: Request, { params }: RouteParams) {
           // The chapters whose words it changed note one more chat edit, and a chapter it took out loses its record (AI_DRAFTS_KEPT_ENABLED).
           if (saved) {
             await noteChapterChatEdits(ctx, { planId, ops });
-            await settleChapters(ctx, { planId, before: plan.ebookDraft, after: saved });
+            // The chat never confirms a chapter, and its before is read as the turn began: it only
+            // forgets the chapters it took out, so a confirm saved meanwhile pairs at its own PATCH.
+            await settleChapters(ctx, { planId, before: plan.ebookDraft, after: saved, onlyForget: true });
           }
           // AI credits: a change Vizzy made and that was saved counts once; a reply with no change costs nothing.
           if (saved) await countAction(ctx, "ebook_change");

@@ -15,10 +15,12 @@ import { layoutParts } from "./places/layout";
 import { keepResearch, pairResearch } from "./places/research";
 import { keepWorkflow, pairScheduledWorkflow } from "./places/workflow";
 
-// The nine places a draft is kept (Work task 56), walked once each the way their routes call them:
+// The nine places a draft is kept (Work task 56), walked once each through the functions their
+// routes call, with the id, kind and trigger each route uses, and each final saved after its draft:
 // with drafts kept, one record each, paired once at its final moment, and one kept or edited count
 // for each kind a pair counts (Vizzy's two canvas kinds count through the agent record instead).
-// With the switch off, nothing at all. Made up Hearth Bakery.
+// With the switch off, nothing here keeps or counts; each route's own test checks it answers as
+// before. Made up Hearth Bakery.
 
 const TENANT = "ten_A";
 const WS = "ws_1";
@@ -50,7 +52,8 @@ const ANGLE = "Bread that keeps a week starts with a slow starter.";
 const PLACES: Record<AiDraftKind, (db: FakeFirestore) => Promise<unknown>> = {
   journeys: async (db) => {
     await keepDraft(person, { id: lifecycleDraftId("jr_gen"), kind: "journeys", parts: EMAILS, made: await stampOf("journeys"), journeyId: "jr_gen" }, deps(db));
-    await pairDraft(person, { id: lifecycleDraftId("jr_gen"), parts: EMAILS, trigger: "publish", keptBefore: after() }, deps(db));
+    const published = EMAILS.map((p) => (p.kind === "subject" ? { ...p, text: "Welcome to Hearth Bakery" } : p));
+    await pairDraft(person, { id: lifecycleDraftId("jr_gen"), parts: published, trigger: "publish", keptBefore: after() }, deps(db));
   },
   "canvas.lifecycle": async (db) => {
     await keepDraft(vizzy, { id: lifecycleDraftId("jr_vz"), kind: "canvas.lifecycle", parts: EMAILS, made: await stampOf("canvas.lifecycle"), journeyId: "jr_vz" }, deps(db));
@@ -112,6 +115,7 @@ describe("the nine places a draft is kept", () => {
       expect(kept + edited, kind).toBe(COUNTED_HERE[kind] ? 1 : 0);
     }
     // What the team changed reads as an edit, and what it used as made reads as kept.
+    expect(countsOf(db, "journeys")).toEqual({ edited: 1 });
     expect(countsOf(db, "content_angle")).toEqual({ kept: 1 });
     expect(countsOf(db, "email_layout")).toEqual({ kept: 1 });
   });

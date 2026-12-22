@@ -17,6 +17,8 @@ const TENANT = "ten_A";
 const WS = "ws_1";
 const PLAN = "plan_1";
 const T = "2026-12-22T10:00:00.000Z";
+/** When the plan was saved approved: after the research was kept, as in the app. */
+const SAVED = "2026-12-22T11:00:00.000Z";
 const person: TenantContext = { tenantId: TENANT, region: "us", source: "idtoken", userId: "uid_1" };
 const autopilot: TenantContext = { tenantId: TENANT, region: "us", source: "system" };
 let clock = 0;
@@ -54,7 +56,7 @@ function plan(status: string, blog: BlogBrief): ContentPlan {
     blog,
     graph: { nodes: [{ id: "hub", type: "hub", channel: "blog", role: "Hub: Blog", position: { x: 0, y: 0 }, status, body: APPROVED_ARTICLE }], edges: [] },
     createdAt: T,
-    updatedAt: T,
+    updatedAt: SAVED,
   });
 }
 async function research(db: FakeFirestore, ctx = person, kind: "blog_research" | "autopilot_research" = "blog_research") {

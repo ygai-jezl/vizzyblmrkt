@@ -61,6 +61,15 @@ describe("the wizard's suggested angle", () => {
     expect(await pairsOf(second.draftId)).toEqual([expect.objectContaining({ trigger: "create", measures: expect.objectContaining({ changed: 1, keptAsMade: false }) })]);
   });
 
+  it("a Suggest another that fails leaves the angle showing for Create, not turned down", async () => {
+    const { draftId } = (await (await ask()).json()) as { draftId: string };
+    suggest.suggestAngle.mockResolvedValueOnce({ ok: false, error: "model_unavailable", status: 502 });
+    expect((await ask({ previous: ANGLE, draftId })).status).toBe(502);
+    expect(await pairsOf(draftId)).toEqual([]);
+    expect((await make(ANGLE, { angleDraftId: draftId })).status).toBe(200);
+    expect(await pairsOf(draftId)).toEqual([expect.objectContaining({ trigger: "create", measures: expect.objectContaining({ keptAsMade: true }) })]);
+  });
+
   it("creates as before with no id, an id of another shape, or the switch off", async () => {
     const { draftId } = (await (await ask()).json()) as { draftId: string };
     expect((await make(ANGLE)).status).toBe(200);

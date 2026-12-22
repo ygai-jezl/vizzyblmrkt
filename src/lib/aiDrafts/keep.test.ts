@@ -136,4 +136,11 @@ describe("what a pair answers, and a record's size", () => {
     expect(await readDraft(person, ID, deps())).toBeNull();
     expect(RECORD_BYTES).toBeLessThan(1_048_576);
   });
+
+  it("drops the older version when a new one is too long to keep, so the next publish pairs nothing the team didn't see", async () => {
+    expect(await keepDraft(person, { id: ID, kind: "journeys", parts: AI, made: null }, deps())).toBe(true);
+    expect(await keepDraft(person, { id: ID, kind: "journeys", parts: [p("email:i1:body", "word ".repeat(60_000))], made: null }, deps())).toBe(false);
+    expect(await readDraft(person, ID, deps())).toBeNull();
+    expect(await pairDraft(person, { id: ID, parts: AI, trigger: "publish" }, deps())).toBeNull();
+  });
 });

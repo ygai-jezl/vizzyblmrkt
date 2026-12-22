@@ -173,6 +173,22 @@ describe("the roadmap's next open entries as candidates", () => {
     expect(out.some((c) => c.combine)).toBe(false);
   });
 
+  it("never combines a pair on a slot about another question, and refreshes that slot's own article", async () => {
+    // A plan made before the rule: the tracking pair also landed on the audit slot, which holds
+    // its own live article.
+    const db = await seeded();
+    db.seed("brand_map_pages", "p_plan3", page("p_plan3", { primaryRef: "q_aaaaaa04", title: "Running an audit" }) as never);
+    const pairs = [{ question: "What is AI visibility tracking?", pages: PAIRS[0]!.pages }];
+    const stored = ContentPlanSchema.parse({ ...PLAN, slots: [PLAN.slots[0]!, PLAN.slots[1]!, { ...PLAN.slots[2]!, kind: "combine", coveredBy: ["p_plan1", "p_plan2", "p_plan3"] }], roadmap: [PLAN.roadmap[0]!, PLAN.roadmap[1]!, { week: "2026-W49", slotId: "slt_aaaaaa03", action: "combine" }] });
+    const due = (n: number) => cand(`refresh:plan${n}`, { refresh: { planId: `plan${n}`, workspaceId: "ws1", reasons: [] }, subjectName: "a live article" });
+    const out = await roadmapCandidates(A, stored, { exclude: new Set(), refreshes: [due(1), due(3)], pairs }, { db });
+    expect(out.map((c) => [c.questionId, c.slot?.id, c.slot?.action])).toEqual([
+      ["combine:q_aaaaaa01", "slt_aaaaaa01", "combine"],
+      ["q_aaaaaa03", "slt_aaaaaa02", "write"],
+      ["refresh:plan3", "slt_aaaaaa03", "refresh"],
+    ]);
+  });
+
   it("uses the freshness watch's candidate for a due article, and passes over what was skipped", async () => {
     const db = await seeded();
     const due = cand("refresh:plan3", { refresh: { planId: "plan3", workspaceId: "ws1", reasons: [] }, subjectName: "a live article" });

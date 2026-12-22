@@ -471,8 +471,9 @@ export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnab
             and keeps part of each month for live articles: a <strong>Refresh</strong> for one due a refresh or missing some
             of its slot&apos;s questions, and a <strong>Combine</strong> where two live articles answer one question, so you
             keep one and fold the other in. Two articles count as answering one question when they were written for the same
-            main question, or Next up found them saying the same thing. Live articles that answer different questions of one
-            slot are no combine: the slot gets a <strong>Refresh</strong> while one of its questions is still open.
+            main question, or Next up found them saying the same thing. The combine sits on the slot that holds that
+            question, never on another slot. Live articles that answer different questions of one slot are no combine: the
+            slot gets a <strong>Refresh</strong> while one of its questions is still open.
           </P>
           <P>
             <strong>{NOT_ARTICLES_LABEL}</strong> lists slots that need a tool page, such as a free checker, or a video.

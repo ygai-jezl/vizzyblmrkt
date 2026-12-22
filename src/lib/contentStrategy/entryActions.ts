@@ -14,7 +14,7 @@ import type { PassedOverReason, RepeatPair } from "@/lib/types/autopilot";
 import { COMBINED_REASON, type ContentPlan, type ContentSlot, type RoadmapAction, type RoadmapEntry } from "@/lib/types/contentStrategy";
 import { pageRows, titleOf } from "./nextUp";
 import { questionsNow, type QuestionDeps, type QuestionNow } from "./questions";
-import { combineId, isSlotSkipped, repeatingPages } from "./roadmap";
+import { combineId, isSlotSkipped, ownPages, ownQuestions, repeatingPages } from "./roadmap";
 
 /**
  * From plan to article (CONTENT_PLAN_ACTIONS_ENABLED): where each coming roadmap entry stands now,
@@ -127,7 +127,7 @@ type Read = {
  */
 async function oneNow(ctx: TenantContext, planned: RoadmapAction, slot: ContentSlot, read: Read, deps: EntryDeps): Promise<{ now: EntryNow; action: RoadmapAction } | null> {
   const as = (now: EntryNow, action: RoadmapAction = planned) => ({ now, action });
-  const rows = slot.coveredBy.flatMap((id) => (read.pages.has(id) ? [read.pages.get(id)!] : []));
+  let rows = slot.coveredBy.flatMap((id) => (read.pages.has(id) ? [read.pages.get(id)!] : []));
   let action = planned;
   if (action === "combine") {
     if (read.skips.combined.has(combineId(slot))) return as({ status: "combined" });
@@ -135,15 +135,20 @@ async function oneNow(ctx: TenantContext, planned: RoadmapAction, slot: ContentS
     if (!rows.length) return null;
     const live = rows.filter((p) => p.state === "live");
     if (live.length < 2) return as(live[0] ? { status: "live", url: live[0].url } : { status: "gone" });
-    const repeating = new Set(repeatingPages(live, read.pairs));
+    // Only a repeat of the slot's own question: a plan made before this rule could hold a repeat
+    // pair on a slot about another question.
+    const here = ownQuestions(slot.questionIds, (id) => read.questions.get(id)?.text);
+    const repeating = new Set(repeatingPages(live, read.pairs, here));
     if (repeating.size >= 2) {
       const pages = live.filter((p) => repeating.has(p.id)).slice(0, 4);
       return as({ status: "combine", pages: pages.map((p) => ({ title: titleOf(p), url: p.url, planId: p.planId, workspaceId: p.workspaceId, liveAt: p.liveAt })) });
     }
     // A plan made before the combine rule: its live articles answer different questions of the
-    // slot, so the slot is covered. An open question left is added to its live article, as a
-    // refresh does; with none, there is nothing to do.
-    if (!slot.questionIds.some((id) => read.questions.get(id)?.state === "open")) return as({ status: "live", url: live[0]!.url }, "refresh");
+    // slot, so the slot is covered. An open question left is added to the slot's own live article,
+    // as a refresh does; with none, there is nothing to do.
+    rows = ownPages(rows, here);
+    const own = ownPages(live, here)[0]!;
+    if (!slot.questionIds.some((id) => read.questions.get(id)?.state === "open")) return as({ status: "live", url: own.url }, "refresh");
     action = "refresh";
   }
   if (isSlotSkipped(slot, read.skips.skipped)) return as({ status: "skipped" }, action);

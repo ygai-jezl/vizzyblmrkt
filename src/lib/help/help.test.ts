@@ -99,14 +99,15 @@ import { PRESS_LEFT_OUT_TITLE, PRESS_SOURCES_TITLE, PRESS_TITLE, READ_FIGURE_FOU
 import { NEWER_SOURCE_EXAMPLE, newerSourceDetail } from "@/lib/content/blog/newerSourceReason";
 import { watchByPlanText } from "@/lib/plans/catalog";
 import { changeWords, lookWords, WORK_COPY } from "@/lib/work/screenWords";
-import { alreadyAddedLine } from "@/lib/work/suggestion";
+import { DRAFT_DAYS } from "@/lib/work/draft";
+import { alreadyAddedLine, SUGGESTION_DAYS } from "@/lib/work/suggestion";
 import { HOW_IT_WENT_WORDS } from "@/components/admin/brand-kit/strategyMessages";
 import { SUGGEST_WORDS, basedOnLine, cantSeeLine } from "@/lib/brandStrategy/suggestRules";
 import { KEY_CALL_LIMIT, KEY_CALL_ORG_LIMIT } from "@/lib/work/keys/http";
 import { AGENT_WAITING_MAX, KEY_LIST_LIMIT, KEY_LIST_MAX, KEY_LIST_ORG_LIMIT, KEY_WRITE_LIMIT, PLAN_PART_CHARS } from "@/lib/work/keyTools";
 import { connectLines, keyExpiryWords, workKeyUrls } from "@/lib/work/keys/screenWords";
 import { WORK_KEY_APPS, WORK_KEY_LIMITS, WORK_KEY_SCAN_PATTERN } from "@/lib/work/keys/types";
-import { KEY_CALL_MESSAGES, WORK_KEY_LINES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
+import { agentWaitingExpiryLine, KEY_CALL_MESSAGES, WORK_KEY_LINES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
 import { agentSuggestionOtherRegion } from "@/lib/work/screenWords";
 import { WORK_LIMITS } from "@/lib/work/types";
 import { WORK_MESSAGES } from "@/lib/work/words";
@@ -2591,6 +2592,9 @@ describe("Use Work from Claude Code, Cursor or a script (WORK_KEYS_ENABLED)", ()
     // Screen 7c: a suggestion for another region, and a full Review.
     expect(text).toContain(`"${agentSuggestionOtherRegion("Lumen Docs", "Lumen Notes")}"`);
     expect(text).toContain(`"${KEY_CALL_MESSAGES.suggestions_waiting}"`);
+    // Review shows every one the limit counts, and one past its expiry leaves both (Work task 41).
+    expect(text).toContain("Review shows every one of them.");
+    expect(text).toContain(agentWaitingExpiryLine(SUGGESTION_DAYS, DRAFT_DAYS));
     // An expiring key's row says how many days it has left, as keyExpiryWords gives it, not a date.
     const expiring = keyExpiryWords({ state: "expiring", expiresAt: "2026-12-02T09:00:00.000Z", expiresDay: "2026-12-02", revokedAt: null, revokedBy: null, revokedWhyLabel: null, stopped: null }, new Date("2026-11-26T09:00:00.000Z"));
     expect(expiring).toEqual({ text: "expires in 6 days", tone: "amber" });

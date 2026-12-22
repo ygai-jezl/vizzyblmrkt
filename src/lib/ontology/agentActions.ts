@@ -62,25 +62,11 @@ export async function listOpenAgentActions(
 }
 
 /**
- * How many of one action are open from one agent in the brand: an equality only count (action,
- * state proposed, agent), which single field indexes serve. Ones past their expiry still count
- * until the sweep declines them, so a cap read from it errs strict. For a coding agent's caps on
- * what waits in Review (K's Work slice): 10 suggestions and 10 drafted decisions a brand.
- */
-export async function countOpenAgentActions(ctx: TenantContext, opts: { action: string; agent: AgentAction["agent"]; db?: FirestoreLike }): Promise<number> {
-  return forTenant(ctx, opts.db).agentActions.count([
-    ["action", "==", opts.action],
-    ["state", "==", "proposed"],
-    ["agent", "==", opts.agent],
-  ]);
-}
-
-/**
  * One agent's open actions of one kind in the brand, newest first: an equality only read (action,
  * state proposed, agent), which single field indexes serve, sorted in memory. Ones past their
  * expiry are left out. For Review's From your coding agents (K's Work slice), which reads coding
- * agents' suggestions and drafts apart from Vizzy's, so neither crowds the other out; the caps keep
- * at most 10 of each waiting a brand, so a small page holds them all.
+ * agents' suggestions and drafts apart from Vizzy's, so neither crowds the other out. Work reads
+ * it through src/lib/work/waiting.ts, the one list its limit of 10 a brand and Review both count.
  */
 export async function listOpenAgentActionsFrom(
   ctx: TenantContext,

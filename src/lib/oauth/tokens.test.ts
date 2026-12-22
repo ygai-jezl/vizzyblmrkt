@@ -404,6 +404,7 @@ describe("handing a token back", () => {
     later(SIGN_IN_LIMITS.raceMs + 1_000);
     expect(await errorOf(await refresh(replay))).toBe("invalid_grant");
     expect(lines.some((l) => l.event === "oauth_refresh_reused")).toBe(false);
+    expect(lines.find((l) => l.event === "oauth_refresh_reused_ended")).toMatchObject({ keyId: key!.id, server: "sites" });
     expect(await getWorkKey(key!.id, w.control)).toMatchObject({ revokedAt: null });
     expect(await call(two.access_token)).toMatchObject({ ok: true });
     await pairOf(await refresh(two.refresh_token));

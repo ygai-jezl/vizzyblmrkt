@@ -271,6 +271,7 @@ export async function tokenAnswer(req: Request, deps: TokenDeps = {}): Promise<R
     if (use.state === "reused") {
       if (await endedAlready(use.token, deps)) {
         await deleteOAuthToken(fingerprint(refresh), deps.db);
+        log({ severity: "INFO", message: "[oauth] ended refresh token came back", event: "oauth_refresh_reused_ended", keyId: use.token.grantId, server: use.token.server });
         return oauthError("invalid_grant", "The refresh token has ended. Sign in again.");
       }
       await endStolen(use.token.grantId, now, deps);
@@ -281,7 +282,10 @@ export async function tokenAnswer(req: Request, deps: TokenDeps = {}): Promise<R
     const key = await liveConnection(t.grantId, clientId, t.server, now, deps, t);
     if (!key) {
       // Ended along with the rest of its server's tokens: gone, so it can't be used again.
-      if (await endedAlready(t, deps)) await deleteOAuthToken(fingerprint(refresh), deps.db);
+      if (await endedAlready(t, deps)) {
+        await deleteOAuthToken(fingerprint(refresh), deps.db);
+        log({ severity: "INFO", message: "[oauth] ended refresh token came back", event: "oauth_refresh_reused_ended", keyId: t.grantId, server: t.server });
+      }
       return oauthError("invalid_grant", "The connection has ended. Sign in again.");
     }
     const pair = await issuePair(key, clientId, t.server, now, deps, fingerprint(refresh));

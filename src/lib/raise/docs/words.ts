@@ -135,11 +135,14 @@ export const MONEY_WORDS = {
 /** An outline slide's need when nothing else is missing there. */
 export const OUTLINE_NEED = "the point of this slide";
 
+/** How every Needs callout starts, before the Need's own words. */
+export const NEEDS_LEAD = "Needs: ";
+
 /** The Needs callout on a slide in the editor, while Vizzy can work on decks here. */
-export const needCallout = (what: string) => `Needs: ${what}. Add it here or tell Vizzy.`;
+export const needCallout = (what: string) => `${NEEDS_LEAD}${what}. Add it here or tell Vizzy.`;
 
 /** The Needs callout when Vizzy can't work on decks here. */
-export const needCalloutOnly = (what: string) => `Needs: ${what}. Add it here.`;
+export const needCalloutOnly = (what: string) => `${NEEDS_LEAD}${what}. Add it here.`;
 
 // ----- Numbers ---------------------------------------------------------------------------------
 

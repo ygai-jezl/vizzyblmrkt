@@ -8,7 +8,7 @@ import { THEME, acmeSlides, fernhillView } from "@/lib/raise/docs/testing/view";
 import { DeckChart, chartSource } from "./DeckChart";
 import { deckFontCss } from "./DeckFonts";
 import { initialsOf } from "./layouts/parts";
-import { SlideView, type SlideMode } from "./SlideView";
+import { SlideView, needParts, type SlideMode } from "./SlideView";
 
 const decode = (html: string) => html.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
 const draw = (slide: Slide, mode: SlideMode = "print", over: Partial<Parameters<typeof SlideView>[0]> = {}) =>
@@ -143,7 +143,25 @@ describe("a slide in the deck's language (RAISE_DECK_LANGUAGES_ENABLED)", () => 
   it("keeps the studio's Needs in English, left to right, on a slide that isn't", () => {
     const html = draw(of("ask"), "edit", { language: "ar" });
     expect(html).toContain('lang="en" dir="ltr"');
-    expect(words(html)).toContain("Needs: how much you're raising.");
+    expect(html).toContain("Needs: <bdi>how much you're raising</bdi>.");
+  });
+
+  it("sets a Need's own words apart in a deck in another language, so Arabic keeps its order inside the English callout", () => {
+    const need = { id: "nd_arabic01", text: "مدة مزاولة النشاط التجاري" };
+    const ask = { ...of("ask"), needs: [need] };
+    expect(draw(ask, "edit", { language: "ar" })).toContain(`Needs: <bdi>${need.text}</bdi>. Add it here.`);
+    expect(draw(ask, "edit", { language: "fr", askVizzy: true })).toContain(`Needs: <bdi>${need.text}</bdi>. Add it here or tell Vizzy.`);
+    // English decks draw the callout as one run of words, as before.
+    for (const en of [draw(ask, "edit"), draw(ask, "edit", { language: "en" })]) {
+      expect(en).not.toContain("<bdi>");
+      expect(en).toContain(`Needs: ${need.text}. Add it here.`);
+    }
+  });
+
+  it("splits a callout's words into the lead, the Need's own words and the rest, and keeps them whole when they don't start with the lead", () => {
+    const need = { id: "nd_ventes01", text: "les ventes" };
+    expect(needParts(need, null, "investor", "seed", true)).toEqual(["Needs: ", "les ventes", ". Add it here or tell Vizzy."]);
+    expect(needParts(need, null, "investor", "seed", false).join("")).toBe("Needs: les ventes. Add it here.");
   });
 
   it("heads a lender pack's money slide with the draft's own headings, and hides one it left out", () => {

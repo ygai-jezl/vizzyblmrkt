@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { INTRO_PAGE_OLD } from "@/lib/loops/introWords";
 import { introLearningOn } from "@/lib/raise/said/testing/env";
 
 // What Vizzy learned from your intros, changed by a person: What investors said's gate, intro
@@ -49,6 +50,12 @@ describe("GET /api/admin/raise/learned", () => {
     session.getAdminContext.mockResolvedValue(member);
     expect((await get()).status).toBe(404);
   });
+
+  it("gives each channel an empty examples list, for a card page opened before rules only", async () => {
+    const channel = { scope: S, name: "LinkedIn", state: "learned", rules: ["Lead with the introducer."] };
+    views.introLearnedView.mockResolvedValueOnce({ role: "admin", paused: false, channels: [channel] } as never);
+    expect(await (await get()).json()).toEqual({ role: "admin", paused: false, channels: [{ ...channel, examples: [] }] });
+  });
 });
 
 describe("POST /api/admin/raise/learned", () => {
@@ -69,10 +76,21 @@ describe("POST /api/admin/raise/learned", () => {
     expect(actions.setIntroLearningPaused).not.toHaveBeenCalled();
   });
 
-  it("400s a body it doesn't know: an image scope, a tenant id, an unknown op, examples (rules only)", async () => {
-    for (const body of [{ op: "undo", scope: "image_style.brand" }, { op: "undo", scope: S, tenantId: "ten_other" }, { op: "rename" }, { op: "edit", scope: S, rules: "Keep it short." }, { op: "edit", scope: S, rules: ["Keep it short."], examples: ["Hi [name], open to a call?"] }, null]) {
+  it("400s a body it doesn't know: an image scope, a tenant id, an unknown op, an unknown key", async () => {
+    for (const body of [{ op: "undo", scope: "image_style.brand" }, { op: "undo", scope: S, tenantId: "ten_other" }, { op: "rename" }, { op: "edit", scope: S, rules: "Keep it short." }, { op: "edit", scope: S, rules: ["Keep it short."], note: "x" }, null]) {
       expect((await post(body)).status, JSON.stringify(body)).toBe(400);
     }
+  });
+
+  it("asks a card page opened before rules only to reload when it saves, and keeps nothing it sent", async () => {
+    for (const examples of [[], ["Hi [name], open to a call?"]]) {
+      const r = await post({ op: "edit", scope: S, rules: ["Keep it short."], examples });
+      expect(r.status).toBe(409);
+      expect(await r.json()).toEqual({ error: "page_old", message: INTRO_PAGE_OLD });
+    }
+    session.getAdminContext.mockResolvedValue(member);
+    expect((await post({ op: "edit", scope: S, rules: ["Keep it short."], examples: [] })).status).toBe(403);
+    expect(actions.editIntroRules).not.toHaveBeenCalled();
   });
 
   it("runs each action for the signed in brand, and reads Review's count afresh", async () => {

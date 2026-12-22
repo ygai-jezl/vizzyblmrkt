@@ -4,7 +4,7 @@ import { chatDaysWords, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { LOOK_WORDS, STUDIO_WORDS } from "@/lib/raise/docs/words";
 import { isIntroLearningOn, isRaiseDeckLooksEnabled, isRaiseIntroKeepEnabled, isRaiseLookResultsEnabled, isRaiseMessageHistoryEnabled } from "@/lib/raise/said/flags";
-import { INTRO_CARD_TITLE, INTRO_FORGOTTEN_REFUSED, INTRO_KEEP, INTRO_MEMBER_LINE, INTRO_RULES_REFUSED, INTRO_RULES_SHAPE, INTRO_WORDS_REMOVED, introPanelLine } from "@/lib/loops/introWords";
+import { INTRO_CARD_TITLE, INTRO_FORGOTTEN_REFUSED, INTRO_KEEP, INTRO_MEMBER_LINE, INTRO_PAGE_OLD, INTRO_RULES_REFUSED, INTRO_RULES_SHAPE, INTRO_WORDS_REMOVED, introPanelLine } from "@/lib/loops/introWords";
 import { LOOP_RULES } from "@/lib/loops/registry";
 import { isSitesLooksEnabled } from "@/lib/sites/flags";
 import { LOOK_RESULTS_WORDS } from "@/lib/raise/said/words";
@@ -324,6 +324,7 @@ export default function InvestorIntrosHelp({
             ? ([
                 [INTRO_RULES_REFUSED, "Take out the link, email address, handle or phone number, then save again."],
                 [INTRO_RULES_SHAPE, "Shorten or remove rules until they fit, then save again."],
+                [INTRO_PAGE_OLD, "Copy the rules you typed, reload the page, then edit the rules and save them again."],
                 [INTRO_FORGOTTEN_REFUSED, "Nothing to do: Vizzy writes that channel's intros without learned rules until it learns new ones."],
                 [INTRO_WORDS_REMOVED, "Edit the rules instead, or wait for Vizzy to learn new ones."],
               ] as [string, string][])

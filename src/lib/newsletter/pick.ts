@@ -1,6 +1,7 @@
 /**
  * The first time a brand that already writes newsletter issues opens its newsletter, it is asked
- * once which programme is its newsletter (Work task 57). Pure + client-safe.
+ * once which programme is its newsletter (Work task 57, RULE_DECISIONS newsletter_home). Pure +
+ * client-safe.
  */
 
 export interface PickCandidate {

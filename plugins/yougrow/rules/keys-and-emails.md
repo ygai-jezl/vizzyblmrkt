@@ -7,7 +7,7 @@ description: "How to handle a YouGrow key and people's details when you use YouG
 
 When you use YouGrow's tools:
 
-- Never write the YouGrow key into a file, a commit, a chat or a log. Antigravity keeps it.
+- Never write the YouGrow key into a file, a commit, a chat or a log. Your editor keeps it in its own settings.
 - The page key in the kit is public, not a secret: it goes in the page as it is.
 - Never put an email address, a phone number or anyone's name in a page or in this project.
 - Never build a sign up form of your own or send sign ups to YouGrow yourself: use the waitlist parts.

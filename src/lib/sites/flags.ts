@@ -86,6 +86,17 @@ export function isSitesEditorDoorEnabled(): boolean {
 }
 
 /**
+ * Build in your editor (Work task 26, website builder 8): the sheet sets up Claude Code, Grok Build
+ * (Cursor) and VS Code as well as Antigravity, Work keys gains the VS Code app, each editor's lines
+ * add the YouGrow plugin and the servers the key opens, and the help page Build in your editor
+ * replaces Build in Antigravity (needs SITES_EDITOR_DOOR_ENABLED). Off: the sheet, the keys page's
+ * lines and the help are exactly as before, and no VS Code key is made.
+ */
+export function isSitesMoreEditorsEnabled(): boolean {
+  return process.env.SITES_MORE_EDITORS_ENABLED === "true" && isSitesEditorDoorEnabled();
+}
+
+/**
  * Block pages at an idea's own address (`/waitlist/<idea>`): once a page is published, the address
  * draws its live version in its look, following the idea's status (needs SITES_PAGES_ENABLED and
  * SITES_LOOKS_ENABLED). Off: the address shows today's sign-up page, published versions or not.

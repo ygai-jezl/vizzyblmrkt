@@ -5,9 +5,10 @@ import { docsOrigin, sourceRepoUrl } from "@/lib/developers/flags";
 import { PRODUCTS_TOOL_ERRORS, SITES_GATE_ERRORS, SITES_TOOL_ERRORS, type SitesErrorRow } from "@/lib/developers/editorToolsDocs";
 import { isBase44McpEnabled } from "@/lib/connect/flags";
 import { PROPOSALS_PER_DAY, USERS_COUNTED } from "@/lib/sites/mcp/connect";
-import { isSitesMcpEnabled } from "@/lib/sites/flags";
+import { isSitesMcpEnabled, isSitesMoreEditorsEnabled } from "@/lib/sites/flags";
 import { PRODUCTS_TOOLS, SITES_TOOLS } from "@/lib/sites/mcp/catalog";
 import { PAGE_STACKS } from "@/lib/sites/mcp/pageKit";
+import { MORE_EDITORS_WORDS } from "@/lib/sites/words";
 import { PRODUCTS_INSTRUCTIONS, PRODUCTS_WORDS, SITES_INSTRUCTIONS, SITES_TOOL_NOTE, SITES_WRITE_WORDS } from "@/lib/sites/mcp/words";
 import { inputSchemaOf } from "@/lib/work/keyTools";
 import { antigravityMcpLines } from "@/lib/work/keys/screenWords";
@@ -33,6 +34,8 @@ const errorRow = (e: SitesErrorRow): [string, string, string] => [e.code, String
  * /developers/editor-tools (website builder slice 4, SITES_MCP_ENABLED): YouGrow's tools for a
  * person's own AI editor. The Sites MCP server, the YouGrow plugin for Antigravity, the key and what
  * it opens, every tool with its arguments from SITES_TOOLS, the kit, the errors and the limits.
+ * With SITES_MORE_EDITORS_ENABLED on (website builder 8), the plugin for Claude Code, Grok Build
+ * and VS Code too, and the people's steps on Build your page in your editor.
  * Served and listed in llms.txt only while the switch is on. With BASE44_MCP_ENABLED on, the
  * Products tools for a Base44 key too (Work task 34).
  */
@@ -44,6 +47,8 @@ export default function EditorToolsDocs() {
   const writes = SITES_TOOLS.filter((t) => t.kind === "write");
   const base44 = isBase44McpEnabled();
   const stacks = PAGE_STACKS.filter((s) => s !== "base44" || base44);
+  const more = isSitesMoreEditorsEnabled();
+  const door = more ? MORE_EDITORS_WORDS.button : "Build in Antigravity";
   const config = JSON.stringify(
     {
       mcpServers: {
@@ -62,8 +67,13 @@ export default function EditorToolsDocs() {
         the live page so its visits and sign ups come back. It never publishes or hosts anything, and never reads who signed up.
       </Lead>
       <Note>
-        People start from <strong>Build in Antigravity</strong> on an idea&apos;s Page &amp; widget tab. The steps, for the people who
-        use it, are in <Link href="/help/build-in-antigravity">Build your page in Antigravity</Link>.
+        People start from <strong>{door}</strong> on an idea&apos;s Page &amp; widget tab. The steps, for the people who use it, are in{" "}
+        {more ? (
+          <Link href="/help/build-in-your-editor">Build your page in your editor</Link>
+        ) : (
+          <Link href="/help/build-in-antigravity">Build your page in Antigravity</Link>
+        )}
+        .
       </Note>
 
       <H2 id="connect">Connect</H2>
@@ -80,6 +90,13 @@ export default function EditorToolsDocs() {
           to fill in. Its source is the <C>plugins/yougrow</C> folder of <a href={sourceRepoUrl()}>the YouGrow repo</a>: three
           skills, three rules and the hook that records chats in Work.
         </li>
+        {more ? (
+          <li>
+            In Claude Code, Grok Build and VS Code, the lines install the same plugin from the repo&apos;s <C>.claude-plugin</C> and{" "}
+            <C>.cursor-plugin</C> marketplaces, and add both servers to the editor&apos;s own settings with the key as a Bearer header.
+            The plugin there carries the three skills, with the rules&apos; points written into each, and no servers or hooks.
+          </li>
+        ) : null}
         <li>Any other MCP client connects the same way, with the address and the header:</li>
       </UL>
       <Code title="mcp_config.json">{config}</Code>
@@ -92,7 +109,7 @@ export default function EditorToolsDocs() {
       <H2 id="key">The key</H2>
       <UL>
         <li>
-          A key is a Work key, made on Work keys in the app or from Build in Antigravity, which makes one in the person&apos;s name
+          A key is a Work key, made on Work keys in the app or from {door}, which makes one in the person&apos;s name
           for the brand they are in. It sees that brand only.
         </li>
         <li>

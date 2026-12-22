@@ -1,6 +1,7 @@
 import { H1, H2, Lead, P } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { isKnowledgeDriveEnabled } from "@/lib/knowledge/flags";
+import { isSitesMoreEditorsEnabled } from "@/lib/sites/flags";
 import { KNOWLEDGE_DRIVE_MESSAGES as DM, KNOWLEDGE_DRIVE_WORDS as DW } from "@/lib/knowledge/driveSource";
 import type { HelpBodyProps } from "@/lib/help/pages";
 
@@ -137,7 +138,12 @@ export default function ProgrammesAndKnowledgeHelp({ knowledgeDrive = isKnowledg
           </P>
           <P>
             Vizzy and your drafts use a file&apos;s text. Outside editors connected to Sites (
-            <Open href="/help/build-in-antigravity">Build in Antigravity</Open>) don&apos;t see it when they search your brand.
+            {isSitesMoreEditorsEnabled() ? (
+              <Open href="/help/build-in-your-editor">Build in your editor</Open>
+            ) : (
+              <Open href="/help/build-in-antigravity">Build in Antigravity</Open>
+            )}
+            ) don&apos;t see it when they search your brand.
           </P>
         </>
       ) : null}

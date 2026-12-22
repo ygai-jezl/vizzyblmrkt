@@ -119,6 +119,21 @@ describe("Tools for your editor", () => {
     }
   });
 
+  it("names the other editors and their help page only with SITES_MORE_EDITORS_ENABLED on (website builder 8)", () => {
+    const off = docToMarkdown(EditorToolsDocs(), "https://app.example.com");
+    expect(off).toContain("**Build in Antigravity**");
+    expect(off).toContain("/help/build-in-antigravity");
+    expect(off).not.toContain("Grok Build");
+    for (const k of ["SITES_EDITOR_DOOR_ENABLED", "SITES_MORE_EDITORS_ENABLED"]) vi.stubEnv(k, "true");
+    const on = docToMarkdown(EditorToolsDocs(), "https://app.example.com");
+    expect(on).toContain("**Build in your editor**");
+    expect(on).toContain("(https://app.example.com/help/build-in-your-editor.md)");
+    expect(on).not.toContain("/help/build-in-antigravity");
+    expect(on).toContain("In Claude Code, Grok Build and VS Code, the lines install the same plugin");
+    expect(on).toContain("from Build in your editor, which");
+    for (const line of on.split("\n")) expect(dashesIn(line), line).toEqual([]);
+  });
+
   it("has a Markdown twin for agents", () => {
     expect(pageMarkdown("editor-tools", "https://app.example.com")).toContain("# Tools for your editor");
     expect(read("src/app/developers/editor-tools.md/route.ts")).toContain('pageMarkdown("editor-tools")');

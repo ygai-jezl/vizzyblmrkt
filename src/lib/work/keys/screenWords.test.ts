@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { newWorkKey } from "./token";
-import { WORK_KEY_APPS } from "./types";
+import { GROK_BUILD_LABEL, WORK_KEY_APP_LABEL, WORK_KEY_APPS } from "./types";
 import {
   ADDRESS_PLACEHOLDER,
   agoWords,
@@ -13,7 +13,13 @@ import {
   copyOrigin,
   antigravityOrigin,
   antigravityMcpLines,
+  claudePluginLines,
+  GROK_PLUGIN_INTRO,
+  grokPluginLines,
   ANTIGRAVITY_NOTE,
+  VSCODE_MCP_FILE,
+  vscodePluginLink,
+  type PluginRepo,
   ANTIGRAVITY_READY,
   everyoneKeysTitle,
   freshUntilOf,
@@ -234,6 +240,128 @@ describe("the lines that connect an app", () => {
   });
 });
 
+describe("the lines for the other editors (website builder 8, SITES_MORE_EDITORS_ENABLED)", () => {
+  const base = workKeyUrls("https://app.lumen.example");
+  const repo: PluginRepo = { slug: "acme/yougrow", url: "https://github.com/acme/yougrow", folder: "plugins/yougrow" };
+  const on = { ...base, plugin: `${repo.url}/tree/main/plugins/yougrow`, pluginRepo: repo };
+  const both = ["work", "sites"] as const;
+  const keyIn = (lines: string[]) => lines.join("\n").match(/ygw_|Bearer (?!\$YOUGROW_WORK_KEY|<your key>)/);
+
+  it("are exactly as before while the switch is off, whatever the key opens", () => {
+    const off = { ...base, plugin: on.plugin };
+    for (const app of WORK_KEY_APPS) {
+      for (const opens of [undefined, ["work"], ["sites"], both] as const) {
+        expect(connectLines(app, off, { opens }), `${app} ${opens}`).toEqual(connectLines(app, off));
+        expect(connectLines(app, off, { opens }).plugin, app).toBeUndefined();
+      }
+    }
+    expect(connectLines("cursor", off).label).toBe("Cursor");
+  });
+
+  it("are as before for a key that doesn't open Sites, with Cursor's new name", () => {
+    for (const app of ["claude_code", "mcp_other", "script"] as const) expect(connectLines(app, on, { opens: ["work"] }), app).toEqual(connectLines(app, base));
+    const grok = connectLines("cursor", on, { opens: ["work"] });
+    expect(grok.label).toBe(GROK_BUILD_LABEL);
+    expect(grok.lines).toEqual(connectLines("cursor", base).lines);
+    expect(grok.intro).toContain("the Grok Build file in your home folder");
+    expect(grok.plugin).toBeUndefined();
+  });
+
+  it("for Claude Code, install the plugin from the repo's marketplace, then both servers at user scope, then the hook", () => {
+    const c = connectLines("claude_code", on, { opens: both });
+    expect(claudePluginLines(repo)).toEqual(["claude plugin marketplace add acme/yougrow --sparse .claude-plugin plugins/yougrow", "claude plugin install yougrow@yougrow"]);
+    expect(c.lines).toEqual([
+      ...claudePluginLines(repo),
+      "(",
+      ...KEY_PROMPT_LINES,
+      "export YOUGROW_WORK_KEY",
+      "claude mcp remove --scope user yougrow-sites 2>/dev/null",
+      'claude mcp add --transport http --scope user yougrow-sites https://app.lumen.example/api/mcp/sites --header "Authorization: Bearer $YOUGROW_WORK_KEY"',
+      "claude mcp remove --scope user yougrow-work 2>/dev/null",
+      'claude mcp add --transport http --scope user yougrow-work https://app.lumen.example/api/mcp/work --header "Authorization: Bearer $YOUGROW_WORK_KEY"',
+      "npx -y @yougrowai/node@0.7.0 work-hook install https://app.lumen.example",
+      ")",
+    ]);
+    expect(c.hookLine).toBe("npx -y @yougrowai/node@0.7.0 work-hook install https://app.lumen.example");
+    expect(c.note).toContain("the desktop app and the VS Code extension share");
+    expect(c.note).toContain("The npx line installs the hook");
+    // Without recording, or without Work, no hook and no export; Sites alone adds only its server.
+    expect(connectLines("claude_code", on, { opens: both, records: false }).lines).not.toContain("export YOUGROW_WORK_KEY");
+    const sites = connectLines("claude_code", on, { opens: ["sites"] });
+    expect(sites.hookLine).toBeNull();
+    expect(sites.lines.join("\n")).not.toContain("yougrow-work");
+    expect(sites.lines.filter((l) => l.startsWith("claude mcp add"))).toHaveLength(1);
+    // A plugin that is its whole repo needs no sparse checkout.
+    expect(claudePluginLines({ ...repo, folder: "" })[0]).toBe("claude plugin marketplace add acme/yougrow");
+  });
+
+  it("for Grok Build, copy the plugin into its local plugins folder, then both servers in its home file", () => {
+    const g = connectLines("cursor", on, { opens: both });
+    expect(g.label).toBe(GROK_BUILD_LABEL);
+    expect(g.plugin).toEqual({ intro: GROK_PLUGIN_INTRO, lines: grokPluginLines(repo), link: null, note: expect.stringContaining("Developer: Reload Window") });
+    expect(grokPluginLines(repo)).toEqual([
+      "(",
+      "set -e",
+      'd="$(mktemp -d)"',
+      'git clone --quiet --depth 1 --filter=blob:none --sparse https://github.com/acme/yougrow.git "$d"',
+      'git -C "$d" sparse-checkout set plugins/yougrow',
+      "mkdir -p ~/.cursor/plugins/local",
+      "rm -rf ~/.cursor/plugins/local/yougrow",
+      'cp -R "$d/plugins/yougrow" ~/.cursor/plugins/local/yougrow',
+      'rm -rf "$d"',
+      ")",
+    ]);
+    expect(grokPluginLines({ ...repo, folder: "" })).toContain('cp -R "$d/." ~/.cursor/plugins/local/yougrow');
+    expect(grokPluginLines({ ...repo, folder: "" })).toContain("rm -rf ~/.cursor/plugins/local/yougrow/.git");
+    expect(g.file).toBe("~/.cursor/mcp.json");
+    expect(JSON.parse(g.lines.join("\n"))).toEqual({
+      mcpServers: {
+        "yougrow-sites": { url: "https://app.lumen.example/api/mcp/sites", headers: { Authorization: "Bearer <your key>" } },
+        "yougrow-work": { url: "https://app.lumen.example/api/mcp/work", headers: { Authorization: "Bearer <your key>" } },
+      },
+    });
+    expect(g.intro).toContain("never to a project's .cursor/mcp.json");
+  });
+
+  it("for VS Code, the install link and the command for the plugin, then the servers in Copilot's home file", () => {
+    const v = connectLines("vscode", on, { opens: both });
+    expect(v.label).toBe(WORK_KEY_APP_LABEL.vscode);
+    expect(vscodePluginLink(repo)).toBe("vscode://chat-plugin/install?source=acme%2Fyougrow&plugin=yougrow");
+    expect(v.plugin?.link).toEqual({ href: vscodePluginLink(repo), label: "Open in VS Code" });
+    expect(v.plugin?.lines).toEqual([]);
+    expect(v.plugin?.intro).toContain("Chat: Install Plugin from Source");
+    expect(v.plugin?.intro).toContain("https://github.com/acme/yougrow");
+    expect(v.plugin?.note).toContain("use the Claude Code lines instead");
+    expect(v.file).toBe(VSCODE_MCP_FILE);
+    expect(JSON.parse(v.lines.join("\n"))).toEqual({
+      mcpServers: {
+        "yougrow-sites": { type: "http", url: "https://app.lumen.example/api/mcp/sites", headers: { Authorization: "Bearer <your key>" } },
+        "yougrow-work": { type: "http", url: "https://app.lumen.example/api/mcp/work", headers: { Authorization: "Bearer <your key>" } },
+      },
+    });
+    // A Work only key: Work's server alone, and no plugin.
+    const work = connectLines("vscode", on, { opens: ["work"] });
+    expect(work.plugin).toBeUndefined();
+    expect(Object.keys(JSON.parse(work.lines.join("\n")).mcpServers)).toEqual(["yougrow-work"]);
+    expect(work.intro).toMatch(/^Add this to Copilot's file/);
+  });
+
+  it("never hold the key, and use https for every address but this computer's", () => {
+    const http = { ...workKeyUrls("http://app.lumen.example"), pluginRepo: repo };
+    const local = { ...workKeyUrls("http://localhost:3002"), pluginRepo: repo };
+    for (const app of ["claude_code", "cursor", "vscode"] as const) {
+      for (const records of [true, false]) {
+        const c = connectLines(app, http, { opens: both, records });
+        const all = [...(c.plugin?.lines ?? []), ...c.lines];
+        expect(keyIn(all), app).toBeNull();
+        expect(all.join("\n"), app).not.toContain("http://");
+        expect(connectLines(app, local, { opens: both }).lines.join("\n"), app).toContain("http://localhost:3002/api/mcp/sites");
+      }
+    }
+    expect(new URL(vscodePluginLink(repo)).protocol).toBe("vscode:");
+  });
+});
+
 describe("making a key needs a fresh sign in", () => {
   it("for 10 minutes after it", () => {
     const at = new Date("2026-11-26T14:55:00.000Z");
@@ -255,6 +383,11 @@ describe("house style", () => {
       ...WORK_KEY_APPS.flatMap((a) => {
         const c = connectLines(a, urls);
         return [c.intro, c.note];
+      }),
+      // The other editors' words, while SITES_MORE_EDITORS_ENABLED is on (website builder 8).
+      ...WORK_KEY_APPS.flatMap((a) => {
+        const c = connectLines(a, { ...urls, pluginRepo: { slug: "acme/yougrow", url: "https://github.com/acme/yougrow", folder: "plugins/yougrow" } }, { opens: ["work", "sites"] });
+        return [c.label, c.intro, c.note, ...(c.plugin ? [c.plugin.intro, c.plugin.note, c.plugin.link?.label ?? ""] : [])];
       }),
     ];
     for (const line of lines) {

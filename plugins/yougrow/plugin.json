@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "yougrow",
   "displayName": "YouGrow",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Build a page for one of your YouGrow ideas in your own project, with your brand's voice and look and its waitlist, then connect the live page and read how it is doing.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

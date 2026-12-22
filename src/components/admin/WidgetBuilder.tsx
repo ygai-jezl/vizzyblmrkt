@@ -32,7 +32,7 @@ import { getWidgetMessages } from "@/lib/i18n/messages";
 import { SiteFormPanel } from "./SiteFormPanel";
 import { PageKeyPanel } from "./PageKeyPanel";
 import { BuildInAntigravity, type EditorDoor } from "./BuildInAntigravity";
-import { EDITOR_DOOR_WORDS, FORM_CODE_WORDS, FORM_LOOK_WORDS, PANEL_WORDS, formCodeLine, formLookLine } from "@/lib/sites/words";
+import { EDITOR_DOOR_WORDS, FORM_CODE_WORDS, FORM_LOOK_WORDS, MORE_EDITORS_WORDS, PANEL_WORDS, formCodeLine, formLookLine } from "@/lib/sites/words";
 import { usesOwnColours } from "@/lib/sites/formLook";
 
 interface CampaignOption {
@@ -599,7 +599,7 @@ function DesignTab({
       ) : null}
       {anyPage?.editor ? (
         <button type="button" onClick={() => setEditorOpen(true)} className="rounded-md border border-dashed border-neutral-400 px-3 py-1.5 text-sm dark:border-neutral-600">
-          {EDITOR_DOOR_WORDS.button}
+          {anyPage.editor.urls.pluginRepo ? MORE_EDITORS_WORDS.button : EDITOR_DOOR_WORDS.button}
         </button>
       ) : null}
       {anyPage?.editor && editorOpen ? <BuildInAntigravity open={editorOpen} onClose={() => setEditorOpen(false)} door={anyPage.editor} ideaWord={w.one} /> : null}

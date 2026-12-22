@@ -1,7 +1,11 @@
-# YouGrow plugin for Antigravity
+# YouGrow plugin
 
 Build a page for one of your YouGrow ideas in your own project, in your brand's voice and look,
 with the idea's waitlist on it. Then connect the live page and read how it is doing.
+
+It works in Antigravity, Claude Code, Grok Build and VS Code. The steps for Claude Code, Grok Build
+and VS Code need **Build in your editor** switched on in your copy of YouGrow
+(`SITES_MORE_EDITORS_ENABLED`); until then, YouGrow shows the Antigravity steps only.
 
 ## What it adds
 
@@ -11,54 +15,138 @@ with the idea's waitlist on it. Then connect the live page and read how it is do
 - **Skills**: build an idea's page, add the waitlist to a page, read how the pages are doing.
 - **Rules**: plain words in your brand's voice, pages everyone can use, and keeping keys and
   people's details out of your project.
-- **Work sessions**, if you want them: each conversation shows in Work as a coding session, with no
-  transcript. See below.
+- **Work sessions**, if you want them: each conversation in Antigravity or Claude Code shows in Work
+  as a coding session, with no transcript. See below.
+
+What each editor loads:
+
+| Editor | Reads | Loads |
+| --- | --- | --- |
+| Antigravity | `plugin.json` | The three skills, the three rules and the hook that records chats in Work |
+| Claude Code | `.claude-plugin/plugin.json` | The three skills |
+| Grok Build | `.cursor-plugin/plugin.json` | The three skills, and the rules where Grok Build reads them |
+| VS Code | `.claude-plugin/plugin.json` | The three skills, in GitHub Copilot |
+
+Each skill carries the rules' points in its own words too, so they hold in an editor that doesn't
+read the rules. The servers aren't in the plugin: the setup lines add them, with your key, to the
+editor's own settings. So the plugin installs with nothing to fill in.
 
 ## Set it up
 
-1. In YouGrow, open the idea's Page & widget tab and click **Build in Antigravity**, or open
-   **Work keys** and make a key for Antigravity. It opens **Sites**; tick **Work** too if you also
-   plan your work in Antigravity. YouGrow shows the key once, with the lines to run.
-2. Paste those lines in a terminal on the computer where Antigravity is installed. When they ask
-   for the key, paste it and press Enter. They install this plugin, then add YouGrow's two servers,
+Start in YouGrow: open the idea's Page & widget tab, click **Build in your editor** (or **Build in
+Antigravity**) and pick your editor. Or open **Work keys** and make a key for it with **Sites**
+ticked. Tick **Work** too if you also plan your work in your editor. YouGrow shows the key once,
+with the lines for your editor. They use https for every address except your own computer's, so the
+key never travels unencrypted to another machine, and they work with any copy of YouGrow, including
+one you host yourself or a test copy on your computer. Without Work ticked, the YouGrow Work server
+lists no tools.
+
+### Antigravity
+
+1. Paste the lines in a terminal on the computer where Antigravity is installed. When they ask for
+   the key, paste it and press Enter. They install this plugin, then add YouGrow's two servers,
    `yougrow-sites` and `yougrow-work`, with `agy mcp add`. The key goes in Antigravity's own
    settings, `~/.gemini/config/mcp_config.json`, which the Antigravity app, IDE and CLI share. The
    lines need a macOS or Linux terminal, or Git Bash on Windows.
-3. Open Antigravity, or restart it if it's open. There's nothing to fill in.
+2. Open Antigravity, or restart it if it's open. There's nothing to fill in.
 
-The lines use https for every address except your own computer's, so the key never travels
-unencrypted to another machine. They work with any copy of YouGrow, including one you host yourself
-or a test copy on your computer. Without Work ticked, the YouGrow Work server lists no tools. For a
-new key, run the lines again: `agy mcp add` replaces the old one.
+For a new key, run the lines again: `agy mcp add` replaces the old one.
+
+### Claude Code
+
+1. Paste the lines in your own terminal, and paste the key when they ask. The first two add
+   YouGrow's marketplace from your copy's repo and install this plugin, for example:
+
+   ```
+   claude plugin marketplace add your-org/yougrow --sparse .claude-plugin plugins/yougrow
+   claude plugin install yougrow@yougrow
+   ```
+
+   The rest add `yougrow-sites` and `yougrow-work` with `claude mcp add --scope user`, so the key
+   stays in your own Claude Code settings, which the terminal, the desktop app and the VS Code
+   extension share. Never use `--scope project`: a project's `.mcp.json` is often committed.
+2. Start a new chat. Chats already open keep the servers they started with.
+
+For a newer version of the plugin, run `claude plugin marketplace update yougrow`, then
+`claude plugin update yougrow@yougrow`. For a new key, run the lines again: they take off the old
+servers first.
+
+### Grok Build
+
+1. Once YouGrow is in Grok Build's Marketplace, open Customize, then Marketplace, and install
+   YouGrow. Until then, run the plugin lines YouGrow shows: they copy this folder from your copy's
+   repo into `~/.cursor/plugins/local/yougrow`, replacing an older copy. Run them again for a newer
+   version.
+2. Restart Grok Build, or run Developer: Reload Window. If your organisation turns off local
+   plugins, the servers still work on their own.
+3. Add the two servers to the Grok Build file in your home folder, `~/.cursor/mcp.json`, never to a
+   project's `.cursor/mcp.json`, and paste the key in place of `<your key>` in each.
+
+### VS Code
+
+1. Press **Open in VS Code** in YouGrow and confirm, or run **Chat: Install Plugin from Source**
+   from the Command Palette with your copy's repo address. Plugins need the `chat.plugins.enabled`
+   setting on.
+2. Add the two servers to Copilot's file in your home folder, `~/.copilot/mcp-config.json`, never to
+   a project's `.vscode/mcp.json`, and paste the key in place of `<your key>` in each.
+
+If you use Claude Code inside VS Code, follow the Claude Code steps instead: they set up the
+extension too.
+
+In Grok Build and VS Code the key stays in that one file, outside every repo. Never put it in your
+shell profile: every command an agent runs would then hold it.
 
 ## Record these chats in Work
 
+Chats in Antigravity and Claude Code can show in Work as coding sessions. Grok Build and VS Code
+chats aren't recorded yet.
+
 1. Make the key with **Work** ticked and recording on: **Record these chats in Work** in Build in
-   Antigravity, or **Record coding sessions** on Work keys. The lines then end with one more:
+   your editor, or **Record coding sessions** on Work keys. The lines then end with one more. For
+   Antigravity:
 
    ```
    npx -y @yougrowai/node@0.7.0 work-hook install https://your-yougrow-address --for antigravity
    ```
 
    It keeps the key for this plugin's hooks in your system keychain, or a private file where there
-   is none, apart from any Claude Code key.
+   is none, apart from any Claude Code key. For Claude Code, the line installs Work's hook in your
+   own `~/.claude/settings.json`: it shows what it adds and asks first.
 2. Start a new conversation. It shows on Work's Today, Doing when it starts and then Waiting from
    the agent's first stop, and lands on a task once its branch or a `link_session` call names the task.
 
-The plugin's hook runs one small script, `hooks/work-session.mjs`, when a conversation starts and
-when the agent stops. It runs Work's hook from `~/.yougrow` if that is installed, and otherwise does
-nothing. To stop recording, run `npx -y @yougrowai/node@0.7.0 work-hook uninstall --for antigravity`.
+In Antigravity, the plugin's hook runs one small script, `hooks/work-session.mjs`, when a
+conversation starts and when the agent stops. It runs Work's hook from `~/.yougrow` if that is
+installed, and otherwise does nothing. To stop recording, run
+`npx -y @yougrowai/node@0.7.0 work-hook uninstall --for antigravity`.
 
 ## Take it off a computer
 
-Stopping the recording leaves YouGrow's servers and their key in Antigravity. To take everything
-off, run these, then revoke the key in YouGrow on **Work keys**:
+Stopping the recording leaves YouGrow's servers and their key in your editor. To take everything
+off, do this for your editor, then revoke the key in YouGrow on **Work keys**.
+
+Antigravity:
 
 ```
 agy mcp remove yougrow-sites
 agy mcp remove yougrow-work
 agy plugin uninstall yougrow
 ```
+
+Claude Code:
+
+```
+claude mcp remove --scope user yougrow-sites
+claude mcp remove --scope user yougrow-work
+claude plugin uninstall yougrow@yougrow
+claude plugin marketplace remove yougrow
+```
+
+Grok Build: delete the folder `~/.cursor/plugins/local/yougrow`, and the two servers from
+`~/.cursor/mcp.json`.
+
+VS Code: uninstall the YouGrow plugin from its Agent Customizations, and take the two servers out
+of `~/.copilot/mcp-config.json`.
 
 ## What it never does
 

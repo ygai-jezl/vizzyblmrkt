@@ -1,5 +1,5 @@
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
-import { isSitesEditorDoorEnabled, isSitesEditorEnabled, isSitesLooksEnabled, isSitesPagesEnabled, isSitesPanelEnabled } from "@/lib/sites/flags";
+import { isSitesEditorDoorEnabled, isSitesEditorEnabled, isSitesLooksEnabled, isSitesMoreEditorsEnabled, isSitesPagesEnabled, isSitesPanelEnabled } from "@/lib/sites/flags";
 import { isOneViewEnabled, isPeopleNameEnabled } from "@/lib/audience/flags";
 import { isFieldsEnabled } from "@/lib/audience/peopleFlags";
 import { isSearchUiEnabled } from "@/lib/search/flags";
@@ -46,7 +46,7 @@ export interface HelpPage {
    * A page about a switched-off feature: listed and served only while its switch is on.
    * The switches are read on the server, so client lists (⌘K) leave these pages out.
    */
-  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "sites_editor" | "editor_door" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists" | "base44" | "whats_new";
+  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "sites_editor" | "editor_door" | "more_editors" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists" | "base44" | "whats_new";
 }
 
 /**
@@ -157,6 +157,8 @@ export interface HelpBodyProps {
   workDelivery?: boolean;
   /** A key opens Work, Sites or both, and can be made for Antigravity (isSitesMcpEnabled(), slice 4, a server switch, from the shell too). */
   sitesKeys?: boolean;
+  /** Build in your editor and VS Code keys (isSitesMoreEditorsEnabled(), website builder 8, a server switch, from the shell too). */
+  moreEditors?: boolean;
   /** Vizzy gets to know a new brand on the welcome (isOnboardingEnabled(), a server switch: the drawer gets it from the admin shell). */
   onboarding?: boolean;
   /** Talk with Vizzy by voice on the welcome (isOnboardingVoiceEnabled(), a server switch: the drawer gets it from the admin shell). */
@@ -330,6 +332,13 @@ export const HELP_PAGES: HelpPage[] = [
     "Build an idea's page in Antigravity with the YouGrow plugin: one key for your brand, your look and waitlist in the page, and its results back in YouGrow.",
     "editor_door",
   ),
+  page(
+    "build-in-your-editor",
+    "Build your page in your editor",
+    "launch",
+    "Build an idea's page in Antigravity, Claude Code, Grok Build or VS Code with the YouGrow plugin: one key for your brand, your look and waitlist in the page, and its results back in YouGrow.",
+    "more_editors",
+  ),
   page("programmes-and-knowledge", "Programmes and knowledge", "grow", "Start a content programme and give it your website and documents to write from."),
   page("brand-map", "Brand map", "grow", "Set the names and subjects every blog article is written from."),
   page("write-and-schedule", "Write and schedule", "grow", "Write posts, articles and newsletters with Vizzy, then schedule and send them."),
@@ -486,8 +495,10 @@ export function isHelpPageShown(p: Pick<HelpPage, "onlyWhen">): boolean {
   if (p.onlyWhen === "sites_looks") return isSitesLooksEnabled();
   // Make a page for an idea, its checks, preview, Publish and Versions (SITES_EDITOR_ENABLED, which needs blocks and publish).
   if (p.onlyWhen === "sites_editor") return isSitesEditorEnabled();
-  // Build in Antigravity on an idea's Page & widget tab (SITES_EDITOR_DOOR_ENABLED, which needs the Sites tools and Work keys).
-  if (p.onlyWhen === "editor_door") return isSitesEditorDoorEnabled();
+  // Build in Antigravity on an idea's Page & widget tab (SITES_EDITOR_DOOR_ENABLED, which needs the Sites tools and Work keys),
+  // until Build in your editor (SITES_MORE_EDITORS_ENABLED, website builder 8) takes its place.
+  if (p.onlyWhen === "editor_door") return isSitesEditorDoorEnabled() && !isSitesMoreEditorsEnabled();
+  if (p.onlyWhen === "more_editors") return isSitesMoreEditorsEnabled();
   if (p.onlyWhen === "audience_one_view") return isOneViewEnabled();
   if (p.onlyWhen === "search") return isSearchUiEnabled();
   if (p.onlyWhen === "plans") return isPlansUiEnabled();

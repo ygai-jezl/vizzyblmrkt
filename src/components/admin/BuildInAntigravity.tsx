@@ -8,8 +8,9 @@ import { workCall, workErrorText } from "@/components/admin/work/api";
 import { ConnectSteps } from "@/components/admin/work/keys/KeyShownOnce";
 import { WorkDialog } from "@/components/admin/work/WorkDialog";
 import { maskedKey, type ConnectUrls } from "@/lib/work/keys/screenWords";
+import { isSessionApp, type WorkKeyPermission } from "@/lib/work/keys/types";
 import { WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
-import { EDITOR_DOOR_WORDS as W, editorDoorLine, editorKeyName } from "@/lib/sites/words";
+import { EDITOR_APPS, EDITOR_DOOR_WORDS as W, editorDoorLine, editorDoorPath, editorKeyName, editorLine, editorName, MORE_EDITORS_WORDS as M, type EditorApp } from "@/lib/sites/words";
 
 /**
  * Build in Antigravity (SITES_EDITOR_DOOR_ENABLED, website builder 4 of 11): the sheet on a launch's
@@ -19,6 +20,11 @@ import { EDITOR_DOOR_WORDS as W, editorDoorLine, editorKeyName } from "@/lib/sit
  * YouGrow's servers with the key, so there's nothing to fill in inside Antigravity; the prompt that
  * names the launch; and what the editor can and can't do. Making a key needs a fresh sign in, as on
  * Work keys; the key's access follows the brand's plan on the server.
+ *
+ * Build in your editor (SITES_MORE_EDITORS_ENABLED, website builder 8, while door.urls carries the
+ * plugin's repo): the same sheet with a row of editors at the top, Antigravity, Claude Code, Grok
+ * Build (Cursor) and VS Code. The key is made for the picked editor and named for it, and only step
+ * 2 changes with it; Record these chats in Work shows for the two editors Work records.
  */
 
 export interface EditorDoor {
@@ -28,6 +34,13 @@ export interface EditorDoor {
   launch: { id: string; name: string };
   /** Where a fresh sign in comes back to: this tab with the sheet open. */
   afterSignIn: string;
+  /** The editor the address names, for Build in your editor; Claude Code when it names none. */
+  editor?: EditorApp;
+}
+
+/** Whether Work records the editor's chats as coding sessions, so the sheet offers it. */
+export function recordsChats(editor: EditorApp): boolean {
+  return isSessionApp(editor);
 }
 
 /**
@@ -35,9 +48,9 @@ export interface EditorDoor {
  * person's chats unless they untick that (the server keeps it only for a key that writes back).
  * Pure, so a test can read it.
  */
-export function editorKeyRequest(launchName: string, work = false, record = true) {
+export function editorKeyRequest(launchName: string, work = false, record = true, editor: EditorApp = "antigravity") {
   const permissions: Array<"work" | "sites"> = work ? ["work", "sites"] : ["sites"];
-  return { name: editorKeyName(launchName), app: "antigravity", access: "read_write", expiresInDays: 90, sessions: work && record, transcripts: false, permissions } as const;
+  return { name: editorKeyName(launchName, editor), app: editor, access: "read_write", expiresInDays: 90, sessions: work && record && recordsChats(editor), transcripts: false, permissions } as const;
 }
 
 function CopyLine({ text, label }: { text: string; label?: string }) {
@@ -77,8 +90,11 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
 
 export function BuildInAntigravity({ open, onClose, door, ideaWord }: { open: boolean; onClose: () => void; door: EditorDoor; ideaWord: string }) {
   const say = (t: string) => editorDoorLine(t, { one: ideaWord, brand: door.brandName, name: door.launch.name });
-  const signInAgain = useSignInAgain(door.afterSignIn);
-  const [key, setKey] = useState<{ token: string; readOnly: boolean; records: boolean } | null>(null);
+  // Build in your editor (website builder 8): there only while the urls carry the plugin's repo.
+  const more = Boolean(door.urls.pluginRepo);
+  const [editor, setEditor] = useState<EditorApp>(more ? (door.editor ?? "claude_code") : "antigravity");
+  const signInAgain = useSignInAgain(more ? editorDoorPath(door.launch.id, editor) : door.afterSignIn);
+  const [key, setKey] = useState<{ token: string; readOnly: boolean; records: boolean; opens: WorkKeyPermission[] } | null>(null);
   const [signIn, setSignIn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [work, setWork] = useState(false);
@@ -88,10 +104,12 @@ export function BuildInAntigravity({ open, onClose, door, ideaWord }: { open: bo
   const make = async () => {
     setBusy(true);
     setError(null);
-    const r = await workCall<{ key: string; record: { access: string; records?: boolean } }>("/keys", "POST", editorKeyRequest(door.launch.name, work, record));
+    const body = editorKeyRequest(door.launch.name, work, record, editor);
+    const r = await workCall<{ key: string; record: { access: string; records?: boolean; opens?: WorkKeyPermission[] } }>("/keys", "POST", body);
     setBusy(false);
-    // The block adds the hook's line only when the server kept recording on (a key that writes back).
-    if (r.ok && typeof r.data.key === "string") return setKey({ token: r.data.key, readOnly: r.data.record?.access !== "read_write", records: r.data.record?.records === true });
+    // The block adds the hook's line only when the server kept recording on (a key that writes back),
+    // and the servers the key opens as the server kept them.
+    if (r.ok && typeof r.data.key === "string") return setKey({ token: r.data.key, readOnly: r.data.record?.access !== "read_write", records: r.data.record?.records === true, opens: Array.isArray(r.data.record?.opens) ? r.data.record.opens : [...body.permissions] });
     if (r.data?.error === "sign_in_again") return setSignIn(true);
     setError(workErrorText(r.data));
   };
@@ -122,7 +140,7 @@ export function BuildInAntigravity({ open, onClose, door, ideaWord }: { open: bo
       open={open}
       onClose={onClose}
       wide
-      title={W.title}
+      title={more ? M.title : W.title}
       about={say(W.intro)}
       footer={
         <Button tone="primary" onClick={onClose}>
@@ -130,6 +148,23 @@ export function BuildInAntigravity({ open, onClose, door, ideaWord }: { open: bo
         </Button>
       }
     >
+      {more ? (
+        <fieldset className="mb-6 space-y-2">
+          <legend className="text-sm font-semibold">{M.editorTitle}</legend>
+          <div className="grid gap-2 sm:grid-cols-4">
+            {EDITOR_APPS.map((app) => (
+              <label key={app} className={`flex cursor-pointer flex-col rounded-lg border px-3 py-2 text-sm ${editor === app ? "border-neutral-900 bg-neutral-50 dark:border-white dark:bg-neutral-900" : "border-neutral-200 dark:border-neutral-800"}`}>
+                <span className="flex items-center gap-2">
+                  <input type="radio" name="editor" value={app} checked={editor === app} disabled={key !== null || busy} onChange={() => setEditor(app)} />
+                  <span className="font-medium">{editorName(app)}</span>
+                </span>
+                <span className="pl-5 text-xs text-neutral-500 dark:text-neutral-400">{M.about[app]}</span>
+              </label>
+            ))}
+          </div>
+          <p className="text-xs text-neutral-500 dark:text-neutral-400">{M.editorNote}</p>
+        </fieldset>
+      ) : null}
       <ol className="space-y-6">
         <Step n={1} title={W.keyTitle}>
           <p className="text-sm text-neutral-600 dark:text-neutral-400">{say(W.keyText)}</p>
@@ -143,16 +178,16 @@ export function BuildInAntigravity({ open, onClose, door, ideaWord }: { open: bo
                 <label className="flex items-start gap-2">
                   <input type="checkbox" className="mt-0.5" checked={work} disabled={key !== null || busy} onChange={(e) => setWork(e.target.checked)} />
                   <span>
-                    <strong>{W.workTick}</strong>: {W.keyWork}
+                    <strong>{W.workTick}</strong>: {more ? editorLine(M.keyWork, editor) : W.keyWork}
                   </span>
                 </label>
               </li>
-              {work ? (
+              {work && recordsChats(editor) ? (
                 <li className="pl-6">
                   <label className="flex items-start gap-2">
                     <input type="checkbox" className="mt-0.5" checked={record} disabled={key !== null || busy} onChange={(e) => setRecord(e.target.checked)} />
                     <span>
-                      <strong>{W.recordTick}</strong>: {W.keyRecord}
+                      <strong>{W.recordTick}</strong>: {more && editor !== "antigravity" ? editorLine(M.keyRecord, editor) : W.keyRecord}
                     </span>
                   </label>
                 </li>
@@ -163,6 +198,7 @@ export function BuildInAntigravity({ open, onClose, door, ideaWord }: { open: bo
             <div className="space-y-2">
               <CopyLine text={key.token} label={maskedKey(key.token)} />
               <p className="text-xs text-amber-700 dark:text-amber-400">{W.shownOnce}</p>
+              {more ? <p className="text-xs text-neutral-500">{M.named.replace("{key}", () => editorKeyName(door.launch.name, editor))}</p> : null}
               {key.readOnly ? <p className="text-xs text-neutral-500">{W.readOnly}</p> : null}
             </div>
           ) : (
@@ -176,10 +212,10 @@ export function BuildInAntigravity({ open, onClose, door, ideaWord }: { open: bo
             </p>
           ) : null}
         </Step>
-        <Step n={2} title={W.setupTitle}>
+        <Step n={2} title={more ? editorLine(M.setupTitle, editor) : W.setupTitle}>
           {key ? (
             <div className="text-sm">
-              <ConnectSteps app="antigravity" urls={door.urls} records={key.records} />
+              <ConnectSteps app={editor} urls={door.urls} records={key.records} opens={key.opens} />
             </div>
           ) : (
             <p className="text-sm text-neutral-600 dark:text-neutral-400">{W.setupWait}</p>
@@ -212,8 +248,8 @@ export function BuildInAntigravity({ open, onClose, door, ideaWord }: { open: bo
         </div>
       </div>
       <p className="mt-4 text-xs">
-        <Link href="/help/build-in-antigravity" className="underline">
-          {W.help}
+        <Link href={more ? "/help/build-in-your-editor" : "/help/build-in-antigravity"} className="underline">
+          {more ? M.help : W.help}
         </Link>
       </p>
     </WorkDialog>

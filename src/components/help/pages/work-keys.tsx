@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { C, Code, H1, H2, H3, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
-import { isSitesMcpEnabled } from "@/lib/sites/flags";
+import { isSitesMcpEnabled, isSitesMoreEditorsEnabled } from "@/lib/sites/flags";
 import { isBase44McpEnabled } from "@/lib/connect/flags";
 import { BASE44_WORDS } from "@/lib/connect/base44Words";
 import type { HelpBodyProps } from "@/lib/help/pages";
@@ -59,10 +59,15 @@ const orWords = (items: readonly string[]) => (items.length < 2 ? (items[0] ?? "
 /** The lines Work keys shows once a key is made, with a stand in for this copy's own address. */
 const URLS = workKeyUrls("");
 const lines = (app: Parameters<typeof connectLines>[0]) => connectLines(app, URLS);
+/** While SITES_MORE_EDITORS_ENABLED is on (website builder 8): Cursor by its new name, and VS Code. */
+const URLS_MORE = { ...URLS, pluginRepo: { slug: "your-org/yougrow", url: "https://github.com/your-org/yougrow", folder: "plugins/yougrow" } };
 
-export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKeys = isSitesMcpEnabled() }: HelpBodyProps = {}) {
+export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKeys = isSitesMcpEnabled(), moreEditors = isSitesMoreEditorsEnabled() }: HelpBodyProps = {}) {
+  // Build in your editor (SITES_MORE_EDITORS_ENABLED) needs the Sites tools.
+  const more = sitesKeys && moreEditors;
   const claude = lines("claude_code");
-  const cursor = lines("cursor");
+  const cursor = more ? connectLines("cursor", URLS_MORE) : lines("cursor");
+  const vscode = connectLines("vscode", URLS_MORE);
   const other = lines("mcp_other");
   const script = lines("script");
   const day = WORK_KEY_LIMITS.day;
@@ -117,7 +122,8 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
         </li>
         <li>
           Press <strong>{KEYS_PAGE_COPY.make}</strong>. Give it a <strong>{KEYS_PAGE_COPY.name}</strong>, such as Laptop, and
-          pick the <strong>{KEYS_PAGE_COPY.app}</strong>: {WORK_KEY_APP_LABEL.claude_code}, {WORK_KEY_APP_LABEL.cursor},{" "}
+          pick the <strong>{KEYS_PAGE_COPY.app}</strong>: {WORK_KEY_APP_LABEL.claude_code}, {cursor.label},{" "}
+          {more ? `${vscode.label}, ` : ""}
           {sitesKeys ? `${WORK_KEY_APP_LABEL.antigravity}, ` : ""}
           {WORK_KEY_APP_LABEL.mcp_other} or {KEYS_PAGE_COPY.scriptApp}.
         </li>
@@ -192,6 +198,19 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
       <P>{cursor.intro}</P>
       <Code title={cursor.file ?? undefined}>{cursor.lines.join("\n")}</Code>
       <P>{cursor.note}</P>
+      {more ? (
+        <>
+          <H3>{vscode.label}</H3>
+          <P>{vscode.intro}</P>
+          <Code title={vscode.file ?? undefined}>{vscode.lines.join("\n")}</Code>
+          <P>{vscode.note}</P>
+          <P>
+            With {WORK_KEY_PERMISSION_LABEL.sites} ticked too, the {WORK_KEY_APP_LABEL.claude_code}, {cursor.label} and {vscode.label} lines
+            also install the YouGrow plugin and add the <C>yougrow-sites</C> server, so the editor can build a page for one of your
+            ideas. What each editor&apos;s lines do is in <Open href="/help/build-in-your-editor#setup">Build your page in your editor</Open>.
+          </P>
+        </>
+      ) : null}
       <H3>{other.label}</H3>
       <P>{other.intro}</P>
       <Code>{other.lines.join("\n")}</Code>
@@ -209,7 +228,12 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
             inside Antigravity. A server the key doesn&apos;t open lists no tools there and says why, so a key with only{" "}
             {WORK_KEY_PERMISSION_LABEL.sites} ticked works without Work. The lines use https for every address except your own
             computer&apos;s. What they do and what the editor can do are in{" "}
-            <Open href="/help/build-in-antigravity#setup">Build your page in Antigravity</Open>.
+            {more ? (
+              <Open href="/help/build-in-your-editor#setup">Build your page in your editor</Open>
+            ) : (
+              <Open href="/help/build-in-antigravity#setup">Build your page in Antigravity</Open>
+            )}
+            .
           </P>
         </>
       ) : null}
@@ -291,7 +315,7 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
           <li>
             A key with {WORK_KEY_PERMISSION_LABEL.sites} ticked also opens YouGrow&apos;s tools for building a page in your own AI
             editor, and only those of the brand you made it in. What they read and the two things they can do are in{" "}
-            <Open href="/help/build-in-antigravity#can">Build your page in Antigravity</Open>.
+            {more ? <Open href="/help/build-in-your-editor#can">Build your page in your editor</Open> : <Open href="/help/build-in-antigravity#can">Build your page in Antigravity</Open>}.
           </li>
         ) : null}
       </UL>
@@ -453,7 +477,7 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
             <strong>{SESSION_COPY.record}</strong> on, the {WORK_KEY_APP_LABEL.antigravity} lines end with one more line:{" "}
             <C>{antigravityHookLine("https://your-yougrow-address")}</C>. It checks the key with Work, asks first, and keeps the
             key in your system keychain, or a private file where there is none, apart from any Claude Code key. It changes no settings file: the YouGrow plugin&apos;s own
-            hooks run it (<Open href="/help/build-in-antigravity#work">Build your page in Antigravity</Open>).
+            hooks run it ({more ? <Open href="/help/build-in-your-editor#work">Build your page in your editor</Open> : <Open href="/help/build-in-antigravity#work">Build your page in Antigravity</Open>}).
           </P>
           <UL>
             <li>When a conversation starts, the hook tells Work, and the first lines the agent reads name its session and task.</li>

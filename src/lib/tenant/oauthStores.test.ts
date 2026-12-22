@@ -148,6 +148,19 @@ describe("tokens", () => {
     expect(await spendRefreshToken(R1, at(1001 + SIGN_IN_LIMITS.raceMs), SIGN_IN_LIMITS.raceMs, db)).toMatchObject({ state: "reused", token: { grantId: GRANT } });
   });
 
+  it("gives one race only, and none once the token has expired", async () => {
+    const db = new FakeFirestore();
+    await saveOAuthTokens([{ id: R1, token: aToken() }], db);
+    expect(await spendRefreshToken(R1, at(1000), SIGN_IN_LIMITS.raceMs, db)).toMatchObject({ state: "fresh" });
+    expect(await spendRefreshToken(R1, at(1001), SIGN_IN_LIMITS.raceMs, db)).toMatchObject({ state: "race", token: { racedAt: at(1001).toISOString() } });
+    expect(await spendRefreshToken(R1, at(1002), SIGN_IN_LIMITS.raceMs, db)).toMatchObject({ state: "reused" });
+    const R2 = fingerprint("ygr_two");
+    const expiresAt = at(2000).toISOString();
+    await saveOAuthTokens([{ id: R2, token: aToken({ expiresAt }) }], db);
+    expect(await spendRefreshToken(R2, at(1999), SIGN_IN_LIMITS.raceMs, db)).toMatchObject({ state: "fresh" });
+    expect(await spendRefreshToken(R2, at(2000), SIGN_IN_LIMITS.raceMs, db)).toMatchObject({ state: "reused" });
+  });
+
   it("refuses an expired, unknown or access token as a refresh token", async () => {
     const db = new FakeFirestore();
     await saveOAuthTokens([{ id: R1, token: aToken() }, { id: A1, token: aToken({ kind: "access" }) }], db);

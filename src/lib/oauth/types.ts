@@ -124,7 +124,8 @@ export type OAuthCode = z.infer<typeof OAuthCodeSchema>;
 
 /**
  * A token a connection holds, kept under its fingerprint. A token to call with works on one server
- * until it expires; a refresh token gives the next pair once, and `usedAt` marks that.
+ * until it expires; a refresh token gives the next pair once, and `usedAt` marks that. `racedAt`
+ * marks the one second pair a race may give.
  */
 export const OAuthTokenSchema = z.object({
   kind: z.enum(["access", "refresh"]),
@@ -134,5 +135,6 @@ export const OAuthTokenSchema = z.object({
   createdAt: Canonical,
   expiresAt: Canonical,
   usedAt: Canonical.nullable(),
+  racedAt: Canonical.nullable().optional(),
 });
 export type OAuthToken = z.infer<typeof OAuthTokenSchema>;

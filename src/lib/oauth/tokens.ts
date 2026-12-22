@@ -16,9 +16,11 @@ import { ACCESS_TOKEN_PREFIX, CODE_PREFIX, REFRESH_TOKEN_PREFIX, SIGN_IN_LIMITS,
  * PKCE secret only the app holds, for a token to call with (1 hour, `yga_`) and one to get the next
  * (`ygr_`), and trades a refresh token for a new pair. Only fingerprints are kept.
  *
- * - A refresh token works once. Used again within 30 seconds, it is two calls racing, and each gets
- *   a pair. Used again after that, it is treated as stolen: the whole connection ends, every token
- *   with it.
+ * - A refresh token works once. Used a second time within 30 seconds, it is two calls racing, and
+ *   each gets a pair. Used again after that, or a third time, it is treated as stolen: the whole
+ *   connection ends, every token with it.
+ * - A code works once. Used again while it is still in its 10 minutes, it may have been stolen, so
+ *   the tokens its connection holds for that server end (RFC 6749 section 4.1.2).
  * - A refresh token ends after 30 days unused, and no token outlives its connection, a year at most.
  * - Each token is for the one server its code was for; asking for another is refused.
  *
@@ -176,7 +178,11 @@ export async function tokenAnswer(req: Request, deps: TokenDeps = {}): Promise<R
     if (await overTokenLimits(req, clientId, deps)) return tooMany();
     const taken = await takeOAuthCode(fingerprint(code), "code", now, deps.db);
     if (!taken.ok) {
-      if (taken.why === "used") log({ severity: "WARNING", message: "[oauth] code used again", event: "oauth_code_reused", keyId: taken.code.grantId });
+      if (taken.why === "used") {
+        const c = taken.code;
+        const ended = c.grantId && Date.parse(c.expiresAt) > now.getTime() ? await deleteOAuthTokensOfGrant(c.grantId, deps.db, c.server) : 0;
+        log({ severity: "WARNING", message: "[oauth] code used again", event: "oauth_code_reused", keyId: c.grantId, server: c.server, ended });
+      }
       return oauthError("invalid_grant", "The code was used, or is older than 10 minutes.");
     }
     const c = taken.code;

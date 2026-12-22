@@ -113,11 +113,14 @@ describe("trading a code", () => {
     await pairOf(await tokenAnswer(req, deps()));
   });
 
-  it("works once", async () => {
-    const code = await codeFor();
-    await pairOf(await trade(code));
+  it("works once, and a second use ends the tokens the first gave for that server", async () => {
+    const work = await pairOf(await tokenAnswer(post("token", { grant_type: "authorization_code", code: await codeFor("work"), code_verifier: VERIFIER, client_id: APP_ID }), deps()));
+    const code = await codeFor("sites");
+    const first = await pairOf(await trade(code));
     expect(await errorOf(await trade(code))).toBe("invalid_grant");
-    expect(lines.some((l) => l.event === "oauth_code_reused")).toBe(true);
+    expect(lines.find((l) => l.event === "oauth_code_reused")).toMatchObject({ server: "sites", ended: 2 });
+    expect(await errorOf(await refresh(first.refresh_token))).toBe("invalid_grant");
+    await pairOf(await refresh(work.refresh_token));
   });
 
   it("ends after 10 minutes", async () => {
@@ -213,6 +216,15 @@ describe("refreshing", () => {
     later(1_000);
     await pairOf(await refresh(a.refresh_token));
     await pairOf(await refresh(b.refresh_token));
+  });
+
+  it("gives one race only: a third use within 30 seconds ends the connection", async () => {
+    const first = await pairOf(await trade(await codeFor()));
+    await pairOf(await refresh(first.refresh_token));
+    await pairOf(await refresh(first.refresh_token));
+    expect(await errorOf(await refresh(first.refresh_token))).toBe("invalid_grant");
+    expect(lines.some((l) => l.event === "oauth_refresh_reused")).toBe(true);
+    expect(w.control.dump(OAUTH_TOKENS)).toHaveLength(0);
   });
 
   it("ends the whole connection when an old refresh token comes back after 30 seconds", async () => {

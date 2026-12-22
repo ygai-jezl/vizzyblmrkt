@@ -10,7 +10,8 @@ import { OAuthTokenSchema, SIGN_IN_SERVERS, type OAuthToken, type SignInServer }
  * - Read by id on every call (the servers cache it a minute), and by equality on `grantId` to end a
  *   connection: one field, so no composite index.
  * - A refresh token gives the next pair once: `spendRefreshToken` marks it used in a transaction and
- *   says whether a second use is a race (within the window) or a reuse (after it).
+ *   says whether a second use is a race (within the window, once, while it is unexpired) or a reuse
+ *   (after it, or any use past the one race).
  * - Each row goes by the TTL policy on `ttlAt`, a Date at its expiry.
  */
 
@@ -51,9 +52,9 @@ export type RefreshUse =
   | { state: "missing" | "expired" }
   /** First use: it is marked used now. */
   | { state: "fresh"; token: OAuthToken }
-  /** Used before, within the race window: two calls refreshed at once. */
+  /** Used once before, within the race window: two calls refreshed at once. It is marked raced now. */
   | { state: "race"; token: OAuthToken }
-  /** Used before, after the window: as a stolen token would be. */
+  /** Used before, after the window, or a third time: as a stolen token would be. */
   | { state: "reused"; token: OAuthToken };
 
 /** Use a refresh token, in one transaction. */
@@ -66,8 +67,15 @@ export async function spendRefreshToken(id: string, now: Date, raceMs: number, d
     const r = snap.exists ? OAuthTokenSchema.safeParse(snap.data()) : null;
     if (!r || !r.success || r.data.kind !== "refresh") return { state: "missing" };
     const token = r.data;
-    if (token.usedAt !== null) return now.getTime() - Date.parse(token.usedAt) <= raceMs ? { state: "race", token } : { state: "reused", token };
-    if (Date.parse(token.expiresAt) <= now.getTime()) return { state: "expired" };
+    const expired = Date.parse(token.expiresAt) <= now.getTime();
+    if (token.usedAt !== null) {
+      // One race only, so a copy replayed inside the window can't keep a chain of its own.
+      if (now.getTime() - Date.parse(token.usedAt) > raceMs || token.racedAt || expired) return { state: "reused", token };
+      const racedAt = now.toISOString();
+      txn.update(ref, { racedAt });
+      return { state: "race", token: { ...token, racedAt } };
+    }
+    if (expired) return { state: "expired" };
     const usedAt = now.toISOString();
     txn.update(ref, { usedAt });
     return { state: "fresh", token: { ...token, usedAt } };

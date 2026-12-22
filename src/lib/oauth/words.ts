@@ -40,7 +40,10 @@ export const APP_ERRORS = {
 
 export const ALLOW_WORDS = {
   title: (app: string) => `Connect ${app} to YouGrow`,
-  checked: (host: string) => `from ${host}`,
+  /** An app YouGrow checked by its address: the address leads, since its name is only its claim. */
+  titleFrom: (host: string) => `Connect the app from ${host}`,
+  checked: (host: string) => host,
+  callsItself: (name: string) => `It calls itself “${name}”. YouGrow checked its address, not its name.`,
   unverified: "Unverified",
   unverifiedWhy: "YouGrow can't check who made this app: it named itself. Allow it only if you added it yourself just now.",
   unnamed: "An app with no name",
@@ -51,7 +54,7 @@ export const ALLOW_WORDS = {
   whichBrand: "Which brand",
   brand: (name: string) => `Brand: ${name}`,
   readOnlyBrand: "Read only on this brand's plan",
-  connected: (servers: string) => `Already connected to ${servers} here. Allow adds this one to the same connection.`,
+  connected: (servers: string, server: string) => `Already connected to ${servers} here. Allow adds ${server} to the same connection, and the access you pick covers both.`,
   itCan: "It can",
   access: "Access",
   readWrite: "Read and make changes",

@@ -144,6 +144,8 @@ export interface AllowBrand {
   readOnly: boolean;
   /** The servers this app is already connected to in this brand, for this person. */
   connected: SignInServer[];
+  /** That connection's access, which Allow starts from: one access covers all its servers. Null with none. */
+  access: "read" | "read_write" | null;
 }
 
 /** What the Allow screen shows: the brands to pick from, and the one time request its Allow sends. */
@@ -171,6 +173,7 @@ export async function allowBrands(home: TenantContext, clientId: string, now: Da
       name: t.tenantName,
       readOnly: !writes,
       connected: connection ? SIGN_IN_SERVERS.filter((s) => keyPermissions(connection).includes(s)) : [],
+      access: connection ? connection.access : null,
     });
   }
   return out;

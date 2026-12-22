@@ -195,6 +195,8 @@ describe("the Allow screen's brands and request", () => {
     const brands = await allowBrands(PEOPLE.nina, APP_ID, new Date(T0), { db: w.control });
     expect(brands.find((b) => b.id === LUMEN_US)?.connected).toEqual(["sites"]);
     expect(brands.find((b) => b.id === LUMEN_EU)?.connected).toEqual([]);
+    expect(brands.find((b) => b.id === LUMEN_US)?.access).toMatch(/^read(_write)?$/);
+    expect(brands.find((b) => b.id === LUMEN_EU)?.access).toBeNull();
     expect((await allowBrands(PEOPLE.nina, "https://other.example.test/c.json", new Date(T0), { db: w.control })).every((b) => b.connected.length === 0)).toBe(true);
   });
 

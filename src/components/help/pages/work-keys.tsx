@@ -865,11 +865,11 @@ function SignedInApps() {
       </Steps>
       <UL>
         <li>
-          An app named by its own web address shows that site with a tick. One that named itself shows{" "}
+          An app named by its own web address leads with that site, with a tick, and its name after it in quotes, since only the address is checked. One that named itself shows{" "}
           <strong>{ALLOW_WORDS.unverified}</strong>: &quot;{ALLOW_WORDS.unverifiedWhy}&quot;
         </li>
         <li>
-          Allow the same app on the other server and it keeps one connection: &quot;{ALLOW_WORDS.connected("Sites")}&quot;
+          Allow the same app on the other server and it keeps one connection: &quot;{ALLOW_WORDS.connected("Sites", "Work")}&quot; The access starts at what the connection has now.
         </li>
         <li>
           A connection ends after {days(SIGN_IN_LIMITS.refreshIdleMs)} days unused, and after {days(SIGN_IN_LIMITS.connectionMs)}{" "}

@@ -22,8 +22,8 @@ const props = (over: Record<string, unknown> = {}) => ({
   back: { host: "localhost", local: true },
   server: "sites" as const,
   brands: [
-    { id: "ten_fernhill", name: "Fernhill Plants", readOnly: false, connected: [] },
-    { id: "ten_wholesale", name: "Fernhill Wholesale", readOnly: true, connected: [] },
+    { id: "ten_fernhill", name: "Fernhill Plants", readOnly: false, connected: [], access: null },
+    { id: "ten_wholesale", name: "Fernhill Wholesale", readOnly: true, connected: [], access: null },
   ],
   request: REQUEST,
   signedInAs: "sam@example.com",
@@ -40,10 +40,12 @@ afterEach(() => {
 });
 
 describe("Allow for an app YouGrow can check", () => {
-  it("names the app with its checked host, where it sends you back, who is signed in and what it can do", () => {
+  it("leads with its checked address, quotes its name as its own claim, and says where it sends you back, who is signed in and what it can do", () => {
     const h = html();
-    expect(h).toContain(ALLOW_WORDS.title("Example Editor"));
+    expect(h).toContain(ALLOW_WORDS.titleFrom("editor.example.test"));
+    expect(h).not.toContain(ALLOW_WORDS.title("Example Editor"));
     expect(h).toContain(`✓ ${ALLOW_WORDS.checked("editor.example.test")}`);
+    expect(h).toContain(ALLOW_WORDS.callsItself("Example Editor"));
     expect(h).toContain(ALLOW_WORDS.local);
     expect(h).toContain("Signed in as sam@example.com");
     expect(h).toContain(ALLOW_WORDS.whichBrand);
@@ -58,10 +60,19 @@ describe("Allow for an app YouGrow can check", () => {
   });
 
   it("names the brand alone when there is one, and says what the app already connects to there", () => {
-    const h = html({ server: "work", brands: [{ id: "ten_fernhill", name: "Fernhill Plants", readOnly: false, connected: ["sites"] }] });
+    const h = html({ server: "work", brands: [{ id: "ten_fernhill", name: "Fernhill Plants", readOnly: false, connected: ["sites"], access: "read_write" }] });
     expect(h).toContain(ALLOW_WORDS.brand("Fernhill Plants"));
     expect(h).not.toContain(ALLOW_WORDS.whichBrand);
-    expect(h).toContain(ALLOW_WORDS.connected("Sites"));
+    expect(h).toContain(ALLOW_WORDS.connected("Sites", "Work"));
+  });
+
+  it("starts access at what the app's connection has, since one access covers both servers", () => {
+    const readOnly = html({ server: "work", brands: [{ id: "ten_fernhill", name: "Fernhill Plants", readOnly: false, connected: ["sites"], access: "read" }] });
+    for (const line of SIGN_IN_CAN.work.write) expect(readOnly).not.toContain(line);
+    const writes = html({ server: "work", brands: [{ id: "ten_fernhill", name: "Fernhill Plants", readOnly: false, connected: ["sites"], access: "read_write" }] });
+    for (const line of SIGN_IN_CAN.work.write) expect(writes).toContain(line);
+    const fresh = html({ server: "work", brands: [{ id: "ten_fernhill", name: "Fernhill Plants", readOnly: false, connected: [], access: null }] });
+    for (const line of SIGN_IN_CAN.work.write) expect(fresh).toContain(line);
   });
 });
 
@@ -153,7 +164,14 @@ describe("Allow and Cancel", () => {
 
 describe("the words", () => {
   it("keep to house style: no dashes as punctuation and none of the AI tells", () => {
-    const made = [ALLOW_WORDS.title("Example Editor"), ALLOW_WORDS.connected("Sites and Work"), ALLOW_WORDS.sendsBack("tools.example.test"), ALLOW_WORDS.signedInAs("sam@example.com")];
+    const made = [
+      ALLOW_WORDS.title("Example Editor"),
+      ALLOW_WORDS.titleFrom("editor.example.test"),
+      ALLOW_WORDS.callsItself("Example Editor"),
+      ALLOW_WORDS.connected("Sites", "Work"),
+      ALLOW_WORDS.sendsBack("tools.example.test"),
+      ALLOW_WORDS.signedInAs("sam@example.com"),
+    ];
     const all = JSON.stringify([...Object.values(words).filter((v) => typeof v !== "function"), ...made]);
     expect(dashesIn(all)).toEqual([]);
     expect(aiTellsIn(all)).toEqual([]);

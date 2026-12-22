@@ -54,9 +54,10 @@ const BOX = "rounded-lg border border-neutral-200 p-4 text-sm dark:border-neutra
 const SECONDARY_BUTTON_CLASS =
   "w-full rounded-md border border-neutral-300 px-4 py-2.5 text-sm font-medium hover:bg-neutral-50 disabled:opacity-60 dark:border-neutral-700 dark:hover:bg-neutral-900";
 
-function appLabel(app: AllowApp): string {
-  if (!app.name) return app.host ?? ALLOW_WORDS.unnamed;
-  return app.host ? app.name : `“${app.name}”`;
+/** The title's name for the app: its checked address when it has one, else its own name in quotes. */
+function appTitle(app: AllowApp): string {
+  if (app.host) return ALLOW_WORDS.titleFrom(app.host);
+  return ALLOW_WORDS.title(app.name ? `“${app.name}”` : ALLOW_WORDS.unnamed);
 }
 
 async function send(body: Record<string, unknown>): Promise<{ redirect: string } | { error: AllowRefusal }> {
@@ -73,10 +74,13 @@ async function send(body: Record<string, unknown>): Promise<{ redirect: string }
 
 export function AllowScreen(props: AllowScreenProps) {
   const { app, back, server, brands, request } = props;
-  const label = appLabel(app);
+  const title = appTitle(app);
   const [brandId, setBrandId] = useState(brands[0]?.id ?? "");
   const brand = brands.find((b) => b.id === brandId) ?? brands[0];
-  const [wantsWrite, setWantsWrite] = useState(true);
+  // Null until the person picks: then it starts from the connection the app already has here, if any.
+  const [picked, setPicked] = useState<boolean | null>(null);
+  const wantsWrite = picked ?? (brand?.access ? brand.access === "read_write" : true);
+  const setWantsWrite = setPicked;
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<AllowRefusal | null>(null);
   const notYou = useSignOut(props.here);
@@ -100,7 +104,7 @@ export function AllowScreen(props: AllowScreenProps) {
 
   if (brands.length === 0) {
     return (
-      <AuthCard title={ALLOW_WORDS.title(label)}>
+      <AuthCard title={title}>
         <p className={BOX}>{ALLOW_WORDS.noBrand}</p>
         <button type="button" className={SECONDARY_BUTTON_CLASS} disabled={busy} onClick={() => go({ deny: true })}>
           {ALLOW_WORDS.cancel}
@@ -112,17 +116,22 @@ export function AllowScreen(props: AllowScreenProps) {
   const already = brand?.connected.filter((s) => s !== server) ?? [];
 
   return (
-    <AuthCard title={ALLOW_WORDS.title(label)}>
+    <AuthCard title={title}>
       <section className={BOX} aria-label="The app">
-        <p className="font-medium">
-          {label}{" "}
-          {app.host ? (
-            <span className="font-normal text-emerald-700 dark:text-emerald-400">✓ {ALLOW_WORDS.checked(app.host)}</span>
-          ) : (
-            <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">{ALLOW_WORDS.unverified}</span>
-          )}
-        </p>
-        {app.host ? null : <p className="mt-2 text-neutral-600 dark:text-neutral-400">{ALLOW_WORDS.unverifiedWhy}</p>}
+        {app.host ? (
+          <>
+            <p className="font-medium text-emerald-700 dark:text-emerald-400">✓ {ALLOW_WORDS.checked(app.host)}</p>
+            {app.name ? <p className="mt-2 text-neutral-600 dark:text-neutral-400">{ALLOW_WORDS.callsItself(app.name)}</p> : null}
+          </>
+        ) : (
+          <>
+            <p className="font-medium">
+              {app.name ? `“${app.name}”` : ALLOW_WORDS.unnamed}{" "}
+              <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">{ALLOW_WORDS.unverified}</span>
+            </p>
+            <p className="mt-2 text-neutral-600 dark:text-neutral-400">{ALLOW_WORDS.unverifiedWhy}</p>
+          </>
+        )}
         <p className="mt-2 text-neutral-600 dark:text-neutral-400">{back.local ? ALLOW_WORDS.local : ALLOW_WORDS.sendsBack(back.host)}</p>
       </section>
 
@@ -138,7 +147,17 @@ export function AllowScreen(props: AllowScreenProps) {
           <legend className="mb-2 text-sm font-medium">{ALLOW_WORDS.whichBrand}</legend>
           {brands.map((b) => (
             <label key={b.id} className="flex items-center gap-2 text-sm">
-              <input type="radio" name={brandGroup} value={b.id} checked={b.id === brand?.id} onChange={() => setBrandId(b.id)} disabled={busy} />
+              <input
+                type="radio"
+                name={brandGroup}
+                value={b.id}
+                checked={b.id === brand?.id}
+                onChange={() => {
+                  setBrandId(b.id);
+                  setPicked(null);
+                }}
+                disabled={busy}
+              />
               <span>{b.name}</span>
               {b.readOnly ? <span className="text-xs text-neutral-500">{ALLOW_WORDS.readOnlyBrand}</span> : null}
             </label>
@@ -148,7 +167,9 @@ export function AllowScreen(props: AllowScreenProps) {
         <p className="text-sm font-medium">{ALLOW_WORDS.brand(brand!.name)}</p>
       )}
 
-      {already.length > 0 ? <p className="text-sm text-neutral-600 dark:text-neutral-400">{ALLOW_WORDS.connected(already.map((s) => SERVER_NAME[s]).join(" and "))}</p> : null}
+      {already.length > 0 ? (
+        <p className="text-sm text-neutral-600 dark:text-neutral-400">{ALLOW_WORDS.connected(already.map((s) => SERVER_NAME[s]).join(" and "), SERVER_NAME[server])}</p>
+      ) : null}
 
       <section className={BOX} aria-label={ALLOW_WORDS.itCan}>
         <p className="mb-2 font-medium">{ALLOW_WORDS.itCan}</p>

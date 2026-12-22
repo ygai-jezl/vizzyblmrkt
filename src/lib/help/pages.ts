@@ -159,6 +159,8 @@ export interface HelpBodyProps {
   sitesKeys?: boolean;
   /** Build in your editor and VS Code keys (isSitesMoreEditorsEnabled(), website builder 8, a server switch, from the shell too). */
   moreEditors?: boolean;
+  /** Apps sign in with YouGrow, and Work keys lists them as Connected apps (isMcpSignInEnabled(), website builder 9, a server switch, from the shell too). */
+  mcpSignIn?: boolean;
   /** Vizzy gets to know a new brand on the welcome (isOnboardingEnabled(), a server switch: the drawer gets it from the admin shell). */
   onboarding?: boolean;
   /** Talk with Vizzy by voice on the welcome (isOnboardingVoiceEnabled(), a server switch: the drawer gets it from the admin shell). */

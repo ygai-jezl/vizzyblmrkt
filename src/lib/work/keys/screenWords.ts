@@ -177,6 +177,54 @@ export function everyoneKeysTitle(name: string): string {
   return `Everyone's keys in ${name}`;
 }
 
+// --- Connected apps (website builder 9, MCP_SIGN_IN_ENABLED) ------------------------------------
+
+/** The Connected apps sections' fixed words. */
+export const CONNECTED_APPS_COPY = {
+  title: "Connected apps",
+  intro: "Apps you connected by signing in, with no key. Each one acts as you in the brand you picked. Disconnect one and it stops within a minute.",
+  none: "No apps connected here yet.",
+  noOthers: "No one else has connected an app here yet.",
+  adminsOnly: "Admins only, like everyone's keys.",
+  unverified: "Unverified",
+  local: "Runs on your computer",
+  readWrite: "Read and make changes",
+  readOnly: "Read only",
+  disconnect: "Disconnect",
+  disconnecting: "Disconnecting…",
+} as const;
+
+/** The heading over other people's connected apps: "Everyone's connected apps in Lumen". */
+export function everyoneAppsTitle(name: string): string {
+  return `Everyone's connected apps in ${name}`;
+}
+
+/**
+ * A connected app by name, always in quotes, since an app names itself (YouGrow checks only its
+ * address), with whose it is when it isn't the reader's: "“Claude Code”", "Jo Park's “Claude”".
+ */
+export function appTitle(a: { name: string; mine: boolean; person: string }): string {
+  const name = `“${a.name}”`;
+  if (a.mine) return name;
+  return `${a.person === FORMER_TEAM_MEMBER ? "A former team member's" : possessive(a.person)} ${name}`;
+}
+
+/** When a connected app was connected and last used: "Connected 22 Dec · last used 2 minutes ago". */
+export function appUsedWords(a: { createdAt: string; lastUsedAt: string | null }, now: Date, timeZone = "UTC"): string {
+  const today = dayKey(now.toISOString(), timeZone);
+  const day = dayKey(a.createdAt, timeZone);
+  return `Connected ${day === today ? "today" : dayWords(day)} · ${keyUsedWords(a.lastUsedAt, now, timeZone)}`;
+}
+
+/** The Disconnect dialog's words for an app (`title` as its row says it), in the brand it acts in. */
+export function disconnectWords(a: { title: string; name: string; brandName: string }): { title: string; about: string; again: string } {
+  return {
+    title: `Disconnect ${a.title}?`,
+    about: `It stops working in ${a.brandName} within a minute. What it already wrote in Work stays, marked with its name.`,
+    again: `To use it again, sign in from ${a.name}.`,
+  };
+}
+
 /** The key as the page shows it once it is copied away: its prefix and its last 4 characters. */
 export function maskedKey(token: string): string {
   return token.length > 8 ? `${token.slice(0, 4)}…${token.slice(-4)}` : "…";

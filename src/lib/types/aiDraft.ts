@@ -1,0 +1,108 @@
+import type { Made } from "./loopStamp";
+import type { OriginalBy } from "./aiOriginal";
+
+/**
+ * An AI draft kept beside the version the team finally used (AI_DRAFTS_KEPT_ENABLED, Work task 56):
+ * a journey Generate or Vizzy drafted, a launch's emails, and in later steps an email layout, an
+ * eBook chapter, a laid out workflow, research and a suggested angle. One record per drafted
+ * thing, `ai_drafts/ad_<what>_<id>`, in the brand's region. The AI's version is kept as parts, with
+ * the stamp its made count used; the first time the thing is final, the team's parts are paired
+ * with it and what changed is measured. Nothing learns from it yet: it is what the learners of
+ * tasks 2 to 4 will read. src/lib/aiDrafts/keep.ts writes it.
+ */
+
+/** The kinds that keep an AI draft. Each is a line in src/lib/loops/registry.ts. */
+export const AI_DRAFT_KINDS = ["journeys", "canvas.lifecycle", "canvas.journey"] as const;
+export type AiDraftKind = (typeof AI_DRAFT_KINDS)[number];
+
+/**
+ * One part of a draft: an email's subject, preview or body, a wait, a condition. `key` names the
+ * part across saves (its own id and field, such as `email:i_welcome:subject`), so a part kept in
+ * another place reads as moved, not removed and added. `kind` says what the part is.
+ */
+export interface DraftPart {
+  key: string;
+  kind: string;
+  text: string;
+}
+
+/** The AI's version: its parts, when, who started it, and the stamp its made count used. */
+export interface AiDraftVersion {
+  parts: DraftPart[];
+  at: string;
+  by: OriginalBy;
+  userId: string | null;
+  /** The stamp the made count used, or why it has none; null where the place counts no made. */
+  made: Made | null;
+}
+
+/** What made the thing final. */
+export type DraftTrigger = "publish" | "turn_on";
+
+/** What happened to one part of the AI's version, or a part the team added. */
+export type PartState = "kept" | "changed" | "moved" | "removed" | "added";
+
+export interface PartChange {
+  key: string;
+  kind: string;
+  state: PartState;
+  /** Words changed in a part kept in place or moved with new words. */
+  wordsChanged?: number;
+}
+
+/** How the team's version differs from the AI's. */
+export interface DraftMeasures {
+  /** Parts in the AI's version. */
+  parts: number;
+  kept: number;
+  changed: number;
+  /** Parts kept in another place (their words may have changed too). */
+  moved: number;
+  removed: number;
+  added: number;
+  /** Words in the AI's version. */
+  words: number;
+  /** For each run of change in each part, the larger of the words taken out and put in; a removed or added part counts all its words. */
+  wordsChanged: number;
+  /** wordsChanged over words, from 0 to 1. */
+  wordsChangedShare: number;
+  /** Minutes from the AI's version to the final one, or null when its time can't be read. */
+  minutesToFinal: number | null;
+  /** Times the AI made it again before this pair. */
+  regenerations: number;
+  /** Nothing changed, moved, removed or added. */
+  keptAsMade: boolean;
+}
+
+/** One final moment: the AI's version, the team's, and how they differ. */
+export interface AiDraftPair {
+  original: AiDraftVersion;
+  final: { parts: DraftPart[]; at: string; userId: string | null };
+  trigger: DraftTrigger;
+  changes: PartChange[];
+  measures: DraftMeasures;
+}
+
+/** At most this many pairs are kept per record, newest first. */
+export const DRAFT_PAIRS_KEPT = 3;
+
+export interface AiDraftDoc {
+  id: string;
+  tenantId: string;
+  kind: AiDraftKind;
+  /** The product journey it drafted (lifecycle engine), when it drafted one. */
+  journeyId?: string;
+  /** The launch whose emails it drafted, so deleting the launch deletes the record. */
+  campaignId?: string;
+  original: AiDraftVersion;
+  /** Times the AI made it again since the last pair. */
+  regenerations: number;
+  pairs: AiDraftPair[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** A product journey's record (lifecycle engine): Generate's, Vizzy's, or a launch's on the new engine. */
+export const lifecycleDraftId = (journeyId: string): string => `ad_lj_${journeyId}`;
+/** A launch's emails on the original journey engine, by its journey's id. */
+export const launchDraftId = (journeyId: string): string => `ad_launch_${journeyId}`;

@@ -150,6 +150,8 @@ vi.hoisted(() => {
   process.env.SITES_LOOKS_ENABLED = "true";
   // Website builder slice 4: keys that open Sites, and Build in Antigravity with its help page.
   process.env.SITES_MCP_ENABLED = "true";
+  // Apps that sign in with YouGrow (website builder 9): Work keys' section and the messages it quotes.
+  process.env.MCP_SIGN_IN_ENABLED = "true";
   process.env.SITES_EDITOR_DOOR_ENABLED = "true";
   // Website builder slice 5: block pages, Publish and the page view, with Make a page for your idea.
   process.env.SITES_BLOCKS_ENABLED = "true";
@@ -2095,6 +2097,29 @@ describe("What YouGrow learned (IMAGE_STYLE_VERSIONS_ENABLED)", () => {
   });
 });
 
+describe("What YouGrow learned: drafts your team changes (AI_DRAFTS_KEPT_ENABLED)", () => {
+  const page = (props: Record<string, boolean>) => docToMarkdown(HELP_BODIES["what-yougrow-learned"]!(props as HelpBodyProps), "https://app.example.com");
+
+  it("says which drafts are kept and what is noted, in both layouts, only while drafts are kept", () => {
+    for (const layout of [{ loops: true, imageVersions: true }, { loops: true, imageVersions: false }]) {
+      const on = page({ ...layout, draftsKept: true });
+      const from = on.indexOf("## Drafts your team changes");
+      expect(from, JSON.stringify(layout)).toBeGreaterThan(-1);
+      const next = on.indexOf("\n## ", from + 3);
+      const drafts = on.slice(from, next === -1 ? undefined : next);
+      expect(drafts).toContain("a product journey, or a launch's welcome emails");
+      expect(drafts).toContain("kept, changed, moved, removed or added");
+      expect(drafts).toContain("The last 3 drafts of each journey");
+      expect(drafts).toContain("Nothing learns from the changes yet.");
+      for (const line of drafts.split("\n")) {
+        expect(dashesIn(line), line).toEqual([]);
+        expect(aiTellsIn(line), line).toEqual([]);
+      }
+      expect(page({ ...layout, draftsKept: false })).not.toContain("Drafts your team changes");
+    }
+  });
+});
+
 describe("The weekly retro (LOOPS_RETRO_ENABLED)", () => {
   const md = (slug: string, props: HelpBodyProps = {}) => docToMarkdown(HELP_BODIES[slug]!(props), "https://app.example.com");
   const section = (text: string, heading: string) => {
@@ -2570,7 +2595,8 @@ describe("Use Work from Claude Code, Cursor or a script (WORK_KEYS_ENABLED)", ()
     const ids = elements(HELP_BODIES[SLUG]!())
       .filter((e) => e.type === H2)
       .map((e) => String(e.props.id));
-    expect(ids).toEqual(["make-a-key", "connect", "keep-it-safe", "what-it-can-do", "plans", "agent-can-build", "review", "sessions", "transcripts", "revoke", "limits", "check", "messages"]);
+    // Apps that sign in shows while MCP_SIGN_IN_ENABLED is on (website builder 9), as it is here.
+    expect(ids).toEqual(["make-a-key", "connect", "keep-it-safe", "what-it-can-do", "plans", "agent-can-build", "review", "sessions", "transcripts", "revoke", "connected-apps", "limits", "check", "messages"]);
     expect(isHelpPageShown(HELP_PAGES[i]!)).toBe(true);
     vi.stubEnv("WORK_KEYS_ENABLED", "");
     expect(isHelpPageShown(HELP_PAGES[i]!)).toBe(false);

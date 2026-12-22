@@ -13,7 +13,7 @@ import { sessionEvent } from "./sessions/service";
 import { NO_AGENTS, NO_LOG_AGENTS } from "./taskAgents";
 import { LUMEN_US, SAM } from "./testing/fixtures";
 import { keyCall } from "./testing/keyCall";
-import { storedKey } from "./testing/keys";
+import { storedConnection, storedKey } from "./testing/keys";
 import { agentId } from "./testing/sessions";
 import { FERNHILL, makeWorld, PEOPLE, T0, type World } from "./testing/world";
 import type { PlanLink, WorkTask } from "./types";
@@ -62,6 +62,14 @@ describe("whether the organisation builds software", () => {
     // A key past its expiry is not live.
     await storedKey(w.control, PEOPLE.priya.userId!, FERNHILL, { expiresAt: "2026-11-25T09:00:00.000Z" });
     expect(await buildsSoftware(priya, w.deps)).toBe(false);
+  });
+
+  it("is no for a plant shop whose only record is an app that signed in, and yes once a key joins it", async () => {
+    const priya = await w.scope(PEOPLE.priya);
+    await storedConnection(w.control, PEOPLE.priya.userId!, FERNHILL, "sites");
+    expect(await buildsSoftware(priya, w.deps)).toBe(false);
+    await storedKey(w.control, PEOPLE.priya.userId!, FERNHILL);
+    expect(await buildsSoftware(priya, w.deps)).toBe(true);
   });
 
   it("is no with Work keys off, whatever the organisation has", async () => {

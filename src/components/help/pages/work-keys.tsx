@@ -14,7 +14,10 @@ import { SUGGESTION_DAYS } from "@/lib/work/suggestion";
 import { copyForAgentLine } from "@/lib/work/taskAgents";
 import { PLAN_STEP_LABEL, WORK_LIMITS } from "@/lib/work/types";
 import { WORK_MESSAGES } from "@/lib/work/words";
-import { ANTIGRAVITY_REMOVE_LINES, connectLines, everyoneKeysTitle, KEY_CAN_WORDS, KEY_VARIABLE, keyExpiryWords, KEYS_PAGE_COPY, keyTranscriptsWords, workKeyUrls } from "@/lib/work/keys/screenWords";
+import { ALLOW_REFUSALS, ALLOW_WORDS, PAGE_REFUSAL_NEXT, PAGE_REFUSAL_TITLE, PAGE_REFUSALS, STALE_WORDS } from "@/lib/oauth/words";
+import { SIGN_IN_LIMITS } from "@/lib/oauth/limits";
+import { isMcpSignInEnabled } from "@/lib/work/flags";
+import { ANTIGRAVITY_REMOVE_LINES, CONNECTED_APPS_COPY, connectLines, disconnectWords, everyoneAppsTitle, everyoneKeysTitle, KEY_CAN_WORDS, KEY_VARIABLE, keyExpiryWords, KEYS_PAGE_COPY, keyTranscriptsWords, workKeyUrls } from "@/lib/work/keys/screenWords";
 import {
   DEFAULT_WORK_KEY_EXPIRY,
   WORK_KEY_ACCESS_LABEL,
@@ -45,7 +48,8 @@ const EXPIRING_EXAMPLE = keyExpiryWords(
  * /help/work-keys (WORK_KEYS_ENABLED, K's Work slice): make a Work key, connect Claude Code,
  * Cursor, another MCP app or a script with it, keep it safe, what it can and never does, how its
  * plans are approved, Agent can build, what waits in Review, coding sessions and their full
- * transcripts, revoking, the limits and the messages.
+ * transcripts, revoking, apps that sign in instead of using a key (MCP_SIGN_IN_ENABLED, website
+ * builder 9), the limits and the messages.
  * Every word it quotes is the app's own, from the modules the screens use, so it stays true to
  * them; src/lib/help/help.test.ts checks the quotes. The businesses are made up: a
  * bakery that reads its list from an MCP app, and a software team whose agent builds.
@@ -64,7 +68,7 @@ const lines = (app: Parameters<typeof connectLines>[0]) => connectLines(app, URL
 /** While SITES_MORE_EDITORS_ENABLED is on (website builder 8): Cursor by its new name, and VS Code. */
 const URLS_MORE = { ...URLS, pluginRepo: { slug: "your-org/yougrow", url: "https://github.com/your-org/yougrow", folder: "plugins/yougrow" } };
 
-export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKeys = isSitesMcpEnabled(), moreEditors = isSitesMoreEditorsEnabled() }: HelpBodyProps = {}) {
+export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKeys = isSitesMcpEnabled(), moreEditors = isSitesMoreEditorsEnabled(), mcpSignIn = isMcpSignInEnabled() }: HelpBodyProps = {}) {
   // Build in your editor (SITES_MORE_EDITORS_ENABLED) needs the Sites tools.
   const more = sitesKeys && moreEditors;
   const claude = lines("claude_code");
@@ -718,11 +722,14 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
         </li>
       </UL>
 
+      {mcpSignIn ? <SignedInApps /> : null}
+
       <H2 id="limits">Limits</H2>
       <Pairs
         head={["What", "Limit"]}
         rows={[
           ["Live keys", `${WORK_KEY_LIMITS.livePerPerson} a person in an organisation, ${WORK_KEY_LIMITS.livePerOrganisation} an organisation`],
+          ...(mcpSignIn ? ([["Connected apps", `${SIGN_IN_LIMITS.perPerson} a person in an organisation, ${SIGN_IN_LIMITS.perOrganisation} an organisation, apart from keys`]] as Array<[string, string]>) : []),
           ["How long a key lasts", `${orWords(expiry)} days`],
           ["Calls", `${L.callsMinute} a minute and ${n(L.callsHour)} an hour a key, ${n(L.callsOrganisationHour)} an hour an organisation`],
           ["Reading a list (tasks, the Log, decisions)", `${L.listsHour} an hour a key, ${L.listsOrganisationHour} an hour an organisation`],
@@ -765,6 +772,22 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
           [WORK_KEY_MESSAGES.account_disabled, "Whoever runs your copy of YouGrow turns the account back on, or a teammate makes a key of their own."],
           [WORK_KEY_MESSAGES.brand_unavailable, "Make a key in a brand you can open, or ask whoever runs your copy of YouGrow about the brand."],
           [KEY_CALL_MESSAGES.work_off, <>Whoever runs your copy of YouGrow turns on <C>WORK_KEYS_ENABLED</C>.</>],
+          ...(mcpSignIn
+            ? ([
+                [WORK_KEY_MESSAGES.sign_in_ended, "Sign in again from the app. If someone disconnected it on purpose, ask them first."],
+                [KEY_CALL_MESSAGES.signed_out, "Add the server in your app again and sign in when it asks, or connect it with a key."],
+                [PAGE_REFUSALS.unknown_app, PAGE_REFUSAL_NEXT],
+                [PAGE_REFUSALS.app_page_unreadable, PAGE_REFUSAL_NEXT],
+                [PAGE_REFUSALS.app_page_wrong, PAGE_REFUSAL_NEXT],
+                [PAGE_REFUSALS.app_pages_busy, "Wait a few minutes, then connect the app again."],
+                [PAGE_REFUSALS.bad_return, PAGE_REFUSAL_NEXT],
+                [PAGE_REFUSALS.bad_request, "Go back to your app and connect it again. The line under it is for the app's maker: send it to them if it keeps happening."],
+                [ALLOW_REFUSALS.request_gone, "Go back to your app and connect it again."],
+                [ALLOW_REFUSALS.connections_full_person, "Disconnect an app you no longer use under Connected apps, then connect again."],
+                [ALLOW_REFUSALS.connections_full_organisation, "An admin or an owner disconnects apps nobody uses on Work keys."],
+                [ALLOW_REFUSALS.no_organisation, "Ask whoever runs your copy of YouGrow to set up Work for the brand."],
+              ] as Array<[string, string]>)
+            : []),
           ...(sitesKeys
             ? ([
                 [KEY_CALL_MESSAGES.no_work, `Make a key with ${WORK_KEY_PERMISSION_LABEL.work} ticked on Work keys, and connect it in place of this one.`],
@@ -805,5 +828,81 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
 
       <NextPage slug="work-keys" ideaWords={ideaWords} />
     </article>
+  );
+}
+
+/** A connected app as Work keys lists it, for the example: Lumen Notes' Claude Code. */
+const DISCONNECT_EXAMPLE = disconnectWords({ title: "“Claude Code”", name: "“Claude Code”", brandName: "Lumen Notes" });
+const days = (ms: number) => n(ms / 86_400_000);
+
+/** Apps that sign in with YouGrow instead of using a key (MCP_SIGN_IN_ENABLED, website builder 9). */
+function SignedInApps() {
+  return (
+    <>
+      <H2 id="connected-apps">Apps that sign in</H2>
+      <P>
+        Some AI apps connect by signing in to YouGrow, with no key to copy: you add a YouGrow server in the app, it opens a
+        YouGrow page in your browser, and you allow it there. The app then acts as you, in the brand you picked.
+      </P>
+      <Steps>
+        <li>
+          In the app, add a server with your copy&apos;s address followed by <C>/api/mcp/sites</C> for Sites or{" "}
+          <C>/api/mcp/work</C> for Work, and no key.
+        </li>
+        <li>
+          The app opens YouGrow&apos;s page. Sign in if it asks. If you signed in more than 10 minutes ago, it shows{" "}
+          <strong>{STALE_WORDS.title}</strong>: press <strong>{STALE_WORDS.button}</strong>.
+        </li>
+        <li>
+          Under <strong>{ALLOW_WORDS.whichBrand}</strong>, pick the brand. Under <strong>{ALLOW_WORDS.access}</strong>, pick{" "}
+          <strong>{ALLOW_WORDS.readWrite}</strong> or <strong>{ALLOW_WORDS.readOnly}</strong>. The page lists what the app can
+          do and never does.
+        </li>
+        <li>
+          Press <strong>{ALLOW_WORDS.allow}</strong>. &quot;{ALLOW_WORDS.actsAsYou}&quot; YouGrow sends you back to the app,
+          which can now use the server&apos;s tools.
+        </li>
+      </Steps>
+      <UL>
+        <li>
+          An app named by its own web address shows that address in full under <strong>{ALLOW_WORDS.address}</strong>, its site in bold, and its name after it in quotes, since only the address is checked: &quot;{ALLOW_WORDS.addressWhy}&quot; One that named itself shows{" "}
+          <strong>{ALLOW_WORDS.unverified}</strong>: &quot;{ALLOW_WORDS.unverifiedWhy}&quot;
+        </li>
+        <li>
+          Allow the same app on the other server and it keeps one connection: &quot;{ALLOW_WORDS.connected("Sites", "Work")}&quot; The access starts at what the connection has now.
+        </li>
+        <li>
+          A connection ends after {days(SIGN_IN_LIMITS.refreshIdleMs)} days unused, and after {days(SIGN_IN_LIMITS.connectionMs)}{" "}
+          days at most. The app then asks you to sign in again.
+        </li>
+        <li>
+          If a copy of a sign in is used after the app moved on, YouGrow takes it as stolen and ends the connection. Two windows of
+          one app sharing a sign in can do this too, if both renew it at once. Sign in again in the app to connect it again.
+        </li>
+        <li>If you press {ALLOW_WORDS.cancel}, nothing is connected and the app is told so.</li>
+        <li>Apps sign in at your copy of YouGrow&apos;s main address. Added at any other address of it, the servers ask for a key instead.</li>
+      </UL>
+      <P>
+        If a sign in link can&apos;t be used, the page says <strong>{PAGE_REFUSAL_TITLE}</strong> and sends nothing back to the
+        app.
+      </P>
+
+      <H3>Connected apps and Disconnect</H3>
+      <P>&quot;{CONNECTED_APPS_COPY.intro}&quot;</P>
+      <Steps>
+        <li>
+          Open <Open href="/admin/work/keys">{KEYS_PAGE_COPY.title}</Open>. Your apps are under{" "}
+          <strong>{CONNECTED_APPS_COPY.title}</strong>, apart from your keys, each by its name in quotes with the address YouGrow read, or{" "}
+          <strong>{CONNECTED_APPS_COPY.unverified}</strong> when it named itself. A brand&apos;s admins and the organisation&apos;s
+          owners also see everyone&apos;s, under a heading such as <strong>{everyoneAppsTitle("Lumen")}</strong>.
+        </li>
+        <li>
+          Press <strong>{CONNECTED_APPS_COPY.disconnect}</strong> on the app. The dialog says &quot;{DISCONNECT_EXAMPLE.about}
+          &quot; Press <strong>{CONNECTED_APPS_COPY.disconnect}</strong> again.
+        </li>
+        <li>The app hears &quot;{WORK_KEY_MESSAGES.sign_in_ended}&quot; To use it again, sign in from the app.</li>
+      </Steps>
+      <P>The same people can disconnect an app as can revoke a key: its person, the brand&apos;s admins and the owners.</P>
+    </>
   );
 }

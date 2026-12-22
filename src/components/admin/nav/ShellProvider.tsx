@@ -134,6 +134,8 @@ interface Shell {
   sitesKeys: boolean;
   /** Build in your editor sets up Claude Code, Grok Build and VS Code too (isSitesMoreEditorsEnabled(), from the server), for the How to drawer. */
   moreEditors: boolean;
+  /** Apps can sign in with YouGrow, and Work keys lists them (isMcpSignInEnabled(), from the server), for the How to drawer. */
+  mcpSignIn: boolean;
   /** Vizzy gets to know a new brand on the welcome (isOnboardingEnabled(), from the server), for the How to drawer. */
   onboarding: boolean;
   /** Talk with Vizzy by voice on the welcome (isOnboardingVoiceEnabled(), from the server), for the How to drawer. */
@@ -274,6 +276,7 @@ export function ShellProvider({
   workDelivery = false,
   sitesKeys = false,
   moreEditors = false,
+  mcpSignIn = false,
   onboarding = false,
   onboardingVoice = false,
   settingsHistory = false,
@@ -414,6 +417,8 @@ export function ShellProvider({
   sitesKeys?: boolean;
   /** Build in your editor sets up Claude Code, Grok Build and VS Code too (isSitesMoreEditorsEnabled(), from the server): the How to drawer says so. */
   moreEditors?: boolean;
+  /** Apps can sign in with YouGrow, and Work keys lists them (isMcpSignInEnabled(), from the server): the How to drawer says so. */
+  mcpSignIn?: boolean;
   /** Vizzy gets to know a new brand on the welcome (isOnboardingEnabled(), from the server): the How to drawer says so. */
   onboarding?: boolean;
   /** Talk with Vizzy by voice on the welcome (isOnboardingVoiceEnabled(), from the server): the How to drawer says so. */
@@ -590,6 +595,7 @@ export function ShellProvider({
       workDelivery,
       sitesKeys,
       moreEditors,
+      mcpSignIn,
       onboarding,
       onboardingVoice,
       settingsHistory,
@@ -619,7 +625,7 @@ export function ShellProvider({
       // With Vizzy and the data room on, the Room tab hears its suggestions on any page.
       onCanvasSaved: journeyInContext || personInContext || raiseInContext || roomVizzy || vizzySites ? saved.add : null,
     }),
-    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, vizzySites, sitesFullEditor, sitesCanvas, vizzySizes, vizzySize, setVizzySize, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, personFirm, deckLooks, lookResults, roomChat, roomQuestions, roomVizzy, roomDrive, roomViews, roomViewsPerson, raiseCapTable, applicationsCapTable, knowledgeDrive, applicationsVizzy, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, planActions, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, agentRecordDecks, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, slidesExport, deckLanguages, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, stampInputs, loopsRetro, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery, sitesKeys, moreEditors, consentCheck, consentWording],
+    [chat, page, vizzyOpen, toggleVizzy, paletteOpen, ask, journeyInContext, personInContext, raiseInContext, vizzySites, sitesFullEditor, sitesCanvas, vizzySizes, vizzySize, setVizzySize, personBrief, people, fields, fieldFilters, addPerson, timeline, vizzyFields, vizzyTextFields, vizzyCompanies, vizzyAddPerson, consentRecord, personFirm, deckLooks, lookResults, roomChat, roomQuestions, roomVizzy, roomDrive, roomViews, roomViewsPerson, raiseCapTable, applicationsCapTable, knowledgeDrive, applicationsVizzy, views, catalogHistory, connectorsChat, connectorsCollect, connectorsSearchText, connectorSignals, aiAnswers, brandMapScale, planActions, searchFamily, ideas, ideaWords, sharing, join, onboarding, onboardingVoice, settingsHistory, nextActionCard, loops, imageVersions, agentRecord, agentRecordDecks, languageReaders, raiseFollowUps, raiseKit, raiseNumbers, slidesExport, deckLanguages, paste, vizzyPaste, lists, listsVizzy, pasteKeepAll, pasteColumnCheck, assetTranslations, pageLanguages, vizzyChatDays, vizzyTrace, stampInputs, loopsRetro, saved, work, workVizzy, workQuickEdit, workKeys, workDelivery, sitesKeys, moreEditors, mcpSignIn, consentCheck, consentWording],
   );
   return <ShellContext.Provider value={value}>{children}</ShellContext.Provider>;
 }

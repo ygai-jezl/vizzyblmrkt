@@ -2,7 +2,26 @@ import { sessionSignedInAt } from "@/lib/auth/session";
 import { nowOf, type WorkScope } from "../scope";
 import { listWorkKeys, type WorkKeyDeps, type WorkKeysPage, type WorkKeyState, type WorkKeyView } from "./service";
 import { pluginRepo, pluginSource } from "@/lib/sites/mcp/plugin";
-import { everyoneKeysTitle, freshUntilOf, KEY_CAN_WORDS, keyExpiryWords, keySessionsWords, keyTitle, keyTranscriptsWords, keyUsedWords, revokeTitle, workKeyUrls, type ConnectUrls, type KeyTone } from "./screenWords";
+import { isLoopbackHost } from "@/lib/oauth/redirects";
+import {
+  appTitle,
+  appUsedWords,
+  CONNECTED_APPS_COPY,
+  disconnectWords,
+  everyoneAppsTitle,
+  everyoneKeysTitle,
+  freshUntilOf,
+  KEY_CAN_WORDS,
+  keyExpiryWords,
+  keySessionsWords,
+  keyTitle,
+  keyTranscriptsWords,
+  keyUsedWords,
+  revokeTitle,
+  workKeyUrls,
+  type ConnectUrls,
+  type KeyTone,
+} from "./screenWords";
 import type { WorkKeyApp } from "./types";
 import { transcriptsRowFor, type TranscriptsRow } from "../sessions/page";
 
@@ -41,13 +60,37 @@ export interface KeyRow {
   transcripts: string | null;
 }
 
+/** An app connected by signing in (website builder 9), in words. Never its tokens. */
+export interface AppRow {
+  id: string;
+  /** "Claude Code", "“Page helper”" when it named itself, "Jo Park's Claude" in someone else's list. */
+  title: string;
+  /** The address of the app's own page that YouGrow read (host and path); null when it named itself, shown as Unverified. */
+  address: string | null;
+  /** It sends people back to this computer. */
+  local: boolean;
+  /** "Sites and Work · Read and make changes", with the brand when the list spans brands. */
+  meta: string;
+  /** "Connected 22 Dec · last used 2 minutes ago". */
+  used: string;
+  /** Set when its person left the brand's team, so it has stopped. */
+  stopped: string | null;
+  canDisconnect: boolean;
+  /** The Disconnect dialog's words. */
+  disconnect: { title: string; about: string; again: string };
+}
+
 export interface KeysScreen {
   /** The page's facts from the keys service, without its key lists (the rows carry them). */
-  page: Omit<WorkKeysPage, "yours" | "everyone"> & { everyone: Omit<NonNullable<WorkKeysPage["everyone"]>, "keys"> | null };
+  page: Omit<WorkKeysPage, "yours" | "everyone" | "apps"> & { everyone: Omit<NonNullable<WorkKeysPage["everyone"]>, "keys" | "apps"> | null };
   view: WorkScope["view"];
   yours: KeyRow[];
   /** Other people's keys, for a brand's admins and the organisation's owners; null for everyone else. */
   everyone: { title: string; rows: KeyRow[] } | null;
+  /** The apps the person connected by signing in; null while MCP_SIGN_IN_ENABLED is off. */
+  apps: AppRow[] | null;
+  /** Other people's connected apps, for those who see everyone's keys, while sign in is on; else null. */
+  everyoneApps: { title: string; rows: AppRow[] } | null;
   /** When the person's sign in stops being fresh enough to make a key; null when it isn't now. */
   freshUntil: string | null;
   /** This copy's addresses for the lines; `plugin` only while keys may open Sites. */
@@ -80,6 +123,28 @@ function rowOf(k: WorkKeyView, o: { now: Date; timeZone: string; brands: boolean
   };
 }
 
+/** The app page's address as the Allow screen showed it: its host, then its path as the browser sends it. */
+function appAddress(signIn: WorkKeyView["signIn"]): string | null {
+  if (!signIn?.host) return null;
+  return `${signIn.host}${signIn.path ?? ""}`;
+}
+
+function appRowOf(k: WorkKeyView, o: { now: Date; timeZone: string; brands: boolean }): AppRow {
+  const address = appAddress(k.signIn);
+  const title = appTitle({ name: k.name, mine: k.mine, person: k.person });
+  return {
+    id: k.id,
+    title,
+    address,
+    local: address === null && isLoopbackHost(k.signIn?.back ?? ""),
+    meta: [k.opensLabel, k.access === "read_write" ? CONNECTED_APPS_COPY.readWrite : CONNECTED_APPS_COPY.readOnly, ...(o.brands ? [k.brandName] : [])].join(" · "),
+    used: appUsedWords(k, o.now, o.timeZone),
+    stopped: k.stopped,
+    canDisconnect: k.canRevoke,
+    disconnect: disconnectWords({ title, name: `“${k.name}”`, brandName: k.brandName }),
+  };
+}
+
 /**
  * This copy's addresses for the connect lines, with the plugin's source while keys may open Sites,
  * and where the other editors take it from while SITES_MORE_EDITORS_ENABLED is on too.
@@ -99,10 +164,15 @@ export async function keysScreen(scope: WorkScope, o: { origin: string }, deps: 
   const page = listed.value;
   const timeZone = scope.session.timeZone;
   const brands = scope.view === "organisation" && scope.brands.length > 1;
-  const { yours, everyone, ...rest } = page;
+  const { yours, everyone, apps, ...rest } = page;
   const freshUntil = signed && signed.userId === scope.userId ? freshUntilOf(signed.at) : null;
   return {
     page: { ...rest, everyone: everyone ? { scope: everyone.scope, leavers: everyone.leavers, otherBrands: everyone.otherBrands } : null },
+    apps: apps ? apps.map((k) => appRowOf(k, { now, timeZone, brands })) : null,
+    everyoneApps:
+      everyone?.apps
+        ? { title: everyoneAppsTitle(everyone.scope === "organisation" ? page.name : page.brand.name), rows: everyone.apps.map((k) => appRowOf(k, { now, timeZone, brands: brands && everyone.scope === "organisation" })) }
+        : null,
     view: scope.view,
     yours: yours.map((k) => rowOf(k, { now, timeZone, brands, transcripts, sites: page.sites })),
     everyone: everyone

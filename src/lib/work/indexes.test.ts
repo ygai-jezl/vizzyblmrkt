@@ -291,7 +291,7 @@ describe("coding sessions' reads", () => {
 
 /**
  * Whether the organisation builds software (K's Work slice, decision 23): with no connected repo,
- * one read of work_keys with limit 1, `brandId` `in` the brands and `revokedAt` null. Equality
+ * one read of work_keys of at most 20, `brandId` `in` the brands and `revokedAt` null. Equality
  * filters only, which Firestore serves by merging its single field indexes, so no composite index;
  * the expiry is checked on the key it finds. Neither field may lose its single field index.
  */

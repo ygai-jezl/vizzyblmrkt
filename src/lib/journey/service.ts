@@ -11,6 +11,9 @@ import { releaseHeldJourneySteps, type ReleaseSummary } from "./hold";
 import { legacyEditorMode } from "./flags";
 import { setLifecycleJourneyStatus } from "@/lib/lifecycle/service";
 import { waitlistJourneyId } from "@/lib/lifecycle/waitlist/ids";
+import { pairDraft } from "@/lib/aiDrafts/keep";
+import { launchGraphParts } from "@/lib/aiDrafts/places/launch";
+import { launchDraftId } from "@/lib/types/aiDraft";
 import type { WaitlistReleaseSummary } from "@/lib/lifecycle/waitlist/enrol";
 
 /**
@@ -136,6 +139,8 @@ export async function setJourneyState(
 
   await repo.journeys.update(id, { status: "active", updatedAt: now });
   const fresh = (await repo.journeys.getById(id))!;
+  // Vizzy's emails paired with what the team turned on, the first time (AI_DRAFTS_KEPT_ENABLED; soft).
+  await pairDraft(ctx, { id: launchDraftId(id), parts: launchGraphParts(fresh.graph), trigger: "turn_on" }, { db });
   // People who waited while it was paused carry on first, then anyone new joins.
   const held = await releaseHeldJourneySteps(ctx, fresh, { db });
   const { enqueued } = await activateJourney(ctx, fresh, db);

@@ -2015,6 +2015,29 @@ export const ONTOLOGY: readonly OntologyType[] = [
     },
   },
   {
+    id: "ai_draft",
+    name: "AI draft",
+    description: "What the AI drafted beside what the team finally used (AI_DRAFTS_KEPT_ENABLED): a product journey Generate or Vizzy drafted and a launch's emails Vizzy wrote, kept as parts (each email's subject, preview and body, each wait and condition) with the stamp its made count used; and for its last 3 final moments (publish, turn on), the team's parts and what changed: parts kept, changed, moved, removed and added, words changed, and minutes to final. What the learning loops will learn from a team's edits with. One record per drafted thing.",
+    place: "content",
+    status: "built",
+    madeBy: ["journeys", "canvas.lifecycle", "canvas.journey"],
+    home: "brand",
+    personal: "none",
+    stores: [regional("ai_drafts")],
+    links: [
+      { to: "lifecycle_journey", via: "journeyId", many: false },
+      { to: "idea", via: "campaignId, for a launch's emails", many: false },
+    ],
+    events: [],
+    erase: {
+      paths: [{ ...LAUNCH_DELETE, when: "a launch's drafts go with it, on either journey engine" }],
+      gaps: ["a product journey is archived, never deleted, so its draft stays as the journey does"],
+    },
+    export: { none: NOT_PERSONAL },
+    search: { none: "earlier copies of a journey's words; the journey itself is searched" },
+    numbers: { none: "each pair counts kept or edited for its kind, and those counts reach Vizzy through get_learning" },
+  },
+  {
     id: "article_review",
     name: "Article refresh review",
     description: "A live blog article's current or last refresh review: what it found (sources, research, the brand map, Search Console's searches for the page, and with PUBLISHER_REFRESH_ENABLED the newer sources the press led to, each the original) and the changes it proposes for a person to apply. One record per article.",
@@ -2559,7 +2582,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "work_key",
     name: "Work key",
     description:
-      "A person's key for their coding agent (Claude Code, Cursor, Antigravity or another MCP app) or a script, made on Work keys after a fresh sign in (K's Work slice, WORK_KEYS_ENABLED), or from Build in Antigravity on an idea's Page & widget tab (website builder slice 4, SITES_EDITOR_DOOR_ENABLED). It acts as its person from the brand they made it in, with the Work view they have there, read live on every call: it holds no organisation, so a brand move changes no key. It opens Work, the Sites tools for that one brand (SITES_MCP_ENABLED), or both, as ticked; a key made before that holds no list and opens Work only. Read only, or Read and write back (only suggests and records; on Free it reads only), for 30, 90 or 365 days. It keeps a name, the app, what it opens, the access, the SHA-256 of its secret with the secret's last 4 characters (never the key), when it was made, used last and with which tool, its day caps' counters, and who revoked it, when and why. Revoking clears the hash first; the record is kept for audit, with no time to live.",
+      "A person's key for their coding agent (Claude Code, Cursor, Antigravity or another MCP app) or a script, made on Work keys after a fresh sign in (K's Work slice, WORK_KEYS_ENABLED), or from Build in Antigravity on an idea's Page & widget tab (website builder slice 4, SITES_EDITOR_DOOR_ENABLED). It acts as its person from the brand they made it in, with the Work view they have there, read live on every call: it holds no organisation, so a brand move changes no key. It opens Work, the Sites tools for that one brand (SITES_MCP_ENABLED), or both, as ticked; a key made before that holds no list and opens Work only. Read only, or Read and write back (only suggests and records; on Free it reads only), for 30, 90 or 365 days. It keeps a name, the app, what it opens, the access, the SHA-256 of its secret with the secret's last 4 characters (never the key), when it was made, used last and with which tool, its day caps' counters, and who revoked it, when and why. Revoking clears the hash first; the record is kept for audit, with no time to live. A record may instead be a connection an app made by signing in (Sign in with YouGrow, MCP_SIGN_IN_ENABLED): one app, person and brand, with the app's id, its checked host and where it sends its person back, a random hash that no key matches, and its tokens in oauth_tokens, kept only as SHA-256 fingerprints; Disconnect revokes it and deletes its tokens.",
     place: "platform",
     status: "built",
     madeBy: [],
@@ -2567,6 +2590,21 @@ export const ONTOLOGY: readonly OntologyType[] = [
     personal: "team",
     stores: [
       control("work_keys", WORK_KEYS, "one document a key, read by id, by equality on userId or brandId, and by brandId in a list of 30; a hash and the secret's last 4 characters, never the key, an address or an IP"),
+      control(
+        "oauth_clients",
+        "src/lib/tenant/oauthClients.ts",
+        "an app that registered itself to sign in, or an app's own page as read (Sign in with YouGrow, MCP_SIGN_IN_ENABLED): its id, name, return addresses and checked host, keyed by the SHA-256 of its id, read by id; no secret and no brand data; removed by a time to live on ttlAt a day after it was made, 30 days after it was read, or a year after its last use",
+      ),
+      control(
+        "oauth_codes",
+        "src/lib/tenant/oauthCodes.ts",
+        "an Allow page waiting for its click, then the one time code it gives: the app, its return address, the PKCE challenge, the server, the app's state, the person's user id and the connection, keyed by the SHA-256 of the secret, never the secret; taken once, and removed by a time to live on ttlAt 10 minutes after it was made",
+      ),
+      control(
+        "oauth_tokens",
+        "src/lib/tenant/oauthTokens.ts",
+        "a token a connection holds: its kind, the connection's id, the app, the server and when it expires, keyed by the SHA-256 of the token, never the token; read by id and by equality on grantId; deleted when its connection ends, and removed by a time to live on ttlAt at its expiry",
+      ),
     ],
     links: [
       { to: "brand", via: "brandId, the brand it was made in, whose view it uses", many: false },
@@ -2574,7 +2612,13 @@ export const ONTOLOGY: readonly OntologyType[] = [
     ],
     events: [],
     erase: {
-      paths: [{ fn: "revokeWorkKey", file: WORK_KEYS, trigger: "member", when: "its person, its brand's admins or the organisation's owners revoke it: the hash is cleared and the record kept" }],
+      paths: [
+        { fn: "revokeWorkKey", file: WORK_KEYS, trigger: "member", when: "its person, its brand's admins or the organisation's owners revoke it: the hash is cleared and the record kept" },
+        { fn: "deleteOAuthTokensOfGrant", file: "src/lib/tenant/oauthTokens.ts", trigger: "member", when: "Disconnect on a connection, or a refresh token used again after the race window, deletes every token it holds; a code used again by its app, or the app handing back its refresh token, deletes that server's" },
+        retention("takeOAuthCode", "src/lib/tenant/oauthCodes.ts", "a waiting Allow or a code is taken once, and removed by the TTL on ttlAt 10 minutes after it was made"),
+        retention("saveOAuthTokens", "src/lib/tenant/oauthTokens.ts", "a token is removed by the TTL on ttlAt at its expiry: an hour for a token to call with, 30 days for a refresh token"),
+        retention("createRegisteredClient", "src/lib/tenant/oauthClients.ts", "an app nobody signed in with goes by the TTL on ttlAt a day after it registered, an app's own page 30 days after it was read"),
+      ],
       gaps: [
         "no path deletes a brand, so its keys' records are kept; they stop when the brand is suspended or gone",
         "the person's user id and revokedBy stay as ids after they leave the team; a leaver's key works until someone revokes it or it expires",

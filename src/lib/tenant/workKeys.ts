@@ -114,21 +114,27 @@ export async function listWorkKeysByBrands(brandIds: readonly string[], db?: Fir
   return out.sort(newestFirst);
 }
 
+/** The most records the builds software check reads. */
+const LIVE_KEY_READ = 20;
+
 /**
  * Whether any of these brands has a key that isn't revoked and hasn't expired (K's Work slice,
- * decision 23: an organisation with one builds software). One read with limit 1: equality on
- * `revokedAt` (null) and `brandId` `in` the first 30, which Firestore serves by merging its single
- * field indexes, so no composite index; the expiry is checked on the key it finds. A key past its
- * expiry that nobody revoked can hide a live one behind it, so this can say no where a later key
- * would say yes: the lines it shows wait for the next key.
+ * decision 23: an organisation with one builds software). A connection from an app that signed in
+ * (website builder 9) isn't a key: a plant shop that connects its chat app to Sites still doesn't
+ * build software. One read of at most 20: equality on `revokedAt` (null) and `brandId` `in` the
+ * first 30, which Firestore serves by merging its single field indexes, so no composite index; the
+ * expiry is checked on the keys it finds. Keys past their expiry that nobody revoked, or
+ * connections, can hide a live key behind them, so this can say no where a later key would say yes:
+ * the lines it shows wait for the next key.
  */
 export async function hasLiveWorkKeyIn(brandIds: readonly string[], now: Date, db?: FirestoreLike): Promise<boolean> {
   const ids = [...new Set(brandIds.filter(Boolean))].slice(0, IN_CHUNK);
   if (!ids.length) return false;
-  const snap = await controlDb(db).collection(WORK_KEYS).where("brandId", "in", ids).where("revokedAt", "==", null).limit(1).get();
-  const d = snap.docs[0];
-  const key = d ? parsed(d.id, d.data()) : null;
-  return key !== null && key.revokedAt === null && key.hash !== "" && Date.parse(key.expiresAt) > now.getTime();
+  const snap = await controlDb(db).collection(WORK_KEYS).where("brandId", "in", ids).where("revokedAt", "==", null).limit(LIVE_KEY_READ).get();
+  return snap.docs.some((d) => {
+    const key = parsed(d.id, d.data());
+    return key !== null && !key.signIn && key.revokedAt === null && key.hash !== "" && Date.parse(key.expiresAt) > now.getTime();
+  });
 }
 
 export interface WorkKeyRevoke {
@@ -226,4 +232,59 @@ export async function noteWorkKeyHook(id: string, hook: WorkKey["hook"], db?: Fi
   const snap = await ref.get();
   if (!snap.exists) return;
   await ref.update({ hook: parsedHook.data ?? null });
+}
+
+/**
+ * A person's live connection for one app in one brand (Sign in with YouGrow, website builder 9),
+ * or null: an app that connects its second server joins the connection it already has. Read by
+ * equality on `userId`, then picked in memory, so no index.
+ */
+export async function findSignInConnection(userId: string, client: string, brandId: string, now: Date, db?: FirestoreLike): Promise<WorkKey | null> {
+  const mine = await listWorkKeysByUser(userId, db);
+  return (
+    mine.find(
+      (k) => k.signIn?.client === client && k.brandId === brandId && k.revokedAt === null && k.hash !== "" && Date.parse(k.expiresAt) > now.getTime(),
+    ) ?? null
+  );
+}
+
+/**
+ * End a connection's tokens for one server, or both, while the connection lives on: the count of
+ * endings goes up in a transaction, and every token made under the old count is refused from now
+ * on. Deleting those tokens afterwards is only tidying. Null when there is no such connection.
+ */
+export async function endSignInTokens(id: string, server: "sites" | "work" | null, db?: FirestoreLike): Promise<WorkKey | null> {
+  checkId(id);
+  const store = controlDb(db);
+  const ref = store.collection(WORK_KEYS).doc(id);
+  return store.runTransaction(async (txn): Promise<WorkKey | null> => {
+    const snap = await txn.get(ref);
+    const key = snap.exists ? parsed(id, snap.data()) : null;
+    if (!key || !key.signIn) return null;
+    const endings = { ...(key.signIn.endings ?? {}) };
+    for (const s of server ? [server] : (["sites", "work"] as const)) endings[s] = (endings[s] ?? 0) + 1;
+    const signIn = { ...key.signIn, endings };
+    txn.update(ref, { signIn });
+    return { ...key, signIn };
+  });
+}
+
+/**
+ * Widen a live connection to another server, and set its access to what its person chose this
+ * time. Only a connection changes, never a key; a revoked one is left as it was. Null when there is
+ * no such connection.
+ */
+export async function widenSignInConnection(id: string, reach: Pick<WorkKey, "permissions" | "access">, db?: FirestoreLike): Promise<WorkKey | null> {
+  checkId(id);
+  const ref = controlDb(db).collection(WORK_KEYS).doc(id);
+  const store = controlDb(db);
+  return store.runTransaction(async (txn): Promise<WorkKey | null> => {
+    const snap = await txn.get(ref);
+    const key = snap.exists ? parsed(id, snap.data()) : null;
+    if (!key || !key.signIn || key.revokedAt !== null || key.hash === "") return null;
+    const next = WorkKeySchema.safeParse({ ...key, permissions: reach.permissions, access: reach.access });
+    if (!next.success) throw new TenantValidationError("bad_work_key:reach");
+    txn.update(ref, { permissions: next.data.permissions, access: next.data.access });
+    return next.data;
+  });
 }

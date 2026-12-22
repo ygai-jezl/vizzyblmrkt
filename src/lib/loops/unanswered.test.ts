@@ -5,7 +5,9 @@ import { TOKEN_SAVES } from "./handBack";
 import { isImageKind } from "./imageKinds";
 import { LOOPS, type LoopKind } from "./registry";
 import { unusedForWeek } from "./tally";
-import { isUnanswered, ORIGINALS_OFF_WHY, ORIGINALS_ONLY, RECORD_OFF_WHY, RECORD_ONLY, UNANSWERED, unansweredWhy } from "./unanswered";
+import { COUNTED_HERE } from "@/lib/aiDrafts/keep";
+import { AI_DRAFT_KINDS } from "@/lib/types/aiDraft";
+import { DRAFTS_KEPT, isUnanswered, ORIGINALS_OFF_WHY, ORIGINALS_ONLY, RECORD_OFF_WHY, RECORD_ONLY, UNANSWERED, unansweredWhy } from "./unanswered";
 
 /**
  * The kinds no path can answer yet (learning loops step 5): left out of unused and shares, so
@@ -80,6 +82,27 @@ describe("the kinds no path can answer yet", () => {
     vi.stubEnv("CONTENT_AI_ORIGINALS_ENABLED", "true");
     expect(unansweredWhy("blog_write")).toBeNull();
     expect(unusedForWeek([written, undefined, undefined]).get("blog_write")).toBe(3);
+  });
+
+  it("let a kind whose draft is kept leave the list only while drafts are kept, as they ship off", () => {
+    // Each is one a pair counts, so on this switch nothing else answers it.
+    for (const kind of DRAFTS_KEPT) {
+      expect(Object.prototype.hasOwnProperty.call(UNANSWERED, kind), kind).toBe(true);
+      expect((AI_DRAFT_KINDS as readonly string[]).includes(kind), kind).toBe(true);
+      expect(COUNTED_HERE[kind as keyof typeof COUNTED_HERE], kind).toBe(true);
+    }
+    // And every kind a pair counts is on the list, so none counts answers while it reads as unanswered.
+    for (const kind of AI_DRAFT_KINDS) if (COUNTED_HERE[kind]) expect(DRAFTS_KEPT, kind).toContain(kind);
+    // Five journeys Hearth Bakery generated: unanswered while drafts aren't kept, unused counted once they are.
+    const generated = { c: { journeys: { journeys: { v0: { none: { made: 5 } } } } } };
+    vi.stubEnv("AI_DRAFTS_KEPT_ENABLED", "false");
+    expect(unansweredWhy("journeys")).toBe(UNANSWERED.journeys);
+    expect(unusedForWeek([generated, undefined, undefined]).has("journeys")).toBe(false);
+    vi.stubEnv("AI_DRAFTS_KEPT_ENABLED", "true");
+    expect(unansweredWhy("journeys")).toBeNull();
+    expect(unusedForWeek([generated, undefined, undefined]).get("journeys")).toBe(5);
+    // The kinds still waiting for their drafts to be kept stay unanswered.
+    for (const kind of ["email_layout", "ebook", "architect", "blog_research", "autopilot_research", "content_angle"] as const) expect(isUnanswered(kind), kind).toBe(true);
   });
 
   it("list every kind the agent record answers at its transition and no other path does", () => {

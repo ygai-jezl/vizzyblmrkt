@@ -26,7 +26,12 @@ export const WORK_KEY_MESSAGES = {
   account_disabled: "The account this Work key belongs to is turned off, so the key has stopped.",
   not_on_team: "This Work key's person isn't on its brand's team now, so the key has stopped.",
   brand_unavailable: "The brand this Work key was made in isn't available now, so the key has stopped.",
+  // An app that signed in instead of using a key (website builder 9, MCP_SIGN_IN_ENABLED).
+  sign_in_ended: "This app's sign in has ended, or it was disconnected on Work keys. Sign in again from the app.",
 } as const;
+
+/** What whoami says for an app that connected by signing in (website builder 9). */
+export const SIGNED_IN_LINE = "This app connected by signing in as its person, with no key to copy. Its person can disconnect it on Work keys.";
 
 export type WorkKeyRefusal = Exclude<keyof typeof WORK_KEY_MESSAGES, "invalid_input">;
 
@@ -73,6 +78,11 @@ export function keyExpiresNotice(day: string): string {
   return `This key expires on ${dayWords(day)}: make a new one on Work keys.`;
 }
 
+/** The same line for an app that signed in (website builder 9): it signs in again, with no key to make. */
+export function signInEndsNotice(day: string): string {
+  return `This app's sign in ends on ${dayWords(day)}: sign in again from the app after that.`;
+}
+
 /** A key whose person is no longer on its brand's team. */
 export function keyStoppedLine(brandName: string): string {
   return `Stopped: its person isn't on ${brandName}'s team now.`;
@@ -91,6 +101,8 @@ export function listWords(items: readonly string[]): string {
  */
 export const KEY_CALL_MESSAGES = {
   work_off: "Work keys aren't switched on in this copy of YouGrow.",
+  // An MCP door asked with no key or token while apps may sign in (website builder 9).
+  signed_out: "Sign in with YouGrow from your app, or connect it with a Work key.",
   bad_origin: "Work's MCP server takes calls from coding apps and scripts, never from a web page on another site.",
   too_big: "That request is more than Work takes at once: at most 256 KB.",
   rate_limited: "This key has made a lot of calls just now. Wait a minute, then try again.",

@@ -189,6 +189,34 @@ describe("the roadmap's next open entries as candidates", () => {
     ]);
   });
 
+  it("gives back an entry a run holds, marked and in its place, never holds a combine, and keeps a skip silent", async () => {
+    const db = await seeded();
+    // Runs of the last 30 days hold q_aaaaaa01 (the combine's) and q_aaaaaa04 (the refresh's); nothing is skipped.
+    const runs = new Set(["q_aaaaaa01", "q_aaaaaa04"]);
+    const out = await roadmapCandidates(A, PLAN, { exclude: runs, skipped: new Set(), refreshes: [], pairs: PAIRS }, { db });
+    expect(out.map((c) => [c.questionId, c.slot?.id, Boolean(c.held)])).toEqual([
+      ["combine:q_aaaaaa01", "slt_aaaaaa01", false],
+      ["q_aaaaaa03", "slt_aaaaaa02", false],
+      ["q_aaaaaa04", "slt_aaaaaa03", true],
+    ]);
+    // Without the skips told apart, as before: a held slot is passed over without a word.
+    expect((await roadmapCandidates(A, PLAN, { exclude: runs, refreshes: [], pairs: PAIRS }, { db })).map((c) => c.questionId)).toEqual(["q_aaaaaa03"]);
+    // A skip says so on the plan itself: no mark.
+    const skips = new Set(["q_aaaaaa04"]);
+    const skipped = await roadmapCandidates(A, PLAN, { exclude: new Set([...runs, ...skips]), skipped: skips, refreshes: [], pairs: PAIRS }, { db });
+    expect(skipped.map((c) => c.questionId)).toEqual(["combine:q_aaaaaa01", "q_aaaaaa03"]);
+  });
+
+  it("never counts a held entry toward the most it offers", async () => {
+    const db = await seeded();
+    const out = await roadmapCandidates(A, PLAN, { exclude: new Set(["q_aaaaaa03"]), skipped: new Set(), refreshes: [], pairs: PAIRS, max: 2 }, { db });
+    expect(out.map((c) => [c.questionId, Boolean(c.held)])).toEqual([
+      ["combine:q_aaaaaa01", false],
+      ["q_aaaaaa03", true],
+      ["q_aaaaaa04", false],
+    ]);
+  });
+
   it("uses the freshness watch's candidate for a due article, and passes over what was skipped", async () => {
     const db = await seeded();
     const due = cand("refresh:plan3", { refresh: { planId: "plan3", workspaceId: "ws1", reasons: [] }, subjectName: "a live article" });
@@ -303,6 +331,26 @@ describe("Next up with an approved plan", () => {
       { slotId: "slt_cccccc02", reason: "one_combine" },
     ]);
     expect((await readNextUp(A, { db: d.db }))?.passedOver).toHaveLength(2);
+  });
+
+  it("with plan actions on, says an entry a run holds waits, never offering it, and tells the plan the skips apart", async () => {
+    vi.stubEnv("CONTENT_PLAN_ACTIONS_ENABLED", "true");
+    let asked: { exclude: ReadonlySet<string>; skipped?: ReadonlySet<string> } | null = null;
+    let prompt = "";
+    const d = await setup({
+      contentPlan: async () => PLAN,
+      activeQuestionIds: async () => ["q_rrrrrr01"],
+      roadmap: async (_c, _p, o) => ((asked = o), [{ ...roadmapCand(1), held: true }, roadmapCand(2), roadmapCand(3), roadmapCand(4)]),
+      generate: vi.fn(async (p: string) => ((prompt = p), JSON.stringify({ picks: [] }))),
+    });
+    await addLearned(A, { kind: "skipped_pick", text: "Question q_ssssss01?", questionId: "q_ssssss01", from: "person" }, { db: d.db, now: () => NOW });
+    const r = await pickNextUp(A, { by: "person", deadlineMs: Date.now() + 60_000 }, d);
+    if (!r.ok) throw new Error("no picks");
+    expect([...asked!.exclude].sort()).toEqual(["q_rrrrrr01", "q_ssssss01"]);
+    expect([...asked!.skipped!]).toEqual(["q_ssssss01"]);
+    expect(prompt).not.toContain("q_rrrrrr01");
+    expect(r.doc.picks.filter((p) => p.slot).map((p) => p.questionId)).toEqual(["q_rrrrrr02", "q_rrrrrr03"]);
+    expect(r.doc.passedOver).toEqual([{ slotId: "slt_rrrrrr01", reason: "recent_article" }]);
   });
 
   it("with plan actions on, keeps the model's own reason for a plan pick", async () => {

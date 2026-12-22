@@ -5,9 +5,9 @@ import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { ideaWord } from "@/lib/nav/terms";
 import { place } from "@/lib/nav/places";
-import { isSitesEditorDoorEnabled, isSitesLooksEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
+import { isSitesEditorDoorEnabled, isSitesLooksEnabled, isSitesMoreEditorsEnabled, isSitesTagVerifyEnabled } from "@/lib/sites/flags";
 import { SITES_WRITE_WORDS } from "@/lib/sites/mcp/words";
-import { EDITOR_DOOR_WORDS, PAGE_ADDRESS_WORDS, PAGE_REFUSALS, PANEL_WORDS } from "@/lib/sites/words";
+import { EDITOR_DOOR_WORDS, MORE_EDITORS_WORDS, PAGE_ADDRESS_WORDS, PAGE_REFUSALS, PANEL_WORDS } from "@/lib/sites/words";
 
 const SNIPPET = `<script src="https://YOUR-YOUGROW/sites.js" defer></script>
 <yg-waitlist key="ygp_..."></yg-waitlist>`;
@@ -37,6 +37,8 @@ export default function WaitlistOnAnyPageHelp({ ideaWords = isIdeaWordsEnabled()
   const looks = isSitesLooksEnabled();
   // Build in Antigravity on the same tab (SITES_EDITOR_DOOR_ENABLED); read on the server only.
   const editor = isSitesEditorDoorEnabled();
+  // Build in your editor in its place (SITES_MORE_EDITORS_ENABLED); read on the server only.
+  const moreEditors = isSitesMoreEditorsEnabled();
   // Grow your Base44 app (BASE44_CONNECT_ENABLED); read on the server only.
   const base44 = isBase44ConnectEnabled();
   // Page addresses proven by a tag (SITES_TAG_VERIFY_ENABLED); read on the server only.
@@ -112,8 +114,14 @@ export default function WaitlistOnAnyPageHelp({ ideaWords = isIdeaWordsEnabled()
       <Code title="React">{REACT}</Code>
       {editor ? (
         <P>
-          Building the page with an AI editor? Press <strong>{EDITOR_DOOR_WORDS.button}</strong> on the same tab: the steps are in{" "}
-          <Open href="/help/build-in-antigravity">Build your page in Antigravity</Open>.
+          Building the page with an AI editor? Press <strong>{moreEditors ? MORE_EDITORS_WORDS.button : EDITOR_DOOR_WORDS.button}</strong> on
+          the same tab: the steps are in{" "}
+          {moreEditors ? (
+            <Open href="/help/build-in-your-editor">Build your page in your editor</Open>
+          ) : (
+            <Open href="/help/build-in-antigravity">Build your page in Antigravity</Open>
+          )}
+          .
         </P>
       ) : null}
       {base44 ? (

@@ -15,6 +15,7 @@ import MakeAPageHelp from "./pages/make-a-page";
 import PageVisitsHelp from "./pages/page-visits";
 import BrandLookHelp from "./pages/brand-look";
 import BuildInAntigravityHelp from "./pages/build-in-antigravity";
+import BuildInYourEditorHelp from "./pages/build-in-your-editor";
 import GrowYourBase44AppHelp from "./pages/grow-your-base44-app";
 import WhatsNewFromPullRequestsHelp from "./pages/whats-new-from-pull-requests";
 import ProgrammesAndKnowledgeHelp from "./pages/programmes-and-knowledge";
@@ -67,6 +68,7 @@ export const HELP_BODIES: Record<string, (props?: HelpBodyProps) => ReactNode> =
   "page-visits": PageVisitsHelp,
   "brand-look": BrandLookHelp,
   "build-in-antigravity": BuildInAntigravityHelp,
+  "build-in-your-editor": BuildInYourEditorHelp,
   "grow-your-base44-app": GrowYourBase44AppHelp,
   "whats-new-from-pull-requests": WhatsNewFromPullRequestsHelp,
   "programmes-and-knowledge": ProgrammesAndKnowledgeHelp,

@@ -497,6 +497,10 @@ describe("the help pages", () => {
     for (const p of HELP_PAGES) {
       const md = helpPageMarkdown(p.slug, "https://app.example.com")!;
       expect(md, p.path).toMatch(/^# \S/);
+      // Build your page in your editor takes Build in Antigravity's place only while
+      // SITES_MORE_EDITORS_ENABLED is on, so the two are never listed together:
+      // build-in-your-editor.test.ts checks its listing with the switch on.
+      if (p.slug === "build-in-your-editor") continue;
       expect(index).toContain(`https://app.example.com${p.path}.md`);
     }
   });

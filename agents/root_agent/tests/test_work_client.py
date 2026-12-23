@@ -245,3 +245,50 @@ def test_the_agent_record_line_sends_work_to_get_work():
     # get_drafts reads the agent record, which never holds Work's suggestions or drafts.
     drafts_line = next(line for line in ROOT_SYSTEM_INSTRUCTION.splitlines() if "call `get_drafts`" in line)
     assert "Work's task suggestions and the Log notes and decisions you draft aren't in the record: for those, call `get_work`." in drafts_line
+
+
+def test_get_work_keeps_the_learned_stamps_out_of_the_answer_and_in_session_state(monkeypatch):
+    state = {"ctxToken": "tok"}
+    learned = {"note": "data", "tasks": ["A rule the team taught."]}
+    _capture(monkeypatch, 200, {"tasks": [], "learned": learned, "learnedStamps": {"work_task": "ls1.a.b", "work_log": "ls1.c.d", "other": "x"}})
+    out = wc.get_work(state)
+    # The model sees the rules, never a stamp.
+    assert out["learned"] == learned and "learnedStamps" not in out
+    assert state["workLearned"] == {"work_task": "ls1.a.b", "work_log": "ls1.c.d"}
+
+
+def test_a_newer_read_replaces_the_stamps_kept_and_a_read_with_none_leaves_them(monkeypatch):
+    state = {"ctxToken": "tok", "workLearned": {"work_task": "old", "work_log": "old"}}
+    _capture(monkeypatch, 200, {"tasks": [], "learnedStamps": {"work_log": "new"}})
+    wc.get_work(state)
+    assert state["workLearned"] == {"work_log": "new"}
+    _capture(monkeypatch, 200, {"plan": {"step": "Plan"}})
+    wc.get_work(state, ref="73", plan="plan")
+    assert state["workLearned"] == {"work_log": "new"}
+    _capture(monkeypatch, 200, {"tasks": [], "learnedStamps": {"work_task": 5, "work_log": "x" * 2001}})
+    wc.get_work(state)
+    assert state["workLearned"] == {}
+
+
+def test_a_suggestion_and_a_note_send_back_their_own_kind_of_stamp_only_when_one_is_kept(monkeypatch):
+    state = {"ctxToken": "tok", "workLearned": {"work_task": "ls1.task", "work_log": "ls1.log"}}
+    calls = _capture(monkeypatch, 200, {"outcome": "suggested"})
+    wc.suggest(state, title="Publish a getting started guide")
+    assert calls[0]["payload"] == {"tool": "suggest_work_task", "title": "Publish a getting started guide", "learnedStamp": "ls1.task"}
+    wc.draft_log(state, "Pricing page", "doing", "Copy done")
+    assert calls[1]["payload"] == {"tool": "draft_work_log", "workstream": "Pricing page", "state": "doing", "note": "Copy done", "learnedStamp": "ls1.log"}
+    # A decision never sends one.
+    wc.draft_decision(state, "73", "Which listing first?", ["G2", "Capterra"])
+    assert "learnedStamp" not in calls[2]["payload"]
+    # With none kept, the payloads are as before.
+    wc.suggest(STATE, title="Publish a getting started guide")
+    wc.draft_log({"ctxToken": "tok", "workLearned": {"work_task": "ls1.task"}}, "Pricing page")
+    assert "learnedStamp" not in calls[3]["payload"] and "learnedStamp" not in calls[4]["payload"]
+
+
+def test_get_work_tells_the_model_to_follow_what_was_learned_for_wording_only():
+    from root_agent_pkg.tools import work as tool
+
+    assert "`learned` holds it" in tool.get_work.__doc__ and "never what you suggest or draft" in tool.get_work.__doc__
+    assert "learned.tasks" in tool.suggest_work_task.__doc__
+    assert "learned.logNotes" in tool.draft_work_log.__doc__

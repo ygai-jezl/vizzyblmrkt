@@ -168,6 +168,19 @@ export function notLearningStamp(kind: LoopKind, opts: Pick<LearnedForOptions, "
   return stampOf(baseOf(kind, opts, deps), opts.scope ?? BRAND_SCOPE, 0, "none", { sources: ["not_learning"] });
 }
 
+/**
+ * The stamp of a draft that nothing learned reached, with no read (Work task 55): a Work draft whose
+ * chat brought no stamp back from get_work, so Vizzy wrote it without rules. Arm none at version 0
+ * in its scope (the kind's name unless a scope is given), as learnedFor stamps a kind no loop
+ * learns for. With LOOPS_ENABLED off, `{ unstamped: "loops_off" }`. An image kind gets
+ * notLearningStamp.
+ */
+export function unreadStamp(kind: LoopKind, opts: Pick<LearnedForOptions, "scope" | "promptId" | "by" | "root"> = {}, deps: Pick<LearnedForDeps, "now"> = {}): Made {
+  if (isImageKind(kind)) return notLearningStamp(kind, opts, deps);
+  if (!isLoopsEnabled()) return { unstamped: "loops_off" };
+  return stampOf(baseOf(kind, opts, deps), opts.scope ?? kind, 0, "none");
+}
+
 function baseOf(kind: LoopKind, opts: Pick<LearnedForOptions, "promptId" | "by" | "root">, deps: Pick<LearnedForDeps, "now">): StampBase {
   return {
     kind,
@@ -214,8 +227,7 @@ export async function learnedFor(ctx: TenantContext, kind: LoopKind, opts: Learn
   if (!isImageKind(kind)) {
     // Off is today exactly (decision 22). On, every other kind is stamped arm none with no read:
     // none, gap, own and fleet lines learn nothing through this reader yet (4.1).
-    if (!isLoopsEnabled()) return { block: EMPTY_BLOCK, stamp: { unstamped: "loops_off" } };
-    return { block: EMPTY_BLOCK, stamp: stampOf(baseOf(kind, opts, deps), opts.scope ?? kind, 0, "none") };
+    return { block: EMPTY_BLOCK, stamp: unreadStamp(kind, opts, deps) };
   }
   if (!isImageStyleVersionsOn()) return { block: { look: opts.legacy, holdback: false }, stamp: { unstamped: "image_versions_off" } };
 

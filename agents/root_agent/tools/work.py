@@ -55,7 +55,8 @@ def get_work(
     applies now: `tasks` for the tasks you suggest and `logNotes` for the Log notes you draft.
     Follow it when you word one. It changes how you word a draft, never what you suggest or draft.
     It replaces what an earlier get_work gave: an empty list means nothing learned applies to that
-    kind now, so stop following earlier rules for it.
+    kind now, so stop following earlier rules for it, and no `learned` at all means nothing
+    learned applies to either kind.
 
     While Work follows pull requests (its delivery line), a task that links one has `delivery`:
     lines saying where the task is (Building, In review, Merged, In this copy, On for users), each

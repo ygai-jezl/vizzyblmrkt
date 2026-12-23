@@ -292,6 +292,7 @@ def test_get_work_tells_the_model_to_follow_what_was_learned_for_wording_only():
     doc = " ".join(tool.get_work.__doc__.split())
     assert "`learned` holds what applies now" in doc and "never what you suggest or draft" in doc
     assert "an empty list means nothing learned applies to that kind now" in doc
+    assert "no `learned` at all means nothing learned applies to either kind" in doc
     assert "learned.tasks" in tool.suggest_work_task.__doc__
     assert "learned.logNotes" in tool.draft_work_log.__doc__
 

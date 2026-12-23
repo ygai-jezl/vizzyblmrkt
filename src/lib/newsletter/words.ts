@@ -122,6 +122,20 @@ export const THIS_WEEK_WORDS = {
   memberOnly: "Only a brand admin can send the newsletter. You can still write the issue.",
 } as const;
 
+/** Create in a programme (Work task 57): where a newsletter issue is written now. */
+export const CREATE_WORDS = {
+  elsewhere(name: string): string {
+    return `Newsletter issues are written in ${name}, from its This week page.`;
+  },
+  openThisWeek: "Open This week",
+  noNewsletter: "Newsletter issues are written in your brand's newsletter. Make it once on Content.",
+  goToContent: "Go to Content",
+  fromSettings: "What's new and the other sections come from the newsletter's Settings, so there's nothing to pick here.",
+  settings: "Settings",
+  blogHub: "Blog",
+  blogOrEbook: "A blog hub, or a long-form eBook written in a split-view studio.",
+} as const;
+
 /** What a failed send, schedule or cancel says on This week, by the API's error code. */
 export function issueSendError(code: string | null | undefined): string {
   switch (code) {

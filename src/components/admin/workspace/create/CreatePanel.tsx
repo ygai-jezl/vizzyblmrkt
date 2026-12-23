@@ -9,6 +9,7 @@ import { isEbookUiEnabled } from "@/lib/content/create/ebook";
 import type { WriteNext } from "@/lib/content/blog/articleMap";
 import type { IngestionTicket } from "@/lib/types/ingestionTicket";
 import type { ContentPlan } from "@/lib/types/contentPlan";
+import type { CreateNewsletterView } from "@/lib/newsletter/createHub";
 import { isBlogFreshnessUiEnabled } from "@/lib/brandMap/flags";
 import { FRESHNESS_STATE } from "./blog/FreshnessCard";
 
@@ -41,6 +42,7 @@ export function CreatePanel({
   theirFigures = false,
   prefillNumbers = null,
   suggestAngle = false,
+  newsletter = null,
 }: {
   workspaceId: string;
   initialPlans: ContentPlan[];
@@ -68,6 +70,8 @@ export function CreatePanel({
   prefillNumbers?: NumbersPrefill | null;
   /** "Suggest an angle" is on: the Spark can be suggested (and is, from "Write this next"). */
   suggestAngle?: boolean;
+  /** Where the brand's one newsletter is (NEWSLETTER_ONE_PER_BRAND_ENABLED); null with the switch off. */
+  newsletter?: CreateNewsletterView | null;
 }) {
   const router = useRouter();
   const [plans] = useState<ContentPlan[]>(initialPlans);
@@ -126,6 +130,7 @@ export function CreatePanel({
           pageLanguages={pageLanguages}
           prefillSituation={prefillSituation}
           suggestAngle={suggestAngle}
+          newsletter={newsletter}
           onCreated={onCreated}
           onCancel={() => setShowWizard(false)}
         />

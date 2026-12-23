@@ -140,6 +140,13 @@ describe("reading the newsletter", () => {
     expect(view(await getNewsletter(ctxA, deps(db, { mailchimp: { config: CFG, sizes: throwing } }))).counts).toEqual({ ok: false, why: "unreadable" });
   });
 
+  it("says who issues come from, from the brand's email settings", async () => {
+    const db = seeded();
+    expect(view(await getNewsletter(ctxA, deps(db))).sendsAs).toEqual({ name: null, replyTo: null });
+    brand(db, "ten_A", "Example Co", { emailSenderConfig: { senderName: "Example Co", replyTo: "hello@example.com", domains: [] } });
+    expect(view(await getNewsletter(ctxA, deps(db))).sendsAs).toEqual({ name: "Example Co", replyTo: "hello@example.com" });
+  });
+
   it("shows no products to a brand without What's new", async () => {
     vi.stubEnv("NEWSLETTER_WHATS_NEW_ENABLED", "false");
     expect(view(await getNewsletter(ctxA, deps(seeded()))).products).toEqual([]);

@@ -6,14 +6,20 @@ import { isNavV2Enabled, isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { isRaiseKitEnabled } from "@/lib/raise/docs/flags";
 import { countRaiseDocs } from "@/lib/raise/docs/store";
 import { RaiseKitCard } from "@/components/admin/raise-deck/RaiseKitCard";
+import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
+import { getBrandNewsletter } from "@/lib/tenant/newsletter";
+import { NewsletterCard } from "@/components/admin/newsletter/NewsletterCard";
 
 export const dynamic = "force-dynamic";
 
 export default async function WorkspaceListPage() {
   const ctx = await requireAdminContext();
   const all = await forTenant(ctx).workspaces.find({ where: [], limit: 200 });
+  // The brand's one newsletter (NEWSLETTER_ONE_PER_BRAND_ENABLED) has its own card, so it leaves the list.
+  const oneNewsletter = isOneNewsletterEnabled();
+  const newsletter = oneNewsletter ? await getBrandNewsletter(ctx).catch(() => null) : null;
   const workspaces = all
-    .filter((w) => !w.archivedAt)
+    .filter((w) => !w.archivedAt && w.id !== newsletter?.id)
     .sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
   // Content › Raise kit's row, only while RAISE_KIT_ENABLED is on.
   const decks = isRaiseKitEnabled() ? await countRaiseDocs(ctx).catch(() => 0) : null;
@@ -24,7 +30,9 @@ export default async function WorkspaceListPage() {
         <h1 className="text-xl font-semibold">{isNavV2Enabled() ? "Content" : "Workspaces"}</h1>
         <p className="text-sm text-neutral-500">
           {isNavV2Phase3Enabled()
-            ? "Your content programmes, such as a newsletter or a LinkedIn series. Each has its own scrapbook, drafts, calendar and knowledge."
+            ? oneNewsletter
+              ? "Your newsletter and your content programmes, such as a blog or a LinkedIn series. Each has its own scrapbook, drafts, calendar and knowledge."
+              : "Your content programmes, such as a newsletter or a LinkedIn series. Each has its own scrapbook, drafts, calendar and knowledge."
             : "Content production spaces. Each workspace has its own grounded knowledge base (Curate → Templatize → Create → Distribute)."}
         </p>
         {isNavV2Phase3Enabled() ? (
@@ -33,6 +41,8 @@ export default async function WorkspaceListPage() {
           </Link>
         ) : null}
       </div>
+
+      {oneNewsletter ? <NewsletterCard canEdit={ctx.role === "admin"} phase3={isNavV2Phase3Enabled()} /> : null}
 
       {decks !== null ? <RaiseKitCard count={decks} /> : null}
 

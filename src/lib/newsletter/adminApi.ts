@@ -9,6 +9,7 @@ import { weeklyTag } from "@/lib/mailchimp/sync";
 import type { ResolvedMailchimpConfig } from "@/lib/mailchimp/types";
 import { brandHasWhatsNew } from "@/lib/whatsNew/access";
 import { isWhatsNewOn } from "@/lib/types/whatsNew";
+import { resolveSender } from "@/lib/email/sender";
 import type { Tenant } from "@/lib/types/tenant";
 import { NEWSLETTER_MAX_LISTS, NEWSLETTER_MAX_PRODUCTS, NEWSLETTER_SECTION_KINDS, type Workspace } from "@/lib/types/workspace";
 import { isOneNewsletterEnabled } from "./flags";
@@ -71,6 +72,8 @@ export interface NewsletterView {
   pick: { suggested: string | null; programmes: PickCandidate[] } | null;
   /** The name a new newsletter gets. */
   defaultName: string;
+  /** Who issues come from, from the brand's email settings (null: the app's default sender). */
+  sendsAs: { name: string | null; replyTo: string | null };
 }
 
 function loader(deps: NewsletterApiDeps) {
@@ -151,6 +154,7 @@ export async function getNewsletter(ctx: TenantContext, deps: NewsletterApiDeps 
     const programmes = await pickCandidates(ctx, deps.db);
     if (programmes.length) pick = { suggested: suggestNewsletterHome(programmes), programmes };
   }
+  const sender = resolveSender(tenant);
   const body: NewsletterView = {
     newsletter: ws ? newsletterOf(ws) : null,
     launches: counted.launches,
@@ -158,6 +162,7 @@ export async function getNewsletter(ctx: TenantContext, deps: NewsletterApiDeps 
     counts: counted.counts,
     pick,
     defaultName: defaultNewsletterName(tenant.tenantName),
+    sendsAs: { name: sender.fromName ?? null, replyTo: sender.replyTo ?? null },
   };
   return { status: 200, body };
 }

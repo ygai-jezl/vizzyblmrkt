@@ -936,4 +936,6 @@ export async function deleteContentPlan(
   if (review && review.workspaceId === workspaceId) await repo.articleReviews.delete(review.id).catch(() => undefined);
   // Each piece's AI original goes with it too (CONTENT_AI_ORIGINALS_ENABLED). A plan written with it off has none.
   await repo.aiOriginals.deleteWhere([["planId", "==", planId], ["workspaceId", "==", workspaceId]]).catch(() => 0);
+  // And each AI draft kept for it, beside what the team used (AI_DRAFTS_KEPT_ENABLED).
+  await repo.aiDrafts.deleteWhere([["planId", "==", planId], ["workspaceId", "==", workspaceId]]).catch(() => 0);
 }

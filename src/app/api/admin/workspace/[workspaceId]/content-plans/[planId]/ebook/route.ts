@@ -4,6 +4,7 @@ import { guardEbookRoute } from "@/lib/content/create/ebookRoute";
 import { updateContentPlanEbook } from "@/lib/tenant/workspaceContent";
 import { sanitizeEbookHtmlCapped } from "@/lib/content/create/ebookHtml";
 import { CONTENT_PLAN_LIMITS, EbookDocSchema } from "@/lib/types/contentPlan";
+import { settleChapters } from "@/lib/aiDrafts/places/chapter";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,7 +23,7 @@ export async function PATCH(req: Request, { params }: RouteParams) {
   const { workspaceId, planId } = await params;
   const guard = await guardEbookRoute(req, workspaceId, planId);
   if (guard.error) return guard.error;
-  const { ctx } = guard.ok;
+  const { ctx, plan } = guard.ok;
 
   const parsed = BodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "invalid_input" }, { status: 400 });
@@ -38,7 +39,10 @@ export async function PATCH(req: Request, { params }: RouteParams) {
     })),
   };
 
+  const asOf = new Date().toISOString();
   const saved = await updateContentPlanEbook(ctx, workspaceId, planId, ebook);
   if (!saved) return NextResponse.json({ error: "save_failed" }, { status: 500 });
+  // Each chapter confirmed in this save pairs what the AI wrote, and a chapter taken out loses its record (AI_DRAFTS_KEPT_ENABLED).
+  await settleChapters(ctx, { planId, before: plan.ebookDraft, after: saved, keptBefore: asOf });
   return NextResponse.json({ ebook: saved });
 }

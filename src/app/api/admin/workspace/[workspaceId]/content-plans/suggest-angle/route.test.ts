@@ -33,7 +33,7 @@ describe("POST …/content-plans/suggest-angle", () => {
     const res = await POST(req({ questionId: "q_aaaaaaaa", situationId: "sit_aaaaaaaa" }), params);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ spark: "Rankings no longer show whether buyers see you.", basis: "map" });
-    expect(suggest.suggestAngle).toHaveBeenCalledWith(admin, { id: "ws1", name: "Blog" }, { name: "", question: "", questionId: "q_aaaaaaaa", situationId: "sit_aaaaaaaa", previous: "" });
+    expect(suggest.suggestAngle).toHaveBeenCalledWith(admin, { id: "ws1", name: "Blog" }, { name: "", question: "", questionId: "q_aaaaaaaa", situationId: "sit_aaaaaaaa", previous: "", draftId: null });
   });
 
   it("hands the wizard the numbers in the competitors' angles it showed, for the brief", async () => {

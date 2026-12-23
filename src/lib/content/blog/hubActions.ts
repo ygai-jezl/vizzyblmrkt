@@ -15,6 +15,7 @@ import { aiUsage } from "@/lib/plans/meter";
 import { countMade } from "@/lib/loops/count";
 import { rootOf } from "@/lib/loops/made";
 import { learnedFor } from "@/lib/loops/read";
+import { keepResearch } from "@/lib/aiDrafts/places/research";
 import { isBlogCitableEnabled } from "./flags";
 import { briefWithPress, type PressDeps } from "@/lib/publishers/press";
 import { researchBlogBrief, type BlogResearchDeps, type BlogResearchResult } from "./research";
@@ -96,6 +97,8 @@ export async function researchPlanBlog(
     const autopilot = args.searchPurpose === "autopilot_research";
     const { stamp } = autopilot ? await learnedFor(ctx, "autopilot_research", { by: "autopilot" }) : await learnedFor(ctx, "blog_research");
     await countMade(ctx, autopilot ? "autopilot_research" : "blog_research", stamp, { type: "content_plan", db: deps.db });
+    // The sources it found, kept until the article is approved or found live (AI_DRAFTS_KEPT_ENABLED; soft).
+    await keepResearch(ctx, { workspaceId: workspace.id, planId: plan.id, brief: result.brief, made: stamp, kind: autopilot ? "autopilot_research" : "blog_research" }, { db: deps.db });
   }
   // Its questions, subject and names are the page's facts on the brand map.
   await syncPlanPageSoftly(ctx, { workspaceId: workspace.id, planId: plan.id }, { db: deps.db });

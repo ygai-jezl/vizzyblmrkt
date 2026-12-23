@@ -136,6 +136,9 @@ export function CreateWizard({
   const [suggestErr, setSuggestErr] = useState<string | null>(null);
   // A person has typed in the Spark: a suggestion arriving late never goes over it.
   const sparkTyped = useRef(false);
+  // The record of the angle last suggested, sent back with Suggest another and with Create, so what
+  // happened to it is kept (AI_DRAFTS_KEPT_ENABLED). The server checks it; nothing on screen uses it.
+  const angleDraftId = useRef<string | null>(null);
   const autoSuggested = useRef(false);
   const [groundingScope, setGroundingScope] = useState<"global" | "scoped">("global");
   const [proof, setProof] = useState("");
@@ -215,16 +218,20 @@ export function CreateWizard({
         situationId: situation && situation !== NO_SITUATION ? situation : null,
         // "Suggest another": the one showing, so the next says something different.
         previous: sparkSuggested ? spark : "",
+        draftId: angleDraftId.current,
       }),
     }).catch(() => null);
-    const body = (await res?.json().catch(() => ({}))) as { spark?: string; basis?: string; theirFigures?: string[] } | undefined;
+    const body = (await res?.json().catch(() => ({}))) as { spark?: string; basis?: string; theirFigures?: string[]; draftId?: string } | undefined;
     setSuggesting(false);
+    // The one turned down was kept as a no by this request, so it isn't sent again.
+    if (res?.ok) angleDraftId.current = null;
     if (!res?.ok || !body?.spark) {
       if (!auto) setSuggestErr("Couldn't suggest one just now. Try again in a moment.");
       return;
     }
     if (auto && sparkTyped.current) return;
     sparkTyped.current = false;
+    angleDraftId.current = typeof body.draftId === "string" ? body.draftId : null;
     setSpark(body.spark);
     setSparkSuggested(body.basis === "map" ? "map" : "brand");
     const shown = Array.isArray(body.theirFigures) ? body.theirFigures : [];
@@ -282,6 +289,7 @@ export function CreateWizard({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             name: name.trim(),
+            ...(angleDraftId.current ? { angleDraftId: angleDraftId.current } : {}),
             strategy: {
               objective,
               // Sequences don't use a hub link / subscriber count.

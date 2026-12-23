@@ -1591,21 +1591,23 @@ The exact copy a writer made for one piece of a content plan (an article, its te
 
 ### AI draft (`ai_draft`)
 
-What the AI drafted beside what the team finally used (AI_DRAFTS_KEPT_ENABLED): a product journey Generate or Vizzy drafted and a launch's emails Vizzy wrote, kept as parts (each email's subject, preview and body, each wait and condition) with the stamp its made count used; and for its last 3 final moments (publish, turn on), the team's parts and what changed: parts kept, changed, moved, removed and added, words changed, and minutes to final. What the learning loops will learn from a team's edits with. One record per drafted thing.
+What the AI drafted beside what the team finally used (AI_DRAFTS_KEPT_ENABLED): a product journey Generate or Vizzy drafted, a launch's emails Vizzy wrote, an email's layout on a content plan, an eBook chapter, the workflow laid out for a plan, the sources research found for an article and the angle the Create wizard suggested, kept as parts (each email's subject, preview and body, each wait and condition, each layout block, a chapter's title and body, each piece and link, each source and own page by its link, an angle's words) with the stamp its made count used; and for its last 3 final moments (publish, turn on, approve, confirm, first piece scheduled, found live, a plan created, Suggest another), the team's parts and what changed: parts kept, changed, moved, removed and added, words changed, minutes to final, for a chapter the studio chat edits it took, for research what became of each source (kept, cut, removed on the brief, never used, added), and for an angle passed over by Suggest another, that it was declined. What the learning loops will learn from a team's edits with. One record per drafted thing.
 
 - Status: built
 - Home: the brand's region
 - Personal: no
 - Stores:
   - `ai_drafts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-- Links: `lifecycle_journey` through journeyId; `idea` through campaignId, for a launch's emails
+- Links: `lifecycle_journey` through journeyId; `idea` through campaignId, for a launch's emails; `content_plan` through planId, for a plan's drafts
 - Erase:
   - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch (a launch's drafts go with it, on either journey engine)
+  - `deleteContentPlan` in `src/lib/tenant/workspaceContent.ts`, on removing the record (a content plan's drafts go with it)
   - Gap: a product journey is archived, never deleted, so its draft stays as the journey does
+  - Gap: a suggested angle is kept before any plan exists, so it has no plan to go with and goes only with the brand
 - Export: none. The brand's own work, with no one's personal data.
-- Search: none. Earlier copies of a journey's words; the journey itself is searched.
+- Search: none. Earlier copies of a journey's or a plan's words; the thing itself is searched.
 - Numbers: none. Each pair counts kept or edited for its kind, and those counts reach Vizzy through get_learning.
-- Made by: `journeys`, `canvas.lifecycle`, `canvas.journey` (see Learning)
+- Made by: `journeys`, `canvas.lifecycle`, `canvas.journey`, `email_layout`, `ebook`, `architect`, `blog_research`, `autopilot_research`, `content_angle` (see Learning)
 
 ### Article refresh review (`article_review`)
 
@@ -2539,6 +2541,7 @@ What the registry records as missing, by type. Each is a known gap, not a promis
   - Numbers: read in words by the people who run the copy, through the weekly retro, with counts under 10 organisations left in the Loops section. get_retro gives Vizzy the retro without these counts, in the brand it writes into; a Work key never reads it. A brand's agent otherwise works through brand-locked tools and never reads across brands, and Work's Used counts are to reach get_work
 - AI draft (`ai_draft`):
   - Erase: a product journey is archived, never deleted, so its draft stays as the journey does
+  - Erase: a suggested angle is kept before any plan exists, so it has no plan to go with and goes only with the brand
 - Vizzy chat (`vizzy_chat`):
   - Erase: while VIZZY_CHAT_EXPIRY_ENABLED is off, no path deletes a member's chats with Vizzy, and Google deletes each 365 days after it starts
   - Erase: no path deletes a member's chats with Vizzy sooner, when they leave the team or ask
@@ -2810,22 +2813,22 @@ No line says this yet.
 - `content_strategy` (AI purpose, Making the content plan), look again by 2027-05-01. The content plan keeps each pillar a person renamed and each slot they split or joined, but naming and grouping the pillars learns nothing from them yet.
   - `src/lib/contentStrategy/make.ts`
   - `src/lib/signals/collect.ts`
-- `blog_research` (AI purpose, Blog research), look again by 2027-05-01. Research can read the Learned list through the brand context, but nothing records which facts and sources your team kept or cut.
+- `blog_research` (AI purpose, Blog research), look again by 2027-05-01. With drafts kept, research keeps the sources it found, and approval marks each one kept, cut, removed on the brief or never used, but the next research does not learn from those marks yet.
   - `src/lib/content/blog/research.ts`
-- `autopilot_research` (AI purpose, Autopilot research), look again by 2027-05-01. The autopilot's research is never compared with what your team kept in the article, so it cannot learn which sources fit.
+- `autopilot_research` (AI purpose, Autopilot research), look again by 2027-05-01. With drafts kept, the autopilot's research keeps its sources, and approval marks which ones your team kept or cut in the article, but it does not learn which sources fit from them yet.
   - `src/lib/autopilot/draftSteps.ts`
   - `src/lib/content/blog/research.ts`
 - `blog_write` (AI purpose, Writing blog articles), look again by 2027-05-01. Where turned on, an article keeps its AI original and how your team changed it before approving it, but the writer learns nothing from those edits yet.
   - `src/lib/content/create/generateNode.ts`
-- `architect` (AI purpose, Laying out workflows), look again by 2027-05-01. Nothing records the pieces your team adds or deletes after a workflow is laid out, so the next layout cannot follow them.
+- `architect` (AI purpose, Laying out workflows), look again by 2027-05-01. With drafts kept, a laid out workflow is kept, and when its first piece goes to Distribute the pieces and links your team kept, changed, added or removed are counted, but the next layout does not follow them yet.
   - `src/lib/content/create/architectRun.ts`
-- `content_angle` (AI purpose, Suggesting angles), look again by 2027-05-01. An angle you turn down with Suggest another is passed only to the next try and never kept as a no.
+- `content_angle` (AI purpose, Suggesting angles), look again by 2027-05-01. With drafts kept, an angle you turn down with Suggest another is kept and counted as a no, and Create counts the one you used as kept or edited, but the next suggestion does not learn from them yet.
   - `src/lib/content/create/suggestAngle.ts`
-- `ebook` (AI purpose, eBooks), look again by 2027-05-01. eBook chapters keep no AI original, so the changes your team makes to them are never compared or learned.
+- `ebook` (AI purpose, eBooks), look again by 2027-05-01. With drafts kept, each chapter keeps its draft until it is confirmed, with the studio chat edits it took, but nothing learns from them yet, and the outline and chat turns are not answered, so its kept share reads low.
   - `src/app/api/admin/workspace/[workspaceId]/content-plans/[planId]/ebook/chapters/[chapterId]/generate/route.ts`
   - `src/app/api/admin/workspace/[workspaceId]/content-plans/[planId]/ebook/chat/route.ts`
   - `src/app/api/admin/workspace/[workspaceId]/content-plans/[planId]/ebook/toc/route.ts`
-- `email_layout` (AI purpose, Email layouts), look again by 2027-05-01. The blocks your team moves, adds or removes after a layout is made are not kept, so the next layout cannot follow them.
+- `email_layout` (AI purpose, Email layouts), look again by 2027-05-01. With drafts kept, a layout keeps its blocks until the email is approved, and the blocks your team kept, changed, moved, added or removed are counted, but the next layout does not follow them yet.
   - `src/app/api/admin/workspace/[workspaceId]/content-plans/[planId]/nodes/[nodeId]/layout/route.ts`
 - `journeys` (AI purpose, Journeys), look again by 2027-05-01. With drafts kept, Generate's draft is kept beside the journey your team publishes, with each email part kept, changed, moved, removed or added, and counted kept or edited, but nothing learns from those changes yet.
   - `src/lib/canvas/kinds/journey.ts`

@@ -163,6 +163,19 @@ export const LAUNCH_WORDS = {
   subscribeToWeekly: "Subscribe to the weekly newsletter",
 } as const;
 
+/** A product's What's new settings (Work task 57): the heading moved to the newsletter. */
+export const PRODUCT_WORDS = {
+  goesInto(name: string, heading: string): string {
+    return `Goes into ${name} under “${heading}”. Change the heading in its Settings.`;
+  },
+  notTicked(name: string): string {
+    return `${name} doesn't take What's new from this product yet. Tick it in the newsletter's Settings.`;
+  },
+  noNewsletter: "Make your brand's newsletter once on Content, then tick this product in its Settings.",
+  settings: "Settings",
+  goToContent: "Go to Content",
+} as const;
+
 /** What a failed send, schedule or cancel says on This week, by the API's error code. */
 export function issueSendError(code: string | null | undefined): string {
   switch (code) {

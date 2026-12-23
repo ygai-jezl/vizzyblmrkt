@@ -12,6 +12,7 @@ import { isInvitesUiEnabled } from "@/lib/invites/flags";
 import { useDeveloperDocs } from "@/components/developers/DocsAvailability";
 import { clocksOf } from "@/lib/audience/personStage";
 import { WhatsNewSettings } from "@/components/admin/whatsNew/WhatsNewSettings";
+import type { ProductNewsletterView } from "@/lib/newsletter/productNote";
 
 const PHASE3 = isNavV2Phase3Enabled();
 const INVITES = isInvitesUiEnabled();
@@ -25,6 +26,7 @@ export function ConnectionSettings({
   stageClocks = false,
   base44 = false,
   whatsNew = false,
+  newsletter = null,
   onOpenGuide,
   onSaved,
 }: {
@@ -36,6 +38,8 @@ export function ConnectionSettings({
   base44?: boolean;
   /** What's new from pull requests (NEWSLETTER_WHATS_NEW_ENABLED): saved on its own, not by Save settings. */
   whatsNew?: boolean;
+  /** The brand's one newsletter, which holds What's new's heading (Work task 57); null with its switch off. */
+  newsletter?: ProductNewsletterView | null;
   onOpenGuide?: () => void;
   onSaved: () => void;
 }) {
@@ -300,7 +304,7 @@ export function ConnectionSettings({
         </div>
       ) : null}
 
-      {whatsNew && !sandbox ? <WhatsNewSettings connection={connection} canEdit={canEdit} onSaved={onSaved} /> : null}
+      {whatsNew && !sandbox ? <WhatsNewSettings connection={connection} canEdit={canEdit} newsletter={newsletter} onSaved={onSaved} /> : null}
 
       {canEdit && connection.status !== "revoked" ? (
         <Section title="Credentials" description={`Key id ${connection.keyId} · secret ${connection.secretPrefix}…${connection.rotating ? " · rotating (old secret still valid)" : ""}`}>

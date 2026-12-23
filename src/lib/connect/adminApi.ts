@@ -44,6 +44,7 @@ import { isOwnOrVerifiedAddress } from "@/lib/lifecycle/policy";
 import { isOneViewEnabled, isPersonViewEnabled } from "@/lib/audience/flags";
 import { personAfterProductRevoked } from "@/lib/audience/personHooks";
 import { brandHasWhatsNew } from "@/lib/whatsNew/access";
+import { productNewsletterOf } from "@/lib/newsletter/product";
 import { resolveWhatsNewSave } from "@/lib/whatsNew/settings";
 import { WhatsNewInputSchema, whatsNewOf } from "@/lib/types/whatsNew";
 
@@ -153,6 +154,8 @@ export async function getConnectionDetail(ctx: TenantContext, id: string, db?: F
   if (!conn) return fail(404, "not_found");
   const diagnostics = await forTenant(ctx, db).connectionDiagnostics.getById(id);
   const whatsNew = await brandHasWhatsNew(ctx, (tid) => getTenantById(tid, db));
+  // The brand's one newsletter holds the section's heading now (Work task 57; null with its switch off).
+  const newsletter = whatsNew && conn.kind === "custom" ? await productNewsletterOf(ctx, conn.id, db).catch(() => null) : null;
   return ok({
     connection: publicConnection(conn),
     diagnostics,
@@ -164,6 +167,7 @@ export async function getConnectionDetail(ctx: TenantContext, id: string, db?: F
       stageClocks: isOneViewEnabled(),
       base44: isBase44ConnectEnabled(),
       whatsNew,
+      ...(newsletter ? { newsletter } : {}),
     },
   });
 }

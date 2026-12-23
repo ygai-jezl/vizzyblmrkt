@@ -1,7 +1,7 @@
 import { readBrandPointers, loopDayId, readLaneState, readLoopDays } from "@/lib/tenant/loops";
 import { getPatternVersion, listPatternVersions } from "@/lib/tenant/patternVersions";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
-import { VersionTotalsSchema, type LookRead } from "@/lib/types/loopDay";
+import { VersionTotalsSchema, type LaneState, type LookRead } from "@/lib/types/loopDay";
 import { introCheckLine, introGoBackDetail, introGoBackTitle, introHistoryLine } from "../introWords";
 import { gateOf, pairsKey } from "../learners/edits";
 import { LOOP_RULES } from "../registry";
@@ -60,7 +60,7 @@ async function scopeView(
   loop: EditLoop,
   scope: string,
   pointer: Awaited<ReturnType<typeof readBrandPointers>>["scopes"][string] | undefined,
-  tried: string | undefined,
+  triedOf: (scope: string) => Promise<string | undefined>,
   deps: EditViewDeps,
 ): Promise<EditScopeView> {
   const now = deps.now ?? new Date();
@@ -82,9 +82,11 @@ async function scopeView(
     const pairs = (await loop.readPairs(ctx, scope, deps.db).catch(() => [])).filter((p) => !excluded.has(p.id) && loop.changedEnough(p));
     const gate = gateOf(scope, pointer, false, pairs, new Set(), now);
     // The learner read these same drafts and learned nothing (its tried key, on the lane): it waits for another changed draft.
+    // It reads the learner's key only when a run would be due, and the learner keys the pairs its
+    // cleaning kept, so a pair it dropped (a person erased since) shows the next run line instead.
     const sent = pairs.slice(0, LOOP_RULES.editPairs);
-    pendingLine =
-      "open" in gate && tried && tried === pairsKey(sent.map((p) => p.id)) ? triedLine(loop, sent.length) : pendingWords(loop, pairs.length, LOOP_RULES.editsFloor, "open" in gate);
+    const tried = "open" in gate ? await triedOf(scope) : undefined;
+    pendingLine = tried && tried === pairsKey(sent.map((p) => p.id)) ? triedLine(loop, sent.length) : pendingWords(loop, pairs.length, LOOP_RULES.editsFloor, "open" in gate);
   }
 
   const kept = pointer?.keptAt ? Math.max(pointer.keptLook ?? -1, totals.success ? (totals.data.card?.look ?? -1) : -1) : -1;
@@ -115,7 +117,10 @@ async function scopeView(
 
 /** The card: each scope's rules in use, its check, and how far a scope with none is from learning. */
 export async function editLearnedView(ctx: TenantContext, loop: EditLoop, deps: EditViewDeps = {}): Promise<EditLearnedView> {
-  const [pointers, lane] = await Promise.all([readBrandPointers(ctx, deps.db), readLaneState(ctx, deps.db).catch(() => ({}) as Awaited<ReturnType<typeof readLaneState>>)]);
-  const channels = await Promise.all(loop.scopes.map((scope) => scopeView(ctx, loop, scope, pointers.scopes[scope], lane.introTried?.[scope], deps)));
+  const pointers = await readBrandPointers(ctx, deps.db);
+  // The lane's tried keys (`ls:`), read once and only for a scope with no rules whose run is due.
+  let lane: Promise<LaneState> | null = null;
+  const triedOf = (scope: string) => (lane ??= readLaneState(ctx, deps.db).catch((): LaneState => ({}))).then((l) => l.introTried?.[scope]);
+  const channels = await Promise.all(loop.scopes.map((scope) => scopeView(ctx, loop, scope, pointers.scopes[scope], triedOf, deps)));
   return { loop: loop.loop, role: ctx.role === "admin" ? "admin" : "member", paused: Boolean(pointers.pause?.[loop.loop]), channels };
 }

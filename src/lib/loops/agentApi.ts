@@ -34,8 +34,9 @@ import { shortDay } from "./verdictWords";
  * It reads only the brand's own `loop_days` documents by id (src/lib/tenant/loops.ts): `lb:` (its
  * pointers), `lt:` (its folded weeks), `lw:` (the shards of the open week, and of a closed week not
  * yet folded) and `lv:` (the totals of the looks in use), and while VIZZY_TRACE_ENABLED is on `vw:`
- * (Vizzy's weeks by version, the `vizzy` section). Never `ls:`, never `lk:`, and never the counts
- * across brands (`fleet_cells`), which no brand's agent reads. At most two batched reads of small
+ * (Vizzy's weeks by version, the `vizzy` section). `ls:` only with intro learning on, for a channel
+ * with no rules whose run is due (the lane's tried keys, so its waiting line is true); never `lk:`,
+ * and never the counts across brands (`fleet_cells`), which no brand's agent reads. At most two batched reads of small
  * counter documents, bounded by the weeks asked for, and one more of VIZZY_WEEKS for Vizzy's weeks.
  * By default the last 90 days, with the kinds the brand made something with, learning kinds first;
  * the rest come by name or all at once. With VIZZY_TRACE_ENABLED on and LOOPS_ENABLED off, the

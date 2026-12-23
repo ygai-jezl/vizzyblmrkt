@@ -37,10 +37,13 @@ export interface CompiledEmail {
   warnings: string[];
 }
 
+/** What a broadcast reads from where it goes: a launch, or the brand's newsletter standing in for one. */
+export type BroadcastSource = Pick<Campaign, "productName" | "waitlistName" | "strategy">;
+
 /** Broadcast: recipients come from the audience; personalise via merge tags. */
 export function compileBroadcast(
   content: EmailContent,
-  campaign: Campaign,
+  campaign: BroadcastSource,
   footer?: FooterMergeValues,
   style?: ResolvedEmailStyle | null,
 ): CompiledEmail {
@@ -108,7 +111,7 @@ export function compileJourneyEmail(
 
 // ---- QA gate --------------------------------------------------------------
 
-function qaWarnings(content: EmailContent, campaign: Campaign): string[] {
+function qaWarnings(content: EmailContent, campaign: Pick<Campaign, "strategy">): string[] {
   const w: string[] = [];
   if (!content.subject.trim()) w.push("empty_subject");
   if (!content.body.trim()) w.push("empty_body");

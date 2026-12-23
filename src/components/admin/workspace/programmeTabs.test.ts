@@ -9,10 +9,12 @@ describe("a programme's tabs", () => {
     expect(labels({ phase3: false })).toEqual(["Curate", "Templatize", "Create", "Distribute", "Weekly", "Settings"]);
   });
 
-  it("call Drafts Issues for the brand's newsletter, on the same route", () => {
-    expect(labels({ phase3: true, newsletter: true })).toEqual(["Overview", "Scrapbook", "Templates", "Issues", "Calendar", "Knowledge", "Settings"]);
-    expect(labels({ phase3: false, newsletter: true })[2]).toBe("Issues");
-    expect(tabsFor("ws_1", { phase3: true, newsletter: true })[3]!.href).toBe("/admin/workspace/ws_1/create");
+  it("call Drafts Issues for the brand's newsletter, on the same route, with This week its own tab", () => {
+    expect(labels({ phase3: true, newsletter: true })).toEqual(["Overview", "This week", "Scrapbook", "Templates", "Issues", "Calendar", "Knowledge", "Settings"]);
+    expect(labels({ phase3: false, newsletter: true })).toEqual(["Curate", "Templatize", "Issues", "Distribute", "This week", "Settings"]);
+    const tabs = tabsFor("ws_1", { phase3: true, newsletter: true });
+    expect(tabs[4]!.href).toBe("/admin/workspace/ws_1/create");
+    expect(tabs.filter((t) => isTabActive(t, "/admin/workspace/ws_1/weekly")).map((t) => t.label)).toEqual(["This week"]);
   });
 
   it("mark the open tab", () => {

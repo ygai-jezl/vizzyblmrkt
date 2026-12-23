@@ -5,8 +5,13 @@
  * (useWords().ideas) names a launch an idea; the help page quotes these, so
  * each is written out in both words.
  */
-export function broadcastErrorText(code: string | null | undefined, audienceMode?: "launch" | "weekly" | null, ideas = false): string {
+export function broadcastErrorText(code: string | null | undefined, audienceMode?: "launch" | "weekly" | "newsletter" | null, ideas = false): string {
   const c = code ?? "";
+  // The brand's newsletter (Work task 57): who gets it is ticked in its Settings.
+  if (c === "newsletter_no_lists") return "No sign-up lists are ticked in the newsletter's Settings, so nothing was sent. Tick at least one, then send again.";
+  if (c === "newsletter_nobody") return "Nobody is on the sign-up lists ticked in the newsletter's Settings yet, so nothing was sent.";
+  if (c === "newsletter_missing") return "This newsletter is gone or archived, so nothing was sent.";
+  if (c.startsWith("newsletter_audience:")) return "Mailchimp didn't answer while YouGrow gathered who gets the newsletter, so nothing was sent. Try again in a few minutes.";
   if (c === "no_audience_segment_for_launch") {
     if (audienceMode === "weekly") {
       return ideas

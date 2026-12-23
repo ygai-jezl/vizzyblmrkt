@@ -1167,7 +1167,7 @@ A programme of content (a blog, a newsletter, an ebook), holding its plans, clip
 - Personal: no
 - Stores:
   - `workspaces`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-- Links: `content_plan` through workspaces/{workspaceId}/content_plans (many); `content_idea` through workspaces/{workspaceId}/idea_items (many); `template` through workspaces/{workspaceId}/templates (many)
+- Links: `content_plan` through workspaces/{workspaceId}/content_plans (many); `content_idea` through workspaces/{workspaceId}/idea_items (many); `template` through workspaces/{workspaceId}/templates (many); `broadcast` through broadcasts.newsletterId (many)
 - Erase:
   - `deleteWorkspace` in `src/lib/admin/workspaces.ts`, on removing the record
   - Gap: deleting a programme leaves its plans, clippings and templates in their subcollections
@@ -1247,16 +1247,16 @@ A saved email layout a programme reuses.
 
 ### Broadcast (`broadcast`)
 
-A one off email to a launch's waitlist.
+A one off email to a launch's waitlist, or an issue of the brand's newsletter, which has no launch (`campaignId` empty) and goes once to everyone on the lists ticked in its Settings.
 
 - Status: built
 - Home: the brand's region
 - Personal: no
 - Stores:
   - `broadcasts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-- Links: `idea` through campaignId
+- Links: `idea` through campaignId; `workspace` through newsletterId
 - Erase:
-  - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
+  - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch (a launch's broadcasts; an issue of the brand's newsletter has no launch and stays as the record of what the brand sent)
 - Export: none. The brand's own work, with no one's personal data.
 - Search: `broadcast`
 - Numbers: `sends`, `openRate`, `clickRate`, through `get_email_results`
@@ -2360,7 +2360,7 @@ The brand's own index of what it wrote, by words and meaning, in its region's se
 
 ### Mailchimp audience (`mailchimp_audience`)
 
-A copy of a launch's sign-ups in the brand's own Mailchimp audience, when the brand connects one, tagged with the launch (`waitlist-<launch>`) and, once they reach its weekly step, its weekly list (`weekly-<launch>`). The brand's newsletter Settings read only the weekly tags' sizes, never who is on them.
+A copy of a launch's sign-ups in the brand's own Mailchimp audience, when the brand connects one, tagged with the launch (`waitlist-<launch>`) and, once they reach its weekly step, its weekly list (`weekly-<launch>`). The brand's newsletter Settings read only the weekly tags' sizes, never who is on them. Before each issue of the brand's newsletter, everyone on its ticked weekly lists is gathered under one tag (`newsletter-<brand>`), so each person gets one copy.
 
 - Status: built
 - Home: the brand's region

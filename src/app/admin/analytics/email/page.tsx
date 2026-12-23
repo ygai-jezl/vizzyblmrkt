@@ -73,7 +73,7 @@ export default async function InsightsEmailPage() {
                 {e.broadcasts.map((b) => (
                   <tr key={b.id}>
                     <td className={TD}>
-                      <Link href={`/admin/launches/${b.campaignId}/broadcasts`} className="hover:underline">
+                      <Link href={b.href} className="hover:underline">
                         {b.name}
                       </Link>
                     </td>

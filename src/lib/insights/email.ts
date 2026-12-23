@@ -4,6 +4,7 @@ import { computeBqEmailStats } from "@/lib/analytics/bigquery";
 import { memo } from "./cache";
 import { emailHref, emailNames } from "./names";
 import { loadMovedJourneys } from "@/lib/journey/launchJourneyLoad";
+import { broadcastHref } from "@/lib/email/broadcastHref";
 
 /**
  * Insights › Email (nav v2 phase 4): every automated email programme (welcome
@@ -24,7 +25,10 @@ export interface EmailProgrammeRow {
 export interface BroadcastRow {
   id: string;
   name: string;
-  campaignId: string;
+  /** Its launch, or null for an issue of the brand's newsletter. */
+  campaignId: string | null;
+  /** Where it is seen: its launch's Broadcasts tab, or the newsletter's This week page. */
+  href: string;
   sentAt: string | null;
   sends: number;
   openRate: number | null;
@@ -123,6 +127,7 @@ export async function loadEmailInsights(
       id: b.id,
       name: b.name,
       campaignId: b.campaignId,
+      href: broadcastHref(b),
       sentAt: b.sentAt ?? null,
       sends: b.stats?.emailsSent ?? 0,
       openRate: b.stats?.openRate ?? null,

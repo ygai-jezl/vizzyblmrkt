@@ -39,10 +39,15 @@ export const BroadcastStatsSchema = z.object({
 });
 export type BroadcastStats = z.infer<typeof BroadcastStatsSchema>;
 
+/** Who a broadcast goes to: a launch's waitlist, its weekly list, or the brand's newsletter. */
+export const AUDIENCE_MODES = ["launch", "weekly", "newsletter"] as const;
+export type AudienceMode = (typeof AUDIENCE_MODES)[number];
+
 export const BroadcastSchema = z.object({
   id: z.string(),
   tenantId: z.string(),
-  campaignId: z.string(),
+  /** The launch it goes to; null only for the brand's newsletter (audienceMode "newsletter"). */
+  campaignId: z.string().nullable(),
   name: z.string(),
   subject: z.string(),
   body: z.string(),
@@ -63,8 +68,13 @@ export const BroadcastSchema = z.object({
   scheduledAt: z.string().nullable().optional(),
   /** Which audience segment to target. Absent/"launch" ⇒ the launch's waitlist
    *  segment (existing behaviour); "weekly" ⇒ the launch's weekly-newsletter
-   *  segment (the opt-in subset that reached a weekly Exit node). */
-  audienceMode: z.enum(["launch", "weekly"]).optional(),
+   *  segment (the opt-in subset that reached a weekly Exit node); "newsletter" ⇒
+   *  the brand's newsletter tag, rebuilt from the ticked launches' weekly lists. */
+  audienceMode: z.enum(AUDIENCE_MODES).optional(),
+  /** "newsletter" (NEWSLETTER_ONE_PER_BRAND_ENABLED, Work task 57): the brand's newsletter it is an issue of. */
+  newsletterId: z.string().max(128).nullable().optional(),
+  /** "newsletter": the launches whose weekly lists it went to, as ticked in Settings when it was sent. */
+  campaignIds: z.array(z.string().max(128)).max(50).optional(),
   /** Provenance when this broadcast was composed from a workspace hub node. The
    *  content is SNAPSHOT into subject/body at create; these are metadata only. */
   sourceWorkspaceId: z.string().nullable().optional(),

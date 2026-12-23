@@ -14,7 +14,8 @@ import { isLearnFromPostEditsEnabled, isPostResultsEnabled } from "@/lib/distrib
 import { isNewsletterMarkdownEmailUiEnabled } from "@/lib/email/flags";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
-import { CARD_WORDS, SECTION_WORDS, SETTINGS_WORDS, newsletterError } from "@/lib/newsletter/words";
+import { CARD_WORDS, SECTION_WORDS, SETTINGS_WORDS, THIS_WEEK_WORDS, issueSendError, newsletterError } from "@/lib/newsletter/words";
+import { broadcastErrorText } from "@/lib/email/broadcastErrors";
 import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
 import { isSignalsDataForSeoEnabled } from "@/lib/signals/flags";
 import { isAutopilotEnabled } from "@/lib/autopilot/flags";
@@ -604,6 +605,46 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
           <P>
             Members can see the newsletter and its Settings. Only a brand admin can make it or save its Settings.
           </P>
+
+          <H2 id="this-week">Send this week&apos;s issue</H2>
+          <P>
+            Your newsletter&apos;s <strong>{THIS_WEEK_WORDS.tab}</strong> tab shows this week&apos;s issue, who gets it and its
+            sections.
+          </P>
+          <Steps>
+            <li>
+              Press <strong>{CARD_WORDS.write}</strong> on the newsletter card on <Open href="/admin/workspace">Content</Open>, or on{" "}
+              <strong>{THIS_WEEK_WORDS.tab}</strong>. The issue opens on the canvas. Pressing it again in the same week opens the
+              same issue.
+            </li>
+            <li>
+              Generate the issue and read it. {SECTION_WORDS.opening.label} is written from your clippings
+              {isWhatsNewEnabled() ? (
+                <>
+                  , {SECTION_WORDS.whats_new.label} is each ticked product&apos;s newest approved section, word for word,
+                </>
+              ) : null}{" "}
+              and {SECTION_WORDS.from_blog.label} links your newest published article, in the order set in Settings.
+            </li>
+            <li>
+              Back on <strong>{THIS_WEEK_WORDS.tab}</strong>, check the <strong>{THIS_WEEK_WORDS.subject}</strong>.
+            </li>
+            <li>
+              Press <strong>{THIS_WEEK_WORDS.sendNow}</strong>, or pick a time under <strong>{THIS_WEEK_WORDS.scheduleLabel}</strong>{" "}
+              and press <strong>{THIS_WEEK_WORDS.schedule}</strong>.
+            </li>
+          </Steps>
+          <P>
+            One send goes to everyone on the lists ticked in Settings, as one Mailchimp campaign. Someone on two lists gets one
+            copy, and people who asked to stop never get it.
+          </P>
+          <P>
+            Until a scheduled issue goes, <strong>{THIS_WEEK_WORDS.cancel}</strong> takes it back. If you change the issue after
+            scheduling it, press <strong>{THIS_WEEK_WORDS.schedule}</strong> again so the new words go.
+          </P>
+          <P>
+            Members can write the issue. Only a brand admin can send or schedule it.
+          </P>
         </>
       ) : null}
 
@@ -663,9 +704,15 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
         </li>
         <li>The newsletter shows on the Calendar.</li>
         {isOneNewsletterEnabled() ? (
-          <li>
-            Content shows your newsletter first, with &quot;Goes to up to&quot; the people on the lists you ticked.
-          </li>
+          <>
+            <li>
+              Content shows your newsletter first, with &quot;Goes to up to&quot; the people on the lists you ticked.
+            </li>
+            <li>
+              After you send it, <strong>{THIS_WEEK_WORDS.tab}</strong> says &quot;Sent&quot; and the time, and the issue shows on
+              the Calendar.
+            </li>
+          </>
         ) : null}
         {isPostResultsEnabled() ? (
           <li>Two days after a LinkedIn company page or X post went out, its card shows Results with its numbers.</li>
@@ -726,6 +773,14 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
                 [SETTINGS_WORDS.memberOnly, "Ask an admin of the brand to change them."],
                 [SETTINGS_WORDS.countsNoMailchimp, "Connect Mailchimp in Settings › Connections. Sending the newsletter needs it too."],
                 [SETTINGS_WORDS.countsUnreadable, "Mailchimp didn't answer in time. Reload the page. Your ticks are kept either way."],
+                [broadcastErrorText("newsletter_no_lists"), `Open the newsletter's Settings, tick lists under ${SETTINGS_WORDS.whoTitle} and press ${SETTINGS_WORDS.save}.`],
+                [broadcastErrorText("newsletter_nobody"), `Nobody on those lists has reached their ${w.one}'s weekly newsletter step yet. Tick another list, or send once people join.`],
+                [broadcastErrorText("newsletter_missing"), "Someone archived the newsletter. Make it again or pick a programme on Content, then write the issue there."],
+                [broadcastErrorText("newsletter_audience:unreadable"), "Mailchimp was busy or down. Send again in a few minutes. Nothing went out."],
+                [issueSendError("issue_not_ready"), `Press ${THIS_WEEK_WORDS.openIt} or ${THIS_WEEK_WORDS.openIssue}, generate the issue, then send it.`],
+                [issueSendError("already_sent"), "It went out, or is going now. Each issue goes once. Next week's issue starts on Monday."],
+                [issueSendError("already_sending"), "Mailchimp has started sending it, so it can't be stopped from YouGrow."],
+                [THIS_WEEK_WORDS.memberOnly, "Ask an admin of the brand to send it."],
               ] as Array<[string, string]>)
             : []),
           ...(isBlogLiveWatchEnabled()

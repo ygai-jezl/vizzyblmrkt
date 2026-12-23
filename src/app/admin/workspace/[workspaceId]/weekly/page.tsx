@@ -7,6 +7,10 @@ import { WeeklyClient } from "@/components/admin/workspace/weekly/WeeklyClient";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { brandHasWhatsNew } from "@/lib/whatsNew/access";
 import { isWhatsNewOn } from "@/lib/types/whatsNew";
+import { workspaceKind } from "@/lib/types/workspace";
+import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
+import { loadThisWeek } from "@/lib/newsletter/thisWeek";
+import { ThisWeek } from "@/components/admin/newsletter/ThisWeek";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +28,13 @@ export default async function WeeklyPage({
   const { workspaceId } = await params;
   const ws = await forTenant(ctx).workspaces.getById(workspaceId);
   if (!ws) notFound();
+
+  // The brand's newsletter (NEWSLETTER_ONE_PER_BRAND_ENABLED, Work task 57) has This week instead:
+  // this week's issue, who gets it, and one send to every ticked list.
+  if (isOneNewsletterEnabled() && workspaceKind(ws) === "newsletter") {
+    const view = await loadThisWeek(ctx, ws);
+    if (view) return <ThisWeek view={view} />;
+  }
 
   const [plans, allCampaigns] = await Promise.all([
     listContentPlans(ctx, workspaceId),

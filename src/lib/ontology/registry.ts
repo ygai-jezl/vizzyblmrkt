@@ -1267,6 +1267,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       { to: "content_plan", via: "workspaces/{workspaceId}/content_plans", many: true },
       { to: "content_idea", via: "workspaces/{workspaceId}/idea_items", many: true },
       { to: "template", via: "workspaces/{workspaceId}/templates", many: true },
+      { to: "broadcast", via: "broadcasts.newsletterId", many: true },
     ],
     events: [],
     erase: {
@@ -1359,16 +1360,22 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "broadcast",
     name: "Broadcast",
-    description: "A one off email to a launch's waitlist.",
+    description:
+      "A one off email to a launch's waitlist, or an issue of the brand's newsletter, which has no launch (`campaignId` empty) and goes once to everyone on the lists ticked in its Settings.",
     place: "content",
     status: "built",
     madeBy: ["email_copy", "edit_mode", "email_hero"],
     home: "brand",
     personal: "none",
     stores: [regional("broadcasts")],
-    links: [{ to: "idea", via: "campaignId", many: false }],
+    links: [
+      { to: "idea", via: "campaignId", many: false },
+      { to: "workspace", via: "newsletterId", many: false },
+    ],
     events: [],
-    erase: { paths: [LAUNCH_DELETE] },
+    erase: {
+      paths: [{ ...LAUNCH_DELETE, when: "a launch's broadcasts; an issue of the brand's newsletter has no launch and stays as the record of what the brand sent" }],
+    },
     export: { none: NOT_PERSONAL },
     search: { kinds: ["broadcast"] },
     numbers: { meanings: ["sends", "openRate", "clickRate"], tool: "get_email_results" },
@@ -2844,7 +2851,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "mailchimp_audience",
     name: "Mailchimp audience",
     description:
-      "A copy of a launch's sign-ups in the brand's own Mailchimp audience, when the brand connects one, tagged with the launch (`waitlist-<launch>`) and, once they reach its weekly step, its weekly list (`weekly-<launch>`). The brand's newsletter Settings read only the weekly tags' sizes, never who is on them.",
+      "A copy of a launch's sign-ups in the brand's own Mailchimp audience, when the brand connects one, tagged with the launch (`waitlist-<launch>`) and, once they reach its weekly step, its weekly list (`weekly-<launch>`). The brand's newsletter Settings read only the weekly tags' sizes, never who is on them. Before each issue of the brand's newsletter, everyone on its ticked weekly lists is gathered under one tag (`newsletter-<brand>`), so each person gets one copy.",
     place: "platform",
     status: "built",
     madeBy: [],

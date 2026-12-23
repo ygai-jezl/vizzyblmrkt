@@ -1,7 +1,8 @@
 /**
  * The programme's tabs, pure so they can be tested. Nav v2 phase 3 follows the pipeline
  * (Scrapbook, Templates, Drafts, Calendar) with Knowledge and Settings apart; Scrapbook was Ideas
- * and its route stays. The brand's one newsletter (Work task 57) calls its Drafts "Issues".
+ * and its route stays. The brand's one newsletter (Work task 57) calls its Drafts "Issues", and
+ * its weekly page is This week, a tab of its own.
  */
 
 export interface WorkspaceTab {
@@ -25,15 +26,27 @@ export function tabsFor(workspaceId: string, opts: { phase3: boolean; newsletter
       { href: `${base}/templatize`, label: "Templatize" },
       { href: `${base}/create`, label: opts.newsletter ? "Issues" : "Create" },
       { href: `${base}/distribute`, label: "Distribute" },
-      { href: `${base}/weekly`, label: "Weekly" },
+      { href: `${base}/weekly`, label: opts.newsletter ? "This week" : "Weekly" },
       { href: `${base}/settings`, label: "Settings" },
+    ];
+  }
+  if (opts.newsletter) {
+    return [
+      { href: base, label: "Overview", exact: true },
+      { href: `${base}/weekly`, label: "This week" },
+      { href: `${base}/curate/idea-board`, label: "Scrapbook", also: [`${base}/curate`], not: [`${base}/curate/grounding`] },
+      { href: `${base}/templatize`, label: "Templates" },
+      { href: `${base}/create`, label: "Issues" },
+      { href: `${base}/distribute`, label: "Calendar" },
+      { href: `${base}/curate/grounding`, label: "Knowledge", aside: true },
+      { href: `${base}/settings`, label: "Settings", aside: true },
     ];
   }
   return [
     { href: base, label: "Overview", exact: true },
     { href: `${base}/curate/idea-board`, label: "Scrapbook", also: [`${base}/curate`], not: [`${base}/curate/grounding`] },
     { href: `${base}/templatize`, label: "Templates" },
-    { href: `${base}/create`, label: opts.newsletter ? "Issues" : "Drafts" },
+    { href: `${base}/create`, label: "Drafts" },
     { href: `${base}/distribute`, label: "Calendar", also: [`${base}/weekly`] },
     { href: `${base}/curate/grounding`, label: "Knowledge", aside: true },
     { href: `${base}/settings`, label: "Settings", aside: true },

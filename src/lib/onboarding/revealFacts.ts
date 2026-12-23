@@ -138,6 +138,15 @@ export async function loadRevealFacts(
               ],
               limit: 1,
             }),
+          // An issue of the brand's newsletter counts too (Work task 57).
+          () =>
+            repos.broadcasts.find({
+              where: [
+                ["audienceMode", "==", "newsletter"],
+                ["status", "==", "sent"],
+              ],
+              limit: 1,
+            }),
         ])
       : null,
     people,

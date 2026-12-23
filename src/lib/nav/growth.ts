@@ -37,6 +37,8 @@ export interface GrowthSignals {
   /** Content workspaces not archived. */
   workspaces: number;
   firstWorkspaceId: string | null;
+  /** The brand's newsletter, while NEWSLETTER_ONE_PER_BRAND_ENABLED is on and it has one (Work task 57). */
+  newsletterWorkspaceId?: string | null;
   /** Posts ever scheduled for publishing (any status). */
   postsScheduled: number;
   /** Weekly newsletters sent to a launch's audience. */
@@ -244,7 +246,7 @@ function growStage(s: GrowthSignals, o: GrowthOptions): Omit<StageView, "status"
     return [
       { label: `Start a content ${programmeWord().one}`, done: s.workspaces > 0, href: "/admin/workspace" },
       { label: "Schedule your first post", done: s.postsScheduled > 0, href: wsHref("distribute") },
-      { label: "Send a newsletter to your waitlist", done: s.newslettersSent > 0, href: wsHref("weekly") },
+      { label: "Send a newsletter to your waitlist", done: s.newslettersSent > 0, href: s.newsletterWorkspaceId ? `/admin/workspace/${s.newsletterWorkspaceId}/weekly` : wsHref("weekly") },
     ];
   }
 

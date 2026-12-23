@@ -2,6 +2,8 @@ import { H1, H2, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { WHATS_NEW_WORDS as W } from "@/lib/whatsNew/words";
 import { JUST_A_LIST } from "@/lib/ideas/words";
+import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
+import { SECTION_WORDS, SETTINGS_WORDS, THIS_WEEK_WORDS } from "@/lib/newsletter/words";
 
 /**
  * /help/whats-new-from-pull-requests (NEWSLETTER_WHATS_NEW_ENABLED, Work task 39): turn What's new
@@ -9,7 +11,8 @@ import { JUST_A_LIST } from "@/lib/ideas/words";
  * newsletter's own product (Create, a waitlist's journey and Settings), how each line is checked,
  * Vizzy, and the messages. Every label and message is quoted from
  * src/lib/whatsNew/words.ts, so the page and the screens can't drift. Client safe: the How to drawer
- * loads it in the browser, so it imports only words.
+ * loads it in the browser, so it imports only words. With the brand's one newsletter
+ * (NEWSLETTER_ONE_PER_BRAND_ENABLED, Work task 57) the section comes from the newsletter's Settings.
  */
 
 /** A draft's price in AI credits and the drafts a product may make a day (credits.ts, types/whatsNew.ts; help.test.ts checks both). */
@@ -21,6 +24,7 @@ export const WHATS_NEW_HELP_SORTED = 150;
 export const WHATS_NEW_HELP_FRESH_DAYS = 14;
 
 export default function WhatsNewFromPullRequestsHelp() {
+  const oneNewsletter = isOneNewsletterEnabled();
   return (
     <article>
       <H1>What&apos;s new from pull requests</H1>
@@ -120,10 +124,16 @@ export default function WhatsNewFromPullRequestsHelp() {
 
       <H2 id="draft">Draft and approve it each week</H2>
       <Steps>
-        <li>
-          On your programme&apos;s <strong>Overview</strong>, press <strong>Send this week&apos;s newsletter</strong>. Each product with
-          What&apos;s new on has a card at the top.
-        </li>
+        {oneNewsletter ? (
+          <li>
+            Open your newsletter&apos;s <strong>{THIS_WEEK_WORDS.tab}</strong> tab. Each product ticked in its Settings has a card.
+          </li>
+        ) : (
+          <li>
+            On your programme&apos;s <strong>Overview</strong>, press <strong>Send this week&apos;s newsletter</strong>. Each product with
+            What&apos;s new on has a card at the top.
+          </li>
+        )}
         <li>
           Press <strong>{W.draft}</strong>. It takes up to two minutes.
         </li>
@@ -140,16 +150,32 @@ export default function WhatsNewFromPullRequestsHelp() {
         <li>
           Press <strong>{W.approve}</strong>, or <strong>{W.decline}</strong> to drop it.
         </li>
-        <li>
-          Pick a ready newsletter and press <strong>{W.addToNewsletter}</strong>, or press <strong>{W.copy}</strong> to paste it
-          anywhere. The next draft starts where this one ended.
-        </li>
+        {oneNewsletter ? (
+          <li>
+            There is nothing to add: the card says &quot;{THIS_WEEK_WORDS.whatsNewNote}&quot; Press <strong>{W.copy}</strong> to
+            paste it anywhere else. The next draft starts where this one ended.
+          </li>
+        ) : (
+          <li>
+            Pick a ready newsletter and press <strong>{W.addToNewsletter}</strong>, or press <strong>{W.copy}</strong> to paste it
+            anywhere. The next draft starts where this one ended.
+          </li>
+        )}
       </Steps>
       <P>
         A draft the AI wrote uses {WHATS_NEW_HELP_CREDITS} AI credits. A product can make {WHATS_NEW_HELP_A_DAY} drafts a day.
       </P>
 
       <H2 id="newsletter">In your newsletter</H2>
+      {oneNewsletter ? (
+        <P>
+          In your newsletter&apos;s Settings, under <strong>{SECTION_WORDS.whats_new.label}</strong>, tick the products and set the{" "}
+          <strong>{SETTINGS_WORDS.heading}</strong>, then press <strong>{SETTINGS_WORDS.save}</strong>. Each issue you write takes
+          each product&apos;s newest section approved in the last {WHATS_NEW_HELP_FRESH_DAYS} days, word for word, in the place
+          set under <strong>{SETTINGS_WORDS.sectionsTitle}</strong>. See{" "}
+          <Open href="/help/write-and-schedule#your-newsletter">Your newsletter</Open>. In any other programme, it works as below.
+        </P>
+      ) : null}
       <P>Pick a newsletter&apos;s product once, and each new one starts with that product&apos;s approved section.</P>
       <Steps>
         <li>

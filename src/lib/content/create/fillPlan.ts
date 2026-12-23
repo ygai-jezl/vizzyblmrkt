@@ -20,6 +20,10 @@ import { countAction } from "@/lib/plans/meter";
 import type { CreditActionId } from "@/lib/plans/credits";
 import { approvedSectionFor, bodyWithSection } from "@/lib/whatsNew/newsletter";
 import { CONTENT_PLAN_LIMITS } from "@/lib/types/contentPlan";
+import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
+import { getBrandNewsletter } from "@/lib/tenant/newsletter";
+import { normalizeNewsletterSettings } from "@/lib/newsletter/settings";
+import { composeIssue, issueParts } from "@/lib/newsletter/sections";
 
 /** The paid action a written piece counts as (AI credits), by the purpose it was written under. */
 const WRITTEN_ACTION: Partial<Record<string, CreditActionId>> = {
@@ -107,9 +111,18 @@ export async function fillPlanNode(
   // A newsletter hub takes its product's approved What's new section (NEWSLETTER_WHATS_NEW_ENABLED,
   // Work task 39), word for word after the opening the writer made: the writer never sees it.
   const newsletterHub = node.type === "hub" && node.channel === "newsletter";
-  const section = newsletterHub && patch.status === "generated" && patch.body.trim() ? await approvedSectionFor(ctx, plan.whatsNewFrom, { db: deps.db }) : null;
-  const withSection = section ? bodyWithSection(patch.body, section.markdown, CONTENT_PLAN_LIMITS.MAX_BODY_CHARS) : null;
-  const tracksSection = newsletterHub && (!!plan.whatsNewFrom || !!node.whatsNewDraftId);
+  const hubWritten = newsletterHub && patch.status === "generated" && !!patch.body.trim();
+  // In the brand's one newsletter (NEWSLETTER_ONE_PER_BRAND_ENABLED, Work task 57) the issue takes
+  // its sections from the newsletter's Settings instead: What's new from each ticked product and
+  // the blog's newest article, in Settings' order. The writer never sees them either.
+  const brandNewsletter = hubWritten && isOneNewsletterEnabled() ? await getBrandNewsletter(ctx, deps.db).catch(() => null) : null;
+  const fromSettings = brandNewsletter && brandNewsletter.id === ws.id ? normalizeNewsletterSettings(brandNewsletter.newsletter) : null;
+  const issueBody = fromSettings
+    ? composeIssue(patch.body, fromSettings, await issueParts(ctx, fromSettings, { db: deps.db }), CONTENT_PLAN_LIMITS.MAX_BODY_CHARS)
+    : null;
+  const section = hubWritten && !fromSettings ? await approvedSectionFor(ctx, plan.whatsNewFrom, { db: deps.db }) : null;
+  const withSection = issueBody ?? (section ? bodyWithSection(patch.body, section.markdown, CONTENT_PLAN_LIMITS.MAX_BODY_CHARS) : null);
+  const tracksSection = newsletterHub && !fromSettings && (!!plan.whatsNewFrom || !!node.whatsNewDraftId);
   // A rewrite of an article that has copy keeps that copy as a version first (article refresh),
   // so Regenerate can be undone. Nothing is kept for a first draft.
   if (blogHub) await saveVersion(ctx, { plan, node, reason: "regenerate" }, { db: deps.db }).catch(() => null);

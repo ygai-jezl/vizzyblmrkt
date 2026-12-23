@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Check, Copy, Eye, EyeOff } from "lucide-react";
 import { Button, Tabs } from "@/components/admin/connect/ui";
-import { connectLines, KEYS_PAGE_COPY, maskedKey, type ConnectUrls } from "@/lib/work/keys/screenWords";
+import { connectLines, isSignInEditor, KEYS_PAGE_COPY, maskedKey, signInConnectLines, type ConnectUrls } from "@/lib/work/keys/screenWords";
 import { WORK_KEY_APPS, type WorkKeyApp, type WorkKeyPermission } from "@/lib/work/keys/types";
 import { WORK_KEY_LINES } from "@/lib/work/keys/words";
 
@@ -59,8 +59,9 @@ function LinesBlock({ lines, label, terminal }: { lines: string[]; label: string
  * sessions, with the hook's line. For Grok Build and VS Code with a key that opens Sites (website
  * builder 8), how the YouGrow plugin goes in comes first.
  */
-export function ConnectSteps({ app, urls, records = false, opens }: { app: WorkKeyApp; urls: ConnectUrls; records?: boolean; opens?: readonly WorkKeyPermission[] }) {
-  const c = connectLines(app, urls, { records, opens });
+export function ConnectSteps({ app, urls, records = false, opens, signIn = false }: { app: WorkKeyApp; urls: ConnectUrls; records?: boolean; opens?: readonly WorkKeyPermission[]; signIn?: boolean }) {
+  // Sign in with YouGrow (website builder 9): the editors' lines with no key.
+  const c = signIn && isSignInEditor(app) ? signInConnectLines(app, urls, opens) : connectLines(app, urls, { records, opens });
   return (
     <div className="space-y-2">
       {c.plugin ? (

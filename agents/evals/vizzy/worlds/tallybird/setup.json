@@ -337,6 +337,12 @@
             "url": "https://app.example.test/help/work-keys"
           },
           {
+            "page": "connect-an-ai-app",
+            "title": "Connect Claude, ChatGPT or another AI app",
+            "summary": "Add YouGrow's address in Claude, ChatGPT or another AI app, sign in and pick a brand: no key to copy, and Disconnect on Work keys stops it.",
+            "url": "https://app.example.test/help/connect-an-ai-app"
+          },
+          {
             "page": "email-sending",
             "title": "Email sending",
             "summary": "Verify the domain you send from, then add your From address, privacy policy link and postal address.",

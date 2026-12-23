@@ -2,7 +2,8 @@
 
 import { PlugZap } from "lucide-react";
 import { Button } from "@/components/admin/connect/ui";
-import type { AppRow } from "@/lib/work/keys/screen";
+import Link from "next/link";
+import type { AppRow, SignInAddress } from "@/lib/work/keys/screen";
 import { CONNECTED_APPS_COPY } from "@/lib/work/keys/screenWords";
 
 /**
@@ -11,7 +12,8 @@ import { CONNECTED_APPS_COPY } from "@/lib/work/keys/screenWords";
  * its access, when it was connected and last used, with Disconnect for the people who may. Keys
  * stay in their own list: a connected app has no key to show.
  */
-export function ConnectedAppList({ rows, empty, onDisconnect }: { rows: AppRow[]; empty: string; onDisconnect: (row: AppRow) => void }) {
+export function ConnectedAppList({ rows, empty, onDisconnect, addresses = [] }: { rows: AppRow[]; empty: string; onDisconnect: (row: AppRow) => void; addresses?: readonly SignInAddress[] }) {
+  if (!rows.length && addresses.length) return <NoAppsYet addresses={addresses} />;
   if (!rows.length) return <p className="text-sm text-neutral-500 dark:text-neutral-400">{empty}</p>;
   return (
     <ul className="divide-y divide-neutral-200 rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
@@ -45,5 +47,27 @@ export function ConnectedAppList({ rows, empty, onDisconnect }: { rows: AppRow[]
         </li>
       ))}
     </ul>
+  );
+}
+
+/** The person's own empty list while apps may sign in: the addresses to add, and how to. */
+function NoAppsYet({ addresses }: { addresses: readonly SignInAddress[] }) {
+  return (
+    <div className="space-y-2 rounded-lg border border-dashed border-neutral-300 px-4 py-3 text-sm dark:border-neutral-700">
+      <p className="text-neutral-600 dark:text-neutral-400">{CONNECTED_APPS_COPY.noneAdd}</p>
+      <ul className="space-y-1">
+        {addresses.map((a) => (
+          <li key={a.label} className="flex flex-wrap items-center gap-2">
+            <strong>{a.label}</strong>
+            <code className="select-all break-all rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-xs dark:bg-neutral-900">{a.url}</code>
+          </li>
+        ))}
+      </ul>
+      <p>
+        <Link href={CONNECTED_APPS_COPY.howToPath} className="underline">
+          {CONNECTED_APPS_COPY.howTo}
+        </Link>
+      </p>
+    </div>
   );
 }

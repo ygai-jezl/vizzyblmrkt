@@ -847,7 +847,9 @@ function SignedInApps() {
       <Steps>
         <li>
           In the app, add a server with your copy&apos;s address followed by <C>/api/mcp/sites</C> for Sites or{" "}
-          <C>/api/mcp/work</C> for Work, and no key.
+          <C>/api/mcp/work</C> for Work, and no key. While you have no apps connected, <strong>{CONNECTED_APPS_COPY.title}</strong> on
+          this page lists both addresses. Claude&apos;s and ChatGPT&apos;s own steps are in{" "}
+          <Open href="/help/connect-an-ai-app">Connect Claude, ChatGPT or another AI app</Open>.
         </li>
         <li>
           The app opens YouGrow&apos;s page. Sign in if it asks. If you signed in more than 10 minutes ago, it shows{" "}

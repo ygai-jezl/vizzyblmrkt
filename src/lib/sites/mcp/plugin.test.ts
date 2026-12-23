@@ -163,6 +163,24 @@ describe("the README", () => {
   });
 });
 
+describe("the README with Sign in with YouGrow (website builder 9)", () => {
+  it("leads with signing in, and keeps keys for recording chats, in the sheet's words", () => {
+    const readme = read("README.md");
+    const signIn = readme.indexOf("## Set it up: sign in with YouGrow");
+    const withKey = readme.indexOf("## With a key, to record your chats");
+    expect(signIn).toBeGreaterThan(0);
+    expect(withKey).toBeGreaterThan(signIn);
+    expect(readme.indexOf("### Record these chats in Work")).toBeGreaterThan(withKey);
+    const first = readme.slice(signIn, withKey);
+    for (const words of ["**How it connects**", "**Sign in with YouGrow**", "`MCP_SIGN_IN_ENABLED`", "**Connected apps**", "Authenticate", "`/mcp`", "port 8787"]) expect(first, words).toContain(words);
+    // No key in the way in: the servers go in by address alone.
+    expect(first).not.toMatch(/Bearer|<your key>|YOUGROW_WORK_KEY/);
+    expect(first).toContain("npm run plugin:pack -- --origin https://your-yougrow-address --out");
+    expect(JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf8")).scripts["plugin:pack"]).toBe("node scripts/plugin-pack.mjs");
+    for (const line of readme.split("\n")) expect(dashesIn(line), line).toEqual([]);
+  });
+});
+
 describe("the MCP servers", () => {
   // A plugin whose servers need values installs switched off until someone fills them in inside
   // Antigravity (antigravity.google/docs/plugins). So the plugin carries none: the terminal lines

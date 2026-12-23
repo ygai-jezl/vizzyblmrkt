@@ -3,6 +3,9 @@ import { nowOf, type WorkScope } from "../scope";
 import { listWorkKeys, type WorkKeyDeps, type WorkKeysPage, type WorkKeyState, type WorkKeyView } from "./service";
 import { pluginRepo, pluginSource } from "@/lib/sites/mcp/plugin";
 import { isLoopbackHost } from "@/lib/oauth/redirects";
+import { isSignInServerOn, resourceUrl } from "@/lib/oauth/resources";
+import { SIGN_IN_SERVERS } from "@/lib/oauth/types";
+import { platformOrigin } from "@/lib/platform/origin";
 import {
   appTitle,
   appUsedWords,
@@ -18,6 +21,7 @@ import {
   keyTranscriptsWords,
   keyUsedWords,
   revokeTitle,
+  antigravityOrigin,
   workKeyUrls,
   type ConnectUrls,
   type KeyTone,
@@ -91,6 +95,8 @@ export interface KeysScreen {
   apps: AppRow[] | null;
   /** Other people's connected apps, for those who see everyone's keys, while sign in is on; else null. */
   everyoneApps: { title: string; rows: AppRow[] } | null;
+  /** The servers an app may sign in to, by address, for the empty Connected apps box; empty while sign in is off. */
+  signInAt: SignInAddress[];
   /** When the person's sign in stops being fresh enough to make a key; null when it isn't now. */
   freshUntil: string | null;
   /** This copy's addresses for the lines; `plugin` only while keys may open Sites. */
@@ -155,6 +161,21 @@ export function connectUrlsFor(origin: string, sites: boolean, moreEditors = fal
   return moreEditors ? { mcp, rest, plugin: pluginSource(), pluginRepo: pluginRepo() } : { mcp, rest, plugin: pluginSource() };
 }
 
+export interface SignInAddress {
+  label: "Sites" | "Work";
+  url: string;
+}
+
+/**
+ * The servers an app may sign in to on this copy, each by the address an app adds (website builder
+ * 9): at this copy's own address where it has one, since sign in is offered only there, https except
+ * on this computer. Only the servers whose switches are on.
+ */
+export function signInAddresses(origin: string): SignInAddress[] {
+  const base = antigravityOrigin(platformOrigin() || origin);
+  return SIGN_IN_SERVERS.filter((s) => isSignInServerOn(s)).map((s) => ({ label: s === "sites" ? "Sites" : "Work", url: resourceUrl(base, s) }));
+}
+
 /** The keys page for the person, with this copy's own address for the lines they run. */
 export async function keysScreen(scope: WorkScope, o: { origin: string }, deps: WorkKeyDeps = {}): Promise<KeysScreen> {
   const now = nowOf(deps);
@@ -169,6 +190,7 @@ export async function keysScreen(scope: WorkScope, o: { origin: string }, deps: 
   return {
     page: { ...rest, everyone: everyone ? { scope: everyone.scope, leavers: everyone.leavers, otherBrands: everyone.otherBrands } : null },
     apps: apps ? apps.map((k) => appRowOf(k, { now, timeZone, brands })) : null,
+    signInAt: apps ? signInAddresses(o.origin) : [],
     everyoneApps:
       everyone?.apps
         ? { title: everyoneAppsTitle(everyone.scope === "organisation" ? page.name : page.brand.name), rows: everyone.apps.map((k) => appRowOf(k, { now, timeZone, brands: brands && everyone.scope === "organisation" })) }

@@ -14,6 +14,8 @@ import ListsDocs from "@/app/developers/lists/page";
 import Base44Docs from "@/app/developers/base44/page";
 import { hasMarkdown, markdownPath, shownDocPages } from "./docs";
 import { isHelpPagesEnabled } from "@/lib/help/flags";
+import { isSignInServerOn, resourceUrl } from "@/lib/oauth/resources";
+import { SIGN_IN_SERVERS } from "@/lib/oauth/types";
 import { docsOrigin, isDevelopersDocsEnabled } from "./flags";
 import { docToMarkdown } from "./markdown";
 import { SCHEMAS } from "./schemas";
@@ -50,6 +52,13 @@ export function pageMarkdown(slug: string, origin = docsOrigin()): string | null
   return render ? docToMarkdown(render(), origin) : null;
 }
 
+/** The servers an MCP app may sign in to now, for llms.txt: none while sign in is off. */
+function signInLine(origin: string): string[] {
+  const servers = SIGN_IN_SERVERS.filter((s) => isSignInServerOn(s)).map((s) => resourceUrl(origin, s));
+  if (!servers.length) return [];
+  return [`- [Sign in with YouGrow (OAuth 2.1 metadata)](${origin}/.well-known/oauth-authorization-server): how an MCP app signs in to ${servers.join(" or ")} with no key; each server's own document is at /.well-known/oauth-protected-resource followed by its path.`];
+}
+
 export function llmsTxt(origin = docsOrigin()): string {
   const lines = [
     "# YouGrow",
@@ -66,6 +75,8 @@ export function llmsTxt(origin = docsOrigin()): string {
     ...Object.entries(SCHEMAS).map(([name, s]) => `- [${s.title} (JSON Schema)](${origin}/developers/schema/${name}): ${s.description}`),
     `- [Test vectors](${origin}/developers/test-vectors.json): reference ES256 tokens as YouGrow signs them, with the public key that verifies them.`,
     `- [Public keys (JWKS)](${origin}/.well-known/jwks.json): verify YouGrow's requests to you.`,
+    // Sign in with YouGrow (MCP_SIGN_IN_ENABLED, website builder 9): where an MCP app learns how to sign in.
+    ...signInLine(origin),
     "",
     "## Optional",
     `- [Every page in one file](${origin}/developers/llms-full.txt)`,

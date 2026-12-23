@@ -4,17 +4,21 @@ import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { ideaWord } from "@/lib/nav/terms";
 import { SITES_READ_WORDS, SITES_WRITE_WORDS } from "@/lib/sites/mcp/words";
-import { EDITOR_APPS, EDITOR_DOOR_WORDS, editorDoorLine, editorKeyName, editorLine, editorName, MORE_EDITORS_WORDS } from "@/lib/sites/words";
+import { EDITOR_APPS, EDITOR_DOOR_WORDS, editorDoorLine, editorKeyName, editorLine, editorName, MORE_EDITORS_WORDS, SIGN_IN_DOOR_WORDS } from "@/lib/sites/words";
+import { isMcpSignInEnabled } from "@/lib/work/flags";
+import { SIGN_IN_LIMITS } from "@/lib/oauth/limits";
 import {
   ADDRESS_PLACEHOLDER,
   ANTIGRAVITY_READY,
   ANTIGRAVITY_REMOVE_LINES,
   CLAUDE_REMOVE_LINES,
   connectLines,
+  CONNECTED_APPS_COPY,
   GROK_PLUGIN_FOLDER,
   KEYS_PAGE_COPY,
   VSCODE_MCP_FILE,
   VSCODE_PLUGIN_LINK,
+  signInConnectLines,
   workKeyUrls,
   type PluginRepo,
 } from "@/lib/work/keys/screenWords";
@@ -37,6 +41,7 @@ import { SITES_TOOL_LINES } from "./build-in-antigravity";
 
 const W = EDITOR_DOOR_WORDS;
 const M = MORE_EDITORS_WORDS;
+const S = SIGN_IN_DOOR_WORDS;
 
 /** Stand ins for the sheet's own addresses: it shows this copy's. */
 const REPO: PluginRepo = { slug: "your-org/yougrow", url: "https://github.com/your-org/yougrow", folder: "plugins/yougrow" };
@@ -51,9 +56,19 @@ export const EDITOR_SETUP = {
   vscode: connectLines("vscode", URLS, { opens: BOTH }),
 };
 
+/** Each editor's step 1 with Sign in with YouGrow (website builder 9), for Sites and Work: the lines with no key. */
+export const EDITOR_SIGN_IN = {
+  antigravity: signInConnectLines("antigravity", URLS, BOTH),
+  claude_code: signInConnectLines("claude_code", URLS, BOTH),
+  cursor: signInConnectLines("cursor", URLS, BOTH),
+  vscode: signInConnectLines("vscode", URLS, BOTH),
+};
+
+const days = (ms: number) => Math.round(ms / 86_400_000);
+
 const REACT_EXAMPLE = `<yg-waitlist page-key="ygp_..."></yg-waitlist>`;
 
-export default function BuildInYourEditorHelp({ ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
+export default function BuildInYourEditorHelp({ ideaWords = isIdeaWordsEnabled(), mcpSignIn = isMcpSignInEnabled() }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
   const say = (t: string) => editorDoorLine(t, { one: w.one, brand: "Fernhill Plants", name: "Rare plant box" });
   const claude = EDITOR_SETUP.claude_code;
@@ -113,7 +128,14 @@ export default function BuildInYourEditorHelp({ ideaWords = isIdeaWordsEnabled()
         Claude Code: its lines set up the extension too.
       </P>
 
-      <H2 id="key">Make your key</H2>
+      {mcpSignIn ? <SignInSections say={say} /> : null}
+
+      <H2 id="key">{mcpSignIn ? "With a key: make your key" : "Make your key"}</H2>
+      {mcpSignIn ? (
+        <P>
+          Under <strong>{S.choiceTitle}</strong>, pick <strong>{S.withKey}</strong>. {S.withKeyAbout}
+        </P>
+      ) : null}
       <Steps>
         <li>
           Under <strong>{W.keyTitle}</strong>, press <strong>{W.makeKey}</strong>. It makes a key in your name for the brand you&apos;re in,
@@ -302,5 +324,55 @@ export default function BuildInYourEditorHelp({ ideaWords = isIdeaWordsEnabled()
 
       <NextPage slug="build-in-your-editor" ideaWords={ideaWords} />
     </article>
+  );
+}
+
+/**
+ * How it connects and Sign in from your editor (website builder 9, MCP_SIGN_IN_ENABLED): the sheet's
+ * choice, then each editor's lines with no key and how it signs in.
+ */
+function SignInSections({ say }: { say: (t: string) => string }) {
+  return (
+    <>
+      <H2 id="connect">How it connects</H2>
+      <P>
+        Under <strong>{S.choiceTitle}</strong>, the sheet offers two ways. <strong>{S.signIn}</strong> is picked: {S.signInAbout}{" "}
+        <strong>{S.withKey}</strong>: {S.withKeyAbout} It&apos;s the way Antigravity and Claude Code record your chats in Work. {S.editorNote}
+      </P>
+
+      <H2 id="sign-in">Sign in from your editor</H2>
+      <P>
+        With {S.signIn}, step 1 shows your editor&apos;s lines with each server&apos;s address and no key. Tick <strong>{W.workTick}</strong> to
+        add Work&apos;s server too. Every address is https except your own computer&apos;s. The lines take off a YouGrow server added with a
+        key before, since a key left in an editor&apos;s settings stops it signing in. The examples below use stand ins.
+      </P>
+      <P>
+        Step 2, <strong>{S.signInTitle}</strong>, says how your editor signs in. You pick the brand and press Allow on YouGrow&apos;s page, as
+        for any app (<Open href="/help/connect-an-ai-app#allow">Allow it</Open>). {S.workToo}
+      </P>
+      {EDITOR_APPS.map((e) => {
+        const c = EDITOR_SIGN_IN[e];
+        return (
+          <div key={e}>
+            <H3>{editorLine(S.addTitle, e)}</H3>
+            {c.plugin ? <P>{c.plugin.intro}</P> : null}
+            {c.plugin && c.plugin.lines.length ? <Code title="Terminal">{c.plugin.lines.join("\n")}</Code> : null}
+            <P>{c.intro}</P>
+            <Code title={c.file ?? "Terminal"}>{c.lines.join("\n")}</Code>
+            <P>{c.note}</P>
+            <P>{say(S.steps[e])}</P>
+            {e === "cursor" ? <P>{S.grokPort}</P> : null}
+          </div>
+        );
+      })}
+      <P>
+        {S.connected} A connection ends after {days(SIGN_IN_LIMITS.refreshIdleMs)} days unused, and after {days(SIGN_IN_LIMITS.connectionMs)}{" "}
+        days at most: your editor then asks you to sign in again. To record your chats in Work, use {S.withKey} (
+        <Open href="/help/build-in-your-editor#work">Record these chats in Work</Open>).
+      </P>
+      <P>
+        Each editor shows under <strong>{CONNECTED_APPS_COPY.title}</strong> on <Open href="/admin/work/keys">{KEYS_PAGE_COPY.title}</Open>.
+      </P>
+    </>
   );
 }

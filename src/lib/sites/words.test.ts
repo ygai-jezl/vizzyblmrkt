@@ -105,6 +105,8 @@ describe("the Build in Antigravity sheet", () => {
     expect(editorLine(MORE_EDITORS_WORDS.setupTitle, "cursor")).toBe("Set up Grok Build (Cursor)");
     expect(editorLine(MORE_EDITORS_WORDS.keyRecord, "claude_code")).toBe("each Claude Code chat shows on Work's Today and on its task, with no transcript");
     expect(editorDoorPath("spring box", "vscode")).toBe("/admin/launches/spring%20box/widget?build=vscode");
+    // With a key on How it connects (website builder 9), where a fresh sign in to make one comes back.
+    expect(editorDoorPath("spring box", "vscode", "key")).toBe("/admin/launches/spring%20box/widget?build=vscode&how=key");
     expect(EDITOR_APPS.every(isEditorApp)).toBe(true);
     for (const other of ["script", "base44", "mcp_other", "", null, ["vscode"]]) expect(isEditorApp(other), String(other)).toBe(false);
   });

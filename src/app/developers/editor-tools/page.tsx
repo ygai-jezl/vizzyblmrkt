@@ -13,6 +13,8 @@ import { PRODUCTS_INSTRUCTIONS, PRODUCTS_WORDS, SITES_INSTRUCTIONS, SITES_TOOL_N
 import { inputSchemaOf } from "@/lib/work/keyTools";
 import { antigravityMcpLines } from "@/lib/work/keys/screenWords";
 import { KEY_CALL_MESSAGES } from "@/lib/work/keys/words";
+import { isSignInServerOn } from "@/lib/oauth/resources";
+import { SIGN_IN_LIMITS } from "@/lib/oauth/limits";
 import { WORK_KEY_PERMISSION_LABEL, WORK_KEY_CALL_LIMITS as LIMITS } from "@/lib/work/keys/types";
 
 const n = (x: number) => x.toLocaleString("en-GB");
@@ -48,6 +50,8 @@ export default function EditorToolsDocs() {
   const base44 = isBase44McpEnabled();
   const stacks = PAGE_STACKS.filter((s) => s !== "base44" || base44);
   const more = isSitesMoreEditorsEnabled();
+  // Sign in with YouGrow (MCP_SIGN_IN_ENABLED, website builder 9): apps connect with no key.
+  const signIn = isSignInServerOn("sites");
   const door = more ? MORE_EDITORS_WORDS.button : "Build in Antigravity";
   const config = JSON.stringify(
     {
@@ -105,6 +109,8 @@ export default function EditorToolsDocs() {
       <P>
         The server&apos;s instructions, sent on <C>initialize</C>: &quot;{SITES_INSTRUCTIONS}&quot;
       </P>
+
+      {signIn ? <SignInSection origin={origin} sites={sites} /> : null}
 
       <H2 id="key">The key</H2>
       <UL>
@@ -232,5 +238,55 @@ export default function EditorToolsDocs() {
       />
       <P>No call runs an AI model, so the tools use no AI credits.</P>
     </article>
+  );
+}
+
+/**
+ * Sign in with YouGrow for apps (website builder 9, MCP_SIGN_IN_ENABLED): OAuth 2.1 as the MCP
+ * authorization spec asks, so an app connects with the server's address alone.
+ */
+function SignInSection({ origin, sites }: { origin: string; sites: string }) {
+  const hour = Math.round(SIGN_IN_LIMITS.accessMs / 60_000);
+  const idle = Math.round(SIGN_IN_LIMITS.refreshIdleMs / 86_400_000);
+  const most = Math.round(SIGN_IN_LIMITS.connectionMs / 86_400_000);
+  const config = JSON.stringify({ mcpServers: { "yougrow-sites": { url: sites } } }, null, 2);
+  return (
+    <>
+      <H2 id="sign-in">Sign in with YouGrow</H2>
+      <P>
+        An app can also connect with the address alone, and no key: the person signs in to YouGrow in their browser, picks a brand and
+        presses Allow. YouGrow keeps the connection as one of the person&apos;s Work keys, so it sees what a key for that brand would, and
+        Disconnect on Work keys ends it within a minute.
+      </P>
+      <Code title="An MCP client's settings">{config}</Code>
+      <P>
+        Antigravity&apos;s own <C>mcp_config.json</C> names the address as <C>serverUrl</C>, which is what <C>agy mcp add</C> writes.
+      </P>
+      <UL>
+        <li>
+          A call with no key answers 401 with <C>WWW-Authenticate: Bearer</C>, naming <C>resource_metadata</C> and the one scope,{" "}
+          <C>sites</C> here and <C>work</C> on Work&apos;s server (RFC 9728).
+        </li>
+        <li>
+          Each server&apos;s document is at <C>{`${origin}/.well-known/oauth-protected-resource/api/mcp/sites`}</C> and{" "}
+          <C>/api/mcp/work</C> after the same prefix; the bare <C>/.well-known/oauth-protected-resource</C> names Sites. The
+          authorization server&apos;s is at <C>{`${origin}/.well-known/oauth-authorization-server`}</C>, with this copy&apos;s address
+          as the issuer.
+        </li>
+        <li>
+          An app names itself by its own client ID metadata document, an https address YouGrow reads, or registers at{" "}
+          <C>/oauth/register</C> and shows as Unverified. Apps have no secret: PKCE with <C>S256</C> is required, and the{" "}
+          <C>resource</C> must be one of the two servers&apos; exact addresses.
+        </li>
+        <li>
+          Codes from <C>/oauth/authorize</C> work once, for {Math.round(SIGN_IN_LIMITS.codeMs / 60_000)} minutes. <C>/oauth/token</C>{" "}
+          gives an access token for {hour} minutes and a refresh token that changes on each use; a refresh token used again once its
+          replacement is in use ends the connection. A connection ends after {idle} days unused and after {most} days at most. <C>/oauth/revoke</C> takes a token back.
+        </li>
+        <li>
+          Return addresses are https, or this computer at any port. A key left in an app&apos;s settings is used instead of signing in.
+        </li>
+      </UL>
+    </>
   );
 }

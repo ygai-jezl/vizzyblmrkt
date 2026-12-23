@@ -698,6 +698,20 @@
       ]
     },
     {
+      "collectionGroup": "ai_originals",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "tenantId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "pairedAt",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
       "collectionGroup": "brand_logos",
       "queryScope": "COLLECTION",
       "fields": [

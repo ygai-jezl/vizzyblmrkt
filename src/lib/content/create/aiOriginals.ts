@@ -197,8 +197,9 @@ async function keepApproval(
       const top = current.pairs[0];
       if (top && top.final.body === pair.final.body && top.original.at === current.original.at) return null;
       kept = { pair, first: !current.pairs.some((p) => p.original.at === current.original.at) && current.publishedFor !== current.original.at };
-      // Regenerations count from one approval to the next.
-      return { pairs: [pair, ...current.pairs].slice(0, PAIRS_KEPT), regenerations: 0, updatedAt: at };
+      // Regenerations count from one approval to the next. pairedAt moves only here, so the article
+      // edit loop reads the newest pairs first (src/lib/loops/editLoops/article.ts).
+      return { pairs: [pair, ...current.pairs].slice(0, PAIRS_KEPT), regenerations: 0, pairedAt: at, updatedAt: at };
     },
   ).catch(() => null);
   return kept;

@@ -130,6 +130,12 @@ export interface AiOriginalDoc {
    * nothing more. Absent until then.
    */
   publishedFor?: string;
+  /**
+   * When its newest approval was kept (Work task 55): the article edit loop reads a brand's newest
+   * pairs by it, on the (tenantId, pairedAt desc) index. Moved only when a pair is kept; writing the
+   * piece again, the fact check and a publish leave it. Absent until the first pair after it shipped.
+   */
+  pairedAt?: string;
   updatedAt: string;
 }
 

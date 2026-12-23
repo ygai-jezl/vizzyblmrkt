@@ -10,7 +10,7 @@ import { deleteContentPlan } from "@/lib/tenant/workspaceContent";
 import { agentContentPlan } from "@/lib/content/agentApi";
 import { fillPlanNode } from "./fillPlan";
 import type { generateNode } from "./generateNode";
-import { followCheck, newlyApproved, pinOriginal, readOriginal, recordApproval, recordApprovals, stampOf } from "./aiOriginals";
+import { followCheck, newlyApproved, pinOriginal, publishAnswers, readOriginal, recordApproval, recordApprovals, stampOf } from "./aiOriginals";
 import { aiOriginalView } from "./aiOriginalView";
 import { loopWeekOf } from "@/lib/loops/count";
 import { sumWeek } from "@/lib/loops/testing/sumWeek";
@@ -128,6 +128,26 @@ describe("recordApproval", () => {
     expect(doc.pairs[0]!.measures.approvedAsWritten).toBe(true);
     // Regenerations count from one approval to the next.
     expect(doc.regenerations).toBe(0);
+  });
+
+  it("says when its newest pair was kept, and nothing but a kept pair moves it", async () => {
+    const db = new FakeFirestore();
+    const plan = { id: PLAN, workspaceId: WS };
+    await pinOriginal(person, { plan, node: hub, body: ARTICLE, madeBy: made }, deps(db));
+    expect((await readOriginal(person, PLAN, "hub", deps(db)))!.pairedAt).toBeUndefined();
+    clock = 30;
+    await recordApproval(person, { planId: PLAN, node: { ...hub, body: `${ARTICLE}\n\nOne more line.` }, trigger: "approve" }, deps(db));
+    const first = new Date(Date.parse(T) + 30 * 60_000).toISOString();
+    expect((await readOriginal(person, PLAN, "hub", deps(db)))!.pairedAt).toBe(first);
+    // Written again, checked and published: none of them is a pair.
+    clock = 40;
+    await pinOriginal(person, { plan, node: hub, body: `${ARTICLE}\n\nWritten again.`, madeBy: made }, deps(db));
+    await followCheck(person, { planId: PLAN, nodeId: "hub", before: `${ARTICLE}\n\nWritten again.`, after: `${ARTICLE}\n\nChecked.` }, deps(db));
+    await publishAnswers(person, { planId: PLAN, nodeId: "hub" }, deps(db));
+    expect((await readOriginal(person, PLAN, "hub", deps(db)))!.pairedAt).toBe(first);
+    clock = 50;
+    await recordApproval(person, { planId: PLAN, node: { ...hub, body: `${ARTICLE}\n\nApproved again.` }, trigger: "live" }, deps(db));
+    expect((await readOriginal(person, PLAN, "hub", deps(db)))!.pairedAt).toBe(new Date(Date.parse(T) + 50 * 60_000).toISOString());
   });
 
   it("keeps nothing for a piece with no AI original", async () => {

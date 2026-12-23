@@ -8,6 +8,9 @@ import { chatDaysWords, vizzyChatExpiryDays } from "@/lib/agents/flags";
 import { CHAT_ENDED_MESSAGE } from "@/lib/agents/chatExpiry";
 import { isConsentCheckEnabled, isConsentRecordEnabled } from "@/lib/consent/flags";
 import { WHY_SENTENCE } from "@/lib/consent/words";
+import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
+import { SETTINGS_WORDS } from "@/lib/newsletter/words";
+import { broadcastErrorText } from "@/lib/email/broadcastErrors";
 
 /**
  * With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a launch is called an idea. With chat
@@ -65,6 +68,25 @@ export default function TroubleshootingHelp({
         to. YouGrow says so when you press Send or Schedule.{" "}
         <Open href="/help/write-and-schedule#newsletter">Send the weekly newsletter</Open>.
       </P>
+
+      {isOneNewsletterEnabled() ? (
+        <>
+          <H2 id="your-newsletter-not-sent">My newsletter&apos;s issue didn&apos;t send</H2>
+          <P>
+            This week shows why. Most often no sign-up lists are ticked in the newsletter&apos;s Settings, or nobody on the ticked
+            lists has reached their {w.one}&apos;s weekly newsletter step yet. Tick lists under{" "}
+            <strong>{SETTINGS_WORDS.whoTitle}</strong>, then send again.{" "}
+            <Open href="/help/write-and-schedule#this-week">Send this week&apos;s issue</Open>.
+          </P>
+          <Messages
+            rows={[
+              [broadcastErrorText("newsletter_no_lists"), `Tick lists under ${SETTINGS_WORDS.whoTitle} in the newsletter's Settings and press ${SETTINGS_WORDS.save}.`],
+              [broadcastErrorText("newsletter_nobody"), "Tick another list, or send once people reach the weekly newsletter step."],
+              [broadcastErrorText("newsletter_audience:unreadable"), "Send again in a few minutes. Nothing went out."],
+            ]}
+          />
+        </>
+      ) : null}
 
       {isSiteSignupsEnabled() ? (
         <>

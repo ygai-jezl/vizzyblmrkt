@@ -3,50 +3,13 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
+import { isTabActive, tabsFor, type WorkspaceTab } from "./programmeTabs";
 
-interface Tab {
-  href: string;
-  label: string;
-  /** Match the href exactly (Overview is the prefix of every tab). */
-  exact?: boolean;
-  /** Other paths this tab owns (e.g. Calendar owns the weekly newsletter). */
-  also?: string[];
-  /** Paths under `href` that belong to another tab. */
-  not?: string[];
-  /** Pushed to the right-hand side (Knowledge, Settings). */
-  aside?: boolean;
-}
-
-/** Sub-tab strip for a workspace — the Content OS macro-pillars. Mirrors LaunchTabs. */
-export function WorkspaceTabs({ workspaceId }: { workspaceId: string }) {
+/** Sub-tab strip for a programme, the Content OS macro-pillars. Mirrors LaunchTabs. */
+export function WorkspaceTabs({ workspaceId, newsletter = false }: { workspaceId: string; newsletter?: boolean }) {
   const pathname = usePathname();
-  const base = `/admin/workspace/${workspaceId}`;
-  // Nav v2 phase 3: the tabs follow the pipeline (Scrapbook, Templates, Drafts, Calendar),
-  // with Knowledge (was Grounding) and Settings apart. Scrapbook was Ideas; its route stays.
-  const tabs: Tab[] = isNavV2Phase3Enabled()
-    ? [
-        { href: base, label: "Overview", exact: true },
-        { href: `${base}/curate/idea-board`, label: "Scrapbook", also: [`${base}/curate`], not: [`${base}/curate/grounding`] },
-        { href: `${base}/templatize`, label: "Templates" },
-        { href: `${base}/create`, label: "Drafts" },
-        { href: `${base}/distribute`, label: "Calendar", also: [`${base}/weekly`] },
-        { href: `${base}/curate/grounding`, label: "Knowledge", aside: true },
-        { href: `${base}/settings`, label: "Settings", aside: true },
-      ]
-    : [
-        { href: `${base}/curate`, label: "Curate" },
-        { href: `${base}/templatize`, label: "Templatize" },
-        { href: `${base}/create`, label: "Create" },
-        { href: `${base}/distribute`, label: "Distribute" },
-        { href: `${base}/weekly`, label: "Weekly" },
-        { href: `${base}/settings`, label: "Settings" },
-      ];
-  const isActive = (t: Tab) => {
-    const path = pathname ?? "";
-    if (t.exact) return path === t.href;
-    if (t.not?.some((n) => path.startsWith(n))) return false;
-    return [t.href, ...(t.also ?? [])].some((h) => path.startsWith(h));
-  };
+  const tabs = tabsFor(workspaceId, { phase3: isNavV2Phase3Enabled(), newsletter });
+  const isActive = (t: WorkspaceTab) => isTabActive(t, pathname);
   const firstAside = tabs.findIndex((t) => t.aside);
 
   return (

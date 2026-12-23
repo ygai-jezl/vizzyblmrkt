@@ -10,11 +10,10 @@ import { agentDedupeKey, type AgentAction, type AgentActionId } from "@/lib/type
 import type { LookRead } from "@/lib/types/loopDay";
 import { countCard, type CountDeps } from "./count";
 import { BRAND_SCOPE } from "./read";
-import { isIntroLearningOn } from "@/lib/raise/said/flags";
-import { RAISE_KIT_HREF } from "@/lib/raise/docs/paths";
-import { isIntroScope } from "./introRules";
+import { editFactsOfScope, isEditScope } from "./editLoops/facts";
+import { editLoopOfScope, editLoopsOn } from "./editLoops/registry";
 import { introGoBackDetail, introGoBackTitle } from "./introWords";
-import { LEARNING_SCOPES, LOOP_RULES } from "./registry";
+import { LEARNING_SCOPES, LOOP_RULES, type LoopKind } from "./registry";
 import { NOT_ADJUSTED_FOR_SEASON, shortDay, verdictWords } from "./verdictWords";
 
 /**
@@ -38,6 +37,13 @@ export const GO_BACK_ACTION = "learned.go_back";
 export const LEARNING_AGENT = "learning" as const;
 
 const DAY_MS = 86_400_000;
+
+/**
+ * The kind every Go back card counts under, an edit loop's included: one pool, so the weekly card
+ * budget (cardsProposed in tick.ts) and the attention rule (cardAttention in attention.ts) hold
+ * across image looks and every edit loop.
+ */
+export const CARD_KIND = "loop_learn" satisfies LoopKind;
 
 /** The card's own data: which scope, from which version, back to which. */
 export interface GoBackProposal {
@@ -114,11 +120,11 @@ export async function proposeGoBack(
         {
           kind: "metric",
           ref: `${input.scope}.v${input.from}`,
-          meaning: isIntroScope(input.scope) ? (input.basis.read.decidedBy === "guard" ? "unusedShare" : "editShare") : input.basis.read.decidedBy === "guard" ? "remadeShare" : "likedShare",
+          meaning: isEditScope(input.scope) ? (input.basis.read.decidedBy === "guard" ? "unusedShare" : "editShare") : input.basis.read.decidedBy === "guard" ? "remadeShare" : "likedShare",
           at,
         },
       ],
-      review: { kind: "learned", href: isIntroScope(input.scope) ? `${RAISE_KIT_HREF}#learned-intros` : `${BRAND_KIT_IMAGE_STYLE_ROUTE}#learned` },
+      review: { kind: "learned", href: editFactsOfScope(input.scope)?.href ?? `${BRAND_KIT_IMAGE_STYLE_ROUTE}#learned` },
       requestedBy: { type: "agent", id: LEARNING_AGENT },
       expiresAt: new Date(now.getTime() + LOOP_RULES.cardDays * DAY_MS).toISOString(),
       at,
@@ -126,7 +132,7 @@ export async function proposeGoBack(
     { db: deps.db },
   );
   if (r.outcome !== "created") return { outcome: r.outcome, id: r.action.id };
-  await countCard(ctx, "loop_learn", "proposed", deps);
+  await countCard(ctx, CARD_KIND, "proposed", deps);
   return { outcome: "proposed", id: r.action.id };
 }
 
@@ -148,8 +154,8 @@ export async function expireGoBackCards(ctx: TenantContext, deps: CardDeps = {})
     const r = await transitionAgentAction(ctx, a.id, { to: "declined", reason: "expired", by: { type: "system", id: "learning_card_expiry" }, at: now, expectRev: a.rev }, { db: deps.db });
     if (!r.ok) continue;
     closed += 1;
-    await countCard(ctx, "loop_learn", "expired", deps);
-    await countCard(ctx, "loop_learn", "ignored", deps);
+    await countCard(ctx, CARD_KIND, "expired", deps);
+    await countCard(ctx, CARD_KIND, "ignored", deps);
   }
   return closed;
 }
@@ -172,7 +178,7 @@ export async function supersedeGoBackCards(ctx: TenantContext, scope: string, by
       const r = await transitionAgentAction(ctx, a.id, { to: "declined", reason: "superseded", by, at: (deps.now ?? new Date()).toISOString(), expectRev: a.rev }, { db: deps.db });
       if (!r.ok) continue;
       closed += 1;
-      await countCard(ctx, "loop_learn", "expired", deps);
+      await countCard(ctx, CARD_KIND, "expired", deps);
     }
     return closed;
   } catch (err) {
@@ -204,25 +210,28 @@ export function goBackReviewItem(a: AgentAction, role: TenantContext["role"]): R
   const g = goBackOf(a);
   const basis = basisOf(a);
   if (!g || !basis) return null;
-  const intro = isIntroScope(g.scope) ? g.scope : null;
+  const edit = editFactsOfScope(g.scope);
+  const intro = edit !== null;
   const name = intro ? "" : lookLabel(g.scope);
-  const title = intro ? introGoBackTitle(intro, g.from, basis.read) : g.scope === BRAND_SCOPE ? "Go back to your brand's earlier look?" : `Go back to the earlier ${name} look?`;
-  const details = (intro ? [introGoBackDetail(basis.read, g.from, g.to), NOT_ADJUSTED_FOR_SEASON] : [verdictWords(basis.read, { since: basis.since }), NOT_ADJUSTED_FOR_SEASON, evidenceLine(basis.evidence)]).filter((l): l is string => !!l);
+  const title = edit ? introGoBackTitle(g.scope, g.from, basis.read) : g.scope === BRAND_SCOPE ? "Go back to your brand's earlier look?" : `Go back to the earlier ${name} look?`;
+  const details = (edit ? [introGoBackDetail(basis.read, g.from, g.to, edit.drafts), NOT_ADJUSTED_FOR_SEASON] : [verdictWords(basis.read, { since: basis.since }), NOT_ADJUSTED_FOR_SEASON, evidenceLine(basis.evidence)]).filter((l): l is string => !!l);
   if (role !== "admin") details.push(intro ? "Only admins can go back or keep these rules." : "Only admins can go back or keep a look.");
   const item = agentActionReviewItem(a, { title, detail: details.join(" "), action: role === "admin" ? "Review" : "Open" });
   return item ? { ...item, details, goBack: { cardId: a.id, scope: g.scope, to: g.to } } : null;
 }
 
-/** Review's "What YouGrow learned": each open Go back card, while image style versions or intro learning are on (each only for its own scopes). */
+/** Review's "What YouGrow learned": each open Go back card, while image style versions or an edit loop are on (each only for its own scopes). */
 export async function learnedReviewItems(ctx: TenantContext, deps: CardDeps = {}): Promise<ReviewItem[]> {
   const images = isImageStyleVersionsOn();
-  const intros = isIntroLearningOn();
-  if (!images && !intros) return [];
+  const edits = editLoopsOn().length > 0;
+  if (!images && !edits) return [];
   const open = await openGoBackCards(ctx, deps);
   return open
     .filter((a) => {
       const g = goBackOf(a);
-      return g ? (isIntroScope(g.scope) ? intros : images) : false;
+      if (!g) return false;
+      const loop = editLoopOfScope(g.scope);
+      return loop ? loop.isOn() : images;
     })
     .map((a) => goBackReviewItem(a, ctx.role))
     .filter((i): i is ReviewItem => !!i);

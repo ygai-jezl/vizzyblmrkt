@@ -84,6 +84,7 @@ export const RULE_DECISIONS = {
   page_checks: { label: "What stops an idea page going live", file: "src/lib/sites/pages/checks.ts" },
   page_draft_floor: { label: "What Vizzy may put on an idea page", file: "src/lib/sites/vizzy/floor.ts" },
   whats_new_presort: { label: "Pull requests What's new leaves out first", file: "src/lib/whatsNew/presort.ts" },
+  newsletter_home: { label: "Which programme is suggested as the newsletter", file: "src/lib/newsletter/pick.ts" },
 } as const satisfies Record<string, { label: string; file: string }>;
 
 export type RuleDecision = keyof typeof RULE_DECISIONS;
@@ -230,6 +231,13 @@ const IMAGES_BY = "2027-01-31";
 const POSTS_BY = "2027-03-31";
 const LATER = "2027-05-01";
 const PAGES_BY = "2027-06-16";
+/**
+ * When to look again at the places that keep a person's changes to an AI draft but can't learn from
+ * them with the edit loops yet (Work task 55): each line says what is missing first.
+ */
+const EDITS_LATER = "2027-06-23";
+/** Journey lines wait for the learner that reads choices (approve, swap, skip), planned next. */
+const PICKS_NEXT = "2027-03-23";
 
 /**
  * A meaning named after one provider (ga4, cf, linkedin, google). A loop's slow outcome and a Work
@@ -242,8 +250,14 @@ export const LOOPS = {
   brand_map_research: own("brand_map", "A name, subject or group your team dismissed on the brand map is kept there and not proposed again."),
   situations: own("brand_map", "A buying situation your team already has or dismissed is never proposed again by research."),
   situation_questions: own("brand_question", "A question your team dismissed on the brand map is never proposed or linked to a situation again."),
-  brand_strategy: gap("The brand strategy keeps each focus star a person kept or removed and each claim they edited, before and after, but nothing learns from them yet.", LATER),
-  content_strategy: gap("The content plan keeps each pillar a person renamed and each slot they split or joined, but naming and grouping the pillars learns nothing from them yet.", LATER),
+  brand_strategy: gap(
+    "The brand strategy keeps each focus star a person kept or removed and each claim they edited, but that is a few edits a quarter, and a claim is a fact that has to stand on its proof rather than on what the team changed before.",
+    EDITS_LATER,
+  ),
+  content_strategy: gap(
+    "The content plan keeps each pillar a person renamed and each slot they split or joined, but that is a few labels a quarter, and a split or a join changes the plan's shape rather than its words, so the edit loops have nothing to read yet.",
+    EDITS_LATER,
+  ),
   competitor_find: own("brand_strategy", "Where the strategy is joined to Competitors, a name a person marked Not a competitor is kept on the brand strategy and the finder never suggests it again."),
   blog_research: gap("With drafts kept, research keeps the sources it found, and approval marks each one kept, cut, removed on the brief or never used, but the next research does not learn from those marks yet.", LATER),
   autopilot_research: gap("With drafts kept, the autopilot's research keeps its sources, and approval marks which ones your team kept or cut in the article, but it does not learn which sources fit from them yet.", LATER),
@@ -269,8 +283,14 @@ export const LOOPS = {
   email_layout: gap("With drafts kept, a layout keeps its blocks until the email is approved, and the blocks your team kept, changed, moved, added or removed are counted, but the next layout does not follow them yet.", LATER),
   email_copy: own("broadcast", "Email assist reads the open and click rates of the launch's last five one off emails with a report before it writes, though invite wave copy reads none."),
   journeys: gap("With drafts kept, Generate's draft is kept beside the journey your team publishes, with each email part kept, changed, moved, removed or added, and counted kept or edited, but nothing learns from those changes yet.", LATER),
-  lifecycle_lines: gap("Each AI line is approved, swapped for the fallback or skipped, but those decisions never shape the next line.", LATER),
-  translation: gap("A person's edits to a translation are kept as the version they approved, but the next translation learns nothing from them yet.", LATER),
+  lifecycle_lines: gap(
+    "Each AI line in a journey is written for one person, so no learner may read its words, and what is left, the line approved, swapped for the fallback or skipped, is a choice that waits for a learner that reads choices.",
+    PICKS_NEXT,
+  ),
+  translation: gap(
+    "A person's save replaces the AI's translation, so nothing keeps what the AI wrote beside what was approved, and the edit loops have no pair to learn from until the AI's text is kept.",
+    EDITS_LATER,
+  ),
   competitor_analysis: none("It labels and summarises a competitor's own pages as they are, so there is no taste of yours in it to learn."),
   competitor_articles: none("It records what each competitor article says and asks, a fact about their page rather than a choice made for you."),
   next_up: own("learned", "Next up learns from the picks your team skips, kept with their reason on the Learned list."),
@@ -285,7 +305,10 @@ export const LOOPS = {
   product_map: none("It reads what your product's code does today, a fact rather than a taste, and a person decides what goes in the catalog."),
   onboarding: none("It turns what the founder said into the four answers and facts in their own words, and the founder keeps, changes or removes each one before anything is saved."),
   next_action: own("next_action_card", "A step your team dismissed stays off the card for 30 days, and the next card for the brand reads what was done, answered, dismissed with its reason or left untouched."),
-  raise_write: gap("Vizzy keeps its own draft of each slide beside the version a person saves, but the next deck learns nothing from those changes yet.", LATER),
+  raise_write: gap(
+    "Vizzy keeps its own draft of each slide beside the version a person saves, but a deck has no moment when the team says it is done, so nothing can tell a finished change from one made halfway.",
+    EDITS_LATER,
+  ),
   raise_intro: learns("RAISE_INTRO_LEARNING_ENABLED", "edits", INTRO_SCOPES),
   whats_new: gap(
     "Each What's new draft keeps the AI's sorting and lines beside the pull requests your team ticked in or out and the lines they changed, but the next draft learns nothing from those changes yet.",
@@ -318,8 +341,8 @@ export const LOOPS = {
     "Ask the room answers one investor only from what the team approved for investors, and learning from one investor's questions would carry them into answers for others; it knows more only when a person writes or accepts an FAQ answer, Answer it included, and Right or Wrong is kept for the team and changes nothing by itself.",
   ),
   site_write: gap(
-    "Vizzy writes each idea page from the idea, the brand map, the brand's voice and its knowledge, and keeps which version it drafted, but it doesn't yet learn from the words people change before they publish.",
-    PAGES_BY,
+    "An idea page keeps only a mark that Vizzy drafted a version, not the words it wrote, so there is nothing to set beside what people publish until the AI's text is kept.",
+    EDITS_LATER,
   ),
 
   // ----- Canvases Vizzy fills (src/lib/canvas/names.ts) -----
@@ -337,7 +360,10 @@ export const LOOPS = {
   "canvas.raise_deck": none("The deck only gathers slides, and the words on each slide are counted under Writing decks, which says how they learn."),
   "canvas.raise_update": none("An investor update holds the numbers YouGrow filled and the founder's own words for one month, and a person checks and sends each one, so there is no stream of choices to learn a taste from."),
   "canvas.raise_application": none("The answers are copied out of YouGrow into another organisation's form and never sent through it, so nothing shows which answer a person used."),
-  "canvas.list_draft": gap("Vizzy picks stages and fields, and the team edits them before making the list; it doesn't learn from those edits yet.", "2027-06-01"),
+  "canvas.list_draft": gap(
+    "Vizzy's draft of a list's stages and fields is gone once the team saves the list, a few times per brand, and what changes is the list's shape rather than words, so nothing can learn from it yet.",
+    EDITS_LATER,
+  ),
   "canvas.list_entries": none("Who joins a list is a fact a person confirms when they add the card, so it is right or wrong rather than a taste."),
   "canvas.list_entry": none("A move to another stage is a fact about one person that a teammate confirms or dismisses, so it is right or wrong rather than a taste."),
   "canvas.site_page": gap("Vizzy deals three looks to suit the business and doesn't yet learn which ones people pick and publish; that needs sign-ups by look, which come later.", PAGES_BY),
@@ -414,8 +440,8 @@ export const LOOPS = {
     LATER,
   ),
   retro_measure: gap(
-    "The weekly retro proposes each task's measure and words from a fixed table and keeps the title and measure a person changed before adding, but nothing learns from those pairs until the edits learner reads them.",
-    LATER,
+    "No model writes a retro task's measure, which comes from a fixed table, and only whoever runs this copy changes it, at most 3 a week, so there is no brand's writing here for the edit loops to learn from yet.",
+    EDITS_LATER,
   ),
   consent_check: none("Whether someone may be emailed follows what they agreed to and what the law asks, so it must never bend to what got opens or clicks."),
   confirm_by_region: none("Whether a new idea asks people to confirm follows the law and where the brand's data is kept, not results, so it must never bend to sign-ups or opens."),
@@ -430,6 +456,9 @@ export const LOOPS = {
   ),
   whats_new_presort: none(
     "Which pull requests are left out before any AI follows fixed rules and your product's own labels, and a person sees and can change every one before anything is approved, so there is no taste in it to learn.",
+  ),
+  newsletter_home: none(
+    "The programme with the newest newsletter issue is only suggested, once, and a person confirms which programme is the newsletter, so there is nothing to learn.",
   ),
 
   // ----- Model calls with no meter (UNMETERED_CALLS above) -----
@@ -461,16 +490,18 @@ export const LOOP_RULES = {
   warmUp: 10,
   /** About 1 decision in 20 per scope leaves out defaults learned across brands and image styles adopted from votes, never a rule a person kept, so the fleet can check that learning helps. */
   holdbackOneIn: 20,
-  /** At most 6 learned rule items reach a prompt, so the prompt never grows without limit. */
-  ruleItems: 6,
-  /** Those rule items fit in 300 tokens, which bounds what learning adds to each call's cost. */
-  ruleTokens: 300,
+  /** At most 8 learned rule items reach a prompt, so the prompt never grows without limit. */
+  ruleItems: 8,
+  /** Those rule items fit in 400 tokens, which bounds what learning adds to each call's cost. */
+  ruleTokens: 400,
   /** The edits learner waits for 2 edit pairs on 2 different days, so one rushed afternoon teaches nothing. */
   editsFloor: { pairs: 2, days: 2 },
   /** After its first rules, a channel learns again only once 3 more changed drafts arrive, so each change rests on fresh edits. */
   newEdits: 3,
   /** The edits learner reads at most the newest 12 changed drafts, so one call stays small and recent. */
   editPairs: 12,
+  /** A learning from edits stands only when at least 2 of the drafts shown bear it out, so one odd edit never becomes a rule. */
+  learningPairs: 2,
   /** A learned rule fits in 200 characters, so each one stays a short instruction a person can read at a glance. */
   ruleChars: 200,
   /** A version adopted without a card holds for 20 outputs, so its guard window is always read before it can change again. */

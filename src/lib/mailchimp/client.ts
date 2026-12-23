@@ -284,6 +284,36 @@ export async function findTagSegmentId(
   return r.ok ? r.id : null;
 }
 
+/**
+ * How many members each named tag holds (its static segment's member count), 0 for a tag the
+ * audience doesn't have yet, or why the tags couldn't be read. One walk of the segments answers
+ * for every name. Never throws.
+ */
+export async function tagSizes(
+  cfg: ResolvedMailchimpConfig,
+  names: readonly string[],
+): Promise<{ ok: true; sizes: Record<string, number> } | { ok: false; reason: string }> {
+  const wanted = new Set(names);
+  const sizes: Record<string, number> = Object.fromEntries(names.map((n) => [n, 0]));
+  if (!wanted.size) return { ok: true, sizes };
+  let found = 0;
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const res = await call<{ segments: Array<{ id: number; name: string; member_count?: number }> }>(
+      cfg,
+      "GET",
+      `/lists/${encodeURIComponent(cfg.audienceId)}/segments?type=static&count=${PAGE}&offset=${page * PAGE}&fields=segments.name,segments.member_count`,
+    );
+    if (!res.ok || !Array.isArray(res.data?.segments)) return { ok: false, reason: res.reason ?? "unreadable" };
+    for (const s of res.data.segments) {
+      if (!wanted.has(s.name)) continue;
+      sizes[s.name] = Number.isFinite(s.member_count) && (s.member_count ?? 0) > 0 ? Math.floor(s.member_count!) : 0;
+      found += 1;
+    }
+    if (found >= wanted.size || res.data.segments.length < PAGE) break;
+  }
+  return { ok: true, sizes };
+}
+
 /** A tag's static segment, made empty when the audience has none yet. Never throws. */
 export async function ensureTagSegment(cfg: ResolvedMailchimpConfig, tagName: string): Promise<MailchimpResult<number>> {
   const found = await lookupTagSegment(cfg, tagName);

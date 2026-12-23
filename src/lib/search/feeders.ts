@@ -69,6 +69,7 @@ import { pageStub } from "@/lib/sites/pages/search";
 import { getSitePageVersion } from "@/lib/sites/pages/service";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { whatsNewStub } from "@/lib/whatsNew/search";
+import { broadcastHref } from "@/lib/email/broadcastHref";
 
 /**
  * What a brand wrote, read through the tenant layer, as search sources. Each kind has a pure
@@ -148,7 +149,7 @@ export function templateSource(t: Template): SearchSource {
 
 export function broadcastSource(b: Broadcast): SearchSource {
   const html = /<[a-z][\s\S]*>/i.test(b.body);
-  return { kind: "broadcast", ref: b.id, title: b.subject || b.name, body: lines(b.name !== b.subject ? b.name : "", b.body), format: html ? "html" : "plain", url: `/admin/launches/${b.campaignId}/broadcasts` };
+  return { kind: "broadcast", ref: b.id, title: b.subject || b.name, body: lines(b.name !== b.subject ? b.name : "", b.body), format: html ? "html" : "plain", url: broadcastHref(b) };
 }
 
 /** Each email in a lifecycle journey's draft. */

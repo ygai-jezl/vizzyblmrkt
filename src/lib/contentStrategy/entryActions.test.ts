@@ -13,7 +13,7 @@ import { BrandMapPageFactsSchema } from "@/lib/types/brandMapPage";
 import { BlogArticleMetaSchema, BlogBriefSchema } from "@/lib/types/contentPlan";
 import { COMBINED_REASON, ContentPlanSchema, type ContentPlan } from "@/lib/types/contentStrategy";
 import { entryFromRequest, markCombined } from "./adminApi";
-import { entriesNow, skipsNow, slotsInNextUp, startRefreshFor } from "./entryActions";
+import { entriesNow, skipsNow, slotNow, slotsInNextUp, startRefreshFor } from "./entryActions";
 import { roadmapCandidates } from "./nextUp";
 import { approvePlan, saveMadePlan } from "./store";
 
@@ -125,16 +125,20 @@ describe("where each plan entry stands", () => {
     const r = await entriesNow(A, PLAN, PLAN.roadmap, { db, now: () => NOW });
     expect(r.now.get("slt_aaaaaa01")).toEqual({ status: "live", url: "https://physio.example/p_plan1" });
     expect(r.actions.get("slt_aaaaaa01")).toBe("refresh");
+    // Nothing open: the page its words give, so no combine or refresh why line; both articles are its own.
+    expect(r.slots.get("slt_aaaaaa01")).toEqual({ kind: "guide", coveredBy: ["p_plan1", "p_plan2"] });
     // An open question left in the slot: a refresh of its first live article.
     const wider = ContentPlanSchema.parse({ ...PLAN, slots: [{ ...PLAN.slots[0]!, questionIds: ["q_aaaaaa01", "q_aaaaaa02", "q_aaaaaa05"] }, { ...PLAN.slots[1]!, questionIds: ["q_aaaaaa03"] }, PLAN.slots[2]!] });
     const w = await entriesNow(A, wider, wider.roadmap, { db, now: () => NOW });
     expect(w.now.get("slt_aaaaaa01")).toEqual({ status: "due_refresh", article: { planId: "plan1", workspaceId: "ws1" }, url: "https://physio.example/p_plan1" });
     expect(w.actions.get("slt_aaaaaa01")).toBe("refresh");
+    expect(w.slots.get("slt_aaaaaa01")).toEqual({ kind: "refresh", coveredBy: ["p_plan1", "p_plan2"] });
     // Next up's repeat check paired them by meaning: a real combine again.
     await seedNextUp(db, [], A, { repeatsLive: [{ question: "How long does runner's knee take to heal?", pages: [{ title: "a", url: null, planId: "plan1", workspaceId: "ws1" }, { title: "b", url: null, planId: "plan2", workspaceId: "ws1" }], sim: 0.96 }] });
     const paired = await entriesNow(A, wider, wider.roadmap, { db, now: () => NOW });
     expect(paired.now.get("slt_aaaaaa01")?.status).toBe("combine");
     expect(paired.actions.has("slt_aaaaaa01")).toBe(false);
+    expect(paired.slots.has("slt_aaaaaa01")).toBe(false);
   });
 
   it("reads a combine stored on a slot about another question as that slot's own refresh, and keeps the real one", async () => {
@@ -150,10 +154,22 @@ describe("where each plan entry stands", () => {
     expect(r.actions.has("slt_aaaaaa01")).toBe(false);
     expect(r.now.get("slt_aaaaaa03")).toEqual({ status: "live", url: "https://physio.example/p_plan_3" });
     expect(r.actions.get("slt_aaaaaa03")).toBe("refresh");
+    // It reads as its own article alone, never the pair's ("Best ..." makes it a list).
+    expect(r.slots.get("slt_aaaaaa03")).toEqual({ kind: "list", coveredBy: ["p_plan_3"] });
+    expect(r.slots.has("slt_aaaaaa01")).toBe(false);
     // An open question left there: a refresh of the slot's own article, not of the pair.
     const wider = ContentPlanSchema.parse({ ...plan, slots: [plan.slots[0]!, { ...plan.slots[1]!, questionIds: ["q_aaaaaa03"] }, { ...stored, questionIds: ["q_aaaaaa04", "q_aaaaaa05"] }] });
     const w = await entriesNow(A, wider, wider.roadmap, { db, now: () => NOW });
     expect(w.now.get("slt_aaaaaa03")).toEqual({ status: "due_refresh", article: { planId: "plan_3", workspaceId: "ws1" }, url: "https://physio.example/p_plan_3" });
+    expect(w.slots.get("slt_aaaaaa03")).toEqual({ kind: "refresh", coveredBy: ["p_plan_3"] });
+  });
+
+  it("lays what a slot reads as over it, and leaves any other slot as planned", () => {
+    const slot = PLAN.slots[0]!;
+    const standing = { slots: new Map([[slot.id, { kind: "refresh" as const, coveredBy: ["p_plan1"] }]]) };
+    expect(slotNow(slot, standing)).toEqual({ ...slot, kind: "refresh", coveredBy: ["p_plan1"] });
+    expect(slotNow(PLAN.slots[2]!, standing)).toBe(PLAN.slots[2]);
+    expect(slotNow(slot, null)).toBe(slot);
   });
 
   it("lists only the live articles that repeat each other on a combine", async () => {
@@ -309,6 +325,19 @@ describe("the plan's entry route", () => {
     await approved(db);
     // Past the combine check: it reaches the article, which isn't seeded here.
     expect(await json(await entryFromRequest(A, { slotId: "slt_aaaaaa01", action: "refresh" }, deps(db)))).toMatchObject({ status: 404, body: { error: "article_gone" } });
+  });
+
+  it("starts the refresh of the slot's own article, never the pair's, on a combine stored on a slot about another question", async () => {
+    const db = await seeded();
+    db.seed("brand_map_pages", "p_plan_3", page("p_plan_3", { primaryRef: "q_aaaaaa04", title: "Best stretches for runner's knee" }) as never);
+    await seedNextUp(db, [], A, { repeatsLive: [{ question: "How long does runner's knee take to heal?", pages: [{ title: "a", url: null, planId: "plan1", workspaceId: "ws1" }, { title: "b", url: null, planId: "plan2", workspaceId: "ws1" }], sim: 0.96 }] });
+    seedArticle(db);
+    // The pair first in what the old plan stored, and an open question left on the slot.
+    const stored = { ...PLAN.slots[2]!, questionIds: ["q_aaaaaa04", "q_aaaaaa05"], kind: "combine" as const, coveredBy: ["p_plan1", "p_plan2", "p_plan_3"] };
+    const plan = ContentPlanSchema.parse({ ...PLAN, slots: [PLAN.slots[0]!, { ...PLAN.slots[1]!, questionIds: ["q_aaaaaa03"] }, stored], roadmap: [PLAN.roadmap[0]!, PLAN.roadmap[1]!, { week: "2027-W01", slotId: "slt_aaaaaa03", action: "combine" }] });
+    await approved(db, plan);
+    const r = await json(await entryFromRequest(A, { slotId: "slt_aaaaaa03", action: "refresh" }, deps(db)));
+    expect(r).toMatchObject({ status: 200, body: { ok: true, started: true, link: expect.stringContaining("plan_3") } });
   });
 
   it("never reaches another brand's plan", async () => {

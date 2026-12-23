@@ -128,7 +128,7 @@ const MAILCHIMP_TAGS: Record<MergeVar, string> = {
  */
 export function toMailchimpMergeTags(
   template: string,
-  campaign: Campaign,
+  campaign: Pick<Campaign, "productName" | "waitlistName">,
   footer?: FooterMergeValues,
 ): string {
   return template.replace(TOKEN_RE, (_m, key: string) => {

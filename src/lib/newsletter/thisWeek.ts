@@ -1,0 +1,129 @@
+import { forTenant } from "@/lib/tenant";
+import { getContentPlan } from "@/lib/tenant/workspaceContent";
+import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import { listReadyHubs, type ReadyHub } from "@/lib/distribute/weeklyHubs";
+import type { Broadcast } from "@/lib/types/broadcast";
+import type { ContentPlan } from "@/lib/types/contentPlan";
+import type { Workspace } from "@/lib/types/workspace";
+import { getNewsletter, type NewsletterApiDeps, type NewsletterView } from "./adminApi";
+import { reachOf, sectionChips } from "./form";
+import { issueHref, issuePlanId, issueWeek, weekOf } from "./issue";
+
+/**
+ * The newsletter's This week page (Work task 57): this week's issue and where it is, who gets it,
+ * its sections, and the What's new cards for the products ticked in Settings. The helpers above the
+ * loader are pure so the page's states can be tested without a screen.
+ */
+
+/** Where this week's issue is: not started, laid out but not written, or written and ready to send. */
+export type IssueState = { kind: "none" } | { kind: "laid_out" } | { kind: "written"; subject: string; snippet: string };
+
+export function issueStateOf(plan: Pick<ContentPlan, "graph"> | null, hub: Pick<ReadyHub, "subject" | "snippet"> | null): IssueState {
+  if (hub) return { kind: "written", subject: hub.subject, snippet: hub.snippet };
+  if (plan && plan.graph.nodes.length) return { kind: "laid_out" };
+  return { kind: "none" };
+}
+
+export interface IssueBroadcastView {
+  id: string;
+  status: Broadcast["status"];
+  subject: string;
+  scheduledAt: string | null;
+  sentAt: string | null;
+  lastError: string | null;
+}
+
+type Sendable = Pick<Broadcast, "id" | "status" | "subject" | "audienceMode" | "newsletterId" | "sourcePlanId" | "createdAt"> &
+  Partial<Pick<Broadcast, "scheduledAt" | "sentAt" | "lastError">>;
+
+const mineOf = <T extends Sendable>(broadcasts: T[], newsletterId: string) =>
+  broadcasts.filter((b) => b.audienceMode === "newsletter" && b.newsletterId === newsletterId);
+const byNewest = (a: { createdAt?: string | null }, b: { createdAt?: string | null }) => (b.createdAt ?? "").localeCompare(a.createdAt ?? "");
+
+/** This issue's broadcast (there is one per issue), newest first should a second ever exist. */
+export function issueBroadcastOf(broadcasts: Sendable[], newsletterId: string, planId: string): IssueBroadcastView | null {
+  const b = mineOf(broadcasts, newsletterId).filter((x) => x.sourcePlanId === planId).sort(byNewest)[0];
+  if (!b) return null;
+  return { id: b.id, status: b.status, subject: b.subject, scheduledAt: b.scheduledAt ?? null, sentAt: b.sentAt ?? null, lastError: b.lastError ?? null };
+}
+
+/** The newest issue that went out, for the page's last line. */
+export function lastSentOf(broadcasts: Sendable[], newsletterId: string): { subject: string; sentAt: string } | null {
+  const sent = mineOf(broadcasts, newsletterId)
+    .filter((b) => b.status === "sent" && b.sentAt)
+    .sort((a, b) => (b.sentAt ?? "").localeCompare(a.sentAt ?? ""))[0];
+  return sent ? { subject: sent.subject, sentAt: sent.sentAt! } : null;
+}
+
+/** The products whose What's new goes in each issue: ticked in Settings, still on, with the section on. */
+export function whatsNewProductsOf(view: Pick<NewsletterView, "products"> & { newsletter: Pick<NonNullable<NewsletterView["newsletter"]>, "settings"> }) {
+  const { settings } = view.newsletter;
+  if (!settings.sections.some((s) => s.kind === "whats_new" && s.on)) return [];
+  return settings.whatsNew.productIds
+    .map((id) => view.products.find((p) => p.id === id && p.whatsNewOn))
+    .filter((p): p is NonNullable<typeof p> => !!p)
+    .map((p) => ({ id: p.id, name: p.name }));
+}
+
+export interface ThisWeekView {
+  newsletter: { id: string; name: string };
+  /** "week of 21 Dec 2026". */
+  weekLabel: string;
+  planId: string;
+  /** This week's issue on the canvas. */
+  href: string;
+  issue: IssueState;
+  broadcast: IssueBroadcastView | null;
+  lastSent: { subject: string; sentAt: string } | null;
+  reach: { listCount: number; people: number | null };
+  chips: string[];
+  whatsNew: Array<{ id: string; name: string }>;
+  /** Only admins send or schedule; members can still write the issue. */
+  canSend: boolean;
+}
+
+/** How many of the newsletter's broadcasts the last sent line looks through (one a week is years). */
+const SENT_LOOKBACK = 200;
+
+/**
+ * Everything the This week page shows, or null when this programme isn't the brand's newsletter
+ * (the page then shows the Weekly page as before).
+ */
+export async function loadThisWeek(
+  ctx: TenantContext,
+  ws: Pick<Workspace, "id">,
+  deps: NewsletterApiDeps & { db?: FirestoreLike; clock?: () => Date } = {},
+): Promise<ThisWeekView | null> {
+  const got = await getNewsletter(ctx, deps);
+  if (got.status !== 200) return null;
+  const view = got.body as NewsletterView;
+  const nl = view.newsletter;
+  if (!nl || nl.id !== ws.id) return null;
+
+  const week = issueWeek((deps.clock ?? (() => new Date()))());
+  const planId = issuePlanId(week);
+  const broadcasts = forTenant(ctx, deps.db).broadcasts;
+  const [plan, forIssue, recent] = await Promise.all([
+    getContentPlan(ctx, nl.id, planId, deps.db).catch(() => null),
+    broadcasts.find({ where: [["sourcePlanId", "==", planId]], limit: 20 }).catch(() => []),
+    broadcasts.find({ where: [["newsletterId", "==", nl.id]], limit: SENT_LOOKBACK }).catch(() => []),
+  ]);
+  const hub = plan ? (listReadyHubs([plan])[0] ?? null) : null;
+
+  return {
+    newsletter: { id: nl.id, name: nl.name },
+    weekLabel: weekOf(week),
+    planId,
+    href: issueHref(nl.id, planId),
+    issue: issueStateOf(plan, hub),
+    broadcast: issueBroadcastOf(forIssue, nl.id, planId),
+    lastSent: lastSentOf(recent, nl.id),
+    reach: (() => {
+      const r = reachOf(nl.settings.lists, view.launches);
+      return { listCount: r.listCount, people: view.counts.ok ? r.people : null };
+    })(),
+    chips: sectionChips(nl.settings, view.products),
+    whatsNew: whatsNewProductsOf({ products: view.products, newsletter: nl }),
+    canSend: ctx.role === "admin",
+  };
+}

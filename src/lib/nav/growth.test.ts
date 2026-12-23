@@ -45,6 +45,13 @@ describe("computeGrowth", () => {
     expect(computeGrowth({ ...ws, newslettersSent: 1 }).current).toBe("product");
   });
 
+  it("sends the newsletter step to the brand's newsletter when it has one (Work task 57)", () => {
+    const ws = { ...LAUNCHED, workspaces: 2, firstWorkspaceId: "w1" };
+    const step = (s: GrowthSignals) => computeGrowth(s).stages.find((st) => st.key === "grow")!.steps.find((st) => st.label === "Send a newsletter to your waitlist")!;
+    expect(step(ws).href).toBe("/admin/workspace/w1/weekly");
+    expect(step({ ...ws, newsletterWorkspaceId: "ws_nl" }).href).toBe("/admin/workspace/ws_nl/weekly");
+  });
+
   it("stages can finish out of order; the current one is the first not done", () => {
     const productFirst = { ...LAUNCHED, products: 1, firstProductId: "p1", catalogReady: true, eventsReceived: true };
     expect(statuses(productFirst)).toEqual(["launch:done", "grow:current", "product:done", "retain:next"]);

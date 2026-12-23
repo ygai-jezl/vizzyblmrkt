@@ -725,6 +725,31 @@ export async function setTenantNotesRest(
 }
 
 /**
+ * Point the brand at its one newsletter (NEWSLETTER_ONE_PER_BRAND_ENABLED, src/lib/tenant/newsletter.ts):
+ * `newsletterId` becomes `next` only while it is still `expected` (unset, or a programme the caller
+ * found gone), in a transaction, so two clicks at once never leave a brand with two newsletters.
+ * Returns whether this call set it and what the brand points at afterwards, or null with no such
+ * brand. `next` null clears it, the same way.
+ */
+export async function claimTenantNewsletter(
+  id: string,
+  next: string | null,
+  expected: string | null,
+  db: FirestoreLike = getDb() as unknown as FirestoreLike,
+): Promise<{ set: boolean; current: string | null } | null> {
+  const ref = db.collection("tenants").doc(id);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return null;
+    const raw = snap.data()?.newsletterId;
+    const current = typeof raw === "string" && raw ? raw : null;
+    if (current !== expected) return { set: false, current };
+    tx.update(ref, { newsletterId: next ?? FieldValue.delete(), updatedAt: new Date().toISOString() });
+    return { set: true, current: next };
+  });
+}
+
+/**
  * The deck look new decks and fund copies start in (RAISE_REASONS_ENABLED): top-level
  * `raiseDeckLook`, a look key the caller checked against src/lib/raise/docs/looks.ts.
  */

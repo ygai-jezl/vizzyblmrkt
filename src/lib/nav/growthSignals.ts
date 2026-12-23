@@ -5,6 +5,8 @@ import { forTenant } from "@/lib/tenant";
 import { getTenantById } from "@/lib/tenant/registry";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { isMapSaved } from "@/lib/types/brandMap";
+import { workspaceKind } from "@/lib/types/workspace";
+import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
 import type { Tenant } from "@/lib/types/tenant";
 import type { GrowthSignals, SetupSignals } from "./growth";
 
@@ -85,10 +87,15 @@ export async function loadGrowthSignals(
       soft("posts", repos.scheduledPosts.count([["jobKind", "==", "publish"]]), 0),
       soft(
         "newsletters",
-        repos.broadcasts.count([
-          ["audienceMode", "==", "weekly"],
-          ["status", "==", "sent"],
-        ]),
+        // A launch's weekly newsletter, and issues of the brand's newsletter (Work task 57).
+        Promise.all(
+          (["weekly", "newsletter"] as const).map((mode) =>
+            repos.broadcasts.count([
+              ["audienceMode", "==", mode],
+              ["status", "==", "sent"],
+            ]),
+          ),
+        ).then(([weekly, newsletter]) => weekly! + newsletter!),
         0,
       ),
       opts.lifecycle ? soft("connections", repos.productConnections.find({ limit: 100 }), [], failed) : Promise.resolve([]),
@@ -117,6 +124,7 @@ export async function loadGrowthSignals(
     signups: verified === null || unverified === null ? null : verified + unverified,
     workspaces: activeWorkspaces.length,
     firstWorkspaceId: activeWorkspaces[0]?.id ?? null,
+    ...(isOneNewsletterEnabled() ? { newsletterWorkspaceId: activeWorkspaces.find((w) => workspaceKind(w) === "newsletter")?.id ?? null } : {}),
     postsScheduled: posts,
     newslettersSent: newsletters,
     lifecycle: opts.lifecycle,

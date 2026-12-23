@@ -8,7 +8,7 @@ import type { LearnedItem } from "@/lib/types/learnedPatternVersion";
 import type { BrandPointers } from "@/lib/types/loopDay";
 import { openGoBackCards } from "./cards";
 import { checkIntroRules, editIntroRules, forgetIntroRules, goBackIntroRules, keepIntroRules, setIntroLearningPaused, undoIntroRules } from "./introActions";
-import { runIntroVerdicts } from "./introVerdict";
+import { runEditVerdicts } from "./editLoops/verdict";
 import { INTRO_RULES_REFUSED, INTRO_RULES_SHAPE } from "./introWords";
 import { LOOP_RULES } from "./registry";
 
@@ -189,7 +189,7 @@ describe("Keep and Go back", () => {
     await point({ [S]: { v: 1, setBy: "learned", adoptedAt: V1_AT } });
     await mergeLoopDay(acme, loopDayId.version(acme.tenantId, S, 0), { c: { raise_intro: { none: { made: 40, kept: 34, edited: 6 } } } }, db);
     await mergeLoopDay(acme, loopDayId.version(acme.tenantId, S, 1), { c: { raise_intro: { learned: { made: 30, kept: 6, edited: 24 } } } }, db);
-    await runIntroVerdicts(acme, await readBrandPointers(acme, db), { db, now: NOW });
+    await runEditVerdicts(acme, await readBrandPointers(acme, db), { db, now: NOW });
     const [card] = await openGoBackCards(acme, { db, now: NOW });
     return card!;
   }

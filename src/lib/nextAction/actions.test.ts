@@ -107,6 +107,11 @@ describe("the next action allowlist", () => {
     expect(gated).toBeGreaterThanOrEqual(5);
   });
 
+  it("opens the brand's newsletter for page.newsletter when it has one (Work task 57)", () => {
+    expect(resolveAction("page.newsletter", FULL)).toMatchObject({ href: "/admin/workspace/ws_1/weekly" });
+    expect(resolveAction("page.newsletter", { ...FULL, signals: { ...FULL.signals, newsletterWorkspaceId: "ws_nl" } })).toMatchObject({ href: "/admin/workspace/ws_nl/weekly" });
+  });
+
   it("gives a member nothing: the card is for admins", () => {
     expect(allowedActions({ ...FULL, role: "member" })).toEqual([]);
     expect(allowedActions({ ...FULL, role: undefined })).toEqual([]);

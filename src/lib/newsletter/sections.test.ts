@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+import { blogBlock, composeIssue, sectionItems, whatsNewBlock, type IssueParts } from "./sections";
+import { normalizeNewsletterSettings } from "./settings";
+
+const WRITTEN = "# This week at Acme\n\nHello all, here is the week.\n\n## The story\n\nWe spoke to three teams.";
+const APP = { productId: "pcn_app", name: "Acme App", draftId: "wnd_1", markdown: "## Shipped\n\n- **CSV export**: Download any report." };
+const SHOP = { productId: "pcn_shop", name: "Acme Shop", draftId: "wnd_2", markdown: "## What's new\n\n- **Gift cards**: Buy one for a friend." };
+const ARTICLE = { title: "How we price", url: "https://acme.example.com/blog/pricing" };
+const parts = (over: Partial<IssueParts> = {}): IssueParts => ({ whatsNew: [APP], blog: ARTICLE, ...over });
+
+describe("an issue's sections", () => {
+  it("take a product's lines without its own heading", () => {
+    expect(sectionItems(APP.markdown)).toBe("- **CSV export**: Download any report.");
+  });
+
+  it("put What's new under the newsletter's heading, each product under its name when there are several", () => {
+    expect(whatsNewBlock("Shipped this week", [APP])).toBe("## Shipped this week\n\n- **CSV export**: Download any report.");
+    expect(whatsNewBlock("What's new", [APP, SHOP])).toBe(
+      "## What's new\n\n### Acme App\n\n- **CSV export**: Download any report.\n\n### Acme Shop\n\n- **Gift cards**: Buy one for a friend.",
+    );
+    expect(whatsNewBlock("What's new", [])).toBe("");
+  });
+
+  it("link the newest article, and nothing without one or with an address that isn't http", () => {
+    expect(blogBlock(ARTICLE)).toBe("## From the blog\n\n[How we price](https://acme.example.com/blog/pricing)");
+    expect(blogBlock({ title: "x](javascript:alert(1)", url: "javascript:alert(1)" })).toBe("");
+    expect(blogBlock({ title: "Odd [title]", url: "https://acme.example.com/a (b)" })).toBe("## From the blog\n\n[Odd title](https://acme.example.com/a%20%28b%29)");
+    expect(blogBlock(null)).toBe("");
+  });
+
+  it("follow Settings' order after the writer's title, and leave out sections that are off", () => {
+    const settings = normalizeNewsletterSettings({
+      whatsNew: { productIds: ["pcn_app"], heading: "Shipped" },
+      sections: [
+        { kind: "from_blog", on: true },
+        { kind: "opening", on: true },
+        { kind: "whats_new", on: true },
+      ],
+    });
+    expect(composeIssue(WRITTEN, settings, parts(), 10_000)).toBe(
+      [
+        "# This week at Acme",
+        "## From the blog\n\n[How we price](https://acme.example.com/blog/pricing)",
+        "Hello all, here is the week.\n\n## The story\n\nWe spoke to three teams.",
+        "## Shipped\n\n- **CSV export**: Download any report.",
+      ].join("\n\n"),
+    );
+    const off = { ...settings, sections: settings.sections.map((s) => (s.kind === "from_blog" ? { ...s, on: false } : s)) };
+    expect(composeIssue(WRITTEN, off, parts(), 10_000)).not.toContain("From the blog");
+  });
+
+  it("drops sections from the end until it fits, and keeps the writer's words", () => {
+    const settings = normalizeNewsletterSettings({ whatsNew: { productIds: ["pcn_app"] } });
+    const full = composeIssue(WRITTEN, settings, parts(), 10_000);
+    const withoutBlog = composeIssue(WRITTEN, settings, parts({ blog: null }), 10_000);
+    expect(composeIssue(WRITTEN, settings, parts(), full.length - 1)).toBe(withoutBlog);
+    expect(composeIssue(WRITTEN, settings, parts(), WRITTEN.length)).toBe(WRITTEN);
+    expect(composeIssue(WRITTEN, settings, parts(), 10)).toBe(WRITTEN);
+  });
+});

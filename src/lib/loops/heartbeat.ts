@@ -16,7 +16,9 @@ import { isLoopsEnabled } from "./flags";
 import { lastClosedWeek, weekAfter, weekBefore } from "./fold";
 import { industryOf } from "./industry";
 import { IMAGE_STYLE_SCOPES, LOOP_RULES } from "./registry";
-import { HOLDBACK_ARMS, IMAGE_POOL, looksInUse, rowKindOf, rowsOfWeek, rowStage, STAGE_WEEKS, stagesThrough, type LookInUse, type RowWeek } from "./stages";
+import { EDIT_LOOP_FACTS } from "./editLoops/facts";
+import { editLoopsOn } from "./editLoops/registry";
+import { HOLDBACK_ARMS, IMAGE_POOL, looksInUse, looksOfRow, rowKindOf, rowsOfWeek, rowStage, STAGE_WEEKS, stagesThrough, type LookInUse, type RowWeek } from "./stages";
 import { stampedOf, tallyByKind, unusedForWeek } from "./tally";
 
 /**
@@ -142,7 +144,8 @@ export function brandWeekReport(input: WeekReportInput): WeekReport {
   const current = weeks[weeks.length - 1] ?? new Map<string, RowWeek>();
   const rows = new Set<string>();
   for (const m of weeks) for (const r of m.keys()) rows.add(r);
-  if (input.looks.length) rows.add(IMAGE_POOL);
+  if (looksOfRow(IMAGE_POOL, input.looks).length) rows.add(IMAGE_POOL);
+  for (const f of EDIT_LOOP_FACTS) if (looksOfRow(f.kind, input.looks).length) rows.add(f.kind);
   const weekEnd = new Date(isoWeekStart(input.week).getTime() + 7 * DAY_MS);
   const cap = LOOP_RULES.orgOutputsCap;
 
@@ -198,7 +201,7 @@ export function brandWeekReport(input: WeekReportInput): WeekReport {
     const st = rowStage(
       row,
       weeks.map((m) => m.get(row)),
-      row === IMAGE_POOL ? input.looks : [],
+      looksOfRow(row, input.looks),
       weekEnd,
     );
     const w = current.get(row);
@@ -608,12 +611,12 @@ export async function heartbeat(
   // With image style versions off, images use the look on the brand record (decision 22), so no
   // learned look is in use: none is read, and a look left on the pointers counts no stage.
   const versionsOn = isImageStyleVersionsOn();
-  const scopes = versionsOn
-    ? IMAGE_STYLE_SCOPES.filter((s) => {
-        const p = state.pointers.scopes[s];
-        return p && p.v >= 1 && p.setBy !== "person";
-      })
-    : [];
+  const inUse = (s: string) => {
+    const p = state.pointers.scopes[s];
+    return Boolean(p && p.v >= 1 && p.setBy !== "person");
+  };
+  // Each edit loop that is on reads the rules its scopes use the same way.
+  const scopes = [...(versionsOn ? IMAGE_STYLE_SCOPES.filter(inUse) : []), ...editLoopsOn().flatMap((l) => l.scopes.filter(inUse))];
   let docs: Awaited<ReturnType<typeof readLoopDays>>;
   try {
     docs = await readLoopDays(ctx, [...readWeeks.map((w) => loopDayId.folded(ctx.tenantId, w)), ...scopes.map((s) => loopDayId.version(ctx.tenantId, s, state.pointers.scopes[s]!.v))], deps.db);
@@ -624,7 +627,7 @@ export async function heartbeat(
   }
   const folded = new Map(readWeeks.map((w, i) => [w, docs[i]?.d]));
   const totals = new Map(scopes.map((s, i) => [s as string, docs[readWeeks.length + i]?.d]));
-  const looks = versionsOn ? looksInUse(state.pointers, totals) : [];
+  const looks = looksInUse(state.pointers, totals, scopes);
   // Back from opting out, or from weeks it never reported: the calls since are its first report's,
   // none, so the meter's totals from that time are kept and never sent.
   const meter = from.freshCalls ? { meterSeen: state.lane.meterSeen } : state.lane;

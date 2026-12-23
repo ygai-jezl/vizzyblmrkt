@@ -91,6 +91,9 @@ describe("Vizzy's get_content_strategy", () => {
     db.seed("brand_map_pages", "p_plan2", { tenantId: "ten_A", kind: "article", title: "Audits, two", url: "https://a.example.com/2", state: "live", primaryRef: "q_aaaaaa03" } as never);
     const apart = (await agentContentStrategy(A, { db, now: () => NOW })).body as { nextWeeks: Array<Record<string, unknown>> };
     expect([apart.nextWeeks[1]!.action, apart.nextWeeks[1]!.status]).toEqual(["refresh", "live"]);
+    // Its kind and why match: no combine, nothing to fold in.
+    expect(apart.nextWeeks[1]!.kindOfPage).toBe("guide");
+    expect((apart.nextWeeks[1]!.why as string[]).join(" ")).not.toContain("fold the other in");
     expect(body.note).toContain("approves it on Brand › Brand map › Content plan.");
     expect(body.note).toContain(STATUS_NOTE);
     vi.stubEnv("CONTENT_PLAN_ACTIONS_ENABLED", "false");

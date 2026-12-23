@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { industryOf, UNKNOWN_INDUSTRY } from "./industry";
 import { MEMORY_BANK_KINDS } from "./learnLog";
 import { LOOPS } from "./registry";
-import { IMAGE_POOL, LOGGED_OWN_KINDS, ROW_KINDS, rowKindOf, rowLine, rowsOfWeek, rowStage, STAGE_WEEKS, stagesThrough, type LookInUse, type RowWeek } from "./stages";
+import { IMAGE_POOL, LOGGED_OWN_KINDS, looksInUse, looksOfRow, ROW_KINDS, rowKindOf, rowLine, rowsOfWeek, rowStage, STAGE_WEEKS, stagesThrough, type LookInUse, type RowWeek } from "./stages";
 
 /** The six stages and the stuck rule (learning loops step 5, 4.6), read from a brand's folded weeks. */
 
@@ -84,6 +84,23 @@ describe("the stages", () => {
     expect(rowStage(IMAGE_POOL, weeksOf(IMAGE_POOL, img({ made: 2 })), [look], END).reached).toBe("learning");
     expect(rowStage(IMAGE_POOL, weeksOf(IMAGE_POOL, img({ made: 2 })), [{ ...look, checked: true }], END).reached).toBe("checked");
     expect(stagesThrough("checked")).toEqual(["stamped", "signalled", "learning", "checked"]);
+  });
+
+  it("shows an edit loop on its own row: its learns and the rules its scopes use, never the image pool's", () => {
+    const intro = (signals: Record<string, number>) => ({ c: { "intro.linkedin": { raise_intro: { v1: { learned: signals } } } } });
+    const week = { ...intro({ made: 4, edited: 2 }), r: { raise_intro: { learned: 1 } } };
+    expect(rowStage("raise_intro", weeksOf("raise_intro", week), [], END)).toMatchObject({ reached: "learning" });
+    expect(rowStage(IMAGE_POOL, weeksOf(IMAGE_POOL, week), [], END).reached).toBeNull();
+    const rules: LookInUse = { scope: "intro.linkedin", adoptedAt: "2026-11-30T00:00:00.000Z", checked: true };
+    const look: LookInUse = { scope: NATURAL, adoptedAt: "2026-09-01T00:00:00.000Z", checked: false };
+    expect(looksOfRow("raise_intro", [rules, look])).toEqual([rules]);
+    expect(looksOfRow(IMAGE_POOL, [rules, look])).toEqual([look]);
+    expect(looksOfRow("next_up", [rules, look])).toEqual([]);
+    expect(rowStage("raise_intro", weeksOf("raise_intro", intro({ made: 4 })), looksOfRow("raise_intro", [rules, look]), END).reached).toBe("checked");
+    const totals = new Map<string, unknown>([["intro.linkedin", { c: { raise_intro: { learned: { made: 3 } } }, looks: { "1": {} } }]]);
+    const pointers = { scopes: { "intro.linkedin": { v: 1, setBy: "learned" as const, adoptedAt: "2026-11-30T00:00:00.000Z" } } };
+    expect(looksInUse(pointers, totals, ["intro.linkedin"])).toEqual([rules]);
+    expect(looksInUse(pointers, totals)).toEqual([]);
   });
 
   it("shows Learning with no check as a wait, never as stuck, with the days since the oldest unchecked look began", () => {

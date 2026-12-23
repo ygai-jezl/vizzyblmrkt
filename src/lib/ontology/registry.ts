@@ -1255,10 +1255,11 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "workspace",
     name: "Programme",
-    description: "A programme of content (a blog, a newsletter, an ebook), holding its plans, clippings, templates and knowledge.",
+    description:
+      "A programme of content (a blog, a newsletter, an ebook), holding its plans, clippings, templates and knowledge. With NEWSLETTER_ONE_PER_BRAND_ENABLED, one programme per brand is its newsletter (`kind`, the programme the brand's `newsletterId` names), with its Settings (`newsletter`): the launches whose weekly lists get it and the products whose What's new goes in, by id, and the sections of each issue. Ids only, never people.",
     place: "content",
     status: "built",
-    madeBy: [],
+    madeBy: ["newsletter_home"],
     home: "brand",
     personal: "none",
     stores: [regional("workspaces")],
@@ -1266,6 +1267,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       { to: "content_plan", via: "workspaces/{workspaceId}/content_plans", many: true },
       { to: "content_idea", via: "workspaces/{workspaceId}/idea_items", many: true },
       { to: "template", via: "workspaces/{workspaceId}/templates", many: true },
+      { to: "broadcast", via: "broadcasts.newsletterId", many: true },
     ],
     events: [],
     erase: {
@@ -1358,19 +1360,25 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "broadcast",
     name: "Broadcast",
-    description: "A one off email to a launch's waitlist.",
+    description:
+      "A one off email to a launch's waitlist, or an issue of the brand's newsletter, which has no launch (`campaignId` empty) and goes once to everyone on the lists ticked in its Settings.",
     place: "content",
     status: "built",
     madeBy: ["email_copy", "edit_mode", "email_hero"],
     home: "brand",
     personal: "none",
     stores: [regional("broadcasts")],
-    links: [{ to: "idea", via: "campaignId", many: false }],
+    links: [
+      { to: "idea", via: "campaignId", many: false },
+      { to: "workspace", via: "newsletterId", many: false },
+    ],
     events: [],
-    erase: { paths: [LAUNCH_DELETE] },
+    erase: {
+      paths: [{ ...LAUNCH_DELETE, when: "a launch's broadcasts; an issue of the brand's newsletter has no launch and stays as the record of what the brand sent" }],
+    },
     export: { none: NOT_PERSONAL },
     search: { kinds: ["broadcast"] },
-    numbers: { none: "its sends are counted as email sends" },
+    numbers: { meanings: ["sends", "openRate", "clickRate"], tool: "get_email_results" },
   },
   {
     id: "scheduled_post",
@@ -2372,6 +2380,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       { to: "member", via: "tenant_users.tenantId", many: true },
       { to: "brand_kit", via: "brandKit and brandVoice", many: false },
       { to: "organisation", via: "organisationId, with a copy of its plan in orgPlan", many: false },
+      { to: "workspace", via: "newsletterId, its one newsletter, set by claimTenantNewsletter (src/lib/tenant/control.ts) only while unset or naming a programme that is gone", many: false },
     ],
     events: [],
     erase: { gap: "no path deletes a whole brand and everything it holds" },
@@ -2841,7 +2850,8 @@ export const ONTOLOGY: readonly OntologyType[] = [
   {
     id: "mailchimp_audience",
     name: "Mailchimp audience",
-    description: "A copy of a launch's sign-ups in the brand's own Mailchimp audience, when the brand connects one.",
+    description:
+      "A copy of a launch's sign-ups in the brand's own Mailchimp audience, when the brand connects one, tagged with the launch (`waitlist-<launch>`) and, once they reach its weekly step, its weekly list (`weekly-<launch>`). The brand's newsletter Settings read only the weekly tags' sizes, never who is on them. Before each issue of the brand's newsletter, everyone on its ticked weekly lists is gathered under one tag (`newsletter-<brand>`), so each person gets one copy.",
     place: "platform",
     status: "built",
     madeBy: [],

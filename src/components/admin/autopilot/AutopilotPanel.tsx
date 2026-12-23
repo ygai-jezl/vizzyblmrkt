@@ -124,6 +124,18 @@ export const CLOSE_FAILED: Record<string, string> = {
 export const CLOSE_DIDNT_START = "That didn't start. Try again in a moment.";
 export const REPEATS_LIVE_SAID = "Two live articles answer one question. Keep one, fold the other in, and redirect its address.";
 
+type RepeatPage = NonNullable<NextUpDoc["repeatsLive"]>[number]["pages"][number];
+const samePage = (a: RepeatPage, b: RepeatPage) => Boolean((a.planId && a.planId === b.planId) || (a.url && a.url === b.url));
+
+/**
+ * The live articles that repeat each other and aren't already a combine pick: a pair Next up picked
+ * shows once, on its pick with its buttons, never again in the notice below. Pure.
+ */
+export function repeatsNotPicked(repeats: NonNullable<NextUpDoc["repeatsLive"]>, picks: readonly { combine?: NextUpPick["combine"] }[]): NonNullable<NextUpDoc["repeatsLive"]> {
+  const combines = picks.flatMap((p) => (p.combine ? [p.combine.pages] : []));
+  return repeats.filter((r) => !combines.some((pages) => r.pages.every((x) => pages.some((y) => samePage(x, y)))));
+}
+
 const liveSince = (iso: string | null) => {
   const d = iso ? new Date(iso) : null;
   return d && !Number.isNaN(d.getTime()) ? ` · live since ${d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : "";
@@ -466,6 +478,7 @@ function NextUpCard({
   };
 
   if (current === undefined) return null;
+  const repeats = current ? repeatsNotPicked(current.repeatsLive ?? [], current.picks) : [];
   return (
     <section className={CARD} aria-labelledby="next-up">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
@@ -547,9 +560,9 @@ function NextUpCard({
             <p className={HINT}>Nothing left to suggest. Choose again for a fresh look.</p>
           )}
           <DoneLately done={current.done ?? []} />
-          {current.repeatsLive?.length ? (
+          {repeats.length ? (
             <ul className="space-y-1.5">
-              {current.repeatsLive.map((r) => (
+              {repeats.map((r) => (
                 <li key={r.pages.map((x) => x.url ?? x.title).join("|")} className="rounded-md border border-dashed border-amber-400 px-3 py-2 text-xs dark:border-amber-600">
                   {REPEATS_LIVE_SAID}
                   <span className={`block ${HINT}`}>

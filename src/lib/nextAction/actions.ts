@@ -17,7 +17,7 @@ import { ASK_ACTION_IDS, PAGE_ACTION_IDS, type ActionId, type AskActionId, type 
 /** What the allowlist reads about the brand and the person. */
 export interface ActionEnv {
   role: TenantRole | undefined;
-  signals: Pick<GrowthSignals, "firstLaunchId" | "firstWorkspaceId" | "firstProductId" | "lifecycle" | "activeLaunches">;
+  signals: Pick<GrowthSignals, "firstLaunchId" | "firstWorkspaceId" | "newsletterWorkspaceId" | "firstProductId" | "lifecycle" | "activeLaunches">;
   /**
    * Areas this copy has on, each as its page checks it (a page that is off answers 404): Email
    * style, the brand map, invites, About your business, logos, brand voice, and Review (nav v2's
@@ -46,6 +46,9 @@ interface AskAction {
 
 const launchPage = (tab: string) => (env: ActionEnv) => (env.signals.firstLaunchId ? `/admin/launches/${encodeURIComponent(env.signals.firstLaunchId)}/${tab}` : null);
 const programmePage = (tab: string) => (env: ActionEnv) => (env.signals.firstWorkspaceId ? `/admin/workspace/${encodeURIComponent(env.signals.firstWorkspaceId)}/${tab}` : null);
+/** The brand's newsletter's This week page when it has one (Work task 57), else the newest programme's Weekly page. */
+const newsletterPage = (env: ActionEnv) =>
+  env.signals.newsletterWorkspaceId ? `/admin/workspace/${encodeURIComponent(env.signals.newsletterWorkspaceId)}/weekly` : programmePage("weekly")(env);
 const always = (path: string) => () => path;
 const withLifecycle = (path: string) => (env: ActionEnv) => (env.signals.lifecycle ? path : null);
 
@@ -66,7 +69,7 @@ export const PAGE_ACTIONS: Record<PageActionId, PageAction> = {
   "page.start_programme": { what: "start a content programme for posts, newsletters and articles", label: "Start it", path: always("/admin/workspace") },
   "page.knowledge": { what: "add the brand's website to its content programme's knowledge", label: "Add your website", path: programmePage("curate/grounding") },
   "page.schedule_post": { what: "schedule a post from the content programme's calendar", label: "Open the calendar", path: programmePage("distribute") },
-  "page.newsletter": { what: "send a newsletter to the waitlist from the content programme", label: "Open the newsletter", path: programmePage("weekly") },
+  "page.newsletter": { what: "send a newsletter to the waitlist from the content programme", label: "Open the newsletter", path: newsletterPage },
   "page.connect_accounts": { what: "connect LinkedIn, X or GitHub", label: "Connect accounts", path: always("/admin/account/connections") },
   "page.connect_product": { what: "connect the brand's app or software", label: "Connect your product", path: withLifecycle("/admin/products") },
   "page.learn_product": {

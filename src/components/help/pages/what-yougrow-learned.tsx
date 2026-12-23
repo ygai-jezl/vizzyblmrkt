@@ -13,6 +13,7 @@ import {
 } from "@/lib/loops/learnedWords";
 import { LOOK_REFUSED_MESSAGE, NOTE_REFUSED_MESSAGE } from "@/lib/loops/textCheck";
 import { VOTE_REASONS } from "@/lib/loops/reasons";
+import { LOOP_RULES } from "@/lib/loops/registry";
 import { isLoopsEnabled, isLoopsRetroOn } from "@/lib/loops/flags";
 import { isIntroLearningOn } from "@/lib/raise/said/flags";
 import { isAiDraftsKeptEnabled } from "@/lib/aiDrafts/flags";
@@ -319,8 +320,9 @@ function IntrosLearned() {
     <>
       <H2 id="intros">Intros you change</H2>
       <P>
-        Vizzy also learns a few short rules for investor intros, per channel, from how your team changes its drafts before
-        sending them, with names, firms, links and figures taken out first. The rules show on the{" "}
+        Vizzy also learns rules for investor intros, per channel, from what your team keeps changing in its drafts before
+        sending them, with names, firms, links and figures taken out first. It looks for nothing in particular, and keeps a rule
+        only when at least {LOOP_RULES.learningPairs} changed intros show it. The rules show on the{" "}
         <Open href="/admin/raise#learned-intros">Raise kit</Open> page, with the same Undo, Forget, Pause and check as image looks.
         See <Open href="/help/investor-intros#learned-intros">Investor intros</Open>.
       </P>

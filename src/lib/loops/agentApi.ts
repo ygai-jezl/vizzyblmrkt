@@ -17,7 +17,9 @@ import { isImageKind } from "./imageKinds";
 import { lookName } from "./learnedWords";
 import { keyWords, kindLabel, reasonWords, unstampedWords } from "./reasonWords";
 import { decisionKind, IMAGE_STYLE_SCOPES, LOOP_RULES, LOOPS, type Decision, type DecisionKind, type LoopKind } from "./registry";
-import { IMAGE_POOL, looksInUse, ROW_KINDS, rowKindOf, rowLine, rowsOfWeek, rowStage, STAGE_WEEKS, type LookInUse, type RowWeek, type Stage, type StuckStep } from "./stages";
+import { EDIT_LOOP_FACTS } from "./editLoops/facts";
+import { editLoopsOn } from "./editLoops/registry";
+import { IMAGE_POOL, looksInUse, looksOfRow, ROW_KINDS, rowKindOf, rowLine, rowsOfWeek, rowStage, STAGE_WEEKS, type LookInUse, type RowWeek, type Stage, type StuckStep } from "./stages";
 import { tallyByKind, unusedForWeek } from "./tally";
 import { unansweredWhy } from "./unanswered";
 import { shortDay } from "./verdictWords";
@@ -32,8 +34,9 @@ import { shortDay } from "./verdictWords";
  * It reads only the brand's own `loop_days` documents by id (src/lib/tenant/loops.ts): `lb:` (its
  * pointers), `lt:` (its folded weeks), `lw:` (the shards of the open week, and of a closed week not
  * yet folded) and `lv:` (the totals of the looks in use), and while VIZZY_TRACE_ENABLED is on `vw:`
- * (Vizzy's weeks by version, the `vizzy` section). Never `ls:`, never `lk:`, and never the counts
- * across brands (`fleet_cells`), which no brand's agent reads. At most two batched reads of small
+ * (Vizzy's weeks by version, the `vizzy` section). `ls:` only with intro learning on, for a channel
+ * with no rules whose run is due (the lane's tried keys, so its waiting line is true); never `lk:`,
+ * and never the counts across brands (`fleet_cells`), which no brand's agent reads. At most two batched reads of small
  * counter documents, bounded by the weeks asked for, and one more of VIZZY_WEEKS for Vizzy's weeks.
  * By default the last 90 days, with the kinds the brand made something with, learning kinds first;
  * the rest come by name or all at once. With VIZZY_TRACE_ENABLED on and LOOPS_ENABLED off, the
@@ -54,11 +57,16 @@ export const KINDS_ASKED_MAX = 20;
 
 /**
  * The documents one answer reads at most, in two batched reads: the pointers, the closed weeks'
- * folded copies (25 at 182 days) and the open week's shards; then the 8 looks and the shards of the
- * closed weeks not yet folded whose shards may still be kept (10).
+ * folded copies (25 at 182 days) and the open week's shards; then the 8 looks, each edit loop's
+ * scopes, and the shards of the closed weeks not yet folded whose shards may still be kept (10).
  */
 export const LEARNING_READS_MAX =
-  1 + (Math.ceil(LEARNING_DAYS.max / 7) - 1) + LOOP_RULES.shards + IMAGE_STYLE_SCOPES.length + Math.floor(LOOP_RULES.shardDays / 7) * LOOP_RULES.shards;
+  1 +
+  (Math.ceil(LEARNING_DAYS.max / 7) - 1) +
+  LOOP_RULES.shards +
+  IMAGE_STYLE_SCOPES.length +
+  EDIT_LOOP_FACTS.reduce((n, l) => n + l.scopes.length, 0) +
+  Math.floor(LOOP_RULES.shardDays / 7) * LOOP_RULES.shards;
 
 // ----- Words -----
 
@@ -432,9 +440,11 @@ export async function agentLearning(ctx: TenantContext, q: LearningQuery = {}, d
   // With image style versions off, images use the look on the brand record (decision 22), so no
   // learned look is in use: none is read or listed, whatever the pointers still hold.
   const versionsOn = isImageStyleVersionsOn();
-  const scopes = versionsOn
-    ? IMAGE_STYLE_SCOPES.filter((s) => (pointers.scopes[s]?.v ?? 0) >= 1 && pointers.forgot?.[s]?.at !== pointers.scopes[s]?.adoptedAt)
-    : [];
+  const inUse = (s: string) => (pointers.scopes[s]?.v ?? 0) >= 1 && pointers.forgot?.[s]?.at !== pointers.scopes[s]?.adoptedAt;
+  // Each edit loop that is on reads the rules its scopes use the same way.
+  const imageScopes: string[] = versionsOn ? IMAGE_STYLE_SCOPES.filter(inUse) : [];
+  const editScopes = editLoopsOn().map((l) => ({ kind: l.kind, scopes: l.scopes.filter(inUse) }));
+  const scopes = [...imageScopes, ...editScopes.flatMap((l) => l.scopes)];
   const oldest = oldestKeptWeek(now);
   const unfolded = closed.filter((w) => data.get(w) === undefined && w >= oldest);
   const second = [...scopes.map((s) => loopDayId.version(ctx.tenantId, s, pointers.scopes[s]!.v)), ...unfolded.flatMap(shardsOf)];
@@ -454,7 +464,7 @@ export async function agentLearning(ctx: TenantContext, q: LearningQuery = {}, d
   const shownAt = weeks.length - shown;
   const shownRows = byRow.slice(shownAt);
   const stuckRows = byRow.slice(-1 - STAGE_WEEKS, -1);
-  const looks: LookInUse[] = versionsOn ? looksInUse(pointers, totals) : [];
+  const looks: LookInUse[] = looksInUse(pointers, totals, scopes);
   const lastClosedEnd = isoWeekStart(open);
 
   // Made per image kind in the pool, and made and unused per words kind, from weeks with 2 closed after them.
@@ -491,7 +501,8 @@ export async function agentLearning(ctx: TenantContext, q: LearningQuery = {}, d
     for (const m of shownRows) {
       for (const [row, w] of m) if (w.made > 0 || w.learned > 0 || Object.keys(w.refused).length > 0) active.add(row);
     }
-    if (scopes.length > 0) active.add(IMAGE_POOL);
+    if (imageScopes.length > 0) active.add(IMAGE_POOL);
+    for (const l of editScopes) if (l.scopes.length > 0) active.add(l.kind);
     rows = [...active].filter((r) => ROW_KINDS.includes(r));
   }
 
@@ -499,7 +510,7 @@ export async function agentLearning(ctx: TenantContext, q: LearningQuery = {}, d
     const line = lineOf(row);
     const t = totalsOf(shownRows.map((m) => m.get(row)));
     const pool = row === IMAGE_POOL;
-    const rowLooks = pool ? looks : [];
+    const rowLooks = looksOfRow(row, looks);
     const reached: Stage | null = rowStage(row, shownRows.map((m) => m.get(row)), rowLooks, now).reached;
     const st = rowStage(row, stuckRows.map((m) => m.get(row)), rowLooks, lastClosedEnd);
     const status = reached ?? "nothing_made";
@@ -539,7 +550,7 @@ export async function agentLearning(ctx: TenantContext, q: LearningQuery = {}, d
             byKind: Object.entries(poolMade)
               .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
               .map(([kind, made]) => ({ kind, label: kindLabel(kind), made })),
-            looks: scopes.map((s) => lookOf(s, pointers.scopes[s]!, totals.get(s))),
+            looks: imageScopes.map((s) => lookOf(s, pointers.scopes[s]!, totals.get(s))),
             ...(Object.keys(t.own).length ? { ownImages: { voted: t.own.voted ?? 0, liked: t.own.liked ?? 0 } } : {}),
             ...(Object.keys(t.cards).length ? { goBackCards: t.cards } : {}),
           }

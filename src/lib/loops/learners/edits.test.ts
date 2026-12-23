@@ -10,7 +10,10 @@ import type { BrandPointers } from "@/lib/types/loopDay";
 import { LOOP_RULES } from "../registry";
 import { proposeLearnedRules } from "../write";
 import { newLearnRun } from "./votes";
-import { gateOf, rulesFrom, runEditsLearner, type EditsLearnerDeps } from "./edits";
+import { INTRO_EDIT_LOOP } from "../editLoops/intro";
+import { loopWeekOf } from "../count";
+import { sumWeek } from "../testing/sumWeek";
+import { gateOf, NOTHING_CONSISTENT, runEditsLearner, type EditsLearnerDeps } from "./edits";
 
 /**
  * The edits learner (Work task 32, piece 2): Acme's founder changes Vizzy's LinkedIn intros to
@@ -54,7 +57,13 @@ async function message(over: { personId?: string; channel?: "email" | "linkedin"
   return id;
 }
 
-const ANSWER = JSON.stringify({
+/** The model's answer in the open prompt's shape, each learning seen in pairs 1 and 2; anything else passed along (an example) is in it too. */
+function said(a: { rules: readonly string[]; [more: string]: unknown }): string {
+  const { rules, ...more } = a;
+  return JSON.stringify({ learnings: rules.map((text) => ({ text, pairs: [1, 2] })), ...more });
+}
+
+const ANSWER = said({
   rules: ["Open with who suggested you get in touch, before the company.", "Keep it to three short sentences.", "Ask for a short call, not the deck."],
   examples: ["Hi [name], [name] suggested I get in touch. [name] fills cancelled clinic slots. Open to a short call next week? [link]"],
 });
@@ -99,6 +108,16 @@ describe("the edits learner", () => {
     vi.unstubAllEnvs();
     reasonsOn(["RAISE_INTRO_KEEP_ENABLED", "RAISE_MESSAGE_HISTORY_ENABLED", "LOOPS_ENABLED"]);
     expect(await runEditsLearner(w.ctx, run(), deps())).toEqual({ skipped: "switch", outcomes: [], rows: 0 });
+  });
+
+  it("runs each edit loop that is on, scope by scope, and nothing when none is", async () => {
+    await message({ at: iso(3) });
+    await message({ personId: ben, at: iso(1) });
+    expect(await runEditsLearner(w.ctx, run(), deps({ loops: [{ ...INTRO_EDIT_LOOP, isOn: () => false }] }))).toEqual({ skipped: "switch", outcomes: [], rows: 0 });
+    const r = await runEditsLearner(w.ctx, run(), deps({ loops: [{ ...INTRO_EDIT_LOOP, scopes: ["intro.linkedin"] }] }));
+    expect(r.outcomes).toEqual([{ scope: "intro.linkedin", outcome: "learned", v: 1 }]);
+    // Counted on the loop's own row, so intro learning shows as Learning.
+    expect(sumWeek(db, w.ctx.tenantId, loopWeekOf(NOW))).toMatchObject({ r: { raise_intro: { learned: 1 } } });
   });
 
   it("waits for 2 changed intros on 2 different days before a channel's first rules", async () => {
@@ -194,7 +213,7 @@ describe("the edits learner", () => {
   it("leaves out a rule that names someone or holds a link, keeps the rest, and never an example", async () => {
     await message({ at: iso(3) });
     await message({ personId: ben, at: iso(1) });
-    const answer = JSON.stringify({ rules: ["Use British English spelling.", "Keep it to three short sentences.", "Mention Ada first."], examples: ["See https://acme.example.test for more."] });
+    const answer = said({ rules: ["Use British English spelling.", "Keep it to three short sentences.", "Mention Ada first."], examples: ["See https://acme.example.test for more."] });
     expect((await runEditsLearner(w.ctx, run(), deps({ synthesize: async () => answer }))).outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "learned", v: 1 });
     const row = await getPatternVersion(w.ctx, "intro.linkedin", 1, db);
     expect(row?.items?.map((i) => i.text)).toEqual(["Use British English spelling.", "Keep it to three short sentences."]);
@@ -203,7 +222,7 @@ describe("the edits learner", () => {
   it("leaves out a rule too long to keep, and keeps the rest", async () => {
     await message({ at: iso(3) });
     await message({ personId: ben, at: iso(1) });
-    const answer = JSON.stringify({ rules: [`Keep it short ${"and plain ".repeat(25)}.`, "Ask for a short call."] });
+    const answer = said({ rules: [`Keep it short ${"and plain ".repeat(25)}.`, "Ask for a short call."] });
     expect((await runEditsLearner(w.ctx, run(), deps({ synthesize: async () => answer }))).outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "learned", v: 1 });
     expect((await getPatternVersion(w.ctx, "intro.linkedin", 1, db))?.items?.map((i) => i.text)).toEqual(["Ask for a short call."]);
   });
@@ -222,7 +241,7 @@ describe("the edits learner", () => {
     const named = "Hi Ada, Tom suggested I write. I loved Balderwick's note on Monzola. Open to a short call next week?\nBest,\nPriya";
     await message({ at: iso(3), body: named });
     await message({ personId: ben, at: iso(1), body: named.replace("Ada", "Ben") });
-    const answer = JSON.stringify({
+    const answer = said({
       rules: ["Say Tom suggested it.", "Mention Monzola early.", "Sign off with Best, Priya.", "Keep it to three short sentences."],
       examples: ["Hi [name], Tom suggested I write.", "Hi [name], [name] suggested I write. Open to a short call next week?"],
     });
@@ -249,7 +268,7 @@ describe("the edits learner", () => {
     await message({ at: iso(3) });
     await message({ personId: ben, at: iso(2) });
     await message({ personId: lance, at: iso(1), body: "Hi Lance, loved firstminute's bet on clinic software. Open to a short call next week?" });
-    const answer = JSON.stringify({
+    const answer = said({
       rules: [
         "Say why the fund is a fit.",
         "Keep the intro under a short paragraph.",
@@ -278,7 +297,7 @@ describe("the edits learner", () => {
     expect((await setFieldValues(w.ctx, { object: "person", recordId: ada, changes: { [w.ids.firm]: "Craft Ventures" }, by, source: "editor" }, { db })).ok).toBe(true);
     await message({ at: iso(3), body: "hey ada, given Craft's focus on clinic software, open to a short call next week?" });
     await message({ personId: ben, at: iso(1), body: "hey ben, loved your post on clinics. Open to a short call next week?" });
-    const answer = JSON.stringify({
+    const answer = said({
       rules: ["Open in lower case with hey and the first name.", "Ask for a short call."],
       examples: ["hey ben, loved your post on clinics. Open to a short call next week?", "given Craft's focus on clinic software, open to a short call next week?"],
     });
@@ -299,7 +318,7 @@ describe("the edits learner", () => {
     // Made-up people: Priya and Okonkwo are nobody.
     await message({ at: iso(3), body: "Hi Ada, great to meet you at the demo day.Priya suggested I write. Open to a short call next week?" });
     await message({ personId: ben, at: iso(1), body: "Hi Ben, thanks for your time last week.Priya mentioned your fund, and Dr.Okonkwo too. Open to a short call next week?" });
-    const answer = JSON.stringify({
+    const answer = said({
       rules: ["Say Priya suggested the intro in the first line.", "Mention Okonkwo early.", "Keep it short."],
       examples: ["Hi [name], Priya suggested I write. Worth a call?", "Hi [name], open to a short call next week?"],
     });
@@ -325,7 +344,7 @@ describe("the edits learner", () => {
     const d = deps({
       synthesize: async (p) => {
         d.prompts.push(p);
-        return JSON.stringify({ rules });
+        return said({ rules });
       },
     });
     expect((await runEditsLearner(w.ctx, run(), d)).outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "learned", v: 1 });
@@ -338,7 +357,7 @@ describe("the edits learner", () => {
   it("sends the same pairs to the model once after a refusal, and again only once a new changed intro arrives", async () => {
     await message({ at: iso(3) });
     await message({ personId: ben, at: iso(2) });
-    const refuse = JSON.stringify({ rules: ["Mention Ada first."] });
+    const refuse = said({ rules: ["Mention Ada first."] });
     const d1 = deps({ synthesize: async () => refuse });
     // An answer that couldn't be read is tried again on the next visit: nothing is kept.
     expect((await runEditsLearner(w.ctx, run(), deps({ synthesize: async () => "not json" }))).tried).toBeUndefined();
@@ -363,10 +382,48 @@ describe("the edits learner", () => {
     expect(third.tried).toEqual({ "intro.linkedin": "" });
   });
 
+  it("asks with the open prompt, and keeps only learnings 2 or more of the pairs bear out, with how many", async () => {
+    await message({ at: iso(3) });
+    await message({ personId: ben, at: iso(1) });
+    const answer = JSON.stringify({
+      learnings: [
+        { text: "Name who suggested the intro before anything else.", pairs: [1, 2] },
+        { text: "Seen once only.", pairs: [2] },
+        { text: "Named pairs that were never shown.", pairs: [5, 6] },
+      ],
+    });
+    const d = deps({
+      synthesize: async (p) => {
+        d.prompts.push(p);
+        return answer;
+      },
+    });
+    expect((await runEditsLearner(w.ctx, run(), d)).outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "learned", v: 1 });
+    expect(d.prompts[0]).toContain("Nobody knows in advance what that will be");
+    expect(d.prompts[0]).toContain(`At most ${LOOP_RULES.ruleItems} learnings`);
+    const row = await getPatternVersion(w.ctx, "intro.linkedin", 1, db);
+    expect(row?.items?.map((i) => [i.text, i.seen])).toEqual([["Name who suggested the intro before anything else.", { n: 2, of: 2 }]]);
+  });
+
+  it("takes nothing consistent as an answer: logs it, keeps what is in use, and sends the same pairs once", async () => {
+    await message({ at: iso(3) });
+    await message({ personId: ben, at: iso(1) });
+    const log = vi.fn();
+    const nothing = deps({ log, synthesize: async () => JSON.stringify({ learnings: [{ text: "Seen once only.", pairs: [1] }] }) });
+    const r = await runEditsLearner(w.ctx, run(), nothing);
+    expect(r.outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "refused", reason: "floor", code: NOTHING_CONSISTENT });
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({ outcome: "skipped", reason: "floor", code: NOTHING_CONSISTENT }));
+    expect((await readBrandPointers(w.ctx, db)).scopes["intro.linkedin"]).toBeUndefined();
+    expect(r.tried?.["intro.linkedin"]).toMatch(/^2\./);
+    const again = deps({ tried: r.tried, synthesize: async () => JSON.stringify({ learnings: [] }) });
+    expect((await runEditsLearner(w.ctx, run(), again)).outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "waiting", why: "unchanged" });
+    expect(again.prompts).toEqual([]);
+  });
+
   it("adopts nothing when every rule names someone", async () => {
     await message({ at: iso(3) });
     await message({ personId: ben, at: iso(1) });
-    const answer = JSON.stringify({ rules: ["Mention Ada first.", "Say Sam Lee suggested it."] });
+    const answer = said({ rules: ["Mention Ada first.", "Say Sam Lee suggested it."] });
     expect((await runEditsLearner(w.ctx, run(), deps({ synthesize: async () => answer }))).outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "refused", reason: "trust", code: "name" });
   });
 
@@ -397,7 +454,7 @@ describe("the one writer for intro rules", () => {
     expect(await proposeLearnedRules(w.ctx, "intro.linkedin", { ...ok, rules: ["Link to https://acme.example.test"] }, [a, b], opts)).toMatchObject({ ok: false, reason: "trust", code: "link" });
     expect(await proposeLearnedRules(w.ctx, "intro.linkedin", ok, [a, plain], opts)).toEqual({ ok: false, reason: "trust", code: "evidence" });
     expect(await proposeLearnedRules(w.ctx, "intro.linkedin", ok, [a, email], opts)).toEqual({ ok: false, reason: "trust", code: "evidence" });
-    expect(await proposeLearnedRules(w.ctx, "intro.linkedin", { ...ok, rules: Array.from({ length: 7 }, (_, i) => `Rule ${i}.`) }, [a, b], opts)).toEqual({ ok: false, reason: "full", code: "too_many" });
+    expect(await proposeLearnedRules(w.ctx, "intro.linkedin", { ...ok, rules: Array.from({ length: LOOP_RULES.ruleItems + 1 }, (_, i) => `Rule ${i}.`) }, [a, b], opts)).toEqual({ ok: false, reason: "full", code: "too_many" });
     expect(await proposeLearnedRules(w.ctx, "image_style.brand", ok, [a, b], opts)).toEqual({ ok: false, reason: "error", code: "scope" });
     expect(await proposeLearnedRules(w.ctx, "intro.linkedin", ok, [a, b], opts)).toMatchObject({ ok: true, v: 1 });
     // Another learn that worked out the same version is refused.
@@ -413,6 +470,21 @@ describe("the one writer for intro rules", () => {
     expect(row?.items?.map((i) => [i.id, i.type, i.text])).toEqual([["r1", "rule", "Keep it short."]]);
   });
 
+  it("keeps how many of the drafts bear each learning out, and refuses a count the evidence can't bear", async () => {
+    const a = await message({ at: iso(3) });
+    const b = await message({ personId: ben, at: iso(1) });
+    const opts = { basedOn: 0, now: NOW, db };
+    const rules = ["Cut the last line.", "Ask for a short call."];
+    const propose = (seen: ReadonlyArray<{ n: number; of: number } | null>) => proposeLearnedRules(w.ctx, "intro.linkedin", { op: "add", rules, seen }, [a, b], opts);
+    expect(await propose([{ n: 1, of: 2 }, null])).toEqual({ ok: false, reason: "trust", code: "seen" });
+    expect(await propose([{ n: 3, of: 2 }, null])).toEqual({ ok: false, reason: "trust", code: "seen" });
+    expect(await propose([{ n: 2, of: 3 }, null])).toEqual({ ok: false, reason: "trust", code: "seen" });
+    expect(await propose([{ n: 2, of: 2 }])).toEqual({ ok: false, reason: "error", code: "change" });
+    expect(await propose([{ n: 2, of: 2 }, null])).toMatchObject({ ok: true, v: 1 });
+    const row = await getPatternVersion(w.ctx, "intro.linkedin", 1, db);
+    expect(row?.items?.map((i) => i.seen ?? null)).toEqual([{ n: 2, of: 2 }, null]);
+  });
+
   it("refuses with intro learning off", async () => {
     vi.unstubAllEnvs();
     expect(await proposeLearnedRules(w.ctx, "intro.linkedin", { op: "add", rules: ["Keep it short."] }, ["pm_x"], { basedOn: 0, db })).toEqual({ ok: false, reason: "switch" });
@@ -420,12 +492,6 @@ describe("the one writer for intro rules", () => {
 });
 
 describe("the learner's pure parts", () => {
-  it("reads the model's rules within the limits, and drops any examples", () => {
-    expect(rulesFrom(JSON.stringify({ rules: Array.from({ length: 9 }, (_, i) => ` Rule  ${i} `), examples: ["a", "b", "c"] }))).toEqual({ rules: ["Rule 0", "Rule 1", "Rule 2", "Rule 3", "Rule 4", "Rule 5"] });
-    expect(rulesFrom(JSON.stringify({ rules: [] }))).toBeNull();
-    expect(rulesFrom(null)).toBeNull();
-  });
-
   it("gates a later version on new edits since it began", () => {
     const pointer = { v: 1, setBy: "learned" as const, adoptedAt: iso(10) };
     const pair = (daysAgo: number) => ({ id: `pm_${daysAgo}`, personId: "ct_x", channel: "linkedin" as const, subject: "", body: "x", offered: { subject: "", body: "y" }, at: iso(daysAgo) });

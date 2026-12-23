@@ -6,6 +6,8 @@ import { LOOK_WORDS, STUDIO_WORDS } from "@/lib/raise/docs/words";
 import { isIntroLearningOn, isRaiseDeckLooksEnabled, isRaiseIntroKeepEnabled, isRaiseLookResultsEnabled, isRaiseMessageHistoryEnabled } from "@/lib/raise/said/flags";
 import { INTRO_CARD_TITLE, INTRO_FORGOTTEN_REFUSED, INTRO_KEEP, INTRO_MEMBER_LINE, INTRO_PAGE_OLD, INTRO_RULES_REFUSED, INTRO_RULES_SHAPE, INTRO_WORDS_REMOVED, introPanelLine } from "@/lib/loops/introWords";
 import { LOOP_RULES } from "@/lib/loops/registry";
+import { INTRO_FACTS } from "@/lib/loops/editLoops/facts";
+import { seenLine } from "@/lib/loops/editLoops/words";
 import { isSitesLooksEnabled } from "@/lib/sites/flags";
 import { LOOK_RESULTS_WORDS } from "@/lib/raise/said/words";
 import { FAQ_WORDS, INTRO_WORDS, SAID_MESSAGES, saidMessage, THREE_ALIKE_WORDS } from "@/lib/raise/said/words";
@@ -164,15 +166,19 @@ export default function InvestorIntrosHelp({
         <>
           <H2 id="learned-intros">{INTRO_CARD_TITLE}</H2>
           <P>
-            When your team changes Vizzy&apos;s draft and then presses {INTRO_WORDS.sentIt}, Vizzy learns a few short rules from the
-            change, for your brand only and separately for email and LinkedIn. The next intro on that channel follows them, and its
-            Intro panel says so, for example &quot;{introPanelLine({ arm: "learned", rules: 4, scope: "intro.linkedin" })}&quot;
+            When your team changes Vizzy&apos;s draft and then presses {INTRO_WORDS.sentIt}, Vizzy learns what your team keeps
+            changing, for your brand only and separately for email and LinkedIn. Nobody gives it a list of things to look for: it
+            learns whatever the changes show, and keeps a rule only when at least {LOOP_RULES.learningPairs} changed intros show it.
+            The next intro on that channel follows the rules, and its Intro panel says so, for example &quot;
+            {introPanelLine({ arm: "learned", rules: 4, scope: "intro.linkedin" })}&quot;
           </P>
           <UL>
             <li>
               A channel learns once it has {LOOP_RULES.editsFloor.pairs} changed intros from {LOOP_RULES.editsFloor.days} different
               days, and again when {LOOP_RULES.newEdits} more arrive, at most once a week. It keeps up to {LOOP_RULES.ruleItems} rules,
-              and only rules: it never keeps a message your team sent, or a part of one.
+              and only rules: it never keeps a message your team sent, or a part of one. When nothing shows in at least{" "}
+              {LOOP_RULES.learningPairs} of them, it learns nothing that time, and the rules in use stay. A channel with no rules yet
+              then says so on the card, and Vizzy tries again once your team changes another intro.
             </li>
             <li>
               Before anything is learned, YouGrow takes out each investor&apos;s name and email address, their firm, the person named
@@ -193,6 +199,11 @@ export default function InvestorIntrosHelp({
               can Undo (the rules before come back, and the intros that taught the undone ones are left out), Edit the rules (set
               by your team, so Vizzy leaves them alone), Forget (no rules, and never learn from those intros again), see History,
               and Pause intro learning from the card&apos;s menu. Members read the card: {INTRO_MEMBER_LINE}
+            </li>
+            <li>
+              Under each learned rule the card says how many of the changed intros showed it, for example &quot;
+              {seenLine(INTRO_FACTS, { n: 4, of: 6 })}&quot;. Rules your team wrote with Edit have no such line, and nor do
+              rules learned before YouGrow kept the count.
             </li>
             <li>Vizzy can read the rules too, as data about how your team writes, when you ask what it learned.</li>
           </UL>

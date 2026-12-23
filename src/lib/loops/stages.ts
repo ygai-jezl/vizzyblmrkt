@@ -1,5 +1,6 @@
 import { LOOP_SIGNALS, NO_DRAFT, type BrandPointers } from "@/lib/types/loopDay";
 import { LOOP_ARMS } from "@/lib/types/loopStamp";
+import { editFactsOfKind } from "./editLoops/facts";
 import { IMAGE_STYLE_SCOPES, LOOP_RULES, LOOPS, type Decision, type LoopKind } from "./registry";
 
 /**
@@ -8,7 +9,10 @@ import { IMAGE_STYLE_SCOPES, LOOP_RULES, LOOPS, type Decision, type LoopKind } f
  *
  * - The kinds are the learning registry's, except that the five image kinds that learn one look
  *   count once, as their pool (`image_style`), and the image learner's own counts (`loop_learn`:
- *   its outcomes, cards, undone looks and the votes on a person's own images) count with them.
+ *   its outcomes, cards, undone looks and the votes on a person's own images) count with them. An
+ *   edit loop's learner counts its outcomes under the loop's own kind (raise_intro for intros), so
+ *   each edit loop shows on its own row; every Go back card counts under loop_learn, one weekly
+ *   budget for all of them.
  * - The stages, over a window of 4 closed weeks (28 days), each reached through the ones before:
  *   Declared (the line exists: counted once, as the organisations that sent a heartbeat), Stamped
  *   (made at least once), Signalled (any person signal), Learning (something learned in the
@@ -227,13 +231,14 @@ export interface LookInUse {
 }
 
 /**
- * The learned looks the brand uses, from its pointers (`lb:`) and those versions' totals (`lv:`
- * data, by scope): looks that reached an image, a Forget's version and a person's own words left
- * out. The heartbeat and get_learning read a brand's stage on the image pool with these.
+ * The learned looks or rules the brand uses in these scopes (the image scopes when left out), from
+ * its pointers (`lb:`) and those versions' totals (`lv:` data, by scope): versions that reached an
+ * output, a Forget's version and a person's own words left out. The heartbeat and get_learning
+ * read a brand's stage on the image pool and on each edit loop's row with these (looksOfRow).
  */
-export function looksInUse(pointers: BrandPointers, totals: ReadonlyMap<string, unknown>): LookInUse[] {
+export function looksInUse(pointers: BrandPointers, totals: ReadonlyMap<string, unknown>, scopes: readonly string[] = IMAGE_STYLE_SCOPES): LookInUse[] {
   const out: LookInUse[] = [];
-  for (const scope of IMAGE_STYLE_SCOPES) {
+  for (const scope of scopes) {
     const p = pointers.scopes[scope];
     if (!p || p.v < 1 || p.setBy === "person" || pointers.forgot?.[scope]?.at === p.adoptedAt) continue;
     // Read as counts and keys only, so one read this can't parse never hides the rest.
@@ -245,6 +250,13 @@ export function looksInUse(pointers: BrandPointers, totals: ReadonlyMap<string, 
     out.push({ scope, adoptedAt: p.adoptedAt, checked });
   }
   return out;
+}
+
+/** The versions in use that a row's stage reads: the image scopes' for the image pool, an edit loop's scopes' for its kind, none for any other row. */
+export function looksOfRow(row: string, looks: readonly LookInUse[]): LookInUse[] {
+  if (row === IMAGE_POOL) return looks.filter((l) => (IMAGE_STYLE_SCOPES as readonly string[]).includes(l.scope));
+  const edit = editFactsOfKind(row);
+  return edit ? looks.filter((l) => edit.scopes.includes(l.scope)) : [];
 }
 
 /** Where a brand is on one row, as of a closed week. */

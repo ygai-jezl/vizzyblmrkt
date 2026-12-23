@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { countVizzyTurn, newTurnTrace, traceEvent } from "@/lib/agents/vizzyTrace";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+import { introLearningOn } from "@/lib/raise/said/testing/env";
 import { LOOP_DAYS, loopDayId, readLoopDays } from "@/lib/tenant/loops";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
@@ -327,6 +328,29 @@ describe("the image looks", () => {
     expect(reads.flat().some((id) => id.startsWith("lv:"))).toBe(false);
     const pool = entry(await ask({ kinds: ["image_style"] }), IMAGE_POOL)!;
     expect(pool.status).toBe("nothing_made");
+    expect(pool.looks).toEqual([]);
+  });
+});
+
+describe("edit loops", () => {
+  it("lists an edit loop's rules in use on its own row, never as an image look, and keeps the image pool away with versions off", async () => {
+    introLearningOn();
+    db.seed(LOOP_DAYS, loopDayId.brand(hearth.tenantId), {
+      tenantId: hearth.tenantId,
+      d: { scopes: { "intro.email": { v: 1, setBy: "learned", adoptedAt: "2026-12-01T09:00:00.000Z" } } },
+    });
+    db.seed(LOOP_DAYS, loopDayId.version(hearth.tenantId, "intro.email", 1), {
+      tenantId: hearth.tenantId,
+      d: { throughWeek: week(1), c: { raise_intro: { learned: { made: 6, edited: 2 } } } },
+    });
+    const body = await ask();
+    expect(entry(body, IMAGE_POOL)).toBeUndefined();
+    const intro = entry(body, "raise_intro")!;
+    expect(intro.status).toBe("learning");
+    expect(intro.looks).toBeUndefined();
+
+    versionsOn();
+    const pool = entry(await ask({ kinds: ["image_style"] }), IMAGE_POOL)!;
     expect(pool.looks).toEqual([]);
   });
 });

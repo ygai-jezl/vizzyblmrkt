@@ -62,7 +62,7 @@ describe("learnedFor on an intro", () => {
   it("with intro learning off, stamps as before: version 0, arm none, in the channel's scope, with no read", async () => {
     vi.stubEnv("LOOPS_ENABLED", "true");
     const r = await learnedFor(acme, "raise_intro", { scope: "intro.linkedin", outputId: draftId(false) }, { now: NOW, db: new FakeFirestore() });
-    expect(r.block.intro).toBeUndefined();
+    expect(r.block.rules).toBeUndefined();
     expect(r.stamp).toMatchObject({ kind: "raise_intro", scope: "intro.linkedin", v: 0, arm: "none", items: [] });
   });
 
@@ -71,10 +71,10 @@ describe("learnedFor on an intro", () => {
     const db = new FakeFirestore();
     await linkedInV2(db);
     const r = await learnedFor(acme, "raise_intro", { scope: "intro.linkedin", outputId: draftId(false) }, { now: NOW, db });
-    expect(r.block.intro?.rules.map((x) => x.text)).toEqual(RULES);
+    expect(r.block.rules?.rules.map((x) => x.text)).toEqual(RULES);
     // The row holds an example, as rows written before rules only did: it never reaches the prompt.
-    expect(r.block.intro).toEqual({ rules: RULES.map((text, i) => ({ id: `r${i + 1}`, text })) });
-    expect(introPromptBlock(r.block.intro!)).not.toContain("clinics fill cancelled slots");
+    expect(r.block.rules).toEqual({ rules: RULES.map((text, i) => ({ id: `r${i + 1}`, text })) });
+    expect(introPromptBlock(r.block.rules!)).not.toContain("clinics fill cancelled slots");
     const stamp = r.stamp as LoopStamp;
     expect(stamp).toMatchObject({ scope: "intro.linkedin", v: 2, arm: "learned", items: ["r1", "r2", "r3", "r4"] });
     expect(stamp.tokens.rules).toBeGreaterThan(0);
@@ -109,7 +109,7 @@ describe("learnedFor on an intro", () => {
     const db = new FakeFirestore();
     await linkedInV2(db);
     const r = await learnedFor(acme, "raise_intro", { scope: "intro.email", outputId: draftId(false) }, { now: NOW, db });
-    expect(r.block.intro).toBeUndefined();
+    expect(r.block.rules).toBeUndefined();
     expect(r.stamp).toMatchObject({ scope: "intro.email", v: 0, arm: "none" });
   });
 
@@ -129,7 +129,7 @@ describe("learnedFor on an intro", () => {
     });
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const r = await learnedFor(acme, "raise_intro", { scope: "intro.linkedin", outputId: draftId(false) }, { now: NOW, db: broken });
-    expect(r.block.intro).toBeUndefined();
+    expect(r.block.rules).toBeUndefined();
     expect(r.stamp).toMatchObject({ v: 0, arm: "none" });
   });
 });

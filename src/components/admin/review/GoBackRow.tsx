@@ -5,9 +5,10 @@ import Link from "next/link";
 import { History } from "lucide-react";
 import type { ReviewItem } from "@/lib/review/summary";
 import { GO_BACK_UNDONE, KEPT_DONE, OPEN_WHAT_IT_LEARNED, backToLine } from "@/lib/loops/learnedWords";
-import { INTRO_LEARNED_API, LEARNED_API, learnedAction } from "@/components/admin/brand-kit/learnedClient";
-import { isIntroScope } from "@/lib/loops/introRules";
-import { INTRO_GO_BACK_UNDONE, INTRO_KEEP, INTRO_MOVED, INTRO_OPEN_LEARNED, introBackToLine } from "@/lib/loops/introWords";
+import { editsLearnedApi, LEARNED_API, learnedAction } from "@/components/admin/brand-kit/learnedClient";
+import { editFactsOfScope, isEditScope } from "@/lib/loops/editLoops/facts";
+import { backToLine as editBackToLine } from "@/lib/loops/editLoops/words";
+import { INTRO_GO_BACK_UNDONE, INTRO_KEEP, INTRO_MOVED, INTRO_OPEN_LEARNED } from "@/lib/loops/introWords";
 
 /**
  * Review, What YouGrow learned (learning loops step 4, screen 3): a Go back card for a learned image
@@ -15,8 +16,8 @@ import { INTRO_GO_BACK_UNDONE, INTRO_KEEP, INTRO_MOVED, INTRO_OPEN_LEARNED, intr
  * line); Keep this look keeps the newer one, and YouGrow only asks again if a later check reads
  * worse. An Undo after Go back leaves a done line with a link to What it learned: the card was
  * answered, so it never comes back. Admins only: the page draws a member the card with Open and a
- * line saying so. A card for an intro channel's rules (Work task 32) says rules, not look, and acts
- * through the Raise kit's learned route.
+ * line saying so. A card for an edit loop's rules (intros, Work task 32; Work task 55) says rules,
+ * not look, and acts through the edit loops' learned route.
  */
 
 type RowItem = ReviewItem & { goBack: NonNullable<ReviewItem["goBack"]> };
@@ -30,8 +31,9 @@ export function GoBackRow({ item }: { item: RowItem }) {
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<DoneLine | null>(null);
-  const intro = isIntroScope(item.goBack.scope);
-  const api = intro ? INTRO_LEARNED_API : LEARNED_API;
+  const edit = editFactsOfScope(item.goBack.scope);
+  const intro = edit !== null;
+  const api = edit ? editsLearnedApi(edit.loop) : LEARNED_API;
 
   async function send(op: "go_back" | "keep") {
     setBusy(op);
@@ -43,7 +45,7 @@ export function GoBackRow({ item }: { item: RowItem }) {
       setError(r.data.message ?? (r.data.error === "moved" ? moved : "Couldn't do that. Try again."));
       return;
     }
-    const back = (intro ? introBackToLine : backToLine)(r.data.restored ?? item.goBack.to, r.data.restoredAt);
+    const back = edit ? editBackToLine(edit, r.data.restored ?? item.goBack.to, r.data.restoredAt) : backToLine(r.data.restored ?? item.goBack.to, r.data.restoredAt);
     setDone(op === "keep" ? { text: KEPT_DONE, undo: false } : { text: back, undo: true });
   }
 
@@ -78,7 +80,7 @@ export function GoBackRowView({
   onSend: (op: "go_back" | "keep") => void;
   onUndo: () => void;
 }) {
-  const intro = isIntroScope(item.goBack.scope);
+  const intro = isEditScope(item.goBack.scope);
   if (done) {
     return (
       <li role="status" className="flex items-center gap-2 px-4 py-1 text-sm text-shell-muted">

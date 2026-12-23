@@ -1160,20 +1160,21 @@ A rail beside the spine: the brand's own writing and assets.
 
 ### Programme (`workspace`)
 
-A programme of content (a blog, a newsletter, an ebook), holding its plans, clippings, templates and knowledge.
+A programme of content (a blog, a newsletter, an ebook), holding its plans, clippings, templates and knowledge. With NEWSLETTER_ONE_PER_BRAND_ENABLED, one programme per brand is its newsletter (`kind`, the programme the brand's `newsletterId` names), with its Settings (`newsletter`): the launches whose weekly lists get it and the products whose What's new goes in, by id, and the sections of each issue. Ids only, never people.
 
 - Status: built
 - Home: the brand's region
 - Personal: no
 - Stores:
   - `workspaces`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-- Links: `content_plan` through workspaces/{workspaceId}/content_plans (many); `content_idea` through workspaces/{workspaceId}/idea_items (many); `template` through workspaces/{workspaceId}/templates (many)
+- Links: `content_plan` through workspaces/{workspaceId}/content_plans (many); `content_idea` through workspaces/{workspaceId}/idea_items (many); `template` through workspaces/{workspaceId}/templates (many); `broadcast` through broadcasts.newsletterId (many)
 - Erase:
   - `deleteWorkspace` in `src/lib/admin/workspaces.ts`, on removing the record
   - Gap: deleting a programme leaves its plans, clippings and templates in their subcollections
 - Export: none. The brand's own work, with no one's personal data.
 - Search: none. Its plans, clippings and templates are searched one by one.
 - Numbers: none. No numbers an agent reads.
+- Made by: `newsletter_home` (see Learning)
 
 ### Content (`content_plan`)
 
@@ -1246,19 +1247,19 @@ A saved email layout a programme reuses.
 
 ### Broadcast (`broadcast`)
 
-A one off email to a launch's waitlist.
+A one off email to a launch's waitlist, or an issue of the brand's newsletter, which has no launch (`campaignId` empty) and goes once to everyone on the lists ticked in its Settings.
 
 - Status: built
 - Home: the brand's region
 - Personal: no
 - Stores:
   - `broadcasts`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-- Links: `idea` through campaignId
+- Links: `idea` through campaignId; `workspace` through newsletterId
 - Erase:
-  - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
+  - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch (a launch's broadcasts; an issue of the brand's newsletter has no launch and stays as the record of what the brand sent)
 - Export: none. The brand's own work, with no one's personal data.
 - Search: `broadcast`
-- Numbers: none. Its sends are counted as email sends.
+- Numbers: `sends`, `openRate`, `clickRate`, through `get_email_results`
 - Made by: `email_copy`, `edit_mode`, `email_hero` (see Learning)
 
 ### Scheduled post (`scheduled_post`)
@@ -2160,7 +2161,7 @@ The tenant: the face people see (name, voice, domains, sender) and the data wall
   - `tenants`, control plane Firestore, in `src/lib/tenant/registry.ts`. The lookups by id, host and member.
   - `tenants`, control plane Firestore, in `workers/knowledge-scraper/src/gitToken.ts`. The scraper reads the brand's repo connection.
   - `tenants`, control plane Firestore, in `src/lib/tenant/organisations.ts`. The only writer of `organisationId` and `orgPlan`, a copy of the organisation's plan, both written in one transaction with the organisation.
-- Links: `member` through tenant_users.tenantId (many); `brand_kit` through brandKit and brandVoice; `organisation` through organisationId, with a copy of its plan in orgPlan
+- Links: `member` through tenant_users.tenantId (many); `brand_kit` through brandKit and brandVoice; `organisation` through organisationId, with a copy of its plan in orgPlan; `workspace` through newsletterId, its one newsletter, set by claimTenantNewsletter (src/lib/tenant/control.ts) only while unset or naming a programme that is gone
 - Erase: gap. No path deletes a whole brand and everything it holds.
 - Export: none. The brand's own settings, read on its settings screens.
 - Search: none. Its voice and kit are searched as brand_kit.
@@ -2359,7 +2360,7 @@ The brand's own index of what it wrote, by words and meaning, in its region's se
 
 ### Mailchimp audience (`mailchimp_audience`)
 
-A copy of a launch's sign-ups in the brand's own Mailchimp audience, when the brand connects one.
+A copy of a launch's sign-ups in the brand's own Mailchimp audience, when the brand connects one, tagged with the launch (`waitlist-<launch>`) and, once they reach its weekly step, its weekly list (`weekly-<launch>`). The brand's newsletter Settings read only the weekly tags' sizes, never who is on them. Before each issue of the brand's newsletter, everyone on its ticked weekly lists is gathered under one tag (`newsletter-<brand>`), so each person gets one copy.
 
 - Status: built
 - Home: the brand's region
@@ -2693,11 +2694,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-147 kinds: 6 learn, 0 fleet only, 24 own, 49 gap and 68 none.
+148 kinds: 6 learn, 0 fleet only, 24 own, 49 gap and 69 none.
 
-194 call sites: 9 learn, 0 fleet only, 34 own, 58 gap and 93 none.
+195 call sites: 9 learn, 0 fleet only, 34 own, 58 gap and 94 none.
 
-Not learning: 151 of 194 call sites, under gap and none lines.
+Not learning: 152 of 195 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2806,13 +2807,10 @@ No line says this yet.
   - `src/lib/content/imageStyle/resolve.ts`
 - `next_action_order` (rule, Your next action order), look again by 2027-02-26. When Your next action has no card from Vizzy, Home lists the steps of the stage that fits the four answers by a fixed rule, and the outcomes the card now records never change that order.
   - `src/lib/onboarding/homeOrder.ts`
+- `lifecycle_lines` (AI purpose, AI lines in emails), look again by 2027-03-23. Each AI line in a journey is written for one person, so no learner may read its words, and what is left, the line approved, swapped for the fallback or skipped, is a choice that waits for a learner that reads choices.
+  - `src/lib/lifecycle/prepare.ts`
 - `spintax_variant` (rule, Recurring post variant), look again by 2027-03-31. A recurring post picks one of its written variants at random each time, and how each variant did is never used to favour the better one.
   - `src/lib/distribute/spintax.ts`
-- `brand_strategy` (AI purpose, Proposing the brand strategy), look again by 2027-05-01. The brand strategy keeps each focus star a person kept or removed and each claim they edited, before and after, but nothing learns from them yet.
-  - `src/lib/brandStrategy/propose.ts`
-- `content_strategy` (AI purpose, Making the content plan), look again by 2027-05-01. The content plan keeps each pillar a person renamed and each slot they split or joined, but naming and grouping the pillars learns nothing from them yet.
-  - `src/lib/contentStrategy/make.ts`
-  - `src/lib/signals/collect.ts`
 - `blog_research` (AI purpose, Blog research), look again by 2027-05-01. With drafts kept, research keeps the sources it found, and approval marks each one kept, cut, removed on the brief or never used, but the next research does not learn from those marks yet.
   - `src/lib/content/blog/research.ts`
 - `autopilot_research` (AI purpose, Autopilot research), look again by 2027-05-01. With drafts kept, the autopilot's research keeps its sources, and approval marks which ones your team kept or cut in the article, but it does not learn which sources fit from them yet.
@@ -2834,16 +2832,8 @@ No line says this yet.
   - `src/lib/canvas/kinds/journey.ts`
   - `src/lib/canvas/kinds/lifecycle.ts`
   - `src/lib/lifecycle/adminApi.ts`
-- `lifecycle_lines` (AI purpose, AI lines in emails), look again by 2027-05-01. Each AI line is approved, swapped for the fallback or skipped, but those decisions never shape the next line.
-  - `src/lib/lifecycle/prepare.ts`
-- `translation` (AI purpose, Translations), look again by 2027-05-01. A person's edits to a translation are kept as the version they approved, but the next translation learns nothing from them yet.
-  - `src/lib/i18n/translate.ts`
 - `vizzy_chat` (AI purpose, Vizzy chat), look again by 2027-05-01. Vizzy's Work task suggestions and drafts and the notes it suggests in chat keep what it proposed beside what the person did with each one, and with the learning loops on Work's answers are counted kept, edited or dismissed, but nothing learns from those choices yet.
   - `src/app/api/admin/agent/chat/route.ts`
-- `raise_write` (AI purpose, Writing decks), look again by 2027-05-01. Vizzy keeps its own draft of each slide beside the version a person saves, but the next deck learns nothing from those changes yet.
-  - `src/lib/raise/docs/draft.ts`
-  - `src/lib/raise/docs/revise.ts`
-  - `src/lib/raise/updates/draft.ts`
 - `publisher_titles` (AI purpose, Sorting publishers' posts by subject), look again by 2027-05-01. Each new post from a publisher is matched to up to 3 of your subjects at a fixed closeness cut off, still to be measured, and nothing a person does moves that cut off or corrects a match yet.
   - `src/lib/publishers/match.ts`
 - `canvas.journey` (canvas), look again by 2027-05-01. Vizzy's launch email copy gets changed on the canvas before it goes live; with the agent record on whether a person changed it is counted, and with drafts kept what they changed is kept too, but nothing learns from it yet.
@@ -2896,17 +2886,28 @@ No line says this yet.
   - `src/lib/raise/docs/outlines.ts`
 - `retro_pick` (rule, Weekly retro suggestions), look again by 2027-05-01. The weekly retro picks up to 3 tasks a week by fixed rules and rests a kind the team keeps turning down, but which signals deserve a card learns nothing from what people added or dismissed until the votes learner reads them.
   - `src/lib/loops/retro/pick.ts`
-- `retro_measure` (rule, Weekly retro measure), look again by 2027-05-01. The weekly retro proposes each task's measure and words from a fixed table and keeps the title and measure a person changed before adding, but nothing learns from those pairs until the edits learner reads them.
-  - `src/lib/loops/retro/measure.ts`
-- `canvas.list_draft` (canvas), look again by 2027-06-01. Vizzy picks stages and fields, and the team edits them before making the list; it doesn't learn from those edits yet.
-  - `src/lib/canvas/kinds/listDraft.ts`
 - `whats_new` (AI purpose, What's new drafts), look again by 2027-06-15. Each What's new draft keeps the AI's sorting and lines beside the pull requests your team ticked in or out and the lines they changed, but the next draft learns nothing from those changes yet.
   - `src/lib/whatsNew/draft.ts`
-- `site_write` (AI purpose, Writing idea pages), look again by 2027-06-16. Vizzy writes each idea page from the idea, the brand map, the brand's voice and its knowledge, and keeps which version it drafted, but it doesn't yet learn from the words people change before they publish.
-  - `src/lib/sites/vizzy/change.ts`
-  - `src/lib/sites/vizzy/write.ts`
 - `canvas.site_page` (canvas), look again by 2027-06-16. Vizzy deals three looks to suit the business and doesn't yet learn which ones people pick and publish; that needs sign-ups by look, which come later.
   - `src/lib/canvas/kinds/sitePage.ts`
+- `brand_strategy` (AI purpose, Proposing the brand strategy), look again by 2027-06-23. The brand strategy keeps each focus star a person kept or removed and each claim they edited, but that is a few edits a quarter, and a claim is a fact that has to stand on its proof rather than on what the team changed before.
+  - `src/lib/brandStrategy/propose.ts`
+- `content_strategy` (AI purpose, Making the content plan), look again by 2027-06-23. The content plan keeps each pillar a person renamed and each slot they split or joined, but that is a few labels a quarter, and a split or a join changes the plan's shape rather than its words, so the edit loops have nothing to read yet.
+  - `src/lib/contentStrategy/make.ts`
+  - `src/lib/signals/collect.ts`
+- `translation` (AI purpose, Translations), look again by 2027-06-23. A person's save replaces the AI's translation, so nothing keeps what the AI wrote beside what was approved, and the edit loops have no pair to learn from until the AI's text is kept.
+  - `src/lib/i18n/translate.ts`
+- `raise_write` (AI purpose, Writing decks), look again by 2027-06-23. Vizzy keeps its own draft of each slide beside the version a person saves, but a deck has no moment when the team says it is done, so nothing can tell a finished change from one made halfway.
+  - `src/lib/raise/docs/draft.ts`
+  - `src/lib/raise/docs/revise.ts`
+  - `src/lib/raise/updates/draft.ts`
+- `site_write` (AI purpose, Writing idea pages), look again by 2027-06-23. An idea page keeps only a mark that Vizzy drafted a version, not the words it wrote, so there is nothing to set beside what people publish until the AI's text is kept.
+  - `src/lib/sites/vizzy/change.ts`
+  - `src/lib/sites/vizzy/write.ts`
+- `canvas.list_draft` (canvas), look again by 2027-06-23. Vizzy's draft of a list's stages and fields is gone once the team saves the list, a few times per brand, and what changes is the list's shape rather than words, so nothing can learn from it yet.
+  - `src/lib/canvas/kinds/listDraft.ts`
+- `retro_measure` (rule, Weekly retro measure), look again by 2027-06-23. No model writes a retro task's measure, which comes from a fixed table, and only whoever runs this copy changes it, at most 3 a week, so there is no brand's writing here for the edit loops to learn from yet.
+  - `src/lib/loops/retro/measure.ts`
 
 ### None
 
@@ -3068,6 +3069,8 @@ No line says this yet.
   - `src/lib/sites/vizzy/floor.ts`
 - `whats_new_presort` (rule, Pull requests What's new leaves out first). Which pull requests are left out before any AI follows fixed rules and your product's own labels, and a person sees and can change every one before anything is approved, so there is no taste in it to learn.
   - `src/lib/whatsNew/presort.ts`
+- `newsletter_home` (rule, Which programme is suggested as the newsletter). The programme with the newest newsletter issue is only suggested, once, and a person confirms which programme is the newsletter, so there is nothing to learn.
+  - `src/lib/newsletter/pick.ts`
 - `edit_memory` (model call with no meter, Memory Bank memories). This is Memory Bank's own learner, which picks what to remember from each member's edits, and it is judged by the Edit mode changes and the LinkedIn and X drafts those memories shape.
   - `src/lib/agents/memoryBank.ts`
 - `search_rerank` (model call with no meter, Search rerank). The ranking model only reorders the same search results by how well each answers the words asked, so it holds no taste of yours to learn.

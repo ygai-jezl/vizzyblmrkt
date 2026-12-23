@@ -184,6 +184,7 @@ export async function draftWhatsNew(ctx: TenantContext, input: DraftInput, deps:
         uncited: written?.uncited ?? 0,
       },
       made: promptIds.length && modelAnswered ? { promptIds, model: TEXT_MODEL } : null,
+      ...(made ? { stamp: made } : {}),
       createdBy: input.by,
     },
     { db: deps.db, now: () => now },

@@ -38,4 +38,4 @@ if (checked === null) {
   }
   console.log("agy plugin validate --strict passed.");
 }
-console.log("Listing it also needs a square logo; the folder has assets/logo.svg.");
+console.log("Its square logo for the listing is assets/logo.png.");

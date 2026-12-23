@@ -2430,7 +2430,9 @@ describe("What's new from pull requests (NEWSLETTER_WHATS_NEW_ENABLED)", () => {
     const write = docToMarkdown(HELP_BODIES["write-and-schedule"]!(), "https://app.example.com");
     expect(write).toContain(`pick a product under **${WHATS_NEW_WORDS.fromProduct}**`);
     const launch = docToMarkdown(HELP_BODIES["launch-and-waitlist"]!(), "https://app.example.com");
-    expect(launch).toContain("Its weekly newsletter takes What's new from that product.");
+    // A launch's product isn't what its newsletter takes: the product is picked when you write the newsletter.
+    expect(launch).toContain("Which product a newsletter takes What's new from is picked when you write it.");
+    expect(launch).not.toContain("Its weekly newsletter takes What's new from that product.");
     expect(launch).toContain(`(https://app.example.com/help/${SLUG}.md)`);
   });
 

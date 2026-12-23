@@ -65,12 +65,20 @@ describe("the manifest", () => {
     expect(Object.keys(p).sort()).toEqual(["$schema", "description", "displayName", "logo", "name", "suggestedPrompts", "version"]);
   });
 
-  it("has its logo in the plugin, as a plain SVG with no scripts or links out", () => {
+  it("has its logo in the plugin, a square PNG of at least 128 pixels on a solid ground", () => {
+    // Antigravity's listing asks for a square logo of at least 128 pixels in the plugin. The mark is
+    // black, so a see-through ground would hide it on a dark theme.
     const logo = json("plugin.json").logo as string;
-    expect(logo).toBe("assets/logo.svg");
-    const svg = read(logo);
-    expect(svg).toMatch(/^<svg[\s>]/);
-    expect(svg).not.toMatch(/<script|on[a-z]+=|href=|<foreignObject/i);
+    expect(logo).toBe("assets/logo.png");
+    const png = readFileSync(join(ROOT, logo));
+    expect(png.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+    expect(png.subarray(12, 16).toString("ascii")).toBe("IHDR");
+    const width = png.readUInt32BE(16);
+    expect(png.readUInt32BE(20)).toBe(width);
+    expect(width).toBeGreaterThanOrEqual(128);
+    // Colour types 4 and 6 carry an alpha channel, and a tRNS chunk makes other types see-through.
+    expect([4, 6]).not.toContain(png[25]);
+    expect(png.includes(Buffer.from("tRNS"))).toBe(false);
   });
 
   it("is MIT licensed", () => {

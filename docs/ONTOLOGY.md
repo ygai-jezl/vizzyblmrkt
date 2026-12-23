@@ -2372,7 +2372,7 @@ A copy of a launch's sign-ups in the brand's own Mailchimp audience, when the br
   - `removeSignupFromAudience` in `src/lib/mailchimp/sync.ts`, on a person's erase or export (the contact erase job calls it)
 - Export: gap. A person's export does not include what Mailchimp holds.
 - Search: none. People's words wait for the data processing agreement to cover a new store of personal data.
-- Numbers: none. No numbers an agent reads.
+- Numbers: `listPeople`, `newsletterReach`, through `get_newsletter`
 
 ### Mandrill message log (`mandrill_message`)
 

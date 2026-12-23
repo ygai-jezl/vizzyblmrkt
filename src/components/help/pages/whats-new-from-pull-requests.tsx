@@ -3,7 +3,7 @@ import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from 
 import { WHATS_NEW_WORDS as W } from "@/lib/whatsNew/words";
 import { JUST_A_LIST } from "@/lib/ideas/words";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
-import { SECTION_WORDS, SETTINGS_WORDS, THIS_WEEK_WORDS } from "@/lib/newsletter/words";
+import { LAUNCH_WORDS, PRODUCT_WORDS, SECTION_WORDS, SETTINGS_WORDS, THIS_WEEK_WORDS } from "@/lib/newsletter/words";
 import { LOOP_RULES } from "@/lib/loops/registry";
 import { WHATS_NEW_CARD_TITLE, WHATS_NEW_KEEP } from "@/lib/loops/editLoops/whatsNewWords";
 import { isWhatsNewLearningOn } from "@/lib/whatsNew/flags";
@@ -75,7 +75,8 @@ export default function WhatsNewFromPullRequestsHelp({ whatsNewLearning = isWhat
         </li>
         <li>
           Leave <strong>{W.branch}</strong> empty to read each repository&apos;s default branch. Add any <strong>{W.skipLabels}</strong>, such
-          as internal, and change the <strong>{W.heading}</strong> if your newsletter calls it something else.
+          as internal
+          {oneNewsletter ? "." : <>, and change the <strong>{W.heading}</strong> if your newsletter calls it something else.</>}
         </li>
         <li>
           Press <strong>{W.save}</strong>, then <strong>{W.check}</strong>. It reads GitHub now, without AI, and says how many pull
@@ -83,13 +84,21 @@ export default function WhatsNewFromPullRequestsHelp({ whatsNewLearning = isWhat
         </li>
       </Steps>
       <P>{W.releaseNoteTip}</P>
-      <P>
-        The same switch shows when you set up a newsletter, on a waitlist&apos;s journey and in its Settings. It is always the
-        product&apos;s own setting: &quot;{W.shared("Acme Reports")}&quot;
-      </P>
+      {oneNewsletter ? (
+        <P>
+          The section&apos;s heading is set in your newsletter&apos;s Settings, so the product has no {W.heading} field. In its place
+          it says where the section goes: &quot;{PRODUCT_WORDS.goesInto("Acme weekly", "What's new")}&quot; or &quot;
+          {PRODUCT_WORDS.notTicked("Acme weekly")}&quot;
+        </P>
+      ) : (
+        <P>
+          The same switch shows when you set up a newsletter, on a waitlist&apos;s journey and in its Settings. It is always the
+          product&apos;s own setting: &quot;{W.shared("Acme Reports")}&quot;
+        </P>
+      )}
       <P>
         No {W.title} section in your product&apos;s Settings? Your brand doesn&apos;t have What&apos;s new yet. Every place
-        it shows, from the Weekly page to your newsletters and Vizzy, stays hidden until it does.
+        it shows, from {oneNewsletter ? <strong>{THIS_WEEK_WORDS.tab}</strong> : "the Weekly page"} to your newsletters and Vizzy, stays hidden until it does.
       </P>
 
       <H2 id="what-we-read">What we read, and what we never read</H2>
@@ -179,45 +188,55 @@ export default function WhatsNewFromPullRequestsHelp({ whatsNewLearning = isWhat
           <strong>{SETTINGS_WORDS.heading}</strong>, then press <strong>{SETTINGS_WORDS.save}</strong>. Each issue you write takes
           each product&apos;s newest section approved in the last {WHATS_NEW_HELP_FRESH_DAYS} days, word for word, in the place
           set under <strong>{SETTINGS_WORDS.sectionsTitle}</strong>. See{" "}
-          <Open href="/help/write-and-schedule#your-newsletter">Your newsletter</Open>. In any other programme, it works as below.
+          <Open href="/help/write-and-schedule#your-newsletter">Your newsletter</Open>.
         </P>
       ) : null}
-      <P>Pick a newsletter&apos;s product once, and each new one starts with that product&apos;s approved section.</P>
-      <Steps>
-        <li>
-          In <Open href="/help/write-and-schedule#write">Write a draft</Open>, choose <strong>Newsletter</strong> as the{" "}
-          <strong>Hub channel</strong>.
-        </li>
-        <li>
-          Under <strong>{W.fromProduct}</strong>, pick the product. With one product, it is picked for you. Choose{" "}
-          <strong>{W.noProduct}</strong> to leave it out.
-        </li>
-        <li>
-          Check its <strong>{W.toggle}</strong> switch is on, then press <strong>Build workflow</strong>.
-        </li>
-      </Steps>
-      <P>
-        Under the switch it says &quot;{W.intoNewsletter}&quot; It takes the newest section approved in the last{" "}
-        {WHATS_NEW_HELP_FRESH_DAYS} days. With none, the newsletter is written as before, and you can add one later with{" "}
-        <strong>{W.addToNewsletter}</strong>.
-      </P>
-      <P>
-        A waitlist&apos;s welcome journey can hand people to the weekly newsletter. That newsletter takes What&apos;s new from the
-        product the waitlist was handed off to (<Open href="/help/launch-and-waitlist#hand-off">Hand it off to your product</Open>).
-        You see the product and its switch in two places:
-      </P>
-      <UL>
-        <li>
-          On the journey&apos;s <strong>End</strong> step, under <strong>Then add them to the weekly newsletter</strong>
-        </li>
-        <li>
-          On the waitlist&apos;s <strong>Settings</strong> tab, under <strong>Communication</strong>
-        </li>
-      </UL>
-      <P>
-        Not handed off yet? An admin can pick the product in either place once its status is Launched, or once it is marked{" "}
-        {JUST_A_LIST}.
-      </P>
+      {oneNewsletter ? (
+        <P>
+          A waitlist&apos;s welcome journey says <strong>{LAUNCH_WORDS.addTo("Acme weekly")}</strong> on its <strong>End</strong> step,
+          with your newsletter&apos;s name, and shows no product there or in its Settings. In their place it says &quot;
+          {LAUNCH_WORDS.whatsNewMoved("Acme weekly")}&quot;
+        </P>
+      ) : (
+        <>
+          <P>Pick a newsletter&apos;s product once, and each new one starts with that product&apos;s approved section.</P>
+          <Steps>
+            <li>
+              In <Open href="/help/write-and-schedule#write">Write a draft</Open>, choose <strong>Newsletter</strong> as the{" "}
+              <strong>Hub channel</strong>.
+            </li>
+            <li>
+              Under <strong>{W.fromProduct}</strong>, pick the product. With one product, it is picked for you. Choose{" "}
+              <strong>{W.noProduct}</strong> to leave it out.
+            </li>
+            <li>
+              Check its <strong>{W.toggle}</strong> switch is on, then press <strong>Build workflow</strong>.
+            </li>
+          </Steps>
+          <P>
+            Under the switch it says &quot;{W.intoNewsletter}&quot; It takes the newest section approved in the last{" "}
+            {WHATS_NEW_HELP_FRESH_DAYS} days. With none, the newsletter is written as before, and you can add one later with{" "}
+            <strong>{W.addToNewsletter}</strong>.
+          </P>
+          <P>
+            A waitlist&apos;s welcome journey can hand people to the weekly newsletter. You see the product the waitlist was handed off
+            to (<Open href="/help/launch-and-waitlist#hand-off">Hand it off to your product</Open>), with its switch, in two places, so you
+            can turn What&apos;s new on there:
+          </P>
+          <UL>
+            <li>
+              On the journey&apos;s <strong>End</strong> step, under <strong>Then add them to the weekly newsletter</strong>
+            </li>
+            <li>
+              On the waitlist&apos;s <strong>Settings</strong> tab, under <strong>Communication</strong>
+            </li>
+          </UL>
+          <P>
+            Not handed off yet? An admin can pick the product in either place once its status is Launched, or once it is marked{" "}
+            {JUST_A_LIST}. The newsletter itself takes What&apos;s new from the product picked when you write it, as above.
+          </P>
+        </>
+      )}
 
       <H2 id="checks">How each line is checked</H2>
       <P>
@@ -237,7 +256,8 @@ export default function WhatsNewFromPullRequestsHelp({ whatsNewLearning = isWhat
       <H2 id="vizzy">Ask Vizzy</H2>
       <P>
         Ask &quot;What did we ship this week?&quot; and Vizzy reads the latest draft. An admin can ask it to draft this week&apos;s What&apos;s new.
-        Vizzy saves a draft only: approving, editing and adding it to a newsletter stay with you, on the Weekly page.
+        Vizzy saves a draft only: approving, editing and adding it to a newsletter stay with you, on{" "}
+        {oneNewsletter ? <strong>{THIS_WEEK_WORDS.tab}</strong> : "the Weekly page"}.
       </P>
 
       <H2 id="check">Check it worked</H2>
@@ -245,8 +265,15 @@ export default function WhatsNewFromPullRequestsHelp({ whatsNewLearning = isWhat
         <li>
           <strong>{W.check}</strong> says how many pull requests were merged.
         </li>
-        <li>The card on the Weekly page shows a line for each new or better thing, each with its check.</li>
-        <li>After you add it, the newsletter has a {W.title} section, and adding it again replaces it.</li>
+        <li>
+          The card on {oneNewsletter ? <strong>{THIS_WEEK_WORDS.tab}</strong> : "the Weekly page"} shows a line for each new or better
+          thing, each with its check.
+        </li>
+        {oneNewsletter ? (
+          <li>The next issue you write has the {W.title} section, under the heading set in your newsletter&apos;s Settings.</li>
+        ) : (
+          <li>After you add it, the newsletter has a {W.title} section, and adding it again replaces it.</li>
+        )}
       </Checks>
 
       <H2 id="messages">Messages you might see</H2>

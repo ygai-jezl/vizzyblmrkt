@@ -237,8 +237,17 @@ export const ARTICLE_SCOPES = ["article"] as const;
  */
 export const WHATS_NEW_SCOPES = ["whats_new.line"] as const;
 
-/** Every scope a learner writes versions for: the image looks, the intro rules, and the article and What's new learnings. */
-export const LEARNING_SCOPES: readonly string[] = [...IMAGE_STYLE_SCOPES, ...INTRO_SCOPES, ...ARTICLE_SCOPES, ...WHATS_NEW_SCOPES];
+/**
+ * Where Vizzy's Work drafts learn (Work task 55): the tasks it suggests and the Log notes it drafts,
+ * each a learned_pattern_versions channel holding up to LOOP_RULES.ruleItems learnings from how the
+ * team changed them before adding or saving them. Named as Work's stamps were before they learned,
+ * so their counts carry on. Decisions Vizzy drafts (`work_decision`) are picks, not words.
+ */
+export const WORK_SCOPES = ["work_task", "work_log"] as const;
+export type WorkScope = (typeof WORK_SCOPES)[number];
+
+/** Every scope a learner writes versions for: the image looks, the intro rules, and the article, What's new and Work learnings. */
+export const LEARNING_SCOPES: readonly string[] = [...IMAGE_STYLE_SCOPES, ...INTRO_SCOPES, ...ARTICLE_SCOPES, ...WHATS_NEW_SCOPES, ...WORK_SCOPES];
 
 const IMAGES_BY = "2027-01-31";
 const POSTS_BY = "2027-03-31";
@@ -311,10 +320,7 @@ export const LOOPS = {
   post_feedback: none("This is the learner that turns post results into writing rules, and it is judged by the posts those rules shape."),
   images: none("This is the image style learner from before versions, and where versions are on its calls move to the loops' own learner."),
   loop_learn: none("The learners themselves, judged by the loops they feed."),
-  vizzy_chat: gap(
-    "Vizzy's Work task suggestions and drafts and the notes it suggests in chat keep what it proposed beside what the person did with each one, and with the learning loops on Work's answers are counted kept, edited or dismissed, but nothing learns from those choices yet.",
-    LATER,
-  ),
+  vizzy_chat: learns("WORK_DRAFT_LEARNING_ENABLED", "edits", WORK_SCOPES),
   product_map: none("It reads what your product's code does today, a fact rather than a taste, and a person decides what goes in the catalog."),
   onboarding: none("It turns what the founder said into the four answers and facts in their own words, and the founder keeps, changes or removes each one before anything is saved."),
   next_action: own("next_action_card", "A step your team dismissed stays off the card for 30 days, and the next card for the brand reads what was done, answered, dismissed with its reason or left untouched."),
@@ -514,6 +520,8 @@ export const LOOP_RULES = {
   articleShownChars: 1600,
   /** Each side of a What's new draft's changed lines shown to the learner fits in 1,200 characters, about three lines, so 12 drafts fit one call. */
   whatsNewShownChars: 1200,
+  /** Each side of a Work task or Log note Vizzy wrote, shown to the learner where the team changed it, fits in 800 characters: a title and a few sentences. */
+  workShownChars: 800,
   /** A learning from edits stands only when at least 2 of the drafts shown bear it out, so one odd edit never becomes a rule. */
   learningPairs: 2,
   /** A learned rule fits in 200 characters, so each one stays a short instruction a person can read at a glance. */

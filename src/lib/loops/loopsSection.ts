@@ -288,6 +288,7 @@ const ROW_NOTES: Record<string, string> = {
   [IMAGE_POOL]: `the ${POOL_KINDS} image kinds`,
   edit_mode: "Memory Bank, learns its own way",
   content_write: "LinkedIn and X posts, learns its own way",
+  vizzy_chat: "Work task suggestions and Log notes",
 };
 
 /** A plan feature a row needs before it can be made at all, so a plan without it never reaches Stamped: that is the plan, not a stall. */

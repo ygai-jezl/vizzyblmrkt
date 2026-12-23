@@ -1,3 +1,6 @@
+import { isLoopsEnabled } from "@/lib/loops/flags";
+import { LOOP_SWITCHES } from "@/lib/loops/switches";
+
 /**
  * Work (ADR-0020): one list of tasks across the organisation's brands and regions, and a daily
  * log. Off = nothing changes: no Work in the sidebar or ⌘K, no Work sections in Review, and the
@@ -18,6 +21,16 @@ export function isWorkEnabled(): boolean {
  */
 export function isWorkVizzyEnabled(): boolean {
   return isWorkEnabled() && process.env.WORK_VIZZY_ENABLED === "true";
+}
+
+/**
+ * Work draft learning (WORK_DRAFT_LEARNING_ENABLED, Work task 55): learnings from how the team
+ * changed the tasks Vizzy suggested and the Log notes it drafted, which Vizzy reads with get_work
+ * and follows when it writes the next ones. It needs Vizzy's Work tools and LOOPS_ENABLED, which
+ * counts what Vizzy makes. Off: Vizzy writes as before.
+ */
+export function isWorkDraftLearningOn(): boolean {
+  return isWorkVizzyEnabled() && isLoopsEnabled() && LOOP_SWITCHES.WORK_DRAFT_LEARNING_ENABLED();
 }
 
 /**

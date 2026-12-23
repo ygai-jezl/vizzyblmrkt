@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { createRaiseDoc, readRaiseDoc } from "./store";
-import { SCRIPT_BANDS, deckForScript, scriptFromAnswer, scriptPrompt, scriptWords, sentencesOf, wordFigures, writeScript, type ScriptDeps } from "./scripts";
+import { SCRIPT_BANDS, deckForScript, scriptFromAnswer, scriptNounOf, scriptPrompt, scriptWords, sentencesOf, wordFigures, writeScript, type ScriptDeps } from "./scripts";
 import { renderText } from "./text";
 import { ACME, FERNHILL, NOW, block, slide } from "./testing/fixtures";
 import type { RaiseDoc, Slide } from "./types";
@@ -55,6 +55,19 @@ describe("the deck as the prompt reads it", () => {
     expect(d.slides).toContain("Slide 3 (Traction): {{N1}} people joined in 10 weeks");
     expect(d.slides).toContain("Notes: Growth was {{N2}} last month.");
     expect(d.numbers).toContain("N1: 1,240 people · People on your launches, 10 weeks to 26 Nov · Seen by YouGrow, 26 Nov · slide 3");
+  });
+
+  it("gives a number with no noun of its own the registry's noun, never its name", () => {
+    // An older deck's block kept no noun: the dev check heard its name said as one ("13 Total sign-ups").
+    const older = block({ id: "mb_signups2", meaning: "waitlistSignups", display: "13", value: 13, name: "Total sign-ups", periodWords: "12 weeks to 26 Nov" });
+    expect(older.noun).toBeUndefined();
+    expect(scriptNounOf(older)).toBe("sign-ups");
+    const d = deckForScript(deckDoc({ current: { title: "Acme", slides: [slide({ id: "sl_traction", section: "traction", headline: "{{mb_signups2}} so far", blocks: [older] })] } }), NOW);
+    expect(d.numbers).toContain("N1: 13 sign-ups · Total sign-ups, 12 weeks to 26 Nov");
+    // Its own noun wins; a share and a typed number have none.
+    expect(scriptNounOf(signups)).toBe("people");
+    expect(scriptNounOf(growth)).toBeNull();
+    expect(scriptNounOf(block({ meaning: "typed", noun: undefined }))).toBeNull();
   });
 
   it("fences the deck's words and keeps the figures its words state", () => {
@@ -203,7 +216,7 @@ describe("writing a script", () => {
     const r = await writeScript(ACME, d, { minutes: 1, by: "usr_admin" }, deps());
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.value.script).toMatchObject({ minutes: 1, fromVersion: 1, by: "usr_admin", made: { promptId: "raise.pitch_script", version: 1 } });
+    expect(r.value.script).toMatchObject({ minutes: 1, fromVersion: 1, by: "usr_admin", made: { promptId: "raise.pitch_script", version: 2 } });
     expect(r.value.script.words).toBe(scriptWords(r.value.script.parts, r.value.script.blocks));
     expect((await readRaiseDoc(ACME, d.id, { db }))!.scripts).toEqual([r.value.script]);
     expect(generate).toHaveBeenCalledTimes(1);

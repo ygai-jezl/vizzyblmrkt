@@ -173,7 +173,18 @@ def test_newsletter_questions_go_to_get_newsletter_not_audience_counts_or_conten
     assert "Reading the brand's newsletter (who gets it, what's in this week's issue, whether it went out) is not this: call `get_newsletter` yourself." in content
     for ask in ('"who gets our newsletter?"', '"what\'s in this week\'s issue?"', '"did the newsletter go out?"'):
         assert ask in newsletter
+    assert "call `get_newsletter` first and answer from it" in newsletter
+    # Asked plainly, the model still took get_audience_counts: the short list of what Vizzy does,
+    # above the routing lines, named people counts and not the newsletter. It names both now.
+    role = ROOT_SYSTEM_INSTRUCTION.split("\n# Your role\n", 1)[1].split("You orchestrate specialist sub-agents and tools", 1)[0]
+    can = [line for line in role.split("\n") if line.startswith("- **")]
+    people = [line for line in can if line.startswith("- **People counts**")]
+    news = [line for line in can if line.startswith("- **Newsletter**")]
+    assert len(people) == 1 and len(news) == 1
+    assert can.index(news[0]) == can.index(people[0]) + 1
+    assert "(only the lists ticked in its Settings, not everyone who can be emailed)" in news[0]
+    assert "read with `get_newsletter`" in news[0]
     # House style, and no digit joins the numbers every answer may repeat.
-    for line in (audience, newsletter, content):
+    for line in (audience, newsletter, content, news[0]):
         assert "\N{EM DASH}" not in line and "\N{EN DASH}" not in line and " - " not in line
         assert re.search(r"\d", line) is None

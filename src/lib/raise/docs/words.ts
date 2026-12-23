@@ -729,6 +729,9 @@ export const CHAT_WORDS = {
   languagesOffered: (names: readonly string[]) => `decks here can be in ${orList(names)}. An admin adds another language in Settings › General › Languages`,
   cta: "Open deck",
   /** RAISE_REASONS_ENABLED: a fund's deck made from chat. */
+  /** RAISE_SCRIPTS_ENABLED: a pitch script written from chat. */
+  scripted: (minutes: 1 | 3, words: number, version: number) =>
+    `Wrote the ${minutes === 1 ? "1 minute" : "3 minute"} pitch script, ${words} words, from version ${version}. It is on the deck's Talk track tab, to open, copy and rehearse.`,
   copied: (fund: string, n: number) => `Made a deck for ${fund} from the main deck, version ${n}, in the brand's default look. Read the fund with fund_read, then tune the cover, the ask and the slides about their stage and sectors with revise_raise_doc, putting the fund's fields you use in each ask and nothing else about the fund.`,
 } as const;
 

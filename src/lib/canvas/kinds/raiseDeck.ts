@@ -5,26 +5,29 @@ import { DRAFT_LIMIT, NUMBERS_LIMIT, REVISE_LIMIT, SAVE_LIMIT, canUseRaiseKit, o
 import { deckChecks } from "@/lib/raise/docs/checks";
 import { clip, draftDeck, type DraftDeps, type Drafted } from "@/lib/raise/docs/draft";
 import { evidenceView } from "@/lib/raise/docs/evidenceView";
-import { isRaiseDeckLanguagesEnabled, isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
+import { isRaiseDeckLanguagesEnabled, isRaiseScriptsEnabled, isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
 import { pickDeckLanguage } from "@/lib/raise/docs/deckLanguages";
 import { deckLanguageName } from "@/lib/raise/docs/language";
 import { kindLabel } from "@/lib/raise/docs/outlines";
 import { raiseDocHref } from "@/lib/raise/docs/paths";
 import { onlyRefresh, parseOps, reviseDeck, type ReviseDeps } from "@/lib/raise/docs/revise";
+import { scriptChecks } from "@/lib/raise/docs/scriptView";
+import { writeScript, type ScriptDeps } from "@/lib/raise/docs/scripts";
 import { copyRaiseDoc, countRaiseDocs, listRaiseDocs, readRaiseDoc, type StoreDeps } from "@/lib/raise/docs/store";
 import { capTableCheck, capTableIssueLines, type CapMatchDeps } from "@/lib/raise/capTableMatch";
 import { defaultLookOf } from "@/lib/raise/docs/looks";
 import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import { getTenantById } from "@/lib/tenant";
 import { closeDeckDraft, recordDeckChange, recordDeckDraft } from "@/lib/agentRecord/deckDrafts";
-import { DECK_AUDIENCES, INVESTOR_STAGES, RAISE_DOC_ID, RAISE_DOC_LIMITS as L, type RaiseDoc } from "@/lib/raise/docs/types";
+import { DECK_AUDIENCES, INVESTOR_STAGES, RAISE_DOC_ID, RAISE_DOC_LIMITS as L, SCRIPT_LIMITS, type RaiseDoc } from "@/lib/raise/docs/types";
 import { CARD_NOTE, CHAT_WORDS } from "@/lib/raise/docs/words";
 import type { CanvasAuthorArgs, CanvasAuthorOutcome, CanvasCard, CanvasKind, CanvasSaved } from "../types";
 
 /**
  * The `raise_deck` canvas kind (VIZZY_RAISE_ENABLED): Vizzy drafts a deck for investors or a pack
  * for lenders from chat (`draft`), and changes one (`revise`), each saved as a new draft version
- * a person opens on Content › Raise kit. Nothing is ever sent, shared or submitted.
+ * a person opens on Content › Raise kit. With RAISE_SCRIPTS_ENABLED it also writes a deck's 1 or 3
+ * minute pitch script (`script`), kept on the deck. Nothing is ever sent, shared or submitted.
  *
  * Admins only, as changing a deck is on its page: a token without a role fails closed. Every
  * draft and revise also asks the brand's plan (brandCanUse raise_kit) and its limits, since each
@@ -36,7 +39,10 @@ const RaiseDeckInput = z.object({
   scope: z
     .object({ kind: z.literal("raise_deck").optional(), docId: z.string().regex(RAISE_DOC_ID).nullish() })
     .optional(),
-  mode: z.enum(["draft", "revise", "copy"]),
+  mode: z.enum(["draft", "revise", "copy", "script"]),
+  /** script (RAISE_SCRIPTS_ENABLED): which length, and what the person asked for in their words. */
+  minutes: z.union([z.literal(1), z.literal(3)]).optional(),
+  ask: z.string().trim().max(SCRIPT_LIMITS.ask).optional(),
   /** copy (RAISE_REASONS_ENABLED): the fund a deck is made for, and its company record. */
   fund: z.string().trim().min(1).max(L.fundName).optional(),
   companyId: z.string().trim().max(128).optional(),
@@ -61,6 +67,7 @@ export interface RaiseDeckDeps extends StoreDeps {
   limited?: (ctx: TenantContext, limit: RateLimitConfig) => Promise<boolean>;
   /** The cap table match's read for a copy's title (tests pass their own). */
   capTable?: CapMatchDeps;
+  script?: Omit<ScriptDeps, keyof StoreDeps>;
 }
 
 const refused = (status: number, error: string, issues?: unknown[]): CanvasAuthorOutcome => ({ ok: false, status, error, ...(issues?.length ? { issues } : {}) });
@@ -131,13 +138,15 @@ export async function authorRaiseDeck({ ctx, input, brief }: CanvasAuthorArgs, d
   if (req.mode === "revise" && !req.ops) return refused(400, "invalid_input", ["ops: at least one change"]);
   if (req.mode === "copy" && !isRaiseReasonsEnabled()) return refused(503, "unavailable");
   if (req.mode === "copy" && (!req.fund || !req.scope?.docId)) return refused(400, "invalid_input", ["fund and scope.docId: the deck to copy and the fund it is for"]);
+  if (req.mode === "script" && !isRaiseScriptsEnabled()) return refused(503, "unavailable");
+  if (req.mode === "script" && !req.minutes) return refused(400, "invalid_input", ["minutes: 1 or 3"]);
   // Slides are named by their place in the version Vizzy read: without it, a slide number could
   // land on a different slide after someone moved them. Only a refresh names no slide.
   if (req.mode === "revise" && req.baseVersion === undefined && !onlyRefresh(req.ops ?? [])) {
     return refused(400, "invalid_input", ["baseVersion: read the deck first"]);
   }
   if (!(await canUseRaiseKit(ctx, deps))) return refused(403, "not_included");
-  const limit = req.mode === "draft" ? DRAFT_LIMIT : req.mode === "copy" ? SAVE_LIMIT : onlyRefresh(req.ops ?? []) ? NUMBERS_LIMIT : REVISE_LIMIT;
+  const limit = req.mode === "draft" ? DRAFT_LIMIT : req.mode === "copy" ? SAVE_LIMIT : req.mode === "script" ? REVISE_LIMIT : onlyRefresh(req.ops ?? []) ? NUMBERS_LIMIT : REVISE_LIMIT;
   if (await overLimit(ctx, limit, deps)) return refused(429, "rate_limited");
 
   if (req.mode === "copy") {
@@ -171,6 +180,18 @@ export async function authorRaiseDeck({ ctx, input, brief }: CanvasAuthorArgs, d
     await recordDeckDraft(ctx, doc, { db: deps.db });
     const first = CHAT_WORDS.drafted(doc.current.slides.length, kindLabel(doc.audience, doc.stage));
     return saved(doc, [first, ...(drafted ? [] : [CHAT_WORDS.outlineOnly]), statusLine(doc, menu, deps.now?.() ?? new Date())].join(" "), warnings, "none", capNotice);
+  }
+
+  if (req.mode === "script") {
+    // The deck in view, or the newest. A script is kept on the deck and leaves its version alone.
+    const docId = req.scope?.docId ?? (await listRaiseDocs(ctx, deps))[0]?.id;
+    const doc = docId ? await readRaiseDoc(ctx, docId, deps) : null;
+    if (!doc) return refused(404, "doc_not_found");
+    const r = await writeScript(ctx, doc, { minutes: req.minutes!, ask: req.ask || null, by: "vizzy" }, { db: deps.db, now: deps.now, ...deps.script });
+    if (!r.ok) return refused(r.status, r.error);
+    const { doc: next, script } = r.value;
+    // Counted made where it is saved (writeScript), so `none` here.
+    return saved(next, CHAT_WORDS.scripted(script.minutes, script.words, script.fromVersion), scriptChecks(script, next, script.words), "none");
   }
 
   const ops = parseOps(req.ops!);

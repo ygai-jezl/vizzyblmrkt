@@ -344,3 +344,71 @@ describe("the summary after a draft (RAISE_NUMBERS_ENABLED)", () => {
     expect(statusLine(doc)).not.toContain("Missing:");
   });
 });
+
+describe("writing a pitch script from chat (RAISE_SCRIPTS_ENABLED)", () => {
+  const scriptAnswer = JSON.stringify({
+    parts: [
+      { key: "hook", text: "Small teams lose a day a week to busywork.", slides: [2] },
+      { key: "proof", text: "{{N1}} sign-ups so far.", slides: [4] },
+      { key: "ask", text: "We are raising a pre-seed round.", slides: [10] },
+    ],
+  });
+  let scriptGen: ReturnType<typeof vi.fn>;
+  const write = (input: Record<string, unknown>, ctx: TenantContext = ACME) =>
+    authorRaiseDeck(
+      { ctx, input: { kind: "raise_deck", action: "save_draft", mode: "script", ...input }, brief: "", made: LOOPS_OFF },
+      { ...deps(), script: { generate: scriptGen as never, loadTenant: async () => null } },
+    );
+
+  beforeEach(() => {
+    vi.stubEnv("RAISE_SCRIPTS_ENABLED", "true");
+    scriptGen = vi.fn(async () => scriptAnswer);
+  });
+
+  it("is unavailable with its switch off, and for admins only", async () => {
+    const d = await deck();
+    vi.stubEnv("RAISE_SCRIPTS_ENABLED", "false");
+    expect(await write({ minutes: 1, scope: { docId: d.id } })).toMatchObject({ ok: false, status: 503, error: "unavailable" });
+    vi.stubEnv("RAISE_SCRIPTS_ENABLED", "true");
+    expect(await write({ minutes: 1, scope: { docId: d.id } }, ACME_MEMBER)).toMatchObject({ ok: false, status: 403, error: "forbidden" });
+    expect(scriptGen).not.toHaveBeenCalled();
+  });
+
+  it("needs a length, the brand's plan and room in the revise limit", async () => {
+    const d = await deck();
+    expect(await write({ scope: { docId: d.id } })).toMatchObject({ ok: false, status: 400 });
+    expect(await write({ minutes: 2, scope: { docId: d.id } })).toMatchObject({ ok: false, status: 400 });
+    granted = false;
+    expect(await write({ minutes: 1, scope: { docId: d.id } })).toMatchObject({ ok: false, status: 403, error: "not_included" });
+    granted = true;
+    over = "raise_revise";
+    expect(await write({ minutes: 1, scope: { docId: d.id } })).toMatchObject({ ok: false, status: 429 });
+    expect(limited.at(-1)).toBe("raise_revise");
+    expect(scriptGen).not.toHaveBeenCalled();
+  });
+
+  it("writes on the deck in view, keeps it on the deck, and says where to find it", async () => {
+    const d = await deck();
+    const r = await write({ minutes: 1, ask: "Lead with the busywork", scope: { docId: d.id } });
+    expect(r).toMatchObject({ ok: true, id: d.id, saved: "none" });
+    if (!r.ok) return;
+    expect(r.summary).toMatch(/^Wrote the 1 minute pitch script, \d+ words, from version 1\. It is on the deck's Talk track tab/);
+    const saved = (await readRaiseDoc(ACME, d.id, { db }))!;
+    expect(saved.version).toBe(1);
+    expect(saved.scripts?.[0]).toMatchObject({ minutes: 1, by: "vizzy", fromVersion: 1 });
+    expect(saved.scripts?.[0]?.blocks.map((b) => b.id)).toEqual(["mb_aaaaaaaa"]);
+    expect(scriptGen.mock.calls[0]![0]).toContain("Lead with the busywork");
+  });
+
+  it("works on the newest deck when none is in view, and never finds another brand's", async () => {
+    const d = await deck();
+    expect(await write({ minutes: 3 })).toMatchObject({ ok: true, id: d.id });
+    expect(await write({ minutes: 1, scope: { docId: d.id } }, FERNHILL)).toMatchObject({ ok: false, status: 404, error: "doc_not_found" });
+  });
+
+  it("says so when it couldn't write one", async () => {
+    const d = await deck();
+    scriptGen.mockRejectedValueOnce(new Error("timeout"));
+    expect(await write({ minutes: 1, scope: { docId: d.id } })).toMatchObject({ ok: false, status: 502, error: "not_written" });
+  });
+});

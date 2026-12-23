@@ -3,7 +3,7 @@ import { CLAIMS_SHOWN, claimsIn } from "./claims";
 import { TERMS_RE } from "./checks";
 import { DASH_IS_GRAMMAR, deckLanguage, deckLanguageName, readsNotesNumbers } from "./language";
 import { isOver } from "./present";
-import { clock, countWords, renderText, talkSeconds } from "./text";
+import { clock, countWords, renderText, talkSeconds, tokenIdsIn } from "./text";
 import type { DeckAudience, MetricBlock, PitchScript, ScriptMinutes, ScriptPartKey, Slide } from "./types";
 import { CHECK_WORDS, PRESENT_WORDS, SCRIPT_PART_LABEL, SCRIPT_WORDS, SECTION_LABEL } from "./words";
 
@@ -59,7 +59,13 @@ export function scriptChecks(script: Pick<PitchScript, "minutes" | "parts" | "bl
   if (words > band.max) out.push(SCRIPT_WORDS.checks.long(words, band.max, script.minutes));
   const said = script.parts.map((p) => renderText(p.text, script.blocks)).join("\n");
   if (lang === "en") {
-    for (const c of claimsIn({ headline: "", points: script.parts.map((p) => p.text), blocks: script.blocks }).slice(0, CLAIMS_SHOWN)) out.push(ofScript(c.message));
+    // Part by part, each against the numbers it names, as a deck is checked slide by slide; one message a rule.
+    const seen = new Set<string>();
+    const claims = script.parts.flatMap((p) => {
+      const ids = new Set(tokenIdsIn(p.text));
+      return claimsIn({ headline: "", points: [p.text], blocks: script.blocks.filter((b) => ids.has(b.id)) });
+    });
+    for (const c of claims.filter((c) => !seen.has(c.rule) && seen.add(c.rule)).slice(0, CLAIMS_SHOWN)) out.push(ofScript(c.message));
     if (deck.audience === "investor" && TERMS_RE.test(said)) out.push(SCRIPT_WORDS.checks.terms);
   } else if (!readsNotesNumbers(lang)) {
     out.push(SCRIPT_WORDS.checks.figuresUnread(deckLanguageName(lang)));

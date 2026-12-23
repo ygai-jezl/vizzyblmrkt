@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { signCanvasContext } from "@/lib/canvas/auth";
 import { EVIDENCE_NOTE, agentRaiseDocs, agentRaiseEvidence, numberOut, raiseAgentGate } from "./agentApi";
-import { createRaiseDoc, recordDeckExport } from "./store";
+import { createRaiseDoc, recordDeckExport, saveRaiseVersion, saveScript } from "./store";
 import { slidesFileUrl } from "./types";
 import { seedStripe, stripeCatalog, stripeLive } from "@/lib/connectors/testing/stripeMonths";
 import { typedBlock } from "./metrics";
@@ -221,5 +221,37 @@ describe("a number's windows for Vizzy, with a tool's month rows (CONNECTOR_MONT
     expect(off).toMatchObject({ grains: ["total"] });
     expect(off).not.toHaveProperty("windows");
     expect(off).not.toHaveProperty("chartMonths");
+  });
+});
+
+describe("a deck's pitch scripts for Vizzy (RAISE_SCRIPTS_ENABLED)", () => {
+  const script = (fromVersion: number) => ({
+    minutes: 1 as const,
+    fromVersion,
+    parts: [
+      { key: "hook" as const, text: "Small teams lose a day a week to busywork.", slideIds: [] },
+      { key: "proof" as const, text: "{{mb_aaaaaaaa}} sign-ups so far.", slideIds: [] },
+    ],
+    blocks: [block()],
+    words: 140,
+    at: NOW.toISOString(),
+    by: "vizzy",
+  });
+
+  it("reads each script with its words filled in, and whether the deck moved on since; none while off", async () => {
+    const doc = await make();
+    const kept = await saveScript(ACME, doc.id, script(1), { db, now: () => NOW });
+    expect(kept.ok).toBe(true);
+    const off = (await agentRaiseDocs(ACME, doc.id, deps())).body as { doc: Record<string, unknown> };
+    expect(off.doc).not.toHaveProperty("scripts");
+    vi.stubEnv("RAISE_SCRIPTS_ENABLED", "true");
+    const on = (await agentRaiseDocs(ACME, doc.id, deps())).body as { doc: { scripts: Array<Record<string, unknown>> } };
+    expect(on.doc.scripts).toEqual([
+      { minutes: 1, fromVersion: 1, stale: false, words: 140, seconds: 56, text: "Small teams lose a day a week to busywork.\n\n4,310 sign-ups so far.", checks: [], by: "Vizzy", at: NOW.toISOString() },
+    ]);
+    const next = await saveRaiseVersion(ACME, doc.id, { baseVersion: 1, slides: doc.current.slides, title: "Acme pre-seed, again", note: "Retitled.", by: "usr_admin" }, { db, now: () => NOW });
+    expect(next.ok).toBe(true);
+    const moved = (await agentRaiseDocs(ACME, doc.id, deps())).body as { doc: { scripts: Array<{ stale: boolean }> } };
+    expect(moved.doc.scripts[0]!.stale).toBe(true);
   });
 });

@@ -90,6 +90,16 @@ describe("a script's checks", () => {
     expect(checks[0]).toMatch(/^This script says/);
   });
 
+  it("checks each part against the numbers it names, as a deck checks each slide", () => {
+    const s = script({
+      parts: [
+        { key: "hook", text: "Small teams lose a day a week to busywork.", slideIds: [] },
+        { key: "proof", text: "{{mb_signups1}} people joined in 10 weeks.", slideIds: [] },
+      ],
+    });
+    expect(scriptChecks(s, deck(), 140)).toEqual([]);
+  });
+
   it("names terms only in an investor deck", () => {
     const s = script({ parts: [{ key: "ask", text: "We are raising at a $5,000,000 valuation.", slideIds: [] }], blocks: [] });
     expect(scriptChecks(s, deck(), 140)).toContain(SCRIPT_WORDS.checks.terms);

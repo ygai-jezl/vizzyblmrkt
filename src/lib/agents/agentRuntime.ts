@@ -148,6 +148,11 @@ export function contextEnvelope(
      */
     raiseDeckLanguages?: string | null;
     /**
+     * Pitch scripts (RAISE_SCRIPTS_ENABLED, with Vizzy's deck tools on): "1", or "" so a chat that had
+     * it loses it. Raise Ops writes a deck's pitch script only on "1".
+     */
+    raiseScripts?: string | null;
+    /**
      * Idea pages for this brand (VIZZY_SITES_ENABLED and its site_build grant): "1", or "" without the
      * grant so a chat that had it loses it. Nothing while the switch is off, as "" would tell Vizzy the
      * plan leaves pages out: a chat that had "1" keeps the tools, and the route answers unavailable.
@@ -188,6 +193,7 @@ export function contextEnvelope(
   if (typeof extras?.raiseApplications === "string" && /^1?$/.test(extras.raiseApplications)) payload.raiseApplications = extras.raiseApplications;
   if (typeof extras?.raiseCapTable === "string" && /^1?$/.test(extras.raiseCapTable)) payload.raiseCapTable = extras.raiseCapTable;
   if (typeof extras?.raiseDeckLanguages === "string" && /^1?$/.test(extras.raiseDeckLanguages)) payload.raiseDeckLanguages = extras.raiseDeckLanguages;
+  if (typeof extras?.raiseScripts === "string" && /^1?$/.test(extras.raiseScripts)) payload.raiseScripts = extras.raiseScripts;
   if (typeof extras?.sitePages === "string" && /^1?$/.test(extras.sitePages)) payload.sitePages = extras.sitePages;
   // Kept when empty too ("" = no profile any more); anything but digits is never sent.
   if (typeof extras?.profileRev === "string" && /^\d{0,12}$/.test(extras.profileRev)) payload.profileRev = extras.profileRev;

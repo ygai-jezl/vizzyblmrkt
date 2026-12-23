@@ -45,6 +45,10 @@ import { enqueueEmailJob } from "./jobs";
 import { recordEmailEvent } from "./events";
 import { renderMergeVars } from "./mergeVars";
 import { resolveProductName } from "@/lib/types/campaign";
+import type { AudienceMode, Broadcast } from "@/lib/types/broadcast";
+import { workspaceKind } from "@/lib/types/workspace";
+import { newsletterLaunchIds, syncNewsletterTag } from "@/lib/newsletter/audience";
+import type { ResolvedMailchimpConfig } from "@/lib/mailchimp/types";
 import {
   offboardingEmail,
   defaultOffboardingSubject,
@@ -418,7 +422,7 @@ export async function processEmailJobsForAllTenants(
  */
 export async function broadcastAudienceProblem(
   ctx: TenantContext,
-  b: { audienceMode?: "launch" | "weekly" | null },
+  b: { audienceMode?: AudienceMode | null },
   campaignId: string,
 ): Promise<string | null> {
   const tenant = await getTenantById(ctx.tenantId).catch(() => null);
@@ -433,7 +437,7 @@ export async function broadcastAudienceProblem(
 }
 
 export function broadcastAudienceTag(
-  audienceMode: "launch" | "weekly" | null | undefined,
+  audienceMode: AudienceMode | null | undefined,
   campaignId: string,
 ): string {
   return audienceMode === "weekly" ? weeklyTag(campaignId) : campaignTag(campaignId);
@@ -449,7 +453,9 @@ async function processBroadcastJob(
   const b = await repo.getById(broadcastId);
   if (!b) throw new Error("broadcast_not_found");
   if (b.status === "sent") return; // idempotent re-run
-  const campaign = await forTenant(ctx, db).campaigns.getById(b.campaignId);
+  // The brand's newsletter goes to its own tag, not one launch's (Work task 57).
+  if (b.audienceMode === "newsletter") return processNewsletterBroadcast(ctx, b, db);
+  const campaign = b.campaignId ? await forTenant(ctx, db).campaigns.getById(b.campaignId) : null;
   if (!campaign) throw new Error("campaign_not_found");
   // Archived (closed) launch: don't dispatch queued broadcasts. Skip WITHOUT
   // throwing — a throw would burn retries and eventually park the job as
@@ -493,12 +499,7 @@ async function processBroadcastJob(
     // carries the brand's stop tag, and the broadcast goes to the launch's tag AND NOT that one. The
     // tag is made (empty) when nobody carries it yet, and a lookup that fails throws so the job
     // retries: a broadcast never goes without the exclusion while the check is on.
-    let excludeSegmentId: number | undefined;
-    if (isConsentCheckEnabled()) {
-      const stopSegment = await ensureTagSegment(cfg.config, stopTag(ctx.tenantId));
-      if (!stopSegment.ok || stopSegment.data == null) throw new Error(`stop_tag:${stopSegment.reason ?? "unreadable"}`);
-      excludeSegmentId = stopSegment.data;
-    }
+    const excludeSegmentId = await stopExclusion(ctx, cfg.config);
     const compiled = compileBroadcast(
       { subject: b.subject, body: b.body, heroImageUrl: b.heroImageUrl ?? null },
       campaign,
@@ -529,8 +530,27 @@ async function processBroadcastJob(
     if (!content.ok) throw new Error(`set_content:${content.reason}`);
   }
 
+  await dispatchCampaign(ctx, cfg.config, broadcastId, mcId, db);
+}
+
+/**
+ * With the consent check on (CONSENT_CHECK_ENABLED, decision 7): everyone the record stops carries
+ * the brand's stop tag, and a broadcast goes to its audience AND NOT that one. The tag is made
+ * (empty) when nobody carries it yet, and a lookup that fails throws so the job retries: a
+ * broadcast never goes without the exclusion while the check is on.
+ */
+async function stopExclusion(ctx: TenantContext, cfg: ResolvedMailchimpConfig): Promise<number | undefined> {
+  if (!isConsentCheckEnabled()) return undefined;
+  const stopSegment = await ensureTagSegment(cfg, stopTag(ctx.tenantId));
+  if (!stopSegment.ok || stopSegment.data == null) throw new Error(`stop_tag:${stopSegment.reason ?? "unreadable"}`);
+  return stopSegment.data;
+}
+
+/** Send a broadcast's Mailchimp campaign once, and mark it sent. */
+async function dispatchCampaign(ctx: TenantContext, cfg: ResolvedMailchimpConfig, broadcastId: string, mcId: string, db?: FirestoreLike): Promise<void> {
+  const repo = forTenant(ctx, db).broadcasts;
   // Don't re-dispatch a campaign MailChimp already sent (interrupted retry).
-  const mcStatus = await getCampaignStatus(cfg.config, mcId);
+  const mcStatus = await getCampaignStatus(cfg, mcId);
   if (mcStatus && ["sent", "sending", "schedule"].includes(mcStatus)) {
     await repo.update(broadcastId, {
       status: "sent",
@@ -540,7 +560,7 @@ async function processBroadcastJob(
     return;
   }
 
-  const sent = await sendCampaign(cfg.config, mcId);
+  const sent = await sendCampaign(cfg, mcId);
   if (!sent.ok) throw new Error(`send:${sent.reason}`);
 
   await repo.update(broadcastId, {
@@ -548,6 +568,53 @@ async function processBroadcastJob(
     sentAt: new Date().toISOString(),
     lastError: null,
   });
+}
+
+/**
+ * An issue of the brand's newsletter (NEWSLETTER_ONE_PER_BRAND_ENABLED, Work task 57): the brand's
+ * newsletter tag is rebuilt from the launches ticked in Settings, then the campaign goes to that tag
+ * minus the stop tag, so someone on two lists gets one copy. A newsletter that is gone or archived
+ * fails it without retries; nothing ticked or nobody on the lists refuses it, never a wider send.
+ */
+async function processNewsletterBroadcast(ctx: TenantContext, b: Broadcast, db?: FirestoreLike): Promise<void> {
+  const repo = forTenant(ctx, db).broadcasts;
+  const ws = b.newsletterId ? await forTenant(ctx, db).workspaces.getById(b.newsletterId) : null;
+  if (!ws || ws.archivedAt || workspaceKind(ws) !== "newsletter") {
+    await repo.update(b.id, { status: "failed", lastError: "newsletter_missing", scheduledAt: null });
+    return;
+  }
+  const tenant = await getTenantById(ctx.tenantId, db).catch(() => null);
+  const cfg = resolveMailchimpConfig(tenant);
+  if (!cfg.ok) throw new Error(`mailchimp_config:${cfg.reason}`);
+
+  let mcId = b.mailchimpCampaignId ?? null;
+  if (!mcId) {
+    const lists = await newsletterLaunchIds(ctx, ws, db);
+    const audience = await syncNewsletterTag(cfg.config, ctx.tenantId, lists);
+    if (!audience.ok) throw new Error(audience.reason === "unreadable" ? "newsletter_audience:unreadable" : `newsletter_${audience.reason}`);
+    const excludeSegmentId = await stopExclusion(ctx, cfg.config);
+    const compiled = compileBroadcast(
+      { subject: b.subject, body: b.body, heroImageUrl: b.heroImageUrl ?? null },
+      { waitlistName: ws.name, productName: ws.name },
+      broadcastFooterValues(tenant, null),
+      resolveEmailStyle(tenant),
+    );
+    const sender = resolveSender(tenant, null);
+    const created = await createCampaign(cfg.config, {
+      subject: compiled.subject,
+      title: `${ws.name}: ${b.name}`,
+      fromName: sender.fromName ?? (tenant?.tenantName || ws.name),
+      replyTo: sender.replyTo ?? replyToAddress(),
+      segmentId: audience.segmentId,
+      ...(excludeSegmentId != null ? { excludeSegmentId } : {}),
+    });
+    if (!created.ok || !created.data?.id) throw new Error(`create_campaign:${created.reason ?? "no_id"}`);
+    mcId = created.data.id;
+    await repo.update(b.id, { status: "sending", mailchimpCampaignId: mcId, campaignIds: lists });
+    const content = await setCampaignContent(cfg.config, mcId, compiled.html);
+    if (!content.ok) throw new Error(`set_content:${content.reason}`);
+  }
+  await dispatchCampaign(ctx, cfg.config, b.id, mcId, db);
 }
 
 // ---- Journey step (per-recipient, Mandrill) -------------------------------

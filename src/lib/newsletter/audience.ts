@@ -1,6 +1,12 @@
-import { changeSegmentMembers, ensureTagSegment, lookupTagSegment, segmentMembers } from "@/lib/mailchimp/client";
+import { changeSegmentMembers, ensureTagSegment, lookupTagSegment, segmentMembers, tagSizes } from "@/lib/mailchimp/client";
 import { weeklyTag } from "@/lib/mailchimp/sync";
+import { resolveMailchimpConfig } from "@/lib/mailchimp/config";
 import type { ResolvedMailchimpConfig } from "@/lib/mailchimp/types";
+import { forTenant, getTenantById } from "@/lib/tenant";
+import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
+import type { Tenant } from "@/lib/types/tenant";
+import type { Workspace } from "@/lib/types/workspace";
+import { normalizeNewsletterSettings } from "./settings";
 
 /**
  * Who gets the brand's newsletter (Work task 57). Mailchimp can't send to "anyone on any of these
@@ -68,4 +74,35 @@ export async function syncNewsletterTag(
     console.error("[newsletter] rebuilding the newsletter tag failed", err);
     return { ok: false, reason: "unreadable" };
   }
+}
+
+/** The launches ticked in the newsletter's Settings that are still the brand's, in the order saved. */
+export async function newsletterLaunchIds(ctx: TenantContext, ws: Pick<Workspace, "newsletter">, db?: FirestoreLike): Promise<string[]> {
+  const ticked = normalizeNewsletterSettings(ws.newsletter).lists;
+  if (!ticked.length) return [];
+  const campaigns = await forTenant(ctx, db).campaigns.find({ limit: 500 });
+  const mine = new Set(campaigns.filter((c) => !c.linkOnly).map((c) => c.id));
+  return ticked.filter((id) => mine.has(id));
+}
+
+export interface ProblemDeps {
+  db?: FirestoreLike;
+  loadTenant?: (id: string) => Promise<Tenant | null>;
+  sizes?: typeof tagSizes;
+}
+
+/**
+ * The order guard for the newsletter: would a send find anyone? Nothing ticked, or nobody on the
+ * ticked lists yet, refuse now rather than at send time. A Mailchimp outage reads as fine: the
+ * worker still refuses safely later.
+ */
+export async function newsletterAudienceProblem(ctx: TenantContext, ws: Pick<Workspace, "newsletter">, deps: ProblemDeps = {}): Promise<string | null> {
+  const tenant = await (deps.loadTenant ?? ((id: string) => getTenantById(id, deps.db)))(ctx.tenantId).catch(() => null);
+  const cfg = resolveMailchimpConfig(tenant);
+  if (!cfg.ok) return `mailchimp_config:${cfg.reason}`;
+  const lists = await newsletterLaunchIds(ctx, ws, deps.db);
+  if (!lists.length) return "newsletter_no_lists";
+  const read = await (deps.sizes ?? tagSizes)(cfg.config, lists.map(weeklyTag)).catch(() => null);
+  if (!read || !read.ok) return null;
+  return Object.values(read.sizes).some((n) => n > 0) ? null : "newsletter_nobody";
 }

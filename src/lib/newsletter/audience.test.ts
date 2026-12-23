@@ -1,5 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
-import { newsletterTag, syncNewsletterTag, type AudienceClient } from "./audience";
+
+const mcConfig = vi.hoisted(() => ({ ok: true }));
+vi.mock("@/lib/mailchimp/config", async (orig) => ({
+  ...(await orig<typeof import("@/lib/mailchimp/config")>()),
+  resolveMailchimpConfig: () =>
+    mcConfig.ok
+      ? { ok: true, config: { apiKey: "made-up-test-key-us21", serverPrefix: "us21", audienceId: "abc123", source: "shared" } }
+      : { ok: false, reason: "shared_not_configured" },
+}));
+
+import { newsletterAudienceProblem, newsletterLaunchIds, newsletterTag, syncNewsletterTag, type AudienceClient } from "./audience";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import type { TenantContext } from "@/lib/tenant/types";
 
 const CFG = { apiKey: "made-up-test-key-us21", serverPrefix: "us21", audienceId: "abc123", source: "shared" as const };
 
@@ -71,5 +83,32 @@ describe("the newsletter's audience", () => {
   it("keeps each brand's tag apart", async () => {
     expect(newsletterTag("ten_A")).toBe("newsletter-ten_A");
     expect(newsletterTag("ten_B")).not.toBe(newsletterTag("ten_A"));
+  });
+});
+
+describe("the newsletter's order guard", () => {
+  const ctx = { tenantId: "ten_A", region: "us", source: "idtoken" } as TenantContext;
+  const db = new FakeFirestore();
+  db.seed("campaigns", "cmp_a", { tenantId: "ten_A", waitlistName: "Beta list" });
+  db.seed("campaigns", "cmp_link", { tenantId: "ten_A", waitlistName: "Link", linkOnly: true });
+  db.seed("campaigns", "cmp_b", { tenantId: "ten_B", waitlistName: "Other brand" });
+  const ws = (lists: string[]) => ({ newsletter: { lists } });
+  const loadTenant = async () => null;
+
+  it("reads only the brand's own ticked launches", async () => {
+    expect(await newsletterLaunchIds(ctx, ws(["cmp_a", "cmp_link", "cmp_b", "cmp_gone"]), db)).toEqual(["cmp_a"]);
+  });
+
+  it("says nothing is ticked, nobody is on the lists, or Mailchimp isn't set up", async () => {
+    const empty = vi.fn(async () => ({ ok: true as const, sizes: { "weekly-cmp_a": 0 } }));
+    const some = vi.fn(async () => ({ ok: true as const, sizes: { "weekly-cmp_a": 4 } }));
+    const down = vi.fn(async () => ({ ok: false as const, reason: "down" }));
+    expect(await newsletterAudienceProblem(ctx, ws([]), { db, loadTenant, sizes: some })).toBe("newsletter_no_lists");
+    expect(await newsletterAudienceProblem(ctx, ws(["cmp_a"]), { db, loadTenant, sizes: empty })).toBe("newsletter_nobody");
+    expect(await newsletterAudienceProblem(ctx, ws(["cmp_a"]), { db, loadTenant, sizes: some })).toBeNull();
+    expect(await newsletterAudienceProblem(ctx, ws(["cmp_a"]), { db, loadTenant, sizes: down })).toBeNull();
+    mcConfig.ok = false;
+    expect(await newsletterAudienceProblem(ctx, ws(["cmp_a"]), { db, loadTenant, sizes: some })).toBe("mailchimp_config:shared_not_configured");
+    mcConfig.ok = true;
   });
 });

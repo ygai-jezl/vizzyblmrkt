@@ -30,10 +30,20 @@ function fieldValues(part: Record<string, unknown> | null | undefined): unknown 
   return part && typeof part === "object" ? part[FIELD_VALUES_KEY] : undefined;
 }
 
-/** Whether an acted result says a person changed the draft first: the agent record's `true`, or Work's list of the fields they changed. */
-function editedFirst(result: Record<string, unknown> | null | undefined): boolean {
+/**
+ * The fields whose change is an edit in a scope an edit loop learns words for (Work task 55): a
+ * task's title and description, a note's workstream and note. A pick there (a stage, a state, a
+ * link, the kind of win) counts kept, so the check reads what the loop learns from.
+ */
+const WORD_FIELDS: Readonly<Record<string, readonly string[]>> = { work_task: ["title", "description"], work_log: ["workstream", "note"] };
+
+/** Whether an acted result says a person changed the draft first: the agent record's `true`, or Work's list of the fields they changed (only words, in a scope WORD_FIELDS names). */
+function editedFirst(result: Record<string, unknown> | null | undefined, scope: string | null): boolean {
   const edited = result?.edited;
-  return edited === true || (Array.isArray(edited) && edited.length > 0);
+  if (edited === true) return true;
+  if (!Array.isArray(edited)) return false;
+  const words = scope && Object.hasOwn(WORD_FIELDS, scope) ? WORD_FIELDS[scope]! : null;
+  return words ? edited.some((f) => typeof f === "string" && words.includes(f)) : edited.length > 0;
 }
 
 /**
@@ -41,7 +51,8 @@ function editedFirst(result: Record<string, unknown> | null | undefined): boolea
  * - acted is kept, or edited when the field values it acted on differ from the ones proposed, or
  *   when the result says a person changed the draft first: the agent record's `result.edited`,
  *   from its fingerprint (ADR-0026), or the fields Work's Edit then add or a saved Log draft names
- *   (ADR-0020), where an empty list is kept; a result with other data, such as the new person's id,
+ *   (ADR-0020), where an empty list is kept, and in a Work task or note scope only a change of its
+ *   words counts (WORD_FIELDS); a result with other data, such as the new person's id,
  *   can't say, so it counts kept;
  * - undone is undone;
  * - a person's dismissal is declined, with the why they gave if any (Work's `declined.why`, read as
@@ -53,7 +64,8 @@ function editedFirst(result: Record<string, unknown> | null | undefined): boolea
 export function agentDecisionSignals(before: AgentAction, after: AgentAction): Signals | null {
   if (before.state === after.state) return null;
   if (after.state === "acted") {
-    if (editedFirst(after.result)) return { edited: 1 };
+    const scope = before.made && !("unstamped" in before.made) ? before.made.scope : null;
+    if (editedFirst(after.result, scope)) return { edited: 1 };
     const proposed = fieldValues(before.proposal);
     const acted = fieldValues(after.result);
     const edited = proposed !== undefined && acted !== undefined && stable(proposed) !== stable(acted);

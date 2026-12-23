@@ -140,8 +140,7 @@
         "suggestionsWaiting": [],
         "dismissedLately": [],
         "codingAgentsWaiting": [],
-        "yourKeys": [],
-        "learnedStamps": {}
+        "yourKeys": []
       }
     },
     "GET /api/agent/work?brand=Hearth+and+Crumb": {
@@ -237,8 +236,7 @@
         "suggestionsWaiting": [],
         "dismissedLately": [],
         "codingAgentsWaiting": [],
-        "yourKeys": [],
-        "learnedStamps": {}
+        "yourKeys": []
       }
     },
     "GET /api/agent/work?brand=Ledgerlark&ref=4": {
@@ -279,8 +277,7 @@
           ],
           "plans": [],
           "next": "Write a plan, save it with save_plan (step plan), then ask_plan_approval."
-        },
-        "learnedStamps": {}
+        }
       }
     },
     "GET /api/agent/work?brand=Ledgerlark&status=Done": {
@@ -345,8 +342,7 @@
         "suggestionsWaiting": [],
         "dismissedLately": [],
         "codingAgentsWaiting": [],
-        "yourKeys": [],
-        "learnedStamps": {}
+        "yourKeys": []
       }
     },
     "GET /api/agent/work?brand=Ledgerlark&status=Dropped": {
@@ -411,8 +407,7 @@
         "suggestionsWaiting": [],
         "dismissedLately": [],
         "codingAgentsWaiting": [],
-        "yourKeys": [],
-        "learnedStamps": {}
+        "yourKeys": []
       }
     },
     "GET /api/agent/work?brand=Ledgerlark&status=In+progress": {
@@ -477,8 +472,7 @@
         "suggestionsWaiting": [],
         "dismissedLately": [],
         "codingAgentsWaiting": [],
-        "yourKeys": [],
-        "learnedStamps": {}
+        "yourKeys": []
       }
     },
     "GET /api/agent/work?brand=Ledgerlark&status=To+do": {
@@ -563,8 +557,7 @@
         "suggestionsWaiting": [],
         "dismissedLately": [],
         "codingAgentsWaiting": [],
-        "yourKeys": [],
-        "learnedStamps": {}
+        "yourKeys": []
       }
     },
     "GET /api/agent/work?brand=Ledgerlark&status=Waiting": {
@@ -629,8 +622,7 @@
         "suggestionsWaiting": [],
         "dismissedLately": [],
         "codingAgentsWaiting": [],
-        "yourKeys": [],
-        "learnedStamps": {}
+        "yourKeys": []
       }
     },
     "GET /api/agent/work?brand=Ledgerlark&status=all": {
@@ -715,8 +707,7 @@
         "suggestionsWaiting": [],
         "dismissedLately": [],
         "codingAgentsWaiting": [],
-        "yourKeys": [],
-        "learnedStamps": {}
+        "yourKeys": []
       }
     },
     "GET /api/agent/work?brand=Ledgerlark&status=closed": {
@@ -781,8 +772,7 @@
         "suggestionsWaiting": [],
         "dismissedLately": [],
         "codingAgentsWaiting": [],
-        "yourKeys": [],
-        "learnedStamps": {}
+        "yourKeys": []
       }
     },
     "GET /api/agent/work?brand=Ledgerlark&status=open": {
@@ -867,8 +857,7 @@
         "suggestionsWaiting": [],
         "dismissedLately": [],
         "codingAgentsWaiting": [],
-        "yourKeys": [],
-        "learnedStamps": {}
+        "yourKeys": []
       }
     },
     "GET /api/agent/work?must=1": {
@@ -954,8 +943,7 @@
         "suggestionsWaiting": [],
         "dismissedLately": [],
         "codingAgentsWaiting": [],
-        "yourKeys": [],
-        "learnedStamps": {}
+        "yourKeys": []
       }
     },
     "GET /api/agent/work?ref=1": {
@@ -996,8 +984,7 @@
           ],
           "plans": [],
           "next": "Write a plan, save it with save_plan (step plan), then ask_plan_approval."
-        },
-        "learnedStamps": {}
+        }
       }
     },
     "GET /api/agent/work?ref=2": {
@@ -1038,8 +1025,7 @@
           ],
           "plans": [],
           "next": "Write a plan, save it with save_plan (step plan), then ask_plan_approval."
-        },
-        "learnedStamps": {}
+        }
       }
     },
     "GET /api/agent/work?ref=3": {
@@ -1080,8 +1066,7 @@
           ],
           "plans": [],
           "next": "Write a plan, save it with save_plan (step plan), then ask_plan_approval."
-        },
-        "learnedStamps": {}
+        }
       }
     },
     "GET /api/agent/work?ref=4": {
@@ -1122,8 +1107,7 @@
           ],
           "plans": [],
           "next": "Write a plan, save it with save_plan (step plan), then ask_plan_approval."
-        },
-        "learnedStamps": {}
+        }
       }
     },
     "GET /api/agent/work?status=Done": {
@@ -1187,8 +1171,7 @@
         "suggestionsWaiting": [],
         "dismissedLately": [],
         "codingAgentsWaiting": [],
-        "yourKeys": [],
-        "learnedStamps": {}
+        "yourKeys": []
       }
     },
     "GET /api/agent/work?status=Dropped": {
@@ -1252,8 +1235,7 @@
         "suggestionsWaiting": [],
         "dismissedLately": [],
         "codingAgentsWaiting": [],
-        "yourKeys": [],
-        "learnedStamps": {}
+        "yourKeys": []
       }
     },
     "GET /api/agent/work?status=In+progress": {
@@ -1338,8 +1320,7 @@
         "suggestionsWaiting": [],
         "dismissedLately": [],
         "codingAgentsWaiting": [],
-        "yourKeys": [],
-        "learnedStamps": {}
+        "yourKeys": []
       }
     },
     "GET /api/agent/work?status=To+do": {
@@ -1442,8 +1423,7 @@
         "suggestionsWaiting": [],
         "dismissedLately": [],
         "codingAgentsWaiting": [],
-        "yourKeys": [],
-        "learnedStamps": {}
+        "yourKeys": []
       }
     },
     "GET /api/agent/work?status=Waiting": {
@@ -1527,8 +1507,7 @@
         "suggestionsWaiting": [],
         "dismissedLately": [],
         "codingAgentsWaiting": [],
-        "yourKeys": [],
-        "learnedStamps": {}
+        "yourKeys": []
       }
     },
     "GET /api/agent/work?status=all": {
@@ -1670,8 +1649,7 @@
         "suggestionsWaiting": [],
         "dismissedLately": [],
         "codingAgentsWaiting": [],
-        "yourKeys": [],
-        "learnedStamps": {}
+        "yourKeys": []
       }
     },
     "GET /api/agent/work?status=closed": {
@@ -1735,8 +1713,7 @@
         "suggestionsWaiting": [],
         "dismissedLately": [],
         "codingAgentsWaiting": [],
-        "yourKeys": [],
-        "learnedStamps": {}
+        "yourKeys": []
       }
     },
     "GET /api/agent/work?status=open": {
@@ -1878,8 +1855,7 @@
         "suggestionsWaiting": [],
         "dismissedLately": [],
         "codingAgentsWaiting": [],
-        "yourKeys": [],
-        "learnedStamps": {}
+        "yourKeys": []
       }
     },
     "POST /api/agent/work #tool=draft_work_decision": {

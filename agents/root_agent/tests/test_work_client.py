@@ -292,3 +292,53 @@ def test_get_work_tells_the_model_to_follow_what_was_learned_for_wording_only():
     assert "`learned` holds it" in tool.get_work.__doc__ and "never what you suggest or draft" in tool.get_work.__doc__
     assert "learned.tasks" in tool.suggest_work_task.__doc__
     assert "learned.logNotes" in tool.draft_work_log.__doc__
+
+
+def test_an_app_from_before_stamps_refuses_the_field_so_the_draft_goes_again_without_it(monkeypatch):
+    state = {"ctxToken": "tok", "workLearned": {"work_task": "ls1.task", "work_log": "ls1.log"}}
+    calls = []
+    answers = [
+        (400, json.dumps({"error": "invalid_input", "message": "That isn't something Work can take.", "issues": [": Unrecognized key: \"learnedStamp\""]})),
+        (200, json.dumps({"outcome": "suggested"})),
+    ]
+
+    def fake(method, url, token, payload=None, timeout=wc._TIMEOUT_SECONDS):
+        calls.append(payload)
+        return answers.pop(0)
+
+    monkeypatch.setattr(wc, "_request", fake)
+    monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example.com")
+    out = wc.suggest(state, title="Publish a getting started guide")
+    assert out["status"] == "success" and out["outcome"] == "suggested"
+    assert calls[0]["learnedStamp"] == "ls1.task" and "learnedStamp" not in calls[1]
+    assert state["workLearned"] == {}
+    # Any other refusal is relayed as it is, once, and the stamps stay.
+    state["workLearned"] = {"work_log": "ls1.log"}
+    calls.clear()
+    answers.append((400, json.dumps({"error": "invalid_input", "message": "That isn't something Work can take.", "issues": ["workstream: Too big"]})))
+    assert wc.draft_log(state, "Pricing page")["code"] == "invalid_input"
+    assert len(calls) == 1 and state["workLearned"] == {"work_log": "ls1.log"}
+
+
+def test_every_call_says_these_tools_send_stamps_back(monkeypatch):
+    seen = []
+
+    class _Resp:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return b"{}"
+
+    def fake_urlopen(req, timeout=None):
+        seen.append({k.lower(): v for k, v in req.header_items()})
+        return _Resp()
+
+    monkeypatch.setattr(wc.urllib.request, "urlopen", fake_urlopen)
+    wc._request("GET", "https://app.example.com/api/agent/work", "tok")
+    assert seen[0]["x-work-stamps"] == "1" and seen[0]["x-canvas-context"] == "tok"

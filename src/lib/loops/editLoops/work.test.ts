@@ -195,6 +195,8 @@ describe("the Work edit loop", () => {
         expect(shown).toContain("[figure]");
       }
       expect(shown).toContain(scope === "work_task" ? "[name]" : "[person]");
+      // A teammate's name goes however it is written, lower case too.
+      expect(shown).not.toMatch(/\bsam\b/i);
       expect(prepared.namesSomeone(scope === "work_task" ? "Ask Priya before you suggest a review." : "Say when sam sends anything.")).toBe(true);
       expect(prepared.namesSomeone("Say who reviews a task in its description.")).toBe(false);
     }

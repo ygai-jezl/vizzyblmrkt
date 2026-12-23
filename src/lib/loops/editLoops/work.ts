@@ -24,8 +24,8 @@ import type { EditEvidence, EditLoop, EditPair, PreparedPairs } from "./types";
  * Vizzy's: a coding agent's suggestion or a weekly retro card never teaches it, and a kind of win,
  * a stage or a link a person picked is a pick, not words. Only the passages that changed reach the
  * model, cleaned as an article's are (./articleText.ts): the brand map's names stay, and every other
- * name, contact and figure goes. A teammate's name goes as [person] however it is written, as the
- * team's names are read for each learn. Server only.
+ * name, contact and figure goes. A current teammate's name goes as [person] however it is written,
+ * as the brand's team is read for each learn. Server only.
  */
 
 const ACTION_OF: Record<WorkScope, string> = { work_task: WORK_SUGGEST_ACTION, work_log: WORK_LOG_DRAFT_ACTION };

@@ -241,7 +241,8 @@ export const WHATS_NEW_SCOPES = ["whats_new.line"] as const;
  * Where Vizzy's Work drafts learn (Work task 55): the tasks it suggests and the Log notes it drafts,
  * each a learned_pattern_versions channel holding up to LOOP_RULES.ruleItems learnings from how the
  * team changed them before adding or saving them. Named as Work's stamps were before they learned,
- * so their counts carry on. Decisions Vizzy drafts (`work_decision`) are picks, not words.
+ * so the weeks folded from here on line up with the stamps already kept. Decisions Vizzy drafts
+ * (`work_decision`) are picks, not words.
  */
 export const WORK_SCOPES = ["work_task", "work_log"] as const;
 export type WorkScope = (typeof WORK_SCOPES)[number];

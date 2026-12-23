@@ -97,8 +97,7 @@
         "suggestionsWaiting": [],
         "dismissedLately": [],
         "codingAgentsWaiting": [],
-        "yourKeys": [],
-        "learnedStamps": {}
+        "yourKeys": []
       }
     },
     "GET /api/agent/work?brand=Ledgerlark": {
@@ -200,8 +199,7 @@
         "suggestionsWaiting": [],
         "dismissedLately": [],
         "codingAgentsWaiting": [],
-        "yourKeys": [],
-        "learnedStamps": {}
+        "yourKeys": []
       }
     },
     "GET /api/agent/work?ref=1": {
@@ -240,8 +238,7 @@
           ],
           "plans": [],
           "next": "Write a plan, save it with save_plan (step plan), then ask_plan_approval."
-        },
-        "learnedStamps": {}
+        }
       }
     },
     "GET /api/agent/work?ref=2": {
@@ -280,8 +277,7 @@
           ],
           "plans": [],
           "next": "Write a plan, save it with save_plan (step plan), then ask_plan_approval."
-        },
-        "learnedStamps": {}
+        }
       }
     },
     "GET /api/agent/work?ref=3": {
@@ -320,8 +316,7 @@
           ],
           "plans": [],
           "next": "This task is Done or Dropped."
-        },
-        "learnedStamps": {}
+        }
       }
     },
     "GET /api/agent/work?status=Done": {
@@ -401,8 +396,7 @@
         "suggestionsWaiting": [],
         "dismissedLately": [],
         "codingAgentsWaiting": [],
-        "yourKeys": [],
-        "learnedStamps": {}
+        "yourKeys": []
       }
     },
     "GET /api/agent/work?status=Dropped": {
@@ -463,8 +457,7 @@
         "suggestionsWaiting": [],
         "dismissedLately": [],
         "codingAgentsWaiting": [],
-        "yourKeys": [],
-        "learnedStamps": {}
+        "yourKeys": []
       }
     },
     "GET /api/agent/work?status=In+progress": {
@@ -545,8 +538,7 @@
         "suggestionsWaiting": [],
         "dismissedLately": [],
         "codingAgentsWaiting": [],
-        "yourKeys": [],
-        "learnedStamps": {}
+        "yourKeys": []
       }
     },
     "GET /api/agent/work?status=To+do": {
@@ -626,8 +618,7 @@
         "suggestionsWaiting": [],
         "dismissedLately": [],
         "codingAgentsWaiting": [],
-        "yourKeys": [],
-        "learnedStamps": {}
+        "yourKeys": []
       }
     },
     "GET /api/agent/work?status=Waiting": {
@@ -688,8 +679,7 @@
         "suggestionsWaiting": [],
         "dismissedLately": [],
         "codingAgentsWaiting": [],
-        "yourKeys": [],
-        "learnedStamps": {}
+        "yourKeys": []
       }
     },
     "GET /api/agent/work?status=all": {
@@ -806,8 +796,7 @@
         "suggestionsWaiting": [],
         "dismissedLately": [],
         "codingAgentsWaiting": [],
-        "yourKeys": [],
-        "learnedStamps": {}
+        "yourKeys": []
       }
     },
     "GET /api/agent/work?status=closed": {
@@ -887,8 +876,7 @@
         "suggestionsWaiting": [],
         "dismissedLately": [],
         "codingAgentsWaiting": [],
-        "yourKeys": [],
-        "learnedStamps": {}
+        "yourKeys": []
       }
     },
     "GET /api/agent/work?status=open": {
@@ -987,8 +975,7 @@
         "suggestionsWaiting": [],
         "dismissedLately": [],
         "codingAgentsWaiting": [],
-        "yourKeys": [],
-        "learnedStamps": {}
+        "yourKeys": []
       }
     },
     "POST /api/agent/work #tool=draft_work_decision": {

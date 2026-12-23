@@ -90,17 +90,20 @@ describe("get_work with Work draft learning", () => {
     await inUse(w.us, { work_task: 2, work_log: 1 });
   });
 
-  it("off, answers as before: no rules and no stamps", async () => {
+  it("off, answers as before: no rules and no stamps, and a stamp sent back is left unread", async () => {
     for (const sw of ["WORK_ENABLED", "WORK_VIZZY_ENABLED", "LOOPS_ENABLED"]) vi.stubEnv(sw, "true");
-    const b = (await agentGetWork(NINA_AGENT, {}, w.deps)).body as Body;
+    const b = (await agentGetWork(NINA_AGENT, { stamps: true }, w.deps)).body as Body;
     expect(b).not.toHaveProperty("learned");
     expect(b).not.toHaveProperty("learnedStamps");
+    const s = await suggest("Compare three pricing pages", "not a token");
+    expect(madeOf(s.card.id)).toMatchObject({ scope: "work_task", v: 0, arm: "none", by: "vizzy" });
+    expect(refusals()).toEqual({});
   });
 
   it("on, gives each kind's rules and its signed stamp, in the list and on one task, with no bare number", async () => {
     on();
     w.at(await dayWhen({ work_task: false, work_log: false }));
-    const r = await agentGetWork(NINA_AGENT, {}, w.deps);
+    const r = await agentGetWork(NINA_AGENT, { stamps: true }, w.deps);
     const b = r.body as Body;
     expect(b.learned).toEqual({ note: LEARNED_NOTE, tasks: TASK_RULES, logNotes: NOTE_RULES });
     expect(Object.keys(b.learnedStamps).sort()).toEqual(["work_log", "work_task"]);
@@ -112,7 +115,7 @@ describe("get_work with Work draft learning", () => {
     const nina = await w.scope(PEOPLE.nina);
     const t = await addTask(nina, { title: "Add a G2 listing", brandId: LUMEN_US }, w.deps);
     if (!t.ok) throw new Error("no task");
-    const one = (await agentGetWork(NINA_AGENT, { ref: String(t.value.task.task.ref) }, w.deps)).body as Body;
+    const one = (await agentGetWork(NINA_AGENT, { ref: String(t.value.task.task.ref), stamps: true }, w.deps)).body as Body;
     expect(one.learned).toEqual(b.learned);
     expect(Object.keys(one.learnedStamps).sort()).toEqual(["work_log", "work_task"]);
   });
@@ -120,19 +123,42 @@ describe("get_work with Work draft learning", () => {
   it("holds a kind back for a person's whole day: its stamp says so, and its rules stay out", async () => {
     on();
     w.at(await dayWhen({ work_task: true, work_log: false }));
-    const b = (await agentGetWork(NINA_AGENT, {}, w.deps)).body as Body;
+    const b = (await agentGetWork(NINA_AGENT, { stamps: true }, w.deps)).body as Body;
     expect(b.learned).toEqual({ note: LEARNED_NOTE, logNotes: NOTE_RULES });
     expect(await verifyStamp(NINA_AGENT, b.learnedStamps.work_task, { now: w.deps.now!(), db: w.us })).toMatchObject({ ok: true, stamp: { scope: "work_task", v: 2, arm: "holdback", items: [] } });
     // The same day reads the same.
-    expect(((await agentGetWork(NINA_AGENT, {}, w.deps)).body as Body).learned).toEqual(b.learned);
+    expect(((await agentGetWork(NINA_AGENT, { stamps: true }, w.deps)).body as Body).learned).toEqual(b.learned);
   });
 
-  it("with nothing learned, gives neither rules nor stamps", async () => {
+  it("gives nothing learned to a Vizzy that doesn't say it sends stamps back", async () => {
     on();
-    await inUse(w.us, {});
+    w.at(await dayWhen({ work_task: false, work_log: false }));
     const b = (await agentGetWork(NINA_AGENT, {}, w.deps)).body as Body;
     expect(b).not.toHaveProperty("learned");
-    expect(b.learnedStamps).toEqual({});
+    expect(b).not.toHaveProperty("learnedStamps");
+  });
+
+  it("with nothing learned, gives no rules but signs each read, arm none at the version in use", async () => {
+    on();
+    await inUse(w.us, {});
+    const b = (await agentGetWork(NINA_AGENT, { stamps: true }, w.deps)).body as Body;
+    expect(b).not.toHaveProperty("learned");
+    for (const scope of ["work_task", "work_log"]) {
+      expect(await verifyStamp(NINA_AGENT, b.learnedStamps[scope], { now: w.deps.now!(), db: w.us })).toMatchObject({ ok: true, stamp: { scope, v: 0, arm: "none", items: [] } });
+    }
+  });
+
+  it("after a Forget, signs the version with no rules, so the next version has a before side", async () => {
+    on();
+    w.at(await dayWhen({ work_task: false, work_log: false }));
+    await rules(w.us, "work_task", 3, []);
+    await inUse(w.us, { work_task: 3, work_log: 1 });
+    const b = (await agentGetWork(NINA_AGENT, { stamps: true }, w.deps)).body as Body;
+    expect(b.learned).toEqual({ note: LEARNED_NOTE, logNotes: NOTE_RULES });
+    expect(await verifyStamp(NINA_AGENT, b.learnedStamps.work_task, { now: w.deps.now!(), db: w.us })).toMatchObject({ ok: true, stamp: { scope: "work_task", v: 3, arm: "none", items: [] } });
+    const s = await suggest("Compare three pricing pages", b.learnedStamps.work_task);
+    expect(madeOf(s.card.id)).toMatchObject({ scope: "work_task", v: 3, arm: "none" });
+    expect(madeOf((await suggest("Write the onboarding email")).card.id)).toMatchObject({ scope: "work_task", v: 3, arm: "none" });
   });
 });
 
@@ -144,7 +170,7 @@ describe("a Work draft brings back the stamp of what it was written with", () =>
     await inUse(w.us, { work_task: 2, work_log: 1 });
     on();
     w.at(await dayWhen({ work_task: false, work_log: false }));
-    stamps = ((await agentGetWork(NINA_AGENT, {}, w.deps)).body as Body).learnedStamps;
+    stamps = ((await agentGetWork(NINA_AGENT, { stamps: true }, w.deps)).body as Body).learnedStamps;
   });
 
   it("stamps a suggestion and a note with the rules they were written with, made now", async () => {
@@ -156,11 +182,11 @@ describe("a Work draft brings back the stamp of what it was written with", () =>
     expect(refusals()).toEqual({});
   });
 
-  it("with no stamp brought back, nothing learned reached it: arm none at version 0, never the rules in use", async () => {
+  it("with no stamp brought back, nothing learned reached it: arm none at the version in use, never the rules", async () => {
     const s = await suggest("Write the onboarding email");
-    expect(madeOf(s.card.id)).toMatchObject({ scope: "work_task", v: 0, arm: "none", items: [] });
+    expect(madeOf(s.card.id)).toMatchObject({ scope: "work_task", v: 2, arm: "none", items: [] });
     const n = await note("Onboarding");
-    expect(madeOf(n.card.id)).toMatchObject({ scope: "work_log", v: 0, arm: "none" });
+    expect(madeOf(n.card.id)).toMatchObject({ scope: "work_log", v: 1, arm: "none" });
     expect(refusals()).toEqual({});
   });
 
@@ -174,10 +200,10 @@ describe("a Work draft brings back the stamp of what it was written with", () =>
     for (const [title, token] of cases) {
       const s = await suggest(title, token);
       expect(s.outcome).toBe("suggested");
-      expect(madeOf(s.card.id)).toMatchObject({ scope: "work_task", v: 0, arm: "none" });
+      expect(madeOf(s.card.id)).toMatchObject({ scope: "work_task", v: 2, arm: "none" });
     }
     w.at(new Date(w.deps.now!().getTime() + 8 * 86_400_000).toISOString());
-    expect(madeOf((await note("Launch week", stamps.work_log)).card.id)).toMatchObject({ scope: "work_log", v: 0, arm: "none" });
+    expect(madeOf((await note("Launch week", stamps.work_log)).card.id)).toMatchObject({ scope: "work_log", v: 1, arm: "none" });
     expect(refusals()).toEqual({ token_malformed: 1, token_invalid: 1, token_signature: 1, token_expired: 1 });
   });
 

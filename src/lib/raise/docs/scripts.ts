@@ -14,6 +14,7 @@ import type { Tenant } from "@/lib/types/tenant";
 import { figuresInLanguage } from "./checks";
 import { audienceWords, brandForPrompt, fenced } from "./draft";
 import { deckLanguage, isEnglishDeck, readsNotesNumbers } from "./language";
+import { SCRIPT_BANDS } from "./scriptView";
 import { saveScript, type RaiseResult, type StoreDeps } from "./store";
 import { countWords, labelWords, renderText, slideTextParts, stripTokens, tokenIdsIn, tokenRe } from "./text";
 import { SCRIPT_LIMITS as SL, SCRIPT_PART_KEYS, type MetricBlock, type PitchScript, type RaiseDoc, type ScriptMinutes, type ScriptPart, type Slide } from "./types";
@@ -33,11 +34,7 @@ import { SECTION_LABEL } from "./words";
 export const SCRIPT_PROMPT = { id: "raise.pitch_script", version: 1 } as const;
 export const SCRIPT_TIMEOUT_MS = 45_000;
 
-/** Words a script of each length should have, at about 150 words a minute (WORDS_A_MINUTE). */
-export const SCRIPT_BANDS: Record<ScriptMinutes, { min: number; max: number; parts: [number, number] }> = {
-  1: { min: 130, max: 160, parts: [3, 5] },
-  3: { min: 400, max: 470, parts: [6, 9] },
-};
+export { SCRIPT_BANDS };
 
 /** Fewer parts than this left after the clean, and the script isn't saved. */
 const MIN_PARTS = 2;

@@ -142,7 +142,7 @@ function onlyLabel(slide: Slide, lang = "en"): boolean {
   return names.includes(h) || names.some((n) => h === `the ${n}` || h === `our ${n}`);
 }
 
-const TERMS_RE = /\b(valuation|pre[\s-]?money|post[\s-]?money|discount|term sheet|safe terms)\b/i;
+export const TERMS_RE = /\b(valuation|pre[\s-]?money|post[\s-]?money|discount|term sheet|safe terms)\b/i;
 
 const isSeries = (b: MetricBlock) => (b.grain === "week" || b.grain === "month") && (b.series?.length ?? 0) > 0;
 

@@ -671,6 +671,7 @@ export const SCRIPT_WORDS = {
   noChecks: "No checks to look at",
   byLine: (by: string, day: string) => `Written by ${by === "Vizzy" ? "Vizzy" : by === "You" ? "you" : "a teammate"}, ${day}`,
   onlyAdmins: "Only admins can write a script. You can open, copy and rehearse it.",
+  saveFirst: "Save your changes first. A script is written from the saved deck.",
   /** The script route's refusals, in plain words. */
   errors: {
     not_written: "I couldn't write it just now. Try again in a minute.",

@@ -9,6 +9,7 @@ import type { DeckView } from "@/lib/raise/docs/adminApi";
 import { deckChecks } from "@/lib/raise/docs/checks";
 import { addSlide, dismissNeed, insertBlock, insertRefusal, isChanged, moveSlide, needsCount, removeBlock, removeSlide, saveBody, typedLocalBlock, withWanted, withoutAnsweredNeeds, type TextField } from "@/lib/raise/docs/edit";
 import type { EvidenceAction, EvidenceView, EvidenceViewRow, TypeAs } from "@/lib/raise/docs/evidenceView";
+import type { ScriptView } from "@/lib/raise/docs/scriptView";
 import { outlineIdFor } from "@/lib/raise/docs/outlines";
 import { RAISE_KIT_HREF, raiseDocHref } from "@/lib/raise/docs/paths";
 import { talkSeconds, wordsOf } from "@/lib/raise/docs/text";
@@ -20,7 +21,9 @@ import { carryLookResults } from "./lookCarry";
 import { DeckFonts } from "./DeckFonts";
 import { InsertNumberDialog } from "./InsertNumberDialog";
 import { InsertNumberMenu } from "./InsertNumberMenu";
+import { PitchScripts } from "./PitchScripts";
 import { PresentView } from "./PresentView";
+import { ScriptRehearse } from "./ScriptRehearse";
 import { PrintDeck } from "./PrintDeck";
 import { SideTabs } from "./SideTabs";
 import { SlideEditor } from "./SlideEditor";
@@ -82,6 +85,7 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
   const [field, setField] = useState<TextField | null>(null);
   const [ask, setAsk] = useState("");
   const [present, setPresent] = useState<null | { start: number; rehearse: boolean }>(null);
+  const [rehearsing, setRehearsing] = useState<ScriptView | null>(null);
   const [printing, setPrinting] = useState(false);
   // RAISE_NUMBERS_ENABLED: the numbers the deck can ask for and what its readers look for, read on
   // opening; a save or a refresh doesn't read them again, so the last ones are kept.
@@ -329,6 +333,7 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
   const shownVersion = dirty ? null : { n: view.version, at: savedVersion?.at ?? view.updatedAt };
   const endPrint = useCallback(() => setPrinting(false), []);
   const closePresent = useCallback(() => setPresent(null), []);
+  const closeRehearse = useCallback(() => setRehearsing(null), []);
 
   return (
     <div className="space-y-4">
@@ -577,6 +582,22 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
             now={now}
             onRehearse={() => setPresent({ start: index, rehearse: true })}
             onFix={askHere && hasEvidence && !dirty ? (message) => shell?.ask(STUDIO_WORDS.askPrefix(index + 1, CHECKS_TAB.fixAsk(message))) : undefined}
+            scripts={
+              view.scripts ? (
+                <PitchScripts
+                  docId={view.id}
+                  scripts={view.scripts}
+                  version={view.version}
+                  canWrite={view.canScript}
+                  dirty={dirty}
+                  language={view.language}
+                  dir={view.dir}
+                  now={now}
+                  onWritten={(doc) => setView((prev) => ({ ...prev, scripts: doc.scripts, canScript: doc.canScript }))}
+                  onRehearse={setRehearsing}
+                />
+              ) : undefined
+            }
           />
         </aside>
       </div>
@@ -692,6 +713,7 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
           onClose={closePresent}
         />
       ) : null}
+      {rehearsing ? <ScriptRehearse script={rehearsing} kindLabel={view.kindLabel} language={view.language} dir={view.dir} onClose={closeRehearse} /> : null}
       <Modal open={panel === "delete"} onClose={() => setPanel(null)} title={STUDIO_WORDS.delete}>
         <p className="text-sm">{STUDIO_WORDS.deleteConfirm}</p>
         <div className="mt-4 flex justify-end gap-2">

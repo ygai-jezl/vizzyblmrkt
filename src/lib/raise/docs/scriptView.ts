@@ -2,9 +2,10 @@ import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { CLAIMS_SHOWN, claimsIn } from "./claims";
 import { TERMS_RE } from "./checks";
 import { DASH_IS_GRAMMAR, deckLanguage, deckLanguageName, readsNotesNumbers } from "./language";
-import { countWords, renderText, talkSeconds } from "./text";
+import { isOver } from "./present";
+import { clock, countWords, renderText, talkSeconds } from "./text";
 import type { DeckAudience, MetricBlock, PitchScript, ScriptMinutes, ScriptPartKey, Slide } from "./types";
-import { CHECK_WORDS, SCRIPT_PART_LABEL, SCRIPT_WORDS, SECTION_LABEL } from "./words";
+import { CHECK_WORDS, PRESENT_WORDS, SCRIPT_PART_LABEL, SCRIPT_WORDS, SECTION_LABEL } from "./words";
 
 /**
  * A pitch script as the deck's page and Vizzy read it (RAISE_SCRIPTS_ENABLED): each part with its
@@ -96,4 +97,21 @@ export function scriptView(script: PitchScript, deck: { version: number; audienc
 /** The script as plain words to paste anywhere: each part on its own, numbers filled in. Pure. */
 export function scriptText(view: Pick<ScriptView, "parts" | "blocks">): string {
   return view.parts.map((p) => renderText(p.text, view.blocks).trim()).filter(Boolean).join("\n\n");
+}
+
+// ----- Rehearse -------------------------------------------------------------------------------
+
+/** A part gets at least this long in Rehearse, in seconds: a short close still gets a moment. */
+export const MIN_PART_SECONDS = 3;
+
+/** Each part's target in Rehearse, from how long its words take to say. */
+export const partTargets = (parts: readonly Pick<ScriptPartView, "seconds">[]) => parts.map((p) => Math.max(MIN_PART_SECONDS, Math.round(p.seconds)));
+
+/** "This part 0:12 of about 0:10" and "Total 0:41 of about 0:59". */
+export function partTimerLines(t: { partElapsed: number; partTarget: number; totalElapsed: number; totalTarget: number }): { part: string; total: string; over: boolean } {
+  return {
+    part: SCRIPT_WORDS.rehearseWords.partTime(clock(t.partElapsed), clock(t.partTarget)),
+    total: PRESENT_WORDS.totalTime(clock(t.totalElapsed), clock(t.totalTarget)),
+    over: isOver(t.partElapsed, t.partTarget),
+  };
 }

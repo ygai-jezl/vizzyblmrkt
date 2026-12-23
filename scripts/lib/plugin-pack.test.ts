@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isLoopbackHost } from "@/lib/oauth/redirects";
 import { ANTIGRAVITY_SERVERS } from "@/lib/work/keys/screenWords";
-import { expandHome, insideRepo, makePack, packOrigin, packServers, PACK_SERVERS, README_PLACEHOLDER, validatePack } from "./plugin-pack.mjs";
+import { expandHome, insideRepo, makePack, packManifest, packOrigin, packServers, PACK_SERVERS, README_PLACEHOLDER, validatePack } from "./plugin-pack.mjs";
 
 // npm run plugin:pack (website builder 9): the YouGrow plugin for one copy, with both servers named
 // by address and no key. Made up copies only.
@@ -59,8 +59,26 @@ describe("the folder", () => {
     const readme = readFileSync(join(out, "README.md"), "utf8");
     expect(readme).not.toContain(README_PLACEHOLDER);
     expect(readme).toContain("https://app.fernhill.test");
+    // Its manifest names the copy as its homepage and its author's link, and is otherwise the plugin's.
+    const source = JSON.parse(readFileSync(join(ROOT, "plugins", "yougrow", "plugin.json"), "utf8"));
+    const manifest = JSON.parse(readFileSync(join(out, "plugin.json"), "utf8"));
+    expect(manifest.homepage).toBe("https://app.fernhill.test");
+    expect(manifest.author).toEqual({ ...source.author, url: "https://app.fernhill.test" });
+    const { homepage: _h, author: _a, ...rest } = manifest;
+    const { author: _s, ...sourceRest } = source;
+    expect(rest).toEqual(sourceRest);
     // The plugin in this repo is left as it was.
     expect(readFileSync(join(ROOT, "plugins", "yougrow", "README.md"), "utf8")).toContain(README_PLACEHOLDER);
+    expect(source).not.toHaveProperty("homepage");
+    expect(source.author).not.toHaveProperty("url");
+  });
+
+  it("names a copy on this computer nowhere in its manifest, since the Marketplace takes only https links", () => {
+    const manifest = { name: "yougrow", author: { name: "YouGrow" } };
+    expect(packManifest(manifest, "http://localhost:3002")).toEqual(manifest);
+    expect(packManifest(manifest, "https://app.fernhill.test")).toEqual({ name: "yougrow", author: { name: "YouGrow", url: "https://app.fernhill.test" }, homepage: "https://app.fernhill.test" });
+    // The plugin's own manifest is never changed in place.
+    expect(manifest).toEqual({ name: "yougrow", author: { name: "YouGrow" } });
   });
 
   it("is never made inside this repo, in a folder with files, or for an address it can't use", () => {

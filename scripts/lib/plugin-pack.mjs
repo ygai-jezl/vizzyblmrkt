@@ -1,7 +1,9 @@
 // The YouGrow plugin as a listing folder for one copy of YouGrow (website builder 9, Sign in with
 // YouGrow): plugins/yougrow, plus an mcp_config.json naming both servers by address, with no key,
 // header or variable, so Antigravity installs it switched on and each server signs in when first
-// used. scripts/plugin-pack.mjs runs it; the pure parts are here for scripts/lib/plugin-pack.test.ts.
+// used. Its plugin.json gains the copy's address as its homepage and its author's link, for
+// Antigravity's Marketplace. scripts/plugin-pack.mjs runs it; the pure parts are here for
+// scripts/lib/plugin-pack.test.ts.
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -44,6 +46,16 @@ export function packServers(origin) {
   return { mcpServers: Object.fromEntries(PACK_SERVERS.map((s) => [s.name, { serverUrl: `${origin}${s.path}` }])) };
 }
 
+/**
+ * Antigravity's plugin.json for the folder: the copy's address as its homepage and as its author's
+ * link, which the Marketplace shows. The Marketplace takes only https links there, so a copy on this
+ * computer (http) keeps the manifest as it is.
+ */
+export function packManifest(manifest, origin) {
+  if (!origin.startsWith("https://")) return manifest;
+  return { ...manifest, author: { ...manifest.author, url: origin }, homepage: origin };
+}
+
 /** A path as a shell would read it: a leading ~ is the home folder, which zsh leaves as is in --out=~/x. */
 export function expandHome(p, home = homedir()) {
   if (p === "~") return home;
@@ -73,7 +85,7 @@ export function insideRepo(out, root) {
 
 /**
  * Makes the folder: refuses an address it can't use, a folder inside this repo or one with files in
- * it, then copies the plugin, adds its servers and puts the address in the README. Returns the
+ * it, then copies the plugin, adds its servers and puts the address in its manifest and README. Returns the
  * files it wrote, relative to `out`.
  */
 export function makePack({ root, origin: rawOrigin, out: rawOut }) {
@@ -87,6 +99,8 @@ export function makePack({ root, origin: rawOrigin, out: rawOut }) {
   const plugin = join(root, "plugins", "yougrow");
   cpSync(plugin, out, { recursive: true });
   writeFileSync(join(out, "mcp_config.json"), `${JSON.stringify(packServers(origin.origin), null, 2)}\n`);
+  const manifest = join(out, "plugin.json");
+  writeFileSync(manifest, `${JSON.stringify(packManifest(JSON.parse(readFileSync(manifest, "utf8")), origin.origin), null, 2)}\n`);
   const readme = join(out, "README.md");
   writeFileSync(readme, readFileSync(readme, "utf8").replaceAll(README_PLACEHOLDER, origin.origin));
   return { ok: true, origin: origin.origin, out: resolve(out) };

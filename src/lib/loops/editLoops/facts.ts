@@ -38,6 +38,8 @@ export interface EditLoopFacts {
   drafts: string;
   /** And one of them ("intro"). */
   draft: string;
+  /** What a draft nobody used is, for the guard's words: "unsent" for an intro, "unapproved" for an article. */
+  unused: string;
 }
 
 export const INTRO_FACTS: EditLoopFacts = {
@@ -50,6 +52,7 @@ export const INTRO_FACTS: EditLoopFacts = {
   label: (scope) => `${scope === "intro.email" ? "Email" : "LinkedIn"} intros`,
   drafts: "intros",
   draft: "intro",
+  unused: "unsent",
 };
 
 /** Articles (Work task 55): the blog articles YouGrow drafted that the team changed before approving them. */
@@ -63,6 +66,7 @@ export const ARTICLE_FACTS: EditLoopFacts = {
   label: () => "Articles",
   drafts: "articles",
   draft: "article",
+  unused: "unapproved",
 };
 
 /** Every edit loop, in the order screens list them. */

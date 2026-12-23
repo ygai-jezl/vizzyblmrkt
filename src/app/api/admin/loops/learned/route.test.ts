@@ -106,6 +106,11 @@ describe("the article loop (BLOG_EDITS_LEARNING_ENABLED)", () => {
   it("gives its card and runs its actions on its own scope, only with its own switch on", async () => {
     expect((await get("article")).status).toBe(404);
     expect((await post({ op: "undo", scope: "article" }, { loop: "article" })).status).toBe(404);
+    // Kept drafts and the loops on are not enough: it needs its own switch.
+    articlesOn();
+    vi.stubEnv("BLOG_EDITS_LEARNING_ENABLED", "");
+    expect((await get("article")).status).toBe(404);
+    expect(views.editLearnedView).not.toHaveBeenCalled();
     articlesOn();
     expect((await get("article")).status).toBe(200);
     expect(views.editLearnedView).toHaveBeenCalledWith(admin, A);

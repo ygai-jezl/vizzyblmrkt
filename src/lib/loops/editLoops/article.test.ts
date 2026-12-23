@@ -84,7 +84,7 @@ function seedOriginal(
         measures: { wordsChanged: over.wordsChanged ?? 20 },
       },
     ],
-    ...(pairedAt ? { pairedAt } : {}),
+    ...(pairedAt ? { articlePairedAt: pairedAt } : {}),
     updatedAt: pairedAt ?? T,
   });
   return id;
@@ -125,7 +125,7 @@ describe("the article edit loop", () => {
     seedOriginal("plan_other_purpose", { purpose: "content_angle" });
     seedOriginal("plan_as_written", { wordsChanged: 0 });
     seedOriginal("plan_theirs", { tenantId: "ten_B" });
-    // A pair kept before pairedAt shipped isn't on the index, so it isn't read.
+    // A pair kept before articlePairedAt shipped isn't on the index, so it isn't read.
     seedOriginal("plan_before", { pairedAt: null });
     const got = await ARTICLE_EDIT_LOOP.readPairs(ctx, "article", db);
     expect(got.map((p) => p.id)).toEqual([newer, older]);
@@ -201,6 +201,6 @@ describe("the index the article edit loop reads by", () => {
     };
     const shape = (i: (typeof file.indexes)[number]) => i.fields.map((f) => `${f.fieldPath}:${f.order}`).join("|");
     const found = file.indexes.filter((i) => i.collectionGroup === "ai_originals" && i.queryScope === "COLLECTION").map(shape);
-    expect(found).toContain("tenantId:ASCENDING|pairedAt:DESCENDING");
+    expect(found).toContain("tenantId:ASCENDING|articlePairedAt:DESCENDING");
   });
 });

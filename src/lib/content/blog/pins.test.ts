@@ -122,7 +122,8 @@ describe("what the blog hub sends and shows today (no brand map)", () => {
       expect(first, String(editorial)).toContain(`\n\n${STYLE}\n${next}`);
       expect(first.indexOf(STYLE)).toBeGreaterThan(first.indexOf("YOUR OWN PAGES YOU MAY LINK TO"));
       expect(first).toContain("If the brief or the team's style asks for a different arrangement");
-      // A second pass, when there is one, is given the same task.
+      // The standard writer always gets its second pass here (no Key facts box), with the same task.
+      if (!editorial) expect(prompts).toHaveLength(2);
       for (const p of prompts.slice(1)) expect(p).toContain(STYLE);
     }
   });

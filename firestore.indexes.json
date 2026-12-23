@@ -706,7 +706,7 @@
           "order": "ASCENDING"
         },
         {
-          "fieldPath": "pairedAt",
+          "fieldPath": "articlePairedAt",
           "order": "DESCENDING"
         }
       ]

@@ -13,9 +13,9 @@ import type { EditEvidence, EditLoop, EditPair, PreparedPairs } from "./types";
 /**
  * Articles as an edit loop (Work task 55): the blog articles YouGrow drafted (purpose blog_write)
  * that the team changed before approving them, read from the brand's AI originals
- * (`ai_originals`, CONTENT_AI_ORIGINALS_ENABLED), newest pair first on the (tenantId, pairedAt
- * desc) index. Only the passages that changed reach the model, cleaned by ./articleText.ts. Server
- * only.
+ * (`ai_originals`, CONTENT_AI_ORIGINALS_ENABLED), newest pair first on the (tenantId,
+ * articlePairedAt desc) index, which only those articles carry. Only the passages that changed
+ * reach the model, cleaned by ./articleText.ts. Server only.
  */
 
 export interface ArticlePair extends EditPair {
@@ -36,7 +36,7 @@ function pairOf(doc: AiOriginalDoc | null): ArticlePair | null {
 
 /** The brand's articles with a pair, newest first, that a person changed. */
 async function readChangedArticles(ctx: TenantContext, db?: FirestoreLike): Promise<ArticlePair[]> {
-  const docs = await forTenant(ctx, db).aiOriginals.find({ where: [], orderBy: [["pairedAt", "desc"]], limit: PAIRS_READ_MAX });
+  const docs = await forTenant(ctx, db).aiOriginals.find({ where: [], orderBy: [["articlePairedAt", "desc"]], limit: PAIRS_READ_MAX });
   return docs.map(pairOf).filter((p): p is ArticlePair => p !== null && p.wordsChanged > 0);
 }
 
@@ -52,12 +52,12 @@ function brandTermsOf(map: BrandMap | null): string[] {
   ].filter((t) => t && t.trim());
 }
 
-/** Each pair's author, from its plan's brief (the byline); null for a pair whose plan is gone, which is left out. */
+/** Each pair's author, from its plan's brief (the byline); null for a pair whose plan is gone, which is left out. A failed read throws, so the learner tries again. */
 async function authorsOf(ctx: TenantContext, pairs: readonly ArticlePair[], db?: FirestoreLike): Promise<Map<string, string | null>> {
   const out = new Map<string, string | null>();
   await Promise.all(
     pairs.map(async (p) => {
-      const plan = await getContentPlan(ctx, p.workspaceId, p.planId, db).catch(() => null);
+      const plan = await getContentPlan(ctx, p.workspaceId, p.planId, db);
       out.set(p.id, plan ? (plan.blog?.author ?? "") : null);
     }),
   );
@@ -87,8 +87,9 @@ async function prepare(ctx: TenantContext, pairs: readonly ArticlePair[], db?: F
 async function readEvidence(ctx: TenantContext, scope: string, ids: readonly string[], db?: FirestoreLike): Promise<EditEvidence | { code: string }> {
   if (scope !== "article") return { code: "evidence" };
   const repo = forTenant(ctx, db).aiOriginals;
-  // getById checks each row is this brand's: another brand's id reads as missing.
-  const pairs = (await Promise.all(ids.map((id) => repo.getById(id).catch(() => null)))).map(pairOf);
+  // getById checks each row is this brand's: another brand's id reads as missing. A failed read
+  // throws, so the writer counts an error the learner tries again, never a refusal it remembers.
+  const pairs = (await Promise.all(ids.map((id) => repo.getById(id)))).map(pairOf);
   if (pairs.some((p) => !p || p.wordsChanged <= 0)) return { code: "evidence" };
   const evidence = pairs as ArticlePair[];
   const { kept, names } = await namesFor(ctx, evidence, db);

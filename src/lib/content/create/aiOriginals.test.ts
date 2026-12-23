@@ -130,24 +130,33 @@ describe("recordApproval", () => {
     expect(doc.regenerations).toBe(0);
   });
 
-  it("says when its newest pair was kept, and nothing but a kept pair moves it", async () => {
+  it("says when an article's newest pair was kept, nothing but a kept pair moves it, and no other piece says it", async () => {
     const db = new FakeFirestore();
     const plan = { id: PLAN, workspaceId: WS };
     await pinOriginal(person, { plan, node: hub, body: ARTICLE, madeBy: made }, deps(db));
-    expect((await readOriginal(person, PLAN, "hub", deps(db)))!.pairedAt).toBeUndefined();
+    expect((await readOriginal(person, PLAN, "hub", deps(db)))!.articlePairedAt).toBeUndefined();
     clock = 30;
     await recordApproval(person, { planId: PLAN, node: { ...hub, body: `${ARTICLE}\n\nOne more line.` }, trigger: "approve" }, deps(db));
     const first = new Date(Date.parse(T) + 30 * 60_000).toISOString();
-    expect((await readOriginal(person, PLAN, "hub", deps(db)))!.pairedAt).toBe(first);
+    expect((await readOriginal(person, PLAN, "hub", deps(db)))!.articlePairedAt).toBe(first);
     // Written again, checked and published: none of them is a pair.
     clock = 40;
     await pinOriginal(person, { plan, node: hub, body: `${ARTICLE}\n\nWritten again.`, madeBy: made }, deps(db));
     await followCheck(person, { planId: PLAN, nodeId: "hub", before: `${ARTICLE}\n\nWritten again.`, after: `${ARTICLE}\n\nChecked.` }, deps(db));
     await publishAnswers(person, { planId: PLAN, nodeId: "hub" }, deps(db));
-    expect((await readOriginal(person, PLAN, "hub", deps(db)))!.pairedAt).toBe(first);
+    expect((await readOriginal(person, PLAN, "hub", deps(db)))!.articlePairedAt).toBe(first);
     clock = 50;
     await recordApproval(person, { planId: PLAN, node: { ...hub, body: `${ARTICLE}\n\nApproved again.` }, trigger: "live" }, deps(db));
-    expect((await readOriginal(person, PLAN, "hub", deps(db)))!.pairedAt).toBe(new Date(Date.parse(T) + 50 * 60_000).toISOString());
+    expect((await readOriginal(person, PLAN, "hub", deps(db)))!.articlePairedAt).toBe(new Date(Date.parse(T) + 50 * 60_000).toISOString());
+    // A post's pair, and an article another writer made, never take a place in the article read.
+    await pinOriginal(person, { plan, node: post, body: "A post.", madeBy: { ...made, purpose: "content_write" } }, deps(db));
+    await recordApproval(person, { planId: PLAN, node: { ...post, body: "A post, changed." }, trigger: "approve" }, deps(db));
+    expect((await readOriginal(person, PLAN, "li", deps(db)))!.pairs).toHaveLength(1);
+    expect((await readOriginal(person, PLAN, "li", deps(db)))!).not.toHaveProperty("articlePairedAt");
+    const hub2 = { ...hub, id: "hub2" };
+    await pinOriginal(person, { plan, node: hub2, body: ARTICLE, madeBy: { ...made, purpose: "content_hub" } }, deps(db));
+    await recordApproval(person, { planId: PLAN, node: { ...hub2, body: `${ARTICLE}\n\nChanged.` }, trigger: "approve" }, deps(db));
+    expect((await readOriginal(person, PLAN, "hub2", deps(db)))!).not.toHaveProperty("articlePairedAt");
   });
 
   it("keeps nothing for a piece with no AI original", async () => {

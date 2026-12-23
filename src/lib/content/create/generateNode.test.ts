@@ -918,6 +918,15 @@ describe("generateNode: a blog article with what the team's edits taught (BLOG_E
     }
   });
 
+  it("writes the article as before when what was learned can't be read, stamped as nothing learned", async () => {
+    on();
+    const broken = { collection: () => { throw new Error("down"); }, batch: () => { throw new Error("down"); }, runTransaction: async () => { throw new Error("down"); } } as never;
+    const patch = await write(hubFor(false), { db: broken });
+    expect(patch.status).toBe("generated");
+    expect(draftBlog.mock.calls[0]![0]).not.toHaveProperty("teamStyle");
+    expect(patch.learnedStamp).toMatchObject({ scope: "article", v: 0, arm: "none" });
+  });
+
   it("reads nothing with the switch off, or for a piece that isn't a CITABLE article", async () => {
     on();
     vi.stubEnv("BLOG_EDITS_LEARNING_ENABLED", "");

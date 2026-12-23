@@ -616,17 +616,19 @@ function ArticlesLearned() {
         </li>
         <li>
           Only the passages your team changed are read. Before anything is learned, YouGrow takes out the article&apos;s author,
-          other names, links, email addresses, handles, phone numbers and figures. The names on your brand map stay, so a rule can
-          be about how your team names your brand and products. A rule that still holds another name is left out. It is a careful
-          check, not a promise: read the rules on the card, and use Edit or Forget if one carries a detail it shouldn&apos;t.
+          other names, links, email addresses, handles, phone numbers and figures. The names on your brand map stay, whole, as your
+          brand&apos;s own. A rule that still holds another name is left out. It is a careful check, not a promise: read the rules
+          on the card, and use Edit or Forget if one carries a detail it shouldn&apos;t.
         </li>
         <li>
           The article writer&apos;s own rules on facts, sources and links always win over what Vizzy learned. Articles approved
           before article learning came to YouGrow aren&apos;t read.
         </li>
         <li>
-          About 1 article in 20 is written without what Vizzy learned, so YouGrow can check that learning helps. If the rules read
-          worse, a Go back card waits in <Open href="/admin/review">Review</Open>: Go back, or {ARTICLE_KEEP}.
+          About 1 article in 20 is written without what Vizzy learned, so YouGrow can check that learning helps. Rules your team
+          set with Edit or kept with {ARTICLE_KEEP} are always used, and so are all rules when{" "}
+          <strong>Help check that learning works</strong> is off in <Open href="/admin/account/settings">Settings › General</Open>.
+          If the rules read worse, a Go back card waits in <Open href="/admin/review">Review</Open>: Go back, or {ARTICLE_KEEP}.
         </li>
         <li>
           The rules show on <Open href="/admin/brand-kit/voice#learned-articles">Brand › Brand voice</Open>, under the voice.

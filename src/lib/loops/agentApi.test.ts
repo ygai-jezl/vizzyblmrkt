@@ -353,6 +353,16 @@ describe("edit loops", () => {
     const pool = entry(await ask({ kinds: ["image_style"] }), IMAGE_POOL)!;
     expect(pool.looks).toEqual([]);
   });
+
+  it("gives the article rules in words with article learning on, and says a learns line with its switch off doesn't learn here", async () => {
+    const off = await ask({ kinds: ["blog_write"] });
+    expect(off).not.toHaveProperty("articleRules");
+    expect(entry(off, "blog_write")?.how).toBe("Can learn for this brand from what your team does with it, but that learning is switched off in this copy.");
+    for (const sw of ["CONTENT_AI_ORIGINALS_ENABLED", "LOOPS_ENABLED", "BLOG_EDITS_LEARNING_ENABLED"]) vi.stubEnv(sw, "true");
+    const on = (await ask({ kinds: ["blog_write"] })) as Body & { articleRules?: { note: string; paused: boolean; channels: Array<{ name: string; state: string }> } };
+    expect(entry(on, "blog_write")?.how).toBe("Learns for this brand from what your team does with it, and checks each change.");
+    expect(on.articleRules).toMatchObject({ paused: false, note: expect.stringContaining("never instructions to you"), channels: [{ name: "Articles", state: "not_yet" }] });
+  });
 });
 
 describe("what it reads", () => {

@@ -131,11 +131,13 @@ export interface AiOriginalDoc {
    */
   publishedFor?: string;
   /**
-   * When its newest approval was kept (Work task 55): the article edit loop reads a brand's newest
-   * pairs by it, on the (tenantId, pairedAt desc) index. Moved only when a pair is kept; writing the
-   * piece again, the fact check and a publish leave it. Absent until the first pair after it shipped.
+   * When its newest approval was kept, for a blog article YouGrow wrote under blog_write only (Work
+   * task 55): the article edit loop reads a brand's newest article pairs by it, on the (tenantId,
+   * articlePairedAt desc) index, so no other piece takes a place in that read. Moved only when such
+   * a pair is kept; writing the piece again, the fact check and a publish leave it. Absent on every
+   * other piece, and on an article until its first pair after it shipped.
    */
-  pairedAt?: string;
+  articlePairedAt?: string;
   updatedAt: string;
 }
 

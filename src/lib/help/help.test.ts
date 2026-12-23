@@ -2144,6 +2144,7 @@ describe("Articles you change (BLOG_EDITS_LEARNING_ENABLED)", () => {
     expect(on).toContain(`at least ${LOOP_RULES.learningPairs} changed articles`);
     expect(on).toContain("Only the passages your team changed are read");
     expect(on).toContain("The names on your brand map stay");
+    expect(on).toContain("are always used");
     expect(on).toContain("/admin/brand-kit/voice#learned-articles");
     expect(on).toContain(ARTICLE_KEEP);
     plain(on);

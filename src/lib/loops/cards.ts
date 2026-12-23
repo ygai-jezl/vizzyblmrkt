@@ -38,8 +38,12 @@ export const LEARNING_AGENT = "learning" as const;
 
 const DAY_MS = 86_400_000;
 
-/** The kind a card's counts go under: the edit loop's kind for its scopes, so each loop's row shows its own cards; the image learner's otherwise. */
-export const cardKindOf = (scope: string | undefined): LoopKind => editFactsOfScope(scope)?.kind ?? "loop_learn";
+/**
+ * The kind every Go back card counts under, an edit loop's included: one pool, so the weekly card
+ * budget (cardsProposed in tick.ts) and the attention rule (cardAttention in attention.ts) hold
+ * across image looks and every edit loop.
+ */
+export const CARD_KIND = "loop_learn" satisfies LoopKind;
 
 /** The card's own data: which scope, from which version, back to which. */
 export interface GoBackProposal {
@@ -128,7 +132,7 @@ export async function proposeGoBack(
     { db: deps.db },
   );
   if (r.outcome !== "created") return { outcome: r.outcome, id: r.action.id };
-  await countCard(ctx, cardKindOf(input.scope), "proposed", deps);
+  await countCard(ctx, CARD_KIND, "proposed", deps);
   return { outcome: "proposed", id: r.action.id };
 }
 
@@ -150,9 +154,8 @@ export async function expireGoBackCards(ctx: TenantContext, deps: CardDeps = {})
     const r = await transitionAgentAction(ctx, a.id, { to: "declined", reason: "expired", by: { type: "system", id: "learning_card_expiry" }, at: now, expectRev: a.rev }, { db: deps.db });
     if (!r.ok) continue;
     closed += 1;
-    const kind = cardKindOf(goBackOf(a)?.scope);
-    await countCard(ctx, kind, "expired", deps);
-    await countCard(ctx, kind, "ignored", deps);
+    await countCard(ctx, CARD_KIND, "expired", deps);
+    await countCard(ctx, CARD_KIND, "ignored", deps);
   }
   return closed;
 }
@@ -175,7 +178,7 @@ export async function supersedeGoBackCards(ctx: TenantContext, scope: string, by
       const r = await transitionAgentAction(ctx, a.id, { to: "declined", reason: "superseded", by, at: (deps.now ?? new Date()).toISOString(), expectRev: a.rev }, { db: deps.db });
       if (!r.ok) continue;
       closed += 1;
-      await countCard(ctx, cardKindOf(scope), "expired", deps);
+      await countCard(ctx, CARD_KIND, "expired", deps);
     }
     return closed;
   } catch (err) {

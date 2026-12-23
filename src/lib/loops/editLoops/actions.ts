@@ -7,7 +7,7 @@ import type { FirestoreLike, TenantContext, TransactionLike } from "@/lib/tenant
 import { isAgentActionId, type AgentAction } from "@/lib/types/agentAction";
 import { EVIDENCE_IDS_MAX, type LearnedItem, type LearnedPatternVersion } from "@/lib/types/learnedPatternVersion";
 import { VersionTotalsSchema, type BrandPointers } from "@/lib/types/loopDay";
-import { cardKindOf, goBackOf, openGoBackCards, supersedeGoBackCards } from "../cards";
+import { CARD_KIND, goBackOf, openGoBackCards, supersedeGoBackCards } from "../cards";
 import { countCard, countLearnedSignal } from "../count";
 import { textRefusalOf } from "../textCheck";
 import { newestRead } from "../verdictWords";
@@ -301,7 +301,7 @@ export async function keepEditRules(ctx: TenantContext, loop: EditLoop, input: {
   });
   if (r.ok && a.card) {
     const t = await transitionAgentAction(ctx, a.card.id, { to: "declined", reason: "dismissed", by: actorOf(ctx), at, expectRev: a.card.rev }, { db: deps.db });
-    if (t.ok) await countCard(ctx, cardKindOf(a.scope), "declined", { db: deps.db, now: deps.now });
+    if (t.ok) await countCard(ctx, CARD_KIND, "declined", { db: deps.db, now: deps.now });
   }
   return r;
 }
@@ -316,7 +316,7 @@ export async function goBackEditRules(ctx: TenantContext, loop: EditLoop, input:
   await countLearnedSignal(ctx, loop.kind, a.scope, a.from, "reversed", { db: deps.db, now: deps.now });
   if (a.card) {
     const t = await transitionAgentAction(ctx, a.card.id, { to: "acted", by: actorOf(ctx), at, expectRev: a.card.rev, result: { v: r.v ?? null } }, { db: deps.db });
-    if (t.ok) await countCard(ctx, cardKindOf(a.scope), "acted", { db: deps.db, now: deps.now });
+    if (t.ok) await countCard(ctx, CARD_KIND, "acted", { db: deps.db, now: deps.now });
   }
   return r;
 }

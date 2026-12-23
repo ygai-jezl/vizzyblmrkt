@@ -86,10 +86,10 @@ describe("the stages", () => {
     expect(stagesThrough("checked")).toEqual(["stamped", "signalled", "learning", "checked"]);
   });
 
-  it("shows an edit loop on its own row: its learns, its cards and the rules its scopes use, never the image pool's", () => {
+  it("shows an edit loop on its own row: its learns and the rules its scopes use, never the image pool's", () => {
     const intro = (signals: Record<string, number>) => ({ c: { "intro.linkedin": { raise_intro: { v1: { learned: signals } } } } });
-    const week = { ...intro({ made: 4, edited: 2 }), r: { raise_intro: { learned: 1 } }, k: { raise_intro: { proposed: 1 } } };
-    expect(rowStage("raise_intro", weeksOf("raise_intro", week), [], END)).toMatchObject({ reached: "learning", card: true });
+    const week = { ...intro({ made: 4, edited: 2 }), r: { raise_intro: { learned: 1 } } };
+    expect(rowStage("raise_intro", weeksOf("raise_intro", week), [], END)).toMatchObject({ reached: "learning" });
     expect(rowStage(IMAGE_POOL, weeksOf(IMAGE_POOL, week), [], END).reached).toBeNull();
     const rules: LookInUse = { scope: "intro.linkedin", adoptedAt: "2026-11-30T00:00:00.000Z", checked: true };
     const look: LookInUse = { scope: NATURAL, adoptedAt: "2026-09-01T00:00:00.000Z", checked: false };

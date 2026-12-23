@@ -17,6 +17,7 @@ import { isImageKind } from "./imageKinds";
 import { lookName } from "./learnedWords";
 import { keyWords, kindLabel, reasonWords, unstampedWords } from "./reasonWords";
 import { decisionKind, IMAGE_STYLE_SCOPES, LOOP_RULES, LOOPS, type Decision, type DecisionKind, type LoopKind } from "./registry";
+import { EDIT_LOOP_FACTS } from "./editLoops/facts";
 import { editLoopsOn } from "./editLoops/registry";
 import { IMAGE_POOL, looksInUse, looksOfRow, ROW_KINDS, rowKindOf, rowLine, rowsOfWeek, rowStage, STAGE_WEEKS, type LookInUse, type RowWeek, type Stage, type StuckStep } from "./stages";
 import { tallyByKind, unusedForWeek } from "./tally";
@@ -55,11 +56,16 @@ export const KINDS_ASKED_MAX = 20;
 
 /**
  * The documents one answer reads at most, in two batched reads: the pointers, the closed weeks'
- * folded copies (25 at 182 days) and the open week's shards; then the 8 looks and the shards of the
- * closed weeks not yet folded whose shards may still be kept (10).
+ * folded copies (25 at 182 days) and the open week's shards; then the 8 looks, each edit loop's
+ * scopes, and the shards of the closed weeks not yet folded whose shards may still be kept (10).
  */
 export const LEARNING_READS_MAX =
-  1 + (Math.ceil(LEARNING_DAYS.max / 7) - 1) + LOOP_RULES.shards + IMAGE_STYLE_SCOPES.length + Math.floor(LOOP_RULES.shardDays / 7) * LOOP_RULES.shards;
+  1 +
+  (Math.ceil(LEARNING_DAYS.max / 7) - 1) +
+  LOOP_RULES.shards +
+  IMAGE_STYLE_SCOPES.length +
+  EDIT_LOOP_FACTS.reduce((n, l) => n + l.scopes.length, 0) +
+  Math.floor(LOOP_RULES.shardDays / 7) * LOOP_RULES.shards;
 
 // ----- Words -----
 
@@ -435,7 +441,9 @@ export async function agentLearning(ctx: TenantContext, q: LearningQuery = {}, d
   const versionsOn = isImageStyleVersionsOn();
   const inUse = (s: string) => (pointers.scopes[s]?.v ?? 0) >= 1 && pointers.forgot?.[s]?.at !== pointers.scopes[s]?.adoptedAt;
   // Each edit loop that is on reads the rules its scopes use the same way.
-  const scopes = [...(versionsOn ? IMAGE_STYLE_SCOPES.filter(inUse) : []), ...editLoopsOn().flatMap((l) => l.scopes.filter(inUse))];
+  const imageScopes: string[] = versionsOn ? IMAGE_STYLE_SCOPES.filter(inUse) : [];
+  const editScopes = editLoopsOn().map((l) => ({ kind: l.kind, scopes: l.scopes.filter(inUse) }));
+  const scopes = [...imageScopes, ...editScopes.flatMap((l) => l.scopes)];
   const oldest = oldestKeptWeek(now);
   const unfolded = closed.filter((w) => data.get(w) === undefined && w >= oldest);
   const second = [...scopes.map((s) => loopDayId.version(ctx.tenantId, s, pointers.scopes[s]!.v)), ...unfolded.flatMap(shardsOf)];
@@ -492,7 +500,8 @@ export async function agentLearning(ctx: TenantContext, q: LearningQuery = {}, d
     for (const m of shownRows) {
       for (const [row, w] of m) if (w.made > 0 || w.learned > 0 || Object.keys(w.refused).length > 0) active.add(row);
     }
-    if (scopes.length > 0) active.add(IMAGE_POOL);
+    if (imageScopes.length > 0) active.add(IMAGE_POOL);
+    for (const l of editScopes) if (l.scopes.length > 0) active.add(l.kind);
     rows = [...active].filter((r) => ROW_KINDS.includes(r));
   }
 
@@ -540,7 +549,7 @@ export async function agentLearning(ctx: TenantContext, q: LearningQuery = {}, d
             byKind: Object.entries(poolMade)
               .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
               .map(([kind, made]) => ({ kind, label: kindLabel(kind), made })),
-            looks: scopes.map((s) => lookOf(s, pointers.scopes[s]!, totals.get(s))),
+            looks: imageScopes.map((s) => lookOf(s, pointers.scopes[s]!, totals.get(s))),
             ...(Object.keys(t.own).length ? { ownImages: { voted: t.own.voted ?? 0, liked: t.own.liked ?? 0 } } : {}),
             ...(Object.keys(t.cards).length ? { goBackCards: t.cards } : {}),
           }

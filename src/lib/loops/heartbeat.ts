@@ -16,6 +16,7 @@ import { isLoopsEnabled } from "./flags";
 import { lastClosedWeek, weekAfter, weekBefore } from "./fold";
 import { industryOf } from "./industry";
 import { IMAGE_STYLE_SCOPES, LOOP_RULES } from "./registry";
+import { EDIT_LOOP_FACTS } from "./editLoops/facts";
 import { editLoopsOn } from "./editLoops/registry";
 import { HOLDBACK_ARMS, IMAGE_POOL, looksInUse, looksOfRow, rowKindOf, rowsOfWeek, rowStage, STAGE_WEEKS, stagesThrough, type LookInUse, type RowWeek } from "./stages";
 import { stampedOf, tallyByKind, unusedForWeek } from "./tally";
@@ -143,7 +144,8 @@ export function brandWeekReport(input: WeekReportInput): WeekReport {
   const current = weeks[weeks.length - 1] ?? new Map<string, RowWeek>();
   const rows = new Set<string>();
   for (const m of weeks) for (const r of m.keys()) rows.add(r);
-  if (input.looks.length) rows.add(IMAGE_POOL);
+  if (looksOfRow(IMAGE_POOL, input.looks).length) rows.add(IMAGE_POOL);
+  for (const f of EDIT_LOOP_FACTS) if (looksOfRow(f.kind, input.looks).length) rows.add(f.kind);
   const weekEnd = new Date(isoWeekStart(input.week).getTime() + 7 * DAY_MS);
   const cap = LOOP_RULES.orgOutputsCap;
 

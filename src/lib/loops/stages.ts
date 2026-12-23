@@ -10,8 +10,9 @@ import { IMAGE_STYLE_SCOPES, LOOP_RULES, LOOPS, type Decision, type LoopKind } f
  * - The kinds are the learning registry's, except that the five image kinds that learn one look
  *   count once, as their pool (`image_style`), and the image learner's own counts (`loop_learn`:
  *   its outcomes, cards, undone looks and the votes on a person's own images) count with them. An
- *   edit loop's learner counts its outcomes and cards under the loop's own kind (raise_intro for
- *   intros), so each edit loop shows on its own row.
+ *   edit loop's learner counts its outcomes under the loop's own kind (raise_intro for intros), so
+ *   each edit loop shows on its own row; every Go back card counts under loop_learn, one weekly
+ *   budget for all of them.
  * - The stages, over a window of 4 closed weeks (28 days), each reached through the ones before:
  *   Declared (the line exists: counted once, as the organisations that sent a heartbeat), Stamped
  *   (made at least once), Signalled (any person signal), Learning (something learned in the

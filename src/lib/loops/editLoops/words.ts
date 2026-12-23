@@ -50,6 +50,14 @@ export function pendingLine(facts: Pick<EditLoopFacts, "drafts">, have: number, 
   return `After ${floor.pairs} changed ${facts.drafts} on ${floor.days} different days, Vizzy learns from them. ${have} so far.`;
 }
 
+/**
+ * A scope whose changed drafts were read and taught nothing (nothing held in 2 of them, or every
+ * learning was refused): nothing runs again until the team changes another draft.
+ */
+export function triedLine(facts: Pick<EditLoopFacts, "drafts" | "draft">, have: number): string {
+  return `Vizzy read the ${have} ${facts.drafts} you changed and learned nothing from them this time. It tries again once your team changes another ${facts.draft}.`;
+}
+
 /** The version line: "Version 2, learned 12 Jan from 6 intros you changed". */
 export function versionLine(facts: Pick<EditLoopFacts, "drafts" | "draft">, input: { v: number; at: string; changed: number | null; setBy: "learned" | "person" | "seeded" | "fleet" }): string {
   const day = shortDate(input.at);

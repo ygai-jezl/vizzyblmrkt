@@ -87,6 +87,12 @@ describe("a brand's week", () => {
     expect(r.plain).toMatchObject({ "_calls/calls/blog_write": 4 });
   });
 
+  it("reports an edit loop's rules in use on the loop's own row, never on the image pool's", () => {
+    const r = brandWeekReport(input({ looks: [{ scope: "intro.email", adoptedAt: "2026-10-01T00:00:00.000Z", checked: false }] }));
+    expect(r.orgCells.some((c) => c.startsWith("image_style/"))).toBe(false);
+    expect(r.orgCells.some((c) => c.startsWith("raise_intro/"))).toBe(true);
+  });
+
   it("counts unused things two weeks on, and scales coverage to the cap with its share kept", () => {
     const r = brandWeekReport(input({ window: [undefined, words("next_up", { made: 5, kept: 1 }), words("next_up", { declined: 1 }), words("next_up", { made: 90 }, { u: { next_up: { records_off: 10 } } })] }));
     expect(r.things["next_up/unused"]).toBe(3);

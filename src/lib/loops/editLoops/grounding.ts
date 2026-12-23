@@ -53,12 +53,18 @@ export function learningsFrom(text: string | null): Learning[] | null {
   return out;
 }
 
-/** The learnings that stand: each names at least LOOP_RULES.learningPairs different pairs among the `shown`, in the order given. */
+/**
+ * The learnings that stand: each names at least LOOP_RULES.learningPairs different pairs among the
+ * `shown`, in the order given, and a learning said twice (same words, any case or spacing) stands once.
+ */
 export function groundLearnings(learnings: readonly Learning[], shown: number): GroundedLearning[] {
   const out: GroundedLearning[] = [];
+  const said = new Set<string>();
   for (const l of learnings) {
     const n = new Set(l.pairs.filter((p) => p >= 1 && p <= shown)).size;
-    if (n < LOOP_RULES.learningPairs) continue;
+    const same = l.text.toLowerCase().replace(/\s+/g, " ").trim();
+    if (n < LOOP_RULES.learningPairs || said.has(same)) continue;
+    said.add(same);
     out.push({ text: l.text, seen: { n, of: shown } });
   }
   return out;

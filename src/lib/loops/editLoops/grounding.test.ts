@@ -53,5 +53,7 @@ describe("groundLearnings", () => {
       { text: "Seen in two.", seen: { n: 2, of: 5 } },
     ]);
     expect(groundLearnings([], 5)).toEqual([]);
+    // Said twice, it stands once, with the first one's count.
+    expect(groundLearnings([{ text: "Shorter openings.", pairs: [1, 2] }, { text: "shorter  openings.", pairs: [1, 2, 3] }], 5)).toEqual([{ text: "Shorter openings.", seen: { n: 2, of: 5 } }]);
   });
 });

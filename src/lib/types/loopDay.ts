@@ -290,7 +290,8 @@ export const LaneStateSchema = z.object({
   introAt: Iso.optional(),
   /**
    * The edit loops: for each scope, the key of the pairs its last refused learn read (a name, a
-   * full or an unreadable answer), so the same pairs aren't sent to the model again each day; ""
+   * full or an unreadable answer, or nothing consistent in them), so the same pairs aren't sent to
+   * the model again each day, and the card says it learned nothing from them (triedLine); ""
    * once it learns. A new changed draft changes the key. Named for intros, as stored.
    */
   introTried: z.record(z.string().max(40), z.string().max(40)).optional(),

@@ -107,9 +107,9 @@ describe("runEditVerdicts", () => {
     expect(card).toBeDefined();
     expect(card!.signals?.[0]).toMatchObject({ meaning: "editShare", ref: "intro.linkedin.v1" });
     expect(card!.review?.href).toBe("/admin/raise#learned-intros");
-    // Counted on the intro loop's own row, not the image learner's.
-    expect(sumWeek(db, acme.tenantId, loopWeekOf(NOW))).toMatchObject({ k: { raise_intro: { proposed: 1 } } });
-    expect(sumWeek(db, acme.tenantId, loopWeekOf(NOW)).k).not.toHaveProperty("loop_learn");
+    // Counted in the one pool every learner's cards share, so the week's budget and the attention rule hold for intros too.
+    expect(sumWeek(db, acme.tenantId, loopWeekOf(NOW))).toMatchObject({ k: { loop_learn: { proposed: 1 } } });
+    expect(sumWeek(db, acme.tenantId, loopWeekOf(NOW)).k).not.toHaveProperty("raise_intro");
 
     const review = goBackReviewItem(card!, "admin");
     expect(review?.title).toBe("LinkedIn intros: your team changes more drafts since version 1");

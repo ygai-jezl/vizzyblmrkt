@@ -177,7 +177,8 @@ export default function InvestorIntrosHelp({
               A channel learns once it has {LOOP_RULES.editsFloor.pairs} changed intros from {LOOP_RULES.editsFloor.days} different
               days, and again when {LOOP_RULES.newEdits} more arrive, at most once a week. It keeps up to {LOOP_RULES.ruleItems} rules,
               and only rules: it never keeps a message your team sent, or a part of one. When nothing shows in at least{" "}
-              {LOOP_RULES.learningPairs} of them, it learns nothing that time, and the rules in use stay.
+              {LOOP_RULES.learningPairs} of them, it learns nothing that time, and the rules in use stay. A channel with no rules yet
+              then says so on the card, and Vizzy tries again once your team changes another intro.
             </li>
             <li>
               Before anything is learned, YouGrow takes out each investor&apos;s name and email address, their firm, the person named
@@ -201,7 +202,8 @@ export default function InvestorIntrosHelp({
             </li>
             <li>
               Under each learned rule the card says how many of the changed intros showed it, for example &quot;
-              {seenLine(INTRO_FACTS, { n: 4, of: 6 })}&quot;. Rules your team wrote with Edit have no such line.
+              {seenLine(INTRO_FACTS, { n: 4, of: 6 })}&quot;. Rules your team wrote with Edit have no such line, and nor do
+              rules learned before YouGrow kept the count.
             </li>
             <li>Vizzy can read the rules too, as data about how your team writes, when you ask what it learned.</li>
           </UL>

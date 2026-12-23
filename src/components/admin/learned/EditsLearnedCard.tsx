@@ -146,7 +146,7 @@ export function EditsLearnedCard({ initial, words, id }: { initial: EditLearnedV
           {c.rules.length ? (
             <ol className="list-decimal space-y-0.5 pl-5 text-sm">
               {c.rules.map((r, i) => (
-                <li key={r}>
+                <li key={i}>
                   {r}
                   {c.seen?.[i] ? <span className="block text-xs text-neutral-500">{c.seen[i]}</span> : null}
                 </li>

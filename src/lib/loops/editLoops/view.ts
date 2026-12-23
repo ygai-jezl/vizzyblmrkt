@@ -1,15 +1,15 @@
-import { readBrandPointers, loopDayId, readLoopDays } from "@/lib/tenant/loops";
+import { readBrandPointers, loopDayId, readLaneState, readLoopDays } from "@/lib/tenant/loops";
 import { getPatternVersion, listPatternVersions } from "@/lib/tenant/patternVersions";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { VersionTotalsSchema, type LookRead } from "@/lib/types/loopDay";
 import { introCheckLine, introGoBackDetail, introGoBackTitle, introHistoryLine } from "../introWords";
-import { gateOf } from "../learners/edits";
+import { gateOf, pairsKey } from "../learners/edits";
 import { LOOP_RULES } from "../registry";
 import { newestRead } from "../verdictWords";
 import type { EditLoopKey } from "./facts";
 import { rulesOf, wordsRemoved } from "./rules";
 import type { EditLoop } from "./types";
-import { pendingLine as pendingWords, seenLine, versionLine as versionWords } from "./words";
+import { pendingLine as pendingWords, seenLine, triedLine, versionLine as versionWords } from "./words";
 
 /**
  * What an edit loop learned (Work task 32, piece 2; Work task 55): the card each loop shows, one
@@ -55,7 +55,14 @@ export interface EditViewDeps {
 /** Older versions shown in History. */
 export const HISTORY_ROWS = 10;
 
-async function scopeView(ctx: TenantContext, loop: EditLoop, scope: string, pointer: Awaited<ReturnType<typeof readBrandPointers>>["scopes"][string] | undefined, deps: EditViewDeps): Promise<EditScopeView> {
+async function scopeView(
+  ctx: TenantContext,
+  loop: EditLoop,
+  scope: string,
+  pointer: Awaited<ReturnType<typeof readBrandPointers>>["scopes"][string] | undefined,
+  tried: string | undefined,
+  deps: EditViewDeps,
+): Promise<EditScopeView> {
   const now = deps.now ?? new Date();
   const v = pointer?.v ?? 0;
   const [row, versions, lv] = await Promise.all([
@@ -74,7 +81,10 @@ async function scopeView(ctx: TenantContext, loop: EditLoop, scope: string, poin
     const excluded = new Set(versions.flatMap((r) => r.excludedEvidence ?? []));
     const pairs = (await loop.readPairs(ctx, scope, deps.db).catch(() => [])).filter((p) => !excluded.has(p.id) && loop.changedEnough(p));
     const gate = gateOf(scope, pointer, false, pairs, new Set(), now);
-    pendingLine = pendingWords(loop, pairs.length, LOOP_RULES.editsFloor, "open" in gate);
+    // The learner read these same drafts and learned nothing (its tried key, on the lane): it waits for another changed draft.
+    const sent = pairs.slice(0, LOOP_RULES.editPairs);
+    pendingLine =
+      "open" in gate && tried && tried === pairsKey(sent.map((p) => p.id)) ? triedLine(loop, sent.length) : pendingWords(loop, pairs.length, LOOP_RULES.editsFloor, "open" in gate);
   }
 
   const kept = pointer?.keptAt ? Math.max(pointer.keptLook ?? -1, totals.success ? (totals.data.card?.look ?? -1) : -1) : -1;
@@ -105,7 +115,7 @@ async function scopeView(ctx: TenantContext, loop: EditLoop, scope: string, poin
 
 /** The card: each scope's rules in use, its check, and how far a scope with none is from learning. */
 export async function editLearnedView(ctx: TenantContext, loop: EditLoop, deps: EditViewDeps = {}): Promise<EditLearnedView> {
-  const pointers = await readBrandPointers(ctx, deps.db);
-  const channels = await Promise.all(loop.scopes.map((scope) => scopeView(ctx, loop, scope, pointers.scopes[scope], deps)));
+  const [pointers, lane] = await Promise.all([readBrandPointers(ctx, deps.db), readLaneState(ctx, deps.db).catch(() => ({}) as Awaited<ReturnType<typeof readLaneState>>)]);
+  const channels = await Promise.all(loop.scopes.map((scope) => scopeView(ctx, loop, scope, pointers.scopes[scope], lane.introTried?.[scope], deps)));
   return { loop: loop.loop, role: ctx.role === "admin" ? "admin" : "member", paused: Boolean(pointers.pause?.[loop.loop]), channels };
 }

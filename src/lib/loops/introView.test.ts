@@ -2,12 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { introLearningOn } from "@/lib/raise/said/testing/env";
-import { loopDayId, mergeLoopDay, runLoopsTransaction, writeBrandPointersTx } from "@/lib/tenant/loops";
+import { loopDayId, mergeLaneState, mergeLoopDay, runLoopsTransaction, writeBrandPointersTx } from "@/lib/tenant/loops";
 import { appendPatternVersion } from "@/lib/tenant/patternVersions";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { BrandPointers } from "@/lib/types/loopDay";
 import { runEditVerdicts } from "./editLoops/verdict";
+import { pairsKey } from "./learners/edits";
 import { introLearnedView, introRulesForVizzy, type IntroLearnedView } from "./introView";
 import * as W from "./introWords";
 
@@ -93,6 +94,33 @@ describe("introLearnedView", () => {
     // Version 2 holds an example, as rows written before rules only did: the card never shows it.
     expect(linkedin).not.toHaveProperty("examples");
     expect(JSON.stringify(v)).not.toContain(EXAMPLE);
+  });
+
+  it("says a channel learned nothing from the intros it read, until the team changes another", async () => {
+    await world();
+    db.seed("person_messages", "pm_2", {
+      id: "pm_2",
+      tenantId: admin.tenantId,
+      personId: "per_ben",
+      direction: "out",
+      channel: "email",
+      subject: "Acme and Ridgeway",
+      body: "Hi Ben, Sam suggested I get in touch. We fill cancelled clinic slots for busy practices. Open to a short call?",
+      privacyLine: null,
+      offered: { subject: "Acme", body: "Hi Ben, could I send you our deck?" },
+      drafted: true,
+      edited: true,
+      docId: null,
+      n: null,
+      source: "i_sent_it",
+      at: "2027-02-03T09:00:00.000Z",
+      by: "usr_maya",
+    });
+    const due = (await introLearnedView(admin, { db, now: NOW })).channels[0]!;
+    expect(due.pendingLine).toBe("Vizzy learns from the intros you changed on its next run.");
+    await mergeLaneState(admin, { introTried: { "intro.email": pairsKey(["pm_1", "pm_2"]) } }, db);
+    const tried = (await introLearnedView(admin, { db, now: NOW })).channels[0]!;
+    expect(tried.pendingLine).toBe("Vizzy read the 2 intros you changed and learned nothing from them this time. It tries again once your team changes another intro.");
   });
 
   it("says under each learned rule in how many of the changed intros it showed", async () => {

@@ -135,4 +135,28 @@ describe("sending an issue of the brand's newsletter", () => {
     expect(db.raw("broadcasts", "bc_1")).toMatchObject({ status: "failed", lastError: "newsletter_missing" });
     expect(mc.createCampaign).not.toHaveBeenCalled();
   });
+
+  it("sends again with the issue's words as they are now, never a stale draft campaign", async () => {
+    const db = seeded({ lists: ["cmp_a"] });
+    db.seed("broadcasts", "bc_1", { ...(db.raw("broadcasts", "bc_1") as object), mailchimpCampaignId: "mc_old", subject: "Fixed subject" });
+    await processEmailJobs(ctx, 25, db);
+    expect(mc.createCampaign).toHaveBeenCalledTimes(1);
+    expect(mc.createCampaign.mock.calls[0]![1]).toMatchObject({ subject: "Fixed subject" });
+    expect(mc.sendCampaign).toHaveBeenCalledWith(expect.anything(), "mc_1");
+    expect(mc.sendCampaign).not.toHaveBeenCalledWith(expect.anything(), "mc_old");
+  });
+
+  it("never sends twice: a campaign Mailchimp already sent, or can't say, is kept", async () => {
+    for (const status of ["sent", null] as const) {
+      vi.clearAllMocks();
+      mc.getCampaignStatus.mockImplementation(async () => status as unknown as string);
+      const db = seeded({ lists: ["cmp_a"] });
+      db.seed("broadcasts", "bc_1", { ...(db.raw("broadcasts", "bc_1") as object), mailchimpCampaignId: "mc_old" });
+      await processEmailJobs(ctx, 25, db);
+      expect(mc.createCampaign).not.toHaveBeenCalled();
+      if (status === "sent") expect(mc.sendCampaign).not.toHaveBeenCalled();
+      else expect(mc.sendCampaign).toHaveBeenCalledWith(expect.anything(), "mc_old");
+    }
+    mc.getCampaignStatus.mockImplementation(async () => "save");
+  });
 });

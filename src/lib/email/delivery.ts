@@ -588,6 +588,10 @@ async function processNewsletterBroadcast(ctx: TenantContext, b: Broadcast, db?:
   if (!cfg.ok) throw new Error(`mailchimp_config:${cfg.reason}`);
 
   let mcId = b.mailchimpCampaignId ?? null;
+  // A campaign from an earlier try that Mailchimp still holds as a draft never went out: make a
+  // fresh one, so a send after a failure uses the issue's words and lists as they are now. Any other
+  // answer (sent, sending, or unreadable) keeps it, and dispatchCampaign never sends it twice.
+  if (mcId && (await getCampaignStatus(cfg.config, mcId)) === "save") mcId = null;
   if (!mcId) {
     const lists = await newsletterLaunchIds(ctx, ws, db);
     const audience = await syncNewsletterTag(cfg.config, ctx.tenantId, lists);

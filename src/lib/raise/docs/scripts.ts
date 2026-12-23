@@ -6,6 +6,7 @@ import { languageName } from "@/lib/i18n/locale";
 import { withWritingLanguage } from "@/lib/i18n/writingLanguage";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
+import { measureOf } from "@/lib/metrics/measures";
 import { aiUsage, countAction } from "@/lib/plans/meter";
 import { madeUpFigures } from "@/lib/raise/said/intro";
 import { getTenantById } from "@/lib/tenant";
@@ -31,7 +32,7 @@ import { SECTION_LABEL } from "./words";
  * limits.
  */
 
-export const SCRIPT_PROMPT = { id: "raise.pitch_script", version: 1 } as const;
+export const SCRIPT_PROMPT = { id: "raise.pitch_script", version: 2 } as const;
 export const SCRIPT_TIMEOUT_MS = 45_000;
 
 export { SCRIPT_BANDS };
@@ -59,6 +60,18 @@ function refLine(text: string, refOf: ReadonlyMap<string, string>): string {
   return fenced(text.replace(tokenRe(), (_m, id: string, part?: string) => (refOf.has(id) ? `{{${refOf.get(id)}${part ? ":period" : ""}}}` : "")));
 }
 
+/**
+ * The word said right after a number's figure: the block's own, else the registry's for what it
+ * counts, as an older deck's blocks kept none. Without one the model reached for the block's name
+ * ("13 Total sign-ups"). A share, a change, an amount or a typed number has none. Pure.
+ */
+export function scriptNounOf(b: Pick<MetricBlock, "noun" | "meaning">): string | null {
+  if (b.noun) return b.noun;
+  if (b.meaning === "typed") return null;
+  const e = measureOf(b.meaning);
+  return e.unit === "count" && e.noun ? e.noun : null;
+}
+
 /** The newest version of the deck as the prompt reads it, and the figures a script may say. Pure. */
 export function deckForScript(doc: Pick<RaiseDoc, "current" | "language">, now: Date): DeckForScript {
   const lang = deckLanguage(doc.language);
@@ -73,7 +86,8 @@ export function deckForScript(doc: Pick<RaiseDoc, "current" | "language">, now: 
       refOf.set(b.id, ref);
       refs.set(ref, b);
       const what = [b.name, b.periodWords].filter(Boolean).join(", ");
-      numberLines.push(fenced(`${ref}: ${b.display}${b.noun ? ` ${b.noun}` : ""} · ${what} · ${labelWords(b, now, lang)} · slide ${i + 1}`));
+      const noun = scriptNounOf(b);
+      numberLines.push(fenced(`${ref}: ${b.display}${noun ? ` ${noun}` : ""} · ${what} · ${labelWords(b, now, lang)} · slide ${i + 1}`));
     }
   });
   const slideText = slides.map((s, i) => {

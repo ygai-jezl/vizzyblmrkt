@@ -147,3 +147,33 @@ def test_cap_table_line_adds_no_number_and_is_not_a_guardrail_the_judge_reads():
     assert not line.startswith(("- **Stay in scope.**", "- **Don't fabricate.**"))
     # House style: no dashes as punctuation.
     assert "\N{EM DASH}" not in line and "\N{EN DASH}" not in line and " - " not in line
+
+
+def _bullets() -> "list[str]":
+    return [line for line in _routing().split("\n") if line.startswith("- ")]
+
+
+def _bullet(start: str) -> str:
+    found = [line for line in _bullets() if line.startswith(start)]
+    assert len(found) == 1, f"one routing line starts {start!r}"
+    return found[0]
+
+
+def test_newsletter_questions_go_to_get_newsletter_not_audience_counts_or_content_ops():
+    # "Who gets our newsletter?" also reads as "how many can we email?" (the audience line) and
+    # "a newsletter issue" (the Content Ops line), and the model took those first while the
+    # newsletter line sat far below. Each points to get_newsletter, and the newsletter line sits
+    # right after the audience line.
+    audience = _bullet("- For **how big the audience is**")
+    newsletter = _bullet("- For **the brand's newsletter**")
+    content = _bullet("- For a brand's **content**")
+    bullets = _bullets()
+    assert bullets.index(newsletter) == bullets.index(audience) + 1
+    assert "Who gets the newsletter is not this: call `get_newsletter`, which counts only the lists the newsletter sends to." in audience
+    assert "Reading the brand's newsletter (who gets it, what's in this week's issue, whether it went out) is not this: call `get_newsletter` yourself." in content
+    for ask in ('"who gets our newsletter?"', '"what\'s in this week\'s issue?"', '"did the newsletter go out?"'):
+        assert ask in newsletter
+    # House style, and no digit joins the numbers every answer may repeat.
+    for line in (audience, newsletter, content):
+        assert "\N{EM DASH}" not in line and "\N{EN DASH}" not in line and " - " not in line
+        assert re.search(r"\d", line) is None

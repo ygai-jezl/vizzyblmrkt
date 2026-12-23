@@ -6,7 +6,6 @@ import { ARTICLE_EDIT_LOOP } from "./editLoops/article";
 import { ARTICLE_VIZZY_NOTE } from "./editLoops/articleWords";
 import { editLearnedView } from "./editLoops/view";
 import { isArticleLearningOn } from "@/lib/content/create/flags";
-import { LOOP_SWITCHES } from "./switches";
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
 import { meaningsOf, numberKeys } from "@/lib/metrics/meanings";
 import { isRateLimited, type TenantContext } from "@/lib/tenant";
@@ -23,7 +22,7 @@ import { lookName } from "./learnedWords";
 import { keyWords, kindLabel, reasonWords, unstampedWords } from "./reasonWords";
 import { decisionKind, IMAGE_STYLE_SCOPES, LOOP_RULES, LOOPS, type Decision, type DecisionKind, type LoopKind } from "./registry";
 import { EDIT_LOOP_FACTS } from "./editLoops/facts";
-import { editLoopsOn } from "./editLoops/registry";
+import { editLoopOfKind, editLoopsOn } from "./editLoops/registry";
 import { IMAGE_POOL, looksInUse, looksOfRow, ROW_KINDS, rowKindOf, rowLine, rowsOfWeek, rowStage, STAGE_WEEKS, type LookInUse, type RowWeek, type Stage, type StuckStep } from "./stages";
 import { tallyByKind, unusedForWeek } from "./tally";
 import { unansweredWhy } from "./unanswered";
@@ -80,7 +79,7 @@ export const POOL_HOW = "Learns a look for each painted image style from your te
 
 /** A learns line outside a pool (none yet). */
 const LEARNS_HOW = "Learns for this brand from what your team does with it, and checks each change.";
-/** A learns line whose own switch is off in this copy: it would learn, and doesn't here. */
+/** An edit loop's learns line while it is off in this copy (its own switch, drafts kept or the loops): it would learn, and doesn't here. */
 const LEARNS_OFF_HOW = "Can learn for this brand from what your team does with it, but that learning is switched off in this copy.";
 
 /** How far learning got for a kind in these weeks, in words. */
@@ -228,8 +227,8 @@ function lineOf(row: string): { line: DecisionKind; how: string; revisit?: strin
   if ("none" in d) return { line, how: d.none };
   if ("gap" in d) return { line, how: d.gap, revisit: d.revisit };
   if ("fleet" in d) return { line, how: d.fleet };
-  const own = "loop" in d ? LOOP_SWITCHES[d.loop.switch as keyof typeof LOOP_SWITCHES] : undefined;
-  return { line, how: own && !own() ? LEARNS_OFF_HOW : LEARNS_HOW };
+  const edits = editLoopOfKind(row);
+  return { line, how: edits && !edits.isOn() ? LEARNS_OFF_HOW : LEARNS_HOW };
 }
 
 const LINE_ORDER: Record<DecisionKind, number> = { learns: 0, own: 1, fleet: 2, gap: 3, none: 4 };

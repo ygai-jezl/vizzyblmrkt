@@ -220,7 +220,10 @@ async function learnScope(
   const before = new Set(row?.evidenceIds ?? []);
   if (row && ids.length > 0 && ids.every((id) => before.has(id))) return { outcome: { scope, outcome: "waiting", why: "unchanged" }, rows };
 
-  const prepared = await loop.prepare(ctx, pairs, db);
+  // A read that fails while cleaning is an error, counted and tried again next visit, and the
+  // other scopes and loops still run.
+  const prepared = await loop.prepare(ctx, pairs, db).catch(() => null);
+  if (!prepared) return refused("error", "prepare");
   // Pairs the cleaning left out (a person erased since) are gone, and what is left must still pass the floor and the new edits.
   const kept = prepared.kept;
   const keptGate = kept.length === pairs.length ? gate : gateOf(scope, pointer, inUse.rules.length > 0, kept, goBack, now);

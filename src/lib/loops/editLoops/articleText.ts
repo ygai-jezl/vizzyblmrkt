@@ -98,6 +98,19 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const wordRe = (alternatives: readonly string[]) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${alternatives.map(escape).join("|")})(?![\\p{L}\\p{N}])`, "giu");
 
 /**
+ * A stand in for one of the brand's own phrases while names are read and taken out: no letter,
+ * digit, mark or space, so the word after it is never read as the start of a sentence (where a
+ * capital proves nothing) and a name there is still a name.
+ */
+const KEPT = "\uE000";
+
+/** The text with every one of the brand's own phrases put as KEPT, after any KEPT it held is gone. */
+const withoutOwn = (text: string, own: readonly string[]) => {
+  const clear = text.replaceAll(KEPT, " ");
+  return own.length ? clear.replace(wordRe(own), KEPT) : clear;
+};
+
+/**
  * The names for a set of articles: `texts` are the articles whole, both YouGrow's draft and the
  * approved copy, so a word the passages only write at the start of a sentence is still known as
  * a plain word when the article writes it in lower case elsewhere; `brandTerms` are every name on
@@ -106,10 +119,9 @@ const wordRe = (alternatives: readonly string[]) => new RegExp(`(?<![\\p{L}\\p{N
  */
 export function articleNames(texts: readonly string[], brandTerms: readonly string[], authors: readonly string[]): ArticleNames {
   const own = [...new Map(brandTerms.map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean).map((t) => [foldText(t), t] as const)).values()].sort((a, b) => b.length - a.length);
-  // The brand's own phrases are taken out before names are read, so a word is the brand's only
+  // The brand's own phrases are set aside before names are read, so a word is the brand's only
   // where its whole phrase is: "Rose" in "Rose & Co" stays, "Rose" in a customer's name doesn't.
-  const bare = own.length ? texts.map((t) => t.replace(wordRe(own), " ")) : texts;
-  const written = [...namedWords(bare.map((body) => ({ body })))];
+  const written = [...namedWords(texts.map((t) => ({ body: withoutOwn(t, own) })))];
   const parts = authors.flatMap((a) => {
     const whole = a.trim();
     if (!whole) return [];
@@ -119,9 +131,6 @@ export function articleNames(texts: readonly string[], brandTerms: readonly stri
   const people = parts.length ? wordRe([...new Set(parts)].sort((a, b) => b.length - a.length)) : null;
   return { named: { ...emptyNameSet(), cap: new Set(written) }, people, own };
 }
-
-/** A stand in for one of the brand's own phrases while names are taken out: no letter, digit or mark. */
-const KEPT = "\uE000";
 
 /** The text with each of the brand's own phrases set aside, and a way to put them back in order. */
 function setAside(text: string, own: readonly string[]): { text: string; back: (t: string) => string } {
@@ -160,7 +169,7 @@ export function cleanArticleText(text: string, names: ArticleNames): string {
  */
 export function articleNamesSomeone(text: string, names: ArticleNames): boolean {
   // The brand's own phrases go first, whole: a word of one counts as a name anywhere else.
-  const bare = names.own.length ? text.replace(wordRe(names.own), " ") : text;
+  const bare = withoutOwn(text, names.own);
   if (names.people) {
     names.people.lastIndex = 0;
     if (names.people.test(bare)) return true;

@@ -1,12 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/brandMap/store", () => ({
-  decidedBrandMap: vi.fn(async () => ({
-    identity: { name: "Acme", category: "clinic scheduling", avoid: [{ term: "the app", useInstead: "Acme Studio" }] },
-    names: [{ name: "Acme Studio", aliases: ["Studio"] }],
-    subjects: [{ name: "no shows" }],
+const brandMap = vi.hoisted(() => ({
+  read: vi.fn(async (): Promise<unknown> => ({
+    state: "ok",
+    map: {
+      rev: 2,
+      identity: { name: "Acme", category: "clinic scheduling", avoid: [{ term: "the app", useInstead: "Acme Studio" }] },
+      names: [{ name: "Acme Studio", aliases: ["Studio"] }],
+      subjects: [{ name: "no shows" }],
+    },
   })),
 }));
+vi.mock("@/lib/brandMap/store", () => ({ readBrandMap: brandMap.read }));
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -95,6 +100,7 @@ beforeEach(() => {
   vi.stubEnv("CONTENT_AI_ORIGINALS_ENABLED", "true");
   vi.stubEnv("LOOPS_ENABLED", "true");
   vi.stubEnv("BLOG_EDITS_LEARNING_ENABLED", "true");
+  vi.stubEnv("BRAND_MAP_ENABLED", "true");
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -185,6 +191,9 @@ describe("the article edit loop", () => {
     expect(await ARTICLE_EDIT_LOOP.readEvidence(ctx, "article", [a, gone], db)).toEqual({ code: "evidence" });
     // Another brand reads none of Acme's.
     expect(await ARTICLE_EDIT_LOOP.readEvidence(other, "article", [a, b], db)).toEqual({ code: "evidence" });
+    // A read that fails throws, so the learner tries again instead of remembering a refusal.
+    brandMap.read.mockRejectedValueOnce(new Error("down"));
+    await expect(ARTICLE_EDIT_LOOP.readEvidence(ctx, "article", [a, b], db)).rejects.toThrow("down");
   });
 
   it("says when each of this brand's articles was approved, and nothing of another's", async () => {

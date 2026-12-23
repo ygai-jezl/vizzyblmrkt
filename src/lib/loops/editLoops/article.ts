@@ -1,8 +1,9 @@
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { getContentPlan } from "@/lib/tenant/workspaceContent";
-import { decidedBrandMap } from "@/lib/brandMap/store";
-import type { BrandMap } from "@/lib/types/brandMap";
+import { readBrandMap } from "@/lib/brandMap/store";
+import { isBrandMapEnabled } from "@/lib/brandMap/flags";
+import { isMapSaved, type BrandMap } from "@/lib/types/brandMap";
 import type { AiOriginalDoc } from "@/lib/types/aiOriginal";
 import { isArticleLearningOn } from "@/lib/content/create/flags";
 import { LEARN_MIN_WORDS, PAIRS_READ_MAX } from "@/lib/raise/said/introPairs";
@@ -52,6 +53,17 @@ function brandTermsOf(map: BrandMap | null): string[] {
   ].filter((t) => t && t.trim());
 }
 
+/**
+ * The brand's saved map, as an article is written from it (decidedBrandMap), except that a failed
+ * read throws: without the map the brand's own names would read as names, and a rule that holds
+ * them would be refused and remembered, when the learner should only try again.
+ */
+async function brandMapOf(ctx: TenantContext, db?: FirestoreLike): Promise<BrandMap | null> {
+  if (!isBrandMapEnabled()) return null;
+  const read = await readBrandMap(ctx, db);
+  return read.state === "ok" && isMapSaved(read.map) ? read.map : null;
+}
+
 /** Each pair's author, from its plan's brief (the byline); null for a pair whose plan is gone, which is left out. A failed read throws, so the learner tries again. */
 async function authorsOf(ctx: TenantContext, pairs: readonly ArticlePair[], db?: FirestoreLike): Promise<Map<string, string | null>> {
   const out = new Map<string, string | null>();
@@ -66,7 +78,7 @@ async function authorsOf(ctx: TenantContext, pairs: readonly ArticlePair[], db?:
 
 /** The names for these pairs and their changed passages: the brand map's terms stay, authors and other names go. */
 async function namesFor(ctx: TenantContext, pairs: readonly ArticlePair[], db?: FirestoreLike): Promise<{ kept: ArticlePair[]; passages: Map<string, ArticlePassage[]>; names: ArticleNames }> {
-  const [map, authors] = await Promise.all([decidedBrandMap(ctx, db).catch(() => null), authorsOf(ctx, pairs, db)]);
+  const [map, authors] = await Promise.all([brandMapOf(ctx, db), authorsOf(ctx, pairs, db)]);
   const kept = pairs.filter((p) => authors.get(p.id) !== null);
   const passages = new Map(kept.map((p) => [p.id, changedPassages(p.original, p.final)] as const));
   const names = articleNames(

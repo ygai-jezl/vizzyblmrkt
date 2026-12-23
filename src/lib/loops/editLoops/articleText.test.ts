@@ -85,6 +85,16 @@ describe("cleanArticleText", () => {
     expect(articleNamesSomeone("Write Rose & Co in full", n)).toBe(false);
   });
 
+  it("still takes out a name straight after the brand's own phrase, where a capital proves it is one", () => {
+    const draft = "## Calls\n\nWe answer calls fast.";
+    const approved = "## Calls\n\nAcme Studio Grace answers the phone. We say grace before meals.";
+    const n = articleNames([draft, approved], ["Acme Studio"], []);
+    const [changed] = changedPassages(draft, approved);
+    expect(cleanArticleText(changed!.after, n)).toContain("Acme Studio [name] answers");
+    expect(articleNamesSomeone("Let Grace answer first", n)).toBe(true);
+    expect(articleNamesSomeone("Name Acme Studio in full", n)).toBe(false);
+  });
+
   it("knows a word written in lower case elsewhere in the article is no name", () => {
     expect(cleanArticleText("Clinic owners know it.", names())).toBe("Clinic owners know it.");
   });

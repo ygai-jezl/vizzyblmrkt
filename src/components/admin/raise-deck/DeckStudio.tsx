@@ -9,18 +9,21 @@ import type { DeckView } from "@/lib/raise/docs/adminApi";
 import { deckChecks } from "@/lib/raise/docs/checks";
 import { addSlide, dismissNeed, insertBlock, insertRefusal, isChanged, moveSlide, needsCount, removeBlock, removeSlide, saveBody, typedLocalBlock, withWanted, withoutAnsweredNeeds, type TextField } from "@/lib/raise/docs/edit";
 import type { EvidenceAction, EvidenceView, EvidenceViewRow, TypeAs } from "@/lib/raise/docs/evidenceView";
+import type { ScriptView } from "@/lib/raise/docs/scriptView";
 import { outlineIdFor } from "@/lib/raise/docs/outlines";
 import { RAISE_KIT_HREF, raiseDocHref } from "@/lib/raise/docs/paths";
 import { talkSeconds, wordsOf } from "@/lib/raise/docs/text";
-import { RAISE_DOC_LIMITS as L, type MetricBlock, type SectionKey, type Slide } from "@/lib/raise/docs/types";
+import { RAISE_DOC_LIMITS as L, type MetricBlock, type ScriptMinutes, type SectionKey, type Slide } from "@/lib/raise/docs/types";
 import { BLOCK_NAME, CHECKS_TAB, EDITOR_WORDS, LIST_WORDS, RAISE_MESSAGES, SLIDES_WORDS, STUDIO_WORDS } from "@/lib/raise/docs/words";
-import { changeLook, deleteDeck, exportHref, messageFor, readDeck, readEvidence, refreshNumbers, saveDeck, saveMessageFor, saveToSlides } from "./api";
+import { changeLook, deleteDeck, exportHref, messageFor, readDeck, readEvidence, refreshNumbers, saveDeck, saveMessageFor, saveToSlides, scriptMessageFor, writeScript } from "./api";
 import { LookPanel } from "./LookPanel";
 import { carryLookResults } from "./lookCarry";
 import { DeckFonts } from "./DeckFonts";
 import { InsertNumberDialog } from "./InsertNumberDialog";
 import { InsertNumberMenu } from "./InsertNumberMenu";
+import { PitchScripts } from "./PitchScripts";
 import { PresentView } from "./PresentView";
+import { ScriptRehearse } from "./ScriptRehearse";
 import { PrintDeck } from "./PrintDeck";
 import { SideTabs } from "./SideTabs";
 import { SlideEditor } from "./SlideEditor";
@@ -82,6 +85,10 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
   const [field, setField] = useState<TextField | null>(null);
   const [ask, setAsk] = useState("");
   const [present, setPresent] = useState<null | { start: number; rehearse: boolean }>(null);
+  const [rehearsing, setRehearsing] = useState<ScriptView | null>(null);
+  // Pitch scripts: kept here, as the Talk track tab's card goes when another tab opens mid write.
+  const [scriptBusy, setScriptBusy] = useState<ScriptMinutes | null>(null);
+  const [scriptMessage, setScriptMessage] = useState<string | null>(null);
   const [printing, setPrinting] = useState(false);
   // RAISE_NUMBERS_ENABLED: the numbers the deck can ask for and what its readers look for, read on
   // opening; a save or a refresh doesn't read them again, so the last ones are kept.
@@ -133,6 +140,22 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
     // A newer version saved meanwhile: the studio's own words for that, whatever the reply says.
     const text = r.data.error === "stale_version" ? messageFor(r.data.error) : (r.data.message ?? messageFor(r.data.error));
     setMessage({ tone: "error", text, ...(r.data.url ? { link: { href: r.data.url, text: SLIDES_WORDS.open } } : {}) });
+  }
+
+  // A pitch script from the saved version (RAISE_SCRIPTS_ENABLED): only the scripts change on the page.
+  async function writePitchScript(minutes: ScriptMinutes): Promise<boolean> {
+    if (scriptBusy) return false;
+    setScriptBusy(minutes);
+    setScriptMessage(null);
+    const r = await writeScript(view.id, { minutes });
+    setScriptBusy(null);
+    const doc = r.ok ? r.data.doc : undefined;
+    if (doc) {
+      setView((prev) => ({ ...prev, scripts: doc.scripts, canScript: doc.canScript }));
+      return true;
+    }
+    setScriptMessage(scriptMessageFor(r.data.error));
+    return false;
   }
 
   // A newer version saved elsewhere (Vizzy in the chat): show it, unless there are changes here.
@@ -329,6 +352,7 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
   const shownVersion = dirty ? null : { n: view.version, at: savedVersion?.at ?? view.updatedAt };
   const endPrint = useCallback(() => setPrinting(false), []);
   const closePresent = useCallback(() => setPresent(null), []);
+  const closeRehearse = useCallback(() => setRehearsing(null), []);
 
   return (
     <div className="space-y-4">
@@ -577,6 +601,24 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
             now={now}
             onRehearse={() => setPresent({ start: index, rehearse: true })}
             onFix={askHere && hasEvidence && !dirty ? (message) => shell?.ask(STUDIO_WORDS.askPrefix(index + 1, CHECKS_TAB.fixAsk(message))) : undefined}
+            scripts={
+              view.scripts ? (
+                <PitchScripts
+                  scripts={view.scripts}
+                  version={view.version}
+                  canWrite={view.canScript}
+                  isAdmin={view.canEdit}
+                  busy={scriptBusy}
+                  message={scriptMessage}
+                  dirty={dirty}
+                  language={view.language}
+                  dir={view.dir}
+                  now={now}
+                  onWrite={writePitchScript}
+                  onRehearse={setRehearsing}
+                />
+              ) : undefined
+            }
           />
         </aside>
       </div>
@@ -692,6 +734,7 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
           onClose={closePresent}
         />
       ) : null}
+      {rehearsing ? <ScriptRehearse script={rehearsing} kindLabel={view.kindLabel} language={view.language} dir={view.dir} onClose={closeRehearse} /> : null}
       <Modal open={panel === "delete"} onClose={() => setPanel(null)} title={STUDIO_WORDS.delete}>
         <p className="text-sm">{STUDIO_WORDS.deleteConfirm}</p>
         <div className="mt-4 flex justify-end gap-2">

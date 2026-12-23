@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isRaiseKitEnabled, isRaiseNumbersEnabled, isVizzyRaiseEnabled } from "./flags";
+import { isRaiseKitEnabled, isRaiseNumbersEnabled, isRaiseScriptsEnabled, isVizzyRaiseEnabled, scriptsForVizzy } from "./flags";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -32,6 +32,23 @@ describe("the Raise kit's switches", () => {
     for (const v of ["", "false", "TRUE", "1"]) {
       vi.stubEnv("RAISE_NUMBERS_ENABLED", v);
       expect(isRaiseNumbersEnabled(), v).toBe(false);
+    }
+  });
+
+  it("turn pitch scripts on only with the kit, and tell Vizzy only while its deck tools are on", () => {
+    vi.stubEnv("RAISE_SCRIPTS_ENABLED", "true");
+    vi.stubEnv("RAISE_KIT_ENABLED", "false");
+    expect(isRaiseScriptsEnabled()).toBe(false);
+    expect(scriptsForVizzy()).toBeUndefined();
+    vi.stubEnv("RAISE_KIT_ENABLED", "true");
+    expect(isRaiseScriptsEnabled()).toBe(true);
+    expect(scriptsForVizzy()).toBeUndefined();
+    vi.stubEnv("VIZZY_RAISE_ENABLED", "true");
+    expect(scriptsForVizzy()).toBe("1");
+    for (const v of ["", "false", "TRUE", "1"]) {
+      vi.stubEnv("RAISE_SCRIPTS_ENABLED", v);
+      expect(isRaiseScriptsEnabled(), v).toBe(false);
+      expect(scriptsForVizzy(), v).toBe("");
     }
   });
 });

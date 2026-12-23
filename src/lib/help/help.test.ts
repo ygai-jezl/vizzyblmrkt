@@ -125,7 +125,7 @@ import { CAP_CLOSED_WORDS, CAP_UNCHECKED_WORDS, capNotCheckedWords, capReadersOn
 import { capLeftOutWords } from "@/lib/raise/docs/capPlaces";
 import { leftOutWords } from "@/lib/canvas/kinds/raiseUpdate";
 import { block, slide } from "@/lib/raise/docs/testing/fixtures";
-import { CHANGE_WARNINGS, CHECK_WORDS as DECK_CHECK_WORDS, LIST_WORDS as RAISE_LIST_WORDS, RAISE_MESSAGES as DECK_MESSAGES, SLIDES_WORDS } from "@/lib/raise/docs/words";
+import { CHANGE_WARNINGS, CHECK_WORDS as DECK_CHECK_WORDS, LIST_WORDS as RAISE_LIST_WORDS, RAISE_MESSAGES as DECK_MESSAGES, SCRIPT_WORDS, SLIDES_WORDS } from "@/lib/raise/docs/words";
 
 
 /**
@@ -1579,6 +1579,22 @@ describe("Search", () => {
     expect(off).toContain("Vizzy writes decks in English for now, even when your brand has another default language.");
     expect(off).not.toContain("A deck in another language");
     expect(off).not.toContain(DECK_MESSAGES.languageNotOffered);
+  });
+
+  it("says on the Raise kit page how pitch scripts are written, read and rehearsed, only with RAISE_SCRIPTS_ENABLED", () => {
+    const kit = (pitchScripts: boolean) => docToMarkdown(HELP_BODIES["raise-kit"]!({ pitchScripts }), "https://app.example.com");
+    const on = kit(true);
+    expect(on).toContain("## Pitch scripts");
+    expect(on).toContain(`find **${SCRIPT_WORDS.card}**`);
+    expect(on).toContain(`choose **${SCRIPT_WORDS.writeIt}**`);
+    expect(on).toContain(SCRIPT_WORDS.stale(4, 6));
+    expect(on).toContain("Writing a script never makes a new version of the deck.");
+    expect(on).toContain(SCRIPT_WORDS.errors.not_written);
+    expect(on).toContain(SCRIPT_WORDS.errors.deck_full);
+    expect(on).toContain(SCRIPT_WORDS.onlyAdmins);
+    const off = kit(false);
+    expect(off).not.toContain("Pitch scripts");
+    expect(off).not.toContain(SCRIPT_WORDS.errors.not_written);
   });
 
   it("says on Languages that decks stay in English for now, only while the Raise kit is on", () => {

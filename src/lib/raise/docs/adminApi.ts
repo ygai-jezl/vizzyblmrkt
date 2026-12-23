@@ -19,7 +19,7 @@ import { isConnectorMonthsEnabled } from "@/lib/connectors/flags";
 import type { MenuLine } from "./evidence";
 import { evidenceView, type EvidenceView } from "./evidenceView";
 import { allowedCurrencies, deckCurrencies } from "./currencies";
-import { isRaiseDeckLanguagesEnabled, isRaiseKitEnabled, isRaiseNumbersEnabled, isRaiseSlidesExportEnabled, isVizzyRaiseEnabled } from "./flags";
+import { isRaiseDeckLanguagesEnabled, isRaiseKitEnabled, isRaiseNumbersEnabled, isRaiseScriptsEnabled, isRaiseSlidesExportEnabled, isVizzyRaiseEnabled } from "./flags";
 import { humanActor } from "@/lib/connectors/grants";
 import { saveTargetFor, type SaveTarget } from "@/lib/connectors/service";
 import {
@@ -41,6 +41,8 @@ import {
   type NumberOptions,
 } from "./metrics";
 import { kindLabel } from "./outlines";
+import { scriptView, type ScriptView } from "./scriptView";
+import { writeScript, type ScriptDeps } from "./scripts";
 import { logToolWanted, looksLikeKey, type WantedLog } from "./wanted";
 import { copyRaiseDoc, countRaiseDocs, deckTotals, deleteRaiseDoc, exportRaiseDoc, listDeckLinks, listRaiseDocs, readRaiseDoc, restoreRaiseVersion, saveRaiseVersion, type RaiseResult, type StoreDeps } from "./store";
 import { keepTokens, talkSeconds, wordsOf } from "./text";
@@ -61,6 +63,8 @@ import {
   NEED_ID,
   PERIOD_MONTH,
   RAISE_DOC_LIMITS as L,
+  SCRIPT_LIMITS,
+  SCRIPT_MINUTES,
   SECTION_KEYS,
   SLIDE_ID,
   SlidePersonSchema,
@@ -127,6 +131,8 @@ export interface ApiDeps extends StoreDeps {
   saveTarget?: (ctx: TenantContext) => Promise<SaveTarget>;
   /** Where the raise_tool_wanted line goes (tests pass their own). */
   log?: WantedLog;
+  /** The model call that writes a pitch script, for tests. */
+  generate?: ScriptDeps["generate"];
 }
 
 export const canUseRaiseKit = (ctx: TenantContext, deps: Pick<ApiDeps, "granted"> = {}) => (deps.granted ?? ((c) => brandCanUse(c, "raise_kit")))(ctx);
@@ -215,6 +221,12 @@ export interface DeckView {
   languageWords: DeckWords | null;
   /** What the checks couldn't read in the deck's language, in words a person can act on (checks.ts uncheckedNotes). */
   unchecked: string[];
+  /**
+   * RAISE_SCRIPTS_ENABLED: the deck's pitch scripts, 1 minute first, read against the deck as it is
+   * now; null when off. `canScript`: an admin on a plan with the Raise kit may write one.
+   */
+  scripts: ScriptView[] | null;
+  canScript: boolean;
 }
 
 export interface LookView {
@@ -307,6 +319,7 @@ export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps 
   // Every deck draws in its own look; one with none (made before looks, or with the switch off) is Clean.
   const theme = lookTheme(doc.look, brand.input);
   const lookKey = lookKeyOf(doc.look);
+  const scriptsOn = isRaiseScriptsEnabled();
   return {
     id: doc.id,
     title: doc.title,
@@ -354,6 +367,8 @@ export async function deckView(ctx: TenantContext, doc: RaiseDoc, deps: ApiDeps 
     dir: deckDir(lang),
     languageWords: isEnglishDeck(lang) ? null : (doc.languageWords ?? null),
     unchecked: uncheckedNotes({ audience: doc.audience, language: lang }),
+    scripts: scriptsOn ? (doc.scripts ?? []).map((sc) => scriptView(sc, { version: doc.version, audience: doc.audience, language: lang, slides }, byLabel(sc.by, ctx))) : null,
+    canScript: scriptsOn && canEdit && granted,
   };
 }
 
@@ -638,6 +653,32 @@ export async function refreshFromRequest(ctx: TenantContext, docId: string, body
   const saved = await saveRaiseVersion(ctx, doc.id, { baseVersion: doc.version, slides, note, by: ctx.userId ?? "unknown" }, deps);
   if (!saved.ok) return failed(saved);
   return json({ doc: await deckView(ctx, saved.value.doc, deps, reader), changed, warnings });
+}
+
+// ----- Pitch scripts ---------------------------------------------------------------------------
+
+const ScriptBody = z.object({
+  minutes: z.union([z.literal(SCRIPT_MINUTES[0]), z.literal(SCRIPT_MINUTES[1])]),
+  ask: z.string().trim().max(SCRIPT_LIMITS.ask).optional(),
+});
+
+/**
+ * RAISE_SCRIPTS_ENABLED: write a pitch script of 1 or 3 minutes from the deck's newest version, in
+ * place of the one of that length. Admins, on a plan with the Raise kit, within the revise limit. A
+ * script is not a deck change: the deck's version stays as it was.
+ */
+export async function scriptFromRequest(ctx: TenantContext, docId: string, body: unknown, deps: ApiDeps = {}): Promise<Response> {
+  if (!isRaiseScriptsEnabled()) return json({ error: "not_found" }, 404);
+  const parsed = ScriptBody.safeParse(body);
+  if (!parsed.success) return invalid(parsed.error.issues);
+  if (!(await canUseRaiseKit(ctx, deps))) return json({ error: "not_included" }, 403);
+  if (await overLimit(ctx, REVISE_LIMIT, deps)) return json({ error: "rate_limited" }, 429);
+  const doc = await readRaiseDoc(ctx, docId, deps);
+  if (!doc) return json({ error: "not_found" }, 404);
+  const { minutes, ask } = parsed.data;
+  const written = await writeScript(ctx, doc, { minutes, ask: ask || null, by: ctx.userId ?? "unknown" }, { db: deps.db, now: deps.now, loadTenant: deps.loadTenant, generate: deps.generate });
+  if (!written.ok) return failed(written);
+  return json({ doc: await deckView(ctx, written.value.doc, deps) });
 }
 
 const versionNumber = (raw: string) => (/^[1-9]\d{0,5}$/.test(raw) ? Number(raw) : null);

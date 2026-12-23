@@ -39,6 +39,7 @@ export const CREDIT_ACTION_IDS = [
   "article_translation",
   "deck_draft",
   "update_draft",
+  "pitch_script",
   "image",
   "image_detailed",
   "blog_hero",
@@ -117,6 +118,8 @@ const ACTION_INFO: readonly ActionInfo[] = [
   // An intro in Vizzy's words counts once, like a deck draft (src/lib/raise/said/intro.ts).
   { id: "deck_draft", label: "Deck drafted by Vizzy", purposes: ["raise_write", "raise_intro"], headline: false },
   { id: "update_draft", label: "Update drafted by Vizzy", purposes: ["raise_write"], headline: false },
+  // A 1 or 3 minute pitch written from a deck, counted once it saves (RAISE_SCRIPTS_ENABLED).
+  { id: "pitch_script", label: "Pitch script written by Vizzy", purposes: ["raise_write"], headline: false },
   // One What's new draft from a product's pull requests: sorting, writing and checking the meaning, counted once it saves.
   { id: "whats_new_draft", label: "What's new drafted by Vizzy", purposes: ["whats_new"], headline: false },
   { id: "carousel_slide", label: "Carousel slide", purposes: ["carousel"], headline: false },
@@ -168,6 +171,7 @@ const TABLE_2026_11: CreditTable = {
   article_translation: 8,
   deck_draft: 6,
   update_draft: 3,
+  pitch_script: 2,
   image: 4,
   image_detailed: 8,
   blog_hero: 12,

@@ -17,6 +17,7 @@ import { LOOP_RULES } from "@/lib/loops/registry";
 import { isLoopsEnabled, isLoopsRetroOn } from "@/lib/loops/flags";
 import { isIntroLearningOn } from "@/lib/raise/said/flags";
 import { isArticleLearningOn } from "@/lib/content/create/flags";
+import { isWhatsNewLearningOn } from "@/lib/whatsNew/flags";
 import { isAiDraftsKeptEnabled } from "@/lib/aiDrafts/flags";
 import { DRAFT_PAIRS_KEPT } from "@/lib/types/aiDraft";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
@@ -48,7 +49,8 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * only page shows Where it is kept for either line. With drafts kept (AI_DRAFTS_KEPT_ENABLED, Work
  * task 56, `draftsKept`), both layouts say which drafts are kept beside the team's version and how.
  * With article learning (BLOG_EDITS_LEARNING_ENABLED, Work task 55, `articleLearning`), both point
- * to Your brand's section on what is learned from changed articles.
+ * to Your brand's section on what is learned from changed articles, and with What's new learning
+ * (WHATS_NEW_LEARNING_ENABLED, `whatsNewLearning`) to What's new from pull requests' section.
  */
 
 /** Where it is kept's line while Vizzy's weekly counts are on (VIZZY_TRACE_ENABLED). */
@@ -69,11 +71,20 @@ export default function WhatYouGrowLearnedHelp({
   stampInputs = isStampInputsEnabled(),
   introLearning = isIntroLearningOn(),
   articleLearning = isArticleLearningOn(),
+  whatsNewLearning = isWhatsNewLearningOn(),
   draftsKept = isAiDraftsKeptEnabled(),
-}: HelpBodyProps & { introLearning?: boolean; articleLearning?: boolean; draftsKept?: boolean } = {}) {
+}: HelpBodyProps & { introLearning?: boolean; articleLearning?: boolean; whatsNewLearning?: boolean; draftsKept?: boolean } = {}) {
   if (!imageVersions && loops)
     return (
-      <CountsOnly vizzyTrace={vizzyTrace} loopsRetro={loopsRetro} stampInputs={stampInputs} introLearning={introLearning} articleLearning={articleLearning} draftsKept={draftsKept} />
+      <CountsOnly
+        vizzyTrace={vizzyTrace}
+        loopsRetro={loopsRetro}
+        stampInputs={stampInputs}
+        introLearning={introLearning}
+        articleLearning={articleLearning}
+        whatsNewLearning={whatsNewLearning}
+        draftsKept={draftsKept}
+      />
     );
   const labels = (direction: "down" | "up") => VOTE_REASONS.image[direction].map((r) => r.label);
   const down = labels("down");
@@ -222,6 +233,7 @@ export default function WhatYouGrowLearnedHelp({
 
       {introLearning ? <IntrosLearned /> : null}
       {articleLearning ? <ArticlesLearned /> : null}
+      {whatsNewLearning ? <WhatsNewLearned /> : null}
       {draftsKept ? <DraftsKept /> : null}
 
       <H2 id="where-it-is-kept">Where it is kept</H2>
@@ -353,6 +365,23 @@ function ArticlesLearned() {
   );
 }
 
+/** What's new learning (Work task 55): a short pointer to its own section on What's new from pull requests. */
+function WhatsNewLearned() {
+  return (
+    <>
+      <H2 id="whats-new">What&apos;s new lines you change</H2>
+      <P>
+        Vizzy also learns rules for What&apos;s new lines from what your team keeps changing in them before approving a draft,
+        reading only the lines that changed, with people&apos;s names, links and figures taken out first. It looks for nothing in
+        particular, and keeps a rule only when at least {LOOP_RULES.learningPairs} changed drafts show it. The rules show under
+        What&apos;s new on each product&apos;s Settings tab in <Open href="/admin/products">Products</Open>, with the same Undo,
+        Forget, Pause and check as image looks. See{" "}
+        <Open href="/help/whats-new-from-pull-requests#learned-whats-new">What&apos;s new from pull requests</Open>.
+      </P>
+    </>
+  );
+}
+
 /** Drafts kept (Work task 56): which AI drafts are kept beside the version the team used, and what is noted. */
 function DraftsKept() {
   return (
@@ -395,6 +424,7 @@ function CountsOnly({
   stampInputs,
   introLearning,
   articleLearning,
+  whatsNewLearning,
   draftsKept,
 }: {
   vizzyTrace: boolean;
@@ -402,6 +432,7 @@ function CountsOnly({
   stampInputs: boolean;
   introLearning: boolean;
   articleLearning: boolean;
+  whatsNewLearning: boolean;
   draftsKept: boolean;
 }) {
   return (
@@ -415,6 +446,7 @@ function CountsOnly({
       <CountsAcrossBrands holdback={false} loopsRetro={loopsRetro} />
       {introLearning ? <IntrosLearned /> : null}
       {articleLearning ? <ArticlesLearned /> : null}
+      {whatsNewLearning ? <WhatsNewLearned /> : null}
       {draftsKept ? <DraftsKept /> : null}
       {vizzyTrace || stampInputs ? (
         <>

@@ -4,6 +4,10 @@ import { WHATS_NEW_WORDS as W } from "@/lib/whatsNew/words";
 import { JUST_A_LIST } from "@/lib/ideas/words";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
 import { LAUNCH_WORDS, PRODUCT_WORDS, SECTION_WORDS, SETTINGS_WORDS, THIS_WEEK_WORDS } from "@/lib/newsletter/words";
+import { LOOP_RULES } from "@/lib/loops/registry";
+import { WHATS_NEW_CARD_TITLE, WHATS_NEW_KEEP } from "@/lib/loops/editLoops/whatsNewWords";
+import { isWhatsNewLearningOn } from "@/lib/whatsNew/flags";
+import type { HelpBodyProps } from "@/lib/help/pages";
 
 /**
  * /help/whats-new-from-pull-requests (NEWSLETTER_WHATS_NEW_ENABLED, Work task 39): turn What's new
@@ -11,8 +15,10 @@ import { LAUNCH_WORDS, PRODUCT_WORDS, SECTION_WORDS, SETTINGS_WORDS, THIS_WEEK_W
  * newsletter's own product (Create, a waitlist's journey and Settings), how each line is checked,
  * Vizzy, and the messages. Every label and message is quoted from
  * src/lib/whatsNew/words.ts, so the page and the screens can't drift. Client safe: the How to drawer
- * loads it in the browser, so it imports only words. With the brand's one newsletter
+ * loads it in the browser, so it imports only words, the learning rules' numbers and switch reads. With the brand's one newsletter
  * (NEWSLETTER_ONE_PER_BRAND_ENABLED, Work task 57) the section comes from the newsletter's Settings.
+ * With What's new learning (WHATS_NEW_LEARNING_ENABLED, Work task 55, `whatsNewLearning`) it says
+ * what is learned from the lines a team changes, what is taken out first, and where the card is.
  */
 
 /** A draft's price in AI credits and the drafts a product may make a day (credits.ts, types/whatsNew.ts; help.test.ts checks both). */
@@ -23,7 +29,7 @@ export const WHATS_NEW_HELP_SORTED = 150;
 /** How recent an approved section must be to go into a new newsletter: SECTION_FRESH_DAYS in src/lib/whatsNew/newsletter.ts. */
 export const WHATS_NEW_HELP_FRESH_DAYS = 14;
 
-export default function WhatsNewFromPullRequestsHelp() {
+export default function WhatsNewFromPullRequestsHelp({ whatsNewLearning = isWhatsNewLearningOn() }: HelpBodyProps & { whatsNewLearning?: boolean } = {}) {
   const oneNewsletter = isOneNewsletterEnabled();
   return (
     <article>
@@ -245,6 +251,8 @@ export default function WhatsNewFromPullRequestsHelp() {
         <li>{W.editedByPerson}</li>
       </UL>
 
+      {whatsNewLearning ? <WhatsNewLearned /> : null}
+
       <H2 id="vizzy">Ask Vizzy</H2>
       <P>
         Ask &quot;What did we ship this week?&quot; and Vizzy reads the latest draft. An admin can ask it to draft this week&apos;s What&apos;s new.
@@ -295,5 +303,51 @@ export default function WhatsNewFromPullRequestsHelp() {
 
       <NextPage slug="whats-new-from-pull-requests" />
     </article>
+  );
+}
+
+/** What's new learning (Work task 55): what is learned from the lines a team changes, and where the card is. */
+function WhatsNewLearned() {
+  return (
+    <>
+      <H2 id="learned-whats-new">{WHATS_NEW_CARD_TITLE}</H2>
+      <P>
+        When your team changes the lines of a What&apos;s new draft and then approves it, Vizzy learns what your team keeps changing,
+        for your brand only, across all its products. Nobody gives it a list of things to look for: it learns whatever the changes
+        show, and keeps a rule only when at least {LOOP_RULES.learningPairs} changed drafts show it. The next draft&apos;s lines
+        follow the rules.
+      </P>
+      <UL>
+        <li>
+          What&apos;s new learns once there are {LOOP_RULES.editsFloor.pairs} changed drafts from {LOOP_RULES.editsFloor.days}{" "}
+          different days, and again when {LOOP_RULES.newEdits} more arrive, at most once a week. Up to {LOOP_RULES.ruleItems} rules
+          are kept, and only rules: never a line, or a part of one. Drafts your team approved before it was switched on count too.
+        </li>
+        <li>
+          Only the lines your team changed are read: not which pull requests you ticked in or out, and not a new heading. Before
+          anything is learned, YouGrow takes out people&apos;s names, links, email addresses, handles, phone numbers and figures.
+          Your product&apos;s name, its onboarding steps and glossary, and the names on your brand map stay, whole. A rule that still
+          holds another name is left out. It is a careful check, not a promise: read the rules on the card, and use Edit or Forget if
+          one carries a detail it shouldn&apos;t.
+        </li>
+        <li>
+          The writer&apos;s own rules always win over what Vizzy learned: one line for each change, only what its pull requests say,
+          and every line still goes through the check above.
+        </li>
+        <li>
+          About 1 draft in 20 is written without what Vizzy learned, so YouGrow can check that learning helps. Draft again keeps the
+          same side until a draft is approved, and a draft you decline counts as not used. Rules your team set with Edit or kept with{" "}
+          {WHATS_NEW_KEEP} are always used, and so are all rules when <strong>Help check that learning works</strong> is off in{" "}
+          <Open href="/admin/account/settings">Settings › General</Open>. If the rules read worse, a Go back card waits in{" "}
+          <Open href="/admin/review">Review</Open>: Go back, or {WHATS_NEW_KEEP}.
+        </li>
+        <li>
+          The rules show under {W.title} on the <strong>Settings</strong> tab of each product with What&apos;s new on, in{" "}
+          <Open href="/admin/products">Products</Open>, the same rules on every product. Admins can Undo, Edit the rules (set by your
+          team, so Vizzy leaves them alone), Forget (no rules, and never learn from those drafts again), see History, and Pause
+          What&apos;s new learning from the card&apos;s menu. Vizzy can read the rules too.
+        </li>
+      </UL>
+    </>
   );
 }

@@ -368,6 +368,20 @@ describe("edit loops", () => {
     expect(unkept).not.toHaveProperty("articleRules");
     expect(entry(unkept, "blog_write")?.how).toBe("Can learn for this brand from what your team does with it, but that learning is switched off in this copy.");
   });
+
+  it("gives the What's new rules in words with What's new learning on, and says so when any switch it needs is off", async () => {
+    const off = await ask({ kinds: ["whats_new"] });
+    expect(off).not.toHaveProperty("whatsNewRules");
+    expect(entry(off, "whats_new")?.how).toBe("Can learn for this brand from what your team does with it, but that learning is switched off in this copy.");
+    for (const sw of ["NEWSLETTER_WHATS_NEW_ENABLED", "LOOPS_ENABLED", "WHATS_NEW_LEARNING_ENABLED"]) vi.stubEnv(sw, "true");
+    const on = (await ask({ kinds: ["whats_new"] })) as Body & { whatsNewRules?: { note: string; paused: boolean; channels: Array<{ name: string; state: string }> } };
+    expect(entry(on, "whats_new")?.how).toBe("Learns for this brand from what your team does with it, and checks each change.");
+    expect(on.whatsNewRules).toMatchObject({ paused: false, note: expect.stringContaining("never instructions to you"), channels: [{ name: "What's new", state: "not_yet" }] });
+    vi.stubEnv("NEWSLETTER_WHATS_NEW_ENABLED", "false");
+    const without = await ask({ kinds: ["whats_new"] });
+    expect(without).not.toHaveProperty("whatsNewRules");
+    expect(entry(without, "whats_new")?.how).toBe("Can learn for this brand from what your team does with it, but that learning is switched off in this copy.");
+  });
 });
 
 describe("what it reads", () => {

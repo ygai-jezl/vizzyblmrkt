@@ -1,8 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { loopWeekOf } from "@/lib/loops/count";
+import { sumWeek } from "@/lib/loops/testing/sumWeek";
 import { forTenant } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
-import { MAX_WHATS_NEW_DRAFTS } from "@/lib/types/whatsNew";
+import type { LoopStamp } from "@/lib/types/loopStamp";
+import { MAX_WHATS_NEW_DRAFTS, type WhatsNewDraftLine } from "@/lib/types/whatsNew";
 import { insertSection, sectionMarkdown } from "./section";
 import { approveDraft, createDraft, declineDraft, draftsToday, getDraft, lastApprovedEnd, listDrafts, updateDraft, type NewDraft } from "./store";
 
@@ -101,5 +104,46 @@ describe("the section", () => {
 
   it("leaves the body as it is with an empty section", () => {
     expect(insertSection("Hello.", "")).toBe("Hello.");
+  });
+});
+
+describe("approving counts the lines kept or edited (Work task 55)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const stamp: LoopStamp = { made: "m1.whats_new.line.0.n", kind: "whats_new", scope: "whats_new.line", v: 0, arm: "none", items: [], prompt: null, tokens: { rules: 0, examples: 0 }, at: "2026-12-18T09:00:00.000Z" };
+  const line = (id: string, title: string, text: string): WhatsNewDraftLine => ({ id, pulls: [], title, text, check: "passed", problems: [], note: "" });
+  const AI = [line("L1", "CSV export", "Download any report as a spreadsheet."), line("L2", "Faster search", "Search answers in under a second.")];
+  const stamped = (lines = AI, heading = "What's new"): NewDraft => ({ ...draftOf("pcn_1", sectionMarkdown(heading, lines)), ai: AI, lines, heading, stamp });
+  const cell = (db: FakeFirestore) =>
+    (sumWeek(db, "ten_A", loopWeekOf(new Date(clock))) as { c?: Record<string, Record<string, Record<string, Record<string, unknown>>>> }).c?.["whats_new.line"]?.whats_new?.v0?.none;
+
+  it("counts a draft edited once, however often approve is asked", async () => {
+    vi.stubEnv("LOOPS_ENABLED", "true");
+    const db = new FakeFirestore();
+    const d = await createDraft(A, stamped([AI[0]!, line("L2", "Faster search", "Search is quicker now.")]), { db, now: tick });
+    expect((await approveDraft(A, "pcn_1", d.id, "usr_a", { db, now: tick })).ok).toBe(true);
+    expect((await approveDraft(A, "pcn_1", d.id, "usr_a", { db, now: tick })).ok).toBe(false);
+    expect(cell(db)).toEqual({ edited: 1 });
+  });
+
+  it("counts a draft kept when only the heading, which the AI never wrote, changed", async () => {
+    vi.stubEnv("LOOPS_ENABLED", "true");
+    const db = new FakeFirestore();
+    const d = await createDraft(A, stamped(AI, "New this week"), { db, now: tick });
+    expect((await approveDraft(A, "pcn_1", d.id, "usr_a", { db, now: tick })).ok).toBe(true);
+    expect(cell(db)).toEqual({ kept: 1 });
+  });
+
+  it("counts nothing for a decline, a draft with no stamp or no AI lines, or with LOOPS_ENABLED off", async () => {
+    const db = new FakeFirestore();
+    const off = await createDraft(A, stamped(), { db, now: tick });
+    expect((await approveDraft(A, "pcn_1", off.id, "usr_a", { db, now: tick })).ok).toBe(true);
+    vi.stubEnv("LOOPS_ENABLED", "true");
+    const declined = await createDraft(A, stamped(), { db, now: tick });
+    expect((await declineDraft(A, "pcn_1", declined.id, "usr_a", { db, now: tick })).ok).toBe(true);
+    const unstamped = await createDraft(A, { ...stamped(), stamp: null }, { db, now: tick });
+    expect((await approveDraft(A, "pcn_1", unstamped.id, "usr_a", { db, now: tick })).ok).toBe(true);
+    const noLines = await createDraft(A, { ...stamped(), ai: [] }, { db, now: tick });
+    expect((await approveDraft(A, "pcn_1", noLines.id, "usr_a", { db, now: tick })).ok).toBe(true);
+    expect(cell(db)).toBeUndefined();
   });
 });

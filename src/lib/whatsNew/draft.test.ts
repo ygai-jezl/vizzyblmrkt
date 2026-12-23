@@ -11,6 +11,9 @@ vi.mock("@/lib/plans/meter", async (orig) => ({
   }),
 }));
 
+import { isHeldBack } from "@/lib/loops/read";
+import { runLoopsTransaction, writeBrandPointersTx } from "@/lib/tenant/loops";
+import { appendPatternVersion } from "@/lib/tenant/patternVersions";
 import { draftWhatsNew, type DraftDeps } from "./draft";
 import type { ProductRead } from "./read";
 import { listDrafts } from "./store";
@@ -267,5 +270,103 @@ describe("drafting What's new: the run", () => {
     const readPulls = vi.fn(async () => readOk());
     await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(db, { generate: model().generate, readPulls }));
     expect((readPulls.mock.calls[0] as unknown as [{ since: string }])[0].since).toBe("2026-12-10T09:00:00.000Z");
+  });
+});
+
+describe("drafting What's new: the team's learnings (Work task 55)", () => {
+  const RULE = "Open each line with what the reader can now do.";
+  const SCOPE = "whats_new.line";
+  const on = () => {
+    for (const sw of ["LOOPS_ENABLED", "WHATS_NEW_LEARNING_ENABLED"]) vi.stubEnv(sw, "true");
+  };
+  /** Where a period starts, its drafts held back or not: the holdback goes by the product and the last approved section's end. */
+  const periodFor = (held: boolean): string => {
+    for (let hour = 0; ; hour++) {
+      const end = new Date(Date.UTC(2026, 10, 1, hour)).toISOString();
+      if (isHeldBack(SCOPE, `pcn_1:${end}`) === held) return end;
+    }
+  };
+  /** An approved draft that ended at `end`, so the next period starts there. */
+  const approvedUntil = (db: FakeFirestore, end: string) =>
+    db.seed("whats_new_drafts", "wnd_done", { tenantId: "ten_A", connectionId: "pcn_1", status: "approved", createdAt: end, approvedAt: end, window: { from: "2026-10-01T00:00:00.000Z", to: end } });
+  /** The window read, which starts at "7 days ago" (or 31 days back at most) and so moves with every press. */
+  const readFrom = (from: string) => vi.fn(async () => ({ ...readOk(), window: { from, to: NOW.toISOString() } }));
+  const writerPrompt = (prompts: string[]) => prompts.find((p) => p.includes("Write the"))!;
+
+  async function learned(db: FakeFirestore) {
+    await appendPatternVersion(
+      A,
+      { channel: SCOPE, version: 1, directive: null, perform: [], avoid: [], judgeRationale: "", evidence: [], createdBy: "auto", createdAt: NOW.toISOString(), loop: "whats_new", setBy: "learned", items: [{ id: "r1", type: "rule", text: RULE, trust: "own_content", from: "edits" }] },
+      db,
+    );
+    await runLoopsTransaction(A, async (txn) => writeBrandPointersTx(txn, A, { scopes: { [SCOPE]: { v: 1, setBy: "learned", adoptedAt: NOW.toISOString() } } }, db), db);
+  }
+
+  it("hands the writer the team's learnings above its own rules, and keeps the stamp of what it followed", async () => {
+    on();
+    const db = seed();
+    await learned(db);
+    approvedUntil(db, periodFor(false));
+    const { generate, prompts } = model();
+    const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(db, { generate }));
+    if (!r.ok) throw new Error("expected a draft");
+    const prompt = writerPrompt(prompts);
+    expect(prompt).toContain(`<team_style>\n- ${RULE}\n</team_style>\n\nRules:`);
+    expect(prompt.indexOf("</changes>")).toBeLessThan(prompt.indexOf("<team_style>"));
+    expect(r.draft.stamp).toMatchObject({ kind: "whats_new", scope: SCOPE, v: 1, arm: "learned", items: ["r1"] });
+    expect(r.draft.stamp).toHaveProperty("prompt", expect.stringMatching(/^whats_new\.write@2#/));
+  });
+
+  it("holds a product's drafts for a period back, the same on every Draft again, and says so on the stamp", async () => {
+    on();
+    const db = seed();
+    await learned(db);
+    approvedUntil(db, periodFor(true));
+    for (const from of ["2026-12-11T09:00:00.000Z", "2026-12-11T09:01:00.000Z", "2026-12-12T15:30:00.000Z"]) {
+      const { generate, prompts } = model();
+      const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(db, { generate, readPulls: readFrom(from) }));
+      if (!r.ok) throw new Error("expected a draft");
+      expect(writerPrompt(prompts)).not.toContain("<team_style>");
+      expect(r.draft.stamp).toMatchObject({ scope: SCOPE, v: 1, arm: "holdback", items: [] });
+    }
+  });
+
+  it("keeps a product's first period on one side too, though its window moves with every press", async () => {
+    on();
+    const db = seed();
+    await learned(db);
+    const side = isHeldBack(SCOPE, "pcn_1:first") ? "holdback" : "learned";
+    // Windows that would fall on both sides if the window's start keyed the holdback.
+    for (const from of [periodFor(true), periodFor(false), "2026-12-11T09:01:00.000Z"]) {
+      const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(db, { generate: model().generate, readPulls: readFrom(from) }));
+      if (!r.ok) throw new Error("expected a draft");
+      expect(r.draft.stamp).toMatchObject({ scope: SCOPE, arm: side });
+    }
+  });
+
+  it("writes as before with the switch off: the prompt reads exactly as without learning, stamped in What's new's own scope", async () => {
+    vi.stubEnv("LOOPS_ENABLED", "true");
+    const db = seed();
+    await learned(db);
+    approvedUntil(db, periodFor(false));
+    const { generate, prompts } = model();
+    const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(db, { generate }));
+    if (!r.ok) throw new Error("expected a draft");
+    const prompt = writerPrompt(prompts);
+    expect(prompt).not.toContain("team_style");
+    expect(prompt).toContain("</changes>\n\nRules:");
+    expect(r.draft.stamp).toMatchObject({ kind: "whats_new", scope: "whats_new", v: 0, arm: "none" });
+  });
+
+  it("keeps no learned stamp on a draft whose writer wrote nothing", async () => {
+    on();
+    const db = seed();
+    await learned(db);
+    approvedUntil(db, periodFor(false));
+    const { generate } = model({ write: false });
+    const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(db, { generate }));
+    if (!r.ok) throw new Error("expected a draft");
+    expect(r.draft.ai).toEqual([]);
+    expect(r.draft.stamp).toMatchObject({ scope: "whats_new", v: 0, arm: "none" });
   });
 });

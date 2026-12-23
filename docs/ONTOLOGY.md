@@ -2694,11 +2694,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-148 kinds: 7 learn, 0 fleet only, 24 own, 48 gap and 69 none.
+148 kinds: 8 learn, 0 fleet only, 24 own, 47 gap and 69 none.
 
-195 call sites: 10 learn, 0 fleet only, 34 own, 57 gap and 94 none.
+195 call sites: 11 learn, 0 fleet only, 34 own, 56 gap and 94 none.
 
-Not learning: 151 of 195 call sites, under gap and none lines.
+Not learning: 150 of 195 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2722,6 +2722,8 @@ Not learning: 151 of 195 call sites, under gap and none lines.
   - `src/lib/content/create/generateNode.ts`
 - `raise_intro` (AI purpose, Writing intros), behind `RAISE_INTRO_LEARNING_ENABLED`: learns from edits in `intro.email`, `intro.linkedin`, checked by `editShare` and guarded by `unusedShare`.
   - `src/lib/raise/said/intro.ts`
+- `whats_new` (AI purpose, What's new drafts), behind `WHATS_NEW_LEARNING_ENABLED`: learns from edits in `whats_new.line`, checked by `editShare` and guarded by `unusedShare`.
+  - `src/lib/whatsNew/draft.ts`
 - `blog_hero` (AI purpose, Blog hero images), behind `IMAGE_STYLE_VERSIONS_ENABLED`: learns from votes in `image_style.illustration`, `image_style.editorial_photo`, `image_style.soft_3d`, `image_style.paper_collage`, `image_style.natural_photo`, `image_style.product_still_life`, `image_style.brand_character`, `image_style.brand`, checked by `likedShare` and guarded by `remadeShare`.
   - `src/lib/content/blog/hero.ts`
   - `src/lib/loops/remake.ts`
@@ -2886,8 +2888,6 @@ No line says this yet.
   - `src/lib/raise/docs/outlines.ts`
 - `retro_pick` (rule, Weekly retro suggestions), look again by 2027-05-01. The weekly retro picks up to 3 tasks a week by fixed rules and rests a kind the team keeps turning down, but which signals deserve a card learns nothing from what people added or dismissed until the votes learner reads them.
   - `src/lib/loops/retro/pick.ts`
-- `whats_new` (AI purpose, What's new drafts), look again by 2027-06-15. Each What's new draft keeps the AI's sorting and lines beside the pull requests your team ticked in or out and the lines they changed, but the next draft learns nothing from those changes yet.
-  - `src/lib/whatsNew/draft.ts`
 - `canvas.site_page` (canvas), look again by 2027-06-16. Vizzy deals three looks to suit the business and doesn't yet learn which ones people pick and publish; that needs sign-ups by look, which come later.
   - `src/lib/canvas/kinds/sitePage.ts`
 - `brand_strategy` (AI purpose, Proposing the brand strategy), look again by 2027-06-23. The brand strategy keeps each focus star a person kept or removed and each claim they edited, but that is a few edits a quarter, and a claim is a fact that has to stand on its proof rather than on what the team changed before.

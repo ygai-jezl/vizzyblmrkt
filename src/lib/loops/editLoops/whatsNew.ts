@@ -1,5 +1,4 @@
 import { changedWords } from "@/lib/content/editMeasures";
-import { latestUsableMap } from "@/lib/connect/repoAnalysis";
 import { LEARN_MIN_WORDS, PAIRS_READ_MAX } from "@/lib/raise/said/introPairs";
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
@@ -79,7 +78,8 @@ async function productNames(ctx: TenantContext, pairs: readonly WhatsNewPair[], 
     ids.map(async (id) => {
       const conn = await repo.getById(id);
       if (!conn) return [];
-      return knownNames(vocabularyOf(conn, await latestUsableMap(ctx, id, db)));
+      // Only the product's own words: knownNames reads no Learn from repo map.
+      return knownNames(vocabularyOf(conn, null));
     }),
   );
   return names.flat();

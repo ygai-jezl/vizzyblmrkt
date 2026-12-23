@@ -104,6 +104,7 @@ export async function draftWhatsNew(ctx: TenantContext, input: DraftInput, deps:
   const canUse = deps.canUse ?? ((c: TenantContext) => brandCanUse(c, "whats_new", async () => tenant));
   if (!(await canUse(ctx))) return { ok: false, status: 403, error: "plan" };
   const drafts = await listDrafts(ctx, conn.id, { db: deps.db });
+  const since = lastApprovedEnd(drafts);
   if (draftsToday(drafts, now.getTime()) >= WHATS_NEW_DRAFTS_A_DAY) return { ok: false, status: 429, error: "too_many_today" };
   const limited = deps.limited ?? ((s: string) => isRateLimited(s, DRAFT_BURST_LIMIT, { db: deps.db, now: now.getTime() }));
   if (await limited(`${ctx.tenantId}:${conn.id}`)) return { ok: false, status: 429, error: "busy" };
@@ -111,7 +112,7 @@ export async function draftWhatsNew(ctx: TenantContext, input: DraftInput, deps:
   // 2. Read, with file names only for what the pre-sort leaves.
   const presort = (p: ReadPull): PresortVerdict | null => presortPull(p, settings) ?? presortFiles(p.files);
   const read: ProductRead = await (deps.readPulls ?? readProductPulls)(
-    { settings, tenant, since: lastApprovedEnd(drafts), needsFiles: (p) => !presortPull(p, settings) },
+    { settings, tenant, since, needsFiles: (p) => !presortPull(p, settings) },
     { now: () => now.getTime(), ...deps.read },
   );
   if (!read.ok) return { ok: false, status: READ_STATUS[read.why], error: read.why };
@@ -141,12 +142,14 @@ export async function draftWhatsNew(ctx: TenantContext, input: DraftInput, deps:
   const held = heldByOffGroup(sorted, { in: tickRefs("in") });
   const heading = whatsNewHeading(settings);
   // With What's new learning on, the team's learnings are read before the writer is called, and
-  // that read's stamp says which version the lines followed. The draft's period decides its
-  // holdback, the same on every Draft again until one is approved.
+  // that read's stamp says which version the lines followed. The product and where its period
+  // starts decide the holdback: the last approved section's end, which no Draft again moves (the
+  // window read can start at "7 days ago", which moves with every press), so a person can't
+  // redraw onto the other side.
   const by = input.by === "vizzy" ? { by: "vizzy" as const } : {};
   const learned =
     changes.length && isWhatsNewLearningOn()
-      ? await learnedFor(ctx, "whats_new", { scope: WHATS_NEW_SCOPES[0], outputId: `${conn.id}:${read.window.from}`, promptId: WRITE_PROMPT.id, ...by }, { now, db: deps.db }).catch(() => null)
+      ? await learnedFor(ctx, "whats_new", { scope: WHATS_NEW_SCOPES[0], outputId: `${conn.id}:${since ?? "first"}`, promptId: WRITE_PROMPT.id, ...by }, { now, db: deps.db }).catch(() => null)
       : null;
   const teamStyle = learned?.block.rules ? whatsNewTeamStyle(learned.block.rules) : "";
   const written = await writeLines(changes, cands, { vocabulary, heading, ...(teamStyle ? { teamStyle } : {}) }, { usage, generate: deps.generate });

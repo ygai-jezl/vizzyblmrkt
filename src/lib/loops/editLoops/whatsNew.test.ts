@@ -5,10 +5,8 @@ const reads = vi.hoisted(() => ({
     state: "ok",
     map: { rev: 2, identity: { name: "Acme", category: "clinic scheduling", avoid: [] }, names: [{ name: "Acme Studio", aliases: [] }], subjects: [] },
   })),
-  map: vi.fn(async (): Promise<unknown> => null),
 }));
 vi.mock("@/lib/brandMap/store", () => ({ readBrandMap: reads.brandMap }));
-vi.mock("@/lib/connect/repoAnalysis", () => ({ latestUsableMap: reads.map }));
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -98,7 +96,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   reads.brandMap.mockClear();
-  reads.map.mockClear();
 });
 
 describe("the What's new edit loop", () => {
@@ -186,8 +183,6 @@ describe("the What's new edit loop", () => {
     // A read that fails throws, so the learner tries again instead of remembering a refusal.
     reads.brandMap.mockRejectedValueOnce(new Error("map down"));
     await expect(WHATS_NEW_EDIT_LOOP.readEvidence(ctx, SCOPE, [a, b], db)).rejects.toThrow("map down");
-    reads.map.mockRejectedValueOnce(new Error("analysis down"));
-    await expect(WHATS_NEW_EDIT_LOOP.readEvidence(ctx, SCOPE, [a, b], db)).rejects.toThrow("analysis down");
   });
 
   it("still shows a draft whose product is gone since, with that product's words no longer kept and its customer still out", async () => {

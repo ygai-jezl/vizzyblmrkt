@@ -279,13 +279,17 @@ describe("drafting What's new: the team's learnings (Work task 55)", () => {
   const on = () => {
     for (const sw of ["LOOPS_ENABLED", "WHATS_NEW_LEARNING_ENABLED"]) vi.stubEnv(sw, "true");
   };
-  /** A period whose drafts are held back, or not: the holdback goes by the product and where the period starts. */
+  /** Where a period starts, its drafts held back or not: the holdback goes by the product and the last approved section's end. */
   const periodFor = (held: boolean): string => {
-    for (let day = 1; ; day++) {
-      const from = new Date(Date.UTC(2026, 11, day % 28 || 1, Math.floor(day / 28))).toISOString();
-      if (isHeldBack(SCOPE, `pcn_1:${from}`) === held) return from;
+    for (let hour = 0; ; hour++) {
+      const end = new Date(Date.UTC(2026, 10, 1, hour)).toISOString();
+      if (isHeldBack(SCOPE, `pcn_1:${end}`) === held) return end;
     }
   };
+  /** An approved draft that ended at `end`, so the next period starts there. */
+  const approvedUntil = (db: FakeFirestore, end: string) =>
+    db.seed("whats_new_drafts", "wnd_done", { tenantId: "ten_A", connectionId: "pcn_1", status: "approved", createdAt: end, approvedAt: end, window: { from: "2026-10-01T00:00:00.000Z", to: end } });
+  /** The window read, which starts at "7 days ago" (or 31 days back at most) and so moves with every press. */
   const readFrom = (from: string) => vi.fn(async () => ({ ...readOk(), window: { from, to: NOW.toISOString() } }));
   const writerPrompt = (prompts: string[]) => prompts.find((p) => p.includes("Write the"))!;
 
@@ -302,8 +306,9 @@ describe("drafting What's new: the team's learnings (Work task 55)", () => {
     on();
     const db = seed();
     await learned(db);
+    approvedUntil(db, periodFor(false));
     const { generate, prompts } = model();
-    const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(db, { generate, readPulls: readFrom(periodFor(false)) }));
+    const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(db, { generate }));
     if (!r.ok) throw new Error("expected a draft");
     const prompt = writerPrompt(prompts);
     expect(prompt).toContain(`<team_style>\n- ${RULE}\n</team_style>\n\nRules:`);
@@ -316,8 +321,8 @@ describe("drafting What's new: the team's learnings (Work task 55)", () => {
     on();
     const db = seed();
     await learned(db);
-    const from = periodFor(true);
-    for (let i = 0; i < 2; i++) {
+    approvedUntil(db, periodFor(true));
+    for (const from of ["2026-12-11T09:00:00.000Z", "2026-12-11T09:01:00.000Z", "2026-12-12T15:30:00.000Z"]) {
       const { generate, prompts } = model();
       const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(db, { generate, readPulls: readFrom(from) }));
       if (!r.ok) throw new Error("expected a draft");
@@ -326,12 +331,26 @@ describe("drafting What's new: the team's learnings (Work task 55)", () => {
     }
   });
 
+  it("keeps a product's first period on one side too, though its window moves with every press", async () => {
+    on();
+    const db = seed();
+    await learned(db);
+    const side = isHeldBack(SCOPE, "pcn_1:first") ? "holdback" : "learned";
+    // Windows that would fall on both sides if the window's start keyed the holdback.
+    for (const from of [periodFor(true), periodFor(false), "2026-12-11T09:01:00.000Z"]) {
+      const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(db, { generate: model().generate, readPulls: readFrom(from) }));
+      if (!r.ok) throw new Error("expected a draft");
+      expect(r.draft.stamp).toMatchObject({ scope: SCOPE, arm: side });
+    }
+  });
+
   it("writes as before with the switch off: the prompt reads exactly as without learning, stamped in What's new's own scope", async () => {
     vi.stubEnv("LOOPS_ENABLED", "true");
     const db = seed();
     await learned(db);
+    approvedUntil(db, periodFor(false));
     const { generate, prompts } = model();
-    const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(db, { generate, readPulls: readFrom(periodFor(false)) }));
+    const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(db, { generate }));
     if (!r.ok) throw new Error("expected a draft");
     const prompt = writerPrompt(prompts);
     expect(prompt).not.toContain("team_style");
@@ -343,8 +362,9 @@ describe("drafting What's new: the team's learnings (Work task 55)", () => {
     on();
     const db = seed();
     await learned(db);
+    approvedUntil(db, periodFor(false));
     const { generate } = model({ write: false });
-    const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(db, { generate, readPulls: readFrom(periodFor(false)) }));
+    const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a" }, deps(db, { generate }));
     if (!r.ok) throw new Error("expected a draft");
     expect(r.draft.ai).toEqual([]);
     expect(r.draft.stamp).toMatchObject({ scope: "whats_new", v: 0, arm: "none" });

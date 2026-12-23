@@ -315,7 +315,7 @@ function WhatsNewLearned() {
           <Open href="/admin/review">Review</Open>: Go back, or {WHATS_NEW_KEEP}.
         </li>
         <li>
-          The rules show under {W.title} on each product&apos;s <strong>Settings</strong> tab in{" "}
+          The rules show under {W.title} on the <strong>Settings</strong> tab of each product with What&apos;s new on, in{" "}
           <Open href="/admin/products">Products</Open>, the same rules on every product. Admins can Undo, Edit the rules (set by your
           team, so Vizzy leaves them alone), Forget (no rules, and never learn from those drafts again), see History, and Pause
           What&apos;s new learning from the card&apos;s menu. Vizzy can read the rules too.

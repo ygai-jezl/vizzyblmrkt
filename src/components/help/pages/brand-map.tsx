@@ -607,8 +607,8 @@ export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnab
               </P>
               <P>
                 When two live articles answer the same question, Next up says so. Keep one, fold the other in, and redirect
-                its address on your site. Next up also weighs a subject by its size, so a subject with one question no longer
-                goes first.
+                its address on your site. When Next up has already picked them as a combine, it says so once, on that pick.
+                Next up also weighs a subject by its size, so a subject with one question no longer goes first.
               </P>
             </>
           ) : null}

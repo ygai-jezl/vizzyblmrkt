@@ -13,6 +13,8 @@ import { isAiDraftKeptEnabled, isAiOriginalsEnabled, isApprovedExamplesEnabled }
 import { isLearnFromPostEditsEnabled, isPostResultsEnabled } from "@/lib/distribute/flags";
 import { isNewsletterMarkdownEmailUiEnabled } from "@/lib/email/flags";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
+import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
+import { CARD_WORDS, SECTION_WORDS, SETTINGS_WORDS, newsletterError } from "@/lib/newsletter/words";
 import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
 import { isSignalsDataForSeoEnabled } from "@/lib/signals/flags";
 import { isAutopilotEnabled } from "@/lib/autopilot/flags";
@@ -555,6 +557,56 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
         </P>
       ) : null}
 
+      {isOneNewsletterEnabled() ? (
+        <>
+          <H2 id="your-newsletter">Your newsletter</H2>
+          <P>
+            Your brand has one newsletter. It sits first on <Open href="/admin/workspace">Content</Open>, and every issue starts
+            from its Settings, so writing one asks nothing. In your newsletter, the <strong>Drafts</strong> tab is called{" "}
+            <strong>Issues</strong>.
+          </P>
+          <Steps>
+            <li>
+              Open <Open href="/admin/workspace">Content</Open>. On the newsletter card, check the <strong>{CARD_WORDS.makeName}</strong>{" "}
+              and press <strong>{CARD_WORDS.makeButton}</strong>.
+            </li>
+            <li>
+              If you already write newsletter issues in a programme, the card asks <strong>{CARD_WORDS.pickTitle}</strong> instead.
+              Press <strong>{CARD_WORDS.pickButton}</strong> to keep that programme and its drafts, or{" "}
+              <strong>{CARD_WORDS.pickNew}</strong>.
+            </li>
+            <li>
+              Press <strong>{CARD_WORDS.settings}</strong> on the card.
+            </li>
+            <li>
+              Under <strong>{SETTINGS_WORDS.whoTitle}</strong>, tick the sign-up lists that should get it. Each shows how many people
+              are on it.
+            </li>
+            <li>
+              Under <strong>{SETTINGS_WORDS.sectionsTitle}</strong>, use the arrows to set the order and switch off any section you
+              don&apos;t want. <strong>{SECTION_WORDS.opening.label}</strong> is always on.
+              {isWhatsNewEnabled() ? (
+                <>
+                  {" "}
+                  Under <strong>{SECTION_WORDS.whats_new.label}</strong>, tick the products whose newest approved section goes in,
+                  and change the <strong>{SETTINGS_WORDS.heading}</strong> if you like.
+                </>
+              ) : null}
+            </li>
+            <li>
+              Press <strong>{SETTINGS_WORDS.save}</strong>.
+            </li>
+          </Steps>
+          <P>
+            Lists start unticked. People on them signed up for one {w.one}&apos;s updates, so you choose whether they get the
+            brand&apos;s newsletter too. Someone on two lists gets one copy, and people who asked to stop never get it.
+          </P>
+          <P>
+            Members can see the newsletter and its Settings. Only a brand admin can make it or save its Settings.
+          </P>
+        </>
+      ) : null}
+
       <H2 id="newsletter">Send the weekly newsletter</H2>
       <P>
         It goes to people on {w.a}&apos;s waitlist who reached the weekly newsletter step of its welcome journey. If nobody
@@ -610,6 +662,11 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
           live posting.
         </li>
         <li>The newsletter shows on the Calendar.</li>
+        {isOneNewsletterEnabled() ? (
+          <li>
+            Content shows your newsletter first, with &quot;Goes to up to&quot; the people on the lists you ticked.
+          </li>
+        ) : null}
         {isPostResultsEnabled() ? (
           <li>Two days after a LinkedIn company page or X post went out, its card shows Results with its numbers.</li>
         ) : null}
@@ -660,6 +717,17 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
                 "Add the weekly newsletter step to the launch's welcome journey (step 1 above), and wait for someone to reach it.",
               ],
           ["Pick a future date and time.", "The newsletter's scheduled time has passed. Pick a later one, or leave it empty to send now."],
+          ...(isOneNewsletterEnabled()
+            ? ([
+                [newsletterError("newsletter_exists"), "Someone made it at the same time. Reload the page, and the card shows it."],
+                [newsletterError("newsletter_changed"), "Someone else chose or archived the newsletter while you were choosing. Reload the page and look again."],
+                [newsletterError("unknown_list"), "A launch was deleted while you were choosing. Reload the page and tick the lists again."],
+                [newsletterError("unknown_product"), "Turn What's new back on in that product's Settings, or untick it."],
+                [SETTINGS_WORDS.memberOnly, "Ask an admin of the brand to change them."],
+                [SETTINGS_WORDS.countsNoMailchimp, "Connect Mailchimp in Settings › Connections. Sending the newsletter needs it too."],
+                [SETTINGS_WORDS.countsUnreadable, "Mailchimp didn't answer in time. Reload the page. Your ticks are kept either way."],
+              ] as Array<[string, string]>)
+            : []),
           ...(isBlogLiveWatchEnabled()
             ? ([
                 [

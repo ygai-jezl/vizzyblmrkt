@@ -1160,7 +1160,7 @@ A rail beside the spine: the brand's own writing and assets.
 
 ### Programme (`workspace`)
 
-A programme of content (a blog, a newsletter, an ebook), holding its plans, clippings, templates and knowledge.
+A programme of content (a blog, a newsletter, an ebook), holding its plans, clippings, templates and knowledge. With NEWSLETTER_ONE_PER_BRAND_ENABLED, one programme per brand is its newsletter (`kind`, the programme the brand's `newsletterId` names), with its Settings (`newsletter`): the launches whose weekly lists get it and the products whose What's new goes in, by id, and the sections of each issue. Ids only, never people.
 
 - Status: built
 - Home: the brand's region
@@ -1174,6 +1174,7 @@ A programme of content (a blog, a newsletter, an ebook), holding its plans, clip
 - Export: none. The brand's own work, with no one's personal data.
 - Search: none. Its plans, clippings and templates are searched one by one.
 - Numbers: none. No numbers an agent reads.
+- Made by: `newsletter_home` (see Learning)
 
 ### Content (`content_plan`)
 
@@ -1258,7 +1259,7 @@ A one off email to a launch's waitlist.
   - `deleteLaunch` in `src/lib/tenant/launchDeletion.ts`, on deleting a launch
 - Export: none. The brand's own work, with no one's personal data.
 - Search: `broadcast`
-- Numbers: none. Its sends are counted as email sends.
+- Numbers: `sends`, `openRate`, `clickRate`, through `get_email_results`
 - Made by: `email_copy`, `edit_mode`, `email_hero` (see Learning)
 
 ### Scheduled post (`scheduled_post`)
@@ -2160,7 +2161,7 @@ The tenant: the face people see (name, voice, domains, sender) and the data wall
   - `tenants`, control plane Firestore, in `src/lib/tenant/registry.ts`. The lookups by id, host and member.
   - `tenants`, control plane Firestore, in `workers/knowledge-scraper/src/gitToken.ts`. The scraper reads the brand's repo connection.
   - `tenants`, control plane Firestore, in `src/lib/tenant/organisations.ts`. The only writer of `organisationId` and `orgPlan`, a copy of the organisation's plan, both written in one transaction with the organisation.
-- Links: `member` through tenant_users.tenantId (many); `brand_kit` through brandKit and brandVoice; `organisation` through organisationId, with a copy of its plan in orgPlan
+- Links: `member` through tenant_users.tenantId (many); `brand_kit` through brandKit and brandVoice; `organisation` through organisationId, with a copy of its plan in orgPlan; `workspace` through newsletterId, its one newsletter, set by claimTenantNewsletter (src/lib/tenant/control.ts) only while unset or naming a programme that is gone
 - Erase: gap. No path deletes a whole brand and everything it holds.
 - Export: none. The brand's own settings, read on its settings screens.
 - Search: none. Its voice and kit are searched as brand_kit.
@@ -2359,7 +2360,7 @@ The brand's own index of what it wrote, by words and meaning, in its region's se
 
 ### Mailchimp audience (`mailchimp_audience`)
 
-A copy of a launch's sign-ups in the brand's own Mailchimp audience, when the brand connects one.
+A copy of a launch's sign-ups in the brand's own Mailchimp audience, when the brand connects one, tagged with the launch (`waitlist-<launch>`) and, once they reach its weekly step, its weekly list (`weekly-<launch>`). The brand's newsletter Settings read only the weekly tags' sizes, never who is on them.
 
 - Status: built
 - Home: the brand's region
@@ -2693,11 +2694,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-147 kinds: 6 learn, 0 fleet only, 24 own, 49 gap and 68 none.
+148 kinds: 6 learn, 0 fleet only, 24 own, 49 gap and 69 none.
 
-194 call sites: 9 learn, 0 fleet only, 34 own, 58 gap and 93 none.
+195 call sites: 9 learn, 0 fleet only, 34 own, 58 gap and 94 none.
 
-Not learning: 151 of 194 call sites, under gap and none lines.
+Not learning: 152 of 195 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -3068,6 +3069,8 @@ No line says this yet.
   - `src/lib/sites/vizzy/floor.ts`
 - `whats_new_presort` (rule, Pull requests What's new leaves out first). Which pull requests are left out before any AI follows fixed rules and your product's own labels, and a person sees and can change every one before anything is approved, so there is no taste in it to learn.
   - `src/lib/whatsNew/presort.ts`
+- `newsletter_home` (rule, Which programme is suggested as the newsletter). The programme with the newest newsletter issue is only suggested, once, and a person confirms which programme is the newsletter, so there is nothing to learn.
+  - `src/lib/newsletter/pick.ts`
 - `edit_memory` (model call with no meter, Memory Bank memories). This is Memory Bank's own learner, which picks what to remember from each member's edits, and it is judged by the Edit mode changes and the LinkedIn and X drafts those memories shape.
   - `src/lib/agents/memoryBank.ts`
 - `search_rerank` (model call with no meter, Search rerank). The ranking model only reorders the same search results by how well each answers the words asked, so it holds no taste of yours to learn.

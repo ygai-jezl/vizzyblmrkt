@@ -17,7 +17,7 @@ import { deckLanguage, isEnglishDeck, readsNotesNumbers } from "./language";
 import { SCRIPT_BANDS } from "./scriptView";
 import { saveScript, type RaiseResult, type StoreDeps } from "./store";
 import { countWords, labelWords, renderText, slideTextParts, stripTokens, tokenIdsIn, tokenRe } from "./text";
-import { SCRIPT_LIMITS as SL, SCRIPT_PART_KEYS, type MetricBlock, type PitchScript, type RaiseDoc, type ScriptMinutes, type ScriptPart, type Slide } from "./types";
+import { SCRIPT_LIMITS as SL, SCRIPT_PART_KEYS, type MetricBlock, type PitchScript, type RaiseDoc, type ScriptMinutes, type ScriptPart } from "./types";
 import { SECTION_LABEL } from "./words";
 
 /**
@@ -304,8 +304,3 @@ export async function writeScript(ctx: TenantContext, doc: RaiseDoc, input: Scri
   return { ok: true, value: { doc: saved.value, script } };
 }
 
-/** A script's slide of `id` in the deck's newest version, for "From slide 5". */
-export const slideNumberOf = (slides: readonly Pick<Slide, "id">[], id: string): number | null => {
-  const i = slides.findIndex((s) => s.id === id);
-  return i < 0 ? null : i + 1;
-};

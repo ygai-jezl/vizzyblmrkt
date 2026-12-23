@@ -2,6 +2,7 @@ import { H1, H2, Lead, P } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { isKnowledgeDriveEnabled } from "@/lib/knowledge/flags";
 import { isSitesMoreEditorsEnabled } from "@/lib/sites/flags";
+import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
 import { KNOWLEDGE_DRIVE_MESSAGES as DM, KNOWLEDGE_DRIVE_WORDS as DW } from "@/lib/knowledge/driveSource";
 import type { HelpBodyProps } from "@/lib/help/pages";
 
@@ -44,6 +45,13 @@ export default function ProgrammesAndKnowledgeHelp({ knowledgeDrive = isKnowledg
         vectorized sources yet&quot;) and carries on.
       </Warning>
 
+      {isOneNewsletterEnabled() ? (
+        <P>
+          Your newsletter is a programme too, shown first on Content with its own Settings. See{" "}
+          <Open href="/help/write-and-schedule#your-newsletter">Your newsletter</Open>.
+        </P>
+      ) : null}
+
       <H2 id="start">Create a content programme</H2>
       <Steps>
         <li>
@@ -53,7 +61,7 @@ export default function ProgrammesAndKnowledgeHelp({ knowledgeDrive = isKnowledg
           Press <strong>+ New programme</strong>.
         </li>
         <li>
-          Type a <strong>Programme name</strong>, such as &quot;Weekly newsletter&quot;. Add a description if you like.
+          Type a <strong>Programme name</strong>, such as &quot;{isOneNewsletterEnabled() ? "Blog posts" : "Weekly newsletter"}&quot;. Add a description if you like.
         </li>
         <li>
           Press <strong>Create programme</strong>. It opens on its <strong>Overview</strong>.

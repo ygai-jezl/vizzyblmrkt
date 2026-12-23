@@ -50,7 +50,8 @@ export async function newestLiveArticle(ctx: TenantContext, db?: FirestoreLike):
         const hub = plan.graph.nodes.find((n) => n.type === "hub" && n.channel === "blog");
         const live = hub?.blog?.live;
         if (!hub || !live?.url || !/^https?:\/\//i.test(live.url)) continue;
-        const at = hub.blog?.dates?.published ?? live.at;
+        const published = hub.blog?.dates?.published;
+        const at = (typeof published === "string" ? published : published?.at) || live.at;
         if (best && best.at >= at) continue;
         const title = outlineArticle(hub.body).title || hub.blog?.metaTitle?.trim() || plan.name;
         best = { title, url: live.url, at };

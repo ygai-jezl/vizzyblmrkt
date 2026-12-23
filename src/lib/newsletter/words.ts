@@ -16,6 +16,8 @@ export const CARD_WORDS = {
     if (people === null) return `Goes to ${lists(listCount)}.`;
     return `Goes to up to ${people} ${people === 1 ? "person" : "people"} from ${lists(listCount)}.`;
   },
+  write: "Write this week's issue",
+  writing: "Opening this week's issue",
   open: "Open",
   settings: "Settings",
   makeTitle: "Your newsletter",
@@ -100,6 +102,10 @@ export function newsletterError(code: string | undefined): string {
       return "One of the products no longer has What's new on. Reload the page and pick again.";
     case "forbidden":
       return "Only a brand admin can change this.";
+    case "no_newsletter":
+      return "This brand has no newsletter yet. Reload the page to make one.";
+    case "architect_failed":
+      return "This week's issue couldn't be laid out. Try again in a minute.";
     default:
       return "That didn't save. Try again.";
   }

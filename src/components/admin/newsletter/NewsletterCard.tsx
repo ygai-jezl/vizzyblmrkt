@@ -38,6 +38,24 @@ export function NewsletterCard({ canEdit, phase3 }: { canEdit: boolean; phase3: 
     };
   }, []);
 
+  async function writeIssue() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/admin/newsletter/issue", { method: "POST" });
+      const d = (await res.json().catch(() => ({}))) as { error?: string; href?: string };
+      if (!res.ok || !d.href) {
+        setError(newsletterError(d.error));
+        setBusy(false);
+        return;
+      }
+      router.push(d.href);
+    } catch {
+      setError(newsletterError(undefined));
+      setBusy(false);
+    }
+  }
+
   async function make(body: { kind: "new"; name: string } | { kind: "pick"; workspaceId: string }) {
     setBusy(true);
     setError(null);
@@ -95,8 +113,19 @@ export function NewsletterCard({ canEdit, phase3 }: { canEdit: boolean; phase3: 
               {CARD_WORDS.reach(reach.listCount, view.counts.ok ? reach.people : null)}
             </p>
           </div>
-          <div className="flex gap-2">
-            <Link href={home} className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white dark:bg-white dark:text-neutral-900">
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={writeIssue}
+              disabled={busy}
+              className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm text-white disabled:opacity-50 dark:bg-white dark:text-neutral-900"
+            >
+              {busy ? CARD_WORDS.writing : CARD_WORDS.write}
+            </button>
+            <Link
+              href={home}
+              className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+            >
               {CARD_WORDS.open}
             </Link>
             <Link
@@ -107,6 +136,11 @@ export function NewsletterCard({ canEdit, phase3 }: { canEdit: boolean; phase3: 
             </Link>
           </div>
         </div>
+        {error ? (
+          <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+            {error}
+          </p>
+        ) : null}
         {chips.length ? (
           <ul className="flex flex-wrap gap-2 text-xs">
             {chips.map((c) => (

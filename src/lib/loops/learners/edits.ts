@@ -1,4 +1,4 @@
-import { generateJsonWithSchema, parseFirstJson } from "@/lib/agents/gemini";
+import { generateJsonWithSchema } from "@/lib/agents/gemini";
 import { renderPrompt } from "@/lib/agents/prompts/registry";
 import { aiUsage } from "@/lib/plans/meter";
 import { getTenantById } from "@/lib/tenant";
@@ -10,7 +10,7 @@ import { countLearnOutcome } from "../count";
 import { EDIT_LOOPS } from "../editLoops/registry";
 import { rulesOf } from "../editLoops/rules";
 import type { EditLoop, EditPair } from "../editLoops/types";
-import type { EditLoopLimits } from "../editLoops/facts";
+import { currentText, groundLearnings, LEARNINGS_SCHEMA, learningsFrom, pairsText } from "../editLoops/grounding";
 import { textRefusalOf } from "../textCheck";
 import { brandLearnFacts, learnLogEntry, onceTenant, writeLearnLog, type BrandLearnFacts, type LearnLogEntry, type LearnReason, type LearnResult, type TenantLoad } from "../learnLog";
 import { LOOP_RULES } from "../registry";
@@ -68,8 +68,14 @@ export interface EditsLearnerResult {
   tried?: Record<string, string>;
 }
 
-/** Refusals that the same pairs would meet again: a name, or too many or too long. An answer that couldn't be read is tried again on the next visit. */
-const TRIED_AGAIN_REFUSES = (reason: LearnReason) => reason === "trust" || reason === "full";
+/**
+ * Refusals that the same pairs would meet again: a name, too many or too long, or nothing that held
+ * across 2 pairs. An answer that couldn't be read is tried again on the next visit.
+ */
+const TRIED_AGAIN_REFUSES = (reason: LearnReason) => reason === "trust" || reason === "full" || reason === "floor";
+
+/** The code a learn logs when nothing the team changes held across at least LOOP_RULES.learningPairs pairs: a good answer, not a failure. */
+export const NOTHING_CONSISTENT = "nothing_consistent";
 
 /** A short key for a set of pairs: the same ids in any order give the same key. */
 export function pairsKey(ids: readonly string[]): string {
@@ -94,21 +100,6 @@ export interface EditsLearnerDeps {
   log?: (entry: LearnLogEntry) => Promise<void> | void;
   /** The loops to run, for tests: every edit loop when left out. */
   loops?: readonly EditLoop[];
-}
-
-/** The rules' JSON from the model, cleaned, within the loop's item limit, or null. Anything else in it, such as examples, is dropped. */
-export function rulesFrom(text: string | null, limits: Pick<EditLoopLimits, "items"> = { items: LOOP_RULES.ruleItems }): { rules: string[] } | null {
-  if (!text) return null;
-  const parsed = parseFirstJson(text) as { rules?: unknown } | null;
-  if (!parsed || !Array.isArray(parsed.rules)) return null;
-  const words = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
-  const rules = parsed.rules.map(words).filter(Boolean).slice(0, limits.items);
-  return rules.length ? { rules } : null;
-}
-
-/** The pairs as the prompt shows them, newest first, each already scrubbed. */
-export function pairsText(pairs: ReadonlyArray<{ draft: string; sent: string }>): string {
-  return pairs.map((p, i) => `Pair ${i + 1}\nVizzy's draft:\n${p.draft}\nWhat the team sent:\n${p.sent}`).join("\n\n");
 }
 
 const dayOf = (iso: string) => iso.slice(0, 10);
@@ -243,32 +234,41 @@ async function learnScope(
   if (!takeCall(run)) return refused("budget", run.dayLeft <= 0 ? "day" : "run");
   const timeoutMs = Math.min(LOOP_RULES.learnCallMs, left - DEADLINE_MARGIN_MS);
   const started = clock();
-  const prompt = renderPrompt("loops.intro_rules", {
-    channel_words: loop.words(scope),
-    current_rules: inUse.rules.length ? inUse.rules.map((r) => `- ${r.text}`).join("\n") : "(none yet)",
+  // The open prompt: no list of things to look for and no examples, so what the team's edits show
+  // is what is learned (../editLoops/grounding.ts).
+  const prompt = renderPrompt("loops.edit_learnings", {
+    draft_words: loop.words(scope),
+    current: currentText(inUse.rules),
     pairs: pairsText(prepared.shown),
+    max_items: loop.limits.items,
+    max_chars: loop.limits.chars,
   });
   const text = await (
     deps.synthesize ??
     ((p, o) =>
       generateJsonWithSchema(p, {
-        schema: { type: "object", properties: { rules: { type: "array", items: { type: "string" } } }, required: ["rules"] },
+        schema: LEARNINGS_SCHEMA,
         timeoutMs: o.timeoutMs,
         temperature: 0.2,
         usage: o.usage,
       }))
   )(prompt, { timeoutMs, usage: aiUsage(ctx, "loop_learn") }).catch(() => null);
   if (text === null) return refused("error", clock() - started >= timeoutMs - 50 ? "deadline" : "model");
-  const answer = rulesFrom(text, loop.limits);
-  // A rule the writer would refuse (a name, link, address, handle or phone number) is left out
-  // here, so one bad line doesn't cost the rest; the writer still checks them all.
-  const fine = (t: string) => !textRefusalOf(t) && !prepared.namesSomeone(t);
-  // A rule too long for the writer is left out too, so one long rule doesn't cost the rest.
-  const got = answer ? { rules: answer.rules.filter((r) => r.length <= loop.limits.chars && fine(r)) } : null;
-  if (!got) return refused("error", "answer");
-  if (got.rules.length === 0) return refused("trust", "name");
+  const answer = learningsFrom(text);
+  if (!answer) return refused("error", "answer");
+  // A learning stands only when at least 2 of the pairs shown bear it out.
+  const grounded = groundLearnings(answer, prepared.shown.length);
+  // Nothing that held is a good answer: logged, and the rules in use stay.
+  if (grounded.length === 0) return refused("floor", NOTHING_CONSISTENT);
+  // A learning the writer would refuse (a name, link, address, handle or phone number) is left out
+  // here, so one bad line doesn't cost the rest; the writer still checks them all. One too long
+  // for the writer is left out too, and the rest stop at the loop's limit.
+  const fine = (t: string) => t.length <= loop.limits.chars && !textRefusalOf(t) && !prepared.namesSomeone(t);
+  const got = grounded.filter((l) => fine(l.text)).slice(0, loop.limits.items);
+  if (got.length === 0) return refused("trust", "name");
   const evidence = kept.map((p) => p.id);
-  const result = await proposeLearnedRules(ctx, scope, { op: inUse.rules.length ? "replace" : "add", ...got }, evidence, { basedOn: pointer?.v ?? 0, now, db });
+  const change = { op: inUse.rules.length ? ("replace" as const) : ("add" as const), rules: got.map((l) => l.text), seen: got.map((l) => l.seen) };
+  const result = await proposeLearnedRules(ctx, scope, change, evidence, { basedOn: pointer?.v ?? 0, now, db });
   if (!result.ok) return refused(result.reason, result.code);
   await log({ outcome: "learned", via: "edits" }, loop.kind, scope, evidence.length);
   return { outcome: { scope, outcome: "learned", v: result.v }, rows, ...(deps.tried?.[scope] ? { tried: "" } : {}) };

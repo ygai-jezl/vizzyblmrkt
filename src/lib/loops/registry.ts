@@ -465,10 +465,10 @@ export const LOOP_RULES = {
   warmUp: 10,
   /** About 1 decision in 20 per scope leaves out defaults learned across brands and image styles adopted from votes, never a rule a person kept, so the fleet can check that learning helps. */
   holdbackOneIn: 20,
-  /** At most 6 learned rule items reach a prompt, so the prompt never grows without limit. */
-  ruleItems: 6,
-  /** Those rule items fit in 300 tokens, which bounds what learning adds to each call's cost. */
-  ruleTokens: 300,
+  /** At most 8 learned rule items reach a prompt, so the prompt never grows without limit. */
+  ruleItems: 8,
+  /** Those rule items fit in 400 tokens, which bounds what learning adds to each call's cost. */
+  ruleTokens: 400,
   /** The edits learner waits for 2 edit pairs on 2 different days, so one rushed afternoon teaches nothing. */
   editsFloor: { pairs: 2, days: 2 },
   /** After its first rules, a channel learns again only once 3 more changed drafts arrive, so each change rests on fresh edits. */

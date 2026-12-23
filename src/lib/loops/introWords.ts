@@ -1,7 +1,7 @@
 import type { LookRead } from "@/lib/types/loopDay";
 import { editFactsOfScope } from "./editLoops/facts";
 import { introChannelName } from "./introRules";
-import type { IntroScope } from "./registry";
+import { LOOP_RULES, type IntroScope } from "./registry";
 
 /**
  * The words intro learning shows (Work task 32, piece 2): the card on Content › Raise kit, the line
@@ -24,10 +24,10 @@ export const INTRO_MOVED = "These rules changed since the card was made. Open wh
 export const INTRO_WORDS_REMOVED = "The rules before these were forgotten, so there is nothing to go back to.";
 export const INTRO_FORGOTTEN_REFUSED = "These rules were forgotten, so there is nothing to undo.";
 export const INTRO_RULES_REFUSED = "These rules can't be saved: one has a link, email address, handle or phone number. Take it out and save again.";
-export const INTRO_RULES_SHAPE = "These rules can't be saved: keep to 6 rules of 200 characters at most.";
+export const INTRO_RULES_SHAPE = `These rules can't be saved: keep to ${LOOP_RULES.ruleItems} rules of ${LOOP_RULES.ruleChars} characters at most.`;
 /** Save from a card page opened before rules only (21 Dec), which still sends examples. */
 export const INTRO_PAGE_OLD = "This page is out of date: copy your rules, reload the page, then save them again.";
-export const INTRO_RULE_HELP = "One rule per line, at most 6. Leave out names, links, email addresses, handles and phone numbers: rules with one can't be saved.";
+export const INTRO_RULE_HELP = `One rule per line, at most ${LOOP_RULES.ruleItems}. Leave out names, links, email addresses, handles and phone numbers: rules with one can't be saved.`;
 
 /** A channel with nothing learned yet: how many changed intros it has, and the floor it needs (LOOP_RULES.editsFloor). */
 export function introPendingLine(have: number, floor: { pairs: number; days: number }, due = false): string {

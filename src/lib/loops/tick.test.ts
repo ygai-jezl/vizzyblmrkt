@@ -519,7 +519,7 @@ describe("intro learning in the lane (RAISE_INTRO_LEARNING_ENABLED, Work task 32
     const editsLearner = {
       synthesize: async () => {
         calls += 1;
-        return JSON.stringify({ rules: ["Mention Ada first."] });
+        return JSON.stringify({ learnings: [{ text: "Mention Ada first.", pairs: [1, 2] }] });
       },
     };
     await lane({ editsLearner });

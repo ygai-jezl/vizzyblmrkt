@@ -164,15 +164,18 @@ export default function InvestorIntrosHelp({
         <>
           <H2 id="learned-intros">{INTRO_CARD_TITLE}</H2>
           <P>
-            When your team changes Vizzy&apos;s draft and then presses {INTRO_WORDS.sentIt}, Vizzy learns a few short rules from the
-            change, for your brand only and separately for email and LinkedIn. The next intro on that channel follows them, and its
-            Intro panel says so, for example &quot;{introPanelLine({ arm: "learned", rules: 4, scope: "intro.linkedin" })}&quot;
+            When your team changes Vizzy&apos;s draft and then presses {INTRO_WORDS.sentIt}, Vizzy learns what your team keeps
+            changing, for your brand only and separately for email and LinkedIn. Nobody gives it a list of things to look for: it
+            learns whatever the changes show, and keeps a rule only when at least {LOOP_RULES.learningPairs} changed intros show it.
+            The next intro on that channel follows the rules, and its Intro panel says so, for example &quot;
+            {introPanelLine({ arm: "learned", rules: 4, scope: "intro.linkedin" })}&quot;
           </P>
           <UL>
             <li>
               A channel learns once it has {LOOP_RULES.editsFloor.pairs} changed intros from {LOOP_RULES.editsFloor.days} different
               days, and again when {LOOP_RULES.newEdits} more arrive, at most once a week. It keeps up to {LOOP_RULES.ruleItems} rules,
-              and only rules: it never keeps a message your team sent, or a part of one.
+              and only rules: it never keeps a message your team sent, or a part of one. When nothing shows in at least{" "}
+              {LOOP_RULES.learningPairs} of them, it learns nothing that time, and the rules in use stay.
             </li>
             <li>
               Before anything is learned, YouGrow takes out each investor&apos;s name and email address, their firm, the person named

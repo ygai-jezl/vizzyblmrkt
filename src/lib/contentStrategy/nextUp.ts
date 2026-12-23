@@ -119,7 +119,7 @@ export async function roadmapCandidates(
     const here = e.action === "combine" ? ownQuestions(s.questionIds, (id) => questions.get(id)?.text) : undefined;
     const repeating = e.action === "combine" ? new Set(repeatingPages(live, opts.pairs ?? [], here)) : new Set<string>();
     const action = e.action === "combine" && live.length >= 2 && repeating.size < 2 ? "refresh" : e.action;
-    const covered = action === e.action ? s.coveredBy : ownPages(s.coveredBy.flatMap((id) => (pages.has(id) ? [pages.get(id)!] : [])), here).map((p) => p.id);
+    const covered = action === e.action ? s.coveredBy : ownPages(s.coveredBy.flatMap((id) => (pages.has(id) ? [pages.get(id)!] : [])), here, opts.pairs).map((p) => p.id);
     const slot = pickSlotOf(plan, s, { ...e, action });
     // Held by a run: what it would offer comes back marked, never offered (a combine isn't held).
     const held = runHeld && action !== "combine";

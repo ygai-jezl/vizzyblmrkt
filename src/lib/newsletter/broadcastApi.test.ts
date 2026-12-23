@@ -38,7 +38,8 @@ function seeded() {
 }
 
 const drain = vi.fn(async () => ({ processed: 1, done: 1, failed: 0 }));
-const deps = (db: FakeFirestore, over: Partial<BroadcastApiDeps> = {}): BroadcastApiDeps => ({ db, now: () => NOW, drain, ...over });
+const fine = async () => null;
+const deps = (db: FakeFirestore, over: Partial<BroadcastApiDeps> = {}): BroadcastApiDeps => ({ db, now: () => NOW, drain, audienceProblem: fine, ...over });
 const body = (r: { body: unknown }) => r.body as { broadcast?: Record<string, unknown>; error?: string; status?: string; scheduledAt?: string };
 
 async function made(db: FakeFirestore) {
@@ -102,6 +103,19 @@ describe("an issue's broadcast", () => {
     expect(drain).toHaveBeenCalledTimes(1);
   });
 
+  it("refuses a send nobody would get, at once, and queues nothing", async () => {
+    const db = seeded();
+    const id = await made(db);
+    for (const code of ["newsletter_no_lists", "newsletter_nobody", "mailchimp_config:shared_not_configured"]) {
+      const r = await sendIssueBroadcast(ctxA, id, deps(db, { audienceProblem: async () => code }));
+      expect(r.status).toBe(409);
+      expect(body(r).error).toBe(code);
+    }
+    expect(db.raw("email_jobs", `broadcast:${id}`)).toBeUndefined();
+    expect(db.raw("broadcasts", id)).toMatchObject({ status: "draft" });
+    expect(drain).not.toHaveBeenCalled();
+  });
+
   it("schedules for a future time, moves it, and cancels it back to a draft", async () => {
     const db = seeded();
     const id = await made(db);
@@ -123,7 +137,7 @@ describe("an issue's broadcast", () => {
     const id = await made(db);
     const sizes = vi.fn(async () => ({ ok: true as const, sizes: {} }));
     const loadTenant = vi.fn(async () => null);
-    const r = await scheduleIssueBroadcast(ctxA, id, { scheduledAt: "2026-12-24T10:00:00Z" }, deps(db, { sizes, loadTenant }));
+    const r = await scheduleIssueBroadcast(ctxA, id, { scheduledAt: "2026-12-24T10:00:00Z" }, deps(db, { sizes, loadTenant, audienceProblem: undefined }));
     expect(r.status).toBe(409);
     expect(String(body(r).error)).toMatch(/^(mailchimp_config:|newsletter_no_lists)/);
   });

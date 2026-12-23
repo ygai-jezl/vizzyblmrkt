@@ -8,6 +8,7 @@ import { listReadyHubs } from "@/lib/distribute/weeklyHubs";
 import { cancelScheduledBroadcast, enqueueBroadcast, processEmailJobs } from "@/lib/email/delivery";
 import { isOrderGuardsEnabled } from "@/lib/guards/flags";
 import type { Broadcast } from "@/lib/types/broadcast";
+import type { Workspace } from "@/lib/types/workspace";
 import { newsletterAudienceProblem, type ProblemDeps } from "./audience";
 import type { ApiResult } from "./adminApi";
 
@@ -25,7 +26,12 @@ export interface BroadcastApiDeps extends ProblemDeps {
   now?: () => Date;
   /** The worker kick after a send (tests inject a stub). */
   drain?: typeof processEmailJobs;
+  /** Whether a send would find anyone (tests inject a stub; newsletterAudienceProblem otherwise). */
+  audienceProblem?: (ctx: TenantContext, ws: Workspace) => Promise<string | null>;
 }
+
+const problemOf = (ctx: TenantContext, ws: Workspace, deps: BroadcastApiDeps) =>
+  deps.audienceProblem ? deps.audienceProblem(ctx, ws) : newsletterAudienceProblem(ctx, ws, deps);
 
 const err = (status: number, error: string, extra: Record<string, unknown> = {}): ApiResult => ({ status, body: { error, ...extra } });
 const nowOf = (deps: BroadcastApiDeps) => (deps.now ?? (() => new Date()))();
@@ -96,12 +102,19 @@ export async function createIssueBroadcast(ctx: TenantContext, raw: unknown, dep
   return { status: 201, body: { broadcast } };
 }
 
-/** Send an issue now: queue it and kick the worker, as a launch broadcast's Send now does. Sending twice is a no-op. */
+/**
+ * Send an issue now: queue it and kick the worker, as a launch broadcast's Send now does. Sending
+ * twice is a no-op. Nothing ticked, nobody on the lists or no Mailchimp refuses it here, so the page
+ * says why at once rather than showing it on its way while the worker retries a send that can't go.
+ */
 export async function sendIssueBroadcast(ctx: TenantContext, broadcastId: string, deps: BroadcastApiDeps = {}): Promise<ApiResult> {
   const found = await issueBroadcast(ctx, broadcastId, deps.db);
   if ("error" in found) return found.error!;
   const { nl, b } = found;
   if (b.status === "sent") return { status: 200, body: { ok: true, status: "sent" } };
+  if (b.status === "queued" || b.status === "sending") return { status: 200, body: { ok: true, status: b.status } };
+  const problem = await problemOf(ctx, nl, deps);
+  if (problem) return err(409, problem);
   const repo = forTenant(ctx, deps.db).broadcasts;
   await repo.update(b.id, { status: "queued", lastError: null, scheduledAt: null });
   await enqueueBroadcast(ctx, b.id, nl.id, undefined, deps.db);
@@ -132,7 +145,7 @@ export async function scheduleIssueBroadcast(ctx: TenantContext, broadcastId: st
   if (whenMs > nowMs + MAX_SCHEDULE_AHEAD_MS) return err(400, "too_far_ahead");
   const scheduledAt = new Date(whenMs).toISOString();
   if (isOrderGuardsEnabled()) {
-    const problem = await newsletterAudienceProblem(ctx, nl, deps);
+    const problem = await problemOf(ctx, nl, deps);
     if (problem) return err(409, problem);
   }
   await forTenant(ctx, deps.db).broadcasts.update(b.id, { status: "scheduled", scheduledAt, lastError: null });

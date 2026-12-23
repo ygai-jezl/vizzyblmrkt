@@ -1,0 +1,98 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { introLearningOn } from "@/lib/raise/said/testing/env";
+
+// What an edit loop learned, by the loop's name: the loop on, same origin, a session, the admin
+// role for any change, then a strict body. The brand and the member come from the session.
+const session = vi.hoisted(() => ({ getAdminContext: vi.fn() }));
+vi.mock("@/lib/auth/session", () => session);
+const review = vi.hoisted(() => ({ forgetReviewCount: vi.fn() }));
+vi.mock("@/lib/review/summary", () => review);
+const actions = vi.hoisted(() => ({
+  undoEditRules: vi.fn(async () => ({ ok: true, v: 3, restored: 1 })),
+  editEditRules: vi.fn(async () => ({ ok: true, v: 3 })),
+  forgetEditRules: vi.fn(async () => ({ ok: true, v: 3 })),
+  setEditLearningPaused: vi.fn(async () => ({ ok: true })),
+  keepEditRules: vi.fn(async () => ({ ok: true, v: 2 })),
+  goBackEditRules: vi.fn(async () => ({ ok: true, v: 3, restored: 1 })),
+}));
+vi.mock("@/lib/loops/editLoops/actions", () => actions);
+const views = vi.hoisted(() => ({ editLearnedView: vi.fn(async () => ({ loop: "intro", role: "member", paused: false, channels: [] })) }));
+vi.mock("@/lib/loops/editLoops/view", () => views);
+
+const { GET, POST } = await import("./route");
+
+const admin = { tenantId: "ten_acme", region: "us", source: "idtoken", userId: "usr_maya", role: "admin" };
+const member = { ...admin, userId: "usr_sam", role: "member" };
+const L = expect.objectContaining({ loop: "intro", kind: "raise_intro" });
+const S = "intro.linkedin";
+const url = (loop = "intro") => `http://localhost/api/admin/loops/learned?loop=${loop}`;
+const get = (loop?: string) => GET(new Request(url(loop)));
+const post = (body: unknown, opts: { loop?: string; origin?: string } = {}) =>
+  POST(new Request(url(opts.loop), { method: "POST", headers: { "content-type": "application/json", ...(opts.origin ? { origin: opts.origin } : {}) }, body: JSON.stringify(body) }));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  introLearningOn();
+  session.getAdminContext.mockResolvedValue(admin);
+});
+afterEach(() => vi.unstubAllEnvs());
+
+describe("GET /api/admin/loops/learned", () => {
+  it("gives any signed in member a loop's card, from the session's brand", async () => {
+    session.getAdminContext.mockResolvedValue(member);
+    const r = await get();
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ loop: "intro", role: "member", paused: false, channels: [] });
+    expect(views.editLearnedView).toHaveBeenCalledWith(member, L);
+    session.getAdminContext.mockResolvedValue(null);
+    expect((await get()).status).toBe(401);
+  });
+
+  it("doesn't exist for an unknown loop, or one whose switch is off", async () => {
+    expect((await get("image_style")).status).toBe(404);
+    vi.stubEnv("RAISE_INTRO_LEARNING_ENABLED", "");
+    expect((await get()).status).toBe(404);
+    expect(views.editLearnedView).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/admin/loops/learned", () => {
+  it("doesn't exist for an unknown loop or one that is off, and refuses another site, a signed out person and a member", async () => {
+    expect((await post({ op: "pause" }, { loop: "nope" })).status).toBe(404);
+    expect((await post({ op: "pause" }, { origin: "https://elsewhere.example.test" })).status).toBe(403);
+    session.getAdminContext.mockResolvedValue(null);
+    expect((await post({ op: "pause" })).status).toBe(401);
+    session.getAdminContext.mockResolvedValue(member);
+    expect((await post({ op: "pause" })).status).toBe(403);
+    vi.stubEnv("RAISE_INTRO_LEARNING_ENABLED", "");
+    session.getAdminContext.mockResolvedValue(admin);
+    expect((await post({ op: "pause" })).status).toBe(404);
+    expect(actions.setEditLearningPaused).not.toHaveBeenCalled();
+  });
+
+  it("400s a body it doesn't know: another loop's scope, a tenant id, an unknown op, an unknown key", async () => {
+    for (const body of [{ op: "undo", scope: "image_style.brand" }, { op: "undo", scope: S, tenantId: "ten_other" }, { op: "rename" }, { op: "edit", scope: S, rules: "Keep it short." }, { op: "keep", target: { scope: "article" } }, null]) {
+      expect((await post(body)).status, JSON.stringify(body)).toBe(400);
+    }
+    expect(actions.undoEditRules).not.toHaveBeenCalled();
+  });
+
+  it("runs each action on the named loop for the signed in brand, and reads Review's count afresh", async () => {
+    expect(await (await post({ op: "undo", scope: S })).json()).toEqual({ ok: true, v: 3, restored: 1 });
+    expect(actions.undoEditRules).toHaveBeenCalledWith(admin, L, S);
+    await post({ op: "edit", scope: S, rules: ["Lead with the introducer."] });
+    expect(actions.editEditRules).toHaveBeenCalledWith(admin, L, S, { rules: ["Lead with the introducer."] });
+    await post({ op: "pause" });
+    expect(actions.setEditLearningPaused).toHaveBeenCalledWith(admin, L, true);
+    await post({ op: "go_back", target: { cardId: "act_1" } });
+    expect(actions.goBackEditRules).toHaveBeenCalledWith(admin, L, { cardId: "act_1" });
+    expect(review.forgetReviewCount).toHaveBeenCalledWith("ten_acme");
+  });
+
+  it("says a refusal plainly, with its status", async () => {
+    actions.undoEditRules.mockResolvedValueOnce({ ok: false, error: "words_removed" } as never);
+    const r = await post({ op: "undo", scope: S });
+    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ error: "words_removed", message: "The rules before these were forgotten, so there is nothing to go back to." });
+  });
+});

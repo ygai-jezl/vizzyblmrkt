@@ -1,0 +1,69 @@
+import { RAISE_KIT_HREF } from "@/lib/raise/docs/paths";
+import { INTRO_SCOPES, LOOP_RULES, type LoopKind } from "../registry";
+
+/**
+ * The edit loops (Work task 55): each place where a person changes what YouGrow drafted before
+ * using it, and YouGrow learns how this team changes drafts there. These are the facts about each
+ * loop that screens and cards need: its name, the kind that writes the drafts, its scopes and its
+ * limits. Pure and client safe; the server side of each loop (its reads and its cleaning) is in
+ * ./registry.ts.
+ */
+
+/** An edit loop's name: its version rows' `loop`, and its pause key on the brand's pointers. */
+export type EditLoopKey = "intro";
+
+export interface EditLoopLimits {
+  /** At most this many learnings a version holds, and a prompt gets. */
+  items: number;
+  /** Each learning fits in this many characters. */
+  chars: number;
+  /** The learnings that reach a prompt fit in this many tokens. */
+  tokens: number;
+}
+
+export interface EditLoopFacts {
+  loop: EditLoopKey;
+  /** The kind whose drafts it learns from: the line that learns in these scopes. */
+  kind: LoopKind;
+  scopes: readonly string[];
+  limits: EditLoopLimits;
+  /** Where its learnings are shown, for a Go back card's link. */
+  href: string;
+  /** A scope's name on screens. */
+  scopeName(scope: string): string;
+  /** What a scope's drafts are called on screens, with the scope's name ("LinkedIn intros"). */
+  label(scope: string): string;
+  /** What the drafts are called on screens, plural ("intros"). */
+  drafts: string;
+  /** And one of them ("intro"). */
+  draft: string;
+}
+
+export const INTRO_FACTS: EditLoopFacts = {
+  loop: "intro",
+  kind: "raise_intro",
+  scopes: INTRO_SCOPES,
+  limits: { items: LOOP_RULES.ruleItems, chars: LOOP_RULES.ruleChars, tokens: LOOP_RULES.ruleTokens },
+  href: `${RAISE_KIT_HREF}#learned-intros`,
+  scopeName: (scope) => (scope === "intro.email" ? "Email" : "LinkedIn"),
+  label: (scope) => `${scope === "intro.email" ? "Email" : "LinkedIn"} intros`,
+  drafts: "intros",
+  draft: "intro",
+};
+
+/** Every edit loop, in the order screens list them. */
+export const EDIT_LOOP_FACTS: readonly EditLoopFacts[] = [INTRO_FACTS];
+
+/** The edit loop a scope belongs to, or null. */
+export function editFactsOfScope(scope: unknown): EditLoopFacts | null {
+  if (typeof scope !== "string") return null;
+  return EDIT_LOOP_FACTS.find((l) => l.scopes.includes(scope)) ?? null;
+}
+
+/** The edit loop that learns from a kind's drafts, or null. */
+export function editFactsOfKind(kind: string): EditLoopFacts | null {
+  return EDIT_LOOP_FACTS.find((l) => l.kind === kind) ?? null;
+}
+
+/** Whether a scope is an edit loop's. */
+export const isEditScope = (scope: unknown): scope is string => editFactsOfScope(scope) !== null;

@@ -12,6 +12,8 @@ import type { ImageVoteView } from "@/lib/loops/learnedView";
 export const LEARNED_API = "/api/admin/brand-kit/image-style/learned";
 /** What Vizzy learned from your intros (Work task 32): the same actions on an intro channel's rules. */
 export const INTRO_LEARNED_API = "/api/admin/raise/learned";
+/** What an edit loop learned (Work task 55): the same actions on a scope's rules, by the loop's name. */
+export const editsLearnedApi = (loop: string): string => `/api/admin/loops/learned?loop=${encodeURIComponent(loop)}`;
 
 export interface Answer<T> {
   ok: boolean;
@@ -29,13 +31,13 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<Answer<T>>
   }
 }
 
-/** A person action on what was learned (admins only): image looks by default, or intro rules with INTRO_LEARNED_API. */
-export function learnedAction<T = Record<string, unknown>>(body: Record<string, unknown>, api: typeof LEARNED_API | typeof INTRO_LEARNED_API = LEARNED_API): Promise<Answer<T>> {
+/** A person action on what was learned (admins only): image looks by default, or an edit loop's rules with editsLearnedApi. */
+export function learnedAction<T = Record<string, unknown>>(body: Record<string, unknown>, api: string = LEARNED_API): Promise<Answer<T>> {
   return call<T>(api, { method: "POST", body: JSON.stringify(body) });
 }
 
-/** Read the card, or one image's vote view; or, with INTRO_LEARNED_API, the intro card. */
-export function learnedRead<T>(query = "", api: typeof LEARNED_API | typeof INTRO_LEARNED_API = LEARNED_API): Promise<Answer<T>> {
+/** Read the card, or one image's vote view; or, with editsLearnedApi, an edit loop's card. */
+export function learnedRead<T>(query = "", api: string = LEARNED_API): Promise<Answer<T>> {
   return call<T>(`${api}${query}`, { method: "GET", headers: {} });
 }
 

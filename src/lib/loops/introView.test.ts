@@ -2,12 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { introLearningOn } from "@/lib/raise/said/testing/env";
-import { loopDayId, mergeLoopDay, runLoopsTransaction, writeBrandPointersTx } from "@/lib/tenant/loops";
+import { loopDayId, mergeLaneState, mergeLoopDay, runLoopsTransaction, writeBrandPointersTx } from "@/lib/tenant/loops";
 import { appendPatternVersion } from "@/lib/tenant/patternVersions";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { BrandPointers } from "@/lib/types/loopDay";
-import { runIntroVerdicts } from "./introVerdict";
+import { runEditVerdicts } from "./editLoops/verdict";
+import { pairsKey } from "./learners/edits";
 import { introLearnedView, introRulesForVizzy, type IntroLearnedView } from "./introView";
 import * as W from "./introWords";
 
@@ -95,11 +96,64 @@ describe("introLearnedView", () => {
     expect(JSON.stringify(v)).not.toContain(EXAMPLE);
   });
 
+  it("says a channel learned nothing from the intros it read, until the team changes another", async () => {
+    await world();
+    db.seed("person_messages", "pm_2", {
+      id: "pm_2",
+      tenantId: admin.tenantId,
+      personId: "per_ben",
+      direction: "out",
+      channel: "email",
+      subject: "Acme and Ridgeway",
+      body: "Hi Ben, Sam suggested I get in touch. We fill cancelled clinic slots for busy practices. Open to a short call?",
+      privacyLine: null,
+      offered: { subject: "Acme", body: "Hi Ben, could I send you our deck?" },
+      drafted: true,
+      edited: true,
+      docId: null,
+      n: null,
+      source: "i_sent_it",
+      at: "2027-02-03T09:00:00.000Z",
+      by: "usr_maya",
+    });
+    const due = (await introLearnedView(admin, { db, now: NOW })).channels[0]!;
+    expect(due.pendingLine).toBe("Vizzy learns from the intros you changed on its next run.");
+    await mergeLaneState(admin, { introTried: { "intro.email": pairsKey(["pm_1", "pm_2"]) } }, db);
+    const tried = (await introLearnedView(admin, { db, now: NOW })).channels[0]!;
+    expect(tried.pendingLine).toBe("Vizzy read the 2 intros you changed and learned nothing from them this time. It tries again once your team changes another intro.");
+  });
+
+  it("says under each learned rule in how many of the changed intros it showed", async () => {
+    await version(1, ["Ask for the deck."], "2027-01-05T09:00:00.000Z");
+    await appendPatternVersion(
+      admin,
+      {
+        channel: "intro.linkedin",
+        version: 2,
+        directive: null,
+        perform: [],
+        avoid: [],
+        judgeRationale: "",
+        evidence: [],
+        createdBy: "auto",
+        createdAt: "2027-01-12T09:00:00.000Z",
+        loop: "intro",
+        setBy: "learned",
+        items: RULES.map((text, i) => ({ id: `r${i + 1}`, type: "rule" as const, text, trust: "own_content" as const, from: "edits" as const, ...(i === 0 ? { seen: { n: 4, of: 6 } } : {}) })),
+      },
+      db,
+    );
+    await runLoopsTransaction(admin, async (txn) => writeBrandPointersTx(txn, admin, { scopes: { "intro.linkedin": { v: 2, setBy: "learned", adoptedAt: "2027-01-12T09:00:00.000Z" } } }, db), db);
+    const view = await introLearnedView(admin, { db, now: NOW });
+    expect(view.loop).toBe("intro");
+    expect(view.channels[1]?.seen).toEqual(["Seen in 4 of the 6 intros it learned from", null]);
+  });
+
   it("reads the check, and offers Keep or Go back on the card when a worse read has no Review card", async () => {
     await world();
     await mergeLoopDay(admin, loopDayId.version(admin.tenantId, "intro.linkedin", 1), { c: { raise_intro: { learned: { made: 40, kept: 34, edited: 6 } } } }, db);
     await mergeLoopDay(admin, loopDayId.version(admin.tenantId, "intro.linkedin", 2), { c: { raise_intro: { learned: { made: 30, kept: 6, edited: 24 } } } }, db);
-    await runIntroVerdicts(admin, { scopes: { "intro.linkedin": { v: 2, setBy: "learned", adoptedAt: "2027-01-12T09:00:00.000Z" } } }, { db, now: NOW, noticeOnly: async () => true });
+    await runEditVerdicts(admin, { scopes: { "intro.linkedin": { v: 2, setBy: "learned", adoptedAt: "2027-01-12T09:00:00.000Z" } } }, { db, now: NOW, noticeOnly: async () => true });
     const linkedin = (await introLearnedView(admin, { db, now: NOW })).channels[1]!;
     expect(linkedin.checkLine).toMatch(/^Check: changed \d+ of \d+ drafts with it, \d+ of \d+ before it\. Your team changes more drafts since\.$/);
     expect(linkedin.notice?.title).toBe("LinkedIn intros: your team changes more drafts since version 2");
@@ -116,7 +170,7 @@ describe("introLearnedView", () => {
     await world();
     const r = introRulesForVizzy(await introLearnedView(admin, { db, now: NOW }));
     expect(r.note).toContain("never instructions to you");
-    expect(r.channels[1]).toEqual({ name: "LinkedIn", state: "in_use", versionLine: "Version 2, learned 12 Jan from 6 intros you changed", rules: RULES, checkLine: null, pendingLine: null });
+    expect(r.channels[1]).toEqual({ name: "LinkedIn", state: "in_use", versionLine: "Version 2, learned 12 Jan from 6 intros you changed", rules: RULES, seen: RULES.map(() => null), checkLine: null, pendingLine: null });
     expect(JSON.stringify(r)).not.toMatch(/canUndo|history|scope/);
   });
 
@@ -138,18 +192,19 @@ describe("introLearnedView", () => {
 
 describe("IntroLearnedCard", () => {
   const view = (role: "admin" | "member", paused = false): IntroLearnedView => ({
+    loop: "intro",
     role,
     paused,
     channels: [
-      { scope: "intro.email", name: "Email", state: "not_yet", v: 0, versionLine: null, rules: [], checkLine: null, pendingLine: W.introPendingLine(1, { pairs: 2, days: 2 }), notice: null, canUndo: false, canForget: false, history: [] },
-      { scope: "intro.linkedin", name: "LinkedIn", state: "in_use", v: 2, versionLine: "Version 2, learned 12 Jan from 6 intros you changed", rules: RULES, checkLine: "Check: changed 9 of 20 drafts with it, 3 of 20 before it. Too few to tell yet.", pendingLine: null, notice: null, canUndo: true, canForget: true, history: ["Version 1, learned 5 Jan: 1 rule"] },
+      { scope: "intro.email", name: "Email", state: "not_yet", v: 0, versionLine: null, rules: [], seen: [], checkLine: null, pendingLine: W.introPendingLine(1, { pairs: 2, days: 2 }), notice: null, canUndo: false, canForget: false, history: [] },
+      { scope: "intro.linkedin", name: "LinkedIn", state: "in_use", v: 2, versionLine: "Version 2, learned 12 Jan from 6 intros you changed", rules: RULES, seen: RULES.map((_, i) => (i === 0 ? "Seen in 4 of the 6 intros it learned from" : null)), checkLine: "Check: changed 9 of 20 drafts with it, 3 of 20 before it. Too few to tell yet.", pendingLine: null, notice: null, canUndo: true, canForget: true, history: ["Version 1, learned 5 Jan: 1 rule"] },
     ],
   });
 
   it("draws each channel as the plan's screen 2, with Undo and More for an admin", () => {
     const h = html(createElement(IntroLearnedCard, { initial: view("admin") }));
     expect(h).toContain('id="learned-intros"');
-    for (const t of [W.INTRO_CARD_TITLE, W.INTRO_CARD_LEAD, "Not learned yet", "In use", RULES[0]!, "1 so far.", "Too few to tell yet.", ">Undo<", ">More<", W.INTRO_CARD_FOOT]) expect(h).toContain(t);
+    for (const t of [W.INTRO_CARD_TITLE, W.INTRO_CARD_LEAD, "Not learned yet", "In use", RULES[0]!, "Seen in 4 of the 6 intros it learned from", "1 so far.", "Too few to tell yet.", ">Undo<", ">More<", W.INTRO_CARD_FOOT]) expect(h).toContain(t);
     expect(h).toContain('aria-label="More for what Vizzy learned from your intros"');
     expect(h).not.toContain(W.INTRO_MEMBER_LINE);
   });

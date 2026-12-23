@@ -5,9 +5,11 @@ import { appendPatternVersion } from "@/lib/tenant/patternVersions";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { VersionTotalsSchema, type BrandPointers } from "@/lib/types/loopDay";
-import { goBackReviewItem, learnedReviewItems, openGoBackCards } from "./cards";
-import { versionAdds } from "./fold";
-import { armCounts, introOutputs, runIntroVerdicts, spread } from "./introVerdict";
+import { goBackReviewItem, learnedReviewItems, openGoBackCards } from "../cards";
+import { versionAdds } from "../fold";
+import { loopWeekOf } from "../count";
+import { sumWeek } from "../testing/sumWeek";
+import { armCounts, editOutputs, runEditVerdicts, spread } from "./verdict";
 
 /**
  * The check for intro rules (Work task 32, piece 2): Acme's LinkedIn intros learned rules at
@@ -75,8 +77,8 @@ describe("the counters as outputs", () => {
   it("reads the version before's learned and none arms against this version's learned arm, held back drafts left out", () => {
     const before = VersionTotalsSchema.parse({ c: { raise_intro: { none: { made: 10, kept: 6, edited: 2 }, learned: { made: 4, kept: 1, edited: 1, declined: 1 } } } });
     const after = VersionTotalsSchema.parse({ c: { raise_intro: { learned: { made: 5, kept: 1, edited: 3 }, holdback: { made: 9, kept: 9 } } } });
-    expect(armCounts(before, ["learned", "none"])).toEqual({ made: 14, kept: 7, edited: 3, declined: 1 });
-    const o = introOutputs(before, after);
+    expect(armCounts(before, "raise_intro", ["learned", "none"])).toEqual({ made: 14, kept: 7, edited: 3, declined: 1 });
+    const o = editOutputs("raise_intro", before, after);
     // Check: changed of sent from a draft. Guard: never sent of made.
     expect([o.check.before.length, o.check.before.filter(Boolean).length]).toEqual([10, 3]);
     expect([o.check.after.length, o.check.after.filter(Boolean).length]).toEqual([4, 3]);
@@ -91,10 +93,10 @@ describe("the counters as outputs", () => {
   });
 });
 
-describe("runIntroVerdicts", () => {
+describe("runEditVerdicts", () => {
   it("reads worse when the team changes more drafts, keeps the read, and offers a Go back card in intro words", async () => {
     await worseWorld();
-    const [item] = await runIntroVerdicts(acme, { scopes: { "intro.linkedin": { v: 1, setBy: "learned", adoptedAt: ADOPTED } } }, { db, now: NOW });
+    const [item] = await runEditVerdicts(acme, { scopes: { "intro.linkedin": { v: 1, setBy: "learned", adoptedAt: ADOPTED } } }, { db, now: NOW });
     expect(item).toMatchObject({ scope: "intro.linkedin", v: 1, read: { call: "worse", decidedBy: "check" }, card: "proposed" });
     const [lv] = await readLoopDays(acme, [loopDayId.version(acme.tenantId, "intro.linkedin", 1)], db);
     const kept = VersionTotalsSchema.parse(lv?.d);
@@ -105,6 +107,9 @@ describe("runIntroVerdicts", () => {
     expect(card).toBeDefined();
     expect(card!.signals?.[0]).toMatchObject({ meaning: "editShare", ref: "intro.linkedin.v1" });
     expect(card!.review?.href).toBe("/admin/raise#learned-intros");
+    // Counted in the one pool every learner's cards share, so the week's budget and the attention rule hold for intros too.
+    expect(sumWeek(db, acme.tenantId, loopWeekOf(NOW))).toMatchObject({ k: { loop_learn: { proposed: 1 } } });
+    expect(sumWeek(db, acme.tenantId, loopWeekOf(NOW)).k).not.toHaveProperty("raise_intro");
 
     const review = goBackReviewItem(card!, "admin");
     expect(review?.title).toBe("LinkedIn intros: your team changes more drafts since version 1");
@@ -117,7 +122,7 @@ describe("runIntroVerdicts", () => {
 
   it("puts an intro card in Review only while intro learning is on", async () => {
     await worseWorld();
-    await runIntroVerdicts(acme, { scopes: { "intro.linkedin": { v: 1, setBy: "learned", adoptedAt: ADOPTED } } }, { db, now: NOW });
+    await runEditVerdicts(acme, { scopes: { "intro.linkedin": { v: 1, setBy: "learned", adoptedAt: ADOPTED } } }, { db, now: NOW });
     expect((await learnedReviewItems({ ...acme, role: "admin" }, { db, now: NOW })).map((i) => i.goBack?.scope)).toEqual(["intro.linkedin"]);
     vi.stubEnv("RAISE_INTRO_LEARNING_ENABLED", "");
     vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
@@ -126,14 +131,14 @@ describe("runIntroVerdicts", () => {
 
   it("never offers a card on rules a person set, under the attention rule, or past the week's budget", async () => {
     await worseWorld({ setBy: "person" });
-    const [person] = await runIntroVerdicts(acme, { scopes: { "intro.linkedin": { v: 1, setBy: "person", adoptedAt: ADOPTED } } }, { db, now: NOW });
+    const [person] = await runEditVerdicts(acme, { scopes: { "intro.linkedin": { v: 1, setBy: "person", adoptedAt: ADOPTED } } }, { db, now: NOW });
     expect(person?.read.call).toBe("worse");
     expect(person?.card).toBeUndefined();
 
     const pointers: BrandPointers = { scopes: { "intro.linkedin": { v: 1, setBy: "learned", adoptedAt: ADOPTED } } };
-    const [notice] = await runIntroVerdicts(acme, pointers, { db, now: NOW, noticeOnly: async () => true });
+    const [notice] = await runEditVerdicts(acme, pointers, { db, now: NOW, noticeOnly: async () => true });
     expect(notice?.card).toBe("notice");
-    const [week] = await runIntroVerdicts(acme, pointers, { db, now: NOW, proposedThisWeek: 99 });
+    const [week] = await runEditVerdicts(acme, pointers, { db, now: NOW, proposedThisWeek: 99 });
     expect(week?.card).toBe("week");
     expect(await openGoBackCards(acme, { db, now: NOW })).toEqual([]);
   });
@@ -141,7 +146,7 @@ describe("runIntroVerdicts", () => {
   it("offers no second card for a read a person kept", async () => {
     await worseWorld();
     const pointers: BrandPointers = { scopes: { "intro.linkedin": { v: 1, setBy: "learned", adoptedAt: ADOPTED, keptAt: NOW.toISOString(), keptLook: 99 } } };
-    const [item] = await runIntroVerdicts(acme, pointers, { db, now: NOW });
+    const [item] = await runEditVerdicts(acme, pointers, { db, now: NOW });
     expect(item?.read.call).toBe("worse");
     expect(item?.card).toBeUndefined();
   });
@@ -152,17 +157,17 @@ describe("runIntroVerdicts", () => {
     await totals(0, { none: { made: 40, kept: 34, edited: 6 } });
     await totals(1, { learned: { made: 2, kept: 1, edited: 1 } });
     const pointers: BrandPointers = { scopes: { "intro.linkedin": { v: 1, setBy: "learned", adoptedAt: ADOPTED }, "intro.email": { v: 0, setBy: "learned", adoptedAt: ADOPTED } } };
-    const [item, ...rest] = await runIntroVerdicts(acme, pointers, { db, now: NOW });
+    const [item, ...rest] = await runEditVerdicts(acme, pointers, { db, now: NOW });
     expect(item?.read.call).toBe("too_few");
     expect(item?.card).toBeUndefined();
     expect(rest).toEqual([]);
-    expect(await runIntroVerdicts(acme, { scopes: { "intro.linkedin": { v: 2, setBy: "person", adoptedAt: ADOPTED } } }, { db, now: NOW })).toEqual([]);
+    expect(await runEditVerdicts(acme, { scopes: { "intro.linkedin": { v: 2, setBy: "person", adoptedAt: ADOPTED } } }, { db, now: NOW })).toEqual([]);
   });
 
   it("leaves another brand's counters and cards alone", async () => {
     await worseWorld();
     const other: TenantContext = { tenantId: "ten_other", region: "us", source: "system" };
-    expect(await runIntroVerdicts(other, { scopes: { "intro.linkedin": { v: 1, setBy: "learned", adoptedAt: ADOPTED } } }, { db, now: NOW })).toEqual([]);
+    expect(await runEditVerdicts(other, { scopes: { "intro.linkedin": { v: 1, setBy: "learned", adoptedAt: ADOPTED } } }, { db, now: NOW })).toEqual([]);
     expect(await openGoBackCards(other, { db, now: NOW })).toEqual([]);
   });
 });

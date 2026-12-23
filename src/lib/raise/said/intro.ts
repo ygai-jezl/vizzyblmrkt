@@ -316,7 +316,7 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
     cover: facts.cover || "(none)",
     numbers: facts.numbers.map((l) => `- ${l}`).join("\n") || "(none)",
     // The team's rules for this channel, when learned and not held back (empty otherwise).
-    team_style: learned.block.intro ? introPromptBlock(learned.block.intro) : "",
+    team_style: learned.block.rules ? introPromptBlock(learned.block.rules) : "",
   });
   const answer = await (deps.generate ?? generateJsonWithSchema)(prompt, {
     schema: { type: "object", properties: { subject: { type: "string" }, body: { type: "string" } }, required: ["subject", "body"] },
@@ -353,7 +353,7 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
       // Keeping intros: the kept draft's id, which the panel's saves name (null: not kept).
       ...(isRaiseIntroKeepEnabled() ? { kept: kept !== null, draftId: kept } : {}),
       // Intro learning: whether this draft in Vizzy's words followed the channel's rules, for the panel's line.
-      ...(words && isIntroLearningOn() ? { learned: { scope: introScopeOf(channel), arm: "arm" in learned.stamp ? learned.stamp.arm : "none", rules: learned.block.intro?.rules.length ?? 0 } } : {}),
+      ...(words && isIntroLearningOn() ? { learned: { scope: introScopeOf(channel), arm: "arm" in learned.stamp ? learned.stamp.arm : "none", rules: learned.block.rules?.rules.length ?? 0 } } : {}),
     },
   };
 }

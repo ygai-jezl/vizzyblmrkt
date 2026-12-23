@@ -4,6 +4,23 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0049 · Edit loops: every place that learns from a team's changes to a draft shares one shape, and learns openly, kept honest by evidence (2026-12-23)
+
+**Context.** Investor intros were the one place that learned from people's edits (Work task 32). Their prompt named what a rule could be about (length, how it opens, tone, order) and allowed style only. Work task 55 adds places that keep the AI's draft beside what the team used: articles, What's new lines and Vizzy's Work drafts. Copying the intro code for each would make four learners, and copying its prompt would teach each place only what we expected to find. The owner's rule: learnings must truly be learnings, not limited to what we think we will find.
+
+**Decision.**
+- An edit loop is one shape for a place where a person changes an AI draft before using it (`src/lib/loops/editLoops/`): its kind, loop key, scopes, switch, limits, how its pairs are read, cleaned and checked for names, and where its rules are read. The learner, the lane, the one writer, the weekly check, Go back, the card, its actions and its route (`/api/admin/loops/learned?loop=`) run over every loop that is on. Intros are the first loop and keep their switch, scopes and route.
+- One open prompt, `loops.edit_learnings`, serves every loop. It names no kind of change to look for and shows no sample learning, since either steers the answer. It asks what the team consistently changes, in whatever words fit, and an empty answer is allowed.
+- The guard moves from steering to evidence. Each learning names the pairs it came from by number. Code keeps it only when at least `LOOP_RULES.learningPairs` (2) different pairs it sent show it, and stores `seen: {n, of}` on the item, which the card shows. When nothing is grounded, nothing is adopted and the round logs `floor` with `nothing_consistent`.
+- The one thing a learning may never hold is a person's details: a name, a link, an email, a handle or a phone number. That is safety, not a view of what to learn. Code takes people and contacts out of the pairs before the model sees them, and the writer refuses a learning that still names someone.
+- An edit loop's learns and cards count under its own kind (intros: `raise_intro`), not the image pool's `loop_learn`, so intros show as Learning and Checked in the stages for the first time.
+
+**Why not a list with an "other" choice.** A list still frames what the model looks for first, and an example becomes the answer it copies. Asking for evidence keeps invented learnings out without saying what a learning should be about.
+
+**Consequences.** Intros move to the open prompt for brands with intro learning on, once promoted, and keep up to 8 rules in 400 tokens. Learnings are free text with no categories, so no code may branch on what a learning is about. The eight places that keep changes but can't learn yet say what is missing in their registry lines. Articles, What's new lines and Vizzy's Work drafts join as loops in their own pull requests, each behind its own switch.
+
+---
+
 ## ADR-0048 · Every switch has a kind, and a release switch a review date (2026-12-16)
 
 **Context.** ADR-0047 made switches cheap in settings, but not in code. On 16 Dec the switch list held 327 switches, the oldest from June, and nothing said which were meant to go. Industry practice treats switches as stock with a carrying cost: Fowler and Hodgson's toggle categories (release, experiment, ops, permission) differ most in how long each should live, and Unleash gives each kind an expected lifetime, 40 days for a release switch, and flags the ones that outlive it.

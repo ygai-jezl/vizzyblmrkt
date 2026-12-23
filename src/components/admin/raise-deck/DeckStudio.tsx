@@ -18,6 +18,7 @@ import { BLOCK_NAME, CHECKS_TAB, EDITOR_WORDS, LIST_WORDS, RAISE_MESSAGES, SLIDE
 import { changeLook, deleteDeck, exportHref, messageFor, readDeck, readEvidence, refreshNumbers, saveDeck, saveMessageFor, saveToSlides, scriptMessageFor, writeScript } from "./api";
 import { LookPanel } from "./LookPanel";
 import { carryLookResults } from "./lookCarry";
+import { withScriptsFrom } from "./scriptCarry";
 import { DeckFonts } from "./DeckFonts";
 import { InsertNumberDialog } from "./InsertNumberDialog";
 import { InsertNumberMenu } from "./InsertNumberMenu";
@@ -159,11 +160,16 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
   }
 
   // A newer version saved elsewhere (Vizzy in the chat): show it, unless there are changes here.
+  // The same version can still bring a pitch script Vizzy wrote: take only the scripts.
   const latest = useRef({ version: view.version, dirty });
   latest.current = { version: view.version, dirty };
   const receive = useCallback(
     (next: DeckView) => {
-      if (next.version <= latest.current.version) return;
+      if (next.version === latest.current.version) {
+        setView((prev) => withScriptsFrom(prev, next));
+        return;
+      }
+      if (next.version < latest.current.version) return;
       if (latest.current.dirty) setIncoming(next);
       else adopt(next);
     },

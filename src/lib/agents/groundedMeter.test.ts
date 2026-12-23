@@ -271,7 +271,8 @@ const UNRESOLVED: Record<string, Unresolved> = {
   [canvasFileOf("lifecycle")]: { why: "The product journey canvas lays out its draft; the canvas route stamps the draft it saves.", reads: { "canvas.lifecycle": [CANVAS_ROUTE] } },
   [canvasFileOf("invite_wave")]: { why: "The invite wave canvas writes the wave's copy; the canvas route stamps the wave it saves.", reads: { "canvas.invite_wave": [CANVAS_ROUTE] } },
   [FILL_PLAN]: routed(GENERATE_NODE, [], "fillPlanNode saves the words and reads under the purpose the writer used."),
-  [GENERATE_NODE]: routed(GENERATE_NODE, [FILL_PLAN], "fillPlanNode, its one caller, saves the words and reads for them."),
+  // generateNode reads blog_write itself, by name, before a blog article is written (Work task 55),
+  // so it is no longer a maker without a literal read; fillPlanNode above still reads every purpose.
   [BLOG_RESEARCH]: routed(BLOG_RESEARCH, [HUB_ACTIONS], "researchPlanBlog saves the brief and reads under the purpose it searched for."),
   [REMAKE]: {
     why: `${ROUTED_CALLS[REMAKE]!.why} Each image path reads its own kind; loop_learn makes nothing of its own, as the remade image is stamped under its kind.`,

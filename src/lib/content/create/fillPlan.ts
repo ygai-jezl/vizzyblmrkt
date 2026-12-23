@@ -99,13 +99,17 @@ export async function fillPlanNode(
     deadlineMs: deps.deadlineMs,
     ...(brandMap ? { brandMap } : {}),
     ...(editPreferences.length ? { editPreferences } : {}),
+    ...(deps.by ? { by: deps.by } : {}),
+    ...(deps.db ? { db: deps.db } : {}),
   });
 
   // What made the words (LOOPS_ENABLED, learning loops step 5): the writer's stamp, under the
-  // purpose it wrote with. Nothing learns for writing yet, so reading after the call changes no prompt.
+  // purpose it wrote with. A blog article that read what the team's edits taught before writing
+  // (BLOG_EDITS_LEARNING_ENABLED) brings that read's stamp; for every other piece nothing learns
+  // yet, so reading after the call changes no prompt.
   // What went in rides on the stamp as its pack, when the writer kept one (STAMP_INPUTS_ENABLED) and it fits.
   const made: Made = patch.madeBy
-    ? stampWithPack((await learnedFor(ctx, patch.madeBy.purpose, { promptId: patch.madeBy.promptId, ...(deps.by ? { by: deps.by } : {}) })).stamp, patch.madeBy.pack)
+    ? stampWithPack(patch.learnedStamp ?? (await learnedFor(ctx, patch.madeBy.purpose, { promptId: patch.madeBy.promptId, ...(deps.by ? { by: deps.by } : {}) })).stamp, patch.madeBy.pack)
     : { unstamped: "nothing_made" };
   const aiDraft = aiDraftFor(node, patch, new Date().toISOString());
   // A newsletter hub takes its product's approved What's new section (NEWSLETTER_WHATS_NEW_ENABLED,

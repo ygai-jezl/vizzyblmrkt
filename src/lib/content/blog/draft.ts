@@ -97,9 +97,19 @@ export interface BlogDraftInput {
    * publisher articles), as the caller decided on the server. Absent: as before, whatever the brief holds.
    */
   press?: boolean;
+  /**
+   * How the team likes its articles written, learned from how they changed earlier drafts
+   * (BLOG_EDITS_LEARNING_ENABLED, Work task 55): the fenced block from articlePromptBlock. Absent or
+   * "": as before.
+   */
+  teamStyle?: string;
   /** The brand's usage: every pass's tokens are counted. */
   usage: AiUsage;
 }
+
+/** The prompt the article writer uses now: the editorial one with its switch on, else the standard one. */
+export const blogDraftPromptId = (): "content.blog_draft" | "content.blog_draft_editorial" =>
+  isBlogEditorialEnabled() ? "content.blog_draft_editorial" : "content.blog_draft";
 
 export interface BlogDraftDeps {
   generate?: typeof generateText;
@@ -427,6 +437,10 @@ function buildTask(input: BlogDraftInput, today: string, editorial = false): str
     sources: formatSources(sources),
     sources_note: sourcesNote(sources, ownHosts(brief, [plan.strategy.hubUrl])),
     links: formatLinks(editorial ? writerLinks(brief.links) : brief.links),
+    // A blank line either side when there is a block, and the team's style may then ask for another
+    // arrangement too; with none, the prompt reads exactly as before.
+    team_style: input.teamStyle?.trim() ? `\n${input.teamStyle.trim()}\n` : "",
+    team_style_or: input.teamStyle?.trim() ? " or the team's style" : "",
     brand_map: writerMapBlock(input.map ?? null, brief),
     competitors: competitorAnglesBlock(input.competitorAngles, coveredPoints(input.theirCoverage).length > 0) + theirPointsBlock(input.theirCoverage) + (input.contextPack ?? ""),
     press: input.press ? pressBlock(brief) : "",

@@ -96,9 +96,35 @@ describe("what the blog hub sends and shows today (no brand map)", () => {
       { generate: generate as never, now: NOW },
     );
     expect(prompts).toHaveLength(2);
-    // content.blog_draft v4 (never a figure from two or more years before today, 26 Nov 2026).
+    // content.blog_draft v4 (never a figure from two or more years before today, 26 Nov 2026). v5
+    // reads exactly the same with no team style (Work task 55).
     expect(digest(prompts[0])).toBe("beda793b81be38f0");
     expect(digest(prompts[1])).toBe("c32eb1d59a08c8cb");
+  });
+
+  it("gives both passes the team's style after the pages when there is one, and lets it ask for another arrangement", async () => {
+    const STYLE = "How this team likes its articles written.\n<team_style>\n- Lead with the reader's own problem.\n</team_style>";
+    for (const editorial of [false, true]) {
+      vi.stubEnv("CREATE_BLOG_CITABLE_ENABLED", editorial ? "true" : "");
+      vi.stubEnv("CREATE_BLOG_EDITORIAL_ENABLED", editorial ? "true" : "");
+      const prompts: string[] = [];
+      const firstDraft = SAMPLE_ARTICLE.replace(/> \*\*Key facts\*\*[\s\S]*?\n\n/, "");
+      const generate = vi.fn(async (prompt: string) => {
+        prompts.push(prompt);
+        return `META_TITLE: T\nMETA_DESCRIPTION: D\nSLUG: s\n---\n${prompts.length === 1 ? firstDraft : SAMPLE_ARTICLE}`;
+      });
+      await draftBlogArticle(
+        { plan, node, brief: SAMPLE_BRIEF, brandName: "Acme", knowledgeContext: KNOWLEDGE, knowledgeUrls: [], proofBlock: "", teamStyle: STYLE, usage: NO_USAGE },
+        { generate: generate as never, now: NOW },
+      );
+      const first = prompts[0]!;
+      const next = editorial ? "\nSHAPE: Markdown" : "\nSTRUCTURE — Markdown";
+      expect(first, String(editorial)).toContain(`\n\n${STYLE}\n${next}`);
+      expect(first.indexOf(STYLE)).toBeGreaterThan(first.indexOf("YOUR OWN PAGES YOU MAY LINK TO"));
+      expect(first).toContain("If the brief or the team's style asks for a different arrangement");
+      // A second pass, when there is one, is given the same task.
+      for (const p of prompts.slice(1)) expect(p).toContain(STYLE);
+    }
   });
 
   it("gives the fact check the same material", async () => {

@@ -2,6 +2,8 @@ import { sectionChanges } from "@/lib/content/editMeasures";
 import { ADDRESSES, emptyNameSet, foldText, HANDLE, holdsNamed, holdsNameRun, isPlainWord, LINK, markNamed, nameParts, namedWords, SPELLED_EMAIL, type NameSet } from "@/lib/raise/said/introNames";
 import { FIGURE, PHONE } from "@/lib/raise/said/introPairs";
 import { LOOP_RULES } from "../registry";
+import { ARTICLE_FACTS } from "./facts";
+import { teamStyleBlock, type EditRules } from "./rules";
 import type { ShownPair } from "./types";
 
 /**
@@ -170,4 +172,13 @@ export function shownArticle(passages: readonly ArticlePassage[], names: Article
     b += n.length + after.length + 2;
   }
   return { draft: draft.join("\n\n"), sent: sent.join("\n\n") };
+}
+
+/**
+ * The block the article writer puts after its pages (src/lib/content/blog/draft.ts): the team's
+ * rules for articles, learned from their own edits, fenced and below the prompt's own rules, which
+ * still win. Empty when nothing reaches the prompt.
+ */
+export function articlePromptBlock(r: EditRules): string {
+  return teamStyleBlock("How this team likes its articles written, learned from how they changed earlier drafts.", r, ARTICLE_FACTS.limits);
 }

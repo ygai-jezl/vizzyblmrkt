@@ -63,6 +63,16 @@ describe("a decision on an agent action", () => {
     expect(agentDecisionSignals(suggestion, action({ state: "acted", result: { task: { title: "Compare three pricing pages" }, edited: [] } }))).toEqual({ kept: 1 });
     const note = action({ proposal: { entry: { workstream: "Pricing page", note: "Copy done" } } });
     expect(agentDecisionSignals(note, action({ state: "acted", result: { logId: "wl_1", edited: ["note"] } }))).toEqual({ edited: 1 });
+    // In a Work task or note scope (Work task 55) only words count: a pick alone is kept.
+    const inScope = (scope: "work_task" | "work_log", proposal: Record<string, unknown>) => action({ proposal, made: { ...stamp, kind: "vizzy_chat", scope, made: `m1.${scope}.0.n` } as LoopStamp });
+    const task = inScope("work_task", { task: { title: "Compare three pricing pages" } });
+    expect(agentDecisionSignals(task, action({ state: "acted", result: { edited: ["stage", "typedLinks", "measure.kind"] } }))).toEqual({ kept: 1 });
+    expect(agentDecisionSignals(task, action({ state: "acted", result: { edited: ["stage", "description"] } }))).toEqual({ edited: 1 });
+    const kept = inScope("work_log", { entry: { workstream: "Pricing page", note: "Copy done" } });
+    expect(agentDecisionSignals(kept, action({ state: "acted", result: { logId: "wl_1", edited: ["state", "links", "task"] } }))).toEqual({ kept: 1 });
+    expect(agentDecisionSignals(kept, action({ state: "acted", result: { logId: "wl_1", edited: ["workstream"] } }))).toEqual({ edited: 1 });
+    // Any other scope counts any field, as before.
+    expect(agentDecisionSignals(suggestion, action({ state: "acted", result: { edited: ["stage"] } }))).toEqual({ edited: 1 });
     // A drafted decision keeps its question and options as drafted: the choice is the person's, so kept.
     const decision = action({ proposal: { decision: { question: "Which listing first?" } } });
     expect(agentDecisionSignals(decision, action({ state: "acted", result: { logId: "wl_2", chosen: "b", agreed: false } }))).toEqual({ kept: 1 });

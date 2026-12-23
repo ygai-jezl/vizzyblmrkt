@@ -9,6 +9,9 @@ import { isArticleLearningOn } from "@/lib/content/create/flags";
 import { WHATS_NEW_EDIT_LOOP } from "./editLoops/whatsNew";
 import { WHATS_NEW_VIZZY_NOTE } from "./editLoops/whatsNewWords";
 import { isWhatsNewLearningOn } from "@/lib/whatsNew/flags";
+import { WORK_EDIT_LOOP } from "./editLoops/work";
+import { WORK_VIZZY_NOTE } from "./editLoops/workWords";
+import { isWorkDraftLearningOn } from "@/lib/work/flags";
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
 import { meaningsOf, numberKeys } from "@/lib/metrics/meanings";
 import { isRateLimited, type TenantContext } from "@/lib/tenant";
@@ -590,6 +593,8 @@ export async function agentLearning(ctx: TenantContext, q: LearningQuery = {}, d
     ...(isArticleLearningOn() ? { articleRules: await editLearnedView(ctx, ARTICLE_EDIT_LOOP, { db: deps.db, now }).then((v) => editRulesForVizzy(v, ARTICLE_VIZZY_NOTE)).catch(() => null) } : {}),
     // What's new learning (Work task 55): the rules What's new lines use, in words.
     ...(isWhatsNewLearningOn() ? { whatsNewRules: await editLearnedView(ctx, WHATS_NEW_EDIT_LOOP, { db: deps.db, now }).then((v) => editRulesForVizzy(v, WHATS_NEW_VIZZY_NOTE)).catch(() => null) } : {}),
+    // Work draft learning (Work task 55): the rules Vizzy's Work suggestions and Log notes use, in words.
+    ...(isWorkDraftLearningOn() ? { workRules: await editLearnedView(ctx, WORK_EDIT_LOOP, { db: deps.db, now }).then((v) => editRulesForVizzy(v, WORK_VIZZY_NOTE)).catch(() => null) } : {}),
   };
   return { status: 200, body: { ...body, meanings: meaningsOf(numberKeys(body)) } };
 }

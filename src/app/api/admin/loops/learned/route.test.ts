@@ -141,3 +141,23 @@ describe("the What's new loop (WHATS_NEW_LEARNING_ENABLED)", () => {
     expect((await post({ op: "undo", scope: "article" }, { loop: "whats_new" })).status).toBe(400);
   });
 });
+
+describe("the Work loop (WORK_DRAFT_LEARNING_ENABLED)", () => {
+  const W = expect.objectContaining({ loop: "work", kind: "vizzy_chat" });
+  const workOn = () => {
+    for (const sw of ["WORK_ENABLED", "WORK_VIZZY_ENABLED", "LOOPS_ENABLED", "WORK_DRAFT_LEARNING_ENABLED"]) vi.stubEnv(sw, "true");
+  };
+
+  it("gives its card and runs its actions on its own scopes, only with every switch it needs on", async () => {
+    expect((await get("work")).status).toBe(404);
+    workOn();
+    vi.stubEnv("WORK_VIZZY_ENABLED", "false");
+    expect((await get("work")).status).toBe(404);
+    workOn();
+    expect((await get("work")).status).toBe(200);
+    expect(views.editLearnedView).toHaveBeenCalledWith(admin, W);
+    await post({ op: "undo", scope: "work_log" }, { loop: "work" });
+    expect(actions.undoEditRules).toHaveBeenCalledWith(admin, W, "work_log");
+    expect((await post({ op: "undo", scope: "whats_new.line" }, { loop: "work" })).status).toBe(400);
+  });
+});

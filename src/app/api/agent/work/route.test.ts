@@ -88,6 +88,14 @@ describe("/api/agent/work, the gate", () => {
     expect(w.control.dump("agent_actions")).toEqual([]);
   });
 
+  it("gives what was learned only to a Vizzy that says it sends stamps back (Work draft learning)", async () => {
+    for (const sw of ["LOOPS_ENABLED", "WORK_DRAFT_LEARNING_ENABLED"]) vi.stubEnv(sw, "true");
+    expect(await json(await GET(agentGet()))).not.toHaveProperty("learnedStamps");
+    const r = await GET(new Request(`${ORIGIN}/api/agent/work`, { headers: { "x-canvas-context": "tok", "x-work-stamps": "1" } }));
+    expect(r.status).toBe(200);
+    expect(Object.keys((await json(r)).learnedStamps).sort()).toEqual(["work_log", "work_task"]);
+  });
+
   it("refuses a body over its cap, and one that isn't JSON", async () => {
     expect((await POST(agentPost({ tool: "suggest_work_task", title: "A", description: "x".repeat(70_000) }))).status).toBe(413);
     expect((await POST(agentPost("not json"))).status).toBe(400);

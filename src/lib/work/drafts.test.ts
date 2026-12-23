@@ -77,7 +77,7 @@ describe("saving a drafted note", () => {
     const saved = value(await saveLogDraft(scope, { workstream: "Pricing page", state: "done", note: "Copy and screenshots done", draft: { id: d.action.id, rev: open.rev } }, w.deps));
     expect(saved.row).toMatchObject({ id: d.action.target.id, kind: "entry", workstream: "Pricing page", state: "done", source: { who: { kind: "person", id: NINA }, tool: "draft_work_log", session: null } });
     const a = action(d.action.id);
-    expect(a).toMatchObject({ state: "acted", result: { logId: d.action.target.id, edited: ["state", "note"] }, actedBy: { type: "member", id: NINA } });
+    expect(a).toMatchObject({ state: "acted", result: { logId: d.action.target.id, edited: ["state", "note"], entry: { workstream: "Pricing page", note: "Copy and screenshots done" } }, actedBy: { type: "member", id: NINA } });
     // What Vizzy drafted stays beside what was saved.
     expect(a.proposal).toMatchObject({ entry: { state: "doing", note: "Copy done, waiting on screenshots" } });
     expect(trail(d.action.id).map((e) => e.kind).sort()).toEqual(["agent.acted", "agent.approved", "agent.proposed"]);

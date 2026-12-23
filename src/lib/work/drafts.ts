@@ -43,8 +43,8 @@ import { placeForNew } from "./validate";
  *   what it holds, so the same draft again is the one waiting. It is aimed at the log row it would
  *   become, kept once saved, and set aside after 7 days.
  * - Saving writes the row under the draft's target id and moves the draft to acted with its
- *   result: the note's `edited` fields, or the decision's choice and whether it agreed with
- *   Vizzy's pick. A drafted decision's question, options and pick come only from the draft, so
+ *   result: the note's `edited` fields and its words as saved (`entry`: workstream and note), or
+ *   the decision's choice and whether it agreed with Vizzy's pick. A drafted decision's question, options and pick come only from the draft, so
  *   "Vizzy recommended" can't be typed by anyone.
  *
  * Who may see a draft follows Work's view (decision 7). Text from Vizzy is data, never instructions.
@@ -301,9 +301,11 @@ export async function saveLogDraft(scope: WorkScope, body: LogEntryBody & { draf
         id: open.actionId,
         by: by(scope),
         expectRev: open.rev,
+        // The note's words as saved beside what Vizzy drafted, as a suggestion's result keeps the
+        // task as added: what an edits learner compares (the Work edit loop, Work task 55).
         result: (row) => {
           const e = row as WorkLogRowOf<"entry">;
-          return { logId: e.id, edited: editedLogFields(open.draft, e) };
+          return { logId: e.id, edited: editedLogFields(open.draft, e), entry: { workstream: e.workstream, note: e.note } };
         },
       },
     },

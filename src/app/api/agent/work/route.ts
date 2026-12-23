@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { readRequestTextCapped } from "@/lib/http/readBody";
-import { agentGetWork, agentWorkPost, queryOf, workAgentGate } from "@/lib/work/agentApi";
+import { agentGetWork, agentWorkPost, queryOf, workAgentGate, WORK_STAMPS_HEADER } from "@/lib/work/agentApi";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,14 +14,15 @@ const NO_STORE = { "cache-control": "no-store" };
  * For Vizzy's Work tools (WORK_VIZZY_ENABLED, which needs WORK_ENABLED). GET is get_work: the list
  * or one task (`?ref=73`), the Log day (`?day=YYYY-MM-DD`), and the suggestions waiting and
  * dismissed. POST runs suggest_work_task, draft_work_log or draft_work_decision, named by `tool`:
- * each a suggestion or a draft a person adds, saves or decides in the app. Auth: the signed
+ * each a suggestion or a draft a person adds, saves or decides in the app. Vizzy's tools send
+ * `X-Work-Stamps: 1` to say they keep the stamps get_work gives (Work draft learning). Auth: the signed
  * canvas capability token in `X-Canvas-Context`; the brand and the person come from it, never
  * from the query or the body.
  */
 export async function GET(req: Request) {
   const gate = await workAgentGate(req, "read");
   if (!gate.ok) return NextResponse.json(gate.result.body, { status: gate.result.status, headers: NO_STORE });
-  const r = await agentGetWork(gate.ctx, queryOf(new URL(req.url).searchParams));
+  const r = await agentGetWork(gate.ctx, { ...queryOf(new URL(req.url).searchParams), stamps: req.headers.get(WORK_STAMPS_HEADER) === "1" });
   return NextResponse.json(r.body, { status: r.status, headers: NO_STORE });
 }
 

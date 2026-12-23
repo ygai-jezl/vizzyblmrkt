@@ -8,10 +8,11 @@ import type { AgentName } from "@/lib/types/agentAction";
 import type { LearnedPatternVersion } from "@/lib/types/learnedPatternVersion";
 import type { BrandPointers, ScopePointer } from "@/lib/types/loopDay";
 import { LoopStampSchema, type LoopArm, type LoopStamp, type Made, type MadeId } from "@/lib/types/loopStamp";
-import { isIntroLearningOn } from "@/lib/raise/said/flags";
+import { editLoopOfKind } from "./editLoops/registry";
+import { rulesOf, rulesWithinBudget, tokensOf, type EditRules } from "./editLoops/rules";
+import type { EditLoop } from "./editLoops/types";
 import { isLoopsEnabled } from "./flags";
 import { isImageKind } from "./imageKinds";
-import { INTRO_KIND, introRulesOf, isIntroScope, rulesWithinBudget, tokensOf, type IntroRules } from "./introRules";
 import { IMAGE_STYLE_SCOPES, LOOP_RULES, LOOPS, type ImageStyleScope, type LoopKind } from "./registry";
 import { madeIdOf, promptStamp } from "./stamp";
 
@@ -21,8 +22,9 @@ import { madeIdOf, promptStamp } from "./stamp";
  * once, puts the block in its prompt, settles the stamp where the image is made
  * (settleStamp in ./stamp.ts) and passes it to the record it writes. It never counts anything.
  *
- * - Intros (raise_intro) with RAISE_INTRO_LEARNING_ENABLED on: their channel's rules (rules only)
- *   in `block.intro`, read from `lb:` and the version row (introRead below).
+ * - A kind an edit loop learns for (src/lib/loops/editLoops/), with that loop's switch on: its
+ *   scope's rules (rules only) in `block.rules`, read from `lb:` and the version row (editRead
+ *   below). Intros (raise_intro) are the first.
  * - Any other kind that isn't an image kind: an empty block and no read. With LOOPS_ENABLED off,
  *   `{ unstamped: "loops_off" }` (decision 22); on (step 5, 4.1), a stamp at version 0, arm none,
  *   in its own scope (the kind's name unless a scope is given), since nothing else learns through
@@ -65,11 +67,12 @@ export function isHeldBack(scope: string, outputId: string): boolean {
 /** What a path puts in its prompt. */
 export interface LearnedBlock {
   /**
-   * An intro's rules for its channel (RAISE_INTRO_LEARNING_ENABLED), for
-   * introPromptBlock (./introRules.ts): the rules within LOOP_RULES.ruleTokens, in order. Absent
-   * for every other kind, and on an intro with nothing learned or held back.
+   * The rules an edit loop learned for this scope, with the loop's switch on, for the writer's
+   * team style block (teamStyleBlock in ./editLoops/rules.ts; introPromptBlock for intros): the
+   * rules within the loop's token limit, in order. Absent for every other kind, and when nothing
+   * was learned or the output is held back.
    */
-  intro?: IntroRules;
+  rules?: EditRules;
   /**
    * The look's words for the image prompt (assembleBrandContext's learnedImageStyle): a look, null
    * for none, or undefined for the brand context's own default. Only the old look a path passes in
@@ -120,7 +123,7 @@ function stampOf(
   scope: string,
   v: number,
   arm: LoopArm,
-  more: { item?: string; look?: string | null; sources?: string[]; intro?: IntroRules } = {},
+  more: { item?: string; look?: string | null; sources?: string[]; rules?: EditRules } = {},
 ): LoopStamp {
   return LoopStampSchema.parse({
     ...base,
@@ -128,9 +131,9 @@ function stampOf(
     scope,
     v,
     arm,
-    items: more.intro ? more.intro.rules.map((i) => i.id) : more.item ? [more.item] : [],
-    tokens: more.intro
-      ? { rules: Math.min(99_999, more.intro.rules.reduce((n, r) => n + tokensOf(r.text), 0)), examples: 0 }
+    items: more.rules ? more.rules.rules.map((i) => i.id) : more.item ? [more.item] : [],
+    tokens: more.rules
+      ? { rules: Math.min(99_999, more.rules.rules.reduce((n, r) => n + tokensOf(r.text), 0)), examples: 0 }
       : { rules: typeof more.look === "string" ? lookTokensOf(more.look) : 0, examples: 0 },
     ...(more.sources ? { sources: more.sources } : {}),
   }) as LoopStamp;
@@ -176,14 +179,14 @@ function baseOf(kind: LoopKind, opts: Pick<LearnedForOptions, "promptId" | "by" 
 }
 
 /**
- * An intro's read (RAISE_INTRO_LEARNING_ENABLED, Work task 32 piece 2): the version its channel
- * uses (`lb:`), then that version's rules. About 1 draft in 20 per channel is held
- * back by a hash of the draft's id, never from rules a person kept or set, nor for a brand that
- * opted out. A pause changes nothing here: the rules in use stay in use. A failed read writes the
- * draft with nothing learned, arm none, so an intro never waits on learning.
+ * An edit loop's read (Work task 32 piece 2, Work task 55): the version its scope uses (`lb:`),
+ * then that version's rules. About 1 draft in 20 per scope is held back by a hash of the draft's
+ * id, never from rules a person kept or set, nor for a brand that opted out. A pause changes
+ * nothing here: the rules in use stay in use. A failed read writes the draft with nothing learned,
+ * arm none, so a draft never waits on learning.
  */
-async function introRead(ctx: TenantContext, base: StampBase, scope: string, opts: LearnedForOptions, deps: LearnedForDeps): Promise<LearnedRead> {
-  if (!isIntroScope(scope)) return { block: EMPTY_BLOCK, stamp: stampOf(base, scope, 0, "none") };
+async function editRead(ctx: TenantContext, loop: EditLoop, base: StampBase, scope: string, opts: LearnedForOptions, deps: LearnedForDeps): Promise<LearnedRead> {
+  if (!loop.scopes.includes(scope)) return { block: EMPTY_BLOCK, stamp: stampOf(base, scope, 0, "none") };
   let pointers: BrandPointers;
   let row: LearnedPatternVersion | null = null;
   try {
@@ -191,22 +194,23 @@ async function introRead(ctx: TenantContext, base: StampBase, scope: string, opt
     const own = pointers.scopes[scope];
     if (own && own.v > 0) row = await getPatternVersion(ctx, scope, own.v, deps.db);
   } catch (err) {
-    console.warn("[loops] learnedFor raise_intro: reading what was learned failed, so the intro is written without it", err instanceof Error ? err.message.slice(0, 200) : "error");
+    console.warn(`[loops] learnedFor ${loop.kind}: reading what was learned failed, so the draft is written without it`, err instanceof Error ? err.message.slice(0, 200) : "error");
     return { block: EMPTY_BLOCK, stamp: stampOf(base, scope, 0, "none") };
   }
   const pointer = pointers.scopes[scope];
-  const learned = introRulesOf(row);
-  const rules = rulesWithinBudget(learned.rules);
+  const learned = rulesOf(row, loop.limits);
+  const rules = rulesWithinBudget(learned.rules, loop.limits);
   if (!pointer || pointer.v <= 0 || rules.length === 0) return { block: EMPTY_BLOCK, stamp: stampOf(base, scope, pointer?.v ?? 0, "none") };
   if (opts.outputId && canHoldBack(pointer, pointers) && isHeldBack(scope, opts.outputId)) {
     return { block: { look: null, holdback: true }, stamp: stampOf(base, scope, pointer.v, "holdback") };
   }
-  const intro: IntroRules = { rules };
-  return { block: { look: null, holdback: false, intro }, stamp: stampOf(base, scope, pointer.v, "learned", { intro }) };
+  const kept: EditRules = { rules };
+  return { block: { look: null, holdback: false, rules: kept }, stamp: stampOf(base, scope, pointer.v, "learned", { rules: kept }) };
 }
 
 export async function learnedFor(ctx: TenantContext, kind: LoopKind, opts: LearnedForOptions = {}, deps: LearnedForDeps = {}): Promise<LearnedRead> {
-  if (kind === INTRO_KIND && isIntroLearningOn()) return introRead(ctx, baseOf(kind, opts, deps), opts.scope ?? kind, opts, deps);
+  const edits = editLoopOfKind(kind);
+  if (edits && edits.isOn()) return editRead(ctx, edits, baseOf(kind, opts, deps), opts.scope ?? kind, opts, deps);
   if (!isImageKind(kind)) {
     // Off is today exactly (decision 22). On, every other kind is stamped arm none with no read:
     // none, gap, own and fleet lines learn nothing through this reader yet (4.1).

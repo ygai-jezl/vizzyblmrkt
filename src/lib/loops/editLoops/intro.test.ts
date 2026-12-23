@@ -4,6 +4,7 @@ import { introLearningOn } from "@/lib/raise/said/testing/env";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { LEARNING_SCOPES, LOOPS } from "../registry";
 import { EDIT_LOOP_FACTS, editFactsOfKind, editFactsOfScope, isEditScope } from "./facts";
+import { INTRO_KIND, INTRO_LOOP } from "../introRules";
 import { INTRO_EDIT_LOOP } from "./intro";
 import { EDIT_LOOPS, editLoopOfKind, editLoopOfScope, editLoopsOn } from "./registry";
 
@@ -74,7 +75,8 @@ describe("the edit loops", () => {
   it("find a loop by scope and by kind, and nothing for anything else", () => {
     expect(editLoopOfScope("intro.email")).toBe(INTRO_EDIT_LOOP);
     expect(editLoopOfKind("raise_intro")).toBe(INTRO_EDIT_LOOP);
-    expect(editFactsOfScope("intro.linkedin")?.loop).toBe("intro");
+    expect(editFactsOfScope("intro.linkedin")?.loop).toBe(INTRO_LOOP);
+    expect(INTRO_EDIT_LOOP.kind).toBe(INTRO_KIND);
     expect(editFactsOfKind("raise_intro")?.loop).toBe("intro");
     expect(isEditScope("image_style.brand")).toBe(false);
     expect(editLoopOfScope(42)).toBeNull();

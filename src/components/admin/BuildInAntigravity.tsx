@@ -10,7 +10,7 @@ import { WorkDialog } from "@/components/admin/work/WorkDialog";
 import { maskedKey, type ConnectUrls } from "@/lib/work/keys/screenWords";
 import { isSessionApp, type WorkKeyPermission } from "@/lib/work/keys/types";
 import { WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
-import { EDITOR_APPS, EDITOR_DOOR_WORDS as W, editorDoorLine, editorDoorPath, editorKeyName, editorLine, editorName, MORE_EDITORS_WORDS as M, type EditorApp } from "@/lib/sites/words";
+import { EDITOR_APPS, EDITOR_DOOR_WORDS as W, editorDoorLine, editorDoorPath, editorKeyName, editorLine, editorName, MORE_EDITORS_WORDS as M, SIGN_IN_DOOR_WORDS as S, type EditorApp } from "@/lib/sites/words";
 
 /**
  * Build in Antigravity (SITES_EDITOR_DOOR_ENABLED, website builder 4 of 11): the sheet on a launch's
@@ -25,6 +25,11 @@ import { EDITOR_APPS, EDITOR_DOOR_WORDS as W, editorDoorLine, editorDoorPath, ed
  * plugin's repo): the same sheet with a row of editors at the top, Antigravity, Claude Code, Grok
  * Build (Cursor) and VS Code. The key is made for the picked editor and named for it, and only step
  * 2 changes with it; Record these chats in Work shows for the two editors Work records.
+ *
+ * Sign in with YouGrow (MCP_SIGN_IN_ENABLED, website builder 9, while door.signIn is set on Build in
+ * your editor): How it connects, with Sign in with YouGrow first. Then no key is made: step 1 gives
+ * the editor's lines with each server's address alone, step 2 says how that editor signs in. With a
+ * key is the steps above, and the way Antigravity and Claude Code record chats in Work.
  */
 
 export interface EditorDoor {
@@ -36,6 +41,10 @@ export interface EditorDoor {
   afterSignIn: string;
   /** The editor the address names, for Build in your editor; Claude Code when it names none. */
   editor?: EditorApp;
+  /** Sign in with YouGrow is on for the Sites server (MCP_SIGN_IN_ENABLED), so Build in your editor offers How it connects. */
+  signIn?: boolean;
+  /** With a key, when the address says so: a fresh sign in for a key comes back to it. */
+  how?: "key";
 }
 
 /** Whether Work records the editor's chats as coding sessions, so the sheet offers it. */
@@ -93,7 +102,12 @@ export function BuildInAntigravity({ open, onClose, door, ideaWord }: { open: bo
   // Build in your editor (website builder 8): there only while the urls carry the plugin's repo.
   const more = Boolean(door.urls.pluginRepo);
   const [editor, setEditor] = useState<EditorApp>(more ? (door.editor ?? "claude_code") : "antigravity");
-  const signInAgain = useSignInAgain(more ? editorDoorPath(door.launch.id, editor) : door.afterSignIn);
+  // How it connects (website builder 9): on Build in your editor only, signing in first.
+  const offer = more && Boolean(door.signIn);
+  const [how, setHow] = useState<"sign_in" | "key">(offer && door.how !== "key" ? "sign_in" : "key");
+  const signingIn = offer && how === "sign_in";
+  // Only With a key makes a key, so a fresh sign in comes back to it.
+  const signInAgain = useSignInAgain(more ? editorDoorPath(door.launch.id, editor, offer ? "key" : undefined) : door.afterSignIn);
   const [key, setKey] = useState<{ token: string; readOnly: boolean; records: boolean; opens: WorkKeyPermission[] } | null>(null);
   const [signIn, setSignIn] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -158,14 +172,69 @@ export function BuildInAntigravity({ open, onClose, door, ideaWord }: { open: bo
                   <input type="radio" name="editor" value={app} checked={editor === app} disabled={key !== null || busy} onChange={() => setEditor(app)} />
                   <span className="font-medium">{editorName(app)}</span>
                 </span>
-                <span className="pl-5 text-xs text-neutral-500 dark:text-neutral-400">{M.about[app]}</span>
+                <span className="pl-5 text-xs text-neutral-500 dark:text-neutral-400">{signingIn && app === "antigravity" ? S.antigravityAbout : M.about[app]}</span>
               </label>
             ))}
           </div>
-          <p className="text-xs text-neutral-500 dark:text-neutral-400">{M.editorNote}</p>
+          <p className="text-xs text-neutral-500 dark:text-neutral-400">{signingIn ? S.editorNote : M.editorNote}</p>
+        </fieldset>
+      ) : null}
+      {offer ? (
+        <fieldset className="mb-6 space-y-2">
+          <legend className="text-sm font-semibold">{S.choiceTitle}</legend>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {(
+              [
+                ["sign_in", S.signIn, S.signInAbout],
+                ["key", S.withKey, recordsChats(editor) ? `${S.withKeyAbout} ${S.withKeyRecords}` : S.withKeyAbout],
+              ] as const
+            ).map(([value, label, about]) => (
+              <label key={value} className={`flex cursor-pointer flex-col rounded-lg border px-3 py-2 text-sm ${how === value ? "border-neutral-900 bg-neutral-50 dark:border-white dark:bg-neutral-900" : "border-neutral-200 dark:border-neutral-800"}`}>
+                <span className="flex items-center gap-2">
+                  <input type="radio" name="how" value={value} checked={how === value} disabled={key !== null || busy} onChange={() => setHow(value)} />
+                  <span className="font-medium">{label}</span>
+                </span>
+                <span className="pl-5 text-xs text-neutral-500 dark:text-neutral-400">{about}</span>
+              </label>
+            ))}
+          </div>
         </fieldset>
       ) : null}
       <ol className="space-y-6">
+        {signingIn ? (
+          <>
+            <Step n={1} title={editorLine(S.addTitle, editor)}>
+              <div className="text-xs text-neutral-600 dark:text-neutral-400">
+                <p className="font-medium">{S.opens}</p>
+                <ul className="mt-1 space-y-1">
+                  <li>
+                    <strong>Sites</strong>: {W.keySites}
+                  </li>
+                  <li>
+                    <label className="flex items-start gap-2">
+                      <input type="checkbox" className="mt-0.5" checked={work} onChange={(e) => setWork(e.target.checked)} />
+                      <span>
+                        <strong>{W.workTick}</strong>: {editorLine(M.keyWork, editor)}
+                      </span>
+                    </label>
+                  </li>
+                </ul>
+              </div>
+              <div className="text-sm">
+                <ConnectSteps app={editor} urls={door.urls} opens={work ? ["work", "sites"] : ["sites"]} signIn />
+              </div>
+            </Step>
+            <Step n={2} title={S.signInTitle}>
+              <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                {say(S.steps[editor])}
+                {work ? ` ${S.workToo}` : ""}
+              </p>
+              {editor === "cursor" ? <p className="text-xs text-neutral-500 dark:text-neutral-400">{S.grokPort}</p> : null}
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">{S.connected}</p>
+            </Step>
+          </>
+        ) : (
+          <>
         <Step n={1} title={W.keyTitle}>
           <p className="text-sm text-neutral-600 dark:text-neutral-400">{say(W.keyText)}</p>
           <div className="text-xs text-neutral-600 dark:text-neutral-400">
@@ -221,6 +290,8 @@ export function BuildInAntigravity({ open, onClose, door, ideaWord }: { open: bo
             <p className="text-sm text-neutral-600 dark:text-neutral-400">{W.setupWait}</p>
           )}
         </Step>
+          </>
+        )}
         <Step n={3} title={W.askTitle}>
           <CopyLine text={say(W.prompt)} label={W.askTitle} />
           <p className="text-sm text-neutral-600 dark:text-neutral-400">{say(W.askText)}</p>
@@ -241,7 +312,7 @@ export function BuildInAntigravity({ open, onClose, door, ideaWord }: { open: bo
         <div>
           <p className="font-medium">{W.cantTitle}</p>
           <ul className="mt-1 space-y-0.5 text-neutral-600 dark:text-neutral-400">
-            {W.cant.map((c) => (
+            {[...W.cant, ...(signingIn && recordsChats(editor) ? [S.cantRecord] : [])].map((c) => (
               <li key={c}>✕ {c}</li>
             ))}
           </ul>

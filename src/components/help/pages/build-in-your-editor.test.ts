@@ -10,7 +10,8 @@ import { EDITOR_APPS, EDITOR_DOOR_WORDS, MORE_EDITORS_WORDS } from "@/lib/sites/
 import { CLAUDE_PLUGIN_NOTE, CLAUDE_REMOVE_LINES, GROK_PLUGIN_INTRO, VSCODE_MCP_FILE, VSCODE_PLUGIN_LINK } from "@/lib/work/keys/screenWords";
 import { GROK_BUILD_LABEL, WORK_KEY_APP_LABEL } from "@/lib/work/keys/types";
 import { KEY_CALL_MESSAGES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
-import BuildInYourEditorHelp, { EDITOR_SETUP } from "./build-in-your-editor";
+import BuildInYourEditorHelp, { EDITOR_SETUP, EDITOR_SIGN_IN } from "./build-in-your-editor";
+import { SIGN_IN_DOOR_WORDS } from "@/lib/sites/words";
 import WorkKeysHelp from "./work-keys";
 
 const nav = vi.hoisted(() => ({ redirect: vi.fn((to: string) => { throw new Error(`redirect ${to}`); }), notFound: vi.fn(() => { throw new Error("not found"); }) }));
@@ -116,6 +117,40 @@ describe("Build your page in your editor", () => {
     expect(aiTellsIn(prose)).toEqual([]);
     const hosts = [...text.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map((m) => m[1]);
     for (const h of hosts) expect(["your-yougrow-address", "github.com", "app.example.com"], h).toContain(h);
+  });
+});
+
+describe("Sign in from your editor (website builder 9, MCP_SIGN_IN_ENABLED)", () => {
+  const S = SIGN_IN_DOOR_WORDS;
+
+  it("walks How it connects and each editor's lines with no key, then how it signs in, while sign in is on", () => {
+    const text = md(BuildInYourEditorHelp({ ideaWords: true, mcpSignIn: true }));
+    for (const words of [S.choiceTitle, S.signIn, S.signInAbout, S.withKey, S.withKeyAbout, S.signInTitle, S.workToo, S.grokPort, S.connected]) expect(text, words).toContain(words);
+    for (const title of ["Add YouGrow to Antigravity", "Add YouGrow to Claude Code", "Add YouGrow to Grok Build (Cursor)", "Add YouGrow to VS Code"]) expect(text, title).toContain(`### ${title}`);
+    for (const e of EDITOR_APPS) {
+      expect(text, e).toContain(EDITOR_SIGN_IN[e].lines.join("\n"));
+      expect(text, e).toContain(S.steps[e].replace("{brand}", "Fernhill Plants"));
+    }
+    const signIn = text.slice(text.indexOf("## Sign in from your editor"), text.indexOf("## With a key: make your key"));
+    expect(signIn).not.toMatch(/Bearer|Authorization|YOUGROW_WORK_KEY|<your key>/);
+    expect(signIn).toContain("30 days unused, and after 365 days at most");
+    expect(text).toContain("(https://app.example.com/help/connect-an-ai-app.md)");
+    // With a key stays, as the sheet's other way.
+    expect(text).toContain("## With a key: make your key");
+    expect(text).toContain("### Set up Claude Code");
+  });
+
+  it("says nothing of signing in while the switch is off", () => {
+    const text = md(BuildInYourEditorHelp({ ideaWords: true, mcpSignIn: false }));
+    expect(text).not.toContain(S.choiceTitle);
+    expect(text).not.toContain("Add YouGrow to");
+    expect(text).not.toContain("connect-an-ai-app");
+    expect(text).toContain("## Make your key");
+  });
+
+  it("gets the switch from the admin shell in the How to drawer, off when there is no shell", () => {
+    expect(drawerBodyProps(null).mcpSignIn).toBe(false);
+    expect(drawerBodyProps({ mcpSignIn: true } as never).mcpSignIn).toBe(true);
   });
 });
 

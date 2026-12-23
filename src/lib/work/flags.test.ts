@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  isMcpSignInEnabled,
   isWorkAddToastEnabled,
   isWorkEnabled,
   isWorkKeysEnabled,
@@ -141,5 +142,31 @@ describe("Work session status's switch", () => {
     vi.stubEnv("WORK_SESSION_TITLES_ENABLED", "false");
     expect(isWorkSessionStatusEnabled()).toBe(true);
     expect(isWorkSessionTitlesEnabled()).toBe(false);
+  });
+});
+
+describe("Sign in with YouGrow's switch", () => {
+  it("is on only with MCP_SIGN_IN_ENABLED, WORK_KEYS_ENABLED and WORK_ENABLED all exactly true", () => {
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("WORK_KEYS_ENABLED", "true");
+    vi.stubEnv("MCP_SIGN_IN_ENABLED", "true");
+    expect(isMcpSignInEnabled()).toBe(true);
+  });
+
+  it("is off when unset, set to anything but true, or while Work keys are off", () => {
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("WORK_KEYS_ENABLED", "true");
+    vi.stubEnv("MCP_SIGN_IN_ENABLED", "");
+    expect(isMcpSignInEnabled()).toBe(false);
+    for (const v of ["false", "TRUE", "1", "yes", " true"]) {
+      vi.stubEnv("MCP_SIGN_IN_ENABLED", v);
+      expect(isMcpSignInEnabled(), v).toBe(false);
+    }
+    vi.stubEnv("MCP_SIGN_IN_ENABLED", "true");
+    vi.stubEnv("WORK_KEYS_ENABLED", "false");
+    expect(isMcpSignInEnabled()).toBe(false);
+    vi.stubEnv("WORK_KEYS_ENABLED", "true");
+    vi.stubEnv("WORK_ENABLED", "false");
+    expect(isMcpSignInEnabled()).toBe(false);
   });
 });

@@ -5,19 +5,21 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Check, Plus, X } from "lucide-react";
 import { Button } from "@/components/admin/connect/ui";
-import type { KeyRow, KeysScreen } from "@/lib/work/keys/screen";
-import { KEYS_PAGE_COPY, KEYS_PAGE_PATH } from "@/lib/work/keys/screenWords";
+import type { AppRow, KeyRow, KeysScreen } from "@/lib/work/keys/screen";
+import { CONNECTED_APPS_COPY, KEYS_PAGE_COPY, KEYS_PAGE_PATH } from "@/lib/work/keys/screenWords";
 import { WORK_KEY_LINES } from "@/lib/work/keys/words";
 import { WorkNote } from "../WorkTabs";
+import { ConnectedAppList } from "./ConnectedAppList";
 import { KeyList } from "./KeyList";
 import { MakeKeyDialog } from "./MakeKeyDialog";
 import { TranscriptsSetting } from "./TranscriptsSetting";
-import { RevokeDialog } from "./RevokeDialog";
+import { DisconnectDialog, RevokeDialog } from "./RevokeDialog";
 
 /**
  * Work keys (/admin/work/keys, K's Work slice, plan section 9, screen 1): a person's keys for their
  * coding agent or a script, what a key can and never does, Make a key, and for a brand's admins and
- * the organisation's owners everyone else's keys they may revoke. The data is read on the server
+ * the organisation's owners everyone else's keys they may revoke. While MCP_SIGN_IN_ENABLED is on,
+ * the apps connected by signing in show apart, with Disconnect (website builder 9). The data is read on the server
  * (src/lib/work/keys/screen.ts); making and revoking go through /api/admin/work/keys. With
  * `openMake` (back from the fresh sign in the make dialog asked for), the dialog opens at once and
  * the address loses its ?make=1, so a reload doesn't open it again.
@@ -29,6 +31,7 @@ export function KeysPage({ screen, openMake = false }: { screen: KeysScreen; ope
     if (openMake) router.replace(KEYS_PAGE_PATH, { scroll: false });
   }, [openMake, router]);
   const [revoking, setRevoking] = useState<KeyRow | null>(null);
+  const [disconnecting, setDisconnecting] = useState<AppRow | null>(null);
   const { page } = screen;
   return (
     <div className="space-y-6">
@@ -82,12 +85,28 @@ export function KeysPage({ screen, openMake = false }: { screen: KeysScreen; ope
         <KeyList rows={screen.yours} empty={KEYS_PAGE_COPY.noKeys} onRevoke={setRevoking} />
       </section>
 
+      {screen.apps ? (
+        <section className="space-y-2">
+          <h2 className="text-sm font-semibold">{CONNECTED_APPS_COPY.title}</h2>
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">{CONNECTED_APPS_COPY.intro}</p>
+          <ConnectedAppList rows={screen.apps} empty={CONNECTED_APPS_COPY.none} onDisconnect={setDisconnecting} addresses={screen.signInAt} />
+        </section>
+      ) : null}
+
       {screen.everyone && page.everyone ? (
         <section className="space-y-2">
           <h2 className="text-sm font-semibold">{screen.everyone.title}</h2>
           <p className="text-sm text-neutral-600 dark:text-neutral-400">{page.everyone.leavers}</p>
           {page.everyone.otherBrands ? <p className="text-sm text-neutral-600 dark:text-neutral-400">{page.everyone.otherBrands}</p> : null}
           <KeyList rows={screen.everyone.rows} empty={KEYS_PAGE_COPY.noOthers} onRevoke={setRevoking} />
+        </section>
+      ) : null}
+
+      {screen.everyoneApps ? (
+        <section className="space-y-2">
+          <h2 className="text-sm font-semibold">{screen.everyoneApps.title}</h2>
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">{CONNECTED_APPS_COPY.adminsOnly}</p>
+          <ConnectedAppList rows={screen.everyoneApps.rows} empty={CONNECTED_APPS_COPY.noOthers} onDisconnect={setDisconnecting} />
         </section>
       ) : null}
 
@@ -104,6 +123,14 @@ export function KeysPage({ screen, openMake = false }: { screen: KeysScreen; ope
           }}
         />
       ) : null}
+      <DisconnectDialog
+        row={disconnecting}
+        onClose={() => setDisconnecting(null)}
+        onDone={() => {
+          setDisconnecting(null);
+          router.refresh();
+        }}
+      />
       <RevokeDialog
         row={revoking}
         onClose={() => setRevoking(null)}

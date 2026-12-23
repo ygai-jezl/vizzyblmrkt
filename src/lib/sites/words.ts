@@ -287,6 +287,37 @@ export const MORE_EDITORS_WORDS = {
   help: "How it works: build your page in your editor",
 } as const;
 
+/**
+ * Build in your editor's How it connects (website builder 9, while MCP_SIGN_IN_ENABLED is on): Sign
+ * in with YouGrow, the default, with no key to copy, or With a key, the steps above. `{editor}` is the
+ * picked editor's name and `{brand}` the brand's.
+ */
+export const SIGN_IN_DOOR_WORDS = {
+  choiceTitle: "How it connects",
+  signIn: "Sign in with YouGrow",
+  signInAbout: "No key to copy. Your editor opens YouGrow in your browser to sign in.",
+  withKey: "With a key",
+  withKeyAbout: "Make a key here and paste it once.",
+  /** Added for the two editors Work records chats from. */
+  withKeyRecords: "Needed to record your chats in Work.",
+  editorNote: "Steps 1 and 2 change with your editor.",
+  antigravityAbout: "App, IDE or CLI",
+  addTitle: "Add YouGrow to {editor}",
+  opens: "What it opens",
+  signInTitle: "Sign in",
+  /** How each editor signs in, the first time it uses YouGrow's Sites server. */
+  steps: {
+    claude_code: "Start a new Claude Code chat and run /mcp. Pick yougrow-sites and sign in: your browser opens YouGrow. Pick {brand} and press Allow.",
+    antigravity: "In Antigravity, run /mcp, pick yougrow-sites and choose Authenticate: your browser opens YouGrow. Pick {brand} and press Allow, then paste the code Antigravity's page shows into Antigravity.",
+    cursor: "Open Customize in Grok Build's sidebar and turn on yougrow-sites. When it asks you to sign in, your browser opens YouGrow: pick {brand} and press Allow.",
+    vscode: "Run Chat: Open Customizations, then open MCP Servers. On yougrow-sites, open the … menu and choose Authenticate: your browser opens YouGrow. Pick {brand} and press Allow.",
+  } satisfies Record<EditorApp, string>,
+  workToo: "Then the same for yougrow-work.",
+  grokPort: "Grok Build signs in through port 8787 on this computer. If something else is using it, close that and try again.",
+  connected: "Each app you connect shows on Work keys under Connected apps, where you can disconnect it. It stops within a minute.",
+  cantRecord: "Record your chats in Work: pick With a key for that",
+} as const;
+
 /** An editor's name on the sheet: Cursor by its new name, Grok Build (Cursor). */
 export function editorName(editor: EditorApp): string {
   return workKeyAppLabel(editor, true);
@@ -299,8 +330,10 @@ export function editorLine(text: string, editor: EditorApp): string {
 
 /** The address of a launch's Page & widget tab with the sheet open for an editor, where a fresh sign in comes back to. */
 export const EDITOR_DOOR_PARAM = "build";
-export function editorDoorPath(launchId: string, editor: EditorApp): string {
-  return `/admin/launches/${encodeURIComponent(launchId)}/widget?${EDITOR_DOOR_PARAM}=${editor}`;
+/** With a key on How it connects (website builder 9), for a fresh sign in made to make a key. */
+export const EDITOR_DOOR_HOW_PARAM = "how";
+export function editorDoorPath(launchId: string, editor: EditorApp, how?: "key"): string {
+  return `/admin/launches/${encodeURIComponent(launchId)}/widget?${EDITOR_DOOR_PARAM}=${editor}${how ? `&${EDITOR_DOOR_HOW_PARAM}=${how}` : ""}`;
 }
 
 /**

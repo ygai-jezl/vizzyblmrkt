@@ -20,6 +20,7 @@ export const HELP_LOADERS: Record<string, () => Promise<{ default: ComponentType
   "brand-look": () => import("./pages/brand-look"),
   "build-in-antigravity": () => import("./pages/build-in-antigravity"),
   "build-in-your-editor": () => import("./pages/build-in-your-editor"),
+  "connect-an-ai-app": () => import("./pages/connect-an-ai-app"),
   "grow-your-base44-app": () => import("./pages/grow-your-base44-app"),
   "whats-new-from-pull-requests": () => import("./pages/whats-new-from-pull-requests"),
   "programmes-and-knowledge": () => import("./pages/programmes-and-knowledge"),

@@ -86,6 +86,7 @@ export const PASSED_OVER: Record<PassedOverReason, string> = {
   answered_live: "Not in Next up: a live article already answers this.",
   one_combine: "Not in Next up: Next up takes one combine at a time.",
   refresh_share: "Not in Next up: Next up already has its refresh.",
+  recent_article: "Not in Next up: an article started in the last 30 days covers one of its questions.",
 };
 export const NO_PROGRAMME_SAID = "To write it, first make a programme for your articles.";
 export const OPEN_CONTENT = "Open Content";

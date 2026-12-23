@@ -86,7 +86,7 @@ export interface PickDeps {
   /** The approved content plan (CONTENT_STRATEGY_NEXT_UP_ENABLED): 3 of 4 candidates come from its roadmap. */
   contentPlan?: (ctx: TenantContext) => Promise<ContentPlan | null>;
   /** The roadmap's next open entries as candidates (tests inject them). */
-  roadmap?: (ctx: TenantContext, plan: ContentPlan, opts: { exclude: ReadonlySet<string>; refreshes: Candidate[]; pairs?: readonly RepeatPair[] }) => Promise<Candidate[]>;
+  roadmap?: (ctx: TenantContext, plan: ContentPlan, opts: { exclude: ReadonlySet<string>; skipped?: ReadonlySet<string>; refreshes: Candidate[]; pairs?: readonly RepeatPair[] }) => Promise<Candidate[]>;
   /** Their articles answering each pick's own question (COMPETITOR_COVERAGE_ENABLED; tests inject it). */
   theirOnQuestions?: typeof theirArticlesOnQuestions;
 }
@@ -509,9 +509,11 @@ export async function pickNextUp(
   const plan = await (deps.contentPlan ?? ((c) => planForNextUp(c, { db: deps.db })))(ctx).catch(() => null);
   // A combine on the plan holds only while its live articles repeat each other: same main question, or a pair the last repeat check found.
   const pairs = plan ? ((await readNextUp(ctx, { db: deps.db }).catch(() => null))?.repeatsLive ?? []) : [];
-  const fromRoadmap = plan
-    ? await (deps.roadmap ?? ((c, p, o) => roadmapCandidates(c, p, o, { db: deps.db })))(ctx, plan, { exclude: excluded, refreshes, pairs }).catch(() => [] as Candidate[])
+  // An entry a run of the last 30 days holds comes back marked, so the plan can say why it waits.
+  const planned = plan
+    ? await (deps.roadmap ?? ((c, p, o) => roadmapCandidates(c, p, o, { db: deps.db })))(ctx, plan, { exclude: excluded, skipped: new Set(skipped), refreshes, pairs }).catch(() => [] as Candidate[])
     : [];
+  const fromRoadmap = planned.filter((c) => !c.held);
   const roadmapQuestions = fromRoadmap.filter((c) => !c.refresh && !c.combine);
   const listedIds = new Set(listed.map((q) => q.questionId));
   // Stop repeats: a question a live article answers is linked and left out, one an article being
@@ -683,8 +685,9 @@ export async function pickNextUp(
     ...repeats.inProgress.map((id) => [id, "being_written"] as const),
     ...repeats.linked.map((l) => [l.questionId, "answered_live"] as const),
     ...(ordered?.passed ?? new Map()),
+    ...planned.flatMap((c) => (c.held ? [[c.questionId, "recent_article"] as const] : [])),
   ]);
-  const passedOver = passedOverOf(fromRoadmap, new Set((ordered?.take ?? []).map((c) => c.questionId)), reasons);
+  const passedOver = passedOverOf(planned, new Set((ordered?.take ?? []).map((c) => c.questionId)), reasons);
 
   const closePicks = picks.some((p) => p.closeTo);
   const reviewsOpen = closePicks

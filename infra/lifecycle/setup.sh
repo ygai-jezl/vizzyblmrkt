@@ -49,13 +49,16 @@
 #   email_codes.ttl           password sign-in codes, 10 minutes (control plane only)
 #   email_code_guards.ttl     per address sign-in code counts, a day (control plane only)
 #   email_confirm_links.ttl   password sign-in links sent in place of a code, 30 minutes (control plane only)
+#   oauth_clients.ttlAt       sign in apps: a day unused, a year after last use, app pages 30 days (control plane only)
+#   oauth_codes.ttlAt         sign in Allow pages and one time codes, 10 minutes (control plane only)
+#   oauth_tokens.ttlAt        sign in tokens, at their expiry (control plane only)
 
 set -euo pipefail
 
 CMD="${1:-help}"
 PROJECT="${2:-}"
 
-usage() { sed -n '2,51p' "$0"; }
+usage() { sed -n '2,54p' "$0"; }
 
 case "$CMD" in
   secret|worker-secret|signing-key|rotate-signing-key|retire-signing-key|ttl|scheduler|run|verify) ;;
@@ -226,6 +229,9 @@ case "$CMD" in
     ttl_on "(default)" email_codes ttl
     ttl_on "(default)" email_code_guards ttl
     ttl_on "(default)" email_confirm_links ttl
+    ttl_on "(default)" oauth_clients ttlAt
+    ttl_on "(default)" oauth_codes ttlAt
+    ttl_on "(default)" oauth_tokens ttlAt
     echo "Requested. TTL policies take a few minutes to become ACTIVE. Check with: ./setup.sh verify $PROJECT"
     ;;
   verify)

@@ -11,7 +11,7 @@ import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { isLoopsEnabled, isLoopsRetroOn } from "@/lib/loops/flags";
 import { isSettingsHistoryEnabled } from "@/lib/settings/flags";
 import { isContentLanguageEnabled } from "@/lib/i18n/flags";
-import { isWorkEnabled, isWorkKeysEnabled } from "@/lib/work/flags";
+import { isMcpSignInEnabled, isWorkEnabled, isWorkKeysEnabled } from "@/lib/work/flags";
 import { isRaisePipelineEnabled } from "@/lib/raise/pipeline/flags";
 import { isRaiseKitEnabled } from "@/lib/raise/docs/flags";
 import { isRaiseUpdatesEnabled } from "@/lib/raise/updates/flags";
@@ -46,7 +46,7 @@ export interface HelpPage {
    * A page about a switched-off feature: listed and served only while its switch is on.
    * The switches are read on the server, so client lists (⌘K) leave these pages out.
    */
-  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "sites_editor" | "editor_door" | "more_editors" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists" | "base44" | "whats_new";
+  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "sites_editor" | "editor_door" | "more_editors" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists" | "base44" | "whats_new" | "mcp_sign_in";
 }
 
 /**
@@ -159,6 +159,8 @@ export interface HelpBodyProps {
   sitesKeys?: boolean;
   /** Build in your editor and VS Code keys (isSitesMoreEditorsEnabled(), website builder 8, a server switch, from the shell too). */
   moreEditors?: boolean;
+  /** Apps sign in with YouGrow, and Work keys lists them as Connected apps (isMcpSignInEnabled(), website builder 9, a server switch, from the shell too). */
+  mcpSignIn?: boolean;
   /** Vizzy gets to know a new brand on the welcome (isOnboardingEnabled(), a server switch: the drawer gets it from the admin shell). */
   onboarding?: boolean;
   /** Talk with Vizzy by voice on the welcome (isOnboardingVoiceEnabled(), a server switch: the drawer gets it from the admin shell). */
@@ -284,6 +286,13 @@ export const HELP_PAGES: HelpPage[] = [
     "start",
     "Let Claude Code, Cursor or a script read your Work tasks and write back with a Work key: make one, connect it, approve its plans and revoke it.",
     "work_keys",
+  ),
+  page(
+    "connect-an-ai-app",
+    "Connect Claude, ChatGPT or another AI app",
+    "start",
+    "Add YouGrow's address in Claude, ChatGPT or another AI app, sign in and pick a brand: no key to copy, and Disconnect on Work keys stops it.",
+    "mcp_sign_in",
   ),
   page("email-sending", "Email sending", "ready", "Verify the domain you send from, then add your From address, privacy policy link and postal address."),
   page("your-brand", "Your brand", "ready", "Add your logo, colours and fonts, and write your brand voice so everything Vizzy writes sounds like you."),
@@ -516,6 +525,8 @@ export function isHelpPageShown(p: Pick<HelpPage, "onlyWhen">): boolean {
   if (p.onlyWhen === "content_language") return isContentLanguageEnabled();
   if (p.onlyWhen === "work") return isWorkEnabled();
   if (p.onlyWhen === "work_keys") return isWorkKeysEnabled();
+  // Apps sign in to YouGrow (MCP_SIGN_IN_ENABLED, website builder 9), as a Work key's record, so with Work keys on.
+  if (p.onlyWhen === "mcp_sign_in") return isMcpSignInEnabled() && isWorkKeysEnabled();
   if (p.onlyWhen === "raise_pipeline") return isRaisePipelineEnabled();
   if (p.onlyWhen === "raise_kit") return isRaiseKitEnabled();
   if (p.onlyWhen === "raise_updates") return isRaiseUpdatesEnabled();

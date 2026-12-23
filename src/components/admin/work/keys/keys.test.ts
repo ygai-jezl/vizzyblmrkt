@@ -1,8 +1,8 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import type { KeyRow, KeysScreen } from "@/lib/work/keys/screen";
-import { KEY_CAN_WORDS, KEYS_PAGE_COPY, keyTranscriptsWords, MAKE_KEY_AFTER_SIGN_IN, opensMakeDialog, workKeyUrls } from "@/lib/work/keys/screenWords";
+import type { AppRow, KeyRow, KeysScreen } from "@/lib/work/keys/screen";
+import { CONNECTED_APPS_COPY, disconnectWords, KEY_CAN_WORDS, KEYS_PAGE_COPY, keyTranscriptsWords, MAKE_KEY_AFTER_SIGN_IN, opensMakeDialog, workKeyUrls } from "@/lib/work/keys/screenWords";
 import { transcriptKeyOffLine, transcriptNoOwnersLine } from "@/lib/work/sessions/transcriptWords";
 import { newWorkKey } from "@/lib/work/keys/token";
 import { WORK_KEY_LINES } from "@/lib/work/keys/words";
@@ -21,6 +21,7 @@ const { KeyList } = await import("./KeyList");
 const { MakeKeyFields, accessFor, appsFor, permissionsFor, recordsFor, transcriptsFor } = await import("./MakeKeyDialog");
 const { TranscriptsSetting } = await import("./TranscriptsSetting");
 const { RevokeWhy } = await import("./RevokeDialog");
+const { ConnectedAppList } = await import("./ConnectedAppList");
 const { loginPath } = await import("../../LogoutButton");
 const { afterSignInPath } = await import("@/lib/auth/passwordClient");
 
@@ -59,10 +60,25 @@ const screen = (over: Partial<KeysScreen> = {}): KeysScreen => ({
   view: "organisation",
   yours: [row()],
   everyone: { title: "Everyone's keys in Lumen", rows: [row({ id: "wk_bbbbbbbbbbbbbbbbbbbb", name: "Desk", title: "Sam's “Desk”", meta: "Cursor · Read only · Lumen Notes", revokeTitle: "Revoke Sam's “Desk”?" })] },
+  apps: null,
+  everyoneApps: null,
+  signInAt: [],
   freshUntil: null,
   urls,
   can: [KEY_CAN_WORDS.read, ...KEY_CAN_WORDS.write],
   never: [...KEY_CAN_WORDS.never],
+  ...over,
+});
+const app = (over: Partial<AppRow> = {}): AppRow => ({
+  id: "wk_dddddddddddddddddddd",
+  title: "“Claude Code”",
+  address: "claude.example.test/oauth/client.json",
+  local: false,
+  meta: "Sites and Work · Read and make changes",
+  used: "Connected 22 Dec · last used 2 minutes ago",
+  stopped: null,
+  canDisconnect: true,
+  disconnect: disconnectWords({ title: "“Claude Code”", name: "“Claude Code”", brandName: "Lumen Notes" }),
   ...over,
 });
 const html = (el: ReturnType<typeof createElement>) => renderToStaticMarkup(el);
@@ -375,5 +391,82 @@ describe("revoking a key", () => {
     const out = html(createElement(RevokeWhy, { why: null, onChange: () => {} }));
     for (const w of ["Lost or leaked", "Not needed", "Left the team", "Replaced"]) expect(out).toContain(w);
     expect(WORK_KEY_LINES.revokeSoon).toBe("It stops working within a minute.");
+  });
+});
+
+describe("connected apps (website builder 9)", () => {
+  it("shows no section while sign in is off, and none of a connection among keys", () => {
+    const out = html(createElement(KeysPage, { screen: screen() }));
+    expect(out).not.toContain(CONNECTED_APPS_COPY.title);
+    expect(out).not.toContain("Disconnect");
+  });
+
+  it("lists your connected apps apart from your keys, and everyone's for those who see everyone's keys", () => {
+    const out = html(
+      createElement(KeysPage, {
+        screen: screen({
+          apps: [app()],
+          everyoneApps: { title: "Everyone's connected apps in Lumen", rows: [app({ id: "wk_eeeeeeeeeeeeeeeeeeee", title: "Jo Park's Claude", meta: "Work · Read only · Lumen Notes" })] },
+        }),
+      }),
+    );
+    expect(out).toContain(CONNECTED_APPS_COPY.title);
+    expect(out).toContain("Apps you connected by signing in, with no key. Each one acts as you in the brand you picked. Disconnect one and it stops within a minute.");
+    expect(out).toContain("Everyone&#x27;s connected apps in Lumen");
+    expect(out).toContain("Admins only, like everyone&#x27;s keys.");
+    expect(out).toContain("Jo Park&#x27;s Claude");
+    // Your keys come first, then your apps.
+    expect(out.indexOf("Your keys")).toBeLessThan(out.indexOf(CONNECTED_APPS_COPY.title));
+  });
+
+  it("says so when none are connected", () => {
+    const out = html(createElement(KeysPage, { screen: screen({ apps: [] }) }));
+    expect(out).toContain(CONNECTED_APPS_COPY.none);
+  });
+
+  it("gives both server addresses when none are connected, and how to connect an AI app", () => {
+    const signInAt = [
+      { label: "Sites" as const, url: "https://app.lumen.example/api/mcp/sites" },
+      { label: "Work" as const, url: "https://app.lumen.example/api/mcp/work" },
+    ];
+    const out = html(createElement(KeysPage, { screen: screen({ apps: [], everyoneApps: { title: "Everyone's connected apps in Lumen", rows: [] }, signInAt }) }));
+    expect(out).toContain(CONNECTED_APPS_COPY.noneAdd);
+    expect(out).toContain("<strong>Sites</strong>");
+    expect(out).toContain("https://app.lumen.example/api/mcp/sites</code>");
+    expect(out).toContain("https://app.lumen.example/api/mcp/work</code>");
+    expect(out).toContain(`href="/help/connect-an-ai-app"`);
+    expect(out).toContain(CONNECTED_APPS_COPY.howTo);
+    // Everyone's empty list stays a line: the addresses are for the person's own apps.
+    expect(out).toContain(CONNECTED_APPS_COPY.noOthers);
+    expect(out.match(/api\/mcp\/sites<\/code>/g)).toHaveLength(1);
+    // With an app connected, the list shows instead.
+    const one = html(createElement(KeysPage, { screen: screen({ apps: [app()], signInAt }) }));
+    expect(one).not.toContain(CONNECTED_APPS_COPY.noneAdd);
+  });
+
+  it("shows the address YouGrow read for an app plainly, or Unverified and Runs on your computer, with Disconnect only for those who may", () => {
+    const out = html(
+      createElement(ConnectedAppList, {
+        rows: [app(), app({ id: "wk_ffffffffffffffffffff", title: "“Page helper”", address: null, local: true, meta: "Sites · Read only", used: "Connected today · not used yet", canDisconnect: false })],
+        empty: "",
+        onDisconnect: () => {},
+      }),
+    );
+    expect(out).toContain("claude.example.test/oauth/client.json");
+    expect(out).not.toMatch(/green|emerald/);
+    expect(out).toContain("Unverified");
+    expect(out).toContain("Runs on your computer · Sites · Read only");
+    expect(out).toContain("Connected today · not used yet");
+    expect(out.match(/>Disconnect</g)).toHaveLength(1);
+    // A connected app has no key, so no key's last characters.
+    expect(out).not.toContain("…");
+  });
+
+  it("words Disconnect for the app and the brand it acts in", () => {
+    expect(disconnectWords({ title: "Jo Park's Claude", name: "Claude", brandName: "Fernhill Plants" })).toEqual({
+      title: "Disconnect Jo Park's Claude?",
+      about: "It stops working in Fernhill Plants within a minute. What it already wrote in Work stays, marked with its name.",
+      again: "To use it again, sign in from Claude.",
+    });
   });
 });

@@ -420,7 +420,8 @@ export default function BrandMapHelp({ connectorSignals = isConnectorSignalsEnab
               </P>
               <P>
                 Next up takes the plan in its order: the first open entries, with at most one combine and your share of
-                refreshes. An entry it passes over on the way says why under it:
+                refreshes. An entry waits while an article started in the last 30 days covers one of its questions, unless
+                it is a combine. An entry it passes over on the way says why under it:
               </P>
               <UL>
                 {Object.values(PASSED_OVER).map((line) => (

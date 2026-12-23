@@ -18,6 +18,10 @@ import { ideaWord } from "@/lib/nav/terms";
 import { recordDraftCounted } from "@/lib/agentRecord/record";
 import { recordJourneyDraft, savedFrom } from "@/lib/agentRecord/drafts";
 import { launchJourneyPrint } from "@/lib/agentRecord/fingerprints";
+import { keepDraft } from "@/lib/aiDrafts/keep";
+import { lifecycleDraftParts } from "@/lib/aiDrafts/places/journey";
+import { launchGraphParts } from "@/lib/aiDrafts/places/launch";
+import { launchDraftId, lifecycleDraftId } from "@/lib/types/aiDraft";
 import type { CanvasAuthorArgs, CanvasAuthorOutcome, CanvasKind } from "../types";
 
 /**
@@ -169,6 +173,8 @@ export const journeyCanvasKind: CanvasKind<"journey"> = {
       // Vizzy's stamp: the person's answer counts once, where the record closes (learning loops step 5).
       made,
     });
+    // Vizzy's emails kept beside what the team turns on (AI_DRAFTS_KEPT_ENABLED; soft, never fails the save).
+    await keepDraft(ctx, { id: launchDraftId(saved.journey.id), kind: "canvas.journey", parts: launchGraphParts(filled), made, campaignId });
     return {
       ok: true,
       // One journey per launch: Vizzy's new draft of one whose open record it already counted is
@@ -211,6 +217,8 @@ async function saveMovedLaunchDraft(
   const journey = saved.value.journey;
   // The agent record: the launch's welcome emails, in the store it used (soft, never fails the save).
   const recorded = await recordJourneyDraft(ctx, "launch_journey.draft", journey, { label: resolveProductName(campaign) || campaign.waitlistName, made });
+  // Kept beside what the team publishes: Publish pairs it, as it does a product journey's.
+  await keepDraft(ctx, { id: lifecycleDraftId(journey.id), kind: "canvas.journey", parts: lifecycleDraftParts(journey.draft), made, journeyId: journey.id, campaignId: campaign.id });
   const issues = saved.value.issues.map((i) => `${i.code}${i.nodeId ? `@${i.nodeId}` : ""}`);
   const all = [...warnings, ...issues.map((i) => `journey_issue:${i}`)];
   const url = `/admin/lifecycle/${journey.id}`;

@@ -14,7 +14,7 @@ import { isLearnFromPostEditsEnabled, isPostResultsEnabled } from "@/lib/distrib
 import { isNewsletterMarkdownEmailUiEnabled } from "@/lib/email/flags";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
-import { CARD_WORDS, SECTION_WORDS, SETTINGS_WORDS, THIS_WEEK_WORDS, issueSendError, newsletterError } from "@/lib/newsletter/words";
+import { CARD_WORDS, CREATE_WORDS, LAUNCH_WORDS, SECTION_WORDS, SETTINGS_WORDS, THIS_WEEK_WORDS, issueSendError, newsletterError } from "@/lib/newsletter/words";
 import { broadcastErrorText } from "@/lib/email/broadcastErrors";
 import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
 import { isSignalsDataForSeoEnabled } from "@/lib/signals/flags";
@@ -130,7 +130,14 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
           Press <strong>Generate spokes &amp; promos</strong>. Read each one and approve the ones you&apos;ll use.
         </li>
       </Steps>
-      {isWhatsNewEnabled() ? (
+      {isOneNewsletterEnabled() ? (
+        <P>
+          Newsletter issues are written in <Open href="/help/write-and-schedule#your-newsletter">your newsletter</Open>. In any other
+          programme the <strong>Hub channel</strong> offers <strong>{CREATE_WORDS.blogHub} (SEO/GEO)</strong> and says, with your
+          newsletter&apos;s name: &quot;{CREATE_WORDS.elsewhere("Acme weekly")}&quot; In the newsletter itself, the sections come from
+          its Settings, so there&apos;s nothing to pick.
+        </P>
+      ) : isWhatsNewEnabled() ? (
         <P>
           For a <strong>Newsletter</strong> hub, pick a product under <strong>{WHATS_NEW_WORDS.fromProduct}</strong> to start it
           with that product&apos;s approved What&apos;s new section. See{" "}
@@ -605,6 +612,17 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
           <P>
             Members can see the newsletter and its Settings. Only a brand admin can make it or save its Settings.
           </P>
+          <P>
+            A {w.one}&apos;s welcome journey puts people on its list at the end: its <strong>End</strong> step says{" "}
+            <strong>{LAUNCH_WORDS.addTo("Acme weekly")}</strong>, with your newsletter&apos;s name. The newsletter sends to that list once
+            it is ticked here. Under the tick box the step says which: &quot;{LAUNCH_WORDS.listed("Acme weekly")}&quot; or &quot;
+            {LAUNCH_WORDS.notListed("Acme weekly")}&quot; The {w.one}&apos;s <strong>Emails</strong> tab names your newsletter and
+            counts the issues sent to its list.
+          </P>
+          <P>
+            Ask Vizzy &quot;Who gets our newsletter?&quot; or &quot;What&apos;s in this week&apos;s issue?&quot; It reads your newsletter,
+            with counts only. A newsletter Vizzy drafts goes into your newsletter. Writing, sending and Settings stay with you.
+          </P>
 
           <H2 id="this-week">Send this week&apos;s issue</H2>
           <P>
@@ -649,6 +667,13 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
       ) : null}
 
       <H2 id="newsletter">Send the weekly newsletter</H2>
+      {isOneNewsletterEnabled() ? (
+        <P>
+          Your brand&apos;s newsletter sends from its <strong>{THIS_WEEK_WORDS.tab}</strong> tab: see{" "}
+          <Open href="/help/write-and-schedule#this-week">Send this week&apos;s issue</Open>. Newsletters written before in other
+          programmes stay on their Weekly page and send as below, to one {w.one}&apos;s list.
+        </P>
+      ) : null}
       <P>
         It goes to people on {w.a}&apos;s waitlist who reached the weekly newsletter step of its welcome journey. If nobody
         has yet, YouGrow tells you and sends nothing.
@@ -662,8 +687,10 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
       <Steps>
         <li>
           Open your {w.one}, then <strong>Emails</strong>, and press <strong>Edit journey</strong>. On an Exit step, tick{" "}
-          <strong>Then add them to the weekly newsletter</strong>. On an older journey, press <strong>Add exit</strong>, then{" "}
-          <strong>Subscribe to the weekly newsletter</strong>. Press <strong>Publish</strong>.
+          <strong>{isOneNewsletterEnabled() ? LAUNCH_WORDS.addTo("Acme weekly") : LAUNCH_WORDS.addToWeekly}</strong>
+          {isOneNewsletterEnabled() ? ", with your newsletter's name" : ""}. On an older journey, press <strong>Add exit</strong>, then{" "}
+          <strong>{isOneNewsletterEnabled() ? LAUNCH_WORDS.subscribeTo("Acme weekly") : LAUNCH_WORDS.subscribeToWeekly}</strong>. Press{" "}
+          <strong>Publish</strong>.
         </li>
         <li>
           Write a draft with a <strong>Newsletter</strong> hub and generate it.

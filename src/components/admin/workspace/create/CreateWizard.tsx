@@ -16,6 +16,9 @@ import { MapSubjectSearch, type SubjectPick } from "@/components/admin/brand-kit
 import { GetFromGoogle } from "@/components/admin/signals/GetFromGoogle";
 import { NewsletterWhatsNewPick } from "@/components/admin/whatsNew/NewsletterWhatsNew";
 import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
+import { createHubs, type CreateNewsletterView } from "@/lib/newsletter/createHub";
+import { CREATE_WORDS } from "@/lib/newsletter/words";
+import { NewsletterNote } from "@/components/admin/newsletter/NewsletterNote";
 
 /**
  * Create intake wizard — 4 short steps (Strategy / Scope / Knowledge / Topology) +
@@ -87,6 +90,7 @@ export function CreateWizard({
   prefillNumbers = null,
   suggestAngle = false,
   pageLanguages = false,
+  newsletter = null,
   onCreated,
   onCancel,
 }: {
@@ -115,6 +119,8 @@ export function CreateWizard({
   suggestAngle?: boolean;
   /** An article's other languages are chosen here (PAGE_LANGUAGES_ENABLED). */
   pageLanguages?: boolean;
+  /** Where the brand's one newsletter is (NEWSLETTER_ONE_PER_BRAND_ENABLED); null with the switch off. */
+  newsletter?: CreateNewsletterView | null;
   onCreated: (plan: ContentPlan) => void;
   onCancel: () => void;
 }) {
@@ -142,7 +148,10 @@ export function CreateWizard({
   const autoSuggested = useRef(false);
   const [groundingScope, setGroundingScope] = useState<"global" | "scoped">("global");
   const [proof, setProof] = useState("");
-  const [hubChannel, setHubChannel] = useState<"newsletter" | "blog">(prefill || prefillNumbers ? "blog" : "newsletter");
+  // With one newsletter per brand, other programmes write a blog (or eBook) and point to the newsletter.
+  const hubPlan = createHubs(newsletter, Boolean(prefill || prefillNumbers));
+  const offersNewsletter = hubPlan.hubs.includes("newsletter");
+  const [hubChannel, setHubChannel] = useState<"newsletter" | "blog">(hubPlan.defaultHub);
   const [spokeChannels, setSpokeChannels] = useState<string[]>(["linkedin", "x"]);
   // The product a newsletter takes What's new from (NEWSLETTER_WHATS_NEW_ENABLED): undefined until
   // chosen, so the only product can be picked for you. The picker shows nothing while it's off.
@@ -314,7 +323,7 @@ export function CreateWizard({
                 ? { hubChannel: "ebook", spokeChannels }
                 : { hubChannel, spokeChannels, ...(hubChannel === "blog" && shownLanguages ? { languages: shownLanguages } : {}) },
             // A newsletter hub's What's new product; the server keeps it only with the switch on.
-            ...(!isSequence && !useEbook && hubChannel === "newsletter" && whatsNewFrom ? { whatsNewFrom } : {}),
+            ...(!isSequence && !useEbook && hubChannel === "newsletter" && hubPlan.whatsNewPick && whatsNewFrom ? { whatsNewFrom } : {}),
             // Blog hub only — what the operator already knows; research fills in the rest.
             ...(citableBlog
               ? {
@@ -481,9 +490,9 @@ export function CreateWizard({
         {step === 1 ? (
           <div className="space-y-4">
             {ebookUi && !isSequence ? (
-              <Field label="Hub content type" hint="A newsletter/blog hub, or a long-form eBook authored in a split-view studio.">
+              <Field label="Hub content type" hint={offersNewsletter ? "A newsletter/blog hub, or a long-form eBook authored in a split-view studio." : CREATE_WORDS.blogOrEbook}>
                 <div className="flex gap-2">
-                  <Radio checked={!isEbook} onChange={() => setIsEbook(false)} label="Newsletter / Blog" hint="Short-form hub + social spokes" />
+                  <Radio checked={!isEbook} onChange={() => setIsEbook(false)} label={offersNewsletter ? "Newsletter / Blog" : CREATE_WORDS.blogHub} hint="Short-form hub + social spokes" />
                   <Radio checked={isEbook} onChange={() => setIsEbook(true)} label="eBook" hint="Long-form chapters + images" />
                 </div>
               </Field>
@@ -658,11 +667,12 @@ export function CreateWizard({
             <div className="space-y-4">
               <Field label="Hub channel" hint="The comprehensive centerpiece.">
                 <div className="flex gap-2">
-                  <Radio checked={hubChannel === "newsletter"} onChange={() => setHubChannel("newsletter")} label="Newsletter" />
+                  {offersNewsletter ? <Radio checked={hubChannel === "newsletter"} onChange={() => setHubChannel("newsletter")} label="Newsletter" /> : null}
                   <Radio checked={hubChannel === "blog"} onChange={() => setHubChannel("blog")} label="Blog (SEO/GEO)" />
                 </div>
               </Field>
-              {hubChannel === "newsletter" ? <NewsletterWhatsNewPick value={whatsNewFrom} onChange={setWhatsNewFrom} /> : null}
+              {!offersNewsletter || hubChannel === "newsletter" ? <NewsletterNote note={hubPlan.note} /> : null}
+              {hubChannel === "newsletter" && hubPlan.whatsNewPick ? <NewsletterWhatsNewPick value={whatsNewFrom} onChange={setWhatsNewFrom} /> : null}
               {citableBlog ? (
                 <>
                   {askSituation ? (

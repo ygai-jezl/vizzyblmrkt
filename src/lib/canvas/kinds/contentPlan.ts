@@ -28,6 +28,7 @@ import { reconcileWithSavedMap } from "@/lib/content/blog/mapActions";
 import { agentWritten } from "@/lib/content/blog/brief";
 import { isTheirFiguresEnabled } from "@/lib/content/blog/flags";
 import { recordPlanDraft } from "@/lib/agentRecord/drafts";
+import { newsletterHomeFor } from "@/lib/newsletter/home";
 import type { CanvasAuthorArgs, CanvasAuthorOutcome, CanvasKind } from "../types";
 
 /**
@@ -191,6 +192,9 @@ export async function authorContentPlanDraft(
   if (intake.data.topology.hubChannel === "ebook") {
     return { ok: false, status: 422, error: "ebook_in_studio", issues: ["eBooks are written in the eBook studio, not from chat."] };
   }
+  // A newsletter goes into the brand's one newsletter, whichever programme is on screen
+  // (NEWSLETTER_ONE_PER_BRAND_ENABLED, Work task 57); anything else stays where it was asked for.
+  const home = await newsletterHomeFor(ctx, ws, intake.data, deps.db);
   const fields = planFromIntake(intake.data);
   // A subject and question Vizzy named by id are checked against the saved map before they're kept.
   if (fields.blog) fields.blog = await reconcileWithSavedMap(ctx, fields.blog, { db: deps.db });
@@ -200,13 +204,13 @@ export async function authorContentPlanDraft(
   // The plan keeps no stamp of its own and counts no made: it only gathers pieces, and each piece
   // is stamped and counted under its own writer's kind, as the autopilot's are (learning loops
   // step 5). Nothing could answer a made plan, so it would only ever read as unused.
-  const created = await createContentPlan(ctx, ws.id, { ...fields, authoredBy: "agent", agentRevision: 1, agentBrief: brief.slice(0, 4000) }, deps.db);
+  const created = await createContentPlan(ctx, home.id, { ...fields, authoredBy: "agent", agentRevision: 1, agentBrief: brief.slice(0, 4000) }, deps.db);
   // A blog hub is researched while the architect lays out the plan (neither needs the
   // other). Research is fail-soft: without it the hub is written from the brand's own
   // knowledge alone.
   const citableBlog = isCitableBlogPlan(created);
   const researching = citableBlog
-    ? (deps.research ?? researchPlanBlog)(ctx, { workspace: ws, plan: created, timeoutMs: BLOG_RESEARCH_MS }, { db: deps.db }).catch(
+    ? (deps.research ?? researchPlanBlog)(ctx, { workspace: home, plan: created, timeoutMs: BLOG_RESEARCH_MS }, { db: deps.db }).catch(
         (err) => {
           console.error("[canvas/content_plan] blog research failed", err);
           return null;
@@ -215,7 +219,7 @@ export async function authorContentPlanDraft(
     : null;
   let built: Awaited<ReturnType<typeof runArchitect>>;
   try {
-    built = await (deps.architect ?? runArchitect)(ctx, { workspace: ws, plan: created });
+    built = await (deps.architect ?? runArchitect)(ctx, { workspace: home, plan: created });
   } catch (err) {
     console.error("[canvas/content_plan] architect failed", err);
     built = { ok: false, status: 502, error: "architect_failed" };
@@ -227,14 +231,14 @@ export async function authorContentPlanDraft(
   const searchLimited = Boolean(researchOutcome && researchOutcome.ok && researchOutcome.searchLimited);
   if (!built.ok) {
     // Nothing is written yet: don't leave an empty plan behind for every retry.
-    await deleteContentPlan(ctx, ws.id, created.id, deps.db).catch(() => undefined);
+    await deleteContentPlan(ctx, home.id, created.id, deps.db).catch(() => undefined);
     // Research may have put it on the brand map already.
     await removePlanPageSoftly(ctx, created.id, { db: deps.db });
     return { ok: false, status: built.status, error: built.error };
   }
-  await updateContentPlan(ctx, ws.id, created.id, { graph: built.graph, status: "generating" }, deps.db);
+  await updateContentPlan(ctx, home.id, created.id, { graph: built.graph, status: "generating" }, deps.db);
   // The pieces and links as the AI laid them out, kept until the first piece is scheduled (AI_DRAFTS_KEPT_ENABLED; soft).
-  await keepWorkflow(ctx, { workspaceId: ws.id, planId: created.id, graph: built.graph, made: built.made }, { db: deps.db });
+  await keepWorkflow(ctx, { workspaceId: home.id, planId: created.id, graph: built.graph, made: built.made }, { db: deps.db });
 
   // Write what can be written without a person: the hub (its spokes wait for its
   // approval), or every email of a sequence.
@@ -242,8 +246,8 @@ export async function authorContentPlanDraft(
   const toFill = built.graph.nodes
     .filter((n) => n.status === "empty" && (sequence ? n.type === "email" : n.type === "hub"))
     .map((n) => n.id);
-  const result = await fillPlanNodes(ctx, { workspace: ws, planId: created.id, nodeIds: toFill }, fillOpts);
-  let plan = (await getContentPlan(ctx, ws.id, created.id, deps.db)) ?? { ...created, graph: built.graph };
+  const result = await fillPlanNodes(ctx, { workspace: home, planId: created.id, nodeIds: toFill }, fillOpts);
+  let plan = (await getContentPlan(ctx, home.id, created.id, deps.db)) ?? { ...created, graph: built.graph };
 
   // The blog hub's fact check, if the article was written quickly enough to leave time.
   let factsChecked = false;
@@ -251,11 +255,11 @@ export async function authorContentPlanDraft(
   if (blogHub && now() - started < BLOG_CHECK_BY_MS) {
     const checked = await (deps.checkFacts ?? checkPlanBlogFacts)(
       ctx,
-      { workspace: ws, plan, nodeId: blogHub.id, timeoutMs: BLOG_CHECK_MS },
+      { workspace: home, plan, nodeId: blogHub.id, timeoutMs: BLOG_CHECK_MS },
       { db: deps.db },
     ).catch(() => null);
     factsChecked = Boolean(checked?.ok);
-    if (factsChecked) plan = (await getContentPlan(ctx, ws.id, created.id, deps.db)) ?? plan;
+    if (factsChecked) plan = (await getContentPlan(ctx, home.id, created.id, deps.db)) ?? plan;
   }
 
   // The blog hero: made now if the turn has time (no retry; the title card if painting
@@ -269,7 +273,7 @@ export async function authorContentPlanDraft(
       const made = await (deps.makeHero ?? makeBlogHero)({
         ctx,
         tenant,
-        workspaceId: ws.id,
+        workspaceId: home.id,
         planId: plan.id,
         nodeId: writtenHub.id,
         ...(req.data.heroStyleId ? { styleOverride: req.data.heroStyleId } : {}),
@@ -282,8 +286,8 @@ export async function authorContentPlanDraft(
           ? {
               brandContextFor: (learned: string | null | undefined) =>
                 assembleBrandContext({
-                  brandVoice: resolveBrandVoiceText({ tenantBrandVoice: tenant?.brandVoice, workspaceBrandVoice: ws.brandVoice }),
-                  audience: ws.audience ?? null,
+                  brandVoice: resolveBrandVoiceText({ tenantBrandVoice: tenant?.brandVoice, workspaceBrandVoice: home.brandVoice }),
+                  audience: home.audience ?? null,
                   brandKit: tenant?.brandKit ?? null,
                   typography: tenant?.brandTypography ?? null,
                   learnedImageStyle: learned,
@@ -296,7 +300,7 @@ export async function authorContentPlanDraft(
     if (!hero) {
       const asked = await (deps.askHero ?? updateBlogHero)(
         ctx,
-        ws.id,
+        home.id,
         plan.id,
         writtenHub.id,
         (stored) =>
@@ -307,12 +311,12 @@ export async function authorContentPlanDraft(
       ).catch(() => null);
       if (asked) hero = "asked";
     }
-    if (hero) plan = (await getContentPlan(ctx, ws.id, created.id, deps.db)) ?? plan;
+    if (hero) plan = (await getContentPlan(ctx, home.id, created.id, deps.db)) ?? plan;
   }
 
   // The agent record: the plan as Vizzy left it (soft, never fails the save).
-  await recordPlanDraft(ctx, ws.id, plan, "vizzy", { db: deps.db });
-  const { url, card: c } = card(plan, ws, result.failed.length);
+  await recordPlanDraft(ctx, home.id, plan, "vizzy", { db: deps.db });
+  const { url, card: c } = card(plan, home, result.failed.length);
   // Vizzy repeats this to the operator, so it says exactly what was done to a blog hub —
   // and nothing about research or a fact check when neither ran (the flag is off).
   const blogSteps = blogHub
@@ -334,7 +338,7 @@ export async function authorContentPlanDraft(
     status: plan.status,
     url,
     summary:
-      `Drafted “${plan.name}” in ${ws.name}: ${c.stats[0]!.value} pieces planned, ${written}. ` +
+      `Drafted “${plan.name}” in ${home.name}: ${c.stats[0]!.value} pieces planned, ${written}. ` +
       (sequence
         ? "Review the emails on the canvas."
         : "Approve the hub on the canvas, then press Generate for the promos and spokes.") +

@@ -5,6 +5,8 @@ import type { HelpBodyProps } from "@/lib/help/pages";
 import { ideaWord } from "@/lib/nav/terms";
 import { isConsentWordingEnabled } from "@/lib/consent/flags";
 import { WORDING_WORDS } from "@/lib/consent/words";
+import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
+import { LAUNCH_WORDS, SETTINGS_WORDS, THIS_WEEK_WORDS } from "@/lib/newsletter/words";
 
 const CALL = `curl https://YOUR-YOUGROW/api/v2/signups \\
   -u "$YOUGROW_KEY_ID:$YOUGROW_SECRET" \\
@@ -27,6 +29,8 @@ const CALL_WITH_WORDS = `curl https://YOUR-YOUGROW/api/v2/signups \\
  */
 export default function NewsletterFromYourSiteHelp({ ideas = isIdeasEnabled(), ideaWords = isIdeaWordsEnabled(), consentWording = isConsentWordingEnabled() }: HelpBodyProps = {}) {
   const w = ideaWord(ideaWords);
+  // The brand's one newsletter (NEWSLETTER_ONE_PER_BRAND_ENABLED, Work task 57): its Settings tick this list.
+  const oneNewsletter = isOneNewsletterEnabled();
   // The newsletter's own list: a launch of its own, or a waitlist of its own while launches are called ideas.
   const list = ideaWords ? "waitlist" : "launch";
   return (
@@ -114,7 +118,9 @@ export default function NewsletterFromYourSiteHelp({ ideas = isIdeasEnabled(), i
           <strong>Email</strong> on the <strong>Canvas</strong> tab.
         </li>
         <li>
-          On the <strong>Exit</strong> step, tick <strong>Then add them to the weekly newsletter</strong>.
+          On the <strong>Exit</strong> step, tick{" "}
+          <strong>{oneNewsletter ? LAUNCH_WORDS.addTo("Acme weekly") : LAUNCH_WORDS.addToWeekly}</strong>
+          {oneNewsletter ? ", with your newsletter's name" : ""}.
         </li>
         <li>
           Press <strong>Save draft</strong>, then <strong>Publish</strong>.
@@ -211,11 +217,19 @@ export default function NewsletterFromYourSiteHelp({ ideas = isIdeasEnabled(), i
       </P>
 
       <H2 id="weekly">Send the weekly newsletter</H2>
-      <P>
-        Write a Newsletter hub, then on your programme&apos;s Overview press <strong>Send this week&apos;s newsletter</strong>.
-        It offers the {list} with a site key first. The steps are in{" "}
-        <Open href="/help/write-and-schedule#newsletter">Write and schedule</Open>.
-      </P>
+      {oneNewsletter ? (
+        <P>
+          In your newsletter&apos;s Settings, under <strong>{SETTINGS_WORDS.whoTitle}</strong>, tick this {list}&apos;s list. Its row
+          says &quot;{SETTINGS_WORDS.siteSignups}&quot;. Then each issue you send from <strong>{THIS_WEEK_WORDS.tab}</strong> reaches
+          the people who signed up on your site. See <Open href="/help/write-and-schedule#your-newsletter">Your newsletter</Open>.
+        </P>
+      ) : (
+        <P>
+          Write a Newsletter hub, then on your programme&apos;s Overview press <strong>Send this week&apos;s newsletter</strong>.
+          It offers the {list} with a site key first. The steps are in{" "}
+          <Open href="/help/write-and-schedule#newsletter">Write and schedule</Open>.
+        </P>
+      )}
 
       <H2 id="unsubscribes">Unsubscribes</H2>
       <P>

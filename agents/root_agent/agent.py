@@ -59,6 +59,7 @@ from .tools.next_up import get_next_up
 from .tools.brand_strategy import get_brand_strategy
 from .tools.content_strategy import get_content_strategy
 from .tools.usage import get_usage
+from .tools.newsletter import get_newsletter
 from .tools.learning import get_learning
 from .tools.retro import get_retro
 from .tools.settings_history import get_settings_history
@@ -120,6 +121,7 @@ root_agent = LlmAgent(
     # get_brand_strategy reads the brand's approved strategy, each claim with its proof (read only);
     # get_content_strategy reads the brand's approved content plan: pillars, the next weeks and the counts (read only);
     # get_usage reads what the brand used this month against its limits, each number explained;
+    # get_newsletter reads the brand's one newsletter: who gets it, its sections, this week's issue (counts only, read only);
     # get_learning reads what YouGrow learned for the brand by kind, how its team answered what was made, and where learning is stuck (counts only, read only);
     # get_retro reads this copy's weekly retro for the people who run it, in the brand it writes into, with no count across brands (read only);
     # get_settings_history reads who changed the brand's fields, journeys, catalogs and team views, and any older version (read only);
@@ -172,6 +174,7 @@ root_agent = LlmAgent(
         get_brand_strategy,
         get_content_strategy,
         get_usage,
+        get_newsletter,
         get_learning,
         get_retro,
         get_settings_history,

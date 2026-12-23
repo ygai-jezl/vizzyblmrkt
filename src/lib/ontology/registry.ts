@@ -2863,7 +2863,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     erase: { paths: [{ fn: "removeSignupFromAudience", file: "src/lib/mailchimp/sync.ts", trigger: "person", when: "the contact erase job calls it" }] },
     export: { gap: "a person's export does not include what Mailchimp holds" },
     search: { none: PEOPLE_WORDS },
-    numbers: { none: NO_NUMBERS },
+    numbers: { meanings: ["listPeople", "newsletterReach"], tool: "get_newsletter" },
   },
   {
     id: "mandrill_message",

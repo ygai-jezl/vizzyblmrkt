@@ -16,6 +16,7 @@ import { REACH_REASON, REACH_WORDS, WORDING_WORDS } from "@/lib/consent/words";
 import { isVoiceInsightsEnabled, isVoiceInsightsThemesEnabled } from "@/lib/voiceInsights/flags";
 import { READ_WITH_AI, SUM_UP_LABEL, THEMES_WORDS, VOICE_INSIGHTS_LABEL } from "@/lib/voiceInsights/words";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
+import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
 
 /**
  * With ideas on (LAUNCH_IDEAS_ENABLED) the page explains a launch's idea, and handing it off; comparing
@@ -45,6 +46,8 @@ export default function LaunchAndWaitlistHelp({
   const voiceThemes = isVoiceInsightsThemesEnabled();
   // What's new from pull requests (NEWSLETTER_WHATS_NEW_ENABLED, Work task 39), a server switch like abWinner.
   const whatsNew = isWhatsNewEnabled();
+  // One newsletter per brand (NEWSLETTER_ONE_PER_BRAND_ENABLED, Work task 57): its Settings tick the lists and products.
+  const oneNewsletter = isOneNewsletterEnabled();
   // The tidier Page & widget tab (SITES_FORM_FOLLOWS_PAGE_ENABLED, with the page card), a server switch like abWinner.
   const tidyTab = isSitesFormFollowsPageEnabled() && isSitesEditorEnabled();
   return (
@@ -346,8 +349,9 @@ export default function LaunchAndWaitlistHelp({
             confirmation.{" "}
             {ideaWords
               ? "For a newsletter, use a waitlist just for it, and tick Just a list on its Idea card."
-              : "For a newsletter, use a launch just for it."}{" "}
-            See <Open href="/help/newsletter-from-your-site">Newsletter from your own site</Open>.
+              : "For a newsletter, use a launch just for it."}
+            {oneNewsletter ? " Then tick its list in your newsletter's Settings." : ""} See{" "}
+            <Open href="/help/newsletter-from-your-site">Newsletter from your own site</Open>.
           </P>
           <WhoGetsWhichEmails ideaWords={ideaWords} />
         </>
@@ -398,11 +402,17 @@ export default function LaunchAndWaitlistHelp({
             To change it, pick another product while the status is Launched and press <strong>Hand off</strong> again. Each
             change is kept. The line stays if the status moves on later.
           </P>
-          {whatsNew ? (
+          {whatsNew && oneNewsletter ? (
             <P>
-              Its weekly newsletter takes What&apos;s new from that product. You see the product and its switch on the welcome
-              journey&apos;s <strong>End</strong> step and on the <strong>Settings</strong> tab, under <strong>Communication</strong>.
-              See <Open href="/help/whats-new-from-pull-requests#newsletter">What&apos;s new from pull requests</Open>.
+              Which products go into your newsletter is chosen in its Settings, not here. See{" "}
+              <Open href="/help/whats-new-from-pull-requests#newsletter">What&apos;s new from pull requests</Open>.
+            </P>
+          ) : whatsNew ? (
+            <P>
+              You see that product and its What&apos;s new switch on the welcome journey&apos;s <strong>End</strong> step and on the{" "}
+              <strong>Settings</strong> tab, under <strong>Communication</strong>, so you can turn it on there. Which product a
+              newsletter takes What&apos;s new from is picked when you write it. See{" "}
+              <Open href="/help/whats-new-from-pull-requests#newsletter">What&apos;s new from pull requests</Open>.
             </P>
           ) : null}
         </>

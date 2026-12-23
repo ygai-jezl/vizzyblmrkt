@@ -17,6 +17,7 @@ import { SetupPanel } from "./SetupPanel";
 import { Badge, Banner, Tabs } from "./ui";
 import { ENVIRONMENT_LABEL, environmentOf } from "@/lib/connect/environments";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
+import type { ProductNewsletterView } from "@/lib/newsletter/productNote";
 
 type Tab = "setup" | "sandbox" | "events" | "users" | "test" | "learn" | "catalog" | "guide" | "settings";
 
@@ -45,12 +46,14 @@ export function ConnectionDetail({ connectionId, canEdit, base44Ai = null }: { c
   const [base44, setBase44] = useState(false);
   /** What's new from pull requests, while NEWSLETTER_WHATS_NEW_ENABLED is on (Work task 39). */
   const [whatsNew, setWhatsNew] = useState(false);
+  // The brand's one newsletter, which holds What's new's heading (Work task 57); null with its switch off.
+  const [newsletter, setNewsletter] = useState<ProductNewsletterView | null>(null);
 
   const load = useCallback(async () => {
     const r = await api<{
       connection: PublicConnection;
       diagnostics: ConnectionDiagnostics | null;
-      features?: { entities?: boolean; catalogHistory?: boolean; dateFacts?: boolean; personView?: boolean; stageClocks?: boolean; base44?: boolean; whatsNew?: boolean };
+      features?: { entities?: boolean; catalogHistory?: boolean; dateFacts?: boolean; personView?: boolean; stageClocks?: boolean; base44?: boolean; whatsNew?: boolean; newsletter?: ProductNewsletterView };
     }>(
       `/api/admin/connections/${connectionId}`,
     );
@@ -64,6 +67,7 @@ export function ConnectionDetail({ connectionId, canEdit, base44Ai = null }: { c
     setPersonView(Boolean(r.data.features?.personView));
     setStageClocks(Boolean(r.data.features?.stageClocks));
     setWhatsNew(Boolean(r.data.features?.whatsNew));
+    setNewsletter(r.data.features?.newsletter ?? null);
     setBase44(Boolean(r.data.features?.base44) && r.data.connection.builtWith?.platform === "base44");
     // ?tab=learn (etc.) opens a tab directly — e.g. from the setup wizard.
     const asked = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("tab") : null;
@@ -169,7 +173,7 @@ export function ConnectionDetail({ connectionId, canEdit, base44Ai = null }: { c
       ) : null}
       {tab === "guide" ? <IntegrationGuide connection={connection} base44Ai={base44Ai} canEdit={canEdit} onSaved={() => void load()} /> : null}
       {tab === "settings" ? (
-        <ConnectionSettings connection={connection} canEdit={canEdit} stageClocks={stageClocks} base44={base44} whatsNew={whatsNew} onOpenGuide={() => openTab("guide")} onSaved={() => void load()} />
+        <ConnectionSettings connection={connection} canEdit={canEdit} stageClocks={stageClocks} base44={base44} whatsNew={whatsNew} newsletter={newsletter} onOpenGuide={() => openTab("guide")} onSaved={() => void load()} />
       ) : null}
     </div>
   );

@@ -42,7 +42,10 @@ export function AddExitControl({
   onAddExit,
   onCreateSequence,
   onCreateWorkspace,
+  subscribeLabel = "Subscribe to the weekly newsletter",
 }: {
+  /** The weekly hand-off's words: the brand's one newsletter by name while its switch is on (Work task 57). */
+  subscribeLabel?: string;
   onAddExit: (target?: ExitTarget) => void;
   onCreateSequence: (workspaceId: string) => void | Promise<void>;
   onCreateWorkspace: () => void | Promise<void>;
@@ -114,7 +117,7 @@ export function AddExitControl({
               }}
               className={ROW}
             >
-              📰 Subscribe to the weekly newsletter
+              📰 {subscribeLabel}
             </button>
 
             <div className="my-1 border-t border-neutral-200 dark:border-neutral-800" />

@@ -59,6 +59,7 @@ import { branchLabel, DEFAULT_BRANCH } from "@/lib/journey/conditions";
 import { TriggerNode, EmailNode, WaitNode, ConditionNode, ExitNode } from "./nodes";
 import { NodeInspector } from "./NodeInspector";
 import { AddExitControl, type ExitTarget } from "./AddExitControl";
+import { launchEnd, type LaunchNewsletterView } from "@/lib/newsletter/launchEnd";
 
 /**
  * Journey Canvas — the visual sequence builder (React Flow). Drag connections
@@ -117,12 +118,15 @@ export function JourneyCanvas({
   questions = [],
   idea = null,
   readOnly = false,
+  newsletter = null,
 }: {
   campaignId: string;
   initial: Journey;
   questions?: Question[];
   /** The launch's idea, for its newsletter's What's new (Work task 39). */
   idea?: Idea | null;
+  /** The brand's one newsletter (NEWSLETTER_ONE_PER_BRAND_ENABLED, Work task 57); null with its switch off. */
+  newsletter?: LaunchNewsletterView | null;
   /**
    * Engine move D6: the original editor is read-only — the journey can be
    * paused and resumed, but not edited or published for the first time.
@@ -355,6 +359,7 @@ export function JourneyCanvas({
           ⤳ Add condition
         </button>
         <AddExitControl
+          subscribeLabel={launchEnd(newsletter).subscribe}
           onAddExit={(target?: ExitTarget) => addNode("exit", target)}
           onCreateSequence={createSequenceRedirect}
           onCreateWorkspace={createWorkspaceRedirect}
@@ -433,6 +438,7 @@ export function JourneyCanvas({
           campaignId={campaignId}
           questions={questions}
           idea={idea}
+          newsletter={newsletter}
           onUpdate={updateNodeData}
           onDelete={deleteNode}
           onClose={deselectAndSave}

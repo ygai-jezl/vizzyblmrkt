@@ -31,6 +31,27 @@ describe("launchEmails", () => {
     expect(r.newsletters.workspaceIds).toEqual(["w1"]);
   });
 
+  it("with one newsletter per brand, counts its issues to this list with the weekly ones (Work task 57)", () => {
+    const view = { newsletter: { id: "ws_nl", name: "Acme weekly", listed: true } };
+    const r = launchEmails(
+      welcomeJourney({ id: "c1" }, null, null),
+      [{ name: "Weekly · #6", status: "sent", sentAt: "2026-09-22T00:00:00Z", audienceMode: "weekly", sourceWorkspaceId: "w1" }] as never,
+      {
+        view,
+        issues: [
+          { name: "Acme weekly, week of 21 Dec 2026", status: "sent", sentAt: "2026-12-21T09:00:00Z", audienceMode: "newsletter", stats: { openRate: 0.4 } },
+          { name: "A launch broadcast", status: "sent", sentAt: "2026-12-22T09:00:00Z", audienceMode: "campaign" },
+        ] as never,
+      },
+    );
+    expect(r.newsletters.sent).toBe(2);
+    expect(r.newsletters.latest).toEqual({ name: "Acme weekly, week of 21 Dec 2026", sentAt: "2026-12-21T09:00:00Z", openRate: 0.4 });
+    expect(r.brandNewsletter).toEqual(view);
+    expect(r.broadcasts.sent).toBe(0);
+    // Off: no brandNewsletter, and the count is the weekly ones alone.
+    expect(launchEmails(welcomeJourney({ id: "c1" }, null, null), []).brandNewsletter).toBeUndefined();
+  });
+
   it("a launch with nothing yet", () => {
     const r = launchEmails(welcomeJourney({ id: "c1" }, null, null), []);
     expect(r.journey.status).toBe("not_started");

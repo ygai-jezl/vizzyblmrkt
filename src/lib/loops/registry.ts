@@ -475,6 +475,8 @@ export const LOOP_RULES = {
   newEdits: 3,
   /** The edits learner reads at most the newest 12 changed drafts, so one call stays small and recent. */
   editPairs: 12,
+  /** A learning from edits stands only when at least 2 of the drafts shown bear it out, so one odd edit never becomes a rule. */
+  learningPairs: 2,
   /** A learned rule fits in 200 characters, so each one stays a short instruction a person can read at a glance. */
   ruleChars: 200,
   /** A version adopted without a card holds for 20 outputs, so its guard window is always read before it can change again. */

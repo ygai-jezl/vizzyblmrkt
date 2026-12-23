@@ -201,6 +201,8 @@ export async function proposeLearned(
 export interface LearnedRulesChange {
   op: "add" | "replace";
   rules: readonly string[];
+  /** For each rule, how many of the evidence's drafts bear it out (the open prompt's learnings), or null. */
+  seen?: ReadonlyArray<{ n: number; of: number } | null>;
 }
 
 /** One rule's words, cleaned to one line. */
@@ -225,7 +227,9 @@ export async function proposeLearnedRules(
   if (!loop) return refuse("error", "scope");
   if (!loop.isOn()) return refuse("switch");
   if (change.op !== "add" && change.op !== "replace") return refuse("error", "change");
-  const rules = change.rules.map(oneLine).filter(Boolean);
+  if (change.seen && change.seen.length !== change.rules.length) return refuse("error", "change");
+  const given = change.rules.map((r, i) => ({ text: oneLine(r), seen: change.seen?.[i] ?? null })).filter((r) => r.text);
+  const rules = given.map((r) => r.text);
   if (rules.length === 0) return refuse("error", "empty");
   if (rules.length > loop.limits.items) return refuse("full", "too_many");
   if (rules.some((r) => r.length > loop.limits.chars)) return refuse("full", "too_long");
@@ -236,6 +240,9 @@ export async function proposeLearnedRules(
 
   const unique = [...new Set(evidenceIds)];
   if (unique.length === 0 || unique.length !== evidenceIds.length || unique.length > LOOP_RULES.editPairs) return refuse("trust", "evidence_ids");
+  // A learning's count must be one the evidence can bear: at least LOOP_RULES.learningPairs of the drafts it rests on.
+  const seenOk = (x: { n: number; of: number } | null) => x === null || (Number.isInteger(x.n) && Number.isInteger(x.of) && x.n >= LOOP_RULES.learningPairs && x.n <= x.of && x.of === unique.length);
+  if (!given.every((r) => seenOk(r.seen))) return refuse("trust", "seen");
   let evidence: EditEvidence | { code: string };
   try {
     evidence = await loop.readEvidence(ctx, scope, unique, opts.db);
@@ -258,7 +265,7 @@ export async function proposeLearnedRules(
         if (current?.setBy === "person") return refuse("off_by_person", "set_by_person");
         if ((current?.v ?? 0) !== opts.basedOn) return refuse("error", "moved");
         const v = (current?.v ?? 0) + 1;
-        const items = rules.map((text, i) => ({ id: `r${i + 1}`, type: "rule" as const, text, trust: "own_content" as const, from: "edits" as const }));
+        const items = given.map((r, i) => ({ id: `r${i + 1}`, type: "rule" as const, text: r.text, trust: "own_content" as const, from: "edits" as const, ...(r.seen ? { seen: { n: r.seen.n, of: r.seen.of } } : {}) }));
         appendPatternVersionTx(
           txn,
           ctx,

@@ -426,6 +426,21 @@ describe("the one writer for intro rules", () => {
     expect(row?.items?.map((i) => [i.id, i.type, i.text])).toEqual([["r1", "rule", "Keep it short."]]);
   });
 
+  it("keeps how many of the drafts bear each learning out, and refuses a count the evidence can't bear", async () => {
+    const a = await message({ at: iso(3) });
+    const b = await message({ personId: ben, at: iso(1) });
+    const opts = { basedOn: 0, now: NOW, db };
+    const rules = ["Cut the last line.", "Ask for a short call."];
+    const propose = (seen: ReadonlyArray<{ n: number; of: number } | null>) => proposeLearnedRules(w.ctx, "intro.linkedin", { op: "add", rules, seen }, [a, b], opts);
+    expect(await propose([{ n: 1, of: 2 }, null])).toEqual({ ok: false, reason: "trust", code: "seen" });
+    expect(await propose([{ n: 3, of: 2 }, null])).toEqual({ ok: false, reason: "trust", code: "seen" });
+    expect(await propose([{ n: 2, of: 3 }, null])).toEqual({ ok: false, reason: "trust", code: "seen" });
+    expect(await propose([{ n: 2, of: 2 }])).toEqual({ ok: false, reason: "error", code: "change" });
+    expect(await propose([{ n: 2, of: 2 }, null])).toMatchObject({ ok: true, v: 1 });
+    const row = await getPatternVersion(w.ctx, "intro.linkedin", 1, db);
+    expect(row?.items?.map((i) => i.seen ?? null)).toEqual([{ n: 2, of: 2 }, null]);
+  });
+
   it("refuses with intro learning off", async () => {
     vi.unstubAllEnvs();
     expect(await proposeLearnedRules(w.ctx, "intro.linkedin", { op: "add", rules: ["Keep it short."] }, ["pm_x"], { basedOn: 0, db })).toEqual({ ok: false, reason: "switch" });

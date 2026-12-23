@@ -46,6 +46,8 @@ export const LearnedItemSchema = z.object({
   ref: z.string().max(200).nullable().optional(),
   trust: z.enum(ITEM_TRUST),
   from: z.enum(ITEM_FROM),
+  /** A learning from edits: how many of the drafts it was learned from bear it out (`n` of `of`). */
+  seen: z.object({ n: z.number().int().min(1).max(100), of: z.number().int().min(1).max(100) }).optional(),
 });
 
 /** The most images that can feed one look: the top 20 liked and 8 disliked. */

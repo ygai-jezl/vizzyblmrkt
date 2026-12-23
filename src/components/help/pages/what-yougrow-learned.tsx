@@ -16,6 +16,7 @@ import { VOTE_REASONS } from "@/lib/loops/reasons";
 import { LOOP_RULES } from "@/lib/loops/registry";
 import { isLoopsEnabled, isLoopsRetroOn } from "@/lib/loops/flags";
 import { isIntroLearningOn } from "@/lib/raise/said/flags";
+import { isArticleLearningOn } from "@/lib/content/create/flags";
 import { isAiDraftsKeptEnabled } from "@/lib/aiDrafts/flags";
 import { DRAFT_PAIRS_KEPT } from "@/lib/types/aiDraft";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
@@ -46,6 +47,8 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * need both switches), and that they go 400 days after last use (LOOP_RULES.inputsDays); the counts
  * only page shows Where it is kept for either line. With drafts kept (AI_DRAFTS_KEPT_ENABLED, Work
  * task 56, `draftsKept`), both layouts say which drafts are kept beside the team's version and how.
+ * With article learning (BLOG_EDITS_LEARNING_ENABLED, Work task 55, `articleLearning`), both point
+ * to Your brand's section on what is learned from changed articles.
  */
 
 /** Where it is kept's line while Vizzy's weekly counts are on (VIZZY_TRACE_ENABLED). */
@@ -65,10 +68,13 @@ export default function WhatYouGrowLearnedHelp({
   loopsRetro = isLoopsRetroOn(),
   stampInputs = isStampInputsEnabled(),
   introLearning = isIntroLearningOn(),
+  articleLearning = isArticleLearningOn(),
   draftsKept = isAiDraftsKeptEnabled(),
-}: HelpBodyProps & { introLearning?: boolean; draftsKept?: boolean } = {}) {
+}: HelpBodyProps & { introLearning?: boolean; articleLearning?: boolean; draftsKept?: boolean } = {}) {
   if (!imageVersions && loops)
-    return <CountsOnly vizzyTrace={vizzyTrace} loopsRetro={loopsRetro} stampInputs={stampInputs} introLearning={introLearning} draftsKept={draftsKept} />;
+    return (
+      <CountsOnly vizzyTrace={vizzyTrace} loopsRetro={loopsRetro} stampInputs={stampInputs} introLearning={introLearning} articleLearning={articleLearning} draftsKept={draftsKept} />
+    );
   const labels = (direction: "down" | "up") => VOTE_REASONS.image[direction].map((r) => r.label);
   const down = labels("down");
   const up = labels("up");
@@ -215,6 +221,7 @@ export default function WhatYouGrowLearnedHelp({
       </P>
 
       {introLearning ? <IntrosLearned /> : null}
+      {articleLearning ? <ArticlesLearned /> : null}
       {draftsKept ? <DraftsKept /> : null}
 
       <H2 id="where-it-is-kept">Where it is kept</H2>
@@ -330,6 +337,22 @@ function IntrosLearned() {
   );
 }
 
+/** Article learning (Work task 55): a short pointer to its own section on the Your brand page. */
+function ArticlesLearned() {
+  return (
+    <>
+      <H2 id="articles">Articles you change</H2>
+      <P>
+        Vizzy also learns rules for blog articles from what your team keeps changing in their drafts before approving them, reading
+        only the passages that changed, with people&apos;s names, links and figures taken out first. It looks for nothing in
+        particular, and keeps a rule only when at least {LOOP_RULES.learningPairs} changed articles show it. The rules show on{" "}
+        <Open href="/admin/brand-kit/voice#learned-articles">Brand › Brand voice</Open>, with the same Undo, Forget, Pause and check
+        as image looks. See <Open href="/help/your-brand#learned-articles">Your brand</Open>.
+      </P>
+    </>
+  );
+}
+
 /** Drafts kept (Work task 56): which AI drafts are kept beside the version the team used, and what is noted. */
 function DraftsKept() {
   return (
@@ -371,12 +394,14 @@ function CountsOnly({
   loopsRetro,
   stampInputs,
   introLearning,
+  articleLearning,
   draftsKept,
 }: {
   vizzyTrace: boolean;
   loopsRetro: boolean;
   stampInputs: boolean;
   introLearning: boolean;
+  articleLearning: boolean;
   draftsKept: boolean;
 }) {
   return (
@@ -389,6 +414,7 @@ function CountsOnly({
       <Meta items={["About 2 minutes to read", "Anyone on your team", "Admins change it"]} />
       <CountsAcrossBrands holdback={false} loopsRetro={loopsRetro} />
       {introLearning ? <IntrosLearned /> : null}
+      {articleLearning ? <ArticlesLearned /> : null}
       {draftsKept ? <DraftsKept /> : null}
       {vizzyTrace || stampInputs ? (
         <>

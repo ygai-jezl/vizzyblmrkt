@@ -96,3 +96,23 @@ describe("POST /api/admin/loops/learned", () => {
     expect(await r.json()).toEqual({ error: "words_removed", message: "The rules before these were forgotten, so there is nothing to go back to." });
   });
 });
+
+describe("the article loop (BLOG_EDITS_LEARNING_ENABLED)", () => {
+  const A = expect.objectContaining({ loop: "article", kind: "blog_write" });
+  const articlesOn = () => {
+    for (const sw of ["CONTENT_AI_ORIGINALS_ENABLED", "LOOPS_ENABLED", "BLOG_EDITS_LEARNING_ENABLED"]) vi.stubEnv(sw, "true");
+  };
+
+  it("gives its card and runs its actions on its own scope, only with its own switch on", async () => {
+    expect((await get("article")).status).toBe(404);
+    expect((await post({ op: "undo", scope: "article" }, { loop: "article" })).status).toBe(404);
+    articlesOn();
+    expect((await get("article")).status).toBe(200);
+    expect(views.editLearnedView).toHaveBeenCalledWith(admin, A);
+    await post({ op: "undo", scope: "article" }, { loop: "article" });
+    expect(actions.undoEditRules).toHaveBeenCalledWith(admin, A, "article");
+    // Another loop's scope is refused, either way round.
+    expect((await post({ op: "undo", scope: S }, { loop: "article" })).status).toBe(400);
+    expect((await post({ op: "undo", scope: "article" })).status).toBe(400);
+  });
+});

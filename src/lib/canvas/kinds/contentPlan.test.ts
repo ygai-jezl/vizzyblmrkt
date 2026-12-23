@@ -11,6 +11,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import type { ContentGraph, ContentNode } from "@/lib/types/contentPlan";
 import { authorContentPlanDraft, type ContentPlanDeps } from "./contentPlan";
 import { textMark } from "@/lib/content/blog/brief";
+import { seedBrand } from "@/lib/newsletter/testing/seed";
 
 /** The canvas route's stamp with LOOPS_ENABLED off (learning loops step 5). */
 const LOOPS_OFF = { unstamped: "loops_off" } as const;
@@ -82,6 +83,23 @@ describe("content_plan canvas kind", () => {
     expect(nodes.filter((n) => n.type === "spoke").every((n) => n.status === "empty")).toBe(true);
     expect(nodes.some((n) => n.status === "approved")).toBe(false);
     expect(generate).toHaveBeenCalledTimes(1);
+  });
+
+  it("drafts a newsletter into the brand's one newsletter while its switch is on (Work task 57)", async () => {
+    const db = world();
+    seedBrand(db, "ten_A", { newsletterId: "ws_nl" });
+    db.seed("workspaces", "ws_nl", { tenantId: "ten_A", name: "Plate weekly", kind: "newsletter", createdAt: "2026-09-01T00:00:00.000Z" });
+    const input = { scope: { workspaceId: "ws1" }, intake };
+    // Off: where it was asked for, as before.
+    expect(await authorContentPlanDraft({ ctx, input, made: LOOPS_OFF, brief: "" }, deps(db))).toMatchObject({ ok: true });
+    expect(plans(db)).toHaveLength(1);
+    vi.stubEnv("NEWSLETTER_ONE_PER_BRAND_ENABLED", "true");
+    const r = await authorContentPlanDraft({ ctx, input, made: LOOPS_OFF, brief: "" }, deps(db));
+    if (!r.ok) throw new Error("expected a draft");
+    expect(r.url).toBe(`/admin/workspace/ws_nl/create/${r.id}`);
+    expect(r.summary).toContain("in Plate weekly");
+    expect(plans(db)).toHaveLength(1);
+    expect(db.dump("workspaces/ws_nl/content_plans")).toHaveLength(1);
   });
 
   it("refuses eBooks (they're written in the studio) and bad intakes", async () => {

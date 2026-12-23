@@ -92,9 +92,10 @@ const SENT_LOOKBACK = 200;
 export async function loadThisWeek(
   ctx: TenantContext,
   ws: Pick<Workspace, "id">,
-  deps: NewsletterApiDeps & { db?: FirestoreLike; clock?: () => Date } = {},
+  deps: NewsletterApiDeps & { db?: FirestoreLike; clock?: () => Date; view?: NewsletterView } = {},
 ): Promise<ThisWeekView | null> {
-  const got = await getNewsletter(ctx, deps);
+  // A caller that has read the newsletter already passes it, so Mailchimp is asked once.
+  const got = deps.view ? { status: 200, body: deps.view } : await getNewsletter(ctx, deps);
   if (got.status !== 200) return null;
   const view = got.body as NewsletterView;
   const nl = view.newsletter;

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { copyRaiseDoc, createRaiseDoc, deleteRaiseDoc, exportRaiseDoc, readRaiseDoc, saveRaiseVersion, saveScript, type NewDeck } from "./store";
 import { ACME, FERNHILL, NOW, block, preSeedSlides, slide } from "./testing/fixtures";
+import { CLEAN_LOOK } from "./looks";
 import { RAISE_DOC_LIMITS, parseRaiseDoc, type PitchScript, type RaiseDoc } from "./types";
 
 /** Pitch scripts kept on their deck (RAISE_SCRIPTS_ENABLED): saveScript and what a deck's other paths do with them. */
@@ -110,7 +111,7 @@ describe("a deck's other paths and its scripts", () => {
   it("leaves them out of a fund's copy", async () => {
     const doc = await made();
     await saveScript(ACME, doc.id, script(), { db });
-    const r = await copyRaiseDoc(ACME, doc.id, { fund: "Meadow Seed Fund", by: "usr_admin" }, { db });
+    const r = await copyRaiseDoc(ACME, doc.id, { fund: "Meadow Seed Fund", look: CLEAN_LOOK, by: "usr_admin" }, { db });
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.value.scripts).toBeUndefined();
   });

@@ -61,6 +61,8 @@ const WRITTEN_IN_BRAND_LANGUAGE: Record<string, string> = {
   // A deck is written in its own language (RAISE_DECK_LANGUAGES_ENABLED), the brand's by default.
   "raise.deck_draft": "lib/raise/docs/draft.ts",
   "raise.deck_revise": "lib/raise/docs/rewrite.ts",
+  // A pitch script is written in its deck's language (RAISE_SCRIPTS_ENABLED).
+  "raise.pitch_script": "lib/raise/docs/scripts.ts",
 };
 
 const IMAGE_BRIEF = "briefs the image model, which paints no words";

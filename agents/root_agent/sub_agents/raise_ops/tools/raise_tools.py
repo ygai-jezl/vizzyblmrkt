@@ -14,7 +14,7 @@ from . import raise_client as client
 from . import shortlist_client as _shortlist_client
 from ...lifecycle_ops.tools import company_fields_client as _companies_client
 from ...lifecycle_ops.tools import people_fields_client as _fields_client
-from ..instruction_builder import applications_on, reasons_on, room_on, room_questions_on, shortlist_on
+from ..instruction_builder import applications_on, reasons_on, room_on, room_questions_on, scripts_on, shortlist_on
 
 
 def _state(tool_context: ToolContext) -> dict:
@@ -24,6 +24,7 @@ def _state(tool_context: ToolContext) -> dict:
 # What investors said is off for this brand (RAISE_REASONS_ENABLED off, or no Raise kit): the field
 # tools Raise Ops borrows from Lifecycle Ops answer this instead of reading or proposing.
 _REASONS_OFF = {"status": "unavailable", "message": "What investors said isn't switched on for this brand yet."}
+_SCRIPTS_OFF = {"status": "unavailable", "message": "Pitch scripts aren't switched on for this brand yet."}
 
 
 def draft_raise_doc(audience: str, tool_context: ToolContext, stage: str = "", title: str = "", brief: str = "", language: str = "") -> dict:
@@ -138,6 +139,7 @@ def revise_raise_doc(
     note: str = "",
     version: int = 0,
     doc_id: str = "",
+    minutes: int = 0,
 ) -> dict:
     """Make ONE change to a deck and save it as a new draft version. Read the deck with
     get_raise_doc first and pass the version you read; slides are named by their number in it.
@@ -150,11 +152,12 @@ def revise_raise_doc(
             said in this chat), "refresh_numbers" (YouGrow's numbers again, as of now) or
             "tool_wanted" (the tool a person says a missing number lives in, kept on the slide's
             Need for it) or "look" (the deck's look, one of get_raise_doc's `looks`; the slides
-            stay as they are).
+            stay as they are) or, when pitch scripts are on, "script" (a pitch script of
+            `minutes` from the deck's newest version, kept on the deck; no new version).
         slide: The slide's number in the version read.
         after: "add" only: the slide the new one follows (0 = first).
         to: "move" only: the slide's new place.
-        ask: "rewrite", "notes" or "add": what the person wants, in their words.
+        ask: "rewrite", "notes", "add" or "script": what the person wants, in their words.
         section: "add" only: cover, problem, solution, product, traction, why_now, market,
             competition, business_model, go_to_market, team, ask, sales, use_of_funds or repayment.
         layout: "layout" (or "add"): cover, statement, three_points, big_number, chart, compare,
@@ -195,12 +198,18 @@ def revise_raise_doc(
         version: The version you read with get_raise_doc. Needed for every change except
             "refresh_numbers".
         doc_id: The deck's id. Leave empty for the deck on screen, else the newest.
+        minutes: "script" only: 1 or 3.
 
     Returns:
         The same as draft_raise_doc, with the new version.
         With `capNotice`, the cap table couldn't be read, so this went through unchecked:
         tell the person in its words, every time.
     """
+    if change == "script":
+        state = _state(tool_context)
+        if not scripts_on(state):
+            return dict(_SCRIPTS_OFF)
+        return client.write_script(state, minutes, ask, doc_id)
     op = client.build_op(
         change, slide, after, to, ask, section, layout, meaning, weeks, launch, name, value, unit, currency, per, source_note, quote,
         months=months, days=days, product=product, about=about, period=period, none=none,

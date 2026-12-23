@@ -116,6 +116,18 @@ _ERRORS = {
     **_cap_words("that", "decks"),
 }
 
+# A pitch script's own words (RAISE_SCRIPTS_ENABLED).
+_SCRIPTS_OFF = "Pitch scripts aren't switched on in this environment yet."
+_SCRIPT_ERRORS = {
+    **_ERRORS,
+    "unavailable": _SCRIPTS_OFF,
+    "http_404": _SCRIPTS_OFF,
+    "forbidden": "Only an admin can write a pitch script.",
+    "not_written": "I couldn't write the script just now. Please try again in a minute.",
+    "deck_full": "This deck is too full to keep a script as well. Offer to copy it with copy_raise_doc_for_fund and write the script there",
+    "rate_limited": "I've written several scripts just now. Please try again in a few minutes.",
+}
+
 # The FAQ's own words (What investors said).
 _REASONS_OFF = "What investors said isn't switched on in this environment yet."
 _FAQ_ERRORS = {
@@ -488,6 +500,28 @@ def revise(state: "dict | None", op: "dict | None", note: str = "", version: int
         payload["note"] = note.strip()[:200]
     status_code, body_text = _request("POST", base + CANVAS_PATH, token, payload)
     return parse_author_response(status_code, body_text)
+
+
+def write_script(state: "dict | None", minutes: int = 0, ask: str = "", doc_id: str = "") -> dict:
+    """A deck's pitch script (RAISE_SCRIPTS_ENABLED): 1 or 3 minutes, from its newest version, kept on the deck."""
+    if minutes not in (1, 3):
+        return {"status": "needs_minutes", "message": "Say how long the script is: 1 or 3 minutes."}
+    got = _base_and_token(state)
+    if isinstance(got, dict):
+        return got
+    base, token = got
+    payload: dict = {"kind": "raise_deck", "action": "save_draft", "mode": "script", "minutes": int(minutes)}
+    wanted = _doc_id(state, doc_id)
+    if wanted:
+        payload["scope"] = {"kind": "raise_deck", "docId": wanted}
+    said = (ask or "").strip()[:300]
+    if said:
+        payload["ask"] = said
+    status_code, body_text = _request("POST", base + CANVAS_PATH, token, payload)
+    body = _json(body_text)
+    if 200 <= status_code < 300 and body.get("ok"):
+        return parse_author_response(status_code, body_text)
+    return error_result(status_code, body, _SCRIPT_ERRORS)
 
 
 _DOC_ID = re.compile(r"^rd_[a-z0-9]{12}$")

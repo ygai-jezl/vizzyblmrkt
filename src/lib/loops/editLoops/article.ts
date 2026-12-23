@@ -1,12 +1,10 @@
 import { forTenant } from "@/lib/tenant";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { getContentPlan } from "@/lib/tenant/workspaceContent";
-import { readBrandMap } from "@/lib/brandMap/store";
-import { isBrandMapEnabled } from "@/lib/brandMap/flags";
-import { isMapSaved, type BrandMap } from "@/lib/types/brandMap";
 import type { AiOriginalDoc } from "@/lib/types/aiOriginal";
 import { isArticleLearningOn } from "@/lib/content/create/flags";
 import { LEARN_MIN_WORDS, PAIRS_READ_MAX } from "@/lib/raise/said/introPairs";
+import { brandMapOf, brandTermsOf } from "./brandTerms";
 import { ARTICLE_FACTS } from "./facts";
 import { articleNames, articleNamesSomeone, changedPassages, shownArticle, type ArticleNames, type ArticlePassage } from "./articleText";
 import type { EditEvidence, EditLoop, EditPair, PreparedPairs } from "./types";
@@ -39,29 +37,6 @@ function pairOf(doc: AiOriginalDoc | null): ArticlePair | null {
 async function readChangedArticles(ctx: TenantContext, db?: FirestoreLike): Promise<ArticlePair[]> {
   const docs = await forTenant(ctx, db).aiOriginals.find({ where: [], orderBy: [["articlePairedAt", "desc"]], limit: PAIRS_READ_MAX });
   return docs.map(pairOf).filter((p): p is ArticlePair => p !== null && p.wordsChanged > 0);
-}
-
-/** Every name on the brand map: the brand, its products and other names with their spellings, its subjects, and the words it says instead of others. */
-function brandTermsOf(map: BrandMap | null): string[] {
-  if (!map) return [];
-  return [
-    map.identity.name,
-    map.identity.category,
-    ...map.identity.avoid.flatMap((a) => [a.term, a.useInstead]),
-    ...map.names.flatMap((n) => [n.name, ...n.aliases]),
-    ...map.subjects.map((s) => s.name),
-  ].filter((t) => t && t.trim());
-}
-
-/**
- * The brand's saved map, as an article is written from it (decidedBrandMap), except that a failed
- * read throws: without the map the brand's own names would read as names, and a rule that holds
- * them would be refused and remembered, when the learner should only try again.
- */
-async function brandMapOf(ctx: TenantContext, db?: FirestoreLike): Promise<BrandMap | null> {
-  if (!isBrandMapEnabled()) return null;
-  const read = await readBrandMap(ctx, db);
-  return read.state === "ok" && isMapSaved(read.map) ? read.map : null;
 }
 
 /** Each pair's author, from its plan's brief (the byline); null for a pair whose plan is gone, which is left out. A failed read throws, so the learner tries again. */

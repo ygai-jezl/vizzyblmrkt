@@ -202,10 +202,10 @@ export function articleNamesSomeone(text: string, names: ArticleNames): boolean 
 /**
  * One article's changed passages as the model sees them, numbered on both sides so a passage
  * lines up with its own, "(nothing)" where one side is empty. Passages go in order while each side
- * stays within LOOP_RULES.articleShownChars; the first is cut short to fit when it alone is longer.
+ * stays within `max` (LOOP_RULES.articleShownChars for an article); the first is cut short to fit
+ * when it alone is longer. The What's new loop shows a draft's changed lines the same way.
  */
-export function shownArticle(passages: readonly ArticlePassage[], names: ArticleNames): ShownPair {
-  const max = LOOP_RULES.articleShownChars;
+export function shownArticle(passages: readonly ArticlePassage[], names: ArticleNames, max: number = LOOP_RULES.articleShownChars): ShownPair {
   const draft: string[] = [];
   const sent: string[] = [];
   let a = 0;

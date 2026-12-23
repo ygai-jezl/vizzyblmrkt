@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Made } from "./loopStamp";
 
 /**
  * What's new from pull requests (Work task 39): a product's own setting, kept on its connection
@@ -178,6 +179,12 @@ export interface WhatsNewDraft {
   left: WhatsNewDraftLeft;
   /** The prompts and model that made it, or null when no model wrote anything. */
   made: { promptIds: string[]; model: string } | null;
+  /**
+   * The learning loops' stamp of the lines (Work task 55): which version of what was learned wrote
+   * them, and on which side of the 1 in 20 held back, or why it has none. Approving counts it once,
+   * kept or edited. Left out on drafts made before it was kept, and when no model wrote anything.
+   */
+  stamp?: Made | null;
   createdAt: string;
   /** A user id, or "vizzy". */
   createdBy: string;

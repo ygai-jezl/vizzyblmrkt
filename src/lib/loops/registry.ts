@@ -230,8 +230,15 @@ export type IntroScope = (typeof INTRO_SCOPES)[number];
  */
 export const ARTICLE_SCOPES = ["article"] as const;
 
-/** Every scope a learner writes versions for: the image looks, the intro rules and the article learnings. */
-export const LEARNING_SCOPES: readonly string[] = [...IMAGE_STYLE_SCOPES, ...INTRO_SCOPES, ...ARTICLE_SCOPES];
+/**
+ * Where What's new lines learn (Work task 55): one scope across the brand's products, a
+ * learned_pattern_versions channel holding up to LOOP_RULES.ruleItems learnings from how the team
+ * changed the lines of approved What's new drafts.
+ */
+export const WHATS_NEW_SCOPES = ["whats_new.line"] as const;
+
+/** Every scope a learner writes versions for: the image looks, the intro rules, and the article and What's new learnings. */
+export const LEARNING_SCOPES: readonly string[] = [...IMAGE_STYLE_SCOPES, ...INTRO_SCOPES, ...ARTICLE_SCOPES, ...WHATS_NEW_SCOPES];
 
 const IMAGES_BY = "2027-01-31";
 const POSTS_BY = "2027-03-31";
@@ -316,10 +323,7 @@ export const LOOPS = {
     EDITS_LATER,
   ),
   raise_intro: learns("RAISE_INTRO_LEARNING_ENABLED", "edits", INTRO_SCOPES),
-  whats_new: gap(
-    "Each What's new draft keeps the AI's sorting and lines beside the pull requests your team ticked in or out and the lines they changed, but the next draft learns nothing from those changes yet.",
-    "2027-06-15",
-  ),
+  whats_new: learns("WHATS_NEW_LEARNING_ENABLED", "edits", WHATS_NEW_SCOPES),
   voice_insights: none("It sums up what one person said in a voice chat, in their own words, and learning from it would carry one person's words into another person's summary."),
   paste_fields: none("It only asks: a column it thinks matches one of your fields is shown as a question, and the admin picks the field or a new one before anything is added."),
   publisher_site: none("It copies a publisher's feed file through Google when its site turns our reader away, the same addresses in and nothing chosen."),
@@ -508,6 +512,8 @@ export const LOOP_RULES = {
   editPairs: 12,
   /** Each side of an article's changed passages shown to the learner fits in 1,600 characters, so 12 articles fit one call. */
   articleShownChars: 1600,
+  /** Each side of a What's new draft's changed lines shown to the learner fits in 1,200 characters, about three lines, so 12 drafts fit one call. */
+  whatsNewShownChars: 1200,
   /** A learning from edits stands only when at least 2 of the drafts shown bear it out, so one odd edit never becomes a rule. */
   learningPairs: 2,
   /** A learned rule fits in 200 characters, so each one stays a short instruction a person can read at a glance. */

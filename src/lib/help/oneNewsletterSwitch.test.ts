@@ -4,7 +4,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { HELP_BODIES } from "@/components/help/bodies";
 import { docToMarkdown } from "@/lib/developers/markdown";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
-import { CARD_WORDS, SETTINGS_WORDS, THIS_WEEK_WORDS, issueSendError, newsletterError } from "@/lib/newsletter/words";
+import {
+  CARD_WORDS,
+  CREATE_WORDS,
+  LAUNCH_WORDS,
+  PRODUCT_WORDS,
+  SETTINGS_WORDS,
+  THIS_WEEK_WORDS,
+  issueSendError,
+  newsletterError,
+} from "@/lib/newsletter/words";
+import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
 import { broadcastErrorText } from "@/lib/email/broadcastErrors";
 
 /**
@@ -88,6 +98,67 @@ describe("the one newsletter on the help pages", { timeout: 30_000 }, () => {
       expect(dashesIn(line), line).toEqual([]);
       expect(aiTellsIn(line), line).toEqual([]);
     }
+  });
+
+  it("on: Create, a launch's End step, a product and Vizzy point to the newsletter", () => {
+    vi.stubEnv("NEWSLETTER_ONE_PER_BRAND_ENABLED", "true");
+    vi.stubEnv("NEWSLETTER_WHATS_NEW_ENABLED", "true");
+    vi.stubEnv("LAUNCH_IDEAS_ENABLED", "true");
+    vi.stubEnv("LAUNCH_SITE_SIGNUPS_ENABLED", "true");
+    const write = md("write-and-schedule");
+    expect(write).toContain(CREATE_WORDS.elsewhere("Acme weekly"));
+    expect(write).toContain(`**${LAUNCH_WORDS.addTo("Acme weekly")}**`);
+    expect(write).toContain(LAUNCH_WORDS.listed("Acme weekly"));
+    expect(write).toContain(LAUNCH_WORDS.notListed("Acme weekly"));
+    expect(write).toContain(`**${LAUNCH_WORDS.subscribeTo("Acme weekly")}**`);
+    expect(write).not.toContain(LAUNCH_WORDS.addToWeekly);
+    expect(write).toContain("Who gets our newsletter?");
+    expect(write).toContain("A newsletter Vizzy drafts goes into your newsletter.");
+
+    const whatsNew = md("whats-new-from-pull-requests");
+    expect(whatsNew).toContain(PRODUCT_WORDS.goesInto("Acme weekly", "What's new"));
+    expect(whatsNew).toContain(PRODUCT_WORDS.notTicked("Acme weekly"));
+    expect(whatsNew).toContain(LAUNCH_WORDS.whatsNewMoved("Acme weekly"));
+    expect(whatsNew).not.toContain(WHATS_NEW_WORDS.intoNewsletter);
+    expect(whatsNew).not.toContain("the Weekly page");
+
+    const launch = md("launch-and-waitlist");
+    expect(launch).toContain("Then tick its list in your newsletter's Settings.");
+    expect(launch).toContain("Which products go into your newsletter is chosen in its Settings");
+
+    const site = md("newsletter-from-your-site");
+    expect(site).toContain(`**${LAUNCH_WORDS.addTo("Acme weekly")}**`);
+    expect(site).toContain(SETTINGS_WORDS.siteSignups);
+
+    const product = md("connect-your-product");
+    expect(product).toContain("Your newsletter's Settings choose which products go in, and the section's heading.");
+
+    for (const line of [write, whatsNew, launch, site, product].flatMap((t) => t.split("\n"))) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+  });
+
+  it("off: a launch's product is not what the newsletter takes, and the old words stay", () => {
+    vi.stubEnv("NEWSLETTER_WHATS_NEW_ENABLED", "true");
+    vi.stubEnv("LAUNCH_IDEAS_ENABLED", "true");
+    vi.stubEnv("LAUNCH_SITE_SIGNUPS_ENABLED", "true");
+    const whatsNew = md("whats-new-from-pull-requests");
+    expect(whatsNew).toContain(WHATS_NEW_WORDS.intoNewsletter);
+    expect(whatsNew).toContain("The newsletter itself takes What's new from the product picked when you write it");
+    expect(whatsNew).not.toContain("That newsletter takes What's new from the product the waitlist was handed off to");
+    expect(whatsNew).not.toContain(PRODUCT_WORDS.notTicked("Acme weekly"));
+
+    const launch = md("launch-and-waitlist");
+    expect(launch).toContain("is picked when you write it");
+    expect(launch).not.toContain("Its weekly newsletter takes What's new from that product");
+    expect(launch).not.toContain("Then tick its list in your newsletter's Settings.");
+
+    const write = md("write-and-schedule");
+    expect(write).toContain(`**${LAUNCH_WORDS.addToWeekly}**`);
+    expect(write).not.toContain(CREATE_WORDS.elsewhere("Acme weekly"));
+    expect(md("newsletter-from-your-site")).toContain(`**${LAUNCH_WORDS.addToWeekly}**`);
+    expect(md("connect-your-product")).not.toContain("Your newsletter's Settings choose");
   });
 
   it("off: neither page mentions it", () => {

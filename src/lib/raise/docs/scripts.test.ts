@@ -20,7 +20,7 @@ function deckSlides(): Slide[] {
   ];
 }
 
-const doc = (over: Partial<RaiseDoc> = {}): RaiseDoc =>
+const deckDoc = (over: Partial<RaiseDoc> = {}): RaiseDoc =>
   ({
     id: "rd_aaaaaaaaaaaa",
     tenantId: "ten_acme",
@@ -49,7 +49,7 @@ const answer = (parts: Array<{ key: string; text: string; slides?: number[] }>) 
 
 describe("the deck as the prompt reads it", () => {
   it("names each number with a figure by an N ref, in the slides and in its own line", () => {
-    const d = deckForScript(doc(), NOW);
+    const d = deckForScript(deckDoc(), NOW);
     expect([...d.refs.keys()]).toEqual(["N1", "N2"]);
     expect(d.refs.get("N1")!.id).toBe("mb_signups1");
     expect(d.slides).toContain("Slide 3 (Traction): {{N1}} people joined in 10 weeks");
@@ -58,27 +58,27 @@ describe("the deck as the prompt reads it", () => {
   });
 
   it("fences the deck's words and keeps the figures its words state", () => {
-    const d = deckForScript(doc(), NOW);
+    const d = deckForScript(deckDoc(), NOW);
     expect(d.slides).not.toMatch(/[<>]/);
     expect(d.facts.join("\n")).toContain("$500,000");
     expect(d.facts.join("\n")).toContain("1,240 people joined in 10 weeks");
   });
 
   it("writes the prompt for each length, with the version and the ask fenced", () => {
-    const one = scriptPrompt(doc(), { minutes: 1, ask: "Lead with the <shops>" }, "Acme", NOW);
+    const one = scriptPrompt(deckDoc(), { minutes: 1, ask: "Lead with the <shops>" }, "Acme", NOW);
     expect(one).toContain("130 to 160 words, in 3 to 5 parts");
     expect(one).toContain("version 4");
     expect(one).toContain("Lead with the shops");
     expect(one).not.toContain("<shops>");
     expect(one).toContain('"Acme"');
-    expect(scriptPrompt(doc(), { minutes: 3 }, "Acme", NOW)).toContain("400 to 470 words, in 6 to 9 parts");
-    expect(scriptPrompt(doc(), { minutes: 3 }, null, NOW)).toContain("<ask>\n(none)\n</ask>");
+    expect(scriptPrompt(deckDoc(), { minutes: 3 }, "Acme", NOW)).toContain("400 to 470 words, in 6 to 9 parts");
+    expect(scriptPrompt(deckDoc(), { minutes: 3 }, null, NOW)).toContain("<ask>\n(none)\n</ask>");
   });
 
   it("asks a deck in another language for its scripts in that language", () => {
-    const fr = scriptPrompt(doc({ language: "fr" }), { minutes: 1 }, "Acme", NOW);
+    const fr = scriptPrompt(deckDoc({ language: "fr" }), { minutes: 1 }, "Acme", NOW);
     expect(fr).toContain("all in French, the deck's language");
-    expect(scriptPrompt(doc(), { minutes: 1 }, "Acme", NOW)).toContain("in plain English");
+    expect(scriptPrompt(deckDoc(), { minutes: 1 }, "Acme", NOW)).toContain("in plain English");
   });
 });
 
@@ -90,7 +90,7 @@ describe("cleaning the answer", () => {
         { key: "proof", text: "{{N1}} people joined in {{N1:period}}.", slides: [3, 3, 9] },
         { key: "ask", text: "We are raising $500,000 to reach 1,000 shops.", slides: [4] },
       ]),
-      doc(),
+      deckDoc(),
       NOW,
     )!;
     expect(r.parts.map((p) => p.key)).toEqual(["hook", "proof", "ask"]);
@@ -107,7 +107,7 @@ describe("cleaning the answer", () => {
         { key: "proof", text: "{{N1}} people joined. {{N7}} paid last month. Growth is {{N2}}." },
         { key: "ask", text: "We are raising $500,000. That buys {{b1}} more months." },
       ]),
-      doc(),
+      deckDoc(),
       NOW,
     )!;
     expect(r.parts.map((p) => p.text)).toEqual(["Small shops lose a day a week. Owners love it.", "{{mb_signups1}} people joined. Growth is {{mb_growth01}}.", "We are raising $500,000."]);
@@ -115,17 +115,17 @@ describe("cleaning the answer", () => {
   });
 
   it("drops a part with an unknown key or no words left, and gives up with fewer than two parts", () => {
-    expect(scriptFromAnswer(answer([{ key: "hook", text: "Shops lose Sundays." }, { key: "joke", text: "A shop walks into a bar." }]), doc(), NOW)).toBeNull();
-    expect(scriptFromAnswer(answer([{ key: "hook", text: "Shops lose Sundays." }, { key: "proof", text: "We grew 400%." }]), doc(), NOW)).toBeNull();
-    expect(scriptFromAnswer({ nope: true }, doc(), NOW)).toBeNull();
-    expect(scriptFromAnswer(null, doc(), NOW)).toBeNull();
+    expect(scriptFromAnswer(answer([{ key: "hook", text: "Shops lose Sundays." }, { key: "joke", text: "A shop walks into a bar." }]), deckDoc(), NOW)).toBeNull();
+    expect(scriptFromAnswer(answer([{ key: "hook", text: "Shops lose Sundays." }, { key: "proof", text: "We grew 400%." }]), deckDoc(), NOW)).toBeNull();
+    expect(scriptFromAnswer({ nope: true }, deckDoc(), NOW)).toBeNull();
+    expect(scriptFromAnswer(null, deckDoc(), NOW)).toBeNull();
   });
 
   it("checks figures in another language where they can be read, and lets them through where they can't", () => {
-    const fr = doc({ language: "fr", current: { title: "Acme", slides: [slide({ id: "sl_fr000001", section: "ask", headline: "Nous levons 500 000 €", notes: "" })] } });
+    const fr = deckDoc({ language: "fr", current: { title: "Acme", slides: [slide({ id: "sl_fr000001", section: "ask", headline: "Nous levons 500 000 €", notes: "" })] } });
     const r = scriptFromAnswer(answer([{ key: "hook", text: "Les boutiques perdent un dimanche." }, { key: "ask", text: "Nous levons 500 000 €. Nous avons 9 000 clients." }]), fr, NOW)!;
     expect(r.parts[1]!.text).toBe("Nous levons 500 000 €.");
-    const hi = doc({ language: "hi", current: { title: "Acme", slides: [slide({ id: "sl_hi000001", section: "ask", headline: "हम पैसे जुटा रहे हैं", notes: "" })] } });
+    const hi = deckDoc({ language: "hi", current: { title: "Acme", slides: [slide({ id: "sl_hi000001", section: "ask", headline: "हम पैसे जुटा रहे हैं", notes: "" })] } });
     const h = scriptFromAnswer(answer([{ key: "hook", text: "दुकानें रविवार खो देती हैं।" }, { key: "ask", text: "हमारे 9,000 ग्राहक हैं।" }]), hi, NOW)!;
     expect(h.parts[1]!.text).toBe("हमारे 9,000 ग्राहक हैं।");
   });

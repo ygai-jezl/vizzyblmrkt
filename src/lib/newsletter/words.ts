@@ -1,4 +1,5 @@
 import type { NewsletterSectionKind } from "@/lib/types/workspace";
+import { broadcastErrorText } from "@/lib/email/broadcastErrors";
 
 /**
  * The words on the newsletter's card and Settings (Work task 57), in one place so the help page
@@ -84,6 +85,66 @@ export const SECTION_WORDS: Record<NewsletterSectionKind, { label: string; line:
   whats_new: { label: "What's new", line: "The newest approved section from each product ticked here, word for word." },
   from_blog: { label: "From the blog", line: "Your newest published article, with a link." },
 };
+
+/** The words on the newsletter's This week page. */
+export const THIS_WEEK_WORDS = {
+  tab: "This week",
+  title: "This week",
+  issueTitle: "This week's issue",
+  none: "Not started. Write it and it opens with your sections in place.",
+  laidOut: "Laid out, not written yet. Open it to write it.",
+  openIt: "Open it",
+  openIssue: "Open the issue",
+  subject: "Subject line",
+  scheduleLabel: "Schedule for later",
+  scheduleHelp: "Leave it empty to send now.",
+  sendNow: "Send now",
+  schedule: "Schedule",
+  working: "Working",
+  cancel: "Cancel the schedule",
+  pickFuture: "Pick a future date and time.",
+  needSubject: "Write a subject line first.",
+  sent(when: string): string {
+    return `Sent ${when}.`;
+  },
+  onItsWay: "On its way now.",
+  scheduledFor(when: string): string {
+    return `Scheduled for ${when}. You can still change the issue until then: send or schedule again to use the new words.`;
+  },
+  whoTitle: "Who gets it",
+  sectionsTitle: "Sections",
+  changeInSettings: "Change them in Settings",
+  whatsNewTitle: "What's new from your products",
+  lastSent(subject: string, when: string): string {
+    return `Last issue sent: ${subject}, ${when}.`;
+  },
+  memberOnly: "Only a brand admin can send the newsletter. You can still write the issue.",
+} as const;
+
+/** What a failed send, schedule or cancel says on This week, by the API's error code. */
+export function issueSendError(code: string | null | undefined): string {
+  switch (code) {
+    case "already_sent":
+      return "This week's issue is already on its way. Reload the page to see it.";
+    case "issue_not_ready":
+      return "This week's issue isn't written yet. Open it and write it first.";
+    case "too_far_ahead":
+      return "Pick a time within the next year.";
+    case "already_sending":
+      return "It's already sending, so the schedule can't be cancelled.";
+    case "not_scheduled":
+      return "It isn't scheduled any more. Reload the page to see where it is.";
+    case "invalid_input":
+      return "Write a subject line, then try again.";
+    case "forbidden":
+      return "Only a brand admin can send the newsletter.";
+    case "no_newsletter":
+    case "broadcast_not_found":
+      return "This newsletter or its issue is gone. Reload the page.";
+    default:
+      return broadcastErrorText(code, "newsletter");
+  }
+}
 
 /** What a failed make or save says, by the API's error code. */
 export function newsletterError(code: string | undefined): string {

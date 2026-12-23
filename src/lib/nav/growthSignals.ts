@@ -5,6 +5,8 @@ import { forTenant } from "@/lib/tenant";
 import { getTenantById } from "@/lib/tenant/registry";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { isMapSaved } from "@/lib/types/brandMap";
+import { workspaceKind } from "@/lib/types/workspace";
+import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
 import type { Tenant } from "@/lib/types/tenant";
 import type { GrowthSignals, SetupSignals } from "./growth";
 
@@ -122,6 +124,7 @@ export async function loadGrowthSignals(
     signups: verified === null || unverified === null ? null : verified + unverified,
     workspaces: activeWorkspaces.length,
     firstWorkspaceId: activeWorkspaces[0]?.id ?? null,
+    ...(isOneNewsletterEnabled() ? { newsletterWorkspaceId: activeWorkspaces.find((w) => workspaceKind(w) === "newsletter")?.id ?? null } : {}),
     postsScheduled: posts,
     newslettersSent: newsletters,
     lifecycle: opts.lifecycle,

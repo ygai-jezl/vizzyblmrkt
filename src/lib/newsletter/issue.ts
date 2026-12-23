@@ -24,10 +24,15 @@ export function issueWeek(now: Date): string {
 /** The week's plan id in the newsletter. Pure. */
 export const issuePlanId = (week: string) => `issue_${week}`;
 
+/** The week in words, such as "week of 21 Dec 2026". Pure. */
+export function weekOf(week: string): string {
+  const [y, m, d] = week.split("-").map(Number) as [number, number, number];
+  return `week of ${d} ${MONTHS[m - 1]} ${y}`;
+}
+
 /** The week's plan name, such as "Acme weekly, week of 21 Dec 2026". Pure. */
 export function issueName(newsletterName: string, week: string): string {
-  const [y, m, d] = week.split("-").map(Number) as [number, number, number];
-  return `${newsletterName.trim().slice(0, 150)}, week of ${d} ${MONTHS[m - 1]} ${y}`;
+  return `${newsletterName.trim().slice(0, 150)}, ${weekOf(week)}`;
 }
 
 /** Where a plan's canvas opens. Pure. */

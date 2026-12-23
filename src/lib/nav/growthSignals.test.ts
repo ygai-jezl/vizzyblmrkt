@@ -149,6 +149,18 @@ describe("loadGrowthSignals for Built with Base44", () => {
   afterEach(() => vi.unstubAllEnvs());
   const setup = { emailStyle: false, brandMap: true };
 
+  it("names the brand's newsletter only while its switch is on (Work task 57)", async () => {
+    const db = new FakeFirestore();
+    seed(db);
+    db.seed("workspaces", "ws_nl", { tenantId: "ten_A", name: "Acme weekly", kind: "newsletter", createdAt: "2026-09-01T00:00:00Z" });
+    db.seed("workspaces", "ws_nl_b", { tenantId: "ten_B", name: "Other weekly", kind: "newsletter", createdAt: "2026-09-05T00:00:00Z" });
+    expect(await loadGrowthSignals(ctx, { lifecycle: false }, db)).not.toHaveProperty("newsletterWorkspaceId");
+    vi.stubEnv("NEWSLETTER_ONE_PER_BRAND_ENABLED", "true");
+    expect((await loadGrowthSignals(ctx, { lifecycle: false }, db)).newsletterWorkspaceId).toBe("ws_nl");
+    db.seed("workspaces", "ws_nl", { ...(db.raw("workspaces", "ws_nl") as object), archivedAt: "2026-12-01T00:00:00Z" });
+    expect((await loadGrowthSignals(ctx, { lifecycle: false }, db)).newsletterWorkspaceId).toBeNull();
+  });
+
   it("adds nothing while the switch is off", async () => {
     const db = new FakeFirestore();
     seed(db);

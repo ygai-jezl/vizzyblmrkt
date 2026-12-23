@@ -1,0 +1,137 @@
+import { describe, expect, it } from "vitest";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import type { TenantContext } from "@/lib/tenant/types";
+import { ContentPlanSchema } from "@/lib/types/contentPlan";
+import { issueBroadcastOf, issueStateOf, lastSentOf, loadThisWeek, whatsNewProductsOf } from "./thisWeek";
+import { normalizeNewsletterSettings } from "./settings";
+import { seedNewsletter, seedProgramme } from "./testing/seed";
+import { THIS_WEEK_WORDS, issueSendError } from "./words";
+import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
+
+const ctxA: TenantContext = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "usr_a", role: "admin" } as TenantContext;
+const CLOCK = () => new Date("2026-12-23T10:00:00.000Z");
+const PLAN_ID = "issue_2026-12-21";
+
+function plan(id: string, body: string, status = "generated") {
+  return ContentPlanSchema.parse({
+    id,
+    tenantId: "ten_A",
+    workspaceId: "ws_nl",
+    name: "Acme weekly, week of 21 Dec 2026",
+    strategy: { objective: "newsletter_signups" },
+    scope: {},
+    knowledge: {},
+    topology: { hubChannel: "newsletter" },
+    graph: { nodes: [{ id: "hub", type: "hub", channel: "newsletter", role: "Hub: Newsletter", position: { x: 0, y: 0 }, body, status }], edges: [] },
+    createdAt: "2026-12-21T09:00:00.000Z",
+    updatedAt: "2026-12-21T09:00:00.000Z",
+  });
+}
+
+const bc = (id: string, over: Record<string, unknown>) => ({
+  id,
+  audienceMode: "newsletter" as const,
+  newsletterId: "ws_nl",
+  subject: `Subject ${id}`,
+  status: "draft" as const,
+  sourcePlanId: PLAN_ID,
+  createdAt: "2026-12-21T10:00:00.000Z",
+  ...over,
+});
+
+describe("the This week page's states", () => {
+  it("says where this week's issue is: not started, laid out, or written", () => {
+    expect(issueStateOf(null, null)).toEqual({ kind: "none" });
+    expect(issueStateOf({ graph: { nodes: [], edges: [] } } as never, null)).toEqual({ kind: "none" });
+    expect(issueStateOf(plan(PLAN_ID, "", "empty"), null)).toEqual({ kind: "laid_out" });
+    expect(issueStateOf(plan(PLAN_ID, "x"), { subject: "Hi", snippet: "Hello" })).toEqual({ kind: "written", subject: "Hi", snippet: "Hello" });
+  });
+
+  it("finds this issue's broadcast and the last issue sent, from this newsletter only", () => {
+    const list = [
+      bc("b_old", { createdAt: "2026-12-21T08:00:00.000Z" }),
+      bc("b_new", { status: "scheduled", scheduledAt: "2026-12-24T09:00:00.000Z" }),
+      bc("b_launch", { audienceMode: "weekly", newsletterId: null }),
+      bc("b_other", { newsletterId: "ws_other", createdAt: "2026-12-22T00:00:00.000Z" }),
+      bc("b_sent1", { status: "sent", sentAt: "2026-12-07T09:00:00.000Z", sourcePlanId: "issue_2026-12-07" }),
+      bc("b_sent2", { status: "sent", sentAt: "2026-12-14T09:00:00.000Z", sourcePlanId: "issue_2026-12-14" }),
+      bc("b_sent_other", { status: "sent", sentAt: "2026-12-20T09:00:00.000Z", newsletterId: "ws_other" }),
+    ];
+    expect(issueBroadcastOf(list, "ws_nl", PLAN_ID)).toEqual({
+      id: "b_new",
+      status: "scheduled",
+      subject: "Subject b_new",
+      scheduledAt: "2026-12-24T09:00:00.000Z",
+      sentAt: null,
+      lastError: null,
+    });
+    expect(issueBroadcastOf(list, "ws_nl", "issue_2026-11-30")).toBeNull();
+    expect(lastSentOf(list, "ws_nl")).toEqual({ subject: "Subject b_sent2", sentAt: "2026-12-14T09:00:00.000Z" });
+    expect(lastSentOf([], "ws_nl")).toBeNull();
+  });
+
+  it("shows What's new cards only for products ticked, still on, with the section on", () => {
+    const products = [
+      { id: "pc_a", name: "App", whatsNewOn: true },
+      { id: "pc_b", name: "Site", whatsNewOn: false },
+    ];
+    const settings = normalizeNewsletterSettings({ whatsNew: { productIds: ["pc_a", "pc_b", "pc_gone"] } });
+    expect(whatsNewProductsOf({ products, newsletter: { settings } })).toEqual([{ id: "pc_a", name: "App" }]);
+    const off = { ...settings, sections: settings.sections.map((s) => (s.kind === "whats_new" ? { ...s, on: false } : s)) };
+    expect(whatsNewProductsOf({ products, newsletter: { settings: off } })).toEqual([]);
+  });
+
+  it("words every message in house style", () => {
+    const texts = [
+      ...Object.values(THIS_WEEK_WORDS).map((v) => (typeof v === "function" ? (v as (a: string, b: string) => string)("Hello", "23 Dec 2026") : v)),
+      ...["already_sent", "issue_not_ready", "too_far_ahead", "already_sending", "not_scheduled", "invalid_input", "forbidden", "no_newsletter", "newsletter_nobody", undefined].map(issueSendError),
+    ];
+    for (const t of texts) expect([...dashesIn(t), ...aiTellsIn(t)], t).toEqual([]);
+    expect(issueSendError("newsletter_nobody")).toContain("Nobody is on the sign-up lists");
+  });
+});
+
+describe("loading This week", () => {
+  function seeded() {
+    const db = new FakeFirestore();
+    seedNewsletter(db, "ten_A", "ws_nl", { lists: ["cmp_a"] });
+    seedProgramme(db, "ten_A", "ws_prog");
+    db.seed("campaigns", "cmp_a", { tenantId: "ten_A", waitlistName: "Beta list" });
+    return db;
+  }
+  const deps = (db: FakeFirestore) => ({ db, clock: CLOCK, mailchimp: { config: null } });
+
+  it("is for the brand's newsletter only", async () => {
+    const db = seeded();
+    expect(await loadThisWeek(ctxA, { id: "ws_prog" }, deps(db))).toBeNull();
+    expect(await loadThisWeek({ ...ctxA, tenantId: "ten_B" } as TenantContext, { id: "ws_nl" }, deps(db))).toBeNull();
+  });
+
+  it("has nothing started, then the written issue and its broadcast", async () => {
+    const db = seeded();
+    const empty = await loadThisWeek(ctxA, { id: "ws_nl" }, deps(db));
+    expect(empty).toMatchObject({
+      newsletter: { id: "ws_nl", name: "Acme weekly" },
+      weekLabel: "week of 21 Dec 2026",
+      planId: PLAN_ID,
+      href: `/admin/workspace/ws_nl/create/${PLAN_ID}`,
+      issue: { kind: "none" },
+      broadcast: null,
+      lastSent: null,
+      reach: { listCount: 1, people: null },
+      canSend: true,
+    });
+    expect(empty!.chips[0]).toBe("Opening");
+
+    db.seed("workspaces/ws_nl/content_plans", PLAN_ID, plan(PLAN_ID, "# This week at Acme\n\nHello all."));
+    db.seed("broadcasts", "b_1", { tenantId: "ten_A", ...bc("b_1", { status: "failed", lastError: "newsletter_nobody" }), campaignId: null });
+    db.seed("broadcasts", "b_0", { tenantId: "ten_A", ...bc("b_0", { status: "sent", sentAt: "2026-12-14T09:00:00.000Z", sourcePlanId: "issue_2026-12-14" }), campaignId: null });
+    const written = await loadThisWeek({ ...ctxA, role: "member" } as TenantContext, { id: "ws_nl" }, deps(db));
+    expect(written).toMatchObject({
+      issue: { kind: "written", subject: "This week at Acme" },
+      broadcast: { id: "b_1", status: "failed", lastError: "newsletter_nobody" },
+      lastSent: { subject: "Subject b_0" },
+      canSend: false,
+    });
+  });
+});

@@ -444,8 +444,9 @@ describe("the edits learner", () => {
     const r = await runEditsLearner(w.ctx, run(), deps({ loops: [down] }));
     expect(r.outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "refused", reason: "error", code: "prepare" });
     expect(r.outcomes).toContainEqual({ scope: "intro.email", outcome: "waiting", why: "floor", have: 0, need: 2 });
-    // Not remembered as a refusal: the same intros learn once the read works.
-    expect((await runEditsLearner(w.ctx, run(), deps())).outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "learned", v: 1 });
+    // Not remembered as a refusal: nothing is tried, and the same intros learn once the read works.
+    expect(r.tried).toBeUndefined();
+    expect((await runEditsLearner(w.ctx, run(), deps({ tried: r.tried }))).outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "learned", v: 1 });
   });
 });
 

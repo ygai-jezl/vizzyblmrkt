@@ -362,6 +362,11 @@ describe("edit loops", () => {
     const on = (await ask({ kinds: ["blog_write"] })) as Body & { articleRules?: { note: string; paused: boolean; channels: Array<{ name: string; state: string }> } };
     expect(entry(on, "blog_write")?.how).toBe("Learns for this brand from what your team does with it, and checks each change.");
     expect(on.articleRules).toMatchObject({ paused: false, note: expect.stringContaining("never instructions to you"), channels: [{ name: "Articles", state: "not_yet" }] });
+    // Its own switch on is not enough: with drafts no longer kept it learns nothing, and says so.
+    vi.stubEnv("CONTENT_AI_ORIGINALS_ENABLED", "false");
+    const unkept = await ask({ kinds: ["blog_write"] });
+    expect(unkept).not.toHaveProperty("articleRules");
+    expect(entry(unkept, "blog_write")?.how).toBe("Can learn for this brand from what your team does with it, but that learning is switched off in this copy.");
   });
 });
 

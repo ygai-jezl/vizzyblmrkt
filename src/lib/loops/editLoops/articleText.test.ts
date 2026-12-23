@@ -95,6 +95,26 @@ describe("cleanArticleText", () => {
     expect(articleNamesSomeone("Name Acme Studio in full", n)).toBe(false);
   });
 
+  it("still takes out a name just before the brand's own phrase, or around it, at the start of a sentence", () => {
+    const draft = "## Team\n\nWe answer calls fast.";
+    const lower = " We will say grace before meals and mark the day.";
+    const cases = [
+      { own: ["Dyson"], said: "Will Dyson founded it.", shown: "[name] Dyson founded it." },
+      { own: ["Acme Studio"], said: "Grace Acme Studio answers.", shown: "[name] Acme Studio answers." },
+      { own: ["Rose"], said: "Will Rose Smith joined us.", shown: "[name] Rose [name] joined us." },
+      { own: ["Acme"], said: "Mark Acme Jones runs it.", shown: "[name] Acme [name] runs it." },
+      // A first name that is also a word of another of the brand's phrases is still a name here.
+      { own: ["Dyson", "will writing"], said: "Will Dyson founded it.", shown: "[name] Dyson founded it." },
+    ];
+    for (const c of cases) {
+      const approved = `## Team\n\n${c.said}${lower}`;
+      const n = articleNames([draft, approved], c.own, []);
+      const [changed] = changedPassages(draft, approved);
+      expect(cleanArticleText(changed!.after, n)).toBe(`${c.shown}${lower}`);
+      expect(articleNamesSomeone(`Name ${c.own[0]} in the first line`, n)).toBe(false);
+    }
+  });
+
   it("knows a word written in lower case elsewhere in the article is no name", () => {
     expect(cleanArticleText("Clinic owners know it.", names())).toBe("Clinic owners know it.");
   });

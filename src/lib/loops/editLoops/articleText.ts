@@ -111,6 +111,17 @@ const withoutOwn = (text: string, own: readonly string[]) => {
 };
 
 /**
+ * A stand in for one of the brand's own phrases as one word, written with a capital where the
+ * phrase is, so names read around it as around any name, while none of the phrase's own words is
+ * read. No text writes it, and it is never kept as a name.
+ */
+const BRAND_WORD = "Brandphrasestandin";
+
+/** The text with every one of the brand's own phrases put as BRAND_WORD, in lower case where the phrase starts in lower case. */
+const asOneWord = (text: string, own: readonly string[]) =>
+  text.replaceAll(KEPT, " ").replace(wordRe(own), (m) => (m.charAt(0) === m.charAt(0).toLowerCase() ? BRAND_WORD.toLowerCase() : BRAND_WORD));
+
+/**
  * The names for a set of articles: `texts` are the articles whole, both YouGrow's draft and the
  * approved copy, so a word the passages only write at the start of a sentence is still known as
  * a plain word when the article writes it in lower case elsewhere; `brandTerms` are every name on
@@ -119,9 +130,19 @@ const withoutOwn = (text: string, own: readonly string[]) => {
  */
 export function articleNames(texts: readonly string[], brandTerms: readonly string[], authors: readonly string[]): ArticleNames {
   const own = [...new Map(brandTerms.map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean).map((t) => [foldText(t), t] as const)).values()].sort((a, b) => b.length - a.length);
-  // The brand's own phrases are set aside before names are read, so a word is the brand's only
-  // where its whole phrase is: "Rose" in "Rose & Co" stays, "Rose" in a customer's name doesn't.
-  const written = [...namedWords(texts.map((t) => ({ body: withoutOwn(t, own) })))];
+  // Names are read twice, and every name either reading finds is kept, so the brand map only ever
+  // spares its own whole phrases. First with them set aside, so a name straight after one is not
+  // read as the start of a sentence ("Acme Studio Grace"), and each of their words used elsewhere
+  // is judged on its own: "Rose" in "Rose & Co" stays, "Rose" in a customer's name doesn't. Then
+  // with each as one word, as a name with no brand map would be, so a name beside or around one
+  // still reads as a run of names ("Will Dyson", "Will Rose Smith"), while the phrase's own words
+  // ("Clinic" of "clinic scheduling") are judged by the first reading alone.
+  const read = (body: (t: string) => string) => namedWords(texts.map((t) => ({ body: body(t) })));
+  const written = read((t) => withoutOwn(t, own));
+  if (own.length) {
+    for (const f of read((t) => asOneWord(t, own))) written.add(f);
+    for (const f of nameParts(BRAND_WORD)) written.delete(f);
+  }
   const parts = authors.flatMap((a) => {
     const whole = a.trim();
     if (!whole) return [];
@@ -129,7 +150,7 @@ export function articleNames(texts: readonly string[], brandTerms: readonly stri
     return [whole, ...rest];
   });
   const people = parts.length ? wordRe([...new Set(parts)].sort((a, b) => b.length - a.length)) : null;
-  return { named: { ...emptyNameSet(), cap: new Set(written) }, people, own };
+  return { named: { ...emptyNameSet(), cap: written }, people, own };
 }
 
 /** The text with each of the brand's own phrases set aside, and a way to put them back in order. */

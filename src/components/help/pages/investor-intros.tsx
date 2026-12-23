@@ -6,6 +6,8 @@ import { LOOK_WORDS, STUDIO_WORDS } from "@/lib/raise/docs/words";
 import { isIntroLearningOn, isRaiseDeckLooksEnabled, isRaiseIntroKeepEnabled, isRaiseLookResultsEnabled, isRaiseMessageHistoryEnabled } from "@/lib/raise/said/flags";
 import { INTRO_CARD_TITLE, INTRO_FORGOTTEN_REFUSED, INTRO_KEEP, INTRO_MEMBER_LINE, INTRO_PAGE_OLD, INTRO_RULES_REFUSED, INTRO_RULES_SHAPE, INTRO_WORDS_REMOVED, introPanelLine } from "@/lib/loops/introWords";
 import { LOOP_RULES } from "@/lib/loops/registry";
+import { INTRO_FACTS } from "@/lib/loops/editLoops/facts";
+import { seenLine } from "@/lib/loops/editLoops/words";
 import { isSitesLooksEnabled } from "@/lib/sites/flags";
 import { LOOK_RESULTS_WORDS } from "@/lib/raise/said/words";
 import { FAQ_WORDS, INTRO_WORDS, SAID_MESSAGES, saidMessage, THREE_ALIKE_WORDS } from "@/lib/raise/said/words";
@@ -196,6 +198,10 @@ export default function InvestorIntrosHelp({
               can Undo (the rules before come back, and the intros that taught the undone ones are left out), Edit the rules (set
               by your team, so Vizzy leaves them alone), Forget (no rules, and never learn from those intros again), see History,
               and Pause intro learning from the card&apos;s menu. Members read the card: {INTRO_MEMBER_LINE}
+            </li>
+            <li>
+              Under each learned rule the card says how many of the changed intros showed it, for example &quot;
+              {seenLine(INTRO_FACTS, { n: 4, of: 6 })}&quot;. Rules your team wrote with Edit have no such line.
             </li>
             <li>Vizzy can read the rules too, as data about how your team writes, when you ask what it learned.</li>
           </UL>

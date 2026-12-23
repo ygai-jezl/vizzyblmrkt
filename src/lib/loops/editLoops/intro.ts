@@ -56,4 +56,10 @@ export const INTRO_EDIT_LOOP: EditLoop<IntroPair> = {
   prepare,
   readEvidence,
   words: (scope) => (scope === "intro.email" ? "emails (a subject and a body)" : "LinkedIn connection notes (300 characters at most)"),
+  async readAt(ctx, ids, db) {
+    const repo = forTenant(ctx, db).personMessages;
+    // getById checks each row is this brand's: another brand's id reads as missing.
+    const rows = await Promise.all(ids.map((id) => repo.getById(id)));
+    return rows.flatMap((r) => (r ? [{ id: r.id, at: r.at }] : []));
+  },
 };

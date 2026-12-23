@@ -1,7 +1,8 @@
 import type { LookRead } from "@/lib/types/loopDay";
-import { editFactsOfScope } from "./editLoops/facts";
+import { editFactsOfScope, INTRO_FACTS } from "./editLoops/facts";
+import { backToLine, pendingLine, ruleHelpLine, RULES_REFUSED, rulesShapeMessage, shortDate, versionLine, type EditCardWords } from "./editLoops/words";
 import { introChannelName } from "./introRules";
-import { LOOP_RULES, type IntroScope } from "./registry";
+import type { IntroScope } from "./registry";
 
 /**
  * The words intro learning shows (Work task 32, piece 2): the card on Content › Raise kit, the line
@@ -23,16 +24,15 @@ export const INTRO_OPEN_LEARNED = "Open what Vizzy learned";
 export const INTRO_MOVED = "These rules changed since the card was made. Open what Vizzy learned to see them.";
 export const INTRO_WORDS_REMOVED = "The rules before these were forgotten, so there is nothing to go back to.";
 export const INTRO_FORGOTTEN_REFUSED = "These rules were forgotten, so there is nothing to undo.";
-export const INTRO_RULES_REFUSED = "These rules can't be saved: one has a link, email address, handle or phone number. Take it out and save again.";
-export const INTRO_RULES_SHAPE = `These rules can't be saved: keep to ${LOOP_RULES.ruleItems} rules of ${LOOP_RULES.ruleChars} characters at most.`;
+export const INTRO_RULES_REFUSED = RULES_REFUSED;
+export const INTRO_RULES_SHAPE = rulesShapeMessage(INTRO_FACTS.limits);
 /** Save from a card page opened before rules only (21 Dec), which still sends examples. */
 export const INTRO_PAGE_OLD = "This page is out of date: copy your rules, reload the page, then save them again.";
-export const INTRO_RULE_HELP = `One rule per line, at most ${LOOP_RULES.ruleItems}. Leave out names, links, email addresses, handles and phone numbers: rules with one can't be saved.`;
+export const INTRO_RULE_HELP = ruleHelpLine(INTRO_FACTS.limits);
 
 /** A channel with nothing learned yet: how many changed intros it has, and the floor it needs (LOOP_RULES.editsFloor). */
 export function introPendingLine(have: number, floor: { pairs: number; days: number }, due = false): string {
-  if (due) return "Vizzy learns from the intros you changed on its next run.";
-  return `After ${floor.pairs} changed intros on ${floor.days} different days, Vizzy learns from them. ${have} so far.`;
+  return pendingLine(INTRO_FACTS, have, floor, due);
 }
 
 /** One older version in History. */
@@ -54,10 +54,7 @@ export function introHistoryLine(input: { v: number; at: string; createdBy: stri
 
 /** The version line: "Version 2, learned 12 Jan from 6 intros you changed". */
 export function introVersionLine(input: { v: number; at: string; changed: number | null; setBy: "learned" | "person" | "seeded" | "fleet" }): string {
-  const day = shortDate(input.at);
-  if (input.setBy === "person") return `Version ${input.v}, set by your team ${day}`;
-  const from = input.changed ? ` from ${input.changed} ${input.changed === 1 ? "intro" : "intros"} you changed` : "";
-  return `Version ${input.v}, learned ${day}${from}`;
+  return versionLine(INTRO_FACTS, input);
 }
 
 /** The check, in a line: what the read says, with its counts. */
@@ -93,9 +90,7 @@ export function introForgetAsk(scope: IntroScope): string {
 
 /** Go back's done line: the version that came back, or none. */
 export function introBackToLine(v: number, at: string | null | undefined): string {
-  if (v <= 0) return "Back to writing intros without learned rules.";
-  const day = at ? shortDate(at) : "";
-  return `Back to version ${v}${day ? ` from ${day}` : ""}.`;
+  return backToLine(INTRO_FACTS, v, at);
 }
 
 /** The Intro panel's line under a draft written with the rules, or held back. */
@@ -106,11 +101,21 @@ export function introPanelLine(input: { arm: "learned" | "holdback" | "none"; ru
   return null;
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+export { shortDate };
 
-/** "12 Jan", in UTC. */
-export function shortDate(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
-}
+/** The intro card's own words, for the card every edit loop shares. */
+export const INTRO_CARD_WORDS: EditCardWords = {
+  title: INTRO_CARD_TITLE,
+  lead: INTRO_CARD_LEAD,
+  foot: INTRO_CARD_FOOT,
+  memberLine: INTRO_MEMBER_LINE,
+  paused: INTRO_PAUSED,
+  forgotten: INTRO_FORGOTTEN,
+  saved: INTRO_SAVED,
+  keep: INTRO_KEEP,
+  ruleHelp: INTRO_RULE_HELP,
+  menu: "What Vizzy learned from your intros",
+  pause: "Pause intro learning",
+  resume: "Resume intro learning",
+  forgetAsk: (scope) => introForgetAsk(scope as IntroScope),
+};

@@ -57,4 +57,6 @@ export interface EditLoop<P extends EditPair = EditPair> extends EditLoopFacts {
   readEvidence(ctx: TenantContext, scope: string, ids: readonly string[], db?: FirestoreLike): Promise<EditEvidence | { code: string }>;
   /** What the drafts are, as the learning prompt names them. */
   words(scope: string): string;
+  /** When each of these drafts was used, for Undo: this brand's rows only, a missing one left out. */
+  readAt(ctx: TenantContext, ids: readonly string[], db?: FirestoreLike): Promise<Array<{ id: string; at: string }>>;
 }

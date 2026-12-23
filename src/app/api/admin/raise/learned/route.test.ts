@@ -9,18 +9,20 @@ vi.mock("@/lib/auth/session", () => session);
 const review = vi.hoisted(() => ({ forgetReviewCount: vi.fn() }));
 vi.mock("@/lib/review/summary", () => review);
 const actions = vi.hoisted(() => ({
-  undoIntroRules: vi.fn(async () => ({ ok: true, v: 3, restored: 1 })),
-  editIntroRules: vi.fn(async () => ({ ok: true, v: 3 })),
-  forgetIntroRules: vi.fn(async () => ({ ok: true, v: 3 })),
-  setIntroLearningPaused: vi.fn(async () => ({ ok: true })),
-  keepIntroRules: vi.fn(async () => ({ ok: true, v: 2 })),
-  goBackIntroRules: vi.fn(async () => ({ ok: true, v: 3, restored: 1 })),
+  undoEditRules: vi.fn(async () => ({ ok: true, v: 3, restored: 1 })),
+  editEditRules: vi.fn(async () => ({ ok: true, v: 3 })),
+  forgetEditRules: vi.fn(async () => ({ ok: true, v: 3 })),
+  setEditLearningPaused: vi.fn(async () => ({ ok: true })),
+  keepEditRules: vi.fn(async () => ({ ok: true, v: 2 })),
+  goBackEditRules: vi.fn(async () => ({ ok: true, v: 3, restored: 1 })),
 }));
-vi.mock("@/lib/loops/introActions", () => actions);
-const views = vi.hoisted(() => ({ introLearnedView: vi.fn(async () => ({ role: "member", paused: false, channels: [] })) }));
-vi.mock("@/lib/loops/introView", () => views);
+vi.mock("@/lib/loops/editLoops/actions", () => actions);
+const views = vi.hoisted(() => ({ editLearnedView: vi.fn(async () => ({ role: "member", paused: false, channels: [] })) }));
+vi.mock("@/lib/loops/editLoops/view", () => views);
 
 const { GET, POST } = await import("./route");
+/** The intro loop, as the route passes it to the shared actions. */
+const L = expect.objectContaining({ loop: "intro", kind: "raise_intro" });
 
 const admin = { tenantId: "ten_acme", region: "us", source: "idtoken", userId: "usr_maya", role: "admin" };
 const member = { ...admin, userId: "usr_sam", role: "member" };
@@ -43,7 +45,7 @@ describe("GET /api/admin/raise/learned", () => {
     const r = await get();
     expect(r.status).toBe(200);
     expect(await r.json()).toEqual({ role: "member", paused: false, channels: [] });
-    expect(views.introLearnedView).toHaveBeenCalledWith(member);
+    expect(views.editLearnedView).toHaveBeenCalledWith(member, L);
     session.getAdminContext.mockResolvedValue(null);
     expect((await get()).status).toBe(401);
     vi.stubEnv("RAISE_INTRO_LEARNING_ENABLED", "");
@@ -53,7 +55,7 @@ describe("GET /api/admin/raise/learned", () => {
 
   it("gives each channel an empty examples list, for a card page opened before rules only", async () => {
     const channel = { scope: S, name: "LinkedIn", state: "learned", rules: ["Lead with the introducer."] };
-    views.introLearnedView.mockResolvedValueOnce({ role: "admin", paused: false, channels: [channel] } as never);
+    views.editLearnedView.mockResolvedValueOnce({ role: "admin", paused: false, channels: [channel] } as never);
     expect(await (await get()).json()).toEqual({ role: "admin", paused: false, channels: [{ ...channel, examples: [] }] });
   });
 });
@@ -64,7 +66,7 @@ describe("POST /api/admin/raise/learned", () => {
     expect((await post({ op: "undo", scope: S })).status).toBe(404);
     vi.stubEnv("RAISE_REASONS_ENABLED", "");
     expect((await post({ op: "undo", scope: S })).status).toBe(404);
-    expect(actions.undoIntroRules).not.toHaveBeenCalled();
+    expect(actions.undoEditRules).not.toHaveBeenCalled();
   });
 
   it("refuses another site, a signed out person and a member", async () => {
@@ -73,7 +75,7 @@ describe("POST /api/admin/raise/learned", () => {
     expect((await post({ op: "pause" })).status).toBe(401);
     session.getAdminContext.mockResolvedValue(member);
     expect((await post({ op: "pause" })).status).toBe(403);
-    expect(actions.setIntroLearningPaused).not.toHaveBeenCalled();
+    expect(actions.setEditLearningPaused).not.toHaveBeenCalled();
   });
 
   it("400s a body it doesn't know: an image scope, a tenant id, an unknown op, an unknown key", async () => {
@@ -90,31 +92,31 @@ describe("POST /api/admin/raise/learned", () => {
     }
     session.getAdminContext.mockResolvedValue(member);
     expect((await post({ op: "edit", scope: S, rules: ["Keep it short."], examples: [] })).status).toBe(403);
-    expect(actions.editIntroRules).not.toHaveBeenCalled();
+    expect(actions.editEditRules).not.toHaveBeenCalled();
   });
 
   it("runs each action for the signed in brand, and reads Review's count afresh", async () => {
     expect(await (await post({ op: "undo", scope: S })).json()).toEqual({ ok: true, v: 3, restored: 1 });
-    expect(actions.undoIntroRules).toHaveBeenCalledWith(admin, S);
+    expect(actions.undoEditRules).toHaveBeenCalledWith(admin, L, S);
     await post({ op: "edit", scope: S, rules: ["Lead with the introducer."] });
-    expect(actions.editIntroRules).toHaveBeenCalledWith(admin, S, { rules: ["Lead with the introducer."] });
+    expect(actions.editEditRules).toHaveBeenCalledWith(admin, L, S, { rules: ["Lead with the introducer."] });
     await post({ op: "forget", scope: S });
     await post({ op: "pause" });
     await post({ op: "resume" });
-    expect(actions.setIntroLearningPaused.mock.calls).toEqual([[admin, true], [admin, false]]);
+    expect(actions.setEditLearningPaused.mock.calls).toEqual([[admin, L, true], [admin, L, false]]);
     await post({ op: "keep", target: { cardId: "act_1" } });
-    expect(actions.keepIntroRules).toHaveBeenCalledWith(admin, { cardId: "act_1" });
+    expect(actions.keepEditRules).toHaveBeenCalledWith(admin, L, { cardId: "act_1" });
     await post({ op: "go_back", target: { scope: S } });
-    expect(actions.goBackIntroRules).toHaveBeenCalledWith(admin, { scope: S });
+    expect(actions.goBackEditRules).toHaveBeenCalledWith(admin, L, { scope: S });
     expect(review.forgetReviewCount).toHaveBeenCalledWith("ten_acme");
   });
 
   it("says a refusal plainly, with its status", async () => {
-    actions.undoIntroRules.mockResolvedValueOnce({ ok: false, error: "forgotten" } as never);
+    actions.undoEditRules.mockResolvedValueOnce({ ok: false, error: "forgotten" } as never);
     const r = await post({ op: "undo", scope: S });
     expect(r.status).toBe(409);
     expect(await r.json()).toEqual({ error: "forgotten", message: "These rules were forgotten, so there is nothing to undo." });
-    actions.editIntroRules.mockResolvedValueOnce({ ok: false, error: "text_refused", message: "These rules can't be saved." } as never);
+    actions.editEditRules.mockResolvedValueOnce({ ok: false, error: "text_refused", message: "These rules can't be saved." } as never);
     const e = await post({ op: "edit", scope: S, rules: ["x"] });
     expect(e.status).toBe(400);
     expect((await e.json()).message).toBe("These rules can't be saved.");

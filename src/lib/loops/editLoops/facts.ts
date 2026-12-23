@@ -35,6 +35,8 @@ export interface EditLoopFacts {
   label(scope: string): string;
   /** What the drafts are called on screens, plural ("intros"). */
   drafts: string;
+  /** And one of them ("intro"). */
+  draft: string;
 }
 
 export const INTRO_FACTS: EditLoopFacts = {
@@ -46,6 +48,7 @@ export const INTRO_FACTS: EditLoopFacts = {
   scopeName: (scope) => (scope === "intro.email" ? "Email" : "LinkedIn"),
   label: (scope) => `${scope === "intro.email" ? "Email" : "LinkedIn"} intros`,
   drafts: "intros",
+  draft: "intro",
 };
 
 /** Every edit loop, in the order screens list them. */

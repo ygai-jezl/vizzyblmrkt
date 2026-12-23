@@ -95,6 +95,22 @@ describe("the Content plan section", () => {
     expect(off.next[0]).not.toHaveProperty("inNextUp");
   });
 
+  it("gives a combine that reads as a refresh a refresh's why line and only its own live article", async () => {
+    // A plan made before the combine rule: the second article was written for another slot's question.
+    const { db, rev } = await seeded();
+    db.seed("brand_map_pages", "p_plan2", { tenantId: "ten_A", kind: "article", title: "A free llms.txt checker", url: "https://a.example.com/two", state: "live", primaryRef: "q_aaaaaa03" } as never);
+    await approveFromRequest(A, { baseRev: rev }, { db });
+    vi.stubEnv("CONTENT_PLAN_ACTIONS_ENABLED", "true");
+    const entry = (await planView(A, { db, now: () => NOW })).next[0]!;
+    expect(entry).toMatchObject({ action: "refresh", kind: "refresh", now: { status: "due_refresh" } });
+    expect(entry.why[0]).toBe("your live article on it can take its other questions, or is due a refresh");
+    expect(entry.why.join(" ")).not.toContain("fold the other in");
+    expect(entry.live.map((p) => p.title)).toEqual(["What Is AI Search Visibility Tracking"]);
+    // Off, the plan reads as stored.
+    vi.stubEnv("CONTENT_PLAN_ACTIONS_ENABLED", "false");
+    expect((await planView(A, { db, now: () => NOW })).next[0]).toMatchObject({ action: "combine", kind: "combine" });
+  });
+
   it("shows only this week's entries on, three weeks at most", () => {
     const p = ContentPlanSchema.parse({ ...plan, roadmap: ["2026-W46", "2026-W48", "2026-W49", "2026-W50", "2026-W51"].map((week, i) => ({ week, slotId: `slt_bbbbbb0${i}`, action: "write" })) });
     expect(nextEntries(p, "2026-W48").map((e) => e.week)).toEqual(["2026-W48", "2026-W49", "2026-W50"]);

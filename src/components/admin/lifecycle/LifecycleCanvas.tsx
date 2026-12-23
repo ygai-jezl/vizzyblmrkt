@@ -30,6 +30,8 @@ import { ContinuesFromField, ContinuesToList } from "./JourneyLinks";
 import { conditionText, newId, startLabel, type FieldOption, type GraphIssue, type JourneyChain } from "./model";
 import { Button, Field, inputClass } from "../connect/ui";
 import { LaunchWhatsNew } from "../whatsNew/NewsletterWhatsNew";
+import { NewsletterNote } from "../newsletter/NewsletterNote";
+import { launchEnd, type LaunchNewsletterView } from "@/lib/newsletter/launchEnd";
 import type { Idea } from "@/lib/types/campaign";
 
 /**
@@ -155,8 +157,11 @@ export function LifecycleCanvas({
   links?: CanvasLinks | null;
   /** The journey starts when a date passes (LIFECYCLE_DATE_START): `triggerEvent` is then that start in words. */
   dateStart?: boolean;
-  /** A launch's journey: the launch and its idea, for its newsletter's What's new (Work task 39). */
-  launch?: { id: string; idea: Idea | null } | null;
+  /**
+   * A launch's journey: the launch and its idea, for its newsletter's What's new (Work task 39), and
+   * the brand's one newsletter (Work task 57; null with its switch off).
+   */
+  launch?: { id: string; idea: Idea | null; newsletter?: LaunchNewsletterView | null } | null;
 }) {
   const ADDABLE = useMemo(() => addable(waitlist), [waitlist]);
   const seeded = useMemo(() => toRf(graph), []); // eslint-disable-line react-hooks/exhaustive-deps -- seed once; remount to reload
@@ -343,13 +348,15 @@ function Inspector({
   waitlist: boolean;
   links: CanvasLinks | null;
   dateStart: boolean;
-  launch: { id: string; idea: Idea | null } | null;
+  launch: { id: string; idea: Idea | null; newsletter?: LaunchNewsletterView | null } | null;
   onPatch: (patch: Partial<LifecycleNodeData>) => void;
   onRemove: () => void;
   onRemoveBranchEdges: (branchId: string) => void;
   onEditContent: (poolId: string) => void;
 }) {
   const d = node.data;
+  // The End step's words: the brand's one newsletter by name while its switch is on (Work task 57).
+  const end = launchEnd(launch?.newsletter);
   const setWait = (patch: Partial<WaitConfig>) => onPatch({ wait: { minHours: 24, ...d.wait, ...patch } });
   const num = (v: string): number | undefined => (v.trim() === "" ? undefined : Math.max(0, Number(v)));
   const branches = d.branches ?? [];
@@ -543,11 +550,13 @@ function Inspector({
             checked={d.exitTarget === "weekly"}
             onChange={(e) => onPatch({ exitTarget: e.target.checked ? "weekly" : undefined })}
           />
-          Then add them to the weekly newsletter
+          {end.addTo}
         </label>
       ) : null}
 
-      {node.type === "exit" && waitlist && d.exitTarget === "weekly" && launch ? <LaunchWhatsNew campaignId={launch.id} idea={launch.idea} /> : null}
+      {node.type === "exit" && waitlist && d.exitTarget === "weekly" ? <NewsletterNote note={end.note} /> : null}
+
+      {node.type === "exit" && waitlist && d.exitTarget === "weekly" && launch && end.whatsNew ? <LaunchWhatsNew campaignId={launch.id} idea={launch.idea} /> : null}
 
       {node.type === "exit" && links ? (
         <ContinuesToList journeyId={links.journeyId} chain={links.chain} readOnly={readOnly} onLinked={links.onLinked} />

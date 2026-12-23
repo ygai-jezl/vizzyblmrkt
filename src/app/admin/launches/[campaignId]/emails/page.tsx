@@ -15,6 +15,8 @@ import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { ideaWord } from "@/lib/nav/terms";
 import { loadInviteSetup } from "@/lib/invites/waves";
 import { inviteProgressLine, loadFunnel } from "@/lib/invites/funnel";
+import { launchNewsletterOf } from "@/lib/newsletter/launch";
+import { launchNewsletterRow } from "@/lib/newsletter/launchEnd";
 
 export const dynamic = "force-dynamic";
 
@@ -78,14 +80,20 @@ export default async function LaunchEmailsPage({ params }: { params: Promise<{ c
   const repos = forTenant(ctx);
   const showInvites = isInvitesUiEnabled() && isInvitesEnabled();
   const campaign = await repos.campaigns.getById(campaignId).catch(() => null);
-  const [welcome, broadcasts, workspaces, inviteSetup, funnel] = await Promise.all([
+  const [welcome, broadcasts, workspaces, inviteSetup, funnel, brandNewsletter] = await Promise.all([
     loadWelcomeJourney(ctx, campaign ?? { id: campaignId }),
     repos.broadcasts.find({ where: [["campaignId", "==", campaignId]], orderBy: [["createdAt", "desc"]] }),
     repos.workspaces.find({ where: [], limit: 200 }).catch(() => []),
     showInvites ? loadInviteSetup(ctx, campaignId).catch(() => null) : null,
     showInvites ? loadFunnel(ctx, { campaignId }).catch(() => null) : null,
+    // The brand's one newsletter (Work task 57; null with its switch off).
+    launchNewsletterOf(ctx, campaignId),
   ]);
-  const emails = launchEmails(welcome.view, broadcasts);
+  // Its issues that went to this launch's list (one equality and one array filter: no composite index).
+  const issues = brandNewsletter?.newsletter
+    ? await repos.broadcasts.find({ where: [["campaignIds", "array-contains", campaignId]], limit: 50 })
+    : [];
+  const emails = launchEmails(welcome.view, broadcasts, brandNewsletter ? { view: brandNewsletter, issues } : undefined);
   // Engine move: people still finishing on the original engine after the switch.
   const finishing =
     welcome.view.engine === "lifecycle" && welcome.legacy && !welcome.legacy.retiredAt
@@ -97,6 +105,9 @@ export default async function LaunchEmailsPage({ params }: { params: Promise<{ c
   const names = new Map(workspaces.map((w) => [w.id, w.name]));
   const source = emails.newsletters.workspaceIds[0];
   const status = emails.journey.status;
+  // With one newsletter per brand, its row names it and says whether it sends to this list.
+  const n = emails.newsletters;
+  const nlRow = emails.brandNewsletter ? launchNewsletterRow(emails.brandNewsletter, n.sent || n.scheduled || n.drafts ? sentLine(n, "issue") : null) : null;
 
   return (
     <div className="space-y-4">
@@ -146,20 +157,33 @@ export default async function LaunchEmailsPage({ params }: { params: Promise<{ c
             </Link>
           }
         />
-        <Row
-          icon={<Newspaper size={17} aria-hidden />}
-          title="Weekly newsletter"
-          line={
-            emails.newsletters.sent
-              ? `From ${names.get(source ?? "") ?? "Content"} · ${sentLine(emails.newsletters, "newsletter")}`
-              : "Send a weekly newsletter to this waitlist from a content programme."
-          }
-          action={
-            <Link href={source ? `/admin/workspace/${source}/weekly` : "/admin/workspace"} className={BUTTON}>
-              {source ? "Open in Content" : "Go to Content"}
-            </Link>
-          }
-        />
+        {nlRow ? (
+          <Row
+            icon={<Newspaper size={17} aria-hidden />}
+            title={nlRow.title}
+            line={nlRow.line}
+            action={
+              <Link href={nlRow.action.href} className={BUTTON}>
+                {nlRow.action.label}
+              </Link>
+            }
+          />
+        ) : (
+          <Row
+            icon={<Newspaper size={17} aria-hidden />}
+            title="Weekly newsletter"
+            line={
+              emails.newsletters.sent
+                ? `From ${names.get(source ?? "") ?? "Content"} · ${sentLine(emails.newsletters, "newsletter")}`
+                : "Send a weekly newsletter to this waitlist from a content programme."
+            }
+            action={
+              <Link href={source ? `/admin/workspace/${source}/weekly` : "/admin/workspace"} className={BUTTON}>
+                {source ? "Open in Content" : "Go to Content"}
+              </Link>
+            }
+          />
+        )}
         {inviteSetup ? (
           <Row
             icon={<Send size={17} aria-hidden />}

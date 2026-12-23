@@ -136,6 +136,33 @@ export const CREATE_WORDS = {
   blogOrEbook: "A blog hub, or a long-form eBook written in a split-view studio.",
 } as const;
 
+/** A launch's End step, Settings and Emails tab (Work task 57): where its people go at the end. */
+export const LAUNCH_WORDS = {
+  addTo(name: string): string {
+    return `Then add them to ${name}`;
+  },
+  subscribeTo(name: string): string {
+    return `Subscribe to ${name}`;
+  },
+  listed(name: string): string {
+    return `${name} sends to this list, so they get every issue.`;
+  },
+  notListed(name: string): string {
+    return `${name} doesn't send to this list yet. Tick it in the newsletter's Settings and the people on it get the next issue.`;
+  },
+  noNewsletter: "Make your brand's newsletter once on Content, then tick this list in its Settings to send it issues.",
+  whatsNewMoved(name: string): string {
+    return `What's new goes into ${name}. Choose the products in its Settings.`;
+  },
+  openThisWeek: "Open This week",
+  settings: "Settings",
+  goToContent: "Go to Content",
+  /** The old words, while the switch is off. */
+  weekly: "Weekly newsletter",
+  addToWeekly: "Then add them to the weekly newsletter",
+  subscribeToWeekly: "Subscribe to the weekly newsletter",
+} as const;
+
 /** What a failed send, schedule or cancel says on This week, by the API's error code. */
 export function issueSendError(code: string | null | undefined): string {
   switch (code) {

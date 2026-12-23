@@ -24,7 +24,7 @@ import { productUserDocId } from "@/lib/connect/profile";
 import { SANDBOX_CATALOG } from "@/lib/connect/sandbox";
 import { processEnrolment } from "./runner";
 import { CONNECTION_ID, T0, TENANT_ID, contextStub, ctx, productContext, publishOnboarding, seedUser, seedWorld, sendStub, system } from "./testing/fixtures";
-import { publishWaitlist, seedLaunch } from "./waitlist/testing/fixtures";
+import { CAMPAIGN_ID, publishWaitlist, seedLaunch } from "./waitlist/testing/fixtures";
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -268,6 +268,37 @@ describe("journey detail: what the previews need to match the send", () => {
     seedLaunch(bare);
     const { journey: plain } = await publishWaitlist(bare);
     expect(((await getJourneyDetail(ctx, plain.id, bare)).body as { launch: { idea: unknown } }).launch.idea).toBeNull();
+  });
+});
+
+describe("journey detail: the brand's one newsletter (Work task 57)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("names the newsletter for the End step while the switch is on, and nothing while it is off", async () => {
+    const db = new FakeFirestore();
+    seedLaunch(db);
+    const { journey } = await publishWaitlist(db);
+    const tenant = db.raw("tenants", TENANT_ID)!;
+    db.seed("tenants", TENANT_ID, { ...tenant, newsletterId: "ws_nl" });
+    db.seed("workspaces", "ws_nl", {
+      tenantId: TENANT_ID,
+      name: "Fernlight weekly",
+      description: null,
+      topics: [],
+      defaultTags: [],
+      templateGroups: [],
+      kind: "newsletter",
+      newsletter: { lists: [CAMPAIGN_ID] },
+      createdAt: "2026-10-01T00:00:00.000Z",
+      updatedAt: "2026-10-01T00:00:00.000Z",
+      archivedAt: null,
+    });
+    type WithNewsletter = { launch: { newsletter?: unknown } };
+    expect(((await getJourneyDetail(ctx, journey.id, db)).body as WithNewsletter).launch.newsletter).toBeUndefined();
+    vi.stubEnv("NEWSLETTER_ONE_PER_BRAND_ENABLED", "true");
+    expect(((await getJourneyDetail(ctx, journey.id, db)).body as WithNewsletter).launch.newsletter).toEqual({
+      newsletter: { id: "ws_nl", name: "Fernlight weekly", listed: true },
+    });
   });
 });
 

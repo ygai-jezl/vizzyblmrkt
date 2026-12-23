@@ -8,6 +8,7 @@ import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { ideaWord } from "@/lib/nav/terms";
 import type { Journey } from "@/lib/types/journey";
+import { launchNewsletterOf } from "@/lib/newsletter/launch";
 
 export const dynamic = "force-dynamic";
 
@@ -19,9 +20,11 @@ export default async function LaunchJourneyPage({
   const ctx = await requireAdminContext();
   const { campaignId } = await params;
   const id = `journey_${campaignId}`;
-  const [existing, campaign] = await Promise.all([
+  const [existing, campaign, newsletter] = await Promise.all([
     forTenant(ctx).journeys.getById(id),
     forTenant(ctx).campaigns.getById(campaignId),
+    // The brand's one newsletter, for the End step's words (null with its switch off, or unread).
+    launchNewsletterOf(ctx, campaignId).catch(() => null),
   ]);
   // A launch moved to the lifecycle engine (engine move) is edited there.
   if (campaign?.waitlistEngine === "lifecycle") {
@@ -58,6 +61,7 @@ export default async function LaunchJourneyPage({
         initial={journey}
         questions={campaign?.questions ?? []}
         idea={campaign?.idea ?? null}
+        newsletter={newsletter}
         readOnly={editor === "read_only"}
       />
     </div>

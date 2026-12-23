@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { LanguagesBox, defaultArticleLanguages, useBrandLanguages } from "./LanguagesBox";
 import { programmeWord } from "@/lib/nav/terms";
 import { CHANNELS, channelLabel } from "@/lib/content/channels";
@@ -19,6 +18,7 @@ import { NewsletterWhatsNewPick } from "@/components/admin/whatsNew/NewsletterWh
 import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
 import { createHubs, type CreateNewsletterView } from "@/lib/newsletter/createHub";
 import { CREATE_WORDS } from "@/lib/newsletter/words";
+import { NewsletterNote } from "@/components/admin/newsletter/NewsletterNote";
 
 /**
  * Create intake wizard — 4 short steps (Strategy / Scope / Knowledge / Topology) +
@@ -671,14 +671,7 @@ export function CreateWizard({
                   <Radio checked={hubChannel === "blog"} onChange={() => setHubChannel("blog")} label="Blog (SEO/GEO)" />
                 </div>
               </Field>
-              {hubPlan.note && (!offersNewsletter || hubChannel === "newsletter") ? (
-                <p className="text-xs text-neutral-500">
-                  {hubPlan.note.text}{" "}
-                  <Link href={hubPlan.note.link.href} className="font-medium text-blue-700 underline dark:text-blue-300">
-                    {hubPlan.note.link.label}
-                  </Link>
-                </p>
-              ) : null}
+              {!offersNewsletter || hubChannel === "newsletter" ? <NewsletterNote note={hubPlan.note} /> : null}
               {hubChannel === "newsletter" && hubPlan.whatsNewPick ? <NewsletterWhatsNewPick value={whatsNewFrom} onChange={setWhatsNewFrom} /> : null}
               {citableBlog ? (
                 <>

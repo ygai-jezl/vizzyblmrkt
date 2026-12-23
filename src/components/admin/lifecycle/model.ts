@@ -14,6 +14,7 @@ import type { ConditionOperator } from "@/lib/types/journey";
 import type { ResolvedEmailStyle } from "@/lib/email/emailStyle";
 import type { PaletteChip } from "../brand-kit/emailStyleForm";
 import { CONDITION_FIELDS } from "@/lib/journey/conditions";
+import type { LaunchNewsletterView } from "@/lib/newsletter/launchEnd";
 
 /**
  * Client-side model for the Lifecycle → Journeys screens: the API's response
@@ -71,7 +72,14 @@ export interface JourneyDetail {
   /** Product users, or a launch's waitlist (engine move). */
   audience: "product" | "waitlist";
   /** Waitlist journeys: their launch, with its idea (which product its newsletter takes What's new from). */
-  launch: { id: string; name: string; archived: boolean; idea?: Idea | null } | null;
+  launch: {
+    id: string;
+    name: string;
+    archived: boolean;
+    idea?: Idea | null;
+    /** The brand's one newsletter, for the End step (NEWSLETTER_ONE_PER_BRAND_ENABLED, Work task 57); only sent while on. */
+    newsletter?: LaunchNewsletterView;
+  } | null;
   /** Waitlist journeys: people waiting while it's paused (or the launch archived). */
   held?: number;
   connection: {

@@ -1,5 +1,6 @@
 import { RAISE_KIT_HREF } from "@/lib/raise/docs/paths";
-import { INTRO_SCOPES, LOOP_RULES, type LoopKind } from "../registry";
+import { BRAND_KIT_VOICE_ROUTE } from "@/lib/content/brandKit";
+import { ARTICLE_SCOPES, INTRO_SCOPES, LOOP_RULES, type LoopKind } from "../registry";
 
 /**
  * The edit loops (Work task 55): each place where a person changes what YouGrow drafted before
@@ -10,7 +11,7 @@ import { INTRO_SCOPES, LOOP_RULES, type LoopKind } from "../registry";
  */
 
 /** An edit loop's name: its version rows' `loop`, and its pause key on the brand's pointers. */
-export type EditLoopKey = "intro";
+export type EditLoopKey = "intro" | "article";
 
 export interface EditLoopLimits {
   /** At most this many learnings a version holds, and a prompt gets. */
@@ -51,8 +52,21 @@ export const INTRO_FACTS: EditLoopFacts = {
   draft: "intro",
 };
 
+/** Articles (Work task 55): the blog articles YouGrow drafted that the team changed before approving them. */
+export const ARTICLE_FACTS: EditLoopFacts = {
+  loop: "article",
+  kind: "blog_write",
+  scopes: ARTICLE_SCOPES,
+  limits: { items: LOOP_RULES.ruleItems, chars: LOOP_RULES.ruleChars, tokens: LOOP_RULES.ruleTokens },
+  href: `${BRAND_KIT_VOICE_ROUTE}#learned-articles`,
+  scopeName: () => "Articles",
+  label: () => "Articles",
+  drafts: "articles",
+  draft: "article",
+};
+
 /** Every edit loop, in the order screens list them. */
-export const EDIT_LOOP_FACTS: readonly EditLoopFacts[] = [INTRO_FACTS];
+export const EDIT_LOOP_FACTS: readonly EditLoopFacts[] = [INTRO_FACTS, ARTICLE_FACTS];
 
 /** The edit loop a scope belongs to, or null. */
 export function editFactsOfScope(scope: unknown): EditLoopFacts | null {

@@ -11,7 +11,7 @@ import { METERED_FEATURES } from "@/lib/plans/brandAccess";
 import { IMAGE_STYLES } from "@/lib/content/imageStyle/catalogue";
 import { learnsFromThumbs } from "@/lib/content/imageStyle/learning";
 import { DATA_SIGNAL_RULES } from "@/lib/types/dataSignal";
-import { BY_LEARNER, decisionKind, IMAGE_STYLE_SCOPES, INTRO_SCOPES, LEARNED_STORES, LOOP_RULES, LOOPS, RULE_DECISIONS, UNMETERED_CALLS, VENDOR, type Decision, type Loop } from "./registry";
+import { ARTICLE_SCOPES, BY_LEARNER, decisionKind, IMAGE_STYLE_SCOPES, INTRO_SCOPES, LEARNED_STORES, LOOP_RULES, LOOPS, RULE_DECISIONS, UNMETERED_CALLS, VENDOR, type Decision, type Loop } from "./registry";
 import { reasonProblems } from "./reason";
 import { SWITCH_NAMES } from "@/lib/switches/names";
 import { LOOP_SWITCHES } from "./switches";
@@ -196,15 +196,18 @@ describe("the learning registry", () => {
     const off = switchesListedOff();
     for (const [kind, d] of LINES) expect(loopProblems(kind, d, off), kind).toEqual([]);
     // Step 4: the five image kinds learn one look per style from votes; then intros learn rules
-    // per channel from edits (Work task 32, piece 2). Nothing is fleet only yet.
+    // per channel from edits (Work task 32, piece 2), and articles from edits (Work task 55).
+    // Nothing is fleet only yet.
     const learning = LINES.filter(([, d]) => decisionKind(d) === "learns").map(([k]) => k);
-    expect(learning.sort()).toEqual(["blog_hero", "ebook_image", "email_block_image", "email_hero", "post_image", "raise_intro"]);
-    for (const k of learning.filter((x) => x !== "raise_intro")) {
+    const fromEdits = ["blog_write", "raise_intro"];
+    expect(learning.sort()).toEqual(["blog_hero", "blog_write", "ebook_image", "email_block_image", "email_hero", "post_image", "raise_intro"]);
+    for (const k of learning.filter((x) => !fromEdits.includes(x))) {
       expect(LOOPS[k as keyof typeof LOOPS], k).toEqual({
         loop: { switch: "IMAGE_STYLE_VERSIONS_ENABLED", learner: "votes", scopes: IMAGE_STYLE_SCOPES, ...BY_LEARNER.votes, pool: "image_style" },
       });
     }
     expect(LOOPS.raise_intro).toEqual({ loop: { switch: "RAISE_INTRO_LEARNING_ENABLED", learner: "edits", scopes: INTRO_SCOPES, ...BY_LEARNER.edits } });
+    expect(LOOPS.blog_write).toEqual({ loop: { switch: "BLOG_EDITS_LEARNING_ENABLED", learner: "edits", scopes: ARTICLE_SCOPES, ...BY_LEARNER.edits } });
     expect(LINES.filter(([, d]) => decisionKind(d) === "fleet")).toEqual([]);
     // Customise and carousels never take a learned look; the learners themselves never learn.
     for (const k of ["customize_image", "carousel", "images", "loop_learn"] as const) expect(decisionKind(LOOPS[k]), k).toBe("none");
@@ -252,10 +255,10 @@ describe("the learning registry", () => {
     }
   });
 
-  it("has the image style and intro learning switches, and holds each one to its rules: off, new, and read once in switches.ts", () => {
+  it("has the image style, intro and article learning switches, and holds each one to its rules: off, new, and read once in switches.ts", () => {
     // The image style loop (step 4) adds the first switch. LOOPS_ENABLED is the platform's switch,
     // never a loop's own, so it is not here (src/lib/loops/flags.test.ts).
-    expect(Object.keys(LOOP_SWITCHES)).toEqual(["IMAGE_STYLE_VERSIONS_ENABLED", "RAISE_INTRO_LEARNING_ENABLED"]);
+    expect(Object.keys(LOOP_SWITCHES)).toEqual(["IMAGE_STYLE_VERSIONS_ENABLED", "RAISE_INTRO_LEARNING_ENABLED", "BLOG_EDITS_LEARNING_ENABLED"]);
     const files = sourceFiles("src", ROOT);
     // The scan sees the source, in the same repo relative form as SWITCHES_FILE.
     expect(files).toContain(SWITCHES_FILE);

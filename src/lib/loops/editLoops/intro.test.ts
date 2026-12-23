@@ -80,7 +80,7 @@ describe("the edit loops", () => {
     expect(editFactsOfKind("raise_intro")?.loop).toBe("intro");
     expect(isEditScope("image_style.brand")).toBe(false);
     expect(editLoopOfScope(42)).toBeNull();
-    expect(editLoopOfKind("blog_write")).toBeNull();
+    expect(editLoopOfKind("trending")).toBeNull();
   });
 
   it("are on only with their own switch", () => {

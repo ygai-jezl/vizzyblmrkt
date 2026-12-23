@@ -89,7 +89,7 @@ export const BrandPointersSchema = z.object({
    * Learning paused, by loop: image_style for image looks, intro for intro rules (Work task 32,
    * piece 2). Whatever is in use stays in use, and nothing new is learned.
    */
-  pause: z.object({ image_style: z.object({ at: Iso }).optional(), intro: z.object({ at: Iso }).optional() }).optional(),
+  pause: z.object({ image_style: z.object({ at: Iso }).optional(), intro: z.object({ at: Iso }).optional(), article: z.object({ at: Iso }).optional() }).optional(),
   /** The brand turned off the holdback, and from step 5 counts across brands. */
   fleetOptOut: z.object({ at: Iso }).optional(),
   /** When the looks on the brand record were copied into versions. */

@@ -1,3 +1,6 @@
+import { isLoopsEnabled } from "@/lib/loops/flags";
+import { LOOP_SWITCHES } from "@/lib/loops/switches";
+
 /**
  * Flags for the Create pillar's intake wizard. Server-side, read at runtime: pages pass
  * what they decide to the browser as props.
@@ -28,6 +31,16 @@ export function isAiDraftKeptEnabled(): boolean {
  */
 export function isAiOriginalsEnabled(): boolean {
   return process.env.CONTENT_AI_ORIGINALS_ENABLED === "true";
+}
+
+/**
+ * Article learning (BLOG_EDITS_LEARNING_ENABLED, Work task 55): learnings from how the team changed
+ * approved articles, which the next article follows. It reads the AI originals' pairs and counts
+ * what it makes, so it needs CONTENT_AI_ORIGINALS_ENABLED and LOOPS_ENABLED too. Off: articles are
+ * written as before.
+ */
+export function isArticleLearningOn(): boolean {
+  return isAiOriginalsEnabled() && isLoopsEnabled() && LOOP_SWITCHES.BLOG_EDITS_LEARNING_ENABLED();
 }
 
 

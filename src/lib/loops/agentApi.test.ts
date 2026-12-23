@@ -143,12 +143,12 @@ describe("which kinds", () => {
     shard(0, 0, { c: { [NATURAL]: { post_image: { v1: { learned: { made: 4, voted: 2, liked: 1 } } }, blog_hero: { v1: { learned: { made: 1 } } } } } });
     folded(1, words("trending", { made: 6 }));
     folded(2, words("edit_mode", { made: 3 }));
-    folded(3, words("blog_write", { made: 2 }));
+    folded(3, words("journeys", { made: 2 }));
   });
 
   it("lists the kinds made in these weeks, learning kinds first, then own, gap and none", async () => {
     const b = await ask();
-    expect(b.kinds.map((k) => k.kind)).toEqual([IMAGE_POOL, "edit_mode", "blog_write", "trending"]);
+    expect(b.kinds.map((k) => k.kind)).toEqual([IMAGE_POOL, "edit_mode", "journeys", "trending"]);
     expect(b.kinds.map((k) => k.line)).toEqual(["learns", "own", "gap", "none"]);
     const pool = entry(b, IMAGE_POOL)!;
     expect(pool).toMatchObject({ label: "Image style", how: POOL_HOW, counts: { made: 5, voted: 2, liked: 1 } });
@@ -159,7 +159,7 @@ describe("which kinds", () => {
     // Images show their votes; words kinds their shares.
     expect(pool.shares).toBeUndefined();
     expect(entry(b, "trending")).toMatchObject({ label: "Trending topics", status: "stamped", statusWords: STATUS_WORDS.stamped.none, stuck: null });
-    expect(entry(b, "blog_write")).toMatchObject({ statusWords: STATUS_WORDS.stamped.gap, revisit: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
+    expect(entry(b, "journeys")).toMatchObject({ statusWords: STATUS_WORDS.stamped.gap, revisit: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
     expect(entry(b, "next_up")).toBeUndefined();
     expect(b.moreKinds).toBe(ROW_KINDS.length - 4);
   });

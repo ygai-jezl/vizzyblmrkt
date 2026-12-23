@@ -496,7 +496,7 @@ describe("a closed week, every block of screen 6", () => {
     expect(gap.over).toBe(`${gap.lines.filter((l) => l.over).length} overdue`);
     const own = d.notLearning.find((g) => g.label.startsWith("Own"))!;
     expect(own.open).toBe(false);
-    expect(own.note).toBe("Learn in their own way, such as the brand map's dismissed names. Edit mode, Writing posts and Writing intros are above.");
+    expect(own.note).toBe("Learn in their own way, such as the brand map's dismissed names. Edit mode, Writing posts, Writing blog articles and Writing intros are above.");
     expect(own.lines.some((l) => l.label === "Edit mode")).toBe(false);
     expect(d.docsUrl).toMatch(/\/blob\/main\/docs\/ONTOLOGY\.md#learning$/);
     // Before a gap's date, it isn't overdue.

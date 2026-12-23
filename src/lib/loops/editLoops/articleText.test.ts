@@ -1,0 +1,125 @@
+import { describe, expect, it } from "vitest";
+import { LOOP_RULES } from "../registry";
+import { articleNames, articleNamesSomeone, changedPassages, cleanArticleText, shownArticle } from "./articleText";
+
+/**
+ * What the article edit loop shows the learner (Work task 55): only the passages a person changed,
+ * with people, contacts and figures out and the brand's own names kept. Acme's team edits an
+ * article YouGrow drafted; the customer, the author and every contact are made up.
+ */
+
+const ORIGINAL = [
+  "# Clinic scheduling",
+  "Clinics lose time every week, and most clinic owners know it.",
+  "## Why it matters",
+  "Clinics lose 12% of their slots to no shows. Read more at https://acme.example.test/stats.",
+  "Keep this paragraph as it was.",
+  "## Old section",
+  "This section was cut.",
+].join("\n\n");
+
+const FINAL = [
+  "# Clinic scheduling",
+  "Clinics lose time every week, and most clinic owners know it.",
+  "## Why it matters",
+  "When Priya Ramos ran her clinic, she lost a slot a day. Acme Studio fills them now, says Sam Lee. Call 020 7946 0000 or write to sam@example.test.",
+  "Keep this paragraph as it was.",
+  "## New section",
+  "A section the team added.",
+].join("\n\n");
+
+const BRAND = ["Acme", "Acme Studio", "clinic scheduling"];
+const AUTHORS = ["Sam Lee"];
+const names = () => articleNames([ORIGINAL, FINAL], BRAND, AUTHORS);
+
+describe("changedPassages", () => {
+  it("gives each changed run of paragraphs, and a section added or cut whole with its heading", () => {
+    const got = changedPassages(ORIGINAL, FINAL);
+    expect(got).toHaveLength(3);
+    expect(got).toContainEqual({ before: ORIGINAL.split("\n\n")[3], after: FINAL.split("\n\n")[3] });
+    expect(got).toContainEqual({ before: "## Old section\n\nThis section was cut.", after: "" });
+    expect(got).toContainEqual({ before: "", after: "## New section\n\nA section the team added." });
+    // What nobody changed never reaches the learner.
+    expect(got.some((p) => p.before.includes("Keep this paragraph") || p.after.includes("Keep this paragraph"))).toBe(false);
+    expect(got.some((p) => p.before.includes("most clinic owners"))).toBe(false);
+  });
+
+  it("gives nothing for an article approved as written", () => {
+    expect(changedPassages(ORIGINAL, ORIGINAL)).toEqual([]);
+  });
+
+  it("keeps the paragraphs around a change out of it", () => {
+    const a = "## One\n\nFirst.\n\nSecond.\n\nThird.";
+    const b = "## One\n\nFirst.\n\nSecond, said better.\n\nThird.";
+    expect(changedPassages(a, b)).toEqual([{ before: "Second.", after: "Second, said better." }]);
+  });
+});
+
+describe("cleanArticleText", () => {
+  it("takes out people, contacts and figures, and keeps the brand's own names", () => {
+    const [changed] = changedPassages(ORIGINAL, FINAL);
+    const n = names();
+    const after = cleanArticleText(changed!.after, n);
+    expect(after).toContain("Acme Studio");
+    expect(after).toContain("[person]");
+    expect(after).toContain("[name]");
+    expect(after).toContain("[phone]");
+    expect(after).toContain("[email]");
+    for (const gone of ["Priya", "Ramos", "Sam", "Lee", "7946", "example.test"]) expect(after, gone).not.toContain(gone);
+    const before = cleanArticleText(changed!.before, n);
+    expect(before).toContain("[figure]");
+    expect(before).toContain("[link]");
+    expect(before).not.toContain("12%");
+  });
+
+  it("knows a word written in lower case elsewhere in the article is no name", () => {
+    expect(cleanArticleText("Clinic owners know it.", names())).toBe("Clinic owners know it.");
+  });
+});
+
+describe("articleNamesSomeone", () => {
+  it("refuses a learning that names the author, a name the articles hold, or a name nobody listed", () => {
+    const n = names();
+    expect(articleNamesSomeone("Name the customer the way Priya does", n)).toBe(true);
+    expect(articleNamesSomeone("Sam opens every article", n)).toBe(true);
+    expect(articleNamesSomeone("Quote Dana Whitfield first", n)).toBe(true);
+  });
+
+  it("allows one about the brand's own names, or none at all", () => {
+    const n = names();
+    expect(articleNamesSomeone("Call the product Acme Studio, never the app", n)).toBe(false);
+    expect(articleNamesSomeone("Write shorter paragraphs", n)).toBe(false);
+  });
+
+  it("reads the same answer twice in a row", () => {
+    const n = names();
+    expect([articleNamesSomeone("Sam opens", n), articleNamesSomeone("Sam opens", n)]).toEqual([true, true]);
+  });
+});
+
+describe("shownArticle", () => {
+  it("numbers each passage on both sides, with (nothing) on the side that is empty", () => {
+    const shown = shownArticle(changedPassages(ORIGINAL, FINAL), names());
+    expect(shown.draft.split("\n\n").filter((l) => /^\(\d\) /.test(l)).map((l) => l.slice(0, 4))).toEqual(["(1) ", "(2) ", "(3) "]);
+    expect(shown.sent.split("\n\n").filter((l) => /^\(\d\) /.test(l)).map((l) => l.slice(0, 4))).toEqual(["(1) ", "(2) ", "(3) "]);
+    expect(shown.draft).toContain("(nothing)");
+    expect(shown.sent).toContain("(nothing)");
+    expect(shown.sent).not.toContain("Priya");
+  });
+
+  it("keeps each side within its limit, cutting the first passage short and leaving out what doesn't fit", () => {
+    const long = Array.from({ length: 400 }, (_, i) => `word${i}`).join(" ");
+    const shown = shownArticle(
+      [
+        { before: long, after: `${long} more` },
+        { before: "short", after: "shorter" },
+      ],
+      articleNames([], [], []),
+    );
+    expect(shown.draft.length).toBeLessThanOrEqual(LOOP_RULES.articleShownChars);
+    expect(shown.sent.length).toBeLessThanOrEqual(LOOP_RULES.articleShownChars);
+    expect(shown.draft.endsWith(" […]")).toBe(true);
+    expect(shown.draft.startsWith("(1) ")).toBe(true);
+    expect(shown.draft).not.toContain("(2)");
+  });
+});

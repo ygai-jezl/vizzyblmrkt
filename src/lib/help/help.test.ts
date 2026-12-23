@@ -87,6 +87,7 @@ import { boardStageHint, COMPANY_REMOVE, PASTE_MESSAGES, ROW_REASONS } from "@/l
 import { REVIEW_ORDER, REVIEW_SECTIONS } from "@/lib/review/summary";
 import { LOOP_RULES } from "@/lib/loops/registry";
 import { ARTICLE_CARD_TITLE, ARTICLE_KEEP } from "@/lib/loops/editLoops/articleWords";
+import { WHATS_NEW_CARD_TITLE, WHATS_NEW_KEEP } from "@/lib/loops/editLoops/whatsNewWords";
 import { RETRO_HELP_HREF } from "@/lib/loops/retro/words";
 import { WHATS_NEW_HELP_A_DAY, WHATS_NEW_HELP_CREDITS, WHATS_NEW_HELP_FRESH_DAYS, WHATS_NEW_HELP_SORTED } from "@/components/help/pages/whats-new-from-pull-requests";
 import { SECTION_FRESH_DAYS } from "@/lib/whatsNew/newsletter";
@@ -2158,6 +2159,45 @@ describe("Articles you change (BLOG_EDITS_LEARNING_ENABLED)", () => {
       expect(on).toContain("It looks for nothing in particular");
       plain(on);
       expect(md("what-yougrow-learned", { ...layout, articleLearning: false })).not.toContain("Articles you change");
+    }
+  });
+});
+
+describe("What's new lines you change (WHATS_NEW_LEARNING_ENABLED)", () => {
+  const md = (slug: string, props: Record<string, boolean>) => docToMarkdown(HELP_BODIES[slug]!(props as HelpBodyProps), "https://app.example.com");
+  const section = (text: string, heading: string) => {
+    const from = text.indexOf(`## ${heading}`);
+    if (from === -1) return "";
+    const next = text.indexOf("\n## ", from + 3);
+    return text.slice(from, next === -1 ? undefined : next);
+  };
+  const plain = (text: string) => {
+    for (const line of text.split("\n")) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+  };
+
+  it("says on What's new from pull requests what is learned from changed lines, where the card is, and that nothing is looked for, only with the switch on", () => {
+    const on = section(md("whats-new-from-pull-requests", { whatsNewLearning: true }), WHATS_NEW_CARD_TITLE);
+    expect(on).toContain("Nobody gives it a list of things to look for");
+    expect(on).toContain(`at least ${LOOP_RULES.learningPairs} changed drafts`);
+    expect(on).toContain("Only the lines your team changed are read");
+    expect(on).toContain("not which pull requests you ticked in or out");
+    expect(on).toContain("the names on your brand map stay");
+    expect(on).toContain("/admin/products");
+    expect(on).toContain(WHATS_NEW_KEEP);
+    plain(on);
+    expect(md("whats-new-from-pull-requests", { whatsNewLearning: false })).not.toContain(WHATS_NEW_CARD_TITLE);
+  });
+
+  it("points to it from What YouGrow learned, in both layouts, only with the switch on", () => {
+    for (const layout of [{ loops: true, imageVersions: true }, { loops: true, imageVersions: false }]) {
+      const on = section(md("what-yougrow-learned", { ...layout, whatsNewLearning: true }), "What's new lines you change");
+      expect(on, JSON.stringify(layout)).toContain("/help/whats-new-from-pull-requests");
+      expect(on).toContain("It looks for nothing in particular");
+      plain(on);
+      expect(md("what-yougrow-learned", { ...layout, whatsNewLearning: false })).not.toContain("What's new lines you change");
     }
   });
 });

@@ -6,6 +6,9 @@ import { ARTICLE_EDIT_LOOP } from "./editLoops/article";
 import { ARTICLE_VIZZY_NOTE } from "./editLoops/articleWords";
 import { editLearnedView } from "./editLoops/view";
 import { isArticleLearningOn } from "@/lib/content/create/flags";
+import { WHATS_NEW_EDIT_LOOP } from "./editLoops/whatsNew";
+import { WHATS_NEW_VIZZY_NOTE } from "./editLoops/whatsNewWords";
+import { isWhatsNewLearningOn } from "@/lib/whatsNew/flags";
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
 import { meaningsOf, numberKeys } from "@/lib/metrics/meanings";
 import { isRateLimited, type TenantContext } from "@/lib/tenant";
@@ -585,6 +588,8 @@ export async function agentLearning(ctx: TenantContext, q: LearningQuery = {}, d
     ...(isIntroLearningOn() ? { introRules: await introLearnedView(ctx, { db: deps.db, now }).then(introRulesForVizzy).catch(() => null) } : {}),
     // Article learning (Work task 55): the rules articles use, in words.
     ...(isArticleLearningOn() ? { articleRules: await editLearnedView(ctx, ARTICLE_EDIT_LOOP, { db: deps.db, now }).then((v) => editRulesForVizzy(v, ARTICLE_VIZZY_NOTE)).catch(() => null) } : {}),
+    // What's new learning (Work task 55): the rules What's new lines use, in words.
+    ...(isWhatsNewLearningOn() ? { whatsNewRules: await editLearnedView(ctx, WHATS_NEW_EDIT_LOOP, { db: deps.db, now }).then((v) => editRulesForVizzy(v, WHATS_NEW_VIZZY_NOTE)).catch(() => null) } : {}),
   };
   return { status: 200, body: { ...body, meanings: meaningsOf(numberKeys(body)) } };
 }

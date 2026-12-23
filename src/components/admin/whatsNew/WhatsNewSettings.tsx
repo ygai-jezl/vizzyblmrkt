@@ -5,6 +5,7 @@ import { api, type PublicConnection } from "@/components/admin/connect/api";
 import { Banner, Button, Field, Section, inputClass } from "@/components/admin/connect/ui";
 import { WHATS_NEW_LIMITS, whatsNewOf, type WhatsNewRepo, type WhatsNewSettings as Setting } from "@/lib/types/whatsNew";
 import { whatsNewError, WHATS_NEW_WORDS as W } from "@/lib/whatsNew/words";
+import { WhatsNewLearnedCard } from "./WhatsNewLearnedCard";
 import { WhatsNewToggle } from "./WhatsNewToggle";
 
 type ReposAnswer = { connection: "app" | "classic" | "none"; repos: WhatsNewRepo[]; suggested: string[] };
@@ -15,6 +16,8 @@ type Preview = { ok: true; merged: number; leftOut: number; cut: boolean } | { o
  * then which of the GitHub App's repositories to read, the branch, labels to leave out and the
  * section's heading. Saved on its own through the product's PATCH route, not by Save settings.
  * See what it finds reads GitHub with fixed rules only, so a missing permission shows here first.
+ * Under it, once What's new is on for the product, what Vizzy learned from the team's edits
+ * (WhatsNewLearnedCard, WHATS_NEW_LEARNING_ENABLED), the brand's across its products.
  */
 export function WhatsNewSettings({ connection, canEdit, onSaved }: { connection: PublicConnection; canEdit: boolean; onSaved: () => void }) {
   const [setting, setSetting] = useState<Setting | null>(whatsNewOf(connection));
@@ -136,6 +139,7 @@ export function WhatsNewSettings({ connection, canEdit, onSaved }: { connection:
         ) : null}
         {msg ? <Banner tone={msg.tone}>{msg.text}</Banner> : null}
       </Section>
+      {setting?.enabled ? <WhatsNewLearnedCard /> : null}
     </div>
   );
 }

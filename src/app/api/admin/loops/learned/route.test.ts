@@ -121,3 +121,23 @@ describe("the article loop (BLOG_EDITS_LEARNING_ENABLED)", () => {
     expect((await post({ op: "undo", scope: "article" })).status).toBe(400);
   });
 });
+
+describe("the What's new loop (WHATS_NEW_LEARNING_ENABLED)", () => {
+  const W = expect.objectContaining({ loop: "whats_new", kind: "whats_new" });
+  const whatsNewOn = () => {
+    for (const sw of ["NEWSLETTER_WHATS_NEW_ENABLED", "LOOPS_ENABLED", "WHATS_NEW_LEARNING_ENABLED"]) vi.stubEnv(sw, "true");
+  };
+
+  it("gives its card and runs its actions on its own scope, only with every switch it needs on", async () => {
+    expect((await get("whats_new")).status).toBe(404);
+    whatsNewOn();
+    vi.stubEnv("NEWSLETTER_WHATS_NEW_ENABLED", "false");
+    expect((await get("whats_new")).status).toBe(404);
+    whatsNewOn();
+    expect((await get("whats_new")).status).toBe(200);
+    expect(views.editLearnedView).toHaveBeenCalledWith(admin, W);
+    await post({ op: "undo", scope: "whats_new.line" }, { loop: "whats_new" });
+    expect(actions.undoEditRules).toHaveBeenCalledWith(admin, W, "whats_new.line");
+    expect((await post({ op: "undo", scope: "article" }, { loop: "whats_new" })).status).toBe(400);
+  });
+});

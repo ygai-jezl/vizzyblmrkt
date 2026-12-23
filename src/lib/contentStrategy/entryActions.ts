@@ -15,6 +15,7 @@ import { COMBINED_REASON, type ContentPlan, type ContentSlot, type RoadmapAction
 import { pageRows, titleOf } from "./nextUp";
 import { questionsNow, type QuestionDeps, type QuestionNow } from "./questions";
 import { combineId, isSlotSkipped, ownPages, ownQuestions, repeatingPages } from "./roadmap";
+import { kindOf } from "./slots";
 
 /**
  * From plan to article (CONTENT_PLAN_ACTIONS_ENABLED): where each coming roadmap entry stands now,
@@ -53,6 +54,19 @@ export type EntryNow =
   | { status: "skipped" }
   | { status: "gone" };
 
+/**
+ * A slot as it reads now, when that differs from the plan: a combine whose live articles don't
+ * repeat each other is a refresh of the slot's own live articles (or, with nothing open, the page
+ * kind its words give), so its why line and live list match the action it shows.
+ */
+export type SlotNow = Pick<ContentSlot, "kind" | "coveredBy">;
+
+/** A slot with what it reads as now laid over it (see SlotNow), else the slot as planned. Pure. */
+export function slotNow<S extends Pick<ContentSlot, "id" | "kind" | "coveredBy">>(slot: S, standing: { slots: ReadonlyMap<string, SlotNow> } | null | undefined): S {
+  const now = standing?.slots.get(slot.id);
+  return now ? { ...slot, ...now } : slot;
+}
+
 export interface EntryDeps extends QuestionDeps {
   db?: FirestoreLike;
   now?: () => Date;
@@ -74,8 +88,8 @@ export const refOf = (p: { planId: string | null; workspaceId: string | null } |
   p?.planId && p.workspaceId ? { planId: p.planId, workspaceId: p.workspaceId } : null;
 
 /**
- * Each entry's state now, by slot id, and the action an entry reads as when that differs from the
- * plan's (a combine whose live articles turn out not to repeat each other reads as a refresh).
+ * Each entry's state now, by slot id, and the action and slot an entry reads as when they differ
+ * from the plan's (a combine whose live articles turn out not to repeat each other reads as a refresh).
  * Reads: the entries' questions in one go, their live article rows, one refresh review per live
  * article being refreshed, the Learned list and Next up.
  */
@@ -84,7 +98,7 @@ export async function entriesNow(
   plan: Pick<ContentPlan, "slots">,
   entries: readonly Pick<RoadmapEntry, "slotId" | "action">[],
   deps: EntryDeps = {},
-): Promise<{ now: Map<string, EntryNow>; actions: Map<string, RoadmapAction>; inNextUp: Set<string>; passedOver: Map<string, PassedOverReason> }> {
+): Promise<{ now: Map<string, EntryNow>; actions: Map<string, RoadmapAction>; slots: Map<string, SlotNow>; inNextUp: Set<string>; passedOver: Map<string, PassedOverReason> }> {
   const slots = new Map(plan.slots.map((s) => [s.id, s] as const));
   const mine = entries.flatMap((e) => (slots.has(e.slotId) ? [{ entry: e, slot: slots.get(e.slotId)! }] : []));
   const [questions, pages, skips, nextUp] = await Promise.all([
@@ -95,6 +109,7 @@ export async function entriesNow(
   ]);
   const now = new Map<string, EntryNow>();
   const actions = new Map<string, RoadmapAction>();
+  const reads = new Map<string, SlotNow>();
   const read: Read = { questions, pages, skips, pairs: nextUp?.repeatsLive ?? [] };
   await Promise.all(
     mine.map(async ({ entry, slot }) => {
@@ -102,9 +117,10 @@ export async function entriesNow(
       if (!one) return;
       now.set(slot.id, one.now);
       if (one.action !== entry.action) actions.set(slot.id, one.action);
+      if (one.slot) reads.set(slot.id, one.slot);
     }),
   );
-  return { now, actions, inNextUp: slotsInNextUp(nextUp), passedOver: new Map((nextUp?.passedOver ?? []).map((p) => [p.slotId, p.reason] as const)) };
+  return { now, actions, slots: reads, inNextUp: slotsInNextUp(nextUp), passedOver: new Map((nextUp?.passedOver ?? []).map((p) => [p.slotId, p.reason] as const)) };
 }
 
 /** The slots Next up's current picks fill. Pure. */
@@ -125,8 +141,9 @@ type Read = {
  * questions or article rows came back), so a moment's failed read shows no status rather than
  * calling the entry gone.
  */
-async function oneNow(ctx: TenantContext, planned: RoadmapAction, slot: ContentSlot, read: Read, deps: EntryDeps): Promise<{ now: EntryNow; action: RoadmapAction } | null> {
-  const as = (now: EntryNow, action: RoadmapAction = planned) => ({ now, action });
+async function oneNow(ctx: TenantContext, planned: RoadmapAction, slot: ContentSlot, read: Read, deps: EntryDeps): Promise<{ now: EntryNow; action: RoadmapAction; slot?: SlotNow } | null> {
+  let reads: SlotNow | undefined;
+  const as = (now: EntryNow, action: RoadmapAction = planned) => ({ now, action, ...(reads ? { slot: reads } : {}) });
   let rows = slot.coveredBy.flatMap((id) => (read.pages.has(id) ? [read.pages.get(id)!] : []));
   let action = planned;
   if (action === "combine") {
@@ -147,8 +164,15 @@ async function oneNow(ctx: TenantContext, planned: RoadmapAction, slot: ContentS
     // slot, so the slot is covered. An open question left is added to the slot's own live article,
     // as a refresh does; with none, there is nothing to do.
     rows = ownPages(rows, here);
-    const own = ownPages(live, here)[0]!;
-    if (!slot.questionIds.some((id) => read.questions.get(id)?.state === "open")) return as({ status: "live", url: own.url }, "refresh");
+    const own = ownPages(live, here);
+    const qs = slot.questionIds.flatMap((id) => (read.questions.has(id) ? [read.questions.get(id)!] : []));
+    const coveredBy = own.map((p) => p.id);
+    if (!qs.some((q) => q.state === "open")) {
+      const texts = qs.length ? qs.map((q) => q.text) : [slot.title];
+      reads = { kind: kindOf({ texts, intents: qs.map((q) => q.intent), live: own.length, repeat: false, due: false, open: 0 }), coveredBy };
+      return as({ status: "live", url: own[0]!.url }, "refresh");
+    }
+    reads = { kind: "refresh", coveredBy };
     action = "refresh";
   }
   if (isSlotSkipped(slot, read.skips.skipped)) return as({ status: "skipped" }, action);

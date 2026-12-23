@@ -22,7 +22,7 @@ import {
   type RoadmapAction,
 } from "@/lib/types/contentStrategy";
 import { isContentPlanActionsEnabled, isContentStrategyEnabled, isContentStrategyNextUpEnabled } from "./flags";
-import { entriesNow, refOf, startRefreshFor, type EntryNow, type StartDeps } from "./entryActions";
+import { entriesNow, refOf, slotNow, startRefreshFor, type EntryNow, type StartDeps } from "./entryActions";
 import { makeContentPlan, questionFactsFor, type MakeDeps } from "./make";
 import { pageRows } from "./nextUp";
 import { questionTexts } from "./questions";
@@ -225,8 +225,10 @@ export async function planView(ctx: TenantContext, deps: ViewDeps = {}): Promise
       return p;
     }),
     next: entries.flatMap((e) => {
-      const s = slotById.get(e.slotId);
-      if (!s) return [];
+      const planned = slotById.get(e.slotId);
+      if (!planned) return [];
+      // As it reads now: a combine that reads as a refresh gives a refresh's why and its own articles.
+      const s = slotNow(planned, standing);
       const pillar = s.pillarId ? { name: pillarName.get(s.pillarId) ?? "", live: pillarLive.get(s.pillarId) ?? 0 } : null;
       const now = standing?.now.get(s.id);
       return [
@@ -401,11 +403,13 @@ export async function entryFromRequest(ctx: TenantContext, body: unknown, deps: 
     await markCombined(ctx, slot, deps);
     return NextResponse.json({ ok: true });
   }
-  // A combine whose live articles don't repeat each other reads as a refresh (a plan made before the combine rule).
-  const reads = entry.action === "combine" ? ((await entriesNow(ctx, plan, [entry], deps).catch(() => null))?.actions.get(slot.id) ?? entry.action) : entry.action;
-  if (reads !== "refresh") return NextResponse.json({ error: "not_a_refresh" }, { status: 409 });
-  const pages = await pageRows(ctx, slot.coveredBy, deps);
-  const page = slot.coveredBy.map((id) => pages.get(id)).find((p) => p?.state === "live");
+  // A combine whose live articles don't repeat each other reads as a refresh of the slot's own
+  // article (a plan made before the combine rule), never of the other one.
+  const standing = entry.action === "combine" ? await entriesNow(ctx, plan, [entry], deps).catch(() => null) : null;
+  if ((standing?.actions.get(slot.id) ?? entry.action) !== "refresh") return NextResponse.json({ error: "not_a_refresh" }, { status: 409 });
+  const { coveredBy } = slotNow(slot, standing);
+  const pages = await pageRows(ctx, coveredBy, deps);
+  const page = coveredBy.map((id) => pages.get(id)).find((p) => p?.state === "live");
   const article = refOf(page);
   if (!article) return NextResponse.json({ error: "not_written_here" }, { status: 409 });
   const r = await startRefreshFor(ctx, article, deps);

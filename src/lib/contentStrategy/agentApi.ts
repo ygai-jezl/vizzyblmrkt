@@ -6,7 +6,7 @@ import type { PassedOverReason } from "@/lib/types/autopilot";
 import { CONTENT_STAGES, NOT_ARTICLE_KINDS, PAGE_KIND_LABEL } from "@/lib/types/contentStrategy";
 import { livePages, nextEntries, pillarSummary, thisWeekOf } from "./adminApi";
 import { isContentPlanActionsEnabled, isContentStrategyChatEnabled } from "./flags";
-import { entriesNow, type EntryNow } from "./entryActions";
+import { entriesNow, slotNow, type EntryNow } from "./entryActions";
 import { isOpenSlot } from "./roadmap";
 import { mixOf, slotWhy } from "./scores";
 import { readContentStrategyDoc } from "./store";
@@ -111,8 +111,10 @@ export async function agentContentStrategy(ctx: TenantContext, deps: { db?: Fire
       focusMonths: p.focus,
     })),
     nextWeeks: entries.flatMap((e) => {
-      const s = slotById.get(e.slotId);
-      if (!s) return [];
+      const planned = slotById.get(e.slotId);
+      if (!planned) return [];
+      // As it reads now, the same as the plan's tab: a combine that reads as a refresh says so.
+      const s = slotNow(planned, standing);
       const p = s.pillarId ? pillarOf.get(s.pillarId) : undefined;
       const now = standing?.now.get(s.id);
       return [

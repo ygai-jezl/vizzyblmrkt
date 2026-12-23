@@ -70,3 +70,22 @@ export function deckLanguagesForVizzy(): string | undefined {
 export function isRaiseDeckLanguagesEnabled(): boolean {
   return isRaiseKitEnabled() && isContentLanguageEnabled() && process.env.RAISE_DECK_LANGUAGES_ENABLED === "true";
 }
+
+/**
+ * Pitch scripts (needs RAISE_KIT_ENABLED): a 1 minute and a 3 minute script on a deck's Talk track
+ * tab, written by one model call from one version of the deck, with its numbers as the deck's own;
+ * Rehearse, Copy and Write again (scripts.ts). Off, no card, the script route answers 404, Vizzy's
+ * script change answers that it isn't switched on, and scripts already kept stay on the deck unshown.
+ */
+export function isRaiseScriptsEnabled(): boolean {
+  return isRaiseKitEnabled() && process.env.RAISE_SCRIPTS_ENABLED === "true";
+}
+
+/**
+ * What Vizzy's chat envelope says about pitch scripts (`raiseScripts`): "1" while on; "" while
+ * Vizzy's deck tools are on and this isn't, so a chat that had it loses it; nothing while those are off.
+ */
+export function scriptsForVizzy(): string | undefined {
+  if (!isVizzyRaiseEnabled()) return undefined;
+  return isRaiseScriptsEnabled() ? "1" : "";
+}

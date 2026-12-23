@@ -163,3 +163,13 @@ describe("contextEnvelope brand profile rev (ONBOARDING_ENABLED)", () => {
     expect(parse(contextEnvelope(ctx, "t1"))).not.toHaveProperty("profileRev");
   });
 });
+
+describe("contextEnvelope pitch scripts (RAISE_SCRIPTS_ENABLED)", () => {
+  it("carries 1 or an empty value, and leaves out none or anything else", () => {
+    expect(parse(contextEnvelope(ctx, "t1", undefined, { raiseScripts: "1" }))).toHaveProperty("raiseScripts", "1");
+    expect(parse(contextEnvelope(ctx, "t1", undefined, { raiseScripts: "" }))).toHaveProperty("raiseScripts", "");
+    for (const raiseScripts of [undefined, null, "true", "11", "1}]"]) {
+      expect(parse(contextEnvelope(ctx, "t1", undefined, { raiseScripts }))).not.toHaveProperty("raiseScripts");
+    }
+  });
+});

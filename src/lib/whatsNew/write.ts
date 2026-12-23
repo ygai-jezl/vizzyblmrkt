@@ -5,6 +5,8 @@ import { aiTellsIn } from "@/lib/content/writingRules";
 import { inBrandLanguage } from "@/lib/i18n/writingLanguage";
 import { undash } from "@/lib/sites/vizzy/floor";
 import type { WhatsNewKind } from "@/lib/types/whatsNew";
+import { WHATS_NEW_FACTS } from "@/lib/loops/editLoops/facts";
+import { teamStyleBlock, type EditRules } from "@/lib/loops/editLoops/rules";
 import type { Analysis } from "./analyse";
 import { candidateBlock, SOURCE_BODY_CHARS, type Candidate, type Generate } from "./candidates";
 import { vocabularyText, type ProductVocabulary } from "./vocabulary";
@@ -24,7 +26,7 @@ import { vocabularyText, type ProductVocabulary } from "./vocabulary";
  * Without the model the draft has no lines and says so.
  */
 
-export const WRITE_PROMPT = { id: "whats_new.write", version: 1 } as const;
+export const WRITE_PROMPT = { id: "whats_new.write", version: 2 } as const;
 export const WRITE_TIMEOUT_MS = 45_000;
 export const LINE_LIMITS = { title: 80, text: 320 } as const;
 
@@ -172,11 +174,23 @@ export interface WriteDeps {
   generate?: Generate;
 }
 
-/** Write a line for each change. Null when the model couldn't; never throws. */
+/**
+ * The block the writer puts after the changes (WHATS_NEW_LEARNING_ENABLED, Work task 55): the
+ * team's learnings for What's new lines, from their own edits, fenced and above the prompt's own
+ * rules, which still win. Empty when nothing reaches the prompt.
+ */
+export function whatsNewTeamStyle(r: EditRules): string {
+  return teamStyleBlock("How this team likes its What's new lines written, learned from how they changed earlier drafts.", r, WHATS_NEW_FACTS.limits);
+}
+
+/**
+ * Write a line for each change. Null when the model couldn't; never throws. `teamStyle` is the
+ * team's learned style (whatsNewTeamStyle); with none the prompt reads exactly as before.
+ */
 export async function writeLines(
   changes: readonly Change[],
   candidates: readonly Candidate[],
-  input: { vocabulary: ProductVocabulary; heading: string },
+  input: { vocabulary: ProductVocabulary; heading: string; teamStyle?: string },
   deps: WriteDeps,
 ): Promise<{ lines: WrittenLine[]; uncited: number } | null> {
   if (!changes.length) return { lines: [], uncited: 0 };
@@ -185,6 +199,7 @@ export async function writeLines(
     product_name: input.vocabulary.productName.replace(/"/g, "'") || "the product",
     vocabulary: vocabularyText(input.vocabulary),
     changes: changesBlock(changes, candidates),
+    team_style: input.teamStyle ? `\n${input.teamStyle}\n` : "",
   });
   const raw = await (deps.generate ?? generateJsonWithSchema)(await inBrandLanguage(prompt, deps.usage), {
     schema: writeResponseSchema(),

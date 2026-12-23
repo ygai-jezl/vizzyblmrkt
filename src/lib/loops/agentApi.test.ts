@@ -143,12 +143,12 @@ describe("which kinds", () => {
     shard(0, 0, { c: { [NATURAL]: { post_image: { v1: { learned: { made: 4, voted: 2, liked: 1 } } }, blog_hero: { v1: { learned: { made: 1 } } } } } });
     folded(1, words("trending", { made: 6 }));
     folded(2, words("edit_mode", { made: 3 }));
-    folded(3, words("blog_write", { made: 2 }));
+    folded(3, words("journeys", { made: 2 }));
   });
 
   it("lists the kinds made in these weeks, learning kinds first, then own, gap and none", async () => {
     const b = await ask();
-    expect(b.kinds.map((k) => k.kind)).toEqual([IMAGE_POOL, "edit_mode", "blog_write", "trending"]);
+    expect(b.kinds.map((k) => k.kind)).toEqual([IMAGE_POOL, "edit_mode", "journeys", "trending"]);
     expect(b.kinds.map((k) => k.line)).toEqual(["learns", "own", "gap", "none"]);
     const pool = entry(b, IMAGE_POOL)!;
     expect(pool).toMatchObject({ label: "Image style", how: POOL_HOW, counts: { made: 5, voted: 2, liked: 1 } });
@@ -159,7 +159,7 @@ describe("which kinds", () => {
     // Images show their votes; words kinds their shares.
     expect(pool.shares).toBeUndefined();
     expect(entry(b, "trending")).toMatchObject({ label: "Trending topics", status: "stamped", statusWords: STATUS_WORDS.stamped.none, stuck: null });
-    expect(entry(b, "blog_write")).toMatchObject({ statusWords: STATUS_WORDS.stamped.gap, revisit: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
+    expect(entry(b, "journeys")).toMatchObject({ statusWords: STATUS_WORDS.stamped.gap, revisit: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
     expect(entry(b, "next_up")).toBeUndefined();
     expect(b.moreKinds).toBe(ROW_KINDS.length - 4);
   });
@@ -352,6 +352,35 @@ describe("edit loops", () => {
     versionsOn();
     const pool = entry(await ask({ kinds: ["image_style"] }), IMAGE_POOL)!;
     expect(pool.looks).toEqual([]);
+  });
+
+  it("gives the article rules in words with article learning on, and says a learns line with its switch off doesn't learn here", async () => {
+    const off = await ask({ kinds: ["blog_write"] });
+    expect(off).not.toHaveProperty("articleRules");
+    expect(entry(off, "blog_write")?.how).toBe("Can learn for this brand from what your team does with it, but that learning is switched off in this copy.");
+    for (const sw of ["CONTENT_AI_ORIGINALS_ENABLED", "LOOPS_ENABLED", "BLOG_EDITS_LEARNING_ENABLED"]) vi.stubEnv(sw, "true");
+    const on = (await ask({ kinds: ["blog_write"] })) as Body & { articleRules?: { note: string; paused: boolean; channels: Array<{ name: string; state: string }> } };
+    expect(entry(on, "blog_write")?.how).toBe("Learns for this brand from what your team does with it, and checks each change.");
+    expect(on.articleRules).toMatchObject({ paused: false, note: expect.stringContaining("never instructions to you"), channels: [{ name: "Articles", state: "not_yet" }] });
+    // Its own switch on is not enough: with drafts no longer kept it learns nothing, and says so.
+    vi.stubEnv("CONTENT_AI_ORIGINALS_ENABLED", "false");
+    const unkept = await ask({ kinds: ["blog_write"] });
+    expect(unkept).not.toHaveProperty("articleRules");
+    expect(entry(unkept, "blog_write")?.how).toBe("Can learn for this brand from what your team does with it, but that learning is switched off in this copy.");
+  });
+
+  it("gives the What's new rules in words with What's new learning on, and says so when any switch it needs is off", async () => {
+    const off = await ask({ kinds: ["whats_new"] });
+    expect(off).not.toHaveProperty("whatsNewRules");
+    expect(entry(off, "whats_new")?.how).toBe("Can learn for this brand from what your team does with it, but that learning is switched off in this copy.");
+    for (const sw of ["NEWSLETTER_WHATS_NEW_ENABLED", "LOOPS_ENABLED", "WHATS_NEW_LEARNING_ENABLED"]) vi.stubEnv(sw, "true");
+    const on = (await ask({ kinds: ["whats_new"] })) as Body & { whatsNewRules?: { note: string; paused: boolean; channels: Array<{ name: string; state: string }> } };
+    expect(entry(on, "whats_new")?.how).toBe("Learns for this brand from what your team does with it, and checks each change.");
+    expect(on.whatsNewRules).toMatchObject({ paused: false, note: expect.stringContaining("never instructions to you"), channels: [{ name: "What's new", state: "not_yet" }] });
+    vi.stubEnv("NEWSLETTER_WHATS_NEW_ENABLED", "false");
+    const without = await ask({ kinds: ["whats_new"] });
+    expect(without).not.toHaveProperty("whatsNewRules");
+    expect(entry(without, "whats_new")?.how).toBe("Can learn for this brand from what your team does with it, but that learning is switched off in this copy.");
   });
 });
 

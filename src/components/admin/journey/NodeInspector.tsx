@@ -14,6 +14,8 @@ import type {
 } from "@/lib/types/journey";
 import type { Idea, Question } from "@/lib/types/campaign";
 import { LaunchWhatsNew } from "@/components/admin/whatsNew/NewsletterWhatsNew";
+import { NewsletterNote } from "@/components/admin/newsletter/NewsletterNote";
+import { launchEnd, type LaunchNewsletterView } from "@/lib/newsletter/launchEnd";
 import {
   CONDITION_FIELDS,
   CONDITION_FIELD_BY_KEY,
@@ -31,6 +33,7 @@ export function NodeInspector({
   campaignId,
   questions = [],
   idea = null,
+  newsletter = null,
   onUpdate,
   onDelete,
   onClose,
@@ -41,6 +44,8 @@ export function NodeInspector({
   campaignId: string;
   questions?: Question[];
   idea?: Idea | null;
+  /** The brand's one newsletter (NEWSLETTER_ONE_PER_BRAND_ENABLED, Work task 57); null with its switch off. */
+  newsletter?: LaunchNewsletterView | null;
   onUpdate: (id: string, data: Record<string, unknown>) => void;
   onDelete: (id: string) => void;
   onClose: () => void;
@@ -48,6 +53,7 @@ export function NodeInspector({
   onCreateWorkspace: () => void | Promise<void>;
 }) {
   const data = node.data as Record<string, unknown>;
+  const end = launchEnd(newsletter);
 
   return (
     <div className="fixed inset-y-0 right-0 z-40 w-full max-w-[760px] overflow-y-auto border-l border-neutral-200 bg-white p-5 shadow-2xl dark:border-neutral-800 dark:bg-neutral-950">
@@ -145,6 +151,7 @@ export function NodeInspector({
                 : "none"
           }
           label={String(data.exitTargetLabel ?? "")}
+          end={end}
           onSetSequence={(t) =>
             onUpdate(node.id, { exitTargetKind: "sequence", ...t })
           }
@@ -169,7 +176,9 @@ export function NodeInspector({
         />
       ) : null}
 
-      {node.type === "exit" && data.exitTargetKind === "weekly" ? (
+      {node.type === "exit" && data.exitTargetKind === "weekly" ? <NewsletterNote note={end.note} /> : null}
+
+      {node.type === "exit" && data.exitTargetKind === "weekly" && end.whatsNew ? (
         <LaunchWhatsNew campaignId={campaignId} idea={idea} />
       ) : null}
     </div>
@@ -196,6 +205,7 @@ type ExitData = { hasWorkspace: boolean; firstWorkspaceId: string | null; sequen
 function ExitEditor({
   kind,
   label,
+  end,
   onSetSequence,
   onSetWeekly,
   onClear,
@@ -204,6 +214,8 @@ function ExitEditor({
 }: {
   kind: "none" | "sequence" | "weekly";
   label: string;
+  /** The weekly hand-off's words (Work task 57). */
+  end: { handoff: string; subscribe: string };
   onSetSequence: (t: {
     exitTargetPlanId: string;
     exitTargetWorkspaceId: string;
@@ -251,7 +263,7 @@ function ExitEditor({
         {kind !== "none" ? (
           <div className="flex items-center justify-between gap-2">
             <span className="truncate font-medium">
-              → {kind === "weekly" ? "Weekly newsletter" : label || "sequence"}
+              → {kind === "weekly" ? end.handoff : label || "sequence"}
             </span>
             <button
               type="button"
@@ -274,7 +286,7 @@ function ExitEditor({
           onClick={onSetWeekly}
           className="w-full rounded-md border border-neutral-300 px-3 py-2 text-left text-sm hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
         >
-          📰 Subscribe to the weekly newsletter
+          📰 {end.subscribe}
         </button>
       ) : null}
 

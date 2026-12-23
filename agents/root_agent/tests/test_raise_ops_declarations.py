@@ -93,7 +93,7 @@ def test_each_tool_asks_for_what_it_needs():
     assert set(props) == {
         "change", "slide", "after", "to", "ask", "section", "layout", "meaning", "weeks", "months", "days", "launch", "product",
         "name", "value", "unit", "currency", "per", "source_note", "quote", "about", "period", "none", "series_labels", "series_values",
-        "evidence", "tool", "look", "note", "version", "doc_id",
+        "evidence", "tool", "look", "note", "version", "doc_id", "minutes",
     }
     assert required == ["change"]
     props, required = _params(FunctionTool(draft_raise_update)._get_declaration())

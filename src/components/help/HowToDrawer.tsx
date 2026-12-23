@@ -95,6 +95,7 @@ export function drawerBodyProps(shell: ReturnType<typeof useShell>): Required<He
     raiseNumbers: shell?.raiseNumbers ?? false,
     slidesExport: shell?.slidesExport ?? false,
     deckLanguages: shell?.deckLanguages ?? false,
+    pitchScripts: shell?.pitchScripts ?? false,
     paste: shell?.paste ?? false,
     vizzyPaste: shell?.vizzyPaste ?? false,
     lists: shell?.lists ?? false,

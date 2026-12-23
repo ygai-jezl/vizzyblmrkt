@@ -225,6 +225,21 @@ describe("a combine is real only when live articles repeat each other", () => {
     expect(ownPages(pages, undefined).map((p) => p.id)).toEqual(["p_a", "p_b", "p_x"]);
   });
 
+  it("leaves out a repeat that isn't the slot's when its own article was written for other words", () => {
+    const here = ownQuestions(["q_ctr"], () => "average CTR drop when an AI Overview appears above rank 1");
+    // The CTR slot's own article was written for other words, and an old plan stored the tracking pair beside it.
+    const pages = [page("p_x", "q_clicks"), page("p_a", "q_1"), page("p_b", "q_2")];
+    const pairs = [{ question: "What is AI search visibility tracking?", pages: [{ planId: "a" }, { planId: "b" }] }];
+    expect(ownPages(pages, here, pairs).map((p) => p.id)).toEqual(["p_x"]);
+    // Written for the same map question, they repeat with no pair at all.
+    expect(ownPages([page("p_a", "q_1"), page("p_x", "q_clicks"), page("p_c", "q_1")], here).map((p) => p.id)).toEqual(["p_x"]);
+    // Articles that don't repeat each other all stay, and so does a repeat with nothing beside it.
+    expect(ownPages(pages, here).map((p) => p.id)).toEqual(["p_x", "p_a", "p_b"]);
+    expect(ownPages(pages.slice(1), here, pairs).map((p) => p.id)).toEqual(["p_a", "p_b"]);
+    // The slot's questions not read: all of them, as before.
+    expect(ownPages(pages, undefined, pairs).map((p) => p.id)).toEqual(["p_x", "p_a", "p_b"]);
+  });
+
   it("puts a combine on the roadmap only for a combine slot; other covered slots refresh or rest", () => {
     expect(entryActionOf({ coveredBy: ["p_a", "p_b"], kind: "combine" })).toBe("combine");
     expect(entryActionOf({ coveredBy: ["p_a", "p_b"], kind: "refresh" })).toBe("refresh");

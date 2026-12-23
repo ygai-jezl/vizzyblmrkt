@@ -11,7 +11,7 @@ import { deckLanguage, deckLanguageName, isEnglishDeck } from "./language";
 import { reachesMonths, type EvidenceRow, type MenuLine } from "./evidence";
 import { evidenceView, uniqueRows, type EvidenceView, type EvidenceViewRow } from "./evidenceView";
 import { allowedCurrencies, deckCurrencies } from "./currencies";
-import { isRaiseMoreCurrenciesEnabled, isRaiseNumbersEnabled, isRaiseSlidesExportEnabled, isVizzyRaiseEnabled } from "./flags";
+import { isRaiseMoreCurrenciesEnabled, isRaiseNumbersEnabled, isRaiseScriptsEnabled, isRaiseSlidesExportEnabled, isVizzyRaiseEnabled } from "./flags";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { blockName, businessKind, metricReader, numberMenu, numberOptions, outlineMenus, typedAbouts, type MetricDeps, type MetricReader } from "./metrics";
 import { KIND_LABEL } from "./words";
@@ -20,6 +20,7 @@ import { isRaiseReasonsEnabled } from "@/lib/raise/said/flags";
 import { lookResultsFor, looksForVizzy } from "@/lib/raise/said/lookResults";
 import { kindLabel } from "./outlines";
 import { raiseDocHref } from "./paths";
+import { scriptText, scriptView } from "./scriptView";
 import { deckTotals, listRaiseDocs, readRaiseDoc, type StoreDeps } from "./store";
 import { labelWords, renderText } from "./text";
 import { FIRST_CURRENCIES, OUTLINE_IDS, isRaiseDocId, type MetricBlock, type OutlineId, type RaiseDoc, type Slide } from "./types";
@@ -211,6 +212,12 @@ function slideOut(s: Slide, n: number, slideChecks: string[], now: Date) {
  * One deck as Vizzy reads it: slides rendered with their numbers, checks, talk time and versions.
  * `lookResults`: get_raise_doc only, so a save, a draft or a copy that shows the deck counts nothing.
  */
+/** A pitch script as Vizzy reads it: its length, where it came from, its words and its checks. */
+function scriptForAgent(script: NonNullable<RaiseDoc["scripts"]>[number], doc: RaiseDoc, ctx: TenantContext) {
+  const v = scriptView(script, { version: doc.version, audience: doc.audience, language: doc.language, slides: doc.current.slides }, byLabel(script.by, ctx));
+  return { minutes: v.minutes, fromVersion: v.fromVersion, stale: v.stale, words: v.words, seconds: v.seconds, text: scriptText(v), checks: v.checks, by: v.by, at: v.at };
+}
+
 export async function deckForAgent(ctx: TenantContext, doc: RaiseDoc, deps: AgentDeps = {}, opts: { lookResults?: boolean } = {}) {
   const now = deps.now?.() ?? new Date();
   const slides = doc.current.slides;
@@ -254,6 +261,8 @@ export async function deckForAgent(ctx: TenantContext, doc: RaiseDoc, deps: Agen
       // Copies saved as Google Slides (RAISE_SLIDES_EXPORT_ENABLED), newest first: still listed with the switch off. Left out with none.
       ...(doc.exports?.length ? { slidesCopies: doc.exports.map((e) => ({ version: e.version, at: e.at, by: byLabel(e.by, ctx), link: e.url })) } : {}),
       ...(slidesSave ? { slidesSave: true as const } : {}),
+      // RAISE_SCRIPTS_ENABLED: its pitch scripts, words filled in, and whether the deck moved on since. Left out with none, or off.
+      ...(isRaiseScriptsEnabled() && doc.scripts?.length ? { scripts: doc.scripts.map((sc) => scriptForAgent(sc, doc, ctx)) } : {}),
       // The currency codes a typed amount on this deck can be in: with RAISE_MORE_CURRENCIES_ENABLED,
       // or off when the deck already holds one beyond GBP, USD and EUR. Off with none, left out as before.
       ...(isRaiseMoreCurrenciesEnabled() || currencies.length > FIRST_CURRENCIES.length ? { currencies } : {}),

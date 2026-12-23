@@ -12,12 +12,14 @@ function stringsIn(value: unknown, out: string[] = []): string[] {
   if (typeof value === "string") out.push(value);
   else if (typeof value === "function") {
     const f = value as (...a: unknown[]) => unknown;
-    // A note's parts, a list of tools and a list of languages are lists; every other function takes numbers or words.
+    // A note's parts, a list of tools, a list of languages and a script part's slides are lists; every other function takes numbers or words.
     stringsIn(
       f === words.NOTE_WORDS.refreshed
         ? f(["slide 4 sign-ups 4,310 to 4,402"])
         : f === words.orList || f === words.CHAT_WORDS.languagesOffered
           ? f(["Google Analytics", "Cloudflare", "Stripe"])
+          : f === words.SCRIPT_WORDS.fromSlides
+            ? f(["3 · Traction", "5 · The ask"])
           : f === words.OP_ISSUES.currencyNeededOf
             ? f(CODES)
             : f === words.OP_ISSUES.currencyNotOffered

@@ -57,27 +57,28 @@ export function introVersionLine(input: { v: number; at: string; changed: number
   return versionLine(INTRO_FACTS, input);
 }
 
-/** The check, in a line: what the read says, with its counts. */
-export function introCheckLine(read: LookRead | null): string | null {
+/** The check, in a line: what the read says, with its counts, and what a draft nobody used is called. */
+export function introCheckLine(read: LookRead | null, unused = INTRO_FACTS.unused): string | null {
   if (!read?.check) return null;
   const { before, after } = read.check;
   const counts = `changed ${after.hits} of ${after.n} drafts with it, ${before.hits} of ${before.n} before it`;
   if (read.call === "too_few") return `Check: ${counts}. Too few to tell yet.`;
   if (read.call === "better") return `Check: ${counts}. Your team changes fewer drafts since.`;
   if (read.call === "same") return `Check: ${counts}. No clear change yet.`;
-  return read.decidedBy === "guard" ? `Check: more drafts go unsent since it began.` : `Check: ${counts}. Your team changes more drafts since.`;
+  return read.decidedBy === "guard" ? `Check: more drafts go ${unused} since it began.` : `Check: ${counts}. Your team changes more drafts since.`;
 }
 
 /** The Go back card's title in Review, for a scope of any edit loop. */
 export function introGoBackTitle(scope: string, from: number, read: Pick<LookRead, "decidedBy">): string {
-  const name = editFactsOfScope(scope)?.label(scope) ?? scope;
-  return read.decidedBy === "guard" ? `${name}: more drafts go unsent since version ${from}` : `${name}: your team changes more drafts since version ${from}`;
+  const facts = editFactsOfScope(scope);
+  const name = facts?.label(scope) ?? scope;
+  return read.decidedBy === "guard" ? `${name}: more drafts go ${facts?.unused ?? INTRO_FACTS.unused} since version ${from}` : `${name}: your team changes more drafts since version ${from}`;
 }
 
 /** The Go back card's detail: the counts behind it and the question, with what the loop's drafts are called. */
-export function introGoBackDetail(read: LookRead, from: number, to: number, drafts = "intros"): string {
+export function introGoBackDetail(read: LookRead, from: number, to: number, drafts = "intros", unused = INTRO_FACTS.unused): string {
   const side = read.decidedBy === "guard" ? read.guard : read.check;
-  const verb = read.decidedBy === "guard" ? "Left unsent" : "Changed";
+  const verb = read.decidedBy === "guard" ? `Left ${unused}` : "Changed";
   const counts = side ? `${verb} ${side.after.hits} of ${side.after.n} drafts with version ${from}, against ${side.before.hits} of ${side.before.n} before it.` : "";
   const ask = to > 0 ? `Go back to version ${to}?` : `Go back to writing ${drafts} without learned rules?`;
   return [counts, ask].filter(Boolean).join(" ");

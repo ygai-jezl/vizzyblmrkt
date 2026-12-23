@@ -105,6 +105,8 @@ export function acmeView(over: Partial<DeckView> = {}): DeckView {
     dir: "ltr",
     languageWords: null,
     unchecked: [],
+    scripts: null,
+    canScript: false,
     ...over,
   };
 }

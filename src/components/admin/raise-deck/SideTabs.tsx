@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { Check } from "@/lib/raise/docs/checks";
 import { guidanceFor } from "@/lib/raise/docs/outlines";
 import { talkTime } from "@/lib/raise/docs/text";
@@ -25,6 +25,8 @@ export interface SideTabsProps {
   onRehearse?: () => void;
   /** RAISE_NUMBERS_ENABLED, where Vizzy can change this deck: Fix with Vizzy beside a claim that says more than its number. */
   onFix?: (message: string) => void;
+  /** RAISE_SCRIPTS_ENABLED: the Pitch scripts card, under the talk track (PitchScripts holds its own state). */
+  scripts?: ReactNode;
   /** The tab open first. */
   initial?: SideTab;
 }
@@ -56,7 +58,7 @@ export function SideTabs({ initial = "slide", ...rest }: SideTabsProps) {
 }
 
 /** One tab's body. No hooks. */
-export function TabBody({ tab, slide, audience, checks, unchecked = [], sources, talk, now, onRehearse, onFix }: Omit<SideTabsProps, "initial"> & { tab: SideTab }) {
+export function TabBody({ tab, slide, audience, checks, unchecked = [], sources, talk, now, onRehearse, onFix, scripts }: Omit<SideTabsProps, "initial"> & { tab: SideTab }) {
   if (tab === "slide") {
     return (
       <ul className="space-y-2 text-sm">
@@ -154,6 +156,7 @@ export function TabBody({ tab, slide, audience, checks, unchecked = [], sources,
           {STUDIO_WORDS.rehearse}
         </button>
       ) : null}
+      {scripts ?? null}
     </div>
   );
 }

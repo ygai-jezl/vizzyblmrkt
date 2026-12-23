@@ -10,7 +10,8 @@ room only while it sends `raiseRoom` "1" (RAISE_ROOM_VIZZY_ENABLED and the Raise
 drafts only while it sends `raiseApplications` "1" (RAISE_APPLICATIONS_ENABLED and the Raise kit), with Cap table
 figures in application drafts only while it sends `raiseCapTable` "1" too (RAISE_CAP_TABLE_ENABLED). Decks are in their own language,
 with the Language section that says so, only while it sends `raiseDeckLanguages` "1" (RAISE_DECK_LANGUAGES_ENABLED); otherwise the
-instruction says decks are in English, word for word as before. Appends what the brand told Vizzy about its
+instruction says decks are in English, word for word as before. Pitch scripts only while it sends `raiseScripts` "1"
+(RAISE_SCRIPTS_ENABLED). Appends what the brand told Vizzy about its
 business when the root has it cached (context/business_profile.py). Pure / ADK-free (ReadonlyContext stays under TYPE_CHECKING), so it's
 unit-testable without ADK.
 """
@@ -30,6 +31,7 @@ from .prompts.instruction import (
     RAISE_REASONS_INSTRUCTION,
     RAISE_ROOM_INSTRUCTION,
     RAISE_ROOM_QUESTIONS_INSTRUCTION,
+    RAISE_SCRIPTS_INSTRUCTION,
     RAISE_SHORTLIST_INSTRUCTION,
     raise_applications_instruction,
 )
@@ -81,6 +83,11 @@ def deck_languages_on(state: "dict | None") -> bool:
     return (state or {}).get("raiseDeckLanguages") == "1"
 
 
+def scripts_on(state: "dict | None") -> bool:
+    """Pitch scripts are on: the app sends `raiseScripts` "1", or "" once they aren't."""
+    return (state or {}).get("raiseScripts") == "1"
+
+
 def build_raise_ops_instruction(ctx: "ReadonlyContext") -> str:
     """ADK invokes this each turn."""
     state = getattr(ctx, "state", None) if ctx else None
@@ -105,6 +112,8 @@ def build_raise_ops_instruction(ctx: "ReadonlyContext") -> str:
     # The one exception to Cap table figures, only while the cap table in application drafts is on.
     if cap_table_applications_on(state):
         parts.append(RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION)
+    if scripts_on(state):
+        parts.append(RAISE_SCRIPTS_INSTRUCTION)
     doc_id = deck_in_view(state)
     if doc_id:
         parts.append(

@@ -18,6 +18,10 @@ export const LOOP_SWITCHES = {
   IMAGE_STYLE_VERSIONS_ENABLED: () => process.env.IMAGE_STYLE_VERSIONS_ENABLED === "true",
   /** Intro learning (Work task 32, piece 2): rules learned from how a team changes Vizzy's intro drafts, per channel, kept as versions. */
   RAISE_INTRO_LEARNING_ENABLED: () => process.env.RAISE_INTRO_LEARNING_ENABLED === "true",
+  /** Article learning (Work task 55): learnings from how a team changes the articles YouGrow drafts before approving them, kept as versions. */
+  BLOG_EDITS_LEARNING_ENABLED: () => process.env.BLOG_EDITS_LEARNING_ENABLED === "true",
+  /** What's new learning (Work task 55): learnings from how a team changes the What's new lines YouGrow drafts before approving them, kept as versions. */
+  WHATS_NEW_LEARNING_ENABLED: () => process.env.WHATS_NEW_LEARNING_ENABLED === "true",
 } as const satisfies Record<string, () => boolean>;
 
 export type LoopSwitch = keyof typeof LOOP_SWITCHES;

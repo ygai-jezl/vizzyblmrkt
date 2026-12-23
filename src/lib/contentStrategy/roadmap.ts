@@ -111,13 +111,19 @@ export function isOwnPage(p: Pick<RepeatPage, "primaryRef" | "primaryQuestion">,
 
 /**
  * The articles a slot's refresh is for: those whose main question is one of the slot's own, else
- * all of them (none is, or the slot's questions weren't read). A plan made before the combine rule
- * stored a repeat pair on a slot that holds another question, and its refresh is for the slot's
- * own article, not the pair. Pure.
+ * all of them but a repeat that isn't the slot's (none is own, or the slot's questions weren't
+ * read: then all). A plan made before the combine rule stored a repeat pair on a slot that holds
+ * another question, and its refresh is for the slot's own article, not the pair, even when that
+ * article was written for other words. Call it where the pages don't repeat as the slot's own
+ * (a demoted combine). Pure.
  */
-export function ownPages<T extends Pick<RepeatPage, "primaryRef" | "primaryQuestion">>(pages: readonly T[], here: OwnQuestions | undefined): T[] {
-  const own = here ? pages.filter((p) => isOwnPage(p, here)) : [];
-  return own.length ? own : [...pages];
+export function ownPages<T extends RepeatPage>(pages: readonly T[], here: OwnQuestions | undefined, pairs: readonly RepeatPairOfPlans[] = []): T[] {
+  if (!here) return [...pages];
+  const own = pages.filter((p) => isOwnPage(p, here));
+  if (own.length) return own;
+  const repeat = new Set(repeatingPages(pages, pairs));
+  const rest = pages.filter((p) => !repeat.has(p.id));
+  return rest.length ? rest : [...pages];
 }
 
 /**

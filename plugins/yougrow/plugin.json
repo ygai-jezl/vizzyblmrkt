@@ -3,8 +3,11 @@
   "name": "yougrow",
   "displayName": "YouGrow",
   "version": "0.3.0",
-  "description": "Build a page for one of your YouGrow ideas in your own project, with your brand's voice and look and its waitlist, then connect the live page and read how it is doing.",
-  "logo": "assets/logo.svg",
+  "description": "Build a page for one of your YouGrow ideas in your own project, in your brand's voice and look with its waitlist, then see how the live page is doing.",
+  "logo": "assets/logo.png",
+  "author": { "name": "YouGrow" },
+  "license": "MIT",
+  "keywords": ["waitlist", "landing page", "website builder", "yougrow"],
   "suggestedPrompts": [
     "Build the page for one of my YouGrow ideas",
     "Add my YouGrow waitlist to this page",

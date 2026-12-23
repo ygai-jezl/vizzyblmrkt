@@ -46,6 +46,43 @@ async function product(db: FakeFirestore, kind: "custom" | "sandbox" = "custom")
   return (r.body as { connection: { id: string } }).connection.id;
 }
 
+describe("the brand's one newsletter on a product (Work task 57)", () => {
+  it("names the newsletter that holds the heading while its switch is on, and nothing while it is off", async () => {
+    const db = new FakeFirestore();
+    seedBrand(db, app);
+    const id = await product(db);
+    expect(((await getConnectionDetail(ctxA, id, db)).body as { features: Record<string, unknown> }).features.newsletter).toBeUndefined();
+    vi.stubEnv("NEWSLETTER_ONE_PER_BRAND_ENABLED", "true");
+    db.seed("tenants", "ten_A", { ...db.raw("tenants", "ten_A")!, newsletterId: "ws_nl" });
+    db.seed("workspaces", "ws_nl", {
+      tenantId: "ten_A",
+      name: "Acme weekly",
+      description: null,
+      topics: [],
+      defaultTags: [],
+      templateGroups: [],
+      kind: "newsletter",
+      newsletter: { whatsNew: { productIds: [id], heading: "Shipped" } },
+      createdAt: "2026-10-01T00:00:00Z",
+      updatedAt: "2026-10-01T00:00:00Z",
+      archivedAt: null,
+    });
+    expect((await getConnectionDetail(ctxA, id, db)).body).toMatchObject({
+      features: { whatsNew: true, newsletter: { newsletter: { id: "ws_nl", name: "Acme weekly", ticked: true, heading: "Shipped" } } },
+    });
+  });
+
+  it("keeps the product's own heading when a save leaves it out", async () => {
+    const db = new FakeFirestore();
+    seedBrand(db, app);
+    const id = await product(db);
+    expect((await patchConnection(ctxA, id, { whatsNew: { enabled: true, repos: ["acme/app"], heading: "Old heading" } }, db)).status).toBe(200);
+    const second = await patchConnection(ctxA, id, { whatsNew: { repos: ["acme/app"], branch: "main", skipLabels: [] } }, db);
+    expect(second.status).toBe(200);
+    expect(whatsNewOf((second.body as { connection: { whatsNew?: unknown } }).connection)?.heading).toBe("Old heading");
+  });
+});
+
 describe("a brand without whats_new", () => {
   it("sees no What's new on its products and can't save the setting, until it is granted", async () => {
     vi.stubEnv("GRANTED_ONLY_FEATURES", "whats_new");

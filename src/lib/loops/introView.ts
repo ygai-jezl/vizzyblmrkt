@@ -32,9 +32,14 @@ export interface IntroRulesForVizzy {
 }
 
 export function introRulesForVizzy(view: IntroLearnedView): IntroRulesForVizzy {
+  return editRulesForVizzy(view, INTRO_VIZZY_NOTE);
+}
+
+/** Any edit loop's rules as Vizzy reads them (get_learning's `introRules`, `articleRules`, `whatsNewRules`): words only, no controls, with the loop's own note. */
+export function editRulesForVizzy(view: EditLearnedView, note: string): IntroRulesForVizzy {
   return {
     paused: view.paused,
-    note: INTRO_VIZZY_NOTE,
+    note,
     channels: view.channels.map((c) => ({ name: c.name, state: c.state, versionLine: c.versionLine, rules: c.rules, seen: c.seen, checkLine: c.checkLine, pendingLine: c.pendingLine })),
   };
 }

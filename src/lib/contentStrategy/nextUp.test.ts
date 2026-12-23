@@ -187,6 +187,10 @@ describe("the roadmap's next open entries as candidates", () => {
       ["q_aaaaaa03", "slt_aaaaaa02", "write"],
       ["refresh:plan3", "slt_aaaaaa03", "refresh"],
     ]);
+    // Its own article written for other words: still that one, never the pair's.
+    db.seed("brand_map_pages", "p_plan3", page("p_plan3", { primaryRef: null, primaryQuestion: "How do I run one?", title: "Running an audit" }) as never);
+    const other = await roadmapCandidates(A, stored, { exclude: new Set(), refreshes: [due(1), due(3)], pairs }, { db });
+    expect(other.map((c) => [c.questionId, c.slot?.id, c.slot?.action])[2]).toEqual(["refresh:plan3", "slt_aaaaaa03", "refresh"]);
   });
 
   it("gives back an entry a run holds, marked and in its place, never holds a combine, and keeps a skip silent", async () => {

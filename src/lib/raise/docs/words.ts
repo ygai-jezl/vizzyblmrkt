@@ -1,6 +1,6 @@
 import type { MeasureKey } from "@/lib/metrics/measures";
 import { isEnglishDeck, joinInLanguage } from "./language";
-import type { LayoutKey, OutlineId, SectionKey, SourceLabel } from "./types";
+import type { LayoutKey, OutlineId, ScriptPartKey, SectionKey, SourceLabel } from "./types";
 
 /**
  * Every string people see in the Raise kit, in one place, so the help page can quote them and a
@@ -629,6 +629,71 @@ export const EDITOR_WORDS = {
   close: "Close",
 } as const;
 
+// ----- Pitch scripts (RAISE_SCRIPTS_ENABLED, scripts.ts) ----------------------------------------
+
+/** What each part of a script does, as its label. */
+export const SCRIPT_PART_LABEL: Record<ScriptPartKey, string> = {
+  hook: "Hook",
+  problem: "The problem",
+  solution: "What we do",
+  proof: "Proof",
+  market: "The market",
+  why_now: "Why now",
+  competition: "Competition",
+  team: "The team",
+  use_of_funds: "What the money is for",
+  repayment: "How it repays",
+  ask: "The ask",
+  close: "Close",
+};
+
+export const SCRIPT_WORDS = {
+  card: "Pitch scripts",
+  cardLine: "A 1 minute and a 3 minute pitch, written only from this deck, to say out loud.",
+  length: (minutes: 1 | 3) => (minutes === 1 ? "1 minute" : "3 minutes"),
+  title: (minutes: 1 | 3) => (minutes === 1 ? "1 minute pitch" : "3 minute pitch"),
+  notWritten: "not written yet",
+  rowLine: (words: number, version: number) => `${words} words · from version ${version}`,
+  open: "Open",
+  close: "Close",
+  rehearse: "Rehearse",
+  writeIt: "Write it",
+  writeAgain: "Write again",
+  copy: "Copy",
+  copied: "Copied",
+  writing: (minutes: 1 | 3) => `Writing your ${minutes === 1 ? "1 minute" : "3 minute"} pitch. It takes about 20 seconds.`,
+  wordsLine: (words: number, time: string) => `${words} words, about ${time}`,
+  stale: (from: number, now: number) => `Written from version ${from}. The deck is now at version ${now}.`,
+  fromSlides: (slides: string[]) => (slides.length === 1 ? `From slide ${slides[0]}` : `From slides ${slides.slice(0, -1).join(", ")} and ${slides[slides.length - 1]}`),
+  /** A slide's place and section: "5 · Traction". */
+  slideRef: (n: number, section: string) => `${n} · ${section}`,
+  leftOut: (n: number) => `I took out ${n} ${n === 1 ? "sentence" : "sentences"} that said a number this deck doesn't have.`,
+  noChecks: "No checks to look at",
+  byLine: (by: string, day: string) => `Written by ${by === "Vizzy" ? "Vizzy" : by === "You" ? "you" : "a teammate"}, ${day}`,
+  onlyAdmins: "Only admins can write a script. You can open, copy and rehearse it.",
+  saveFirst: "Save your changes first. A script is written from the saved deck.",
+  /** The script route's refusals, in plain words. */
+  errors: {
+    not_written: "I couldn't write it just now. Try again in a minute.",
+    deck_full: "This deck is too full to keep a script as well. Make a new deck and write the script there.",
+    rate_limited: "That's a lot of scripts in a short time. Try again in a few minutes.",
+    not_included: "Pitch scripts aren't part of this brand's plan.",
+    failed: "Something went wrong. Try again.",
+  },
+  /** Checks on a script, which never block anything. */
+  checks: {
+    short: (words: number, min: number, minutes: 1 | 3) => `${words} words is short for ${minutes === 1 ? "1 minute" : "3 minutes"}. Aim for ${min} or more, or write it again.`,
+    long: (words: number, max: number, minutes: 1 | 3) => `${words} words runs past ${minutes === 1 ? "1 minute" : "3 minutes"}. Aim for ${max} or fewer, or write it again.`,
+    terms: "It names a valuation or terms. Leave them out and talk them through in the meeting.",
+    figuresUnread: (language: string) => `Vizzy can't check the numbers in ${language} yet. Check each figure against the deck before you say it.`,
+  },
+  rehearseWords: {
+    partOf: (n: number, total: number) => `Part ${n} of ${total}`,
+    partTime: (now: string, target: string) => `This part ${now} of about ${target}`,
+    hint: "Arrows or Space to move, T to restart the timer, Esc to leave.",
+  },
+} as const;
+
 export const PRESENT_WORDS = {
   hint: "Arrows or Space to move, N for notes, T to restart the timer, Esc to leave.",
   slideTime: (now: string, target: string) => `This slide ${now} of about ${target}`,
@@ -664,6 +729,9 @@ export const CHAT_WORDS = {
   languagesOffered: (names: readonly string[]) => `decks here can be in ${orList(names)}. An admin adds another language in Settings › General › Languages`,
   cta: "Open deck",
   /** RAISE_REASONS_ENABLED: a fund's deck made from chat. */
+  /** RAISE_SCRIPTS_ENABLED: a pitch script written from chat. */
+  scripted: (minutes: 1 | 3, words: number, version: number) =>
+    `Wrote the ${minutes === 1 ? "1 minute" : "3 minute"} pitch script, ${words} words, from version ${version}. It is on the deck's Talk track tab, to open, copy and rehearse.`,
   copied: (fund: string, n: number) => `Made a deck for ${fund} from the main deck, version ${n}, in the brand's default look. Read the fund with fund_read, then tune the cover, the ask and the slides about their stage and sectors with revise_raise_doc, putting the fund's fields you use in each ask and nothing else about the fund.`,
 } as const;
 

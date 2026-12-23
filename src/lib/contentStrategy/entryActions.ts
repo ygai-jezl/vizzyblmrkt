@@ -163,8 +163,8 @@ async function oneNow(ctx: TenantContext, planned: RoadmapAction, slot: ContentS
     // A plan made before the combine rule: its live articles answer different questions of the
     // slot, so the slot is covered. An open question left is added to the slot's own live article,
     // as a refresh does; with none, there is nothing to do.
-    rows = ownPages(rows, here);
-    const own = ownPages(live, here);
+    rows = ownPages(rows, here, read.pairs);
+    const own = ownPages(live, here, read.pairs);
     const qs = slot.questionIds.flatMap((id) => (read.questions.has(id) ? [read.questions.get(id)!] : []));
     const coveredBy = own.map((p) => p.id);
     if (!qs.some((q) => q.state === "open")) {

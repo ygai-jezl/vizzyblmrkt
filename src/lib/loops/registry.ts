@@ -224,8 +224,21 @@ export type ImageStyleScope = (typeof IMAGE_STYLE_SCOPES)[number];
 export const INTRO_SCOPES = ["intro.email", "intro.linkedin"] as const;
 export type IntroScope = (typeof INTRO_SCOPES)[number];
 
-/** Every scope a learner writes versions for: the image looks and the intro rules. */
-export const LEARNING_SCOPES: readonly string[] = [...IMAGE_STYLE_SCOPES, ...INTRO_SCOPES];
+/**
+ * Where articles learn (Work task 55): one scope, the brand's blog articles, a learned_pattern_versions
+ * channel holding up to LOOP_RULES.ruleItems learnings from how the team changed approved articles.
+ */
+export const ARTICLE_SCOPES = ["article"] as const;
+
+/**
+ * Where What's new lines learn (Work task 55): one scope across the brand's products, a
+ * learned_pattern_versions channel holding up to LOOP_RULES.ruleItems learnings from how the team
+ * changed the lines of approved What's new drafts.
+ */
+export const WHATS_NEW_SCOPES = ["whats_new.line"] as const;
+
+/** Every scope a learner writes versions for: the image looks, the intro rules, and the article and What's new learnings. */
+export const LEARNING_SCOPES: readonly string[] = [...IMAGE_STYLE_SCOPES, ...INTRO_SCOPES, ...ARTICLE_SCOPES, ...WHATS_NEW_SCOPES];
 
 const IMAGES_BY = "2027-01-31";
 const POSTS_BY = "2027-03-31";
@@ -265,7 +278,7 @@ export const LOOPS = {
   competitor_site: none("Finding a competitor's sitemap has one right answer, and a person can type the address in when it is wrong."),
   trending: none("It reports what your industry is talking about this week, a fact that changes on its own rather than a taste to learn."),
   enrichment: none("Company details such as size and industry are facts found on the web, and a person corrects a wrong one directly."),
-  blog_write: gap("Where turned on, an article keeps its AI original and how your team changed it before approving it, but the writer learns nothing from those edits yet.", LATER),
+  blog_write: learns("BLOG_EDITS_LEARNING_ENABLED", "edits", ARTICLE_SCOPES),
   fact_check: none("A fact check tests each claim against its cited source, and the right answer does not depend on taste."),
   seen_notes: own("content_plan", "A note your team took out of an article is kept with the last 50 on its brief and not matched back into it."),
   architect: gap("With drafts kept, a laid out workflow is kept, and when its first piece goes to Distribute the pieces and links your team kept, changed, added or removed are counted, but the next layout does not follow them yet.", LATER),
@@ -310,10 +323,7 @@ export const LOOPS = {
     EDITS_LATER,
   ),
   raise_intro: learns("RAISE_INTRO_LEARNING_ENABLED", "edits", INTRO_SCOPES),
-  whats_new: gap(
-    "Each What's new draft keeps the AI's sorting and lines beside the pull requests your team ticked in or out and the lines they changed, but the next draft learns nothing from those changes yet.",
-    "2027-06-15",
-  ),
+  whats_new: learns("WHATS_NEW_LEARNING_ENABLED", "edits", WHATS_NEW_SCOPES),
   voice_insights: none("It sums up what one person said in a voice chat, in their own words, and learning from it would carry one person's words into another person's summary."),
   paste_fields: none("It only asks: a column it thinks matches one of your fields is shown as a question, and the admin picks the field or a new one before anything is added."),
   publisher_site: none("It copies a publisher's feed file through Google when its site turns our reader away, the same addresses in and nothing chosen."),
@@ -500,6 +510,10 @@ export const LOOP_RULES = {
   newEdits: 3,
   /** The edits learner reads at most the newest 12 changed drafts, so one call stays small and recent. */
   editPairs: 12,
+  /** Each side of an article's changed passages shown to the learner fits in 1,600 characters, so 12 articles fit one call. */
+  articleShownChars: 1600,
+  /** Each side of a What's new draft's changed lines shown to the learner fits in 1,200 characters, about three lines, so 12 drafts fit one call. */
+  whatsNewShownChars: 1200,
   /** A learning from edits stands only when at least 2 of the drafts shown bear it out, so one odd edit never becomes a rule. */
   learningPairs: 2,
   /** A learned rule fits in 200 characters, so each one stays a short instruction a person can read at a glance. */

@@ -425,3 +425,22 @@ valuation, you may use a figure from that list: say the day it is as of. The
 list is for that application's answers only, and Cap table figures holds
 everywhere else, other answers included: leave an [Add: ...] gap there.
 """
+
+# Pitch scripts (RAISE_SCRIPTS_ENABLED): added by the instruction builder only while the app sends
+# `raiseScripts` "1" (the switch on, with Vizzy's deck tools). No digits and no dashes (house style).
+RAISE_SCRIPTS_INSTRUCTION: str = """\
+# Pitch scripts
+A deck can keep a one minute and a three minute pitch script, written only
+from its newest version, to say out loud. They are on the deck's Talk track
+tab, where people open, copy and rehearse them.
+- When asked for a pitch, an elevator pitch or a script, call
+  `revise_raise_doc` with `change="script"` and `minutes` one or three, and the
+  person's words about it in `ask` (what to lead with, what to leave out). It
+  needs no version. Writing again replaces the script of that length.
+- Say where it is, and relay its checks. Never paste the script into the chat
+  unless they ask for it here: then use its `text` from `get_raise_doc`.
+- `get_raise_doc` lists a deck's `scripts`. When one is `stale`, the deck has
+  changed since: offer to write it again.
+- A script says only what the deck says, with its numbers. If they want a
+  figure in it that the deck doesn't show, put it on the deck first.
+"""

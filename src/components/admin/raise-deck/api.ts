@@ -2,7 +2,7 @@ import type { DeckView } from "@/lib/raise/docs/adminApi";
 import type { Check } from "@/lib/raise/docs/checks";
 import type { SaveBody } from "@/lib/raise/docs/edit";
 import type { Slide } from "@/lib/raise/docs/types";
-import { RAISE_MESSAGES } from "@/lib/raise/docs/words";
+import { RAISE_MESSAGES, SCRIPT_WORDS } from "@/lib/raise/docs/words";
 
 /**
  * The studio's and the list's calls to the Raise kit's admin API (/api/admin/raise/docs). Never
@@ -78,6 +78,24 @@ export interface SlidesSaved {
   url?: string;
 }
 export const saveToSlides = (id: string, version: number, connectionId: string) => call<SlidesSaved>(`${one(id)}/slides`, post({ version, connectionId }));
+
+/** Write a 1 or 3 minute pitch script from the deck's saved version (RAISE_SCRIPTS_ENABLED). */
+export const writeScript = (id: string, body: { minutes: 1 | 3; ask?: string }) => call<{ doc?: DeckView }>(`${one(id)}/scripts`, post(body));
+
+/** The words for an error writing a script got back. */
+export function scriptMessageFor(error: string | undefined): string {
+  switch (error) {
+    case "not_written":
+    case "deck_full":
+    case "rate_limited":
+    case "not_included":
+      return SCRIPT_WORDS.errors[error];
+    case "forbidden":
+      return SCRIPT_WORDS.onlyAdmins;
+    default:
+      return SCRIPT_WORDS.errors.failed;
+  }
+}
 
 /** Download data: the export route sends the deck as a file. */
 export const exportHref = (id: string) => `${one(id)}/export`;

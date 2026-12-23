@@ -231,8 +231,10 @@ function otherEveryday(named: NameSet): string[] {
 
 /** What an address needs, typed or written out (EMAIL_LIKE, SPELLED_EMAIL): an "@", "%40", "&#", or "at" in brackets or between spaces. */
 const MAY_HOLD_ADDRESS = /@|%40|&#|[([]\s*at\s*[)\]]|[ \t]at[ \t]/i;
-const PHONE = /(?:\+\d[\d\s().-]{7,}\d)|\b\d{3}[\s.-]\d{3,4}[\s.-]\d{3,4}\b/g;
-const FIGURE = /[£$€]?\d(?:[\d,]*\d)?(?:\.\d+)?(?:%|\s?(?:k|m|bn|x|thousand|million|billion|percent)\b)?/gi;
+/** A phone number, as the text holds it; the article edit loop takes them out the same way (src/lib/loops/editLoops/articleText.ts). */
+export const PHONE = /(?:\+\d[\d\s().-]{7,}\d)|\b\d{3}[\s.-]\d{3,4}[\s.-]\d{3,4}\b/g;
+/** A figure: an amount, a count or a share, with its sign and unit. */
+export const FIGURE = /[£$€]?\d(?:[\d,]*\d)?(?:\.\d+)?(?:%|\s?(?:k|m|bn|x|thousand|million|billion|percent)\b)?/gi;
 
 /**
  * A pair's words with the person and every fact taken out: their name and address (by the

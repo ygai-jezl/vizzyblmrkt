@@ -23,6 +23,7 @@ import { isConsentWordingEnabled } from "@/lib/consent/flags";
 import { confirmWhy } from "@/lib/consent/confirmByRegion";
 import { ConsentWordingIdeaCard } from "@/components/admin/ConsentWordingIdeaCard";
 import { brandHasWhatsNew } from "@/lib/whatsNew/access";
+import { launchNewsletterOf } from "@/lib/newsletter/launch";
 
 export const dynamic = "force-dynamic";
 
@@ -71,6 +72,7 @@ export default async function LaunchSettingsPage({
         voiceInsights={isVoiceInsightsEnabled()}
         confirmWhy={confirmWhy(ctx)}
         idea={(await brandHasWhatsNew(ctx)) ? (campaign.idea ?? null) : undefined}
+        newsletter={await launchNewsletterOf(ctx, campaign.id).catch(() => null)}
       />
       {isConsentWordingEnabled() && !campaign.linkOnly ? <ConsentWordingIdeaCard campaignId={campaign.id} /> : null}
       {ctx.role === "admin" ? (

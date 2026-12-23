@@ -47,11 +47,17 @@ import { briefOf, joinFigures } from "@/lib/content/blog/brief";
 import { coveredPoints, pressPoints } from "@/lib/content/blog/draft";
 import { theirFiguresIn } from "@/lib/content/blog/figures";
 import type { ArticleMap } from "@/lib/content/blog/articleMap";
-import { draftBlogArticle } from "@/lib/content/blog/draft";
+import { blogDraftPromptId, draftBlogArticle } from "@/lib/content/blog/draft";
 import { refreshAnswers } from "@/lib/content/blog/seen";
 import { briefWithPress } from "@/lib/publishers/press";
-import type { TenantContext } from "@/lib/tenant/types";
+import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { BlogArticleMeta, ContentNode, ContentPlan } from "@/lib/types/contentPlan";
+import { aiOriginalId } from "@/lib/types/aiOriginal";
+import type { AgentName } from "@/lib/types/agentAction";
+import type { Made } from "@/lib/types/loopStamp";
+import { learnedFor } from "@/lib/loops/read";
+import { articlePromptBlock } from "@/lib/loops/editLoops/articleText";
+import { isArticleLearningOn } from "@/lib/content/create/flags";
 import { inBrandLanguage, isNotEnglish, writingLanguage } from "@/lib/i18n/writingLanguage";
 
 /**
@@ -95,6 +101,10 @@ export interface GenerateNodeInput {
   /** How the person edits Vizzy's LinkedIn and X posts (DISTRIBUTE_LEARN_FROM_EDITS_ENABLED);
    *  empty/absent = written as before. */
   editPreferences?: readonly string[];
+  /** The agent writing it (Vizzy's canvas, the autopilot), for the stamp's `by`; none for a person. */
+  by?: AgentName;
+  /** Where what was learned is read from (tests inject one). */
+  db?: FirestoreLike;
 }
 
 export interface GeneratedNodePatch {
@@ -115,6 +125,12 @@ export interface GeneratedNodePatch {
    *  Named `madeBy`, never `made`, so spreading a patch onto a node can't set the node's stamp
    *  (learning loops step 5, decision 19: only updateContentPlanNode writes that). */
   madeBy?: MadeBy;
+  /**
+   * A blog article written with what the team's edits taught (BLOG_EDITS_LEARNING_ENABLED, Work task
+   * 55): the stamp of the read the writer followed, read before the call. fillPlan keeps it as the
+   * node's stamp instead of reading after the call. Never named `made`, for the same reason as madeBy.
+   */
+  learnedStamp?: Made;
 }
 
 /** The names of what a writer read, in WRITER_SOURCES' words. */
@@ -284,7 +300,7 @@ export async function generateNode(
     bypassEnabledFlag: true,
     ...(scopedTopic ? { filter: { topic: scopedTopic } } : {}),
   };
-  const [rag, theirs, pack, coverage] = await Promise.all([
+  const [rag, theirs, pack, coverage, learned] = await Promise.all([
     retrieve(req).catch(() => null),
     // An article's angles already taken by competitors (COMPETITOR_ARTICLES_PLANNING_ENABLED): blog hubs only.
     citableBlog
@@ -296,6 +312,12 @@ export async function generateNode(
       : Promise.resolve(null),
     // What competitors' articles on its question cover, as research found it (COMPETITOR_COVERAGE_ENABLED): blog hubs only.
     citableBlog ? briefCoverage(ctx, brief).catch(() => null) : Promise.resolve(null),
+    // How the team likes its articles written, learned from how they changed earlier drafts
+    // (BLOG_EDITS_LEARNING_ENABLED, Work task 55): read before writing, so the stamp says what the
+    // writer followed. The article's id decides its holdback, the same on every rewrite.
+    citableBlog && isArticleLearningOn()
+      ? learnedFor(ctx, "blog_write", { scope: "article", outputId: aiOriginalId(plan.id, node.id), promptId: blogDraftPromptId(), ...(input.by ? { by: input.by } : {}) }, { db: input.db }).catch(() => null)
+      : Promise.resolve(null),
   ]);
   const knowledgeContext = rag?.formatted ?? "";
   const proofBlock = fenceProof(plan.knowledge.proofAssets ?? []);
@@ -304,6 +326,7 @@ export async function generateNode(
     // Told to cover their points (COMPETITOR_COVERAGE_ENABLED), the writer goes further than them rather than taking another angle.
     const covers = coveredPoints(coverage).length > 0;
     const writerPack = packPromptBlock(pack, "writer", covers ? { covers } : {});
+    const teamStyle = learned?.block.rules ? articlePromptBlock(learned.block.rules) : "";
     const drafted = await draftBlog({
       plan,
       node,
@@ -327,6 +350,7 @@ export async function generateNode(
       ...(isTheirFiguresEnabled() ? { theirFigures: joinFigures(theirFiguresOf(theirs), pack?.theirFigures, theirFiguresIn(coveredPoints(coverage))) } : {}),
       // The brief keeps its press only with the switch on and the brand granted (briefWithPress above).
       ...(brief.press ? { press: true } : {}),
+      ...(teamStyle ? { teamStyle } : {}),
       usage,
     }).catch(() => null);
     if (!drafted) {
@@ -368,6 +392,7 @@ export async function generateNode(
       warnings: drafted.warnings,
       format,
       blog: meta,
+      ...(learned ? { learnedStamp: learned.stamp } : {}),
       madeBy: {
         ...(inputsPack ? { pack: inputsPack } : {}),
         purpose: writingPurposeOf(node.type, citableBlog),

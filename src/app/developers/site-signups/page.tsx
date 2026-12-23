@@ -6,12 +6,15 @@ import { IdeasApiNote } from "@/components/developers/IdeasApiNote";
 import { docsOrigin } from "@/lib/developers/flags";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
 import { SITE_SIGNUP_LIMITS, SITE_SIGNUPS_PATH } from "@/lib/waitlist/siteSignupContract";
+import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
 
 /** Served (and listed) only while LAUNCH_SITE_SIGNUPS_ENABLED is on. */
 export default function SiteSignupsDocs() {
   if (!isSiteSignupsEnabled()) notFound();
   const url = `${docsOrigin()}${SITE_SIGNUPS_PATH}`;
   const kb = SITE_SIGNUP_LIMITS.maxBodyBytes / 1024;
+  // One newsletter per brand (NEWSLETTER_ONE_PER_BRAND_ENABLED, Work task 57): it sends to the launch lists its Settings tick.
+  const oneNewsletter = isOneNewsletterEnabled();
   return (
     <article>
       <H1>Sign-ups from your site</H1>
@@ -34,7 +37,8 @@ export default function SiteSignupsDocs() {
       <OL>
         <li>
           In YouGrow, make a launch for the newsletter and publish its journey, with the weekly newsletter step on its Exit.
-          The steps are in <Link href="/help/newsletter-from-your-site">Newsletter from your own site</Link>.
+          {oneNewsletter ? " Then tick the launch's list in your newsletter's Settings." : ""} The steps are in{" "}
+          <Link href="/help/newsletter-from-your-site">Newsletter from your own site</Link>.
         </li>
         <li>
           On the launch&apos;s <strong>Page &amp; widget</strong> tab, choose <strong>Your own form</strong> and press{" "}
@@ -109,7 +113,11 @@ export default function SiteSignupsDocs() {
           email scanners can&apos;t confirm for anyone.
         </li>
         <li>Once they press it, they go to your Send them to page and join the launch&apos;s journey.</li>
-        <li>The journey&apos;s weekly step puts them on the weekly newsletter.</li>
+        <li>
+          {oneNewsletter
+            ? "The journey's weekly step puts them on the launch's list, and the brand's newsletter sends to that list once it is ticked in its Settings."
+            : "The journey's weekly step puts them on the weekly newsletter."}
+        </li>
       </OL>
       <P>
         Unsubscribes are handled in YouGrow. No webhook tells your server about these people, so don&apos;t keep a second

@@ -62,15 +62,38 @@ describe("the manifest", () => {
     expect(p.description.length).toBeGreaterThan(20);
     expect(p.suggestedPrompts.length).toBeGreaterThan(0);
     for (const s of p.suggestedPrompts) expect(typeof s).toBe("string");
-    expect(Object.keys(p).sort()).toEqual(["$schema", "description", "displayName", "logo", "name", "suggestedPrompts", "version"]);
+    expect(Object.keys(p).sort()).toEqual(["$schema", "author", "description", "displayName", "keywords", "license", "logo", "name", "suggestedPrompts", "version"]);
   });
 
-  it("has its logo in the plugin, as a plain SVG with no scripts or links out", () => {
+  it("gives what Antigravity's Marketplace asks for: an author, a licence, keywords and a short description", () => {
+    // antigravity.google/docs/build-plugins: the Marketplace needs an author, and asks for a licence,
+    // lowercase keywords and a description of 120 to 160 characters. The pack script adds the
+    // copy's address as the homepage and the author's link, since this repo names no copy.
+    const p = json("plugin.json");
+    expect(p.displayName).toBe("YouGrow");
+    expect(p.author).toEqual({ name: "YouGrow" });
+    expect(p.license).toBe("MIT");
+    expect(p.keywords.length).toBeGreaterThan(0);
+    for (const k of p.keywords) expect(k).toBe(k.toLowerCase());
+    expect(p.description.length).toBeGreaterThanOrEqual(120);
+    expect(p.description.length).toBeLessThanOrEqual(160);
+    expect(p).not.toHaveProperty("homepage");
+  });
+
+  it("has its logo in the plugin, a square PNG of at least 128 pixels on a solid ground", () => {
+    // Antigravity's listing asks for a square logo of at least 128 pixels in the plugin. The mark is
+    // black, so a see-through ground would hide it on a dark theme.
     const logo = json("plugin.json").logo as string;
-    expect(logo).toBe("assets/logo.svg");
-    const svg = read(logo);
-    expect(svg).toMatch(/^<svg[\s>]/);
-    expect(svg).not.toMatch(/<script|on[a-z]+=|href=|<foreignObject/i);
+    expect(logo).toBe("assets/logo.png");
+    const png = readFileSync(join(ROOT, logo));
+    expect(png.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+    expect(png.subarray(12, 16).toString("ascii")).toBe("IHDR");
+    const width = png.readUInt32BE(16);
+    expect(png.readUInt32BE(20)).toBe(width);
+    expect(width).toBeGreaterThanOrEqual(128);
+    // Colour types 4 and 6 carry an alpha channel, and a tRNS chunk makes other types see-through.
+    expect([4, 6]).not.toContain(png[25]);
+    expect(png.includes(Buffer.from("tRNS"))).toBe(false);
   });
 
   it("is MIT licensed", () => {
@@ -83,14 +106,15 @@ describe("the manifests for Claude Code, VS Code and Grok Build", () => {
   // Code reads the Claude format too; Grok Build reads .cursor-plugin/plugin.json
   // (docs.grok.com/build/agents-window/reference/plugins). The real `claude plugin validate --strict`
   // runs by hand before a release.
-  it("each name the plugin yougrow, with the version and description Antigravity's has", () => {
+  it("each name the plugin yougrow, with the version, description, author, licence and keywords Antigravity's has", () => {
     const [antigravity, ...others] = MANIFESTS.map(json);
     for (const m of others) {
       expect(m!.name).toBe(antigravity!.name);
       expect(m!.version).toBe(antigravity!.version);
       expect(m!.description).toBe(antigravity!.description);
-      expect(m!.author).toEqual({ name: "YouGrow" });
-      expect(m!.license).toBe("MIT");
+      expect(m!.author).toEqual(antigravity!.author);
+      expect(m!.license).toBe(antigravity!.license);
+      expect(m!.keywords).toEqual(antigravity!.keywords);
       expect(m!.repository).toBe(sourceRepoUrl());
     }
   });

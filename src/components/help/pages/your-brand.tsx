@@ -1,4 +1,7 @@
-import { H1, H2, Lead, P } from "@/components/developers/Doc";
+import { H1, H2, Lead, P, UL } from "@/components/developers/Doc";
+import { isArticleLearningOn } from "@/lib/content/create/flags";
+import { ARTICLE_CARD_TITLE, ARTICLE_KEEP } from "@/lib/loops/editLoops/articleWords";
+import { LOOP_RULES } from "@/lib/loops/registry";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import type { HelpBodyProps } from "@/lib/help/pages";
@@ -33,9 +36,11 @@ import {
  * limits per plan (WATCH_LIMITS_ENABLED), how many competitors a brand watches follows its plan. With Publishers (PUBLISHERS_ENABLED) the card is Who
  * we watch, with a Publishers tab beside Competitors, and its own section; with publisher reads
  * (PUBLISHER_ARTICLES_ENABLED) that section says how the posts on your subjects are read, and with
- * Suggested publishers (PUBLISHER_SUGGEST_ENABLED) where suggestions come from, and Dismiss.
+ * Suggested publishers (PUBLISHER_SUGGEST_ENABLED) where suggestions come from, and Dismiss. With
+ * article learning (BLOG_EDITS_LEARNING_ENABLED, Work task 55, `articleLearning`) Brand voice also
+ * says what Vizzy learns from how the team changes article drafts, and where the card is.
  */
-export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled() }: HelpBodyProps = {}) {
+export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled(), articleLearning = isArticleLearningOn() }: HelpBodyProps & { articleLearning?: boolean } = {}) {
   const competitors = isCompetitorsUiEnabled();
   const theirFigures = isTheirFiguresEnabled();
   const coverage = isCompetitorCoverageEnabled();
@@ -211,6 +216,8 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled() }: Help
           Press <strong>Save brand voice</strong>.
         </li>
       </Steps>
+
+      {articleLearning ? <ArticlesLearned /> : null}
 
       {isBrandNotesUiEnabled() ? (
         <>
@@ -588,5 +595,47 @@ export default function YourBrandHelp({ ideaWords = isIdeaWordsEnabled() }: Help
 
       <NextPage slug="your-brand" />
     </article>
+  );
+}
+
+/** Article learning (Work task 55): what Vizzy learns from how the team changes article drafts, under Brand voice. */
+function ArticlesLearned() {
+  return (
+    <>
+      <H2 id="learned-articles">{ARTICLE_CARD_TITLE}</H2>
+      <P>
+        When your team changes an article draft and then approves it, Vizzy learns what your team keeps changing, for your brand
+        only. Nobody gives it a list of things to look for: it learns whatever the changes show, and keeps a rule only when at
+        least {LOOP_RULES.learningPairs} changed articles show it. The next article follows the rules.
+      </P>
+      <UL>
+        <li>
+          Articles learn once there are {LOOP_RULES.editsFloor.pairs} changed articles from {LOOP_RULES.editsFloor.days} different
+          days, and again when {LOOP_RULES.newEdits} more arrive, at most once a week. Up to {LOOP_RULES.ruleItems} rules are kept,
+          and only rules: never an article, or a part of one.
+        </li>
+        <li>
+          Only the passages your team changed are read. Before anything is learned, YouGrow takes out the article&apos;s author,
+          other names, links, email addresses, handles, phone numbers and figures. The names on your brand map stay, whole, as your
+          brand&apos;s own. A rule that still holds another name is left out. It is a careful check, not a promise: read the rules
+          on the card, and use Edit or Forget if one carries a detail it shouldn&apos;t.
+        </li>
+        <li>
+          The article writer&apos;s own rules on facts, sources and links always win over what Vizzy learned. Articles approved
+          before article learning came to YouGrow aren&apos;t read.
+        </li>
+        <li>
+          About 1 article in 20 is written without what Vizzy learned, so YouGrow can check that learning helps. Rules your team
+          set with Edit or kept with {ARTICLE_KEEP} are always used, and so are all rules when{" "}
+          <strong>Help check that learning works</strong> is off in <Open href="/admin/account/settings">Settings › General</Open>.
+          If the rules read worse, a Go back card waits in <Open href="/admin/review">Review</Open>: Go back, or {ARTICLE_KEEP}.
+        </li>
+        <li>
+          The rules show on <Open href="/admin/brand-kit/voice#learned-articles">Brand › Brand voice</Open>, under the voice.
+          Admins can Undo, Edit the rules (set by your team, so Vizzy leaves them alone), Forget (no rules, and never learn from
+          those articles again), see History, and Pause article learning from the card&apos;s menu.
+        </li>
+      </UL>
+    </>
   );
 }

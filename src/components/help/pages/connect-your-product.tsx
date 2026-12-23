@@ -14,6 +14,7 @@ import { isBase44ConnectEnabled } from "@/lib/connect/flags";
 import { BASE44_WORDS } from "@/lib/connect/base44Words";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
 import { WHATS_NEW_WORDS } from "@/lib/whatsNew/words";
+import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
 
 /**
  * With ideas in the words (`ideaWords`, isIdeaWordsEnabled()) a newsletter list is a waitlist; stage 4 stays Launch product.
@@ -155,7 +156,8 @@ export default function ConnectYourProductHelp({
           <P>
             On the product&apos;s <strong>Settings</strong> tab, <strong>{WHATS_NEW_WORDS.toggle}</strong> drafts the What&apos;s new part of
             your newsletter from the pull requests you merge, through the YouGrow GitHub App. It reads titles, labels, descriptions
-            and file names, never code. See <Open href="/help/whats-new-from-pull-requests">What&apos;s new from pull requests</Open>.
+            and file names, never code.{isOneNewsletterEnabled() ? " Your newsletter's Settings choose which products go in, and the section's heading." : ""}{" "}
+            See <Open href="/help/whats-new-from-pull-requests">What&apos;s new from pull requests</Open>.
           </P>
         </>
       ) : null}

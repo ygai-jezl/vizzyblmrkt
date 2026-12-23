@@ -86,6 +86,8 @@ import { PUBLIC_LIST } from "@/lib/crm/paste/publicLists";
 import { boardStageHint, COMPANY_REMOVE, PASTE_MESSAGES, ROW_REASONS } from "@/lib/crm/paste/words";
 import { REVIEW_ORDER, REVIEW_SECTIONS } from "@/lib/review/summary";
 import { LOOP_RULES } from "@/lib/loops/registry";
+import { ARTICLE_CARD_TITLE, ARTICLE_KEEP } from "@/lib/loops/editLoops/articleWords";
+import { WHATS_NEW_CARD_TITLE, WHATS_NEW_KEEP } from "@/lib/loops/editLoops/whatsNewWords";
 import { RETRO_HELP_HREF } from "@/lib/loops/retro/words";
 import { WHATS_NEW_HELP_A_DAY, WHATS_NEW_HELP_CREDITS, WHATS_NEW_HELP_FRESH_DAYS, WHATS_NEW_HELP_SORTED } from "@/components/help/pages/whats-new-from-pull-requests";
 import { SECTION_FRESH_DAYS } from "@/lib/whatsNew/newsletter";
@@ -123,7 +125,7 @@ import { CAP_CLOSED_WORDS, CAP_UNCHECKED_WORDS, capNotCheckedWords, capReadersOn
 import { capLeftOutWords } from "@/lib/raise/docs/capPlaces";
 import { leftOutWords } from "@/lib/canvas/kinds/raiseUpdate";
 import { block, slide } from "@/lib/raise/docs/testing/fixtures";
-import { CHANGE_WARNINGS, CHECK_WORDS as DECK_CHECK_WORDS, LIST_WORDS as RAISE_LIST_WORDS, RAISE_MESSAGES as DECK_MESSAGES, SLIDES_WORDS } from "@/lib/raise/docs/words";
+import { CHANGE_WARNINGS, CHECK_WORDS as DECK_CHECK_WORDS, LIST_WORDS as RAISE_LIST_WORDS, RAISE_MESSAGES as DECK_MESSAGES, SCRIPT_WORDS, SLIDES_WORDS } from "@/lib/raise/docs/words";
 
 
 /**
@@ -1579,6 +1581,22 @@ describe("Search", () => {
     expect(off).not.toContain(DECK_MESSAGES.languageNotOffered);
   });
 
+  it("says on the Raise kit page how pitch scripts are written, read and rehearsed, only with RAISE_SCRIPTS_ENABLED", () => {
+    const kit = (pitchScripts: boolean) => docToMarkdown(HELP_BODIES["raise-kit"]!({ pitchScripts }), "https://app.example.com");
+    const on = kit(true);
+    expect(on).toContain("## Pitch scripts");
+    expect(on).toContain(`find **${SCRIPT_WORDS.card}**`);
+    expect(on).toContain(`choose **${SCRIPT_WORDS.writeIt}**`);
+    expect(on).toContain(SCRIPT_WORDS.stale(4, 6));
+    expect(on).toContain("Writing a script never makes a new version of the deck.");
+    expect(on).toContain(SCRIPT_WORDS.errors.not_written);
+    expect(on).toContain(SCRIPT_WORDS.errors.deck_full);
+    expect(on).toContain(SCRIPT_WORDS.onlyAdmins);
+    const off = kit(false);
+    expect(off).not.toContain("Pitch scripts");
+    expect(off).not.toContain(SCRIPT_WORDS.errors.not_written);
+  });
+
   it("says on Languages that decks stay in English for now, only while the Raise kit is on", () => {
     const md = (raiseKit: boolean) => docToMarkdown(HELP_BODIES.languages!({ raiseKit }), "https://app.example.com");
     expect(md(true)).toContain("Decks and lender packs from the [Raise kit](https://app.example.com/help/raise-kit.md) are in English for now, whatever your language.");
@@ -2122,6 +2140,84 @@ describe("What YouGrow learned: drafts your team changes (AI_DRAFTS_KEPT_ENABLED
   });
 });
 
+describe("Articles you change (BLOG_EDITS_LEARNING_ENABLED)", () => {
+  const md = (slug: string, props: Record<string, boolean>) => docToMarkdown(HELP_BODIES[slug]!(props as HelpBodyProps), "https://app.example.com");
+  const section = (text: string, heading: string) => {
+    const from = text.indexOf(`## ${heading}`);
+    if (from === -1) return "";
+    const next = text.indexOf("\n## ", from + 3);
+    return text.slice(from, next === -1 ? undefined : next);
+  };
+  const plain = (text: string) => {
+    for (const line of text.split("\n")) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+  };
+
+  it("says on Your brand what is learned from changed articles, where the card is, and that nothing is looked for, only with the switch on", () => {
+    const on = section(md("your-brand", { articleLearning: true }), ARTICLE_CARD_TITLE);
+    expect(on).toContain("Nobody gives it a list of things to look for");
+    expect(on).toContain(`at least ${LOOP_RULES.learningPairs} changed articles`);
+    expect(on).toContain("Only the passages your team changed are read");
+    expect(on).toContain("The names on your brand map stay");
+    expect(on).toContain("are always used");
+    expect(on).toContain("/admin/brand-kit/voice#learned-articles");
+    expect(on).toContain(ARTICLE_KEEP);
+    plain(on);
+    expect(md("your-brand", { articleLearning: false })).not.toContain(ARTICLE_CARD_TITLE);
+  });
+
+  it("points to it from What YouGrow learned, in both layouts, only with the switch on", () => {
+    for (const layout of [{ loops: true, imageVersions: true }, { loops: true, imageVersions: false }]) {
+      const on = section(md("what-yougrow-learned", { ...layout, articleLearning: true }), "Articles you change");
+      expect(on, JSON.stringify(layout)).toContain("/help/your-brand");
+      expect(on).toContain("It looks for nothing in particular");
+      plain(on);
+      expect(md("what-yougrow-learned", { ...layout, articleLearning: false })).not.toContain("Articles you change");
+    }
+  });
+});
+
+describe("What's new lines you change (WHATS_NEW_LEARNING_ENABLED)", () => {
+  const md = (slug: string, props: Record<string, boolean>) => docToMarkdown(HELP_BODIES[slug]!(props as HelpBodyProps), "https://app.example.com");
+  const section = (text: string, heading: string) => {
+    const from = text.indexOf(`## ${heading}`);
+    if (from === -1) return "";
+    const next = text.indexOf("\n## ", from + 3);
+    return text.slice(from, next === -1 ? undefined : next);
+  };
+  const plain = (text: string) => {
+    for (const line of text.split("\n")) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+  };
+
+  it("says on What's new from pull requests what is learned from changed lines, where the card is, and that nothing is looked for, only with the switch on", () => {
+    const on = section(md("whats-new-from-pull-requests", { whatsNewLearning: true }), WHATS_NEW_CARD_TITLE);
+    expect(on).toContain("Nobody gives it a list of things to look for");
+    expect(on).toContain(`at least ${LOOP_RULES.learningPairs} changed drafts`);
+    expect(on).toContain("Only the lines your team changed are read");
+    expect(on).toContain("not which pull requests you ticked in or out");
+    expect(on).toContain("the names on your brand map stay");
+    expect(on).toContain("/admin/products");
+    expect(on).toContain(WHATS_NEW_KEEP);
+    plain(on);
+    expect(md("whats-new-from-pull-requests", { whatsNewLearning: false })).not.toContain(WHATS_NEW_CARD_TITLE);
+  });
+
+  it("points to it from What YouGrow learned, in both layouts, only with the switch on", () => {
+    for (const layout of [{ loops: true, imageVersions: true }, { loops: true, imageVersions: false }]) {
+      const on = section(md("what-yougrow-learned", { ...layout, whatsNewLearning: true }), "What's new lines you change");
+      expect(on, JSON.stringify(layout)).toContain("/help/whats-new-from-pull-requests");
+      expect(on).toContain("It looks for nothing in particular");
+      plain(on);
+      expect(md("what-yougrow-learned", { ...layout, whatsNewLearning: false })).not.toContain("What's new lines you change");
+    }
+  });
+});
+
 describe("The weekly retro (LOOPS_RETRO_ENABLED)", () => {
   const md = (slug: string, props: HelpBodyProps = {}) => docToMarkdown(HELP_BODIES[slug]!(props), "https://app.example.com");
   const section = (text: string, heading: string) => {
@@ -2350,7 +2446,9 @@ describe("What's new from pull requests (NEWSLETTER_WHATS_NEW_ENABLED)", () => {
     const write = docToMarkdown(HELP_BODIES["write-and-schedule"]!(), "https://app.example.com");
     expect(write).toContain(`pick a product under **${WHATS_NEW_WORDS.fromProduct}**`);
     const launch = docToMarkdown(HELP_BODIES["launch-and-waitlist"]!(), "https://app.example.com");
-    expect(launch).toContain("Its weekly newsletter takes What's new from that product.");
+    // A launch's product isn't what its newsletter takes: the product is picked when you write the newsletter.
+    expect(launch).toContain("Which product a newsletter takes What's new from is picked when you write it.");
+    expect(launch).not.toContain("Its weekly newsletter takes What's new from that product.");
     expect(launch).toContain(`(https://app.example.com/help/${SLUG}.md)`);
   });
 

@@ -52,6 +52,11 @@ import { generateNode, writingPurposeOf, type GenerateNodeInput } from "./genera
 import { generateText } from "@/lib/agents/gemini";
 import { aiUsage } from "@/lib/plans/meter";
 import { BlogArticleMetaSchema, BlogBriefSchema, type ContentNode, type ContentPlan } from "@/lib/types/contentPlan";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { runLoopsTransaction, writeBrandPointersTx } from "@/lib/tenant/loops";
+import { appendPatternVersion } from "@/lib/tenant/patternVersions";
+import { isHeldBack } from "@/lib/loops/read";
+import { aiOriginalId } from "@/lib/types/aiOriginal";
 
 const mocked = vi.mocked(generateText);
 // A retrieve stub: returns no grounding (Create still runs ungrounded).
@@ -851,5 +856,87 @@ describe("generateNode: what the press says (PUBLISHER_SOURCES_ENABLED)", () => 
     expect(off.brief).not.toHaveProperty("press");
     expect(off.press).toBeUndefined();
     expect(off.patch.blog).not.toHaveProperty("pressPoints");
+  });
+});
+
+describe("generateNode: a blog article with what the team's edits taught (BLOG_EDITS_LEARNING_ENABLED)", () => {
+  const RULE = "Open each section with the reader's own problem, then the answer.";
+  const NOW = "2027-01-10T10:00:00.000Z";
+  const meta = BlogArticleMetaSchema.parse({ metaTitle: "T", slug: "t" });
+  const blogPlan = (hub: ContentNode): ContentPlan => ({
+    ...plan([hub], { objective: "brand_visibility" }),
+    topology: { hubChannel: "blog", spokeChannels: [] },
+    blog: BlogBriefSchema.parse({ primaryQuestion: "How do I track my brand in AI answers?", publisherName: "Acme" }),
+  });
+  // About 1 article in 20 is held back, by its id: one of each.
+  const hubFor = (held: boolean) => {
+    for (let i = 0; ; i++) {
+      const id = `hub${i}`;
+      if (isHeldBack("article", aiOriginalId("p1", id)) === held) return node({ id, type: "hub", channel: "blog", brief: "Explain it." });
+    }
+  };
+  let db: FakeFirestore;
+  const draftBlog = vi.fn();
+
+  const on = () => {
+    for (const sw of ["CREATE_BLOG_CITABLE_ENABLED", "CONTENT_AI_ORIGINALS_ENABLED", "LOOPS_ENABLED", "BLOG_EDITS_LEARNING_ENABLED"]) vi.stubEnv(sw, "true");
+  };
+
+  beforeEach(async () => {
+    db = new FakeFirestore();
+    draftBlog.mockReset();
+    draftBlog.mockResolvedValue({ body: "# A question?", meta, warnings: [], report: {}, promptId: "content.blog_draft" });
+    await appendPatternVersion(
+      ctx,
+      { channel: "article", version: 1, directive: null, perform: [], avoid: [], judgeRationale: "", evidence: [], createdBy: "auto", createdAt: NOW, loop: "article", setBy: "learned", items: [{ id: "r1", type: "rule", text: RULE, trust: "own_content", from: "edits" }] },
+      db,
+    );
+    await runLoopsTransaction(ctx, async (txn) => writeBrandPointersTx(txn, ctx, { scopes: { article: { v: 1, setBy: "learned", adoptedAt: NOW } } }, db), db);
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  const write = (hub: ContentNode, more: Partial<GenerateNodeInput> = {}) =>
+    generateNode({ ctx, workspaceId: "ws1", plan: blogPlan(hub), node: hub, db, ...more }, noRag, undefined, draftBlog as never);
+
+  it("hands the writer the team's rules and brings back the stamp of what it followed", async () => {
+    on();
+    const patch = await write(hubFor(false), { by: "autopilot" });
+    const told = draftBlog.mock.calls[0]![0] as { teamStyle?: string };
+    expect(told.teamStyle).toContain("<team_style>");
+    expect(told.teamStyle).toContain(RULE);
+    expect(patch.learnedStamp).toMatchObject({ kind: "blog_write", scope: "article", v: 1, arm: "learned", items: ["r1"], by: "autopilot" });
+    expect(patch.learnedStamp).toHaveProperty("prompt", expect.stringMatching(/^content\.blog_draft@5#/));
+  });
+
+  it("holds an article back by its id, the same on every rewrite, and says so on the stamp", async () => {
+    on();
+    const hub = hubFor(true);
+    for (let i = 0; i < 2; i++) {
+      const patch = await write(hub);
+      expect(draftBlog.mock.calls[i]![0]).not.toHaveProperty("teamStyle");
+      expect(patch.learnedStamp).toMatchObject({ scope: "article", v: 1, arm: "holdback", items: [] });
+    }
+  });
+
+  it("writes the article as before when what was learned can't be read, stamped as nothing learned", async () => {
+    on();
+    const broken = { collection: () => { throw new Error("down"); }, batch: () => { throw new Error("down"); }, runTransaction: async () => { throw new Error("down"); } } as never;
+    const patch = await write(hubFor(false), { db: broken });
+    expect(patch.status).toBe("generated");
+    expect(draftBlog.mock.calls[0]![0]).not.toHaveProperty("teamStyle");
+    expect(patch.learnedStamp).toMatchObject({ scope: "article", v: 0, arm: "none" });
+  });
+
+  it("reads nothing with the switch off, or for a piece that isn't a CITABLE article", async () => {
+    on();
+    vi.stubEnv("BLOG_EDITS_LEARNING_ENABLED", "");
+    const off = await write(hubFor(false));
+    expect(draftBlog.mock.calls[0]![0]).not.toHaveProperty("teamStyle");
+    expect(off).not.toHaveProperty("learnedStamp");
+    on();
+    mocked.mockResolvedValue(JSON.stringify({ body: "A newsletter." }) as never);
+    const newsletter = await generateNode({ ctx, workspaceId: "ws1", plan: plan([node({ id: "nl" })]), node: node({ id: "nl" }), db }, noRag, undefined, draftBlog as never);
+    expect(newsletter).not.toHaveProperty("learnedStamp");
+    expect(draftBlog).toHaveBeenCalledTimes(1);
   });
 });

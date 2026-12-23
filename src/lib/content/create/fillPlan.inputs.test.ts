@@ -9,6 +9,8 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { ContentPlanSchema } from "@/lib/types/contentPlan";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { MadeBy } from "@/lib/types/aiOriginal";
+import type { LoopStamp } from "@/lib/types/loopStamp";
+import { madeIdOf } from "@/lib/loops/stamp";
 
 // What went into a draft (STAMP_INPUTS_ENABLED): the writer's pack rides on the node's stamp and on
 // its AI original, through fillPlanNode, the one path every writer fills a node through.
@@ -74,5 +76,31 @@ describe("the pack of what went in, on a draft", () => {
   it("never goes on a node with no stamp", async () => {
     const { node } = await fill({ ...madeBy, pack: "0123456789ab" });
     expect(JSON.stringify(node.made ?? null)).not.toContain("0123456789ab");
+  });
+});
+
+describe("a blog article's stamp read before it was written (BLOG_EDITS_LEARNING_ENABLED)", () => {
+  const learnedStamp: LoopStamp = {
+    made: madeIdOf("article", 1, "learned"),
+    kind: "blog_write",
+    scope: "article",
+    v: 1,
+    arm: "learned",
+    items: ["r1"],
+    prompt: null,
+    tokens: { rules: 12, examples: 0 },
+    by: "autopilot",
+    at: T,
+  };
+
+  it("is the node's stamp, with its pack, and the writer is told who writes and where to read", async () => {
+    vi.stubEnv("LOOPS_ENABLED", "true");
+    const db = new FakeFirestore();
+    const plan = seed(db);
+    const generate = vi.fn(async () => ({ body: "The post.", placeholderValues: {}, status: "generated" as const, warnings: [], format: "blog-pillar", learnedStamp, madeBy: { purpose: "blog_write" as const, promptId: "content.blog_draft", sources: [], pack: "0123456789ab" } }));
+    const r = await fillPlanNode(ctx, { workspace: { id: WS }, plan, nodeId: "n1" }, { db, generate: generate as unknown as typeof generateNode, preferences: vi.fn(async () => []), by: "autopilot" });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.node.made).toEqual({ ...learnedStamp, pack: "0123456789ab" });
+    expect(generate).toHaveBeenCalledWith(expect.objectContaining({ by: "autopilot", db }));
   });
 });

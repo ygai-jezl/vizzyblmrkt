@@ -6,7 +6,7 @@ import { MEASURES, canType, connectedSource, ownSource, type MeasureEntry, type 
 import { CLAIMS_SHOWN, SMALL_BASE } from "@/lib/raise/docs/claims";
 import { EVIDENCE_ITEMS, EVIDENCE_WANTS, evidenceLabel, type BusinessKind } from "@/lib/raise/docs/evidence";
 import type { OutlineId } from "@/lib/raise/docs/types";
-import { isRaiseDeckLanguagesEnabled, isRaiseNumbersEnabled, isRaiseSlidesExportEnabled } from "@/lib/raise/docs/flags";
+import { isRaiseDeckLanguagesEnabled, isRaiseNumbersEnabled, isRaiseScriptsEnabled, isRaiseSlidesExportEnabled } from "@/lib/raise/docs/flags";
 import { DASH_IS_GRAMMAR, NOTES_NUMBERS_UNREAD, SCRIPT_FONT, deckLanguageName } from "@/lib/raise/docs/language";
 import { isAgentRecordDecksEnabled } from "@/lib/agentRecord/flags";
 import {
@@ -27,6 +27,7 @@ import {
   orList,
   PERIOD_WORDS,
   RAISE_MESSAGES,
+  SCRIPT_WORDS,
   SLIDE_RULES,
   SECTION_LABEL,
   SLIDES_WORDS,
@@ -102,7 +103,8 @@ const CLAIM = CHECK_WORDS.claim_beyond_number;
  * server switch) for every number in the measure registry, the Needs for numbers investors and
  * lenders expect, and the fix pass. The claim check and its words aren't behind that switch.
  * `deckLanguages` (isRaiseDeckLanguagesEnabled()) says a deck is written in a language picked when
- * it is made, and which checks run in it; off, decks are in English.
+ * it is made, and which checks run in it; off, decks are in English. `pitchScripts`
+ * (isRaiseScriptsEnabled()) adds the Pitch scripts section and its messages.
  */
 export default function RaiseKitHelp({
   ideaWords,
@@ -110,6 +112,7 @@ export default function RaiseKitHelp({
   agentRecordDecks = isAgentRecordDecksEnabled(),
   slidesExport = isRaiseSlidesExportEnabled(),
   deckLanguages = isRaiseDeckLanguagesEnabled(),
+  pitchScripts = isRaiseScriptsEnabled(),
 }: HelpBodyProps = {}) {
   const names = (codes: Iterable<string>) => [...codes].map((c) => deckLanguageName(c));
   const andList = (items: readonly string[]) => (items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`);
@@ -541,6 +544,48 @@ export default function RaiseKitHelp({
         amber once it runs over.
       </P>
 
+      {pitchScripts ? (
+        <>
+          <H2 id="pitch-scripts">Pitch scripts</H2>
+          <P>
+            A pitch script is the whole story said out loud: a 1 minute one for meetings and events, and a 3 minute one for demo
+            days and first calls. Each is written only from your deck&apos;s newest version, so every number in it is one of the
+            deck&apos;s own, with the same source.
+          </P>
+          <Steps>
+            <li>
+              Save your changes first. On the <strong>{STUDIO_WORDS.tabs.talk}</strong> tab, find <strong>{SCRIPT_WORDS.card}</strong>.
+            </li>
+            <li>
+              Beside {SCRIPT_WORDS.length(1)} or {SCRIPT_WORDS.length(3)}, choose <strong>{SCRIPT_WORDS.writeIt}</strong>. It takes about 20
+              seconds.
+            </li>
+            <li>
+              Choose <strong>{SCRIPT_WORDS.open}</strong> to read it part by part (Hook, The problem, Proof, The ask and so on), with the
+              slide each part comes from.
+            </li>
+            <li>
+              Choose <strong>{SCRIPT_WORDS.rehearse}</strong> to say it full screen, one part at a time, against a timer, or{" "}
+              <strong>{SCRIPT_WORDS.copy}</strong> to paste it anywhere with the numbers filled in.
+            </li>
+          </Steps>
+          <P>
+            If a sentence named a number your deck doesn&apos;t have, it is taken out before the script is kept, and the script says how
+            many. The same checks as on slides look at it: its length, words that say more than a number, valuation or terms, and
+            dashes or stock phrases. None of them stops you using it.
+          </P>
+          <P>
+            When you change the deck, the script says so, such as &quot;{SCRIPT_WORDS.stale(4, 6)}&quot; Choose{" "}
+            <strong>{SCRIPT_WORDS.writeAgain}</strong> to write it from the newest version. It replaces the script of that length. Writing a
+            script never makes a new version of the deck.
+          </P>
+          <P>
+            Admins write scripts. Everyone on the team can open, copy and rehearse them. You can also ask Vizzy for a 1 or 3 minute pitch,
+            and say what to lead with.
+          </P>
+        </>
+      ) : null}
+
       <H2 id="present">Present</H2>
       <P>
         Choose <strong>{STUDIO_WORDS.present}</strong>. The deck fills the screen.
@@ -777,6 +822,15 @@ export default function RaiseKitHelp({
           [RAISE_MESSAGES.tooLong, "Shorten the headline, a point or the notes on the slide, then choose Save changes again."],
           [EDITOR_WORDS.noRoom, "A number's chip takes room in the field. Shorten the words, or put the number in the speaker notes."],
           [EDITOR_WORDS.full, "Remove a number from the slide first, or put it on another slide."],
+          ...(pitchScripts
+            ? ([
+                [SCRIPT_WORDS.errors.not_written, "Wait a minute, then choose Write it again. Nothing was kept, so nothing is lost."],
+                [SCRIPT_WORDS.errors.deck_full, "Ask Vizzy to copy this deck, or make a new one, and write the script on that deck."],
+                [SCRIPT_WORDS.errors.rate_limited, "Wait a few minutes, then write it again."],
+                [SCRIPT_WORDS.onlyAdmins, "Ask an admin on your team to write or rewrite it."],
+                [SCRIPT_WORDS.errors.not_included, "Ask whoever runs your YouGrow to add the Raise kit to your plan. Scripts already written still open, copy and rehearse."],
+              ] as Array<[string, string]>)
+            : []),
           ...(raiseNumbers
             ? ([
                 [CHANGE_WARNINGS.claimsFixed(5), "Read slide 5's new words, and change them on the slide if they don't say what you meant."],

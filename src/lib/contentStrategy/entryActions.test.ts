@@ -164,6 +164,22 @@ describe("where each plan entry stands", () => {
     expect(w.slots.get("slt_aaaaaa03")).toEqual({ kind: "refresh", coveredBy: ["p_plan_3"] });
   });
 
+  it("reads a pair stored on another slot as not that slot's, even when its own article was written for other words", async () => {
+    // The stretches slot's live article was written for "Stretches", not the slot's question, and
+    // Next up's pair landed beside it.
+    const db = await seeded();
+    await seedNextUp(db, [], A, { repeatsLive: [{ question: "How long does runner's knee take to heal?", pages: [{ title: "a", url: null, planId: "plan1", workspaceId: "ws1" }, { title: "b", url: null, planId: "plan2", workspaceId: "ws1" }], sim: 0.96 }] });
+    const stored = { ...PLAN.slots[2]!, kind: "combine" as const, coveredBy: ["p_plan1", "p_plan2", "p_plan_3"] };
+    const plan = ContentPlanSchema.parse({ ...PLAN, slots: [PLAN.slots[0]!, PLAN.slots[1]!, stored], roadmap: [PLAN.roadmap[0]!, PLAN.roadmap[1]!, { week: "2027-W01", slotId: "slt_aaaaaa03", action: "combine" }] });
+    const r = await entriesNow(A, plan, plan.roadmap, { db, now: () => NOW });
+    expect(r.now.get("slt_aaaaaa03")).toEqual({ status: "live", url: "https://physio.example/p_plan_3" });
+    expect(r.slots.get("slt_aaaaaa03")).toEqual({ kind: "list", coveredBy: ["p_plan_3"] });
+    const wider = ContentPlanSchema.parse({ ...plan, slots: [plan.slots[0]!, { ...plan.slots[1]!, questionIds: ["q_aaaaaa03"] }, { ...stored, questionIds: ["q_aaaaaa04", "q_aaaaaa05"] }] });
+    const w = await entriesNow(A, wider, wider.roadmap, { db, now: () => NOW });
+    expect(w.now.get("slt_aaaaaa03")).toEqual({ status: "due_refresh", article: { planId: "plan_3", workspaceId: "ws1" }, url: "https://physio.example/p_plan_3" });
+    expect(w.slots.get("slt_aaaaaa03")).toEqual({ kind: "refresh", coveredBy: ["p_plan_3"] });
+  });
+
   it("lays what a slot reads as over it, and leaves any other slot as planned", () => {
     const slot = PLAN.slots[0]!;
     const standing = { slots: new Map([[slot.id, { kind: "refresh" as const, coveredBy: ["p_plan1"] }]]) };

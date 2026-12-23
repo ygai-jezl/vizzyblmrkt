@@ -17,6 +17,10 @@ import { isBrandMapPagesEnabled, isBrandMapSituationsEnabled } from "@/lib/brand
 import { isSuggestAngleEnabled } from "@/lib/content/create/flags";
 import { isConnectorSignalsEnabled } from "@/lib/connectors/flags";
 import type { NumbersPrefill } from "@/components/admin/workspace/create/CreateWizard";
+import { isOneNewsletterEnabled } from "@/lib/newsletter/flags";
+import { getBrandNewsletter } from "@/lib/tenant/newsletter";
+import type { CreateNewsletterView } from "@/lib/newsletter/createHub";
+import type { TenantContext } from "@/lib/tenant/types";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +43,7 @@ export default async function CreatePage({
   const ws = await forTenant(ctx).workspaces.getById(workspaceId);
   if (!ws) notFound();
 
-  const [plans, sources, map] = await Promise.all([
+  const [plans, sources, map, newsletter] = await Promise.all([
     listContentPlans(ctx, workspaceId),
     forTenant(ctx).ingestionTickets.find({
       where: [
@@ -57,6 +61,8 @@ export default async function CreatePage({
           typeof question === "string" ? { ask: { primaryRef: question, ...(situations && typeof situation === "string" ? { situationId: situation } : { situationId: null }) } } : {},
         ).catch(() => null)
       : null,
+    // One newsletter per brand (Work task 57): Create points other programmes to it.
+    isOneNewsletterEnabled() ? newsletterView(ctx, workspaceId) : null,
   ]);
   sources.sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
   // "Write this next": the wizard starts from the map question, while it is still on the map.
@@ -89,8 +95,15 @@ export default async function CreatePage({
       prefillSituation={prefill && map?.situation ? { id: map.situation.id, text: map.situation.text } : null}
       prefillNumbers={prefill ? null : numbersPrefill(numbers, text, hub)}
       suggestAngle={isSuggestAngleEnabled()}
+      newsletter={newsletter}
     />
   );
+}
+
+/** Where the brand's newsletter is, for Create. */
+async function newsletterView(ctx: TenantContext, workspaceId: string): Promise<CreateNewsletterView> {
+  const ws = await getBrandNewsletter(ctx);
+  return { here: ws?.id === workspaceId, newsletter: ws ? { id: ws.id, name: ws.name } : null };
 }
 
 const oneLine = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");

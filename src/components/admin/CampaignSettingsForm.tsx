@@ -14,6 +14,8 @@ import { useWords } from "./nav/WordsProvider";
 import { READ_WITH_AI } from "@/lib/voiceInsights/words";
 import type { Idea } from "@/lib/types/campaign";
 import { LaunchWhatsNew } from "./whatsNew/NewsletterWhatsNew";
+import { NewsletterNote } from "./newsletter/NewsletterNote";
+import { launchWhatsNewMoved, type LaunchNewsletterView } from "@/lib/newsletter/launchEnd";
 
 const CONTACT_OPTIONS: { value: CampaignSettings["requiredContactDetail"]; label: string }[] = [
   { value: "EMAIL", label: "Email only" },
@@ -81,6 +83,7 @@ export function CampaignSettingsForm({
   voiceInsights = false,
   confirmWhy = null,
   idea,
+  newsletter = null,
 }: {
   campaignId: string;
   initial: CampaignSettings;
@@ -104,6 +107,11 @@ export function CampaignSettingsForm({
    * with that product's toggle (NEWSLETTER_WHATS_NEW_ENABLED, Work task 39). It saves on its own.
    */
   idea?: Idea | null;
+  /**
+   * The brand's one newsletter (NEWSLETTER_ONE_PER_BRAND_ENABLED, Work task 57): given, What's new is
+   * chosen in its Settings, so a line pointing there takes the place of the launch's own picker.
+   */
+  newsletter?: LaunchNewsletterView | null;
 }) {
   const router = useRouter();
   // A launch is called an idea while the words are on.
@@ -589,7 +597,9 @@ export function CampaignSettingsForm({
           ) : null}
         </div>
 
-        {idea !== undefined ? <LaunchWhatsNew campaignId={campaignId} idea={idea} framed /> : null}
+        {idea !== undefined ? (
+          newsletter ? <NewsletterNote note={launchWhatsNewMoved(newsletter)} framed /> : <LaunchWhatsNew campaignId={campaignId} idea={idea} framed />
+        ) : null}
       </Section>
 
       <Section title="Questions" description="Survey questions shown on the signup form.">

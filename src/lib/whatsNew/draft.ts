@@ -2,6 +2,7 @@ import { TEXT_MODEL } from "@/lib/agents/modelConfig";
 import { writingLanguage } from "@/lib/i18n/writingLanguage";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
+import { WHATS_NEW_SCOPES } from "@/lib/loops/registry";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { aiUsage, countAction } from "@/lib/plans/meter";
 import { forTenant, getTenantById } from "@/lib/tenant";
@@ -20,14 +21,14 @@ import {
 import { ANALYSE_PROMPT, analysePulls, type Analysis, type PullVerdict } from "./analyse";
 import { candidatesFrom, MAX_CANDIDATES, type Candidate, type Generate } from "./candidates";
 import { cleanPullTitle } from "./clean";
-import { isWhatsNewEnabled } from "./flags";
+import { isWhatsNewEnabled, isWhatsNewLearningOn } from "./flags";
 import { CHECK_PROMPT, checkMeaning } from "./meaning";
 import { presortFiles, presortPull, type PresortVerdict } from "./presort";
 import { readProductPulls, type ProductRead, type ReadDeps, type ReadPull, type WhatsNewReadWhy } from "./read";
 import { sectionMarkdown } from "./section";
 import { createDraft, draftsToday, lastApprovedEnd, listDrafts } from "./store";
 import { knownNames, latestMap, vocabularyOf } from "./vocabulary";
-import { changesToWrite, heldByOffGroup, WRITE_PROMPT, writeLines, writtenByDefault } from "./write";
+import { changesToWrite, heldByOffGroup, whatsNewTeamStyle, WRITE_PROMPT, writeLines, writtenByDefault } from "./write";
 
 /**
  * One What's new draft for one product (Work task 39), the whole run:
@@ -38,8 +39,9 @@ import { changesToWrite, heldByOffGroup, WRITE_PROMPT, writeLines, writtenByDefa
  *    for the ones the pre-sort leaves.
  * 3. Pre-sort by fixed rules, then sort the rest with the model (analyse.ts), up to
  *    MAX_CANDIDATES in calls of SORT_BATCH side by side.
- * 4. Write the features and improvements, and anything a person ticked in (write.ts), and check
- *    each line's meaning (meaning.ts).
+ * 4. Write the features and improvements, and anything a person ticked in (write.ts), following
+ *    what was learned from the team's edits when WHATS_NEW_LEARNING_ENABLED is on, and check each
+ *    line's meaning (meaning.ts).
  * 5. Save the draft: the pull requests with their verdicts and at most 240 characters of evidence,
  *    never a description or file names, and the section as Markdown. Counted once (credits) when
  *    the model answered, and stamped for the learning loops.
@@ -102,6 +104,7 @@ export async function draftWhatsNew(ctx: TenantContext, input: DraftInput, deps:
   const canUse = deps.canUse ?? ((c: TenantContext) => brandCanUse(c, "whats_new", async () => tenant));
   if (!(await canUse(ctx))) return { ok: false, status: 403, error: "plan" };
   const drafts = await listDrafts(ctx, conn.id, { db: deps.db });
+  const since = lastApprovedEnd(drafts);
   if (draftsToday(drafts, now.getTime()) >= WHATS_NEW_DRAFTS_A_DAY) return { ok: false, status: 429, error: "too_many_today" };
   const limited = deps.limited ?? ((s: string) => isRateLimited(s, DRAFT_BURST_LIMIT, { db: deps.db, now: now.getTime() }));
   if (await limited(`${ctx.tenantId}:${conn.id}`)) return { ok: false, status: 429, error: "busy" };
@@ -109,7 +112,7 @@ export async function draftWhatsNew(ctx: TenantContext, input: DraftInput, deps:
   // 2. Read, with file names only for what the pre-sort leaves.
   const presort = (p: ReadPull): PresortVerdict | null => presortPull(p, settings) ?? presortFiles(p.files);
   const read: ProductRead = await (deps.readPulls ?? readProductPulls)(
-    { settings, tenant, since: lastApprovedEnd(drafts), needsFiles: (p) => !presortPull(p, settings) },
+    { settings, tenant, since, needsFiles: (p) => !presortPull(p, settings) },
     { now: () => now.getTime(), ...deps.read },
   );
   if (!read.ok) return { ok: false, status: READ_STATUS[read.why], error: read.why };
@@ -138,7 +141,18 @@ export async function draftWhatsNew(ctx: TenantContext, input: DraftInput, deps:
   const changes = changesToWrite(cands, sorted, { in: tickRefs("in"), out: tickRefs("out") });
   const held = heldByOffGroup(sorted, { in: tickRefs("in") });
   const heading = whatsNewHeading(settings);
-  const written = await writeLines(changes, cands, { vocabulary, heading }, { usage, generate: deps.generate });
+  // With What's new learning on, the team's learnings are read before the writer is called, and
+  // that read's stamp says which version the lines followed. The product and where its period
+  // starts decide the holdback: the last approved section's end, which no Draft again moves (the
+  // window read can start at "7 days ago", which moves with every press), so a person can't
+  // redraw onto the other side.
+  const by = input.by === "vizzy" ? { by: "vizzy" as const } : {};
+  const learned =
+    changes.length && isWhatsNewLearningOn()
+      ? await learnedFor(ctx, "whats_new", { scope: WHATS_NEW_SCOPES[0], outputId: `${conn.id}:${since ?? "first"}`, promptId: WRITE_PROMPT.id, ...by }, { now, db: deps.db }).catch(() => null)
+      : null;
+  const teamStyle = learned?.block.rules ? whatsNewTeamStyle(learned.block.rules) : "";
+  const written = await writeLines(changes, cands, { vocabulary, heading, ...(teamStyle ? { teamStyle } : {}) }, { usage, generate: deps.generate });
   const checked = written?.lines.length
     ? await checkMeaning(written.lines, cands, { names: knownNames(vocabulary), language: await writingLanguage(usage) }, { usage, generate: deps.generate })
     : [];
@@ -162,7 +176,10 @@ export async function draftWhatsNew(ctx: TenantContext, input: DraftInput, deps:
   }));
   const modelAnswered = (analysis.sorted && forModel.length > 0) || !!written?.lines.length;
   const promptIds = [...(forModel.length ? [ANALYSE_PROMPT.id] : []), ...(written?.lines.length ? [WRITE_PROMPT.id, CHECK_PROMPT.id] : [])];
-  const made = modelAnswered ? (await learnedFor(ctx, "whats_new", { promptId: WRITE_PROMPT.id, ...(input.by === "vizzy" ? { by: "vizzy" as const } : {}) }, { now }).catch(() => null))?.stamp ?? null : null;
+  // The learned read's stamp only when the writer wrote lines from it, so a draft with none never
+  // counts against what was learned.
+  const linesStamp = written?.lines.length ? learned?.stamp : undefined;
+  const made = modelAnswered ? (linesStamp ?? (await learnedFor(ctx, "whats_new", { promptId: WRITE_PROMPT.id, ...by }, { now }).catch(() => null))?.stamp ?? null) : null;
   const draft = await createDraft(
     ctx,
     {
@@ -184,6 +201,7 @@ export async function draftWhatsNew(ctx: TenantContext, input: DraftInput, deps:
         uncited: written?.uncited ?? 0,
       },
       made: promptIds.length && modelAnswered ? { promptIds, model: TEXT_MODEL } : null,
+      ...(made ? { stamp: made } : {}),
       createdBy: input.by,
     },
     { db: deps.db, now: () => now },

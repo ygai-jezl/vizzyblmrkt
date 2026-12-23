@@ -17,6 +17,7 @@ import { productUserDocId } from "@/lib/connect/profile";
 import { fireSandboxEvent } from "@/lib/connect/sandbox";
 import { environmentOf, productNameOf } from "@/lib/connect/environments";
 import { NO_CATALOG, validateLifecycleDraft } from "./graph";
+import { launchNewsletterOf } from "@/lib/newsletter/launch";
 import { planTimeline, type PlannedStep, type PlanScenario } from "./planner";
 import { completionMs, journeyTimeline, timelineText } from "./timeline";
 import { chainView, journeysBefore, linkNextJourney, resolveUpstream, type RunningDesign } from "./chain";
@@ -169,11 +170,13 @@ export async function getJourneyDetail(ctx: TenantContext, id: string, db?: Fire
   if (journey.audience?.kind === "waitlist") {
     // A launch's welcome journey on the lifecycle engine (engine move): it sends
     // from the launch's sender (with its fallback), to the launch's signups.
-    const [campaign, version, tenant, held] = await Promise.all([
+    const [campaign, version, tenant, held, newsletter] = await Promise.all([
       repo.campaigns.getById(journey.audience.campaignId),
       journey.publishedVersion ? repo.lifecycleVersions.getById(versionDocId(id, journey.publishedVersion)) : null,
       getTenantById(ctx.tenantId, db).catch(() => null),
       countHeldWaitlistEnrolments(ctx, id, db).catch(() => 0),
+      // The brand's one newsletter, for the End step's words (null with its switch off, or unread).
+      launchNewsletterOf(ctx, journey.audience.campaignId, db).catch(() => null),
     ]);
     const sender = resolveSender(tenant, campaign);
     const own = journeyStyleDetail(tenant);
@@ -182,7 +185,9 @@ export async function getJourneyDetail(ctx: TenantContext, id: string, db?: Fire
       audience: "waitlist",
       connection: null,
       // Its idea says which product its weekly newsletter takes What's new from (Work task 39).
-      launch: campaign ? { id: campaign.id, name: campaign.waitlistName || campaign.id, archived: Boolean(campaign.archivedAt), idea: campaign.idea ?? null } : null,
+      launch: campaign
+        ? { id: campaign.id, name: campaign.waitlistName || campaign.id, archived: Boolean(campaign.archivedAt), idea: campaign.idea ?? null, ...(newsletter ? { newsletter } : {}) }
+        : null,
       held,
       version: version ? { version: version.version, publishedAt: version.publishedAt, publishedBy: version.publishedBy ?? null } : null,
       issues: validateLifecycleDraft(journey.draft, NO_CATALOG, { audience: "waitlist" }).issues,

@@ -1,5 +1,6 @@
 import { RAISE_KIT_HREF } from "@/lib/raise/docs/paths";
-import { INTRO_SCOPES, LOOP_RULES, type LoopKind } from "../registry";
+import { BRAND_KIT_VOICE_ROUTE } from "@/lib/content/brandKit";
+import { ARTICLE_SCOPES, INTRO_SCOPES, LOOP_RULES, WHATS_NEW_SCOPES, type LoopKind } from "../registry";
 
 /**
  * The edit loops (Work task 55): each place where a person changes what YouGrow drafted before
@@ -10,7 +11,7 @@ import { INTRO_SCOPES, LOOP_RULES, type LoopKind } from "../registry";
  */
 
 /** An edit loop's name: its version rows' `loop`, and its pause key on the brand's pointers. */
-export type EditLoopKey = "intro";
+export type EditLoopKey = "intro" | "article" | "whats_new";
 
 export interface EditLoopLimits {
   /** At most this many learnings a version holds, and a prompt gets. */
@@ -37,6 +38,8 @@ export interface EditLoopFacts {
   drafts: string;
   /** And one of them ("intro"). */
   draft: string;
+  /** What a draft nobody used is, for the guard's words: "unsent" for an intro, "unapproved" for an article or a What's new draft. */
+  unused: string;
 }
 
 export const INTRO_FACTS: EditLoopFacts = {
@@ -49,10 +52,43 @@ export const INTRO_FACTS: EditLoopFacts = {
   label: (scope) => `${scope === "intro.email" ? "Email" : "LinkedIn"} intros`,
   drafts: "intros",
   draft: "intro",
+  unused: "unsent",
+};
+
+/** Articles (Work task 55): the blog articles YouGrow drafted that the team changed before approving them. */
+export const ARTICLE_FACTS: EditLoopFacts = {
+  loop: "article",
+  kind: "blog_write",
+  scopes: ARTICLE_SCOPES,
+  limits: { items: LOOP_RULES.ruleItems, chars: LOOP_RULES.ruleChars, tokens: LOOP_RULES.ruleTokens },
+  href: `${BRAND_KIT_VOICE_ROUTE}#learned-articles`,
+  scopeName: () => "Articles",
+  label: () => "Articles",
+  drafts: "articles",
+  draft: "article",
+  unused: "unapproved",
+};
+
+/**
+ * What's new (Work task 55): the lines of the What's new drafts YouGrow wrote that the team changed
+ * before approving them, across the brand's products. Its learnings show on each product's
+ * Settings, under What's new; a Go back card links to the products, as the brand may have several.
+ */
+export const WHATS_NEW_FACTS: EditLoopFacts = {
+  loop: "whats_new",
+  kind: "whats_new",
+  scopes: WHATS_NEW_SCOPES,
+  limits: { items: LOOP_RULES.ruleItems, chars: LOOP_RULES.ruleChars, tokens: LOOP_RULES.ruleTokens },
+  href: "/admin/products",
+  scopeName: () => "What's new",
+  label: () => "What's new lines",
+  drafts: "What's new drafts",
+  draft: "What's new draft",
+  unused: "unapproved",
 };
 
 /** Every edit loop, in the order screens list them. */
-export const EDIT_LOOP_FACTS: readonly EditLoopFacts[] = [INTRO_FACTS];
+export const EDIT_LOOP_FACTS: readonly EditLoopFacts[] = [INTRO_FACTS, ARTICLE_FACTS, WHATS_NEW_FACTS];
 
 /** The edit loop a scope belongs to, or null. */
 export function editFactsOfScope(scope: unknown): EditLoopFacts | null {

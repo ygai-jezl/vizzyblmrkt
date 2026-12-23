@@ -144,6 +144,22 @@ export const MEANINGS = {
     unit: "count",
     source: "the email provider's unsubscribe events",
   },
+  listPeople: {
+    name: "People on a weekly list",
+    definition: "People on one launch's weekly list in the brand's Mailchimp audience, as Mailchimp counts the list's tag.",
+    grain: "one person on one launch's weekly list",
+    unit: "count",
+    source: "the brand's Mailchimp audience: the size of the launch's weekly tag",
+    caveat: "Null when Mailchimp isn't connected or didn't answer. It can include people who asked to stop, who never get an issue.",
+  },
+  newsletterReach: {
+    name: "Newsletter reach, at most",
+    definition: "The most people the brand's next newsletter issue can go to: the people on each list it sends to, added up.",
+    grain: "one person on one of the newsletter's lists",
+    unit: "count",
+    source: "the brand's Mailchimp audience: the sizes of the weekly tags the newsletter's Settings tick",
+    caveat: "Someone on two lists counts twice here but gets one copy, and people who asked to stop never get it, so the issue reaches fewer. Null when a list's size couldn't be read.",
+  },
   impressions: {
     name: "Impressions",
     definition: "Times the post was shown on screen.",

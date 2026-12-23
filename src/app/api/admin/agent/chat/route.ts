@@ -32,7 +32,7 @@ import { normalizeLocale } from "@/lib/i18n/locale";
 import { isPersonInContextEnabled } from "@/lib/audience/peopleFlags";
 import { isOnboardingEnabled } from "@/lib/onboarding/flags";
 import { profileRevFor } from "@/lib/onboarding/profileRev";
-import { deckLanguagesForVizzy, isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
+import { deckLanguagesForVizzy, isVizzyRaiseEnabled, scriptsForVizzy } from "@/lib/raise/docs/flags";
 import { raiseReasonsForVizzy } from "@/lib/raise/said/vizzy";
 import { raiseShortlistForVizzy } from "@/lib/raise/shortlist/vizzy";
 import { roomQuestionsForVizzy } from "@/lib/raise/room/chat/vizzy";
@@ -138,10 +138,12 @@ export async function POST(req: Request) {
   const raiseCapTable = capTableForVizzy(raiseApplications);
   // Decks in the brand's language (RAISE_DECK_LANGUAGES_ENABLED): Raise Ops writes a deck in its own language only on "1".
   const raiseDeckLanguages = deckLanguagesForVizzy();
+  // Pitch scripts (RAISE_SCRIPTS_ENABLED): Raise Ops writes a deck's 1 or 3 minute script only on "1".
+  const raiseScripts = scriptsForVizzy();
   // Idea pages (VIZZY_SITES_ENABLED): Campaign Ops plans, writes and changes pages only on "1".
   const sitePages = await sitePagesForVizzy(ctx);
   const text =
-    contextEnvelope(ctx, traceId, mode, { ctxToken, campaignId, locale, connectionId, journeyId, workspaceId, planId, page, personId, raiseDocId, profileRev, raiseReasons, raiseShortlist, raiseRoomQuestions, raiseRoom, raiseApplications, raiseCapTable, raiseDeckLanguages, sitePages }) +
+    contextEnvelope(ctx, traceId, mode, { ctxToken, campaignId, locale, connectionId, journeyId, workspaceId, planId, page, personId, raiseDocId, profileRev, raiseReasons, raiseShortlist, raiseRoomQuestions, raiseRoom, raiseApplications, raiseCapTable, raiseDeckLanguages, raiseScripts, sitePages }) +
     message;
 
   // STAMP_INPUTS_ENABLED, with VIZZY_TRACE_ENABLED to read the stamps: what the envelope carries, by

@@ -334,13 +334,31 @@ function DraftsKept() {
     <>
       <H2 id="drafts-kept">Drafts your team changes</H2>
       <P>
-        When YouGrow or Vizzy drafts a product journey, or a launch&apos;s welcome emails, YouGrow keeps that draft beside the
-        version your team publishes or turns on. It notes which subjects, previews, bodies, waits and splits were kept, changed,
-        moved, removed or added, how many words changed and how long it took, and counts the draft kept or edited.
+        When YouGrow or Vizzy drafts something for your brand, YouGrow keeps that draft beside the version your team uses. It notes
+        which parts were kept, changed, moved, removed or added, how many words changed and how long it took, and counts the draft
+        kept or edited. It keeps:
       </P>
+      <UL>
+        <li>
+          a product journey, or a launch&apos;s welcome emails, until it is published or turned on: each subject, preview, body, wait
+          and split
+        </li>
+        <li>an email&apos;s layout on a content plan, until the email is approved: each block</li>
+        <li>an eBook chapter, until it is confirmed: its title and body, and how many studio chat edits it took</li>
+        <li>the workflow laid out for a plan, until its first piece goes to Distribute: each piece and link</li>
+        <li>
+          the sources research found for an article, until the article is approved or found live: each one is marked kept, cut,
+          removed on the brief or never used
+        </li>
+        <li>
+          the angle the Create wizard suggests: Create counts it kept or edited, and <strong>Suggest another</strong> counts it as a
+          no
+        </li>
+      </UL>
       <P>
-        The last {DRAFT_PAIRS_KEPT} drafts of each journey are kept with their final version, in your brand&apos;s region, and a launch&apos;s go
-        when the launch is deleted. Vizzy can read the kept and edited counts. Nothing learns from the changes yet.
+        The last {DRAFT_PAIRS_KEPT} drafts of each are kept with their final version, in your brand&apos;s region. A launch&apos;s go
+        when the launch is deleted, and a content plan&apos;s go with the plan. Vizzy can read the kept and edited counts. Nothing
+        learns from the changes yet.
       </P>
     </>
   );

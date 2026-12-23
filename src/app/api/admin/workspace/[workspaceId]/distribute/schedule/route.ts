@@ -22,6 +22,7 @@ import { isSocialPublishEnabled } from "@/lib/distribute/publishX";
 import { isOrderGuardsEnabled } from "@/lib/guards/flags";
 import { getTenantById } from "@/lib/tenant";
 import { isAiDraftKeptEnabled } from "@/lib/content/create/flags";
+import { pairScheduledWorkflow } from "@/lib/aiDrafts/places/workflow";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -96,6 +97,7 @@ export async function POST(req: Request, { params }: RouteParams) {
   // Normalise to an ISO instant so display + the queued post agree exactly.
   const scheduledAt = new Date(whenMs).toISOString();
 
+  const asOf = new Date().toISOString();
   const plan = await getContentPlan(ctx, workspaceId, contentPlanId);
   if (!plan) return NextResponse.json({ error: "plan_not_found" }, { status: 404 });
   const node = plan.graph.nodes.find((n) => n.id === nodeId);
@@ -174,6 +176,8 @@ export async function POST(req: Request, { params }: RouteParams) {
         }`,
       );
     });
+    // The plan's first piece scheduled pairs the workflow the AI laid out with the plan as used (AI_DRAFTS_KEPT_ENABLED).
+    await pairScheduledWorkflow(ctx, { planId: contentPlanId, graph: plan.graph, keptBefore: asOf });
     return NextResponse.json({ ok: true, status: "scheduled", post });
   } catch (err) {
     if (err instanceof SchedulePostConflictError) {

@@ -5,7 +5,7 @@ import { loopWeekOf } from "@/lib/loops/count";
 import { sumWeek } from "@/lib/loops/testing/sumWeek";
 import type { LoopStamp } from "@/lib/types/loopStamp";
 import type { DraftPart } from "@/lib/types/aiDraft";
-import { keepDraft, pairDraft, readDraft } from "./keep";
+import { fitPairs, keepDraft, pairDraft, readDraft, RECORD_BYTES } from "./keep";
 
 // Keeping an AI draft and pairing it with the team's version (AI_DRAFTS_KEPT_ENABLED, Work task 56).
 // A made up brand; the clock is moved by hand.
@@ -104,5 +104,43 @@ describe("pairDraft", () => {
     vi.stubEnv("AI_DRAFTS_KEPT_ENABLED", "true");
     await expect(pairDraft(person, { id: ID, parts: AI, trigger: "publish" }, { db: broken })).resolves.toBeNull();
     await expect(keepDraft(person, { id: ID, kind: "journeys", parts: AI, made: null }, { db: broken })).resolves.toBe(false);
+  });
+});
+
+describe("what a pair answers, and a record's size", () => {
+  it("never pairs a final with an AI version kept after it was saved, which waits for its own", async () => {
+    await keepDraft(person, { id: ID, kind: "journeys", parts: AI, made: stamp("journeys") }, deps());
+    const publishedAt = "2026-12-22T09:30:00.000Z";
+    // A Generate that finished while the publish was saving.
+    now = new Date("2026-12-22T09:31:00.000Z");
+    await keepDraft(person, { id: ID, kind: "journeys", parts: [p("email:i1:subject", "Hello again"), AI[1]!], made: stamp("journeys") }, deps());
+    now = new Date("2026-12-22T09:32:00.000Z");
+    expect(await pairDraft(person, { id: ID, parts: AI, trigger: "publish", keptBefore: publishedAt }, deps())).toBeNull();
+    expect(cell("journeys")).toBeUndefined();
+    // Its own publish pairs it.
+    now = new Date("2026-12-22T09:40:00.000Z");
+    expect(await pairDraft(person, { id: ID, parts: AI, trigger: "publish", keptBefore: "2026-12-22T09:39:00.000Z" }, deps())).not.toBeNull();
+  });
+
+  it("drops older pairs, then the newest pair's parts, to stay under the size a record may have, and keeps no draft too long", async () => {
+    const long = (n: number) => [p("email:i1:body", "word ".repeat(n))];
+    const original = { parts: long(30_000), at: "2026-12-22T09:00:00.000Z", by: "person" as const, userId: "uid_1", made: null };
+    const pair = (n: number) => ({ original, final: { parts: long(n), at: "2026-12-22T10:00:00.000Z", userId: "uid_1" }, trigger: "publish" as const, changes: [], measures: {} as never });
+    expect(fitPairs(original, [pair(10), pair(10), pair(10)])).toHaveLength(3);
+    // About 150 KB a copy: the newest two pairs fit beside the AI version, the third doesn't.
+    expect(fitPairs(original, [pair(30_000), pair(30_000), pair(30_000)])).toHaveLength(2);
+    const huge = fitPairs(original, [pair(170_000)]);
+    expect(huge).toHaveLength(1);
+    expect(huge[0]).toMatchObject({ partsLeftOut: true, original: { parts: [] }, final: { parts: [] } });
+    expect(await keepDraft(person, { id: ID, kind: "journeys", parts: long(60_000), made: null }, deps())).toBe(false);
+    expect(await readDraft(person, ID, deps())).toBeNull();
+    expect(RECORD_BYTES).toBeLessThan(1_048_576);
+  });
+
+  it("drops the older version when a new one is too long to keep, so the next publish pairs nothing the team didn't see", async () => {
+    expect(await keepDraft(person, { id: ID, kind: "journeys", parts: AI, made: null }, deps())).toBe(true);
+    expect(await keepDraft(person, { id: ID, kind: "journeys", parts: [p("email:i1:body", "word ".repeat(60_000))], made: null }, deps())).toBe(false);
+    expect(await readDraft(person, ID, deps())).toBeNull();
+    expect(await pairDraft(person, { id: ID, parts: AI, trigger: "publish" }, deps())).toBeNull();
   });
 });

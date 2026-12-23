@@ -233,7 +233,7 @@ export async function authorLifecycleDraft(
   // The agent record: the draft as Vizzy left it (soft, never fails the save).
   const recorded = await recordJourneyDraft(ctx, "lifecycle_journey.draft", journey, { db: deps.db, made });
   // Vizzy's draft kept beside what the team publishes (AI_DRAFTS_KEPT_ENABLED; soft, never fails the save).
-  await keepDraft(ctx, { id: lifecycleDraftId(journey.id), kind: "canvas.lifecycle", parts: lifecycleDraftParts(journey.draft), made, journeyId: journey.id }, { db: deps.db });
+  await keepDraft(ctx, { id: lifecycleDraftId(journey.id), kind: "canvas.lifecycle", parts: () => lifecycleDraftParts(journey.draft), made, journeyId: journey.id }, { db: deps.db });
   const { url, card: c } = card(journey, connection.name, draft, issues);
   const emails = c.stats[0]!.value;
   const splits = c.stats[1]!.value;

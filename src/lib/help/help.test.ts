@@ -2109,7 +2109,9 @@ describe("What YouGrow learned: drafts your team changes (AI_DRAFTS_KEPT_ENABLED
       const drafts = on.slice(from, next === -1 ? undefined : next);
       expect(drafts).toContain("a product journey, or a launch's welcome emails");
       expect(drafts).toContain("kept, changed, moved, removed or added");
-      expect(drafts).toContain("The last 3 drafts of each journey");
+      for (const kept of ["an email's layout on a content plan", "an eBook chapter", "the workflow laid out for a plan", "the sources research found", "Suggest another"]) expect(drafts).toContain(kept);
+      expect(drafts).toContain("The last 3 drafts of each are kept");
+      expect(drafts).toContain("a content plan's go with the plan");
       expect(drafts).toContain("Nothing learns from the changes yet.");
       for (const line of drafts.split("\n")) {
         expect(dashesIn(line), line).toEqual([]);

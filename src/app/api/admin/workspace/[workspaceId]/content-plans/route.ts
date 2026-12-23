@@ -13,6 +13,7 @@ import { briefWithRun } from "@/lib/autopilot/runs";
 import { isTheirFiguresEnabled } from "@/lib/content/blog/flags";
 import { isWhatsNewProduct } from "@/lib/whatsNew/newsletter";
 import { brandHasWhatsNew } from "@/lib/whatsNew/access";
+import { angleDraftIdOf, pairUsedAngle } from "@/lib/aiDrafts/places/angle";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,7 +28,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ workspa
   const ws = await forTenant(ctx).workspaces.getById(workspaceId);
   if (!ws) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
-  const parsed = IntakeSchema.safeParse(await req.json().catch(() => null));
+  const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  const parsed = IntakeSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
       { error: "invalid_input", issues: parsed.error.issues.map((i) => i.path.join(".")) },
@@ -49,6 +51,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ workspa
   const runId = parsed.data.blog?.runId;
   if (fields.blog && runId && isTheirFiguresEnabled()) fields.blog = await briefWithRun(ctx, fields.blog, runId);
   const plan = await createContentPlan(ctx, workspaceId, fields);
+  // A suggested angle the wizard sent back is used as written or as edited (AI_DRAFTS_KEPT_ENABLED; soft).
+  await pairUsedAngle(ctx, { id: angleDraftIdOf(body?.angleDraftId), spark: fields.scope.spark });
   // Written from one of Next up's picks: the pick counts kept once (LOOPS_ENABLED), read on the server by the brief's question.
   if (fields.blog?.primaryRef) await usedPick(ctx, fields.blog.primaryRef);
   // A plan made with its article's address: Found live checks it at its next look.

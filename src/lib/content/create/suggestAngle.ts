@@ -32,6 +32,8 @@ export const SuggestAngleBody = z.object({
   situationId: z.string().max(64).nullable().default(null),
   /** "Suggest another": the angle shown, so the next says something different. */
   previous: z.string().max(600).default(""),
+  /** "Suggest another": the record of the angle shown, kept as a no (AI_DRAFTS_KEPT_ENABLED). Checked on the server. */
+  draftId: z.string().max(40).nullable().default(null),
 });
 export type SuggestAngleInput = z.infer<typeof SuggestAngleBody>;
 

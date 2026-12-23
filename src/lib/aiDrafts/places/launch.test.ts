@@ -39,3 +39,29 @@ describe("launchGraphParts", () => {
     ]);
   });
 });
+
+describe("launchGraphParts with a split", () => {
+  const n = (id: string, type: string, data: Record<string, unknown> = {}) => ({ id, type, position: { x: 0, y: 0 }, data });
+  const e = (source: string, target: string, sourceHandle: string | null = null) => ({ id: `${source}-${target}`, source, target, sourceHandle });
+  const nodes = [
+    n("t", "trigger"),
+    n("c", "condition", { branches: [{ id: "b1", conditions: [] }] }),
+    n("e1", "email", { subject: "One", body: "<p>One</p>" }),
+    n("w1", "wait", { waitHours: 24 }),
+    n("e2", "email", { subject: "Two", body: "<p>Two</p>" }),
+    n("e3", "email", { subject: "Three", body: "<p>Three</p>" }),
+  ];
+  const edges = [e("t", "c"), e("c", "e1", "b1"), e("c", "e3", "default"), e("e1", "w1"), e("w1", "e2")];
+  const keys = (g: { nodes: unknown[]; edges: unknown[] }) => launchGraphParts(g as unknown as JourneyGraph).map((p) => p.key);
+
+  it("walks each branch to its end, by its handle, whatever order the edges are saved in", () => {
+    const order = ["condition:c", "email:e1:subject", "email:e1:body", "wait:w1", "email:e2:subject", "email:e2:body", "email:e3:subject", "email:e3:body"];
+    expect(keys({ nodes, edges })).toEqual(order);
+    expect(keys({ nodes, edges: [...edges].reverse() })).toEqual(order);
+  });
+
+  it("keeps the other branch's order when one branch grows", () => {
+    const grown = keys({ nodes: [...nodes, n("w0", "wait", { waitHours: 2 })], edges: [e("t", "c"), e("c", "w0", "b1"), e("w0", "e1"), e("c", "e3", "default"), e("e1", "w1"), e("w1", "e2")] });
+    expect(grown.filter((k) => k !== "wait:w0")).toEqual(keys({ nodes, edges }));
+  });
+});

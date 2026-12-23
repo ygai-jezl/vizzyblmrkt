@@ -174,7 +174,7 @@ export const journeyCanvasKind: CanvasKind<"journey"> = {
       made,
     });
     // Vizzy's emails kept beside what the team turns on (AI_DRAFTS_KEPT_ENABLED; soft, never fails the save).
-    await keepDraft(ctx, { id: launchDraftId(saved.journey.id), kind: "canvas.journey", parts: launchGraphParts(filled), made, campaignId });
+    await keepDraft(ctx, { id: launchDraftId(saved.journey.id), kind: "canvas.journey", parts: () => launchGraphParts(filled), made, campaignId });
     return {
       ok: true,
       // One journey per launch: Vizzy's new draft of one whose open record it already counted is
@@ -218,7 +218,7 @@ async function saveMovedLaunchDraft(
   // The agent record: the launch's welcome emails, in the store it used (soft, never fails the save).
   const recorded = await recordJourneyDraft(ctx, "launch_journey.draft", journey, { label: resolveProductName(campaign) || campaign.waitlistName, made });
   // Kept beside what the team publishes: Publish pairs it, as it does a product journey's.
-  await keepDraft(ctx, { id: lifecycleDraftId(journey.id), kind: "canvas.journey", parts: lifecycleDraftParts(journey.draft), made, journeyId: journey.id, campaignId: campaign.id });
+  await keepDraft(ctx, { id: lifecycleDraftId(journey.id), kind: "canvas.journey", parts: () => lifecycleDraftParts(journey.draft), made, journeyId: journey.id, campaignId: campaign.id });
   const issues = saved.value.issues.map((i) => `${i.code}${i.nodeId ? `@${i.nodeId}` : ""}`);
   const all = [...warnings, ...issues.map((i) => `journey_issue:${i}`)];
   const url = `/admin/lifecycle/${journey.id}`;

@@ -1,6 +1,5 @@
 import { containerMemoryLimit, memoryTooHigh as memoryOver } from "@/lib/lifecycle/tickLog";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
-import { isIntroLearningOn } from "@/lib/raise/said/flags";
 import { isNavV2Phase2Enabled } from "@/lib/nav/flags";
 import { fnv1a } from "@/lib/journey/allocation";
 import { readLoopLane, writeLoopLane } from "@/lib/tenant/loopLane";
@@ -18,6 +17,7 @@ import { foldClosedWeeks, lastClosedWeek } from "./fold";
 import { FleetBuffer, heartbeat, type HeartbeatDeps } from "./heartbeat";
 import { runImageVerdicts, newVerdictRun, type VerdictRun } from "./imageVerdict";
 import { runIntroVerdicts } from "./introVerdict";
+import { editLoopsOn } from "./editLoops/registry";
 import { runEditsLearner, type EditsLearnerDeps } from "./learners/edits";
 import { isHolding, newLearnRun, readLoopCounts, runVotesLearner, type HoldState, type LearnRun, type VotesLearnerDeps, type VotesLearnerResult } from "./learners/votes";
 import { LOOP_RULES } from "./registry";
@@ -55,9 +55,10 @@ import type { ReadSourceRepo } from "@/lib/work/delivery/sourceRepo";
  *      copy's daily ceiling, counted on the lane document;
  *   7. the verdict for each learned look that is due (src/lib/loops/imageVerdict.ts), at most
  *      LOOP_RULES.laneVerdictReads reads a run, one read held at a time;
- *   7b. with intro learning on (Work task 32), once a day (`introAt`): the edits learner
- *      (src/lib/loops/learners/edits.ts) for each intro channel, then the check of the rules each
- *      channel uses (src/lib/loops/introVerdict.ts), which may offer a Go back card;
+ *   7b. with any edit loop on (Work task 32, Work task 55), once a day (`introAt`, which covers
+ *      every edit loop): the edits learner (src/lib/loops/learners/edits.ts) for each scope of each
+ *      edit loop that is on, then the check of the rules each scope uses
+ *      (src/lib/loops/introVerdict.ts), which may offer a Go back card;
  *   8. the heartbeat (src/lib/loops/heartbeat.ts) for each closed and folded week not yet reported,
  *      with LOOPS_ENABLED: the brand's week moves its organisation's mark on `loop_lane`, and the
  *      run adds every brand's credited increments to `fleet_cells` in one batched write at its end.
@@ -110,18 +111,18 @@ export const LANE = {
 const MIB = 1024 * 1024;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
-/** The least time between two of a brand's intro runs, so a run late one evening and one early the next morning don't both happen. */
-const INTRO_GAP_MS = 12 * 3_600_000;
+/** The least time between two of a brand's edit loop runs, so a run late one evening and one early the next morning don't both happen. */
+const EDITS_GAP_MS = 12 * 3_600_000;
 
 /**
- * Whether a brand's intro run is due: once a UTC day, at least INTRO_GAP_MS after the last. It
+ * Whether a brand's edit loop run is due: once a UTC day, at least EDITS_GAP_MS after the last. It
  * goes by the day, not by 24 hours, so it stays daily however often the page comes round.
  */
-export function introRunDue(introAt: string | undefined, now: Date): boolean {
+export function editsRunDue(introAt: string | undefined, now: Date): boolean {
   if (!introAt) return true;
   const at = Date.parse(introAt);
   if (!Number.isFinite(at)) return true;
-  return introAt.slice(0, 10) !== now.toISOString().slice(0, 10) && now.getTime() - at >= INTRO_GAP_MS;
+  return introAt.slice(0, 10) !== now.toISOString().slice(0, 10) && now.getTime() - at >= EDITS_GAP_MS;
 }
 
 /** A tick the lane runs on: Math.floor(now / 120_000) % 5 === 1. */
@@ -211,8 +212,8 @@ export interface LoopsLaneDeps {
   memoryLimit?: () => number | null;
   /** The learner's own dependencies (the model, the profile), for tests. */
   learner?: Pick<VotesLearnerDeps, "synthesize" | "profile" | "configured" | "log" | "loadTenant">;
-  /** The edits learner's own dependencies (the model, the log), for tests. */
-  introLearner?: Pick<EditsLearnerDeps, "synthesize" | "log" | "loadTenant">;
+  /** The edits learner's own dependencies (the model, the log, the loops), for tests. */
+  editsLearner?: Pick<EditsLearnerDeps, "synthesize" | "log" | "loadTenant" | "loops">;
   /** The brand's open Go back cards (openGoBackCards by default), for tests. */
   openCards?: typeof openGoBackCards;
   /** A brand's usage meter for a month (usageThisMonth by default), for the heartbeat's calls, for tests. */
@@ -290,10 +291,10 @@ async function visitBrand(row: TenantPageRow, run: { learn: LearnRun; verdicts: 
   const out: BrandVisit = { idle: false, rows: 0, learned: 0, verdicts: 0, reported: 0, late: 0 };
   const versions = isImageStyleVersionsOn();
   const loopsOn = isLoopsEnabled();
-  const intros = isIntroLearningOn();
+  const edits = editLoopsOn().length > 0;
 
-  // 1. The idle check: one batched read (the open week's shards only for the image part; the intro
-  // part reads them only on a visit it runs).
+  // 1. The idle check: one batched read (the open week's shards only for the image part; the edit
+  // loops read them only on a visit they run).
   const week = loopWeekOf(now);
   const lastClosed = lastClosedWeek(now);
   const weekShardIds = () => Array.from({ length: LOOP_RULES.shards }, (_, i) => loopDayId.week(ctx.tenantId, week, i));
@@ -311,13 +312,13 @@ async function visitBrand(row: TenantPageRow, run: { learn: LearnRun; verdicts: 
   const forgotPending = versions ? Object.entries(pointers.forgot ?? {}).filter(([scope, { at }]) => hasOldCopy(row, scope, at)) : [];
   const quiet = lane.seen?.week === week && lane.seen.hash === hash && Boolean(lane.quietUntil) && now.toISOString() < lane.quietUntil!;
   const imagesIdle = !versions || (Boolean(pointers.seededAt) && forgotPending.length === 0 && quiet);
-  // Whether the visit is full for anything but intros. When only intros are due, the image part
-  // stays as quiet as it was.
+  // Whether the visit is full for anything but the edit loops. When only they are due, the image
+  // part stays as quiet as it was.
   const full = !(folded && !beatDue && imagesIdle);
   const imagesRun = versions && full;
-  // Intro learning runs once a day, whatever else is due.
-  const introDue = intros && introRunDue(lane.introAt, now);
-  if (!full && !introDue) {
+  // The edit loops run once a day, whatever else is due.
+  const editsDue = edits && editsRunDue(lane.introAt, now);
+  if (!full && !editsDue) {
     out.idle = true;
     return out;
   }
@@ -356,13 +357,13 @@ async function visitBrand(row: TenantPageRow, run: { learn: LearnRun; verdicts: 
   // 5. Go back cards past their 14 days, for the image and intro parts alike.
   let cardsRead = true;
   const open =
-    imagesRun || introDue
+    imagesRun || editsDue
       ? await (deps.openCards ?? openGoBackCards)(ctx, { db, now }).catch(() => {
           cardsRead = false;
           return [];
         })
       : [];
-  if (imagesRun || introDue) await expireGoBackCards(ctx, { db, now }).catch(() => 0);
+  if (imagesRun || editsDue) await expireGoBackCards(ctx, { db, now }).catch(() => 0);
   // The cards read above, past their 14 days left out: no second read.
   const goBackOpen = async () => new Set(open.flatMap((a) => goBackOf(a)?.scope ?? []));
   /** Go back cards this visit offered, beyond those the open week counted before it. */
@@ -424,12 +425,12 @@ async function visitBrand(row: TenantPageRow, run: { learn: LearnRun; verdicts: 
     quietUntil = retry ? now.toISOString() : times.sort()[0]!;
   }
 
-  // 7b. Intro rules, once a day. A channel never learns past an open Go back card, so when the cards
-  // couldn't be read, or the learner failed or ran out of budget, the next visit tries again.
+  // 7b. The edit loops, once a day. A scope never learns past an open Go back card, so when the
+  // cards couldn't be read, or the learner failed or ran out of budget, the next visit tries again.
   let introAt: string | undefined;
   let introTried: Record<string, string> | undefined;
-  if (introDue && cardsRead && run.deadlineMs - clock() >= LANE.MIN_LEFT_MS) {
-    const learned = await runEditsLearner(ctx, run.learn, { db, now, clock, goBackOpen, tried: lane.introTried, ...(deps.introLearner ?? {}) });
+  if (editsDue && cardsRead && run.deadlineMs - clock() >= LANE.MIN_LEFT_MS) {
+    const learned = await runEditsLearner(ctx, run.learn, { db, now, clock, goBackOpen, tried: lane.introTried, ...(deps.editsLearner ?? {}) });
     if (learned.tried) introTried = learned.tried;
     out.rows += learned.rows;
     const fresh = learned.outcomes.filter((o) => o.outcome === "learned").length;

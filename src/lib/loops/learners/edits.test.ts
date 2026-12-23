@@ -10,6 +10,7 @@ import type { BrandPointers } from "@/lib/types/loopDay";
 import { LOOP_RULES } from "../registry";
 import { proposeLearnedRules } from "../write";
 import { newLearnRun } from "./votes";
+import { INTRO_EDIT_LOOP } from "../editLoops/intro";
 import { gateOf, rulesFrom, runEditsLearner, type EditsLearnerDeps } from "./edits";
 
 /**
@@ -99,6 +100,14 @@ describe("the edits learner", () => {
     vi.unstubAllEnvs();
     reasonsOn(["RAISE_INTRO_KEEP_ENABLED", "RAISE_MESSAGE_HISTORY_ENABLED", "LOOPS_ENABLED"]);
     expect(await runEditsLearner(w.ctx, run(), deps())).toEqual({ skipped: "switch", outcomes: [], rows: 0 });
+  });
+
+  it("runs each edit loop that is on, scope by scope, and nothing when none is", async () => {
+    await message({ at: iso(3) });
+    await message({ personId: ben, at: iso(1) });
+    expect(await runEditsLearner(w.ctx, run(), deps({ loops: [{ ...INTRO_EDIT_LOOP, isOn: () => false }] }))).toEqual({ skipped: "switch", outcomes: [], rows: 0 });
+    const r = await runEditsLearner(w.ctx, run(), deps({ loops: [{ ...INTRO_EDIT_LOOP, scopes: ["intro.linkedin"] }] }));
+    expect(r.outcomes).toEqual([{ scope: "intro.linkedin", outcome: "learned", v: 1 }]);
   });
 
   it("waits for 2 changed intros on 2 different days before a channel's first rules", async () => {

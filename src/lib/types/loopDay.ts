@@ -283,12 +283,15 @@ export const LaneStateSchema = z.object({
   seen: z.object({ week: z.string().regex(ISO_WEEK_RE), hash: z.string().max(16) }).optional(),
   /** Until when nothing is due by time alone (a look's week, a read waiting on images to age), as the last full visit worked out. */
   quietUntil: Iso.optional(),
-  /** The last visit that ran intro learning (Work task 32): the edits learner and the check run once a day. */
+  /**
+   * The last visit that ran the edit loops (Work task 32, Work task 55): the edits learner and the
+   * check run once a day for every edit loop. Named for intros, the first loop, as stored.
+   */
   introAt: Iso.optional(),
   /**
-   * Intro learning: for each intro channel, the key of the pairs its last refused learn read (a
-   * name, a full or an unreadable answer), so the same pairs aren't sent to the model again each
-   * day; "" once it learns. A new changed intro changes the key.
+   * The edit loops: for each scope, the key of the pairs its last refused learn read (a name, a
+   * full or an unreadable answer), so the same pairs aren't sent to the model again each day; ""
+   * once it learns. A new changed draft changes the key. Named for intros, as stored.
    */
   introTried: z.record(z.string().max(40), z.string().max(40)).optional(),
 });

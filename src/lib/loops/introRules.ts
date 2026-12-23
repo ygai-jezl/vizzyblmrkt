@@ -1,4 +1,6 @@
-import type { LearnedItem, LearnedPatternVersion } from "@/lib/types/learnedPatternVersion";
+import type { LearnedPatternVersion } from "@/lib/types/learnedPatternVersion";
+import { INTRO_FACTS } from "./editLoops/facts";
+import { rulesOf } from "./editLoops/rules";
 import { INTRO_SCOPES, LOOP_RULES, type IntroScope } from "./registry";
 
 /**
@@ -37,12 +39,9 @@ export interface IntroRules {
   rules: IntroItem[];
 }
 
-const hasWords = (i: LearnedItem): i is LearnedItem & { text: string } => typeof i.text === "string" && i.text.trim().length > 0;
-
-/** A version row's rules with words, in order, within LOOP_RULES.ruleItems; never its examples. None for a Forget's row or an Undo of a first version. */
+/** A version row's rules with words, in order, within the intro loop's item limit; never its examples. None for a Forget's row or an Undo of a first version. */
 export function introRulesOf(row: Pick<LearnedPatternVersion, "items"> | null | undefined): IntroRules {
-  const items = (row?.items ?? []).filter(hasWords);
-  return { rules: items.filter((i) => i.type === "rule").slice(0, LOOP_RULES.ruleItems).map((i) => ({ id: i.id, text: i.text })) };
+  return rulesOf(row, INTRO_FACTS.limits);
 }
 
 /** Whether a row once held words that a Forget took out. */

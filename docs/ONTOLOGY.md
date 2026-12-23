@@ -2694,11 +2694,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-148 kinds: 6 learn, 0 fleet only, 24 own, 49 gap and 69 none.
+148 kinds: 7 learn, 0 fleet only, 24 own, 48 gap and 69 none.
 
-195 call sites: 9 learn, 0 fleet only, 34 own, 58 gap and 94 none.
+195 call sites: 10 learn, 0 fleet only, 34 own, 57 gap and 94 none.
 
-Not learning: 152 of 195 call sites, under gap and none lines.
+Not learning: 151 of 195 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2718,6 +2718,8 @@ Not learning: 152 of 195 call sites, under gap and none lines.
 
 ### Learns
 
+- `blog_write` (AI purpose, Writing blog articles), behind `BLOG_EDITS_LEARNING_ENABLED`: learns from edits in `article`, checked by `editShare` and guarded by `unusedShare`.
+  - `src/lib/content/create/generateNode.ts`
 - `raise_intro` (AI purpose, Writing intros), behind `RAISE_INTRO_LEARNING_ENABLED`: learns from edits in `intro.email`, `intro.linkedin`, checked by `editShare` and guarded by `unusedShare`.
   - `src/lib/raise/said/intro.ts`
 - `blog_hero` (AI purpose, Blog hero images), behind `IMAGE_STYLE_VERSIONS_ENABLED`: learns from votes in `image_style.illustration`, `image_style.editorial_photo`, `image_style.soft_3d`, `image_style.paper_collage`, `image_style.natural_photo`, `image_style.product_still_life`, `image_style.brand_character`, `image_style.brand`, checked by `likedShare` and guarded by `remadeShare`.
@@ -2816,8 +2818,6 @@ No line says this yet.
 - `autopilot_research` (AI purpose, Autopilot research), look again by 2027-05-01. With drafts kept, the autopilot's research keeps its sources, and approval marks which ones your team kept or cut in the article, but it does not learn which sources fit from them yet.
   - `src/lib/autopilot/draftSteps.ts`
   - `src/lib/content/blog/research.ts`
-- `blog_write` (AI purpose, Writing blog articles), look again by 2027-05-01. Where turned on, an article keeps its AI original and how your team changed it before approving it, but the writer learns nothing from those edits yet.
-  - `src/lib/content/create/generateNode.ts`
 - `architect` (AI purpose, Laying out workflows), look again by 2027-05-01. With drafts kept, a laid out workflow is kept, and when its first piece goes to Distribute the pieces and links your team kept, changed, added or removed are counted, but the next layout does not follow them yet.
   - `src/lib/content/create/architectRun.ts`
 - `content_angle` (AI purpose, Suggesting angles), look again by 2027-05-01. With drafts kept, an angle you turn down with Suggest another is kept and counted as a no, and Create counts the one you used as kept or edited, but the next suggestion does not learn from them yet.

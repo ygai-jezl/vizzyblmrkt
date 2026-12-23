@@ -450,9 +450,9 @@ FACT: <the sentence> | <the number of the passage it came from>`,
   },
   "content.blog_draft": {
     id: "content.blog_draft",
-    version: 4,
+    version: 5,
     description:
-      "Create pillar — write a blog hub to the CITABLE structure (answer-first, sourced, block-structured) from its brief.",
+      "Create pillar — write a blog hub to the CITABLE structure (answer-first, sourced, block-structured) from its brief, following the team's style learned from their edits when there is one (BLOG_EDITS_LEARNING_ENABLED).",
     template: `Write ONE finished blog article for the brand "[[brand_name]]" — one that AI answer engines (ChatGPT, Perplexity, Google AI Overviews, Claude) can retrieve, quote and cite, and that a buyer can act on. It should need only a light edit before publishing.
 
 The buyer's primary question (this is the title): [[primary_question]]
@@ -473,7 +473,7 @@ SOURCES YOU MAY CITE — the ONLY third-party links allowed. Each is written out
 
 YOUR OWN PAGES YOU MAY LINK TO — the ONLY other links allowed. Copy each URL exactly:
 [[links]]
-
+[[team_style]]
 STRUCTURE — Markdown, in exactly this order:
 1. "# " then the primary question, plainly worded (70 characters or fewer when possible).
 2. One line: *Last updated: [[today]]*
@@ -502,7 +502,7 @@ BLOCKS YOU CAN USE — choose the one that fits the content:
 - a fenced code block for code, configuration, schema markup or a plain-text diagram the reader should see exactly as written;
 - "---" on its own line between major parts, if it helps;
 - **bold** for the one phrase in a paragraph a skimmer must catch, and backticks for a literal name of something technical.
-If the brief asks for a different arrangement of these blocks (an Answer box under every question, "###" questions under each section, a closing "Bottom line"), follow it — every rule below still applies.
+If the brief[[team_style_or]] asks for a different arrangement of these blocks (an Answer box under every question, "###" questions under each section, a closing "Bottom line"), follow it — every rule below still applies.
 
 RULES
 - Facts: every number, date, price, percentage, customer name and quotation must come from the reference material, the proof, or a source above. If the fact you want is not there, make the point without the figure: a question that asks for a benchmark gets an honest "there is no published figure" and what to measure instead. Never estimate, round differently, or invent a statistic, a study, a quotation, a customer or a URL. Never state a figure measured two or more years before today's date, even when the material holds one: use a newer figure from the material, or make the point without it.
@@ -533,9 +533,9 @@ SLUG: <lowercase-words-joined-by-hyphens>
   },
   "content.blog_draft_editorial": {
     id: "content.blog_draft_editorial",
-    version: 3,
+    version: 4,
     description:
-      "Create pillar — write a blog hub as an editorial article (CREATE_BLOG_EDITORIAL_ENABLED): a practitioner's voice, the answer first, trade-offs and mistakes, the brand at the margins, experience only from the brand's own notes.",
+      "Create pillar — write a blog hub as an editorial article (CREATE_BLOG_EDITORIAL_ENABLED): a practitioner's voice, the answer first, trade-offs and mistakes, the brand at the margins, experience only from the brand's own notes, and the team's style learned from their edits when there is one (BLOG_EDITS_LEARNING_ENABLED).",
     template: `Write ONE finished blog article for the brand "[[brand_name]]". It should read as if someone who does this work for a living wrote it for a reader who does too: plain, specific and confident, with a point of view. AI answer engines (ChatGPT, Perplexity, Google AI Overviews, Claude) must still find the answer and be able to quote it, so the answer comes first and every section opens by answering its heading. It should need only a light edit before publishing.
 
 The question the article answers (this is the title): [[primary_question]]
@@ -557,7 +557,7 @@ SOURCES YOU MAY CITE: the ONLY third-party links allowed. Each is written out as
 
 YOUR OWN PAGES YOU MAY LINK TO: the ONLY other links allowed. Copy each URL exactly:
 [[links]]
-
+[[team_style]]
 SHAPE: Markdown, in this order:
 1. "# " then the title: the question, plainly worded, or a plain statement of the answer (70 characters or fewer when possible).
 2. One line: *Last updated: [[today]]*
@@ -572,7 +572,7 @@ SHAPE: Markdown, in this order:
 6. "## The bottom line": one paragraph that makes the article's point and may end on a sharp line. It adds to what came before; it never lists the takeaways again.
 7. "## Frequently asked questions": 3 to 6 "### " questions a reader would still have, each answered in 40 to 90 words that make sense alone, in the same voice.
 8. "## Sources": a numbered list of every third-party source you linked, each as [Title](URL), publisher, year. List nothing you did not link. If you cited no third-party source, leave this section out entirely.
-If the brief asks for a different arrangement (boxes, a table, a "Next step"), follow it; every rule below still applies.
+If the brief[[team_style_or]] asks for a different arrangement (boxes, a table, a "Next step"), follow it; every rule below still applies.
 
 VOICE
 - Write as a practitioner talking to a peer: declarative sentences, mostly short, some longer, and no throat-clearing. Say what you think and why.

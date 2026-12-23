@@ -1,4 +1,5 @@
 import type { LoopKind } from "../registry";
+import { ARTICLE_EDIT_LOOP } from "./article";
 import { INTRO_EDIT_LOOP } from "./intro";
 import type { EditLoop } from "./types";
 
@@ -7,7 +8,7 @@ import type { EditLoop } from "./types";
  * facts are in ./facts.ts, which screens read; a test holds the two lists to the same loops.
  * Server only.
  */
-export const EDIT_LOOPS: readonly EditLoop[] = [INTRO_EDIT_LOOP];
+export const EDIT_LOOPS: readonly EditLoop[] = [INTRO_EDIT_LOOP, ARTICLE_EDIT_LOOP as EditLoop];
 
 /** The edit loop a scope belongs to, or null. */
 export function editLoopOfScope(scope: unknown): EditLoop | null {

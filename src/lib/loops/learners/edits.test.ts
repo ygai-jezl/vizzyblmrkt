@@ -436,6 +436,18 @@ describe("the edits learner", () => {
     expect((await runEditsLearner(w.ctx, spent, deps())).outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "refused", reason: "budget", code: "run" });
     expect((await runEditsLearner(w.ctx, run(), deps({ synthesize: async () => "not json" }))).outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "refused", reason: "error", code: "answer" });
   });
+
+  it("counts a read that fails while cleaning as an error, runs the other scopes, and tries again next visit", async () => {
+    await message({ at: iso(3) });
+    await message({ personId: ben, at: iso(1) });
+    const down = { ...INTRO_EDIT_LOOP, scopes: ["intro.linkedin", "intro.email"], prepare: async () => { throw new Error("down"); } };
+    const r = await runEditsLearner(w.ctx, run(), deps({ loops: [down] }));
+    expect(r.outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "refused", reason: "error", code: "prepare" });
+    expect(r.outcomes).toContainEqual({ scope: "intro.email", outcome: "waiting", why: "floor", have: 0, need: 2 });
+    // Not remembered as a refusal: nothing is tried, and the same intros learn once the read works.
+    expect(r.tried).toBeUndefined();
+    expect((await runEditsLearner(w.ctx, run(), deps({ tried: r.tried }))).outcomes).toContainEqual({ scope: "intro.linkedin", outcome: "learned", v: 1 });
+  });
 });
 
 describe("the one writer for intro rules", () => {

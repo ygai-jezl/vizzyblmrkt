@@ -86,6 +86,7 @@ import { PUBLIC_LIST } from "@/lib/crm/paste/publicLists";
 import { boardStageHint, COMPANY_REMOVE, PASTE_MESSAGES, ROW_REASONS } from "@/lib/crm/paste/words";
 import { REVIEW_ORDER, REVIEW_SECTIONS } from "@/lib/review/summary";
 import { LOOP_RULES } from "@/lib/loops/registry";
+import { ARTICLE_CARD_TITLE, ARTICLE_KEEP } from "@/lib/loops/editLoops/articleWords";
 import { RETRO_HELP_HREF } from "@/lib/loops/retro/words";
 import { WHATS_NEW_HELP_A_DAY, WHATS_NEW_HELP_CREDITS, WHATS_NEW_HELP_FRESH_DAYS, WHATS_NEW_HELP_SORTED } from "@/components/help/pages/whats-new-from-pull-requests";
 import { SECTION_FRESH_DAYS } from "@/lib/whatsNew/newsletter";
@@ -2118,6 +2119,45 @@ describe("What YouGrow learned: drafts your team changes (AI_DRAFTS_KEPT_ENABLED
         expect(aiTellsIn(line), line).toEqual([]);
       }
       expect(page({ ...layout, draftsKept: false })).not.toContain("Drafts your team changes");
+    }
+  });
+});
+
+describe("Articles you change (BLOG_EDITS_LEARNING_ENABLED)", () => {
+  const md = (slug: string, props: Record<string, boolean>) => docToMarkdown(HELP_BODIES[slug]!(props as HelpBodyProps), "https://app.example.com");
+  const section = (text: string, heading: string) => {
+    const from = text.indexOf(`## ${heading}`);
+    if (from === -1) return "";
+    const next = text.indexOf("\n## ", from + 3);
+    return text.slice(from, next === -1 ? undefined : next);
+  };
+  const plain = (text: string) => {
+    for (const line of text.split("\n")) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+  };
+
+  it("says on Your brand what is learned from changed articles, where the card is, and that nothing is looked for, only with the switch on", () => {
+    const on = section(md("your-brand", { articleLearning: true }), ARTICLE_CARD_TITLE);
+    expect(on).toContain("Nobody gives it a list of things to look for");
+    expect(on).toContain(`at least ${LOOP_RULES.learningPairs} changed articles`);
+    expect(on).toContain("Only the passages your team changed are read");
+    expect(on).toContain("The names on your brand map stay");
+    expect(on).toContain("are always used");
+    expect(on).toContain("/admin/brand-kit/voice#learned-articles");
+    expect(on).toContain(ARTICLE_KEEP);
+    plain(on);
+    expect(md("your-brand", { articleLearning: false })).not.toContain(ARTICLE_CARD_TITLE);
+  });
+
+  it("points to it from What YouGrow learned, in both layouts, only with the switch on", () => {
+    for (const layout of [{ loops: true, imageVersions: true }, { loops: true, imageVersions: false }]) {
+      const on = section(md("what-yougrow-learned", { ...layout, articleLearning: true }), "Articles you change");
+      expect(on, JSON.stringify(layout)).toContain("/help/your-brand");
+      expect(on).toContain("It looks for nothing in particular");
+      plain(on);
+      expect(md("what-yougrow-learned", { ...layout, articleLearning: false })).not.toContain("Articles you change");
     }
   });
 });

@@ -2694,11 +2694,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-148 kinds: 8 learn, 0 fleet only, 24 own, 47 gap and 69 none.
+148 kinds: 9 learn, 0 fleet only, 24 own, 46 gap and 69 none.
 
-196 call sites: 11 learn, 0 fleet only, 34 own, 57 gap and 94 none.
+196 call sites: 12 learn, 0 fleet only, 34 own, 56 gap and 94 none.
 
-Not learning: 151 of 196 call sites, under gap and none lines.
+Not learning: 150 of 196 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2720,6 +2720,8 @@ Not learning: 151 of 196 call sites, under gap and none lines.
 
 - `blog_write` (AI purpose, Writing blog articles), behind `BLOG_EDITS_LEARNING_ENABLED`: learns from edits in `article`, checked by `editShare` and guarded by `unusedShare`.
   - `src/lib/content/create/generateNode.ts`
+- `vizzy_chat` (AI purpose, Vizzy chat), behind `WORK_DRAFT_LEARNING_ENABLED`: learns from edits in `work_task`, `work_log`, checked by `editShare` and guarded by `unusedShare`.
+  - `src/app/api/admin/agent/chat/route.ts`
 - `raise_intro` (AI purpose, Writing intros), behind `RAISE_INTRO_LEARNING_ENABLED`: learns from edits in `intro.email`, `intro.linkedin`, checked by `editShare` and guarded by `unusedShare`.
   - `src/lib/raise/said/intro.ts`
 - `whats_new` (AI purpose, What's new drafts), behind `WHATS_NEW_LEARNING_ENABLED`: learns from edits in `whats_new.line`, checked by `editShare` and guarded by `unusedShare`.
@@ -2834,8 +2836,6 @@ No line says this yet.
   - `src/lib/canvas/kinds/journey.ts`
   - `src/lib/canvas/kinds/lifecycle.ts`
   - `src/lib/lifecycle/adminApi.ts`
-- `vizzy_chat` (AI purpose, Vizzy chat), look again by 2027-05-01. Vizzy's Work task suggestions and drafts and the notes it suggests in chat keep what it proposed beside what the person did with each one, and with the learning loops on Work's answers are counted kept, edited or dismissed, but nothing learns from those choices yet.
-  - `src/app/api/admin/agent/chat/route.ts`
 - `publisher_titles` (AI purpose, Sorting publishers' posts by subject), look again by 2027-05-01. Each new post from a publisher is matched to up to 3 of your subjects at a fixed closeness cut off, still to be measured, and nothing a person does moves that cut off or corrects a match yet.
   - `src/lib/publishers/match.ts`
 - `canvas.journey` (canvas), look again by 2027-05-01. Vizzy's launch email copy gets changed on the canvas before it goes live; with the agent record on whether a person changed it is counted, and with drafts kept what they changed is kept too, but nothing learns from it yet.

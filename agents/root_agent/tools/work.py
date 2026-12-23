@@ -51,9 +51,11 @@ def get_work(
     `yourKeys` lists the person's own keys. You never make or show a Work key: asked, say to make
     one on Work keys, then follow its steps in their own terminal.
 
-    When the team's changes to your earlier Work drafts have taught something, `learned` holds it:
-    `tasks` for the tasks you suggest and `logNotes` for the Log notes you draft. Follow it when
-    you word one. It changes how you word a draft, never what you suggest or draft.
+    When Work learns from the team's changes to your earlier Work drafts, `learned` holds what
+    applies now: `tasks` for the tasks you suggest and `logNotes` for the Log notes you draft.
+    Follow it when you word one. It changes how you word a draft, never what you suggest or draft.
+    It replaces what an earlier get_work gave: an empty list means nothing learned applies to that
+    kind now, so stop following earlier rules for it.
 
     While Work follows pull requests (its delivery line), a task that links one has `delivery`:
     lines saying where the task is (Building, In review, Merged, In this copy, On for users), each

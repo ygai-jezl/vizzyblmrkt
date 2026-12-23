@@ -268,27 +268,13 @@ export async function learnedFor(ctx: TenantContext, kind: LoopKind, opts: Learn
 
 /**
  * The stamp of a draft an edit loop's rules never reached (Work task 55): a Work draft whose chat
- * brought no stamp back from get_work, so Vizzy wrote it without rules. Arm none at the version its
- * scope uses now, as editRead stamps a draft written with no rules, so it joins the next version's
- * before side; version 0 when that read fails. For a scope outside its loop, or a kind no edit loop
- * that is on learns for, what learnedFor stamps with no read: arm none at version 0, `loops_off`
- * with LOOPS_ENABLED off, and an image kind's notLearningStamp.
+ * brought no stamp back from get_work, so Vizzy wrote it without rules. Arm none at version 0, the
+ * version that never holds rules, so it joins no check but the first version's before side, which
+ * is drafts written with nothing learned; never the before side of a version after one with rules.
+ * With LOOPS_ENABLED off, `{ unstamped: "loops_off" }`. An image kind gets notLearningStamp.
  */
-export async function notReachedStamp(ctx: TenantContext, kind: LoopKind, opts: Pick<LearnedForOptions, "scope" | "promptId" | "by" | "root"> = {}, deps: LearnedForDeps = {}): Promise<Made> {
-  const edits = editLoopOfKind(kind);
-  const scope = opts.scope ?? kind;
-  if (!edits || !edits.isOn()) {
-    if (isImageKind(kind)) return notLearningStamp(kind, opts, deps);
-    if (!isLoopsEnabled()) return { unstamped: "loops_off" };
-    return stampOf(baseOf(kind, opts, deps), scope, 0, "none");
-  }
-  const base = baseOf(kind, opts, deps);
-  if (!edits.scopes.includes(scope)) return stampOf(base, scope, 0, "none");
-  try {
-    const pointers = await readBrandPointers(ctx, deps.db);
-    return stampOf(base, scope, Math.max(0, pointers.scopes[scope]?.v ?? 0), "none");
-  } catch (err) {
-    console.warn(`[loops] ${kind}: reading the version in use failed, so the draft is stamped at version 0`, err instanceof Error ? err.message.slice(0, 200) : "error");
-    return stampOf(base, scope, 0, "none");
-  }
+export function notReachedStamp(kind: LoopKind, opts: Pick<LearnedForOptions, "scope" | "promptId" | "by" | "root"> = {}, deps: Pick<LearnedForDeps, "now"> = {}): Made {
+  if (isImageKind(kind)) return notLearningStamp(kind, opts, deps);
+  if (!isLoopsEnabled()) return { unstamped: "loops_off" };
+  return stampOf(baseOf(kind, opts, deps), opts.scope ?? kind, 0, "none");
 }

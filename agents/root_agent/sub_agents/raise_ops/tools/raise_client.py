@@ -502,6 +502,14 @@ def revise(state: "dict | None", op: "dict | None", note: str = "", version: int
     return parse_author_response(status_code, body_text)
 
 
+def _cut_utf16(text: str, limit: int) -> str:
+    """At most `limit` UTF-16 units, as the app counts a string's length (an emoji is two)."""
+    out = text[:limit]
+    while len(out.encode("utf-16-le")) // 2 > limit:
+        out = out[:-1]
+    return out
+
+
 def write_script(state: "dict | None", minutes: int = 0, ask: str = "", doc_id: str = "") -> dict:
     """A deck's pitch script (RAISE_SCRIPTS_ENABLED): 1 or 3 minutes, from its newest version, kept on the deck."""
     if minutes not in (1, 3):
@@ -514,7 +522,7 @@ def write_script(state: "dict | None", minutes: int = 0, ask: str = "", doc_id: 
     wanted = _doc_id(state, doc_id)
     if wanted:
         payload["scope"] = {"kind": "raise_deck", "docId": wanted}
-    said = (ask or "").strip()[:300]
+    said = _cut_utf16((ask or "").strip(), 300)
     if said:
         payload["ask"] = said
     status_code, body_text = _request("POST", base + CANVAS_PATH, token, payload)

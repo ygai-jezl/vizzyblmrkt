@@ -13,9 +13,9 @@ import type { ScriptView } from "@/lib/raise/docs/scriptView";
 import { outlineIdFor } from "@/lib/raise/docs/outlines";
 import { RAISE_KIT_HREF, raiseDocHref } from "@/lib/raise/docs/paths";
 import { talkSeconds, wordsOf } from "@/lib/raise/docs/text";
-import { RAISE_DOC_LIMITS as L, type MetricBlock, type SectionKey, type Slide } from "@/lib/raise/docs/types";
+import { RAISE_DOC_LIMITS as L, type MetricBlock, type ScriptMinutes, type SectionKey, type Slide } from "@/lib/raise/docs/types";
 import { BLOCK_NAME, CHECKS_TAB, EDITOR_WORDS, LIST_WORDS, RAISE_MESSAGES, SLIDES_WORDS, STUDIO_WORDS } from "@/lib/raise/docs/words";
-import { changeLook, deleteDeck, exportHref, messageFor, readDeck, readEvidence, refreshNumbers, saveDeck, saveMessageFor, saveToSlides } from "./api";
+import { changeLook, deleteDeck, exportHref, messageFor, readDeck, readEvidence, refreshNumbers, saveDeck, saveMessageFor, saveToSlides, scriptMessageFor, writeScript } from "./api";
 import { LookPanel } from "./LookPanel";
 import { carryLookResults } from "./lookCarry";
 import { DeckFonts } from "./DeckFonts";
@@ -86,6 +86,9 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
   const [ask, setAsk] = useState("");
   const [present, setPresent] = useState<null | { start: number; rehearse: boolean }>(null);
   const [rehearsing, setRehearsing] = useState<ScriptView | null>(null);
+  // Pitch scripts: kept here, as the Talk track tab's card goes when another tab opens mid write.
+  const [scriptBusy, setScriptBusy] = useState<ScriptMinutes | null>(null);
+  const [scriptMessage, setScriptMessage] = useState<string | null>(null);
   const [printing, setPrinting] = useState(false);
   // RAISE_NUMBERS_ENABLED: the numbers the deck can ask for and what its readers look for, read on
   // opening; a save or a refresh doesn't read them again, so the last ones are kept.
@@ -137,6 +140,22 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
     // A newer version saved meanwhile: the studio's own words for that, whatever the reply says.
     const text = r.data.error === "stale_version" ? messageFor(r.data.error) : (r.data.message ?? messageFor(r.data.error));
     setMessage({ tone: "error", text, ...(r.data.url ? { link: { href: r.data.url, text: SLIDES_WORDS.open } } : {}) });
+  }
+
+  // A pitch script from the saved version (RAISE_SCRIPTS_ENABLED): only the scripts change on the page.
+  async function writePitchScript(minutes: ScriptMinutes): Promise<boolean> {
+    if (scriptBusy) return false;
+    setScriptBusy(minutes);
+    setScriptMessage(null);
+    const r = await writeScript(view.id, { minutes });
+    setScriptBusy(null);
+    const doc = r.ok ? r.data.doc : undefined;
+    if (doc) {
+      setView((prev) => ({ ...prev, scripts: doc.scripts, canScript: doc.canScript }));
+      return true;
+    }
+    setScriptMessage(scriptMessageFor(r.data.error));
+    return false;
   }
 
   // A newer version saved elsewhere (Vizzy in the chat): show it, unless there are changes here.
@@ -585,15 +604,17 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
             scripts={
               view.scripts ? (
                 <PitchScripts
-                  docId={view.id}
                   scripts={view.scripts}
                   version={view.version}
                   canWrite={view.canScript}
+                  isAdmin={view.canEdit}
+                  busy={scriptBusy}
+                  message={scriptMessage}
                   dirty={dirty}
                   language={view.language}
                   dir={view.dir}
                   now={now}
-                  onWritten={(doc) => setView((prev) => ({ ...prev, scripts: doc.scripts, canScript: doc.canScript }))}
+                  onWrite={writePitchScript}
                   onRehearse={setRehearsing}
                 />
               ) : undefined

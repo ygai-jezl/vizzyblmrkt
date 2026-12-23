@@ -828,6 +828,7 @@ export default function RaiseKitHelp({
                 [SCRIPT_WORDS.errors.deck_full, "Ask Vizzy to copy this deck, or make a new one, and write the script on that deck."],
                 [SCRIPT_WORDS.errors.rate_limited, "Wait a few minutes, then write it again."],
                 [SCRIPT_WORDS.onlyAdmins, "Ask an admin on your team to write or rewrite it."],
+                [SCRIPT_WORDS.errors.not_included, "Ask whoever runs your YouGrow to add the Raise kit to your plan. Scripts already written still open, copy and rehearse."],
               ] as Array<[string, string]>)
             : []),
           ...(raiseNumbers

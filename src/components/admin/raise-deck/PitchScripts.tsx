@@ -1,31 +1,34 @@
 "use client";
 
 import { useState } from "react";
-import type { DeckView } from "@/lib/raise/docs/adminApi";
 import { dayInLanguage } from "@/lib/raise/docs/language";
 import { scriptText, type ScriptView } from "@/lib/raise/docs/scriptView";
 import { segmentsOf, talkTime } from "@/lib/raise/docs/text";
 import { SCRIPT_MINUTES, type ScriptMinutes } from "@/lib/raise/docs/types";
 import { SCRIPT_WORDS } from "@/lib/raise/docs/words";
-import { scriptMessageFor, writeScript } from "./api";
 import { NumberChip } from "./NumberChip";
 
 const BUTTON = "rounded-md border border-neutral-300 px-2.5 py-1 text-xs font-medium hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-900";
 
 export interface PitchScriptsProps {
-  docId: string;
   /** The deck's scripts, 1 minute first (DeckView.scripts). */
   scripts: ScriptView[];
   /** The deck's saved version, which a script is written from. */
   version: number;
   /** An admin on a plan with the Raise kit (DeckView.canScript). */
   canWrite: boolean;
+  /** An admin (DeckView.canEdit): one who can't write is told it isn't in the plan, not that only admins can. */
+  isAdmin: boolean;
+  /** The length being written, and what went wrong last: kept by the studio, so a tab change mid write keeps them. */
+  busy: ScriptMinutes | null;
+  message: string | null;
   /** Unsaved changes on the deck: a script is written from the saved version, so save first. */
   dirty: boolean;
   language: string;
   dir: "ltr" | "rtl";
   now: Date;
-  onWritten: (doc: DeckView) => void;
+  /** Writes it; true once it is on the deck. */
+  onWrite: (minutes: ScriptMinutes) => Promise<boolean>;
   onRehearse: (script: ScriptView) => void;
 }
 
@@ -36,30 +39,21 @@ export interface PitchScriptsProps {
  */
 export function PitchScripts(props: PitchScriptsProps) {
   const [open, setOpen] = useState<ScriptMinutes | null>(null);
-  const [busy, setBusy] = useState<ScriptMinutes | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
 
   async function write(minutes: ScriptMinutes) {
-    setBusy(minutes);
-    setMessage(null);
-    const r = await writeScript(props.docId, { minutes });
-    setBusy(null);
-    if (r.ok && r.data.doc) {
-      props.onWritten(r.data.doc);
-      setOpen(minutes);
-      return;
-    }
-    setMessage(scriptMessageFor(r.data.error));
+    if (await props.onWrite(minutes)) setOpen(minutes);
   }
 
   async function copy(script: ScriptView) {
+    setCopyFailed(false);
     try {
       await navigator.clipboard.writeText(scriptText(script));
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
-      setMessage(SCRIPT_WORDS.errors.failed);
+      setCopyFailed(true);
     }
   }
 
@@ -67,8 +61,7 @@ export function PitchScripts(props: PitchScriptsProps) {
     <ScriptsCard
       {...props}
       open={open}
-      busy={busy}
-      message={message}
+      message={copyFailed ? SCRIPT_WORDS.errors.failed : props.message}
       copied={copied}
       onOpen={(m) => {
         setOpen((o) => (o === m ? null : m));
@@ -80,10 +73,8 @@ export function PitchScripts(props: PitchScriptsProps) {
   );
 }
 
-export interface ScriptsCardProps extends Omit<PitchScriptsProps, "docId" | "onWritten"> {
+export interface ScriptsCardProps extends Omit<PitchScriptsProps, "onWrite"> {
   open: ScriptMinutes | null;
-  busy: ScriptMinutes | null;
-  message: string | null;
   copied: boolean;
   onOpen: (minutes: ScriptMinutes) => void;
   onWrite: (minutes: ScriptMinutes) => void;
@@ -91,7 +82,7 @@ export interface ScriptsCardProps extends Omit<PitchScriptsProps, "docId" | "onW
 }
 
 /** The card and the open script. No hooks. */
-export function ScriptsCard({ scripts, version, canWrite, dirty, language, dir, now, open, busy, message, copied, onOpen, onWrite, onCopy, onRehearse }: ScriptsCardProps) {
+export function ScriptsCard({ scripts, version, canWrite, isAdmin, dirty, language, dir, now, open, busy, message, copied, onOpen, onWrite, onCopy, onRehearse }: ScriptsCardProps) {
   const of = (m: ScriptMinutes) => scripts.find((s) => s.minutes === m) ?? null;
   const shown = open ? of(open) : null;
   const writeOff = dirty || busy !== null;
@@ -139,7 +130,7 @@ export function ScriptsCard({ scripts, version, canWrite, dirty, language, dir, 
         </p>
       ) : null}
       {canWrite && dirty ? <p className="text-xs text-neutral-500">{SCRIPT_WORDS.saveFirst}</p> : null}
-      {!canWrite ? <p className="text-xs text-neutral-500">{SCRIPT_WORDS.onlyAdmins}</p> : null}
+      {!canWrite ? <p className="text-xs text-neutral-500">{isAdmin ? SCRIPT_WORDS.errors.not_included : SCRIPT_WORDS.onlyAdmins}</p> : null}
       {shown ? <ScriptBody script={shown} version={version} canWrite={canWrite} writeOff={writeOff} language={language} dir={dir} now={now} copied={copied} onWrite={onWrite} onCopy={onCopy} onRehearse={onRehearse} /> : null}
     </section>
   );

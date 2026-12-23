@@ -581,7 +581,8 @@ export async function saveScript(ctx: TenantContext, id: string, script: PitchSc
     }
     const scripts = [...(doc.scripts ?? []).filter((s) => s.minutes !== checked.data.minutes), checked.data].sort((a, b) => a.minutes - b.minutes);
     const next = { ...doc, scripts };
-    if (bytesOf(next) > L.bytes) {
+    // Room for the deck's next save too, as marking a version sent keeps, so a script never stops one.
+    if (bytesOf(next) > L.bytes || bytesAfterNextSave(next, next.sent ?? []) > L.bytes) {
       outcome = fail(409, "deck_full");
       return null;
     }

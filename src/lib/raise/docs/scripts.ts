@@ -50,6 +50,8 @@ export interface DeckForScript {
   refs: Map<string, MetricBlock>;
   /** Every line the deck's newest version says, numbers filled in: the only figures a script may repeat. */
   facts: string[];
+  /** Counts in words and years the deck's words say, for the English check (wordFigures). */
+  factWords: string[];
 }
 
 /** A line of deck text for the prompt: tokens as N refs (a token for a number with no figure goes), fenced. */
@@ -86,7 +88,7 @@ export function deckForScript(doc: Pick<RaiseDoc, "current" | "language">, now: 
     return lines.join("\n");
   });
   const facts = slides.flatMap((s) => [...slideTextParts(s), renderText(s.notes, s.blocks), ...s.blocks.flatMap((b) => [b.display, b.periodWords ?? "", b.name])]).filter((t) => t.trim());
-  return { slides: slideText.join("\n\n") || "(no slides)", numbers: numberLines.join("\n") || "(none)", refs, facts };
+  return { slides: slideText.join("\n\n") || "(no slides)", numbers: numberLines.join("\n") || "(none)", refs, facts, factWords: factWordsOf(facts) };
 }
 
 function lengthRule(minutes: ScriptMinutes): string {
@@ -168,7 +170,7 @@ export function sentencesOf(text: string, lang: string): string[] {
 export interface CleanedScript {
   parts: ScriptPart[];
   blocks: MetricBlock[];
-  /** Sentences taken out. */
+  /** Sentences taken out for a number the deck doesn't have (an unknown ref or another figure). */
   leftOut: number;
 }
 
@@ -179,9 +181,32 @@ export interface CleanedScript {
  */
 function madeUp(sentence: string, deck: DeckForScript, lang: string, values: ReadonlySet<number>): boolean {
   const plain = stripTokens(sentence);
-  if (isEnglishDeck(lang)) return madeUpFigures(plain, deck.facts).length > 0;
+  if (isEnglishDeck(lang)) return madeUpFigures(plain, deck.facts).length > 0 || wordFigures(plain).some((f) => !deck.factWords.includes(f));
   if (!readsNotesNumbers(lang)) return false;
   return figuresInLanguage(plain, lang).some((f) => !f.values.some((v) => values.has(v)));
+}
+
+/** A count said in words with a scale ("two million", "hundreds of"), or in tens ("forty", "a dozen"). */
+const WORD_FIGURE = /\b(?:(?:a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|a few|several|half a)[\s-]+)?(?:hundreds?|thousands?|millions?|billions?|trillions?|dozens?)\b|\b(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\s-](?:one|two|three|four|five|six|seven|eight|nine))?\b/gi;
+/** A year where it reads as one, which the figure keys leave out on purpose ("in 2019", "by March 2027"). */
+const YEAR = /\b(?:in|since|by|from|until|till|before|after|during|of|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?)\s+(?:(?:early|mid|late|the end of)\s+)?((?:19|20)\d{2})\b/gi;
+/** Any year in the deck's own words. */
+const ANY_YEAR = /\b(?:19|20)\d{2}\b/g;
+
+/**
+ * What an English sentence says as a figure that the digit keys don't read: counts in words with a
+ * scale or in tens, and years, each lower case. Small counts in words ("two founders", "one day a
+ * week") stay, as speech is full of them. Pure.
+ */
+export function wordFigures(plain: string): string[] {
+  const words = [...plain.matchAll(WORD_FIGURE)].map((m) => m[0].toLowerCase().replace(/[\s-]+/g, " "));
+  return [...new Set([...words, ...[...plain.matchAll(YEAR)].map((m) => m[1]!)])];
+}
+
+/** The same in the deck's own words, with every year they name. */
+function factWordsOf(facts: readonly string[]): string[] {
+  const all = facts.join("\n");
+  return [...new Set([...wordFigures(all), ...(all.match(ANY_YEAR) ?? [])])];
 }
 
 /** Every value the deck's words and numbers state, read in its language. */
@@ -200,8 +225,10 @@ function deckValues(deck: DeckForScript, lang: string): Set<number> {
 
 /**
  * The model's answer as a script's parts: refs swapped for the deck's own blocks (at most 8), and
- * every sentence with an unknown ref, a stray brace or a figure the deck doesn't state taken out. A
- * part left empty goes. Null when the answer can't be read or fewer than two parts are left. Pure.
+ * every sentence with an unknown ref, a stray brace or a figure the deck doesn't state taken out
+ * (in English also a count in words or a year it doesn't say). A part ends at its length or once 8
+ * numbers are kept. A part left empty goes. Null when the answer can't be read or fewer than two
+ * parts are left. Pure.
  */
 export function scriptFromAnswer(raw: unknown, doc: Pick<RaiseDoc, "current" | "language">, now: Date): CleanedScript | null {
   const p = Answer.safeParse(raw);
@@ -230,11 +257,14 @@ export function scriptFromAnswer(raw: unknown, doc: Pick<RaiseDoc, "current" | "
         if (!used.includes(b) && !adding.includes(b)) adding.push(b);
         return period ? `{{${b.id}:period}}` : `{{${b.id}}}`;
       });
-      if (!bad && (used.length + adding.length > SL.blocks || /\{\{|\}\}/.test(stripTokens(swapped)) || madeUp(swapped, deck, lang, values))) bad = true;
-      if (bad || length + swapped.length > SL.part) {
+      if (!bad && (/\{\{|\}\}/.test(stripTokens(swapped)) || madeUp(swapped, deck, lang, values))) bad = true;
+      // A number the deck doesn't have: that sentence goes, and the script says how many did.
+      if (bad) {
         leftOut += 1;
         continue;
       }
+      // Past the part's length or the 8 numbers a script keeps: the part ends here, never skipping on to a later sentence.
+      if (used.length + adding.length > SL.blocks || length + swapped.length > SL.part) break;
       used.push(...adding);
       kept.push(swapped);
       length += swapped.length;

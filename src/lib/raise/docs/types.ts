@@ -443,7 +443,12 @@ export const RaiseDocSchema = z.object({
    * Its pitch scripts (RAISE_SCRIPTS_ENABLED), one of each length at most; never carried to a fund's
    * deck. One that can't be read is left out rather than making the deck unreadable.
    */
-  scripts: z.array(PitchScriptSchema).max(SL.scripts).optional().catch(undefined),
+  scripts: z
+    .array(PitchScriptSchema.nullable().catch(null))
+    .max(SL.scripts)
+    .transform((list) => list.filter((sc): sc is PitchScript => sc !== null))
+    .optional()
+    .catch(undefined),
   /** Every version ever, newest first, at most 200. */
   changes: z.array(DeckChangeSchema).max(L.changes),
   /** The context lines the first draft read, at most 30. */

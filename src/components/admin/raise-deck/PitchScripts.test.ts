@@ -39,6 +39,7 @@ const card = (over: Partial<ScriptsCardProps> = {}) =>
       scripts: [one()],
       version: 4,
       canWrite: true,
+      isAdmin: true,
       dirty: false,
       language: "en",
       dir: "ltr",
@@ -65,11 +66,18 @@ describe("the Pitch scripts card", () => {
     expect(out).toContain(SCRIPT_WORDS.writeIt);
   });
 
+  it("tells an admin whose plan lacks the Raise kit that, not that only admins can write", () => {
+    const out = words(card({ canWrite: false, isAdmin: true }));
+    expect(out).not.toContain(SCRIPT_WORDS.writeIt);
+    expect(out).toContain(SCRIPT_WORDS.errors.not_included);
+    expect(out).not.toContain(SCRIPT_WORDS.onlyAdmins);
+  });
+
   it("shows a member no Write, and says why", () => {
-    const out = words(card({ canWrite: false }));
+    const out = words(card({ canWrite: false, isAdmin: false }));
     expect(out).not.toContain(SCRIPT_WORDS.writeIt);
     expect(out).toContain(SCRIPT_WORDS.onlyAdmins);
-    expect(words(card({ canWrite: false, open: 1 }))).not.toContain(SCRIPT_WORDS.writeAgain);
+    expect(words(card({ canWrite: false, isAdmin: false, open: 1 }))).not.toContain(SCRIPT_WORDS.writeAgain);
   });
 
   it("asks for a save first while the deck has changes", () => {

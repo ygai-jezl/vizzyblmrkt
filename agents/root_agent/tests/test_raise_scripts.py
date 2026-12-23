@@ -90,3 +90,11 @@ def test_the_tool_says_not_switched_on_without_it(monkeypatch):
     on = types.SimpleNamespace(state={"raiseScripts": "1"})
     assert rt.revise_raise_doc("script", on, minutes=3, ask="Shorter")["status"] == "success"
     assert calls == [(3, "Shorter", "")]
+
+
+def test_the_ask_fits_the_apps_length_as_it_counts_it(monkeypatch):
+    calls = _capture(monkeypatch)
+    rc.write_script({"ctxToken": "tok"}, 1, chr(0x1F680) * 200)
+    sent = calls[0]["payload"]["ask"]
+    assert len(sent.encode("utf-16-le")) // 2 <= 300
+    assert sent == chr(0x1F680) * 150

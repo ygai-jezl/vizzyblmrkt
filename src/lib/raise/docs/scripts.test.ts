@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { createRaiseDoc, readRaiseDoc } from "./store";
-import { SCRIPT_BANDS, deckForScript, scriptFromAnswer, scriptPrompt, scriptWords, sentencesOf, writeScript, type ScriptDeps } from "./scripts";
+import { SCRIPT_BANDS, deckForScript, scriptFromAnswer, scriptPrompt, scriptWords, sentencesOf, wordFigures, writeScript, type ScriptDeps } from "./scripts";
 import { renderText } from "./text";
 import { ACME, FERNHILL, NOW, block, slide } from "./testing/fixtures";
 import type { RaiseDoc, Slide } from "./types";
@@ -82,6 +82,15 @@ describe("the deck as the prompt reads it", () => {
   });
 });
 
+describe("figures said in words", () => {
+  it("reads counts with a scale or in tens, and years where they read as years", () => {
+    expect(wordFigures("We have nearly two million pounds and hundreds of shops.")).toEqual(["two million", "hundreds"]);
+    expect(wordFigures("Forty-two clinics, a dozen pharmacies.")).toEqual(["forty two", "a dozen"]);
+    expect(wordFigures("We launched in 2019 and close by March 2027.")).toEqual(["2019", "2027"]);
+    expect(wordFigures("Two founders, one day a week, 2000 customers.")).toEqual([]);
+  });
+});
+
 describe("cleaning the answer", () => {
   it("swaps refs for the deck's own blocks, the period too, and keeps only the blocks said", () => {
     const r = scriptFromAnswer(
@@ -112,6 +121,33 @@ describe("cleaning the answer", () => {
     )!;
     expect(r.parts.map((p) => p.text)).toEqual(["Small shops lose a day a week. Owners love it.", "{{mb_signups1}} people joined. Growth is {{mb_growth01}}.", "We are raising $500,000."]);
     expect(r.leftOut).toBe(3);
+  });
+
+  it("takes out a count in words or a year the deck doesn't say, and keeps small counts and its own", () => {
+    const r = scriptFromAnswer(
+      answer([
+        { key: "hook", text: "Two founders started Acme. We have nearly two million pounds in sales. Shops lose a day a week." },
+        { key: "proof", text: "We launched in 2019. Hundreds of shops use it. Forty clinics signed up. {{N1}} people joined." },
+        { key: "ask", text: "We are raising $500,000 by March 2027. We are raising $500,000." },
+      ]),
+      deckDoc(),
+      NOW,
+    )!;
+    expect(r.parts.map((p) => p.text)).toEqual(["Two founders started Acme. Shops lose a day a week.", "{{mb_signups1}} people joined.", "We are raising $500,000."]);
+    expect(r.leftOut).toBe(5);
+    // Said by the deck's own words, they stay.
+    const own = deckDoc({ current: { title: "Acme", slides: [...deckSlides(), slide({ id: "sl_team0001", section: "team", headline: "Running shops since 2019, with two million pounds in sales" })] } });
+    const kept = scriptFromAnswer(answer([{ key: "hook", text: "We have run shops since 2019." }, { key: "proof", text: "We have two million pounds in sales." }]), own, NOW)!;
+    expect(kept.leftOut).toBe(0);
+    expect(kept.parts).toHaveLength(2);
+  });
+
+  it("ends a part at its length without counting what's left as taken out, and never skips on to a later sentence", () => {
+    const long = `${"Shops count stock by hand every single week of the year. ".repeat(14)}Short.`;
+    const r = scriptFromAnswer(answer([{ key: "hook", text: long }, { key: "ask", text: "We are raising $500,000." }]), deckDoc(), NOW)!;
+    expect(r.parts[0]!.text.length).toBeLessThanOrEqual(700);
+    expect(r.parts[0]!.text).not.toContain("Short.");
+    expect(r.leftOut).toBe(0);
   });
 
   it("drops a part with an unknown key or no words left, and gives up with fewer than two parts", () => {

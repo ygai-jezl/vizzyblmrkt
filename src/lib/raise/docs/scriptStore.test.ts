@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
-import { copyRaiseDoc, createRaiseDoc, deleteRaiseDoc, exportRaiseDoc, readRaiseDoc, saveRaiseVersion, saveScript, type NewDeck } from "./store";
+import { bytesAfterNextSave, copyRaiseDoc, createRaiseDoc, deleteRaiseDoc, exportRaiseDoc, readRaiseDoc, saveRaiseVersion, saveScript, type NewDeck } from "./store";
 import { ACME, FERNHILL, NOW, block, preSeedSlides, slide } from "./testing/fixtures";
 import { CLEAN_LOOK } from "./looks";
 import { RAISE_DOC_LIMITS, parseRaiseDoc, type PitchScript, type RaiseDoc } from "./types";
+
+const bytesOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
 
 /** Pitch scripts kept on their deck (RAISE_SCRIPTS_ENABLED): saveScript and what a deck's other paths do with them. */
 
@@ -94,6 +96,44 @@ describe("saveScript", () => {
     expect(parseRaiseDoc({ ...db.raw("raise_docs", doc.id), id: doc.id })).not.toBeNull();
     expect(await saveScript(ACME, doc.id, script(), { db })).toMatchObject({ ok: false, status: 409, error: "deck_full" });
   });
+
+  it("refuses a script that would leave no room for the deck's next save, as sending a version does", async () => {
+    const doc = await made();
+    const notes = "x".repeat(RAISE_DOC_LIMITS.notes);
+    const v = (n: number, count: number = RAISE_DOC_LIMITS.slides) => ({ n, note: "A change.", by: "usr_admin", at: NOW.toISOString(), title: "Acme pre-seed", slides: Array.from({ length: count }, () => slide({ notes })) });
+    const current = (chars: number) => ({ title: "Acme pre-seed", slides: Array.from({ length: RAISE_DOC_LIMITS.slides }, (_, i) => slide({ notes: "x".repeat(Math.max(0, Math.min(RAISE_DOC_LIMITS.notes, chars - i * RAISE_DOC_LIMITS.notes))) })) });
+    type Versions = Array<ReturnType<typeof v>>;
+    // Every version sent, so each is kept for good and counts toward the room the next save needs.
+    const deckOf = (vs: Versions, chars = 0) => ({ ...doc, current: current(chars), versions: vs, version: vs.length, sent: vs.map((x) => x.n) });
+    const room = (vs: Versions, chars = 0) => RAISE_DOC_LIMITS.bytes - bytesAfterNextSave(deckOf(vs, chars), vs.map((x) => x.n));
+    let versions: Versions = [v(1)];
+    // Whole versions, each as big as still leaves 2 KB, then the newest slides' notes to land just above that.
+    for (let more = true; more && versions.length < RAISE_DOC_LIMITS.sent; ) {
+      more = false;
+      for (let count = RAISE_DOC_LIMITS.slides; count >= 3; count -= 1) {
+        if (room([...versions, v(versions.length + 1, count)]) >= 2_000) {
+          versions = [...versions, v(versions.length + 1, count)];
+          more = true;
+          break;
+        }
+      }
+    }
+    let [lo, hi] = [0, RAISE_DOC_LIMITS.slides * RAISE_DOC_LIMITS.notes];
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (room(versions, mid) >= 1_500) lo = mid;
+      else hi = mid - 1;
+    }
+    const deck = deckOf(versions, lo);
+    expect(room(versions, lo)).toBeGreaterThanOrEqual(1_500);
+    expect(room(versions, lo)).toBeLessThan(4_000);
+    db.seed("raise_docs", doc.id, { ...db.raw("raise_docs", doc.id)!, current: deck.current, versions, version: deck.version, sent: deck.sent });
+    const big = script({ parts: Array.from({ length: 6 }, () => ({ key: "proof" as const, text: "z".repeat(700), slideIds: [] })) });
+    // The deck itself has room: only the next save wouldn't fit.
+    expect(bytesOf({ ...deck, scripts: [big] })).toBeLessThan(RAISE_DOC_LIMITS.bytes);
+    expect(await saveScript(ACME, doc.id, big, { db })).toMatchObject({ ok: false, status: 409, error: "deck_full" });
+    expect(await saveScript(ACME, doc.id, script(), { db })).toMatchObject({ ok: true });
+  });
 });
 
 describe("a deck's other paths and its scripts", () => {
@@ -124,11 +164,13 @@ describe("a deck's other paths and its scripts", () => {
     expect(db.raw("raise_docs", doc.id)).toBeUndefined();
   });
 
-  it("reads a deck whose scripts can't be read, without them", async () => {
+  it("reads a deck whose script can't be read without that one, keeping the other", async () => {
     const doc = await made();
-    db.seed("raise_docs", doc.id, { ...db.raw("raise_docs", doc.id)!, scripts: [{ minutes: 9 }] });
+    db.seed("raise_docs", doc.id, { ...db.raw("raise_docs", doc.id)!, scripts: [script(), { minutes: 9 }] });
     const stored = await readRaiseDoc(ACME, doc.id, { db });
     expect(stored).not.toBeNull();
-    expect(stored!.scripts).toBeUndefined();
+    expect(stored!.scripts).toEqual([script()]);
+    db.seed("raise_docs", doc.id, { ...db.raw("raise_docs", doc.id)!, scripts: "not a list" });
+    expect((await readRaiseDoc(ACME, doc.id, { db }))!.scripts).toBeUndefined();
   });
 });

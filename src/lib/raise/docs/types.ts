@@ -349,6 +349,62 @@ export const DeckWordsSchema = z.object({
 });
 export type DeckWords = z.infer<typeof DeckWordsSchema>;
 
+/**
+ * Pitch scripts (RAISE_SCRIPTS_ENABLED, scripts.ts): a 1 minute and a 3 minute pitch, each written by
+ * one model call from one version of the deck and kept inside the deck's own document, so a deck's
+ * delete or erase takes them with it. A part names the slides it came from; its text may hold the
+ * deck's number tokens, whose blocks are copied onto the script as they were in that version, so a
+ * later change to the deck never changes a script. Write again replaces the script of that length.
+ */
+export const SCRIPT_MINUTES = [1, 3] as const;
+export type ScriptMinutes = (typeof SCRIPT_MINUTES)[number];
+export const isScriptMinutes = (m: unknown): m is ScriptMinutes => m === 1 || m === 3;
+
+/** What each part of a script does, in the order a pitch usually says them. */
+export const SCRIPT_PART_KEYS = ["hook", "problem", "solution", "proof", "market", "why_now", "competition", "team", "use_of_funds", "repayment", "ask", "close"] as const;
+export type ScriptPartKey = (typeof SCRIPT_PART_KEYS)[number];
+
+export const SCRIPT_LIMITS = {
+  /** One script of each length. */
+  scripts: 2,
+  parts: 10,
+  part: 700,
+  /** Slides one part names. */
+  slidesPerPart: 4,
+  blocks: 8,
+  /** What the person asked for, from the chat or Write again. */
+  ask: 300,
+} as const;
+
+const SL = SCRIPT_LIMITS;
+
+export const ScriptPartSchema = z.object({
+  key: z.enum(SCRIPT_PART_KEYS),
+  /** May hold tokens {{mb_xxxxxxxx}} for the script's own blocks (text.ts). */
+  text: Text(SL.part).min(1),
+  /** The slides of that version it drew on. */
+  slideIds: z.array(z.string().regex(SLIDE_ID)).max(SL.slidesPerPart),
+});
+export type ScriptPart = z.infer<typeof ScriptPartSchema>;
+
+export const PitchScriptSchema = z.object({
+  minutes: z.union([z.literal(1), z.literal(3)]),
+  /** The deck version it was written from. */
+  fromVersion: z.number().int().min(1),
+  parts: z.array(ScriptPartSchema).min(1).max(SL.parts),
+  /** The deck's blocks its parts name, frozen as they were in that version. */
+  blocks: z.array(MetricBlockSchema).max(SL.blocks),
+  /** Words said, counted in the deck's language with numbers filled in. */
+  words: z.number().int().min(0),
+  made: z.object({ promptId: Text(60), version: z.number().int(), model: Text(80) }).optional(),
+  /** Sentences code took out before it was saved: a figure the deck doesn't state, or a number it doesn't have. */
+  leftOut: z.number().int().min(0).optional(),
+  at: Stamp,
+  /** "vizzy" when the chat asked, else the user id who pressed Write it. */
+  by: Text(128),
+});
+export type PitchScript = z.infer<typeof PitchScriptSchema>;
+
 export const RaiseDocSchema = z.object({
   id: z.string().regex(RAISE_DOC_ID),
   tenantId: z.string().min(1),
@@ -383,6 +439,11 @@ export const RaiseDocSchema = z.object({
   language: z.string().regex(DECK_LANGUAGE).optional(),
   /** A deck in another language: the words its slides show that no slide holds, written in that language by the draft. */
   languageWords: DeckWordsSchema.optional(),
+  /**
+   * Its pitch scripts (RAISE_SCRIPTS_ENABLED), one of each length at most; never carried to a fund's
+   * deck. One that can't be read is left out rather than making the deck unreadable.
+   */
+  scripts: z.array(PitchScriptSchema).max(SL.scripts).optional().catch(undefined),
   /** Every version ever, newest first, at most 200. */
   changes: z.array(DeckChangeSchema).max(L.changes),
   /** The context lines the first draft read, at most 30. */

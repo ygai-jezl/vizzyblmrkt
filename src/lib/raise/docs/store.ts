@@ -13,6 +13,7 @@ import {
   RAISE_DOC_LIMITS as L,
   SUMMARY_FIELDS,
   SlideSchema,
+  PitchScriptSchema,
   isRaiseDocId,
   newId,
   parseRaiseDoc,
@@ -23,6 +24,7 @@ import {
   type DeckVersion,
   type OutlineId,
   type PackLine,
+  type PitchScript,
   type RaiseDoc,
   type RaiseDocSummary,
   type Slide,
@@ -561,16 +563,44 @@ export async function recordDeckExport(ctx: TenantContext, id: string, entry: De
   return outcome;
 }
 
-export interface DeckExport {
-  exportedAt: string;
-  deck: Pick<RaiseDoc, "id" | "title" | "audience" | "stage" | "version" | "current" | "versions" | "changes" | "sources" | "look" | "sent" | "copyOf" | "fund" | "exports">;
+/**
+ * Keep a pitch script on its deck (RAISE_SCRIPTS_ENABLED), in one transaction: it takes the place of
+ * the deck's script of the same length. A script is no change to the deck: its version, versions,
+ * changes and Changed date stay as they are. Refused past the deck's byte budget (deck_full).
+ */
+export async function saveScript(ctx: TenantContext, id: string, script: PitchScript, deps: StoreDeps = {}): Promise<RaiseResult<RaiseDoc>> {
+  if (!isRaiseDocId(id)) return fail(404, "not_found");
+  const checked = PitchScriptSchema.safeParse(script);
+  if (!checked.success) return fail(400, "invalid_script");
+  let outcome = fail(404, "not_found") as RaiseResult<RaiseDoc>;
+  await repoOf(ctx, deps).claim(id, (raw) => {
+    const doc = parseRaiseDoc(raw);
+    if (!doc) {
+      outcome = fail(raw ? 500 : 404, raw ? "unreadable" : "not_found");
+      return null;
+    }
+    const scripts = [...(doc.scripts ?? []).filter((s) => s.minutes !== checked.data.minutes), checked.data].sort((a, b) => a.minutes - b.minutes);
+    const next = { ...doc, scripts };
+    if (bytesOf(next) > L.bytes) {
+      outcome = fail(409, "deck_full");
+      return null;
+    }
+    outcome = { ok: true, value: next };
+    return { scripts };
+  });
+  return outcome;
 }
 
-/** The deck, its kept versions and the links of its saved copies as data, for Download data. The export path. */
+export interface DeckExport {
+  exportedAt: string;
+  deck: Pick<RaiseDoc, "id" | "title" | "audience" | "stage" | "version" | "current" | "versions" | "changes" | "sources" | "look" | "sent" | "copyOf" | "fund" | "exports" | "scripts">;
+}
+
+/** The deck, its kept versions, the links of its saved copies and its pitch scripts as data, for Download data. The export path. */
 export async function exportRaiseDoc(ctx: TenantContext, id: string, deps: StoreDeps = {}): Promise<DeckExport | null> {
   const doc = await readRaiseDoc(ctx, id, deps);
   if (!doc) return null;
-  const { title, audience, stage, version, current, versions, changes, sources, look, sent, copyOf, fund, exports } = doc;
-  const extra = { ...(look ? { look } : {}), ...(sent ? { sent } : {}), ...(copyOf ? { copyOf } : {}), ...(fund ? { fund } : {}), ...(exports?.length ? { exports } : {}) };
+  const { title, audience, stage, version, current, versions, changes, sources, look, sent, copyOf, fund, exports, scripts } = doc;
+  const extra = { ...(look ? { look } : {}), ...(sent ? { sent } : {}), ...(copyOf ? { copyOf } : {}), ...(fund ? { fund } : {}), ...(exports?.length ? { exports } : {}), ...(scripts?.length ? { scripts } : {}) };
   return { exportedAt: nowOf(deps), deck: { id: doc.id, title, audience, stage, version, current, versions, changes, sources, ...extra } };
 }

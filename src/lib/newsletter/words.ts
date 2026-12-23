@@ -115,6 +115,7 @@ export const THIS_WEEK_WORDS = {
   sectionsTitle: "Sections",
   changeInSettings: "Change them in Settings",
   whatsNewTitle: "What's new from your products",
+  whatsNewNote: "Approved, it goes into the next issue you write, word for word.",
   lastSent(subject: string, when: string): string {
     return `Last issue sent: ${subject}, ${when}.`;
   },

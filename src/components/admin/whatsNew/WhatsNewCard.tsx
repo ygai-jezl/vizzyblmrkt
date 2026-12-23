@@ -33,12 +33,18 @@ export function WhatsNewCard({
   workspaceId,
   hubs,
   canEdit,
+  addNote,
 }: {
   connectionId: string;
   productName: string;
   workspaceId: string;
   hubs: WhatsNewHub[];
   canEdit: boolean;
+  /**
+   * Said in place of Add to a newsletter, where an approved section goes in by itself: on the
+   * brand's newsletter, each issue takes it from Settings (Work task 57).
+   */
+  addNote?: string;
 }) {
   const router = useRouter();
   const base = `/api/admin/connections/${connectionId}/whats-new`;
@@ -276,7 +282,9 @@ export function WhatsNewCard({
           {approved ? (
             <div className="flex flex-wrap items-center gap-2 border-t border-neutral-100 pt-3 dark:border-neutral-800">
               <Button onClick={() => void copy()}>{copied ? W.copied : W.copy}</Button>
-              {canEdit ? (
+              {addNote ? (
+                <span className="text-xs text-neutral-500">{addNote}</span>
+              ) : canEdit ? (
                 ready.length ? (
                   <>
                     <select className={`${inputClass} w-auto max-w-xs`} value={planId} onChange={(e) => setPlanId(e.target.value)}>

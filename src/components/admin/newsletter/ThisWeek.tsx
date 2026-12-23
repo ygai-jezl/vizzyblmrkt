@@ -259,7 +259,7 @@ export function ThisWeek({ view }: { view: ThisWeekView }) {
         <div className="space-y-3">
           <h3 className="text-sm font-semibold">{W.whatsNewTitle}</h3>
           {view.whatsNew.map((p) => (
-            <WhatsNewCard key={p.id} connectionId={p.id} productName={p.name} workspaceId={view.newsletter.id} canEdit={view.canSend} hubs={[]} />
+            <WhatsNewCard key={p.id} connectionId={p.id} productName={p.name} workspaceId={view.newsletter.id} canEdit={view.canSend} hubs={[]} addNote={W.whatsNewNote} />
           ))}
         </div>
       ) : null}

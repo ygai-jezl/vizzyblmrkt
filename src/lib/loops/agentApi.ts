@@ -17,7 +17,8 @@ import { isImageKind } from "./imageKinds";
 import { lookName } from "./learnedWords";
 import { keyWords, kindLabel, reasonWords, unstampedWords } from "./reasonWords";
 import { decisionKind, IMAGE_STYLE_SCOPES, LOOP_RULES, LOOPS, type Decision, type DecisionKind, type LoopKind } from "./registry";
-import { IMAGE_POOL, looksInUse, ROW_KINDS, rowKindOf, rowLine, rowsOfWeek, rowStage, STAGE_WEEKS, type LookInUse, type RowWeek, type Stage, type StuckStep } from "./stages";
+import { editLoopsOn } from "./editLoops/registry";
+import { IMAGE_POOL, looksInUse, looksOfRow, ROW_KINDS, rowKindOf, rowLine, rowsOfWeek, rowStage, STAGE_WEEKS, type LookInUse, type RowWeek, type Stage, type StuckStep } from "./stages";
 import { tallyByKind, unusedForWeek } from "./tally";
 import { unansweredWhy } from "./unanswered";
 import { shortDay } from "./verdictWords";
@@ -432,9 +433,9 @@ export async function agentLearning(ctx: TenantContext, q: LearningQuery = {}, d
   // With image style versions off, images use the look on the brand record (decision 22), so no
   // learned look is in use: none is read or listed, whatever the pointers still hold.
   const versionsOn = isImageStyleVersionsOn();
-  const scopes = versionsOn
-    ? IMAGE_STYLE_SCOPES.filter((s) => (pointers.scopes[s]?.v ?? 0) >= 1 && pointers.forgot?.[s]?.at !== pointers.scopes[s]?.adoptedAt)
-    : [];
+  const inUse = (s: string) => (pointers.scopes[s]?.v ?? 0) >= 1 && pointers.forgot?.[s]?.at !== pointers.scopes[s]?.adoptedAt;
+  // Each edit loop that is on reads the rules its scopes use the same way.
+  const scopes = [...(versionsOn ? IMAGE_STYLE_SCOPES.filter(inUse) : []), ...editLoopsOn().flatMap((l) => l.scopes.filter(inUse))];
   const oldest = oldestKeptWeek(now);
   const unfolded = closed.filter((w) => data.get(w) === undefined && w >= oldest);
   const second = [...scopes.map((s) => loopDayId.version(ctx.tenantId, s, pointers.scopes[s]!.v)), ...unfolded.flatMap(shardsOf)];
@@ -454,7 +455,7 @@ export async function agentLearning(ctx: TenantContext, q: LearningQuery = {}, d
   const shownAt = weeks.length - shown;
   const shownRows = byRow.slice(shownAt);
   const stuckRows = byRow.slice(-1 - STAGE_WEEKS, -1);
-  const looks: LookInUse[] = versionsOn ? looksInUse(pointers, totals) : [];
+  const looks: LookInUse[] = looksInUse(pointers, totals, scopes);
   const lastClosedEnd = isoWeekStart(open);
 
   // Made per image kind in the pool, and made and unused per words kind, from weeks with 2 closed after them.
@@ -499,7 +500,7 @@ export async function agentLearning(ctx: TenantContext, q: LearningQuery = {}, d
     const line = lineOf(row);
     const t = totalsOf(shownRows.map((m) => m.get(row)));
     const pool = row === IMAGE_POOL;
-    const rowLooks = pool ? looks : [];
+    const rowLooks = looksOfRow(row, looks);
     const reached: Stage | null = rowStage(row, shownRows.map((m) => m.get(row)), rowLooks, now).reached;
     const st = rowStage(row, stuckRows.map((m) => m.get(row)), rowLooks, lastClosedEnd);
     const status = reached ?? "nothing_made";

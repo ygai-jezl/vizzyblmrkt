@@ -16,7 +16,7 @@ import { isLoopsEnabled, isLoopsRetroOn } from "./flags";
 import { foldClosedWeeks, lastClosedWeek } from "./fold";
 import { FleetBuffer, heartbeat, type HeartbeatDeps } from "./heartbeat";
 import { runImageVerdicts, newVerdictRun, type VerdictRun } from "./imageVerdict";
-import { runIntroVerdicts } from "./introVerdict";
+import { runEditVerdicts } from "./editLoops/verdict";
 import { editLoopsOn } from "./editLoops/registry";
 import { runEditsLearner, type EditsLearnerDeps } from "./learners/edits";
 import { isHolding, newLearnRun, readLoopCounts, runVotesLearner, type HoldState, type LearnRun, type VotesLearnerDeps, type VotesLearnerResult } from "./learners/votes";
@@ -58,7 +58,7 @@ import type { ReadSourceRepo } from "@/lib/work/delivery/sourceRepo";
  *   7b. with any edit loop on (Work task 32, Work task 55), once a day (`introAt`, which covers
  *      every edit loop): the edits learner (src/lib/loops/learners/edits.ts) for each scope of each
  *      edit loop that is on, then the check of the rules each scope uses
- *      (src/lib/loops/introVerdict.ts), which may offer a Go back card;
+ *      (src/lib/loops/editLoops/verdict.ts), which may offer a Go back card;
  *   8. the heartbeat (src/lib/loops/heartbeat.ts) for each closed and folded week not yet reported,
  *      with LOOPS_ENABLED: the brand's week moves its organisation's mark on `loop_lane`, and the
  *      run adds every brand's credited increments to `fleet_cells` in one batched write at its end.
@@ -441,14 +441,14 @@ async function visitBrand(row: TenantPageRow, run: { learn: LearnRun; verdicts: 
       // The open week's cards so far: the shards the idle check read, or read now.
       const read = await (async () => {
         const weekShards = versions ? shards : (await readLoopDays(ctx, weekShardIds(), db)).map((d) => d?.d);
-        return runIntroVerdicts(ctx, pointers, {
+        return runEditVerdicts(ctx, pointers, {
           db,
           now,
           proposedThisWeek: cardsProposed(weekShards) + proposedNow,
           noticeOnly: () => cardsAsNotice(ctx, pointers, { now, db }),
         });
       })().catch((err: unknown) => {
-        console.warn("[loops] intro check failed", err instanceof Error ? err.message.slice(0, 200) : "error");
+        console.warn("[loops] edit loop check failed", err instanceof Error ? err.message.slice(0, 200) : "error");
         return null;
       });
       if (read) {

@@ -7,7 +7,7 @@ import { appendPatternVersion } from "@/lib/tenant/patternVersions";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { BrandPointers } from "@/lib/types/loopDay";
-import { runIntroVerdicts } from "./introVerdict";
+import { runEditVerdicts } from "./editLoops/verdict";
 import { introLearnedView, introRulesForVizzy, type IntroLearnedView } from "./introView";
 import * as W from "./introWords";
 
@@ -99,7 +99,7 @@ describe("introLearnedView", () => {
     await world();
     await mergeLoopDay(admin, loopDayId.version(admin.tenantId, "intro.linkedin", 1), { c: { raise_intro: { learned: { made: 40, kept: 34, edited: 6 } } } }, db);
     await mergeLoopDay(admin, loopDayId.version(admin.tenantId, "intro.linkedin", 2), { c: { raise_intro: { learned: { made: 30, kept: 6, edited: 24 } } } }, db);
-    await runIntroVerdicts(admin, { scopes: { "intro.linkedin": { v: 2, setBy: "learned", adoptedAt: "2027-01-12T09:00:00.000Z" } } }, { db, now: NOW, noticeOnly: async () => true });
+    await runEditVerdicts(admin, { scopes: { "intro.linkedin": { v: 2, setBy: "learned", adoptedAt: "2027-01-12T09:00:00.000Z" } } }, { db, now: NOW, noticeOnly: async () => true });
     const linkedin = (await introLearnedView(admin, { db, now: NOW })).channels[1]!;
     expect(linkedin.checkLine).toMatch(/^Check: changed \d+ of \d+ drafts with it, \d+ of \d+ before it\. Your team changes more drafts since\.$/);
     expect(linkedin.notice?.title).toBe("LinkedIn intros: your team changes more drafts since version 2");

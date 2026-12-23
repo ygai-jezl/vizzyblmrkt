@@ -8,7 +8,7 @@ import type { FirestoreLike, TenantContext, TransactionLike } from "@/lib/tenant
 import { isAgentActionId, type AgentAction } from "@/lib/types/agentAction";
 import { EVIDENCE_IDS_MAX, type LearnedItem, type LearnedPatternVersion } from "@/lib/types/learnedPatternVersion";
 import { VersionTotalsSchema, type BrandPointers } from "@/lib/types/loopDay";
-import { goBackOf, openGoBackCards, supersedeGoBackCards } from "./cards";
+import { cardKindOf, goBackOf, openGoBackCards, supersedeGoBackCards } from "./cards";
 import { countCard, countLearnedSignal } from "./count";
 import { INTRO_KIND, INTRO_LOOP, introRulesOf, introWordsRemoved, isIntroScope } from "./introRules";
 import { LOOP_RULES, type IntroScope } from "./registry";
@@ -297,7 +297,7 @@ export async function keepIntroRules(ctx: TenantContext, input: { cardId?: unkno
   });
   if (r.ok && a.card) {
     const t = await transitionAgentAction(ctx, a.card.id, { to: "declined", reason: "dismissed", by: actorOf(ctx), at, expectRev: a.card.rev }, { db: deps.db });
-    if (t.ok) await countCard(ctx, "loop_learn", "declined", { db: deps.db, now: deps.now });
+    if (t.ok) await countCard(ctx, cardKindOf(a.scope), "declined", { db: deps.db, now: deps.now });
   }
   return r;
 }
@@ -312,7 +312,7 @@ export async function goBackIntroRules(ctx: TenantContext, input: { cardId?: unk
   await countLearnedSignal(ctx, INTRO_KIND, a.scope, a.from, "reversed", { db: deps.db, now: deps.now });
   if (a.card) {
     const t = await transitionAgentAction(ctx, a.card.id, { to: "acted", by: actorOf(ctx), at, expectRev: a.card.rev, result: { v: r.v ?? null } }, { db: deps.db });
-    if (t.ok) await countCard(ctx, "loop_learn", "acted", { db: deps.db, now: deps.now });
+    if (t.ok) await countCard(ctx, cardKindOf(a.scope), "acted", { db: deps.db, now: deps.now });
   }
   return r;
 }

@@ -1,4 +1,5 @@
 import type { LookRead } from "@/lib/types/loopDay";
+import { editFactsOfScope } from "./editLoops/facts";
 import { introChannelName } from "./introRules";
 import type { IntroScope } from "./registry";
 
@@ -70,18 +71,18 @@ export function introCheckLine(read: LookRead | null): string | null {
   return read.decidedBy === "guard" ? `Check: more drafts go unsent since it began.` : `Check: ${counts}. Your team changes more drafts since.`;
 }
 
-/** The Go back card's title in Review. */
-export function introGoBackTitle(scope: IntroScope, from: number, read: Pick<LookRead, "decidedBy">): string {
-  const name = introChannelName(scope);
-  return read.decidedBy === "guard" ? `${name} intros: more drafts go unsent since version ${from}` : `${name} intros: your team changes more drafts since version ${from}`;
+/** The Go back card's title in Review, for a scope of any edit loop. */
+export function introGoBackTitle(scope: string, from: number, read: Pick<LookRead, "decidedBy">): string {
+  const name = editFactsOfScope(scope)?.label(scope) ?? scope;
+  return read.decidedBy === "guard" ? `${name}: more drafts go unsent since version ${from}` : `${name}: your team changes more drafts since version ${from}`;
 }
 
-/** The Go back card's detail: the counts behind it and the question. */
-export function introGoBackDetail(read: LookRead, from: number, to: number): string {
+/** The Go back card's detail: the counts behind it and the question, with what the loop's drafts are called. */
+export function introGoBackDetail(read: LookRead, from: number, to: number, drafts = "intros"): string {
   const side = read.decidedBy === "guard" ? read.guard : read.check;
   const verb = read.decidedBy === "guard" ? "Left unsent" : "Changed";
   const counts = side ? `${verb} ${side.after.hits} of ${side.after.n} drafts with version ${from}, against ${side.before.hits} of ${side.before.n} before it.` : "";
-  const ask = to > 0 ? `Go back to version ${to}?` : "Go back to writing intros without learned rules?";
+  const ask = to > 0 ? `Go back to version ${to}?` : `Go back to writing ${drafts} without learned rules?`;
   return [counts, ask].filter(Boolean).join(" ");
 }
 

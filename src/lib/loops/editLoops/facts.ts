@@ -31,6 +31,10 @@ export interface EditLoopFacts {
   href: string;
   /** A scope's name on screens. */
   scopeName(scope: string): string;
+  /** What a scope's drafts are called on screens, with the scope's name ("LinkedIn intros"). */
+  label(scope: string): string;
+  /** What the drafts are called on screens, plural ("intros"). */
+  drafts: string;
 }
 
 export const INTRO_FACTS: EditLoopFacts = {
@@ -40,6 +44,8 @@ export const INTRO_FACTS: EditLoopFacts = {
   limits: { items: LOOP_RULES.ruleItems, chars: LOOP_RULES.ruleChars, tokens: LOOP_RULES.ruleTokens },
   href: `${RAISE_KIT_HREF}#learned-intros`,
   scopeName: (scope) => (scope === "intro.email" ? "Email" : "LinkedIn"),
+  label: (scope) => `${scope === "intro.email" ? "Email" : "LinkedIn"} intros`,
+  drafts: "intros",
 };
 
 /** Every edit loop, in the order screens list them. */

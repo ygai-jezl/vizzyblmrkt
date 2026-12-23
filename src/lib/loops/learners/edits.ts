@@ -157,10 +157,11 @@ export async function runEditsLearner(ctx: TenantContext, run: LearnRun, deps: E
   const db = deps.db;
 
   let facts: BrandLearnFacts | null = null;
-  const log = async (result: LearnResult, scope: string, entries?: number) => {
+  // Counted under the loop's own kind, so each loop's row shows its learning; logged as loop_learn with its scope.
+  const log = async (result: LearnResult, kind: EditLoop["kind"], scope: string, entries?: number) => {
     facts ??= await brandLearnFacts(ctx, onceTenant(deps.loadTenant ?? getTenantById)).catch(() => ({ plan: "none" as const, granted: null, grantedOnly: false, region: ctx.region, agentRegion: null }));
     await (deps.log ?? writeLearnLog)(learnLogEntry("loop_learn", ctx.tenantId, facts, result, entries, scope));
-    await countLearnOutcome(ctx, "loop_learn", result.outcome === "learned" ? "learned" : result.reason, { db, now });
+    await countLearnOutcome(ctx, kind, result.outcome === "learned" ? "learned" : result.reason, { db, now });
   };
 
   const outcomes: EditsOutcome[] = [];
@@ -201,13 +202,13 @@ async function learnScope(
   pointers: BrandPointers,
   goBack: ReadonlySet<string>,
   deps: EditsLearnerDeps & { now: Date; clock: () => number },
-  log: (result: LearnResult, scope: string, entries?: number) => Promise<void>,
+  log: (result: LearnResult, kind: EditLoop["kind"], scope: string, entries?: number) => Promise<void>,
 ): Promise<{ outcome: EditsOutcome; rows: number; tried?: string }> {
   const { now, clock, db } = deps;
   let rows = 0;
   let key: string | null = null;
   const refused = async (reason: LearnReason, code?: string) => {
-    await log({ outcome: "skipped", reason, ...(code ? { code } : {}) }, scope);
+    await log({ outcome: "skipped", reason, ...(code ? { code } : {}) }, loop.kind, scope);
     return { outcome: { scope, outcome: "refused" as const, reason, ...(code ? { code } : {}) }, rows, ...(key && TRIED_AGAIN_REFUSES(reason) ? { tried: key } : {}) };
   };
   const pointer = pointers.scopes[scope];
@@ -269,6 +270,6 @@ async function learnScope(
   const evidence = kept.map((p) => p.id);
   const result = await proposeLearnedRules(ctx, scope, { op: inUse.rules.length ? "replace" : "add", ...got }, evidence, { basedOn: pointer?.v ?? 0, now, db });
   if (!result.ok) return refused(result.reason, result.code);
-  await log({ outcome: "learned", via: "edits" }, scope, evidence.length);
+  await log({ outcome: "learned", via: "edits" }, loop.kind, scope, evidence.length);
   return { outcome: { scope, outcome: "learned", v: result.v }, rows, ...(deps.tried?.[scope] ? { tried: "" } : {}) };
 }

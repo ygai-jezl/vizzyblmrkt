@@ -192,6 +192,8 @@ export interface HelpBodyProps {
   slidesExport?: boolean;
   /** A deck is written in one of the brand's languages, picked when it is made (isRaiseDeckLanguagesEnabled(), a server switch: the drawer gets it from the admin shell). */
   deckLanguages?: boolean;
+  /** A deck keeps a 1 and a 3 minute pitch script on its Talk track tab (isRaiseScriptsEnabled(), a server switch: the drawer gets it from the admin shell). */
+  pitchScripts?: boolean;
   /** Admins paste a list on People (isPasteEnabled(), a server switch: the drawer gets it from the admin shell). */
   paste?: boolean;
   /** A list can be pasted into Ask Vizzy too (isVizzyPasteEnabled(), a server switch: the drawer gets it from the admin shell). */

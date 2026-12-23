@@ -29,13 +29,13 @@ describe("pitch scripts from a read of the same deck version", () => {
     const next = acmeView({ version: 2, scripts: [view(stored(3))], canScript: true });
     const r = withScriptsFrom(onPage, next);
     expect(r.scripts?.map((s) => s.minutes)).toEqual([3]);
-    expect(r.slides[0].headline).toBe("An unsaved headline");
+    expect(r.slides[0]?.headline).toBe("An unsaved headline");
   });
 
   it("takes a script written again over the old one", () => {
     const prev = acmeView({ version: 2, scripts: [view(stored(1))], canScript: true });
     const next = acmeView({ version: 2, scripts: [view(stored(1, "2026-11-27T09:00:00.000Z"))], canScript: true });
-    expect(withScriptsFrom(prev, next).scripts?.[0].at).toBe("2026-11-27T09:00:00.000Z");
+    expect(withScriptsFrom(prev, next).scripts?.[0]?.at).toBe("2026-11-27T09:00:00.000Z");
   });
 
   it("gives the same view back when nothing changed, so the page doesn't draw again", () => {

@@ -62,8 +62,8 @@ describe("listing closed pull requests", () => {
       belowReserve: false,
       slowDownUntil: null,
       pulls: [
-        { number: 512, title: "fix(work): the list", headRef: "feat/thing-512", headInRepo: true, base: "main", createdAt: "2027-05-05T09:00:00.000Z", mergedAt: "2027-05-05T10:00:00.000Z", mergeCommit: "c".repeat(40), updatedAt: "2027-05-05T10:00:00.000Z" },
-        { number: 513, title: "Pull request 513", headRef: "feat/x", headInRepo: false, base: "main", createdAt: "2027-05-05T09:00:00.000Z", mergedAt: "2027-05-05T10:00:00.000Z", mergeCommit: "c".repeat(40), updatedAt: "2027-05-05T10:00:00.000Z" },
+        { number: 512, title: "fix(work): the list", headRef: "feat/thing-512", headInRepo: true, headSha: "b".repeat(40), base: "main", createdAt: "2027-05-05T09:00:00.000Z", mergedAt: "2027-05-05T10:00:00.000Z", mergeCommit: "c".repeat(40), updatedAt: "2027-05-05T10:00:00.000Z" },
+        { number: 513, title: "Pull request 513", headRef: "feat/x", headInRepo: false, headSha: null, base: "main", createdAt: "2027-05-05T09:00:00.000Z", mergedAt: "2027-05-05T10:00:00.000Z", mergeCommit: "c".repeat(40), updatedAt: "2027-05-05T10:00:00.000Z" },
       ],
     });
     const kept = JSON.stringify(r);

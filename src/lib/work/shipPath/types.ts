@@ -8,9 +8,10 @@ import { DaySchema, DELIVERY_MOMENTS, DeliveryDetailSchema, EntryShipSchema, Org
  * repo, in the region its tasks are kept in, written at most once a day by the run in the scheduled
  * tick (./run.ts) through src/lib/tenant/workShipPaths.ts.
  *
- * It holds kinds of step, branch names, the places logged steps name, check names, counts and
- * times, with the ids of the tasks they come from: never a title, a person or anyone's words. The
- * path informs people and their coding agents. It never does, approves or holds up a step.
+ * It holds the repo's name, kinds of step, branch names, the places logged steps name, check names,
+ * counts and times, with the pull request numbers and the ids of the tasks and Log rows they come
+ * from: never a title, a person or anyone's words. The path informs people and their coding agents.
+ * It never does, approves or holds up a step.
  */
 
 export const SHIP_LIMITS = {

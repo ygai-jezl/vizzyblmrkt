@@ -31,18 +31,30 @@ export interface ShipPromotion {
 const WORK_HEAD = /^(?:feat|feature|features|fix|bugfix|hotfix|chore|docs?|refactor|tests?|ci|build|perf|style|revert|dependabot|renovate)[/_-]/i;
 /** A head cut to carry a branch on. */
 const PROMOTION_HEAD = /^(?:promote|promotion|release|releases|deploy)\//i;
+/** What a copy of a branch adds to its name: a date, a number, a letter, or what it is for ("sync-main", "dev-to-main-2"). */
+const COPY_WORD = /^(?:\d+|[a-z]|promote|promotion|releases?|deploy|sync|merge|back|update|into|to|from)$/;
+/** Branches work ends on, by their usual names. */
+const LAST_BRANCH = /^(?:main|master|prod|production|live)$/i;
 
-const holds = (head: string, branch: string): boolean => {
-  const i = `/${head}/`.replace(/[_.-]/g, "/").toLowerCase();
-  return i.includes(`/${branch.replace(/[_.-]/g, "/").toLowerCase()}/`);
-};
+const wordsOf = (branch: string): string[] => branch.toLowerCase().split(/[/_.-]+/).filter(Boolean);
+
+/** Whether a head is a copy of this branch cut to merge into `base`: "claude/main-nav-redesign" is a piece of work that only shares a word with main. */
+function copies(head: string, branch: string, base: string): boolean {
+  const words = wordsOf(head);
+  const own = wordsOf(branch);
+  const at = words.findIndex((_, i) => own.every((w, j) => words[i + j] === w));
+  if (at < 0) return false;
+  const into = new Set(wordsOf(base));
+  return PROMOTION_HEAD.test(head) || [...words.slice(0, at), ...words.slice(at + own.length)].every((w) => COPY_WORD.test(w) || into.has(w));
+}
 
 /**
  * The merges that carried a branch on: its own head merged into another branch (dev into main), a
  * copy of it cut to be merged (promote/dev-2026-12-24), or a release/ or promote/ head, which
- * carries the branch most work merges into. A pair that more often goes the other way, or as often
- * and away from the branch most work merges into, is a branch brought up to date (main back into
- * dev), and is left out.
+ * carries the branch most work merges into, and its own fixes too once some were merged into it
+ * (release/1.4). Where two branches merge into each other, one way is a branch brought up to date
+ * (main back into dev) and is left out: two of three say which way work goes, the way with more
+ * merges, the one away from the branch more work merges into, and the one into main or production.
  */
 export function promotionsOf(pulls: readonly ShipPull[]): ShipPromotion[] {
   const merges = new Map<number, ShipPull & { headRef: string; base: string; mergedAt: string }>();
@@ -55,27 +67,33 @@ export function promotionsOf(pulls: readonly ShipPull[]): ShipPromotion[] {
     // A stacked feature branch is the base of the ones on top of it, and still a piece of work.
     if (WORK_HEAD.test(p.headRef)) return null;
     if (bases.has(p.headRef)) return p.headRef;
-    return [...bases].filter((b) => b !== p.base && holds(p.headRef, b)).sort((a, b) => b.length - a.length || a.localeCompare(b))[0] ?? null;
+    return [...bases].filter((b) => b !== p.base && copies(p.headRef, b, p.base)).sort((a, b) => b.length - a.length || a.localeCompare(b))[0] ?? null;
   };
   /** Merges of work itself into each branch. */
   const work = new Map<string, number>();
   for (const p of merges.values()) if (!named(p) && !PROMOTION_HEAD.test(p.headRef)) work.set(p.base, (work.get(p.base) ?? 0) + 1);
-  const busiest = (not: string): string | null => [...work].filter(([b]) => b !== not).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? null;
+  const busiest = (not: string): string | null => [...work].filter(([b]) => b !== not && !PROMOTION_HEAD.test(b)).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? null;
 
   const out: ShipPromotion[] = [];
   const pairs = new Map<string, number>();
   const pair = (from: string, into: string) => `${from} ${into}`;
   for (const p of merges.values()) {
-    const from = named(p) ?? (PROMOTION_HEAD.test(p.headRef) ? busiest(p.base) : null);
-    if (from === null) continue;
-    out.push({ pr: p.number, from, into: p.base, at: p.mergedAt, cut: from === p.headRef ? p.mergedAt : (p.createdAt ?? p.mergedAt) });
-    pairs.set(pair(from, p.base), (pairs.get(pair(from, p.base)) ?? 0) + 1);
+    const own = named(p);
+    const carried = PROMOTION_HEAD.test(p.headRef) && (own === null || own === p.headRef) ? busiest(p.base) : null;
+    for (const from of new Set([own, carried])) {
+      if (from === null) continue;
+      out.push({ pr: p.number, from, into: p.base, at: p.mergedAt, cut: from === p.headRef ? p.mergedAt : (p.createdAt ?? p.mergedAt) });
+      pairs.set(pair(from, p.base), (pairs.get(pair(from, p.base)) ?? 0) + 1);
+    }
   }
   return out
     .filter((p) => {
-      const there = pairs.get(pair(p.from, p.into))!;
       const back = pairs.get(pair(p.into, p.from)) ?? 0;
-      return there > back || (there === back && (work.get(p.from) ?? 0) >= (work.get(p.into) ?? 0));
+      if (back === 0) return true;
+      const there = pairs.get(pair(p.from, p.into))!;
+      const last = Number(LAST_BRANCH.test(p.into)) - Number(LAST_BRANCH.test(p.from));
+      const votes = Math.sign(there - back) + Math.sign((work.get(p.from) ?? 0) - (work.get(p.into) ?? 0)) + last;
+      return votes > 0 || (votes === 0 && there >= back);
     })
     .sort((a, b) => a.at.localeCompare(b.at) || a.pr - b.pr);
 }

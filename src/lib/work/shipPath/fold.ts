@@ -61,7 +61,7 @@ export function foldShipPath(was: ShipPathDoc | null, read: ShipRepoRead): ShipP
     repo: read.repo.repo.trim(),
     tasks,
     checks,
-    path: stays ? was.path : read.followed ? shipPath(tasks, checks) : shipPath(tasks.map(loggedOnly)),
+    path: stays ? was.path : read.followed ? shipPath(tasks, checks, github?.ok ? github.from : null) : shipPath(tasks.map(loggedOnly)),
     pathAt: stays ? was.pathAt : read.now,
     foldedDay: was !== null && was.foldedDay > read.day ? was.foldedDay : read.day,
     github:

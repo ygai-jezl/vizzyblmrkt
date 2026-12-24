@@ -571,6 +571,8 @@ export interface ClosedPull {
   headRef: string | null;
   /** Whether the head branch is in this repository: false for a fork, or one whose fork is gone. */
   headInRepo: boolean;
+  /** Its newest commit, which GitHub ran its checks on. */
+  headSha: string | null;
   base: string | null;
   createdAt: string | null;
   mergedAt: string | null;
@@ -696,7 +698,7 @@ function closedPullOf(v: unknown): ClosedPull | null {
     merged_at?: unknown;
     merge_commit_sha?: unknown;
     updated_at?: unknown;
-    head?: { ref?: unknown; repo?: { id?: unknown } | null } | null;
+    head?: { ref?: unknown; sha?: unknown; repo?: { id?: unknown } | null } | null;
     base?: { ref?: unknown; repo?: { id?: unknown } | null } | null;
   };
   if (typeof b.number !== "number" || !Number.isInteger(b.number) || b.number <= 0) return null;
@@ -709,6 +711,7 @@ function closedPullOf(v: unknown): ClosedPull | null {
     title: oneLineTitle(b.title),
     headRef,
     headInRepo: typeof headRepo === "number" && headRepo === baseRepo,
+    headSha: shaOf(b.head?.sha),
     base: typeof b.base?.ref === "string" && b.base.ref.length <= MAX_BASE ? b.base.ref : null,
     createdAt: isoOf(b.created_at),
     mergedAt,

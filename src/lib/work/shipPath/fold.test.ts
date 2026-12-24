@@ -46,6 +46,13 @@ describe("a run laid over a repo's document", () => {
     expect(after.tasks).toHaveLength(5);
   });
 
+  it("counts a promotion only among the merges GitHub's listing goes back to", () => {
+    // It starts after tasks 1 and 2 merged: whether they were promoted isn't in it.
+    const late = pulls.filter((p) => p.mergedAt! > at(25));
+    const d = foldShipPath(null, read({ github: { ok: true, pulls: late, from: at(25), checks: [] } }));
+    expect(d.path!.steps.map((s) => `${s.kind} ${s.seen}/${s.of}`)).toEqual(["pull_request 4/4", "merged 4/4", "promoted 2/2"]);
+  });
+
   it("keeps the last check names when they weren't read in full", () => {
     const first = foldShipPath(null, read());
     const d = foldShipPath(first, read({ github: { ok: true, pulls, from: null, checks: null }, now: LATER }));

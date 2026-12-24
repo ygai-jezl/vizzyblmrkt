@@ -17,8 +17,8 @@ import { SHIP_LIMITS, type ShipBranchChecks, type ShipGithubWhy, type ShipRepo }
  *    each was opened and merged, and from which branch into which. No title, author or description
  *    goes further than the reader.
  * 2. Where work merges into two branches or more, the names of the checks and commit statuses on
- *    the 3 newest merges into each of up to 3 of them: the ones only one branch runs, such as a
- *    deploy, are kept.
+ *    3 of the newest merges into each of up to 3 of them. Kept for a branch: the ones that ran on
+ *    most of its merges and on none of the others', such as a deploy.
  *
  * The delivery line shares the installation's hourly limit, so the read ends at the first answer
  * under LOOP_RULES.repoReserve requests left, a slow down or the deadline. A first page that wasn't
@@ -107,25 +107,32 @@ export async function readShipGithub(run: AccessRun, input: ShipGithubInput, dep
     const pulls = listed.pulls.map((p): ShipPull => ({ number: p.number, headRef: p.headRef, headInRepo: p.headInRepo, base: p.base, createdAt: p.createdAt, mergedAt: p.mergedAt }));
 
     const commit = new Map(listed.pulls.flatMap((p) => (p.mergeCommit ? [[p.number, p.mergeCommit] as const] : [])));
-    const branches = branchesOf(pulls).slice(0, SHIP_LIMITS.branches);
+    // Where a merge is the head of another pull request, as dev's newest is when it is promoted, that
+    // one's checks ran on it too: what it ran says which checks its branch may run, not that it does.
+    const heads = new Set(listed.pulls.flatMap((p) => p.headSha ?? []));
+    const branches = branchesOf(pulls)
+      .slice(0, SHIP_LIMITS.branches)
+      .map(({ branch, merges }) => {
+        const shas = merges.flatMap((n) => commit.get(n) ?? []);
+        const own = shas.filter((s) => !heads.has(s));
+        return { branch, sure: own.length > 0, shas: (own.length ? own : shas).slice(0, SHIP_GITHUB.checkMerges), ran: new Map<string, number>() };
+      });
     if (branches.length < 2) return { ok: true, pulls, from, checks: [] };
-    let stopped = listed.belowReserve || (listed.cut !== null && listed.cut !== "pages" && listed.cut !== "size");
-    const names = new Map(branches.map((b) => [b.branch, new Set<string>()]));
-    const reads = branches.flatMap((b) => b.merges.flatMap((n) => (commit.has(n) ? [{ branch: b.branch, sha: commit.get(n)! }] : [])).slice(0, SHIP_GITHUB.checkMerges));
-    await mapLimit(reads, SHIP_GITHUB.atOnce, async ({ branch, sha }) => {
+    let stopped = listed.belowReserve || (listed.cut !== null && listed.cut !== "pages" && listed.cut !== "size") || branches.some((b) => b.shas.length === 0);
+    const reads = branches.flatMap((b) => b.shas.map((sha) => ({ sha, ran: b.ran })));
+    await mapLimit(reads, SHIP_GITHUB.atOnce, async ({ sha, ran }) => {
       if (stopped) return;
       const runs = await readCheckNames(owner, name, sha, opts);
       if (runs.kind !== "ok" || runs.belowReserve) stopped = true;
-      if (runs.kind === "ok") for (const n of runs.ran) names.get(branch)!.add(n);
       if (stopped) return;
       const statuses = await readStatusContexts(owner, name, sha, opts);
       if (statuses.kind !== "ok" || statuses.belowReserve) stopped = true;
-      if (statuses.kind === "ok") for (const n of statuses.contexts) names.get(branch)!.add(n);
+      if (runs.kind === "ok" && statuses.kind === "ok") for (const n of new Set([...runs.ran, ...statuses.contexts])) ran.set(n, (ran.get(n) ?? 0) + 1);
     });
     // Read in part, a check could look as if one branch alone ran it: the last ones known are better.
     if (stopped) return { ok: true, pulls, from, checks: null };
-    const only = (b: string): string[] => [...names.get(b)!].filter((n) => branches.every((o) => o.branch === b || !names.get(o.branch)!.has(n)));
-    return { ok: true, pulls, from, checks: branches.map((b) => ({ branch: b.branch, names: only(b.branch).sort().slice(0, SHIP_LIMITS.checks) })) };
+    const only = (b: (typeof branches)[number]): string[] => (b.sure ? [...b.ran].filter(([n, times]) => times * 2 > b.shas.length && branches.every((o) => o === b || !o.ran.has(n))).map(([n]) => n) : []);
+    return { ok: true, pulls, from, checks: branches.map((b) => ({ branch: b.branch, names: only(b).sort().slice(0, SHIP_LIMITS.checks) })) };
   } catch (err) {
     // A code only: never a repo, a brand or a message that could name one.
     console.warn(`[work] how you ship's repo read failed: ${err instanceof Error ? err.name : "error"}`);

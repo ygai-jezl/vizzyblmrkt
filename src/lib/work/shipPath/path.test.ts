@@ -90,6 +90,30 @@ describe("a team with a preview and a production deploy", () => {
   });
 });
 
+describe("who usually takes a step", () => {
+  // Four merges into main, each deployed an hour later; `by` says who, for the tasks that say.
+  const who = (kind: "merged" | "deployed" | "switched_on", by: Array<"agent" | "person" | undefined>) => {
+    const tasks = by.map((b, i) => task(i + 1, [...pr(i + 1, "main", at((i + 1) * 10)), logged({ kind, where: kind === "merged" ? "main" : "production", by: b, at: at((i + 1) * 10 + 1) })], true));
+    return shipPath(tasks)!.steps.find((s) => s.kind === kind)!.who;
+  };
+
+  it("is a person for a merge, a promotion or a switch, until most Log entries say an agent did", () => {
+    expect(who("merged", [undefined, undefined, undefined, undefined])).toBe("person");
+    expect(who("switched_on", [undefined, undefined, undefined, undefined])).toBe("person");
+    // One entry that says an agent merged isn't how the team ships, and nor is a tie.
+    expect(who("merged", [undefined, "agent", undefined, undefined])).toBe("person");
+    expect(who("switched_on", ["agent", "agent", undefined, undefined])).toBe("person");
+    expect(who("merged", ["agent", "agent", "agent", undefined])).toBe("agent");
+  });
+
+  it("is no one for the rest until half of the tasks that took it say who", () => {
+    expect(who("deployed", ["agent", undefined, undefined, undefined])).toBeNull();
+    expect(who("deployed", ["agent", "agent", undefined, undefined])).toBe("agent");
+    expect(who("deployed", ["agent", "person", undefined, undefined])).toBe("person");
+    expect(who("deployed", ["person", "person", "agent", undefined])).toBe("person");
+  });
+});
+
 describe("a copy that doesn't follow pull requests", () => {
   it("learns from Log entries alone, and shows nothing it read before", () => {
     const facts = (n: number) => [
@@ -125,6 +149,18 @@ describe("the tasks a path is worked out from", () => {
     expect(shipPath(kept)!.steps.map((s) => s.kind)).toEqual(["pull_request", "merged"]);
   });
 
+  it("hold no task still being built: a preview or a test deploy comes before the merge", () => {
+    const open = (where: string) => task(9, [logged({ kind: "deployed", where, by: "agent", at: at(60) })]);
+    for (const where of ["preview", "Staging", "eu staging", "dev"]) expect(isDelivered(open(where)), where).toBe(false);
+    for (const where of ["production", "Vizzy", "stagecoach.example"]) expect(isDelivered(open(where)), where).toBe(true);
+    // A deploy that names no place may be the one that counts, on a team that never logs its merge.
+    expect(isDelivered(task(9, [logged({ kind: "deployed", at: at(60) })]))).toBe(true);
+    // Six open pull requests with a preview each would make production look rare, and Next would go quiet.
+    const done = [1, 2, 3, 4, 5].map((n) => task(n, [logged({ kind: "deployed", where: "preview", by: "agent", at: at(n * 10 - 1) }), ...pr(n, "main", at(n * 10)), logged({ kind: "deployed", where: "production", by: "person", at: at(n * 10 + 5) })]));
+    const building = [6, 7, 8, 9, 10, 11].map((n) => task(n, [logged({ kind: "deployed", where: "preview", by: "agent", at: at(40 + n) })]));
+    expect(shipPath(keepTasks([...done, ...building]))).toEqual(shipPath(keepTasks(done)));
+  });
+
   it("keep a few with no merge yet beside them, and count none of those", () => {
     const waiting = Array.from({ length: 15 }, (_, i) => task(40 + i, [logged({ kind: "pushed", by: "agent", at: at(100 + i) })]));
     const tasks = [...waiting, task(1, pr(1, "main", at(1))), task(2, pr(2, "main", at(2)))];
@@ -132,6 +168,28 @@ describe("the tasks a path is worked out from", () => {
     expect(kept).toHaveLength(2 + SHIP_LIMITS.waiting);
     expect(kept.filter(isDelivered)).toHaveLength(2);
     expect(shipPath(kept)).toMatchObject({ tasks: 2, steps: [{ kind: "pull_request" }, { kind: "merged" }] });
+  });
+});
+
+describe("what the path doesn't know", () => {
+  it("isn't counted: a merge from before GitHub's listing starts may have been promoted by one it doesn't hold", () => {
+    const promo = (n: number): ShipFact => ({ kind: "promoted", where: "main", head: "dev", at: at(n * 10 + 2), by: null, from: "github", pr: 200 + n });
+    const tasks = [1, 2, 3, 4, 5, 6].map((n) => task(n, [...pr(n, "dev", at(n * 10)), ...(n > 4 ? [promo(n)] : [])]));
+    const seen = (from: string | null) => shipPath(tasks, [], from)!.steps.map((s) => `${s.kind} ${s.seen}/${s.of}`);
+    expect(seen(at(45))).toEqual(["pull_request 6/6", "merged 6/6", "promoted 2/2"]);
+    // A whole listing holds every promotion there was: four tasks of six went without one.
+    expect(seen(null)).toEqual(["pull_request 6/6", "merged 6/6", "promoted 2/6"]);
+  });
+
+  it("isn't said: a deploy or a switch that names no place may be anywhere, so it times nothing to the people who use it", () => {
+    const end = (kind: "deployed" | "switched_on" | "released", where?: string) => shipPath([1, 2].map((n) => task(n, [...pr(n, "main", at(n * 10)), logged({ kind, where, at: at(n * 10 + 5) })])))!.toEnd;
+    for (const kind of ["deployed", "switched_on"] as const) {
+      expect(end(kind), kind).toBeNull();
+      expect(end(kind, "staging"), kind).toBeNull();
+      expect(end(kind, "production"), kind).toEqual({ hours: 5, tasks: 2, branch: null });
+    }
+    // A release is for the people who use it wherever it goes.
+    expect(end("released")).toEqual({ hours: 5, tasks: 2, branch: null });
   });
 });
 
@@ -245,7 +303,8 @@ describe("what a task's own line and Log rows say", () => {
   });
   const lineOf = (prs: DeliveryPr[], over: Partial<WorkDelivery> = {}): WorkDelivery => ({ prs, switches: [], onForUsersAt: null, onForUsersObserved: false, offForUsersAt: null, forSomeBrands: false, step: "merged", ...over });
   const SWITCH: TypedLink = { kind: "switch", name: "SHARED_NOTEBOOKS_ENABLED" };
-  const facts = (typedLinks: TypedLink[], delivery: WorkDelivery | null) => deliveryFacts({ typedLinks, delivery } as Pick<WorkTask, "typedLinks" | "delivery">, REPO).map((f) => [f.kind, f.pr ?? null, f.where, f.at, f.by, f.here ?? false]);
+  const OK = { by: "uid_nina", at: at(0) };
+  const facts = (typedLinks: TypedLink[], delivery: WorkDelivery | null, agentCanBuild: WorkTask["agentCanBuild"] = OK) => deliveryFacts({ typedLinks, delivery, agentCanBuild }, REPO).map((f) => [f.kind, f.pr ?? null, f.where, f.at, f.by, f.here ?? false]);
   const HERE = { state: "here" as const, since: at(3), comparedWith: SHA };
 
   it("reads merged pull requests of this repo alone, and never when their code first showed as here", () => {
@@ -261,6 +320,12 @@ describe("what a task's own line and Log rows say", () => {
     expect(facts([a], null)).toEqual([]);
     // One taken off the task since the line was written.
     expect(facts([b], lineOf([onLine(a)]))).toEqual([]);
+  });
+
+  it("says an agent opened a pull request only where a person said one can build the task: people write its line too", () => {
+    const a = link(1);
+    const opened = (stamped: boolean, can: WorkTask["agentCanBuild"]) => facts([a], lineOf([onLine(a, { stamped })]), can)[0]![4];
+    expect([opened(true, OK), opened(true, null), opened(false, OK)]).toEqual(["agent", null, null]);
   });
 
   it("reads a switch on for users only for a task that names one, with its time only when Work saw it go on", () => {
@@ -303,6 +368,15 @@ describe("what comes next for one task", () => {
   it("is nothing once a task with no switch is here: a step few tasks take isn't said", () => {
     expect(path.steps.some((s) => s.where === "vizzy")).toBe(true);
     expect(next([...merged, promoted, here(300, null)])).toBeNull();
+  });
+
+  it("is never a switch for a task that names none, however many others turned one on", () => {
+    const flips = [1, 2, 3, 4].map((n) => task(n, [...pr(n, "main", at(n * 10)), logged({ kind: "switched_on", where: "production", by: "person", at: at(n * 10 + 5) })], n > 1));
+    const p = shipPath(flips)!;
+    // Task 1 names no switch and says it turned one on, so it counts with the three that name theirs.
+    expect(p.steps.at(-1)).toMatchObject({ kind: "switched_on", where: "production", seen: 4, of: 4 });
+    expect(nextShipStep(p, { switches: true, facts: pr(9, "main", at(90)) })).toMatchObject({ kind: "switched_on" });
+    expect(nextShipStep(p, { switches: false, facts: pr(9, "main", at(90)) })).toBeNull();
   });
 
   it("starts again from the newest merge: an earlier pull request's steps were its own", () => {

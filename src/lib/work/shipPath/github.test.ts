@@ -116,7 +116,8 @@ beforeEach(() => {
     ],
     ran: new Map<string, { runs?: Array<[string, string]>; contexts?: string[] }>([
       [sha(14), { runs: [...checks, ["Release build", "success"]], contexts: ["deploy/production"] }],
-      [sha(12), { runs: [...checks, ["Release build", "success"]] }],
+      // A name on one of a branch's merges alone is an odd day, never what the branch runs.
+      [sha(12), { runs: [...checks, ["Release build", "success"], ["Try the new runner", "success"]], contexts: ["deploy/production"] }],
       // The release job is in the workflow for dev too, and GitHub skips it there.
       ...[13, 11, 10].map((n): [string, { runs: Array<[string, string]> }] => [sha(n), { runs: [...checks, ["Release build", "skipped"]] }]),
     ]),
@@ -147,6 +148,26 @@ describe("reading how a repo ships", () => {
       ],
     });
     expect(JSON.stringify(r)).not.toMatch(/Secret|sam-example/);
+  });
+
+  it("never takes a promotion's own checks for the ones its source branch runs", async () => {
+    // dev's newest merge is the head of the promotion that carries it, so GitHub ran main's checks on it too.
+    const promoted = (n: number, head: number) => merged(n, `promote/dev-${n}`, "main", `2026-11-24T${n}:00:00Z`, { head: { ref: `promote/dev-${n}`, sha: sha(head), repo: { id: 101 } } });
+    const work = (n: number) => merged(n, `feat/${n}`, "dev", `2026-11-2${n - 9}T10:00:00Z`);
+    const ran = (n: number, ...names: string[]): [string, { runs: Array<[string, string]> }] => [sha(n), { runs: ["Unit tests", ...names].map((name) => [name, "success"]) }];
+    gh.pages = [[promoted(21, 13), promoted(20, 12), work(13), work(12), work(11), work(10)]];
+    gh.ran = new Map([ran(21, "Release build"), ran(20, "Release build"), ran(13, "Try dev", "Promotion checks"), ran(12, "Try dev", "Promotion checks"), ran(11, "Try dev"), ran(10, "Try dev")]);
+    expect(await read()).toMatchObject({ ok: true, checks: [{ branch: "dev", names: ["Try dev"] }, { branch: "main", names: ["Release build"] }] });
+    expect(gh.calls.filter((c) => c.includes(`/commits/${sha(13)}/`) || c.includes(`/commits/${sha(12)}/`))).toEqual([]);
+
+    // With every merge into dev promoted by itself, what they ran only says what isn't main's alone.
+    gh.pages = [[promoted(21, 13), promoted(20, 12), work(13), work(12)]];
+    expect(await read()).toMatchObject({ ok: true, checks: [{ branch: "dev", names: [] }, { branch: "main", names: ["Release build"] }] });
+  });
+
+  it("leaves the checks as they were when a branch has no merge commit to read", async () => {
+    gh.pages = [[merged(14, "promote/dev-2", "main", "2026-11-24T12:00:00Z", { merge_commit_sha: null }), merged(13, "feat/c", "dev", "2026-11-24T10:00:00Z")]];
+    expect(await read()).toMatchObject({ ok: true, checks: null });
   });
 
   it("asks with the delivery token for the one repo, and never for code", async () => {

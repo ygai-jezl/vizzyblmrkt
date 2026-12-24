@@ -69,11 +69,12 @@ export function namesSwitch(task: Pick<WorkTask, "typedLinks">): boolean {
 
 /**
  * The steps a task's delivery line shows in one repo: each merged pull request (opened by an agent
- * when its description names the task, as Work's agent steps ask), its code in this copy, and its
+ * when a person said an agent can build the task and the description names it, as Work's agent steps
+ * ask; people write that line too, so it says nothing alone), its code in this copy, and its
  * switches on for users. When the code arrived is null: the line's own time is when it first
- * looked, and only a Log row says it saw the code arrive (arrivalFact).
+ * looked, and only a Log row says it saw the code arrive (rowFact).
  */
-export function deliveryFacts(task: Pick<WorkTask, "delivery" | "typedLinks">, repo: ShipRepo): ShipFact[] {
+export function deliveryFacts(task: Pick<WorkTask, "delivery" | "typedLinks" | "agentCanBuild">, repo: ShipRepo): ShipFact[] {
   const d = task.delivery;
   if (!d) return [];
   const key = shipRepoKey(repo);
@@ -83,7 +84,7 @@ export function deliveryFacts(task: Pick<WorkTask, "delivery" | "typedLinks">, r
   for (const p of d.prs) {
     const pr = linked.get(p.key);
     if (pr === undefined || p.state !== "merged" || p.mergedAt === null || !p.base) continue;
-    out.push({ kind: "pull_request", where: null, head: null, at: null, by: p.stamped ? "agent" : null, from: "delivery", pr });
+    out.push({ kind: "pull_request", where: null, head: null, at: null, by: p.stamped && task.agentCanBuild ? "agent" : null, from: "delivery", pr });
     out.push({ kind: "merged", where: p.base, head: null, at: p.mergedAt, by: null, from: "delivery", pr });
     if (p.here?.state === "here") out.push({ kind: "deployed", where: null, head: null, at: null, by: null, from: "delivery", here: true, pr });
   }
@@ -108,8 +109,8 @@ export function rowFact(row: WorkLogRow | ShipRow): ShipFact | null {
 /** A step's own key on its task: a day read twice, or a line read again, keeps each once. */
 export const factKey = (f: ShipFact): string => (f.row ? f.row : `${f.kind}${f.here ? "*" : ""}#${f.pr ?? ""}`);
 
-/** A task that has something past its merge, or a merge: one a path can be worked out from. */
-export const isDelivered = (t: Pick<ShipTask, "facts">): boolean => t.facts.some((f) => f.kind === "merged" || CARRIES.has(f.kind));
+/** A task with a merge, or something past one: one a path can be worked out from. A preview or a test deploy is part of building it. */
+export const isDelivered = (t: Pick<ShipTask, "facts">): boolean => t.facts.some((f) => f.kind === "merged" || (CARRIES.has(f.kind) && !(f.where !== null && NOT_USERS.test(f.where))));
 
 /** The newest steps, up to what a task keeps; ones with no time go first of all. */
 export function newestFacts(facts: ShipFact[]): ShipFact[] {
@@ -259,21 +260,34 @@ function inOrder(groups: readonly Group[]): Group[] {
   return [...groups].sort((a, b) => wins.get(b)! - wins.get(a)! || USUAL_ORDER.indexOf(a.kind) - USUAL_ORDER.indexOf(b.kind) || a.key.localeCompare(b.key));
 }
 
-/** A switch read in this copy is a step only for the tasks that name one. */
-const applies = (s: { kind: ShipStep; here: boolean }, task: Pick<ShipTask, "switches">): boolean => !(s.kind === "switched_on" && s.here) || task.switches;
+/** A switch is a step only for the tasks that name one, or say they turned one on. */
+const applies = (s: { kind: ShipStep }, task: Pick<ShipTask, "switches" | "facts">): boolean => s.kind !== "switched_on" || task.switches || task.facts.some((f) => f.kind === "switched_on");
 
 /** Whether a task like this one usually takes the step: half of the tasks that got that far did, or it is the switch it waits for. */
-const usual = (s: Pick<ShipPathStep, "kind" | "here" | "seen" | "of">, task: Pick<ShipTask, "switches">): boolean =>
+const usual = (s: Pick<ShipPathStep, "kind" | "here" | "seen" | "of">, task: Pick<ShipTask, "switches" | "facts">): boolean =>
   applies(s, task) && ((s.kind === "switched_on" && s.here) || s.seen * 2 >= s.of);
 
-/** A step that puts work in front of the people who use it. */
-const reachesUsers = (s: Pick<ShipPathStep, "kind" | "where">): boolean => CARRIES.has(s.kind) && s.kind !== "promoted" && !(s.where !== null && NOT_USERS.test(s.where));
+/** A step that puts work in front of the people who use it. A logged deploy or switch that names no place may be anywhere, so it says nothing of them. */
+const reachesUsers = (s: Pick<ShipPathStep, "kind" | "where" | "here">): boolean =>
+  CARRIES.has(s.kind) && s.kind !== "promoted" && (s.where === null ? s.here || s.kind === "published" || s.kind === "released" : !NOT_USERS.test(s.where));
+
+/**
+ * Who usually takes a step. A merge, a promotion or a switch is a person's on every task that
+ * doesn't say otherwise; for the rest, no one is named until half of the tasks that took it say who.
+ */
+function whoTakes(g: Group): ShipBy | null {
+  const said = [...g.tasks.values()].map((own) => own.filter((s) => s.by !== null).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0]?.by ?? (PEOPLE_TAKE.has(g.kind) ? "person" : null));
+  const agents = said.filter((by) => by === "agent").length;
+  const people = said.filter((by) => by === "person").length;
+  return (agents + people) * 2 < said.length ? null : agents > people ? "agent" : "person";
+}
 
 /**
  * The path of one repo's kept tasks, or null while no step was taken by 2 of them. `checks` are the
- * ones only one branch runs, shown on the step into that branch.
+ * ones only one branch runs, shown on the step into that branch. `from` is when GitHub's listing
+ * starts, null for a whole one: whether an older merge was promoted isn't known, so it isn't counted.
  */
-export function shipPath(kept: readonly ShipTask[], checks: readonly ShipBranchChecks[] = []): ShipPath | null {
+export function shipPath(kept: readonly ShipTask[], checks: readonly ShipBranchChecks[] = [], from: string | null = null): ShipPath | null {
   const tasks = kept.filter(isDelivered).slice(0, SHIP_LIMITS.tasks);
   if (tasks.length < SHIP_LIMITS.minTasks) return null;
   const took = tasks.map((t) => taken(t.facts));
@@ -295,9 +309,8 @@ export function shipPath(kept: readonly ShipTask[], checks: readonly ShipBranchC
     // The tasks that got far enough to: the ones that took it, and the ones whose work was in before
     // the last that did. One merged since is still on its way, and says nothing about the step.
     const lastIn = Math.max(...[...g.tasks].map(([i, own]) => inBy(i, times(own).at(-1))));
-    const of = tasks.filter((t, i) => g.tasks.has(i) || (applies(g, t) && inBy(i) < lastIn)).length;
-    const votes = [...g.tasks.values()].flatMap((own) => own.filter((s) => s.by !== null).sort((a, b) => (b.at ?? 0) - (a.at ?? 0))[0]?.by ?? []);
-    const people = votes.filter((v) => v === "person").length;
+    const unknown = (i: number): boolean => g.kind === "promoted" && from !== null && inBy(i) < Date.parse(from);
+    const of = tasks.filter((t, i) => g.tasks.has(i) || (applies(g, t) && inBy(i) < lastIn && !unknown(i))).length;
     const waits = [...g.tasks].flatMap(([i, own]) => {
       const mine = times(own).at(-1);
       if (mine === undefined) return [];
@@ -315,7 +328,7 @@ export function shipPath(kept: readonly ShipTask[], checks: readonly ShipBranchC
       here: g.here,
       seen: g.tasks.size,
       of,
-      who: votes.length > 0 ? (people * 2 >= votes.length ? "person" : "agent") : PEOPLE_TAKE.has(g.kind) ? "person" : null,
+      who: whoTakes(g),
       waitHours: wait === null ? null : hours(wait),
       checks: g.kind === "merged" || g.kind === "promoted" ? (checks.find((c) => c.branch === where)?.names ?? []) : [],
     };

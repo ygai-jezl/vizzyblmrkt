@@ -18,6 +18,7 @@ import { AGENT_SESSION_ID, type HookEnv } from "./state.js";
  * | UserPromptSubmit | `status` `working`, from a process of its own; it prints nothing |
  * | Notification | `status`: `waiting` (idle), or `needs_you` (a permission or a question); never the notification's words |
  * | StopFailure | `status` `failed` |
+ * | PreToolUse, Work's tools only | nothing: from 0.8.0 it prints the call with this chat's Work session added |
  *
  * A status goes only when it changed since the last one Work took.
  *
@@ -30,7 +31,7 @@ import { AGENT_SESSION_ID, type HookEnv } from "./state.js";
 
 export const EVENT_VERSION = 1;
 
-export const HOOK_EVENTS = ["start", "stop", "precompact", "compact", "end", "prompt", "notify", "failure", "flush", "status"] as const;
+export const HOOK_EVENTS = ["start", "stop", "precompact", "compact", "end", "prompt", "notify", "failure", "tool", "flush", "status"] as const;
 export type HookEventName = (typeof HOOK_EVENTS)[number];
 
 /** What a chat is doing now, as Work keeps it: its kind, and why for a few. */
@@ -145,6 +146,46 @@ export function parseHookInput(text: string): HookInput | null {
     reason: oneOf(o.reason, END_REASONS) ?? (typeof o.reason === "string" ? "other" : undefined),
     notificationType: typeof o.notification_type === "string" && /^[a-z_]{1,40}$/.test(o.notification_type) ? o.notification_type : undefined,
   };
+}
+
+/** Work's tools in Claude Code, under the name Work keys' lines give the server: the only calls the hook reads. */
+export const WORK_TOOLS_MATCHER = "mcp__yougrow-work__.*";
+const WORK_TOOL = /^mcp__yougrow-work__[A-Za-z0-9_-]{1,100}$/;
+
+/** A Work tool's call as PreToolUse hands it over: the chat, and the tool's whole input. */
+export interface WorkToolCall {
+  sessionId: string;
+  tool: string;
+  input: Record<string, unknown>;
+}
+
+/** The call when it is one of Work's tools and names no session, else null: another tool's input is never looked at. */
+export function parseWorkToolCall(text: string): WorkToolCall | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  const sessionId = str(o.session_id);
+  const tool = str(o.tool_name);
+  if (!sessionId || !AGENT_SESSION_ID.test(sessionId) || !tool || !WORK_TOOL.test(tool)) return null;
+  const input = o.tool_input;
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  const given = (input as Record<string, unknown>).session;
+  // Work reads an empty session as none. Anything else is the agent's own, and stays.
+  return given === undefined || given === null || given === "" ? { sessionId, tool, input: input as Record<string, unknown> } : null;
+}
+
+/**
+ * What PreToolUse prints to add the session. Claude Code replaces the whole input with
+ * `updatedInput`, so every other field goes back as it came. It names no permission decision, so
+ * the person's own permissions decide the call as they would have: `allow` would skip their prompt.
+ */
+export function toolOutput(input: Record<string, unknown>, session: string): string {
+  return JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: { ...input, session } } });
 }
 
 /** The status a Notification sends, or null for a type the hook leaves alone. */

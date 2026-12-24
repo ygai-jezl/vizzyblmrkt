@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { forgetKey, isWorkKey, readSavedKey, saveKey, STORE_WORDS, storesFor, type Runner } from "./keychain.js";
+import { WORK_TOOLS_MATCHER } from "./events.js";
 import { copyOrigin, type Requester } from "./run.js";
 import { ensureDir, HOOK_PACKAGE, HOOK_VERSION, pathsFor, readConfig, writeConfig, writeFileAtomic, type HookApp, type HookEnv, type HookPaths, type KeyStoreKind } from "./state.js";
 
@@ -12,7 +13,7 @@ import { ensureDir, HOOK_PACKAGE, HOOK_VERSION, pathsFor, readConfig, writeConfi
  * 1. checks the key in `YOUGROW_WORK_KEY` with this copy of YouGrow (`GET /api/v2/work/me`), or,
  *    when it isn't set, the key an earlier install saved for the same copy, so the line that
  *    updates the hook needs no new key;
- * 2. shows the eight entries it adds to their own `~/.claude/settings.json`, and asks;
+ * 2. shows the nine entries it adds to their own `~/.claude/settings.json`, and asks;
  * 3. copies the hook's modules to `~/.yougrow/hook/<version>/` and writes `~/.yougrow/work-hook.mjs`,
  *    the file Claude Code runs, so no event waits on npx or the network to start;
  * 4. saves the key in the system keychain, or `~/.yougrow/work-key` readable only by them;
@@ -31,7 +32,7 @@ import { ensureDir, HOOK_PACKAGE, HOOK_VERSION, pathsFor, readConfig, writeConfi
 export const HOOK_COMMAND_MARK = ".yougrow/work-hook.mjs";
 const LAUNCH = 'node "$HOME/.yougrow/work-hook.mjs"';
 
-export type ClaudeEvent = "SessionStart" | "Stop" | "PreCompact" | "PostCompact" | "SessionEnd" | "UserPromptSubmit" | "Notification" | "StopFailure";
+export type ClaudeEvent = "SessionStart" | "Stop" | "PreCompact" | "PostCompact" | "SessionEnd" | "UserPromptSubmit" | "Notification" | "StopFailure" | "PreToolUse";
 
 /** The notification types whose status Work keeps: Claude Code runs the hook for these alone. */
 export const NOTIFICATION_MATCHER = "permission_prompt|idle_prompt|elicitation_dialog";
@@ -42,9 +43,10 @@ export interface HookEntry {
 }
 
 /**
- * The eight entries, as plan section 6b lists them: SessionStart, PreCompact and SessionEnd wait a
+ * The nine entries, as plan section 6b lists them: SessionStart, PreCompact and SessionEnd wait a
  * few seconds; Stop and PostCompact run in the background; and from 0.6.1 UserPromptSubmit,
- * Notification and StopFailure, for what the chat is doing now, run in the background too.
+ * Notification and StopFailure, for what the chat is doing now, run in the background too. From
+ * 0.8.0 PreToolUse, for Work's own tools alone, waits, as it hands the call back.
  */
 export function hookEntries(o: { cloud?: boolean } = {}): Record<ClaudeEvent, HookEntry> {
   const command = (event: string) => (o.cloud ? `npx -y ${HOOK_PACKAGE}@${HOOK_VERSION} work-hook run ${event}` : `${LAUNCH} ${event}`);
@@ -58,6 +60,7 @@ export function hookEntries(o: { cloud?: boolean } = {}): Record<ClaudeEvent, Ho
     UserPromptSubmit: { hooks: [{ type: "command", command: command("prompt"), async: true }] },
     Notification: { matcher: NOTIFICATION_MATCHER, hooks: [{ type: "command", command: command("notify"), async: true }] },
     StopFailure: { hooks: [{ type: "command", command: command("failure"), async: true }] },
+    PreToolUse: { matcher: WORK_TOOLS_MATCHER, hooks: [{ type: "command", command: command("tool"), timeout: o.cloud ? 30 : 5 }] },
   };
 }
 
@@ -348,7 +351,7 @@ export async function install(o: InstallOptions, d: InstallDeps): Promise<number
   const now = d.now();
   const backup = `${read.file}.yougrow-${stamp(now)}.bak`;
   d.out("");
-  d.out(`This adds eight hooks to ${read.file}, your own Claude Code settings, beside the hooks you have${merged.replaced ? " (it replaces the ones an earlier install added)" : ""}:`);
+  d.out(`This adds nine hooks to ${read.file}, your own Claude Code settings, beside the hooks you have${merged.replaced ? " (it replaces the ones an earlier install added)" : ""}:`);
   d.out(entriesText(entries));
   d.out(read.exists ? `It keeps a copy of the file as it is now: ${backup}` : "The file isn't there yet, so it is made.");
   d.out(`The hook goes in ${d.paths.dir}, and the key in ${STORE_WORDS[o.keyStore ?? storesFor(d.platform)[0]!]}. No project's settings change.`);

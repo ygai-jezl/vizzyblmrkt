@@ -437,7 +437,7 @@ async function getTask(call: KeyToolCall, input: z.output<typeof TaskInput>): Pr
     sessions: sessions.sessions.map((f) => sessionAgentLine({ session: f.session, summary: f.summary, closing: f.closing, refs: [`#${t.ref}`] }, { timeZone: tz, today, by: sessionBy(f.session, n), person: nameOf(n)(f.session.userId) })),
     ...(sessions.more ? { moreSessions: `${sessions.more} older ${sessions.more === 1 ? "session" : "sessions"} left out.` } : {}),
     // get_task never links: it only says how, when this call's session has no task yet.
-    ...(call.sessionState?.session && !call.sessionState.session.linkedAny ? { thisSession: SESSION_AGENT_LINES.notLinked(t.ref) } : {}),
+    ...(call.sessionState?.session && !call.sessionState.guessed && !call.sessionState.session.linkedAny ? { thisSession: SESSION_AGENT_LINES.notLinked(t.ref) } : {}),
     link: `/admin/work/${t.ref}`,
     ...(page.regionsDown.length ? { regionsDown: page.regionsDown.map((d) => d.name) } : {}),
   });
@@ -792,7 +792,7 @@ async function linkPull(call: KeyToolCall, input: z.output<typeof PullInput>): P
   if (full) return { ok: false, status: 409, error: "links_full", message: WORK_MESSAGES.links_full };
   if (!r.ok && r.why === "not_found") return { ok: false, status: 404, error: "not_found", message: WORK_MESSAGES.not_found };
   forgetReviewCount(scope.ctx.tenantId);
-  if (call.sessionState?.session) await notePullRequest(scope, call.sessionState.session, { provider: input.provider, repo: repo.fullPath, number: input.number }, deps);
+  if (call.sessionState?.session && !call.sessionState.guessed) await notePullRequest(scope, call.sessionState.session, { provider: input.provider, repo: repo.fullPath, number: input.number }, deps);
   const kept = r.ok ? r.task : r.task;
   return done({
     outcome: r.ok ? "linked" : "linked_already",
@@ -1247,6 +1247,16 @@ export function withSessionArg(schema: Record<string, unknown>): Record<string, 
 /** The tools whose first write about a task, from a session not linked yet, links it (decision S4). */
 const LINKING_TOOLS = new Set(["save_plan", "ask_plan_approval", "link_pull_request", "draft_decision", "add_log_entry"]);
 
+/** The tools about the session itself, to change or to read: they need its id, never a chat Work picked. */
+const OWN_SESSION_TOOLS = new Set(["link_session", "save_session_note", "get_session", "read_transcript"]);
+
+/** What a write's answer says about its session, when the call didn't name one of its key's. */
+function sessionNoticeOf(cs: Extract<CallSession, { ok: true }>): string | null {
+  if (cs.guessed && cs.session) return SESSION_AGENT_LINES.guessed(cs.session.id);
+  if (cs.unknown) return SESSION_AGENT_LINES.unknown;
+  return cs.ambiguous ? SESSION_AGENT_LINES.passSession : null;
+}
+
 /**
  * Run one tool as the key: a write needs a key that may write back now; then the list and write
  * limits; then its own first refusal, its arguments, and the tool. Every answer carries the note,
@@ -1276,19 +1286,23 @@ export async function runKeyTool(call: KeyToolCall, name: string, args: Record<s
   if (!parsed.success) return invalid(parsed.error);
   // The call's coding session: the one it names (or a REST call's X-Work-Session), else the key's only active one.
   const header = call.scope.actor.kind === "coding_agent" && call.scope.actor.session && WORK_SESSION_ID.test(call.scope.actor.session) ? call.scope.actor.session : null;
-  const cs = await callSession(call, typeof sent === "string" ? sent : header);
-  if (!cs.ok) return refuse("session_unknown", 404);
-  const sessioned: KeyToolCall = { ...call, scope: withSession(call.scope, cs.session?.id ?? null), sessionState: cs };
+  const found = await callSession(call, typeof sent === "string" ? sent : header);
+  if (!found.ok) return refuse("session_unknown", 404);
+  const cs: Extract<CallSession, { ok: true }> = found.guessed && OWN_SESSION_TOOLS.has(t.name) ? { ok: true, session: null, ambiguous: true } : found;
+  // One this key didn't record is never stamped on what the call writes, wherever the call named it.
+  const scope = cs.unknown && call.scope.actor.kind === "coding_agent" ? { ...call.scope, actor: { ...call.scope.actor, session: null } } : withSession(call.scope, cs.session?.id ?? null);
+  const sessioned: KeyToolCall = { ...call, scope, sessionState: cs };
   const r = await t.run(sessioned, parsed.data);
-  if (!r.ok) return r;
+  // A tool that needs a session, given one this key didn't record, says that rather than that it has none.
+  if (!r.ok) return cs.unknown && r.error === "no_session" ? refuse("session_unknown", 404) : r;
   const ref = (parsed.data as { ref?: unknown }).ref;
-  if (t.kind === "write" && cs.session && LINKING_TOOLS.has(t.name) && ref !== undefined) {
+  if (t.kind === "write" && cs.session && !cs.guessed && LINKING_TOOLS.has(t.name) && ref !== undefined) {
     const n = refOf(ref as number | string);
     if (n !== null) await linkByTool(sessioned.scope, cs.session, n, t.name, call.deps);
   }
   const now = nowOf(call.deps);
   const ends = isExpiringWorkKey(call.key, now) ? dayIn(call.key.expiresAt, call.scope.session.timeZone) : null;
   const notice = ends ? (isSignInConnection(call.key) ? signInEndsNotice(ends) : keyExpiresNotice(ends)) : null;
-  const passSession = t.kind === "write" && cs.ambiguous ? { sessionNotice: SESSION_AGENT_LINES.passSession } : {};
-  return { ok: true, value: { ...r.value, ...passSession, ...(notice ? { notice } : {}), note: keyNote(isWorkDeliveryEnabled()) } };
+  const sessionNotice = t.kind === "write" ? sessionNoticeOf(cs) : null;
+  return { ok: true, value: { ...r.value, ...(sessionNotice ? { sessionNotice } : {}), ...(notice ? { notice } : {}), note: keyNote(isWorkDeliveryEnabled()) } };
 }

@@ -212,7 +212,7 @@ export default function WorkDocs() {
       <P>
         A Claude Code key with <strong>{SESSION_COPY.record}</strong> ticked records each chat on its person&apos;s computer as a
         coding session on its task, through a hook in the MIT Node SDK. The npx line in the Claude Code lines above installs
-        it: <C>{claude.hookLine}</C>. It asks before it adds five hooks to the person&apos;s own <C>~/.claude/settings.json</C>,
+        it: <C>{claude.hookLine}</C>. It asks before it adds its hooks to the person&apos;s own <C>~/.claude/settings.json</C>,
         keeps the key in the system keychain, and never writes a project&apos;s settings. Whatever fails, a hook exits 0 and
         prints nothing, so it never stops a chat.
       </P>
@@ -231,7 +231,7 @@ export default function WorkDocs() {
         <li>
           <C>POST {HOOK_ROUTES.events}</C>: one event as JSON, <C>{"{v: 1, event, agentSessionId, …}"}</C>, at most{" "}
           {n(WORK_SESSION_LIMITS.eventBytes / 1000)} KB, or {n(WORK_SESSION_LIMITS.eventBytesWithSummary / 1000)} KB with a
-          summary. It answers <C>{"{session, task, context, facts, transcript}"}</C>, where <C>transcript</C> is{" "}
+          summary. It answers <C>{"{session, task, context, facts, transcript, addSession}"}</C>, where <C>transcript</C> is{" "}
           <C>{"{on: true, nextPart, offset, minScan}"}</C> or <C>{"{on: false, why, message}"}</C>. A refusal is{" "}
           <C>{"{error, message}"}</C>, with <C>context</C> when Work isn&apos;t recording because of the key: the one line the
           hook prints at start.

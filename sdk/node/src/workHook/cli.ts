@@ -15,14 +15,14 @@ import { HOOK_VERSION, pathsFor, type HookApp, type KeyStoreKind } from "./state
  *                                                         on your own computer, once
  *   work-hook uninstall [--yes] [--for antigravity]
  *   work-hook entries [--cloud]                           prints the hooks, changes nothing
- *   work-hook <start|stop|precompact|compact|end|prompt|notify|failure>
+ *   work-hook <start|stop|precompact|compact|end|prompt|notify|failure|tool>
  *                                                         what Claude Code runs, through ~/.yougrow/work-hook.mjs
  *   work-hook run <event>                                 a repo's committed hooks, for cloud sessions
  *   work-hook antigravity <start|stop>                    what the YouGrow plugin's hooks run in
  *                                                         Antigravity, from 0.7.0
  *
  * A hook event never gets in the way: it ends within its time, exits 0 whatever fails, and prints
- * only the lines SessionStart and PreCompact are for. `flush` and `status` run in processes of
+ * only the lines SessionStart and PreCompact are for, and the call PreToolUse hands back. `flush` and `status` run in processes of
  * their own, which the events start.
  */
 
@@ -37,6 +37,8 @@ const BUDGET_MS: Record<HookEventName, number> = {
   prompt: 3_000,
   notify: 3_000,
   failure: 3_000,
+  // Claude Code waits for it before a Work call: it reads one file and sends nothing.
+  tool: 3_000,
   flush: 600_000,
   status: 60_000,
 };

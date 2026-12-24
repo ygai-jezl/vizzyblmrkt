@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MEANINGS } from "@/lib/metrics/meanings";
+import type { MeaningKey } from "@/lib/metrics/meanings";
 import { KIND_RULES, MEASURE_KINDS } from "@/lib/work/types";
 import { DATA_SIGNAL_RULES } from "./dataSignal";
 import { IMAGE_STYLE_CHANNELS, ImageStyleIdSchema } from "./imageStyle";
@@ -21,8 +21,13 @@ import { IMAGE_STYLE_CHANNELS, ImageStyleIdSchema } from "./imageStyle";
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 /** The thing chosen for, as the first 12 hex of a hash of its id: only so its newest choice replaces its last one. */
 const Piece = z.string().regex(/^[0-9a-f]{12}$/);
-/** Numbers by meaning key: a key outside src/lib/metrics/meanings.ts is refused, so no other name gets in. */
-const Numbers = z.record(z.string(), z.number().finite().min(0).max(1e12)).refine((r) => Object.keys(r).every((k) => Object.hasOwn(MEANINGS, k)), { message: "a number is named by its meaning" });
+/**
+ * The numbers kept with a suggestion from collected numbers: Search Console's, which its rules read.
+ * Never another connection's, such as the Google Analytics sessions shown beside a page losing
+ * clicks: erasing the Search Console connection's data has to take all there is.
+ */
+export const SIGNAL_NUMBERS = ["searchClicks", "searchImpressions", "searchPosition"] as const satisfies readonly MeaningKey[];
+const Numbers = z.partialRecord(z.enum(SIGNAL_NUMBERS), z.number().finite().min(0).max(1e12));
 
 /** What a person did with an AI line in a journey email. */
 export const LINE_PICKS = ["kept", "edited", "swapped", "skipped"] as const;
@@ -37,17 +42,17 @@ export const PICK_PLACES = {
     situation: z.enum(KIND_RULES),
     entry: z.object({ offered: z.enum(MEASURE_KINDS), picked: z.enum(MEASURE_KINDS), piece: Piece, on: Day }).strict(),
   },
-  /** The style a person made an image in, beside the one YouGrow would have used, by where the image goes. */
+  /** The style a person picked for an image, beside the one YouGrow would have used, by where the image goes. */
   image_style_pick: {
     situation: z.enum(IMAGE_STYLE_CHANNELS),
     entry: z.object({ offered: ImageStyleIdSchema.nullable(), picked: ImageStyleIdSchema, piece: Piece, on: Day }).strict(),
   },
-  /** The styles Vizzy suggested for the brand, and whether a person saved or dismissed them. */
+  /** The styles Vizzy suggested for the brand, and whether a person saved them, changed one first or dismissed them. */
   image_style_suggestion: {
     situation: z.literal("brand"),
-    entry: z.object({ offered: StyleSet, picked: z.enum(["taken", "dismissed"]), on: Day }).strict(),
+    entry: z.object({ offered: StyleSet, picked: z.enum(["taken", "changed", "dismissed"]), on: Day }).strict(),
   },
-  /** What a person did with an AI line, by the journey email it is for (a hash of the journey and the email). Never whose. */
+  /** What a person did with an AI line, by the journey email it is for (a hash of the journey, the email's pool and the email). Never whose. */
   lifecycle_lines: {
     situation: Piece,
     entry: z.object({ picked: z.enum(LINE_PICKS), on: Day }).strict(),
@@ -62,7 +67,7 @@ export const PICK_PLACES = {
   },
 } as const;
 
-/** The follow-ups an investor board raised, counted by stage and by how many days it had been: a count has no one behind it to find. */
+/** The follow-ups an investor board raised: counted by stage and by how many days it had been, never listed one by one. */
 export const FOLLOWUP_PICKS = ["followed_up", "dismissed"] as const;
 export type FollowUpPick = (typeof FOLLOWUP_PICKS)[number];
 

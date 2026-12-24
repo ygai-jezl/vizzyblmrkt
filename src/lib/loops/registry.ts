@@ -303,7 +303,7 @@ export const LOOPS = {
   content_hub: own("post_learning", "Where turned on, a newsletter or blog hub follows the hub pieces your team approved or put live, kept as examples, though an eBook hub reads none and edits to each draft teach it nothing yet."),
   content_brief: none("A brief is a short instruction a person can rewrite before writing starts, and the piece written from it is what gets judged."),
   content_angle: gap(
-    "With drafts and picks kept, an angle keeps the question it was for and the angle it replaced, and each one is counted kept, edited or turned down, but the next suggestion does not learn from them yet.",
+    "With drafts and picks kept, an angle your team used keeps the question it was for and the angles turned down before it, and each one is counted kept, edited or turned down, but the next suggestion does not learn from them yet.",
     PICKS_NEXT,
   ),
   edit_mode: own("vizzy_memory", "Where learning from edits is on for a brand, through its plan or, where this copy allows it, through Vizzy in Edit mode with its data where Vizzy runs, Vizzy remembers how each team member edits in Edit mode, and each of them can turn it off or make it forget."),
@@ -382,7 +382,7 @@ export const LOOPS = {
   "canvas.person_plan": none("Each plan is about one named person and staff approve it, so learning from it would carry that person's details into plans for others."),
   "canvas.brand_map": own("brand_map", "A change a person dismissed is kept on the brand map and Vizzy does not file it again, though a buying situation a person asks Vizzy for in chat comes back as a suggestion."),
   "canvas.image_style": gap(
-    "With picks kept, the styles Vizzy suggested are kept beside whether your team saved or dismissed them, but Vizzy reads neither those nor the thumbs on the brand's images before it suggests again.",
+    "With picks kept, the styles Vizzy suggested are kept beside whether your team saved, changed or dismissed them, but Vizzy reads neither those nor the thumbs on the brand's images before it suggests again.",
     IMAGES_BY,
   ),
   "canvas.person_fields": none("Each suggestion is a fact about one person that a teammate confirms or dismisses, so it is right or wrong rather than a taste."),

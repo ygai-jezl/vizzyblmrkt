@@ -38,11 +38,14 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("a suggestion from collected numbers", () => {
-  it("keeps the rule, its numbers and what the person did, and no search or page", async () => {
+  it("keeps the rule, its Search Console numbers and what the person did, and no search, page or other connection's numbers", async () => {
     await seedSearchConsole(A, db, CONN);
     await forTenant(A, db).workspaces.create("ws_blog", { name: "Plant care blog", createdAt: NOW.toISOString() } as never);
     const rising = await seedSuggestion(A, db, CONN, "rising");
     const losing = await seedSuggestion(A, db, CONN, "losing");
+    // The sessions Google Analytics counted on that page, which the rule shows beside its clicks.
+    const row = db.raw("data_signals", losing.signalId)!;
+    db.seed("data_signals", losing.signalId, { ...row, numbers: { ...(row.numbers as object), ga4Sessions: 64 }, before: { ...(row.before as object), ga4Sessions: 118 } });
     expect((await dismissSignal(A, rising.signalId, { db, now: NOW })).ok).toBe(true);
     expect((await planFromSignal(A, losing.signalId, {}, { db, now: NOW, loadTenant: async () => null })).ok).toBe(true);
     // Pressed again: decided already, so nothing more is kept.
@@ -54,7 +57,7 @@ describe("a suggestion from collected numbers", () => {
     ]);
     const stored = await kept();
     expect(stored).toHaveLength(2);
-    expect(JSON.stringify(stored)).not.toMatch(/pet|safe|hanging|plants|fiddle|care|fernhill|dcn_|dsg_|u_admin/);
+    expect(JSON.stringify(stored)).not.toMatch(/pet|safe|hanging|plants|fiddle|care|fernhill|dcn_|dsg_|u_admin|ga4|64|118/);
   });
 
   it("keeps a proposed question kept on the brand map or dismissed there, and nothing when it is withdrawn", async () => {
@@ -117,7 +120,8 @@ describe("an investor follow-up", () => {
     // Put in step by the lane, which can't tell who changed it: closed, and not counted.
     await reconcileFollowUps(w.ctx, { now: NOW, valuesOf: async () => ({ [w.ids.stage]: w.stage("contacted"), [w.ids.lastTouch]: "2026-11-22" }) }, db);
     expect(await kept()).toEqual([
-      expect.objectContaining({ id: "lp:ten_a:investor_quiet:counts", d: { n: { [w.stage("contacted")]: { quiet: { d15: { followed_up: 1 }, d22: { dismissed: 1, followed_up: 1 } } } } } }),
+      // It goes at the start of a month, so when it goes leads to no follow-up either.
+      expect.objectContaining({ id: "lp:ten_a:investor_quiet:counts", ttlAt: new Date("2027-12-01T00:00:00.000Z"), d: { n: { [w.stage("contacted")]: { quiet: { d15: { followed_up: 1 }, d22: { dismissed: 1, followed_up: 1 } } } } } }),
     ]);
     const stored = JSON.stringify(await kept());
     for (const p of [...people, "Sam", "Priya", "Lee", "Noor", "Okafor", "Fernhill", "example.com", "2026-11", "u_admin", "aa_"]) expect(stored).not.toContain(p);

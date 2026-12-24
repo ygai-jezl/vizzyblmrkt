@@ -794,8 +794,6 @@ export const AiDraftSchema = z.object({
   draftVersion: z.number().int().min(1),
   decidedBy: z.string().max(254).nullable().optional(),
   decidedAt: z.string().nullable().optional(),
-  /** Whether staff changed the line or its subject when they first approved it (PICKS_KEPT_ENABLED, Work task 54). */
-  edited: z.boolean().optional().catch(undefined),
   usedAt: z.string().nullable().optional(),
   usedVersion: z.enum(["ai", "fallback", "skip"]).nullable().optional(),
   /**

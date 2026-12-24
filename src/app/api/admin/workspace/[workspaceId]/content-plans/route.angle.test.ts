@@ -20,6 +20,7 @@ vi.mock("@/lib/content/blog/pageActions", () => ({ syncPlanPageSoftly: async () 
 const { POST: create } = await import("./route");
 const { POST: suggestRoute } = await import("./suggest-angle/route");
 const { forTenant } = await import("@/lib/tenant");
+const { deleteContentPlan } = await import("@/lib/tenant/workspaceContent");
 const { readDraft } = await import("@/lib/aiDrafts/keep");
 const { __resetRateLimitState } = await import("@/lib/tenant/rateLimit");
 
@@ -72,7 +73,7 @@ describe("the wizard's suggested angle", () => {
 
   it("three angles then Create read as one chain, in order, and a wizard that was closed is never paired", async () => {
     vi.stubEnv("PICKS_KEPT_ENABLED", "true");
-    const about = { question: "How do I keep bread fresh?", questionId: "q_1", subject: { id: "sub_1", name: "Keeping bread" } };
+    const about = { questionId: "q_1", subjectId: "sub_1" };
     suggest.suggestAngle.mockResolvedValue({ ok: true, spark: ANGLE, basis: "map", about });
     const next = async (draftId: string | null) => (await (await ask({ previous: ANGLE, draftId })).json()) as { draftId: string };
     const one = await next(null);
@@ -81,16 +82,23 @@ describe("the wizard's suggested angle", () => {
     const two = await next(one.draftId);
     const three = await next(two.draftId);
     const closed = await next(null);
-    expect((await make(ANGLE, { angleDraftId: three.draftId })).status).toBe(200);
+    const { plan } = (await (await make(ANGLE, { angleDraftId: three.draftId })).json()) as { plan: { id: string } };
     const read = async (id: string) => (await readDraft(admin, id, { db: store.db as FakeFirestore }))!;
     const used = await read(three.draftId);
-    expect(used).toMatchObject({ angle: { ...about, after: two.draftId }, pairedAt: used.pairs[0]!.final.at });
-    expect(await read(two.draftId)).toMatchObject({ angle: { ...about, after: one.draftId }, pairs: [{ declined: true }] });
+    // The plan's own words, on the angle it was made from and on no other.
+    expect(used).toMatchObject({ angle: { ...about, after: two.draftId, question: "Keeping bread" }, planId: plan.id, pairedAt: used.pairs[0]!.final.at });
+    const passed = await read(two.draftId);
+    expect(passed.pairs).toEqual([expect.objectContaining({ declined: true })]);
+    expect(passed.angle).toEqual({ ...about, after: one.draftId });
     expect((await read(one.draftId)).angle).toEqual({ ...about, after: null });
     for (const id of [one.draftId, two.draftId, closed.draftId]) expect(await read(id)).not.toHaveProperty("pairedAt");
     expect((await read(closed.draftId)).pairs).toEqual([]);
     // An id that wasn't an angle of this brand's is never the one it replaced.
     expect((await read((await next("ad_an_ffffffffffffffffffff")).draftId)).angle?.after).toBeNull();
+    // Deleting the plan takes the angle it was made from, and its words, with it.
+    await deleteContentPlan(admin, "ws_1", plan.id, store.db as FakeFirestore);
+    expect(await readDraft(admin, three.draftId, { db: store.db as FakeFirestore })).toBeNull();
+    expect((await read(two.draftId)).pairs).toHaveLength(1);
   });
 
   it("creates as before with no id, an id of another shape, or the switch off", async () => {

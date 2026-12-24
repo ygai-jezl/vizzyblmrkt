@@ -24,7 +24,7 @@ const FITS: { [P in PickPlace]: { situation: string; pick: Record<string, unknow
   image_style_pick: { situation: "linkedin", pick: { offered: "headline_card", picked: "paper_collage", piece: task(1) } },
   image_style_suggestion: { situation: "brand", pick: { offered: { default: "line_art", channels: { x: "data_story" } }, picked: "dismissed" } },
   lifecycle_lines: { situation: pickHash("lcj_1", "itm_1"), pick: { picked: "swapped" } },
-  data_signals: { situation: "rising_search", pick: { picked: "planned", numbers: { impressions: 90, clicks: 4 }, before: { impressions: 30 } } },
+  data_signals: { situation: "rising_search", pick: { picked: "planned", numbers: { searchImpressions: 90, searchClicks: 4 }, before: { searchImpressions: 30 } } },
 };
 const PLACES = Object.keys(PICK_PLACES) as PickPlace[];
 
@@ -38,7 +38,8 @@ describe("keeping what people pick", () => {
       expect(db.raw(LOOP_DAYS, id), place).toEqual({ tenantId: "ten_hearth", ttlAt: picksTtlAt(day(3)), d: { picks: [{ ...pick, on: "2026-12-03" }] } });
       expect(await readPicks(hearth, place, [situation] as never, db)).toEqual([[{ ...pick, on: "2026-12-03" }]]);
     }
-    expect(picksTtlAt(day(3)).getTime() - day(3).getTime()).toBe(LOOP_RULES.picksDays * 86_400_000);
+    // Midnight, whatever the hour of the choice: a time to the second would lead to the decision it came from.
+    for (const at of [day(3), new Date("2026-12-03T23:59:59.999Z")]) expect(picksTtlAt(at)).toEqual(new Date("2028-01-07T00:00:00.000Z"));
   });
 
   it("refuses free text and unknown fields in every place, and never logs them", async () => {
@@ -52,7 +53,8 @@ describe("keeping what people pick", () => {
       expect(await keepPick(hearth, place, situation as never, { ...pick, note: words } as never, { db }), place).toBe(false);
       expect(await keepPick(hearth, place, words as never, pick as never, { db }), place).toBe(false);
     }
-    expect(await keepPick(hearth, "data_signals", "rising_search", { picked: "planned", numbers: { [words]: 3 } as never, before: null }, { db })).toBe(false);
+    // Nor a number by any name but Search Console's own, another connection's included.
+    for (const name of [words, "ga4Sessions"]) expect(await keepPick(hearth, "data_signals", "rising_search", { picked: "planned", numbers: { [name]: 3 } as never, before: null }, { db }), name).toBe(false);
     expect(db.dump(LOOP_DAYS)).toEqual([]);
     expect(JSON.stringify(warn.mock.calls)).not.toContain("Sam");
   });
@@ -68,6 +70,20 @@ describe("keeping what people pick", () => {
     expect(again).toHaveLength(LOOP_RULES.picksKept);
     expect(again!.filter((p) => p.piece === task(5))).toEqual([{ offered: "runs_better", picked: "used", piece: task(5), on: "2026-12-20" }]);
     expect(again!.at(-1)!.piece).toBe(task(5));
+  });
+
+  it("keeps a default only in place of a choice for the same thing, and one a person made either way", async () => {
+    const db = new FakeFirestore();
+    const pick = (n: number, picked: string, onlyReplaces?: boolean) =>
+      keepPick(hearth, "image_style_pick", "x", { offered: "line_art", picked, piece: task(n) } as never, { db, now: day(n) }, onlyReplaces === undefined ? undefined : { onlyReplaces });
+    expect(await pick(1, "line_art", true)).toBe(false);
+    expect(db.dump(LOOP_DAYS)).toEqual([]);
+    expect(await pick(1, "soft_3d", false)).toBe(true);
+    expect(await pick(2, "soft_3d")).toBe(true);
+    expect(await pick(3, "line_art", true)).toBe(false);
+    expect(await pick(1, "line_art", true)).toBe(true);
+    const [kept] = await readPicks(hearth, "image_style_pick", ["x"], db);
+    expect(kept!.map((p) => [p.piece, p.picked])).toEqual([[task(2), "soft_3d"], [task(1), "line_art"]]);
   });
 
   it("lets two choices at once both land", async () => {
@@ -115,7 +131,8 @@ describe("counting investor follow-ups", () => {
     await countFollowUpPick(hearth, { stage: "opt_zz99yy88", due: "next_step", days: 0, pick: "followed_up" }, at);
     expect(db.raw(LOOP_DAYS, "lp:ten_hearth:investor_quiet:counts")).toEqual({
       tenantId: "ten_hearth",
-      ttlAt: picksTtlAt(day(4)),
+      // The start of a month: even the day a count goes would lead to the follow-up decided 400 days before.
+      ttlAt: new Date("2028-01-01T00:00:00.000Z"),
       d: { n: { opt_ab12cd34: { quiet: { d15: { dismissed: 2 }, d90: { followed_up: 1 } } }, opt_zz99yy88: { next_step: { d0: { followed_up: 1 } } } } },
     });
   });

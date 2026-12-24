@@ -158,8 +158,8 @@ export interface PairArgs {
   mark?: (changes: PartChange[]) => PartChange[];
   /** Turned down, not used: the team's version is nothing, and the pair counts declined. */
   declined?: boolean;
-  /** Keep the time of this pair on the record itself, to find it by (an angle's Create, Work task 54). */
-  markPaired?: boolean;
+  /** What else the record keeps from this pair on, given when it was (an angle's Create, Work task 54). */
+  also?: (current: AiDraftDoc, at: string) => Partial<Pick<AiDraftDoc, "angle" | "pairedAt" | "planId">>;
 }
 
 /**
@@ -211,7 +211,7 @@ export async function pairDraft(ctx: TenantContext, args: PairArgs, deps: DraftD
           ...(args.declined ? { declined: true as const } : {}),
         };
         made = { pair, kind: current.kind };
-        return { pairs: fitPairs(current.original, [pair, ...current.pairs]), regenerations: 0, ...(current.chatEdits !== undefined ? { chatEdits: 0 } : {}), ...(args.markPaired ? { pairedAt: at } : {}), updatedAt: at };
+        return { pairs: fitPairs(current.original, [pair, ...current.pairs]), regenerations: 0, ...(current.chatEdits !== undefined ? { chatEdits: 0 } : {}), ...args.also?.(current, at), updatedAt: at };
       },
     );
     const kept = made as { pair: AiDraftPair; kind: AiDraftKind } | null;

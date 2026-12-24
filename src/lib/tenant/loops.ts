@@ -127,9 +127,19 @@ export function inputsTtlAt(now: Date): Date {
   return new Date(now.getTime() + LOOP_RULES.inputsDays * DAY_MS);
 }
 
-/** When a situation's choices (`lp:`) go, by the time to live policy on ttlAt: LOOP_RULES.picksDays after the last one. */
+/**
+ * When a situation's choices (`lp:`) go, by the time to live policy on ttlAt: LOOP_RULES.picksDays
+ * after the last one's day. A day and never a time, as a time could be matched to when one decision
+ * was made elsewhere.
+ */
 export function picksTtlAt(now: Date): Date {
-  return new Date(now.getTime() + LOOP_RULES.picksDays * DAY_MS);
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + LOOP_RULES.picksDays));
+}
+
+/** The same for counts of investor follow-ups, at the start of that month: a follow-up's own record keeps whose it was and when it was decided, so even a day could lead to one. */
+export function pickCountsTtlAt(now: Date): Date {
+  const at = picksTtlAt(now);
+  return new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1));
 }
 
 const regionalDb = (ctx: TenantContext, db?: FirestoreLike): FirestoreLike => db ?? (getDb(databaseIdForRegion(ctx.region)) as unknown as FirestoreLike);

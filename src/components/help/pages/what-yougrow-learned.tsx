@@ -456,10 +456,15 @@ function PicksKept({ drafts }: { drafts: boolean }) {
       </P>
       <UL>
         <li>the pull requests What&apos;s new would have written about, beside the ones your team ticked</li>
-        {drafts ? <li>the question an angle in the Create wizard was for, and the angle it replaced</li> : null}
+        {drafts ? (
+          <li>
+            for an angle in the Create wizard, the one it replaced, and the question it was for once your team presses{" "}
+            <strong>Create</strong>
+          </li>
+        ) : null}
         <li>
-          the style your team chose for an image, beside the one YouGrow would have used, and whether your team saved or dismissed
-          the styles Vizzy suggested
+          the style your team chose for an image, beside the one YouGrow would have used, and whether your team saved, changed or
+          dismissed the styles Vizzy suggested
         </li>
         <li>
           in Work, the kind of win your team set beside the one suggested, and the tasks Ready to start showed when someone pressed{" "}
@@ -477,10 +482,10 @@ function PicksKept({ drafts }: { drafts: boolean }) {
         </li>
       </UL>
       <P>
-        The last three, the kinds of win and the image styles are kept as short lists and counts, which go{" "}
-        {LOOP_RULES.picksDays} days after the last choice. The rest stay on the draft, note, page or task they belong to, and go with
-        it. Disconnecting a
-        Search Console site, or changing which site is read, deletes the numbers kept from it. Nothing learns from these choices yet.
+        Choices about image styles, kinds of win, journey emails, Search Console suggestions and investor follow-ups are kept in
+        short lists and counts, for up to {LOOP_RULES.picksDays} days after the last one. The tasks Ready to start showed are kept
+        in Work&apos;s Log. The rest stay on the draft, note or page they are about, and go when it does. Disconnecting a Search
+        Console site, or changing which site is read, deletes the numbers kept from it. Nothing learns from these choices yet.
       </P>
     </>
   );

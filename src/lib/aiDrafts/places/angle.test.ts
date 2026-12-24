@@ -16,6 +16,8 @@ const person: TenantContext = { tenantId: TENANT, region: "us", source: "idtoken
 let clock = 0;
 const deps = (db: FakeFirestore) => ({ db, now: () => new Date(Date.parse(T) + clock++ * 60_000) });
 const ANGLE = "Bread that keeps a week starts with a slow starter.";
+/** The plan Create makes from it. */
+const PLAN = { id: "wfp_bread", about: "How do I keep bread fresh?" };
 
 async function suggest(db: FakeFirestore, ctx = person) {
   const made = (await learnedFor(ctx, "content_angle")).stamp as LoopStamp;
@@ -46,8 +48,8 @@ describe("a suggested angle", () => {
     const db = new FakeFirestore();
     const kept = (await suggest(db))!;
     const edited = (await suggest(db))!;
-    expect(await pairUsedAngle(person, { id: kept, spark: `  ${ANGLE} ` }, deps(db))).toBe(true);
-    expect(await pairUsedAngle(person, { id: edited, spark: "Bread that keeps a week starts with a cold, slow starter." }, deps(db))).toBe(true);
+    expect(await pairUsedAngle(person, { id: kept, spark: `  ${ANGLE} `, plan: PLAN }, deps(db))).toBe(true);
+    expect(await pairUsedAngle(person, { id: edited, spark: "Bread that keeps a week starts with a cold, slow starter.", plan: PLAN }, deps(db))).toBe(true);
     expect((await readDraft(person, kept, { db }))!.pairs[0]).toMatchObject({ trigger: "create", measures: { keptAsMade: true } });
     expect((await readDraft(person, edited, { db }))!.pairs[0]).toMatchObject({ trigger: "create", measures: { changed: 1, keptAsMade: false } });
     expect(counts(db)).toEqual({ kept: 1, edited: 1 });
@@ -57,33 +59,33 @@ describe("a suggested angle", () => {
     const db = new FakeFirestore();
     const id = (await suggest(db))!;
     expect((await readDraft(person, id, { db }))!.pairs).toEqual([]);
-    expect(await pairUsedAngle({ ...person, tenantId: "ten_other" }, { id, spark: ANGLE }, deps(db))).toBe(false);
+    expect(await pairUsedAngle({ ...person, tenantId: "ten_other" }, { id, spark: ANGLE, plan: PLAN }, deps(db))).toBe(false);
     expect((await readDraft(person, id, { db }))!.pairs).toEqual([]);
     expect(angleDraftIdOf("ad_lj_something")).toBeNull();
     expect(angleDraftIdOf(42)).toBeNull();
     expect(counts(db)).toBeUndefined();
   });
 
-  it("keeps what it was suggested for and the angle it replaced, and Create's time, only with PICKS_KEPT_ENABLED on", async () => {
+  it("keeps the question and the angle it replaced by id, and the question's words, the plan and the time once Create uses it, only with PICKS_KEPT_ENABLED on", async () => {
     const db = new FakeFirestore();
     const made = (await learnedFor(person, "content_angle")).stamp as LoopStamp;
-    const ask = { question: "How do I keep bread fresh?", questionId: "q_1", subject: { id: "sub_1", name: "Keeping bread" }, after: "ad_an_0123456789abcdef0123" };
+    const ask = { questionId: "q_1", subjectId: "sub_1", after: "ad_an_0123456789abcdef0123" };
     const keep = async () => (await keepAngle(person, { workspaceId: "ws_1", spark: ANGLE, made, ask }, deps(db)))!;
+    const record = async (id: string) => (await readDraft(person, id, { db }))!;
     const before = await keep();
-    await pairUsedAngle(person, { id: before, spark: ANGLE }, deps(db));
-    const plain = (await readDraft(person, before, { db }))!;
-    expect(plain).not.toHaveProperty("angle");
-    expect(plain).not.toHaveProperty("pairedAt");
+    await pairUsedAngle(person, { id: before, spark: ANGLE, plan: PLAN }, deps(db));
+    for (const k of ["angle", "pairedAt", "planId"]) expect(await record(before)).not.toHaveProperty(k);
     vi.stubEnv("PICKS_KEPT_ENABLED", "true");
     const id = await keep();
-    expect(await readDraft(person, id, { db })).toMatchObject({ angle: ask });
-    await pairUsedAngle(person, { id, spark: ANGLE }, deps(db));
-    const used = (await readDraft(person, id, { db }))!;
-    expect(used.pairedAt).toBe(used.pairs[0]!.final.at);
-    // Suggest another ends no chain: only Create sets the time it is found by.
+    expect((await record(id)).angle).toEqual(ask);
+    await pairUsedAngle(person, { id, spark: ANGLE, plan: PLAN }, deps(db));
+    const used = await record(id);
+    expect(used).toMatchObject({ angle: { ...ask, question: PLAN.about }, planId: PLAN.id, pairedAt: used.pairs[0]!.final.at });
+    // Suggest another ends no chain, and what the one turned down was for stays an id.
     const passed = await keep();
     await declineAngle(person, passed, deps(db));
-    expect(await readDraft(person, passed, { db })).not.toHaveProperty("pairedAt");
+    expect((await record(passed)).angle).toEqual(ask);
+    for (const k of ["pairedAt", "planId"]) expect(await record(passed)).not.toHaveProperty(k);
   });
 
   it("keeps nothing and gives no id with the switch off", async () => {

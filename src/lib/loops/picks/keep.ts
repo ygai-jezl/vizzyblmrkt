@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { forTenant } from "@/lib/tenant";
-import { addToLoopDay, loopDayId, picksTtlAt, readLoopDays, readLoopDaysTx, runLoopsTransaction, setLoopDayTx } from "@/lib/tenant/loops";
+import { addToLoopDay, loopDayId, pickCountsTtlAt, picksTtlAt, readLoopDays, readLoopDaysTx, runLoopsTransaction, setLoopDayTx } from "@/lib/tenant/loops";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { PICK_PLACES, type FollowUpPick, type PickEntry, type PickPlace, type PickSituation } from "@/lib/types/loopPicks";
 import { OPTION_ID } from "@/lib/types/recordField";
@@ -49,15 +49,23 @@ export function picksOf<P extends PickPlace>(place: P, d: unknown): PickEntry<P>
   });
 }
 
-/** A situation's choices with one more: the same piece's last choice goes, and so do the oldest past the place's limit. Pure. */
-export function withPick<P extends PickPlace>(place: P, picks: readonly PickEntry<P>[], pick: PickEntry<P>): PickEntry<P>[] {
-  const piece = (e: PickEntry<P>) => ("piece" in e ? e.piece : null);
-  const mine = piece(pick);
-  return [...picks.filter((e) => mine === null || piece(e) !== mine), pick].slice(-KEEP[place]);
+/** The thing a choice was made for, or null in a place that names none. */
+function pieceOf<P extends PickPlace>(e: PickEntry<P>): string | null {
+  return "piece" in e ? e.piece : null;
 }
 
-/** Keep one choice. Never throws; false when it wasn't kept (the switch off, a value that doesn't fit, or a failed write). */
-export async function keepPick<P extends PickPlace>(ctx: TenantContext, place: P, situation: PickSituation<P>, pick: Omit<PickEntry<P>, "on">, deps: PickDeps = {}): Promise<boolean> {
+/** A situation's choices with one more: the same piece's last choice goes, and so do the oldest past the place's limit. Pure. */
+export function withPick<P extends PickPlace>(place: P, picks: readonly PickEntry<P>[], pick: PickEntry<P>): PickEntry<P>[] {
+  const mine = pieceOf(pick);
+  return [...picks.filter((e) => mine === null || pieceOf(e) !== mine), pick].slice(-KEEP[place]);
+}
+
+/**
+ * Keep one choice. Never throws; false when it wasn't kept (the switch off, a value that doesn't
+ * fit, or a failed write). With `onlyReplaces`, for a default that may be nobody's choice, only in
+ * place of a choice kept for the same piece.
+ */
+export async function keepPick<P extends PickPlace>(ctx: TenantContext, place: P, situation: PickSituation<P>, pick: Omit<PickEntry<P>, "on">, deps: PickDeps = {}, how: { onlyReplaces?: boolean } = {}): Promise<boolean> {
   if (!isPicksKeptEnabled()) return false;
   try {
     const now = deps.now ?? new Date();
@@ -68,15 +76,18 @@ export async function keepPick<P extends PickPlace>(ctx: TenantContext, place: P
       return false;
     }
     const id = loopDayId.picks(ctx.tenantId, place, key.data as string);
-    await runLoopsTransaction(
+    const mine = entry.data as PickEntry<P>;
+    return await runLoopsTransaction(
       ctx,
       async (txn) => {
         const [doc] = await readLoopDaysTx(txn, ctx, [id], deps.db);
-        setLoopDayTx(txn, ctx, id, { picks: withPick(place, picksOf(place, doc?.d), entry.data as PickEntry<P>) }, { ttlAt: picksTtlAt(now) }, deps.db);
+        const kept = picksOf(place, doc?.d);
+        if (how.onlyReplaces && !kept.some((e) => pieceOf(e) === pieceOf(mine))) return false;
+        setLoopDayTx(txn, ctx, id, { picks: withPick(place, kept, mine) }, { ttlAt: picksTtlAt(now) }, deps.db);
+        return true;
       },
       deps.db,
     );
-    return true;
   } catch (err) {
     console.warn(`[picks] keeping a choice in ${place} failed:`, err instanceof Error ? err.name : "error");
     return false;
@@ -105,8 +116,8 @@ const FOLLOWUP_DAYS_MAX = 90;
 
 /**
  * Count one follow-up a person dealt with, by its board stage and how many days it had been quiet or
- * past its date. Counts only, added with no read: no investor, no date and no time, so nothing says
- * which follow-up it was. Never throws.
+ * past its date. Counts only, added with no read: nothing kept names the investor, the follow-up or
+ * the day it was decided, and when the counts go says only a month. Never throws.
  */
 export async function countFollowUpPick(ctx: TenantContext, input: { stage: string; due: "quiet" | "next_step"; days: number; pick: FollowUpPick }, deps: PickDeps = {}): Promise<boolean> {
   if (!isPicksKeptEnabled()) return false;
@@ -114,7 +125,7 @@ export async function countFollowUpPick(ctx: TenantContext, input: { stage: stri
   const days = `d${Math.min(input.days, FOLLOWUP_DAYS_MAX)}`;
   try {
     const now = deps.now ?? new Date();
-    await addToLoopDay(ctx, loopDayId.picks(ctx.tenantId, "investor_quiet", "counts"), { n: { [input.stage]: { [input.due]: { [days]: { [input.pick]: 1 } } } } }, { ttlAt: picksTtlAt(now) }, deps.db);
+    await addToLoopDay(ctx, loopDayId.picks(ctx.tenantId, "investor_quiet", "counts"), { n: { [input.stage]: { [input.due]: { [days]: { [input.pick]: 1 } } } } }, { ttlAt: pickCountsTtlAt(now) }, deps.db);
     return true;
   } catch (err) {
     console.warn("[picks] counting a follow-up failed:", err instanceof Error ? err.name : "error");

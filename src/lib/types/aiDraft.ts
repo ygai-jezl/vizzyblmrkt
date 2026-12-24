@@ -102,16 +102,21 @@ export interface AiDraftPair {
 }
 
 /**
- * What an angle was suggested for (PICKS_KEPT_ENABLED, Work task 54): the question or name it was
- * asked about, that question's id and subject on the brand map when it has them, and the record of
- * the angle it replaced, so three angles and a Create read as one chain.
+ * What an angle was suggested for (PICKS_KEPT_ENABLED, Work task 54): its question and subject on the
+ * brand map, by id, when it has them, and the record of the angle it replaced, so three angles and a
+ * Create read as one chain.
  */
 export interface AngleAsk {
-  question: string;
   questionId: string | null;
-  subject: { id: string; name: string } | null;
+  subjectId: string | null;
   /** The angle turned down with Suggest another just before this one, by its record's id. */
   after: string | null;
+  /**
+   * The question it was used for, or the workflow's name, once Create makes a plan from it: the words
+   * that plan keeps. Never kept before that, as what a person looked at and left may be a search or a
+   * page the wizard was opened with from collected numbers.
+   */
+  question?: string;
 }
 
 /** At most this many pairs are kept per record, newest first. */
@@ -136,7 +141,7 @@ export interface AiDraftDoc {
   chatEdits?: number;
   /** What an angle was suggested for, and the one it replaced (PICKS_KEPT_ENABLED). */
   angle?: AngleAsk;
-  /** When Create ended an angle's chain (PICKS_KEPT_ENABLED): a wizard that was closed never has one. */
+  /** When Create ended an angle's chain (PICKS_KEPT_ENABLED), with the plan's id from then on: a wizard that was closed has neither. */
   pairedAt?: string;
   original: AiDraftVersion;
   /** Times the AI made it again since the last pair. */

@@ -3,10 +3,10 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { keptPickDocs } from "@/lib/tenant/testing/keptPicks";
 import type { TenantContext } from "@/lib/tenant/types";
 import { loopWeekOf } from "@/lib/loops/count";
-import { pickHash, readPicks } from "@/lib/loops/picks/keep";
+import { readPicks } from "@/lib/loops/picks/keep";
 import { sumWeek } from "@/lib/loops/testing/sumWeek";
 import type { LoopStamp } from "@/lib/types/loopStamp";
-import { decideApproval } from "./approvals";
+import { decideApproval, emailPickKey } from "./approvals";
 
 /**
  * A decision on an AI line counts against the line's stamp (learning loops step 5, 4.4): approved
@@ -79,32 +79,31 @@ describe("deciding an AI line counts it once", () => {
   it("keeps each of the four answers once for that email, with nothing that leads to a person (Work task 54)", async () => {
     vi.stubEnv("PICKS_KEPT_ENABLED", "true");
     const db = new FakeFirestore();
-    // Four people's lines for the same email, then one for another email.
+    // Four people's lines for the same email, then one for an email with the same id in another pool.
     for (const id of ["a", "b", "c", "d"]) seedDraft(db, id, { itemId: "i_week_one", productUserId: `pu_${id}`, enrolmentId: `enr_${id}` });
-    seedDraft(db, "e", { itemId: "i_week_two", made: { unstamped: "loops_off" } });
+    seedDraft(db, "e", { poolId: "p2", itemId: "i_week_one", made: { unstamped: "loops_off" } });
     await decideApproval(ctx, "a", { action: "approve", draftVersion: 1 }, db, NOW);
     await decideApproval(ctx, "b", { action: "approve", draftVersion: 1, aiLine: "You set up your first project." }, db, NOW);
     await decideApproval(ctx, "c", { action: "fallback", draftVersion: 1 }, db, NOW);
     await decideApproval(ctx, "d", { action: "skip", draftVersion: 1 }, db, NOW);
     await decideApproval(ctx, "e", { action: "skip", draftVersion: 1 }, db, NOW);
-    // A change of mind keeps nothing more, and leaves the first answer's mark.
+    // A change of mind keeps nothing more.
     await decideApproval(ctx, "b", { action: "approve", draftVersion: 2 }, db, NOW);
-    const [one, two] = await readPicks(ctx, "lifecycle_lines", [pickHash("lj_1", "i_week_one"), pickHash("lj_1", "i_week_two")], db);
+    const keys = ["p1", "p2"].map((poolId) => emailPickKey({ journeyId: "lj_1", poolId, itemId: "i_week_one" }));
+    const [one, two] = await readPicks(ctx, "lifecycle_lines", keys, db);
     expect(one).toEqual(["kept", "edited", "swapped", "skipped"].map((picked) => ({ picked, on: "2027-01-15" })));
     expect(two).toEqual([{ picked: "skipped", on: "2027-01-15" }]);
     const stored = await keptPickDocs(db);
     expect(stored).toHaveLength(2);
     expect(JSON.stringify(stored)).not.toMatch(/pu_|enr_|maya|priya|lj_1|i_week|project|Week one/);
-    expect(db.raw("lifecycle_drafts", "a")).toMatchObject({ edited: false });
-    expect(db.raw("lifecycle_drafts", "b")).toMatchObject({ edited: true });
-    expect(db.raw("lifecycle_drafts", "c")).not.toHaveProperty("edited");
+    // Nor is a mark put on a person's own draft.
+    for (const id of ["a", "b", "c", "d"]) expect(Object.keys(db.raw("lifecycle_drafts", id) ?? {})).not.toContain("edited");
   });
 
   it("keeps none of it with PICKS_KEPT_ENABLED off, and none for a refused or late decision", async () => {
     const db = new FakeFirestore();
     seedDraft(db, "a");
     await decideApproval(ctx, "a", { action: "approve", draftVersion: 1 }, db, NOW);
-    expect(db.raw("lifecycle_drafts", "a")).not.toHaveProperty("edited");
     vi.stubEnv("PICKS_KEPT_ENABLED", "true");
     seedDraft(db, "b");
     expect((await decideApproval(ctx, "b", { action: "skip", draftVersion: 9 }, db, NOW)).status).toBe(409);

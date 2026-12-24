@@ -41,9 +41,9 @@ export type SuggestAngleInput = z.infer<typeof SuggestAngleBody>;
 export type SuggestAngleResult =
   /**
    * theirFigures: the numbers in the competitors' angles it was shown, carried onto the brief (absent = none).
-   * about: what it was suggested for, kept with the angle and never sent to the wizard.
+   * about: what it was suggested for on the brand map, by id, kept with the angle and never sent to the wizard.
    */
-  | { ok: true; spark: string; basis: "map" | "brand"; theirFigures?: string[]; about: Omit<AngleAsk, "after"> }
+  | { ok: true; spark: string; basis: "map" | "brand"; theirFigures?: string[]; about: Pick<AngleAsk, "questionId" | "subjectId"> }
   | { ok: false; status: number; error: string };
 
 export interface SuggestAngleDeps {
@@ -219,6 +219,6 @@ export async function suggestAngle(
   if (!spark) return { ok: false, status: 502, error: "suggest_failed" };
   // Their angles may colour the Spark: the numbers in the ones shown ride with it, so none counts as checked in the article.
   const theirFigures = isTheirFiguresEnabled() ? theirFiguresIn((theirs?.angles ?? []).map((a) => a.angle)) : [];
-  const ask = { question: topic.slice(0, 300), questionId: hit?.question.id ?? null, subject: hit ? { id: hit.subject.id, name: oneLine(hit.subject.name).slice(0, 120) } : null };
-  return { ok: true, spark, basis: hit || situation ? "map" : "brand", ...(theirFigures.length ? { theirFigures } : {}), about: ask };
+  const ids = { questionId: hit?.question.id ?? null, subjectId: hit?.subject.id ?? null };
+  return { ok: true, spark, basis: hit || situation ? "map" : "brand", ...(theirFigures.length ? { theirFigures } : {}), about: ids };
 }

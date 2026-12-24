@@ -2192,7 +2192,7 @@ describe("What YouGrow learned: what your team picks (PICKS_KEPT_ENABLED)", () =
       const picks = on.slice(from, next === -1 ? undefined : next);
       for (const kept of ["What's new would have written about", "angle in the Create wizard", "the style your team chose for an image", "the kind of win your team set", "took one of your notes out of", "the looks Vizzy offered"]) expect(picks).toContain(kept);
       for (const never of ["never whose they were", "never the search or the page", "never which investor"]) expect(picks).toContain(never);
-      expect(picks).toContain(`go ${LOOP_RULES.picksDays} days after the last choice`);
+      expect(picks).toContain(`for up to ${LOOP_RULES.picksDays} days after the last one`);
       expect(picks).toContain("deletes the numbers kept from it");
       expect(picks).toContain("Nothing learns from these choices yet.");
       for (const line of picks.split("\n")) {

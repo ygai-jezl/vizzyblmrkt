@@ -2180,6 +2180,32 @@ describe("What YouGrow learned: drafts your team changes (AI_DRAFTS_KEPT_ENABLED
   });
 });
 
+describe("What YouGrow learned: what your team picks (PICKS_KEPT_ENABLED)", () => {
+  const page = (props: Record<string, boolean>) => docToMarkdown(HELP_BODIES["what-yougrow-learned"]!(props as HelpBodyProps), "https://app.example.com");
+
+  it("says what is kept, for how long and what never is, in both layouts, only while picks are kept", () => {
+    for (const layout of [{ loops: true, imageVersions: true }, { loops: true, imageVersions: false }]) {
+      const on = page({ ...layout, draftsKept: true, picksKept: true });
+      const from = on.indexOf("## What your team picks");
+      expect(from, JSON.stringify(layout)).toBeGreaterThan(-1);
+      const next = on.indexOf("\n## ", from + 3);
+      const picks = on.slice(from, next === -1 ? undefined : next);
+      for (const kept of ["What's new would have written about", "angle in the Create wizard", "the style your team chose for an image", "the kind of win your team set", "took one of your notes out of", "the looks Vizzy offered"]) expect(picks).toContain(kept);
+      for (const never of ["never whose they were", "never the search or the page", "never which investor"]) expect(picks).toContain(never);
+      expect(picks).toContain(`go ${LOOP_RULES.picksDays} days after the last choice`);
+      expect(picks).toContain("deletes the numbers kept from it");
+      expect(picks).toContain("Nothing learns from these choices yet.");
+      for (const line of picks.split("\n")) {
+        expect(dashesIn(line), line).toEqual([]);
+        expect(aiTellsIn(line), line).toEqual([]);
+      }
+      // An angle is kept as a draft, so without drafts kept there is none to say.
+      expect(page({ ...layout, draftsKept: false, picksKept: true })).not.toContain("angle in the Create wizard");
+      expect(page({ ...layout, draftsKept: true, picksKept: false })).not.toContain("What your team picks");
+    }
+  });
+});
+
 describe("Articles you change (BLOG_EDITS_LEARNING_ENABLED)", () => {
   const md = (slug: string, props: Record<string, boolean>) => docToMarkdown(HELP_BODIES[slug]!(props as HelpBodyProps), "https://app.example.com");
   const section = (text: string, heading: string) => {

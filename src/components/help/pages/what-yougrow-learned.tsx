@@ -20,6 +20,7 @@ import { isArticleLearningOn } from "@/lib/content/create/flags";
 import { isWhatsNewLearningOn } from "@/lib/whatsNew/flags";
 import { isWorkDraftLearningOn } from "@/lib/work/flags";
 import { isAiDraftsKeptEnabled } from "@/lib/aiDrafts/flags";
+import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
 import { DRAFT_PAIRS_KEPT } from "@/lib/types/aiDraft";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { chatDaysWords, isStampInputsEnabled, isVizzyTraceEnabled, vizzyChatExpiryDays } from "@/lib/agents/flags";
@@ -48,7 +49,9 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * draft used are kept, and each Vizzy answer too while the weekly counts are on (a turn's inputs
  * need both switches), and that they go 400 days after last use (LOOP_RULES.inputsDays); the counts
  * only page shows Where it is kept for either line. With drafts kept (AI_DRAFTS_KEPT_ENABLED, Work
- * task 56, `draftsKept`), both layouts say which drafts are kept beside the team's version and how.
+ * task 56, `draftsKept`), both layouts say which drafts are kept beside the team's version and how,
+ * and with picks kept (PICKS_KEPT_ENABLED, Work task 54, `picksKept`) which suggestions are kept
+ * beside what the team chose, for how long, and what is never kept.
  * With article learning (BLOG_EDITS_LEARNING_ENABLED, Work task 55, `articleLearning`), both point
  * to Your brand's section on what is learned from changed articles, and with What's new learning
  * (WHATS_NEW_LEARNING_ENABLED, `whatsNewLearning`) to What's new from pull requests' section, and
@@ -76,7 +79,8 @@ export default function WhatYouGrowLearnedHelp({
   whatsNewLearning = isWhatsNewLearningOn(),
   workLearning = isWorkDraftLearningOn(),
   draftsKept = isAiDraftsKeptEnabled(),
-}: HelpBodyProps & { introLearning?: boolean; articleLearning?: boolean; whatsNewLearning?: boolean; workLearning?: boolean; draftsKept?: boolean } = {}) {
+  picksKept = isPicksKeptEnabled(),
+}: HelpBodyProps & { introLearning?: boolean; articleLearning?: boolean; whatsNewLearning?: boolean; workLearning?: boolean; draftsKept?: boolean; picksKept?: boolean } = {}) {
   if (!imageVersions && loops)
     return (
       <CountsOnly
@@ -88,6 +92,7 @@ export default function WhatYouGrowLearnedHelp({
         whatsNewLearning={whatsNewLearning}
         workLearning={workLearning}
         draftsKept={draftsKept}
+        picksKept={picksKept}
       />
     );
   const labels = (direction: "down" | "up") => VOTE_REASONS.image[direction].map((r) => r.label);
@@ -240,6 +245,7 @@ export default function WhatYouGrowLearnedHelp({
       {whatsNewLearning ? <WhatsNewLearned /> : null}
       {workLearning ? <WorkLearned /> : null}
       {draftsKept ? <DraftsKept /> : null}
+      {picksKept ? <PicksKept drafts={draftsKept} /> : null}
 
       <H2 id="where-it-is-kept">Where it is kept</H2>
       <UL>
@@ -439,6 +445,47 @@ function DraftsKept() {
   );
 }
 
+/** Picks kept (Work task 54): which suggestions are kept beside what the team chose, for how long, and what never is. An angle's needs drafts kept too. */
+function PicksKept({ drafts }: { drafts: boolean }) {
+  return (
+    <>
+      <H2 id="picks-kept">What your team picks</H2>
+      <P>
+        Where YouGrow or Vizzy suggests something and your team decides, YouGrow keeps what it suggested beside what your team
+        chose, in your brand&apos;s region. It keeps:
+      </P>
+      <UL>
+        <li>the pull requests What&apos;s new would have written about, beside the ones your team ticked</li>
+        {drafts ? <li>the question an angle in the Create wizard was for, and the angle it replaced</li> : null}
+        <li>
+          the style your team chose for an image, beside the one YouGrow would have used, and whether your team saved or dismissed
+          the styles Vizzy suggested
+        </li>
+        <li>
+          in Work, the kind of win your team set beside the one suggested, and the tasks Ready to start showed when someone pressed{" "}
+          <strong>Start</strong>
+        </li>
+        <li>the articles your team took one of your notes out of</li>
+        <li>the looks Vizzy offered for an idea&apos;s page, beside the one your team picked</li>
+        <li>for each journey email, whether its AI lines were approved, edited, swapped or skipped, and never whose they were</li>
+        <li>
+          the numbers behind a Search Console suggestion your team planned, kept or dismissed, and never the search or the page
+        </li>
+        <li>
+          how many investor follow-ups your team followed up or dismissed, by stage and by how many days it had been, and never
+          which investor
+        </li>
+      </UL>
+      <P>
+        The last three, the kinds of win and the image styles are kept as short lists and counts, which go{" "}
+        {LOOP_RULES.picksDays} days after the last choice. The rest stay on the draft, note, page or task they belong to, and go with
+        it. Disconnecting a
+        Search Console site, or changing which site is read, deletes the numbers kept from it. Nothing learns from these choices yet.
+      </P>
+    </>
+  );
+}
+
 function CountsOnly({
   vizzyTrace,
   loopsRetro,
@@ -448,6 +495,7 @@ function CountsOnly({
   whatsNewLearning,
   workLearning,
   draftsKept,
+  picksKept,
 }: {
   vizzyTrace: boolean;
   loopsRetro: boolean;
@@ -457,6 +505,7 @@ function CountsOnly({
   whatsNewLearning: boolean;
   workLearning: boolean;
   draftsKept: boolean;
+  picksKept: boolean;
 }) {
   return (
     <article>
@@ -472,6 +521,7 @@ function CountsOnly({
       {whatsNewLearning ? <WhatsNewLearned /> : null}
       {workLearning ? <WorkLearned /> : null}
       {draftsKept ? <DraftsKept /> : null}
+      {picksKept ? <PicksKept drafts={draftsKept} /> : null}
       {vizzyTrace || stampInputs ? (
         <>
           <H2 id="where-it-is-kept">Where it is kept</H2>

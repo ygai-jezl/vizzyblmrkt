@@ -847,7 +847,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
       "A product's What's new section drafted from the pull requests merged into its repos (NEWSLETTER_WHATS_NEW_ENABLED): each pull request's title, labels, link, what it was sorted as and why, with at most 240 cleaned characters that back it, and the lines written from them, as the AI left them and as a person changed them. Never a description, a diff, a file name or who wrote a pull request. The newest 26 are kept for each product.",
     place: "product",
     status: "built",
-    madeBy: ["whats_new", "whats_new_presort"],
+    madeBy: ["whats_new", "whats_new_presort", "whats_new_pulls"],
     home: "brand",
     personal: "team",
     stores: [regional("whats_new_drafts", "`createdBy`, `updatedBy`, `approvedBy` and `declinedBy` are user ids, or vizzy")],

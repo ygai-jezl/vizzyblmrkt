@@ -7,7 +7,7 @@ import { isConnectorMonthsEnabled } from "./flags";
 import { can, type ConnectorActor } from "./grants";
 import { shownState } from "./health";
 import { lagWords, PagePathSchema } from "./live";
-import { givesFiles, LIVE_LIMITS, mcpAccountNoun, mcpOAuthOf, streamOf, type LiveBy, type ProducedStream } from "./manifest";
+import { givesFiles, LIVE_LIMITS, mcpAccountNoun, mcpMethod, mcpOAuthOf, streamOf, type LiveBy, type ProducedStream } from "./manifest";
 import { needsId } from "./mcp/result";
 import { LIVE_PERIODS } from "./period";
 import { connectorMessage, signedInAccountNeededMessage } from "./messages";
@@ -111,6 +111,7 @@ export async function agentConnections(ctx: TenantContext, actor: ConnectorActor
               since: c.health.since ?? null,
               files,
               plan: m?.planNeeded ?? null,
+              keyKind: (m && mcpMethod(m)?.verify.keyKind?.words) ?? null,
               signedInAccount: m && mcpOAuthOf(m) ? (mcpAccountNoun(m) ?? "account") : null,
               // As Connected says it: only a connector whose accounts tool lists accounts offers a choice.
               signedInPicks: !!m && mcpOAuthOf(m) !== null && mcpAccountNoun(m) !== null,

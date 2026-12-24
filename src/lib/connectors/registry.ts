@@ -46,6 +46,9 @@ export { allConnectors, knownConnector };
  *   streams.
  * - A stream read by month is offered only while CONNECTOR_MONTHS_ENABLED is on: off, an offered
  *   connector lists, reads and verifies without it, exactly as before.
+ * - A stream of firms (finding investors) is offered only while CONNECTOR_INVESTORS_ENABLED is on. A
+ *   connector left with no stream to offer isn't offered at all, so one that only finds investors
+ *   needs both that switch and its own.
  */
 
 /** Every manifest in the repo, as written. */
@@ -111,10 +114,10 @@ const CATALOG = allConnectors();
 
 /**
  * Whether a stream is offered on this copy now: one read by month needs CONNECTOR_MONTHS_ENABLED,
- * and one about people CONNECTOR_PERSONAL_DATA_ENABLED.
+ * one about people CONNECTOR_PERSONAL_DATA_ENABLED, and one of firms CONNECTOR_INVESTORS_ENABLED.
  */
-export function streamOffered(p: Pick<ProducedStream, "liveBy" | "personal">): boolean {
-  return (!p.liveBy.includes("month") || isConnectorMonthsEnabled()) && (!p.personal || isConnectorPersonalDataEnabled());
+export function streamOffered(p: Pick<ProducedStream, "liveBy" | "personal"> & Partial<Pick<ProducedStream, "shape">>): boolean {
+  return (!p.liveBy.includes("month") || isConnectorMonthsEnabled()) && (!p.personal || isConnectorPersonalDataEnabled()) && (p.shape !== "firms" || isConnectorInvestorsEnabled());
 }
 
 /**
@@ -143,10 +146,11 @@ export function offeredNow(): Offered {
  */
 export const withOfferedUses = (m: ConnectorManifest): ConnectorManifest => offeredAs(m, offeredNow());
 
-/** The connectors offered now: switch on, every method built, one ready; each with its streams, lines and uses offered now. */
+/** The connectors offered now: switch on, every method built, one ready and a stream to give; each with its streams, lines and uses offered now. */
 export function listConnectors(): ConnectorManifest[] {
   return CATALOG.filter((m) => refusals(m).length === 0 && CONNECTOR_SWITCHES[m.switch]!() && readyMethods(m).length > 0)
     .map(withOfferedStreams)
+    .filter((m) => m.produces.length > 0)
     .map(withOfferedUses);
 }
 

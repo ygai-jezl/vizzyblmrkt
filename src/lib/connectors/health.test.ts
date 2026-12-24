@@ -105,6 +105,19 @@ describe("connection health", () => {
     }
   });
 
+  it("says why a kind of key isn't used, in the manifest's words where it has them, and asks for another", () => {
+    const words = "This is a metered key, which charges for every fund. Create a basic key and paste that instead.";
+    expect(connectorMessage("key_kind_refused", { name: "Acme Funds", chat: true, keyKind: words })).toBe(words);
+    expect(connectorMessage("key_kind_refused", { name: "Acme Funds", chat: true })).toBe(CONNECTOR_ERRORS.key_kind_refused);
+    expect(connectorMessage("key_kind_unknown", { name: "Acme Funds", chat: true, keyKind: words })).toBe(
+      "YouGrow doesn't know this kind of Acme Funds key, so it wasn't used. Create a normal API key in your Acme Funds account and paste that instead.",
+    );
+    for (const code of ["key_kind_refused", "key_kind_unknown"] as const) {
+      expect(healthAfterFailure(ok, code, NOW)?.health.state).toBe("broken");
+      expect(dashesIn(connectorMessage(code, { name: "Acme Funds", chat: true }))).toEqual([]);
+    }
+  });
+
   it("says a plan's reads are used up, and leaves the connection's health alone, as its key still works", () => {
     expect(connectorMessage("quota_used", { name: "Ledgerly", chat: true })).toBe("You've used this month's reads at Ledgerly, so nothing was read. They start again by themselves.");
     expect(quotaUsedMessage("Ledgerly", "2027-01-01")).toBe("You've used this month's reads at Ledgerly, so nothing was read. They start again on 1 Jan.");

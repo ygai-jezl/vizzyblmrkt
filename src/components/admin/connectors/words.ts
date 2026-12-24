@@ -926,6 +926,8 @@ const SHORT: Readonly<Record<string, string>> = {
   query_refused: "the provider refused the question",
   role_refused: "the login connected can't see it",
   quota_used: "this month's reads are used up",
+  key_kind_refused: "it can't use this kind of key",
+  key_kind_unknown: "it doesn't know this kind of key",
   account_unconfirmed: "it didn't say which account",
   source_broken: "the sign-in at its organisation needs attention",
   source_paused: "its organisation paused it",

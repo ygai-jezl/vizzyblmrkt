@@ -33,6 +33,9 @@ export const CONNECTOR_ERRORS = {
   // The plan's reads for the period are spent: the key still works, and the provider starts counting again by itself.
   quota_used: "This month's reads with the provider are used up, so nothing was read. They start again by themselves.",
   plan_refused: "Your plan with the provider has no API, so nothing was read. Check which of its plans includes it, then connect again.",
+  // A provider whose keys come in kinds that differ in what a call may cost (verify.keyKind): the manifest's own words where it has them.
+  key_kind_refused: "This kind of key can't be used here, so nothing was read. Make a normal API key in the tool and connect with that instead.",
+  key_kind_unknown: "YouGrow doesn't know this kind of key, so it wasn't used. Make a normal API key in the tool and connect with that instead.",
   tool_missing: "The provider's server no longer offers something this connector reads, so nothing was read. Ask whoever runs your copy of YouGrow to update it.",
   host_not_allowed: "YouGrow stopped a call to an address this connector doesn't list.",
   // A listed host that resolves to a private address: refused by our own check, and counted as a failure like the network.
@@ -126,6 +129,16 @@ export function accountUnconfirmedMessage(name: string, noun: string): string {
  */
 export function roleRefusedMessage(name: string): string {
   return `The ${name} login connected here can't see this. ${/^[AEIOU]/i.test(name) ? "An" : "A"} ${name} admin can give it more access.`;
+}
+
+/**
+ * A key of a kind YouGrow doesn't use, for a provider whose keys come in kinds (verify.keyKind): the
+ * manifest's words for one it refuses, or, for a kind nobody has listed, that YouGrow doesn't know
+ * what it would cost, so it is never tried.
+ */
+export function keyKindMessage(name: string, code: "key_kind_refused" | "key_kind_unknown", words?: string | null): string {
+  if (code === "key_kind_unknown") return `YouGrow doesn't know this kind of ${name} key, so it wasn't used. Create a normal API key in your ${name} account and paste that instead.`;
+  return words ?? CONNECTOR_ERRORS.key_kind_refused;
 }
 
 /** The plan's reads for the period are used up (quota_used): which tool, with the day they start again where it said. */
@@ -261,12 +274,13 @@ const isFilesErrorCode = (code: string): code is keyof typeof FILES_ERRORS => Ob
 
 export function connectorMessage(
   code: string | null | undefined,
-  about?: { name: string; chat: boolean; since?: string | null; files?: boolean; plan?: string | null; signedInAccount?: string | null; signedInPicks?: boolean },
+  about?: { name: string; chat: boolean; since?: string | null; files?: boolean; plan?: string | null; keyKind?: string | null; signedInAccount?: string | null; signedInPicks?: boolean },
 ): string {
   if ((code === "token_refused" || code === "signin_again") && about?.signedInAccount) return signInAgainMessage(about.name);
   if (code === "token_refused" && about) return tokenRefusedMessage(about.name, "connected", about.chat);
   if (code === "role_refused" && about) return roleRefusedMessage(about.name);
   if (code === "quota_used" && about) return quotaUsedMessage(about.name);
+  if ((code === "key_kind_refused" || code === "key_kind_unknown") && about) return keyKindMessage(about.name, code, about.keyKind);
   if (code === "account_unconfirmed" && about?.signedInAccount) return accountUnconfirmedMessage(about.name, about.signedInAccount);
   if (code === "account_refused" && about?.signedInAccount) return signedInAccountGoneMessage(about.name, about.signedInAccount, about.signedInPicks !== false);
   if (code === "account_needed" && about?.signedInAccount) return signedInAccountNeededMessage(about.signedInAccount);

@@ -115,6 +115,72 @@ export const MCP_TEST_URL = "https://mcp.example.test/v1/mcp";
 const URL_ = MCP_TEST_URL;
 
 /**
+ * A made-up tool that finds investors, data only, with its own names for everything, so a test that
+ * passes here proves the engine reads the manifest and not one vendor.
+ */
+export const testFirmsManifest = {
+  schema: 1,
+  id: "acme-funds",
+  name: "Acme Funds",
+  summary: "Made-up venture funds from a made-up MCP server.",
+  category: "fundraising",
+  publisher: "yougrow",
+  switch: "CONNECTOR_ACME_FUNDS_ENABLED",
+  connect: [
+    {
+      method: "mcp",
+      url: URL_,
+      auth: { kind: "bearer", field: { key: "apiKey", label: "API key", secret: true, pattern: "^[A-Za-z0-9_]+$", minLength: 10, maxLength: 200 } },
+      verify: { tool: "my_plan", keyKind: { at: "plan.kind", allow: ["basic", "plus"], refuse: ["metered"], words: "This is a metered key, which charges for every fund. Create a basic key and paste that instead." } },
+      toolErrors: { meta: "why", data: "why", token: ["bad_key"], quota: ["reads_used_up"] },
+      permissions: ["Search funds"],
+      steps: ["Make a basic key, then paste it here."],
+    },
+  ],
+  api: { hosts: ["mcp.example.test"], limits: { connection: { perMinute: 30, perHour: 300 }, brand: { perMinute: 30, perHour: 300 } }, timeoutMs: 10_000, maxBytes: 512 * 1024 },
+  verify: { method: "POST", url: URL_, hook: "mcp.verify" },
+  shares: [
+    { what: "Venture funds", direction: "read", where: "Shown when you search. Nothing is kept until you add a firm.", needs: ["Search funds"] },
+    { what: "Your people, companies or deck", direction: "never", where: "Never sent." },
+  ],
+  produces: [
+    {
+      stream: "funds",
+      description: "Made-up venture funds by the filters picked.",
+      shape: "firms",
+      keys: ["name", "website"],
+      measures: [],
+      joins: { website: "company" },
+      lagDays: 0,
+      personal: false,
+      liveBy: [],
+      find: {
+        tool: "find_funds",
+        args: { "query.kind": "venture" },
+        limit: { arg: "query.take", max: 10 },
+        filters: {
+          stage: { arg: "query.round", choices: [{ value: "pre_seed", label: "Pre-seed" }, { value: "seed", label: "Seed" }] },
+          sector: { arg: "query.theme", choices: [{ value: "food_tech", label: "Food technology" }, { value: "fintech", label: "Fintech" }] },
+          country: { arg: "query.country" },
+          region: { arg: "query.area", choices: [{ value: "Nordics", label: "Nordics" }] },
+          closedSince: { arg: "query.closedAfter" },
+        },
+        rows: "funds",
+        matched: "total",
+        more: "cut",
+        firm: { name: "title", website: "site", country: "base", stages: "rounds", sectors: "themes", size: "size.text", sizeKind: "size.kind", lastClose: "close.day", closeKind: "close.kind", profile: "page" },
+        sizeKinds: { raised: "Raised", target: "Target" },
+        closeKinds: { first: "First close" },
+        usage: { tool: "my_plan", used: "reads.used", limit: "reads.cap", left: "reads.left", resetsAt: "reads.resets", inMeta: true },
+      },
+    },
+  ],
+  uses: ["investors.find"],
+  hooks: { find: "mcp.find" },
+  disconnect: "Disconnecting deletes the key YouGrow keeps. Delete it at Acme Funds too.",
+} satisfies ConnectorManifestInput;
+
+/**
  * A made-up MCP connector, data only, for the engine's and the readers' tests: a stream collected
  * by day, one read for one page, and one whose numbers are as they stand.
  */

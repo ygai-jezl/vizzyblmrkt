@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { isConnectorInvestorsEnabled, isFundMomentumConnectorEnabled } from "./flags";
 import { parseManifest } from "./manifest";
 import { cloudflareManifest } from "./manifests/cloudflare";
-import { testMcpManifest } from "./testing/mcpServer";
+import { testFirmsManifest, testMcpManifest } from "./testing/mcpServer";
 import { allConnectors, BUILT_METHODS, CONNECTOR_SWITCHES, getConnector, knownConnector, listConnectors, METHOD_SWITCHES, readyMethods, refusals, streamOffered, withOfferedStreams } from "./registry";
 
 afterEach(() => vi.unstubAllEnvs());
@@ -163,6 +163,17 @@ describe("the connector registry", () => {
     expect(withOfferedStreams(people)).toBe(people);
     // A manifest with nothing about people comes back as it is either way.
     expect(withOfferedStreams(m)).toBe(m);
+  });
+
+  it("offers a stream of firms only with CONNECTOR_INVESTORS_ENABLED and the core", () => {
+    const m = parseManifest(testFirmsManifest);
+    expect(withOfferedStreams(m).produces).toEqual([]);
+    vi.stubEnv("CONNECTOR_INVESTORS_ENABLED", "true");
+    expect(withOfferedStreams(m).produces).toEqual([]);
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    expect(withOfferedStreams(m)).toBe(m);
+    vi.stubEnv("CONNECTOR_INVESTORS_ENABLED", "TRUE");
+    expect(withOfferedStreams(m).produces).toEqual([]);
   });
 
   it("offers an MCP server's key only with CONNECTOR_MCP_ENABLED and the core (ADR-0019)", () => {

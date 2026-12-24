@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { EMPTY_CURSOR } from "../collect/schedule";
 import { checkLiveRequest, readLive } from "../live";
 import { collectedStream, mcpMethod, parseManifest } from "../manifest";
-import { fakeMcpServer, MCP_TEST_URL as URL_, rpcError, testMcpManifest, toolCalls, withMeta } from "../testing/mcpServer";
+import { fakeMcpServer, MCP_TEST_URL as URL_, rpcError, testFirmsManifest, testMcpManifest, toolCalls, withMeta } from "../testing/mcpServer";
 import { answerMessages, eventStreamMessages, MCP_PROTOCOL_VERSIONS, openMcpSession, responseTo, rpcRefusal, silentRefusal, toolRefusal, withMcpSession } from "./client";
 import { mcpAccounts, mcpCollect, mcpLive, mcpVerify, noRowsNote, asTheyStandNote } from "./hooks";
 import { testMcpOAuthManifest } from "../testing/oauthServer";
@@ -140,6 +140,32 @@ describe("mcp.verify", () => {
   it("reads structured content, and JSON a server wrapped in words", async () => {
     expect(await mcpVerify(input(""), depsOf(fakeMcpServer({ tools: TOOLS, structured: true }).transport))).toMatchObject({ ok: true, account: "acme.example" });
     expect(await mcpVerify(input(""), depsOf(fakeMcpServer({ tools: TOOLS, wrap: true }).transport))).toMatchObject({ ok: true, account: "acme.example" });
+  });
+});
+
+describe("a provider whose keys come in kinds (verify.keyKind)", () => {
+  const funds = parseManifest(testFirmsManifest);
+  const plan = (kind?: unknown) => ({ plan: { ...(kind === undefined ? {} : { kind }) }, reads: { used: 1, cap: 300, left: 299, resets: "2027-01-01T00:00:00.000Z" } });
+  const verify = (kind?: unknown, tools: Record<string, unknown> = {}) => {
+    const server = fakeMcpServer({ tools: { my_plan: () => plan(kind), find_funds: () => ({ funds: [] }), ...tools } as never });
+    return mcpVerify({ manifest: funds, connection, account: "", token: KEY }, depsOf(server.transport)).then((r) => ({ r, server }));
+  };
+
+  it("takes a kind the manifest lists, naming the connector as the account, and never searches to check", async () => {
+    const { r, server } = await verify("basic");
+    expect(r).toEqual({ ok: true, account: "acme-funds" });
+    expect(toolCalls(server.requests)).toEqual([{ name: "my_plan", args: {} }]);
+  });
+
+  it("refuses a kind that costs money, and any kind nobody has listed, or none", async () => {
+    expect((await verify("metered")).r).toMatchObject({ ok: false, code: "key_kind_refused" });
+    for (const kind of ["platinum", "Basic", "", 7, undefined]) expect((await verify(kind)).r, String(kind)).toMatchObject({ ok: false, code: "key_kind_unknown" });
+  });
+
+  it("names a refused key, and a server that dropped the search or the usage tool", async () => {
+    expect((await verify("basic", { my_plan: () => ({ isError: true, text: "Not JSON", meta: { why: "bad_key" } }) })).r).toMatchObject({ ok: false, code: "token_refused" });
+    const gone = fakeMcpServer({ tools: { my_plan: () => plan("basic") } });
+    expect(await mcpVerify({ manifest: funds, connection, account: "", token: KEY }, depsOf(gone.transport))).toMatchObject({ ok: false, code: "tool_missing" });
   });
 });
 

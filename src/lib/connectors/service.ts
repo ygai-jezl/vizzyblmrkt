@@ -20,7 +20,7 @@ import { brandPeople, matchPeople } from "./people";
 import { addDays, daysIn, laterDay, todayIn } from "./period";
 import { PICKER_NOT_FILES, PICKER_NOT_YOURS, PICKER_UNCONFIGURED, pickerSettings, SAVE_NOT_FILES, SAVE_NOT_YOURS, type PickerAccess } from "./picker";
 import { oldestAlive } from "./snapshots";
-import { PEOPLE_UNAVAILABLE, connectorMessage, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, planRefusedMessage, productName, signerPicksMessage, sourceBrokenMessage, tokenRefusedMessage, type ConnectorErrorCode, KEPT_AT_GOOGLE_MESSAGE, mcpKeptMessage, mcpKeptUncheckedMessage } from "./messages";
+import { PEOPLE_UNAVAILABLE, connectorMessage, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, keyKindMessage, otherAccountKeyMessage, planRefusedMessage, productName, signerPicksMessage, sourceBrokenMessage, tokenRefusedMessage, type ConnectorErrorCode, KEPT_AT_GOOGLE_MESSAGE, mcpKeptMessage, mcpKeptUncheckedMessage } from "./messages";
 import { getConnector, knownConnector, listConnectors, offeredNow, readyMethods, withOfferedUses } from "./registry";
 import type { ConnectorFetchDeps } from "./safeFetch";
 import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isGoogleRevokeEnabled, isMcpOAuthEnabled } from "./flags";
@@ -90,6 +90,8 @@ function refuse(status: 400 | 403 | 404 | 409 | 429 | 502 | 503, error: string, 
 const CONFLICTS: ReadonlySet<ConnectorErrorCode> = new Set([
   "paused",
   "plan_refused",
+  "key_kind_refused",
+  "key_kind_unknown",
   "role_refused",
   "quota_used",
   "secret_unopenable",
@@ -132,6 +134,7 @@ function connectingRefusal(m: ConnectorManifest, code: ConnectorErrorCode): Serv
   if (code === "token_refused") return { ...r, message: tokenRefusedMessage(m.name, "connecting", isConnectorsChatEnabled()) };
   if (code === "query_refused" && mcpMethod(m)) return { ...r, message: keyCheckRefusedMessage(m.name) };
   if (code === "plan_refused") return { ...r, message: planRefusedMessage(m.name, m.planNeeded) };
+  if (code === "key_kind_refused" || code === "key_kind_unknown") return { ...r, message: keyKindMessage(m.name, code, mcpMethod(m)?.verify.keyKind?.words) };
   return r;
 }
 
@@ -145,6 +148,7 @@ const aboutOf = (connectorId: string) => {
     chat: isConnectorsChatEnabled(),
     files: !!known && givesFiles(known),
     plan: known?.planNeeded ?? null,
+    keyKind: (known && mcpMethod(known)?.verify.keyKind?.words) ?? null,
     signedInAccount: signedIn ? (mcpAccountNoun(known) ?? "account") : null,
     signedInPicks: signedIn && mcpAccountNoun(known) !== null,
   };

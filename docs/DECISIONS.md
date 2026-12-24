@@ -4,6 +4,23 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0050 · Brand skills: a brand writes how it does a job in the open SKILL.md shape, in its own store, and only an admin turns one on (2026-12-24)
+
+**Context.** Brands teach YouGrow through Brand voice (always true), What we've seen (experience) and what the loops learn from edits. None of them holds how a team does one job, step by step, and many teams already have that written as skills for another assistant. Work task 59.
+
+**Decision.**
+- A skill is how the brand does one job. What is always true stays in Brand voice, and the page says so when a skill reads that way, without blocking.
+- It follows the open Agent Skills format (SKILL.md: name, description, instructions). The format's name is lowercase with hyphens, so the brand's own name and the jobs go in the format's free `metadata`. Header settings YouGrow doesn't use are kept for export and never obeyed.
+- Skills have their own store, `brand_skills` and `brand_skill_versions`, not rows in `learned_pattern_versions`: a person writes a skill, and the loops write learnings.
+- A version never changes once saved. Going back copies the old one as the newest. The skill and its version are written in one transaction (`src/lib/tenant/brandSkills.ts`), and a save names the version it was written from, so two people saving at once never lose words.
+- Anyone in the brand may write, change and export a skill. Turning one on or off needs an admin, read live from the registry rather than the session, because a skill that is on changes what Vizzy is told. An admin turns on the newest version, the one they read. A change to a skill that is on waits, and the version in use stays.
+- Limits: 50 skills a brand, 20 on at once, and 5,000 words to turn one on. The two counts are checked just before the write, so two people at the same moment can pass one by one.
+- `brand_skills` is a metered feature that every plan includes, so a copy can keep it for granted brands.
+
+**Consequences.** This step stores, turns on and exports skills. Nothing reads one yet: importing and Vizzy's use of skills follow in their own pull requests, behind the same switch, `BRAND_SKILLS_ENABLED`. Scripts that come with an imported skill will be kept for export and never run.
+
+---
+
 ## ADR-0049 · Edit loops: every place that learns from a team's changes to a draft shares one shape, and learns openly, kept honest by evidence (2026-12-23)
 
 **Context.** Investor intros were the one place that learned from people's edits (Work task 32). Their prompt named what a rule could be about (length, how it opens, tone, order) and allowed style only. Work task 55 adds places that keep the AI's draft beside what the team used: articles, What's new lines and Vizzy's Work drafts. Copying the intro code for each would make four learners, and copying its prompt would teach each place only what we expected to find. The owner's rule: learnings must truly be learnings, not limited to what we think we will find.

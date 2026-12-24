@@ -23,8 +23,10 @@ import { stampedRefs } from "@/lib/work/delivery/stamp";
  * - The weekly retro (learning loops step 6) reads this copy's own repo with the same token, never
  *   code: listClosedPulls (a pull request's number, base, merge time and merge commit, with its
  *   title and head branch only to classify it), readCheckNames and readStatusContexts (only the
- *   names of checks that failed). Each body is read to LIST_PAGE_BYTES at most, and an answer with
- *   fewer requests left than the caller's reserve ends its read, so the delivery line keeps its share.
+ *   names of checks, and which failed). Each body is read to LIST_PAGE_BYTES at most, and an answer
+ *   with fewer requests left than the caller's reserve ends its read, so the delivery line keeps its
+ *   share. How you ship (Work task 63, WORK_SHIP_PATH_ENABLED) reads each repo a team's tasks ship
+ *   from the same way, for when its pull requests opened and merged, and the names of its checks.
  * - What's new from pull requests (Work task 39, ADR-0038 addendum of 2026-12-18) reads a product's
  *   own repositories with the same token, never code: listMergedPullNotes (a merged pull request's
  *   number, title, labels, base, merge time and description, the description cut to
@@ -557,7 +559,7 @@ export interface ListReadOpts extends DeliveryReadOpts {
 }
 
 /**
- * What the retro takes from one closed pull request: enough to classify it, nothing else. Never its
+ * What the retro and How you ship take from one closed pull request: enough to classify it, nothing else. Never its
  * description, author, labels, reviewers or files. The title and head branch are only for telling a
  * fix, a revert or a promotion apart, and are never kept by the retro.
  */
@@ -570,6 +572,7 @@ export interface ClosedPull {
   /** Whether the head branch is in this repository: false for a fork, or one whose fork is gone. */
   headInRepo: boolean;
   base: string | null;
+  createdAt: string | null;
   mergedAt: string | null;
   mergeCommit: string | null;
   updatedAt: string | null;
@@ -595,6 +598,8 @@ export type CheckNamesRead =
       kind: "ok";
       /** Names of check runs that concluded failure or timed_out, each once, one line, at most MAX_CHECK_NAME characters. */
       failed: string[];
+      /** Names of every check run that ran or is running on the commit, the same way: a run GitHub skipped there isn't one. */
+      ran: string[];
       /** Check runs GitHub lists for the commit. */
       total: number;
       belowReserve: boolean;
@@ -609,6 +614,8 @@ export type StatusContextsRead =
       uses: boolean;
       /** Contexts whose state is failure or error, each once, one line, at most MAX_CHECK_NAME characters. */
       failed: string[];
+      /** Every context on the commit, the same way. */
+      contexts: string[];
       belowReserve: boolean;
       slowDownUntil: string | null;
     }
@@ -685,6 +692,7 @@ function closedPullOf(v: unknown): ClosedPull | null {
   const b = (v ?? {}) as {
     number?: unknown;
     title?: unknown;
+    created_at?: unknown;
     merged_at?: unknown;
     merge_commit_sha?: unknown;
     updated_at?: unknown;
@@ -702,6 +710,7 @@ function closedPullOf(v: unknown): ClosedPull | null {
     headRef,
     headInRepo: typeof headRepo === "number" && headRepo === baseRepo,
     base: typeof b.base?.ref === "string" && b.base.ref.length <= MAX_BASE ? b.base.ref : null,
+    createdAt: isoOf(b.created_at),
     mergedAt,
     mergeCommit: mergedAt ? shaOf(b.merge_commit_sha) : null,
     updatedAt: isoOf(b.updated_at),
@@ -767,9 +776,10 @@ function namesOf(values: unknown[]): string[] {
 }
 
 /**
- * The names of a commit's check runs that failed (GET .../commits/{sha}/check-runs?filter=latest,
- * the first 100): runs whose conclusion is failure or timed_out. Only the names leave, one line and
- * at most MAX_CHECK_NAME characters each: never a run's output, text or annotations.
+ * The names of a commit's check runs (GET .../commits/{sha}/check-runs?filter=latest, the first
+ * 100): the ones that failed, whose conclusion is failure or timed_out, and every one that ran.
+ * Only the names leave, one line and at most MAX_CHECK_NAME characters each: never a run's output,
+ * text or annotations.
  */
 export async function readCheckNames(owner: string, repo: string, sha: string, opts: ListReadOpts): Promise<CheckNamesRead> {
   const base = repoPath(owner, repo);
@@ -780,14 +790,15 @@ export async function readCheckNames(owner: string, repo: string, sha: string, o
   const b = (r.body ?? {}) as { total_count?: unknown; check_runs?: Array<{ name?: unknown; status?: unknown; conclusion?: unknown } | null> };
   const runs = Array.isArray(b.check_runs) ? b.check_runs : [];
   const failed = namesOf(runs.filter((run) => run?.status === "completed" && (run.conclusion === "failure" || run.conclusion === "timed_out")).map((run) => run!.name));
+  const ran = namesOf(runs.filter((run) => run && run.conclusion !== "skipped").map((run) => run!.name));
   const total = typeof b.total_count === "number" && b.total_count >= runs.length ? b.total_count : runs.length;
-  return { kind: "ok", failed, total, belowReserve: belowReserve(r.res, opts.reserve), slowDownUntil: lowRateUntil(r.res, (opts.now ?? Date.now)()) };
+  return { kind: "ok", failed, ran, total, belowReserve: belowReserve(r.res, opts.reserve), slowDownUntil: lowRateUntil(r.res, (opts.now ?? Date.now)()) };
 }
 
 /**
  * A commit's combined status (GET .../commits/{sha}/status, the first 100): whether the repository
- * uses commit statuses at all, and the contexts whose state is failure or error. Only the context
- * names leave, one line and capped: never a description or a target URL.
+ * uses commit statuses at all, the contexts whose state is failure or error, and every context.
+ * Only the context names leave, one line and capped: never a description or a target URL.
  */
 export async function readStatusContexts(owner: string, repo: string, sha: string, opts: ListReadOpts): Promise<StatusContextsRead> {
   const base = repoPath(owner, repo);
@@ -799,7 +810,8 @@ export async function readStatusContexts(owner: string, repo: string, sha: strin
   const statuses = Array.isArray(b.statuses) ? b.statuses : [];
   const uses = typeof b.total_count === "number" && b.total_count > 0;
   const failed = uses ? namesOf(statuses.filter((s) => s?.state === "failure" || s?.state === "error").map((s) => s!.context)) : [];
-  return { kind: "ok", uses, failed, belowReserve: belowReserve(r.res, opts.reserve), slowDownUntil: lowRateUntil(r.res, (opts.now ?? Date.now)()) };
+  const contexts = uses ? namesOf(statuses.map((s) => s?.context)) : [];
+  return { kind: "ok", uses, failed, contexts, belowReserve: belowReserve(r.res, opts.reserve), slowDownUntil: lowRateUntil(r.res, (opts.now ?? Date.now)()) };
 }
 
 // ---------------------------------------------------------------------------

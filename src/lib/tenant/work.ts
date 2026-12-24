@@ -704,7 +704,8 @@ export type DraftedRowResult = { ok: true; row: WorkLogRow; action: AgentAction 
  *
  * A draft decided already answers wrong_state, one that moved since it was read answers changed,
  * and nothing is written twice. Once the draft's move is saved, it counts once against the draft's
- * stamp (learning loops step 5): kept, or edited when the person changed a field of the note.
+ * stamp (learning loops step 5): kept, or edited when the person changed a field of the note or
+ * chose another option than the one a decision recommended.
  */
 export async function saveDraftedWorkLog(ctx: TenantContext, input: NewWorkLogRow & { id: string }, accept: DraftAccept, stores: WorkStores = {}): Promise<DraftedRowResult> {
   if ((input as { kind: string }).kind !== "entry" && (input as { kind: string }).kind !== "decision") invalid("log:a draft saves an entry or a decision");

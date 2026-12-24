@@ -37,6 +37,9 @@ function fieldValues(part: Record<string, unknown> | null | undefined): unknown 
  */
 const WORD_FIELDS: Readonly<Record<string, readonly string[]>> = { work_task: ["title", "description"], work_log: ["workstream", "note"] };
 
+/** The scope of a decision Vizzy drafts for a task: what a person chose is a pick, not words. */
+const DECISION_SCOPE = "work_decision";
+
 /** Whether an acted result says a person changed the draft first: the agent record's `true`, or Work's list of the fields they changed (only words, in a scope WORD_FIELDS names). */
 function editedFirst(result: Record<string, unknown> | null | undefined, scope: string | null): boolean {
   const edited = result?.edited;
@@ -52,8 +55,10 @@ function editedFirst(result: Record<string, unknown> | null | undefined, scope: 
  *   when the result says a person changed the draft first: the agent record's `result.edited`,
  *   from its fingerprint (ADR-0026), or the fields Work's Edit then add or a saved Log draft names
  *   (ADR-0020), where an empty list is kept, and in a Work task or note scope only a change of its
- *   words counts (WORD_FIELDS); a result with other data, such as the new person's id,
- *   can't say, so it counts kept;
+ *   words counts (WORD_FIELDS); a decision drafted for Work counts edited when a person chose
+ *   another option than the one it recommended (the row's `agreed`), and kept when they chose that
+ *   one or it recommended none; a result with other data, such as the new person's id, can't say,
+ *   so it counts kept;
  * - undone is undone;
  * - a person's dismissal is declined, with the why they gave if any (Work's `declined.why`, read as
  *   given); expiry, staleness and being superseded count nothing here, so those suggestions stay
@@ -66,6 +71,7 @@ export function agentDecisionSignals(before: AgentAction, after: AgentAction): S
   if (after.state === "acted") {
     const scope = before.made && !("unstamped" in before.made) ? before.made.scope : null;
     if (editedFirst(after.result, scope)) return { edited: 1 };
+    if (scope === DECISION_SCOPE && after.result?.agreed === false) return { edited: 1 };
     const proposed = fieldValues(before.proposal);
     const acted = fieldValues(after.result);
     const edited = proposed !== undefined && acted !== undefined && stable(proposed) !== stable(acted);

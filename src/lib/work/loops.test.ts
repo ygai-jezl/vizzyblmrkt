@@ -70,7 +70,7 @@ describe("Vizzy's Work suggestions under the learning loops", () => {
 });
 
 describe("Vizzy's Log drafts under the learning loops", () => {
-  it("are stamped under vizzy_chat, made once each, and a save counts once: edited when the note changed, kept for a decision", async () => {
+  it("are stamped under vizzy_chat, made once each, and a save counts once: edited when the note changed, or another option was chosen", async () => {
     const nina = await w.scope(PEOPLE.nina);
     const eu = value(await addTask(nina, { title: "Register Lumen Europe for VAT", brandId: LUMEN_EU }, w.deps)).task.task;
     const note = (await agentDraftWorkLog(NINA_AGENT, { tool: "draft_work_log", workstream: "Pricing page", state: "Doing", note: "Copy done" }, w.deps)).body as ToolBody;
@@ -87,9 +87,29 @@ describe("Vizzy's Log drafts under the learning loops", () => {
     value(await saveDecisionDraft(nina, { ref: eu.ref, chosen: "b", draft: { id: decision.card.id, rev: 1 } }, w.deps));
 
     expect(cell("work_log")).toEqual({ made: 1, edited: 1 });
-    expect(cell("work_decision")).toEqual({ made: 1, kept: 1 });
+    // Fernhill Tax was recommended and Lumen Advisers chosen, so Vizzy's pick was changed.
+    expect(cell("work_decision")).toEqual({ made: 1, edited: 1 });
     expect(types().work_log).toEqual({ made: 2 });
     expect(w.eu.dump(LOOP_DAYS)).toEqual([]);
+  });
+});
+
+describe("Vizzy's decision drafts under the learning loops", () => {
+  it("count kept when a person takes the pick or there was none, and edited when they choose another", async () => {
+    const nina = await w.scope(PEOPLE.nina);
+    const task = value(await addTask(nina, { title: "Pick a courier", brandId: LUMEN_US }, w.deps)).task.task;
+    const decide = async (question: string, recommended: string | null, chosen: "a" | "b") => {
+      const pick = recommended ? { recommended, reason: "They answered first." } : {};
+      const d = (await agentDraftWorkDecision(NINA_AGENT, { tool: "draft_work_decision", task: task.ref, question, options: ["Swift Vans", "Harbour Post"], ...pick }, w.deps)).body as ToolBody;
+      expect(d.outcome).toBe("drafted");
+      value(await saveDecisionDraft(nina, { ref: task.ref, chosen, draft: { id: d.card.id, rev: 1 } }, w.deps));
+    };
+    await decide("Which courier for London?", "Swift Vans", "a");
+    expect(cell("work_decision")).toEqual({ made: 1, kept: 1 });
+    await decide("Which courier for Leeds?", "Swift Vans", "b");
+    expect(cell("work_decision")).toEqual({ made: 2, kept: 1, edited: 1 });
+    await decide("Which courier for Bristol?", null, "b");
+    expect(cell("work_decision")).toEqual({ made: 3, kept: 2, edited: 1 });
   });
 });
 

@@ -15,7 +15,7 @@ import { resolveFooterBrand } from "@/lib/email/sender";
 import { ContentCanvas } from "@/components/admin/workspace/create/ContentCanvas";
 import { AutopilotBanner } from "@/components/admin/autopilot/AutopilotBanner";
 import { autopilotHolds } from "@/lib/autopilot/planLock";
-import { isBlogBrandMapEnabled, isBlogEditorialEnabled } from "@/lib/content/blog/flags";
+import { isBlogBarEnabled, isBlogBrandMapEnabled, isBlogEditorialEnabled } from "@/lib/content/blog/flags";
 import { isAiOriginalsEnabled } from "@/lib/content/create/flags";
 import { isSeenOn, isSeenQuestionsOn, isSeenRestOn } from "@/lib/content/blog/hubActions";
 import { refreshAnswers } from "@/lib/content/blog/seen";
@@ -71,6 +71,8 @@ export default async function ContentPlanPage({
   // brand that has competitor articles. Off: nothing is read.
   const theirCoverageOn =
     isCompetitorCoverageEnabled() && plan.topology.hubChannel === "blog" ? await brandCanUse(ctx, "competitor_articles").catch(() => false) : false;
+  // The bar their articles set (CREATE_BLOG_BAR_ENABLED): above what they cover, for the same brands.
+  const barOn = theirCoverageOn && isBlogBarEnabled();
   // Keep up with them (REFRESH_THEIR_POINTS_ENABLED): a competitor's new points show on the Freshness card only with both grants.
   const theirPointsOn = theirCoverageOn && isRefreshTheirPointsEnabled() ? await brandCanUse(ctx, "article_refresh").catch(() => false) : false;
   // What the press says on a blog article's question (PUBLISHER_SOURCES_ENABLED): only for a brand that has publisher articles.
@@ -139,6 +141,7 @@ export default async function ContentPlanPage({
         seenQuestionsOn={isSeenQuestionsOn()}
         seenRestOn={isSeenRestOn()}
         theirCoverageOn={theirCoverageOn}
+        barOn={barOn}
         theirPointsOn={theirPointsOn}
         pressOn={pressOn}
         newerSourceOn={newerSourceOn}

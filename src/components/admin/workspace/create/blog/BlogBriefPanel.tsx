@@ -19,11 +19,13 @@ import {
   type BlogQuestion,
   type BlogPress,
   type BlogSource,
+  type BlogTheirBar,
   type BlogTheirCoverage,
   type BlogTheirPoints,
 } from "@/lib/types/contentPlan";
 import { NO_PRESS_SOURCES, PRESS_LEFT_OUT_TITLE, PRESS_SOURCES_TITLE, PRESS_TITLE, PRESS_WORDS_LINE, leftOutLine, leftOutMoreLine, pressBadge, pressOriginLine } from "@/lib/publishers/pressWords";
 import { dayMonth } from "@/lib/nextUp/chipText";
+import { BAR_BEAT, BAR_BEAT_NOBODY, BAR_TITLE, barFrom, barLines } from "@/lib/competitors/barView";
 import { hostOf, normalizeUrl } from "@/lib/content/blog/brief";
 import { mapQuestion, withSubject, type ArticleMap } from "@/lib/content/blog/articleMap";
 import { notOnMap } from "@/lib/content/blog/names";
@@ -1208,6 +1210,32 @@ const makers = (by: string[]) => (by.length > 2 ? `${by.slice(0, 2).join(", ")},
 const isWebLink = (url: string) => /^https?:\/\//i.test(url);
 
 /**
+ * The bar (CREATE_BLOG_BAR_ENABLED): how deep competitors' articles on this question go, what they
+ * argue and what evidence they use, in our words with no figures or names, worked out by research.
+ * Nothing shows when none of its lines is known.
+ */
+export function TheirBarBox({ bar, nobody }: { bar: BlogTheirBar; nobody: boolean }) {
+  const lines = barLines(bar);
+  if (!lines.length) return null;
+  return (
+    <section aria-label={BAR_TITLE} className="space-y-2 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-neutral-800 dark:text-neutral-100">{BAR_TITLE}</span>
+        <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-700 dark:bg-neutral-800 dark:text-neutral-200">{barFrom(bar)}</span>
+      </div>
+      <ul className="space-y-1">
+        {lines.map((l) => (
+          <li key={l.label} className="text-xs text-neutral-800 dark:text-neutral-200">
+            <b className="font-medium">{l.label}:</b> {l.text}
+          </li>
+        ))}
+      </ul>
+      <p className={HINT}>{nobody ? BAR_BEAT_NOBODY : BAR_BEAT}</p>
+    </section>
+  );
+}
+
+/**
  * What they cover (COMPETITOR_COVERAGE_ENABLED): the points competitors' articles on this question
  * make, in our words, with who makes each and, once written, whether this article covers it (✓) or
  * not (○); the brief's questions none of them answer; their pages to beat. An article of theirs read
@@ -1482,6 +1510,8 @@ export function BlogBriefPanel({ controls, disabled }: { controls: BlogHubContro
           rest={Boolean(controls.seenRest && controls.answers)}
         />
       ) : null}
+
+      {controls.theirCoverage?.bar && brief.theirCoverage?.bar ? <TheirBarBox bar={brief.theirCoverage.bar} nobody={Boolean(brief.theirCoverage.nobody?.length)} /> : null}
 
       {controls.theirCoverage && brief.theirCoverage ? <TheirCoverageBox coverage={brief.theirCoverage} checked={controls.theirCoverage.checked} /> : null}
 

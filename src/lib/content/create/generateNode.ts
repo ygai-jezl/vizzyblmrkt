@@ -44,7 +44,8 @@ import { retrievePostPatterns } from "@/lib/distribute/feedback/patterns";
 import { buildTrendingBlock } from "@/lib/agents/trending";
 import { isBlogCitableEnabled, isTheirFiguresEnabled } from "@/lib/content/blog/flags";
 import { briefOf, joinFigures } from "@/lib/content/blog/brief";
-import { coveredPoints, pressPoints } from "@/lib/content/blog/draft";
+import { barFor, coveredPoints, pressPoints } from "@/lib/content/blog/draft";
+import { barDepth } from "@/lib/competitors/barView";
 import { theirFiguresIn } from "@/lib/content/blog/figures";
 import type { ArticleMap } from "@/lib/content/blog/articleMap";
 import { blogDraftPromptId, draftBlogArticle } from "@/lib/content/blog/draft";
@@ -347,7 +348,8 @@ export async function generateNode(
       ...(coverage ? { theirCoverage: coverage } : {}),
       // The competitors' numbers the writer sees now (CONTENT_THEIR_FIGURES_ENABLED): kept on the article's meta,
       // and both checks read them with the brief's. Their points carry none by design; read the same way all the same.
-      ...(isTheirFiguresEnabled() ? { theirFigures: joinFigures(theirFiguresOf(theirs), pack?.theirFigures, theirFiguresIn(coveredPoints(coverage))) } : {}),
+      // The bar's counts of their depth (CREATE_BLOG_BAR_ENABLED) are theirs too, so the copy never states one as checked.
+      ...(isTheirFiguresEnabled() ? { theirFigures: joinFigures(theirFiguresOf(theirs), pack?.theirFigures, theirFiguresIn([...coveredPoints(coverage), barDepth(barFor(coverage))])) } : {}),
       // The brief keeps its press only with the switch on and the brand granted (briefWithPress above).
       ...(brief.press ? { press: true } : {}),
       ...(teamStyle ? { teamStyle } : {}),

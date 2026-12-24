@@ -69,9 +69,10 @@ export interface BlogHubControls {
   /**
    * What competitors' articles on its question cover (COMPETITOR_COVERAGE_ENABLED, and the brand has
    * competitor articles), with which of their points the copy covers as last written. Left out while
-   * that is off, and then the section isn't shown.
+   * that is off, and then the section isn't shown. `bar`: the bar their articles set shows above it
+   * (CREATE_BLOG_BAR_ENABLED); left out while that is off.
    */
-  theirCoverage?: { checked: BlogTheirPoints | null };
+  theirCoverage?: { checked: BlogTheirPoints | null; bar?: boolean };
   /**
    * What the press says on its question (PUBLISHER_SOURCES_ENABLED, and the brand has publisher
    * articles), with which of the press's points the copy covers as last written. Left out while that

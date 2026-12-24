@@ -39,6 +39,20 @@ export interface FoundArticle {
   publishedAt: string | null;
   points: string[];
   headings: string[];
+  /** For the bar (CREATE_BLOG_BAR_ENABLED): counts and labels only, never their words or figures. */
+  format: ArticleFormat | null;
+  angle: string;
+  /** Words in the article, or null when not known (read through Google). */
+  words: number | null;
+  /** How many headings it has. Only the count: the headings themselves are their words. */
+  sections: number;
+  /**
+   * How many figures it backs with an outside page, and how many come from its own data or customers.
+   * Null when read through Google, which gives no figures, so none is never taken for "uses none".
+   */
+  evidence: { outside: number; own: number } | null;
+  /** How many outside pages it links as sources, or null when read through Google. */
+  sources: number | null;
 }
 
 export interface TakenAngle {
@@ -132,8 +146,29 @@ export async function competitorContext(
     .map((n) => n.article)
     .filter((a) => names.has(a.competitorId))
     .slice(0, MAX_COVERAGE_ARTICLES)
-    .map((a) => ({ id: a.id, competitor: names.get(a.competitorId)!, title: a.title, url: a.url, publishedAt: a.publishedAt, points: a.points ?? [], headings: a.headings ?? [] }));
+    .map((a) => foundArticle(a, names.get(a.competitorId)!));
   return { angles, stats, found };
+}
+
+/** One article found, with the counts the bar reads and none of its words beyond the title. */
+function foundArticle(a: CompetitorArticle, competitor: string): FoundArticle {
+  const read = a.readBy !== "google";
+  const stats = a.stats ?? [];
+  return {
+    id: a.id,
+    competitor,
+    title: a.title,
+    url: a.url,
+    publishedAt: a.publishedAt,
+    points: a.points ?? [],
+    headings: a.headings ?? [],
+    format: a.format ?? null,
+    angle: a.angle ?? "",
+    words: read && a.words > 0 ? a.words : null,
+    sections: (a.headings ?? []).length,
+    evidence: read ? { outside: stats.filter((s) => !s.theirOwn && s.source).length, own: stats.filter((s) => s.theirOwn).length } : null,
+    sources: read ? (a.sources ?? []).length : null,
+  };
 }
 
 /** Their articles looked at per question for Next up's Them chip, at most. */

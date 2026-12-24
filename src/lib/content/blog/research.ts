@@ -1,4 +1,5 @@
-import { competitorContext, isCoverage, MIN_SIM, NONE_COVER, questionsBlock, statsBlock, theirCoverage, theirFiguresOf, type TheirCoverageOutcome } from "@/lib/competitors/planning";
+import { competitorContext, isCoverage, MIN_SIM, NONE_COVER, questionsBlock, statsBlock, theirCoverage, theirFiguresOf, type FoundArticle, type TheirCoverageOutcome } from "@/lib/competitors/planning";
+import { BAR_MS, theirBar } from "@/lib/competitors/bar";
 import { inTime } from "@/lib/competitors/points";
 import { questionsNobodyCovers } from "@/lib/competitors/articles";
 import { isCompetitorCoverageEnabled } from "@/lib/competitors/flags";
@@ -45,7 +46,7 @@ import { OLD_SOURCE_YEARS, oldFigureYears } from "./freshness";
 import { fold } from "@/lib/brandMap/changes";
 import { blockedCrawlers } from "./crawlers";
 import { factFiguresOnPage, factWordedAs, figureSet, theirFiguresIn, wordingShared, wordsOf } from "./figures";
-import { blogResearchThinkingBudget, isBlogEditorialEnabled } from "./flags";
+import { blogResearchThinkingBudget, isBlogBarEnabled, isBlogEditorialEnabled } from "./flags";
 import { chooseLinkTargets, isLinkablePage, linkLabel, pagesFromRepoPaths, type KnownPage } from "./links";
 import { withWritingLanguage, writingLanguage } from "@/lib/i18n/writingLanguage";
 import { isPublisherSourcesEnabled } from "@/lib/publishers/flags";
@@ -185,6 +186,8 @@ export interface BlogResearchDeps {
   coverage?: (ctx: TenantContext, c: Awaited<ReturnType<typeof competitorContext>>) => Promise<TheirCoverageOutcome>;
   /** Which of the brief's questions no competitor article answers (ids), or null when it can't be told. */
   uncovered?: (ctx: TenantContext, questions: Array<{ id: string; text: string }>, minSim: number) => Promise<string[] | null>;
+  /** The bar their articles set (CREATE_BLOG_BAR_ENABLED), from the articles found; null when it couldn't be worked out. */
+  bar?: typeof theirBar;
   /** The context pack (CREATE_RESEARCH_CONTEXT_ENABLED). */
   pack?: typeof contextPack;
   /** What the press says on the question (PUBLISHER_SOURCES_ENABLED): NO_PRESS when nothing, null when it couldn't be told. */
@@ -873,8 +876,19 @@ const NOBODY_SPARE_MS = 500;
  * (questionsNobodyCovers, at MIN_SIM). Not worked out, or not in time: that part is left out. When
  * the look succeeded and none answers the question now, a stored one goes; when it couldn't be
  * told (a failed or slow look), the brief keeps what it had.
+ *
+ * With the bar (CREATE_BLOG_BAR_ENABLED, `bar` given), the bar their articles set is worked out at
+ * the same time from the articles already found, BAR_MS at most within research's time, metered
+ * under research's own purpose. Not worked out, or not in time: no bar, as with what nobody answers.
  */
-async function withCoverage(ctx: TenantContext, brief: BlogBrief, coverage: TheirCoverageOutcome, leftMs: number, deps: BlogResearchDeps): Promise<BlogBrief> {
+async function withCoverage(
+  ctx: TenantContext,
+  brief: BlogBrief,
+  coverage: TheirCoverageOutcome,
+  leftMs: number,
+  deps: BlogResearchDeps,
+  bar?: { found: readonly FoundArticle[]; question: string; usage: AiUsage },
+): Promise<BlogBrief> {
   if (coverage === null) return brief;
   if (coverage === NONE_COVER) {
     const { theirCoverage: _gone, ...rest } = brief;
@@ -882,13 +896,19 @@ async function withCoverage(ctx: TenantContext, brief: BlogBrief, coverage: Thei
     return rest;
   }
   const questions = brief.questions.map((q, i) => ({ id: String(i), text: q.question })).filter((q) => q.text.trim());
-  let nobody: string[] | null = null;
-  if (questions.length && leftMs >= NOBODY_MIN_MS) {
+  const nobodyP = (async (): Promise<string[] | null> => {
+    if (!questions.length || leftMs < NOBODY_MIN_MS) return null;
     const uncovered = deps.uncovered ?? ((c, qs, m) => questionsNobodyCovers(c, qs, m));
     const ids = await inTime(() => uncovered(ctx, questions, MIN_SIM), leftMs - NOBODY_SPARE_MS);
-    if (ids) nobody = questions.filter((q) => ids.includes(q.id)).map((q) => q.text.slice(0, 300)).slice(0, 10);
-  }
-  return { ...brief, theirCoverage: { ...coverage, ...(nobody ? { nobody } : {}) } };
+    return ids ? questions.filter((q) => ids.includes(q.id)).map((q) => q.text.slice(0, 300)).slice(0, 10) : null;
+  })();
+  const barMs = Math.min(BAR_MS, leftMs - NOBODY_SPARE_MS);
+  const barP =
+    bar?.found.length && bar.question.trim()
+      ? inTime(() => (deps.bar ?? theirBar)(bar.found, { question: bar.question, usage: bar.usage, timeoutMs: barMs }), barMs)
+      : Promise.resolve(null);
+  const [nobody, theirs] = await Promise.all([nobodyP, barP]);
+  return { ...brief, theirCoverage: { ...coverage, ...(nobody ? { nobody } : {}), ...(theirs ? { bar: theirs } : {}) } };
 }
 
 /**
@@ -1205,7 +1225,9 @@ export async function researchBlogBrief(
   const styled = isBlogEditorialEnabled() ? { ...reconciled, researchStyle: "editorial" as const } : reconciled;
   // What their articles cover, kept on the brief (COMPETITOR_COVERAGE_ENABLED): replaced each time research
   // runs, gone when none answers the question now. Off: the brief keeps whatever it had.
-  const covered = isCompetitorCoverageEnabled() ? withCoverage(ctx, styled, coverage, deadline - clock().getTime(), deps) : styled;
+  // And the bar their articles set (CREATE_BLOG_BAR_ENABLED), from the articles the coverage came from. Off: no bar.
+  const barFrom = isBlogBarEnabled() && theirs?.found?.length ? { found: theirs.found, question: styled.primaryQuestion.trim() || subject, usage } : undefined;
+  const covered = isCompetitorCoverageEnabled() ? withCoverage(ctx, styled, coverage, deadline - clock().getTime(), deps, barFrom) : styled;
   // What the press says, kept on the brief (PUBLISHER_SOURCES_ENABLED). Off: the brief keeps whatever it had.
   const brief = isPublisherSourcesEnabled() ? withPress(await covered, await pressP) : covered;
   return {

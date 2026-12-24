@@ -33,6 +33,7 @@ const WRITTEN_IN_BRAND_LANGUAGE: Record<string, string> = {
   "content.blog_draft": "lib/content/blog/draft.ts",
   "content.blog_draft_editorial": "lib/content/blog/draft.ts",
   "content.blog_repair": "lib/content/blog/draft.ts",
+  "content.blog_bar": "lib/competitors/bar.ts",
   "content.blog_note_asks": "lib/content/blog/seen.ts",
   "content.blog_note_asks_reuse": "lib/content/blog/seen.ts",
   "content.blog_note_asks_fresh": "lib/content/blog/seen.ts",

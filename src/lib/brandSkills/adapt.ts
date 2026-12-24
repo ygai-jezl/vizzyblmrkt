@@ -30,6 +30,8 @@ export interface AdaptDeps extends SkillsDeps {
 }
 
 const TIMEOUT_MS = 100_000;
+/** The answer is the whole skill again, so uncapped thinking on a long one ran past the time limit. */
+const THINKING = 512;
 const MAX_CHANGES = 12;
 
 const SCHEMA = {
@@ -79,6 +81,7 @@ export async function adaptSkill(ctx: TenantContext, id: string, version: number
     schema: SCHEMA,
     timeoutMs: TIMEOUT_MS,
     temperature: 0.3,
+    thinkingBudget: THINKING,
     usage: aiUsage(ctx, "skill_adapt", { db: deps.db, tenant }),
   }).catch(() => null);
   const answer = Answer.safeParse(raw ? parseFirstJson(raw) : null);

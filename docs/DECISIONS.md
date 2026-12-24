@@ -4,6 +4,24 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0052 · The admin cookies have `__Host-` names, so a page on a subdomain can't plant one (2026-12-24)
+
+**Context.** A page on a subdomain can set a cookie for the whole domain above it. The admin cookies had ordinary names (`__session`, `active_tenant`, `brand_kept_for`), so such a page could plant its own beside ours. The browser then sends both, and Next keeps the last one of a name. In a test in Chrome the planted one won. A planted session is worse than a planted brand, which is checked against the person's memberships on every request: someone could put a visitor in an account of their own, and the visitor's contacts or connected files would go there. Nobody can do it while every page on the app's subdomains is ours, and Work task 28 is about to serve brands' own pages on one.
+
+**Decision.**
+- In production the three cookies are `__Host-session`, `__Host-active_tenant` and `__Host-brand_kept_for`. A browser takes a `__Host-` name only over https, with Secure, `Path=/` and no domain, so only the host itself can set one.
+- The session moves too. The rule that only `__session` reaches the server belongs to classic Firebase Hosting. App Hosting passes every cookie on, and its cache rules don't look at names.
+- Only `src/lib/auth/session.ts` knows the names, and it reads, writes and clears them through `readCookie`, `writeCookie` and `dropCookie`.
+- Clearing one must send Secure. `cookies().delete(name)` doesn't, and a browser ignores it: the person would look signed out and not be. It must not send a Max-Age either, which wins over the past date. `npm run smoke` signs out on a production build to prove it.
+- A local run is http, where a browser refuses these names from most hosts, so it keeps the plain ones.
+- No switch. It is a fix, and choosing between two sets of names would be a new way to sign people out.
+
+**The move.** Production still reads a plain name when the `__Host-` one is missing, so nobody is signed out or loses their brand, and every write or clear drops the plain one. The gap stays open while it does. So the plain names must stop counting in production before any brand's page is served on a subdomain, and no sooner than 5 days, the life of a session, after this reached production.
+
+**Consequences.** Undoing this makes everyone sign in once more, and a sign out made while it is undone would leave the `__Host-` cookies behind, so give them new names before trying again. A page on a subdomain can still set other cookies: a visitor's theme or language, or so many that the app won't load for them until they clear their cookies. Neither shows anyone anything.
+
+---
+
 ## ADR-0051 · Finding investors through a connected tool: firms, read only when an admin searches, and never with a key that costs money (2026-12-24)
 
 **Context.** The Raise kit helps a founder keep a list of investors but not find any. Tools that hold that list run their own MCP servers, and the first is Fund Momentum. The connectors so far give numbers by day, lists as they stand or files, and every one is read with a key that can't spend. Work task 60.
@@ -8404,7 +8422,8 @@ Context: building the admin portal (All Signups dashboard). Founder decisions:
 - **Session:** HttpOnly `__session` cookie (firebase-admin `createSessionCookie`),
   `verifySessionCookie(checkRevoked=true)`; tenant context derived ONLY from the
   verified claims, never from request input. The session/isolation layer is
-  identical regardless of sign-in method.
+  identical regardless of sign-in method. (In production the cookie is `__Host-session` since
+  ADR-0052.)
 
 Update (2026-07-05, OWASP audit A07 fix): "Google-only" is now ENFORCED in server
 code, not just the login UI + console. `ensureAdminAccess` (src/lib/auth/session.ts)

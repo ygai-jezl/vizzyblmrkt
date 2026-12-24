@@ -12,7 +12,7 @@ export type { CanvasCardData } from "./cardData";
 /**
  * Client state machine for the dashboard root-agent chat. Ported from the
  * sibling portal's useStreamingChat, stripped of its Firebase-client auth and
- * tenant hooks: this app authenticates the proxy via the same-origin `__session`
+ * tenant hooks: this app authenticates the proxy via the same-origin session
  * cookie, so the fetch carries no Authorization header. Reads the normalized SSE
  * stream emitted by /api/admin/agent/chat and batches token flushes with
  * requestAnimationFrame to avoid re-rendering on every chunk.

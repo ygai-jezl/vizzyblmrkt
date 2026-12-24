@@ -4,7 +4,7 @@ import { signOut, type User } from "firebase/auth";
 import { getClientAuth } from "./firebaseClient";
 
 /**
- * Browser-side session-cookie lifecycle. The server's __session cookie is a
+ * Browser-side session-cookie lifecycle. The server's session cookie is a
  * Firebase session cookie with a hard 5-day expiry that cannot be extended in
  * place — the only keep-alive is re-minting a fresh cookie from the client's
  * persisted Google sign-in (IndexedDB), which survives far beyond 5 days.
@@ -66,7 +66,7 @@ export function msSinceSessionMint(now = Date.now()): number | null {
 }
 
 /**
- * Exchange the signed-in user's ID token for a fresh __session cookie,
+ * Exchange the signed-in user's ID token for a fresh session cookie,
  * handling the first-sign-in claims bootstrap (needsRefresh → force-refresh
  * the token so it carries tenant_id/region, then POST again).
  */

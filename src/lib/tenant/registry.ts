@@ -214,7 +214,7 @@ export async function getTenantsForUser(
 /**
  * Resolve a SINGLE user↔tenant membership, or null if the user is not a member.
  * Narrower (and cheaper) than getTenantsForUser — used on the per-request auth
- * path to re-authorize a tenant the active_tenant cookie names as a candidate.
+ * path to re-authorize a tenant the active brand cookie names as a candidate.
  */
 export async function getTenantMembership(
   userId: string,

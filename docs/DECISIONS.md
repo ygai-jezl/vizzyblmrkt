@@ -16,8 +16,12 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 - Anyone in the brand may write, change and export a skill. Turning one on or off needs an admin, read live from the registry rather than the session, because a skill that is on changes what Vizzy is told. An admin turns on the newest version, the one they read, or says no to it. A change to a skill that is on waits, and the version in use stays either way.
 - Limits: 50 skills a brand, 20 on at once, and 5,000 words to turn one on. The two counts are checked just before the write, so two people at the same moment can pass one by one.
 - `brand_skills` is a metered feature that every plan includes, so a copy can keep it for granted brands.
+- A person can bring a skill in as pasted text, a .md, a .zip or a .skill. It comes in off, and its version 1 exports the SKILL.md exactly as it came. Its other files are kept byte for byte in the private bucket (`EMAIL_ASSET_BUCKET`), one folder per skill, checked against their hash on the way out. A copy with no bucket still takes a SKILL.md on its own.
+- Scripts are never run, never sent to a model and never shown on a page. They leave only inside an export.
+- Plain code, not a model, marks what may not work here: tools and commands, scripts, web addresses, hidden characters and missing files. It says "may" and doesn't block. The one refusal is a skill with more to mark than the list holds, because then nobody can see it all before turning it on.
+- "Ask Vizzy to adapt it" is one model call (`skill_adapt`), at most 20 a day per brand. It gets the instructions, the marked lines and the names of the files, never what a file holds, and hands back a draft beside the original. A person saves it or doesn't.
 
-**Consequences.** This step stores, turns on and exports skills. Nothing reads one yet: importing and Vizzy's use of skills follow in their own pull requests, behind the same switch, `BRAND_SKILLS_ENABLED`. Scripts that come with an imported skill will be kept for export and never run.
+**Consequences.** Brands can write, bring in, adapt, turn on and export skills. Vizzy doesn't read one yet: that follows in its own pull request, behind the same switch, `BRAND_SKILLS_ENABLED`.
 
 ---
 

@@ -925,6 +925,7 @@ const SHORT: Readonly<Record<string, string>> = {
   secret_unopenable: "its saved token can't be opened",
   query_refused: "the provider refused the question",
   role_refused: "the login connected can't see it",
+  quota_used: "this month's reads are used up",
   account_unconfirmed: "it didn't say which account",
   source_broken: "the sign-in at its organisation needs attention",
   source_paused: "its organisation paused it",

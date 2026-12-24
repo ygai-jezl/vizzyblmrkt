@@ -544,6 +544,16 @@ describe("records, events and reads for one id", () => {
     // Nor role codes: a role refusal leaves health alone, so the day would be retried forever.
     collecting.connect[0]!.toolErrors = { code: "error.code", role: ["role_required"] };
     expect(issues(collecting as never).join()).toContain("a connector that collects names no role codes");
+    // Nor used up reads: the same day would be asked for, and turned down, until the provider's next period.
+    collecting.connect[0]!.toolErrors = { meta: "error_reason", quota: ["reads_used_up"] };
+    expect(issues(collecting as never).join()).toContain("a connector that collects names no used up codes");
+    // A refusal's reason is in the text, the result's _meta or a JSON-RPC error's data: any one will do, none won't.
+    for (const place of ["code", "meta", "data"]) {
+      collecting.connect[0]!.toolErrors = { [place]: "error_reason", token: ["invalid_key"] };
+      expect(issues(collecting as never), place).toEqual([]);
+    }
+    collecting.connect[0]!.toolErrors = { token: ["invalid_key"] };
+    expect(issues(collecting as never).join()).toContain("toolErrors says where a refusal names its reason");
     // A personal stream of any shape matches its people through a key that joins on person.
     const unmatched = rooms();
     unmatched.produces[0]!.personal = true;

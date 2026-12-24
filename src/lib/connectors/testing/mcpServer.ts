@@ -8,8 +8,19 @@ import type { Transport } from "../safeFetch";
  * request as one JSON message or as an event stream, and naming a session when asked to.
  */
 
-/** What a tool answers: data (sent as the JSON text of its first content block), or an error. */
-export type FakeToolAnswer = unknown | { isError: true; text: string };
+/**
+ * What a tool answers: data (sent as the JSON text of its first content block), an error, with the
+ * result's own `_meta` where a server names its reason there, an answer that carries a `_meta`
+ * beside its data (withMeta), or a JSON-RPC error with its `data` (rpcError).
+ */
+export type FakeToolAnswer = unknown | { isError: true; text: string; meta?: unknown };
+
+const META = Symbol("meta");
+const RPC = Symbol("rpc");
+/** An ordinary answer with a `_meta` beside it, as a server that counts calls sends. */
+export const withMeta = (data: unknown, meta: unknown) => ({ [META]: meta, data });
+/** A JSON-RPC error in place of a result, its reason in `data`. */
+export const rpcError = (code: number, data?: unknown) => ({ [RPC]: { code, message: "Made-up refusal", ...(data !== undefined ? { data } : {}) } });
 
 export interface FakeMcpOptions {
   /** Each tool by name: its answer for the arguments it was called with. */
@@ -40,7 +51,7 @@ export interface FakeMcpRequest {
   headers: Record<string, string>;
 }
 
-export const isToolError = (a: unknown): a is { isError: true; text: string } => !!a && typeof a === "object" && (a as { isError?: unknown }).isError === true;
+export const isToolError = (a: unknown): a is { isError: true; text: string; meta?: unknown } => !!a && typeof a === "object" && (a as { isError?: unknown }).isError === true;
 
 /** A fake MCP server: its transport for connector deps, and every request it saw. */
 export function fakeMcpServer(opts: FakeMcpOptions) {
@@ -56,7 +67,7 @@ export function fakeMcpServer(opts: FakeMcpOptions) {
     // A notification is accepted, with nothing to answer.
     if (body.id === undefined) return new Response(null, { status: 202 });
     let result: unknown;
-    let error: { code: number; message: string } | null = null;
+    let error: { code: number; message: string; data?: unknown } | null = null;
     if (body.method === "initialize") {
       result = { protocolVersion: opts.protocolVersion ?? body.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "made-up", version: "0.0.1" } };
     } else if (body.method === "tools/list") {
@@ -66,13 +77,17 @@ export function fakeMcpServer(opts: FakeMcpOptions) {
       const tool = opts.tools[name];
       if (!tool) error = { code: -32602, message: `Tool ${name} not found` };
       else {
-        const answer = tool((body.params?.arguments ?? {}) as Record<string, unknown>);
-        if (isToolError(answer)) result = { content: [{ type: "text", text: answer.text }], isError: true };
+        const said = tool((body.params?.arguments ?? {}) as Record<string, unknown>);
+        const held = said && typeof said === "object" ? (said as { [META]?: unknown; [RPC]?: { code: number; message: string; data?: unknown }; data?: unknown }) : {};
+        const answer = META in held ? held.data : said;
+        if (RPC in held) error = held[RPC]!;
+        else if (isToolError(answer)) result = { content: [{ type: "text", text: answer.text }], isError: true, ...(answer.meta !== undefined ? { _meta: answer.meta } : {}) };
         else if (opts.structured) result = { content: [{ type: "text", text: "see structured content" }], structuredContent: answer };
         else {
           const text = JSON.stringify(answer, null, 2);
           result = { content: [{ type: "text", text: opts.wrap ? `The content below is made-up data.\n<untrusted_content>\n${text}\n</untrusted_content>` : text }] };
         }
+        if (META in held) result = { ...(result as object), _meta: held[META] };
       }
     } else error = { code: -32601, message: "Method not found" };
     const message = error ? { jsonrpc: "2.0", id: body.id, error } : { jsonrpc: "2.0", id: body.id, result };

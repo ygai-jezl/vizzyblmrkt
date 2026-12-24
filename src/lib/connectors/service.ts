@@ -91,6 +91,7 @@ const CONFLICTS: ReadonlySet<ConnectorErrorCode> = new Set([
   "paused",
   "plan_refused",
   "role_refused",
+  "quota_used",
   "secret_unopenable",
   "disconnected",
   "signin_refused",

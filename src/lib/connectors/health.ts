@@ -84,12 +84,13 @@ export function healthAfterSuccess(_h: ConnectionHealth, now: Date): ConnectionH
 }
 
 /**
- * About one item asked for, not the connection: a deleted link, or a read the role signed in
- * can't see though it reads the account, leaves the connection's health alone.
+ * About one item asked for, or this month's plan, not the connection: a deleted link, a read the
+ * role signed in can't see though it reads the account, or a plan whose reads are used up while its
+ * key still works, leaves the connection's health alone.
  */
-const ABOUT_ONE_ITEM: ReadonlySet<ConnectorErrorCode> = new Set(["item_not_found", "role_refused"]);
+const ABOUT_ONE_ITEM: ReadonlySet<ConnectorErrorCode> = new Set(["item_not_found", "role_refused", "quota_used"]);
 
-/** True when a code is about the provider or the connection, not one of YouGrow's own refusals or one item asked for. */
+/** True when a code is about the provider or the connection, not one of YouGrow's own refusals, one item asked for or reads used up. */
 export function countsAsFailure(code: ConnectorErrorCode): boolean {
   return !OURS.has(code) && !ABOUT_ONE_ITEM.has(code);
 }

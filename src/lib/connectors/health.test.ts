@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
-import { CONNECTOR_ERRORS, connectorMessage, roleRefusedMessage, signInAgainMessage, tokenRefusedMessage } from "./messages";
+import { CONNECTOR_ERRORS, connectorMessage, quotaUsedMessage, roleRefusedMessage, signInAgainMessage, tokenRefusedMessage } from "./messages";
 import { FAILURES_BEFORE_PAUSE, acrossOutcome, healthAfterFailure, healthAfterSuccess, healthyAt, isCallPaused, shownState } from "./health";
 
 const NOW = new Date("2026-11-21T10:00:00.000Z");
@@ -100,6 +100,17 @@ describe("connection health", () => {
     // Only a turned down token names its tool; every other code keeps its words.
     expect(connectorMessage("account_refused", { name: "Cloudflare", chat: true })).toBe(CONNECTOR_ERRORS.account_refused);
     for (const text of [true, false].flatMap((chat) => [tokenRefusedMessage("Cloudflare", "connected", chat), tokenRefusedMessage("Cloudflare", "connecting", chat)])) {
+      expect(dashesIn(text), text).toEqual([]);
+      expect(aiTellsIn(text), text).toEqual([]);
+    }
+  });
+
+  it("says a plan's reads are used up, and leaves the connection's health alone, as its key still works", () => {
+    expect(connectorMessage("quota_used", { name: "Ledgerly", chat: true })).toBe("You've used this month's reads at Ledgerly, so nothing was read. They start again by themselves.");
+    expect(quotaUsedMessage("Ledgerly", "2027-01-01")).toBe("You've used this month's reads at Ledgerly, so nothing was read. They start again on 1 Jan.");
+    expect(connectorMessage("quota_used")).toBe(CONNECTOR_ERRORS.quota_used);
+    expect(healthAfterFailure(ok, "quota_used", NOW)).toBeNull();
+    for (const text of [quotaUsedMessage("Ledgerly", "2027-01-01"), CONNECTOR_ERRORS.quota_used]) {
       expect(dashesIn(text), text).toEqual([]);
       expect(aiTellsIn(text), text).toEqual([]);
     }

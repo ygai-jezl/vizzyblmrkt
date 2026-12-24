@@ -30,6 +30,8 @@ export const CONNECTOR_ERRORS = {
   item_not_found: "The provider has nothing under the item asked for, so nothing was read. It may have been deleted, or be a kind the provider gives no numbers for.",
   // The provider's own roles: the login connected can read the account, but its access there can't see this one read.
   role_refused: "The login connected here can't see this in the tool, so nothing was read. An admin there can give it more access.",
+  // The plan's reads for the period are spent: the key still works, and the provider starts counting again by itself.
+  quota_used: "This month's reads with the provider are used up, so nothing was read. They start again by themselves.",
   plan_refused: "Your plan with the provider has no API, so nothing was read. Check which of its plans includes it, then connect again.",
   tool_missing: "The provider's server no longer offers something this connector reads, so nothing was read. Ask whoever runs your copy of YouGrow to update it.",
   host_not_allowed: "YouGrow stopped a call to an address this connector doesn't list.",
@@ -124,6 +126,11 @@ export function accountUnconfirmedMessage(name: string, noun: string): string {
  */
 export function roleRefusedMessage(name: string): string {
   return `The ${name} login connected here can't see this. ${/^[AEIOU]/i.test(name) ? "An" : "A"} ${name} admin can give it more access.`;
+}
+
+/** The plan's reads for the period are used up (quota_used): which tool, with the day they start again where it said. */
+export function quotaUsedMessage(name: string, resetsOn?: string | null): string {
+  return `You've used this month's reads at ${name}, so nothing was read. ${resetsOn ? `They start again on ${dayWords(resetsOn)}.` : "They start again by themselves."}`;
 }
 
 /**
@@ -259,6 +266,7 @@ export function connectorMessage(
   if ((code === "token_refused" || code === "signin_again") && about?.signedInAccount) return signInAgainMessage(about.name);
   if (code === "token_refused" && about) return tokenRefusedMessage(about.name, "connected", about.chat);
   if (code === "role_refused" && about) return roleRefusedMessage(about.name);
+  if (code === "quota_used" && about) return quotaUsedMessage(about.name);
   if (code === "account_unconfirmed" && about?.signedInAccount) return accountUnconfirmedMessage(about.name, about.signedInAccount);
   if (code === "account_refused" && about?.signedInAccount) return signedInAccountGoneMessage(about.name, about.signedInAccount, about.signedInPicks !== false);
   if (code === "account_needed" && about?.signedInAccount) return signedInAccountNeededMessage(about.signedInAccount);

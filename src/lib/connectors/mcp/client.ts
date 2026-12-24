@@ -42,10 +42,11 @@ type Fail = HookFailure;
 const TOOL_RATE_WAIT_SEC = 60;
 const failed = (code: ConnectorErrorCode, retryAfterSec: number | null = null): Fail => ({ ok: false, code, retryAfterSec });
 
-/** A tool's result, as MCP gives it: its content blocks, its structured content, and whether it is an error. */
+/** A tool's result, as MCP gives it: its content blocks, its structured content, its `_meta`, and whether it is an error. */
 export interface McpToolResult {
   content: unknown[];
   structuredContent?: unknown;
+  meta?: unknown;
   isError: boolean;
 }
 
@@ -83,7 +84,7 @@ export function answerMessages(contentType: string, text: string): unknown[] | n
   return null;
 }
 
-type RpcAnswer = { result: unknown } | { error: { code: number } };
+type RpcAnswer = { result: unknown } | { error: { code: number; data?: unknown } };
 
 /** The response to request `id` among the messages, or null when none answers it. */
 export function responseTo(messages: readonly unknown[], id: number): RpcAnswer | null {
@@ -92,7 +93,10 @@ export function responseTo(messages: readonly unknown[], id: number): RpcAnswer 
     const msg = m as { id?: unknown; result?: unknown; error?: unknown };
     if (msg.id !== id) continue;
     if ("result" in msg) return { result: msg.result };
-    if (msg.error && typeof msg.error === "object") return { error: { code: Number((msg.error as { code?: unknown }).code) } };
+    if (msg.error && typeof msg.error === "object") {
+      const { code, data } = msg.error as { code?: unknown; data?: unknown };
+      return { error: { code: Number(code), ...(data !== undefined ? { data } : {}) } };
+    }
   }
   return null;
 }
@@ -108,27 +112,45 @@ function mcpCode(code: ConnectorErrorCode, status: number | null): ConnectorErro
 }
 
 /**
- * Why a tool refused, in the platform's codes, from the reason its text names where the manifest
- * says (toolErrors): a plan without the API, a key turned down or missing a permission, or a call
- * too many. Anything else, or no reason found, is the provider refusing the question. Only the
- * reason's code is read; the provider's words are never kept.
+ * Why a tool refused, in the platform's codes, from the reason its answer names where the manifest
+ * says (toolErrors: in its text, or in the result's own `_meta`): a plan without the API, a key
+ * turned down or missing a permission, or a call too many. Anything else, or no reason found, is the
+ * provider refusing the question. Only the reason's code is read; the provider's words are never kept.
  */
-export function toolRefusal(manifest: Partial<Pick<ConnectorManifest, "connect">>, content: readonly unknown[]): ConnectorErrorCode {
+export function toolRefusal(manifest: Partial<Pick<ConnectorManifest, "connect">>, content: readonly unknown[], meta?: unknown): ConnectorErrorCode {
   const rules = rulesOf(manifest);
   if (!rules) return "query_refused";
-  const reason = reasonIn(rules, content);
+  const reason = reasonIn(rules, content, undefined, meta);
   if (typeof reason !== "string") return "query_refused";
   return codeOf(rules, reason, fieldIn(rules, content)) ?? "query_refused";
+}
+
+/**
+ * Why a server answered a request with a JSON-RPC error, in the platform's codes, from the reason
+ * its `data` names where the manifest says (toolErrors.data). Anything else, an unknown tool or
+ * method, or arguments the server doesn't take, is the question refused. Its message is never read.
+ */
+export function rpcRefusal(manifest: Partial<Pick<ConnectorManifest, "connect">>, data: unknown): ConnectorErrorCode {
+  const rules = rulesOf(manifest);
+  const reason = rules?.data ? firstText(data, rules.data) : undefined;
+  return (rules && reason !== undefined ? codeOf(rules, reason) : null) ?? "query_refused";
 }
 
 const rulesOf = (manifest: Partial<Pick<ConnectorManifest, "connect">>) => (manifest.connect ? mcpMethod({ connect: manifest.connect })?.toolErrors : undefined);
 
 /**
- * The reason a tool's text names where the manifest says, from its structured content or its first
- * text block's JSON: at the first of the manifest's paths that holds text.
+ * The reason a tool's answer names where the manifest says: from its structured content or its first
+ * text block's JSON (`code`), else from the result's `_meta` (`meta`), at the first of the
+ * manifest's paths that holds text.
  */
-function reasonIn(rules: NonNullable<ReturnType<typeof rulesOf>>, content: readonly unknown[], structured?: unknown): unknown {
-  return textAt(rules.code, content, structured);
+function reasonIn(rules: NonNullable<ReturnType<typeof rulesOf>>, content: readonly unknown[], structured?: unknown, meta?: unknown): unknown {
+  const said = rules.code ? textAt(rules.code, content, structured) : undefined;
+  return said ?? (rules.meta ? firstText(meta, rules.meta) : undefined);
+}
+
+/** The first text at one of the paths in a value, or undefined. */
+function firstText(data: unknown, where: string | readonly string[]): string | undefined {
+  return (typeof where === "string" ? [where] : where).map((p) => valueAt(data, p)).find((v): v is string => typeof v === "string");
 }
 
 /** The argument a refusal says it is about, where the manifest says (accountField), or undefined. */
@@ -140,22 +162,20 @@ function fieldIn(rules: NonNullable<ReturnType<typeof rulesOf>>, content: readon
 
 /** The first text at one of the paths, in the structured content, else in the first text block's JSON. */
 function textAt(where: string | readonly string[], content: readonly unknown[], structured?: unknown): unknown {
-  const paths = typeof where === "string" ? [where] : where;
-  const at = (data: unknown) => paths.map((p) => valueAt(data, p)).find((v) => typeof v === "string");
-  const fromStructured = structured !== undefined ? at(structured) : undefined;
+  const fromStructured = structured !== undefined ? firstText(structured, where) : undefined;
   if (fromStructured !== undefined) return fromStructured;
   const block = content.find((c): c is { type: "text"; text: string } => !!c && typeof c === "object" && (c as { type?: unknown }).type === "text" && typeof (c as { text?: unknown }).text === "string");
-  return block ? at(jsonIn(block.text)) : undefined;
+  return block ? firstText(jsonIn(block.text), where) : undefined;
 }
 
 /**
  * A refusal a server sent as an ordinary result (no isError): only a reason the manifest lists
  * counts, so a row that happens to hold the same path never does. Null for any other result.
  */
-export function silentRefusal(manifest: Partial<Pick<ConnectorManifest, "connect">>, content: readonly unknown[], structured?: unknown): ConnectorErrorCode | null {
+export function silentRefusal(manifest: Partial<Pick<ConnectorManifest, "connect">>, content: readonly unknown[], structured?: unknown, meta?: unknown): ConnectorErrorCode | null {
   const rules = rulesOf(manifest);
   if (!rules) return null;
-  const reason = reasonIn(rules, content, structured);
+  const reason = reasonIn(rules, content, structured, meta);
   return typeof reason === "string" ? codeOf(rules, reason, fieldIn(rules, content, structured)) : null;
 }
 
@@ -169,6 +189,7 @@ function codeOf(rules: NonNullable<ReturnType<typeof rulesOf>>, reason: string, 
   if (rules.plan?.includes(reason)) return "plan_refused";
   if (rules.token?.includes(reason)) return "token_refused";
   if (rules.rate?.includes(reason)) return "rate_limited";
+  if (rules.quota?.includes(reason)) return "quota_used";
   if (rules.role?.includes(reason)) return "role_refused";
   if (rules.server?.includes(reason)) return "provider_error";
   // About the argument that carries the account, and a reason that says it isn't found or can't be had there (never an argument's shape).
@@ -216,19 +237,23 @@ export class McpSession {
 
   /**
    * Call one tool. A tool that says it failed (`isError`) is the provider refusing the question, or,
-   * where the manifest says how its text names the reason, its plan, key or rate (toolRefusal); its
-   * words, which may echo what was asked, are never kept.
+   * where the manifest says how its answer names the reason, its plan, key or rate (toolRefusal); its
+   * words, which may echo what was asked, are never kept. The result's `_meta` is passed on, for a
+   * manifest that reads something from it.
    */
   async callTool(name: string, args: Record<string, unknown>): Promise<{ ok: true; result: McpToolResult } | Fail> {
     const r = await this.request("tools/call", { name, arguments: args });
     if (!r.ok) return r;
-    const body = r.result as { content?: unknown; structuredContent?: unknown; isError?: unknown } | null;
+    const body = r.result as { content?: unknown; structuredContent?: unknown; isError?: unknown; _meta?: unknown } | null;
     if (!body || typeof body !== "object") return failed("bad_response");
     const content = Array.isArray(body.content) ? body.content : [];
     // A refusal sent as an ordinary result, naming a reason the manifest lists, is one all the same.
-    const code = body.isError === true ? toolRefusal(this.target.manifest, content) : silentRefusal(this.target.manifest, content, body.structuredContent);
+    const code = body.isError === true ? toolRefusal(this.target.manifest, content, body._meta) : silentRefusal(this.target.manifest, content, body.structuredContent, body._meta);
     if (code) return failed(code, code === "rate_limited" ? TOOL_RATE_WAIT_SEC : null);
-    return { ok: true, result: { content: Array.isArray(body.content) ? body.content : [], ...(body.structuredContent !== undefined ? { structuredContent: body.structuredContent } : {}), isError: false } };
+    return {
+      ok: true,
+      result: { content, ...(body.structuredContent !== undefined ? { structuredContent: body.structuredContent } : {}), ...(body._meta !== undefined ? { meta: body._meta } : {}), isError: false },
+    };
   }
 
   /** End a session the server named (MCP: a client that no longer needs it should DELETE it). Never fails a read. */
@@ -269,8 +294,11 @@ async function send(
   if (!messages) return failed("bad_response");
   const answer = responseTo(messages, id);
   if (!answer) return failed("bad_response");
-  // A JSON-RPC error: an unknown tool or method, or arguments the server doesn't take.
-  if ("error" in answer) return failed("query_refused");
+  // A JSON-RPC error: an unknown tool or method, arguments the server doesn't take, or a reason the manifest lists.
+  if ("error" in answer) {
+    const code = rpcRefusal(target.manifest, answer.error.data);
+    return failed(code, code === "rate_limited" ? TOOL_RATE_WAIT_SEC : null);
+  }
   return { ok: true, result: answer.result, headers: got };
 }
 

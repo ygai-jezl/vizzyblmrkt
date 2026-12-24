@@ -459,10 +459,14 @@ const McpMethodSchema = z
      */
     accountEcho: JsonPath.optional(),
     /**
-     * Where a refusing tool's text names its reason (a JSON path, such as error.code, or up to three
-     * tried in order when the provider's docs don't settle which, the first that holds text winning), and which
+     * Where a refusing tool names its reason: in its text (`code`, a JSON path, such as error.code, or
+     * up to three tried in order when the provider's docs don't settle which, the first that holds
+     * text winning), in its result's own `_meta` (`meta`, read when the text names none), or in the
+     * `data` of a JSON-RPC error (`data`), for a server that refuses that way; at least one of them. And which
      * reasons are a plan without the API (plan_refused), a key turned down or missing a read
-     * permission (token_refused), a call too many (rate_limited), an item asked for that isn't
+     * permission (token_refused), a call too many (rate_limited), the plan's reads for the period used
+     * up (`quota`, quota_used, which leaves the connection's health alone: the key still works, and
+     * nothing is asked again until the provider starts a new period), an item asked for that isn't
      * there (item_not_found, which leaves the connection's health alone), a role at the provider
      * that can't see this read though the login reads the account (role_refused, which leaves
      * health alone too) or the provider's own fault (provider_error). `account` lists reasons that
@@ -480,10 +484,13 @@ const McpMethodSchema = z
      */
     toolErrors: z
       .object({
-        code: z.union([JsonPath, z.array(JsonPath).min(1).max(3)]),
+        code: z.union([JsonPath, z.array(JsonPath).min(1).max(3)]).optional(),
+        meta: z.union([JsonPath, z.array(JsonPath).min(1).max(3)]).optional(),
+        data: z.union([JsonPath, z.array(JsonPath).min(1).max(3)]).optional(),
         plan: z.array(z.string().min(1).max(60)).max(5).optional(),
         token: z.array(z.string().min(1).max(60)).max(5).optional(),
         rate: z.array(z.string().min(1).max(60)).max(5).optional(),
+        quota: z.array(z.string().min(1).max(60)).max(5).optional(),
         missing: z.array(z.string().min(1).max(60)).max(5).optional(),
         role: z.array(z.string().min(1).max(60)).max(5).optional(),
         server: z.array(z.string().min(1).max(60)).max(5).optional(),
@@ -494,6 +501,7 @@ const McpMethodSchema = z
           .optional(),
       })
       .strict()
+      .refine((e) => e.code !== undefined || e.meta !== undefined || e.data !== undefined, "toolErrors says where a refusal names its reason (code, meta or data)")
       .optional(),
     /** What the key must be allowed to do, in the provider's own words. */
     permissions: z.array(Copy(80)).min(1).max(10),
@@ -949,6 +957,8 @@ export const ConnectorManifestSchema = z
       if (mcp.toolErrors?.missing?.length && m.produces.some((p) => p.collect)) ctx.addIssue({ code: "custom", message: "a connector that collects names no missing item codes (toolErrors.missing)" });
       // Nor a role that can't see a read: it leaves health alone, so a day would be retried forever, without a strike.
       if (mcp.toolErrors?.role?.length && m.produces.some((p) => p.collect)) ctx.addIssue({ code: "custom", message: "a connector that collects names no role codes (toolErrors.role)" });
+      // Nor reads used up, for the same reason: every retry until the provider's next period would be turned down.
+      if (mcp.toolErrors?.quota?.length && m.produces.some((p) => p.collect)) ctx.addIssue({ code: "custom", message: "a connector that collects names no used up codes (toolErrors.quota)" });
       if (mcp.toolErrors?.plan?.length && !m.planNeeded) ctx.addIssue({ code: "custom", message: "a connector whose tools can refuse for the plan says which plan includes the API (planNeeded)" });
     } else {
       for (const hook of [m.verify.hook, ...(m.hooks.live ? [m.hooks.live] : []), ...(m.hooks.accounts ? [m.hooks.accounts] : []), ...(m.hooks.collect ? [m.hooks.collect] : [])]) {

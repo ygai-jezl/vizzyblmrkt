@@ -188,10 +188,11 @@ export function removeError(r: Pick<ApiResponse<{ error?: string }>, "data">): s
   return r.data?.error === "has_people" ? COMPANY_REMOVE.has_people : COMPANY_REMOVE.failed;
 }
 
-/** The address without `?paste=`, keeping the tab and anything else, once the sheet closes. */
-export function withoutPaste(pathname: string, search: string): string {
+/** The address without `?paste=`, keeping the tab and anything else, once the sheet closes; `tab`: on that tab instead. */
+export function withoutPaste(pathname: string, search: string, tab?: string): string {
   const params = new URLSearchParams(search);
   params.delete("paste");
+  if (tab) params.set("tab", tab);
   const rest = params.toString();
   return rest ? `${pathname}?${rest}` : pathname;
 }

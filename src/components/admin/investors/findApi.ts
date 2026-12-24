@@ -1,0 +1,56 @@
+import type { FindAnswer, FindAsk, FindRow, FindState, FindTool, ReviewAnswer } from "@/lib/raise/find/find";
+import { CLOSED_MONTHS, closeWords, sizeWords, type ClosedMonths } from "@/lib/raise/find/words";
+import { api } from "../connect/api";
+
+/**
+ * Find investors' calls and the pure helpers its panel uses. Every word is in
+ * src/lib/raise/find/words.ts. Nothing here keeps what a search found: the page shows it, and a
+ * review sends only the firms' domains, for the server to look up again.
+ */
+
+export type { FindAnswer, FindAsk, FindRow, FindState, FindTool, ReviewAnswer };
+type Failed = { error?: string; message?: string };
+const post = (body: unknown) => ({ method: "POST", body: JSON.stringify(body) });
+
+export const loadFind = () => api<FindState & Failed>("/api/admin/raise/investors", { cache: "no-store" });
+export const searchFirms = (connectionId: string, filters: FindAsk) => api<FindAnswer & Failed>("/api/admin/raise/investors/search", post({ connectionId, filters }));
+export const reviewFirms = (connectionId: string, filters: FindAsk, picked: readonly string[]) => api<ReviewAnswer & Failed>("/api/admin/raise/investors/review", post({ connectionId, filters, picked }));
+export const hideSuggestion = () => api<{ hidden?: boolean } & Failed>("/api/admin/raise/investors/hide", { method: "POST" });
+
+/** What the panel's selects hold: "" for not picked, and a place as "country:DE" or "region:EU". */
+export interface FindPicks {
+  stage: string;
+  sector: string;
+  where: string;
+  closed: string;
+}
+
+/** Blank, apart from the stage of the brand's investor deck. */
+export const startPicks = (tool: Pick<FindTool, "deckStage">): FindPicks => ({ stage: tool.deckStage?.value ?? "", sector: "", where: "", closed: "" });
+
+/** The picks as a search takes them: only what was picked, a country or a region and never both. */
+export function askOf(p: FindPicks): FindAsk {
+  const [kind, place] = p.where.split(":", 2);
+  const months = CLOSED_MONTHS.find((m) => String(m) === p.closed) as ClosedMonths | undefined;
+  return {
+    ...(p.stage ? { stage: p.stage } : {}),
+    ...(p.sector ? { sector: p.sector } : {}),
+    ...(place && kind === "country" ? { country: place } : {}),
+    ...(place && kind === "region" ? { region: place } : {}),
+    ...(months ? { closedMonths: months } : {}),
+  };
+}
+
+/** A firm's two lines under its name: where it is and what it invests at, then its fund, close and sectors. */
+export function firmLines(f: Pick<FindRow, "country" | "stages" | "size" | "sizeKind" | "lastClose" | "sectors">): { place: string; fund: string } {
+  const join = (parts: Array<string | null>) => parts.filter(Boolean).join(" · ");
+  return {
+    place: join([f.country, f.stages.join(", ")]),
+    fund: join([f.size ? sizeWords(f.size, f.sizeKind) : null, f.lastClose ? closeWords(f.lastClose) : null, f.sectors.join(", ")]),
+  };
+}
+
+/** The names of firms by domain, as the answer on screen gave them; the domain where it has none. */
+export function namesOf(firms: ReadonlyArray<Pick<FindRow, "name" | "domain">>, domains: readonly string[]): string[] {
+  return domains.map((d) => firms.find((f) => f.domain === d)?.name ?? d);
+}

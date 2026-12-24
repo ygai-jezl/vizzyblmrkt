@@ -1,10 +1,11 @@
+import { ZodError } from "zod";
 import type { GitHubAppConfig } from "@/lib/integrations/githubApp";
 import { addDaysToKey } from "@/lib/lifecycle/sendWindow";
 import { containerMemoryLimit, memoryTooHigh } from "@/lib/lifecycle/tickLog";
-import { getWorkShipPath, getWorkTask, pageWorkLogSteps, provisionedRegions, TenantValidationError, writeWorkShipPath, type WorkStores } from "@/lib/tenant";
+import { brandWorkHome, getTenantById, getWorkShipPath, getWorkTask, pageWorkLogSteps, provisionedRegions, TenantValidationError, writeWorkShipPath, type WorkStores } from "@/lib/tenant";
 import { moveShipLane, readShipLane } from "@/lib/tenant/loopLane";
 import type { Region } from "@/lib/types/tenant";
-import { homeOf, newAccessRun, tenantOf, type AccessRun } from "../delivery/access";
+import { cached, newAccessRun } from "../delivery/access";
 import { isWorkDeliveryEnabled, isWorkShipPathEnabled } from "../flags";
 import { brandOf, mapLimit } from "../scope";
 import type { WorkTask } from "../types";
@@ -23,9 +24,10 @@ import { SHIP_LIMITS, shipRepoKey, type ShipRepo, type ShipRow } from "./types";
  *    bookmark and stop. A region reads every day it is behind, at most the last 30: a first run, or
  *    one after a long stop, learns from a month of work.
  * 2. The memory guard, as the delivery lane's.
- * 3. Those days' Log rows, newest day first: entries that say a step, and, while this copy follows
- *    pull requests (WORK_DELIVERY_ENABLED), the moves on tasks' delivery lines. Which task, when and
- *    what step: never a note, a link or a title.
+ * 3. Those days' Log rows, several days at once from the newest: entries that say a step, and, while
+ *    this copy follows pull requests (WORK_DELIVERY_ENABLED), the moves on tasks' delivery lines.
+ *    Which task, when and what step: never a note, a link or a title. A region whose rows can't all
+ *    be read in time waits for the next run, which starts from another region.
  * 4. The tasks they name, by id, and the repos those tasks ship from: each pull request link's. A
  *    logged step belongs to the repo the task linked last or, with none linked, to its brand's only
  *    connected repo; with several to choose from it is left out rather than guessed.
@@ -108,7 +110,8 @@ export interface ShipLaneDeps extends WorkStores {
 /** What one run shares. */
 interface ShipRun {
   stores: WorkStores;
-  access: AccessRun;
+  /** Each brand a logged step is found through: its only repo, or null, and the organisation its Work is kept under. */
+  brands: Map<string, Promise<{ repo: ShipRepo | null; home: string | null } | null>>;
   followed: boolean;
   now: Date;
   timeLeft: () => number;
@@ -117,6 +120,12 @@ interface ShipRun {
 }
 
 const errorOf = (err: unknown): string => (err instanceof Error ? err.message.slice(0, 120) : "error");
+
+/** These, starting from another one each run, so none always waits behind the same slow one. */
+function inTurn<T>(items: readonly T[], now: Date): T[] {
+  const at = items.length ? Math.floor(now.getTime() / (SHIP_LANE.TICK_MS * SHIP_LANE.EVERY)) % items.length : 0;
+  return [...items.slice(at), ...items.slice(0, at)];
+}
 
 export async function runShipPathLane(opts: { deadlineMs: number }, deps: ShipLaneDeps = {}): Promise<ShipLaneResult> {
   const result: ShipLaneResult = { regions: 0, repos: 0, tasks: 0, failedReads: 0, left: 0, regionsSkipped: [] };
@@ -138,14 +147,14 @@ export async function runShipPathLane(opts: { deadlineMs: number }, deps: ShipLa
   const readGithub = deps.readGithub ?? readShipGithub;
   const run: ShipRun = {
     stores,
-    access,
+    brands: new Map(),
     followed: isWorkDeliveryEnabled(),
     now,
     timeLeft: () => opts.deadlineMs - clock(),
     askGithub: (repo, readAs, since) => readGithub(access, { repo, readAs, since, deadlineMs: opts.deadlineMs }, { fetch: deps.fetch, app: deps.app, clock }),
     result,
   };
-  for (const { region, days: behind } of due) {
+  for (const { region, days: behind } of inTurn(due, now)) {
     try {
       const day = behind[0]!;
       if (await shipRegion(run, region, day, await stepsOf(run, region, behind))) await moveShipLane(region, day, deps.controlDb);
@@ -158,27 +167,32 @@ export async function runShipPathLane(opts: { deadlineMs: number }, deps: ShipLa
   return result;
 }
 
-/** What the Log says tasks did on these days, newest day first, up to what one run reads. */
+/** What the Log says tasks did on these days, newest first, up to what one run reads. Throws when time runs out: part of the days would lose the rest. */
 async function stepsOf(run: ShipRun, region: Region, days: readonly string[]): Promise<ShipRow[]> {
   const kinds = run.followed ? (["delivery", "entry"] as const) : (["entry"] as const);
   const rows: ShipRow[] = [];
   let read = 0;
   let unreadable = 0;
-  for (const { day, kind } of days.flatMap((d) => kinds.map((k) => ({ day: d, kind: k })))) {
-    let after: string | null = null;
-    // The path is made from the tasks that moved last, so what one run can't hold is the oldest.
-    while (read < SHIP_LANE.ROWS) {
-      const page = await pageWorkLogSteps(region, { day, kind, after }, run.stores);
-      rows.push(...page.rows);
-      read += page.read;
-      unreadable += page.unreadable;
-      after = page.last;
-      if (!page.full) break;
-    }
-  }
+  // The path is made from the tasks that moved last, so what one run can't hold is the oldest.
+  await mapLimit(
+    days.flatMap((day) => kinds.map((kind) => ({ day, kind }))),
+    SHIP_LANE.AT_ONCE,
+    async ({ day, kind }) => {
+      let after: string | null = null;
+      while (read < SHIP_LANE.ROWS) {
+        if (run.timeLeft() < SHIP_LANE.MIN_LEFT_MS) throw new Error("out of time reading the Log");
+        const page = await pageWorkLogSteps(region, { day, kind, after }, run.stores);
+        rows.push(...page.rows);
+        read += page.read;
+        unreadable += page.unreadable;
+        after = page.last;
+        if (!page.full) break;
+      }
+    },
+  );
   if (read >= SHIP_LANE.ROWS) console.warn(`[ship-path] region ${region}: stopped at ${read} rows of ${days.length} days, the oldest not read`);
   if (unreadable > 0) console.warn(`[ship-path] region ${region}: ${unreadable} rows not readable`);
-  return rows;
+  return rows.sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
 }
 
 /** Every organisation the rows name. Gives whether each repo of theirs now holds the day. */
@@ -188,10 +202,8 @@ async function shipRegion(run: ShipRun, region: Region, day: string, rows: reado
     const tasks = byOrg.get(r.organisationId) ?? new Map<string, ShipRow[]>();
     byOrg.set(r.organisationId, tasks.set(r.taskId, [...(tasks.get(r.taskId) ?? []), r]));
   }
-  const ids = [...byOrg.keys()].sort();
-  const turn = ids.length ? Math.floor(run.now.getTime() / (SHIP_LANE.TICK_MS * SHIP_LANE.EVERY)) % ids.length : 0;
   let left = 0;
-  for (const id of [...ids.slice(turn), ...ids.slice(0, turn)]) {
+  for (const id of inTurn([...byOrg.keys()].sort(), run.now)) {
     const done = await shipOrganisation(run, region, id, day, byOrg.get(id)!).catch((err: unknown) => {
       console.warn(`[ship-path] an organisation left for the next run: ${errorOf(err)}`);
       return false;
@@ -239,13 +251,13 @@ async function shipOrganisation(run: ShipRun, region: Region, organisationId: st
   }
 
   for (const { repo, tasks, reads: its } of repos.values()) {
-    const was = await getWorkShipPath(region, organisationId, repo, run.stores);
-    if (was && was.foldedDay >= day) continue;
-    if (run.timeLeft() < SHIP_LANE.MIN_LEFT_MS) return false;
-    const since = oldestMerge(foldTasks(was?.tasks ?? [], its));
-    const github: ShipGithubRead | null = !run.followed ? { ok: false, why: "off" } : since === null ? null : await run.askGithub(repo, tasks, since);
-    if (run.followed && github && !github.ok) run.result.failedReads += 1;
     try {
+      const was = await getWorkShipPath(region, organisationId, repo, run.stores);
+      if (was && was.foldedDay >= day) continue;
+      if (run.timeLeft() < SHIP_LANE.MIN_LEFT_MS) return false;
+      const since = oldestMerge(foldTasks(was?.tasks ?? [], its));
+      const github: ShipGithubRead | null = !run.followed ? { ok: false, why: "off" } : since === null ? null : await run.askGithub(repo, tasks, since);
+      if (run.followed && github && !github.ok) run.result.failedReads += 1;
       const read = { organisationId, region, repo, tasks: its, github, followed: run.followed, day, now: run.now.toISOString() };
       await writeWorkShipPath(region, organisationId, repo, (current) => (current && current.foldedDay >= day ? null : foldShipPath(current, read)), run.stores);
       run.result.repos += 1;
@@ -277,12 +289,19 @@ async function reposOf(run: ShipRun, task: WorkTask, rows: readonly ShipRow[]): 
     return out;
   }
   if (!rows.some((r) => r.kind === "entry")) return out;
-  const brand = await tenantOf(run.access, task.brandId ?? task.addedFrom);
-  if (!brand || brand.status === "suspended" || (await homeOf(run.access, brand)) !== task.organisationId) return out;
-  const [only, another] = brandOf(brand).repos;
-  if (only && !another) {
-    const repo: ShipRepo = { provider: only.provider, repo: only.fullPath };
-    out.set(shipRepoKey(repo), { repo, logged: true });
-  }
+  const brand = await brandFor(run, task.brandId ?? task.addedFrom);
+  if (brand?.repo && brand.home === task.organisationId) out.set(shipRepoKey(brand.repo), { repo: brand.repo, logged: true });
   return out;
 }
+
+/** A brand a logged step is found through, or null for one that is gone, suspended or not readable by this build. A read that fails throws, so its organisation waits for the next run rather than losing the day. */
+const brandFor = (run: ShipRun, id: string) =>
+  cached(run.brands, id, async () => {
+    const t = await getTenantById(id, run.stores.controlDb).catch((err: unknown) => {
+      if (err instanceof ZodError) return null;
+      throw err;
+    });
+    if (!t || t.status === "suspended") return null;
+    const [only, another] = brandOf(t).repos;
+    return { repo: only && !another ? { provider: only.provider, repo: only.fullPath } : null, home: await brandWorkHome(t, run.stores.controlDb) };
+  });

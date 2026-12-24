@@ -222,6 +222,15 @@ describe("the daily run", () => {
     expect(await readShipLane(control)).toEqual({ days: { us: DAY, eu: DAY } });
   });
 
+  it("times code by when it first arrived, however the Log hands its rows over", async () => {
+    const l = link(1);
+    const t = await add({ typedLinks: [l], delivery: line([mergedLine(l, `${DAY}T10:00:00.000Z`, { here: { state: "here", since: `${DAY}T12:00:00.000Z`, comparedWith: "a".repeat(40) } })]) });
+    // A rollback and a new deploy on the same day: a day's rows come back by their ids, not their times.
+    for (const time of ["11:00", "15:00", "13:00"]) moved(t, `${DAY}T${time}:00.000Z`, "in_this_copy", 1);
+    await run();
+    expect((await pathOf())!.tasks[0]!.facts.find((f) => f.here)).toMatchObject({ kind: "deployed", at: `${DAY}T11:00:00.000Z` });
+  });
+
   it("keeps each region's own, and one that doesn't answer waits for the next run alone", async () => {
     await shipped(1, `${DAY}T10:00:00.000Z`);
     await shipped(2, `${DAY}T10:30:00.000Z`);
@@ -355,14 +364,63 @@ describe("which repo a step belongs to", () => {
 });
 
 describe("a run that can't finish", () => {
-  it("starts no organisation without the time for it, and the next one carries on", async () => {
+  it("reads no region without the time for it, and leaves one whole when the time goes while it reads the Log", async () => {
+    await shipped(1, `${DAY}T10:00:00.000Z`);
+    await shipped(2, "2026-11-02T10:30:00.000Z");
+    expect(await run({}, NOW.getTime() + 5_000)).toMatchObject({ regions: 0, repos: 0, left: 0, regionsSkipped: expect.arrayContaining(["us", "eu"]) });
+    // A second for each page: 30 days don't fit, and half of them read would lose the other half.
+    let clock = NOW.getTime();
+    const slow = (r: Region) => {
+      clock += 1_000;
+      return dbOf(r);
+    };
+    expect(await run({ regions: ["us"], regionDb: slow as ShipLaneDeps["regionDb"], clock: () => clock })).toMatchObject({ regions: 0, repos: 0, regionsSkipped: ["us"] });
+    expect(out.join("\n")).toContain("out of time reading the Log");
+    expect([asked, us.dump(WORK_SHIP_PATHS), await readShipLane(control)]).toEqual([[], [], { days: {} }]);
+    expect(await run()).toMatchObject({ regions: 2, repos: 1, tasks: 2, left: 0, regionsSkipped: [] });
+  });
+
+  it("starts no organisation or repo without the time for it, and the next one carries on", async () => {
     await shipped(1, `${DAY}T10:00:00.000Z`);
     await shipped(2, `${DAY}T10:30:00.000Z`);
-    expect(await run({}, NOW.getTime() + 5_000)).toMatchObject({ regions: 2, repos: 0, left: 1 });
-    expect(asked).toEqual([]);
-    // Europe had nothing to do, so only the United States is still behind.
-    expect(await readShipLane(control)).toEqual({ days: { eu: DAY } });
-    expect(await run()).toMatchObject({ regions: 1, repos: 1, left: 0 });
+    let clock = NOW.getTime();
+    // Its tasks took all the time there was: GitHub isn't asked and nothing is written.
+    us.getFails = (collection) => {
+      if (collection === WORK_TASKS) clock += 10_000;
+      return false;
+    };
+    expect(await run({ regions: ["us"], clock: () => clock })).toMatchObject({ regions: 1, repos: 0, left: 1 });
+    expect([asked, us.dump(WORK_SHIP_PATHS), await readShipLane(control)]).toEqual([[], [], { days: {} }]);
+    us.getFails = undefined;
+    expect(await run()).toMatchObject({ regions: 2, repos: 1, left: 0 });
+  });
+
+  it("starts from another region and another organisation each time, so none always waits behind the same slow one", async () => {
+    await shipped(1, `${DAY}T10:00:00.000Z`);
+    await shipped(1, `${DAY}T10:00:00.000Z`, { organisationId: OTHER_ORG, brandId: FERNHILL, addedFrom: FERNHILL });
+    /** The region read first, and the organisation GitHub is asked for first, when one uses up the run. */
+    const first = async (minutes: number) => {
+      forgetBookmark();
+      const now = new Date(NOW.getTime() + minutes * 60_000);
+      let clock = now.getTime();
+      const regions: Region[] = [];
+      const orgs: string[] = [];
+      await run({
+        now: () => now,
+        clock: () => clock,
+        regionDb: ((r: Region) => (regions.push(r), dbOf(r))) as ShipLaneDeps["regionDb"],
+        readGithub: async (_run, input) => {
+          orgs.push(input.readAs[0]!.organisationId);
+          clock += 15_000;
+          return { ok: false, why: "error" };
+        },
+      }, now.getTime() + 20_000);
+      for (const row of us.dump(WORK_SHIP_PATHS)) us.seed(WORK_SHIP_PATHS, String(row.id), { foldedDay: "2026-11-01" });
+      return [regions[0], orgs];
+    };
+    const runs = [await first(0), await first(10)];
+    expect(new Set(runs.map(([region]) => region))).toEqual(new Set(["us", "eu"]));
+    expect(runs.map(([, orgs]) => orgs)).toEqual(expect.arrayContaining([[ORG], [OTHER_ORG]]));
   });
 
   it("does the repos it has time for, and only the others next time", async () => {
@@ -392,6 +450,30 @@ describe("a run that can't finish", () => {
     expect(await pathOf()).toBeNull();
     expect(await run()).toMatchObject({ repos: 1, left: 0 });
     expect((await pathOf())!.tasks).toHaveLength(1);
+  });
+
+  it("waits for a brand that didn't answer, since its day would be lost, and never for one this build can't read", async () => {
+    said(await add(), `${DAY}T10:00:00.000Z`, { step: "released", where: "npm" });
+    control.getFails = (collection, id) => collection === "tenants" && id === LUMEN_US;
+    expect(await run()).toMatchObject({ repos: 0, left: 1 });
+    expect(await readShipLane(control)).toEqual({ days: { eu: DAY } });
+    control.getFails = undefined;
+    expect(await run()).toMatchObject({ repos: 1, left: 0 });
+
+    brand(LUMEN_US, ORG, [REPO.repo], { rootDomain: 42 });
+    said(await add(), "2026-11-25T10:00:00.000Z", { step: "released", where: "npm" });
+    expect(await run({ now: () => new Date("2026-11-26T12:10:00.000Z") })).toMatchObject({ repos: 0, left: 0 });
+  });
+
+  it("goes on past a repo whose name is too long to keep, and learns the others", async () => {
+    const gitlab = (fullPath: string) => ({ gitConnections: { gitlab: { provider: "gitlab", enc: { ct: "a", iv: "b", tag: "c" }, connectedAt: CREATED, repos: [{ fullPath, owner: "group", private: true, defaultBranch: "main", webUrl: "https://gitlab.com/group/app" }] } } });
+    brand(LUMEN_US, ORG, [], gitlab(`group/${"nested-team-name/".repeat(13)}app`));
+    brand(LUMEN_EU, ORG, [], gitlab("group/fine"));
+    said(await add({ brandId: LUMEN_US }), `${DAY}T10:00:00.000Z`, { step: "deployed", where: "production" });
+    said(await add({ brandId: LUMEN_EU }), `${DAY}T09:00:00.000Z`, { step: "deployed", where: "production" });
+    expect(await run()).toMatchObject({ repos: 1, left: 0 });
+    expect((await pathOf({ provider: "gitlab", repo: "group/fine" }))!.tasks).toHaveLength(1);
+    expect(await readShipLane(control)).toEqual({ days: { us: DAY, eu: DAY } });
   });
 
   it("passes over rows and tasks it can't read, and a deleted task's", async () => {

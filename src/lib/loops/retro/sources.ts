@@ -16,7 +16,8 @@ import { readVizzyWeeks } from "@/lib/tenant/loops";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import type { AgentAction, AgentActionId, AgentActionState } from "@/lib/types/agentAction";
 import type { Region } from "@/lib/types/tenant";
-import { isWorkKeysEnabled } from "@/lib/work/flags";
+import { isWorkKeysEnabled, isWorkSignalsEnabled } from "@/lib/work/flags";
+import { waitingAgentDrafts } from "@/lib/work/waiting";
 import { mapLimit } from "@/lib/work/scope";
 import type { WorkLogRow, WorkTask } from "@/lib/work/types";
 import { RETRO_LIMITS, type RetroReadState } from "./types";
@@ -208,6 +209,25 @@ export async function readTaskSuggestions(brands: readonly HomeBrand[], since: s
   }
   out.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
   return cut > 0 ? { state: "partial", value: out, unanswered: [...unanswered], cut } : read(out, [...unanswered]);
+}
+
+/**
+ * Decisions coding agents drafted that wait now at the home organisation's brands, by task: the list
+ * Review shows (equality reads, no index of their own). Off with WORK_SIGNALS_ENABLED or Work keys off.
+ */
+export async function readWaitingDrafts(brands: readonly HomeBrand[], now: Date, db?: (region: Region) => FirestoreLike): Promise<SoftRead<Array<{ taskId: string; ref: number; at: string }>>> {
+  if (!isWorkSignalsEnabled()) return { state: "off", why: "work_signals_off" };
+  if (!isWorkKeysEnabled()) return { state: "off", why: "work_keys_off" };
+  const out: Array<{ taskId: string; ref: number; at: string }> = [];
+  const unanswered = new Set<Region>();
+  await mapLimit(brands.filter((b) => !b.suspended), RETRO_READS.atOnce, async (b) => {
+    try {
+      for (const { a, d } of await waitingAgentDrafts(brandContext(b), { now: now.toISOString(), db: db?.(b.region) })) out.push({ taskId: d.taskId, ref: d.ref, at: a.createdAt });
+    } catch {
+      unanswered.add(b.region);
+    }
+  });
+  return read(out, [...unanswered]);
 }
 
 /** The retro's own cards by id, in the home brand: a card gone (erased) maps to null. */

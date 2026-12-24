@@ -3,7 +3,8 @@ import { SET_BY_MEASURE, type WorkLogRow, type WorkLogRowOf, type WorkRead, type
 import type { AgentAction, AgentActionId } from "@/lib/types/agentAction";
 import type { Region } from "@/lib/types/tenant";
 import { roundForAction } from "./pick";
-import { RETRO_IDS, RETRO_LIMITS, type RetroRef, type RetroSignal, type RetroWho } from "./types";
+import { isFixPull } from "./repo";
+import { DRAFT_WAIT_DAYS, FIX_AFTER_DAYS, RETRO_IDS, RETRO_LIMITS, type RetroRef, type RetroSignal, type RetroWho } from "./types";
 import { dayWords, fitLine, listWords, plural, refsWords, regionWords } from "./words";
 
 /**
@@ -19,7 +20,9 @@ import { dayWords, fitLine, listWords, plural, refsWords, regionWords } from "./
  * - Lines: a Worse read in another region (by ref and region only: text is copied only from the
  *   home brand's region), wins, the week's reads, checks unread more than 7 days after they came
  *   due, decisions where the recommended pick was overruled, plans sent back, task suggestions from
- *   Vizzy and coding agents, and coding sessions.
+ *   Vizzy and coding agents, and coding sessions. With WORK_SIGNALS_ENABLED on, also the tasks
+ *   whose fix merged within 3 days of a feature on the same task, from the pull requests their
+ *   delivery line keeps, and coding agents' drafted decisions waiting more than 3 days.
  *
  * People are kept as ids (`who`) and named when read.
  */
@@ -71,6 +74,11 @@ export interface WorkWeekInput {
   suggestions: readonly AgentAction[] | null;
   /** Coding sessions started this week and those not linked to a task; null when not read. */
   sessions: { started: number; unlinked: number } | null;
+  /** The two lines from Work's signals: left out, as with WORK_SIGNALS_ENABLED off, neither is made. */
+  signals?: {
+    /** Decisions coding agents drafted that wait now, by task; null when not read. */
+    drafts: ReadonlyArray<{ taskId: string; ref: number; at: string }> | null;
+  };
   /** The closed week, [from, to). */
   window: { from: string; to: string };
   now: Date;
@@ -244,7 +252,37 @@ function sessionLine(input: WorkWeekInput): RetroSignal[] {
   ];
 }
 
+const tasksNamed = (refs: readonly number[]): string => {
+  const named = refs.slice(0, RETRO_LIMITS.refs);
+  const more = refs.length - named.length;
+  return `${refsWords(named)}${more ? ` and ${more} more` : ""}`;
+};
+
+/** Tasks where a fix merged this week within FIX_AFTER_DAYS of another pull request on the same task. */
+function fixLine(input: WorkWeekInput): RetroSignal[] {
+  if (!input.signals) return [];
+  const hit = [...input.tasks.values()]
+    .filter((t): t is WorkTask => {
+      const merged = (t?.delivery?.prs ?? []).flatMap((p) => (p.mergedAt && p.title ? [{ at: Date.parse(p.mergedAt), fix: isFixPull({ title: p.title, headRef: null }) }] : []));
+      const inWeek = (at: number) => at >= Date.parse(input.window.from) && at < Date.parse(input.window.to);
+      return merged.some((f) => f.fix && inWeek(f.at) && merged.some((m) => !m.fix && m.at <= f.at && f.at - m.at <= FIX_AFTER_DAYS * DAY_MS));
+    })
+    .sort((a, b) => a.ref - b.ref);
+  if (!hit.length) return [];
+  const words = `Fixes after a merge: ${plural(hit.length, "task", "tasks")} had a fix merged within ${FIX_AFTER_DAYS} days of the change it fixes: ${tasksNamed(hit.map((t) => t.ref))}.`;
+  return [{ signal: "fix_after_merge", family: "work", key: "fix_after_merge", words: fitLine(words), refs: hit.slice(0, RETRO_LIMITS.refs).map((t) => taskRef(t.id)), who: [], value: hit.length, cells: [], fires: false }];
+}
+
+/** Decisions coding agents drafted that nobody has recorded or dismissed for more than DRAFT_WAIT_DAYS. */
+function waitingLine(input: WorkWeekInput): RetroSignal[] {
+  const late = (input.signals?.drafts ?? []).filter((d) => input.now.getTime() - Date.parse(d.at) > DRAFT_WAIT_DAYS * DAY_MS);
+  if (!late.length) return [];
+  const tasks = [...new Map(late.map((d) => [d.taskId, d])).values()].sort((a, b) => a.ref - b.ref);
+  const words = `Decisions waiting: ${late.length} drafted by coding agents ${late.length === 1 ? "has" : "have"} waited more than ${DRAFT_WAIT_DAYS} days in Review, on ${tasksNamed(tasks.map((d) => d.ref))}.`;
+  return [{ signal: "decisions_waiting", family: "work", key: "decisions_waiting", words: fitLine(words), refs: tasks.slice(0, RETRO_LIMITS.refs).map((d) => taskRef(d.taskId)), who: [], value: late.length, cells: [], fires: false }];
+}
+
 /** The Work signals and lines for the closed week. */
 export function workSignals(input: WorkWeekInput): RetroSignal[] {
-  return [...readSignals(input), ...uncheckedLine(input), ...decisionLines(input), ...suggestionLine(input), ...sessionLine(input)];
+  return [...readSignals(input), ...uncheckedLine(input), ...decisionLines(input), ...waitingLine(input), ...fixLine(input), ...suggestionLine(input), ...sessionLine(input)];
 }

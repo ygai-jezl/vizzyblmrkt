@@ -3,6 +3,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { loopWeekOf } from "@/lib/loops/count";
 import { pickHash, readPicks } from "@/lib/loops/picks/keep";
+import { keptPickDocs } from "@/lib/loops/picks/testing/kept";
 import { sumWeek } from "@/lib/loops/testing/sumWeek";
 import type { LoopStamp } from "@/lib/types/loopStamp";
 import { decideApproval } from "./approvals";
@@ -91,8 +92,9 @@ describe("deciding an AI line counts it once", () => {
     const [one, two] = await readPicks(ctx, "lifecycle_lines", [pickHash("lj_1", "i_week_one"), pickHash("lj_1", "i_week_two")], db);
     expect(one).toEqual(["kept", "edited", "swapped", "skipped"].map((picked) => ({ picked, on: "2027-01-15" })));
     expect(two).toEqual([{ picked: "skipped", on: "2027-01-15" }]);
-    const stored = JSON.stringify(db.dump("loop_days").filter((d) => String(d.id).startsWith("lp:")));
-    expect(stored).not.toMatch(/pu_|enr_|maya|priya|lj_1|i_week|project|Week one/);
+    const stored = await keptPickDocs(db);
+    expect(stored).toHaveLength(2);
+    expect(JSON.stringify(stored)).not.toMatch(/pu_|enr_|maya|priya|lj_1|i_week|project|Week one/);
     expect(db.raw("lifecycle_drafts", "a")).toMatchObject({ edited: false });
     expect(db.raw("lifecycle_drafts", "b")).toMatchObject({ edited: true });
     expect(db.raw("lifecycle_drafts", "c")).not.toHaveProperty("edited");
@@ -107,7 +109,7 @@ describe("deciding an AI line counts it once", () => {
     seedDraft(db, "b");
     expect((await decideApproval(ctx, "b", { action: "skip", draftVersion: 9 }, db, NOW)).status).toBe(409);
     expect((await decideApproval(ctx, "b", { action: "skip", draftVersion: 1 }, db, Date.parse(SEND))).status).toBe(409);
-    expect(db.dump("loop_days").filter((d) => String(d.id).startsWith("lp:"))).toEqual([]);
+    expect(await keptPickDocs(db)).toEqual([]);
   });
 
   it("counts nothing for a line with no stamp, or with LOOPS_ENABLED off", async () => {

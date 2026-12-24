@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readPicks } from "@/lib/loops/picks/keep";
+import { keptPickDocs } from "@/lib/loops/picks/testing/kept";
 import type { TenantContext } from "@/lib/tenant/types";
 import { KIND_RULES } from "./types";
 import type { WorkResult } from "./result";
@@ -41,8 +42,9 @@ describe("the kind of win a person sets", () => {
     await add({ title: "Weekly tips email", brandId: LUMEN_US, measure: { kind: "done" } });
     expect(await kept()).toEqual([["runs", "runs_better", "moves"], ["brand", "moves", "done"]]);
     // No words, no task number, no person.
-    const stored = JSON.stringify(w.us.dump("loop_days").filter((d) => String(d.id).startsWith("lp:")));
-    expect(stored).not.toMatch(/crash|tips|uid_|wt_|Orders|conversions/i);
+    const stored = await keptPickDocs(w.us);
+    expect(stored).toHaveLength(2);
+    expect(JSON.stringify(stored)).not.toMatch(/crash|tips|uid_|wt_|Orders|conversions/i);
   });
 
   it("keeps nothing where the rule suggested nothing, no measure was set, or the switch is off", async () => {

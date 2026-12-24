@@ -125,7 +125,10 @@ export function branchesOf(pulls: readonly ShipPull[]): Array<{ branch: string; 
  */
 export function withPulls(task: ShipTask, pulls: readonly ShipPull[], from: string | null = null, promotions: readonly ShipPromotion[] = promotionsOf(pulls)): ShipTask {
   const opened = new Map(pulls.map((p) => [p.number, p.createdAt]));
-  const facts = new Map(task.facts.map((f) => [factKey(f), f.kind === "pull_request" && f.pr !== undefined && f.at === null ? { ...f, at: opened.get(f.pr) ?? null } : f]));
+  const carries = new Set(promotions.map((p) => p.pr));
+  // A merge once read as a promotion can turn out to bring a branch up to date: the listing takes it back.
+  const known = task.facts.filter((f) => f.from !== "github" || f.pr === undefined || carries.has(f.pr) || !opened.has(f.pr));
+  const facts = new Map(known.map((f) => [factKey(f), f.kind === "pull_request" && f.pr !== undefined && f.at === null ? { ...f, at: opened.get(f.pr) ?? null } : f]));
   for (const f of task.facts) {
     if (f.kind !== "merged" || f.from !== "delivery" || f.where === null || f.at === null || (from !== null && f.at < from)) continue;
     for (const p of carriedBy({ where: f.where, at: f.at }, promotions)) {

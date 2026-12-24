@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { isCanonicalInstant } from "@/lib/ontology/events";
-import { DaySchema, OrganisationIdSchema, RegionSchema, SHIP_BY, SHIP_STEPS, WorkLogIdSchema, WorkTaskIdSchema } from "../types";
+import { DaySchema, DELIVERY_MOMENTS, DeliveryDetailSchema, EntryShipSchema, OrganisationIdSchema, RegionSchema, SHIP_BY, SHIP_STEPS, WorkLogIdSchema, WorkTaskIdSchema } from "../types";
 
 /**
  * How you ship (Work task 63, WORK_SHIP_PATH_ENABLED): what Work keeps to learn one repo's path
@@ -137,7 +137,7 @@ export const ShipPathDocSchema = z.object({
   /** The last day of the Log it holds. */
   foldedDay: DaySchema,
   github: z.object({
-    /** When GitHub last answered for it in full. */
+    /** When GitHub last answered with its pull requests. */
     readAt: Canonical.nullable(),
     /** Why the last try didn't read it, and when; null once it did. */
     why: z.enum(SHIP_GITHUB_WHY).nullable(),
@@ -150,6 +150,17 @@ export type ShipPathDoc = z.infer<typeof ShipPathDocSchema>;
 /** The run's bookmark in the control plane (`loop_lane/ship_path`, src/lib/tenant/loopLane.ts): the last day of the Log each region's paths hold. */
 export const ShipLaneDocSchema = z.object({ days: z.partialRecord(RegionSchema, DaySchema).default({}) });
 export type ShipLaneDoc = z.infer<typeof ShipLaneDocSchema>;
+
+const ShipRowBase = { id: WorkLogIdSchema, organisationId: OrganisationIdSchema, taskId: WorkTaskIdSchema, at: Canonical };
+/**
+ * A Log row as the daily run reads it (pageWorkLogSteps, src/lib/tenant/work.ts): an entry that
+ * says the step its task took, or a move on a task's delivery line. Never a note, a link or a title.
+ */
+export const ShipRowSchema = z.discriminatedUnion("kind", [
+  z.object({ ...ShipRowBase, kind: z.literal("entry"), ship: EntryShipSchema }),
+  z.object({ ...ShipRowBase, kind: z.literal("delivery"), moment: z.enum(DELIVERY_MOMENTS), detail: DeliveryDetailSchema }),
+]);
+export type ShipRow = z.infer<typeof ShipRowSchema>;
 
 /** A repo as a path names it. */
 export interface ShipRepo {

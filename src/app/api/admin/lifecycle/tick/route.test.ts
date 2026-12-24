@@ -73,6 +73,10 @@ const delivery = vi.hoisted(() => ({
   })),
 }));
 vi.mock("@/lib/work/delivery/lane", () => (loaded.add("delivery"), delivery));
+const shipPath = vi.hoisted(() => ({
+  runShipPathLane: vi.fn(async (_opts: { deadlineMs: number }): Promise<Record<string, unknown>> => ({ regions: 2, repos: 1, tasks: 6, failedReads: 1, left: 0, regionsSkipped: [] })),
+}));
+vi.mock("@/lib/work/shipPath/run", () => (loaded.add("ship-path"), shipPath));
 const sourceRepo = vi.hoisted(() => ({ readSourceRepo: vi.fn() }));
 vi.mock("@/lib/work/delivery/sourceRepo", () => (loaded.add("source-repo"), sourceRepo));
 // The clean-up runs for real over a fake account list; only its hourly gate and Auth are stubbed.
@@ -347,6 +351,7 @@ describe("each job's code loads only when its switch is on", () => {
     ["translations", "@/lib/i18n/translationsTick", translations],
     ["bq-anonymise", "@/lib/analytics/anonymise", bqAnonymise],
     ["delivery", "@/lib/work/delivery/lane", delivery],
+    ["ship-path", "@/lib/work/shipPath/run", shipPath],
   ];
 
   /**
@@ -644,6 +649,17 @@ describe("each job's code loads only when its switch is on", () => {
     const admin = await post(new Request("http://localhost/api/admin/lifecycle/tick", { method: "POST" }));
     expect(admin.status).toBe(404);
     expect([...loaded]).toEqual([]);
+  });
+
+  it("loads How you ship's daily run only with WORK_SHIP_PATH_ENABLED and Work on", async () => {
+    vi.stubEnv("WORK_SHIP_PATH_ENABLED", "true");
+    let post = await freshRoute();
+    expect(await (await post(machine())).json()).toEqual({ ok: true, skipped: "lifecycle_disabled" });
+    expect([...loaded]).toEqual([]);
+    vi.stubEnv("WORK_ENABLED", "true");
+    post = await freshRoute();
+    await post(machine());
+    expect([...loaded]).toEqual(["ship-path"]);
   });
 
   it("loads only the connected data lane with only CONNECTORS_ENABLED on", async () => {
@@ -998,5 +1014,53 @@ describe("the lifecycle tick with Work's delivery lane", () => {
     vi.stubEnv("WORK_DELIVERY_ENABLED", "true");
     expect(await (await POST(machine())).json()).toEqual({ ok: true, skipped: "lifecycle_disabled" });
     expect(delivery.runDeliveryLane).not.toHaveBeenCalled();
+  });
+});
+
+describe("the lifecycle tick with How you ship's daily run", () => {
+  const on = () => {
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("WORK_SHIP_PATH_ENABLED", "true");
+  };
+
+  it("runs for the scheduler with only WORK_ENABLED and WORK_SHIP_PATH_ENABLED on, within its own 20 seconds", async () => {
+    on();
+    const before = Date.now();
+    const res = await POST(machine());
+    expect(res.status).toBe(200);
+    // It needs no delivery lane, which stays off with its own switch.
+    expect(await res.json()).toEqual({ ok: true, mode: "all_tenants", shipPath: { regions: 2, repos: 1, tasks: 6, failed: 1, left: 0 } });
+    expect(delivery.runDeliveryLane).not.toHaveBeenCalled();
+    const [{ deadlineMs }] = shipPath.runShipPathLane.mock.calls[0] as unknown as [{ deadlineMs: number }];
+    expect(deadlineMs - before).toBeLessThanOrEqual(20_000 + 50);
+    expect(tickLines().some((line) => /^\[tick\] ship-path \d+ms repos=1 tasks=6 failed=1 left=0$/.test(line))).toBe(true);
+  });
+
+  it("adds nothing to the answer or the line when there is nothing to do, and never fails the call when the run fails", async () => {
+    on();
+    for (const skipped of ["tick", "done"]) {
+      log.mockClear();
+      shipPath.runShipPathLane.mockResolvedValueOnce({ regions: 0, repos: 0, tasks: 0, failedReads: 0, left: 0, regionsSkipped: [], skipped });
+      expect(await (await POST(machine())).json()).toEqual({ ok: true, mode: "all_tenants" });
+      expect(jobLines()).toEqual([expect.stringMatching(/^\[tick\] ship-path \d+ms$/)]);
+    }
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    shipPath.runShipPathLane.mockRejectedValueOnce(new Error("boom"));
+    const res = await POST(machine());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, mode: "all_tenants" });
+    expect(warn.mock.calls.some(([line]) => String(line).startsWith("[ship-path] tick failed: "))).toBe(true);
+  });
+
+  it("stays dark with its switch off or Work off, and never runs for a signed-in admin", async () => {
+    vi.stubEnv("WORK_ENABLED", "true");
+    expect(await (await POST(machine())).json()).toEqual({ ok: true, skipped: "lifecycle_disabled" });
+    vi.stubEnv("WORK_ENABLED", "");
+    vi.stubEnv("WORK_SHIP_PATH_ENABLED", "true");
+    expect(await (await POST(machine())).json()).toEqual({ ok: true, skipped: "lifecycle_disabled" });
+    on();
+    session.getAdminContext.mockResolvedValue({ tenantId: "ten_A", region: "us", role: "admin" });
+    expect((await POST(new Request("http://localhost/api/admin/lifecycle/tick", { method: "POST" }))).status).toBe(404);
+    expect(shipPath.runShipPathLane).not.toHaveBeenCalled();
   });
 });

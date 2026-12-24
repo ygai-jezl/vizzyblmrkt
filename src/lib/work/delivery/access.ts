@@ -40,7 +40,8 @@ export function cached<K, V>(map: Map<K, Promise<V>>, key: K, load: () => Promis
 }
 
 export const tenantOf = (run: AccessRun, id: string) => cached(run.tenants, id, () => getTenantById(id, run.stores.controlDb).catch(() => null));
-const homeOf = (run: AccessRun, t: Tenant) => cached(run.homes, t.id, () => brandWorkHome(t, run.stores.controlDb).catch(() => null));
+/** The organisation a brand's Work is kept under now, or null when that can't be read. */
+export const homeOf = (run: AccessRun, t: Tenant) => cached(run.homes, t.id, () => brandWorkHome(t, run.stores.controlDb).catch(() => null));
 const brandsOfOrg = (run: AccessRun, organisationId: string) =>
   cached(run.orgBrands, organisationId, async () => (await getOrganisation(organisationId, run.stores.controlDb).catch(() => null))?.brandIds ?? []);
 

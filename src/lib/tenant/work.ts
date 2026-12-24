@@ -16,6 +16,7 @@ import { isCanonicalInstant, type EventActor } from "@/lib/ontology/events";
 import type { AgentAction, AgentActionId } from "@/lib/types/agentAction";
 import type { Region } from "@/lib/types/tenant";
 import { STREAM_NOTES, streamRow } from "@/lib/work/sessions/link";
+import { ShipRowSchema, type ShipRow } from "@/lib/work/shipPath/types";
 import {
   DELIVERY_TOOLS,
   DeliverySchema,
@@ -1030,6 +1031,39 @@ export async function listWorkLog(organisationId: string, opts: { from: string; 
   });
   r.rows.sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
   return r;
+}
+
+/** What pageWorkLogSteps loads of a row: which task moved, how and when, never a note, a link or a person. */
+export const WORK_LOG_STEP_FIELDS = [ORG_FIELD, "taskId", "at", "kind", "ship", "moment", "detail"] as const;
+
+/**
+ * One page of a day's Log rows of one kind in a region, across organisations, in document id order
+ * (How you ship's daily run, WORK_SHIP_PATH_ENABLED): equality alone, so it needs no composite
+ * index. Lean: a row comes back as its task, its time and its step (ShipRowSchema). An entry that
+ * says no step or names no task is left out; a row that should have parsed is counted. `read` is how
+ * many rows the page took, and `last` carries on after it.
+ */
+export async function pageWorkLogSteps(
+  region: Region,
+  opts: { day: string; kind: "entry" | "delivery"; after?: string | null; limit?: number },
+  stores: WorkStores = {},
+): Promise<{ rows: ShipRow[]; unreadable: number; read: number; last: string | null; full: boolean }> {
+  const n = Math.min(Math.max(1, Math.floor(opts.limit ?? PAGE)), PAGE);
+  let q: QueryLike = regionStore(region, stores).collection(WORK_LOG).where("day", "==", opts.day).where("kind", "==", opts.kind).orderBy("__name__", "asc");
+  if (opts.after) q = q.startAfter(opts.after);
+  q = q.limit(n);
+  if (q.select) q = q.select(...WORK_LOG_STEP_FIELDS);
+  const snap = await q.get();
+  const rows: ShipRow[] = [];
+  let unreadable = 0;
+  for (const d of snap.docs) {
+    const data = d.data();
+    if (opts.kind === "entry" && (data.ship === undefined || data.taskId === null || data.taskId === undefined)) continue;
+    const parsed = ShipRowSchema.safeParse({ ...data, id: d.id });
+    if (parsed.success) rows.push(parsed.data);
+    else unreadable += 1;
+  }
+  return { rows, unreadable, read: snap.docs.length, last: snap.docs.length ? snap.docs[snap.docs.length - 1]!.id : null, full: snap.docs.length >= n };
 }
 
 /** One task's log rows in its region, of one kind when given (equality alone), oldest first. */

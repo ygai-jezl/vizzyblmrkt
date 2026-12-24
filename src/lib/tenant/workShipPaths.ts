@@ -87,10 +87,10 @@ export async function writeWorkShipPath(
     const current = snap.exists ? parsed(organisationId, snap.data()) : null;
     const next = plan(current);
     if (!next) return current;
-    if (next.organisationId !== organisationId || next.region !== region || shipRepoKey(next) !== shipRepoKey(repo)) throw new TenantValidationError("bad_work:ship_path");
-    const value = ShipPathDocSchema.parse(next);
-    txn.set(ref, stored(value));
-    return value;
+    const value = ShipPathDocSchema.safeParse(next);
+    if (!value.success || next.organisationId !== organisationId || next.region !== region || shipRepoKey(next) !== shipRepoKey(repo)) throw new TenantValidationError("bad_work:ship_path");
+    txn.set(ref, stored(value.data));
+    return value.data;
   });
 }
 

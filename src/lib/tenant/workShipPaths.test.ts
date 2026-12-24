@@ -84,7 +84,7 @@ describe("a repo's path", () => {
   });
 
   it("refuses a shape it can't keep, and an id that isn't an organisation's", async () => {
-    await expect(writeWorkShipPath("us", ORG, REPO, () => ({ ...doc(), foldedDay: "yesterday" }), stores)).rejects.toThrow();
+    await expect(writeWorkShipPath("us", ORG, REPO, () => ({ ...doc(), foldedDay: "yesterday" }), stores)).rejects.toThrow(TenantValidationError);
     expect(() => workShipPathId("ten_lumen", REPO)).toThrow(TenantValidationError);
     expect(() => workShipPathId(ORG, { ...REPO, repo: " " })).toThrow(TenantValidationError);
   });

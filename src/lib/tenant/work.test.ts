@@ -25,10 +25,12 @@ import {
   newWorkImportId,
   newWorkLogId,
   newWorkTaskId,
+  pageWorkLogSteps,
   repointBrandWork,
   brandWorkHome,
   WORK_LOG,
   WORK_LOG_LEAN_FIELDS,
+  WORK_LOG_STEP_FIELDS,
   WORK_TASKS,
   type NewWorkLogRow,
   type WorkStores,
@@ -264,6 +266,33 @@ describe("the log", () => {
     expect(day.unanswered).toEqual([]);
     expect(ops).toEqual(["where organisationId ==", "where at >=", "where at <", "orderBy at", `select ${WORK_LOG_LEAN_FIELDS.join(",")}`]);
     expect(await countWorkLog(ORG, { day: "2026-11-20", kind: "entry" }, stores)).toEqual({ count: 2, unanswered: [] });
+  });
+
+  it("reads a day's steps across organisations with equality alone, a page at a time, and never a note, a link or who wrote it", async () => {
+    const task = (await createWorkTask(aTask(), aWrite(), stores)).task;
+    const theirs = (await createWorkTask(aTask({ organisationId: OTHER_ORG }), aWrite(), stores)).task;
+    const step = (over: Partial<NewWorkLogRow>) => entry({ note: "Secret note", taskId: task.id, ship: { step: "deployed", where: "production", by: "agent" }, ...over } as Partial<NewWorkLogRow>);
+    await appendWorkLog([step({}), step({ organisationId: OTHER_ORG, taskId: theirs.id }), step({ ship: undefined }), step({ taskId: null }), step({ day: "2026-11-21" })], stores);
+    us.seed(WORK_LOG, `wl_${"f".repeat(24)}`, { organisationId: ORG, taskId: task.id, day: "2026-11-20", at: "2026-11-20T09:00:00.000Z", kind: "entry", ship: { step: "teleported" } });
+    const ops: string[] = [];
+    const recorded = { regionDb: by(eu, shapeRecordingFirestore(us, ops), asia) };
+    const all = await pageWorkLogSteps("us", { day: "2026-11-20", kind: "entry" }, recorded);
+    // The three kept back: one with no step, one about no task, and one whose step can't be read.
+    expect(all).toMatchObject({ read: 5, unreadable: 1, full: false });
+    expect(all.rows.map((r) => r.organisationId).sort()).toEqual([OTHER_ORG, ORG].sort());
+    expect(Object.keys(all.rows[0]!).sort()).toEqual(["at", "id", "kind", "organisationId", "ship", "taskId"]);
+    expect(ops).toEqual(["where day ==", "where kind ==", "orderBy __name__", `select ${WORK_LOG_STEP_FIELDS.join(",")}`]);
+    expect(JSON.stringify(all)).not.toContain("Secret");
+
+    const seen: string[] = [];
+    let after: string | null = null;
+    for (let page = 0; page < 9; page++) {
+      const p = await pageWorkLogSteps("us", { day: "2026-11-20", kind: "entry", after, limit: 2 }, stores);
+      seen.push(...p.rows.map((r) => r.id));
+      after = p.last;
+      if (!p.full) break;
+    }
+    expect(seen).toEqual(all.rows.map((r) => r.id));
   });
 
   it("reads lean: every row field but the weekly retro's body, which only a read by id loads", async () => {

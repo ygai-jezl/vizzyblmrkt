@@ -192,7 +192,7 @@ const shipLaneOf = (data: Record<string, unknown> | undefined): ShipLaneDoc => {
   return p.success ? p.data : ShipLaneDocSchema.parse({});
 };
 
-/** The last day each region's paths hold, or none for one never run or when it can't be read: the run then starts with the last week, which reading twice changes nothing in. */
+/** The last day each region's paths hold, or none for one never run or when it can't be read: the run then starts with the last month, which reading twice changes nothing in. */
 export async function readShipLane(db?: FirestoreLike): Promise<ShipLaneDoc> {
   const snap = await controlDb(db).collection(LOOP_LANE).doc(SHIP_LANE_DOC_ID).get();
   return shipLaneOf(snap.exists ? snap.data() : undefined);

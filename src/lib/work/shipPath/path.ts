@@ -1,5 +1,5 @@
 import { typedLinkKey, type ShipBy, type ShipStep, type WorkLogRow, type WorkTask } from "../types";
-import { SHIP_LIMITS, shipRepoKey, type ShipBranchChecks, type ShipFact, type ShipPath, type ShipPathStep, type ShipRepo, type ShipTask } from "./types";
+import { SHIP_LIMITS, shipRepoKey, type ShipBranchChecks, type ShipFact, type ShipPath, type ShipPathStep, type ShipRepo, type ShipRow, type ShipTask } from "./types";
 
 /**
  * How one repo ships, worked out from the steps its last tasks took (Work task 63). Pure: no clock,
@@ -94,7 +94,7 @@ export function deliveryFacts(task: Pick<WorkTask, "delivery" | "typedLinks">, r
 }
 
 /** What one Log row says a task did: a coding agent's step, or the delivery line seeing a pull request's code arrive in this copy. */
-export function rowFact(row: WorkLogRow): ShipFact | null {
+export function rowFact(row: WorkLogRow | ShipRow): ShipFact | null {
   if (row.kind === "entry") {
     if (!row.ship) return null;
     return { kind: row.ship.step, where: row.ship.where ?? null, head: null, at: row.at, by: row.ship.by ?? null, from: "log", row: row.id };
@@ -145,7 +145,8 @@ export function foldTask(was: ShipTask | undefined, read: ShipTaskRead): ShipTas
   for (const [k, f] of before) if (f.from !== "delivery" || read.delivery === null) facts.set(k, f);
   for (const f of read.rows) if (f.from === "log") facts.set(factKey(f), f);
   const kept = newestFacts([...facts.values()]);
-  const movedAt = [was?.movedAt ?? "", read.at, ...kept.map((f) => f.at ?? "")].sort().at(-1)!;
+  // Its own moves only: a promotion carries every task on the branch at once.
+  const movedAt = [was?.movedAt ?? "", read.at, ...kept.flatMap((f) => (f.from === "github" || f.at === null ? [] : [f.at]))].sort().at(-1)!;
   return { id: read.id, movedAt, switches: read.switches, facts: kept };
 }
 

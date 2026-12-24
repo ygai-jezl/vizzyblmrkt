@@ -5,7 +5,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { shapeRecordingFirestore } from "@/lib/tenant/testing/queryShape";
 import { refusingAggregates } from "@/lib/tenant/testing/refusingAggregates";
-import { countWorkLog, listDueWorkDeliveries, listWorkPlans } from "@/lib/tenant/work";
+import { countWorkLog, listDueWorkDeliveries, listWorkPlans, pageWorkLogSteps } from "@/lib/tenant/work";
 import { countWorkSessionsOfKey, countWorkSessionsStarted, listUnlinkedWorkSessions, listWorkSessionNotes, listWorkSessionsOfKey, listWorkSessionsOfTask, sumWorkTranscriptBytes } from "@/lib/tenant/workSessions";
 import { listOpenAgentActionsFrom } from "@/lib/ontology/agentActions";
 import { hasLiveWorkKeyIn } from "@/lib/tenant/workKeys";
@@ -190,6 +190,16 @@ describe("K's counts and plan reads", () => {
     await countWorkLog(ORG, { day: "2026-11-26", kind: "entry", who: "coding_agent" }, { regionDb: () => db });
     expect(ops.slice(0, 4)).toEqual(["where organisationId ==", "where day ==", "where kind ==", "where source.who.kind =="]);
     expect(equalityOnly(ops)).toBe(true);
+  });
+
+  it("read a day's steps for How you ship with equality alone, on two fields that keep their automatic indexes (Work task 63)", async () => {
+    for (const kind of ["entry", "delivery"] as const) {
+      const ops: string[] = [];
+      await pageWorkLogSteps("us", { day: "2026-11-26", kind, after: "wl_a" }, { regionDb: () => shapeRecordingFirestore(new FakeFirestore(), ops) });
+      expect(ops.filter((o) => o.startsWith("where"))).toEqual(["where day ==", "where kind =="]);
+      expect(equalityOnly(ops.filter((o) => !o.startsWith("select ")))).toBe(true);
+    }
+    expect(FILE.fieldOverrides.some((o) => o.collectionGroup === "work_log" && (o.fieldPath === "day" || o.fieldPath === "kind"))).toBe(false);
   });
 
   it("read what coding agents have waiting, for the limit, with equality alone (Work task 41)", async () => {

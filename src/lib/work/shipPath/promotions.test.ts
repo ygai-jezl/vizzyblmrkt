@@ -88,6 +88,18 @@ describe("promotions", () => {
     expect(withPulls(task(1, pr(1, "dev", at(10))), pulls, at(15)).facts.some((f) => f.kind === "promoted")).toBe(false);
   });
 
+  it("are taken back when more of the listing shows a branch brought up to date", () => {
+    // The first merge between the two branches looks like the way work goes; the next ones say it isn't.
+    const hotfix = pull(1, "hotfix/a", "main", at(1));
+    const back = pull(10, "main", "dev", at(2));
+    const first = withPulls(task(1, pr(1, "main", at(1))), [hotfix, back]);
+    expect(first.facts.filter((f) => f.kind === "promoted").map((f) => [f.pr, f.where])).toEqual([[10, "dev"]]);
+    const pulls = [hotfix, back, pull(2, "feat/b", "dev", at(3)), pull(3, "feat/c", "dev", at(4)), pull(11, "dev", "main", at(5)), pull(12, "dev", "main", at(6))];
+    expect(withPulls(first, pulls).facts.map((f) => `${f.kind} ${f.pr}`)).toEqual(["pull_request 1", "merged 1"]);
+    // A listing that doesn't hold that pull request says nothing about it.
+    expect(withPulls(first, pulls.slice(2), at(2.5)).facts.map((f) => `${f.kind} ${f.pr}`)).toEqual(["pull_request 1", "merged 1", "promoted 10"]);
+  });
+
   it("aren't one more merge when a task links the promotion itself", () => {
     const pulls = [pull(1, "feat/a", "dev", at(10)), pull(2, "feat/b", "dev", at(20)), pull(20, "promote/dev-1", "main", at(12), at(11)), pull(21, "promote/dev-2", "main", at(22), at(21))];
     const tasks = [1, 2].map((n) => withPulls(task(n, [...pr(n, "dev", at(n * 10)), ...pr(19 + n, "main", at(n * 10 + 2))]), pulls));

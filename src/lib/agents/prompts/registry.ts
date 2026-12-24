@@ -2752,9 +2752,9 @@ Return ONLY minified JSON:
   },
   "raise.deck_draft": {
     id: "raise.deck_draft",
-    version: 5,
+    version: 6,
     description:
-      "The Raise kit (RAISE_KIT_ENABLED): the first draft of a deck for investors or a pack for lenders, one slide per outline line, from the deck context pack (src/lib/raise/docs/pack.ts). Structured output with section and layout as enums; the model never writes a figure, it asks for number blocks by their N ref and the server fills them with their source and date. Version 3: each number's line says what it counts, its size and its trend, and the words may say only that. Version 4: the company's cap table figures stay out, and code leaves out any part that holds one. Version 5 (RAISE_DECK_LANGUAGES_ENABLED): a deck in one of the brand's other languages is written in it, with each number's name and a lender pack's two headings, and the writing sentence after the prompt (src/lib/i18n/writingLanguage.ts); an English deck's prompt is exactly version 4's. Code checks the answer and caps every field, and New deck saves the outline alone when it fails.",
+      "The Raise kit (RAISE_KIT_ENABLED): the first draft of a deck for investors or a pack for lenders, one slide per outline line, from the deck context pack (src/lib/raise/docs/pack.ts). Structured output with section and layout as enums; the model never writes a figure, it asks for number blocks by their N ref and the server fills them with their source and date. Version 3: each number's line says what it counts, its size and its trend, and the words may say only that. Version 4: the company's cap table figures stay out, and code leaves out any part that holds one. Version 5 (RAISE_DECK_LANGUAGES_ENABLED): a deck in one of the brand's other languages is written in it, with each number's name and a lender pack's two headings, and the writing sentence after the prompt (src/lib/i18n/writingLanguage.ts); an English deck's prompt is exactly version 4's. Version 6: the speaker notes name a number by its token too, never as a typed figure. Code checks the answer and caps every field, and New deck saves the outline alone when it fails.",
     template: `You are Vizzy, the AI co-founder inside YouGrow. Draft a slide deck for "[[brand_name]]" to show [[audience_words]]
 
 The outline. Write exactly one slide for each line, in this order, with the section named:
@@ -2796,7 +2796,7 @@ Rules:
 - The ask names no valuation, cap, discount or terms.
 - Never write the company's own cap table figures (its share counts, valuation, post money, option pool, share price, SAFEs or notes), in digits or words: code leaves out any part that holds one.
 - A lender pack uses no equity words.
-- "notes" are the speaker's talk track: 2 to 4 spoken sentences, 40 to 90 words, in the brand voice, adding what the slide leaves out. No figures of your own there either.
+- "notes" are the speaker's talk track: 2 to 4 spoken sentences, 40 to 90 words, in the brand voice, adding what the slide leaves out. No figures of your own there either: a number is written there as its token, such as {{b1}}, with its noun, and only when the slide's "blocks" ask for it.
 - [[language_rule]]
 - Never use these words or phrases, which readers now take as signs of AI writing: ${AI_TELLS.map((t) => `"${t}"`).join(", ")}.
 - ${NO_DASHES}

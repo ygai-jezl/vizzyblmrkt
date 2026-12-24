@@ -59,7 +59,7 @@ import { CHANGE_WARNINGS, MISSING_WORDS, NOTE_WORDS, OUTLINE_NEED, SECTION_IN_SE
  * numbers is rewritten once in one batched call (the fix pass, rewrite.ts) while there is time.
  */
 
-export const DRAFT_PROMPT = { id: "raise.deck_draft", version: 5 } as const;
+export const DRAFT_PROMPT = { id: "raise.deck_draft", version: 6 } as const;
 export const DRAFT_PROMPT_TAG = `${DRAFT_PROMPT.id}@${DRAFT_PROMPT.version}`;
 export const DRAFT_TIMEOUT_MS = 75_000;
 const THINKING = 512;
@@ -812,12 +812,13 @@ export async function buildSlide(m: ModelSlide, at: BuildSlide, c: BuildCtx, war
             .slice(0, L.compareRows),
         }
       : undefined;
+  // The notes name their numbers as the slide does, so they show the block's figure and change with it.
+  const notes = t(m.notes, L.notes);
   if (dropped.length) warnings.push(`Slide ${n} named a number it didn't ask for, so it was left out.`);
 
   const people = section === "team" || layout === "team" ? teamPeople(m.people, c.pack, n, warnings) : undefined;
 
   const known = new Set(c.pack.lines.map((l) => l.id));
-  const notes = clip(m.notes, L.notes);
   return {
     id: newId("sl"),
     section,

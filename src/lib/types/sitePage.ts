@@ -1,3 +1,4 @@
+import type { PageLookKey } from "@/lib/looks/keys";
 import type { PageDraft } from "@/lib/sites/blocks/schema";
 
 /**
@@ -49,6 +50,16 @@ export interface SitePage {
    * from before.
    */
   draftBy?: "vizzy" | null;
+  /**
+   * The looks the plan deals for this page, in the order shown, and the one Vizzy's last draft was
+   * written in (PICKS_KEPT_ENABLED, Work task 54). A look changed since shows only on the draft.
+   */
+  lookChosen?: LookChosen;
+}
+
+export interface LookChosen {
+  offered: PageLookKey[];
+  picked: PageLookKey;
 }
 
 export interface SitePageVersion {

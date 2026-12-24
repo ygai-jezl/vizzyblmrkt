@@ -140,6 +140,7 @@ import { CHANGE_WARNINGS, CHECK_WORDS as DECK_CHECK_WORDS, LIST_WORDS as RAISE_L
 vi.hoisted(() => {
   process.env.NEXT_PUBLIC_BRAND_NOTES_ENABLED = "true";
   process.env.NEXT_PUBLIC_COMPETITORS_ENABLED = "true";
+  process.env.BRAND_SKILLS_ENABLED = "true";
   process.env.NEXT_PUBLIC_BRAND_NOTES_QUESTIONS_ENABLED = "true";
   process.env.NEXT_PUBLIC_BRAND_NOTES_REST_ENABLED = "true";
   process.env.NEXT_PUBLIC_BRAND_MAP_SITUATION_ASK_ENABLED = "true";

@@ -1,0 +1,150 @@
+import { H2, Lead, P, Pairs, UL } from "@/components/developers/Doc";
+import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
+import { BRAND_SKILL_LIMITS as L, BRAND_SKILL_USE_DAYS } from "@/lib/types/brandSkill";
+import type { HelpBodyProps } from "@/lib/help/pages";
+
+/**
+ * /help/skills (BRAND_SKILLS_ENABLED, Work task 59): write a skill, bring one from Claude, turn it
+ * on, how Vizzy uses it and what it never does. Client safe: the How to drawer loads it.
+ */
+export default function SkillsHelp({ ideaWords }: HelpBodyProps = {}) {
+  const words = L.MAX_WORDS_ON.toLocaleString("en");
+  return (
+    <>
+      <h1 className="text-3xl font-semibold tracking-tight">Skills</h1>
+      <Lead>Write down how your team does a job, once, and Vizzy follows it when that job comes up. Already have skills in Claude? Bring them with you.</Lead>
+      <Meta items={["10 minutes", "Anyone in the brand", "An admin turns one on"]} />
+
+      <BeforeAndUnlocks
+        before={
+          <>
+            <li>One job your team does the same way each time</li>
+            <li>An admin, to turn the skill on</li>
+          </>
+        }
+        unlocks={
+          <>
+            <li>Vizzy does that job your way, without being told again</li>
+            <li>A line under each answer that names the skill it used</li>
+          </>
+        }
+      />
+
+      <H2 id="what">What to put in a skill</H2>
+      <P>
+        A skill is for one job. What is always true about your brand, such as its tone or the words you never use, goes in{" "}
+        <Open href="/help/your-brand#voice">Brand voice</Open>, which everything YouGrow writes follows.
+      </P>
+      <Pairs
+        head={["Your business", "A skill it might have"]}
+        rows={[
+          ["A plant shop", "Restock post. Use when a plant is back in stock. Say the plant and its pot size first, then the price, then one care tip. Never say how many are left."],
+          ["A clinic", "Reply to a booking question. Use when someone asks about times or costs. Give the opening hours, link to the booking page, and never give medical advice."],
+          ["A software company", "Release note. Use when a feature ships. Start with what people can do now, then where to find it. No version numbers."],
+        ]}
+      />
+
+      <H2 id="write">Write a skill</H2>
+      <Steps>
+        <li>
+          Open <Open href="/admin/brand-kit/skills">Brand › Skills</Open> and press <strong>Write a skill</strong>.
+        </li>
+        <li>
+          Give it a <strong>Name</strong> and fill in <strong>Use when</strong>. Vizzy picks a skill by these words, so say when it fits, and
+          when it doesn&apos;t.
+        </li>
+        <li>
+          Write the <strong>Instructions</strong> as you would for a new teammate: the steps, what good looks like, and what to leave out.
+        </li>
+        <li>
+          Press <strong>Save</strong>. It starts off. If you aren&apos;t an admin, it waits for one.
+        </li>
+      </Steps>
+
+      <H2 id="claude">Bring a skill from Claude</H2>
+      <P>YouGrow reads the same SKILL.md files that Claude does, so a skill you made there can come across with the files that belong to it.</P>
+      <Steps>
+        <li>
+          In Claude, open your skills (under Customize or Plugins), open the skill, press the <strong>...</strong> button and pick Download.
+          In Claude Code, a skill is a folder: make a .zip of the folder that holds SKILL.md.
+        </li>
+        <li>
+          In YouGrow, open <Open href="/admin/brand-kit/skills/import">Brand › Skills › Import a skill</Open> and choose the .zip, .skill or
+          SKILL.md, or paste its words.
+        </li>
+        <li>
+          Read what the check says, and fix <strong>Use when</strong> if it doesn&apos;t say when your team would want it.
+        </li>
+        <li>
+          Save it. It always comes in switched off, and what you brought stays as version 1.
+        </li>
+      </Steps>
+      <Pairs
+        head={["The check says", "What it means"]}
+        rows={[
+          ["Ready", "Nothing in it looks like it needs a tool or a missing file."],
+          ["Needs a look", "Some lines mention tools or files Vizzy may not have. Read them, or press Ask Vizzy to adapt it for a draft that works here."],
+          ["Can't fully run", "It comes with scripts. They are kept for export and never run. Vizzy follows the rest."],
+        ]}
+      />
+
+      <H2 id="turn-on">Turn it on or off</H2>
+      <P>
+        Only an admin can. Open the skill, read it, and press <strong>Turn on version 1</strong>, or whichever version is newest. Up to{" "}
+        {L.MAX_ON} skills can be on at once, each up to {words} words. If someone changes a skill that is on, the version in use stays until an admin
+        turns on the new one.
+      </P>
+      <P>
+        To stop using one, press <strong>Turn off</strong>. It leaves Vizzy&apos;s list on the next message. A chat that already used it may still
+        follow it, so start a new one.
+      </P>
+
+      <H2 id="vizzy">How Vizzy uses it</H2>
+      <P>
+        On each message Vizzy sees the name and <strong>Use when</strong> of the skills that are on. When your ask clearly fits one, it reads
+        that skill and follows it, at most two in one answer. You can also ask for one by name: &quot;use Restock post for the
+        monstera&quot;.
+      </P>
+      <UL>
+        <li>What you ask for comes first. If you ask for something else than the skill says, you get what you asked for.</li>
+        <li>A skill never gives Vizzy a new power, and never skips a confirmation, even when its words say to.</li>
+        <li>Vizzy never sees a draft of a skill, a version that isn&apos;t on, a script, or characters you can&apos;t see.</li>
+        <li>
+          Only Vizzy reads skills today. The writers behind articles, posts, journeys, pages and decks follow your Brand voice and what Vizzy passes on.
+        </li>
+      </UL>
+      <P>
+        An answer that used one says <strong>Used:</strong> and its name. If it wasn&apos;t right for that ask, you can press{" "}
+        <strong>Not for this</strong>. That is optional, and it doesn&apos;t change the skill: to change when Vizzy picks it, edit its{" "}
+        <strong>Use when</strong>. YouGrow keeps which skill and version an answer used, how long the answer took and any Not for this for{" "}
+        {BRAND_SKILL_USE_DAYS} days, without your words or who you are.
+      </P>
+
+      <H2 id="export">Take it with you</H2>
+      <P>
+        Press <strong>Export</strong> on a skill for a .zip in the same open shape, with every file it came with, scripts too. It opens in Claude and
+        other tools that use SKILL.md.
+      </P>
+
+      <H2 id="check">Check it worked</H2>
+      <Checks>
+        <li>The skill says its version is on in Brand › Skills</li>
+        <li>Ask Vizzy for that job in a new chat. The answer follows the skill, and says Used: with its name under it</li>
+        <li>Ask for something close that it isn&apos;t for. The line shouldn&apos;t be there</li>
+      </Checks>
+
+      <H2 id="messages">Messages</H2>
+      <Messages
+        rows={[
+          ["Someone saved a newer version while you had this open. Copy anything you want to keep, then reload the page.", "Two people changed the skill at once. Nothing was lost: reload, then add your words to the newest version."],
+          ["There is no SKILL.md in it, so it isn't a skill.", "Make the .zip from the folder that holds SKILL.md, or bring the SKILL.md on its own."],
+          ["Only an admin can do that.", "Ask an admin of the brand to turn the skill on or off."],
+          ["That wasn't kept. Try again.", "Your Not for this didn't reach YouGrow. Press it again, or leave it: nothing depends on it."],
+        ]}
+      />
+      <P>Does Vizzy say it couldn&apos;t read the brand&apos;s skills? It carried on without them. Send your message again.</P>
+
+      <NextPage slug="skills" ideaWords={ideaWords} />
+    </>
+  );
+}

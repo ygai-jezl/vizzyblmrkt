@@ -361,6 +361,8 @@ describe("writing back", () => {
     expect(tool.description).toContain("chosen_in_chat");
     expect(ok(await run(call, "draft_decision", args))).toMatchObject({ outcome: "drafted", message: `Drafted your person's choice on #${t.ref}. Nothing is recorded until they tap Record it in Review. If they don't, Work can't learn from it.` });
     expect(ok(await run(call, "get_task", { ref: t.ref })).draftsWaiting).toEqual([expect.objectContaining({ quoted: { question: args.question, options: args.options, chosenInChat: "GitHub tables" } })]);
+    vi.stubEnv("WORK_SIGNALS_ENABLED", "");
+    expect(ok(await run(call, "get_task", { ref: t.ref })).draftsWaiting).toEqual([expect.objectContaining({ quoted: { question: args.question, options: args.options } })]);
   });
 
   it("suggests a task that is never Must have, sharing Vizzy's dedupe", async () => {

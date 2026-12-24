@@ -10,6 +10,7 @@ import { WORK_KEY_APP_LABEL } from "./keys/types";
 import type { LogDayView } from "./log";
 import { planPageHref, priorChoiceLine } from "./planView";
 import { brandIn, mapLimit, nowOf, type WorkDeps, type WorkScope } from "./scope";
+import { seesChatDraft } from "./drafts";
 import { waitingAgentDrafts } from "./waiting";
 import { planKeyOf, whoInline } from "./screenWords";
 import { gateFor, type WorkTaskPage } from "./service";
@@ -87,7 +88,7 @@ async function agentDrafts(scope: WorkScope, task: WorkTask, skip: string | null
   // The same list Review shows and the limit counts (Work task 41).
   const open = await waitingAgentDrafts(scope.ctx, { now: nowOf(deps).toISOString(), db: deps.regionDb?.(scope.session.region) }).catch(() => []);
   return open.flatMap(({ a, d, key }) => {
-    if (d.taskId !== task.id || a.id === skip) return [];
+    if (d.taskId !== task.id || a.id === skip || !seesChatDraft(scope, d, key.userId)) return [];
     const app = draftApp(a);
     const chat = isWorkSignalsEnabled() ? chatChoiceOf(d, { app, mine: key.userId === scope.userId }) : null;
     return [{ id: a.id, rev: a.rev, question: d.question, options: d.options, recommended: d.recommended, by: app, ...(chat ? { chat } : {}) }];

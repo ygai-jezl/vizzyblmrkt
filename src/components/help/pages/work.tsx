@@ -734,7 +734,8 @@ export default function WorkHelp({
                 <>
                   {" "}
                   When you already chose in the chat, the agent can say so: the option you picked is filled in for you, and in
-                  Review <strong>{CHAT_CHOICE_COPY.record}</strong> keeps it in one press.
+                  Review <strong>{CHAT_CHOICE_COPY.record}</strong> keeps it in one press. Until then only you and your
+                  organisation&apos;s owners see it.
                 </>
               ) : null}
             </li>

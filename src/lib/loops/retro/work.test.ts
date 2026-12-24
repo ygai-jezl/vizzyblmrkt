@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import type { AgentAction } from "@/lib/types/agentAction";
 import { aStoredTask, LUMEN_EU, LUMEN_US, NINA, ORG, SAM } from "@/lib/work/testing/fixtures";
@@ -227,9 +227,19 @@ describe("the week's other Work lines", () => {
 });
 
 describe("the lines from Work's signals (WORK_SIGNALS_ENABLED)", () => {
-  const pr = (title: string | null, mergedAt: string | null) => ({ title, mergedAt });
-  const shipped = (ref: number, ...prs: Array<ReturnType<typeof pr>>) => task(ref, { delivery: { prs } as unknown as WorkTask["delivery"] });
-  const fixes = (...ts: WorkTask[]) => of(workSignals(input({ tasks: tasksOf(...ts), signals: { drafts: [] } })), "fix_after_merge");
+  // Every merge is logged the moment it happened, unless `at` says when the lane saw it.
+  const merges: WorkLogRow[] = [];
+  beforeEach(() => void merges.splice(0));
+  const pr = (title: string | null, mergedAt: string | null, at = mergedAt) => ({ title, mergedAt, at });
+  let n = 0;
+  const shipped = (ref: number, ...prs: Array<ReturnType<typeof pr>>) => {
+    const keyed = prs.map((p) => ({ ...p, number: ++n, key: `pr:github:acme/yougrow#${n}` }));
+    const t = task(ref, { delivery: { prs: keyed } as unknown as WorkTask["delivery"] });
+    for (const p of keyed)
+      if (p.at && p.at >= WEEK.from && p.at < WEEK.to) merges.push({ kind: "delivery", moment: "merged", taskId: t.id, at: p.at, detail: { pr: { provider: "github", repo: "Acme/yougrow", number: p.number } } } as unknown as WorkLogRow);
+    return t;
+  };
+  const fixes = (...ts: WorkTask[]) => of(workSignals(input({ rows: merges, tasks: tasksOf(...ts), signals: { drafts: [] } })), "fix_after_merge");
 
   it("names tasks whose fix merged this week within 3 days of the change before it", () => {
     const signals = fixes(
@@ -239,6 +249,17 @@ describe("the lines from Work's signals (WORK_SIGNALS_ENABLED)", () => {
     expect(signals).toHaveLength(1);
     expect(signals[0]).toMatchObject({ value: 2, fires: false, words: "Fixes after a merge: 2 tasks had a fix merged within 3 days of the change it fixes: #55 and #57." });
     storable(signals);
+  });
+
+  it("counts a fix merged just before the week and logged in it, once", () => {
+    const before = new Date(Date.parse(WEEK.from) - 3_600_000).toISOString();
+    const early = new Date(Date.parse(WEEK.from) - 90_000_000).toISOString();
+    const after = new Date(Date.parse(WEEK.to) + 3_600_000).toISOString();
+    const last = new Date(Date.parse(WEEK.to) - 3_600_000).toISOString();
+    expect(fixes(shipped(58, pr("Add tags", early), pr("fix: tag order", before, WEEK.from)))[0]).toMatchObject({ value: 1 });
+    // Merged in the week and logged after it: the next week's.
+    merges.splice(0);
+    expect(fixes(shipped(59, pr("Add tags", early), pr("fix: tag order", last, after)))).toEqual([]);
   });
 
   it("leaves out a fix too late, before the change, on its own, not merged, or outside the week", () => {
@@ -270,7 +291,7 @@ describe("the lines from Work's signals (WORK_SIGNALS_ENABLED)", () => {
 
   it("makes neither with the switch off, or when the drafts weren't read", () => {
     const t = shipped(55, pr("Add images", "2027-05-04T09:00:00.000Z"), pr("fix: image size", "2027-05-05T09:00:00.000Z"));
-    const names = workSignals(input({ tasks: tasksOf(t) })).map((s) => s.signal);
+    const names = workSignals(input({ rows: merges, tasks: tasksOf(t) })).map((s) => s.signal);
     expect(names).not.toContain("fix_after_merge");
     expect(of(workSignals(input({ signals: { drafts: null } })), "decisions_waiting")).toEqual([]);
   });

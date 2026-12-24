@@ -258,14 +258,19 @@ const tasksNamed = (refs: readonly number[]): string => {
   return `${refsWords(named)}${more ? ` and ${more} more` : ""}`;
 };
 
-/** Tasks where a fix merged this week within FIX_AFTER_DAYS of another pull request on the same task. */
+/**
+ * Tasks where a fix merged within FIX_AFTER_DAYS of another pull request on the same task. A fix
+ * counts in the week its merge was logged, which is the week its task is read: one merged late on
+ * Sunday and seen on Monday counts once, the week after. A fix is known by its title, the only words
+ * the delivery line keeps, and a pull request linked after it merged has no row, so it isn't counted.
+ */
 function fixLine(input: WorkWeekInput): RetroSignal[] {
   if (!input.signals) return [];
+  const logged = new Set(input.rows.flatMap((r) => (r.kind === "delivery" && r.moment === "merged" && r.detail.pr ? [`${r.taskId} pr:${r.detail.pr.provider}:${r.detail.pr.repo.toLowerCase()}#${r.detail.pr.number}`] : [])));
   const hit = [...input.tasks.values()]
     .filter((t): t is WorkTask => {
-      const merged = (t?.delivery?.prs ?? []).flatMap((p) => (p.mergedAt && p.title ? [{ at: Date.parse(p.mergedAt), fix: isFixPull({ title: p.title, headRef: null }) }] : []));
-      const inWeek = (at: number) => at >= Date.parse(input.window.from) && at < Date.parse(input.window.to);
-      return merged.some((f) => f.fix && inWeek(f.at) && merged.some((m) => !m.fix && m.at <= f.at && f.at - m.at <= FIX_AFTER_DAYS * DAY_MS));
+      const merged = (t?.delivery?.prs ?? []).flatMap((p) => (p.mergedAt && p.title ? [{ at: Date.parse(p.mergedAt), fix: isFixPull({ title: p.title, headRef: null }), logged: logged.has(`${t!.id} ${p.key}`) }] : []));
+      return merged.some((f) => f.fix && f.logged && merged.some((m) => !m.fix && m.at <= f.at && f.at - m.at <= FIX_AFTER_DAYS * DAY_MS));
     })
     .sort((a, b) => a.ref - b.ref);
   if (!hit.length) return [];

@@ -10,6 +10,7 @@ import type { WorkKey } from "./keys/types";
 import { askPlanApproval, savePlan } from "./plans";
 import type { WorkResult } from "./result";
 import { seesAgentItem, workReviewItems } from "./review";
+import { taskScreen } from "./screens";
 import type { WorkReviewPayload } from "./reviewCards";
 import { addTask, editTask, removeTask, recordDecision } from "./service";
 import type { SuggestedTask } from "./suggestion";
@@ -383,6 +384,34 @@ describe("a choice made in chat (WORK_SIGNALS_ENABLED)", () => {
     const d = value(await draftWorkDecision(await agent(PEOPLE.nina, await keyOf(PEOPLE.nina)), { ref: t.ref, ...TABLES }, w.deps));
     expect(value(await dismissDecisionDraft(await w.scope(PEOPLE.nina), { actionId: d.action.id, rev: 1 }, w.deps))).toEqual({ line: "Not recorded. Work can't learn from this choice." });
     expect(rows()).toEqual([]);
+  });
+
+  it("sets aside what the person's own agents drafted earlier on the same question, and nobody else's", async () => {
+    const [sams, ninas] = [await keyOf(PEOPLE.sam), await keyOf(PEOPLE.nina)];
+    const { chosenInChat: _c, ...pick } = TABLES;
+    const mine = value(await draftWorkDecision(await agent(PEOPLE.sam, sams), { ref: t.ref, ...pick, options: ["HTML tables", "GitHub  tables"], recommended: "a" }, w.deps));
+    const other = value(await draftWorkDecision(await agent(PEOPLE.sam, sams), { ref: t.ref, ...pick, question: "Keep the old export?" }, w.deps));
+    const hers = value(await draftWorkDecision(await agent(PEOPLE.nina, ninas), { ref: t.ref, ...pick }, w.deps));
+    const chat = value(await draftWorkDecision(await agent(PEOPLE.sam, sams), { ref: t.ref, ...TABLES }, w.deps));
+    const state = (id: string) => w.us.raw("agent_actions", id) as { state: string; declined: unknown };
+    expect(state(mine.action.id)).toMatchObject({ state: "declined", declined: { reason: "superseded" } });
+    for (const d of [other, hers, chat]) expect(state(d.action.id).state).toBe("proposed");
+  });
+
+  it("keeps two people's same choice apart, and shows each only to its person and the owners", async () => {
+    const samsAgent = await agent(PEOPLE.sam, await keyOf(PEOPLE.sam));
+    const ninas = value(await draftWorkDecision(await agent(PEOPLE.nina, await keyOf(PEOPLE.nina)), { ref: t.ref, ...TABLES }, w.deps));
+    const sams = value(await draftWorkDecision(samsAgent, { ref: t.ref, ...TABLES }, w.deps));
+    expect(sams.outcome).toBe("created");
+    expect(sams.action.id).not.toBe(ninas.action.id);
+    const sam = await w.scope(PEOPLE.sam);
+    const read = async (who: typeof sam) => JSON.stringify(await taskScreen(who, t.ref, w.deps));
+    expect(await read(sam)).toContain(sams.action.id);
+    expect(await read(sam)).not.toContain(ninas.action.id);
+    expect(await read(await w.scope(PEOPLE.nina))).toContain(sams.action.id);
+    // Someone else can't choose on it, or dismiss it, by its id.
+    expect(await saveDecisionDraft(sam, { ref: t.ref, draft: { id: ninas.action.id, rev: 1 }, chosen: "b" }, w.deps)).toMatchObject({ ok: false, error: "draft_missing" });
+    expect(await dismissDecisionDraft(sam, { actionId: ninas.action.id, rev: 1 }, w.deps)).toMatchObject({ ok: false, error: "draft_missing" });
   });
 
   it("needs the option they chose, and only a coding agent with the switch on may send it", async () => {

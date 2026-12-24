@@ -14,7 +14,7 @@ import { brandFrom, namesFor, refOf, STAGE_UNKNOWN, statusFrom, STATUS_UNKNOWN, 
 import { decisionWords, logWords, planLinkWords, quotedLogRow, splitWords, taskDetail, taskLine, wordsWriter, writerOf, type Quoted, type QuotedBy, type WordsWriter, type WriterNames } from "./agentView";
 import { decisionOrder, nextWords, versionWords, type Gate, type PlanLinkState } from "./buildGate";
 import { decisionDraftOf, WORK_DECISION_DRAFT_ACTION } from "./draft";
-import { draftWorkDecision } from "./drafts";
+import { draftWorkDecision, seesChatDraft } from "./drafts";
 import { filtersOf, LogEntryBodySchema, LIST_STATUSES } from "./inputs";
 import { agentKeyIds, keyWhoOf } from "./keys/names";
 import { isExpiringWorkKey, isSignInConnection, keyPermissions, recordsSessions, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, WORK_KEY_CALL_LIMITS, type WorkKey, type WorkKeyDayCounter } from "./keys/types";
@@ -449,10 +449,11 @@ async function openDraftsFor(call: KeyToolCall, taskId: string): Promise<Array<{
   return open.flatMap((a) => {
     const d = decisionDraftOf(a);
     if (!d || d.taskId !== taskId) return [];
-    const key = (a.proposal as { key?: { id?: unknown } } | null)?.key;
+    const key = (a.proposal as { key?: { id?: unknown; userId?: unknown } } | null)?.key;
+    if (!seesChatDraft(call.scope, d, typeof key?.userId === "string" ? key.userId : null)) return [];
     const by: WorkWho = a.agent === "coding_agent" ? { kind: "coding_agent", id: typeof key?.id === "string" ? key.id : null } : { kind: "vizzy", id: null };
     const pick = d.recommended ? d.options.find((o) => o.id === d.recommended!.option)?.label : undefined;
-    return [{ id: a.id, by, quoted: { question: d.question, options: d.options.map((o) => o.label), ...(pick ? { pick, reason: d.recommended!.reason } : {}), ...(d.chat ? { chosenInChat: d.options.find((o) => o.id === d.chat!.option)!.label } : {}) } }];
+    return [{ id: a.id, by, quoted: { question: d.question, options: d.options.map((o) => o.label), ...(pick ? { pick, reason: d.recommended!.reason } : {}), ...(d.chat && isWorkSignalsEnabled() ? { chosenInChat: d.options.find((o) => o.id === d.chat!.option)!.label } : {}) } }];
   });
 }
 

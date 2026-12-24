@@ -467,8 +467,8 @@ function cutAt(text: string, room: number): number {
 }
 
 /**
- * A session's notes, oldest first, cut into parts of at most `size` characters of note text (a
- * long summary runs on into the next part). A note whose text was removed takes no room.
+ * A session's notes, oldest first, cut into parts of at most `size` characters of note text and
+ * what each found (a long summary runs on into the next part). A note whose text was removed takes no room.
  */
 export function notesInParts(notes: readonly WorkSessionNote[], o: { size: number; timeZone: string; today: string; names: Readonly<Record<string, string>>; me: string }): NotePiece[][] {
   const parts: NotePiece[][] = [];
@@ -496,6 +496,7 @@ export function notesInParts(notes: readonly WorkSessionNote[], o: { size: numbe
       cur.push({ ...head, text: text.slice(0, take), ...(first ? {} : { continued: true as const }), ...(take < text.length ? { continues: true as const } : n.found ? { found: n.found } : {}) });
       text = text.slice(take);
       room -= take;
+      if (!text.length) room -= (n.found ?? []).reduce((a, line) => a + line.length, 0);
       first = false;
     }
   }

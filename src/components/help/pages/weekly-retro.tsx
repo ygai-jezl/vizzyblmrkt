@@ -64,7 +64,8 @@ export default function WeeklyRetroHelp({ vizzyTrace = isVizzyTraceEnabled(), wo
         {workSignals ? (
           <li>
             the tasks whose fix merged within {FIX_AFTER_DAYS} days of the change it fixes, and the decisions coding agents drafted
-            that have waited in Review for more than {DRAFT_WAIT_DAYS} days. It lists these, and suggests no task from them;
+            that have waited in Review for more than {DRAFT_WAIT_DAYS} days. A fix is a pull request whose title starts &quot;fix:&quot; or
+            &quot;fix(&quot;. It lists these, and suggests no task from them;
           </li>
         ) : null}
         <li>the learning registry in the code your copy runs, and its gaps past their date;</li>

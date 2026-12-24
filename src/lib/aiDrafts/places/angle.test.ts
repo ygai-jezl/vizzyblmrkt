@@ -64,6 +64,28 @@ describe("a suggested angle", () => {
     expect(counts(db)).toBeUndefined();
   });
 
+  it("keeps what it was suggested for and the angle it replaced, and Create's time, only with PICKS_KEPT_ENABLED on", async () => {
+    const db = new FakeFirestore();
+    const made = (await learnedFor(person, "content_angle")).stamp as LoopStamp;
+    const ask = { question: "How do I keep bread fresh?", questionId: "q_1", subject: { id: "sub_1", name: "Keeping bread" }, after: "ad_an_0123456789abcdef0123" };
+    const keep = async () => (await keepAngle(person, { workspaceId: "ws_1", spark: ANGLE, made, ask }, deps(db)))!;
+    const before = await keep();
+    await pairUsedAngle(person, { id: before, spark: ANGLE }, deps(db));
+    const plain = (await readDraft(person, before, { db }))!;
+    expect(plain).not.toHaveProperty("angle");
+    expect(plain).not.toHaveProperty("pairedAt");
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    const id = await keep();
+    expect(await readDraft(person, id, { db })).toMatchObject({ angle: ask });
+    await pairUsedAngle(person, { id, spark: ANGLE }, deps(db));
+    const used = (await readDraft(person, id, { db }))!;
+    expect(used.pairedAt).toBe(used.pairs[0]!.final.at);
+    // Suggest another ends no chain: only Create sets the time it is found by.
+    const passed = await keep();
+    await declineAngle(person, passed, deps(db));
+    expect(await readDraft(person, passed, { db })).not.toHaveProperty("pairedAt");
+  });
+
   it("keeps nothing and gives no id with the switch off", async () => {
     vi.stubEnv("AI_DRAFTS_KEPT_ENABLED", "false");
     const db = new FakeFirestore();

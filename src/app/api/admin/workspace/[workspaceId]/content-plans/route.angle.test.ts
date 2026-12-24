@@ -70,6 +70,29 @@ describe("the wizard's suggested angle", () => {
     expect(await pairsOf(draftId)).toEqual([expect.objectContaining({ trigger: "create", measures: expect.objectContaining({ keptAsMade: true }) })]);
   });
 
+  it("three angles then Create read as one chain, in order, and a wizard that was closed is never paired", async () => {
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    const about = { question: "How do I keep bread fresh?", questionId: "q_1", subject: { id: "sub_1", name: "Keeping bread" } };
+    suggest.suggestAngle.mockResolvedValue({ ok: true, spark: ANGLE, basis: "map", about });
+    const next = async (draftId: string | null) => (await (await ask({ previous: ANGLE, draftId })).json()) as { draftId: string };
+    const one = await next(null);
+    // What it was suggested for stays on the server.
+    expect(one).toEqual({ spark: ANGLE, basis: "map", draftId: one.draftId });
+    const two = await next(one.draftId);
+    const three = await next(two.draftId);
+    const closed = await next(null);
+    expect((await make(ANGLE, { angleDraftId: three.draftId })).status).toBe(200);
+    const read = async (id: string) => (await readDraft(admin, id, { db: store.db as FakeFirestore }))!;
+    const used = await read(three.draftId);
+    expect(used).toMatchObject({ angle: { ...about, after: two.draftId }, pairedAt: used.pairs[0]!.final.at });
+    expect(await read(two.draftId)).toMatchObject({ angle: { ...about, after: one.draftId }, pairs: [{ declined: true }] });
+    expect((await read(one.draftId)).angle).toEqual({ ...about, after: null });
+    for (const id of [one.draftId, two.draftId, closed.draftId]) expect(await read(id)).not.toHaveProperty("pairedAt");
+    expect((await read(closed.draftId)).pairs).toEqual([]);
+    // An id that wasn't an angle of this brand's is never the one it replaced.
+    expect((await read((await next("ad_an_ffffffffffffffffffff")).draftId)).angle?.after).toBeNull();
+  });
+
   it("creates as before with no id, an id of another shape, or the switch off", async () => {
     const { draftId } = (await (await ask()).json()) as { draftId: string };
     expect((await make(ANGLE)).status).toBe(200);

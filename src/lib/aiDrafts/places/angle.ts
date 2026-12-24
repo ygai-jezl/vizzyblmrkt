@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Made } from "@/lib/types/loopStamp";
-import type { DraftPart } from "@/lib/types/aiDraft";
+import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
+import type { AngleAsk, DraftPart } from "@/lib/types/aiDraft";
 import { isAiDraftsKeptEnabled } from "../flags";
 import { keepDraft, pairDraft, type DraftDeps } from "../keep";
 
@@ -17,12 +18,14 @@ export const angleParts = (spark: string): DraftPart[] => (spark.trim() ? [{ key
 /**
  * Keep an angle as it is suggested (Work task 56), before any plan exists, and return the id the
  * wizard sends back with Suggest another or Create; null with the switch off or when nothing was
- * kept. It goes with the brand. Never throws.
+ * kept. With PICKS_KEPT_ENABLED on it also keeps what it was suggested for and the angle it
+ * replaced (Work task 54). It goes with the brand. Never throws.
  */
-export async function keepAngle(ctx: TenantContext, args: { workspaceId: string; spark: string; made: Made }, deps: DraftDeps = {}): Promise<string | null> {
+export async function keepAngle(ctx: TenantContext, args: { workspaceId: string; spark: string; made: Made; ask?: AngleAsk }, deps: DraftDeps = {}): Promise<string | null> {
   if (!isAiDraftsKeptEnabled()) return null;
   const id = newAngleDraftId();
-  const kept = await keepDraft(ctx, { id, kind: "content_angle", parts: angleParts(args.spark), made: args.made, workspaceId: args.workspaceId }, deps);
+  const angle = args.ask && isPicksKeptEnabled() ? { angle: args.ask } : {};
+  const kept = await keepDraft(ctx, { id, kind: "content_angle", parts: angleParts(args.spark), made: args.made, workspaceId: args.workspaceId, ...angle }, deps);
   return kept ? id : null;
 }
 
@@ -39,5 +42,5 @@ export async function declineAngle(ctx: TenantContext, id: string | null, deps: 
 export async function pairUsedAngle(ctx: TenantContext, args: { id: string | null; spark: string }, deps: DraftDeps = {}): Promise<boolean> {
   if (!args.id) return false;
   const parts = angleParts(args.spark);
-  return Boolean(await pairDraft(ctx, { id: args.id, parts, trigger: "create", ...(parts.length ? {} : { declined: true }) }, deps));
+  return Boolean(await pairDraft(ctx, { id: args.id, parts, trigger: "create", markPaired: isPicksKeptEnabled(), ...(parts.length ? {} : { declined: true }) }, deps));
 }

@@ -11,7 +11,8 @@ drafts only while it sends `raiseApplications` "1" (RAISE_APPLICATIONS_ENABLED a
 figures in application drafts only while it sends `raiseCapTable` "1" too (RAISE_CAP_TABLE_ENABLED). Decks are in their own language,
 with the Language section that says so, only while it sends `raiseDeckLanguages` "1" (RAISE_DECK_LANGUAGES_ENABLED); otherwise the
 instruction says decks are in English, word for word as before. Pitch scripts only while it sends `raiseScripts` "1"
-(RAISE_SCRIPTS_ENABLED). Appends what the brand told Vizzy about its
+(RAISE_SCRIPTS_ENABLED). Find investors only while it sends `raiseFind` "1" (an admin, with a tool that finds
+investors connected). Appends what the brand told Vizzy about its
 business when the root has it cached (context/business_profile.py). Pure / ADK-free (ReadonlyContext stays under TYPE_CHECKING), so it's
 unit-testable without ADK.
 """
@@ -26,6 +27,7 @@ from ...context.language import language_directive
 from .prompts.instruction import (
     RAISE_CAP_TABLE_APPLICATIONS_INSTRUCTION,
     RAISE_CAP_TABLE_INSTRUCTION,
+    RAISE_FIND_INSTRUCTION,
     RAISE_OPS_INSTRUCTION,
     RAISE_OPS_INSTRUCTION_DECK_LANGUAGES,
     RAISE_REASONS_INSTRUCTION,
@@ -88,6 +90,11 @@ def scripts_on(state: "dict | None") -> bool:
     return (state or {}).get("raiseScripts") == "1"
 
 
+def find_on(state: "dict | None") -> bool:
+    """An admin with a tool that finds investors connected: the app sends `raiseFind` "1", or "" once not."""
+    return (state or {}).get("raiseFind") == "1"
+
+
 def build_raise_ops_instruction(ctx: "ReadonlyContext") -> str:
     """ADK invokes this each turn."""
     state = getattr(ctx, "state", None) if ctx else None
@@ -103,6 +110,8 @@ def build_raise_ops_instruction(ctx: "ReadonlyContext") -> str:
         parts.append(RAISE_REASONS_INSTRUCTION)
     if shortlist_on(state):
         parts.append(RAISE_SHORTLIST_INSTRUCTION)
+    if find_on(state):
+        parts.append(RAISE_FIND_INSTRUCTION)
     if room_questions_on(state):
         parts.append(RAISE_ROOM_QUESTIONS_INSTRUCTION)
     if room_on(state):

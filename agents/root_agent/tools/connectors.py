@@ -18,8 +18,10 @@ def list_connections(tool_context: ToolContext) -> dict:
     """List the brand's connected data that Vizzy may read: Cloudflare, Search Console, Google Analytics, Vizzybl, Stripe.
 
     Each connection has its `id`, `connector`, `label`, `health` (ok, check, broken or paused) and
-    `problem` in plain words, `canRead` with `cannotReadBecause` when it can't, and its `streams`:
-    each stream's name, a description, how it can be grouped (`by`: day, page, topic, landing or
+    `problem` in plain words, `canRead` with `cannotReadBecause` when something stops it, and its
+    `streams`. One with `gives` "firms" finds investors and has no numbers to read: its `note` says so.
+    Each stream has:
+    its name, a description, how it can be grouped (`by`: day, page, topic, landing or
     month, a stream read by month giving one row a whole month),
     whether it can be read for one page (`pageFilter`), how its days match the provider's own
     report (`days`), its `lag` (how long a day's numbers take to settle) and its `measures`,

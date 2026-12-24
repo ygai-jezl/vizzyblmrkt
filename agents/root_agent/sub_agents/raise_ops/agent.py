@@ -21,14 +21,15 @@ from .tools.raise_tools import (
     copy_raise_doc_for_fund,
     draft_raise_doc,
     draft_raise_update,
-    get_raise_doc,
+    find_investors,
+    fund_read,
     get_raise_application,
+    get_raise_doc,
     get_raise_evidence,
     get_raise_faq,
     get_raise_room,
     get_raise_update,
     get_room_questions,
-    fund_read,
     investor_fields_propose,
     investor_fields_read,
     investor_fit_read,
@@ -84,6 +85,9 @@ raise_ops_agent = LlmAgent(
         # only. Both answer "not switched on" unless the app sends raiseShortlist "1" (raise_tools.py).
         investor_fit_read,
         shortlist_propose,
+        # Find investors (ADR-0051): new firms through a tool the brand connected, and a card of the ones
+        # picked for an admin to add. Answers "not on" unless the app sends raiseFind "1".
+        find_investors,
         # Questions from investors (ROOM_QUESTIONS_ENABLED): what they asked Ask the room. Answers "not
         # switched on" unless the app sends raiseRoomQuestions "1"; drafting goes through answer_raise_faq.
         get_room_questions,

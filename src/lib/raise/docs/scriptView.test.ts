@@ -47,6 +47,13 @@ describe("a script as its page shows it", () => {
     expect(v.by).toBe("Vizzy");
   });
 
+  it("says one person when its number is 1, on the page and in the copied text", () => {
+    const one = { ...signups, display: "1", value: 1 };
+    const v = scriptView(script({ blocks: [one] }), deck(), "Vizzy");
+    expect(v.parts[1]!.text).toBe("{{mb_signups1}} person joined in 10 weeks, without a paid ad.");
+    expect(scriptText(v)).toContain("1 person joined in 10 weeks");
+  });
+
   it("says nothing about slides when none of them are left", () => {
     const v = scriptView(script({ parts: [{ key: "hook", text: "A hook.", slideIds: ["sl_gone0001"] }] }), deck(), "You");
     expect(v.parts[0]!.from).toBe("");

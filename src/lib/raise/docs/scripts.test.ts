@@ -68,6 +68,9 @@ describe("the deck as the prompt reads it", () => {
     expect(scriptNounOf(signups)).toBe("people");
     expect(scriptNounOf(growth)).toBeNull();
     expect(scriptNounOf(block({ meaning: "typed", noun: undefined }))).toBeNull();
+    // One of something is said as one: "1 person", never "1 people".
+    expect(scriptNounOf({ ...signups, display: "1" })).toBe("person");
+    expect(scriptNounOf({ ...older, display: "1" })).toBe("sign-up");
   });
 
   it("fences the deck's words and keeps the figures its words state", () => {

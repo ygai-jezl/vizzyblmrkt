@@ -31,7 +31,7 @@ import type { ChatStatus } from "./events.js";
 export type HookEnv = Readonly<Record<string, string | undefined>>;
 
 /** The package version this hook ships in; a part's answers and the update line name it. */
-export const HOOK_VERSION = "0.7.0";
+export const HOOK_VERSION = "0.8.0";
 export const HOOK_PACKAGE = "@yougrowai/node";
 
 const DAY_MS = 86_400_000;
@@ -119,6 +119,12 @@ export interface SessionState {
   agentSessionId: string;
   /** Work's session id, `ws_…`, once Work has answered a start. */
   session: string | null;
+  /**
+   * Whether the hook may add the session to this chat's Work calls, as Work's last answer said: a
+   * copy that doesn't say so refuses a call whose session its key didn't record. A state file from
+   * an older hook has none, and reads as false.
+   */
+  addSession: boolean;
   /** Claude Code's transcript file on this computer: read here, never sent. */
   transcriptPath: string | null;
   cwd: string | null;
@@ -173,6 +179,7 @@ export function newSessionState(agentSessionId: string, now: number): SessionSta
     v: 1,
     agentSessionId,
     session: null,
+    addSession: false,
     transcriptPath: null,
     cwd: null,
     startHead: null,

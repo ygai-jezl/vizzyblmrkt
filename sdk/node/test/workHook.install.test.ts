@@ -9,7 +9,7 @@ import { pathsFor, readConfig, writeConfig } from "../src/workHook/state.js";
 import { answer, COPY, fakeRunner, fakeWork, madeUpWorkKey, tempHome, type RunCall, type TempHome } from "./workHook.helpers";
 
 /**
- * `work-hook install` (decisions S6 and S7): it adds its eight hooks beside the person's own, keeps a
+ * `work-hook install` (decisions S6 and S7): it adds its nine hooks beside the person's own, keeps a
  * dated backup, never writes a project's settings, and keeps the key in the keychain or a private
  * file, never in settings.
  */
@@ -65,18 +65,18 @@ function writeConfigFor(h: TempHome, o: { store: "keychain" | "file"; account: s
 const mine = { model: "opus", env: { EDITOR: "vim" }, hooks: { Stop: [{ hooks: [{ type: "command", command: "say done" }] }], PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "./check.sh" }] }] } };
 
 describe("merging the hooks", () => {
-  it("adds the eight entries beside the person's own, and replaces only its own on a second install", () => {
+  it("adds the nine entries beside the person's own, and replaces only its own on a second install", () => {
     const once = mergeSettings(mine, hookEntries());
     expect(once.ok).toBe(true);
     if (!once.ok) return;
     const hooks = once.settings.hooks as Record<string, unknown[]>;
     expect(Object.keys(hooks).sort()).toEqual(["Notification", "PostCompact", "PreCompact", "PreToolUse", "SessionEnd", "SessionStart", "Stop", "StopFailure", "UserPromptSubmit"]);
     expect(hooks.Stop).toEqual([mine.hooks.Stop[0], hookEntries().Stop]);
-    expect(hooks.PreToolUse).toEqual(mine.hooks.PreToolUse);
+    expect(hooks.PreToolUse).toEqual([mine.hooks.PreToolUse[0], hookEntries().PreToolUse]);
     expect(once.settings.env).toEqual({ EDITOR: "vim" });
     expect(once.replaced).toBe(0);
     const twice = mergeSettings(once.settings, hookEntries());
-    expect(twice.ok && twice.replaced).toBe(8);
+    expect(twice.ok && twice.replaced).toBe(9);
     expect(twice.ok && twice.settings).toEqual(once.settings);
     const out = mergeSettings(once.settings, null);
     expect(out.ok && out.settings).toEqual(mine);
@@ -89,7 +89,7 @@ describe("merging the hooks", () => {
     expect(e.PreCompact.hooks[0]).toMatchObject({ command: 'node "$HOME/.yougrow/work-hook.mjs" precompact', timeout: 5 });
     expect(e.PostCompact.hooks[0]).toMatchObject({ command: 'node "$HOME/.yougrow/work-hook.mjs" compact', async: true });
     expect(e.SessionEnd.hooks[0]).toMatchObject({ command: 'node "$HOME/.yougrow/work-hook.mjs" end', timeout: 5 });
-    expect(hookEntries({ cloud: true }).SessionStart.hooks[0]!.command).toBe("npx -y @yougrowai/node@0.7.0 work-hook run start");
+    expect(hookEntries({ cloud: true }).SessionStart.hooks[0]!.command).toBe("npx -y @yougrowai/node@0.8.0 work-hook run start");
   });
 
   it("adds, from 0.6.1, UserPromptSubmit, Notification for three types and StopFailure, all in the background, locally and for the cloud", () => {
@@ -99,10 +99,15 @@ describe("merging the hooks", () => {
     expect(e.StopFailure).toEqual({ hooks: [{ type: "command", command: 'node "$HOME/.yougrow/work-hook.mjs" failure', async: true }] });
     const cloud = hookEntries({ cloud: true });
     expect([cloud.UserPromptSubmit, cloud.Notification, cloud.StopFailure].map((x) => x.hooks[0]!.command)).toEqual([
-      "npx -y @yougrowai/node@0.7.0 work-hook run prompt",
-      "npx -y @yougrowai/node@0.7.0 work-hook run notify",
-      "npx -y @yougrowai/node@0.7.0 work-hook run failure",
+      "npx -y @yougrowai/node@0.8.0 work-hook run prompt",
+      "npx -y @yougrowai/node@0.8.0 work-hook run notify",
+      "npx -y @yougrowai/node@0.8.0 work-hook run failure",
     ]);
+  });
+
+  it("adds, from 0.8.0, PreToolUse for Work's own tools alone, which Claude Code waits for", () => {
+    expect(hookEntries().PreToolUse).toEqual({ matcher: "mcp__yougrow-work__.*", hooks: [{ type: "command", command: 'node "$HOME/.yougrow/work-hook.mjs" tool', timeout: 5 }] });
+    expect(hookEntries({ cloud: true }).PreToolUse.hooks[0]).toEqual({ type: "command", command: "npx -y @yougrowai/node@0.8.0 work-hook run tool", timeout: 30 });
   });
 
   it("refuses settings it can't read safely, and changes nothing", () => {
@@ -138,7 +143,7 @@ describe("work-hook install", () => {
     expect(statSync(s.h.paths.keyFile).mode & 0o777).toBe(0o600);
     expect(readFileSync(s.settings, "utf8")).not.toContain(s.key);
     expect(written.env).toEqual({ EDITOR: "vim" });
-    expect(readConfig(s.h.paths)).toMatchObject({ url: COPY, store: "file", account: "app.hearth.example", version: "0.7.0" });
+    expect(readConfig(s.h.paths)).toMatchObject({ url: COPY, store: "file", account: "app.hearth.example", version: "0.8.0" });
     expect(readFileSync(s.h.paths.config, "utf8")).not.toContain(s.key);
     expect(s.out.join("\n")).not.toContain(s.key);
   });
@@ -148,7 +153,7 @@ describe("work-hook install", () => {
     expect(await install({ url: COPY, yes: true, keyStore: null }, s.d)).toBe(0);
     const folders = readdirSync(s.h.paths.hookRoot);
     expect(folders).toHaveLength(1);
-    expect(folders[0]).toMatch(/^0\.7\.0-[0-9a-f]{8}$/);
+    expect(folders[0]).toMatch(/^0\.8\.0-[0-9a-f]{8}$/);
     const dir = join(s.h.paths.hookRoot, folders[0]!);
     expect(readdirSync(dir).sort()).toEqual(["cli.js", "events.js", "git.js", "install.js", "keychain.js", "package.json", "run.js", "scan.js", "state.js", "title.js", "transcript.js"]);
     expect(JSON.parse(readFileSync(join(dir, "package.json"), "utf8"))).toEqual({ type: "module" });
@@ -185,7 +190,7 @@ describe("work-hook install", () => {
       "  read -rs YOUGROW_WORK_KEY",
       "  echo",
       "  export YOUGROW_WORK_KEY",
-      `  npx -y @yougrowai/node@0.7.0 work-hook install ${COPY}`,
+      `  npx -y @yougrowai/node@0.8.0 work-hook install ${COPY}`,
       "  )",
     ]);
     const broken = setup();
@@ -222,7 +227,7 @@ describe("work-hook install", () => {
     s.out.length = 0;
     expect(await install({ url: "https://app.lumen.example", yes: true, keyStore: null }, s.d)).toBe(2);
     expect(s.out[0]).toBe("Paste these into your own terminal as one block, and paste your Work key when it asks:");
-    expect(s.out).toContain("  npx -y @yougrowai/node@0.7.0 work-hook install https://app.lumen.example");
+    expect(s.out).toContain("  npx -y @yougrowai/node@0.8.0 work-hook install https://app.lumen.example");
     expect(s.sent).toHaveLength(0);
   });
 
@@ -235,7 +240,7 @@ describe("work-hook install", () => {
     expect(await install({ url: COPY, yes: true, keyStore: null }, s.d)).toBe(1);
     expect(s.out).toContain("Make a new key on Work keys, then paste these as one block and paste the new key when it asks:");
     expect(s.out).toContain("  printf 'Paste your Work key, then press Enter: '");
-    expect(s.out).toContain(`  npx -y @yougrowai/node@0.7.0 work-hook install ${COPY}`);
+    expect(s.out).toContain(`  npx -y @yougrowai/node@0.8.0 work-hook install ${COPY}`);
   });
 
   it("leaves settings it can't read as they are, and says what to add", async () => {
@@ -295,7 +300,7 @@ describe("work-hook install --for antigravity (website builder slice 4)", () => 
     expect(s.agPaths.keyFile).toBe(join(s.h.home, ".yougrow", "work-key.antigravity"));
     expect(existsSync(s.h.paths.keyFile)).toBe(false);
     expect(existsSync(s.h.paths.config)).toBe(false);
-    expect(readConfig(s.agPaths)).toMatchObject({ url: COPY, store: "file", account: "app.hearth.example", version: "0.7.0" });
+    expect(readConfig(s.agPaths)).toMatchObject({ url: COPY, store: "file", account: "app.hearth.example", version: "0.8.0" });
     expect(existsSync(s.agPaths.hookFile)).toBe(true);
     expect(s.out).toContain("From the next Antigravity conversation on, each one is a coding session in Work, with no transcript. The YouGrow plugin's hooks run it, so keep the plugin installed.");
     expect(s.out.join("\n")).not.toContain(s.key);
@@ -317,7 +322,7 @@ describe("work-hook install --for antigravity (website builder slice 4)", () => 
   it("asks for the key with a line that installs for Antigravity again", async () => {
     const s = forAntigravity({ env: { YOUGROW_WORK_KEY: "" } });
     expect(await install({ url: COPY, yes: true, keyStore: null }, s.d)).toBe(2);
-    expect(s.out).toContain(`  npx -y @yougrowai/node@0.7.0 work-hook install ${COPY} --for antigravity`);
+    expect(s.out).toContain(`  npx -y @yougrowai/node@0.8.0 work-hook install ${COPY} --for antigravity`);
   });
 
   it("keeps an Antigravity key under its own keychain service, so the Claude Code key for the same copy stays", async () => {

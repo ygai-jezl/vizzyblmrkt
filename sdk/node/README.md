@@ -430,7 +430,7 @@ when it ends. `install`:
 - saves the key in macOS Keychain, in the Secret Service on Linux (through
   `secret-tool`), or else in `~/.yougrow/work-key`, readable only by you
   (`--key-store file` picks the file);
-- adds eight hooks to your own `~/.claude/settings.json`, beside the hooks you
+- adds nine hooks to your own `~/.claude/settings.json`, beside the hooks you
   have, after a dated backup of the file. It never writes a project's
   `.claude/settings.json`, which is often committed, and never Claude Code's
   `env` settings, where every command an agent runs would hold the key.
@@ -447,6 +447,7 @@ Claude Code picks the hooks up by itself, in every folder you trust.
 | `UserPromptSubmit` (in the background) | That the chat is working. Prints nothing, and a process of its own sends it |
 | `Notification` (in the background) | For three types only: waiting for you (`idle_prompt`), or needs you for a permission (`permission_prompt`) or a question (`elicitation_dialog`) |
 | `StopFailure` (in the background) | That the turn stopped on an error |
+| `PreToolUse` (waits up to 5 seconds) | For Work's own tools only (`mcp__yougrow-work__…`), from 0.8.0: adds this chat's session to a call that names none, so it lands on the right chat when several are open. Changes nothing else in the call, sends nothing, and leaves the permission to your own settings |
 
 **What leaves your computer:** Claude Code's session id, the model, the chat's
 name, what it is doing now (working, waiting, needs you, or stopped on an
@@ -472,7 +473,8 @@ domains, phone numbers, card and bank numbers, and images. Work scans
 everything again before it keeps it. A scan finds only the shapes it knows, so a
 secret of a new shape or a person's name can still get through.
 
-**It never stops a chat:** whatever fails, it exits 0 and prints nothing, except
+**It never stops a chat:** whatever fails, it exits 0 and a call to
+Work's tools goes on as the agent made it. It prints nothing about a failure, except
 one line at start when Work isn't recording, such as "Work isn't recording this
 chat: the Work key on this computer was revoked. Make a new one on Work keys."
 

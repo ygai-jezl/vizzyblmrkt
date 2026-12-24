@@ -324,6 +324,8 @@ const UNSTAMPED: Record<string, UnstampedReason> = {
   "src/app/api/agent/knowledge/route.ts": "reads_only",
   "src/app/api/agent/search/route.ts": "reads_only",
   "src/app/api/agent/lifecycle/connections/[connectionId]/learn/route.ts": "starts_worker",
+  // find_investors: a connected tool's own firms, listed or put on a card as the tool gave them.
+  "src/app/api/agent/raise/investors/route.ts": "connected_data",
   "src/app/api/v2/signups/route.ts": "connected_data",
   "src/app/api/v2/users/[userId]/events/route.ts": "connected_data",
   "src/app/api/v2/users/[userId]/route.ts": "connected_data",

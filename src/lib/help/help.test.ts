@@ -3610,7 +3610,7 @@ describe("Work's signals (WORK_SIGNALS_ENABLED)", () => {
     const words: Record<string, string[]> = {
       work: [APPROVE_REASON_LABEL.as_written, APPROVE_REASON_LABEL.after_chat, APPROVE_REASON_LABEL.good_enough, SIGNAL_COPY.approveSkip, `**${CHAT_CHOICE_COPY.record}**`, `**${SIGNAL_COPY.found}**`],
       "review-and-approvals": [APPROVE_REASON_LABEL.as_written, SIGNAL_COPY.approveSkip, `**${CHAT_CHOICE_COPY.record}**`, CHAT_CHOICE_COPY.dismissed],
-      "work-keys": [`**${SIGNAL_COPY.found}**`, SIGNAL_COPY.foundNone, SIGNAL_COPY.foundSkipped],
+      "work-keys": [`**${SIGNAL_COPY.found}**`, SIGNAL_COPY.foundNone, SIGNAL_COPY.foundSkipped, "a hook from 0.8.0 adds the chat's own session", SESSION_AGENT_LINES.passSession],
       "weekly-retro": ["the tasks whose fix merged within 3 days", "waited in Review for more than 3 days"],
     };
     for (const [slug, quotes] of Object.entries(words)) {

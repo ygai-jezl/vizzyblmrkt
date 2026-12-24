@@ -55,7 +55,8 @@ const EXPIRING_EXAMPLE = keyExpiryWords(
  * bakery that reads its list from an MCP app, and a software team whose agent builds.
  *
  * While Work's signals are on (WORK_SIGNALS_ENABLED, `workSignals`), the closing note's line says it
- * also lists what the agent found and didn't do, and what an agent that skips it leaves out.
+ * also lists what the agent found and didn't do, and what an agent that skips it leaves out, and how a
+ * session finds its task says what happens with several chats open.
  *
  * It renders in the browser too (the How to drawer), so it imports only words and plain data.
  */
@@ -532,6 +533,14 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
           else in a branch name does, so <C>fix/issue-12</C> never lands on task 12.
         </li>
         <li>Otherwise the first plan, pull request, decision or log entry the agent writes about a task links it.</li>
+        {workSignals ? (
+          <li>
+            With several chats open, a hook from 0.8.0 adds the chat&apos;s own session to each Work call that names none, so
+            each lands on its own chat. It changes nothing else in the call, and your own permissions still decide whether the
+            call runs. Without it, Work takes the call as the one chat working now, and tells the agent so. When more than one
+            may be working, it links none and the agent reads &quot;{SESSION_AGENT_LINES.passSession}&quot;
+          </li>
+        ) : null}
         <li>
           Otherwise the agent asks you once and calls <C>link_session</C>. Until then it reads &quot;
           {SESSION_AGENT_LINES.notLinked(42)}&quot;

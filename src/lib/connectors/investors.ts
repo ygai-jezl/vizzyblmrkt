@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { canonicalDomain } from "@/lib/crm/identifiers";
+import { firmDomain } from "@/lib/crm/paste/rows";
 import { changeDataConnection, type TenantContext } from "@/lib/tenant";
 import { FIND_HOOKS } from "./handlers";
 import type { FindQuery, FindUsage, FoundFirm } from "./handlers/types";
@@ -24,7 +24,10 @@ import { alreadyRecorded, byOf, connectionRefusal, outcomePlan, providerRefusal,
  */
 
 export interface FoundInvestor extends FoundFirm {
-  /** The domain its site is on, as Companies keeps it (never a subdomain), or null without a site. */
+  /**
+   * The domain its site is on, as Companies keeps it (never a subdomain), or null without a site of
+   * its own: a LinkedIn page or a shared host is many firms' address, so it never names one.
+   */
   domain: string | null;
 }
 
@@ -104,7 +107,7 @@ export async function findInvestors(ctx: TenantContext, actor: ConnectorActor, c
     status: 200,
     value: {
       tool: { connectionId, connectorId: u.manifest.id, name: u.manifest.name },
-      firms: r.firms.map((f) => ({ ...f, domain: f.website ? canonicalDomain(new URL(f.website).hostname) : null })),
+      firms: r.firms.map((f) => ({ ...f, domain: f.website ? firmDomain(f.website) : null })),
       unnamed: r.unnamed,
       matched: r.matched,
       more: r.more,

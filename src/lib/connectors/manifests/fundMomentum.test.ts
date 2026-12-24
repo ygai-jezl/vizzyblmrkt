@@ -8,9 +8,10 @@ import { findInvestors } from "../investors";
 import { FIND_FILTERS, firmsStreamOf, givesFirms, mcpKeyOf, mcpMethod, parseManifest } from "../manifest";
 import { CONNECTOR_ERRORS, quotaUsedMessage, tokenRefusedMessage } from "../messages";
 import { getConnector, listConnectors, readyMethods } from "../registry";
-import { check, connect, listingOf, setGrants, type ServiceDeps } from "../service";
+import { check, connect, listingOf, setGrants, setPaused, type ServiceDeps } from "../service";
 import { fakeMcpServer, rpcError, toolCalls, withMeta, type FakeToolAnswer } from "../testing/mcpServer";
 import { fundMomentumManifest } from "./fundMomentum";
+import { dataSourceItem } from "@/lib/review/summary";
 
 /**
  * Fund Momentum, a data only connector that finds investors (ADR-0051), against a made-up MCP server
@@ -177,6 +178,13 @@ describe("connecting Fund Momentum", () => {
     }
   });
 
+  it("refuses a key pasted with a hidden character before anything is sent", async () => {
+    for (const apiKey of [`${KEY}\u200B`, `fm key with spaces`, "fm_kéy_000000000"]) {
+      expect(await connect(A, admin, "fund-momentum", { fields: { apiKey } }, deps()), apiKey).toMatchObject({ ok: false, status: 400 });
+    }
+    expect(server.requests).toHaveLength(0);
+  });
+
   it("says a bad key was turned down, though Fund Momentum answers 200", async () => {
     server = serverOf({ get_usage: () => refused("invalid_key") });
     expect(await join()).toMatchObject({ ok: false, error: "token_refused", message: tokenRefusedMessage("Fund Momentum", "connecting", false) });
@@ -263,11 +271,36 @@ describe("searching Fund Momentum", () => {
   it("tells Vizzy it finds investors and has no numbers, and its generic reads never call it", async () => {
     expect((await setGrants(A, admin, ID, { grants: [{ to: "agent:vizzy", can: "read" }] }, deps())).ok).toBe(true);
     const listed = await agentConnections(A, vizzy, { db, now: NOW });
-    expect(listed.body.connections).toEqual([expect.objectContaining({ connector: "Fund Momentum", gives: "firms", canRead: false, cannotReadBecause: FIRMS_NOT_NUMBERS, streams: [] })]);
-    expect(await agentLiveRead(A, vizzy, { connectionId: ID, stream: "funds", period: "last_7_days" }, deps())).toEqual({ status: 400, body: { error: "unknown_stream" } });
+    expect(listed.body.connections).toEqual([expect.objectContaining({ connector: "Fund Momentum", gives: "firms", canRead: false, cannotReadBecause: null, note: FIRMS_NOT_NUMBERS, streams: [] })]);
+    // The same for a member: no admin can give them numbers it doesn't have.
+    for (const forRole of ["admin", "member"] as const) {
+      expect(await agentLiveRead(A, { ...vizzy, forRole }, { connectionId: ID, stream: "funds", period: "last_7_days" }, deps())).toEqual({ status: 400, body: { error: "no_numbers", message: FIRMS_NOT_NUMBERS } });
+    }
     expect(server.requests).toHaveLength(0);
     // For an admin, Vizzy may search it.
     expect(await search({ stage: "seed" }, vizzy)).toMatchObject({ ok: true });
+  });
+
+  it("tells Vizzy when it is paused, or turned off here, though none of its streams is offered then", async () => {
+    await setGrants(A, admin, ID, { grants: [{ to: "agent:vizzy", can: "read" }] }, deps());
+    const one = async () => (await agentConnections(A, vizzy, { db, now: NOW })).body.connections;
+    await setPaused(A, admin, ID, true, deps());
+    expect(await one()).toEqual([expect.objectContaining({ gives: "firms", canRead: false, cannotReadBecause: CONNECTOR_ERRORS.paused })]);
+    await setPaused(A, admin, ID, false, deps());
+    for (const off of ["CONNECTOR_INVESTORS_ENABLED", "CONNECTOR_FUND_MOMENTUM_ENABLED"]) {
+      vi.stubEnv(off, "false");
+      expect(await one(), off).toEqual([expect.objectContaining({ connector: "Fund Momentum", gives: "firms", canRead: false, cannotReadBecause: "This connector is turned off in this copy of YouGrow.", streams: [] })]);
+      vi.stubEnv(off, "true");
+    }
+  });
+
+  it("shows in Review with its own words when its key stops working or it stays paused, never about numbers", async () => {
+    const conn = (await forTenant(A, db).dataConnections.getById(ID))!;
+    expect(dataSourceItem(conn, NOW)).toBeNull();
+    const broken = { ...conn, health: { ...conn.health, state: "broken" as const, lastErrorCode: "token_refused" as const, since: "2026-12-20T09:00:00.000Z" } };
+    expect(dataSourceItem(broken, NOW)).toMatchObject({ title: "Fund Momentum needs you", detail: "Its key stopped working on 20 Dec, so no one can find investors with it. Reconnect it with a new key.", action: "Fix" });
+    expect(dataSourceItem({ ...conn, pausedAt: "2026-12-20T09:00:00.000Z" }, NOW)).toBeNull();
+    expect(dataSourceItem({ ...conn, pausedAt: "2026-12-10T09:00:00.000Z" }, NOW)).toMatchObject({ title: "Fund Momentum is paused", detail: "Paused since 10 Dec, so no one can find investors with it. Resume it, or disconnect it if you no longer need it.", action: "Open" });
   });
 
   it("has words of its own for a kind of key and used up reads, and the closed list has them too", () => {

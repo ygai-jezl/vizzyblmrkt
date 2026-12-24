@@ -343,6 +343,11 @@ describe("the Listing's words", () => {
   it("say what a tool that finds investors needs, gives and is for: admins, and Vizzy where it reads connected data", () => {
     const fm = listingFor("fund-momentum", ["mcp"]);
     expect(youNeedOf(fm)).toBe("A Fund Momentum account, and a normal API key you make there.");
+    // Its answers name no account, so the form never says it reads one.
+    const form = textOf(html({ listing: fm }));
+    expect(form).toContain(LISTING_COPY.keyCheckOnly);
+    expect(form).not.toContain(LISTING_COPY.keyCheck);
+    for (const words of [LISTING_COPY.keyCheckOnly, LISTING_COPY.keyReconnectOnly]) expect([...dashesIn(words), ...aiTellsIn(words)], words).toEqual([]);
     expect(limitsOf(fm, true)).toEqual(["Each search gives up to 10 firms."]);
     const shown = (chat: boolean) => textOf(html({ listing: fm, chat }));
     expect(shown(true)).toContain(LISTING_COPY.firmsWhoCanSeeVizzy);

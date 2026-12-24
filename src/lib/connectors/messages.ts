@@ -272,11 +272,23 @@ export const FILES_ERRORS = {
   query_refused: "Google refused the call, so nothing changed. Try again in a minute, and if it happens again, connect again.",
 } as const satisfies Partial<Record<ConnectorErrorCode, string>>;
 
+/**
+ * A connection that finds investors (ADR-0051), where the general words talk about numbers or days:
+ * it searches by filters. Any other code keeps the general words.
+ */
+export const FIRMS_ERRORS = {
+  disconnected: "This connection was disconnected. Connect again to search with it.",
+  body_too_large: "The answer was too big to read, so nothing is shown. Add a filter and search again.",
+  query_refused: "The tool wouldn't answer, so nothing was read. If you were searching, change a filter and try again.",
+} as const satisfies Partial<Record<ConnectorErrorCode, string>>;
+
+const isFirmsErrorCode = (code: string): code is keyof typeof FIRMS_ERRORS => Object.prototype.hasOwnProperty.call(FIRMS_ERRORS, code);
+
 const isFilesErrorCode = (code: string): code is keyof typeof FILES_ERRORS => Object.prototype.hasOwnProperty.call(FILES_ERRORS, code);
 
 export function connectorMessage(
   code: string | null | undefined,
-  about?: { name: string; chat: boolean; since?: string | null; files?: boolean; plan?: string | null; keyKind?: string | null; signedInAccount?: string | null; signedInPicks?: boolean },
+  about?: { name: string; chat: boolean; since?: string | null; files?: boolean; firms?: boolean; plan?: string | null; keyKind?: string | null; signedInAccount?: string | null; signedInPicks?: boolean },
 ): string {
   if ((code === "token_refused" || code === "signin_again") && about?.signedInAccount) return signInAgainMessage(about.name);
   if (code === "token_refused" && about) return tokenRefusedMessage(about.name, "connected", about.chat);
@@ -288,6 +300,7 @@ export function connectorMessage(
   if (code === "account_needed" && about?.signedInAccount) return signedInAccountNeededMessage(about.signedInAccount);
   if (code === "plan_refused" && about) return planRefusedMessage(about.name, about.plan);
   if (about?.files && code && isFilesErrorCode(code)) return FILES_ERRORS[code];
+  if (about?.firms && code && isFirmsErrorCode(code)) return FIRMS_ERRORS[code];
   if (code === "share_access_lost" && about?.since) return accessLostMessage(about.since);
   return isConnectorErrorCode(code) ? CONNECTOR_ERRORS[code] : "Something went wrong with this connection. Check it again, or connect it again.";
 }

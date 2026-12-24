@@ -571,7 +571,7 @@ function TokenCard({
           Open {listing.name} with the form filled in
         </a>
       ) : null}
-      {replace && !lost ? <p className={NOTE_WARN}>{key ? LISTING_COPY.keyReconnect : LISTING_COPY.tokenReconnect}</p> : null}
+      {replace && !lost ? <p className={NOTE_WARN}>{!key ? LISTING_COPY.tokenReconnect : method.namesAccount ? LISTING_COPY.keyReconnect : LISTING_COPY.keyReconnectOnly}</p> : null}
       {lost ? (
         <p role="alert" className={NOTE_WARN}>
           {lost}{" "}
@@ -639,7 +639,7 @@ function TokenCard({
             // Typed because the token can't list them, or because more were listed than fit: each in its own words.
             <TypedWhy text={typedWhyWords(listing.name, accountField.label, pick!, checked.accounts.length > 0)} listed={checked.accounts.length > 0} onPick={() => typeInstead(false)} />
           ) : (
-            <p className={HINT}>{stage === "token" ? LISTING_COPY.checkFirst : key ? LISTING_COPY.keyCheck : LISTING_COPY.tokenCheck}</p>
+            <p className={HINT}>{stage === "token" ? LISTING_COPY.checkFirst : !key ? LISTING_COPY.tokenCheck : method.namesAccount ? LISTING_COPY.keyCheck : LISTING_COPY.keyCheckOnly}</p>
           )}
           {error ? (
             <p role="alert" className={NOTE_ERR}>

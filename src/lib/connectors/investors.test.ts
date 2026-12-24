@@ -7,7 +7,7 @@ import type { ConnectorActor } from "./grants";
 import { checkInvestorFilters, findInvestors } from "./investors";
 import { firmsStreamOf, parseManifest } from "./manifest";
 import { countryName, mcpFind, webAddress } from "./mcp/find";
-import { FIRMS_GRANTS_MESSAGE } from "./messages";
+import { FIRMS_ERRORS, FIRMS_GRANTS_MESSAGE } from "./messages";
 import { check, connect, disconnect, readLiveFor, setGrants, setPaused, viewOf, type ServiceDeps } from "./service";
 import { fakeMcpServer, rpcError, testFirmsManifest, toolCalls, withMeta } from "./testing/mcpServer";
 
@@ -152,6 +152,12 @@ describe("mcp.find", () => {
     for (const bad of ["http://user:pass@site.example", "https://site.example:8443", "localhost", "10.0.0.1", "ftp://site.example", "two words.example", "", null, 7, ["https://a.example"]]) expect(webAddress(bad), String(bad)).toBeNull();
   });
 
+  it("takes out characters nobody sees, and leaves an address too long to keep whole empty", async () => {
+    const long = `https://harbourtable.example/${"a".repeat(600)}`;
+    server = serverOf({ find_funds: () => ({ funds: [row({ title: "Harbour\u200B Table\u202E Ventures", base: "Den\u200Bmark", site: long })], total: 1 }) });
+    expect(await ask()).toMatchObject({ ok: true, firms: [{ name: "Harbour Table Ventures", country: "Denmark", website: null }] });
+  });
+
   it("says more match than one search gives, and never gives more than the most asked for", async () => {
     server = serverOf({ find_funds: () => ({ funds: Array.from({ length: 14 }, (_, i) => row({ title: `Made Up Fund ${i}` })), total: 35, cut: true }) });
     const r = await ask({ limit: 50 });
@@ -179,6 +185,14 @@ describe("mcp.find", () => {
     // And one the tool itself turns down on the way says the same.
     server = serverOf({ find_funds: () => rpcError(-32001, { why: "reads_used_up" }) });
     expect(await ask()).toMatchObject({ ok: false, code: "quota_used", resetsOn: "2027-01-01" });
+  });
+
+  it("never searches when the plan's answer holds none of its counts, since what is left can't be told", async () => {
+    for (const answer of [{ plan: { kind: "basic" } }, { plan: { kind: "basic" }, reads: { used: "some" } }]) {
+      server = serverOf({ my_plan: () => answer });
+      expect(await ask()).toMatchObject({ ok: false, code: "bad_response" });
+      expect(toolCalls(server.requests).map((c) => c.name)).toEqual(["my_plan"]);
+    }
   });
 
   it("never sends a search with a key that charges for each firm, or one it doesn't know", async () => {
@@ -226,7 +240,14 @@ describe("checkInvestorFilters", () => {
 
   it("names a country in full from its code", () => {
     expect([countryName("GB"), countryName("US"), countryName("DE")]).toEqual(["United Kingdom", "United States", "Germany"]);
-    for (const code of ["gb", "XX", "GBR", ""]) expect(countryName(code), code).toBeNull();
+    // The plain name a directory would use, not the long form or the short signs.
+    expect(["HK", "MO", "TR", "MM", "CD", "BA", "LC", "CI"].map(countryName)).toEqual(["Hong Kong", "Macao", "Turkey", "Myanmar", "Democratic Republic of the Congo", "Bosnia and Herzegovina", "Saint Lucia", "Côte d'Ivoire"]);
+    // No country: a group of them, a test code, one no longer used, or not a code at all.
+    for (const code of ["gb", "XX", "GBR", "", "EU", "EZ", "UN", "XA", "XB", "QO", "ZZ", "AN", "BU", "TP", "ZR", "UK"]) expect(countryName(code), code).toBeNull();
+    const all = Array.from({ length: 26 * 26 }, (_, i) => countryName(String.fromCharCode(65 + Math.floor(i / 26), 65 + (i % 26)))).filter((n): n is string => n !== null);
+    expect(all.length).toBeGreaterThan(240);
+    expect(new Set(all).size).toBe(all.length);
+    for (const name of all) expect(name).not.toMatch(/&|\bSt\.|SAR|Burma| - /);
   });
 });
 
@@ -252,6 +273,23 @@ describe("findInvestors", () => {
     const kept = JSON.stringify([db.dump("data_connections"), db.dump("data_connection_activity")]);
     expect(kept).not.toMatch(/Harbour|harbourtable|seed/);
     expect(db.dump("companies")).toEqual([]);
+  });
+
+  it("gives no domain for a firm whose only address is a profile page or a shared host, as many firms share it", async () => {
+    await connected();
+    const sites = ["https://www.linkedin.com/company/harbour-table", "https://harbourtable.notion.site/about", "https://x.com/harbourtable"];
+    server = serverOf({ find_funds: () => ({ funds: sites.map((site, i) => row({ title: `Harbour Table ${i}`, site })), total: 3 }) });
+    const r = await search();
+    expect(r.ok && r.value.firms.map((f) => [f.website, f.domain])).toEqual(sites.map((s) => [s, null]));
+  });
+
+  it("says a search the tool wouldn't answer in words about searching, not about days", async () => {
+    await connected();
+    server = serverOf({ find_funds: () => rpcError(-32001, { why: "something_new" }) });
+    expect(await search()).toMatchObject({ ok: false, error: "query_refused", message: FIRMS_ERRORS.query_refused });
+    await disconnect(A, admin, ID, deps());
+    expect(await search()).toMatchObject({ ok: false, error: "disconnected", message: FIRMS_ERRORS.disconnected });
+    for (const text of Object.values(FIRMS_ERRORS)) expect([...dashesIn(text), ...aiTellsIn(text), ...(/\b(days?|numbers?)\b/.exec(text) ?? [])], text).toEqual([]);
   });
 
   it("is for admins, and for Vizzy working for one once an admin allows it", async () => {

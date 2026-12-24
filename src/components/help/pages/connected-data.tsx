@@ -9,7 +9,7 @@ import { isKnowledgeDriveEnabled } from "@/lib/knowledge/flags";
 import { KNOWLEDGE_DRIVE_WORDS } from "@/lib/knowledge/driveSource";
 import { ROOM_DRIVE_WORDS, ROOM_VIEWS_WORDS } from "@/lib/raise/room/words";
 import { COLLECT_HELP, connectedDataHelp, FILES_UNLOCKS, filesSignInLine, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP, type ConnectorHelp } from "@/lib/connectors/helpText";
-import { accountUnconfirmedMessage, CONNECTOR_ERRORS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE, FIRMS_GRANTS_MESSAGE, keyCheckRefusedMessage, keyKindMessage, MCP_SIGN_IN_BUSY, onePerBrandMessage, otherAccountKeyMessage, PEOPLE_UNAVAILABLE, planRefusedMessage, quotaUsedMessage, roleRefusedMessage, signedInAccountNeededMessage, signerPicksMessage, signInAgainMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
+import { accountUnconfirmedMessage, CONNECTOR_ERRORS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE, FIRMS_ERRORS, FIRMS_GRANTS_MESSAGE, keyCheckRefusedMessage, keyKindMessage, MCP_SIGN_IN_BUSY, onePerBrandMessage, otherAccountKeyMessage, PEOPLE_UNAVAILABLE, planRefusedMessage, quotaUsedMessage, roleRefusedMessage, signedInAccountNeededMessage, signerPicksMessage, signInAgainMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
 import { DRIVE_OFF_MESSAGE, PICKER_NOT_YOURS, PICKER_UNCONFIGURED } from "@/lib/connectors/picker";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { allConnectors } from "@/lib/connectors/catalog";
@@ -594,7 +594,7 @@ export default function ConnectedDataHelp({
                   [tokenRefusedMessage(c.name, "connecting", connectorsChat), "Copy the token again with nothing cut off, or make a new one with the permissions in the steps above."],
                   ...(c.token.kind === "key"
                     ? ([
-                        [otherAccountKeyMessage(c.name), "The key you pasted on Reconnect is for another account in that tool, so the connection kept its old key. Paste the key for this connection's account, or connect the other account on its own."],
+                        ...(c.token.namesAccount ? [[otherAccountKeyMessage(c.name), "The key you pasted on Reconnect is for another account in that tool, so the connection kept its old key. Paste the key for this connection's account, or connect the other account on its own."]] : []),
                         [keyCheckRefusedMessage(c.name), "The key is missing a permission the steps above list. Add it to the key in the tool, or make a new key with every permission listed, then connect again."],
                       ] as Array<[string, string]>)
                     : []),
@@ -623,7 +623,13 @@ export default function ConnectedDataHelp({
           ...help.connectors.flatMap((c): Array<[string, string]> =>
             c.readsRunOut ? [[quotaUsedMessage(c.name), `Your ${c.name} plan's reads for the month are gone. Wait for the new month, or move to a bigger plan there. The message says the day they start again when ${c.name} gives it.`]] : [],
           ),
-          ...(firms.length ? ([[FIRMS_GRANTS_MESSAGE, `Members never search with ${names(firms)}. An admin searches for them.`]] as Array<[string, string]>) : []),
+          ...(firms.length
+            ? ([
+                [FIRMS_GRANTS_MESSAGE, `Members never search with ${names(firms)}. An admin searches for them.`],
+                [FIRMS_ERRORS.query_refused, `${names(firms)} turned the call down. Change or clear a filter, then search again. If it keeps showing, press Check now on Connected.`],
+                [FIRMS_ERRORS.body_too_large, "Pick a stage, a sector or a country as well, so fewer firms match."],
+              ] as Array<[string, string]>)
+            : []),
           [help.messages.item_not_found, `Check the item is still there in the tool, then ask again.${papermark ? " A Papermark data room's links have no totals to read." : ""}`],
           ...(papermark ? ([[PEOPLE_UNAVAILABLE, "Try again in a minute. Nothing about anyone was shown or kept."]] as Array<[string, string]>) : []),
           [help.messages.tool_missing, "The tool's server changed what it offers. Whoever runs your copy updates YouGrow, then press Check now on Connected."],

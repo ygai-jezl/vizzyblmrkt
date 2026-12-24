@@ -15,7 +15,8 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 - Only admins search, and Vizzy for an admin once one allows it on the connection. Members can't be given it, since each search uses up the brand's own allowance.
 - Only the key and the filters go out. Each filter is checked against the tool's own values first, so nothing a person or a model typed freely leaves.
 - Some tools sell keys that charge for each firm found. A manifest names where the tool says a key's kind, which kinds are taken and which are refused (`verify.keyKind`). A kind in neither list is refused too. It is checked before a key is saved, on Check now and before every search.
-- A free usage tool, where there is one, is asked first in the same session. Once the reads are used up no search is sent, and the person sees the day they start again (`quota_used`). The connection stays well, because its key still works.
+- A free usage tool, where there is one, is asked first in the same session. Once the reads are used up no search is sent, and the person sees the day they start again (`quota_used`). The connection stays well, because its key still works. When that tool's answer holds none of its counts no search is sent either: what is left can't be told, and YouGrow never searches on a guess.
+- A firm's domain is given only for a site of its own. A LinkedIn page or a shared host is many firms' address, so it would make different firms look like one company.
 - The engine can read a refusal's reason from the result's `_meta` or a JSON-RPC error's `data`, where a manifest says so. Fund Momentum answers a bad key with a 200, which read as a refused question before.
 - Two switches: `CONNECTOR_INVESTORS_ENABLED` for finding investors, and one for each tool. With the first off, a connector that gives only firms isn't listed anywhere, the public help page included, because its owner's logo is on that page.
 

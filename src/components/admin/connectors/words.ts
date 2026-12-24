@@ -181,9 +181,12 @@ export const LISTING_COPY = {
   // An MCP server's key (ADR-0019): its account comes from the key, so nothing is picked.
   keyTitle: "Connect with an API key",
   keyCheck: "YouGrow checks the key before anything is saved, and reads which account it belongs to.",
+  // A tool whose answers name no account (its verify tool has no account path): the key is only checked.
+  keyCheckOnly: "YouGrow checks the key before anything is saved.",
   checkingKey: "Checking the key…",
   keyReconnect:
     "Connecting again checks the new key against the account this connection reads before anything changes. Only the key is replaced: who can read it and what was collected stay.",
+  keyReconnectOnly: "Connecting again checks the new key before anything changes. Paste one from the same account. Only the key is replaced: who can use it and its history stay.",
   check: "Check",
   checking: "Checking the token…",
   checkFirst: "Press Check: YouGrow checks the token and lists what it can read. Nothing is saved until you press Connect.",
@@ -323,16 +326,17 @@ export const readsTitleOf = (files: boolean): string => (files ? LISTING_COPY.fi
 /**
  * A Listing's pasted way to connect: an API token (token_fields), or an MCP server's key (mcp,
  * ADR-0019), shown as the same form. An MCP key names its account through the connector's verify
- * tool, so it has no account field (`account` null) and nothing to pick.
+ * tool, so it has no account field (`account` null) and nothing to pick. `namesAccount` says
+ * whether that tool names one at all: some keys are only known to work.
  */
-export type TokenForm = Pick<TokenFieldsMethod, "fields" | "permissions" | "steps" | "tokenLink" | "organisationSteps" | "pick"> & { method: "token_fields" | "mcp"; account: string | null };
+export type TokenForm = Pick<TokenFieldsMethod, "fields" | "permissions" | "steps" | "tokenLink" | "organisationSteps" | "pick"> & { method: "token_fields" | "mcp"; account: string | null; namesAccount?: boolean };
 
 export function tokenMethodOf(listing: Pick<ConnectorListing, "connect">): TokenForm | null {
   const token = listing.connect.find((c): c is TokenFieldsMethod => c.method === "token_fields");
   if (token) return token;
   const mcp = listing.connect.find((c): c is McpMethod => c.method === "mcp");
   // An MCP server signed in to with OAuth (ADR-0046) has nothing to paste: it shows a Sign in card.
-  return mcp && mcp.auth.kind === "bearer" ? { method: "mcp", fields: [mcp.auth.field], account: null, permissions: mcp.permissions, steps: mcp.steps, ...(mcp.tokenLink ? { tokenLink: mcp.tokenLink } : {}) } : null;
+  return mcp && mcp.auth.kind === "bearer" ? { method: "mcp", fields: [mcp.auth.field], account: null, namesAccount: !!mcp.verify.account, permissions: mcp.permissions, steps: mcp.steps, ...(mcp.tokenLink ? { tokenLink: mcp.tokenLink } : {}) } : null;
 }
 
 /** Whether a Listing can connect with a pasted token or key right now. */

@@ -38,6 +38,7 @@ import { APPLICATION_WORDS } from "@/lib/raise/applications/words";
 import {
   CONNECTOR_ERRORS,
   FIRMS_GRANTS_MESSAGE,
+  FIRMS_ERRORS,
   keyCheckRefusedMessage,
   keyKindMessage,
   otherAccountKeyMessage,
@@ -1289,6 +1290,9 @@ describe("Connected data", () => {
     expect(on).toContain("This is an agent key, which charges for every fund in a search.");
     expect(on).toContain(keyKindMessage("Fund Momentum", "key_kind_unknown"));
     expect(on).toContain(quotaUsedMessage("Fund Momentum"));
+    for (const words of [FIRMS_ERRORS.query_refused, FIRMS_ERRORS.body_too_large]) expect(on).toContain(words);
+    // Its answers name no account, so a key is never refused for being another account's.
+    expect(on).not.toContain(otherAccountKeyMessage("Fund Momentum"));
     expect(on).toContain(FIRMS_GRANTS_MESSAGE);
     expect(on).toContain(tokenRefusedMessage("Fund Momentum", "connected", true));
     // Its firms are no numbers, so it is in neither list of them.

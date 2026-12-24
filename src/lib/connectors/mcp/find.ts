@@ -12,7 +12,8 @@ import { callArgs, dayOf, keyText, numberAt, placeArg, resultData, valueAt } fro
  * - The free usage tool is called first, where the manifest names one. A key of a kind that costs
  *   money is refused there, and so is a search once the plan's reads are used up, before a search is
  *   sent: a provider may charge for one, or count it, and may answer a used up plan with a refusal
- *   this connector doesn't know.
+ *   this connector doesn't know. An answer with none of the counts is refused too (bad_response):
+ *   YouGrow can't tell what is left, so it never searches on a guess.
  * - The search sends the filters asked for and how many firms to give, nothing else.
  * - Each row is read where the manifest says: a row with no name is left out and counted, a website
  *   that isn't a web address is left empty, a stage or sector is shown by the filter's words, and a
@@ -28,11 +29,18 @@ const MAX_NAME = 160;
 const MAX_WORDS = 80;
 const MAX_LIST = 12;
 
-const words = (v: unknown, max: number): string | null => (Array.isArray(v) ? null : (keyText(v)?.replace(/\s+/g, " ").slice(0, max).trim() ?? null)) || null;
+/** Characters nobody sees that can reorder or hide words in a name: soft hyphens, zero width spaces, direction overrides and tags. Joiners stay, as some scripts need them. */
+const UNSEEN = /[\u0080-\u009F\u00AD\u200B\u200E\u200F\u202A-\u202E\u2060-\u206F\uFEFF\u{E0000}-\u{E007F}]/gu;
+
+const words = (v: unknown, max: number): string | null => (Array.isArray(v) ? null : (keyText(v)?.replace(UNSEEN, "").replace(/\s+/g, " ").trim().slice(0, max).trim() ?? null)) || null;
+
+/** The longest address taken. A longer one is left empty: cut short, it would lead somewhere else. */
+const MAX_ADDRESS = 500;
 
 /** An http or https address with a dotted host and no credentials, as the URL parser writes it, or null. A bare host is read as https. */
 export function webAddress(v: unknown): string | null {
-  const text = words(v, 500);
+  if (typeof v !== "string" || v.trim().length > MAX_ADDRESS) return null;
+  const text = words(v, MAX_ADDRESS);
   if (!text || /\s/.test(text)) return null;
   try {
     const url = new URL(/^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`);
@@ -62,7 +70,7 @@ function usageIn(data: unknown, spec: NonNullable<McpFind["usage"]>): FindUsage 
 }
 
 /** True when the provider says no reads are left. A plan with no limit (none given) is never used up. */
-const usedUp = (u: FindUsage | null) => !!u && (u.left !== null ? u.left <= 0 : u.used !== null && u.limit !== null && u.used >= u.limit);
+const usedUp = (u: FindUsage) => (u.left !== null ? u.left <= 0 : u.used !== null && u.limit !== null && u.used >= u.limit);
 
 /** The reads used after a search: what the search's own result says, else what was read before it and one more. */
 function usageAfter(before: FindUsage | null, meta: unknown, spec: McpFind["usage"]): FindUsage | null {
@@ -71,11 +79,25 @@ function usageAfter(before: FindUsage | null, meta: unknown, spec: McpFind["usag
   return before && { ...before, used: before.used === null ? null : before.used + 1, left: before.left === null ? null : Math.max(0, before.left - 1) };
 }
 
-/** A country's English name from its ISO 3166 code, as tools that take a name in full write it, or null for no country. */
+/** Codes with a name that aren't a country: the EU, the euro area, the UN, islands reserved for post, and test codes. */
+const NOT_A_COUNTRY: ReadonlySet<string> = new Set(["AC", "CP", "CQ", "DG", "EA", "EU", "EZ", "IC", "QO", "TA", "UN", "XA", "XB", "ZZ"]);
+/** The plain name, where the list of names writes one no directory would. */
+const PLAIN_COUNTRY: Readonly<Record<string, string>> = {
+  CD: "Democratic Republic of the Congo",
+  CG: "Republic of the Congo",
+  HK: "Hong Kong",
+  MM: "Myanmar",
+  MO: "Macao",
+  TR: "Turkey",
+};
+
+/** A country's English name from its ISO 3166 code, as tools that take a name in full write it, or null for no country (a code no longer used included). */
 export function countryName(code: string): string | null {
-  if (!/^[A-Z]{2}$/.test(code)) return null;
-  const name = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" }).of(code);
-  return name && code !== "ZZ" ? name : null;
+  if (!/^[A-Z]{2}$/.test(code) || NOT_A_COUNTRY.has(code)) return null;
+  // A retired code (BU, ZR, or UK for GB) is rewritten to today's, so it isn't one.
+  if (new Intl.Locale(`und-${code}`).region !== code) return null;
+  const name = PLAIN_COUNTRY[code] ?? new Intl.DisplayNames(["en"], { type: "region", fallback: "none" }).of(code);
+  return name ? name.replace(/ & /g, " and ").replace(/^St\. /, "Saint ").replace(/\u2019/g, "'") : null;
 }
 
 /** A search's arguments: the fixed ones, how many firms, and each filter asked for; null for one the tool doesn't take. */
@@ -139,7 +161,8 @@ async function mayAsk(session: McpSession, input: Parameters<FindHook>[0], find:
   const kind = keyKindProblem(input.manifest, data);
   if (kind) return failed(kind);
   const usage = usageIn(data, find.usage);
-  return usedUp(usage) ? failed("quota_used", usage?.resetsOn ?? null) : { ok: true, usage };
+  if (!usage) return failed("bad_response");
+  return usedUp(usage) ? failed("quota_used", usage.resetsOn) : { ok: true, usage };
 }
 
 export const mcpFind: FindHook = async (input, deps) => {

@@ -52,16 +52,21 @@ export const NO_MEMBER_READ =
   "Members aren't allowed to read this connection's numbers, so Vizzy can't read them for you. An admin can allow members to read it, or ask an admin to look.";
 /** A files connection (Google Drive and Slides) has no numbers: the files a person picks come later. */
 export const FILES_NOT_NUMBERS = "This connection gives files a person picks in Google's Picker, not numbers, so there is nothing here to read live.";
+const CONNECTOR_IS_OFF = "This connector is turned off in this copy of YouGrow.";
 /** A connection that finds investors (ADR-0051) gives firms by the filters picked, never numbers. */
 export const FIRMS_NOT_NUMBERS = "This connection finds investors by stage, sector and place. It has no numbers, so there is nothing here to read live.";
 
-/** Why Vizzy can't read a connection it can see right now, in words, or null when it can. */
+/**
+ * Why Vizzy can't read a connection it can see right now, in words, or null when nothing stops it.
+ * Vizzy tells people a reason here means an admin can allow it, so a connection that finds
+ * investors, which has no numbers for anyone, says that as its note instead (agentConnections).
+ */
 function cannotRead(c: DataConnection, actor: ConnectorActor, on: boolean, state: ReturnType<typeof shownState>, partRefused: string | null, gives: "numbers" | "files" | "firms"): string | null {
   if (gives === "files") return FILES_NOT_NUMBERS;
-  if (gives === "firms") return FIRMS_NOT_NUMBERS;
+  if (gives === "firms") return on ? (state === "paused" ? connectorMessage("paused") : null) : CONNECTOR_IS_OFF;
   if (!can(actor, "read_live", c.grants)) return NO_MEMBER_READ;
   if (partRefused) return partRefused;
-  if (!on) return "This connector is turned off in this copy of YouGrow.";
+  if (!on) return CONNECTOR_IS_OFF;
   if (!c.account) {
     // A sign in to an MCP server says it in the tool's word for an account; Google's words otherwise.
     const known = knownConnector(c.connectorId);
@@ -93,11 +98,12 @@ export async function agentConnections(ctx: TenantContext, actor: ConnectorActor
   const connections = seen.map((c) => {
     const on = getConnector(c.connectorId);
     // A connector turned off still lists only the streams this copy offers (no month stream while that switch is off).
-    const known = on ? null : knownConnector(c.connectorId);
+    const known = knownConnector(c.connectorId);
     const m = on ?? (known ? withOfferedStreams(known) : null);
     const state = shownState(c, now);
-    const files = !!m && givesFiles(m);
-    const gives = files ? "files" : m && givesFirms(m) ? "firms" : "numbers";
+    // From everything it could give, so a connection whose streams are all turned off is still named for what it is.
+    const files = !!known && givesFiles(known);
+    const gives = files ? "files" : known && givesFirms(known) ? "firms" : "numbers";
     const why = cannotRead(c, actor, on !== null, state, refusedParts.get(c.id) ?? null, gives);
     return {
       id: c.id,
@@ -114,6 +120,7 @@ export async function agentConnections(ctx: TenantContext, actor: ConnectorActor
               chat: true,
               since: c.health.since ?? null,
               files,
+              firms: gives === "firms",
               plan: m?.planNeeded ?? null,
               keyKind: (m && mcpMethod(m)?.verify.keyKind?.words) ?? null,
               signedInAccount: m && mcpOAuthOf(m) ? (mcpAccountNoun(m) ?? "account") : null,
@@ -121,9 +128,10 @@ export async function agentConnections(ctx: TenantContext, actor: ConnectorActor
               signedInPicks: !!m && mcpOAuthOf(m) !== null && mcpAccountNoun(m) !== null,
             })
           : null,
-      canRead: why === null,
+      canRead: why === null && gives !== "firms",
       cannotReadBecause: why,
       ...(gives !== "numbers" ? { gives } : {}),
+      ...(gives === "firms" ? { note: FIRMS_NOT_NUMBERS } : {}),
       // Only streams of numbers for the whole account: a files stream has nothing to read live, and
       // one about people, of records or events, or for one id is never Vizzy's (agentReadable).
       streams: (m?.produces ?? []).filter(agentReadable).map((p) => ({
@@ -180,6 +188,9 @@ export async function agentLiveRead(ctx: TenantContext, actor: ConnectorActor, b
   const conn = await forTenant(ctx, deps.db).dataConnections.getById(connectionId);
   if (!conn) return { status: 404, body: { error: "not_found" } };
   if (!can(actor, "see", conn.grants)) return { status: 403, body: { error: "no_agent_grant", message: NO_AGENT_GRANT } };
+  // One that finds investors has no numbers for anyone, so letting members read it would change nothing.
+  const known = knownConnector(conn.connectorId);
+  if (known && givesFirms(known)) return { status: 400, body: { error: "no_numbers", message: FIRMS_NOT_NUMBERS } };
   if (!can(actor, "read_live", conn.grants)) return { status: 403, body: { error: "no_read_grant", message: NO_MEMBER_READ } };
   // A stream Vizzy's generic reads never list is refused as unknown, before any provider is called.
   const offered = getConnector(conn.connectorId);

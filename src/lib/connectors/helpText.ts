@@ -36,6 +36,8 @@ export interface ConnectorHelp {
     kind: "token" | "key";
     /** What a key of a kind YouGrow refuses is told (verify.keyKind), for a tool whose keys come in kinds; else null. */
     keyKind: string | null;
+    /** Whether the tool says which account a key belongs to, so a key for another one can be refused. */
+    namesAccount: boolean;
     permissions: string[];
     steps: string[];
     link: string | null;
@@ -131,9 +133,10 @@ export function connectorHelp(m: ConnectorManifest): ConnectorHelp {
             pick: token.pick ? { label: token.pick.label, cantList: token.pick.cantList, typed: token.fields.find((f) => f.key === token.account)?.label ?? "" } : null,
             kind: "token",
             keyKind: null,
+            namesAccount: false,
           }
         : key
-          ? { kind: "key", keyKind: key.verify.keyKind?.words ?? null, permissions: key.permissions, steps: key.steps, link: key.tokenLink ?? null, fields: [{ label: key.auth.field.label, help: key.auth.field.help ?? null }], pick: null }
+          ? { kind: "key", keyKind: key.verify.keyKind?.words ?? null, namesAccount: !!key.verify.account, permissions: key.permissions, steps: key.steps, link: key.tokenLink ?? null, fields: [{ label: key.auth.field.label, help: key.auth.field.help ?? null }], pick: null }
           : null,
     signIn: signIn ? { steps: signInSteps(m), reads: m.shares.filter((s) => s.direction === "read" && s.needs.some((n) => signIn.scopes.includes(n))).map((s) => s.what) } : null,
     mcpSignIn: mcpSignIn ? { steps: mcpSignIn.steps, remove: mcpSignIn.auth.remove, noun: mcpAccountNoun(m) ?? "account", echo: !!mcpSignIn.accountEcho } : null,

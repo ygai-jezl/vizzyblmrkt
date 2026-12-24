@@ -126,8 +126,9 @@ export const fundMomentumManifest: ConnectorManifestInput = {
       url: SERVER,
       auth: {
         kind: "bearer",
-        // What a key looks like isn't documented, so any text with no spaces is tried, and checked.
-        field: { key: "apiKey", label: "API key", secret: true, help: "YouGrow seals it and never shows it again.", pattern: "^\\S+$", minLength: 8, maxLength: 500 },
+        // What a key looks like isn't documented, so any plain characters with no spaces are tried, and
+        // checked. One with a hidden character, as some pages paste, is refused before it is sent.
+        field: { key: "apiKey", label: "API key", secret: true, help: "YouGrow seals it and never shows it again.", pattern: "^[!-~]+$", minLength: 8, maxLength: 500 },
       },
       verify: {
         tool: "get_usage",

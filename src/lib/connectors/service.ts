@@ -147,6 +147,7 @@ const aboutOf = (connectorId: string) => {
     name: known?.name ?? connectorId,
     chat: isConnectorsChatEnabled(),
     files: !!known && givesFiles(known),
+    firms: !!known && givesFirms(known),
     plan: known?.planNeeded ?? null,
     keyKind: (known && mcpMethod(known)?.verify.keyKind?.words) ?? null,
     signedInAccount: signedIn ? (mcpAccountNoun(known) ?? "account") : null,

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readPicks } from "@/lib/loops/picks/keep";
-import { keptPickDocs } from "@/lib/loops/picks/testing/kept";
+import { keptPickDocs } from "@/lib/tenant/testing/keptPicks";
 import type { TenantContext } from "@/lib/tenant/types";
 import { KIND_RULES } from "./types";
 import type { WorkResult } from "./result";

@@ -16,8 +16,8 @@ import { forTenant, type TenantContext } from "@/lib/tenant";
 import { brandMapRecords } from "@/lib/tenant/brandMapRecords";
 import { LOOP_DAYS } from "@/lib/tenant/loops";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { keptPickDocs } from "@/lib/tenant/testing/keptPicks";
 import { readPicks } from "./keep";
-import { keptPickDocs } from "./testing/kept";
 
 // The two places nearest people's data (PICKS_KEPT_ENABLED, Work task 54): a search someone typed
 // into Google, and an investor. What a person decided is kept with its numbers, and nothing kept

@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { keptPickDocs } from "@/lib/tenant/testing/keptPicks";
 import type { TenantContext } from "@/lib/tenant/types";
 import { loopWeekOf } from "@/lib/loops/count";
 import { pickHash, readPicks } from "@/lib/loops/picks/keep";
-import { keptPickDocs } from "@/lib/loops/picks/testing/kept";
 import { sumWeek } from "@/lib/loops/testing/sumWeek";
 import type { LoopStamp } from "@/lib/types/loopStamp";
 import { decideApproval } from "./approvals";

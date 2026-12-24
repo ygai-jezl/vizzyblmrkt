@@ -85,7 +85,7 @@ const PLACES: Record<AiDraftKind, (db: FakeFirestore) => Promise<unknown>> = {
   },
   content_angle: async (db) => {
     const id = await keepAngle(person, { workspaceId: WS, spark: ANGLE, made: await stampOf("content_angle") }, deps(db));
-    await pairUsedAngle(person, { id, spark: ANGLE, plan: { id: "plan_an", about: "Keeping bread" } }, deps(db));
+    await pairUsedAngle(person, { id, spark: ANGLE, planId: "plan_an" }, deps(db));
   },
 };
 

@@ -303,7 +303,7 @@ export const LOOPS = {
   content_hub: own("post_learning", "Where turned on, a newsletter or blog hub follows the hub pieces your team approved or put live, kept as examples, though an eBook hub reads none and edits to each draft teach it nothing yet."),
   content_brief: none("A brief is a short instruction a person can rewrite before writing starts, and the piece written from it is what gets judged."),
   content_angle: gap(
-    "With drafts and picks kept, an angle your team used keeps the question it was for and the angles turned down before it, and each one is counted kept, edited or turned down, but the next suggestion does not learn from them yet.",
+    "With drafts and picks kept, an angle your team used keeps which plan it became and the angles turned down before it, and each one is counted kept, edited or turned down, but the next suggestion does not learn from them yet.",
     PICKS_NEXT,
   ),
   edit_mode: own("vizzy_memory", "Where learning from edits is on for a brand, through its plan or, where this copy allows it, through Vizzy in Edit mode with its data where Vizzy runs, Vizzy remembers how each team member edits in Edit mode, and each of them can turn it off or make it forget."),

@@ -111,12 +111,6 @@ export interface AngleAsk {
   subjectId: string | null;
   /** The angle turned down with Suggest another just before this one, by its record's id. */
   after: string | null;
-  /**
-   * The question it was used for, or the workflow's name, once Create makes a plan from it: the words
-   * that plan keeps. Never kept before that, as what a person looked at and left may be a search or a
-   * page the wizard was opened with from collected numbers.
-   */
-  question?: string;
 }
 
 /** At most this many pairs are kept per record, newest first. */

@@ -2,6 +2,8 @@ import { requireAdminContext } from "@/lib/auth/session";
 import { CategoryGrid } from "@/components/admin/brand-kit/CategoryGrid";
 import { isNavV2Phase3Enabled } from "@/lib/nav/flags";
 import { isPublishersEnabled } from "@/lib/publishers/flags";
+import { brandCanUse } from "@/lib/plans/brandAccess";
+import { isBrandSkillsEnabled } from "@/lib/brandSkills/flags";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +13,8 @@ export const dynamic = "force-dynamic";
  * Distinct from Account → Brand (the brand GUIDELINES kit). Flag-gated.
  */
 export default async function BrandKitPage() {
-  await requireAdminContext();
+  const ctx = await requireAdminContext();
+  const skills = isBrandSkillsEnabled() && (await brandCanUse(ctx, "brand_skills"));
 
   // Nav v2 phase 3: this is Brand, the one home for how the brand looks and sounds.
   const phase3 = isNavV2Phase3Enabled();
@@ -26,7 +29,7 @@ export default async function BrandKitPage() {
         </p>
       </div>
       {/* Publishers on: the Competitors card is Who we watch (a server switch, read here). */}
-      <CategoryGrid phase3={phase3} whoWeWatch={isPublishersEnabled()} />
+      <CategoryGrid phase3={phase3} whoWeWatch={isPublishersEnabled()} skills={skills} />
     </div>
   );
 }

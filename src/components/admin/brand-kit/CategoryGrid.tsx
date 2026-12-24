@@ -20,6 +20,7 @@ import {
   Plus,
   Binoculars,
   SwatchBook,
+  ListChecks,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -37,6 +38,7 @@ import {
   BRAND_KIT_LOOK_ROUTE,
   BRAND_KIT_MAP_ROUTE,
   BRAND_KIT_NOTES_ROUTE,
+  BRAND_KIT_SKILLS_ROUTE,
   BRAND_KIT_COMPETITORS_ROUTE,
   isContentSteeringUiEnabled,
 } from "@/lib/content/brandKit";
@@ -92,6 +94,8 @@ export const CATEGORIES: Category[] = [
   // Hidden (not "Soon") while the Brand map flag is off.
   ...(isBrandMapUiEnabled() ? [{ key: "brand-map", label: "Brand map", icon: MapIcon, href: BRAND_KIT_MAP_ROUTE }] : []),
   ...(isBrandNotesUiEnabled() ? [{ key: "notes", label: "What we've seen", icon: NotebookPen, href: BRAND_KIT_NOTES_ROUTE }] : []),
+  // Drawn only when the page says this brand may use skills (CategoryGrid's `skills`).
+  { key: "skills", label: "Skills", icon: ListChecks, href: BRAND_KIT_SKILLS_ROUTE },
   ...(isCompetitorsUiEnabled() ? [{ key: "competitors", label: "Competitors", icon: Binoculars, href: BRAND_KIT_COMPETITORS_ROUTE }] : []),
   { key: "images", label: "Images", icon: Images, href: BRAND_KIT_IMAGES_ROUTE },
   {
@@ -174,9 +178,11 @@ export function withWatchName(categories: readonly Category[], whoWeWatch: boole
 /**
  * `whoWeWatch` is isPublishersEnabled(), a server switch worked out by the page: the Competitors
  * card reads Who we watch, with the same route and icon. Off: Competitors, as before.
+
+ * `skills` is whether this brand may use Skills (its switch and brandCanUse), also worked out by the page.
  */
-export function CategoryGrid({ phase3 = false, whoWeWatch = false }: { phase3?: boolean; whoWeWatch?: boolean }) {
-  const categories = withWatchName(CATEGORIES, whoWeWatch);
+export function CategoryGrid({ phase3 = false, whoWeWatch = false, skills = false }: { phase3?: boolean; whoWeWatch?: boolean; skills?: boolean }) {
+  const categories = withWatchName(skills ? CATEGORIES : CATEGORIES.filter((c) => c.key !== "skills"), whoWeWatch);
   if (phase3) {
     // Only what works: no "Soon" tiles, no placeholder "New category".
     const live = [GUIDELINES, ...categories.filter((c) => c.href && !MOVED.has(c.key))];

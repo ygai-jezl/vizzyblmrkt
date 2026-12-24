@@ -32,11 +32,14 @@ import {
   BRAND_KIT_IMAGE_STYLE_ROUTE,
   BRAND_KIT_MAP_ROUTE,
   BRAND_KIT_NOTES_ROUTE,
+  BRAND_KIT_SKILLS_ROUTE,
   BRAND_KIT_PUBLISHERS_ROUTE,
 } from "@/lib/content/brandKit";
 import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
 import { isBrandNotesEnabled } from "@/lib/brandNotes/flags";
 import type { BrandNote } from "@/lib/types/brandNote";
+import { BRAND_SKILL_LIMITS, type BrandSkill } from "@/lib/types/brandSkill";
+import { isBrandSkillsEnabled } from "@/lib/brandSkills/flags";
 import type { Tenant } from "@/lib/types/tenant";
 import { isCompetitorsEnabled } from "@/lib/competitors/flags";
 import { listCompetitors, unseenChanges } from "@/lib/competitors/store";
@@ -140,7 +143,8 @@ export type ReviewKind =
   | "business_fact"
   | "translation_check"
   | "learned"
-  | "page_translation";
+  | "page_translation"
+  | "brand_skill";
 
 export interface ReviewItem {
   id: string;
@@ -378,6 +382,12 @@ export const REVIEW_SECTIONS: Record<ReviewKind, ReviewSection> = {
     description: "Looks YouGrow learned that did worse than the look before. Nothing goes back on its own, and a card goes after 14 days.",
     from: ["loop_learn"],
   },
+  brand_skill: {
+    title: "Skills",
+    description: "Skills your team wrote or changed, waiting for an admin to turn them on. Nothing uses the new words until then.",
+    // BRAND_SKILLS_ENABLED: words a person wrote, not a choice YouGrow made
+    from: null,
+  },
   business_fact: {
     title: "About your business",
     description: "Things Vizzy heard about your business in a chat. Vizzy uses one only once an admin keeps it in Settings, About your business.",
@@ -402,6 +412,7 @@ export const REVIEW_ORDER: ReviewKind[] = [
   "work_retro",
   "page_report",
   "agent_draft",
+  "brand_skill",
   "translation_check",
   "page_translation",
   "person_suggestion",
@@ -565,6 +576,21 @@ export function agentNotesItem(waiting: number, more = false): ReviewItem | null
     title: more ? `${waiting} or more notes Vizzy suggested` : `${waiting} note${waiting === 1 ? "" : "s"} Vizzy suggested`,
     detail: "From your chats · Keep the right ones on What we've seen. Articles use only the notes you keep.",
     href: BRAND_KIT_NOTES_ROUTE,
+    action: "Review",
+  };
+}
+
+/** The skills members saved that wait for an admin (BRAND_SKILLS_ENABLED, admins only): one row. */
+export function brandSkillsItem(skills: Array<Pick<BrandSkill, "id" | "waiting" | "newest" | "on">>): ReviewItem | null {
+  const waiting = skills.filter((s) => s.waiting);
+  const only = waiting.length === 1 ? waiting[0]! : null;
+  if (!waiting.length) return null;
+  return {
+    id: REVIEW_IDS.skills,
+    kind: "brand_skill",
+    title: only ? `“${only.newest.name}” is waiting to be turned on` : `${waiting.length} skills are waiting to be turned on`,
+    detail: only ? (only.on ? `Version ${only.on.version} stays on until you decide` : "New skill, off until you decide") : "Read each one, then turn it on or say no",
+    href: only ? `${BRAND_KIT_SKILLS_ROUTE}/${only.id}` : BRAND_KIT_SKILLS_ROUTE,
     action: "Review",
   };
 }
@@ -1279,6 +1305,11 @@ export async function loadReview(
   const businessFacts = isOnboardingEnabled() && ctx.role === "admin" ? await soft("business facts", businessFactItems(ctx, db), [] as ReviewItem[]) : [];
   // The drafts only the agent record adds: Vizzy's styles and notes, admins only (who save them).
   const recordItems = isAgentRecordEnabled() && ctx.role === "admin" ? await soft("agent record", agentRecordItems(ctx, db), [] as ReviewItem[]) : [];
+  // Skills members saved that wait for an admin (BRAND_SKILLS_ENABLED): admins only, who alone turn one on.
+  const skills =
+    isBrandSkillsEnabled() && ctx.role === "admin" && (await soft("skills access", brandCanUse(ctx, "brand_skills"), false))
+      ? await soft("skills", repos.brandSkills.find({ where: [["waiting", "==", true]], limit: BRAND_SKILL_LIMITS.MAX_SKILLS }), [] as BrandSkill[])
+      : [];
   // Lists pasted on People, waiting for an admin to add them: admins only, who alone add people.
   const pastedLists = canPaste(ctx.role) ? await soft("pasted lists", pasteBatchItems(ctx, db), [] as ReviewItem[]) : [];
   // Vizzy's list drafts, adds and moves (LISTS_VIZZY_ENABLED): admins only, who alone change lists.
@@ -1331,6 +1362,7 @@ export async function loadReview(
     ...roomSuggestions,
     ...translationChecks,
     ...pageTranslations,
+    brandSkillsItem(skills),
     ...businessFacts,
     ...pastedLists,
     ...listItems,

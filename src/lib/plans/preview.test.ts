@@ -26,7 +26,7 @@ describe("plan change previews", () => {
     // checked with AI credits, which no plan takes while those are off, and Publishers and Publisher
     // articles, listed only while their switches are on (off, a move reads as it did before them).
     const checked = ["company_lookup", "lifecycle_ai_lines", "repo_rerun", "waitlist_voice"];
-    expect(lost.sort()).toEqual(METERED_FEATURES.filter((f) => f !== "onboarding_voice" && f !== "publishers" && f !== "publisher_articles" && !checked.includes(f)).sort());
+    expect(lost.sort()).toEqual(METERED_FEATURES.filter((f) => f !== "onboarding_voice" && f !== "brand_skills" && f !== "publishers" && f !== "publisher_articles" && !checked.includes(f)).sort());
     // With AI credits on, Free also leaves out company lookups and learning an app again.
     vi.stubEnv("USAGE_METER_ENABLED", "true");
     vi.stubEnv("PLANS_ENABLED", "true");

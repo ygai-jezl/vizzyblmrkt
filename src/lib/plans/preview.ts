@@ -71,6 +71,8 @@ export const EXCLUDED_EFFECT: Record<MeteredFeature, string> = {
   site_build: "Vizzy stops writing idea pages and Ask Vizzy to write it is hidden. Pages already made are kept, and Make a page still works.",
   // src/lib/whatsNew/draft.ts (every draft asks, from the Weekly newsletter page and from Vizzy)
   whats_new: "New What's new drafts are refused. Drafts and sections already approved are kept, and still go into newsletters.",
+  // src/lib/brandSkills/api.ts (every route asks), src/app/admin/brand-kit/skills (the pages)
+  brand_skills: "The Skills page is hidden and skills can't be written or changed. Skills already written are kept.",
 };
 
 export interface FeatureChange {

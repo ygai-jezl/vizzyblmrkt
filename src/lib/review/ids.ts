@@ -24,6 +24,8 @@ export const REVIEW_IDS = {
   style: (kind: "email" | "image") => `${kind}_style`,
   /** One row for every note Vizzy suggested in chats. */
   notes: "brand_notes:suggested",
+  /** One row for every skill a member saved that waits for an admin. */
+  skills: "brand_skills:waiting",
   /** One row for every suggestion on the brand map. */
   brandMap: "brand_map",
   /** A product's newest learning run. */

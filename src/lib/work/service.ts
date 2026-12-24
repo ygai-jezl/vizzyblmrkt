@@ -623,7 +623,7 @@ export async function readTaskPage(scope: WorkScope, ref: number, deps: WorkDeps
   const planLinks = planStates(task.typedLinks, decisions);
   const gate = keys ? gateFor(scope, task, decisions) : null;
   const timeZone = zoneForTask(scope, task);
-  const merged = gate?.state === "in_review" ? await mergedNextFor(scope, task, deps) : null;
+  const merged = gate?.state === "in_review" ? await mergedNextFor(scope, task, timeZone, deps) : null;
   return ok({
     ...viewOf(scope, task, map, nowOf(deps)),
     decisions,

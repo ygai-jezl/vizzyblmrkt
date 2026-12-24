@@ -23,21 +23,23 @@ function RepoPath({ ships, open, timeZone }: { ships: RepoShips; open: boolean; 
       </summary>
       <ol className="mt-1.5 divide-y divide-neutral-100 dark:divide-neutral-900">
         {ships.path.steps.map((s, i) => (
-          <li key={i} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 py-1.5 text-sm">
+          <li key={i} className="flex items-baseline gap-x-2 py-1.5 text-sm">
             <span aria-hidden className="w-4 shrink-0 text-right text-xs tabular-nums text-neutral-400">
               {i + 1}
             </span>
-            <span className="min-w-0 break-words">{capital(shipStepWords(s))}</span>
-            <Chip tone={toneOf(s)}>{shipWhoWords(s)}</Chip>
-            <span className="ml-auto text-xs text-neutral-500 dark:text-neutral-400">
-              {shipSeenWords(s)}
-              {s.waitHours === null ? "" : ` · usually ${shipTimeWords(s.waitHours)} later`}
-            </span>
-            {s.checks.length ? (
-              <span className="w-full break-words pl-6 text-xs text-neutral-500 dark:text-neutral-400">
-                {SHIP_COPY.checks}: {s.checks.join(", ")}
+            <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <span className="min-w-0 break-words">{capital(shipStepWords(s))}</span>
+              <Chip tone={toneOf(s)}>{shipWhoWords(s)}</Chip>
+              <span className="ml-auto text-xs text-neutral-500 dark:text-neutral-400">
+                {shipSeenWords(s)}
+                {s.waitHours === null ? "" : ` · usually ${shipTimeWords(s.waitHours)} later`}
               </span>
-            ) : null}
+              {s.checks.length ? (
+                <span className="w-full break-words text-xs text-neutral-500 dark:text-neutral-400">
+                  {SHIP_COPY.checks}: {s.checks.join(", ")}
+                </span>
+              ) : null}
+            </div>
           </li>
         ))}
       </ol>
@@ -63,7 +65,7 @@ export function ShipPathCard({ card, timeZone }: { card: ShipCard; timeZone: str
           <h2 id="wk-ship-h" className="text-sm font-semibold">
             {SHIP_COPY.title}
           </h2>
-          <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">{SHIP_COPY.about}</p>
+          <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">{card.agents ? SHIP_COPY.aboutAgents : SHIP_COPY.about}</p>
         </div>
       </div>
       {card.repos.map((s, i) => (

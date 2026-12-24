@@ -9,8 +9,9 @@ import { SHIP_LIMITS, ShipPathDocSchema, shipRepoKey, type ShipPathDoc, type Shi
 /**
  * How an organisation ships (Work task 63, WORK_SHIP_PATH_ENABLED): `work_ship_paths`, one document
  * per organisation and repo in the regional database its tasks are kept in, holding the steps the
- * last tasks took and the path worked out from them. Kinds of step, branch names, places, check
- * names, counts and times, with task ids: no titles, no people and no one's words.
+ * last tasks took and the path worked out from them. The repo's name, kinds of step, branch names,
+ * places, check names, counts and times, with pull request numbers and the ids of tasks and Log
+ * rows: no titles, no people and no one's words.
  *
  * Written by id, and read by id or by the organisation alone, so it needs no composite index. The
  * id is worked out here from the organisation and the repo, never taken from a request. Written

@@ -1,8 +1,9 @@
 import { getWorkShipPath, listTaskLog, listWorkShipPaths, provisionedRegions, type WorkShipPathRead, type WorkStores } from "@/lib/tenant";
 import type { Region } from "@/lib/types/tenant";
-import { isWorkDeliveryEnabled, isWorkShipPathEnabled } from "../flags";
+import { isWorkDeliveryEnabled, isWorkKeysEnabled, isWorkShipPathEnabled } from "../flags";
 import type { WorkBrand, WorkScope } from "../scope";
 import { typedLinkKey, type DeliveryReadWhy, type TypedLink, type WorkTask } from "../types";
+import { dayOf } from "../words";
 import { deliveryFacts, loggedOnly, namesSwitch, nextShipStep, rowFact, shipPath } from "./path";
 import { SHIP_LIMITS, shipRepoKey, type ShipFact, type ShipPath, type ShipPathDoc, type ShipRepo } from "./types";
 import { nextShipWords } from "./words";
@@ -86,13 +87,15 @@ export interface ShipCard {
   repos: RepoShips[];
   /** Repos with a path that aren't shown. */
   more: number;
+  /** Whether coding agents read it too (WORK_KEYS_ENABLED). */
+  agents: boolean;
 }
 
 /** What the card on Work's Log shows, or null with no path yet. Never throws: the Log opens without it. */
 export async function shipCardFor(scope: Pick<WorkScope, "organisationId" | "brands">, stores: WorkStores = {}): Promise<ShipCard | null> {
   try {
     const { ships } = await shipPathsFor(scope, stores);
-    return ships.length ? { repos: ships.slice(0, SHIP_LIMITS.cardRepos), more: Math.max(0, ships.length - SHIP_LIMITS.cardRepos) } : null;
+    return ships.length ? { repos: ships.slice(0, SHIP_LIMITS.cardRepos), more: Math.max(0, ships.length - SHIP_LIMITS.cardRepos), agents: isWorkKeysEnabled() } : null;
   } catch (err) {
     console.warn("[work] reading how a team ships failed:", err instanceof Error ? err.message.slice(0, 200) : "unknown");
     return null;
@@ -105,7 +108,8 @@ export async function shipCardFor(scope: Pick<WorkScope, "organisationId" | "bra
 export interface MergedNext {
   /** The pull request that merged last, or null when only the Log says one did. */
   pullRequest: number | null;
-  words: string;
+  /** What usually comes next, or null with no path yet, or once nothing usually follows. */
+  words: string | null;
 }
 
 type PullLink = Extract<TypedLink, { kind: "pull_request" }>;
@@ -139,29 +143,32 @@ export function mergeLogged(facts: readonly ShipFact[]): boolean {
 }
 
 /**
- * What usually comes next for a task whose pull requests have merged, or null when one is still in
- * review, its repo has no path yet, or nothing usually follows. Never throws: without it the agent
- * reads what it always did.
+ * What usually comes next for a task whose pull requests have merged, or null while one is still in
+ * review or nothing says it merged. A day in it is one in `timeZone`, the task's. Never throws:
+ * when the path can't be read, the agent still reads that the pull request merged.
  */
-export async function mergedNextFor(scope: Pick<WorkScope, "organisationId" | "brands">, task: WorkTask, stores: WorkStores = {}): Promise<MergedNext | null> {
+export async function mergedNextFor(scope: Pick<WorkScope, "organisationId" | "brands">, task: WorkTask, timeZone: string, stores: WorkStores = {}): Promise<MergedNext | null> {
   if (!isWorkShipPathEnabled()) return null;
   const followed = isWorkDeliveryEnabled();
   const merged = mergedPull(task, followed);
   const link = merged === "log" ? task.typedLinks.findLast((l): l is PullLink => l.kind === "pull_request") : merged;
   if (!link) return null;
+  const pullRequest = merged === "log" ? null : link.number;
   try {
     const repo: ShipRepo = { provider: link.provider, repo: link.repo };
     // A region that doesn't answer has no path to show; the task's own answers for its Log.
     const [{ docs: kept }, entries] = await Promise.all([keptOf(scope.organisationId, repo, stores), listTaskLog(scope.organisationId, task.region, task.id, { kind: "entry" }, stores)]);
     const ships = pathsShown(kept, scope.brands, followed)[0];
     const logged = entries.rows.map(rowFact).filter((f): f is ShipFact => f !== null);
-    if (!ships || (merged === "log" && !mergeLogged(logged))) return null;
+    if (merged === "log" && !mergeLogged(logged)) return null;
+    if (!ships) return { pullRequest, words: null };
     // Its promotions as GitHub last showed them; its delivery line and its Log as they read now.
     const promoted = followed ? kept.flatMap((d) => d.tasks.filter((t) => t.id === task.id).flatMap((t) => t.facts.filter((f) => f.from === "github"))) : [];
     const step = nextShipStep(ships.path, { switches: namesSwitch(task), facts: [...(followed ? deliveryFacts(task, repo) : []), ...promoted, ...logged] });
-    return step ? { pullRequest: merged === "log" ? null : link.number, words: nextShipWords(step) } : null;
+    const readAt = followed ? (kept.find((d) => d.region === task.region)?.github.readAt ?? null) : null;
+    return { pullRequest, words: step && nextShipWords(step, readAt && dayOf(readAt, timeZone)) };
   } catch (err) {
     console.warn(`[work] reading what comes next for ${task.id} failed:`, err instanceof Error ? err.message.slice(0, 200) : "unknown");
-    return null;
+    return pullRequest === null ? null : { pullRequest, words: null };
   }
 }

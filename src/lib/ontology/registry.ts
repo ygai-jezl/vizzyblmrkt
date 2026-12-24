@@ -2749,10 +2749,10 @@ export const ONTOLOGY: readonly OntologyType[] = [
     id: "work_ship_path",
     name: "How a repo ships",
     description:
-      "The path one repo's work takes from a merge to the people who use it, as Work learned it (WORK_SHIP_PATH_ENABLED): the steps its last 20 delivered tasks took (a pull request opened, merged into a branch, promoted to another, its code in this copy, its switch on, and what Log entries say was deployed, published, released or checked), when, and whether an agent or a person took each. From them the path worked out once a day: each step at least 2 of the tasks took, in order, on how many of the tasks that got that far, who usually takes it, the middle wait before it, and the checks only its branch runs; with the last day of the Log it holds and when GitHub was last read for it. Everyone who sees Work reads it on Work's Log, coding agents read the next step in get_task and the whole path in whoami, and the weekly retro says its middle time. It never does, approves or holds up a step. Holds branch names, places, check names, counts, times and task ids; never a title, a person or anyone's words.",
+      "The path one repo's work takes from a merge to the people who use it, as Work learned it (WORK_SHIP_PATH_ENABLED): the steps its last 20 delivered tasks took (a pull request opened, merged into a branch, promoted to another, its code in this copy, its switch on, and what Log entries say was deployed, published, released or checked), when, and whether an agent or a person took each. From them the path worked out once a day: each step at least 2 of the tasks took, in order, on how many of the tasks that got that far, who usually takes it, the middle wait before it, and the checks only its branch runs; with the last day of the Log it holds and when GitHub was last read for it. Everyone who sees Work and has a brand with the repo reads it on Work's Log, coding agents read the next step in get_task and the whole path in whoami, and the weekly retro says this copy's own. It never does, approves or holds up a step. Holds the repo's name, branch names, places, check names, counts and times, with pull request numbers and the ids of tasks and Log rows; never a title, a person or anyone's words.",
     place: "company",
     status: "built",
-    madeBy: [],
+    madeBy: ["work_ship_path"],
     home: "organisation",
     personal: "none",
     stores: [

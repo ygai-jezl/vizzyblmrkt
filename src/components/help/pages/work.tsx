@@ -105,6 +105,7 @@ const SLOW_DOWN_LINE = slowDownLine("14:20");
 const SHIP_STEP: ShipPathStep = { kind: "promoted", where: "main", head: "dev", here: false, seen: 9, of: 11, who: "person", waitHours: 5, checks: [] };
 const SHIP_STEP_NAME = `${shipStepWords(SHIP_STEP).charAt(0).toUpperCase()}${shipStepWords(SHIP_STEP).slice(1)}`;
 const SHIP_END = shipEndWords({ toEnd: { hours: 26, tasks: 9, branch: null } });
+const SHIP_NEXT = nextShipWords(SHIP_STEP, "25 Nov");
 const SHIP_LOGGED = entryShipWords({ step: "deployed", where: "production", by: "agent" });
 const shipLine = (why: ShipGithubWhy, readAt: string | null) =>
   shipSourceLine({ at: "2026-11-23T12:10:00.000Z", followed: true, github: { readAt, why, triedAt: "2026-11-25T12:10:00.000Z" } }, (iso) => dayOf(iso, "Europe/London"));
@@ -1129,9 +1130,10 @@ function HowYouShip({ workDelivery, workKeys }: { workDelivery: boolean; workKey
           {shipSeenWords(SHIP_STEP)}, and how long it usually comes after the step before.
         </li>
         <li>
-          Beside it is who usually takes it: {who({ who: "agent", here: false })}, {who({ who: "person", here: false })},{" "}
-          {who({ who: null, here: true })} when Work reads the step by itself, or {who({ who: null, here: false })} when no Log
-          entry says.
+          Beside it is who usually takes it: {who({ who: "agent", here: false })} or {who({ who: "person", here: false })}. A
+          merge, a promotion or a switch reads as a person&apos;s unless most of its tasks say in the Log that an agent took it.{" "}
+          {who({ who: null, here: true })} means Work reads the step by itself, and {who({ who: null, here: false })} that fewer
+          than half of its tasks say who.
         </li>
         <li>
           The repo&apos;s own line gives the middle time, such as &quot;{SHIP_END}&quot;: half of its tasks took less, and half
@@ -1160,9 +1162,9 @@ function HowYouShip({ workDelivery, workKeys }: { workDelivery: boolean; workKey
         {workKeys ? (
           <li>
             The Log, for what GitHub can&apos;t show, such as a deploy from a laptop or a package published. A coding agent names
-            the step in its Log entry, and Today shows it, such as &quot;{SHIP_LOGGED}&quot;. The agent can leave the step out: the
-            entry is kept the same, and Work can&apos;t learn that step. A step belongs to the repo of the task&apos;s newest pull
-            request, or to its brand&apos;s only repo.
+            the step in its Log entry, and Today shows it under In flight, such as &quot;{SHIP_LOGGED}&quot;, until its workstream
+            is done. The agent can leave the step out: the entry is kept the same, and Work can&apos;t learn that step. A step
+            belongs to the repo of the pull request the task linked last or, with none linked, to its brand&apos;s only repo.
           </li>
         ) : null}
       </UL>
@@ -1176,18 +1178,19 @@ function HowYouShip({ workDelivery, workKeys }: { workDelivery: boolean; workKey
         Nothing here does, approves or holds up a step.{" "}
         {workKeys ? (
           <>
-            Once a task&apos;s pull request has merged, <strong>{WORK_COPY.nextForAgent}</strong> on its page names the step your
-            team usually takes next, and your coding agent reads the same words: &quot;{nextShipWords(SHIP_STEP)}&quot; It still
-            asks you before it takes one.
+            On a task your coding agent may build, with both plans approved and Agent can build ticked,{" "}
+            <strong>{WORK_COPY.nextForAgent}</strong> names the step your team usually takes next once its pull request has
+            merged, and the agent reads the same words: &quot;{SHIP_NEXT}&quot; It still asks you before it takes one.
           </>
         ) : null}
       </P>
 
       <H3>What Work keeps for it</H3>
       <P>
-        Kinds of step, branch names, the places logged steps name, check names, counts and times, with the ids of the tasks they
-        come from. Never a title, a note or code, and who took a step only as an agent or a person, never by name. You see a
-        repo&apos;s steps only when one of your brands has the repo.
+        The repo&apos;s name, kinds of step, branch names, the places logged steps name, check names, counts and times, with the
+        numbers of the pull requests and the ids of the tasks and Log entries they come from. Never a title, a note or code, and
+        who took a step only as an agent or a person, never by name. You see a repo&apos;s steps only when one of your brands has
+        the repo.
       </P>
     </>
   );

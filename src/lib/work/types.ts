@@ -998,18 +998,20 @@ export type ShipStep = (typeof SHIP_STEPS)[number];
 /** Who takes a step: a coding agent or a script, or a person. */
 export const SHIP_BY = ["agent", "person"] as const;
 export type ShipBy = (typeof SHIP_BY)[number];
+const SHIP_WHERE = /^[\p{L}\p{N}][\p{L}\p{N}._/-]*(?: [\p{L}\p{N}][\p{L}\p{N}._/-]*){0,2}$/u;
 /**
- * Where a step went: up to three plain words ("production", "npm", "eu west", "app.example.com").
+ * Where a step went: up to three words ("production", "npm", "eu west", "app.example.com") of
+ * letters, digits, dots, slashes, dashes and underscores, and at most four parts between those.
  * Other agents read it back in what they are told to do next, so it is a name and never a sentence,
- * an address or a command: letters, digits, dots, slashes, dashes and underscores only.
+ * an address or a command.
  */
-export const SHIP_WHERE = /^[\p{L}\p{N}][\p{L}\p{N}._/-]*(?: [\p{L}\p{N}][\p{L}\p{N}._/-]*){0,2}$/u;
+export const isShipPlace = (s: string): boolean => s.length <= WORK_LIMITS.shipWhere && SHIP_WHERE.test(s) && s.match(/[\p{L}\p{N}]+/gu)!.length <= 4;
 // A refine, not a regex: a tool's JSON Schema would carry the pattern, and not every client reads \p{L}.
 export const ShipWhereSchema = z
   .string()
   .trim()
   .max(WORK_LIMITS.shipWhere)
-  .refine((s) => SHIP_WHERE.test(s), { message: "a name of up to 3 words: letters, digits, dots, slashes, dashes and underscores" });
+  .refine(isShipPlace, { message: "a short name such as production or app.example.com: up to 3 words and 4 parts, with letters, digits, dots, slashes, dashes and underscores" });
 export const EntryShipSchema = z.object({ step: z.enum(SHIP_STEPS), where: ShipWhereSchema.optional(), by: z.enum(SHIP_BY).optional() });
 export type EntryShip = z.infer<typeof EntryShipSchema>;
 

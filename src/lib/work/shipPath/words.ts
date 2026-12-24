@@ -1,6 +1,6 @@
-import { DELIVERY_WORDS } from "../delivery/words";
+import { DELIVERY_WORDS, permissionLine } from "../delivery/words";
 import { plural, SHIP_STEP_WHERE } from "../screenWords";
-import { SHIP_WHERE, WORK_LIMITS, type ShipStep } from "../types";
+import { isShipPlace, type ShipStep } from "../types";
 import type { ShipGithubWhy, ShipPath, ShipPathDoc, ShipPathStep } from "./types";
 
 /**
@@ -37,12 +37,12 @@ function aStep(s: Named): string {
   return `${s.here ? "the" : "a"} ${words}`;
 }
 
-/** "9 of 11 tasks", and for a switch Work reads in this copy "3 of 3 tasks with a switch": the ones that name none never wait for it. */
-export function shipSeenWords(s: Pick<ShipPathStep, "kind" | "here" | "seen" | "of">): string {
-  return `${s.seen} of ${plural(s.of, "task", "tasks")}${s.here && s.kind === "switched_on" ? " with a switch" : ""}`;
+/** "9 of 11 tasks", and for a switch "3 of 3 tasks with a switch": the ones that name none never wait for it. */
+export function shipSeenWords(s: Pick<ShipPathStep, "kind" | "seen" | "of">): string {
+  return `${s.seen} of ${plural(s.of, "task", "tasks")}${s.kind === "switched_on" ? " with a switch" : ""}`;
 }
 
-/** Who usually takes a step. With no one named, Work read it by itself, or no Log entry said. */
+/** Who usually takes a step. With no one named, Work read it by itself, or too few of its tasks say. */
 export function shipWhoWords(s: Pick<ShipPathStep, "who" | "here">): string {
   return s.who === "agent" ? "an agent" : s.who === "person" ? "a person" : s.here ? "seen by Work" : "not said";
 }
@@ -60,9 +60,12 @@ export function shipEndWords(path: Pick<ShipPath, "toEnd">): string | null {
 
 // --- What a coding agent reads -----------------------------------------------------------------
 
-/** Branches, and places other agents named, are data: one goes into an agent's words only as a name of up to 3 plain words. */
-const plainName = (name: string | null): string | null => (name !== null && name.length <= WORK_LIMITS.shipWhere && SHIP_WHERE.test(name) ? name : null);
-const forAgent = <T extends Named>(s: T): T => ({ ...s, where: plainName(s.where), head: plainName(s.head) });
+/**
+ * Branches, and places other agents named, are data. One goes into an agent's words only as a short
+ * name, and in quotes unless it is a single plain word, as anything not to be followed is.
+ */
+const nameForAgent = (name: string | null): string | null => (name === null || !isShipPlace(name) ? null : /^[\p{L}\p{N}]+$/u.test(name) ? name : `“${name}”`);
+const forAgent = <T extends Named>(s: T): T => ({ ...s, where: nameForAgent(s.where), head: nameForAgent(s.head) });
 
 /** What an agent does about a step: people merge, promote and switch on, and the rest still needs its person's OK. */
 function whoTakes(s: ShipPathStep): string {
@@ -71,10 +74,15 @@ function whoTakes(s: ShipPathStep): string {
   return s.here ? "Work sees when it gets here." : "The Log doesn't say who takes it: ask your person.";
 }
 
-/** What usually comes next for a merged task: "This team's next step, seen on 9 of 11 tasks: a promotion from dev to main. A person merges it." */
-export function nextShipWords(step: ShipPathStep): string {
+/**
+ * What usually comes next for a merged task: "This team's next step, seen on 9 of 11 tasks: a
+ * promotion from dev to main. A person merges it." Work looks for promotions once a day at most, so
+ * one may have happened since `readOn`, the day GitHub last answered: the agent is asked to check.
+ */
+export function nextShipWords(step: ShipPathStep, readOn: string | null = null): string {
   const s = forAgent(step);
-  return `This team's next step, seen on ${shipSeenWords(s)}: ${aStep(s)}. ${whoTakes(s)}`;
+  const check = s.kind === "promoted" ? ` Check it hasn't happened yet${readOn ? `: Work last read GitHub on ${readOn}` : ""}.` : "";
+  return `This team's next step, seen on ${shipSeenWords(s)}: ${aStep(s)}. ${whoTakes(s)}${check}`;
 }
 
 /** One repo's whole path in a line, for whoami. The repo's name is the one its brand connected. */
@@ -83,7 +91,7 @@ export function shipPathLine(o: { repo: string; path: ShipPath }): string {
     const s = forAgent(step);
     return `${i + 1} ${shipStepWords(s)} (${shipWhoWords(s)}, ${shipSeenWords(s)})`;
   });
-  const end = o.path.toEnd ? shipEndWords({ toEnd: { ...o.path.toEnd, branch: o.path.toEnd.branch === null ? null : (plainName(o.path.toEnd.branch) ?? "the last branch") } }) : null;
+  const end = o.path.toEnd ? shipEndWords({ toEnd: { ...o.path.toEnd, branch: o.path.toEnd.branch === null ? null : (nameForAgent(o.path.toEnd.branch) ?? "the last branch") } }) : null;
   return `${o.repo}, from its last ${o.path.tasks} tasks: ${steps.join(", ")}.${end ? ` ${end[0]!.toUpperCase()}${end.slice(1)}.` : ""}`;
 }
 
@@ -96,7 +104,9 @@ export const shipMoreLine = (n: number): string => `${plural(n, "more repo has",
 
 export const SHIP_COPY = {
   title: "How you ship",
-  about: "Work learned this from your team's last tasks, and your coding agents read it too. It never does or approves a step.",
+  about: "Work learned this from your team's last tasks. It never does or approves a step.",
+  /** The same where coding agents work from Work (WORK_KEYS_ENABLED). */
+  aboutAgents: "Work learned this from your team's last tasks, and your coding agents read it too. It never does or approves a step.",
   /** Under a step only its branch's checks show on. */
   checks: "Checks that run only there",
   logOnly: "This copy doesn't follow pull requests, so this comes from the Log's steps alone.",
@@ -109,7 +119,7 @@ const FIX: Partial<Record<ShipGithubWhy, string>> = {
   classic: DELIVERY_WORDS.classic,
   not_installed: DELIVERY_WORDS.notInstalled,
   app_missing: DELIVERY_WORDS.appMissing,
-  permission: DELIVERY_WORDS.waitingForGitHub,
+  permission: permissionLine(null),
 };
 
 /** "from the last 11 tasks": how much of the team's work a path was learned from. */

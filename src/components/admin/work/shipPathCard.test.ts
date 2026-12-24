@@ -22,7 +22,7 @@ const site: RepoShips = {
   path: shipPath([1, 2].map((n) => task(n, [logged({ kind: "published", where: "npm", at: at(n) })])))!,
   followed: false,
 };
-const draw = (repos: RepoShips[], more = 0) => renderToStaticMarkup(createElement(ShipPathCard, { card: { repos, more }, timeZone: "Europe/London" }));
+const draw = (repos: RepoShips[], more = 0, agents = true) => renderToStaticMarkup(createElement(ShipPathCard, { card: { repos, more, agents }, timeZone: "Europe/London" }));
 /** The words a person reads, one space between. */
 const text = (html: string) => html.replace(/<svg.*?<\/svg>/g, "").replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
 
@@ -54,6 +54,10 @@ describe("the How you ship card", () => {
     expect(said).toContain("Lumen-Example/site · from the last 2 tasks 1 Publishing to npm not said 2 of 2 tasks This copy doesn't follow pull requests, so this comes from the Log's steps alone.");
     expect(said.endsWith("2 more repos aren't shown here.")).toBe(true);
     expect(text(draw([notes], 1))).toContain("1 more repo isn't shown here.");
+  });
+
+  it("says coding agents read it only where they work from Work", () => {
+    expect(text(draw([notes], 0, false))).toContain("How you ship Work learned this from your team's last tasks. It never does or approves a step.");
   });
 
   it("draws a long branch or place as text, never as markup", () => {

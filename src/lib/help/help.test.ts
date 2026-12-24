@@ -3760,12 +3760,12 @@ describe("How you ship (WORK_SHIP_PATH_ENABLED, Work task 63)", () => {
     const text = md("work", { workShipPath: true, ...over });
     return text.slice(text.indexOf(`## ${SHIP_COPY.title}`), text.indexOf("## Check it worked"));
   };
-  const NEXT = nextShipWords({ kind: "promoted", where: "main", head: "dev", here: false, seen: 9, of: 11, who: "person", waitHours: 5, checks: [] });
+  const NEXT = nextShipWords({ kind: "promoted", where: "main", head: "dev", here: false, seen: 9, of: 11, who: "person", waitHours: 5, checks: [] }, "25 Nov");
   const LOGGED = '"Deployed to production, by an agent"';
 
   it("says what the card shows, what agents read and that a step can be left out, only with the switch on", () => {
     const words: Record<string, string[]> = {
-      work: [`**${SHIP_COPY.title}**, above Today`, `the last ${SHIP_LIMITS.tasks} tasks`, "**Promotion from dev to main**", "9 of 11 tasks", '"median 26 hours from merge to users"', `"${NEXT}"`, LOGGED, "Work can't learn that step", SHIP_LATE, SHIP_MISSING, SHIP_COPY.gitlab, SHIP_COPY.logOnly],
+      work: [`**${SHIP_COPY.title}**, above Today`, `the last ${SHIP_LIMITS.tasks} tasks`, "**Promotion from dev to main**", "9 of 11 tasks", '"median 26 hours from merge to users"', `"${NEXT}"`, LOGGED, "until its workstream is done", "Work can't learn that step", "fewer than half of its tasks say who", SHIP_LATE, SHIP_MISSING, SHIP_COPY.gitlab, SHIP_COPY.logOnly],
       "work-keys": [`"${NEXT}"`, `"${SHIP_AGENT_NOTE}"`, LOGGED, "Work can't learn that step"],
       "weekly-retro": ["the middle time from a merge to your users, and how many of the steps people take"],
       "connected-accounts": ["to learn the steps your code takes to your users"],

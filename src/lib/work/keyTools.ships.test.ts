@@ -21,7 +21,8 @@ import { typedLinkKey, type TypedLink, type WorkTask } from "./types";
 type Body = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const PR: TypedLink = { kind: "pull_request", provider: "github", repo: REPO, number: 251 };
 const LINKED = "Pull request 251 is linked. A person reviews and merges it. Log what's left.";
-const NEXT = "Pull request 251 is merged. This team's next step, seen on 10 of 10 tasks: a promotion from dev to main. A person merges it. Log what's left.";
+const NEXT = "Pull request 251 is merged. This team's next step, seen on 10 of 10 tasks: a promotion from dev to main. A person merges it. Check it hasn't happened yet: Work last read GitHub on 7 Nov. Log what's left.";
+const JUST_MERGED = "Pull request 251 is merged. Log what's left.";
 const MERGED = "2026-11-26T12:00:00.000Z";
 let w: World;
 let t: WorkTask;
@@ -102,7 +103,7 @@ describe("get_task's next after a merge", () => {
     expect((await run("get_task", { ref: t.ref })).next).toBe("Pull request 251 is merged. This team's next step, seen on 10 of 10 tasks: the code in this copy of YouGrow. Work sees when it gets here. Log what's left.");
   });
 
-  it("stays as it was while the pull request is open, with no path learned, and with the switch off", async () => {
+  it("stays as it was while the pull request is open and with the switch off, and with no path learned says only that it merged", async () => {
     await learned();
     await read("open");
     expect(await everywhere()).toEqual([LINKED, LINKED, LINKED]);
@@ -111,7 +112,7 @@ describe("get_task's next after a merge", () => {
     expect(await everywhere()).toEqual([LINKED, LINKED, LINKED]);
     vi.stubEnv("WORK_SHIP_PATH_ENABLED", "true");
     await learned(REPO, { path: null });
-    expect(await everywhere()).toEqual([LINKED, LINKED, LINKED]);
+    expect(await everywhere()).toEqual([JUST_MERGED, JUST_MERGED, JUST_MERGED]);
   });
 
   it("says where a merge was read when only the Log knows of it", async () => {
@@ -120,7 +121,7 @@ describe("get_task's next after a merge", () => {
     await learned(REPO, { tasks: [1, 2, 3].map((n) => task(n, steps(n))) });
     expect((await run("get_task", { ref: t.ref })).next).toBe(LINKED);
     await run("add_log_entry", { ref: t.ref, workstream: "Export notes", state: "done", step: "merged", where: "dev", by: "person" });
-    expect((await run("get_task", { ref: t.ref })).next).toMatch(/^The Log says this task's pull request merged\. This team's next step, seen on 3 of 3 tasks: a promotion to main\. A person merges it\. Log what's left\.$/);
+    expect((await run("get_task", { ref: t.ref })).next).toMatch(/^The Log says this task's pull request merged\. This team's next step, seen on 3 of 3 tasks: a promotion to main\. A person merges it\. Check it hasn't happened yet\. Log what's left\.$/);
   });
 });
 

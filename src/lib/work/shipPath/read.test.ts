@@ -174,22 +174,26 @@ describe("where a task's pull requests are", () => {
 });
 
 describe("what comes next for a merged task", () => {
-  const next = async (task: WorkTask, deps = w.deps) => mergedNextFor(await w.scope(PEOPLE.nina), task, deps);
-  const PROMOTE = "This team's next step, seen on 10 of 10 tasks: a promotion from dev to main. A person merges it.";
+  const next = async (task: WorkTask, deps = w.deps) => mergedNextFor(await w.scope(PEOPLE.nina), task, "Europe/London", deps);
+  const PROMOTE = "This team's next step, seen on 10 of 10 tasks: a promotion from dev to main. A person merges it. Check it hasn't happened yet";
+  /** Merged, with nothing to name after it. */
+  const MERGED = { pullRequest: 5, words: null };
 
-  it("is the step its team usually takes after a merge", async () => {
+  it("is the step its team usually takes after a merge, and for a promotion the day Work last looked for one", async () => {
     await put(storedPath());
-    expect(await next(await withPulls([5]))).toEqual({ pullRequest: 5, words: PROMOTE });
+    expect(await next(await withPulls([5]))).toEqual({ pullRequest: 5, words: `${PROMOTE}: Work last read GitHub on 7 Nov.` });
+    await put(storedPath({ github: { readAt: null, why: "error", triedAt: at(130) } }));
+    expect(await next(await withPulls([5]))).toEqual({ pullRequest: 5, words: `${PROMOTE}.` });
   });
 
-  it("moves on as the task does: its code here, its switch, then nothing", async () => {
+  it("moves on as the task does: its code here, its switch, then only that it merged", async () => {
     await put(storedPath());
     const arrived: Partial<DeliveryPr> = { here: { state: "here", since: at(125), comparedWith: "b".repeat(40) } };
     const links: TypedLink[] = [link(5), { kind: "switch", name: "EXPORT_ENABLED" }];
     const withSwitch = await add({ typedLinks: links, delivery: delivery([line(link(5), arrived)], { step: "in_this_copy" }) });
     expect((await next(withSwitch))!.words).toContain("its switch on in this copy of YouGrow. A person turns it on.");
     const done = await add({ typedLinks: links, delivery: delivery([line(link(5), arrived)], { step: "on_for_users" }) });
-    expect(await next(done)).toBeNull();
+    expect(await next(done)).toEqual(MERGED);
   });
 
   it("counts what the Log says since, read live, and the promotions GitHub showed in its last read", async () => {
@@ -215,31 +219,34 @@ describe("what comes next for a merged task", () => {
     expect(await next(task)).toBeNull();
   });
 
-  it("is nothing with no path, another repo's path, a brand without the repo, or the switch off", async () => {
+  it("is only that it merged with no path, another repo's path or a brand without the repo, and nothing with the switch off", async () => {
     const task = await withPulls([5]);
-    expect(await next(task)).toBeNull();
+    expect(await next(task)).toEqual(MERGED);
     await put(storedPath({ repo: SITE.repo }));
-    expect(await next(task)).toBeNull();
+    expect(await next(task)).toEqual(MERGED);
     await put(storedPath());
-    expect(await mergedNextFor(await w.scope(PEOPLE.leo), { ...task, brandId: LUMEN_EU }, w.deps)).toBeNull();
+    expect(await mergedNextFor(await w.scope(PEOPLE.leo), { ...task, brandId: LUMEN_EU }, "Europe/London", w.deps)).toEqual(MERGED);
     vi.stubEnv("WORK_SHIP_PATH_ENABLED", "false");
     expect(await next(task)).toBeNull();
   });
 
-  it("reads nothing for a task still in review, and gives nothing when the Log doesn't answer", async () => {
+  it("reads nothing for a task still in review, and names no step when the Log doesn't answer", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     await put(storedPath());
     const task = await withPulls([5]);
     const down = { ...w.deps, regionDb: () => failingFirestore(w.us, { collections: [WORK_LOG] }) };
+    expect(await next(task, down)).toEqual(MERGED);
+    vi.stubEnv("WORK_DELIVERY_ENABLED", "false");
     expect(await next(task, down)).toBeNull();
+    vi.stubEnv("WORK_DELIVERY_ENABLED", "true");
     const none = { ...w.deps, regionDb: () => failingFirestore(w.us, { collections: [WORK_LOG, WORK_SHIP_PATHS] }) };
     expect(await next(await withPulls([6, { state: "open", mergedAt: null }]), none)).toBeNull();
-    expect(console.warn).toHaveBeenCalledTimes(1);
+    expect(console.warn).toHaveBeenCalledTimes(2);
   });
 
   it("reads the path in every region, and one that doesn't answer says nothing", async () => {
     await put(storedPath({ region: "eu" }));
     const deps = { ...w.deps, regionDb: (r: Region) => (r === "asia" ? failingFirestore(w.asia, { collections: [WORK_SHIP_PATHS] }) : w.dbOf(r)) };
-    expect((await next(await withPulls([5]), deps))!.words).toBe(PROMOTE);
+    expect((await next(await withPulls([5]), deps))!.words).toBe(`${PROMOTE}.`);
   });
 });

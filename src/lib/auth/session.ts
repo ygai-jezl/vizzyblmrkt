@@ -25,7 +25,7 @@ import {
  * carry the HOME tenant_id, region, and role, which become the base
  * TenantContext. The session lives in an HttpOnly cookie (never exposed to JS).
  *
- * Brand switching layers an `active_tenant` cookie on top: getAdminContext()
+ * Brand switching layers an active brand cookie on top: getAdminContext()
  * re-authorizes that candidate against `tenant_users` membership and overrides
  * the context. The ONLY Firestore read in this layer happens there, and ONLY
  * when that cookie is present and differs from the home tenant — an unswitched
@@ -37,11 +37,30 @@ import {
  * one-door test (./oneDoor.test.ts) fails if code outside src/lib/auth verifies a token,
  * makes or checks a session cookie, sets claims, revokes or deletes an Auth user.
  */
-const SESSION_COOKIE = "__session";
-const ACTIVE_TENANT_COOKIE = "active_tenant";
-/** Whose brand a Sign in again kept: the account id that signed out. See destroySession. */
-const BRAND_KEPT_FOR_COOKIE = "brand_kept_for";
 const SESSION_TTL_MS = 5 * 24 * 60 * 60 * 1000; // 5 days
+
+/**
+ * The admin cookies' names (ADR-0052). Browsers keep a `__Host-` name for the exact host that set
+ * it, so a page on a subdomain (a brand's own page) can't plant one here. They ask for Secure in
+ * return, so a local run, which is http, uses the `plain` names.
+ *
+ * TEMPORARY: `plain` is also what production used before, and is still read there when the
+ * `__Host-` one is missing, so nobody is signed out or loses their brand by the change. A subdomain
+ * can set a plain name, so production must stop reading them before any brand's page is served on a
+ * subdomain, and no sooner than SESSION_TTL_MS after this reached production (Work task 28).
+ *
+ * Read, write and clear them only through readCookie, writeCookie and dropCookie.
+ */
+interface AdminCookie {
+  host: `__Host-${string}`;
+  plain: string;
+}
+const SESSION_COOKIE: AdminCookie = { host: "__Host-session", plain: "__session" };
+const ACTIVE_TENANT_COOKIE: AdminCookie = { host: "__Host-active_tenant", plain: "active_tenant" };
+/** Whose brand a Sign in again kept: the account id that signed out. See destroySession. */
+const BRAND_KEPT_FOR_COOKIE: AdminCookie = { host: "__Host-brand_kept_for", plain: "brand_kept_for" };
+
+type CookieJar = Awaited<ReturnType<typeof cookies>>;
 
 export type AdminAccess =
   | "ready"
@@ -250,15 +269,33 @@ export async function revokeAllSessions(uid: string): Promise<void> {
   await adminAuth().revokeRefreshTokens(uid);
 }
 
-/** The flags every admin cookie carries, the session cookie's. */
-function adminCookieOptions() {
-  return {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax" as const,
-    maxAge: SESSION_TTL_MS / 1000,
-    path: "/",
-  };
+/** Whether this server is behind https, where cookies are Secure and can have `__Host-` names. */
+const isSecure = () => process.env.NODE_ENV === "production";
+
+/** The flags every admin cookie carries. With no `domain`: a `__Host-` name is refused with one. */
+function adminCookieFlags() {
+  return { httpOnly: true, secure: isSecure(), sameSite: "lax" as const, path: "/" };
+}
+
+function readCookie(jar: CookieJar, c: AdminCookie): string | undefined {
+  const plain = () => jar.get(c.plain)?.value;
+  return isSecure() ? (jar.get(c.host)?.value ?? plain()) : plain();
+}
+
+/** Set a cookie for SESSION_TTL_MS. In production the plain one goes, so it can't come back later. */
+function writeCookie(jar: CookieJar, c: AdminCookie, value: string): void {
+  jar.set(isSecure() ? c.host : c.plain, value, { ...adminCookieFlags(), maxAge: SESSION_TTL_MS / 1000 });
+  if (isSecure()) jar.delete(c.plain);
+}
+
+/**
+ * Clear a cookie under both names. `jar.delete(name)` alone sends no Secure, and a browser ignores
+ * that for a `__Host-` name: the cookie would stay, and the person would still be signed in. So the
+ * flags go too, without maxAge, which would win over the past date that does the clearing.
+ */
+function dropCookie(jar: CookieJar, c: AdminCookie): void {
+  if (isSecure()) jar.delete({ name: c.host, ...adminCookieFlags() });
+  jar.delete(c.plain);
 }
 
 /**
@@ -268,24 +305,24 @@ function adminCookieOptions() {
  */
 export async function createSession(idToken: string): Promise<void> {
   const jar = await cookies();
-  const keptFor = jar.get(BRAND_KEPT_FOR_COOKIE)?.value;
+  const keptFor = readCookie(jar, BRAND_KEPT_FOR_COOKIE);
   if (keptFor !== undefined) {
     const uid = await adminAuth()
       .verifyIdToken(idToken)
       .then((d) => d.uid, () => null);
     if (uid === null || uid !== keptFor) {
       // Not the account that kept it: drop both now, which is safe even if this sign in fails.
-      jar.delete(ACTIVE_TENANT_COOKIE);
-      jar.delete(BRAND_KEPT_FOR_COOKIE);
+      dropCookie(jar, ACTIVE_TENANT_COOKIE);
+      dropCookie(jar, BRAND_KEPT_FOR_COOKIE);
     }
   }
   const cookie = await adminAuth().createSessionCookie(idToken, {
     expiresIn: SESSION_TTL_MS,
   });
-  jar.set(SESSION_COOKIE, cookie, adminCookieOptions());
+  writeCookie(jar, SESSION_COOKIE, cookie);
   // The same account is signed in again: the brand is theirs now. Only now, so a sign in that
   // failed above still ties the kept brand to its account for the next try.
-  if (keptFor !== undefined) jar.delete(BRAND_KEPT_FOR_COOKIE);
+  if (keptFor !== undefined) dropCookie(jar, BRAND_KEPT_FOR_COOKIE);
 }
 
 /**
@@ -296,16 +333,16 @@ export async function createSession(idToken: string): Promise<void> {
  */
 export async function destroySession(o: { keepBrandFor?: string } = {}): Promise<void> {
   const jar = await cookies();
-  jar.delete(SESSION_COOKIE);
-  const active = jar.get(ACTIVE_TENANT_COOKIE)?.value;
+  dropCookie(jar, SESSION_COOKIE);
+  const active = readCookie(jar, ACTIVE_TENANT_COOKIE);
   if (o.keepBrandFor && active) {
     // A fresh life for both, so the brand can't lapse between signing out and back in.
-    jar.set(ACTIVE_TENANT_COOKIE, active, adminCookieOptions());
-    jar.set(BRAND_KEPT_FOR_COOKIE, o.keepBrandFor, adminCookieOptions());
+    writeCookie(jar, ACTIVE_TENANT_COOKIE, active);
+    writeCookie(jar, BRAND_KEPT_FOR_COOKIE, o.keepBrandFor);
     return;
   }
-  jar.delete(ACTIVE_TENANT_COOKIE);
-  jar.delete(BRAND_KEPT_FOR_COOKIE);
+  dropCookie(jar, ACTIVE_TENANT_COOKIE);
+  dropCookie(jar, BRAND_KEPT_FOR_COOKIE);
 }
 
 /**
@@ -315,12 +352,11 @@ export async function destroySession(o: { keepBrandFor?: string } = {}): Promise
  * setting it can never grant access the user doesn't already have.
  */
 export async function setActiveTenantCookie(tenantId: string): Promise<void> {
-  const jar = await cookies();
-  jar.set(ACTIVE_TENANT_COOKIE, tenantId, adminCookieOptions());
+  writeCookie(await cookies(), ACTIVE_TENANT_COOKIE, tenantId);
 }
 
 export async function clearActiveTenantCookie(): Promise<void> {
-  (await cookies()).delete(ACTIVE_TENANT_COOKIE);
+  dropCookie(await cookies(), ACTIVE_TENANT_COOKIE);
 }
 
 /**
@@ -330,8 +366,7 @@ export async function clearActiveTenantCookie(): Promise<void> {
  * Most code wants getAdminContext() (the effective, post-override context).
  */
 export async function getHomeAdminContext(): Promise<TenantContext | null> {
-  const jar = await cookies();
-  const session = jar.get(SESSION_COOKIE)?.value;
+  const session = readCookie(await cookies(), SESSION_COOKIE);
   if (!session) return null;
   try {
     const decoded = await adminAuth().verifySessionCookie(session, true);
@@ -356,8 +391,7 @@ export async function getHomeAdminContext(): Promise<TenantContext | null> {
  * 10 minutes (K's Work slice, plan decision 6), since a key can last a year against a 5 day session.
  */
 export async function sessionSignedInAt(): Promise<{ userId: string; at: Date } | null> {
-  const jar = await cookies();
-  const session = jar.get(SESSION_COOKIE)?.value;
+  const session = readCookie(await cookies(), SESSION_COOKIE);
   if (!session) return null;
   try {
     const decoded = await adminAuth().verifySessionCookie(session, true);
@@ -380,8 +414,7 @@ export async function sessionSignedInAt(): Promise<{ userId: string; at: Date } 
 export async function adminContextForBrand(
   brandId: string | null,
 ): Promise<{ home: TenantContext; ctx: TenantContext | null; signedInAt: Date } | null> {
-  const jar = await cookies();
-  const session = jar.get(SESSION_COOKIE)?.value;
+  const session = readCookie(await cookies(), SESSION_COOKIE);
   if (!session) return null;
   let home: TenantContext;
   let signedInAt: Date;
@@ -421,7 +454,7 @@ export async function getAdminContextWithHome(): Promise<
 > {
   const home = await getHomeAdminContext();
   if (!home) return null;
-  const active = (await cookies()).get(ACTIVE_TENANT_COOKIE)?.value;
+  const active = readCookie(await cookies(), ACTIVE_TENANT_COOKIE);
   // resolveActiveTenant returns `home` cleanly when there's no cookie / it names
   // the home tenant (no read) and on a benign mismatch (revoked membership,
   // suspended, deleted). It only THROWS on a genuine registry error — which, by

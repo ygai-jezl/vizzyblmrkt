@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { parseSSE } from "./streamTypes";
 import { type ChatMode, DEFAULT_CHAT_MODE } from "./chatModes";
 import { asCard, withCard, type CanvasCardData } from "./cardData";
-import { connectorSourceOf, withSource } from "./sourceData";
+import { connectorSourceOf, withSkills, withSource } from "./sourceData";
+import type { BrandSkillUsed } from "@/lib/types/brandSkill";
 
 export type { CanvasCardData } from "./cardData";
 
@@ -27,6 +28,8 @@ export interface ChatExchange {
   artifacts?: CanvasCardData[];
   /** The connectors this answer read, by id ("<id>:collected" for get_connected_numbers), for its source line. */
   sources?: string[];
+  /** The brand's skills this answer used (BRAND_SKILLS_ENABLED). */
+  skills?: BrandSkillUsed[];
 }
 
 export interface DashboardChatOptions {
@@ -194,6 +197,9 @@ export function useDashboardChat(options: DashboardChatOptions = {}): UseDashboa
                 }
                 break;
               }
+              case "skills":
+                setExchange((prev) => withSkills(prev, event.skills));
+                break;
               case "done":
                 if (event.sessionId) setSessionId(event.sessionId);
                 setExchange((prev) => {

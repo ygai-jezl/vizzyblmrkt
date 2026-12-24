@@ -1487,11 +1487,10 @@ How the brand does one job, written by its team or brought from another assistan
 - Stores:
   - `brand_skills`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
   - `brand_skill_versions`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
-  - `brand_skill_uses`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One row per skill per Vizzy answer: the skill, its version, the whole answer's time and tokens, and Not for this; no words and no person.
+  - `brand_skill_uses`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One row per skill per Vizzy answer: the skill, its version, the whole answer's time and tokens, and Not for this; no words and no person, kept with no end date, after the skill is removed too.
   - `brand/{tenantId}/skills/{skillId}/{file}`, Cloud Storage, in `src/lib/tenant/brandSkillStore.ts`. Files that came with a skill, scripts included, kept as they came, never run and read only on the server; residency gap: one EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
 - Erase:
   - `removeSkill` in `src/lib/brandSkills/store.ts`, on removing the record (the skill's files, then the skill with every version in one transaction)
-  - `keepSkillUses` in `src/lib/brandSkills/uses.ts`, on retention (each use goes 180 days after the answer, through the time to live on ttlAt, once infra/lifecycle/setup.sh's ttl step has been run)
 - Export: none. The brand's own work, with no one's personal data.
 - Search: none. A skill is picked by its name and when to use it, never found by search.
 - Numbers: none. No numbers an agent reads.

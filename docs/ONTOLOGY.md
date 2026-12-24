@@ -4,7 +4,7 @@ Generated from `src/lib/ontology/registry.ts` and `src/lib/loops/registry.ts`. D
 
 Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
 
-132 types: 114 built and 18 planned.
+133 types: 115 built and 18 planned.
 
 On rows, `personId` means the `ct_` id of a person record (`src/lib/ontology/person.ts`). Events share one envelope (`src/lib/ontology/events.ts`).
 
@@ -1476,6 +1476,22 @@ A first hand note from the brand's team about what they have seen, or an open qu
 - Search: `note`, `question`
 - Numbers: none. No numbers an agent reads.
 - Made by: `brand_notes`, `seen_notes`, `notes_rest` (see Learning)
+
+### Brand skill (`brand_skill`)
+
+How the brand does one job, written by its team: a name, when to use it, the jobs it is for and instructions. An admin turns one version on. Every version is kept unchanged, and going back copies an old one as the newest.
+
+- Status: built
+- Home: the brand's region
+- Personal: no
+- Stores:
+  - `brand_skills`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `brand_skill_versions`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+- Erase:
+  - `removeSkill` in `src/lib/brandSkills/store.ts`, on removing the record (the skill with every version, in one transaction)
+- Export: none. The brand's own work, with no one's personal data.
+- Search: none. A skill is picked by its name and when to use it, never found by search.
+- Numbers: none. No numbers an agent reads.
 
 ### What the autopilot learned (`learned`)
 

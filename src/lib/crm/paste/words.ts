@@ -228,6 +228,31 @@ export function companyPastedLine(day: string, source: string | null): string {
   return `Added from a pasted list on ${day}.${source ? ` Where it's from: ${source}.` : ""}`;
 }
 
+/** A company's detail, for one a connected tool found: "Added from Fund Finder on 26 Nov 2026." `source` names the tool and the day. */
+export function companyFoundLine(source: string): string {
+  return `Added from ${source}.`;
+}
+
+/** A card of firms a connected tool found (readToolFirms): what the sheet and Review say of it. */
+export const PASTE_TOOL_WORDS = {
+  itemTitle: "Firms you found, ready to add",
+  cardNote: "Nothing is in Companies until an admin adds them.",
+} as const;
+
+/** What Vizzy relays once it made one: "2 firms are on one card, ready to add. ..." */
+export const toolAgentSummary = (firms: number) =>
+  `${plural(firms, "firm is", "firms are")} on one card, ready to add. Nothing is in Companies until an admin opens it and adds ${firms === 1 ? "it" : "them"}. It waits in Review for 7 days.`;
+
+/** The sheet's title over firms a tool found: "2 firms to add, from Fund Finder on 24 Dec 2026". */
+export const toolCardTitle = (firms: number, source: string) => `${plural(firms, "firm", "firms")} to add, from ${source}`;
+
+/** The last screen's first line for a tool's firms: "Added 2 companies." */
+export const toolAddedTitle = (companies: number) => `Added ${plural(companies, "company", "companies")}.`;
+
+/** After the add, which a tool's firms get instead of the timeline line: a firm has none. */
+export const toolAddedLine = (companies: number, source: string) =>
+  `${companies === 1 ? "It is in Companies, saying" : "They are in Companies, each saying"} it came from ${source}.`;
+
 /** Remove company, for a company with no people (an admin, while paste is on). */
 export const COMPANY_REMOVE = {
   button: "Remove company",
@@ -396,6 +421,15 @@ export const ALL_PASTE_STRINGS: readonly string[] = [
   ...Object.values(PASTE_CARD),
   ...Object.values(PASTE_REVIEW),
   ...Object.values(PASTE_TIMELINE),
+  ...Object.values(PASTE_TOOL_WORDS),
+  toolAgentSummary(1),
+  toolAgentSummary(2),
+  toolCardTitle(2, "Fund Finder on 24 Dec 2026"),
+  toolAddedTitle(1),
+  toolAddedTitle(2),
+  toolAddedLine(1, "Fund Finder on 24 Dec 2026"),
+  toolAddedLine(2, "Fund Finder on 24 Dec 2026"),
+  companyFoundLine("Fund Finder on 24 Dec 2026"),
   ...Object.values(COMPANY_REMOVE),
   boardStageHint("Stage"),
   ...Object.values(PASTE_BOARD_WORDS),

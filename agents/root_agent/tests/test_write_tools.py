@@ -77,6 +77,7 @@ WRITERS = {
     "answer_raise_faq": "It shows as drafted by Vizzy until the founder changes it.",
     "investor_fields_propose": "Never use it to record consent.",
     "shortlist_propose": "Nobody is added until an admin adds them.",
+    "find_investors": "Nothing is in Companies until an admin adds the card.",
     "room_propose": "Nothing changes until someone on your team confirms it",
     "answer_raise_application": "YouGrow never submits anything.",
 }

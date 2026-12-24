@@ -1,7 +1,19 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { PASTE_BOARD_WORDS, PASTE_KEEP_WORDS, PASTE_MESSAGES, PASTE_WORDS, addWords, fromReview, timelineDetail } from "@/lib/crm/paste/words";
+import {
+  PASTE_BOARD_WORDS,
+  PASTE_KEEP_WORDS,
+  PASTE_MESSAGES,
+  PASTE_WORDS,
+  addWords,
+  fromReview,
+  timelineDetail,
+  toolAddedLine,
+  toolAddedTitle,
+  toolCardTitle,
+} from "@/lib/crm/paste/words";
+import { FIND_WORDS, NEXT_LINE } from "@/lib/raise/find/words";
 import type { BoardChoice } from "@/lib/crm/paste/board";
 import { PasteKeepPreview } from "./PasteKeepPreview";
 import { PasteWorking } from "./PasteWorking";
@@ -45,6 +57,9 @@ import {
  * rows left out aren't kept, so it says only how many there were. `openPublicList` opens Start
  * from a public list, as a board with no investors yet does. `onAdded` runs once people were
  * added, when the sheet closes, so the lists behind it reload.
+ *
+ * A list a connected tool made (view.tool, src/lib/raise/find/) is the same card under its own title,
+ * and its last screen says where the firms went and what comes next: `onNext` opens it.
  */
 
 type Phase = "box" | "reading" | "loading" | "preview" | "nothing" | "adding" | "done";
@@ -58,6 +73,8 @@ export function PasteListSheet({
   open,
   onClose,
   onAdded,
+  onNext,
+  notice = null,
   batchId = null,
   openPublicList = false,
   target = null,
@@ -69,6 +86,10 @@ export function PasteListSheet({
   open: boolean;
   onClose: () => void;
   onAdded?: () => void;
+  /** After adding firms a tool found: Open Companies, or Paste a list. Without it the last screen has only Done. */
+  onNext?: (next: "companies" | "paste") => void;
+  /** Said over the list it opens on: firms ticked that the tool no longer gives. */
+  notice?: string | null;
   /** A waiting list to open on, by its id (?paste=). */
   batchId?: string | null;
   /** Open Start from a public list under the box. */
@@ -140,13 +161,14 @@ export function PasteListSheet({
     setError(null);
   };
 
-  const close = () => {
+  const leave = (then: () => void) => {
     if (added.current) onAdded?.();
     added.current = false;
     startAgain();
     setSource("");
-    onClose();
+    then();
   };
+  const close = () => leave(onClose);
 
   async function read(e: FormEvent) {
     e.preventDefault();
@@ -208,10 +230,13 @@ export function PasteListSheet({
 
   const busy = phase === "reading" || phase === "adding" || dismissing;
 
+  const title = !view?.tool ? PASTE_WORDS.title : phase === "done" ? FIND_WORDS.button : toolCardTitle(view.counts.companies, view.source);
+
   return (
-    <Modal open={open} onClose={close} title={PASTE_WORDS.title} wide>
+    <Modal open={open} onClose={close} title={title} wide>
       <div className="space-y-4 text-sm">
         {error ? <Banner tone="err">{error}</Banner> : null}
+        {notice && phase === "preview" ? <Banner tone="info">{notice}</Banner> : null}
         {phase === "loading" ? (
           <p className="text-neutral-500">Loading…</p>
         ) : phase === "box" || phase === "reading" ? (
@@ -307,6 +332,8 @@ export function PasteListSheet({
             <SkippedList skipped={skipped ?? []} keep={keepAll} />
             <Button onClick={startAgain}>{PASTE_WORDS.pasteAgain}</Button>
           </div>
+        ) : phase === "done" && result && view?.tool ? (
+          <ToolDone result={result} source={view.source} onDone={close} onNext={onNext ? (next) => leave(() => onNext(next)) : undefined} />
         ) : phase === "done" && result ? (
           <PasteDone result={result} onDone={close} />
         ) : view?.keep ? (
@@ -367,8 +394,12 @@ export function PastePreview({
   return (
     <div className="space-y-4">
       <div className="space-y-1">
-        <p className="font-medium">{viewSummary(view)}</p>
-        <p className="text-xs text-neutral-500">{timelineDetail(null, view.source)}</p>
+        {view.tool ? null : (
+          <>
+            <p className="font-medium">{viewSummary(view)}</p>
+            <p className="text-xs text-neutral-500">{timelineDetail(null, view.source)}</p>
+          </>
+        )}
         {view.list ? (
           <p className="text-xs text-neutral-600 dark:text-neutral-400">
             {pasteJoinsLine(view.list.name ?? "the list", view.list.stageName, view.list.existing)} {LIST_MESSAGES.consent}
@@ -434,6 +465,50 @@ export function PastePreview({
         <span className="text-xs text-neutral-500">{PASTE_WORDS.waits}</span>
       </div>
       {adding ? <PasteWorking phase="adding" counts={{ people: view.counts.people, companies: view.counts.companies }} noun="company" /> : null}
+    </div>
+  );
+}
+
+/**
+ * After adding firms a tool found: where they went, and that the board shows people, so a person at
+ * each firm comes next. Without it the board would look as if nothing happened. Exported for its test.
+ */
+export function ToolDone({
+  result,
+  source,
+  onDone,
+  onNext,
+}: {
+  result: Pick<AddAnswer, "added" | "already" | "fieldsNotSaved" | "keep">;
+  source: string;
+  onDone: () => void;
+  onNext?: (next: "companies" | "paste") => void;
+}) {
+  const n = result.added.companies;
+  const [, ...rest] = addedLines(result);
+  return (
+    <div className="space-y-3">
+      <Banner tone="ok">{n ? `${toolAddedTitle(n)} ${toolAddedLine(n, source)}` : toolAddedTitle(n)}</Banner>
+      {rest.map((line) => (
+        <p key={line} className="text-xs text-neutral-600 dark:text-neutral-400">
+          {line}
+        </p>
+      ))}
+      <p>{NEXT_LINE}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        {onNext ? (
+          <>
+            <Button tone="primary" onClick={() => onNext("companies")}>
+              {FIND_WORDS.openCompanies}
+            </Button>
+            <Button onClick={() => onNext("paste")}>{FIND_WORDS.pasteAList}</Button>
+          </>
+        ) : (
+          <Button tone="primary" onClick={onDone}>
+            {PASTE_WORDS.done}
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

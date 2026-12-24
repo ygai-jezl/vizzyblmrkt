@@ -1,0 +1,186 @@
+import { z } from "zod";
+import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
+import { NO_AGENT_GRANT } from "@/lib/connectors/agentApi";
+import type { ConnectorActor } from "@/lib/connectors/grants";
+import { getForActor } from "@/lib/connectors/service";
+import { pasteHref } from "@/lib/crm/paste/review";
+import { firmDomain } from "@/lib/crm/paste/rows";
+import { cardStats, PASTE_CARD, PASTE_TOOL_WORDS, toolAgentSummary } from "@/lib/crm/paste/words";
+import { isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
+import type { TenantContext } from "@/lib/tenant";
+import { searchedTooMuch } from "./admin";
+import { PICK_MAX, readFindState, reviewInvestors, searchInvestors, type FindAnswer, type FindAsk, type FindChoice, type FindDeps, type FindTool, type NotPickable } from "./find";
+import { isFindInvestorsEnabled } from "./flags";
+import { CLOSED_MONTHS, cantFilterLine, closedOption, FIND_AGENT, FIND_WORDS, findErrorText, goneLine, noChoiceLine, noPlaceLine, noToolLine, showingLine, unnamedLine, usageLine } from "./words";
+
+/**
+ * Vizzy's find_investors (/api/agent/raise/investors): the panel's search for an admin who asks in
+ * chat, and the same card from the firms they name. The brand and the person come from the signed
+ * canvas token in `X-Canvas-Context`, never the request, and Vizzy searches only a connection an
+ * admin let it read.
+ *
+ * - Filters come in words and are matched here to the tool's own choices. One that matches nothing is
+ *   turned down with the choices, before any search, so a guess never uses a read.
+ * - The card's rows come from the tool's answer, searched again here. Vizzy names firms by domain only.
+ * - Vizzy never adds a firm: an admin adds the card.
+ */
+
+export type ApiResult = { status: number; body: Record<string, unknown> };
+
+export async function findAgentGate(req: Request, deps: Pick<FindDeps, "db"> = {}): Promise<{ ok: true; ctx: TenantContext } | { ok: false; result: ApiResult }> {
+  const no = (status: number, error: string, message?: string) => ({ ok: false as const, result: { status, body: { ok: false, error, ...(message ? { message } : {}) } } });
+  if (!isFindInvestorsEnabled() || !isVizzyRaiseEnabled()) return no(503, "unavailable");
+  if (!isCanvasAuthConfigured()) return no(503, "canvas_auth_unconfigured");
+  const verified = verifyCanvasContext(req.headers.get("x-canvas-context") ?? "");
+  if (!verified.ok) return no(401, "unauthorized");
+  const ctx = tenantContextFromCanvasToken(verified.claims);
+  if (ctx.role !== "admin") return no(403, "forbidden", FIND_AGENT.notYours);
+  if (await searchedTooMuch(ctx, deps.db)) return no(429, "rate_limited", findErrorText({ error: "rate_limited" }));
+  return { ok: true, ctx };
+}
+
+const Said = z.string().trim().min(1).max(80);
+export const FindAgentBody = z
+  .object({
+    stage: Said.optional(),
+    sector: Said.optional(),
+    /** A country's or a region's name. */
+    place: Said.optional(),
+    closedMonths: z.number().int().min(1).max(120).optional(),
+    /** The tool to search with, by name, when more than one is connected. */
+    tool: Said.optional(),
+    /** The firms to put on the card, by domain: with it, a card is made and nothing else comes back. */
+    add: z.array(z.string().trim().min(3).max(300)).min(1).max(PICK_MAX).optional(),
+  })
+  .strict();
+type Asked = z.infer<typeof FindAgentBody>;
+
+/** Letters and digits only, so "pre-seed", "Pre Seed" and "pre_seed" are one. */
+const plain = (s: string) =>
+  s
+    .normalize("NFKD")
+    .replace(/&/g, "and")
+    .replace(/[^\p{L}\p{N}]+/gu, "")
+    .toLowerCase();
+const byLabel = (of: readonly FindChoice[], said: string) => of.find((c) => plain(c.label) === plain(said));
+const byValue = (of: readonly FindChoice[], said: string) => of.find((c) => plain(c.value) === plain(said));
+const labels = (of: readonly FindChoice[]) => of.map((c) => c.label);
+
+type Matched = { ok: true; ask: FindAsk; searched: string[]; placed: boolean } | { ok: false; error: string; message: string; choices?: string[] };
+
+/** The filters said in words, as the tool's own choices, with what was searched for in words. */
+export function matchFilters(tool: Omit<FindTool, "deckStage">, said: Pick<Asked, "stage" | "sector" | "place" | "closedMonths">): Matched {
+  const ask: FindAsk = {};
+  const searched: string[] = [];
+  for (const key of ["stage", "sector"] as const) {
+    const word = said[key];
+    if (!word) continue;
+    const of = key === "stage" ? tool.stages : tool.sectors;
+    if (!of.length) return { ok: false, error: "invalid_filters", message: cantFilterLine(tool.name, key) };
+    const c = byLabel(of, word) ?? byValue(of, word);
+    if (!c) return { ok: false, error: "unknown_choice", message: noChoiceLine(tool.name, key, word), choices: labels(of) };
+    ask[key] = c.value;
+    searched.push(c.label);
+  }
+  if (said.place) {
+    if (!tool.countries.length && !tool.regions.length) return { ok: false, error: "invalid_filters", message: cantFilterLine(tool.name, "place") };
+    const country = byLabel(tool.countries, said.place);
+    const region = country ? undefined : (byLabel(tool.regions, said.place) ?? byValue(tool.regions, said.place));
+    const code = country ?? (region ? undefined : byValue(tool.countries, said.place));
+    if (code) ask.country = code.value;
+    else if (region) ask.region = region.value;
+    else return { ok: false, error: "unknown_choice", message: noPlaceLine(tool.name, said.place), choices: labels(tool.regions) };
+    searched.push((code ?? region)!.label);
+  }
+  if (said.closedMonths) {
+    if (!tool.closed) return { ok: false, error: "invalid_filters", message: cantFilterLine(tool.name, "latest close") };
+    // The nearest span that covers what was asked, named in `searched` so Vizzy says which it was.
+    const months = CLOSED_MONTHS.find((m) => m >= said.closedMonths!) ?? CLOSED_MONTHS[2];
+    ask.closedMonths = months;
+    searched.push(`${FIND_WORDS.closed}: ${closedOption(months).toLowerCase()}`);
+  }
+  return { ok: true, ask, searched, placed: !!ask.country };
+}
+
+const WHY: Readonly<Record<NotPickable, string>> = { here: FIND_WORDS.here, repeat: FIND_WORDS.repeat, no_site: FIND_WORDS.noSite };
+
+const found = (tool: FindTool, m: Extract<Matched, { ok: true }>, a: FindAnswer): Record<string, unknown> => ({
+  ok: true,
+  status: a.firms.length ? "found" : "none",
+  tool: tool.name,
+  searched: m.searched,
+  firms: a.firms.map((f) => ({
+    name: f.name,
+    domain: f.domain,
+    country: f.country,
+    investsAt: f.stages,
+    sectors: f.sectors,
+    fundSize: f.size ? { size: f.size, kind: f.sizeKind } : null,
+    lastClose: f.lastClose,
+    website: f.website,
+    profile: f.profile,
+    canAdd: f.blocked === null,
+    ...(f.blocked ? { why: WHY[f.blocked] } : {}),
+  })),
+  showing: a.firms.length ? showingLine(a.firms.length, a.matched, a.more, tool.countries.length && !m.placed ? "country" : "filter") : FIND_WORDS.none,
+  ...(a.unnamed ? { unnamed: unnamedLine(a.unnamed) } : {}),
+  reads: usageLine(a.usage),
+  // The stage of the brand's investor deck, when no stage was asked for: Vizzy offers it, never assumes it.
+  ...(!m.ask.stage && tool.deckStage ? { deckStage: tool.deckStage.label } : {}),
+});
+
+/** One search in words, or with `add` one card from the firms named. */
+export async function findAgentRun(ctx: TenantContext, raw: unknown, deps: FindDeps = {}): Promise<ApiResult> {
+  const parsed = FindAgentBody.safeParse(raw);
+  if (!parsed.success) return { status: 400, body: { ok: false, error: "invalid_input", issues: parsed.error.issues.slice(0, 4).map((i) => `${i.path.join(".")}: ${i.message}`) } };
+  const said = parsed.data;
+  const state = await readFindState(ctx, deps);
+  if (state.show !== "button") return { status: 409, body: { ok: false, error: "none_connected", message: FIND_AGENT.noneConnected } };
+  const tools = said.tool ? state.tools.filter((t) => plain(t.name) === plain(said.tool!)) : state.tools;
+  if (!tools.length) return { status: 400, body: { ok: false, error: "unknown_tool", message: noToolLine(said.tool!), choices: [...new Set(state.tools.map((t) => t.name))] } };
+  const actor: ConnectorActor = { kind: "agent", agent: "vizzy", forRole: ctx.role };
+  // The newest connection Vizzy may read: one it can't see answers not found, and the next is tried.
+  for (const tool of tools) {
+    if (!(await getForActor(ctx, actor, tool.connectionId, deps)).ok) continue;
+    const m = matchFilters(tool, said);
+    if (!m.ok) return { status: 400, body: { ...m } };
+    const input = { connectionId: tool.connectionId, ask: m.ask };
+    if (!said.add) {
+      const r = await searchInvestors(ctx, actor, input, deps);
+      if (r.ok) return { status: 200, body: found(tool, m, r.value) };
+      if (r.error === "not_found") continue;
+      return { status: r.status, body: { ok: false, error: r.error, message: findErrorText(r) } };
+    }
+    const r = await reviewInvestors(ctx, actor, { ...input, picked: said.add.map((d) => firmDomain(d) ?? d.toLowerCase()) }, deps);
+    if (r.ok) {
+      const { batch, gone, here, usage } = r.value;
+      const url = pasteHref(batch.id);
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          status: "ready",
+          id: batch.id,
+          url,
+          tool: tool.name,
+          summary: toolAgentSummary(batch.counts.companies),
+          ...(gone.length ? { gone: goneLine(gone) } : {}),
+          reads: usageLine(usage),
+          card: {
+            kind: "paste_batch",
+            id: batch.id,
+            title: PASTE_TOOL_WORDS.itemTitle,
+            url,
+            stats: cardStats({ people: 0, companies: batch.counts.companies, skipped: here }),
+            warnings: 0,
+            note: PASTE_TOOL_WORDS.cardNote,
+            cta: PASTE_CARD.cta,
+          },
+        },
+      };
+    }
+    if (r.error === "not_found") continue;
+    return { status: r.status, body: { ok: false, error: r.error, message: findErrorText(r) } };
+  }
+  return { status: 403, body: { ok: false, error: "no_agent_grant", message: NO_AGENT_GRANT } };
+}

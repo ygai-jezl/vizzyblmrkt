@@ -101,7 +101,7 @@ function valueOf(f: RecordField, v: FieldValue | undefined): string | boolean | 
 }
 
 /** The round the brand's own investor decks are for (a fund's copy follows its main deck), or null when they differ or there are none. */
-function roundOf(decks: Array<{ stage: DeckStage }>): string | null {
+export function roundOf(decks: ReadonlyArray<{ stage: DeckStage }>): string | null {
   const stages = [...new Set(decks.map((d) => d.stage))];
   return stages.length === 1 ? ROUND_WORDS[stages[0]!] : null;
 }

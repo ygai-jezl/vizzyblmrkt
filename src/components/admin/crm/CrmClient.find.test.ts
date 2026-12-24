@@ -1,0 +1,130 @@
+// @vitest-environment jsdom
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PASTE_WORDS, toolCardTitle } from "@/lib/crm/paste/words";
+import { FIND_WORDS, NEXT_LINE } from "@/lib/raise/find/words";
+
+// From Find investors to Companies, through the card a pasted list makes. Every firm is made up.
+const replace = vi.fn();
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(window.location.search),
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace }),
+  usePathname: () => "/admin/crm",
+}));
+vi.mock("next/link", () => ({
+  default: ({ href, children, ...rest }: { href: string; children: unknown }) => createElement("a", { href, ...rest }, children as never),
+}));
+let found: ((batchId: string, notice: string | null) => void) | undefined;
+vi.mock("../investors/InvestorBoard", () => ({
+  InvestorBoard: ({ onFound }: { onFound?: typeof found }) => {
+    found = onFound;
+    return createElement("p", null, "The board");
+  },
+}));
+const { CrmClient } = await import("./CrmClient");
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const ID = "aa_0123456789abcdef0123456789abcdef";
+const SOURCE = "Fund Finder on 24 Dec 2026";
+const BATCH = {
+  id: ID,
+  rev: 1,
+  expiresAt: "2026-12-31T10:00:00.000Z",
+  source: SOURCE,
+  tool: true,
+  rows: [{ row: 1, kind: "company", name: "Larch Capital", contact: "larch-capital.example", fields: 2 }],
+  counts: { read: 1, people: 0, companies: 1, left: 0, already: 0 },
+  columns: { read: [{ header: "Website", as: "Web address" }], left: [] },
+  notes: [],
+};
+
+let root: Root | null = null;
+beforeEach(() => {
+  replace.mockClear();
+  found = undefined;
+  vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
+    const body = path.endsWith(ID)
+      ? init.method === "POST"
+        ? { added: { people: 0, companies: 1 }, already: { people: 0, companies: 0 }, fieldsNotSaved: 0 }
+        : { batch: BATCH, warning: null }
+      : {};
+    return new Response(JSON.stringify(body), { status: 200 });
+  });
+});
+afterEach(() => {
+  act(() => root?.unmount());
+  root = null;
+  document.body.innerHTML = "";
+  vi.unstubAllGlobals();
+});
+
+const page = async (search: string, over: Record<string, unknown> = {}) => {
+  window.history.replaceState(null, "", `/admin/crm${search}`);
+  const host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+  await act(async () =>
+    root!.render(
+      createElement(CrmClient, {
+        isAdmin: true,
+        initialContacts: [],
+        contactsCursor: null,
+        initialCompanies: [],
+        companiesCursor: null,
+        audience: { productUsers: true, personView: true, oneView: true },
+        investors: { tab: "Investors" },
+        canPaste: true,
+        canFind: true,
+        ...over,
+      }),
+    ),
+  );
+};
+const press = async (name: string) => {
+  const b = [...document.querySelectorAll("button")].find((x) => x.textContent?.trim() === name);
+  if (!b) throw new Error(`no button ${name}`);
+  await act(async () => b.click());
+};
+const text = () => document.body.textContent ?? "";
+
+describe("firms found, to Companies", () => {
+  it("opens the card under its own title with what was left out, adds it, and opens Companies in one change of address", async () => {
+    await page("?tab=investors");
+    await act(async () => found!(ID, "Teal Ventures isn't in the tool's answer any more, so it was left out."));
+    expect(text()).toContain(toolCardTitle(1, SOURCE));
+    expect(text()).toContain("Teal Ventures isn't in the tool's answer any more");
+    await press("Add 1 company");
+    expect(text()).toContain("Added 1 company. It is in Companies, saying it came from Fund Finder on 24 Dec 2026.");
+    expect(text()).toContain(NEXT_LINE);
+    expect(text()).not.toContain("Teal Ventures");
+    await press(FIND_WORDS.openCompanies);
+    expect(replace.mock.calls).toEqual([["/admin/crm?tab=companies"]]);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("opened from Review, drops ?paste= and goes to Companies together", async () => {
+    await page(`?tab=investors&paste=${ID}`, { pasteBatchId: ID });
+    await press("Add 1 company");
+    await press(FIND_WORDS.openCompanies);
+    expect(replace.mock.calls).toEqual([["/admin/crm?tab=companies"]]);
+  });
+
+  it("Paste a list opens an empty box for the people there", async () => {
+    await page("?tab=investors");
+    await act(async () => found!(ID, null));
+    await press("Add 1 company");
+    // Two buttons say Paste a list on other tabs; on the board's tab only the last screen has it.
+    await press(FIND_WORDS.pasteAList);
+    expect(document.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe(PASTE_WORDS.title);
+    expect(document.querySelector("#paste-rows")).not.toBeNull();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("isn't offered without the switches, or without Paste a list", async () => {
+    await page("?tab=investors", { canFind: false });
+    expect(found).toBeUndefined();
+    act(() => root?.unmount());
+    await page("?tab=investors", { canPaste: false });
+    expect(found).toBeUndefined();
+  });
+});

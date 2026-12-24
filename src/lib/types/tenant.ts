@@ -869,6 +869,12 @@ export const TenantSchema = z.object({
   /** The deck look new decks and fund copies start in (RAISE_REASONS_ENABLED, src/lib/raise/docs/looks.ts). A key this build doesn't know reads as Clean. */
   raiseDeckLook: z.string().regex(/^[a-z][a-z0-9_]{0,23}$/).optional().catch(undefined),
   /**
+   * An admin pressed Not for us on the investor board's suggestion to connect a tool that finds
+   * investors (src/lib/raise/find): it is hidden for the whole brand. Who (a user id) and when.
+   * Damaged reads as not hidden.
+   */
+  raiseFindHidden: z.object({ by: z.string().min(1).max(128).refine((v) => !v.includes("@")), at: z.string() }).optional().catch(undefined),
+  /**
    * The brand's look (Brand › Look, SITES_LOOKS_ENABLED, src/lib/looks): the key of one of the six
    * looks, and who picked it and when. Pages and the public look links draw with it. A key this
    * build doesn't know reads as no look. Damaged reads as none.

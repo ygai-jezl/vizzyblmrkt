@@ -52,6 +52,7 @@ export function CrmClient({
   views = null,
   investors = null,
   canPaste = false,
+  canFind = false,
   pasteKeepAll = false,
   pasteBatchId = null,
   lists = null,
@@ -99,6 +100,8 @@ export function CrmClient({
    * company on a company with no people.
    */
   canPaste?: boolean;
+  /** An admin with finding investors on (isFindInvestorsEnabled): the investor board offers it. */
+  canFind?: boolean;
   /** Paste keeps every column (PASTE_KEEP_ALL_ENABLED). */
   pasteKeepAll?: boolean;
   /** The page arrived from Review or Vizzy's card on a waiting list (?paste=), by its id. */
@@ -137,9 +140,10 @@ export function CrmClient({
   const router = useRouter();
   /**
    * Paste a list is open, on a waiting list (from ?paste=) or on an empty box, with Start from a
-   * public list open when it was pressed on an empty board.
+   * public list open when it was pressed on an empty board. `notice`: what to say over a list that
+   * finding investors just made.
    */
-  const [pasting, setPasting] = useState<{ batchId: string | null; openPublicList?: boolean; fromBoard?: boolean } | null>(
+  const [pasting, setPasting] = useState<{ batchId: string | null; openPublicList?: boolean; fromBoard?: boolean; notice?: string | null } | null>(
     canPaste && pasteBatchId ? { batchId: pasteBatchId } : null,
   );
   /** Bumped once a pasted list is added, so People and Companies load again. */
@@ -154,6 +158,17 @@ export function CrmClient({
       router.replace(withoutPaste(window.location.pathname, window.location.search));
     }
     setPasting(null);
+  };
+  /** After adding firms a tool found: Companies, or an empty box for the people there, who go on the board. */
+  const afterTool = (next: "companies" | "paste") => {
+    if (next === "paste") {
+      closePaste();
+      return setPasting({ batchId: null, fromBoard: true });
+    }
+    setPasting(null);
+    // One change of address for both the tab and ?paste=, so neither puts the other back.
+    if (personView) router.replace(withoutPaste(window.location.pathname, window.location.search, "companies"));
+    else setPicked("companies");
   };
   return (
     <div className="space-y-4">
@@ -208,6 +223,8 @@ export function CrmClient({
           board={investors?.board ?? null}
           boardStart={pasting.fromBoard ? (investors?.board?.first ?? null) : null}
           keepAll={pasteKeepAll}
+          notice={pasting.notice ?? null}
+          onNext={afterTool}
           onClose={closePaste}
           onAdded={() => setAdded((n) => n + 1)}
           listsOn={!!lists}
@@ -240,7 +257,11 @@ export function CrmClient({
       ) : tab === "lists" && lists ? (
         <ListsIndex key={`lists:${added}`} investors={investors} raiseOn={lists.raiseOn} openNew={lists.openNew} draftId={lists.draftId ?? null} />
       ) : tab === "investors" && investors ? (
-        <InvestorBoard key={`investors:${added}`} onPaste={canPaste ? (openPublicList) => setPasting({ batchId: null, openPublicList, fromBoard: true }) : undefined} />
+        <InvestorBoard
+          key={`investors:${added}`}
+          onPaste={canPaste ? (openPublicList) => setPasting({ batchId: null, openPublicList, fromBoard: true }) : undefined}
+          onFound={canPaste && canFind ? (batchId, notice) => setPasting({ batchId, notice }) : undefined}
+        />
       ) : tab === "companies" ? (
         <CompaniesView
           key={`companies:${added}`}

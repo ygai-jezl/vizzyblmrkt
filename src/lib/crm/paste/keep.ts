@@ -376,7 +376,8 @@ export function planColumns(sheet: Sheet, lists: PlanLists, opts: { check?: bool
     if (!plainName(h)) return;
     const values = columnValues(sheet, i);
     const object: RecordFieldObject = isPersonOnlyHeader(h) ? "person" : hasFirms ? "company" : "person";
-    const { type, options } = inferType(values, h);
+    const told = sheet.kinds?.[i];
+    const { type, options } = told ? { type: told.type, options: [...(told.options ?? [])] } : inferType(values, h);
     const idx = addItem([h], object, newFieldLabel(h, object), type, options, values, countFilled([i]));
     dest[i] = { kind: "item", item: idx };
   });

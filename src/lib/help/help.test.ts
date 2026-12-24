@@ -81,6 +81,7 @@ import {
 } from "@/lib/onboarding/words";
 import { NEXT_ACTION_WORDS } from "@/lib/nextAction/words";
 import { purposeLabel, RESOURCES } from "@/lib/plans/resources";
+import { FIND_MESSAGES, FIND_WORDS, NEXT_LINE } from "@/lib/raise/find/words";
 import { BOARD_WORDS, PASS_WORDS, REVIEW_WORDS as FOLLOW_UP_WORDS, SETUP_WORDS } from "@/lib/raise/pipeline/words";
 import { RAISE_REASONS } from "@/lib/raise/reasons";
 import { BOARD_HREF } from "@/lib/raise/pipeline/setup";
@@ -2648,6 +2649,22 @@ describe("Investors and funding (RAISE_PIPELINE_ENABLED)", () => {
       expect(dashesIn(line), line).toEqual([]);
       expect(aiTellsIn(line), line).toEqual([]);
     }
+  });
+
+  it("says how to find investors only while that and Paste a list are on, quoting the panel", () => {
+    const find = (p: HelpBodyProps) => docToMarkdown(HELP_BODIES[SLUG]!({ raiseFollowUps: true, ...p }), "https://app.example.com");
+    const on = find({ paste: true, findInvestors: true });
+    expect(on).toMatch(/^## Find investors$/m);
+    const ids = (p: HelpBodyProps) => elements(HELP_BODIES[SLUG]!(p)).filter((e) => e.type === H2).map((e) => String(e.props.id));
+    expect(ids({ raiseFollowUps: true, paste: true, findInvestors: true })).toEqual(["set-up", "board", "find-investors", "passed", "follow-ups", "vizzy", "check", "messages"]);
+    for (const w of [FIND_WORDS.button, FIND_WORDS.connect, FIND_WORDS.notForUs, FIND_WORDS.search]) expect(on).toContain(`**${w}**`);
+    for (const w of [FIND_WORDS.here, NEXT_LINE, FIND_WORDS.none, FIND_MESSAGES.firms_gone, FIND_MESSAGES.all_here, FIND_MESSAGES.rate_limited]) expect(on).toContain(`"${w}"`);
+    expect(on).toContain("Find seed funds in Denmark");
+    for (const p of [{ paste: true, findInvestors: false }, { paste: false, findInvestors: true }]) {
+      expect(find(p)).not.toContain(FIND_WORDS.button);
+      expect(find(p)).not.toContain("Find seed funds");
+    }
+    for (const line of on.split("\n")) expect([...dashesIn(line), ...aiTellsIn(line)], line).toEqual([]);
   });
 
   it("puts Follow-ups from your board on Review and approvals only while they are on", () => {

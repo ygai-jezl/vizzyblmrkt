@@ -659,6 +659,8 @@ const FindChoicesSchema = z
  *   size that is and closeKind what kind of close the last one was, each only where its value is
  *   listed (sizeKinds, closeKinds). profile is the firm's page at the provider, kept only when it is on
  *   one of the connector's own hosts.
+ * - suggest: one short sentence after the line that suggests the tool to a brand set up for raising,
+ *   such as that a free account is enough.
  * - usage: the free tool that says how much of the plan's reads are used, called before each search in
  *   the same session, so a search is never sent once they are used up, or with a kind of key the
  *   verify block refuses. `inMeta` when a search's own result carries the same names in its `_meta`,
@@ -697,6 +699,7 @@ export const McpFindSchema = z
       .strict(),
     sizeKinds: z.record(z.string().min(1).max(60), Copy(60)).optional(),
     closeKinds: z.record(z.string().min(1).max(60), Copy(60)).optional(),
+    suggest: Copy(80).optional(),
     usage: z.object({ tool: ToolName, args: McpArgs.optional(), used: JsonPath, limit: JsonPath, left: JsonPath, resetsAt: JsonPath, inMeta: z.literal(true).optional() }).strict().optional(),
   })
   .strict()

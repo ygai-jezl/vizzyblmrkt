@@ -80,5 +80,6 @@ describe("the Paste a list sheet's words", () => {
     expect(withoutPaste("/admin/crm", "?paste=aa_123")).toBe("/admin/crm");
     expect(withoutPaste("/admin/crm", "?tab=companies&paste=aa_123")).toBe("/admin/crm?tab=companies");
     expect(withoutPaste("/admin/crm", "")).toBe("/admin/crm");
+    expect(withoutPaste("/admin/crm", "?tab=investors&paste=aa_123", "companies")).toBe("/admin/crm?tab=companies");
   });
 });

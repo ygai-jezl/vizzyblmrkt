@@ -11,7 +11,7 @@ import type { WorkTask } from "../types";
 import { foldShipPath, foldTasks, oldestMerge } from "./fold";
 import { readShipGithub, type ReadShipGithub, type ShipGithubRead } from "./github";
 import { deliveryFacts, namesSwitch, rowFact, type ShipTaskRead } from "./path";
-import { shipRepoKey, type ShipRepo, type ShipRow } from "./types";
+import { SHIP_LIMITS, shipRepoKey, type ShipRepo, type ShipRow } from "./types";
 
 /**
  * How you ship's daily run (Work task 63, WORK_SHIP_PATH_ENABLED), run by the lifecycle tick
@@ -49,7 +49,7 @@ export const SHIP_LANE = {
   /** From the start of a day in UTC to when it is over in every time zone (UTC-12 is the last). */
   DAY_OVER_MS: 36 * 3_600_000,
   /** Days of the Log a run reads, at most. */
-  DAYS: 30,
+  DAYS: SHIP_LIMITS.days,
   /** Log rows a region's run reads, newest day first. */
   ROWS: 5_000,
   /** Tasks read for one organisation, the ones that moved last. */

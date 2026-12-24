@@ -4,7 +4,7 @@ import { isWorkDeliveryEnabled, isWorkShipPathEnabled } from "../flags";
 import type { WorkBrand, WorkScope } from "../scope";
 import { typedLinkKey, type DeliveryReadWhy, type TypedLink, type WorkTask } from "../types";
 import { deliveryFacts, loggedOnly, namesSwitch, nextShipStep, rowFact, shipPath } from "./path";
-import { shipRepoKey, type ShipFact, type ShipPath, type ShipPathDoc, type ShipRepo } from "./types";
+import { SHIP_LIMITS, shipRepoKey, type ShipFact, type ShipPath, type ShipPathDoc, type ShipRepo } from "./types";
 import { nextShipWords } from "./words";
 
 /**
@@ -81,9 +81,6 @@ export async function repoShipsFor(organisationId: string, repo: ShipRepo, store
   return { ships: pathsShown(kept.docs, [{ repos: [{ provider: repo.provider, fullPath: repo.repo }] }], isWorkDeliveryEnabled())[0] ?? null, unanswered: kept.unanswered };
 }
 
-/** Repos the card on the Log shows. */
-const CARD_REPOS = 5;
-
 /** The card on Work's Log. */
 export interface ShipCard {
   repos: RepoShips[];
@@ -95,7 +92,7 @@ export interface ShipCard {
 export async function shipCardFor(scope: Pick<WorkScope, "organisationId" | "brands">, stores: WorkStores = {}): Promise<ShipCard | null> {
   try {
     const { ships } = await shipPathsFor(scope, stores);
-    return ships.length ? { repos: ships.slice(0, CARD_REPOS), more: Math.max(0, ships.length - CARD_REPOS) } : null;
+    return ships.length ? { repos: ships.slice(0, SHIP_LIMITS.cardRepos), more: Math.max(0, ships.length - SHIP_LIMITS.cardRepos) } : null;
   } catch (err) {
     console.warn("[work] reading how a team ships failed:", err instanceof Error ? err.message.slice(0, 200) : "unknown");
     return null;

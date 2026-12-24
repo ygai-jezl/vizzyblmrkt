@@ -5,20 +5,22 @@ import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isLoopsEnabled, isLoopsRetroOn } from "@/lib/loops/flags";
 import { ideaWord } from "@/lib/nav/terms";
-import { isWorkDeliveryEnabled, isWorkDraftLearningOn, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkSignalsEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
+import { isWorkDeliveryEnabled, isWorkDraftLearningOn, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 import { LOOP_RULES } from "@/lib/loops/registry";
 import { WORK_CARD_TITLE, WORK_KEEP } from "@/lib/loops/editLoops/workWords";
 import { planLinkStates } from "@/lib/work/buildGate";
 import { SESSION_COPY } from "@/lib/work/sessions/view";
 import { copyForAgentLine, planRowWords } from "@/lib/work/taskAgents";
 import { CHAT_CHOICE_COPY, DRAFT_COPY } from "@/lib/work/draft";
-import { carriedLine, carryOverLabel, changeWords, DRAFT_KEPT_WORD, DRAFT_OUTCOME_WORD, IMPORT_COLUMNS, lookWords, MEASURE_KIND_HINT, WORK_COPY } from "@/lib/work/screenWords";
+import { carriedLine, carryOverLabel, changeWords, DRAFT_KEPT_WORD, DRAFT_OUTCOME_WORD, entryShipWords, IMPORT_COLUMNS, lookWords, MEASURE_KIND_HINT, WORK_COPY } from "@/lib/work/screenWords";
 import { COMPANY_STAGES } from "@/lib/work/stages";
 import { alreadyAddedLine, DECLINE_WHY_CHOICES } from "@/lib/work/suggestion";
 import { WORK_REVIEW_COPY } from "@/lib/work/reviewCards";
-import { APPROVE_REASON_LABEL, CARRIED_NOTE, countedLine, IMAGES_OFF_LINE, LOOPS_COUNT_NOTE, OPERATOR_COUNT_LINE, SIGNAL_COPY, WORK_MESSAGES } from "@/lib/work/words";
+import { APPROVE_REASON_LABEL, CARRIED_NOTE, countedLine, dayOf, IMAGES_OFF_LINE, LOOPS_COUNT_NOTE, OPERATOR_COUNT_LINE, SIGNAL_COPY, WORK_MESSAGES } from "@/lib/work/words";
 import { checksWords, DELIVERY_RUNG_WORDS } from "@/lib/work/delivery/view";
 import { copyLine, DELIVERY_WORDS, permissionLine, slowDownLine, stampLine } from "@/lib/work/delivery/words";
+import { SHIP_LIMITS, type ShipGithubWhy, type ShipPathStep } from "@/lib/work/shipPath/types";
+import { nextShipWords, SHIP_COPY, shipEndWords, shipSeenWords, shipSourceLine, shipStepWords, shipWhoWords } from "@/lib/work/shipPath/words";
 import type { HelpBodyProps } from "@/lib/help/pages";
 
 /**
@@ -44,6 +46,9 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * With Work's signals on (WORK_SIGNALS_ENABLED, passed as `workSignals`, Work task 63), Approve the
  * plan names the optional reasons, and #agents says a choice made in chat can be recorded in one tap
  * and a session lists what it found and didn't do. Each says it can be skipped, and what is lost.
+ * While Work learns how each repo ships (WORK_SHIP_PATH_ENABLED, passed as `workShipPath`, Work task
+ * 63), #how-you-ship says what the card on the Log shows, where each step comes from, that it informs
+ * and never acts, and what Work keeps of it, and the messages add the lines under a path.
  * With the weekly retro on (LOOPS_RETRO_ENABLED, passed as `loopsRetro`, ADR-0042), Work in Review
  * says a copy's own weekly retro can suggest tasks there, and links /help/weekly-retro.
  */
@@ -96,6 +101,17 @@ const PERMISSION_LINE = permissionLine("acme");
 const STAMP_LINE = stampLine(76);
 const SLOW_DOWN_LINE = slowDownLine("14:20");
 
+/** How you ship's words for a made-up team that carries dev on to main (Work task 63), each built as the card builds it. */
+const SHIP_STEP: ShipPathStep = { kind: "promoted", where: "main", head: "dev", here: false, seen: 9, of: 11, who: "person", waitHours: 5, checks: [] };
+const SHIP_STEP_NAME = `${shipStepWords(SHIP_STEP).charAt(0).toUpperCase()}${shipStepWords(SHIP_STEP).slice(1)}`;
+const SHIP_END = shipEndWords({ toEnd: { hours: 26, tasks: 9, branch: null } });
+const SHIP_LOGGED = entryShipWords({ step: "deployed", where: "production", by: "agent" });
+const shipLine = (why: ShipGithubWhy, readAt: string | null) =>
+  shipSourceLine({ at: "2026-11-23T12:10:00.000Z", followed: true, github: { readAt, why, triedAt: "2026-11-25T12:10:00.000Z" } }, (iso) => dayOf(iso, "Europe/London"));
+const SHIP_LATE = shipLine("slow_down", "2026-11-23T12:10:00.000Z");
+const SHIP_MISSING = shipLine("slow_down", null);
+const SHIP_UNREAD = shipLine("not_found", null);
+
 /** What it says when Work can't count the number, for a made-up plant shop. */
 const CANT_COUNT = countedLine({
   part: { kind: "moves", meaning: "conversions", direction: "up", word: "Orders", look: { days: 30 } },
@@ -113,6 +129,7 @@ export default function WorkHelp({
   agentRecord = isAgentRecordEnabled(),
   workDelivery = isWorkDeliveryEnabled(),
   workSignals = isWorkSignalsEnabled(),
+  workShipPath = isWorkShipPathEnabled(),
   loopsRetro = isLoopsRetroOn(),
   workLearning = isWorkDraftLearningOn(),
 }: HelpBodyProps & { workLearning?: boolean } = {}) {
@@ -584,6 +601,12 @@ export default function WorkHelp({
             <strong>{SESSION_COPY.close}</strong> (<Open href="/help/work-keys#sessions">Coding sessions</Open>).
           </li>
         ) : null}
+        {workShipPath ? (
+          <li>
+            <strong>{SHIP_COPY.title}</strong>, above Today, shows the steps your team&apos;s work takes to the people who use it,
+            once Work has learned them (<Open href="/help/work#how-you-ship">{SHIP_COPY.title}</Open>).
+          </li>
+        ) : null}
         <li>
           A day is the brand&apos;s own day, in its time zone. The team logs up to 500 entries a day, and the Log is kept for as
           long as your organisation is, with no time limit.
@@ -933,6 +956,8 @@ export default function WorkHelp({
         </>
       ) : null}
 
+      {workShipPath ? <HowYouShip workDelivery={workDelivery} workKeys={workKeys} /> : null}
+
       <H2 id="check">Check it worked</H2>
       <Checks>
         <li>The task is on the list with its number, and its page&apos;s History says who added it.</li>
@@ -1064,11 +1089,107 @@ export default function WorkHelp({
                 [WORK_MESSAGES.delivery_slow_down, "Nothing to do. Work reads again once GitHub allows it."],
               ] as Array<[string, ReactNode]>)
             : []),
+          ...(workShipPath
+            ? ([
+                [SHIP_LATE, "Nothing to do. The steps are the ones Work last worked out, and it asks GitHub again once another task in that repo moves."],
+                [SHIP_MISSING, "Nothing to do. Work asks GitHub again once another task in that repo moves."],
+                [
+                  SHIP_UNREAD,
+                  <>
+                    An admin checks GitHub in <Open href="/admin/account/connections">Settings › Connections</Open>. When the line says
+                    more, that is what to do. Work reads the repo again once another task in it moves.
+                  </>,
+                ],
+                [SHIP_COPY.gitlab, "Nothing to do. Ask your coding agent to name each step it takes or sees in the Log, such as merged or deployed."],
+                [SHIP_COPY.logOnly, "Whoever runs your copy of YouGrow can turn on WORK_DELIVERY_ENABLED, and Work then reads pull requests on GitHub too."],
+              ] as Array<[string, ReactNode]>)
+            : []),
         ]}
       />
 
       <NextPage slug="work" ideaWords={ideaWords} />
     </article>
+  );
+}
+
+/** How you ship (Work task 63): what the card on the Log shows, where each step comes from, that it only informs, and what Work keeps. */
+function HowYouShip({ workDelivery, workKeys }: { workDelivery: boolean; workKeys: boolean }) {
+  const who = (s: Pick<ShipPathStep, "who" | "here">) => <strong>{shipWhoWords(s)}</strong>;
+  return (
+    <>
+      <H2 id="how-you-ship">{SHIP_COPY.title}</H2>
+      <P>
+        Work learns the steps your team&apos;s work takes from a pull request to the people who use it, and shows them on the{" "}
+        <Open href="/admin/work/log">Log</Open> above Today, for up to {SHIP_LIMITS.cardRepos} repos. It works them out from the
+        last {SHIP_LIMITS.tasks} tasks each repo delivered, so there is nothing to set up.
+      </P>
+      <UL>
+        <li>
+          Each step says what it is, such as <strong>{SHIP_STEP_NAME}</strong>, how many tasks took it, such as{" "}
+          {shipSeenWords(SHIP_STEP)}, and how long it usually comes after the step before.
+        </li>
+        <li>
+          Beside it is who usually takes it: {who({ who: "agent", here: false })}, {who({ who: "person", here: false })},{" "}
+          {who({ who: null, here: true })} when Work reads the step by itself, or {who({ who: null, here: false })} when no Log
+          entry says.
+        </li>
+        <li>
+          The repo&apos;s own line gives the middle time, such as &quot;{SHIP_END}&quot;: half of its tasks took less, and half
+          took more.
+        </li>
+        {workDelivery ? (
+          <li>
+            <strong>{SHIP_COPY.checks}</strong> names the checks GitHub runs on merges into that branch and no other, such as a
+            release build.
+          </li>
+        ) : null}
+        <li>A step shows once {SHIP_LIMITS.minTasks} tasks took it, so one odd day never reads as how you ship.</li>
+      </UL>
+
+      <H3>Where the steps come from</H3>
+      <UL>
+        {workDelivery ? (
+          <>
+            <li>
+              GitHub: the pull requests your tasks link, and the merges that carry one branch on into another. Work reads them
+              with the same read only access as <Open href="/help/work#delivery">Delivery</Open>.
+            </li>
+            <li>This copy of YouGrow, for its own repo only: when the code gets here, and when the switches a task names go on.</li>
+          </>
+        ) : null}
+        {workKeys ? (
+          <li>
+            The Log, for what GitHub can&apos;t show, such as a deploy from a laptop or a package published. A coding agent names
+            the step in its Log entry, and Today shows it, such as &quot;{SHIP_LOGGED}&quot;. The agent can leave the step out: the
+            entry is kept the same, and Work can&apos;t learn that step. A step belongs to the repo of the task&apos;s newest pull
+            request, or to its brand&apos;s only repo.
+          </li>
+        ) : null}
+      </UL>
+      <P>
+        Work reads a day of the Log once it is over in every time zone, at 12:00 UTC the day after. The first time, it reads the
+        last {SHIP_LIMITS.days} days.
+      </P>
+
+      <H3>It informs, and never acts</H3>
+      <P>
+        Nothing here does, approves or holds up a step.{" "}
+        {workKeys ? (
+          <>
+            Once a task&apos;s pull request has merged, <strong>{WORK_COPY.nextForAgent}</strong> on its page names the step your
+            team usually takes next, and your coding agent reads the same words: &quot;{nextShipWords(SHIP_STEP)}&quot; It still
+            asks you before it takes one.
+          </>
+        ) : null}
+      </P>
+
+      <H3>What Work keeps for it</H3>
+      <P>
+        Kinds of step, branch names, the places logged steps name, check names, counts and times, with the ids of the tasks they
+        come from. Never a title, a note or code, and who took a step only as an agent or a person, never by name. You see a
+        repo&apos;s steps only when one of your brands has the repo.
+      </P>
+    </>
   );
 }
 

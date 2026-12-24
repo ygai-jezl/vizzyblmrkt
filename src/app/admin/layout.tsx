@@ -57,7 +57,7 @@ import { isRaiseFollowupsEnabled } from "@/lib/raise/pipeline/flags";
 import { isRaiseDeckLanguagesEnabled, isRaiseKitEnabled, isRaiseNumbersEnabled, isRaiseScriptsEnabled, isRaiseSlidesExportEnabled, isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
 import { isPasteColumnCheckEnabled, isPasteEnabled, isPasteKeepAllActive, isVizzyPasteEnabled } from "@/lib/crm/paste/flags";
 import { sidebarRevealFor } from "@/lib/onboarding/sidebarFit";
-import { isMcpSignInEnabled, isWorkDeliveryEnabled, isWorkSignalsEnabled, isWorkEnabled, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
+import { isMcpSignInEnabled, isWorkDeliveryEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled, isWorkEnabled, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 import { isPublishersEnabled } from "@/lib/publishers/flags";
 import { isSitesCanvasEnabled, isSitesFullEditorEnabled, isSitesMcpEnabled, isSitesMoreEditorsEnabled, isVizzySitesEnabled } from "@/lib/sites/flags";
 
@@ -293,6 +293,7 @@ export default async function AdminLayout({
               workKeys={isWorkKeysEnabled()}
               workDelivery={isWorkDeliveryEnabled()}
               workSignals={isWorkSignalsEnabled()}
+              workShipPath={isWorkShipPathEnabled()}
               sitesKeys={isSitesMcpEnabled()}
               moreEditors={isSitesMoreEditorsEnabled()}
               mcpSignIn={isMcpSignInEnabled()}

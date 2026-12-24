@@ -31,6 +31,7 @@ import { AGENT_SUGGESTION_WAITING, agentSuggestionWaitsFor, changeWords, entrySh
 import { checkLineOf, countShownChecks, gateFor, listTasks, planStates, readyTasks, taskPage, writeOf, type WorkTaskView } from "./service";
 import { readStage, stageLabel, COMPANY_STAGES } from "./stages";
 import { shipPathsFor } from "./shipPath/read";
+import { SHIP_LIMITS } from "./shipPath/types";
 import { SHIP_AGENT_NOTE, shipMoreLine, shipPathLine } from "./shipPath/words";
 import { openRoundOf, proposeWorkSuggestion } from "./suggestions";
 import {
@@ -260,9 +261,6 @@ async function whoami(call: KeyToolCall): Promise<KeyToolAnswer> {
   });
 }
 
-/** Repos whoami says the whole path of. */
-const WHOAMI_SHIPS = 3;
-
 /**
  * How the repos this key sees ship, for whoami (WORK_SHIP_PATH_ENABLED): each one's whole path in a
  * line, its own brand's first, and that it is never an OK. Left out while none is learned.
@@ -270,8 +268,8 @@ const WHOAMI_SHIPS = 3;
 async function shipsWords(call: KeyToolCall): Promise<{ ships?: { paths: string[]; note: string } }> {
   const { ships } = await shipPathsFor(call.scope, call.deps).catch(() => ({ ships: [] }));
   if (!ships.length) return {};
-  const more = ships.length - WHOAMI_SHIPS;
-  return { ships: { paths: [...ships.slice(0, WHOAMI_SHIPS).map(shipPathLine), ...(more > 0 ? [shipMoreLine(more)] : [])], note: SHIP_AGENT_NOTE } };
+  const more = ships.length - SHIP_LIMITS.whoamiRepos;
+  return { ships: { paths: [...ships.slice(0, SHIP_LIMITS.whoamiRepos).map(shipPathLine), ...(more > 0 ? [shipMoreLine(more)] : [])], note: SHIP_AGENT_NOTE } };
 }
 
 /** What whoami says about this key's transcripts: none while it may not write back, as it records no sessions then. */

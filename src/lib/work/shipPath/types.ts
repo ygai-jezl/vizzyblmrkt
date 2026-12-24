@@ -14,6 +14,8 @@ import { DaySchema, DELIVERY_MOMENTS, DeliveryDetailSchema, EntryShipSchema, Org
  */
 
 export const SHIP_LIMITS = {
+  /** Days of the Log a run reads, at most: the first one learns from a month of work. */
+  days: 30,
   /** Delivered tasks a path is worked out from: the ones that moved last. */
   tasks: 20,
   /** Tasks with no merge yet, kept so a step logged before the merge isn't lost. */
@@ -32,6 +34,9 @@ export const SHIP_LIMITS = {
   checks: 5,
   /** A repo's full name. */
   repo: 200,
+  /** Repos the card on the Log shows, and repos whoami gives an agent. */
+  cardRepos: 5,
+  whoamiRepos: 3,
 } as const;
 
 /** Where a step was read: the task's own delivery line, GitHub's merged pull requests, or a Log entry's step. */

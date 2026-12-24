@@ -6,11 +6,12 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ## ADR-0052 · The admin cookies have `__Host-` names, so a page on a subdomain can't plant one (2026-12-24)
 
-**Context.** A page on a subdomain can set a cookie for the whole domain above it. The admin cookies had ordinary names (`__session`, `active_tenant`, `brand_kept_for`), so such a page could plant its own beside ours. The browser then sends both, and Next keeps the last one of a name. In a test in Chrome the planted one won. A planted session is worse than a planted brand, which is checked against the person's memberships on every request: someone could put a visitor in an account of their own, and the visitor's contacts or connected files would go there. Nobody can do it while every page on the app's subdomains is ours, and Work task 28 is about to serve brands' own pages on one.
+**Context.** A page on a subdomain can set a cookie for the whole domain above it. The admin cookies had ordinary names (`__session`, `active_tenant`, `brand_kept_for`), so such a page could plant its own beside ours. The browser then sends both, and Next keeps the last one of a name. In a test in Chrome the planted one won. A planted session is worse than a planted brand, which is checked against the person's memberships on every request: someone could put a visitor in an account of their own, and the visitor's contacts or connected files would go there. Nobody can plant one while every page on the app's subdomains is ours, and Work task 28 is about to serve brands' own pages on one.
 
 **Decision.**
 - In production the three cookies are `__Host-session`, `__Host-active_tenant` and `__Host-brand_kept_for`. A browser takes a `__Host-` name only over https, with Secure, `Path=/` and no domain, so only the host itself can set one.
 - The session moves too. The rule that only `__session` reaches the server belongs to classic Firebase Hosting. App Hosting passes every cookie on, and its cache rules don't look at names.
+- The sign-in route refuses a request from another site or a subdomain, as the app's other writes do (`sameOriginGuard`). It didn't before, and a page that can have the app set a cookie doesn't need to plant one.
 - Only `src/lib/auth/session.ts` knows the names, and it reads, writes and clears them through `readCookie`, `writeCookie` and `dropCookie`.
 - Clearing one must send Secure. `cookies().delete(name)` doesn't, and a browser ignores it: the person would look signed out and not be. It must not send a Max-Age either, which wins over the past date. `npm run smoke` signs out on a production build to prove it.
 - A local run is http, where a browser refuses these names from most hosts, so it keeps the plain ones.
@@ -18,7 +19,7 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 **The move.** Production still reads a plain name when the `__Host-` one is missing, so nobody is signed out or loses their brand, and every write or clear drops the plain one. The gap stays open while it does. So the plain names must stop counting in production before any brand's page is served on a subdomain, and no sooner than 5 days, the life of a session, after this reached production.
 
-**Consequences.** Undoing this makes everyone sign in once more, and a sign out made while it is undone would leave the `__Host-` cookies behind, so give them new names before trying again. A page on a subdomain can still set other cookies: a visitor's theme or language, or so many that the app won't load for them until they clear their cookies. Neither shows anyone anything.
+**Consequences.** Undoing this signs most people out, and puts anyone who switched brand since back in their home brand, even in a tab they have open. A sign in, a sign out or a switch made while it is undone, or by the old version during a rollout, leaves the `__Host-` cookies behind, and they win later. So prefer a fix forward, and give them new names before trying again. A page on a subdomain can still set other cookies: a visitor's theme or language, or so many that the app won't load for them until they clear their cookies. Neither shows anyone anything.
 
 ---
 

@@ -14,6 +14,9 @@ export const dynamic = "force-dynamic";
 
 /**
  * The door (ADR-0014): exchange a Google or password sign-in's ID token for a session cookie.
+ * Same-origin requests only, or another site could sign a visitor in to an account they didn't
+ * choose (ADR-0052):
+ *  - 403 { error: "cross_site_forbidden" | "bad_origin" } from anywhere else, and no cookie
  *  - 400 { error: "missing_id_token" } with no token
  *  - 401 { error: "invalid_id_token" } if the token is bad, expired or revoked
  *  - 403 { error: "access_denied" } if the account isn't an allowed admin, or can't be trusted
@@ -32,6 +35,8 @@ export const dynamic = "force-dynamic";
  *  - 200 { ok: true } + Set-Cookie once the token carries the tenant/role claims
  */
 export async function POST(req: Request) {
+  const elsewhere = sameOriginGuard(req);
+  if (elsewhere) return elsewhere;
   const body = (await req.json().catch(() => null)) as { idToken?: unknown } | null;
   if (!body?.idToken || typeof body.idToken !== "string") {
     return NextResponse.json({ error: "missing_id_token" }, { status: 400 });

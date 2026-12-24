@@ -185,6 +185,11 @@ echo "--- admin: the session has the name only this host can set (ADR-0052) ---"
 echo "cookies: $(cookie_names)"
 [ "$(cookie_names)" = "__Host-session " ] && echo "name ✓" || { echo "BUG: expected __Host-session and nothing else"; fail=1; }
 
+echo "--- admin: a sign in sent from another site is refused, with no cookie (expect 403) ---"
+code=$(curl -s -D /tmp/other_head.txt -o /dev/null -w "%{http_code}" -X POST "$BASE/api/auth/session" \
+  -H 'content-type: application/json' -H 'origin: https://elsewhere.example' -d "{\"idToken\":\"$ID\"}")
+echo "HTTP $code"; { [ "$code" = "403" ] && ! grep -qi '^set-cookie:' /tmp/other_head.txt; } || { echo "BUG: another site could sign a visitor in"; fail=1; }
+
 echo "--- admin: dashboard loads with session (expect 200 + 'Signups') ---"
 code=$(curl -s -b /tmp/cj.txt -o /tmp/dash.html -w "%{http_code}" "$BASE/admin/signups")
 echo "HTTP $code"; { [ "$code" = "200" ] && grep -q "Signups" /tmp/dash.html; } && echo "dashboard ✓" || fail=1

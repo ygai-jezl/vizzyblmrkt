@@ -66,6 +66,32 @@ describe("POST /api/auth/session", () => {
     expect(session.createSession).toHaveBeenCalledWith("t");
   });
 
+  it.each([
+    ["another site", { origin: "https://elsewhere.example" }],
+    ["a page on a subdomain", { origin: "https://brand.app.example.com", "sec-fetch-site": "same-site" }],
+    ["a page that hides where it is", { origin: "null" }],
+    ["another site that sends no origin", { "sec-fetch-site": "cross-site" }],
+  ])("refuses a sign in sent from %s, before looking at the token", async (_from, headers) => {
+    session.ensureAdminAccess.mockResolvedValue("ready");
+    const res = await POST(new Request("https://app.example.com/api/auth/session", {
+      method: "POST", headers: { host: "app.example.com", "content-type": "text/plain", ...(headers as Record<string, string>) }, body: JSON.stringify({ idToken: "t" }),
+    }));
+    expect(res.status).toBe(403);
+    expect(session.ensureAdminAccess).not.toHaveBeenCalled();
+    expect(session.createSession).not.toHaveBeenCalled();
+  });
+
+  it("takes one from the app's own pages, behind the hosting's proxy", async () => {
+    session.ensureAdminAccess.mockResolvedValue("ready");
+    const res = await POST(new Request("http://10.0.0.1:8080/api/auth/session", {
+      method: "POST",
+      headers: { host: "app-xyz.run.example", "x-forwarded-host": "app.example.com", origin: "https://app.example.com", "sec-fetch-site": "same-origin", "content-type": "application/json" },
+      body: JSON.stringify({ idToken: "t" }),
+    }));
+    expect(res.status).toBe(200);
+    expect(session.createSession).toHaveBeenCalledWith("t");
+  });
+
   it("401s when the session cookie can't be made", async () => {
     session.ensureAdminAccess.mockResolvedValue("ready");
     session.createSession.mockRejectedValueOnce(new Error("too old"));

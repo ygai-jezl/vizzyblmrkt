@@ -1,3 +1,4 @@
+import { isCompetitorCoverageEnabled } from "@/lib/competitors/flags";
 /**
  * Flags for the CITABLE blog hub: a blog hub is researched (the questions buyers ask,
  * pages it may link to, sources it may cite), written to a structure answer engines can
@@ -44,6 +45,17 @@ export function isBlogBrandMapEnabled(): boolean {
  */
 export function isBlogEditorialEnabled(): boolean {
   return isBlogCitableEnabled() && process.env.CREATE_BLOG_EDITORIAL_ENABLED === "true";
+}
+
+/**
+ * Server flag: the bar. Research reads competitors' articles on an article's question for what they
+ * argue, what evidence they use and how deep they go (in our words, no figures or names), keeps it in
+ * the brief's theirCoverage, shows it on the brief and gives it to the writer. Needs what they cover
+ * (COMPETITOR_COVERAGE_ENABLED, competitors' flags, which read the env alone). Off: research, the
+ * brief and the writer's prompt are exactly as before.
+ */
+export function isBlogBarEnabled(): boolean {
+  return process.env.CREATE_BLOG_BAR_ENABLED === "true" && isCompetitorCoverageEnabled();
 }
 
 /**

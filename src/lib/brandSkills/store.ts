@@ -179,7 +179,7 @@ export async function turnOn(ctx: TenantContext, id: string, version: number, de
   );
 }
 
-/** Turn a skill off, or leave a waiting one off: either way nobody is asked about it any more. */
+/** Turn a skill off. A newer version that waits for an admin still waits: this says nothing about it. */
 export async function turnOff(ctx: TenantContext, id: string, deps: SkillsDeps = {}): Promise<SkillsResult<BrandSkill>> {
   if (!isSkillId(id)) return NOT_FOUND;
   const at = nowIso(deps);
@@ -189,8 +189,27 @@ export async function turnOff(ctx: TenantContext, id: string, deps: SkillsDeps =
     () => null,
     ({ skill }) => {
       if (!skill) return { result: NOT_FOUND };
-      if (!skill.on && !skill.waiting) return { result: { ok: true, value: skill } };
-      const value: BrandSkill = { ...skill, on: null, waiting: false, updatedAt: at };
+      if (!skill.on) return { result: { ok: true, value: skill } };
+      const value: BrandSkill = { ...skill, on: null, updatedAt: at };
+      return { result: { ok: true, value }, skill: value };
+    },
+    deps.db,
+  );
+}
+
+/** Say no to the waiting version the admin read: it stays as a draft, and what is on stays on. Refused once a newer one exists. */
+export async function declineVersion(ctx: TenantContext, id: string, version: number, deps: SkillsDeps = {}): Promise<SkillsResult<BrandSkill>> {
+  if (!isSkillId(id)) return NOT_FOUND;
+  const at = nowIso(deps);
+  return changeBrandSkill<SkillsResult<BrandSkill>>(
+    ctx,
+    id,
+    () => null,
+    ({ skill }) => {
+      if (!skill) return { result: NOT_FOUND };
+      if (skill.newest.version !== version) return { result: fail(409, "newer_version") };
+      if (!skill.waiting) return { result: { ok: true, value: skill } };
+      const value: BrandSkill = { ...skill, waiting: false, updatedAt: at };
       return { result: { ok: true, value }, skill: value };
     },
     deps.db,

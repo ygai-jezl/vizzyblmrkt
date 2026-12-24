@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
@@ -68,6 +68,10 @@ export function BrandSkillEditor({
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
 
+  /** For this page's own links, which `beforeunload` doesn't cover. */
+  const askFirst = (e: MouseEvent) => {
+    if (dirty && !window.confirm("This skill has words you haven't saved. Leave without saving them?")) e.preventDefault();
+  };
   const set = (patch: Partial<BrandSkillWords>) => setDraft((d) => ({ ...d, ...patch }));
 
   async function run(call: () => Promise<{ ok: true; data: { skill: BrandSkill } } | { ok: false; message: string }>, done: (skill: BrandSkill) => string) {
@@ -120,7 +124,7 @@ export function BrandSkillEditor({
   return (
     <div className="max-w-3xl space-y-5">
       <div>
-        <Link href={BRAND_KIT_SKILLS_ROUTE} className="inline-flex items-center gap-1 text-xs text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100">
+        <Link href={BRAND_KIT_SKILLS_ROUTE} onClick={askFirst} className="inline-flex items-center gap-1 text-xs text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100">
           <ChevronLeft size={14} /> Skills
         </Link>
         <h1 className="mt-1 text-lg font-semibold break-words">{skill ? skill.newest.name : "Write a skill"}</h1>
@@ -168,7 +172,7 @@ export function BrandSkillEditor({
         {readsAsAlwaysTrue(draft.instructions) ? (
           <p className={HINT}>
             Most of this reads as always true. If it applies to everything you write, it may fit better in{" "}
-            <Link href={BRAND_KIT_VOICE_ROUTE} className="underline underline-offset-2">
+            <Link href={BRAND_KIT_VOICE_ROUTE} onClick={askFirst} className="underline underline-offset-2">
               Brand voice
             </Link>
             .
@@ -190,9 +194,19 @@ export function BrandSkillEditor({
             Turn on version {skill.newest.version}
           </button>
         ) : null}
-        {skill && canTurnOn && (skill.on || skill.waiting) ? (
+        {skill && canTurnOn && skill.waiting ? (
+          <button
+            type="button"
+            className={SECONDARY}
+            disabled={busy}
+            onClick={() => run(() => sendSkill(`/${skill.id}/decline`, "POST", { version: skill.newest.version }), (s) => (s.on ? `Version ${s.on.version} stays on.` : "It stays off."))}
+          >
+            {skill.on ? `Keep version ${skill.on.version}` : "Leave it off"}
+          </button>
+        ) : null}
+        {skill?.on && canTurnOn ? (
           <button type="button" className={SECONDARY} disabled={busy} onClick={() => run(() => sendSkill(`/${skill.id}/on`, "DELETE"), () => "It is off.")}>
-            {skill.on ? "Turn off" : "Leave it off"}
+            Turn off
           </button>
         ) : null}
         {skill ? (
@@ -239,7 +253,7 @@ export function BrandSkillEditor({
                 {v.version === skill.newest.version ? (
                   <span className={HINT}>Newest</span>
                 ) : (
-                  <Link href={`${BRAND_KIT_SKILLS_ROUTE}/${skill.id}?version=${v.version}`} className="shrink-0 text-xs underline underline-offset-2">
+                  <Link href={`${BRAND_KIT_SKILLS_ROUTE}/${skill.id}?version=${v.version}`} onClick={askFirst} className="shrink-0 text-xs underline underline-offset-2">
                     Read
                   </Link>
                 )}

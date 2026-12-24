@@ -10,6 +10,7 @@ const store = vi.hoisted(() => ({
   goBack: vi.fn(),
   turnOn: vi.fn(),
   turnOff: vi.fn(),
+  declineVersion: vi.fn(),
   removeSkill: vi.fn(),
   exportSkill: vi.fn(),
 }));
@@ -24,6 +25,7 @@ vi.mock("@/lib/tenant", () => ({ ...live, verifiedPersonOf: (s: { ctx: { userId?
 const { GET, POST } = await import("./route");
 const { PUT, DELETE } = await import("./[skillId]/route");
 const on = await import("./[skillId]/on/route");
+const decline = await import("./[skillId]/decline/route");
 const back = await import("./[skillId]/back/route");
 const exported = await import("./[skillId]/export/route");
 
@@ -42,6 +44,7 @@ const every = () => [
   DELETE(req("DELETE"), params),
   on.PUT(req("PUT", { version: 1 }), params),
   on.DELETE(req("DELETE"), params),
+  decline.POST(req("POST", { version: 1 }), params),
   back.POST(req("POST", { to: 1, base: 2 }), params),
   exported.GET(req("GET"), params),
 ];
@@ -53,7 +56,7 @@ beforeEach(() => {
   session.getAdminContextWithHome.mockResolvedValue({ ctx, homeTenantId: "ten_A", homeRole: "admin" });
   plans.brandCanUse.mockResolvedValue(true);
   live.isBrandAdminLive.mockResolvedValue(true);
-  for (const fn of [store.createSkill, store.saveSkill, store.goBack, store.turnOn, store.turnOff]) fn.mockResolvedValue({ ok: true, value: { id: ID } });
+  for (const fn of [store.createSkill, store.saveSkill, store.goBack, store.turnOn, store.turnOff, store.declineVersion]) fn.mockResolvedValue({ ok: true, value: { id: ID } });
   store.removeSkill.mockResolvedValue({ ok: true, value: null });
   store.exportSkill.mockResolvedValue({ ok: true, value: { filename: "product-drop.zip", zip: new Uint8Array([80, 75]) } });
 });
@@ -95,7 +98,9 @@ describe("the Skills APIs", () => {
     expect((await on.PUT(req("PUT", { version: 1 }), params)).status).toBe(403);
     expect((await on.DELETE(req("DELETE"), params)).status).toBe(403);
     expect(store.turnOn).not.toHaveBeenCalled();
+    expect((await decline.POST(req("POST", { version: 1 }), params)).status).toBe(403);
     expect(store.turnOff).not.toHaveBeenCalled();
+    expect(store.declineVersion).not.toHaveBeenCalled();
   });
 
   it("turn on the version the admin read, and pass on why not", async () => {

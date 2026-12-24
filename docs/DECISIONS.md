@@ -13,7 +13,7 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 - It follows the open Agent Skills format (SKILL.md: name, description, instructions). The format's name is lowercase with hyphens, so the brand's own name and the jobs go in the format's free `metadata`. Header settings YouGrow doesn't use are kept for export and never obeyed.
 - Skills have their own store, `brand_skills` and `brand_skill_versions`, not rows in `learned_pattern_versions`: a person writes a skill, and the loops write learnings.
 - A version never changes once saved. Going back copies the old one as the newest. The skill and its version are written in one transaction (`src/lib/tenant/brandSkills.ts`), and a save names the version it was written from, so two people saving at once never lose words.
-- Anyone in the brand may write, change and export a skill. Turning one on or off needs an admin, read live from the registry rather than the session, because a skill that is on changes what Vizzy is told. An admin turns on the newest version, the one they read. A change to a skill that is on waits, and the version in use stays.
+- Anyone in the brand may write, change and export a skill. Turning one on or off needs an admin, read live from the registry rather than the session, because a skill that is on changes what Vizzy is told. An admin turns on the newest version, the one they read, or says no to it. A change to a skill that is on waits, and the version in use stays either way.
 - Limits: 50 skills a brand, 20 on at once, and 5,000 words to turn one on. The two counts are checked just before the write, so two people at the same moment can pass one by one.
 - `brand_skills` is a metered feature that every plan includes, so a copy can keep it for granted brands.
 

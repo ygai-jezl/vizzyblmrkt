@@ -8,7 +8,7 @@ import { isBrandAdminLive, verifiedPersonOf } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import { BrandSkillSaveSchema, BrandSkillWordsSchema } from "@/lib/types/brandSkill";
 import { isBrandSkillsEnabled } from "./flags";
-import { createSkill, exportSkill, goBack, listSkills, removeSkill, saveSkill, turnOff, turnOn, type SkillsResult } from "./store";
+import { createSkill, declineVersion, exportSkill, goBack, listSkills, removeSkill, saveSkill, turnOff, turnOn, type SkillsResult } from "./store";
 
 /**
  * The APIs behind Brand › Skills: origin, switch, sign-in, plan, then who may do it, in that order.
@@ -93,6 +93,18 @@ export const turnOnFromRequest = (req: Request, id: string) =>
 
 export const turnOffFromRequest = (req: Request, id: string) =>
   act(req, async (g) => ((await g.isAdmin()) ? turnOff(g.ctx, id) : refuse("forbidden", 403)), (skill) => ({ skill }), { change: true });
+
+export const declineFromRequest = (req: Request, id: string) =>
+  act(
+    req,
+    async (g) => {
+      if (!(await g.isAdmin())) return refuse("forbidden", 403);
+      const parsed = z.object({ version: Version }).safeParse(await jsonOf(req));
+      return parsed.success ? declineVersion(g.ctx, id, parsed.data.version) : invalid(parsed.error);
+    },
+    (skill) => ({ skill }),
+    { change: true },
+  );
 
 export const goBackFromRequest = (req: Request, id: string) =>
   act(

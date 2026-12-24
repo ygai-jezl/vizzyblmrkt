@@ -589,7 +589,7 @@ export function brandSkillsItem(skills: Array<Pick<BrandSkill, "id" | "waiting" 
     id: REVIEW_IDS.skills,
     kind: "brand_skill",
     title: only ? `“${only.newest.name}” is waiting to be turned on` : `${waiting.length} skills are waiting to be turned on`,
-    detail: only ? (only.on ? `Version ${only.on.version} stays on until you decide` : "New skill, off until you decide") : "Read each one, then turn it on or leave it off",
+    detail: only ? (only.on ? `Version ${only.on.version} stays on until you decide` : "New skill, off until you decide") : "Read each one, then turn it on or say no",
     href: only ? `${BRAND_KIT_SKILLS_ROUTE}/${only.id}` : BRAND_KIT_SKILLS_ROUTE,
     action: "Review",
   };

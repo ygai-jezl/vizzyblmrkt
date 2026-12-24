@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { BRAND_SKILL_LIMITS, type BrandSkill, type BrandSkillWords } from "@/lib/types/brandSkill";
-import { createSkill, exportSkill, getSkill, getVersion, goBack, listSkills, listVersions, removeSkill, saveSkill, turnOff, turnOn, type SkillsResult } from "./store";
+import { createSkill, declineVersion, exportSkill, getSkill, getVersion, goBack, listSkills, listVersions, removeSkill, saveSkill, turnOff, turnOn, type SkillsResult } from "./store";
 
 const A: TenantContext = { tenantId: "ten_A", region: "us", source: "idtoken", userId: "usr_a" };
 const B: TenantContext = { ...A, tenantId: "ten_B", userId: "usr_b" };
@@ -76,9 +76,20 @@ describe("turning on and off", () => {
     expect(value(await turnOff(A, s.id, deps))).toMatchObject({ on: null, waiting: false });
   });
 
-  it("leaves a waiting skill off without asking again", async () => {
-    const s = await make({}, member);
-    expect(value(await turnOff(A, s.id, deps)).waiting).toBe(false);
+  it("says no to the version the admin read, and keeps the one that is on", async () => {
+    const s = await make();
+    value(await turnOn(A, s.id, 1, deps));
+    value(await saveSkill(A, s.id, words({ instructions: "two" }), 1, member, deps));
+    expect(await declineVersion(A, s.id, 1, deps)).toMatchObject({ status: 409, error: "newer_version" });
+    expect((await getSkill(A, s.id, deps))?.waiting).toBe(true);
+    expect(value(await declineVersion(A, s.id, 2, deps))).toMatchObject({ on: { version: 1 }, waiting: false, newest: { version: 2 } });
+  });
+
+  it("still asks about a waiting version when the one in use is turned off", async () => {
+    const s = await make();
+    value(await turnOn(A, s.id, 1, deps));
+    value(await saveSkill(A, s.id, words({ instructions: "two" }), 1, member, deps));
+    expect(value(await turnOff(A, s.id, deps))).toMatchObject({ on: null, waiting: true });
   });
 
   it("refuses one that is too long, which can still be saved", async () => {
@@ -130,6 +141,7 @@ describe("another brand", () => {
       goBack(B, s.id, 1, 1, admin, deps),
       turnOn(B, s.id, 1, deps),
       turnOff(B, s.id, deps),
+      declineVersion(B, s.id, 1, deps),
       removeSkill(B, s.id, admin, deps),
       exportSkill(B, s.id, 1, deps),
     ]);

@@ -45,7 +45,6 @@
 #   room_questions.ttlAt      investors' Ask the room questions, VIZZY_CHAT_DAYS after asked (180 by default)
 #   room_counters.ttlAt       Ask the room's caps, 3 days after their day, 40 days after their month
 #   test_signups.ttlAt        test sign-ups from a person's own computer, a day after they were made
-#   brand_skill_uses.ttlAt    which skills a Vizzy answer used, 180 days
 #   rate_limits.ttl           ingest rate-limit counters, 2 hours (control plane only)
 #   email_codes.ttl           password sign-in codes, 10 minutes (control plane only)
 #   email_code_guards.ttl     per address sign-in code counts, a day (control plane only)
@@ -59,7 +58,7 @@ set -euo pipefail
 CMD="${1:-help}"
 PROJECT="${2:-}"
 
-usage() { sed -n '2,55p' "$0"; }
+usage() { sed -n '2,54p' "$0"; }
 
 case "$CMD" in
   secret|worker-secret|signing-key|rotate-signing-key|retire-signing-key|ttl|scheduler|run|verify) ;;
@@ -225,7 +224,6 @@ case "$CMD" in
       ttl_on "$db" room_questions ttlAt
       ttl_on "$db" room_counters ttlAt
       ttl_on "$db" test_signups ttlAt
-      ttl_on "$db" brand_skill_uses ttlAt
     done
     ttl_on "(default)" rate_limits ttl
     ttl_on "(default)" email_codes ttl

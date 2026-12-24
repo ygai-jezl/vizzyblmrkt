@@ -145,9 +145,6 @@ export type BrandSkillVersion = z.infer<typeof BrandSkillVersionSchema>;
 /** A version as the page lists it. */
 export type BrandSkillVersionLine = Pick<BrandSkillVersion, "version" | "name" | "copyOf" | "createdAt">;
 
-/** How long a use is kept, through the time to live on `ttlAt`. */
-export const BRAND_SKILL_USE_DAYS = 180;
-
 /** One skill used in one answer (`brand_skill_uses`): no words and no person. */
 export interface BrandSkillUse {
   id: string;
@@ -162,7 +159,6 @@ export interface BrandSkillUse {
   /** Someone said it wasn't right for that ask. */
   notForThis: boolean;
   createdAt: string;
-  ttlAt: unknown;
 }
 
 /** A skill an answer used, for the line under it. `useId` null: the use wasn't kept. */

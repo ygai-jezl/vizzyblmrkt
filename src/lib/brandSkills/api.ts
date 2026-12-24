@@ -9,6 +9,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import { BrandSkillSaveSchema, BrandSkillWordsSchema } from "@/lib/types/brandSkill";
 import { adaptSkill } from "./adapt";
 import { isBrandSkillsEnabled } from "./flags";
+import { markNotForThis } from "./uses";
 import { createSkill, declineVersion, exportSkill, goBack, listSkills, removeSkill, saveSkill, turnOff, turnOn, type SkillsResult } from "./store";
 
 /**
@@ -127,6 +128,18 @@ export const adaptFromRequest = (req: Request, id: string) =>
       return parsed.success ? adaptSkill(g.ctx, id, parsed.data.version) : invalid(parsed.error);
     },
     (draft) => ({ draft }),
+    { change: false },
+  );
+
+/** "Not for this" on a Vizzy answer (anyone in the brand). */
+export const notForThisFromRequest = (req: Request, id: string) =>
+  act(
+    req,
+    async (g) => {
+      const parsed = z.object({ use: z.string().regex(/^bsu_[a-f0-9]{32}$/) }).safeParse(await jsonOf(req));
+      return parsed.success ? markNotForThis(g.ctx, id, parsed.data.use) : invalid(parsed.error);
+    },
+    () => ({ ok: true }),
     { change: false },
   );
 

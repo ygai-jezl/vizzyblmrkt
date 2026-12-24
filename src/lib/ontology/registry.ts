@@ -1754,11 +1754,12 @@ export const ONTOLOGY: readonly OntologyType[] = [
     stores: [
       regional("brand_skills"),
       regional("brand_skill_versions"),
+      regional("brand_skill_uses", "one row per skill per Vizzy answer: the skill, its version, the whole answer's time and tokens, and Not for this; no words and no person"),
       gcs("brand/{tenantId}/skills/{skillId}/{file}", "src/lib/tenant/brandSkillStore.ts", "files that came with a skill, scripts included, kept as they came, never run and read only on the server"),
     ],
     links: [],
     events: [],
-    erase: { paths: [brandPath("removeSkill", "src/lib/brandSkills/store.ts", "the skill's files, then the skill with every version in one transaction")] },
+    erase: { paths: [brandPath("removeSkill", "src/lib/brandSkills/store.ts", "the skill's files, then the skill with every version in one transaction"), retention("keepSkillUses", "src/lib/brandSkills/uses.ts", "each use goes 180 days after the answer, through the time to live on ttlAt, once infra/lifecycle/setup.sh's ttl step has been run")] },
     export: { none: NOT_PERSONAL },
     search: { none: "a skill is picked by its name and when to use it, never found by search" },
     numbers: { none: NO_NUMBERS },

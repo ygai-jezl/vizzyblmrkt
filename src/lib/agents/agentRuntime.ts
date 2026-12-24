@@ -164,6 +164,11 @@ export function contextEnvelope(
      * reads the profile again when it changes (callbacks/business_profile.py); "" = no profile.
      */
     profileRev?: string | null;
+    /**
+     * Which of the brand's skills are on (BRAND_SKILLS_ENABLED), as a short hash: Vizzy reads their
+     * names again when it changes (callbacks/brand_skills.py). "" = none on, "x" = couldn't be read.
+     */
+    skillsRev?: string | null;
   },
 ): string {
   const payload: Record<string, unknown> = {
@@ -197,6 +202,7 @@ export function contextEnvelope(
   if (typeof extras?.sitePages === "string" && /^1?$/.test(extras.sitePages)) payload.sitePages = extras.sitePages;
   // Kept when empty too ("" = no profile any more); anything but digits is never sent.
   if (typeof extras?.profileRev === "string" && /^\d{0,12}$/.test(extras.profileRev)) payload.profileRev = extras.profileRev;
+  if (typeof extras?.skillsRev === "string" && /^(?:[0-9a-f]{12}|x)?$/.test(extras.skillsRev)) payload.skillsRev = extras.skillsRev;
   // Operator content language for the root agent. Omitted for English so the
   // common-case envelope is unchanged; the Python side no-ops on "en" anyway.
   if (extras?.locale && extras.locale !== "en") payload.locale = extras.locale;

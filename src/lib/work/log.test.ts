@@ -34,6 +34,25 @@ describe("the Log", () => {
     expect(whole.row).toMatchObject({ brandId: null, region: "us" });
   });
 
+  it("keeps an entry's step only while WORK_SHIP_PATH_ENABLED is on, and shows it only then", async () => {
+    const scope = await w.scope(PEOPLE.nina);
+    const body: LogEntryBody = { workstream: "Pricing page", state: "doing" };
+    const ship = { step: "published" as const, where: "npm" };
+    vi.stubEnv("WORK_SHIP_PATH_ENABLED", "");
+    expect(await addLogEntry(scope, body, w.deps, { ship })).toMatchObject({ ok: false, status: 400, error: "invalid_input" });
+    vi.stubEnv("WORK_SHIP_PATH_ENABLED", "true");
+    vi.stubEnv("WORK_ENABLED", "true");
+    const r = value(await addLogEntry(scope, body, w.deps, { ship }));
+    expect(r.row.ship).toEqual(ship);
+    expect((await day()).entries[0]!.ship).toEqual(ship);
+    expect((await day()).inFlight[0]!.ship).toEqual(ship);
+    vi.stubEnv("WORK_SHIP_PATH_ENABLED", "");
+    expect((await day()).entries[0]).not.toHaveProperty("ship");
+    expect((await day()).inFlight[0]).not.toHaveProperty("ship");
+    expect(w.us.raw(WORK_LOG, r.row.id)).toMatchObject({ ship });
+    vi.unstubAllEnvs();
+  });
+
   it("logs a member's entries for their own brand only", async () => {
     expect(value(await log({ workstream: "Interviews", state: "doing" }, PEOPLE.sam)).row.brandId).toBe(LUMEN_US);
     expect(await log({ workstream: "Interviews", state: "doing", brandId: null }, PEOPLE.sam)).toMatchObject({ ok: false, error: "whole_business_owners" });

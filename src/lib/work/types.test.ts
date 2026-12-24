@@ -7,6 +7,7 @@ import {
   CheckRowSchema,
   CheckSchema,
   DecisionSchema,
+  EntryShipSchema,
   isPlanApprovalQuestion,
   MeasureSchema,
   OriginSchema,
@@ -276,5 +277,21 @@ describe("log rows", () => {
     expect(ok(WorkLogRowSchema, { ...base, kind: "change", taskId: "wt_aaaaaaaaaaaaaaaaaaab", field: "status", before: "todo", after: "done" })).toBe(true);
     expect(ok(WorkLogRowSchema, { ...base, kind: "change", taskId: "wt_aaaaaaaaaaaaaaaaaaab", field: "colour", before: 1, after: 2 })).toBe(false);
     expect(ok(WorkLogRowSchema, { ...base, day: "2026-02-30", kind: "entry", taskId: null, workstream: "Ok", state: "doing", note: "", links: [] })).toBe(false);
+  });
+
+  it("carry the step an entry says it took, where it went a name and never a sentence, an address or a command", () => {
+    for (const where of ["production", "npm", "eu west", "app.example.com", "Acme shop 2", "feat/x-1", "生产"]) expect(ok(EntryShipSchema, { step: "deployed", where }), where).toBe(true);
+    for (const where of ["", "https://example.com", "npm; rm -rf", "prod && deploy", "go to the live site", "$(whoami)", "a\nb", "x".repeat(41)]) expect(ok(EntryShipSchema, { step: "deployed", where }), where).toBe(false);
+    expect(ok(EntryShipSchema, { step: "deployed" })).toBe(true);
+    expect(ok(EntryShipSchema, { step: "shipped" })).toBe(false);
+    expect(ok(EntryShipSchema, { step: "deployed", by: "Nina" })).toBe(false);
+  });
+
+  it("keep their words when a stored step can't be read", () => {
+    const row = { ...base, kind: "entry", taskId: null, workstream: "Ok", state: "done", note: "Shipped", links: [] };
+    expect(WorkLogRowSchema.parse({ ...row, ship: { step: "published", where: "npm", by: "person" } })).toMatchObject({ ship: { step: "published", where: "npm", by: "person" } });
+    const bad = WorkLogRowSchema.parse({ ...row, ship: { step: "teleported" } });
+    expect(bad).toMatchObject({ note: "Shipped" });
+    expect((bad as { ship?: unknown }).ship).toBeUndefined();
   });
 });

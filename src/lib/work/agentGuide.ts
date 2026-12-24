@@ -8,11 +8,12 @@
  * Coding sessions add their own steps (plan section 6, v3), for a chat Work records: pass the
  * session, link it once, read what came before, and close it with a note. Pure, but for "Read the
  * task", which reads WORK_DELIVERY_ENABLED each time: with the delivery line off (ADR-0038), it is
- * word for word as it was before the line; and for "Ask, don't choose", "This chat may be a Work
- * session" and "Close it", which read WORK_SIGNALS_ENABLED the same way.
+ * word for word as it was before the line; for "Ask, don't choose", "This chat may be a Work
+ * session" and "Close it", which read WORK_SIGNALS_ENABLED the same way; and for "Log back", which
+ * reads WORK_SHIP_PATH_ENABLED.
  */
 
-import { isWorkDeliveryEnabled, isWorkSignalsEnabled } from "./flags";
+import { isWorkDeliveryEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled } from "./flags";
 
 export interface AgentStep {
   /** The step's name, as the skill that follows these steps names it. */
@@ -67,7 +68,10 @@ export const AGENT_STEPS: readonly AgentStep[] = [
   },
   {
     name: "Log back",
-    text: "Call add_log_entry at each step: planned, building, pull request open, blocked.",
+    get text() {
+      const text = "Call add_log_entry at each step: planned, building, pull request open, blocked.";
+      return isWorkShipPathEnabled() ? `${text} When you or your person take a step after the merge, such as deploying or publishing, log it with step, where and by. You can skip it, and Work can't learn that step.` : text;
+    },
   },
   {
     name: "Ask, don't choose",

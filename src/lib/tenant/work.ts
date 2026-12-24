@@ -989,6 +989,7 @@ export const WORK_LOG_LEAN_FIELDS = [
   "note",
   "links",
   "sessionId",
+  "ship",
   "field",
   "before",
   "after",

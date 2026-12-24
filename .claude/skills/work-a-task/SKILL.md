@@ -95,6 +95,11 @@ the task. Then:
 Call `add_log_entry` at each step, with the task: planned, building, pull request open, blocked.
 Keep each note short and plain; it shows on the Log's Today for the whole team.
 
+After the merge, log the steps Work can't read by itself, such as a deploy of Vizzy or a package on
+npm, with `step`, `where` (one name, such as production or npm) and `by` (agent or person). It is
+optional: a step nobody logs is one Work can't learn, or tell the next agent about. The tool takes
+them only in a copy with `WORK_SHIP_PATH_ENABLED` on.
+
 ## 9. Ask, don't choose
 
 When a choice is your person's (a word on a screen, which of two designs, what to leave for

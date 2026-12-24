@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { WORK_LOG } from "@/lib/tenant";
 import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { addLogEntry, carryOver, logDay } from "./log";
@@ -52,6 +52,18 @@ describe("Carry over on Today", () => {
     expect(today.entries).toEqual([]);
     expect(today.carry).toBe(4);
     expect((await day("2026-11-24")).carry).toBe(0);
+  });
+
+  it("never carries the step an entry took: it was taken once, yesterday", async () => {
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("WORK_SHIP_PATH_ENABLED", "true");
+    value(await addLogEntry(await w.scope(PEOPLE.nina), { workstream: "Export notes", state: "waiting" }, w.deps, { ship: { step: "deployed", where: "staging" } }));
+    w.at("2026-11-25T15:00:00.000Z");
+    expect((await day()).inFlight[0]!.ship).toEqual({ step: "deployed", where: "staging" });
+    const r = value(await carry(PEOPLE.nina));
+    expect(r.carried).toHaveLength(1);
+    expect(r.carried[0]).not.toHaveProperty("ship");
+    vi.unstubAllEnvs();
   });
 
   it("logs today's entry for each, by the person who tapped, with yesterday's state, task and links", async () => {

@@ -74,6 +74,23 @@ describe("the steps with Work's signals on (WORK_SIGNALS_ENABLED)", () => {
   });
 });
 
+describe("the steps with how you ship on (WORK_SHIP_PATH_ENABLED)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const ADDED = " When you or your person take a step after the merge, such as deploying or publishing, log it with step, where and by. You can skip it, and Work can't learn that step.";
+
+  it("add one sentence to Log back and change nothing else, still for any repo and in the house style", () => {
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("WORK_SHIP_PATH_ENABLED", "");
+    const off = agentGuideText();
+    vi.stubEnv("WORK_SHIP_PATH_ENABLED", "true");
+    const on = agentGuideText();
+    expect(on).toContain(`Call add_log_entry at each step: planned, building, pull request open, blocked.${ADDED}`);
+    expect(on.replace(ADDED, "")).toBe(off);
+    for (const re of YOUGROW_ONLY) expect(on, String(re)).not.toMatch(re);
+    expect([...dashesIn(on), ...aiTellsIn(on)]).toEqual([]);
+  });
+});
+
 describe("the work-a-task skill", () => {
   const file = (path: string) => readFileSync(join(process.cwd(), path), "utf8");
   const text = file(".claude/skills/work-a-task/SKILL.md");

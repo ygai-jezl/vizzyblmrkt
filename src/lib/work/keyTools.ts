@@ -3,7 +3,7 @@ import { changeWorkTask, findWorkTaskByRef, getWorkTask, isRateLimited, listTask
 import { listOpenAgentActions } from "@/lib/ontology/agentActions";
 import { forgetReviewCount } from "@/lib/review/summary";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
-import { isWorkDeliveryEnabled, isWorkSignalsEnabled, isWorkTranscriptsEnabled } from "./flags";
+import { isWorkDeliveryEnabled, isWorkShipPathEnabled, isWorkSignalsEnabled, isWorkTranscriptsEnabled } from "./flags";
 import { isListsApiEnabled } from "@/lib/lists/flags";
 import { isSitesMcpEnabled } from "@/lib/sites/flags";
 import { LIST_KEY_TOOLS, type ListKeyToolName } from "@/lib/lists/keyTools";
@@ -20,14 +20,14 @@ import { agentKeyIds, keyWhoOf } from "./keys/names";
 import { isExpiringWorkKey, isSignInConnection, keyPermissions, recordsSessions, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, WORK_KEY_CALL_LIMITS, type WorkKey, type WorkKeyDayCounter } from "./keys/types";
 import { reserveKeyDay } from "./keys/service";
 import { KEY_CALL_MESSAGES, KEY_CAN, keyExpiresNotice, keyNote, keyOpensLine, keySeesLine, keyWaitsLine, SIGNED_IN_LINE, signInEndsNotice, type KeyCallRefusal } from "./keys/words";
-import { addLogEntry, logDay } from "./log";
+import { addLogEntry, logDay, shipForNow } from "./log";
 import { partsLeftWords, partWords, textPart } from "./parts";
 import { askPlanApproval, readPlan, SavePlanInputSchema, savePlan } from "./plans";
 import type { WorkResult } from "./result";
 import { dayIn } from "./schedule";
 import { brandForTask, brandIn, mapLimit, nowOf, seesTask, workNameOf, zoneForTask, type WorkDeps, type WorkScope } from "./scope";
 import { waitingAgentDrafts, waitingAgentSuggestions } from "./waiting";
-import { AGENT_SUGGESTION_WAITING, agentSuggestionWaitsFor, changeWords, ENTRY_STATE_LABEL, WORK_COPY, whenWords, type KeyWho } from "./screenWords";
+import { AGENT_SUGGESTION_WAITING, agentSuggestionWaitsFor, changeWords, entryShipWords, ENTRY_STATE_LABEL, WORK_COPY, whenWords, type KeyWho } from "./screenWords";
 import { checkLineOf, countShownChecks, gateFor, listTasks, planStates, readyTasks, taskPage, writeOf, type WorkTaskView } from "./service";
 import { readStage, stageLabel, COMPANY_STAGES } from "./stages";
 import { openRoundOf, proposeWorkSuggestion } from "./suggestions";
@@ -37,7 +37,11 @@ import {
   PLAN_APPROVAL_OPTIONS,
   PLAN_STEP_LABEL,
   PLAN_STEPS,
+  SHIP_BY,
+  SHIP_STEPS,
+  ShipWhereSchema,
   WORK_LIMITS,
+  type EntryShip,
   type TypedLink,
   type WorkLogRow,
   type WorkLogRowOf,
@@ -378,7 +382,8 @@ function planWords(p: PlanLinkState, o: { lines: number | null; n: Namer; timeZo
 /** A log entry for an agent: a person's in words, a coding agent's quoted with its key. */
 function entryWords(e: WorkLogRowOf<"entry">, n: Namer, timeZone: string, today: string) {
   const base = { id: e.id, when: whenWords(e.at, timeZone, today), state: ENTRY_STATE_LABEL[e.state] };
-  const text = { workstream: e.workstream, ...(e.note ? { note: e.note } : {}), ...(e.links.length ? { links: e.links.map((l) => l.url) } : {}) };
+  const step = shipForNow(e).ship;
+  const text = { workstream: e.workstream, ...(e.note ? { note: e.note } : {}), ...(step ? { step: entryShipWords(step) } : {}), ...(e.links.length ? { links: e.links.map((l) => l.url) } : {}) };
   if (e.source.who.kind === "person") return { ...base, ...text, by: byOf(e.source.who, n).name };
   return { ...base, quoted: text, by: byOf(e.source.who, n) };
 }
@@ -599,7 +604,24 @@ const EntryInput = z
   })
   .strict();
 
-async function addEntry(call: KeyToolCall, input: z.output<typeof EntryInput>): Promise<KeyToolAnswer> {
+// The step it took towards the people who use the work (WORK_SHIP_PATH_ENABLED): sent and shown only while the switch is on.
+const EntryShipInput = EntryInput.extend({
+  step: z
+    .enum(SHIP_STEPS)
+    .optional()
+    .describe("The step this took towards the people who use it, when it was one. Name the task with ref. Leave it out to skip it, and Work can't learn that step of how your team ships."),
+  where: ShipWhereSchema.optional().describe("With a step: where it went, a name of up to 3 words, such as production, npm or app.example.com."),
+  by: z.enum(SHIP_BY).optional().describe("With a step: who took it, agent or person."),
+})
+  .strict()
+  .refine((b) => b.step !== undefined || (b.where === undefined && b.by === undefined), { message: "where and by go only with a step", path: ["step"] });
+
+/** add_log_entry's description: off, word for word as it was before an entry could name a step. */
+export function addLogEntryDescription(shipPath: boolean): string {
+  return `Write an entry for today in the team's Log, as this key's coding agent: a workstream, its state, a short note and up to 3 links, about a task when you name one. Use it at each step: planned, building, pull request open, blocked.${shipPath ? " When it moved closer to the people who use it, such as merged, deployed or published, say so with step, where and by, so Work learns how your team ships." : ""} It records; it never changes the task.`;
+}
+
+async function addEntry(call: KeyToolCall, input: z.output<typeof EntryShipInput>): Promise<KeyToolAnswer> {
   const { scope, deps } = call;
   const ref = input.ref === undefined ? undefined : refOf(input.ref);
   if (ref === null) return refuse("ref_bad");
@@ -616,9 +638,14 @@ async function addEntry(call: KeyToolCall, input: z.output<typeof EntryInput>): 
   if (!body.success) return invalid(body.error);
   const full = await reserve(call, "logs", "logs_full_key");
   if (full) return full;
-  const r = await addLogEntry(scope, body.data, deps, { tool: "add_log_entry" });
+  const ship: EntryShip | null = input.step ? { step: input.step, ...(input.where ? { where: input.where } : {}), ...(input.by ? { by: input.by } : {}) } : null;
+  const r = await addLogEntry(scope, body.data, deps, { tool: "add_log_entry", ...(ship ? { ship } : {}) });
   if (!r.ok) return refusedBy(r);
-  return done({ logged: { id: r.value.row.id, workstream: r.value.row.workstream, state: ENTRY_STATE_LABEL[r.value.row.state] }, message: "Logged for today in the Log, named as this key's coding agent." });
+  return done({
+    logged: { id: r.value.row.id, workstream: r.value.row.workstream, state: ENTRY_STATE_LABEL[r.value.row.state], ...(ship ? { step: entryShipWords(ship) } : {}) },
+    // A step is learned on its task: with none named, it stays on the Log and teaches Work nothing.
+    message: `Logged for today in the Log, named as this key's coding agent.${ship && ref === undefined ? " It names no task, so Work can't learn from its step." : ""}`,
+  });
 }
 
 // suggest_task ----------------------------------------------------------------------------------
@@ -1134,10 +1161,15 @@ export const KEY_TOOLS: readonly KeyTool[] = [
   tool({
     name: "add_log_entry",
     title: "Log what you did",
-    description: "Write an entry for today in the team's Log, as this key's coding agent: a workstream, its state, a short note and up to 3 links, about a task when you name one. Use it at each step: planned, building, pull request open, blocked. It records; it never changes the task.",
+    // Read each time, so WORK_SHIP_PATH_ENABLED decides what tools/list, the docs and the spec say.
+    get description() {
+      return addLogEntryDescription(isWorkShipPathEnabled());
+    },
     kind: "write",
     list: false,
-    input: EntryInput,
+    get input() {
+      return (isWorkShipPathEnabled() ? EntryShipInput : EntryInput) as typeof EntryShipInput;
+    },
     run: addEntry,
   }),
   tool({

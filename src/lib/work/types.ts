@@ -64,6 +64,8 @@ export const WORK_LIMITS = {
   workstream: 80,
   entryNote: 280,
   entryLinks: 3,
+  /** Where a shipping step went, on a Log entry (WORK_SHIP_PATH_ENABLED). */
+  shipWhere: 40,
   question: 200,
   optionLabel: 120,
   reason: 280,
@@ -986,6 +988,31 @@ export type WorkLogKind = (typeof WORK_LOG_KINDS)[number];
 export const ENTRY_STATES = ["doing", "done", "blocked", "waiting"] as const;
 export type EntryState = (typeof ENTRY_STATES)[number];
 
+/**
+ * The steps a Log entry can say it took towards the people who use the work (how you ship,
+ * WORK_SHIP_PATH_ENABLED), in the order they usually come. Work learns each repo's path from them,
+ * beside what the delivery line reads (src/lib/work/shipPath/).
+ */
+export const SHIP_STEPS = ["pushed", "pull_request", "merged", "deployed", "promoted", "switched_on", "published", "released", "checked"] as const;
+export type ShipStep = (typeof SHIP_STEPS)[number];
+/** Who takes a step: a coding agent or a script, or a person. */
+export const SHIP_BY = ["agent", "person"] as const;
+export type ShipBy = (typeof SHIP_BY)[number];
+/**
+ * Where a step went: up to three plain words ("production", "npm", "eu west", "app.example.com").
+ * Other agents read it back in what they are told to do next, so it is a name and never a sentence,
+ * an address or a command: letters, digits, dots, slashes, dashes and underscores only.
+ */
+export const SHIP_WHERE = /^[\p{L}\p{N}][\p{L}\p{N}._/-]*(?: [\p{L}\p{N}][\p{L}\p{N}._/-]*){0,2}$/u;
+// A refine, not a regex: a tool's JSON Schema would carry the pattern, and not every client reads \p{L}.
+export const ShipWhereSchema = z
+  .string()
+  .trim()
+  .max(WORK_LIMITS.shipWhere)
+  .refine((s) => SHIP_WHERE.test(s), { message: "a name of up to 3 words: letters, digits, dots, slashes, dashes and underscores" });
+export const EntryShipSchema = z.object({ step: z.enum(SHIP_STEPS), where: ShipWhereSchema.optional(), by: z.enum(SHIP_BY).optional() });
+export type EntryShip = z.infer<typeof EntryShipSchema>;
+
 export const CHECK_ACTIONS = ["checked", "look_again", "read"] as const;
 export type CheckAction = (typeof CHECK_ACTIONS)[number];
 
@@ -1035,6 +1062,8 @@ export const WorkLogRowSchema = z.discriminatedUnion("kind", [
     links: z.array(WorkLinkSchema).max(WORK_LIMITS.entryLinks),
     /** The coding session whose workstream this row is (K's Work slice, decision S17); missing on everyone else's. */
     sessionId: z.string().regex(WORK_SESSION_ID).optional(),
+    /** The step it took towards the people who use the work, when a coding agent said so (WORK_SHIP_PATH_ENABLED). A row whose step can't be read keeps its words. */
+    ship: EntryShipSchema.optional().catch(undefined),
   }),
   z.object({
     ...RowBase,

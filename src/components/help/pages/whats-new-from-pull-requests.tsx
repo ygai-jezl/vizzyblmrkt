@@ -157,7 +157,8 @@ export default function WhatsNewFromPullRequestsHelp({ whatsNewLearning = isWhat
         </li>
         <li>
           Open the list of pull requests to see what each was sorted as and why. Tick one in or out, or change what it is, then
-          press <strong>{W.draftAgain}</strong>. Your ticks are kept.
+          press <strong>{W.draftAgain}</strong>. Your ticks are kept. Until you do, <strong>{W.approve}</strong> waits and the
+          card says &quot;{W.approveWaits}&quot;
         </li>
         <li>
           Press <strong>{W.edit}</strong> to change or remove a line, then <strong>{W.saveEdits}</strong>.

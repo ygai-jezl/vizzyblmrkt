@@ -2546,6 +2546,7 @@ describe("What's new from pull requests (NEWSLETTER_WHATS_NEW_ENABLED)", () => {
       WHATS_NEW_WORDS.notWritten,
       WHATS_NEW_WORDS.reasons.group_off,
       WHATS_NEW_WORDS.reasons.not_analysed,
+      WHATS_NEW_WORDS.approveWaits,
     ]) {
       expect(text).toContain(`"${m}"`);
     }

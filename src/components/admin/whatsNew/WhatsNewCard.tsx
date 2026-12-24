@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { api } from "@/components/admin/connect/api";
 import { Banner, Button, inputClass } from "@/components/admin/connect/ui";
 import { WHATS_NEW_KINDS, type WhatsNewDraft, type WhatsNewDraftLine, type WhatsNewDraftPull, type WhatsNewKind } from "@/lib/types/whatsNew";
+import { choicesWait, withKind, withTick, type Kinds, type Ticks } from "@/lib/whatsNew/choices";
 import { whatsNewError, WHATS_NEW_WORDS as W } from "@/lib/whatsNew/words";
 
 /** A ready newsletter in this workspace the section can go into. */
@@ -47,13 +48,14 @@ export function WhatsNewCard({
   addNote?: string;
 }) {
   const router = useRouter();
+  const whyId = useId();
   const base = `/api/admin/connections/${connectionId}/whats-new`;
   const [draft, setDraft] = useState<WhatsNewDraft | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ tone: "ok" | "err" | "info"; text: string } | null>(null);
-  const [ticks, setTicks] = useState<Record<string, "in" | "out">>({});
-  const [kinds, setKinds] = useState<Record<string, WhatsNewKind>>({});
+  const [ticks, setTicks] = useState<Ticks>({});
+  const [kinds, setKinds] = useState<Kinds>({});
   const [edits, setEdits] = useState<Edit[] | null>(null);
   const [planId, setPlanId] = useState("");
   const [copied, setCopied] = useState(false);
@@ -127,7 +129,7 @@ export function WhatsNewCard({
   }
 
   const byKey = useMemo(() => new Map((draft?.pulls ?? []).map((p) => [p.key, p])), [draft]);
-  const changed = Object.keys(ticks).length + Object.keys(kinds).length > 0;
+  const changed = choicesWait(ticks, kinds);
   const open = draft?.status === "draft";
   const approved = draft?.status === "approved";
   const ready = hubs.filter((h) => !h.scheduled);
@@ -156,9 +158,7 @@ export function WhatsNewCard({
                 <Button disabled={busy !== null} onClick={() => void makeDraft()}>
                   {busy === "draft" ? W.drafting : W.draftAgain}
                 </Button>
-                <Button tone="primary" disabled={busy !== null || !draft.markdown.trim() || edits !== null} onClick={() => void act("approve")}>
-                  {W.approve}
-                </Button>
+                <ApproveButton busy={busy !== null} empty={!draft.markdown.trim()} editing={edits !== null} waiting={changed} whyId={whyId} onApprove={() => void act("approve")} />
               </>
             ) : (
               <Button tone="primary" disabled={busy !== null} onClick={() => void makeDraft()}>
@@ -169,6 +169,7 @@ export function WhatsNewCard({
         ) : null}
       </div>
 
+      {open && canEdit ? <ChoicesWait id={whyId} waiting={changed} /> : null}
       {msg ? <Banner tone={msg.tone}>{msg.text}</Banner> : null}
       {!loaded ? <p className="text-xs text-neutral-500">{W.loading}</p> : null}
       {loaded && !draft && !msg ? <p className="text-xs text-neutral-500">{W.none}</p> : null}
@@ -272,8 +273,8 @@ export function WhatsNewCard({
                   editable={open && canEdit}
                   checked={ticks[p.key] ? ticks[p.key] === "in" : p.written}
                   kind={kinds[p.key] ?? p.kind}
-                  onTick={(on) => setTicks({ ...ticks, [p.key]: on ? "in" : "out" })}
-                  onKind={(k) => setKinds({ ...kinds, [p.key]: k })}
+                  onTick={(on) => setTicks(withTick(ticks, p, on))}
+                  onKind={(k) => setKinds(withKind(kinds, p, k))}
                 />
               ))}
             </ul>
@@ -308,6 +309,27 @@ export function WhatsNewCard({
         </>
       ) : null}
     </section>
+  );
+}
+
+/**
+ * Approve, held back while line edits aren't saved, and while ticks or kinds wait for Draft again:
+ * the section was written without them, so approving it would drop them.
+ */
+export function ApproveButton({ busy, empty, editing, waiting, whyId, onApprove }: { busy: boolean; empty: boolean; editing: boolean; waiting: boolean; whyId: string; onApprove: () => void }) {
+  return (
+    <Button tone="primary" disabled={busy || empty || editing || waiting} aria-describedby={waiting ? whyId : undefined} onClick={onApprove}>
+      {W.approve}
+    </Button>
+  );
+}
+
+/** Why Approve is held back while ticks or kinds wait, said as it happens. */
+export function ChoicesWait({ id, waiting }: { id: string; waiting: boolean }) {
+  return (
+    <p id={id} role="status" className={waiting ? "text-xs text-amber-700 dark:text-amber-400" : "sr-only"}>
+      {waiting ? W.approveWaits : ""}
+    </p>
   );
 }
 

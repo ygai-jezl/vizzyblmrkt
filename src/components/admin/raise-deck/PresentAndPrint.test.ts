@@ -52,23 +52,26 @@ describe("Before you save", () => {
 
 describe("Present", () => {
   const fern = fernhillView();
-  const present = (rehearse: boolean) =>
-    words(
-      renderToStaticMarkup(
-        createElement(PresentView, {
-          slides: fern.slides,
-          theme: fern.theme,
-          title: fern.title,
-          audience: "lender",
-          stage: "loan",
-          version: null,
-          perSlideSeconds: [20, 40, 0, 0, 0],
-          start: 1,
-          rehearse,
-          onClose: () => undefined,
-        }),
-      ),
+  const markup = (rehearse: boolean) =>
+    renderToStaticMarkup(
+      createElement(PresentView, {
+        slides: fern.slides,
+        theme: fern.theme,
+        title: fern.title,
+        audience: "lender",
+        stage: "loan",
+        version: null,
+        perSlideSeconds: [20, 40, 0, 0, 0],
+        start: 1,
+        rehearse,
+        onClose: () => undefined,
+      }),
     );
+  const present = (rehearse: boolean) => words(markup(rehearse));
+
+  it("fills the whole screen: the spaced list it opens from adds no gap above it", () => {
+    expect(markup(false)).toMatch(/^<div role="dialog"[^>]*class="[^"]*\bfixed inset-0\b[^"]*!mt-0/);
+  });
 
   it("opens on the slide it was asked for, with the key hint and no timer until notes are on", () => {
     const out = present(false);

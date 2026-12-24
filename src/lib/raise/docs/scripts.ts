@@ -17,7 +17,7 @@ import { audienceWords, brandForPrompt, fenced } from "./draft";
 import { deckLanguage, isEnglishDeck, readsNotesNumbers } from "./language";
 import { SCRIPT_BANDS } from "./scriptView";
 import { saveScript, type RaiseResult, type StoreDeps } from "./store";
-import { countWords, labelWords, renderText, slideTextParts, stripTokens, tokenIdsIn, tokenRe } from "./text";
+import { countWords, labelWords, ONE_OF, renderText, slideTextParts, stripTokens, tokenIdsIn, tokenRe } from "./text";
 import { SCRIPT_LIMITS as SL, SCRIPT_PART_KEYS, type MetricBlock, type PitchScript, type RaiseDoc, type ScriptMinutes, type ScriptPart } from "./types";
 import { SECTION_LABEL } from "./words";
 
@@ -63,13 +63,15 @@ function refLine(text: string, refOf: ReadonlyMap<string, string>): string {
 /**
  * The word said right after a number's figure: the block's own, else the registry's for what it
  * counts, as an older deck's blocks kept none. Without one the model reached for the block's name
- * ("13 Total sign-ups"). A share, a change, an amount or a typed number has none. Pure.
+ * ("13 Total sign-ups"). A share, a change, an amount or a typed number has none. A figure of 1 gets
+ * the singular ("1 person"): a script's numbers are frozen, so the figure can't change under it. Pure.
  */
-export function scriptNounOf(b: Pick<MetricBlock, "noun" | "meaning">): string | null {
-  if (b.noun) return b.noun;
+export function scriptNounOf(b: Pick<MetricBlock, "noun" | "meaning" | "display">): string | null {
+  const one = (noun: string) => (b.display === "1" ? (ONE_OF[noun] ?? noun) : noun);
+  if (b.noun) return one(b.noun);
   if (b.meaning === "typed") return null;
   const e = measureOf(b.meaning);
-  return e.unit === "count" && e.noun ? e.noun : null;
+  return e.unit === "count" && e.noun ? one(e.noun) : null;
 }
 
 /** The newest version of the deck as the prompt reads it, and the figures a script may say. Pure. */

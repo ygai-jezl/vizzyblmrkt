@@ -118,7 +118,7 @@ export function PresentView({ slides, theme, title, audience, stage, version, pe
   const said = renderText(slide.notes, slide.blocks).trim();
 
   return (
-    <div ref={root} role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-[60] flex flex-col bg-neutral-950 text-white">
+    <div ref={root} role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-[60] !mt-0 flex flex-col bg-neutral-950 text-white">
       <DeckFonts theme={theme} />
       <div className="relative min-h-0 flex-1 p-4">
         <FitSlide fitHeight>

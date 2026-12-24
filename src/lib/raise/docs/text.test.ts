@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { MEASURES } from "@/lib/metrics/measures";
 import { block, NOW } from "./testing/fixtures";
 import {
+  agreeWithOne,
   asOfWords,
   clock,
   countWords,
@@ -12,6 +14,7 @@ import {
   monthLabel,
   monthWords,
   monthsWordsFor,
+  ONE_OF,
   periodWordsFor,
   renderText,
   segmentsOf,
@@ -110,5 +113,37 @@ describe("period words for real numbers", () => {
     expect(formatValue({ value: 0, unit: "money", none: true })).toBe("None");
     expect(labelWords(block({ source: { kind: "connected", connector: "Search Console" } }), NOW)).toBe("Seen by YouGrow, from Search Console, 26 Nov");
     expect(labelWords(block({ source: { kind: "product" } }), NOW)).toBe("Seen by YouGrow, 26 Nov");
+  });
+});
+
+describe("a figure of exactly 1", () => {
+  const one = block({ id: "mb_oneoneon", display: "1", periodWords: undefined });
+  const said = (text: string, b = one) => renderText(text, [b]);
+
+  it("gets the singular of what it counts, and are, were or have to match", () => {
+    expect(said("{{mb_oneoneon}} people joined the waitlist.")).toBe("1 person joined the waitlist.");
+    expect(said("{{mb_oneoneon}} people have joined")).toBe("1 person has joined");
+    expect(said("{{mb_oneoneon}} people are on the waitlist")).toBe("1 person is on the waitlist");
+    expect(said("{{mb_oneoneon}} active people were invited")).toBe("1 active person was invited");
+    expect(said("We have {{mb_oneoneon}} sign-ups, {{mb_oneoneon}} customers and {{mb_oneoneon}} key actions.")).toBe("We have 1 sign-up, 1 customer and 1 key action.");
+    expect(said("{{mb_oneoneon}} People joined")).toBe("1 Person joined");
+  });
+
+  it("leaves every other figure, other words and a removed number alone", () => {
+    for (const display of ["0", "2", "1,240", "£1", "1%", "+1%", "11"]) expect(said("{{mb_oneoneon}} people are here", { ...one, display })).toBe(`${display} people are here`);
+    expect(said("{{mb_oneoneon}} people-first teams")).toBe("1 people-first teams");
+    expect(said("{{mb_oneoneon}}, people say")).toBe("1, people say");
+    expect(said("1 people typed by hand")).toBe("1 people typed by hand");
+    expect(said("{{mb_gonegone}} people")).toBe(" people");
+  });
+
+  it("keeps the token, so a script's chip still shows its number", () => {
+    expect(agreeWithOne("{{mb_oneoneon}} people joined", [one])).toBe("{{mb_oneoneon}} person joined");
+  });
+
+  it("knows the singular of every noun a counted number has", () => {
+    const nouns = [...new Set(MEASURES.filter((m) => m.unit === "count" && m.noun).map((m) => m.noun!))];
+    expect(nouns.length).toBeGreaterThan(3);
+    expect(nouns.filter((n) => !Object.hasOwn(ONE_OF, n))).toEqual([]);
   });
 });

@@ -54,10 +54,55 @@ export function tokenIdsIn(text: string): string[] {
   return [...new Set([...text.matchAll(tokenRe())].map((m) => m[1]!))];
 }
 
-/** The text with every token replaced by its block's words; a token for a removed block renders as nothing. */
+/**
+ * What one of each counted thing is called. A block keeps one noun ("people") whatever its figure, as
+ * the figure can change under the same words, so the words agree when they are read, not when they
+ * are written. text.test.ts fails when a counted noun in the measure registry is missing here.
+ */
+export const ONE_OF: Readonly<Record<string, string>> = {
+  people: "person",
+  customers: "customer",
+  users: "user",
+  "sign-ups": "sign-up",
+  signups: "signup",
+  visits: "visit",
+  sessions: "session",
+  clicks: "click",
+  "key actions": "key action",
+  actions: "action",
+  months: "month",
+};
+const ONE_VERB: Readonly<Record<string, string>> = { are: "is", were: "was", have: "has" };
+const ONE_RE = new RegExp(
+  `\\{\\{(mb_[a-z0-9]{8})\\}\\}(\\s+(?:(?:new|more|other|different|active|paying|verified|returning)\\s+)?)(${Object.keys(ONE_OF)
+    .sort((a, b) => b.length - a.length)
+    .join("|")})(?![\\w-])(?:(\\s+)(${Object.keys(ONE_VERB).join("|")})(?![\\w'’-]))?`,
+  "gi",
+);
+
+/**
+ * The text with the noun after a figure of exactly 1 in the singular ("1 person", not "1 people"),
+ * and are, were or have straight after it to match. Tokens stay as they are. Only a counted figure
+ * shows as a bare "1" (an amount has its sign, a share its %), and only these English nouns change.
+ */
+export function agreeWithOne(text: string, blocks: readonly Pick<MetricBlock, "id" | "display">[]): string {
+  const ones = new Set(blocks.filter((b) => b.display === "1").map((b) => b.id));
+  if (!ones.size) return text;
+  return text.replace(ONE_RE, (all, id: string, gap: string, noun: string, verbGap?: string, verb?: string) => {
+    if (!ones.has(id)) return all;
+    const one = ONE_OF[noun.toLowerCase()]!;
+    const cased = /^\p{Lu}/u.test(noun) ? one[0]!.toUpperCase() + one.slice(1) : one;
+    return `{{${id}}}${gap}${cased}${verb ? `${verbGap}${ONE_VERB[verb.toLowerCase()]}` : ""}`;
+  });
+}
+
+/**
+ * The text with every token replaced by its block's words; a token for a removed block renders as
+ * nothing. The noun after a figure of 1 is singular (agreeWithOne).
+ */
 export function renderText(text: string, blocks: readonly Pick<MetricBlock, "id" | "display" | "periodWords">[]): string {
   const byId = new Map(blocks.map((b) => [b.id, b]));
-  return text
+  return agreeWithOne(text, blocks)
     .replace(tokenRe(), (_m, id: string, part?: string) => {
       const b = byId.get(id);
       if (!b) return "";

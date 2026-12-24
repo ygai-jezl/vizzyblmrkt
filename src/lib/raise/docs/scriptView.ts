@@ -3,7 +3,7 @@ import { CLAIMS_SHOWN, claimsIn } from "./claims";
 import { TERMS_RE } from "./checks";
 import { DASH_IS_GRAMMAR, deckLanguage, deckLanguageName, readsNotesNumbers } from "./language";
 import { isOver } from "./present";
-import { clock, countWords, renderText, talkSeconds, tokenIdsIn } from "./text";
+import { agreeWithOne, clock, countWords, renderText, talkSeconds, tokenIdsIn } from "./text";
 import type { DeckAudience, MetricBlock, PitchScript, ScriptMinutes, ScriptPartKey, Slide } from "./types";
 import { CHECK_WORDS, PRESENT_WORDS, SCRIPT_PART_LABEL, SCRIPT_WORDS, SECTION_LABEL } from "./words";
 
@@ -83,7 +83,7 @@ export function scriptView(script: PitchScript, deck: { version: number; audienc
       const i = deck.slides.findIndex((s) => s.id === id);
       return i < 0 ? [] : [SCRIPT_WORDS.slideRef(i + 1, SECTION_LABEL[deck.slides[i]!.section])];
     });
-    return { key: p.key, label: SCRIPT_PART_LABEL[p.key], text: p.text, from: slides.length ? SCRIPT_WORDS.fromSlides(slides) : "", seconds: talkSeconds(countWords(renderText(p.text, script.blocks), lang)) };
+    return { key: p.key, label: SCRIPT_PART_LABEL[p.key], text: agreeWithOne(p.text, script.blocks), from: slides.length ? SCRIPT_WORDS.fromSlides(slides) : "", seconds: talkSeconds(countWords(renderText(p.text, script.blocks), lang)) };
   });
   return {
     minutes: script.minutes,

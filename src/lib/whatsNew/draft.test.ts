@@ -15,7 +15,7 @@ import { isHeldBack } from "@/lib/loops/read";
 import { runLoopsTransaction, writeBrandPointersTx } from "@/lib/tenant/loops";
 import { appendPatternVersion } from "@/lib/tenant/patternVersions";
 import { choicesOf } from "./adminApi";
-import { defaultsOf, draftWhatsNew, type DraftDeps } from "./draft";
+import { defaultsChosenOver, defaultsOf, draftWhatsNew, type DraftDeps } from "./draft";
 import type { ProductRead } from "./read";
 import { listDrafts } from "./store";
 import { WHATS_NEW_EXAMPLES } from "./testing/examples";
@@ -322,6 +322,37 @@ describe("drafting What's new: the run", () => {
     const unsorted = await run({ sort: false });
     expect(unsorted.get(key(0))).not.toHaveProperty("byDefault");
     expect(unsorted.get(key(4))).toMatchObject({ byDefault: false });
+  });
+
+  it("keeps the default a person chose over when a second draft sorts it the other way, and none stays none", async () => {
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    const key = `acme-example/app#${WHATS_NEW_EXAMPLES[0]!.pull.number}`;
+    const run = async (input: Partial<Parameters<typeof draftWhatsNew>[1]>, opts?: Parameters<typeof model>[0]) => {
+      const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a", ...input }, deps(seed(), { generate: model(opts).generate }));
+      if (!r.ok) throw new Error("expected a draft");
+      return r.draft;
+    };
+    const first = await run({});
+    expect(first.pulls.find((p) => p.key === key)).toMatchObject({ ticked: null, byDefault: true });
+    // They take it out, and the sorter doesn't answer the second time: it was still in when they did.
+    const choices = { ticks: { [key]: "out" } as const };
+    const second = await run({ ...choices, chosenOn: first }, { sort: false });
+    expect(second.pulls.find((p) => p.key === key)).toMatchObject({ ticked: "out", byDefault: true });
+    // Chosen on a draft that had no default: a later sort's answer isn't what they chose over.
+    const unsorted = await run({}, { sort: false });
+    const after = await run({ ...choices, chosenOn: unsorted });
+    expect(after.pulls.find((p) => p.key === key)).not.toHaveProperty("byDefault");
+  });
+
+  it("reads each pull request nobody chose on, or one new since, by the newest sort", () => {
+    const cands = [1, 2, 3, 4].map((n) => ({ ref: `P${n}`, repo: "acme-example/app", number: 700 + n }) as never);
+    const sorted = new Map([["P1", false], ["P2", false], ["P3", false], ["P4", true]]);
+    const was = (n: number, byDefault?: boolean) => ({ key: `acme-example/app#${700 + n}`, ...(byDefault === undefined ? {} : { byDefault }) }) as never;
+    const chosenOn = { pulls: [was(1, true), was(2, true), was(3)] };
+    const ticks = { "acme-example/app#701": "out", "acme-example/app#704": "out" } as const;
+    const kinds = { "acme-example/app#703": "feature" } as const;
+    expect([...defaultsChosenOver(sorted, cands, { ticks, kinds, chosenOn })]).toEqual([["P1", true], ["P2", false], ["P4", true]]);
+    expect([...defaultsChosenOver(sorted, cands, { ticks, kinds })]).toEqual([...sorted]);
   });
 
   it("reads a change held back by its group as out by default, whatever was ticked", () => {

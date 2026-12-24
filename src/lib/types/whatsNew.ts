@@ -124,9 +124,9 @@ export interface WhatsNewDraftPull {
   ticked: "in" | "out" | null;
   /**
    * Whether it would have been written about with no tick and no kind of a person's
-   * (PICKS_KEPT_ENABLED, Work task 54): what their choice is read against. Left out with the
-   * switch off, on older drafts, and where nothing sorted it or only a person's ask had it read, as
-   * there was no default to choose over.
+   * (PICKS_KEPT_ENABLED, Work task 54): what their choice is read against. Once they choose, it stays
+   * what it was on the draft they chose on. Left out with the switch off, on older drafts, and where
+   * nothing sorted it or only a person's ask had it read, as there was no default to choose over.
    */
   byDefault?: boolean;
 }

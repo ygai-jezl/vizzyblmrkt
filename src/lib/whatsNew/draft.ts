@@ -61,6 +61,8 @@ export interface DraftInput {
   ticks?: Record<string, "in" | "out">;
   /** A person's kinds, by key, over the sorter's. */
   kinds?: Record<string, WhatsNewKind>;
+  /** The draft they ticked and set kinds on, for the defaults they chose over (PICKS_KEPT_ENABLED). */
+  chosenOn?: Pick<WhatsNewDraft, "pulls">;
 }
 
 export interface DraftDeps {
@@ -140,7 +142,7 @@ export async function draftWhatsNew(ctx: TenantContext, input: DraftInput, deps:
   const vocabulary = vocabularyOf(conn, map);
   const analysis = await analysePulls(forModel, vocabulary, { usage, generate: deps.generate });
   const verdicts = mergeVerdicts(cands, analysis, coded, kinds);
-  const defaults = isPicksKeptEnabled() ? defaultsOf(cands.filter((c) => !pastKeys.has(keyOf(c))), analysis, coded) : null;
+  const defaults = isPicksKeptEnabled() ? defaultsChosenOver(defaultsOf(cands.filter((c) => !pastKeys.has(keyOf(c))), analysis, coded), cands, { ...input, ticks, kinds }) : null;
 
   // 4. Write what code chose, then check its meaning.
   const refOfKey = new Map(cands.map((c) => [keyOf(c), c.ref]));
@@ -258,6 +260,23 @@ export function defaultsOf(cands: readonly Candidate[], analysis: Analysis, code
     out.set(ref, writtenByDefault(s.verdict) && !held.has(ref));
   }
   return out;
+}
+
+/**
+ * The same, but for one a person ticked or gave a kind, the default on the draft they did it on, or
+ * none where that draft had none: sorting again may answer differently, and their choice was not over
+ * the new answer. Pure.
+ */
+export function defaultsChosenOver(sorted: ReadonlyMap<string, boolean>, cands: readonly Candidate[], input: Pick<DraftInput, "ticks" | "kinds" | "chosenOn">): Map<string, boolean> {
+  const then = new Map((input.chosenOn?.pulls ?? []).map((p) => [p.key, p.byDefault]));
+  return new Map(
+    cands.flatMap((c) => {
+      const key = keyOf(c);
+      const chosen = !!input.ticks?.[key] || !!input.kinds?.[key];
+      const is = chosen && then.has(key) ? then.get(key) : sorted.get(c.ref);
+      return is === undefined ? [] : [[c.ref, is] as const];
+    }),
+  );
 }
 
 /** `held`: its group has one that ships turned off, so it waits (heldByOffGroup), and the card says so. */

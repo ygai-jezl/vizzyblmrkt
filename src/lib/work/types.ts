@@ -1046,7 +1046,8 @@ export const WorkLogRowSchema = z.discriminatedUnion("kind", [
     after: z.unknown(),
     /**
      * The numbers of the tasks Review's Ready to start listed when a person started this one, in
-     * order (PICKS_KEPT_ENABLED, Work task 54). Numbers only, for a later learner: no screen gets them.
+     * order, as the page had them: one started from the same page a moment before is still there
+     * (PICKS_KEPT_ENABLED, Work task 54). Numbers only, for a later learner: no screen gets them.
      */
     shown: z.array(WorkRefSchema).max(WORK_LIMITS.readyShown).optional(),
   }),

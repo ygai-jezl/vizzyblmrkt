@@ -101,6 +101,16 @@ describe("the wizard's suggested angle", () => {
     expect((await read(two.draftId)).pairs).toHaveLength(1);
   });
 
+  it("an article's angle keeps the question the article answers, not the plan's name", async () => {
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    const about = { questionId: "q_1", subjectId: "sub_1" };
+    suggest.suggestAngle.mockResolvedValue({ ok: true, spark: ANGLE, basis: "map", about });
+    const { draftId } = (await (await ask()).json()) as { draftId: string };
+    const article = { topology: { hubChannel: "blog", spokeChannels: [] }, blog: { primaryQuestion: "How long does sourdough keep?", buyerQuestions: "" } };
+    expect((await make(ANGLE, { ...article, angleDraftId: draftId })).status).toBe(200);
+    expect((await readDraft(admin, draftId, { db: store.db as FakeFirestore }))!.angle).toEqual({ ...about, after: null, question: "How long does sourdough keep?" });
+  });
+
   it("creates as before with no id, an id of another shape, or the switch off", async () => {
     const { draftId } = (await (await ask()).json()) as { draftId: string };
     expect((await make(ANGLE)).status).toBe(200);

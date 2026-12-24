@@ -100,7 +100,7 @@ describe("an investor follow-up", () => {
   async function raised() {
     const w = await boardWorld(db);
     const add = (email: string, first: string, lastTouch: string) => w.add({ email, first, last: "Okafor", firm: "Fernhill Ventures", stage: "contacted", lastTouch });
-    const people = [await add("sam@example.com", "Sam", "2026-11-08"), await add("priya@example.com", "Priya", "2026-11-01"), await add("lee@example.com", "Lee", "2026-11-01"), await add("noor@example.com", "Noor", "2026-11-01")];
+    const people = [await add("sam@example.com", "Sam", "2026-11-08"), await add("priya@example.com", "Priya", "2026-11-01"), await add("lee@example.com", "Lee", "2026-11-01"), await add("noor@example.com", "Noor", "2026-11-01"), await add("kim@example.com", "Kim", "2026-11-01")];
     const board = await readPipeline(w.ctx, { cap: 500 }, { db, loadTenant, now: () => NOW });
     if (!board.setUp) throw new Error("not set up");
     const cards = board.columns.flatMap((c) => c.cards).filter((c) => c.due.length);
@@ -116,7 +116,9 @@ describe("an investor follow-up", () => {
     expect((await decide(0, "followed_up")).status).toBe(200);
     expect((await decide(1, "dismiss")).status).toBe(200);
     expect((await decide(1, "dismiss")).status).toBe(409);
-    await clearFollowUpsAfterWrite(w.ctx, people[2]!, [w.ids.lastTouch], member, { db, now: NOW });
+    expect(await clearFollowUpsAfterWrite(w.ctx, people[2]!, [w.ids.lastTouch], member, { db, now: NOW })).toMatchObject({ acted: 1 });
+    // Closed by a change YouGrow made by itself: nobody's answer to it.
+    expect(await clearFollowUpsAfterWrite(w.ctx, people[4]!, [w.ids.lastTouch], { type: "system", id: null }, { db, now: NOW })).toMatchObject({ acted: 1 });
     // Put in step by the lane, which can't tell who changed it: closed, and not counted.
     await reconcileFollowUps(w.ctx, { now: NOW, valuesOf: async () => ({ [w.ids.stage]: w.stage("contacted"), [w.ids.lastTouch]: "2026-11-22" }) }, db);
     expect(await kept()).toEqual([
@@ -124,7 +126,7 @@ describe("an investor follow-up", () => {
       expect.objectContaining({ id: "lp:ten_a:investor_quiet:counts", ttlAt: new Date("2027-12-01T00:00:00.000Z"), d: { n: { [w.stage("contacted")]: { quiet: { d15: { followed_up: 1 }, d22: { dismissed: 1, followed_up: 1 } } } } } }),
     ]);
     const stored = JSON.stringify(await kept());
-    for (const p of [...people, "Sam", "Priya", "Lee", "Noor", "Okafor", "Fernhill", "example.com", "2026-11", "u_admin", "aa_"]) expect(stored).not.toContain(p);
+    for (const p of [...people, "Sam", "Priya", "Lee", "Noor", "Kim", "Okafor", "Fernhill", "example.com", "2026-11", "u_admin", "aa_"]) expect(stored).not.toContain(p);
   });
 
   it("counts nothing with the switch off", async () => {

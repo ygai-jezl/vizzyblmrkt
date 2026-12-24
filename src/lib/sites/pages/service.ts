@@ -37,7 +37,7 @@ export interface PageDeps {
 export interface VizzyDraft {
   draft: PageDraft;
   by: "vizzy";
-  /** The looks dealt and the one it was written in (PICKS_KEPT_ENABLED). */
+  /** The looks dealt and the one it is written in (PICKS_KEPT_ENABLED). */
   lookChosen?: LookChosen;
 }
 

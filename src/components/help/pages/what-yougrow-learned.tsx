@@ -471,7 +471,7 @@ function PicksKept({ drafts }: { drafts: boolean }) {
           <strong>Start</strong>
         </li>
         <li>the articles your team took one of your notes out of</li>
-        <li>the looks Vizzy offered for an idea&apos;s page, beside the one your team picked</li>
+        <li>the looks Vizzy offered for an idea&apos;s page, beside the one it was written in</li>
         <li>for each journey email, whether its AI lines were approved, edited, swapped or skipped, and never whose they were</li>
         <li>
           the numbers behind a Search Console suggestion your team planned, kept or dismissed, and never the search or the page

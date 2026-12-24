@@ -397,7 +397,7 @@ export const LOOPS = {
   "canvas.list_entries": none("Who joins a list is a fact a person confirms when they add the card, so it is right or wrong rather than a taste."),
   "canvas.list_entry": none("A move to another stage is a fact about one person that a teammate confirms or dismisses, so it is right or wrong rather than a taste."),
   "canvas.site_page": gap(
-    "With picks kept, an idea page keeps the looks Vizzy dealt beside the one your team picked, but the next page is dealt by the same rule, and one brand makes too few pages to learn from until sign-ups are counted by look across brands.",
+    "With picks kept, an idea page keeps the looks Vizzy dealt beside the one it was written in, but the next page is dealt by the same rule, and one brand makes too few pages to learn from until sign-ups are counted by look across brands.",
     PAGES_BY,
   ),
 

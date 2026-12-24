@@ -140,8 +140,8 @@ export async function writeIdeaPage(ctx: TenantContext, input: WriteInput, deps:
   const check = deps.check ?? ((d: PageDraft, c: Campaign, t: Tenant | null) => runPageChecks(ctx, d, c, t, { db: deps.db }));
   const pageDeps = { db: deps.db, tenant: sources.tenant, check, ...(deps.nowMs !== undefined ? { nowMs: deps.nowMs } : {}) };
 
-  // The three looks dealt for the page, beside the one the person had it written in.
-  const chosen = isPicksKeptEnabled() ? { lookChosen: { offered: plan.looks.map((l) => l.key), picked: input.look } } : {};
+  // The three looks dealt for the page, beside the one it is written in.
+  const chosen = isPicksKeptEnabled() ? { lookChosen: { offered: plan.looks.map((l) => l.key), used: input.look } } : {};
 
   let saved: SitePage | null;
   let checks: PageCheck[];

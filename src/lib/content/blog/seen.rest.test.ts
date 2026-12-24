@@ -211,6 +211,17 @@ describe("the articles a person took a note out of (PICKS_KEPT_ENABLED, Work tas
     expect((await getNote(A, id, deps))?.uses).toBeUndefined();
   });
 
+  it("keeps the newest 20 articles of a note, and none it was taken out of before this was kept", async () => {
+    const { deps, make } = await setup();
+    const id = await make("A brand dropped out of answers for two weeks.");
+    // Taken out earlier: a later save of that article isn't when a person did it.
+    await syncSeenHolds(A, { article: P1, before: with_({ removed: [id] }), after: with_({ removed: [id] }) }, deps);
+    expect((await getNote(A, id, deps))?.takenOutOf).toBeUndefined();
+    const refs = Array.from({ length: 21 }, (_, i) => `ws1/a${i + 1}`);
+    for (const ref of refs) await syncSeenHolds(A, { article: { ref, title: ref }, before: with_({ put: [id] }), after: with_({ removed: [id] }) }, deps);
+    expect((await getNote(A, id, deps))?.takenOutOf?.map((t) => t.ref)).toEqual(refs.slice(1));
+  });
+
   it("keeps nothing for a note the person had added, one a new match left out, or an article that was deleted", async () => {
     const { deps, make } = await setup();
     const id = await make("A brand dropped out of answers for two weeks.");

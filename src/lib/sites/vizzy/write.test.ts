@@ -68,7 +68,7 @@ describe("writeIdeaPage", () => {
     expect(counts.countMade).toHaveBeenCalledWith(A, "site_write", expect.anything(), expect.objectContaining({ type: "site_page" }));
   });
 
-  it("keeps the looks dealt beside the one picked, for a new page and a rewritten one (Work task 54)", async () => {
+  it("keeps the looks dealt beside the one it was written in, for a new page and a rewritten one (Work task 54)", async () => {
     const db = world();
     await writeIdeaPage(A, { campaignId: "box", look: "showcase" }, deps(db));
     expect(await getSitePage(A, "box", { db })).not.toHaveProperty("lookChosen");
@@ -78,13 +78,13 @@ describe("writeIdeaPage", () => {
       // The brand's own look first, then the two that suit a plant shop.
       const offered = ["paper", "showcase", "friendly"];
       const page = (await getSitePage(A, "box", { db }))!;
-      expect(page.lookChosen).toEqual({ offered, picked: "friendly" });
-      // A person's own save changes the look on the draft, and leaves what they picked from.
+      expect(page.lookChosen).toEqual({ offered, used: "friendly" });
+      // A person's own save changes the look on the draft, and leaves what it was written in.
       await saveSitePageDraft(A, "box", { ...page.draft, look: "dark" }, { db, tenant, nowMs: NOW + 1000, expectUpdatedAt: page.updatedAt });
-      expect(await getSitePage(A, "box", { db })).toMatchObject({ draft: { look: "dark" }, lookChosen: { offered, picked: "friendly" } });
+      expect(await getSitePage(A, "box", { db })).toMatchObject({ draft: { look: "dark" }, lookChosen: { offered, used: "friendly" } });
       const fresh = world();
       await writeIdeaPage(A, { campaignId: "box", look: "showcase" }, deps(fresh));
-      expect((await getSitePage(A, "box", { db: fresh }))!.lookChosen).toEqual({ offered, picked: "showcase" });
+      expect((await getSitePage(A, "box", { db: fresh }))!.lookChosen).toEqual({ offered, used: "showcase" });
     } finally {
       vi.unstubAllEnvs();
     }

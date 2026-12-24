@@ -6,7 +6,7 @@ import { KIND_RULES } from "./types";
 import type { WorkResult } from "./result";
 import { workReviewItems } from "./review";
 import { logDay, rowForViewer } from "./log";
-import { addTask, editTask } from "./service";
+import { addTask, addTaskWith, editTask } from "./service";
 import { addSuggestion, proposeWorkSuggestion } from "./suggestions";
 import type { SuggestedTask } from "./suggestion";
 import { LUMEN_US } from "./testing/fixtures";
@@ -63,6 +63,14 @@ describe("the kind of win a person sets", () => {
     expect(await kept()).toEqual([]);
   });
 
+  it("keeps nothing for a task a file brought in", async () => {
+    const nina = await w.scope(PEOPLE.nina);
+    const from = { kind: "import", by: nina.userId, importId: "wi_00000000000000aa", row: 3 } as const;
+    const made = value(await addTaskWith(nina, { title: "Fix the crash on very long notes", brandId: LUMEN_US, measure: crashes }, from, w.deps)).task.task;
+    expect(made.measure?.proposed).toMatchObject({ by: "rule", rule: "runs" });
+    expect(await kept()).toEqual([]);
+  });
+
   it("a kind Vizzy or a coding agent suggested is never counted as the rule's, nor is a later change to its other parts", async () => {
     const task: SuggestedTask = {
       title: "Answer “Does Lumen work offline?” on your site",
@@ -97,7 +105,8 @@ describe("the tasks listed beside the one started", () => {
     await add({ title: "Register for VAT", brandId: LUMEN_US, stage: "billing_tax", mustHave: true });
     const [first, second] = await ready();
     expect(first).toEqual({ kind: "ready", ref: 2, title: "Register for VAT", shown: [2, 1] });
-    await edit(second!.ref, { status: "in_progress", via: "review_ready", shown: second!.shown });
+    await edit(second!.ref, { status: "in_progress", mustHave: true, via: "review_ready", shown: second!.shown });
+    expect(w.us.dump("work_log").filter((r) => "shown" in r).map((r) => r.field)).toEqual(["status"]);
     expect(statusRows()).toEqual([expect.objectContaining({ after: "in_progress", shown: [2, 1] })]);
     // No screen gets them: the Log reads the row without them, for an operator too.
     const [row] = statusRows();

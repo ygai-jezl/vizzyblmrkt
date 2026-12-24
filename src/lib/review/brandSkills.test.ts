@@ -25,7 +25,7 @@ describe("skills waiting in Review", () => {
   });
 
   it("counts several in one row that opens the list", () => {
-    const face = { version: 2, name: "Recap", description: "", jobs: [], words: 1 };
+    const face = { version: 2, name: "Recap", description: "", jobs: [], words: 1, look: "ready" as const, checked: true };
     const s = (id: string, waiting = true) => ({ id, waiting, newest: face, on: { ...face, version: 1 } });
     expect(brandSkillsItem([s("a"), s("b"), s("c", false)])).toMatchObject({ title: "2 skills are waiting to be turned on", href: "/admin/brand-kit/skills" });
     expect(brandSkillsItem([s("a")])).toMatchObject({ detail: "Version 1 stays on until you decide", href: "/admin/brand-kit/skills/a" });

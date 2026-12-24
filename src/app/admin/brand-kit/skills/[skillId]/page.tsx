@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { BrandSkillEditor } from "@/components/admin/brand-kit/BrandSkillEditor";
 import { BrandSkillPastVersion } from "@/components/admin/brand-kit/BrandSkillPastVersion";
-import { getSkill, getVersion, listVersions, memberMayRemove } from "@/lib/brandSkills/store";
+import { checkVersion, getSkill, getVersion, listVersions, memberMayRemove } from "@/lib/brandSkills/store";
 import { skillsPageContext } from "../access";
 
 export const dynamic = "force-dynamic";
@@ -20,5 +20,15 @@ export default async function BrandSkillRoute({ params, searchParams }: { params
     return <BrandSkillPastVersion skillId={skill.id} version={wanted} newest={skill.newest.version} isOn={skill.on?.version === wanted} words={words} />;
   }
   const canTurnOn = ctx.role === "admin";
-  return <BrandSkillEditor skill={skill} words={words} versions={await listVersions(ctx, skillId)} canTurnOn={canTurnOn} canRemove={canTurnOn || memberMayRemove(skill, ctx.userId)} />;
+  return (
+    <BrandSkillEditor
+      skill={skill}
+      words={words}
+      versions={await listVersions(ctx, skillId)}
+      check={checkVersion(row)}
+      files={row.files.map(({ path, size, kind }) => ({ path, size, kind }))}
+      canTurnOn={canTurnOn}
+      canRemove={canTurnOn || memberMayRemove(skill, ctx.userId)}
+    />
+  );
 }

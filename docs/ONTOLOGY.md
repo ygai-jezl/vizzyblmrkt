@@ -1479,7 +1479,7 @@ A first hand note from the brand's team about what they have seen, or an open qu
 
 ### Brand skill (`brand_skill`)
 
-How the brand does one job, written by its team: a name, when to use it, the jobs it is for and instructions. An admin turns one version on. Every version is kept unchanged, and going back copies an old one as the newest.
+How the brand does one job, written by its team or brought from another assistant with its files: a name, when to use it, the jobs it is for and instructions. An admin turns one version on. Every version is kept unchanged, and going back copies an old one as the newest.
 
 - Status: built
 - Home: the brand's region
@@ -1487,11 +1487,13 @@ How the brand does one job, written by its team: a name, when to use it, the job
 - Stores:
   - `brand_skills`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
   - `brand_skill_versions`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `brand/{tenantId}/skills/{skillId}/{file}`, Cloud Storage, in `src/lib/tenant/brandSkillStore.ts`. Files that came with a skill, scripts included, kept as they came, never run and read only on the server; residency gap: one EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
 - Erase:
-  - `removeSkill` in `src/lib/brandSkills/store.ts`, on removing the record (the skill with every version, in one transaction)
+  - `removeSkill` in `src/lib/brandSkills/store.ts`, on removing the record (the skill's files, then the skill with every version in one transaction)
 - Export: none. The brand's own work, with no one's personal data.
 - Search: none. A skill is picked by its name and when to use it, never found by search.
 - Numbers: none. No numbers an agent reads.
+- Made by: `skill_adapt` (see Learning)
 
 ### What the autopilot learned (`learned`)
 
@@ -2687,6 +2689,7 @@ Stores that don't keep to the brand's region.
 - Brand kit: `brand/{tenantId}/{category}/{file}` in `src/lib/tenant/brandAssetStore.ts`. One EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
 - Brand kit: `brand/{tenantId}/{file}` in `src/lib/tenant/brandAsset.ts`. One EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
 - Brand kit: `tenants` in `src/lib/tenant/control.ts`. The brand record is in the control plane, in the United States, whatever the brand's region.
+- Brand skill: `brand/{tenantId}/skills/{skillId}/{file}` in `src/lib/tenant/brandSkillStore.ts`. One EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
 - Learning lane bookkeeping: `loop_lane` in `src/lib/tenant/loopLane.ts`. The control plane is in the United States for every region; the lane holds a brand id and each mark an organisation id that the brand and organisation records there already hold, with cell keys and capped counts for one week, and the `retro` document one organisation and brand id and one team member's user id, with no addresses, no words and no counts.
 - Counts across brands: `fleet_cells` in `src/lib/tenant/fleetCells.ts`. The control plane is in the United States for every region; the rows hold counts of organisations and capped counts of outputs, with no brand, organisation or person in them.
 - Vizzy editing memory: `edit memories` in `src/lib/agents/memoryBank.ts`. One agent location (ROOT_AGENT_LOCATION) serves every region.
@@ -2710,11 +2713,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-148 kinds: 9 learn, 0 fleet only, 24 own, 46 gap and 69 none.
+149 kinds: 9 learn, 0 fleet only, 24 own, 46 gap and 70 none.
 
-196 call sites: 12 learn, 0 fleet only, 34 own, 56 gap and 94 none.
+197 call sites: 12 learn, 0 fleet only, 34 own, 56 gap and 95 none.
 
-Not learning: 150 of 196 call sites, under gap and none lines.
+Not learning: 151 of 197 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2952,6 +2955,8 @@ No line says this yet.
   - `src/app/api/admin/account/brand/extract/route.ts`
 - `brand_notes` (AI purpose, Brand notes). It splits text a person pasted into separate notes, and that person keeps or drops each one straight away.
   - `src/app/api/admin/brand-kit/notes/extract/route.ts`
+- `skill_adapt` (AI purpose, Adapting skills). It rewrites one skill a person brought so it fits what Vizzy can do, and that person uses, changes or leaves the draft straight away.
+  - `src/lib/brandSkills/adapt.ts`
 - `competitor_analysis` (AI purpose, Competitor analysis). It labels and summarises a competitor's own pages as they are, so there is no taste of yours in it to learn.
   - `src/lib/competitors/steps.ts`
 - `competitor_articles` (AI purpose, Competitor articles). It records what each competitor article says and asks, a fact about their page rather than a choice made for you.

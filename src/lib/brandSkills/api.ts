@@ -7,6 +7,7 @@ import { forgetReviewCount } from "@/lib/review/summary";
 import { isBrandAdminLive, verifiedPersonOf } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import { BrandSkillSaveSchema, BrandSkillWordsSchema } from "@/lib/types/brandSkill";
+import { adaptSkill } from "./adapt";
 import { isBrandSkillsEnabled } from "./flags";
 import { createSkill, declineVersion, exportSkill, goBack, listSkills, removeSkill, saveSkill, turnOff, turnOn, type SkillsResult } from "./store";
 
@@ -17,7 +18,7 @@ import { createSkill, declineVersion, exportSkill, goBack, listSkills, removeSki
  */
 
 const noStore = { "cache-control": "no-store" };
-const refuse = (error: string, status: number) => NextResponse.json({ error }, { status, headers: noStore });
+export const refuse = (error: string, status: number) => NextResponse.json({ error }, { status, headers: noStore });
 
 type Gate = { ok: true; ctx: TenantContext; /** Asked only when it matters: it reads the registry. */ isAdmin: () => Promise<boolean> } | { ok: false; response: Response };
 
@@ -33,7 +34,7 @@ export async function skillsGate(req: Request): Promise<Gate> {
 }
 
 /** Gate, act, answer. `change` says Review's count may have moved. */
-async function act<T>(req: Request, run: (g: Extract<Gate, { ok: true }>) => Promise<SkillsResult<T> | Response>, body: (value: T) => unknown, opts: { change: boolean; status?: number }): Promise<Response> {
+export async function act<T>(req: Request, run: (g: Extract<Gate, { ok: true }>) => Promise<SkillsResult<T> | Response>, body: (value: T) => unknown, opts: { change: boolean; status?: number }): Promise<Response> {
   const g = await skillsGate(req);
   if (!g.ok) return g.response;
   const r = await run(g);
@@ -43,7 +44,7 @@ async function act<T>(req: Request, run: (g: Extract<Gate, { ok: true }>) => Pro
   return NextResponse.json(body(r.value), { status: opts.status ?? 200, headers: noStore });
 }
 
-function invalid(error: z.ZodError): Response {
+export function invalid(error: z.ZodError): Response {
   return NextResponse.json({ error: "invalid_input", issues: error.issues.slice(0, 5).map((i) => `${i.path.map(String).join(".") || "skill"}: ${i.message}`) }, { status: 400, headers: noStore });
 }
 
@@ -115,6 +116,18 @@ export const goBackFromRequest = (req: Request, id: string) =>
     },
     (skill) => ({ skill }),
     { change: true },
+  );
+
+/** Ask Vizzy for an adapted draft of the version on screen (anyone in the brand). Nothing is saved. */
+export const adaptFromRequest = (req: Request, id: string) =>
+  act(
+    req,
+    async (g) => {
+      const parsed = z.object({ version: Version }).safeParse(await jsonOf(req));
+      return parsed.success ? adaptSkill(g.ctx, id, parsed.data.version) : invalid(parsed.error);
+    },
+    (draft) => ({ draft }),
+    { change: false },
   );
 
 export async function exportFromRequest(req: Request, id: string): Promise<Response> {

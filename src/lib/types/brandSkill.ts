@@ -23,6 +23,8 @@ export const BRAND_SKILL_LIMITS = {
   /** A backstop that keeps a version inside one database document. */
   MAX_INSTRUCTIONS: 200_000,
   MAX_HEADER: 20_000,
+  /** Adapted drafts a brand can ask for in a day. */
+  ADAPTS_A_DAY: 20,
   /** A backstop, not an expected size. */
   MAX_VERSIONS: 400,
 } as const;
@@ -62,6 +64,31 @@ export type BrandSkillWords = z.infer<typeof BrandSkillWordsSchema>;
 /** A save carries the version it was written from, so two people saving at once never lose one. */
 export const BrandSkillSaveSchema = BrandSkillWordsSchema.extend({ base: z.number().int().min(1) });
 
+/**
+ * What the check says about a skill (src/lib/brandSkills/check.ts): nothing marked, lines that
+ * mention tools or files YouGrow may not have, or scripts, which never run here.
+ */
+export const BrandSkillLook = z.enum(["ready", "needs_look", "cant_run"]);
+export type BrandSkillLook = z.infer<typeof BrandSkillLook>;
+
+/** One thing the check marked. `file` null is the instructions; `line` null has no one line. */
+export const BrandSkillFindingSchema = z.object({
+  kind: z.enum(["script", "tool", "hidden", "missing", "setting", "link"]),
+  file: z.string().nullable(),
+  line: z.number().int().nullable(),
+  text: z.string(),
+});
+export type BrandSkillFinding = z.infer<typeof BrandSkillFindingSchema>;
+
+/** A file that came with a skill, kept byte for byte in the private bucket under its hash. Only `text` could be shown to Vizzy. */
+export const BrandSkillFileSchema = z.object({
+  path: z.string(),
+  size: z.number().int().min(0),
+  hash: z.string(),
+  kind: z.enum(["text", "script", "test", "other"]),
+});
+export type BrandSkillFile = z.infer<typeof BrandSkillFileSchema>;
+
 /** One version's place in a list: everything but its instructions. */
 const VersionFaceSchema = z.object({
   version: z.number().int().min(1),
@@ -69,6 +96,9 @@ const VersionFaceSchema = z.object({
   description: z.string(),
   jobs: z.array(BrandSkillJob).default([]),
   words: z.number().int().min(0),
+  look: BrandSkillLook.default("ready"),
+  /** False when the check marked more than its list holds, so it can't be turned on. */
+  checked: z.boolean().default(true),
 });
 export type BrandSkillFace = z.infer<typeof VersionFaceSchema>;
 
@@ -80,7 +110,9 @@ export const BrandSkillSchema = z.object({
   on: VersionFaceSchema.nullable().default(null),
   /** Someone who can't turn skills on saved a version that no admin has decided on yet. */
   waiting: z.boolean().default(false),
-  source: z.enum(["written"]).default("written"),
+  source: z.enum(["written", "imported"]).default("written"),
+  /** Someone is removing it, or its files couldn't go yet: it is off, and can only be removed. */
+  removing: z.boolean().default(false),
   createdBy: z.string().nullable().default(null),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -97,6 +129,13 @@ export const BrandSkillVersionSchema = VersionFaceSchema.extend({
   instructions: z.string(),
   /** SKILL.md header settings YouGrow doesn't use, as YAML, kept so an export gives them back. */
   header: z.string().default(""),
+  /** Files that came with the skill. Every version carries the same list. */
+  files: z.array(BrandSkillFileSchema).default([]),
+  /** What those files' own text held when they arrived, and whether that list is all of it. */
+  fileFindings: z.array(BrandSkillFindingSchema).default([]),
+  filesWhole: z.boolean().default(true),
+  /** The SKILL.md exactly as it was brought: version 1 of an import, and copies of it. */
+  original: BrandSkillFileSchema.nullable().default(null),
   /** The version this one is a copy of, when someone went back. */
   copyOf: z.number().int().nullable().default(null),
   createdBy: z.string().nullable().default(null),

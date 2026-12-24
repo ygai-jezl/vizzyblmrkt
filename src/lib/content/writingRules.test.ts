@@ -7,6 +7,7 @@ const WRITE_ON_THEIR_OWN = [
   "creative.draft_copy",
   "content.suggest_angle",
   "content.brand_notes_extract",
+  "brand.skill_adapt",
   "content.blog_note_asks",
   "content.blog_note_asks_reuse",
   "content.blog_note_asks_fresh",

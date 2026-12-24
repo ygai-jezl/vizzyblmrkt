@@ -22,14 +22,21 @@ export type ReadSkillResult = { ok: true; skill: ReadSkill } | { ok: false; erro
 type Settings = Record<string, unknown>;
 const isSettings = (v: unknown): v is Settings => !!v && typeof v === "object" && !Array.isArray(v);
 
-/** YAML references let a few lines stand for millions of values, so what a header holds is counted, repeats included. */
+/** YAML references let a few lines stand for millions of values, so what a header holds is counted, repeats included: its values, and the length of its words. */
 const MAX_VALUES = 2_000;
 function small(value: unknown): boolean {
   let seen = 0;
+  let long = 0;
   const visit = (v: unknown, depth: number): boolean => {
     seen += 1;
-    if (seen > MAX_VALUES || depth > 20) return false;
-    return v && typeof v === "object" ? Object.values(v).every((x) => visit(x, depth + 1)) : true;
+    if (typeof v === "string") long += v.length;
+    if (seen > MAX_VALUES || long > BRAND_SKILL_LIMITS.MAX_HEADER || depth > 20) return false;
+    return v && typeof v === "object"
+      ? Object.entries(v).every(([key, x]) => {
+          long += key.length;
+          return visit(x, depth + 1);
+        })
+      : true;
   };
   return visit(value, 0);
 }
@@ -45,6 +52,15 @@ function settingsOf(yaml: string): Settings | null {
     return null;
   }
 }
+
+/**
+ * Many skills have a line such as `description: Use when: a shop asks`, which YAML refuses and the
+ * tools they come from accept. Each plain `name: value` line is quoted, for a second try.
+ */
+const quoted = (yaml: string): string => yaml.replace(/^([\w-]+):[ \t]+([^\s"'|>[{&*!].*)$/gm, (_m, key: string, value: string) => `${key}: ${JSON.stringify(value.trim())}`);
+
+/** The names of the settings in a kept header. */
+export const headerSettings = (header: string): string[] => Object.keys((header && settingsOf(header)) || {});
 
 const toYaml = (settings: Settings): string =>
   Object.keys(settings).length ? dump(settings, { schema: CORE_SCHEMA, lineWidth: -1, noRefs: true }) : "";
@@ -68,7 +84,7 @@ export function readSkillMd(file: string): ReadSkillResult {
   const source = file.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
   const match = /^---[ \t]*\n(?:([\s\S]*?)\n)??---[ \t]*(?:\n|$)/.exec(source);
   if (!match) return { ok: true, skill: { name: "", description: "", jobs: [], instructions: source.trim(), header: "" } };
-  const settings = settingsOf(match[1] ?? "");
+  const settings = settingsOf(match[1] ?? "") ?? settingsOf(quoted(match[1] ?? ""));
   if (!settings) return { ok: false, error: "bad_header" };
   const { name, description, metadata, ...rest } = settings;
   const kept: Settings = { ...rest };
@@ -83,9 +99,12 @@ export function readSkillMd(file: string): ReadSkillResult {
   } else if (metadata !== undefined) {
     kept.metadata = metadata;
   }
+  const header = toYaml(kept);
+  // Written back out it can be longer than it came, and then a later read would lose every setting.
+  if (header.length > BRAND_SKILL_LIMITS.MAX_HEADER) return { ok: false, error: "bad_header" };
   return {
     ok: true,
-    skill: { name: title || text(name), description: text(description), jobs, instructions: source.slice(match[0].length).trim(), header: toYaml(kept) },
+    skill: { name: title || text(name), description: text(description), jobs, instructions: source.slice(match[0].length).trim(), header },
   };
 }
 

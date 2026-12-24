@@ -48,6 +48,7 @@ export const UNANSWERED: Partial<Record<LoopKind, string>> = {
   email_copy: "Its words go back to the editor with no stamp token, so the save can't say they were these.",
   email_layout: "Its layout goes back to the editor with no stamp token, so the save can't say it was this one.",
   content_angle: "Its angle goes back to the wizard with no stamp token, so the save can't say it was this one.",
+  skill_adapt: "The adapted draft goes back to the page with no stamp token, so the save can't say it was this one.",
   edit_mode: "Vizzy's words go back to the editor with no stamp token, so the save can't say they were these.",
   "canvas.person_plan": "Staff approve each plan, but the plan keeps no stamp, so the approval isn't counted.",
   "canvas.brand_map": "Vizzy's changes to the brand map keep no stamp, so a dismissal isn't counted against them.",

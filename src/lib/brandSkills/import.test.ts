@@ -277,7 +277,10 @@ describe("Ask Vizzy to adapt it", () => {
 
   it("hands back a draft and saves no version", async () => {
     const s = await bring(pack("Run scripts/total.py."));
-    const draft = value(await adaptSkill(A, s.id, 1, { ...deps, generate: answer() }));
+    const generate = answer();
+    const draft = value(await adaptSkill(A, s.id, 1, { ...deps, generate }));
+    // Thinking is capped, so a long skill comes back inside the time limit.
+    expect(generate).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ thinkingBudget: 512 }));
     expect(draft).toEqual({ description: "Use after a market", instructions: "Ask for the total.", words: 4, changes: ["The script is gone."] });
     expect((await listSkills(A, deps))[0]!.newest.version).toBe(1);
   });

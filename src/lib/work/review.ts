@@ -9,7 +9,7 @@ import { cardNotice } from "@/lib/loops/retro/words";
 import { LOOPS_SECTION_HREF } from "./retroView";
 import { namesFor } from "./agentApi";
 import { planLinkStates, versionWords, type PlanLinkState } from "./buildGate";
-import { decisionDraftHref, type DecisionDraft } from "./draft";
+import { chatChoiceOf, decisionDraftHref, type DecisionDraft } from "./draft";
 import { isWorkKeysEnabled, isWorkSignalsEnabled } from "./flags";
 import { keyWhoOf } from "./keys/names";
 import { isExpiringWorkKey, isLiveWorkKey, isSignInConnection, recordsSessions, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, type WorkKey } from "./keys/types";
@@ -272,10 +272,11 @@ export function workPlanAskItem(o: { task: Pick<WorkTask, "id" | "ref" | "title"
 }
 
 /** A decision a coding agent drafted, as its card: the question, its pick and reason, and the options to choose from. */
-export function workAgentDraftItem(a: AgentAction, d: DecisionDraft, o: { taskTitle: string; who: string; app: string }): ReviewItem | null {
+export function workAgentDraftItem(a: AgentAction, d: DecisionDraft, o: { taskTitle: string; who: string; app: string; mine?: boolean }): ReviewItem | null {
   if (a.state !== "proposed") return null;
   const picked = d.recommended ? d.options.find((x) => x.id === d.recommended!.option) : undefined;
   const openHref = decisionDraftHref(d.ref, a.id);
+  const chat = isWorkSignalsEnabled() ? chatChoiceOf(d, { app: o.app, mine: o.mine === true }) : null;
   return {
     id: agentActionReviewItemId(a.id),
     kind: "work_agent",
@@ -291,6 +292,7 @@ export function workAgentDraftItem(a: AgentAction, d: DecisionDraft, o: { taskTi
       question: d.question,
       options: d.options.map((x) => ({ id: x.id, label: x.label })),
       pick: picked && d.recommended ? { option: picked.id, line: agentPickLine(o.app, picked.label, d.recommended.reason) } : null,
+      ...(chat ? { chat } : {}),
       openHref,
     },
   };
@@ -395,7 +397,7 @@ async function agentActionItems(
     drafts: mineDrafts
       .map((x) => {
         const agent = agentOf(x.key);
-        return workAgentDraftItem(x.a, x.d, { taskTitle: titles.get(x.a.id) ?? DRAFT_TASK_NOT_OPEN, who: agent.words, app: agent.app });
+        return workAgentDraftItem(x.a, x.d, { taskTitle: titles.get(x.a.id) ?? DRAFT_TASK_NOT_OPEN, who: agent.words, app: agent.app, mine: x.key.userId === scope.userId });
       })
       .filter((i): i is ReviewItem => i !== null),
     suggestions: suggestions

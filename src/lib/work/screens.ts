@@ -35,7 +35,7 @@ import { WORK_MESSAGES } from "./words";
 import { suggestionForForm } from "./suggestions";
 import type { SuggestedTask } from "./suggestion";
 import type { AgentActionId } from "@/lib/types/agentAction";
-import { DRAFT_COPY, logDraftLine, type DecisionDraft } from "./draft";
+import { chatChoiceOf, DRAFT_COPY, logDraftLine, type ChatChoice, type DecisionDraft } from "./draft";
 import { agentChipsFor, logAgentsFor, taskAgentsFor } from "./agentScreens";
 import type { LogAgents, TaskAgents } from "./taskAgents";
 import { readDecisionDraft, readLogDraft } from "./drafts";
@@ -474,6 +474,8 @@ export interface DraftedDecision {
   recommended: DecisionDraft["recommended"];
   /** Who drafted it: "Vizzy", or a coding agent's app ("Claude Code"). */
   by?: string;
+  /** The choice a coding agent's person made in chat (WORK_SIGNALS_ENABLED). */
+  chat?: ChatChoice;
 }
 
 /**
@@ -526,7 +528,8 @@ async function draftedDecisionOf(scope: WorkScope, task: WorkTask, id: string | 
   const d = r.value.draft;
   if (d.taskId !== task.id) return { gone: WORK_MESSAGES.draft_missing };
   const by = r.value.by.kind === "coding_agent" ? WORK_KEY_APP_LABEL[r.value.by.app] : "Vizzy";
-  return { id: r.value.actionId, rev: r.value.rev, question: d.question, options: d.options, recommended: d.recommended, by };
+  const chat = isWorkSignalsEnabled() && r.value.by.kind === "coding_agent" ? chatChoiceOf(d, { app: by, mine: r.value.by.userId === scope.userId }) : null;
+  return { id: r.value.actionId, rev: r.value.rev, question: d.question, options: d.options, recommended: d.recommended, by, ...(chat ? { chat } : {}) };
 }
 
 /**

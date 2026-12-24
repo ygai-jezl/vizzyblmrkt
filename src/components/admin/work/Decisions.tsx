@@ -9,7 +9,7 @@ import { Chip } from "@/components/admin/people/Chip";
 import { initialsOf, planApprovalWords, whenWords, whoWords, WORK_COPY } from "@/lib/work/screenWords";
 import { isPlanApprovalQuestion, PLAN_APPROVAL_OPTIONS, WORK_LIMITS, type ApproveReason, type DecisionOptionId, type TypedLink, type WorkLogRowOf } from "@/lib/work/types";
 import { APPROVE_REASON_LABEL, PLAN_STATE_LABEL } from "@/lib/work/words";
-import { DRAFT_COPY, draftedByLine, draftPickLabel, draftRecommendedLine } from "@/lib/work/draft";
+import { CHAT_CHOICE_COPY, DRAFT_COPY, draftedByLine, draftPickLabel, draftRecommendedLine } from "@/lib/work/draft";
 import type { DraftedDecision } from "@/lib/work/screens";
 import type { AgentDraft, KeptPlanFacts, PlanApproves } from "@/lib/work/taskAgents";
 import { workCall, workErrorText } from "./api";
@@ -82,7 +82,7 @@ export function decisionView(
       : dec.recommended
         ? { text: `${recBy} recommended “${label(dec.recommended.option)}”.`, why: dec.recommended.reason, vizzy: dec.recommended.by.kind === "vizzy" }
         : null,
-    choice: dec.chosen && chooser ? { text: `${chooser} chose “${label(dec.chosen.option)}”.`, why: [dec.approveReason ? `${APPROVE_REASON_LABEL[dec.approveReason]}.` : "", dec.why ?? ""].filter(Boolean).join(" "), initials: initialsOf(chooser) } : null,
+    choice: dec.chosen && chooser ? { text: `${chooser} chose “${label(dec.chosen.option)}”${dec.chosenIn ? " in chat" : ""}.`, why: [dec.approveReason ? `${APPROVE_REASON_LABEL[dec.approveReason]}.` : "", dec.why ?? ""].filter(Boolean).join(" "), initials: initialsOf(chooser) } : null,
     replaced: o.replacedIds.has(d.id),
     labels: dec.options.map((x) => x.label),
     isPlan: dec.plan !== null,
@@ -376,7 +376,9 @@ export function ApprovePlan({ taskRef, approves, onClose, askWhy = false }: { ta
 export function DraftedDecisionBox({ taskRef, draft, listed = false }: { taskRef: number; draft: DraftedDecision | AgentDraft; listed?: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
-  const [chosen, setChosen] = useState<DecisionOptionId | null>(null);
+  // A choice the reader made in chat is already theirs: it starts chosen, and saving records it.
+  const chat = draft.chat ?? null;
+  const [chosen, setChosen] = useState<DecisionOptionId | null>(chat?.mine ? chat.option : null);
   const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -423,7 +425,7 @@ export function DraftedDecisionBox({ taskRef, draft, listed = false }: { taskRef
           </button>
         ))}
       </div>
-      <p className="text-xs text-neutral-600 dark:text-neutral-400">{pick && draft.recommended ? <><strong>{draftRecommendedLine(by, pick.label)}</strong> {draft.recommended.reason}</> : by === "Vizzy" ? DRAFT_COPY.noPick : `${by} didn't pick one.`}</p>
+      <p className="text-xs text-neutral-600 dark:text-neutral-400">{pick && draft.recommended ? <><strong>{draftRecommendedLine(by, pick.label)}</strong> {draft.recommended.reason}</> : chat ? chat.line : by === "Vizzy" ? DRAFT_COPY.noPick : `${by} didn't pick one.`}</p>
       <input type="text" aria-label="Why (optional)" placeholder="Why (optional)" maxLength={WORK_LIMITS.why} value={why} onChange={(e) => setWhy(e.target.value)} className={inputClass} />
       {error ? (
         <p role="alert" className="text-xs text-red-700 dark:text-red-400">
@@ -432,7 +434,7 @@ export function DraftedDecisionBox({ taskRef, draft, listed = false }: { taskRef
       ) : null}
       <div className="flex gap-2">
         <Button tone="primary" disabled={!chosen || busy} onClick={() => void save()}>
-          {busy ? "Saving…" : DRAFT_COPY.decisionSave}
+          {busy ? "Saving…" : chat?.mine && chosen === chat.option ? CHAT_CHOICE_COPY.record : DRAFT_COPY.decisionSave}
         </Button>
         {listed ? null : <Button onClick={leave}>{DRAFT_COPY.decisionLeave}</Button>}
       </div>

@@ -24,6 +24,7 @@ import {
   type CheckTap,
   type WorkReviewPayload,
 } from "@/lib/work/reviewCards";
+import { CHAT_CHOICE_COPY } from "@/lib/work/draft";
 import { addedToWorkLine, alreadyAddedLine, DECLINE_WHY_CHOICES, dismissedLine, retroDismissedLine } from "@/lib/work/suggestion";
 import { fromRetroWords, RETRO_CARD_COPY, RETRO_INTENT_LABEL, retroAddedLine } from "@/lib/loops/retro/words";
 import type { DeclineWhy } from "@/lib/types/agentAction";
@@ -529,7 +530,7 @@ export function WorkAgentDraftRow({ item }: { item: Of<"agent_draft"> }) {
     setDone({ kind: "dismissed" });
   }
   if (done?.kind === "chosen") return <DoneLine>{draftChosenLine(d.ref, done.label)}</DoneLine>;
-  if (done?.kind === "dismissed") return <DoneLine>{draftDismissedLine(d.ref)}</DoneLine>;
+  if (done?.kind === "dismissed") return <DoneLine>{d.chat ? CHAT_CHOICE_COPY.dismissed : draftDismissedLine(d.ref)}</DoneLine>;
   return <WorkAgentDraftRowView item={item} busy={busy} error={error} onChoose={(o) => void choose(o)} onDismiss={() => void dismiss()} />;
 }
 
@@ -548,6 +549,8 @@ export function WorkAgentDraftRowView({
 }) {
   const d = item.work;
   const choicesId = `wk-draft-${d.actionId}`;
+  // A choice the reader made in chat: Record it leads, and the other options stay in case it was misread.
+  const recorded = d.chat?.mine ? d.chat.option : null;
   return (
     <li className={ROW}>
       <span className={ICON} aria-hidden>
@@ -557,11 +560,17 @@ export function WorkAgentDraftRowView({
         <p className="text-sm font-medium">{item.title}</p>
         <p className="text-xs text-shell-muted text-pretty">{item.detail}</p>
         {d.pick ? <p className="text-xs text-shell-ink text-pretty">{d.pick.line}</p> : null}
+        {d.chat ? <p className="text-xs text-shell-ink text-pretty">{d.chat.line}</p> : null}
         <div role="group" aria-labelledby={choicesId} className="flex flex-wrap items-center gap-1.5">
+          {recorded ? (
+            <button type="button" disabled={busy !== null} onClick={() => onChoose(recorded)} className={PRIMARY}>
+              {busy === recorded ? C.saving : CHAT_CHOICE_COPY.record}
+            </button>
+          ) : null}
           <span id={choicesId} className="text-xs font-medium">
-            {C.yourPick}
+            {recorded ? CHAT_CHOICE_COPY.instead : C.yourPick}
           </span>
-          {d.options.map((o) => (
+          {d.options.filter((o) => o.id !== recorded).map((o) => (
             <button key={o.id} type="button" disabled={busy !== null} onClick={() => onChoose(o.id)} className={TAP}>
               {busy === o.id ? C.saving : o.label}
             </button>

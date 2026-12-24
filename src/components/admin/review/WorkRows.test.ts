@@ -271,6 +271,18 @@ describe("a decision a coding agent drafted", () => {
   });
 });
 
+describe("a choice made in chat, on its card (WORK_SIGNALS_ENABLED)", () => {
+  const chatted = (mine: boolean): Item<"agent_draft"> => ({ ...draft, work: { ...draft.work, pick: null, chat: { option: "a", label: "GitHub tables", why: null, mine, line: "Claude Code says you chose “GitHub tables” in chat." } } });
+  const card = (mine: boolean) => draw(WorkAgentDraftRowView, { item: chatted(mine), busy: null, error: null, onChoose: () => {}, onDismiss: () => {} });
+
+  it("leads with Record it for its person, keeps the other options, and offers everyone else the plain choice", () => {
+    expect(card(true)).toContain("Claude Code says you chose “GitHub tables” in chat.");
+    expect(words(card(true))).toEqual(["Record it", "HTML tables", "Plain text", "Dismiss", "Open"]);
+    expect(card(true)).toContain("Or choose:");
+    expect(words(card(false))).toEqual(["GitHub tables", "HTML tables", "Plain text", "Dismiss", "Open"]);
+  });
+});
+
 describe("a coding agent's suggestion and a key about to expire", () => {
   it("names who sent the suggestion and what it suggests, with Vizzy's buttons", () => {
     const html = draw(WorkSuggestionRowView, { item: agentSuggestion, busy: null, asking: false, error: null, onAdd: () => {}, onDismiss: () => {}, onWhy: () => {}, onCancel: () => {} });

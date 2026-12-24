@@ -1068,7 +1068,7 @@ export async function recordDecision(
   scope: WorkScope,
   body: DecisionBody,
   deps: WorkDeps = {},
-  opts: { recommended?: Recommended | null; tool?: string; draft?: DraftedSave & { taskId: string } } = {},
+  opts: { recommended?: Recommended | null; chosenIn?: "chat"; tool?: string; draft?: DraftedSave & { taskId: string } } = {},
 ): Promise<WorkResult<{ row: WorkLogRowOf<"decision">; plans: PlanLinkState[] }>> {
   const agent = peopleOnly(scope);
   if (agent) return agent;
@@ -1139,7 +1139,7 @@ export async function recordDecision(
     }
     if (body.chosen && !options.some((o) => o.id === body.chosen)) return refuse("plan_choice", "The choice is one of the options.");
     const chosen = body.chosen ? { option: body.chosen, by: scope.userId } : null;
-    decision = { question, options, recommended, chosen, agreed: agreedOf({ recommended, chosen }), why: body.why || null, replaces: body.replaces ?? null, plan: null };
+    decision = { question, options, recommended, chosen, agreed: agreedOf({ recommended, chosen }), why: body.why || null, replaces: body.replaces ?? null, plan: null, ...(opts.chosenIn && chosen && !recommended ? { chosenIn: opts.chosenIn } : {}) };
   }
   const w = writeOf(scope, now, opts.draft?.tool ?? opts.tool);
   const input = { organisationId: scope.organisationId, brandId: task.brandId, region: task.region, day: w.day, at: w.at, source: w.source, kind: "decision" as const, taskId: task.id, decision };

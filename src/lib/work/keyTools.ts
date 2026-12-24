@@ -3,7 +3,7 @@ import { changeWorkTask, findWorkTaskByRef, getWorkTask, isRateLimited, listTask
 import { listOpenAgentActions } from "@/lib/ontology/agentActions";
 import { forgetReviewCount } from "@/lib/review/summary";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
-import { isWorkDeliveryEnabled, isWorkTranscriptsEnabled } from "./flags";
+import { isWorkDeliveryEnabled, isWorkSignalsEnabled, isWorkTranscriptsEnabled } from "./flags";
 import { isListsApiEnabled } from "@/lib/lists/flags";
 import { isSitesMcpEnabled } from "@/lib/sites/flags";
 import { LIST_KEY_TOOLS, type ListKeyToolName } from "@/lib/lists/keyTools";
@@ -452,7 +452,7 @@ async function openDraftsFor(call: KeyToolCall, taskId: string): Promise<Array<{
     const key = (a.proposal as { key?: { id?: unknown } } | null)?.key;
     const by: WorkWho = a.agent === "coding_agent" ? { kind: "coding_agent", id: typeof key?.id === "string" ? key.id : null } : { kind: "vizzy", id: null };
     const pick = d.recommended ? d.options.find((o) => o.id === d.recommended!.option)?.label : undefined;
-    return [{ id: a.id, by, quoted: { question: d.question, options: d.options.map((o) => o.label), ...(pick ? { pick, reason: d.recommended!.reason } : {}) } }];
+    return [{ id: a.id, by, quoted: { question: d.question, options: d.options.map((o) => o.label), ...(pick ? { pick, reason: d.recommended!.reason } : {}), ...(d.chat ? { chosenInChat: d.options.find((o) => o.id === d.chat!.option)!.label } : {}) } }];
   });
 }
 
@@ -807,12 +807,24 @@ const DraftInput = z
   })
   .strict();
 
+// The pick is the person's own, made in this chat (WORK_SIGNALS_ENABLED): sent and shown only while the switch is on.
+const DraftChatInput = DraftInput.extend({
+  chosen_in_chat: z.boolean().optional().describe("True when your person already chose in this chat: pick is their choice, and reason why, in their words, if they said. They record it in one tap."),
+}).strict();
+
+/** draft_decision's description: off, word for word as it was before choices made in chat. */
+export function draftDecisionDescription(signals: boolean): string {
+  return signals
+    ? "When a choice is your person's, draft it on the task: the question, 2 to 4 options, and your pick with its reason. When they chose in this chat, send their choice as pick with chosen_in_chat, so they can record it in one tap. A person records it; nothing is recorded until they do. Never Approve the plan."
+    : "When a choice is your person's, draft it on the task: the question, 2 to 4 options, and your pick with its reason. A person chooses; nothing is recorded until they do. Never Approve the plan.";
+}
+
 function draftsPlan(args: Record<string, unknown>): KeyToolRefusal | null {
   const q = typeof args.question === "string" ? args.question.trim().toLowerCase().replace(/\s+/g, " ").replace(/[.?!]+$/, "") : "";
   return "plan" in args || q === "approve the plan" ? refuse("plan_drafted_agent") : null;
 }
 
-async function draftDecision(call: KeyToolCall, input: z.output<typeof DraftInput>): Promise<KeyToolAnswer> {
+async function draftDecision(call: KeyToolCall, input: z.output<typeof DraftChatInput>): Promise<KeyToolAnswer> {
   const { scope, deps } = call;
   const ref = refOf(input.ref);
   if (ref === null) return refuse("ref_bad");
@@ -820,12 +832,12 @@ async function draftDecision(call: KeyToolCall, input: z.output<typeof DraftInpu
   if ((await waitingAgentDrafts(scope.ctx, { now: nowOf(deps).toISOString(), db })).length >= AGENT_WAITING_MAX) return refuse("drafts_waiting", 409);
   const full = await reserve(call, "drafts", "drafts_full_key");
   if (full) return full;
-  const r = await draftWorkDecision(scope, { ref, question: input.question, options: input.options, ...(input.pick ? { recommended: input.pick } : {}), ...(input.reason ? { reason: input.reason } : {}) }, deps);
+  const r = await draftWorkDecision(scope, { ref, question: input.question, options: input.options, ...(input.pick ? { recommended: input.pick } : {}), ...(input.reason ? { reason: input.reason } : {}), ...(input.chosen_in_chat ? { chosenInChat: true } : {}) }, deps);
   if (!r.ok) return r.error === "plan_drafted" ? refuse("plan_drafted_agent") : refusedBy(r);
   forgetReviewCount(scope.ctx.tenantId);
   return done({
     outcome: r.value.outcome === "open" ? "waiting" : "drafted",
-    message: r.value.outcome === "open" ? "That decision is drafted already, and waits for a person." : `Drafted the decision on #${r.value.draft.ref}. Nothing is recorded until a person chooses.`,
+    message: r.value.outcome === "open" ? "That decision is drafted already, and waits for a person." : r.value.draft.chat ? `Drafted your person's choice on #${r.value.draft.ref}. Nothing is recorded until they tap Record it in Review. If they don't, Work can't learn from it.` : `Drafted the decision on #${r.value.draft.ref}. Nothing is recorded until a person chooses.`,
   });
 }
 
@@ -1150,10 +1162,15 @@ export const KEY_TOOLS: readonly KeyTool[] = [
   tool({
     name: "draft_decision",
     title: "Draft a decision",
-    description: "When a choice is your person's, draft it on the task: the question, 2 to 4 options, and your pick with its reason. A person chooses; nothing is recorded until they do. Never Approve the plan.",
+    // Read each time, so WORK_SIGNALS_ENABLED decides what tools/list, the docs and the spec say.
+    get description() {
+      return draftDecisionDescription(isWorkSignalsEnabled());
+    },
     kind: "write",
     list: false,
-    input: DraftInput,
+    get input() {
+      return (isWorkSignalsEnabled() ? DraftChatInput : DraftInput) as typeof DraftChatInput;
+    },
     first: draftsPlan,
     run: draftDecision,
   }),

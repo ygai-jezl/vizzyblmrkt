@@ -306,7 +306,7 @@ export function decisionWords(d: WorkLogRowOf<"decision">, o: { names: Readonly<
     question: dec.question,
     options: dec.options.map((x) => `${x.id}: ${x.label}`),
     recommended: dec.recommended ? `${recBy} recommended ${dec.recommended.option}: ${label(dec.recommended.option)}. ${dec.recommended.reason}` : null,
-    chosen: dec.chosen ? `${whoWords({ kind: "person", id: dec.chosen.by }, NOBODY, o.names)} chose ${dec.chosen.option}: ${label(dec.chosen.option)}` : null,
+    chosen: dec.chosen ? `${whoWords({ kind: "person", id: dec.chosen.by }, NOBODY, o.names)} chose ${dec.chosen.option}: ${label(dec.chosen.option)}${dec.chosenIn ? ", in chat" : ""}` : null,
     agreed: dec.agreed,
     why: dec.why,
     ...(dec.approveReason ? { approvedBecause: APPROVE_REASON_LABEL[dec.approveReason] } : {}),

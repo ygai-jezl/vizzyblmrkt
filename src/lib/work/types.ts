@@ -936,6 +936,12 @@ export const DecisionSchema = z
       .nullable(),
     /** On a plan approved: why, when the person said (WORK_SIGNALS_ENABLED). Missing means they skipped it, or weren't asked. */
     approveReason: z.enum(APPROVE_REASONS).optional(),
+    /**
+     * Where the choice was made, when it wasn't on Work (WORK_SIGNALS_ENABLED): "chat" for one a
+     * person made in their coding agent's chat and recorded themselves. It has no recommendation, as
+     * the pick was theirs from the start, so it never counts as an agent's pick taken or overruled.
+     */
+    chosenIn: z.literal("chat").optional(),
   })
   .superRefine((d, c) => {
     const issue = (path: string, message: string) => c.addIssue({ code: "custom", path: [path], message });
@@ -945,6 +951,7 @@ export const DecisionSchema = z
     if (d.chosen && !ids.has(d.chosen.option)) issue("chosen", "the choice is one of the options");
     if (d.agreed !== agreedOf(d)) issue("agreed", "agreed is worked out from the pick and the choice");
     if (d.approveReason && !(d.plan && d.chosen?.option === "a")) issue("approveReason", "a reason to approve goes only with a plan approved");
+    if (d.chosenIn && (d.plan || !d.chosen || d.recommended)) issue("chosenIn", "a choice made in chat has a choice, no recommendation, and is never a plan approval");
     if (d.plan) {
       if ((d.plan.url === undefined) === (d.plan.planId === undefined)) issue("plan", "a plan approval names an outside page or a version kept in Work, never both");
       if (d.plan.planId !== undefined && d.plan.version === undefined) issue("plan", "a kept version's approval names its version");

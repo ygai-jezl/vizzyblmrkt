@@ -8,7 +8,7 @@ import { listOpenAgentActionsFrom } from "@/lib/ontology/agentActions";
 import { workReviewItems } from "./review";
 import { AGENT_SUGGESTION_WAITING, agentSuggestionWaitsFor } from "./screenWords";
 import { suggestionOf, WORK_SUGGEST_ACTION } from "./suggestion";
-import { KEY_LIST_LIMIT, KEY_LIST_ORG_LIMIT, KEY_READ_TOOLS, KEY_TOOLS, KEY_WRITE_LIMIT, KEY_WRITE_TOOLS, keyToolsFor, runKeyTool, type KeyToolAnswer, type KeyToolCall } from "./keyTools";
+import { inputSchemaOf, KEY_LIST_LIMIT, KEY_LIST_ORG_LIMIT, KEY_READ_TOOLS, KEY_TOOLS, KEY_WRITE_LIMIT, KEY_WRITE_TOOLS, keyToolsFor, runKeyTool, type KeyToolAnswer, type KeyToolCall } from "./keyTools";
 import { KEY_CALL_LIMIT, KEY_CALL_ORG_LIMIT } from "./keys/http";
 import { KEY_CALL_MESSAGES, KEY_NOTE } from "./keys/words";
 import { addLogEntry } from "./log";
@@ -347,6 +347,20 @@ describe("writing back", () => {
     expect(ok(await run(call, "get_task", { ref: t.ref })).draftsWaiting).toEqual([
       expect.objectContaining({ quoted: { question: "Which format do tables use?", options: ["GitHub tables", "HTML tables", "Plain text"], pick: "GitHub tables", reason: "They open in most editors." }, by: expect.objectContaining({ kind: "coding_agent", name: "This key" }) }),
     ]);
+  });
+
+  it("takes a choice made in chat only while WORK_SIGNALS_ENABLED is on, and its words change with it", async () => {
+    const call = await keyCall(w, PEOPLE.nina);
+    const tool = KEY_TOOLS.find((x) => x.name === "draft_decision")!;
+    const args = { ref: t.ref, question: "Which format do tables use?", options: ["GitHub tables", "HTML tables"], pick: "GitHub tables", chosen_in_chat: true };
+    expect(JSON.stringify(inputSchemaOf(tool))).not.toContain("chosen_in_chat");
+    expect(tool.description).toBe("When a choice is your person's, draft it on the task: the question, 2 to 4 options, and your pick with its reason. A person chooses; nothing is recorded until they do. Never Approve the plan.");
+    expect(await run(call, "draft_decision", args)).toMatchObject({ ok: false, error: "invalid_input" });
+    vi.stubEnv("WORK_SIGNALS_ENABLED", "true");
+    expect(JSON.stringify(inputSchemaOf(tool))).toContain("chosen_in_chat");
+    expect(tool.description).toContain("chosen_in_chat");
+    expect(ok(await run(call, "draft_decision", args))).toMatchObject({ outcome: "drafted", message: `Drafted your person's choice on #${t.ref}. Nothing is recorded until they tap Record it in Review. If they don't, Work can't learn from it.` });
+    expect(ok(await run(call, "get_task", { ref: t.ref })).draftsWaiting).toEqual([expect.objectContaining({ quoted: { question: args.question, options: args.options, chosenInChat: "GitHub tables" } })]);
   });
 
   it("suggests a task that is never Must have, sharing Vizzy's dedupe", async () => {

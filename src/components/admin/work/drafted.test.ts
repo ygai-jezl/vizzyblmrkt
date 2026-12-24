@@ -90,3 +90,14 @@ describe("a Log note Vizzy drafted", () => {
     expect(html).not.toContain("Vizzy drafted");
   });
 });
+
+describe("a choice made in chat (WORK_SIGNALS_ENABLED)", () => {
+  const chat = (mine: boolean) => ({ option: "a" as const, label: "Clay and Co", why: null, mine, line: "Claude Code says you chose “Clay and Co” in chat." });
+  const box = (mine: boolean) => renderToStaticMarkup(createElement(DraftedDecisionBox, { taskRef: 1, listed: true, draft: { ...DRAFT, recommended: null, by: "Claude Code", chat: chat(mine) } }));
+
+  it("starts chosen for its person, with Record it ready, and for no one else", () => {
+    expect(box(true)).toMatch(/<button(?![^>]*disabled="")[^>]*>Record it<\/button>/);
+    expect(box(true)).toContain("Claude Code says you chose “Clay and Co” in chat.");
+    expect(box(false)).toMatch(/<button[^>]*disabled=""[^>]*>Save the decision<\/button>/);
+  });
+});

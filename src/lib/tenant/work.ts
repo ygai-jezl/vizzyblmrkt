@@ -156,6 +156,8 @@ export interface WorkChangePlan {
   patch: WorkTaskPatch;
   /** A check marked, moved on or read: written as a check row, so the check field itself writes no change row. */
   checkRow?: WorkCheckRow;
+  /** The tasks Ready to start listed, by number, when this change is its Start: kept on the status row. */
+  shown?: readonly number[];
 }
 
 export type WorkChangeResult =
@@ -235,7 +237,7 @@ function stageRow(txn: TransactionLike, store: FirestoreLike, row: WorkLogRow): 
   txn.create(store.collection(WORK_LOG).doc(id), doc as unknown as Record<string, unknown>);
 }
 
-function changeRow(task: Pick<WorkTask, "id" | "organisationId" | "brandId" | "region">, write: WorkWrite, field: WorkChangeField, before: unknown, after: unknown): WorkLogRow {
+function changeRow(task: Pick<WorkTask, "id" | "organisationId" | "brandId" | "region">, write: WorkWrite, field: WorkChangeField, before: unknown, after: unknown, shown?: readonly number[]): WorkLogRow {
   return parsedRow({
     id: newWorkLogId(),
     organisationId: task.organisationId,
@@ -249,6 +251,7 @@ function changeRow(task: Pick<WorkTask, "id" | "organisationId" | "brandId" | "r
     field,
     before: before ?? null,
     after: after ?? null,
+    ...(shown?.length ? { shown } : {}),
   });
 }
 
@@ -449,7 +452,7 @@ export async function changeWorkTask(
       const before = (current as Record<string, unknown>)[k];
       const after = parsed[k] ?? null;
       // The row follows the task: a change of brand is filed under the brand it names now.
-      if (stable(before) !== stable(after)) rows.push(changeRow({ ...current, brandId: read.data.brandId }, write, k as WorkChangeField, before, after));
+      if (stable(before) !== stable(after)) rows.push(changeRow({ ...current, brandId: read.data.brandId }, write, k as WorkChangeField, before, after, k === "status" ? planned.shown : undefined));
     }
     if (planned.checkRow) {
       rows.push(

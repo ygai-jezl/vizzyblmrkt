@@ -31,6 +31,8 @@ import { teamMemberNames } from "@/lib/team/names";
 import { isUsageMeterEnabled } from "@/lib/plans/flags";
 import { countsFor } from "@/lib/loops/count";
 import { isLoopsEnabled } from "@/lib/loops/flags";
+import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
+import { keepPick, pickHash } from "@/lib/loops/picks/keep";
 import { isWorkDeliveryEnabled, isWorkKeysEnabled, isWorkSignalsEnabled } from "./flags";
 import { deliverySummary, type DeliverySummary } from "./delivery/view";
 import type { Region } from "@/lib/types/tenant";
@@ -832,6 +834,21 @@ export interface ChangeDone {
   notice: string | null;
 }
 
+/**
+ * Keep the kind of win a person set beside the one Work's rule suggested (PICKS_KEPT_ENABLED, Work
+ * task 54), by the rule that matched, in the brand they work from. Only a pick over the rule: a kind
+ * Vizzy, a coding agent or the weekly retro proposed says nothing about it, nor does a person's
+ * later change to that measure's other parts. Never the task's words or its number. Soft: a failure
+ * never fails the save.
+ */
+async function keepKindPick(scope: WorkScope, task: WorkTask, before: WorkTask["measure"], deps: WorkDeps, now: Date): Promise<void> {
+  const m = task.measure;
+  const p = m?.proposed;
+  if (!m || p?.by !== "rule" || !p.rule) return;
+  if (before && before.kind === m.kind && before.proposed && before.proposed.by !== "rule") return;
+  await keepPick(scope.ctx, "work_measure_kind", p.rule, { offered: p.kind, picked: m.kind, piece: pickHash(task.id) }, { db: deps.regionDb?.(scope.session.region), now });
+}
+
 /** Add a task from the add page or quick add: the person's own. */
 export async function addTask(scope: WorkScope, body: AddTaskBody, deps: WorkDeps = {}): Promise<WorkResult<ChangeDone>> {
   return addTaskWith(scope, body, { kind: "person", by: scope.userId }, deps);
@@ -910,6 +927,7 @@ export async function addTaskWith(
     made = r;
   } else {
     made = await createWorkTask(task, write, deps, { watchDelivery: isWorkDeliveryEnabled() });
+    if (origin.kind === "person") await keepKindPick(scope, made.task, null, deps, now);
   }
   const map = await lookupMap(scope, [made.task], wantedOf([made.task]), deps);
   return ok({ task: viewOf(scope, made.task, map, now), notice: settled.setByDone ? doneCheckNotice(settled.setByDone.at!, zone, settled.replaced) : null }, 201);
@@ -960,11 +978,12 @@ export async function editTask(scope: WorkScope, ref: number, body: EditTaskBody
   // The delivery line is left out of both sides: the lane writing it between the read and the save
   // changes nothing the person sees, so it never refuses their edit.
   const seen = stableJson(taskForCompare(found));
+  const shown = body.via === "review_ready" && isPicksKeptEnabled() ? body.shown : undefined;
   const plan = (cur: WorkTask): WorkChangePlan | null => {
     // Checked against the task as it was read: one changed since is refused, never merged.
     if (stableJson(taskForCompare(cur)) !== seen) throw new Changed();
     settled = settle(cur, checked.value.patch, checked.value.check, zone, now, read);
-    return { patch: settled.patch };
+    return { patch: settled.patch, ...(shown ? { shown } : {}) };
   };
   let r;
   try {
@@ -975,6 +994,7 @@ export async function editTask(scope: WorkScope, ref: number, body: EditTaskBody
   }
   if (!r.ok && r.why === "not_found") return refuse("not_found");
   const task = r.ok ? r.task : r.task;
+  if (r.ok && body.measure !== undefined) await keepKindPick(scope, task, found.measure, deps, now);
   const map = await lookupMap(scope, [task], wantedOf([task]), deps);
   const s = settled as ReturnType<typeof settle> | null;
   return ok({ task: viewOf(scope, task, map, now), notice: r.ok && s?.setByDone ? doneCheckNotice(s.setByDone.at!, zone, s.replaced) : null });

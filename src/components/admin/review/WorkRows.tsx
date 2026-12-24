@@ -153,8 +153,9 @@ export function WorkReadyRow({ item }: { item: Of<"ready"> }) {
   async function start() {
     setBusy(true);
     setError(null);
-    // The pick is a change row with the tool review_ready, so a later learner can read which was started.
-    const r = await workCall(`/tasks/${item.work.ref}`, "PATCH", { status: "in_progress", via: "review_ready" });
+    // The pick is a change row with the tool review_ready, and the numbers of the tasks it was listed
+    // with, so a later learner can read which was started over which.
+    const r = await workCall(`/tasks/${item.work.ref}`, "PATCH", { status: "in_progress", via: "review_ready", ...(item.work.shown ? { shown: item.work.shown } : {}) });
     setBusy(false);
     if (!r.ok) return setError(workErrorText(r.data));
     setDone(true);

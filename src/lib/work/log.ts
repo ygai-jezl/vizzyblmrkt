@@ -149,6 +149,14 @@ function deliveryRowForViewer(row: WorkLogRowOf<"delivery">): WorkLogRowOf<"deli
   return { ...row, detail };
 }
 
+/** A row without the tasks Ready to start listed (Work task 54): kept for a later learner, and no screen gets them. */
+function withoutShown(row: WorkLogRow): WorkLogRow {
+  if (row.kind !== "change" || row.shown === undefined) return row;
+  const rest = { ...row };
+  delete rest.shown;
+  return rest;
+}
+
 /**
  * A row as someone who isn't an operator gets it: a count of this copy's own purposes, types or
  * loop kinds (a purpose's units, or the learning loops' weeks), kept on a read's row or in a
@@ -158,7 +166,8 @@ function deliveryRowForViewer(row: WorkLogRowOf<"delivery">): WorkLogRowOf<"deli
  * value of a move in or out of this copy) and the merge's commit stay on the stored row, for
  * operators.
  */
-export function rowForViewer(scope: Pick<WorkScope, "operator">, row: WorkLogRow): WorkLogRow {
+export function rowForViewer(scope: Pick<WorkScope, "operator">, stored: WorkLogRow): WorkLogRow {
+  const row = withoutShown(stored);
   if (scope.operator) return row;
   if (row.kind === "delivery") return deliveryRowForViewer(row);
   if (row.kind === "check" && isOperatorCounted(row.check.counted)) return { ...row, check: { ...row.check, counted: null } };

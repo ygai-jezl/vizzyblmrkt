@@ -25,6 +25,7 @@ export const HELP_LOADERS: Record<string, () => Promise<{ default: ComponentType
   "whats-new-from-pull-requests": () => import("./pages/whats-new-from-pull-requests"),
   "programmes-and-knowledge": () => import("./pages/programmes-and-knowledge"),
   "brand-map": () => import("./pages/brand-map"),
+  "skills": () => import("./pages/skills"),
   "write-and-schedule": () => import("./pages/write-and-schedule"),
   "what-yougrow-learned": () => import("./pages/what-yougrow-learned"),
   "weekly-retro": () => import("./pages/weekly-retro"),

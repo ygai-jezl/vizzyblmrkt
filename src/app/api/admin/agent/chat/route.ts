@@ -32,6 +32,8 @@ import { normalizeLocale } from "@/lib/i18n/locale";
 import { isPersonInContextEnabled } from "@/lib/audience/peopleFlags";
 import { isOnboardingEnabled } from "@/lib/onboarding/flags";
 import { profileRevFor } from "@/lib/onboarding/profileRev";
+import { keepSkillUses, noteSkillsLoaded } from "@/lib/brandSkills/uses";
+import { skillsRevFor } from "@/lib/brandSkills/vizzy";
 import { deckLanguagesForVizzy, isVizzyRaiseEnabled, scriptsForVizzy } from "@/lib/raise/docs/flags";
 import { raiseReasonsForVizzy } from "@/lib/raise/said/vizzy";
 import { raiseShortlistForVizzy } from "@/lib/raise/shortlist/vizzy";
@@ -111,6 +113,9 @@ export async function POST(req: Request) {
   }
 
   const traceId = randomUUID();
+  const startedAt = Date.now();
+  // The brand's skills (BRAND_SKILLS_ENABLED): which are on, read beside the reads below. Never throws.
+  const reading = skillsRevFor(ctx);
   const userId = compositeUserId(ctx);
   // Mint a short-lived signed capability token so the Campaign Ops sub-agent can
   // call back to save a journey draft scoped to THIS verified tenant. Null when
@@ -142,8 +147,9 @@ export async function POST(req: Request) {
   const raiseScripts = scriptsForVizzy();
   // Idea pages (VIZZY_SITES_ENABLED): Campaign Ops plans, writes and changes pages only on "1".
   const sitePages = await sitePagesForVizzy(ctx);
+  const skillsRev = await reading;
   const text =
-    contextEnvelope(ctx, traceId, mode, { ctxToken, campaignId, locale, connectionId, journeyId, workspaceId, planId, page, personId, raiseDocId, profileRev, raiseReasons, raiseShortlist, raiseRoomQuestions, raiseRoom, raiseApplications, raiseCapTable, raiseDeckLanguages, raiseScripts, sitePages }) +
+    contextEnvelope(ctx, traceId, mode, { ctxToken, campaignId, locale, connectionId, journeyId, workspaceId, planId, page, personId, raiseDocId, profileRev, raiseReasons, raiseShortlist, raiseRoomQuestions, raiseRoom, raiseApplications, raiseCapTable, raiseDeckLanguages, raiseScripts, sitePages, skillsRev }) +
     message;
 
   // STAMP_INPUTS_ENABLED, with VIZZY_TRACE_ENABLED to read the stamps: what the envelope carries, by
@@ -164,6 +170,8 @@ export async function POST(req: Request) {
       const chatExpiry = isVizzyChatExpiryEnabled();
       // Vizzy's own model calls this turn, by model: counted for the brand however the turn ends.
       const tokens = new Map<string, ModelTokens>();
+      // The brand's skills Vizzy loaded this turn, by id, with the version it read.
+      const skills = new Map<string, number>();
       // The agent's stream had started: a turn that breaks after this may have used tokens it never reported.
       let streaming = false;
       let broke = false;
@@ -258,6 +266,7 @@ export async function POST(req: Request) {
           for (const evt of parseUpstreamRecords(lines)) {
             traceSafe(evt);
             addChatUsage(evt, tokens);
+            noteSkillsLoaded(evt, skills);
             built ||= subAgentBuilt(evt);
             for (const normalized of mapVertexEvent(evt, dedup)) emit(normalized);
           }
@@ -267,11 +276,17 @@ export async function POST(req: Request) {
           for (const evt of parseUpstreamRecords([buffer])) {
             traceSafe(evt);
             addChatUsage(evt, tokens);
+            noteSkillsLoaded(evt, skills);
             built ||= subAgentBuilt(evt);
             for (const normalized of mapVertexEvent(evt, dedup)) emit(normalized);
           }
         }
         finished = true;
+        if (skills.size && skillsRev !== undefined) {
+          const total = [...tokens.values()].reduce((n, t) => n + t.total, 0);
+          const used = await keepSkillUses(ctx, skills, { ms: Date.now() - startedAt, tokens: total });
+          if (used.length) emit({ type: "skills", skills: used });
+        }
         outcome = trace.engineErrors > 0 ? "engine" : "done";
 
         emit({ type: "done", sessionId: resolvedSession ?? undefined });

@@ -24,6 +24,7 @@ import { isPasteEnabled } from "@/lib/crm/paste/flags";
 import { isListsEnabled } from "@/lib/lists/flags";
 import { isBase44ConnectEnabled } from "@/lib/connect/flags";
 import { isWhatsNewEnabled } from "@/lib/whatsNew/flags";
+import { isBrandSkillsEnabled } from "@/lib/brandSkills/flags";
 
 /**
  * The /help pages, in reading order: one list for the help navigation, the
@@ -46,7 +47,7 @@ export interface HelpPage {
    * A page about a switched-off feature: listed and served only while its switch is on.
    * The switches are read on the server, so client lists (⌘K) leave these pages out.
    */
-  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "sites_editor" | "editor_door" | "more_editors" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists" | "base44" | "whats_new" | "mcp_sign_in";
+  onlyWhen?: "site_signups" | "sites" | "sites_pages" | "sites_looks" | "sites_editor" | "editor_door" | "more_editors" | "audience_one_view" | "search" | "plans" | "connectors" | "sharing" | "join" | "password_signin" | "settings_history" | "content_language" | "work" | "work_keys" | "raise_pipeline" | "raise_kit" | "raise_updates" | "raise_reasons" | "raise_shortlist" | "raise_room" | "raise_room_links" | "raise_applications" | "room_chat" | "paste" | "learning" | "loops_retro" | "lists" | "base44" | "whats_new" | "brand_skills" | "mcp_sign_in";
 }
 
 /**
@@ -354,6 +355,7 @@ export const HELP_PAGES: HelpPage[] = [
   ),
   page("programmes-and-knowledge", "Programmes and knowledge", "grow", "Start a content programme and give it your website and documents to write from."),
   page("brand-map", "Brand map", "grow", "Set the names and subjects every blog article is written from."),
+  page("skills", "Skills", "grow", "Write down how your team does a job, or bring a skill from Claude, and Vizzy follows it when that job comes up.", "brand_skills"),
   page("write-and-schedule", "Write and schedule", "grow", "Write posts, articles and newsletters with Vizzy, then schedule and send them."),
   page(
     "what-yougrow-learned",
@@ -544,6 +546,7 @@ export function isHelpPageShown(p: Pick<HelpPage, "onlyWhen">): boolean {
   if (p.onlyWhen === "lists") return isListsEnabled();
   if (p.onlyWhen === "base44") return isBase44ConnectEnabled();
   if (p.onlyWhen === "whats_new") return isWhatsNewEnabled();
+  if (p.onlyWhen === "brand_skills") return isBrandSkillsEnabled();
   return true;
 }
 

@@ -15,6 +15,8 @@ const store = vi.hoisted(() => ({
   exportSkill: vi.fn(),
 }));
 vi.mock("@/lib/brandSkills/store", () => store);
+const uses = vi.hoisted(() => ({ markNotForThis: vi.fn(async () => ({ ok: true, value: null })) }));
+vi.mock("@/lib/brandSkills/uses", () => uses);
 const plans = vi.hoisted(() => ({ brandCanUse: vi.fn(async () => true) }));
 vi.mock("@/lib/plans/brandAccess", () => plans);
 const review = vi.hoisted(() => ({ forgetReviewCount: vi.fn() }));
@@ -27,9 +29,11 @@ const { PUT, DELETE } = await import("./[skillId]/route");
 const on = await import("./[skillId]/on/route");
 const decline = await import("./[skillId]/decline/route");
 const back = await import("./[skillId]/back/route");
+const notForThis = await import("./[skillId]/not-for-this/route");
 const exported = await import("./[skillId]/export/route");
 
 const ID = `bs_${"a".repeat(32)}`;
+const USE = `bsu_${"b".repeat(32)}`;
 const params = { params: Promise.resolve({ skillId: ID }) };
 const WORDS = { name: " Product  drop ", description: "Use when restocking", jobs: ["posts"], instructions: "Go.\r\nNow." };
 const CLEAN = { ...WORDS, name: "Product drop", instructions: "Go.\nNow." };
@@ -47,8 +51,9 @@ const every = () => [
   decline.POST(req("POST", { version: 1 }), params),
   back.POST(req("POST", { to: 1, base: 2 }), params),
   exported.GET(req("GET"), params),
+  notForThis.POST(req("POST", { use: USE }), params),
 ];
-const untouched = () => Object.values(store).forEach((fn) => expect(fn).not.toHaveBeenCalled());
+const untouched = () => [...Object.values(store), uses.markNotForThis].forEach((fn) => expect(fn).not.toHaveBeenCalled());
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -91,6 +96,14 @@ describe("the Skills APIs", () => {
     expect((await back.POST(req("POST", { to: 1, base: 2 }), params)).status).toBe(200);
     expect((await exported.GET(req("GET"), params)).status).toBe(200);
     expect(review.forgetReviewCount).toHaveBeenCalledTimes(3);
+  });
+
+  it("take Not for this from anyone in the brand, for one use by its id", async () => {
+    live.isBrandAdminLive.mockResolvedValue(false);
+    expect((await notForThis.POST(req("POST", { use: USE }), params)).status).toBe(200);
+    expect(uses.markNotForThis).toHaveBeenCalledWith(ctx, ID, USE);
+    expect((await notForThis.POST(req("POST", { use: "../x" }), params)).status).toBe(400);
+    expect(review.forgetReviewCount).not.toHaveBeenCalled();
   });
 
   it("refuse to turn one on or off for someone whose session still says admin but who no longer is", async () => {

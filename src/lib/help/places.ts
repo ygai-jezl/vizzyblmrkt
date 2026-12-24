@@ -66,6 +66,9 @@ const RULES: Array<[RegExp, string]> = [
   [/^\/admin\/brand-kit\/map/, "/help/brand-map"],
   [/^\/admin\/brand-kit\/logos/, "/help/your-brand#logo"],
   [/^\/admin\/brand-kit\/voice/, "/help/your-brand#voice"],
+  // Brand › Skills exists only while BRAND_SKILLS_ENABLED (a server switch) is on, when its page is served.
+  [/^\/admin\/brand-kit\/skills\/import/, "/help/skills#claude"],
+  [/^\/admin\/brand-kit\/skills/, "/help/skills"],
   [/^\/admin\/brand-kit\/notes/, "/help/your-brand#seen"],
   [/^\/admin\/brand-kit/, "/help/your-brand"],
   [/^\/admin\/account\/brand/, "/help/your-brand"],

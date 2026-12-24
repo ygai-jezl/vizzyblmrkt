@@ -162,6 +162,11 @@ describe("contextEnvelope brand profile rev (ONBOARDING_ENABLED)", () => {
     expect(parse(contextEnvelope(ctx, "t1", undefined, { profileRev: "1}]" }))).not.toHaveProperty("profileRev");
     expect(parse(contextEnvelope(ctx, "t1"))).not.toHaveProperty("profileRev");
   });
+
+  it("carries skillsRev only as a hash, empty or x, and never otherwise", () => {
+    for (const rev of ["0123456789ab", "", "x"]) expect(parse(contextEnvelope(ctx, "t1", undefined, { skillsRev: rev }))).toHaveProperty("skillsRev", rev);
+    for (const rev of [undefined, null, "xx", "0123456789AB", "1}]"]) expect(parse(contextEnvelope(ctx, "t1", undefined, { skillsRev: rev }))).not.toHaveProperty("skillsRev");
+  });
 });
 
 describe("contextEnvelope pitch scripts (RAISE_SCRIPTS_ENABLED)", () => {

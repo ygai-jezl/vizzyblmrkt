@@ -1,5 +1,6 @@
 import type { ConnectorIcon, ConnectorManifestInput } from "@/lib/connectors/manifest";
 import { MANIFESTS } from "@/lib/connectors/manifests";
+import type { BrandSkillUsed } from "@/lib/types/brandSkill";
 
 /**
  * Which connected tools a Vizzy answer read, for the source line under it. Pure and client safe:
@@ -60,4 +61,10 @@ export function withSource<T extends { role: string; sources?: string[] }>(excha
   if (!target || target.sources?.includes(id)) return updated;
   updated[last] = { ...target, sources: [...(target.sources ?? []), id] };
   return updated;
+}
+
+/** The transcript with the brand's skills the latest agent message used. Unchanged when there is no agent message yet. */
+export function withSkills<T extends { role: string; skills?: BrandSkillUsed[] }>(exchange: readonly T[], skills: BrandSkillUsed[]): T[] {
+  const last = exchange.findLastIndex((m) => m.role === "agent");
+  return exchange.map((m, i) => (i === last ? { ...m, skills } : m));
 }

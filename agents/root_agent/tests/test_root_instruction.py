@@ -18,6 +18,7 @@ import re
 import pytest
 
 from root_agent_pkg.agent import root_agent
+from root_agent_pkg.context.brand_skills import SKILLS_INSTRUCTION
 from root_agent_pkg.context.business_profile import PROFILE_INSTRUCTION
 from root_agent_pkg.prompts.system_instruction import ROOT_SYSTEM_INSTRUCTION
 
@@ -32,6 +33,9 @@ ROUTED_ELSEWHERE = {
     "get_business_profile": ("PROFILE_INSTRUCTION", "Call `get_business_profile` for"),
     "read_onboarding_conversation": ("PROFILE_INSTRUCTION", "and `read_onboarding_conversation`"),
     "suggest_business_fact": ("PROFILE_INSTRUCTION", "call `suggest_business_fact`"),
+    # The skills instruction joins every agent's while the brand has a skill on (BRAND_SKILLS_ENABLED).
+    "load_brand_skill": ("SKILLS_INSTRUCTION", "call `load_brand_skill` with its name"),
+    "read_brand_skill_file": ("SKILLS_INSTRUCTION", "call `read_brand_skill_file`"),
 }
 
 GUARDRAILS = [
@@ -67,7 +71,7 @@ def test_the_routing_lines_name_every_root_tool_or_say_where_it_is_routed():
 @pytest.mark.parametrize("name", sorted(ROUTED_ELSEWHERE))
 def test_each_tool_routed_elsewhere_is_routed_there(name):
     where, words = ROUTED_ELSEWHERE[name]
-    text = {"its docstring": ROOT_TOOLS[name].__doc__ or "", "PROFILE_INSTRUCTION": PROFILE_INSTRUCTION}[where]
+    text = {"its docstring": ROOT_TOOLS[name].__doc__ or "", "PROFILE_INSTRUCTION": PROFILE_INSTRUCTION, "SKILLS_INSTRUCTION": SKILLS_INSTRUCTION}[where]
     assert words in " ".join(text.split()), f"{name}: {where} no longer says {words!r}"
 
 

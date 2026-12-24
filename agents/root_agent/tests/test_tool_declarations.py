@@ -17,6 +17,7 @@ from google.adk.tools import FunctionTool, ToolContext  # noqa: E402
 
 from root_agent_pkg.tools.brand_map import get_brand_map, suggest_brand_map  # noqa: E402
 from root_agent_pkg.tools.brand_notes import get_brand_notes, suggest_brand_notes  # noqa: E402
+from root_agent_pkg.tools.brand_skills import load_brand_skill, read_brand_skill_file  # noqa: E402
 from root_agent_pkg.tools.competitors import get_competitors  # noqa: E402
 from root_agent_pkg.tools.publishers import get_publishers  # noqa: E402
 from root_agent_pkg.tools.search import search_brand  # noqa: E402
@@ -69,6 +70,8 @@ TOOLS = [
     suggest_brand_map,
     get_brand_notes,
     suggest_brand_notes,
+    load_brand_skill,
+    read_brand_skill_file,
     get_competitors,
     get_publishers,
     search_brand,
@@ -471,7 +474,7 @@ def test_the_root_agent_carries_the_profile_tools_and_its_callback():
     # Third: the envelope's strip and the mode run first (profileRev is in state from the
     # before-agent callback). The version stamp's note of the call comes last (harness/turn_stamp.py).
     assert root_agent.before_agent_callback.__name__ == "apply_context_envelope"
-    assert [c.__name__ for c in root_agent.before_model_callback] == ["strip_context_envelope", "apply_chat_mode", "apply_business_profile", "note_model_call"]
+    assert [c.__name__ for c in root_agent.before_model_callback] == ["strip_context_envelope", "apply_chat_mode", "apply_business_profile", "apply_brand_skills", "note_model_call"]
     assert root_agent.before_model_callback[2] is apply_business_profile
     # The brand comes from the session token only: no tenant, brand or token parameter.
     props, required = _params(FunctionTool(get_business_profile)._get_declaration())

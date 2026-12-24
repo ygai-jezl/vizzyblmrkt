@@ -158,6 +158,8 @@ def test_raise_ops_carries_its_tools_and_the_root_delegates_to_it():
         "room_propose",
         "get_raise_application",
         "answer_raise_application",
+        "load_brand_skill",
+        "read_brand_skill_file",
     ]
     assert raise_ops_agent in root_agent.sub_agents
     assert [a.name for a in root_agent.sub_agents][-1] == "raise_ops_agent"

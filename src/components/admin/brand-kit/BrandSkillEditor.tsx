@@ -218,7 +218,7 @@ export function BrandSkillEditor({
           </button>
         ) : null}
         {skill?.on && canTurnOn ? (
-          <button type="button" className={SECONDARY} disabled={busy} onClick={() => run(() => sendSkill(`/${skill.id}/on`, "DELETE"), () => "It is off.")}>
+          <button type="button" className={SECONDARY} disabled={busy} onClick={() => run(() => sendSkill(`/${skill.id}/on`, "DELETE"), () => "It is off. A chat that already used it may still follow it, so start a new one.")}>
             Turn off
           </button>
         ) : null}

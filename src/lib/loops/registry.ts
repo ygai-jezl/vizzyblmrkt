@@ -67,6 +67,8 @@ export const RULE_DECISIONS = {
   work_delivery: { label: "Delivery line", file: "src/lib/work/delivery/line.ts" },
   investor_quiet: { label: "Investor follow-ups", file: "src/lib/raise/pipeline/due.ts" },
   three_alike: { label: "Three funds passed for one reason", file: "src/lib/raise/said/threeAlike.ts" },
+  find_order: { label: "Order found investors are shown in", file: "src/lib/raise/find/find.ts" },
+  find_suggest: { label: "When the board suggests a tool that finds investors", file: "src/lib/raise/find/find.ts" },
   look_results: { label: "Which deck look does better", file: "src/lib/raise/said/lookResults.ts" },
   room_gap: { label: "Data room gaps at Diligence", file: "src/lib/raise/room/review.ts" },
   room_decline: { label: "Investor questions Ask the room turns down", file: "src/lib/raise/room/chat/declines.ts" },
@@ -438,6 +440,11 @@ export const LOOPS = {
     "A card comes up when three funds pass for one reason on one version of the main deck or fund copies made from it, at most once a week for a deck; which fixes your team makes or dismisses is kept on each card, and which fixes lead to meetings is not counted yet, while which looks do is counted by Which looks land.",
     LATER,
   ),
+  find_order: gap(
+    "Firms a connected tool finds are shown in the tool's own order, ten or so a search, and which ones a founder ticks, or later moves along the board, never changes the order they come in.",
+    LATER,
+  ),
+  find_suggest: none("The line shows on an investor board only while no tool that finds investors is connected, and Not for us hides it for the whole brand for good, so the brand's own answer is what is kept."),
   look_results: gap(
     "Which looks land counts, for your brand only, where the people first sent each deck look are now, read from the board and each person's first send, and calls one better only once each was sent 10 times and their ranges don't overlap; a person picks the look and it never picks one by itself, and counting across brands waits for its own DPA line.",
     LATER,

@@ -1,5 +1,6 @@
 import { H1, H2, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
+import { isConnectorInvestorsEnabled } from "@/lib/connectors/flags";
 import { isPasteEnabled } from "@/lib/crm/paste/flags";
 import { PUBLIC_LIST } from "@/lib/crm/paste/publicLists";
 import { boardStageHint, PASTE_WORDS } from "@/lib/crm/paste/words";
@@ -10,15 +11,17 @@ import { QUIET_AFTER_DAYS } from "@/lib/raise/pipeline/due";
 import { isRaiseFollowupsEnabled } from "@/lib/raise/pipeline/flags";
 import { FIELD_PRESETS, FUNDING_STAGES, RAISING_STAGES } from "@/lib/raise/pipeline/presets";
 import { BOARD_WORDS, NOUNS, PASS_WORDS, REVIEW_WORDS, SETUP_WORDS } from "@/lib/raise/pipeline/words";
+import { FIND_MESSAGES, FIND_WORDS, NEXT_LINE, showingLine, suggestLine } from "@/lib/raise/find/words";
 import { RAISE_AREAS, RAISE_REASONS } from "@/lib/raise/reasons";
 
 /**
  * /help/investors-and-funding (RAISE_PIPELINE_ENABLED): Set up for raising or funding in Settings ›
  * Data model, the board on People, why each one passed, and Vizzy's counts. Follow-ups in Review
  * show while RAISE_FOLLOWUPS_ENABLED is on too (`raiseFollowUps`; the How to drawer passes the
- * shell's answer), and Paste a list on the board while RAISE_PASTE_ENABLED is on (`paste`). Every
- * word it quotes is the app's own (src/lib/raise/pipeline/words.ts and, for pasting,
- * src/lib/crm/paste/words.ts), and the reason table comes from src/lib/raise/reasons.ts, so neither
+ * shell's answer), Paste a list on the board while RAISE_PASTE_ENABLED is on (`paste`), and Find
+ * investors while finding them through a connected tool is on too (`findInvestors`). Every word it
+ * quotes is the app's own (src/lib/raise/pipeline/words.ts, src/lib/crm/paste/words.ts for pasting
+ * and src/lib/raise/find/words.ts for finding), and the reason table comes from src/lib/raise/reasons.ts, so neither
  * can drift. Client safe: the drawer loads it in the browser, so it imports no server code
  * (help.test.ts checks the 14 day expiry and the board's address against the server's).
  */
@@ -33,7 +36,9 @@ const list = (words: readonly string[]) => (words.length > 1 ? `${words.slice(0,
 const names = (items: ReadonlyArray<{ label: string }>) => list(items.map((i) => i.label));
 const reasonNames = (audience: string) => list(RAISE_REASONS.filter((r) => r.audience === audience).map((r) => r.label));
 
-export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollowupsEnabled(), paste = isPasteEnabled(), lists = isListsEnabled() }: HelpBodyProps = {}) {
+export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollowupsEnabled(), paste = isPasteEnabled(), lists = isListsEnabled(), findInvestors = isConnectorInvestorsEnabled() }: HelpBodyProps = {}) {
+  // The firms picked become a Paste a list card, so finding them needs that on too.
+  const find = findInvestors && paste;
   return (
     <article>
       <H1>Investors and funding</H1>
@@ -169,6 +174,57 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
         </li>
       </UL>
 
+      {find ? (
+        <>
+          <H2 id="find-investors">Find investors</H2>
+          <P>
+            On an {NOUNS.raising.tab} board, admins can search for firms that fit through a tool that finds investors. Until one is
+            connected the board suggests it in one line, such as &quot;{suggestLine("Fund Finder", ["stage", "sector", "country"])}&quot;{" "}
+            <strong>{FIND_WORDS.connect}</strong> opens that tool under Connections, and <strong>{FIND_WORDS.notForUs}</strong> hides the
+            line for your whole brand. The tool stays in <Open href="/admin/account/connections/browse">Settings › Connections</Open>, and
+            its steps are on <Open href="/help/connected-data">Connected data</Open>. A {NOUNS.funding.tab} board never shows it.
+          </P>
+          <Steps>
+            <li>
+              Press <strong>{FIND_WORDS.button}</strong>, beside {BOARD_WORDS.howItWorks}.
+            </li>
+            <li>
+              Pick what fits: {FIND_WORDS.stage}, {FIND_WORDS.sector}, {FIND_WORDS.where} and {FIND_WORDS.closed}, as far as the tool can
+              search by them. {FIND_WORDS.stage} starts at the round your investor deck is for.
+            </li>
+            <li>
+              Press <strong>{FIND_WORDS.search}</strong>. Each search uses one of your plan&apos;s reads with that tool, and the panel says how
+              many you have used.
+            </li>
+            <li>
+              Tick the firms you want and press Review. That searches once more, so the details come from the tool and not from your
+              browser.
+            </li>
+            <li>
+              Check the card, as you would a pasted list, and add them. It waits in Review for 7 days if you leave it.
+            </li>
+          </Steps>
+          <UL>
+            <li>
+              A search shows as many as the tool gives at once: &quot;{showingLine(10, 35, true, "country")}&quot; They come in the
+              tool&apos;s own order, not ranked for you.
+            </li>
+            <li>
+              A firm marked &quot;{FIND_WORDS.here}&quot; can&apos;t be ticked. One with no website of its own can&apos;t either, as Companies
+              keeps each firm by its web address.
+            </li>
+            <li>Nothing you find is kept until you add it. Each firm you add says which tool it came from and when.</li>
+            <li>
+              The firms go to Companies, not onto the board. The last screen says so: &quot;{NEXT_LINE}&quot;
+            </li>
+            <li>
+              A plant shop raising to open a second site might search for pre-seed funds in food and drink in its own country, then widen
+              the place when few match.
+            </li>
+          </UL>
+        </>
+      ) : null}
+
       <H2 id="passed">When someone passes</H2>
       <P>
         Moving someone onto Passed asks <strong>{PASS_WORDS.title}</strong> &quot;{PASS_WORDS.line}&quot;
@@ -234,6 +290,14 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
         reason, and how many are quiet or past their next step date. It never names anyone: for who, open the board. It only reads:
         moving people and logging reasons happen on the board.
       </P>
+      {find ? (
+        <P>
+          Where Vizzy works on your raise and a tool that finds investors is connected, an admin can also ask &quot;Find seed funds in
+          Denmark&quot;. Vizzy searches with it, lists what it found, and puts the firms you name on one card for you to add. It never adds
+          one itself. An admin first allows Vizzy to read that connection in{" "}
+          <Open href="/admin/account/connections/connected">Settings › Connections › Connected</Open>.
+        </P>
+      ) : null}
 
       <H2 id="check">Check it worked</H2>
       <Checks>
@@ -252,6 +316,14 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
           [BOARD_WORDS.errors.not_set_up, "An admin presses one of the two buttons in Settings › Data model."],
           [BOARD_WORDS.errors.stale, "Someone changed them meanwhile. Move them again if you still want to."],
           [BOARD_WORDS.membersOnly, "Ask an admin on your team to move them."],
+          ...(find
+            ? ([
+                [FIND_WORDS.none, "Set a filter back to any, or pick a region in place of a country."],
+                [FIND_MESSAGES.firms_gone, "The tool's list changed between your two searches."],
+                [FIND_MESSAGES.all_here, "Nothing to add: look for them in Companies."],
+                [FIND_MESSAGES.rate_limited, "Each search counts, and so does each Review."],
+              ] as Array<[string, string]>)
+            : []),
           ...(raiseFollowUps ? ([[REVIEW_WORDS.errors.stale, "Someone decided it, or changed them, meanwhile. Open their page to check."]] as Array<[string, string]>) : []),
         ]}
       />

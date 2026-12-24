@@ -92,7 +92,7 @@ export interface HelpBodyProps {
   raiseCapTable?: boolean;
   /** The cap table's figures in application answers, with application drafts on (isApplicationsCapTableEnabled()): the data room's page links to them. */
   applicationsCapTable?: boolean;
-  /** Admins find investors through a connected tool (isConnectorInvestorsEnabled()): Connected data lists the tools that do it only then. */
+  /** Admins find investors through a connected tool (isConnectorInvestorsEnabled()): Connected data lists the tools that do it only then, and Investors and funding says how with Paste a list on too. */
   findInvestors?: boolean;
   /** An admin adds Google Docs, Slides and Sheets from Drive to a programme's Knowledge (isKnowledgeDriveEnabled()). */
   knowledgeDrive?: boolean;

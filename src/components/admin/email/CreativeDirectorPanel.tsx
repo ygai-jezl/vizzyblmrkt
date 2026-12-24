@@ -25,12 +25,15 @@ const IMAGE_ERRORS: Record<string, string> = {
 
 export function CreativeDirectorPanel({
   campaignId,
+  emailId,
   performanceHint,
   onApplyVariant,
   onApplyImage,
   heroStyleId = null,
 }: {
   campaignId: string;
+  /** Which of the launch's emails this is, so a style kept for one never takes another's place. */
+  emailId?: string;
   performanceHint?: string;
   onApplyVariant: (v: CopyVariant) => void;
   /** The style the hero was made in comes along (null = the brand's). */
@@ -85,7 +88,7 @@ export function CreativeDirectorPanel({
       const res = await fetch("/api/admin/email/image", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ campaignId, brief, styleId: styleId ?? "brand" }),
+        body: JSON.stringify({ campaignId, ...(emailId ? { emailId } : {}), brief, styleId: styleId ?? "brand" }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.imageUrl) {

@@ -447,7 +447,7 @@ export async function makeBlogHero(input: MakeHeroInput, deps: HeroDeps = defaul
     // A style a person picked for this article now, or their going back to the brand's, beside the
     // one it would have had (PICKS_KEPT_ENABLED; soft). A hero the canvas made by itself, or made
     // again in the style it had, is nobody's choice.
-    if (input.styleOverride !== undefined) await keepStylePick(ctx, { surface: "blogHero", piece: [planId, nodeId] }, choice, loopsDeps);
+    if (input.styleOverride !== undefined) await keepStylePick(ctx, { surface: "blogHero", piece: [planId, nodeId], asked: true }, choice, loopsDeps);
   }
   return { ok: true, node: saved.node, hero: saved.hero ?? claim.hero! };
 }

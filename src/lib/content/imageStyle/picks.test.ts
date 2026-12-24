@@ -33,11 +33,24 @@ describe("keeping a person's pick", () => {
     const db = new FakeFirestore();
     const at = { surface: "social", channel: "linkedin", piece: ["plan_1", "n1"] } as const;
     for (const style of ["soft_3d", "headline_card", "brand", "illustration", "soft_3d"]) expect(await keepStylePick(person, at, post(style), { db, now })).toBe(true);
-    await keepStylePick(person, { ...at, piece: ["plan_1", "n2"] }, post("brand"), { db, now });
+    // Picked by name, the brand's own is a choice too, so it weighs against a change.
+    await keepStylePick(person, { ...at, piece: ["plan_1", "n2"] }, post("natural_photo"), { db, now });
     const [linkedin, x] = await readPicks(person, "image_style_pick", ["linkedin", "x"], db);
-    // The second image was made in the brand's own style: kept too, so it weighs against a change.
     expect(linkedin!.map((p) => [p.offered, p.picked])).toEqual([["natural_photo", "soft_3d"], ["natural_photo", "natural_photo"]]);
     expect(x).toEqual([]);
+  });
+
+  it("keeps nothing for an image left on the brand's own style, unless they went back to it or asked for it", async () => {
+    const db = new FakeFirestore();
+    const at = (n: string, asked?: boolean) => ({ surface: "social", channel: "linkedin", piece: ["plan_1", n], ...(asked ? { asked } : {}) }) as const;
+    const kept = async () => (await readPicks(person, "image_style_pick", ["linkedin"], db))[0]!.map((p) => p.picked);
+    for (const n of ["n1", "n2", "n3"]) expect(await keepStylePick(person, at(n), post("brand"), { db, now })).toBe(false);
+    expect(await kept()).toEqual([]);
+    await keepStylePick(person, at("n1"), post("soft_3d"), { db, now });
+    expect(await keepStylePick(person, at("n1"), post("brand"), { db, now })).toBe(true);
+    expect(await kept()).toEqual(["natural_photo"]);
+    expect(await keepStylePick(person, at("n2", true), post("brand"), { db, now })).toBe(true);
+    expect(await kept()).toEqual(["natural_photo", "natural_photo"]);
   });
 
   it("never keeps Vizzy's pick, Autopilot's image, an old look, a channel with no style of its own, or anything with the switch off", async () => {
@@ -55,8 +68,13 @@ describe("keeping a person's pick", () => {
   it("keeps the styles Vizzy suggested and what became of them, never why or for whom", async () => {
     const db = new FakeFirestore();
     const s = { defaultStyleId: "soft_3d", channels: { linkedin: "natural_photo" }, reason: "Robin at Hearth asked for warmer images", suggestedBy: "uid_robin", suggestedAt: "2026-12-24T09:00:00.000Z" } as const;
-    expect(await keepStyleSuggestion(person, s, "dismissed", { db, now })).toBe(true);
+    expect(await keepStyleSuggestion(person, s, null, { db, now })).toBe(true);
     expect((await readPicks(person, "image_style_suggestion", ["brand"], db))[0]).toEqual([{ offered: { default: "soft_3d", channels: { linkedin: "natural_photo" } }, picked: "dismissed", on: "2026-12-24" }]);
     expect(JSON.stringify(db.dump("loop_days"))).not.toMatch(/Robin|robin|warmer/);
+    // Saved with the styles as suggested, whatever else was set beside them, or with one changed first.
+    await keepStyleSuggestion(person, s, { defaultStyleId: "soft_3d", channels: { linkedin: "natural_photo", x: "line_art" } }, { db, now });
+    await keepStyleSuggestion(person, s, { defaultStyleId: "line_art", channels: { linkedin: "natural_photo" } }, { db, now });
+    await keepStyleSuggestion(person, s, { defaultStyleId: "soft_3d", channels: {} }, { db, now });
+    expect((await readPicks(person, "image_style_suggestion", ["brand"], db))[0]!.map((p) => p.picked)).toEqual(["dismissed", "taken", "changed", "changed"]);
   });
 });

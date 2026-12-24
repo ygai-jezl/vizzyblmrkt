@@ -111,10 +111,12 @@ export function EmailLayoutEditor({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         // Send `model` only when changed from this surface's default (see imageModelOverride).
-        // `styleId` only with the image style on (the block's own pick, or "brand").
+        // `styleId` only with the image style on (the block's own pick, or "brand"). `blockId` says
+        // which picture it is, so a style kept for one never takes another's place.
         body: JSON.stringify({
           brief,
           model: imageModelOverride(model, "email"),
+          ...(selectedId ? { blockId: selectedId } : {}),
           ...(styleId !== undefined ? { styleId: styleId ?? "brand" } : {}),
         }),
       },

@@ -994,6 +994,7 @@ export const WORK_LOG_LEAN_FIELDS = [
   "decision",
   "moment",
   "detail",
+  "shown",
 ] as const;
 
 /**

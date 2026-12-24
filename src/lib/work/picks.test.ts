@@ -47,6 +47,13 @@ describe("the kind of win a person sets", () => {
     expect(JSON.stringify(stored)).not.toMatch(/crash|tips|uid_|wt_|Orders|conversions/i);
   });
 
+  it("is not kept again when only the look changes, whichever rule a new title matches", async () => {
+    const t = await add({ title: "Fix the crash on very long notes", brandId: LUMEN_US, measure: crashes });
+    const { task } = await edit(t.ref, { title: "Weekly tips email", measure: { ...crashes, look: { days: 14 } } });
+    expect(task.task.measure?.proposed).toMatchObject({ by: "rule", rule: "brand" });
+    expect(await kept()).toEqual([["runs", "runs_better", "runs_better"]]);
+  });
+
   it("keeps nothing where the rule suggested nothing, no measure was set, or the switch is off", async () => {
     await add({ title: "Saturday stall", brandId: null, measure: orders });
     await add({ title: "Weekly tips email", brandId: LUMEN_US });
@@ -72,7 +79,8 @@ describe("the kind of win a person sets", () => {
     const { action } = value(await proposeWorkSuggestion({ ...nina, actor: { kind: "vizzy" } } as never, { task }, w.deps)) as { action: { id: string; rev: number } };
     const { task: made } = value(await addSuggestion(nina, { actionId: action.id as never, rev: action.rev }, w.deps)) as unknown as { task: { task: { ref: number; measure: { proposed: { by: string } } } } };
     expect(made.task.measure.proposed.by).toBe("vizzy");
-    await edit(made.task.ref, { measure: { kind: "moves", meaning: "searchClicks", look: { days: 14 } } });
+    // Twice: the first save already has the rule's own suggestion beside Vizzy's kind.
+    for (const days of [14, 7]) await edit(made.task.ref, { measure: { kind: "moves", meaning: "searchClicks", look: { days } } });
     expect(await kept()).toEqual([]);
     // Choosing another kind is the person's own.
     await edit(made.task.ref, { measure: { kind: "done" } });

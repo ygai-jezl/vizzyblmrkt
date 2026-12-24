@@ -62,7 +62,7 @@ export async function PUT(req: Request) {
   // Saved from Vizzy's suggestion: applied by this admin, edited if it changed first (agent record).
   if (fromSuggestion) {
     await closeStyle(g.ctx, "image_style.suggest", fromSuggestion, { to: "acted", by: memberOf(g.ctx), fingerprint: imageStylePrint(imageStyle) });
-    if (suggested?.suggestedAt === fromSuggestion) await keepStyleSuggestion(g.ctx, suggested, "taken");
+    if (suggested?.suggestedAt === fromSuggestion) await keepStyleSuggestion(g.ctx, suggested, style);
     forgetReviewCount(g.ctx.tenantId);
   }
   return NextResponse.json({ imageStyle });

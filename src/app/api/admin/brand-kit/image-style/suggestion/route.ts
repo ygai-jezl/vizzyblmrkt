@@ -27,7 +27,7 @@ export async function DELETE(req: Request) {
   const cleared = await clearTenantImageStyleSuggestion(g.ctx.tenantId, parsed.data.suggestedAt);
   // Dismissed by this admin (agent record); a newer suggestion already closed it as superseded.
   await closeStyle(g.ctx, "image_style.suggest", parsed.data.suggestedAt, { to: "declined", reason: "dismissed", by: memberOf(g.ctx) });
-  if (cleared && suggested?.suggestedAt === parsed.data.suggestedAt) await keepStyleSuggestion(g.ctx, suggested, "dismissed");
+  if (cleared && suggested?.suggestedAt === parsed.data.suggestedAt) await keepStyleSuggestion(g.ctx, suggested, null);
   forgetReviewCount(g.ctx.tenantId);
   return NextResponse.json({ ok: true, cleared });
 }

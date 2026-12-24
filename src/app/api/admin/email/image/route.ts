@@ -23,6 +23,8 @@ export const dynamic = "force-dynamic";
 
 const ImageSchema = z.object({
   campaignId: z.string().min(1),
+  /** Which of the launch's emails it is for (a broadcast, a journey step or an A/B variant). */
+  emailId: z.string().min(1).max(100).optional(),
   brief: z.string().min(1).max(2000),
   /** This image's own style: a style id or "brand". */
   styleId: z.string().min(1).max(40).optional(),
@@ -88,7 +90,7 @@ export async function POST(req: Request) {
     ? await handBack(ctx, "email_hero", settleStamp(learned.stamp, { lookUsed: typeof learned.block.look === "string" && learned.block.look.trim().length > 0 }))
     : null;
   // The style it was made in beside the brand's own (PICKS_KEPT_ENABLED; soft): an email image keeps no library row to say it.
-  if (result.imageUrl) await keepStylePick(ctx, { surface: "launchEmail", piece: [campaign.id] }, choice);
+  if (result.imageUrl) await keepStylePick(ctx, { surface: "launchEmail", piece: [campaign.id, parsed.data.emailId ?? ""] }, choice);
   const body = choice.enabled ? { ...result, imageStyleId: choice.ownPick, styleId: choice.model.styleId } : result;
   return NextResponse.json(withStampToken(body, stampToken));
 }

@@ -86,6 +86,7 @@ export function NodeInspector({
             mode="journey-node"
             campaignId={campaignId}
             draftKey={`journey:${campaignId}:${node.id}`}
+            emailId={node.id}
             value={{
               subject: String(data.subject ?? ""),
               body: String(data.body ?? ""),
@@ -464,6 +465,7 @@ function AbTestEditor({
               <EmailComposer
                 mode="journey-node"
                 campaignId={campaignId}
+                emailId={v.variantId}
                 value={{
                   subject: v.subject,
                   body: v.body,

@@ -103,7 +103,9 @@ describe("makeBlogHero", () => {
     expect(hero()).toMatchObject({ styleOverride: "headline_card", styleBy: "vizzy" });
     expect(chosen()).toEqual({ by: "vizzy", offered: "soft_3d" });
     expect(await picks()).toEqual([]);
-    // A person picks another, then goes back to the brand's: one article, one choice.
+    // A person puts the brand's back in place of Vizzy's, picks another, then goes back: one article, one choice.
+    await make({ styleOverride: null });
+    expect(await picks()).toEqual([["soft_3d", "soft_3d"]]);
     await make({ styleOverride: "illustration" });
     expect(hero()).toMatchObject({ styleBy: "person" });
     expect(await picks()).toEqual([["soft_3d", "illustration"]]);

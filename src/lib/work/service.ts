@@ -836,16 +836,15 @@ export interface ChangeDone {
 
 /**
  * Keep the kind of win a person set beside the one Work's rule suggested (PICKS_KEPT_ENABLED, Work
- * task 54), by the rule that matched, in the brand they work from. Only a pick over the rule: a kind
- * Vizzy, a coding agent or the weekly retro proposed says nothing about it, nor does a person's
- * later change to that measure's other parts. Never the task's words or its number. Soft: a failure
- * never fails the save.
+ * task 54), by the rule that matched, in the brand they work from. Only when they set or change the
+ * kind: a save that keeps the kind and changes when it is looked at, or what is counted, chooses
+ * nothing, and the kind may be one Vizzy, a coding agent or the weekly retro proposed. Never the
+ * task's words or its number. Soft: a failure never fails the save.
  */
 async function keepKindPick(scope: WorkScope, task: WorkTask, before: WorkTask["measure"], deps: WorkDeps, now: Date): Promise<void> {
   const m = task.measure;
   const p = m?.proposed;
-  if (!m || p?.by !== "rule" || !p.rule) return;
-  if (before && before.kind === m.kind && before.proposed && before.proposed.by !== "rule") return;
+  if (!m || m.kind === before?.kind || p?.by !== "rule" || !p.rule) return;
   await keepPick(scope.ctx, "work_measure_kind", p.rule, { offered: p.kind, picked: m.kind, piece: pickHash(task.id) }, { db: deps.regionDb?.(scope.session.region), now });
 }
 

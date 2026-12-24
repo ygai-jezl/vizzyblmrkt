@@ -1,6 +1,7 @@
 import { writeNextHref } from "@/lib/content/blog/articleMap";
 import { liveArticleAt, refreshHref, signalPageKey } from "@/lib/content/blog/freshnessPages";
 import { agentActionReviewItem, getAgentAction, listOpenAgentActions } from "@/lib/ontology/agentActions";
+import { keepPick } from "@/lib/loops/picks/keep";
 import { forgetReviewCount, type ReviewItem } from "@/lib/review/summary";
 import { forTenant, getTenantById, transitionAgentAction, type TenantContext } from "@/lib/tenant";
 import type { FirestoreLike } from "@/lib/tenant/types";
@@ -27,7 +28,9 @@ import { signalLines, signalTitle } from "./words";
  *   away 30 days. The link kept on the action has no search words or page in it (agent actions
  *   have no time to live); the full one goes only to the person who pressed it.
  * - Dismiss: declined (dismissed), values cleared, the row blanked and kept away 30 days.
- * Both forget the cached Review count. The decision lives on the agent action only.
+ * Both forget the cached Review count. The decision lives on the agent action only. With
+ * PICKS_KEPT_ENABLED, the rule, its numbers and which of the two it was are kept beside it
+ * (src/lib/loops/picks/keep.ts), with no search and no page.
  */
 
 export interface OpenSuggestion {
@@ -149,6 +152,11 @@ export function planHref(workspaceId: string, row: Pick<DataSignal, "rule" | "la
   return `${base}?numbers=search&text=${text}`;
 }
 
+/** What the person did with it, beside the numbers it was made from, read before the row is blanked (PICKS_KEPT_ENABLED). */
+async function keepSignalPick(ctx: TenantContext, row: DataSignal, picked: "planned" | "dismissed", now: Date, deps: SuggestionDeps): Promise<void> {
+  if (row.numbers) await keepPick(ctx, "data_signals", row.rule, { picked, numbers: row.numbers, before: row.before }, { db: deps.db, now });
+}
+
 const memberOf = (ctx: TenantContext) => ({ type: "member" as const, id: ctx.userId && !ctx.userId.includes("@") ? ctx.userId : "admin" });
 
 /**
@@ -204,6 +212,7 @@ export async function planFromSignal(
   const kept = own ? refreshHref(own) : keptHref(workspaceId, open.row);
   const r = await transitionAgentAction(ctx, open.action.id, { to: "acted", by: memberOf(ctx), at: now.toISOString(), expectRev: open.action.rev, result: { href: kept }, clearDetails: true }, { db: deps.db });
   if (!r.ok) return { ok: false, error: r.error === "not_found" ? "not_found" : "changed" };
+  await keepSignalPick(ctx, open.row, "planned", now, deps);
   await blankSignal(ctx, open.row.id, { db: deps.db, now, quietDays: QUIET_DAYS });
   forgetReviewCount(ctx.tenantId);
   return { ok: true, value: { href } };
@@ -216,6 +225,7 @@ export async function dismissSignal(ctx: TenantContext, signalId: string, deps: 
   const now = deps.now ?? new Date();
   const r = await transitionAgentAction(ctx, open.action.id, { to: "declined", reason: "dismissed", by: memberOf(ctx), at: now.toISOString(), expectRev: open.action.rev, clearDetails: true }, { db: deps.db });
   if (!r.ok) return { ok: false, error: r.error === "not_found" ? "not_found" : "changed" };
+  await keepSignalPick(ctx, open.row, "dismissed", now, deps);
   await blankSignal(ctx, open.row.id, { db: deps.db, now, quietDays: QUIET_DAYS });
   forgetReviewCount(ctx.tenantId);
   return { ok: true, value: { dismissedUntil: new Date(now.getTime() + QUIET_DAYS * 86_400_000).toISOString() } };

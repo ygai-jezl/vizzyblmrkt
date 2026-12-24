@@ -52,10 +52,13 @@ export const PICK_PLACES = {
     situation: Piece,
     entry: z.object({ picked: z.enum(LINE_PICKS), on: Day }).strict(),
   },
-  /** What a person did with a suggestion from collected numbers, with the numbers, by the rule. Never the search or the page. */
+  /**
+   * What a person did with a suggestion from collected numbers, with the numbers, by the rule: planned
+   * an article from it, kept its question on the brand map, or dismissed it. Never the search or the page.
+   */
   data_signals: {
     situation: z.enum(DATA_SIGNAL_RULES),
-    entry: z.object({ picked: z.enum(["planned", "dismissed"]), numbers: Numbers, before: Numbers.nullable(), on: Day }).strict(),
+    entry: z.object({ picked: z.enum(["planned", "kept", "dismissed"]), numbers: Numbers, before: Numbers.nullable(), on: Day }).strict(),
   },
 } as const;
 

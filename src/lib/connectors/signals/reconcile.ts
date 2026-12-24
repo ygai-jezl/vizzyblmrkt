@@ -1,9 +1,11 @@
 import { parseQuestion, removeQuestion } from "@/lib/brandMap/records";
 import { pageAgentActions } from "@/lib/ontology/agentActions";
+import { keepPick } from "@/lib/loops/picks/keep";
 import { transitionAgentAction, type TenantContext } from "@/lib/tenant";
 import { brandMapRecords } from "@/lib/tenant/brandMapRecords";
 import type { FirestoreLike } from "@/lib/tenant/types";
 import type { AgentAction } from "@/lib/types/agentAction";
+import { DATA_SIGNAL_RULES } from "@/lib/types/dataSignal";
 import { DATA_SIGNAL_ACTION, EXPIRY_DAYS, PROPOSE_QUESTION_ACTION, SIGNALS_AGENT } from "./names";
 import { dropSearchConsolePicks } from "./planning";
 import { blankSignal } from "./store";
@@ -22,7 +24,9 @@ import { blankSignal } from "./store";
  *   declined (superseded). A question still undecided when its action expires (30 days) is
  *   withdrawn with removeQuestion, not dismissed, so its words don't stay and don't block a later
  *   proposal. One whose action someone else already closed (the lifecycle tick's expiry) is found
- *   by its connection (`fromConnectionId`) and withdrawn too.
+ *   by its connection (`fromConnectionId`) and withdrawn too. A question kept or dismissed is also
+ *   kept as that choice, with its rule's numbers and no words (PICKS_KEPT_ENABLED,
+ *   src/lib/loops/picks/keep.ts), on the day this finds it.
  * - Planning (pick 6): a Search Console connection that no longer lets both members and Vizzy read
  *   it stops feeding planning at once. Its open suggestions are declined as stale with their values
  *   cleared, the questions it proposed that nobody has decided are withdrawn, and Next up picks
@@ -157,6 +161,14 @@ export async function closeAllSuggestions(ctx: TenantContext, deps: ReconcileDep
   return out;
 }
 
+/** What a person did with a question a rule proposed, beside the numbers it was proposed with (read before they were cleared). */
+async function keepQuestionPick(ctx: TenantContext, a: AgentAction, picked: "kept" | "dismissed", now: Date, deps: ReconcileDeps): Promise<void> {
+  const { rule, numbers, before } = (a.proposal ?? {}) as { rule?: unknown; numbers?: unknown; before?: unknown };
+  const known = DATA_SIGNAL_RULES.find((r) => r === rule);
+  // Held to the place's shape there: anything that isn't numbers by meaning is dropped.
+  if (known && numbers) await keepPick(ctx, "data_signals", known, { picked, numbers: numbers as Record<string, number>, before: (before ?? null) as Record<string, number> | null }, { db: deps.db, now });
+}
+
 /**
  * Put this agent's brand map proposals in step with their questions, then withdraw any question
  * proposed from these Search Console connections that is still undecided after 30 days. Returns
@@ -175,11 +187,17 @@ export async function reconcileProposals(
     const q = parseQuestion(await store.get("q", a.target.id).catch(() => null));
     if (q?.status === "decided") {
       const r = await transitionAgentAction(ctx, a.id, { to: "acted", by: { type: "system", id: SIGNALS_AGENT }, at: now, expectRev: a.rev, result: { questionId: q.id }, clearDetails: true }, { db: deps.db });
-      if (r.ok) out.acted += 1;
+      if (r.ok) {
+        out.acted += 1;
+        await keepQuestionPick(ctx, a, "kept", nowDate, deps);
+      }
     } else if (!q || q.mergedInto) {
       if (await declineAs(ctx, a, "superseded", deps)) out.declined += 1;
     } else if (q.status === "dismissed") {
-      if (await declineAs(ctx, a, "dismissed", deps)) out.declined += 1;
+      if (await declineAs(ctx, a, "dismissed", deps)) {
+        out.declined += 1;
+        await keepQuestionPick(ctx, a, "dismissed", nowDate, deps);
+      }
     } else if (a.expiresAt <= now) {
       if (await withdrawQuestion(ctx, q.id, deps)) out.withdrawn += 1;
       if (await declineAs(ctx, a, "expired", deps)) out.declined += 1;

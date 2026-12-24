@@ -1933,7 +1933,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     ],
     links: [],
     events: [],
-    erase: { none: "ids from fixed lists, numbers and days, with no one behind them, gone 400 days after the last" },
+    erase: { none: "ids from fixed lists, numbers and days, with no one behind them, gone 400 days after the last; the numbers of suggestions from Search Console also go when a site's collected data is erased (src/lib/connectors/erase.ts)" },
     export: { none: NOT_PERSONAL },
     search: { none: "ids and counts, not text" },
     numbers: { none: "raw choices for the learner that counts them, planned next; what it learns will show where the suggestion does" },

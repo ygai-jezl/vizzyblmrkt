@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { forTenant } from "@/lib/tenant";
 import { addToLoopDay, loopDayId, picksTtlAt, readLoopDays, readLoopDaysTx, runLoopsTransaction, setLoopDayTx } from "@/lib/tenant/loops";
 import type { FirestoreLike, TenantContext } from "@/lib/tenant/types";
 import { PICK_PLACES, type FollowUpPick, type PickEntry, type PickPlace, type PickSituation } from "@/lib/types/loopPicks";
@@ -86,6 +87,17 @@ export async function keepPick<P extends PickPlace>(ctx: TenantContext, place: P
 export async function readPicks<P extends PickPlace>(ctx: TenantContext, place: P, situations: readonly PickSituation<P>[], db?: FirestoreLike): Promise<PickEntry<P>[][]> {
   const docs = await readLoopDays(ctx, situations.map((s) => loopDayId.picks(ctx.tenantId, place, s as string)), db);
   return docs.map((doc) => picksOf(place, doc?.d));
+}
+
+/**
+ * Let a place's kept choices go, whatever the switch says. For numbers a connection was the source
+ * of, when what it collected is erased: a choice doesn't say which connection, so all of the place's
+ * go. Throws when it can't, so the erase that asked is tried again.
+ */
+export async function forgetPicks<P extends PickPlace>(ctx: TenantContext, place: P, situations: readonly PickSituation<P>[], db?: FirestoreLike): Promise<void> {
+  const ids = situations.map((s) => loopDayId.picks(ctx.tenantId, place, s as string));
+  const kept = await readLoopDays(ctx, ids, db);
+  await Promise.all(kept.flatMap((doc) => (doc ? [forTenant(ctx, db).loopDays.delete(doc.id)] : [])));
 }
 
 /** The most days a follow-up is counted at: anything longer counts there, so one odd date never makes a count of its own. */

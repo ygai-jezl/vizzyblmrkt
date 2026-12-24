@@ -1,0 +1,132 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ensureMoved } from "@/lib/brandMap/move";
+import { decideProposals } from "@/lib/brandMap/proposals";
+import { createSubject } from "@/lib/brandMap/records";
+import { eraseConnectionData } from "@/lib/connectors/erase";
+import { detectConnection } from "@/lib/connectors/signals/detect";
+import { reconcileProposals } from "@/lib/connectors/signals/reconcile";
+import { dismissSignal, planFromSignal } from "@/lib/connectors/signals/review";
+import { search, seedSearchConsole, seedSuggestion, writeDays } from "@/lib/connectors/testing/signals";
+import { listOpenAgentActions } from "@/lib/ontology/agentActions";
+import { readPipeline } from "@/lib/raise/pipeline/board";
+import { clearFollowUpsAfterWrite, decideFollowUp, proposeFollowUps, RAISE_FOLLOWUP_ACTION, reconcileFollowUps } from "@/lib/raise/pipeline/followups";
+import { boardWorld } from "@/lib/raise/pipeline/testing/world";
+import { MemorySearchIndex } from "@/lib/search/memoryStore";
+import { forTenant, type TenantContext } from "@/lib/tenant";
+import { brandMapRecords } from "@/lib/tenant/brandMapRecords";
+import { LOOP_DAYS } from "@/lib/tenant/loops";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import { readPicks } from "./keep";
+import { keptPickDocs } from "./testing/kept";
+
+// The two places nearest people's data (PICKS_KEPT_ENABLED, Work task 54): a search someone typed
+// into Google, and an investor. What a person decided is kept with its numbers, and nothing kept
+// names either. Everyone and every search here is made up.
+const A: TenantContext = { tenantId: "ten_a", region: "us", source: "idtoken", userId: "u_admin", role: "admin" };
+const CONN = "dcn_ssssssssssssssssssss";
+const NOW = new Date("2026-11-23T10:00:00.000Z");
+const loadTenant = async () => ({ id: "ten_a", timeZone: "Europe/London" }) as never;
+const member = { type: "member", id: "u_admin" } as const;
+
+let db: FakeFirestore;
+const kept = () => keptPickDocs(db);
+
+beforeEach(() => {
+  db = new FakeFirestore();
+  for (const k of ["PICKS_KEPT_ENABLED", "CONNECTORS_ENABLED", "CONNECTORS_COLLECT_ENABLED", "CONNECTOR_SIGNALS_ENABLED"]) vi.stubEnv(k, "true");
+});
+afterEach(() => vi.unstubAllEnvs());
+
+describe("a suggestion from collected numbers", () => {
+  it("keeps the rule, its numbers and what the person did, and no search or page", async () => {
+    await seedSearchConsole(A, db, CONN);
+    await forTenant(A, db).workspaces.create("ws_blog", { name: "Plant care blog", createdAt: NOW.toISOString() } as never);
+    const rising = await seedSuggestion(A, db, CONN, "rising");
+    const losing = await seedSuggestion(A, db, CONN, "losing");
+    expect((await dismissSignal(A, rising.signalId, { db, now: NOW })).ok).toBe(true);
+    expect((await planFromSignal(A, losing.signalId, {}, { db, now: NOW, loadTenant: async () => null })).ok).toBe(true);
+    // Pressed again: decided already, so nothing more is kept.
+    expect((await dismissSignal(A, rising.signalId, { db, now: NOW })).ok).toBe(false);
+    expect(await readPicks(A, "data_signals", ["rising_search", "losing_page", "within_reach"], db)).toEqual([
+      [{ picked: "dismissed", numbers: { searchImpressions: 260, searchClicks: 9 }, before: { searchImpressions: 40 }, on: "2026-11-23" }],
+      [{ picked: "planned", numbers: { searchClicks: 41 }, before: { searchClicks: 96 }, on: "2026-11-23" }],
+      [],
+    ]);
+    const stored = await kept();
+    expect(stored).toHaveLength(2);
+    expect(JSON.stringify(stored)).not.toMatch(/pet|safe|hanging|plants|fiddle|care|fernhill|dcn_|dsg_|u_admin/);
+  });
+
+  it("keeps a proposed question kept on the brand map or dismissed there, and nothing when it is withdrawn", async () => {
+    vi.stubEnv("BRAND_MAP_ENABLED", "true");
+    vi.stubEnv("BRAND_MAP_SCALE_ENABLED", "true");
+    await ensureMoved(A, { db, nowMs: NOW.getTime() });
+    await createSubject(A, { name: "Pet safe plants" }, { db, nowMs: NOW.getTime() });
+    await seedSearchConsole(A, db, CONN);
+    // 12, 11 and 10 impressions a day in the last 14 days, and none before.
+    await writeDays(A, db, CONN, "topic", 28, (_d, i) => (i >= 14 ? ["one", "two", "three"].map((n, k) => search(`pet safe search ${n}`, 12 - k)) : []));
+    await detectConnection(A, (await forTenant(A, db).dataConnections.getById(CONN))!, [], { db, now: NOW, embed: async (items) => items.map(() => null) });
+    const qs = await brandMapRecords(A, db).find("q", { where: [["fromConnectionId", "==", CONN]] });
+    const ref = (n: string) => String(qs.find((q) => String(q.text).endsWith(n))!.ref);
+    await decideProposals(A, { accept: { questions: [ref("one")] }, dismiss: { questions: [ref("two")] } }, { db, nowMs: NOW.getTime() });
+    await reconcileProposals(A, [CONN], { db, now: NOW });
+    // The third question's connection stops feeding planning: withdrawn, by nobody.
+    await reconcileProposals(A, [CONN], { db, now: NOW, notPlanning: new Set([CONN]) });
+    const [rising] = await readPicks(A, "data_signals", ["rising_search"], db);
+    expect(rising!.map((p) => [p.picked, p.numbers.searchImpressions]).sort()).toEqual([["dismissed", 154], ["kept", 168]]);
+    expect(JSON.stringify(await kept())).not.toMatch(/pet|safe|search one|search two|q_|dcn_/);
+  });
+
+  it("goes when what the connection collected is erased, whatever the switch says", async () => {
+    await seedSearchConsole(A, db, CONN);
+    await dismissSignal(A, (await seedSuggestion(A, db, CONN, "rising")).signalId, { db, now: NOW });
+    db.seed(LOOP_DAYS, "lp:ten_b:data_signals:rising_search", { tenantId: "ten_b", d: { picks: [] } });
+    expect(await kept()).toHaveLength(2);
+    vi.stubEnv("PICKS_KEPT_ENABLED", "");
+    const index = new MemorySearchIndex();
+    await eraseConnectionData(A, CONN, "all", { by: "u_admin", now: NOW, db, searchIndex: (ctx) => index.storeFor(ctx) });
+    expect((await kept()).map((d) => d.id)).toEqual(["lp:ten_b:data_signals:rising_search"]);
+  });
+});
+
+describe("an investor follow-up", () => {
+  beforeEach(() => {
+    for (const k of ["AUDIENCE_PERSON_LINKS_ENABLED", "AUDIENCE_ONE_VIEW_ENABLED", "ONTOLOGY_PERSON_IDS_ENABLED", "AUDIENCE_FIELDS_ENABLED", "RAISE_PIPELINE_ENABLED", "RAISE_FOLLOWUPS_ENABLED"]) vi.stubEnv(k, "true");
+  });
+
+  async function raised() {
+    const w = await boardWorld(db);
+    const add = (email: string, first: string, lastTouch: string) => w.add({ email, first, last: "Okafor", firm: "Fernhill Ventures", stage: "contacted", lastTouch });
+    const people = [await add("sam@example.com", "Sam", "2026-11-08"), await add("priya@example.com", "Priya", "2026-11-01"), await add("lee@example.com", "Lee", "2026-11-01"), await add("noor@example.com", "Noor", "2026-11-01")];
+    const board = await readPipeline(w.ctx, { cap: 500 }, { db, loadTenant, now: () => NOW });
+    if (!board.setUp) throw new Error("not set up");
+    const cards = board.columns.flatMap((c) => c.cards).filter((c) => c.due.length);
+    await proposeFollowUps(w.ctx, cards, { fields: { stage: w.ids.stage, lastTouch: w.ids.lastTouch, nextStepDate: w.ids.nextStepDate }, now: NOW, openNow: 0, maxOpen: 50, maxNew: 25 }, db);
+    const open = await listOpenAgentActions(w.ctx, { action: RAISE_FOLLOWUP_ACTION, limit: 50, now: NOW.toISOString(), db });
+    const of = (i: number) => open.find((a) => a.personId === people[i])!;
+    const decide = (i: number, op: "followed_up" | "dismiss") => decideFollowUp(w.ctx, of(i).id, { op, rev: of(i).rev }, { db, loadTenant, now: () => NOW, forget: () => {} });
+    return { w, people, decide };
+  }
+
+  it("counts one followed up, dismissed or cleared by a person, by stage and quiet days, and never who", async () => {
+    const { w, people, decide } = await raised();
+    expect((await decide(0, "followed_up")).status).toBe(200);
+    expect((await decide(1, "dismiss")).status).toBe(200);
+    expect((await decide(1, "dismiss")).status).toBe(409);
+    await clearFollowUpsAfterWrite(w.ctx, people[2]!, [w.ids.lastTouch], member, { db, now: NOW });
+    // Put in step by the lane, which can't tell who changed it: closed, and not counted.
+    await reconcileFollowUps(w.ctx, { now: NOW, valuesOf: async () => ({ [w.ids.stage]: w.stage("contacted"), [w.ids.lastTouch]: "2026-11-22" }) }, db);
+    expect(await kept()).toEqual([
+      expect.objectContaining({ id: "lp:ten_a:investor_quiet:counts", d: { n: { [w.stage("contacted")]: { quiet: { d15: { followed_up: 1 }, d22: { dismissed: 1, followed_up: 1 } } } } } }),
+    ]);
+    const stored = JSON.stringify(await kept());
+    for (const p of [...people, "Sam", "Priya", "Lee", "Noor", "Okafor", "Fernhill", "example.com", "2026-11", "u_admin", "aa_"]) expect(stored).not.toContain(p);
+  });
+
+  it("counts nothing with the switch off", async () => {
+    vi.stubEnv("PICKS_KEPT_ENABLED", "");
+    const { decide } = await raised();
+    expect((await decide(0, "dismiss")).status).toBe(200);
+    expect(await kept()).toEqual([]);
+  });
+});

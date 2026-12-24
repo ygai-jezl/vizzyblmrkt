@@ -686,7 +686,7 @@ export interface TenantRepositories {
   brandSkills: TenantCollection<BrandSkill>;
   /** Each skill's versions, never changed once saved. */
   brandSkillVersions: TenantCollection<BrandSkillVersion>;
-  /** Which skills an answer used, for BRAND_SKILL_USE_DAYS days (src/lib/brandSkills/uses.ts). */
+  /** Which skills an answer used, with no end date (src/lib/brandSkills/uses.ts). */
   brandSkillUses: TenantCollection<BrandSkillUse>;
   /** A launch's site key, one per launch by launch id (src/lib/waitlist/siteKeys.ts). */
   siteKeys: TenantCollection<SiteKey>;

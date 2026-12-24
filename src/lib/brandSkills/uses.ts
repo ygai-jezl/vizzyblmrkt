@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { forTenant } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
-import { BRAND_SKILL_USE_DAYS, type BrandSkillUsed } from "@/lib/types/brandSkill";
+import type { BrandSkillUsed } from "@/lib/types/brandSkill";
 import { withoutHidden } from "./check";
 import { inTime } from "./inTime";
 import { getVersion, type SkillsDeps, type SkillsResult } from "./store";
@@ -9,7 +9,7 @@ import { getVersion, type SkillsDeps, type SkillsResult } from "./store";
 /**
  * Which skills a Vizzy answer used: one row per skill per answer, with its version, the time and
  * tokens of the whole answer, and "Not for this" when someone says so. No words and no person. Kept
- * BRAND_SKILL_USE_DAYS days through the time to live on `ttlAt`, for the testing lab.
+ * with no end date, for the testing lab, which decides how long they stay (ADR-0050).
  */
 
 /** The longest an answer waits for each of the two steps. */
@@ -56,7 +56,6 @@ export async function keepSkillUses(ctx: TenantContext, loaded: ReadonlyMap<stri
           tokens: Math.max(0, Math.round(turn.tokens)),
           notForThis: false,
           createdAt: now.toISOString(),
-          ttlAt: new Date(now.getTime() + BRAND_SKILL_USE_DAYS * 86_400_000),
         });
         await inTime(keep, WAIT_MS);
         return { skillId, name, useId: id };

@@ -1,6 +1,6 @@
 import { H2, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
-import { BRAND_SKILL_LIMITS as L, BRAND_SKILL_USE_DAYS } from "@/lib/types/brandSkill";
+import { BRAND_SKILL_LIMITS as L } from "@/lib/types/brandSkill";
 import type { HelpBodyProps } from "@/lib/help/pages";
 
 /**
@@ -116,8 +116,8 @@ export default function SkillsHelp({ ideaWords }: HelpBodyProps = {}) {
       <P>
         An answer that used one says <strong>Used:</strong> and its name. If it wasn&apos;t right for that ask, you can press{" "}
         <strong>Not for this</strong>. That is optional, and it doesn&apos;t change the skill: to change when Vizzy picks it, edit its{" "}
-        <strong>Use when</strong>. YouGrow keeps which skill and version an answer used, how long the answer took, how much AI it used and any Not for this for{" "}
-        {BRAND_SKILL_USE_DAYS} days, without your words or who you are.
+        <strong>Use when</strong>. YouGrow keeps which skill and version an answer used, how long the answer took, how much AI it used and any Not for this,
+        without your words or who you are. There is no end date on these for now, and they stay if you remove the skill.
       </P>
 
       <H2 id="export">Take it with you</H2>

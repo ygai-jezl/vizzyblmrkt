@@ -11,7 +11,7 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 **Decision.**
 - In production the three cookies are `__Host-session`, `__Host-active_tenant` and `__Host-brand_kept_for`. A browser takes a `__Host-` name only over https, with Secure, `Path=/` and no domain, so only the host itself can set one.
 - The session moves too. The rule that only `__session` reaches the server belongs to classic Firebase Hosting. App Hosting passes every cookie on, and its cache rules don't look at names.
-- The sign-in route refuses a request from another site or a subdomain, as the app's other writes do (`sameOriginGuard`). It didn't before, and a page that can have the app set a cookie doesn't need to plant one.
+- The sign-in route refuses a request from another site or a subdomain, as the app's other admin writes do (`sameOriginGuard`). It didn't before, and a page that can have the app set a cookie doesn't need to plant one.
 - Only `src/lib/auth/session.ts` knows the names, and it reads, writes and clears them through `readCookie`, `writeCookie` and `dropCookie`.
 - Clearing one must send Secure. `cookies().delete(name)` doesn't, and a browser ignores it: the person would look signed out and not be. It must not send a Max-Age either, which wins over the past date. `npm run smoke` signs out on a production build to prove it.
 - A local run is http, where a browser refuses these names from most hosts, so it keeps the plain ones.

@@ -124,7 +124,7 @@ describe("theirBar", () => {
   });
 
   it("has no depth when none of the articles read says it", async () => {
-    const bar = await theirBar([THREE[2]], { question: "Why do my knees click?", usage: NO_USAGE }, { generate: answer({ argue: "It says clicking is harmless.", evidence: "" }), now });
+    const bar = await theirBar([THREE[2]!], { question: "Why do my knees click?", usage: NO_USAGE }, { generate: answer({ argue: "It says clicking is harmless.", evidence: "" }), now });
     expect(bar).toMatchObject({ sections: null, words: null, from: 1, evidence: "" });
   });
 });

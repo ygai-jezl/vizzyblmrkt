@@ -12,9 +12,12 @@ import {
   countWords,
   readsAsAlwaysTrue,
   type BrandSkill,
+  type BrandSkillFile,
   type BrandSkillVersionLine,
   type BrandSkillWords,
 } from "@/lib/types/brandSkill";
+import type { SkillCheck } from "@/lib/brandSkills/check";
+import { BrandSkillCheck, BrandSkillFiles } from "./BrandSkillCheck";
 import { skillState } from "./BrandSkillsList";
 import { SKILLS_API, sendSkill } from "./brandSkillClient";
 
@@ -37,6 +40,8 @@ export function BrandSkillEditor({
   skill: initial,
   words,
   versions,
+  check = null,
+  files = [],
   canTurnOn,
   canRemove,
 }: {
@@ -44,6 +49,9 @@ export function BrandSkillEditor({
   skill: BrandSkill | null;
   words: BrandSkillWords | null;
   versions: BrandSkillVersionLine[];
+  /** What the check marked in the newest saved version. */
+  check?: SkillCheck | null;
+  files?: Array<Pick<BrandSkillFile, "path" | "size" | "kind">>;
   canTurnOn: boolean;
   canRemove: boolean;
 }) {
@@ -180,6 +188,9 @@ export function BrandSkillEditor({
         ) : null}
       </div>
 
+      {skill && check && (check.findings.length > 0 || skill.source === "imported") ? <BrandSkillCheck {...check} /> : null}
+      <BrandSkillFiles files={files} />
+
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className={PRIMARY} disabled={busy || !dirty || !complete} onClick={save}>
           Save
@@ -188,7 +199,7 @@ export function BrandSkillEditor({
           <button
             type="button"
             className={SECONDARY}
-            disabled={busy || dirty || tooLong}
+            disabled={busy || dirty || tooLong || !skill.newest.checked}
             onClick={() => run(() => sendSkill(`/${skill.id}/on`, "PUT", { version: skill.newest.version }), (s) => `Version ${s.on?.version} is on.`)}
           >
             Turn on version {skill.newest.version}
@@ -208,6 +219,11 @@ export function BrandSkillEditor({
           <button type="button" className={SECONDARY} disabled={busy} onClick={() => run(() => sendSkill(`/${skill.id}/on`, "DELETE"), () => "It is off.")}>
             Turn off
           </button>
+        ) : null}
+        {skill && check && (check.look !== "ready" || tooLong) ? (
+          <Link href={`${BRAND_KIT_SKILLS_ROUTE}/${skill.id}/adapt`} onClick={askFirst} className={SECONDARY}>
+            Ask Vizzy to adapt it
+          </Link>
         ) : null}
         {skill ? (
           <a href={`${SKILLS_API}/${skill.id}/export`} className={SECONDARY}>

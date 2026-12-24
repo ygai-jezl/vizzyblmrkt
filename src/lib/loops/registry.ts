@@ -303,6 +303,7 @@ export const LOOPS = {
   brand_voice: none("The voice is drafted once from your website and then edited by a person, so no repeated choice exists to learn from."),
   brand_kit: none("The kit is read from a guidelines PDF, the logo or the site, and colour themes are only offered for a person to pick, so the brand sets it rather than YouGrow choosing again and again."),
   brand_notes: none("It splits text a person pasted into separate notes, and that person keeps or drops each one straight away."),
+  skill_adapt: none("It rewrites one skill a person brought so it fits what Vizzy can do, and that person uses, changes or leaves the draft straight away."),
   email_layout: gap("With drafts kept, a layout keeps its blocks until the email is approved, and the blocks your team kept, changed, moved, added or removed are counted, but the next layout does not follow them yet.", LATER),
   email_copy: own("broadcast", "Email assist reads the open and click rates of the launch's last five one off emails with a report before it writes, though invite wave copy reads none."),
   journeys: gap("With drafts kept, Generate's draft is kept beside the journey your team publishes, with each email part kept, changed, moved, removed or added, and counted kept or edited, but nothing learns from those changes yet.", LATER),

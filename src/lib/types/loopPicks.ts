@@ -9,10 +9,10 @@ import { IMAGE_STYLE_CHANNELS, ImageStyleIdSchema } from "./imageStyle";
  * Work task 54): what was offered beside what they chose, kept in `loop_days` as
  * `lp:<tenant>:<place>:<situation>`, one document per situation with its newest choices.
  *
- * Each place has one strict shape of ids from fixed lists, numbers and days. There is no field a
- * word, a search, a person or a member's id could go in, and a value that doesn't fit is not kept
- * (src/lib/loops/picks/keep.ts). Where an id could lead to a person, such as a journey line's draft
- * or an investor's follow-up, no id is kept at all.
+ * Each place has one strict shape of ids from fixed lists, numbers, days and a short hash of what was
+ * chosen for. There is no field a word, a search, a person or a member's id could go in, and a value
+ * that doesn't fit is not kept (src/lib/loops/picks/keep.ts). Where an id could lead to a person,
+ * such as a journey line's draft or an investor's follow-up, no id is kept at all.
  *
  * Pure: shapes only.
  */

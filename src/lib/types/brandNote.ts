@@ -94,7 +94,7 @@ export interface NoteUse {
   written: boolean;
 }
 
-/** An article a person took a note out of (PICKS_KEPT_ENABLED), one per article, and when. Never who. */
+/** An article a person took a note out of (PICKS_KEPT_ENABLED), one per article, and when, so a use after it can be told from one before. Never who. */
 export interface NoteTakenOut {
   ref: string;
   at: string;

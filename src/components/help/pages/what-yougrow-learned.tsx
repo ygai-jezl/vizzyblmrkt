@@ -458,8 +458,8 @@ function PicksKept({ drafts }: { drafts: boolean }) {
         <li>the pull requests What&apos;s new would have written about, beside the ones your team ticked</li>
         {drafts ? (
           <li>
-            for an angle in the Create wizard, the one it replaced, and the question it was for once your team presses{" "}
-            <strong>Create</strong>
+            for an angle in the Create wizard, the brand map question and subject it was for, the angle it replaced, and the
+            content plan your team made from it
           </li>
         ) : null}
         <li>
@@ -481,11 +481,25 @@ function PicksKept({ drafts }: { drafts: boolean }) {
           which investor
         </li>
       </UL>
+      <P>How long each is kept:</P>
+      <UL>
+        <li>
+          choices about image styles, kinds of win, journey emails, Search Console suggestions and investor follow-ups: in short
+          lists and counts, for up to {LOOP_RULES.picksDays} days after the last one
+        </li>
+        <li>how an image&apos;s style was chosen: also on the image, for as long as you keep it</li>
+        <li>
+          the kind of win suggested for a task: also on the task and in Work&apos;s Log, where the tasks Ready to start showed are
+          kept too
+        </li>
+        <li>
+          the rest: on the draft, note or page they are about, until it goes
+          {drafts ? ". An angle your team didn't use has no content plan to go with, so it stays with your brand" : null}
+        </li>
+      </UL>
       <P>
-        Choices about image styles, kinds of win, journey emails, Search Console suggestions and investor follow-ups are kept in
-        short lists and counts, for up to {LOOP_RULES.picksDays} days after the last one. The tasks Ready to start showed are kept
-        in Work&apos;s Log. The rest stay on the draft, note or page they are about, and go when it does. Disconnecting a Search
-        Console site, or changing which site is read, deletes the numbers kept from it. Nothing learns from these choices yet.
+        Disconnecting a Search Console site, or changing which site is read, deletes the numbers kept from it. Nothing learns from
+        these choices yet.
       </P>
     </>
   );

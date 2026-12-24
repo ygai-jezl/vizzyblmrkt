@@ -1708,6 +1708,16 @@ describe("What your numbers suggest (CONNECTOR_SIGNALS_ENABLED)", () => {
     expect(connected(false, true)).not.toContain("What your numbers suggest");
   });
 
+  it("says a decided suggestion's numbers are kept longer than the 90 days, and what deletes them, only while picks are kept (PICKS_KEPT_ENABLED)", () => {
+    const page = (picksKept: boolean) =>
+      docToMarkdown(HELP_BODIES["connected-data"]!({ connectorsCollect: true, connectorSignals: true, picksKept } as HelpBodyProps), "https://app.example.com");
+    const line = page(true).split("\n").find((l) => l.includes("YouGrow keeps which they did")) ?? "";
+    for (const said of [`for up to ${LOOP_RULES.picksDays} days after the last one`, "never the search or the page", "Disconnect and Change property delete these too"]) expect(line).toContain(said);
+    expect(dashesIn(line)).toEqual([]);
+    expect(aiTellsIn(line)).toEqual([]);
+    expect(page(false)).not.toContain("YouGrow keeps which they did");
+  });
+
   it("lists What your numbers suggest in Review, with Plan an article and Dismiss, only while both are on", () => {
     const text = review(true, true);
     expect(text).toContain("**What your numbers suggest**: searches and pages from Search Console worth an article");
@@ -2193,6 +2203,8 @@ describe("What YouGrow learned: what your team picks (PICKS_KEPT_ENABLED)", () =
       for (const kept of ["What's new would have written about", "angle in the Create wizard", "the style your team chose for an image", "the kind of win your team set", "took one of your notes out of", "the looks Vizzy offered"]) expect(picks).toContain(kept);
       for (const never of ["never whose they were", "never the search or the page", "never which investor"]) expect(picks).toContain(never);
       expect(picks).toContain(`for up to ${LOOP_RULES.picksDays} days after the last one`);
+      // What stays longer than those lists: on the image, on the task and its Log, and on an angle with no plan to go with.
+      for (const longer of ["also on the image, for as long as you keep it", "also on the task and in Work's Log", "until it goes. An angle your team didn't use", "so it stays with your brand"]) expect(picks).toContain(longer);
       expect(picks).toContain("deletes the numbers kept from it");
       expect(picks).toContain("Nothing learns from these choices yet.");
       for (const line of picks.split("\n")) {
@@ -2200,7 +2212,7 @@ describe("What YouGrow learned: what your team picks (PICKS_KEPT_ENABLED)", () =
         expect(aiTellsIn(line), line).toEqual([]);
       }
       // An angle is kept as a draft, so without drafts kept there is none to say.
-      expect(page({ ...layout, draftsKept: false, picksKept: true })).not.toContain("angle in the Create wizard");
+      for (const angle of ["angle in the Create wizard", "An angle your team didn't use"]) expect(page({ ...layout, draftsKept: false, picksKept: true })).not.toContain(angle);
       expect(page({ ...layout, draftsKept: true, picksKept: false })).not.toContain("What your team picks");
     }
   });

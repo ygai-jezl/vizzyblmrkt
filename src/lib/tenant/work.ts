@@ -9,6 +9,7 @@ import { countAgentDecision } from "@/lib/loops/decisions";
 import { planAgentTransition, readAgentActionTx, stageAgentTransition, type AgentTransitionOk, type TransitionError } from "./agentActions";
 import { retryOnceOnExists } from "./ontologyEvents";
 import { changeWorkSession, eraseWorkSessionsIn, listWorkSessionsOfTask, repointBrandSessions, unlinkTaskSessions, type DroppedStream } from "./workSessions";
+import { WORK_SHIP_PATHS } from "./workShipPaths";
 import { deleteSessionTranscript, transcriptStoreOf, type TranscriptStores } from "./workTranscripts";
 import type { CollectionLike, DocRefLike, FirestoreLike, QueryLike, TenantContext, TransactionLike } from "./types";
 import { isCanonicalInstant, type EventActor } from "@/lib/ontology/events";
@@ -1461,6 +1462,8 @@ export interface WorkEraseCounts {
   /** Coding sessions and their notes (K's Work slice). */
   sessions: number;
   sessionNotes: number;
+  /** How its repos ship, as learned (./workShipPaths.ts). */
+  shipPaths: number;
   /** The organisation's task counter was there and is gone. */
   refs: boolean;
 }
@@ -1481,14 +1484,15 @@ async function deleteAllWhere(store: FirestoreLike, col: () => CollectionLike, o
 
 /**
  * Erase an organisation's Work: every task, log row, kept plan version, coding session, session
- * note and transcript part under its id in every provisioned region, then its task counter. Run when an empty organisation id is taken up again (Connectors 3's take
- * up: a new brand, the backfill, move-brand --to new and Move out), so the new owners start with no
- * Work, whatever WORK_ENABLED says. Every region is tried; one that fails throws at the end, so a
- * take up never goes ahead on silence.
+ * note, transcript part and learned ship path under its id in every provisioned region, then its
+ * task counter. Run when an empty organisation id is taken up again (Connectors 3's take up: a new
+ * brand, the backfill, move-brand --to new and Move out), so the new owners start with no Work,
+ * whatever WORK_ENABLED says. Every region is tried; one that fails throws at the end, so a take up
+ * never goes ahead on silence.
  */
 export async function eraseOrganisationWork(organisationId: string, by: string, stores: WorkStores = {}): Promise<WorkEraseCounts> {
   if (!organisationId || !organisationId.startsWith("org_")) invalid("organisationId");
-  const out: WorkEraseCounts = { tasks: 0, rows: 0, plans: 0, sessions: 0, sessionNotes: 0, refs: false };
+  const out: WorkEraseCounts = { tasks: 0, rows: 0, plans: 0, sessions: 0, sessionNotes: 0, shipPaths: 0, refs: false };
   const failed: Region[] = [];
   for (const region of provisionedRegions()) {
     try {
@@ -1500,6 +1504,7 @@ export async function eraseOrganisationWork(organisationId: string, by: string, 
       const sessions = await eraseWorkSessionsIn(store, organisationId, (sessionId) => parts.deleteSession(region, sessionId));
       out.sessions += sessions.sessions;
       out.sessionNotes += sessions.notes;
+      out.shipPaths += await deleteAllWhere(store, () => store.collection(WORK_SHIP_PATHS), organisationId);
     } catch (err) {
       console.warn(`[work] erasing ${organisationId} in ${region} failed:`, err instanceof Error ? err.message.slice(0, 200) : "unknown");
       failed.push(region);
@@ -1507,8 +1512,8 @@ export async function eraseOrganisationWork(organisationId: string, by: string, 
   }
   if (failed.length) throw new Error(`work_erase_failed:${failed.join(",")}`);
   out.refs = await deleteWorkRefs(organisationId, stores.controlDb);
-  if (out.tasks || out.rows || out.plans || out.sessions || out.sessionNotes) {
-    console.log(`[work] erased ${out.tasks} tasks, ${out.rows} log rows, ${out.plans} plan versions and ${out.sessions} coding sessions with ${out.sessionNotes} notes of ${organisationId} (by ${by.slice(0, 80)})`);
+  if (out.tasks || out.rows || out.plans || out.sessions || out.sessionNotes || out.shipPaths) {
+    console.log(`[work] erased ${out.tasks} tasks, ${out.rows} log rows, ${out.plans} plan versions, ${out.sessions} coding sessions with ${out.sessionNotes} notes and ${out.shipPaths} ship paths of ${organisationId} (by ${by.slice(0, 80)})`);
   }
   return out;
 }

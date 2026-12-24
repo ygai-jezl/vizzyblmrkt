@@ -14,6 +14,7 @@ import { findCopyBlockIndex } from "@/lib/types/emailLayout";
 import { platformOrigin } from "@/lib/platform/origin";
 import { originFromHeaders } from "@/lib/http/origin";
 import { styleForImage } from "@/lib/content/imageStyle/forImage";
+import { keepStylePick } from "@/lib/content/imageStyle/picks";
 import { canonicalStyleId } from "@/lib/content/imageStyle/catalogue";
 import { learnedDirectiveFor } from "@/lib/content/imageStyle/learning";
 import { IMAGE_LIMIT_MESSAGE } from "@/lib/plans/resources";
@@ -116,6 +117,8 @@ export async function POST(req: Request, { params }: RouteParams) {
     "email_block_image",
     settleStamp(learned.stamp, { lookUsed: typeof learned.block.look === "string" && learned.block.look.trim().length > 0 }),
   );
+  // The style it was made in beside the brand's own (PICKS_KEPT_ENABLED; soft): an email image keeps no library row to say it.
+  await keepStylePick(ctx, { surface: "email", piece: [planId, nodeId, parsed.data.blockId ?? ""] }, choice);
   return NextResponse.json(
     withStampToken({ imageUrl: result.imageUrl, ...(choice.enabled ? { imageStyleId: choice.ownPick, styleId: choice.model.styleId } : {}) }, stampToken),
   );

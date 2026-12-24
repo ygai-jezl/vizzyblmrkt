@@ -10,6 +10,7 @@ import { aiUsage } from "@/lib/plans/meter";
 import { activeBrandVoiceText } from "@/lib/content/create/activeBrandVoice";
 import { getTenantById } from "@/lib/tenant";
 import { styleForImage } from "@/lib/content/imageStyle/forImage";
+import { keepStylePick } from "@/lib/content/imageStyle/picks";
 import { IMAGE_LIMIT_MESSAGE } from "@/lib/plans/resources";
 import { canonicalStyleId } from "@/lib/content/imageStyle/catalogue";
 import { newImageAssetId } from "@/lib/admin/brandKit";
@@ -86,6 +87,8 @@ export async function POST(req: Request) {
   const stampToken = result.imageUrl
     ? await handBack(ctx, "email_hero", settleStamp(learned.stamp, { lookUsed: typeof learned.block.look === "string" && learned.block.look.trim().length > 0 }))
     : null;
+  // The style it was made in beside the brand's own (PICKS_KEPT_ENABLED; soft): an email image keeps no library row to say it.
+  if (result.imageUrl) await keepStylePick(ctx, { surface: "launchEmail", piece: [campaign.id] }, choice);
   const body = choice.enabled ? { ...result, imageStyleId: choice.ownPick, styleId: choice.model.styleId } : result;
   return NextResponse.json(withStampToken(body, stampToken));
 }

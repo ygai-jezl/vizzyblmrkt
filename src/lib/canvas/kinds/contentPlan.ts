@@ -29,6 +29,7 @@ import { agentWritten } from "@/lib/content/blog/brief";
 import { isTheirFiguresEnabled } from "@/lib/content/blog/flags";
 import { recordPlanDraft } from "@/lib/agentRecord/drafts";
 import { newsletterHomeFor } from "@/lib/newsletter/home";
+import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
 import type { CanvasAuthorArgs, CanvasAuthorOutcome, CanvasKind } from "../types";
 
 /**
@@ -306,7 +307,7 @@ export async function authorContentPlanDraft(
         (stored) =>
           stored?.heroRef
             ? "keep"
-            : BlogHeroSchema.parse({ ...(stored ?? {}), status: "pending", startedAt: null, styleOverride: req.data.heroStyleId ?? null }),
+            : BlogHeroSchema.parse({ ...(stored ?? {}), status: "pending", startedAt: null, styleOverride: req.data.heroStyleId ?? null, ...(req.data.heroStyleId && isPicksKeptEnabled() ? { styleBy: "vizzy" } : {}) }),
         deps.db,
       ).catch(() => null);
       if (asked) hero = "asked";

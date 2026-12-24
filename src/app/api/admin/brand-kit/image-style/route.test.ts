@@ -16,6 +16,9 @@ vi.mock("@/lib/loops/seed", () => seed);
 const record = vi.hoisted(() => ({ closeStyle: vi.fn(async () => true), memberOf: (ctx: { userId?: string }) => ({ type: "member", id: ctx.userId ?? null }) }));
 vi.mock("@/lib/agentRecord/record", () => record);
 
+const picks = vi.hoisted(() => ({ keepPick: vi.fn(async () => true) }));
+vi.mock("@/lib/loops/picks/keep", async (original) => ({ ...(await original<typeof import("@/lib/loops/picks/keep")>()), keepPick: picks.keepPick }));
+
 const { GET, PUT, DELETE } = await import("./route");
 const suggestion = await import("./suggestion/route");
 
@@ -102,5 +105,27 @@ describe("/api/admin/brand-kit/image-style", () => {
     expect(control.clearTenantImageStyleSuggestion).toHaveBeenCalledWith("ten_A", "2026-10-19T10:00:00.000Z");
     expect(record.closeStyle).toHaveBeenCalledWith(admin, "image_style.suggest", "2026-10-19T10:00:00.000Z", { to: "declined", reason: "dismissed", by: { type: "member", id: "usr_admin" } });
     expect((await suggestion.DELETE(req("DELETE", {}))).status).toBe(400);
+  });
+
+  it("keeps the styles Vizzy suggested when they are saved from or dismissed, and never an older or newer suggestion's", async () => {
+    const at = "2026-10-19T10:00:00.000Z";
+    const pending = { defaultStyleId: "soft_3d", channels: { x: "headline_card" }, reason: "Warmer", suggestedBy: "agent", suggestedAt: at };
+    tenants.getTenantById.mockResolvedValue({ imageStyleSuggestion: pending });
+    await PUT(req("PUT", { ...style, fromSuggestion: at }));
+    await suggestion.DELETE(req("DELETE", { suggestedAt: at }));
+    expect(picks.keepPick).not.toHaveBeenCalled();
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    const offered = { default: "soft_3d", channels: { x: "headline_card" } };
+    await PUT(req("PUT", { ...style, fromSuggestion: at }));
+    expect(picks.keepPick).toHaveBeenLastCalledWith(admin, "image_style_suggestion", "brand", { offered, picked: "taken" }, {});
+    await suggestion.DELETE(req("DELETE", { suggestedAt: at }));
+    expect(picks.keepPick).toHaveBeenLastCalledWith(admin, "image_style_suggestion", "brand", { offered, picked: "dismissed" }, {});
+    expect(picks.keepPick).toHaveBeenCalledTimes(2);
+    // A save of the admin's own style, a suggestion replaced meanwhile, and one already gone.
+    await PUT(req("PUT", style));
+    await PUT(req("PUT", { ...style, fromSuggestion: "2026-10-18T10:00:00.000Z" }));
+    control.clearTenantImageStyleSuggestion.mockResolvedValueOnce(false);
+    await suggestion.DELETE(req("DELETE", { suggestedAt: at }));
+    expect(picks.keepPick).toHaveBeenCalledTimes(2);
   });
 });

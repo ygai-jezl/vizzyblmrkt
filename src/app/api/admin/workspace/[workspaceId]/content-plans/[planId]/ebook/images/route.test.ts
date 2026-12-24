@@ -38,6 +38,8 @@ vi.mock("@/lib/loops/count", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/loops/count")>();
   return { ...real, countMade: vi.fn(async () => undefined) };
 });
+const picks = vi.hoisted(() => ({ keepPick: vi.fn(async (..._a: unknown[]) => true) }));
+vi.mock("@/lib/loops/picks/keep", async (original) => ({ ...(await original<typeof import("@/lib/loops/picks/keep")>()), keepPick: picks.keepPick }));
 const loopsRead = await import("@/lib/loops/read");
 const loopsRemake = await import("@/lib/loops/remake");
 const loopsCount = await import("@/lib/loops/count");
@@ -49,7 +51,7 @@ const req = (body: unknown) => new Request("http://localhost/x", { method: "POST
 beforeEach(() => {
   vi.clearAllMocks();
   store.draft = { ...BOOK };
-  guard.guardEbookRoute.mockResolvedValue({ ok: { ctx: { tenantId: "ten_A", region: "us" }, ws: { id: "ws1" }, plan: { ebookDraft: store.draft } } });
+  guard.guardEbookRoute.mockResolvedValue({ ok: { ctx: { tenantId: "ten_A", region: "us", source: "idtoken" }, ws: { id: "ws1" }, plan: { ebookDraft: store.draft } } });
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -85,7 +87,7 @@ describe("POST eBook image with image style versions on (learning loops step 4)"
   beforeEach(() => {
     vi.stubEnv("IMAGE_STYLE_VERSIONS_ENABLED", "true");
     store.draft = { ...BOOK, chapters: [CHAPTER] } as unknown as EbookDoc;
-    guard.guardEbookRoute.mockResolvedValue({ ok: { ctx: { tenantId: "ten_A", region: "us" }, ws: { id: "ws1" }, plan: { ebookDraft: store.draft } } });
+    guard.guardEbookRoute.mockResolvedValue({ ok: { ctx: { tenantId: "ten_A", region: "us", source: "idtoken" }, ws: { id: "ws1" }, plan: { ebookDraft: store.draft } } });
     vi.mocked(loopsRemake.readRemake).mockResolvedValue(noRemake);
     vi.mocked(loopsRead.learnedFor).mockResolvedValue({ block: { look: "Warm daylight on flour.", holdback: false }, stamp });
   });
@@ -102,6 +104,27 @@ describe("POST eBook image with image style versions on (learning loops step 4)"
     });
     expect(loopsCount.countMade).toHaveBeenCalledWith(expect.anything(), "ebook_image", stamp, { type: "image_asset" });
     expect(loopsRemake.recordRemake).toHaveBeenCalledWith(expect.anything(), noRemake, "img-ebook-1");
+  });
+
+  it("keeps the style a slot, a new image or the cover was made in, by its place in the eBook, and none for an edit", async () => {
+    const kept = () => picks.keepPick.mock.calls.map((c) => c[2] + ":" + JSON.stringify((c[3] as { offered: string; picked: string }) && [(c[3] as { offered: string }).offered, (c[3] as { picked: string }).picked]));
+    const piece = (n: number) => (picks.keepPick.mock.calls[n]![3] as { piece: string }).piece;
+    const make = (body: Record<string, unknown>) => POST(req({ aspect: "1:1", brief: "A loaf", styleId: "natural_photo", ...body }), params);
+    const slot = { kind: "slot", chapterId: "c1", slotId: "s1" };
+    await make({ target: slot });
+    await make({ target: slot });
+    expect((creative.generateEbookSlotImage.mock.calls.at(-1) as unknown as [Record<string, unknown>])[0]).toMatchObject({ styleChosen: { by: "person" } });
+    creative.generateEbookSlotImage.mockResolvedValueOnce({ imageAssetRef: "another.png", imagePrompt: "p" });
+    await make({ target: { kind: "new", chapterId: "c1" } });
+    await make({ target: { kind: "cover" } });
+    expect(kept().every((k) => k.startsWith("ebook:") && k.endsWith('"natural_photo"]'))).toBe(true);
+    expect(picks.keepPick).toHaveBeenCalledTimes(4);
+    expect(piece(0)).toBe(piece(1));
+    expect(new Set([piece(0), piece(2), piece(3)]).size).toBe(3);
+    // An edit keeps the image's look: nobody chose a style.
+    await make({ target: slot, mode: "edit", instruction: "warmer light" });
+    expect(picks.keepPick).toHaveBeenCalledTimes(4);
+    expect((creative.generateEbookSlotImage.mock.calls.at(-1) as unknown as [Record<string, unknown>])[0]).not.toHaveProperty("styleChosen");
   });
 
   it("an edit is never held back and never learns", async () => {

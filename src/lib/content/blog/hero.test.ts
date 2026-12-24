@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
+import { readPicks } from "@/lib/loops/picks/keep";
 import { BlogArticleMetaSchema, ContentPlanSchema, type ContentPlan } from "@/lib/types/contentPlan";
 import { updateBlogHero, updateContentPlan, updateContentPlanNode } from "@/lib/tenant/workspaceContent";
 import { cleanAlt, heroFromUpload, heroTitle, makeBlogHero, setHeroAlt, type HeroDeps } from "./hero";
@@ -80,6 +81,35 @@ describe("makeBlogHero", () => {
     );
     expect(learned).toHaveBeenCalledWith("Pastel ground.");
     expect((deps.brief as ReturnType<typeof vi.fn>).mock.calls[0]![0]).toContain("ctx:Pastel ground.");
+  });
+
+  it("keeps a style a person picks for the article, never one Vizzy set or one nobody touched", async () => {
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    const { db, deps, hero, tick } = setup();
+    const brand = tenant({ defaultStyleId: "soft_3d" });
+    const picks = async () => (await readPicks(ctx, "image_style_pick", ["blogHero"], db))[0]!.map((p) => [p.offered, p.picked]);
+    const chosen = () => (deps.record as ReturnType<typeof vi.fn>).mock.calls.at(-1)![1].styleChosen;
+    const make = async (over: Record<string, unknown> = {}) => {
+      tick(200_000);
+      await makeBlogHero(input(brand, over), { ...deps, db });
+    };
+    // The canvas makes it by itself: nobody's choice.
+    await make();
+    expect(chosen()).toEqual({ by: "default", offered: "soft_3d" });
+    // Vizzy sets a style; Make again, and the same pick sent again, leave it Vizzy's.
+    await make({ ctx: { ...ctx, source: "agent" }, styleOverride: "headline_card" });
+    await make();
+    await make({ styleOverride: "headline_card" });
+    expect(hero()).toMatchObject({ styleOverride: "headline_card", styleBy: "vizzy" });
+    expect(chosen()).toEqual({ by: "vizzy", offered: "soft_3d" });
+    expect(await picks()).toEqual([]);
+    // A person picks another, then goes back to the brand's: one article, one choice.
+    await make({ styleOverride: "illustration" });
+    expect(hero()).toMatchObject({ styleBy: "person" });
+    expect(await picks()).toEqual([["soft_3d", "illustration"]]);
+    await make({ styleOverride: null });
+    expect(hero()).toMatchObject({ styleOverride: null, styleBy: null });
+    expect(await picks()).toEqual([["soft_3d", "soft_3d"]]);
   });
 
   it("the article's own pick wins, is kept for next time, and \"brand\" (null) clears it", async () => {

@@ -72,6 +72,15 @@ describe("recordImageAsset", () => {
     expect(store.db.raw("image_assets", "img-upload")).toMatchObject({ made: { unstamped: "own_image" } });
   });
 
+  it("keeps who chose its style only with picks kept on (Work task 54)", async () => {
+    const styleChosen = { by: "person", offered: "natural_photo" } as const;
+    await recordImageAsset(hearth, { ...input, id: "img-off", styleChosen });
+    expect(store.db.raw("image_assets", "img-off")).not.toHaveProperty("styleChosen");
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    await recordImageAsset(hearth, { ...input, id: "img-on", styleChosen });
+    expect(store.db.raw("image_assets", "img-on")).toMatchObject({ styleChosen });
+  });
+
   it("keeps the row exactly as before with them off (decision 22)", async () => {
     const row = await recordImageAsset(hearth, { ...input, id: "img-off", made: { unstamped: "image_versions_off" } });
     expect(row).not.toHaveProperty("made");

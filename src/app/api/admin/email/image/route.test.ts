@@ -27,6 +27,8 @@ vi.mock("@/lib/loops/stamp", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/loops/stamp")>()),
   signStamp: vi.fn(async () => "st1.token.sig"),
 }));
+const picks = vi.hoisted(() => ({ keepPick: vi.fn(async (..._a: unknown[]) => true) }));
+vi.mock("@/lib/loops/picks/keep", async (original) => ({ ...(await original<typeof import("@/lib/loops/picks/keep")>()), keepPick: picks.keepPick }));
 const loopsRead = await import("@/lib/loops/read");
 const loopsCount = await import("@/lib/loops/count");
 const loopsStamp = await import("@/lib/loops/stamp");
@@ -42,7 +44,7 @@ const last = () => agents.generateHeroImage.mock.calls.at(-1)![0];
 
 beforeEach(() => {
   vi.clearAllMocks();
-  session.getAdminContext.mockResolvedValue({ tenantId: "ten_A", region: "us", userId: "u", role: "admin" });
+  session.getAdminContext.mockResolvedValue({ tenantId: "ten_A", region: "us", source: "idtoken", userId: "u", role: "admin" });
   tenantMod.getTenantById.mockResolvedValue({ imageStyle: { defaultStyleId: "headline_card", channels: { launchEmail: "natural_photo" } } });
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -54,6 +56,14 @@ describe("POST /api/admin/email/image", () => {
     const res = await POST(req({ campaignId: "camp_1", brief: "Launch day", styleId: "paper_collage" }));
     expect(last()).toMatchObject({ direction: { label: "Paper collage" } });
     expect(await res.json()).toMatchObject({ imageStyleId: "paper_collage", styleId: "paper_collage" });
+  });
+
+  it("keeps the style it was made in beside the brand's, only once there is an image", async () => {
+    await POST(req({ campaignId: "camp_1", brief: "Launch day", styleId: "paper_collage" }));
+    expect(picks.keepPick).toHaveBeenLastCalledWith(expect.objectContaining({ tenantId: "ten_A" }), "image_style_pick", "launchEmail", { offered: "natural_photo", picked: "paper_collage", piece: expect.stringMatching(/^[0-9a-f]{12}$/) }, {});
+    agents.generateHeroImage.mockResolvedValueOnce({ imageUrl: null, source: "unavailable" } as never);
+    await POST(req({ campaignId: "camp_1", brief: "Launch day", styleId: "paper_collage" }));
+    expect(picks.keepPick).toHaveBeenCalledTimes(1);
   });
 
   it("answers 429 with the message at the brand's image cap", async () => {

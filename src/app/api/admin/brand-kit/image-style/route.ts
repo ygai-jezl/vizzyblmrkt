@@ -4,6 +4,8 @@ import { clearTenantImageStyle, setTenantImageStyle } from "@/lib/tenant/control
 import { getTenantById } from "@/lib/tenant";
 import { ImageStyleInputSchema } from "@/lib/types/imageStyle";
 import { imageStyleAdmin, imageStyleMember } from "@/lib/content/imageStyle/admin";
+import { keepStyleSuggestion } from "@/lib/content/imageStyle/picks";
+import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { seedBrand } from "@/lib/loops/seed";
 import { closeStyle, memberOf } from "@/lib/agentRecord/record";
@@ -51,6 +53,8 @@ export async function PUT(req: Request) {
     );
   }
   const { fromSuggestion, ...style } = parsed.data;
+  // The styles Vizzy suggested, read before the save clears them (PICKS_KEPT_ENABLED).
+  const suggested = fromSuggestion && isPicksKeptEnabled() ? ((await getTenantById(g.ctx.tenantId).catch(() => null))?.imageStyleSuggestion ?? null) : null;
   const imageStyle = await setTenantImageStyle(g.ctx.tenantId, style, undefined, {
     updatedBy: g.ctx.userId,
     ...(fromSuggestion ? { clearSuggestionAt: fromSuggestion } : {}),
@@ -58,6 +62,7 @@ export async function PUT(req: Request) {
   // Saved from Vizzy's suggestion: applied by this admin, edited if it changed first (agent record).
   if (fromSuggestion) {
     await closeStyle(g.ctx, "image_style.suggest", fromSuggestion, { to: "acted", by: memberOf(g.ctx), fingerprint: imageStylePrint(imageStyle) });
+    if (suggested?.suggestedAt === fromSuggestion) await keepStyleSuggestion(g.ctx, suggested, "taken");
     forgetReviewCount(g.ctx.tenantId);
   }
   return NextResponse.json({ imageStyle });

@@ -5,6 +5,8 @@ import { isWorkEnabled } from "@/lib/work/flags";
 import { logScreen, screenScope } from "@/lib/work/screens";
 import { workNameOf } from "@/lib/work/scope";
 import { logSubLine } from "@/lib/work/screenWords";
+import { shipCardFor } from "@/lib/work/shipPath/read";
+import { ShipPathCard } from "@/components/admin/work/ShipPathCard";
 import { WorkLog } from "@/components/admin/work/WorkLog";
 import { WorkHeader, WorkNote, WorkTabs, WorkUnavailable } from "@/components/admin/work/WorkTabs";
 
@@ -13,7 +15,8 @@ export const dynamic = "force-dynamic";
 /**
  * Work's Log tab (WORK_ENABLED). It opens on Today; `?day=YYYY-MM-DD` opens a past day, read only.
  * `?draft=aa_…` opens Today with a note Vizzy drafted in chat in the Log box, to save. Days are the
- * session brand's own days.
+ * session brand's own days. How you ship (WORK_SHIP_PATH_ENABLED) sits above Today, once a repo has
+ * a path.
  */
 export default async function WorkLogPage({ searchParams }: { searchParams: Promise<{ day?: string | string[]; draft?: string | string[] }> }) {
   if (!isWorkEnabled()) notFound();
@@ -22,12 +25,13 @@ export default async function WorkLogPage({ searchParams }: { searchParams: Prom
   if (!gate.ok) return <WorkUnavailable message={gate.message} />;
   const sp = await searchParams;
   const day = typeof sp.day === "string" ? sp.day : null;
-  const r = await logScreen(gate.scope, day, {}, { draft: typeof sp.draft === "string" ? sp.draft : null });
+  const [r, ships] = await Promise.all([logScreen(gate.scope, day, {}, { draft: typeof sp.draft === "string" ? sp.draft : null }), day === null ? shipCardFor(gate.scope) : null]);
   const name = workNameOf(gate.scope);
   return (
     <div className="mx-auto max-w-6xl space-y-5">
       <WorkHeader sub={logSubLine(name)} />
       <WorkTabs active="log" openCount={r.ok ? r.screen.openCount : null} />
+      {r.ok && ships ? <ShipPathCard card={ships} timeZone={r.screen.day.timeZone} /> : null}
       {r.ok ? (
         <WorkLog screen={r.screen} />
       ) : (

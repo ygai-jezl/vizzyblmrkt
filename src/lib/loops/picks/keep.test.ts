@@ -1,0 +1,130 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LOOP_RULES } from "@/lib/loops/registry";
+import { LOOP_DAYS, picksTtlAt } from "@/lib/tenant/loops";
+import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
+import type { TenantContext } from "@/lib/tenant/types";
+import { PICK_PLACES, type PickPlace } from "@/lib/types/loopPicks";
+import { countFollowUpPick, keepPick, pickHash, readPicks } from "./keep";
+
+// Keeping what people pick (PICKS_KEPT_ENABLED). Made-up brands Hearth and Lumen.
+const hearth: TenantContext = { tenantId: "ten_hearth", region: "eu", source: "idtoken", userId: "usr_h", role: "admin", email: "admin@example.com" };
+const lumen: TenantContext = { tenantId: "ten_lumen", region: "eu", source: "idtoken", userId: "usr_l", role: "admin" };
+const day = (n: number) => new Date(Date.UTC(2026, 11, n, 9));
+const task = (n: number) => pickHash("task", String(n));
+
+beforeEach(() => vi.stubEnv("PICKS_KEPT_ENABLED", "true"));
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+/** One choice that fits each place. */
+const FITS: { [P in PickPlace]: { situation: string; pick: Record<string, unknown> } } = {
+  work_measure_kind: { situation: "legal", pick: { offered: "done", picked: "moves", piece: task(1) } },
+  image_style_pick: { situation: "linkedin", pick: { offered: "headline_card", picked: "paper_collage", piece: task(1) } },
+  image_style_suggestion: { situation: "brand", pick: { offered: { default: "line_art", channels: { x: "data_story" } }, picked: "dismissed" } },
+  lifecycle_lines: { situation: pickHash("lcj_1", "itm_1"), pick: { picked: "swapped" } },
+  data_signals: { situation: "rising_search", pick: { picked: "planned", numbers: { impressions: 90, clicks: 4 }, before: { impressions: 30 } } },
+};
+const PLACES = Object.keys(PICK_PLACES) as PickPlace[];
+
+describe("keeping what people pick", () => {
+  it("keeps one that fits in every place, with the day and never the time, and lets it go 400 days on", async () => {
+    for (const place of PLACES) {
+      const db = new FakeFirestore();
+      const { situation, pick } = FITS[place];
+      expect(await keepPick(hearth, place, situation as never, pick as never, { db, now: day(3) }), place).toBe(true);
+      const id = `lp:ten_hearth:${place}:${situation}`;
+      expect(db.raw(LOOP_DAYS, id), place).toEqual({ tenantId: "ten_hearth", ttlAt: picksTtlAt(day(3)), d: { picks: [{ ...pick, on: "2026-12-03" }] } });
+      expect(await readPicks(hearth, place, [situation] as never, db)).toEqual([[{ ...pick, on: "2026-12-03" }]]);
+    }
+    expect(picksTtlAt(day(3)).getTime() - day(3).getTime()).toBe(LOOP_RULES.picksDays * 86_400_000);
+  });
+
+  it("refuses free text and unknown fields in every place, and never logs them", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const db = new FakeFirestore();
+    const words = "how much does Sam Rivers charge";
+    for (const place of PLACES) {
+      const { situation, pick } = FITS[place];
+      // Every field in turn holding words, an extra field holding them, and the situation itself.
+      for (const k of Object.keys(pick)) expect(await keepPick(hearth, place, situation as never, { ...pick, [k]: words } as never, { db }), `${place}.${k}`).toBe(false);
+      expect(await keepPick(hearth, place, situation as never, { ...pick, note: words } as never, { db }), place).toBe(false);
+      expect(await keepPick(hearth, place, words as never, pick as never, { db }), place).toBe(false);
+    }
+    expect(await keepPick(hearth, "data_signals", "rising_search", { picked: "planned", numbers: { [words]: 3 } as never, before: null }, { db })).toBe(false);
+    expect(db.dump(LOOP_DAYS)).toEqual([]);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("Sam");
+  });
+
+  it("keeps the newest choices of a situation, one for each thing chosen for", async () => {
+    const db = new FakeFirestore();
+    for (let i = 1; i <= LOOP_RULES.picksKept + 2; i++) await keepPick(hearth, "work_measure_kind", "runs", { offered: "runs_better", picked: "done", piece: task(i) }, { db, now: day(i) });
+    const [first] = await readPicks(hearth, "work_measure_kind", ["runs"], db);
+    expect(first!.map((p) => p.piece)).toEqual(Array.from({ length: LOOP_RULES.picksKept }, (_, i) => task(i + 3)));
+    // Task 5 chosen again: its newer choice is the last, and it is there once.
+    await keepPick(hearth, "work_measure_kind", "runs", { offered: "runs_better", picked: "used", piece: task(5) }, { db, now: day(20) });
+    const [again] = await readPicks(hearth, "work_measure_kind", ["runs"], db);
+    expect(again).toHaveLength(LOOP_RULES.picksKept);
+    expect(again!.filter((p) => p.piece === task(5))).toEqual([{ offered: "runs_better", picked: "used", piece: task(5), on: "2026-12-20" }]);
+    expect(again!.at(-1)!.piece).toBe(task(5));
+  });
+
+  it("lets two choices at once both land", async () => {
+    const db = new FakeFirestore();
+    await Promise.all([1, 2, 3, 4].map((n) => keepPick(hearth, "work_measure_kind", "idea", { offered: "moves", picked: "used", piece: task(n) }, { db, now: day(n) })));
+    const [kept] = await readPicks(hearth, "work_measure_kind", ["idea"], db);
+    expect(kept!.map((p) => p.piece).sort()).toEqual([1, 2, 3, 4].map(task).sort());
+  });
+
+  it("keeps nothing with the switch off, and never shows another brand's choices", async () => {
+    const db = new FakeFirestore();
+    await keepPick(lumen, "work_measure_kind", "legal", { offered: "done", picked: "moves", piece: task(1) }, { db });
+    expect(await readPicks(hearth, "work_measure_kind", ["legal"], db)).toEqual([[]]);
+    vi.stubEnv("PICKS_KEPT_ENABLED", "");
+    expect(await keepPick(hearth, "work_measure_kind", "legal", { offered: "done", picked: "moves", piece: task(1) }, { db })).toBe(false);
+    expect(await countFollowUpPick(hearth, { stage: "opt_ab12cd34", due: "quiet", days: 15, pick: "dismissed" }, { db })).toBe(false);
+    expect(db.dump(LOOP_DAYS)).toHaveLength(1);
+  });
+
+  it("never throws when the write fails, and logs no choice", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const broken = new FakeFirestore();
+    broken.runTransaction = (async () => {
+      throw new Error("lines about Sam Rivers");
+    }) as never;
+    expect(await keepPick(hearth, "work_measure_kind", "legal", { offered: "done", picked: "moves", piece: task(1) }, { db: broken })).toBe(false);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("Sam");
+  });
+
+  it("drops a stored choice that no longer fits, and keeps the rest", async () => {
+    const db = new FakeFirestore();
+    const good = { offered: "done", picked: "moves", piece: task(1), on: "2026-12-01" };
+    db.seed(LOOP_DAYS, "lp:ten_hearth:work_measure_kind:legal", { tenantId: "ten_hearth", d: { picks: [{ offered: "gone", picked: "moves", piece: task(2), on: "2026-12-01" }, good, "x"] } });
+    expect(await readPicks(hearth, "work_measure_kind", ["legal"], db)).toEqual([[good]]);
+  });
+});
+
+describe("counting investor follow-ups", () => {
+  it("adds one by stage and quiet days, with nothing that says whose or when", async () => {
+    const db = new FakeFirestore();
+    const at = { db, now: day(4) };
+    await countFollowUpPick(hearth, { stage: "opt_ab12cd34", due: "quiet", days: 15, pick: "dismissed" }, at);
+    await countFollowUpPick(hearth, { stage: "opt_ab12cd34", due: "quiet", days: 15, pick: "dismissed" }, at);
+    await countFollowUpPick(hearth, { stage: "opt_ab12cd34", due: "quiet", days: 400, pick: "followed_up" }, at);
+    await countFollowUpPick(hearth, { stage: "opt_zz99yy88", due: "next_step", days: 0, pick: "followed_up" }, at);
+    expect(db.raw(LOOP_DAYS, "lp:ten_hearth:investor_quiet:counts")).toEqual({
+      tenantId: "ten_hearth",
+      ttlAt: picksTtlAt(day(4)),
+      d: { n: { opt_ab12cd34: { quiet: { d15: { dismissed: 2 }, d90: { followed_up: 1 } } }, opt_zz99yy88: { next_step: { d0: { followed_up: 1 } } } } },
+    });
+  });
+
+  it("refuses a stage that isn't an option id, and days that aren't a whole number", async () => {
+    const db = new FakeFirestore();
+    expect(await countFollowUpPick(hearth, { stage: "First meeting with Fernhill", due: "quiet", days: 15, pick: "dismissed" }, { db })).toBe(false);
+    expect(await countFollowUpPick(hearth, { stage: "opt_ab12cd34", due: "quiet", days: -1, pick: "dismissed" }, { db })).toBe(false);
+    expect(await countFollowUpPick(hearth, { stage: "opt_ab12cd34", due: "quiet", days: 1.5, pick: "dismissed" }, { db })).toBe(false);
+    expect(db.dump(LOOP_DAYS)).toEqual([]);
+  });
+});

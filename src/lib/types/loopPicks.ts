@@ -1,0 +1,68 @@
+import { z } from "zod";
+import { MEANINGS } from "@/lib/metrics/meanings";
+import { KIND_RULES, MEASURE_KINDS } from "@/lib/work/types";
+import { DATA_SIGNAL_RULES } from "./dataSignal";
+import { IMAGE_STYLE_CHANNELS, ImageStyleIdSchema } from "./imageStyle";
+
+/**
+ * What people pick where a fixed rule, or Vizzy, suggests from a short list (PICKS_KEPT_ENABLED,
+ * Work task 54): what was offered beside what they chose, kept in `loop_days` as
+ * `lp:<tenant>:<place>:<situation>`, one document per situation with its newest choices.
+ *
+ * Each place has one strict shape of ids from fixed lists, numbers and days. There is no field a
+ * word, a search, a person or a member's id could go in, and a value that doesn't fit is not kept
+ * (src/lib/loops/picks/keep.ts). Where an id could lead to a person, such as a journey line's draft
+ * or an investor's follow-up, no id is kept at all.
+ *
+ * Pure: shapes only.
+ */
+
+/** The day of a choice (UTC), never its time: enough to count days, and too little to match it to one decision elsewhere. */
+const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/** The thing chosen for, as the first 12 hex of a hash of its id: only so its newest choice replaces its last one. */
+const Piece = z.string().regex(/^[0-9a-f]{12}$/);
+/** Numbers by meaning key: a key outside src/lib/metrics/meanings.ts is refused, so no other name gets in. */
+const Numbers = z.record(z.string(), z.number().finite().min(0).max(1e12)).refine((r) => Object.keys(r).every((k) => Object.hasOwn(MEANINGS, k)), { message: "a number is named by its meaning" });
+
+/** What a person did with an AI line in a journey email. */
+export const LINE_PICKS = ["kept", "edited", "swapped", "skipped"] as const;
+export type LinePick = (typeof LINE_PICKS)[number];
+
+const StyleSet = z.object({ default: ImageStyleIdSchema.nullable(), channels: z.partialRecord(z.enum(IMAGE_STYLE_CHANNELS), ImageStyleIdSchema) }).strict();
+
+/** Each place: the situations it is kept by, and the one shape a choice there takes. */
+export const PICK_PLACES = {
+  /** The kind of win a person set, beside the one Work's rule suggested, by the rule that suggested it. */
+  work_measure_kind: {
+    situation: z.enum(KIND_RULES),
+    entry: z.object({ offered: z.enum(MEASURE_KINDS), picked: z.enum(MEASURE_KINDS), piece: Piece, on: Day }).strict(),
+  },
+  /** The style a person made an image in, beside the one YouGrow would have used, by where the image goes. */
+  image_style_pick: {
+    situation: z.enum(IMAGE_STYLE_CHANNELS),
+    entry: z.object({ offered: ImageStyleIdSchema.nullable(), picked: ImageStyleIdSchema, piece: Piece, on: Day }).strict(),
+  },
+  /** The styles Vizzy suggested for the brand, and whether a person saved or dismissed them. */
+  image_style_suggestion: {
+    situation: z.literal("brand"),
+    entry: z.object({ offered: StyleSet, picked: z.enum(["taken", "dismissed"]), on: Day }).strict(),
+  },
+  /** What a person did with an AI line, by the journey email it is for (a hash of the journey and the email). Never whose. */
+  lifecycle_lines: {
+    situation: Piece,
+    entry: z.object({ picked: z.enum(LINE_PICKS), on: Day }).strict(),
+  },
+  /** What a person did with a suggestion from collected numbers, with the numbers, by the rule. Never the search or the page. */
+  data_signals: {
+    situation: z.enum(DATA_SIGNAL_RULES),
+    entry: z.object({ picked: z.enum(["planned", "dismissed"]), numbers: Numbers, before: Numbers.nullable(), on: Day }).strict(),
+  },
+} as const;
+
+/** The follow-ups an investor board raised, counted by stage and by how many days it had been: a count has no one behind it to find. */
+export const FOLLOWUP_PICKS = ["followed_up", "dismissed"] as const;
+export type FollowUpPick = (typeof FOLLOWUP_PICKS)[number];
+
+export type PickPlace = keyof typeof PICK_PLACES;
+export type PickSituation<P extends PickPlace> = z.infer<(typeof PICK_PLACES)[P]["situation"]>;
+export type PickEntry<P extends PickPlace> = z.infer<(typeof PICK_PLACES)[P]["entry"]>;

@@ -4,7 +4,7 @@ import { VERSION_SET_BY } from "./learnedPatternVersion";
 /**
  * What the learning loops keep per brand in `loop_days` (regional, src/lib/tenant/loops.ts), as
  * counts and pointers with no words and no person. Each document is `{tenantId, d, ttlAt?}`, with
- * all its data under the one map `d`, so one field exemption covers it. Nine kinds of document,
+ * all its data under the one map `d`, so one field exemption covers it. Ten kinds of document,
  * told apart by the prefix of the id:
  *
  * - `lw:<tenant>:<isoWeek>:<shard>`: a week's counters, in one of LOOP_RULES.shards shards picked
@@ -22,11 +22,14 @@ import { VERSION_SET_BY } from "./learnedPatternVersion";
  *   after it was last used.
  * - `ip:<tenant>:<part>`: one part of the inputs, the refs one of Vizzy's tools read, ids only; gone
  *   LOOP_RULES.inputsDays after it was last used.
+ * - `lp:<tenant>:<place>:<situation>`: what people picked beside what was suggested
+ *   (PICKS_KEPT_ENABLED, src/lib/types/loopPicks.ts), ids from fixed lists, numbers and days only;
+ *   gone LOOP_RULES.picksDays after its last choice.
  *
  * Pure: shapes only.
  */
 
-export const LOOP_DOC_PREFIXES = { week: "lw", folded: "lt", version: "lv", brand: "lb", lane: "ls", key: "lk", vizzy: "vw", inputs: "in", part: "ip" } as const;
+export const LOOP_DOC_PREFIXES = { week: "lw", folded: "lt", version: "lv", brand: "lb", lane: "ls", key: "lk", vizzy: "vw", inputs: "in", part: "ip", picks: "lp" } as const;
 export type LoopDocKind = keyof typeof LOOP_DOC_PREFIXES;
 
 /**
@@ -57,7 +60,7 @@ export interface LoopDayDoc {
   id: string;
   tenantId: string;
   d: Record<string, unknown>;
-  /** For the time to live policy on lw:, lt:, vw:, in: and ip: documents; the others never expire. */
+  /** For the time to live policy on lw:, lt:, vw:, in:, ip: and lp: documents; the others never expire. */
   ttlAt?: Date | { toDate(): Date };
 }
 

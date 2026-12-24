@@ -372,6 +372,10 @@ const RunsBetterFields = { kind: z.literal("runs_better"), what: z.enum(RUNS_BET
 export const ThenSchema = z.discriminatedUnion("kind", [z.object(UsedFields), z.object(MovesFields), z.object(RunsBetterFields)]);
 export type ThenMeasure = z.infer<typeof ThenSchema>;
 
+/** Which branch of the rule in measureKind.ts proposed the kind, first match wins, kept so picks can be counted per branch (Work task 54). */
+export const KIND_RULES = ["set_up", "billing_tax", "legal", "runs", "switch", "idea", "brand"] as const;
+export type KindRule = (typeof KIND_RULES)[number];
+
 /**
  * The kind proposed for the task, set by the server: the rule's (measureKind.ts), Vizzy's, a coding
  * agent's or the weekly retro's (learning loops step 6, src/lib/loops/retro/measure.ts).

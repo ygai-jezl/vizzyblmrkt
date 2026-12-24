@@ -1916,6 +1916,29 @@ export const ONTOLOGY: readonly OntologyType[] = [
     numbers: { meanings: ["turns"], tool: "get_learning" },
   },
   {
+    id: "kept_pick",
+    name: "What people pick over a suggestion",
+    description:
+      "The newest choices a team made where YouGrow suggested one from a short list: the kind of win on a Work task, the style an image was made in, Vizzy's image style suggestion, an AI line in a journey email and a suggestion from collected numbers, each beside what was suggested; and how many investor follow-ups were followed up or dismissed, by board stage and quiet days. Ids from fixed lists, numbers and days only: never a word, a search, a person, an investor or who chose. Nothing learns from it yet.",
+    place: "platform",
+    status: "built",
+    madeBy: [],
+    home: "brand",
+    personal: "none",
+    stores: [
+      regional("loop_days", "`lp:` documents only, one per place and situation under the one map `d`, written through forTenant"),
+      side("loop_days", "src/lib/tenant/loops.ts", {
+        note: "each goes 400 days after its last choice, by the time to live on ttlAt; written only while PICKS_KEPT_ENABLED is on",
+      }),
+    ],
+    links: [],
+    events: [],
+    erase: { none: "ids from fixed lists, numbers and days, with no one behind them, gone 400 days after the last" },
+    export: { none: NOT_PERSONAL },
+    search: { none: "ids and counts, not text" },
+    numbers: { none: "raw choices for the learner that counts them, planned next; what it learns will show where the suggestion does" },
+  },
+  {
     id: "loop_lane",
     name: "Learning lane bookkeeping",
     description:

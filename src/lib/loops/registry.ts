@@ -547,6 +547,12 @@ export const LOOP_RULES = {
   quietDays: 30,
   /** A thing YouGrow made that is still unused 14 days later counts as unused, the guard for the edits learner. */
   unusedAfterDays: 14,
+  /** A situation keeps its newest 10 choices, twice what a suggestion needs, so a change of mind shows within a few picks and older habits drop out. */
+  picksKept: 10,
+  /** A rule over collected numbers keeps its newest 50 answers, because moving a cut off needs answers on both sides of it, not a run of the same one. */
+  signalPicksKept: 50,
+  /** A situation's choices go 400 days after its last one, a year and a month, so a choice made once a year still finds the one before. */
+  picksDays: 400,
   /** A brand is stuck on a kind once 10 more of it are made while it stays at Stamped or at Signalled, so a busy brand's stall shows within days. */
   stallOutputs: 10,
   /** Or once it stays there 28 days, whichever comes first: the stages' own window, so a quiet brand's stall still shows. */

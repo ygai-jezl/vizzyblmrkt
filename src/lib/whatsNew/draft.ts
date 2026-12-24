@@ -38,7 +38,7 @@ import { changesToWrite, heldByOffGroup, whatsNewTeamStyle, WRITE_PROMPT, writeL
  * 2. Read its pull requests merged since the last approved draft (read.ts), with file names only
  *    for the ones the pre-sort leaves.
  * 3. Pre-sort by fixed rules, then sort the rest with the model (analyse.ts), up to
- *    MAX_CANDIDATES in calls of SORT_BATCH side by side.
+ *    MAX_CANDIDATES in calls of SORT_BATCH side by side, plus any past that a person asked for.
  * 4. Write the features and improvements, and anything a person ticked in (write.ts), following
  *    what was learned from the team's edits when WHATS_NEW_LEARNING_ENABLED is on, and check each
  *    line's meaning (meaning.ts).
@@ -119,22 +119,27 @@ export async function draftWhatsNew(ctx: TenantContext, input: DraftInput, deps:
   if (!read.pulls.length) return { ok: false, status: 409, error: "nothing_merged", window: read.window };
 
   // 3. Pre-sort, then the model for the rest. Pre-sorted ones go last, so a person can still tick one in.
-  // MAX_CANDIDATES caps only what the sorter reads: a pre-sorted one keeps its verdict however many merged.
+  // MAX_CANDIDATES caps only what the sorter reads: a pre-sorted one keeps its verdict however many merged,
+  // and one past it that a person ticked in or gave a kind is read too, or their choice would do nothing.
   // The sorter takes them SORT_BATCH to a call (analyse.ts).
   const coded = new Map(read.pulls.map((p) => [keyOf(p), presort(p)]));
   const unsorted = read.pulls.filter((p) => !coded.get(keyOf(p)));
   const presorted = read.pulls.filter((p) => coded.get(keyOf(p)));
-  const cands = candidatesFrom([...unsorted.slice(0, MAX_CANDIDATES), ...presorted], conn.linkDomains ?? [], MAX_CANDIDATES + presorted.length);
-  const overflow = unsorted.slice(MAX_CANDIDATES);
+  const ticks = input.ticks ?? {};
+  const kinds = input.kinds ?? {};
+  const asked = (p: ReadPull) => ticks[keyOf(p)] === "in" || !!kinds[keyOf(p)];
+  const past = unsorted.slice(MAX_CANDIDATES);
+  const overflow = past.filter((p) => !asked(p));
+  const toRead = [...unsorted.slice(0, MAX_CANDIDATES), ...past.filter(asked), ...presorted];
+  const cands = candidatesFrom(toRead, conn.linkDomains ?? [], toRead.length);
   const forModel = cands.filter((c) => !coded.get(keyOf(c)));
   const usage = aiUsage(ctx, "whats_new", { db: deps.db, tenant });
   const map = await latestMap(ctx, conn.id, { db: deps.db });
   const vocabulary = vocabularyOf(conn, map);
   const analysis = await analysePulls(forModel, vocabulary, { usage, generate: deps.generate });
-  const verdicts = mergeVerdicts(cands, analysis, coded, input.kinds ?? {});
+  const verdicts = mergeVerdicts(cands, analysis, coded, kinds);
 
   // 4. Write what code chose, then check its meaning.
-  const ticks = input.ticks ?? {};
   const refOfKey = new Map(cands.map((c) => [keyOf(c), c.ref]));
   const tickRefs = (t: "in" | "out") => Object.entries(ticks).filter(([, v]) => v === t).map(([k]) => refOfKey.get(k)).filter((r): r is string => !!r);
   const sorted = { verdicts: Object.fromEntries([...verdicts].map(([ref, v]) => [ref, v.verdict])), groups: analysis.groups };

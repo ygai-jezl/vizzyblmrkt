@@ -134,7 +134,8 @@ export default function WhatsNewFromPullRequestsHelp({ whatsNewLearning = isWhat
       <P>
         When AI finds pull requests that make one change together and one of them says it ships turned off, the whole change
         waits, marked &quot;{W.reasons.group_off}&quot; AI sorts up to {WHATS_NEW_HELP_SORTED} pull requests in one draft. Any
-        more are marked &quot;{W.reasons.not_analysed}&quot; for you to sort.
+        more are marked &quot;{W.reasons.not_analysed}&quot; for you to sort. Tick one in, or say what it is, and it is read in your next
+        draft.
       </P>
 
       <H2 id="draft">Draft and approve it each week</H2>

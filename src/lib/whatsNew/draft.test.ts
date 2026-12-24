@@ -154,6 +154,32 @@ describe("drafting What's new: the run", () => {
     expect(counted.actions).toEqual([["whats_new_draft", 1]]);
   });
 
+  it("reads and writes one past 150 that a person ticks in or gives a kind, and leaves the rest waiting", async () => {
+    const base = WHATS_NEW_EXAMPLES[0]!.pull;
+    const many = Array.from({ length: 154 }, (_, i) => ({ ...base, number: 500 + i, title: i >= 150 ? `feat(reports): CSV export ${i}` : `feat(reports): change ${i}`, url: `https://github.com/acme-example/app/pull/${500 + i}`, mergedAt: new Date(NOW.getTime() - (i + 1) * 60_000).toISOString() }));
+    const { generate, prompts } = model();
+    const input = {
+      connectionId: "pcn_1",
+      by: "usr_a",
+      ticks: { "acme-example/app#650": "in" as const, "acme-example/app#653": "out" as const },
+      kinds: { "acme-example/app#651": "improvement" as const },
+    };
+    const r = await draftWhatsNew(A, input, deps(seed(), { generate, readPulls: async () => readOk(many) }));
+    if (!r.ok) throw new Error("expected a draft");
+    const byNumber = new Map(r.draft.pulls.map((p) => [p.number, p]));
+    expect(byNumber.get(650)).toMatchObject({ written: true, ticked: "in", kind: "feature", sortedBy: "ai", evidence: "CSV export" });
+    expect(byNumber.get(651)).toMatchObject({ written: true, ticked: null, kind: "improvement", sortedBy: "person" });
+    expect(r.draft.lines.map((l) => l.pulls)).toEqual([["acme-example/app#650"], ["acme-example/app#651"]]);
+    // The two nobody asked for wait, the ticked out one with its tick.
+    expect(byNumber.get(652)).toMatchObject({ written: false, ticked: null, reason: "not_analysed" });
+    expect(byNumber.get(653)).toMatchObject({ written: false, ticked: "out", reason: "not_analysed" });
+    expect(r.draft.left.notAnalysed).toBe(2);
+    expect(r.draft.pulls).toHaveLength(154);
+    // The first 150 keep their places, so nothing that was read drops out for them.
+    const sortPrompts = prompts.filter((t) => t.includes("You sort the pull requests"));
+    expect(sortPrompts.map((t) => (t.match(/^P\d+ \(acme-example\/app\)$/gm) ?? []).length)).toEqual([50, 50, 50, 2]);
+  });
+
   it("leaves out a change whose group has a pull request that ships turned off, and says why on the card", async () => {
     const base = WHATS_NEW_EXAMPLES[0]!.pull;
     const at = (i: number) => new Date(NOW.getTime() - (i + 1) * 60_000).toISOString();

@@ -447,7 +447,7 @@ Claude Code picks the hooks up by itself, in every folder you trust.
 | `UserPromptSubmit` (in the background) | That the chat is working. Prints nothing, and a process of its own sends it |
 | `Notification` (in the background) | For three types only: waiting for you (`idle_prompt`), or needs you for a permission (`permission_prompt`) or a question (`elicitation_dialog`) |
 | `StopFailure` (in the background) | That the turn stopped on an error |
-| `PreToolUse` (waits up to 5 seconds) | For Work's own tools only (`mcp__yougrow-work__…`), from 0.8.0: adds this chat's session to a call that names none, so it lands on the right chat when several are open. Changes nothing else in the call, sends nothing, and leaves the permission to your own settings |
+| `PreToolUse` (waits up to 5 seconds) | For Work's own tools only (`mcp__yougrow-work__…`), from 0.8.0: adds this chat's session to a call that names none, so it lands on the right chat when several are open. The same call sent again within 10 minutes goes as the agent made it, in case Work refused the session. Changes nothing else in the call, sends nothing, and leaves the permission to your own settings |
 
 **What leaves your computer:** Claude Code's session id, the model, the chat's
 name, what it is doing now (working, waiting, needs you, or stopped on an

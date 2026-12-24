@@ -437,7 +437,7 @@ async function getTask(call: KeyToolCall, input: z.output<typeof TaskInput>): Pr
     sessions: sessions.sessions.map((f) => sessionAgentLine({ session: f.session, summary: f.summary, closing: f.closing, refs: [`#${t.ref}`] }, { timeZone: tz, today, by: sessionBy(f.session, n), person: nameOf(n)(f.session.userId) })),
     ...(sessions.more ? { moreSessions: `${sessions.more} older ${sessions.more === 1 ? "session" : "sessions"} left out.` } : {}),
     // get_task never links: it only says how, when this call's session has no task yet.
-    ...(call.sessionState?.session && !call.sessionState.session.linkedAny ? { thisSession: SESSION_AGENT_LINES.notLinked(t.ref) } : {}),
+    ...(call.sessionState?.session && !call.sessionState.guessed && !call.sessionState.session.linkedAny ? { thisSession: SESSION_AGENT_LINES.notLinked(t.ref) } : {}),
     link: `/admin/work/${t.ref}`,
     ...(page.regionsDown.length ? { regionsDown: page.regionsDown.map((d) => d.name) } : {}),
   });

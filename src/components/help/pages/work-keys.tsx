@@ -536,7 +536,8 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
         {workSignals ? (
           <li>
             With several chats open, a hook from 0.8.0 adds the chat&apos;s own session to each Work call that names none, so
-            each lands on its own chat. It changes nothing else in the call, and your own permissions still decide whether the
+            each lands on its own chat. The same call sent again within 10 minutes goes as the agent made it, in case Work
+            refused the session. It changes nothing else in the call, and your own permissions still decide whether the
             call runs. Without it, Work keeps what the agent writes with the one chat working now and tells the agent so, but links that
             chat to no task on a guess. When more than one may be working, it picks none and the agent reads &quot;{SESSION_AGENT_LINES.passSession}&quot;
           </li>

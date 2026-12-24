@@ -122,6 +122,8 @@ describe("with Work's signals on, several chats open", () => {
     expect(await getWorkSession(ORG, b, "us", stores())).toMatchObject({ taskIds: [] });
     ok(await run(call, "link_pull_request", { ref: t.ref, repo: REPO, number: 12 }));
     expect(await getWorkSession(ORG, a, "us", stores())).toMatchObject({ prs: [] });
+    // Nor is the agent told to link a chat that may not be its own.
+    expect(ok(await run(call, "get_task", { ref: t.ref })).thisSession).toBeUndefined();
     // Named, it links as ever.
     await log("Named", { ref: t.ref, session: a });
     expect(await getWorkSession(ORG, a, "us", stores())).toMatchObject({ taskIds: [t.id], linked: { how: "tool" } });

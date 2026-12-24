@@ -270,7 +270,7 @@ export const HOOK_EVENT_ROWS: ReadonlyArray<readonly [string, string, string]> =
   ["UserPromptSubmit", "in the background", "From 0.6.1: sends `status` `working` from a process of its own, and prints nothing, since what this hook prints goes into the model's context. Never the prompt's words."],
   ["Notification", "in the background", "From 0.6.1, for three types only: `status` `waiting` with `why: idle` (`idle_prompt`), or `needs_you` with `why: permission` (`permission_prompt`) or `question` (`elicitation_dialog`). Never the notification's words."],
   ["StopFailure", "in the background", "From 0.6.1: sends `status` `failed` when a turn stops on an error."],
-  ["PreToolUse", "up to 5 seconds", "From 0.8.0, for the `yougrow-work` server's tools only: sends nothing. When a call names no `session`, it hands the call back with this chat's added and every other field as it came, once Work's answers say `addSession: true`. The same call sent again within 45 seconds goes as the agent made it, so Work tools on another copy that refuse the session still work. It decides no permission."],
+  ["PreToolUse", "up to 5 seconds", "From 0.8.0, for the `yougrow-work` server's tools only: sends nothing. When a call names no `session`, it hands the call back with this chat's added and every other field as it came, once Work's answers say `addSession: true`. The same call sent again within 10 minutes goes as the agent made it, so Work tools on another copy that refuse the session still work. It decides no permission."],
 ];
 
 /** What the scans replace, by the kind each part and note counts it as. */

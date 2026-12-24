@@ -1,9 +1,9 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { join } from "node:path";
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readdirSync, writeFileSync } from "node:fs";
 import { cloudAddress, parseAntigravityInput, whereOf } from "../src/workHook/events.js";
 import { antigravityOutput, copyOrigin, runHookEvent, type RunDeps } from "../src/workHook/run.js";
-import { keepNotice, pathsFor, readState, updateState, writeConfig, writeFileAtomic } from "../src/workHook/state.js";
+import { cleanUp, keepNotice, pathsFor, readState, updateState, writeConfig, writeFileAtomic } from "../src/workHook/state.js";
 import { MADE_UP, SESSION_ID } from "./scan-vectors";
 import { answer, COPY, fakeRunner, fakeWork, madeUpWorkKey, noGit, started, tempHome, WORK_SESSION, type RunCall, type Sent, type TempHome } from "./workHook.helpers";
 
@@ -764,7 +764,7 @@ describe("PreToolUse, for Work's tools", () => {
     expect(printed).toEqual([]);
   });
 
-  it("leaves the same call alone when it comes again at once, so tools on another copy that refuse the session still work", async () => {
+  it("leaves the same call alone when it comes again within 10 minutes, so tools on another copy that refuse the session still work", async () => {
     const { deps } = await chat();
     const send = async (now: number, over: Record<string, unknown> = {}) => {
       const { d, printed } = deps({ input: call(over), now });
@@ -775,9 +775,31 @@ describe("PreToolUse, for Work's tools", () => {
     // Another call at the same time is its own.
     expect(await send(1_000_100, { tool_input: { workstream: "Other" } })).toBe(1);
     expect(await send(1_002_000)).toBe(0);
-    // After that, or a minute later, it is a new call.
+    // After that it is a new call. A slow permission prompt still leaves its retry alone.
     expect(await send(1_003_000)).toBe(1);
-    expect(await send(1_063_000)).toBe(1);
+    expect(await send(1_003_000 + 9 * 60_000)).toBe(0);
+    expect(await send(1_003_000 + 10 * 60_000)).toBe(1);
+    expect(await send(1_003_000 + 21 * 60_000)).toBe(1);
+  });
+
+  it("keeps each of many calls running at once, and clears them an hour later, before the chat's own state", async () => {
+    const { h, deps } = await chat();
+    const all = (now: number) =>
+      Promise.all(
+        Array.from({ length: 12 }, async (_, i) => {
+          const { d, printed } = deps({ input: call({ tool_input: { ref: i } }), now });
+          await runHookEvent("tool", "installed", d);
+          return printed.length;
+        }),
+      );
+    expect(await all(1_000_000)).toEqual(Array(12).fill(1));
+    expect(await all(1_001_000)).toEqual(Array(12).fill(0));
+    await all(1_002_000);
+    const calls = () => readdirSync(h.paths.sessions).filter((f) => f.endsWith(".call")).length;
+    expect(calls()).toBe(12);
+    cleanUp(h.paths, Date.now() + 61 * 60_000);
+    expect(calls()).toBe(0);
+    expect(readState(h.paths, SESSION_ID)?.session).toBe(WORK_SESSION);
   });
 
   it("stops adding it once Work says so, at the chat's next event", async () => {

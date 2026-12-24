@@ -24,10 +24,12 @@ from __future__ import annotations
 from . import _project_fix  # noqa: F401  MUST precede google-auth — see _project_fix.py
 from google.adk.agents import LlmAgent
 
+from .callbacks.brand_skills import apply_brand_skills
 from .callbacks.business_profile import apply_business_profile
 from .callbacks.chat_mode import apply_chat_mode
 from .callbacks.context_envelope import apply_context_envelope, strip_context_envelope
 from .context import brand_context as _core_brand_context
+from .context import brand_skills as _core_brand_skills
 from .context import business_profile as _core_business_profile
 from .context import language as _core_language
 from .context.brand_context import build_dynamic_instruction
@@ -49,6 +51,7 @@ from .tools.look import get_look
 from .tools.journey_style import get_journey_email_style, set_journey_email_style
 from .tools.brand_map import get_brand_map, suggest_brand_map
 from .tools.brand_notes import get_brand_notes, suggest_brand_notes
+from .tools.brand_skills import load_brand_skill, read_brand_skill_file
 from .tools.competitors import get_competitors
 from .tools.publishers import get_publishers
 from .tools.search import search_brand
@@ -85,9 +88,10 @@ root_agent = LlmAgent(
     before_agent_callback=apply_context_envelope,
     # Order matters: take the app's [ctx:] and [mode:] prefix off every message first, then apply this
     # turn's mode, then append what the brand told Vizzy (it needs the envelope's profileRev; see
-    # callbacks/business_profile.py). note_model_call stays last, so the version stamp records the
+    # callbacks/business_profile.py), then the brand's skills that are on (skillsRev,
+    # callbacks/brand_skills.py). note_model_call stays last, so the version stamp records the
     # thinking setting actually applied.
-    before_model_callback=[strip_context_envelope, apply_chat_mode, apply_business_profile, note_model_call],
+    before_model_callback=[strip_context_envelope, apply_chat_mode, apply_business_profile, apply_brand_skills, note_model_call],
     # Writes Vizzy's version stamp into each finished model response (harness/turn_stamp.py).
     after_model_callback=stamp_model_response,
     # Takes the app's packPart off each tool reply before the model reads it, and notes the reply for
@@ -141,6 +145,8 @@ root_agent = LlmAgent(
     # the organisation's Work tasks and daily log (read only), and
     # suggest_work_task/draft_work_log/draft_work_decision suggest a task for Review and draft a
     # Log note or a decision a person saves (never Must have, never Approve the plan).
+    # load_brand_skill/read_brand_skill_file read how the brand's own team does a job, only the skills
+    # an admin turned on (read only; every helper has them too).
     # More marketing FunctionTools land alongside them.
     tools=[
         retrieve_knowledge,
@@ -195,6 +201,8 @@ root_agent = LlmAgent(
         suggest_work_task,
         draft_work_log,
         draft_work_decision,
+        load_brand_skill,
+        read_brand_skill_file,
     ],
     # campaign_ops authors launch (waitlist) journeys; lifecycle_ops authors
     # connected-product lifecycle journeys; content_ops drafts content plans; raise_ops
@@ -203,7 +211,7 @@ root_agent = LlmAgent(
 )
 
 # The texts whose hash is core in Vizzy's version: the root's prompt and its context.
-STAMP_CORE_MODULES = (_core_system_instruction, _core_brand_context, _core_language, _core_business_profile)
+STAMP_CORE_MODULES = (_core_system_instruction, _core_brand_context, _core_language, _core_business_profile, _core_brand_skills)
 
 # Vizzy's version stamp (harness/turn_stamp.py): off unless the engine runs with
 # VIZZY_STAMP_ENABLED=true. It never raises, so the engine always starts.

@@ -28,17 +28,21 @@ CAPS = {
         ("2026-12-12", 50, "Page results (SITES_PAGES_ENABLED, website builder 2 of 11): get_page_results reads an idea's page visits, sign-ups and rate by page and source; inside get_email_results it would mix two kinds of numbers under one scope."),
         ("2026-12-13", 51, "Brand look (SITES_LOOKS_ENABLED, website builder 3 of 11): get_look reads the brand's one look for pages and decks and its links; get_image_style is about images, and a look is not a suggestion an admin reviews."),
         ("2026-12-23", 52, "One newsletter per brand (NEWSLETTER_ONE_PER_BRAND_ENABLED, Work task 57): get_newsletter reads the brand's newsletter, who gets it and this week's issue; get_content_strategy and get_drafts read plans and drafts, not a send and its lists."),
+        ("2026-12-24", 54, "The brand's own skills (BRAND_SKILLS_ENABLED, Work task 59): load_brand_skill reads one skill an admin turned on, read_brand_skill_file one file that came with it, only when its instructions point there; one tool would pull every file in."),
     ],
     "campaign_ops_agent": [
         ("2026-12-08", 3, "Campaign Ops' count when the ratchet started (piece 6)."),
         ("2026-12-16", 6, "Idea pages (VIZZY_SITES_ENABLED, website builder 6 of 11): plan_idea_page is free and saves nothing, write_idea_page is one Vizzy build, change_idea_page is a block's words or the look; one tool with a mode would hide which one costs credits."),
+        ("2026-12-24", 8, "The brand's own skills (BRAND_SKILLS_ENABLED, Work task 59): load_brand_skill reads one skill an admin turned on, read_brand_skill_file one file that came with it, only when its instructions point there; one tool would pull every file in."),
     ],
     "lifecycle_ops_agent": [
         ("2026-12-08", 17, "Lifecycle Ops' count when the ratchet started (piece 6)."),
         ("2026-12-18", 19, "What's new from pull requests (NEWSLETTER_WHATS_NEW_ENABLED, Work task 39): get_whats_new reads a product's latest draft, draft_whats_new spends credits on a new one; one tool with a mode would hide which one costs credits."),
+        ("2026-12-24", 21, "The brand's own skills (BRAND_SKILLS_ENABLED, Work task 59): load_brand_skill reads one skill an admin turned on, read_brand_skill_file one file that came with it, only when its instructions point there; one tool would pull every file in."),
     ],
     "content_ops_agent": [
         ("2026-12-08", 4, "Content Ops' count when the ratchet started (piece 6)."),
+        ("2026-12-24", 6, "The brand's own skills (BRAND_SKILLS_ENABLED, Work task 59): load_brand_skill reads one skill an admin turned on, read_brand_skill_file one file that came with it, only when its instructions point there; one tool would pull every file in."),
     ],
     "raise_ops_agent": [
         ("2026-12-08", 14, "Raise Ops' count when the ratchet started (piece 6)."),
@@ -46,6 +50,7 @@ CAPS = {
         ("2026-12-11", 17, "Ask the room's questions (ROOM_QUESTIONS_ENABLED): get_room_questions reads them; a draft answer goes through answer_raise_faq, so no second tool."),
         ("2026-12-12", 19, "Data room tools (RAISE_ROOM_VIZZY_ENABLED): get_raise_room reads the room without links, room_propose suggests one item's status and note for an admin to confirm."),
         ("2026-12-13", 21, "Application drafts (RAISE_APPLICATIONS_ENABLED): get_raise_application reads an application's questions, answer_raise_application saves answers for the team to check and copy."),
+        ("2026-12-24", 23, "The brand's own skills (BRAND_SKILLS_ENABLED, Work task 59): load_brand_skill reads one skill an admin turned on, read_brand_skill_file one file that came with it, only when its instructions point there; one tool would pull every file in."),
     ],
 }
 

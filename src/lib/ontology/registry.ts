@@ -2757,7 +2757,7 @@ export const ONTOLOGY: readonly OntologyType[] = [
     personal: "none",
     stores: [
       side("work_ship_paths", WORK_SHIP_PATHS, {
-        note: "one document an organisation and repo in each region its tasks are kept in, its id worked out from both, read and written by id only; the places in it are names coding agents gave, read as data",
+        note: "one document an organisation and repo in each region its tasks are kept in, its id worked out from both, written by id and read by id or by the organisation alone; the places in it are names coding agents gave, read as data",
         residencyGap: "a repo used by whole business tasks is kept beside them, in the region of the brand each was added from, and people read it from a session in any of the organisation's brands that has the repo",
       }),
     ],

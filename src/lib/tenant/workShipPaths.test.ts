@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createWorkTask, eraseOrganisationWork } from "./work";
 import { getWorkShipPath, listWorkShipPaths, WORK_SHIP_PATHS, workShipPathId, writeWorkShipPath } from "./workShipPaths";
 import { LOOP_LANE, moveShipLane, readRetroLane, readShipLane, SHIP_LANE_DOC_ID } from "./loopLane";
@@ -9,9 +9,10 @@ import { shipPath } from "@/lib/work/shipPath/path";
 import type { ShipPathDoc, ShipTask } from "@/lib/work/shipPath/types";
 import { aTask, aWrite, NINA, ORG, OTHER_ORG } from "@/lib/work/testing/fixtures";
 
-/** `work_ship_paths` (Work task 63): one document per organisation and repo, by id, beside the tasks it was learned from. */
+/** `work_ship_paths` (Work task 63): one document per organisation and repo, beside the tasks it was learned from. */
 
 const REPO = { provider: "github" as const, repo: "Lumen-Example/notes-app" };
+const SITE = { provider: "github" as const, repo: "lumen-example/site" };
 const DAY = "2026-11-24";
 const NOW = "2026-11-25T12:10:00.000Z";
 let us: FakeFirestore;
@@ -24,6 +25,7 @@ beforeEach(() => {
   [us, eu, asia, control] = [new FakeFirestore(), new FakeFirestore(), new FakeFirestore(), new FakeFirestore()];
   stores = { regionDb: (r) => (r === "eu" ? eu : r === "asia" ? asia : us), controlDb: control };
 });
+afterEach(() => vi.restoreAllMocks());
 
 const tasks: ShipTask[] = ["a", "b"].map((c, i) => ({
   id: `wt_${c.repeat(20)}`,
@@ -91,19 +93,27 @@ describe("a repo's path", () => {
 });
 
 describe("the paths of an organisation's repos", () => {
-  it("are read by id in every region, each repo once", async () => {
+  it("are read in every region, without the tasks' own steps unless asked for, and never another organisation's", async () => {
     await writeWorkShipPath("us", ORG, REPO, () => doc(), stores);
     await writeWorkShipPath("eu", ORG, REPO, () => doc({ region: "eu" }), stores);
-    const { paths, unanswered } = await listWorkShipPaths(ORG, [REPO, { ...REPO, repo: REPO.repo.toUpperCase() }, { provider: "github", repo: "lumen-example/site" }], stores);
-    expect(paths.map((p) => p.region)).toEqual(["us", "eu"]);
+    await writeWorkShipPath("us", ORG, SITE, () => doc({ ...SITE, path: null }), stores);
+    await writeWorkShipPath("us", OTHER_ORG, REPO, () => doc({ organisationId: OTHER_ORG }), stores);
+    const { tasks: _tasks, ...lean } = doc();
+    const { paths, unanswered } = await listWorkShipPaths(ORG, {}, stores);
+    expect(paths.map((p) => [p.region, p.repo]).sort()).toEqual([["eu", REPO.repo], ["us", REPO.repo], ["us", SITE.repo]]);
+    expect(paths.find((p) => p.region === "us" && p.repo === REPO.repo)).toEqual(lean);
     expect(unanswered).toEqual([]);
-    expect(await listWorkShipPaths(ORG, [], stores)).toEqual({ paths: [], unanswered: [] });
+    expect((await listWorkShipPaths(ORG, { tasks: true }, stores)).paths).toContainEqual(doc());
+    expect((await listWorkShipPaths(OTHER_ORG, {}, stores)).paths).toHaveLength(1);
+    await expect(listWorkShipPaths("", {}, stores)).rejects.toThrow(TenantValidationError);
   });
 
-  it("name a region that didn't answer", async () => {
+  it("leave out one that can't be read, and name a region that didn't answer", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     await writeWorkShipPath("us", ORG, REPO, () => doc(), stores);
+    us.seed(WORK_SHIP_PATHS, "wsp_odd", { organisationId: ORG, path: "straight on" });
     const down = { regionDb: (r: string) => (r === "eu" ? failingFirestore(eu, { collections: [WORK_SHIP_PATHS] }) : stores.regionDb(r)) };
-    const { paths, unanswered } = await listWorkShipPaths(ORG, [REPO], down);
+    const { paths, unanswered } = await listWorkShipPaths(ORG, {}, down);
     expect(paths).toHaveLength(1);
     expect(unanswered).toEqual(["eu"]);
   });

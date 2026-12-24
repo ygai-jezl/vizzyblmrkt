@@ -165,6 +165,16 @@ describe("the build gate", () => {
     expect([...dashesIn(said), ...aiTellsIn(said)]).toEqual([]);
   });
 
+  it("names what usually follows a merge once the pull requests merged, in that state only", () => {
+    const merged = { pullRequest: 250, words: "This team's next step, seen on 9 of 11 tasks: a promotion from dev to main. A person merges it." };
+    const say = (g: Gate, m: typeof merged | { pullRequest: null; words: string }) => nextWords(g, { name: () => "Nina", timeZone: "Europe/London", merged: m });
+    const review = gate({ agentCanBuild: true, links: [PLAN2, BUILD1, PR], decisions: [APPROVE_PLAN2, APPROVE_BUILD1] });
+    expect(say(review, merged)).toBe("Pull request 250 is merged. This team's next step, seen on 9 of 11 tasks: a promotion from dev to main. A person merges it. Log what's left.");
+    expect(say(review, { ...merged, pullRequest: null })).toMatch(/^The Log says this task's pull request merged\. This team's next step/);
+    for (const [, input] of cases) if (gate(input).state !== "in_review") expect(nextWords(gate(input), { name: (id) => (id === "u_nina" ? "Nina" : id), timeZone: "Europe/London", merged })).not.toContain("next step, seen on");
+    expect(cases).not.toHaveLength(0);
+  });
+
   it("is open only with the tick, both newest plans approved, and the Build plan saved after the Plan's approval", () => {
     expect(
       gate({

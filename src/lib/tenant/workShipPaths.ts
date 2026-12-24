@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
+import type { z } from "zod";
 import { TenantValidationError } from "./errors";
 import { provisionedRegions, regionStore, type OrganisationStores } from "./organisationConnections";
-import type { DocRefLike, FirestoreLike } from "./types";
+import type { DocRefLike, FirestoreLike, QueryLike } from "./types";
 import type { Region } from "@/lib/types/tenant";
 import { SHIP_LIMITS, ShipPathDocSchema, shipRepoKey, type ShipPathDoc, type ShipRepo } from "@/lib/work/shipPath/types";
 
@@ -11,11 +12,12 @@ import { SHIP_LIMITS, ShipPathDocSchema, shipRepoKey, type ShipPathDoc, type Shi
  * last tasks took and the path worked out from them. Kinds of step, branch names, places, check
  * names, counts and times, with task ids: no titles, no people and no one's words.
  *
- * Read and written by id only, so it needs no index. The id is worked out here from the
- * organisation and the repo, never taken from a request. Written once a day by the run in the
- * scheduled tick (src/lib/work/shipPath/run.ts), and erased with the organisation's Work
- * (eraseOrganisationWork, ./work.ts). When a brand moves to another organisation its paths stay
- * with the one it left, whose people no longer see them once no brand of theirs has the repo.
+ * Written by id, and read by id or by the organisation alone, so it needs no composite index. The
+ * id is worked out here from the organisation and the repo, never taken from a request. Written
+ * once a day by the run in the scheduled tick (src/lib/work/shipPath/run.ts), and erased with the
+ * organisation's Work (eraseOrganisationWork, ./work.ts). When a brand moves to another
+ * organisation its paths stay with the one it left, whose people no longer see them once no brand
+ * of theirs has the repo.
  */
 export const WORK_SHIP_PATHS = "work_ship_paths" as const;
 
@@ -46,19 +48,34 @@ export async function getWorkShipPath(region: Region, organisationId: string, re
   return snap.exists ? parsed(organisationId, snap.data()) : null;
 }
 
+/** The most paths read in a region for one organisation: a path needs delivered tasks, so far fewer repos have one than are connected. */
+export const WORK_SHIP_PATHS_READ = 50;
+/** What a path's readers load of it: everything but its tasks' own steps, by far its largest part. */
+const LEAN_FIELDS = Object.keys(ShipPathDocSchema.shape).filter((f) => f !== "tasks");
+const LeanSchema = ShipPathDocSchema.partial({ tasks: true });
+/** A path as its readers load it: its tasks' own steps only when asked for. */
+export type WorkShipPathRead = z.infer<typeof LeanSchema>;
+
 /**
- * These repos' paths in every provisioned region: an organisation has no region, and a repo used
- * by brands in two has a document in each. Names the regions that didn't answer, so silence is
- * never read as a repo with no path.
+ * An organisation's paths in every provisioned region: an organisation has no region, and a repo
+ * its brands use from two has a document in each. The caller shows only the repos of the brands its
+ * person sees. Names the regions that didn't answer, so silence is never read as no path.
  */
-export async function listWorkShipPaths(organisationId: string, repos: readonly ShipRepo[], stores: OrganisationStores = {}): Promise<{ paths: ShipPathDoc[]; unanswered: Region[] }> {
-  const wanted = [...new Map(repos.map((r) => [shipRepoKey(r), r])).values()];
-  if (wanted.length === 0) return { paths: [], unanswered: [] };
+export async function listWorkShipPaths(organisationId: string, opts: { tasks?: boolean } = {}, stores: OrganisationStores = {}): Promise<{ paths: WorkShipPathRead[]; unanswered: Region[] }> {
+  if (!organisationId.startsWith("org_")) throw new TenantValidationError("bad_work:organisationId");
   const read = await Promise.all(
     provisionedRegions().map(async (region) => {
       try {
-        const docs = await Promise.all(wanted.map((r) => getWorkShipPath(region, organisationId, r, stores)));
-        return { region, docs: docs.filter((d): d is ShipPathDoc => d !== null) };
+        let q: QueryLike = regionStore(region, stores).collection(WORK_SHIP_PATHS).where("organisationId", "==", organisationId).limit(WORK_SHIP_PATHS_READ);
+        if (!opts.tasks && q.select) q = q.select(...LEAN_FIELDS);
+        const snap = await q.get();
+        return {
+          region,
+          docs: snap.docs.flatMap((d) => {
+            const p = LeanSchema.safeParse(d.data());
+            return p.success ? [p.data] : [];
+          }),
+        };
       } catch (err) {
         console.warn(`[work] reading how ${organisationId} ships in ${region} failed:`, err instanceof Error ? err.message.slice(0, 200) : "unknown");
         return { region, docs: null };

@@ -1,5 +1,7 @@
+import { shipPath } from "../shipPath/path";
 import { withPulls, type ShipPull } from "../shipPath/promotions";
-import type { ShipFact, ShipPath, ShipTask } from "../shipPath/types";
+import type { ShipFact, ShipPath, ShipPathDoc, ShipTask } from "../shipPath/types";
+import { ORG } from "./fixtures";
 
 /**
  * Made-up steps for How you ship's tests (Work task 63): a notes app whose dev branch is carried on
@@ -52,4 +54,24 @@ export function notesApp(): { tasks: ShipTask[]; pulls: ShipPull[] } {
     tasks.push(task(n, facts, [1, 3, 5, 7].includes(n)));
   }
   return { tasks: tasks.map((t) => withPulls(t, pulls)), pulls };
+}
+
+/** The notes app's path as the daily run keeps it for Lumen, worked out just after its last merge. */
+export function storedPath(over: Partial<ShipPathDoc> = {}): ShipPathDoc {
+  const { tasks } = notesApp();
+  const seen = at(130);
+  return {
+    organisationId: ORG,
+    region: "us",
+    provider: "github",
+    repo: SHIP_REPO.repo.toLowerCase(),
+    tasks,
+    checks: [],
+    path: shipPath(tasks),
+    pathAt: seen,
+    foldedDay: "2026-11-06",
+    github: { readAt: seen, why: null, triedAt: seen },
+    updatedAt: seen,
+    ...over,
+  };
 }

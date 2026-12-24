@@ -6,6 +6,7 @@ import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { shapeRecordingFirestore } from "@/lib/tenant/testing/queryShape";
 import { refusingAggregates } from "@/lib/tenant/testing/refusingAggregates";
 import { countWorkLog, listDueWorkDeliveries, listWorkPlans, pageWorkLogSteps } from "@/lib/tenant/work";
+import { listWorkShipPaths } from "@/lib/tenant/workShipPaths";
 import { countWorkSessionsOfKey, countWorkSessionsStarted, listUnlinkedWorkSessions, listWorkSessionNotes, listWorkSessionsOfKey, listWorkSessionsOfTask, sumWorkTranscriptBytes } from "@/lib/tenant/workSessions";
 import { listOpenAgentActionsFrom } from "@/lib/ontology/agentActions";
 import { hasLiveWorkKeyIn } from "@/lib/tenant/workKeys";
@@ -200,6 +201,14 @@ describe("K's counts and plan reads", () => {
       expect(equalityOnly(ops.filter((o) => !o.startsWith("select ")))).toBe(true);
     }
     expect(FILE.fieldOverrides.some((o) => o.collectionGroup === "work_log" && (o.fieldPath === "day" || o.fieldPath === "kind"))).toBe(false);
+  });
+
+  it("read an organisation's learned paths by the organisation alone (Work task 63)", async () => {
+    const ops: string[] = [];
+    await listWorkShipPaths(ORG, {}, { regionDb: () => shapeRecordingFirestore(new FakeFirestore(), ops) });
+    expect(new Set(ops.filter((o) => o.startsWith("where")))).toEqual(new Set(["where organisationId =="]));
+    expect(equalityOnly(ops.filter((o) => !o.startsWith("select ")))).toBe(true);
+    expect(FILE.fieldOverrides.some((o) => o.collectionGroup === "work_ship_paths" && o.fieldPath === "organisationId")).toBe(false);
   });
 
   it("read what coding agents have waiting, for the limit, with equality alone (Work task 41)", async () => {

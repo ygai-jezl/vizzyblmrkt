@@ -30,6 +30,8 @@ import { waitingAgentDrafts, waitingAgentSuggestions } from "./waiting";
 import { AGENT_SUGGESTION_WAITING, agentSuggestionWaitsFor, changeWords, entryShipWords, ENTRY_STATE_LABEL, WORK_COPY, whenWords, type KeyWho } from "./screenWords";
 import { checkLineOf, countShownChecks, gateFor, listTasks, planStates, readyTasks, taskPage, writeOf, type WorkTaskView } from "./service";
 import { readStage, stageLabel, COMPANY_STAGES } from "./stages";
+import { shipPathsFor } from "./shipPath/read";
+import { SHIP_AGENT_NOTE, shipMoreLine, shipPathLine } from "./shipPath/words";
 import { openRoundOf, proposeWorkSuggestion } from "./suggestions";
 import {
   ENTRY_STATES,
@@ -78,6 +80,9 @@ import { opensSession } from "./sessions/who";
  *   left out of get_task unless asked for, and then comes quoted. Every answer carries the note.
  * - While the delivery line is on (ADR-0038), list_tasks and get_task say where a task's pull
  *   requests are in `delivery`, and quote each one's title by GitHub.
+ * - While Work learns how each repo ships (WORK_SHIP_PATH_ENABLED), get_task's `next` names what
+ *   usually follows a merge and who takes it, and whoami says each repo's whole path in a line.
+ *   Both inform: neither is an OK to take a step.
  * - Caps (plan section 5): list reads 60 an hour a key and 120 an organisation; writes 10 a minute
  *   and 120 an hour a key; a day, a key, 100 log entries, 20 suggestions, 20 decision drafts and 40
  *   plan versions; 10 suggestions and 10 drafted decisions from coding agents waiting a brand.
@@ -251,7 +256,22 @@ async function whoami(call: KeyToolCall): Promise<KeyToolAnswer> {
     loops: KEY_CAN.loops,
     sessions: keySessionWords(key, call.sessionState ?? { ok: true, session: null, ambiguous: false }, access),
     transcripts: await keyTranscriptWords(call, access),
+    ...(await shipsWords(call)),
   });
+}
+
+/** Repos whoami says the whole path of. */
+const WHOAMI_SHIPS = 3;
+
+/**
+ * How the repos this key sees ship, for whoami (WORK_SHIP_PATH_ENABLED): each one's whole path in a
+ * line, its own brand's first, and that it is never an OK. Left out while none is learned.
+ */
+async function shipsWords(call: KeyToolCall): Promise<{ ships?: { paths: string[]; note: string } }> {
+  const { ships } = await shipPathsFor(call.scope, call.deps).catch(() => ({ ships: [] }));
+  if (!ships.length) return {};
+  const more = ships.length - WHOAMI_SHIPS;
+  return { ships: { paths: [...ships.slice(0, WHOAMI_SHIPS).map(shipPathLine), ...(more > 0 ? [shipMoreLine(more)] : [])], note: SHIP_AGENT_NOTE } };
 }
 
 /** What whoami says about this key's transcripts: none while it may not write back, as it records no sessions then. */

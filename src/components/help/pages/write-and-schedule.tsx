@@ -2,7 +2,8 @@ import { H1, H2, Lead, P } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps, Warning } from "@/components/help/blocks";
 import { isBrandNotesQuestionsUiEnabled, isBrandNotesRestUiEnabled, isBrandNotesUiEnabled } from "@/lib/brandNotes/flags";
 import { isSiteSignupsEnabled } from "@/lib/waitlist/siteFlags";
-import { isBlogAiSummaryUiEnabled, isBlogCitableEnabled } from "@/lib/content/blog/flags";
+import { isBlogAiSummaryUiEnabled, isBlogBarEnabled, isBlogCitableEnabled } from "@/lib/content/blog/flags";
+import { BAR_TITLE } from "@/lib/competitors/barView";
 import {
   isEditModeEnabled,
   isEditModeLearningFollowsVizzyEnabled,
@@ -162,6 +163,15 @@ export default function WriteAndScheduleHelp({ connectorSignals = isConnectorSig
           says how many of their points the article covers, such as <strong>You cover 6 of 8 of their points</strong>, with ✓
           beside each point covered and ○ beside each one missing. An article of theirs read before we kept points shows its
           headings instead, for you only: the writer never sees them.
+        </P>
+      ) : null}
+      {isBlogBarEnabled() ? (
+        <P>
+          Above it, <strong>{BAR_TITLE}</strong> says how deep their articles on the question go, such as{" "}
+          <strong>5 to 7 sections, 1,100 to 1,600 words</strong>, what they argue, and what evidence they use, all in our own
+          words with no figures or names. The writer is told to go at least as deep where your reader needs it and to back what
+          it says with stronger evidence from your own proof. It never states their counts. When research can&apos;t work it out
+          in time, the brief has no bar and the article is written as before.
         </P>
       ) : null}
       {isPublisherSourcesEnabled() ? (

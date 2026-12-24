@@ -2,9 +2,10 @@ import { collectDays as cloudflareCollect, zoneDaily, zoneProbe, zones } from ".
 import { collectDays as googleAnalyticsCollect, properties, propertyCheck, runReport } from "./googleAnalytics";
 import { aboutCheck } from "./googleDrive";
 import { collectDays as searchConsoleCollect, searchAnalytics, siteCheck, sites } from "./searchConsole";
+import { mcpFind } from "../mcp/find";
 import { mcpAccounts, mcpCollect, mcpLive, mcpLiveMany, mcpVerify } from "../mcp/hooks";
 import { MCP_HOOKS } from "../manifest";
-import type { AccountsHook, CollectHook, LiveHook, LiveManyHook, VerifyHook } from "./types";
+import type { AccountsHook, CollectHook, FindHook, LiveHook, LiveManyHook, VerifyHook } from "./types";
 
 /**
  * Connector code by hook id: the only code a connector adds beside its manifest. A manifest names
@@ -37,6 +38,11 @@ export const ACCOUNT_HOOKS: Readonly<Record<string, AccountsHook>> = {
   "searchConsole.sites": sites,
   "googleAnalytics.properties": properties,
   [MCP_HOOKS.accounts]: mcpAccounts,
+};
+
+/** Asks a connector that finds investors for firms (ADR-0051): the one MCP engine runs every one of them. */
+export const FIND_HOOKS: Readonly<Record<string, FindHook>> = {
+  [MCP_HOOKS.find]: mcpFind,
 };
 
 /** Each connector's daily collect (Connectors 2, ADR-0012): the days it keeps, read as a system job. */

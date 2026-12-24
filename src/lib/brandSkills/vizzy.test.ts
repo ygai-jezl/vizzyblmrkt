@@ -3,7 +3,6 @@ import type { SkillFileStore } from "@/lib/tenant/brandSkillStore";
 import { forTenant } from "@/lib/tenant";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
-import { BRAND_SKILL_USE_DAYS } from "@/lib/types/brandSkill";
 
 const plans = vi.hoisted(() => ({ brandCanUse: vi.fn(async (_ctx: unknown, _feature: string, _load: (id: string) => Promise<unknown>) => true) }));
 vi.mock("@/lib/plans/brandAccess", () => plans);
@@ -211,7 +210,8 @@ describe("which skills an answer used", () => {
     const row = (await forTenant(A, db).brandSkillUses.getById(used[0]!.useId!))!;
     expect(row).toMatchObject({ tenantId: "ten_A", skillId: id, version: 1, ms: 1200, tokens: 900, notForThis: false });
     expect(JSON.stringify(row)).not.toMatch(/Restock|usr_/);
-    expect(new Date(row.ttlAt as Date).getTime() - now.getTime()).toBe(BRAND_SKILL_USE_DAYS * 86_400_000);
+    // No end date, so no time to live can take it (ADR-0050).
+    expect(row).not.toHaveProperty("ttlAt");
   });
 
   it("takes Not for this only within the brand and on that skill", async () => {

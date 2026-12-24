@@ -46,7 +46,7 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 - Vizzy and its four helpers see the name and "use when" of the skills that are on, and read one whole with a tool, at most two in a reply. The app gives out only the version that is on, never a draft, a script or a character nobody can see, and takes the brand from the signed token. What the person asks comes first; a skill adds no tool and skips no confirmation, because those are checked in code, not in the prompt.
 - When the skills can't be read the chat carries on, and Vizzy is told so it can say so.
-- The line under an answer names a skill from our own record of what was loaded, never from the reply. Each use keeps the skill, its version, time and tokens for 180 days, with no words and no person.
+- The line under an answer names a skill from our own record of what was loaded, never from the reply. Each use keeps the skill, its version, time and tokens, with no words and no person. Uses have no end date for now: they are what the testing lab will read, so how long to keep them is decided with it.
 
 **Consequences.** Brands can write, bring in, adapt, turn on and export skills, and Vizzy follows them, all behind `BRAND_SKILLS_ENABLED`. The app's own writers (articles, posts, journeys, pages, decks) don't read skills yet. A chat that already read a skill keeps its words after it is turned off, so the page says to start a new one.
 

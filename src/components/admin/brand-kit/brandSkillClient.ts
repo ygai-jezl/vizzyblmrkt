@@ -4,7 +4,7 @@ import { BRAND_SKILL_LIMITS } from "@/lib/types/brandSkill";
 
 export const SKILLS_API = "/api/admin/brand-kit/skills";
 
-type Sent<T> = { ok: true; data: T } | { ok: false; message: string };
+type Sent<T> = { ok: true; data: T } | { ok: false; message: string; error?: string };
 
 export const sendSkill = <T>(path: string, method: string, body?: unknown): Promise<Sent<T>> =>
   call<T>(path, { method, headers: body === undefined ? undefined : { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -16,7 +16,7 @@ async function call<T>(path: string, init: RequestInit): Promise<Sent<T>> {
   try {
     const res = await fetch(`${SKILLS_API}${path}`, init);
     const data = ((await res.json().catch(() => null)) ?? {}) as T & { error?: string };
-    return res.ok ? { ok: true, data } : { ok: false, message: skillProblem(data.error) };
+    return res.ok ? { ok: true, data } : { ok: false, message: skillProblem(data.error), error: data.error };
   } catch {
     return { ok: false, message: skillProblem(undefined) };
   }

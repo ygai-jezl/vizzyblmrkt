@@ -70,6 +70,7 @@ export async function adaptSkill(ctx: TenantContext, id: string, version: number
   const [skill, row] = await Promise.all([getSkill(ctx, id, deps), getVersion(ctx, id, version, deps)]);
   if (!skill || !row) return { ok: false, status: 404, error: "not_found" };
   if (skill.newest.version !== version) return { ok: false, status: 409, error: "newer_version" };
+  if (skill.removing) return { ok: false, status: 409, error: "being_removed" };
   const day = (deps.now?.() ?? new Date()).toISOString().slice(0, 10);
   if (!(await takeSkillAdapt(ctx.tenantId, day, BRAND_SKILL_LIMITS.ADAPTS_A_DAY, deps.db))) return { ok: false, status: 429, error: "adapts_used" };
 

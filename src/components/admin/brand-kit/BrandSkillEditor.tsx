@@ -126,6 +126,8 @@ export function BrandSkillEditor({
       return router.refresh();
     }
     setBusy(false);
+    // It is off by now, whatever became of its files.
+    if (r.error === "not_removed") setSkill({ ...skill, on: null, waiting: false, removing: true });
     setMessage({ text: r.message, bad: true });
   }
 

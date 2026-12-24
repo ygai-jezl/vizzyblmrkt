@@ -38,9 +38,12 @@ export function textOf(bytes: Buffer): string | null {
 // Only the three real flags: any other run of tag characters is text a person can't see. Variation
 // selectors past the first sixteen, and long runs of joiners or selectors, can spell words out too.
 const FLAG = /\u{1F3F4}\u{E0067}\u{E0062}(?:\u{E0065}\u{E006E}\u{E0067}|\u{E0073}\u{E0063}\u{E0074}|\u{E0077}\u{E006C}\u{E0073})\u{E007F}/gu;
-const HIDDEN = /[\u00AD\u200B\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]|(?:[\u200C-\u200F]|[\uFE00-\uFE0F]){3,}/gu;
+const HIDDEN = /[\u00AD\u115F\u180E\u200B\u202A-\u202E\u2060-\u206F\u3164\uFEFF\uFFF9-\uFFFB\u{1D173}-\u{1D17A}\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]/gu;
+// Ordinary alone or in a pair, never in a long run. Looked for once the rest are out, so one of
+// those can't sit between them and hide the run.
+const HIDDEN_RUN = /(?:\u034F|[\u200C-\u200F]|[\uFE00-\uFE0F]){3,}/gu;
 
-const hasHidden = (line: string) => line.replace(FLAG, "").search(HIDDEN) >= 0;
+const hasHidden = (line: string) => withoutHidden(line) !== line;
 
 /** The text without characters nobody sees: what any model is given. */
 export function withoutHidden(text: string): string {
@@ -48,6 +51,7 @@ export function withoutHidden(text: string): string {
   return text
     .replace(FLAG, (f) => `\uE000${flags.push(f) - 1}\uE001`)
     .replace(HIDDEN, "")
+    .replace(HIDDEN_RUN, "")
     .replace(/\uE000(\d+)\uE001/g, (whole, i: string) => flags[Number(i)] ?? whole);
 }
 

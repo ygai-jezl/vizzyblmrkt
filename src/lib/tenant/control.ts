@@ -764,6 +764,21 @@ export async function setTenantDeckLook(
 }
 
 /**
+ * Not for us on the investor board's suggestion to connect a tool that finds investors: hidden for
+ * the whole brand from now on, with who pressed it (a user id, never an address) and when.
+ */
+export async function hideRaiseFindSuggestion(
+  id: string,
+  by: string,
+  db: FirestoreLike = getDb() as unknown as FirestoreLike,
+  now: Date = new Date(),
+): Promise<void> {
+  if (!by || by.length > 128 || by.includes("@")) throw new Error("invalid_user");
+  const at = now.toISOString();
+  await db.collection("tenants").doc(id).update({ raiseFindHidden: { by, at }, updatedAt: at });
+}
+
+/**
  * The brand's look (Brand › Look, SITES_LOOKS_ENABLED): top-level `look` with its key, who set it
  * and when. A deck look (Clean, Bold, Dark or Paper) also becomes where new decks start
  * (`raiseDeckLook`) in the same write, so decks read what they always read; Showcase and Friendly

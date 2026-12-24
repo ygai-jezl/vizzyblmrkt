@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { createRaiseDoc, readRaiseDoc } from "./store";
-import { SCRIPT_BANDS, deckForScript, scriptFromAnswer, scriptNounOf, scriptPrompt, scriptWords, sentencesOf, wordFigures, writeScript, type ScriptDeps } from "./scripts";
+import { sentencesOf } from "./language";
+import { SCRIPT_BANDS, deckForScript, scriptFromAnswer, scriptNounOf, scriptPrompt, scriptWords, wordFigures, writeScript, type ScriptDeps } from "./scripts";
 import { renderText } from "./text";
 import { ACME, FERNHILL, NOW, block, slide } from "./testing/fixtures";
 import type { RaiseDoc, Slide } from "./types";

@@ -884,6 +884,10 @@ export const PLAN_APPROVAL_OPTIONS = [
   { id: "c", label: "Not now" },
 ] as const satisfies ReadonlyArray<{ id: DecisionOptionId; label: string }>;
 
+/** Why a person approved a plan, in one tap (WORK_SIGNALS_ENABLED): always optional, and only on Approve. */
+export const APPROVE_REASONS = ["as_written", "after_chat", "good_enough"] as const;
+export type ApproveReason = (typeof APPROVE_REASONS)[number];
+
 /**
  * A plan approval's question, in any case or spacing: nobody drafts or recommends one. Read in
  * time that grows with its length only: anything longer than a question may be is not one, and
@@ -930,6 +934,8 @@ export const DecisionSchema = z
     plan: z
       .object({ url: PlanUrlSchema.optional(), planId: WorkPlanIdSchema.optional(), version: oneLine(WORK_LIMITS.planVersion).min(1).optional(), step: z.enum(PLAN_STEPS).optional() })
       .nullable(),
+    /** On a plan approved: why, when the person said (WORK_SIGNALS_ENABLED). Missing means they skipped it, or weren't asked. */
+    approveReason: z.enum(APPROVE_REASONS).optional(),
   })
   .superRefine((d, c) => {
     const issue = (path: string, message: string) => c.addIssue({ code: "custom", path: [path], message });
@@ -938,6 +944,7 @@ export const DecisionSchema = z
     if (d.recommended && !ids.has(d.recommended.option)) issue("recommended", "the recommended pick is one of the options");
     if (d.chosen && !ids.has(d.chosen.option)) issue("chosen", "the choice is one of the options");
     if (d.agreed !== agreedOf(d)) issue("agreed", "agreed is worked out from the pick and the choice");
+    if (d.approveReason && !(d.plan && d.chosen?.option === "a")) issue("approveReason", "a reason to approve goes only with a plan approved");
     if (d.plan) {
       if ((d.plan.url === undefined) === (d.plan.planId === undefined)) issue("plan", "a plan approval names an outside page or a version kept in Work, never both");
       if (d.plan.planId !== undefined && d.plan.version === undefined) issue("plan", "a kept version's approval names its version");

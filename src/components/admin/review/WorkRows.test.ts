@@ -236,6 +236,31 @@ describe("a plan a coding agent asked about", () => {
   });
 });
 
+describe("why a plan is approved, on its card (WORK_SIGNALS_ENABLED)", () => {
+  const asking = (item: Item<"plan_ask">): Item<"plan_ask"> => ({ ...item, work: { ...item.work, askWhy: true } });
+
+  it("offers the reasons and a note, says what a skip costs, and never holds Approve back", () => {
+    const html = draw(WorkPlanAskRowView, askProps(asking(shortAsk)));
+    expect(controlsIn(html)).toEqual([
+      { text: "As written", disabled: false },
+      { text: "After changes in chat", disabled: false },
+      { text: "Good enough to start", disabled: false },
+      { text: "Not now", disabled: false },
+      { text: "Change it", disabled: false },
+      { text: "Approve", disabled: false },
+    ]);
+    expect(html).toContain("Or say it in a note");
+    expect(html).toContain("Optional. Without a reason, Work can&#x27;t learn what made this plan right.");
+  });
+
+  it("shows only where Approve does: not on a long plan's card, nor while asking what should change, nor with the switch off", () => {
+    for (const html of [draw(WorkPlanAskRowView, askProps(asking(longAsk))), draw(WorkPlanAskRowView, askProps(asking(shortAsk), { changing: true })), draw(WorkPlanAskRowView, askProps(shortAsk))]) {
+      expect(html).not.toContain("As written");
+      expect(html).not.toContain("Optional. Without a reason");
+    }
+  });
+});
+
 describe("a decision a coding agent drafted", () => {
   it("shows its pick and why, the options to choose from, Dismiss and Open", () => {
     const html = draw(WorkAgentDraftRowView, { item: draft, busy: null, error: null, onChoose: () => {}, onDismiss: () => {} });

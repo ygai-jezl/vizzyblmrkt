@@ -3,6 +3,7 @@ import { MEANINGS, type MeaningKey } from "@/lib/metrics/meanings";
 import { AgentActionIdSchema } from "@/lib/types/agentAction";
 import { COMPANY_STAGE_IDS } from "./stages";
 import {
+  APPROVE_REASONS,
   ClippingSchema,
   DaySchema,
   DECISION_OPTION_IDS,
@@ -247,8 +248,11 @@ export const DecisionBodySchema = z
      * the server, never from here, and a draft is never a plan approval.
      */
     draft: DraftRefSchema.optional(),
+    /** Why the person approves the plan (WORK_SIGNALS_ENABLED): optional, and only with a plan and Approve. */
+    approveReason: z.enum(APPROVE_REASONS).optional(),
   })
   .strict()
+  .refine((b) => b.approveReason === undefined || (b.plan !== undefined && b.chosen === "a"), { message: "a reason to approve goes only with Approve on a plan", path: ["approveReason"] })
   .refine((b) => b.plan !== undefined || b.draft !== undefined || (b.question !== undefined && b.options !== undefined), { message: "a decision has a question and 2 to 4 options", path: ["question"] })
   .refine((b) => b.draft === undefined || (b.plan === undefined && b.question === undefined && b.options === undefined), {
     message: "a drafted decision takes its question and options from the draft, and is never a plan approval",

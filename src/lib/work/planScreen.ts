@@ -1,5 +1,6 @@
 import { namesFor } from "./agentApi";
 import { planLinkStates, versionWords } from "./buildGate";
+import { isWorkSignalsEnabled } from "./flags";
 import { agentKeyIds, keyWhoOf } from "./keys/names";
 import { readPlan } from "./plans";
 import { decidedLine, linkHost, newestLine, PLAN_PAGE_COPY, planHref, planPageHref, priorChoiceLine, removedLine, writtenLine } from "./planView";
@@ -56,6 +57,8 @@ export interface PlanScreen {
   /** Admins and owners may remove a kept version's text. */
   canRemove: boolean;
   planId: string | null;
+  /** Approve asks why, optionally (WORK_SIGNALS_ENABLED). Missing while the switch is off. */
+  askWhy?: true;
 }
 
 export type PlanScreenResult = { ok: true; screen: PlanScreen } | { ok: false; why: "not_found" };
@@ -124,9 +127,9 @@ export async function planScreen(scope: WorkScope, input: { ref: number; step: P
       stateLabel: PLAN_STATE_LABEL[p.state?.state ?? "not_approved_yet"],
       text: p.plan && !p.plan.removed ? p.plan.text : null,
       removed: p.plan?.removed ? removedLine(person(p.plan.removed.by), dayOf(p.plan.removed.at, tz)) : null,
-      prior: prev && prevState ? priorChoiceLine({ version: prev.n, option: prevState.option, who: person(prevState.by), why: prevState.why }) : null,
+      prior: prev && prevState ? priorChoiceLine({ version: prev.n, option: prevState.option, who: person(prevState.by), why: prevState.why, ...(prevState.approveReason ? { approveReason: prevState.approveReason } : {}) }) : null,
       decided: decided
-        ? decidedLine({ option: decided.option, who: person(decided.by), whoStart: personStart(decided.by), day: dayOf(decided.at, tz), time: timeOf(decided.at, tz), why: decided.why })
+        ? decidedLine({ option: decided.option, who: person(decided.by), whoStart: personStart(decided.by), day: dayOf(decided.at, tz), time: timeOf(decided.at, tz), why: decided.why, ...(decided.approveReason ? { approveReason: decided.approveReason } : {}) })
         : null,
       newest: !p.newest && newestChip ? { line: newestLine(newestChip.label), href: newestChip.href } : null,
       outside: outsideUrl ? { url: planHref(outsideUrl), host, line: WORK_COPY.planOutside } : null,
@@ -134,6 +137,7 @@ export async function planScreen(scope: WorkScope, input: { ref: number; step: P
       approves: !onTask ? null : kept ? { planId: p.plan!.id, version: String(p.plan!.n) } : outsideUrl ? { url: outsideUrl, ...(p.link?.version ? { version: p.link.version } : {}), ...(p.link?.step ? { step: p.link.step } : {}) } : null,
       canRemove: kept && scope.canDelete && p.plan!.removed === null,
       planId: p.plan?.id ?? null,
+      ...(isWorkSignalsEnabled() ? { askWhy: true as const } : {}),
     },
   };
 }

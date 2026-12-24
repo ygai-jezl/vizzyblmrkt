@@ -63,7 +63,7 @@ async function keptPlans(scope: WorkScope, page: WorkTaskPage, names: Readonly<R
       const chosen = page.decisions.filter((d) => d.decision.plan?.planId === before && d.decision.chosen).sort(decisionOrder);
       const last = chosen[chosen.length - 1];
       if (last?.decision.chosen && last.decision.chosen.option !== "d") {
-        prior = priorChoiceLine({ version: plan.n - 1, option: last.decision.chosen.option, who: whoInline({ kind: "person", id: last.decision.chosen.by }, scope.userId, names), why: last.decision.why });
+        prior = priorChoiceLine({ version: plan.n - 1, option: last.decision.chosen.option, who: whoInline({ kind: "person", id: last.decision.chosen.by }, scope.userId, names), why: last.decision.why, ...(last.decision.approveReason ? { approveReason: last.decision.approveReason } : {}) });
       }
     }
     out[id] = { lines: plan?.lines ?? null, prior, title: plan ? `${plan.title}, version ${plan.n}` : null, href: plan ? planPageHref(t.ref, plan.step, plan.n) : null };

@@ -1,12 +1,12 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WORK_LOG } from "@/lib/tenant";
 import { addTask, editTask, recordDecision, taskPage } from "./service";
-import type { DecisionBody } from "./inputs";
+import { DecisionBodySchema, type DecisionBody } from "./inputs";
 import type { WorkResult } from "./result";
 import { makeWorld, PEOPLE, type World } from "./testing/world";
 import { LUMEN_EU, LUMEN_US, NINA, SAM } from "./testing/fixtures";
 import type { TenantContext } from "@/lib/tenant/types";
-import type { TypedLink, WorkLogRow, WorkLogRowOf, WorkTask } from "./types";
+import { DecisionSchema, type TypedLink, type WorkLogRow, type WorkLogRowOf, type WorkTask } from "./types";
 
 let w: World;
 let t: WorkTask;
@@ -145,5 +145,44 @@ describe("approving a plan", () => {
     // The old approval stays in place.
     expect(page.decisions.map((d) => d.decision.plan?.version)).toEqual(["v1"]);
     expect(value(await decide({ plan: { url: PLAN_URL, version: "v2" }, chosen: "c" })).plans[0]!.state).toBe("not_now");
+  });
+});
+
+describe("why a plan was approved (WORK_SIGNALS_ENABLED)", () => {
+  const v1 = { url: PLAN_URL, version: "v1" };
+  beforeEach(() => {
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("WORK_SIGNALS_ENABLED", "true");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("is kept with Approve, with a note or without", async () => {
+    const r = value(await decide({ plan: v1, chosen: "a", approveReason: "after_chat", why: "The tables line" }));
+    expect(r.row.decision).toMatchObject({ chosen: { option: "a" }, why: "The tables line", approveReason: "after_chat", recommended: null, agreed: null });
+    expect(r.plans[0]!.decided).toMatchObject({ option: "a", approveReason: "after_chat" });
+  });
+
+  it("can be skipped: the plan is approved all the same, and nothing is stored in its place", async () => {
+    const r = value(await decide({ plan: v1, chosen: "a" }));
+    expect(r.plans[0]!.state).toBe("approved");
+    expect(r.row.decision).not.toHaveProperty("approveReason");
+    expect(r.plans[0]!.decided).not.toHaveProperty("approveReason");
+  });
+
+  it("goes only with Approve on a plan, in the request and in the stored row", async () => {
+    const body = { ref: 1, plan: v1, approveReason: "as_written" };
+    expect(DecisionBodySchema.safeParse({ ...body, chosen: "a" }).success).toBe(true);
+    for (const chosen of ["b", "c", undefined]) expect(DecisionBodySchema.safeParse({ ...body, chosen }).success, String(chosen)).toBe(false);
+    expect(DecisionBodySchema.safeParse({ ref: 1, question: "Which?", options: ["A", "B"], chosen: "a", approveReason: "as_written" }).success).toBe(false);
+    expect(DecisionBodySchema.safeParse({ ...body, chosen: "a", approveReason: "because" }).success).toBe(false);
+    const row = value(await decide({ plan: v1, chosen: "b", why: "Smaller" })).row.decision;
+    expect(DecisionSchema.safeParse(row).success).toBe(true);
+    expect(DecisionSchema.safeParse({ ...row, approveReason: "as_written" }).success).toBe(false);
+  });
+
+  it("is refused with the switch off, and nothing is recorded", async () => {
+    vi.stubEnv("WORK_SIGNALS_ENABLED", "");
+    expect(await decide({ plan: v1, chosen: "a", approveReason: "as_written" })).toMatchObject({ ok: false, status: 400, error: "invalid_input" });
+    expect(w.us.dump(WORK_LOG).filter((x) => x.kind === "decision")).toEqual([]);
   });
 });

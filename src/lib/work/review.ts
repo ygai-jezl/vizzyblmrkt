@@ -10,7 +10,7 @@ import { LOOPS_SECTION_HREF } from "./retroView";
 import { namesFor } from "./agentApi";
 import { planLinkStates, versionWords, type PlanLinkState } from "./buildGate";
 import { decisionDraftHref, type DecisionDraft } from "./draft";
-import { isWorkKeysEnabled } from "./flags";
+import { isWorkKeysEnabled, isWorkSignalsEnabled } from "./flags";
 import { keyWhoOf } from "./keys/names";
 import { isExpiringWorkKey, isLiveWorkKey, isSignInConnection, recordsSessions, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL, type WorkKey } from "./keys/types";
 import { antigravityHookLine, hookAlertDetail, hookAlertTitle, hookUpdateLine } from "./sessions/transcriptWords";
@@ -267,7 +267,7 @@ export function workPlanAskItem(o: { task: Pick<WorkTask, "id" | "ref" | "title"
     detail,
     href: readHref,
     action: WORK_REVIEW_COPY.readThePlan,
-    work: { kind: "plan_ask", ref: task.ref, step, version, approves, text, readHref },
+    work: { kind: "plan_ask", ref: task.ref, step, version, approves, text, readHref, ...(isWorkSignalsEnabled() ? { askWhy: true as const } : {}) },
   };
 }
 

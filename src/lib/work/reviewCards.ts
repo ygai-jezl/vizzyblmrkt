@@ -70,6 +70,8 @@ export type WorkReviewPayload =
       text: string | null;
       /** The plan page, at this version. */
       readHref: string;
+      /** Approve asks why, optionally (WORK_SIGNALS_ENABLED). Missing while the switch is off. */
+      askWhy?: true;
     }
   | {
       /** A decision a coding agent drafted: its question, options and pick come from the stored draft. */

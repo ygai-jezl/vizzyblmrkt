@@ -32,7 +32,7 @@ import { readStage, stageLabel } from "./stages";
 import { openRoundOf, roundAfter, proposeWorkSuggestion } from "./suggestions";
 import { actionKeyOf, FROM_MAX, seesAgentItem, suggestedMeasureText, suggestionOf, WORK_SUGGEST_ACTION, type SuggestedTask } from "./suggestion";
 import { isPlanApprovalQuestion, MEASURE_KINDS, PLAN_APPROVAL_OPTIONS, PLAN_STEP_LABEL, PLAN_STEPS, WORK_LIMITS, WORK_STATUSES, type MeasureKind, type PlanStep, type TypedLink, type WorkLogRow, type WorkLogRowOf, type WorkTask, type WorkWho } from "./types";
-import { dayOf, PLAN_STATE_LABEL, WORK_MESSAGES, WORK_STATUS_LABEL } from "./words";
+import { choiceTail, dayOf, PLAN_STATE_LABEL, WORK_MESSAGES, WORK_STATUS_LABEL } from "./words";
 
 /**
  * For Vizzy's Work tools (/api/agent/work, WORK_VIZZY_ENABLED, which needs WORK_ENABLED):
@@ -464,7 +464,7 @@ async function planOf(scope: WorkScope, ref: number, query: GetWorkQuery, base: 
     newest: p.newest,
     by: by ? writerWords(by, names, keys) : null,
     state: p.state ? (p.state.asked && !p.state.decided ? "Waiting for a person's OK" : PLAN_STATE_LABEL[p.state.state]) : null,
-    decided: decided ? `${nameIn(names)(decided.by)} chose ${PLAN_APPROVAL_OPTIONS.find((x) => x.id === decided.option)!.label} on ${dayOf(decided.at, tz)}${decided.why ? `: “${decided.why}”` : "."}` : null,
+    decided: decided ? `${nameIn(names)(decided.by)} chose ${PLAN_APPROVAL_OPTIONS.find((x) => x.id === decided.option)!.label} on ${dayOf(decided.at, tz)}${choiceTail(decided)}` : null,
     link: `/admin/work/${ref}`,
   };
   if (!p.plan) return { status: 200, body: { ...head, kept: WORK_COPY.planOutside, url: p.link?.url ?? null } };

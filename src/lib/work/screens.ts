@@ -9,7 +9,7 @@ import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
 import { isUsageMeterEnabled } from "@/lib/plans/flags";
 import { teamMemberNames } from "@/lib/team/names";
 import type { Region } from "@/lib/types/tenant";
-import { isWorkDeliveryEnabled, isWorkVizzyEnabled } from "./flags";
+import { isWorkDeliveryEnabled, isWorkSignalsEnabled, isWorkVizzyEnabled } from "./flags";
 import { buildFacts, copyDocId, ownRepo } from "./delivery/copy";
 import { deliveryView, deliveryWorkFacts, type DeliveryCopyFacts, type DeliveryView } from "./delivery/view";
 import { DELIVERY_WORDS, permissionLine } from "./delivery/words";
@@ -79,6 +79,8 @@ export interface WorkChrome {
   ideaWords: boolean;
   /** Work's delivery line is on (WORK_DELIVERY_ENABLED, ADR-0038): the screens show where pull requests are. */
   workDelivery: boolean;
+  /** Approve asks why, optionally (WORK_SIGNALS_ENABLED). Missing while the switch is off. */
+  workSignals?: true;
   me: string;
 }
 
@@ -97,6 +99,7 @@ function chromeOf(scope: WorkScope): WorkChrome {
     workVizzy: isWorkVizzyEnabled(),
     ideaWords: isIdeaWordsEnabled(),
     workDelivery: isWorkDeliveryEnabled(),
+    ...(isWorkSignalsEnabled() ? { workSignals: true as const } : {}),
     me: scope.userId,
   };
 }

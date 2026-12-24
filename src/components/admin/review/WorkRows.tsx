@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Bot, Clock, EyeOff, FileText, KeyRound, Lightbulb, Play, Repeat2, Sparkles } from "lucide-react";
 import { Chip } from "@/components/admin/people/Chip";
 import { workCall, workErrorText } from "@/components/admin/work/api";
+import { ApproveWhy, approveWhyBody, NO_APPROVE_WHY, type ApproveWhyValue } from "@/components/admin/work/ApproveWhy";
 import { PlanText } from "@/components/admin/work/PlanView";
 import { useFocusSwap } from "@/components/admin/work/useFocusSwap";
 import type { ReviewItem } from "@/lib/review/summary";
@@ -379,13 +380,14 @@ export function WorkPlanAskRow({ item }: { item: Of<"plan_ask"> }) {
   const [busy, setBusy] = useState<PlanAskBusy>(null);
   const [changing, setChanging] = useState(false);
   const [why, setWhy] = useState("");
+  const [approveWhy, setApproveWhy] = useState(NO_APPROVE_WHY);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   async function choose(chosen: "a" | "b" | "c") {
     setBusy(chosen);
     setError(null);
     // The same plan approval the plan page sends: the person chooses, and the row names them.
-    const r = await workCall("/decisions", "POST", { ref: item.work.ref, plan: item.work.approves, chosen, ...(chosen === "b" && why.trim() ? { why: why.trim() } : {}) });
+    const r = await workCall("/decisions", "POST", { ref: item.work.ref, plan: item.work.approves, chosen, ...(chosen === "b" && why.trim() ? { why: why.trim() } : {}), ...(chosen === "a" && item.work.askWhy ? approveWhyBody(approveWhy) : {}) });
     setBusy(null);
     if (!r.ok) return setError(workErrorText(r.data));
     setDone(planChosenLine(item.work.ref, item.work.step, item.work.version, chosen));
@@ -401,6 +403,8 @@ export function WorkPlanAskRow({ item }: { item: Of<"plan_ask"> }) {
       onChoose={(c) => void choose(c)}
       onChange={() => setChanging((x) => !x)}
       onWhy={setWhy}
+      approveWhy={approveWhy}
+      onApproveWhy={setApproveWhy}
     />
   );
 }
@@ -414,6 +418,8 @@ export function WorkPlanAskRowView({
   onChoose,
   onChange,
   onWhy,
+  approveWhy = NO_APPROVE_WHY,
+  onApproveWhy = () => {},
 }: {
   item: Of<"plan_ask">;
   busy: PlanAskBusy;
@@ -423,6 +429,9 @@ export function WorkPlanAskRowView({
   onChoose: (chosen: "a" | "b" | "c") => void;
   onChange: () => void;
   onWhy: (why: string) => void;
+  /** Why the person approves, when they say (WORK_SIGNALS_ENABLED): sent only with Approve. */
+  approveWhy?: ApproveWhyValue;
+  onApproveWhy?: (v: ApproveWhyValue) => void;
 }) {
   const p = item.work;
   const waiting = busy !== null;
@@ -464,6 +473,8 @@ export function WorkPlanAskRowView({
               </button>
             </div>
           </div>
+        ) : p.askWhy && p.text ? (
+          <ApproveWhy id={`wk-plan-approve-${p.ref}-${p.step}`} value={approveWhy} onChange={onApproveWhy} disabled={waiting} />
         ) : null}
         <ErrorLine error={error} />
       </div>

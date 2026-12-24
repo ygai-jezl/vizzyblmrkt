@@ -31,7 +31,7 @@ import { teamMemberNames } from "@/lib/team/names";
 import { isUsageMeterEnabled } from "@/lib/plans/flags";
 import { countsFor } from "@/lib/loops/count";
 import { isLoopsEnabled } from "@/lib/loops/flags";
-import { isWorkDeliveryEnabled, isWorkKeysEnabled } from "./flags";
+import { isWorkDeliveryEnabled, isWorkKeysEnabled, isWorkSignalsEnabled } from "./flags";
 import { deliverySummary, type DeliverySummary } from "./delivery/view";
 import type { Region } from "@/lib/types/tenant";
 import { buildGate, decisionOrder, nextWords, planLinkStates, type Gate, type PlanLinkState } from "./buildGate";
@@ -1072,6 +1072,8 @@ export async function recordDecision(
 ): Promise<WorkResult<{ row: WorkLogRowOf<"decision">; plans: PlanLinkState[] }>> {
   const agent = peopleOnly(scope);
   if (agent) return agent;
+  // With the switch off, a reason to approve is a field Work doesn't know, as before.
+  if (body.approveReason && !isWorkSignalsEnabled()) return invalidInput([{ path: ["approveReason"], message: "Unrecognized key" }]);
   const now = nowOf(deps);
   const task = await taskByRef(scope, body.ref, deps);
   if (!task) return refuse("not_found");
@@ -1120,6 +1122,7 @@ export async function recordDecision(
       why: body.why || null,
       replaces: body.replaces ?? null,
       plan: approves,
+      ...(body.approveReason && body.chosen === "a" ? { approveReason: body.approveReason } : {}),
     };
   } else {
     if (isPlanApprovalQuestion(body.question!)) return refuse("plan_question");

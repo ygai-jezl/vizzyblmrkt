@@ -105,7 +105,7 @@ describe("whoami", () => {
     const call = await keyCall(w, PEOPLE.nina);
     const b = ok(await run(call, "whoami"));
     expect(b).toMatchObject({
-      key: { name: "Laptop", app: "Claude Code", access: "Read and write back", expires: "18 Feb", endsWith: call.key.hint },
+      key: { name: "Laptop", app: "Claude Code", access: "Read and write back", expires: "18 Feb 2027", endsWith: call.key.hint },
       person: "nina",
       organisation: "Lumen",
       brand: "Lumen Notes",
@@ -117,6 +117,17 @@ describe("whoami", () => {
     expect(b.neverDoes.join(" ")).toContain("Approve a plan");
     expect(JSON.stringify(b)).not.toContain(call.token);
     expect(b.notice).toBeUndefined();
+  });
+
+  it("gives the year a key ends, so one made today for a year never reads as ending today, on the day in the brand's time zone", async () => {
+    // The world's clock is 26 Nov 2026.
+    const call = await keyCall(w, PEOPLE.nina, { key: { expiresAt: "2027-11-26T09:00:00.000Z" } });
+    expect(ok(await run(call, "whoami")).key.expires).toBe("26 Nov 2027");
+    // Half an hour before midnight in London is the next day, and the next year, in Tokyo.
+    const late = await keyCall(w, PEOPLE.nina, { key: { expiresAt: "2027-12-31T23:30:00.000Z" } });
+    const at = (timeZone: string): KeyToolCall => ({ ...late, scope: { ...late.scope, session: { ...late.scope.session, timeZone } } });
+    expect(ok(await run(at("Europe/London"), "whoami")).key.expires).toBe("31 Dec 2027");
+    expect(ok(await run(at("Asia/Tokyo"), "whoami")).key.expires).toBe("1 Jan 2028");
   });
 
   it("carries the expiry notice once 7 days or fewer are left", async () => {

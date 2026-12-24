@@ -236,6 +236,31 @@ describe("a plan a coding agent asked about", () => {
   });
 });
 
+describe("why a plan is approved, on its card (WORK_SIGNALS_ENABLED)", () => {
+  const asking = (item: Item<"plan_ask">): Item<"plan_ask"> => ({ ...item, work: { ...item.work, askWhy: true } });
+
+  it("offers the reasons and a note, says what a skip costs, and never holds Approve back", () => {
+    const html = draw(WorkPlanAskRowView, askProps(asking(shortAsk)));
+    expect(controlsIn(html)).toEqual([
+      { text: "As written", disabled: false },
+      { text: "After changes in chat", disabled: false },
+      { text: "Good enough to start", disabled: false },
+      { text: "Not now", disabled: false },
+      { text: "Change it", disabled: false },
+      { text: "Approve", disabled: false },
+    ]);
+    expect(html).toContain("Or say it in a note");
+    expect(html).toContain("Optional. Without a reason, Work can&#x27;t learn what made this plan right.");
+  });
+
+  it("shows only where Approve does: not on a long plan's card, nor while asking what should change, nor with the switch off", () => {
+    for (const html of [draw(WorkPlanAskRowView, askProps(asking(longAsk))), draw(WorkPlanAskRowView, askProps(asking(shortAsk), { changing: true })), draw(WorkPlanAskRowView, askProps(shortAsk))]) {
+      expect(html).not.toContain("As written");
+      expect(html).not.toContain("Optional. Without a reason");
+    }
+  });
+});
+
 describe("a decision a coding agent drafted", () => {
   it("shows its pick and why, the options to choose from, Dismiss and Open", () => {
     const html = draw(WorkAgentDraftRowView, { item: draft, busy: null, error: null, onChoose: () => {}, onDismiss: () => {} });
@@ -243,6 +268,18 @@ describe("a decision a coding agent drafted", () => {
     expect(words(html)).toEqual(["GitHub tables", "HTML tables", "Plain text", "Dismiss", "Open"]);
     expect(html).toContain(`href="/admin/work/76?decision=${ID}#decisions"`);
     expect(controlsIn(draw(WorkAgentDraftRowView, { item: draft, busy: "dismiss", error: null, onChoose: () => {}, onDismiss: () => {} }))[3]).toEqual({ text: "Dismissing…", disabled: true });
+  });
+});
+
+describe("a choice made in chat, on its card (WORK_SIGNALS_ENABLED)", () => {
+  const chatted = (mine: boolean): Item<"agent_draft"> => ({ ...draft, work: { ...draft.work, pick: null, chat: { option: "a", label: "GitHub tables", why: null, mine, line: "Claude Code says you chose “GitHub tables” in chat." } } });
+  const card = (mine: boolean) => draw(WorkAgentDraftRowView, { item: chatted(mine), busy: null, error: null, onChoose: () => {}, onDismiss: () => {} });
+
+  it("leads with Record it for its person, keeps the other options, and offers everyone else the plain choice", () => {
+    expect(card(true)).toContain("Claude Code says you chose “GitHub tables” in chat.");
+    expect(words(card(true))).toEqual(["Record it", "HTML tables", "Plain text", "Dismiss", "Open"]);
+    expect(card(true)).toContain("Or choose:");
+    expect(words(card(false))).toEqual(["GitHub tables", "HTML tables", "Plain text", "Dismiss", "Open"]);
   });
 });
 

@@ -31,7 +31,7 @@ import { teamMemberNames } from "@/lib/team/names";
 import { isUsageMeterEnabled } from "@/lib/plans/flags";
 import { countsFor } from "@/lib/loops/count";
 import { isLoopsEnabled } from "@/lib/loops/flags";
-import { isWorkDeliveryEnabled, isWorkKeysEnabled } from "./flags";
+import { isWorkDeliveryEnabled, isWorkKeysEnabled, isWorkSignalsEnabled } from "./flags";
 import { deliverySummary, type DeliverySummary } from "./delivery/view";
 import type { Region } from "@/lib/types/tenant";
 import { buildGate, decisionOrder, nextWords, planLinkStates, type Gate, type PlanLinkState } from "./buildGate";
@@ -1068,10 +1068,12 @@ export async function recordDecision(
   scope: WorkScope,
   body: DecisionBody,
   deps: WorkDeps = {},
-  opts: { recommended?: Recommended | null; tool?: string; draft?: DraftedSave & { taskId: string } } = {},
+  opts: { recommended?: Recommended | null; chosenIn?: "chat"; tool?: string; draft?: DraftedSave & { taskId: string } } = {},
 ): Promise<WorkResult<{ row: WorkLogRowOf<"decision">; plans: PlanLinkState[] }>> {
   const agent = peopleOnly(scope);
   if (agent) return agent;
+  // With the switch off, a reason to approve is a field Work doesn't know, as before.
+  if (body.approveReason && !isWorkSignalsEnabled()) return invalidInput([{ path: ["approveReason"], message: "Unrecognized key" }]);
   const now = nowOf(deps);
   const task = await taskByRef(scope, body.ref, deps);
   if (!task) return refuse("not_found");
@@ -1120,6 +1122,7 @@ export async function recordDecision(
       why: body.why || null,
       replaces: body.replaces ?? null,
       plan: approves,
+      ...(body.approveReason && body.chosen === "a" ? { approveReason: body.approveReason } : {}),
     };
   } else {
     if (isPlanApprovalQuestion(body.question!)) return refuse("plan_question");
@@ -1136,7 +1139,7 @@ export async function recordDecision(
     }
     if (body.chosen && !options.some((o) => o.id === body.chosen)) return refuse("plan_choice", "The choice is one of the options.");
     const chosen = body.chosen ? { option: body.chosen, by: scope.userId } : null;
-    decision = { question, options, recommended, chosen, agreed: agreedOf({ recommended, chosen }), why: body.why || null, replaces: body.replaces ?? null, plan: null };
+    decision = { question, options, recommended, chosen, agreed: agreedOf({ recommended, chosen }), why: body.why || null, replaces: body.replaces ?? null, plan: null, ...(opts.chosenIn && chosen && !recommended ? { chosenIn: opts.chosenIn } : {}) };
   }
   const w = writeOf(scope, now, opts.draft?.tool ?? opts.tool);
   const input = { organisationId: scope.organisationId, brandId: task.brandId, region: task.region, day: w.day, at: w.at, source: w.source, kind: "decision" as const, taskId: task.id, decision };

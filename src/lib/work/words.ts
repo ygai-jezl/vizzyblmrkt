@@ -4,7 +4,7 @@ import { dayWords } from "@/lib/connectors/period";
 import { PURPOSE_LABELS, RESOURCES, type ResourceId, type ResourcePurpose } from "@/lib/plans/resources";
 import { kindLabel } from "@/lib/loops/reasonWords";
 import { LOOP_RULES } from "@/lib/loops/registry";
-import type { Counted, CountedWeeks, Measure, ThenMeasure, UsedCounts, WorkStatus } from "./types";
+import type { ApproveReason, Counted, CountedWeeks, Measure, ThenMeasure, UsedCounts, WorkStatus } from "./types";
 
 /**
  * The words Work says to people (ADR-0020): what a status, a plan link's approval and a check
@@ -22,6 +22,32 @@ export const WORK_STATUS_LABEL: Record<WorkStatus, string> = {
   done: "Done",
   dropped: "Dropped",
 };
+
+/** Why a person approved a plan, on its chips (WORK_SIGNALS_ENABLED). */
+export const APPROVE_REASON_LABEL: Record<ApproveReason, string> = {
+  as_written: "As written",
+  after_chat: "After changes in chat",
+  good_enough: "Good enough to start",
+};
+
+/**
+ * What the optional asks say (WORK_SIGNALS_ENABLED, Work task 63). Each can be skipped, and says
+ * in plain words what Work can't learn when it is.
+ */
+export const SIGNAL_COPY = {
+  approveWhy: "If you approve, why?",
+  approveNote: "Or say it in a note",
+  approveSkip: "Optional. Without a reason, Work can't learn what made this plan right.",
+  found: "Found, not done",
+  foundNone: "Nothing was left over.",
+  foundSkipped: "Not collected. This chat closed without saying, so Work can't learn from what it left.",
+} as const;
+
+/** How a choice's sentence ends, with the reason to approve and the person's own words when they gave them: ", as written.", ": “…”", or ".". */
+export function choiceTail(o: { why: string | null; approveReason?: ApproveReason }): string {
+  const label = o.approveReason ? APPROVE_REASON_LABEL[o.approveReason] : "";
+  return `${label ? `, ${label[0]!.toLowerCase()}${label.slice(1)}` : ""}${o.why ? `: “${o.why}”` : "."}`;
+}
 
 /** A plan link's approval, from its newest decision for the same url and version. */
 export type PlanState = "approved" | "change_it" | "not_now" | "not_approved_yet";

@@ -6,6 +6,7 @@ import { failingDocReads } from "@/lib/tenant/testing/failingFirestore";
 import type { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { Region } from "@/lib/types/tenant";
 import type { ReadSourceRepo } from "@/lib/work/delivery/sourceRepo";
+import * as waiting from "@/lib/work/waiting";
 import { FERNHILL, makeWorld, PRIYA, type World } from "@/lib/work/testing/world";
 import { MeasureSchema, type WorkLogRowOf, type WorkTask } from "@/lib/work/types";
 import { LOOP_RULES } from "../registry";
@@ -106,6 +107,8 @@ const run = (over: Partial<RetroRunDeps> = {}) => runRetro({ deadlineMs: Date.no
 const failingRows = (db: FakeFirestore, ids: readonly string[]): FakeFirestore => failingDocReads(db, WORK_LOG, ids);
 const retroCards = () => w.us.dump("agent_actions").filter((a) => a.action === RETRO_SUGGEST_ACTION);
 const entryOf = (org: string = ORG, db = w.us) => db.raw(WORK_LOG, retroRowId(org, WEEK)) as { retro?: { week: string; suggested: Array<{ agentActionId: string; key: string }>; lines: Array<{ signal: string; state: string }> } } | undefined;
+
+const sourcesOf = () => (w.us.raw(WORK_LOG, retroRowId(ORG, WEEK)) as { retro: { read: { sources: Record<string, unknown> } } }).retro.read.sources;
 
 describe("when it is due", () => {
   it("waits for Tuesday 08:00 in the home brand's time zone, and never runs before Tuesday 00:00 UTC", () => {
@@ -788,6 +791,21 @@ describe("the switch off", () => {
     expect(JSON.stringify(w.control.raw(LOOP_LANE, "retro"))).toBe(before);
     expect(retroCards()).toEqual([]);
     expect(entryOf()).toBeUndefined();
+  });
+
+  it("says a read of coding agents' waiting decisions that fails, only with WORK_SIGNALS_ENABLED on", async () => {
+    vi.stubEnv("WORK_KEYS_ENABLED", "true");
+    const fails = vi.spyOn(waiting, "waitingAgentDrafts").mockRejectedValue(new Error("no answer"));
+    await run();
+    expect(fails).not.toHaveBeenCalled();
+    expect(sourcesOf().suggestions).toEqual({ state: "read" });
+
+    w = makeWorld(READY);
+    await setRetroHome({ organisationId: ORG, brandId: LUMEN_US, setBy: NINA, setAt: SET_AT }, w.control);
+    vi.stubEnv("WORK_SIGNALS_ENABLED", "true");
+    await run();
+    expect(fails).toHaveBeenCalled();
+    expect(sourcesOf().suggestions).toEqual({ state: "partial" });
   });
 
   it("needs Work: with WORK_ENABLED off it runs nothing", async () => {

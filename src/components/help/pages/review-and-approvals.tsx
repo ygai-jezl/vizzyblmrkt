@@ -14,7 +14,9 @@ import { isListsVizzyEnabled } from "@/lib/lists/flags";
 import { LIST_REVIEW, LIST_WORDS } from "@/lib/lists/words";
 import { SUGGEST_WORDS } from "@/lib/brandStrategy/suggestRules";
 import { SIGNALS_HELP } from "@/lib/connectors/helpText";
-import { isWorkEnabled, isWorkKeysEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
+import { CHAT_CHOICE_COPY } from "@/lib/work/draft";
+import { isWorkEnabled, isWorkKeysEnabled, isWorkSignalsEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
+import { APPROVE_REASON_LABEL, SIGNAL_COPY } from "@/lib/work/words";
 import { isLoopsRetroOn } from "@/lib/loops/flags";
 import { PLAN_CARD_MAX, WORK_REVIEW_COPY } from "@/lib/work/reviewCards";
 import { hookAlertTitle } from "@/lib/work/sessions/transcriptWords";
@@ -48,6 +50,8 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * sign-up page whose voice chat it came from.
  * While the weekly retro is on (LOOPS_RETRO_ENABLED, with Work; a server switch, from the shell too),
  * From the weekly retro follows Tasks Vizzy suggests, for the people who run the copy only.
+ * While Work's signals are on (WORK_SIGNALS_ENABLED, `workSignals` from the shell too), Answer your
+ * coding agents names the optional reasons to approve and Record it, and what skipping each costs.
  */
 export default function ReviewAndApprovalsHelp({
   vizzyFields = isVizzyFieldsEnabled(),
@@ -58,6 +62,7 @@ export default function ReviewAndApprovalsHelp({
   work = isWorkEnabled(),
   workVizzy = isWorkVizzyEnabled(),
   workKeys = isWorkKeysEnabled(),
+  workSignals = isWorkSignalsEnabled(),
   onboarding = isOnboardingEnabled(),
   agentRecord = isAgentRecordEnabled(),
   agentRecordDecks = isAgentRecordDecksEnabled(),
@@ -387,6 +392,14 @@ export default function ReviewAndApprovalsHelp({
               A plan up to {PLAN_CARD_MAX.lines} lines and {PLAN_CARD_MAX.chars.toLocaleString("en-GB")} characters shows whole on
               its card. Press <strong>{WORK_REVIEW_COPY.approve}</strong>, or <strong>{WORK_REVIEW_COPY.changeIt}</strong> and
               say what should change, or <strong>{WORK_REVIEW_COPY.notNow}</strong>.
+              {workSignals ? (
+                <>
+                  {" "}
+                  You can say why you approve: <strong>{APPROVE_REASON_LABEL.as_written}</strong>,{" "}
+                  <strong>{APPROVE_REASON_LABEL.after_chat}</strong>, <strong>{APPROVE_REASON_LABEL.good_enough}</strong> or a
+                  note. &quot;{SIGNAL_COPY.approveSkip}&quot;
+                </>
+              ) : null}
             </li>
             <li>
               A longer plan, or one on an outside page, has <strong>{WORK_REVIEW_COPY.readThePlan}</strong> in place of Approve. It
@@ -396,6 +409,13 @@ export default function ReviewAndApprovalsHelp({
               A decision it drafted shows its pick and why. Press the option you choose, or <strong>{WORK_REVIEW_COPY.dismiss}</strong>.
               Nothing is recorded on the task until you choose.
             </li>
+            {workSignals ? (
+              <li>
+                A choice you already made in the chat says so, with the option you picked. Press{" "}
+                <strong>{CHAT_CHOICE_COPY.record}</strong> to keep it as your decision, or choose another. Dismiss it, and the
+                card says &quot;{CHAT_CHOICE_COPY.dismissed}&quot; An owner who sees it chooses as themselves.
+              </li>
+            ) : null}
             <li>
               A task it suggested has <strong>{WORK_REVIEW_COPY.addToWork}</strong>, <strong>{WORK_REVIEW_COPY.editThenAdd}</strong>{" "}
               and <strong>{WORK_REVIEW_COPY.dismiss}</strong>, as Vizzy&apos;s do.

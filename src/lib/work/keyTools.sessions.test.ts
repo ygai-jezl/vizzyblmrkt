@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getWorkSession, listTaskLog, type WorkSessionStores } from "@/lib/tenant";
 import { __resetRateLimitState } from "@/lib/tenant/rateLimit";
+import { checkedEvidence } from "./agentApi";
 import { inputSchemaOf, KEY_TOOLS, runKeyTool, withSessionArg, type KeyToolAnswer, type KeyToolCall } from "./keyTools";
 import { KEY_CALL_MESSAGES } from "./keys/words";
 import type { WorkResult } from "./result";
 import { addTask } from "./service";
-import { sessionEvent } from "./sessions/service";
+import { workSessionNoteId } from "./sessions/ids";
+import { removeSessionNoteText, sessionEvent } from "./sessions/service";
 import { WORK_SESSION_LIMITS } from "./sessions/types";
 import { SESSION_AGENT_LINES } from "./sessions/view";
 import { LUMEN_US, ORG, SAM } from "./testing/fixtures";
@@ -193,5 +195,79 @@ describe("get_session", () => {
     ok(await run(call, "link_pull_request", { ref: t.ref, repo: REPO, number: 251 }));
     expect(await getWorkSession(ORG, s, "us", stores())).toMatchObject({ prs: [{ provider: "github", repo: REPO, number: 251 }] });
     expect(ok(await run(call, "get_session", {})).pullRequests).toEqual([`${REPO} pull request 251`]);
+  });
+});
+
+describe("found, not done (WORK_SIGNALS_ENABLED)", () => {
+  const noteTool = () => KEY_TOOLS.find((x) => x.name === "save_session_note")!;
+  const kept = () => (w.us.dump("work_session_notes") as Body[]).map((n) => n.found);
+  const signals = () => vi.stubEnv("WORK_SIGNALS_ENABLED", "true");
+
+  it("keeps the lines on the closing note, scanned as its text is, and the next chat reads them quoted", async () => {
+    signals();
+    // Not an example domain, which the scan keeps; joined here so the file holds no address.
+    const address = ["leo", "lumen-notes.shop"].join("@");
+    const s = await begin(call, 1);
+    ok(await run(call, "save_session_note", { kind: "closing", text: "Done.", found: ["The export has no tests for images", `Ask ${address} about fonts`] }));
+    expect(kept()).toEqual([["The export has no tests for images", "Ask [removed: email address] about fonts"]]);
+    const note = ok(await run(call, "get_session", { id: s })).notes[0];
+    expect(note.foundNotDone.quoted).toHaveLength(2);
+    expect(note).not.toHaveProperty("found");
+  });
+
+  it("can be skipped: the session closes all the same, and the answer says what that costs", async () => {
+    signals();
+    const s = await begin(call, 1);
+    ok(await run(call, "save_session_note", { text: "Half way." }));
+    const r = ok(await run(call, "save_session_note", { kind: "closing", text: "Done." }));
+    expect(r).toMatchObject({ outcome: "closed", skipped: "You didn't say what you found but didn't do, so Work can't learn from it." });
+    expect(kept()).toEqual([undefined, null]);
+    expect(await getWorkSession(ORG, s, "us", stores())).toMatchObject({ state: "closed" });
+  });
+
+  it("takes an empty list as nothing found, and at most 5 lines of 200 characters", async () => {
+    signals();
+    await begin(call, 1);
+    for (const found of [["x".repeat(201)], ["1", "2", "3", "4", "5", "6"], ["two\nlines"], [""]]) expect(await run(call, "save_session_note", { kind: "closing", text: "Done.", found })).toMatchObject({ ok: false, error: "invalid_input" });
+    expect(ok(await run(call, "save_session_note", { kind: "closing", text: "Done.", found: [] })).skipped).toBeUndefined();
+    expect(kept()).toEqual([[]]);
+  });
+
+  it("goes with the note's text when an admin removes it", async () => {
+    signals();
+    const s = await begin(call, 1);
+    ok(await run(call, "save_session_note", { kind: "closing", text: "Done.", found: ["A line to take out"] }));
+    value(await removeSessionNoteText(await w.scope(PEOPLE.nina), s, workSessionNoteId(s, 1), w.deps));
+    expect(kept()).toEqual([null]);
+    expect(JSON.stringify(ok(await run(call, "get_session", { id: s })).notes)).not.toContain("A line to take out");
+  });
+
+  it("is refused, unsaid and unkept with the switch off", async () => {
+    await begin(call, 1);
+    expect(JSON.stringify(inputSchemaOf(noteTool()))).not.toContain("found");
+    expect(noteTool().description).toBe("Keep a note on this chat's coding session: progress on the way, or closing when your person says the work is done or before you stop for the day (what got done, what's left, the next step). A closing note closes the session. Never put keys, passwords or anyone's personal details in a note.");
+    expect(await run(call, "save_session_note", { kind: "closing", text: "Done.", found: ["A line"] })).toMatchObject({ ok: false, error: "invalid_input" });
+    expect(ok(await run(call, "save_session_note", { kind: "closing", text: "Done." }))).not.toHaveProperty("skipped");
+    expect(kept()).toEqual([undefined]);
+    signals();
+    expect(JSON.stringify(inputSchemaOf(noteTool()))).toContain("found");
+    expect(noteTool().description).toContain("list in found what you found but didn't do");
+  });
+
+  it("lets a suggestion name the session as evidence, for the key that recorded it only", async () => {
+    signals();
+    const s = await begin(call, 1);
+    const evidence = [{ kind: "work_session", ref: s }];
+    const refs = async (c: KeyToolCall) => (await checkedEvidence(c.scope, evidence, w.deps)).refs;
+    expect(await refs(call)).toEqual(evidence);
+    ok(await run(call, "suggest_task", { title: "Test the export's images", evidence }));
+    const made = (w.us.dump("agent_actions") as Body[])[0]!;
+    expect(made.signals).toEqual(evidence);
+    expect(made.proposal.task.from).toBe("from a coding session");
+    // Sam's key, and Nina herself, recorded no such session; and off, it is no evidence at all.
+    expect(await refs(await keyCall(w, PEOPLE.sam))).toEqual([]);
+    expect((await checkedEvidence(await w.scope(PEOPLE.nina), evidence, w.deps)).refs).toEqual([]);
+    vi.stubEnv("WORK_SIGNALS_ENABLED", "");
+    expect(await refs(call)).toEqual([]);
   });
 });

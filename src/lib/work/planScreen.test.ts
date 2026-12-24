@@ -10,7 +10,7 @@ import { LUMEN_EU, LUMEN_US, NINA } from "./testing/fixtures";
 import { agentScope, storedKey } from "./testing/keys";
 import { makeWorld, PEOPLE, type World } from "./testing/world";
 import { WORK_COPY } from "./screenWords";
-import type { WorkTask } from "./types";
+import type { ApproveReason, WorkTask } from "./types";
 
 // The plan page's data (K's Work slice, plan section 9, screen 3), on a made up Lumen: Nina's
 // coding agent saves plans on Lumen Notes task #1 through her key "Laptop", and people choose.
@@ -162,5 +162,27 @@ describe("its words", () => {
       expect(dashesIn(line ?? ""), String(line)).toEqual([]);
       expect(aiTellsIn(line ?? ""), String(line)).toEqual([]);
     }
+  });
+});
+
+describe("why it was approved (WORK_SIGNALS_ENABLED)", () => {
+  const approve = async (planId: string, more: { approveReason?: ApproveReason; why?: string }) => value(await recordDecision(await w.scope(PEOPLE.nina), { ref: t.ref, plan: { planId }, chosen: "a", ...more }, w.deps));
+
+  it("asks while the switch is on, and says the reason and the note where the choice shows", async () => {
+    vi.stubEnv("WORK_SIGNALS_ENABLED", "true");
+    const v1 = await save();
+    expect((await screen()).askWhy).toBe(true);
+    await approve(v1.plan!.id, { approveReason: "after_chat", why: "The size limit went in." });
+    expect((await screen()).decided).toBe("Approved by you on 26 Nov, 09:58, after changes in chat: “The size limit went in.”");
+    w.at("2026-11-26T16:10:00.000Z");
+    const v2 = await save("# Export notes, v2");
+    expect((await screen()).prior).toBe("On v1 you chose Approve, after changes in chat: “The size limit went in.”");
+    await approve(v2.plan!.id, { approveReason: "as_written" });
+    expect((await screen()).decided).toBe("Approved by you on 26 Nov, 11:10, as written.");
+  });
+
+  it("never asks with the switch off", async () => {
+    await save();
+    expect(await screen()).not.toHaveProperty("askWhy");
   });
 });

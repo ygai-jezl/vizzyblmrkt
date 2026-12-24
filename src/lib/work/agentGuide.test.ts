@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { AGENT_STEPS, agentGuideText, SESSION_STEPS } from "./agentGuide";
 import { KEY_TOOLS } from "./keyTools";
@@ -50,6 +50,27 @@ describe("the generic steps for coding agents", () => {
     for (const tool of ["link_session", "get_session", "save_session_note"]) expect(text, tool).toContain(tool);
     expect(text).toContain("feat/work-76-short-name");
     expect(text).toContain("Never put keys, passwords or anyone's personal details in a session note.");
+  });
+});
+
+describe("the steps with Work's signals on (WORK_SIGNALS_ENABLED)", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const ADDED = [
+    " When they decide in this chat, draft that too, with chosen_in_chat and their choice as the pick, so they can record it in one tap. They can skip it.",
+    " Pass it on every call, to the end of the chat.",
+    " First list what you found but didn't do, and ask your person which to suggest as tasks. Send the list as found, and suggest the ones they pick with this session as evidence. They can skip it.",
+  ];
+
+  it("add three sentences and change nothing else, still for any repo and in the house style", () => {
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("WORK_SIGNALS_ENABLED", "");
+    const off = agentGuideText();
+    vi.stubEnv("WORK_SIGNALS_ENABLED", "true");
+    const on = agentGuideText();
+    for (const s of ADDED) expect(on, s).toContain(s);
+    expect(ADDED.reduce((t, s) => t.replace(s, ""), on)).toBe(off);
+    for (const re of YOUGROW_ONLY) expect(on, String(re)).not.toMatch(re);
+    expect([...dashesIn(on), ...aiTellsIn(on)]).toEqual([]);
   });
 });
 

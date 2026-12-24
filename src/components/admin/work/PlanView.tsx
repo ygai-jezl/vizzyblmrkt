@@ -12,6 +12,7 @@ import { linkHost, PLAN_PAGE_COPY, planBlocks, planInline } from "@/lib/work/pla
 import { PLAN_APPROVAL_OPTIONS, WORK_LIMITS } from "@/lib/work/types";
 import type { PlanState } from "@/lib/work/words";
 import { workCall, workErrorText } from "./api";
+import { ApproveWhy, approveWhyBody, NO_APPROVE_WHY } from "./ApproveWhy";
 import { WorkDialog } from "./WorkDialog";
 
 /**
@@ -171,18 +172,19 @@ function CopyMarkdown({ value }: { value: string }) {
   );
 }
 
-/** Approve, Change it with what should change, and Not now: a plan approval on this version. */
-function Decide({ screen }: { screen: PlanScreen }) {
+/** Approve (with why, when the person says), Change it with what should change, and Not now: a plan approval on this version. */
+export function Decide({ screen }: { screen: PlanScreen }) {
   const router = useRouter();
   const [changing, setChanging] = useState(false);
   const [why, setWhy] = useState("");
+  const [approveWhy, setApproveWhy] = useState(NO_APPROVE_WHY);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (!screen.canDecide || !screen.approves) return null;
   const choose = async (chosen: "a" | "b" | "c") => {
     setBusy(true);
     setError(null);
-    const r = await workCall("/decisions", "POST", { ref: screen.ref, plan: screen.approves, chosen, ...(why.trim() ? { why: why.trim() } : {}) });
+    const r = await workCall("/decisions", "POST", { ref: screen.ref, plan: screen.approves, chosen, ...(screen.askWhy && chosen === "a" && !changing ? approveWhyBody(approveWhy) : why.trim() ? { why: why.trim() } : {}) });
     setBusy(false);
     if (!r.ok) return setError(workErrorText(r.data));
     setChanging(false);
@@ -215,6 +217,8 @@ function Decide({ screen }: { screen: PlanScreen }) {
             <Button onClick={() => setChanging(false)}>{PLAN_PAGE_COPY.cancel}</Button>
           </div>
         </div>
+      ) : screen.askWhy ? (
+        <ApproveWhy id="wk-plan-approve" value={approveWhy} onChange={setApproveWhy} disabled={busy} />
       ) : null}
       {error ? (
         <p role="alert" className="text-xs text-red-700 dark:text-red-400">
@@ -337,7 +341,8 @@ export function PlanView({ screen }: { screen: PlanScreen }) {
         </p>
       ) : null}
 
-      <Decide screen={screen} />
+      {/* Each version is its own choice: a reason typed on one never carries to the next. */}
+      <Decide key={screen.planId ?? screen.version} screen={screen} />
 
       {screen.removed ? (
         <p className="rounded-md border border-dashed border-neutral-300 p-6 text-center text-sm text-neutral-500 dark:border-neutral-700 dark:text-neutral-400">{screen.removed}</p>

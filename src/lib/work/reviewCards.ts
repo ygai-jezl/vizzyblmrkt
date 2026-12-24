@@ -1,3 +1,4 @@
+import type { ChatChoice } from "./draft";
 import type { AgentActionId } from "@/lib/types/agentAction";
 import type { RetroIntent } from "@/lib/loops/retro/types";
 import { PLAN_APPROVAL_OPTIONS, PLAN_STEP_LABEL, type DecisionOptionId, type PlanStep, type WorkRead } from "./types";
@@ -70,6 +71,8 @@ export type WorkReviewPayload =
       text: string | null;
       /** The plan page, at this version. */
       readHref: string;
+      /** Approve asks why, optionally (WORK_SIGNALS_ENABLED). Missing while the switch is off. */
+      askWhy?: true;
     }
   | {
       /** A decision a coding agent drafted: its question, options and pick come from the stored draft. */
@@ -81,6 +84,8 @@ export type WorkReviewPayload =
       options: Array<{ id: DecisionOptionId; label: string }>;
       /** "Claude Code's pick: GitHub tables. They open in most editors.", or null when it picked none. */
       pick: { option: DecisionOptionId; line: string } | null;
+      /** The choice its person made in chat (WORK_SIGNALS_ENABLED): the card leads with Record it for that person. */
+      chat?: ChatChoice;
       /** The task, with the draft above its decisions. */
       openHref: string;
     }

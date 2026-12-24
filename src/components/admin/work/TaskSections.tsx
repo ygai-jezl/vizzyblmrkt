@@ -453,6 +453,7 @@ export function LinksSection({
                       onApprove={() => setApproving(`${i}`)}
                       onCloseApprove={() => setApproving(null)}
                       taskRef={task.ref}
+                      askWhy={screen.workSignals === true}
                     />
                   );
                 })}
@@ -502,6 +503,7 @@ function TypedLinkRow({
   onApprove,
   onCloseApprove,
   taskRef,
+  askWhy,
 }: {
   link: TypedLink;
   words: { label: string; where: string };
@@ -511,6 +513,8 @@ function TypedLinkRow({
   onApprove: () => void;
   onCloseApprove: () => void;
   taskRef: number;
+  /** Approve offers its reasons (WORK_SIGNALS_ENABLED). */
+  askWhy: boolean;
 }) {
   const body = (
     <span className="flex min-w-0 flex-1 items-center gap-2">
@@ -547,7 +551,7 @@ function TypedLinkRow({
       {plan?.row.outside ? <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">{plan.row.outside}</p> : null}
       {plan?.row.approves && approving ? (
         <div ref={focus.form}>
-          <ApprovePlan taskRef={taskRef} approves={plan.row.approves} onClose={onCloseApprove} />
+          <ApprovePlan taskRef={taskRef} approves={plan.row.approves} onClose={onCloseApprove} askWhy={askWhy} />
         </div>
       ) : null}
     </li>

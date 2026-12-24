@@ -7,6 +7,7 @@ import {
   isWorkQuickEditEnabled,
   isWorkSessionStatusEnabled,
   isWorkSessionTitlesEnabled,
+  isWorkSignalsEnabled,
   isWorkTranscriptsEnabled,
   isWorkVizzyEnabled,
 } from "./flags";
@@ -168,5 +169,20 @@ describe("Sign in with YouGrow's switch", () => {
     vi.stubEnv("WORK_KEYS_ENABLED", "true");
     vi.stubEnv("WORK_ENABLED", "false");
     expect(isMcpSignInEnabled()).toBe(false);
+  });
+});
+
+describe("Work signals' switch", () => {
+  it("is on only with WORK_SIGNALS_ENABLED and WORK_ENABLED both exactly true", () => {
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("WORK_SIGNALS_ENABLED", "true");
+    expect(isWorkSignalsEnabled()).toBe(true);
+    for (const v of ["", "false", "TRUE", "1", "yes", " true"]) {
+      vi.stubEnv("WORK_SIGNALS_ENABLED", v);
+      expect(isWorkSignalsEnabled(), v).toBe(false);
+    }
+    vi.stubEnv("WORK_ENABLED", "false");
+    vi.stubEnv("WORK_SIGNALS_ENABLED", "true");
+    expect(isWorkSignalsEnabled()).toBe(false);
   });
 });

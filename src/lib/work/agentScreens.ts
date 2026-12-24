@@ -2,13 +2,15 @@ import { getWorkPlan, listTaskDecisions, workPlanId } from "@/lib/tenant";
 import { FORMER_TEAM_MEMBER } from "@/lib/team/former";
 import { namesFor } from "./agentApi";
 import { decisionOrder } from "./buildGate";
-import { isWorkKeysEnabled, isWorkSessionStatusEnabled, isWorkSessionTitlesEnabled, isWorkTranscriptsEnabled } from "./flags";
+import { chatChoiceOf } from "./draft";
+import { isWorkKeysEnabled, isWorkSessionStatusEnabled, isWorkSessionTitlesEnabled, isWorkSignalsEnabled, isWorkTranscriptsEnabled } from "./flags";
 import { agentKeyIds, keyWhoOf } from "./keys/names";
 import { buildsSoftware } from "./keys/software";
 import { WORK_KEY_APP_LABEL } from "./keys/types";
 import type { LogDayView } from "./log";
 import { planPageHref, priorChoiceLine } from "./planView";
 import { brandIn, mapLimit, nowOf, type WorkDeps, type WorkScope } from "./scope";
+import { seesChatDraft } from "./drafts";
 import { waitingAgentDrafts } from "./waiting";
 import { planKeyOf, whoInline } from "./screenWords";
 import { gateFor, type WorkTaskPage } from "./service";
@@ -63,7 +65,7 @@ async function keptPlans(scope: WorkScope, page: WorkTaskPage, names: Readonly<R
       const chosen = page.decisions.filter((d) => d.decision.plan?.planId === before && d.decision.chosen).sort(decisionOrder);
       const last = chosen[chosen.length - 1];
       if (last?.decision.chosen && last.decision.chosen.option !== "d") {
-        prior = priorChoiceLine({ version: plan.n - 1, option: last.decision.chosen.option, who: whoInline({ kind: "person", id: last.decision.chosen.by }, scope.userId, names), why: last.decision.why });
+        prior = priorChoiceLine({ version: plan.n - 1, option: last.decision.chosen.option, who: whoInline({ kind: "person", id: last.decision.chosen.by }, scope.userId, names), why: last.decision.why, ...(last.decision.approveReason ? { approveReason: last.decision.approveReason } : {}) });
       }
     }
     out[id] = { lines: plan?.lines ?? null, prior, title: plan ? `${plan.title}, version ${plan.n}` : null, href: plan ? planPageHref(t.ref, plan.step, plan.n) : null };
@@ -85,9 +87,11 @@ function draftApp(a: { proposal: unknown }): string {
 async function agentDrafts(scope: WorkScope, task: WorkTask, skip: string | null, deps: WorkDeps): Promise<AgentDraft[]> {
   // The same list Review shows and the limit counts (Work task 41).
   const open = await waitingAgentDrafts(scope.ctx, { now: nowOf(deps).toISOString(), db: deps.regionDb?.(scope.session.region) }).catch(() => []);
-  return open.flatMap(({ a, d }) => {
-    if (d.taskId !== task.id || a.id === skip) return [];
-    return [{ id: a.id, rev: a.rev, question: d.question, options: d.options, recommended: d.recommended, by: draftApp(a) }];
+  return open.flatMap(({ a, d, key }) => {
+    if (d.taskId !== task.id || a.id === skip || !seesChatDraft(scope, d, key.userId)) return [];
+    const app = draftApp(a);
+    const chat = isWorkSignalsEnabled() ? chatChoiceOf(d, { app, mine: key.userId === scope.userId }) : null;
+    return [{ id: a.id, rev: a.rev, question: d.question, options: d.options, recommended: d.recommended, by: app, ...(chat ? { chat } : {}) }];
   });
 }
 

@@ -102,7 +102,7 @@ import { PRESS_LEFT_OUT_TITLE, PRESS_SOURCES_TITLE, PRESS_TITLE, READ_FIGURE_FOU
 import { NEWER_SOURCE_EXAMPLE, newerSourceDetail } from "@/lib/content/blog/newerSourceReason";
 import { watchByPlanText } from "@/lib/plans/catalog";
 import { changeWords, lookWords, WORK_COPY } from "@/lib/work/screenWords";
-import { DRAFT_DAYS } from "@/lib/work/draft";
+import { CHAT_CHOICE_COPY, DRAFT_DAYS } from "@/lib/work/draft";
 import { alreadyAddedLine, SUGGESTION_DAYS } from "@/lib/work/suggestion";
 import { HOW_IT_WENT_WORDS } from "@/components/admin/brand-kit/strategyMessages";
 import { SUGGEST_WORDS, basedOnLine, cantSeeLine } from "@/lib/brandStrategy/suggestRules";
@@ -113,7 +113,7 @@ import { WORK_KEY_APPS, WORK_KEY_LIMITS, WORK_KEY_SCAN_PATTERN } from "@/lib/wor
 import { agentWaitingExpiryLine, KEY_CALL_MESSAGES, WORK_KEY_LINES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
 import { agentSuggestionOtherRegion } from "@/lib/work/screenWords";
 import { WORK_LIMITS } from "@/lib/work/types";
-import { WORK_MESSAGES } from "@/lib/work/words";
+import { APPROVE_REASON_LABEL, SIGNAL_COPY, WORK_MESSAGES } from "@/lib/work/words";
 import { DELIVERY_WORDS, permissionLine, slowDownLine, stampLine } from "@/lib/work/delivery/words";
 import { DELIVERY_RUNG_WORDS } from "@/lib/work/delivery/view";
 import { STOPPED_LINES } from "@/lib/work/sessions/context";
@@ -3600,5 +3600,34 @@ describe("The cap table in the Raise kit (RAISE_CAP_TABLE_ENABLED)", () => {
     // The page asks again only when the read failed or took too long, as the code does.
     expect(text).toContain("when the read failed or took too long, the page asks once more");
     expect(text).not.toContain("and the page asks again");
+  });
+});
+
+describe("Work's signals (WORK_SIGNALS_ENABLED)", () => {
+  const md = (slug: string, workSignals: boolean) => docToMarkdown(HELP_BODIES[slug]!({ work: true, workKeys: true, workSignals }), "https://app.example.com");
+
+  it("says each ask, that it can be skipped and what is lost, only with the switch on", () => {
+    const words: Record<string, string[]> = {
+      work: [APPROVE_REASON_LABEL.as_written, APPROVE_REASON_LABEL.after_chat, APPROVE_REASON_LABEL.good_enough, SIGNAL_COPY.approveSkip, `**${CHAT_CHOICE_COPY.record}**`, `**${SIGNAL_COPY.found}**`],
+      "review-and-approvals": [APPROVE_REASON_LABEL.as_written, SIGNAL_COPY.approveSkip, `**${CHAT_CHOICE_COPY.record}**`, CHAT_CHOICE_COPY.dismissed],
+      "work-keys": [`**${SIGNAL_COPY.found}**`, SIGNAL_COPY.foundNone, SIGNAL_COPY.foundSkipped],
+      "weekly-retro": ["the tasks whose fix merged within 3 days", "waited in Review for more than 3 days"],
+    };
+    for (const [slug, quotes] of Object.entries(words)) {
+      const [on, off] = [md(slug, true), md(slug, false)];
+      for (const q of quotes) {
+        expect(on, slug).toContain(q);
+        expect(off, slug).not.toContain(q);
+      }
+      for (const line of on.split("\n").filter((l) => !off.includes(l))) {
+        expect(dashesIn(line), line).toEqual([]);
+        expect(aiTellsIn(line), line).toEqual([]);
+      }
+    }
+  });
+
+  it("follows what the How to drawer is told", () => {
+    expect(drawerBodyProps({ workSignals: true } as never).workSignals).toBe(true);
+    expect(drawerBodyProps(null as never).workSignals).toBe(false);
   });
 });

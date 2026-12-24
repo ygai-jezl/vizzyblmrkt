@@ -7,12 +7,13 @@ import { Check, Sparkles } from "lucide-react";
 import { Button, inputClass } from "@/components/admin/connect/ui";
 import { Chip } from "@/components/admin/people/Chip";
 import { initialsOf, planApprovalWords, whenWords, whoWords, WORK_COPY } from "@/lib/work/screenWords";
-import { isPlanApprovalQuestion, PLAN_APPROVAL_OPTIONS, WORK_LIMITS, type DecisionOptionId, type TypedLink, type WorkLogRowOf } from "@/lib/work/types";
-import { PLAN_STATE_LABEL } from "@/lib/work/words";
-import { DRAFT_COPY, draftedByLine, draftPickLabel, draftRecommendedLine } from "@/lib/work/draft";
+import { isPlanApprovalQuestion, PLAN_APPROVAL_OPTIONS, WORK_LIMITS, type ApproveReason, type DecisionOptionId, type TypedLink, type WorkLogRowOf } from "@/lib/work/types";
+import { APPROVE_REASON_LABEL, PLAN_STATE_LABEL } from "@/lib/work/words";
+import { CHAT_CHOICE_COPY, DRAFT_COPY, draftedByLine, draftPickLabel, draftRecommendedLine } from "@/lib/work/draft";
 import type { DraftedDecision } from "@/lib/work/screens";
 import type { AgentDraft, KeptPlanFacts, PlanApproves } from "@/lib/work/taskAgents";
 import { workCall, workErrorText } from "./api";
+import { ApproveWhy } from "./ApproveWhy";
 import { useRowEditor } from "./rowEditors";
 import { useFocusSwap } from "./useFocusSwap";
 
@@ -81,7 +82,7 @@ export function decisionView(
       : dec.recommended
         ? { text: `${recBy} recommended “${label(dec.recommended.option)}”.`, why: dec.recommended.reason, vizzy: dec.recommended.by.kind === "vizzy" }
         : null,
-    choice: dec.chosen && chooser ? { text: `${chooser} chose “${label(dec.chosen.option)}”.`, why: dec.why ?? "", initials: initialsOf(chooser) } : null,
+    choice: dec.chosen && chooser ? { text: `${chooser} chose “${label(dec.chosen.option)}”${dec.chosenIn ? " in chat" : ""}.`, why: [dec.approveReason ? `${APPROVE_REASON_LABEL[dec.approveReason]}.` : "", dec.why ?? ""].filter(Boolean).join(" "), initials: initialsOf(chooser) } : null,
     replaced: o.replacedIds.has(d.id),
     labels: dec.options.map((x) => x.label),
     isPlan: dec.plan !== null,
@@ -332,12 +333,14 @@ function ChangePick({ taskRef, view, onClose }: { taskRef: number; view: Decisio
 /**
  * Approve the plan: Approve, Change it or Not now, with why. No one recommends it; it is kept as a
  * decision. `approves` names the plan: an outside page by its url and version, or a version kept
- * in Work by its id and version (K's Work slice).
+ * in Work by its id and version (K's Work slice). `askWhy` offers the reasons to approve
+ * (WORK_SIGNALS_ENABLED), sent only with Approve; the why box stays for all three.
  */
-export function ApprovePlan({ taskRef, approves, onClose }: { taskRef: number; approves: PlanApproves; onClose: () => void }) {
+export function ApprovePlan({ taskRef, approves, onClose, askWhy = false }: { taskRef: number; approves: PlanApproves; onClose: () => void; askWhy?: boolean }) {
   const [why, setWhy] = useState("");
+  const [reason, setReason] = useState<ApproveReason | null>(null);
   const { post, busy, error } = usePost(onClose);
-  useRowEditor(`approve:${"planId" in approves ? approves.planId : approves.url}`, { label: WORK_COPY.rowApproveLabel, dirty: !!why.trim(), close: onClose });
+  useRowEditor(`approve:${"planId" in approves ? approves.planId : approves.url}`, { label: WORK_COPY.rowApproveLabel, dirty: !!why.trim() || reason !== null, close: onClose });
   return (
     <div id="wk-approve" role="group" aria-labelledby="wk-approve-h" className="mt-2 space-y-2 rounded-md border border-neutral-200 p-2.5 dark:border-neutral-800">
       <p id="wk-approve-h" className="text-sm font-medium">
@@ -345,13 +348,14 @@ export function ApprovePlan({ taskRef, approves, onClose }: { taskRef: number; a
       </p>
       <div className="flex flex-wrap gap-1.5">
         {PLAN_APPROVAL_OPTIONS.map((o) => (
-          <Button key={o.id} tone={o.id === "a" ? "primary" : "secondary"} disabled={busy} onClick={() => void post({ ref: taskRef, plan: approves, chosen: o.id, ...(why.trim() ? { why: why.trim() } : {}) })}>
+          <Button key={o.id} tone={o.id === "a" ? "primary" : "secondary"} disabled={busy} onClick={() => void post({ ref: taskRef, plan: approves, chosen: o.id, ...(reason && o.id === "a" ? { approveReason: reason } : {}), ...(why.trim() ? { why: why.trim() } : {}) })}>
             {o.label}
           </Button>
         ))}
         <Button onClick={onClose}>Cancel</Button>
       </div>
       <input type="text" aria-label="Why (optional)" placeholder="Why (optional)" maxLength={WORK_LIMITS.why} value={why} onChange={(e) => setWhy(e.target.value)} className={inputClass} />
+      {askWhy ? <ApproveWhy id="wk-approve-why" value={{ reason, note: "" }} onChange={(v) => setReason(v.reason)} disabled={busy} note={false} /> : null}
       <p className="text-xs text-neutral-500 dark:text-neutral-400">{WORK_COPY.approveNote}</p>
       {error ? (
         <p role="alert" className="text-xs text-red-700 dark:text-red-400">
@@ -372,7 +376,9 @@ export function ApprovePlan({ taskRef, approves, onClose }: { taskRef: number; a
 export function DraftedDecisionBox({ taskRef, draft, listed = false }: { taskRef: number; draft: DraftedDecision | AgentDraft; listed?: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
-  const [chosen, setChosen] = useState<DecisionOptionId | null>(null);
+  // A choice the reader made in chat is already theirs: it starts chosen, and saving records it.
+  const chat = draft.chat ?? null;
+  const [chosen, setChosen] = useState<DecisionOptionId | null>(chat?.mine ? chat.option : null);
   const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -419,7 +425,7 @@ export function DraftedDecisionBox({ taskRef, draft, listed = false }: { taskRef
           </button>
         ))}
       </div>
-      <p className="text-xs text-neutral-600 dark:text-neutral-400">{pick && draft.recommended ? <><strong>{draftRecommendedLine(by, pick.label)}</strong> {draft.recommended.reason}</> : by === "Vizzy" ? DRAFT_COPY.noPick : `${by} didn't pick one.`}</p>
+      <p className="text-xs text-neutral-600 dark:text-neutral-400">{pick && draft.recommended ? <><strong>{draftRecommendedLine(by, pick.label)}</strong> {draft.recommended.reason}</> : chat ? chat.line : by === "Vizzy" ? DRAFT_COPY.noPick : `${by} didn't pick one.`}</p>
       <input type="text" aria-label="Why (optional)" placeholder="Why (optional)" maxLength={WORK_LIMITS.why} value={why} onChange={(e) => setWhy(e.target.value)} className={inputClass} />
       {error ? (
         <p role="alert" className="text-xs text-red-700 dark:text-red-400">
@@ -428,7 +434,7 @@ export function DraftedDecisionBox({ taskRef, draft, listed = false }: { taskRef
       ) : null}
       <div className="flex gap-2">
         <Button tone="primary" disabled={!chosen || busy} onClick={() => void save()}>
-          {busy ? "Saving…" : DRAFT_COPY.decisionSave}
+          {busy ? "Saving…" : chat?.mine && chosen === chat.option ? CHAT_CHOICE_COPY.record : DRAFT_COPY.decisionSave}
         </Button>
         {listed ? null : <Button onClick={leave}>{DRAFT_COPY.decisionLeave}</Button>}
       </div>

@@ -9,6 +9,7 @@ import { Chip } from "@/components/admin/people/Chip";
 import type { SessionPageView } from "@/lib/work/sessions/page";
 import { TRANSCRIPT_COPY } from "@/lib/work/sessions/transcriptWords";
 import { SESSION_COPY } from "@/lib/work/sessions/view";
+import { SIGNAL_COPY } from "@/lib/work/words";
 import { workCall, workErrorText } from "./api";
 import { markedText, TranscriptView } from "./TranscriptView";
 import { WorkDialog } from "./WorkDialog";
@@ -125,6 +126,22 @@ export function SessionPage({ view }: { view: SessionPageView }) {
                     {n.text !== null ? (
                       <>
                         <p className="mt-2 whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{markedText(n.text)}</p>
+                        {n.found !== undefined ? (
+                          <div className="mt-2 space-y-1 text-sm">
+                            <p className="font-medium">{SIGNAL_COPY.found}</p>
+                            {n.found?.length ? (
+                              <ul className="list-disc space-y-0.5 pl-5">
+                                {n.found.map((f, i) => (
+                                  <li key={i} className="[overflow-wrap:anywhere]">
+                                    {markedText(f)}
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : (
+                              <p className="text-neutral-500">{n.found ? SIGNAL_COPY.foundNone : SIGNAL_COPY.foundSkipped}</p>
+                            )}
+                          </div>
+                        ) : null}
                         {row.can.removeNoteText && n.canRemoveText ? (
                           <p className="mt-1.5 text-xs text-neutral-500">
                             <button type="button" onClick={() => setAsking({ kind: "note", noteId: n.id })} className="underline underline-offset-2">

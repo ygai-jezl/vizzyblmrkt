@@ -69,6 +69,11 @@ export type RetroCardSignal = keyof typeof RETRO_CARD_SIGNALS;
 /** The card signals in the order they are picked within a family: a person's Worse read before a task held off, and so on. */
 export const RETRO_CARD_ORDER = Object.keys(RETRO_CARD_SIGNALS) as RetroCardSignal[];
 
+/** A fix this soon after a feature merged on the same task is listed. */
+export const FIX_AFTER_DAYS = 3;
+/** A coding agent's drafted decision waiting longer than this is listed; it is set aside after 7. */
+export const DRAFT_WAIT_DAYS = 3;
+
 /**
  * Lines the entry only lists, never a card, each with its family. Words are worked out once, when
  * the entry is written, with every count across brands under 10 organisations floored.
@@ -84,6 +89,10 @@ export const RETRO_LINE_SIGNALS = {
   decision_overruled: "work",
   /** Plans sent back with Change it. */
   plan_sent_back: "work",
+  /** Tasks whose fix merged within 3 days of a feature on the same task (WORK_SIGNALS_ENABLED). */
+  fix_after_merge: "work",
+  /** Decisions coding agents drafted that have waited more than 3 days for a person (WORK_SIGNALS_ENABLED). */
+  decisions_waiting: "work",
   /** A Worse read on a task in another region: listed by ref and region, never a card. */
   worse_elsewhere: "work",
   /** Task suggestions from Vizzy and coding agents at the home organisation, and what became of them. */

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Bot, Clock, EyeOff, FileText, KeyRound, Lightbulb, Play, Repeat2, Sparkles } from "lucide-react";
 import { Chip } from "@/components/admin/people/Chip";
 import { workCall, workErrorText } from "@/components/admin/work/api";
+import { ApproveWhy, approveWhyBody, NO_APPROVE_WHY, type ApproveWhyValue } from "@/components/admin/work/ApproveWhy";
 import { PlanText } from "@/components/admin/work/PlanView";
 import { useFocusSwap } from "@/components/admin/work/useFocusSwap";
 import type { ReviewItem } from "@/lib/review/summary";
@@ -23,6 +24,7 @@ import {
   type CheckTap,
   type WorkReviewPayload,
 } from "@/lib/work/reviewCards";
+import { CHAT_CHOICE_COPY } from "@/lib/work/draft";
 import { addedToWorkLine, alreadyAddedLine, DECLINE_WHY_CHOICES, dismissedLine, retroDismissedLine } from "@/lib/work/suggestion";
 import { fromRetroWords, RETRO_CARD_COPY, RETRO_INTENT_LABEL, retroAddedLine } from "@/lib/loops/retro/words";
 import type { DeclineWhy } from "@/lib/types/agentAction";
@@ -379,13 +381,14 @@ export function WorkPlanAskRow({ item }: { item: Of<"plan_ask"> }) {
   const [busy, setBusy] = useState<PlanAskBusy>(null);
   const [changing, setChanging] = useState(false);
   const [why, setWhy] = useState("");
+  const [approveWhy, setApproveWhy] = useState(NO_APPROVE_WHY);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   async function choose(chosen: "a" | "b" | "c") {
     setBusy(chosen);
     setError(null);
     // The same plan approval the plan page sends: the person chooses, and the row names them.
-    const r = await workCall("/decisions", "POST", { ref: item.work.ref, plan: item.work.approves, chosen, ...(chosen === "b" && why.trim() ? { why: why.trim() } : {}) });
+    const r = await workCall("/decisions", "POST", { ref: item.work.ref, plan: item.work.approves, chosen, ...(chosen === "b" && why.trim() ? { why: why.trim() } : {}), ...(chosen === "a" && item.work.askWhy ? approveWhyBody(approveWhy) : {}) });
     setBusy(null);
     if (!r.ok) return setError(workErrorText(r.data));
     setDone(planChosenLine(item.work.ref, item.work.step, item.work.version, chosen));
@@ -401,6 +404,8 @@ export function WorkPlanAskRow({ item }: { item: Of<"plan_ask"> }) {
       onChoose={(c) => void choose(c)}
       onChange={() => setChanging((x) => !x)}
       onWhy={setWhy}
+      approveWhy={approveWhy}
+      onApproveWhy={setApproveWhy}
     />
   );
 }
@@ -414,6 +419,8 @@ export function WorkPlanAskRowView({
   onChoose,
   onChange,
   onWhy,
+  approveWhy = NO_APPROVE_WHY,
+  onApproveWhy = () => {},
 }: {
   item: Of<"plan_ask">;
   busy: PlanAskBusy;
@@ -423,6 +430,9 @@ export function WorkPlanAskRowView({
   onChoose: (chosen: "a" | "b" | "c") => void;
   onChange: () => void;
   onWhy: (why: string) => void;
+  /** Why the person approves, when they say (WORK_SIGNALS_ENABLED): sent only with Approve. */
+  approveWhy?: ApproveWhyValue;
+  onApproveWhy?: (v: ApproveWhyValue) => void;
 }) {
   const p = item.work;
   const waiting = busy !== null;
@@ -464,6 +474,8 @@ export function WorkPlanAskRowView({
               </button>
             </div>
           </div>
+        ) : p.askWhy && p.text ? (
+          <ApproveWhy id={`wk-plan-approve-${p.ref}-${p.step}`} value={approveWhy} onChange={onApproveWhy} disabled={waiting} />
         ) : null}
         <ErrorLine error={error} />
       </div>
@@ -518,7 +530,7 @@ export function WorkAgentDraftRow({ item }: { item: Of<"agent_draft"> }) {
     setDone({ kind: "dismissed" });
   }
   if (done?.kind === "chosen") return <DoneLine>{draftChosenLine(d.ref, done.label)}</DoneLine>;
-  if (done?.kind === "dismissed") return <DoneLine>{draftDismissedLine(d.ref)}</DoneLine>;
+  if (done?.kind === "dismissed") return <DoneLine>{d.chat ? CHAT_CHOICE_COPY.dismissed : draftDismissedLine(d.ref)}</DoneLine>;
   return <WorkAgentDraftRowView item={item} busy={busy} error={error} onChoose={(o) => void choose(o)} onDismiss={() => void dismiss()} />;
 }
 
@@ -537,6 +549,8 @@ export function WorkAgentDraftRowView({
 }) {
   const d = item.work;
   const choicesId = `wk-draft-${d.actionId}`;
+  // A choice the reader made in chat: Record it leads, and the other options stay in case it was misread.
+  const recorded = d.chat?.mine ? d.chat.option : null;
   return (
     <li className={ROW}>
       <span className={ICON} aria-hidden>
@@ -546,11 +560,17 @@ export function WorkAgentDraftRowView({
         <p className="text-sm font-medium">{item.title}</p>
         <p className="text-xs text-shell-muted text-pretty">{item.detail}</p>
         {d.pick ? <p className="text-xs text-shell-ink text-pretty">{d.pick.line}</p> : null}
+        {d.chat ? <p className="text-xs text-shell-ink text-pretty">{d.chat.line}</p> : null}
         <div role="group" aria-labelledby={choicesId} className="flex flex-wrap items-center gap-1.5">
+          {recorded ? (
+            <button type="button" disabled={busy !== null} onClick={() => onChoose(recorded)} className={PRIMARY}>
+              {busy === recorded ? C.saving : CHAT_CHOICE_COPY.record}
+            </button>
+          ) : null}
           <span id={choicesId} className="text-xs font-medium">
-            {C.yourPick}
+            {recorded ? CHAT_CHOICE_COPY.instead : C.yourPick}
           </span>
-          {d.options.map((o) => (
+          {d.options.filter((o) => o.id !== recorded).map((o) => (
             <button key={o.id} type="button" disabled={busy !== null} onClick={() => onChoose(o.id)} className={TAP}>
               {busy === o.id ? C.saving : o.label}
             </button>

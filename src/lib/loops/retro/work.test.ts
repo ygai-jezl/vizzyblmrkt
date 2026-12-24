@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import type { AgentAction } from "@/lib/types/agentAction";
 import { aStoredTask, LUMEN_EU, LUMEN_US, NINA, ORG, SAM } from "@/lib/work/testing/fixtures";
@@ -223,5 +223,76 @@ describe("the week's other Work lines", () => {
     expect(whoOf({ kind: "vizzy", id: null })).toEqual({ kind: "vizzy", id: null });
     expect(whoOf({ kind: "coding_agent", id: "wk_abc" })).toEqual({ kind: "coding_agent", id: "wk_abc" });
     expect(whoOf({ kind: "system", id: null })).toBeNull();
+  });
+});
+
+describe("the lines from Work's signals (WORK_SIGNALS_ENABLED)", () => {
+  // Every merge is logged the moment it happened, unless `at` says when the lane saw it.
+  const merges: WorkLogRow[] = [];
+  beforeEach(() => void merges.splice(0));
+  const pr = (title: string | null, mergedAt: string | null, at = mergedAt) => ({ title, mergedAt, at });
+  let n = 0;
+  const shipped = (ref: number, ...prs: Array<ReturnType<typeof pr>>) => {
+    const keyed = prs.map((p) => ({ ...p, number: ++n, key: `pr:github:acme/yougrow#${n}` }));
+    const t = task(ref, { delivery: { prs: keyed } as unknown as WorkTask["delivery"] });
+    for (const p of keyed)
+      if (p.at && p.at >= WEEK.from && p.at < WEEK.to) merges.push({ kind: "delivery", moment: "merged", taskId: t.id, at: p.at, detail: { pr: { provider: "github", repo: "Acme/yougrow", number: p.number } } } as unknown as WorkLogRow);
+    return t;
+  };
+  const fixes = (...ts: WorkTask[]) => of(workSignals(input({ rows: merges, tasks: tasksOf(...ts), signals: { drafts: [] } })), "fix_after_merge");
+
+  it("names tasks whose fix merged this week within 3 days of the change before it", () => {
+    const signals = fixes(
+      shipped(55, pr("feat(work): export notes", "2027-05-04T09:00:00.000Z"), pr("fix(work): export an empty note", "2027-05-06T09:00:00.000Z")),
+      shipped(57, pr("Add images", "2027-05-01T10:00:00.000Z"), pr("fix: image size", "2027-05-04T09:00:00.000Z")),
+    );
+    expect(signals).toHaveLength(1);
+    expect(signals[0]).toMatchObject({ value: 2, fires: false, words: "Fixes after a merge: 2 tasks had a fix merged within 3 days of the change it fixes: #55 and #57." });
+    storable(signals);
+  });
+
+  it("counts a fix merged just before the week and logged in it, once", () => {
+    const before = new Date(Date.parse(WEEK.from) - 3_600_000).toISOString();
+    const early = new Date(Date.parse(WEEK.from) - 90_000_000).toISOString();
+    const after = new Date(Date.parse(WEEK.to) + 3_600_000).toISOString();
+    const last = new Date(Date.parse(WEEK.to) - 3_600_000).toISOString();
+    expect(fixes(shipped(58, pr("Add tags", early), pr("fix: tag order", before, WEEK.from)))[0]).toMatchObject({ value: 1 });
+    // Merged in the week and logged after it: the next week's.
+    merges.splice(0);
+    expect(fixes(shipped(59, pr("Add tags", early), pr("fix: tag order", last, after)))).toEqual([]);
+  });
+
+  it("leaves out a fix too late, before the change, on its own, not merged, or outside the week", () => {
+    expect(
+      fixes(
+        shipped(1, pr("Add images", "2027-04-30T08:00:00.000Z"), pr("fix: image size", "2027-05-04T09:00:00.000Z")),
+        shipped(2, pr("fix: image size", "2027-05-04T09:00:00.000Z"), pr("Add images", "2027-05-05T09:00:00.000Z")),
+        shipped(3, pr("fix: image size", "2027-05-04T09:00:00.000Z"), pr("fix: image size again", "2027-05-05T09:00:00.000Z")),
+        shipped(4, pr("Add images", "2027-05-04T09:00:00.000Z"), pr("fix: image size", null)),
+        shipped(5, pr("Add images", "2027-05-01T09:00:00.000Z"), pr("fix: image size", "2027-05-02T09:00:00.000Z")),
+        task(6),
+      ),
+    ).toEqual([]);
+  });
+
+  it("names the tasks whose drafted decisions have waited more than 3 days", () => {
+    const [a, b] = [tid(), tid()];
+    const drafts = [
+      { taskId: b, ref: 60, at: "2027-05-06T08:00:00.000Z" },
+      { taskId: a, ref: 55, at: "2027-05-05T08:00:00.000Z" },
+      { taskId: a, ref: 55, at: "2027-05-05T09:00:00.000Z" },
+      { taskId: tid(), ref: 61, at: "2027-05-10T08:00:00.000Z" },
+    ];
+    const signals = of(workSignals(input({ signals: { drafts } })), "decisions_waiting");
+    expect(signals[0]).toMatchObject({ value: 3, words: "Decisions waiting: 3 drafted by coding agents have waited more than 3 days in Review, on #55 and #60." });
+    storable(signals);
+    expect(of(workSignals(input({ signals: { drafts: drafts.slice(0, 1) } })), "decisions_waiting")[0]!.words).toBe("Decisions waiting: 1 drafted by coding agents has waited more than 3 days in Review, on #60.");
+  });
+
+  it("makes neither with the switch off, or when the drafts weren't read", () => {
+    const t = shipped(55, pr("Add images", "2027-05-04T09:00:00.000Z"), pr("fix: image size", "2027-05-05T09:00:00.000Z"));
+    const names = workSignals(input({ rows: merges, tasks: tasksOf(t) })).map((s) => s.signal);
+    expect(names).not.toContain("fix_after_merge");
+    expect(of(workSignals(input({ signals: { drafts: null } })), "decisions_waiting")).toEqual([]);
   });
 });

@@ -10,6 +10,7 @@ import type { WorkKey } from "./keys/types";
 import { askPlanApproval, savePlan } from "./plans";
 import type { WorkResult } from "./result";
 import { seesAgentItem, workReviewItems } from "./review";
+import { taskScreen } from "./screens";
 import type { WorkReviewPayload } from "./reviewCards";
 import { addTask, editTask, removeTask, recordDecision } from "./service";
 import type { SuggestedTask } from "./suggestion";
@@ -17,7 +18,7 @@ import { addSuggestion, proposeWorkSuggestion, suggestionForForm } from "./sugge
 import { LUMEN_EU, LUMEN_US, NINA, SAM } from "./testing/fixtures";
 import { agentScope, storedKey } from "./testing/keys";
 import { makeWorld, PEOPLE, type World } from "./testing/world";
-import type { WorkTask } from "./types";
+import type { WorkLogRowOf, WorkTask } from "./types";
 
 // Review's From your coding agents (K's Work slice, group 5): plans a coding agent asked about,
 // decisions it drafted, tasks it suggested, and the person's own keys about to expire, each for its
@@ -345,5 +346,84 @@ describe("what the limit counts, Review shows (Work task 41)", () => {
       "Keep the old export?": `#${closed.ref} Export notes as Markdown · from Claude Code, with your key`,
       "Import tags too?": `#${gone.ref} ${DRAFT_TASK_NOT_OPEN} · from Claude Code, with your key`,
     });
+  });
+});
+
+describe("a choice made in chat (WORK_SIGNALS_ENABLED)", () => {
+  const TABLES = { question: "Which format do tables use?", options: ["GitHub tables", "HTML tables"], recommended: "a", reason: "They open everywhere.", chosenInChat: true };
+  const cards = async (who: TenantContext) => ((await items(who)) as Of<"agent_draft">[]).filter((i) => i.work.kind === "agent_draft");
+  const rows = () => w.us.dump("work_log").filter((r) => r.kind === "decision") as unknown as WorkLogRowOf<"decision">[];
+  beforeEach(() => vi.stubEnv("WORK_SIGNALS_ENABLED", "true"));
+
+  it("leads its person's card with their choice, and records it with no recommendation, marked chosen in chat", async () => {
+    const d = value(await draftWorkDecision(await agent(PEOPLE.sam, await keyOf(PEOPLE.sam)), { ref: t.ref, ...TABLES }, w.deps));
+    expect(d.draft).toMatchObject({ recommended: null, chat: { option: "a", why: "They open everywhere." } });
+    const [card] = await cards(PEOPLE.sam);
+    expect(card!.work).toMatchObject({ pick: null, chat: { option: "a", mine: true, line: "Claude Code says you chose “GitHub tables” in chat. Why: “They open everywhere.”" } });
+    const r = value(await saveDecisionDraft(await w.scope(PEOPLE.sam), { ref: t.ref, draft: { id: d.action.id, rev: 1 }, chosen: "a" }, w.deps));
+    expect(r.row.decision).toMatchObject({ recommended: null, agreed: null, chosenIn: "chat", why: "They open everywhere.", chosen: { option: "a" } });
+    expect(rows()).toHaveLength(1);
+    expect(await cards(PEOPLE.sam)).toEqual([]);
+  });
+
+  it("is an ordinary choice when its person picks another option, or an owner chooses on it", async () => {
+    const key = await keyOf(PEOPLE.sam);
+    const one = value(await draftWorkDecision(await agent(PEOPLE.sam, key), { ref: t.ref, ...TABLES }, w.deps));
+    const other = value(await saveDecisionDraft(await w.scope(PEOPLE.sam), { ref: t.ref, draft: { id: one.action.id, rev: 1 }, chosen: "b" }, w.deps));
+    expect(other.row.decision).not.toHaveProperty("chosenIn");
+    expect(other.row.decision.why).toBeNull();
+    const two = value(await draftWorkDecision(await agent(PEOPLE.sam, key), { ref: t.ref, ...TABLES, question: "Which one, again?" }, w.deps));
+    const [seen] = await cards(PEOPLE.nina);
+    expect(seen!.work.chat).toMatchObject({ mine: false, line: "Claude Code says its person chose “GitHub tables” in chat. Why: “They open everywhere.” What you choose here is recorded as yours." });
+    const owner = value(await saveDecisionDraft(await w.scope(PEOPLE.nina), { ref: t.ref, draft: { id: two.action.id, rev: 1 }, chosen: "a" }, w.deps));
+    expect(owner.row.decision).not.toHaveProperty("chosenIn");
+    expect(owner.row.decision.why).toBeNull();
+  });
+
+  it("dismissed, records nothing and says what that costs", async () => {
+    const d = value(await draftWorkDecision(await agent(PEOPLE.nina, await keyOf(PEOPLE.nina)), { ref: t.ref, ...TABLES }, w.deps));
+    expect(value(await dismissDecisionDraft(await w.scope(PEOPLE.nina), { actionId: d.action.id, rev: 1 }, w.deps))).toEqual({ line: "Not recorded. Work can't learn from this choice." });
+    expect(rows()).toEqual([]);
+  });
+
+  it("sets aside what the person's own agents drafted earlier on the same question, and nobody else's", async () => {
+    const [sams, ninas] = [await keyOf(PEOPLE.sam), await keyOf(PEOPLE.nina)];
+    const { chosenInChat: _c, ...pick } = TABLES;
+    const mine = value(await draftWorkDecision(await agent(PEOPLE.sam, sams), { ref: t.ref, ...pick, options: ["HTML tables", "GitHub  tables"], recommended: "a" }, w.deps));
+    const other = value(await draftWorkDecision(await agent(PEOPLE.sam, sams), { ref: t.ref, ...pick, question: "Keep the old export?" }, w.deps));
+    const hers = value(await draftWorkDecision(await agent(PEOPLE.nina, ninas), { ref: t.ref, ...pick }, w.deps));
+    const chat = value(await draftWorkDecision(await agent(PEOPLE.sam, sams), { ref: t.ref, ...TABLES }, w.deps));
+    const state = (id: string) => w.us.raw("agent_actions", id) as { state: string; declined: unknown };
+    expect(state(mine.action.id)).toMatchObject({ state: "declined", declined: { reason: "superseded" } });
+    for (const d of [other, hers, chat]) expect(state(d.action.id).state).toBe("proposed");
+  });
+
+  it("keeps two people's same choice apart, and shows each only to its person and the owners", async () => {
+    const samsAgent = await agent(PEOPLE.sam, await keyOf(PEOPLE.sam));
+    const ninas = value(await draftWorkDecision(await agent(PEOPLE.nina, await keyOf(PEOPLE.nina)), { ref: t.ref, ...TABLES }, w.deps));
+    const sams = value(await draftWorkDecision(samsAgent, { ref: t.ref, ...TABLES }, w.deps));
+    expect(sams.outcome).toBe("created");
+    expect(sams.action.id).not.toBe(ninas.action.id);
+    const sam = await w.scope(PEOPLE.sam);
+    const read = async (who: typeof sam) => JSON.stringify(await taskScreen(who, t.ref, w.deps));
+    expect(await read(sam)).toContain(sams.action.id);
+    expect(await read(sam)).not.toContain(ninas.action.id);
+    expect(await read(await w.scope(PEOPLE.nina))).toContain(sams.action.id);
+    // Someone else can't choose on it, or dismiss it, by its id.
+    expect(await saveDecisionDraft(sam, { ref: t.ref, draft: { id: ninas.action.id, rev: 1 }, chosen: "b" }, w.deps)).toMatchObject({ ok: false, error: "draft_missing" });
+    expect(await dismissDecisionDraft(sam, { actionId: ninas.action.id, rev: 1 }, w.deps)).toMatchObject({ ok: false, error: "draft_missing" });
+  });
+
+  it("needs the option they chose, and only a coding agent with the switch on may send it", async () => {
+    const key = await keyOf(PEOPLE.nina);
+    const { recommended: _r, reason: _w, ...bare } = TABLES;
+    expect(await draftWorkDecision(await agent(PEOPLE.nina, key), { ref: t.ref, ...bare }, w.deps)).toMatchObject({ ok: false, error: "invalid_input" });
+    expect(await draftWorkDecision(await w.scope(PEOPLE.nina), { ref: t.ref, ...TABLES }, w.deps)).toMatchObject({ ok: false, error: "invalid_input" });
+    value(await draftWorkDecision(await agent(PEOPLE.nina, key), { ref: t.ref, ...TABLES, reason: undefined }, w.deps));
+    vi.stubEnv("WORK_SIGNALS_ENABLED", "");
+    expect(await draftWorkDecision(await agent(PEOPLE.nina, key), { ref: t.ref, ...TABLES }, w.deps)).toMatchObject({ ok: false, error: "invalid_input" });
+    // One drafted while it was on reads as a plain draft once it is off.
+    const [card] = await cards(PEOPLE.nina);
+    expect(card!.work).not.toHaveProperty("chat");
   });
 });

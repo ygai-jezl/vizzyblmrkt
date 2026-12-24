@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
-import { findWorkLogRow, findWorkTask, isRateLimited, listTaskDecisions, listTaskLog, listWorkKeysByUser, listWorkPlans, type TenantContext } from "@/lib/tenant";
+import { findWorkLogRow, findWorkSession, findWorkTask, isRateLimited, listTaskDecisions, listTaskLog, listWorkKeysByUser, listWorkPlans, type TenantContext } from "@/lib/tenant";
 import { listRecentAgentActionsKept } from "@/lib/ontology/agentActions";
 import { teamMemberNames } from "@/lib/team/names";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
@@ -14,7 +14,7 @@ import { dismissalWords, logWords, planLinkWords, quotedLogRow, quotedTaskWords,
 import { decisionOrder, nextWords, versionWords } from "./buildGate";
 import { decisionDraftHref, DRAFT_COPY, logDraftHref, pickLine } from "./draft";
 import { draftWorkDecision, draftWorkLog } from "./drafts";
-import { isWorkDeliveryEnabled, isWorkDraftLearningOn, isWorkKeysEnabled, isWorkVizzyEnabled } from "./flags";
+import { isWorkDeliveryEnabled, isWorkDraftLearningOn, isWorkKeysEnabled, isWorkSignalsEnabled, isWorkVizzyEnabled } from "./flags";
 import { agentKeyIds, keyWhoOf } from "./keys/names";
 import { isLiveWorkKey, WORK_KEY_ACCESS_LABEL, WORK_KEY_APP_LABEL } from "./keys/types";
 import { partsLeftWords, partWords, textPart } from "./parts";
@@ -32,7 +32,7 @@ import { readStage, stageLabel } from "./stages";
 import { openRoundOf, roundAfter, proposeWorkSuggestion } from "./suggestions";
 import { actionKeyOf, FROM_MAX, seesAgentItem, suggestedMeasureText, suggestionOf, WORK_SUGGEST_ACTION, type SuggestedTask } from "./suggestion";
 import { isPlanApprovalQuestion, MEASURE_KINDS, PLAN_APPROVAL_OPTIONS, PLAN_STEP_LABEL, PLAN_STEPS, WORK_LIMITS, WORK_STATUSES, type MeasureKind, type PlanStep, type TypedLink, type WorkLogRow, type WorkLogRowOf, type WorkTask, type WorkWho } from "./types";
-import { dayOf, PLAN_STATE_LABEL, WORK_MESSAGES, WORK_STATUS_LABEL } from "./words";
+import { choiceTail, dayOf, PLAN_STATE_LABEL, WORK_MESSAGES, WORK_STATUS_LABEL } from "./words";
 
 /**
  * For Vizzy's Work tools (/api/agent/work, WORK_VIZZY_ENABLED, which needs WORK_ENABLED):
@@ -464,7 +464,7 @@ async function planOf(scope: WorkScope, ref: number, query: GetWorkQuery, base: 
     newest: p.newest,
     by: by ? writerWords(by, names, keys) : null,
     state: p.state ? (p.state.asked && !p.state.decided ? "Waiting for a person's OK" : PLAN_STATE_LABEL[p.state.state]) : null,
-    decided: decided ? `${nameIn(names)(decided.by)} chose ${PLAN_APPROVAL_OPTIONS.find((x) => x.id === decided.option)!.label} on ${dayOf(decided.at, tz)}${decided.why ? `: “${decided.why}”` : "."}` : null,
+    decided: decided ? `${nameIn(names)(decided.by)} chose ${PLAN_APPROVAL_OPTIONS.find((x) => x.id === decided.option)!.label} on ${dayOf(decided.at, tz)}${choiceTail(decided)}` : null,
     link: `/admin/work/${ref}`,
   };
   if (!p.plan) return { status: 200, body: { ...head, kept: WORK_COPY.planOutside, url: p.link?.url ?? null } };
@@ -672,7 +672,7 @@ const NUMBER_KINDS = new Set(["metric", "data_signal", "product_event", "email_e
  * The signal kinds a Work suggestion can name as evidence. Not field_value: that names one of an
  * action's fields, and a suggestion has none, so the action would be refused.
  */
-const WORK_EVIDENCE_KINDS: ReadonlySet<SignalRef["kind"]> = new Set(["product_event", "email_event", "product_user", "data_signal", "brand_signal", "metric", "brand_map", "brand_note", "search_doc", "work_log", "work_task"]);
+const WORK_EVIDENCE_KINDS: ReadonlySet<SignalRef["kind"]> = new Set(["product_event", "email_event", "product_user", "data_signal", "brand_signal", "metric", "brand_map", "brand_note", "search_doc", "work_log", "work_task", "work_session"]);
 
 /** The evidence Vizzy names, kept only where it is a signal ref Work can use and, for Work's own rows, one of this organisation's that the person sees. */
 export async function checkedEvidence(scope: WorkScope, raw: ReadonlyArray<{ kind: string; ref: string }>, deps: WorkDeps): Promise<{ refs: SignalRef[]; logRows: WorkLogRow[] }> {
@@ -686,6 +686,12 @@ export async function checkedEvidence(scope: WorkScope, raw: ReadonlyArray<{ kin
     if (ref.kind === "work_task") {
       const { task } = await findWorkTask(scope.organisationId, ref.ref, deps);
       if (!task || !seesTask(scope, task)) continue;
+    }
+    if (ref.kind === "work_session") {
+      // A coding session is evidence only for the key that recorded it, while Work keeps the signal.
+      if (!isWorkSignalsEnabled() || scope.actor.kind !== "coding_agent") continue;
+      const { session } = await findWorkSession(scope.organisationId, ref.ref, deps);
+      if (!session || session.keyId !== scope.actor.keyId) continue;
     }
     if (ref.kind === "work_log") {
       const { row } = await findWorkLogRow(scope.organisationId, ref.ref, deps);
@@ -714,6 +720,7 @@ export function fromLine(o: { refs: readonly SignalRef[]; logRows: readonly Work
   }
   const kinds = new Set(o.refs.map((r) => r.kind));
   if ([...kinds].some((k) => NUMBER_KINDS.has(k))) return "from your numbers";
+  if (kinds.has("work_session")) return "from a coding session";
   if (kinds.has("work_task")) return "from your tasks";
   if (kinds.has("brand_map")) return "from your brand map";
   if (kinds.has("brand_note")) return "from What we've seen";

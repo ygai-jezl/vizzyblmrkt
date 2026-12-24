@@ -47,7 +47,7 @@ describe("get_work with Work keys on", () => {
     const b = await body({});
     expect(b.log.entries).toEqual([expect.objectContaining({ quoted: { workstream: "Export notes", note: "Saved plan v1" }, by: { kind: "coding_agent", keyId: call.key.id, name: "Claude Code, with nina's key" } })]);
     expect(b.tasks[0].next).toBe("Write a plan, save it with save_plan (step plan), then ask_plan_approval.");
-    expect(b.yourKeys).toEqual([{ name: "Laptop", app: "Claude Code", access: "Read and write back", lastUsed: "Not used yet", expires: "18 Feb" }]);
+    expect(b.yourKeys).toEqual([{ name: "Laptop", app: "Claude Code", access: "Read and write back", lastUsed: "Not used yet", expires: "18 Feb 2027" }]);
     expect(JSON.stringify(b)).not.toContain(call.key.hint);
     expect([...numberKeys(b)]).toEqual([]);
   });

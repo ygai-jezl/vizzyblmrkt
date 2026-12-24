@@ -73,7 +73,7 @@ describe("a key's state", () => {
   const base = { expiresAt: "2027-02-24T15:00:00.000Z", expiresDay: "2027-02-24", revokedAt: null, revokedBy: null, revokedWhyLabel: null, stopped: null };
 
   it("says when it expires, in amber with 7 days or fewer left, and when it was revoked by whom and why", () => {
-    expect(keyExpiryWords({ ...base, state: "live" }, NOW)).toEqual({ text: "expires 24 Feb", tone: "neutral" });
+    expect(keyExpiryWords({ ...base, state: "live" }, NOW)).toEqual({ text: "expires 24 Feb 2027", tone: "neutral" });
     expect(keyExpiryWords({ ...base, state: "expiring", expiresAt: new Date(NOW.getTime() + 6 * DAY).toISOString(), expiresDay: "2026-12-02" }, NOW)).toEqual({ text: "expires in 6 days", tone: "amber" });
     expect(keyExpiryWords({ ...base, state: "expiring", expiresAt: new Date(NOW.getTime() + 3 * 60 * MIN).toISOString() }, NOW)).toEqual({ text: "expires within a day", tone: "amber" });
     expect(keyExpiryWords({ ...base, state: "expired", expiresDay: "2026-11-20" }, NOW)).toEqual({ text: "expired on 20 Nov", tone: "red" });

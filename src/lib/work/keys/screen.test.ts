@@ -43,7 +43,7 @@ describe("an owner's keys page", () => {
 
     expect(s.yours.map((k) => [k.title, k.meta, k.used, k.tool, k.state, k.tone, k.canRevoke])).toEqual([
       ["“Weekly report”", "A script · Read only · Lumen Notes", "last used 3 days ago", "list_tasks", "expires in 6 days", "amber", true],
-      ["“Laptop”", "Claude Code · Read and write back · Lumen Notes", "last used 2 minutes ago", "save_plan", "expires 24 Feb", "neutral", true],
+      ["“Laptop”", "Claude Code · Read and write back · Lumen Notes", "last used 2 minutes ago", "save_plan", "expires 24 Feb 2027", "neutral", true],
       ["“Old laptop”", "Claude Code · Read and write back · Lumen Notes", "not used yet", null, "revoked 12 Nov by you, Lost or leaked", "neutral", false],
     ]);
     expect(s.everyone?.title).toBe("Everyone's keys in Lumen");

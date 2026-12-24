@@ -50,7 +50,7 @@ export interface KeyRow {
   used: string;
   /** The tool it called last, as the agent named it. */
   tool: string | null;
-  /** "expires 24 Feb", "expires in 6 days", "revoked 12 Nov by you, Lost or leaked". */
+  /** "expires 24 Feb 2027", "expires in 6 days", "revoked 12 Nov by you, Lost or leaked". */
   state: string;
   tone: KeyTone;
   kind: WorkKeyState;

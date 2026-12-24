@@ -183,9 +183,12 @@ export type ImportRowProblem = keyof typeof IMPORT_ROW_MESSAGES;
 
 // --- Dates and numbers -------------------------------------------------------------------------
 
-/** "9 Dec", the day an instant falls on in the zone. */
-export function dayOf(iso: string, timeZone: string): string {
-  return dayWords(localDateKey(Date.parse(iso), timeZone));
+/**
+ * "9 Dec", the day an instant falls on in the zone, or "9 Dec 2027" with the year. Give the year for
+ * a day that can be a year away, such as when a key ends: without it, that reads as today.
+ */
+export function dayOf(iso: string, timeZone: string, withYear = false): string {
+  return dayWords(localDateKey(Date.parse(iso), timeZone), withYear);
 }
 
 /** "08:00", the time an instant falls at in the zone. */

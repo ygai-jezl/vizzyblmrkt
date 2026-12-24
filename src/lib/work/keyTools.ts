@@ -231,8 +231,8 @@ async function whoami(call: KeyToolCall): Promise<KeyToolAnswer> {
   return done({
     // A connection an app made by signing in (website builder 9) has no key text to end with.
     key: isSignInConnection(key)
-      ? { name: key.name, app: WORK_KEY_APP_LABEL[key.app], access: WORK_KEY_ACCESS_LABEL[key.access], signedIn: SIGNED_IN_LINE, expires: dayOf(key.expiresAt, tz) }
-      : { name: key.name, app: WORK_KEY_APP_LABEL[key.app], access: WORK_KEY_ACCESS_LABEL[key.access], endsWith: key.hint, expires: dayOf(key.expiresAt, tz) },
+      ? { name: key.name, app: WORK_KEY_APP_LABEL[key.app], access: WORK_KEY_ACCESS_LABEL[key.access], signedIn: SIGNED_IN_LINE, expires: dayOf(key.expiresAt, tz, true) }
+      : { name: key.name, app: WORK_KEY_APP_LABEL[key.app], access: WORK_KEY_ACCESS_LABEL[key.access], endsWith: key.hint, expires: dayOf(key.expiresAt, tz, true) },
     // What the key opens, only while keys may open Sites; until then every key opens Work alone.
     ...(isSitesMcpEnabled() ? { opens: keyOpensLine(keyPermissions(key)) } : {}),
     person: n.names[key.userId] ?? "A former team member",

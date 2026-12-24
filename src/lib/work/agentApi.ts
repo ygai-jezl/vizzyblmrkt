@@ -297,7 +297,7 @@ async function yourKeys(scope: WorkScope, deps: WorkDeps) {
     app: WORK_KEY_APP_LABEL[k.app],
     access: WORK_KEY_ACCESS_LABEL[k.access],
     lastUsed: k.lastUsedAt ? whenWords(k.lastUsedAt, tz, today) : "Not used yet",
-    expires: dayOf(k.expiresAt, tz),
+    expires: dayOf(k.expiresAt, tz, true),
   }));
 }
 

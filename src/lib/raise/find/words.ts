@@ -49,7 +49,7 @@ export const FIND_WORDS = {
 /** Why a search, a review or Not for us didn't work, by code, where the connection has no words of its own. */
 export const FIND_MESSAGES = {
   forbidden: "Only admins can find investors.",
-  rate_limited: "That's a lot of searches at once. Wait a minute, then try again.",
+  rate_limited: "That's a lot of searches. Wait a while, then try again.",
   invalid_input: "Pick from the lists, then search again.",
   not_set_up: "Your board isn't set up for raising any more. Set it up in Settings, Data model, then try again.",
   not_connected: "That tool isn't connected any more. Reload to see what is.",

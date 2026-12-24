@@ -84,6 +84,25 @@ describe("firms a tool found, as a card", () => {
     expect(db.dump("contacts")).toHaveLength(world().dump("contacts").length);
   });
 
+  it("two cards on one day: the second to be added counts the first's firms as there already", async () => {
+    const db = world();
+    const first = await found(db, [LARCH, TEAL]);
+    const second = await found(db, [LARCH, TEAL, firm("Moss Partners", "moss-partners.test")], { at: T0 + 1000 });
+    expect(await addPasteBatch(ctx, second.batch.id, second.batch.rev, deps(db, T0 + 2000))).toMatchObject({ ok: true, added: { companies: 3 } });
+    expect(await addPasteBatch(ctx, first.batch.id, first.batch.rev, deps(db, T0 + 3000))).toMatchObject({ ok: true, added: { companies: 0 }, already: { companies: 2 } });
+    const rows = (domain: string) => db.dump("ontology_events").filter((e) => e.kind === "record.created" && (e.subject as { id: string }).id === deterministicCompanyId(TENANT_ID, domain));
+    expect(rows("larch-capital.test")).toHaveLength(1);
+  });
+
+  it("a firm a stopped add left without its row is finished, and counted as added", async () => {
+    const db = world();
+    const r = await found(db, [LARCH]);
+    const at = new Date(T0 + 500).toISOString();
+    db.seed("companies", deterministicCompanyId(TENANT_ID, "larch-capital.test"), { tenantId: TENANT_ID, domain: "larch-capital.test", name: "Larch Capital", addedBy: { kind: "member", id: "u_1", at, via: "tool", source: SOURCE }, createdAt: at, updatedAt: at });
+    expect(await addPasteBatch(ctx, r.batch.id, r.batch.rev, deps(db, T0 + 2000))).toMatchObject({ ok: true, added: { companies: 1 }, already: { companies: 0 } });
+    expect(db.dump("ontology_events")).toEqual(expect.arrayContaining([expect.objectContaining({ kind: "record.created", at })]));
+  });
+
   it("a second search fills the same fields, with nothing new to make", async () => {
     const db = world();
     const first = await found(db, [LARCH]);

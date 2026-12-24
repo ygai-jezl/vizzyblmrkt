@@ -24,7 +24,7 @@ export async function POST(req: Request) {
   if (await searchedTooMuch(ctx)) return NextResponse.json({ error: "rate_limited" }, { status: 429, headers: noStore });
   try {
     const r = await reviewInvestors(ctx, humanActor(ctx), { connectionId: body.data.connectionId, ask: body.data.filters, picked: body.data.picked });
-    if (!r.ok) return NextResponse.json({ error: r.error, ...(r.message ? { message: r.message } : {}) }, { status: r.status, headers: noStore });
+    if (!r.ok) return NextResponse.json({ error: r.error, ...(r.message ? { message: r.message } : {}), ...(r.usage ? { usage: r.usage } : {}) }, { status: r.status, headers: noStore });
     return NextResponse.json(r.value, { status: 201, headers: noStore });
   } catch (err) {
     console.error(`[raise-find] review failed tenant=${ctx.tenantId} code=${err instanceof Error ? err.name : "error"}`);

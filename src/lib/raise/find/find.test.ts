@@ -196,13 +196,13 @@ describe("a review of the firms picked", () => {
       ok: true,
       value: { gone: ["harbourtable.example", "made-up.example"], batch: { rows: [{ contact: "larch-capital.example" }] } },
     });
-    expect(await review(["harbourtable.example"])).toMatchObject({ ok: false, status: 409, error: "firms_gone", message: FIND_MESSAGES.firms_gone });
+    expect(await review(["harbourtable.example"])).toMatchObject({ ok: false, status: 409, error: "firms_gone", message: FIND_MESSAGES.firms_gone, usage: { limit: 300 } });
     expect(db.dump("agent_actions")).toHaveLength(1);
   });
 
   it("says when every firm picked is in Companies by now, and asks for at least one", async () => {
     db.seed("companies", deterministicCompanyId("ten_a", "larch-capital.example"), { tenantId: "ten_a", domain: "larch-capital.example" });
-    expect(await review(["larch-capital.example"])).toMatchObject({ ok: false, error: "all_here" });
+    expect(await review(["larch-capital.example"])).toMatchObject({ ok: false, error: "all_here", usage: { limit: 300 } });
     expect(await review(["larch-capital.example", "harbourtable.example"])).toMatchObject({ ok: true, value: { here: 1, batch: { counts: { companies: 1 } } } });
     server.requests.length = 0;
     expect(await review([])).toMatchObject({ ok: false, error: "pick_some" });

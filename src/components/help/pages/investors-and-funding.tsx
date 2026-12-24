@@ -213,7 +213,7 @@ export default function InvestorsAndFundingHelp({ raiseFollowUps = isRaiseFollow
               A firm marked &quot;{FIND_WORDS.here}&quot; can&apos;t be ticked. One with no website of its own can&apos;t either, as Companies
               keeps each firm by its web address.
             </li>
-            <li>Nothing you find is kept until you add it. Each firm you add says which tool it came from and when.</li>
+            <li>Searching keeps nothing. Each firm you add says which tool it came from and when.</li>
             <li>
               The firms go to Companies, not onto the board. The last screen says so: &quot;{NEXT_LINE}&quot;
             </li>

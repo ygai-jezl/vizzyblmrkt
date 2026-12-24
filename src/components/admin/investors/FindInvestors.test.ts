@@ -222,6 +222,36 @@ describe("the panel", () => {
     expect(text()).toContain(FIND_WORDS.none);
   });
 
+  it("counts the read a refused review used", async () => {
+    answers["/api/admin/raise/investors/review"] = { status: 409, body: { error: "all_here", message: FIND_MESSAGES.all_here, usage: { used: 4, limit: 300, left: 296, resetsOn: null } } };
+    await show(() => {});
+    await press(FIND_WORDS.button);
+    await press(FIND_WORDS.search);
+    await act(async () => tick("Larch Capital").click());
+    await press("Review 1 firm");
+    expect(text()).toContain(FIND_MESSAGES.all_here);
+    expect(text()).toContain("4 of your 300 reads used");
+    expect(tick("Larch Capital").checked).toBe(true);
+  });
+
+  it("moves focus into the panel and back, and reads out how a search went, never the list", async () => {
+    await show(() => {});
+    await press(FIND_WORDS.button);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(FIND_WORDS.button);
+    const live = () => host.querySelector('section [aria-live="polite"]')!.textContent;
+    let answer!: (r: Response) => void;
+    const quick = fetch;
+    vi.stubGlobal("fetch", () => new Promise<Response>((r) => (answer = r)));
+    await press(FIND_WORDS.search);
+    expect(live()).toBe(FIND_WORDS.searching);
+    await act(async () => answer(new Response(JSON.stringify(ANSWER))));
+    vi.stubGlobal("fetch", quick);
+    expect(live()).toContain("Showing 4 of 35 that match.");
+    expect(live()).not.toContain("Larch Capital");
+    await press(FIND_WORDS.close);
+    expect(document.activeElement).toBe(button(FIND_WORDS.button));
+  });
+
   it("offers which tool only with more than one, and starts again on another", async () => {
     answers["/api/admin/raise/investors"] = { body: { show: "button", tools: [tool(), tool({ connectionId: "dcn_bbbbbbbbbbbbbbbbbbbb", name: "Acme Funds", sectors: [], closed: false, deckStage: null })] } };
     await show(() => {});

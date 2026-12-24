@@ -131,7 +131,7 @@ describe("search and review", () => {
 
   it("says so when the firms ticked have gone", async () => {
     const res = await post(review, ask({ picked: ["elsewhere.example"] }));
-    expect([res.status, await res.json()]).toEqual([409, { error: "firms_gone", message: FIND_MESSAGES.firms_gone }]);
+    expect([res.status, await res.json()]).toEqual([409, { error: "firms_gone", message: FIND_MESSAGES.firms_gone, usage: expect.objectContaining({ limit: 300 }) }]);
     expect(db.dump("agent_actions")).toEqual([]);
   });
 

@@ -25,8 +25,8 @@ import { CLOSED_MONTHS, FIND_MESSAGES, foundSource, type FindMessage } from "./w
  * there are, what each searches by and its words all come from the connectors' own manifests.
  *
  * - Shown to admins only, on an investor board only: never on a funding (loans and grants) board.
- * - A search runs only because a person pressed Search, or asked Vizzy for one. Nothing found is
- *   kept until an admin adds the card.
+ * - A search runs only because a person pressed Search, or asked Vizzy for one, and keeps nothing.
+ *   The firms reviewed wait on their card, at most 7 days, and are companies only once an admin adds it.
  * - Reviewing the firms picked searches again on the server and takes the rows from that answer, so
  *   what is added is always the tool's own words, never something the browser sent. A firm picked
  *   that the second answer no longer holds is named, never dropped without a word.
@@ -168,7 +168,8 @@ export interface FindAnswer extends Omit<InvestorsFound, "firms"> {
   firms: FindRow[];
 }
 
-const refused = (status: 400 | 404 | 409, error: FindMessage): Extract<ServiceResult<never>, { ok: false }> => ({ ok: false, status, error, message: FIND_MESSAGES[error] });
+type Refused = Extract<ServiceResult<never>, { ok: false }>;
+const refused = (status: 400 | 404 | 409, error: FindMessage): Refused => ({ ok: false, status, error, message: FIND_MESSAGES[error] });
 
 /** One search, with which of its firms can be picked. */
 export async function searchInvestors(ctx: TenantContext, actor: ConnectorActor, input: { connectionId: string; ask: FindAsk }, deps: FindDeps = {}): Promise<ServiceResult<FindAnswer>> {
@@ -226,6 +227,9 @@ export interface ReviewAnswer {
   usage: InvestorsFound["usage"];
 }
 
+/** A refusal after the second search says how much of the plan is used too: that search used one more read. */
+export type Reviewed = Extract<ServiceResult<ReviewAnswer>, { ok: true }> | (Refused & { usage?: InvestorsFound["usage"] });
+
 /**
  * The firms picked, as one card for an admin to add: the same search again, its rows taken here on
  * the server by each firm's own domain, and the card made as a paste's (readToolFirms). Nothing is in
@@ -236,19 +240,19 @@ export async function reviewInvestors(
   actor: ConnectorActor,
   input: { connectionId: string; ask: FindAsk; picked: readonly string[] },
   deps: FindDeps = {},
-): Promise<ServiceResult<ReviewAnswer>> {
+): Promise<Reviewed> {
   const picked = [...new Set(input.picked)];
   if (!picked.length) return refused(400, "pick_some");
   if (picked.length > PICK_MAX) return refused(400, "invalid_input");
   const found = await searchInvestors(ctx, actor, input, deps);
   if (!found.ok) return found;
-  const { tool, firms } = found.value;
+  const { tool, firms, usage } = found.value;
   const rows: ToolFirmRow[] = picked.flatMap((domain) => {
     const f = firms.find((x) => x.domain === domain);
     return f ? [{ domain, cells: cellsOf(f) }] : [];
   });
   const gone = picked.filter((domain) => !rows.some((r) => r.domain === domain));
-  if (!rows.length) return refused(409, "firms_gone");
+  if (!rows.length) return { ...refused(409, "firms_gone"), usage };
   const find = firmsStreamOf(getConnector(tool.connectorId)!)!.find;
   const now = deps.now ?? new Date();
   const tenant = await (deps.tenant ?? getTenantById)(ctx.tenantId, deps.controlDb).catch(() => null);
@@ -257,7 +261,7 @@ export async function reviewInvestors(
     { source: foundSource(tool.name, todayFor(tenant?.timeZone, now)), columns: columnsFor(find), firms: rows, by: actor.kind === "agent" ? "vizzy" : "admin" },
     { db: deps.db, nowMs: now.getTime(), keepAll: deps.keepAll, fields: deps.fields, columnCheck: deps.columnCheck, meaning: deps.meaning },
   );
-  if (!r.ok) return refused(400, r.error === "too_large" ? "too_large" : "failed");
-  if (r.outcome === "nothing_to_add") return refused(409, "all_here");
-  return { ok: true, status: 201, value: { batch: r.batch, gone, here: r.skipped.filter((s) => s.reason === "in_companies").length, usage: found.value.usage } };
+  if (!r.ok) return { ...refused(400, r.error === "too_large" ? "too_large" : "failed"), usage };
+  if (r.outcome === "nothing_to_add") return { ...refused(409, "all_here"), usage };
+  return { ok: true, status: 201, value: { batch: r.batch, gone, here: r.skipped.filter((s) => s.reason === "in_companies").length, usage } };
 }

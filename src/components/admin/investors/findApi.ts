@@ -9,7 +9,7 @@ import { api } from "../connect/api";
  */
 
 export type { FindAnswer, FindAsk, FindRow, FindState, FindTool, ReviewAnswer };
-type Failed = { error?: string; message?: string };
+type Failed = { error?: string; message?: string; usage?: FindAnswer["usage"] };
 const post = (body: unknown) => ({ method: "POST", body: JSON.stringify(body) });
 
 export const loadFind = () => api<FindState & Failed>("/api/admin/raise/investors", { cache: "no-store" });

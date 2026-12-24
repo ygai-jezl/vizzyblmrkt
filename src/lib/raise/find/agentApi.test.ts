@@ -79,7 +79,8 @@ describe("a search in words", () => {
     expect(await run({})).toMatchObject({ status: 409, body: { message: FIND_AGENT.noneConnected } });
     db = new FakeFirestore();
     await findWorld(db, deps());
-    expect(await run({ stage: "seed" })).toEqual({ status: 403, body: { ok: false, error: "no_agent_grant", message: NO_AGENT_GRANT } });
+    // The same for a stage the tool doesn't have: its choices are no use while Vizzy can't search it.
+    for (const stage of ["seed", "growth"]) expect(await run({ stage })).toEqual({ status: 403, body: { ok: false, error: "no_agent_grant", message: NO_AGENT_GRANT } });
     expect(searches()).toEqual([]);
   });
 

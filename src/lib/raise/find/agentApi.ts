@@ -2,6 +2,7 @@ import { z } from "zod";
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
 import { NO_AGENT_GRANT } from "@/lib/connectors/agentApi";
 import type { ConnectorActor } from "@/lib/connectors/grants";
+import { getForActor } from "@/lib/connectors/service";
 import { pasteHref } from "@/lib/crm/paste/review";
 import { firmDomain } from "@/lib/crm/paste/rows";
 import { cardStats, PASTE_CARD, PASTE_TOOL_WORDS, toolAgentSummary } from "@/lib/crm/paste/words";
@@ -139,6 +140,7 @@ export async function findAgentRun(ctx: TenantContext, raw: unknown, deps: FindD
   const actor: ConnectorActor = { kind: "agent", agent: "vizzy", forRole: ctx.role };
   // The newest connection Vizzy may read: one it can't see answers not found, and the next is tried.
   for (const tool of tools) {
+    if (!(await getForActor(ctx, actor, tool.connectionId, deps)).ok) continue;
     const m = matchFilters(tool, said);
     if (!m.ok) return { status: 400, body: { ...m } };
     const input = { connectionId: tool.connectionId, ask: m.ask };

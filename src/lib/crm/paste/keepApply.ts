@@ -353,7 +353,15 @@ export async function addKeepBatch(ctx: TenantContext, a: AgentAction, rev: numb
     const { values, dropped } = valuesFor(i, "company", fieldOf, items, cells);
     notKept += dropped;
     const existing = await repo.companies.getById(companyId);
-    if (existing && !madeFromPaste(existing, source)) {
+    let mine = !!existing && madeFromPaste(existing, source);
+    if (existing && mine && via === "tool") {
+      // Two cards from one tool on one day share a source, so that alone doesn't say this card made
+      // it. It did only if a stopped add left the company without its row, which is written now, at
+      // the company's own time (the row's key is the first attempt's, so it is never written twice).
+      const wrote = await appendEvents(ctx, [recordCreatedEvent({ subject: { type: "company", id: companyId }, personId: null, via, source, agentActionId: a.id, actor, at: existing.createdAt })], { db: deps.db, nowIso }).catch(() => null);
+      mine = !!wrote?.written.length;
+    }
+    if (existing && !mine) {
       const fill = onlyEmpty(values, existing.fields as Record<string, unknown> | undefined);
       counts.already.companies += 1;
       recordIds.company.add(companyId);

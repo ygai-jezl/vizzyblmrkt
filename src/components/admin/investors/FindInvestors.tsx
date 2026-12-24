@@ -2,7 +2,7 @@
 
 import { Search } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode, type Ref } from "react";
 import {
   CLOSED_MONTHS,
   closedOption,
@@ -73,9 +73,10 @@ export function SuggestTool({ tool, error, busy, onHide }: { tool: Suggested; er
 }
 
 /** The button, once a tool is connected. No hooks. */
-export function FindButton({ open, onPress }: { open: boolean; onPress: () => void }) {
+export function FindButton({ open, onPress, buttonRef }: { open: boolean; onPress: () => void; buttonRef?: Ref<HTMLButtonElement> }) {
   return (
     <button
+      ref={buttonRef}
       type="button"
       aria-expanded={open}
       onClick={onPress}
@@ -165,6 +166,7 @@ export function FindPanel({
   onTick,
   onReview,
   onClose,
+  panelRef,
 }: {
   tools: readonly FindTool[];
   tool: FindTool;
@@ -181,11 +183,14 @@ export function FindPanel({
   onTick: (domain: string, on: boolean) => void;
   onReview: () => void;
   onClose: () => void;
+  /** The panel, for focus to move to when it opens. */
+  panelRef?: Ref<HTMLElement>;
 }) {
   const waiting = busy !== null;
   const used = usageLine(answer?.usage ?? null);
+  const firms = answer?.firms ?? [];
   return (
-    <section aria-label={FIND_WORDS.button} className="space-y-3 rounded-lg border border-neutral-200 p-4 text-sm dark:border-neutral-800">
+    <section ref={panelRef} tabIndex={-1} aria-label={FIND_WORDS.button} className="space-y-3 rounded-lg border border-neutral-200 p-4 text-sm outline-none dark:border-neutral-800">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <ConnectorTile id={tool.connectorId} name={tool.name} initials={tool.initials ?? undefined} icon={tool.icon} size="sm" />
         <h3 className="font-semibold">{FIND_WORDS.button}</h3>
@@ -234,32 +239,37 @@ export function FindPanel({
         </Button>
       </form>
       {tool.deckStage && picks.stage === tool.deckStage.value ? <p className="text-xs text-neutral-500">{stageFromDeck(tool.deckStage.label)}</p> : null}
-      <div aria-live="polite" className="space-y-3">
+      {firms.length ? (
+        <ul>
+          {firms.map((f, i) => (
+            <FirmRow key={`${f.domain ?? f.name}:${i}`} firm={f} ticked={!f.blocked && !!f.domain && ticked.has(f.domain)} disabled={waiting} onTick={onTick} />
+          ))}
+        </ul>
+      ) : null}
+      {/* Read out as it changes: how the search went, never the whole list of firms. */}
+      <div aria-live="polite" className="space-y-2">
         {error ? <Banner tone="err">{error}</Banner> : null}
-        {!answer ? (
+        {busy === "searching" ? (
+          <p className="text-xs text-neutral-500">{FIND_WORDS.searching}</p>
+        ) : !answer ? (
           error ? null : <p className="text-xs text-neutral-500">{FIND_WORDS.before}</p>
-        ) : !answer.firms.length ? (
+        ) : !firms.length ? (
           <p className="text-neutral-600 dark:text-neutral-400">{FIND_WORDS.none}</p>
         ) : (
-          <>
-            <ul>
-              {answer.firms.map((f, i) => (
-                <FirmRow key={`${f.domain ?? f.name}:${i}`} firm={f} ticked={!f.blocked && !!f.domain && ticked.has(f.domain)} disabled={waiting} onTick={onTick} />
-              ))}
-            </ul>
-            <p className="text-xs text-neutral-500">
-              {showingLine(answer.firms.length, answer.matched, answer.more, tool.countries.length && !answerPlaced ? "country" : "filter")}
-              {answer.unnamed ? ` ${unnamedLine(answer.unnamed)}` : ""}
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button tone="primary" disabled={waiting || !ticked.size} onClick={onReview}>
-                {busy === "reviewing" ? FIND_WORDS.reviewing : reviewButton(ticked.size)}
-              </Button>
-              <span className="text-xs text-neutral-500">{FIND_WORDS.uses}</span>
-            </div>
-          </>
+          <p className="text-xs text-neutral-500">
+            {showingLine(firms.length, answer.matched, answer.more, tool.countries.length && !answerPlaced ? "country" : "filter")}
+            {answer.unnamed ? ` ${unnamedLine(answer.unnamed)}` : ""}
+          </p>
         )}
       </div>
+      {firms.length ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button tone="primary" disabled={waiting || !ticked.size} onClick={onReview}>
+            {busy === "reviewing" ? FIND_WORDS.reviewing : reviewButton(ticked.size)}
+          </Button>
+          <span className="text-xs text-neutral-500">{FIND_WORDS.uses}</span>
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -279,6 +289,13 @@ export function useFindInvestors({ on, onReview }: { on: boolean; onReview: (bat
   const [busy, setBusy] = useState<Busy>(null);
   const [hiding, setHiding] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLElement>(null);
+
+  // Opened from the keyboard, the next Tab is in the panel. Close hands focus back to the button.
+  useEffect(() => {
+    if (open) panel.current?.focus();
+  }, [open]);
 
   useEffect(() => {
     if (!on) return;
@@ -343,14 +360,16 @@ export function useFindInvestors({ on, onReview }: { on: boolean; onReview: (bat
     setBusy("reviewing");
     const r = await reviewFirms(tool.connectionId, found.ask, [...ticked]);
     setBusy(null);
-    if (!r.ok) return setError(findErrorText(r.data));
-    const { batch, gone, usage } = r.data;
+    // The second search used a read, whether or not it made a card.
+    const usage = r.data?.usage;
     if (usage) setFound({ ...found, answer: { ...found.answer, usage } });
+    if (!r.ok) return setError(findErrorText(r.data));
+    const { batch, gone } = r.data;
     onReview(batch.id, gone.length ? goneLine(namesOf(found.answer.firms, gone)) : null);
   };
 
   return {
-    button: <FindButton open={open} onPress={() => setOpen((o) => !o)} />,
+    button: <FindButton open={open} onPress={() => setOpen((o) => !o)} buttonRef={button} />,
     below: open ? (
       <FindPanel
         tools={state.tools}
@@ -373,7 +392,11 @@ export function useFindInvestors({ on, onReview }: { on: boolean; onReview: (bat
           })
         }
         onReview={() => void review()}
-        onClose={() => setOpen(false)}
+        onClose={() => {
+          setOpen(false);
+          button.current?.focus();
+        }}
+        panelRef={panel}
       />
     ) : null,
   };

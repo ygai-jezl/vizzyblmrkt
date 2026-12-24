@@ -2,6 +2,7 @@ import { TEXT_MODEL } from "@/lib/agents/modelConfig";
 import { writingLanguage } from "@/lib/i18n/writingLanguage";
 import { countMade } from "@/lib/loops/count";
 import { learnedFor } from "@/lib/loops/read";
+import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
 import { WHATS_NEW_SCOPES } from "@/lib/loops/registry";
 import { brandCanUse } from "@/lib/plans/brandAccess";
 import { aiUsage, countAction } from "@/lib/plans/meter";
@@ -138,6 +139,7 @@ export async function draftWhatsNew(ctx: TenantContext, input: DraftInput, deps:
   const vocabulary = vocabularyOf(conn, map);
   const analysis = await analysePulls(forModel, vocabulary, { usage, generate: deps.generate });
   const verdicts = mergeVerdicts(cands, analysis, coded, kinds);
+  const defaults = isPicksKeptEnabled() ? defaultsOf(cands, analysis, coded) : null;
 
   // 4. Write what code chose, then check its meaning.
   const refOfKey = new Map(cands.map((c) => [keyOf(c), c.ref]));
@@ -166,7 +168,7 @@ export async function draftWhatsNew(ctx: TenantContext, input: DraftInput, deps:
   const keyOfRef = new Map(cands.map((c) => [c.ref, keyOf(c)]));
   const writtenRefs = new Set(changes.flatMap((c) => c.refs));
   const pulls: WhatsNewDraftPull[] = [
-    ...cands.map((c) => draftPull(c, verdicts.get(c.ref)!, writtenRefs.has(c.ref), ticks[keyOf(c)] ?? null, held.has(c.ref))),
+    ...cands.map((c) => draftPull(c, verdicts.get(c.ref)!, writtenRefs.has(c.ref), ticks[keyOf(c)] ?? null, held.has(c.ref), defaults?.get(c.ref))),
     ...overflow.map((p) => overflowPull(p, ticks[keyOf(p)] ?? null)),
   ];
   const lines: WhatsNewDraftLine[] = checked.map((l) => ({
@@ -240,8 +242,23 @@ export function mergeVerdicts(cands: readonly Candidate[], analysis: Analysis, c
   return out;
 }
 
+/**
+ * What each candidate's default was before a person ticked it or gave it a kind: in or out, by ref.
+ * One the model never answered for has none. Pure.
+ */
+export function defaultsOf(cands: readonly Candidate[], analysis: Analysis, coded: ReadonlyMap<string, PresortVerdict | null>): Map<string, boolean> {
+  const sorted = mergeVerdicts(cands, analysis, coded, {});
+  const held = heldByOffGroup({ verdicts: Object.fromEntries([...sorted].map(([ref, s]) => [ref, s.verdict])), groups: analysis.groups });
+  const out = new Map<string, boolean>();
+  for (const [ref, s] of sorted) {
+    if (s.reason === "no_answer" || s.reason === "ai_unavailable") continue;
+    out.set(ref, writtenByDefault(s.verdict) && !held.has(ref));
+  }
+  return out;
+}
+
 /** `held`: its group has one that ships turned off, so it waits (heldByOffGroup), and the card says so. */
-function draftPull(c: Candidate, s: Sorted, written: boolean, ticked: "in" | "out" | null, held = false): WhatsNewDraftPull {
+function draftPull(c: Candidate, s: Sorted, written: boolean, ticked: "in" | "out" | null, held = false, byDefault?: boolean): WhatsNewDraftPull {
   return {
     key: keyOf(c),
     repo: c.repo,
@@ -257,6 +274,7 @@ function draftPull(c: Candidate, s: Sorted, written: boolean, ticked: "in" | "ou
     evidence: s.verdict.evidence,
     written,
     ticked,
+    ...(byDefault === undefined ? {} : { byDefault }),
   };
 }
 

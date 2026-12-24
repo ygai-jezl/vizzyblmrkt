@@ -14,7 +14,7 @@ vi.mock("@/lib/plans/meter", async (orig) => ({
 import { isHeldBack } from "@/lib/loops/read";
 import { runLoopsTransaction, writeBrandPointersTx } from "@/lib/tenant/loops";
 import { appendPatternVersion } from "@/lib/tenant/patternVersions";
-import { draftWhatsNew, type DraftDeps } from "./draft";
+import { defaultsOf, draftWhatsNew, type DraftDeps } from "./draft";
 import type { ProductRead } from "./read";
 import { listDrafts } from "./store";
 import { WHATS_NEW_EXAMPLES } from "./testing/examples";
@@ -268,6 +268,34 @@ describe("drafting What's new: the run", () => {
     expect(written).not.toContain("acme-example/app#101");
     expect(r.draft.pulls.find((p) => p.key === bump)).toMatchObject({ kind: "improvement", sortedBy: "person" });
     expect(r.draft.pulls.find((p) => p.key === fix)?.ticked).toBe("in");
+  });
+
+  it("keeps the default beside a tick or a kind, only with the switch on, and none where nothing sorted it", async () => {
+    const key = (i: number) => `acme-example/app#${WHATS_NEW_EXAMPLES[i]!.pull.number}`;
+    const input = { connectionId: "pcn_1", by: "usr_a", ticks: { [key(7)]: "in", [key(0)]: "out" } as const, kinds: { [key(4)]: "improvement" } as const };
+    const run = async (opts?: Parameters<typeof model>[0]) => {
+      const r = await draftWhatsNew(A, input, deps(seed(), { generate: model(opts).generate }));
+      if (!r.ok) throw new Error("expected a draft");
+      return new Map(r.draft.pulls.map((p) => [p.key, p]));
+    };
+    expect([...(await run()).values()].some((p) => "byDefault" in p)).toBe(false);
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    const pulls = await run();
+    // A fix ticked in was out by default; the feature ticked out was in; the version bump a person called an improvement was out.
+    expect(pulls.get(key(7))).toMatchObject({ ticked: "in", written: true, byDefault: false });
+    expect(pulls.get(key(0))).toMatchObject({ ticked: "out", written: false, byDefault: true });
+    expect(pulls.get(key(4))).toMatchObject({ kind: "improvement", sortedBy: "person", written: true, byDefault: false });
+    // The sorter didn't answer: there was no default to choose over, but code's own sorting still has one.
+    const unsorted = await run({ sort: false });
+    expect(unsorted.get(key(0))).not.toHaveProperty("byDefault");
+    expect(unsorted.get(key(4))).toMatchObject({ byDefault: false });
+  });
+
+  it("reads a change held back by its group as out by default, whatever was ticked", () => {
+    const cands = ["P1", "P2", "P3"].map((ref, i) => ({ ref, repo: "acme-example/app", number: 700 + i }) as never);
+    const verdict = (ref: string, off = false) => ({ ref, kind: "feature" as const, off, why: "", evidence: "" });
+    const analysis = { verdicts: { P1: verdict("P1", true), P2: verdict("P2"), P3: verdict("P3") }, groups: [["P1", "P2"]], sorted: true };
+    expect([...defaultsOf(cands, analysis, new Map())]).toEqual([["P1", false], ["P2", false], ["P3", true]]);
   });
 
   it("saves a draft that says the model couldn't sort, and counts nothing", async () => {

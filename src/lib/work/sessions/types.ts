@@ -72,6 +72,8 @@ export const WORK_SESSION_LIMITS = {
   newPerOrganisationDay: 300,
   /** A session counts as active now when it was active this recently (decision S5). */
   activeWindowMs: 2 * 60 * 60_000,
+  /** The one chat working now is a call's session only while Work heard from it this recently (WORK_SIGNALS_ENABLED). */
+  workingFreshMs: 10 * 60_000,
   /** The hook's events: 20 a minute and 600 an hour a key. */
   hookMinute: 20,
   hookHour: 600,

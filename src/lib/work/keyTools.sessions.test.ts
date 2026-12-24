@@ -96,6 +96,104 @@ describe("the session every tool takes", () => {
   });
 });
 
+// Work task 63: which chat a call is when it names none, and a session the hook added for another key.
+describe("with Work's signals on, several chats open", () => {
+  const status = async (c: KeyToolCall, n: number, st: "working" | "waiting" | "needs_you" | "failed") => {
+    const r = await sessionEvent(c, { v: 1, event: "status", agentSessionId: agentId(n), status: st });
+    if (!r.ok) throw new Error(r.error);
+  };
+  const sessionOf = (name: string) => (w.us.dump("work_log") as Body[]).find((r) => r.workstream === name)!.source.session;
+  const log = async (name: string, over: Record<string, unknown> = {}) => ok(await run(call, "add_log_entry", { workstream: name, ...over }));
+
+  beforeEach(() => {
+    vi.stubEnv("WORK_SIGNALS_ENABLED", "true");
+    vi.stubEnv("WORK_SESSION_STATUS_ENABLED", "true");
+  });
+
+  it("takes the one chat working as the call's, links it to its task, and says so", async () => {
+    const a = await begin(call, 1);
+    const b = await begin(call, 2);
+    await status(call, 1, "working");
+    await status(call, 2, "waiting");
+    expect((await log("Export", { ref: t.ref })).sessionNotice).toBe(SESSION_AGENT_LINES.guessed(a));
+    expect(sessionOf("Export")).toBe(a);
+    expect(await getWorkSession(ORG, a, "us", stores())).toMatchObject({ taskIds: [t.id], linked: { how: "tool" } });
+    expect(await getWorkSession(ORG, b, "us", stores())).toMatchObject({ taskIds: [] });
+    expect(ok(await run(call, "whoami")).sessions.session).toBe(SESSION_AGENT_LINES.guessed(a));
+    expect(ok(await run(call, "list_tasks")).sessionNotice).toBeUndefined();
+  });
+
+  it("takes none when another chat may be mid turn: working, asked for a permission, or with no status", async () => {
+    await begin(call, 1);
+    await begin(call, 2);
+    await status(call, 1, "working");
+    expect((await log("No status")).sessionNotice).toBe(SESSION_AGENT_LINES.passSession);
+    for (const st of ["working", "needs_you"] as const) {
+      await status(call, 2, st);
+      expect((await log(st)).sessionNotice, st).toBe(SESSION_AGENT_LINES.passSession);
+      expect(sessionOf(st), st).toBeNull();
+    }
+    await status(call, 2, "failed");
+    expect((await log("Stopped")).sessionNotice).toContain("Work took this as session");
+  });
+
+  it("never takes a chat that just started working for one deep in a long turn", async () => {
+    await begin(call, 1);
+    await begin(call, 2);
+    await status(call, 1, "working");
+    w.at("2026-11-26T09:15:00.000Z");
+    await status(call, 2, "working");
+    expect((await log("Long turn")).sessionNotice).toBe(SESSION_AGENT_LINES.passSession);
+    // The long turn alone, not heard from for over 10 minutes, isn't taken either.
+    await status(call, 2, "waiting");
+    expect((await log("Quiet")).sessionNotice).toBe(SESSION_AGENT_LINES.passSession);
+  });
+
+  it("never closes or links a chat it picked: those tools need the session's id", async () => {
+    const a = await begin(call, 1);
+    await begin(call, 2);
+    await status(call, 1, "working");
+    await status(call, 2, "waiting");
+    expect(await run(call, "save_session_note", { kind: "closing", text: "Done." })).toMatchObject({ ok: false, error: "no_session" });
+    expect(await run(call, "link_session", { ref: t.ref })).toMatchObject({ ok: false, error: "no_session" });
+    expect(await getWorkSession(ORG, a, "us", stores())).toMatchObject({ state: "active", taskIds: [] });
+  });
+
+  it("picks nothing with either switch off", async () => {
+    await begin(call, 1);
+    await begin(call, 2);
+    await status(call, 1, "working");
+    await status(call, 2, "waiting");
+    vi.stubEnv("WORK_SIGNALS_ENABLED", "false");
+    expect((await log("Signals off")).sessionNotice).toBe(SESSION_AGENT_LINES.passSession);
+    vi.stubEnv("WORK_SIGNALS_ENABLED", "true");
+    vi.stubEnv("WORK_SESSION_STATUS_ENABLED", "false");
+    expect((await log("Status off")).sessionNotice).toBe(SESSION_AGENT_LINES.passSession);
+  });
+
+  it("keeps a call whose session another key recorded, with none, and never touches that session", async () => {
+    const other = await keyCall(w, PEOPLE.nina);
+    const theirs = await begin(other, 3);
+    await begin(call, 1);
+    expect((await log("Other key", { ref: t.ref, session: theirs })).sessionNotice).toBe(SESSION_AGENT_LINES.unknown);
+    expect(sessionOf("Other key")).toBeNull();
+    expect(await getWorkSession(ORG, theirs, "us", stores())).toMatchObject({ taskIds: [] });
+    expect(ok(await run(call, "whoami", { session: theirs })).sessions.session).toBe(SESSION_AGENT_LINES.unknown);
+    expect(await run(call, "save_session_note", { kind: "closing", text: "Done.", session: theirs })).toMatchObject({ ok: false, status: 404, error: "session_unknown" });
+    // A connection that records no sessions, as one made by signing in, still works.
+    const cursor = await keyCall(w, PEOPLE.nina, { key: { app: "cursor", sessions: false } });
+    ok(await run(cursor, "list_tasks", { session: theirs }));
+  });
+
+  it("tells the hook it may add the session only while the switch is on", async () => {
+    const ev = { v: 1, event: "start", agentSessionId: agentId(1), source: "startup", where: "local" } as const;
+    expect(await sessionEvent(call, ev)).toMatchObject({ ok: true, value: { addSession: true } });
+    vi.stubEnv("WORK_SIGNALS_ENABLED", "false");
+    const off = await sessionEvent(call, ev);
+    expect(off.ok && "addSession" in off.value).toBe(false);
+  });
+});
+
 describe("get_task and whoami", () => {
   it("get_task never links, says how when this chat's session has no task, and lists the task's sessions quoted", async () => {
     const s = await begin(call, 1);

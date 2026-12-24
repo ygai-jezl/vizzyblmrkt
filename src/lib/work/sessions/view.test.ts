@@ -289,7 +289,7 @@ describe("what an agent reads", () => {
 
 describe("the words", () => {
   it("keep to the house style", () => {
-    const words = [...Object.values(SESSION_COPY), ...Object.values(NOTE_KIND_LABEL), SESSION_AGENT_LINES.notLinked(76), SESSION_AGENT_LINES.passSession, SESSION_AGENT_LINES.quietCall];
+    const words = [...Object.values(SESSION_COPY), ...Object.values(NOTE_KIND_LABEL), SESSION_AGENT_LINES.notLinked(76), SESSION_AGENT_LINES.passSession, SESSION_AGENT_LINES.guessed("ws_abcdefghijklmnopqrst"), SESSION_AGENT_LINES.unknown, SESSION_AGENT_LINES.quietCall];
     for (const w of words) {
       expect(dashesIn(w), w).toEqual([]);
       expect(aiTellsIn(w), w).toEqual([]);

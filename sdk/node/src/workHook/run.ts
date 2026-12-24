@@ -6,7 +6,7 @@ import { compactEvent, endEvent, notificationStatus, parseAntigravityInput, pars
 import { commitsBetween, gitFacts, type GitFacts } from "./git.js";
 import { readKey, readSavedKey, runProgram, type Runner } from "./keychain.js";
 import { SCAN_VERSION } from "./scan.js";
-import { cleanUp, HOOK_VERSION, type HookApp, type HookEnv, listStates, pathsFor, readConfig, readState, takeLock, takeNotice, unbound, updateState, type HookPaths, type PendingCompact, type SessionState, type TranscriptState } from "./state.js";
+import { cleanUp, HOOK_VERSION, type HookApp, type HookEnv, listStates, mayAddSession, pathsFor, readConfig, readState, takeLock, takeNotice, unbound, updateState, type HookPaths, type PendingCompact, type SessionState, type TranscriptState } from "./state.js";
 import { chatTitle } from "./title.js";
 import { partDue, sendTranscript, unsentBytes, type HttpAnswer, type PartSender } from "./transcript.js";
 
@@ -480,12 +480,14 @@ async function onStop(input: HookInput, c: Connection, d: RunDeps): Promise<void
   if (d.app !== "antigravity" && s.session && partDue(s, d.now())) await sendTranscript({ paths: d.paths, agentSessionId: id, put: partSender(c, d), now: d.now, maxParts: 4, deadline: d.now() + 5 * 60_000 });
 }
 
-/** A Work call that names no session goes on with this chat's, when Work said it takes one. */
+/** A Work call that names no session goes on with this chat's, when Work said it takes one, unless it is the same call again. */
 function onTool(text: string, d: RunDeps): void {
   const call = parseWorkToolCall(text);
   if (!call) return;
   const s = readState(d.paths, call.sessionId);
-  if (s?.session && s.addSession === true) d.print(toolOutput(call.input, s.session));
+  if (!s?.session || s.addSession !== true) return;
+  const same = createHash("sha256").update(`${call.tool}\0${JSON.stringify(call.input)}`).digest("hex");
+  if (mayAddSession(d.paths, call.sessionId, same, d.now())) d.print(toolOutput(call.input, s.session));
 }
 
 function onPreCompact(input: HookInput, d: RunDeps): void {

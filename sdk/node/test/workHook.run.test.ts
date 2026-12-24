@@ -764,6 +764,22 @@ describe("PreToolUse, for Work's tools", () => {
     expect(printed).toEqual([]);
   });
 
+  it("leaves the same call alone when it comes again at once, so tools on another copy that refuse the session still work", async () => {
+    const { deps } = await chat();
+    const send = async (now: number, over: Record<string, unknown> = {}) => {
+      const { d, printed } = deps({ input: call(over), now });
+      await runHookEvent("tool", "installed", d);
+      return printed.length;
+    };
+    expect(await send(1_000_000)).toBe(1);
+    // Another call at the same time is its own.
+    expect(await send(1_000_100, { tool_input: { workstream: "Other" } })).toBe(1);
+    expect(await send(1_002_000)).toBe(0);
+    // After that, or a minute later, it is a new call.
+    expect(await send(1_003_000)).toBe(1);
+    expect(await send(1_063_000)).toBe(1);
+  });
+
   it("stops adding it once Work says so, at the chat's next event", async () => {
     const { h, deps } = await chat();
     expect(readState(h.paths, SESSION_ID)?.addSession).toBe(true);

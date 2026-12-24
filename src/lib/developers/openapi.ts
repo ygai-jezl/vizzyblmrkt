@@ -432,7 +432,7 @@ function hookPaths(): Json {
         description: `What the \`work-hook\` command in \`@yougrowai/node\` sends when Claude Code starts, stops, compacts or ends a chat: \`start\`, \`stop\`, \`compact\` or \`end\`; and from 0.6.1 \`status\`, what the chat is doing now (\`working\`, \`waiting\`, \`needs_you\` or \`failed\`, with an optional \`why\`), kept while the copy shows statuses. At most ${WORK_SESSION_LIMITS.eventBytes / 1000} KB, or ${WORK_SESSION_LIMITS.eventBytesWithSummary / 1000} KB with a summary. Only for a Claude Code key that writes back and records sessions.`,
         requestBody: { required: true, content: { "application/json": { schema: event } } },
         responses: {
-          "200": { description: "The session as it stands: `{session, task, context, facts, transcript}`. `context` holds the lines the model reads first, on a start only; `facts` is what the hook prints before a compaction; `transcript` is `{on: true, nextPart, offset, minScan}` or `{on: false, why, message}`." },
+          "200": { description: "The session as it stands: `{session, task, context, facts, transcript, addSession}`. `context` holds the lines the model reads first, on a start only; `facts` is what the hook prints before a compaction; `transcript` is `{on: true, nextPart, offset, minScan}` or `{on: false, why, message}`; `addSession` is true when this copy lets the hook add the session to the chat's Work calls, and left out otherwise." },
           "201": { description: "The same, for a session this event started." },
           ...Object.fromEntries([
             refusal(400, "That isn't an event the hook sends: `issues` says what's wrong."),

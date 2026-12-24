@@ -110,15 +110,21 @@ describe("with Work's signals on, several chats open", () => {
     vi.stubEnv("WORK_SESSION_STATUS_ENABLED", "true");
   });
 
-  it("takes the one chat working as the call's, links it to its task, and says so", async () => {
+  it("takes the one chat working as the call's and says so, and links nothing on a guess", async () => {
     const a = await begin(call, 1);
     const b = await begin(call, 2);
     await status(call, 1, "working");
     await status(call, 2, "waiting");
     expect((await log("Export", { ref: t.ref })).sessionNotice).toBe(SESSION_AGENT_LINES.guessed(a));
     expect(sessionOf("Export")).toBe(a);
-    expect(await getWorkSession(ORG, a, "us", stores())).toMatchObject({ taskIds: [t.id], linked: { how: "tool" } });
+    // A chat at rest may have an agent in the background, so the task isn't linked: that would stick.
+    expect(await getWorkSession(ORG, a, "us", stores())).toMatchObject({ taskIds: [], linkedAny: false });
     expect(await getWorkSession(ORG, b, "us", stores())).toMatchObject({ taskIds: [] });
+    ok(await run(call, "link_pull_request", { ref: t.ref, repo: REPO, number: 12 }));
+    expect(await getWorkSession(ORG, a, "us", stores())).toMatchObject({ prs: [] });
+    // Named, it links as ever.
+    await log("Named", { ref: t.ref, session: a });
+    expect(await getWorkSession(ORG, a, "us", stores())).toMatchObject({ taskIds: [t.id], linked: { how: "tool" } });
     expect(ok(await run(call, "whoami")).sessions.session).toBe(SESSION_AGENT_LINES.guessed(a));
     expect(ok(await run(call, "list_tasks")).sessionNotice).toBeUndefined();
   });
@@ -149,13 +155,14 @@ describe("with Work's signals on, several chats open", () => {
     expect((await log("Quiet")).sessionNotice).toBe(SESSION_AGENT_LINES.passSession);
   });
 
-  it("never closes or links a chat it picked: those tools need the session's id", async () => {
+  it("never closes, links or reads a chat it picked: those tools need the session's id", async () => {
     const a = await begin(call, 1);
     await begin(call, 2);
     await status(call, 1, "working");
     await status(call, 2, "waiting");
     expect(await run(call, "save_session_note", { kind: "closing", text: "Done." })).toMatchObject({ ok: false, error: "no_session" });
     expect(await run(call, "link_session", { ref: t.ref })).toMatchObject({ ok: false, error: "no_session" });
+    expect(await run(call, "get_session")).toMatchObject({ ok: false, error: "no_session" });
     expect(await getWorkSession(ORG, a, "us", stores())).toMatchObject({ state: "active", taskIds: [] });
   });
 
@@ -180,6 +187,10 @@ describe("with Work's signals on, several chats open", () => {
     expect(await getWorkSession(ORG, theirs, "us", stores())).toMatchObject({ taskIds: [] });
     expect(ok(await run(call, "whoami", { session: theirs })).sessions.session).toBe(SESSION_AGENT_LINES.unknown);
     expect(await run(call, "save_session_note", { kind: "closing", text: "Done.", session: theirs })).toMatchObject({ ok: false, status: 404, error: "session_unknown" });
+    // Nor is it stamped when the call's own scope named it.
+    if (call.scope.actor.kind !== "coding_agent") throw new Error("not an agent");
+    ok(await run({ ...call, scope: { ...call.scope, actor: { ...call.scope.actor, session: theirs } } }, "add_log_entry", { workstream: "In the scope" }));
+    expect(sessionOf("In the scope")).toBeNull();
     // A connection that records no sessions, as one made by signing in, still works.
     const cursor = await keyCall(w, PEOPLE.nina, { key: { app: "cursor", sessions: false } });
     ok(await run(cursor, "list_tasks", { session: theirs }));

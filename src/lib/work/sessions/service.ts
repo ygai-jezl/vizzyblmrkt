@@ -153,6 +153,10 @@ async function callableSessionsOf(key: Pick<WorkKey, "id" | "app">, region: Work
  * waiting for its person or stopped by an error. One that asked for a permission may have carried
  * on since, as no event says so, and one with no status may be doing anything, so either leaves
  * the call with no session. So does a second working chat, however long ago it was heard from.
+ *
+ * Still a guess: a chat that waits for its person can have an agent at work in the background, and
+ * a status that failed to send is dropped. So the caller stamps its row with it and says so, but
+ * never links a task or a pull request on it, which would stick to the wrong chat.
  */
 export function oneWorkingChat(active: readonly WorkSession[], now: Date): WorkSession | null {
   const maybe = active.filter((s) => s.activity?.status !== "waiting" && s.activity?.status !== "failed");

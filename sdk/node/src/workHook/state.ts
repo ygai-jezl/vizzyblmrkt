@@ -16,6 +16,8 @@ import type { ChatStatus } from "./events.js";
  * - `sessions/<Claude Code's session id>.json`: one a chat: its Work session id, how far it has
  *   sent the transcript, the next part, the scan's running state and the last send. Deleted 30
  *   days after the chat's last event.
+ * - `sessions/<id>.call`: from 0.8.0, a hash of each Work call the hook added the session to in the
+ *   last 45 seconds, never the call itself;
  * - From 0.7.0, the same for Antigravity, apart: `work-hook.antigravity.json`,
  *   `work-key.antigravity`, `notice.antigravity.txt` and `sessions-antigravity/`, so its key (an
  *   Antigravity key) and its conversations never mix with Claude Code's. The launcher and the
@@ -294,6 +296,30 @@ export function updateState(paths: HookPaths, agentSessionId: string, now: numbe
   return next;
 }
 
+/** A call sent again this soon was refused with the session in it: it goes as the agent made it. */
+export const SAME_CALL_MS = 45_000;
+
+/**
+ * Whether the hook may add the session to this call, in a small file of its own (`<id>.call`),
+ * apart from the chat's state as calls run at the same time as the events. The hook can't tell
+ * which copy or key the Work tools use. One that doesn't take the session refuses the call and says
+ * to leave it out, so the agent's same call again, within 45 seconds, is left alone. Only a hash
+ * of the call is kept. When the file can't be written, nothing is added: the retry must work.
+ */
+export function mayAddSession(paths: HookPaths, agentSessionId: string, call: string, now: number): boolean {
+  if (!AGENT_SESSION_ID.test(agentSessionId)) return false;
+  const file = path.join(paths.sessions, `${agentSessionId}.call`);
+  const had = readJson(file);
+  const recent = (Array.isArray(had) ? had : []).filter((x): x is { call: string; at: number } => isObject(x) && typeof x.call === "string" && typeof x.at === "number" && now - x.at >= 0 && now - x.at <= SAME_CALL_MS);
+  const again = recent.some((x) => x.call === call);
+  try {
+    writeFileAtomic(file, `${JSON.stringify(again ? recent.filter((x) => x.call !== call) : [...recent, { call, at: now }].slice(-50))}\n`);
+  } catch {
+    return false;
+  }
+  return !again;
+}
+
 /** Every chat this computer has state for, newest first. */
 export function listStates(paths: HookPaths): SessionState[] {
   let names: string[];
@@ -322,7 +348,7 @@ export function cleanUp(paths: HookPaths, now: number, keepMs = STATE_KEEP_MS): 
   }
   let n = 0;
   for (const name of names.slice(0, 2_000)) {
-    if (!/^[A-Za-z0-9_-]{8,128}\.(?:json|lock)$/.test(name) && !name.endsWith(".tmp")) continue;
+    if (!/^[A-Za-z0-9_-]{8,128}\.(?:json|lock|call)$/.test(name) && !name.endsWith(".tmp")) continue;
     const file = path.join(paths.sessions, name);
     try {
       if (now - fs.statSync(file).mtimeMs > keepMs) {

@@ -84,8 +84,8 @@ export const SESSION_AGENT_LINES = {
   notLinked: (ref: number) => `This session isn't linked to a task yet. If it works on #${ref}, call link_session.`,
   passSession: "Pass session, so this lands on the right session.",
   quietCall: "This call names no coding session.",
-  /** The key has several chats open and one is working: Work took the call as that one's (WORK_SIGNALS_ENABLED). */
-  guessed: (id: string) => `Work took this as session ${id}, the only chat of this key's working now. If that isn't this chat, pass session.`,
+  /** The key has several chats open and one is working: Work took the call as that one's, and links nothing on a guess (WORK_SIGNALS_ENABLED). */
+  guessed: (id: string) => `Work took this as session ${id}, the only chat of this key's working now, and linked nothing to it. Pass session, so this chat's work lands on its task.`,
   /** The call named a session this key didn't record, so it was kept with none (WORK_SIGNALS_ENABLED). */
   unknown: "The session it named isn't one this key recorded, so this names no coding session.",
 } as const;

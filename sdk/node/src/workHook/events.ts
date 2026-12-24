@@ -155,6 +155,7 @@ const WORK_TOOL = /^mcp__yougrow-work__[A-Za-z0-9_-]{1,100}$/;
 /** A Work tool's call as PreToolUse hands it over: the chat, and the tool's whole input. */
 export interface WorkToolCall {
   sessionId: string;
+  tool: string;
   input: Record<string, unknown>;
 }
 
@@ -175,7 +176,7 @@ export function parseWorkToolCall(text: string): WorkToolCall | null {
   if (!input || typeof input !== "object" || Array.isArray(input)) return null;
   const given = (input as Record<string, unknown>).session;
   // Work reads an empty session as none. Anything else is the agent's own, and stays.
-  return given === undefined || given === null || given === "" ? { sessionId, input: input as Record<string, unknown> } : null;
+  return given === undefined || given === null || given === "" ? { sessionId, tool, input: input as Record<string, unknown> } : null;
 }
 
 /**

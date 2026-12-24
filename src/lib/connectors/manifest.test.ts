@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { MEANINGS } from "@/lib/metrics/meanings";
-import { collectedStream, ConnectorManifestSchema, givesFiles, LIVE_BY_JOINS, LIVE_LIMITS, MCP_HOOKS, mcpMethod, oauthMethod, parseManifest, pastedFieldsOf, PLATFORM_SWITCHES, RESERVED_CONNECTOR_IDS, shareMethod, streamOf, tokenMethod, type ConnectorManifestInput } from "./manifest";
+import { collectedStream, ConnectorManifestSchema, firmsStreamOf, givesFiles, givesFirms, LIVE_BY_JOINS, LIVE_LIMITS, MCP_HOOKS, mcpMethod, oauthMethod, parseManifest, pastedFieldsOf, PLATFORM_SWITCHES, RESERVED_CONNECTOR_IDS, rowsCapOf, shareMethod, streamOf, takesDaysOf, tokenMethod, type ConnectorManifestInput } from "./manifest";
 import { cloudflareManifest } from "./manifests/cloudflare";
 import { ga4Manifest } from "./manifests/ga4";
 import { googleDriveManifest } from "./manifests/googleDrive";
 import { searchConsoleManifest } from "./manifests/searchConsole";
 import { MANIFESTS } from "./registry";
-import { testMcpManifest } from "./testing/mcpServer";
+import { testFirmsManifest, testMcpManifest } from "./testing/mcpServer";
 
 /** Every string anywhere in a value, for the house style check. */
 function stringsIn(value: unknown, out: string[] = []): string[] {
@@ -80,8 +80,8 @@ describe("connector manifests", () => {
       // Stripe is read live only: its money never adds up in kept totals, and paying customers is a level.
       // Papermark's totals cover a link's whole life, read for one link at a time, so nothing is kept.
       // Carta's cap table is money and totals as they stand now, read live, so nothing is kept.
-      // Google Drive and Slides gives files, so it has nothing to collect.
-      if (parsed.id === "stripe" || parsed.id === "papermark" || parsed.id === "carta" || givesFiles(parsed)) {
+      // Google Drive and Slides gives files, and Fund Momentum firms, so neither has anything to collect.
+      if (parsed.id === "stripe" || parsed.id === "papermark" || parsed.id === "carta" || givesFiles(parsed) || givesFirms(parsed)) {
         expect(stream).toBeNull();
         expect(parsed.hooks.collect).toBeUndefined();
         continue;
@@ -181,7 +181,7 @@ describe("connector manifests", () => {
     expect(issues({ ...base(), icon: { ...icon, svg: "<svg onload=alert(1)>" } }).length).toBeGreaterThan(0);
   });
 
-  it("gives every built-in connector its marks, owned by Google, Cloudflare, Vizzybl, Stripe, Papermark or Carta, and keeps the letters as the fallback", () => {
+  it("gives every built-in connector its marks, owned by Google, Cloudflare, Vizzybl, Stripe, Papermark, Carta or Fund Momentum, and keeps the letters as the fallback", () => {
     const icons = MANIFESTS.map((m) => parseManifest(m)).map((m) => [m.id, m.icon?.owner, m.icon?.light]);
     expect(icons).toEqual([
       ["search-console", "Google LLC", "/marks/connectors/search-console/icon.png"],
@@ -191,6 +191,7 @@ describe("connector manifests", () => {
       ["stripe", "Stripe, Inc.", "/marks/connectors/stripe/icon.svg"],
       ["papermark", "Papermark", "/marks/connectors/papermark/icon.svg"],
       ["carta", "Carta", "/marks/connectors/carta/icon.svg"],
+      ["fund-momentum", "Fund Momentum", "/marks/connectors/fund-momentum/icon.svg"],
       ["google-drive", "Google LLC", "/marks/connectors/google-drive/icon.png"],
     ]);
     expect(parseManifest(cloudflareManifest).initials).toBe("CF");
@@ -544,6 +545,16 @@ describe("records, events and reads for one id", () => {
     // Nor role codes: a role refusal leaves health alone, so the day would be retried forever.
     collecting.connect[0]!.toolErrors = { code: "error.code", role: ["role_required"] };
     expect(issues(collecting as never).join()).toContain("a connector that collects names no role codes");
+    // Nor used up reads: the same day would be asked for, and turned down, until the provider's next period.
+    collecting.connect[0]!.toolErrors = { meta: "error_reason", quota: ["reads_used_up"] };
+    expect(issues(collecting as never).join()).toContain("a connector that collects names no used up codes");
+    // A refusal's reason is in the text, the result's _meta or a JSON-RPC error's data: any one will do, none won't.
+    for (const place of ["code", "meta", "data"]) {
+      collecting.connect[0]!.toolErrors = { [place]: "error_reason", token: ["invalid_key"] };
+      expect(issues(collecting as never), place).toEqual([]);
+    }
+    collecting.connect[0]!.toolErrors = { token: ["invalid_key"] };
+    expect(issues(collecting as never).join()).toContain("toolErrors says where a refusal names its reason");
     // A personal stream of any shape matches its people through a key that joins on person.
     const unmatched = rooms();
     unmatched.produces[0]!.personal = true;
@@ -617,5 +628,86 @@ describe("records, events and reads for one id", () => {
     const m = rooms() as unknown as Record<string, unknown> & { connect: Array<{ verify: Record<string, unknown> }> };
     delete m.connect[0]!.verify.account;
     expect(issues(m)).toEqual([]);
+  });
+});
+
+describe("a connector that finds investors (firms, ADR-0051)", () => {
+  type Loose = { produces: Array<Record<string, unknown> & { find: Record<string, unknown> & { filters: Record<string, unknown>; firm: Record<string, unknown> } }>; connect: Array<{ verify: Record<string, unknown> }>; hooks: Record<string, unknown>; uses: string[] };
+  const firms = () => clone(testFirmsManifest) as unknown as Loose;
+  const withStream = (change: (p: Loose["produces"][number]) => void) => {
+    const m = firms();
+    change(m.produces[0]!);
+    return issues(m).join();
+  };
+
+  it("parses with one firms stream, its find block and the engine's find hook", () => {
+    expect(issues(firms())).toEqual([]);
+    const m = parseManifest(testFirmsManifest);
+    expect(givesFirms(m)).toBe(true);
+    expect(givesFiles(m)).toBe(false);
+    expect(firmsStreamOf(m)?.find.tool).toBe("find_funds");
+    expect(firmsStreamOf(parseManifest(testMcpManifest))).toBeNull();
+    // No days, and at most as many rows as one search gives.
+    expect(takesDaysOf(m.produces[0]!)).toBe(false);
+    expect(rowsCapOf(m.produces[0]!)).toBe(10);
+  });
+
+  it("is never collected, read live by day, read as numbers or about people", () => {
+    expect(withStream((p) => (p.collect = { by: ["day"], rowsPerDay: 10, keepDays: 30, where: "Kept.", lag: "Later." }))).toContain("only a numbers stream is collected");
+    expect(withStream((p) => (p.liveBy = ["day"]))).toContain("a firms stream is never read live");
+    expect(withStream((p) => (p.measures = ["cfVisits"]))).toContain("only a numbers or events stream has measures");
+    expect(withStream((p) => (p.personal = true))).toContain("never about a person");
+    expect(withStream((p) => (p.maxDays = 30))).toContain("no days or months to cap");
+    expect(withStream((p) => (p.mcp = clone(testMcpManifest.produces[0]!.mcp)))).toContain("a firms stream has no mcp block");
+    expect(withStream((p) => delete (p as Record<string, unknown>).find)).toContain("asked through a find block");
+    expect(withStream((p) => (p.joins = {}))).toContain("a firm joins on company, by its website");
+    expect(withStream((p) => (p.keys = ["name", "website", "partner"]))).toContain("the firm's name and website");
+    // And a stream of numbers has no find block.
+    const numbers = clone(testMcpManifest) as unknown as { produces: Array<Record<string, unknown>> };
+    numbers.produces[0]!.find = clone(testFirmsManifest.produces[0]!.find);
+    expect(issues(numbers).join()).toContain("only a firms stream has a find block");
+  });
+
+  it("takes only the filters every tool shares, each with its own argument", () => {
+    expect(withStream((p) => (p.find.filters.cheque = { arg: "query.cheque" }))).toContain("Unrecognized key");
+    expect(withStream((p) => (p.find.filters = {}))).toContain("at least one filter");
+    expect(withStream((p) => (p.find.filters.country = { arg: "query.area" }))).toContain("an argument is given twice");
+    expect(withStream((p) => (p.find.filters.country = { arg: "query" }))).toContain("both a value and holds another");
+    expect(withStream((p) => (p.find.filters.region = { arg: "query.area", choices: [{ value: "Nordics", label: "Nordics" }, { value: "Nordics", label: "North" }] }))).toContain("a choice is listed twice");
+    expect(withStream((p) => (p.find.limit = { arg: "query.take", max: 500 }))).not.toBe("");
+    // What a row's values are shown by has to be there.
+    expect(withStream((p) => delete p.find.filters.sector)).toContain("firm.sectors is shown by the words of the sector filter");
+    expect(withStream((p) => delete p.find.filters.stage)).toContain("firm.stages is shown by the words of the stage filter");
+    expect(withStream((p) => delete p.find.sizeKinds)).toContain("firm.sizeKind comes with the words for its values");
+    expect(withStream((p) => delete p.find.firm.closeKind)).toContain("firm.closeKind comes with the words for its values");
+  });
+
+  it("gives firms and nothing else: one stream, one use and one hook", () => {
+    const more = firms();
+    more.produces.push(clone(testMcpManifest.produces[2]!) as never);
+    expect(issues(more).join()).toContain("has one firms stream, and nothing else");
+    const chatty = firms();
+    chatty.uses = ["investors.find", "vizzy.read"];
+    expect(issues(chatty).join()).toContain("has the use investors.find, and only that");
+    const live = firms();
+    live.hooks = { live: "mcp.live", find: "mcp.find" };
+    expect(issues(live).join()).toContain("no live, collect or accounts hook");
+    const none = firms();
+    none.hooks = {};
+    expect(issues(none).join()).toContain("asked with mcp.find");
+    // The use and the hook belong to a connector that lists firms.
+    const numbers = clone(testMcpManifest) as unknown as { uses: string[]; hooks: Record<string, unknown> };
+    numbers.uses = ["vizzy.read", "investors.find"];
+    numbers.hooks.find = "mcp.find";
+    expect(issues(numbers).join()).toContain("investors.find is for a connector that lists firms");
+    expect(issues(numbers).join()).toContain("hooks.find is for a connector that lists firms");
+  });
+
+  it("refuses a kind of key in plain words, and reads the kind again before each search", () => {
+    const both = firms();
+    (both.connect[0]!.verify.keyKind as { allow: string[] }).allow.push("metered");
+    expect(issues(both).join()).toContain("a kind of key is both taken and refused");
+    expect(withStream((p) => delete p.find.usage)).toContain("reads it before each search");
+    expect(withStream((p) => ((p.find.usage as { tool: string }).tool = "another_tool"))).toContain("reads it before each search");
   });
 });

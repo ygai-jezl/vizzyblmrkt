@@ -47,7 +47,7 @@ export const RESERVED_CONNECTOR_IDS = ["browse", "callback", "connections", "con
  * claim one, as its own switch or a sign in method's, or turning a connector on would turn on
  * something else.
  */
-export const PLATFORM_SWITCHES = ["CONNECTOR_SIGNALS_ENABLED", "CONNECTOR_GOOGLE_REVOKE_ENABLED", "CONNECTOR_MCP_ENABLED", "CONNECTOR_AI_ANSWERS_ENABLED", "CONNECTOR_PERSONAL_DATA_ENABLED"] as const;
+export const PLATFORM_SWITCHES = ["CONNECTOR_SIGNALS_ENABLED", "CONNECTOR_GOOGLE_REVOKE_ENABLED", "CONNECTOR_MCP_ENABLED", "CONNECTOR_AI_ANSWERS_ENABLED", "CONNECTOR_PERSONAL_DATA_ENABLED", "CONNECTOR_INVESTORS_ENABLED"] as const;
 
 /** A connector's switch: CONNECTOR_<NAME>_ENABLED, never one of the platform's own. */
 const ConnectorSwitch = z
@@ -74,9 +74,11 @@ export type ConnectorCategory = (typeof CONNECTOR_CATEGORIES)[number];
  * matched on the server to people already in the brand, the email then dropped (service.ts,
  * matchPeople); files are a person's own files at the provider, picked in the provider's own picker
  * and never read live or collected here (a files connector gives no numbers, and features use its
- * files through its files uses).
+ * files through its files uses); firms are companies the provider lists, venture firms today, asked
+ * for by the filters a person picks (the stream's find block, src/lib/connectors/investors.ts),
+ * never read live by day, collected, or read as numbers.
  */
-export const STREAM_SHAPES = ["numbers", "events", "records", "text", "files"] as const;
+export const STREAM_SHAPES = ["numbers", "events", "records", "text", "files", "firms"] as const;
 /**
  * The shared keys a stream may join on (ontology rule: one way of writing each). link is one of the
  * provider's own share links, by the provider's id for it; person is a person, named by email in
@@ -113,9 +115,10 @@ export const LIVE_FILTERS = ["page", "id"] as const;
  * shared, and how often: share links with their totals, and each view by a person in the brand),
  * and the cap table (equity.cap_table: a company's equity totals as they stand now, such as fully
  * diluted shares, the option pool and each round's cash raised, never a holder by name; nothing
- * reads it by use yet).
+ * reads it by use yet), and finding investors (investors.find: venture firms by stage, sector and
+ * place, asked only when a person asks; src/lib/connectors/investors.ts, ADR-0051).
  */
-export const USES = ["vizzy.read", "signals.search", "signals.traffic", "signals.bots", "signals.ai_answers", "signals.revenue", "room.views", "equity.cap_table", "files.pick", "files.save"] as const;
+export const USES = ["vizzy.read", "signals.search", "signals.traffic", "signals.bots", "signals.ai_answers", "signals.revenue", "room.views", "equity.cap_table", "investors.find", "files.pick", "files.save"] as const;
 export type ConnectorUse = (typeof USES)[number];
 /**
  * The uses of a files connector, and only of one: files.pick (a person picks their own files in the
@@ -125,6 +128,8 @@ export type ConnectorUse = (typeof USES)[number];
  */
 export const FILES_USES = ["files.pick", "files.save"] as const satisfies readonly ConnectorUse[];
 const isFilesUse = (u: ConnectorUse) => (FILES_USES as readonly string[]).includes(u);
+/** The use of a connector that lists firms, and only of one: finding investors by the filters a person picks. */
+export const FIRMS_USE = "investors.find" as const satisfies ConnectorUse;
 
 /**
  * Hard caps on every live read, whatever a manifest says: 93 days, or, for a read by month, 13
@@ -132,16 +137,18 @@ const isFilesUse = (u: ConnectorUse) => (FILES_USES as readonly string[]).includ
  */
 export const LIVE_LIMITS = { maxDays: 93, maxMonths: 13, maxRows: 100, maxListRows: 500, maxBytes: 512 * 1024 } as const;
 
-/** True when a read of a stream covers days: one read by its own hooks, or an MCP stream whose call takes them. */
-export const takesDaysOf = (stream: { mcp?: { fill?: Record<string, string> } }) =>
-  !stream.mcp || Object.values(stream.mcp.fill ?? {}).some((f) => f === "from" || f === "to" || f === "fromTime" || f === "toTime");
+/** True when a read of a stream covers days: one read by its own hooks, or an MCP stream whose call takes them; never a search for firms. */
+export const takesDaysOf = (stream: { mcp?: { fill?: Record<string, string> }; find?: unknown }) =>
+  !stream.find && (!stream.mcp || Object.values(stream.mcp.fill ?? {}).some((f) => f === "from" || f === "to" || f === "fromTime" || f === "toTime"));
 
 /**
  * The most rows one read of a stream gives: a list in pages (an MCP cursor) as many as its pages
- * hold at maxRows a page, up to maxListRows; any other stream maxRows. A list read whole, for the
- * cap check alone (HookInput.whole), takes up to MCP_MAX_PAGES pages and CHECK_ROWS rows.
+ * hold at maxRows a page, up to maxListRows; a search for firms its own most; any other stream
+ * maxRows. A list read whole, for the cap check alone (HookInput.whole), takes up to MCP_MAX_PAGES
+ * pages and CHECK_ROWS rows.
  */
-export function rowsCapOf(stream: { mcp?: { cursor?: { maxPages: number } } } | undefined, whole = false): number {
+export function rowsCapOf(stream: { mcp?: { cursor?: { maxPages: number } }; find?: { limit: { max: number } } } | undefined, whole = false): number {
+  if (stream?.find) return stream.find.limit.max;
   const pages = stream?.mcp?.cursor?.maxPages;
   if (!pages) return LIVE_LIMITS.maxRows;
   return whole ? Math.min(CHECK_ROWS, MCP_MAX_PAGES * LIVE_LIMITS.maxRows) : Math.min(LIVE_LIMITS.maxListRows, pages * LIVE_LIMITS.maxRows);
@@ -320,7 +327,7 @@ const ShareAccessMethodSchema = z
 // --- MCP servers (ADR-0019) ------------------------------------------------------------------
 
 /** The hooks of the one MCP engine (src/lib/connectors/mcp): every MCP connector names these, and only these. */
-export const MCP_HOOKS = { verify: "mcp.verify", live: "mcp.live", collect: "mcp.collect", accounts: "mcp.accounts" } as const;
+export const MCP_HOOKS = { verify: "mcp.verify", live: "mcp.live", collect: "mcp.collect", accounts: "mcp.accounts", find: "mcp.find" } as const;
 
 /** A tool's name, as MCP allows it: letters, digits, underscore, dot and hyphen. */
 const ToolName = z.string().regex(/^[A-Za-z0-9_.-]{1,128}$/, "an MCP tool name");
@@ -448,8 +455,25 @@ const McpMethodSchema = z
      * is its team's, and nothing says which) leaves `account` out: the connection's account is then
      * the connector's id, so a brand holds one such connection, and a key for another team can't be
      * told apart from the first.
+     *
+     * `keyKind` is for a provider whose keys come in kinds that differ in what a call may do or cost:
+     * where the verify tool's result names the key's kind, the kinds taken (`allow`), and the kinds
+     * refused (`refuse`) with the words a person sees for them (`words`). A kind in neither, or none
+     * named, is refused too, in words of its own (key_kind_unknown): one the provider adds later is
+     * never used before someone has looked at what it costs. Checked before a key is saved, on Check
+     * now, and before each search (find.usage).
      */
-    verify: z.object({ tool: ToolName, args: McpArgs.optional(), account: JsonPath.optional(), label: JsonPath.optional(), currency: JsonPath.optional(), stream: z.string().optional() }).strict(),
+    verify: z
+      .object({
+        tool: ToolName,
+        args: McpArgs.optional(),
+        account: JsonPath.optional(),
+        label: JsonPath.optional(),
+        currency: JsonPath.optional(),
+        stream: z.string().optional(),
+        keyKind: z.object({ at: JsonPath, allow: z.array(z.string().min(1).max(60)).min(1).max(10), refuse: z.array(z.string().min(1).max(60)).min(1).max(5), words: Copy(200) }).strict().optional(),
+      })
+      .strict(),
     /**
      * Where each read's result names the account it answered for, for a provider that finds an
      * account by its name as well as its id (so an id sent as text could match another account's
@@ -459,10 +483,14 @@ const McpMethodSchema = z
      */
     accountEcho: JsonPath.optional(),
     /**
-     * Where a refusing tool's text names its reason (a JSON path, such as error.code, or up to three
-     * tried in order when the provider's docs don't settle which, the first that holds text winning), and which
+     * Where a refusing tool names its reason: in its text (`code`, a JSON path, such as error.code, or
+     * up to three tried in order when the provider's docs don't settle which, the first that holds
+     * text winning), in its result's own `_meta` (`meta`, read when the text names none), or in the
+     * `data` of a JSON-RPC error (`data`), for a server that refuses that way; at least one of them. And which
      * reasons are a plan without the API (plan_refused), a key turned down or missing a read
-     * permission (token_refused), a call too many (rate_limited), an item asked for that isn't
+     * permission (token_refused), a call too many (rate_limited), the plan's reads for the period used
+     * up (`quota`, quota_used, which leaves the connection's health alone: the key still works, and
+     * nothing is asked again until the provider starts a new period), an item asked for that isn't
      * there (item_not_found, which leaves the connection's health alone), a role at the provider
      * that can't see this read though the login reads the account (role_refused, which leaves
      * health alone too) or the provider's own fault (provider_error). `account` lists reasons that
@@ -480,10 +508,13 @@ const McpMethodSchema = z
      */
     toolErrors: z
       .object({
-        code: z.union([JsonPath, z.array(JsonPath).min(1).max(3)]),
+        code: z.union([JsonPath, z.array(JsonPath).min(1).max(3)]).optional(),
+        meta: z.union([JsonPath, z.array(JsonPath).min(1).max(3)]).optional(),
+        data: z.union([JsonPath, z.array(JsonPath).min(1).max(3)]).optional(),
         plan: z.array(z.string().min(1).max(60)).max(5).optional(),
         token: z.array(z.string().min(1).max(60)).max(5).optional(),
         rate: z.array(z.string().min(1).max(60)).max(5).optional(),
+        quota: z.array(z.string().min(1).max(60)).max(5).optional(),
         missing: z.array(z.string().min(1).max(60)).max(5).optional(),
         role: z.array(z.string().min(1).max(60)).max(5).optional(),
         server: z.array(z.string().min(1).max(60)).max(5).optional(),
@@ -494,6 +525,7 @@ const McpMethodSchema = z
           .optional(),
       })
       .strict()
+      .refine((e) => e.code !== undefined || e.meta !== undefined || e.data !== undefined, "toolErrors says where a refusal names its reason (code, meta or data)")
       .optional(),
     /** What the key must be allowed to do, in the provider's own words. */
     permissions: z.array(Copy(80)).min(1).max(10),
@@ -591,6 +623,95 @@ export const McpStreamSchema = z
     }
   });
 export type McpStream = z.infer<typeof McpStreamSchema>;
+
+/**
+ * What a person can narrow a search for firms by, in one vocabulary for every tool: the stage a firm
+ * invests at, its sector, the country or the region it is in, and the day its latest close came on or
+ * after. A tool lists the ones it takes, each with its own argument.
+ */
+export const FIND_FILTERS = ["stage", "sector", "country", "region", "closedSince"] as const;
+export type FindFilter = (typeof FIND_FILTERS)[number];
+/** The most firms one search may ask any tool for. */
+export const FIND_MAX_FIRMS = 50;
+
+/** One of a filter's values: what the tool takes, and the words a person picks it by. */
+const FindChoiceSchema = z.object({ value: z.string().regex(/^[A-Za-z0-9_.-]{1,60}$/, "a value such as series_a"), label: Copy(60) }).strict();
+const FindChoicesSchema = z
+  .object({ arg: ArgName, choices: z.array(FindChoiceSchema).min(1).max(100) })
+  .strict()
+  .refine((f) => new Set(f.choices.map((c) => c.value)).size === f.choices.length, "a choice is listed twice");
+
+/**
+ * How a firms stream is asked, for a connector that finds investors (ADR-0051), as data the one MCP
+ * engine runs (hooks.find): the tool, its fixed arguments, how many firms one search gives, and which
+ * filters it takes. No code per connector.
+ *
+ * - limit: the argument that says how many firms to send, and the most a search asks for: the fewest
+ *   any plan of the provider allows, so no plan turns a search down for it.
+ * - filters: each filter the tool takes, by the shared names above. stage, sector and region list the
+ *   tool's own values with their words; country is picked as an ISO 3166 code and sent as the
+ *   country's English name; closedSince is a day (YYYY-MM-DD). A filter that isn't listed is never sent.
+ * - rows, matched, more: where the firms are in the result, how many match in all, and whether the
+ *   tool left some out.
+ * - firm: where each thing is in a row. A row with no name is left out; one with no website, or an
+ *   address that isn't one, is kept without it. stages and sectors are the tool's own values, shown by
+ *   the filter's words. size is the provider's own words for the fund's size, sizeKind what kind of
+ *   size that is and closeKind what kind of close the last one was, each only where its value is
+ *   listed (sizeKinds, closeKinds). profile is the firm's page at the provider, kept only when it is on
+ *   one of the connector's own hosts.
+ * - usage: the free tool that says how much of the plan's reads are used, called before each search in
+ *   the same session, so a search is never sent once they are used up, or with a kind of key the
+ *   verify block refuses. `inMeta` when a search's own result carries the same names in its `_meta`,
+ *   for the count after it.
+ */
+export const McpFindSchema = z
+  .object({
+    tool: ToolName,
+    args: McpArgs.optional(),
+    limit: z.object({ arg: ArgName, max: z.number().int().min(1).max(FIND_MAX_FIRMS) }).strict(),
+    filters: z
+      .object({
+        stage: FindChoicesSchema.optional(),
+        sector: FindChoicesSchema.optional(),
+        country: z.object({ arg: ArgName }).strict().optional(),
+        region: FindChoicesSchema.optional(),
+        closedSince: z.object({ arg: ArgName }).strict().optional(),
+      })
+      .strict(),
+    rows: JsonPath,
+    matched: JsonPath.optional(),
+    more: JsonPath.optional(),
+    firm: z
+      .object({
+        name: JsonPath,
+        website: JsonPath,
+        country: JsonPath.optional(),
+        stages: JsonPath.optional(),
+        sectors: JsonPath.optional(),
+        size: JsonPath.optional(),
+        sizeKind: JsonPath.optional(),
+        lastClose: JsonPath.optional(),
+        closeKind: JsonPath.optional(),
+        profile: JsonPath.optional(),
+      })
+      .strict(),
+    sizeKinds: z.record(z.string().min(1).max(60), Copy(60)).optional(),
+    closeKinds: z.record(z.string().min(1).max(60), Copy(60)).optional(),
+    usage: z.object({ tool: ToolName, args: McpArgs.optional(), used: JsonPath, limit: JsonPath, left: JsonPath, resetsAt: JsonPath, inMeta: z.literal(true).optional() }).strict().optional(),
+  })
+  .strict()
+  .superRefine((f, ctx) => {
+    const args = [...Object.keys(f.args ?? {}), f.limit.arg, ...FIND_FILTERS.flatMap((k) => (f.filters[k] ? [f.filters[k].arg] : []))];
+    if (new Set(args).size !== args.length) ctx.addIssue({ code: "custom", message: "an argument is given twice" });
+    if (!argsNest(args)) ctx.addIssue({ code: "custom", message: "an argument is both a value and holds another (params and params.name)" });
+    if (!FIND_FILTERS.some((k) => f.filters[k])) ctx.addIssue({ code: "custom", message: "a search for firms takes at least one filter" });
+    if (!!f.firm.sizeKind !== !!f.sizeKinds) ctx.addIssue({ code: "custom", message: "firm.sizeKind comes with the words for its values (sizeKinds)" });
+    if (!!f.firm.closeKind !== !!f.closeKinds) ctx.addIssue({ code: "custom", message: "firm.closeKind comes with the words for its values (closeKinds)" });
+    // Their values are shown by the filter's words, so a row's values need the filter that names them.
+    if (f.firm.stages && !f.filters.stage) ctx.addIssue({ code: "custom", message: "firm.stages is shown by the words of the stage filter, so it needs one" });
+    if (f.firm.sectors && !f.filters.sector) ctx.addIssue({ code: "custom", message: "firm.sectors is shown by the words of the sector filter, so it needs one" });
+  });
+export type McpFind = z.infer<typeof McpFindSchema>;
 
 export const ConnectMethodSchema = z.discriminatedUnion("method", [TokenFieldsMethodSchema, OAuthMethodSchema, ShareAccessMethodSchema, McpMethodSchema]);
 
@@ -726,7 +847,7 @@ export const ProduceSchema = z
     personal: z.boolean(),
     /** For an events stream: the key that holds when each event happened, written as a UTC instant. */
     at: z.string().optional(),
-    /** The dimensions a live read of this stream may group by: at least one, or none for a files stream, which is never read live. */
+    /** The dimensions a live read of this stream may group by: at least one, or none for a files or firms stream, which is never read live. */
     liveBy: z.array(z.enum(LIVE_BY)).max(LIVE_BY.length),
     /** The filters a live read of this stream may use. */
     liveFilters: z.array(z.enum(LIVE_FILTERS)).max(LIVE_FILTERS.length).optional(),
@@ -738,6 +859,8 @@ export const ProduceSchema = z
     maxMonths: z.number().int().min(1).max(LIVE_LIMITS.maxMonths).optional(),
     /** How an MCP connector reads it (ADR-0019): its tool, arguments and where its rows are. */
     mcp: McpStreamSchema.optional(),
+    /** How a firms stream is asked: its tool, its filters and where each firm's details are. Only for a firms stream. */
+    find: McpFindSchema.optional(),
   })
   .strict()
   .superRefine((p, ctx) => {
@@ -762,6 +885,15 @@ export const ProduceSchema = z
       if (p.maxDays !== undefined || p.maxMonths !== undefined) ctx.addIssue({ code: "custom", message: "a files stream has no days or months to cap" });
       if (p.mcp) ctx.addIssue({ code: "custom", message: "a files stream has no mcp block" });
       if (p.personal) ctx.addIssue({ code: "custom", message: "a files stream is a brand's own files, never about a person" });
+    } else if (p.shape === "firms") {
+      // Firms are asked for by a person's filters, through the find block alone: no days, no numbers, nothing kept here.
+      if (!p.find) ctx.addIssue({ code: "custom", message: "a firms stream is asked through a find block" });
+      if (p.liveBy.length || p.liveFilters?.length) ctx.addIssue({ code: "custom", message: "a firms stream is never read live (no liveBy or liveFilters)" });
+      if (p.maxDays !== undefined || p.maxMonths !== undefined) ctx.addIssue({ code: "custom", message: "a firms stream has no days or months to cap" });
+      if (p.mcp) ctx.addIssue({ code: "custom", message: "a firms stream has no mcp block: its find block says how it is asked" });
+      if (p.personal) ctx.addIssue({ code: "custom", message: "a firms stream is about firms, never about a person" });
+      if (p.keys.length !== 2 || !p.keys.includes("name") || !p.keys.includes("website")) ctx.addIssue({ code: "custom", message: "a firms stream's keys are the firm's name and website" });
+      if (p.joins.website !== "company") ctx.addIssue({ code: "custom", message: "a firm joins on company, by its website" });
     } else if (p.liveBy.length === 0) ctx.addIssue({ code: "custom", message: "a stream needs at least one liveBy grouping" });
     for (const k of Object.keys(p.joins)) {
       if (!p.keys.includes(k)) ctx.addIssue({ code: "custom", message: `joins names ${k}, which is not one of its keys` });
@@ -788,6 +920,7 @@ export const ProduceSchema = z
     for (const by of p.collect?.by ?? []) {
       if (!p.liveBy.includes(by)) ctx.addIssue({ code: "custom", message: `collect.by ${by} is not one of its liveBy groupings` });
     }
+    if (p.find && p.shape !== "firms") ctx.addIssue({ code: "custom", message: "only a firms stream has a find block" });
     if (p.collect && p.shape !== "numbers") ctx.addIssue({ code: "custom", message: "only a numbers stream is collected" });
     if (p.collect && p.personal) ctx.addIssue({ code: "custom", message: "a personal stream is never collected" });
     if (p.mcp) {
@@ -879,9 +1012,10 @@ export const ConnectorManifestSchema = z
      * live reads a stream; accounts lists what a signed in connection, or a pasted token before
      * it is saved, can see (sites, properties, zones), for the picker. A connection that signs in
      * needs accounts, and so does a token method that picks from a list. A files connector has no
-     * live read, and names its account (the signed in Google account) from its verify request.
+     * live read, and names its account (the signed in Google account) from its verify request. find
+     * asks a firms stream, the only hook a connector that finds investors has.
      */
-    hooks: z.object({ live: HookId.optional(), accounts: HookId.optional(), collect: HookId.optional() }).strict(),
+    hooks: z.object({ live: HookId.optional(), accounts: HookId.optional(), collect: HookId.optional(), find: HookId.optional() }).strict(),
     /** What Disconnect can and can't do at the provider, for the screen and help. */
     disconnect: Copy(),
   })
@@ -894,6 +1028,7 @@ export const ConnectorManifestSchema = z
     if (!m.api.hosts.includes(hostOf(m.verify.url))) ctx.addIssue({ code: "custom", message: "verify.url is not on a declared host" });
     const needs = new Set(m.shares.flatMap((s) => s.needs));
     const mcp = mcpMethod(m);
+    const firms = m.produces.some((p) => p.shape === "firms");
     if (mcp) {
       // Data only (ADR-0019): the one MCP engine runs it, so it names the engine's hooks and no code of its own.
       // The start route and the callbacks choose the sign in by connector, so one signs in with Google
@@ -903,12 +1038,15 @@ export const ConnectorManifestSchema = z
       } else if (m.connect.length > 1) ctx.addIssue({ code: "custom", message: "an MCP connector connects by mcp alone" });
       if (!m.api.hosts.includes(hostOf(mcp.url))) ctx.addIssue({ code: "custom", message: "the MCP server's url is not on a declared host" });
       if (m.verify.url !== mcp.url || m.verify.method !== "POST" || m.verify.hook !== MCP_HOOKS.verify) ctx.addIssue({ code: "custom", message: `an MCP connector verifies with POST to its server's url and ${MCP_HOOKS.verify}` });
-      if (m.hooks.live !== MCP_HOOKS.live) ctx.addIssue({ code: "custom", message: `an MCP connector reads live with ${MCP_HOOKS.live}` });
+      if (!firms && m.hooks.live !== MCP_HOOKS.live) ctx.addIssue({ code: "custom", message: `an MCP connector reads live with ${MCP_HOOKS.live}` });
       if (m.hooks.collect && m.hooks.collect !== MCP_HOOKS.collect) ctx.addIssue({ code: "custom", message: `an MCP connector collects with ${MCP_HOOKS.collect}` });
       if (mcp.auth.kind === "bearer") {
         if (m.hooks.accounts) ctx.addIssue({ code: "custom", message: "an MCP connector names its account from the verify tool, not hooks.accounts" });
         if (!mcp.auth.field.secret) ctx.addIssue({ code: "custom", message: "an MCP key is a secret field" });
+        const kind = mcp.verify.keyKind;
+        if (kind?.allow.some((k) => kind.refuse.includes(k))) ctx.addIssue({ code: "custom", message: "a kind of key is both taken and refused (verify.keyKind)" });
       } else {
+        if (mcp.verify.keyKind) ctx.addIssue({ code: "custom", message: "verify.keyKind is for a pasted key" });
         // An OAuth sign in that can read several accounts lists them with the engine's own hook, and only then.
         const accounts = mcp.auth.accounts;
         if (accounts ? m.hooks.accounts !== MCP_HOOKS.accounts : m.hooks.accounts) ctx.addIssue({ code: "custom", message: `an MCP sign in that picks an account lists them with ${MCP_HOOKS.accounts}, and only then` });
@@ -934,7 +1072,7 @@ export const ConnectorManifestSchema = z
         }
       }
       for (const p of mcp.permissions) if (!needs.has(p)) ctx.addIssue({ code: "custom", message: `the permission "${p}" has no shares line` });
-      for (const p of m.produces) if (!p.mcp) ctx.addIssue({ code: "custom", message: `${p.stream} needs an mcp block: the tool it calls and where its rows are` });
+      for (const p of m.produces) if (!p.mcp && p.shape !== "firms") ctx.addIssue({ code: "custom", message: `${p.stream} needs an mcp block: the tool it calls and where its rows are` });
       // Sharing one key across an organisation's brands (Connectors 3) isn't built for MCP servers.
       if (m.api.limits.source) ctx.addIssue({ code: "custom", message: "an MCP connector is never shared (limits.source)" });
       // The verify stream is read once for the account, with nothing else to fill: no days, page or id.
@@ -949,8 +1087,11 @@ export const ConnectorManifestSchema = z
       if (mcp.toolErrors?.missing?.length && m.produces.some((p) => p.collect)) ctx.addIssue({ code: "custom", message: "a connector that collects names no missing item codes (toolErrors.missing)" });
       // Nor a role that can't see a read: it leaves health alone, so a day would be retried forever, without a strike.
       if (mcp.toolErrors?.role?.length && m.produces.some((p) => p.collect)) ctx.addIssue({ code: "custom", message: "a connector that collects names no role codes (toolErrors.role)" });
+      // Nor reads used up, for the same reason: every retry until the provider's next period would be turned down.
+      if (mcp.toolErrors?.quota?.length && m.produces.some((p) => p.collect)) ctx.addIssue({ code: "custom", message: "a connector that collects names no used up codes (toolErrors.quota)" });
       if (mcp.toolErrors?.plan?.length && !m.planNeeded) ctx.addIssue({ code: "custom", message: "a connector whose tools can refuse for the plan says which plan includes the API (planNeeded)" });
     } else {
+      if (firms) ctx.addIssue({ code: "custom", message: "a firms connector connects by mcp" });
       for (const hook of [m.verify.hook, ...(m.hooks.live ? [m.hooks.live] : []), ...(m.hooks.accounts ? [m.hooks.accounts] : []), ...(m.hooks.collect ? [m.hooks.collect] : [])]) {
         if (!hook.startsWith(`${m.id.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase())}.`)) {
           ctx.addIssue({ code: "custom", message: `hook ${hook} must start with the connector's own name` });
@@ -1004,6 +1145,17 @@ export const ConnectorManifestSchema = z
       if (m.hooks.accounts) ctx.addIssue({ code: "custom", message: "a files connector names its account from its verify request, not hooks.accounts" });
       if (m.api.limits.source) ctx.addIssue({ code: "custom", message: "a files connector is never shared (limits.source)" });
       if (m.category !== "files") ctx.addIssue({ code: "custom", message: "a files connector is in the files category" });
+    } else if (firms) {
+      // A connector that finds investors gives firms only: no numbers for Vizzy or planning to read, nothing collected.
+      if (!m.produces.every((p) => p.shape === "firms") || m.produces.length > 1) ctx.addIssue({ code: "custom", message: "a connector that finds investors has one firms stream, and nothing else" });
+      if (m.uses.length !== 1 || m.uses[0] !== FIRMS_USE) ctx.addIssue({ code: "custom", message: `a firms connector has the use ${FIRMS_USE}, and only that` });
+      if (m.hooks.find !== MCP_HOOKS.find) ctx.addIssue({ code: "custom", message: `a firms connector is asked with ${MCP_HOOKS.find}` });
+      if (m.hooks.live || m.hooks.collect || m.hooks.accounts) ctx.addIssue({ code: "custom", message: "a firms connector has no live, collect or accounts hook" });
+      // Its search names no account, so one that picks an account would search the vendor's default one.
+      if (mcp?.auth.kind === "oauth" && mcp.auth.accounts) ctx.addIssue({ code: "custom", message: "a firms connector can't pick one of several accounts" });
+      // The kind of key is read again before each search, from the free tool that answers for both.
+      const usage = m.produces.find((p) => p.find)?.find?.usage;
+      if (mcp?.verify.keyKind && usage?.tool !== mcp.verify.tool) ctx.addIssue({ code: "custom", message: "a firms connector that refuses a kind of key reads it before each search: find.usage calls the verify tool" });
     } else {
       for (const u of m.uses) if (isFilesUse(u)) ctx.addIssue({ code: "custom", message: `${u} is for a files connector` });
       if (!m.hooks.live) ctx.addIssue({ code: "custom", message: "a numbers connector needs hooks.live" });
@@ -1011,6 +1163,8 @@ export const ConnectorManifestSchema = z
       // A numbers sign in asks to read only: the help page says so, in its own words.
       if (m.connect.some((c) => c.method === "oauth_pkce" && c.asks)) ctx.addIssue({ code: "custom", message: "only a files connector says what Google's screen asks (asks)" });
     }
+    if (!firms && m.uses.includes(FIRMS_USE)) ctx.addIssue({ code: "custom", message: `${FIRMS_USE} is for a connector that lists firms` });
+    if (!firms && m.hooks.find) ctx.addIssue({ code: "custom", message: "hooks.find is for a connector that lists firms" });
     // What each feature adds while it is on: a files connector's only, read lines on the scopes it
     // asks for, and never two features setting the same words, so every mix of switches reads right.
     if (m.whileOn) {
@@ -1131,6 +1285,16 @@ export function pastedFieldsOf(m: Pick<ConnectorManifest, "connect">): { fields:
 /** True for a files connector: a person's own files, picked in the provider's picker, and no numbers. */
 export function givesFiles(m: Pick<ConnectorManifest, "produces">): boolean {
   return m.produces.length > 0 && m.produces.every((p) => p.shape === "files");
+}
+
+/** True for a connector that finds investors: firms by the filters a person picks, and no numbers. */
+export function givesFirms(m: Pick<ConnectorManifest, "produces">): boolean {
+  return m.produces.length > 0 && m.produces.every((p) => p.shape === "firms");
+}
+
+/** The firms stream of a connector that finds investors, with its find block, or null. */
+export function firmsStreamOf(m: Pick<ConnectorManifest, "produces">): (ProducedStream & { find: McpFind }) | null {
+  return (m.produces.find((p) => p.shape === "firms" && p.find) as (ProducedStream & { find: McpFind }) | undefined) ?? null;
 }
 
 /** A stream of a manifest by name. */

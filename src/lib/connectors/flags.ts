@@ -95,6 +95,26 @@ export function isCartaConnectorEnabled(): boolean {
 }
 
 /**
+ * Finding investors through a connected tool (investors.find, ADR-0051): a connector whose stream
+ * lists venture firms by the filters a person picks. Needs CONNECTORS_ENABLED. Off, no such stream is
+ * offered, so a connector that gives nothing else isn't listed, whatever its own switch says, and
+ * nothing asks it anything.
+ */
+export function isConnectorInvestorsEnabled(): boolean {
+  return isConnectorsEnabled() && process.env.CONNECTOR_INVESTORS_ENABLED === "true";
+}
+
+/**
+ * Fund Momentum, read from Fund Momentum's own MCP server with a normal API key (ADR-0019): venture
+ * funds by stage, sector, place and latest close. Needs CONNECTORS_ENABLED here, CONNECTOR_MCP_ENABLED
+ * for its way to connect and CONNECTOR_INVESTORS_ENABLED for what it gives, so it is listed only with
+ * all three.
+ */
+export function isFundMomentumConnectorEnabled(): boolean {
+  return isConnectorsEnabled() && process.env.CONNECTOR_FUND_MOMENTUM_ENABLED === "true";
+}
+
+/**
  * Month by month reads (Raise next, piece 3a): a live read grouped by whole months, up to 13 of
  * them, for a stream whose provider counts by month (Stripe's monthly recurring revenue, paying
  * subscribers and payments, for a lender's 12 months). Needs CONNECTORS_ENABLED. Off, no stream read

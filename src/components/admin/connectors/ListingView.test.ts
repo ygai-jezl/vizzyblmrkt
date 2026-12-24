@@ -340,6 +340,28 @@ describe("the Listing's words", () => {
     expect(readsOf(CF).never).toEqual(["Nothing is ever written to Cloudflare."]);
   });
 
+  it("say what a tool that finds investors needs, gives and is for: admins, and Vizzy where it reads connected data", () => {
+    const fm = listingFor("fund-momentum", ["mcp"]);
+    expect(youNeedOf(fm)).toBe("A Fund Momentum account, and a normal API key you make there.");
+    // Its answers name no account, so the form never says it reads one.
+    const form = textOf(html({ listing: fm }));
+    expect(form).toContain(LISTING_COPY.keyCheckOnly);
+    expect(form).not.toContain(LISTING_COPY.keyCheck);
+    for (const words of [LISTING_COPY.keyCheckOnly, LISTING_COPY.keyReconnectOnly]) expect([...dashesIn(words), ...aiTellsIn(words)], words).toEqual([]);
+    expect(limitsOf(fm, true)).toEqual(["Each search gives up to 10 firms."]);
+    const shown = (chat: boolean) => textOf(html({ listing: fm, chat }));
+    expect(shown(true)).toContain(LISTING_COPY.firmsWhoCanSeeVizzy);
+    expect(shown(false)).toContain(LISTING_COPY.firmsWhoCanSee);
+    for (const chat of [true, false]) {
+      expect(shown(chat)).not.toContain("whether members");
+      expect(shown(chat)).not.toContain(LISTING_COPY.numbersTitle);
+      expect(shown(chat)).toContain("Create an API key there, not an agent key.");
+      expect(shown(chat)).toContain("never your people, companies, deck or raise");
+      expect(shown(chat)).toContain("YouGrow never asks for an intro, reads the list of fund backers, or buys anything.");
+    }
+    for (const line of [LISTING_COPY.firmsWhoCanSee, LISTING_COPY.firmsWhoCanSeeVizzy]) expect([...dashesIn(line), ...aiTellsIn(line)]).toEqual([]);
+  });
+
   it("find the waiting shared connection and the one a reconnect replaces", () => {
     expect(waitingShareOf([SHARED], "search-console")?.id).toBe(SHARED.id);
     expect(waitingShareOf([{ ...SHARED, needsAccount: false }], "search-console")).toBeNull();

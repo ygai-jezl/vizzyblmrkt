@@ -294,6 +294,10 @@ so turn it on by hand once you have read this.
   Without `CONNECTORS_OAUTH_ORIGIN`, Carta isn't offered even with its switch on: nobody can connect
   it, so the cap table check in the Raise kit has nothing to read and shows no notice. Set it before
   you tell admins to connect Carta.
+- Fund Momentum (`CONNECTOR_FUND_MOMENTUM_ENABLED`, with `CONNECTOR_MCP_ENABLED` and
+  `CONNECTOR_INVESTORS_ENABLED`) finds venture funds by stage, sector, place and latest close. An
+  admin pastes a normal API key from their own Fund Momentum account; a free one gives 300 searches
+  a month. An agent key, which charges for every fund, is refused. Searching keeps nothing.
 - `CONNECTOR_PERSONAL_DATA_ENABLED` lets a connector read rows that name people, such as who opened
   a Papermark link. Turn it on only once your privacy notice and data processing terms name that
   data. A person is shown only when they are already one of the brand's people; anyone else is

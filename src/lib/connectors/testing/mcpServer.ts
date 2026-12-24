@@ -8,8 +8,19 @@ import type { Transport } from "../safeFetch";
  * request as one JSON message or as an event stream, and naming a session when asked to.
  */
 
-/** What a tool answers: data (sent as the JSON text of its first content block), or an error. */
-export type FakeToolAnswer = unknown | { isError: true; text: string };
+/**
+ * What a tool answers: data (sent as the JSON text of its first content block), an error, with the
+ * result's own `_meta` where a server names its reason there, an answer that carries a `_meta`
+ * beside its data (withMeta), or a JSON-RPC error with its `data` (rpcError).
+ */
+export type FakeToolAnswer = unknown | { isError: true; text: string; meta?: unknown };
+
+const META = Symbol("meta");
+const RPC = Symbol("rpc");
+/** An ordinary answer with a `_meta` beside it, as a server that counts calls sends. */
+export const withMeta = (data: unknown, meta: unknown) => ({ [META]: meta, data });
+/** A JSON-RPC error in place of a result, its reason in `data`. */
+export const rpcError = (code: number, data?: unknown) => ({ [RPC]: { code, message: "Made-up refusal", ...(data !== undefined ? { data } : {}) } });
 
 export interface FakeMcpOptions {
   /** Each tool by name: its answer for the arguments it was called with. */
@@ -40,7 +51,7 @@ export interface FakeMcpRequest {
   headers: Record<string, string>;
 }
 
-export const isToolError = (a: unknown): a is { isError: true; text: string } => !!a && typeof a === "object" && (a as { isError?: unknown }).isError === true;
+export const isToolError = (a: unknown): a is { isError: true; text: string; meta?: unknown } => !!a && typeof a === "object" && (a as { isError?: unknown }).isError === true;
 
 /** A fake MCP server: its transport for connector deps, and every request it saw. */
 export function fakeMcpServer(opts: FakeMcpOptions) {
@@ -56,7 +67,7 @@ export function fakeMcpServer(opts: FakeMcpOptions) {
     // A notification is accepted, with nothing to answer.
     if (body.id === undefined) return new Response(null, { status: 202 });
     let result: unknown;
-    let error: { code: number; message: string } | null = null;
+    let error: { code: number; message: string; data?: unknown } | null = null;
     if (body.method === "initialize") {
       result = { protocolVersion: opts.protocolVersion ?? body.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "made-up", version: "0.0.1" } };
     } else if (body.method === "tools/list") {
@@ -66,13 +77,17 @@ export function fakeMcpServer(opts: FakeMcpOptions) {
       const tool = opts.tools[name];
       if (!tool) error = { code: -32602, message: `Tool ${name} not found` };
       else {
-        const answer = tool((body.params?.arguments ?? {}) as Record<string, unknown>);
-        if (isToolError(answer)) result = { content: [{ type: "text", text: answer.text }], isError: true };
+        const said = tool((body.params?.arguments ?? {}) as Record<string, unknown>);
+        const held = said && typeof said === "object" ? (said as { [META]?: unknown; [RPC]?: { code: number; message: string; data?: unknown }; data?: unknown }) : {};
+        const answer = META in held ? held.data : said;
+        if (RPC in held) error = held[RPC]!;
+        else if (isToolError(answer)) result = { content: [{ type: "text", text: answer.text }], isError: true, ...(answer.meta !== undefined ? { _meta: answer.meta } : {}) };
         else if (opts.structured) result = { content: [{ type: "text", text: "see structured content" }], structuredContent: answer };
         else {
           const text = JSON.stringify(answer, null, 2);
           result = { content: [{ type: "text", text: opts.wrap ? `The content below is made-up data.\n<untrusted_content>\n${text}\n</untrusted_content>` : text }] };
         }
+        if (META in held) result = { ...(result as object), _meta: held[META] };
       }
     } else error = { code: -32601, message: "Method not found" };
     const message = error ? { jsonrpc: "2.0", id: body.id, error } : { jsonrpc: "2.0", id: body.id, result };
@@ -98,6 +113,72 @@ export const toolCalls = (requests: readonly FakeMcpRequest[]) =>
 /** The made-up server's endpoint. */
 export const MCP_TEST_URL = "https://mcp.example.test/v1/mcp";
 const URL_ = MCP_TEST_URL;
+
+/**
+ * A made-up tool that finds investors, data only, with its own names for everything, so a test that
+ * passes here proves the engine reads the manifest and not one vendor.
+ */
+export const testFirmsManifest = {
+  schema: 1,
+  id: "acme-funds",
+  name: "Acme Funds",
+  summary: "Made-up venture funds from a made-up MCP server.",
+  category: "fundraising",
+  publisher: "yougrow",
+  switch: "CONNECTOR_ACME_FUNDS_ENABLED",
+  connect: [
+    {
+      method: "mcp",
+      url: URL_,
+      auth: { kind: "bearer", field: { key: "apiKey", label: "API key", secret: true, pattern: "^[A-Za-z0-9_]+$", minLength: 10, maxLength: 200 } },
+      verify: { tool: "my_plan", keyKind: { at: "plan.kind", allow: ["basic", "plus"], refuse: ["metered"], words: "This is a metered key, which charges for every fund. Create a basic key and paste that instead." } },
+      toolErrors: { meta: "why", data: "why", token: ["bad_key"], quota: ["reads_used_up"] },
+      permissions: ["Search funds"],
+      steps: ["Make a basic key, then paste it here."],
+    },
+  ],
+  api: { hosts: ["mcp.example.test"], limits: { connection: { perMinute: 30, perHour: 300 }, brand: { perMinute: 30, perHour: 300 } }, timeoutMs: 10_000, maxBytes: 512 * 1024 },
+  verify: { method: "POST", url: URL_, hook: "mcp.verify" },
+  shares: [
+    { what: "Venture funds", direction: "read", where: "Shown when you search. Nothing is kept until you add a firm.", needs: ["Search funds"] },
+    { what: "Your people, companies or deck", direction: "never", where: "Never sent." },
+  ],
+  produces: [
+    {
+      stream: "funds",
+      description: "Made-up venture funds by the filters picked.",
+      shape: "firms",
+      keys: ["name", "website"],
+      measures: [],
+      joins: { website: "company" },
+      lagDays: 0,
+      personal: false,
+      liveBy: [],
+      find: {
+        tool: "find_funds",
+        args: { "query.kind": "venture" },
+        limit: { arg: "query.take", max: 10 },
+        filters: {
+          stage: { arg: "query.round", choices: [{ value: "pre_seed", label: "Pre-seed" }, { value: "seed", label: "Seed" }] },
+          sector: { arg: "query.theme", choices: [{ value: "food_tech", label: "Food technology" }, { value: "fintech", label: "Fintech" }] },
+          country: { arg: "query.country" },
+          region: { arg: "query.area", choices: [{ value: "Nordics", label: "Nordics" }] },
+          closedSince: { arg: "query.closedAfter" },
+        },
+        rows: "funds",
+        matched: "total",
+        more: "cut",
+        firm: { name: "title", website: "site", country: "base", stages: "rounds", sectors: "themes", size: "size.text", sizeKind: "size.kind", lastClose: "close.day", closeKind: "close.kind", profile: "page" },
+        sizeKinds: { raised: "Raised", target: "Target" },
+        closeKinds: { first: "First close" },
+        usage: { tool: "my_plan", used: "reads.used", limit: "reads.cap", left: "reads.left", resetsAt: "reads.resets", inMeta: true },
+      },
+    },
+  ],
+  uses: ["investors.find"],
+  hooks: { find: "mcp.find" },
+  disconnect: "Disconnecting deletes the key YouGrow keeps. Delete it at Acme Funds too.",
+} satisfies ConnectorManifestInput;
 
 /**
  * A made-up MCP connector, data only, for the engine's and the readers' tests: a stream collected

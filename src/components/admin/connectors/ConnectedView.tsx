@@ -510,6 +510,8 @@ function ManageCard({
   // A files connection names its Google account at sign in: no property to pick, no readers to
   // choose, and Google's Picker to try instead.
   const files = c.gives === "files";
+  // A tool that finds investors is searched by admins only, so members are never offered; Vizzy, for an admin, is.
+  const firms = c.gives === "firms";
   // An MCP sign in only when its connector picks one of several accounts (hooks.accounts): one that names its own has nothing to change.
   const picks = picksWhatItReads(c);
   const any = busy !== null;
@@ -541,15 +543,17 @@ function ManageCard({
       ) : null}
       {c.connectorOn && acts && !files ? (
         <fieldset className="space-y-2" disabled={any}>
-          <legend className={HINT}>{CONNECTED_COPY.grantsLead}</legend>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={has("members")} onChange={(e) => actions.grant(c, "members", e.target.checked)} />
-            {CONNECTED_COPY.members}
-          </label>
+          <legend className={HINT}>{firms ? (chat ? CONNECTED_COPY.firmsLead : CONNECTED_COPY.firmsAdmins) : CONNECTED_COPY.grantsLead}</legend>
+          {firms ? null : (
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={has("members")} onChange={(e) => actions.grant(c, "members", e.target.checked)} />
+              {CONNECTED_COPY.members}
+            </label>
+          )}
           {chat ? (
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={has("agent:vizzy")} onChange={(e) => actions.grant(c, "agent:vizzy", e.target.checked)} />
-              {CONNECTED_COPY.vizzy}
+              {firms ? CONNECTED_COPY.firmsVizzy : CONNECTED_COPY.vizzy}
             </label>
           ) : null}
         </fieldset>

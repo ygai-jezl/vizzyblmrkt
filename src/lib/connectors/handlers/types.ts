@@ -123,6 +123,55 @@ export type LiveHook = (input: HookInput & { query: LiveQuery; today: string }, 
  */
 export type LiveManyHook = (inputs: Array<HookInput & { query: LiveQuery; today: string }>, deps: ConnectorFetchDeps) => Promise<LiveHookResult[]>;
 
+// --- Finding investors (ADR-0051) ----------------------------------------------------------------
+
+/** What to search for: values already checked against the manifest, the country as an ISO 3166 code. */
+export interface FindQuery {
+  stage?: string;
+  sector?: string;
+  country?: string;
+  region?: string;
+  /** YYYY-MM-DD. */
+  closedSince?: string;
+  limit: number;
+}
+
+/** One firm a search found, in the manifest's words. Everything but the name can be missing. */
+export interface FoundFirm {
+  name: string;
+  /** The firm's own site, an http or https address, or null when the tool gave none that is one. */
+  website: string | null;
+  country: string | null;
+  stages: string[];
+  sectors: string[];
+  /** The provider's own words for the fund's size ("€154M"), and what kind of size it is. */
+  size: string | null;
+  sizeKind: string | null;
+  /** The day of its latest close, YYYY-MM-DD, and what kind of close it was. */
+  lastClose: string | null;
+  closeKind: string | null;
+  /** The firm's page at the provider, on one of the connector's own hosts. */
+  profile: string | null;
+}
+
+/** How much of the plan's reads are used, as the provider counts them; null for what it doesn't say. */
+export interface FindUsage {
+  used: number | null;
+  limit: number | null;
+  left: number | null;
+  /** The day they start again, YYYY-MM-DD (UTC). */
+  resetsOn: string | null;
+}
+
+/**
+ * A search's answer: the firms in the provider's order, how many rows had no name and were left out,
+ * how many match in all where the provider says, whether there are more than these, and the reads
+ * used after it. A failure for reads used up says when they start again, where the provider did.
+ */
+export type FindHookResult = { ok: true; firms: FoundFirm[]; unnamed: number; matched: number | null; more: boolean; usage: FindUsage | null } | (HookFailure & { resetsOn?: string | null });
+
+export type FindHook = (input: HookInput & { query: FindQuery }, deps: ConnectorFetchDeps) => Promise<FindHookResult>;
+
 // --- Collecting (Connectors 2, ADR-0012) ----------------------------------------------------------
 
 /** One grouping of one collected day: its totals (the day doc only), its rows and what was cut. */

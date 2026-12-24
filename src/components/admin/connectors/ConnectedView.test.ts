@@ -318,6 +318,21 @@ describe("Connected's panel stays on the connection acted on", () => {
     expect(shown).not.toMatch(/papermark|No property chosen yet/);
     expect(textOf(render({ connections: [{ ...CF, label: "acme.example" }] }))).toContain("Cloudflare · acme.example Needs attention");
   });
+
+  it("never offers members a tool that finds investors: only Vizzy, for an admin, and only where Vizzy reads connected data", () => {
+    const fm = connectionView({ connectorId: "fund-momentum", connectorName: "Fund Momentum", label: "Fund Momentum", gives: "firms", details: { account: "fund-momentum" } });
+    const on = textOf(render({ connections: [fm], chat: true }));
+    expect(on).toContain(CONNECTED_COPY.firmsLead);
+    expect(on).toContain(CONNECTED_COPY.firmsVizzy);
+    const off = textOf(render({ connections: [fm], chat: false }));
+    expect(off).toContain(CONNECTED_COPY.firmsAdmins);
+    expect(off).not.toContain(CONNECTED_COPY.firmsVizzy);
+    for (const shown of [on, off]) {
+      expect(shown).not.toContain(CONNECTED_COPY.members);
+      expect(shown).not.toContain(CONNECTED_COPY.grantsLead);
+      expect(shown).not.toContain("No property chosen yet");
+    }
+  });
 });
 
 type ElProps = { children?: ReactNode; onClick?: () => void; [k: string]: unknown };

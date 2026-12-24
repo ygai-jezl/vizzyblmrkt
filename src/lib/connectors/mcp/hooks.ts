@@ -17,7 +17,8 @@ import type { McpSession } from "./client";
  * - mcp.verify lists the server's tools (every tool the manifest calls must be there), calls the
  *   verify tool and reads the account the key belongs to from its result. On a saved connection
  *   the key must still read that same account. A provider whose answers name no account gives the
- *   connector's id as the account (verify.account left out). A sign in that can read several
+ *   connector's id as the account (verify.account left out). A key of a kind the manifest refuses, or
+ *   doesn't know, is turned down here (verify.keyKind). A sign in that can read several
  *   accounts (ADR-0046, auth.accounts) lists them instead: a saved connection's account must be
  *   one of them, and a new one takes the only one listed, or none until an admin picks.
  * - mcp.accounts lists those accounts for the picker, each by its exact id and its name.
@@ -74,9 +75,22 @@ export const detailNote = (provider: string, max: number, per: string | undefine
 export const detailFailedNote = (provider: string) => `${provider} didn't give the details for every row this time, so some rows have no numbers.`;
 
 /** Where a connection's calls go: its manifest's server, with its key. */
-function targetOf(input: { manifest: ConnectorManifest; connection: McpTarget["connection"]; token: string }): McpTarget | null {
+export function targetOf(input: { manifest: ConnectorManifest; connection: McpTarget["connection"]; token: string }): McpTarget | null {
   const method = mcpMethod(input.manifest);
   return method ? { manifest: input.manifest, connection: input.connection, token: input.token, url: method.url } : null;
+}
+
+/**
+ * Why a key's kind can't be used, for a provider whose keys come in kinds (verify.keyKind), from the
+ * verify tool's answer: one the manifest refuses, or one in neither of its lists (none named
+ * included), which is never tried. Null for a kind it takes, and for a manifest that names none.
+ */
+export function keyKindProblem(manifest: Pick<ConnectorManifest, "connect">, data: unknown): ConnectorErrorCode | null {
+  const spec = mcpMethod(manifest)?.verify.keyKind;
+  if (!spec) return null;
+  const kind = keyText(valueAt(data, spec.at));
+  if (kind !== null && spec.allow.includes(kind)) return null;
+  return kind !== null && spec.refuse.includes(kind) ? "key_kind_refused" : "key_kind_unknown";
 }
 
 /** An account as a connection stores it: one line, lower case. */
@@ -136,13 +150,16 @@ export const mcpVerify: VerifyHook = async (input, deps) => {
   return withMcpSession(target, deps, async (session) => {
     const listed = await session.listTools();
     if (!listed.ok) return listed;
-    const wanted = [method.verify.tool, ...(pick ? [pick.tool] : []), ...input.manifest.produces.flatMap((p) => (p.mcp ? [p.mcp.tool, ...(p.mcp.detail ? [p.mcp.detail.tool] : [])] : []))];
+    const wanted = [method.verify.tool, ...(pick ? [pick.tool] : []), ...input.manifest.produces.flatMap((p) => [...(p.mcp ? [p.mcp.tool, ...(p.mcp.detail ? [p.mcp.detail.tool] : [])] : []), ...(p.find ? [p.find.tool, ...(p.find.usage ? [p.find.usage.tool] : [])] : [])])];
     if (wanted.some((t) => !listed.tools.includes(t))) return failed("tool_missing");
     const r = await session.callTool(method.verify.tool, method.verify.args ? (callArgs({ args: method.verify.args }, {}) ?? {}) : {});
     if (!r.ok) return r;
     const data = resultData(r.result);
     // No path: the provider names no account, so the connector's own id stands for it, once the tool answered with something.
     if (!method.verify.account && (data === null || typeof data !== "object")) return failed("bad_response");
+    // A kind of key that costs money, or one nobody has looked at, is turned down before anything is saved.
+    const kind = keyKindProblem(input.manifest, data);
+    if (kind) return failed(kind);
     if (pick) {
       // A sign in that reads several accounts: a saved connection's must be listed; a new one takes the only one, or waits for a pick.
       const accounts = await accountsIn(session, pick);

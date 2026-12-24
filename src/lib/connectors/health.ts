@@ -6,8 +6,9 @@ import type { ConnectorErrorCode } from "./messages";
  *
  * - A call that works sets ok and clears any failure count and pause.
  * - The provider turning the connection down (a refused token, an account it can't read, a token
- *   YouGrow can't open, Google ending a sign in, a shared address that can't see the property, or
- *   no longer can) sets broken: it needs connecting again or sharing again.
+ *   YouGrow can't open, a kind of key YouGrow doesn't use, Google ending a sign in, a shared address
+ *   that can't see the property, or no longer can) sets broken: it needs connecting again or sharing
+ *   again.
  * - `since` says when the failures in a row began, so the screens can date them ("lost access to
  *   this property on 19 Nov"); a call that works clears it.
  * - A provider's rate limit pauses calls for its Retry-After (15 minutes when it gives none,
@@ -34,7 +35,7 @@ const MIN = 60_000;
 const RATE_PAUSE_MS = 15 * MIN;
 const FAILURE_PAUSE_MS = 60 * MIN;
 
-const BROKEN: ReadonlySet<ConnectorErrorCode> = new Set(["token_refused", "account_refused", "secret_unopenable", "signin_refused", "signin_again", "share_not_visible", "share_access_lost", "plan_refused"]);
+const BROKEN: ReadonlySet<ConnectorErrorCode> = new Set(["token_refused", "account_refused", "secret_unopenable", "signin_refused", "signin_again", "share_not_visible", "share_access_lost", "plan_refused", "key_kind_refused", "key_kind_unknown"]);
 const OURS: ReadonlySet<ConnectorErrorCode> = new Set([
   "busy",
   "paused",
@@ -84,12 +85,13 @@ export function healthAfterSuccess(_h: ConnectionHealth, now: Date): ConnectionH
 }
 
 /**
- * About one item asked for, not the connection: a deleted link, or a read the role signed in
- * can't see though it reads the account, leaves the connection's health alone.
+ * About one item asked for, or this month's plan, not the connection: a deleted link, a read the
+ * role signed in can't see though it reads the account, or a plan whose reads are used up while its
+ * key still works, leaves the connection's health alone.
  */
-const ABOUT_ONE_ITEM: ReadonlySet<ConnectorErrorCode> = new Set(["item_not_found", "role_refused"]);
+const ABOUT_ONE_ITEM: ReadonlySet<ConnectorErrorCode> = new Set(["item_not_found", "role_refused", "quota_used"]);
 
-/** True when a code is about the provider or the connection, not one of YouGrow's own refusals or one item asked for. */
+/** True when a code is about the provider or the connection, not one of YouGrow's own refusals, one item asked for or reads used up. */
 export function countsAsFailure(code: ConnectorErrorCode): boolean {
   return !OURS.has(code) && !ABOUT_ONE_ITEM.has(code);
 }

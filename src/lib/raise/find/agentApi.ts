@@ -95,8 +95,9 @@ export function matchFilters(tool: Omit<FindTool, "deckStage">, said: Pick<Asked
   if (said.closedMonths) {
     if (!tool.closed) return { ok: false, error: "invalid_filters", message: cantFilterLine(tool.name, "latest close") };
     // The nearest span that covers what was asked, named in `searched` so Vizzy says which it was.
-    ask.closedMonths = CLOSED_MONTHS.find((m) => m >= said.closedMonths!) ?? CLOSED_MONTHS[CLOSED_MONTHS.length - 1];
-    searched.push(`${FIND_WORDS.closed}: ${closedOption(ask.closedMonths).toLowerCase()}`);
+    const months = CLOSED_MONTHS.find((m) => m >= said.closedMonths!) ?? CLOSED_MONTHS[2];
+    ask.closedMonths = months;
+    searched.push(`${FIND_WORDS.closed}: ${closedOption(months).toLowerCase()}`);
   }
   return { ok: true, ask, searched, placed: !!ask.country };
 }

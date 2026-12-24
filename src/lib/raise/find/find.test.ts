@@ -150,7 +150,7 @@ describe("a search", () => {
 });
 
 describe("a review of the firms picked", () => {
-  const review = (picked: string[], over: Partial<FindDeps> = {}, actor = admin) => reviewInvestors(ADMIN, actor, { connectionId: CONNECTION, ask: { stage: "seed" }, picked }, deps(over));
+  const review = (picked: string[], over: Partial<FindDeps> = {}, actor: ConnectorActor = admin) => reviewInvestors(ADMIN, actor, { connectionId: CONNECTION, ask: { stage: "seed" }, picked }, deps(over));
   beforeEach(async () => {
     await findWorld(db, deps());
     server.requests.length = 0;

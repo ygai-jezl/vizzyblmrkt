@@ -9,6 +9,9 @@ import { validateAiLine, validateAiSubject } from "./insightValidator";
 import { isPersonViewEnabled } from "@/lib/audience/flags";
 import { personHref } from "@/lib/audience/paths";
 import { countStamped, lineDecisionSignal } from "@/lib/loops/decisions";
+import { isPicksKeptEnabled } from "@/lib/loops/picks/flags";
+import { keepPick, pickHash } from "@/lib/loops/picks/keep";
+import type { LinePick } from "@/lib/types/loopPicks";
 
 /**
  * The Approvals queue for AI lines: what's waiting (soonest send first), what
@@ -123,6 +126,16 @@ const DecideInput = z.object({
   attestedTerms: z.array(z.string().trim().min(1).max(120)).max(20).optional(),
 });
 
+/**
+ * What a first decision keeps for that journey email (PICKS_KEPT_ENABLED, Work task 54): the line
+ * kept or edited, swapped for the standard version, or the email skipped. Which email is a hash of
+ * the journey and the email, and nothing says whose line it was: a draft's own id would.
+ */
+function linePick(action: z.infer<typeof DecideInput>["action"], signal: "kept" | "edited" | "declined"): LinePick {
+  if (action === "approve") return signal === "edited" ? "edited" : "kept";
+  return action === "fallback" ? "swapped" : "skipped";
+}
+
 export async function decideApproval(
   ctx: TenantContext,
   draftId: string,
@@ -171,18 +184,22 @@ export async function decideApproval(
 
   // What the line was when this decision claimed it, for the count below.
   let decidedFrom: AiDraft | null = null;
+  const signalOf = (d: AiDraft) =>
+    lineDecisionSignal(d, action === "approve" ? { action, line: patch.aiLine ?? "", subject: patch.subjectVariant ?? null } : { action });
   const done = await repo.claim(draftId, (cur) => {
     if (!(cur.draftVersion === parsed.data.draftVersion && DECIDABLE.includes(cur.status) && nowMs <= Date.parse(cur.approvalDeadline))) return null;
     decidedFrom = cur;
-    return { ...patch, decidedBy: who.slice(0, 254), decidedAt: now, draftVersion: cur.draftVersion + 1, updatedAt: now };
+    const first = action === "approve" && isPicksKeptEnabled() ? signalOf(cur) : null;
+    return { ...patch, ...(first ? { edited: first === "edited" } : {}), decidedBy: who.slice(0, 254), decidedAt: now, draftVersion: cur.draftVersion + 1, updatedAt: now };
   });
   if (!done) return fail(409, "stale");
   // A first decision on a line with a stamp counts kept, edited or declined (learning loops step 5).
   const from = decidedFrom as AiDraft | null;
-  const signal = from
-    ? lineDecisionSignal(from, action === "approve" ? { action, line: patch.aiLine ?? "", subject: patch.subjectVariant ?? null } : { action })
-    : null;
-  if (from && signal) await countStamped(ctx, from.made, { [signal]: 1 }, { db });
+  const signal = from ? signalOf(from) : null;
+  if (from && signal) {
+    await countStamped(ctx, from.made, { [signal]: 1 }, { db });
+    await keepPick(ctx, "lifecycle_lines", pickHash(from.journeyId, from.itemId), { picked: linePick(action, signal) }, { db, now: new Date(nowMs) });
+  }
   const [shown] = await view(ctx, [done], nowMs, db);
   return ok({ draft: shown });
 }

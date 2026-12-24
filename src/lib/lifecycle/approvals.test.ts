@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { loopWeekOf } from "@/lib/loops/count";
+import { pickHash, readPicks } from "@/lib/loops/picks/keep";
 import { sumWeek } from "@/lib/loops/testing/sumWeek";
 import type { LoopStamp } from "@/lib/types/loopStamp";
 import { decideApproval } from "./approvals";
@@ -72,6 +73,41 @@ describe("deciding an AI line counts it once", () => {
     expect((await decideApproval(ctx, "a", { action: "skip", draftVersion: 2 }, db, NOW)).status).toBe(200);
     expect((await decideApproval(ctx, "b", { action: "skip", draftVersion: 1 }, db, NOW)).status).toBe(409);
     expect(cell(db)).toEqual({ v0: { none: { kept: 1, edited: 1, declined: 2 } } });
+  });
+
+  it("keeps each of the four answers once for that email, with nothing that leads to a person (Work task 54)", async () => {
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    const db = new FakeFirestore();
+    // Four people's lines for the same email, then one for another email.
+    for (const id of ["a", "b", "c", "d"]) seedDraft(db, id, { itemId: "i_week_one", productUserId: `pu_${id}`, enrolmentId: `enr_${id}` });
+    seedDraft(db, "e", { itemId: "i_week_two", made: { unstamped: "loops_off" } });
+    await decideApproval(ctx, "a", { action: "approve", draftVersion: 1 }, db, NOW);
+    await decideApproval(ctx, "b", { action: "approve", draftVersion: 1, aiLine: "You set up your first project." }, db, NOW);
+    await decideApproval(ctx, "c", { action: "fallback", draftVersion: 1 }, db, NOW);
+    await decideApproval(ctx, "d", { action: "skip", draftVersion: 1 }, db, NOW);
+    await decideApproval(ctx, "e", { action: "skip", draftVersion: 1 }, db, NOW);
+    // A change of mind keeps nothing more, and leaves the first answer's mark.
+    await decideApproval(ctx, "b", { action: "approve", draftVersion: 2 }, db, NOW);
+    const [one, two] = await readPicks(ctx, "lifecycle_lines", [pickHash("lj_1", "i_week_one"), pickHash("lj_1", "i_week_two")], db);
+    expect(one).toEqual(["kept", "edited", "swapped", "skipped"].map((picked) => ({ picked, on: "2027-01-15" })));
+    expect(two).toEqual([{ picked: "skipped", on: "2027-01-15" }]);
+    const stored = JSON.stringify(db.dump("loop_days").filter((d) => String(d.id).startsWith("lp:")));
+    expect(stored).not.toMatch(/pu_|enr_|maya|priya|lj_1|i_week|project|Week one/);
+    expect(db.raw("lifecycle_drafts", "a")).toMatchObject({ edited: false });
+    expect(db.raw("lifecycle_drafts", "b")).toMatchObject({ edited: true });
+    expect(db.raw("lifecycle_drafts", "c")).not.toHaveProperty("edited");
+  });
+
+  it("keeps none of it with PICKS_KEPT_ENABLED off, and none for a refused or late decision", async () => {
+    const db = new FakeFirestore();
+    seedDraft(db, "a");
+    await decideApproval(ctx, "a", { action: "approve", draftVersion: 1 }, db, NOW);
+    expect(db.raw("lifecycle_drafts", "a")).not.toHaveProperty("edited");
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    seedDraft(db, "b");
+    expect((await decideApproval(ctx, "b", { action: "skip", draftVersion: 9 }, db, NOW)).status).toBe(409);
+    expect((await decideApproval(ctx, "b", { action: "skip", draftVersion: 1 }, db, Date.parse(SEND))).status).toBe(409);
+    expect(db.dump("loop_days").filter((d) => String(d.id).startsWith("lp:"))).toEqual([]);
   });
 
   it("counts nothing for a line with no stamp, or with LOOPS_ENABLED off", async () => {

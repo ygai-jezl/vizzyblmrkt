@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { sendSkill } from "@/components/admin/brand-kit/brandSkillClient";
 import { BRAND_KIT_SKILLS_ROUTE } from "@/lib/content/brandKit";
@@ -12,7 +12,15 @@ export const SKILLS_USED_COPY = { used: "Used:", notForThis: "Not for this", not
 
 function Used({ skill }: { skill: BrandSkillUsed }) {
   const [state, setState] = useState<"" | "busy" | "noted" | "failed">("");
+  const status = useRef<HTMLSpanElement>(null);
+  const pressed = useRef(false);
+  // The button goes once it is noted: focus moves to what took its place, only for whoever pressed it.
+  useEffect(() => {
+    if (state === "noted" && pressed.current) status.current?.focus();
+  }, [state]);
   async function say() {
+    if (state === "busy") return;
+    pressed.current = true;
     setState("busy");
     const r = await sendSkill(`/${skill.skillId}/not-for-this`, "POST", { use: skill.useId });
     setState(r.ok ? "noted" : "failed");
@@ -23,11 +31,11 @@ function Used({ skill }: { skill: BrandSkillUsed }) {
         {skill.name}
       </Link>
       {skill.useId && state !== "noted" ? (
-        <button type="button" onClick={say} disabled={state === "busy"} aria-label={`${SKILLS_USED_COPY.notForThis}: ${skill.name}`} className="rounded underline underline-offset-2 hover:text-neutral-900 disabled:opacity-50 dark:hover:text-neutral-100">
+        <button type="button" onClick={say} aria-disabled={state === "busy"} aria-label={`${SKILLS_USED_COPY.notForThis}: ${skill.name}`} className="rounded underline underline-offset-2 hover:text-neutral-900 aria-disabled:opacity-50 dark:hover:text-neutral-100">
           {SKILLS_USED_COPY.notForThis}
         </button>
       ) : null}
-      <span role="status">{state === "noted" ? SKILLS_USED_COPY.noted : state === "failed" ? SKILLS_USED_COPY.failed : ""}</span>
+      <span ref={status} role="status" tabIndex={-1}>{state === "noted" ? SKILLS_USED_COPY.noted : state === "failed" ? SKILLS_USED_COPY.failed : ""}</span>
     </span>
   );
 }

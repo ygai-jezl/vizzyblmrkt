@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import http.client
 import json
 import types
+import urllib.error
 
 import pytest
 
@@ -23,6 +25,9 @@ def _empty(monkeypatch):
         clear()
 
 
+sent = []
+
+
 class StubRequest:
     def __init__(self):
         self.added = []
@@ -35,6 +40,7 @@ def _run(rev, invocation="inv1", tenant="ten_A", state=None):
     envelope = {"tenantId": tenant, "ctxToken": "tok"}
     if rev is not None:
         envelope["skillsRev"] = rev
+        sent.append(rev)
     text = f"[ctx:{json.dumps(envelope)}] [mode:fast] hello"
     content = types.SimpleNamespace(role="user", parts=[types.SimpleNamespace(text=text)])
     req = StubRequest()
@@ -43,14 +49,14 @@ def _run(rev, invocation="inv1", tenant="ten_A", state=None):
     return req.added
 
 
-def _lists(monkeypatch, result):
+def _lists(monkeypatch, result, rev=None):
     calls = []
 
     def fake(state):
         calls.append(state)
         if isinstance(result, Exception):
             raise result
-        return result
+        return None if result is None else (result, rev or sent[-1])
 
     monkeypatch.setattr(client, "fetch_skill_names", fake)
     return calls
@@ -84,6 +90,13 @@ def test_a_failed_read_is_said_once_per_turn_and_tried_again_on_the_next(monkeyp
     assert _run(REV) == [ctx_mod.SKILLS_UNREAD_INSTRUCTION]
     assert len(calls) == 1
     _run(REV, "inv2")
+    assert len(calls) == 2
+
+
+def test_a_list_of_another_rev_is_used_but_never_kept(monkeypatch):
+    calls = _lists(monkeypatch, SHOP, rev="ffffffffffff")
+    assert "Product drop" in _run(REV)[1]
+    _run(REV)
     assert len(calls) == 2
 
 
@@ -170,6 +183,29 @@ def test_errors_say_what_to_do_and_pass_on_the_list(monkeypatch):
     assert client.fetch_skill_names(STATE) is None
     assert client.load_skill(STATE, " ", "inv1")["code"] == "no_name"
     assert client.load_skill({}, "Gone", "inv1")["code"] == "network_error"
+
+
+def test_a_reply_cut_short_is_an_error_not_a_crash(monkeypatch):
+    class Cut:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def read(self):
+            raise http.client.IncompleteRead(b"{")
+
+    def broken(req, timeout):
+        raise urllib.error.HTTPError(req.full_url, 500, "x", None, Cut())
+
+    for opened in (lambda req, timeout: Cut(), broken):
+        monkeypatch.setattr(client.urllib.request, "urlopen", opened)
+        assert client.load_skill(STATE, "a", "inv1")["code"] == "network_error"
+        assert client.read_file(STATE, "a", "b.md")["code"] == "network_error"
+        assert client.fetch_skill_names(STATE) is None
 
 
 def test_a_file_is_read_in_pieces(monkeypatch):

@@ -15,7 +15,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import OrderedDict
-from typing import Any, List, Optional, Set
+from typing import Any, List, Optional, Set, Tuple
 
 PATH = "/api/agent/brand-skills"
 FILE_PATH = PATH + "/file"
@@ -48,11 +48,12 @@ def _request(method: str, url: str, token: str, timeout: int = _TIMEOUT_SECONDS)
     """One HTTP call to the app. Isolated so tests can monkeypatch it."""
     req = urllib.request.Request(url, method=method, headers={"X-Canvas-Context": token})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.status, resp.read().decode("utf-8")
-    except urllib.error.HTTPError as exc:
-        return exc.code, exc.read().decode("utf-8", errors="replace")
-    except (urllib.error.URLError, TimeoutError, OSError):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return resp.status, resp.read().decode("utf-8")
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.read().decode("utf-8", errors="replace")
+    except Exception:  # noqa: BLE001  no connection, too slow or a reply cut short: the turn goes on
         return 0, json.dumps({"error": "network_error"})
 
 
@@ -70,11 +71,11 @@ def _get(state: "dict | None", path: str, query: "dict | None" = None, timeout: 
     return status, body if isinstance(body, dict) else {}
 
 
-def fetch_skill_names(state: "dict | None") -> "Optional[List[Any]]":
-    """The skills that are on (name and "use when"), or None when they couldn't be read."""
+def fetch_skill_names(state: "dict | None") -> "Optional[Tuple[List[Any], Any]]":
+    """The skills that are on (name and "use when") with the rev they make, or None when they couldn't be read."""
     status, body = _get(state, PATH, timeout=LIST_TIMEOUT_SECONDS)
     skills = body.get("skills")
-    return skills if status == 200 and isinstance(skills, list) else None
+    return (skills, body.get("rev")) if status == 200 and isinstance(skills, list) else None
 
 
 def _error(status: int, body: dict) -> dict:

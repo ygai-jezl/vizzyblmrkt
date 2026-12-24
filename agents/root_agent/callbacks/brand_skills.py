@@ -67,21 +67,24 @@ async def _instructions(callback_context: Any) -> List[str]:
         if turn in _tried:
             return [SKILLS_UNREAD_INSTRUCTION]
         try:
-            skills = await asyncio.wait_for(
+            got = await asyncio.wait_for(
                 asyncio.to_thread(client.fetch_skill_names, {"ctxToken": envelope.get("ctxToken")}),
                 timeout=_WAIT_SECONDS,
             )
         except Exception as e:  # noqa: BLE001  fails soft: Vizzy says the skills couldn't be read
             logger.warn("Brand skills not read", error=type(e).__name__)
-            skills = None
-        if skills is None:
+            got = None
+        if got is None:
             logger.warn("Brand skills unavailable", tenant_id=tenant_id, rev=rev)
             _tried[turn] = None
             while len(_tried) > _TRIED_MAX:
                 _tried.popitem(last=False)
             return [SKILLS_UNREAD_INSTRUCTION]
+        skills, list_rev = got
         block = format_brand_skills_block(skills)
-        cache_put(tenant_id, rev, block)
+        # A skill turned on or off since the app sent the rev makes a list of another rev: used now, not kept.
+        if list_rev == rev:
+            cache_put(tenant_id, rev, block)
     return [SKILLS_INSTRUCTION, block] if block else []
 
 

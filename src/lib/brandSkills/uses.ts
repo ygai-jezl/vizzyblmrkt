@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { forTenant } from "@/lib/tenant";
 import type { TenantContext } from "@/lib/tenant/types";
 import { BRAND_SKILL_USE_DAYS, type BrandSkillUsed } from "@/lib/types/brandSkill";
+import { withoutHidden } from "./check";
+import { inTime } from "./inTime";
 import { getVersion, type SkillsDeps, type SkillsResult } from "./store";
 
 /**
@@ -9,6 +11,9 @@ import { getVersion, type SkillsDeps, type SkillsResult } from "./store";
  * tokens of the whole answer, and "Not for this" when someone says so. No words and no person. Kept
  * BRAND_SKILL_USE_DAYS days through the time to live on `ttlAt`, for the testing lab.
  */
+
+/** The longest an answer waits for each of the two steps. */
+const WAIT_MS = 1_000;
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : null);
@@ -35,11 +40,15 @@ export async function keepSkillUses(ctx: TenantContext, loaded: ReadonlyMap<stri
   const now = deps.now?.() ?? new Date();
   const used = await Promise.all(
     [...loaded].map(async ([skillId, version]): Promise<BrandSkillUsed | null> => {
-      const row = await getVersion(ctx, skillId, version, deps).catch(() => null);
+      const row = await inTime(getVersion(ctx, skillId, version, deps), WAIT_MS).catch((err: unknown) => {
+        console.warn("[brand-skills] a skill an answer used couldn't be read", err instanceof Error ? err.message.slice(0, 200) : "error");
+        return null;
+      });
       if (!row) return null;
+      const name = withoutHidden(row.name);
       const id = `bsu_${randomUUID().replace(/-/g, "")}`;
       try {
-        await forTenant(ctx, deps.db).brandSkillUses.create(id, {
+        const keep = forTenant(ctx, deps.db).brandSkillUses.create(id, {
           skillId,
           version,
           by: "vizzy",
@@ -49,10 +58,11 @@ export async function keepSkillUses(ctx: TenantContext, loaded: ReadonlyMap<stri
           createdAt: now.toISOString(),
           ttlAt: new Date(now.getTime() + BRAND_SKILL_USE_DAYS * 86_400_000),
         });
-        return { skillId, name: row.name, useId: id };
+        await inTime(keep, WAIT_MS);
+        return { skillId, name, useId: id };
       } catch (err) {
         console.warn("[brand-skills] a use wasn't kept", err instanceof Error ? err.message.slice(0, 200) : "error");
-        return { skillId, name: row.name, useId: null };
+        return { skillId, name, useId: null };
       }
     }),
   );

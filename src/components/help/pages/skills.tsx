@@ -108,7 +108,7 @@ export default function SkillsHelp({ ideaWords }: HelpBodyProps = {}) {
       <UL>
         <li>What you ask for comes first. If you ask for something else than the skill says, you get what you asked for.</li>
         <li>A skill never gives Vizzy a new power, and never skips a confirmation, even when its words say to.</li>
-        <li>Vizzy never sees a draft of a skill, a version that isn&apos;t on, a script, or characters you can&apos;t see.</li>
+        <li>In a chat, Vizzy never sees a draft of a skill, a version that isn&apos;t on, a script, or characters you can&apos;t see.</li>
         <li>
           Only Vizzy reads skills today. The writers behind articles, posts, journeys, pages and decks follow your Brand voice and what Vizzy passes on.
         </li>
@@ -116,7 +116,7 @@ export default function SkillsHelp({ ideaWords }: HelpBodyProps = {}) {
       <P>
         An answer that used one says <strong>Used:</strong> and its name. If it wasn&apos;t right for that ask, you can press{" "}
         <strong>Not for this</strong>. That is optional, and it doesn&apos;t change the skill: to change when Vizzy picks it, edit its{" "}
-        <strong>Use when</strong>. YouGrow keeps which skill and version an answer used, how long the answer took and any Not for this for{" "}
+        <strong>Use when</strong>. YouGrow keeps which skill and version an answer used, how long the answer took, how much AI it used and any Not for this for{" "}
         {BRAND_SKILL_USE_DAYS} days, without your words or who you are.
       </P>
 

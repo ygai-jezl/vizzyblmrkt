@@ -5,8 +5,10 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { BRAND_SKILL_USE_DAYS } from "@/lib/types/brandSkill";
 
-const plans = vi.hoisted(() => ({ brandCanUse: vi.fn(async () => true) }));
+const plans = vi.hoisted(() => ({ brandCanUse: vi.fn(async (_ctx: unknown, _feature: string, _load: (id: string) => Promise<unknown>) => true) }));
 vi.mock("@/lib/plans/brandAccess", () => plans);
+const registry = vi.hoisted(() => ({ getTenantById: vi.fn() }));
+vi.mock("@/lib/tenant", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/tenant")>()), ...registry }));
 
 const { mintCanvasContextOrNull } = await import("@/lib/canvas/auth");
 const { readPackage } = await import("./import");
@@ -87,6 +89,7 @@ describe("what Vizzy is told is on", () => {
     expect(first).toMatch(/^[0-9a-f]{12}$/);
     await saveSkill(A, id, { name: "One", description: "y", jobs: [], instructions: "z" }, 1, admin, deps);
     expect(await skillsRevFor(A, deps)).toBe(first);
+    expect((await agentListSkills(A, deps)).body.rev).toBe(first);
     await turnOn(A, id, 2, deps);
     expect(await skillsRevFor(A, deps)).not.toBe(first);
     await turnOff(A, id, deps);
@@ -97,8 +100,19 @@ describe("what Vizzy is told is on", () => {
 
   it("says when it couldn't read them, and nothing for a brand without skills", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    plans.brandCanUse.mockRejectedValueOnce(new Error("down"));
+    // As brandCanUse does for a feature kept for granted brands: a failed read answers no.
+    registry.getTenantById.mockRejectedValue(new Error("down"));
+    const held = async (_c: unknown, _f: string, load: (id: string) => Promise<unknown>) => !!(await load("ten_A").catch(() => null));
+    plans.brandCanUse.mockImplementation(held);
     expect(await skillsRevFor(A, deps)).toBe("x");
+    const res = await list.GET(new Request("http://localhost/api/agent/brand-skills", { headers: { "x-canvas-context": mintCanvasContextOrNull(A)! } }));
+    expect([res.status, await res.json()]).toEqual([502, { error: "unread" }]);
+    vi.useFakeTimers();
+    registry.getTenantById.mockReturnValue(new Promise(() => undefined));
+    const slow = skillsRevFor(A, deps);
+    await vi.advanceTimersByTimeAsync(1_000);
+    vi.useRealTimers();
+    expect(await slow).toBe("x");
     plans.brandCanUse.mockResolvedValue(false);
     await make("One");
     expect(await skillsRevFor(A, deps)).toBe("");
@@ -127,6 +141,22 @@ describe("reading one", () => {
     expect((await agentLoadSkill(A, shown, deps)).body.instructions).toBe("Go now");
     await turnOff(A, id, deps);
     expect((await agentReadFile(A, id, "notes.md", 0, deps)).status).toBe(404);
+  });
+
+  it("never cuts a character in two, or passes on half of one", async () => {
+    const id = await bring({ "notes.md": "a".repeat(59_999) + "🌱end" });
+    const first = (await agentReadFile(A, id, "notes.md", 0, deps)).body;
+    expect(first).toMatchObject({ text: "a".repeat(59_999), next: 59_999 });
+    expect((await agentReadFile(A, id, "notes.md", 59_999, deps)).body.text).toBe("🌱end");
+    expect((await agentReadFile(A, id, "notes.md", 60_000, deps)).body.text).toBe("🌱end");
+    const half = await make("Half \ud83c", "Go \ud83c now");
+    expect((await agentLoadSkill(A, half, deps)).body).toMatchObject({ skill: { name: "Half " }, instructions: "Go  now" });
+  });
+
+  it("gives a file's path without characters nobody can see, and finds it by that", async () => {
+    const id = await bring({ "no\u{e0148}tes.md": "Ours" });
+    expect((await agentLoadSkill(A, id, deps)).body.files).toEqual(["notes.md"]);
+    expect((await agentReadFile(A, id, "notes.md", 0, deps)).body).toMatchObject({ path: "notes.md", text: "Ours" });
   });
 
   it("gives a long file in pieces, and asks which when two share a name", async () => {

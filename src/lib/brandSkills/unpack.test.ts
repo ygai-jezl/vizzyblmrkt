@@ -40,6 +40,8 @@ describe("opening what a person brings", () => {
     expect(refused(open({ "SKILL.md": MD, "./../x.md": MD }))).toBe("unsafe_zip");
   });
 
+  it("refuses a file name that hides words", () => expect(refused(open({ "SKILL.md": MD, "no\u{e0148}tes.md": MD }))).toBe("unsafe_zip"));
+
   it("refuses one with no skill", () => expect(refused(open({ "README.md": MD }))).toBe("no_skill"));
 });
 

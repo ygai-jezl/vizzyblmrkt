@@ -1,4 +1,5 @@
 import { crc32, inflateRawSync } from "node:zlib";
+import { withoutHidden } from "./check";
 
 /**
  * Opens what a person brings (BRAND_SKILLS_ENABLED): pasted text, a .md file, or a .zip or .skill.
@@ -43,7 +44,7 @@ const isLitter = (path: string) => /(^|\/)(__MACOSX\/|\.DS_Store$|\._[^/]*$|Icon
 function safePath(raw: string): string {
   const path = raw.replace(/\\/g, "/");
   const parts = path.split("/");
-  if (path.length > UNPACK_LIMITS.PATH || /[\p{Cc}\p{Cf}]/u.test(path) || /^[a-z]:/i.test(path) || parts.some((p) => p === "" || p === "." || p === "..")) throw new Refused("unsafe_zip");
+  if (path.length > UNPACK_LIMITS.PATH || /[\p{Cc}\p{Cf}]/u.test(path) || withoutHidden(path) !== path || /^[a-z]:/i.test(path) || parts.some((p) => p === "" || p === "." || p === "..")) throw new Refused("unsafe_zip");
   return path;
 }
 

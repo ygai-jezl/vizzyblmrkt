@@ -38,7 +38,7 @@ const PROBLEMS: Record<string, string> = {
   too_many_files: "It has more than 200 files, the most a skill can have.",
   bad_zip: "That .zip couldn't be opened. Make it again and try once more.",
   locked_zip: "That .zip has a password. Make one without it.",
-  unsafe_zip: "That .zip has links, or file names that point outside its folder, so none of it was kept.",
+  unsafe_zip: "That .zip has links, or file names that point outside its folder or hold characters you can't see, so none of it was kept.",
   no_skill: "There is no SKILL.md in it, so it isn't a skill.",
   wrong_type: "Choose a SKILL.md, a .zip or a .skill file.",
   not_text: "Its SKILL.md isn't plain text.",

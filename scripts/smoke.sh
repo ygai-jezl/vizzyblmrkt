@@ -7,8 +7,8 @@
 # Starts a production server on :3099 (SMOKE_PORT moves it) against the emulator,
 # seeds the demo brand, signs up (twice, to prove idempotency), loads the hosted
 # page, signs in as the demo admin, creates a password account and confirms it
-# with the emailed code, runs a connected-product journey through API v2, then
-# tears down.
+# with the emailed code, runs a connected-product journey through API v2, signs
+# out, then tears down.
 set -uo pipefail
 PORT="${SMOKE_PORT:-3099}"
 BASE="http://localhost:$PORT"
@@ -178,6 +178,12 @@ ID=$(curl -s -X POST "http://$AUTH_HOST/identitytoolkit.googleapis.com/v1/accoun
 curl -s -c /tmp/cj.txt -o /tmp/sess.json -w "session HTTP %{http_code}\n" -X POST "$BASE/api/auth/session" \
   -H 'content-type: application/json' -d "{\"idToken\":\"$ID\"}"
 grep -q '"ok":true' /tmp/sess.json || fail=1
+# The names of the cookies curl holds, never their values.
+cookie_names() { awk -F'\t' 'NF==7 {print $6}' /tmp/cj.txt | sort | tr '\n' ' '; }
+
+echo "--- admin: the session has the name only this host can set (ADR-0052) ---"
+echo "cookies: $(cookie_names)"
+[ "$(cookie_names)" = "__Host-session " ] && echo "name ✓" || { echo "BUG: expected __Host-session and nothing else"; fail=1; }
 
 echo "--- admin: dashboard loads with session (expect 200 + 'Signups') ---"
 code=$(curl -s -b /tmp/cj.txt -o /tmp/dash.html -w "%{http_code}" "$BASE/admin/signups")
@@ -496,6 +502,15 @@ node -e '
   if (!inbox.length) process.exit(1);
   console.log("signed webhook verified by the sandbox ✓");
 ' || { echo "BUG: the sandbox did not accept the signed webhook"; fail=1; }
+
+# Last, since everything above needs the session. curl ignores a clear a browser would ignore too
+# (a __Host- cookie cleared without Secure), so this fails if signing out leaves anyone signed in.
+echo "--- admin: signing out clears the cookie, and the dashboard asks for a sign in ---"
+code=$(curl -s -b /tmp/cj.txt -c /tmp/cj.txt -o /tmp/signout.json -w "%{http_code}" -X DELETE "$BASE/api/auth/session")
+echo "sign out HTTP $code"; { [ "$code" = "200" ] && grep -q '"ok":true' /tmp/signout.json; } || fail=1
+[ -z "$(cookie_names)" ] && echo "cookies cleared ✓" || { echo "BUG: still held after signing out: $(cookie_names)"; fail=1; }
+code=$(curl -s -b /tmp/cj.txt -o /dev/null -w "%{http_code}" "$BASE/admin/signups")
+echo "dashboard HTTP $code (redirect)"; case "$code" in 30[1278]) ;; *) echo "BUG: still signed in after signing out"; fail=1;; esac
 
 echo "==== SMOKE $([ $fail -eq 0 ] && echo PASS || echo FAIL) ===="
 exit $fail

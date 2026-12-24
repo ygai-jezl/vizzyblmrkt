@@ -2,7 +2,7 @@ import { meaningsOf } from "@/lib/metrics/meanings";
 import { HEALTH_STATES, type HealthState } from "@/lib/types/dataConnection";
 import { allConnectors } from "./catalog";
 import { lagWords } from "./lag";
-import { collectedStream, givesFiles, keepsWords, mcpAccountNoun, mcpKeyOf, mcpMethod, mcpOAuthOf, oauthMethod, shareMethod, type ConnectorIcon, type ConnectorManifest } from "./manifest";
+import { collectedStream, givesFiles, givesFirms, keepsWords, mcpAccountNoun, mcpKeyOf, mcpMethod, mcpOAuthOf, oauthMethod, shareMethod, type ConnectorIcon, type ConnectorManifest } from "./manifest";
 import { CONNECTOR_ERRORS, FILES_SIGN_IN_PICK, SIGNIN_REASONS } from "./messages";
 
 /**
@@ -18,8 +18,8 @@ export interface ConnectorHelp {
   /** Its marks beside its heading on the page (never in the Markdown), when it has them. */
   icon: ConnectorIcon | null;
   summary: string;
-  /** Numbers to read, or files a person picks (Google Drive and Slides). */
-  gives: "numbers" | "files";
+  /** Numbers to read, files a person picks (Google Drive and Slides), or firms it finds by filters (finding investors). */
+  gives: "numbers" | "files" | "firms";
   /** The shared data table: what, which way, where it goes. */
   shares: Array<{ what: string; detail: string | null; direction: "Read only" | "Writes" | "Never"; where: string }>;
   /** Every number it gives, with its meaning. */
@@ -34,6 +34,8 @@ export interface ConnectorHelp {
   token: {
     /** token: an API token; key: an MCP server's key (ADR-0019), whose account comes from the key. */
     kind: "token" | "key";
+    /** What a key of a kind YouGrow refuses is told (verify.keyKind), for a tool whose keys come in kinds; else null. */
+    keyKind: string | null;
     permissions: string[];
     steps: string[];
     link: string | null;
@@ -47,6 +49,8 @@ export interface ConnectorHelp {
   mcpSignIn: { steps: string[]; remove: string; noun: string; echo: boolean } | null;
   /** A brand may connect this tool only once (onePerBrand), so a second sign in is refused. */
   onePerBrand: boolean;
+  /** True when it says the plan's reads for the period are used up (toolErrors.quota, or its usage tool), for that message. */
+  readsRunOut: boolean;
   /** True when its tools can say the role signed in there can't see a read (toolErrors.role), for that message. */
   roleRefused: boolean;
   /** How to connect by sharing access, when it can: the role to give, the steps and what it reads. */
@@ -95,14 +99,14 @@ export function connectorHelp(m: ConnectorManifest): ConnectorHelp {
   const streams = daily.length ? daily : m.produces;
   const measures = [...new Set(streams.flatMap((p) => p.measures))];
   const lag = Math.max(...streams.map((p) => p.lagDays));
-  // A files connector gives no numbers, so it has no lag to describe.
-  const files = givesFiles(m);
+  // A files connector, and one that finds investors, gives no numbers, so neither has a lag to describe.
+  const gives = givesFiles(m) ? "files" : givesFirms(m) ? "firms" : "numbers";
   return {
     id: m.id,
     name: m.name,
     icon: m.icon ?? null,
     summary: m.summary,
-    gives: files ? "files" : "numbers",
+    gives,
     // A line about people says it is read only while the copy reads personal data from connectors.
     shares: m.shares.map((s) => ({
       what: s.what,
@@ -111,7 +115,7 @@ export function connectorHelp(m: ConnectorManifest): ConnectorHelp {
       where: s.personal ? `${s.where} ${PEOPLE_ONLY}` : s.where,
     })),
     numbers: Object.values(meaningsOf(measures)).map((mm) => ({ name: mm!.name, definition: mm!.definition, caveat: mm!.caveat ?? null })),
-    lag: files ? "" : lagWords(lag),
+    lag: gives === "numbers" ? lagWords(lag) : "",
     days: [...new Set(streams.flatMap((p) => (p.days ? [p.days] : [])))],
     token:
       token && token.method === "token_fields"
@@ -126,13 +130,15 @@ export function connectorHelp(m: ConnectorManifest): ConnectorHelp {
             })),
             pick: token.pick ? { label: token.pick.label, cantList: token.pick.cantList, typed: token.fields.find((f) => f.key === token.account)?.label ?? "" } : null,
             kind: "token",
+            keyKind: null,
           }
         : key
-          ? { kind: "key", permissions: key.permissions, steps: key.steps, link: key.tokenLink ?? null, fields: [{ label: key.auth.field.label, help: key.auth.field.help ?? null }], pick: null }
+          ? { kind: "key", keyKind: key.verify.keyKind?.words ?? null, permissions: key.permissions, steps: key.steps, link: key.tokenLink ?? null, fields: [{ label: key.auth.field.label, help: key.auth.field.help ?? null }], pick: null }
           : null,
     signIn: signIn ? { steps: signInSteps(m), reads: m.shares.filter((s) => s.direction === "read" && s.needs.some((n) => signIn.scopes.includes(n))).map((s) => s.what) } : null,
     mcpSignIn: mcpSignIn ? { steps: mcpSignIn.steps, remove: mcpSignIn.auth.remove, noun: mcpAccountNoun(m) ?? "account", echo: !!mcpSignIn.accountEcho } : null,
     onePerBrand: !!m.onePerBrand,
+    readsRunOut: Boolean(mcpMethod(m)?.toolErrors?.quota?.length) || m.produces.some((p) => p.find?.usage),
     roleRefused: Boolean(mcpMethod(m)?.toolErrors?.role?.length),
     share: share
       ? { role: share.role, steps: shareSteps(m, share.steps), reads: m.shares.filter((s) => s.direction === "read" && s.needs.some((n) => share.scopes.includes(n))).map((s) => s.what) }

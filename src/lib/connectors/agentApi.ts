@@ -7,7 +7,7 @@ import { isConnectorMonthsEnabled } from "./flags";
 import { can, type ConnectorActor } from "./grants";
 import { shownState } from "./health";
 import { lagWords, PagePathSchema } from "./live";
-import { givesFiles, LIVE_LIMITS, mcpAccountNoun, mcpMethod, mcpOAuthOf, streamOf, type LiveBy, type ProducedStream } from "./manifest";
+import { givesFiles, givesFirms, LIVE_LIMITS, mcpAccountNoun, mcpMethod, mcpOAuthOf, streamOf, type LiveBy, type ProducedStream } from "./manifest";
 import { needsId } from "./mcp/result";
 import { LIVE_PERIODS } from "./period";
 import { connectorMessage, signedInAccountNeededMessage } from "./messages";
@@ -52,10 +52,13 @@ export const NO_MEMBER_READ =
   "Members aren't allowed to read this connection's numbers, so Vizzy can't read them for you. An admin can allow members to read it, or ask an admin to look.";
 /** A files connection (Google Drive and Slides) has no numbers: the files a person picks come later. */
 export const FILES_NOT_NUMBERS = "This connection gives files a person picks in Google's Picker, not numbers, so there is nothing here to read live.";
+/** A connection that finds investors (ADR-0051) gives firms by the filters picked, never numbers. */
+export const FIRMS_NOT_NUMBERS = "This connection finds investors by stage, sector and place. It has no numbers, so there is nothing here to read live.";
 
 /** Why Vizzy can't read a connection it can see right now, in words, or null when it can. */
-function cannotRead(c: DataConnection, actor: ConnectorActor, on: boolean, state: ReturnType<typeof shownState>, partRefused: string | null, files: boolean): string | null {
-  if (files) return FILES_NOT_NUMBERS;
+function cannotRead(c: DataConnection, actor: ConnectorActor, on: boolean, state: ReturnType<typeof shownState>, partRefused: string | null, gives: "numbers" | "files" | "firms"): string | null {
+  if (gives === "files") return FILES_NOT_NUMBERS;
+  if (gives === "firms") return FIRMS_NOT_NUMBERS;
   if (!can(actor, "read_live", c.grants)) return NO_MEMBER_READ;
   if (partRefused) return partRefused;
   if (!on) return "This connector is turned off in this copy of YouGrow.";
@@ -94,7 +97,8 @@ export async function agentConnections(ctx: TenantContext, actor: ConnectorActor
     const m = on ?? (known ? withOfferedStreams(known) : null);
     const state = shownState(c, now);
     const files = !!m && givesFiles(m);
-    const why = cannotRead(c, actor, on !== null, state, refusedParts.get(c.id) ?? null, files);
+    const gives = files ? "files" : m && givesFirms(m) ? "firms" : "numbers";
+    const why = cannotRead(c, actor, on !== null, state, refusedParts.get(c.id) ?? null, gives);
     return {
       id: c.id,
       connector: m?.name ?? c.connectorId,
@@ -119,7 +123,7 @@ export async function agentConnections(ctx: TenantContext, actor: ConnectorActor
           : null,
       canRead: why === null,
       cannotReadBecause: why,
-      ...(files ? { gives: "files" as const } : {}),
+      ...(gives !== "numbers" ? { gives } : {}),
       // Only streams of numbers for the whole account: a files stream has nothing to read live, and
       // one about people, of records or events, or for one id is never Vizzy's (agentReadable).
       streams: (m?.produces ?? []).filter(agentReadable).map((p) => ({

@@ -35,6 +35,7 @@ import {
   openingProvider,
   signInWaitingWords,
   listingGivesFiles,
+  listingGivesFirms,
   moreListedWords,
   numbersOf,
   partUnit,
@@ -832,7 +833,7 @@ function AboutCard({ listing, chat }: { listing: ConnectorListing; chat: boolean
   const rows: Array<[string, string[]]> = [
     [LISTING_COPY.youNeed, [youNeedOf(listing)]],
     [LISTING_COPY.limits, limitsOf(listing, chat)],
-    [LISTING_COPY.whoCanSee, [whoCanSeeOf(chat, listingGivesFiles(listing))]],
+    [LISTING_COPY.whoCanSee, [whoCanSeeOf(chat, listingGivesFiles(listing), listingGivesFirms(listing))]],
     [LISTING_COPY.disconnect, [listing.disconnect]],
   ];
   return (

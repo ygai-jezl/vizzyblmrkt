@@ -20,7 +20,7 @@ import { brandPeople, matchPeople } from "./people";
 import { addDays, daysIn, laterDay, todayIn } from "./period";
 import { PICKER_NOT_FILES, PICKER_NOT_YOURS, PICKER_UNCONFIGURED, pickerSettings, SAVE_NOT_FILES, SAVE_NOT_YOURS, type PickerAccess } from "./picker";
 import { oldestAlive } from "./snapshots";
-import { PEOPLE_UNAVAILABLE, connectorMessage, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, keyKindMessage, otherAccountKeyMessage, planRefusedMessage, productName, signerPicksMessage, sourceBrokenMessage, tokenRefusedMessage, type ConnectorErrorCode, KEPT_AT_GOOGLE_MESSAGE, mcpKeptMessage, mcpKeptUncheckedMessage } from "./messages";
+import { PEOPLE_UNAVAILABLE, connectorMessage, FILES_GRANTS_MESSAGE, FIRMS_GRANTS_MESSAGE, keyCheckRefusedMessage, keyKindMessage, otherAccountKeyMessage, planRefusedMessage, productName, signerPicksMessage, sourceBrokenMessage, tokenRefusedMessage, type ConnectorErrorCode, KEPT_AT_GOOGLE_MESSAGE, mcpKeptMessage, mcpKeptUncheckedMessage } from "./messages";
 import { getConnector, knownConnector, listConnectors, offeredNow, readyMethods, withOfferedUses } from "./registry";
 import type { ConnectorFetchDeps } from "./safeFetch";
 import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isGoogleRevokeEnabled, isMcpOAuthEnabled } from "./flags";
@@ -266,7 +266,7 @@ export function listingOf(m: ConnectorManifest): ConnectorListing {
       description: p.description,
       shape: p.shape,
       measures: Object.entries(meaningsOf(p.measures)).map(([key, mm]) => ({ key, name: mm!.name, definition: mm!.definition, ...(mm!.caveat ? { caveat: mm!.caveat } : {}) })),
-      lag: p.shape === "files" ? "" : lagWords(p.lagDays),
+      lag: p.shape === "files" || p.shape === "firms" ? "" : lagWords(p.lagDays),
       liveBy: p.liveBy,
       collect: p.collect && isConnectorsCollectEnabled() ? p.collect.where : null,
     })),
@@ -1652,9 +1652,6 @@ export async function setPaused(ctx: TenantContext, actor: ConnectorActor, id: s
     deps,
   );
 }
-
-/** Who can use a connection that finds investors: admins, and Vizzy for an admin when one allows it. Never members. */
-export const FIRMS_GRANTS_MESSAGE = "Only admins find investors with this connection, so members can't be added. You can let Vizzy use it for admins.";
 
 export const GrantsBodySchema = z.object({ grants: z.array(ConnectionGrantSchema).max(10) }).strict();
 

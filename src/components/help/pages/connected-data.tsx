@@ -2,18 +2,18 @@ import { H1, H2, H3, Lead, P, Pairs, UL } from "@/components/developers/Doc";
 import { BeforeAndUnlocks, Checks, Messages, Meta, NextPage, Open, Steps } from "@/components/help/blocks";
 import { ConnectorTile } from "@/components/admin/connectors/ConnectorTile";
 import { CONNECTED_COPY, DRIVE_COPY, PART_COPY, PICKER_COPY, SCREEN_COPY, activityWords, betaLine, readsTitleOf } from "@/components/admin/connectors/words";
-import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSearchTextEnabled, isConnectorsSharingEnabled } from "@/lib/connectors/flags";
+import { isConnectorInvestorsEnabled, isConnectorsChatEnabled, isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSearchTextEnabled, isConnectorsSharingEnabled } from "@/lib/connectors/flags";
 import { isRaiseNumbersEnabled, isRaiseSlidesExportEnabled } from "@/lib/raise/docs/flags";
 import { isRoomDriveEnabled, isRoomViewsEnabled } from "@/lib/raise/room/flags";
 import { isKnowledgeDriveEnabled } from "@/lib/knowledge/flags";
 import { KNOWLEDGE_DRIVE_WORDS } from "@/lib/knowledge/driveSource";
 import { ROOM_DRIVE_WORDS, ROOM_VIEWS_WORDS } from "@/lib/raise/room/words";
 import { COLLECT_HELP, connectedDataHelp, FILES_UNLOCKS, filesSignInLine, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP, type ConnectorHelp } from "@/lib/connectors/helpText";
-import { accountUnconfirmedMessage, CONNECTOR_ERRORS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, MCP_SIGN_IN_BUSY, onePerBrandMessage, otherAccountKeyMessage, PEOPLE_UNAVAILABLE, planRefusedMessage, roleRefusedMessage, signedInAccountNeededMessage, signerPicksMessage, signInAgainMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
+import { accountUnconfirmedMessage, CONNECTOR_ERRORS, FILES_ACCOUNT_MESSAGE, FILES_GRANTS_MESSAGE, FIRMS_GRANTS_MESSAGE, keyCheckRefusedMessage, keyKindMessage, MCP_SIGN_IN_BUSY, onePerBrandMessage, otherAccountKeyMessage, PEOPLE_UNAVAILABLE, planRefusedMessage, quotaUsedMessage, roleRefusedMessage, signedInAccountNeededMessage, signerPicksMessage, signInAgainMessage, tokenRefusedMessage } from "@/lib/connectors/messages";
 import { DRIVE_OFF_MESSAGE, PICKER_NOT_YOURS, PICKER_UNCONFIGURED } from "@/lib/connectors/picker";
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { allConnectors } from "@/lib/connectors/catalog";
-import { offeredAs } from "@/lib/connectors/manifest";
+import { givesFirms, offeredAs } from "@/lib/connectors/manifest";
 
 /** "A and B", or "A, B and C". */
 function andList(items: readonly string[]): string {
@@ -216,7 +216,9 @@ function ConnectorSection({ c, collect, slidesExport, roomDrive, roomViews, know
  * (isKnowledgeDriveEnabled), what Knowledge keeps and
  * that Disconnect leaves it. `slidesExport` is whether Save to Google Slides is on
  * (isRaiseSlidesExportEnabled): then Drive's words name the Slides files it makes, with its write
- * line. The How to drawer passes what the server said.
+ * line. `findInvestors` is whether admins find investors through a connected tool
+ * (isConnectorInvestorsEnabled): the tools that do only that, and their marks, are on the page only
+ * then. The How to drawer passes what the server said.
  */
 export default function ConnectedDataHelp({
   connectorsChat = isConnectorsChatEnabled(),
@@ -229,19 +231,23 @@ export default function ConnectedDataHelp({
   roomDrive = isRoomDriveEnabled(),
   roomViews = isRoomViewsEnabled(),
   knowledgeDrive = isKnowledgeDriveEnabled(),
+  findInvestors = isConnectorInvestorsEnabled(),
 }: HelpBodyProps = {}) {
   // Saving to Google Slides adds Drive's write line and its words, and Knowledge its read line and
   // Disconnect words, each only while it is offered.
-  const help = connectedDataHelp(allConnectors().map((m) => offeredAs(m, { saving: slidesExport, knowledge: knowledgeDrive })));
+  const help = connectedDataHelp(allConnectors().filter((m) => findInvestors || !givesFirms(m)).map((m) => offeredAs(m, { saving: slidesExport, knowledge: knowledgeDrive })));
   const google = help.connectors.filter((c) => c.signIn || c.share);
   // Numbers come from most connectors; Google Drive and Slides gives the files you pick instead.
   const numbers = help.connectors.filter((c) => c.gives === "numbers");
   // Vizzy reads the numbers of a connector that says so (vizzy.read); the rest feed features only.
   const forVizzy = numbers.filter((c) => c.vizzy);
   const files = help.connectors.filter((c) => c.gives === "files");
+  // A tool that finds investors gives firms by the filters an admin picks.
+  const firms = help.connectors.filter((c) => c.gives === "firms");
   const mcpSignIns = help.connectors.filter((c) => c.mcpSignIn);
   // Choosing who can read it isn't for a files connector: only admins use one.
   const notForFiles = files.length ? `Not for ${names(files)}, which only admins use.` : null;
+  const onlyVizzyForFirms = firms.length ? `${names(firms)} ${firms.length > 1 ? "are" : "is"} searched by admins only${connectorsChat ? ", so whether Vizzy can search for them is the one choice there" : ""}.` : null;
   const stripe = help.connectors.some((c) => c.id === "stripe");
   const papermark = help.connectors.some((c) => c.id === "papermark");
   const carta = help.connectors.some((c) => c.id === "carta");
@@ -256,6 +262,7 @@ export default function ConnectedDataHelp({
         {files.length
           ? ` With ${names(files)}, you pick your own files in Google's Picker, and YouGrow can only ever reach those${slidesExport ? " and the Slides files it makes for you" : ""}.`
           : null}
+        {firms.length ? ` ${names(firms)} ${firms.length > 1 ? "find" : "finds"} investors by the filters an admin picks.` : null}
       </Lead>
       <Meta items={["About 5 minutes", "Admins", "Once per connection"]} />
       <P>
@@ -272,6 +279,9 @@ export default function ConnectedDataHelp({
             {stripe ? <li>For Stripe: a Stripe account where you can make restricted keys, and an agent key that reads Data, Metrics and Accounts only</li> : null}
             {papermark ? <li>For Papermark: a Business or Data Rooms plan, and an API token made with the Read Only preset</li> : null}
             {carta ? <li>For Carta: a Carta login that can see your company&apos;s cap table</li> : null}
+            {firms.map((c) => (
+              <li key={c.id}>For {c.name}: a {c.name} account, and a normal API key made there</li>
+            ))}
             {files.length ? <li>For Google Drive and Slides: a Google account with the files you want to use</li> : null}
           </>
         }
@@ -288,6 +298,7 @@ export default function ConnectedDataHelp({
               </li>
             ) : null}
             {connectorsChat ? <li>Vizzy answering questions about them, when an admin allows it</li> : null}
+            {firms.length ? <li>Investors that fit, by stage, sector, place and latest close</li> : null}
             {files.length ? <li>{FILES_UNLOCKS}</li> : null}
           </>
         }
@@ -303,6 +314,7 @@ export default function ConnectedDataHelp({
         <li>
           On <Open href="/admin/account/connections/connected">Connected</Open>, choose who can read it.
           {notForFiles ? ` ${notForFiles}` : null}
+          {onlyVizzyForFirms ? ` ${onlyVizzyForFirms}` : null}
         </li>
       </Steps>
       <P>
@@ -481,6 +493,7 @@ export default function ConnectedDataHelp({
         ) : null}
         . A new connection starts with only admins.
         {notForFiles ? ` ${notForFiles}` : null}
+        {onlyVizzyForFirms ? ` ${onlyVizzyForFirms}` : null}
       </P>
       {raiseNumbers ? (
         <P>
@@ -599,6 +612,18 @@ export default function ConnectedDataHelp({
           ...help.connectors.flatMap((c): Array<[string, string]> =>
             c.roleRefused ? [[roleRefusedMessage(c.name), `The ${c.name} login this connection signed in with can't see that part. Ask an admin in ${c.name} to give that login more access, then ask again. Nothing was read.`]] : [],
           ),
+          ...help.connectors.flatMap((c): Array<[string, string]> =>
+            c.token?.keyKind
+              ? [
+                  [keyKindMessage(c.name, "key_kind_refused", c.token.keyKind), `Nothing was saved or spent. Make the kind of key the steps above say in your ${c.name} account, then paste it.`],
+                  [keyKindMessage(c.name, "key_kind_unknown"), `Nothing was saved or spent. If a normal key from your ${c.name} account says this too, ask whoever runs your copy to update YouGrow.`],
+                ]
+              : [],
+          ),
+          ...help.connectors.flatMap((c): Array<[string, string]> =>
+            c.readsRunOut ? [[quotaUsedMessage(c.name), `Your ${c.name} plan's reads for the month are gone. Wait for the new month, or move to a bigger plan there. The message says the day they start again when ${c.name} gives it.`]] : [],
+          ),
+          ...(firms.length ? ([[FIRMS_GRANTS_MESSAGE, `Members never search with ${names(firms)}. An admin searches for them.`]] as Array<[string, string]>) : []),
           [help.messages.item_not_found, `Check the item is still there in the tool, then ask again.${papermark ? " A Papermark data room's links have no totals to read." : ""}`],
           ...(papermark ? ([[PEOPLE_UNAVAILABLE, "Try again in a minute. Nothing about anyone was shown or kept."]] as Array<[string, string]>) : []),
           [help.messages.tool_missing, "The tool's server changed what it offers. Whoever runs your copy updates YouGrow, then press Check now on Connected."],

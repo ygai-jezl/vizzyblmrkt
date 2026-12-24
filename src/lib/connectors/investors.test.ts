@@ -7,7 +7,8 @@ import type { ConnectorActor } from "./grants";
 import { checkInvestorFilters, findInvestors } from "./investors";
 import { firmsStreamOf, parseManifest } from "./manifest";
 import { countryName, mcpFind, webAddress } from "./mcp/find";
-import { check, connect, disconnect, FIRMS_GRANTS_MESSAGE, readLiveFor, setGrants, setPaused, viewOf, type ServiceDeps } from "./service";
+import { FIRMS_GRANTS_MESSAGE } from "./messages";
+import { check, connect, disconnect, readLiveFor, setGrants, setPaused, viewOf, type ServiceDeps } from "./service";
 import { fakeMcpServer, rpcError, testFirmsManifest, toolCalls, withMeta } from "./testing/mcpServer";
 
 /**
@@ -65,7 +66,7 @@ const connected = async () => {
   expect(r).toMatchObject({ ok: true, status: 201 });
   server.requests.length = 0;
 };
-const search = (filters: unknown = {}, actor = admin, ctx = A) => findInvestors(ctx, actor, ID, filters, deps());
+const search = (filters: unknown = {}, actor: ConnectorActor = admin, ctx = A) => findInvestors(ctx, actor, ID, filters, deps());
 
 beforeEach(() => {
   funds.on = true;

@@ -80,8 +80,8 @@ describe("connector manifests", () => {
       // Stripe is read live only: its money never adds up in kept totals, and paying customers is a level.
       // Papermark's totals cover a link's whole life, read for one link at a time, so nothing is kept.
       // Carta's cap table is money and totals as they stand now, read live, so nothing is kept.
-      // Google Drive and Slides gives files, so it has nothing to collect.
-      if (parsed.id === "stripe" || parsed.id === "papermark" || parsed.id === "carta" || givesFiles(parsed)) {
+      // Google Drive and Slides gives files, and Fund Momentum firms, so neither has anything to collect.
+      if (parsed.id === "stripe" || parsed.id === "papermark" || parsed.id === "carta" || givesFiles(parsed) || givesFirms(parsed)) {
         expect(stream).toBeNull();
         expect(parsed.hooks.collect).toBeUndefined();
         continue;
@@ -181,7 +181,7 @@ describe("connector manifests", () => {
     expect(issues({ ...base(), icon: { ...icon, svg: "<svg onload=alert(1)>" } }).length).toBeGreaterThan(0);
   });
 
-  it("gives every built-in connector its marks, owned by Google, Cloudflare, Vizzybl, Stripe, Papermark or Carta, and keeps the letters as the fallback", () => {
+  it("gives every built-in connector its marks, owned by Google, Cloudflare, Vizzybl, Stripe, Papermark, Carta or Fund Momentum, and keeps the letters as the fallback", () => {
     const icons = MANIFESTS.map((m) => parseManifest(m)).map((m) => [m.id, m.icon?.owner, m.icon?.light]);
     expect(icons).toEqual([
       ["search-console", "Google LLC", "/marks/connectors/search-console/icon.png"],
@@ -191,6 +191,7 @@ describe("connector manifests", () => {
       ["stripe", "Stripe, Inc.", "/marks/connectors/stripe/icon.svg"],
       ["papermark", "Papermark", "/marks/connectors/papermark/icon.svg"],
       ["carta", "Carta", "/marks/connectors/carta/icon.svg"],
+      ["fund-momentum", "Fund Momentum", "/marks/connectors/fund-momentum/icon.svg"],
       ["google-drive", "Google LLC", "/marks/connectors/google-drive/icon.png"],
     ]);
     expect(parseManifest(cloudflareManifest).initials).toBe("CF");

@@ -32,14 +32,17 @@ import { SOURCE_COPY } from "@/components/admin/chat/SourceLine";
 import { BETA_HELP, COLLECT_HELP, HEALTH_HELP, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP } from "@/lib/connectors/helpText";
 import { SUGGESTION_BUSY } from "@/lib/connectors/signals/review";
 import { allConnectors } from "@/lib/connectors/catalog";
-import { mcpAccountNoun } from "@/lib/connectors/manifest";
+import { mcpAccountNoun, mcpMethod } from "@/lib/connectors/manifest";
 import { CAP_TABLE_COPY, capUnpickedWords, capWhyWords } from "@/lib/raise/capTable/words";
 import { APPLICATION_WORDS } from "@/lib/raise/applications/words";
 import {
   CONNECTOR_ERRORS,
+  FIRMS_GRANTS_MESSAGE,
   keyCheckRefusedMessage,
+  keyKindMessage,
   otherAccountKeyMessage,
   planRefusedMessage,
+  quotaUsedMessage,
   roleRefusedMessage,
   signedInAccountNeededMessage,
   signInAccountGoneMessage,
@@ -467,6 +470,10 @@ function isAppMessage(message: string): boolean {
       keyCheckRefusedMessage(m.name) === message ||
       planRefusedMessage(m.name, m.planNeeded) === message ||
       roleRefusedMessage(m.name) === message ||
+      // A tool whose keys come in kinds, and one that says its plan's reads are used up.
+      keyKindMessage(m.name, "key_kind_refused", mcpMethod(m)?.verify.keyKind?.words) === message ||
+      keyKindMessage(m.name, "key_kind_unknown") === message ||
+      quotaUsedMessage(m.name) === message ||
       signInAgainMessage(m.name) === message ||
       signerPicksMessage(m.name, mcpAccountNoun(m) ?? "account") === message ||
       accountUnconfirmedMessage(m.name, mcpAccountNoun(m) ?? "account") === message ||
@@ -1267,6 +1274,32 @@ describe("Connected data", () => {
     expect(text.indexOf(BETA_HELP)).toBeGreaterThan(text.indexOf("Turned off here"));
   });
 
+  it("lists a tool that finds investors, with its mark, only while finding investors is on", async () => {
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const page = (findInvestors: boolean, connectorsChat = true) => HELP_BODIES["connected-data"]!({ connectorsChat, findInvestors });
+    const text = (findInvestors: boolean, connectorsChat = true) => docToMarkdown(page(findInvestors, connectorsChat), "https://app.example.com");
+    const on = text(true);
+    expect(on).toMatch(/^## Fund Momentum$/m);
+    expect(on).toContain("Fund Momentum finds investors by the filters an admin picks.");
+    expect(on).toContain("For Fund Momentum: a Fund Momentum account, and a normal API key made there");
+    expect(on).toContain("Investors that fit, by stage, sector, place and latest close");
+    expect(on).toContain("Create an API key there, not an agent key.");
+    expect(on).toContain("Never. YouGrow sends only your key and the filters you pick, never your people, companies, deck or raise.");
+    expect(on).toContain("Fund Momentum is searched by admins only, so whether Vizzy can search for them is the one choice there.");
+    expect(on).toContain("This is an agent key, which charges for every fund in a search.");
+    expect(on).toContain(keyKindMessage("Fund Momentum", "key_kind_unknown"));
+    expect(on).toContain(quotaUsedMessage("Fund Momentum"));
+    expect(on).toContain(FIRMS_GRANTS_MESSAGE);
+    expect(on).toContain(tokenRefusedMessage("Fund Momentum", "connected", true));
+    // Its firms are no numbers, so it is in neither list of them.
+    expect(on).not.toMatch(/Bring numbers from[^\n]*Fund Momentum[^\n]*into YouGrow/);
+    expect(on.split("Vizzy reads those from")[1]!.split(".")[0]).not.toContain("Fund Momentum");
+    expect(text(true, false)).toContain("Fund Momentum is searched by admins only.");
+    expect(renderToStaticMarkup(page(true) as never)).toContain("/marks/connectors/fund-momentum/icon.svg");
+    for (const chat of [true, false]) expect(text(false, chat)).not.toMatch(/Fund Momentum|an agent key, which charges|finds? investors/);
+    expect(renderToStaticMarkup(page(false) as never)).not.toContain("fund-momentum");
+  });
+
   it("says Vizzy reads only the connectors whose numbers it reads, so Papermark's stay out of its questions", () => {
     const text = md(true);
     expect(text).not.toContain("read live when you or Vizzy ask");
@@ -1321,7 +1354,7 @@ describe("Connected data", () => {
 
   it("puts each connector's mark beside its heading on the page, and keeps the Markdown words only", async () => {
     const { renderToStaticMarkup } = await import("react-dom/server");
-    const page = renderToStaticMarkup(HELP_BODIES["connected-data"]!({ connectorsChat: true }) as never);
+    const page = renderToStaticMarkup(HELP_BODIES["connected-data"]!({ connectorsChat: true, findInvestors: true }) as never);
     for (const c of allConnectors()) {
       const heading = page.match(new RegExp(`<h2 id="${c.id}"[^>]*>((?:(?!</h2>).)*)</h2>`))![1]!;
       // Without a mark (a fallback only), the heading is the name alone.
@@ -1329,7 +1362,7 @@ describe("Connected data", () => {
       else expect(heading, c.id).not.toContain("<img");
       expect(heading.replace(/<[^>]+>/g, ""), c.id).toBe(c.name);
     }
-    const text = md(true);
+    const text = docToMarkdown(HELP_BODIES["connected-data"]!({ connectorsChat: true, findInvestors: true }), "https://app.example.com");
     for (const c of allConnectors()) expect(text, c.id).toMatch(new RegExp(`^## ${c.name}$`, "m"));
     expect(text).not.toContain("![");
     expect(text).not.toContain("/marks/");

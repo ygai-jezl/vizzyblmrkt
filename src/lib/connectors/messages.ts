@@ -245,6 +245,8 @@ export function sourceBrokenMessage(tool: string, brand: string, organisation: s
 /** account_refused on a files connection (Google Drive and Slides): its sign in is now another Google account. */
 /** Who can use a files connection (Google Drive) is fixed: admins only, and never Vizzy. */
 export const FILES_GRANTS_MESSAGE = "Who can use a files connection doesn't change: only admins use it.";
+/** Who can use a connection that finds investors: admins, and Vizzy for an admin when one allows it. Never members. */
+export const FIRMS_GRANTS_MESSAGE = "Only admins find investors with this connection, so members can't be added. You can let Vizzy use it for admins.";
 /** A files connector's sign in, its first step: the help page's steps and the Listing's card say it alike. */
 export const FILES_SIGN_IN_PICK = "Pick the Google account whose files you want to use.";
 /**

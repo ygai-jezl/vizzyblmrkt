@@ -221,6 +221,8 @@ export const LISTING_COPY = {
   filesLimit: "YouGrow can only ever reach files you pick in Google's Picker, never the rest of your Drive.",
   /** The same, while saving to Google Slides is offered (the listing has files.save). */
   filesLimitSaving: "YouGrow can only ever reach files you pick in Google's Picker and the Slides files it makes for you, never the rest of your Drive.",
+  firmsWhoCanSee: "Admins only. They connect it, disconnect it and search with it.",
+  firmsWhoCanSeeVizzy: "Admins only. They connect it, disconnect it and search with it, and you choose whether Vizzy can search it for them.",
   filesWhoCanSee: "Only the admin who last signed in to a Google account picks its files. Another admin who can sign in to it signs in again to pick them. Any admin can disconnect it.",
 } as const;
 
@@ -297,6 +299,10 @@ export function numbersOf(listing: Pick<ConnectorListing, "produces">): { number
 export const listingGivesFiles = (listing: Partial<Pick<ConnectorListing, "produces">>): boolean =>
   !!listing.produces && listing.produces.length > 0 && listing.produces.every((p) => p.shape === "files");
 
+/** Whether a connector finds investors by filters (firms, ADR-0051) rather than giving numbers. */
+export const listingGivesFirms = (listing: Partial<Pick<ConnectorListing, "produces">>): boolean =>
+  !!listing.produces && listing.produces.length > 0 && listing.produces.every((p) => p.shape === "firms");
+
 /**
  * The Listing's Sign in with Google card, in a line: a files connector says what the help page's steps
  * say (the account whose files, then what Google's screen asks); a numbers connector, the property
@@ -348,6 +354,8 @@ export function signInNounOf(listing: Pick<ConnectorListing, "connect">): string
 export function youNeedOf(listing: Pick<ConnectorListing, "name" | "connect" | "ready"> & Partial<Pick<ConnectorListing, "produces">>): string {
   if (listingGivesFiles(listing)) return LISTING_COPY.filesYouNeed;
   const token = tokenReady(listing) ? tokenMethodOf(listing) : null;
+  // A tool that finds investors has kinds of key rather than permissions: its steps say which to make.
+  if (token && listingGivesFirms(listing)) return `A ${listing.name} account, and a normal API key you make there.`;
   if (token) {
     const which = token.permissions.length === 1 ? "this permission" : "these permissions";
     const what = token.method === "mcp" ? "API keys, and a key" : "API tokens, and a token";
@@ -361,11 +369,12 @@ export function youNeedOf(listing: Pick<ConnectorListing, "name" | "connect" | "
     : `A Google account that can see the site or property in ${listing.name}.`;
 }
 
-/** The "Limits" lines: the live read caps, and Google's sign in limit when Sign in is offered. */
+/** The "Limits" lines: the live read caps (firms a search for a tool that finds investors), and Google's sign in limit when Sign in is offered. */
 export function limitsOf(listing: Pick<ConnectorListing, "ready"> & Partial<Pick<ConnectorListing, "produces" | "uses">>, chat: boolean): string[] {
   if (listingGivesFiles(listing)) return [listing.uses?.includes("files.save") ? LISTING_COPY.filesLimitSaving : LISTING_COPY.filesLimit, LISTING_COPY.googleLimit];
   // Vizzy's generic reads only where the connector says so (vizzy.read); a list in pages gives more rows.
   const produces = listing.produces ?? [];
+  if (listingGivesFirms(listing)) return [`Each search gives up to ${Math.max(...produces.map((p) => p.rows))} firms.`];
   const rows = Math.max(LIVE_LIMITS.maxRows, ...produces.map((p) => p.rows ?? 0));
   // Days only where some stream is read for days; a list as it stands now has none.
   const dated = !produces.length || produces.some((p) => p.dated !== false);
@@ -374,12 +383,11 @@ export function limitsOf(listing: Pick<ConnectorListing, "ready"> & Partial<Pick
   return listing.ready.includes("oauth_pkce") ? [reads, LISTING_COPY.googleLimit] : [reads];
 }
 
-export const whoCanSeeOf = (chat: boolean, files = false) =>
-  files
-    ? LISTING_COPY.filesWhoCanSee
-    : chat
-      ? "Admins connect and disconnect. You choose whether members and Vizzy can read it."
-      : "Admins connect and disconnect. You choose whether members can read it.";
+export function whoCanSeeOf(chat: boolean, files = false, firms = false): string {
+  if (files) return LISTING_COPY.filesWhoCanSee;
+  if (firms) return chat ? LISTING_COPY.firmsWhoCanSeeVizzy : LISTING_COPY.firmsWhoCanSee;
+  return chat ? "Admins connect and disconnect. You choose whether members and Vizzy can read it." : "Admins connect and disconnect. You choose whether members can read it.";
+}
 
 /** The brand's shared connection to this connector still waiting for its property, if any (admins only see its address). */
 export function waitingShareOf(connections: readonly ConnectionView[], connectorId: string): ConnectionView | null {
@@ -548,6 +556,10 @@ export const CONNECTED_COPY = {
   grantsLead: "Choose who can read it. Admins always can.",
   members: "Members can read it",
   vizzy: "Vizzy can read it when someone asks",
+  /** A tool that finds investors: only admins search with it, so the one choice is Vizzy, for an admin. */
+  firmsAdmins: "Only admins search with it.",
+  firmsLead: "Only admins search with it. Choose whether Vizzy can search it for them.",
+  firmsVizzy: "Vizzy can search it when an admin asks",
   checkNow: "Check now",
   pause: "Pause",
   resume: "Resume",

@@ -46,6 +46,15 @@ function settingsOf(yaml: string): Settings | null {
   }
 }
 
+/**
+ * Many skills have a line such as `description: Use when: a shop asks`, which YAML refuses and the
+ * tools they come from accept. Each plain `name: value` line is quoted, for a second try.
+ */
+const quoted = (yaml: string): string => yaml.replace(/^([\w-]+):[ \t]+([^\s"'|>[{&*!].*)$/gm, (_m, key: string, value: string) => `${key}: ${JSON.stringify(value.trim())}`);
+
+/** The names of the settings in a kept header. */
+export const headerSettings = (header: string): string[] => Object.keys((header && settingsOf(header)) || {});
+
 const toYaml = (settings: Settings): string =>
   Object.keys(settings).length ? dump(settings, { schema: CORE_SCHEMA, lineWidth: -1, noRefs: true }) : "";
 
@@ -68,7 +77,7 @@ export function readSkillMd(file: string): ReadSkillResult {
   const source = file.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
   const match = /^---[ \t]*\n(?:([\s\S]*?)\n)??---[ \t]*(?:\n|$)/.exec(source);
   if (!match) return { ok: true, skill: { name: "", description: "", jobs: [], instructions: source.trim(), header: "" } };
-  const settings = settingsOf(match[1] ?? "");
+  const settings = settingsOf(match[1] ?? "") ?? settingsOf(quoted(match[1] ?? ""));
   if (!settings) return { ok: false, error: "bad_header" };
   const { name, description, metadata, ...rest } = settings;
   const kept: Settings = { ...rest };

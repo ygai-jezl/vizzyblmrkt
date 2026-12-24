@@ -165,6 +165,11 @@ give adds `across: true`: each number's first stream is read, all of one connect
 (one MCP session, one outcome on its health), so count a whole read's requests against
 `api.limits`. Add a use when a new kind of data needs one; never import a manifest into a feature.
 
+A tool that finds investors declares `investors.find` and one stream of `firms` with a `find` block
+(ADR-0051): its filters, the most firms a search gives and where each thing is in a row.
+`src/lib/connectors/manifests/fundMomentum.ts` is the model. When its keys come in kinds and one
+charges for each search, refuse that kind with `verify.keyKind`.
+
 ## 6. What it shares, in plain words
 
 Every permission or scope has a shares line naming it in `needs`, and at least one `never` line

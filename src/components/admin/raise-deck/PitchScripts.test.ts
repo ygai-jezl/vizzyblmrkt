@@ -148,6 +148,10 @@ describe("Rehearse a script", () => {
     expect(out).toContain(PRESENT_WORDS.restart);
   });
 
+  it("fills the whole screen: the spaced list it opens from adds no gap above it", () => {
+    expect(screen(0)).toMatch(/^<div role="dialog"[^>]*class="[^"]*\bfixed inset-0\b[^"]*!mt-0/);
+  });
+
   it("turns the part's timer amber when it runs over, and keeps Back and Next inside the script", () => {
     expect(screen(0, { part: 60, total: 60 })).toContain('data-over="true"');
     expect(screen(0, { part: 0, total: 0 })).not.toContain('data-over="true"');

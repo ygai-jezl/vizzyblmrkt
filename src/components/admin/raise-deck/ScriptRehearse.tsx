@@ -120,7 +120,7 @@ export function RehearseScreen({ rootRef, script, kindLabel, language, dir, inde
   const said = renderText(part.text, script.blocks).trim();
   const title = SCRIPT_WORDS.title(script.minutes);
   return (
-    <div ref={rootRef} role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-[60] flex flex-col bg-neutral-950 text-white">
+    <div ref={rootRef} role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-[60] !mt-0 flex flex-col bg-neutral-950 text-white">
       <div className="px-6 pt-5 text-sm text-white/70">
         {title} · {kindLabel}
       </div>

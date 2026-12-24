@@ -47,7 +47,7 @@ export const RESERVED_CONNECTOR_IDS = ["browse", "callback", "connections", "con
  * claim one, as its own switch or a sign in method's, or turning a connector on would turn on
  * something else.
  */
-export const PLATFORM_SWITCHES = ["CONNECTOR_SIGNALS_ENABLED", "CONNECTOR_GOOGLE_REVOKE_ENABLED", "CONNECTOR_MCP_ENABLED", "CONNECTOR_AI_ANSWERS_ENABLED", "CONNECTOR_PERSONAL_DATA_ENABLED"] as const;
+export const PLATFORM_SWITCHES = ["CONNECTOR_SIGNALS_ENABLED", "CONNECTOR_GOOGLE_REVOKE_ENABLED", "CONNECTOR_MCP_ENABLED", "CONNECTOR_AI_ANSWERS_ENABLED", "CONNECTOR_PERSONAL_DATA_ENABLED", "CONNECTOR_INVESTORS_ENABLED"] as const;
 
 /** A connector's switch: CONNECTOR_<NAME>_ENABLED, never one of the platform's own. */
 const ConnectorSwitch = z

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { isConnectorInvestorsEnabled, isFundMomentumConnectorEnabled } from "./flags";
 import { parseManifest } from "./manifest";
 import { cloudflareManifest } from "./manifests/cloudflare";
 import { testMcpManifest } from "./testing/mcpServer";
@@ -36,6 +37,17 @@ describe("the connector registry", () => {
       vi.stubEnv(m.switch, "true");
       expect(read!()).toBe(true);
     }
+  });
+
+  it("reads finding investors and Fund Momentum only when each is exactly true, with the core", () => {
+    vi.stubEnv("CONNECTOR_INVESTORS_ENABLED", "true");
+    vi.stubEnv("CONNECTOR_FUND_MOMENTUM_ENABLED", "true");
+    expect([isConnectorInvestorsEnabled(), isFundMomentumConnectorEnabled()]).toEqual([false, false]);
+    vi.stubEnv("CONNECTORS_ENABLED", "true");
+    expect([isConnectorInvestorsEnabled(), isFundMomentumConnectorEnabled()]).toEqual([true, true]);
+    vi.stubEnv("CONNECTOR_INVESTORS_ENABLED", "TRUE");
+    vi.stubEnv("CONNECTOR_FUND_MOMENTUM_ENABLED", "1");
+    expect([isConnectorInvestorsEnabled(), isFundMomentumConnectorEnabled()]).toEqual([false, false]);
   });
 
   it("refuses no manifest in the repo", () => {

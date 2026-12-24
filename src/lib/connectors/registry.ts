@@ -1,7 +1,9 @@
 import {
   isCloudflareConnectorEnabled,
+  isConnectorInvestorsEnabled,
   isConnectorMonthsEnabled,
   isConnectorPersonalDataEnabled,
+  isFundMomentumConnectorEnabled,
   isGa4ConnectorEnabled,
   isGa4SignInEnabled,
   isGoogleDriveConnectorEnabled,
@@ -62,6 +64,7 @@ export const CONNECTOR_SWITCHES: Readonly<Record<string, () => boolean>> = {
   CONNECTOR_GOOGLE_DRIVE_ENABLED: isGoogleDriveConnectorEnabled,
   CONNECTOR_PAPERMARK_ENABLED: isPapermarkConnectorEnabled,
   CONNECTOR_CARTA_ENABLED: isCartaConnectorEnabled,
+  CONNECTOR_FUND_MOMENTUM_ENABLED: isFundMomentumConnectorEnabled,
 };
 
 /** The switches a sign-in method may name for itself, read through src/lib/connectors/flags.ts. */

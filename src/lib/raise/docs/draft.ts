@@ -15,7 +15,7 @@ import { LAYOUTS, pointsCap } from "./layouts";
 import type { Band, Trend } from "./claims";
 import { EVIDENCE_ITEMS, reachesMonths, type EvidenceRow, type MenuLine } from "./evidence";
 import { isRaiseDeckLanguagesEnabled, isRaiseNumbersEnabled } from "./flags";
-import { deckLanguage, isEnglishDeck } from "./language";
+import { deckLanguage, isEnglishDeck, sentencesOf } from "./language";
 import { languageName } from "@/lib/i18n/locale";
 import { withWritingLanguage } from "@/lib/i18n/writingLanguage";
 import { fillBlock, metricReader, type BlockRequest, type MetricDeps, type MetricReader, type NumberOptions } from "./metrics";
@@ -494,26 +494,53 @@ export type ModelSlide = z.infer<typeof ModelSlideSchema>;
 
 const MODEL_TOKEN = /\{\{\s*([^{}]*?)\s*\}\}/g;
 
+/** A capital letter no deck uses, standing for a token while text is cut into sentences: a sentence may start with a number. */
+const STAND_IN = "\u{10400}";
+
 /**
  * The model's {{b1}} tokens renamed to the blocks' ids. A token for one of the slide's own blocks
- * (`keep`, when a revise shows the model the slide as it is) stays; any other token is dropped.
+ * (`keep`, when a revise shows the model the slide as it is) stays. Any other names a number the
+ * slide doesn't have (one it never asked for, or one with no data), so its whole sentence is left
+ * out: without the number, "{{b1}} customers paying today." would say something else, or nothing.
  */
-export function renameTokens(text: string, ids: ReadonlyMap<string, string>, dropped: string[], keep: ReadonlySet<string> = new Set()): string {
-  return text
-    .replace(MODEL_TOKEN, (m, inner: string) => {
-      const own = /^(mb_[a-z0-9]{8})(?::(period))?$/.exec(inner);
-      if (own && keep.has(own[1]!)) return own[2] ? `{{${own[1]}:period}}` : `{{${own[1]}}}`;
-      const t = /^(b[1-3])(?::(period))?$/.exec(inner);
-      const id = t ? ids.get(t[1]!) : undefined;
-      if (!id) {
-        dropped.push(m);
-        return "";
-      }
-      return t![2] ? `{{${id}:period}}` : `{{${id}}}`;
-    })
+export function renameTokens(text: string, ids: ReadonlyMap<string, string>, dropped: string[], lang: string, keep: ReadonlySet<string> = new Set()): string {
+  /** Each token renamed, in order; null for one the slide has no number for. */
+  const tokens: Array<string | null> = [];
+  const marked = text.replaceAll(STAND_IN, "").replace(MODEL_TOKEN, (m, inner: string) => {
+    const own = /^(mb_[a-z0-9]{8})(?::(period))?$/.exec(inner);
+    const t = /^(b[1-3])(?::(period))?$/.exec(inner);
+    const id = own && keep.has(own[1]!) ? own[1]! : t ? ids.get(t[1]!) : undefined;
+    if (!id) dropped.push(m);
+    tokens.push(id ? `{{${id}${(own ?? t)![2] ? ":period" : ""}}}` : null);
+    return STAND_IN;
+  });
+  let next = 0;
+  const filled = (tokens.includes(null) ? sentencesOf(marked, lang) : [marked]).map((sentence) => {
+    let gap = false;
+    const out = sentence.replaceAll(STAND_IN, () => {
+      const token = tokens[next++] ?? null;
+      gap ||= token === null;
+      return token ?? "";
+    });
+    return gap ? "" : out;
+  });
+  return filled
+    .join("")
     .replace(/ {2,}/g, " ")
     .trim();
 }
+
+/** Comparison rows with their tokens renamed (`t`): a row that lost the words on one side is left out whole. */
+export function compareRows(rows: ReadonlyArray<{ left: string; right: string }>, t: (text: string) => string): Array<{ left: string; right: string }> {
+  return rows.flatMap((r) => {
+    const [left, right] = [t(r.left), t(r.right)];
+    const lost = (!left && r.left.trim()) || (!right && r.right.trim());
+    return lost || !(left || right) ? [] : [{ left, right }];
+  });
+}
+
+/** What the person is told when words were left out for a number the slide doesn't have. */
+export const gapWarning = (n: number) => `Slide ${n}: YouGrow left out a sentence, as it named a number YouGrow doesn't have.`;
 
 export interface BuildCtx {
   outline: Outline;
@@ -796,25 +823,23 @@ export async function buildSlide(m: ModelSlide, at: BuildSlide, c: BuildCtx, war
   const wanted = crowdedOut(section, c.pack, more.blocks.slice(room), blocks);
 
   const dropped: string[] = [];
-  const t = (s: string, max: number) => clip(renameTokens(s, ids, dropped), max);
+  const t = (s: string, max: number) => clip(renameTokens(s, ids, dropped, deckLanguage(c.language)), max);
   const headline = t(m.headline, L.headline);
   const points = m.points.map((p) => t(p, L.point)).filter(Boolean).slice(0, pointsCap(layout, section, c.outline.stage));
   // A deck in another language never falls back to English words: a heading left out stays empty.
   const english = isEnglishDeck(c.language);
+  const rows = layout === "compare" && m.compare ? compareRows(m.compare.rows, (cell) => t(cell, L.compareCell)).slice(0, L.compareRows) : [];
   const compare =
-    layout === "compare" && m.compare && m.compare.rows.length
+    m.compare && rows.length
       ? {
           leftTitle: clip(m.compare.leftTitle, L.compareTitle) || (english ? "Today" : ""),
           rightTitle: clip(m.compare.rightTitle, L.compareTitle) || (english ? "With us" : ""),
-          rows: m.compare.rows
-            .map((r) => ({ left: t(r.left, L.compareCell), right: t(r.right, L.compareCell) }))
-            .filter((r) => r.left || r.right)
-            .slice(0, L.compareRows),
+          rows,
         }
       : undefined;
   // The notes name their numbers as the slide does, so they show the block's figure and change with it.
   const notes = t(m.notes, L.notes);
-  if (dropped.length) warnings.push(`Slide ${n} named a number it didn't ask for, so it was left out.`);
+  if (dropped.length) warnings.push(gapWarning(n));
 
   const people = section === "team" || layout === "team" ? teamPeople(m.people, c.pack, n, warnings) : undefined;
 

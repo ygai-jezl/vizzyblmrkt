@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 
 const meter = vi.hoisted(() => ({ purposes: [] as string[] }));
@@ -8,7 +9,7 @@ vi.mock("@/lib/plans/meter", async (importOriginal) => {
 });
 
 const { deckChecks } = await import("./checks");
-const { ENGLISH_RULE, NUMBER_TELL, draftDeck, draftPrompt, numberTell, requestFor, responseSchema } = await import("./draft");
+const { ENGLISH_RULE, NUMBER_TELL, compareRows, draftDeck, draftPrompt, gapWarning, numberTell, renameTokens, requestFor, responseSchema } = await import("./draft");
 const { reviseDeck } = await import("./revise");
 const { fillBlock, metricReader } = await import("./metrics");
 const { CHANGE_WARNINGS } = await import("./words");
@@ -187,7 +188,8 @@ describe("drafting a deck", () => {
       JSON.stringify(
         answer({
           3: {
-            headline: "{{b1}} sign-ups in {{b1:period}}, and {{b9}} more",
+            headline: "{{b1}} sign-ups in {{b1:period}}",
+            points: ["Up from {{b9}} a week", "{{b1}} so far"],
             blocks: [
               { key: "b1", ref: "N1", grain: "total", weeks: 12 },
               { key: "b2", ref: "N9", grain: "total" },
@@ -201,11 +203,13 @@ describe("drafting a deck", () => {
     const traction = r.value.doc.current.slides[3]!;
     const total = traction.blocks.find((b) => b.grain === "total")!;
     expect(total).toMatchObject({ meaning: "waitlistSignups", value: 50, display: "50", source: { kind: "insights" } });
-    expect(traction.headline).toBe(`{{${total.id}}} sign-ups in {{${total.id}:period}}, and more`);
-    expect(renderText(traction.headline, traction.blocks)).toBe("50 sign-ups in 12 weeks to 26 Nov, and more");
+    expect(traction.headline).toBe(`{{${total.id}}} sign-ups in {{${total.id}:period}}`);
+    expect(renderText(traction.headline, traction.blocks)).toBe("50 sign-ups in 12 weeks to 26 Nov");
+    // A point with a number the slide doesn't have goes whole, never as "Up from a week".
+    expect(traction.points).toEqual([`{{${total.id}}} so far`]);
     // The weekly chart is always added to traction, beside what the model asked for.
     expect(traction.blocks.find((b) => b.grain === "week")!.series).toHaveLength(12);
-    expect(r.value.warnings).toEqual(expect.arrayContaining(["Slide 4 asked for a number YouGrow doesn't hold, so it was left out.", "Slide 4 named a number it didn't ask for, so it was left out."]));
+    expect(r.value.warnings).toEqual(expect.arrayContaining(["Slide 4 asked for a number YouGrow doesn't hold, so it was left out.", "Slide 4: YouGrow left out a sentence, as it named a number YouGrow doesn't have."]));
   });
 
   it("fills a number the notes name with the slide's own block, and drops one it didn't ask for", async () => {
@@ -214,7 +218,7 @@ describe("drafting a deck", () => {
         answer({
           3: {
             headline: "Shops are joining before launch",
-            notes: "We have {{b1}} sign-ups in {{ b1:period }}, before a single paid ad. Next comes {{b3}} the launch.",
+            notes: "We have {{b1}} sign-ups in {{ b1:period }}, before a single paid ad. {{b3}} people opened the page. {{b1}} is a start.",
             blocks: [{ key: "b1", ref: "N1", grain: "total", weeks: 12 }],
           },
         }),
@@ -224,12 +228,12 @@ describe("drafting a deck", () => {
     if (!r.ok) throw new Error(r.error);
     const traction = r.value.doc.current.slides[3]!;
     const total = traction.blocks.find((b) => b.grain === "total")!;
-    expect(traction.notes).toBe(`We have {{${total.id}}} sign-ups in {{${total.id}:period}}, before a single paid ad. Next comes the launch.`);
-    expect(renderText(traction.notes, traction.blocks)).toBe("We have 50 sign-ups in 12 weeks to 26 Nov, before a single paid ad. Next comes the launch.");
+    expect(traction.notes).toBe(`We have {{${total.id}}} sign-ups in {{${total.id}:period}}, before a single paid ad. {{${total.id}}} is a start.`);
+    expect(renderText(traction.notes, traction.blocks)).toBe("We have 50 sign-ups in 12 weeks to 26 Nov, before a single paid ad. 50 is a start.");
     // One of something reads as one there too.
     expect(renderText(traction.notes, [{ ...total, display: "1" }])).toContain("We have 1 sign-up in");
     expect(traction.ai?.notes).toBe(traction.notes);
-    expect(r.value.warnings).toContain("Slide 4 named a number it didn't ask for, so it was left out.");
+    expect(r.value.warnings).toContain("Slide 4: YouGrow left out a sentence, as it named a number YouGrow doesn't have.");
   });
 
   it("flags a figure the model wrote itself, and never fills it", async () => {
@@ -594,6 +598,37 @@ describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
     expect(generate).toHaveBeenCalledTimes(1);
     // Off, the slide is as S1 drafted it, with the weekly chart and its total.
     expect(off.value.doc.current.slides[3]!.blocks.map((b) => b.grain)).toEqual(["total", "week"]);
+  });
+});
+
+describe("words that name a number the slide doesn't have", () => {
+  const ids = new Map([["b1", "mb_aaaaaaaa"]]);
+  const named = (text: string, lang = "en") => {
+    const dropped: string[] = [];
+    return [renameTokens(text, ids, dropped, lang, new Set(["mb_bbbbbbbb"])), dropped.length] as const;
+  };
+
+  it("leaves the whole sentence out, and every other one as it was", () => {
+    expect(named("{{b2}} customers paying today.")).toEqual(["", 1]);
+    expect(named("We charge monthly. {{b2}} customers pay today. Tiers come next.")).toEqual(["We charge monthly. Tiers come next.", 1]);
+    expect(named("{{b2}} teams came in {{b2:period}}. {{b1}} stayed! {{ mb_bbbbbbbb:period }} was the best yet.")).toEqual(["{{mb_aaaaaaaa}} stayed! {{mb_bbbbbbbb:period}} was the best yet.", 2]);
+    // A slide block it doesn't hold is a gap too.
+    expect(named("Up to {{mb_zzzzzzzz}} a week")).toEqual(["", 1]);
+    expect(named("売上は{{b2}}です。店は増えています。", "ja")).toEqual(["店は増えています。", 1]);
+  });
+
+  it("changes nothing else about words whose numbers are all there", () => {
+    expect(named("About 3.5 days a week.  {{b1}} sign-ups, e.g. in {{b1:period}}")).toEqual(["About 3.5 days a week. {{mb_aaaaaaaa}} sign-ups, e.g. in {{mb_aaaaaaaa:period}}", 0]);
+    expect(named("No number here")).toEqual(["No number here", 0]);
+  });
+
+  it("leaves out a comparison row that lost the words on one side, and keeps one that never had any there", () => {
+    const rows = [{ left: "Counting by hand", right: "{{b2}} minutes" }, { left: "Paper lists", right: "One screen" }, { left: "Guesswork", right: "" }, { left: "", right: " " }];
+    expect(compareRows(rows, (t) => named(t)[0])).toEqual([{ left: "Paper lists", right: "One screen" }, { left: "Guesswork", right: "" }]);
+  });
+
+  it("tells the person in house style", () => {
+    expect([...dashesIn(gapWarning(8)), ...aiTellsIn(gapWarning(8))]).toEqual([]);
   });
 });
 

@@ -9,7 +9,9 @@ import {
   authorsText,
   brandForPrompt,
   clip,
+  compareRows,
   fenced,
+  gapWarning,
   needsFor,
   nounTell,
   numbersText,
@@ -23,7 +25,7 @@ import {
   type BuildCtx,
   type ModelSlide,
 } from "./draft";
-import { isEnglishDeck } from "./language";
+import { deckLanguage, isEnglishDeck } from "./language";
 import { languageName } from "@/lib/i18n/locale";
 import { withWritingLanguage } from "@/lib/i18n/writingLanguage";
 import { isConnectorMonthsEnabled } from "@/lib/connectors/flags";
@@ -241,23 +243,24 @@ export async function rewritten(s: Slide, m: ModelSlide, n: number, c: TextCtx, 
     blocks.push(f.block);
   }
   const dropped: string[] = [];
-  const t = (text: string, max: number) => clip(renameTokens(text, ids, dropped, keep), max);
+  const t = (text: string, max: number) => clip(renameTokens(text, ids, dropped, deckLanguage(c.language), keep), max);
   const headline = t(m.headline, L.headline) || s.headline;
-  const points = m.points.map((p) => t(p, L.point)).filter(Boolean).slice(0, pointsCap(s.layout, s.section, c.stage));
+  const rewrittenPoints = m.points.map((p) => t(p, L.point)).filter(Boolean).slice(0, pointsCap(s.layout, s.section, c.stage));
+  // Every point left out for a number the slide doesn't have: the slide keeps the ones it had, as its headline and notes do.
+  const points = rewrittenPoints.length || !m.points.some((p) => p.trim()) ? rewrittenPoints : s.points;
   const notes = t(m.notes, L.notes) || s.notes;
+  // As with the points, a comparison that lost every row leaves the slide's own.
+  const rows = s.layout === "compare" && m.compare ? compareRows(m.compare.rows, (cell) => t(cell, L.compareCell)).slice(0, L.compareRows) : [];
   const compare =
-    s.layout === "compare" && m.compare && m.compare.rows.length
+    m.compare && rows.length
       ? {
           leftTitle: clip(m.compare.leftTitle, L.compareTitle) || s.compare?.leftTitle || (isEnglishDeck(c.language) ? "Today" : ""),
           rightTitle: clip(m.compare.rightTitle, L.compareTitle) || s.compare?.rightTitle || (isEnglishDeck(c.language) ? "With us" : ""),
-          rows: m.compare.rows
-            .map((r) => ({ left: t(r.left, L.compareCell), right: t(r.right, L.compareCell) }))
-            .filter((r) => r.left || r.right)
-            .slice(0, L.compareRows),
+          rows,
         }
       : undefined;
   const people = (s.section === "team" || s.layout === "team") && m.people.length ? teamPeople(m.people, c.pack, n, warnings) : undefined;
-  if (dropped.length) warnings.push(`Slide ${n} named a number it didn't ask for, so it was left out.`);
+  if (dropped.length) warnings.push(gapWarning(n));
   const known = new Set(c.pack.lines.map((l) => l.id));
   const sources = [...new Set(m.sources.map((x) => x.trim()).filter((x) => known.has(x)))].slice(0, L.sources);
   return {
@@ -275,10 +278,11 @@ export async function rewritten(s: Slide, m: ModelSlide, n: number, c: TextCtx, 
 }
 
 /** Only the slide's notes again, as the model answered; the rest of the slide as it was. */
-export function withNotes(s: Slide, m: ModelSlide, c: TextCtx): Slide | null {
+export function withNotes(s: Slide, m: ModelSlide, n: number, c: TextCtx, warnings: string[]): Slide | null {
   const dropped: string[] = [];
-  const notes = clip(renameTokens(m.notes, new Map(), dropped, new Set(s.blocks.map((b) => b.id))), L.notes);
+  const notes = clip(renameTokens(m.notes, new Map(), dropped, deckLanguage(c.language), new Set(s.blocks.map((b) => b.id))), L.notes);
   if (!notes) return null;
+  if (dropped.length) warnings.push(gapWarning(n));
   return { ...s, notes, ai: { headline: s.ai?.headline ?? s.headline, points: s.ai?.points ?? s.points, notes, at: c.now.toISOString(), prompt: REVISE_PROMPT_TAG } };
 }
 

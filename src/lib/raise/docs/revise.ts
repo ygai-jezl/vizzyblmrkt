@@ -847,7 +847,7 @@ export async function reviseDeck(ctx: TenantContext, doc: RaiseDoc, input: Revis
           wrote = true;
         } else warnings.push(CHANGE_WARNINGS.notRewritten(n));
       } else {
-        const next = m ? withNotes(s, m, c) : null;
+        const next = m ? withNotes(s, m, n, c, warnings) : null;
         if (next) {
           work[n - 1] = next;
           wrote = true;

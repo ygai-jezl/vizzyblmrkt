@@ -37,7 +37,7 @@ class Refused extends Error {
 
 const isZip = (b: Buffer) => b.length >= 4 && b.readUInt32LE(0) === 0x04034b50;
 /** What a computer adds to a .zip by itself. */
-const isLitter = (path: string) => /(^|\/)(__MACOSX\/|\.DS_Store$|Thumbs\.db$|desktop\.ini$)/i.test(path);
+const isLitter = (path: string) => /(^|\/)(__MACOSX\/|\.DS_Store$|\._[^/]*$|Icon\r$|Thumbs\.db$|desktop\.ini$)/i.test(path);
 
 /** The path as a list of plain folder names and a file name, or a refusal. */
 function safePath(raw: string): string {
@@ -47,11 +47,14 @@ function safePath(raw: string): string {
   return path;
 }
 
+/** The letters past ASCII in the code page old Windows tools write names in. */
+const CP437 = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u00A0";
+
 function nameOf(bytes: Buffer): string {
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
-    return bytes.toString("latin1");
+    return Array.from(bytes, (b) => (b < 128 ? String.fromCharCode(b) : CP437[b - 128]!)).join("");
   }
 }
 
@@ -85,18 +88,20 @@ function readZip(zip: Buffer): PackedFile[] {
     const nameLength = zip.readUInt16LE(at + 28);
     const mode = zip.readUInt32LE(at + 38) >>> 16;
     const local = zip.readUInt32LE(at + 42);
-    const name = nameOf(zip.subarray(at + 46, at + 46 + nameLength));
+    // Some tools write every name from "./".
+    const name = nameOf(zip.subarray(at + 46, at + 46 + nameLength)).replace(/^(?:\.[\\/])+/, "");
     at += 46 + nameLength + zip.readUInt16LE(at + 30) + zip.readUInt16LE(at + 32);
 
     // Links, devices and the like: only plain files and folders are taken.
     const type = mode & 0xf000;
     if (type !== 0 && type !== 0x8000 && type !== 0x4000) throw new Refused("unsafe_zip");
+    if (!name && nameLength) continue;
+    if (isLitter(name)) continue;
     if (/[\\/]$/.test(name)) {
       safePath(name.slice(0, -1));
       continue;
     }
     const path = safePath(name);
-    if (isLitter(path)) continue;
     if (flags & 1) throw new Refused("locked_zip");
     if (files.length >= UNPACK_LIMITS.FILES) throw new Refused("too_many_files");
     // Two entries that land on one file would hide one of them.

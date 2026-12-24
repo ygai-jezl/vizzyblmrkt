@@ -5,10 +5,11 @@ import { handBack } from "@/lib/loops/handBack";
 import { learnedFor } from "@/lib/loops/read";
 import { aiUsage, countAction } from "@/lib/plans/meter";
 import { getTenantById } from "@/lib/tenant";
+import { takeSkillAdapt } from "@/lib/tenant/brandSkills";
 import type { TenantContext } from "@/lib/tenant/types";
 import { BRAND_SKILL_LIMITS, countWords, type BrandSkillFinding, type BrandSkillVersion } from "@/lib/types/brandSkill";
 import { withoutHidden } from "./check";
-import { checkVersion, countAdapt, getSkill, getVersion, type SkillsDeps, type SkillsResult } from "./store";
+import { checkVersion, getSkill, getVersion, type SkillsDeps, type SkillsResult } from "./store";
 
 /**
  * Ask Vizzy to adapt it: one model call that rewrites a skill so it fits what Vizzy can do here. It
@@ -51,7 +52,7 @@ export function markedLines(findings: readonly BrandSkillFinding[]): string {
 }
 
 /** The skill's text, unable to close the block it sits in. */
-const fenced = (text: string) => withoutHidden(text).replace(/<\/?\s*skill[^>]*>/gi, " ");
+const fenced = (text: string) => withoutHidden(text).replace(/<(?=\/?\s*skill)/gi, " ");
 
 export function adaptPrompt(row: BrandSkillVersion): string {
   return renderPrompt("brand.skill_adapt", {
@@ -69,9 +70,8 @@ export async function adaptSkill(ctx: TenantContext, id: string, version: number
   const [skill, row] = await Promise.all([getSkill(ctx, id, deps), getVersion(ctx, id, version, deps)]);
   if (!skill || !row) return { ok: false, status: 404, error: "not_found" };
   if (skill.newest.version !== version) return { ok: false, status: 409, error: "newer_version" };
-  const counted = await countAdapt(ctx, id, deps);
-  if (!counted.ok) return counted;
-  if (!counted.value) return { ok: false, status: 429, error: "adapts_used" };
+  const day = (deps.now?.() ?? new Date()).toISOString().slice(0, 10);
+  if (!(await takeSkillAdapt(ctx.tenantId, day, BRAND_SKILL_LIMITS.ADAPTS_A_DAY, deps.db))) return { ok: false, status: 429, error: "adapts_used" };
 
   const tenant = await getTenantById(ctx.tenantId, deps.db).catch(() => null);
   const raw = await (deps.generate ?? generateJsonWithSchema)(adaptPrompt(row), {

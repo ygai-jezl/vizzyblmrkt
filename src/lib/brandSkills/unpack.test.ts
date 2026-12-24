@@ -31,6 +31,15 @@ describe("opening what a person brings", () => {
     expect(r.outside).toBe(1);
   });
 
+  it("opens what ordinary tools make: names from ./, old Windows letters, and a Mac's own files", () => {
+    const names = (r: ReturnType<typeof unpack>) => (r.ok ? r.packages.map((p) => [p.dir, p.files.map((f) => f.path)]) : r.error);
+    expect(names(open({ "./": new Uint8Array(), "./SKILL.md": MD, "./a/b.md": MD, "Icon\r": MD, "a/._b.md": MD }))).toEqual([["", ["a/b.md"]]]);
+    const old = zip({ "SKILL.md": MD, "cafX.md": MD });
+    for (let i = old.indexOf("cafX"); i >= 0; i = old.indexOf("cafX", i + 1)) old[i + 3] = 0x82;
+    expect(names(unpack(old, "x.zip"))).toEqual([["", ["caf\u00e9.md"]]]);
+    expect(refused(open({ "SKILL.md": MD, "./../x.md": MD }))).toBe("unsafe_zip");
+  });
+
   it("refuses one with no skill", () => expect(refused(open({ "README.md": MD }))).toBe("no_skill"));
 });
 

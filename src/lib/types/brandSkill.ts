@@ -111,8 +111,8 @@ export const BrandSkillSchema = z.object({
   /** Someone who can't turn skills on saved a version that no admin has decided on yet. */
   waiting: z.boolean().default(false),
   source: z.enum(["written", "imported"]).default("written"),
-  /** Adapted drafts asked for on a day, for the brand's daily limit. */
-  adapts: z.object({ day: z.string(), n: z.number().int() }).nullable().default(null),
+  /** Someone is removing it, or its files couldn't go yet: it is off, and can only be removed. */
+  removing: z.boolean().default(false),
   createdBy: z.string().nullable().default(null),
   createdAt: z.string(),
   updatedAt: z.string(),

@@ -843,6 +843,8 @@ export const TenantSchema = z.object({
   translationsQueuedAt: z.string().nullable().optional(),
   /** Translation calls made on `day` (UTC date), for the daily cap (src/lib/i18n/translationsTick.ts). */
   translationCalls: z.object({ day: z.string(), count: z.number().int().nonnegative() }).optional(),
+  /** Skills Vizzy was asked to adapt on `day` (UTC date), for the brand's daily limit (src/lib/brandSkills/adapt.ts). */
+  skillAdapts: z.object({ day: z.string(), count: z.number().int().nonnegative() }).optional(),
   /** Voice chats AI read for the brand on `day` (UTC date), for the tick's daily cap (src/lib/voiceInsights/tick.ts, ADR-0032). */
   voiceInsightCalls: z.object({ day: z.string(), count: z.number().int().nonnegative() }).optional(),
   /** AI-extracted brand kit (from an uploaded guidelines PDF); powers on-brand generation. */

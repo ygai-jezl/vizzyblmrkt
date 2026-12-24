@@ -76,6 +76,11 @@ describe("bringing a skill in", () => {
     expect(pkg.files).toHaveLength(1);
   });
 
+  it("keeps pasted line breaks as the person wrote them, which a browser sends as Windows ones", async () => {
+    await save(form({ text: `${MD}\nThen rest.`.replace(/\n/g, "\r\n"), name: "A", description: "d" }));
+    expect(store.importSkill.mock.calls[0]![2].skillMd.bytes.toString()).toBe(`${MD}\nThen rest.`);
+  });
+
   it("refuses no pick among several, a bad job, a bad file, and too many tries", async () => {
     expect((await save(form({ file: TWO, name: "A", description: "d" }))).status).toBe(400);
     expect((await save(form({ text: MD, name: "A", description: "d", jobs: "nope" }))).status).toBe(400);

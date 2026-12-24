@@ -19,7 +19,8 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 - A person can bring a skill in as pasted text, a .md, a .zip or a .skill. It comes in off, and its version 1 exports the SKILL.md exactly as it came. Its other files are kept byte for byte in the private bucket (`EMAIL_ASSET_BUCKET`), one folder per skill, checked against their hash on the way out. A copy with no bucket still takes a SKILL.md on its own.
 - Scripts are never run, never sent to a model and never shown on a page. They leave only inside an export.
 - Plain code, not a model, marks what may not work here: tools and commands, scripts, web addresses, hidden characters and missing files. It says "may" and doesn't block. The one refusal is a skill with more to mark than the list holds, because then nobody can see it all before turning it on.
-- "Ask Vizzy to adapt it" is one model call (`skill_adapt`), at most 20 a day per brand. It gets the instructions, the marked lines and the names of the files, never what a file holds, and hands back a draft beside the original. A person saves it or doesn't.
+- Removing a skill that has files turns it off and marks it first, then takes its files, then the skill, so nobody can turn it on meanwhile and no file is left with no skill to find it by.
+- "Ask Vizzy to adapt it" is one model call (`skill_adapt`), at most 20 a day per brand, counted on the brand's record so removing a skill gives none back. It gets the instructions, the marked lines and the names of the files, never what a file holds, and hands back a draft beside the original. A person saves it or doesn't.
 
 **Consequences.** Brands can write, bring in, adapt, turn on and export skills. Vizzy doesn't read one yet: that follows in its own pull request, behind the same switch, `BRAND_SKILLS_ENABLED`.
 

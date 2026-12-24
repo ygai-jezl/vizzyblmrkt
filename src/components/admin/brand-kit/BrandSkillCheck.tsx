@@ -24,7 +24,7 @@ function says(f: BrandSkillFinding): string {
     case "tool":
       return `${at} may ask for a tool or command Vizzy doesn't have: “${f.text}”`;
     case "hidden":
-      return `${at || "“Use when”"} has characters you can't see. Vizzy is never given them: “${f.text}”`;
+      return `${at || "Its name or “Use when”"} has characters you can't see. Vizzy is never given them: “${f.text}”`;
     case "missing":
       return `${at} names a file that isn't in the skill: ${f.text}`;
     case "setting":
@@ -42,7 +42,7 @@ export function BrandSkillCheck({ look, whole, findings }: { look: BrandSkillLoo
       <p>
         <span className="font-medium">{LOOK_LABEL[look]}.</span> {LOOK_LINE[look]}
       </p>
-      {whole ? null : <p className="text-red-700 dark:text-red-300">There is more to look at than this list can show, so this skill can&rsquo;t be turned on. Make it shorter first.</p>}
+      {whole ? null : <p className="text-red-700 dark:text-red-300">There is more to look at than this list can show, so this skill can&rsquo;t be turned on. Make its instructions shorter, or import it again with fewer files.</p>}
       {lines.length ? (
         <ul className="list-disc space-y-1 pl-5 break-words">
           {lines.map((f, i) => (

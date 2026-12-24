@@ -84,11 +84,11 @@ const NO_BAGGAGE: Baggage = { header: "", files: [], fileFindings: [], filesWhol
 const baggageOf = (v: BrandSkillVersion): Baggage => ({ header: v.header, files: v.files, fileFindings: v.fileFindings, filesWhole: v.filesWhole, original: v.original });
 
 /** The check of a version's words, as the page shows it. */
-export const checkVersion = (v: Pick<BrandSkillVersion, "description" | "instructions"> & Baggage) =>
-  checkSkill({ description: v.description, instructions: v.instructions, settings: headerSettings(v.header), files: v.files, fileFindings: v.fileFindings, filesWhole: v.filesWhole });
+export const checkVersion = (v: Pick<BrandSkillVersion, "name" | "description" | "instructions"> & Baggage) =>
+  checkSkill({ name: v.name, description: v.description, instructions: v.instructions, settings: headerSettings(v.header), files: v.files, fileFindings: v.fileFindings, filesWhole: v.filesWhole });
 
 function versionFrom(words: BrandSkillWords, bag: Baggage, more: { version: number; copyOf: number | null; by: string | null; at: string }): NewVersion {
-  const check = checkVersion({ ...bag, description: words.description, instructions: words.instructions });
+  const check = checkVersion({ ...bag, name: words.name, description: words.description, instructions: words.instructions });
   return {
     ...bag,
     version: more.version,
@@ -118,7 +118,7 @@ async function startSkill(ctx: TenantContext, id: string, words: BrandSkillWords
     on: null,
     waiting: !by.admin,
     source,
-    adapts: null,
+    removing: false,
     createdBy: ctx.userId ?? null,
     createdAt: at,
     updatedAt: at,
@@ -136,10 +136,15 @@ export async function createSkill(ctx: TenantContext, words: BrandSkillWords, by
   return startSkill(ctx, newId(), words, NO_BAGGAGE, "written", by, deps);
 }
 
-/** Run `job` over `items`, a few at a time. */
+/** Run `job` over `items`, a few at a time. When one fails, the ones beside it finish first, so nothing is still being written after it throws. */
 async function each<T, R>(items: readonly T[], job: (item: T) => Promise<R>): Promise<R[]> {
   const out: R[] = [];
-  for (let i = 0; i < items.length; i += 10) out.push(...(await Promise.all(items.slice(i, i + 10).map(job))));
+  for (let i = 0; i < items.length; i += 10) {
+    for (const r of await Promise.allSettled(items.slice(i, i + 10).map(job))) {
+      if (r.status === "rejected") throw r.reason;
+      out.push(r.value);
+    }
+  }
   return out;
 }
 
@@ -172,21 +177,6 @@ export async function importSkill(
   }
 }
 
-/** Count one adapted draft against the brand's day. False when the day's are used. */
-export async function countAdapt(ctx: TenantContext, id: string, deps: SkillsDeps = {}): Promise<SkillsResult<boolean>> {
-  if (!isSkillId(id)) return NOT_FOUND;
-  const day = nowIso(deps).slice(0, 10);
-  const used = (await listSkills(ctx, deps)).reduce((n, s) => n + (s.adapts?.day === day ? s.adapts.n : 0), 0);
-  if (used >= BRAND_SKILL_LIMITS.ADAPTS_A_DAY) return { ok: true, value: false };
-  return changeBrandSkill<SkillsResult<boolean>>(
-    ctx,
-    id,
-    () => null,
-    ({ skill }) => (skill ? { result: { ok: true, value: true }, skill: { ...skill, adapts: { day, n: (skill.adapts?.day === day ? skill.adapts.n : 0) + 1 } } } : { result: NOT_FOUND }),
-    deps.db,
-  );
-}
-
 const sameWords = (a: BrandSkillWords, b: BrandSkillWords) =>
   a.name === b.name && a.description === b.description && a.instructions === b.instructions && a.jobs.join() === b.jobs.join();
 
@@ -198,6 +188,7 @@ function addNewest(skill: BrandSkill, next: NewVersion, by: { admin: boolean }):
 
 /** Why a new version can't be added to the skill as it is now, or null. */
 function blocked(skill: BrandSkill, base: number) {
+  if (skill.removing) return fail(409, "being_removed");
   if (skill.newest.version !== base) return fail(409, "newer_version");
   if (skill.newest.version >= BRAND_SKILL_LIMITS.MAX_VERSIONS) return fail(409, "too_many_versions");
   return null;
@@ -254,6 +245,7 @@ export async function turnOn(ctx: TenantContext, id: string, version: number, de
     ({ skill, version: row }) => {
       if (!skill || !row) return { result: NOT_FOUND };
       if (skill.newest.version !== version) return { result: fail(409, "newer_version") };
+      if (skill.removing) return { result: fail(409, "being_removed") };
       if (row.words > BRAND_SKILL_LIMITS.MAX_WORDS_ON) return { result: fail(409, "too_long") };
       if (!row.checked) return { result: fail(409, "not_checked") };
       const value: BrandSkill = { ...skill, on: faceOf(row), waiting: false, updatedAt: at, turnedOnAt: at, turnedOnBy: ctx.userId ?? null };
@@ -305,33 +297,38 @@ export const memberMayRemove = (skill: Pick<BrandSkill, "createdBy" | "turnedOnA
   !!userId && skill.createdBy === userId && !skill.turnedOnAt;
 
 /**
- * Remove a skill with its files and every version. The files go first: if they can't, nothing else
- * does, so a person can try again and no file is left with no skill to find it by.
+ * Remove a skill with its files and every version. One with files is first turned off and marked,
+ * so nobody can turn it on while its files go; the files go next and the skill last, so no file is
+ * left with no skill to find it by. If the files can't go, it stays marked and can be removed again.
  */
 export async function removeSkill(ctx: TenantContext, id: string, by: { admin: boolean }, deps: SkillsDeps = {}): Promise<SkillsResult<null>> {
-  const found = await getSkill(ctx, id, deps);
-  if (!found) return NOT_FOUND;
-  const may = (skill: BrandSkill) => by.admin || memberMayRemove(skill, ctx.userId);
-  if (!may(found)) return fail(403, "forbidden");
-  if (found.source === "imported") {
-    try {
-      await (deps.files ?? skillFileStore).removeAll(ctx.tenantId, id);
-    } catch (err) {
-      console.error("[brand-skills] removing files failed", id, err);
-      return fail(502, "not_removed");
-    }
+  if (!isSkillId(id)) return NOT_FOUND;
+  const step = (then: (skill: BrandSkill) => BrandSkillChange<SkillsResult<BrandSkill>>) =>
+    changeBrandSkill<SkillsResult<BrandSkill>>(
+      ctx,
+      id,
+      () => null,
+      ({ skill }) => {
+        if (!skill) return { result: NOT_FOUND };
+        if (!by.admin && !memberMayRemove(skill, ctx.userId)) return { result: fail(403, "forbidden") };
+        return then(skill);
+      },
+      deps.db,
+    );
+  const first = await step((skill) => {
+    const result = { ok: true as const, value: skill };
+    return skill.source === "imported" ? { result, skill: { ...skill, on: null, waiting: false, removing: true } } : { result, remove: true };
+  });
+  if (!first.ok) return first;
+  if (first.value.source !== "imported") return { ok: true, value: null };
+  try {
+    await (deps.files ?? skillFileStore).removeAll(ctx.tenantId, id);
+  } catch (err) {
+    console.error("[brand-skills] removing files failed", id, err);
+    return fail(502, "not_removed");
   }
-  return changeBrandSkill<SkillsResult<null>>(
-    ctx,
-    id,
-    () => null,
-    ({ skill }) => {
-      if (!skill) return { result: NOT_FOUND };
-      if (!may(skill)) return { result: fail(403, "forbidden") };
-      return { result: { ok: true, value: null }, remove: true };
-    },
-    deps.db,
-  );
+  const last = await step((skill) => ({ result: { ok: true, value: skill }, remove: true }));
+  return last.ok ? { ok: true, value: null } : last;
 }
 
 /**

@@ -26,7 +26,8 @@ async function broughtFrom(req: Request, tenantId: string): Promise<Brought> {
   const text = form?.get("text");
   if (!form || (!(file instanceof File) && typeof text !== "string")) return { response: refuse("empty", 400) };
   if (file instanceof File && file.size > UNPACK_LIMITS.PACKED) return { response: refuse("too_big", 413) };
-  const opened = file instanceof File ? unpack(Buffer.from(await file.arrayBuffer()), file.name) : unpack(Buffer.from((text as string).trim(), "utf8"), "SKILL.md");
+  // A browser sends pasted line breaks as Windows ones, which the person never wrote.
+  const opened = file instanceof File ? unpack(Buffer.from(await file.arrayBuffer()), file.name) : unpack(Buffer.from((text as string).replace(/\r\n/g, "\n").trim(), "utf8"), "SKILL.md");
   if (!opened.ok) return { response: refuse(opened.error, opened.error.startsWith("too_big") ? 413 : 400) };
   return { form, packages: opened.packages, outside: opened.outside };
 }

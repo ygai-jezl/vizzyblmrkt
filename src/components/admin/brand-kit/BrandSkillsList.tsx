@@ -9,7 +9,8 @@ const WAITING = `${CHIP} border-amber-200 bg-amber-50 text-amber-800 dark:border
 const OFF = `${CHIP} border-neutral-200 text-neutral-600 dark:border-neutral-700 dark:text-neutral-300`;
 
 /** What a skill's version line says, in words. */
-export function skillState(skill: Pick<BrandSkill, "on" | "waiting" | "newest">): string {
+export function skillState(skill: Pick<BrandSkill, "on" | "waiting" | "newest"> & Partial<Pick<BrandSkill, "removing">>): string {
+  if (skill.removing) return "Not fully removed yet. Remove it again";
   const { on, newest } = skill;
   if (on && on.version === newest.version) return `Version ${on.version} is on`;
   if (on) return skill.waiting ? `Version ${on.version} is on. Version ${newest.version} is waiting for an admin` : `Version ${on.version} is on. Version ${newest.version} is a draft`;

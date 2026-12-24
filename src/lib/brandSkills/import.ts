@@ -59,7 +59,10 @@ export function readPackage(pkg: SkillPackage): BroughtResult {
   const paths = new Set(["SKILL.md", ...files.map((f) => f.path)]);
   const kindOf = new Map(files.map((f) => [f.path, f.kind]));
   // Only files Vizzy could be shown are read for marks; the rest are named, never opened.
-  const found = pkg.files.filter((f) => kindOf.get(f.path) === "text").flatMap((f) => findingsIn(textOf(f.bytes) ?? "", f.path, paths));
+  const found = pkg.files.filter((f) => kindOf.get(f.path) === "text").reduce<BrandSkillFinding[]>((all, f) => {
+    if (all.length <= MAX_FINDINGS) all.push(...findingsIn(textOf(f.bytes) ?? "", f.path, paths, MAX_FINDINGS - all.length));
+    return all;
+  }, []);
   const fileFindings = found.slice(0, MAX_FINDINGS);
   const filesWhole = found.length <= MAX_FINDINGS;
   return {

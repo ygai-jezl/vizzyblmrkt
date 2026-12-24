@@ -308,7 +308,11 @@ describe("/api/agent/connectors/suggestions", () => {
   const ask = (body?: unknown) =>
     suggestions.POST(new Request("http://localhost/api/agent/connectors/suggestions", { method: "POST", headers: { "x-canvas-context": "tok", "content-type": "application/json" }, ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }) }));
 
+  // seedSuggestion makes its suggestions on 23 Nov and they run out 30 days later, while the route
+  // reads the clock itself: it reads an hour after they were made, so the test doesn't age out.
   beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-23T11:00:00.000Z"));
     vi.stubEnv("CONNECTORS_COLLECT_ENABLED", "true");
     vi.stubEnv("CONNECTOR_SIGNALS_ENABLED", "true");
     const { seedSearchConsole, seedSuggestion } = await import("@/lib/connectors/testing/signals");
@@ -319,6 +323,7 @@ describe("/api/agent/connectors/suggestions", () => {
     await seedSuggestion(A, db, MEMBERS_ONLY, "rising", { account: "sc-domain:shop.fernhill.example" });
     await seedSuggestion(B, db, SC, "rising");
   });
+  afterEach(() => void vi.useRealTimers());
 
   it("is unavailable while signals are off, whatever Vizzy's other switches say", async () => {
     vi.stubEnv("CONNECTOR_SIGNALS_ENABLED", "false");

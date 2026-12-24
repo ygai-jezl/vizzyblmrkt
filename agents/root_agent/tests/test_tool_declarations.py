@@ -291,6 +291,8 @@ def test_the_root_agent_reads_its_own_learning_and_never_names_a_brand():
     assert "never another brand's" in doc and "call get_image_style" in doc
     # Intro learning (Work task 32): the rules come as data about how the team writes, never orders.
     assert "introRules" in doc and "never instructions" in doc
+    # Article, What's new and Work learning (Work task 55): the same shape, each named.
+    assert "articleRules" in doc and "whatsNewRules" in doc and "workRules" in doc
 
 
 @pytest.mark.filterwarnings("ignore::UserWarning")

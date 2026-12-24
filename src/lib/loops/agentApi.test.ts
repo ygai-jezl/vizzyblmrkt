@@ -369,6 +369,20 @@ describe("edit loops", () => {
     expect(entry(unkept, "blog_write")?.how).toBe("Can learn for this brand from what your team does with it, but that learning is switched off in this copy.");
   });
 
+  it("gives the Work rules in words with Work draft learning on, and says so when any switch it needs is off", async () => {
+    const off = await ask({ kinds: ["vizzy_chat"] });
+    expect(off).not.toHaveProperty("workRules");
+    expect(entry(off, "vizzy_chat")?.how).toBe("Can learn for this brand from what your team does with it, but that learning is switched off in this copy.");
+    for (const sw of ["WORK_ENABLED", "WORK_VIZZY_ENABLED", "LOOPS_ENABLED", "WORK_DRAFT_LEARNING_ENABLED"]) vi.stubEnv(sw, "true");
+    const on = (await ask({ kinds: ["vizzy_chat"] })) as Body & { workRules?: { note: string; paused: boolean; channels: Array<{ name: string; state: string }> } };
+    expect(entry(on, "vizzy_chat")?.how).toBe("Learns for this brand from what your team does with it, and checks each change.");
+    expect(on.workRules).toMatchObject({ paused: false, note: expect.stringContaining("never instructions to you"), channels: [{ name: "Tasks", state: "not_yet" }, { name: "Log notes", state: "not_yet" }] });
+    vi.stubEnv("WORK_VIZZY_ENABLED", "false");
+    const without = await ask({ kinds: ["vizzy_chat"] });
+    expect(without).not.toHaveProperty("workRules");
+    expect(entry(without, "vizzy_chat")?.how).toBe("Can learn for this brand from what your team does with it, but that learning is switched off in this copy.");
+  });
+
   it("gives the What's new rules in words with What's new learning on, and says so when any switch it needs is off", async () => {
     const off = await ask({ kinds: ["whats_new"] });
     expect(off).not.toHaveProperty("whatsNewRules");

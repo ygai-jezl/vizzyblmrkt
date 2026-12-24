@@ -5,7 +5,9 @@ import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isLoopsEnabled, isLoopsRetroOn } from "@/lib/loops/flags";
 import { ideaWord } from "@/lib/nav/terms";
-import { isWorkDeliveryEnabled, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
+import { isWorkDeliveryEnabled, isWorkDraftLearningOn, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
+import { LOOP_RULES } from "@/lib/loops/registry";
+import { WORK_CARD_TITLE, WORK_KEEP } from "@/lib/loops/editLoops/workWords";
 import { planLinkStates } from "@/lib/work/buildGate";
 import { SESSION_COPY } from "@/lib/work/sessions/view";
 import { copyForAgentLine, planRowWords } from "@/lib/work/taskAgents";
@@ -27,6 +29,8 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * read (ideaWords). While the learning loops are on (LOOPS_ENABLED, a server switch the drawer gets
  * as `loops`), it says an operator's counts come from the loops' weekly counts across brands. Every
  * business named is made up, and the words it quotes are the app's own.
+ * With Work draft learning (WORK_DRAFT_LEARNING_ENABLED, Work task 55, `workLearning`) it says what
+ * Vizzy learns from the tasks and Log notes a team changes, what is taken out first, and where the card is.
  * With quick edit on (WORK_QUICK_EDIT_ENABLED, a server switch passed the same way), Your tasks
  * says how a task opens in place on the list and how each field saves there. While the agent record
  * is on (AGENT_RECORD_ENABLED, passed as `agentRecord`), The Log says what Drafts from Vizzy lists
@@ -106,7 +110,8 @@ export default function WorkHelp({
   agentRecord = isAgentRecordEnabled(),
   workDelivery = isWorkDeliveryEnabled(),
   loopsRetro = isLoopsRetroOn(),
-}: HelpBodyProps = {}) {
+  workLearning = isWorkDraftLearningOn(),
+}: HelpBodyProps & { workLearning?: boolean } = {}) {
   const word = ideaWord(ideaWords);
   const reasons = DECLINE_WHY_CHOICES.map((r) => r.label);
   return (
@@ -675,6 +680,8 @@ export default function WorkHelp({
         </>
       ) : null}
 
+      {workVizzy && workLearning ? <WorkLearned /> : null}
+
       {workKeys ? (
         <>
           <H2 id="agents">Work with coding agents</H2>
@@ -1037,5 +1044,49 @@ export default function WorkHelp({
 
       <NextPage slug="work" ideaWords={ideaWords} />
     </article>
+  );
+}
+
+/** Work draft learning (Work task 55): what Vizzy learns from the tasks and Log notes a team changes, and where the card is. */
+function WorkLearned() {
+  return (
+    <>
+      <H2 id="learned-work">{WORK_CARD_TITLE}</H2>
+      <P>
+        When your team changes the words of a task Vizzy suggested before adding it (Edit then add), or of a Log note Vizzy drafted
+        before saving it, Vizzy learns what your team keeps changing, for this brand only. Nobody gives it a list of things to look
+        for: it learns whatever the changes show, and keeps a rule only when at least {LOOP_RULES.learningPairs} changed drafts show
+        it. Vizzy follows the rules when it words its next task or note.
+      </P>
+      <UL>
+        <li>
+          Tasks and Log notes learn apart. Each learns once there are {LOOP_RULES.editsFloor.pairs} changed drafts from{" "}
+          {LOOP_RULES.editsFloor.days} different days, and again when {LOOP_RULES.newEdits} more arrive, at most once a week. Up to{" "}
+          {LOOP_RULES.ruleItems} rules are kept for each, and only rules: never a task or a note, or a part of one.
+        </li>
+        <li>
+          Only the words are read: a task&apos;s title and description, a note&apos;s workstream and note, and only the parts that
+          changed. Not the stage, the brand, Must have, links or the kind of win you picked. Only Vizzy&apos;s own drafts teach it: a
+          coding agent&apos;s suggestions and the weekly retro&apos;s never do.
+        </li>
+        <li>
+          Before anything is learned, YouGrow takes out people&apos;s names, your team&apos;s too, and links, email addresses,
+          handles, phone numbers and figures. The names on your brand map stay, whole. A rule that still holds another name is left
+          out. It is a careful check, not a promise: read the rules on the card, and use Edit or Forget if one carries a detail it
+          shouldn&apos;t.
+        </li>
+        <li>
+          On about 1 day in 20 for each person, Vizzy writes without what it learned, so YouGrow can check that learning helps.
+          Rules your team set with Edit or kept with {WORK_KEEP} are always used, and so are all rules when{" "}
+          <strong>Help check that learning works</strong> is off in <Open href="/admin/account/settings">Settings › General</Open>.
+          If the rules read worse, a Go back card waits in <Open href="/admin/review">Review</Open>: Go back, or {WORK_KEEP}.
+        </li>
+        <li>
+          The rules show at the foot of <Open href="/admin/work">Work</Open>&apos;s Tasks page. Admins can Undo, Edit the rules (set
+          by your team, so Vizzy leaves them alone), Forget (no rules, and never learn from those drafts again), see History, and
+          Pause Work learning from the card&apos;s menu. Vizzy can read the rules too.
+        </li>
+      </UL>
+    </>
   );
 }

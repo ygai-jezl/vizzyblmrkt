@@ -265,3 +265,16 @@ export async function learnedFor(ctx: TenantContext, kind: LoopKind, opts: Learn
     stamp: stampOf(base, use.scope, use.pointer.v, "learned", { item: use.look.id, look: use.look.text }),
   };
 }
+
+/**
+ * The stamp of a draft an edit loop's rules never reached (Work task 55): a Work draft whose chat
+ * brought no stamp back from get_work, so Vizzy wrote it without rules. Arm none at version 0, the
+ * version that never holds rules, so it joins no check but the first version's before side, which
+ * is drafts written with nothing learned; never the before side of a version after one with rules.
+ * With LOOPS_ENABLED off, `{ unstamped: "loops_off" }`. An image kind gets notLearningStamp.
+ */
+export function notReachedStamp(kind: LoopKind, opts: Pick<LearnedForOptions, "scope" | "promptId" | "by" | "root"> = {}, deps: Pick<LearnedForDeps, "now"> = {}): Made {
+  if (isImageKind(kind)) return notLearningStamp(kind, opts, deps);
+  if (!isLoopsEnabled()) return { unstamped: "loops_off" };
+  return stampOf(baseOf(kind, opts, deps), opts.scope ?? kind, 0, "none");
+}

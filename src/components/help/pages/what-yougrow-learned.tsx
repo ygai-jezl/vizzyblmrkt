@@ -18,6 +18,7 @@ import { isLoopsEnabled, isLoopsRetroOn } from "@/lib/loops/flags";
 import { isIntroLearningOn } from "@/lib/raise/said/flags";
 import { isArticleLearningOn } from "@/lib/content/create/flags";
 import { isWhatsNewLearningOn } from "@/lib/whatsNew/flags";
+import { isWorkDraftLearningOn } from "@/lib/work/flags";
 import { isAiDraftsKeptEnabled } from "@/lib/aiDrafts/flags";
 import { DRAFT_PAIRS_KEPT } from "@/lib/types/aiDraft";
 import { isImageStyleVersionsOn } from "@/lib/content/imageStyle/flags";
@@ -50,7 +51,8 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * task 56, `draftsKept`), both layouts say which drafts are kept beside the team's version and how.
  * With article learning (BLOG_EDITS_LEARNING_ENABLED, Work task 55, `articleLearning`), both point
  * to Your brand's section on what is learned from changed articles, and with What's new learning
- * (WHATS_NEW_LEARNING_ENABLED, `whatsNewLearning`) to What's new from pull requests' section.
+ * (WHATS_NEW_LEARNING_ENABLED, `whatsNewLearning`) to What's new from pull requests' section, and
+ * with Work draft learning (WORK_DRAFT_LEARNING_ENABLED, `workLearning`) to Work's section.
  */
 
 /** Where it is kept's line while Vizzy's weekly counts are on (VIZZY_TRACE_ENABLED). */
@@ -72,8 +74,9 @@ export default function WhatYouGrowLearnedHelp({
   introLearning = isIntroLearningOn(),
   articleLearning = isArticleLearningOn(),
   whatsNewLearning = isWhatsNewLearningOn(),
+  workLearning = isWorkDraftLearningOn(),
   draftsKept = isAiDraftsKeptEnabled(),
-}: HelpBodyProps & { introLearning?: boolean; articleLearning?: boolean; whatsNewLearning?: boolean; draftsKept?: boolean } = {}) {
+}: HelpBodyProps & { introLearning?: boolean; articleLearning?: boolean; whatsNewLearning?: boolean; workLearning?: boolean; draftsKept?: boolean } = {}) {
   if (!imageVersions && loops)
     return (
       <CountsOnly
@@ -83,6 +86,7 @@ export default function WhatYouGrowLearnedHelp({
         introLearning={introLearning}
         articleLearning={articleLearning}
         whatsNewLearning={whatsNewLearning}
+        workLearning={workLearning}
         draftsKept={draftsKept}
       />
     );
@@ -234,6 +238,7 @@ export default function WhatYouGrowLearnedHelp({
       {introLearning ? <IntrosLearned /> : null}
       {articleLearning ? <ArticlesLearned /> : null}
       {whatsNewLearning ? <WhatsNewLearned /> : null}
+      {workLearning ? <WorkLearned /> : null}
       {draftsKept ? <DraftsKept /> : null}
 
       <H2 id="where-it-is-kept">Where it is kept</H2>
@@ -382,6 +387,22 @@ function WhatsNewLearned() {
   );
 }
 
+/** Work draft learning (Work task 55): a short pointer to its own section on Work. */
+function WorkLearned() {
+  return (
+    <>
+      <H2 id="work">Work drafts you change</H2>
+      <P>
+        Vizzy also learns rules for the tasks it suggests and the Log notes it drafts in Work from what your team keeps changing in
+        them before adding or saving them, reading only the words that changed, with people&apos;s names, links and figures taken out
+        first. It looks for nothing in particular, and keeps a rule only when at least {LOOP_RULES.learningPairs} changed drafts show
+        it. The rules show at the foot of <Open href="/admin/work">Work</Open>&apos;s Tasks page, with the same Undo, Forget, Pause
+        and check as image looks. See <Open href="/help/work#learned-work">Work</Open>.
+      </P>
+    </>
+  );
+}
+
 /** Drafts kept (Work task 56): which AI drafts are kept beside the version the team used, and what is noted. */
 function DraftsKept() {
   return (
@@ -425,6 +446,7 @@ function CountsOnly({
   introLearning,
   articleLearning,
   whatsNewLearning,
+  workLearning,
   draftsKept,
 }: {
   vizzyTrace: boolean;
@@ -433,6 +455,7 @@ function CountsOnly({
   introLearning: boolean;
   articleLearning: boolean;
   whatsNewLearning: boolean;
+  workLearning: boolean;
   draftsKept: boolean;
 }) {
   return (
@@ -447,6 +470,7 @@ function CountsOnly({
       {introLearning ? <IntrosLearned /> : null}
       {articleLearning ? <ArticlesLearned /> : null}
       {whatsNewLearning ? <WhatsNewLearned /> : null}
+      {workLearning ? <WorkLearned /> : null}
       {draftsKept ? <DraftsKept /> : null}
       {vizzyTrace || stampInputs ? (
         <>

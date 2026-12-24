@@ -88,6 +88,7 @@ import { REVIEW_ORDER, REVIEW_SECTIONS } from "@/lib/review/summary";
 import { LOOP_RULES } from "@/lib/loops/registry";
 import { ARTICLE_CARD_TITLE, ARTICLE_KEEP } from "@/lib/loops/editLoops/articleWords";
 import { WHATS_NEW_CARD_TITLE, WHATS_NEW_KEEP } from "@/lib/loops/editLoops/whatsNewWords";
+import { WORK_CARD_TITLE, WORK_KEEP } from "@/lib/loops/editLoops/workWords";
 import { RETRO_HELP_HREF } from "@/lib/loops/retro/words";
 import { WHATS_NEW_HELP_A_DAY, WHATS_NEW_HELP_CREDITS, WHATS_NEW_HELP_FRESH_DAYS, WHATS_NEW_HELP_SORTED } from "@/components/help/pages/whats-new-from-pull-requests";
 import { SECTION_FRESH_DAYS } from "@/lib/whatsNew/newsletter";
@@ -2214,6 +2215,47 @@ describe("What's new lines you change (WHATS_NEW_LEARNING_ENABLED)", () => {
       expect(on).toContain("It looks for nothing in particular");
       plain(on);
       expect(md("what-yougrow-learned", { ...layout, whatsNewLearning: false })).not.toContain("What's new lines you change");
+    }
+  });
+});
+
+describe("Work drafts you change (WORK_DRAFT_LEARNING_ENABLED)", () => {
+  const md = (slug: string, props: Record<string, boolean>) => docToMarkdown(HELP_BODIES[slug]!(props as HelpBodyProps), "https://app.example.com");
+  const section = (text: string, heading: string) => {
+    const from = text.indexOf(`## ${heading}`);
+    if (from === -1) return "";
+    const next = text.indexOf("\n## ", from + 3);
+    return text.slice(from, next === -1 ? undefined : next);
+  };
+  const plain = (text: string) => {
+    for (const line of text.split("\n")) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+  };
+
+  it("says on Work what is learned from changed tasks and notes, where the card is, and that nothing is looked for, only with Vizzy's Work tools and the switch on", () => {
+    const on = section(md("work", { workVizzy: true, workLearning: true }), WORK_CARD_TITLE);
+    expect(on).toContain("Nobody gives it a list of things to look for");
+    expect(on).toContain(`at least ${LOOP_RULES.learningPairs} changed drafts`);
+    expect(on).toContain("Only the words are read");
+    expect(on).toContain("a coding agent's suggestions and the weekly retro's never do");
+    expect(on).toContain("your team's too");
+    expect(on).toContain("The names on your brand map stay");
+    expect(on).toContain("/admin/work");
+    expect(on).toContain(WORK_KEEP);
+    plain(on);
+    expect(md("work", { workVizzy: true, workLearning: false })).not.toContain(WORK_CARD_TITLE);
+    expect(md("work", { workVizzy: false, workLearning: true })).not.toContain(WORK_CARD_TITLE);
+  });
+
+  it("points to it from What YouGrow learned, in both layouts, only with the switch on", () => {
+    for (const layout of [{ loops: true, imageVersions: true }, { loops: true, imageVersions: false }]) {
+      const on = section(md("what-yougrow-learned", { ...layout, workLearning: true }), "Work drafts you change");
+      expect(on, JSON.stringify(layout)).toContain("/help/work");
+      expect(on).toContain("It looks for nothing in particular");
+      plain(on);
+      expect(md("what-yougrow-learned", { ...layout, workLearning: false })).not.toContain("Work drafts you change");
     }
   });
 });

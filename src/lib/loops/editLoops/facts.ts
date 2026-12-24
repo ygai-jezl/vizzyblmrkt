@@ -1,6 +1,6 @@
 import { RAISE_KIT_HREF } from "@/lib/raise/docs/paths";
 import { BRAND_KIT_VOICE_ROUTE } from "@/lib/content/brandKit";
-import { ARTICLE_SCOPES, INTRO_SCOPES, LOOP_RULES, WHATS_NEW_SCOPES, type LoopKind } from "../registry";
+import { ARTICLE_SCOPES, INTRO_SCOPES, LOOP_RULES, WHATS_NEW_SCOPES, WORK_SCOPES, type LoopKind } from "../registry";
 
 /**
  * The edit loops (Work task 55): each place where a person changes what YouGrow drafted before
@@ -11,7 +11,7 @@ import { ARTICLE_SCOPES, INTRO_SCOPES, LOOP_RULES, WHATS_NEW_SCOPES, type LoopKi
  */
 
 /** An edit loop's name: its version rows' `loop`, and its pause key on the brand's pointers. */
-export type EditLoopKey = "intro" | "article" | "whats_new";
+export type EditLoopKey = "intro" | "article" | "whats_new" | "work";
 
 export interface EditLoopLimits {
   /** At most this many learnings a version holds, and a prompt gets. */
@@ -38,7 +38,7 @@ export interface EditLoopFacts {
   drafts: string;
   /** And one of them ("intro"). */
   draft: string;
-  /** What a draft nobody used is, for the guard's words: "unsent" for an intro, "unapproved" for an article or a What's new draft. */
+  /** What a draft nobody used is, for the guard's words: "unsent" for an intro, "unapproved" for an article or a What's new draft, "unanswered" for Vizzy's Work drafts. */
   unused: string;
 }
 
@@ -87,8 +87,26 @@ export const WHATS_NEW_FACTS: EditLoopFacts = {
   unused: "unapproved",
 };
 
+/**
+ * Vizzy's Work drafts (Work task 55): the tasks Vizzy suggested that the team changed before adding
+ * them, and the Log notes it drafted that they changed before saving them, each scope on its own.
+ * Only Vizzy's: a coding agent's suggestions never teach it. Its learnings show on Work.
+ */
+export const WORK_FACTS: EditLoopFacts = {
+  loop: "work",
+  kind: "vizzy_chat",
+  scopes: WORK_SCOPES,
+  limits: { items: LOOP_RULES.ruleItems, chars: LOOP_RULES.ruleChars, tokens: LOOP_RULES.ruleTokens },
+  href: "/admin/work#learned-work",
+  scopeName: (scope) => (scope === "work_log" ? "Log notes" : "Tasks"),
+  label: (scope) => (scope === "work_log" ? "Log notes" : "Task suggestions"),
+  drafts: "Work suggestions and notes",
+  draft: "Work suggestion or note",
+  unused: "unanswered",
+};
+
 /** Every edit loop, in the order screens list them. */
-export const EDIT_LOOP_FACTS: readonly EditLoopFacts[] = [INTRO_FACTS, ARTICLE_FACTS, WHATS_NEW_FACTS];
+export const EDIT_LOOP_FACTS: readonly EditLoopFacts[] = [INTRO_FACTS, ARTICLE_FACTS, WHATS_NEW_FACTS, WORK_FACTS];
 
 /** The edit loop a scope belongs to, or null. */
 export function editFactsOfScope(scope: unknown): EditLoopFacts | null {

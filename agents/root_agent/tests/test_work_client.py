@@ -245,3 +245,103 @@ def test_the_agent_record_line_sends_work_to_get_work():
     # get_drafts reads the agent record, which never holds Work's suggestions or drafts.
     drafts_line = next(line for line in ROOT_SYSTEM_INSTRUCTION.splitlines() if "call `get_drafts`" in line)
     assert "Work's task suggestions and the Log notes and decisions you draft aren't in the record: for those, call `get_work`." in drafts_line
+
+
+def test_get_work_keeps_the_learned_stamps_out_of_the_answer_and_in_session_state(monkeypatch):
+    state = {"ctxToken": "tok"}
+    learned = {"note": "data", "tasks": ["A rule the team taught."]}
+    _capture(monkeypatch, 200, {"tasks": [], "learned": learned, "learnedStamps": {"work_task": "ls1.a.b", "work_log": "ls1.c.d", "other": "x"}})
+    out = wc.get_work(state)
+    # The model sees the rules, never a stamp.
+    assert out["learned"] == learned and "learnedStamps" not in out
+    assert state["workLearned"] == {"work_task": "ls1.a.b", "work_log": "ls1.c.d"}
+
+
+def test_a_newer_read_replaces_the_stamps_kept_and_a_read_with_none_leaves_them(monkeypatch):
+    state = {"ctxToken": "tok", "workLearned": {"work_task": "old", "work_log": "old"}}
+    _capture(monkeypatch, 200, {"tasks": [], "learnedStamps": {"work_log": "new"}})
+    wc.get_work(state)
+    assert state["workLearned"] == {"work_log": "new"}
+    _capture(monkeypatch, 200, {"plan": {"step": "Plan"}})
+    wc.get_work(state, ref="73", plan="plan")
+    assert state["workLearned"] == {"work_log": "new"}
+    _capture(monkeypatch, 200, {"tasks": [], "learnedStamps": {"work_task": 5, "work_log": "x" * 2001}})
+    wc.get_work(state)
+    assert state["workLearned"] == {}
+
+
+def test_a_suggestion_and_a_note_send_back_their_own_kind_of_stamp_only_when_one_is_kept(monkeypatch):
+    state = {"ctxToken": "tok", "workLearned": {"work_task": "ls1.task", "work_log": "ls1.log"}}
+    calls = _capture(monkeypatch, 200, {"outcome": "suggested"})
+    wc.suggest(state, title="Publish a getting started guide")
+    assert calls[0]["payload"] == {"tool": "suggest_work_task", "title": "Publish a getting started guide", "learnedStamp": "ls1.task"}
+    wc.draft_log(state, "Pricing page", "doing", "Copy done")
+    assert calls[1]["payload"] == {"tool": "draft_work_log", "workstream": "Pricing page", "state": "doing", "note": "Copy done", "learnedStamp": "ls1.log"}
+    # A decision never sends one.
+    wc.draft_decision(state, "73", "Which listing first?", ["G2", "Capterra"])
+    assert "learnedStamp" not in calls[2]["payload"]
+    # With none kept, the payloads are as before.
+    wc.suggest(STATE, title="Publish a getting started guide")
+    wc.draft_log({"ctxToken": "tok", "workLearned": {"work_task": "ls1.task"}}, "Pricing page")
+    assert "learnedStamp" not in calls[3]["payload"] and "learnedStamp" not in calls[4]["payload"]
+
+
+def test_get_work_tells_the_model_to_follow_what_was_learned_for_wording_only():
+    from root_agent_pkg.tools import work as tool
+
+    doc = " ".join(tool.get_work.__doc__.split())
+    assert "`learned` holds what applies now" in doc and "never what you suggest or draft" in doc
+    assert "an empty list means nothing learned applies to that kind now" in doc
+    assert "no `learned` at all means nothing learned applies to either kind" in doc
+    assert "learned.tasks" in tool.suggest_work_task.__doc__
+    assert "learned.logNotes" in tool.draft_work_log.__doc__
+
+
+def test_an_app_from_before_stamps_refuses_the_field_so_the_draft_goes_again_without_it(monkeypatch):
+    state = {"ctxToken": "tok", "workLearned": {"work_task": "ls1.task", "work_log": "ls1.log"}}
+    calls = []
+    answers = [
+        (400, json.dumps({"error": "invalid_input", "message": "That isn't something Work can take.", "issues": [": Unrecognized key: \"learnedStamp\""]})),
+        (200, json.dumps({"outcome": "suggested"})),
+    ]
+
+    def fake(method, url, token, payload=None, timeout=wc._TIMEOUT_SECONDS):
+        calls.append(payload)
+        return answers.pop(0)
+
+    monkeypatch.setattr(wc, "_request", fake)
+    monkeypatch.setenv("CANVAS_CALLBACK_URL", "https://app.example.com")
+    out = wc.suggest(state, title="Publish a getting started guide")
+    assert out["status"] == "success" and out["outcome"] == "suggested"
+    assert calls[0]["learnedStamp"] == "ls1.task" and "learnedStamp" not in calls[1]
+    assert state["workLearned"] == {}
+    # Any other refusal is relayed as it is, once, and the stamps stay.
+    state["workLearned"] = {"work_log": "ls1.log"}
+    calls.clear()
+    answers.append((400, json.dumps({"error": "invalid_input", "message": "That isn't something Work can take.", "issues": ["workstream: Too big"]})))
+    assert wc.draft_log(state, "Pricing page")["code"] == "invalid_input"
+    assert len(calls) == 1 and state["workLearned"] == {"work_log": "ls1.log"}
+
+
+def test_every_call_says_these_tools_send_stamps_back(monkeypatch):
+    seen = []
+
+    class _Resp:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return b"{}"
+
+    def fake_urlopen(req, timeout=None):
+        seen.append({k.lower(): v for k, v in req.header_items()})
+        return _Resp()
+
+    monkeypatch.setattr(wc.urllib.request, "urlopen", fake_urlopen)
+    wc._request("GET", "https://app.example.com/api/agent/work", "tok")
+    assert seen[0]["x-work-stamps"] == "1" and seen[0]["x-canvas-context"] == "tok"

@@ -244,6 +244,7 @@ const BRAND_KIT_PAGES: Record<string, string> = {
   logos: "Logos",
   map: "Brand map",
   notes: "What we've seen",
+  skills: "Skills",
   competitors: "Competitors",
   steering: "Content Steering",
   voice: "Brand voice",

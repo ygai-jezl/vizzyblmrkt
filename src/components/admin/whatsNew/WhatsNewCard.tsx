@@ -191,7 +191,9 @@ export function WhatsNewCard({
                     </Button>
                   </div>
                 ) : (
-                  <Button onClick={() => setEdits(draft.lines.map((l) => ({ id: l.id, title: l.title, text: l.text })))}>{W.edit}</Button>
+                  <Button disabled={busy !== null} onClick={() => setEdits(draft.lines.map((l) => ({ id: l.id, title: l.title, text: l.text })))}>
+                    {W.edit}
+                  </Button>
                 )
               ) : null}
             </div>
@@ -271,6 +273,7 @@ export function WhatsNewCard({
                   key={p.key}
                   pull={p}
                   editable={open && canEdit}
+                  busy={busy !== null}
                   checked={ticks[p.key] ? ticks[p.key] === "in" : p.written}
                   kind={kinds[p.key] ?? p.kind}
                   onTick={(on) => setTicks(withTick(ticks, p, on))}
@@ -316,7 +319,7 @@ export function WhatsNewCard({
  * Approve, held back while line edits aren't saved, and while ticks or kinds wait for Draft again:
  * the section was written without them, so approving it would drop them.
  */
-export function ApproveButton({ busy, empty, editing, waiting, whyId, onApprove }: { busy: boolean; empty: boolean; editing: boolean; waiting: boolean; whyId: string; onApprove: () => void }) {
+function ApproveButton({ busy, empty, editing, waiting, whyId, onApprove }: { busy: boolean; empty: boolean; editing: boolean; waiting: boolean; whyId: string; onApprove: () => void }) {
   return (
     <Button tone="primary" disabled={busy || empty || editing || waiting} aria-describedby={waiting ? whyId : undefined} onClick={onApprove}>
       {W.approve}
@@ -325,7 +328,7 @@ export function ApproveButton({ busy, empty, editing, waiting, whyId, onApprove 
 }
 
 /** Why Approve is held back while ticks or kinds wait, said as it happens. */
-export function ChoicesWait({ id, waiting }: { id: string; waiting: boolean }) {
+function ChoicesWait({ id, waiting }: { id: string; waiting: boolean }) {
   return (
     <p id={id} role="status" className={waiting ? "text-xs text-amber-700 dark:text-amber-400" : "sr-only"}>
       {waiting ? W.approveWaits : ""}
@@ -358,9 +361,11 @@ function LeftNotes({ draft }: { draft: WhatsNewDraft }) {
   );
 }
 
+/** One pull request on the card. Held while a draft is being written or approved (`busy`): a tick made then would be in neither. */
 function PullRow({
   pull,
   editable,
+  busy,
   checked,
   kind,
   onTick,
@@ -368,6 +373,7 @@ function PullRow({
 }: {
   pull: WhatsNewDraftPull;
   editable: boolean;
+  busy: boolean;
   checked: boolean;
   kind: WhatsNewKind;
   onTick: (on: boolean) => void;
@@ -376,7 +382,7 @@ function PullRow({
   const reason = pull.reason ? W.reasons[pull.reason] : null;
   return (
     <li className="flex items-start gap-2">
-      <input type="checkbox" className="mt-1" disabled={!editable} checked={checked} onChange={(e) => onTick(e.target.checked)} aria-label={W.tickLabel(pull.title)} />
+      <input type="checkbox" className="mt-1" disabled={!editable || busy} checked={checked} onChange={(e) => onTick(e.target.checked)} aria-label={W.tickLabel(pull.title)} />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <a className="truncate font-medium underline-offset-2 hover:underline" href={pull.url} target="_blank" rel="noreferrer">
@@ -386,7 +392,7 @@ function PullRow({
             {pull.repo}#{pull.number}
           </span>
           {editable ? (
-            <select className="rounded border border-neutral-300 bg-transparent px-1 py-0.5 text-xs dark:border-neutral-700" value={kind} onChange={(e) => onKind(e.target.value as WhatsNewKind)}>
+            <select className="rounded border border-neutral-300 bg-transparent px-1 py-0.5 text-xs dark:border-neutral-700" disabled={busy} value={kind} onChange={(e) => onKind(e.target.value as WhatsNewKind)}>
               {WHATS_NEW_KINDS.map((k) => (
                 <option key={k} value={k}>
                   {W.kinds[k]}

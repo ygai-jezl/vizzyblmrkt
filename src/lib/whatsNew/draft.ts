@@ -130,6 +130,7 @@ export async function draftWhatsNew(ctx: TenantContext, input: DraftInput, deps:
   const kinds = input.kinds ?? {};
   const asked = (p: ReadPull) => ticks[keyOf(p)] === "in" || !!kinds[keyOf(p)];
   const past = unsorted.slice(MAX_CANDIDATES);
+  const pastKeys = new Set(past.map(keyOf));
   const overflow = past.filter((p) => !asked(p));
   const toRead = [...unsorted.slice(0, MAX_CANDIDATES), ...past.filter(asked), ...presorted];
   const cands = candidatesFrom(toRead, conn.linkDomains ?? [], toRead.length);
@@ -139,7 +140,7 @@ export async function draftWhatsNew(ctx: TenantContext, input: DraftInput, deps:
   const vocabulary = vocabularyOf(conn, map);
   const analysis = await analysePulls(forModel, vocabulary, { usage, generate: deps.generate });
   const verdicts = mergeVerdicts(cands, analysis, coded, kinds);
-  const defaults = isPicksKeptEnabled() ? defaultsOf(cands, analysis, coded) : null;
+  const defaults = isPicksKeptEnabled() ? defaultsOf(cands.filter((c) => !pastKeys.has(keyOf(c))), analysis, coded) : null;
 
   // 4. Write what code chose, then check its meaning.
   const refOfKey = new Map(cands.map((c) => [keyOf(c), c.ref]));
@@ -236,7 +237,8 @@ export function mergeVerdicts(cands: readonly Candidate[], analysis: Analysis, c
       ? { verdict: { ref: c.ref, kind: code.kind, off: false, why: "", evidence: "" }, by: "code", reason: code.reason }
       : { verdict: ai ?? { ref: c.ref, kind: "unclear", off: false, why: "", evidence: "", reason: "no_answer" }, by: "ai", reason: ai?.reason ?? null };
     const mine = kinds[key];
-    if (mine && mine !== s.verdict.kind) s = { verdict: { ...s.verdict, kind: mine }, by: "person", reason: null };
+    // Theirs where the sorter agrees too, so the next Draft again still carries it (choicesOf).
+    if (mine) s = { verdict: { ...s.verdict, kind: mine }, by: "person", reason: null };
     out.set(c.ref, s);
   }
   return out;
@@ -244,7 +246,8 @@ export function mergeVerdicts(cands: readonly Candidate[], analysis: Analysis, c
 
 /**
  * What each candidate's default was before a person ticked it or gave it a kind: in or out, by ref.
- * One the model never answered for has none. Pure.
+ * One the model never answered for has none, and the draft leaves out those past MAX_CANDIDATES that
+ * were read only because a person asked. Pure.
  */
 export function defaultsOf(cands: readonly Candidate[], analysis: Analysis, coded: ReadonlyMap<string, PresortVerdict | null>): Map<string, boolean> {
   const sorted = mergeVerdicts(cands, analysis, coded, {});

@@ -14,6 +14,7 @@ vi.mock("@/lib/plans/meter", async (orig) => ({
 import { isHeldBack } from "@/lib/loops/read";
 import { runLoopsTransaction, writeBrandPointersTx } from "@/lib/tenant/loops";
 import { appendPatternVersion } from "@/lib/tenant/patternVersions";
+import { choicesOf } from "./adminApi";
 import { defaultsOf, draftWhatsNew, type DraftDeps } from "./draft";
 import type { ProductRead } from "./read";
 import { listDrafts } from "./store";
@@ -154,9 +155,18 @@ describe("drafting What's new: the run", () => {
     expect(counted.actions).toEqual([["whats_new_draft", 1]]);
   });
 
+  /** 154 for the sorter, which reads 150: numbers 650 to 653 are past it. */
+  const pastTheCap = () =>
+    Array.from({ length: 154 }, (_, i) => ({
+      ...WHATS_NEW_EXAMPLES[0]!.pull,
+      number: 500 + i,
+      title: i >= 150 ? `feat(reports): CSV export ${i}` : `feat(reports): change ${i}`,
+      url: `https://github.com/acme-example/app/pull/${500 + i}`,
+      mergedAt: new Date(NOW.getTime() - (i + 1) * 60_000).toISOString(),
+    }));
+
   it("reads and writes one past 150 that a person ticks in or gives a kind, and leaves the rest waiting", async () => {
-    const base = WHATS_NEW_EXAMPLES[0]!.pull;
-    const many = Array.from({ length: 154 }, (_, i) => ({ ...base, number: 500 + i, title: i >= 150 ? `feat(reports): CSV export ${i}` : `feat(reports): change ${i}`, url: `https://github.com/acme-example/app/pull/${500 + i}`, mergedAt: new Date(NOW.getTime() - (i + 1) * 60_000).toISOString() }));
+    const many = pastTheCap();
     const { generate, prompts } = model();
     const input = {
       connectionId: "pcn_1",
@@ -178,6 +188,29 @@ describe("drafting What's new: the run", () => {
     // The first 150 keep their places, so nothing that was read drops out for them.
     const sortPrompts = prompts.filter((t) => t.includes("You sort the pull requests"));
     expect(sortPrompts.map((t) => (t.match(/^P\d+ \(acme-example\/app\)$/gm) ?? []).length)).toEqual([50, 50, 50, 2]);
+  });
+
+  it("carries a kind the sorter agrees with from one draft to the next, so a line past 150 stays", async () => {
+    const run = async (choices: Pick<Parameters<typeof draftWhatsNew>[1], "ticks" | "kinds">) => {
+      const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a", ...choices }, deps(seed(), { generate: model().generate, readPulls: async () => readOk(pastTheCap()) }));
+      if (!r.ok) throw new Error("expected a draft");
+      return r.draft;
+    };
+    let draft = await run({ kinds: { "acme-example/app#650": "feature" } });
+    for (const time of ["Draft", "Draft again", "Draft again"]) {
+      expect(draft.pulls.find((p) => p.number === 650), time).toMatchObject({ written: true, ticked: null, kind: "feature", sortedBy: "person" });
+      draft = await run(choicesOf(draft));
+    }
+  });
+
+  it("keeps no default for one past 150: without a person's ask it would not have been read", async () => {
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    const ticks = { "acme-example/app#650": "in", "acme-example/app#500": "in" } as const;
+    const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a", ticks }, deps(seed(), { generate: model().generate, readPulls: async () => readOk(pastTheCap()) }));
+    if (!r.ok) throw new Error("expected a draft");
+    const byNumber = new Map(r.draft.pulls.map((p) => [p.number, p]));
+    expect(byNumber.get(500)).toMatchObject({ ticked: "in", byDefault: expect.any(Boolean) });
+    for (const n of [650, 651]) expect(byNumber.get(n), String(n)).not.toHaveProperty("byDefault");
   });
 
   it("leaves out a change whose group has a pull request that ships turned off, and says why on the card", async () => {

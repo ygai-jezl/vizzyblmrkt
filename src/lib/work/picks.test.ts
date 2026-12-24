@@ -9,7 +9,7 @@ import { logDay, rowForViewer } from "./log";
 import { addTask, addTaskWith, editTask } from "./service";
 import { addSuggestion, proposeWorkSuggestion } from "./suggestions";
 import type { SuggestedTask } from "./suggestion";
-import { LUMEN_US } from "./testing/fixtures";
+import { LUMEN_EU, LUMEN_US } from "./testing/fixtures";
 import { makeWorld, PEOPLE, type World } from "./testing/world";
 
 // What people pick in Work beside what its rules suggest (PICKS_KEPT_ENABLED, Work task 54).
@@ -27,8 +27,8 @@ function value<T>(r: WorkResult<T>): T {
 }
 const add = async (body: Parameters<typeof addTask>[1], who: TenantContext = PEOPLE.nina) => value(await addTask(await w.scope(who), body, w.deps)).task.task;
 const edit = async (ref: number, body: Parameters<typeof editTask>[2]) => value(await editTask(await w.scope(PEOPLE.nina), ref, body, w.deps));
-const kept = async () => {
-  const all = await readPicks(PEOPLE.nina, "work_measure_kind", KIND_RULES, w.us);
+const kept = async (who: TenantContext = PEOPLE.nina) => {
+  const all = await readPicks(who, "work_measure_kind", KIND_RULES, w.dbOf(who.region));
   return KIND_RULES.flatMap((r, i) => all[i]!.map((p) => [r, p.offered, p.picked]));
 };
 const crashes = { kind: "runs_better", what: "crashes", look: { days: 7 } } as const;
@@ -45,6 +45,16 @@ describe("the kind of win a person sets", () => {
     const stored = await keptPickDocs(w.us);
     expect(stored).toHaveLength(2);
     expect(JSON.stringify(stored)).not.toMatch(/crash|tips|uid_|wt_|Orders|conversions/i);
+  });
+
+  it("is kept for the task's own brand, in that brand's region, and a whole business task's for the brand they work from", async () => {
+    await add({ title: "Fix the crash on very long notes", brandId: LUMEN_EU, measure: crashes });
+    expect(await kept()).toEqual([]);
+    expect(await keptPickDocs(w.us)).toEqual([]);
+    expect(await kept(PEOPLE.ninaEu)).toEqual([["runs", "runs_better", "runs_better"]]);
+    await add({ title: "Fix the crash at sign in", brandId: null, measure: { kind: "done" } });
+    expect(await kept()).toEqual([["runs", "runs_better", "done"]]);
+    expect(await kept(PEOPLE.ninaEu)).toHaveLength(1);
   });
 
   it("is not kept again when only the look changes, whichever rule a new title matches", async () => {

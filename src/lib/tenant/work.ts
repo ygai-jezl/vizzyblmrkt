@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { FieldValue } from "firebase-admin/firestore";
 import { isAlreadyExists, isNotFound } from "./firestore";
 import { TenantIsolationError, TenantValidationError } from "./errors";
 import { provisionedRegions, regionStore, type OrganisationStores } from "./organisationConnections";
@@ -65,7 +66,8 @@ import {
  * Every change to a task writes its log rows in the same transaction: one change row per field
  * changed, with the value before and after, or a check row for a check marked, moved or read. The
  * task keeps its last 20 changes in `recent`. Log rows are append only and have no time to live;
- * the one change ever made to one is its organisation, when its brand moves (repointBrandWork).
+ * the one change ever made to one is when its brand moves (repointBrandWork): its organisation, and
+ * the task numbers a Start's row lists (`shown`) go, as they are the old organisation's.
  * The store works `open` and `hasCheck` out itself, never from the caller.
  *
  * Queries: (organisationId, open, closedAt desc) for the list across brands, (organisationId, at
@@ -1611,7 +1613,7 @@ export async function repointBrandWork(
   for (let i = 0; i < rows.length; i += PAGE) {
     const page = rows.slice(i, i + PAGE);
     await store.runTransaction(async (txn) => {
-      for (const id of page) txn.update(store.collection(WORK_LOG).doc(id), { [ORG_FIELD]: toOrganisationId });
+      for (const id of page) txn.update(store.collection(WORK_LOG).doc(id), { [ORG_FIELD]: toOrganisationId, shown: FieldValue.delete() });
     });
   }
   const plans = [...planIds];

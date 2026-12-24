@@ -190,6 +190,8 @@ export interface SessionNoteView {
   /** The newest note shows open. */
   open: boolean;
   canRemoveText: boolean;
+  /** What the chat found but didn't do, or null when it didn't say. Missing on a note nobody asked it of, and once its text was removed. */
+  found?: string[] | null;
 }
 
 export interface SessionRowView {
@@ -272,6 +274,7 @@ function noteView(n: WorkSessionNote, o: SessionViewContext & { open: boolean; c
     firstLine: n.textRemoved ? "" : firstLineOf(n.text),
     open: o.open,
     canRemoveText: o.canRemoveText && !n.textRemoved,
+    ...(n.found !== undefined && !n.textRemoved ? { found: n.found } : {}),
   };
 }
 
@@ -449,6 +452,8 @@ export interface NotePiece {
   continued?: true;
   /** The note goes on in the next part. */
   continues?: true;
+  /** What the chat found but didn't do, on the note's last piece; empty when it said it found nothing. */
+  found?: string[];
 }
 
 /** Where to cut a note's text that won't fit: at the last line break in the room's final tenth, never inside a character. */
@@ -488,7 +493,7 @@ export function notesInParts(notes: readonly WorkSessionNote[], o: { size: numbe
     while (text.length) {
       if (room <= 0) next();
       const take = text.length <= room ? text.length : cutAt(text, room);
-      cur.push({ ...head, text: text.slice(0, take), ...(first ? {} : { continued: true as const }), ...(take < text.length ? { continues: true as const } : {}) });
+      cur.push({ ...head, text: text.slice(0, take), ...(first ? {} : { continued: true as const }), ...(take < text.length ? { continues: true as const } : n.found ? { found: n.found } : {}) });
       text = text.slice(take);
       room -= take;
       first = false;

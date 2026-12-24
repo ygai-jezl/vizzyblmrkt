@@ -23,7 +23,7 @@ import {
   type WorkWrite,
 } from "@/lib/tenant";
 import type { Tenant } from "@/lib/types/tenant";
-import { isWorkSessionStatusEnabled, isWorkSessionTitlesEnabled, isWorkTranscriptsEnabled } from "../flags";
+import { isWorkSessionStatusEnabled, isWorkSessionTitlesEnabled, isWorkSignalsEnabled, isWorkTranscriptsEnabled } from "../flags";
 import { reserveKeyDay } from "../keys/service";
 import { isSessionApp, recordsSessions, WORK_KEY_LIMITS, type SessionApp, type WorkKey } from "../keys/types";
 import { KEY_CALL_MESSAGES, type KeyCallRefusal } from "../keys/words";
@@ -35,6 +35,7 @@ import { WORK_LIMITS, type EntryState, type WorkTask, type WorkWho } from "../ty
 import { compactFacts, contextLines, type ContextTask, type LastSession } from "./context";
 import { workSessionId } from "./ids";
 import { scanNoteText } from "./lines";
+import { addRemoved } from "./scan";
 import { linkPlan, refFromBranch, startedNote, STREAM_NOTES, streamRow, unlinkPlan, withCommits, withPullRequest, type LinkTarget } from "./link";
 import { transcriptAnswer, type TranscriptAnswer } from "./transcript";
 import { BranchSchema, FolderSchema, WORK_SESSION_LIMITS, type HookEvent, type StartEvent, type WorkSession, type WorkSessionLinkHow, type WorkSessionNote, type WorkSessionStream } from "./types";
@@ -605,9 +606,10 @@ export async function sessionEvent(call: SessionCall, sent: HookEvent): Promise<
 /**
  * save_session_note: a progress or closing note from the session's coding agent, up to 4,000
  * characters. A closing note closes the session, and its workstreams go Done on Today. At most 50
- * agent notes a day a key and 200 notes a session.
+ * agent notes a day a key and 200 notes a session. While WORK_SIGNALS_ENABLED is on it also keeps
+ * what the chat found but didn't do; a closing note without it is kept all the same, and says so.
  */
-export async function saveSessionNote(call: SessionCall, session: WorkSession, input: { kind: "progress" | "closing"; text: string }): Promise<WorkResult<{ note: WorkSessionNote; session: WorkSession }> | { ok: false; status: 429; error: "notes_full_key"; message: string }> {
+export async function saveSessionNote(call: SessionCall, session: WorkSession, input: { kind: "progress" | "closing"; text: string; found?: string[] }): Promise<WorkResult<{ note: WorkSessionNote; session: WorkSession }> | { ok: false; status: 429; error: "notes_full_key"; message: string }> {
   const { deps } = call;
   const scope = withSession(call.scope, session.id);
   const reserved = await reserveKeyDay(call.key, "notes", scope.session.timeZone, deps);
@@ -618,11 +620,14 @@ export async function saveSessionNote(call: SessionCall, session: WorkSession, i
   let closedNow = false;
   // The server's scan: an agent's note never keeps a key, a password or an address it found.
   const scanned = scanNoteText(input.text, WORK_SESSION_LIMITS.noteChars);
+  const lines = isWorkSignalsEnabled() ? input.found?.map((f) => scanNoteText(f, WORK_SESSION_LIMITS.foundChars)) : undefined;
+  const removed = (lines ?? []).reduce((sum, l) => addRemoved(sum, l.removed), scanned.removed);
+  const found = lines ? lines.map((l) => l.text) : isWorkSignalsEnabled() && input.kind === "closing" ? null : undefined;
   const r = await addWorkSessionNote(
     scope.organisationId,
     session.id,
     session.region,
-    { kind: input.kind, trigger: null, text: scanned.text, removed: scanned.removed, by: who, tool: "save_session_note", at },
+    { kind: input.kind, trigger: null, text: scanned.text, removed, by: who, tool: "save_session_note", ...(found !== undefined ? { found } : {}), at },
     (s) => {
       if (input.kind !== "closing") return { ...s, lastAt: at, lastDay: dayIn(now, scope.session.timeZone) };
       closedNow = s.state !== "closed";

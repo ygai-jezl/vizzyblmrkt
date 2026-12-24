@@ -354,6 +354,8 @@ export interface NewWorkSessionNote {
   removed: Record<string, number>;
   by: WorkSessionNote["by"];
   tool: WorkSessionNote["tool"];
+  /** What the chat found but didn't do; null on a closing note that didn't say. Left out, nothing is kept about it. */
+  found?: string[] | null;
   at: string;
 }
 
@@ -398,6 +400,7 @@ export async function addWorkSessionNote(
       by: input.by,
       tool: input.tool,
       textRemoved: null,
+      ...(input.found !== undefined ? { found: input.found } : {}),
       at: input.at,
     });
     if (!parsed.success) invalid(`note:${firstIssue(parsed.error)}`);
@@ -436,8 +439,10 @@ export async function removeWorkSessionNoteText(organisationId: string, sessionI
     const note = snap.exists ? parseNote(organisationId, noteId, snap.data()) : null;
     if (!note || note.sessionId !== sessionId) return { ok: false, why: "not_found" };
     if (note.textRemoved) return { ok: false, why: "removed" };
-    txn.update(noteRef(store, noteId), { text: "", textRemoved: removed });
-    return { ok: true, note: { ...note, text: "", textRemoved: removed } };
+    // What it found are words of the note too, so they go with it.
+    const gone = { text: "", textRemoved: removed, ...(note.found ? { found: null } : {}) };
+    txn.update(noteRef(store, noteId), gone);
+    return { ok: true, note: { ...note, ...gone } };
   });
 }
 

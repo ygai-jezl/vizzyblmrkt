@@ -638,6 +638,11 @@ const SuggestInputSchema = z
   })
   .strict();
 
+// This chat's own session as evidence (WORK_SIGNALS_ENABLED): said only while the switch is on.
+const SuggestSessionSchema = SuggestInputSchema.extend({
+  evidence: SuggestFields.evidence.describe("What it is based on: { kind: work_session, ref: ws_… } for this chat's own session, { kind: work_task, ref: wt_… } or { kind: work_log, ref: wl_… } from what you read."),
+}).strict();
+
 async function suggestTask(call: KeyToolCall, input: z.output<typeof SuggestInputSchema>): Promise<KeyToolAnswer> {
   const { scope, deps } = call;
   const db = deps.regionDb?.(scope.session.region);
@@ -879,7 +884,7 @@ async function getSession(call: KeyToolCall, input: z.output<typeof GetSessionIn
     turns: s.turns,
     compactions: s.compactions,
     commits: s.commits.list.length ? { quoted: s.commits.list.map((c) => `${c.sha.slice(0, 7)} ${c.subject}`), by } : null,
-    notes: parts[at - 1]!.map(({ text, removed, ...rest }) => (text === null ? { ...rest, removed } : { ...rest, quoted: text, by })),
+    notes: parts[at - 1]!.map(({ text, removed, found, ...rest }) => (text === null ? { ...rest, removed } : { ...rest, quoted: text, ...(found ? { foundNotDone: { quoted: found } } : {}), by })),
     part: words.part,
     ...(words.more ? { more: words.more } : {}),
     transcript: transcriptStateWords(call, s, nameOf(n)(s.userId)),
@@ -1002,14 +1007,28 @@ const SessionNoteInput = z
   })
   .strict();
 
-async function saveNoteTool(call: KeyToolCall, input: z.output<typeof SessionNoteInput>): Promise<KeyToolAnswer> {
+// What the chat found but didn't do (WORK_SIGNALS_ENABLED): sent and shown only while the switch is on.
+const SessionNoteFoundInput = SessionNoteInput.extend({
+  found: z
+    .array(Line(WORK_SESSION_LIMITS.foundChars).min(1).regex(/^[^\r\n\t]*$/, "one line"))
+    .max(WORK_SESSION_LIMITS.found)
+    .optional()
+    .describe("With a closing note: what you found but didn't do, up to 5, a line each. An empty list says you found nothing. Leave it out to skip it, and Work can't learn from it. Never a key, a password or anyone's personal details."),
+}).strict();
+
+/** save_session_note's description: off, word for word as it was before what a chat found. */
+export function sessionNoteDescription(signals: boolean): string {
+  return `Keep a note on this chat's coding session: progress on the way, or closing when your person says the work is done or before you stop for the day (what got done, what's left, the next step).${signals ? " With a closing note, list in found what you found but didn't do." : ""} A closing note closes the session. Never put keys, passwords or anyone's personal details in a note.`;
+}
+
+async function saveNoteTool(call: KeyToolCall, input: z.output<typeof SessionNoteFoundInput>): Promise<KeyToolAnswer> {
   const session = call.sessionState?.session;
   if (!session) return refuse("no_session", 409);
   const r = await saveSessionNote(call, session, input);
   if (!r.ok) return r.error === "notes_full_key" ? refuse("notes_full_key", 429) : refusedBy(r as Extract<WorkResult<never>, { ok: false }>);
   return done(
     input.kind === "closing"
-      ? { outcome: "closed", message: "Kept the closing note, and closed this session. The next session on its task starts with it." }
+      ? { outcome: "closed", message: "Kept the closing note, and closed this session. The next session on its task starts with it.", ...(r.value.note.found === null ? { skipped: "You didn't say what you found but didn't do, so Work can't learn from it." } : {}) }
       : { outcome: "kept", message: `Kept the note as number ${r.value.note.n} on this session.` },
   );
 }
@@ -1127,7 +1146,9 @@ export const KEY_TOOLS: readonly KeyTool[] = [
       "Suggest a follow-up task. It waits in Review until a person adds it, edits then adds it, or dismisses it, so never say it is on the list. Never sets Must have. Give your reason and evidence. Use list_tasks first so you never suggest what is there.",
     kind: "write",
     list: false,
-    input: SuggestInputSchema,
+    get input() {
+      return isWorkSignalsEnabled() ? SuggestSessionSchema : SuggestInputSchema;
+    },
     first: (args) => (PEOPLES_FIELDS.some((f) => f in args) ? refuse("must_have_agent") : null),
     run: suggestTask,
   }),
@@ -1187,11 +1208,14 @@ export const KEY_TOOLS: readonly KeyTool[] = [
   tool({
     name: "save_session_note",
     title: "Keep a note on this session",
-    description:
-      "Keep a note on this chat's coding session: progress on the way, or closing when your person says the work is done or before you stop for the day (what got done, what's left, the next step). A closing note closes the session. Never put keys, passwords or anyone's personal details in a note.",
+    get description() {
+      return sessionNoteDescription(isWorkSignalsEnabled());
+    },
     kind: "write",
     list: false,
-    input: SessionNoteInput,
+    get input() {
+      return (isWorkSignalsEnabled() ? SessionNoteFoundInput : SessionNoteInput) as typeof SessionNoteFoundInput;
+    },
     run: saveNoteTool,
   }),
 ];

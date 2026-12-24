@@ -38,6 +38,9 @@ export const SIGNAL_COPY = {
   approveWhy: "If you approve, why?",
   approveNote: "Or say it in a note",
   approveSkip: "Optional. Without a reason, Work can't learn what made this plan right.",
+  found: "Found, not done",
+  foundNone: "Nothing was left over.",
+  foundSkipped: "Not collected. This chat closed without saying, so Work can't learn from what it left.",
 } as const;
 
 /** How a choice's sentence ends, with the reason to approve and the person's own words when they gave them: ", as written.", ": “…”", or ".". */

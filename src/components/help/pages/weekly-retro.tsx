@@ -6,6 +6,8 @@ import { RETRO_CARD_COPY, RETRO_COPY, RETRO_PANEL_COPY, RETRO_RUNG_WORDS } from 
 import type { HelpBodyProps } from "@/lib/help/pages";
 import { WORK_REVIEW_COPY } from "@/lib/work/reviewCards";
 import { DECLINE_WHY_LABEL } from "@/lib/work/screenWords";
+import { isWorkSignalsEnabled } from "@/lib/work/flags";
+import { DRAFT_WAIT_DAYS, FIX_AFTER_DAYS } from "@/lib/loops/retro/types";
 import { NOT_NOW_DAYS } from "@/lib/work/suggestion";
 
 /**
@@ -21,9 +23,10 @@ import { NOT_NOW_DAYS } from "@/lib/work/suggestion";
  * help.test.ts checks are the app's. Made up businesses only: a software team's copy (Acme) and a
  * bakery's own (Hearth Bakery). Served and listed only while the switch is on. The line on Vizzy's
  * own week in your brand shows only while Vizzy's weekly counts are on (VIZZY_TRACE_ENABLED,
- * `vizzyTrace`), since the retro reads that week only then.
+ * `vizzyTrace`), since the retro reads that week only then, and the line on fixes and waiting
+ * decisions only with Work's signals on (WORK_SIGNALS_ENABLED, `workSignals`).
  */
-export default function WeeklyRetroHelp({ vizzyTrace = isVizzyTraceEnabled() }: HelpBodyProps = {}) {
+export default function WeeklyRetroHelp({ vizzyTrace = isVizzyTraceEnabled(), workSignals = isWorkSignalsEnabled() }: HelpBodyProps = {}) {
   const reasons = Object.values(DECLINE_WHY_LABEL);
   const rule = LOOP_RULES;
   return (
@@ -58,6 +61,12 @@ export default function WeeklyRetroHelp({ vizzyTrace = isVizzyTraceEnabled() }: 
       <UL>
         <li>the counts across brands the Loops section shows, when the learning loops are on;</li>
         <li>your organisation&apos;s Work: reads on checks, decisions, plans, Log entries and Work&apos;s delivery line;</li>
+        {workSignals ? (
+          <li>
+            the tasks whose fix merged within {FIX_AFTER_DAYS} days of the change it fixes, and the decisions coding agents drafted
+            that have waited in Review for more than {DRAFT_WAIT_DAYS} days. It lists these, and suggests no task from them;
+          </li>
+        ) : null}
         <li>the learning registry in the code your copy runs, and its gaps past their date;</li>
         <li>the pull requests merged into your copy&apos;s repo, and the checks that failed on them;</li>
         <li>how your team took the retro&apos;s earlier suggestions.</li>

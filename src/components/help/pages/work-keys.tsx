@@ -13,10 +13,10 @@ import { agentSuggestionOtherRegion, WORK_COPY } from "@/lib/work/screenWords";
 import { SUGGESTION_DAYS } from "@/lib/work/suggestion";
 import { copyForAgentLine } from "@/lib/work/taskAgents";
 import { PLAN_STEP_LABEL, WORK_LIMITS } from "@/lib/work/types";
-import { WORK_MESSAGES } from "@/lib/work/words";
+import { SIGNAL_COPY, WORK_MESSAGES } from "@/lib/work/words";
 import { ALLOW_REFUSALS, ALLOW_WORDS, PAGE_REFUSAL_NEXT, PAGE_REFUSAL_TITLE, PAGE_REFUSALS, STALE_WORDS } from "@/lib/oauth/words";
 import { SIGN_IN_LIMITS } from "@/lib/oauth/limits";
-import { isMcpSignInEnabled } from "@/lib/work/flags";
+import { isMcpSignInEnabled, isWorkSignalsEnabled } from "@/lib/work/flags";
 import { ANTIGRAVITY_REMOVE_LINES, CONNECTED_APPS_COPY, connectLines, disconnectWords, everyoneAppsTitle, everyoneKeysTitle, KEY_CAN_WORDS, KEY_VARIABLE, keyExpiryWords, KEYS_PAGE_COPY, keyTranscriptsWords, workKeyUrls } from "@/lib/work/keys/screenWords";
 import {
   DEFAULT_WORK_KEY_EXPIRY,
@@ -54,6 +54,9 @@ const EXPIRING_EXAMPLE = keyExpiryWords(
  * them; src/lib/help/help.test.ts checks the quotes. The businesses are made up: a
  * bakery that reads its list from an MCP app, and a software team whose agent builds.
  *
+ * While Work's signals are on (WORK_SIGNALS_ENABLED, `workSignals`), the closing note's line says it
+ * also lists what the agent found and didn't do, and what an agent that skips it leaves out.
+ *
  * It renders in the browser too (the How to drawer), so it imports only words and plain data.
  */
 
@@ -68,7 +71,7 @@ const lines = (app: Parameters<typeof connectLines>[0]) => connectLines(app, URL
 /** While SITES_MORE_EDITORS_ENABLED is on (website builder 8): Cursor by its new name, and VS Code. */
 const URLS_MORE = { ...URLS, pluginRepo: { slug: "your-org/yougrow", url: "https://github.com/your-org/yougrow", folder: "plugins/yougrow" } };
 
-export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKeys = isSitesMcpEnabled(), moreEditors = isSitesMoreEditorsEnabled(), mcpSignIn = isMcpSignInEnabled() }: HelpBodyProps = {}) {
+export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKeys = isSitesMcpEnabled(), moreEditors = isSitesMoreEditorsEnabled(), mcpSignIn = isMcpSignInEnabled(), workSignals = isWorkSignalsEnabled() }: HelpBodyProps = {}) {
   // Build in your editor (SITES_MORE_EDITORS_ENABLED) needs the Sites tools.
   const more = sitesKeys && moreEditors;
   const claude = lines("claude_code");
@@ -557,6 +560,14 @@ export default function WorkKeysHelp({ ideaWords = isIdeaWordsEnabled(), sitesKe
           When you say the work is done, the agent writes a <strong>{SESSION_COPY.closingNote}</strong>: what got done,
           what&apos;s left and the next step. The next session on the task starts with it.
         </li>
+        {workSignals ? (
+          <li>
+            With its closing note the agent can list up to {WORK_SESSION_LIMITS.found} things under{" "}
+            <strong>{SIGNAL_COPY.found}</strong>: a bug it saw or work it left, each on one line. The session&apos;s page shows
+            them, and an agent can use the session as the evidence for a task it suggests. An empty list reads &quot;
+            {SIGNAL_COPY.foundNone}&quot; The agent can leave it out, and the page then says &quot;{SIGNAL_COPY.foundSkipped}&quot;
+          </li>
+        ) : null}
         <li>
           A session shows under its chat&apos;s name, such as Order cut-off time, with who ran it on the line under it: the name
           Claude Code gives the chat, or yours once you type <C>/rename</C>, which stays until you rename it again. The hook

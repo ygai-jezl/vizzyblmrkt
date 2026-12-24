@@ -155,6 +155,8 @@ export interface HelpBodyProps {
   workKeys?: boolean;
   /** Work's delivery line: where a task's pull requests are, from Building to On for users (isWorkDeliveryEnabled(), ADR-0038, a server switch, from the shell too). */
   workDelivery?: boolean;
+  /** Work asks for the signals coding sessions leave (WORK_SIGNALS_ENABLED). */
+  workSignals?: boolean;
   /** A key opens Work, Sites or both, and can be made for Antigravity (isSitesMcpEnabled(), slice 4, a server switch, from the shell too). */
   sitesKeys?: boolean;
   /** Build in your editor and VS Code keys (isSitesMoreEditorsEnabled(), website builder 8, a server switch, from the shell too). */

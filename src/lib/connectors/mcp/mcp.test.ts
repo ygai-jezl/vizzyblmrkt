@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { EMPTY_CURSOR } from "../collect/schedule";
 import { checkLiveRequest, readLive } from "../live";
 import { collectedStream, mcpMethod, parseManifest } from "../manifest";
-import { fakeMcpServer, MCP_TEST_URL as URL_, testMcpManifest, toolCalls } from "../testing/mcpServer";
-import { answerMessages, eventStreamMessages, MCP_PROTOCOL_VERSIONS, openMcpSession, responseTo, toolRefusal } from "./client";
+import { fakeMcpServer, MCP_TEST_URL as URL_, rpcError, testFirmsManifest, testMcpManifest, toolCalls, withMeta } from "../testing/mcpServer";
+import { answerMessages, eventStreamMessages, MCP_PROTOCOL_VERSIONS, openMcpSession, responseTo, rpcRefusal, silentRefusal, toolRefusal, withMcpSession } from "./client";
 import { mcpAccounts, mcpCollect, mcpLive, mcpVerify, noRowsNote, asTheyStandNote } from "./hooks";
 import { testMcpOAuthManifest } from "../testing/oauthServer";
 import { addTallies, ANY_CURRENCY, callArgs, dayOf, instantOf, jsonIn, keyText, ownPage, streamRows, unreadMeasuresOf, valueAt } from "./result";
@@ -140,6 +140,32 @@ describe("mcp.verify", () => {
   it("reads structured content, and JSON a server wrapped in words", async () => {
     expect(await mcpVerify(input(""), depsOf(fakeMcpServer({ tools: TOOLS, structured: true }).transport))).toMatchObject({ ok: true, account: "acme.example" });
     expect(await mcpVerify(input(""), depsOf(fakeMcpServer({ tools: TOOLS, wrap: true }).transport))).toMatchObject({ ok: true, account: "acme.example" });
+  });
+});
+
+describe("a provider whose keys come in kinds (verify.keyKind)", () => {
+  const funds = parseManifest(testFirmsManifest);
+  const plan = (kind?: unknown) => ({ plan: { ...(kind === undefined ? {} : { kind }) }, reads: { used: 1, cap: 300, left: 299, resets: "2027-01-01T00:00:00.000Z" } });
+  const verify = (kind?: unknown, tools: Record<string, unknown> = {}) => {
+    const server = fakeMcpServer({ tools: { my_plan: () => plan(kind), find_funds: () => ({ funds: [] }), ...tools } as never });
+    return mcpVerify({ manifest: funds, connection, account: "", token: KEY }, depsOf(server.transport)).then((r) => ({ r, server }));
+  };
+
+  it("takes a kind the manifest lists, naming the connector as the account, and never searches to check", async () => {
+    const { r, server } = await verify("basic");
+    expect(r).toEqual({ ok: true, account: "acme-funds" });
+    expect(toolCalls(server.requests)).toEqual([{ name: "my_plan", args: {} }]);
+  });
+
+  it("refuses a kind that costs money, and any kind nobody has listed, or none", async () => {
+    expect((await verify("metered")).r).toMatchObject({ ok: false, code: "key_kind_refused" });
+    for (const kind of ["platinum", "Basic", "", 7, undefined]) expect((await verify(kind)).r, String(kind)).toMatchObject({ ok: false, code: "key_kind_unknown" });
+  });
+
+  it("names a refused key, and a server that dropped the search or the usage tool", async () => {
+    expect((await verify("basic", { my_plan: () => ({ isError: true, text: "Not JSON", meta: { why: "bad_key" } }) })).r).toMatchObject({ ok: false, code: "token_refused" });
+    const gone = fakeMcpServer({ tools: { my_plan: () => plan("basic") } });
+    expect(await mcpVerify({ manifest: funds, connection, account: "", token: KEY }, depsOf(gone.transport))).toMatchObject({ ok: false, code: "tool_missing" });
   });
 });
 
@@ -555,5 +581,51 @@ describe("one row reads, event times and a refusing tool's reason", () => {
     // Without rules, any refusal is the provider refusing the question, as before.
     expect(toolRefusal(manifest, text("plan_restriction"))).toBe("query_refused");
     expect(toolRefusal({}, text("plan_restriction"))).toBe("query_refused");
+  });
+
+  it("names a reason a server puts in the result's _meta or a JSON-RPC error's data, only where the manifest says", () => {
+    const method = mcpMethod(manifest)!;
+    const words = [{ type: "text", text: "Your key was not recognised. Made-up words, maybe echoing ada@example.test" }];
+    const elsewhere = { connect: [{ ...method, toolErrors: { meta: "error_reason", data: "error_reason", token: ["invalid_key"], quota: ["reads_used_up"], rate: ["slow_down"] } }] };
+    expect(toolRefusal(elsewhere, words, { error_reason: "invalid_key" })).toBe("token_refused");
+    expect(toolRefusal(elsewhere, words, { error_reason: "reads_used_up" })).toBe("quota_used");
+    expect(toolRefusal(elsewhere, words, { error_reason: "something_new" })).toBe("query_refused");
+    expect(toolRefusal(elsewhere, words)).toBe("query_refused");
+    expect(rpcRefusal(elsewhere, { error_reason: "invalid_key", pulls_used: 3 })).toBe("token_refused");
+    expect(rpcRefusal(elsewhere, { error_reason: "something_new" })).toBe("query_refused");
+    expect(rpcRefusal(elsewhere, undefined)).toBe("query_refused");
+    // An ordinary answer whose _meta holds other things is no refusal; one that names a listed reason is.
+    expect(silentRefusal(elsewhere, [], undefined, { auth: "ok", calls_used: 3 })).toBeNull();
+    expect(silentRefusal(elsewhere, [], undefined, { error_reason: "reads_used_up" })).toBe("quota_used");
+    // The text's own reason comes first where a manifest names both places.
+    const both = { connect: [{ ...method, toolErrors: { code: "code", meta: "error_reason", token: ["invalid_key"], quota: ["reads_used_up"] } }] };
+    expect(toolRefusal(both, [{ type: "text", text: JSON.stringify({ code: "reads_used_up" }) }], { error_reason: "invalid_key" })).toBe("quota_used");
+    expect(toolRefusal(both, words, { error_reason: "invalid_key" })).toBe("token_refused");
+    // A manifest that names only the text never reads the other two, so every connector before this one answers as it did.
+    const textOnly = { connect: [{ ...method, toolErrors: { code: "error.code", token: ["invalid_key"] } }] };
+    expect(toolRefusal(textOnly, words, { error: { code: "invalid_key" }, error_reason: "invalid_key" })).toBe("query_refused");
+    expect(rpcRefusal(textOnly, { error: { code: "invalid_key" } })).toBe("query_refused");
+    expect(rpcRefusal(manifest, { error_reason: "invalid_key" })).toBe("query_refused");
+    expect(responseTo([{ jsonrpc: "2.0", id: 3, error: { code: -32001, data: { error_reason: "invalid_key" } } }], 3)).toEqual({ error: { code: -32001, data: { error_reason: "invalid_key" } } });
+  });
+
+  it("carries those reasons out of a session, with a tool's _meta beside its answer", async () => {
+    const method = mcpMethod(manifest)!;
+    const elsewhere = { ...manifest, connect: [{ ...method, toolErrors: { meta: "error_reason", data: "error_reason", token: ["invalid_key"], quota: ["reads_used_up"], rate: ["slow_down"] } }] };
+    const server = fakeMcpServer({
+      tools: {
+        refused: () => ({ isError: true, text: "Not JSON", meta: { error_reason: "invalid_key" } }),
+        used_up: () => rpcError(-32001, { error_reason: "reads_used_up" }),
+        slow: () => rpcError(-32001, { error_reason: "slow_down" }),
+        unknown: () => rpcError(-32602),
+        fine: () => withMeta({ data: [1] }, { calls_used: 4 }),
+      },
+    });
+    const call = (tool: string) => withMcpSession({ manifest: elsewhere, connection, token: KEY, url: URL_ }, depsOf(server.transport), (s) => s.callTool(tool, {}));
+    expect(await call("refused")).toEqual({ ok: false, code: "token_refused", retryAfterSec: null });
+    expect(await call("used_up")).toEqual({ ok: false, code: "quota_used", retryAfterSec: null });
+    expect(await call("slow")).toEqual({ ok: false, code: "rate_limited", retryAfterSec: 60 });
+    expect(await call("unknown")).toEqual({ ok: false, code: "query_refused", retryAfterSec: null });
+    expect(await call("fine")).toMatchObject({ ok: true, result: { meta: { calls_used: 4 }, isError: false } });
   });
 });

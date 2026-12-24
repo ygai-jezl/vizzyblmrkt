@@ -1,5 +1,6 @@
 import { parseArticle, parseInline, type ArticleBlock, type Inline } from "@/lib/content/blog/markdown";
-import { PLAN_STEP_LABEL, type PlanStep } from "./types";
+import { PLAN_STEP_LABEL, type ApproveReason, type PlanStep } from "./types";
+import { choiceTail } from "./words";
 
 /**
  * The plan page's pure parts (K's Work slice, plan section 9, screen 3): where a plan's links may
@@ -97,17 +98,17 @@ export function writtenLine(o: { by: string; day: string; time: string; lines: n
 }
 
 /** "Approved by you on 26 Nov, 10:42.", or who chose Change it or Not now, with why. */
-export function decidedLine(o: { option: "a" | "b" | "c"; who: string; whoStart: string; day: string; time: string; why: string | null }): string {
+export function decidedLine(o: { option: "a" | "b" | "c"; who: string; whoStart: string; day: string; time: string; why: string | null; approveReason?: ApproveReason }): string {
   const when = `on ${o.day}, ${o.time}`;
-  if (o.option === "a") return `Approved by ${o.who} ${when}${o.why ? `: “${o.why}”` : "."}`;
+  if (o.option === "a") return `Approved by ${o.who} ${when}${choiceTail(o)}`;
   const label = o.option === "b" ? "Change it" : "Not now";
-  return `${o.whoStart} chose ${label} ${when}${o.why ? `: “${o.why}”` : "."}`;
+  return `${o.whoStart} chose ${label} ${when}${choiceTail(o)}`;
 }
 
 /** "On v1 you chose Change it: “Keep each export under 5 MB, and leave out images for now.”" */
-export function priorChoiceLine(o: { version: number; option: "a" | "b" | "c"; who: string; why: string | null }): string {
+export function priorChoiceLine(o: { version: number; option: "a" | "b" | "c"; who: string; why: string | null; approveReason?: ApproveReason }): string {
   const label = o.option === "a" ? "Approve" : o.option === "b" ? "Change it" : "Not now";
-  return `On v${o.version} ${o.who} chose ${label}${o.why ? `: “${o.why}”` : "."}`;
+  return `On v${o.version} ${o.who} chose ${label}${choiceTail(o)}`;
 }
 
 /** "Text removed by you on 3 Dec." */

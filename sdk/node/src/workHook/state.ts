@@ -16,6 +16,8 @@ import type { ChatStatus } from "./events.js";
  * - `sessions/<Claude Code's session id>.json`: one a chat: its Work session id, how far it has
  *   sent the transcript, the next part, the scan's running state and the last send. Deleted 30
  *   days after the chat's last event.
+ * - `sessions/<id>.<hash>.call`: from 0.8.0, one a Work call the hook added the session to: a hash of
+ *   the call and the time, never the call itself. Deleted at the first start an hour later;
  * - From 0.7.0, the same for Antigravity, apart: `work-hook.antigravity.json`,
  *   `work-key.antigravity`, `notice.antigravity.txt` and `sessions-antigravity/`, so its key (an
  *   Antigravity key) and its conversations never mix with Claude Code's. The launcher and the
@@ -31,12 +33,14 @@ import type { ChatStatus } from "./events.js";
 export type HookEnv = Readonly<Record<string, string | undefined>>;
 
 /** The package version this hook ships in; a part's answers and the update line name it. */
-export const HOOK_VERSION = "0.7.0";
+export const HOOK_VERSION = "0.8.0";
 export const HOOK_PACKAGE = "@yougrowai/node";
 
 const DAY_MS = 86_400_000;
 /** A chat's state is deleted this long after its last event. */
 export const STATE_KEEP_MS = 30 * DAY_MS;
+/** A call's file is deleted this long after: well past SAME_CALL_MS. */
+const CALL_KEEP_MS = 60 * 60_000;
 /** A lock older than this was left by a hook that stopped; it is taken over. */
 export const LOCK_STALE_MS = 10 * 60_000;
 
@@ -119,6 +123,12 @@ export interface SessionState {
   agentSessionId: string;
   /** Work's session id, `ws_…`, once Work has answered a start. */
   session: string | null;
+  /**
+   * Whether the hook may add the session to this chat's Work calls, as Work's last answer said: a
+   * copy that doesn't say so refuses a call whose session its key didn't record. A state file from
+   * an older hook has none, and reads as false.
+   */
+  addSession: boolean;
   /** Claude Code's transcript file on this computer: read here, never sent. */
   transcriptPath: string | null;
   cwd: string | null;
@@ -173,6 +183,7 @@ export function newSessionState(agentSessionId: string, now: number): SessionSta
     v: 1,
     agentSessionId,
     session: null,
+    addSession: false,
     transcriptPath: null,
     cwd: null,
     startHead: null,
@@ -287,6 +298,38 @@ export function updateState(paths: HookPaths, agentSessionId: string, now: numbe
   return next;
 }
 
+/**
+ * The same call this soon after may be one refused with the session in it: it goes as the agent
+ * made it. Counted from before Claude Code asks for a permission, so it leaves the person time.
+ */
+export const SAME_CALL_MS = 10 * 60_000;
+
+/**
+ * Whether the hook may add the session to this call. The hook can't tell which copy or key the
+ * Work tools use. One that doesn't take the session refuses the call and says to leave it out, so
+ * the agent's same call again is left alone, once. Each call added to is a file named by its
+ * hash (`<id>.<hash>.call`) that holds the time, made only if it isn't there, so calls running at once never lose each
+ * other's. When it can't be made, nothing is added: the retry must work.
+ */
+export function mayAddSession(paths: HookPaths, agentSessionId: string, call: string, now: number): boolean {
+  if (!AGENT_SESSION_ID.test(agentSessionId) || !/^[0-9a-f]{16,64}$/.test(call)) return false;
+  const file = path.join(paths.sessions, `${agentSessionId}.${call}.call`);
+  try {
+    const age = now - Number(fs.readFileSync(file, "utf8"));
+    fs.unlinkSync(file);
+    if (age >= 0 && age <= SAME_CALL_MS) return false;
+  } catch {
+    // The first time, or another process took it.
+  }
+  try {
+    ensureDir(paths.sessions);
+    fs.writeFileSync(file, String(now), { mode: 0o600, flag: "wx" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Every chat this computer has state for, newest first. */
 export function listStates(paths: HookPaths): SessionState[] {
   let names: string[];
@@ -315,10 +358,10 @@ export function cleanUp(paths: HookPaths, now: number, keepMs = STATE_KEEP_MS): 
   }
   let n = 0;
   for (const name of names.slice(0, 2_000)) {
-    if (!/^[A-Za-z0-9_-]{8,128}\.(?:json|lock)$/.test(name) && !name.endsWith(".tmp")) continue;
+    if (!/^[A-Za-z0-9_-]{8,128}\.(?:json|lock|[0-9a-f]{16,64}\.call)$/.test(name) && !name.endsWith(".tmp")) continue;
     const file = path.join(paths.sessions, name);
     try {
-      if (now - fs.statSync(file).mtimeMs > keepMs) {
+      if (now - fs.statSync(file).mtimeMs > (name.endsWith(".call") ? Math.min(keepMs, CALL_KEEP_MS) : keepMs)) {
         fs.unlinkSync(file);
         n += 1;
       }

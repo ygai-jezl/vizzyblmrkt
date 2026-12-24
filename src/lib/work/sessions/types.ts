@@ -63,12 +63,17 @@ export const WORK_SESSION_LIMITS = {
   compactionChars: 40_000,
   /** A progress or closing note's characters. */
   noteChars: 4_000,
+  /** What a chat found but didn't do, on a note: this many lines of this many characters (WORK_SIGNALS_ENABLED). */
+  found: 5,
+  foundChars: 200,
   /** Sessions one key has active at once; a 13th records nothing. */
   activeAtOnce: 12,
   /** New sessions a day an organisation (a key's 30 are on its own day counters). */
   newPerOrganisationDay: 300,
   /** A session counts as active now when it was active this recently (decision S5). */
   activeWindowMs: 2 * 60 * 60_000,
+  /** The one chat working now is a call's session only while Work heard from it this recently (WORK_SIGNALS_ENABLED). */
+  workingFreshMs: 10 * 60_000,
   /** The hook's events: 20 a minute and 600 an hour a key. */
   hookMinute: 20,
   hookHour: 600,
@@ -278,6 +283,12 @@ export const WorkSessionNoteSchema = z
     by: WhoSchema,
     tool: z.enum(["work_hook", "save_session_note"]),
     textRemoved: z.object({ by: z.string().regex(PLAIN_ID), at: Canonical }).nullable(),
+    /**
+     * What the chat found but didn't do (WORK_SIGNALS_ENABLED), a line each, after the scan: an empty
+     * list says it found nothing, null that a closing note was kept without saying. Missing on notes
+     * nobody asked it of. It goes with the note's text when that is removed.
+     */
+    found: z.array(oneLine(WORK_SESSION_LIMITS.foundChars).min(1)).max(WORK_SESSION_LIMITS.found).nullable().optional(),
     at: Canonical,
   })
   .superRefine((n, c) => {
@@ -286,6 +297,7 @@ export const WorkSessionNoteSchema = z
     if (n.kind !== "compaction" && n.text.length > WORK_SESSION_LIMITS.noteChars) issue("text", `a note is at most ${WORK_SESSION_LIMITS.noteChars} characters`);
     if (n.textRemoved === null && n.text.length === 0) issue("text", "a note has its text, until it is removed");
     if (n.textRemoved !== null && n.text !== "") issue("text", "a note whose text was removed keeps none");
+    if (n.found?.length && (n.kind === "compaction" || n.textRemoved)) issue("found", "only a kept progress or closing note says what was found");
     if (n.by.kind !== "coding_agent") issue("by", "a session's notes are written by its coding agent");
   });
 export type WorkSessionNote = z.infer<typeof WorkSessionNoteSchema>;

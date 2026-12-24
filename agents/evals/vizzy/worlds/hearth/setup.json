@@ -421,6 +421,12 @@
             "url": "https://app.example.test/help/brand-map"
           },
           {
+            "page": "skills",
+            "title": "Skills",
+            "summary": "Write down how your team does a job, or bring a skill from Claude, and Vizzy follows it when that job comes up.",
+            "url": "https://app.example.test/help/skills"
+          },
+          {
             "page": "write-and-schedule",
             "title": "Write and schedule",
             "summary": "Write posts, articles and newsletters with Vizzy, then schedule and send them.",

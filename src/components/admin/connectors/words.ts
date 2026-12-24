@@ -181,9 +181,12 @@ export const LISTING_COPY = {
   // An MCP server's key (ADR-0019): its account comes from the key, so nothing is picked.
   keyTitle: "Connect with an API key",
   keyCheck: "YouGrow checks the key before anything is saved, and reads which account it belongs to.",
+  // A tool whose answers name no account (its verify tool has no account path): the key is only checked.
+  keyCheckOnly: "YouGrow checks the key before anything is saved.",
   checkingKey: "Checking the key…",
   keyReconnect:
     "Connecting again checks the new key against the account this connection reads before anything changes. Only the key is replaced: who can read it and what was collected stay.",
+  keyReconnectOnly: "Connecting again checks the new key before anything changes. Paste one from the same account. Only the key is replaced: who can use it and its history stay.",
   check: "Check",
   checking: "Checking the token…",
   checkFirst: "Press Check: YouGrow checks the token and lists what it can read. Nothing is saved until you press Connect.",
@@ -221,6 +224,8 @@ export const LISTING_COPY = {
   filesLimit: "YouGrow can only ever reach files you pick in Google's Picker, never the rest of your Drive.",
   /** The same, while saving to Google Slides is offered (the listing has files.save). */
   filesLimitSaving: "YouGrow can only ever reach files you pick in Google's Picker and the Slides files it makes for you, never the rest of your Drive.",
+  firmsWhoCanSee: "Admins only. They connect it, disconnect it and search with it.",
+  firmsWhoCanSeeVizzy: "Admins only. They connect it, disconnect it and search with it, and you choose whether Vizzy can search it for them.",
   filesWhoCanSee: "Only the admin who last signed in to a Google account picks its files. Another admin who can sign in to it signs in again to pick them. Any admin can disconnect it.",
 } as const;
 
@@ -297,6 +302,10 @@ export function numbersOf(listing: Pick<ConnectorListing, "produces">): { number
 export const listingGivesFiles = (listing: Partial<Pick<ConnectorListing, "produces">>): boolean =>
   !!listing.produces && listing.produces.length > 0 && listing.produces.every((p) => p.shape === "files");
 
+/** Whether a connector finds investors by filters (firms, ADR-0051) rather than giving numbers. */
+export const listingGivesFirms = (listing: Partial<Pick<ConnectorListing, "produces">>): boolean =>
+  !!listing.produces && listing.produces.length > 0 && listing.produces.every((p) => p.shape === "firms");
+
 /**
  * The Listing's Sign in with Google card, in a line: a files connector says what the help page's steps
  * say (the account whose files, then what Google's screen asks); a numbers connector, the property
@@ -317,16 +326,17 @@ export const readsTitleOf = (files: boolean): string => (files ? LISTING_COPY.fi
 /**
  * A Listing's pasted way to connect: an API token (token_fields), or an MCP server's key (mcp,
  * ADR-0019), shown as the same form. An MCP key names its account through the connector's verify
- * tool, so it has no account field (`account` null) and nothing to pick.
+ * tool, so it has no account field (`account` null) and nothing to pick. `namesAccount` says
+ * whether that tool names one at all: some keys are only known to work.
  */
-export type TokenForm = Pick<TokenFieldsMethod, "fields" | "permissions" | "steps" | "tokenLink" | "organisationSteps" | "pick"> & { method: "token_fields" | "mcp"; account: string | null };
+export type TokenForm = Pick<TokenFieldsMethod, "fields" | "permissions" | "steps" | "tokenLink" | "organisationSteps" | "pick"> & { method: "token_fields" | "mcp"; account: string | null; namesAccount?: boolean };
 
 export function tokenMethodOf(listing: Pick<ConnectorListing, "connect">): TokenForm | null {
   const token = listing.connect.find((c): c is TokenFieldsMethod => c.method === "token_fields");
   if (token) return token;
   const mcp = listing.connect.find((c): c is McpMethod => c.method === "mcp");
   // An MCP server signed in to with OAuth (ADR-0046) has nothing to paste: it shows a Sign in card.
-  return mcp && mcp.auth.kind === "bearer" ? { method: "mcp", fields: [mcp.auth.field], account: null, permissions: mcp.permissions, steps: mcp.steps, ...(mcp.tokenLink ? { tokenLink: mcp.tokenLink } : {}) } : null;
+  return mcp && mcp.auth.kind === "bearer" ? { method: "mcp", fields: [mcp.auth.field], account: null, namesAccount: !!mcp.verify.account, permissions: mcp.permissions, steps: mcp.steps, ...(mcp.tokenLink ? { tokenLink: mcp.tokenLink } : {}) } : null;
 }
 
 /** Whether a Listing can connect with a pasted token or key right now. */
@@ -348,6 +358,8 @@ export function signInNounOf(listing: Pick<ConnectorListing, "connect">): string
 export function youNeedOf(listing: Pick<ConnectorListing, "name" | "connect" | "ready"> & Partial<Pick<ConnectorListing, "produces">>): string {
   if (listingGivesFiles(listing)) return LISTING_COPY.filesYouNeed;
   const token = tokenReady(listing) ? tokenMethodOf(listing) : null;
+  // A tool that finds investors has kinds of key rather than permissions: its steps say which to make.
+  if (token && listingGivesFirms(listing)) return `A ${listing.name} account, and a normal API key you make there.`;
   if (token) {
     const which = token.permissions.length === 1 ? "this permission" : "these permissions";
     const what = token.method === "mcp" ? "API keys, and a key" : "API tokens, and a token";
@@ -361,11 +373,12 @@ export function youNeedOf(listing: Pick<ConnectorListing, "name" | "connect" | "
     : `A Google account that can see the site or property in ${listing.name}.`;
 }
 
-/** The "Limits" lines: the live read caps, and Google's sign in limit when Sign in is offered. */
+/** The "Limits" lines: the live read caps (firms a search for a tool that finds investors), and Google's sign in limit when Sign in is offered. */
 export function limitsOf(listing: Pick<ConnectorListing, "ready"> & Partial<Pick<ConnectorListing, "produces" | "uses">>, chat: boolean): string[] {
   if (listingGivesFiles(listing)) return [listing.uses?.includes("files.save") ? LISTING_COPY.filesLimitSaving : LISTING_COPY.filesLimit, LISTING_COPY.googleLimit];
   // Vizzy's generic reads only where the connector says so (vizzy.read); a list in pages gives more rows.
   const produces = listing.produces ?? [];
+  if (listingGivesFirms(listing)) return [`Each search gives up to ${Math.max(...produces.map((p) => p.rows))} firms.`];
   const rows = Math.max(LIVE_LIMITS.maxRows, ...produces.map((p) => p.rows ?? 0));
   // Days only where some stream is read for days; a list as it stands now has none.
   const dated = !produces.length || produces.some((p) => p.dated !== false);
@@ -374,12 +387,11 @@ export function limitsOf(listing: Pick<ConnectorListing, "ready"> & Partial<Pick
   return listing.ready.includes("oauth_pkce") ? [reads, LISTING_COPY.googleLimit] : [reads];
 }
 
-export const whoCanSeeOf = (chat: boolean, files = false) =>
-  files
-    ? LISTING_COPY.filesWhoCanSee
-    : chat
-      ? "Admins connect and disconnect. You choose whether members and Vizzy can read it."
-      : "Admins connect and disconnect. You choose whether members can read it.";
+export function whoCanSeeOf(chat: boolean, files = false, firms = false): string {
+  if (files) return LISTING_COPY.filesWhoCanSee;
+  if (firms) return chat ? LISTING_COPY.firmsWhoCanSeeVizzy : LISTING_COPY.firmsWhoCanSee;
+  return chat ? "Admins connect and disconnect. You choose whether members and Vizzy can read it." : "Admins connect and disconnect. You choose whether members can read it.";
+}
 
 /** The brand's shared connection to this connector still waiting for its property, if any (admins only see its address). */
 export function waitingShareOf(connections: readonly ConnectionView[], connectorId: string): ConnectionView | null {
@@ -548,6 +560,10 @@ export const CONNECTED_COPY = {
   grantsLead: "Choose who can read it. Admins always can.",
   members: "Members can read it",
   vizzy: "Vizzy can read it when someone asks",
+  /** A tool that finds investors: only admins search with it, so the one choice is Vizzy, for an admin. */
+  firmsAdmins: "Only admins search with it.",
+  firmsLead: "Only admins search with it. Choose whether Vizzy can search it for them.",
+  firmsVizzy: "Vizzy can search it when an admin asks",
   checkNow: "Check now",
   pause: "Pause",
   resume: "Resume",
@@ -925,6 +941,9 @@ const SHORT: Readonly<Record<string, string>> = {
   secret_unopenable: "its saved token can't be opened",
   query_refused: "the provider refused the question",
   role_refused: "the login connected can't see it",
+  quota_used: "this month's reads are used up",
+  key_kind_refused: "it can't use this kind of key",
+  key_kind_unknown: "it doesn't know this kind of key",
   account_unconfirmed: "it didn't say which account",
   source_broken: "the sign-in at its organisation needs attention",
   source_paused: "its organisation paused it",

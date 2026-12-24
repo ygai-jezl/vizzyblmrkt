@@ -435,6 +435,29 @@ export const TheirPageSchema = z.object({
 });
 export type TheirPage = z.infer<typeof TheirPageSchema>;
 
+/** Fewest and most of something across their articles. */
+const BarRangeSchema = z.object({ min: z.number().int().min(0), max: z.number().int().min(0) });
+
+/**
+ * The bar their articles on the question set (CREATE_BLOG_BAR_ENABLED), worked out by research from
+ * the articles it found: what they argue and what evidence they use, in our words with no figures or
+ * competitor names, and how deep they go, counted in code. A line left empty couldn't be kept.
+ * The server's, inside theirCoverage: kept on every save. Never part of what the figure check reads.
+ */
+export const BlogTheirBarSchema = z.object({
+  argue: z.string().max(240).default(""),
+  evidence: z.string().max(240).default(""),
+  /** Headings across the articles read: only the counts, never the headings. */
+  sections: BarRangeSchema.nullable().default(null),
+  /** Words across the articles read, where known. */
+  words: BarRangeSchema.nullable().default(null),
+  /** How many of their articles it was worked out from. */
+  from: z.number().int().min(1).max(5),
+  /** When it was worked out (ISO). */
+  at: z.string().max(40).default(""),
+});
+export type BlogTheirBar = z.infer<typeof BlogTheirBarSchema>;
+
 /**
  * What competitors' articles on an article's question cover (COMPETITOR_COVERAGE_ENABLED), worked out
  * by research: their points grouped by meaning, most made first, with no figures; their pages to
@@ -445,6 +468,8 @@ export const BlogTheirCoverageSchema = z.object({
   points: z.array(TheirPointSchema).max(12).default([]),
   pages: z.array(TheirPageSchema).max(5).default([]),
   nobody: z.array(z.string().max(300)).max(10).optional(),
+  /** The bar they set (CREATE_BLOG_BAR_ENABLED): absent while off, or when it couldn't be worked out. */
+  bar: BlogTheirBarSchema.optional().catch(undefined),
   /** When it was worked out (ISO). */
   at: z.string().max(40).default(""),
 });

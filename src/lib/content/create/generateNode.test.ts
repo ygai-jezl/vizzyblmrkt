@@ -768,6 +768,23 @@ describe("generateNode: which of their points the article covers (COMPETITOR_COV
     expect((draftBlog.mock.calls[0] as unknown[])[0]).not.toHaveProperty("theirCoverage");
   });
 
+  it("counts the bar's depth as competitors' figures, only with the bar on (CREATE_BLOG_BAR_ENABLED)", async () => {
+    on();
+    vi.stubEnv("CONTENT_THEIR_FIGURES_ENABLED", "true");
+    coverage.coveredIn.mockReset();
+    coverage.coveredIn.mockResolvedValue(null);
+    const bar = { argue: "Most say strength work fixes it.", evidence: "Most lean on their own patients.", sections: { min: 5, max: 7 }, words: { min: 1100, max: 1600 }, from: 2, at: "2026-11-29T10:00:00.000Z" };
+    const barred: ContentPlan = { ...blogPlan, blog: BlogBriefSchema.parse({ ...blogPlan.blog, theirCoverage: { ...theirCoverage, bar } }) };
+    const draftBlog = vi.fn(async () => ({ body: "# Why?\n\nBecause.", meta: BlogArticleMetaSchema.parse({}), warnings: [], report: {} }));
+    await generateNode({ ctx, workspaceId: "ws1", plan: barred, node: hub, quick: true }, noRag, undefined, draftBlog as never, (async () => null) as never);
+    expect(draftBlog).toHaveBeenCalledWith(expect.objectContaining({ theirFigures: [] }));
+    draftBlog.mockClear();
+    vi.stubEnv("CREATE_BLOG_BAR_ENABLED", "true");
+    await generateNode({ ctx, workspaceId: "ws1", plan: barred, node: hub, quick: true }, noRag, undefined, draftBlog as never, (async () => null) as never);
+    // "5 to 7 sections" holds only bare single digits, which an article never states as a claim.
+    expect(draftBlog).toHaveBeenCalledWith(expect.objectContaining({ theirFigures: ["1100", "1600"] }));
+  });
+
   it("never starts a check without time for it before the write's deadline: the article is kept, with no answer", async () => {
     on();
     coverage.coveredIn.mockReset();

@@ -5,18 +5,18 @@ import { isAgentRecordEnabled } from "@/lib/agentRecord/flags";
 import { isIdeaWordsEnabled } from "@/lib/ideas/flags";
 import { isLoopsEnabled, isLoopsRetroOn } from "@/lib/loops/flags";
 import { ideaWord } from "@/lib/nav/terms";
-import { isWorkDeliveryEnabled, isWorkDraftLearningOn, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
+import { isWorkDeliveryEnabled, isWorkDraftLearningOn, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkSignalsEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 import { LOOP_RULES } from "@/lib/loops/registry";
 import { WORK_CARD_TITLE, WORK_KEEP } from "@/lib/loops/editLoops/workWords";
 import { planLinkStates } from "@/lib/work/buildGate";
 import { SESSION_COPY } from "@/lib/work/sessions/view";
 import { copyForAgentLine, planRowWords } from "@/lib/work/taskAgents";
-import { DRAFT_COPY } from "@/lib/work/draft";
+import { CHAT_CHOICE_COPY, DRAFT_COPY } from "@/lib/work/draft";
 import { carriedLine, carryOverLabel, changeWords, DRAFT_KEPT_WORD, DRAFT_OUTCOME_WORD, IMPORT_COLUMNS, lookWords, MEASURE_KIND_HINT, WORK_COPY } from "@/lib/work/screenWords";
 import { COMPANY_STAGES } from "@/lib/work/stages";
 import { alreadyAddedLine, DECLINE_WHY_CHOICES } from "@/lib/work/suggestion";
 import { WORK_REVIEW_COPY } from "@/lib/work/reviewCards";
-import { CARRIED_NOTE, countedLine, IMAGES_OFF_LINE, LOOPS_COUNT_NOTE, OPERATOR_COUNT_LINE, WORK_MESSAGES } from "@/lib/work/words";
+import { APPROVE_REASON_LABEL, CARRIED_NOTE, countedLine, IMAGES_OFF_LINE, LOOPS_COUNT_NOTE, OPERATOR_COUNT_LINE, SIGNAL_COPY, WORK_MESSAGES } from "@/lib/work/words";
 import { checksWords, DELIVERY_RUNG_WORDS } from "@/lib/work/delivery/view";
 import { copyLine, DELIVERY_WORDS, permissionLine, slowDownLine, stampLine } from "@/lib/work/delivery/words";
 import type { HelpBodyProps } from "@/lib/help/pages";
@@ -41,6 +41,9 @@ import type { HelpBodyProps } from "@/lib/help/pages";
  * (WORK_DELIVERY_ENABLED, passed as `workDelivery`, ADR-0038), #delivery says where a task's pull
  * requests are and what each step reads, the links and the measure point there, and the messages add
  * every line Delivery, the list and Check now can show, quoted from src/lib/work/delivery/words.ts.
+ * With Work's signals on (WORK_SIGNALS_ENABLED, passed as `workSignals`, Work task 63), Approve the
+ * plan names the optional reasons, and #agents says a choice made in chat can be recorded in one tap
+ * and a session lists what it found and didn't do. Each says it can be skipped, and what is lost.
  * With the weekly retro on (LOOPS_RETRO_ENABLED, passed as `loopsRetro`, ADR-0042), Work in Review
  * says a copy's own weekly retro can suggest tasks there, and links /help/weekly-retro.
  */
@@ -109,6 +112,7 @@ export default function WorkHelp({
   workKeys = isWorkKeysEnabled(),
   agentRecord = isAgentRecordEnabled(),
   workDelivery = isWorkDeliveryEnabled(),
+  workSignals = isWorkSignalsEnabled(),
   loopsRetro = isLoopsRetroOn(),
   workLearning = isWorkDraftLearningOn(),
 }: HelpBodyProps & { workLearning?: boolean } = {}) {
@@ -514,6 +518,13 @@ export default function WorkHelp({
           someone answers again.
         </li>
         <li>Each answer is a decision on the task, so Change it and then Approve keeps both.</li>
+        {workSignals ? (
+          <li>
+            When you approve, you can say why: <strong>{APPROVE_REASON_LABEL.as_written}</strong>,{" "}
+            <strong>{APPROVE_REASON_LABEL.after_chat}</strong> or <strong>{APPROVE_REASON_LABEL.good_enough}</strong>, or a note
+            of your own. &quot;{SIGNAL_COPY.approveSkip}&quot; The approval counts the same either way.
+          </li>
+        ) : null}
       </UL>
 
       <H2 id="log">The Log</H2>
@@ -719,12 +730,26 @@ export default function WorkHelp({
             <li>
               A decision an agent drafted on the task sits under Decisions, with its pick and why. Choose an option and press{" "}
               <strong>{DRAFT_COPY.decisionSave}</strong>.
+              {workSignals ? (
+                <>
+                  {" "}
+                  When you already chose in the chat, the agent can say so: the option you picked is filled in for you, and in
+                  Review <strong>{CHAT_CHOICE_COPY.record}</strong> keeps it in one press. Until then only you and your
+                  organisation&apos;s owners see it.
+                </>
+              ) : null}
             </li>
             <li>
               <strong>{SESSION_COPY.title}</strong> lists the Claude Code chats that worked on the task: who ran it, its branch and
               pull request, its newest summary and closing note, and <strong>{SESSION_COPY.copyResume}</strong> (
               <Open href="/help/work-keys#sessions">Coding sessions</Open>). Who can open a transcript is in{" "}
               <Open href="/help/work-keys#transcripts">Full transcripts</Open>.
+              {workSignals ? (
+                <>
+                  {" "}
+                  A session&apos;s own page also shows <strong>{SIGNAL_COPY.found}</strong>: what the agent noticed and left.
+                </>
+              ) : null}
             </li>
             <li>History and the Log name the agent and whose key, such as Claude Code, with Nina&apos;s key.</li>
             <li>

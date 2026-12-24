@@ -4,7 +4,7 @@ Generated from `src/lib/ontology/registry.ts` and `src/lib/loops/registry.ts`. D
 
 Every kind of thing YouGrow knows about, built or planned: where it is kept, whether it holds the brand's people, how it is erased and exported, how it is found, and how its numbers reach an agent. The spine runs from an idea to its signals, an optional product, customers and support, with rails beside it. A new collection or file store needs an entry in the registry: `src/lib/ontology/coverage.test.ts` fails until it has one. The Learning section at the end lists every place YouGrow makes a choice for a brand, and how that choice learns or why it doesn't.
 
-132 types: 114 built and 18 planned.
+133 types: 115 built and 18 planned.
 
 On rows, `personId` means the `ct_` id of a person record (`src/lib/ontology/person.ts`). Events share one envelope (`src/lib/ontology/events.ts`).
 
@@ -485,7 +485,7 @@ What the press tells the brand (PUBLISHERS_ENABLED), one record per brand: the i
 
 ### Data connection (`data_connection`)
 
-A brand's link to an outside source of numbers, such as a Cloudflare zone, a Search Console site, a Google Analytics property or an AI answers tool's brand, or to an admin's own files (Google Drive and Slides): which connector, how it signs in, its health, who may read it live, and its secrets (a pasted token or MCP server key, or a Google sign in's access and refresh tokens), sealed with the brand, connection and slot bound in. A files connection gives no numbers: its account is the signer's Google id and its label their Google address, its owner is the one admin who opens its Picker, and Disconnect and the purge clear that stored Google id and address (its account and label), never its own id. Its own id is a hash of its brand, connector and Google account, never the Google id itself, so a brand holds one per Google account and a sign in for it later connects that record again. A shared connection keeps no secret, only the Google address made for it. It may also be a part its organisation gave it (Connectors 3): then `source` names the organisation's connection and the region it is kept in, it keeps no secret and no address, and its token is read through the organisation's. Each change goes into an activity log kept 90 days.
+A brand's link to an outside source of numbers, such as a Cloudflare zone, a Search Console site, a Google Analytics property or an AI answers tool's brand, or to an admin's own files (Google Drive and Slides), or to a tool that finds investors (Fund Momentum): which connector, how it signs in, its health, who may read it live, and its secrets (a pasted token or MCP server key, or a Google sign in's access and refresh tokens), sealed with the brand, connection and slot bound in. A files connection gives no numbers: its account is the signer's Google id and its label their Google address, its owner is the one admin who opens its Picker, and Disconnect and the purge clear that stored Google id and address (its account and label), never its own id. Its own id is a hash of its brand, connector and Google account, never the Google id itself, so a brand holds one per Google account and a sign in for it later connects that record again. A connection that finds investors gives firms when an admin searches, or Vizzy for one: it gives no numbers, and no firm or filter is kept on it or in its log. A shared connection keeps no secret, only the Google address made for it. It may also be a part its organisation gave it (Connectors 3): then `source` names the organisation's connection and the region it is kept in, it keeps no secret and no address, and its token is read through the organisation's. Each change goes into an activity log kept 90 days.
 
 - Status: built
 - Home: the brand's region
@@ -1477,6 +1477,26 @@ A first hand note from the brand's team about what they have seen, or an open qu
 - Numbers: none. No numbers an agent reads.
 - Made by: `brand_notes`, `seen_notes`, `notes_rest` (see Learning)
 
+### Brand skill (`brand_skill`)
+
+How the brand does one job, written by its team or brought from another assistant with its files: a name, when to use it, the jobs it is for and instructions. An admin turns one version on. Every version is kept unchanged, and going back copies an old one as the newest.
+
+- Status: built
+- Home: the brand's region
+- Personal: no
+- Stores:
+  - `brand_skills`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `brand_skill_versions`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`
+  - `brand_skill_uses`, the brand's regional Firestore, in `src/lib/tenant/repository.ts`. One row per skill per Vizzy answer: the skill, its version, the whole answer's time and tokens, and Not for this; no words and no person.
+  - `brand/{tenantId}/skills/{skillId}/{file}`, Cloud Storage, in `src/lib/tenant/brandSkillStore.ts`. Files that came with a skill, scripts included, kept as they came, never run and read only on the server; residency gap: one EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
+- Erase:
+  - `removeSkill` in `src/lib/brandSkills/store.ts`, on removing the record (the skill's files, then the skill with every version in one transaction)
+  - `keepSkillUses` in `src/lib/brandSkills/uses.ts`, on retention (each use goes 180 days after the answer, through the time to live on ttlAt, once infra/lifecycle/setup.sh's ttl step has been run)
+- Export: none. The brand's own work, with no one's personal data.
+- Search: none. A skill is picked by its name and when to use it, never found by search.
+- Numbers: none. No numbers an agent reads.
+- Made by: `skill_adapt` (see Learning)
+
 ### What the autopilot learned (`learned`)
 
 What the brand's team kept, skipped and moved while planning, so the autopilot plans the way they do.
@@ -1768,7 +1788,7 @@ One task on an organisation's Work list (ADR-0020): anything the business has to
 
 ### Work log (`work_log`)
 
-The organisation's daily log on Work (ADR-0020): what people write each day (a workstream with its state, a note and up to 3 links), one row for every change to a task with the value before and after, each check marked, moved on or read (Better, Same, Worse or Too soon to tell, with the measure's kind and what Work counted), and each decision recorded on a task (the question, 2 to 4 options, who recommended which and why, the choice and who made it, with approving a plan among them), each move on a task's delivery line written by the system (a pull request merged or closed, its merge commit's checks settled, its code in or out of this copy, on or off for users, with the pull request's number and the commit, never its title), and with the weekly retro on (LOOPS_RETRO_ENABLED, learning loops step 6) one entry a week in the home organisation, written by the system for the people who run the copy only (what it read, the lines and up to 3 suggestions, how the team took earlier ones and what they led to, with counts across brands under 10 organisations said as fewer than 10, people kept as ids and named when read, and from the repo only pull request numbers, the branch and failing check names), with who wrote it, from which tool (a note or decision saved from a draft of Vizzy's says draft_work_log or draft_work_decision, an entry Carry over logged on Today for a workstream still open from yesterday says work_carry, and a drafted decision keeps Vizzy's pick and reason as its recommendation). Append only: a row is only ever added, apart from its organisation changing when its brand moves to another. Kept in the region of the task or brand it is about, with no time to live, until the organisation's Work is erased. Today, workstreams carried over, tasks that moved and checks due are worked out when the Log is read; the loops read every row as a work event.
+The organisation's daily log on Work (ADR-0020): what people write each day (a workstream with its state, a note and up to 3 links), one row for every change to a task with the value before and after, each check marked, moved on or read (Better, Same, Worse or Too soon to tell, with the measure's kind and what Work counted), and each decision recorded on a task (the question, 2 to 4 options, who recommended which and why, the choice and who made it, with approving a plan among them, and, with WORK_SIGNALS_ENABLED on, the reason picked for approving and whether the person said they chose in chat, both optional), each move on a task's delivery line written by the system (a pull request merged or closed, its merge commit's checks settled, its code in or out of this copy, on or off for users, with the pull request's number and the commit, never its title), and with the weekly retro on (LOOPS_RETRO_ENABLED, learning loops step 6) one entry a week in the home organisation, written by the system for the people who run the copy only (what it read, the lines and up to 3 suggestions, how the team took earlier ones and what they led to, with counts across brands under 10 organisations said as fewer than 10, people kept as ids and named when read, and from the repo only pull request numbers, the branch and failing check names), with who wrote it, from which tool (a note or decision saved from a draft of Vizzy's says draft_work_log or draft_work_decision, an entry Carry over logged on Today for a workstream still open from yesterday says work_carry, and a drafted decision keeps Vizzy's pick and reason as its recommendation). Append only: a row is only ever added, apart from its organisation changing when its brand moves to another. Kept in the region of the task or brand it is about, with no time to live, until the organisation's Work is erased. Today, workstreams carried over, tasks that moved and checks due are worked out when the Log is read; the loops read every row as a work event.
 
 - Status: built
 - Home: the region of the brand it was connected or added from (or that it names), serving the organisation's brands in any region
@@ -1808,7 +1828,7 @@ One version of a task's plan kept in Work (K's Work slice, WORK_KEYS_ENABLED): i
 
 ### Coding session (`work_session`)
 
-One Claude Code chat or Antigravity conversation a person's coding agent ran, recorded by the hook on their computer through their Work key (K's Work slice, WORK_KEYS_ENABLED, with Record coding sessions on the key; Antigravity from hook 0.7.0, through the YouGrow plugin's hooks, while SITES_MCP_ENABLED is on, website builder slice 4): its app, the key and its person, the brand the key was made in, its chat's name (Claude Code's, or the person's from /rename, sent by the hook from 0.6.1 on every key and scanned twice, kept and shown while WORK_SESSION_TITLES_ENABLED is on), what its chat is doing now (working, waiting, needs you for a permission or a question, or failed, with when Work heard it: a kind and a why from hook 0.6.1, never words, kept and shown while WORK_SESSION_STATUS_ENABLED is on), where it ran (a computer, or the cloud with its claude.ai address), the line to resume it, the repo as owner and name, the branch and the commits it started and ended on (the newest 50, each its id and first line), when it started and was last active, its turns and compactions, the tasks it worked on (up to 10) and how it learned them (the branch, a write tool, link_session or a person), its pull requests, its state (active, paused or closed) and its workstream on each task's Log, which holds fixed words only. Its notes are kept beside it: Claude Code's compaction summaries and the agent's progress and closing notes, numbered in order, each created once and never changed but for an admin or owner removing its text. Kept in the region of the key's brand; everyone who sees one of its tasks reads its line and notes, and its person, its brand's admins and the organisation's owners read one with no task and remove it. An Antigravity conversation sends no name, status, summary or transcript, and has no resume line. Where the organisation's owners keep them (WORK_TRANSCRIPTS_ENABLED), a Claude Code chat's transcript is kept too, in parts in its region's bucket after two scans, for 180 days, and only those three open it. It opens no gate. Never holds the key, a full path on the computer, an IP or an address.
+One Claude Code chat or Antigravity conversation a person's coding agent ran, recorded by the hook on their computer through their Work key (K's Work slice, WORK_KEYS_ENABLED, with Record coding sessions on the key; Antigravity from hook 0.7.0, through the YouGrow plugin's hooks, while SITES_MCP_ENABLED is on, website builder slice 4): its app, the key and its person, the brand the key was made in, its chat's name (Claude Code's, or the person's from /rename, sent by the hook from 0.6.1 on every key and scanned twice, kept and shown while WORK_SESSION_TITLES_ENABLED is on), what its chat is doing now (working, waiting, needs you for a permission or a question, or failed, with when Work heard it: a kind and a why from hook 0.6.1, never words, kept and shown while WORK_SESSION_STATUS_ENABLED is on), where it ran (a computer, or the cloud with its claude.ai address), the line to resume it, the repo as owner and name, the branch and the commits it started and ended on (the newest 50, each its id and first line), when it started and was last active, its turns and compactions, the tasks it worked on (up to 10) and how it learned them (the branch, a write tool, link_session or a person), its pull requests, its state (active, paused or closed) and its workstream on each task's Log, which holds fixed words only. Its notes are kept beside it: Claude Code's compaction summaries and the agent's progress and closing notes, numbered in order, each created once and never changed but for an admin or owner removing its text; with WORK_SIGNALS_ENABLED on a closing note can also hold up to 5 lines on what the agent found and didn't do, scanned and removed with the text, or that it didn't say. Kept in the region of the key's brand; everyone who sees one of its tasks reads its line and notes, and its person, its brand's admins and the organisation's owners read one with no task and remove it. An Antigravity conversation sends no name, status, summary or transcript, and has no resume line. Where the organisation's owners keep them (WORK_TRANSCRIPTS_ENABLED), a Claude Code chat's transcript is kept too, in parts in its region's bucket after two scans, for 180 days, and only those three open it. It opens no gate. Never holds the key, a full path on the computer, an IP or an address.
 
 - Status: built
 - Home: the region of the brand it was connected or added from (or that it names), serving the organisation's brands in any region
@@ -2671,6 +2691,7 @@ Stores that don't keep to the brand's region.
 - Brand kit: `brand/{tenantId}/{category}/{file}` in `src/lib/tenant/brandAssetStore.ts`. One EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
 - Brand kit: `brand/{tenantId}/{file}` in `src/lib/tenant/brandAsset.ts`. One EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
 - Brand kit: `tenants` in `src/lib/tenant/control.ts`. The brand record is in the control plane, in the United States, whatever the brand's region.
+- Brand skill: `brand/{tenantId}/skills/{skillId}/{file}` in `src/lib/tenant/brandSkillStore.ts`. One EMAIL_ASSET_BUCKET holds every brand's files, whatever the brand's region.
 - Learning lane bookkeeping: `loop_lane` in `src/lib/tenant/loopLane.ts`. The control plane is in the United States for every region; the lane holds a brand id and each mark an organisation id that the brand and organisation records there already hold, with cell keys and capped counts for one week, and the `retro` document one organisation and brand id and one team member's user id, with no addresses, no words and no counts.
 - Counts across brands: `fleet_cells` in `src/lib/tenant/fleetCells.ts`. The control plane is in the United States for every region; the rows hold counts of organisations and capped counts of outputs, with no brand, organisation or person in them.
 - Vizzy editing memory: `edit memories` in `src/lib/agents/memoryBank.ts`. One agent location (ROOT_AGENT_LOCATION) serves every region.
@@ -2694,11 +2715,11 @@ Generated from `src/lib/loops/registry.ts` (ADR-0017 in `docs/DECISIONS.md`). Ev
 
 A call site is a file where a kind is made, counted once for each kind: a meter call that names its purpose, a canvas's module, the file that holds a rule, or the file that calls a model with no meter.
 
-148 kinds: 9 learn, 0 fleet only, 24 own, 46 gap and 69 none.
+149 kinds: 9 learn, 0 fleet only, 24 own, 46 gap and 70 none.
 
-196 call sites: 12 learn, 0 fleet only, 34 own, 56 gap and 94 none.
+197 call sites: 12 learn, 0 fleet only, 34 own, 56 gap and 95 none.
 
-Not learning: 150 of 196 call sites, under gap and none lines.
+Not learning: 151 of 197 call sites, under gap and none lines.
 
 ### Where own lines keep what they learned
 
@@ -2936,6 +2957,8 @@ No line says this yet.
   - `src/app/api/admin/account/brand/extract/route.ts`
 - `brand_notes` (AI purpose, Brand notes). It splits text a person pasted into separate notes, and that person keeps or drops each one straight away.
   - `src/app/api/admin/brand-kit/notes/extract/route.ts`
+- `skill_adapt` (AI purpose, Adapting skills). It rewrites one skill a person brought so it fits what Vizzy can do, and that person uses, changes or leaves the draft straight away.
+  - `src/lib/brandSkills/adapt.ts`
 - `competitor_analysis` (AI purpose, Competitor analysis). It labels and summarises a competitor's own pages as they are, so there is no taste of yours in it to learn.
   - `src/lib/competitors/steps.ts`
 - `competitor_articles` (AI purpose, Competitor articles). It records what each competitor article says and asks, a fact about their page rather than a choice made for you.

@@ -34,7 +34,7 @@ import { deliveryRowWords, deliveryWords, type DeliverySummary } from "./deliver
 import type { LogDraft } from "./logDrafts";
 import { stageLabel } from "./stages";
 import type { TypedLink, WorkLogRow, WorkLogRowOf, WorkTask, WorkWho } from "./types";
-import { CARRY_TOOL, dayOf, PLAN_STATE_LABEL, timeOf, WORK_STATUS_LABEL, type PlanState } from "./words";
+import { APPROVE_REASON_LABEL, CARRY_TOOL, choiceTail, dayOf, PLAN_STATE_LABEL, timeOf, WORK_STATUS_LABEL, type PlanState } from "./words";
 import { versionWords, type PlanLinkState } from "./buildGate";
 import { PLAN_APPROVAL_OPTIONS, PLAN_STEP_LABEL } from "./types";
 
@@ -293,7 +293,7 @@ export function planLinkWords(p: PlanLinkState, o: { lines: number | null; by: s
     by: o.by,
     asked: p.asked ? `Asked on ${dayOf(p.asked.at, o.timeZone)}` : null,
     state: waiting ? "Waiting for a person's OK" : p.decided || !p.step ? PLAN_STATE_LABEL[p.state] : "Not asked yet",
-    decided: p.decided ? `${o.name(p.decided.by)} chose ${choice} on ${dayOf(p.decided.at, o.timeZone)}${p.decided.why ? `: “${p.decided.why}”` : "."}` : null,
+    decided: p.decided ? `${o.name(p.decided.by)} chose ${choice} on ${dayOf(p.decided.at, o.timeZone)}${choiceTail(p.decided)}` : null,
   };
 }
 
@@ -306,9 +306,10 @@ export function decisionWords(d: WorkLogRowOf<"decision">, o: { names: Readonly<
     question: dec.question,
     options: dec.options.map((x) => `${x.id}: ${x.label}`),
     recommended: dec.recommended ? `${recBy} recommended ${dec.recommended.option}: ${label(dec.recommended.option)}. ${dec.recommended.reason}` : null,
-    chosen: dec.chosen ? `${whoWords({ kind: "person", id: dec.chosen.by }, NOBODY, o.names)} chose ${dec.chosen.option}: ${label(dec.chosen.option)}` : null,
+    chosen: dec.chosen ? `${whoWords({ kind: "person", id: dec.chosen.by }, NOBODY, o.names)} chose ${dec.chosen.option}: ${label(dec.chosen.option)}${dec.chosenIn ? ", in chat" : ""}` : null,
     agreed: dec.agreed,
     why: dec.why,
+    ...(dec.approveReason ? { approvedBecause: APPROVE_REASON_LABEL[dec.approveReason] } : {}),
     when: whenWords(d.at, o.timeZone, o.today),
     planApproval: dec.plan ? (dec.plan.url ? `Approves the plan at ${dec.plan.url}${dec.plan.version ? `, version ${dec.plan.version}` : ""}` : `Approves version ${dec.plan.version ?? ""} of a plan kept in Work`) : null,
     changedLater: o.replaced,
@@ -474,6 +475,7 @@ export function logWords(
       chosen: d.decision.chosen ? (d.decision.options.find((x) => x.id === d.decision.chosen!.option)?.label ?? null) : null,
       by: d.decision.chosen ? whoWords({ kind: "person", id: d.decision.chosen.by }, NOBODY, o.names) : null,
       why: d.decision.why,
+      ...(d.decision.approveReason ? { approvedBecause: APPROVE_REASON_LABEL[d.decision.approveReason] } : {}),
       planApproval: d.decision.plan !== null,
     })),
     checksDue: day.today ? o.checks : [],

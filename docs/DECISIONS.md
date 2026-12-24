@@ -4,6 +4,54 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0051 · Finding investors through a connected tool: firms, read only when an admin searches, and never with a key that costs money (2026-12-24)
+
+**Context.** The Raise kit helps a founder keep a list of investors but not find any. Tools that hold that list run their own MCP servers, and the first is Fund Momentum. The connectors so far give numbers by day, lists as they stand or files, and every one is read with a key that can't spend. Work task 60.
+
+**Decision.**
+- A new use, `investors.find`, and a new stream shape, `firms`. A manifest says which filters its tool takes (stage, sector, country, region, latest close), the tool's own values with plain words for them, how many firms one search gives and where each thing is in a row. The one MCP engine runs it (`mcp.find`), so the next tool is one more manifest.
+- `src/lib/connectors/investors.ts` is the one way a feature asks. It takes a connection and filters, never a vendor's name, and gives firms in one shape.
+- Firms are never collected, never numbers and never in Vizzy's generic reads. Nothing a search finds is kept by the connector: adding a firm is the feature's job, with a person choosing.
+- Only admins search, and Vizzy for an admin once one allows it on the connection. Members can't be given it, since each search uses up the brand's own allowance.
+- Only the key and the filters go out. Each filter is checked against the tool's own values first, so nothing a person or a model typed freely leaves.
+- Some tools sell keys that charge for each firm found. A manifest names where the tool says a key's kind, which kinds are taken and which are refused (`verify.keyKind`). A kind in neither list is refused too. It is checked before a key is saved, on Check now and before every search.
+- A free usage tool, where there is one, is asked first in the same session. Once the reads are used up no search is sent, and the person sees the day they start again (`quota_used`). The connection stays well, because its key still works. When that tool's answer holds none of its counts no search is sent either: what is left can't be told, and YouGrow never searches on a guess.
+- A firm's domain is given only for a site of its own. A LinkedIn page or a shared host is many firms' address, so it would make different firms look like one company.
+- The engine can read a refusal's reason from the result's `_meta` or a JSON-RPC error's `data`, where a manifest says so. Fund Momentum answers a bad key with a 200, which read as a refused question before.
+- Two switches: `CONNECTOR_INVESTORS_ENABLED` for finding investors, and one for each tool. With the first off, a connector that gives only firms isn't listed anywhere, the public help page included, because its owner's logo is on that page.
+
+**Why not a stream of records.** `readByUse` reads records for days or for a page, joins them by key and may be asked by a scheduled job. A search has none of those, costs an allowance each time and must only follow a person's click.
+
+**Consequences.** Fund Momentum is the first connector of this kind, with two of its eleven tools named and no code of its own. It gives firms and no people, so a founder still finds the person at each one. What a tool charges for can change, so a new kind of key stops working until someone has looked at it. Ranking firms against a raise, and searching several tools at once, are left for later.
+
+---
+
+## ADR-0050 · Brand skills: a brand writes how it does a job in the open SKILL.md shape, in its own store, and only an admin turns one on (2026-12-24)
+
+**Context.** Brands teach YouGrow through Brand voice (always true), What we've seen (experience) and what the loops learn from edits. None of them holds how a team does one job, step by step, and many teams already have that written as skills for another assistant. Work task 59.
+
+**Decision.**
+- A skill is how the brand does one job. What is always true stays in Brand voice, and the page says so when a skill reads that way, without blocking.
+- It follows the open Agent Skills format (SKILL.md: name, description, instructions). The format's name is lowercase with hyphens, so the brand's own name and the jobs go in the format's free `metadata`. Header settings YouGrow doesn't use are kept for export and never obeyed.
+- Skills have their own store, `brand_skills` and `brand_skill_versions`, not rows in `learned_pattern_versions`: a person writes a skill, and the loops write learnings.
+- A version never changes once saved. Going back copies the old one as the newest. The skill and its version are written in one transaction (`src/lib/tenant/brandSkills.ts`), and a save names the version it was written from, so two people saving at once never lose words.
+- Anyone in the brand may write, change and export a skill. Turning one on or off needs an admin, read live from the registry rather than the session, because a skill that is on changes what Vizzy is told. An admin turns on the newest version, the one they read, or says no to it. A change to a skill that is on waits, and the version in use stays either way.
+- Limits: 50 skills a brand, 20 on at once, and 5,000 words to turn one on. The two counts are checked just before the write, so two people at the same moment can pass one by one.
+- `brand_skills` is a metered feature that every plan includes, so a copy can keep it for granted brands.
+- A person can bring a skill in as pasted text, a .md, a .zip or a .skill. It comes in off, and its version 1 exports the SKILL.md exactly as it came (rewritten in the standard shape on a copy with no bucket). Its other files are kept byte for byte in the private bucket (`EMAIL_ASSET_BUCKET`), one folder per skill, checked against their hash on the way out. A copy with no bucket still takes a SKILL.md on its own.
+- Scripts are never run, never sent to a model and never shown on a page. They leave only inside an export.
+- Plain code, not a model, marks what may not work here: tools and commands, scripts, web addresses, hidden characters and missing files. It says "may" and doesn't block. The one refusal is a skill with more to mark than the list holds, because then nobody can see it all before turning it on.
+- Removing a skill that has files turns it off and marks it first, then takes its files, then the skill, so nobody can turn it on meanwhile and no file is left with no skill to find it by.
+- "Ask Vizzy to adapt it" is one model call (`skill_adapt`), at most 20 a day per brand, counted on the brand's record so removing a skill gives none back. It gets the instructions, the marked lines and the names of the files, never what a file holds, and hands back a draft beside the original. A person saves it or doesn't.
+
+- Vizzy and its four helpers see the name and "use when" of the skills that are on, and read one whole with a tool, at most two in a reply. The app gives out only the version that is on, never a draft, a script or a character nobody can see, and takes the brand from the signed token. What the person asks comes first; a skill adds no tool and skips no confirmation, because those are checked in code, not in the prompt.
+- When the skills can't be read the chat carries on, and Vizzy is told so it can say so.
+- The line under an answer names a skill from our own record of what was loaded, never from the reply. Each use keeps the skill, its version, time and tokens for 180 days, with no words and no person.
+
+**Consequences.** Brands can write, bring in, adapt, turn on and export skills, and Vizzy follows them, all behind `BRAND_SKILLS_ENABLED`. The app's own writers (articles, posts, journeys, pages, decks) don't read skills yet. A chat that already read a skill keeps its words after it is turned off, so the page says to start a new one.
+
+---
+
 ## ADR-0049 · Edit loops: every place that learns from a team's changes to a draft shares one shape, and learns openly, kept honest by evidence (2026-12-23)
 
 **Context.** Investor intros were the one place that learned from people's edits (Work task 32). Their prompt named what a rule could be about (length, how it opens, tone, order) and allowed style only. Work task 55 adds places that keep the AI's draft beside what the team used: articles, What's new lines and Vizzy's Work drafts. Copying the intro code for each would make four learners, and copying its prompt would teach each place only what we expected to find. The owner's rule: learnings must truly be learnings, not limited to what we think we will find.

@@ -159,6 +159,26 @@ describe("what they cover (COMPETITOR_COVERAGE_ENABLED)", () => {
     expect(embed).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the counts the bar reads on each article found, and none of their figures or quotes", async () => {
+    on();
+    const repo = forTenant(A, db).competitorArticles;
+    await repo.update("a2", {
+      words: 1450,
+      headings: ["Why knees click", "When to see someone", "What helps"],
+      sources: [{ url: "https://research.example.org/r", domain: "research.example.org", anchor: "a study" }],
+      readBy: "direct",
+    });
+    // Read through Google: no figures or sources come with it, so its evidence is unknown, never "none".
+    await repo.update("k1", { readBy: "google", words: 0, stats: [], sources: [] });
+    const c = await competitorContext(A, { text: "why does my knee click" }, deps(["a2", "k1"]));
+    const [a2, k1] = c?.found ?? [];
+    expect(a2).toMatchObject({ format: "case_study", angle: "Near by meaning", words: 1450, sections: 3, evidence: { outside: 1, own: 1 }, sources: 1 });
+    expect(k1).toMatchObject({ words: null, sections: 0, evidence: null, sources: null });
+    // Only counts and labels are added: no figure, quote or source address rides along.
+    const added = c?.found?.map(({ format, angle, words, sections, evidence, sources }) => ({ format, angle, words, sections, evidence, sources }));
+    expect(JSON.stringify(added)).not.toMatch(/3x|2%|research\.example\.org|a study/);
+  });
+
   it("reads 5 of their articles at most, and drops a point holding a number", async () => {
     on();
     const repo = forTenant(A, db).competitorArticles;

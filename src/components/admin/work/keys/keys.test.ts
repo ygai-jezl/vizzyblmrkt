@@ -34,7 +34,7 @@ const row = (over: Partial<KeyRow> = {}): KeyRow => ({
   meta: "Claude Code · Read and write back",
   used: "last used 2 minutes ago",
   tool: "save_plan",
-  state: "expires 24 Feb",
+  state: "expires 24 Feb 2027",
   tone: "neutral",
   kind: "live",
   hint: "3f9q",

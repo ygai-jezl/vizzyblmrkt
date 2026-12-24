@@ -7,7 +7,7 @@ import type { AgentActionId } from "@/lib/types/agentAction";
 import type { Region } from "@/lib/types/tenant";
 import { aTask, aWrite, LUMEN_EU, LUMEN_US, NINA, ORG, PERSON, taskId } from "@/lib/work/testing/fixtures";
 import { retroEntry } from "./testing/entry";
-import { readChecks, readHomeBrands, readRetroActions, readSessions, readTasks, readTaskSuggestions, readVizzyHome, readWorkWeek } from "./sources";
+import { readChecks, readHomeBrands, readRetroActions, readSessions, readTasks, readTaskSuggestions, readVizzyHome, readWaitingDrafts, readWorkWeek } from "./sources";
 
 /**
  * The weekly retro's soft readers (learning loops step 6) against fake databases. Made up: Lumen's
@@ -177,6 +177,46 @@ describe("suggestions, the retro's own cards and Vizzy's week", () => {
     expect(r.value).toHaveLength(33);
     expect(r.cut).toBe(1);
     expect(r.unanswered).toEqual([]);
+  });
+
+  it("reads the decisions coding agents drafted that wait, at every brand, with WORK_SIGNALS_ENABLED and Work keys on", async () => {
+    vi.stubEnv("WORK_ENABLED", "true");
+    vi.stubEnv("WORK_KEYS_ENABLED", "true");
+    vi.stubEnv("WORK_SIGNALS_ENABLED", "true");
+    const about = taskId();
+    const draft = (agent: "vizzy" | "coding_agent", n: number) =>
+      proposeAgentAction(
+        ctx,
+        {
+          dedupeKey: `work_decision.draft|${about}|${n}`,
+          agent,
+          action: "work_decision.draft",
+          target: { type: "work_log", id: `wl_${String(n).repeat(24)}` },
+          personId: null,
+          proposal: {
+            decision: { taskId: about, ref: 55, question: `Which format ${n}?`, options: [{ id: "a", label: "Tables" }, { id: "b", label: "Lists" }], recommended: null },
+            ...(agent === "coding_agent" ? { key: { id: `wk_${"a".repeat(20)}`, userId: NINA, app: "claude_code" } } : {}),
+          },
+          basis: null,
+          signals: [],
+          review: null,
+          requestedBy: { type: "member", id: NINA },
+          expiresAt: "2026-11-25T09:00:00.000Z",
+          clearDetailsOnClose: false,
+          at: "2026-11-18T09:00:00.000Z",
+        },
+        { db: dbs.us },
+      );
+    await draft("coding_agent", 1);
+    await draft("vizzy", 2);
+    const brands = await readHomeBrands({ organisationId: ORG, brandId: LUMEN_US }, stores);
+    if (brands.state !== "read") throw new Error("brands");
+    const at = (now: string) => readWaitingDrafts(brands.value, new Date(now), (reg) => dbs[reg]);
+    expect(await at("2026-11-24T08:00:00.000Z")).toEqual({ state: "read", value: [{ taskId: about, ref: 55, at: "2026-11-18T09:00:00.000Z" }], unanswered: [] });
+    // Past its 7 days it waits no more.
+    expect(await at("2026-11-26T08:00:00.000Z")).toMatchObject({ value: [] });
+    vi.stubEnv("WORK_SIGNALS_ENABLED", "");
+    expect(await at("2026-11-24T08:00:00.000Z")).toEqual({ state: "off", why: "work_signals_off" });
   });
 
   it("reads the retro's own cards by id, a card gone as null", async () => {

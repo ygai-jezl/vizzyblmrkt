@@ -100,6 +100,9 @@ Keep each note short and plain; it shows on the Log's Today for the whole team.
 When a choice is your person's (a word on a screen, which of two designs, what to leave for
 later), call `draft_decision` with the options, your pick and why. A person chooses in Review.
 
+When your person decides in this chat, draft that too when the tool takes `chosen_in_chat`: their
+choice as the pick, and why in their words if they said. They record it in one tap, or skip it.
+
 ## 10. Follow-ups
 
 Work you found but didn't do goes back as `suggest_task`, with the task or the log rows as
@@ -124,7 +127,7 @@ installed), these steps come with the ones above, in this order.
 
 - The chat's first lines say "This chat is recorded in Work as session ws_…". Pass that id as
   `session` to every Work tool, so what you write lands on this chat's session even when your
-  person runs several at once.
+  person runs several at once. Pass it on every call, to the end of the chat.
 
 ### 2. Link it once
 
@@ -140,6 +143,9 @@ installed), these steps come with the ones above, in this order.
 
 ### 4. Close it
 
+- First list what you found but didn't do, up to 5 lines, and ask your person which to suggest as
+  tasks. Send the list as `found` when the tool takes it, and suggest the ones they pick with this
+  session as evidence. They can skip it.
 - When your person says the work is done, or before you stop for the day, call
   `save_session_note` with kind `closing`: what got done, what's left and the next step. Name the
   pull request and its switch, and whether the switch is still off in production.

@@ -1,3 +1,5 @@
+import type { BrandSkillUsed } from "@/lib/types/brandSkill";
+
 /**
  * Normalized streaming event vocabulary shared by the agent proxy
  * (src/app/api/admin/agent/chat/route.ts) and the client hook
@@ -10,6 +12,8 @@ export type StreamEvent =
   | { type: "thought"; text: string }
   | { type: "tool_start"; toolName: string; args?: Record<string, unknown> }
   | { type: "tool_result"; toolName: string; result?: Record<string, unknown> }
+  /** The brand's skills the answer used, from our own records, once it is finished. */
+  | { type: "skills"; skills: BrandSkillUsed[] }
   | { type: "done"; sessionId?: string; thoughtText?: string }
   | { type: "error"; message?: string };
 

@@ -1,4 +1,4 @@
-import { isClosedStatus, type PlanStep, type TypedLink, type WorkLogRowOf, type WorkStatus, type WorkWho } from "./types";
+import { isClosedStatus, type ApproveReason, type PlanStep, type TypedLink, type WorkLogRowOf, type WorkStatus, type WorkWho } from "./types";
 import { dayOf, type PlanState } from "./words";
 
 /**
@@ -46,6 +46,8 @@ export interface PlanLinkState {
     by: string;
     at: string;
     why: string | null;
+    /** Why they approved, when they said (WORK_SIGNALS_ENABLED). */
+    approveReason?: ApproveReason;
   } | null;
 }
 
@@ -91,6 +93,7 @@ export function planLinkStates(links: readonly TypedLink[], decisions: ReadonlyA
               by: newest.decision.chosen!.by,
               at: newest.at,
               why: newest.decision.why,
+              ...(newest.decision.approveReason ? { approveReason: newest.decision.approveReason } : {}),
             }
           : null;
       return {

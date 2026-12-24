@@ -38,7 +38,7 @@ import { canAddPeople, isAddPersonEnabled, isFieldFiltersEnabled, isFieldsEnable
 import { isViewsEnabled } from "@/lib/views/flags";
 import { parseThemePreference, THEME_COOKIE } from "@/lib/theme";
 import { isCatalogHistoryEnabled } from "@/lib/connect/v2/flags";
-import { isAiAnswersPlanningEnabled, isConnectorsChatEnabled, isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSearchTextEnabled, isConnectorsSharingEnabled } from "@/lib/connectors/flags";
+import { isAiAnswersPlanningEnabled, isConnectorInvestorsEnabled, isConnectorsChatEnabled, isConnectorsCollectEnabled, isConnectorSignalsEnabled, isConnectorsSearchTextEnabled, isConnectorsSharingEnabled } from "@/lib/connectors/flags";
 import { isOrganisationJoinEnabled } from "@/lib/plans/flags";
 import { isBrandMapScaleEnabled } from "@/lib/brandMap/flags";
 import { isContentPlanActionsEnabled } from "@/lib/contentStrategy/flags";
@@ -57,7 +57,7 @@ import { isRaiseFollowupsEnabled } from "@/lib/raise/pipeline/flags";
 import { isRaiseDeckLanguagesEnabled, isRaiseKitEnabled, isRaiseNumbersEnabled, isRaiseScriptsEnabled, isRaiseSlidesExportEnabled, isVizzyRaiseEnabled } from "@/lib/raise/docs/flags";
 import { isPasteColumnCheckEnabled, isPasteEnabled, isPasteKeepAllActive, isVizzyPasteEnabled } from "@/lib/crm/paste/flags";
 import { sidebarRevealFor } from "@/lib/onboarding/sidebarFit";
-import { isMcpSignInEnabled, isWorkDeliveryEnabled, isWorkEnabled, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
+import { isMcpSignInEnabled, isWorkDeliveryEnabled, isWorkSignalsEnabled, isWorkEnabled, isWorkKeysEnabled, isWorkQuickEditEnabled, isWorkVizzyEnabled } from "@/lib/work/flags";
 import { isPublishersEnabled } from "@/lib/publishers/flags";
 import { isSitesCanvasEnabled, isSitesFullEditorEnabled, isSitesMcpEnabled, isSitesMoreEditorsEnabled, isVizzySitesEnabled } from "@/lib/sites/flags";
 
@@ -269,6 +269,7 @@ export default async function AdminLayout({
               roomViewsPerson={isRaiseRoomLinksEnabled() && isRoomViewsPeopleEnabled()}
               raiseCapTable={isRaiseCapTableEnabled()}
               applicationsCapTable={isApplicationsCapTableEnabled()}
+              findInvestors={isConnectorInvestorsEnabled()}
               knowledgeDrive={isKnowledgeDriveEnabled()}
               applicationsVizzy={isVizzyRaiseApplicationsEnabled()}
               views={isViewsEnabled()}
@@ -291,6 +292,7 @@ export default async function AdminLayout({
               workQuickEdit={isWorkQuickEditEnabled()}
               workKeys={isWorkKeysEnabled()}
               workDelivery={isWorkDeliveryEnabled()}
+              workSignals={isWorkSignalsEnabled()}
               sitesKeys={isSitesMcpEnabled()}
               moreEditors={isSitesMoreEditorsEnabled()}
               mcpSignIn={isMcpSignInEnabled()}

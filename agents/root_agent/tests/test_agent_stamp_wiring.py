@@ -24,6 +24,7 @@ from google.adk.models.llm_response import LlmResponse  # noqa: E402
 from google.genai import types as genai_types  # noqa: E402
 
 from root_agent_pkg import agent as agent_module  # noqa: E402
+from root_agent_pkg.callbacks.brand_skills import apply_brand_skills  # noqa: E402
 from root_agent_pkg.callbacks.context_envelope import apply_context_envelope, strip_context_envelope  # noqa: E402
 from root_agent_pkg.harness import turn_stamp as ts  # noqa: E402
 from root_agent_pkg.harness import version as v  # noqa: E402
@@ -69,7 +70,7 @@ def test_all_five_agents_carry_both_callbacks():
     # On the root it runs last, after the mode is applied.
     assert root_agent.canonical_before_model_callbacks[-1] is ts.note_model_call
     for agent in root_agent.sub_agents:
-        assert agent.canonical_before_model_callbacks == [strip_context_envelope, ts.note_model_call], agent.name
+        assert agent.canonical_before_model_callbacks == [strip_context_envelope, apply_brand_skills, ts.note_model_call], agent.name
 
 
 def test_all_five_agents_read_the_envelope_before_the_instruction_and_strip_it_first():

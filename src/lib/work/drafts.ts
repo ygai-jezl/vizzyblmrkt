@@ -9,6 +9,7 @@ import { agentDedupeKey, isAgentActionId, type AgentAction, type AgentActionId }
 import type { Made } from "@/lib/types/loopStamp";
 import {
   decisionDraftHref,
+  CHAT_CHOICE_COPY,
   decisionDraftOf,
   DecisionDraftSchema,
   DRAFT_DAYS,
@@ -27,7 +28,10 @@ import { invalidInput, ok, refuse, type WorkRefused, type WorkResult } from "./r
 import { draftDismissedLine } from "./reviewCards";
 import { dayIn } from "./schedule";
 import { WORK_KEY_APP_LABEL } from "./keys/types";
+import { seesAgentItem } from "./suggestion";
+import { waitingAgentDrafts } from "./waiting";
 import { nowOf, seesTask, type WorkDeps, type WorkScope } from "./scope";
+import { isWorkSignalsEnabled } from "./flags";
 import { peopleOnly, recordDecision } from "./service";
 import { proposerOf } from "./suggestions";
 import { DECISION_OPTION_IDS, ENTRY_STATES, isPlanApprovalQuestion, WORK_KEY_APPS, WORK_LIMITS, WorkLinkSchema, WorkRefSchema, type WorkKeyApp, type WorkLogRowOf, type WorkTask } from "./types";
@@ -90,9 +94,12 @@ export const DraftDecisionInputSchema = z
     /** Its letter (a to d) or its label. */
     recommended: z.string().trim().max(WORK_LIMITS.optionLabel).optional(),
     reason: z.string().trim().max(WORK_LIMITS.reason).optional(),
+    /** The pick is the person's own, made in the coding agent's chat (WORK_SIGNALS_ENABLED); the reason, if any, is theirs. */
+    chosenInChat: z.literal(true).optional(),
   })
   .strict()
-  .refine((b) => !b.recommended || Boolean(b.reason), { message: "Vizzy's pick needs its reason", path: ["reason"] });
+  .refine((b) => !b.chosenInChat || Boolean(b.recommended), { message: "a choice made in chat names the option they chose", path: ["recommended"] })
+  .refine((b) => b.chosenInChat || !b.recommended || Boolean(b.reason), { message: "Vizzy's pick needs its reason", path: ["reason"] });
 
 export interface Drafted<T> {
   outcome: "created" | "open";
@@ -202,19 +209,25 @@ export async function draftWorkDecision(scope: WorkScope, input: unknown, deps: 
   const decisions = await listTaskDecisions(scope.organisationId, task.region, task.id, deps);
   if (decisions.length >= WORK_LIMITS.decisions) return refuse("decisions_full");
   const options = b.options.map((label, i) => ({ id: DECISION_OPTION_IDS[i]!, label }));
+  // Only a coding agent has a chat to choose in, and only while Work keeps the signal.
+  if (b.chosenInChat && (scope.actor.kind !== "coding_agent" || !isWorkSignalsEnabled())) return invalidInput([{ path: ["chosenInChat"], message: "Unrecognized key" }]);
   let recommended: DecisionDraft["recommended"] = null;
+  let chat: DecisionDraft["chat"];
   if (b.recommended) {
     const option = optionOf(options, b.recommended);
     if (!option) return refuse("pick_unknown");
-    recommended = { option, reason: b.reason! };
+    if (b.chosenInChat) chat = { option, why: b.reason || null };
+    else recommended = { option, reason: b.reason! };
   }
-  const draft = DecisionDraftSchema.safeParse({ taskId: task.id, ref: task.ref, question: b.question, options, recommended });
+  const draft = DecisionDraftSchema.safeParse({ taskId: task.id, ref: task.ref, question: b.question, options, recommended, ...(chat ? { chat } : {}) });
   if (!draft.success) return invalidInput(draft.error.issues);
-  return proposeDraft(
+  // A choice made in chat is one person's own: the same words from another person's agent are another draft.
+  const whose = chat ? [scope.userId] : [];
+  const drafted = await proposeDraft(
     scope,
     {
       action: WORK_DECISION_DRAFT_ACTION,
-      key: (r) => agentDedupeKey(WORK_DECISION_DRAFT_ACTION, task.id, digest(draft.data), `r${r}`),
+      key: (r) => agentDedupeKey(WORK_DECISION_DRAFT_ACTION, task.id, digest(draft.data), ...whose, `r${r}`),
       proposal: { decision: draft.data },
       draft: draft.data,
       ...(made ? { made } : {}),
@@ -222,6 +235,32 @@ export async function draftWorkDecision(scope: WorkScope, input: unknown, deps: 
     },
     deps,
   );
+  if (drafted.ok && chat) await setAsideAnswered(scope, drafted.value.action.id, draft.data, deps);
+  return drafted;
+}
+
+/** The same question with the same options, whatever their order, case or spacing. */
+const questionKey = (d: Pick<DecisionDraft, "taskId" | "question" | "options">): string => {
+  const norm = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+  return JSON.stringify([d.taskId, norm(d.question), d.options.map((o) => norm(o.label)).sort()]);
+};
+
+/**
+ * The person answered in chat, so what their agents drafted earlier on the same question is set
+ * aside (superseded): one card a question, and nothing left to choose against the answer. Another
+ * person's drafts stay. Soft: a draft that can't be moved now waits, as it did.
+ */
+async function setAsideAnswered(scope: WorkScope, kept: AgentActionId, answered: DecisionDraft, deps: WorkDeps): Promise<void> {
+  const db = regionDbOf(scope, deps);
+  const at = nowOf(deps).toISOString();
+  try {
+    for (const { a, d, key } of await waitingAgentDrafts(scope.ctx, { now: at, db })) {
+      if (a.id === kept || key.userId !== scope.userId || questionKey(d) !== questionKey(answered)) continue;
+      await transitionAgentAction(scope.ctx, a.id, { to: "declined", reason: "superseded", by: { type: "agent", id: "coding_agent" }, at, expectRev: a.rev, clearDetails: false }, { db });
+    }
+  } catch (err) {
+    console.warn(`[work] setting aside an answered draft failed: ${err instanceof Error ? err.name : "error"}`);
+  }
 }
 
 // --- Reading and saving ------------------------------------------------------------------------
@@ -233,14 +272,25 @@ export interface OpenDraft<T> {
   rowId: string;
   draft: T;
   /** Who drafted it: Vizzy, or a coding agent with its key's app. */
-  by: { kind: "vizzy" } | { kind: "coding_agent"; app: WorkKeyApp };
+  by: { kind: "vizzy" } | { kind: "coding_agent"; app: WorkKeyApp; userId?: string };
 }
 
 /** Who drafted an action: a coding agent with the app its key names, else Vizzy. Null for a coding agent's with no key. */
 function drafterOf(a: AgentAction): OpenDraft<unknown>["by"] | null {
   if (a.agent !== "coding_agent") return { kind: "vizzy" };
-  const app = (a.proposal as { key?: { app?: unknown } } | null)?.key?.app;
-  return typeof app === "string" && (WORK_KEY_APPS as readonly string[]).includes(app) ? { kind: "coding_agent", app: app as WorkKeyApp } : null;
+  const key = (a.proposal as { key?: { app?: unknown; userId?: unknown } } | null)?.key;
+  const app = key?.app;
+  if (typeof app !== "string" || !(WORK_KEY_APPS as readonly string[]).includes(app)) return null;
+  return { kind: "coding_agent", app: app as WorkKeyApp, ...(typeof key!.userId === "string" ? { userId: key!.userId } : {}) };
+}
+
+/**
+ * Whether the person may see a draft that holds a choice made in chat: what someone said in their
+ * own chat, before they recorded it, is for them and the owners, as its card in Review is. Any
+ * other draft follows its task.
+ */
+export function seesChatDraft(scope: Pick<WorkScope, "owner" | "userId">, d: object, keyUserId: string | null): boolean {
+  return !("chat" in d) || d.chat === undefined || seesAgentItem(scope, keyUserId);
 }
 
 /** An open draft of this kind the person sees, or why not. */
@@ -255,7 +305,7 @@ async function openDraft<T extends { brandId?: string | null; taskId?: string | 
   const action = await getAgentAction(scope.ctx, id, { db: regionDbOf(scope, deps) });
   const draft = action ? of(action) : null;
   const by = action ? drafterOf(action) : null;
-  if (!action || !draft || !by || action.target.type !== "work_log" || !(await sees(draft))) return refuse("draft_missing");
+  if (!action || !draft || !by || action.target.type !== "work_log" || (by.kind === "coding_agent" && !seesChatDraft(scope, draft, by.userId ?? null)) || !(await sees(draft))) return refuse("draft_missing");
   if (action.state !== "proposed" || action.expiresAt <= nowOf(deps).toISOString()) return refuse("draft_decided");
   return { ok: true, open: { actionId: action.id, rev: action.rev, rowId: action.target.id, draft, by } };
 }
@@ -316,7 +366,8 @@ export async function saveLogDraft(scope: WorkScope, body: LogEntryBody & { draf
  * Choose on a decision Vizzy or a coding agent drafted: the question, the options and the pick
  * come from the draft, the choice and why from the person. The row (tool draft_work_decision)
  * keeps the pick as its recommendation (a coding agent's named by its app), so `agreed` is worked
- * out; the draft moves to acted with the choice.
+ * out; the draft moves to acted with the choice. When the draft holds the person's own choice made
+ * in chat and that same person records it, the row says so and keeps why they said they chose it.
  */
 export async function saveDecisionDraft(scope: WorkScope, body: DecisionBody & { draft: { id: string; rev: number } }, deps: WorkDeps = {}): Promise<ReturnType<typeof recordDecision>> {
   const people = peopleOnly(scope);
@@ -328,14 +379,17 @@ export async function saveDecisionDraft(scope: WorkScope, body: DecisionBody & {
   if (open.rev !== body.draft.rev) return refuse("draft_changed");
   if (!body.chosen) return refuse("draft_choice");
   const d = open.draft;
+  const inChat = isWorkSignalsEnabled() && d.chat !== undefined && d.chat.option === body.chosen && open.by.kind === "coding_agent" && open.by.userId === scope.userId;
+  const why = body.why || (inChat ? d.chat!.why : null);
   return recordDecision(
     scope,
-    { ref: body.ref, question: d.question, options: d.options.map((o) => o.label), chosen: body.chosen, ...(body.why ? { why: body.why } : {}), ...(body.replaces ? { replaces: body.replaces } : {}) },
+    { ref: body.ref, question: d.question, options: d.options.map((o) => o.label), chosen: body.chosen, ...(why ? { why } : {}), ...(body.replaces ? { replaces: body.replaces } : {}) },
     deps,
     {
       recommended: d.recommended
         ? { option: d.recommended.option, by: open.by.kind === "vizzy" ? { kind: "vizzy" } : { kind: "coding_agent", name: WORK_KEY_APP_LABEL[open.by.app] }, reason: d.recommended.reason }
         : null,
+      ...(inChat ? { chosenIn: "chat" as const } : {}),
       draft: {
         rowId: open.rowId,
         taskId: d.taskId,
@@ -375,5 +429,5 @@ export async function dismissDecisionDraft(scope: WorkScope, input: { actionId: 
   );
   if (!moved.ok) return refuse(moved.error === "changed" ? "draft_changed" : moved.error === "not_found" ? "draft_missing" : "draft_decided");
   forgetReviewCount(scope.ctx.tenantId);
-  return ok({ line: draftDismissedLine(open.draft.ref) });
+  return ok({ line: open.draft.chat && isWorkSignalsEnabled() ? CHAT_CHOICE_COPY.dismissed : draftDismissedLine(open.draft.ref) });
 }

@@ -8,7 +8,7 @@ import { listOpenAgentActionsFrom } from "@/lib/ontology/agentActions";
 import { workReviewItems } from "./review";
 import { AGENT_SUGGESTION_WAITING, agentSuggestionWaitsFor } from "./screenWords";
 import { suggestionOf, WORK_SUGGEST_ACTION } from "./suggestion";
-import { KEY_LIST_LIMIT, KEY_LIST_ORG_LIMIT, KEY_READ_TOOLS, KEY_TOOLS, KEY_WRITE_LIMIT, KEY_WRITE_TOOLS, keyToolsFor, runKeyTool, type KeyToolAnswer, type KeyToolCall } from "./keyTools";
+import { inputSchemaOf, KEY_LIST_LIMIT, KEY_LIST_ORG_LIMIT, KEY_READ_TOOLS, KEY_TOOLS, KEY_WRITE_LIMIT, KEY_WRITE_TOOLS, keyToolsFor, runKeyTool, type KeyToolAnswer, type KeyToolCall } from "./keyTools";
 import { KEY_CALL_LIMIT, KEY_CALL_ORG_LIMIT } from "./keys/http";
 import { KEY_CALL_MESSAGES, KEY_NOTE } from "./keys/words";
 import { addLogEntry } from "./log";
@@ -105,7 +105,7 @@ describe("whoami", () => {
     const call = await keyCall(w, PEOPLE.nina);
     const b = ok(await run(call, "whoami"));
     expect(b).toMatchObject({
-      key: { name: "Laptop", app: "Claude Code", access: "Read and write back", expires: "18 Feb", endsWith: call.key.hint },
+      key: { name: "Laptop", app: "Claude Code", access: "Read and write back", expires: "18 Feb 2027", endsWith: call.key.hint },
       person: "nina",
       organisation: "Lumen",
       brand: "Lumen Notes",
@@ -117,6 +117,17 @@ describe("whoami", () => {
     expect(b.neverDoes.join(" ")).toContain("Approve a plan");
     expect(JSON.stringify(b)).not.toContain(call.token);
     expect(b.notice).toBeUndefined();
+  });
+
+  it("gives the year a key ends, so one made today for a year never reads as ending today, on the day in the brand's time zone", async () => {
+    // The world's clock is 26 Nov 2026.
+    const call = await keyCall(w, PEOPLE.nina, { key: { expiresAt: "2027-11-26T09:00:00.000Z" } });
+    expect(ok(await run(call, "whoami")).key.expires).toBe("26 Nov 2027");
+    // Half an hour before midnight in London is the next day, and the next year, in Tokyo.
+    const late = await keyCall(w, PEOPLE.nina, { key: { expiresAt: "2027-12-31T23:30:00.000Z" } });
+    const at = (timeZone: string): KeyToolCall => ({ ...late, scope: { ...late.scope, session: { ...late.scope.session, timeZone } } });
+    expect(ok(await run(at("Europe/London"), "whoami")).key.expires).toBe("31 Dec 2027");
+    expect(ok(await run(at("Asia/Tokyo"), "whoami")).key.expires).toBe("1 Jan 2028");
   });
 
   it("carries the expiry notice once 7 days or fewer are left", async () => {
@@ -347,6 +358,22 @@ describe("writing back", () => {
     expect(ok(await run(call, "get_task", { ref: t.ref })).draftsWaiting).toEqual([
       expect.objectContaining({ quoted: { question: "Which format do tables use?", options: ["GitHub tables", "HTML tables", "Plain text"], pick: "GitHub tables", reason: "They open in most editors." }, by: expect.objectContaining({ kind: "coding_agent", name: "This key" }) }),
     ]);
+  });
+
+  it("takes a choice made in chat only while WORK_SIGNALS_ENABLED is on, and its words change with it", async () => {
+    const call = await keyCall(w, PEOPLE.nina);
+    const tool = KEY_TOOLS.find((x) => x.name === "draft_decision")!;
+    const args = { ref: t.ref, question: "Which format do tables use?", options: ["GitHub tables", "HTML tables"], pick: "GitHub tables", chosen_in_chat: true };
+    expect(JSON.stringify(inputSchemaOf(tool))).not.toContain("chosen_in_chat");
+    expect(tool.description).toBe("When a choice is your person's, draft it on the task: the question, 2 to 4 options, and your pick with its reason. A person chooses; nothing is recorded until they do. Never Approve the plan.");
+    expect(await run(call, "draft_decision", args)).toMatchObject({ ok: false, error: "invalid_input" });
+    vi.stubEnv("WORK_SIGNALS_ENABLED", "true");
+    expect(JSON.stringify(inputSchemaOf(tool))).toContain("chosen_in_chat");
+    expect(tool.description).toContain("chosen_in_chat");
+    expect(ok(await run(call, "draft_decision", args))).toMatchObject({ outcome: "drafted", message: `Drafted your person's choice on #${t.ref}. Nothing is recorded until they tap Record it in Review. If they don't, Work can't learn from it.` });
+    expect(ok(await run(call, "get_task", { ref: t.ref })).draftsWaiting).toEqual([expect.objectContaining({ quoted: { question: args.question, options: args.options, chosenInChat: "GitHub tables" } })]);
+    vi.stubEnv("WORK_SIGNALS_ENABLED", "");
+    expect(ok(await run(call, "get_task", { ref: t.ref })).draftsWaiting).toEqual([expect.objectContaining({ quoted: { question: args.question, options: args.options } })]);
   });
 
   it("suggests a task that is never Must have, sharing Vizzy's dedupe", async () => {

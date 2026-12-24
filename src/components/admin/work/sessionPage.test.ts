@@ -101,3 +101,18 @@ describe("the session page's lock line", () => {
     expect(count(html, SESSION_COPY.noTranscript)).toBe(0);
   });
 });
+
+describe("what a chat found but didn't do (WORK_SIGNALS_ENABLED)", () => {
+  const page = (found: string[] | null | undefined) => {
+    const v = view(CAN);
+    v.row.notes = v.row.notes.map((n, i) => (i === 0 && found !== undefined ? { ...n, found } : n));
+    return renderToStaticMarkup(createElement(SessionPage, { view: v }));
+  };
+
+  it("lists the lines, says when nothing was left over, and says when it wasn't collected", () => {
+    expect(page(["The export has no tests for images"])).toMatch(/Found, not done.*<li[^>]*>The export has no tests for images/);
+    expect(page([])).toContain("Nothing was left over.");
+    expect(page(null)).toContain("Not collected. This chat closed without saying, so Work can&#x27;t learn from what it left.");
+    expect(page(undefined)).not.toContain("Found, not done");
+  });
+});

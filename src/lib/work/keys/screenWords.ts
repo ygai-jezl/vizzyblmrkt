@@ -155,7 +155,8 @@ export function keyExpiryWords(
       return { text: days <= 1 ? "expires within a day" : `expires in ${days} days`, tone: "amber" };
     }
     case "live":
-      return { text: `expires ${dayWords(k.expiresDay)}`, tone: "neutral" };
+      // With the year: a key can last a year, so on the day it is made it ends on today's date.
+      return { text: `expires ${dayWords(k.expiresDay, true)}`, tone: "neutral" };
   }
 }
 

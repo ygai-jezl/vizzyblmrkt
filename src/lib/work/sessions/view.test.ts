@@ -278,13 +278,18 @@ describe("what an agent reads", () => {
     expect(all.find((x) => x.n === 3)).toMatchObject({ text: null, removed: "Text removed by Priya on 26 Nov." });
     expect(notePartWords(1, 3)).toEqual({ part: "Part 1 of 3", more: "2 more parts: call get_session with part 2." });
     expect(notePartWords(1, 1)).toEqual({ part: "The whole text", more: null });
+    // What each note found takes room too: 30 short notes with 1,000 characters each don't fit in one part.
+    const found = notes.slice(0, 1).flatMap((x) => Array.from({ length: 30 }, (_, i) => ({ ...x, n: i + 1, text: "Short.", found: Array.from({ length: 5 }, () => "f".repeat(200)) })));
+    const cut = notesInParts(found, { size: 20_000, timeZone: TZ, today: "2026-11-26", names, me: "uid_tom" });
+    expect(cut.length).toBe(2);
+    expect(cut.flat().filter((x) => x.found).length).toBe(30);
     expect(notesInParts([], { size: 20_000, timeZone: TZ, today: "2026-11-26", names, me: "uid_tom" })).toEqual([[]]);
   });
 });
 
 describe("the words", () => {
   it("keep to the house style", () => {
-    const words = [...Object.values(SESSION_COPY), ...Object.values(NOTE_KIND_LABEL), SESSION_AGENT_LINES.notLinked(76), SESSION_AGENT_LINES.passSession, SESSION_AGENT_LINES.quietCall];
+    const words = [...Object.values(SESSION_COPY), ...Object.values(NOTE_KIND_LABEL), SESSION_AGENT_LINES.notLinked(76), SESSION_AGENT_LINES.passSession, SESSION_AGENT_LINES.guessed("ws_abcdefghijklmnopqrst"), SESSION_AGENT_LINES.unknown, SESSION_AGENT_LINES.quietCall];
     for (const w of words) {
       expect(dashesIn(w), w).toEqual([]);
       expect(aiTellsIn(w), w).toEqual([]);

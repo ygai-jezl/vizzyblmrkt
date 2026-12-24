@@ -32,14 +32,18 @@ import { SOURCE_COPY } from "@/components/admin/chat/SourceLine";
 import { BETA_HELP, COLLECT_HELP, HEALTH_HELP, SEARCH_CONSOLE_FRESHNESS_ERASED, SEARCH_TEXT_HELP, SIGNALS_HELP, VIZZY_COLLECTED_HELP } from "@/lib/connectors/helpText";
 import { SUGGESTION_BUSY } from "@/lib/connectors/signals/review";
 import { allConnectors } from "@/lib/connectors/catalog";
-import { mcpAccountNoun } from "@/lib/connectors/manifest";
+import { mcpAccountNoun, mcpMethod } from "@/lib/connectors/manifest";
 import { CAP_TABLE_COPY, capUnpickedWords, capWhyWords } from "@/lib/raise/capTable/words";
 import { APPLICATION_WORDS } from "@/lib/raise/applications/words";
 import {
   CONNECTOR_ERRORS,
+  FIRMS_GRANTS_MESSAGE,
+  FIRMS_ERRORS,
   keyCheckRefusedMessage,
+  keyKindMessage,
   otherAccountKeyMessage,
   planRefusedMessage,
+  quotaUsedMessage,
   roleRefusedMessage,
   signedInAccountNeededMessage,
   signInAccountGoneMessage,
@@ -102,7 +106,7 @@ import { PRESS_LEFT_OUT_TITLE, PRESS_SOURCES_TITLE, PRESS_TITLE, READ_FIGURE_FOU
 import { NEWER_SOURCE_EXAMPLE, newerSourceDetail } from "@/lib/content/blog/newerSourceReason";
 import { watchByPlanText } from "@/lib/plans/catalog";
 import { changeWords, lookWords, WORK_COPY } from "@/lib/work/screenWords";
-import { DRAFT_DAYS } from "@/lib/work/draft";
+import { CHAT_CHOICE_COPY, DRAFT_DAYS } from "@/lib/work/draft";
 import { alreadyAddedLine, SUGGESTION_DAYS } from "@/lib/work/suggestion";
 import { HOW_IT_WENT_WORDS } from "@/components/admin/brand-kit/strategyMessages";
 import { SUGGEST_WORDS, basedOnLine, cantSeeLine } from "@/lib/brandStrategy/suggestRules";
@@ -113,7 +117,7 @@ import { WORK_KEY_APPS, WORK_KEY_LIMITS, WORK_KEY_SCAN_PATTERN } from "@/lib/wor
 import { agentWaitingExpiryLine, KEY_CALL_MESSAGES, WORK_KEY_LINES, WORK_KEY_MESSAGES } from "@/lib/work/keys/words";
 import { agentSuggestionOtherRegion } from "@/lib/work/screenWords";
 import { WORK_LIMITS } from "@/lib/work/types";
-import { WORK_MESSAGES } from "@/lib/work/words";
+import { APPROVE_REASON_LABEL, SIGNAL_COPY, WORK_MESSAGES } from "@/lib/work/words";
 import { DELIVERY_WORDS, permissionLine, slowDownLine, stampLine } from "@/lib/work/delivery/words";
 import { DELIVERY_RUNG_WORDS } from "@/lib/work/delivery/view";
 import { STOPPED_LINES } from "@/lib/work/sessions/context";
@@ -140,6 +144,7 @@ import { CHANGE_WARNINGS, CHECK_WORDS as DECK_CHECK_WORDS, LIST_WORDS as RAISE_L
 vi.hoisted(() => {
   process.env.NEXT_PUBLIC_BRAND_NOTES_ENABLED = "true";
   process.env.NEXT_PUBLIC_COMPETITORS_ENABLED = "true";
+  process.env.BRAND_SKILLS_ENABLED = "true";
   process.env.NEXT_PUBLIC_BRAND_NOTES_QUESTIONS_ENABLED = "true";
   process.env.NEXT_PUBLIC_BRAND_NOTES_REST_ENABLED = "true";
   process.env.NEXT_PUBLIC_BRAND_MAP_SITUATION_ASK_ENABLED = "true";
@@ -466,6 +471,10 @@ function isAppMessage(message: string): boolean {
       keyCheckRefusedMessage(m.name) === message ||
       planRefusedMessage(m.name, m.planNeeded) === message ||
       roleRefusedMessage(m.name) === message ||
+      // A tool whose keys come in kinds, and one that says its plan's reads are used up.
+      keyKindMessage(m.name, "key_kind_refused", mcpMethod(m)?.verify.keyKind?.words) === message ||
+      keyKindMessage(m.name, "key_kind_unknown") === message ||
+      quotaUsedMessage(m.name) === message ||
       signInAgainMessage(m.name) === message ||
       signerPicksMessage(m.name, mcpAccountNoun(m) ?? "account") === message ||
       accountUnconfirmedMessage(m.name, mcpAccountNoun(m) ?? "account") === message ||
@@ -1266,6 +1275,35 @@ describe("Connected data", () => {
     expect(text.indexOf(BETA_HELP)).toBeGreaterThan(text.indexOf("Turned off here"));
   });
 
+  it("lists a tool that finds investors, with its mark, only while finding investors is on", async () => {
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const page = (findInvestors: boolean, connectorsChat = true) => HELP_BODIES["connected-data"]!({ connectorsChat, findInvestors });
+    const text = (findInvestors: boolean, connectorsChat = true) => docToMarkdown(page(findInvestors, connectorsChat), "https://app.example.com");
+    const on = text(true);
+    expect(on).toMatch(/^## Fund Momentum$/m);
+    expect(on).toContain("Fund Momentum finds investors by the filters an admin picks.");
+    expect(on).toContain("For Fund Momentum: a Fund Momentum account, and a normal API key made there");
+    expect(on).toContain("Investors that fit, by stage, sector, place and latest close");
+    expect(on).toContain("Create an API key there, not an agent key.");
+    expect(on).toContain("Never. YouGrow sends only your key and the filters you pick, never your people, companies, deck or raise.");
+    expect(on).toContain("Fund Momentum is searched by admins only, so whether Vizzy can search for them is the one choice there.");
+    expect(on).toContain("This is an agent key, which charges for every fund in a search.");
+    expect(on).toContain(keyKindMessage("Fund Momentum", "key_kind_unknown"));
+    expect(on).toContain(quotaUsedMessage("Fund Momentum"));
+    for (const words of [FIRMS_ERRORS.query_refused, FIRMS_ERRORS.body_too_large]) expect(on).toContain(words);
+    // Its answers name no account, so a key is never refused for being another account's.
+    expect(on).not.toContain(otherAccountKeyMessage("Fund Momentum"));
+    expect(on).toContain(FIRMS_GRANTS_MESSAGE);
+    expect(on).toContain(tokenRefusedMessage("Fund Momentum", "connected", true));
+    // Its firms are no numbers, so it is in neither list of them.
+    expect(on).not.toMatch(/Bring numbers from[^\n]*Fund Momentum[^\n]*into YouGrow/);
+    expect(on.split("Vizzy reads those from")[1]!.split(".")[0]).not.toContain("Fund Momentum");
+    expect(text(true, false)).toContain("Fund Momentum is searched by admins only.");
+    expect(renderToStaticMarkup(page(true) as never)).toContain("/marks/connectors/fund-momentum/icon.svg");
+    for (const chat of [true, false]) expect(text(false, chat)).not.toMatch(/Fund Momentum|an agent key, which charges|finds? investors/);
+    expect(renderToStaticMarkup(page(false) as never)).not.toContain("fund-momentum");
+  });
+
   it("says Vizzy reads only the connectors whose numbers it reads, so Papermark's stay out of its questions", () => {
     const text = md(true);
     expect(text).not.toContain("read live when you or Vizzy ask");
@@ -1320,7 +1358,7 @@ describe("Connected data", () => {
 
   it("puts each connector's mark beside its heading on the page, and keeps the Markdown words only", async () => {
     const { renderToStaticMarkup } = await import("react-dom/server");
-    const page = renderToStaticMarkup(HELP_BODIES["connected-data"]!({ connectorsChat: true }) as never);
+    const page = renderToStaticMarkup(HELP_BODIES["connected-data"]!({ connectorsChat: true, findInvestors: true }) as never);
     for (const c of allConnectors()) {
       const heading = page.match(new RegExp(`<h2 id="${c.id}"[^>]*>((?:(?!</h2>).)*)</h2>`))![1]!;
       // Without a mark (a fallback only), the heading is the name alone.
@@ -1328,7 +1366,7 @@ describe("Connected data", () => {
       else expect(heading, c.id).not.toContain("<img");
       expect(heading.replace(/<[^>]+>/g, ""), c.id).toBe(c.name);
     }
-    const text = md(true);
+    const text = docToMarkdown(HELP_BODIES["connected-data"]!({ connectorsChat: true, findInvestors: true }), "https://app.example.com");
     for (const c of allConnectors()) expect(text, c.id).toMatch(new RegExp(`^## ${c.name}$`, "m"));
     expect(text).not.toContain("![");
     expect(text).not.toContain("/marks/");
@@ -3600,5 +3638,34 @@ describe("The cap table in the Raise kit (RAISE_CAP_TABLE_ENABLED)", () => {
     // The page asks again only when the read failed or took too long, as the code does.
     expect(text).toContain("when the read failed or took too long, the page asks once more");
     expect(text).not.toContain("and the page asks again");
+  });
+});
+
+describe("Work's signals (WORK_SIGNALS_ENABLED)", () => {
+  const md = (slug: string, workSignals: boolean) => docToMarkdown(HELP_BODIES[slug]!({ work: true, workKeys: true, workSignals }), "https://app.example.com");
+
+  it("says each ask, that it can be skipped and what is lost, only with the switch on", () => {
+    const words: Record<string, string[]> = {
+      work: [APPROVE_REASON_LABEL.as_written, APPROVE_REASON_LABEL.after_chat, APPROVE_REASON_LABEL.good_enough, SIGNAL_COPY.approveSkip, `**${CHAT_CHOICE_COPY.record}**`, `**${SIGNAL_COPY.found}**`],
+      "review-and-approvals": [APPROVE_REASON_LABEL.as_written, SIGNAL_COPY.approveSkip, `**${CHAT_CHOICE_COPY.record}**`, CHAT_CHOICE_COPY.dismissed],
+      "work-keys": [`**${SIGNAL_COPY.found}**`, SIGNAL_COPY.foundNone, SIGNAL_COPY.foundSkipped, "a hook from 0.8.0 adds the chat's own session", SESSION_AGENT_LINES.passSession],
+      "weekly-retro": ["the tasks whose fix merged within 3 days", "waited in Review for more than 3 days"],
+    };
+    for (const [slug, quotes] of Object.entries(words)) {
+      const [on, off] = [md(slug, true), md(slug, false)];
+      for (const q of quotes) {
+        expect(on, slug).toContain(q);
+        expect(off, slug).not.toContain(q);
+      }
+      for (const line of on.split("\n").filter((l) => !off.includes(l))) {
+        expect(dashesIn(line), line).toEqual([]);
+        expect(aiTellsIn(line), line).toEqual([]);
+      }
+    }
+  });
+
+  it("follows what the How to drawer is told", () => {
+    expect(drawerBodyProps({ workSignals: true } as never).workSignals).toBe(true);
+    expect(drawerBodyProps(null as never).workSignals).toBe(false);
   });
 });

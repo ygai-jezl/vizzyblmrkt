@@ -66,12 +66,19 @@ export const DecisionDraftSchema = z
       .max(4),
     /** Vizzy's pick and why, or null when it picks none. */
     recommended: z.object({ option: z.enum(DECISION_OPTION_IDS), reason: z.string().trim().min(1).max(WORK_LIMITS.reason) }).strict().nullable(),
+    /**
+     * The person's own choice, when they made it in the coding agent's chat (draft_decision's
+     * chosen_in_chat, WORK_SIGNALS_ENABLED), and why if they said. Never the agent's pick, so
+     * recommended is null beside it. Nothing is recorded until that person records it themselves.
+     */
+    chat: z.object({ option: z.enum(DECISION_OPTION_IDS), why: z.string().trim().min(1).max(WORK_LIMITS.why).nullable() }).strict().optional(),
   })
   .strict()
   .superRefine((d, c) => {
     if (isPlanApprovalQuestion(d.question)) c.addIssue({ code: "custom", path: ["question"], message: "Vizzy never drafts Approve the plan" });
     if (d.options.some((o, i) => o.id !== DECISION_OPTION_IDS[i])) c.addIssue({ code: "custom", path: ["options"], message: "options are a, b, c and d, in order" });
     if (d.recommended && !d.options.some((o) => o.id === d.recommended!.option)) c.addIssue({ code: "custom", path: ["recommended"], message: "the pick is one of the options" });
+    if (d.chat && (d.recommended || !d.options.some((o) => o.id === d.chat!.option))) c.addIssue({ code: "custom", path: ["chat"], message: "a choice made in chat is one of the options, beside no pick" });
   });
 export type DecisionDraft = z.infer<typeof DecisionDraftSchema>;
 
@@ -167,6 +174,35 @@ export function draftPickLabel(by: string): string {
 /** "Vizzy recommended “By link”.", "Claude Code recommended “GitHub tables”." */
 export function draftRecommendedLine(by: string, label: string): string {
   return `${by} recommended “${label}”.`;
+}
+
+/** A choice made in chat as Review's card and the task show it (WORK_SIGNALS_ENABLED). */
+export interface ChatChoice {
+  option: DecisionOptionId;
+  label: string;
+  why: string | null;
+  /** The reader is the person whose chat it was: only they can record it as made in chat. */
+  mine: boolean;
+  line: string;
+}
+
+export const CHAT_CHOICE_COPY = {
+  record: "Record it",
+  instead: "Or choose:",
+  dismissed: "Not recorded. Work can't learn from this choice.",
+} as const;
+
+/**
+ * The choice a coding agent says its person made in chat, for its card, or null when the draft has
+ * none. For anyone else who sees the draft (an owner), the line says whose choice it was, and what
+ * they choose is their own.
+ */
+export function chatChoiceOf(d: Pick<DecisionDraft, "options" | "chat">, o: { app: string; mine: boolean }): ChatChoice | null {
+  const label = d.chat ? d.options.find((x) => x.id === d.chat!.option)?.label : undefined;
+  if (!d.chat || !label) return null;
+  const why = d.chat.why ? ` Why: “${d.chat.why}”` : "";
+  const line = o.mine ? `${o.app} says you chose “${label}” in chat.${why}` : `${o.app} says its person chose “${label}” in chat.${why} What you choose here is recorded as yours.`;
+  return { option: d.chat.option, label, why: d.chat.why, mine: o.mine, line };
 }
 
 /** Vizzy's pick on a drafted decision, in words: "Vizzy's pick: By email. It reaches the people who asked." */

@@ -35,6 +35,7 @@ import {
   openingProvider,
   signInWaitingWords,
   listingGivesFiles,
+  listingGivesFirms,
   moreListedWords,
   numbersOf,
   partUnit,
@@ -570,7 +571,7 @@ function TokenCard({
           Open {listing.name} with the form filled in
         </a>
       ) : null}
-      {replace && !lost ? <p className={NOTE_WARN}>{key ? LISTING_COPY.keyReconnect : LISTING_COPY.tokenReconnect}</p> : null}
+      {replace && !lost ? <p className={NOTE_WARN}>{!key ? LISTING_COPY.tokenReconnect : method.namesAccount ? LISTING_COPY.keyReconnect : LISTING_COPY.keyReconnectOnly}</p> : null}
       {lost ? (
         <p role="alert" className={NOTE_WARN}>
           {lost}{" "}
@@ -638,7 +639,7 @@ function TokenCard({
             // Typed because the token can't list them, or because more were listed than fit: each in its own words.
             <TypedWhy text={typedWhyWords(listing.name, accountField.label, pick!, checked.accounts.length > 0)} listed={checked.accounts.length > 0} onPick={() => typeInstead(false)} />
           ) : (
-            <p className={HINT}>{stage === "token" ? LISTING_COPY.checkFirst : key ? LISTING_COPY.keyCheck : LISTING_COPY.tokenCheck}</p>
+            <p className={HINT}>{stage === "token" ? LISTING_COPY.checkFirst : !key ? LISTING_COPY.tokenCheck : method.namesAccount ? LISTING_COPY.keyCheck : LISTING_COPY.keyCheckOnly}</p>
           )}
           {error ? (
             <p role="alert" className={NOTE_ERR}>
@@ -832,7 +833,7 @@ function AboutCard({ listing, chat }: { listing: ConnectorListing; chat: boolean
   const rows: Array<[string, string[]]> = [
     [LISTING_COPY.youNeed, [youNeedOf(listing)]],
     [LISTING_COPY.limits, limitsOf(listing, chat)],
-    [LISTING_COPY.whoCanSee, [whoCanSeeOf(chat, listingGivesFiles(listing))]],
+    [LISTING_COPY.whoCanSee, [whoCanSeeOf(chat, listingGivesFiles(listing), listingGivesFirms(listing))]],
     [LISTING_COPY.disconnect, [listing.disconnect]],
   ];
   return (

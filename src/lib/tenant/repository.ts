@@ -56,6 +56,7 @@ import type { BrandMapPage } from "@/lib/types/brandMapPage";
 import type { BrandMapStoredRecord } from "@/lib/types/brandMapRecords";
 import type { BrandAuthor } from "@/lib/types/brandAuthor";
 import type { BrandNote } from "@/lib/types/brandNote";
+import type { BrandSkill, BrandSkillUse, BrandSkillVersion } from "@/lib/types/brandSkill";
 import type { SiteKey } from "@/lib/types/siteKey";
 import type { PageKey } from "@/lib/types/pageKey";
 import type { TestSignup } from "@/lib/types/testSignup";
@@ -681,6 +682,12 @@ export interface TenantRepositories {
   brandAuthors: TenantCollection<BrandAuthor>;
   /** What we've seen: the brand's own first-hand notes (src/lib/brandNotes/store.ts). */
   brandNotes: TenantCollection<BrandNote>;
+  /** How the brand does a job (src/lib/brandSkills/store.ts). Written only through brandSkills.ts. */
+  brandSkills: TenantCollection<BrandSkill>;
+  /** Each skill's versions, never changed once saved. */
+  brandSkillVersions: TenantCollection<BrandSkillVersion>;
+  /** Which skills an answer used, for BRAND_SKILL_USE_DAYS days (src/lib/brandSkills/uses.ts). */
+  brandSkillUses: TenantCollection<BrandSkillUse>;
   /** A launch's site key, one per launch by launch id (src/lib/waitlist/siteKeys.ts). */
   siteKeys: TenantCollection<SiteKey>;
   /** A launch's page key, one per launch by launch id (SITES_PAGE_KEYS_ENABLED, src/lib/sites/pageKeys.ts). */
@@ -949,6 +956,9 @@ export function forTenant(
     brandAuthors: new TenantCollection<BrandAuthor>(regionalDb, "brand_authors", t),
     // The brand's first-hand notes may name its customers → regional DB, with the content they inform.
     brandNotes: new TenantCollection<BrandNote>(regionalDb, "brand_notes", t),
+    brandSkills: new TenantCollection<BrandSkill>(regionalDb, "brand_skills", t),
+    brandSkillVersions: new TenantCollection<BrandSkillVersion>(regionalDb, "brand_skill_versions", t),
+    brandSkillUses: new TenantCollection<BrandSkillUse>(regionalDb, "brand_skill_uses", t),
     // A launch's site key (a sealed secret, no end-user PII) sits with its launch → regional DB.
     // The control-plane `launch_keys` lookup lives in src/lib/tenant/launchKeys.ts.
     // The control-plane `page_keys` lookup lives in src/lib/tenant/pageKeys.ts.

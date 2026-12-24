@@ -66,7 +66,7 @@ describe("Vizzy's version stamp wiring", () => {
 
   it("runs note_model_call last on the root, after the mode is applied", () => {
     const before = beforeCallbacks(llmAgentArgs(code(ROOT)));
-    expect(before.slice(0, 3)).toEqual(["strip_context_envelope", "apply_chat_mode", "apply_business_profile"]);
+    expect(before.slice(0, 4)).toEqual(["strip_context_envelope", "apply_chat_mode", "apply_business_profile", "apply_brand_skills"]);
     expect(before[before.length - 1]).toBe("note_model_call");
   });
 
@@ -86,7 +86,7 @@ describe("Vizzy's version stamp wiring", () => {
     expect(built?.index).toBeGreaterThanOrEqual(0);
     const setup = text.search(/^setup_stamp\(root_agent, core_modules=STAMP_CORE_MODULES\)$/m);
     expect(setup).toBeGreaterThan(built!.index! + built![0].length);
-    expect(text).toMatch(/^STAMP_CORE_MODULES = \(_core_system_instruction, _core_brand_context, _core_language, _core_business_profile\)$/m);
+    expect(text).toMatch(/^STAMP_CORE_MODULES = \(_core_system_instruction, _core_brand_context, _core_language, _core_business_profile, _core_brand_skills\)$/m);
   });
 
   it("is off unless the engine says exactly true", () => {

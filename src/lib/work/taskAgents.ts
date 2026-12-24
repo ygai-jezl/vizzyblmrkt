@@ -1,3 +1,4 @@
+import type { ChatChoice } from "./draft";
 import { versionWords, type Gate, type PlanLinkState } from "./buildGate";
 import { linesWords } from "./planView";
 import { whoInline, whoWords, WORK_COPY, type KeyWho, type WorkTone } from "./screenWords";
@@ -22,6 +23,8 @@ export interface AgentDraft {
   recommended: { option: "a" | "b" | "c" | "d"; reason: string } | null;
   /** The app that drafted it: "Claude Code". */
   by: string;
+  /** The choice its person made in chat (WORK_SIGNALS_ENABLED). */
+  chat?: ChatChoice;
 }
 
 /** A plan version kept in Work, by its id: its length, what was chosen on the version before it, and its page. */

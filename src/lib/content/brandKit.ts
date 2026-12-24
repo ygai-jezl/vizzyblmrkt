@@ -45,6 +45,7 @@ export const BRAND_KIT_LOOK_ROUTE = "/admin/brand-kit/look";
 export const BRAND_KIT_MAP_ROUTE = "/admin/brand-kit/map";
 /** Brand › What we've seen (gated by BRAND_NOTES_ENABLED, see src/lib/brandNotes/flags.ts). */
 export const BRAND_KIT_NOTES_ROUTE = "/admin/brand-kit/notes";
+export const BRAND_KIT_SKILLS_ROUTE = "/admin/brand-kit/skills";
 /** Brand › Competitors (gated by COMPETITORS_ENABLED, see src/lib/competitors/flags.ts). */
 export const BRAND_KIT_COMPETITORS_ROUTE = "/admin/brand-kit/competitors";
 /** Brand › Who we watch › Publishers (PUBLISHERS_ENABLED, see src/lib/publishers/flags.ts): the tab, and one publisher's page under this route. */

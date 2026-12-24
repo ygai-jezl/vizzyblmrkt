@@ -1,9 +1,9 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { join } from "node:path";
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readdirSync, writeFileSync } from "node:fs";
 import { cloudAddress, parseAntigravityInput, whereOf } from "../src/workHook/events.js";
 import { antigravityOutput, copyOrigin, runHookEvent, type RunDeps } from "../src/workHook/run.js";
-import { keepNotice, pathsFor, readState, updateState, writeConfig, writeFileAtomic } from "../src/workHook/state.js";
+import { cleanUp, keepNotice, pathsFor, readState, updateState, writeConfig, writeFileAtomic } from "../src/workHook/state.js";
 import { MADE_UP, SESSION_ID } from "./scan-vectors";
 import { answer, COPY, fakeRunner, fakeWork, madeUpWorkKey, noGit, started, tempHome, WORK_SESSION, type RunCall, type Sent, type TempHome } from "./workHook.helpers";
 
@@ -701,5 +701,111 @@ describe("Antigravity conversations, through the YouGrow plugin's hooks (website
     const quiet = deps({}, () => answer(201, { session: WORK_SESSION }));
     await runHookEvent("start", "installed", quiet.d);
     expect(quiet.printed).toEqual([]);
+  });
+});
+
+describe("PreToolUse, for Work's tools", () => {
+  const call = (over: Record<string, unknown> = {}) => ({ hook_event_name: "PreToolUse", tool_name: "mcp__yougrow-work__add_log_entry", tool_input: { workstream: "Checkout", ref: 42, links: [{ url: "https://example.com/a", label: "A" }] }, ...over });
+  /** A chat Work started, on a copy that takes the hook's session (or an older one, which doesn't say so). */
+  async function chat(addSession: unknown = true, says = true): Promise<Setup> {
+    const s = installed();
+    const { d } = s.deps({ input: { source: "startup" }, answer: () => started(says ? { addSession } : {}) });
+    await runHookEvent("start", "installed", d);
+    return s;
+  }
+
+  it("hands the call back with this chat's session and every other field as it came, decides no permission, and sends nothing", async () => {
+    const { deps } = await chat();
+    const { d, printed, sent } = deps({ input: call() });
+    await runHookEvent("tool", "installed", d);
+    expect(sent).toEqual([]);
+    expect(printed).toHaveLength(1);
+    expect(JSON.parse(printed[0]!)).toEqual({ hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: { ...call().tool_input, session: WORK_SESSION } } });
+    expect(printed[0]).not.toContain("permissionDecision");
+  });
+
+  it("fills an empty session, and leaves one the agent gave", async () => {
+    const { deps } = await chat();
+    for (const session of ["", null]) {
+      const { d, printed } = deps({ input: call({ tool_input: { ref: 42, session } }) });
+      await runHookEvent("tool", "installed", d);
+      expect(JSON.parse(printed[0]!).hookSpecificOutput.updatedInput).toEqual({ ref: 42, session: WORK_SESSION });
+    }
+    const { d, printed } = deps({ input: call({ tool_input: { ref: 42, session: "ws_bbbbbbbbbbbbbbbbbbbb" } }) });
+    await runHookEvent("tool", "installed", d);
+    expect(printed).toEqual([]);
+  });
+
+  it("leaves every other tool alone, another server's with a like name too", async () => {
+    const { deps } = await chat();
+    for (const tool_name of ["Bash", "mcp__yougrow-work-dev__add_log_entry", "mcp__yougrow-base44__get_brand", "xmcp__yougrow-work__whoami", undefined]) {
+      const { d, printed } = deps({ input: call({ tool_name }) });
+      await runHookEvent("tool", "installed", d);
+      expect(printed, String(tool_name)).toEqual([]);
+    }
+  });
+
+  it("prints nothing where the copy doesn't take it, for a chat Work never started, for input it can't read, or with no hook installed", async () => {
+    for (const said of [undefined, false, "true"]) {
+      const { deps } = await chat(said, said !== undefined);
+      const { d, printed } = deps({ input: call() });
+      await runHookEvent("tool", "installed", d);
+      expect(printed, String(said)).toEqual([]);
+      home?.done();
+    }
+    const fresh = installed();
+    for (const input of [call(), "not json", "", call({ tool_input: "text" }), call({ session_id: "../../etc/passwd" })]) {
+      const { d, printed } = fresh.deps({ input });
+      await runHookEvent("tool", "installed", d);
+      expect(printed).toEqual([]);
+    }
+    const { d, printed } = installed({ config: false }).deps({ input: call() });
+    await runHookEvent("tool", "installed", d);
+    expect(printed).toEqual([]);
+  });
+
+  it("leaves the same call alone when it comes again within 10 minutes, so tools on another copy that refuse the session still work", async () => {
+    const { deps } = await chat();
+    const send = async (now: number, over: Record<string, unknown> = {}) => {
+      const { d, printed } = deps({ input: call(over), now });
+      await runHookEvent("tool", "installed", d);
+      return printed.length;
+    };
+    expect(await send(1_000_000)).toBe(1);
+    // Another call at the same time is its own.
+    expect(await send(1_000_100, { tool_input: { workstream: "Other" } })).toBe(1);
+    expect(await send(1_002_000)).toBe(0);
+    // After that it is a new call. A slow permission prompt still leaves its retry alone.
+    expect(await send(1_003_000)).toBe(1);
+    expect(await send(1_003_000 + 9 * 60_000)).toBe(0);
+    expect(await send(1_003_000 + 10 * 60_000)).toBe(1);
+    expect(await send(1_003_000 + 21 * 60_000)).toBe(1);
+  });
+
+  it("keeps each of many calls running at once, and clears them an hour later, before the chat's own state", async () => {
+    const { h, deps } = await chat();
+    const all = (now: number) =>
+      Promise.all(
+        Array.from({ length: 12 }, async (_, i) => {
+          const { d, printed } = deps({ input: call({ tool_input: { ref: i } }), now });
+          await runHookEvent("tool", "installed", d);
+          return printed.length;
+        }),
+      );
+    expect(await all(1_000_000)).toEqual(Array(12).fill(1));
+    expect(await all(1_001_000)).toEqual(Array(12).fill(0));
+    await all(1_002_000);
+    const calls = () => readdirSync(h.paths.sessions).filter((f) => f.endsWith(".call")).length;
+    expect(calls()).toBe(12);
+    cleanUp(h.paths, Date.now() + 61 * 60_000);
+    expect(calls()).toBe(0);
+    expect(readState(h.paths, SESSION_ID)?.session).toBe(WORK_SESSION);
+  });
+
+  it("stops adding it once Work says so, at the chat's next event", async () => {
+    const { h, deps } = await chat();
+    expect(readState(h.paths, SESSION_ID)?.addSession).toBe(true);
+    await runHookEvent("stop", "installed", deps({ input: {}, answer: () => started() }).d);
+    expect(readState(h.paths, SESSION_ID)?.addSession).toBe(false);
   });
 });

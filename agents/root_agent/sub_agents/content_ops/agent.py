@@ -21,9 +21,11 @@ from .tools.content_tools import (
     get_content_plan,
     rewrite_content_nodes,
 )
+from ...callbacks.brand_skills import apply_brand_skills
 from ...callbacks.context_envelope import apply_context_envelope, strip_context_envelope
 from ...harness.turn_stamp import collect_inputs, note_model_call, stamp_model_response
 from ...model_config import DEFAULT_MODEL
+from ...tools.brand_skills import load_brand_skill, read_brand_skill_file
 
 content_ops_agent = LlmAgent(
     name="content_ops_agent",
@@ -38,9 +40,10 @@ content_ops_agent = LlmAgent(
     # This turn's [ctx:] envelope into state, and the app's prefix off every message
     # (callbacks/context_envelope.py): a turn can start here when this agent answered last.
     before_agent_callback=apply_context_envelope,
+    # The brand's skills that are on (callbacks/brand_skills.py), then
     # Vizzy's version stamp on each finished model response (harness/turn_stamp.py).
-    before_model_callback=[strip_context_envelope, note_model_call],
+    before_model_callback=[strip_context_envelope, apply_brand_skills, note_model_call],
     after_model_callback=stamp_model_response,
     after_tool_callback=collect_inputs,
-    tools=[get_content_context, draft_content_plan, get_content_plan, rewrite_content_nodes],
+    tools=[get_content_context, draft_content_plan, get_content_plan, rewrite_content_nodes, load_brand_skill, read_brand_skill_file],
 )

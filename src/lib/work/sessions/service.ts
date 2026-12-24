@@ -23,7 +23,7 @@ import {
   type WorkWrite,
 } from "@/lib/tenant";
 import type { Tenant } from "@/lib/types/tenant";
-import { isWorkSessionStatusEnabled, isWorkSessionTitlesEnabled, isWorkTranscriptsEnabled } from "../flags";
+import { isWorkSessionStatusEnabled, isWorkSessionTitlesEnabled, isWorkSignalsEnabled, isWorkTranscriptsEnabled } from "../flags";
 import { reserveKeyDay } from "../keys/service";
 import { isSessionApp, recordsSessions, WORK_KEY_LIMITS, type SessionApp, type WorkKey } from "../keys/types";
 import { KEY_CALL_MESSAGES, type KeyCallRefusal } from "../keys/words";
@@ -35,6 +35,7 @@ import { WORK_LIMITS, type EntryState, type WorkTask, type WorkWho } from "../ty
 import { compactFacts, contextLines, type ContextTask, type LastSession } from "./context";
 import { workSessionId } from "./ids";
 import { scanNoteText } from "./lines";
+import { addRemoved } from "./scan";
 import { linkPlan, refFromBranch, startedNote, STREAM_NOTES, streamRow, unlinkPlan, withCommits, withPullRequest, type LinkTarget } from "./link";
 import { transcriptAnswer, type TranscriptAnswer } from "./transcript";
 import { BranchSchema, FolderSchema, WORK_SESSION_LIMITS, type HookEvent, type StartEvent, type WorkSession, type WorkSessionLinkHow, type WorkSessionNote, type WorkSessionStream } from "./types";
@@ -116,7 +117,11 @@ export function isActiveNow(s: Pick<WorkSession, "state" | "lastAt">, now: Date)
   return s.state === "active" && now.getTime() - Date.parse(s.lastAt) <= WORK_SESSION_LIMITS.activeWindowMs;
 }
 
-export type CallSession = { ok: true; session: WorkSession | null; ambiguous: boolean } | { ok: false; error: "session_unknown" };
+/**
+ * `guessed`: the call named none and Work picked the key's one chat working now. `unknown`: it
+ * named one this key didn't record, and goes on with none. Both only with WORK_SIGNALS_ENABLED.
+ */
+export type CallSession = { ok: true; session: WorkSession | null; ambiguous: boolean; guessed?: true; unknown?: true } | { ok: false; error: "session_unknown" };
 
 /**
  * A key's sessions active now: those last active today or yesterday, read a day at a time, then
@@ -143,20 +148,45 @@ async function callableSessionsOf(key: Pick<WorkKey, "id" | "app">, region: Work
 }
 
 /**
+ * Of several chats active now, the one a call must be from: the only one that can be mid turn,
+ * heard from in the last 10 minutes (Work task 63). Every other chat has to be known to be still,
+ * waiting for its person or stopped by an error. One that asked for a permission may have carried
+ * on since, as no event says so, and one with no status may be doing anything, so either leaves
+ * the call with no session. So does a second working chat, however long ago it was heard from.
+ *
+ * Still a guess: a chat that waits for its person can have an agent at work in the background, and
+ * a status that failed to send is dropped. So the caller stamps its row with it and says so, but
+ * never links a task or a pull request on it, which would stick to the wrong chat.
+ */
+export function oneWorkingChat(active: readonly WorkSession[], now: Date): WorkSession | null {
+  const maybe = active.filter((s) => s.activity?.status !== "waiting" && s.activity?.status !== "failed");
+  const only = maybe.length === 1 ? maybe[0]! : null;
+  return only?.activity?.status === "working" && now.getTime() - Date.parse(only.lastAt) <= WORK_SESSION_LIMITS.workingFreshMs ? only : null;
+}
+
+/**
  * Which session a tool call is (decision S5): the one it names, which must be this key's; else
  * the key's only session active in the last 2 hours (for Antigravity, active or paused by its
  * hook); with two or more, none, and the answer asks for `session`. A key that records no sessions
  * has none.
+ *
+ * With WORK_SIGNALS_ENABLED, two or more give the one working now, when the chats' statuses are
+ * kept (`oneWorkingChat`). And a session this key didn't record is no longer refused: the hook
+ * adds its own chat's session to every call from 0.8.0, also when the Work tools use another key
+ * or signed in, and an agent can't leave out what the hook puts back.
  */
 export async function callSession(call: SessionCall, sent: string | null): Promise<CallSession> {
   const now = nowOf(call.deps);
   if (sent) {
     const s = recordsSessions(call.key) ? await getWorkSession(call.scope.organisationId, sent, call.brand.region, call.deps) : null;
-    return s && s.keyId === call.key.id ? { ok: true, session: s, ambiguous: false } : { ok: false, error: "session_unknown" };
+    if (s && s.keyId === call.key.id) return { ok: true, session: s, ambiguous: false };
+    return isWorkSignalsEnabled() ? { ok: true, session: null, ambiguous: false, unknown: true } : { ok: false, error: "session_unknown" };
   }
   if (!recordsSessions(call.key)) return { ok: true, session: null, ambiguous: false };
   const active = (await callableSessionsOf(call.key, call.brand.region, now, call.deps)).filter((s) => s.organisationId === call.scope.organisationId);
-  return active.length === 1 ? { ok: true, session: active[0]!, ambiguous: false } : { ok: true, session: null, ambiguous: active.length > 1 };
+  if (active.length === 1) return { ok: true, session: active[0]!, ambiguous: false };
+  const working = isWorkSignalsEnabled() && isWorkSessionStatusEnabled() ? oneWorkingChat(active, now) : null;
+  return working ? { ok: true, session: working, ambiguous: false, guessed: true } : { ok: true, session: null, ambiguous: active.length > 1 };
 }
 
 // --- Workstream rows ---------------------------------------------------------------------------
@@ -313,6 +343,12 @@ export interface SessionEventAnswer {
   facts: string;
   /** Where the transcript stands: the part to send next and where it starts, or why none is kept. */
   transcript: TranscriptAnswer;
+  /**
+   * The hook may add this session to the chat's Work calls (from 0.8.0): this copy takes a call
+   * whose session its key didn't record. Left out while WORK_SIGNALS_ENABLED is off, and by an
+   * older copy, which would refuse such a call.
+   */
+  addSession?: true;
 }
 
 export type SessionEventResult = { ok: true; status: 200 | 201; value: SessionEventAnswer } | { ok: false; status: 404 | 409 | 429; error: SessionEventRefusal; message: string };
@@ -401,6 +437,7 @@ async function answerFor(call: SessionCall, scope: WorkScope, s: WorkSession, de
     context: o.context ? contextLines({ session: s, task: ctxTask, last, timeZone: scope.session.timeZone }) : "",
     facts: compactFacts({ session: s, tasks }),
     transcript: await transcriptAnswer(call, s),
+    ...(isWorkSignalsEnabled() ? { addSession: true as const } : {}),
   };
 }
 
@@ -605,9 +642,10 @@ export async function sessionEvent(call: SessionCall, sent: HookEvent): Promise<
 /**
  * save_session_note: a progress or closing note from the session's coding agent, up to 4,000
  * characters. A closing note closes the session, and its workstreams go Done on Today. At most 50
- * agent notes a day a key and 200 notes a session.
+ * agent notes a day a key and 200 notes a session. While WORK_SIGNALS_ENABLED is on it also keeps
+ * what the chat found but didn't do; a closing note without it is kept all the same, and says so.
  */
-export async function saveSessionNote(call: SessionCall, session: WorkSession, input: { kind: "progress" | "closing"; text: string }): Promise<WorkResult<{ note: WorkSessionNote; session: WorkSession }> | { ok: false; status: 429; error: "notes_full_key"; message: string }> {
+export async function saveSessionNote(call: SessionCall, session: WorkSession, input: { kind: "progress" | "closing"; text: string; found?: string[] }): Promise<WorkResult<{ note: WorkSessionNote; session: WorkSession }> | { ok: false; status: 429; error: "notes_full_key"; message: string }> {
   const { deps } = call;
   const scope = withSession(call.scope, session.id);
   const reserved = await reserveKeyDay(call.key, "notes", scope.session.timeZone, deps);
@@ -618,11 +656,14 @@ export async function saveSessionNote(call: SessionCall, session: WorkSession, i
   let closedNow = false;
   // The server's scan: an agent's note never keeps a key, a password or an address it found.
   const scanned = scanNoteText(input.text, WORK_SESSION_LIMITS.noteChars);
+  const lines = isWorkSignalsEnabled() ? input.found?.map((f) => scanNoteText(f, WORK_SESSION_LIMITS.foundChars)) : undefined;
+  const removed = (lines ?? []).reduce((sum, l) => addRemoved(sum, l.removed), scanned.removed);
+  const found = lines ? lines.map((l) => l.text) : isWorkSignalsEnabled() && input.kind === "closing" ? null : undefined;
   const r = await addWorkSessionNote(
     scope.organisationId,
     session.id,
     session.region,
-    { kind: input.kind, trigger: null, text: scanned.text, removed: scanned.removed, by: who, tool: "save_session_note", at },
+    { kind: input.kind, trigger: null, text: scanned.text, removed, by: who, tool: "save_session_note", ...(found !== undefined ? { found } : {}), at },
     (s) => {
       if (input.kind !== "closing") return { ...s, lastAt: at, lastDay: dayIn(now, scope.session.timeZone) };
       closedNow = s.state !== "closed";
@@ -826,5 +867,7 @@ export function keySessionWords(key: Pick<WorkKey, "app" | "access" | "sessions"
       ? `This key records each Antigravity conversation its hook sees as a coding session, with its closing note, and no transcript. At most ${WORK_KEY_LIMITS.day.sessions} new sessions a day.`
       : `This key records each Claude Code chat its hook sees as a coding session, with its summaries and closing note. At most ${WORK_KEY_LIMITS.day.sessions} new sessions a day.`;
   if (!s.ok) return { records, session: null };
+  if (s.guessed && s.session) return { records, session: SESSION_AGENT_LINES.guessed(s.session.id) };
+  if (s.unknown) return { records, session: SESSION_AGENT_LINES.unknown };
   return { records, session: s.session ? `This call is session ${s.session.id}.` : s.ambiguous ? SESSION_AGENT_LINES.passSession : SESSION_AGENT_LINES.quietCall };
 }

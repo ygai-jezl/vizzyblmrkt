@@ -2,18 +2,18 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as http from "node:http";
 import * as https from "node:https";
-import { compactEvent, endEvent, notificationStatus, parseAntigravityInput, parseHookInput, scannedSummary, scannedTitle, startEvent, statusEvent, stopEvent, type ChatStatus, type HookEventName, type HookInput } from "./events.js";
+import { compactEvent, endEvent, notificationStatus, parseAntigravityInput, parseHookInput, parseWorkToolCall, scannedSummary, scannedTitle, startEvent, statusEvent, stopEvent, toolOutput, type ChatStatus, type HookEventName, type HookInput } from "./events.js";
 import { commitsBetween, gitFacts, type GitFacts } from "./git.js";
 import { readKey, readSavedKey, runProgram, type Runner } from "./keychain.js";
 import { SCAN_VERSION } from "./scan.js";
-import { cleanUp, HOOK_VERSION, type HookApp, type HookEnv, listStates, pathsFor, readConfig, readState, takeLock, takeNotice, unbound, updateState, type HookPaths, type PendingCompact, type SessionState, type TranscriptState } from "./state.js";
+import { cleanUp, HOOK_VERSION, type HookApp, type HookEnv, listStates, mayAddSession, pathsFor, readConfig, readState, takeLock, takeNotice, unbound, updateState, type HookPaths, type PendingCompact, type SessionState, type TranscriptState } from "./state.js";
 import { chatTitle } from "./title.js";
 import { partDue, sendTranscript, unsentBytes, type HttpAnswer, type PartSender } from "./transcript.js";
 
 /**
  * The Work hook's events (K's Work slice, plan section 6b and decision S8), as Claude Code runs
  * them. It never gets in the way: whatever fails, it exits 0 and prints nothing, except the lines
- * SessionStart and PreCompact are for.
+ * SessionStart and PreCompact are for, and the call PreToolUse hands back.
  *
  * - SessionStart (waits up to 10 seconds): starts or finds the session; prints the lines Work
  *   answers, which Claude Code adds to the model's context before the first prompt, or the one
@@ -30,6 +30,9 @@ import { partDue, sendTranscript, unsentBytes, type HttpAnswer, type PartSender 
  *   (working, waiting, needs you, failed), kept here and sent by a process of their own, so Claude
  *   Code never waits on them. They read no key and print nothing: what UserPromptSubmit prints goes
  *   into the model's context.
+ * - PreToolUse, for Work's own tools only (waits up to 5 seconds, from 0.8.0): when a call names no
+ *   session, prints it with this chat's added, so what the agent writes lands on the right chat
+ *   however many are open. It reads no key, sends nothing and decides no permission.
  *
  * It sends only to this copy's `/api/v2/work/sessions/` routes, with the key as a Bearer header.
  */
@@ -224,7 +227,7 @@ export function withAnswer(s: SessionState, body: Record<string, unknown>, bindi
   const session = typeof body.session === "string" && /^ws_[a-z2-7]{20}$/.test(body.session) ? body.session : s.session;
   const facts = typeof body.facts === "string" && body.facts ? body.facts.slice(0, 9_000) : s.facts;
   const t = transcriptOf(body.transcript);
-  const next: SessionState = { ...s, session, facts, refused: null, ...(binding && session ? { boundTo: binding } : {}) };
+  const next: SessionState = { ...s, session, addSession: body.addSession === true, facts, refused: null, ...(binding && session ? { boundTo: binding } : {}) };
   if (!t) return next;
   // Work refused a part for this hook's scan already: it stays off rather than send another Work would refuse.
   if (t.on && t.minScan > SCAN_VERSION && s.transcript?.on === false && s.transcript.why === "hook_old") return next;
@@ -295,6 +298,10 @@ export async function runHookEvent(event: HookEventName, mode: "installed" | "ru
       const input = parseHookInput(await d.readInput());
       if (!input) return;
       return onStatus(input, event === "prompt" ? WORKING : event === "failure" ? FAILED : notificationStatus(input.notificationType), d);
+    }
+    if (event === "tool") {
+      if (recordsHere(mode, d)) onTool(await d.readInput(), d);
+      return;
     }
     const c = await connectionFor(mode, d);
     if (!c) return;
@@ -471,6 +478,16 @@ async function onStop(input: HookInput, c: Connection, d: RunDeps): Promise<void
   }
   s = readState(d.paths, id) ?? s;
   if (d.app !== "antigravity" && s.session && partDue(s, d.now())) await sendTranscript({ paths: d.paths, agentSessionId: id, put: partSender(c, d), now: d.now, maxParts: 4, deadline: d.now() + 5 * 60_000 });
+}
+
+/** A Work call that names no session goes on with this chat's, when Work said it takes one, unless it is the same call again. */
+function onTool(text: string, d: RunDeps): void {
+  const call = parseWorkToolCall(text);
+  if (!call) return;
+  const s = readState(d.paths, call.sessionId);
+  if (!s?.session || s.addSession !== true) return;
+  const same = createHash("sha256").update(`${call.tool}\0${JSON.stringify(call.input)}`).digest("hex");
+  if (mayAddSession(d.paths, call.sessionId, same, d.now())) d.print(toolOutput(call.input, s.session));
 }
 
 function onPreCompact(input: HookInput, d: RunDeps): void {

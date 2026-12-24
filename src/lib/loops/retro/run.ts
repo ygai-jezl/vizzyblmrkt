@@ -6,7 +6,7 @@ import type { AgentAction, AgentActionId } from "@/lib/types/agentAction";
 import type { Region } from "@/lib/types/tenant";
 import { buildFacts, ownRepo } from "@/lib/work/delivery/copy";
 import type { ReadSourceRepo, SourceRepoDeps, SourceRepoRead } from "@/lib/work/delivery/sourceRepo";
-import { isWorkDeliveryEnabled, isWorkEnabled } from "@/lib/work/flags";
+import { isWorkDeliveryEnabled, isWorkEnabled, isWorkSignalsEnabled } from "@/lib/work/flags";
 import { dayIn, lookStart, zoneOf } from "@/lib/work/schedule";
 import type { WorkLogRow, WorkLogRowOf, WorkRead, WorkTask } from "@/lib/work/types";
 import { isLoopsEnabled, isLoopsRetroOn } from "../flags";
@@ -22,7 +22,7 @@ import { registryWeek } from "./registry";
 import { switchesWeek } from "./switches";
 import { checkEpisodesBefore, checkKey, repoSignals, repoWeek } from "./repo";
 import { retroScope } from "./scope";
-import { readChecks, readHomeBrands, readRetroActions, readSessions, readTasks, readTaskSuggestions, readVizzyHome, readWorkWeek, RETRO_READS, RETRO_TASK_SHARES, type HomeBrand, type SoftRead } from "./sources";
+import { readChecks, readHomeBrands, readRetroActions, readSessions, readTasks, readTaskSuggestions, readVizzyHome, readWaitingDrafts, readWorkWeek, RETRO_READS, RETRO_TASK_SHARES, type HomeBrand, type SoftRead } from "./sources";
 import { buildCard } from "./task";
 import {
   RETRO_LIMITS,
@@ -478,7 +478,7 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
   const days = Array.from({ length: 7 }, (_, n) => addDaysToKey(weekMonday(week), n));
   const since = new Date(Date.parse(window.from) - (SUGGESTION_DAYS - 7) * DAY_MS).toISOString();
   const loopsOn = isLoopsEnabled();
-  const [fleetWeeks, workRead, checksRead, sessionsRead, suggestionsRead, vizzyRead] = await Promise.all([
+  const [fleetWeeks, workRead, checksRead, sessionsRead, suggestionsRead, vizzyRead, draftsRead] = await Promise.all([
     loopsOn
       ? readLoopsWeeks([week, addWeeks(week, -1)], deps.controlDb).then(
           (w): LoopsWeekRows[] | null => w,
@@ -490,6 +490,7 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
     readSessions(org, days, stores),
     readTaskSuggestions(brands, since, deps.regionDb),
     readVizzyHome(homeBrand, week, regionDb(region)),
+    readWaitingDrafts(brands, now, deps.regionDb),
   ]);
   beforeDeadline("sources");
   const rows: WorkLogRow[] = workRead.state === "read" || workRead.state === "partial" ? workRead.value.rows : [];
@@ -533,6 +534,7 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
     checks: checksRead.state === "read" || checksRead.state === "partial" ? checksRead.value : null,
     suggestions: suggestionsRead.state === "read" || suggestionsRead.state === "partial" ? suggestionsRead.value : null,
     sessions: sessionsRead.state === "read" || sessionsRead.state === "partial" ? sessionsRead.value : null,
+    ...(isWorkSignalsEnabled() ? { signals: { drafts: draftsRead.state === "read" || draftsRead.state === "partial" ? draftsRead.value : null } } : {}),
     window,
     now,
   });
@@ -786,11 +788,12 @@ async function weekRun(i: WeekRunInput, deps: RetroRunDeps & { clock: () => numb
     ...(workRead.state === "read" || workRead.state === "partial" ? workRead.unanswered : []),
     ...(tasksRead.state === "read" || tasksRead.state === "partial" ? tasksRead.unanswered : []),
     ...(checksRead.state === "read" || checksRead.state === "partial" ? checksRead.unanswered : []),
+    ...(draftsRead.state === "read" || draftsRead.state === "partial" ? draftsRead.unanswered : []),
   ]);
   const suggestionsState: { state: RetroReadState; why?: string } =
-    actionsRead.state === "failed" || suggestionsRead.state === "failed"
+    actionsRead.state === "failed" || suggestionsRead.state === "failed" || draftsRead.state === "failed"
       ? { state: "failed", why: "error" }
-      : actionsRead.state === "partial" || (suggestionsRead.state === "partial" && suggestionsRead.unanswered.length)
+      : actionsRead.state === "partial" || draftsRead.state === "partial" || (suggestionsRead.state === "partial" && suggestionsRead.unanswered.length)
         ? { state: "partial" }
         : suggestionsRead.state === "partial"
           ? { state: "partial", why: "suggestions_cut" }

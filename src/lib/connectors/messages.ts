@@ -30,7 +30,12 @@ export const CONNECTOR_ERRORS = {
   item_not_found: "The provider has nothing under the item asked for, so nothing was read. It may have been deleted, or be a kind the provider gives no numbers for.",
   // The provider's own roles: the login connected can read the account, but its access there can't see this one read.
   role_refused: "The login connected here can't see this in the tool, so nothing was read. An admin there can give it more access.",
+  // The plan's reads for the period are spent: the key still works, and the provider starts counting again by itself.
+  quota_used: "This month's reads with the provider are used up, so nothing was read. They start again by themselves.",
   plan_refused: "Your plan with the provider has no API, so nothing was read. Check which of its plans includes it, then connect again.",
+  // A provider whose keys come in kinds that differ in what a call may cost (verify.keyKind): the manifest's own words where it has them.
+  key_kind_refused: "This kind of key can't be used here, so nothing was read. Make a normal API key in the tool and connect with that instead.",
+  key_kind_unknown: "YouGrow doesn't know this kind of key, so it wasn't used. Make a normal API key in the tool and connect with that instead.",
   tool_missing: "The provider's server no longer offers something this connector reads, so nothing was read. Ask whoever runs your copy of YouGrow to update it.",
   host_not_allowed: "YouGrow stopped a call to an address this connector doesn't list.",
   // A listed host that resolves to a private address: refused by our own check, and counted as a failure like the network.
@@ -124,6 +129,21 @@ export function accountUnconfirmedMessage(name: string, noun: string): string {
  */
 export function roleRefusedMessage(name: string): string {
   return `The ${name} login connected here can't see this. ${/^[AEIOU]/i.test(name) ? "An" : "A"} ${name} admin can give it more access.`;
+}
+
+/**
+ * A key of a kind YouGrow doesn't use, for a provider whose keys come in kinds (verify.keyKind): the
+ * manifest's words for one it refuses, or, for a kind nobody has listed, that YouGrow doesn't know
+ * what it would cost, so it is never tried.
+ */
+export function keyKindMessage(name: string, code: "key_kind_refused" | "key_kind_unknown", words?: string | null): string {
+  if (code === "key_kind_unknown") return `YouGrow doesn't know this kind of ${name} key, so it wasn't used. Create a normal API key in your ${name} account and paste that instead.`;
+  return words ?? CONNECTOR_ERRORS.key_kind_refused;
+}
+
+/** The plan's reads for the period are used up (quota_used): which tool, with the day they start again where it said. */
+export function quotaUsedMessage(name: string, resetsOn?: string | null): string {
+  return `You've used this month's reads at ${name}, so nothing was read. ${resetsOn ? `They start again on ${dayWords(resetsOn)}.` : "They start again by themselves."}`;
 }
 
 /**
@@ -225,6 +245,8 @@ export function sourceBrokenMessage(tool: string, brand: string, organisation: s
 /** account_refused on a files connection (Google Drive and Slides): its sign in is now another Google account. */
 /** Who can use a files connection (Google Drive) is fixed: admins only, and never Vizzy. */
 export const FILES_GRANTS_MESSAGE = "Who can use a files connection doesn't change: only admins use it.";
+/** Who can use a connection that finds investors: admins, and Vizzy for an admin when one allows it. Never members. */
+export const FIRMS_GRANTS_MESSAGE = "Only admins find investors with this connection, so members can't be added. You can let Vizzy use it for admins.";
 /** A files connector's sign in, its first step: the help page's steps and the Listing's card say it alike. */
 export const FILES_SIGN_IN_PICK = "Pick the Google account whose files you want to use.";
 /**
@@ -250,20 +272,35 @@ export const FILES_ERRORS = {
   query_refused: "Google refused the call, so nothing changed. Try again in a minute, and if it happens again, connect again.",
 } as const satisfies Partial<Record<ConnectorErrorCode, string>>;
 
+/**
+ * A connection that finds investors (ADR-0051), where the general words talk about numbers or days:
+ * it searches by filters. Any other code keeps the general words.
+ */
+export const FIRMS_ERRORS = {
+  disconnected: "This connection was disconnected. Connect again to search with it.",
+  body_too_large: "The answer was too big to read, so nothing is shown. Add a filter and search again.",
+  query_refused: "The tool wouldn't answer, so nothing was read. If you were searching, change a filter and try again.",
+} as const satisfies Partial<Record<ConnectorErrorCode, string>>;
+
+const isFirmsErrorCode = (code: string): code is keyof typeof FIRMS_ERRORS => Object.prototype.hasOwnProperty.call(FIRMS_ERRORS, code);
+
 const isFilesErrorCode = (code: string): code is keyof typeof FILES_ERRORS => Object.prototype.hasOwnProperty.call(FILES_ERRORS, code);
 
 export function connectorMessage(
   code: string | null | undefined,
-  about?: { name: string; chat: boolean; since?: string | null; files?: boolean; plan?: string | null; signedInAccount?: string | null; signedInPicks?: boolean },
+  about?: { name: string; chat: boolean; since?: string | null; files?: boolean; firms?: boolean; plan?: string | null; keyKind?: string | null; signedInAccount?: string | null; signedInPicks?: boolean },
 ): string {
   if ((code === "token_refused" || code === "signin_again") && about?.signedInAccount) return signInAgainMessage(about.name);
   if (code === "token_refused" && about) return tokenRefusedMessage(about.name, "connected", about.chat);
   if (code === "role_refused" && about) return roleRefusedMessage(about.name);
+  if (code === "quota_used" && about) return quotaUsedMessage(about.name);
+  if ((code === "key_kind_refused" || code === "key_kind_unknown") && about) return keyKindMessage(about.name, code, about.keyKind);
   if (code === "account_unconfirmed" && about?.signedInAccount) return accountUnconfirmedMessage(about.name, about.signedInAccount);
   if (code === "account_refused" && about?.signedInAccount) return signedInAccountGoneMessage(about.name, about.signedInAccount, about.signedInPicks !== false);
   if (code === "account_needed" && about?.signedInAccount) return signedInAccountNeededMessage(about.signedInAccount);
   if (code === "plan_refused" && about) return planRefusedMessage(about.name, about.plan);
   if (about?.files && code && isFilesErrorCode(code)) return FILES_ERRORS[code];
+  if (about?.firms && code && isFirmsErrorCode(code)) return FIRMS_ERRORS[code];
   if (code === "share_access_lost" && about?.since) return accessLostMessage(about.since);
   return isConnectorErrorCode(code) ? CONNECTOR_ERRORS[code] : "Something went wrong with this connection. Check it again, or connect it again.";
 }

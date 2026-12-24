@@ -123,3 +123,15 @@ export function isWorkSessionStatusEnabled(): boolean {
 export function isWorkDeliveryEnabled(): boolean {
   return isWorkEnabled() && process.env.WORK_DELIVERY_ENABLED === "true";
 }
+
+/**
+ * Work keeps the signals coding sessions leave (Work task 63, piece 1 of learning from coding
+ * sessions): an optional reason when a person approves a plan, a choice made in chat recorded in
+ * one tap, and what a session found but didn't do in its closing note. Every ask can be skipped,
+ * and a skip says what Work can't learn from it; nothing is ever held up by one. Needs
+ * WORK_ENABLED. Server only. Off: nothing asks, the tools and agent steps read as before, and new
+ * fields are refused. What was kept while it was on stays with its decision or note.
+ */
+export function isWorkSignalsEnabled(): boolean {
+  return isWorkEnabled() && process.env.WORK_SIGNALS_ENABLED === "true";
+}

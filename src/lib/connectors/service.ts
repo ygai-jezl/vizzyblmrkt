@@ -15,12 +15,12 @@ import { acrossOutcome, COLLECT_FAILED_DAYS, healthAfterFailure, healthAfterSucc
 import { ACCOUNT_HOOKS, VERIFY_HOOKS } from "./handlers";
 import type { ConnectorAccount, HookFailure, LiveQuery } from "./handlers/types";
 import { checkLiveRequest, lagWords, readLive, readLiveMany, type LiveAnswer } from "./live";
-import { collectedStream, givesFiles, keepsWords, mcpAccountNoun, mcpMethod, mcpOAuthOf, pastedFieldsOf, shareMethod, rowsCapOf, streamOf, takesDaysOf, tokenMethod, type ConnectMethodName, type ConnectorIcon, type ConnectorManifest } from "./manifest";
+import { collectedStream, givesFiles, givesFirms, keepsWords, mcpAccountNoun, mcpMethod, mcpOAuthOf, pastedFieldsOf, shareMethod, rowsCapOf, streamOf, takesDaysOf, tokenMethod, type ConnectMethodName, type ConnectorIcon, type ConnectorManifest } from "./manifest";
 import { brandPeople, matchPeople } from "./people";
 import { addDays, daysIn, laterDay, todayIn } from "./period";
 import { PICKER_NOT_FILES, PICKER_NOT_YOURS, PICKER_UNCONFIGURED, pickerSettings, SAVE_NOT_FILES, SAVE_NOT_YOURS, type PickerAccess } from "./picker";
 import { oldestAlive } from "./snapshots";
-import { PEOPLE_UNAVAILABLE, connectorMessage, FILES_GRANTS_MESSAGE, keyCheckRefusedMessage, otherAccountKeyMessage, planRefusedMessage, productName, signerPicksMessage, sourceBrokenMessage, tokenRefusedMessage, type ConnectorErrorCode, KEPT_AT_GOOGLE_MESSAGE, mcpKeptMessage, mcpKeptUncheckedMessage } from "./messages";
+import { PEOPLE_UNAVAILABLE, connectorMessage, FILES_GRANTS_MESSAGE, FIRMS_GRANTS_MESSAGE, keyCheckRefusedMessage, keyKindMessage, otherAccountKeyMessage, planRefusedMessage, productName, signerPicksMessage, sourceBrokenMessage, tokenRefusedMessage, type ConnectorErrorCode, KEPT_AT_GOOGLE_MESSAGE, mcpKeptMessage, mcpKeptUncheckedMessage } from "./messages";
 import { getConnector, knownConnector, listConnectors, offeredNow, readyMethods, withOfferedUses } from "./registry";
 import type { ConnectorFetchDeps } from "./safeFetch";
 import { isConnectorsChatEnabled, isConnectorsCollectEnabled, isGoogleRevokeEnabled, isMcpOAuthEnabled } from "./flags";
@@ -90,7 +90,10 @@ function refuse(status: 400 | 403 | 404 | 409 | 429 | 502 | 503, error: string, 
 const CONFLICTS: ReadonlySet<ConnectorErrorCode> = new Set([
   "paused",
   "plan_refused",
+  "key_kind_refused",
+  "key_kind_unknown",
   "role_refused",
+  "quota_used",
   "secret_unopenable",
   "disconnected",
   "signin_refused",
@@ -131,6 +134,7 @@ function connectingRefusal(m: ConnectorManifest, code: ConnectorErrorCode): Serv
   if (code === "token_refused") return { ...r, message: tokenRefusedMessage(m.name, "connecting", isConnectorsChatEnabled()) };
   if (code === "query_refused" && mcpMethod(m)) return { ...r, message: keyCheckRefusedMessage(m.name) };
   if (code === "plan_refused") return { ...r, message: planRefusedMessage(m.name, m.planNeeded) };
+  if (code === "key_kind_refused" || code === "key_kind_unknown") return { ...r, message: keyKindMessage(m.name, code, mcpMethod(m)?.verify.keyKind?.words) };
   return r;
 }
 
@@ -143,7 +147,9 @@ const aboutOf = (connectorId: string) => {
     name: known?.name ?? connectorId,
     chat: isConnectorsChatEnabled(),
     files: !!known && givesFiles(known),
+    firms: !!known && givesFirms(known),
     plan: known?.planNeeded ?? null,
+    keyKind: (known && mcpMethod(known)?.verify.keyKind?.words) ?? null,
     signedInAccount: signedIn ? (mcpAccountNoun(known) ?? "account") : null,
     signedInPicks: signedIn && mcpAccountNoun(known) !== null,
   };
@@ -165,7 +171,7 @@ export function forgetSigner(conn: Pick<DataConnection, "connectorId">): { accou
  * part whose organisation's sign in needs attention names the tool, the brand and the organisation,
  * and who can fix it.
  */
-const connectionRefusal = (conn: Pick<DataConnection, "connectorId">, code: ConnectorErrorCode, part?: { organisation: string; brand: string } | null) => {
+export const connectionRefusal = (conn: Pick<DataConnection, "connectorId">, code: ConnectorErrorCode, part?: { organisation: string; brand: string } | null) => {
   const r = providerRefusal(code, aboutOf(conn.connectorId));
   if (code !== "source_broken" || !part || r.ok) return r;
   return { ...r, message: sourceBrokenMessage(productName(aboutOf(conn.connectorId).name), part.brand, part.organisation) };
@@ -261,7 +267,7 @@ export function listingOf(m: ConnectorManifest): ConnectorListing {
       description: p.description,
       shape: p.shape,
       measures: Object.entries(meaningsOf(p.measures)).map(([key, mm]) => ({ key, name: mm!.name, definition: mm!.definition, ...(mm!.caveat ? { caveat: mm!.caveat } : {}) })),
-      lag: p.shape === "files" ? "" : lagWords(p.lagDays),
+      lag: p.shape === "files" || p.shape === "firms" ? "" : lagWords(p.lagDays),
       liveBy: p.liveBy,
       collect: p.collect && isConnectorsCollectEnabled() ? p.collect.where : null,
     })),
@@ -347,8 +353,8 @@ export interface ConnectionView {
   connectorBeta?: true;
   /** False when this copy has the connector switched off: the connection stays, unread. */
   connectorOn: boolean;
-  /** What it gives: numbers to read, or files a person picks (Google Drive and Slides). */
-  gives: "numbers" | "files";
+  /** What it gives: numbers to read, files a person picks (Google Drive and Slides), or firms it finds by filters (finding investors). */
+  gives: "numbers" | "files" | "firms";
   /**
    * True while this copy reads its picked files' text into Knowledge (KNOWLEDGE_GOOGLE_DRIVE_ENABLED,
    * its manifest's whileOn.knowledge): Disconnect's confirm then says that text stays. Absent otherwise.
@@ -470,7 +476,7 @@ export function viewOf(conn: DataConnection, actor: ConnectorActor, now: Date, o
     ...(known?.initials ? { connectorInitials: known.initials } : {}),
     ...(known?.beta ? { connectorBeta: true as const } : {}),
     connectorOn: getConnector(conn.connectorId) !== null,
-    gives: files ? "files" : "numbers",
+    gives: files ? "files" : known && givesFirms(known) ? "firms" : "numbers",
     ...(files && known?.whileOn?.knowledge && offeredNow().knowledge ? { feedsKnowledge: true as const } : {}),
     // A files connection's label is its signer's Google address: admins only, everyone else sees the tool.
     label: files && !details ? (known?.name ?? conn.connectorId) : conn.label,
@@ -897,7 +903,7 @@ export async function retryRefusedToken<R extends { ok: boolean }>(
 }
 
 /** Whether an answer's failure was already written on the connection by the token keeper. */
-const alreadyRecorded = (r: { ok: boolean; recorded?: true }) => !r.ok && r.recorded === true;
+export const alreadyRecorded = (r: { ok: boolean; recorded?: true }) => !r.ok && r.recorded === true;
 
 /**
  * A new access token for an MCP server's sign in whose token was just refused; null for any other
@@ -927,7 +933,7 @@ async function shareToken(conn: DataConnection, manifest: ConnectorManifest, dep
  * Load a connection for a call: allowed, connected, its connector on, not paused, a site picked
  * for a live read, and its token: a pasted one opened, or a Google sign in's kept fresh.
  */
-async function usable(ctx: TenantContext, actor: ConnectorActor, id: string, action: "check" | "read_live", deps: ServiceDeps): Promise<Usable> {
+export async function usable(ctx: TenantContext, actor: ConnectorActor, id: string, action: "check" | "read_live", deps: ServiceDeps): Promise<Usable> {
   const conn = await load(ctx, id, deps);
   const manifest = conn ? getConnector(conn.connectorId) : null;
   // A job's read looks at what the tool gives too: the cap table check reads only a cap table.
@@ -1613,6 +1619,7 @@ async function manage(
   action: "pause" | "resume" | "change_grants" | "disconnect",
   plan: (cur: DataConnection, at: string) => ChangePlan,
   deps: ServiceDeps,
+  refused: (m: ConnectorManifest) => ServiceResult<never> | null = () => null,
 ): Promise<ServiceResult<ConnectionView>> {
   const conn = await load(ctx, id, deps);
   if (!conn || !can(actor, "see", conn.grants)) return refuse(404, "not_found");
@@ -1620,6 +1627,8 @@ async function manage(
   // A files connection is for admins only: no grant gives a member or Vizzy its Google address.
   const known = knownConnector(conn.connectorId);
   if (action === "change_grants" && known && givesFiles(known)) return refuse(400, "method_not_supported", FILES_GRANTS_MESSAGE);
+  const no = known ? refused(known) : null;
+  if (no) return no;
   const now = nowOf(deps);
   const at = now.toISOString();
   const r = await changeDataConnection(ctx, id, (cur) => plan(cur, at), deps.db);
@@ -1675,6 +1684,8 @@ export async function setGrants(ctx: TenantContext, actor: ConnectorActor, id: s
       return { patch: { grants }, activity: [{ kind: "grants_changed", by: byOf(actor), at, code: grantsCode(grants) }] };
     },
     deps,
+    // Finding investors is for admins: a search spends the brand's reads, and what it adds goes on the brand's own lists.
+    (m) => (givesFirms(m) && grants.some((g) => g.to === "members") ? refuse(400, "method_not_supported", FIRMS_GRANTS_MESSAGE) : null),
   );
   if (r.ok && stopped) {
     try {

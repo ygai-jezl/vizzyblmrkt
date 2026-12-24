@@ -147,6 +147,7 @@ export function ContentCanvas({
   seenQuestionsOn = false,
   seenRestOn = false,
   theirCoverageOn = false,
+  barOn = false,
   theirPointsOn = false,
   pressOn = false,
   newerSourceOn = false,
@@ -192,6 +193,8 @@ export function ContentCanvas({
   seenRestOn?: boolean;
   /** What competitors' articles on a blog article's question cover (COMPETITOR_COVERAGE_ENABLED, the brand granted). */
   theirCoverageOn?: boolean;
+  /** The bar their articles set shows above what they cover (CREATE_BLOG_BAR_ENABLED, with theirCoverageOn). */
+  barOn?: boolean;
   /** Keep up with them (REFRESH_THEIR_POINTS_ENABLED and both grants): the Freshness card shows a competitor's new points. */
   theirPointsOn?: boolean;
   /** What the press says on a blog article's question (PUBLISHER_SOURCES_ENABLED, the brand granted publisher articles). */
@@ -1237,7 +1240,7 @@ export function ContentCanvas({
           ...(seenOn ? { onFindSeen: () => void onBlogFindSeen() } : {}),
           ...(seenOn && seenQuestionsOn ? { answers: { save: answers.save, done: answers.done, state: answers.state } } : {}),
           ...(seenOn && seenQuestionsOn && seenRestOn ? { seenRest: true } : {}),
-          ...(theirCoverageOn ? { theirCoverage: { checked: selectedCn.blog?.theirPoints ?? null } } : {}),
+          ...(theirCoverageOn ? { theirCoverage: { checked: selectedCn.blog?.theirPoints ?? null, ...(barOn ? { bar: true } : {}) } } : {}),
           ...(pressOn ? { press: { checked: selectedCn.blog?.pressPoints ?? null } } : {}),
           ...(heroOn
             ? {

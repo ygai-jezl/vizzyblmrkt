@@ -84,6 +84,10 @@ export const SESSION_AGENT_LINES = {
   notLinked: (ref: number) => `This session isn't linked to a task yet. If it works on #${ref}, call link_session.`,
   passSession: "Pass session, so this lands on the right session.",
   quietCall: "This call names no coding session.",
+  /** The key has several chats open and one is working: Work took the call as that one's, and links nothing on a guess (WORK_SIGNALS_ENABLED). */
+  guessed: (id: string) => `Work took this as session ${id}, the only chat of this key's working now, and linked nothing to it. Pass session, so this chat's work lands on its task.`,
+  /** The call named a session this key didn't record, so it was kept with none (WORK_SIGNALS_ENABLED). */
+  unknown: "The session it named isn't one this key recorded, so this names no coding session.",
 } as const;
 
 // --- Small words -------------------------------------------------------------------------------
@@ -190,6 +194,8 @@ export interface SessionNoteView {
   /** The newest note shows open. */
   open: boolean;
   canRemoveText: boolean;
+  /** What the chat found but didn't do, or null when it didn't say. Missing on a note nobody asked it of, and once its text was removed. */
+  found?: string[] | null;
 }
 
 export interface SessionRowView {
@@ -272,6 +278,7 @@ function noteView(n: WorkSessionNote, o: SessionViewContext & { open: boolean; c
     firstLine: n.textRemoved ? "" : firstLineOf(n.text),
     open: o.open,
     canRemoveText: o.canRemoveText && !n.textRemoved,
+    ...(n.found !== undefined && !n.textRemoved ? { found: n.found } : {}),
   };
 }
 
@@ -449,6 +456,8 @@ export interface NotePiece {
   continued?: true;
   /** The note goes on in the next part. */
   continues?: true;
+  /** What the chat found but didn't do, on the note's last piece; empty when it said it found nothing. */
+  found?: string[];
 }
 
 /** Where to cut a note's text that won't fit: at the last line break in the room's final tenth, never inside a character. */
@@ -462,8 +471,8 @@ function cutAt(text: string, room: number): number {
 }
 
 /**
- * A session's notes, oldest first, cut into parts of at most `size` characters of note text (a
- * long summary runs on into the next part). A note whose text was removed takes no room.
+ * A session's notes, oldest first, cut into parts of at most `size` characters of note text and
+ * what each found (a long summary runs on into the next part). A note whose text was removed takes no room.
  */
 export function notesInParts(notes: readonly WorkSessionNote[], o: { size: number; timeZone: string; today: string; names: Readonly<Record<string, string>>; me: string }): NotePiece[][] {
   const parts: NotePiece[][] = [];
@@ -488,9 +497,10 @@ export function notesInParts(notes: readonly WorkSessionNote[], o: { size: numbe
     while (text.length) {
       if (room <= 0) next();
       const take = text.length <= room ? text.length : cutAt(text, room);
-      cur.push({ ...head, text: text.slice(0, take), ...(first ? {} : { continued: true as const }), ...(take < text.length ? { continues: true as const } : {}) });
+      cur.push({ ...head, text: text.slice(0, take), ...(first ? {} : { continued: true as const }), ...(take < text.length ? { continues: true as const } : n.found ? { found: n.found } : {}) });
       text = text.slice(take);
       room -= take;
+      if (!text.length) room -= (n.found ?? []).reduce((a, line) => a + line.length, 0);
       first = false;
     }
   }

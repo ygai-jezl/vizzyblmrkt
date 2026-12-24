@@ -106,24 +106,36 @@ describe("POST eBook image with image style versions on (learning loops step 4)"
     expect(loopsRemake.recordRemake).toHaveBeenCalledWith(expect.anything(), noRemake, "img-ebook-1");
   });
 
-  it("keeps the style a slot, a new image or the cover was made in, by its place in the eBook, and none for an edit", async () => {
+  it("keeps the style a slot, a new image or the cover was picked in, by its place in the eBook, and none for an edit", async () => {
     const kept = () => picks.keepPick.mock.calls.map((c) => c[2] + ":" + JSON.stringify((c[3] as { offered: string; picked: string }) && [(c[3] as { offered: string }).offered, (c[3] as { picked: string }).picked]));
     const piece = (n: number) => (picks.keepPick.mock.calls[n]![3] as { piece: string }).piece;
-    const make = (body: Record<string, unknown>) => POST(req({ aspect: "1:1", brief: "A loaf", styleId: "natural_photo", ...body }), params);
+    const make = (body: Record<string, unknown>) => POST(req({ aspect: "1:1", brief: "A loaf", styleId: "natural_photo", stylePicked: true, ...body }), params);
     const slot = { kind: "slot", chapterId: "c1", slotId: "s1" };
     await make({ target: slot });
     await make({ target: slot });
     expect((creative.generateEbookSlotImage.mock.calls.at(-1) as unknown as [Record<string, unknown>])[0]).toMatchObject({ styleChosen: { by: "person" } });
-    creative.generateEbookSlotImage.mockResolvedValueOnce({ imageAssetRef: "another.png", imagePrompt: "p" });
-    await make({ target: { kind: "new", chapterId: "c1" } });
+    for (const ref of ["another.png", "third.png"]) {
+      creative.generateEbookSlotImage.mockResolvedValueOnce({ imageAssetRef: ref, imagePrompt: "p" });
+      await make({ target: { kind: "new", chapterId: "c1" } });
+    }
     await make({ target: { kind: "cover" } });
     expect(kept().every((k) => k.startsWith("ebook:") && k.endsWith('"natural_photo"]'))).toBe(true);
-    expect(picks.keepPick).toHaveBeenCalledTimes(4);
+    expect(picks.keepPick).toHaveBeenCalledTimes(5);
+    expect(picks.keepPick.mock.calls.every((c) => (c[5] as { onlyReplaces: boolean }).onlyReplaces === false)).toBe(true);
     expect(piece(0)).toBe(piece(1));
-    expect(new Set([piece(0), piece(2), piece(3)]).size).toBe(3);
+    // Two new images are two, and neither is the slot or the cover.
+    expect(new Set([piece(0), piece(2), piece(3), piece(4)]).size).toBe(4);
+    // The cover drawn as a report cover is the same cover, in the style picked for it.
+    await make({ target: { kind: "cover" }, aspect: "4:5", format: "report_cover", styleId: "soft_3d" });
+    expect(picks.keepPick).toHaveBeenCalledTimes(6);
+    expect(piece(5)).toBe(piece(4));
+    expect(picks.keepPick.mock.calls[5]![3]).toMatchObject({ picked: "soft_3d" });
+    // A style the menu opened on only takes the place of a pick.
+    await make({ target: slot, stylePicked: undefined });
+    expect(picks.keepPick.mock.calls[6]![5]).toEqual({ onlyReplaces: true });
     // An edit keeps the image's look: nobody chose a style.
     await make({ target: slot, mode: "edit", instruction: "warmer light" });
-    expect(picks.keepPick).toHaveBeenCalledTimes(4);
+    expect(picks.keepPick).toHaveBeenCalledTimes(7);
     expect((creative.generateEbookSlotImage.mock.calls.at(-1) as unknown as [Record<string, unknown>])[0]).not.toHaveProperty("styleChosen");
   });
 

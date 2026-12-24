@@ -24,6 +24,7 @@ import {
 } from "@/lib/content/create/imageModels";
 import { ImageModelSelect } from "@/components/admin/ImageModelSelect";
 import { ImageStylePicker } from "@/components/admin/imageStyle/ImageStylePicker";
+import { useStylePick } from "@/components/admin/imageStyle/useStylePick";
 import { FormatFields, FORMAT_OPTIONS, formatReady } from "@/components/admin/imageStyle/FormatFields";
 import { resolveImageStyle } from "@/lib/content/imageStyle/resolve";
 import { useBrandImageStyle, useImageStyleVersions } from "@/components/admin/imageStyle/useBrandImageStyle";
@@ -585,7 +586,7 @@ function SocialImageControls({
   );
   // Image style: this image's own pick, null = the brand's. Saved with the post, so a
   // regenerate keeps it.
-  const [styleId, setStyleId] = useState<string | null>(node.imageStyleId ?? null);
+  const { styleId, stylePicked, pickStyle } = useStylePick(node.imageStyleId ?? null);
   // A drawn (template) style puts words on the image, as does a painted one when the brand puts
   // its headline on social images. Blank = the post's first line. Saved with the post.
   const { style: brandStyle } = useBrandImageStyle();
@@ -654,6 +655,7 @@ function SocialImageControls({
             ...(brief.trim() ? { brief: brief.trim() } : {}),
             aspect,
             styleId: pick ?? "brand",
+            ...(stylePicked || opts.styleId ? { stylePicked: true } : {}),
             ...(showWords && headline.trim() ? { headline: headline.trim() } : {}),
             ...(opts.withoutScreenshot ? { withoutScreenshot: true } : {}),
             ...(ownChart ? { chart: ownChart } : {}),
@@ -891,7 +893,7 @@ function SocialImageControls({
             <button
               type="button"
               onClick={() => {
-                setStyleId("type_poster");
+                pickStyle("type_poster");
                 void generate({ styleId: "type_poster" });
               }}
               disabled={busy !== null}
@@ -942,7 +944,7 @@ function SocialImageControls({
           surface="social"
           channel={node.channel}
           value={styleId}
-          onChange={setStyleId}
+          onChange={pickStyle}
           legacy={SOCIAL_IMAGE_STYLES.map((s) => ({ id: s.id, label: s.label }))}
           disabled={busy !== null}
           selectClassName="w-full rounded-md border border-neutral-300 px-2 py-1 text-xs text-neutral-800 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200"

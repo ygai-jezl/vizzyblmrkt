@@ -48,6 +48,8 @@ const BodySchema = z.object({
   style: z.enum(SOCIAL_IMAGE_STYLE_IDS).optional(),
   /** This image's own style: a style id, an old preset id, or "brand". */
   styleId: z.string().min(1).max(40).optional(),
+  /** A person picked that style in the menu for this image, rather than it opening there. */
+  stylePicked: z.boolean().optional(),
   /** The words on the image (template styles, or type over art). Empty = the post's first line. */
   headline: z.string().max(160).optional(),
   /** Make a screenshot style without one (the person chose "Make it without a screenshot"). */
@@ -125,7 +127,7 @@ export async function POST(req: Request, { params }: RouteParams) {
     override: parsed.data.styleId ?? parsed.data.style ?? null,
   });
   // The style this post was made in beside the brand's own, kept once the image is saved (PICKS_KEPT_ENABLED; soft).
-  const keepStyle = () => keepStylePick(ctx, { surface: "social", channel: node.channel, piece: [planId, nodeId] }, choice);
+  const keepStyle = () => keepStylePick(ctx, { surface: "social", channel: node.channel, piece: [planId, nodeId], picked: parsed.data.stylePicked === true }, choice);
   // A style built from product screens asks for them the first time, at the moment it's used,
   // unless the person chose to make it without one. They're kept in Brand › Screenshots.
   if (

@@ -58,12 +58,15 @@ describe("POST /api/admin/email/image", () => {
     expect(await res.json()).toMatchObject({ imageStyleId: "paper_collage", styleId: "paper_collage" });
   });
 
-  it("keeps the style it was made in beside the brand's, only once there is an image", async () => {
-    await POST(req({ campaignId: "camp_1", brief: "Launch day", styleId: "paper_collage" }));
+  it("keeps the style it was made in beside the brand's, only once there is an image, and only as theirs when they picked it", async () => {
+    await POST(req({ campaignId: "camp_1", brief: "Launch day", styleId: "paper_collage", stylePicked: true }));
     expect(picks.keepPick).toHaveBeenLastCalledWith(expect.objectContaining({ tenantId: "ten_A" }), "image_style_pick", "launchEmail", { offered: "natural_photo", picked: "paper_collage", piece: expect.stringMatching(/^[0-9a-f]{12}$/) }, {}, { onlyReplaces: false });
     agents.generateHeroImage.mockResolvedValueOnce({ imageUrl: null, source: "unavailable" } as never);
-    await POST(req({ campaignId: "camp_1", brief: "Launch day", styleId: "paper_collage" }));
+    await POST(req({ campaignId: "camp_1", brief: "Launch day", styleId: "paper_collage", stylePicked: true }));
     expect(picks.keepPick).toHaveBeenCalledTimes(1);
+    // The same style where the menu opened on it: it only takes the place of a pick.
+    await POST(req({ campaignId: "camp_1", brief: "Launch day", styleId: "paper_collage" }));
+    expect(picks.keepPick.mock.calls.at(-1)![5]).toEqual({ onlyReplaces: true });
   });
 
   it("tells the launch's emails apart, so a style kept for one never takes another's place", async () => {

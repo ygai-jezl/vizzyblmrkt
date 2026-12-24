@@ -444,10 +444,11 @@ export async function makeBlogHero(input: MakeHeroInput, deps: HeroDeps = defaul
     // The image row is the only record that keeps a hero's stamp: the hero went on the article
     // without it, so its stamp is lost (4.1).
     else await countLostStamp(ctx, stamp, loopsDeps);
-    // A style a person picked for this article now, or their going back to the brand's, beside the
-    // one it would have had (PICKS_KEPT_ENABLED; soft). A hero the canvas made by itself, or made
-    // again in the style it had, is nobody's choice.
-    if (input.styleOverride !== undefined) await keepStylePick(ctx, { surface: "blogHero", piece: [planId, nodeId], asked: true }, choice, loopsDeps);
+    // A style a person picked for this article, now or for a hero that then failed to save, or their
+    // going back to the brand's, beside the one it would have had (PICKS_KEPT_ENABLED; soft). A hero
+    // the canvas made by itself, in the brand's style or Vizzy's, is nobody's choice.
+    const picked = input.styleOverride !== undefined || choice.chosen?.by === "person";
+    await keepStylePick(ctx, { surface: "blogHero", piece: [planId, nodeId], picked }, choice, loopsDeps);
   }
   return { ok: true, node: saved.node, hero: saved.hero ?? claim.hero! };
 }

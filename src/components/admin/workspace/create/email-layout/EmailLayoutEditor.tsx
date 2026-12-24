@@ -21,7 +21,7 @@ import { imageModelOverride, type ImageModelSlug } from "@/lib/content/create/im
 import { seedLayoutFromNode, defaultBlock, newBlockId } from "./seedLayout";
 import { PRESET_EMAIL_TEMPLATES } from "./presetTemplates";
 import { TextBlockEditor } from "./TextBlockEditor";
-import { BlockSettings } from "./BlockSettings";
+import { BlockSettings, type AskedStyle } from "./BlockSettings";
 
 /**
  * Visual email-layout editor. Opens as a LEFT-anchored overlay over the Create canvas
@@ -104,20 +104,22 @@ export function EmailLayoutEditor({
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
-  async function generateImageUrl(brief: string, model: ImageModelSlug, styleId?: string | null): Promise<string | null> {
+  async function generateImageUrl(brief: string, model: ImageModelSlug, style: AskedStyle): Promise<string | null> {
     const res = await fetch(
       `/api/admin/workspace/${workspaceId}/content-plans/${planId}/nodes/${node.id}/image`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         // Send `model` only when changed from this surface's default (see imageModelOverride).
-        // `styleId` only with the image style on (the block's own pick, or "brand"). `blockId` says
-        // which picture it is, so a style kept for one never takes another's place.
+        // `styleId` is the block's own, or "brand", and `stylePicked` says a person picked it here: one
+        // a template brought was nobody's pick for this email. `blockId` says which picture it is, so a
+        // style kept for one never takes another's place.
         body: JSON.stringify({
           brief,
           model: imageModelOverride(model, "email"),
           ...(selectedId ? { blockId: selectedId } : {}),
-          ...(styleId !== undefined ? { styleId: styleId ?? "brand" } : {}),
+          styleId: style.id ?? "brand",
+          ...(style.picked ? { stylePicked: true } : {}),
         }),
       },
     );

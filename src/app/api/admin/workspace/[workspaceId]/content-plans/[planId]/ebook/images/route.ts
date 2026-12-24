@@ -47,6 +47,8 @@ const BodySchema = z.object({
   style: z.enum(EBOOK_IMAGE_STYLE_IDS).optional(),
   /** This image's own style: a style id, an old preset id, or "brand". */
   styleId: z.string().min(1).max(40).optional(),
+  /** A person picked that style in the menu for this image, rather than it opening there. */
+  stylePicked: z.boolean().optional(),
   mode: z.enum(["create", "edit"]).default("create"),
   instruction: z.string().max(1000).optional(),
   /** Brand-style loop override (default true = apply learned style + references). */
@@ -188,7 +190,7 @@ export async function POST(req: Request, { params }: RouteParams) {
     }
     await countMade(ctx, "ebook_image", made, { type: "image_asset" });
     await recordRemake(ctx, remake, assetId);
-    await keepStylePick(ctx, { surface: "ebook", piece: [planId, "cover"] }, choice);
+    await keepStylePick(ctx, { surface: "ebook", piece: [planId, "cover"], picked: parsed.data.stylePicked === true }, choice);
     return NextResponse.json({ ebook: savedCover, imageAssetRef: coverRef });
   }
 
@@ -287,7 +289,7 @@ export async function POST(req: Request, { params }: RouteParams) {
   // The style it was made in beside the brand's own, by its slot (PICKS_KEPT_ENABLED; soft). An edit chose none.
   if (!edit) {
     const slot = target.kind === "cover" ? "cover" : target.kind === "slot" ? target.slotId : (saved.chapters.flatMap((c) => c.images).find((i) => i.imageAssetRef === ref)?.id ?? ref);
-    await keepStylePick(ctx, { surface: "ebook", piece: [planId, slot] }, choice);
+    await keepStylePick(ctx, { surface: "ebook", piece: [planId, slot], picked: parsed.data.stylePicked === true }, choice);
   }
   return NextResponse.json({ ebook: saved, imageAssetRef: ref });
 }

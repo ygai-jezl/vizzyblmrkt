@@ -28,6 +28,8 @@ const ImageSchema = z.object({
   brief: z.string().min(1).max(2000),
   /** This image's own style: a style id or "brand". */
   styleId: z.string().min(1).max(40).optional(),
+  /** A person picked that style in the menu for this image, rather than it opening there. */
+  stylePicked: z.boolean().optional(),
 });
 
 /**
@@ -90,7 +92,7 @@ export async function POST(req: Request) {
     ? await handBack(ctx, "email_hero", settleStamp(learned.stamp, { lookUsed: typeof learned.block.look === "string" && learned.block.look.trim().length > 0 }))
     : null;
   // The style it was made in beside the brand's own (PICKS_KEPT_ENABLED; soft): an email image keeps no library row to say it.
-  if (result.imageUrl) await keepStylePick(ctx, { surface: "launchEmail", piece: [campaign.id, parsed.data.emailId ?? ""] }, choice);
+  if (result.imageUrl) await keepStylePick(ctx, { surface: "launchEmail", piece: [campaign.id, parsed.data.emailId ?? ""], picked: parsed.data.stylePicked === true }, choice);
   const body = choice.enabled ? { ...result, imageStyleId: choice.ownPick, styleId: choice.model.styleId } : result;
   return NextResponse.json(withStampToken(body, stampToken));
 }

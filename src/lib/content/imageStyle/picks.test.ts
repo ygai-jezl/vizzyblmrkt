@@ -31,7 +31,7 @@ describe("who chose an image's style", () => {
 describe("keeping a person's pick", () => {
   it("keeps five tries at one image as one choice, the last, by where it goes", async () => {
     const db = new FakeFirestore();
-    const at = { surface: "social", channel: "linkedin", piece: ["plan_1", "n1"] } as const;
+    const at = { surface: "social", channel: "linkedin", piece: ["plan_1", "n1"], picked: true } as const;
     for (const style of ["soft_3d", "headline_card", "brand", "illustration", "soft_3d"]) expect(await keepStylePick(person, at, post(style), { db, now })).toBe(true);
     // Picked by name, the brand's own is a choice too, so it weighs against a change.
     await keepStylePick(person, { ...at, piece: ["plan_1", "n2"] }, post("natural_photo"), { db, now });
@@ -40,22 +40,23 @@ describe("keeping a person's pick", () => {
     expect(x).toEqual([]);
   });
 
-  it("keeps nothing for an image left on the brand's own style, unless they went back to it or asked for it", async () => {
+  it("keeps nothing for a style the menu opened on, the brand's own or one a template brought, unless it takes the place of their pick", async () => {
     const db = new FakeFirestore();
-    const at = (n: string, asked?: boolean) => ({ surface: "social", channel: "linkedin", piece: ["plan_1", n], ...(asked ? { asked } : {}) }) as const;
+    const at = (n: string, picked = false) => ({ surface: "social", channel: "linkedin", piece: ["plan_1", n], picked }) as const;
     const kept = async () => (await readPicks(person, "image_style_pick", ["linkedin"], db))[0]!.map((p) => p.picked);
-    for (const n of ["n1", "n2", "n3"]) expect(await keepStylePick(person, at(n), post("brand"), { db, now })).toBe(false);
+    for (const [n, style] of [["n1", "brand"], ["n2", "brand"], ["n3", "illustration"]] as const) expect(await keepStylePick(person, at(n), post(style), { db, now })).toBe(false);
     expect(await kept()).toEqual([]);
-    await keepStylePick(person, at("n1"), post("soft_3d"), { db, now });
+    await keepStylePick(person, at("n1", true), post("soft_3d"), { db, now });
     expect(await keepStylePick(person, at("n1"), post("brand"), { db, now })).toBe(true);
     expect(await kept()).toEqual(["natural_photo"]);
+    // The brand's own, picked in the menu, is a choice.
     expect(await keepStylePick(person, at("n2", true), post("brand"), { db, now })).toBe(true);
     expect(await kept()).toEqual(["natural_photo", "natural_photo"]);
   });
 
   it("never keeps Vizzy's pick, Autopilot's image, an old look, a channel with no style of its own, or anything with the switch off", async () => {
     const db = new FakeFirestore();
-    const at = { surface: "social", channel: "linkedin", piece: ["plan_1", "n1"] } as const;
+    const at = { surface: "social", channel: "linkedin", piece: ["plan_1", "n1"], picked: true } as const;
     expect(await keepStylePick(person, at, post("soft_3d", { pickedBy: "vizzy" }), { db, now })).toBe(false);
     for (const source of ["system", "agent"] as const) expect(await keepStylePick({ ...person, source }, at, post("soft_3d"), { db, now })).toBe(false);
     expect(await keepStylePick(person, at, post("popart"), { db, now })).toBe(false);

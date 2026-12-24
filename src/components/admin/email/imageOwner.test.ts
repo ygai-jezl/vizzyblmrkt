@@ -11,7 +11,8 @@ const { NodeInspector } = await import("../journey/NodeInspector");
 const { EmailLayoutEditor } = await import("../workspace/create/email-layout/EmailLayoutEditor");
 
 // Every image says which email, or which picture of an email, it is for (Work task 54): what is kept
-// of a person's style pick is one choice for each, so two that share a name would read as one.
+// of a person's style pick is one choice for each, so two that share a name would read as one. And it
+// says a style was picked only when a person changed the menu for that image.
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -39,6 +40,19 @@ async function generate(nth = 0) {
   await press([...buttons("🖼 Generate image"), ...buttons("✨ Generate image")][nth]);
   return sent.at(-1)!;
 }
+const styleMenu = () => [...container.querySelectorAll("select")].find((s) => [...s.options].some((o) => o.value === "soft_3d"))!;
+/** Pick a style in the image style menu; "brand" is the brand's own. */
+async function pickStyle(id: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(styleMenu(), id);
+    styleMenu().dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+const picture = (id: string, imageStyleId?: string) => ({ id, kind: "image", src: "", alt: "", width: 560, align: "center", ...(imageStyleId ? { imageStyleId } : {}) }) as const;
+const layoutEditor = (...pictures: ReturnType<typeof picture>[]) => {
+  const node = { id: "n1", type: "hub", channel: "newsletter", subject: "Hello", body: "", layout: { blocks: [...pictures, { id: "text_1", kind: "text", role: "copy", html: "<p>Bread news.</p>" }] } } as unknown as ContentNode;
+  return createElement(EmailLayoutEditor, { node, workspaceId: "ws_1", planId: "p1", onSave: () => undefined, onClose: () => undefined });
+};
 
 beforeEach(() => {
   sent = [];
@@ -89,11 +103,45 @@ describe("which email an image is for", () => {
   });
 
   it("a picture in an email's layout by its block", async () => {
-    const picture = (id: string) => ({ id, kind: "image", src: "", alt: "", width: 560, align: "center" }) as const;
-    const node = { id: "n1", type: "hub", channel: "newsletter", subject: "Hello", body: "", layout: { blocks: [picture("image_1"), picture("image_2"), { id: "text_1", kind: "text", role: "copy", html: "<p>Bread news.</p>" }] } } as unknown as ContentNode;
-    await mount(createElement(EmailLayoutEditor, { node, workspaceId: "ws_1", planId: "p1", onSave: () => undefined, onClose: () => undefined }));
+    await mount(layoutEditor(picture("image_1"), picture("image_2")));
     expect(await generate()).toMatchObject({ blockId: "image_1", styleId: "brand" });
     await press([...container.querySelectorAll("span")].filter((s) => s.textContent === "Image")[1]);
     expect(await generate()).toMatchObject({ blockId: "image_2" });
+  });
+});
+
+describe("whose pick an image's style is", () => {
+  const email = (id: string, heroImageStyleId: string | null) => ({ id, type: "email", position: { x: 0, y: 0 }, data: { subject: id, body: "", heroImageStyleId } });
+  const inspector = (node: ReturnType<typeof email>) =>
+    createElement(NodeInspector, { node, campaignId: "camp_1", onUpdate: () => undefined, onDelete: () => undefined, onClose: () => undefined, onCreateSequence: () => undefined, onCreateWorkspace: () => undefined });
+
+  it("a person's only where they changed the menu for that email, which opens on each email's own style", async () => {
+    await mount(inspector(email("node_a", "illustration")));
+    expect(styleMenu().value).toBe("illustration");
+    expect(await generate()).toEqual({ campaignId: "camp_1", emailId: "node_a", brief: "A loaf on a table", styleId: "illustration" });
+    await pickStyle("soft_3d");
+    expect(await generate()).toMatchObject({ emailId: "node_a", styleId: "soft_3d", stylePicked: true });
+    // The next email in the same open panel: its own style, and nobody's pick for it.
+    await mount(inspector(email("node_b", null)));
+    expect(styleMenu().value).toBe("brand");
+    expect(await generate()).toEqual({ campaignId: "camp_1", emailId: "node_b", brief: "A loaf on a table", styleId: "brand" });
+    // Changed to the brand's own, that is a pick too.
+    await mount(inspector(email("node_c", "illustration")));
+    await pickStyle("brand");
+    expect(await generate()).toMatchObject({ emailId: "node_c", styleId: "brand", stylePicked: true });
+  });
+
+  it("nobody's where a template brought it to a picture in an email's layout", async () => {
+    await mount(layoutEditor(picture("image_1", "soft_3d"), picture("image_2", "soft_3d")));
+    const brought = await generate();
+    expect(brought).toMatchObject({ blockId: "image_1", styleId: "soft_3d" });
+    expect(brought).not.toHaveProperty("stylePicked");
+    await pickStyle("illustration");
+    expect(await generate()).toMatchObject({ blockId: "image_1", styleId: "illustration", stylePicked: true });
+    // The email's other picture has a menu of its own.
+    await press([...container.querySelectorAll("span")].filter((s) => s.textContent === "Image")[1]);
+    const other = await generate();
+    expect(other).toMatchObject({ blockId: "image_2", styleId: "soft_3d" });
+    expect(other).not.toHaveProperty("stylePicked");
   });
 });

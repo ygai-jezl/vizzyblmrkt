@@ -9,23 +9,23 @@ import { channelKeyFor, type ImageSurface } from "./resolve";
  * (PICKS_KEPT_ENABLED, Work task 54). Kept once the image is saved, by where the image goes, and
  * once for the place it goes in: five tries at one image are one choice, the last.
  *
- * Only a style a person picked counts: never Autopilot's image or Vizzy's, and never a look from
- * before image styles, which isn't a style the brand could pick. An image made in the brand's own
- * style says nothing, as the menu opens on it and they may never have looked. It only takes the
- * place of another style they had picked for the same image, since then they went back to it.
- * `asked` is for a caller that knows they picked the brand's own. Never throws. Server only.
+ * Only a style a person picked for this image counts (`picked`: they changed its menu, the brand's
+ * own style included): never Autopilot's image or Vizzy's, and never a look from before image
+ * styles, which isn't a style the brand could pick. A style the menu opened on, the brand's own or
+ * one a template brought, says nothing, as they may never have looked. It only takes the place of
+ * another style they had picked for the same image, since that is no longer how they have it. Never
+ * throws. Server only.
  */
 export async function keepStylePick(
   ctx: TenantContext,
-  at: { surface: ImageSurface; channel?: string | null; piece: readonly string[]; asked?: boolean },
+  at: { surface: ImageSurface; channel?: string | null; piece: readonly string[]; picked: boolean },
   choice: Pick<ImageStyleChoice, "resolved" | "chosen">,
   deps: PickDeps = {},
 ): Promise<boolean> {
   const situation = channelKeyFor(at.surface, at.channel);
   const { chosen, resolved } = choice;
   if (ctx.source !== "idtoken" || !situation || !chosen || chosen.by === "vizzy" || resolved.engine === "legacy") return false;
-  const theirs = chosen.by === "person" || at.asked === true;
-  return keepPick(ctx, "image_style_pick", situation, { offered: chosen.offered, picked: resolved.id, piece: pickHash(...at.piece) }, deps, { onlyReplaces: !theirs });
+  return keepPick(ctx, "image_style_pick", situation, { offered: chosen.offered, picked: resolved.id, piece: pickHash(...at.piece) }, deps, { onlyReplaces: !at.picked });
 }
 
 /**

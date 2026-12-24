@@ -40,16 +40,18 @@ describe("POST an email block's image", () => {
     expect(creative.generateEmailBlockImage.mock.calls.at(-1)![0]).toMatchObject({ direction: { label: "Natural photo" } });
   });
 
-  it("keeps a person's pick once there is a picture, each picture of an email as its own", async () => {
-    await make({ blockId: "image_1", styleId: "soft_3d" });
+  it("keeps a person's pick once there is a picture, each picture of an email as its own, and never one a template brought", async () => {
+    await make({ blockId: "image_1", styleId: "soft_3d", stylePicked: true });
     expect(last()).toEqual([admin, "image_style_pick", "newsletter", { offered: "natural_photo", picked: "soft_3d", piece: expect.stringMatching(/^[0-9a-f]{12}$/) }, {}, { onlyReplaces: false }]);
+    // The template's style, with the menu untouched: nobody's pick for this email.
     await make({ blockId: "image_2", styleId: "soft_3d" });
-    await make({ blockId: "image_1", styleId: "brand" });
     expect(last()[5]).toEqual({ onlyReplaces: true });
+    await make({ blockId: "image_1", styleId: "brand", stylePicked: true });
+    expect(last()[5]).toEqual({ onlyReplaces: false });
     expect(pieceOf(1)).not.toBe(pieceOf(0));
     expect(pieceOf(2)).toBe(pieceOf(0));
     creative.generateEmailBlockImage.mockResolvedValueOnce({ imageUrl: null, reason: "store_failed" });
-    expect((await make({ blockId: "image_1", styleId: "soft_3d" })).status).toBe(502);
+    expect((await make({ blockId: "image_1", styleId: "soft_3d", stylePicked: true })).status).toBe(502);
     expect(picks.keepPick).toHaveBeenCalledTimes(3);
   });
 });

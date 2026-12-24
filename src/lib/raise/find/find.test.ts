@@ -124,7 +124,7 @@ describe("a search", () => {
   });
 
   it("sends the filters picked, and says which firms can be picked and why not", async () => {
-    await db.collection("companies").doc(deterministicCompanyId("ten_a", "larch-capital.example")).set({ tenantId: "ten_a", domain: "larch-capital.example" });
+    db.seed("companies", deterministicCompanyId("ten_a", "larch-capital.example"), { tenantId: "ten_a", domain: "larch-capital.example" });
     funds.now = [HARBOUR, LARCH, NO_SITE, fund("Harbour Table Fund II", "https://harbourtable.example")];
     funds.total = 35;
     const r = await searchInvestors(ADMIN, admin, { connectionId: CONNECTION, ask: { stage: "seed", country: "DK", closedMonths: 6 } }, deps());
@@ -201,7 +201,7 @@ describe("a review of the firms picked", () => {
   });
 
   it("says when every firm picked is in Companies by now, and asks for at least one", async () => {
-    await db.collection("companies").doc(deterministicCompanyId("ten_a", "larch-capital.example")).set({ tenantId: "ten_a", domain: "larch-capital.example" });
+    db.seed("companies", deterministicCompanyId("ten_a", "larch-capital.example"), { tenantId: "ten_a", domain: "larch-capital.example" });
     expect(await review(["larch-capital.example"])).toMatchObject({ ok: false, error: "all_here" });
     expect(await review(["larch-capital.example", "harbourtable.example"])).toMatchObject({ ok: true, value: { here: 1, batch: { counts: { companies: 1 } } } });
     server.requests.length = 0;

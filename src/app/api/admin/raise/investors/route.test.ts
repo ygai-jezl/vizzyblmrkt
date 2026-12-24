@@ -57,7 +57,7 @@ beforeEach(async () => {
   server = fundServer(funds);
   net.transport = server.transport;
   findSwitches((k, v) => vi.stubEnv(k, v));
-  await db.collection("tenants").doc("ten_a").set(brand("ten_a"));
+  db.seed("tenants", "ten_a", brand("ten_a"));
   session.getAdminContext.mockResolvedValue(ADMIN);
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -88,7 +88,7 @@ describe("the gate, on every route", () => {
 describe("what the board shows", () => {
   it("goes from the suggestion to nothing after Not for us, for this brand only", async () => {
     await findWorld(db, deps(), { connected: false });
-    await db.collection("tenants").doc("ten_b").set(brand("ten_b"));
+    db.seed("tenants", "ten_b", brand("ten_b"));
     expect(await (await get()).json()).toMatchObject({ show: "suggest", tool: { name: "Acme Funds" } });
     expect(await (await post(hide, { tenantId: "ten_b" })).json()).toEqual({ hidden: true });
     expect(await (await get()).json()).toEqual({ show: "nothing" });

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { GroundedTextResult } from "@/lib/agents/gemini";
+import { NO_USAGE, type GroundedTextResult } from "@/lib/agents/gemini";
+import { BAR_MS } from "@/lib/competitors/bar";
 import type { ContextRetrievalRequest, RetrievedChunk } from "@/lib/agents/knowledgeRetrieval";
 import { BlogBriefSchema, type BlogSource, type ContentPlan } from "@/lib/types/contentPlan";
 import {
@@ -1111,5 +1112,65 @@ describe("what they cover, in research (COMPETITOR_COVERAGE_ENABLED)", () => {
     expect(slow).not.toHaveBeenCalled();
     expect(questionsPrompt(d.grounded)).not.toContain("competitor_points");
     expect(late.brief.theirCoverage).toEqual(COVERAGE);
+  });
+
+  describe("the bar (CREATE_BLOG_BAR_ENABLED)", () => {
+    /** Made up: an article research found near the question, with the counts the bar reads. */
+    const FOUND = {
+      id: "k1",
+      competitor: "Knee Co",
+      title: "Knee clicking explained",
+      url: "https://kneeco.example/knees",
+      publishedAt: "2026-11-12",
+      points: ["Clicking without pain is usually harmless"],
+      headings: ["Why"],
+      format: "how_to" as const,
+      angle: "Most clicking is harmless",
+      words: 1400,
+      sections: 6,
+      evidence: { outside: 1, own: 2 },
+      sources: 1,
+    };
+    const found = vi.fn(async () => ({ angles: [], stats: [], found: [FOUND] })) as never;
+    const BAR = { argue: "Most say clicking without pain is harmless.", evidence: "Most lean on their own patients.", sections: { min: 6, max: 6 }, words: { min: 1400, max: 1400 }, from: 1, at: "2026-10-07T09:00:00.000Z" };
+
+    it("works out the bar beside what nobody answers, from the articles found, under research's own usage and time", async () => {
+      on();
+      vi.stubEnv("CREATE_BLOG_BAR_ENABLED", "true");
+      const bar = vi.fn(async () => BAR);
+      const r = await researchBlogBrief({ ctx, workspace, plan: plan(), brandName: "Acme" }, deps({ competitors: found, coverage: vi.fn(async () => COVERAGE), uncovered: vi.fn(async () => null), bar, usage: NO_USAGE }));
+      expect(r.brief.theirCoverage).toEqual({ ...COVERAGE, bar: BAR });
+      const [articles, opts] = bar.mock.calls[0] as unknown as [unknown, { question: string; usage: unknown; timeoutMs: number }];
+      expect(articles).toEqual([FOUND]);
+      expect(opts.question).toBe(r.brief.primaryQuestion);
+      expect(opts.usage).toBe(NO_USAGE);
+      expect(opts.timeoutMs).toBeLessThanOrEqual(BAR_MS);
+    });
+
+    it("is no bar when it can't be worked out, and a stored one goes with the coverage it came with", async () => {
+      on();
+      vi.stubEnv("CREATE_BLOG_BAR_ENABLED", "true");
+      const stored = plan({ blog: BlogBriefSchema.parse({ theirCoverage: { ...COVERAGE, bar: BAR } }) });
+      const r = await researchBlogBrief({ ctx, workspace, plan: stored, brandName: "Acme" }, deps({ competitors: found, coverage: vi.fn(async () => COVERAGE), uncovered: vi.fn(async () => null), bar: vi.fn(async () => null) }));
+      expect(r.brief.theirCoverage).toEqual(COVERAGE);
+      // Under its time floor it is never started.
+      let reads = 0;
+      const late = () => new Date(Date.parse("2026-10-07T09:00:00.000Z") + (reads++ ? 57_000 : 0));
+      const slow = vi.fn(async () => BAR);
+      const short = await researchBlogBrief({ ctx, workspace, plan: plan(), brandName: "Acme" }, deps({ competitors: found, coverage: vi.fn(async () => COVERAGE), uncovered: vi.fn(async () => null), bar: slow, now: late }));
+      expect(slow).not.toHaveBeenCalled();
+      expect(short.brief.theirCoverage).toEqual(COVERAGE);
+    });
+
+    it("off, or with no articles found, never works it out", async () => {
+      on();
+      const bar = vi.fn(async () => BAR);
+      const off = await researchBlogBrief({ ctx, workspace, plan: plan(), brandName: "Acme" }, deps({ competitors: found, coverage: vi.fn(async () => COVERAGE), uncovered: vi.fn(async () => null), bar }));
+      expect(off.brief.theirCoverage).toEqual(COVERAGE);
+      vi.stubEnv("CREATE_BLOG_BAR_ENABLED", "true");
+      const empty = await researchBlogBrief({ ctx, workspace, plan: plan(), brandName: "Acme" }, deps({ competitors: none, coverage: vi.fn(async () => COVERAGE), uncovered: vi.fn(async () => null), bar }));
+      expect(empty.brief.theirCoverage).toEqual(COVERAGE);
+      expect(bar).not.toHaveBeenCalled();
+    });
   });
 });

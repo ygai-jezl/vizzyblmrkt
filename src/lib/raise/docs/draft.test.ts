@@ -82,8 +82,8 @@ describe("drafting a deck", () => {
     expect(drafted).toBe(true);
     expect(doc.current.slides.map((s) => s.section)).toEqual(sections);
     expect(doc.versions[0]).toMatchObject({ n: 1, by: "vizzy", note: "First draft by Vizzy." });
-    expect(doc.made).toMatchObject({ promptId: "raise.deck_draft", version: 5 });
-    expect(doc.current.slides[1]!.ai).toEqual({ headline: doc.current.slides[1]!.headline, points: ["Built with shop owners"], notes: doc.current.slides[1]!.notes, at: NOW.toISOString(), prompt: "raise.deck_draft@5" });
+    expect(doc.made).toMatchObject({ promptId: "raise.deck_draft", version: 6 });
+    expect(doc.current.slides[1]!.ai).toEqual({ headline: doc.current.slides[1]!.headline, points: ["Built with shop owners"], notes: doc.current.slides[1]!.notes, at: NOW.toISOString(), prompt: "raise.deck_draft@6" });
     // Pack ids only: P99 isn't a line.
     expect(doc.current.slides[1]!.sources).toEqual(["P1"]);
     expect(await readRaiseDoc(ACME, doc.id, { db })).toEqual(doc);
@@ -206,6 +206,30 @@ describe("drafting a deck", () => {
     // The weekly chart is always added to traction, beside what the model asked for.
     expect(traction.blocks.find((b) => b.grain === "week")!.series).toHaveLength(12);
     expect(r.value.warnings).toEqual(expect.arrayContaining(["Slide 4 asked for a number YouGrow doesn't hold, so it was left out.", "Slide 4 named a number it didn't ask for, so it was left out."]));
+  });
+
+  it("fills a number the notes name with the slide's own block, and drops one it didn't ask for", async () => {
+    generate.mockResolvedValue(
+      JSON.stringify(
+        answer({
+          3: {
+            headline: "Shops are joining before launch",
+            notes: "We have {{b1}} sign-ups in {{ b1:period }}, before a single paid ad. Next comes {{b3}} the launch.",
+            blocks: [{ key: "b1", ref: "N1", grain: "total", weeks: 12 }],
+          },
+        }),
+      ),
+    );
+    const r = await draftDeck(ACME, { audience: "investor", by: "usr_admin" }, deps());
+    if (!r.ok) throw new Error(r.error);
+    const traction = r.value.doc.current.slides[3]!;
+    const total = traction.blocks.find((b) => b.grain === "total")!;
+    expect(traction.notes).toBe(`We have {{${total.id}}} sign-ups in {{${total.id}:period}}, before a single paid ad. Next comes the launch.`);
+    expect(renderText(traction.notes, traction.blocks)).toBe("We have 50 sign-ups in 12 weeks to 26 Nov, before a single paid ad. Next comes the launch.");
+    // One of something reads as one there too.
+    expect(renderText(traction.notes, [{ ...total, display: "1" }])).toContain("We have 1 sign-up in");
+    expect(traction.ai?.notes).toBe(traction.notes);
+    expect(r.value.warnings).toContain("Slide 4 named a number it didn't ask for, so it was left out.");
   });
 
   it("flags a figure the model wrote itself, and never fills it", async () => {
@@ -560,7 +584,7 @@ describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
     expect(generate).toHaveBeenCalledTimes(2);
     const kept = failed.value.doc.current.slides[3]!;
     expect(renderText(kept.headline, kept.blocks)).toBe("50 teams signed up, strong demand");
-    expect(kept.ai?.prompt).toBe("raise.deck_draft@5");
+    expect(kept.ai?.prompt).toBe("raise.deck_draft@6");
 
     vi.stubEnv("RAISE_NUMBERS_ENABLED", "false");
     generate.mockReset();

@@ -168,6 +168,8 @@ export interface HelpBodyProps {
   moreEditors?: boolean;
   /** Apps sign in with YouGrow, and Work keys lists them as Connected apps (isMcpSignInEnabled(), website builder 9, a server switch, from the shell too). */
   mcpSignIn?: boolean;
+  /** An editor saves the page it built to YouGrow, and Page from your editor shows it (isSitesHostingEnabled(), website builder 10, a server switch, from the shell too). */
+  sitesHosting?: boolean;
   /** Vizzy gets to know a new brand on the welcome (isOnboardingEnabled(), a server switch: the drawer gets it from the admin shell). */
   onboarding?: boolean;
   /** Talk with Vizzy by voice on the welcome (isOnboardingVoiceEnabled(), a server switch: the drawer gets it from the admin shell). */

@@ -1,4 +1,4 @@
-import { BUILT_PAGE_LIMITS as L } from "@/lib/types/builtPage";
+import { BUILT_PAGE_LIMITS as L, type BuiltPageCheckResult } from "@/lib/types/builtPage";
 import type { UnpackProblem } from "./unpack";
 
 /**
@@ -18,7 +18,8 @@ export function sizeWords(bytes: number): string {
 
 const PAGE = sizeWords(L.pageBytes);
 const FILE = sizeWords(L.fileBytes);
-const MINUTES = L.passMs / 60_000;
+/** How long an upload pass works, in minutes. */
+export const MINUTES = L.passMs / 60_000;
 
 /** The limits in one line, for the tool, the developer page and the help. */
 export const LIMITS_LINE = `At most ${L.files} files and ${PAGE} a page, ${FILE} a file, unpacked. Web files only: pages, styles, scripts, pictures and fonts.`;
@@ -117,6 +118,46 @@ export const HOSTING_TOOL_WORDS = {
   build: "Build the page as plain files first, with index.html at the top of the folder and relative paths such as ./assets/app.js. In Vite that's base set to \"./\"; in Next.js, output set to export.",
   noDraft: "No page from an editor is saved for this idea yet. save_page_draft saves one.",
 } as const;
+
+/**
+ * Page from your editor, the card on an idea's Page & widget tab (src/components/admin/sites/BuiltPageCard.tsx).
+ * `{one}` is an idea's own word, `{name}` the idea's name and `{editor}` the editor's.
+ */
+export const BUILT_CARD_WORDS = {
+  title: "Page from your editor",
+  intro: "Build this {one}'s page in your own editor and save it here as a draft. Saving never makes it public.",
+  none: "Nothing saved yet. Set up YouGrow in your editor and build the page there, then ask it:",
+  askLabel: "Ask your editor",
+  askSave: "Save the page for my YouGrow {one} “{name}” to YouGrow",
+  askFix: "Check the page for my YouGrow {one} “{name}”, fix what stops it, then save it again",
+  help: "How it works: save the page to YouGrow",
+  draft: "Draft",
+  savedFrom: "Saved from {editor}",
+  saved: "Saved",
+  checks: "Checks",
+  stops: "Something stops this page going live.",
+  clear: "Nothing stops this page going live.",
+  seeAll: "See all",
+  seeFewer: "See fewer",
+  unreadable: "YouGrow couldn't read the saved page just now. Reload this page in a minute.",
+  results: { stops: "Stops Publish", advice: "Advice", unchecked: "Not checked", passed: "Passed" } satisfies Record<BuiltPageCheckResult, string>,
+} as const;
+
+/** How the checks came out, counted: "1 to fix, 5 passed, 2 to look at, 1 we couldn't check." */
+export function checksCount(checks: ReadonlyArray<{ result: BuiltPageCheckResult }>): string {
+  const n = (r: BuiltPageCheckResult) => checks.filter((c) => c.result === r).length;
+  const parts: Array<[number, string]> = [
+    [n("stops"), "to fix"],
+    [n("passed"), "passed"],
+    [n("advice"), "to look at"],
+    [n("unchecked"), "we couldn't check"],
+  ];
+  const said = parts.filter(([count]) => count > 0).map(([count, words]) => `${count} ${words}`);
+  return said.length ? `${said.join(", ")}.` : "";
+}
+
+/** "14 files", or "1 file". */
+export const filesWords = (n: number): string => `${n} ${n === 1 ? "file" : "files"}`;
 
 /** A line with its `{name}` filled in. A function fills it, so a name holding $& stays as it was sent. */
 export function builtLine(text: string, names: Record<string, string>): string {

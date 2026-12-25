@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useShell } from "@/components/admin/nav/ShellProvider";
 import { usePersonRefresh } from "@/components/admin/audience/personRefresh";
 import { day } from "@/components/admin/people/format";
@@ -61,10 +62,13 @@ async function post<T>(path: string, body: unknown, method: "POST" | "PUT" = "PO
   }
 }
 
-/** A kept draft as the panel shows it; null when its channel can't be used any more. */
+/** A kept draft as the panel shows it; null when it is written to them and its channel can't be used any more. */
 function fromKept(k: Omit<RaiseIntroDraft, "made"> | null, c: IntroContext, can: (ch: Channel) => boolean): Draft | null {
-  if (!k || !can(k.channel)) return null;
-  const warm = c.routeIn;
+  if (!k) return null;
+  // Who it was written to, whatever Route in says now. One kept before that was recorded goes by Route in,
+  // unless it has the privacy line, which only they get.
+  const warm = k.warm === undefined ? (k.privacyLine ? null : c.routeIn) : k.warm;
+  if (!warm && !can(k.channel)) return null;
   return {
     subject: k.subject,
     body: k.body,
@@ -78,6 +82,9 @@ function fromKept(k: Omit<RaiseIntroDraft, "made"> | null, c: IntroContext, can:
   };
 }
 
+/** Route in as the intro writer reads it. */
+const asRead = (routeIn: string | null) => (routeIn ?? "").slice(0, RAISE_INTRO_KEEP.warm);
+
 type Save = null | "saving" | "saved" | "failed" | "replaced" | "unkept";
 type SaveBody = { personId: string; draftId: string; rev: number; channel: Channel; subject: string; body: string; privacyLine: string | null };
 
@@ -86,6 +93,7 @@ const SAVE_PROBLEM: ReadonlySet<Save> = new Set<Save>(["failed", "replaced", "un
 
 export function IntroPanel({ initial }: { initial: IntroContext }) {
   const shell = useShell();
+  const router = useRouter();
   // I sent it changes Stage, Last touch and Deck sent: the page's Fields and timeline read them again.
   const refresh = usePersonRefresh();
   // The page reads `initial` again when a field is saved, so a changed Firm shows here at once, beside
@@ -100,7 +108,8 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
   const can = (c: Channel) => warm || (c === "email" ? !!initial.email : !!initial.profile);
   const kept = fromKept(initial.draft, initial, can);
   const [channel, setChannel] = useState<Channel>(kept && initial.draft ? initial.draft.channel : initial.email || warm ? "email" : "linkedin");
-  const [privacy, setPrivacy] = useState(kept && initial.draft ? initial.draft.privacyLine !== null : initial.fromPaste);
+  // As their kept draft had it. A note to an introducer never has the line, so it says nothing about the next one to them.
+  const [privacy, setPrivacy] = useState(kept && initial.draft?.warm === null ? initial.draft.privacyLine !== null : initial.fromPaste || !!initial.draft?.privacyLine);
   const [draft, setDraft] = useState<Draft | null>(kept);
   const [sent, setSent] = useState<SentMessageView[]>(initial.sent);
   // Messages to a person: whether the oldest is their first message (the server says after each send).
@@ -126,6 +135,8 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
   const deck = itsDeck ?? best;
   const startFrom = itsDeck && (!itsDeck.fund || isTheirs(itsDeck)) ? itsDeck : best;
   const full = draft ? withPrivacy(draft.body, draft.privacyLine) : "";
+  // Route in changed after this draft, so a new one would be written to someone else.
+  const otherReader = !!draft && asRead(draft.warm) !== asRead(initial.routeIn);
   const namesOther = !!draft && !!ctx.otherCompany && namesFirm(`${draft.subject}\n${draft.body}`, ctx.otherCompany.named);
 
   function pickDeck(id: string | null) {
@@ -196,6 +207,9 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
     if (r.ok) {
       dropPending();
       setDraft({ ...r.data, id: r.data.draftId ?? null, deck: startFrom?.id ?? null });
+      // Route in changed somewhere else since this page was read: read it again, or the panel says who the draft is to
+      // wrongly. Not `refresh`: that redraws the page, and a field someone is typing in would lose their words.
+      if (asRead(r.data.warm) !== asRead(initial.routeIn)) router.refresh();
       // Drafting kept these words on their record, or says it couldn't (they live in this tab only).
       setSave(initial.keep ? (r.data.kept === false ? "unkept" : "saved") : null);
     } else setNote({ tone: "error", text: saidMessage(r.data.error) });
@@ -327,7 +341,7 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
           ))}
         </div>
         {warm ? (
-          <span className="text-xs text-neutral-500">{W.warm(initial.routeIn!)}</span>
+          otherReader ? null : <span className="text-xs text-neutral-500">{W.warm(initial.routeIn!)}</span>
         ) : !ctx.email ? (
           <span className="text-xs text-neutral-500">{W.linkedinOnly}</span>
         ) : !ctx.profile ? (
@@ -347,7 +361,11 @@ export function IntroPanel({ initial }: { initial: IntroContext }) {
       </div>
       {draft ? (
         <div className="space-y-2">
-          {draft.warm ? <p className="text-xs text-neutral-600 dark:text-neutral-400">{W.warm(draft.warm)}</p> : null}
+          {otherReader ? (
+            <p className="text-xs text-amber-800 dark:text-amber-300">{W.writtenTo(ctx.firstName ?? "this person", draft.warm, initial.routeIn, can(channel) ? null : channel === "email" ? "linkedin" : "email")}</p>
+          ) : draft.warm ? (
+            <p className="text-xs text-neutral-600 dark:text-neutral-400">{W.warm(draft.warm)}</p>
+          ) : null}
           {!draft.drafted ? <p className="text-xs text-amber-800 dark:text-amber-300">{W.outline}</p> : null}
           {namesOther ? <p className="text-xs text-amber-800 dark:text-amber-300">{W.namesOther(ctx.otherCompany!.shown)}</p> : null}
           {channel === "email" ? (

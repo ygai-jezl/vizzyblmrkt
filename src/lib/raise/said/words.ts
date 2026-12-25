@@ -72,6 +72,13 @@ export const INTRO_WORDS = {
   messageTimeline: (kind: "first" | "followUp" | "sent", channel: "email" | "linkedin" | null) =>
     `${kind === "first" ? "First message sent" : kind === "followUp" ? "Follow-up sent" : "Message sent"}${channel ? (channel === "email" ? " by email" : " on LinkedIn") : ""}`,
   warm: (who: string) => `Route in names ${who}, so this draft asks them for the intro.`,
+  /** The draft on screen is written to someone else than a new one would be: Route in changed after it. `choose` when they can't be reached the way it was drafted. */
+  writtenTo: (person: string, asked: string | null, now: string | null, choose: "email" | "linkedin" | null = null) =>
+    !asked
+      ? `This draft is written to ${person}. Route in names ${now} now, so draft it again to ask them for the intro.`
+      : now
+        ? `This draft asks for an intro, because Route in named ${asked}. Route in names ${now} now: draft it again if that's someone else.`
+        : `This draft asks for an intro, because Route in named ${asked}. Route in is empty now, so ${choose ? `choose ${choose === "email" ? "Email" : "LinkedIn"} and draft one to ${person}` : `draft it again to write to ${person}`}.`,
   /** Their Firm names another firm than the company they're linked to, as after they move. */
   otherCompany: (firm: string, company: string) => `Their Firm says ${firm}, and Companies has them at ${company}. A new draft goes by their Firm and leaves out what Companies has on ${company}.`,
   /** The draft on screen still names that company: kept from before they moved, or made with that fund's deck. */

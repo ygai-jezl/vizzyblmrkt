@@ -105,6 +105,7 @@ export default function InvestorIntrosHelp({
         <li>
           When Route in names someone, the draft asks them for the intro instead, by email or LinkedIn, even when the investor has
           only one of those. Put in the introducer&apos;s own address or find their profile yourself; no privacy line is added.
+          Change Route in after that, and the panel says who the draft was written to.
         </li>
         <li>
           <strong>{INTRO_WORDS.privacy}</strong> starts ticked for people from a pasted list. Ask your lawyer about its wording.

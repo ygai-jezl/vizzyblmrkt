@@ -347,7 +347,7 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
   const stamp = words && isRaiseMessageHistoryEnabled() ? learned.stamp : null;
   if (stamp) await countMade(ctx, "raise_intro", stamp, { db: deps.db, now });
   // Keeping intros: the words offered become the person's draft (never throws).
-  const kept = await keepOffered(ctx, personId, { id: draftId, channel, subject, body: bodyText, privacyLine, drafted: Boolean(words), made: keptMade(stamp) }, { db: deps.db, now: () => now });
+  const kept = await keepOffered(ctx, personId, { id: draftId, channel, subject, body: bodyText, privacyLine, drafted: Boolean(words), warm: facts.routeIn || null, made: keptMade(stamp) }, { db: deps.db, now: () => now });
   return {
     status: 200,
     body: {

@@ -193,16 +193,17 @@ export async function agentPersonFields(ctx: TenantContext, personId: string, db
   const shown = new Set(fields.map((f) => f.id));
   const waiting = [...new Set(open.flatMap((a) => a.fieldIds))].filter((id) => shown.has(id));
   // Intros are for admins, as on the Intro panel. A warm intro greets the introducer Route in names:
-  // their name goes too, whether or not Vizzy may read that field.
+  // their name goes too, whether or not Vizzy may read that field, and so does whoever the draft asks,
+  // when Route in has changed since.
   const rf = raiseFieldsOf(list.items);
   const text = (preset: "raise.route_in" | "raise.firm") => {
     const key = rf.byPreset[preset]?.key;
     return key && typeof values[key] === "string" ? (values[key] as string) : "";
   };
-  const name = introducerName(text("raise.route_in"), text("raise.firm"));
-  const introducer = name ? identityScrubber({ name }) : null;
+  const names = [text("raise.route_in"), keptOf(contact).draft?.warm ?? ""].map((who) => introducerName(who, text("raise.firm")));
+  const introducers = [...new Set(names)].filter(Boolean).map((name) => identityScrubber({ name }));
   const messages = ctx.role === "admin" && isRaiseMessageHistoryEnabled() ? await readMessages(ctx, personId, { db, contact }).catch(() => null) : null;
-  const intro = ctx.role === "admin" ? vizzyIntros(contact, introducer ? (s) => introducer(scrub(s)) : scrub, messages) : null;
+  const intro = ctx.role === "admin" ? vizzyIntros(contact, (s) => introducers.reduce((t, takeOut) => takeOut(t), scrub(s)), messages) : null;
   return {
     status: 200,
     body: {

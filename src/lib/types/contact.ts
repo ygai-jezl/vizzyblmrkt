@@ -164,7 +164,7 @@ export const ContactConsentSchema = z.object({
 export type ContactConsent = z.infer<typeof ContactConsentSchema>;
 
 /** Keeping intros (RAISE_INTRO_KEEP_ENABLED): the most of each part kept on a person's record. */
-export const RAISE_INTRO_KEEP = { subject: 200, body: 4000, privacyLine: 400, sent: 10 } as const;
+export const RAISE_INTRO_KEEP = { subject: 200, body: 4000, privacyLine: 400, warm: 80, sent: 10 } as const;
 
 const RaiseIntroWordsSchema = z.object({ subject: z.string().max(RAISE_INTRO_KEEP.subject), body: z.string().max(RAISE_INTRO_KEEP.body) });
 
@@ -191,6 +191,8 @@ const RaiseIntroWordsKeptSchema = z.object({
 export const RaiseIntroDraftSchema = RaiseIntroWordsKeptSchema.extend({
   id: z.string().regex(/^ind_[a-z0-9]{1,32}$/),
   rev: z.number().int().min(0),
+  /** Who it asks for the intro, as Route in named them when it was drafted; null when it's written to this person. Absent on a draft kept before this was. */
+  warm: z.string().max(RAISE_INTRO_KEEP.warm).nullable().optional(),
   /** Vizzy's draft's loop stamp (RAISE_MESSAGE_HISTORY_ENABLED and LOOPS_ENABLED), so I sent it counts it kept or edited. */
   made: MadeSchema.optional().catch(undefined),
 });

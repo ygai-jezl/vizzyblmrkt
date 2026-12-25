@@ -144,6 +144,7 @@ const ALL_METERED: readonly MeteredFeature[] = [
   "publisher_articles",
   "room_chat",
   "site_build",
+  "site_hosting",
   "whats_new",
   "brand_skills",
 ];
@@ -264,6 +265,7 @@ export const FEATURE_LABELS: Record<PlanFeature, string> = {
   publisher_articles: "Publisher articles",
   room_chat: "Ask the room",
   site_build: "Vizzy writes pages",
+  site_hosting: "Hosting pages you built",
   whats_new: "What's new drafts",
   brand_skills: "Brand skills",
   ...(Object.fromEntries(ENTERPRISE_FEATURES.map((f) => [f.id, f.label])) as Record<EnterpriseFeature, string>),

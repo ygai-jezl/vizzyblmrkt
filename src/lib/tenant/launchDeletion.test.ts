@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { FakeFirestore } from "./testing/fakeFirestore";
+import { FakeBuiltPageStore } from "./testing/fakeBuiltPageStore";
 import { deleteLaunch } from "./launchDeletion";
 import { TenantIsolationError } from "./errors";
 import { waitlistJourneyId } from "@/lib/lifecycle/waitlist/ids";
@@ -84,6 +85,31 @@ describe("deleteLaunch", () => {
     expect(result.deleted).toMatchObject({ launchPages: 1 });
     expect(db.raw("launch_pages", "lp:camp1:0123456789abcdef")).toBeUndefined();
     expect(db.raw("launch_pages", "lp:camp2:0123456789abcdef")).toBeDefined();
+  });
+
+  it("removes the idea's page built in an editor, its files first, and leaves other ideas' alone", async () => {
+    const db = new FakeFirestore();
+    const builtPages = new FakeBuiltPageStore();
+    const draft = "bp_aaaaaaaaaaaaaaaaaaaa";
+    for (const [tenantId, campaignId] of [["ten_A", "camp1"], ["ten_A", "camp2"], ["ten_B", "camp1"]] as const) {
+      await builtPages.put({ region: "us", tenantId, campaignId }, draft, new Uint8Array([1]));
+    }
+    seedLaunch(db, "ten_A", "camp1");
+    db.seed("built_pages", "camp1", { tenantId: "ten_A", campaignId: "camp1", draft: { id: draft } });
+    db.seed("built_pages", "camp2", { tenantId: "ten_A", campaignId: "camp2", draft: { id: draft } });
+
+    // Storage that can't be reached stops the deletion with the record still there, so a retry finds the files.
+    builtPages.failIn.add("us");
+    await expect(deleteLaunch(ctxAdmin, "camp1", { builtPages }, db, new FakeAuditSink())).rejects.toThrow(/is down/);
+    expect(db.raw("built_pages", "camp1")).toBeDefined();
+    expect(db.raw("campaigns", "camp1")).toBeDefined();
+
+    builtPages.failIn.clear();
+    const result = await deleteLaunch(ctxAdmin, "camp1", { builtPages }, db, new FakeAuditSink());
+    expect(result.deleted).toMatchObject({ builtPages: 1 });
+    expect(db.raw("built_pages", "camp1")).toBeUndefined();
+    expect(db.raw("built_pages", "camp2")).toBeDefined();
+    expect([...builtPages.zips.keys()].sort()).toEqual([`us/p/ten_A/camp2/${draft}.zip`, `us/p/ten_B/camp1/${draft}.zip`]);
   });
 
   it("removes the idea's page made from blocks and its versions, and counts them", async () => {

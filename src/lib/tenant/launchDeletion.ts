@@ -9,6 +9,7 @@ import {
 } from "./audit";
 import { gcsAuditSink, type AuditObjectSink } from "./auditSink";
 import { TenantIsolationError } from "./errors";
+import { builtPageStoreOf, type BuiltPageStores } from "./builtPageStore";
 import { deleteLaunchKey } from "./launchKeys";
 import { deletePageKey } from "./pageKeys";
 import { deletePageReportsFor } from "./pageReports";
@@ -65,7 +66,7 @@ const WORM_WRITE_ATTEMPTS = 3;
 export async function deleteLaunch(
   ctx: TenantContext,
   campaignId: string,
-  opts: { reason?: string } = {},
+  opts: { reason?: string } & BuiltPageStores = {},
   db?: FirestoreLike,
   sink: AuditObjectSink = gcsAuditSink(),
 ): Promise<DeleteLaunchResult> {
@@ -153,6 +154,14 @@ export async function deleteLaunch(
     if (await repo.sitePages.getById(campaignId)) {
       await repo.sitePages.delete(campaignId);
       deleted.sitePages = 1;
+    }
+    // Its page built in an editor (SITES_HOSTING_ENABLED): the files first, so a failure leaves the
+    // record to find them by and the deletion can be tried again.
+    if (await repo.builtPages.getById(campaignId)) {
+      const files = builtPageStoreOf(opts);
+      if (files.ready(ctx.region)) await files.removeAll({ region: ctx.region, tenantId: ctx.tenantId, campaignId });
+      await repo.builtPages.delete(campaignId);
+      deleted.builtPages = 1;
     }
     // What visitors reported about its page, and a take down (control plane), with it.
     const pageReports = await deletePageReportsFor(ctx.tenantId, campaignId, db);

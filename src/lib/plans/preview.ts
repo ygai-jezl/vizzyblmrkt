@@ -71,6 +71,8 @@ export const EXCLUDED_EFFECT: Record<MeteredFeature, string> = {
   room_chat: "Ask the room is hidden on room pages and new questions are refused. Questions already kept stay for their 180 days.",
   // src/lib/canvas/kinds/sitePage.ts (Vizzy's plans, drafts and changes), src/components/admin/sites/SitePageCard.tsx
   site_build: "Vizzy stops writing idea pages and Ask Vizzy to write it is hidden. Pages already made are kept, and Make a page still works.",
+  // src/lib/sites/built/access.ts (the editor tools, every upload and the card ask)
+  site_hosting: "Pages built in an editor can no longer be saved to YouGrow and Page from your editor is hidden. Drafts already saved are kept.",
   // src/lib/whatsNew/draft.ts (every draft asks, from the Weekly newsletter page and from Vizzy)
   whats_new: "New What's new drafts are refused. Drafts and sections already approved are kept, and still go into newsletters.",
   // src/lib/brandSkills/api.ts (every route asks), src/app/admin/brand-kit/skills (the pages), src/lib/brandSkills/vizzy.ts

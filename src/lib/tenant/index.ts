@@ -415,6 +415,9 @@ export {
 export type { WorkSessionStores, WorkSessionRead, WorkSessionChange, NewWorkSessionNote, WorkSessionNoteAdded, WorkSessionNoteTextRemoved, TaskSessionsUnlinked } from "./workSessions";
 // Work keys (K's Work slice): a person's key for their coding agent or a script, in the control plane.
 export { WORK_KEYS, createWorkKey, getWorkKey, listWorkKeysByUser, listWorkKeysByBrand, listWorkKeysByBrands, hasLiveWorkKeyIn, revokeWorkKey, touchWorkKey, reserveWorkKeyDay, addWorkKeyTranscriptBytes, noteWorkKeyHook } from "./workKeys";
+// Pages people built in their own editor (Work task 28): Cloud Storage in a deployment, a folder in npm run local.
+export { builtPageStoreOf, newBuiltDraftId } from "./builtPageStore";
+export type { BuiltPageOwner, BuiltPageStore, BuiltPageStores } from "./builtPageStore";
 // Coding sessions' transcript parts (K's Work slice): Cloud Storage in a deployment, a folder in npm run local.
 export { TRANSCRIPT_BUCKET_ENV, transcriptBucketFor, transcriptPartName, transcriptStoreOf, gcsTranscriptStore, localTranscriptStore, deleteSessionTranscript } from "./workTranscripts";
 export type { TranscriptStore, TranscriptStores, TranscriptPartInfo, TranscriptPartMeta } from "./workTranscripts";

@@ -1,8 +1,14 @@
 import { keepPick, pickHash, type PickDeps } from "@/lib/loops/picks/keep";
 import type { TenantContext } from "@/lib/tenant/types";
-import type { ImageStyleChannel, ImageStyleInput, ImageStyleSuggestion } from "@/lib/types/imageStyle";
-import type { ImageStyleChoice } from "./forImage";
+import type { StyleChosen } from "@/lib/types/imageAsset";
+import type { ImageStyleChannel, ImageStyleId, ImageStyleInput, ImageStyleSuggestion } from "@/lib/types/imageStyle";
 import { channelKeyFor, type ImageSurface } from "./resolve";
+
+/** The style an image was made in, and who chose it: styleForImage's answer, or a report cover's own. */
+export interface StyleUsed {
+  resolved: { engine: "legacy" } | { engine: "model" | "template"; id: ImageStyleId };
+  chosen: StyleChosen | null;
+}
 
 /**
  * What a person picked for an image's style, beside the style YouGrow would have used
@@ -19,7 +25,7 @@ import { channelKeyFor, type ImageSurface } from "./resolve";
 export async function keepStylePick(
   ctx: TenantContext,
   at: { surface: ImageSurface; channel?: string | null; piece: readonly string[]; picked: boolean },
-  choice: Pick<ImageStyleChoice, "resolved" | "chosen">,
+  choice: StyleUsed,
   deps: PickDeps = {},
 ): Promise<boolean> {
   const situation = channelKeyFor(at.surface, at.channel);

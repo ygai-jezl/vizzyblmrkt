@@ -53,9 +53,10 @@ export interface SitePage {
   /**
    * The looks the plan deals for this page, in the order shown, and the one Vizzy's last draft was
    * written in (PICKS_KEPT_ENABLED, Work task 54). The card opens on the first, so a page written in
-   * that one may be nobody's pick. A look changed since shows only on the draft.
+   * that one may be nobody's pick. A look changed since shows only on the draft. Null once Vizzy
+   * wrote the draft again with picks not kept.
    */
-  lookChosen?: LookChosen;
+  lookChosen?: LookChosen | null;
 }
 
 export interface LookChosen {

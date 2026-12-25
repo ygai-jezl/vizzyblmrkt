@@ -82,6 +82,11 @@ describe("writeIdeaPage", () => {
       // A person's own save changes the look on the draft, and leaves what it was written in.
       await saveSitePageDraft(A, "box", { ...page.draft, look: "dark" }, { db, tenant, nowMs: NOW + 1000, expectUpdatedAt: page.updatedAt });
       expect(await getSitePage(A, "box", { db })).toMatchObject({ draft: { look: "dark" }, lookChosen: { offered, used: "friendly" } });
+      // Written again while picks aren't kept: the looks were kept with the draft that is gone.
+      vi.stubEnv("PICKS_KEPT_ENABLED", "");
+      await writeIdeaPage(A, { campaignId: "box", look: "paper", replace: true }, deps(db));
+      expect(await getSitePage(A, "box", { db })).toMatchObject({ draft: { look: "paper" }, lookChosen: null });
+      vi.stubEnv("PICKS_KEPT_ENABLED", "true");
       const fresh = world();
       await writeIdeaPage(A, { campaignId: "box", look: "showcase" }, deps(fresh));
       expect((await getSitePage(A, "box", { db: fresh }))!.lookChosen).toEqual({ offered, used: "showcase" });

@@ -172,7 +172,8 @@ export async function draftWhatsNew(ctx: TenantContext, input: DraftInput, deps:
   const writtenRefs = new Set(changes.flatMap((c) => c.refs));
   const pulls: WhatsNewDraftPull[] = [
     ...cands.map((c) => draftPull(c, verdicts.get(c.ref)!, writtenRefs.has(c.ref), ticks[keyOf(c)] ?? null, held.has(c.ref), defaults?.get(c.ref))),
-    ...overflow.map((p) => overflowPull(p, ticks[keyOf(p)] ?? null)),
+    // One a person ticked out that newer ones pushed past 150 keeps the default they chose over.
+    ...overflow.map((p) => overflowPull(p, ticks[keyOf(p)] ?? null, defaults && ticks[keyOf(p)] ? defaultsThen(input).get(keyOf(p)) : undefined)),
   ];
   const lines: WhatsNewDraftLine[] = checked.map((l) => ({
     id: l.id,
@@ -262,13 +263,16 @@ export function defaultsOf(cands: readonly Candidate[], analysis: Analysis, code
   return out;
 }
 
+/** The default each pull request had on the draft a person made their choices on, by key. Pure. */
+const defaultsThen = (input: Pick<DraftInput, "chosenOn">): Map<string, boolean | undefined> => new Map((input.chosenOn?.pulls ?? []).map((p) => [p.key, p.byDefault]));
+
 /**
  * The same, but for one a person ticked or gave a kind, the default on the draft they did it on, or
  * none where that draft had none: sorting again may answer differently, and their choice was not over
  * the new answer. Pure.
  */
 export function defaultsChosenOver(sorted: ReadonlyMap<string, boolean>, cands: readonly Candidate[], input: Pick<DraftInput, "ticks" | "kinds" | "chosenOn">): Map<string, boolean> {
-  const then = new Map((input.chosenOn?.pulls ?? []).map((p) => [p.key, p.byDefault]));
+  const then = defaultsThen(input);
   return new Map(
     cands.flatMap((c) => {
       const key = keyOf(c);
@@ -300,7 +304,7 @@ function draftPull(c: Candidate, s: Sorted, written: boolean, ticked: "in" | "ou
   };
 }
 
-function overflowPull(p: ReadPull, ticked: "in" | "out" | null): WhatsNewDraftPull {
+function overflowPull(p: ReadPull, ticked: "in" | "out" | null, byDefault?: boolean): WhatsNewDraftPull {
   return {
     key: keyOf(p),
     repo: p.repo,
@@ -316,5 +320,6 @@ function overflowPull(p: ReadPull, ticked: "in" | "out" | null): WhatsNewDraftPu
     evidence: "",
     written: false,
     ticked,
+    ...(byDefault === undefined ? {} : { byDefault }),
   };
 }

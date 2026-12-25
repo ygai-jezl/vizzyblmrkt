@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ensureMoved } from "@/lib/brandMap/move";
 import { decideProposals } from "@/lib/brandMap/proposals";
 import { createSubject } from "@/lib/brandMap/records";
-import { eraseConnectionData } from "@/lib/connectors/erase";
+import { eraseConnectionData, retryPendingErases } from "@/lib/connectors/erase";
 import { detectConnection } from "@/lib/connectors/signals/detect";
 import { reconcileProposals } from "@/lib/connectors/signals/reconcile";
 import { dismissSignal, planFromSignal } from "@/lib/connectors/signals/review";
@@ -12,9 +12,10 @@ import { readPipeline } from "@/lib/raise/pipeline/board";
 import { clearFollowUpsAfterWrite, decideFollowUp, proposeFollowUps, RAISE_FOLLOWUP_ACTION, reconcileFollowUps } from "@/lib/raise/pipeline/followups";
 import { boardWorld } from "@/lib/raise/pipeline/testing/world";
 import { MemorySearchIndex } from "@/lib/search/memoryStore";
-import { forTenant, type TenantContext } from "@/lib/tenant";
+import { changeDataConnection, forTenant, type TenantContext } from "@/lib/tenant";
 import { brandMapRecords } from "@/lib/tenant/brandMapRecords";
 import { LOOP_DAYS } from "@/lib/tenant/loops";
+import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { keptPickDocs } from "@/lib/tenant/testing/keptPicks";
 import { readPicks } from "./keep";
@@ -90,6 +91,33 @@ describe("a suggestion from collected numbers", () => {
     await eraseConnectionData(A, CONN, "all", { by: "u_admin", now: NOW, db, searchIndex: (ctx) => index.storeFor(ctx) });
     expect((await kept()).map((d) => d.id)).toEqual(["lp:ten_b:data_signals:rising_search"]);
   });
+
+  it("stays to be erased when the numbers can't be deleted, and goes on the lane's next run", async () => {
+    await seedSearchConsole(A, db, CONN);
+    await dismissSignal(A, (await seedSuggestion(A, db, CONN, "rising")).signalId, { db, now: NOW });
+    await changeDataConnection(A, CONN, (cur) => ({ patch: { status: "disconnected", collect: { ...cur.collect!, erasePending: "all" } }, activity: [] }), db);
+    const conn = async () => (await forTenant(A, db).dataConnections.getById(CONN))!;
+    const index = new MemorySearchIndex();
+    const searchIndex = (ctx: { tenantId: string }) => index.storeFor(ctx);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const down = failingFirestore(db, { collections: [LOOP_DAYS] });
+    expect(await retryPendingErases(A, [await conn()], { db: down, now: NOW, searchIndex })).toEqual({ erased: 0 });
+    warn.mockRestore();
+    expect((await conn()).collect?.erasePending).toBe("all");
+    expect(await kept()).toHaveLength(1);
+    expect(await retryPendingErases(A, [await conn()], { db, now: NOW, searchIndex })).toEqual({ erased: 1 });
+    expect((await conn()).collect?.erasePending).toBeNull();
+    expect(await kept()).toEqual([]);
+  });
+
+  it("stays when another connection's data is erased, as its numbers were only ever Search Console's", async () => {
+    await seedSearchConsole(A, db, CONN);
+    await dismissSignal(A, (await seedSuggestion(A, db, CONN, "rising")).signalId, { db, now: NOW });
+    const other = "dcn_gggggggggggggggggggg";
+    await seedSearchConsole(A, db, other, { connectorId: "google-analytics", label: "Google Analytics", account: "properties/123" });
+    await eraseConnectionData(A, other, "all", { by: "u_admin", now: NOW, db });
+    expect(await kept()).toHaveLength(1);
+  });
 });
 
 describe("an investor follow-up", () => {
@@ -100,7 +128,7 @@ describe("an investor follow-up", () => {
   async function raised() {
     const w = await boardWorld(db);
     const add = (email: string, first: string, lastTouch: string) => w.add({ email, first, last: "Okafor", firm: "Fernhill Ventures", stage: "contacted", lastTouch });
-    const people = [await add("sam@example.com", "Sam", "2026-11-08"), await add("priya@example.com", "Priya", "2026-11-01"), await add("lee@example.com", "Lee", "2026-11-01"), await add("noor@example.com", "Noor", "2026-11-01"), await add("kim@example.com", "Kim", "2026-11-01")];
+    const people = [await add("sam@example.com", "Sam", "2026-11-08"), await add("priya@example.com", "Priya", "2026-11-01"), await add("lee@example.com", "Lee", "2026-11-01"), await add("noor@example.com", "Noor", "2026-11-01"), await add("kim@example.com", "Kim", "2026-11-01"), await add("ash@example.com", "Ash", "2026-11-01")];
     const board = await readPipeline(w.ctx, { cap: 500 }, { db, loadTenant, now: () => NOW });
     if (!board.setUp) throw new Error("not set up");
     const cards = board.columns.flatMap((c) => c.cards).filter((c) => c.due.length);
@@ -119,6 +147,8 @@ describe("an investor follow-up", () => {
     expect(await clearFollowUpsAfterWrite(w.ctx, people[2]!, [w.ids.lastTouch], member, { db, now: NOW })).toMatchObject({ acted: 1 });
     // Closed by a change YouGrow made by itself: nobody's answer to it.
     expect(await clearFollowUpsAfterWrite(w.ctx, people[4]!, [w.ids.lastTouch], { type: "system", id: null }, { db, now: NOW })).toMatchObject({ acted: 1 });
+    // Moved to another stage, here with a new Last touch: set aside as out of date, which is no answer to it.
+    expect(await clearFollowUpsAfterWrite(w.ctx, people[5]!, [w.ids.stage, w.ids.lastTouch], member, { db, now: NOW })).toMatchObject({ acted: 0, cleared: 1 });
     // Put in step by the lane, which can't tell who changed it: closed, and not counted.
     await reconcileFollowUps(w.ctx, { now: NOW, valuesOf: async () => ({ [w.ids.stage]: w.stage("contacted"), [w.ids.lastTouch]: "2026-11-22" }) }, db);
     expect(await kept()).toEqual([
@@ -126,7 +156,7 @@ describe("an investor follow-up", () => {
       expect.objectContaining({ id: "lp:ten_a:investor_quiet:counts", ttlAt: new Date("2027-12-01T00:00:00.000Z"), d: { n: { [w.stage("contacted")]: { quiet: { d15: { followed_up: 1 }, d22: { dismissed: 1, followed_up: 1 } } } } } }),
     ]);
     const stored = JSON.stringify(await kept());
-    for (const p of [...people, "Sam", "Priya", "Lee", "Noor", "Kim", "Okafor", "Fernhill", "example.com", "2026-11", "u_admin", "aa_"]) expect(stored).not.toContain(p);
+    for (const p of [...people, "Sam", "Priya", "Lee", "Noor", "Kim", "Ash", "Okafor", "Fernhill", "example.com", "2026-11", "u_admin", "aa_"]) expect(stored).not.toContain(p);
   });
 
   it("counts nothing with the switch off", async () => {

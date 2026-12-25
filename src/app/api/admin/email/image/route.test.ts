@@ -74,7 +74,11 @@ describe("POST /api/admin/email/image", () => {
     const [welcome, weekOne, again] = picks.keepPick.mock.calls.map((c) => (c[3] as { piece: string }).piece);
     expect(weekOne).not.toBe(welcome);
     expect(again).toBe(welcome);
-    expect((await POST(req({ campaignId: "camp_1", emailId: "", brief: "Launch day" }))).status).toBe(400);
+    // An id it can't use is left out, and never stops the picture.
+    for (const emailId of ["", "n".repeat(101), 7]) expect((await POST(req({ campaignId: "camp_1", emailId, brief: "Launch day" }))).status, String(emailId)).toBe(200);
+    const unnamed = picks.keepPick.mock.calls.slice(3).map((c) => (c[3] as { piece: string }).piece);
+    expect(new Set(unnamed).size).toBe(1);
+    expect(unnamed).not.toContain(welcome);
   });
 
   it("answers 429 with the message at the brand's image cap", async () => {

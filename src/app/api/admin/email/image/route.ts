@@ -23,8 +23,8 @@ export const dynamic = "force-dynamic";
 
 const ImageSchema = z.object({
   campaignId: z.string().min(1),
-  /** Which of the launch's emails it is for (a broadcast, a journey step or an A/B variant). */
-  emailId: z.string().min(1).max(100).optional(),
+  /** Which of the launch's emails it is for (a broadcast, a journey step or an A/B variant). One that doesn't fit is left out, and never stops the picture. */
+  emailId: z.string().min(1).max(100).optional().catch(undefined),
   brief: z.string().min(1).max(2000),
   /** This image's own style: a style id or "brand". */
   styleId: z.string().min(1).max(40).optional(),

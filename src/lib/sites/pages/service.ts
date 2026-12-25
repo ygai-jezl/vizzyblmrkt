@@ -202,7 +202,11 @@ export async function saveSitePageDraft(
       changed = true;
       return null;
     }
-    return { draft, draftChecks, draftChanged, updatedAt, updatedBy: userOf(ctx), ...(deps.by === "vizzy" ? { draftBy: "vizzy" as const, ...(deps.lookChosen ? { lookChosen: deps.lookChosen } : {}) } : {}) };
+    const patch = { draft, draftChecks, draftChanged, updatedAt, updatedBy: userOf(ctx) };
+    if (deps.by !== "vizzy") return patch;
+    // The looks kept with Vizzy's draft are that draft's, so one written with none kept clears them.
+    const looks = deps.lookChosen ? { lookChosen: deps.lookChosen } : current.lookChosen ? { lookChosen: null } : {};
+    return { ...patch, draftBy: "vizzy" as const, ...looks };
   });
   if (changed) return fail(409, "draft_changed");
   if (!saved) return fail(404, "no_page");

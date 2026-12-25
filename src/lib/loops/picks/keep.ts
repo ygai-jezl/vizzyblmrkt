@@ -63,7 +63,7 @@ export function withPick<P extends PickPlace>(place: P, picks: readonly PickEntr
 /**
  * Keep one choice. Never throws; false when it wasn't kept (the switch off, a value that doesn't
  * fit, or a failed write). With `onlyReplaces`, for a default that may be nobody's choice, only in
- * place of a choice kept for the same piece.
+ * place of another choice kept for the same piece: one that says the same keeps its day and its place.
  */
 export async function keepPick<P extends PickPlace>(ctx: TenantContext, place: P, situation: PickSituation<P>, pick: Omit<PickEntry<P>, "on">, deps: PickDeps = {}, how: { onlyReplaces?: boolean } = {}): Promise<boolean> {
   if (!isPicksKeptEnabled()) return false;
@@ -82,7 +82,8 @@ export async function keepPick<P extends PickPlace>(ctx: TenantContext, place: P
       async (txn) => {
         const [doc] = await readLoopDaysTx(txn, ctx, [id], deps.db);
         const kept = picksOf(place, doc?.d);
-        if (how.onlyReplaces && !kept.some((e) => pieceOf(e) === pieceOf(mine))) return false;
+        const before = kept.find((e) => pieceOf(e) === pieceOf(mine));
+        if (how.onlyReplaces && (!before || before.picked === mine.picked)) return false;
         setLoopDayTx(txn, ctx, id, { picks: withPick(place, kept, mine) }, { ttlAt: picksTtlAt(now) }, deps.db);
         return true;
       },

@@ -213,6 +213,25 @@ describe("drafting What's new: the run", () => {
     for (const n of [650, 651]) expect(byNumber.get(n), String(n)).not.toHaveProperty("byDefault");
   });
 
+  it("keeps the default behind a tick once newer pull requests push it past 150, and none behind no tick", async () => {
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    const [ticked, waiting] = ["acme-example/app#653", "acme-example/app#652"];
+    const run = async (byDefault?: boolean) => {
+      const chosenOn = { pulls: [ticked, waiting].map((key) => ({ key, ...(byDefault === undefined ? {} : { byDefault }) })) } as never;
+      const r = await draftWhatsNew(A, { connectionId: "pcn_1", by: "usr_a", ticks: { [ticked!]: "out" }, chosenOn }, deps(seed(), { generate: model().generate, readPulls: async () => readOk(pastTheCap()) }));
+      if (!r.ok) throw new Error("expected a draft");
+      const of = (key: string) => r.draft.pulls.find((p) => p.key === key)!;
+      expect(of(ticked!)).toMatchObject({ ticked: "out", reason: "not_analysed" });
+      expect(of(waiting!)).not.toHaveProperty("byDefault");
+      return of(ticked!);
+    };
+    expect(await run(true)).toMatchObject({ byDefault: true });
+    // It had none when they chose, so there is none to keep.
+    expect(await run()).not.toHaveProperty("byDefault");
+    vi.stubEnv("PICKS_KEPT_ENABLED", "");
+    expect(await run(true)).not.toHaveProperty("byDefault");
+  });
+
   it("leaves out a change whose group has a pull request that ships turned off, and says why on the card", async () => {
     const base = WHATS_NEW_EXAMPLES[0]!.pull;
     const at = (i: number) => new Date(NOW.getTime() - (i + 1) * 60_000).toISOString();

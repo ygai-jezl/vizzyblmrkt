@@ -129,7 +129,7 @@ describe("POST eBook image with image style versions on (learning loops step 4)"
     await make({ target: { kind: "cover" }, aspect: "4:5", format: "report_cover", styleId: "soft_3d" });
     expect(picks.keepPick).toHaveBeenCalledTimes(6);
     expect(piece(5)).toBe(piece(4));
-    expect(picks.keepPick.mock.calls[5]![3]).toMatchObject({ picked: "soft_3d" });
+    expect(picks.keepPick.mock.calls[5]![3]).toMatchObject({ offered: "data_story", picked: "soft_3d" });
     // A style the menu opened on only takes the place of a pick.
     await make({ target: slot, stylePicked: undefined });
     expect(picks.keepPick.mock.calls[6]![5]).toEqual({ onlyReplaces: true });
@@ -137,6 +137,30 @@ describe("POST eBook image with image style versions on (learning loops step 4)"
     await make({ target: slot, mode: "edit", instruction: "warmer light" });
     expect(picks.keepPick).toHaveBeenCalledTimes(7);
     expect((creative.generateEbookSlotImage.mock.calls.at(-1) as unknown as [Record<string, unknown>])[0]).not.toHaveProperty("styleChosen");
+  });
+
+  it("a report cover is kept in the style it is drawn in, never the painted one other eBook pictures take in its place", async () => {
+    const cover = async (body: Record<string, unknown>, imageStyle: unknown) => {
+      tenants.getTenantById.mockResolvedValueOnce({ id: "ten_A", tenantName: "Acme", ...(imageStyle ? { imageStyle } : {}) } as never);
+      expect((await POST(req({ target: { kind: "cover" }, aspect: "4:5", format: "report_cover", ...body }), params)).status).toBe(200);
+      return {
+        skin: render.renderStyleImage.mock.calls.at(-1)![0].skin,
+        row: (kit.recordImageAsset.mock.calls.at(-1) as unknown as [unknown, { styleChosen: unknown }])[1].styleChosen,
+        pick: picks.keepPick.mock.calls.at(-1)?.[3],
+      };
+    };
+    // The brand's own drawn style, and a person's pick over it: a change reads as a change.
+    const brand = { defaultStyleId: "data_story", channels: { ebook: "headline_card" } };
+    expect(await cover({}, brand)).toMatchObject({ skin: "headline_card", row: { by: "channel", offered: "headline_card" } });
+    expect(await cover({ styleId: "illustration", stylePicked: true }, brand)).toMatchObject({
+      skin: "illustration",
+      row: { by: "person", offered: "headline_card" },
+      pick: { offered: "headline_card", picked: "illustration" },
+    });
+    expect(await cover({ styleId: "type_poster", stylePicked: true }, brand)).toMatchObject({ skin: "type_poster", pick: { offered: "headline_card", picked: "type_poster" } });
+    expect(await cover({}, { defaultStyleId: "data_story" })).toMatchObject({ skin: "data_story", row: { by: "default", offered: "data_story" } });
+    // Before the brand picks, a cover is a Headline card.
+    expect(await cover({}, null)).toMatchObject({ skin: "headline_card", row: { by: "fallback", offered: "headline_card" } });
   });
 
   it("an edit is never held back and never learns", async () => {

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
-import { readPicks } from "@/lib/loops/picks/keep";
+import { keepPick, pickHash, readPicks } from "@/lib/loops/picks/keep";
 import { BlogArticleMetaSchema, ContentPlanSchema, type ContentPlan } from "@/lib/types/contentPlan";
 import { updateBlogHero, updateContentPlan, updateContentPlanNode } from "@/lib/tenant/workspaceContent";
 import { cleanAlt, heroFromUpload, heroTitle, makeBlogHero, setHeroAlt, type HeroDeps } from "./hero";
@@ -126,6 +126,45 @@ describe("makeBlogHero", () => {
     tick(200_000);
     await makeBlogHero(input(brand), { ...deps, db });
     expect(await picks()).toEqual([["soft_3d", "headline_card"]]);
+  });
+
+  it("leaves a kept style as it was when the image is made again in it, even once newer ones pushed it out", async () => {
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    const { db, deps, tick } = setup();
+    const brand = tenant({ defaultStyleId: "soft_3d" });
+    const kept = async () => (await readPicks(ctx, "image_style_pick", ["blogHero"], db))[0]!;
+    await makeBlogHero(input(brand, { styleOverride: "illustration" }), { ...deps, db });
+    const first = await kept();
+    expect(first).toEqual([expect.objectContaining({ picked: "illustration", on: "2026-10-19" })]);
+    tick(60 * 86_400_000);
+    await makeBlogHero(input(brand), { ...deps, db });
+    expect(await kept()).toEqual(first);
+    for (let i = 0; i < 10; i++) await keepPick(ctx, "image_style_pick", "blogHero", { offered: "soft_3d", picked: "line_art", piece: pickHash("other", String(i)) }, { db });
+    const others = await kept();
+    expect(others.map((p) => p.piece)).not.toContain(first[0]!.piece);
+    tick(200_000);
+    await makeBlogHero(input(brand), { ...deps, db });
+    expect(await kept()).toEqual(others);
+  });
+
+  it("forgets who picked the style once another takes its place while picks aren't kept", async () => {
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    const { db, deps, hero, tick } = setup();
+    const make = async (over: Record<string, unknown> = {}) => {
+      tick(200_000);
+      await makeBlogHero(input(tenant({ defaultStyleId: "soft_3d" }), over), { ...deps, db });
+    };
+    await make({ styleOverride: "illustration" });
+    vi.stubEnv("PICKS_KEPT_ENABLED", "");
+    await make({ styleOverride: "illustration" });
+    expect(hero()).toMatchObject({ styleBy: "person" });
+    await make({ ctx: { ...ctx, source: "agent" }, styleOverride: "headline_card" });
+    expect(hero()).toMatchObject({ styleOverride: "headline_card", styleBy: null });
+    // Kept again: nobody is said to have picked Vizzy's style.
+    vi.stubEnv("PICKS_KEPT_ENABLED", "true");
+    await make();
+    expect((deps.record as ReturnType<typeof vi.fn>).mock.calls.at(-1)![1].styleChosen).toBeNull();
+    expect((await readPicks(ctx, "image_style_pick", ["blogHero"], db))[0]!.map((p) => p.picked)).toEqual(["illustration"]);
   });
 
   it("says nothing about who picked a style with picks not kept", async () => {

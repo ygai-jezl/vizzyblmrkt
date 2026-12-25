@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LOOP_RULES } from "@/lib/loops/registry";
 import { LOOP_DAYS, picksTtlAt } from "@/lib/tenant/loops";
+import { failingFirestore } from "@/lib/tenant/testing/failingFirestore";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { PICK_PLACES, type PickPlace } from "@/lib/types/loopPicks";
@@ -17,6 +18,9 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
+
+/** Everything logged, an error's own words included (JSON alone turns an error into {}). */
+const logged = (warn: { mock: { calls: unknown[][] } }) => warn.mock.calls.flat().map((a) => `${String(a)} ${JSON.stringify(a)}`).join("\n");
 
 /** One choice that fits each place. */
 const FITS: { [P in PickPlace]: { situation: string; pick: Record<string, unknown> } } = {
@@ -56,7 +60,8 @@ describe("keeping what people pick", () => {
     // Nor a number by any name but Search Console's own, another connection's included.
     for (const name of [words, "ga4Sessions"]) expect(await keepPick(hearth, "data_signals", "rising_search", { picked: "planned", numbers: { [name]: 3 } as never, before: null }, { db }), name).toBe(false);
     expect(db.dump(LOOP_DAYS)).toEqual([]);
-    expect(JSON.stringify(warn.mock.calls)).not.toContain("Sam");
+    expect(logged(warn)).toContain("didn't fit its shape");
+    expect(logged(warn)).not.toContain("Sam");
   });
 
   it("keeps the newest choices of a situation, one for each thing chosen for", async () => {
@@ -72,6 +77,13 @@ describe("keeping what people pick", () => {
     expect(again!.at(-1)!.piece).toBe(task(5));
   });
 
+  it("keeps the newest 50 of a suggestion from collected numbers, as a cut off needs the spread", async () => {
+    const db = new FakeFirestore();
+    for (let i = 1; i <= 52; i++) await keepPick(hearth, "data_signals", "rising_search", { picked: "dismissed", numbers: { searchImpressions: i }, before: null }, { db, now: day(1) });
+    const [kept] = await readPicks(hearth, "data_signals", ["rising_search"], db);
+    expect(kept!.map((p) => p.numbers.searchImpressions)).toEqual(Array.from({ length: 50 }, (_, i) => i + 3));
+  });
+
   it("keeps a default only in place of a choice for the same thing, and one a person made either way", async () => {
     const db = new FakeFirestore();
     const pick = (n: number, picked: string, onlyReplaces?: boolean) =>
@@ -84,6 +96,11 @@ describe("keeping what people pick", () => {
     expect(await pick(1, "line_art", true)).toBe(true);
     const [kept] = await readPicks(hearth, "image_style_pick", ["x"], db);
     expect(kept!.map((p) => [p.piece, p.picked])).toEqual([[task(2), "soft_3d"], [task(1), "line_art"]]);
+    // A default that says what is kept already isn't a new choice: that one keeps its day and its place.
+    const again = { offered: "line_art", picked: "soft_3d", piece: task(2) } as const;
+    expect(await keepPick(hearth, "image_style_pick", "x", again, { db, now: day(9) }, { onlyReplaces: true })).toBe(false);
+    expect(await readPicks(hearth, "image_style_pick", ["x"], db)).toEqual([kept]);
+    expect(kept![0]!.on).toBe("2026-12-02");
   });
 
   it("lets two choices at once both land", async () => {
@@ -110,7 +127,10 @@ describe("keeping what people pick", () => {
       throw new Error("lines about Sam Rivers");
     }) as never;
     expect(await keepPick(hearth, "work_measure_kind", "legal", { offered: "done", picked: "moves", piece: task(1) }, { db: broken })).toBe(false);
-    expect(JSON.stringify(warn.mock.calls)).not.toContain("Sam");
+    const down = failingFirestore(new FakeFirestore(), { collections: [LOOP_DAYS] });
+    expect(await countFollowUpPick(hearth, { stage: "opt_ab12cd34", due: "quiet", days: 15, pick: "dismissed" }, { db: down })).toBe(false);
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(logged(warn)).not.toMatch(/Sam|opt_|lp:/);
   });
 
   it("drops a stored choice that no longer fits, and keeps the rest", async () => {

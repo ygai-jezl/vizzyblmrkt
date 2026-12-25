@@ -54,6 +54,7 @@ describe("the real numbers help switch", { timeout: 30_000 }, () => {
     expect(kit).not.toContain("## What investors and lenders look for");
     expect(kit).not.toContain("## Fill in what a slide needs");
     expect(kit).not.toContain("What we can show");
+    expect(kit).not.toMatch(/ChartMogul|churn/);
     expect(md("connected-data")).not.toContain("A deck in the [Raise kit]");
   });
 
@@ -75,6 +76,13 @@ describe("the real numbers help switch", { timeout: 30_000 }, () => {
     expect(kit).toContain(CHANGE_WARNINGS.claimsFixed(5));
     expect(kit).toContain(CHANGE_WARNINGS.keptFigure("Google Analytics", 11, "26 Nov"));
     expect(kit).toContain(CHANGE_WARNINGS.keptMonthsOff(2, "26 Nov"));
+    // The numbers only a month has, from a tool that counts subscriptions.
+    expect(kit).toContain('Each is one figure for the last finished month, such as 3.1% with "of 72 customers, Oct 2026", and never a chart.');
+    expect(kit).toContain("Churn needs at least 10 customers when that month started. Net revenue retention needs at least 10 who were paying a year before");
+    expect(kit).toContain('a seed deck asks for "People who stay" in place of "Still using it after 3 months", and the tool fills it in. A shop isn\'t asked to connect one.');
+    expect(kit).toContain("A number already on a slide keeps its tool.");
+    expect(kit).toContain("Monthly customer churn needs at least 10 customers at the start of the month, and Oct 2026 started with 8, so it's left out.");
+    expect(kit).toContain("ChartMogul gave no monthly customer churn for Nov 2026, so slide 2 keeps its 26 Nov figure.");
     expect(kit).toContain(`[Counting active people](${ORIGIN}/help/connect-your-product.md)`);
   });
 

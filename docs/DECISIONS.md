@@ -4,6 +4,29 @@ Running log of decisions for **vizzybl-marketing**. Newest first.
 
 ---
 
+## ADR-0053 · Subscription numbers from ChartMogul: its own API with a Read-only key, and churn and net retention as one figure for the last finished month (2026-12-25)
+
+**Context.** Investors in a company that sells subscriptions ask for ARR, customer churn and net revenue retention. A payments tool such as Stripe gives none of the three, so ARR could only be typed into a deck and the other two had no place at all. ChartMogul counts them. Work task 60.
+
+**Decision.**
+- ChartMogul connects with an API key its admin makes with the access level Read-only. It runs an MCP server too, but one that takes a person's login. A key can be limited to reading, belongs to one account and doesn't end when a person leaves. So it is a `token_fields` connector with two hooks, not the MCP engine.
+- The framework gains two things any key can use: `auth.scheme: "Basic"`, for a vendor that takes the key as a user name with no password, and a key with no account field, where the check names the account. Reconnecting with another account's key is refused, as an MCP key's is.
+- Totals only, from three addresses: the account's settings, its metrics by day or month, and net retention by month. Never a customer, a subscription or an invoice. Connecting reads one finished month, so a plan with no API is refused there and not later in a deck.
+- Every figure is ChartMogul's own. ARR is the one it states, never a month times 12.
+- Churn and net retention are one figure each, for the last finished month, and never a chart. An older month never stands in for one the tool gave nothing for.
+- Both keep the floor every share here has, 10. Churn shows how many customers the month started with. ChartMogul doesn't say what it gives an account less than a year old, so the hook reads the year before and leaves net retention out unless 10 customers were paying then.
+- When a number is left out, the person is told why: on the save that adds it, on a refresh that keeps the old figure, and in Vizzy's answer.
+- When two connected tools give the same number, a new one comes from the tool whose one read gives the most of what decks ask for, then the oldest. With Stripe and ChartMogul, MRR, ARR and customers come from ChartMogul and payments from Stripe. A number already on a slide keeps its tool, and an investor update never compares one tool's figure with another's.
+- Amounts come in cents of the account's currency. ChartMogul doesn't say what it sends for a currency without two decimal places, such as yen, so there the amounts are left out with a note rather than shown 100 times out.
+- A share under 10% shows one decimal everywhere, in the deck's own language: 3.1% and 3% are different answers to an investor.
+- One switch, `CONNECTOR_CHARTMOGUL_ENABLED`. Churn and net retention also need `CONNECTOR_MONTHS_ENABLED`, because only whole months have them.
+
+**Why not work out churn from our own people.** YouGrow knows when a person was last active, not when a customer stopped paying. The two are different numbers, and a deck that swaps them misleads the people it is for.
+
+**Consequences.** A deck, a pitch script, an investor update and Vizzy can show the three with their source and month. "People who stay" takes the place of "Still using it after 3 months" only where a copy has a tool that gives it, and a shop is never asked to connect one. The next subscriptions tool is a manifest and its hooks, with nothing to change in decks. What ChartMogul's pages don't say (yen amounts, accounts under a year old) is left out until someone reads it from a real account.
+
+---
+
 ## ADR-0052 · The admin cookies have `__Host-` names, so a page on a subdomain can't plant one (2026-12-24)
 
 **Context.** A page on a subdomain can set a cookie for the whole domain above it. The admin cookies had ordinary names (`__session`, `active_tenant`, `brand_kept_for`), so such a page could plant its own beside ours. The browser then sends both, and Next keeps the last one of a name. In a test in Chrome the planted one won. A planted session is worse than a planted brand, which is checked against the person's memberships on every request: someone could put a visitor in an account of their own, and the visitor's contacts or connected files would go there. Nobody can plant one while every page on the app's subdomains is ours, and Work task 28 is about to serve brands' own pages on one.

@@ -40,10 +40,13 @@ export const chartmogulManifest: ConnectorManifestInput = {
   schema: 1,
   id: "chartmogul",
   name: "ChartMogul",
-  // Its own icon goes in public/marks once the owner of this copy's code has the file: two tests stay red until then.
+  // Its own icon goes in public/marks once the owner of this copy's code has the file: three tests stay red until then.
   initials: "CM",
   home: "https://app.chartmogul.com/",
   summary: "Recurring revenue, paying customers, churn and net retention, read when a deck or Vizzy asks.",
+  // Nothing here has met a real account yet: the first brand that connects one confirms the numbers,
+  // and what ChartMogul's pages leave unsaid (amounts in yen, accounts under a year old).
+  beta: "It was built from ChartMogul's own documentation and not yet tried with a real account.",
   category: "payments",
   publisher: "yougrow",
   switch: "CONNECTOR_CHARTMOGUL_ENABLED",

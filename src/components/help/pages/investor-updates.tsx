@@ -98,7 +98,7 @@ export default function InvestorUpdatesHelp({ ideaWords, consentRecord = isConse
         A new update starts from the numbers in the last one sent: YouGrow&apos;s read again as of now, and typed ones as they
         were, with their date. Then it adds numbers YouGrow holds, revenue first, up to four in all. Each shows where it came
         from and when, and how it moved since the last update sent. When another update goes out while you work on one, its
-        numbers compare with that one the next time you open it.
+        numbers compare with that one the next time you open it. A number that now comes from a different tool isn&apos;t compared.
       </P>
       <Pairs
         head={["Acme's update shows", "Because"]}

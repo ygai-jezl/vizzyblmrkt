@@ -22,6 +22,7 @@ import {
   KIND_LABEL,
   LABEL_WORDS,
   LIST_WORDS,
+  MONTH_NUMBER_WORDS,
   NEW_DECK_WORDS,
   NUMBER_DIALOG,
   PDF_WORDS,
@@ -263,7 +264,20 @@ export default function RaiseKitHelp({
             </li>
             <li>
               A share, such as the people who finished getting started, shows only when it is out of {SMALL_BASE} people or more, and
-              says how many it is out of, such as &quot;{PERIOD_WORDS.ofBase(312, "people")}, as of 26 Nov&quot;.
+              says how many it is out of, such as &quot;{PERIOD_WORDS.ofBase(312, "people")}, as of 26 Nov&quot;. Under 10% it keeps
+              one decimal, such as 3.1%.
+            </li>
+            <li>
+              Monthly customer churn and net revenue retention come from a tool that counts subscriptions, such as ChartMogul, where
+              your copy reads tools by month. Each is one figure for the last finished month, such as 3.1% with &quot;
+              {PERIOD_WORDS.ofBase(72, "customers")}, Oct 2026&quot;, and never a chart. Churn needs at least {SMALL_BASE} customers
+              when that month started. Net revenue retention needs at least {SMALL_BASE} who were paying a year before, so a business
+              under a year old has none yet. Until then the figure stays out, and YouGrow says why when you add it.
+            </li>
+            <li>
+              When two connected tools give the same number, such as Stripe and ChartMogul for monthly recurring revenue, a new number
+              comes from the tool that gives the most of what decks ask for, so figures side by side come from one place. A number
+              already on a slide keeps its tool.
             </li>
             <li>Cloudflare samples busy sites, so its visits say &quot;{PERIOD_WORDS.estimate}&quot;.</li>
             <li>
@@ -278,7 +292,7 @@ export default function RaiseKitHelp({
             </li>
             <li>
               <strong>{STUDIO_WORDS.refresh}</strong> reads a tool&apos;s number from the same connection again. When it can&apos;t, the
-              slide keeps the figure and the date it had.
+              slide keeps the figure and the date it had. A figure for one month moves on to the last finished month.
             </li>
           </UL>
         </>
@@ -299,6 +313,11 @@ export default function RaiseKitHelp({
           <P>
             A shop&apos;s investor deck asks for sales by month in place of monthly recurring revenue. When you haven&apos;t said what
             you run in <Open href={NEW_DECK_WORDS.settingsHref}>Settings</Open>, YouGrow goes by whether you have a product connected.
+          </P>
+          <P>
+            Where your copy has a tool that counts who stays, such as ChartMogul, and reads it by month, a seed deck asks for
+            &quot;{EVIDENCE_ITEMS.retention.toolWords?.label.any}&quot; in place of &quot;{EVIDENCE_ITEMS.retention.label.any}&quot;, and
+            the tool fills it in. A shop isn&apos;t asked to connect one.
           </P>
           <P>Each item says where it stands and what to do:</P>
           <Pairs
@@ -344,8 +363,8 @@ export default function RaiseKitHelp({
               one: add them with <strong>{NUMBER_DIALOG.typed}</strong>, then press <strong>{STUDIO_WORDS.dismiss}</strong> on
               it. A chart slide draws the run that covers the most months, of the number its first run
               shows; another number never takes its place. A figure read in an earlier month stays as it was until you choose{" "}
-              <strong>{STUDIO_WORDS.more}</strong>, then <strong>{STUDIO_WORDS.refresh}</strong>. Recurring revenue and paying
-              customers read by month come as a chart month by month; on a slide with no chart they show the last month&apos;s
+              <strong>{STUDIO_WORDS.more}</strong>, then <strong>{STUDIO_WORDS.refresh}</strong>. Recurring revenue, monthly or
+              annual, and paying customers read by month come as a chart month by month; on a slide with no chart they show the last month&apos;s
               figure, named for that month, never one figure over the months.
             </li>
             <li>
@@ -844,6 +863,14 @@ export default function RaiseKitHelp({
                 [
                   CHANGE_WARNINGS.keptMonthsOff(2, "26 Nov"),
                   "Your copy of YouGrow no longer reads tools by month. Ask whoever runs it to turn that back on, or type the figure on the slide.",
+                ],
+                [
+                  MONTH_NUMBER_WORDS.leftOut(MONTH_NUMBER_WORDS.tooFew("Monthly customer churn", SMALL_BASE, "Oct 2026", 8)),
+                  "With so few customers, one leaving moves the share a lot, so no slide shows it. Show how many paying customers you have instead, and add churn later.",
+                ],
+                [
+                  CHANGE_WARNINGS.keptWhy(MONTH_NUMBER_WORDS.none("ChartMogul", BLOCK_SHORT.customerChurn, "Nov 2026"), 2, "26 Nov"),
+                  "The tool was read, but has no figure for that month. Refresh the numbers again once it does, or take the number off the slide.",
                 ],
                 [WHERE_WORDS.key, "Type only the tool's name, such as Paddle. If you pasted a key anywhere, make a new one in that tool."],
                 [NEW_DECK_WORDS.unread, "Make the draft anyway, or come back to New deck in a few minutes."],

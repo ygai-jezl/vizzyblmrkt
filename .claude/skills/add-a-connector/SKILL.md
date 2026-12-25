@@ -21,7 +21,9 @@ In this order:
    (`auth.kind: "bearer"`), or the brand signs in at the vendor (`auth.kind: "oauth"`, below).
 2. **API token** (`token_fields`), when there is no MCP server. Its code is hooks in
    `src/lib/connectors/handlers/<connector>.ts`, named `<connector>.<name>` and listed in
-   `src/lib/connectors/handlers/index.ts`. Calls go through `connectorFetch` only.
+   `src/lib/connectors/handlers/index.ts`. Calls go through `connectorFetch` only. A vendor that takes
+   the key as a Basic sign in's user name sets `auth.scheme: "Basic"`. A key that names its own
+   account leaves `account` out, and the verify hook gives the account.
 3. **OAuth** (`oauth_pkce`, Google only today) or share access (Google only).
 
 ### A sign in to an MCP server

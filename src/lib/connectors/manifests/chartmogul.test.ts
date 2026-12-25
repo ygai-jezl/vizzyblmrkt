@@ -6,12 +6,13 @@ import { SMALL_BASE } from "@/lib/metrics/measures";
 import { readByUse } from "../byUse";
 import type { ConnectorActor } from "../grants";
 import { accountCheck, NO_CURRENCY_NOTE, NO_ZONE_NOTE, noCentsNote, RETENTION_BASE, RETENTION_SMALL_NOTE, RETENTION_UNREAD_NOTE } from "../handlers/chartmogul";
+import { connectorHelp } from "../helpText";
 import { checkLiveRequest, readLive } from "../live";
 import { collectedStream, parseManifest, pastedFieldsOf } from "../manifest";
 import { otherAccountKeyMessage, planRefusedMessage, tokenRefusedMessage } from "../messages";
 import { cappedNote, nothingYetNote, wholeMonthsNote } from "../period";
 import { getConnector, listConnectors, readyMethods, withOfferedStreams } from "../registry";
-import { check, connect, setGrants } from "../service";
+import { check, connect, listingOf, setGrants } from "../service";
 import { CHARTMOGUL_ACCOUNT, CHARTMOGUL_KEY, madeUpChartMogul, type MadeUpChartMogul } from "../testing/chartmogul";
 import { PLANNING } from "../testing/signals";
 import { chartmogulManifest } from "./chartmogul";
@@ -38,6 +39,12 @@ const months = (cm: Fake, over: { from?: string; to?: string } = {}, now = NOW) 
 const ACCOUNT_READ = "/v1/account";
 
 describe("the ChartMogul manifest", () => {
+  it("is in beta until a real ChartMogul account has been tried, and its listing and help say so", () => {
+    expect(manifest.beta).toBe("It was built from ChartMogul's own documentation and not yet tried with a real account.");
+    expect(listingOf(manifest).beta).toBe(manifest.beta);
+    expect(connectorHelp(manifest).beta).toBe(manifest.beta);
+  });
+
   it("parses: one key that can only read, sent as a Basic sign in, that names its own account", () => {
     expect(() => parseManifest(chartmogulManifest)).not.toThrow();
     expect(manifest.connect).toHaveLength(1);

@@ -232,8 +232,8 @@ export function rowOfName(name: string): string | null {
   return BY_NAME.get(name.trim().toLowerCase()) ?? null;
 }
 
-/** A row's line: which of the five, how it learns or why not, and a gap's date to look again. */
-function lineOf(row: string): { line: DecisionKind; how: string; revisit?: string; counted?: true } {
+/** A row's line: which of the five, how it learns or why not, a gap's date to look again, and for one that learns by counting which words say how it stands: a gap's while its switch is off. */
+function lineOf(row: string): { line: DecisionKind; how: string; revisit?: string; madeWords?: "counted" | "gap" } {
   if (row === IMAGE_POOL || !isLoopKind(row)) return { line: "learns", how: POOL_HOW };
   const d = LOOPS[row] as Decision;
   const line = decisionKind(d);
@@ -241,7 +241,7 @@ function lineOf(row: string): { line: DecisionKind; how: string; revisit?: strin
   if ("none" in d) return { line, how: d.none };
   if ("gap" in d) return { line, how: d.gap, revisit: d.revisit };
   if ("fleet" in d) return { line, how: d.fleet };
-  if ("counted" in d) return { line, how: isCountedOn(d.counted.switch) ? d.how : COUNTED_OFF_HOW, counted: true };
+  if ("counted" in d) return isCountedOn(d.counted.switch) ? { line, how: d.how, madeWords: "counted" } : { line, how: COUNTED_OFF_HOW, madeWords: "gap" };
   const edits = editLoopOfKind(row);
   return { line, how: edits && !edits.isOn() ? LEARNS_OFF_HOW : LEARNS_HOW };
 }
@@ -536,7 +536,7 @@ export async function agentLearning(ctx: TenantContext, q: LearningQuery = {}, d
     const reached: Stage | null = rowStage(row, shownRows.map((m) => m.get(row)), rowLooks, now).reached;
     const st = rowStage(row, stuckRows.map((m) => m.get(row)), rowLooks, lastClosedEnd);
     const status = reached ?? "nothing_made";
-    const statusWords = reached === null ? STATUS_WORDS.nothing_made : reached === "stamped" ? STATUS_WORDS.stamped[line.counted ? "counted" : line.line] : STATUS_WORDS[reached];
+    const statusWords = reached === null ? STATUS_WORDS.nothing_made : reached === "stamped" ? STATUS_WORDS.stamped[line.madeWords ?? line.line] : STATUS_WORDS[reached];
     const counts: Record<string, number> = { made: Math.max(0, t.made) };
     for (const s of PERSON_SIGNALS) if ((t.out[s] ?? 0) > 0) counts[s] = t.out[s]!;
     const words = !pool && !isImageKind(row);

@@ -101,6 +101,8 @@ export function ImageStyleCard({
   const [busy, setBusy] = useState<null | "save" | "reset" | "dismiss" | "offer">(null);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  /** The last thing pressed was an offer's button, at the top: what became of it shows there, not by Save. */
+  const [atOffers, setAtOffers] = useState(false);
 
   const check = useMemo(() => ImageStyleInputSchema.safeParse(draft), [draft]);
   const disabled = !canEdit || busy !== null;
@@ -123,6 +125,7 @@ export function ImageStyleCard({
   }
 
   function review(s: PendingImageStyleSuggestion) {
+    setAtOffers(false);
     setDraft((d) => ({ ...d, defaultStyleId: s.defaultStyleId, channels: { ...d.channels, ...(s.channels ?? {}) } }));
     setReviewing(s.suggestedAt);
     setStatus("Vizzy's suggestion is shown below. Save to use it.");
@@ -130,6 +133,7 @@ export function ImageStyleCard({
 
   async function dismiss(s: PendingImageStyleSuggestion) {
     setBusy("dismiss");
+    setAtOffers(false);
     setError(null);
     try {
       const res = await fetch("/api/admin/brand-kit/image-style/suggestion", {
@@ -156,17 +160,17 @@ export function ImageStyleCard({
     }
   }
 
-  /** Use an offered style: the style as it is saved, with this one for the channel. What the person has changed below and not saved stays theirs to save. */
+  /** Use an offered style for its channel. Nothing else saved changes, and what the person has changed below stays theirs to save. */
   async function takeOffer(o: StyleOffer) {
     setBusy("offer");
+    setAtOffers(true);
     setError(null);
     setStatus(null);
     try {
-      const now = toDraft(saved);
-      const res = await fetch("/api/admin/brand-kit/image-style", {
-        method: "PUT",
+      const res = await fetch("/api/admin/brand-kit/image-style/offer", {
+        method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...now, channels: { ...now.channels, [o.channel]: o.styleId } }),
+        body: JSON.stringify({ channel: o.channel, styleId: o.styleId }),
       });
       const data = (await res.json().catch(() => ({}))) as { imageStyle?: StoredImageStyle };
       if (!res.ok || !data.imageStyle) {
@@ -187,6 +191,7 @@ export function ImageStyleCard({
   /** Keep what the channel has: nothing changes, and the offer stays away a while. */
   async function keepOffer(o: StyleOffer) {
     setBusy("offer");
+    setAtOffers(true);
     setError(null);
     setStatus(null);
     try {
@@ -211,6 +216,7 @@ export function ImageStyleCard({
   async function save() {
     if (!check.success) return;
     setBusy("save");
+    setAtOffers(false);
     setError(null);
     setStatus(null);
     try {
@@ -241,6 +247,7 @@ export function ImageStyleCard({
   async function reset() {
     if (!window.confirm(versions ? RESET_CONFIRM : "Reset? New images go back to today's style presets.")) return;
     setBusy("reset");
+    setAtOffers(false);
     setError(null);
     setStatus(null);
     try {
@@ -260,6 +267,13 @@ export function ImageStyleCard({
       setBusy(null);
     }
   }
+
+  const said = (
+    <>
+      {error ? <p className="text-sm text-red-600">{error}</p> : null}
+      {status ? <p className="text-sm text-neutral-600 dark:text-neutral-300">{status}</p> : null}
+    </>
+  );
 
   return (
     <div className="space-y-5">
@@ -313,6 +327,7 @@ export function ImageStyleCard({
             </div>
           );
         })}
+      {atOffers ? said : null}
 
       <section className="space-y-3 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
         <div>
@@ -449,8 +464,7 @@ export function ImageStyleCard({
         </label>
       </section>
 
-      {error ? <p className="text-sm text-red-600">{error}</p> : null}
-      {status ? <p className="text-sm text-neutral-600 dark:text-neutral-300">{status}</p> : null}
+      {atOffers ? null : said}
       {canEdit ? (
         <div className="flex gap-2">
           <button

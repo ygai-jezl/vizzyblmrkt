@@ -3,7 +3,7 @@ import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import type { TenantContext } from "@/lib/tenant/types";
 import { IMAGE_STYLE_CHANNELS, type ImageStyleChannel, type StoredImageStyle } from "@/lib/types/imageStyle";
 import { styleForImage } from "./forImage";
-import { keepChannelStyle, MADE_AT, styleOffers } from "./offers";
+import { keepChannelStyle, keepUndone, MADE_AT, styleOffers } from "./offers";
 import { keepStylePick } from "./picks";
 import { channelKeyFor } from "./resolve";
 
@@ -82,6 +82,41 @@ describe("the styles a brand's channels are offered", () => {
     await picks("linkedin", 12, ["soft_3d"]);
     expect((await styleOffers(person, STYLE, { db, now: new Date("2027-01-08T10:00:00.000Z") })).map((o) => o.channel)).toEqual(["x"]);
     expect((await styleOffers(person, STYLE, { db, now: new Date("2027-01-09T10:00:00.000Z") })).map((o) => o.channel)).toEqual(["linkedin", "x"]);
+  });
+
+  it("isn't offered again when an admin uses it and then undoes that, for the same 30 days", async () => {
+    await picks("linkedin", 1, Array(5).fill("soft_3d"));
+    await picks("x", 1, Array(5).fill("line_art"));
+    const used = { ...STYLE, channels: { linkedin: "soft_3d" } } as StoredImageStyle;
+    // Used from the offer: nothing to say no to. X's own offer is still unanswered, before and after.
+    await keepUndone(person, STYLE, used, { db, now: day(10) });
+    expect((await offers(used, 10)).map((o) => o.channel)).toEqual(["x"]);
+    // Set back below, and saved.
+    await keepUndone(person, used, STYLE, { db, now: day(10) });
+    expect((await offers(STYLE, 10)).map((o) => o.channel)).toEqual(["x"]);
+    expect((await styleOffers(person, STYLE, { db, now: new Date("2027-01-09T10:00:00.000Z") })).map((o) => o.channel)).toEqual(["linkedin", "x"]);
+  });
+
+  it("isn't offered again after a Reset either, over today's presets", async () => {
+    await picks("instagram", 1, Array(5).fill("soft_3d"), { style: null });
+    const used = { defaultStyleId: null, channels: { instagram: "soft_3d" } } as StoredImageStyle;
+    expect(await offers(used)).toEqual([]);
+    await keepUndone(person, used, null, { db, now: day(10) });
+    expect(await offers(null, 10)).toEqual([]);
+  });
+
+  it("never fails the save that undid it, and keeps nothing with the switch off", async () => {
+    await picks("linkedin", 1, Array(5).fill("soft_3d"));
+    const used = { ...STYLE, channels: { linkedin: "soft_3d" } } as StoredImageStyle;
+    vi.stubEnv("IMAGE_PICKS_LEARNING_ENABLED", "");
+    await keepUndone(person, used, STYLE, { db, now: day(10) });
+    vi.stubEnv("IMAGE_PICKS_LEARNING_ENABLED", "true");
+    expect(await offers()).toHaveLength(1);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const down = { collection: () => { throw new Error("down"); } } as unknown as FakeFirestore;
+    await expect(keepUndone(person, used, STYLE, { db: down, now: day(10) })).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("undone offer"), "Error");
+    warn.mockRestore();
   });
 
   it("counts nothing nobody chose, another brand's choices, or anything with either switch off", async () => {

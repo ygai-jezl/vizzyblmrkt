@@ -56,6 +56,16 @@ export interface ResolveImageStyleInput {
   more?: boolean;
 }
 
+/**
+ * What goes over a painted social image: the post's headline and the brand's logo, unless Brand ›
+ * Image style says not to. Neither before the brand has a style, or while all it has is a channel's
+ * used from an offer (`bareArt`).
+ */
+export function laidOverArt(brand: StoredImageStyle | null | undefined): { headline: boolean; logo: boolean } {
+  if (!brand || brand.bareArt) return { headline: false, logo: false };
+  return { headline: brand.headlineOnSocial !== false, logo: brand.logoOnSocial !== false };
+}
+
 /** Surfaces a template can be rendered for (a template needs a fixed, known frame). */
 const TEMPLATE_SURFACES: ReadonlySet<ImageSurface> = new Set(["social", "blogHero"]);
 

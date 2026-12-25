@@ -9,8 +9,8 @@ import { usableStyle, type ImageSurface } from "./resolve";
 /**
  * A style the team keeps picking for a channel, offered as that channel's own on Brand › Image style
  * (IMAGE_PICKS_LEARNING_ENABLED, Work task 54): counted each time the page opens from the choices
- * ./picks.ts keeps. An offer changes nothing. An admin uses it, which saves the style as Save does,
- * or keeps what the channel has, and it stays away LOOP_RULES.quietDays. Server only.
+ * ./picks.ts keeps. An offer changes nothing. An admin uses it, which changes that channel and
+ * nothing else, or keeps what the channel has, and it stays away LOOP_RULES.quietDays. Server only.
  */
 
 /** Where each channel's images are made: what ./resolve.ts's channelKeyFor reads back. */
@@ -34,6 +34,9 @@ export interface StyleOffer {
   of: number;
 }
 
+/** The style a channel's images start from, or null while they start from today's presets. Pure. */
+const startsFrom = (channel: ImageStyleChannel, style: StoredImageStyle | null): ImageStyleId | null => styleForImage({ ...MADE_AT[channel], tenant: { imageStyle: style ?? undefined } }).chosen?.offered ?? null;
+
 /**
  * What to offer for one channel, or null: a style that can be made there, that the channel doesn't
  * already use, and that the team picked over the one it does. A choice made while the channel had
@@ -42,10 +45,9 @@ export interface StyleOffer {
  */
 export function offerFor(channel: ImageStyleChannel, kept: Kept<"image_style_pick">, style: StoredImageStyle | null, today: Date): StyleOffer | null {
   if (staysAway(kept.saidNo, today)) return null;
-  const at = MADE_AT[channel];
-  const now = styleForImage({ ...at, tenant: { imageStyle: style ?? undefined } }).chosen?.offered ?? null;
+  const now = startsFrom(channel, style);
   const habit = habitOf(kept.picks.map((p) => ({ on: p.on, picked: p.offered === now ? p.picked : null })));
-  if (!habit || habit.picked === now || usableStyle(habit.picked, at.surface, true)?.id !== habit.picked) return null;
+  if (!habit || habit.picked === now || usableStyle(habit.picked, MADE_AT[channel].surface, true)?.id !== habit.picked) return null;
   return { channel, styleId: habit.picked, now, times: habit.times, of: habit.of };
 }
 
@@ -60,4 +62,18 @@ export async function styleOffers(ctx: TenantContext, style: StoredImageStyle | 
 /** An admin kept what the channel has: no offer for it for a while. Throws when it can't be saved. */
 export async function keepChannelStyle(ctx: TenantContext, channel: ImageStyleChannel, deps: PickDeps = {}): Promise<void> {
   await sayNo(ctx, "image_style_pick", channel, deps);
+}
+
+/**
+ * An admin saved the brand's style or reset it. Where that puts back what a channel had before, the
+ * same offer would stand over it at once: a style used, then undone. They have just said no to it,
+ * so it stays away as if they had pressed Keep. Never throws, as what they pressed is saved.
+ */
+export async function keepUndone(ctx: TenantContext, was: StoredImageStyle | null, style: StoredImageStyle | null, deps: PickDeps = {}): Promise<void> {
+  try {
+    const back = (await styleOffers(ctx, style, deps)).filter((o) => o.now !== startsFrom(o.channel, was));
+    await Promise.all(back.map((o) => keepChannelStyle(ctx, o.channel, deps)));
+  } catch (err) {
+    console.warn("[image style] keeping an undone offer away failed:", err instanceof Error ? err.name : "error");
+  }
 }

@@ -10,6 +10,11 @@
  * (Google then sends cookieless pings only) and analytics-only storage is granted
  * elsewhere. Ad storage is denied everywhere — we don't run Google Ads from here.
  * A consent banner would call gtag('consent', 'update', …) on opt-in.
+ *
+ * Its cookies stay on this exact address (`cookie_domain: 'none'`). By default Google sets them for
+ * the whole domain, so any page on an address under it could read them, and brands' own pages can
+ * live there (SITES_HOSTING_ENABLED). The older, shared copies are cleared on the next visit, so a
+ * returning visitor counts as new once.
  */
 
 /** GA4 measurement IDs are `G-` + uppercase alphanumerics. */
@@ -68,18 +73,30 @@ const ALL_DENIED = {
 };
 
 /**
- * The inline bootstrap: consent defaults BEFORE config, as Google requires. The
+ * Clears the `_ga` cookies an earlier version set for this address and everything under it. A cookie
+ * kept to this address alone has the same name and is a different cookie, so it stays. Only this
+ * exact host's: a wider one (an app at app.example.com whose cookie is on example.com) may belong to
+ * the owner's other sites.
+ */
+const CLEAR_SHARED_COOKIES =
+  "(function(){document.cookie.split(';').forEach(function(c){var n=c.split('=')[0].trim();" +
+  "if(/^_ga(_|$)/.test(n))document.cookie=n+'=; path=/; domain='+location.hostname+'; expires=Thu, 01 Jan 1970 00:00:00 GMT';});})();";
+
+/**
+ * The inline bootstrap: the shared cookies cleared first, then consent defaults BEFORE config, as Google requires. The
  * region-specific default wins over the global one for those regions.
  * debug_mode is omitted (not `false`) outside debug — any value enables it.
  */
 export function gaBootstrapScript({ measurementId, debugMode }: GaConfig): string {
   if (!MEASUREMENT_ID.test(measurementId)) throw new Error("invalid GA measurement ID");
+  const settings = `{ cookie_domain: 'none'${debugMode ? ", debug_mode: true" : ""} }`;
   return [
+    CLEAR_SHARED_COOKIES,
     "window.dataLayer = window.dataLayer || [];",
     "function gtag(){dataLayer.push(arguments);}",
     `gtag('consent', 'default', ${JSON.stringify({ ...ALL_DENIED, region: CONSENT_REQUIRED_REGIONS })});`,
     `gtag('consent', 'default', ${JSON.stringify({ ...ALL_DENIED, analytics_storage: "granted" })});`,
     "gtag('js', new Date());",
-    `gtag('config', '${measurementId}'${debugMode ? ", { debug_mode: true }" : ""});`,
+    `gtag('config', '${measurementId}', ${settings});`,
   ].join("\n");
 }

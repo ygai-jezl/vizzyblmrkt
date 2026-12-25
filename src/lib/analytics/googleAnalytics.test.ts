@@ -57,7 +57,7 @@ describe("gaBootstrapScript", () => {
     const config = js.indexOf("'config'");
     expect(consent).toBeGreaterThan(-1);
     expect(config).toBeGreaterThan(consent);
-    expect(js).toContain("gtag('config', 'G-TEST1234');");
+    expect(js).toContain("gtag('config', 'G-TEST1234', { cookie_domain: 'none' });");
     expect(js).not.toContain("debug_mode");
   });
 
@@ -80,7 +80,27 @@ describe("gaBootstrapScript", () => {
 
   it("adds debug_mode only in debug", () => {
     const js = gaBootstrapScript({ measurementId: "G-TEST1234", debugMode: true });
-    expect(js).toContain("gtag('config', 'G-TEST1234', { debug_mode: true });");
+    expect(js).toContain("gtag('config', 'G-TEST1234', { cookie_domain: 'none', debug_mode: true });");
+  });
+
+  it("clears the shared analytics cookies on this host first, and touches no other cookie", () => {
+    const js = gaBootstrapScript({ measurementId: "G-TEST1234", debugMode: false });
+    const written: string[] = [];
+    const document = {
+      get cookie() {
+        return "_ga=GA1.1.1.1; theme=dark; _ga_TEST1234=GS1.1; _gaming=1; __Host-session=x";
+      },
+      set cookie(v: string) {
+        written.push(v);
+      },
+    };
+    const window: Record<string, unknown> = {};
+    new Function("window", "document", "location", `var dataLayer = window.dataLayer = [];\n${js}`)(window, document, { hostname: "app.example.com" });
+    expect(written).toEqual([
+      "_ga=; path=/; domain=app.example.com; expires=Thu, 01 Jan 1970 00:00:00 GMT",
+      "_ga_TEST1234=; path=/; domain=app.example.com; expires=Thu, 01 Jan 1970 00:00:00 GMT",
+    ]);
+    expect(js.indexOf("domain=")).toBeLessThan(js.indexOf("'config'"));
   });
 
   it("refuses an ID that could break out of the inline script", () => {

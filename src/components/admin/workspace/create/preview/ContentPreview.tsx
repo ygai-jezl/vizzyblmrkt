@@ -29,6 +29,7 @@ import {
   type PreviewKind,
   type PreviewView,
 } from "./contentPreviewHelpers";
+import { issueHead, issueSubject } from "@/lib/newsletter/head";
 
 /**
  * Channel-native WYSIWYG previews for a Create node — the copy rendered at the
@@ -470,8 +471,10 @@ function BlogFrame({ node, view, brandName, datesTimeZone }: FrameProps) {
 // ── Newsletter / Email ─────────────────────────────────────────────────────────
 function EmailFrame({ node, view, brandName, emailStyle }: FrameProps) {
   const from = brandName || "Your Brand";
-  const subject = node.subject?.trim() || node.role || "(no subject)";
-  const preheader = node.previewText?.trim() || firstLine(node.body);
+  // A newsletter hub's subject is its headline, as This week and the Weekly page start the send with.
+  const isNewsletterHub = node.type === "hub" && node.channel === "newsletter";
+  const subject = node.subject?.trim() || (isNewsletterHub ? (node.body.trim() ? issueSubject(node) : "") : node.role) || "(no subject)";
+  const preheader = node.previewText?.trim() || firstLine(isNewsletterHub ? issueHead(node.body).rest || node.body : node.body);
   const html = useMemo(() => {
     // A newsletter hub's Markdown, drawn as the email it's sent as (NEWSLETTER_MARKDOWN_EMAIL_ENABLED).
     const newsletter = node.type === "hub" && node.channel === "newsletter" && isNewsletterMarkdownEmailUiEnabled();

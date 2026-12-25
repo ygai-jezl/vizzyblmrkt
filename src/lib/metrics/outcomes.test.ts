@@ -186,12 +186,12 @@ describe("coverageFor, the same coverage for any table of kinds", () => {
       ["recurring_revenue", "not_connected"],
       ["visits", "measured"],
     ]);
-    // Nothing offered in this build reads revenue yet: there is nothing to connect.
-    expect(c[0]).toEqual({ kind: "recurring_revenue", state: "not_connected", could: [] });
+    // ChartMogul gives both numbers in one read; Stripe gives each in a read of its own, so it isn't named.
+    expect(c[0]).toEqual({ kind: "recurring_revenue", state: "not_connected", could: [{ connectorId: "chartmogul", name: "ChartMogul", href: connectHref("chartmogul"), siteOnly: false }] });
   });
 
   it("lets a connector that declares a kind of data plug in, with no change to the table", () => {
-    const catalog = [...CATALOG, payments];
+    const catalog = [...CATALOG.filter((m) => m.id !== "chartmogul"), payments];
     expect(coverageFor(REVENUE, [], catalog)[0]).toEqual({
       kind: "recurring_revenue",
       state: "not_connected",

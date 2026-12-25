@@ -77,11 +77,11 @@ describe("connector manifests", () => {
     for (const m of MANIFESTS) {
       const parsed = parseManifest(m);
       const stream = collectedStream(parsed);
-      // Stripe is read live only: its money never adds up in kept totals, and paying customers is a level.
+      // Stripe and ChartMogul are read live only: money never adds up in kept totals, and paying customers is a level.
       // Papermark's totals cover a link's whole life, read for one link at a time, so nothing is kept.
       // Carta's cap table is money and totals as they stand now, read live, so nothing is kept.
       // Google Drive and Slides gives files, and Fund Momentum firms, so neither has anything to collect.
-      if (parsed.id === "stripe" || parsed.id === "papermark" || parsed.id === "carta" || givesFiles(parsed) || givesFirms(parsed)) {
+      if (parsed.id === "stripe" || parsed.id === "chartmogul" || parsed.id === "papermark" || parsed.id === "carta" || givesFiles(parsed) || givesFirms(parsed)) {
         expect(stream).toBeNull();
         expect(parsed.hooks.collect).toBeUndefined();
         continue;
@@ -407,10 +407,10 @@ describe("reads by month (CONNECTOR_MONTHS_ENABLED)", () => {
     expect(issues(m).join(" ")).toMatch(/collect\.by/);
   });
 
-  it("leaves every connector but Stripe reading exactly as before: no other stream groups by month", () => {
+  it("leaves every connector but Stripe and ChartMogul reading exactly as before: no other stream groups by month", () => {
     for (const raw of MANIFESTS) {
       const m = parseManifest(raw);
-      if (m.id === "stripe") continue;
+      if (m.id === "stripe" || m.id === "chartmogul") continue;
       for (const p of m.produces) {
         expect(p.liveBy, `${m.id} ${p.stream}`).not.toContain("month");
         expect(p.maxMonths, `${m.id} ${p.stream}`).toBeUndefined();

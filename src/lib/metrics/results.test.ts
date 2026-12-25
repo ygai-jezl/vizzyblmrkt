@@ -236,8 +236,8 @@ describe("the meanings", () => {
   it("hold the Raise kit's numbers, none with a family, so Work and the learning loops never offer them", () => {
     const own = ["waitlistPeople", "reachablePeople", "siteSignups", "activeProductUsers", "productUsers", "activationRate", "inviteSignupRate"];
     const money = ["mrr", "arr", "monthlyRevenue", "netBurn", "netProfit12m", "debtRepayments", "cashFlowForecast", "salesForecast"];
-    const typedOrConnected = [...money, "payingCustomers", "retainedShare", "grossMargin", "runwayMonths"];
-    expect(new Set([...own, ...typedOrConnected]).size).toBe(19);
+    const typedOrConnected = [...money, "payingCustomers", "customerChurn", "netRevenueRetention", "retainedShare", "grossMargin", "runwayMonths"];
+    expect(new Set([...own, ...typedOrConnected]).size).toBe(21);
     const all = MEANINGS as Record<string, Meaning>;
     for (const k of [...own, ...typedOrConnected]) {
       expect(all[k], k).toBeDefined();
@@ -250,9 +250,12 @@ describe("the meanings", () => {
     for (const k of capTable) expect([all[k]!.unit, all[k]!.family, all[k]!.better], k).toEqual(["money", undefined, undefined]);
     expect(Object.keys(all).filter((k) => all[k]!.unit === "money").sort()).toEqual([...money, ...capTable].sort());
     // Shares are 0 to 100, as a deck shows them.
-    for (const k of ["activationRate", "inviteSignupRate", "retainedShare", "grossMargin"]) expect([all[k]!.unit, all[k]!.definition.includes("from 0 to 100")], k).toEqual(["percent", true]);
+    for (const k of ["activationRate", "inviteSignupRate", "retainedShare", "grossMargin", "customerChurn"]) expect([all[k]!.unit, all[k]!.definition.includes("from 0 to 100")], k).toEqual(["percent", true]);
+    // Net retention is the one that can pass 100, and says so.
+    expect([all.netRevenueRetention!.unit, all.netRevenueRetention!.definition.includes("above 100 is more"), all.netRevenueRetention!.caveat]).toEqual(["percent", true, expect.stringContaining("it can pass 100")]);
     // Revenue read from a tool says so, and never names one.
-    for (const k of ["mrr", "monthlyRevenue", "payingCustomers"]) expect(all[k]!.source, k).toBe("from your payments tool, or typed by the brand");
+    const from = { mrr: "from your payments or subscriptions tool, or typed by the brand", payingCustomers: "from your payments or subscriptions tool, or typed by the brand", monthlyRevenue: "from your payments tool, or typed by the brand", arr: "from your subscriptions tool, or typed by the brand", customerChurn: "from your subscriptions tool", netRevenueRetention: "from your subscriptions tool" };
+    for (const [k, source] of Object.entries(from)) expect(all[k]!.source, k).toBe(source);
   });
 
   it("are written in house style", () => {

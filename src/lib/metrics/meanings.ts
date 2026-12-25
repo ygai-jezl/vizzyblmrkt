@@ -1148,7 +1148,7 @@ export const MEANINGS = {
     caveat: "YouGrow's estimate: people speak faster or slower.",
   },
   // The Raise kit's other numbers (src/lib/metrics/measures.ts): what YouGrow counts for a deck from
-  // its own records, and what a payments tool gives or the brand types. None names a family, so
+  // its own records, and what a payments or subscriptions tool gives or the brand types. None names a family, so
   // Work's measure picker and the learning loops don't offer them.
   waitlistPeople: {
     name: "People on your list",
@@ -1211,16 +1211,16 @@ export const MEANINGS = {
     definition: "What the brand's active subscriptions or retainers bring in each month, in one currency, as of one month.",
     grain: "one brand in one month",
     unit: "money",
-    source: "from your payments tool, or typed by the brand",
-    caveat: "From a payments tool it is the tool's own figure, from active and past due subscriptions, as of the last day read or, read by month, as of each month's end. A typed figure is the brand's own, with where it came from: YouGrow doesn't check it.",
+    source: "from your payments or subscriptions tool, or typed by the brand",
+    caveat: "From a tool it is the tool's own figure, from active and past due subscriptions, as of the last day read or, read by month, as of each month's end. A typed figure is the brand's own, with where it came from: YouGrow doesn't check it.",
   },
   arr: {
     name: "Annual recurring revenue",
-    definition: "Recurring revenue the brand has contracted for a year, in one currency, as it states it.",
-    grain: "one brand, as of one month",
+    definition: "What the brand's recurring revenue comes to over a year, in one currency: a subscriptions tool's own yearly figure, or what the brand has contracted for a year, as it states it.",
+    grain: "one brand, as of one day or one month's end",
     unit: "money",
-    source: "typed by the brand",
-    caveat: "Typed only. YouGrow never works it out as one month's recurring revenue times 12.",
+    source: "from your subscriptions tool, or typed by the brand",
+    caveat: "From a tool it is the tool's own figure, as of the last day read or, read by month, as of each month's end. YouGrow never works it out as one month's recurring revenue times 12. A typed figure is the brand's own.",
   },
   monthlyRevenue: {
     name: "Revenue by month",
@@ -1232,11 +1232,27 @@ export const MEANINGS = {
   },
   payingCustomers: {
     name: "Paying customers",
-    definition: "Different customers paying the brand as of the day it was read, or read by month as of each month's end: those with an active or past due paid subscription when a payments tool reads it (trials and free plans left out), or as the brand types it.",
+    definition: "Different customers paying the brand as of the day it was read, or read by month as of each month's end: those with an active or past due paid subscription, as the tool that reads it counts them, or as the brand types it.",
     grain: "one customer",
     unit: "count",
-    source: "from your payments tool, or typed by the brand",
-    caveat: "Counts customers, not people or teams: one company counts once however many of its people use it.",
+    source: "from your payments or subscriptions tool, or typed by the brand",
+    caveat: "Counts customers, not people or teams: one company counts once however many of its people use it. A payments tool leaves out trials and free plans; a subscriptions tool counts its own active customers.",
+  },
+  customerChurn: {
+    name: "Monthly customer churn",
+    definition: "Of the customers paying when a calendar month started, the share who stopped paying in that month, from 0 to 100.",
+    grain: "one brand in one calendar month",
+    unit: "percent",
+    source: "from your subscriptions tool",
+    caveat: "The tool's own figure, for finished months only. A month that started with no customers has none, and a deck shows it only for a month that started with at least 10.",
+  },
+  netRevenueRetention: {
+    name: "Net revenue retention",
+    definition: "Recurring revenue from existing customers at a month's end, as a share of what they paid 12 months before, with upgrades counted in and downgrades and lost customers counted out: 100 is the same as a year before, and above 100 is more.",
+    grain: "one brand over the 12 months to a month's end",
+    unit: "percent",
+    source: "from your subscriptions tool",
+    caveat: "The tool's own figure, and it can pass 100. What new customers first pay isn't in it. Left out where fewer than 10 customers were paying 12 months before.",
   },
   retainedShare: {
     name: "Still using it after 3 months",

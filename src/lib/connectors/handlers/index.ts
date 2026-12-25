@@ -1,3 +1,4 @@
+import { accountCheck, metrics } from "./chartmogul";
 import { collectDays as cloudflareCollect, zoneDaily, zoneProbe, zones } from "./cloudflare";
 import { collectDays as googleAnalyticsCollect, properties, propertyCheck, runReport } from "./googleAnalytics";
 import { aboutCheck } from "./googleDrive";
@@ -17,6 +18,7 @@ export const VERIFY_HOOKS: Readonly<Record<string, VerifyHook>> = {
   "searchConsole.siteCheck": siteCheck,
   "googleAnalytics.propertyCheck": propertyCheck,
   "googleDrive.aboutCheck": aboutCheck,
+  "chartmogul.accountCheck": accountCheck,
   [MCP_HOOKS.verify]: mcpVerify,
 };
 
@@ -24,6 +26,7 @@ export const LIVE_HOOKS: Readonly<Record<string, LiveHook>> = {
   "cloudflare.zoneDaily": zoneDaily,
   "searchConsole.searchAnalytics": searchAnalytics,
   "googleAnalytics.runReport": runReport,
+  "chartmogul.metrics": metrics,
   [MCP_HOOKS.live]: mcpLive,
 };
 

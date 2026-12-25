@@ -7,6 +7,7 @@ import { reviewAnchor } from "@/lib/review/ids";
 import { ApprovalQueue } from "../approvals/ApprovalQueue";
 import { DismissCheckButton } from "./DismissCheckButton";
 import { SuggestNotNow } from "./SuggestNotNow";
+import { TurnedDownNotNow } from "./TurnedDownNotNow";
 import { ApproveLanguagesButton } from "./ApproveLanguagesButton";
 import { MarkSeenButton } from "./MarkSeenButton";
 import { FollowUpButtons } from "../investors/FollowUpButtons";
@@ -99,7 +100,7 @@ export async function ReviewHub() {
                       key={item.id}
                       // Work's Log links to a draft's row here by this anchor (src/lib/review/ids.ts).
                       id={reviewAnchor(item.id)}
-                      className={`flex scroll-mt-16 items-center gap-3 rounded-lg border border-shell-line bg-shell-card px-4 py-3 target:ring-2 target:ring-sky-400${item.notNow || item.threeAlike || item.roomQuestion || item.roomThree ? " flex-wrap" : ""}`}
+                      className={`flex scroll-mt-16 items-center gap-3 rounded-lg border border-shell-line bg-shell-card px-4 py-3 target:ring-2 target:ring-sky-400${item.notNow || item.threeAlike || item.roomQuestion || item.roomThree || item.turnedDown ? " flex-wrap" : ""}`}
                     >
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-medium">{item.title}</p>
@@ -130,6 +131,9 @@ export async function ReviewHub() {
                               </p>
                             ))}
                           </>
+                        ) : item.turnedDown ? (
+                          // The count behind an email whose AI lines keep being turned down, in full.
+                          <p className="text-xs text-shell-muted text-pretty">{item.detail}</p>
                         ) : (
                           <p className="truncate text-xs text-shell-muted">{item.detail}</p>
                         )}
@@ -142,6 +146,7 @@ export async function ReviewHub() {
                       {item.threeAlike && ctx.role === "admin" ? <ThreeAlikeButtons id={item.threeAlike.id} rev={item.threeAlike.rev} next={item.threeAlike.next} /> : null}
                       {item.roomQuestion && ctx.role === "admin" ? <RoomQuestionButtons id={item.roomQuestion.id} /> : null}
                       {item.roomThree && ctx.role === "admin" ? <RoomThreeButtons id={item.roomThree.id} rev={item.roomThree.rev} questionId={item.roomThree.questionId} askedAt={item.roomThree.askedAt} /> : null}
+                      {item.turnedDown && ctx.role === "admin" ? <TurnedDownNotNow email={item.turnedDown} /> : null}
                       {item.approveLanguages && ctx.role === "admin" ? <ApproveLanguagesButton endpoint={item.approveLanguages.endpoint} revs={item.approveLanguages.revs} /> : null}
                       <Link
                         href={item.href}

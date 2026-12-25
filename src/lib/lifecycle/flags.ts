@@ -1,3 +1,5 @@
+import { isCountedOn } from "@/lib/loops/picks/flags";
+
 /**
  * Flags for connected-product lifecycle journeys. Pure + client-safe (no server
  * imports), so the sidebar (client) and the routes/pages (server) can share them.
@@ -29,6 +31,16 @@ export function lifecycleModeCeiling(): "test" | "shadow" | "live" {
 /** Server flag — per-person AI lines (prepared ahead, staff-approved). Off: standard emails only. */
 export function isLifecycleAiDraftsEnabled(): boolean {
   return process.env.LIFECYCLE_AI_DRAFTS_ENABLED === "true";
+}
+
+/**
+ * Server flag: Review asks about a journey email whose AI lines a team keeps turning down
+ * (LIFECYCLE_PICKS_LEARNING_ENABLED, Work task 54), counted from the answers picks keep, with no
+ * model. Needs journeys and AI lines on. Off: every email asks for its AI line as its setting says,
+ * and nothing asks about it.
+ */
+export function isLinesTurnedDownOn(): boolean {
+  return isLifecycleEnabled() && isLifecycleAiDraftsEnabled() && isCountedOn("LIFECYCLE_PICKS_LEARNING_ENABLED");
 }
 
 /** Server flag — Vizzy can draft and edit lifecycle journeys from the chat (drafts only). */

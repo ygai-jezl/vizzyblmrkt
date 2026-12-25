@@ -296,8 +296,6 @@ const PAGES_BY = "2027-06-16";
  * them with the edit loops yet (Work task 55): each line says what is missing first.
  */
 const EDITS_LATER = "2027-06-23";
-/** Places that keep what people pick beside what was suggested (Work task 54) and learn from it next: by reading the choices or by counting them. */
-const PICKS_NEXT = "2027-03-23";
 /** Places that keep what people pick and need more of it, or a rule's cut offs to move, before they can learn. */
 const PICKS_LATER = "2027-06-24";
 /** Outlines wait for the format test (Work task 72), which adds how each format did. */
@@ -349,9 +347,9 @@ export const LOOPS = {
   email_layout: gap("With drafts kept, a layout keeps its blocks until the email is approved, and the blocks your team kept, changed, moved, added or removed are counted, but the next layout does not follow them yet.", LATER),
   email_copy: own("broadcast", "Email assist reads the open and click rates of the launch's last five one off emails with a report before it writes, though invite wave copy reads none."),
   journeys: gap("With drafts kept, Generate's draft is kept beside the journey your team publishes, with each email part kept, changed, moved, removed or added, and counted kept or edited, but nothing learns from those changes yet.", LATER),
-  lifecycle_lines: gap(
-    "Each AI line in a journey is written for one person, so no learner may read its words, and with picks kept each journey email keeps only whether its lines were approved, edited, swapped for the standard version or skipped, which no learner reads yet.",
-    PICKS_NEXT,
+  lifecycle_lines: counted(
+    "LIFECYCLE_PICKS_LEARNING_ENABLED",
+    "Once your team swapped or skipped 8 of the last 10 AI lines for a journey email, Review asks an admin whether that email should have one, and no line is ever read.",
   ),
   translation: gap(
     "A person's save replaces the AI's translation, so nothing keeps what the AI wrote beside what was approved, and the edit loops have no pair to learn from until the AI's text is kept.",

@@ -28,6 +28,8 @@ export const REVIEW_IDS = {
   skills: "brand_skills:waiting",
   /** One row for every suggestion on the brand map. */
   brandMap: "brand_map",
+  /** A journey email whose AI lines the team keeps turning down, by the hash its answers are kept under: one row an email. */
+  turnedDown: (emailKey: string) => `lines:${emailKey}`,
   /** A product's newest learning run. */
   repo: (analysisId: string) => `repo:${analysisId}`,
   /** An agent action with its own Review row: a Work task suggestion, a person's fields, a fact. */

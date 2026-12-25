@@ -34,6 +34,8 @@ export const LOOP_SWITCHES = {
   IMAGE_PICKS_LEARNING_ENABLED: () => process.env.IMAGE_PICKS_LEARNING_ENABLED === "true",
   /** Notes taken out (Work task 54): a note a team took out of 2 articles rests until someone uses it again, counted from its own choices. */
   NOTES_REMOVED_REST_ENABLED: () => process.env.NOTES_REMOVED_REST_ENABLED === "true",
+  /** AI lines turned down (Work task 54): Review asks about a journey email whose AI lines a team keeps swapping or skipping, counted from its own answers. */
+  LIFECYCLE_PICKS_LEARNING_ENABLED: () => process.env.LIFECYCLE_PICKS_LEARNING_ENABLED === "true",
 } as const satisfies Record<string, () => boolean>;
 
 export type LoopSwitch = keyof typeof LOOP_SWITCHES;

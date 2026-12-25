@@ -20,6 +20,7 @@ import { renderText } from "@/lib/raise/docs/text";
 import { RAISE_DOC_ID, type RaiseDoc } from "@/lib/raise/docs/types";
 import { raiseFieldsOf } from "@/lib/raise/pipeline/fields";
 import { termsIn } from "@/lib/raise/updates/checks";
+import { canBeTheirFirm } from "./theirFirm";
 import { LINKEDIN_NOTE_MAX, linkedInProfileUrl } from "./links";
 import { isIntroLearningOn, isRaiseIntroKeepEnabled, isRaiseMessageHistoryEnabled } from "./flags";
 import { keepOffered, newDraftId } from "./kept";
@@ -101,6 +102,13 @@ async function fundLines(ctx: TenantContext, companyId: string, db?: FirestoreLi
     .filter((f) => f.label && f.value)
     .slice(0, L.fund)
     .map((f) => clip(`${f.label}: ${f.value}`, L.fundLine));
+}
+
+/** The fund's lines for someone linked to this company, or none when their Firm names another: they'd be about the firm they left. */
+async function theirFund(ctx: TenantContext, companyId: string, firm: string, deps: IntroDeps): Promise<string[]> {
+  const company = await forTenant(ctx, deps.db).companies.getById(companyId);
+  if (company && !canBeTheirFirm(firm, company)) return [];
+  return deps.fund ? deps.fund(ctx, companyId) : fundLines(ctx, companyId, deps.db);
 }
 
 /** The plain draft when the model can't write one, or its answer fails a check: facts only. */
@@ -278,12 +286,13 @@ export async function introRequest(ctx: TenantContext, raw: unknown, deps: Intro
   const now = deps.now?.() ?? new Date();
   const tenant = await (deps.loadTenant ?? getTenantById)(ctx.tenantId).catch(() => null);
   const companyId = str(person.companyId);
-  const fund = companyId ? await (deps.fund ?? ((c, id) => fundLines(c, id, deps.db)))(ctx, companyId).catch(() => []) : [];
+  const firm = text("raise.firm");
+  const fund = companyId ? await theirFund(ctx, companyId, firm, deps).catch(() => []) : [];
   const cover = doc?.current.slides.find((s) => s.section === "cover");
   const facts: IntroFacts = {
     brand: str(tenant?.tenantName) || "our company",
     firstName: clip(str(person.firstName), 40),
-    firm: text("raise.firm"),
+    firm,
     routeIn,
     fund,
     deckTitle: doc?.title ?? "",

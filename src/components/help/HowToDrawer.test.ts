@@ -106,6 +106,7 @@ describe("the How to drawer's help bodies", () => {
     articleLearning: "BLOG_EDITS_LEARNING_ENABLED",
     whatsNewLearning: "WHATS_NEW_LEARNING_ENABLED",
     workLearning: "WORK_DRAFT_LEARNING_ENABLED",
+    decisionLearning: "WORK_DECISION_LEARNING_ENABLED",
     angleLearning: "ANGLE_LEARNING_ENABLED",
     whatsNewPicksLearning: "WHATS_NEW_PICKS_LEARNING_ENABLED",
     kindLearning: "WORK_KIND_LEARNING_ENABLED",
@@ -129,13 +130,14 @@ describe("the How to drawer's help bodies", () => {
     expect(readFileSync(join(process.cwd(), "src/app/admin/layout.tsx"), "utf8")).toContain("learning={learningHelpProps()}");
   });
 
-  it("says on /help each place that learns by counting only while its own switch is on, on every page that names it", async () => {
+  it("says on /help each place that learns by counting, or from decisions, only while its own switch is on, on every page that names it", async () => {
     const { HELP_BODIES } = await import("./bodies");
     const pages: Record<string, Array<keyof typeof HELP_BODIES>> = {
       kindLearning: ["what-yougrow-learned", "work"],
       imagePicks: ["what-yougrow-learned", "your-brand"],
       notesRemovedRest: ["what-yougrow-learned", "your-brand", "write-and-schedule"],
       linesTurnedDown: ["what-yougrow-learned", "review-and-approvals", "onboarding-journeys"],
+      decisionLearning: ["what-yougrow-learned", "work"],
     };
     // As /help draws them: told nothing, each reads its switches.
     const page = (slug: string, props: Record<string, boolean> = {}) => renderToStaticMarkup(createElement(HELP_BODIES[slug] as ComponentType<HelpBodyProps>, props as HelpBodyProps));
@@ -160,10 +162,11 @@ describe("the How to drawer's help bodies", () => {
     expect(drawerBodyProps(null)).toMatchObject(all(false));
     const told = drawerBodyProps({ loops: true, learning: all(true) } as never);
     expect(told).toMatchObject(all(true));
+    for (const prop of Object.keys(all(true))) expect(drawerBodyProps({ loops: true, learning: { ...all(true), [prop]: false } } as never), prop).toMatchObject({ ...all(true), [prop]: false });
     const Learned = (await import("./pages/what-yougrow-learned")).default as ComponentType<HelpBodyProps>;
     const Review = (await import("./pages/review-and-approvals")).default as ComponentType<HelpBodyProps>;
     const page = renderToStaticMarkup(createElement(Learned, told));
-    for (const id of ["intros", "articles", "whats-new", "work", "angles", "whats-new-ticks", "picks-counted", "drafts-kept", "picks-kept"]) expect(page, id).toContain(`id="${id}"`);
+    for (const id of ["intros", "articles", "whats-new", "work", "work-decisions", "angles", "whats-new-ticks", "picks-counted", "drafts-kept", "picks-kept"]) expect(page, id).toContain(`id="${id}"`);
     expect(renderToStaticMarkup(createElement(Review, told))).toContain(TURNED_DOWN_WORDS.section);
     const off = drawerBodyProps({ loops: true } as never);
     expect(renderToStaticMarkup(createElement(Learned, off))).not.toContain('id="picks-counted"');

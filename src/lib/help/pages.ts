@@ -60,6 +60,8 @@ export interface LearningHelpProps {
   whatsNewLearning?: boolean;
   /** Vizzy learns from the Work drafts a team changes (isWorkDraftLearningOn()). */
   workLearning?: boolean;
+  /** Vizzy learns from the decisions it drafted where a team chose another option (isWorkDecisionLearningOn()). */
+  decisionLearning?: boolean;
   /** Vizzy learns from the angles a team turns down or changes (isAngleLearningOn()). */
   angleLearning?: boolean;
   /** Vizzy learns from the pull requests a team ticks (isWhatsNewPicksLearningOn()). */

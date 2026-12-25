@@ -258,6 +258,14 @@ describe("a closed week, every block of screen 6", () => {
     expect(image!.plans.find((p) => p.label === "Free")!.cells.some((c) => c.tone === "amber")).toBe(false);
   });
 
+  it("names the three things Vizzy's chat line learns from, beside its label", async () => {
+    vi.stubEnv("WORK_DECISION_LEARNING_ENABLED", "true");
+    const fake = new FakeFirestore();
+    seedWeek(fake, W, copy());
+    const chat = dataOf(await open(fake)).stages.find((s) => s.label === kindLabel("vizzy_chat"));
+    expect(chat).toMatchObject({ note: "Work task suggestions, Log notes and decisions" });
+  });
+
   it("groups the other lines: By counting, Own, Gap, None and Fleet only, each line with its Declared and Stamped", async () => {
     const fake = new FakeFirestore();
     seedWeek(fake, W, copy());

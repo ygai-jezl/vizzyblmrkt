@@ -14,8 +14,10 @@ import { WHATS_NEW_PICKS_VIZZY_NOTE } from "./editLoops/whatsNewPicksWords";
 import { WHATS_NEW_VIZZY_NOTE } from "./editLoops/whatsNewWords";
 import { isWhatsNewLearningOn, isWhatsNewPicksLearningOn } from "@/lib/whatsNew/flags";
 import { WORK_EDIT_LOOP } from "./editLoops/work";
+import { WORK_DECISION_LOOP } from "./editLoops/workDecision";
+import { WORK_DECISION_VIZZY_NOTE } from "./editLoops/workDecisionWords";
 import { WORK_VIZZY_NOTE } from "./editLoops/workWords";
-import { isWorkDraftLearningOn } from "@/lib/work/flags";
+import { isWorkDecisionLearningOn, isWorkDraftLearningOn } from "@/lib/work/flags";
 import { isCanvasAuthConfigured, tenantContextFromCanvasToken, verifyCanvasContext } from "@/lib/canvas/auth";
 import { meaningsOf, numberKeys } from "@/lib/metrics/meanings";
 import { isRateLimited, type TenantContext } from "@/lib/tenant";
@@ -608,6 +610,8 @@ export async function agentLearning(ctx: TenantContext, q: LearningQuery = {}, d
     ...(isAngleLearningOn() ? { angleRules: await editLearnedView(ctx, ANGLE_LOOP, { db: deps.db, now }).then((v) => editRulesForVizzy(v, ANGLE_VIZZY_NOTE)).catch(() => null) } : {}),
     // Work draft learning (Work task 55): the rules Vizzy's Work suggestions and Log notes use, in words.
     ...(isWorkDraftLearningOn() ? { workRules: await editLearnedView(ctx, WORK_EDIT_LOOP, { db: deps.db, now }).then((v) => editRulesForVizzy(v, WORK_VIZZY_NOTE)).catch(() => null) } : {}),
+    // Decision learning (Work task 54): the rules Vizzy picks an option with in a Work decision, in words.
+    ...(isWorkDecisionLearningOn() ? { workDecisionRules: await editLearnedView(ctx, WORK_DECISION_LOOP, { db: deps.db, now }).then((v) => editRulesForVizzy(v, WORK_DECISION_VIZZY_NOTE)).catch(() => null) } : {}),
   };
   return { status: 200, body: { ...body, meanings: meaningsOf(numberKeys(body)) } };
 }

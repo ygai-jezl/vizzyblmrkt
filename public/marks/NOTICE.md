@@ -8,6 +8,8 @@ Every file under `public/marks/` is a logo, icon or button that belongs to anoth
 - Stripe and the Stripe logo belong to Stripe, Inc.
 - Papermark and its mark belong to Papermark.
 - Carta and its mark belong to Carta.
+- Fund Momentum and its mark belong to Fund Momentum.
+- ChartMogul and its mark belong to ChartMogul.
 
 The Accounts tab (Settings › Connections › Accounts) also draws the GitHub, GitLab, LinkedIn and X marks, from the Simple Icons paths in `src/components/site/BrandIcons.tsx`. They belong to GitHub, Inc., GitLab Inc., LinkedIn Corporation and X Corp.
 
@@ -33,7 +35,7 @@ Every connector shows its owner's own mark, and `src/lib/connectors/marks.test.t
 
 ## Files
 
-Downloaded from the owners' own servers, on 22 Nov 2026 but for the Vizzybl icon, on 27 Nov 2026, the Stripe icon, on 3 Dec 2026, the Google Drive icon, on 13 Dec 2026, the Papermark icon, on 15 Dec 2026, the Carta icon, on 16 Dec 2026, and the Fund Momentum icon, on 24 Dec 2026. `src/lib/connectors/marks.test.ts` checks every file here is listed, unchanged (by its SHA-256), safe to serve, and downloaded from an https address of its owner's.
+Downloaded from the owners' own servers, on 22 Nov 2026 but for the Vizzybl icon, on 27 Nov 2026, the Stripe icon, on 3 Dec 2026, the Google Drive icon, on 13 Dec 2026, the Papermark icon, on 15 Dec 2026, the Carta icon, on 16 Dec 2026, the Fund Momentum icon, on 24 Dec 2026, and the ChartMogul icon, on 25 Dec 2026. `src/lib/connectors/marks.test.ts` checks every file here is listed, unchanged (by its SHA-256), safe to serve, and downloaded from an https address of its owner's.
 
 | File | What | Owner | Source | SHA-256 |
 | --- | --- | --- | --- | --- |
@@ -48,6 +50,7 @@ Downloaded from the owners' own servers, on 22 Nov 2026 but for the Vizzybl icon
 | `connectors/papermark/icon.svg` | Papermark's icon, the one its own site names in its pages (`<link rel="icon">`), unchanged | Papermark | https://www.papermark.com/favicon.svg | `cd6ab768ee1f1dffea040c5cff4360000d7bc78aabd2dfdf8830473d61422b69` |
 | `connectors/carta/icon.svg` | Carta's icon, served at carta.com/favicon.svg, with a viewBox added so it scales, otherwise unchanged | Carta | https://carta.com/favicon.svg | `972c3c217019f3230de09bd674595fa48f2962b23464c9503dc4b10eeab25e6b` |
 | `connectors/fund-momentum/icon.svg` | Fund Momentum's icon, the one its own site names in its pages (`<link rel="icon">`), unchanged | Fund Momentum | https://fundmomentum.vc/_cdn/static/0639fbce-d7dc-481d-a61a-bd0625f23183-fm-mark-v2.svg | `dc4bce2079fedeccdbf80d2965798c72f63a07372f7c301929d6b564c64e8e68` |
+| `connectors/chartmogul/icon.svg` | ChartMogul's icon, the one its own site names in its pages (`<link rel="icon">`), unchanged | ChartMogul | https://chartmogul.com/-/brand/icon-blue.svg | `15e981f5b6aadecd9afe34e4b8d18bd415a70d09acaea473b3b7f9e2b6b259f1` |
 | `google/signin-light.png` | Sign in with Google button, light theme, pill, 3x ("Android + Web/PNG @3x/Light" in the zip) | Google LLC | https://developers.google.com/static/identity/images/signin-assets.zip | `1785e04475553fcec1b63524af33ebfde36ff422008c371589a014c03bf224a4` |
 | `google/signin-dark.png` | Sign in with Google button, dark theme, pill, 3x ("Android + Web/PNG @3x/Dark" in the zip) | Google LLC | https://developers.google.com/static/identity/images/signin-assets.zip | `c2170246da7db96313062aba5e8e39b15431b2e2fd202c563a81c498f8b2b1f8` |
 

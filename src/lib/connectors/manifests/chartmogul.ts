@@ -42,8 +42,8 @@ export const chartmogulManifest: ConnectorManifestInput = {
   schema: 1,
   id: "chartmogul",
   name: "ChartMogul",
-  // Its own icon goes in public/marks once the owner of this copy's code has the file: three tests stay red until then.
   initials: "CM",
+  icon: { light: "/marks/connectors/chartmogul/icon.svg", owner: "ChartMogul" },
   home: "https://app.chartmogul.com/",
   summary: "Recurring revenue and paying customers, with churn and net retention by month, read when a deck or Vizzy asks.",
   // Nothing here has met a real account yet: the first brand that connects one confirms the numbers,

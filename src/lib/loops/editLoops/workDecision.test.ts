@@ -7,8 +7,8 @@ const reads = vi.hoisted(() => ({
   })),
 }));
 vi.mock("@/lib/brandMap/store", () => ({ readBrandMap: reads.brandMap }));
-const team = vi.hoisted(() => ({ now: vi.fn(async (): Promise<unknown> => ({ names: { uid_nina: "Nina Rossi", uid_sam: "Sam Rivera" }, onTeam: new Set(["uid_nina", "uid_sam"]) })) }));
-vi.mock("@/lib/team/names", async (real) => ({ ...(await real<typeof import("@/lib/team/names")>()), teamMembersNow: team.now }));
+const team = vi.hoisted(() => ({ names: vi.fn(async (): Promise<string[] | null> => ["Nina Rossi", "Sam Rivera"]) }));
+vi.mock("@/lib/team/names", async (real) => ({ ...(await real<typeof import("@/lib/team/names")>()), namesToHide: team.names }));
 
 import { getPatternVersion } from "@/lib/tenant/patternVersions";
 import { loopDayId, mergeLoopDay, readBrandPointers } from "@/lib/tenant/loops";
@@ -99,7 +99,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   reads.brandMap.mockClear();
-  team.now.mockClear();
+  team.names.mockClear();
 });
 
 describe("the Work decision loop", () => {
@@ -327,7 +327,7 @@ describe("the Work decision loop", () => {
     expect(await WORK_DECISION_LOOP.readEvidence(ctx, "work_task", [a.id, b.id], db)).toEqual({ code: "evidence" });
     expect(await WORK_DECISION_LOOP.readEvidence(fernhill, SCOPE, [a.id, b.id], db)).toEqual({ code: "evidence" });
     // A read that fails throws, so the learner tries again instead of remembering a refusal.
-    team.now.mockResolvedValueOnce(null);
+    team.names.mockResolvedValueOnce(null);
     await expect(WORK_DECISION_LOOP.readEvidence(ctx, SCOPE, [a.id, b.id], db)).rejects.toThrow("team_names_unread");
   });
 

@@ -1,5 +1,5 @@
 import { sectionChanges } from "@/lib/content/editMeasures";
-import { ADDRESSES, emptyNameSet, foldText, HANDLE, holdsNamed, holdsNameRun, isPlainWord, LINK, markNamed, nameParts, namedWords, SPELLED_EMAIL, type NameSet } from "@/lib/raise/said/introNames";
+import { ADDRESSES, emptyNameSet, foldText, HANDLE, holdsNamed, holdsNameRun, joinNameSets, LINK, markNamed, nameParts, namedWords, personNames, SPELLED_EMAIL, type NameSet } from "@/lib/raise/said/introNames";
 import { FIGURE, PHONE } from "@/lib/raise/said/introPairs";
 import { LOOP_RULES } from "../registry";
 import { ARTICLE_FACTS } from "./facts";
@@ -88,13 +88,14 @@ export function changedPassages(original: string, final: string): ArticlePassage
 export interface ArticleNames {
   /** Words and phrases the articles write as names: shown as [name], never in a learning, except inside one of the brand's own phrases. */
   named: NameSet;
-  /** The articles' authors, each name and its parts: shown as [person], never in a learning, except inside one of the brand's own phrases. */
-  people: RegExp | null;
+  /** The articles' authors, or the team, each by their name and its parts (personNames): shown as [person], never in a learning, except inside one of the brand's own phrases. */
+  people: NameSet;
   /** The brand's own names and phrases as written, longest first: they stay whole, and a learning may hold them. */
   own: string[];
 }
 
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** A phrase as a pattern, its apostrophes straight or curly. */
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/['’]/g, "['’]");
 const wordRe = (alternatives: readonly string[]) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${alternatives.map(escape).join("|")})(?![\\p{L}\\p{N}])`, "giu");
 
 /**
@@ -143,14 +144,7 @@ export function articleNames(texts: readonly string[], brandTerms: readonly stri
     for (const f of read((t) => asOneWord(t, own))) written.add(f);
     for (const f of nameParts(BRAND_WORD)) written.delete(f);
   }
-  const parts = authors.flatMap((a) => {
-    const whole = a.trim();
-    if (!whole) return [];
-    const rest = nameParts(whole).filter((f) => f.length >= 2 && !isPlainWord(f));
-    return [whole, ...rest];
-  });
-  const people = parts.length ? wordRe([...new Set(parts)].sort((a, b) => b.length - a.length)) : null;
-  return { named: { ...emptyNameSet(), cap: written }, people, own };
+  return { named: { ...emptyNameSet(), cap: written }, people: joinNameSets(...authors.map(personNames)), own };
 }
 
 /** The text with each of the brand's own phrases set aside, and a way to put them back in order. */
@@ -170,6 +164,9 @@ function setAside(text: string, own: readonly string[]): { text: string; back: (
   };
 }
 
+/** The parts of one name, each marked: beside each other, or joined by a hyphen. Two people with a dash between them stay two ("Nina - Sam is away"). */
+const MARKED_TOGETHER = /\[person\](?:(?:[ \t]+|-)\[person\])+/g;
+
 /**
  * A passage as the model sees it: every address, link, handle, phone number and figure out, then
  * the authors as [person], then every other name the articles write as [name]. The brand's own names
@@ -179,7 +176,7 @@ export function cleanArticleText(text: string, names: ArticleNames): string {
   const bare = ADDRESSES(text.replaceAll(KEPT, " ")).replace(SPELLED_EMAIL, "[email]").replace(LINK, "[link]").replace(HANDLE, "[handle]");
   const facts = bare.replace(PHONE, "[phone]").replace(FIGURE, "[figure]");
   const aside = setAside(facts, names.own);
-  const unpeopled = names.people ? aside.text.replace(names.people, "[person]") : aside.text;
+  const unpeopled = markNamed(aside.text, names.people, "[person]").replace(MARKED_TOGETHER, "[person]");
   return aside.back(markNamed(unpeopled, names.named));
 }
 
@@ -214,14 +211,13 @@ export function cleanLine(text: string, names: ArticleNames, max: number): strin
  * leaves such a learning out; the one writer refuses it.
  */
 export function articleNamesSomeone(text: string, names: ArticleNames): boolean {
-  // The brand's own phrases go first, whole: a word of one counts as a name anywhere else.
+  return holdsOneOf(text, names) || holdsNameRun(withoutOwn(text, names.own));
+}
+
+/** Whether a learning holds one of these names. The brand's own phrases go first, whole: a word of one counts as a name anywhere else. */
+function holdsOneOf(text: string, names: ArticleNames): boolean {
   const bare = withoutOwn(text, names.own);
-  if (names.people) {
-    names.people.lastIndex = 0;
-    if (names.people.test(bare)) return true;
-  }
-  if (holdsNamed(bare, names.named, { rule: true })) return true;
-  return holdsNameRun(bare);
+  return holdsNamed(bare, names.people, { rule: true }) || holdsNamed(bare, names.named, { rule: true });
 }
 
 /**

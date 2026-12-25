@@ -115,6 +115,24 @@ describe("cleanArticleText", () => {
     }
   });
 
+  it("keeps the brand's own phrase whichever way its apostrophe is written", () => {
+    for (const [mapped, typed] of [["Nina's Bakery", "Nina’s Bakery"], ["Nina’s Bakery", "Nina's Bakery"]] as const) {
+      const n = articleNames([], [mapped], ["Nina Rossi"]);
+      expect(cleanArticleText(`Say ${typed}, as Nina does.`, n)).toBe(`Say ${typed}, as [person] does.`);
+      expect(articleNamesSomeone(`Say ${typed} in full`, n)).toBe(false);
+    }
+  });
+
+  it("takes an author out whatever accents and apostrophes a text writes them with, and keeps a word one is called too", () => {
+    const n = articleNames([], [], ["José García", "Siobhan O'Brien", "Will Ode"]);
+    expect(cleanArticleText("José knows. Ask Jose Garcia, or JOSÉ. O’Brien's note, siobhan o'brien said.", n)).toBe("[person] knows. Ask [person], or [person]. [person]'s note, [person] said.");
+    expect(cleanArticleText("Will said it will work, and Will Ode agrees.", n)).toBe("[person] said it will work, and [person] agrees.");
+    // The parts of a name are one person, and two people with a dash between them are two.
+    expect(cleanArticleText("Will - Siobhan is away. Ask Siobhan-Ode.", n)).toBe("[person] - [person] is away. Ask [person].");
+    for (const named of ["José opens it.", "Quote O’Brien first.", "Will goes first."]) expect(articleNamesSomeone(named, n), named).toBe(true);
+    expect(articleNamesSomeone("Say what it will cost.", n)).toBe(false);
+  });
+
   it("knows a word written in lower case elsewhere in the article is no name", () => {
     expect(cleanArticleText("Clinic owners know it.", names())).toBe("Clinic owners know it.");
   });

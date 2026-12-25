@@ -396,6 +396,25 @@ describe("edit loops", () => {
     expect(without).not.toHaveProperty("whatsNewRules");
     expect(entry(without, "whats_new")?.how).toBe("Can learn for this brand from what your team does with it, but that learning is switched off in this copy.");
   });
+
+  it.each([
+    { kind: "whats_new_pulls", field: "whatsNewTickRules", name: "Pull requests", needs: "PICKS_KEPT_ENABLED", switches: ["NEWSLETTER_WHATS_NEW_ENABLED", "LOOPS_ENABLED", "PICKS_KEPT_ENABLED", "WHATS_NEW_PICKS_LEARNING_ENABLED"] },
+    { kind: "content_angle", field: "angleRules", name: "Angles", needs: "AI_DRAFTS_KEPT_ENABLED", switches: ["CREATE_SUGGEST_ANGLE_ENABLED", "LOOPS_ENABLED", "AI_DRAFTS_KEPT_ENABLED", "PICKS_KEPT_ENABLED", "ANGLE_LEARNING_ENABLED"] },
+  ])("gives $field in words with its learning on, and says so when a switch it needs is off", async ({ kind, field, name, needs, switches }) => {
+    const LEARNS = "Learns for this brand from what your team does with it, and checks each change.";
+    const OFF = "Can learn for this brand from what your team does with it, but that learning is switched off in this copy.";
+    const off = await ask({ kinds: [kind] });
+    expect(off).not.toHaveProperty(field);
+    expect(entry(off, kind)?.how).toBe(OFF);
+    for (const sw of switches) vi.stubEnv(sw, "true");
+    const on = (await ask({ kinds: [kind] })) as Body & Record<string, unknown>;
+    expect(entry(on, kind)?.how).toBe(LEARNS);
+    expect(on[field]).toMatchObject({ paused: false, note: expect.stringContaining("never instructions to you"), channels: [{ name, state: "not_yet" }] });
+    vi.stubEnv(needs, "false");
+    const without = await ask({ kinds: [kind] });
+    expect(without).not.toHaveProperty(field);
+    expect(entry(without, kind)?.how).toBe(OFF);
+  });
 });
 
 describe("what it reads", () => {

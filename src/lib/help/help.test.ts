@@ -92,7 +92,9 @@ import { PUBLIC_LIST } from "@/lib/crm/paste/publicLists";
 import { boardStageHint, COMPANY_REMOVE, PASTE_MESSAGES, ROW_REASONS } from "@/lib/crm/paste/words";
 import { REVIEW_ORDER, REVIEW_SECTIONS } from "@/lib/review/summary";
 import { LOOP_RULES } from "@/lib/loops/registry";
+import { ANGLE_CARD_TITLE, ANGLE_KEEP } from "@/lib/loops/editLoops/angleWords";
 import { ARTICLE_CARD_TITLE, ARTICLE_KEEP } from "@/lib/loops/editLoops/articleWords";
+import { WHATS_NEW_PICKS_CARD_TITLE, WHATS_NEW_PICKS_KEEP } from "@/lib/loops/editLoops/whatsNewPicksWords";
 import { WHATS_NEW_CARD_TITLE, WHATS_NEW_KEEP } from "@/lib/loops/editLoops/whatsNewWords";
 import { WORK_CARD_TITLE, WORK_KEEP } from "@/lib/loops/editLoops/workWords";
 import { RETRO_HELP_HREF } from "@/lib/loops/retro/words";
@@ -2350,6 +2352,90 @@ describe("What's new lines you change (WHATS_NEW_LEARNING_ENABLED)", () => {
       expect(on).toContain("It looks for nothing in particular");
       plain(on);
       expect(md("what-yougrow-learned", { ...layout, whatsNewLearning: false })).not.toContain("What's new lines you change");
+    }
+  });
+});
+
+describe("Choices that teach (Work task 54)", () => {
+  const md = (slug: string, props: Record<string, boolean>) => docToMarkdown(HELP_BODIES[slug]!(props as HelpBodyProps), "https://app.example.com");
+  const section = (text: string, heading: string) => {
+    const from = text.indexOf(`## ${heading}`);
+    if (from === -1) return "";
+    const next = text.indexOf("\n## ", from + 3);
+    return text.slice(from, next === -1 ? undefined : next);
+  };
+  const plain = (text: string) => {
+    for (const line of text.split("\n")) {
+      expect(dashesIn(line), line).toEqual([]);
+      expect(aiTellsIn(line), line).toEqual([]);
+    }
+  };
+  const LAYOUTS = [{ loops: true, imageVersions: true }, { loops: true, imageVersions: false }];
+
+  it("says on What's new from pull requests what ticks teach, what a rule never does and where the card is, only with the switch on", () => {
+    const on = section(md("whats-new-from-pull-requests", { whatsNewPicksLearning: true }), WHATS_NEW_PICKS_CARD_TITLE);
+    expect(on).toContain("Nobody gives it a list of things to look for");
+    expect(on).toContain(`at least ${LOOP_RULES.learningPairs} drafts`);
+    expect(on).toContain(`${LOOP_RULES.editsFloor.pairs} approved drafts whose ticks you changed, from ${LOOP_RULES.editsFloor.days} different days`);
+    // Each pull request a rule chose says so, in the screen's own words.
+    expect(on).toContain(`"${WHATS_NEW_WORDS.reasons.learned_out}" or "${WHATS_NEW_WORDS.reasons.learned_in}"`);
+    expect(on).toContain("Your own ticks always win");
+    expect(on).toContain("never writes about a pull request that says it ships turned off");
+    expect(on).toContain("the names on your brand map stay");
+    expect(on).toContain("/admin/products");
+    expect(on).toContain(WHATS_NEW_PICKS_KEEP);
+    plain(on);
+    expect(md("whats-new-from-pull-requests", { whatsNewLearning: true, whatsNewPicksLearning: false })).not.toContain(WHATS_NEW_PICKS_CARD_TITLE);
+  });
+
+  it("says on Write and schedule what angles teach, what teaches nothing and where the card is, only with the switch on", () => {
+    const on = section(md("write-and-schedule", { angleLearning: true }), ANGLE_CARD_TITLE);
+    expect(on).toContain("Nobody gives it a list of things to look for");
+    expect(on).toContain(`at least ${LOOP_RULES.learningPairs} workflows`);
+    expect(on).toContain("as written or with a word or two changed, teaches nothing");
+    expect(on).toContain("closes without building the workflow");
+    expect(on).toContain("The names on your brand map stay");
+    expect(on).toContain("/admin/brand-kit/voice#learned-angles");
+    expect(on).toContain(ANGLE_KEEP);
+    plain(on);
+    expect(md("write-and-schedule", { angleLearning: false })).not.toContain(ANGLE_CARD_TITLE);
+  });
+
+  it("points to both from What YouGrow learned, in both layouts, only with each switch on, at sections that are there", async () => {
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const html = (slug: string, props: Record<string, boolean>) => renderToStaticMarkup(HELP_BODIES[slug]!(props as HelpBodyProps) as never);
+    expect(html("whats-new-from-pull-requests", { whatsNewPicksLearning: true })).toContain('id="learned-whats-new-ticks"');
+    expect(html("write-and-schedule", { angleLearning: true })).toContain('id="learned-angles"');
+    for (const layout of LAYOUTS) {
+      const linked = html("what-yougrow-learned", { ...layout, whatsNewPicksLearning: true, angleLearning: true });
+      for (const href of ["/help/whats-new-from-pull-requests#learned-whats-new-ticks", "/help/write-and-schedule#learned-angles"]) expect(linked, JSON.stringify(layout)).toContain(`href="${href}"`);
+      const ticks = section(md("what-yougrow-learned", { ...layout, whatsNewPicksLearning: true }), "Pull requests you tick");
+      const angles = section(md("what-yougrow-learned", { ...layout, angleLearning: true }), "Angles you turn down or change");
+      for (const text of [ticks, angles]) {
+        expect(text, JSON.stringify(layout)).toContain("It looks for nothing in particular");
+        plain(text);
+      }
+      const off = md("what-yougrow-learned", { ...layout, whatsNewPicksLearning: false, angleLearning: false });
+      expect(off).not.toContain("Pull requests you tick");
+      expect(off).not.toContain("Angles you turn down or change");
+    }
+  });
+
+  it("says which kept choices and drafts teach something, and that the rest teach nothing yet", () => {
+    for (const layout of LAYOUTS) {
+      const kept = (props: Record<string, boolean>) => {
+        const page = md("what-yougrow-learned", { ...layout, draftsKept: true, picksKept: true, angleLearning: false, whatsNewPicksLearning: false, ...props });
+        return { drafts: section(page, "Drafts your team changes"), picks: section(page, "What your team picks") };
+      };
+      expect(kept({}).drafts).toContain("Nothing learns from the changes yet.");
+      expect(kept({}).picks).toContain("Nothing learns from these choices yet.");
+      const both = kept({ angleLearning: true, whatsNewPicksLearning: true });
+      expect(both.drafts).toContain("It learns from the angles your team turns down or changes, as above. Nothing learns from the other changes yet.");
+      expect(both.picks).toContain("Vizzy learns from the pull requests your team ticks and the angles it turns down or changes, as above. Nothing learns from the other choices yet.");
+      const ticks = kept({ whatsNewPicksLearning: true });
+      expect(ticks.drafts).toContain("Nothing learns from the changes yet.");
+      expect(ticks.picks).toContain("Vizzy learns from the pull requests your team ticks, as above. Nothing learns from the other choices yet.");
+      for (const text of [both.drafts, both.picks, ticks.picks]) plain(text);
     }
   });
 });

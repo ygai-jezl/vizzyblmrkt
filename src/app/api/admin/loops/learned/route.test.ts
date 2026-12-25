@@ -161,3 +161,44 @@ describe("the Work loop (WORK_DRAFT_LEARNING_ENABLED)", () => {
     expect((await post({ op: "undo", scope: "whats_new.line" }, { loop: "work" })).status).toBe(400);
   });
 });
+
+describe("the loops that read choices (Work task 54)", () => {
+  const LOOPS = [
+    { loop: "whats_new_pulls", kind: "whats_new_pulls", scope: "whats_new.pulls", switches: ["NEWSLETTER_WHATS_NEW_ENABLED", "LOOPS_ENABLED", "PICKS_KEPT_ENABLED", "WHATS_NEW_PICKS_LEARNING_ENABLED"] },
+    { loop: "angle", kind: "content_angle", scope: "content_angle", switches: ["CREATE_SUGGEST_ANGLE_ENABLED", "LOOPS_ENABLED", "AI_DRAFTS_KEPT_ENABLED", "PICKS_KEPT_ENABLED", "ANGLE_LEARNING_ENABLED"] },
+  ];
+
+  it.each(LOOPS)("$loop gives its card and runs its actions on its own scope, only with every switch it needs on", async ({ loop, kind, scope, switches }) => {
+    const mine = expect.objectContaining({ loop, kind });
+    for (const missing of [...switches]) {
+      for (const sw of switches) vi.stubEnv(sw, sw === missing ? "false" : "true");
+      expect((await get(loop)).status, `without ${missing}`).toBe(404);
+      expect((await post({ op: "undo", scope }, { loop })).status, `without ${missing}`).toBe(404);
+    }
+    expect(views.editLearnedView).not.toHaveBeenCalled();
+    expect(actions.undoEditRules).not.toHaveBeenCalled();
+    for (const sw of switches) vi.stubEnv(sw, "true");
+    expect((await get(loop)).status).toBe(200);
+    expect(views.editLearnedView).toHaveBeenCalledWith(admin, mine);
+    await post({ op: "undo", scope }, { loop });
+    expect(actions.undoEditRules).toHaveBeenCalledWith(admin, mine, scope);
+    await post({ op: "edit", scope, rules: ["Start where the work happens."] }, { loop });
+    expect(actions.editEditRules).toHaveBeenCalledWith(admin, mine, scope, { rules: ["Start where the work happens."] });
+    await post({ op: "forget", scope }, { loop });
+    expect(actions.forgetEditRules).toHaveBeenCalledWith(admin, mine, scope);
+    await post({ op: "resume" }, { loop });
+    expect(actions.setEditLearningPaused).toHaveBeenCalledWith(admin, mine, false);
+    // Another loop's scope is refused, and a member changes nothing.
+    expect((await post({ op: "undo", scope: "article" }, { loop })).status).toBe(400);
+    session.getAdminContext.mockResolvedValue(member);
+    expect((await post({ op: "forget", scope }, { loop })).status).toBe(403);
+    expect(actions.forgetEditRules).toHaveBeenCalledTimes(1);
+  });
+
+  it("never lets What's new's two loops act on each other's rules", async () => {
+    for (const sw of ["NEWSLETTER_WHATS_NEW_ENABLED", "LOOPS_ENABLED", "PICKS_KEPT_ENABLED", "WHATS_NEW_LEARNING_ENABLED", "WHATS_NEW_PICKS_LEARNING_ENABLED"]) vi.stubEnv(sw, "true");
+    expect((await post({ op: "forget", scope: "whats_new.line" }, { loop: "whats_new_pulls" })).status).toBe(400);
+    expect((await post({ op: "forget", scope: "whats_new.pulls" }, { loop: "whats_new" })).status).toBe(400);
+    expect(actions.forgetEditRules).not.toHaveBeenCalled();
+  });
+});

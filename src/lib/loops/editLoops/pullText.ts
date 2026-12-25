@@ -76,7 +76,7 @@ export const withoutJoined = (text: string, which: "all" | "lower"): string =>
   text.replace(/\S+/gu, (t) => (JOINT.test(t) && (which === "all" || t === t.toLowerCase()) ? (/[.!?:;]*$/u.exec(t)?.[0] ?? "") : t));
 
 /** Whether a word starts with a capital. One in a script without capitals doesn't. */
-const hasCapital = (w: string) => w.charAt(0) !== w.charAt(0).toLowerCase();
+export const hasCapital = (w: string): boolean => w.charAt(0) !== w.charAt(0).toLowerCase();
 
 /** Whether a title has a capital on each of its longer words, so none of them says it is a name. */
 function inTitleCase(title: string): boolean {

@@ -177,10 +177,11 @@ describe("the Work decision loop", () => {
   });
 
   it("shows why as it was typed, with the names Vizzy wrote out of it in any case and its plain words in", async () => {
-    await overruled(1, { question: "Who do we call first?", options: ["Okafor Dental", "Daniel Mensah", "Nobody yet"], recommended: "a", reason: "Okafor Dental asked last week." }, "b", "Price matters more. We know daniel mensah pays on time, billboards or not.");
+    await overruled(1, { question: "Who do we call first?", options: ["Okafor Dental", "Daniel Mensah", "Nobody yet"], recommended: "a", reason: "Okafor Dental asked last week." }, "b", "Price matters more. We know daniel mensah pays on time, billboards or not, and our printer Tom Adeyemi agrees.");
     const p = await prepared();
-    expect(p.shown[0]!.sent).toBe("Chose: (b)\nWhy: Price matters more. We know [name] [name] pays on time, billboards or not.");
-    expect(p.namesSomeone("Call Daniel Mensah first.")).toBe(true);
+    // Tom is in nobody's words but Nina's.
+    expect(p.shown[0]!.sent).toBe("Chose: (b)\nWhy: Price matters more. We know [name] [name] pays on time, billboards or not, and our printer [name] [name] agrees.");
+    for (const named of ["Call Daniel Mensah first.", "Ask Tom first."]) expect(p.namesSomeone(named), named).toBe(true);
     for (const plain of ["Price comes first.", "Call whoever pays on time."]) expect(p.namesSomeone(plain), plain).toBe(false);
   });
 

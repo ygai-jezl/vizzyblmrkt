@@ -16,6 +16,7 @@ vi.mock("@/lib/tenant/firestore", async (importOriginal) => ({
   getDb: () => store.db,
 }));
 vi.mock("@/lib/brandMap/store", () => ({ readBrandMap: vi.fn(async () => ({ state: "missing" })) }));
+vi.mock("@/lib/auth/adminAuth", () => ({ adminAuth: () => ({ getUsers: async () => ({ users: [] }) }) }));
 
 const { GET, POST } = await import("./route");
 const { declineAngle, keepAngle, pairUsedAngle } = await import("@/lib/aiDrafts/places/angle");

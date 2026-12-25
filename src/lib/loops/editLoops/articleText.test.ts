@@ -165,11 +165,33 @@ describe("opened", () => {
     expect(opened("Élodie's idea. It’s Daniel’s")).toBe("élodie's idea. It’s Daniel’s");
   });
 
-  it("leaves one with another capital after it, one after a title, and every capital inside a sentence", () => {
+  it("leaves one with another capital after it, and every capital inside a sentence", () => {
     for (const text of ["Swift Vans answered", "Daniel Mensah", "Flat Fee or Hourly Rate?", "3 Vans"]) expect(opened(text), text).toBe(text);
-    expect(opened("We asked Priya. Then Dr. Patel, Mrs. Okafor and Prof. Lind")).toBe("we asked Priya. Then Dr. Patel, Mrs. Okafor and Prof. Lind");
     expect(opened("Yes. Harbour Post did. Daniel, Priya")).toBe("yes. Harbour Post did. Daniel, Priya");
     expect(opened("価格を下げる。春まで待つ")).toBe("価格を下げる。春まで待つ");
+  });
+
+  it("knows a full stop after an initial, a title or a word written short ends no sentence", () => {
+    expect(opened("We asked Priya. Then Dr. Patel, mrs. Okafor and Prof. Lind")).toBe("we asked Priya. Then Dr. Patel, mrs. Okafor and Prof. Lind");
+    for (const [text, as] of [["J. Okafor said no", "j. Okafor said no"], ["Daniel J. Mensah", "Daniel J. Mensah"], ["Someone, e.g. Daniel", "someone, e.g. Daniel"], ["Swift vs. Harbour", "swift vs. Harbour"], ["El Sr. Lopez", "El Sr. Lopez"]] as const) expect(opened(text), text).toBe(as);
+  });
+
+  it("takes it off a word that makes no name with the next one: I, an acronym, a day, the brand's own, or a verb before a name", () => {
+    expect(opened("Suppliers I know. Cheaper UK couriers. Deliveries Monday to Friday")).toBe("suppliers I know. cheaper UK couriers. deliveries Monday to Friday");
+    expect(opened("Gift Lumen Notes to a friend", ["Lumen Notes"])).toBe("gift Lumen Notes to a friend");
+    // A name straight after one of the brand's own is a name.
+    expect(opened("Lumen Notes Grace answers", ["Lumen Notes"])).toBe("Lumen Notes Grace answers");
+    expect(opened("Hire Daniel Mensah. Plan B")).toBe("hire Daniel Mensah. plan B");
+  });
+
+  it("takes it off the word that opens a point of a list", () => {
+    expect(opened("1) Price\n(2) Timing, b) Staff. 3. Weather")).toBe("1) price\n(2) timing, b) staff. 3. weather");
+  });
+
+  it("reads a long text of nothing but openings quickly", () => {
+    const started = performance.now();
+    for (const text of [" ".repeat(200_000), `A${"'".repeat(100_000)} B`, "A. ".repeat(60_000), `${"-".repeat(100_000)}A`, "A".repeat(100_000), `${"A ".repeat(60_000)}b`]) opened(text, ["Lumen Notes"]);
+    expect(performance.now() - started).toBeLessThan(2_000);
   });
 });
 

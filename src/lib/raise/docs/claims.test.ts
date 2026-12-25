@@ -229,3 +229,25 @@ describe("words that say more than the number", () => {
     expect(CLAIM_RULES).toEqual(["noun", "grain", "scope", "strength", "growth", "scale"]);
   });
 });
+
+describe("a month's churn and net revenue retention", () => {
+  const from = { grain: "total" as const, weeks: undefined, unit: "share" as const, source: { kind: "connected" as const, connector: "ChartMogul" } };
+  const churn = (over: Partial<MetricBlock> = {}) => block({ id: "mb_churn001", meaning: "customerChurn", name: "Monthly customer churn", value: 3.1, display: "3.1%", noun: "customers", periodWords: "of 72 customers, Oct 2026", ...from, ...over });
+  const kept = (value: number, over: Partial<MetricBlock> = {}) => block({ id: "mb_kept0001", meaning: "netRevenueRetention", name: "Net revenue retention", value, display: `${Math.round(value)}%`, periodWords: "12 months to Oct 2026", ...from, ...over });
+
+  it("call churn monthly, since it is one month's, and never weekly", () => {
+    expect(rules({ headline: "Monthly customer churn is {{mb_churn001}}", points: ["{{mb_churn001:period}}"], blocks: [churn()] })).toEqual([]);
+    expect(claimsIn(slide({ headline: "Weekly churn is {{mb_churn001}}", blocks: [churn()] }))).toEqual([{ rule: "grain", said: "weekly", message: "This slide says weekly, but its number is one month's figure." }]);
+  });
+
+  it("call net revenue retention a year's, never a month's or a week's", () => {
+    expect(rules({ headline: "Net revenue retention is {{mb_kept0001}}", points: ["{{mb_kept0001:period}}"], blocks: [kept(108.4)] })).toEqual([]);
+    expect(claimsIn(slide({ headline: "Monthly retention is {{mb_kept0001}}", blocks: [kept(108.4)] }))).toEqual([{ rule: "grain", said: "monthly", message: "This slide says monthly, but its number is one figure for 12 months." }]);
+  });
+
+  it("allow growth over net revenue retention above 100 only, and never over churn", () => {
+    expect(rules({ headline: "Revenue from last year's customers is growing: {{mb_kept0001}}", blocks: [kept(108.4)] })).not.toContain("growth");
+    for (const v of [100, 94.2]) expect(rules({ headline: "Revenue from last year's customers is growing: {{mb_kept0001}}", blocks: [kept(v)] }), String(v)).toContain("growth");
+    expect(rules({ headline: "Our customer base is growing, with churn of {{mb_churn001}}", blocks: [churn({ value: 0, display: "0%" })] })).toContain("growth");
+  });
+});

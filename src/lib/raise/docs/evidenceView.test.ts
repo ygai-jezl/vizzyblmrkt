@@ -4,7 +4,7 @@ import type { AvailableMeasure } from "@/lib/metrics/measureReader";
 import { resolveEvidence, type BusinessKind } from "./evidence";
 import { evidenceView, typeAsOf, uniqueRows, whereTitle, type EvidenceView } from "./evidenceView";
 import { NOW } from "./testing/fixtures";
-import { FERNHILL, acme } from "./testing/evidence";
+import { FERNHILL, acme, notConnected, notShared, row } from "./testing/evidence";
 import type { OutlineId } from "./types";
 import { EVIDENCE_WORDS, NEW_DECK_WORDS, WHERE_WORDS } from "./words";
 
@@ -140,6 +140,63 @@ describe("what a deck can show, as a person sees it", () => {
           expect(dashesIn(s), s).toEqual([]);
           expect(aiTellsIn(s), s).toEqual([]);
         }
+      }
+    }
+  });
+});
+
+describe("a subscriptions tool this copy offers (ChartMogul)", () => {
+  const CHARTMOGUL = { connectorId: "chartmogul", name: "ChartMogul", href: "/admin/account/connections/chartmogul", siteOnly: false };
+  const STRIPE = { connectorId: "stripe", name: "Stripe", href: "/admin/account/connections/stripe", siteOnly: false };
+  /** Acme's numbers with ChartMogul offered beside Stripe: what the reader gives for a copy with both on. */
+  const withBoth = (): AvailableMeasure[] => [
+    ...acme().filter((a) => !["mrr", "payingCustomers", "arr"].includes(a.key)),
+    notConnected("mrr", [STRIPE, CHARTMOGUL]),
+    notConnected("payingCustomers", [STRIPE, CHARTMOGUL]),
+    notConnected("arr", [CHARTMOGUL]),
+    notConnected("customerChurn", [CHARTMOGUL]),
+    notConnected("netRevenueRetention", [CHARTMOGUL]),
+  ];
+
+  it("is asked for by name for who stays, with Type it beside it, and stands beside Stripe for recurring revenue", () => {
+    const v = view(withBoth());
+    const stays = at(v, "retention");
+    expect(stays).toMatchObject({ label: "People who stay", says: "Connect ChartMogul to show how many people stay.", where: null, tiles: [], typeAs: { about: "retainedShare", unit: "share", series: false } });
+    expect(stays.actions).toEqual([
+      { kind: "connect", label: "Connect ChartMogul", href: "/admin/account/connections/chartmogul" },
+      { kind: "type", label: "Type it" },
+    ]);
+    const mrr = at(v, "recurring_revenue");
+    expect(mrr.says).toBe("Connect Stripe or ChartMogul to show monthly recurring revenue.");
+    expect(mrr.actions.map((a) => a.kind)).toEqual(["where", "type"]);
+    expect(mrr.tiles.map((t) => [t.name, t.shows])).toEqual([
+      ["Stripe", "Revenue by month, monthly recurring revenue and paying customers"],
+      ["ChartMogul", "Monthly recurring revenue, paying customers, annual recurring revenue, monthly customer churn and net revenue retention"],
+    ]);
+  });
+
+  it("changes nothing for a shop's retention, nor where no tool gives it", () => {
+    const today = { label: "Customers who came back", says: "", actions: [{ kind: "type", label: "Type it" }], tiles: [] };
+    expect(at(view(withBoth(), "investor_seed", "shop"), "retention")).toMatchObject(today);
+    expect(at(view(acme(), "investor_seed", "shop"), "retention")).toMatchObject(today);
+    expect(at(view(acme()), "retention")).toMatchObject({ label: "Still using it after 3 months", says: "", actions: [{ kind: "type", label: "Type it" }] });
+  });
+
+  it("asks to share it once connected, says it gives the number when shared, and reads in house style", () => {
+    const connected = (state: "not_shared" | "readable") =>
+      withBoth().map((a) =>
+        a.key !== "customerChurn" && a.key !== "netRevenueRetention"
+          ? a
+          : state === "not_shared"
+            ? notShared(a.key, "ChartMogul", "dcn_chartmogul")
+            : row(a.key, "readable", { why: "not_kept", coverage: { kind: a.key, state: "measured", connectionId: "dcn_chartmogul", connectorId: "chartmogul", connector: "ChartMogul", measure: a.key, siteOnly: false, alsoConnected: [] } }),
+      );
+    expect(at(view(connected("not_shared")), "retention").says).toBe("Share ChartMogul with your team and Vizzy to show how many people stay.");
+    expect(at(view(connected("readable")), "retention")).toMatchObject({ state: "held", says: "Monthly customer churn, ChartMogul gives it when the deck is made", actions: [], toAdd: false });
+    for (const v of [view(withBoth()), view(connected("not_shared")), view(connected("readable")), view(withBoth(), "investor_seed", "service")]) {
+      for (const r of v.rows) for (const s of [r.says, r.label, r.ask, ...r.tiles.map((t) => t.shows)]) {
+        expect(dashesIn(s), s).toEqual([]);
+        expect(aiTellsIn(s), s).toEqual([]);
       }
     }
   });

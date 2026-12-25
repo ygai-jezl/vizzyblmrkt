@@ -1,5 +1,5 @@
 import type { AvailableMeasure, MeasureValue } from "@/lib/metrics/measureReader";
-import { measureOf, type MeasureEntry, type MeasureKey } from "@/lib/metrics/measures";
+import { measureOf, monthOnly, type MeasureEntry, type MeasureKey } from "@/lib/metrics/measures";
 import { isEnglishDeck, joinInLanguage, spanInLanguage } from "./language";
 import { asOfWords, daysWordsFor, formatNumber, formatValue, monthWords, monthsWordsFor, periodWordsFor } from "./text";
 import type { MetricBlock } from "./types";
@@ -24,7 +24,8 @@ export function blockName(key: MeasureKey, grain: "total" | "week" | "month", su
  * last 14 days", "as of 26 Nov"; a share says what it is out of first: "of 312 people, as of 26 Nov".
  * A level read by month (recurring revenue, paying customers) stands where it was at its last
  * month, so its words are that month's ("Oct 2026"), as a typed level's are; its chart says the
- * months it spans (chartPeriodWords).
+ * months it spans (chartPeriodWords). A month's churn is that month's too, out of the customers it
+ * started with ("of 72 customers, Oct 2026"), and net revenue retention covers the 12 months to it.
  *
  * In a deck's language other than English (`lang`) there are no English words: a span and a day
  * ("12 semaines, 26 nov."), a share's base as "n = 312", nothing for all time, and Cloudflare's
@@ -41,6 +42,7 @@ export function measurePeriodWords(e: MeasureEntry, v: MeasureValue, now: Date, 
 function periodOnly(e: MeasureEntry, v: MeasureValue, now: Date, lang?: string): string {
   const to = v.period?.to;
   const english = isEnglishDeck(lang);
+  if (monthOnly(e) && to) return e.key === "netRevenueRetention" ? monthsWordsFor(12, to, lang) : monthWords(to, lang);
   if (v.weeks !== undefined && to) return periodWordsFor(v.weeks, to, now, lang);
   if (v.months !== undefined && to) return e.kind === "level" ? monthWords(to, lang) : monthsWordsFor(v.months, to, lang);
   if (v.days !== undefined && to) return e.key === "cfVisits" && english ? `${daysWordsFor(v.days, to, now)}, ${PERIOD_WORDS.estimate}` : daysWordsFor(v.days, to, now, lang);

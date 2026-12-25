@@ -154,6 +154,19 @@ describe("numbers in words", () => {
     expect(changeWords({ block: mrr(5000) })).toBeNull();
   });
 
+  it("never compares a figure from one tool with another's, and calls two that read the same the same", () => {
+    const from = (connector: string) => mrr(6200, { source: { kind: "connected", connector } });
+    const last = { month: "2026-10", numbers: [{ block: mrr(5400) }] };
+    // Stripe's in the last update, ChartMogul's now: two tools count it in their own ways.
+    expect(withWas([from("ChartMogul")], last)[0]!.was).toBeUndefined();
+    expect(withWas([from("Stripe")], last)[0]!.was).toMatchObject({ value: 5400 });
+    // Shown the same, they are the same to a reader, whatever the digits behind them.
+    const churn = (value: number, display: string) => block({ id: "mb_churn001", meaning: "customerChurn", grain: "total", weeks: undefined, unit: "share", value, display, name: "Monthly customer churn", source: { kind: "connected", connector: "ChartMogul" } });
+    const was = (value: number, display: string) => ({ value, display, month: "2026-10" });
+    expect(changeWords({ block: churn(3.14, "3.1%"), was: was(3.06, "3.1%") })).toBe("Same as in the October update");
+    expect(changeWords({ block: churn(3.14, "3.1%"), was: was(2.4, "2.4%") })).toBe("Up from 2.4% in the October update");
+  });
+
   it("says where a number came from as an investor reads it", () => {
     expect(emailLabel(mrr(1), "Acme", NOW)).toBe("From Stripe, 26 Nov");
     expect(emailLabel(block(), "Acme", NOW)).toBe("Counted by Acme, 26 Nov");

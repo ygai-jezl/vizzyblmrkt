@@ -69,18 +69,19 @@
               {
                 "name": "ChartMogul",
                 "link": "/admin/account/connections/chartmogul",
-                "shows": "Monthly recurring revenue and paying customers"
+                "shows": "Monthly recurring revenue, paying customers, annual recurring revenue, monthly customer churn and net revenue retention"
               }
             ],
             "typeAs": "mrr"
           },
           {
             "key": "retention",
-            "label": "Still using it after 3 months",
+            "label": "People who stay",
             "section": "traction",
             "priority": "expected",
-            "state": "type_only",
-            "says": "",
+            "state": "not_connected",
+            "says": "Connect ChartMogul to show how many people stay.",
+            "link": "/admin/account/connections/chartmogul",
             "typeAs": "retainedShare"
           },
           {

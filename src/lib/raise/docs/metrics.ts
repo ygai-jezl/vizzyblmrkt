@@ -13,17 +13,17 @@ import {
   type MeasureReader,
   type MeasureValue,
 } from "@/lib/metrics/measureReader";
-import { measureOf, ownSource, type MeasureEntry, type MeasureKey } from "@/lib/metrics/measures";
+import { measureOf, monthOnly, ownSource, type MeasureEntry, type MeasureKey } from "@/lib/metrics/measures";
 import { SMALL_BASE, bandOf, trendOf, type Band, type Trend } from "./claims";
 import { kindOf, menuOf, resolveEvidence, type BusinessKind, type EvidenceResult, type MenuLine } from "./evidence";
 import { allowedCurrencies, deckCurrencies, isCurrency } from "./currencies";
 import { isConnectorMonthsEnabled } from "@/lib/connectors/flags";
 import { isRaiseMoreCurrenciesEnabled, isRaiseNumbersEnabled } from "./flags";
-import { asOfWords, dayWords, formatValue, lastFullMonth, monthLabel, monthOfLabel, periodWordsFor, typedPeriodWords } from "./text";
+import { asOfWords, dayWords, formatValue, lastFullMonth, monthLabel, monthOfLabel, monthWords, periodWordsFor, typedPeriodWords } from "./text";
 import { MONTH_AMOUNTS, RAISE_DOC_LIMITS as L, isServerMeaning, newId, type Currency, type MetricBlock, type OutlineId, type Slide } from "./types";
 import { blockName, measurePeriodWords } from "./numberWords";
 import { isEnglishDeck } from "./language";
-import { BLOCK_NAME, BLOCK_SHORT, CHANGE_WARNINGS, MISSING_WORDS, MONEY_WORDS } from "./words";
+import { BLOCK_NAME, BLOCK_SHORT, CHANGE_WARNINGS, MISSING_WORDS, MONEY_WORDS, MONTH_NUMBER_WORDS } from "./words";
 
 export { blockName, heldWords, measurePeriodWords } from "./numberWords";
 
@@ -101,6 +101,8 @@ export interface Filled {
   warning?: string;
   /** No figure only because the months asked for need a tool's month rows, which are off (CONNECTOR_MONTHS_ENABLED). */
   monthsOff?: true;
+  /** A number only a whole month has that its tool, read just now, gave none of: why, in words, before what happens to it. */
+  why?: string;
 }
 
 /**
@@ -194,6 +196,14 @@ function sourceOf(e: MeasureEntry, v: MeasureValue): MetricBlock["source"] {
   return { kind: own === "signups" || own === undefined ? "insights" : "audience" };
 }
 
+/** Why a number only a whole month has (churn, net revenue retention) has no figure, when its tool was read; else null. */
+function monthWhy(e: MeasureEntry, v: MeasureValue): string | null {
+  if (v.value !== null || v.source.kind !== "connected" || !monthOnly(e)) return null;
+  const month = v.period ? monthWords(v.period.to) : "";
+  if (v.why === "small_base") return MONTH_NUMBER_WORDS.tooFew(blockName(e.key, "total"), SMALL_BASE, month, v.base ?? 0);
+  return v.why === "nothing" ? MONTH_NUMBER_WORDS.none(v.source.connector, BLOCK_SHORT[e.key], month) : null;
+}
+
 /** Any registry number, from the measure reader: its figure, noun, scope, period and source. */
 async function fillMeasure(reader: MetricReader, req: BlockRequest, opts: FillOptions): Promise<Filled> {
   const now = reader.now;
@@ -244,21 +254,26 @@ async function fillMeasure(reader: MetricReader, req: BlockRequest, opts: FillOp
     asOf: now.toISOString(),
   });
   const tool = v.source.kind === "connected" ? v.source.connector : "";
+  // The tool's one currency isn't one decks show, whether or not its amounts could be read in it.
+  const inAnother = otherCurrency || (v.why === "currency" && v.currency !== undefined);
+  const why = monthWhy(e, v);
   const warning =
     v.why === "not_found" && e.scope === "launch"
       ? "That launch wasn't found."
       : v.why === "not_found" && e.scope === "product"
         ? "That product wasn't found."
-        : otherCurrency && tool
+        : inAnother && tool
           ? isRaiseMoreCurrenciesEnabled()
             ? MONEY_WORDS.otherCurrencyOf(tool, BLOCK_SHORT[req.meaning], v.currency ?? "", shown)
             : MONEY_WORDS.otherCurrency(tool, BLOCK_SHORT[req.meaning], v.currency ?? "")
           : v.why === "currency" && tool
             ? MONEY_WORDS.noCurrency(tool, BLOCK_SHORT[req.meaning])
-            : undefined;
+            : why
+              ? [MONTH_NUMBER_WORDS.leftOut(why), ...(e.key === "netRevenueRetention" ? [MONTH_NUMBER_WORDS.yearAgo(SMALL_BASE)] : [])].join(" ")
+              : undefined;
   // Whole months past a daily read are read only from month rows: with those off, that is the one reason.
   const monthsOff = value === null && v.why === "window" && req.months !== undefined && e.byMonth && !isConnectorMonthsEnabled();
-  return { block, need: value === null ? (isServerMeaning(req.meaning) ? MISSING_WORDS.demand : BLOCK_SHORT[req.meaning]) : null, ...(warning ? { warning } : {}), ...(monthsOff ? { monthsOff } : {}) };
+  return { block, need: value === null ? (isServerMeaning(req.meaning) ? MISSING_WORDS.demand : BLOCK_SHORT[req.meaning]) : null, ...(warning ? { warning } : {}), ...(monthsOff ? { monthsOff } : {}), ...(why ? { why } : {}) };
 }
 
 const isS1Block = (b: MetricBlock) => b.meaning !== "typed" && isS1({ meaning: b.meaning, grain: b.grain, months: b.months, days: b.days });
@@ -484,7 +499,7 @@ export interface NumberChange {
  * Every server block filled again as of now. Typed blocks are left as they are. `changed` lists the
  * blocks whose figure moved; with none, the caller saves no new version. A tool's number reads its
  * own connection again; when that can't be read it keeps its figure, with a warning (that month
- * reads are off, when only they could read it).
+ * reads are off, when only they could read it, or why the tool gave no figure for the month).
  */
 export async function refreshBlocks(reader: MetricReader, slides: readonly Slide[], lang?: string): Promise<{ slides: Slide[]; changed: NumberChange[]; warnings: string[] }> {
   // A deck already in a currency keeps showing it, whatever is offered now.
@@ -500,18 +515,21 @@ export async function refreshBlocks(reader: MetricReader, slides: readonly Slide
         blocks.push(b);
         continue;
       }
-      const { block, monthsOff } = await fillBlock(reader, req, { held, language: lang });
+      const { block, monthsOff, why } = await fillBlock(reader, req, { held, language: lang });
       if (block.value === null && b.value !== null && b.source.kind === "connected") {
         blocks.push(b);
         const day = dayWords(b.asOf, reader.now);
-        warnings.push(monthsOff ? CHANGE_WARNINGS.keptMonthsOff(i + 1, day) : CHANGE_WARNINGS.keptFigure(b.source.connector || BLOCK_SHORT[b.meaning], i + 1, day));
+        warnings.push(monthsOff ? CHANGE_WARNINGS.keptMonthsOff(i + 1, day) : why ? CHANGE_WARNINGS.keptWhy(why, i + 1, day) : CHANGE_WARNINGS.keptFigure(b.source.connector || BLOCK_SHORT[b.meaning], i + 1, day));
         continue;
       }
-      const same = block.value === b.value && block.display === b.display && JSON.stringify(block.series ?? []) === JSON.stringify(b.series ?? []);
+      // A number only a whole month has is a new month's by now, even when it reads the same.
+      const newMonth = monthOnly(measureOf(req.meaning)) && block.periodWords !== b.periodWords;
+      const same = !newMonth && block.value === b.value && block.display === b.display && JSON.stringify(block.series ?? []) === JSON.stringify(b.series ?? []);
       if (same) blocks.push(b);
       else {
         blocks.push(block);
-        changed.push({ slideN: i + 1, name: BLOCK_SHORT[b.meaning], from: b.display || "none", to: block.display || "none" });
+        const said = (x: MetricBlock) => `${x.display || "none"}${newMonth && x.periodWords ? ` (${x.periodWords})` : ""}`;
+        changed.push({ slideN: i + 1, name: BLOCK_SHORT[b.meaning], from: said(b), to: said(block) });
       }
     }
     out.push({ ...s, blocks });

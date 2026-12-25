@@ -477,6 +477,30 @@ describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
     for (const l of lines) expect(l).not.toMatch(/Size:|Write "(people|sign-ups)"/);
   });
 
+  it("says a month's churn and net revenue retention are one number for the last finished month, never a chart or a figure", async () => {
+    const pack = await raiseContext(ACME, { audience: "investor", stage: "seed" }, { ...on().pack, db, loadTenant: async () => null, metrics: { db, ...on().metrics } });
+    const withTool = {
+      ...pack,
+      menu: {
+        evidence: { ...pack.menu!.evidence, rows: [...pack.menu!.evidence.rows] },
+        measures: pack.menu!.measures,
+        lines: [
+          { ref: "N1", key: "customerChurn" as const, section: "traction" as const, item: "retention" as const, connectionId: "dcn_chartmogul", band: null },
+          { ref: "N2", key: "netRevenueRetention" as const, section: "traction" as const, item: "retention" as const, connectionId: "dcn_chartmogul", band: null },
+        ],
+      },
+    };
+    const lines = draftPrompt(withTool, outlineFor("investor", "seed"), {}, NOW)
+      .split("\n")
+      .filter((l) => /^N\d+ /.test(l));
+    expect(lines).toHaveLength(2);
+    for (const l of lines) {
+      expect(l).toContain("One number, for the last finished month, no chart.");
+      expect(l).not.toMatch(/Grains:|ChartMogul|dcn_chartmogul|as of today/);
+    }
+    expect(requestFor({ ref: "N1", meaning: "customerChurn", connectionId: "dcn_chartmogul" }, { grain: "month", months: 12 })).toEqual({ meaning: "customerChurn", grain: "total", connectionId: "dcn_chartmogul" });
+  });
+
   it("fills a number asked for by its ref month by month, and drops an unknown ref", async () => {
     generate.mockResolvedValue(
       JSON.stringify(

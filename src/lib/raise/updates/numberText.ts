@@ -12,17 +12,21 @@ export function sameNumber(a: MetricBlock, b: MetricBlock): boolean {
   return a.grain === b.grain && a.weeks === b.weeks && a.months === b.months && a.days === b.days && (a.launchId ?? "") === (b.launchId ?? "") && (a.productId ?? "") === (b.productId ?? "");
 }
 
-/** Each number with the same number in the last update sent, when it had a figure. Pure. */
+/** Two tools count the same number in their own ways, so a figure from one never moved against the other's. */
+const otherTool = (a: MetricBlock, b: MetricBlock) => a.source.kind === "connected" && b.source.kind === "connected" && a.source.connector !== b.source.connector;
+
+/** Each number with the same number in the last update sent, when it had a figure and came from the same tool. Pure. */
 export function withWas(blocks: readonly MetricBlock[], last: Pick<RaiseUpdate, "numbers" | "month"> | null): UpdateNumber[] {
   return blocks.slice(0, L.numbers).map((block) => {
-    const prev = last?.numbers.find((p) => p.block.value !== null && sameNumber(p.block, block))?.block;
+    const prev = last?.numbers.find((p) => p.block.value !== null && sameNumber(p.block, block) && !otherTool(p.block, block))?.block;
     return prev && prev.value !== null ? { block, was: { value: prev.value, display: prev.display, month: last!.month } } : { block };
   });
 }
 
-/** "Up from $5,400 in the October update", or null when there's nothing to compare. Pure. */
+/** "Up from $5,400 in the October update", the same when both read the same, or null when there's nothing to compare. Pure. */
 export function changeWords(n: UpdateNumber): string | null {
   if (!n.was || n.block.value === null) return null;
+  if (n.block.display === n.was.display) return CHANGE_WORDS.same(n.was.month);
   if (n.block.value > n.was.value) return CHANGE_WORDS.up(n.was.display, n.was.month);
   if (n.block.value < n.was.value) return CHANGE_WORDS.down(n.was.display, n.was.month);
   return CHANGE_WORDS.same(n.was.month);

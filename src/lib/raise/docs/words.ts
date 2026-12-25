@@ -132,6 +132,15 @@ export const MONEY_WORDS = {
   noCurrency: (tool: string, what: string) => `${tool} gave ${what} without one currency, so type it.`,
 } as const;
 
+/** Why a number only a whole month has (churn, net revenue retention) can't be shown, before what happens to it. */
+export const MONTH_NUMBER_WORDS = {
+  tooFew: (what: string, need: number, month: string, had: number) => `${what} needs at least ${need} customers at the start of the month, and ${month} started with ${had}`,
+  none: (tool: string, what: string, month: string) => `${tool} gave no ${what}${month ? ` for ${month}` : ""}`,
+  leftOut: (why: string) => `${why}, so it's left out.`,
+  /** Net revenue retention's own floor, said whenever a tool gives none. */
+  yearAgo: (need: number) => `It needs at least ${need} customers who were paying a year before.`,
+} as const;
+
 /** An outline slide's need when nothing else is missing there. */
 export const OUTLINE_NEED = "the point of this slide";
 
@@ -229,8 +238,8 @@ export const PERIOD_WORDS = {
   ofBase: (n: number | string, who: number | string) => `of ${n} ${who}`,
 } as const;
 
-/** Who a share of YouGrow's own is out of, for its period words. */
-export const BASE_WHO: Partial<Record<MeasureKey, string>> = { activationRate: "people", inviteSignupRate: "people invited" };
+/** Who a share is out of, for its period words. */
+export const BASE_WHO: Partial<Record<MeasureKey, string>> = { activationRate: "people", inviteSignupRate: "people invited", customerChurn: "customers" };
 
 export const LABEL_WORDS = {
   seen: "Seen by YouGrow",
@@ -390,6 +399,9 @@ export const CLAIM_WORDS = {
     /** A level read by month (CONNECTOR_MONTHS_ENABLED): a chart of where it stood at each month's end. */
     levelMonths: (months: number | string) => `each month's figure at that month's end, over ${months} months`,
     totalDays: (days: number | string) => `a total over ${days} days`,
+    /** A number only a whole month has: its last finished month's (churn), or the 12 months to its end (net revenue retention). */
+    month: "one month's figure",
+    year: "one figure for 12 months",
     change: "a change between two halves of the weeks",
     typed: "one figure, not one a week or a month",
   },
@@ -750,6 +762,8 @@ export const CHANGE_WARNINGS = {
   claimsFixed: (n: number) => `Vizzy changed the words on slide ${n} to match its number.`,
   /** A refresh that couldn't read a tool's number again: the block keeps its figure. */
   keptFigure: (tool: string | number, n: number | string, day: string | number) => `${tool} couldn't be read, so slide ${n} keeps its ${day} figure.`,
+  /** The same, when the tool was read and gave none for a reason we can say (MONTH_NUMBER_WORDS). */
+  keptWhy: (why: string, n: number | string, day: string | number) => `${why}, so slide ${n} keeps its ${day} figure.`,
   /** The same, for a number read from a tool's month rows after they are turned off (CONNECTOR_MONTHS_ENABLED). */
   keptMonthsOff: (n: number | string, day: string | number) => `Reading by month is off here, so slide ${n} keeps its ${day} figure.`,
   addOutline: (n: number) => `I couldn't write slide ${n} just now, so it says what goes there.`,
@@ -792,6 +806,8 @@ export const OP_ISSUES = {
   numbersOff: "that change isn't on here",
   /** A level (recurring revenue, customers) over months: only a chart month by month, never one figure. */
   levelMonths: "that number stands as of a day, so its months come only as a chart month by month: add it to a chart slide with no chart yet, or leave months out for today's figure",
+  /** customerChurn and netRevenueRetention: a tool's last finished month, never a chart or a window. */
+  oneMonthOnly: "that number is one figure, for the last finished month: leave weeks, months and days out",
   unknownLook: (keys: string) => `no such look: use ${keys}`,
 } as const;
 

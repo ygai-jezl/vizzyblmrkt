@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { aiTellsIn, dashesIn } from "@/lib/content/writingRules";
 import { FakeFirestore } from "@/lib/tenant/testing/fakeFirestore";
 import { TenantCollection, createDataConnection } from "@/lib/tenant";
 import { healthyAt } from "@/lib/connectors/health";
@@ -12,6 +13,7 @@ import { BLOCK_SHORT, CHANGE_WARNINGS, MONEY_WORDS } from "./words";
 import { agentInsightsSummary } from "@/lib/insights/agentApi";
 import { deckCurrency, fillBlock, metricReader, numberOptions, refreshBlocks, requestOf, sameRequest, sameTyped, typedBlock } from "./metrics";
 import { ACME, FERNHILL, NOW, block, slide, weeksOf } from "./testing/fixtures";
+import { chartmogulCatalog, chartmogulLive, madeUpChartMogul, seedChartMogul, type MadeUpChartMogul } from "@/lib/connectors/testing/chartmogul";
 import { seedStripe, stripeCatalog, stripeLive } from "@/lib/connectors/testing/stripeMonths";
 import { buildSlide, outlineSlide, type ModelSlide } from "./draft";
 import { outlineFor } from "./outlines";
@@ -417,5 +419,93 @@ describe("money from a tool (RAISE_NUMBERS_ENABLED)", () => {
         expect((await rewritten(plain, model(), 4, ctxOf(), [])).blocks).toEqual([]);
       });
     });
+  });
+});
+
+describe("a month's churn and net revenue retention, from a subscriptions tool (ChartMogul)", () => {
+  let db: FakeFirestore;
+  beforeEach(async () => {
+    for (const k of ["RAISE_KIT_ENABLED", "RAISE_NUMBERS_ENABLED", "CONNECTORS_ENABLED", "CONNECTOR_MONTHS_ENABLED"]) vi.stubEnv(k, "true");
+    resetMeasureCache();
+    db = new FakeFirestore();
+    await seedChartMogul(ACME, db);
+  });
+  /** Made up: 72 customers at the end of September 2026 and one more each month (testing/chartmogul.ts). */
+  const reading = (over: MadeUpChartMogul = {}, now = NOW) => metricReader(ACME, { db, now: () => now, catalog: chartmogulCatalog, live: chartmogulLive(madeUpChartMogul(over), now) });
+  const spaced = (s: string | undefined) => (s ?? "").replace(/[\u00a0\u202f]/g, " ");
+
+  it("are one figure each, for its month and who it is out of, in English and in a deck's language", async () => {
+    const churn = await fillBlock(reading(), { meaning: "customerChurn", grain: "total" });
+    expect(churn.block).toMatchObject({ value: 3.1, unit: "share", display: "3.1%", name: "Monthly customer churn", noun: "customers", periodWords: "of 72 customers, Oct 2026", source: { kind: "connected", connector: "ChartMogul" } });
+    expect(churn).toMatchObject({ need: null });
+    expect(churn).not.toHaveProperty("warning");
+    const kept = await fillBlock(reading(), { meaning: "netRevenueRetention", grain: "total" });
+    expect(kept.block).toMatchObject({ value: 108.4, unit: "share", display: "108%", name: "Net revenue retention", periodWords: "12 months to Oct 2026" });
+    for (const b of [churn.block, kept.block]) for (const k of ["series", "months", "weeks", "currency"]) expect(b, k).not.toHaveProperty(k);
+    // In French there are no English words: the month, and what a share is out of as a count.
+    const fr = { language: "fr" };
+    const taux = (await fillBlock(reading(), { meaning: "customerChurn", grain: "total", name: "Taux d'attrition" }, fr)).block;
+    expect([taux.name, spaced(taux.display), spaced(taux.periodWords)]).toEqual(["Taux d'attrition", "3,1 %", "n = 72, oct. 2026"]);
+    const net = (await fillBlock(reading(), { meaning: "netRevenueRetention", grain: "total" }, fr)).block;
+    expect([spaced(net.display), spaced(net.periodWords)]).toEqual(["108 %", "12 mois, oct. 2026"]);
+  });
+
+  it("say why a month has none, and never show a share of too few customers", async () => {
+    // 5 customers at the end of June 2026 and one more each month: 8 at the end of September.
+    const few = { first: "2026-06-01", customers: (i: number) => 5 + i };
+    const churn = await fillBlock(reading(few), { meaning: "customerChurn", grain: "total" });
+    expect(churn.block).toMatchObject({ value: null, display: "" });
+    expect(churn.warning).toBe("Monthly customer churn needs at least 10 customers at the start of the month, and Oct 2026 started with 8, so it's left out.");
+    expect(churn.need).toBe("monthly customer churn");
+    const kept = await fillBlock(reading(few), { meaning: "netRevenueRetention", grain: "total" });
+    expect(kept.warning).toBe("ChartMogul gave no net revenue retention for Oct 2026, so it's left out. It needs at least 10 customers who were paying a year before.");
+    // An account whose first customers came that month started it with none.
+    expect((await fillBlock(reading({ first: "2026-10-01", customers: (i) => 12 + i }), { meaning: "customerChurn", grain: "total" })).warning).toContain("and Oct 2026 started with 0, so it's left out.");
+    // The tool gave none for the month, with customers enough.
+    expect((await fillBlock(reading({ churn: () => null }), { meaning: "customerChurn", grain: "total" })).warning).toBe("ChartMogul gave no monthly customer churn for Oct 2026, so it's left out.");
+    for (const w of [churn.warning!, kept.warning!]) {
+      expect(dashesIn(w), w).toEqual([]);
+      expect(aiTellsIn(w), w).toEqual([]);
+    }
+  });
+
+  it("take the new month on a refresh even when it reads the same, and keep the figure, saying why, when the new month has none", async () => {
+    const LATER = new Date("2026-12-10T10:00:00Z");
+    const blocks = [(await fillBlock(reading(), { meaning: "customerChurn", grain: "total" })).block, (await fillBlock(reading(), { meaning: "netRevenueRetention", grain: "total" })).block];
+    const deck = [slide({ blocks: [] }), slide({ blocks })];
+    // The same day again: nothing moved.
+    expect(await refreshBlocks(reading(), deck)).toMatchObject({ changed: [], warnings: [] });
+    // November's churn reads the same, but it is November's, out of November's customers.
+    const same = await refreshBlocks(reading({ retention: () => 111.2 }, LATER), deck);
+    expect(same.warnings).toEqual([]);
+    expect(same.slides[1]!.blocks.map((b) => [b.display, b.periodWords])).toEqual([["3.1%", "of 73 customers, Nov 2026"], ["111%", "12 months to Nov 2026"]]);
+    expect(same.changed).toEqual([
+      { slideN: 2, name: "monthly customer churn", from: "3.1% (of 72 customers, Oct 2026)", to: "3.1% (of 73 customers, Nov 2026)" },
+      { slideN: 2, name: "net revenue retention", from: "108% (12 months to Oct 2026)", to: "111% (12 months to Nov 2026)" },
+    ]);
+    // November has neither: the deck keeps October's, and says what ChartMogul said, not that it couldn't be read.
+    const none = await refreshBlocks(reading({ churn: () => null, retention: () => null }, LATER), deck);
+    expect(none.slides[1]!.blocks).toEqual(blocks);
+    expect(none.changed).toEqual([]);
+    expect(none.warnings).toEqual([
+      "ChartMogul gave no monthly customer churn for Nov 2026, so slide 2 keeps its 26 Nov figure.",
+      "ChartMogul gave no net revenue retention for Nov 2026, so slide 2 keeps its 26 Nov figure.",
+    ]);
+    // Really unreadable, and month reads turned off, keep the words they have today.
+    const down = metricReader(ACME, { db, now: () => LATER, catalog: chartmogulCatalog, live: (async () => ({ ok: false as const, status: 409 as const, error: "unavailable" as const })) as never });
+    expect((await refreshBlocks(down, deck)).warnings).toEqual(Array(2).fill("ChartMogul couldn't be read, so slide 2 keeps its 26 Nov figure."));
+  });
+
+  it("take ARR as ChartMogul gives it, and leave amounts out in a currency with no cents, saying which", async () => {
+    const arr = (await fillBlock(reading(), { meaning: "arr", grain: "total" })).block;
+    expect(arr).toMatchObject({ value: 89_300, unit: "money", currency: "GBP", display: "£89,300", name: "Annual recurring revenue", periodWords: "as of 25 Nov" });
+    const yen = await fillBlock(reading({ currency: "JPY" }), { meaning: "arr", grain: "total" });
+    expect(yen.block).toMatchObject({ value: null, display: "" });
+    expect(yen.block.currency).toBeUndefined();
+    expect(yen.warning).toBe("ChartMogul gives annual recurring revenue in JPY. Decks show pounds, dollars and euros for now, so type it in one of those.");
+    // An account with no currency named: no code to say.
+    expect((await fillBlock(reading({ currency: null }), { meaning: "arr", grain: "total" })).warning).toBe(MONEY_WORDS.noCurrency("ChartMogul", BLOCK_SHORT.arr));
+    // Churn has no currency, so it still shows.
+    expect((await fillBlock(reading({ currency: "JPY" }), { meaning: "customerChurn", grain: "total" })).block.display).toBe("3.1%");
   });
 });

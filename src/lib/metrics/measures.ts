@@ -283,6 +283,9 @@ export function connectedSource(e: MeasureEntry): OutcomeSource | null {
   return null;
 }
 
+/** Whether only a whole month has it (a month's churn): read from a tool's months, for its last finished one. */
+export const monthOnly = (e: MeasureEntry): boolean => connectedSource(e)?.by === "month";
+
 /** Its own way in, when it has one. */
 export function ownSource(e: MeasureEntry): OwnSource | null {
   for (const f of e.from) if ("own" in f) return f.own;

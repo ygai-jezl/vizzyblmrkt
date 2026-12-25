@@ -1,6 +1,6 @@
 import type { AvailableMeasure, MeasureGap } from "@/lib/metrics/measureReader";
 import { isConnectorMonthsEnabled } from "@/lib/connectors/flags";
-import { canType, connectedSource, measureOf, ownSource, readsOf, type Band, type MeasureKey, type MeasureMonths, type Trend } from "@/lib/metrics/measures";
+import { canType, connectedSource, measureOf, monthOnly, ownSource, readsOf, type Band, type MeasureKey, type MeasureMonths, type Trend } from "@/lib/metrics/measures";
 import type { CoverageTable, OutcomeSource } from "@/lib/metrics/outcomes";
 import { OUTLINES } from "./outlines";
 import type { MetricBlock, OutlineId, SectionKey } from "./types";
@@ -68,6 +68,8 @@ export interface EvidenceItem {
   appOnly?: true;
   /** A missing expected item's Needs words, after "Needs: "; else its label in lower case. */
   ask?: Readonly<Partial<Record<Voice, string>>>;
+  /** Its words where a tool can show it with numbers only a month has: a subscriptions tool says who stays, never who still uses it. */
+  toolWords?: { label: Readonly<Record<Voice, string | null>>; ask: Readonly<Partial<Record<Voice, string>>> };
   /** The numbers that can show it, by meaning, best first. */
   measures: readonly MeasureKey[];
 }
@@ -94,7 +96,11 @@ export const EVIDENCE_ITEMS: Readonly<Record<EvidenceKey, EvidenceItem>> = {
     key: "retention",
     label: { any: "Still using it after 3 months", shop: "Customers who came back", service: "Clients who stayed", lender: null },
     ask: { any: "the share still using it after 3 months", shop: "the share of customers who came back", service: "the share of clients who stayed" },
-    measures: ["retainedShare"],
+    toolWords: {
+      label: { any: "People who stay", shop: "Customers who stay", service: "Clients who stay", lender: null },
+      ask: { any: "how many people stay", shop: "how many customers stay", service: "how many clients stay" },
+    },
+    measures: ["customerChurn", "netRevenueRetention", "retainedShare"],
   },
   demand: {
     key: "demand",
@@ -240,7 +246,7 @@ export function evidenceLabel(key: EvidenceKey, outline: OutlineId, kind: Busine
   return item.label[voiceOf(outline, kind)];
 }
 
-function askOf(item: EvidenceItem, voice: Voice, label: string): string {
+function askOf(item: Pick<EvidenceItem, "ask">, voice: Voice, label: string): string {
   return item.ask?.[voice] ?? item.ask?.any ?? label.charAt(0).toLowerCase() + label.slice(1);
 }
 
@@ -274,19 +280,35 @@ export function meetsMonths(outline: OutlineId | undefined, section: SectionKey,
 /** A number a connected tool gives, not YouGrow's own records. */
 const fromTool = (key: MeasureKey) => connectedSource(measureOf(key)) !== null && ownSource(measureOf(key)) === null;
 
+/** The connection that gives a tool's number, read or readable. */
+const connectionOf = (a: AvailableMeasure): string | undefined => (a.value.source.kind === "connected" ? a.value.source.connectionId : a.coverage?.state === "measured" ? a.coverage.connectionId : undefined);
+
 /**
- * One tool a kind, so nothing counts twice: of the tool numbers held for an item, only the first in
- * its measures' order (Google Analytics sessions before Cloudflare visits, as How it went picks).
+ * One tool a kind, so nothing counts twice: of the tool numbers held for an item, only those of the
+ * first one's connection, in its measures' order (Google Analytics sessions before Cloudflare
+ * visits, as How it went picks; one tool's MRR and ARR, or its churn and net retention, both).
  * The ones left out go in `shadowed`, so they aren't offered as held elsewhere either.
  */
 function oneToolEach(held: readonly AvailableMeasure[], shadowed: Set<string>): AvailableMeasure[] {
-  let tool = false;
+  let first: AvailableMeasure | null = null;
   return held.filter((a) => {
     if (!fromTool(a.key)) return true;
-    if (!tool) return (tool = true);
+    first ??= a;
+    if (a === first || (connectionOf(a) !== undefined && connectionOf(a) === connectionOf(first))) return true;
     shadowed.add(subjectKey(a));
     return false;
   });
+}
+
+/**
+ * Whether a number is a way to show its item for this brand. One only a month has (churn, net
+ * revenue retention) is, only where this copy has a tool that gives it; and a shop, which mostly
+ * sells with no subscriptions, isn't asked to connect one for it.
+ */
+function counts(a: AvailableMeasure, kind: BusinessKind): boolean {
+  if (!monthOnly(measureOf(a.key))) return true;
+  if (!a.coverage) return false;
+  return a.coverage.state !== "not_connected" || (a.coverage.could.length > 0 && kind !== "shop");
 }
 
 function stateOf(item: EvidenceItem, want: Want, rows: readonly AvailableMeasure[], typed: ReadonlySet<MeasureKey>, shadowed: Set<string>): Omit<EvidenceRow, "key" | "section" | "label" | "ask" | "priority"> {
@@ -337,8 +359,12 @@ export function resolveEvidence(input: EvidenceInput): EvidenceResult {
       const label = evidenceLabel(want.item, input.outline, input.kind);
       if (label === null) continue;
       const item = EVIDENCE_ITEMS[want.item];
-      const got = stateOf(item, want, item.measures.flatMap((k) => byKey.get(k) ?? []), typed, shadowed);
-      found.push({ want, row: { key: want.item, section, label, ask: askOf(item, voice, label), priority: want.expected === true ? "expected" : "helps", ...(want.months ? { months: want.months } : {}), ...got } });
+      const rowsOf = item.measures.flatMap((k) => byKey.get(k) ?? []).filter((a) => counts(a, input.kind));
+      const got = stateOf(item, want, rowsOf, typed, shadowed);
+      // Where a tool here can show who stays, the item says that, and a typed share still answers it.
+      const words = item.toolWords && rowsOf.some((a) => monthOnly(measureOf(a.key))) ? item.toolWords : item;
+      const named = words.label[voice] ?? label;
+      found.push({ want, row: { key: want.item, section, label: named, ask: askOf(words, voice, named), priority: want.expected === true ? "expected" : "helps", ...(want.months ? { months: want.months } : {}), ...got } });
     }
     // Demand on a pre-seed traction slide is expected only when nothing else there is held or typed.
     const other = found.some(({ want, row }) => want.expected !== "alone" && (row.state === "held" || row.state === "typed"));
@@ -397,14 +423,14 @@ export function menuOf(ev: EvidenceResult): MenuLine[] {
       if (seen.has(k) || out.length >= MENU_MAX) continue;
       seen.add(k);
       const scope = measureOf(a.key).scope;
-      const source = a.value.source;
+      const connectionId = connectionOf(a);
       out.push({
         key: a.key,
         section: row.section,
         item: row.key,
         ...(scope === "launch" && a.value.subject ? { launchId: a.value.subject.id, subject: a.value.subject.name } : {}),
         ...(scope === "product" && a.value.subject ? { productId: a.value.subject.id, subject: a.value.subject.name } : {}),
-        ...(source.kind === "connected" ? { connectionId: source.connectionId } : a.coverage?.state === "measured" ? { connectionId: a.coverage.connectionId } : {}),
+        ...(connectionId ? { connectionId } : {}),
         band: a.value.band,
         ...(a.value.trend ? { trend: a.value.trend } : {}),
         ...(a.value.clockDays ? { clockDays: a.value.clockDays } : {}),

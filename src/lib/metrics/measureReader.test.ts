@@ -717,13 +717,15 @@ describe("a subscriptions tool's numbers: ARR, monthly churn and net retention (
     expect(await readMeasure(r, { key: "netRevenueRetention" })).toMatchObject({ value: null, why: "nothing" });
     // Ten is enough.
     expect(await readMeasure(chartmogul({ first: "2026-06-01", customers: (i) => 7 + i }).r, { key: "customerChurn" })).toMatchObject({ value: 3.1, base: 10 });
+    // The first customers came that month: it started with none, which is too few, not a number the tool didn't give.
+    expect(await readMeasure(chartmogul({ first: "2026-10-01", customers: (i) => 12 + i }).r, { key: "customerChurn" })).toMatchObject({ value: null, why: "small_base", base: 0, period: OCTOBER });
   });
 
   it("show a month nobody left as 0%, and never stand an older month in for one with no figure", async () => {
     expect(await readMeasure(chartmogul({ churn: () => 0 }).r, { key: "customerChurn" })).toMatchObject({ value: 0, base: 72, period: OCTOBER });
     // October (the 34th month) has none; September does.
     const { r } = chartmogul({ churn: (i) => (i === 33 ? null : 3.1), retention: (month) => (month === "2026-10-01" ? null : 108.4) });
-    for (const key of ["customerChurn", "netRevenueRetention"] as const) expect(await readMeasure(r, { key }), key).toMatchObject({ value: null, why: "nothing" });
+    for (const key of ["customerChurn", "netRevenueRetention"] as const) expect(await readMeasure(r, { key }), key).toMatchObject({ value: null, why: "nothing", period: OCTOBER, source: { connector: "ChartMogul" } });
   });
 
   it("read the month before while the tool's own zone hasn't finished UTC's last month", async () => {

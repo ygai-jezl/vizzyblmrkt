@@ -14,7 +14,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { figuresInLanguage } from "./checks";
 import { audienceWords, brandForPrompt, fenced } from "./draft";
-import { deckLanguage, isEnglishDeck, readsNotesNumbers, sentencesOf } from "./language";
+import { deckLanguage, isEnglishDeck, readsNotesNumbers, sentencesOf, shareShown } from "./language";
 import { SCRIPT_BANDS } from "./scriptView";
 import { saveScript, type RaiseResult, type StoreDeps } from "./store";
 import { countWords, labelWords, ONE_OF, renderText, slideTextParts, stripTokens, tokenIdsIn, tokenRe } from "./text";
@@ -222,6 +222,7 @@ function deckValues(deck: DeckForScript, lang: string): Set<number> {
       out.add(b.value);
       out.add(Math.round(b.value));
       out.add(Math.abs(b.value));
+      if (b.unit === "share") out.add(shareShown(b.value));
     }
   }
   if (!isEnglishDeck(lang)) for (const line of deck.facts) for (const f of figuresInLanguage(line, lang)) for (const v of f.values) out.add(v);

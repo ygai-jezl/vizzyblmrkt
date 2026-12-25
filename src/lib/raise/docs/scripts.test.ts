@@ -183,6 +183,13 @@ describe("cleaning the answer", () => {
     expect(h.parts[1]!.text).toBe("हमारे 9,000 ग्राहक हैं।");
   });
 
+  it("knows a share as the slide shows it, one decimal under 10%, in a language with its own marks", () => {
+    const churn = block({ id: "mb_churn001", meaning: "customerChurn", grain: "total", weeks: undefined, unit: "share", value: 3.0952, display: "3,1 %", name: "Taux d'attrition", periodWords: "n = 72, oct. 2026", source: { kind: "connected", connector: "ChartMogul" } });
+    const fr = deckDoc({ language: "fr", current: { title: "Acme", slides: [slide({ id: "sl_fr000001", section: "traction", headline: "{{mb_churn001}} de départs", notes: "", blocks: [churn] })] } });
+    const r = scriptFromAnswer(answer([{ key: "hook", text: "Nos clients restent." }, { key: "proof", text: "Seuls 3,1 % partent en un mois. Seuls 4,2 % partent en un an." }]), fr, NOW)!;
+    expect(r.parts[1]!.text).toBe("Seuls 3,1 % partent en un mois.");
+  });
+
   it("splits sentences in the deck's language and counts its words", () => {
     expect(sentencesOf("日本の店は困っています。私たちは助けます。", "ja")).toHaveLength(2);
     expect(scriptWords([{ text: "{{mb_signups1}} people joined." }], [signups])).toBe(3);

@@ -7,6 +7,7 @@ vi.mock("@/lib/auth/session", () => session);
 const { byLabel, deckView, newDeckEvidence, raiseAdmin, raiseReader, readFromRequest, saveFromRequest, slidesFromInput } = await import("./adminApi");
 const { WHERE_WORDS } = await import("./words");
 const { pendingServerBlock, saveBody } = await import("./edit");
+const { chartmogulCatalog, chartmogulLive, madeUpChartMogul, seedChartMogul } = await import("@/lib/connectors/testing/chartmogul");
 const { STRIPE_CONNECTION, seedStripe, stripeCatalog, stripeLive } = await import("@/lib/connectors/testing/stripeMonths");
 const { fillBlock, metricReader, typedBlock } = await import("./metrics");
 const { chartSource } = await import("@/components/admin/raise-deck/DeckChart");
@@ -156,6 +157,37 @@ describe("a chart by month from Stripe's month rows (CONNECTOR_MONTHS_ENABLED)",
     // The stored figure stays frozen, and a save settles no Need, as before.
     expect(saved.blocks[0]).toMatchObject({ id: year.id, months: 12, value: 12 * 1000 + 100 * 66 });
     expect(saved.needs.map((n) => n.evidence)).toEqual(["monthly_revenue"]);
+  });
+});
+
+describe("a subscriptions tool's numbers inserted by hand (ChartMogul)", () => {
+  beforeEach(() => {
+    for (const k of ["RAISE_NUMBERS_ENABLED", "CONNECTORS_ENABLED", "CONNECTOR_MONTHS_ENABLED"]) vi.stubEnv(k, "true");
+  });
+  const inserting = async (doc: RaiseDoc, over: Parameters<typeof madeUpChartMogul>[0] = {}) => {
+    const slides = doc.current.slides.map((s, i) => (i === 5 ? { ...s, blocks: (["arr", "customerChurn", "netRevenueRetention"] as const).map((meaning) => pendingServerBlock({ meaning, grain: "total" }, true)) } : s));
+    const body = saveBody(doc.version, doc.title, slides);
+    const res = await saveFromRequest(ACME, doc.id, body, { db, theme, granted: async () => true, metrics: { ...metrics, catalog: chartmogulCatalog, live: chartmogulLive(madeUpChartMogul(over), NOW) } });
+    return { status: res.status, body: (await res.json()) as { saved?: boolean; warnings?: string[]; doc?: { slides: Array<{ blocks: Array<{ meaning: string; display: string }> }> } } };
+  };
+
+  it("fill on the save, and say nothing more when each has a figure", async () => {
+    await seedChartMogul(ACME, db);
+    const r = await inserting(await deck());
+    expect(r.status).toBe(200);
+    expect(r.body.doc!.slides[5]!.blocks.map((b) => [b.meaning, b.display])).toEqual([["arr", "£89,300"], ["customerChurn", "3.1%"], ["netRevenueRetention", "108%"]]);
+    expect(r.body).not.toHaveProperty("warnings");
+  });
+
+  it("say why one has nothing to show, once", async () => {
+    await seedChartMogul(ACME, db);
+    const r = await inserting(await deck(), { first: "2026-06-01", customers: (i) => 5 + i, currency: "JPY" });
+    expect(r.body.saved).toBe(true);
+    expect(r.body.warnings).toEqual([
+      "ChartMogul gives annual recurring revenue in JPY. Decks show pounds, dollars and euros for now, so type it in one of those.",
+      "Monthly customer churn needs at least 10 customers at the start of the month, and Oct 2026 started with 8, so it's left out.",
+      "ChartMogul gave no net revenue retention for Oct 2026, so it's left out. It needs at least 10 customers who were paying a year before.",
+    ]);
   });
 });
 

@@ -21,6 +21,7 @@ const { testMcpManifest } = await import("@/lib/connectors/testing/mcpServer");
 const { PLANNING } = await import("@/lib/connectors/testing/signals");
 const { resetMeasureCache } = await import("@/lib/metrics/measureReader");
 const { freshCollect } = await import("@/lib/types/dataConnection");
+const { CHARTMOGUL_CONNECTION, chartmogulCatalog, chartmogulLive, madeUpChartMogul, seedChartMogul } = await import("@/lib/connectors/testing/chartmogul");
 const { seedStripe, stripeCatalog, stripeLive } = await import("@/lib/connectors/testing/stripeMonths");
 type ConnectorManifest = import("@/lib/connectors/manifest").ConnectorManifest;
 type LiveAnswer = import("@/lib/connectors/live").LiveAnswer;
@@ -1099,5 +1100,65 @@ describe("with real numbers (RAISE_NUMBERS_ENABLED)", () => {
     if (!r.ok) throw new Error(r.error);
     expect(r.value.doc.current.slides[5]!.blocks[0]).toEqual(people);
     expect(r.value.changed.map((c) => c.name)).toEqual(["sign-ups"]);
+  });
+});
+
+describe("a subscriptions tool's numbers from Vizzy (ChartMogul)", () => {
+  beforeEach(() => {
+    for (const k of ["RAISE_KIT_ENABLED", "RAISE_NUMBERS_ENABLED", "CONNECTORS_ENABLED", "CONNECTOR_MONTHS_ENABLED"]) vi.stubEnv(k, "true");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+  const none = () => deps({ metrics: { ...deps().metrics, catalog: () => [] } });
+  const chartmogul = (over: Parameters<typeof madeUpChartMogul>[0] = {}) => deps({ metrics: { ...deps().metrics, catalog: chartmogulCatalog, live: chartmogulLive(madeUpChartMogul(over), NOW) } });
+  const KEYS = ["arr", "customerChurn", "netRevenueRetention"] as const;
+
+  it("are refused with what to do where this copy has no tool that gives them, and recurring revenue still leaves a Needs", async () => {
+    const doc = await deck();
+    for (const meaning of KEYS) {
+      expect(await revise(doc, [{ change: "number", slide: 6, meaning }], {}, none()), meaning).toMatchObject({ ok: false, error: "invalid_ops", issues: [`ops.0.meaning: ${OP_ISSUES.notFilled}`] });
+      // Stripe gives none of them either.
+      const stripe = deps({ metrics: { ...deps().metrics, catalog: stripeCatalog, live: stripeLive({ now: NOW }) } });
+      expect(await revise(doc, [{ change: "number", slide: 6, meaning }], {}, stripe), meaning).toMatchObject({ ok: false, error: "invalid_ops" });
+    }
+    const mrr = await revise(doc, [{ change: "number", slide: 6, meaning: "mrr" }], {}, none());
+    if (!mrr.ok) throw new Error(mrr.error);
+    expect(mrr.value.doc.current.slides[5]!.needs.map((n) => n.text)).toContain("monthly recurring revenue");
+  });
+
+  it("fill from ChartMogul, one figure each", async () => {
+    await seedChartMogul(ACME, db);
+    const r = await revise(await deck(), KEYS.map((meaning) => ({ change: "number" as const, slide: 6, meaning })), {}, chartmogul());
+    if (!r.ok) throw new Error(JSON.stringify(r));
+    expect(r.value.doc.current.slides[5]!.blocks.map((b) => [b.meaning, b.display, b.periodWords, b.connectionId])).toEqual([
+      ["arr", "£89,300", "as of 25 Nov", CHARTMOGUL_CONNECTION],
+      ["customerChurn", "3.1%", "of 72 customers, Oct 2026", CHARTMOGUL_CONNECTION],
+      ["netRevenueRetention", "108%", "12 months to Oct 2026", CHARTMOGUL_CONNECTION],
+    ]);
+    expect(r.value.warnings.join(" ")).not.toMatch(/ChartMogul|left out/);
+    // Never over a window: they are one month's, or the 12 months to its end, and Vizzy is told so.
+    for (const window of [{ months: 12 }, { weeks: 12 }, { days: 28 }] as const) {
+      expect(await revise(r.value.doc, [{ change: "number", slide: 5, meaning: "customerChurn", ...window }], {}, chartmogul()), JSON.stringify(window)).toMatchObject({ ok: false, error: "invalid_ops", issues: [`ops.0.months: ${OP_ISSUES.oneMonthOnly}`] });
+    }
+    // On a chart slide with no chart yet it is still one figure.
+    const onChart = await revise(r.value.doc, [{ change: "number", slide: 4, meaning: "customerChurn" }], {}, chartmogul());
+    if (!onChart.ok) throw new Error(JSON.stringify(onChart));
+    expect(onChart.value.doc.current.slides[3]!.blocks.at(-1)).toMatchObject({ meaning: "customerChurn", grain: "total", display: "3.1%" });
+  });
+
+  it("say why one has nothing to show, and leave what's missing on the slide", async () => {
+    await seedChartMogul(ACME, db);
+    // 8 customers at the end of September, and none a year before.
+    const few = chartmogul({ first: "2026-06-01", customers: (i) => 5 + i });
+    const doc = await deck();
+    const r = await revise(doc, [{ change: "number", slide: 6, meaning: "customerChurn" }, { change: "number", slide: 6, meaning: "netRevenueRetention" }], {}, few);
+    if (!r.ok) throw new Error(JSON.stringify(r));
+    expect(r.value.doc.current.slides[5]!.blocks).toEqual(doc.current.slides[5]!.blocks);
+    expect(r.value.doc.current.slides[5]!.needs.map((n) => n.text)).toEqual(expect.arrayContaining(["monthly customer churn", "net revenue retention"]));
+    expect(r.value.warnings).toEqual(
+      expect.arrayContaining([
+        "Monthly customer churn needs at least 10 customers at the start of the month, and Oct 2026 started with 8, so it's left out.",
+        "ChartMogul gave no net revenue retention for Oct 2026, so it's left out. It needs at least 10 customers who were paying a year before.",
+      ]),
+    );
   });
 });

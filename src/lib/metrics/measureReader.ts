@@ -1,7 +1,7 @@
 import { isOneViewEnabled } from "@/lib/audience/flags";
 import { countTag, sourceNames } from "@/lib/audience/peopleList";
 import { clocksOf, sendsActivity } from "@/lib/audience/personStage";
-import { readByUse, streamForUse, type UseDeps, type UseResult } from "@/lib/connectors/byUse";
+import { readByUse, streamForUse, type UseDeps, type UseRead, type UseResult } from "@/lib/connectors/byUse";
 import { isConnectorMonthsEnabled, isConnectorsCollectEnabled, isConnectorsEnabled } from "@/lib/connectors/flags";
 import { feedsPlanning } from "@/lib/connectors/grants";
 import { LIVE_LIMITS, type ConnectorManifest } from "@/lib/connectors/manifest";
@@ -21,6 +21,7 @@ import {
   bandOf,
   connectedSource,
   measureOf,
+  monthOnly,
   ownSource,
   readsOf,
   windowsAt,
@@ -515,6 +516,26 @@ function readsByMonth(e: MeasureEntry, win: Window, now: Date): boolean {
   return daysIn(span.from, span.to) > LIVE_LIMITS.maxDays;
 }
 
+/**
+ * A number only a month has (monthOnly): the last finished month's own, or none, never an older
+ * month's. A share of what the month started with says how many that was: under SMALL_BASE it stays
+ * out for that reason, whatever the tool gave for the month, and with enough a 0% is real.
+ */
+function lastMonthValue(e: MeasureEntry, read: UseRead, source: MeasureSource, { held, none }: Make): MeasureValue {
+  const [before, month] = read.period ? monthsInside(read.period).slice(-2) : [];
+  if (!before || !month) return none("nothing", { source });
+  const at = (first: string, key: MeasureKey): number | null => {
+    const v = read.rows.find((row) => row.keys.day === first)?.m[key];
+    return typeof v === "number" && Number.isFinite(v) ? v : null;
+  };
+  const period = { from: month, to: monthEnd(month) };
+  const value = at(month, e.key);
+  if (!e.base) return value ? held(value, { source, period, band: null }) : none("nothing", { source, period });
+  const base = at(before, e.base);
+  if (base !== null && base < SMALL_BASE) return none("small_base", { source, base, period });
+  return value === null || base === null ? none("nothing", { source, period }) : held(value, { source, base, period });
+}
+
 async function connectedValue(r: MeasureReader, e: MeasureEntry, src: OutcomeSource, win: Window, ask: MeasureAsk, keptOnly: boolean, make: Make): Promise<MeasureValue> {
   const { none } = make;
   const cov = await coverage(r);
@@ -524,8 +545,8 @@ async function connectedValue(r: MeasureReader, e: MeasureEntry, src: OutcomeSou
   if (!id) return none(kind?.state === "not_shared" || kind?.state === "failed" ? kind.state : "not_connected");
   const conn = (await connections(r))?.find((c) => c.id === id);
   const manifest = conn ? manifestFor(r)(conn.connectorId) : null;
-  const monthOnly = src.by === "month";
-  const byMonth = monthOnly || readsByMonth(e, win, r.now);
+  const onlyMonths = monthOnly(e);
+  const byMonth = onlyMonths || readsByMonth(e, win, r.now);
   const by = byMonth ? "month" : src.by;
   const stream = manifest ? streamForUse(manifest, { measures: [e.key], by }) : null;
   // A tool connected but without month rows (its connector gives none) can't reach these months.
@@ -535,7 +556,7 @@ async function connectedValue(r: MeasureReader, e: MeasureEntry, src: OutcomeSou
   if (!feedsPlanning(conn.grants)) return none("not_shared");
   // One read of the stream gives every registry number of this kind it holds.
   const measures = MEASURES.filter((x) => connectedSource(x)?.use === src.use && stream.measures.includes(x.key)).map((x) => x.key);
-  const period = monthOnly ? wholeMonthsFor(MONTH_ONLY_SPAN, r.now) : periodFor(win, r.now, byMonth);
+  const period = onlyMonths ? wholeMonthsFor(MONTH_ONLY_SPAN, r.now) : periodFor(win, r.now, byMonth);
   if (period === null) return none("window");
   const useDeps: UseDeps = { db: r.deps.db, job: "raise_deck", manifestOf: manifestFor(r), keptOnly, ...(r.deps.live ? { live: r.deps.live } : {}) };
   const span = typeof period === "string" ? period : `${period.from}..${period.to}`;
@@ -549,6 +570,7 @@ async function connectedValue(r: MeasureReader, e: MeasureEntry, src: OutcomeSou
   const read = result.reads.find((x) => x.connectionId === id);
   if (!read) return none(keptOnly ? "not_kept" : "nothing");
   const source: MeasureSource = { kind: "connected", connectionId: id, connectorId: read.connectorId, connector: read.connector, from: read.from, more: read.more };
+  if (onlyMonths) return lastMonthValue(e, read, source, make);
   const dated = read.rows
     .map((row) => ({ day: row.keys.day ?? "", v: row.m[e.key], currency: row.keys.currency ?? null }))
     .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d.day))
@@ -558,31 +580,21 @@ async function connectedValue(r: MeasureReader, e: MeasureEntry, src: OutcomeSou
   const money = e.unit === "money";
   if (money && dated.some((d) => d.currency === null)) return none("currency", { source });
   const days = dated.filter((d): d is { day: string; v: number; currency: string | null } => typeof d.v === "number" && Number.isFinite(d.v));
-  if (!days.length || !read.period) return none("nothing", { source });
   const currencyOf = (used: ReadonlyArray<{ currency: string | null }>): string | null => {
     const all = new Set(used.map((d) => d.currency));
     const only = all.size === 1 ? [...all][0]! : null;
     return only && /^[A-Z]{3}$/.test(only) ? only : null;
   };
+  // Amounts left out because they can't be read in the tool's own currency (one with no cents): say which.
+  const unread = money && !days.length && read.unpriced ? currencyOf(dated) : null;
+  if (unread) return none("currency", { source, currency: unread });
+  if (!days.length || !read.period) return none("nothing", { source });
   const held = (value: number, more: Partial<MeasureValue>, used: ReadonlyArray<{ currency: string | null }> = days): MeasureValue => {
     if (!money) return value === 0 ? none("nothing", { source, ...more }) : make.held(value, { source, ...more });
     const currency = currencyOf(used);
     if (!currency) return none("currency", { source });
     return value === 0 ? none("nothing", { source, ...more, currency }) : make.held(value, { source, ...more, currency });
   };
-
-  // A number only a month has: the last finished month's own, or none. A share of what the month
-  // started with says how many that was, and stays out under SMALL_BASE; with enough, a 0% is real.
-  if (monthOnly) {
-    const [before, month] = monthsInside(read.period).slice(-2);
-    const own = month && days.find((d) => d.day === month);
-    if (!own) return none("nothing", { source });
-    const span = { from: month, to: monthEnd(month) };
-    if (!e.base) return held(own.v, { period: span, band: null }, [own]);
-    const base = read.rows.find((row) => row.keys.day === before)?.m[e.base];
-    if (typeof base !== "number") return none("nothing", { source, period: span });
-    return base < SMALL_BASE ? none("small_base", { source, base, period: span }) : make.held(own.v, { source, base, period: span });
-  }
 
   // Month rows: one row a whole month, keyed by its first day. Every month asked must be there (a
   // month the tool didn't list is never a zero); a flow adds them up, a level stands as of the last.

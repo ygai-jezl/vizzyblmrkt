@@ -10,7 +10,7 @@ import type { TenantContext } from "@/lib/tenant/types";
 import type { Tenant } from "@/lib/types/tenant";
 import { readMeasure } from "@/lib/metrics/measureReader";
 import { isConnectorMonthsEnabled } from "@/lib/connectors/flags";
-import { measureOf, readsOf, windowsAt, type MeasureEntry, type MeasureGrain, type MeasureKey, type MeasureMonths } from "@/lib/metrics/measures";
+import { measureOf, monthOnly, readsOf, windowsAt, type MeasureEntry, type MeasureGrain, type MeasureKey, type MeasureMonths } from "@/lib/metrics/measures";
 import { LAYOUTS, pointsCap } from "./layouts";
 import type { Band, Trend } from "./claims";
 import { EVIDENCE_ITEMS, reachesMonths, type EvidenceRow, type MenuLine } from "./evidence";
@@ -231,7 +231,7 @@ const TREND_TELL: Record<Trend, string> = { rising: "rising", falling: "falling"
  */
 function grainsTell(e: MeasureEntry, monthRows = false): string {
   const { grains, windows: w } = readsOf(e, monthRows);
-  if (!w) return "One number as of today, no chart.";
+  if (!w) return monthOnly(e) ? "One number, for the last finished month, no chart." : "One number as of today, no chart.";
   const levelMonths = !!w.months?.length && !windowsAt(e, monthRows, "total")?.months;
   const parts = [levelMonths ? '"total" for one number as of today, with no months' : '"total" for one number'];
   if (grains.includes("week") && w.weeks?.length) parts.push(`"week" for a chart week by week, "weeks" ${w.weeks.join(", ")}`);

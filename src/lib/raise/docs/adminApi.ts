@@ -512,9 +512,10 @@ const SaveBody = z.object({
  * already stored, and filled now when it is new; a typed block keeps its stamps unless it changed,
  * then it is stamped with who typed it and when. A Need keeps what the server set on it (the
  * evidence it asks for, the tool the person named) from the stored Need with its id. Vizzy's
- * originals and a Need's server fields are never taken from the client.
+ * originals and a Need's server fields are never taken from the client. `warnings` takes why a new
+ * number has nothing to show, for the person who inserted it.
  */
-export async function slidesFromInput(ctx: TenantContext, doc: RaiseDoc, input: SlideInput[], reader: MetricReader, deps: Pick<ApiDeps, "log"> = {}): Promise<Slide[]> {
+export async function slidesFromInput(ctx: TenantContext, doc: RaiseDoc, input: SlideInput[], reader: MetricReader, deps: Pick<ApiDeps, "log"> = {}, warnings: string[] = []): Promise<Slide[]> {
   const numbersOn = isRaiseNumbersEnabled();
   const lang = deckLanguage(doc.language);
   const langCtx = isEnglishDeck(lang) ? {} : { language: lang, names: namesOfWords(doc.languageWords) };
@@ -563,7 +564,9 @@ export async function slidesFromInput(ctx: TenantContext, doc: RaiseDoc, input: 
         continue;
       } else {
         // A number added by hand to a deck in another language takes the deck's name for it, when it has one.
-        blocks.push((await fillBlock(reader, named({ ...req, id: fresh(b.id, blockIds, "mb") }, langCtx), { held: deckCurrencies(doc.current.slides), language: langCtx.language })).block);
+        const f = await fillBlock(reader, named({ ...req, id: fresh(b.id, blockIds, "mb") }, langCtx), { held: deckCurrencies(doc.current.slides), language: langCtx.language });
+        if (f.warning && !warnings.includes(f.warning)) warnings.push(f.warning);
+        blocks.push(f.block);
       }
     }
     const ids = new Set(blocks.map((b) => b.id));
@@ -620,12 +623,13 @@ export async function saveFromRequest(ctx: TenantContext, docId: string, body: u
     }
   }
   const reader = metricReader(ctx, { db: deps.db, ...deps.metrics });
-  const slides = await slidesFromInput(ctx, doc, parsed.data.slides, reader, deps);
+  const warnings: string[] = [];
+  const slides = await slidesFromInput(ctx, doc, parsed.data.slides, reader, deps, warnings);
   const saved = await saveRaiseVersion(ctx, doc.id, { baseVersion: parsed.data.baseVersion, title: parsed.data.title, slides, note: parsed.data.note, by: ctx.userId ?? "unknown" }, deps);
   if (!saved.ok) return failed(saved);
   // Agent record: a person's version over Vizzy's keeps it, edited (never throws).
   if (saved.value.saved) await closeDeckDraft(ctx, doc.id, { kind: "saved", version: saved.value.doc.current }, { db: deps.db });
-  return json({ doc: await deckView(ctx, saved.value.doc, deps, reader), saved: saved.value.saved });
+  return json({ doc: await deckView(ctx, saved.value.doc, deps, reader), saved: saved.value.saved, ...(warnings.length ? { warnings } : {}) });
 }
 
 export async function deleteFromRequest(ctx: TenantContext, docId: string, deps: ApiDeps = {}): Promise<Response> {

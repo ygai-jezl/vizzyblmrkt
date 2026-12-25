@@ -229,7 +229,7 @@ export function DeckStudio({ initial, initialSlide = 0, vizzy, brandHref, outlin
     setBusy(null);
     if (r.ok && r.data.doc) {
       adopt(r.data.doc);
-      setMessage({ tone: "ok", text: r.data.saved === false ? EDITOR_WORDS.noteSaved : STUDIO_WORDS.saved(r.data.doc.version) });
+      setMessage({ tone: "ok", text: r.data.saved === false ? EDITOR_WORDS.noteSaved : STUDIO_WORDS.saved(r.data.doc.version), extra: r.data.warnings });
       if (hasEvidence) reloadEvidence();
       return;
     }
